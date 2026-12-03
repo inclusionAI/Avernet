@@ -28,6 +28,7 @@ from agentclaw.community.core.task.todos.auto_import_models import (
     TodoAutoImportProgressStatus,
     TodoAutoImportRuleRecord,
     TodoAutoImportRuleStatus,
+    TodoAutoImportScheduleType,
     TodoAutoImportTriggerStatus,
 )
 from agentclaw.community.core.task.todos.models import TodoRecord, TodoStatus
@@ -405,13 +406,16 @@ class TodoAutoImportRuleModel(Base):
     )
     rule_id = Column(String(64), nullable=False)
     space_id = Column(AutoIncrementBigInteger, nullable=False)
+    name = Column(String(128), nullable=False, default="未命名自动化")
     source_type = Column(String(32), nullable=False, default="dima")
     source_container_ids_json = Column(Text, nullable=False)
     filter_text = Column(Text, nullable=False)
     bot_id = Column(String(256), nullable=False)
     scheduler_bot_id = Column(String(256), nullable=True)
     trigger_interval_seconds = Column(Integer, nullable=False, default=1800)
+    schedule_type = Column(String(16), nullable=False, default=TodoAutoImportScheduleType.INTERVAL.value)
     cron_expression = Column(String(128), nullable=False, default="*/30 * * * *")
+    timeout_secs = Column(Integer, nullable=False, default=1800)
     status = Column(String(32), nullable=False)
     cursor_updated_at = Column(DateTime, nullable=True)
     created_by = Column(String(256), nullable=False)
@@ -459,12 +463,15 @@ class TodoAutoImportRuleModel(Base):
         return TodoAutoImportRuleRecord(
             rule_id=self.rule_id,
             space_id=self.space_id,
+            name=self.name,
             source_container_ids=tuple(str(item) for item in container_ids),
             filter_text=self.filter_text,
             bot_id=self.bot_id,
             scheduler_bot_id=self.scheduler_bot_id,
             trigger_interval_seconds=self.trigger_interval_seconds,
+            schedule_type=TodoAutoImportScheduleType(self.schedule_type),
             cron_expression=self.cron_expression,
+            timeout_secs=self.timeout_secs,
             status=TodoAutoImportRuleStatus(self.status),
             cursor_updated_at=self.cursor_updated_at,
             created_by=self.created_by,

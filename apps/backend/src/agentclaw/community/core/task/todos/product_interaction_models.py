@@ -16,6 +16,7 @@ class TodoProductInteractionKind(StrEnum):
 
     HUMAN_MESSAGE = "human_message"
     STOP_REQUEST = "stop_request"
+    GATE_FAILURE = "gate_failure"
 
 
 class TodoProductInteractionDeliveryState(StrEnum):
@@ -76,6 +77,7 @@ class TodoProductInteractionTimelineEventType(StrEnum):
     """Product facts displayed in the interaction history view."""
 
     TODO_STARTED = "todo_started"
+    AUTOMATIC_ADJUSTMENT = "automatic_adjustment"
     STAGE_STARTED = "stage_started"
     PROGRESS = "progress"
     ARTIFACT = "artifact"
@@ -134,9 +136,7 @@ class TodoProductInteractionPage:
     items: tuple[TodoProductInteraction, ...]
     can_send: bool
     blocking_interaction_id: str | None
-    timeline: TodoProductInteractionTimeline = (
-        TodoProductInteractionTimeline()
-    )
+    timeline: TodoProductInteractionTimeline = TodoProductInteractionTimeline()
 
 
 def build_product_interaction_id() -> str:
@@ -145,6 +145,12 @@ def build_product_interaction_id() -> str:
     import uuid
 
     return f"tpi_{uuid.uuid4().hex}"
+
+
+def build_gate_failure_interaction_id(todo_id: str, stage_rollout_id: int) -> str:
+    """Build the idempotent identity for one failed gate handling attempt."""
+
+    return f"gate_failure:{todo_id}:{stage_rollout_id}"
 
 
 def build_stop_request_id(interaction_id: str) -> str:

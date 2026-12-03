@@ -9,12 +9,12 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from agentclaw.community.core.task.todos.bot_team_models import (
     BotTeamDefinition,
     BotTeamDetail,
+    BotTeamGateFailureAction,
     BotTeamNode,
     BotTeamRecord,
     BotTeamRevisionRecord,
     BotTeamStatus,
 )
-
 
 
 class _StrictSchema(BaseModel):
@@ -50,6 +50,10 @@ class BotTeamNodeSchema(_StrictSchema):
         max_length=4000,
         description="Free-text condition describing when this node is complete.",
     )
+    gate_failure_action: BotTeamGateFailureAction = Field(
+        default=BotTeamGateFailureAction.HUMAN_INTERVENTION,
+        description="Action taken when this node fails its acceptance gate.",
+    )
 
     @model_validator(mode="before")
     @classmethod
@@ -68,8 +72,12 @@ class BotTeamNodeSchema(_StrictSchema):
             for artifact in gate.get("required_artifacts", []):
                 if not isinstance(artifact, dict):
                     continue
-                artifact_type = artifact.get("artifact_type", artifact.get("type", "artifact"))
-                artifact_state = artifact.get("artifact_state", artifact.get("state", "created"))
+                artifact_type = artifact.get(
+                    "artifact_type", artifact.get("type", "artifact")
+                )
+                artifact_state = artifact.get(
+                    "artifact_state", artifact.get("state", "created")
+                )
                 min_count = artifact.get("min_count", 1)
                 conditions.append(
                     f"artifact {artifact_type} must reach state {artifact_state} "
@@ -85,6 +93,7 @@ class BotTeamNodeSchema(_StrictSchema):
             bot_ids=tuple(self.bot_ids),
             approval_required=self.approval_required,
             completion_gate=self.completion_gate,
+            gate_failure_action=self.gate_failure_action,
         )
 
     @classmethod
@@ -95,6 +104,7 @@ class BotTeamNodeSchema(_StrictSchema):
             bot_ids=list(value.bot_ids),
             approval_required=value.approval_required,
             completion_gate=value.completion_gate,
+            gate_failure_action=value.gate_failure_action,
         )
 
 
@@ -179,9 +189,7 @@ class BotTeamRevisionResponse(BaseModel):
     updated_at: datetime = Field(description="UTC last-modified timestamp.")
 
     @classmethod
-    def from_record(
-        cls, value: BotTeamRevisionRecord
-    ) -> "BotTeamRevisionResponse":
+    def from_record(cls, value: BotTeamRevisionRecord) -> "BotTeamRevisionResponse":
         return cls(
             bot_team_revision_id=value.bot_team_revision_id,
             bot_team_id=value.bot_team_id,

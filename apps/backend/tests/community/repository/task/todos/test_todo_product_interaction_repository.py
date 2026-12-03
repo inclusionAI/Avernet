@@ -10,6 +10,7 @@ from agentclaw.community.core.repository.implementations.task.todos.models impor
 from agentclaw.community.core.repository.implementations.task.todos.product_interaction_repository import (
     TodoProductInteractionRepository,
 )
+from agentclaw.community.core.errors import ValidationError
 from agentclaw.community.core.task.todos.errors import (
     TodoProductInteractionInFlightError,
     TodoProductInteractionNotCancellableError,
@@ -19,6 +20,7 @@ from agentclaw.community.core.task.todos.models import TodoStatus
 from agentclaw.community.core.task.todos.product_interaction_models import (
     TodoProductInteractionDeliveryState,
     TodoProductInteractionKind,
+    build_gate_failure_interaction_id,
     build_product_interaction_id,
     build_stop_request_id,
 )
@@ -183,6 +185,112 @@ def test_state_transitions_fail_closed_after_terminal_state(db, repository) -> N
             product_collet_id=22,
         )
 
+
+def test_system_gate_failure_is_idempotent_and_does_not_block_human(
+    db, repository
+) -> None:
+    todo_id = _todo_id(db, "todo_system")
+    interaction_id = build_gate_failure_interaction_id(todo_id, 101)
+
+    created = repository.get_or_create_system_interaction(
+        todo_id=todo_id,
+        interaction_id=interaction_id,
+        kind=TodoProductInteractionKind.GATE_FAILURE,
+        actor_id="todo_assistant",
+        actor_name="待办助手",
+        message="门禁未通过",
+        product_collet_id=22,
+    )
+    repeated = repository.get_or_create_system_interaction(
+        todo_id=todo_id,
+        interaction_id=interaction_id,
+        kind=TodoProductInteractionKind.GATE_FAILURE,
+        actor_id="todo_assistant",
+        actor_name="待办助手",
+        message="重复扫描不应覆盖",
+        product_collet_id=22,
+    )
+    human = repository.create_interaction_single_flight(
+        todo_id=todo_id,
+        interaction_id=build_product_interaction_id(),
+        client_request_id="client-system-human",
+        kind=TodoProductInteractionKind.HUMAN_MESSAGE,
+        actor_id="human_1",
+        actor_name=None,
+        message="人工补充",
+        product_collet_id=22,
+    )
+
+    assert repeated.interaction_id == created.interaction_id
+    assert repeated.request_message == "门禁未通过"
+    assert repository.get_blocking_interaction(todo_id=todo_id).interaction_id == (
+        human.interaction_id
+    )
+    due = repository.list_due_interactions(
+        now=datetime(2026, 12, 2, 12, 0, tzinfo=timezone.utc),
+        limit=10,
+    )
+    assert [row.interaction_id for row in due] == [human.interaction_id]
+
+
+def test_system_interaction_does_not_change_latest_human_reply_target(
+    db, repository
+) -> None:
+    todo_id = _todo_id(db, "todo_reply")
+    first_id = build_product_interaction_id()
+    repository.create_interaction_single_flight(
+        todo_id=todo_id,
+        interaction_id=first_id,
+        client_request_id="client-first",
+        kind=TodoProductInteractionKind.HUMAN_MESSAGE,
+        actor_id="human_1",
+        actor_name=None,
+        message="第一轮",
+        product_collet_id=22,
+    )
+    repository.complete_interaction(
+        interaction_id=first_id,
+        response_type="OPTIMIZE",
+        response_message="已调整",
+    )
+    repository.get_or_create_system_interaction(
+        todo_id=todo_id,
+        interaction_id=build_gate_failure_interaction_id(todo_id, 102),
+        kind=TodoProductInteractionKind.GATE_FAILURE,
+        actor_id="todo_assistant",
+        actor_name="待办助手",
+        message="门禁未通过",
+        product_collet_id=22,
+    )
+
+    reply = repository.create_interaction_single_flight(
+        todo_id=todo_id,
+        interaction_id=build_product_interaction_id(),
+        client_request_id="client-reply",
+        kind=TodoProductInteractionKind.HUMAN_MESSAGE,
+        actor_id="human_1",
+        actor_name=None,
+        message="继续补充",
+        product_collet_id=22,
+        reply_to_interaction_id=first_id,
+    )
+
+    assert reply.target_interaction_id == first_id
+
+
+def test_system_interaction_rejects_non_gate_failure_kind(db, repository) -> None:
+    todo_id = _todo_id(db, "todo_invalid_system")
+
+    with pytest.raises(ValidationError, match="unsupported system interaction kind"):
+        repository.get_or_create_system_interaction(
+            todo_id=todo_id,
+            interaction_id=build_product_interaction_id(),
+            kind=TodoProductInteractionKind.HUMAN_MESSAGE,
+            actor_id="todo_assistant",
+            actor_name="待办助手",
+            message="非法系统互动",
+            product_collet_id=22,
+        )
 
 def test_client_request_id_replays_one_interaction(db, repository) -> None:
     todo_id = _todo_id(db, "todo_4")

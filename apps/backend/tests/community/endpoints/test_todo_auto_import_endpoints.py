@@ -17,6 +17,7 @@ from agentclaw.community.core.task.todos.auto_import_models import (
     TodoAutoImportProgressStatus,
     TodoAutoImportRuleRecord,
     TodoAutoImportRuleStatus,
+    TodoAutoImportScheduleType,
 )
 from agentclaw.community.core.task.todos.errors import (
     TodoAutoImportRuleDisabledError,
@@ -51,12 +52,15 @@ def _rule(
     return TodoAutoImportRuleRecord(
         rule_id=_RULE_ID,
         space_id=SPACE_ID,
+        name="自动导入",
         source_container_ids=("dima-space-1", "dima-project-1"),
         filter_text="只导入需要我处理的高优任务",
         bot_id=BOT_ID,
         scheduler_bot_id=BOT_ID,
         trigger_interval_seconds=1800,
+        schedule_type=TodoAutoImportScheduleType.INTERVAL,
         cron_expression="*/30 * * * *",
+        timeout_secs=1800,
         status=status,
         cursor_updated_at=None,
         created_by=USER_ID,
@@ -116,7 +120,9 @@ class _FixedTodoAutoImports:
             bot_id=kwargs["bot_id"],
             scheduler_bot_id=kwargs["scheduler_bot_id"],
             trigger_interval_seconds=kwargs["trigger_interval_seconds"],
+            schedule_type=kwargs["schedule_type"],
             cron_expression=kwargs["cron_expression"],
+            timeout_secs=kwargs["timeout_secs"],
         )
 
     def list_rules(self, **kwargs: Any) -> tuple[TodoAutoImportRuleRecord, ...]:
@@ -218,6 +224,7 @@ def _bind_auto_import_world(world) -> None:
         headers=principal_headers(),
         json_body={
             "space_id": SPACE_ID,
+            "name": "自动导入",
             "source_container_ids": ["dima-space-1", "dima-project-1"],
             "filter_text": "只导入需要我处理的高优任务",
             "bot_id": BOT_ID,

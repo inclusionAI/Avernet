@@ -31,6 +31,19 @@ class TodoProductInteractionRepositoryProtocol(Protocol):
     ) -> TodoProductInteraction: ...
 
     @abstractmethod
+    def get_or_create_system_interaction(
+        self,
+        *,
+        todo_id: str,
+        interaction_id: str,
+        kind: TodoProductInteractionKind,
+        actor_id: str,
+        actor_name: str | None,
+        message: str,
+        product_collet_id: int,
+    ) -> TodoProductInteraction: ...
+
+    @abstractmethod
     def request_cancel_and_create_stop(
         self,
         *,

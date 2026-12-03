@@ -76,6 +76,7 @@ class TodoAutoImportBotDispatchService(TodoAutoImportBotDispatchProtocol):
         context = {
             "action": _AUTO_IMPORT_ACTION,
             "rule_id": rule.rule_id,
+            "rule_name": rule.name,
             "space_id": rule.space_id,
             "source_type": "dima",
             "source_container_ids": list(rule.source_container_ids),
@@ -86,12 +87,15 @@ class TodoAutoImportBotDispatchService(TodoAutoImportBotDispatchProtocol):
             ),
             "scan_complete_cursor_updated_at": now.isoformat(),
             "triggered_at": now.isoformat(),
+            "timeout_secs": rule.timeout_secs,
         }
         message = format_todo_auto_import_instruction(
             backend_url=self._backend_base_url,
             rule_id=rule.rule_id,
+            rule_name=rule.name,
             source_container_ids=rule.source_container_ids,
             filter_text=rule.filter_text,
+            timeout_secs=rule.timeout_secs,
             starting_cursor=rule.cursor_updated_at,
             scan_cutoff=now,
             skill_md_path=skill_md_path,

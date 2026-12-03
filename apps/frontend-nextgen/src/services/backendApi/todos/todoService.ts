@@ -408,9 +408,14 @@ function mapAutoImportRule(dto: TodoAutoImportRuleDto, path: string): TodoAutoIm
   if (dto.status !== 'enabled' && dto.status !== 'disabled') {
     throw invalidResponse(path, 'Dima 自动导入规则响应无效', dto);
   }
+  const scheduleType = dto.schedule_type;
+  if (scheduleType !== 'interval' && scheduleType !== 'cron') {
+    throw invalidResponse(path, 'Dima 自动导入规则响应无效', dto);
+  }
   return {
     ruleId: requiredText(dto.rule_id, path, dto),
     spaceId,
+    name: requiredText(dto.name, path, dto),
     sourceContainerIds,
     filterText: requiredText(dto.filter_text, path, dto),
     botId: requiredText(dto.bot_id, path, dto),
@@ -419,6 +424,9 @@ function mapAutoImportRule(dto: TodoAutoImportRuleDto, path: string): TodoAutoIm
         ? dto.scheduler_bot_id
         : undefined,
     triggerIntervalSeconds: positiveInteger(dto.trigger_interval_seconds, path, dto),
+    scheduleType,
+    cronExpression: requiredText(dto.cron_expression, path, dto),
+    timeoutSecs: positiveInteger(dto.timeout_secs, path, dto),
     status: dto.status,
     cursorUpdatedAt:
       typeof dto.cursor_updated_at === 'string' && dto.cursor_updated_at.trim() ? dto.cursor_updated_at : undefined,
