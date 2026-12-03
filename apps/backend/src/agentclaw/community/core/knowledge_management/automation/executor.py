@@ -4,9 +4,7 @@ from agentclaw.community.core.knowledge_management.automation.types import PAGE_
 from agentclaw.community.core.ports.bot_knowledge_authorization import (
     BotKnowledgeTransitionExecutor,
 )
-from agentclaw.community.core.ports.bot_knowledge_lifecycle import (
-    BotKnowledgeChangeKind,
-)
+from agentclaw.community.kernel.knowledge import KnowledgeError
 from agentclaw.community.kernel.knowledge_management import KnowledgeManagementError
 
 
@@ -80,9 +78,11 @@ class KnowledgeAutomationExecutor(BotKnowledgeTransitionExecutor):
 
     def apply(self, change):
         before, after = change.before, change.after
-        if change.kind == BotKnowledgeChangeKind.OWNER_HANDOFF and self._space(
-            before
-        ) == self._space(after):
+        if (
+            before is not None
+            and after is not None
+            and self._space(before) == self._space(after)
+        ):
             self._handoff(change)
             return
         if before is not None:
@@ -105,12 +105,20 @@ class KnowledgeAutomationExecutor(BotKnowledgeTransitionExecutor):
                 if not self._matches(change.bot_pk, after, new_space):
                     return
                 if self.repository.policy(new_space, item["kb_id"])["enabled"]:
-                    self._set(
-                        item["kb_id"],
-                        (after.bot_id, after.owner_id),
-                        True,
-                        self.access.owner(space_id=new_space, kb_id=item["kb_id"]),
-                    )
+                    try:
+                        self._set(
+                            item["kb_id"],
+                            (after.bot_id, after.owner_id),
+                            True,
+                            self.access.owner(space_id=new_space, kb_id=item["kb_id"]),
+                        )
+                    except (KnowledgeManagementError, KnowledgeError) as exc:
+                        # Retained ON policies can outlive their provider library.
+                        if not (
+                            exc.code == "KNOWLEDGE_REMOTE_NOT_FOUND"
+                            or (isinstance(exc, KnowledgeError) and exc.status == 404)
+                        ):
+                            raise
 
     def fill(self, payload):
         space_id, kb_id = payload["space_id"], payload["kb_id"]

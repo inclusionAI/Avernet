@@ -1,10 +1,13 @@
 """Per-library policy API: real user admission, atomic local policy and intent."""
 
+from agentclaw.community.core.knowledge_management.automation.contracts import (
+    KnowledgeAutoAuthorizationServiceProtocol,
+)
 from agentclaw.community.core.knowledge_management.services.service import require_id
 from agentclaw.community.kernel.knowledge_management import KnowledgeManagementError
 
 
-class KnowledgeAutoAuthorizationService:
+class KnowledgeAutoAuthorizationService(KnowledgeAutoAuthorizationServiceProtocol):
     def __init__(self, repository, management, spaces, identities, *, config):
         self.repository, self.management = repository, management
         self.spaces, self.identities = spaces, identities

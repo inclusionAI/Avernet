@@ -15,6 +15,7 @@ existing browser contract, not a vendor-specific engine dependency.
 ```yaml
 purpose: Provider-neutral workspace knowledge management and bounded display aggregation.
 provides:
+  - KnowledgeAutoAuthorizationServiceProtocol
   - KnowledgeAutoAuthorizationService
   - KnowledgeAutomationExecutor
   - KnowledgeManagementService
@@ -231,8 +232,16 @@ records; fresh entry may regrant a prior false. OFF retains actual grants.
 
 Manual grant APIs are unchanged. There is no manual-priority ledger, per-Bot lane,
 command reservation, progress store, completion marker or dedicated replay tool.
-Retries start from the beginning using existing Worker backoff/deadline. Current
-source checks skip stale entry/exit, not a FIFO or cross-service atomic guarantee.
+Retries start from the beginning using existing Worker backoff/deadline. An entry
+still pending after a lost provider response can regrant over a manual revocation
+made before its retry; continuous-membership manual priority is not guaranteed.
+Current source checks skip stale entry/exit, not a FIFO or cross-service atomic
+guarantee.
+Normalizing a legacy NULL Bot to its Owner's existing personal-space ID is not
+an entry: the source write emits no task, and retained normalization tasks have
+no grant effect. Entry tasks skip a provider library reported as not found and
+continue other libraries; access denials, conflicts and transient failures still
+propagate to the existing Worker retry. No local policy cleanup is inferred.
 Owner carryover creates the new subject's missing choice before revoking the old.
 
 `bot_knowledge_lifecycle.capture_enabled` is the only deployment admission flag,
