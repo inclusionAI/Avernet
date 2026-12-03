@@ -79,7 +79,7 @@ it('resumes partial SQLite DDL after failure without advancing the ledger premat
     spy.mockRestore();
     await runMigrations(db, 'sqlite');
     expect(await hasRetryAuditSchema(db)).toBe(true);
-    expect(raw.prepare('SELECT MAX(version) AS latest FROM schema_version').get()).toEqual({ latest: 164 });
+    expect(raw.prepare('SELECT MAX(version) AS latest FROM schema_version').get()).toEqual({ latest: 166 });
   });
 });
 
@@ -108,10 +108,10 @@ function mockMysql(dbType: 'mysql' | 'zdas', history = [161]) {
   return { db, exec, query, fixture, ledger };
 }
 
-const future = { version: 165, description: 'unrelated future version', sql: ['UPDATE migration_probe SET future = 1'] };
+const future = { version: 167, description: 'unrelated future version', sql: ['UPDATE migration_probe SET future = 1'] };
 const stubRegistry = () => vi.spyOn(registry, 'collectMigrations').mockReturnValue([migration, ...retryAuditProducerMigrations, ...auditedRetryNodeMigrations, future]);
 
-it.each(['mysql', 'zdas'] as const)('%s skips v162–v164 startup work, runs v165, and probes independently of MAX(version)', async dbType => {
+it.each(['mysql', 'zdas'] as const)('%s skips v162–v164 startup work, runs v167, and probes independently of MAX(version)', async dbType => {
   stubRegistry();
   const { db, fixture, exec, query, ledger } = mockMysql(dbType);
   const render = vi.spyOn(db.dialect, 'renderDdl');
@@ -119,7 +119,7 @@ it.each(['mysql', 'zdas'] as const)('%s skips v162–v164 startup work, runs v16
   expect(render.mock.calls.map(([ddl]) => ddl)).toEqual([
     expect.stringMatching(/^CREATE TABLE IF NOT EXISTS schema_version/), future.sql[0],
   ]);
-  expect([...ledger]).toEqual([161, 165]);
+  expect([...ledger]).toEqual([161, 167]);
   expect(exec).toHaveBeenCalledWith(future.sql[0]);
   expect(query.mock.calls.map(([sql]) => sql)).toEqual(['SELECT MAX(version) as v FROM schema_version']);
   for (const ddl of retryAuditMysqlDdl.slice(0, 3)) fixture.execute(ddl);
@@ -130,7 +130,7 @@ it.each(['mysql', 'zdas'] as const)('%s skips v162–v164 startup work, runs v16
   await runMigrations(db, dbType);
   expect(query.mock.calls.map(([sql]) => sql)).toEqual(['SELECT MAX(version) as v FROM schema_version']);
   expect(exec.mock.calls.map(([sql]) => sql)).toEqual([expect.stringMatching(/^CREATE TABLE IF NOT EXISTS schema_version/)]);
-  expect([...ledger]).toEqual([161, 165]);
+  expect([...ledger]).toEqual([161, 167]);
   exec.mockClear();
   expect(await hasRetryAuditSchema(db)).toBe(true);
   await expect(migration.migrate!(db)).rejects.toThrow('only SQLite can automatically migrate v162');
@@ -150,7 +150,7 @@ it.each(['prefix', 'non-unique', 'ascii', 'default', 'engine'] as const)('reject
   if (defect === 'engine') fixture.tables[1].engine = 'MyISAM';
   await expect(hasRetryAuditSchema(db)).rejects.toThrow('Incompatible retry audit schema');
   await expect(runMigrations(db, 'zdas')).resolves.toBeUndefined();
-  expect([...ledger]).toEqual([161, 165]);
+  expect([...ledger]).toEqual([161, 167]);
   expect(exec.mock.calls.some(([sql]) => /ALTER|CREATE (?:UNIQUE )?INDEX/.test(sql))).toBe(false);
 });
 
@@ -195,17 +195,17 @@ it('does not turn a metadata outage into readiness, but still runs independent o
   await expect(hasRetryAuditSchema(db)).rejects.toBe(failure);
   expect(exec).not.toHaveBeenCalled();
   await expect(runMigrations(db, 'mysql')).resolves.toBeUndefined();
-  expect([...ledger]).toEqual([161, 165]);
+  expect([...ledger]).toEqual([161, 167]);
 });
 
 it('does not trust an existing v162 ledger row for audited readiness when the physical schema is missing', async () => {
   stubRegistry();
-  const { db, exec, query, ledger } = mockMysql('mysql', [161, 162, 165]);
+  const { db, exec, query, ledger } = mockMysql('mysql', [161, 162, 167]);
   await runMigrations(db, 'mysql');
   expect(query.mock.calls.map(([sql]) => sql)).toEqual(['SELECT MAX(version) as v FROM schema_version']);
   expect(exec.mock.calls.map(([sql]) => sql)).toEqual([expect.stringMatching(/^CREATE TABLE IF NOT EXISTS schema_version/)]);
   expect(await hasRetryAuditSchema(db)).toBe(false);
-  expect([...ledger]).toEqual([161, 162, 165]);
+  expect([...ledger]).toEqual([161, 162, 167]);
 });
 
 it('exposes the repository ZDAS key-budget conflict without changing the scoped key', () => {

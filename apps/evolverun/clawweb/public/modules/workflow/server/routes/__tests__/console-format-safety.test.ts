@@ -10,6 +10,7 @@ import { apiLog } from "../internal-logger.js";
 import { createInternalDeployHistoryRouter } from "../internal/deploy-history.js";
 import { createInternalRunsRouter } from "../internal/runs.js";
 import { createRunBaasRouter } from "../run-baas-routes.js";
+import { createRunRecoveryActions } from "../../services/run-recovery-action.js";
 import { createRunsRouter } from "../runs.js";
 import { createWorkflowsRouter } from "../workflows.js";
 
@@ -34,10 +35,10 @@ afterEach(async () => {
   vi.restoreAllMocks();
 });
 
-async function listen(router: Router, admin = false) {
+async function listen(router: Router, admin = false, recoverySecured = false) {
   const app = express();
   app.use(express.json());
-  app.use((req, _res, next) => { req.isAdmin = admin; next(); });
+  app.use((req, res, next) => { req.isAdmin = admin; res.locals.runRecoverySecured = recoverySecured; next(); });
   app.use(router);
   const server = app.listen(0, "127.0.0.1");
   servers.push(server);
@@ -144,7 +145,7 @@ describe("route console format strings treat request-derived values as data", ()
     expect(onTerminal).toHaveBeenCalledExactlyOnceWith({ flowId, status: "failed" });
   });
 
-  it.each(["intervene", "rerun", "chat"] as const)("preserves successful BaaS %s despite diagnostic failures", async action => {
+  it.each(["intervene", "chat"] as const)("preserves successful BaaS %s despite diagnostic failures", async action => {
     const sessionError = originalFailure(`session ${message}`);
     const eventError = originalFailure(`event ${message}`);
     const run = { workflow_id: "workflow-1", status: "failed", origin_bot_id: "bot-1:owner-1",
@@ -156,20 +157,36 @@ describe("route console format strings treat request-derived values as data", ()
     const base = await listen(createRunBaasRouter(flowRepo as never, { insert } as never, null));
     const response = await send(`${base}/${encodeURIComponent(id)}/${action}`, "POST", action === "intervene" ? { action: "retry" } : { message });
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual(action === "rerun"
-      ? { ok: true, flowId: id, newFlowId: "message-1", sessionId: "session-new" }
-      : { ok: true, flowId: id, ...(action === "intervene" ? { action: "retry" } : {}), messageId: "message-1", sessionId: "session-new" });
+    expect(await response.json()).toEqual({ ok: true, flowId: id, ...(action === "intervene" ? { action: "retry" } : {}),
+      messageId: "message-1", sessionId: "session-new" });
     expect(baas.sendIntervention).toHaveBeenCalledOnce();
     expect(insert).toHaveBeenCalledOnce();
-    if (action !== "rerun") {
-      expect(flowRepo.updateSessionInfo).toHaveBeenCalledExactlyOnceWith(id, { originSessionId: "session-new" });
-      expectDiagnostic("warn", "[runs] failed to persist session_id for %s:", [id], sessionError,
-        `[runs] failed to persist session_id for ${id}:`);
-    }
+    expect(flowRepo.updateSessionInfo).toHaveBeenCalledExactlyOnceWith(id, { originSessionId: "session-new" });
+    expectDiagnostic("warn", "[runs] failed to persist session_id for %s:", [id], sessionError,
+      `[runs] failed to persist session_id for ${id}:`);
     const event = action === "intervene" ? "intervention" : action;
     expectDiagnostic("warn", `[runs] failed to record ${event} event for %s:`, [id], eventError,
       `[runs] failed to record ${event} event for ${id}:`);
-    expect(console.warn).toHaveBeenCalledTimes(action === "rerun" ? 1 : 2);
+    expect(console.warn).toHaveBeenCalledTimes(2);
+    expect(console.error).not.toHaveBeenCalled();
+  });
+
+  it("keeps successful rerun acknowledgement and omits audit failure details", async () => {
+    const flowRunRepo = { findFullByFlowIdStrict: async () => ({ flow_id: "source-1", workflow_id: "workflow-1", status: "failed",
+      origin_bot_id: "bot-1:owner-1", credentials_json: JSON.stringify({ BOT_ID: "bot-1", OWNER_ID: "owner-1" }),
+      input_json: JSON.stringify({ command: "/workflow run workflow-1" }) }) };
+    const insert = vi.fn().mockRejectedValue(originalFailure());
+    baas.sendIntervention.mockImplementation(async ({ messageId }) => ({ ok: true, messageId, sessionId: "session-new" }));
+    const actions = createRunRecoveryActions({ flowRunRepo: flowRunRepo as never, nodeExecRepo: null, sendIntervention: baas.sendIntervention });
+    const base = await listen(createRunBaasRouter(flowRunRepo as never, { insert } as never,
+      { actions, principal: async () => ({ actorId: "owner-1", isAdmin: true }) }), false, true);
+    const response = await send(`${base}/source-1/rerun`, "POST", {});
+    expect(response.status).toBe(200);
+    const result = await response.json();
+    expect(result).toEqual({ ok: true, flowId: "source-1", requestId: expect.any(String), messageId: result.requestId,
+      newFlowId: null, sessionId: "session-new" });
+    expect(insert).toHaveBeenCalledOnce();
+    expect(console.warn).toHaveBeenCalledExactlyOnceWith("[runs] rerun audit was not recorded");
     expect(console.error).not.toHaveBeenCalled();
   });
 

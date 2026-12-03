@@ -5,6 +5,11 @@ import type { Server } from 'node:http';
 import Database from 'better-sqlite3';
 import express from 'express';
 import { SqliteDatabase, runMigrations, type IDatabase } from '@avernet/clawweb-shared/server/db';
+import { FlowRunRepository } from '@avernet/workflow/server/repositories/flow-run-repository';
+import { NodeExecutionRepository } from '@avernet/workflow/server/repositories/node-execution-repository';
+import { RunRecoveryBatchRepository } from '@avernet/workflow/server/repositories/run-recovery-batch-repository';
+import { createRunRecoveryActions } from '@avernet/workflow/server/services/run-recovery-action';
+import { RunRecoveryBatchSource } from '@avernet/workflow/server/services/run-recovery-batch/source';
 import type { ClawWebLifecycle } from '../bootstrap.js';
 
 const state = vi.hoisted(() => ({ db: null as IDatabase | null, publicKeyB64: '' }));
@@ -99,4 +104,113 @@ it('does not fall back to unsigned dev mode when the configured public key is in
   expect((await post('/runs', insert)).status).toBe(503);
   expect((await post('/bot-workflow-permissions/check', permission)).status).toBe(503);
   expect(raw.prepare('SELECT COUNT(*) AS count FROM flow_runs').get()).toEqual({ count: 0 });
+});
+
+const WORKFLOW = 'fixture-workflow';
+const BOT = 'fixture-bot:owner';
+const ID = '74313981-7237-45c3-a949-a899b959afc2';
+const KEY = `agent:main:session:${ID}:user:owner`;
+const NODE = 'review';
+const FLOW = 'taskguard-run';
+const STARTED = 1_796_176_800;
+const PARAMS = { account: '00042' };
+const LAUNCH = {
+  flow_id: FLOW, workflow_id: WORKFLOW, status: 'running', triggered_by: 'workflow', started_at: STARTED,
+  origin_bot_id: BOT, origin_session_id: ID, origin_session_key: KEY,
+  credentials_json: JSON.stringify({ BOT_ID: "fixture-bot", OWNER_ID: "owner", BOT_TYPE: "service", STAGE: "verify" }),
+  input_json: '{"command":"review this fixture","message":"review this fixture","fileCount":0,"hasMessage":true}',
+  params_json: JSON.stringify(PARAMS),
+};
+const FINISHED = {
+  status: 'failed', retry_epoch: 0, completed_at: STARTED + 1,
+  input_json: JSON.stringify({ message: 'review this fixture', params: PARAMS, fileCount: 0 }),
+};
+
+async function recoveryFixture() {
+  await start('prod', publicKeyB64);
+  const db = state.db!;
+  const runs = new FlowRunRepository(db);
+  const nodes = new NodeExecutionRepository(db);
+  // Use the production route mounted by the bootstrap, with the TaskGuard
+  // wire shape covered independently in TaskGuard's own package tests.
+  const request = (method: 'GET' | 'POST' | 'PUT', path: string, body?: unknown, authenticate = true) =>
+    fetch(`${base}/runs${path}`, { method, headers: {
+      ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+      ...(authenticate ? signed(body) : {}),
+    }, body: body === undefined ? undefined : JSON.stringify(body) });
+  const register = () => request('POST', '', LAUNCH);
+  const complete = (body = FINISHED) => request('PUT', `/${FLOW}/completion`, body);
+  const sender = vi.fn();
+  const actions = createRunRecoveryActions({ flowRunRepo: runs, nodeExecRepo: nodes,
+    supportsFencedRetry: () => true, sendIntervention: sender });
+  return { db, runs, nodes, request, register, complete, actions, sender };
+}
+
+it('captures launch origin on real signed TaskGuard registration without copying the credential-bearing native checkpoint', async () => {
+  const f = await recoveryFixture();
+  expect((await f.request('POST', '', LAUNCH, false)).status).toBe(401);
+  expect(await f.runs.findFullByFlowIdStrict(FLOW)).toBeNull();
+  expect((await f.register()).status).toBe(201);
+  const captured = await f.runs.findFullByFlowIdStrict(FLOW);
+  expect(captured).toMatchObject({ state_json: null, params_json: JSON.stringify(PARAMS),
+    launch_origin_json: JSON.stringify({ botId: BOT, sessionId: ID, sessionKey: KEY }) });
+  const read = await f.request('GET', `/${FLOW}`);
+  expect(read.ok).toBe(true);
+  const { data } = await read.json();
+  expect(data).toMatchObject({ flow_id: FLOW });
+  expect(data).not.toHaveProperty('launch_origin_json');
+
+  expect(await f.nodes.insert({ flowId: FLOW, workflowId: WORKFLOW, nodeId: NODE, status: 'failed', attempt: 1,
+    startedAt: STARTED, completedAt: STARTED + 1 })).toBeGreaterThan(0);
+  expect((await f.complete()).status).toBe(200);
+  const recovery = { requestId: 'operator-request', nodeId: NODE };
+  const retry = { ...recovery, mode: 'retry', flowId: FLOW, expectedEpoch: 0 } as const;
+  await expect(f.actions.prepare(retry)).resolves.toMatchObject({ botId: BOT, sessionId: KEY, lifecycleStage: 'verify' });
+  const retryRequest = { flow_id: FLOW, retry_epoch: 1,
+    state_json: JSON.stringify({ workflowId: WORKFLOW, retryEpoch: 1 }), recovery };
+  expect((await f.request('PUT', `/${FLOW}/recovery-retry-resume`, retryRequest, false)).status).toBe(401);
+  expect((await f.request('PUT', `/${FLOW}/recovery-retry-resume`, retryRequest)).status).toBe(200);
+  expect((await f.complete({ ...FINISHED, retry_epoch: 1, completed_at: STARTED + 2 })).status).toBe(200);
+  expect((await f.runs.findFullByFlowIdStrict(FLOW))?.launch_origin_json).toBe(captured?.launch_origin_json);
+  await expect(f.actions.prepare({ ...retry, expectedEpoch: 1 })).resolves.toMatchObject({ sessionId: KEY });
+
+  expect(await f.runs.updateSessionInfo(FLOW, { originSessionId: 'changed', originSessionKey: 'changed' })).toBe(true);
+  await expect(f.actions.prepare({ ...retry, expectedEpoch: 1 })).rejects.toMatchObject({ code: 'invalid_source' });
+  expect(await f.runs.updateSessionInfo(FLOW, { originBotId: 'different-bot:owner' })).toBe(true);
+  await expect(f.actions.prepare({ mode: 'rerun', flowId: FLOW, requestId: 'rerun' })).rejects.toMatchObject({ code: 'invalid_source' });
+  expect((await f.runs.findFullByFlowIdStrict(FLOW))?.launch_origin_json).toBe(captured?.launch_origin_json);
+  expect(f.sender).not.toHaveBeenCalled();
+});
+
+it('correlates a newly failed rerun using the origin captured at engine registration, not a patched session or a hand-seeded checkpoint', async () => {
+  const f = await recoveryFixture();
+  const source = new RunRecoveryBatchSource(f.db);
+  const attempt = { requestId: ID, messageId: ID, sessionId: KEY, startedAt: STARTED * 1000,
+    checkedAt: STARTED * 1000, botId: BOT, target: { flowId: 'original-run', completedAt: STARTED - 1, epoch: 0 } };
+  expect((await f.register()).status).toBe(201);
+  expect(await source.observe('rerun', WORKFLOW, attempt, null)).toMatchObject({ state: 'pending', newFlowId: FLOW });
+  expect((await f.complete()).status).toBe(200);
+  expect(await source.observe('rerun', WORKFLOW, attempt, null)).toEqual({ state: 'failed', newFlowId: FLOW,
+    target: { flowId: FLOW, completedAt: FINISHED.completed_at, epoch: 0 } });
+  await expect(f.actions.prepare({ mode: 'rerun', flowId: FLOW, requestId: 'second-round' })).resolves.toMatchObject({ botId: BOT });
+
+  const before = await source.sourceFingerprint(WORKFLOW, FLOW);
+  expect(before).toEqual(expect.any(String));
+  // Simulate a row without launch evidence while keeping the same mutable columns.
+  await f.db.exec('UPDATE flow_runs SET launch_origin_json = NULL WHERE flow_id = ?', [FLOW]);
+  expect(await source.sourceFingerprint(WORKFLOW, FLOW)).not.toBe(before);
+  expect(await source.observe('rerun', WORKFLOW, attempt, null)).toEqual({ state: 'unknown', newFlowId: null });
+});
+
+it('supports ordinary registration and legacy single rerun when the database lacks v166, without fabricating session evidence', async () => {
+  const f = await recoveryFixture();
+  await f.db.exec('ALTER TABLE flow_runs DROP COLUMN launch_origin_json');
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  expect((await f.register()).status).toBe(201);
+  expect(warn).toHaveBeenCalledWith('[db] Run recovery launch origin unavailable: apply the flow_runs migration');
+  expect((await f.complete()).status).toBe(200);
+  await expect(new RunRecoveryBatchRepository(f.db).ensureAvailable()).resolves.toBe(false);
+  await expect(f.actions.prepare({ mode: 'rerun', flowId: FLOW, requestId: 'rerun' })).resolves.toMatchObject({ botId: BOT });
+  await expect(f.actions.prepare({ mode: 'retry', flowId: FLOW, requestId: 'retry', nodeId: NODE, expectedEpoch: 0 }))
+    .rejects.toMatchObject({ code: 'invalid_source' });
 });

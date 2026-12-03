@@ -3,6 +3,7 @@
  * No dependency on ClawFlow; shares the same database schema.
  */
 import type { IDatabase } from "@avernet/clawweb-shared/server/db";
+import { RECOVERY_RETRY_EVENT } from "./run-recovery-retry-admission.js";
 
 export type FlowEventRow = {
   id: number;
@@ -102,6 +103,8 @@ export class FlowEventRepository {
     // both the reserved namespace and disguised IDs carrying its audit marker.
     if (event.id.startsWith("aistudio_manual_")
       || (event.data?.source === "aistudio-train" && event.data?.manual === true)) return false;
+    // Recovery receipts are written only by the transaction that admits the epoch.
+    if (event.type === RECOVERY_RETRY_EVENT || event.id.startsWith('cortex-retry-admitted:')) return false;
     try {
       const now = this.db.dialect.now();
       await this.db.exec(

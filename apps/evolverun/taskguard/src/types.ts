@@ -1,4 +1,5 @@
 import type { FanoutConfig, FanoutState, FanoutChildRequest } from "./executors/subworkflow-fanout-types.js";
+import type { RetryCommandOptions } from "./recovery/retry-request.js";
 
 // ── YAML Workflow Spec Types ──
 
@@ -1878,7 +1879,7 @@ export type ControllerAction =
   | { action: "packValidate"; packId: string }
   | { action: "cutoverCheck"; workflowId: string }
   | { action: "confirm"; note?: string; flowId?: string }
-  | { action: "retry"; nodeId?: string; flowId?: string; reason?: string; useCurrentDef?: boolean; debug?: boolean; inputOverrides?: Record<string, string> }
+  | ({ action: "retry" } & RetryCommandOptions)
   | { action: "submit"; nodeId: string; flowId?: string; resultJson?: string; text?: string }
   | { action: "skip"; nodeId: string; reason: string; flowId?: string; resultJson?: string; runHooks: boolean }
   | { action: "revise"; note: string; nodeId?: string; flowId?: string }

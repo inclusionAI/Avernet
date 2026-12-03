@@ -98,7 +98,7 @@ afterEach(async () => {
 describe('callback compensation requires no managed schema', () => {
   it('keeps compensation unregistered alongside approval consumption and input snapshots', () => {
     const collected = registry.collectMigrations();
-    expect(collected.filter(m => m.version >= 158)).toEqual([
+    expect(collected.filter(m => m.version >= 158 && m.version <= 164)).toEqual([
       expect.objectContaining({ version: 158 }),
       approvalConsumptionMigrations[0],
       approvalInputSnapshotMigrations[0],

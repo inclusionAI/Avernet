@@ -1,4 +1,5 @@
 import { mirrorRunPhase, mirrorRunStatus, resumeRunForRetry } from "./flow-run-lifecycle.js";
+import { resumeRunForRecoveryRetry } from "./recovery-retry-admission.js";
 /**
  * FlowRunRepository — persists and queries flow run summaries.
  *
@@ -8,9 +9,11 @@ import { mirrorRunPhase, mirrorRunStatus, resumeRunForRetry } from "./flow-run-l
  * Closeout writes propagate persistence failures; ordinary telemetry is best-effort.
  */
 import type { IDatabase, Row } from "../types.js";
+import type { RecoveryRetryAdmission } from "../../recovery/retry-request.js";
 import { nowForDb } from "../types.js";
 import type { IFlowRunRepository, FlowRunReapFields } from "./types.js";
 import { expectedRetryEpoch } from "./retry-epoch.js";
+import { captureDirectLaunchOrigin, isMissingLaunchOriginColumn } from "./launch-origin.js";
 
 // ── Types ──
 
@@ -46,6 +49,12 @@ export type FlowRunRow = {
   gmt_create: number;
   gmt_modified: number | null;
 };
+
+type FlowRunStorageRow = FlowRunRow & { launch_origin_json?: string | null };
+
+function withoutLaunchOrigin({ launch_origin_json: _launchOrigin, ...run }: FlowRunStorageRow): FlowRunRow {
+  return run;
+}
 
 export type FlowRunInsert = {
   flowId: string;
@@ -108,13 +117,13 @@ export class FlowRunRepository implements IFlowRunRepository {
         if (!v) return null;
         return v.length > max ? v.slice(0, max - 3) + "..." : v;
       };
-      await this.db.exec(
+      const insert = (origin: string | null) => this.db.exec(
         `INSERT INTO flow_runs
           (flow_id, workflow_id, workflow_title, status, params_json, input_json,
            node_count, succeeded_count, failed_count, triggered_by, identity_key,
            current_phase, started_at, credentials_json, origin_session_key,
-           origin_session_id, origin_bot_id, user_id, plugin_version, engine, gmt_create, gmt_modified)
-         VALUES (?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           origin_session_id, origin_bot_id, user_id, plugin_version, engine, gmt_create, gmt_modified${origin === null ? "" : ", launch_origin_json"})
+         VALUES (?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?${origin === null ? "" : ", ?"})`,
         [
           run.flowId,
           run.workflowId,
@@ -136,8 +145,17 @@ export class FlowRunRepository implements IFlowRunRepository {
           truncate(run.engine),
           now,
           now,
+          ...(origin === null ? [] : [origin]),
         ],
       );
+      const origin = captureDirectLaunchOrigin(run);
+      try {
+        await insert(origin);
+      } catch (error) {
+        if (origin === null || !isMissingLaunchOriginColumn(error)) throw error;
+        console.warn("[db] Run recovery launch origin unavailable: provision flow_runs.launch_origin_json");
+        await insert(null);
+      }
       return true;
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
@@ -243,6 +261,10 @@ export class FlowRunRepository implements IFlowRunRepository {
     return resumeRunForRetry(this.db, flowId, retryEpoch, stateJson);
   }
 
+  async resumeRecoveryRetry(flowId: string, retryEpoch: number, stateJson: string, recovery: RecoveryRetryAdmission) {
+    return resumeRunForRecoveryRetry(this.db, flowId, retryEpoch, stateJson, recovery);
+  }
+
   /**
    * Update node_count for a flow run.
    */
@@ -293,11 +315,11 @@ export class FlowRunRepository implements IFlowRunRepository {
    */
   async findByFlowId(flowId: string): Promise<FlowRunRow | null> {
     try {
-      const rows = await this.db.query<FlowRunRow>(
+      const [row] = await this.db.query<FlowRunStorageRow>(
         `SELECT * FROM flow_runs WHERE flow_id = ?`,
         [flowId],
       );
-      return rows[0] ?? null;
+      return row ? withoutLaunchOrigin(row) : null;
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
       console.warn(`[db] FlowRunRepository.findByFlowId failed: ${msg}`);
@@ -315,12 +337,13 @@ export class FlowRunRepository implements IFlowRunRepository {
    */
   async findStaleRunning(cutoffEpochSecs: number, limit = 100, offset = 0): Promise<FlowRunRow[]> {
     try {
-      return await this.db.query<FlowRunRow>(
+      const rows = await this.db.query<FlowRunStorageRow>(
         `SELECT * FROM flow_runs
          WHERE status = 'running' AND started_at < ?
          ORDER BY started_at ASC, flow_id ASC LIMIT ? OFFSET ?`,
         [cutoffEpochSecs, limit, offset],
       );
+      return rows.map(withoutLaunchOrigin);
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
       console.warn(`[db] FlowRunRepository.findStaleRunning failed: ${msg}`);
@@ -360,10 +383,11 @@ export class FlowRunRepository implements IFlowRunRepository {
       const where = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
       params.push(limit, offset);
 
-      return await this.db.query<FlowRunRow>(
+      const rows = await this.db.query<FlowRunStorageRow>(
         `SELECT * FROM flow_runs ${where} ORDER BY started_at DESC LIMIT ? OFFSET ?`,
         params,
       );
+      return rows.map(withoutLaunchOrigin);
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
       console.warn(`[db] FlowRunRepository.findRuns failed: ${msg}`);

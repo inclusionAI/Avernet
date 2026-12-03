@@ -8,10 +8,13 @@ import { FlowRunRepository } from '../../repositories/flow-run-repository.js';
 import type { NodeExecutionRepository } from '../../repositories/node-execution-repository.js';
 import type { FlowEventRepository } from '../../repositories/event-repository.js';
 import { createRunsRouter } from '../runs.js';
+import { runRecoverySecurity } from '../run-recovery-security.js';
+import { createRunRecoveryActions } from '../../services/run-recovery-action.js';
 import { RunSubworkflowsService } from '../../services/run-subworkflows-service.js';
 import { RunSubworkflowsRepository } from '../../repositories/run-subworkflows-repository.js';
 
 const clientFetch = globalThis.fetch;
+const origin = 'https://workbench.example.test';
 vi.mock('@avernet/clawweb-shared/server/db', async original => ({
   ...await original<typeof import('@avernet/clawweb-shared/server/db')>(),
   resolveBaasConfig: () => ({ apiKey: 'test-key', baseUrl: 'https://example.test', iamtoken: '' }),
@@ -21,9 +24,9 @@ vi.mock('@avernet/clawevolve/server/services/baas-intervention', () => ({ sendIn
 const cleanup: Array<() => Promise<void>> = [];
 afterEach(async () => { for (const close of cleanup.splice(0)) await close(); vi.restoreAllMocks(); vi.clearAllMocks(); });
 
-type Path = 'session' | 'intervene' | 'rerun' | 'abort' | 'chat' | 'poll-message' | '';
+type Path = 'session' | 'intervene' | 'rerun' | 'retry' | 'abort' | 'chat' | 'poll-message' | '';
 const cases = [
-  ['rerun', {}], ['abort', {}], ['chat', { message: 'hello' }],
+  ['rerun', {}], ['retry', { nodeId: 'content-analysis' }], ['abort', {}], ['chat', { message: 'hello' }],
   ['poll-message', { messageId: 'msg' }], ['', {}],
 ] as const;
 const allCases = [['session', { originSessionKey: 'changed' }], ['intervene', { action: 'retry' }], ...cases] as const;
@@ -46,22 +49,27 @@ async function fixture(state: string | null) {
   const nodes = { reconcileStaleRunning: vi.fn().mockResolvedValue(0), deleteByFlowId: vi.fn().mockResolvedValue(0) };
   const events = { insert: vi.fn().mockResolvedValue(undefined), deleteByFlowId: vi.fn().mockResolvedValue(0) };
   const externalFetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({ data: { status: 'DONE' } }), { status: 200 }));
-  const app = express(); app.use(express.json());
+  raw.prepare('UPDATE flow_runs SET origin_bot_id = ?, credentials_json = ?').run('bot:admin', '{"BOT_ID":"bot","OWNER_ID":"admin"}');
+  const actions = createRunRecoveryActions({ flowRunRepo: repo, nodeExecRepo: null, sendIntervention: send });
+  const app = express(); app.use('/api/runs', runRecoverySecurity([origin])); app.use(express.json());
   app.use((req, _res, next) => { req.isAdmin = req.headers['x-admin'] === 'true'; next(); });
-  app.use('/runs', createRunsRouter(repo, nodes as unknown as NodeExecutionRepository, events as unknown as FlowEventRepository, null, null, null, null, null, null, null, reader));
+  app.use('/api/runs', createRunsRouter(repo, nodes as unknown as NodeExecutionRepository, events as unknown as FlowEventRepository,
+    null, null, null, null, null, null, null, reader, { runRecovery: { actions,
+      principal: async req => req.get('authorization') === 'Bearer admin-fixture' ? { actorId: 'admin', isAdmin: true } : null } }));
   const server = await new Promise<Server>(resolve => { const s = app.listen(0, '127.0.0.1', () => resolve(s)); });
   cleanup.push(() => new Promise<void>(resolve => server.close(() => resolve())), () => db.close());
-  const url = `http://127.0.0.1:${(server.address() as { port: number }).port}/runs/run`;
+  const url = `http://127.0.0.1:${(server.address() as { port: number }).port}/api/runs/run`;
   const request = (path: Path, body: unknown, admin = true) => clientFetch(path ? `${url}/${path}` : url, {
-    method: path === 'session' ? 'PATCH' : path ? 'POST' : 'DELETE', headers: { 'content-type': 'application/json', 'x-admin': String(admin), 'x-user-id': 'admin' },
+    method: path === 'session' ? 'PATCH' : path ? 'POST' : 'DELETE', headers: { 'content-type': 'application/json', 'x-admin': String(admin), 'x-user-id': 'admin',
+      origin, 'x-run-recovery-csrf': '1', ...(admin ? { authorization: 'Bearer admin-fixture' } : {}) },
     body: JSON.stringify(body),
   });
-  send.mockResolvedValue({ ok: true, messageId: 'message', sessionId: 'new-id' });
+  send.mockImplementation(async input => ({ ok: true, messageId: input.messageId ?? 'message', sessionId: 'new-id' }));
   return { raw, repo, abort, remove, update, nodes, events, externalFetch, request };
 }
 
 describe('temporary fanout child guard on other public operations', () => {
-  it('retains the real registered origin after a mirror update and denies all seven public operations', async () => {
+  it('retains the real registered origin after a mirror update and denies all eight public operations', async () => {
     const origin = { parentFlowId: 'parent', itemId: 'item', attemptNumber: 1 };
     const f = await fixture(JSON.stringify({ fanoutOrigin: origin, currentPhase: 'before' }));
     expect(await f.repo.updateStateJson('run', JSON.stringify({ currentPhase: 'after' }))).toBe(true);
@@ -85,10 +93,16 @@ describe('temporary fanout child guard on other public operations', () => {
     }
   });
 
-  it.each(allCases)('does not newly block legacy managed child operation %s', async (path, body) => {
+  it.each(allCases.filter(([path]) => path !== 'rerun' && path !== 'retry'))('does not newly block legacy managed child operation %s', async (path, body) => {
     const f = await fixture(JSON.stringify({ _fanoutIdentity: { parentFlowId: 'parent' }, _fanoutRevision: 1 }));
     if (path === 'intervene') f.raw.exec("UPDATE flow_runs SET status = 'failed'");
     expect((await f.request(path, body)).status).toBe(200);
+  });
+
+  it('does not rerun a legacy managed child as a standalone run', async () => {
+    const f = await fixture(JSON.stringify({ _fanoutIdentity: { parentFlowId: 'parent' }, _fanoutRevision: 1 }));
+    expect((await f.request('rerun', {})).status).toBe(409);
+    expect(send).not.toHaveBeenCalled();
   });
 
   it.each(cases)('denies %s before side effects, including for admin', async (path, body) => {
@@ -118,6 +132,9 @@ describe('temporary fanout child guard on other public operations', () => {
   });
   it('keeps ordinary rerun, chat, polling, abort and admin delete working', async () => {
     const f = await fixture('{}');
+    const message = 'inspect the fixture';
+    f.raw.prepare('UPDATE flow_runs SET input_json = ?, params_json = ? WHERE flow_id = ?')
+      .run(JSON.stringify({ command: message, message, fileCount: 0, hasMessage: true }), '{}', 'run');
     expect((await f.request('rerun', {})).status).toBe(200);
     expect((await f.request('chat', { message: 'hello' })).status).toBe(200);
     expect((await f.request('poll-message', { messageId: 'msg' })).status).toBe(200);

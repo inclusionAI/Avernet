@@ -1,11 +1,11 @@
 import type { IDatabase } from '@avernet/clawweb-shared/server/db';
 
-/** Called after acquiring the parent run lock, the same lock that guards v2 registration.
- * Use the original mailbox columns; an older schema with no mailbox cannot have a v2 owner. */
-export async function hasAuditedRetryOwner(tx: IDatabase, flowId: string): Promise<boolean> {
+/** Write decisions require the parent lock used by v2 registration. Read-only
+ * displays may opt out of locking; use only original mailbox columns either way. */
+export async function hasAuditedRetryOwner(tx: IDatabase, flowId: string, lock = true): Promise<boolean> {
   try {
     const rows = await tx.query(`SELECT 1 FROM flow_retry_requests WHERE flow_id = ? AND status = 'v2_managed'
-      LIMIT 1${tx.dialect.driver === 'mysql2' ? ' FOR UPDATE' : ''}`, [flowId]);
+      LIMIT 1${lock && tx.dialect.driver === 'mysql2' ? ' FOR UPDATE' : ''}`, [flowId]);
     return rows.length > 0;
   } catch (error) {
     if (isMissingLegacyTable(tx, error, 'flow_retry_requests')) return false;

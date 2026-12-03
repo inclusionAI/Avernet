@@ -43,8 +43,10 @@ async function usingV163(use: (raw: Database.Database, db: SqliteDatabase) => Pr
   const raw = new Database(snapshot);
   const db = new SqliteDatabase(raw);
   vi.spyOn(console, 'log').mockImplementation(() => {});
+  // Keep the schema-diff and ledger assertions scoped to the v164 upgrade.
+  const scope = vi.spyOn(registry, 'collectMigrations').mockReturnValue(registry.collectMigrations().filter(m => m.version <= 164));
   try { await use(raw, db); }
-  finally { await db.close(); }
+  finally { scope.mockRestore(); await db.close(); }
 }
 
 it('registers only one v164, after v163, and rejects a conflicting version', () => {

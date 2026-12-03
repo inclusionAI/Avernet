@@ -21,8 +21,6 @@ beforeEach(() => {
   f.raw.exec(`ALTER TABLE node_executions ADD COLUMN error_text TEXT; ALTER TABLE node_executions ADD COLUMN completed_at INTEGER;
     ALTER TABLE node_executions ADD COLUMN gmt_modified INTEGER;
     INSERT INTO node_executions (flow_id,status) VALUES ('flow','running');
-    CREATE TABLE flow_events (event_id TEXT,flow_id TEXT,workflow_id TEXT,node_id TEXT,event_type TEXT,attempt INTEGER,time INTEGER,
-      data_json TEXT,error_text TEXT,gmt_create INTEGER,gmt_modified INTEGER);
     CREATE TABLE update_audit (id INTEGER);
     CREATE TRIGGER audit_update AFTER UPDATE ON flow_runs BEGIN INSERT INTO update_audit VALUES (1); END;`);
 });

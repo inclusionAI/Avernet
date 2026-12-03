@@ -1,5 +1,5 @@
 import { reconcileTerminalNodes } from './node-reconcile.js';
-import { legacyFlowScope, withLegacyFlowWrite } from './legacy-retry-write-fence.js';
+import { hasAuditedRetryOwner, legacyFlowScope, withLegacyFlowWrite } from './legacy-retry-write-fence.js';
 /**
  * NodeExecutionRepository — reads and writes node_executions table via raw SQL.
  * No dependency on ClawFlow; shares the same database schema.
@@ -169,9 +169,20 @@ export class NodeExecutionRepository {
     );
   }
 
-  /** Latest persisted row per node. Attempt numbers may reset on a later retry epoch. */
-  async findLatestByFlowId(flowId: string): Promise<NodeExecutionRow[]> {
+  /** Audited retries keep the persisted row order even in the recovery picker. */
+  async findLatestByFlowId(flowId: string, ordering: "persisted" | "execution-time" | "recovery-display" = "persisted"): Promise<NodeExecutionRow[]> {
     try {
+      if (ordering === "execution-time" || (ordering === "recovery-display" && !await hasAuditedRetryOwner(this.db, flowId, false))) {
+        return await this.db.query<NodeExecutionRow>(
+          `SELECT ne.* FROM node_executions ne
+           WHERE ne.flow_id = ? AND ne.id = (
+             SELECT candidate.id FROM node_executions candidate
+             WHERE candidate.flow_id = ne.flow_id AND candidate.node_id = ne.node_id
+             ORDER BY candidate.started_at DESC, candidate.id DESC LIMIT 1
+           ) ORDER BY ne.started_at ASC, ne.id ASC`,
+          [flowId],
+        );
+      }
       return await this.db.query<NodeExecutionRow>(
         `SELECT ne.* FROM node_executions ne
          INNER JOIN (

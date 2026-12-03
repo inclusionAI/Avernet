@@ -6,6 +6,7 @@
  * swapping the persistence layer without changing business logic.
  */
 
+import type { RecoveryRetryAdmission } from "../../recovery/retry-request.js";
 import type {
   ScheduledTrigger,
   CreateTriggerInput,
@@ -130,6 +131,8 @@ export interface IFlowRunRepository {
   markFailedIfRunning(flowId: string, fields: FlowRunReapFields): Promise<boolean>;
   /** The only terminal reopening path: caller supplies captured epoch + 1. */
   resumeForRetry(flowId: string, retryEpoch: number, stateJson?: string): Promise<'resumed' | 'not_found' | 'conflict'>;
+  /** Strict failed-node admission with an atomic correlation event; never falls back to resumeForRetry. */
+  resumeRecoveryRetry(flowId: string, retryEpoch: number, stateJson: string, recovery: RecoveryRetryAdmission): Promise<'resumed' | 'not_found' | 'conflict'>;
   updateStatus(flowId: string, status: string, retryEpoch?: number): Promise<boolean>;
   updateCurrentPhase(flowId: string, currentPhase: string, retryEpoch?: number): Promise<boolean>;
   updateNodeCount(flowId: string, nodeCount: number): Promise<boolean>;

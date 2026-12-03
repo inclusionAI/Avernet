@@ -21,7 +21,9 @@ export function timeoutFixture() {
     started_at INTEGER NOT NULL, state_json TEXT COLLATE NOCASE, completed_at INTEGER,
     result_json TEXT, current_phase TEXT, total_duration_ms INTEGER, total_token_usage INTEGER,
     gmt_modified INTEGER, succeeded_count INTEGER, failed_count INTEGER, input_json TEXT
-  ); CREATE TABLE node_executions (flow_id TEXT, status TEXT);`);
+  ); CREATE TABLE flow_events (event_id TEXT, flow_id TEXT, workflow_id TEXT, node_id TEXT, event_type TEXT,
+      attempt INTEGER, time INTEGER, data_json TEXT, error_text TEXT, gmt_create INTEGER, gmt_modified INTEGER);
+    CREATE TABLE node_executions (flow_id TEXT, status TEXT);`);
   const db = new SqliteDatabase(raw);
   const repo = new FlowRunRepository(db);
   const onTerminal = vi.fn(async () => {});

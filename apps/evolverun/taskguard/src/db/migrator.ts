@@ -6,6 +6,7 @@
  */
 import type { IDatabase, Row } from "./types.js";
 import { applyApprovalCardSnapshotMigration, approvalCardSnapshotMigrations, assertApprovalCardSnapshotSchema } from "./migrations/approval-card-snapshot.js";
+import { applySqliteLaunchOriginMigration, sqliteLaunchOriginMigration } from "./migrations/launch-origin.js";
 import { adaptDdl, migrations, type DbType } from "./schema.js";
 
 const SCHEMA_VERSION_TABLE_SQL = `CREATE TABLE IF NOT EXISTS schema_version (
@@ -96,6 +97,8 @@ export class SchemaMigrator {
       await this.db.transaction(async (tx) => {
         if (migration.version === approvalCardSnapshotMigrations[0].version) {
           await applyApprovalCardSnapshotMigration(tx, this.dbType, adaptedSql);
+        } else if (migration.version === sqliteLaunchOriginMigration.version) {
+          await applySqliteLaunchOriginMigration(tx);
         } else {
           for (const ddl of adaptedSql) await tx.exec(ddl);
         }
