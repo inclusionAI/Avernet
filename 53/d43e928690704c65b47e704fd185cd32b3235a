@@ -1,0 +1,33 @@
+apps/frontend-nextgen/README.md
+  s_07d4e340cda282::t_4a3488c31103ec 63-73
+apps/frontend-nextgen/test/pages/Workspace/GroupChatPane.test.tsx
+  s_07d4e340cda282::t_27750e136029b0 334,341,344,346-348
+apps/frontend-nextgen/src/pages/Workspace/components/GroupChatPane/GroupChatEmptyState.tsx
+  s_07d4e340cda282::t_4a8aa518e2e2e1 14-16,18,35,57,59,72,86
+apps/frontend-nextgen/src/pages/Workspace/components/GroupHeader.tsx
+  s_07d4e340cda282::t_646a75ecb184c1 26,74,110-113,116-118,154,158,164,166
+apps/frontend-nextgen/src/pages/Workspace/components/GroupParticipantAvatar.tsx
+  s_07d4e340cda282::t_54a3c9b6f0f537 1-14
+apps/frontend-nextgen/src/pages/Workspace/components/GroupSidebar/GroupAvatarStack.tsx
+  s_07d4e340cda282::t_df1bec13ec8b9d 3,35
+apps/frontend-nextgen/test/pages/Workspace/components/GroupChatPane/GroupChatEmptyState.test.tsx
+  s_07d4e340cda282::t_83133e1fa6a01b 4,66-83,117
+apps/frontend-nextgen/test/pages/Workspace/components/GroupHeader.test.tsx
+  s_07d4e340cda282::t_85e83c6739a599 87-105,107,110-113,206-209,211,214-222,224-226,230,296
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "53d43e928690704c65b47e704fd185cd32b3235a",
+  "prompts": {},
+  "sessions": {
+    "s_07d4e340cda282": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23087-1e5f-73d1-be71-63b0aeeac04a",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "章梧 <zhangwu.zh@antgroup.com>"
+    }
+  }
+}
