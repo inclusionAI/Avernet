@@ -1,0 +1,33 @@
+apps/backend/docs/diagnostics/bot-runtime.md
+  s_a10c2b2f06c00a::t_bf3ae240ab771b 44,48-57
+apps/baas/docs/diagnostics/arca-sdk-exception-boundaries.md
+  s_a10c2b2f06c00a::t_bf3ae240ab771b 38-43
+apps/baas/tests/unit/plugins/sandbox/arca/test_arca_sdk.py
+  s_a10c2b2f06c00a::t_bf3ae240ab771b 1787-1792,1804-1805,1810,1812-1814
+apps/baas/src/secbaas/enterprise/plugins/sandbox/arca/_arca_sdk.py
+  s_a10c2b2f06c00a::t_e352bc313724ff 272,283-284,297,299,302,304,307,309
+apps/backend/src/agentclaw/corp/core/devices/services/passport_recovery.py
+  s_a10c2b2f06c00a::t_be66460c4e124b 54-56,285,307,373,380-381,384,402,406,505
+apps/backend/src/agentclaw/corp/plugins/prod/passport_recovery_runtime.py
+  s_a10c2b2f06c00a::t_c0aa02e1a0a7b3 12,15,19,48,76,79,122
+apps/backend/tests/corp/core/devices/services/test_passport_recovery.py
+  s_a10c2b2f06c00a::t_986213d4674d45 30,86,97,162-168,173,178-180,199-200,217-218,247-248,274-275,324-325,337-338,359-360,384-385,408-409
+apps/backend/tests/corp/core/devices/test_passport_recovery_target.py
+  s_a10c2b2f06c00a::t_189a3a97025770 80,204,207,216,229
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "06d13d8d418a122031925b2dd270bee68634d7d9",
+  "prompts": {},
+  "sessions": {
+    "s_a10c2b2f06c00a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23795-8ad7-75d2-814b-8c770343b0fe",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    }
+  }
+}
