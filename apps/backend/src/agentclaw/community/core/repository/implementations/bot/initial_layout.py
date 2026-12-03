@@ -15,6 +15,8 @@ from agentclaw.community.core.repository.implementations.bot.knowledge_effects i
     subject_of,
 )
 from agentclaw.community.utils.env_utils import get_current_env
+from agentclaw.community.core.workspace.constants import SUPPORTED_ENGINE_TYPES
+from agentclaw.community.plugin_api.models import BotModel
 from agentclaw.community.core.skills_pool.types import (
     InitialSkillLayoutSelection,
     SkillLayout,
@@ -28,7 +30,47 @@ class BotInitialLayoutRepositoryMixin:
     _db: Any
     Model: Any
 
-    def _new_bot_model(self, bot_data: dict[str, Any]) -> Any: ...
+    def _new_bot_model(self, bot_data: dict[str, Any]) -> BotModel:
+        share_policy = bot_data.get("share_policy")
+        if share_policy is not None:
+            share_policy = json.dumps(share_policy)
+
+        ext = bot_data.get("ext")
+        if ext is not None:
+            ext = json.dumps(ext)
+
+        engine_types = bot_data.get("engine_types")
+        engine_types = (
+            json.dumps(engine_types)
+            if engine_types is not None
+            else json.dumps(list(SUPPORTED_ENGINE_TYPES))
+        )
+
+        return self.Model(
+            bot_id=bot_data["bot_id"],
+            bot_name=bot_data.get("bot_name"),
+            bot_desc=bot_data.get("bot_desc"),
+            entity_id=bot_data["entity_id"],
+            entity_type=bot_data["entity_type"],
+            creator_id=bot_data["creator_id"],
+            owner_id=bot_data["owner_id"],
+            engine_types=engine_types,
+            status=bot_data.get("status", "PENDING"),
+            binding_id=bot_data.get("binding_id"),
+            modifier_id=bot_data.get("modifier_id"),
+            share_policy=share_policy,
+            is_delete=bot_data.get("is_delete", 0),
+            active_engine=bot_data.get("active_engine", "moltis"),
+            device_id=bot_data.get("device_id"),
+            env=get_current_env(),
+            owner_name=bot_data.get("owner_name"),
+            public=bot_data.get("public", "0"),
+            ext=ext,
+            bot_type=bot_data.get("bot_type", "personal"),
+            template_type=bot_data.get("template_type"),
+            space_id=bot_data.get("space_id"),
+            identity_bot_id=bot_data.get("identity_bot_id"),
+        )
 
     def insert(self, bot_data: dict[str, Any]) -> dict[str, Any]:
         with self._knowledge_effects.transaction(self._db) as db:
