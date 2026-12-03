@@ -154,9 +154,9 @@ export function RecoveryHistory({ task, children }: { task: RecoveryTask; childr
           ))}
         </ol>
         {(permissionWaiting || planWaiting) && (
-          <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-md bg-primary/5 p-3 text-sm">
-            <div className="min-w-0">
-              <strong>{permissionWaiting ? '需要你处理配合事项' : '等待你确认修复方案'}</strong>
+          <div className="mt-3 flex flex-col items-start gap-3 rounded-md bg-primary/5 p-3 text-sm">
+            <div className="min-w-0 w-full space-y-2">
+              <strong className="block">{permissionWaiting ? '需要你处理配合事项' : '等待你确认修复方案'}</strong>
               {permissionWaiting && task.ownerRequest?.summary && (
                 <MarkdownReport content={readableReport(task.ownerRequest.summary)} />
               )}
