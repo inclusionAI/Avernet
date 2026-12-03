@@ -10,7 +10,7 @@ import { TaskTypePicker } from './TaskTypePicker';
 import { useEvolutionContext } from './useEvolutionContext';
 import VersionList from './VersionList';
 
-const recoverySpaceQueryKeys = ['recoveryBot', 'recoveryEnv', 'recoveryBotName', 'recoveryPage', 'recoveryTaskId'];
+const recoverySpaceQueryKeys = ['recoveryBot', 'recoveryEnv', 'recoveryBotName', 'recoveryPage', 'recoveryTaskId', 'recoveryRecordId'];
 
 function EvolutionFactoryContent({ context, recoveryScopeChanging }: {
   context: ReturnType<typeof useEvolutionContext>;
