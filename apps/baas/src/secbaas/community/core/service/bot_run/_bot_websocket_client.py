@@ -20,7 +20,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 import websockets
-from websockets.asyncio.client import ClientConnection, connect
+from websockets.asyncio.client import ClientConnection
 from websockets.protocol import State
 
 from secbaas.community.api.bot_interaction import InteractionResolution
@@ -55,12 +55,6 @@ def _is_loopback_websocket_uri(uri: str) -> bool:
         return False
 
 
-class _NonRedirectingConnect(connect):
-    def process_redirect(self, exc: Exception) -> Exception:
-        # websockets' default may follow even a same-host redirect to a new device path.
-        return exc
-
-
 class BotWebSocketClient:
     """Bot WebSocket 客户端（纯异步版本）
 
@@ -77,8 +71,6 @@ class BotWebSocketClient:
         platform: str = "python",
         mode: str = "cli",
         headers: dict[str, str] | None = None,
-        *,
-        follow_redirects: bool = True,
     ):
         self.uri = uri
         self.client_id = client_id or f"client-{uuid.uuid4().hex[:8]}"
@@ -86,7 +78,6 @@ class BotWebSocketClient:
         self.platform = platform
         self.mode = mode
         self.headers = headers or {}
-        self._follow_redirects = follow_redirects
 
         self._ws: ClientConnection | None = None
         self._recv_task: asyncio.Task[None] | None = None
@@ -147,7 +138,7 @@ class BotWebSocketClient:
         ssl_context: ssl.SSLContext | None = None
         if self.uri.startswith("wss://"):
             ssl_context = ssl.create_default_context()
-            if disable_ssl_verify and self._follow_redirects:
+            if disable_ssl_verify:
                 ssl_context.check_hostname = False
                 ssl_context.verify_mode = ssl.CERT_NONE
 
@@ -169,11 +160,8 @@ class BotWebSocketClient:
             # Adapter endpoints are loopback-only and must connect directly.
             connect_kwargs["proxy"] = None
             logger.debug("WebSocket connection uses direct loopback transport")
-        connector = (
-            websockets.connect if self._follow_redirects else _NonRedirectingConnect
-        )
         self._ws = await asyncio.wait_for(
-            connector(self.uri, **connect_kwargs),
+            websockets.connect(self.uri, **connect_kwargs),
             timeout=timeout,
         )
         self._connection_epoch = object()

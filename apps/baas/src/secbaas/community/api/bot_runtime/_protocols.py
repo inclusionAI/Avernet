@@ -207,22 +207,6 @@ class BotHttpConnInfoDispatcher(Protocol):
     ) -> HttpConnectionInfo: ...
 
 
-class OwnerMessageService(Protocol):
-    async def deliver(
-        self,
-        *,
-        bot_id: str,
-        expected_device_id: str,
-        lifecycle_stage: str,
-        session_id: str | None,
-        message_id: str | None,
-        message: str,
-        context: "BotChatContext",
-    ) -> tuple[str, str]:
-        """Return message and session IDs after ACK from the selected device only."""
-        ...
-
-
 @runtime_checkable
 class BotRunner(Protocol):
     """Bot Runner 协议

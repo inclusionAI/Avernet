@@ -6,7 +6,6 @@ Supports both auto-selection (default) and targeted device selection via device_
 
 from __future__ import annotations
 
-import asyncio
 from typing import TYPE_CHECKING
 
 from secbaas.community.api.bot_runtime import (
@@ -128,9 +127,45 @@ class DefaultBotWssDispatcher(BotBaseDispatcher, BotWssDispatcher):
             f"device_uuid={device_uuid}"
         )
 
-        paas_device_id = await asyncio.to_thread(
-            self._get_specific_active_provider, bot_uuid, device_uuid, tenant, env
+        # 1. Look up bot
+        bot = self._bot_repo.get_active_by_bot_uuid(bot_uuid, tenant, env)
+        if not bot:
+            logger.warning(f"Bot not found: bot_uuid={bot_uuid}, tenant={tenant}")
+            raise BotNotFoundError(bot_uuid)
+
+        # 2. List all devices for this bot and find the specific one
+        devices = self._device_repo.list_by_bot_id(
+            bot_id=bot.id, tenant=tenant, env=env
         )
+        # fmt: off
+        device = next(
+            (
+                d
+                for d in devices
+                if d.device_uuid == device_uuid
+            ),
+            None,
+        )
+        # fmt: on
+        if not device:
+            logger.warning(f"Device {device_uuid} not found for bot {bot_uuid}")
+            raise NoDevicesFoundError(
+                f"Device {device_uuid} not found for bot {bot_uuid}"
+            )
+
+        # 3. Validate device is ACTIVE
+        if device.status != "ACTIVE":
+            logger.warning(
+                f"Device {device_uuid} is not active (status={device.status})"
+            )
+            raise NoActiveDevicesError(
+                f"Device {device_uuid} is not active (status={device.status})"
+            )
+
+        # 4. Validate provider_device_id
+        paas_device_id = device.provider_device_id
+        if paas_device_id is None:
+            raise RuntimeError(f"Device {device_uuid} has no provider_device_id")
 
         logger.info(
             f"Using specific device: device_uuid={device_uuid}, "
@@ -144,15 +179,7 @@ class DefaultBotWssDispatcher(BotBaseDispatcher, BotWssDispatcher):
             path=path,
             ws_conn_mode=ws_conn_mode,
         )
-        # The provider call can await remote work. Recheck membership and the
-        # provider ID after it returns, not only against its earlier snapshot.
-        confirmed_provider_id = await asyncio.to_thread(
-            self._get_specific_active_provider, bot_uuid, device_uuid, tenant, env
-        )
-        if confirmed_provider_id != paas_device_id:
-            raise NoDevicesFoundError(f"Device {device_uuid} changed provider target")
         conn_info.device_id = paas_device_id
-        conn_info.device_uuid = device_uuid
 
         logger.info(
             f"Dispatched WS connection for specific device: "
@@ -161,53 +188,3 @@ class DefaultBotWssDispatcher(BotBaseDispatcher, BotWssDispatcher):
         )
 
         return conn_info
-
-    def _get_specific_active_provider(
-        self, bot_uuid: str, device_uuid: str, tenant: str, env: str
-    ) -> str:
-        # 1. Look up bot
-        bot = self._bot_repo.get_active_by_bot_uuid(bot_uuid, tenant, env)
-        if not bot or (bot.bot_uuid, bot.tenant, bot.env) != (bot_uuid, tenant, env):
-            logger.warning(f"Bot not found: bot_uuid={bot_uuid}, tenant={tenant}")
-            raise BotNotFoundError(bot_uuid)
-
-        # 2. List all devices for this bot and find the specific one
-        devices = self._device_repo.list_by_bot_id(
-            bot_id=bot.id, tenant=tenant, env=env
-        )
-        matching_devices = [
-            d
-            for d in devices
-            if (d.device_uuid, d.tenant, d.env) == (device_uuid, tenant, env)
-        ]
-        if len(matching_devices) != 1:
-            logger.warning(f"Device {device_uuid} not found for bot {bot_uuid}")
-            raise NoDevicesFoundError(
-                f"Device {device_uuid} not found for bot {bot_uuid}"
-            )
-        device = matching_devices[0]
-
-        # 3. Validate device is ACTIVE
-        if device.status != "ACTIVE":
-            logger.warning(
-                f"Device {device_uuid} is not active (status={device.status})"
-            )
-            raise NoActiveDevicesError(
-                f"Device {device_uuid} is not active (status={device.status})"
-            )
-
-        # 4. Validate provider_device_id
-        paas_device_id = device.provider_device_id
-        if not paas_device_id or not paas_device_id.strip():
-            raise RuntimeError(f"Device {device_uuid} has no provider_device_id")
-        if any(
-            # The provider may strip a template suffix before dialing. Treat a
-            # shared raw ID as ambiguous rather than dialing it.
-            d.device_uuid != device_uuid
-            and d.provider_device_id
-            and d.provider_device_id.split("@", 1)[0] == paas_device_id.split("@", 1)[0]
-            for d in devices
-        ):
-            raise NoDevicesFoundError(f"Device {device_uuid} shares a provider target")
-
-        return paas_device_id

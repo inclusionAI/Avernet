@@ -44,7 +44,6 @@ from ._internal_protocols import (
     PostRunCallback,
 )
 from ._noop_message_dispatcher import NoopMessageDispatcher
-from ._owner_message import DevicePinnedOwnerMessageService
 from ._queue_task_message_dispatcher import QueueTaskMessageDispatcher
 from ._runner import BotBindingNotFoundError, BotRunner
 from ._session_key_matcher import SessionKeyMatcher
@@ -67,7 +66,6 @@ __all__ = [
     "CallerBotService",
     "BotSessionError",
     "ConcurrentSessionError",
-    "DevicePinnedOwnerMessageService",
     "NotConnectedError",
     "build_caller_identity_metadata",
     "binding_data_to_info",

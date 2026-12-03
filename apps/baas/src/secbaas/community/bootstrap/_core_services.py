@@ -37,7 +37,6 @@ from secbaas.community.core.service.bot_run import (
     BotServiceSelector,
     CallerBotService,
     ClawBotService,
-    DevicePinnedOwnerMessageService,
     QueueTaskMessageDispatcher,
     ResultGuardExecutor,
     SerializingExecutor,
@@ -96,7 +95,7 @@ from secbaas.community.core.service.template_manage import DefaultDeviceTemplate
 from secbaas.community.core.service.tenant_manage import DefaultTenantManageService
 from secbaas.community.spi.sandbox import PaasSandboxPlugins
 
-from ._chat_transport import build_chat_transport, build_pinned_chat_transport
+from ._chat_transport import build_chat_transport
 
 
 def _real_bot_service_plugin(
@@ -726,17 +725,6 @@ class CoreServiceContainer(containers.DeclarativeContainer):
     bot_binding_resolver = providers.Singleton(
         BotBindingResolver,
         bot_service_plugin=bot_service_plugin,
-    )
-
-    owner_message_service = providers.Singleton(
-        DevicePinnedOwnerMessageService,
-        binding_resolver=bot_binding_resolver,
-        run_repository=bot_run_repository,
-        wss_dispatcher=bot_wss_dispatcher,
-        adapters=engine_adapter_registry,
-        config=baas_bot_service_config,
-        transport_factory=providers.Object(build_pinned_chat_transport),
-        result_timeout=config.bot_runner.default_timeout,
     )
 
     bot_runner = providers.Singleton(

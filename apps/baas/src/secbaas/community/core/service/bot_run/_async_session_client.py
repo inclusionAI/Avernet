@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import base64
 from dataclasses import dataclass
-from typing import Any, TypedDict, cast
+from typing import Any, cast
 
 import aiohttp
 
@@ -17,10 +17,6 @@ from secbaas.community.http_header import get_http_header_plugin
 from secbaas.community.logger import get_logger
 
 logger = get_logger("core-bot-run")
-
-
-class _RedirectOptions(TypedDict, total=False):
-    allow_redirects: bool
 
 
 @dataclass
@@ -76,14 +72,11 @@ class AsyncSessionClient:
         headers: dict[str, str] | None = None,
         timeout: float = 30.0,
         engine: str | None = None,
-        *,
-        follow_redirects: bool = True,
     ):
         self.base_url = base_url.rstrip("/")
         self.headers = headers or {}
         self.timeout = timeout
         self.engine = engine
-        self._follow_redirects = follow_redirects
         self._session: aiohttp.ClientSession | None = None
 
     async def get_session_runtime_status(self, session_id: str) -> SessionRuntimeStatus:
@@ -157,11 +150,7 @@ class AsyncSessionClient:
         engine: str | None = None,
     ) -> SessionInfo:
         params = {"engine": engine or self.engine}
-        # The exact lookup must keep the encoded key in one URL segment.
-        encode = (
-            base64.b64encode if self._follow_redirects else base64.urlsafe_b64encode
-        )
-        encoded_session_id = encode(session_id.encode()).decode()
+        encoded_session_id = base64.b64encode(session_id.encode()).decode()
         resp = await self._request(
             "GET", f"/api/sessions/{encoded_session_id}", params=params
         )
@@ -294,14 +283,7 @@ class AsyncSessionClient:
         get_http_header_plugin().inject_header(headers)
 
         try:
-            redirect_options: _RedirectOptions = (
-                {} if self._follow_redirects else {"allow_redirects": False}
-            )
-            async with session.request(
-                method, url, json=json, headers=headers, **redirect_options
-            ) as resp:
-                if not self._follow_redirects and 300 <= resp.status < 400:
-                    raise RuntimeError("Pinned session endpoint returned a redirect")
+            async with session.request(method, url, json=json, headers=headers) as resp:
                 body = await self._read_json_body(resp, method, url)
         except (TimeoutError, aiohttp.ClientError) as e:
             logger.error(

@@ -1,9 +1,9 @@
 """Open API request/response model definitions"""
 
 from datetime import datetime
-from typing import Annotated, Any, Literal
+from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import BaseModel, Field
 
 from secbaas.community.api import ApiResponse
 from secbaas.community.api.bot_runtime import SessionRuntimeStatus
@@ -112,47 +112,6 @@ class MessageRequest(BaseModel):
             "bot_options.lifecycle_stage (str, optional): Bot lifecycle stage, set to 'eval' for eval routing."
         ),
     )
-
-
-_ExactIdentifier = Annotated[
-    str, StringConstraints(strict=True, min_length=1, pattern=r"^[^\s]+$")
-]
-
-
-class OwnerMessageBotOptions(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    lifecycle_stage: Literal["online", "verify", "draft"] = "online"
-
-
-class OwnerMessageSenderOptions(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    sender: Literal["owner"] = Field(default="owner", alias="from")
-
-
-class OwnerMessageMetadata(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    session_id: _ExactIdentifier | None = None
-    bot_options: OwnerMessageBotOptions = Field(default_factory=OwnerMessageBotOptions)
-    sender_options: OwnerMessageSenderOptions = Field(
-        default_factory=OwnerMessageSenderOptions
-    )
-
-
-class OwnerMessageRequest(BaseModel):
-    """Send as the Bot owner through a single exact BaaS device UUID."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    message: str = Field(min_length=1)
-    bot_id: str = Field(strict=True, max_length=128, pattern=r"^[^\s:]+:[^\s:]+$")
-    expected_device_id: _ExactIdentifier = Field(
-        max_length=128, description="Exact BaaS device UUID, not a provider device ID"
-    )
-    message_id: _ExactIdentifier | None = Field(default=None, max_length=128)
-    metadata: OwnerMessageMetadata = Field(default_factory=OwnerMessageMetadata)
 
 
 class StreamMessageRequest(BaseModel):

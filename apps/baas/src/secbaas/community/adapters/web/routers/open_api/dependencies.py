@@ -118,14 +118,6 @@ def normalize_bot_id(bot_id: str) -> str:
     return bot_id
 
 
-def normalize_owner_message_bot_id(bot_id: str) -> str:
-    """Normalize zero-padded employee numbers, but never alias opaque owner IDs."""
-    _, _, owner = bot_id.rpartition(":")
-    if owner.isascii() and owner.isdecimal():
-        return normalize_bot_id(bot_id)
-    return bot_id
-
-
 def resolve_bot_id_from_api_key(api_key_record: APIKeyRecord) -> str:
     """Resolve bot_id from the API Key record, handling zero-padded employee numbers
 
@@ -189,8 +181,6 @@ def match_allowed_bots(target_bot_id: str, allowed_bots: list[str]) -> str | Non
 def validate_policy(
     api_key_record: APIKeyRecord,
     target_bot_id: str,
-    *,
-    exact_target: bool = False,
 ) -> str:
     """Validate access permission to the target bot based on the API Key's policy
 
@@ -202,7 +192,6 @@ def validate_policy(
     Args:
         api_key_record: API Key record
         target_bot_id: Target bot ID, formatted as <real_bot_id>:<entity_id>
-        exact_target: Require the requested Bot/owner pair; never rewrite the target.
 
     Returns:
         str: The bot_id to use after successful validation.
@@ -218,15 +207,7 @@ def validate_policy(
         # Explicit allow-all
         return target_bot_id
 
-    if exact_target:
-        allowed = {
-            normalize_owner_message_bot_id(bot_id)
-            for bot_id in policy.allowed_bots
-            if isinstance(bot_id, str)
-        }
-        matched = target_bot_id if target_bot_id in allowed else None
-    else:
-        matched = match_allowed_bots(target_bot_id, policy.allowed_bots)
+    matched = match_allowed_bots(target_bot_id, policy.allowed_bots)
     if matched is None:
         # Whitelist miss / empty (including NONE) denies all bots (fail-closed)
         raise HTTPException(
