@@ -8559,6 +8559,19 @@ source={input_spec_source}
 写完 review_decision.json 后，在回复末尾输出：SPEC_COMPLETE"""
 
 
+def _round_agent_id(prefix, task_id, round_no):
+    # OpenClaw truncates registry IDs at 64 characters. Keep the unique suffix intact.
+    suffix = f"-r{round_no:03d}-{uuid.uuid4().hex[:8]}"
+    readable = re.sub(r"[^a-z0-9_-]+", "-", str(task_id).lower())
+    return f"{prefix}-{readable[:64 - len(prefix) - len(suffix) - 1]}{suffix}"
+
+
+def _agent_status_log(result):
+    elapsed = result.get("elapsed")
+    duration = f"{elapsed:.0f}s" if isinstance(elapsed, (float, int)) else "unknown"
+    return f"agent status={result['status']}, exit={result.get('exitCode')}, elapsed={duration}"
+
+
 def action_auto_tune(args):
     killed = _cleanup_orphan_openclaw_agents()
     if killed:
@@ -8568,7 +8581,7 @@ def action_auto_tune(args):
     tune_dir.mkdir(parents=True, exist_ok=True)
 
     model = _optimizer_model(args, "tune")
-    agent_id = f"{TUNE_AGENT_NAME}-{_safe_slug(paths['task_id'])}-r{args.round:03d}-{uuid.uuid4().hex[:8]}"
+    agent_id = _round_agent_id(TUNE_AGENT_NAME, paths["task_id"], args.round)
     workspace = Path(paths["workspace"])
 
     business_core = select_business_core(args)
@@ -8598,7 +8611,7 @@ def action_auto_tune(args):
         result, tune_dir / "agent_session"
     )
 
-    _log(args, "ensure-tune", f"agent status={result['status']}, exit={result.get('exitCode')}, elapsed={result.get('elapsed'):.0f}s")
+    _log(args, "ensure-tune", _agent_status_log(result))
     _log_block(args, "ensure-tune", "AGENT STDOUT", result.get("stdout", ""))
     if result.get("stderr"):
         _log_block(args, "ensure-tune", "AGENT STDERR", result.get("stderr", ""))
@@ -8648,7 +8661,7 @@ def action_auto_review(args):
     spec_dir.mkdir(parents=True, exist_ok=True)
 
     model = _optimizer_model(args, "review")
-    agent_id = f"{REVIEW_AGENT_NAME}-{_safe_slug(paths['task_id'])}-r{args.round:03d}-{uuid.uuid4().hex[:8]}"
+    agent_id = _round_agent_id(REVIEW_AGENT_NAME, paths["task_id"], args.round)
     workspace = Path(paths["workspace"])
 
     business_core = select_business_core(args)
@@ -8678,7 +8691,7 @@ def action_auto_review(args):
         result, spec_dir / "agent_session"
     )
 
-    _log(args, "ensure-review", f"agent status={result['status']}, exit={result.get('exitCode')}, elapsed={result.get('elapsed'):.0f}s")
+    _log(args, "ensure-review", _agent_status_log(result))
     _log_block(args, "ensure-review", "AGENT STDOUT", result.get("stdout", ""))
     if result.get("stderr"):
         _log_block(args, "ensure-review", "AGENT STDERR", result.get("stderr", ""))

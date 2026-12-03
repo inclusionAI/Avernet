@@ -1,5 +1,6 @@
 """Tune exhaustion rejects the round without evaluating or promoting a candidate."""
 import json
+import re
 from argparse import Namespace
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -250,3 +251,20 @@ def test_failure_to_record_rejection_cannot_fall_through_to_bench(run_case, monk
     for operation in c.candidates.values():
         operation.assert_not_called()
     assert c.requests == []
+
+
+@pytest.mark.parametrize(("timing", "expected"), [
+    ({}, "unknown"), ({"elapsed": None}, "unknown"), ({"elapsed": 12.3}, "12s"),
+])
+def test_agent_status_log_accepts_optional_elapsed(timing, expected):
+    assert MOD._agent_status_log({"status": "succeeded", **timing}) == (
+        f"agent status=succeeded, exit=None, elapsed={expected}"
+    )
+
+
+@pytest.mark.parametrize("prefix", [MOD.TUNE_AGENT_NAME, MOD.REVIEW_AGENT_NAME])
+def test_long_rsi_task_id_fits_openclaw_registry(prefix):
+    task_id = "EV-RSI-" + "a" * 32
+    agent = MOD._round_agent_id(prefix, task_id, 1)
+    assert len(agent) <= 64
+    assert re.fullmatch(r"[a-z0-9_-]+-r001-[0-9a-f]{8}", agent)
