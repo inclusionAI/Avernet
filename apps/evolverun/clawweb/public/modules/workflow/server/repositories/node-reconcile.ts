@@ -1,4 +1,5 @@
 import type { IDatabase } from '@avernet/clawweb-shared/server/db';
+import { hasResultSaveFailure } from './result-save-failure-marker.js';
 import { hasAuditedRetryOwner } from './legacy-retry-write-fence.js';
 import { isMissingRetryEpoch, matchesRetryEpoch, terminalStatuses } from './flow-run-write-fence.js';
 
@@ -21,7 +22,7 @@ export async function reconcileTerminalNodes(
     try { [parent] = await read(true); }
     catch (error) { if (!isMissingRetryEpoch(error)) throw error; [parent] = await read(false); }
     if (!parent || parent.status !== flowStatus || !matchesRetryEpoch(parent, retryEpoch)
-      || await hasAuditedRetryOwner(tx, flowId)) throw new NodeReconcileConflict();
+      || await hasResultSaveFailure(tx, flowId) || await hasAuditedRetryOwner(tx, flowId)) throw new NodeReconcileConflict();
     const target = flowStatus === 'failed' ? 'failed' : 'skipped';
     const message = flowStatus === 'succeeded' ? 'Node still running when workflow succeeded — reconciled to skipped'
       : flowStatus === 'failed' ? 'Node still running when workflow failed — reconciled to failed'

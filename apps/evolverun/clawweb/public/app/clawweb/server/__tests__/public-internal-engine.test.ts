@@ -1,12 +1,15 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { generateKeyPairSync, sign } from 'node:crypto';
+import { createHash, generateKeyPairSync, randomUUID, sign } from 'node:crypto';
 import { once } from 'node:events';
 import type { Server } from 'node:http';
 import Database from 'better-sqlite3';
 import express from 'express';
+import { rateLimit } from 'express-rate-limit';
 import { SqliteDatabase, runMigrations, type IDatabase } from '@avernet/clawweb-shared/server/db';
+import { createRequiredInternalEngineSignature } from '@avernet/clawweb-shared/server/middleware/internal-engine-signature';
 import { FlowRunRepository } from '@avernet/workflow/server/repositories/flow-run-repository';
 import { NodeExecutionRepository } from '@avernet/workflow/server/repositories/node-execution-repository';
+import { createInternalNodeExecutionsRouter } from '@avernet/workflow/server/routes/internal/node-executions';
 import { RunRecoveryBatchRepository } from '@avernet/workflow/server/repositories/run-recovery-batch-repository';
 import { createRunRecoveryActions } from '@avernet/workflow/server/services/run-recovery-action';
 import { RunRecoveryBatchSource } from '@avernet/workflow/server/services/run-recovery-batch/source';
@@ -213,4 +216,243 @@ it('supports ordinary registration and legacy single rerun when the database lac
   await expect(f.actions.prepare({ mode: 'rerun', flowId: FLOW, requestId: 'rerun' })).resolves.toMatchObject({ botId: BOT });
   await expect(f.actions.prepare({ mode: 'retry', flowId: FLOW, requestId: 'retry', nodeId: NODE, expectedEpoch: 0 }))
     .rejects.toMatchObject({ code: 'invalid_source' });
+});
+
+const fixtureId = randomUUID();
+const blockBody = { retry_epoch: 0, dispatch_token: fixtureId };
+const blockPath = '/node-executions/engine-parent/work/1/result-save-blocked';
+const dispatchPath = '/node-executions/engine-parent/work/1/result-save-dispatch';
+const dispatchBody = { ...blockBody, workflow_id: insert.workflow_id, executor_type: 'embedded-agent' };
+function putBlock(body: unknown, headers: Record<string, string> = {}, path = blockPath) {
+  return fetch(base + path, { method: 'PUT', headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(body) });
+}
+
+it('shares the socket-peer auth quota between ordinary and strict engine routes without counting completed signed traffic', async () => {
+  await start('prod', publicKeyB64);
+  expect((await post('/runs', insert, signed(insert))).status).toBe(201);
+  // This signed 400 reaches the application but must not consume the auth budget.
+  expect((await putBlock({}, signed({}))).status).toBe(400);
+  const dispatched = await putBlock(dispatchBody, signed(dispatchBody), dispatchPath);
+  expect(dispatched.status).toBe(200);
+  expect(await dispatched.json()).toEqual({ success: true, data: { outcome: 'applied' } });
+  const nodes = new NodeExecutionRepository(state.db!);
+  const before = await nodes.findByFlowId(insert.flow_id);
+  expect(before).toMatchObject([{ status: 'running' }]);
+
+  // Fill 119 slots on an ordinary route, then the 120th on the strict route.
+  for (let i = 0; i < 119; i++) {
+    const denied = await fetch(base + '/runs/engine-parent');
+    expect(denied.status, `ordinary denial ${i + 1}`).toBe(401);
+    await denied.arrayBuffer();
+  }
+  expect((await putBlock(blockBody)).status).toBe(401);
+
+  // The next request could block the running node if it reached the handler.
+  const limited = await putBlock(blockBody, {
+    ...signed(blockBody), 'X-Forwarded-For': '198.51.100.24', 'X-Real-IP': '198.51.100.24', Forwarded: 'for=198.51.100.24',
+  });
+  expect(limited.status).toBe(429);
+  expect(limited.headers.get('cache-control')).toBe('private, no-store');
+  const retryAfter = Number(limited.headers.get('retry-after'));
+  expect(retryAfter).toBeGreaterThan(0);
+  expect(retryAfter).toBeLessThanOrEqual(60);
+  expect(await limited.json()).toEqual({ success: false, error: 'Too Many Requests', message: expect.any(String) });
+  expect(await nodes.findByFlowId(insert.flow_id)).toEqual(before);
+});
+
+it('mounts the signed result-save block write, rejects bad requests, and returns its top-level outcomes', async () => {
+  await start('prod', publicKeyB64);
+  expect((await post('/runs', insert, signed(insert))).status).toBe(201);
+  const nodes = new NodeExecutionRepository(state.db!);
+  const id = await nodes.insert({ flowId: insert.flow_id, workflowId: insert.workflow_id, nodeId: 'work', status: 'running',
+    attempt: 1, startedAt: 1, outputJson: '{"preserve":true}', tokenUsageJson: '{"total":10}',
+    systemContextJson: JSON.stringify({ resultSaveDispatchToken: fixtureId }) });
+  const before = await nodes.findById(id);
+  expect((await putBlock(blockBody)).status).toBe(401);
+  expect((await putBlock({ ...blockBody, retry_epoch: 1 }, signed(blockBody))).status).toBe(401);
+  for (const body of [{ dispatch_token: fixtureId }, { retry_epoch: 0 }, { ...blockBody, retry_epoch: -1 },
+    { ...blockBody, retry_epoch: 1.5 }, { ...blockBody, retry_epoch: '0' }, { ...blockBody, dispatch_token: 'not-a-uuid' },
+    { ...blockBody, status: 'failed' }, []]) {
+    expect((await putBlock(body, signed(body))).status).toBe(400);
+  }
+  for (const attempt of ['0', '1oops', '9007199254740992']) {
+    const path = blockPath.replace('/1/', `/${attempt}/`);
+    expect((await putBlock(blockBody, signed(blockBody), path)).status).toBe(400);
+  }
+  expect((await fetch(base + blockPath, { method: 'PUT', headers: { 'Content-Type': 'application/json', ...signed(blockBody) },
+    body: '{malformed' })).status).toBe(400);
+  const missing = await putBlock(blockBody, signed(blockBody), blockPath.replace('/work/', '/sibling/'));
+  expect(missing.status).toBe(200);
+  expect(await missing.json()).toEqual({ outcome: 'not_found' });
+  const conflictBody = { ...blockBody, retry_epoch: 1 };
+  const conflict = await putBlock(conflictBody, signed(conflictBody));
+  expect(conflict.status).toBe(200);
+  expect(await conflict.json()).toEqual({ outcome: 'conflict' });
+  expect(await nodes.findById(id)).toEqual(before);
+
+  const applied = await putBlock(blockBody, signed(blockBody));
+  expect(applied.status).toBe(200);
+  expect(await applied.json()).toEqual({ outcome: 'applied' });
+  expect(await nodes.findById(id)).toMatchObject({ status: 'blocked', version: 2, output_json: '{"preserve":true}',
+    token_usage_json: '{"total":10}', completed_at: null });
+  const replay = await putBlock(blockBody, signed(blockBody));
+  expect(replay.status).toBe(200);
+  expect(await replay.json()).toEqual({ outcome: 'already_applied' });
+  expect((await post('/node-executions', {}, signed({}))).status).toBe(404);
+  expect((await putBlock(blockBody, signed(blockBody), blockPath.replace('result-save-blocked', 'completion'))).status).toBe(404);
+});
+
+it('does not allow unsigned public-host loopback requests for result-save block even in dev', async () => {
+  await start('dev');
+  expect((await putBlock(blockBody)).status).toBe(503);
+  expect((await putBlock(dispatchBody, {}, dispatchPath)).status).toBe(503);
+  expect((await putBlock(blockBody, {}, blockPath.replace('blocked', 'failed'))).status).toBe(503);
+});
+
+
+it.each([false, true])('shared node router independently requires its configured signature (key configured: %s)', async configured => {
+  state.publicKeyB64 = configured ? publicKeyB64 : '';
+  const app = express();
+  app.use(express.json());
+  // Deliberately omit enclosing host authentication, as on a keyless legacy host.
+  app.use('/api/internal/node-executions', createInternalNodeExecutionsRouter(null));
+  const server = await new Promise<Server>(resolve => { const listener = app.listen(0, '127.0.0.1', () => resolve(listener)); });
+  try {
+    base = `http://127.0.0.1:${(server.address() as { port: number }).port}/api/internal`;
+    expect((await putBlock(blockBody)).status).toBe(configured ? 401 : 503);
+    const signedResponse = await putBlock(blockBody, signed(blockBody));
+    expect(signedResponse.status).toBe(configured ? 200 : 503);
+    if (configured) expect(await signedResponse.json()).toEqual({ outcome: 'unsupported' });
+    expect((await putBlock(dispatchBody, {}, dispatchPath)).status).toBe(configured ? 401 : 503);
+    const dispatch = await putBlock(dispatchBody, signed(dispatchBody), dispatchPath);
+    expect(dispatch.status).toBe(configured ? 200 : 503);
+    if (configured) expect(await dispatch.json()).toEqual({ success: true, data: { outcome: 'unsupported' } });
+    const failedPath = blockPath.replace('blocked', 'failed');
+    expect((await putBlock(blockBody, {}, failedPath)).status).toBe(configured ? 401 : 503);
+    const failed = await putBlock(blockBody, signed(blockBody), failedPath);
+    expect(failed.status).toBe(configured ? 200 : 503);
+    if (configured) expect(await failed.json()).toEqual({ outcome: 'unsupported' });
+  } finally {
+    server.closeAllConnections();
+    await new Promise<void>(resolve => server.close(() => resolve()));
+  }
+});
+
+it('authenticates and validates dispatch, persists UI metadata, and preserves the distinct dispatch and block envelopes', async () => {
+  await start('prod', publicKeyB64);
+  const putDispatch = (body: unknown, path = dispatchPath) => putBlock(body, signed(body), path);
+  expect((await putBlock(dispatchBody, {}, dispatchPath)).status).toBe(401);
+  expect((await putBlock({ ...dispatchBody, node_title: 'tampered' }, signed(dispatchBody), dispatchPath)).status).toBe(401);
+  for (const invalid of [blockBody, { ...dispatchBody, workflow_id: '' }, { ...dispatchBody, executor_type: 42 },
+    { ...dispatchBody, retry_epoch: '0' }, { ...dispatchBody, dispatch_token: 'invalid' }, { ...dispatchBody, status: 'running' },
+    { ...dispatchBody, system_context_json: {} }, { ...dispatchBody, system_context_json: '[]' },
+    { ...dispatchBody, system_context_json: '{bad' }, { ...dispatchBody, progress_message: 42 }, { ...dispatchBody, node_title: 'n'.repeat(256) }]) {
+    expect((await putDispatch(invalid)).status).toBe(400);
+  }
+  expect((await putDispatch(dispatchBody, dispatchPath.replace('/1/', '/0/'))).status).toBe(400);
+  const missing = await putDispatch(dispatchBody);
+  expect(missing.status).toBe(200);
+  expect(await missing.json()).toEqual({ success: true, data: { outcome: 'not_found' } });
+  expect((await post('/runs', insert, signed(insert))).status).toBe(201);
+  const body = { ...dispatchBody, node_title: 'Work', progress_message: 'Preparing', input_json: '{"in":1}',
+    session_key: 'session-key', session_id: 'session-id', embedded_session_key: 'a'.repeat(513), resolved_prompt: 'Resolved',
+    system_context_json: JSON.stringify({ ui: true, resultSaveRetryEpoch: 99, resultSaveDispatchToken: 'forged' }) };
+  const applied = await putDispatch(body);
+  expect(applied.status).toBe(200);
+  expect(await applied.json()).toEqual({ success: true, data: { outcome: 'applied' } });
+  const rows = await new NodeExecutionRepository(state.db!).findByFlowId(insert.flow_id);
+  expect(rows).toMatchObject([{ status: 'running', node_title: 'Work', progress_message: 'Preparing', input_json: '{"in":1}',
+    session_key: 'session-key', session_id: 'session-id', embedded_session_key: 'a'.repeat(512), resolved_prompt: 'Resolved',
+    system_context_json: JSON.stringify({ ui: true, resultSaveRetryEpoch: 0, resultSaveDispatchToken: fixtureId, resultSaveDispatchPrepared: true }) }]);
+  expect(await (await putDispatch(dispatchBody)).json()).toEqual({ success: true, data: { outcome: 'already_applied' } });
+  expect(await (await putDispatch({ ...dispatchBody, retry_epoch: 1 })).json()).toEqual({ success: true, data: { outcome: 'conflict' } });
+  expect(await (await putBlock(blockBody, signed(blockBody))).json()).toEqual({ outcome: 'applied' });
+  expect(await (await putDispatch(dispatchBody)).json()).toEqual({ success: true, data: { outcome: 'conflict' } });
+});
+
+it('returns a sanitized HTTP 500 instead of an unsupported receipt when dispatch persistence fails', async () => {
+  await start('prod', publicKeyB64);
+  expect((await post('/runs', insert, signed(insert))).status).toBe(201);
+  raw.exec("CREATE TRIGGER fail_dispatch BEFORE INSERT ON node_executions BEGIN SELECT RAISE(ABORT, 'private driver text'); END");
+  const response = await putBlock(dispatchBody, signed(dispatchBody), dispatchPath);
+  expect(response.status).toBe(500);
+  expect(await response.json()).toEqual({ success: false, error: 'Internal Server Error', message: 'Result-save dispatch persistence failed' });
+});
+
+it('requires signature for terminal failure and atomically commits exact sibling FAILED projections and run FAILED over real HTTP', async () => {
+  await start('prod', publicKeyB64);
+  const failedPath = dispatchPath.replace('result-save-dispatch', 'result-save-failed');
+  const siblingPath = dispatchPath.replace('/work/1/', '/other/2/');
+  const other = randomUUID();
+  const targets = [{ node_id: 'work', attempt: 1, dispatch_token: fixtureId }, { node_id: 'other', attempt: 2, dispatch_token: other }];
+  const reason = '节点执行结果未能确认保存；本次流程已失败，为避免重复执行，请先核对本次执行。';
+  const stateJson = JSON.stringify({ workflowId: insert.workflow_id, recoveryEpoch: 0, activeNodes: [], nodeStates:
+    Object.fromEntries(targets.map(t => [t.node_id, { status: 'failed', attempts: t.attempt, executionId: 'native', waitKind: 'recovery-result-save', error: reason }])) });
+  const body = { ...blockBody, targets, state_json: stateJson };
+  expect((await putBlock(body, {}, failedPath)).status).toBe(401);
+  expect((await putBlock({ ...body, state_json: '{}' }, signed(body), failedPath)).status).toBe(401);
+  for (const invalid of [{ ...body, targets: [] }, { ...body, targets: [targets[1]] }, { ...body, targets: [targets[0], targets[0]] },
+    { ...body, state_json: '{broken' }, { ...body, targets: [targets[0], { ...targets[1], attempt: '2' }] }]) {
+    expect((await putBlock(invalid, signed(invalid), failedPath)).status).toBe(400);
+  }
+  expect(await (await putBlock(body, signed(body), failedPath)).json()).toEqual({ outcome: 'not_found' });
+  expect((await post('/runs', insert, signed(insert))).status).toBe(201);
+  expect(await (await putBlock(dispatchBody, signed(dispatchBody), dispatchPath)).json()).toEqual({ success: true, data: { outcome: 'applied' } });
+  const siblingBody = { ...dispatchBody, dispatch_token: other };
+  expect(await (await putBlock(siblingBody, signed(siblingBody), siblingPath)).json()).toEqual({ success: true, data: { outcome: 'applied' } });
+  const wrong = { ...body, targets: [targets[0], { ...targets[1], dispatch_token: fixtureId }] };
+  expect(await (await putBlock(wrong, signed(wrong), failedPath)).json()).toEqual({ outcome: 'conflict' });
+  expect(raw.prepare('SELECT status FROM node_executions ORDER BY id').all()).toEqual([{ status: 'running' }, { status: 'running' }]);
+  expect(raw.prepare('SELECT status FROM flow_runs WHERE flow_id=?').get(insert.flow_id)).toEqual({ status: 'running' });
+  const applied = await putBlock(body, signed(body), failedPath);
+  expect(applied.status).toBe(200); expect(await applied.json()).toEqual({ outcome: 'applied' });
+  const parent = raw.prepare('SELECT status, result_json, state_json, failed_count, completed_at FROM flow_runs WHERE flow_id=?').get(insert.flow_id) as Record<string, unknown>;
+  expect(parent).toMatchObject({ status: 'failed', state_json: stateJson, failed_count: 2, completed_at: expect.any(Number) });
+  const attempts = [{ nodeId: 'other', attempt: 2, dispatchToken: other }, { nodeId: 'work', attempt: 1, dispatchToken: fixtureId }];
+  const failureId = createHash('sha256').update(JSON.stringify({ flowId: insert.flow_id, retryEpoch: 0, attempts }), 'utf8').digest('hex');
+  expect(JSON.parse(String(parent.result_json))).toEqual({ reason: 'result_save_failed', resultSaveUnconfirmed: true,
+    error: reason, retryEpoch: 0, failureId, attempts });
+  expect(raw.prepare('SELECT status, error_text, completed_at, version FROM node_executions ORDER BY id').all()).toEqual(
+    Array(2).fill({ status: 'failed', error_text: reason, completed_at: parent.completed_at, version: 2 }));
+  expect(await (await putBlock(body, signed(body), failedPath)).json()).toEqual({ outcome: 'already_applied' });
+  const retryBody = { retry_epoch: 1 };
+  expect((await putBlock(retryBody, signed(retryBody), '/runs/engine-parent/retry-resume')).status).toBe(409);
+});
+
+it('keeps legacy approval callbacks in a waiting run compatible on the real shared completion router, but enforces exact prepared proof', async () => {
+  state.publicKeyB64 = publicKeyB64;
+  const runs = new FlowRunRepository(state.db!);
+  expect(await runs.insert({ flowId: insert.flow_id, workflowId: insert.workflow_id, status: 'waiting', startedAt: 1 })).toBe(true);
+  const app = express(); app.use(express.json());
+  app.use('/api/internal/node-executions', rateLimit({ windowMs: 60_000, limit: 20 }),
+    createRequiredInternalEngineSignature(publicKeyB64), createInternalNodeExecutionsRouter(new NodeExecutionRepository(state.db!)));
+  const server = await new Promise<Server>(resolve => { const listener = app.listen(0, '127.0.0.1', () => resolve(listener)); });
+  try {
+    base = `http://127.0.0.1:${(server.address() as { port: number }).port}/api/internal`;
+    const legacyContext = { resultSaveDispatchToken: fixtureId, resultSaveRetryEpoch: 0, start: true };
+    for (const [node, context] of [['approval', legacyContext], ['human-old', null]] as const) {
+      const start = { flow_id: insert.flow_id, node_id: node, workflow_id: insert.workflow_id, attempt: 1,
+        executor_type: 'human', status: 'running', system_context_json: context ? JSON.stringify(context) : null };
+      expect((await post('/node-executions', start, signed(start))).status).toBe(201);
+      const result = { status: 'succeeded', completed_at: 5, system_context_json: JSON.stringify({ callback: true }) };
+      const response = await putBlock(result, signed(result), blockPath.replace('/work/', `/${node}/`).replace('result-save-blocked','completion'));
+      expect(response.status).toBe(200);
+      const row = raw.prepare('SELECT status,system_context_json FROM node_executions WHERE node_id=?').get(node) as Record<string, unknown>;
+      expect(row.status).toBe('succeeded');
+      expect(JSON.parse(String(row.system_context_json))).toEqual({ ...context, callback: true });
+    }
+    expect(await (await putBlock(dispatchBody, signed(dispatchBody), dispatchPath)).json()).toEqual({ success: true, data: { outcome: 'applied' } });
+    const preparedCompletion = dispatchPath.replace('result-save-dispatch', 'completion');
+    const tokenless = { status: 'succeeded', completed_at: 5 };
+    expect((await putBlock(tokenless, signed(tokenless), preparedCompletion)).status).toBe(404);
+    expect(raw.prepare("SELECT status FROM node_executions WHERE node_id='work'").get()).toEqual({ status: 'running' });
+    const proof = { ...tokenless, system_context_json: JSON.stringify({ resultSaveDispatchToken: fixtureId, resultSaveRetryEpoch: 0 }) };
+    expect((await putBlock(proof, signed(proof), preparedCompletion)).status).toBe(200);
+    const row = raw.prepare("SELECT status,system_context_json FROM node_executions WHERE node_id='work'").get() as Record<string, unknown>;
+    expect(row.status).toBe('succeeded');
+    expect(JSON.parse(String(row.system_context_json))).toMatchObject({ resultSaveDispatchPrepared: true });
+  } finally {
+    server.closeAllConnections();
+    await new Promise<void>(resolve => server.close(() => resolve()));
+  }
 });

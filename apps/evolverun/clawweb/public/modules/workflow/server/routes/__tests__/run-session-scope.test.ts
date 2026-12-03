@@ -1,10 +1,12 @@
 // @vitest-environment node
+import { randomUUID } from 'node:crypto';
 import Database from 'better-sqlite3';
 import type { Request, Response } from 'express';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SqliteDatabase, type IDatabase } from '@avernet/clawweb-shared/server/db';
 import { dialectFor } from '@avernet/clawweb-shared/server/db/dialect';
 import { FlowRunRepository, type RunOriginScope } from '../../repositories/flow-run-repository.js';
+import { resultSaveFailureId, RESULT_SAVE_FAILURE_CODE, RESULT_SAVE_FAILURE_REASON } from '../../repositories/result-save-failure-marker.js';
 import { createRunBaasRouter } from '../run-baas-routes.js';
 
 vi.mock('@avernet/clawevolve/server/services/baas-intervention', () => ({ sendIntervention: vi.fn() }));
@@ -125,6 +127,22 @@ describe('BaaS run session PATCH expected origin scope', () => {
     expect(f.row()).toEqual(before);
   });
 
+  it('does not update or expose session fields after an unconfirmed result save', async () => {
+    const f = fixture();
+    const attempts = [{ nodeId: 'node', attempt: 1, dispatchToken: randomUUID() }];
+    f.raw.exec('ALTER TABLE flow_runs ADD COLUMN result_json TEXT');
+    f.raw.prepare("UPDATE flow_runs SET status = 'failed', completed_at = 2, result_json = ? WHERE flow_id = ?")
+      .run(JSON.stringify({ reason: RESULT_SAVE_FAILURE_CODE, resultSaveUnconfirmed: true, error: RESULT_SAVE_FAILURE_REASON,
+        retryEpoch: 0, failureId: resultSaveFailureId('run', 0, attempts), attempts }), 'run');
+
+    const before = f.row();
+    const response = await f.patch({ originSessionKey: 'new-key' }, scope);
+    expect(response).toMatchObject({ status: 403, body: { error: 'Forbidden' } });
+    expect(response.body).not.toHaveProperty('originSessionKey');
+    expect(response.body).not.toHaveProperty('originSessionId');
+    expect(f.row()).toEqual(before);
+  });
+
   it('preserves unscoped behavior and ignores a scope supplied in the request body', async () => {
     const f = fixture();
     expect(await f.patch({ originSessionId: 'new-id', authorizedRunOrigin: { workflowId: 'unrelated', originBotId: null } })).toEqual({
@@ -136,18 +154,25 @@ describe('BaaS run session PATCH expected origin scope', () => {
   it.each(['mysql', 'zdas'] as const)('uses a binary identity predicate with the %s dialect', async dbType => {
     const dialect = dialectFor(dbType);
     const exec = vi.fn<IDatabase['exec']>().mockResolvedValue({ affectedRows: 0 });
-    const query = vi.fn<IDatabase['query']>().mockResolvedValueOnce([{ flow_id: 'run' }]).mockResolvedValueOnce([]);
+    const query = vi.fn<IDatabase['query']>()
+      .mockResolvedValueOnce([{ flow_id: 'run' }])
+      .mockResolvedValueOnce([{ result_json: null }])
+      .mockResolvedValueOnce([]);
     const tx: IDatabase = { dbType, dialect, exec, query, transaction: vi.fn(), close: vi.fn() };
     const db: IDatabase = { ...tx, exec: vi.fn(), query: vi.fn(), transaction: fn => fn(tx) };
     const repo = new FlowRunRepository(db);
     expect(await repo.updateSessionInfo('run', { originSessionId: 'new-id' }, scope)).toBe(false);
+    expect(query).toHaveBeenCalledTimes(3);
     expect(query).toHaveBeenNthCalledWith(1, expect.stringMatching(/FROM flow_runs\s+WHERE flow_id = \? FOR UPDATE$/), ['run']);
-    expect(query).toHaveBeenNthCalledWith(2, expect.stringMatching(/FROM flow_retry_requests.+status = 'v2_managed'\s+LIMIT 1 FOR UPDATE$/), ['run']);
+    expect(query).toHaveBeenNthCalledWith(2, 'SELECT result_json FROM flow_runs WHERE flow_id = ? FOR UPDATE', ['run']);
+    expect(query).toHaveBeenNthCalledWith(3, expect.stringMatching(/FROM flow_retry_requests.+status = 'v2_managed'\s+LIMIT 1 FOR UPDATE$/), ['run']);
     expect(db.query).not.toHaveBeenCalled();
     expect(db.exec).not.toHaveBeenCalled();
+    expect(exec).toHaveBeenCalledOnce();
     expect(exec).toHaveBeenCalledWith(
       'UPDATE flow_runs SET origin_session_id = ?, gmt_modified = ? WHERE flow_id = ? AND BINARY workflow_id = BINARY ? AND BINARY origin_bot_id = BINARY ?',
       ['new-id', expect.any(String), 'run', scope.workflowId, scope.originBotId],
     );
+    expect(query.mock.invocationCallOrder[2]).toBeLessThan(exec.mock.invocationCallOrder[0]);
   });
 });
