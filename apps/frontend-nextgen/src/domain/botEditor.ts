@@ -64,7 +64,8 @@ export type ServicePublicationAction =
   | 'upgrade'
   | 'offline'
   | 'retry'
-  | 'delete';
+  | 'delete'
+  | 'reset_to_draft';
 
 export interface ServicePublication {
   publicationId: number;
@@ -74,7 +75,16 @@ export interface ServicePublication {
   internalStatus: string;
   liveVersion?: number;
   availableActions: ServicePublicationAction[];
-  deployment?: { action: string; target: string; status: 'running' | 'failed'; errorMessage?: string };
+  deployment?: {
+    action: string;
+    target: string;
+    status: 'running' | 'failed';
+    errorMessage?: string;
+    /** 部署开始时间（失败详情展示用；后端可为空） */
+    startedAt?: string;
+    /** 部署失败完成时间（失败详情展示用；后端可为空） */
+    finishedAt?: string;
+  };
   approval?: { required: boolean; status?: string; approvalId?: string; approvalUrl?: string };
   createdAt: string;
   updatedAt: string;

@@ -10,6 +10,7 @@ import type {
 } from '@/domain/botEditor';
 import type { ResourceRuntimeScope } from '@/domain/botWorkshop';
 import { botEditorController, type SkillDto, type SpaceSkillDto } from '@/services/backendApi/bots/botEditorController';
+import { BackendRequestError } from '@/services/backendApi/httpClient';
 import { isEnvelopeFailure } from '@/services/backendApi/types';
 import { clearBotCdnConfig, splitScopedBotId, storeBotCdnConfigs } from '@/services/bcs/libraryCdnInjector';
 import { dataOr, mapPublication, mapResource, mapScreen, mapSkill, toRoutineWrite } from './botEditorMappers';
@@ -49,6 +50,25 @@ async function listAllLocalBotSkills(botId: string, ownerId?: string): Promise<S
 }
 
 const routineCreationFlights = new Map<string, ReturnType<typeof botEditorController.createRoutine>>();
+
+/** 退回草稿错误按 HTTP 状态码收敛为一次用户可理解的提示（frontend-interaction.md §6）。 */
+function mapResetToDraftError(cause: unknown): Error {
+  if (cause instanceof BackendRequestError && typeof cause.status === 'number') {
+    switch (cause.status) {
+      case 403:
+        return new Error('当前身份无操作权限，请刷新后确认登录态与协作权限。');
+      case 404:
+        return new Error('未找到该版本或无操作权限，请刷新后重试。');
+      case 409:
+        return new Error('发布状态已更新，请刷新后操作。');
+      case 422:
+        return new Error('退回请求参数异常，请刷新后重试。');
+      case 423:
+        return new Error('缺少编辑锁或锁已换持有人，请获取编辑锁后重试。');
+    }
+  }
+  return cause instanceof Error ? cause : new Error('退回草稿失败，请稍后重试');
+}
 
 export const botEditorService = {
   async getCallerContext(botId: string, ownerId?: string, options?: { suppressErrorNotification?: boolean }) {
@@ -369,6 +389,27 @@ export const botEditorService = {
   cancelStaging: (botId: string, ownerId?: string) => botEditorController.cancelStaging(botId, ownerId),
   offlineLifecycle: (botId: string, ownerId?: string) => botEditorController.offlineLifecycle(botId, ownerId),
   retryLifecycle: (botId: string, ownerId?: string) => botEditorController.retryLifecycle(botId, ownerId),
+  /**
+   * 失败版本退回草稿（frontend-interaction.md §3/§6）：
+   * - 必须显式 entity_id（契约字段，不传 owner_id 别名）；缺失由调用方阻断提示。
+   * - HTTP 非 2xx 由协议层抛 BackendRequestError，按状态码映射一次友好文案；
+   *   HTTP 2xx 但信封非成功段（code≠2xx000）同样按失败处理。
+   */
+  async resetToDraft(botId: string, version: number, entityId?: string) {
+    // 契约 entity_id 必填：缺失时前端阻断提交，不猜值（frontend-interaction.md §3）。
+    if (!entityId) throw new Error('Bot 数据缺少 entity_id，请刷新列表后重试。');
+    try {
+      const response = await botEditorController.resetToDraftLifecycle(botId, version, entityId, {
+        suppressErrorNotification: true,
+      });
+      if (isEnvelopeFailure(response) || !response.data) {
+        throw new Error('退回草稿失败，服务返回了异常响应。');
+      }
+      return mapPublication(response.data);
+    } catch (cause) {
+      throw mapResetToDraftError(cause);
+    }
+  },
   deleteLifecycleDraft: (botId: string, ownerId?: string) => botEditorController.deleteLifecycleDraft(botId, ownerId),
   createRoutine(botId: string, input: BotEditorRoutineInput, ownerId?: string) {
     const key = `${botId}\u0000${ownerId ?? ''}\u0000${input.name.trim()}\u0000${
