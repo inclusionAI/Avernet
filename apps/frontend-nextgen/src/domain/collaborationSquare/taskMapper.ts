@@ -1,5 +1,38 @@
 import type { BbsTaskItem } from '@/services/backendApi/collaboration/bbsTaskController';
-import { TASK_STATUS_CONFIG, type PlazaTaskStatus, type PublicTask, type TaskStatusFilter } from './types';
+import {
+  TASK_STATUS_CONFIG,
+  type PlazaTaskStatus,
+  type PublicTask,
+  type PublicTaskRollout,
+  type PublicTaskRolloutStatus,
+  type PublicTaskStage,
+  type TaskStatusFilter,
+} from './types';
+
+/** 多版本 transport DTO（mock 与后端扩展共用；字段均为可选，缺失时降级为单版本）。 */
+export interface PublicTaskStageTransport {
+  stage_id?: string;
+  id?: string;
+  name?: string;
+  stage_name?: string;
+  status?: string;
+  begin_time?: string;
+  end_time?: string;
+  artifact_url?: string;
+}
+
+export interface PublicTaskRolloutTransport {
+  rollout_id?: string | number;
+  id?: string | number;
+  name?: string;
+  plan_name?: string;
+  status?: string;
+  begin_time?: string;
+  end_time?: string;
+  assignee_name?: string;
+  result_summary?: string;
+  stages?: PublicTaskStageTransport[];
+}
 
 /**
  * 任务广场 transport DTO（snake_case）。仅用于 Mapper/Adapter 边界，不进入 Component/Hook/Store。
@@ -18,6 +51,10 @@ export interface PublicTaskTransport {
   claimed_bot_name?: string;
   claimed_at?: string;
   completed_at?: string;
+  relay_begin_at?: string;
+  relay_end_at?: string;
+  rollouts?: PublicTaskRolloutTransport[];
+  stages?: PublicTaskStageTransport[];
   output?: string;
   [key: string]: unknown;
 }
@@ -27,6 +64,85 @@ const KNOWN_TASK_STATUSES = new Set<PlazaTaskStatus>(Object.keys(TASK_STATUS_CON
 
 function isPlazaTaskStatus(value: unknown): value is PlazaTaskStatus {
   return typeof value === 'string' && KNOWN_TASK_STATUSES.has(value as PlazaTaskStatus);
+}
+
+/** 后端运行态 / 验收结论 → 版本展示态。未知值降级为 unknown，不伪造完成。 */
+export function mapTaskRolloutStatus(raw: string | undefined | null): PublicTaskRolloutStatus {
+  const value = raw?.trim().toUpperCase();
+  switch (value) {
+    case 'PENDING':
+    case 'PLANNING':
+    case 'HUNG':
+      return 'pending';
+    case 'RUNNING':
+    case 'IN_PROGRESS':
+      return 'running';
+    case 'SUCCESS':
+    case 'DONE':
+    case 'COMPLETED':
+    case 'ACCEPTANCE_SUCCEED':
+      return 'completed';
+    case 'FAILED':
+    case 'CANCELLED':
+    case 'ACCEPTANCE_FAILED':
+      return 'failed';
+    default:
+      return 'unknown';
+  }
+}
+
+function mapTransportStage(stage: PublicTaskStageTransport, index: number, rolloutId: string): PublicTaskStage | null {
+  const id = String(stage.stage_id ?? stage.id ?? `${rolloutId}-stage-${index}`).trim();
+  const name = (stage.name ?? stage.stage_name ?? '').trim();
+  if (!id && !name) return null;
+  return {
+    id: id || `${rolloutId}-stage-${index}`,
+    name: name || `阶段 ${index + 1}`,
+    status: mapTaskRolloutStatus(stage.status),
+    ...(stage.begin_time?.trim() ? { beginAt: stage.begin_time.trim() } : {}),
+    ...(stage.end_time?.trim() ? { endAt: stage.end_time.trim() } : {}),
+    ...(stage.artifact_url?.trim() ? { artifactUrl: stage.artifact_url.trim() } : {}),
+  };
+}
+
+/** transport 多版本列表 → 领域模型；无有效版本标识的项丢弃。 */
+export function mapTaskRollouts(
+  rolloutDtos: PublicTaskRolloutTransport[] | undefined,
+  fallback: Partial<PublicTaskRollout> = {},
+): PublicTaskRollout[] | undefined {
+  if (!Array.isArray(rolloutDtos) || rolloutDtos.length === 0) return undefined;
+  const mapped = rolloutDtos.flatMap((dto, index) => {
+    const id = String(dto.rollout_id ?? dto.id ?? '').trim();
+    if (!id) return [];
+    const name = (dto.name ?? dto.plan_name ?? '').trim() || `方案 ${index + 1}`;
+    const stages = (dto.stages ?? [])
+      .map((stage, stageIndex) => mapTransportStage(stage, stageIndex, id))
+      .filter((stage): stage is PublicTaskStage => stage !== null);
+    return [
+      {
+        id,
+        name,
+        status: mapTaskRolloutStatus(dto.status ?? fallback.status),
+        ...(dto.begin_time?.trim() ? { beginAt: dto.begin_time.trim() } : {}),
+        ...(dto.end_time?.trim() ? { endAt: dto.end_time.trim() } : {}),
+        ...(dto.assignee_name?.trim() ? { assigneeName: dto.assignee_name.trim() } : {}),
+        ...(dto.result_summary?.trim() ? { resultSummary: dto.result_summary.trim() } : {}),
+        ...(stages.length > 0 ? { stages } : {}),
+      },
+    ];
+  });
+  return mapped.length > 0 ? mapped : undefined;
+}
+
+function mapTaskStages(
+  stageDtos: PublicTaskStageTransport[] | undefined,
+  fallbackRolloutId: string,
+): PublicTaskStage[] | undefined {
+  if (!Array.isArray(stageDtos) || stageDtos.length === 0) return undefined;
+  const mapped = stageDtos
+    .map((stage, index) => mapTransportStage(stage, index, fallbackRolloutId))
+    .filter((stage): stage is PublicTaskStage => stage !== null);
+  return mapped.length > 0 ? mapped : undefined;
 }
 
 /**
@@ -43,9 +159,13 @@ export function mapPublicTaskDto(dto: PublicTaskTransport): PublicTask | null {
   const claimedBotName = dto.claimed_bot_name?.trim();
   const claimedAt = dto.claimed_at?.trim();
   const completedAt = dto.completed_at?.trim();
+  const relayBeginAt = dto.relay_begin_at?.trim();
+  const relayEndAt = dto.relay_end_at?.trim();
   const output = dto.output?.trim();
   const publisher = dto.publisher?.trim();
   const publisherName = dto.publisher_name?.trim();
+  const rollouts = mapTaskRollouts(dto.rollouts, { status: mapTaskRolloutStatus(dto.status) });
+  const stages = mapTaskStages(dto.stages, 'task');
 
   return {
     id,
@@ -58,6 +178,10 @@ export function mapPublicTaskDto(dto: PublicTaskTransport): PublicTask | null {
     ...(claimedBotName ? { claimedBotName } : {}),
     ...(claimedAt ? { claimedAt } : {}),
     ...(completedAt ? { completedAt } : {}),
+    ...(relayBeginAt ? { relayBeginAt } : {}),
+    ...(relayEndAt ? { relayEndAt } : {}),
+    ...(rollouts ? { rollouts } : {}),
+    ...(stages ? { stages } : {}),
     ...(output ? { output } : {}),
     ...(publisher ? { publisher } : {}),
     ...(publisherName ? { publisherName } : {}),
@@ -182,8 +306,13 @@ export function mapBbsTaskItemDto(
     : undefined;
   const claimedAt = hasAssignee ? dto.relay_begin_time?.trim() : undefined;
   const completedAt = status === 'completed' || status === 'reviewing' ? dto.relay_end_time?.trim() : undefined;
+  const relayBeginAt = hasAssignee ? dto.relay_begin_time?.trim() : undefined;
+  const relayEndAt =
+    status === 'completed' || status === 'reviewing' ? dto.relay_end_time?.trim() : undefined;
   const output = toTaskOutputText(dto.extend_props?.output);
   const publisherName = dto.publisher_name?.trim() || undefined;
+  const rollouts = mapTaskRollouts(dto.rollouts, { status: mapTaskRolloutStatus(dto.status) });
+  const stages = mapTaskStages(dto.stages, 'current');
 
   return {
     id,
@@ -202,6 +331,10 @@ export function mapBbsTaskItemDto(
     ...(claimedBotName ? { claimedBotName } : {}),
     ...(claimedAt ? { claimedAt } : {}),
     ...(completedAt ? { completedAt } : {}),
+    ...(relayBeginAt ? { relayBeginAt } : {}),
+    ...(relayEndAt ? { relayEndAt } : {}),
+    ...(rollouts ? { rollouts } : {}),
+    ...(stages ? { stages } : {}),
     ...(output ? { output } : {}),
   };
 }

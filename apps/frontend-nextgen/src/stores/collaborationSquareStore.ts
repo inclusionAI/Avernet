@@ -6,6 +6,7 @@ import type {
   PublicGroupMember,
   PublicGroupMembersDetail,
   PublicTask,
+  TaskTimeDisplayMode,
   TaskStatusFilter,
 } from '@/domain/collaborationSquare/types';
 import { getPublicBotTargetId } from '@/domain/collaborationSquare/types';
@@ -33,6 +34,8 @@ export interface CollaborationSquareState {
   taskStatusFilter: TaskStatusFilter;
   selectedTaskId: string | null;
   taskDetail: PublicTask | null;
+  /** 时间展示偏好：相对时间 / 绝对时间（持久化到 localStorage）。 */
+  timeDisplayMode: TaskTimeDisplayMode;
   setBots: (bots: PublicBot[]) => void;
   appendBots: (bots: PublicBot[]) => void;
   setGroups: (groups: PublicGroup[]) => void;
@@ -58,6 +61,7 @@ export interface CollaborationSquareState {
   setTaskStatusFilter: (filter: TaskStatusFilter) => void;
   setSelectedTaskId: (id: string | null) => void;
   setTaskDetail: (task: PublicTask | null) => void;
+  setTimeDisplayMode: (mode: TaskTimeDisplayMode) => void;
   removeTask: (id: string) => void;
   resetTaskFilters: () => void;
   reset: () => void;
@@ -90,10 +94,32 @@ const initialState = {
   taskStatusFilter: 'all' as TaskStatusFilter,
   selectedTaskId: null,
   taskDetail: null,
+  timeDisplayMode: 'absolute' as TaskTimeDisplayMode,
 };
+
+const TIME_DISPLAY_MODE_STORAGE_KEY = 'teamclaw.collaborationSquare.timeDisplayMode';
+
+function readTimeDisplayMode(): TaskTimeDisplayMode {
+  if (typeof window === 'undefined') return 'absolute';
+  try {
+    return window.localStorage.getItem(TIME_DISPLAY_MODE_STORAGE_KEY) === 'relative' ? 'relative' : 'absolute';
+  } catch {
+    return 'absolute';
+  }
+}
+
+function persistTimeDisplayMode(mode: TaskTimeDisplayMode): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(TIME_DISPLAY_MODE_STORAGE_KEY, mode);
+  } catch {
+    // localStorage 不可用（隐私模式/配额）时仅影响持久化，不阻断切换。
+  }
+}
 
 export const useCollaborationSquareStore = create<CollaborationSquareState>((set) => ({
   ...initialState,
+  timeDisplayMode: readTimeDisplayMode(),
   setBots: (bots) => set({ bots }),
   appendBots: (bots) => set((state) => ({ bots: appendUniqueById(state.bots, bots) })),
   setGroups: (groups) => set({ groups }),
@@ -139,6 +165,10 @@ export const useCollaborationSquareStore = create<CollaborationSquareState>((set
   setTaskStatusFilter: (taskStatusFilter) => set({ taskStatusFilter }),
   setSelectedTaskId: (selectedTaskId) => set({ selectedTaskId, taskDetail: null }),
   setTaskDetail: (taskDetail) => set({ taskDetail }),
+  setTimeDisplayMode: (timeDisplayMode) => {
+    persistTimeDisplayMode(timeDisplayMode);
+    set({ timeDisplayMode });
+  },
   removeTask: (id) =>
     set((state) => ({
       tasks: state.tasks.filter((task) => task.id !== id),

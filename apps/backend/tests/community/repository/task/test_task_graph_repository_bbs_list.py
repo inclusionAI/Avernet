@@ -118,6 +118,45 @@ def test_list_bbs_tasks_overview_injects_output_into_extend_props_when_non_empty
     assert rows[0].extend_props["assignee_name"] == "Alice"  # 原 extend_props 键保留
 
 
+def test_list_bbs_tasks_overview_projects_multiple_run_info_rows_as_rollouts(db):
+    """同一 (task_id, node_id) 的多次 run_info 投影为 rollouts（retry/id 升序、结果概要截断）。"""
+    _seed_task(
+        db,
+        task_id="bbs-rollout-1",
+        node_id="n1",
+        run_mode="bbs",
+        output={"output": "第一次尝试产出"},
+    )
+    TaskNodeRunInfoRepository(db).insert(
+        TaskNodeRunInfoRecord(
+            id=0,
+            node_id="n1",
+            task_id="bbs-rollout-1",
+            run_mode="bbs",
+            assignee="asg-2",
+            output={"output": "第二次尝试产出"},
+            acceptance_result={"verdict": "ACCEPTANCE_SUCCEED", "done_items": [], "gap_items": []},
+            retry=1,
+            session_id=None,
+            extend_props={"assignee_name": "Bob", "plan_name": "方案 B"},
+            start_time=2000,
+            update_time=None,
+            end_time=None,
+        )
+    )
+
+    rows, total = TaskGraphRepository(db).list_bbs_tasks_overview()
+
+    assert total == 2  # 现有列表仍按 run_info 行返回（每行一张卡），不改变既有分页语义
+    record = next(r for r in rows if r.retry == 0)
+    assert [rollout.name for rollout in record.rollouts] == ["方案 1", "方案 B"]
+    assert [rollout.retry for rollout in record.rollouts] == [0, 1]
+    assert record.rollouts[0].result_summary == "第一次尝试产出"
+    assert record.rollouts[1].result_summary == "第二次尝试产出"
+    assert record.rollouts[1].assignee_name == "Bob"
+    assert record.rollouts[1].status == "SUCCESS"
+
+
 def test_list_bbs_tasks_overview_includes_pending_claimable_relay_bbs_node(db):
     """Relay MISS 发布后的节点是 PENDING 且 run_mode='bbs',广场必须可见并可按状态过滤。"""
     _seed_task(

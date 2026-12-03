@@ -386,6 +386,31 @@ class TaskInfoRecordDTO(BaseModel):
     gmt_modified: datetime | None = Field(None, description="记录最后修改时间")
 
 
+class BbsTaskStageDTO(BaseModel):
+    """版本内的阶段时间节点（只读展示；当前复用版本起止时间生成单阶段）。"""
+
+    stage_id: str = Field(..., description="阶段稳定标识")
+    name: str = Field(..., description="阶段名称")
+    status: str | None = Field(None, description="阶段运行态/验收结论")
+    begin_time: datetime | None = Field(None, description="阶段开始时间")
+    end_time: datetime | None = Field(None, description="阶段结束时间")
+    artifact_url: str | None = Field(None, description="阶段产物详情地址（如有）")
+
+
+class BbsTaskRolloutDTO(BaseModel):
+    """同一 BBS 任务节点下的一次执行尝试/版本（只读时间展示）。"""
+
+    rollout_id: int = Field(..., description="task_node_run_info.id")
+    retry: int = Field(0, description="原始重试序号")
+    name: str = Field(..., description="版本展示名（plan_name 或「方案 N」）")
+    status: str | None = Field(None, description="版本运行态/验收结论")
+    begin_time: datetime | None = Field(None, description="版本开始时间")
+    end_time: datetime | None = Field(None, description="版本结束时间")
+    assignee_name: str | None = Field(None, description="执行者展示名")
+    result_summary: str | None = Field(None, description="结果概要（截断文本）")
+    stages: list[BbsTaskStageDTO] = Field(default_factory=list, description="阶段时间节点")
+
+
 class BbsTaskItemDTO(BaseModel):
     """BBS 接力任务列表返回的单条任务概览。
 
@@ -436,6 +461,14 @@ class BbsTaskItemDTO(BaseModel):
     publisher_name: str | None = Field(
         None,
         description="发布方 bot 名称(由 publisher bot_id 批量查 BotService;缺失/降级 → None)",
+    )
+    rollouts: list[BbsTaskRolloutDTO] = Field(
+        default_factory=list,
+        description="同一节点的多版本执行时间（按 retry/id 升序；单版本时仅 1 项）",
+    )
+    stages: list[BbsTaskStageDTO] = Field(
+        default_factory=list,
+        description="当前版本阶段时间节点（供详情页时间线；缺失时前端降级）",
     )
 
 
@@ -913,6 +946,33 @@ def bbs_task_overview_to_dto(record) -> BbsTaskItemDTO:
     context = task_spec.get("context") or {}
     goal = task_spec.get("goal") or {}
     extend_props = record.extend_props or {}
+    rollouts = [
+        BbsTaskRolloutDTO(
+            rollout_id=rollout.rollout_id,
+            retry=rollout.retry,
+            name=rollout.name,
+            status=rollout.status,
+            begin_time=rollout.begin_time,
+            end_time=rollout.end_time,
+            assignee_name=rollout.assignee_name,
+            result_summary=rollout.result_summary,
+            stages=(
+                [
+                    BbsTaskStageDTO(
+                        stage_id=f"{rollout.rollout_id}-stage-1",
+                        name=rollout.name,
+                        status=rollout.status,
+                        begin_time=rollout.begin_time,
+                        end_time=rollout.end_time,
+                    )
+                ]
+                if rollout.begin_time is not None
+                else []
+            ),
+        )
+        for rollout in (record.rollouts or [])
+    ]
+    current_stages = rollouts[-1].stages if rollouts else []
     return BbsTaskItemDTO(
         task_id=record.task_id,
         node_id=record.node_id,
@@ -932,6 +992,8 @@ def bbs_task_overview_to_dto(record) -> BbsTaskItemDTO:
         assignee_name=extend_props.get("assignee_name"),
         publisher=record.publisher,
         publisher_name=record.publisher_name,
+        rollouts=rollouts,
+        stages=current_stages,
     )
 
 
