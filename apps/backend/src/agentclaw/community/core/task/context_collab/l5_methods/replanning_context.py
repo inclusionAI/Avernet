@@ -115,3 +115,20 @@ def decode_replanning_context(content: str) -> ReplanningContext | None:
         data["instruction"],
         tuple(stages),
     )
+
+
+def compact_previous_context(content: str) -> str:
+    """Keep the preceding decision, not recursively escaped rollout history.
+
+    The predecessor rows retain the complete history. A successor needs only
+    the immediate predecessor's context; copying its nested history doubles
+    JSON escaping each round and exhausts the content bound long before 500.
+    Earlier envelopes remain readable and are compacted on their next use.
+    Call only for a rollout with a real predecessor, never initial user JSON.
+    """
+    previous = decode_replanning_context(content)
+    if previous is None:
+        return content
+    data = json.loads(content)
+    data["previous_context"] = previous.original_content
+    return json.dumps(data, ensure_ascii=False, sort_keys=True, separators=(",", ":"))

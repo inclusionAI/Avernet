@@ -175,6 +175,7 @@ export default function TodoDetailPage() {
                     <TodoProductInteractionPanel
                       todoId={todoId || ''}
                       interactions={detail.productInteractionPage?.items ?? []}
+                      artifacts={detail.artifacts}
                       canSend={detail.productInteractionPage?.canSend ?? false}
                       blockingInteractionId={detail.productInteractionPage?.blockingInteractionId}
                       todoStatus={todo.status}
@@ -182,6 +183,7 @@ export default function TodoDetailPage() {
                       error={detail.productInteractionError}
                       timeline={detail.productInteractionPage?.timeline}
                       onCancel={detail.productStopInteraction}
+                      onReadArtifact={detail.readArtifactContent}
                       onRetry={() => void detail.refreshProductInteractions()}
                       onSubmit={detail.productInteract}
                       reviewStage={detail.progress?.stages.find(
