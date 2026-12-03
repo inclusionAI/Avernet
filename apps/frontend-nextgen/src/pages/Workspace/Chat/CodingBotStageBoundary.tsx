@@ -95,7 +95,8 @@ export function CodingBotStageBoundary({
     (!requiresServicePublish || resolution.phase === 'ready');
   const nextProps: CodingBotConversationHostProps | null = ready && human ? {
     conversationBotId: bot.botId, botId: bot.realBotId, sessionId: session?.sessionId,
-    ownerId: bot.ownerId, userId: human.userId, nickName: human.displayName,
+    // Child Bot lookup needs the current engine owner, not the stable entity locator.
+    ownerId: bot.engineOwnerId || bot.ownerId, userId: human.userId, nickName: human.displayName,
     ...(requiresServicePublish && resolution.phase === 'ready' ? resolution.selection : {}),
     mode: 'embed',
   } : null;
