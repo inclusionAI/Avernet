@@ -23,7 +23,7 @@ use bcs_service_api::{
     RegisteredBot, ServiceError, ServiceResult,
 };
 use bcs_service_api::types::bot_authority::BotOwnershipView;
-use tracing::{debug, info, warn};
+use tracing::{info, warn};
 
 use super::ids::{new_bot_uuid, new_session_token};
 use super::provider_core::{parse_coordination_config, parse_downlink_config};
@@ -412,6 +412,10 @@ impl BotRegistryCoreService for BotCore {
 
     async fn try_get(&self, bot_id: &str) -> ServiceResult<Option<RegisteredBot>> {
         self.repo.try_get(bot_id).await
+    }
+
+    async fn retirement_target(&self, id: &str) -> ServiceResult<Option<RegisteredBot>> {
+        self.repo.try_get_for_delivery(id).await
     }
 
     async fn registered_bot_ids(&self, ids: &[String]) -> ServiceResult<std::collections::HashSet<String>> {

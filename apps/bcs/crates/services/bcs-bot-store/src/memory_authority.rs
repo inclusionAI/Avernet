@@ -155,19 +155,11 @@ impl BotAuthorityRepoPort for MemoryBotRepo {
         bot_id: &str,
     ) -> ServiceResult<Option<BotAccessRelation>> {
         let env = resolve_env();
-        if self.deleted_bot_ids.read().await.contains(bot_id)
-            || !self.bots.read().await.get(bot_id).is_some_and(|bot| bot.actor_kind == bcs_service_api::ActorKind::Bot)
-        {
-            return Ok(None); // missing / deleted bot denies
+        let state = self.authority.read().await;
+        let version = state.ownership_versions.get(&(env.clone(), bot_id.to_owned())).copied().unwrap_or(0);
+        if !self.authority_target_exists(bot_id, version).await? {
+            return Ok(None);
         }
-        let version = self
-            .authority
-            .read()
-            .await
-            .ownership_versions
-            .get(&(env.clone(), bot_id.to_string()))
-            .copied()
-            .unwrap_or(0);
         if version == 0 {
             // Migration-window shim: a version-0 Bot answers the
             // legacy created_by arm; a miss denies as before. The
@@ -192,7 +184,6 @@ impl BotAuthorityRepoPort for MemoryBotRepo {
             }
             return Ok(None); // uninitialized denies
         }
-        let state = self.authority.read().await;
         // Owner completeness is part of the state: corrupt states
         // error out for uninvolved principals too (spec §3.2.2).
         let owner_count = approved_owner_count(&state, &env, bot_id);
@@ -239,18 +230,18 @@ impl BotAuthorityRepoPort for MemoryBotRepo {
         let env = resolve_env();
         let state = self.authority.read().await;
         let mut results = Vec::with_capacity(queries.len());
+        let mut targets = HashMap::new();
         for query in queries {
-            if self.deleted_bot_ids.read().await.contains(&query.bot_id)
-                || !self.bots.read().await.get(&query.bot_id).is_some_and(|bot| bot.actor_kind == bcs_service_api::ActorKind::Bot)
-            {
-                results.push(None);
-                continue;
-            }
-            let version = state
-                .ownership_versions
-                .get(&(env.clone(), query.bot_id.clone()))
-                .copied()
-                .unwrap_or(0);
+            let version = state.ownership_versions.get(&(env.clone(), query.bot_id.clone())).copied().unwrap_or(0);
+            let exists = match targets.get(&query.bot_id) {
+                Some(value) => *value,
+                None => {
+                    let exists = self.authority_target_exists(&query.bot_id, version).await?;
+                    targets.insert(query.bot_id.clone(), exists);
+                    exists
+                }
+            };
+            if !exists { results.push(None); continue; }
             if version == 0 {
                 // Migration-window shim, same arm as the single role read.
                 let legacy = if self
@@ -301,23 +292,12 @@ impl BotAuthorityRepoPort for MemoryBotRepo {
 
     async fn ownership(&self, bot_id: &str) -> ServiceResult<BotOwnershipView> {
         let env = resolve_env();
-        if self.deleted_bot_ids.read().await.contains(bot_id)
-            || !self.bots.read().await.contains_key(bot_id)
-        {
+        let state = self.authority.read().await;
+        let version = state.ownership_versions.get(&(env.clone(), bot_id.to_string())).copied().unwrap_or(0);
+        if !self.authority_target_exists(bot_id, version).await? {
             return Err(ServiceError::BotNotFound(bot_id.to_string()));
         }
-        let version = self
-            .authority
-            .read()
-            .await
-            .ownership_versions
-            .get(&(env.clone(), bot_id.to_string()))
-            .copied()
-            .unwrap_or(0);
-        if version == 0 {
-            return Err(not_initialized_error(bot_id));
-        }
-        let state = self.authority.read().await;
+        if version == 0 { return Err(not_initialized_error(bot_id)); }
         let owner_count = approved_owner_count(&state, &env, bot_id);
         if owner_count != 1 {
             return Err(owner_integrity_error(bot_id, owner_count));
@@ -358,23 +338,12 @@ impl BotAuthorityRepoPort for MemoryBotRepo {
     async fn managers(&self, query: ManagerListQuery) -> ServiceResult<ManagerPage> {
         check_page_bounds(query.offset, query.limit)?;
         let env = resolve_env();
-        if self.deleted_bot_ids.read().await.contains(&query.bot_id)
-            || !self.bots.read().await.contains_key(&query.bot_id)
-        {
+        let state = self.authority.read().await;
+        let version = state.ownership_versions.get(&(env.clone(), query.bot_id.clone())).copied().unwrap_or(0);
+        if !self.authority_target_exists(&query.bot_id, version).await? {
             return Err(ServiceError::BotNotFound(query.bot_id.clone()));
         }
-        let version = self
-            .authority
-            .read()
-            .await
-            .ownership_versions
-            .get(&(env.clone(), query.bot_id.clone()))
-            .copied()
-            .unwrap_or(0);
-        if version == 0 {
-            return Err(not_initialized_error(&query.bot_id));
-        }
-        let state = self.authority.read().await;
+        if version == 0 { return Err(not_initialized_error(&query.bot_id)); }
         let owner_count = approved_owner_count(&state, &env, &query.bot_id);
         if owner_count != 1 {
             return Err(owner_integrity_error(&query.bot_id, owner_count));
@@ -572,6 +541,21 @@ fn memory_audit_conflict(mutation_id: &str, sequence: u64) -> ServiceError {
 }
 
 impl MemoryBotRepo {
+    /// A cold registration can identify an initialized authority target, but
+    /// must never enable the version-0 historical creator fallback. Read under
+    /// the authority guard and take the registry facets in writer order.
+    async fn authority_target_exists(&self, id: &str, version: u64) -> ServiceResult<bool> {
+        let bots = self.bots.read().await;
+        let deleted = self.deleted_bot_ids.read().await;
+        if deleted.contains(id) { return Ok(false); }
+        if let Some(bot) = bots.get(id) {
+            return Ok(bot.actor_kind == bcs_service_api::ActorKind::Bot);
+        }
+        drop(deleted);
+        drop(bots);
+        Ok(version != 0 && self.disk_agent_bot(id).await?.is_some())
+    }
+
     /// The shared atomic authority state boundary (spec
     /// §7). Contract fixtures drive the SAME fields the
     /// production facets read and write — this accessor is
@@ -716,8 +700,8 @@ pub(super) async fn memory_live_humans(
     repo: &MemoryBotRepo,
 ) -> HashSet<String> {
     let env = resolve_env();
-    let tombstoned = repo.deleted_bot_ids.read().await;
     let bots = repo.bots.read().await;
+    let tombstoned = repo.deleted_bot_ids.read().await;
     bots.iter()
         .filter(|(id, bot)| {
             bot.actor_kind == bcs_service_api::ActorKind::Human
@@ -732,7 +716,7 @@ pub(super) async fn memory_live_humans(
 /// registry (same registry as [`memory_live_humans`]):
 /// the actor id is Human-shaped, a live actor row exists
 /// — Human kind, env-bound — and no tombstone covers it.
-async fn memory_human_alive(repo: &MemoryBotRepo, actor_id: &str) -> bool {
+pub(super) async fn memory_human_alive(repo: &MemoryBotRepo, actor_id: &str) -> bool {
     if human_user_id_of_actor(actor_id).is_none() {
         return false;
     }

@@ -92,25 +92,17 @@ impl MemoryBotRepo {
         let _write_guard = self.record_write_lock.lock().await;
         let env = resolve_env();
         let now = super::unix_millis();
-        // Pre-read: an early NotFound fast-path (parameter
-        // preparation only, spec §7). Every fact that
-        // races concurrency — Bot liveness and the Human
-        // operator's authority — is re-verified INSIDE
-        // the write span below.
-        if !self.bots.read().await.contains_key(bot_id)
-            && !self.deleted_bot_ids.read().await.contains(bot_id)
-        {
-            return Err(ServiceError::BotNotFound(bot_id.into()));
-        }
-
-        // Lock order (this module's documented order):
-        // record write → authority → bots → tokens → deleted IDs.
+        // The write guard fences retirement against registration/restore. A cold
+        // profile establishes only identity; permission is rechecked below.
         let mut state_guard = self.authority.write().await;
-        // Bot retirement is not a Human lifecycle command. Refuse under the
-        // same authority lock used by ownership registration and transfers.
-        if self.bots.read().await.get(bot_id)
-            .is_some_and(|bot| bot.actor_kind != bcs_service_api::ActorKind::Bot) {
+        let warm_kind = self.bots.read().await.get(bot_id).map(|bot| bot.actor_kind);
+        if warm_kind == Some(bcs_service_api::ActorKind::Human) {
             return Err(ServiceError::Forbidden("Bot retirement cannot delete a Human actor".into()));
+        }
+        let tombstoned = self.deleted_bot_ids.read().await.contains(bot_id);
+        let cold = warm_kind.is_none() && !tombstoned && self.disk_agent_bot(bot_id).await?.is_some();
+        if warm_kind.is_none() && !tombstoned && !cold {
+            return Err(ServiceError::BotNotFound(bot_id.into()));
         }
         let mut staged = state_guard.clone();
 
@@ -118,17 +110,10 @@ impl MemoryBotRepo {
         // serialize on THIS guard; the loser re-reads the
         // tombstoned state and reports changed = false
         // without a second retire audit.
-        let changed = self.bots.read().await.contains_key(bot_id);
-
-        // Two distinct retirement commands: an
-        // ordinary retire NEVER drains a
-        // Provider-managed Bot (spec §7.1) — the
-        // Provider retirement is its own command.
-        if command == RetireCommand::Ordinary
-            && staged
-                .provider_managed
-                .contains(&(env.clone(), bot_id.to_string()))
-        {
+        let changed = warm_kind.is_some() || cold;
+        let provider_managed = staged.provider_managed.contains(&(env.clone(), bot_id.to_string()));
+        if command == RetireCommand::Ordinary && (provider_managed ||
+            (cold && bcs_service_api::BotRepoPort::local_provider_affiliation(self, bot_id).await?)) {
             return Err(ServiceError::Conflict(
                 "provider-managed bot must be retired \
                  through the Provider retirement command"
@@ -153,6 +138,10 @@ impl MemoryBotRepo {
             .copied()
             .unwrap_or(0)
             > 0;
+        if cold && ((command == RetireCommand::Ordinary && !authority_initialized)
+            || (command == RetireCommand::Provider && !provider_managed)) {
+            return Err(ServiceError::Forbidden("current retirement authority is unavailable for this offline Bot".into()));
+        }
         if changed && authority_initialized && command == RetireCommand::Ordinary {
             let operator_user = match &mutation.actor {
                 bcs_service_api::types::bot_authority::AuthorityActor::Human {
@@ -169,6 +158,14 @@ impl MemoryBotRepo {
                 bcs_service_api::types::bot_authority::human_actor_id(
                     operator_user,
                 );
+            if cold {
+                super::authority::memory_require_initialized(&staged, &super::authority::MemoryWriteContext {
+                    env: env.clone(), bot_id: bot_id.to_string(),
+                })?;
+                if !super::authority::memory_human_alive(self, &operator_actor).await {
+                    return Err(ServiceError::Forbidden("retirement requires a current Human operator".into()));
+                }
+            }
             let operator_current = staged.edges.iter().any(
                 |(key, (status, ref_id))| {
                     key.0 == env

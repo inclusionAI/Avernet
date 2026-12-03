@@ -119,7 +119,7 @@ impl MemoryBotRepo {
         Ok(registered)
     }
 
-    async fn disk_agent_bot(&self, id: &str) -> ServiceResult<Option<RegisteredBot>> {
+    pub(super) async fn disk_agent_bot(&self, id: &str) -> ServiceResult<Option<RegisteredBot>> {
         if id.starts_with("human_") || !Self::is_local_profile_id(id) {
             return Ok(None);
         }

@@ -43,7 +43,7 @@ impl BotRepoPort for MemoryBotRepo {
     async fn create_registration_if_absent(
         &self, bot_id: String, capabilities: BotCapabilities, created_by: &str, token: &str,
     ) -> ServiceResult<bool> {
-        self.create_registration_once(bot_id, capabilities, created_by, token).await
+        self.create_registration_once(bot_id, capabilities, created_by, token, None).await
     }
 
     async fn create_registration_if_absent_with_ownership(

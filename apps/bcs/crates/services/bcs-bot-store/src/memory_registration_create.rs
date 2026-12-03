@@ -44,12 +44,13 @@ impl MemoryBotRepo {
         Ok(stored.token)
     }
 
-    pub(super) async fn create_registration_once(
+    pub(crate) async fn create_registration_once(
         &self,
         bot_id: String,
         capabilities: BotCapabilities,
         created_by: &str,
         token: &str,
+        provider: Option<&bcs_service_api::bot_provider::BotProviderRecord>,
     ) -> ServiceResult<bool> {
         let _write_guard = self.record_write_lock.lock().await;
         // Existing nested lock order is bots -> tokens -> deleted IDs. Retain
@@ -100,7 +101,7 @@ impl MemoryBotRepo {
             friend_check_in_strategy: Default::default(),
         };
         let path = self.bot_info_path(&bot_id);
-        let created = persist_once(path, persisted).await?;
+        let created = persist_once(self, path, persisted, provider).await?;
         if !created {
             return Ok(false);
         }
@@ -156,7 +157,10 @@ fn existing_record(path: &Path, bot_id: &str) -> ServiceResult<bool> {
     }
 }
 
-pub(super) async fn persist_once(path: std::path::PathBuf, record: PersistedCapabilities) -> ServiceResult<bool> {
+pub(super) async fn persist_once(
+    repo: &MemoryBotRepo, path: std::path::PathBuf, record: PersistedCapabilities,
+    provider: Option<&bcs_service_api::bot_provider::BotProviderRecord>,
+) -> ServiceResult<bool> {
     let bot_id = record.bot_id.clone();
     let stage_path = path.clone();
     let pending = tokio::task::spawn_blocking(move || -> ServiceResult<_> {
@@ -170,6 +174,12 @@ pub(super) async fn persist_once(path: std::path::PathBuf, record: PersistedCapa
         Ok(Some(file))
     }).await.map_err(|_| ServiceError::InternalError("Bot registration persistence task failed".into()))??;
     let Some(pending) = pending else { return Ok(false); };
+    // Duplicate warm, tombstoned and disk-only identities were refused before
+    // this point. No accepted Provider registration may become routable without
+    // its affiliation fence; the caller still holds the record writer lock.
+    if let Some(provider) = provider {
+        repo.save_affiliation_marker(provider).await?;
+    }
     match pending.persist_noclobber(&path) {
         Ok(_) => Ok(true),
         Err(error) if error.error.kind() == ErrorKind::AlreadyExists => {

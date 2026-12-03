@@ -34,6 +34,13 @@ Unmarked legacy files (indistinguishable from retained tombstones) are not suffi
 for a cold lookup: re-register the Bot in the intended environment. Malformed profiles
 and I/O errors fail the routing read rather than being classified as absence.
 
+In memory mode, ownership projections and lifecycle writers acquire the registry map
+before the tombstone set. A cold Bot with current initialized authority can be retired
+by its current owner or manager; the ordinary command rechecks the live Human and
+approved edge under the authority lock. A restart without authority returns forbidden,
+not missing. A disk profile or historical creator cannot restore an authority edge.
+Batch role reads deduplicate cold targets; only initialized cold targets need file I/O.
+
 Bot/Provider repository implementations own SQL and process-local caching.
 DbProviderStore caches binding presence (including negative results), Provider
 records and by-kind credentials with bounded 30-second TTL caches. Successful

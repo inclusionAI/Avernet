@@ -8,12 +8,26 @@ impl BotCore {
             .await?
             .ok_or_else(|| ServiceError::BotNotFound(bot_id.to_string()))?;
 
-        let Some(bindings) = &self.provider_bindings else {
-            debug!(bot_id = %bot_id, "resolve_delivery_target: provider_bindings repo not configured, fallback to websocket");
-            return Ok(BotDeliveryTarget::WebSocket { bot_id: bot.bot_uuid });
+        let binding = match &self.provider_bindings {
+            Some(bindings) => bindings.get_binding_by_bot_uuid(bot_id).await?,
+            None => None,
         };
-        let Some(binding) = bindings.get_binding_by_bot_uuid(bot_id).await? else {
-            debug!(bot_id = %bot_id, "resolve_delivery_target: no provider binding, fallback to websocket");
+        let Some(binding) = binding else {
+            // The memory adapter retains affiliation, not a current Provider route.
+            // Only live Plugin metadata can disambiguate an affiliated WS target.
+            // SQL adapters have no local marker and keep the configured projection.
+            if self.repo.local_provider_affiliation(bot_id).await? {
+                let record = match &self.bot_providers {
+                    Some(metadata) => metadata.get_provider_bot(bot_id).await?,
+                    None => None,
+                };
+                if !record.is_some_and(|r| !r.is_deleted && r.connection_mode == bcs_service_api::bot_provider::BotConnectionMode::Plugin) {
+                    return Err(ServiceError::InvalidOperation {
+                        message: format!("Provider route unavailable for Bot '{bot_id}'"),
+                        request_id: None,
+                    });
+                }
+            }
             return Ok(BotDeliveryTarget::WebSocket { bot_id: bot.bot_uuid });
         };
         if binding.disabled {
