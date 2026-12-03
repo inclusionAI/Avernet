@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 
 from injector import inject
-from sqlalchemy import asc, or_
+from sqlalchemy import and_, asc, or_
 
 from agentclaw.community.core.repository.protocols.task.todo_product_interactions import (
     TodoProductInteractionRepositoryProtocol,
@@ -259,11 +259,15 @@ class TodoProductInteractionRepository(TodoProductInteractionRepositoryProtocol)
             )
             return tuple(row.to_record() for row in rows)
 
-    def list_due_interactions(
-        self, *, now: datetime, limit: int
+    def list_stale_interactions(
+        self,
+        *,
+        now: datetime,
+        unclaimed_before: datetime,
+        limit: int,
     ) -> tuple[TodoProductInteraction, ...]:
         if limit <= 0:
-            raise ValueError("interaction delivery limit must be positive")
+            raise ValueError("interaction watchdog limit must be positive")
         with self._db.orm_session() as db:
             rows = (
                 self._scope(db.query(TodoProductInteractionModel))
@@ -274,11 +278,15 @@ class TodoProductInteractionRepository(TodoProductInteractionRepositoryProtocol)
                         (
                             TodoProductInteractionDeliveryState.SENDING.value,
                             TodoProductInteractionDeliveryState.DELIVERY_UNKNOWN.value,
+                            TodoProductInteractionDeliveryState.CANCEL_REQUESTED.value,
                         )
                     ),
                     or_(
-                        TodoProductInteractionModel.next_retry_at.is_(None),
-                        TodoProductInteractionModel.next_retry_at <= now,
+                        TodoProductInteractionModel.delivery_deadline_at <= now,
+                        and_(
+                            TodoProductInteractionModel.delivery_deadline_at.is_(None),
+                            TodoProductInteractionModel.gmt_create <= unclaimed_before,
+                        ),
                     ),
                 )
                 .order_by(asc(TodoProductInteractionModel.id))
@@ -286,6 +294,28 @@ class TodoProductInteractionRepository(TodoProductInteractionRepositoryProtocol)
                 .all()
             )
             return tuple(row.to_record() for row in rows)
+
+    def claim_interaction_execution(
+        self,
+        *,
+        interaction_id: str,
+        now: datetime,
+        delivery_deadline_at: datetime,
+    ) -> TodoProductInteraction | None:
+        with self._transaction() as db:
+            row = self._require_scoped_by_id(db, interaction_id, lock=True)
+            if (
+                row.delivery_state != TodoProductInteractionDeliveryState.SENDING.value
+                or row.attempt_count != 0
+            ):
+                return None
+            row.attempt_count = 1
+            row.last_attempt_at = now
+            row.delivery_deadline_at = delivery_deadline_at
+            row.next_retry_at = None
+            row.failure_code = None
+            db.flush()
+            return row.to_record()
 
     def begin_delivery_attempt(
         self,

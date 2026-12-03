@@ -58,7 +58,7 @@ class TodoStateSyncConfig:
 
 @dataclass(frozen=True)
 class TodoProductInteractionRetryConfig:
-    """Distributed backend loop that recovers ambiguous interactions."""
+    """Distributed backend watchdog that expires orphaned interactions."""
 
     enabled: bool = True
     interval: int = 2

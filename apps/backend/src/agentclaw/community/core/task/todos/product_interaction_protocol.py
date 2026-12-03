@@ -61,7 +61,7 @@ class TodoProductInteractionServiceProtocol(Protocol):
     ) -> TodoProductInteraction: ...
 
     @abstractmethod
-    async def recover_due_interactions(
+    async def expire_stale_interactions(
         self,
         *,
         now: datetime,

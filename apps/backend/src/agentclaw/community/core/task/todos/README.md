@@ -121,14 +121,17 @@ row in `sending`, `delivery_unknown`, or `cancel_requested` may exist per Todo
 (single-flight). The frontend supplies a stable `client_request_id` as its
 idempotency key; retries with that key return the existing row, while the Backend
 still generates the local `interaction_id` used as the Product protocol
-`request_id`. The POST request only persists the row as `sending` and returns it.
-The distributed interaction scheduler then queries the Collet runtime, persists
-`collet_rollout_id` plus `expected_revision`, and calls `interactive()`. The
-frontend polls the interaction page to recover the durable final result after a
-refresh or request timeout. Protocol timeouts become `delivery_unknown`, which
-keeps the send lock and is retried until the delivery deadline; stale revisions,
-explicit runtime failures, and expired delivery become `failed`. Only a protocol
-`SHUTDOWN` result projects the stop target and Todo as cancelled. Stop requests
+`request_id`. The POST request persists the row as `sending`, starts a one-shot background
+execution, and returns immediately. That task atomically claims the row, queries
+the Collet runtime, persists `collet_rollout_id` plus `expected_revision`, calls
+`interactive()` exactly once, and writes `succeeded` or `failed`. Different Todos
+can execute concurrently while the Todo row lock still enforces one Human
+interaction at a time per Todo. The frontend polls the interaction page to recover
+the durable final result after a refresh or request timeout. The distributed
+interaction scheduler is only a watchdog: it marks orphaned `sending` or legacy
+`delivery_unknown` rows as `failed` after the execution deadline and never calls
+or retries `interactive()`. Only a protocol `SHUTDOWN` result projects the stop
+target and Todo as cancelled. Stop requests
 use the deterministic ID `{interaction_id}:shutdown:v1`, so repeated cancel clicks
 are idempotent.
 Legacy Context Todos continue to use the original interaction event flow and never
