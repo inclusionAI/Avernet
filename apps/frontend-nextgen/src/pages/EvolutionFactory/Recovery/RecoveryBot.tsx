@@ -4,7 +4,7 @@ import type { RecoveryListItem } from '@/domain/recovery/types';
 import { ArrowUpRight } from 'lucide-react';
 import { Hint } from '../shared';
 
-export function RecoveryBotCell({ item }: { item: RecoveryListItem }) {
+export function RecoveryBotCell({ item }: { item: Pick<RecoveryListItem, 'botName' | 'botId' | 'entityId' | 'env'> }) {
   const name = item.botName?.trim();
   return (
     <>
