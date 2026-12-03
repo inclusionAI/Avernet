@@ -1,0 +1,36 @@
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/task/todos/progress_schemas.py
+  h_7d0b9a8bece088 28,30,33,86
+apps/backend/src/agentclaw/community/core/repository/protocols/task/todos.py
+  h_7d0b9a8bece088 93
+apps/backend/src/agentclaw/community/core/task/todos/README.md
+  h_7d0b9a8bece088 43,71-77,326-327
+apps/backend/src/agentclaw/community/core/task/todos/product_state_sync_scheduler.py
+  h_7d0b9a8bece088 1-101
+apps/backend/src/agentclaw/community/core/task/todos/product_state_sync_service.py
+  h_7d0b9a8bece088 1-279
+apps/backend/src/agentclaw/community/core/task/todos/services/todo_product_progress_service.py
+  h_7d0b9a8bece088 147-148,151,153-158,542,561
+apps/backend/src/agentclaw/community/di/container.py
+  h_7d0b9a8bece088 158-161,358
+apps/backend/src/agentclaw/community/di/modules/task/todo_bindings.py
+  h_7d0b9a8bece088 115-120,193,199-201,209,595-667
+apps/backend/src/agentclaw/community/di/todo_config.py
+  h_7d0b9a8bece088 41-51,56
+apps/backend/tests/community/core/task/todos/test_todo_product_progress.py
+  h_7d0b9a8bece088 31-34,203-205,209,329,347-383,438,452,472
+apps/backend/tests/community/core/task/todos/test_todo_product_state_sync.py
+  h_7d0b9a8bece088 1-360
+apps/backend/tests/community/di/test_task_todo_bindings.py
+  h_7d0b9a8bece088 46,195-231
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ab5bd6a86db40eb400e21f3e9ee2397a26635852",
+  "prompts": {},
+  "humans": {
+    "h_7d0b9a8bece088": {
+      "author": "guoke.gk <guoke.gk@antgroup.com>"
+    }
+  }
+}

@@ -1,0 +1,14 @@
+apps/bcs/specs/2026-11-11-v1-api-auth-local-config-cutover/spec.md
+  h_79ce6ccbd9fd24 201-208,411-414,418-460
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "5d4d41a2183bfe9750186d43909025cfe91f46fd",
+  "prompts": {},
+  "humans": {
+    "h_79ce6ccbd9fd24": {
+      "author": "章梧 <zhangwu.zh@antgroup.com>"
+    }
+  }
+}
