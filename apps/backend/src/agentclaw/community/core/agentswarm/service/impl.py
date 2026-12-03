@@ -165,6 +165,20 @@ class AgentSwarmService(AgentSwarmServiceProtocol):
         no worker ever owns this run, so the run is failed rather than left
         RUNNING with silent provenance loss.
         """
+        if not roster.refs and not roster.bot_refs:
+            return
+        if roster.bot_refs:
+            # The adapter cannot know the run id (it is minted here), so the
+            # rows arrive carrying an empty placeholder — stamp it, exactly as
+            # the definition rows above are stamped, or every run would collide
+            # on the same empty value in the unique key.
+            bot_rows = [
+                dataclasses.replace(ref, run_id=RunId(run_id))
+                for ref in roster.bot_refs
+            ]
+            self._ref_repo.replace_bots_for_run(
+                RunId(run_id), bot_rows[0].tenant, bot_rows,
+            )
         if not roster.refs:
             return
         rows = [
@@ -188,7 +202,14 @@ class AgentSwarmService(AgentSwarmServiceProtocol):
         refuses the whole submit before any run or dispatch row exists.
         """
         if not req.agent_refs:
-            return ResolvedRoster(specs=tuple(req.agents), refs=())
+            # The adapter resolves bot references into ordinary specs and hands
+            # their provenance along; an inline roster passes both through
+            # untouched.
+            return ResolvedRoster(
+                specs=tuple(req.agents),
+                refs=(),
+                bot_refs=tuple(req.bot_ref_provenance),
+            )
 
         if req.agents:
             raise ValueError("supply either agents or agent_refs, not both")
@@ -576,6 +597,10 @@ class AgentSwarmService(AgentSwarmServiceProtocol):
             # an inline run (or a run predating definitions) has no rows here.
             agent_refs=(
                 self._ref_repo.get_for_run(rid, tid)
+                if self._ref_repo is not None else {}
+            ),
+            bot_refs=(
+                self._ref_repo.get_bots_for_run(rid, tid)
                 if self._ref_repo is not None else {}
             ),
             agents=tuple(agent_items),
