@@ -156,6 +156,12 @@ def run(h, checks):
     gateway_run(h, checks)
     document_story(h)
     checks.append('document_projection_atomic_patch_and_unknown')
+    inbox = h.call('inbox_explicit_retries')
+    assert inbox['confirmed'] == inbox['stored'] == ['1-100000', '1-100001'], inbox
+    assert inbox['recovery'] == [
+        'stream.append', 'stream.range', 'stream.range', 'stream.append', 'stream.range',
+    ], inbox
+    checks.append('inbox_collision_and_lost_reply')
     h.until(lambda: h.call('runtime')['ready'], 'Worker never became ready')
     for mode, size in [('finish', 12), ('append', 70_000)]:
         sid, tid = f's0001.{mode}', f's0001.{mode}.task'

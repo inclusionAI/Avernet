@@ -5,7 +5,7 @@ use bcs_store_api::{
     StoreError as PluginError,
     stream::{AppendId, StreamId},
 };
-use std::{collections::BTreeMap, num::NonZeroU32, ops::Bound, time::Duration};
+use std::{collections::BTreeMap, num::NonZeroU32, ops::Bound};
 
 impl StoreInboxProducer {
     pub(super) async fn append(
@@ -22,32 +22,29 @@ impl StoreInboxProducer {
         let mut uncertain = false;
         let key = self.inner.layout.inbox(sid)?;
         loop {
-            budget.attempt(op).await?;
+            budget.attempt_now(op)?;
             let result = budget
                 .io(op, async {
                     let _permit = self.io_permit().await?;
-                    // Leave time for the exact-ID read if the write reply is lost.
-                    Ok(tokio::time::timeout(
-                        Duration::from_millis(250),
-                        self.inner
-                            .stream
-                            .append(&key, AppendId::Explicit(id), fields),
-                    )
-                    .await)
+                    Ok(self
+                        .inner
+                        .stream
+                        .append(&key, AppendId::Explicit(id), fields)
+                        .await)
                 })
                 .await
                 .map_err(|error| if uncertain { unknown(op) } else { error })?;
             let rejected = match result {
-                Ok(Ok(written)) if written == id => return Ok(id),
-                Ok(Err(PluginError::IdNotIncreasing)) => true,
-                Err(_) | Ok(Err(PluginError::OutcomeUnknown(_)) | Ok(_)) => {
+                Ok(written) if written == id => return Ok(id),
+                Err(PluginError::IdNotIncreasing) => true,
+                Err(PluginError::OutcomeUnknown(_)) | Ok(_) => {
                     uncertain = true;
                     false
                 }
                 // A refusal only describes this attempt. The earlier write
                 // may still land at the same ID.
-                Ok(Err(_)) if uncertain => false,
-                Ok(Err(error)) => return Err(crate::error::from_write(&error, op)),
+                Err(_) if uncertain => false,
+                Err(error) => return Err(crate::error::from_write(&error, op)),
             };
             let bound = Bound::Included(id);
             let rows = budget

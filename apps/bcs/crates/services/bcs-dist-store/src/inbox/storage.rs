@@ -51,6 +51,12 @@ impl EqBudget {
             }
             tokio::time::sleep(delay).await;
         }
+        self.attempt_now(op)
+    }
+    pub fn attempt_now(&mut self, op: &str) -> Result<Duration, StoreError> {
+        if self.attempts >= 8 {
+            return Err(unknown(op));
+        }
         self.attempts += 1;
         Duration::from_millis(500)
             .checked_sub(self.start.elapsed())

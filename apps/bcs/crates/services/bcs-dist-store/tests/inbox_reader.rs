@@ -151,7 +151,7 @@ async fn duplicate_physical_records_advance_coverage_without_business_inputs() {
 }
 
 #[tokio::test]
-async fn retry_without_the_original_id_can_append_again_and_delivers_one_position() {
+async fn retry_without_the_original_id_delivers_once_at_the_later_position() {
     let store = Arc::new(Recorder::default());
     let p = provider(store.clone());
     let r = request("racing-retry");
@@ -169,6 +169,8 @@ async fn retry_without_the_original_id_can_append_again_and_delivers_one_positio
     assert_eq!(before["append_attempts"], 1);
     assert!(before["position"].is_null());
     assert!(before.get("append_candidate").is_none());
+    let later = request("later");
+    assert!(matches!(p.admit(later.clone()).await.unwrap(), AdmitOutcome::Accepted(_)));
     store.clear();
     let retry = provider(store.clone());
     let AdmitOutcome::Duplicate(receipt) = retry.admit(r.clone()).await.unwrap() else {
@@ -186,7 +188,9 @@ async fn retry_without_the_original_id_can_append_again_and_delivers_one_positio
     assert_eq!(final_doc["position"], selected["position"]);
     let rows = store.model.range(&inbox, Bound::Unbounded, Bound::Unbounded,
         NonZeroU32::new(3).unwrap(), false).await.unwrap().entries;
-    assert_eq!(rows.len(), 2);
+    let ids: Vec<_> = rows.iter().map(|row| row.fields["input_id"].as_slice()).collect();
+    assert_eq!(ids, [r.input.input_id.0.as_bytes(), later.input.input_id.0.as_bytes(), r.input.input_id.0.as_bytes()]);
+    assert!(rows.windows(2).all(|pair| pair[0].id < pair[1].id));
 
     let mut feed = p.open(ShardId(42)).await.unwrap();
     feed.watch(r.input.sid, None).await.unwrap();
@@ -194,8 +198,8 @@ async fn retry_without_the_original_id_can_append_again_and_delivers_one_positio
     assert!(batch.failures.is_empty());
     assert_eq!(batch.sessions.len(), 1);
     let entries = &batch.sessions[0].entries;
-    assert_eq!(entries.len(), 1);
-    assert_eq!(entries[0].input_id, r.input.input_id);
+    let delivered: Vec<_> = entries.iter().map(|input| &input.input_id).collect();
+    assert_eq!(delivered, [&later.input.input_id, &r.input.input_id]);
 }
 
 async fn persist_commit(store: &Recorder, consumed: Option<InboxPos>) -> CommitReceipt {

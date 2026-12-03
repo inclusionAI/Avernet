@@ -173,6 +173,7 @@ impl Host {
             }
             "dispatch" => self.dispatch_command(&request).await,
             "storage" => super::storage::command(self.model.as_ref(), &request).await,
+            "inbox_explicit_retries" => super::storage::inbox_explicit_retries().await,
             "runtime" => {
                 let w = self.workers.last().unwrap().runtime.snapshot().await?;
                 Ok(

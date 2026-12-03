@@ -11,7 +11,7 @@ use bcs_service_api::port::repo::distributed::{
 };
 use bcs_store_api::{
     document::DocumentStorePlugin,
-    stream::{StreamStorePlugin, TrimPolicy},
+    stream::{AppendId, StreamId, StreamStorePlugin, TrimPolicy},
 };
 use common::*;
 use std::{num::NonZeroU32, ops::Bound, sync::Arc, time::Duration};
@@ -21,6 +21,9 @@ fn layout() -> KeyLayout {
     KeyLayout::new("test", "streaming").unwrap()
 }
 fn provider(store: &Arc<Recorder>) -> StoreInboxProducer {
+    provider_with_clock(store, Arc::new(FixedClock(100)))
+}
+fn provider_with_clock(store: &Arc<Recorder>, clock: Arc<dyn Clock>) -> StoreInboxProducer {
     StoreInboxProducer::new(
         Arc::new(SharedScanBudget::new(Default::default()).unwrap()),
         Arc::new(bcs_dist_projection::OutputProjectionService),
@@ -28,10 +31,19 @@ fn provider(store: &Arc<Recorder>) -> StoreInboxProducer {
         store.clone(),
         store.clone(),
         layout(),
-        Arc::new(FixedClock(100)),
+        clock,
         InboxProducerConfig::new(BackendId("model".into())),
     )
     .unwrap()
+}
+struct FixedInboxClock(u64);
+impl Clock for FixedInboxClock {
+    fn now(&self) -> TimestampMillis {
+        TimestampMillis(100)
+    }
+    fn unix_micros(&self) -> u64 {
+        self.0
+    }
 }
 async fn seed(store: &Recorder, sid: &str) {
     let mut s = spec("group");
@@ -144,29 +156,42 @@ async fn delta_recovers_a_lost_append_reply_without_a_candidate_document() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn empty_exact_read_after_timeout_keeps_the_original_candidate() {
+async fn empty_exact_read_after_uncertain_reply_keeps_the_original_candidate() {
+    let store = Arc::new(Recorder::default());
+    let p = provider(&store);
+    seed(&store, SID).await;
+    let event = delta(SID, 1);
+    let key = layout().inbox(&event.sid).unwrap();
+    store.lose_inbox_write_before_apply();
+    let pos = p.append_stream(event).await.unwrap();
+    assert_eq!(count(&store, "stream.range", &key), 1);
+    assert_eq!(count(&store, "stream.append", &key), 2);
+    let id = pos.token.value.strip_prefix("1-").unwrap().parse().unwrap();
+    assert_eq!(store.inbox_append_ids(), vec![AppendId::Explicit(StreamId { major: 1, minor: id }); 2]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_definite_retry_failure_does_not_resolve_an_earlier_uncertain_write() {
     let store = Arc::new(Recorder::default());
     let p = provider(&store);
     seed(&store, SID).await;
     let event = delta(SID, 1);
     let key = layout().inbox(&event.sid).unwrap();
     let pause = store.pause_after("before.stream.append", &key, 1);
-    let first = tokio::spawn({
-        let event = event.clone();
-        async move { p.append_stream(event).await }
-    });
+    store.lose_inbox_write_before_apply();
+    let pending = tokio::spawn(async move { p.append_stream(event).await });
     pause.reached().await;
-    let pos = first.await.unwrap().unwrap();
-    assert_eq!(count(&store, "stream.range", &key), 1);
-    assert_eq!(count(&store, "stream.append", &key), 2);
-    let id = pos.token.value.strip_prefix("1-").unwrap().parse().unwrap();
-    assert_eq!(store.inbox_append_ids(), vec![bcs_store_api::stream::AppendId::Explicit(
-        bcs_store_api::stream::StreamId { major: 1, minor: id }
-    ); 2]);
+    store.fail_write(1);
+    pause.resume();
+
+    pending.await.unwrap().unwrap();
+    let ids = store.inbox_append_ids();
+    assert_eq!(ids.len(), 3);
+    assert!(ids.iter().all(|id| *id == ids[0]));
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_definite_retry_failure_does_not_resolve_an_earlier_timeout() {
+async fn a_300ms_append_can_use_the_remaining_budget() {
     let store = Arc::new(Recorder::default());
     let p = provider(&store);
     seed(&store, SID).await;
@@ -175,12 +200,48 @@ async fn a_definite_retry_failure_does_not_resolve_an_earlier_timeout() {
     let pause = store.pause_after("before.stream.append", &key, 1);
     let pending = tokio::spawn(async move { p.append_stream(event).await });
     pause.reached().await;
-    store.fail_write(1);
-
+    tick(300).await;
+    pause.resume();
     pending.await.unwrap().unwrap();
-    let ids = store.inbox_append_ids();
-    assert_eq!(ids.len(), 3);
-    assert!(ids.iter().all(|id| *id == ids[0]));
+    assert_eq!(count(&store, "stream.append", &key), 1);
+    assert_eq!(count(&store, "stream.range", &key), 0);
+}
+
+#[tokio::test(start_paused = true)]
+async fn budget_expiry_returns_unknown_without_sending_a_second_id() {
+    let store = Arc::new(Recorder::default());
+    let p = provider(&store);
+    seed(&store, SID).await;
+    let event = delta(SID, 1);
+    let key = layout().inbox(&event.sid).unwrap();
+    let pause = store.pause_after("before.stream.append", &key, 1);
+    let pending = tokio::spawn(async move { p.append_stream(event).await });
+    pause.reached().await;
+    assert!(matches!(pending.await.unwrap(), Err(StoreError::OutcomeUnknown { .. })));
+    assert_eq!(count(&store, "stream.append", &key), 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn two_collisions_refresh_the_tail_without_waiting_after_selection() {
+    let store = Arc::new(Recorder::default());
+    let fast = provider_with_clock(&store, Arc::new(FixedInboxClock(100)));
+    let slow = provider_with_clock(&store, Arc::new(FixedInboxClock(100)));
+    seed(&store, SID).await;
+    fast.append_stream(delta(SID, 1)).await.unwrap();
+    let key = layout().inbox(&Sid(SID.into())).unwrap();
+    let tail_read = store.pause_after("stream.range", &key, 2);
+    let start = tokio::time::Instant::now();
+    let pending = tokio::spawn(async move { slow.append_stream(delta(SID, 2)).await });
+    tail_read.reached().await;
+    let mid = provider_with_clock(&store, Arc::new(FixedInboxClock(101)));
+    assert_eq!(mid.append_stream(delta(SID, 3)).await.unwrap().token.value, "1-101");
+    tail_read.resume();
+    assert_eq!(pending.await.unwrap().unwrap().token.value, "1-102");
+    assert_eq!(start.elapsed(), Duration::ZERO);
+    assert_eq!(
+        store.inbox_append_ids(),
+        [100, 100, 101, 101, 102].map(|minor| AppendId::Explicit(StreamId { major: 1, minor })),
+    );
 }
 
 #[tokio::test(start_paused = true)]

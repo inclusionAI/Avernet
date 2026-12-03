@@ -31,6 +31,7 @@ pub struct Recorder {
     disabled: Option<StoreCapability>,
     calls: Mutex<Vec<String>>,
     inbox_append_ids: Mutex<Vec<AppendId>>,
+    lose_inbox_write_before_apply: std::sync::atomic::AtomicBool,
     writes: Mutex<usize>,
     lose_write: Mutex<Option<usize>>,
     fail_write: Mutex<Option<usize>>,
@@ -43,6 +44,9 @@ pub struct Recorder {
 impl Recorder {
     pub fn inbox_append_ids(&self) -> Vec<AppendId> {
         self.inbox_append_ids.lock().unwrap().clone()
+    }
+    pub fn lose_inbox_write_before_apply(&self) {
+        self.lose_inbox_write_before_apply.store(true, std::sync::atomic::Ordering::Relaxed);
     }
     pub fn fail_removes(&self, enabled: bool) {
         self.fail_removes.store(enabled, std::sync::atomic::Ordering::Relaxed);
@@ -334,6 +338,11 @@ impl StreamStorePlugin for Recorder {
             self.inbox_append_ids.lock().unwrap().push(id);
         }
         self.paused("before.stream.append", key).await;
+        if key.contains(":inbox:")
+            && self.lose_inbox_write_before_apply.swap(false, std::sync::atomic::Ordering::Relaxed)
+        {
+            return Err(StoreError::OutcomeUnknown("injected before write".into()));
+        }
         let result = run!(
             effect,
             self.model.append(key, id, fields).await

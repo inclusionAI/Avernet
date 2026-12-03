@@ -17,6 +17,10 @@ task-local invalid Runner failure, unsupported Runner state without Inbox
 consumption or automatic Session
 isolation, control-query authorization, takeover by a second Worker incarnation
 sharing the same memory Store, and graceful handoff with a pending task.
+An isolated Inbox scenario forces an explicit ID collision and drops the reply
+to the replacement append. It checks the returned positions against the two
+physical rows in order.
+
 The Store mock traces the Processor's checkpoint and Inbox operations for one
 Session. On takeover the new Worker reads the durable checkpoint before consuming
 the queued Cancel. For a fresh Start on that Worker and on the Direct Worker,
