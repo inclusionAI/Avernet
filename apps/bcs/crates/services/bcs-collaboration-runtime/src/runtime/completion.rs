@@ -313,17 +313,13 @@ fn final_output_text(
             .get_run(&cmd.run_id)
             .await?
             .ok_or_else(|| CollaborationRuntimeError::RunNotFound(cmd.run_id.clone()))?;
-        let human_access_required = self
-            .authorize_run_access(&run, cmd.authenticated_human.as_ref())
+        // `authorize_run_access` already requires a Present Human participant
+        // for HumanInput Runs and returns `false` for Bot-only Runs. The Run's
+        // `created_by` may be the driver Bot, so requiring it to equal the
+        // Human actor would make every bot-started HumanInput Run impossible to
+        // cancel through the Human access path.
+        self.authorize_run_access(&run, cmd.authenticated_human.as_ref())
             .await?;
-        if human_access_required
-            && let Some(human) = cmd.authenticated_human.as_ref()
-            && run.created_by.as_deref() != Some(human.actor_id.as_str())
-        {
-            return Err(CollaborationRuntimeError::Forbidden(
-                "only the Human who started the run can cancel it".to_string(),
-            ));
-        }
         self.cancel_state_machine_run(CancelStateMachineRunCommand {
             run_id: cmd.run_id,
             reason,

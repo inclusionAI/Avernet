@@ -251,17 +251,18 @@ pub(super) async fn execute(
                 if structured_mode {
                     println!("{}", serde_json::to_string(&result)?);
                 } else {
+                    let run_view = result.get("run").unwrap_or(&result);
                     println!("State-machine run cancelled:");
                     println!(
                         "  Run: {}",
-                        result
+                        run_view
                             .get("run_id")
                             .and_then(serde_json::Value::as_str)
                             .unwrap_or(&run)
                     );
                     println!(
                         "  Status: {}",
-                        result
+                        run_view
                             .get("status")
                             .and_then(serde_json::Value::as_str)
                             .unwrap_or("?")

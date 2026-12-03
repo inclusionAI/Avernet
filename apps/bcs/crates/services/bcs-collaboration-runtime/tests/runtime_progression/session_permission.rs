@@ -15,6 +15,7 @@ use super::{
     MessageViewScope,
     NewSessionParams,
     Participant,
+    ParticipantMode,
     ParticipantRole,
     RecordingDelivery,
     RuntimeParticipantBinding,
@@ -24,6 +25,7 @@ use super::{
     StartSessionStateMachineRunCommand,
     StartStateMachineRunCommand,
     StateMachineNodeStatus,
+    StateMachineRunAccessCommand,
     StateMachineRunRepoPort,
     StateMachineRunStatus,
     Value,
@@ -31,6 +33,7 @@ use super::{
     json,
     noop_judge,
     one_shot_authoring_yaml,
+    one_shot_human_input_authoring_yaml,
     session_collaboration_group,
     state_machine_test_group,
     test_sessions
@@ -271,4 +274,73 @@ async fn human_run_owner_can_cancel_through_human_access_api() {
 
     assert_eq!(cancelled.run.status, StateMachineRunStatus::Aborted);
     assert_eq!(cancelled.nodes[0].status, StateMachineNodeStatus::Running);
+}
+
+#[tokio::test]
+async fn present_human_can_cancel_a_driver_started_human_input_run() {
+    let group_store = Arc::new(GroupStore::new());
+    let group = session_collaboration_group(GroupStrategy::Chat);
+    group_store
+        .upsert(group.clone())
+        .await
+        .expect("seed chat group");
+    let mut participants = group.participants.clone();
+    let mut human = Participant::human("human_1001", ParticipantRole::Observer);
+    human.mode = Some(ParticipantMode::Present);
+    participants.push(human);
+    let sessions = test_sessions();
+    let session = sessions
+        .create_or_reactivate(CreateOrReactivateCommand {
+            group_id: group.id.clone(),
+            session_id: None,
+            params: NewSessionParams {
+                session_kind: SessionKind::Chat,
+                participants,
+                ..Default::default()
+            },
+        })
+        .await
+        .expect("seed chat session")
+        .session;
+    let store = Arc::new(MemoryCollaborationStore::new());
+    let runtime = test_runtime!(
+        store.clone(),
+        store.clone(),
+        store.clone(),
+        store,
+        group_store,
+        sessions,
+        Arc::new(RecordingDelivery::default()),
+        noop_judge(),
+    );
+
+    let started = runtime
+        .start_session_state_machine_run(StartSessionStateMachineRunCommand {
+            session_id: session.id,
+            caller_bot_id: "driver-bot".to_string(),
+            definition_yaml: one_shot_human_input_authoring_yaml(),
+            participant_bindings: BTreeMap::new(),
+            opening_message: None,
+            input: Value::Null,
+            judge_available: false,
+            caller_association: None,
+        })
+        .await
+        .expect("start bot-created HumanInput run");
+    assert_eq!(started.view.run.created_by.as_deref(), Some("driver-bot"));
+
+    let cancelled = runtime
+        .cancel_state_machine_run_with_access(
+            StateMachineRunAccessCommand {
+                run_id: started.view.run.run_id,
+                authenticated_human: Some(AuthenticatedHumanCaller {
+                    actor_id: "human_1001".to_string(),
+                    display_name: None,
+                }),
+            },
+            Some("human participant cancels bot-started run".to_string()),
+        )
+        .await
+        .expect("a Present Human participant may cancel a bot-started HumanInput run");
+    assert_eq!(cancelled.run.status, StateMachineRunStatus::Aborted);
 }
