@@ -174,11 +174,10 @@ async fn retry_after_append_claims_once_and_delivers_one_position() {
     };
     let calls = store.calls();
     let append_call = format!("stream.append {inbox}");
-    let append = calls.iter().position(|call| call == &append_call).unwrap();
-    let claim = format!("document.replace {key}");
-    assert_eq!(calls[..append].iter().filter(|c| **c == claim).count(), 1);
+    assert!(!calls.contains(&append_call), "retry must verify the original ID");
+    assert!(calls.contains(&format!("stream.range {inbox}")));
     let selected = store.model.read_document(&key).await.unwrap().unwrap().value;
-    assert_eq!(selected["append_attempts"], 2);
+    assert_eq!(selected["append_attempts"], 1);
     assert!(selected["position"].is_object());
     pause.resume();
     assert_eq!(first.await.unwrap().unwrap(), AdmitOutcome::Accepted(receipt));

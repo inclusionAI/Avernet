@@ -122,6 +122,10 @@ impl KeyLayout {
     pub fn inbox(&self, sid: &Sid) -> Result<String, StoreError> {
         self.by_session("inbox", sid)
     }
+    pub(crate) fn inbox_append(&self, sid: &Sid, input_id: &InputId) -> Result<String, StoreError> {
+        segment(&input_id.0)?;
+        Ok(format!("{}:{}", self.by_session("inbox-append", sid)?, input_id.0))
+    }
     pub fn ev(&self, sid: &Sid) -> Result<String, StoreError> {
         self.by_session("ev", sid)
     }
