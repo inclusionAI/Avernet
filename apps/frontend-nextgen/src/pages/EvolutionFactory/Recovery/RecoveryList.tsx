@@ -4,12 +4,15 @@ import { DataTable, type DataTableColumn } from '@/components/ui/DataTable';
 import { Empty } from '@/components/ui/Empty';
 import { Pagination } from '@/components/ui/Pagination';
 import {
-  recoveryListEffect,
-  recoveryListStatus,
+  recoveryEffectLabels,
+  recoveryEffectTones,
+  recoveryStatusTones,
   recoveryStatusLabels,
   recoveryTime,
 } from '@/domain/recovery/presentation';
-import type { RecoveryListItem, RecoveryStatus } from '@/domain/recovery/types';
+import type { RecoveryEffect } from '@/domain/recovery/types';
+import type { RecoveryRecord as RecoveryListItem, RecoveryRecordStatus } from '@/domain/recovery/records';
+import { Input } from '@/components/ui/Input';
 import { recoveryService } from '@/services/recovery/recoveryService';
 import { ChevronRight, RefreshCw } from 'lucide-react';
 import { useCallback } from 'react';
@@ -18,11 +21,13 @@ import { OriginalSessionLink, RecoveryBotCell } from './RecoveryBot';
 import { RecoveryBotFilter, RecoverySettings } from './RecoveryBotOptions';
 
 const pageSizes = [10, 20, 50];
-const statuses = Object.entries(recoveryStatusLabels).map(([value, label]) => ({ value, label }));
+const statuses = Object.entries({ not_needed: '无需自愈', not_created: '未创建自愈', ...recoveryStatusLabels }).map(([value, label]) => ({ value, label }));
 const listWidths = ['w-[220px]', 'w-[160px]', 'w-[108px]', 'w-[88px]', 'w-[198px]', ''];
 
 function StatusBadge({ item }: { item: RecoveryListItem }) {
-  const { label, tone } = recoveryListStatus(item);
+  const label = item.status === 'not_needed' ? '无需自愈' : item.status === 'not_created' ? '未创建自愈'
+    : item.completionReason === 'user_continued' ? '已让路' : recoveryStatusLabels[item.status];
+  const tone = item.status === 'not_needed' ? 'success' : item.status === 'not_created' ? 'neutral' : recoveryStatusTones[item.status];
   return (
     <Badge tone={tone} className="whitespace-nowrap">
       {label}
@@ -31,7 +36,9 @@ function StatusBadge({ item }: { item: RecoveryListItem }) {
 }
 
 function EffectBadge({ item }: { item: RecoveryListItem }) {
-  const { label, tone } = recoveryListEffect(item);
+  const label = !item.taskId ? '不适用' : item.completionReason === 'no_recovery_needed' && item.effect === 'unknown'
+    ? '无需自愈' : recoveryEffectLabels[item.effect || 'unknown'];
+  const tone = label === '无需自愈' || !item.taskId ? 'neutral' : recoveryEffectTones[item.effect || 'unknown'];
   return (
     <Badge tone={tone} className="whitespace-nowrap">
       {label}
@@ -45,7 +52,7 @@ function SessionCell({ item }: { item: RecoveryListItem }) {
       <Hint content={item.sessionKey}>
         <div className="truncate font-mono text-xs text-muted-foreground">{item.sessionKey || '—'}</div>
       </Hint>
-      <OriginalSessionLink botId={item.botId} ownerId={item.entityId} sessionKey={item.sessionKey} env={item.env} />
+      <OriginalSessionLink botId={item.botId} ownerId={item.entityId} sessionKey={item.sessionKey || ''} env={item.env} />
     </>
   );
 }
@@ -53,8 +60,8 @@ function SessionCell({ item }: { item: RecoveryListItem }) {
 function TimeCell({ item }: { item: RecoveryListItem }) {
   return (
     <div className="space-y-1 whitespace-nowrap text-[13px] tabular-nums text-muted-foreground">
-      <div>开始：{recoveryTime(item.startAtMs)}</div>
-      <div>结束：{recoveryTime(item.endAtMs)}</div>
+      <div>诊断：{recoveryTime(item.diagnosedAtMs)}</div>
+      {item.taskId && <div>自愈创建：{recoveryTime(item.createdAtMs)}</div>}
     </div>
   );
 }
@@ -62,9 +69,10 @@ function TimeCell({ item }: { item: RecoveryListItem }) {
 const columns: DataTableColumn<RecoveryListItem>[] = [
   { id: 'bot', header: 'Bot', width: listWidths[0], cell: (item) => <RecoveryBotCell item={item} /> },
   { id: 'session', header: '会话标识', width: listWidths[1], cell: (item) => <SessionCell item={item} /> },
-  { id: 'status', header: '任务状态', width: listWidths[2], cell: (item) => <StatusBadge item={item} /> },
+  { id: 'conclusion', header: '诊断结论', width: 'w-[160px]', cell: (item) => <span className={item.conclusion === '正常' ? 'text-success' : 'text-foreground'}>{item.conclusion || '未提供诊断'}</span> },
+  { id: 'status', header: '自愈状态', width: listWidths[2], cell: (item) => <StatusBadge item={item} /> },
   { id: 'effect', header: '恢复结果', width: listWidths[3], cell: (item) => <EffectBadge item={item} /> },
-  { id: 'times', header: '开始/结束时间', width: listWidths[4], cell: (item) => <TimeCell item={item} /> },
+  { id: 'times', header: '诊断/创建时间', width: listWidths[4], cell: (item) => <TimeCell item={item} /> },
   {
     id: 'overview',
     header: '任务概述',
@@ -79,11 +87,11 @@ const columns: DataTableColumn<RecoveryListItem>[] = [
   },
 ];
 
-function CompactList({ items, onOpen }: { items: RecoveryListItem[]; onOpen(id: string): void }) {
+function CompactList({ items, onOpen }: { items: RecoveryListItem[]; onOpen(item: RecoveryListItem): void }) {
   return (
     <ul className="m-0 list-none divide-y divide-border p-0">
       {items.map((item) => (
-        <li key={item.taskId} className="p-4">
+        <li key={item.recordId} className="p-4">
           <div className="grid grid-cols-2 gap-3">
             <div className="min-w-0">
               <div className="text-xs text-muted-foreground">Bot</div>
@@ -94,7 +102,7 @@ function CompactList({ items, onOpen }: { items: RecoveryListItem[]; onOpen(id: 
               <SessionCell item={item} />
             </div>
             <div>
-              <div className="mb-1 text-xs text-muted-foreground">任务状态</div>
+              <div className="mb-1 text-xs text-muted-foreground">自愈状态</div>
               <StatusBadge item={item} />
             </div>
             <div>
@@ -102,6 +110,7 @@ function CompactList({ items, onOpen }: { items: RecoveryListItem[]; onOpen(id: 
               <EffectBadge item={item} />
             </div>
           </div>
+          <div className="mt-3 text-sm">诊断结论：{item.conclusion}</div>
           <div className="my-3">
             <TimeCell item={item} />
           </div>
@@ -112,7 +121,7 @@ function CompactList({ items, onOpen }: { items: RecoveryListItem[]; onOpen(id: 
             variant="ghost"
             type="button"
             className="px-0 text-primary"
-            onClick={() => onOpen(item.taskId)}
+            onClick={() => onOpen(item)}
           >
             查看详情 <ChevronRight size={14} aria-hidden />
           </Button>
@@ -126,7 +135,7 @@ type ListFilters = {
   botId?: string;
   env?: string;
   botName?: string;
-  status?: RecoveryStatus;
+  status?: RecoveryRecordStatus;
   page: number;
   pageSize: number;
 };
@@ -135,11 +144,13 @@ export function RecoveryList({
   params,
   setParams,
   onOpen,
+  onOpenRecord,
 }: {
   spaceId: string;
   params: URLSearchParams;
   setParams(values: Record<string, string | undefined>): void;
   onOpen(taskId: string): void;
+  onOpenRecord(recordId: string): void;
 }) {
   const settings = params.get('openMonitoringSettings') === '1';
   const setSettings = (open: boolean) => setParams({ tab: 'recovery', openMonitoringSettings: open ? '1' : undefined });
@@ -153,21 +164,29 @@ export function RecoveryList({
     pageSize: pageSizes.includes(size) ? size : 20,
   };
   const status = params.get('recoveryStatus');
-  if (statuses.some(({ value }) => value === status)) filters.status = status as RecoveryStatus;
+  if (statuses.some(({ value }) => value === status)) filters.status = status as RecoveryRecordStatus;
   const { botId, env, page, pageSize } = filters;
   const taskStatus = filters.status;
+  const conclusion = params.get('recoveryConclusion') || undefined;
+  const rawEffect = params.get('recoveryEffect') || '';
+  const effect = rawEffect in recoveryEffectLabels ? rawEffect as RecoveryEffect : undefined;
+  const startDate = params.get('recoveryStart') || '';
+  const endDate = params.get('recoveryEnd') || '';
+  const start = startDate ? String(Date.parse(`${startDate}T00:00:00+08:00`)) : 'all';
+  const end = endDate ? String(Date.parse(`${endDate}T00:00:00+08:00`) + 86400000) : 'all';
+  const openRecord = (item: RecoveryListItem) => item.taskId ? onOpen(item.taskId) : onOpenRecord(item.recordId);
   const load = useCallback(
-    () => recoveryService.list({ spaceId, botId, env, status: taskStatus, page, pageSize }),
-    [spaceId, botId, env, taskStatus, page, pageSize],
+    () => recoveryService.list({ spaceId, botId, env, status: taskStatus, conclusion, effect, start, end, page, pageSize }),
+    [spaceId, botId, env, taskStatus, conclusion, effect, start, end, page, pageSize],
   );
   const result = useResource(load);
   const items = result.data?.items ?? [];
 
   return (
-    <section aria-label="自愈记录" className="min-w-0">
+    <section aria-label="诊断自愈记录" className="min-w-0">
       <header className="mb-4 flex flex-wrap items-center gap-2">
-        <h2 className="m-0 text-base font-semibold">自愈记录</h2>
-        <span className="text-xs text-muted-foreground">最新任务优先</span>
+        <h2 className="m-0 text-base font-semibold">诊断自愈记录</h2>
+        <span className="text-xs text-muted-foreground">最新记录优先</span>
         <Button type="button" size="sm" className="ml-auto" onClick={() => setSettings(true)}>
           自愈设置
         </Button>
@@ -186,13 +205,26 @@ export function RecoveryList({
           }
         />
         <FilterSelect
-          label="任务状态"
+          label="自愈状态"
           value={taskStatus || 'all'}
           onChange={(value) =>
             setParams({ recoveryStatus: value === 'all' ? undefined : value, recoveryPage: undefined })
           }
           options={[{ value: 'all', label: '全部状态' }, ...statuses]}
         />
+        <FilterSelect label="诊断结论" value={conclusion || 'all'}
+          onChange={(value) => setParams({ recoveryConclusion: value === 'all' ? undefined : value, recoveryPage: undefined })}
+          options={[{ value: 'all', label: '全部诊断结论' }, ...Array.from(new Set([...(result.data?.conclusions || []), ...(conclusion ? [conclusion] : [])])).map(value => ({ value, label: value }))]} />
+        <FilterSelect label="恢复结果" value={effect || 'all'}
+          onChange={(value) => setParams({ recoveryEffect: value === 'all' ? undefined : value, recoveryPage: undefined })}
+          options={[{ value: 'all', label: '全部恢复结果' }, ...Object.entries(recoveryEffectLabels).map(([value, label]) => ({ value, label }))]} />
+        <label className="flex items-center gap-2 text-xs text-muted-foreground">诊断时间
+          <Input type="date" aria-label="诊断开始日期" className="w-36" value={startDate} max={endDate || undefined}
+            onChange={e => setParams({ recoveryStart: e.target.value || undefined, recoveryPage: undefined })} />
+          至
+          <Input type="date" aria-label="诊断结束日期" className="w-36" value={endDate} min={startDate || undefined}
+            onChange={e => setParams({ recoveryEnd: e.target.value || undefined, recoveryPage: undefined })} />
+        </label>
         <Button
           type="button"
           size="sm"
@@ -208,7 +240,7 @@ export function RecoveryList({
       <ErrorBox message={result.error} retry={result.reload} />
       {result.loading ? (
         <TablePanel>
-          <ListSkeleton widths={listWidths} ariaLabel="自愈任务加载中" />
+          <ListSkeleton widths={listWidths} ariaLabel="诊断自愈记录加载中" />
         </TablePanel>
       ) : (
         result.data &&
@@ -219,21 +251,21 @@ export function RecoveryList({
                 <DataTable
                   columns={columns}
                   rows={items}
-                  getRowKey={(item) => item.taskId}
-                  onRowClick={(item) => onOpen(item.taskId)}
+                  getRowKey={(item) => item.recordId}
+                  onRowClick={openRecord}
                   rowHeight="h-20"
-                  ariaLabel="自愈任务列表"
+                  ariaLabel="诊断自愈记录列表"
                 />
               </div>
               <div className="tc-recovery-list-cards">
-                <CompactList items={items} onOpen={onOpen} />
+                <CompactList items={items} onOpen={openRecord} />
               </div>
             </TablePanel>
           </div>
         ) : (
           <TablePanel>
             <Empty
-              title={result.data.total ? '当前页没有任务' : botId || taskStatus ? '没有符合条件的任务' : '暂无自愈任务'}
+              title={result.data.total ? '当前页没有记录' : botId || taskStatus || conclusion || effect || startDate || endDate ? '没有符合条件的记录' : '暂无诊断自愈记录'}
             />
           </TablePanel>
         ))
