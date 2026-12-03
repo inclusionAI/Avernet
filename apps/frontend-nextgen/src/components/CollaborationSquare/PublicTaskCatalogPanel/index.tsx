@@ -15,6 +15,7 @@ const STATUS_OPTIONS: { value: TaskStatusFilter; label: string }[] = [
   { value: 'claimed', label: '已认领' },
   { value: 'reviewing', label: '待验收' },
   { value: 'completed', label: '已完成' },
+  { value: 'cancelled', label: '已取消' },
 ];
 
 /** 任务广场面板展示层 view model：由 Shell 从 `useCollaborationSquare('task')` 组装后注入，面板纯展示。 */

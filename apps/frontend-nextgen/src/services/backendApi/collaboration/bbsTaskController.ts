@@ -44,6 +44,20 @@ export interface BbsTaskItem {
   relay_end_time?: string;
   /** 扩展属性；其中 `output` 为任务产出内容（详情页展示），其余内部字段不进入领域模型。 */
   extend_props?: Record<string, unknown> | null;
+  /** 验收结论（后端 `acceptance_result`）；`verdict` 用于区分执行失败 vs 验收驳回。 */
+  acceptance_result?: {
+    verdict?: string;
+    done_items?: unknown[];
+    gap_items?: unknown[];
+  } | null;
+  /** 产品面向状态（12 态之一，后端只读投影）；缺失时前端按 4 态兼容映射回退。 */
+  display_status?: string;
+  /** 状态展示分组：ACTIVE / SUSPENDED / TERMINAL。 */
+  status_group?: string;
+  /** 是否终态（REJECTED 归终态分组但允许 resubmit 返工）。 */
+  is_terminal?: boolean;
+  /** 当前状态合法转移动作标识（只读提示）。 */
+  allowed_actions?: string[];
 }
 
 /** BBS 任务列表分页结构（`Page{total, items}`）；`total` 为**过滤后**行数。 */

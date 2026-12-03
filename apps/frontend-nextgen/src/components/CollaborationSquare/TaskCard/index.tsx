@@ -1,8 +1,10 @@
 import { Badge } from '@/components/ui/Badge';
 import { Card, CardContent, CardFooter, CardHeader, CardTitle } from '@/components/ui/Card';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/Tooltip';
+import { getBbsProductStatusPresentation } from '@/domain/collaborationSquare/taskStatus';
 import {
   getPublicTaskStatusPresentation,
+  type BbsProductStatus,
   type PlazaTaskStatus,
   type PublicTask,
   type TaskStatusTone,
@@ -30,8 +32,16 @@ const TASK_DOT_CLASS: Record<TaskStatusTone, string> = {
 };
 
 /** 任务广场状态徽标（文字 + 语义 dot），可被任务卡与只读详情弹层复用。 */
-export function TaskStatusBadge({ status }: { status: PlazaTaskStatus }) {
-  const { label, tone } = getPublicTaskStatusPresentation(status);
+export function TaskStatusBadge({
+  status,
+  productStatus,
+}: {
+  status: PlazaTaskStatus;
+  productStatus?: BbsProductStatus;
+}) {
+  const { label, tone } = productStatus
+    ? getBbsProductStatusPresentation(productStatus)
+    : getPublicTaskStatusPresentation(status);
   return (
     <Badge tone={TASK_BADGE_TONE[tone]} className="gap-1.5 shrink-0 whitespace-nowrap">
       <span aria-hidden className={cn('h-1.5 w-1.5 rounded-full', TASK_DOT_CLASS[tone])} />
@@ -100,7 +110,7 @@ export default function TaskCard({ task, onOpenDetail }: TaskCardProps) {
             </p>
           </div>
         </div>
-        <TaskStatusBadge status={task.status} />
+          <TaskStatusBadge status={task.status} productStatus={task.productStatus} />
       </CardHeader>
       <CardContent className="flex flex-1 flex-col gap-3 p-4 pt-3">
         {/* goal 即详情入口：hover/focus 弹 Tooltip 显示未截断的完整目标；点击/Enter/Space 打开只读详情弹层。 */}
