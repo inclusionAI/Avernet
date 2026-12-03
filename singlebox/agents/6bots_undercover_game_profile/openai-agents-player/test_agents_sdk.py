@@ -13,7 +13,7 @@ from openai import APIConnectionError, AsyncOpenAI
 from websockets.asyncio.server import serve
 
 from main import CheckFailed, Settings, check
-from player import AgentsPlayer, InvalidOutput, Runner, parse_task, vote_prompt
+from player import AgentsPlayer, InvalidOutput, Runner, parse_task, vote_request
 from test_player import SESSION, SPEECH, VOTE
 
 
@@ -113,7 +113,7 @@ class AgentsSDKTest(unittest.IsolatedAsyncioTestCase):
     async def test_illegal_vote_gets_one_correction_through_responses(self):
         requests = []
         audits = []
-        drafts = iter(("我投4号", "我投2号"))
+        drafts = iter(('{"lead":"E2","context":"E1"}', '{"lead":"E1","context":"E2"}'))
 
         def respond(request):
             self.assertEqual((request.method, request.url.path), ("POST", "/v1/responses"))
@@ -145,7 +145,9 @@ class AgentsSDKTest(unittest.IsolatedAsyncioTestCase):
         set_tracing_disabled(True)
         http_client = httpx2.AsyncClient(transport=httpx2.MockTransport(respond))
         visible = {"round": 1, "history": [{
-            "round": 1, "speeches": [{"seat": 2, "text": "这是已公布的发言", "raw": "原始私有内容"}],
+            "round": 1, "speeches": [{"seat": 2, "text": "这是已公布的发言", "raw": "原始私有内容"},
+                                     {"seat": 4, "text": "我自己也说过一句。"},
+                                     {"seat": 1, "text": "这次出门会带上。"}],
         }]}
         task = VOTE.replace('{"round": 1}', json.dumps(visible, ensure_ascii=False)).replace(
             "[Instruction]", "[Upstream Outputs]\n未公布的上游票面\n\n[Instruction]"
@@ -154,7 +156,8 @@ class AgentsSDKTest(unittest.IsolatedAsyncioTestCase):
             answer = await AgentsPlayer(client, "fixture")(parse_task(task.replace("\n", "\r\n")), SESSION, record)
 
         self.assertEqual(answer, "我投2号")
-        self.assertEqual(audits, [("draft_rejected", {"reason": "vote_target", "attempt": 1})])
+        self.assertEqual(audits, [("draft_rejected", {"reason": "vote_target", "attempt": 1}),
+                                  ("vote_evidence", {"seat": 2, "basis": "comparison", "refs": ["E1", "E2"]})])
         self.assertEqual([(body["model"], body["store"]) for body in requests], [("fixture", False)] * 2)
         self.assertEqual([body["max_output_tokens"] for body in requests], [512, 512])
         delivered = requests[0]["input"][0]["content"]
@@ -163,21 +166,24 @@ class AgentsSDKTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn("手电筒", delivered)
         self.assertIn("前后矛盾", delivered)
         self.assertIn("与自己词的特征不符", delivered)
-        other_card = vote_prompt(parse_task(task.replace("手电筒", "露营灯")))
+        other_card, _ = vote_request(parse_task(task.replace("手电筒", "露营灯")))
         self.assertEqual(other_card, delivered.replace("手电筒", "露营灯"))
         for discarded in ("未公布的上游票面", "原始私有内容"):
             self.assertNotIn(discarded, delivered)
         self.assertIn("上一稿未通过规则检查", json.dumps(requests[1]["input"], ensure_ascii=False))
 
     async def test_failed_regular_vote_explicitly_abstains_but_pk_stays_strict(self):
-        ordinary = parse_task(VOTE)
+        history = {"history": [{"round": 1, "speeches": [{"seat": 2, "text": "我会在门口找到它。"},
+                                                        {"seat": 4, "text": "出门时常会用。"},
+                                                        {"seat": 1, "text": "搬家时收拾过。"}]}]}
+        ordinary = parse_task(VOTE.replace('{"round": 1}', json.dumps(history, ensure_ascii=False)))
         pk = parse_task(VOTE.replace("第 1 轮投票", "第 1 轮 PK 投票"))
         audits = []
 
         def record(event, **fields):
             audits.append((event, fields))
 
-        invalid = SimpleNamespace(final_output_as=lambda _type: "我投4号")
+        invalid = SimpleNamespace(final_output_as=lambda _type: '{"lead":"E2","context":null}')
         network_error = APIConnectionError(request=httpx2.Request("POST", "http://127.0.0.1:1/v1/responses"))
         async with AsyncOpenAI(api_key="fixture", base_url="http://127.0.0.1:1/v1") as client:
             player = AgentsPlayer(client, "fixture")
@@ -211,7 +217,8 @@ class AgentsSDKTest(unittest.IsolatedAsyncioTestCase):
             config = Settings(endpoint, "probe-bot", "fixture", "fixture", None, "fixture")
             async with AsyncOpenAI(api_key="fixture", base_url="http://127.0.0.1:1/v1") as client:
                 player = AgentsPlayer(client, "fixture")
-                with patch.object(Runner, "run", return_value=SimpleNamespace(final_output_as=lambda _type: "我投2号")):
+                valid = SimpleNamespace(final_output_as=lambda _type: '{"most_to_least":["E1"]}')
+                with patch.object(Runner, "run", return_value=valid):
                     await check(config, player)
                 with patch.object(Runner, "run", return_value=SimpleNamespace(final_output_as=lambda _type: "我弃权")):
                     with self.assertRaisesRegex(CheckFailed, r"Responses check failed \(InvalidOutput\)"):

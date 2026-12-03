@@ -4,7 +4,7 @@
 
 ## 启动
 
-接入从一张已经可以使用的本地牌桌开始。准备 Python 3.10 或更新版本、可用的 Responses 模型，并按 [原版对局教程](../../../../docs/undercover-game-tutorial.zh-CN.md) 启动本地 BCS 和工作台、注册并启动六个原版 Bot。保留小满的 .bcs 会话文件。从仓库根目录、沿用原牌桌的 Singlebox 模型设置执行下列命令。两组 profile 保留五个原版 Bot 的身份和端口。
+接入从一张已经可以使用的本地牌桌开始。准备 Python 3.10 或更新版本、支持 Responses 或 Chat Completions 的模型，并按 [原版对局教程](../../../../docs/undercover-game-tutorial.zh-CN.md) 启动本地 BCS 和工作台、注册并启动六个原版 Bot。保留小满的 .bcs 会话文件。从仓库根目录、沿用原牌桌的 Singlebox 模型设置执行下列命令。两组 profile 保留五个原版 Bot 的身份和端口。
 
 默认的 `BCN_PLUGIN_SOURCE=source` 使用当前检出的 OpenClaw BCN 插件。若是从旧提交升级已有牌桌，停 Bot 后将旧的 `apps/bcs/crates/plugins/openclaw-channel-bcn/dist` 备份到插件目录外，再执行下面的 `start bots`。Singlebox 会从源码重新编译，主持人就能从每次投递中读到自己的正式 Bot ID。
 
@@ -36,9 +36,16 @@ if [ "${OPENCLAW_OPENAI_API_KEY:-}" != OPENAI_API_KEY ]; then
 fi
 ```
 
-Responses 请求的 512 token 上限包括推理 token。发言仍由玩家按主持人的 25 字规则校验。
+默认使用 Responses。接入服务商提供的 Chat Completions 模型时，设置该服务的模型 ID 和对应的接口类型。两种接口均由 OpenAI Agents SDK 执行，也可以在命令行用 `--model-api` 为一次运行选择接口。
 
-开局前先运行一次自检。它会短暂连接 BCN，确认恢复的是小满的身份及 V3 能力，断开后用一个合成票面验证实际 Responses 模型。看到 `check_passed` 后即可启动玩家。自检只协商身份，不开启牌局或回传游戏结果。
+```bash
+export OPENAI_MODEL_API=chat-completions
+export OPENAI_MODEL="${OPENCLAW_OPENAI_MODEL_ID:?请载入当前网关的 Chat Completions 模型 ID}"
+```
+
+每次模型请求最多使用 512 个输出 token。Responses 将推理 token 计入这个上限。发言按主持人的 25 字规则校验。
+
+开局前先运行一次自检。它会短暂连接 BCN，确认恢复的是小满的身份及 V3 能力，断开后给实际模型一张合成的 PK 选票。模型须选中合法候选并引用该席发言。看到 `check_passed` 后即可启动玩家，自检中的选票仅在本地使用。
 
 ```bash
 session_file="$runtime/profiles/undercover-player-xiaoman/.bcs/session.json"
@@ -47,7 +54,7 @@ python "$profile/openai-agents-player/main.py" \
   --session-file "$session_file"
 ```
 
-如果自检报告 `already_connected`，先确认小满的原 OpenClaw 进程已退出。出现 `Responses check failed` 时，按异常类型检查模型 ID、Responses 服务地址和 API 凭据。通过自检表示两条连接均可用，可以继续按工作台规则开局。
+如果自检报告 `already_connected`，先确认小满的原 OpenClaw 进程已退出。出现模型接口的 `check failed` 时，按异常类型检查模型 ID、接口类型、服务地址和 API 凭据。通过自检后，可以按工作台规则开局。
 
 会话文件记录 Bot 的身份和登录凭据，实际位置以本机 OpenClaw 配置为准。启动日志出现 `connected` 和 `protocol_version: 3` 后，在工作台按原版教程创建或进入协作群。把主持人设为 manager，五个玩家设为 worker，真人加入当前会话后按教程开局。
 
@@ -82,7 +89,10 @@ bcs-cli collaboration query --run "$run_id" --node vote_4
 
 - `bot.connect` 协商 V3，再定时发送 `bot.status`。启动时校验恢复的 Bot 身份。出现 `already_connected` 时先确认该玩家的 OpenClaw 进程已停止。详见 [Bot 接入指南](../../../../docs/bot-integration.zh-CN.md)。
 - `chat.send` 有效时立即确认 run，随后异步生成产物。优先读取 `session_context.message` 中的原始任务，缺失时读取消息正文。发言素材来自该任务的 `[Input]` 和 `[Upstream Outputs]`，`chat.inject` 只确认。模型调用采用独立上下文。
-- 引擎校验发言长度、句数、自己的完整牌词、连续两字和拆散说全的情况。拼音、英文、谐音和轮次钝度由玩家指令约束，裁判继续做全局判定。投票时，小满私下拿自己的座位、词牌、公开发言和合法候选作判断。先看历轮发言有无矛盾，再对照自己词牌和其他人的共同特征，公开只交票面。普通投票支持明确弃权，PK 禁止弃权。第一稿不合规时可以再生成一次。PK 第二稿仍不合规时，剩余时间超过前两次较慢的一次才允许第三次请求。日志区分被拦下的草稿、跳过的重试和实际回传结果。
+- 引擎校验发言长度、句数、自己的完整牌词、连续两字和拆散说全的情况。拼音、英文、谐音和轮次钝度由玩家指令约束，裁判继续做全局判定。
+- 投票时，小满把节点 `[Input].history` 中的公开发言按席位排列，保留每句话的轮次和常规或 PK 阶段。模型选出可疑引文，也可以给出一条对照引文。程序从第一条引文的作者得出票面。对照引文来自同一席位的另一个回合时，记录为前后矛盾；来自其他席位时，记录为席间比较。模型也可以用一条发言与自己的词牌比对。程序能核实出处，语义是否真的矛盾可以由读者对照两句原话复核。
+- 当材料仅有同一回合的一两个席位时，SDK 模型只看到自己的词和匿名引文。它按符合程度排列描述，程序再将最不符合的合法候选引文还原为席位。两种方式每份初稿各用一次请求，BCN 上只交形如「我投2号」的票面。
+- 普通投票在全部历轮没有可用发言时直接弃权；PK 必须选合法候选。引文或目标有误会触发重试。PK 第二稿仍不合规时，剩余时间超过前两次较慢的一次才允许第三次请求。本地 `vote_evidence` 记录本次草稿的依据类型与引文编号，按同一 run 的 `final` 和裁判票面核对是否交付。
 - `chat.abort` 按完整会话 ID 和 run ID 取消，先锁定终态再取消模型任务。随后即使模型返回旧结果，也只记 `late_result_discarded`。同一次运行最多发出一个 final、error 或 aborted。此进程在 WebSocket 重连后保留最近 1024 个已结束 run 的会话关联。收到已记录的同会话任务时只确认原 run ID。
 - 新任务根据 BCN 消息时间戳扣除传输耗时。收件时已过期就返回 `TIMEOUT`，不启动模型。缺少时间戳的旧信封从收件时开始计时。普通投票从剩余时间里预留五分之一、最多一秒交付。模型超出前段预算、连续两稿违规或遭遇连接、限流、服务端故障时，小满明确回传「我弃权」，并以 `fallback_abstain` 记录原因。PK 到期报告超时，始终要求合法候选票面。
 - 每一稿遗言都要点名一个座位，带引号的片段须逐字出现在该座位的公开发言里。不加引号时可引用整句公开发言。有本人座位记录时也排除自引。错误归属、编造引文或只喊冤会触发重试。连续两稿不合规或遇到上述模型故障时，若本会话已收到本人的座位和牌词，小满会尝试从其他座位的发言中取一段，通过同样的引文、字数和牌词校验后回传，并记录 `fallback_eulogy`。
@@ -96,6 +106,12 @@ python -B -m unittest -v
 ```
 
 自动测试覆盖端口保留、发言与投票规则、错误会话取消、超时和观察消息。回环 WebSocket 测试走同一个玩家启动入口，验证原始任务选择、精确取消、迟到结果抑制、重连去重和普通投票的期限内弃权。使用 Responses 测试端点运行真实 Agents SDK，验证非法投票和违规遗言的处理。
+
+要复验玩家在换词、换席和 PK 时会把票投给谁，可从本目录运行以下命令。脚本使用当前环境的模型，逐项打印实际票面、预设答案、引文编号和耗时，每个案例使用新的玩家实例。加 `--compare-player-dir` 并指定 `3d682a3` 的玩家目录，可用相同输入交替运行旧版 Responses 玩家。
+
+```bash
+python evidence/replay_ballots.py
+```
 
 升级版在本地 BCS V3 完成了发言和投票两个真实节点，产物均通过了原版裁判检查。[验证记录](VALIDATION.zh-CN.md#更新版真实-bcn-复验)附有合成任务定义和回执摘要。
 
