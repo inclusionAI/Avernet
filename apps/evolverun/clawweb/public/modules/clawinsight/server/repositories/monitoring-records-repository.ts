@@ -37,12 +37,23 @@ export class MonitoringRecordsRepository implements MonitoringRecordsStore {
     if (recordType === 'diagnosis') { taskSelector = ` AND ${task('$.request.event_id')} = ?`; params.push(rawId); }
     if (recordType === 'task') { taskSelector = ' AND t.task_id = ?'; params.push(rawId); }
     const created = sqlite ? 't.gmt_create * 1000' : 'UNIX_TIMESTAMP(t.gmt_create) * 1000';
+    const resultValue = (index: string, field: string) => `JSON_UNQUOTE(JSON_EXTRACT(d.self_healing_results, CONCAT('$[', ${index}, '].${field}')))`;
+    // The deployed database access parser rejects JSON_TABLE. Expand only scoped histories using its supported recursive CTE.
+    const reportedCte = sqlite ? '' : `reported_results(eventId, itemIndex, taskId, resultVersion, effect) AS (
+      SELECT d.event_id, 0, CAST(${resultValue('0', 'task_id')} AS CHAR(128)),
+        CAST(${resultValue('0', 'result_version')} AS UNSIGNED), CAST(${resultValue('0', 'effect')} AS CHAR(32))
+      FROM diagnoses d WHERE JSON_LENGTH(COALESCE(d.self_healing_results, '[]')) > 0
+      UNION ALL
+      SELECT d.event_id, r.itemIndex + 1, CAST(${resultValue('r.itemIndex + 1', 'task_id')} AS CHAR(128)),
+        CAST(${resultValue('r.itemIndex + 1', 'result_version')} AS UNSIGNED), CAST(${resultValue('r.itemIndex + 1', 'effect')} AS CHAR(32))
+      FROM reported_results r JOIN diagnoses d ON d.event_id = r.eventId
+      WHERE r.itemIndex + 1 < JSON_LENGTH(d.self_healing_results)
+    ),`;
     const reportedEffect = sqlite
       ? `(SELECT JSON_EXTRACT(result.value, '$.effect') FROM json_each(COALESCE(d.self_healing_results, '[]')) result
           WHERE JSON_EXTRACT(result.value, '$.task_id') = t.task_id ORDER BY CAST(JSON_EXTRACT(result.value, '$.result_version') AS INTEGER) DESC LIMIT 1)`
-      : `(SELECT result.effect FROM JSON_TABLE(COALESCE(d.self_healing_results, '[]'), '$[*]' COLUMNS(
-          task_id VARCHAR(128) PATH '$.task_id', result_version BIGINT PATH '$.result_version', effect VARCHAR(32) PATH '$.effect')) result
-          WHERE result.task_id = t.task_id ORDER BY result.result_version DESC LIMIT 1)`;
+      : `(SELECT r.effect FROM reported_results r WHERE BINARY r.eventId = BINARY d.event_id AND BINARY r.taskId = BINARY t.task_id
+          ORDER BY r.resultVersion DESC LIMIT 1)`;
     const normal = "d.decision = 'PASS' AND d.handler_name = 'COMPLETED' AND d.tc_fault_label IS NULL";
     const concat = (parts: string[]) => sqlite ? parts.join(' || ') : `CONCAT(${parts.join(', ')})`;
     const conclusion = `CASE WHEN d.event_id IS NULL THEN '未提供诊断' WHEN d.decision = 'UNRESOLVED' THEN '未判定'
@@ -50,13 +61,13 @@ export class MonitoringRecordsRepository implements MonitoringRecordsStore {
         "CASE WHEN d.business_problem_subtype IS NULL OR d.business_problem_subtype = '' THEN '' ELSE " + concat(["'／'", 'd.business_problem_subtype']) + ' END'])} END`;
     const columns = `${conclusion} AS conclusion, d.event_id AS diagnosisId, d.diagnosed_at_ms AS diagnosedAtMs,
       d.business_diagnosis AS businessDiagnosis, d.system_diagnosis AS systemDiagnosis`;
-    const sql = `WITH diagnoses AS (
+    const sql = `WITH ${sqlite ? '' : 'RECURSIVE '}diagnoses AS (
       SELECT d.* FROM insight_monitoring_diagnose d WHERE (${diagnosisScope})${diagnosisSelector}
     ), tasks AS (
       SELECT t.*, ${task('$.request.event_id')} AS eventId, ${task('$.request.target.entity_id')} AS targetOwner,
         ${task('$.request.target.env')} AS targetEnv
       FROM ce_tasks t WHERE t.task_type = 'session_recovery' AND t.user_id = ? AND (${taskScope})${taskSelector}
-    ), records AS (
+    ), ${reportedCte} records AS (
       SELECT ${concat(["'task:'", 't.task_id'])} AS recordId, t.task_id AS taskId, t.bot_id AS botId,
         t.targetOwner AS entityId, t.targetEnv AS env, ${task('$.request.session_key')} AS sessionKey,
         ${task('$.status')} AS status, ${task('$.phase')} AS phase,
