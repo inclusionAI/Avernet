@@ -60,6 +60,12 @@ existing membership state and are hidden in restricted single-Group views.
 The filter popover contains only Group kinds; its active indicator reflects
 only the kind filter. See the [sidebar filter tests](test/pages/Workspace/components/GroupSidebar/GroupSidebar.filterPopover.test.tsx).
 
+Successful Session deletion from either the sidebar or the management panel
+refreshes the current role’s `session_only` Group list. The server decides
+whether the Group still has a Session for that role; an empty filtered or
+paginated view does not establish that the Group should disappear. See the
+[deletion regression tests](test/pages/Workspace/GroupWorkspaceArea.deleteSession.test.tsx).
+
 ## Collaboration chat title and avatars
 
 The chat header shows the selected Session title and its own member avatars
