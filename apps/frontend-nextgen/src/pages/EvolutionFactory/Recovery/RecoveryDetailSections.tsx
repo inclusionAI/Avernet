@@ -1,5 +1,6 @@
 import { Badge } from '@/components/ui/Badge';
 import { recoveryStatus, recoveryTime } from '@/domain/recovery/presentation';
+import type { RecoveryRecordDetail } from '@/domain/recovery/records';
 import {
   outcomeReport,
   presentOutcomeReport,
@@ -12,6 +13,7 @@ import type { RecoveryTask } from '@/domain/recovery/types';
 import type { ReactNode } from 'react';
 import { MarkdownReport } from '../OutputPrimitives';
 import { Section } from '../shared';
+import { RecoveryConclusion } from './RecoveryConclusion';
 
 function DetailRow({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -22,8 +24,17 @@ function DetailRow({ label, children }: { label: string; children: ReactNode }) 
   );
 }
 
-export function RecoveryDiagnosis({ task }: { task: RecoveryTask }) {
-  const item = recordedDiagnosis(task);
+export function RecoveryDiagnosis({ task, record }: { task?: RecoveryTask; record?: RecoveryRecordDetail }) {
+  const item = task
+    ? recordedDiagnosis(task)
+    : {
+        diagnosis: undefined,
+        goal: null,
+        cause: null,
+        at: undefined,
+        business: record?.businessDiagnosis,
+        system: record?.systemDiagnosis,
+      };
   const state =
     item.diagnosis?.decision === 'UNRESOLVED'
       ? '未判定'
@@ -37,11 +48,17 @@ export function RecoveryDiagnosis({ task }: { task: RecoveryTask }) {
       <Section title="诊断详情">
         <dl className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-3">
           {[
-            ['问题类型', item.diagnosis?.businessProblemCategory || '未提供'],
-            ['诊断时任务状态', state],
-            ['诊断时间', recoveryTime(item.diagnosis?.diagnosedAt)],
+            [
+              task ? '问题类型' : '诊断结论',
+              <RecoveryConclusion
+                key="conclusion"
+                value={task ? item.diagnosis?.businessProblemCategory : record?.conclusion}
+              />,
+            ],
+            ...(task ? [['诊断时任务状态', state]] : []),
+            ['诊断时间', recoveryTime(task ? item.diagnosis?.diagnosedAt : record?.diagnosedAtMs)],
           ].map(([label, value]) => (
-            <div key={label}>
+            <div key={String(label)} className="min-w-0">
               <dt className="text-xs text-muted-foreground">{label}</dt>
               <dd className="m-0 mt-1 break-words text-sm">{value}</dd>
             </div>
