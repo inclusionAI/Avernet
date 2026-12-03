@@ -15,18 +15,24 @@ HARNESS_ACTOR = ActorContext(
 )
 
 COLLET_MAX_AGE = timedelta(hours=12)
+WORK_MESSAGES_GRACE = timedelta(minutes=30)
 
 
 class HarnessActionKind(StrEnum):
     START_INTERVENTION = "start_intervention"
     ASK_PROGRESS = "ask_progress"
     LONG_RUN_INTERVENTION = "long_run_intervention"
+    MISSING_WORK_INTERVENTION = "missing_work_intervention"
 
 
 MESSAGES = {
     HarnessActionKind.START_INTERVENTION: "任务一直没有开始运行，请重试",
     HarnessActionKind.ASK_PROGRESS: "任务已运行较长时间，请汇报当前任务进度、已完成内容、阻塞问题以及预计完成时间。",
     HarnessActionKind.LONG_RUN_INTERVENTION: "任务为什么运行这么久还不结束",
+    HarnessActionKind.MISSING_WORK_INTERVENTION: (
+        "经检测，当前任务的stage：{stage_name}长时间处于RUNNING状态，"
+        "但是检测不到实际工作消息，判定为任务异常，总体需要重试，请RE_DO"
+    ),
 }
 
 
@@ -51,7 +57,8 @@ class HarnessAction:
     rollout_id: int
     stage_id: int
     kind: HarnessActionKind
-    # CREATE interventions have no session; progress questions require a route.
+    stage_name: str
+    # CREATE interventions have no session; history probes and questions need a route.
     route: SessionRoute | None = None
 
 
@@ -66,6 +73,27 @@ class ColletHarnessRepository(Protocol):
     """
 
     def scan(self, after_id: int, limit: int, now: datetime) -> list[int]: ...
-    def claim(self, collet_id: int, now: datetime) -> HarnessAction | None: ...
+    def history_candidate(self, collet_id: int, now: datetime) -> HarnessAction | None:
+        """Read an unclaimed >30-minute RUNNING Stage without reserving an action.
+
+        Age uses the dispatch audit, not the human-activity clock. Nonempty
+        history consumes no claim, so future ticks can inspect again.
+        """
+        ...
+
+    def claim(
+        self,
+        collet_id: int,
+        now: datetime,
+        *,
+        expected: HarnessAction | None = None,
+    ) -> HarnessAction | None:
+        """Reserve the ordinary idle action, or an unchanged history candidate.
+
+        Pass expected only after empty history or exhausted read retries. Under
+        the Collet lock, reject changed execution/human epoch/scope/eligibility.
+        """
+        ...
+
     def is_current(self, action: HarnessAction, now: datetime) -> bool: ...
     def finish(self, action: HarnessAction, outcome: str, detail: str) -> None: ...

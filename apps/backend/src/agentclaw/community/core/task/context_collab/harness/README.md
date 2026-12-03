@@ -8,7 +8,7 @@ changes artifacts, reassigns workers or fabricates execution evidence.
 ## Context Boundary
 
 ```yaml
-purpose: Detect idle CREATE/RUNNING Collet executions and dispatch bounded, durable interventions.
+purpose: Detect idle or missing-work CREATE/RUNNING Collet executions and dispatch bounded, durable interventions.
 provides:
   - ColletHarness
   - ColletHarnessScheduler
@@ -42,7 +42,7 @@ Each minute, the scheduler processes a page of up to 50 active Product Collets
 an inclusive window `[now - 12 hours, now]`. Older tasks, future creation times
 and missing creation evidence are excluded. A successor rollout, a new Stage or
 human interaction does not renew the Collet's creation window. This prerequisite
-applies to all three actions below, during SQL scanning, claim reservation and
+applies to all four actions below, during SQL scanning, claim reservation and
 immediately before sending; an action that ages out is skipped.
 Per-tenant/environment keyset pagination prevents already-handled Collets
 from starving later ones. The scan filters the creation window before pagination.
@@ -54,8 +54,9 @@ For an all-CREATE rollout, the last Stage represents the same unstarted graph.
 Stopped, terminal, REVIEWING and RUN_FINISHED/manual-review waits are excluded;
 a RUNNING aggregate with no RUNNING Stage is not a working-session target.
 
-Idle time starts at the **later** of the current state-entry audit and the latest
-human interaction anywhere in the Collet. Thus a newly dispatched Stage or new
+For the existing 15-minute/two-hour/six-hour rules, idle time starts at the
+**later** of the current state-entry audit and the latest human interaction
+anywhere in the Collet. Thus a newly dispatched Stage or new
 rollout gets its own full grace period, even if the user's last input was old.
 CREATE uses the creation/successor audit; RUNNING uses that Stage's committed
 dispatch audit. Routine SQL `gmt_modified`, progress observations, Bot reports,
@@ -64,14 +65,17 @@ Event GMT is explicitly Beijing wall time and converted to an aware UTC instant;
 SQL TIMESTAMP defaults/session timezones are not used to infer elapsed time.
 Missing state-entry evidence fails closed rather than guessing a historical age.
 
-| Current rollout / Stage | Strict idle threshold | Action |
+| Current rollout / Stage | Strict threshold | Action |
 | --- | --- | --- |
 | CREATE / CREATE | >15 minutes | `ProductProfileService.interactive(..., "任务一直没有开始运行，请重试")` |
-| RUNNING / RUNNING | >2 hours, at most 6 hours | Send a progress question to the Stage's existing working session |
-| RUNNING / RUNNING | >6 hours | `ProductProfileService.interactive(..., "任务为什么运行这么久还不结束")` |
+| RUNNING / RUNNING | >30 minutes since Stage dispatch, and history empty/unavailable | Request `RE_DO` through `ProductProfileService.interactive` (see below) |
+| RUNNING / RUNNING | >2 hours idle, at most 6 hours | Send a progress question to the Stage's existing working session |
+| RUNNING / RUNNING | >6 hours idle | `ProductProfileService.interactive(..., "任务为什么运行这么久还不结束")` |
 
-The six-hour intervention takes precedence on a first late scan; it does not also
-send the overdue two-hour question. A previously sent question does not postpone
+A qualifying missing-work intervention takes precedence over an ordinary idle
+intervention in the same tick. With nonempty history, the ordinary rules are
+unchanged. Among those rules, the six-hour intervention takes precedence on a
+first late scan; it does not also send the overdue two-hour question. A previously sent question does not postpone
 the six-hour escalation. The question uses the **persisted dispatch route's**
 Bot, owner, lifecycle and session, never a newly resolved/random candidate. It is
 a new message, not a Stage redispatch: it does not replace the Stage's original
@@ -79,6 +83,55 @@ run/session route or mark execution finished. The provider must support messages
 to an existing working session; no live provider compatibility is asserted here.
 The intervention result is the existing planner's governed decision, not a
 promise that the harness itself has repaired or restarted the task.
+
+## Missing-work recovery without a startup receipt
+
+For the latest actually RUNNING Stage, the harness reads the existing session
+history once its committed dispatch audit is **strictly more than 30 minutes**
+old. This is Stage runtime age, not time since human input: later human input
+does not restart the 30-minute grace period. No startup receipt, engine change,
+BaaS change or additional database table is required.
+
+The query uses `OpenApiBotDeliveryPort.get_session_messages` with `limit=1` and
+the committed dispatch route's session, actual Bot/owner and lifecycle. Any
+returned message counts; the harness does not filter by role or infer work from
+message text. Nonempty history consumes no intervention claim and remains
+eligible for inspection on later ticks. A successful empty response immediately
+qualifies for recovery. A failed query is retried at most **three times after the
+initial attempt** (four attempts total), with a one-second wait between failures.
+A later successful response wins, whether empty or nonempty. If all attempts
+fail, the Stage also qualifies. Cancellation propagates without retry or recovery.
+Missing delivery configuration or an untrustworthy persisted route fails closed
+rather than pretending a history request was made.
+
+After empty history or exhausted query retries, a short SQL transaction reserves
+an intervention only if the exact execution, human-activity epoch and eligibility
+still match the pre-query candidate. The runner revalidates again before sending.
+No SQL lock is held over history queries, retry backoff or planner I/O. The
+intervention uses this exact template with the persisted Stage name:
+
+```text
+经检测，当前任务的stage：{stage_name}长时间处于RUNNING状态，但是检测不到实际工作消息，判定为任务异常，总体需要重试，请RE_DO
+```
+
+The action kind is `missing_work_intervention`. It calls the existing Product
+`interactive` API with its durably reserved action ID; it does not send a progress
+question to the worker, directly redispatch, force a failure state or bypass
+planner/budget/CAS/cancellation authority. The actual planner decision may still
+be `DO_NOTHING` or fail. A given execution/human epoch gets at most one reserved
+missing-work intervention, including when the planner call times out or a process
+crashes. Later ordinary idle actions remain independent.
+
+This is an operator-selected **recovery heuristic, not proof that the engine did
+not start**. A history outage, an empty response masking an upstream failure, or
+work that has not appeared in history can cause an unnecessary retry request.
+The message intentionally requests `RE_DO` even after read failures; it is not a
+new engine execution fact or a guarantee that the original run has stopped.
+
+Diagnostics include `harness.history_checked` (message presence and attempt
+count) and `harness.history_query_failed` (attempt, maximum attempts and exception
+type), in addition to the existing claim/result audit and send/failure logs.
+Neither message bodies nor provider exception text are logged or persisted.
 
 ## Human activity and trusted identity
 
@@ -132,9 +185,12 @@ and isolated; scan failures are logged and the lifecycle continues next tick.
 
 Offline consumer/SQL/DI tests:
 `tests/community/repository/task/context_collab/product_relational/test_collet_harness.py`.
-They exercise the 12-hour creation window (including expiry before delivery),
-thresholds, input receipt timing, persisted identity routing,
-concurrent claims, restart behavior, scope isolation and lifecycle discovery.
+The missing-work rule's SQL/consumer tests are in
+`tests/community/repository/task/context_collab/product_relational/test_harness_work_messages.py`.
+Together they exercise the 12-hour creation window (including expiry before
+delivery), thresholds, input receipt timing, persisted identity routing,
+concurrent claims, restart behavior, scope isolation, history-query retry bounds,
+state changes during queries, exact Stage feedback and lifecycle discovery.
 Activity-port failure and concurrent receipt replay are covered separately in
 `tests/community/core/task/context_collab/product_profile_service/test_interaction_activity.py`.
 The harness module is registered in the module-boundary architecture gate.

@@ -16,7 +16,8 @@ The [Collet runtime harness](../../harness/README.md) is an automatically schedu
 sidecar using this same `interactive` API under an explicit system identity.
 Human input is audited before planning through `ProductInteractionActivity`,
 so slow/failed calls count as activity; automated feedback does not. The harness
-guide owns its three strict timeout thresholds and durable delivery semantics.
+guide owns its idle thresholds, 30-minute missing-work recovery rule and durable
+delivery semantics.
 
 ## Context Boundary
 
