@@ -7,6 +7,7 @@ from enum import StrEnum
 
 
 MAX_PRODUCT_INTERACTION_ID_LENGTH = 128
+MAX_PRODUCT_INTERACTION_CLIENT_REQUEST_ID_LENGTH = 128
 MAX_PRODUCT_INTERACTION_MESSAGE_LENGTH = 5000
 
 
@@ -60,11 +61,16 @@ class TodoProductInteraction:
     product_collet_id: int
     created_at: str
     updated_at: str
+    client_request_id: str | None = None
     collet_rollout_id: int | None = None
     expected_revision: int | None = None
     target_interaction_id: str | None = None
     response: TodoProductInteractionResponse | None = None
     failure_code: str | None = None
+    attempt_count: int = 0
+    next_retry_at: str | None = None
+    delivery_deadline_at: str | None = None
+    last_attempt_at: str | None = None
 
 
 class TodoProductInteractionTimelineEventType(StrEnum):

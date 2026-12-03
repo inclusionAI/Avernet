@@ -100,10 +100,15 @@ class _Repository:
         self.transitions: list[dict[str, Any]] = []
 
     def list_product_todos_by_statuses(
-        self, *, statuses: tuple[TodoStatus, ...], limit: int
+        self,
+        *,
+        statuses: tuple[TodoStatus, ...],
+        limit: int,
+        excluded_todo_ids: tuple[str, ...] = (),
     ) -> tuple[TodoRecord, ...]:
         if limit < 1:
             raise ValidationError("batch_size must be positive")
+        assert excluded_todo_ids == ()
         self.listed_statuses = statuses
         return (self.todo,) if self.todo.status in statuses else ()
 

@@ -37,6 +37,9 @@ jobs:
   verify:
     name: Open Core frontend checks
     runs-on: ubuntu-latest
+    # Bounds zombie runs (render loops / leaked timers starve jest timeouts and
+    # self-terminate only via heap OOM after ~90 min otherwise).
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: apps/frontend-nextgen
@@ -78,6 +81,7 @@ jobs:
   a2a-chat-client:
     name: Shared a2a-chat-client package checks
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     defaults:
       run:
         working-directory: packages/a2a-chat-client

@@ -125,6 +125,9 @@ from agentclaw.community.core.task.todos.product_creation_protocol import (
 from agentclaw.community.core.task.todos.product_interaction_protocol import (
     TodoProductInteractionServiceProtocol,
 )
+from agentclaw.community.core.task.todos.product_interaction_scheduler import (
+    TodoProductInteractionScheduler,
+)
 from agentclaw.community.core.task.todos.product_state_sync_scheduler import (
     TodoProductStateSyncScheduler,
 )
@@ -209,6 +212,7 @@ from agentclaw.community.di.modules.config_module import _as_bool, _as_int, _blo
 from agentclaw.community.di.todo_config import (
     TodoAutoImportSchedulerConfig,
     TodoDimaSourceConfig,
+    TodoProductInteractionRetryConfig,
     TodoProgressProjectionConfig,
     TodoSchedulerConfig,
     TodoStateSyncConfig,
@@ -224,6 +228,7 @@ _TODO_KEYS = frozenset(
         "auto_import_scheduler",
         "progress_projection",
         "state_sync",
+        "product_interaction_retry",
         "dima_source",
     }
 )
@@ -235,6 +240,9 @@ _PROGRESS_PROJECTION_KEYS = frozenset(
     field.name for field in fields(TodoProgressProjectionConfig)
 )
 _STATE_SYNC_KEYS = frozenset(field.name for field in fields(TodoStateSyncConfig))
+_PRODUCT_INTERACTION_RETRY_KEYS = frozenset(
+    field.name for field in fields(TodoProductInteractionRetryConfig)
+)
 
 
 class TaskTodoBindings(Module):
@@ -720,6 +728,76 @@ class TaskTodoBindings(Module):
         config: TodoStateSyncConfig,
     ) -> TodoProductStateSyncScheduler:
         return TodoProductStateSyncScheduler(sync, cache, config)
+
+    @singleton
+    @provider
+    def todo_product_interaction_retry_config(
+        self,
+    ) -> TodoProductInteractionRetryConfig:
+        default = TodoProductInteractionRetryConfig()
+        todo = _mapping(_block("todo"), where="todo")
+        _reject_unknown(todo, where="todo", allowed=_TODO_KEYS)
+        scheduler = _mapping(
+            todo.get("product_interaction_retry", {}),
+            where="todo.product_interaction_retry",
+        )
+        _reject_unknown(
+            scheduler,
+            where="todo.product_interaction_retry",
+            allowed=_PRODUCT_INTERACTION_RETRY_KEYS,
+        )
+        config = TodoProductInteractionRetryConfig(
+            enabled=_bool(
+                scheduler,
+                "enabled",
+                default.enabled,
+                "todo.product_interaction_retry",
+            ),
+            interval=_bounded_int(
+                scheduler,
+                "interval",
+                default.interval,
+                "todo.product_interaction_retry",
+                minimum=1,
+            ),
+            interval_jitter=_bounded_int(
+                scheduler,
+                "interval_jitter",
+                default.interval_jitter,
+                "todo.product_interaction_retry",
+                minimum=0,
+            ),
+            batch_size=_bounded_int(
+                scheduler,
+                "batch_size",
+                default.batch_size,
+                "todo.product_interaction_retry",
+                minimum=1,
+            ),
+            lock_ttl=_bounded_int(
+                scheduler,
+                "lock_ttl",
+                default.lock_ttl,
+                "todo.product_interaction_retry",
+                minimum=1,
+            ),
+        )
+        if config.lock_ttl <= config.interval_jitter:
+            raise ValueError(
+                "todo.product_interaction_retry.lock_ttl must be greater than "
+                "interval_jitter"
+            )
+        return config
+
+    @singleton
+    @provider
+    def todo_product_interaction_scheduler(
+        self,
+        interactions: TodoProductInteractionServiceProtocol,
+        cache: CachePlugin,
+        config: TodoProductInteractionRetryConfig,
+    ) -> TodoProductInteractionScheduler:
+        return TodoProductInteractionScheduler(interactions, cache, config)
 
     @singleton
     @provider

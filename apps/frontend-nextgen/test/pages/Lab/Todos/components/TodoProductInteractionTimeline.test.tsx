@@ -76,7 +76,6 @@ function renderTimeline(currentTimeline = timeline) {
     <TodoProductInteractionTimelineView
       timeline={currentTimeline}
       interactions={[interaction]}
-      humanName="风太"
       onCancel={jest.fn()}
     />
   );
@@ -87,6 +86,33 @@ function executionButtons() {
 }
 
 describe('TodoProductInteractionTimelineView', () => {
+  it('历史互动缺少名称时展示 Actor 身份，不冒充当前登录用户', () => {
+    const interactionWithoutName = {
+      ...interaction,
+      actorId: '149844',
+      actorName: undefined,
+    };
+    const timelineWithoutName = {
+      ...timeline,
+      sessions: timeline.sessions.map((session) =>
+        session.speaker === 'human'
+          ? { ...session, actorId: '149844', actorName: undefined }
+          : session,
+      ),
+    };
+
+    render(
+      <TodoProductInteractionTimelineView
+        timeline={timelineWithoutName}
+        interactions={[interactionWithoutName]}
+        onCancel={jest.fn()}
+      />,
+    );
+
+    expect(screen.getByText('149844')).toBeInTheDocument();
+    expect(screen.queryByText('当前查看者')).not.toBeInTheDocument();
+  });
+
   it('对话始终展示，执行情况分版本折叠并在刷新后保留人工展开状态', () => {
     const view = render(renderTimeline());
     const [initialExecution, latestExecution] = executionButtons();
@@ -285,7 +311,6 @@ describe('TodoProductInteractionTimelineView', () => {
           thirdInteraction,
           outerInteraction,
         ]}
-        humanName="风太"
         onCancel={jest.fn()}
       />,
     );

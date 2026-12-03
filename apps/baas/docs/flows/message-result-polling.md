@@ -47,10 +47,6 @@ peer. The WS protocol does not expose that distinction.
 The [direct dispatcher](../../src/secbaas/community/core/service/bot_run/_task_message_dispatcher.py)
 and [queue executor](../../src/secbaas/community/core/service/bot_run/_executor.py)
 carry the code into the existing failure write, not a second update. Queued
-writes match the active claim and worker in the failure update, so a recovered,
-superseded attempt cannot attach its code, including when the same worker
-claims the run again. The separate claim column is not changed by metadata
-or abort requests; it only fences the new code, not the existing status write. Queued
 stream errors use the same write; the existing unqueued streaming status
 semantics are unchanged. The code is not added to SSE frames or callbacks.
 
@@ -66,23 +62,15 @@ semantics are unchanged. The code is not added to SSE frames or callbacks.
    snapshot (including a simulator storage init with `create_schema: false`),
    run the same check and, if needed, expand **after** schema initialization
    but **before** BaaS starts, even on a fresh database.
-   Similarly, verify `baas_bot_run_queue.claim_id` is nullable `VARCHAR(32)`;
-   on an older schema apply the [one-time queue expansion](../../sqls/migrate_baas_bot_run_queue_claim_id.sql)
-   if it is absent.
 2. SQLite with automatic schema management upgrades existing files at startup.
    If schema management is disabled, check `PRAGMA table_info(baas_bot_run)` and
    run `ALTER TABLE baas_bot_run ADD COLUMN error_code TEXT;` once before
-   starting the new binary if the column is absent. Check the queue table
-   likewise and, if needed, run
-   `ALTER TABLE baas_bot_run_queue ADD COLUMN claim_id VARCHAR(32);` once.
+   starting the new binary if the column is absent.
 3. Consumers must accept an omitted key while old polling replicas are serving
    traffic, including during rollout or binary rollback. Roll back the binary
-   without dropping either nullable column. Drain old queue workers and finish
-   or recover their in-flight claims before enabling the new WS code writers.
-   Old binaries lack the claim write/clear logic, so do not reuse a configured
-   worker ID across binary versions; default workers use per-process IDs.
-   Also drain run writers that predate `error_code` column support: they could
-   reopen a run without clearing a previously stored code.
+   without dropping the nullable `baas_bot_run.error_code` column. Drain run
+   writers that predate `error_code` column support before enabling the new
+   writers: they could reopen a run without clearing a previously stored code.
 
 The [polling tests](../../tests/unit/adapters/web/open_api/test_message_polling_contract.py)
 cover the JSON and OpenAPI contracts, authorization, and unchanged Gateway and

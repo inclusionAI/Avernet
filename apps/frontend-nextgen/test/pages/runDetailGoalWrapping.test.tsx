@@ -32,25 +32,29 @@ jest.mock('@/pages/Workspace/hooks/useOwnedBots', () => ({
   useOwnedBots: () => ({ chatBots: [], isLoading: false, error: null, hasAgentCodingBots: false, reload: jest.fn() }),
 }));
 
+// 组件侧 `useEffect(() => { if (polling.run) setSummary(polling.run) }, [polling.run])`
+// 依赖快照引用稳定。mock 每次渲染返回全新对象会触发 setState→重渲染→effect 再 setState
+// 的死循环（jsdom 下永不终止并把 CI 撑到 OOM），故快照提为模块级稳定引用。
+const mockPollingRun = {
+  run_id: 'run-goal', status: 'COMPLETED', goal_excerpt: `整理${'z'.repeat(2000)}`,
+  started_at: 1795771900000, ended_at: 1795771960000,
+};
+const mockRunDetailResult = {
+  detail: {
+    run_id: 'run-goal', status: 'COMPLETED', goal: `整理${'z'.repeat(2000)}`,
+    rounds: [], agents: [], agent_catalog: [], guards: [],
+  },
+  phase: 'ready',
+  error: null,
+  reload: jest.fn(),
+};
+
 jest.mock('@/hooks/useRunPolling', () => ({
-  useRunPolling: () => ({
-    run: {
-      run_id: 'run-goal', status: 'COMPLETED', goal_excerpt: `整理${'z'.repeat(2000)}`,
-      started_at: 1795771900000, ended_at: 1795771960000,
-    },
-  }),
+  useRunPolling: () => ({ run: mockPollingRun }),
 }));
 
 jest.mock('@/hooks/useRunDetail', () => ({
-  useRunDetail: () => ({
-    detail: {
-      run_id: 'run-goal', status: 'COMPLETED', goal: `整理${'z'.repeat(2000)}`,
-      rounds: [], agents: [], agent_catalog: [], guards: [],
-    },
-    phase: 'ready',
-    error: null,
-    reload: jest.fn(),
-  }),
+  useRunDetail: () => mockRunDetailResult,
 }));
 
 describe('运行详情状态条：长目标', () => {

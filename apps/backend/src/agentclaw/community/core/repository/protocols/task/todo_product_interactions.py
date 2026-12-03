@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from abc import abstractmethod
+from datetime import datetime
 from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
 if TYPE_CHECKING:
@@ -20,6 +21,7 @@ class TodoProductInteractionRepositoryProtocol(Protocol):
         *,
         todo_id: str,
         interaction_id: str,
+        client_request_id: str,
         kind: TodoProductInteractionKind,
         actor_id: str,
         actor_name: str | None,
@@ -68,6 +70,30 @@ class TodoProductInteractionRepositoryProtocol(Protocol):
     def list_all_interactions(
         self, *, todo_id: str
     ) -> tuple[TodoProductInteraction, ...]: ...
+
+    @abstractmethod
+    def list_due_interactions(
+        self, *, now: datetime, limit: int
+    ) -> tuple[TodoProductInteraction, ...]: ...
+
+    @abstractmethod
+    def begin_delivery_attempt(
+        self,
+        *,
+        interaction_id: str,
+        now: datetime,
+        delivery_deadline_at: datetime,
+        lease_until: datetime,
+    ) -> TodoProductInteraction: ...
+
+    @abstractmethod
+    def schedule_retry(
+        self,
+        *,
+        interaction_id: str,
+        failure_code: str,
+        next_retry_at: datetime,
+    ) -> TodoProductInteraction: ...
 
     @abstractmethod
     def get_blocking_interaction(self, *, todo_id: str) -> TodoProductInteraction | None: ...

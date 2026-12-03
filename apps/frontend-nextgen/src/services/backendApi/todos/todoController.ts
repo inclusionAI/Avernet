@@ -160,6 +160,7 @@ export interface TodoPageDto {
 
 export interface TodoProductInteractionDto extends BackendUnknownRecord {
   interaction_id?: string;
+  client_request_id?: string | null;
   todo_id?: string;
   kind?: string;
   actor_id?: string;
@@ -435,7 +436,10 @@ export function listTodoProductInteractions(todoId: string, page = 1, pageSize =
 }
 
 export function createTodoProductInteraction(todoId: string, input: CreateTodoProductInteractionInput) {
-  const data: BackendUnknownRecord = { message: input.message };
+  const data: BackendUnknownRecord = {
+    client_request_id: input.clientRequestId,
+    message: input.message,
+  };
   if (input.replyToInteractionId) data.reply_to_interaction_id = input.replyToInteractionId;
   return backendRequest<BackendApiEnvelope<TodoProductInteractionDto>>(
     TODO_ENDPOINTS.productInteractions(todoId),

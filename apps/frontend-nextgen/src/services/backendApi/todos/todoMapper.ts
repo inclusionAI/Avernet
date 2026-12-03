@@ -488,6 +488,7 @@ export function mapTodoProductInteractionDto(dto: TodoProductInteractionDto): To
   if (productColletId <= 0) throw new Error('Todo Product interaction identity fields are missing');
   return {
     interactionId,
+    clientRequestId: optionalString(dto.client_request_id),
     todoId,
     kind: productInteractionKind(dto.kind),
     actorId,

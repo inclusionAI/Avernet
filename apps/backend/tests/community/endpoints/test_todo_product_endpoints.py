@@ -574,7 +574,10 @@ def list_todo_product_interactions_forbidden():
         path_params={"todo_id": TODO_ID},
         query_params=_QUERY,
         headers=_HEADERS,
-        json_body={"message": "请继续处理当前待办。"},
+        json_body={
+            "client_request_id": "endpoint-client-request-1",
+            "message": "请继续处理当前待办。",
+        },
     ),
     seed=_bind_product_world,
     expect=ExpectSuccess(
@@ -600,7 +603,10 @@ def create_todo_product_interaction_ok():
         path_params={"todo_id": TODO_ID},
         query_params=_WRONG_QUERY,
         headers=_HEADERS,
-        json_body={"message": "请继续处理当前待办。"},
+        json_body={
+            "client_request_id": "endpoint-client-request-1",
+            "message": "请继续处理当前待办。",
+        },
     ),
     seed=_bind_product_world,
     expect=ExpectError(status=403),

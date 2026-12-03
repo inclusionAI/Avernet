@@ -23,6 +23,11 @@ from agentclaw.community.core.task.todos.product_interaction_models import (
     TodoProductInteractionTimelineEvent,
     TodoProductInteractionTimelineEventType,
 )
+from agentclaw.community.core.gateway_principal import (
+    GatewayUser,
+    UserPrincipal,
+    VerifiedCaller,
+)
 
 
 def _request() -> Any:
@@ -49,6 +54,7 @@ def _interaction(
 ) -> TodoProductInteraction:
     return TodoProductInteraction(
         interaction_id=interaction_id,
+        client_request_id="client-request-1",
         todo_id="todo_1",
         kind=kind,
         actor_id="human_1",
@@ -145,7 +151,9 @@ async def test_send_route_does_not_accept_request_or_runtime_identity():
     result = await create_todo_product_interaction(
         todo_id="todo_1",
         body=CreateTodoProductInteractionRequest(
-            message="请重新执行", reply_to_interaction_id=None
+            client_request_id="client-request-1",
+            message="请重新执行",
+            reply_to_interaction_id=None,
         ),
         request=_request(),
         response=_make_response(),
@@ -156,10 +164,43 @@ async def test_send_route_does_not_accept_request_or_runtime_identity():
 
     assert "interaction_id" not in service.calls[-1]
     assert "rollout_id" not in service.calls[-1]
+    assert service.calls[-1]["actor_name"] == "human_1"
     assert service.calls[-1]["message"] == "请重新执行"
     assert result.data.delivery_state == "succeeded"
     inspect.signature(create_todo_product_interaction)
     assert result.code == 201000
+
+
+@pytest.mark.asyncio
+async def test_send_route_passes_verified_user_display_name_snapshot():
+    service = _Service()
+    principal = VerifiedCaller(
+        principals=(
+            UserPrincipal(
+                subject=GatewayUser(
+                    id="human_1",
+                    username="human.one",
+                    display_name="风太",
+                )
+            ),
+        )
+    )
+
+    await create_todo_product_interaction(
+        todo_id="todo_1",
+        body=CreateTodoProductInteractionRequest(
+            client_request_id="client-request-1",
+            message="请重新执行",
+            reply_to_interaction_id=None,
+        ),
+        request=_request(),
+        response=_make_response(),
+        principal=principal,
+        user_id="human_1",
+        service=service,
+    )
+
+    assert service.calls[-1]["actor_name"] == "风太"
 
 
 @pytest.mark.asyncio
@@ -180,6 +221,7 @@ async def test_cancel_route_addresses_one_local_stop_interaction():
             "op": "cancel",
             "todo_id": "todo_1",
             "actor_id": "human_1",
+            "actor_name": "human_1",
             "interaction_id": "int_1",
         }
     ]

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from datetime import datetime, timedelta, timezone
+
 import pytest
 
 from agentclaw.community.core.repository.implementations.task.todos.models import (
@@ -64,6 +66,7 @@ def test_create_is_single_flight_and_rejects_wrong_reply_target(
     created = repository.create_interaction_single_flight(
         todo_id=todo_id,
         interaction_id=interaction_id,
+        client_request_id=interaction_id,
         kind=TodoProductInteractionKind.HUMAN_MESSAGE,
         actor_id="human_1",
         actor_name=None,
@@ -76,6 +79,7 @@ def test_create_is_single_flight_and_rejects_wrong_reply_target(
         repository.create_interaction_single_flight(
             todo_id=todo_id,
             interaction_id=build_product_interaction_id(),
+            client_request_id="client-request-2",
             kind=TodoProductInteractionKind.HUMAN_MESSAGE,
             actor_id="human_1",
             actor_name=None,
@@ -93,6 +97,7 @@ def test_cancel_uses_one_deterministic_stop_request_and_is_idempotent(
     repository.create_interaction_single_flight(
         todo_id=todo_id,
         interaction_id=target_id,
+        client_request_id=target_id,
         kind=TodoProductInteractionKind.HUMAN_MESSAGE,
         actor_id="human_1",
         actor_name=None,
@@ -133,6 +138,7 @@ def test_cancel_uses_one_deterministic_stop_request_and_is_idempotent(
         repository.create_interaction_single_flight(
             todo_id=todo_id,
             interaction_id=build_product_interaction_id(),
+            client_request_id="client-request-stop",
             kind=TodoProductInteractionKind.HUMAN_MESSAGE,
             actor_id="human_1",
             actor_name=None,
@@ -148,6 +154,7 @@ def test_state_transitions_fail_closed_after_terminal_state(db, repository) -> N
     repository.create_interaction_single_flight(
         todo_id=todo_id,
         interaction_id=interaction_id,
+        client_request_id=interaction_id,
         kind=TodoProductInteractionKind.HUMAN_MESSAGE,
         actor_id="human_1",
         actor_name=None,
@@ -206,6 +213,7 @@ def test_system_gate_failure_is_idempotent_and_does_not_block_human(
     human = repository.create_interaction_single_flight(
         todo_id=todo_id,
         interaction_id=build_product_interaction_id(),
+        client_request_id="client-system-human",
         kind=TodoProductInteractionKind.HUMAN_MESSAGE,
         actor_id="human_1",
         actor_name=None,
@@ -218,6 +226,11 @@ def test_system_gate_failure_is_idempotent_and_does_not_block_human(
     assert repository.get_blocking_interaction(todo_id=todo_id).interaction_id == (
         human.interaction_id
     )
+    due = repository.list_due_interactions(
+        now=datetime(2026, 12, 2, 12, 0, tzinfo=timezone.utc),
+        limit=10,
+    )
+    assert [row.interaction_id for row in due] == [human.interaction_id]
 
 
 def test_system_interaction_does_not_change_latest_human_reply_target(
@@ -228,6 +241,7 @@ def test_system_interaction_does_not_change_latest_human_reply_target(
     repository.create_interaction_single_flight(
         todo_id=todo_id,
         interaction_id=first_id,
+        client_request_id="client-first",
         kind=TodoProductInteractionKind.HUMAN_MESSAGE,
         actor_id="human_1",
         actor_name=None,
@@ -252,6 +266,7 @@ def test_system_interaction_does_not_change_latest_human_reply_target(
     reply = repository.create_interaction_single_flight(
         todo_id=todo_id,
         interaction_id=build_product_interaction_id(),
+        client_request_id="client-reply",
         kind=TodoProductInteractionKind.HUMAN_MESSAGE,
         actor_id="human_1",
         actor_name=None,
@@ -276,3 +291,77 @@ def test_system_interaction_rejects_non_gate_failure_kind(db, repository) -> Non
             message="非法系统互动",
             product_collet_id=22,
         )
+
+def test_client_request_id_replays_one_interaction(db, repository) -> None:
+    todo_id = _todo_id(db, "todo_4")
+    interaction_id = build_product_interaction_id()
+
+    first = repository.create_interaction_single_flight(
+        todo_id=todo_id,
+        interaction_id=interaction_id,
+        client_request_id="client-request-4",
+        kind=TodoProductInteractionKind.HUMAN_MESSAGE,
+        actor_id="human_1",
+        actor_name=None,
+        message="请继续处理",
+        product_collet_id=22,
+    )
+    replay = repository.create_interaction_single_flight(
+        todo_id=todo_id,
+        interaction_id=build_product_interaction_id(),
+        client_request_id="client-request-4",
+        kind=TodoProductInteractionKind.HUMAN_MESSAGE,
+        actor_id="human_1",
+        actor_name=None,
+        message="请继续处理",
+        product_collet_id=22,
+    )
+
+    assert replay == first
+    assert repository.get_interaction(
+        todo_id=todo_id, interaction_id=replay.interaction_id
+    ).client_request_id == "client-request-4"
+
+
+def test_delivery_attempt_and_retry_are_persisted(db, repository) -> None:
+    now = datetime(2026, 12, 2, 12, 0, tzinfo=timezone.utc)
+    todo_id = _todo_id(db, "todo_5")
+    interaction_id = build_product_interaction_id()
+    created = repository.create_interaction_single_flight(
+        todo_id=todo_id,
+        interaction_id=interaction_id,
+        client_request_id="client-request-5",
+        kind=TodoProductInteractionKind.HUMAN_MESSAGE,
+        actor_id="human_1",
+        actor_name=None,
+        message="请继续处理",
+        product_collet_id=22,
+    )
+    assert created.attempt_count == 0
+
+    attempt = repository.begin_delivery_attempt(
+        interaction_id=interaction_id,
+        now=now,
+        delivery_deadline_at=now + timedelta(minutes=15),
+        lease_until=now + timedelta(seconds=120),
+    )
+    assert attempt.attempt_count == 1
+    assert attempt.delivery_deadline_at is not None
+    assert attempt.last_attempt_at is not None
+
+    retry = repository.schedule_retry(
+        interaction_id=interaction_id,
+        failure_code="interaction_delivery_unknown",
+        next_retry_at=now + timedelta(seconds=30),
+    )
+    assert retry.delivery_state is (
+        TodoProductInteractionDeliveryState.DELIVERY_UNKNOWN
+    )
+    assert retry.failure_code == "interaction_delivery_unknown"
+    assert repository.list_due_interactions(
+        now=now, limit=10
+    ) == ()
+    due = repository.list_due_interactions(
+        now=now + timedelta(seconds=30), limit=10
+    )
+    assert [row.interaction_id for row in due] == [interaction_id]

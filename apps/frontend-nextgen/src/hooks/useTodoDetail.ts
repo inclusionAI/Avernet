@@ -152,6 +152,11 @@ export function useTodoDetail(todoId: string | null, onListRefresh?: () => Promi
   const executionIsRunning =
     selectedTodo?.status === 'in_progress' ||
     productRuntime.progress?.status === 'in_progress' ||
+    productRuntime.productInteractionPage?.items.some((interaction) =>
+      ['sending', 'delivery_unknown', 'cancel_requested'].includes(
+        interaction.deliveryState,
+      ),
+    ) === true ||
     rolloutTransition !== null;
 
   useEffect(() => {

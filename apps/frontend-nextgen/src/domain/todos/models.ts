@@ -433,6 +433,7 @@ export interface TodoProductInteractionResponse {
 
 export interface TodoProductInteraction {
   interactionId: string;
+  clientRequestId?: string;
   todoId: string;
   kind: TodoProductInteractionKind;
   actorId: string;
@@ -497,6 +498,7 @@ export interface TodoProductInteractionPage {
 }
 
 export interface CreateTodoProductInteractionInput {
+  clientRequestId?: string;
   message: string;
   replyToInteractionId?: string;
 }

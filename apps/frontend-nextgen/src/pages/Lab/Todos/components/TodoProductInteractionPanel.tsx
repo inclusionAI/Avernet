@@ -19,7 +19,6 @@ interface TodoProductInteractionPanelProps {
   todoStatus: TodoStatus;
   loading: boolean;
   error: string | null;
-  humanName: string;
   timeline?: TodoProductInteractionTimelineModel;
   onCancel: (interactionId: string) => Promise<boolean> | boolean;
   onRetry: () => Promise<void> | void;
@@ -37,7 +36,6 @@ export function TodoProductInteractionPanel({
   todoStatus,
   loading,
   error,
-  humanName,
   timeline,
   onCancel,
   onRetry,
@@ -130,7 +128,6 @@ export function TodoProductInteractionPanel({
         timeline={timeline ?? { events: [], sessions: [] }}
         interactions={interactions}
         blockingInteractionId={blockingInteractionId}
-        humanName={humanName}
         onCancel={onCancel}
         renderReply={() => (
           <ConversationReply
