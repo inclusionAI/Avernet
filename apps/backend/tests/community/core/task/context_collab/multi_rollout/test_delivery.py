@@ -63,7 +63,7 @@ def test_http_default_multi_schema_metadata_and_historical_session_query(client,
     assert len(data["rollouts"]) == 1
     assert data["multi_rollout_control"]["phase"] == "CREATED"
     assert data["multi_rollout_control"]["strategy"] == "adaptive_until_accepted"
-    assert data["multi_rollout_control"]["configured"] == 4
+    assert data["multi_rollout_control"]["configured"] == 500
     assert data["current_rollout_id"] == data["rollouts"][0]["rollout_id"]
     sid = data["rollouts"][-1]["stages"][0]["stage_rollout_id"]
     assert client.get(f"{base}/stages/{sid}/messages").json()["data"]["bound"] is False

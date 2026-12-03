@@ -1,4 +1,4 @@
-"""Distributed five-minute scheduler for incremental Todo progress summaries."""
+"""Distributed ten-minute scheduler for incremental Todo progress summaries."""
 
 from __future__ import annotations
 

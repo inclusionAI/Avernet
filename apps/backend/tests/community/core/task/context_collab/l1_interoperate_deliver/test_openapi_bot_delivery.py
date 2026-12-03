@@ -22,6 +22,34 @@ def delivery(handler):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("timeout,expected", [(None, 60.0), (12.5, 12.5)])
+async def test_http_timeout_defaults_to_one_minute_and_preserves_explicit_override(
+    timeout, expected
+):
+    requests = []
+
+    def handler(request):
+        requests.append(request)
+        return httpx.Response(200, json={"code": 0, "data": {"status": "RUNNING"}})
+
+    options = {} if timeout is None else {"timeout": timeout}
+    client = L1OpenApiBotDelivery(
+        base_url="https://baas.example",
+        api_key="secret-key",
+        transport=httpx.MockTransport(handler),
+        **options,
+    )
+    await client.get_run("run-1")
+    assert len(requests) == 1
+    assert requests[0].extensions["timeout"] == {
+        "connect": expected,
+        "read": expected,
+        "write": expected,
+        "pool": expected,
+    }
+
+
+@pytest.mark.asyncio
 async def test_send_message_calls_baas_openapi_and_returns_real_handles():
     requests = []
 

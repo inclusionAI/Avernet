@@ -39,6 +39,18 @@ without echoing their value. Suppliers must raise credential-safe exceptions;
 the Avernet DI supplier redacts backend errors. This changes no delivery-port
 method signatures and gives this layer no knowledge of any secret backend.
 
+## Request timeouts
+
+`L1OpenApiBotDelivery` defaults to a **60-second** HTTPX timeout for each
+connect/read/write/pool phase of an outbound request. An explicit constructor
+`timeout` still overrides that default. The shared Product delivery composition
+uses this default for Stage dispatch, planner sends, queries and cancellation;
+this does not change unrelated HTTP clients, send retry counts or backoff.
+It is not an end-to-end interaction deadline, a Bot execution deadline or the
+human-feedback waiting window. The dedicated planner's separate
+[300-second result-polling wait](../l5_methods/REPLANNING.md#one-planning-conversation-per-collet)
+is unchanged.
+
 ## Send retries and message identity
 
 `L1OpenApiBotDelivery.send_message` makes one initial submission and at most

@@ -30,6 +30,38 @@ to `0.2`, so request `get_profile("MultiRollout", "1.0")` explicitly.
   `product-runtime/multi-rollout@1`; an explicit no-discriminator legacy decoder
   preserves serial profiles. No automatic migration of running legacy Collets.
 
+## Finite budget bounds
+
+The policy accepts the following inclusive integer bounds. Product creation
+selects the defaults below to accommodate 1,000 human interventions and at most
+500 total rollouts (the initial rollout counts). Strategy and no-progress budgets
+include headroom for recomputation, no-op discussion and repeated failure evidence;
+they are not an exact human-message quota. The dispatch default covers 500 full
+runs of the maximum 100-Stage YAML workflow before additional dispatch attempts.
+
+| Field | New-Profile default | Allowed range |
+| --- | --- | --- |
+| `max_rollouts` | 500 | 1–500 |
+| `max_elapsed_seconds` | 2,592,000 (30 days) | 1–7,776,000 (90 days) |
+| `max_stage_dispatches` | 50,000 | 1–250,000 |
+| `max_strategy_calls` | 2,000 | 1–10,000 |
+| `max_no_progress` | 2,000 | 1–10,000 |
+| `feedback_timeout_seconds` | 2,592,000 (30 days) | 1–2,592,000 (30 days) |
+
+Interactive feedback timeout must not exceed the total elapsed budget;
+autonomous mode must still omit it. Total elapsed time includes human waits, and
+no-op feedback does not reset an existing wait deadline. The unchanged parallel
+strategy remains limited to 32 samples and 8 concurrent candidates; this change
+widens adaptive lifetime budgets, not concurrency or execution authority.
+
+Existing stored Profiles and running snapshots retain their explicit budgets;
+there is no automatic upgrade or budget reset. Deploy policy readers and writers
+together: older validators reject Profiles above the former bounds, so rollback
+must account for newly stored configurations rather than silently clamp them.
+Wider policy validation does not install missing runtime control: the current five-table path persists the rollout
+count bound but still has the [documented remaining budget/deadline-control
+boundary](../l6_products/persistence/RELATIONAL-STORAGE.md).
+
 ## Strategies and guarded plans
 
 New [public Profile creation](../l6_products/product_profile_service/README.md#multirollout-nest-swarm-default-creation)
