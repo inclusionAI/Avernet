@@ -6,7 +6,7 @@ Both require `spaceId` and current space membership. The existing owner-only
 task-list visibility policy is retained; space membership alone grants no access
 to another Owner's records. Existing ClawWeb endpoints are unchanged.
 
-The list accepts `botId`, `env`, `status`, `conclusion`, `effect`, `needsOwner`, `start`, `end`,
+The list accepts `botId`, `env`, `status`, `conclusion`, `effect`, `needsOwner`, `succeeded`, `start`, `end`,
 `page` and `pageSize` (10/20/50). No keyword search is provided. Dates use epoch
 milliseconds with inclusive start and exclusive end, applied to diagnosis time
 or task creation time when a task has no matching diagnosis. Status additionally
@@ -21,6 +21,13 @@ filters before counting and pagination. Task statuses remain unchanged: a handof
 is terminal, while a waiting task can resume after Owner action. `false` or omission
 adds no Owner-action condition. Result notices, automatic execution and failures
 alone do not qualify.
+
+`succeeded=true` selects completed tasks with a reported `recovered` effect,
+excluding tasks that yielded to user continuation (`completionReason=user_continued`).
+It combines with the other filters before counting and pagination. `false` or
+omission adds no success condition. The raw `effect=recovered` filter still
+includes yielded tasks with that reported effect; neither their status nor
+their stored result is rewritten to classify the list.
 
 Each diagnosis without a matching recovery task remains a record. A matching
 task replaces that diagnosis-only row; multiple tasks for one diagnosis remain
