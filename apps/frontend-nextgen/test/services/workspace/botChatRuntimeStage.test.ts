@@ -62,3 +62,28 @@ test('团队/好友服务 Bot 使用 online，个人 Bot 省略默认阶段', as
   await botSessionService.listSessions({ ...bot, botType: 'personal', runtimeStage: 'online' }, 'user');
   expect(jest.mocked(ctrl.listBotSessions).mock.calls[0][1]).not.toHaveProperty('stage');
 });
+
+test.each(['draft', 'verify', 'online'] as const)('协作者编辑调试的模型切换和清空上下文保留 Owner 与 %s 阶段', async (stage) => {
+  // 编辑页没有团队/好友目录标记；Owner 不能依赖这些标记补齐。
+  const target = { ...bot, isTeamBot: false, runtimeStage: stage };
+  const params = { user_id: 'collaborator', owner_id: 'owner', stage };
+
+  const updated = await botSessionService.updateSessionModel(target, 'human_collaborator', 's', 'new-model', false);
+  const cleared = await botSessionService.clearContext(target, 'human_collaborator', 's', false);
+
+  expect(updated.ok).toBe(true);
+  expect(cleared.ok).toBe(true);
+  expect(ctrl.updateBotSession).toHaveBeenCalledWith('service', 's', params, { model: 'new-model' });
+  expect(ctrl.deleteBotSessionMessages).toHaveBeenCalledWith('service', 's', params);
+});
+
+test('个人 Bot 编辑调试保留 Owner，不添加发布阶段或好友主体', async () => {
+  const target: ChatBotView = { ...bot, botType: 'personal', isTeamBot: false };
+  const params = { user_id: 'collaborator', owner_id: 'owner' };
+
+  await botSessionService.updateSessionModel(target, 'human_collaborator', 's', 'new-model', false);
+  await botSessionService.clearContext(target, 'human_collaborator', 's', false);
+
+  expect(ctrl.updateBotSession).toHaveBeenCalledWith('service', 's', params, { model: 'new-model' });
+  expect(ctrl.deleteBotSessionMessages).toHaveBeenCalledWith('service', 's', params);
+});
