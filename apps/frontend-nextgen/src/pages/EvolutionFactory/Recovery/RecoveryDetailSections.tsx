@@ -132,11 +132,6 @@ export function RecoveryOutcome({ task }: { task: RecoveryTask }) {
     <div id="recovery-result" tabIndex={-1} className="scroll-mt-6 outline-none">
       <Section title="恢复结果">
         <dl className="m-0 space-y-3">
-          {task.final_summary && !handoff && (
-            <DetailRow label="自愈总结">
-              <MarkdownReport content={readableReport(task.final_summary)} />
-            </DetailRow>
-          )}
           <DetailRow label="恢复结论">
             <div className="flex flex-wrap items-baseline gap-2">
               <Badge tone={state.tone}>{state.label}</Badge>
@@ -144,6 +139,11 @@ export function RecoveryOutcome({ task }: { task: RecoveryTask }) {
             </div>
             {resultDetails && <MarkdownReport content={readableReport(resultDetails)} />}
           </DetailRow>
+          {task.final_summary && !handoff && (
+            <DetailRow label="自愈总结">
+              <MarkdownReport content={readableReport(task.final_summary)} />
+            </DetailRow>
+          )}
           {basis && !yielded && (
             <DetailRow label="核验依据">
               <MarkdownReport content={readableReport(basis)} />
