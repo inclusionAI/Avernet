@@ -105,8 +105,7 @@ export class MonitoringRecordsRepository implements MonitoringRecordsStore {
       if (!source) return { items: [], total: 0, page: query.page, pageSize: query.pageSize, conclusions: [] };
       const conditions: string[] = [], filters: unknown[] = [];
       for (const key of ['status', 'conclusion', 'effect'] as const) if (query[key]) {
-        if (key === 'status' && query.status === 'not_created') conditions.push('taskId IS NULL');
-        else { conditions.push(`${key} = ?`); filters.push(query[key]); }
+        conditions.push(`${key} = ?`); filters.push(query[key]);
         if (key === 'effect' && query.effect === 'unknown') conditions.push("COALESCE(completionReason, '') <> 'no_recovery_needed'");
       }
       const where = conditions.length ? ` WHERE ${conditions.join(' AND ')}` : '';
@@ -125,8 +124,10 @@ export class MonitoringRecordsRepository implements MonitoringRecordsStore {
       if (!/^(?:diagnosis|task):.+$/.test(recordId)) return null;
       const source = this.source(targets, ownerId, undefined, recordId);
       if (!source) return null;
-      const [row] = await this.db.query(`${source.sql} SELECT * FROM records WHERE recordId = ?`, [...source.params, recordId]);
-      return row ? { ...this.item(row), businessDiagnosis: row.businessDiagnosis == null ? null : String(row.businessDiagnosis),
+      const diagnosisId = recordId.startsWith('diagnosis:') ? recordId.slice('diagnosis:'.length) : null;
+      const [row] = await this.db.query(`${source.sql} SELECT * FROM records WHERE ${diagnosisId ? 'diagnosisId' : 'recordId'} = ?
+        ORDER BY createdAtMs DESC, recordId DESC LIMIT 1`, [...source.params, diagnosisId ?? recordId]);
+      return row ? { ...this.item(row), recordId, businessDiagnosis: row.businessDiagnosis == null ? null : String(row.businessDiagnosis),
         systemDiagnosis: row.systemDiagnosis == null ? null : String(row.systemDiagnosis) } : null;
     });
   }

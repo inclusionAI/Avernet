@@ -40,6 +40,19 @@ describe('TC diagnosis and recovery records', () => {
     expect(page.items.find(item => item.diagnosisId === 'incomplete')).toMatchObject({ conclusion: '未分类', status: 'not_created' });
     expect(page.items.find(item => item.diagnosisId === 'unresolved')).toMatchObject({ conclusion: '未判定' });
   });
+  it('keeps not-created and no-recovery-needed status filters distinct before pagination', async () => {
+    await diagnosis('normal', { decision: 'PASS', handler: 'COMPLETED' });
+    await diagnosis('abnormal');
+    await diagnosis('unresolved', { decision: 'UNRESOLVED', category: null });
+    const notCreated = await repo.list([target], 'owner', query({ status: 'not_created' }));
+    expect(notCreated.total).toBe(2);
+    expect(notCreated.items.map(item => item.diagnosisId).sort()).toEqual(['abnormal', 'unresolved']);
+    expect(notCreated.items.every(item => item.status === 'not_created')).toBe(true);
+    const notNeeded = await repo.list([target], 'owner', query({ status: 'not_needed' }));
+    expect(notNeeded.total).toBe(1);
+    expect(notNeeded.items[0]).toMatchObject({ diagnosisId: 'normal', status: 'not_needed' });
+    expect((await repo.list([target], 'owner', query({ status: 'not_created', page: '2', pageSize: '10' })))).toMatchObject({ total: 2, items: [] });
+  });
   it('filters on the latest reported version before pagination and keeps facets independent', async () => {
     for (let i = 0; i < 13; i++) {
       await diagnosis('event-' + i, { results: [
@@ -70,6 +83,17 @@ describe('TC diagnosis and recovery records', () => {
     expect((await repo.list([], 'owner', query())).total).toBe(0);
     expect(await repo.detail([target], 'owner', 'diagnosis:other-owner')).toBeNull();
     expect(await repo.detail([target], 'owner', 'diagnosis:recent')).toMatchObject({ diagnosisId: 'recent' });
+  });
+  it('keeps a diagnosis detail link valid after recovery tasks are created', async () => {
+    await diagnosis('transition');
+    const recordId = 'diagnosis:transition';
+    expect(await repo.detail([target], 'owner', recordId)).toMatchObject({ recordId, taskId: null });
+    await task('SR-first', 'transition');
+    expect(await repo.detail([target], 'owner', recordId)).toMatchObject({ recordId, taskId: 'SR-first' });
+    await task('SR-latest', 'transition');
+    await db.exec('UPDATE ce_tasks SET gmt_create = 2 WHERE task_id = ?', ['SR-latest']);
+    expect(await repo.detail([target], 'owner', recordId)).toMatchObject({ recordId, taskId: 'SR-latest' });
+    expect(await repo.detail([{ ...target, entityId: 'other' }], 'other', recordId)).toBeNull();
   });
   it('checks current space access and ownership for list and detail', async () => {
     const p = { tenant: 'teamclaw', allowedTargetEnvs: ['prod'], staffId: 'owner', isAuthenticated: true, isClawInsightAdmin: false } as MonitoringPrincipal;

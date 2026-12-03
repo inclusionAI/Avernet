@@ -30,8 +30,8 @@ No DDL, data backfill, reporting, notification or recovery execution changes
 are introduced. SQL narrows both source tables to current visible targets and
 Owner before association and JSON result expansion.
 
-The `not_created` status filter selects all diagnoses without a task, including
-normal/no-recovery-needed diagnoses. Detail queries additionally constrain the
+The `not_created` status filter selects only abnormal or unresolved diagnoses
+without a task; `not_needed` selects normal diagnoses without a task. Detail queries additionally constrain the
 unique diagnosis/task ID before association. The unknown-effect filter excludes
 tasks explicitly closed as no-recovery-needed, matching their display label.
 
@@ -40,3 +40,8 @@ therefore expands the already-scoped JSON history with a recursive CTE; SQLite
 uses json_each. A database recursion limit fails the read rather than silently
 truncating history or fabricating an outcome. No recursion configuration changes
 are introduced.
+
+Diagnosis detail links remain valid after a recovery task is created. The original
+diagnosis record ID resolves to the newest matching real task, if any; list rows
+continue to use their exact task IDs. The current Owner and target scope apply
+to both forms.
