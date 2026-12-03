@@ -443,9 +443,15 @@ class RemoteWorkspaceGroupLifecycleAdapter:
             raise RunStateError(
                 "workspace group lifecycle bounded list is outside the contract")
         matches = [row for row in items
-                   if isinstance(row, dict) and row.get("id") == group_id]
+                   if isinstance(row, dict)
+                   and (row.get("id") == group_id or row.get("group_id") == group_id)]
+        if not matches:
+            raise RunStateError(
+                "workspace group lifecycle bounded list does not contain the "
+                "exact newly created owned Group")
+        driver_key = "driver_bot" if "driver_bot" in matches[0] else "coordinator_bot"
         if (len(matches) != 1
-                or matches[0].get("driver_bot") != self.driver_id):
+                or matches[0].get(driver_key) != self.driver_id):
             raise RunStateError(
                 "workspace group lifecycle bounded list does not contain the "
                 "exact newly created owned Group")

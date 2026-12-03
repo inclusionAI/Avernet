@@ -83,7 +83,7 @@ def profile_value(*, gateway=False, mutate=None):
                 "api_face": "legacy", "auth": "case_owned_driver",
                 "response": "legacy-json", "traceparent": "disabled"},
             SESSION_CLI_BOT_GROUPS_OPERATION: {
-                "method": "GET", "path": "/bots/{driver_actor_id}/groups?limit=50&group_kind=all",
+                "method": "GET", "path": "/bots/{driver_actor_id}/bots/{driver_actor_id}/groups?limit=50&group_kind=all",
                 "api_face": "legacy", "auth": "case_owned_driver",
                 "response": "legacy-json", "traceparent": "disabled"},
             SESSION_CLI_GROUP_INVITE_CREATE_OPERATION: {

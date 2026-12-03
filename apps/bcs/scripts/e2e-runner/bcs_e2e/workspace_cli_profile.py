@@ -507,7 +507,7 @@ def validate_workspace_group_lifecycle_bindings(
         },
         WORKSPACE_GROUP_LIST_OPERATION: {
             "method": "GET",
-            "path": "/groups?limit=50&group_kind=all",
+            "path": "/bots/{driver_actor_id}/groups?limit=50&group_kind=all",
         },
         WORKSPACE_GROUP_MEMBER_ADD_OPERATION: {
             "method": "POST",

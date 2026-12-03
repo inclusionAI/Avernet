@@ -194,7 +194,7 @@ def fake_workspace_journals() -> dict:
         elif address["kind"] == "read":
             path = address["path_template"].replace("{primary}", bindings["primary"]).replace("{members}", bindings["members"])
             if path == "/groups?list-all":
-                path = "/groups?offset=0&limit=50&group_kind=all"
+                path = "/bots/{driver_actor_id}/groups?offset=0&limit=50&group_kind=all"
             entries = journals[address["journal"]].setdefault("reads", [])
             entry = next((item for item in entries
                           if item.get("path") == path

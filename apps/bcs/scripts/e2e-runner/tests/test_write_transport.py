@@ -218,7 +218,7 @@ class RouteResponseBudgetTests(unittest.TestCase):
 
     def legacy_list_profile(self, budget="unset"):
         binding = {
-            "method": "GET", "path": "/groups?limit=50&group_kind=all",
+            "method": "GET", "path": "/bots/{driver_actor_id}/groups?limit=50&group_kind=all",
             "api_face": "legacy", "auth": "case_owned_driver",
             "response": "legacy-json", "traceparent": "disabled"}
         if budget != "unset":
@@ -232,6 +232,10 @@ class RouteResponseBudgetTests(unittest.TestCase):
             "auth": {"kind": "human-cookie",
                      "header_env": {"Cookie": "BCS_E2E_COOKIE"}},
             "policy": {"timeout_seconds": 10, "max_response_bytes": 65536},
+            "actors": {
+                "driver": {"bot_id": "d-1"},
+                "member": {"bot_id": "m-1"},
+            },
             "route_bindings": {"workspace_group.list": binding},
         }
 

@@ -155,7 +155,7 @@ class LocalSessionSharingGuardTests(unittest.TestCase):
     def test_bot_groups_read_is_human_auth_not_pm_bot_auth(self):
         index = OPERATIONS.index('h4-bot-groups')
         case = self.make_admission_case(index)
-        path = '/bots/pm-owned/groups?limit=50&group_kind=all'
+        path = '/bots/pm-owned/bots/{driver_actor_id}/groups?limit=50&group_kind=all'
         case._admit_operation(operation='h4-bot-groups', method='GET', path=path,
             body=None, auth_role=None, expected_status=200,
             handles=(), transport='LEGACY_HTTP')

@@ -56,7 +56,7 @@ def lifecycle_bindings() -> dict:
             WORKSPACE_GROUP_PATCH_OPERATION, "PATCH", "/groups/{group_id}"),
         WORKSPACE_GROUP_LIST_OPERATION: route(
             WORKSPACE_GROUP_LIST_OPERATION, "GET",
-            "/groups?limit=50&group_kind=all"),
+            "/bots/{driver_actor_id}/groups?limit=50&group_kind=all"),
         WORKSPACE_GROUP_MEMBER_ADD_OPERATION: route(
             WORKSPACE_GROUP_MEMBER_ADD_OPERATION, "POST",
             "/groups/{group_id}/members"),

@@ -94,7 +94,7 @@ def profile_value(*, preprod=False, mutate=None):
                 "api_face": "legacy", "auth": "case_owned_driver",
                 "response": "legacy-json", "traceparent": "disabled"},
             WORKSPACE_GROUP_LIST_OPERATION: {
-                "method": "GET", "path": "/groups?limit=50&group_kind=all",
+                "method": "GET", "path": "/bots/{driver_actor_id}/groups?limit=50&group_kind=all",
                 "api_face": "legacy", "auth": "case_owned_driver",
                 "response": "legacy-json", "traceparent": "disabled"},
             WORKSPACE_GROUP_MEMBER_ADD_OPERATION: {
@@ -125,7 +125,7 @@ LEGACY_PATHS = {
     WORKSPACE_GROUP_CREATE_OPERATION: "/groups",
     WORKSPACE_GROUP_DETAIL_OPERATION: "/groups/{group_id}",
     WORKSPACE_GROUP_PATCH_OPERATION: "/groups/{group_id}",
-    WORKSPACE_GROUP_LIST_OPERATION: "/groups?limit=50&group_kind=all",
+    WORKSPACE_GROUP_LIST_OPERATION: "/bots/{driver_actor_id}/groups?limit=50&group_kind=all",
     WORKSPACE_GROUP_MEMBER_ADD_OPERATION: "/groups/{group_id}/members",
     WORKSPACE_GROUP_MEMBER_REMOVE_OPERATION:
         "/groups/{group_id}/members/{member_actor_id}",
