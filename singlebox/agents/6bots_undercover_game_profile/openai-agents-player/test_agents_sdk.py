@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 from agents import ModelBehaviorError, set_tracing_disabled
 import httpx2
-from openai import APIConnectionError, AsyncOpenAI
+from openai import APIConnectionError, AsyncOpenAI, InternalServerError
 from websockets.asyncio.server import serve
 
 from main import CheckFailed, Settings, check
@@ -109,6 +109,72 @@ class AgentsSDKTest(unittest.IsolatedAsyncioTestCase):
                 reply = await player(task, SESSION, lambda *_args, **_kw: None)
                 self.assertEqual(reply, "我怀疑2号说的「常常带去修车」。")
                 self.assertEqual(model.await_count, 2)
+
+    async def test_short_chat_speech_reserves_the_budget_for_visible_words(self):
+        for model, mode, expected in [("Spark-X2.5-4B", "auto", "none"), ("Spark-X2.5-4B", "provider", None),
+                                      ("fixture", "auto", None), ("fixture", "none", "none")]:
+            with self.subTest(model=model, mode=mode):
+                requests = []
+                def respond(request):
+                    body = json.loads(request.content)
+                    requests.append(body)
+                    text = "放在抽屉里，停电时会去找。" if len(requests) == 1 else "我投2号"
+                    cut = model == "Spark-X2.5-4B" and mode == "auto" and len(requests) == 1 and not body.get("reasoning_effort")
+                    return httpx2.Response(200, json={
+                        "id": "chat-speech", "object": "chat.completion", "created": 1, "model": model,
+                        "choices": [{"index": 0, "finish_reason": "length" if cut else "stop",
+                                     "message": {"role": "assistant", "content": "" if cut else text}}],
+                    })
+                http = httpx2.AsyncClient(transport=httpx2.MockTransport(respond))
+                async with AsyncOpenAI(api_key="fixture", base_url="http://127.0.0.1/v1", http_client=http) as client:
+                    player = AgentsPlayer(client, model, "chat-completions", speech_reasoning=mode)
+                    line = await player(parse_task(SPEECH), SESSION, lambda *_args, **_fields: None)
+                    self.assertEqual(line, "放在抽屉里，停电时会去找。")
+                    vote = parse_task(VOTE.replace("第 1 轮投票", "第 1 轮 PK 投票"))
+                    self.assertEqual(await player(vote, SESSION, lambda *_args, **_fields: None), "我投2号")
+                self.assertEqual([r.get("reasoning_effort") for r in requests], [expected, None])
+                self.assertEqual("这一句会直接给同桌看" in requests[0]["messages"][-1]["content"], model == "Spark-X2.5-4B")
+                self.assertNotIn("这一句会直接给同桌看", requests[1]["messages"][-1]["content"])
+                self.assertEqual(requests[0].get("max_tokens", requests[0].get("max_completion_tokens")), 512)
+
+    async def test_truncated_spark_vote_repairs_the_ballot_without_changing_the_first_draft(self):
+        set_tracing_disabled(True)
+        history = {"history": [{"round": 1, "speeches": [{"seat": 2, "text": "路边停电时会用到。"}]}]}
+        task = parse_task(VOTE.replace('{"round": 1}', json.dumps(history, ensure_ascii=False)))
+        for model, first, expected in [("Spark-X2.5-4B", "length", "none"),
+                                       ("Spark-X2.5-4B", "invalid", None),
+                                       ("other", "length", None)]:
+            with self.subTest(model=model, first=first):
+                modes = []
+                def respond(request):
+                    body = json.loads(request.content)
+                    modes.append(body.get("reasoning_effort"))
+                    finish = "length" if len(modes) == 1 and first == "length" else "stop"
+                    answer = '{"most_to_least":["E1"]}' if len(modes) == 2 else ("{}" if first == "invalid" else "")
+                    return httpx2.Response(200, json={
+                        "id": "chat-vote", "object": "chat.completion", "created": 1, "model": model,
+                        "choices": [{"index": 0, "finish_reason": finish, "message": {"role": "assistant", "content": answer}}],
+                    })
+                http = httpx2.AsyncClient(transport=httpx2.MockTransport(respond))
+                async with AsyncOpenAI(api_key="fixture", base_url="http://127.0.0.1/v1", http_client=http) as client:
+                    player = AgentsPlayer(client, model, "chat-completions")
+                    events = []
+                    ballot = await player(task, SESSION, lambda event, **fields: events.append(event))
+                self.assertEqual((ballot, modes), ("我投2号", [None, expected]))
+                self.assertEqual("vote_reasoning_retry" in events, expected == "none")
+                self.assertIn("vote_evidence", events)
+
+    async def test_leaked_speech_gets_an_actionable_correction_with_the_nodes_limit(self):
+        task = replace(parse_task(SPEECH), max_chars=12)
+        drafts = [SimpleNamespace(final_output_as=lambda _: "我的手电筒一直在。"),
+                  SimpleNamespace(final_output_as=lambda _: "晚归时我会带上。")]
+        async with AsyncOpenAI(api_key="fixture", base_url="http://127.0.0.1/v1") as client:
+            with patch.object(Runner, "run", side_effect=drafts) as run:
+                answer = await AgentsPlayer(client, "fixture")(task, SESSION, lambda *_args, **_kw: None)
+        correction = run.await_args_list[1].kwargs["input"].split("上一稿未通过规则检查")[-1]
+        self.assertEqual(answer, "晚归时我会带上。")
+        self.assertIn("避开牌词里的每一个字", correction)
+        self.assertIn("12 字", correction)
 
     async def test_speech_retries_only_a_token_limited_response_with_time_left(self):
         for reason, seconds, second, expected in (
@@ -234,6 +300,29 @@ class AgentsSDKTest(unittest.IsolatedAsyncioTestCase):
                 with self.assertRaises(APIConnectionError):
                     await player(pk, SESSION, record)
 
+    async def test_pk_transport_failure_with_complete_current_pk_speeches_returns_a_stable_legal_vote(self):
+        base = VOTE.replace("第 1 轮投票", "第 1 轮 PK 投票")
+        readings = [{"seat": 1, "text": "我会带去露营。"}, {"seat": 2, "text": "我在门边见过。"}]
+        def task_for(history):
+            return parse_task(base.replace('{"round": 1}', json.dumps({"round": 1, "history": history}, ensure_ascii=False)))
+        current = {"round": 1, "stage": "pk", "speeches": readings}
+        error = APIConnectionError(request=httpx2.Request("POST", "http://127.0.0.1:1/v1/responses"))
+        events = []
+        def record(name, **fields):
+            events.append((name, fields))
+        async with AsyncOpenAI(api_key="fixture", base_url="http://127.0.0.1/v1") as client:
+            player = AgentsPlayer(client, "fixture")
+            with patch.object(Runner, "run", side_effect=error):
+                recovered = await player(task_for([current]), SESSION, record)
+                reversed_order = dict(current, speeches=list(reversed(readings)))
+                self.assertEqual(await player(task_for([reversed_order]), SESSION, record), recovered)
+                self.assertIn(recovered, ("我投1号", "我投2号"))
+                self.assertEqual(events[-1][0], "fallback_pk_draw")
+                self.assertFalse(any(name == "vote_evidence" for name, fields in events))
+                for unusable in [dict(current, round=2), dict(current, speeches=readings[:1])]:
+                    with self.assertRaises(APIConnectionError):
+                        await player(task_for([unusable]), SESSION, record)
+
     async def test_setup_check_restores_identity_and_requires_a_legal_model_reply(self):
         frames = []
 
@@ -252,13 +341,27 @@ class AgentsSDKTest(unittest.IsolatedAsyncioTestCase):
             config = Settings(endpoint, "probe-bot", "fixture", "fixture", None, "fixture")
             async with AsyncOpenAI(api_key="fixture", base_url="http://127.0.0.1:1/v1") as client:
                 player = AgentsPlayer(client, "fixture")
-                valid = SimpleNamespace(final_output_as=lambda _type: '{"most_to_least":["E1"]}')
-                with patch.object(Runner, "run", return_value=valid):
+                speech = SimpleNamespace(final_output_as=lambda _type: "放在书包里，用久了会变短。")
+                vote = SimpleNamespace(final_output_as=lambda _type: '{"most_to_least":["E1"]}')
+                with patch.object(Runner, "run", side_effect=[speech, vote]) as calls:
                     await check(config, player)
-                with patch.object(Runner, "run", return_value=SimpleNamespace(final_output_as=lambda _type: "我弃权")):
-                    with self.assertRaisesRegex(CheckFailed, r"Responses check failed \(InvalidOutput\)"):
+                self.assertIn("speak_1", calls.await_args_list[0].kwargs["input"])
+                self.assertEqual(calls.await_count, 2)
+                leak = SimpleNamespace(final_output_as=lambda _type: "我拿铅笔写字。")
+                with patch.object(Runner, "run", return_value=leak):
+                    with self.assertRaisesRegex(CheckFailed, r"speech.*InvalidOutput"):
                         await check(config, player)
-        self.assertEqual(frames, ["bot.connect", "bot.connect"])
+                abstain = SimpleNamespace(final_output_as=lambda _type: "我弃权")
+                with patch.object(Runner, "run", side_effect=[speech, abstain, abstain]):
+                    with self.assertRaisesRegex(CheckFailed, r"PK vote.*InvalidOutput"):
+                        await check(config, player)
+                rejected = InternalServerError("private upstream text", response=httpx2.Response(
+                    503, request=httpx2.Request("POST", "http://127.0.0.1")), body={"code": "model_not_found"})
+                with patch.object(Runner, "run", side_effect=rejected):
+                    with self.assertRaisesRegex(CheckFailed, r"HTTP 503, model_not_found.*OPENAI_MODEL") as failure:
+                        await check(config, player)
+                self.assertNotIn("private upstream text", str(failure.exception))
+        self.assertEqual(frames, ["bot.connect"] * 4)
 
     async def test_pk_third_draft_requires_remaining_run_budget(self):
         task = parse_task(VOTE.replace("第 1 轮投票", "第 1 轮 PK 投票"))

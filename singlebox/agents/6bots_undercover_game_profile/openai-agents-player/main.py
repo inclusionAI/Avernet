@@ -11,12 +11,12 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from agents import set_tracing_disabled
-from openai import AsyncOpenAI
+from openai import APIStatusError, AsyncOpenAI
 from websockets.asyncio.client import connect
 from websockets.exceptions import ConnectionClosed, InvalidHandshake
 
 from bcn import BotConnection, HandshakeError, audit
-from player import AgentsPlayer, parse_task
+from player import AgentsPlayer, InvalidOutput, parse_task
 
 
 class CheckFailed(RuntimeError):
@@ -33,6 +33,7 @@ class Settings:
     model_key: str = field(repr=False)
     check_only: bool = False
     model_api: str = "responses"
+    speech_reasoning: str = "auto"
 
 
 def settings() -> Settings:
@@ -42,8 +43,15 @@ def settings() -> Settings:
     parser.add_argument("--model", default=os.environ.get("OPENAI_MODEL", "gpt-6-luna"))
     apis = ("responses", "chat-completions")
     parser.add_argument("--model-api", choices=apis, default=os.environ.get("OPENAI_MODEL_API", "responses"))
-    parser.add_argument("--check", action="store_true", help="Check BCN V3 and the selected model API, then exit")
+    parser.add_argument("--check", action="store_true", help="Check BCN V3, a short speech and a PK ballot, then exit")
+    modes = ("auto", "provider", "none")
+    parser.add_argument("--speech-reasoning", choices=modes, default=os.environ.get("OPENAI_SPEECH_REASONING", "auto"),
+                        help="Reasoning for short Chat Completions speeches only (auto tunes Spark-X2.5-4B)")
     args = parser.parse_args()
+    if args.speech_reasoning not in modes:
+        parser.error("OPENAI_SPEECH_REASONING must be auto, provider or none")
+    if args.speech_reasoning == "none" and args.model_api != "chat-completions":
+        parser.error("--speech-reasoning none requires chat-completions")
     if args.model_api not in apis:
         parser.error("OPENAI_MODEL_API must be responses or chat-completions")
     try:
@@ -62,7 +70,7 @@ def settings() -> Settings:
     if not model_key:
         parser.error("OPENAI_API_KEY is required")
     return Settings(url, bot_id, token, args.model, os.environ.get("OPENAI_BASE_URL"), model_key, args.check,
-                    args.model_api)
+                    args.model_api, args.speech_reasoning)
 
 
 async def check(config: Settings, player: AgentsPlayer) -> None:
@@ -73,23 +81,42 @@ async def check(config: Settings, player: AgentsPlayer) -> None:
     except (OSError, ConnectionClosed, InvalidHandshake, asyncio.TimeoutError, ValueError) as error:
         raise CheckFailed(f"BCN WebSocket check failed ({type(error).__name__})") from None
 
-    fixture = parse_task(
+    speech = parse_task(
+        '[State Machine Task]\nnode_id: speak_1\n\n[Input]\n{"round":1}\n\n[Instruction]\n'
+        '你是 1 号，词是【铅笔】。第 1 轮发言。输出一句话，不超过 25 字，描述你的词。'
+    )
+    vote = parse_task(
         '[State Machine Task]\nnode_id: vote_1\n\n[Input]\n'
         '{"round":1,"history":[{"round":1,"speeches":[{"seat":2,"text":"雨水落下时会洇开。"}]}]}'
         '\n\n[Instruction]\n第 1 轮 PK 投票。\n你是 1 号，词是【铅笔】。\n可以投：2号；不能投自己。'
     )
+    api_name = "Responses" if config.model_api == "responses" else "Chat Completions"
+    action = "speech"
+    # A small model may still be generating its first ballot after 45 seconds.
+    task_timeout = 120
     try:
-        await asyncio.wait_for(player(fixture, "setup-check", audit), timeout=45)
+        line = await asyncio.wait_for(player(speech, "setup-check", audit), timeout=task_timeout)
+        action = "PK vote"
+        ballot = await asyncio.wait_for(player(vote, "setup-check", audit), timeout=task_timeout)
+    except APIStatusError as error:
+        if error.code == "model_not_found":
+            raise CheckFailed(f"{api_name} {action} check failed (HTTP {error.status_code}, model_not_found). "
+                              "Set OPENAI_MODEL to a model available to this credential.") from None
+        raise CheckFailed(f"{api_name} {action} check failed (HTTP {error.status_code}, {type(error).__name__})") from None
+    except InvalidOutput as error:
+        rule = str(error)
+        reason = f", {rule}" if rule in {"speech_length", "speech_format", "speech_secret"} else ""
+        raise CheckFailed(f"{api_name} {action} check failed (InvalidOutput{reason})") from None
     except Exception as error:
-        api_name = "Responses" if config.model_api == "responses" else "Chat Completions"
-        raise CheckFailed(f"{api_name} check failed ({type(error).__name__})") from None
-    audit("check_passed", protocol_version=3, model=config.model, model_api=config.model_api)
+        raise CheckFailed(f"{api_name} {action} check failed ({type(error).__name__})") from None
+    audit("check_passed", protocol_version=3, model=config.model, model_api=config.model_api,
+          speech_chars=len(line), pk_vote=ballot)
 
 
 async def run(config: Settings) -> None:
     set_tracing_disabled(True)
     async with AsyncOpenAI(api_key=config.model_key, base_url=config.model_url, max_retries=1) as client:
-        player = AgentsPlayer(client, config.model, config.model_api)
+        player = AgentsPlayer(client, config.model, config.model_api, speech_reasoning=config.speech_reasoning)
         if config.check_only:
             await check(config, player)
             return
