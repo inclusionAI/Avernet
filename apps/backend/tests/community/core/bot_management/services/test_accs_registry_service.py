@@ -86,15 +86,21 @@ def test_unconfigured_list_team_bindings_returns_none():
 
 
 # ── ensure_team / join / move：路由、载荷、幂等头 ─────────────────────────
-def test_ensure_team_posts_coordinator_only_with_write_headers():
+def test_ensure_team_posts_coordinator_with_owner_member_and_write_headers():
     svc, client = _service()
     assert svc.ensure_team(
-        coordinator_ref="agent:arch-1", idempotency_key="ocb-ensure-arch-1-1999", revision=1999
+        coordinator_ref="agent:arch-1",
+        member_refs=["human:u001"],
+        idempotency_key="ocb-ensure-arch-1-1999", revision=1999,
     ) is True
     path, kwargs = client.post.call_args.args, client.post.call_args.kwargs
     assert path[0] == PATH_ENSURE
-    # team 的 human 成员是 accs 侧独立概念——OCB 不发 memberRefs
-    assert kwargs["json"] == {"coordinatorRef": "agent:arch-1"}
+    # 初始成员携带架构 Bot 的真实 owner 引用（仅 owner，非协作者集合）；
+    # accs 对已存在的队不补装初始成员，必须首次建队时就位
+    assert kwargs["json"] == {
+        "coordinatorRef": "agent:arch-1",
+        "memberRefs": ["human:u001"],
+    }
     assert kwargs["headers"]["Authorization"] == "Bearer s2s-token"
     assert kwargs["headers"]["Idempotency-Key"] == "ocb-ensure-arch-1-1999"
     assert kwargs["headers"]["Source-Revision"] == "1999"
@@ -185,19 +191,27 @@ def test_retire_principal_rejects_human_principals():
 
 
 # ── 对账读面 ──────────────────────────────────────────────────────────────
-def test_list_team_bindings_is_read_only_with_pagination_params():
+def test_list_team_bindings_returns_full_page_with_cursor():
     svc, client = _service()
     client.get.return_value = _response(
         text='{"items": [{"teamId": "t1"}], "nextCursor": "t1"}'
     )
-    items = svc.list_team_bindings(coordinator_ref="agent:arch-1", cursor="t0")
+    page = svc.list_team_bindings(coordinator_ref="agent:arch-1", cursor="t0")
     path, kwargs = client.get.call_args.args, client.get.call_args.kwargs
     assert path[0].startswith("/internal/v1/team-bindings?")
     assert "coordinatorRef=agent%3Aarch-1" in path[0]
     assert "cursor=t0" in path[0]
     assert "Idempotency-Key" not in kwargs["headers"]
     assert kwargs["headers"]["Authorization"] == "Bearer s2s-token"
-    assert items == [{"teamId": "t1"}]
+    # 整页返回：丢 nextCursor 对账就翻不了页
+    assert page == {"items": [{"teamId": "t1"}], "nextCursor": "t1"}
+
+
+def test_list_team_bindings_normalizes_missing_fields_on_last_page():
+    svc, client = _service()
+    client.get.return_value = _response(text='{"items": []}')
+    page = svc.list_team_bindings()
+    assert page == {"items": [], "nextCursor": None}
 
 
 def test_list_team_bindings_clamps_limit_into_contract_range():
@@ -241,6 +255,17 @@ def test_stale_change_maps_to_reconcile_later():
     assert exc.value.action == RECONCILE_LATER
 
 
+def test_source_team_missing_maps_to_reconcile_never_ensure_rebuild():
+    svc, client = _service()
+    client.post.return_value = _response(status=409, text='{"code":"SOURCE_TEAM_MISSING"}')
+    with pytest.raises(AccsRegistryError) as exc:
+        svc.move(from_ref="agent:a", to_ref="agent:b",
+                 members=[{"principalRef": "agent:c"}], idempotency_key="k", revision=1)
+    # 源队缺失是事实侧异常（未注册/已注销）：转对账核实，不补建也不原样重试
+    assert exc.value.action == RECONCILE_LATER
+    assert exc.value.action != RETRY_AFTER_ENSURE
+
+
 def test_transient_5xx_maps_to_retry_transient():
     svc, client = _service()
     client.post.return_value = _response(status=503, text="unavailable")
@@ -270,26 +295,37 @@ def test_build_group_fact_key_is_order_insensitive():
     )
 
 
-def test_revision_from_timestamp_parses_rows_and_falls_back():
+def test_revision_from_timestamp_parses_rows_and_refuses_unparseable():
     rev_dt = AccsBotRegistryService.revision_from_timestamp(
         datetime(2026, 12, 1, tzinfo=timezone.utc)
     )
     assert rev_dt == int(datetime(2026, 12, 1, tzinfo=timezone.utc).timestamp() * 1000)
     rev_iso = AccsBotRegistryService.revision_from_timestamp("2026-12-01T08:30:00Z")
     assert rev_iso > 1764000000000
-    rev_fallback = AccsBotRegistryService.revision_from_timestamp(None)
-    assert rev_fallback > rev_iso
+    # 墙钟降级会产生不可重算/可能后退的版本，宁可拒绝交对账
+    with pytest.raises(ValueError):
+        AccsBotRegistryService.revision_from_timestamp(None)
+    with pytest.raises(ValueError):
+        AccsBotRegistryService.revision_from_timestamp("不是时间")
 
 
 # ── BotService 挂载点行为 ────────────────────────────────────────────────
+DELETED_GMT = "2026-12-01T09:00:00Z"
+
+
 def _bot_service(accs: MagicMock | None = None) -> BotService:
     svc = BotService.__new__(BotService)
     svc._accs_registry = accs
     svc._template_service = MagicMock()
+    svc._repository = MagicMock()
+    # retire 挂载从软删后的行读删除时刻（软删会把 gmt_modified 打到当下）
+    svc._repository.get_by_id_including_soft_deleted.return_value = {
+        "bot_id": "x", "gmt_modified": DELETED_GMT,
+    }
     return svc
 
 
-def test_create_mount_ensures_architect_team_coordinator_only():
+def test_create_mount_ensures_architect_team_with_owner_member():
     accs = MagicMock()
     _bot_service(accs)._sync_bot_to_accs_registry(
         bot_id="arch-1",
@@ -301,14 +337,13 @@ def test_create_mount_ensures_architect_team_coordinator_only():
     )
     accs.ensure_team.assert_called_once_with(
         coordinator_ref="agent:arch-1",
+        member_refs=["human:u1"],
         idempotency_key=AccsBotRegistryService.build_idempotency_key(
             "ensure", "arch-1",
             AccsBotRegistryService.revision_from_timestamp("2026-12-01T00:00:00Z"),
         ),
         revision=AccsBotRegistryService.revision_from_timestamp("2026-12-01T00:00:00Z"),
     )
-    # 不发任何 human 成员（team human 成员 = accs 侧概念，≠ 协作者/owner）
-    assert "member_refs" not in accs.ensure_team.call_args.kwargs
 
 
 def test_create_mount_joins_application_bot_without_role():
@@ -342,23 +377,38 @@ def test_create_mount_skips_bots_outside_the_accs_directory():
     accs.join.assert_not_called()
 
 
-def test_delete_mount_retires_agent_principal_including_architect():
+def test_delete_mount_retires_with_post_soft_delete_row_revision():
     accs = MagicMock()
-    _bot_service(accs)._sync_bot_delete_to_accs(
-        "arch-1", "u1", fact_modified="2026-12-01T00:00:00Z"
-    )
-    _bot_service(accs)._sync_bot_delete_to_accs(
-        "app-1", "u1", fact_modified="2026-12-01T00:00:00Z"
-    )
+    svc = _bot_service(accs)
+    for bot_id in ("arch-1", "app-1"):
+        svc._sync_bot_delete_to_accs(bot_id, "u1")
     assert [
         c.kwargs["principal_ref"] for c in accs.retire_principal.call_args_list
     ] == ["agent:arch-1", "agent:app-1"]
+    # revision 必须来自软删后的行（删除时刻），而非删除前读到的旧值——
+    # 旧值可能早于 join/move 已送出的版本，retire 会被 accs 判 STALE_CHANGE
+    retirement = accs.retire_principal.call_args.kwargs
+    assert retirement["revision"] == AccsBotRegistryService.revision_from_timestamp(
+        DELETED_GMT
+    )
+
+
+def test_delete_mount_defers_when_deleted_row_time_unreadable():
+    accs = MagicMock()
+    svc = _bot_service(accs)
+    svc._repository.get_by_id_including_soft_deleted.return_value = {}
+    # 行缺 gmt_modified：宁可跳过（欠账转对账），不送不可重算的墙钟版本
+    svc._sync_bot_delete_to_accs("app-1", "u1")
+    accs.retire_principal.assert_not_called()
 
 
 def test_delete_mount_skips_default_bot_restart_semantics():
     accs = MagicMock()
     _bot_service(accs)._sync_bot_delete_to_accs("default", "u1")
     accs.retire_principal.assert_not_called()
+    # default 直接短路，连行都不读
+    svc = _bot_service(accs)
+    svc._repository.get_by_id_including_soft_deleted.assert_not_called()
 
 
 def test_mount_swallows_accs_failures_and_missing_client():
@@ -387,6 +437,7 @@ def test_reentry_mount_resolves_architect_from_persisted_template():
     svc._sync_bot_to_accs_registry(
         bot_id="app-1", owner_id="u1", ext={}, template_config=None,
         log_context="create_bot.reentry",
+        fact_modified="2026-12-01T00:00:00Z",
     )
     accs.join.assert_called_once()
     assert accs.join.call_args.kwargs["to_ref"] == "agent:arch-1"

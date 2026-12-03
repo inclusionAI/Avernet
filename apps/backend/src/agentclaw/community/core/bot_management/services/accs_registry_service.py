@@ -28,9 +28,8 @@ environment / source / name / ownerRef 一律不出网：
 from __future__ import annotations
 
 import hashlib
-import time
 from datetime import datetime
-from typing import Any, Dict, List, Mapping, Optional, Sequence
+from typing import Any, Dict, Mapping, Optional, Sequence
 from urllib.parse import quote, urlencode
 
 from agentclaw.community.plugin_api.http_client import (
@@ -74,8 +73,9 @@ class AccsRegistryError(Exception):
 
 
 def _parse_error_code(detail: str) -> Optional[str]:
-    for token in ("TARGET_TEAM_MISSING", "TEAM_ARCHIVED", "COORDINATOR_CONFLICT",
-                  "STALE_CHANGE", "IDEMPOTENCY_CONFLICT", "INVALID_SCHEMA"):
+    for token in ("TARGET_TEAM_MISSING", "SOURCE_TEAM_MISSING", "TEAM_ARCHIVED",
+                  "COORDINATOR_CONFLICT", "STALE_CHANGE", "IDEMPOTENCY_CONFLICT",
+                  "INVALID_SCHEMA"):
         if token in (detail or ""):
             return token
     return None
@@ -83,7 +83,11 @@ def _parse_error_code(detail: str) -> Optional[str]:
 
 def _action_for(code: Optional[str], status: Optional[int]) -> str:
     if code == "TARGET_TEAM_MISSING":
+        # 仅目标队缺失可补建后原 key 重试一次；源队缺失（SOURCE_TEAM_MISSING）
+        # 是事实侧异常（该队未注册/已被注销），补建目标或原样重试都无济于事。
         return RETRY_AFTER_ENSURE
+    if code == "SOURCE_TEAM_MISSING":
+        return RECONCILE_LATER
     if code in ("TEAM_ARCHIVED", "COORDINATOR_CONFLICT", "IDEMPOTENCY_CONFLICT"):
         # IDEMPOTENCY_CONFLICT：同 key 异内容重放被拒——严禁造新 key 绕过，
         # 必须停下让人工裁决键生成口径。
@@ -151,8 +155,10 @@ class AccsBotRegistryService:
         """触发行 ``gmt_modified`` → 正 u64（Unix 毫秒）。
 
         行时间是 DB 写入时间（单写库），同一提交事实重试时值稳定、事实
-        更新则自然前进——满足 accs 的来源序号可比性。解析不了时退化为进程
-        时间并打告警（仍满足正 u64，但重试会前移版本，accs 不会拒收）。
+        更新则自然前进——满足 accs 的来源序号可比性。**解析失败直接拒绝**
+        （抛 ValueError，由挂载点吞成欠账日志、转对账收敛）：降级进程墙钟
+        会产生跨进程不可重算、且可能后退的版本，accs 会据此误判
+        STALE_CHANGE，宁可本次不送、由对账补平。
         """
         if isinstance(value, datetime):
             return int(value.timestamp() * 1000)
@@ -163,11 +169,10 @@ class AccsBotRegistryService:
                 )
             except ValueError:
                 pass
-        logger.warning(
-            "[AccsRegistryService] unparseable gmt_modified %r, falling back to wall clock",
-            value,
+        raise ValueError(
+            f"unparseable gmt_modified: {value!r} — refuse to send a "
+            "non-rebuildable Source-Revision; defer to reconcile"
         )
-        return int(time.time() * 1000)
 
     # ── 内部 ────────────────────────────────────────────────────────────
 
@@ -231,9 +236,11 @@ class AccsBotRegistryService:
     ) -> bool:
         """建/取架构 Bot 的专属队（``teams:ensure``，200 → 契约由 accs 幂等保证）。
 
-        memberRefs 可为空且 OCB 通常不发：team 的 human 成员是 accs 侧独立
-        概念（≠ OCB 协作者），不由 OCB 事实驱动。active 绑定已存在时原样
-        返回 teamId、不重装成员、不复活退出者与 archived 队。
+        memberRefs 携带该架构 Bot 的**真实 owner 引用**（human:，仅 owner，
+        绝不是协作者集合）——必须在首次建队时就位：accs 对已存在的队不会
+        补装初始成员，后到无法回补；active 绑定已存在时原样返回 teamId、
+        不重装成员、不复活退出者与 archived 队。team 的其余 human 成员是
+        accs 侧独立概念，不由 OCB 驱动。
         """
         if not self._check_configured("ensure_team"):
             return False
@@ -350,11 +357,13 @@ class AccsBotRegistryService:
         coordinator_ref: Optional[str] = None,
         limit: int = 50,
         cursor: Optional[str] = None,
-    ) -> Optional[List[Dict[str, Any]]]:
+    ) -> Optional[Dict[str, Any]]:
         """对账读面（``GET /team-bindings``）；未配置返回 None。
 
-        仅返回本来源（service:ocb）受管绑定与成员，含 archived；空页不是
-        删除证据。items 与 nextCursor 语义见契约；调用方循环 nextCursor。
+        返回**整页** ``{"items": [...], "nextCursor": …}``（nextCursor缺省
+        None 即末页）——只回 items 会丢游标、对账翻不了页；调用方循环
+        nextCursor 至其缺省。仅返回本来源（service:ocb）受管绑定与成员，
+        含 archived；空页不是删除证据。
         """
         if not self._check_configured("list_team_bindings"):
             return None
@@ -373,5 +382,7 @@ class AccsBotRegistryService:
             response.raise_for_status()
         except (HttpClientStatusError, HttpClientTimeoutError, HttpClientRequestError) as e:
             self._raise("list_team_bindings", e)
-        data = response.json() if response.text else {}
-        return data.get("items") if isinstance(data, dict) else None
+        data = response.json() if isinstance(response.text, str) and response.text else {}
+        if not isinstance(data, dict):
+            return {"items": [], "nextCursor": None}
+        return {"items": data.get("items") or [], "nextCursor": data.get("nextCursor")}

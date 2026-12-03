@@ -54,7 +54,13 @@ def _architect_bot(bot_id: str = ARCH_ID, is_domain: bool = True) -> dict:
 
 
 def _coding_bot(bot_id: str = "c1", template_type: str = "applicationCoding") -> dict:
-    return {"bot_id": bot_id, "template_type": template_type, "owner_id": OPERATOR}
+    return {
+        "bot_id": bot_id,
+        "template_type": template_type,
+        "owner_id": OPERATOR,
+        # bot 行时间早于换绑时刻：move 的 revision = max(bot 行, 模板行) 取模板
+        "gmt_modified": "2026-11-01T00:00:00Z",
+    }
 
 
 def _template(bot_id: str = "c1", ext: dict | None = None) -> dict:
@@ -371,7 +377,11 @@ class TestRebindArchitectBotBatch:
             "c5": _template("c5", ext={"architect_bot_id": "old"}),
         }
         svc._template_service.get_template.side_effect = lambda bid: templates[bid]
-        updated = {"bot_id": "x", "ext": {"architect_bot_id": TARGET_ID}}
+        updated = {
+            "bot_id": "x",
+            "ext": {"architect_bot_id": TARGET_ID},
+            "gmt_modified": "2026-12-01T00:00:00Z",
+        }
 
         def _update(bid, ext, template_type=None):
             if bid == "c1":
@@ -383,7 +393,7 @@ class TestRebindArchitectBotBatch:
             raise AssertionError(f"unexpected update call for {bid}")
 
         svc._template_service.update_template.side_effect = _update
-        svc._accs_registry.rebind_bot.return_value = True
+        svc._accs_registry.change_memberships.return_value = True
 
         result = svc.rebind_architect_bot_batch(
             ["c1", "c2", "c3", "c4", "c5"], ARCH_ID, TARGET_ID, OPERATOR
@@ -491,12 +501,17 @@ class TestAccsRebindSync:
             True,
         ]
         self._rebind_with_related_bots(
-            svc, related_bots=[{"bot_id": "qc-1", "template_key": "k"}]
+            svc,
+            target_architect={
+                "bot_id": TARGET_ID, "bot_name": "T",
+                "owner_id": OPERATOR, "gmt_modified": "2026-12-01T00:00:00Z",
+            },
+            related_bots=[{"bot_id": "qc-1", "template_key": "k"}],
         )
-        # 兜底建队只发协调者（team human 成员是 accs 侧概念）
+        # 兜底建队与主建队同形：携带目标架构 Bot 的真实 owner 引用（仅 owner）
         ensure_kwargs = svc._accs_registry.ensure_team.call_args.kwargs
         assert ensure_kwargs["coordinator_ref"] == f"agent:{TARGET_ID}"
-        assert "member_refs" not in ensure_kwargs
+        assert ensure_kwargs["member_refs"] == [f"human:{OPERATOR}"]
         # 原键原 revision 重试一次：两次 memberships:change 入参完全一致
         first, second = svc._accs_registry.change_memberships.call_args_list
         assert first.kwargs == second.kwargs
