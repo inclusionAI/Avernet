@@ -5,6 +5,8 @@
 mod rig;
 
 use bcs_dist_model::HolderEpoch;
+use bcs_service_api::port::dist_runtime::DistRuntimeControlPort;
+use bcs_service_api::types::dist_runtime::DrainOutcome;
 use bcs_service_api::port::repo::distributed::ownership::{MembershipPort, RuntimeRole};
 use rig::*;
 use std::sync::{Arc, Mutex};
@@ -178,4 +180,56 @@ async fn an_unknown_start_names_the_agent_and_keeps_its_cause_when_left_unresolv
     has(&events.find("Connector dispatch started"), &["INFO", &did, "tid=", "agent=agent-analyst", "holder_epoch="]);
     has(&events.find("start outcome unknown"), &["WARN", &did, &format!("request_id={id}:start"), "code=timeout"]);
     has(&events.find("call unresolved"), &["WARN", &did, "code=start_outcome_unknown", "cause=timeout"]);
+}
+
+#[tokio::test]
+async fn a_drain_that_owns_no_partition_still_logs_each_step() {
+    let events = Events::default();
+    let _guard = tracing::subscriber::set_default(events.clone());
+    let mut rig = Rig::new().await;
+    let members = Arc::new(Members::default());
+    rig.membership = members.clone();
+    // A live peer owns the only partition, so this instance owns nothing.
+    rig.owners.set(0, &instance("conn-07"), 1);
+    members
+        .register(instance("conn-07"), RuntimeRole::Connector, "http://conn-07.example.test:8080".into(), Duration::from_secs(3))
+        .await
+        .unwrap();
+    let running = rig.start();
+    until("ready", || async { running.engine.snapshot().await.unwrap().ready }).await;
+    settle().await;
+    let outcome = running.engine.drain(Duration::from_secs(1)).await.unwrap();
+    assert_eq!(outcome, DrainOutcome::Drained);
+    events.print();
+
+    let node = "node=conn-03";
+    has(&events.find("Connector ready"), &["INFO", node, &format!("pool={}", rig.config.pool.0)]);
+    has(&events.find("owned partitions changed"), &["INFO", "owned=[]"]);
+    has(&events.find("Connector drain started"), &["INFO", node, "owned=[]", "active_calls=0", "silenced=false"]);
+    has(&events.find("no partition owned; nothing to hand over"), &["INFO"]);
+    has(&events.find("membership retired"), &["INFO", node]);
+    has(&events.find("Connector drain finished"), &["INFO", node, "outcome=Drained", "partitions_left=0", "calls_stopped=0"]);
+}
+
+#[tokio::test]
+async fn a_handoff_is_logged_on_both_sides_with_a_summary() {
+    let events = Events::default();
+    let _guard = tracing::subscriber::set_default(events.clone());
+    let mut rig = Rig::new().await;
+    rig.membership = Arc::new(Members::default());
+    let source = rig.start();
+    until("owns the partition", || async { rig.owners.owner(0) == Some(instance("conn-03")) }).await;
+    let target = rig.start_as("conn-07");
+    until("the peer is ready", || async { target.engine.snapshot().await.unwrap().ready }).await;
+    let outcome = source.engine.drain(Duration::from_secs(2)).await.unwrap();
+    assert_eq!(outcome, DrainOutcome::Drained);
+    events.print();
+
+    has(&events.find("Connector drain started"), &["INFO", "node=conn-03", "owned=[0]"]);
+    has(&events.find("partition handoff started"), &["INFO", "partitions=[0]", "peers=[\"conn-07\"]"]);
+    has(&events.find("offering partition to peer"), &["INFO", "partition=0", "target=conn-07", "attempt=1"]);
+    has(&events.find("partition handed over"), &["INFO", "partition=0", "target=conn-07"]);
+    has(&events.find("partition taken over by handoff"), &["INFO", "partition=0", "source=conn-03"]);
+    has(&events.find("partition handoff finished"), &["INFO", "offered=1", "handed_over=1", "left=0"]);
+    has(&events.find("Connector drain finished"), &["INFO", "outcome=Drained", "partitions_left=0"]);
 }
