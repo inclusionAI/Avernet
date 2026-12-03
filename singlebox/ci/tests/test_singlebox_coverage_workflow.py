@@ -47,6 +47,42 @@ printenv BCSFUSE_PROVIDER_MODE
     assert result.stdout.strip() == expected
 
 
+def test_bcsfuse_setup_initializes_env_path_on_fresh_runner(tmp_path):
+    app = tmp_path / "apps/bcsfuse"
+    app.mkdir(parents=True)
+    template = app / ".env.example"
+    template.write_text("export BCSFUSE_PROVIDER_MODE=dev\n", encoding="utf-8")
+    runtime = tmp_path / "singlebox/standalone/bcsfuse"
+    result = subprocess.run(
+        [
+            "bash", "-ec",
+            """
+check_directory_exists() { test -d "$1"; }
+check_uv_installed() { return 0; }
+uv() { test "$1" = sync; }
+log_info() { :; }
+log_warn() { :; }
+source "$1"
+# The launcher applies standalone paths after sourcing the service module.
+BCSFUSE_RUNTIME_DIR="$2"
+bcsfuse_setup
+""",
+            "test",
+            str(REPO_ROOT / "singlebox/modules/bcsfuse.sh"),
+            str(runtime),
+        ],
+        env={
+            "PATH": os.environ["PATH"],
+            "BCSFUSE_DIR": str(app),
+            "PYPI_INDEX_URL": "https://pypi.org/simple",
+        },
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 0, result.stderr
+    assert (runtime / "env/.env.local").read_text() == template.read_text()
+
+
 def test_workflow_triggers_bcs_and_runs_canonical_gate():
     workflow = WORKFLOW.read_text(encoding="utf-8")
     backend = BACKEND_WORKFLOW.read_text(encoding="utf-8")
