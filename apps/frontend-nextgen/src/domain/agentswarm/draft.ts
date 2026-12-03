@@ -44,7 +44,7 @@ export interface ComputeDraft {
  * a user who just wrote an agent should see that it will be saved, not have it
  * look identical to one picked from the library.
  */
-export type AgentRefOrigin = 'library' | 'new';
+export type AgentRefOrigin = 'library' | 'new' | 'bot';
 
 /** One roster entry: a stored definition (or one about to be stored) plus its alias. */
 export interface AgentRefDraft {
@@ -57,6 +57,21 @@ export interface AgentRefDraft {
   body: AgentDraft;
   /** Sent as `alias`; blank means "use the definition's own name". */
   alias: string;
+  /**
+   * For a `bot` entry: the Bot this agent is described by. The gateway exports
+   * that Bot at submit, so this is an addressing field, not a document — the
+   * roster never holds the exported YAML.
+   */
+  sourceBotId?: string;
+  /** For a `bot` entry: the Bot's owner. A bot_id is not unique on its own. */
+  sourceBotOwnerId?: string;
+  /**
+   * For a `bot` entry: the export taken at SELECTION time, in the picker. The
+   * submit re-exports on the backend, so this is a preview the roster renders —
+   * carrying it means the YAML panel needs no fetch of its own.
+   */
+  sourceDocument?: string;
+  sourceDocumentWarnings?: string[];
 }
 
 export interface DraftIssue {
@@ -119,6 +134,53 @@ export function validateDraft(draft: ComputeDraft): DraftIssue[] {
       });
       break;
     }
+  }
+
+  // A bot-sourced roster carries addressing, not a document: an entry with no
+  // Bot chosen cannot be submitted, and a mixed roster is refused by the
+  // gateway — so it is refused here, where the message can say why.
+  const botEntries = draft.refs.filter((ref) => ref.origin === 'bot');
+  if (botEntries.length > 0) {
+    if (botEntries.length !== draft.refs.length) {
+      issues.push({
+        field: 'agents',
+        message: '同一次运行不能混用以 Bot 为依据与定义为依据的 Agent',
+      });
+    }
+    const unresolved = botEntries.find(
+      (ref) => !(ref.sourceBotId || '').trim() || !(ref.sourceBotOwnerId || '').trim(),
+    );
+    if (unresolved) {
+      issues.push({
+        field: 'agents',
+        message: `${spawnName(unresolved) || '未命名 Agent'} 还没有选择来源 Bot`,
+      });
+    }
+    // Role is required for a bot-sourced agent: it is what the orchestrator
+    // reads to advertise and target this agent, and the Bot's own configuration
+    // says nothing about the role this run gives it. Empty, the model sees
+    // `name ()` and can only match by name.
+    const missingRole = botEntries.find((ref) => !(ref.body.role || '').trim());
+    if (missingRole) {
+      issues.push({
+        field: 'agents',
+        message: `${spawnName(missingRole) || '未命名 Agent'} 需要填写角色说明`,
+      });
+    }
+  }
+
+  // A library entry whose definition carries no role reaches the orchestrator
+  // the same way an empty one does: the model sees `name ()` and can only match
+  // by name. The field is optional when the definition is written, so the
+  // roster is where it is caught.
+  const missingLibraryRole = draft.refs.find(
+    (ref) => ref.origin === 'library' && !(ref.body.role || '').trim(),
+  );
+  if (missingLibraryRole) {
+    issues.push({
+      field: 'agents',
+      message: `${spawnName(missingLibraryRole) || '未命名 Agent'} 的定义缺少角色说明，请到「我的 Agent 库」补充后再引用`,
+    });
   }
 
   const aliases = draft.refs.map((ref) => spawnName(ref)).filter(Boolean);
@@ -194,6 +256,38 @@ export function toSubmitDTO(
     tenant,
     goal: draft.goal,
   };
+  const botRefs = draft.refs.filter((ref) => ref.origin === 'bot');
+  if (botRefs.length > 0) {
+    // The gateway admits exactly one roster form. A roster that mixes a Bot
+    // reference with a definition reference would be refused there, so it is
+    // refused here first — with a message about the roster rather than a 422.
+    if (botRefs.length !== draft.refs.length) {
+      throw new Error('同一次运行不能混用以 Bot 为依据与定义为依据的 Agent');
+    }
+    dto.bot_refs = botRefs.map((ref) => {
+      const botId = (ref.sourceBotId || '').trim();
+      const ownerId = (ref.sourceBotOwnerId || '').trim();
+      if (!botId || !ownerId) {
+        throw new Error(`${ref.alias.trim() || '未命名 Agent'} 还没有选择来源 Bot，无法提交`);
+      }
+      const entry: NonNullable<SubmitRunDTO['bot_refs']>[number] = {
+        bot_id: botId,
+        owner_id: ownerId,
+      };
+      const alias = ref.alias.trim();
+      if (alias) entry.alias = alias;
+      const role = (ref.body.role || '').trim();
+      if (role) entry.role = role;
+      const instructions = (ref.body.instructions || '').trim();
+      if (instructions) entry.instructions = instructions;
+      return entry;
+    });
+    const identityBot = (draft.identityBotId || '').trim();
+    if (identityBot) dto.identity_bot_id = identityBot;
+    const botOptions = normalizeOptions(draft.options);
+    if (botOptions) dto.options = botOptions;
+    return dto;
+  }
   dto.agent_refs = draft.refs.map((ref) => {
     const definitionId = ref.origin === 'new' ? resolvedIds[ref.key] : ref.definitionId;
     if (!definitionId) {
@@ -225,7 +319,7 @@ export interface DefinitionCollision {
  *
  * Typing the name of an existing agent almost always means "use that agent", so
  * this resolves it at input time rather than at submit — the roster then shows
- * 来自定义库 immediately and the collision path never has to run.
+ * 来自我的 Agent 库 immediately and the collision path never has to run.
  */
 
 /** What `autoReferenceByBodyName` needs from the library listing. */
@@ -434,6 +528,15 @@ export function createAgentRefDraft(partial: Partial<AgentRefDraft> = {}): Agent
     definitionId: partial.definitionId ?? '',
     body: partial.body ?? createAgentDraft(),
     alias: partial.alias ?? '',
+    // A bot-sourced entry addresses its Bot here. Carried through rather than
+    // dropped: this constructor is a whitelist, and omitting the pair silently
+    // produced an entry that looked selected but had no source to submit.
+    ...(partial.sourceBotId ? { sourceBotId: partial.sourceBotId } : {}),
+    ...(partial.sourceBotOwnerId ? { sourceBotOwnerId: partial.sourceBotOwnerId } : {}),
+    ...(partial.sourceDocument ? { sourceDocument: partial.sourceDocument } : {}),
+    ...(partial.sourceDocumentWarnings
+      ? { sourceDocumentWarnings: partial.sourceDocumentWarnings }
+      : {}),
   };
 }
 
@@ -446,6 +549,51 @@ export function createNewAgentRef(partial: Partial<AgentDraft> = {}): AgentRefDr
 }
 
 /** A roster entry picked from the stored library. */
+/**
+ * A roster entry sourced from an existing Bot.
+ *
+ * The Bot is addressed by id *and* owner: a bot_id is not globally unique, and
+ * the gateway's export resolves the row by the pair. Nothing is exported here —
+ * the document is produced at submit, so the roster holds no YAML and the pick
+ * stays cheap.
+ */
+export function createBotSourceRef(
+  bot: {
+    realBotId?: string;
+    botId: string;
+    displayName?: string;
+    description?: string;
+    ownerId?: string;
+    spaceKind?: 'personal' | 'team';
+  },
+  /** The export fetched when the Bot was selected — the picker owns the call,
+   * and the entry carries the result so nothing downstream re-fetches. */
+  exported?: { document: string; warnings: string[] },
+): AgentRefDraft {
+  const botId = (bot.realBotId || bot.botId || '').trim();
+  const name = (bot.displayName || botId).trim();
+  return createAgentRefDraft({
+    origin: 'bot',
+    // Role is required for a bot entry, so seed a usable default rather than
+    // handing the operator a form that is already invalid. It names where the
+    // configuration came from, which is also what the orchestrator reads.
+    // Role is required for a bot entry, so it is seeded from what the
+    // operator already wrote: the Bot's own description. A Bot without one
+    // falls back to its name alone — rather than opening on an invalid form.
+    body: createAgentDraft({
+      name,
+      role: (bot.description || '').trim() || name,
+      kind: 'bot',
+    }),
+    alias: name,
+    sourceBotId: botId,
+    sourceBotOwnerId: bot.ownerId,
+    ...(exported
+      ? { sourceDocument: exported.document, sourceDocumentWarnings: exported.warnings }
+      : {}),
+  });
+}
+
 export function createLibraryAgentRef(definition: {
   definition_id: string;
   name: string;
