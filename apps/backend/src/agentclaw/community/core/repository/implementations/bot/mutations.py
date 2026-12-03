@@ -155,6 +155,13 @@ class BotMutationRepositoryMixin:
             )
             for source in source_rows:
                 before = subject_of(source)
+                # Legacy NULL already belongs to this Owner's personal space.
+                if (
+                    before.space_id is None
+                    and target_space.space_type == "PERSONAL"
+                    and target_space.personal_owner_id == before.owner_id
+                ):
+                    continue
                 self._knowledge_effects.record(
                     db,
                     bot_pk=source.id,

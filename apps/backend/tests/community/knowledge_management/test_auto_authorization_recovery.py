@@ -122,3 +122,117 @@ def test_fill_reuses_candidate_primary_keys_without_display_rescan(system):
     ):
         fill(s, value)
     assert len(s.gateway.calls) == 45
+
+
+def test_personal_space_normalization_preserves_manual_revocation(system):
+    from agentclaw.community.core.spaces.repository.models import SpaceModel
+
+    s = system
+    with s.db.orm_session() as session:
+        row = session.get(SpaceModel, 1)
+        row.space_type, row.personal_owner_id = "PERSONAL", "owner"
+    enable(s)
+    create(s, space_id=None)
+    drain(s, transitions(s)[-1])
+    grant(s, "kb-a", granted=False)
+    before = transitions(s)
+    calls = len(s.gateway.calls)
+
+    updated = s.bots.update_space_by_owner(
+        bot_id="bot", owner_id="owner", space_id=1
+    )
+
+    assert updated["space_id"] == 1
+    assert transitions(s) == before
+    assert len(s.gateway.calls) == calls
+    assert not s.gateway.values[("kb-a", "bot", "owner")]["granted"]
+
+
+@pytest.mark.parametrize(
+    "failure_at,raw_write_error",
+    [("owner", False), ("states", False), ("set_grant", True)],
+)
+def test_deleted_library_does_not_block_other_entry_grants(
+    system, failure_at, raw_write_error
+):
+    from agentclaw.community.kernel.knowledge_management import KnowledgeManagementError
+
+    s = system
+    enable(s, kb="kb-deleted", op="deleted")
+    enable(s, kb="kb-healthy", op="healthy")
+    deleted, healthy = [
+        row["kb_id"] for row in s.repo.policies(1, cursor="", limit=20)["items"]
+    ]
+    original = getattr(s.gateway, failure_at)
+
+    def fail_deleted(**kwargs):
+        if kwargs["kb_id"] == deleted:
+            if raw_write_error:
+                from agentclaw.community.kernel.knowledge import KnowledgeError
+
+                raise KnowledgeError("KNOWLEDGE_REMOTE_REJECTED", 404)
+            raise KnowledgeManagementError("KNOWLEDGE_REMOTE_NOT_FOUND")
+        return original(**kwargs)
+
+    setattr(s.gateway, failure_at, fail_deleted)
+    create(s)
+    drain(s, transitions(s)[-1])
+    assert s.gateway.values[(healthy, "bot", "owner")]["granted"]
+    assert (deleted, "bot", "owner") not in s.gateway.values
+
+
+@pytest.mark.parametrize(
+    "error_code", ["KNOWLEDGE_REMOTE_ACCESS_DENIED", "KNOWLEDGE_REMOTE_CONFLICT"]
+)
+def test_entry_does_not_swallow_other_provider_errors(system, error_code):
+    from agentclaw.community.kernel.knowledge_management import KnowledgeManagementError
+
+    s = system
+    enable(s)
+    create(s)
+
+    def fail(**kwargs):
+        raise KnowledgeManagementError(error_code)
+
+    s.gateway.owner = fail
+    with pytest.raises(KnowledgeManagementError, match=error_code):
+        drain(s, transitions(s)[-1])
+
+
+
+def test_already_queued_personal_normalization_has_no_authorization_effect(system):
+    from dataclasses import replace
+    from agentclaw.community.core.spaces.repository.models import SpaceModel
+
+    s = system
+    with s.db.orm_session() as session:
+        row = session.get(SpaceModel, 1)
+        row.space_type, row.personal_owner_id = "PERSONAL", "owner"
+    enable(s)
+    create(s, space_id=None)
+    original = transitions(s)[-1]
+    grant(s, "kb-a", granted=False)
+    s.bots.update_space_by_owner(bot_id="bot", owner_id="owner", space_id=1)
+    change = replace(
+        original, before=original.after, after=replace(original.after, space_id=1)
+    )
+    calls = len(s.gateway.calls)
+    drain(s, change)
+    assert len(s.gateway.calls) == calls
+    assert not s.gateway.values[("kb-a", "bot", "owner")]["granted"]
+
+
+@pytest.mark.parametrize("status", [403, 409, 503])
+def test_entry_does_not_swallow_raw_provider_write_errors(system, status):
+    from agentclaw.community.kernel.knowledge import KnowledgeError
+
+    s = system
+    enable(s)
+    create(s)
+
+    def fail(**kwargs):
+        raise KnowledgeError("KNOWLEDGE_REMOTE_REJECTED", status)
+
+    s.gateway.set_grant = fail
+    with pytest.raises(KnowledgeError):
+        drain(s, transitions(s)[-1])
