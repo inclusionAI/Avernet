@@ -184,6 +184,11 @@ it.each([
   jest.mocked(recoveryApi.records).mockResolvedValue({
     items: [
       {
+        recordId: 'task:result-display',
+        diagnosisId: 'result-diagnosis',
+        conclusion: '外部服务异常',
+        diagnosedAtMs: 1,
+        overview: '',
         taskId: 'result-display',
         botId: 'test-bot',
         entityId: 'test-owner',
@@ -192,8 +197,8 @@ it.each([
         status,
         phase: 'assess',
         effect,
-        completionReason,
-        createdAt: 1,
+        completionReason: completionReason ?? null,
+        createdAtMs: 1,
       },
     ],
     page: 1,
