@@ -1,0 +1,191 @@
+import { generateKeyPairSync, randomUUID, sign, verify } from 'node:crypto';
+import { once } from 'node:events';
+import type { AddressInfo } from 'node:net';
+import Database from 'better-sqlite3';
+import express from 'express';
+import { afterEach, expect, it, vi } from 'vitest';
+import { runMigrations, SqliteDatabase } from '@avernet/clawweb-shared/server/db';
+import { FlowEventRepository } from '../../../repositories/event-repository.js';
+import { FlowRunRepository } from '../../../repositories/flow-run-repository.js';
+import { NodeExecutionRepository } from '../../../repositories/node-execution-repository.js';
+import { RECOVERY_LAUNCH_EVENT } from '../../../repositories/run-recovery-launch-evidence.js';
+import { createRunRecoveryActions, type RecoverySender } from '../../../services/run-recovery-action.js';
+import { createRunRecoveryBatchBindings } from '../../../services/run-recovery-batch/bindings.js';
+import { RunRecoveryBatchService } from '../../../services/run-recovery-batch/service.js';
+import { createInternalEventsRouter } from '../events.js';
+import { createInternalNodeExecutionsRouter } from '../node-executions.js';
+import { createInternalRunsRouter } from '../runs.js';
+
+const BOT = 'review-bot:owner';
+const WORKFLOW = 'monthly-review';
+const FLOW = 'original-flow';
+const NODE = 'content-analysis';
+const SESSION_ID = '3d71678a-c6e6-4992-9820-968fd3819e39';
+const session = (id: string) => `agent:main:session:${id}:user:owner`;
+const STARTED = 1_790_000_000;
+const COMPLETE = STARTED + 5;
+const KEY = generateKeyPairSync('ed25519');
+const UNUSED_FIXTURE_VALUE = randomUUID();
+const BODY = {
+  flow_id: FLOW, workflow_id: WORKFLOW, status: 'running', triggered_by: 'workflow', started_at: STARTED, node_count: 1,
+  origin_bot_id: BOT, origin_session_id: SESSION_ID, origin_session_key: session(SESSION_ID),
+  input_json: '{"message":"review input"}', params_json: '{}',
+  credentials_json: JSON.stringify({ BOT_ID: 'review-bot', OWNER_ID: 'owner', STAGE: 'verify', EXTRA_METADATA: UNUSED_FIXTURE_VALUE }),
+};
+const cleanups: Array<() => Promise<void>> = [];
+afterEach(async () => { for (const close of cleanups.splice(0).reverse()) await close(); });
+
+async function fixture(mode: 'record' | 'legacy' | 'public' = 'record') {
+  const db = new SqliteDatabase(new Database(':memory:'));
+  cleanups.push(() => db.close());
+  await runMigrations(db, 'sqlite');
+  if (mode !== 'public') await db.exec('ALTER TABLE flow_runs DROP COLUMN launch_origin_json');
+  const runs = new FlowRunRepository(db, mode === 'public' ? undefined : mode === 'record'
+    ? { captureLaunchOrigin: false, recordLaunchOriginEvent: true } : { captureLaunchOrigin: false });
+  const nodes = new NodeExecutionRepository(db);
+  const events = new FlowEventRepository(db);
+  const app = express();
+  app.use(express.json());
+  // Match the engine wire contract without depending on a host's composition.
+  app.use('/api/internal', (req, res, next) => {
+    const time = req.get('x-timestamp');
+    const signature = req.get('x-signature');
+    if (!time || !signature || !/^\d+$/.test(time) || Math.abs(Number(time) - Date.now()) > 300_000
+      || !verify(null, Buffer.from(`${time}.${JSON.stringify(req.body)}`), KEY.publicKey, Buffer.from(signature, 'base64'))) {
+      res.sendStatus(401); return;
+    }
+    next();
+  });
+  app.use('/api/internal/runs', createInternalRunsRouter(runs, nodes));
+  app.use('/api/internal/events', createInternalEventsRouter(events));
+  app.use('/api/internal/node-executions', createInternalNodeExecutionsRouter(nodes));
+  const server = app.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  cleanups.push(() => new Promise<void>(resolve => server.close(() => resolve())));
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/internal`;
+  async function request(method: 'POST' | 'PUT', path: string, input: unknown, signed = true) {
+    const body = JSON.stringify(input);
+    const time = String(Date.now());
+    return fetch(base + path, { method, body, headers: { 'content-type': 'application/json', ...(signed ? {
+      'x-timestamp': time, 'x-signature': sign(null, Buffer.from(`${time}.${body}`), KEY.privateKey).toString('base64'),
+    } : {}) } });
+  }
+  const sender = vi.fn<RecoverySender>(async input => ({ ok: true, messageId: input.messageId,
+    sessionId: input.sessionId ?? session(input.messageId) }));
+  const reader = mode === 'public' ? runs : new FlowRunRepository(db, { captureLaunchOrigin: false });
+  const actions = createRunRecoveryActions({ flowRunRepo: reader, nodeExecRepo: nodes,
+    supportsFencedRetry: (bot, stage) => bot === BOT && stage === 'verify', sendIntervention: sender });
+  const register = (patch = {}, signed = true) => request('POST', '/runs', { ...BODY, ...patch }, signed);
+  const complete = (flowId = FLOW, status = 'failed', at = COMPLETE) => request('PUT', `/runs/${flowId}/completion`,
+    { status, completed_at: at, retry_epoch: 0 });
+  const failedNode = () => request('POST', '/node-executions', { flow_id: FLOW, workflow_id: WORKFLOW,
+    node_id: NODE, status: 'failed', started_at: STARTED, completed_at: COMPLETE });
+  const evidence = () => db.query<{ event_id: string; data_json: string }>(
+    'SELECT event_id, data_json FROM flow_events WHERE event_type = ?', [RECOVERY_LAUNCH_EVENT]);
+  return { db, request, register, complete, failedNode, reader, runs, evidence, events, actions, sender };
+}
+
+const retry = { mode: 'retry', nodeId: NODE, expectedEpoch: 0, flowId: FLOW, requestId: 'manual-request' } as const;
+
+it('registers a normal signed engine run without a checkpoint and dispatches single retry to the full original session key', async () => {
+  const f = await fixture();
+  expect((await f.register({}, false)).status).toBe(401);
+  const registration = await f.register({ launch_origin_json: 'injected', recovery_launch_origin_digest: 'injected' });
+  expect(registration.status).toBe(201);
+  expect((await registration.json()).data).toMatchObject({ state_json: null });
+  const [event] = await f.evidence();
+  expect(JSON.parse(event.data_json)).toEqual({ digest: expect.stringMatching(/^[a-f0-9]{64}$/) });
+  expect(event.data_json).not.toContain(UNUSED_FIXTURE_VALUE);
+  expect(event.data_json).not.toMatch(/review-bot|agent:main|review input/);
+  expect(await f.events.findByFlowId(FLOW)).toEqual([]);
+  expect(await f.runs.findFullByFlowId(FLOW)).not.toHaveProperty('recovery_launch_origin_digest');
+  expect((await f.failedNode()).status).toBe(201);
+  expect((await f.complete()).status).toBe(200);
+  const prepared = await f.actions.prepare(retry);
+  expect(f.sender).not.toHaveBeenCalled();
+  expect(await f.actions.dispatch(prepared)).toMatchObject({ outcome: 'accepted' });
+  expect(f.sender).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ botId: BOT, sessionId: session(SESSION_ID),
+    retryTransientErrors: false, message: `/workflow retry --node ${NODE} --flowId ${FLOW} --recovery-epoch 0 --reason cortex-recovery:manual-request` }));
+});
+
+it('observes the actual new run registered without state_json after one manually confirmed rerun', async () => {
+  const f = await fixture();
+  expect((await f.register()).status).toBe(201);
+  expect((await f.complete()).status).toBe(200);
+  const { store, source } = createRunRecoveryBatchBindings(f.db, { launchOrigin: 'legacy-no-column' });
+  const now = (COMPLETE + 3) * 1000;
+  const batch = new RunRecoveryBatchService({ store, source, actions: f.actions, environment: 'fixture', enabled: true, now: () => now });
+  const preview = await batch.preview(WORKFLOW, 'owner', { mode: 'rerun', maxRounds: 1, intervalSeconds: 60,
+    from: new Date(STARTED * 1000).toISOString(), to: new Date(now).toISOString() });
+  await batch.tick();
+  expect(f.sender).not.toHaveBeenCalled();
+  await batch.activate(WORKFLOW, 'owner', preview.previewId);
+  await batch.tick();
+  expect(f.sender).toHaveBeenCalledTimes(1);
+  const [{ messageId, sessionId }] = f.sender.mock.calls[0];
+  expect(sessionId).toBeNull();
+  expect((await f.register({ flow_id: 'new-flow', started_at: now / 1000,
+    origin_session_id: messageId, origin_session_key: session(messageId) })).status).toBe(201);
+  expect((await f.complete('new-flow', 'succeeded', now / 1000)).status).toBe(200);
+  await batch.tick();
+  await batch.tick();
+  expect(await batch.get(WORKFLOW, preview.previewId)).toMatchObject({ status: 'completed', currentRound: 1,
+    items: [{ status: 'succeeded', flowId: FLOW, newFlowId: 'new-flow' }] });
+  expect(f.sender).toHaveBeenCalledTimes(1);
+});
+
+it.each(['legacy', 'record'] as const)('cannot create or change trusted launch evidence through ordinary writes (%s)', async mode => {
+  const f = await fixture(mode);
+  expect((await f.register()).status).toBe(201);
+  const before = await f.evidence();
+  const forgedKey = 'different-session';
+  expect(await f.runs.updateSessionInfo(FLOW, { originSessionId: forgedKey, originSessionKey: forgedKey })).toBe(true);
+  const response = await f.request('PUT', `/runs/${FLOW}/state`, { state_json: JSON.stringify({ workflowId: WORKFLOW,
+    originBotId: BOT, originSessionId: forgedKey, originSessionKey: forgedKey, recovery_launch_origin_digest: 'injected' }) });
+  expect(response.status).toBe(200);
+  const payload = { flow_id: FLOW, workflow_id: WORKFLOW, data_json: '{"digest":"forged"}' };
+  expect((await f.request('POST', '/events', { ...payload, event_id: 'generic', event_type: RECOVERY_LAUNCH_EVENT })).ok).toBe(false);
+  expect((await f.request('POST', '/events', { ...payload, event_id: 'CORTEX-LAUNCH-ORIGIN:V1:forged', event_type: 'node_progress' })).ok).toBe(false);
+  expect((await f.register({ origin_session_id: forgedKey, origin_session_key: forgedKey })).ok).toBe(false);
+  expect((await f.failedNode()).status).toBe(201);
+  expect((await f.complete()).status).toBe(200);
+  expect(await f.evidence()).toEqual(before);
+  await expect(f.actions.prepare(retry)).rejects.toMatchObject({ code: 'invalid_source' });
+  expect(f.sender).not.toHaveBeenCalled();
+});
+
+it('fails registration atomically if its event cannot be written', async () => {
+  const f = await fixture();
+  await f.db.exec(`CREATE TRIGGER reject_launch_record BEFORE INSERT ON flow_events
+    WHEN NEW.event_type = '${RECOVERY_LAUNCH_EVENT}' BEGIN SELECT RAISE(ABORT, 'event rejected'); END`);
+  expect((await f.register()).status).toBe(500);
+  expect(await f.runs.findFullByFlowId(FLOW)).toBeNull();
+  expect(await f.evidence()).toEqual([]);
+  await f.db.exec('DROP TRIGGER reject_launch_record');
+  expect((await f.register()).status).toBe(201);
+  expect(await f.evidence()).toHaveLength(1);
+});
+
+it('does not let an old event authorize a later incarnation of the same flow ID', async () => {
+  const f = await fixture();
+  expect((await f.register()).status).toBe(201);
+  const original = await f.reader.findFullByFlowIdStrict(FLOW);
+  expect(original?.recovery_launch_origin_digest).toMatch(/^[a-f0-9]{64}$/);
+  await f.db.exec('DELETE FROM flow_runs WHERE flow_id = ?', [FLOW]); // Simulate an orphaned event after retention.
+  const legacy = new FlowRunRepository(f.db, { captureLaunchOrigin: false });
+  expect(await legacy.insert({ flowId: FLOW, workflowId: WORKFLOW, status: 'running', startedAt: STARTED,
+    originBotId: BOT, originSessionId: SESSION_ID, originSessionKey: session(SESSION_ID) }, { engineLaunch: true })).toBe(true);
+  const replacement = await f.reader.findFullByFlowIdStrict(FLOW);
+  expect(replacement?.id).not.toBe(original?.id);
+  expect(replacement?.recovery_launch_origin_digest).toBeNull();
+  expect(await f.evidence()).toHaveLength(1);
+});
+
+it('leaves public registration on its v166 launch column', async () => {
+  const f = await fixture('public');
+  expect((await f.register()).status).toBe(201);
+  expect(await f.evidence()).toEqual([]);
+  const run = await f.reader.findFullByFlowIdStrict(FLOW);
+  expect(JSON.parse(run!.launch_origin_json!)).toEqual({ botId: BOT, sessionId: SESSION_ID, sessionKey: session(SESSION_ID) });
+  expect(run).not.toHaveProperty('recovery_launch_origin_digest');
+});

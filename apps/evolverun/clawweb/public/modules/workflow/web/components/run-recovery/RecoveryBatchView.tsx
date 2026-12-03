@@ -25,16 +25,18 @@ export function RecoveryCounts({ counts }: { counts: [label: string, count: numb
   </div>
 }
 
-export function RecoveryItems({ items, mode, preview = false }: { items: RecoveryItem[]; mode: RecoveryMode; preview?: boolean }) {
-  return <div role="region" tabIndex={0} aria-label={preview ? '预览运行清单' : '批次运行明细'}
+export function RecoveryItems({ items, mode, preview, rangePage = false }: {
+  items: RecoveryItem[]; mode: RecoveryMode; preview?: 'executable' | 'read-only'; rangePage?: boolean
+}) {
+  return <div role="region" tabIndex={0} aria-label={preview ? '预览运行清单' : rangePage ? '当前批次运行明细' : '批次运行明细'}
     className="max-h-52 overflow-auto rounded-lg border border-border focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring">
     <table className="w-full text-left text-xs [&_td]:px-3 [&_td]:py-2 [&_th]:px-3 [&_th]:py-2">
       <thead className="sticky top-0 bg-muted text-muted-foreground"><tr>
         <th scope="col">{preview ? 'Run ID' : '原 Run ID'}</th>
         {preview && <th scope="col" className="whitespace-nowrap">失败完成时间</th>}
         {(mode === 'retry' || !preview) && <th scope="col">{mode === 'retry' ? '失败节点' : '新 Run ID'}</th>}
-        {!preview && <th scope="col" className="whitespace-nowrap">最近轮次</th>}
-        <th scope="col" className="whitespace-nowrap">{preview ? '处理结果' : '当前结果'}</th>
+        {!preview && !rangePage && <th scope="col" className="whitespace-nowrap">最近轮次</th>}
+        <th scope="col" className="whitespace-nowrap">{preview === 'read-only' ? '诊断说明' : preview ? '处理结果' : '当前结果'}</th>
       </tr></thead>
       <tbody className="divide-y divide-border">{items.map(item => {
         const [label, tone] = itemStatus[item.status] ?? ['状态未知', 'warning']
@@ -44,57 +46,95 @@ export function RecoveryItems({ items, mode, preview = false }: { items: Recover
           {(mode === 'retry' || !preview) && <td className="break-all font-mono">{mode === 'rerun' && item.newFlowId
             ? <Link className="text-primary hover:underline" to={`/runs/${encodeURIComponent(item.newFlowId)}?from=workspace`}>{item.newFlowId}</Link>
             : item.nodeId ?? '—'}</td>}
-          {!preview && <td>{item.round > 0 ? item.round : '—'}</td>}
-          <td><Badge tone={tone} className="whitespace-nowrap">{label}</Badge>
-            {item.detail && <p className="mt-1 break-words text-muted-foreground [overflow-wrap:anywhere]">{item.detail}</p>}
-          </td>
+          {!preview && !rangePage && <td>{item.round > 0 ? item.round : '—'}</td>}
+          <td>{preview === 'read-only'
+            ? <p className="break-words text-muted-foreground [overflow-wrap:anywhere]">{item.detail || '—'}</p>
+            : <><Badge tone={tone} className="whitespace-nowrap">{label}</Badge>
+              {item.detail && <p className="mt-1 break-words text-muted-foreground [overflow-wrap:anywhere]">{item.detail}</p>}
+            </>}</td>
         </tr>
       })}</tbody>
     </table>
   </div>
 }
 
-export function RecoveryBatchView({ batch }: { batch: RecoveryBatch }) {
+type BatchRange = NonNullable<RecoveryBatch['range']>
+
+function RecoveryRangeProgress({ batch, range }: { batch: RecoveryBatch; range: BatchRange }) {
+  const { items, mode, status, stopRequested } = batch
+  const { page, hasMore, previous } = range
+  const count = (...states: RecoveryItemStatus[]) => items.filter(item => states.includes(item.status)).length
+  const scanned = previous.scanned + items.length
+  return <>
+    <section aria-label="整个范围的累计进度" className="space-y-2 rounded-lg border border-primary/20 bg-primary/5 p-3">
+      <h4 className="text-sm font-medium">整个所选范围（自动分批）</h4>
+      <p className="text-xs tabular-nums text-muted-foreground">当前第 {page} 批 · 本批发现 {items.length} 条 · 累计已扫描 {scanned} 条</p>
+      <p className="text-xs text-muted-foreground">{hasMore
+        ? stopRequested || status === 'stopped' ? '范围未扫描完，范围总数未知；下方统计仅包含已扫描的运行。'
+          : '范围总数未知：服务端会自动扫描后续批次，无需再次确认。'
+        : `范围扫描已结束，共扫描 ${scanned} 条运行。${status === 'running' ? '已发现项的结果仍在核对。' : ''}`}</p>
+      <RecoveryCounts counts={[
+        ['已恢复', previous.succeeded + count('succeeded'), 'success'], ['仍失败', previous.failed + count('failed'), 'error'],
+        ['待人工确认', previous.unknown + count('unknown'), 'warning'], ['跳过', previous.skipped + count('skipped')],
+        ['当前批次处理中 / 待发送', count('ready', 'queued', 'dispatching', 'awaiting')], ['当前批次已停止', count('stopped')],
+      ]} />
+    </section>
+    {items.length ? <RecoveryItems mode={mode} items={items} rangePage />
+      : <p className="text-xs text-muted-foreground">当前批次没有运行明细。</p>}
+  </>
+}
+
+export function RecoveryBatchView({ batch, singleRoundOnly = false, range }: {
+  batch: RecoveryBatch; singleRoundOnly?: boolean; range?: BatchRange
+}) {
   const { items, mode, currentRound, maxRounds, nextRoundAt, stopRequested, status } = batch
   const running = status === 'running'
   const counts = (states: RecoveryItemStatus[]) => items.filter(item => states.includes(item.status)).length
   const activeCount = counts(['ready', 'queued', 'dispatching', 'awaiting'])
   const sending = counts(['queued', 'dispatching']) > 0
-  const waiting = running && !stopRequested && nextRoundAt !== null
-  const batchLabel = status === 'stopped' ? '批次已停止' : status === 'completed' ? '批次已结束'
-    : stopRequested ? '已请求停止后续轮次' : waiting ? '等待下一轮' : '批次运行中'
+  const waiting = !range && running && !stopRequested && nextRoundAt !== null
+  const batchLabel = range
+    ? status === 'stopped' ? '范围执行已停止' : status === 'completed' ? '范围执行已结束'
+      : stopRequested ? '已请求停止后续发送' : '范围执行中'
+    : status === 'stopped' ? '批次已停止' : status === 'completed' ? '批次已结束'
+      : stopRequested ? (singleRoundOnly ? '已请求停止未发送请求' : '已请求停止后续轮次')
+      : waiting ? '等待下一轮' : '批次运行中'
   return <div className="space-y-3">
     <div className="flex flex-wrap items-start justify-between gap-2">
       <div className="min-w-0">
-        <h3 className="text-base font-semibold">{recoveryModeName[mode]} · 批次详情</h3>
+        <h3 className="text-base font-semibold">{recoveryModeName[mode]} · {range ? running ? '范围执行进度' : '范围执行结果' : '批次详情'}</h3>
         <p className="break-all text-xs text-muted-foreground">
           <code>{batch.batchId}</code> · {formatRecoveryTime(batch.from)} 至 {formatRecoveryTime(batch.to)}（{recoveryTimeZone}）
         </p>
       </div>
       <Badge tone={running ? 'primary' : 'neutral'}>{batchLabel}</Badge>
     </div>
-    <div className="space-y-1">
-      <p className="text-xs text-muted-foreground">当前轮次 {currentRound} / {maxRounds} · 间隔 {batch.intervalSeconds / 60} 分钟</p>
-      <progress aria-label="已结束轮次" className="h-2 w-full appearance-none overflow-hidden rounded-full bg-muted [&::-moz-progress-bar]:bg-primary [&::-webkit-progress-bar]:bg-muted [&::-webkit-progress-value]:bg-primary" max={maxRounds}
-        value={Math.max(0, running && !waiting ? currentRound - 1 : currentRound)} />
-    </div>
-    {waiting && <p className="text-xs text-primary">下轮预计：{formatRecoveryTime(nextRoundAt)}（{recoveryTimeZone}）</p>}
-    <RecoveryCounts counts={[
-      ['已恢复', counts(['succeeded']), 'success'], ['处理中 / 待发送', activeCount],
-      ['仍失败', counts(['failed']), 'error'], ['待人工确认', counts(['unknown']), 'warning'],
-      ['跳过', counts(['skipped'])], ['已停止', counts(['stopped'])],
-    ]} />
-    <div className="grid gap-2 sm:grid-cols-3" aria-label="轮次进度">
-      {Array.from({ length: maxRounds }, (_, index) => {
-        const round = index + 1
-        const active = running && !waiting && round === currentRound
-        return <div key={round} className={`flex items-center justify-between gap-2 rounded-md border p-2 text-xs ${active ? 'border-primary/30 bg-primary/5' : 'border-border'}`}>
-          <span>第 {round} 轮</span>
-          <Badge tone={active ? 'primary' : 'neutral'}>{active ? (sending ? '发送中' : '核对结果中') : round <= currentRound ? '已结束' : running ? '未开始' : '未执行'}</Badge>
-        </div>
-      })}
-    </div>
-    <RecoveryItems mode={mode} items={items} />
-    <p className="text-xs text-muted-foreground">Bot 消息回执不等于恢复成功；以运行最终状态为准。停止会阻止尚未发送的请求；已发送的请求不会取消，仍会核对结果。</p>
+    {range ? <RecoveryRangeProgress batch={batch} range={range} /> : <>
+      <div className="space-y-1">
+        <p className="text-xs text-muted-foreground">当前轮次 {currentRound} / {maxRounds}{!singleRoundOnly && ` · 间隔 ${batch.intervalSeconds / 60} 分钟`}</p>
+        <progress aria-label="已结束轮次" className="h-2 w-full appearance-none overflow-hidden rounded-full bg-muted [&::-moz-progress-bar]:bg-primary [&::-webkit-progress-bar]:bg-muted [&::-webkit-progress-value]:bg-primary" max={maxRounds}
+          value={Math.max(0, running && !waiting ? currentRound - 1 : currentRound)} />
+      </div>
+      {waiting && <p className="text-xs text-primary">下轮预计：{formatRecoveryTime(nextRoundAt)}（{recoveryTimeZone}）</p>}
+      <RecoveryCounts counts={[
+        ['已恢复', counts(['succeeded']), 'success'], ['处理中 / 待发送', activeCount],
+        ['仍失败', counts(['failed']), 'error'], ['待人工确认', counts(['unknown']), 'warning'],
+        ['跳过', counts(['skipped'])], ['已停止', counts(['stopped'])],
+      ]} />
+      <div className="grid gap-2 sm:grid-cols-3" aria-label="轮次进度">
+        {Array.from({ length: maxRounds }, (_, index) => {
+          const round = index + 1
+          const active = running && !waiting && round === currentRound
+          return <div key={round} className={`flex items-center justify-between gap-2 rounded-md border p-2 text-xs ${active ? 'border-primary/30 bg-primary/5' : 'border-border'}`}>
+            <span>第 {round} 轮</span>
+            <Badge tone={active ? 'primary' : 'neutral'}>{active ? (sending ? '发送中' : '核对结果中') : round <= currentRound ? '已结束' : running ? '未开始' : '未执行'}</Badge>
+          </div>
+        })}
+      </div>
+      <RecoveryItems mode={mode} items={items} />
+    </>}
+    <p className="text-xs text-muted-foreground">Bot 消息回执不等于恢复成功；以运行最终状态为准。{range
+      ? '停止会阻止当前批次尚未发送的请求及后续批次的发送；已发送的请求不会取消，仍会核对结果。'
+      : '停止会阻止尚未发送的请求；已发送的请求不会取消，仍会核对结果。'}</p>
   </div>
 }

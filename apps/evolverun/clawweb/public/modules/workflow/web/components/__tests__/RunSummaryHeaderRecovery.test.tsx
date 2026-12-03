@@ -34,6 +34,7 @@ function setup(nodes: NodeExecution[], props: Partial<Parameters<typeof RunSumma
 }
 
 const retryAction = () => screen.getByRole('button', { name: '重试失败节点' })
+const rerunAction = () => screen.getByRole('button', { name: '🔄 重跑' })
 const submit = () => screen.getByRole('button', { name: '确认重试' })
 
 describe('RunSummaryHeader recovery actions', () => {
@@ -51,6 +52,7 @@ describe('RunSummaryHeader recovery actions', () => {
     const confirmation = submit()
     act(() => { fireEvent.click(confirmation); fireEvent.click(confirmation) })
     expect(await screen.findByRole('button', { name: '发送重试请求中…' })).toBeDisabled()
+    expect(retryAction()).toHaveAccessibleDescription('正在发送恢复请求，请等待发送结果。')
     expect(screen.getByTitle('重跑：重新发送原始命令到 Bot')).toBeDisabled()
     // A complete legacy detail without retry_epoch uses generation zero.
     expect(network).toHaveBeenCalledExactlyOnceWith('/api/runs/flow%2F1/retry', expect.objectContaining({
@@ -88,11 +90,65 @@ describe('RunSummaryHeader recovery actions', () => {
   })
 
   it.each([
-    { status: 'succeeded' as const, readOnly: false },
-    { status: 'failed' as const, readOnly: true },
-  ])('does not show retry for $status in readOnly=$readOnly', ({ status, readOnly }) => {
-    setup([node('review')], { run: { ...run, status }, readOnly })
+    { description: 'only superseded failed attempts', source: run, nodes: [
+      node('fixed', 3, 'failed', '2026-12-02T06:00:00Z'), node('fixed', 1, 'succeeded', '2026-12-02T07:00:00Z'),
+    ], reason: '没有可重试的失败节点。' },
+    { description: 'a non-terminal run with a failed node', source: { ...run, status: 'running' as const },
+      nodes: [node('review')], reason: '仅失败的运行可重试节点。' },
+    { description: 'a succeeded run', source: { ...run, status: 'succeeded' as const },
+      nodes: [], reason: '仅失败的运行可重试节点。' },
+    { description: 'a missing origin Bot', source: { ...run, origin_bot_id: null },
+      nodes: [node('review')], reason: '运行记录缺少发起 Bot。' },
+  ])('shows a disabled retry with a visible reason for $description', async ({ source, nodes, reason }) => {
+    const { user } = setup(nodes, { run: source })
+    expect(retryAction()).toBeDisabled()
+    expect(retryAction()).toHaveAccessibleDescription(expect.stringContaining(reason))
+    expect(screen.getByText(`重试失败节点：${reason}`)).toBeVisible()
+    await user.click(retryAction())
+    expect(screen.queryByRole('form', { name: '重试失败节点' })).not.toBeInTheDocument()
+    expect(network).not.toHaveBeenCalled()
+  })
+
+  it('hides recovery actions in read-only detail even for an otherwise eligible run', () => {
+    setup([node('review')], { readOnly: true })
+    expect(screen.queryByRole('group', { name: '运行操作' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '重试失败节点' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '🔄 重跑' })).not.toBeInTheDocument()
+  })
+
+  it('keeps rerun and retry adjacent and blocks both when the environment disables recovery', async () => {
+    const reason = '当前环境不支持重跑或重试失败节点。'
+    const { user, update } = setup([node('review')], { recoveryExecutionEnabled: false })
+    expect(rerunAction().nextElementSibling).toBe(retryAction())
+    for (const action of [rerunAction(), retryAction()]) {
+      expect(action).toBeDisabled()
+      expect(action).toHaveAccessibleDescription(reason)
+      await user.click(action)
+    }
+    expect(screen.getByText(reason)).toBeVisible()
+    expect(screen.getByRole('button', { name: '🗑 删除' })).toBeEnabled()
+    expect(screen.queryByRole('form', { name: '重试失败节点' })).not.toBeInTheDocument()
+    expect(network).not.toHaveBeenCalled()
+
+    update({ nodes: [] })
+    expect(retryAction()).toHaveAccessibleDescription('重试失败节点：没有可重试的失败节点。')
+    expect(rerunAction()).toHaveAccessibleDescription(`重跑：${reason}`)
+  })
+
+  it('discards an open confirmation if the environment disables recovery', async () => {
+    const { user, update } = setup([node('review')])
+    await user.click(retryAction())
+    const form = screen.getByRole('form', { name: '重试失败节点' })
+    update({ recoveryExecutionEnabled: false })
+    expect(form).not.toBeInTheDocument()
+    expect(retryAction()).toHaveAttribute('aria-expanded', 'false')
+    fireEvent.submit(form)
+    expect(network).not.toHaveBeenCalled()
+
+    update({ recoveryExecutionEnabled: true })
+    expect(retryAction()).toBeEnabled()
+    expect(form).not.toBeInTheDocument()
+    expect(screen.queryByRole('form', { name: '重试失败节点' })).not.toBeInTheDocument()
   })
 
   it('shows rerun as sent, never uses a legacy message ID as a Run ID', async () => {
@@ -145,6 +201,7 @@ describe('RunSummaryHeader recovery actions', () => {
   it.each([null, -1, 1.5, Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER + 1, '3'])('does not treat an invalid epoch (%s) as legacy zero', async epoch => {
     const { user } = setup([node('review')], { run: { ...run, retry_epoch: epoch as number | null } })
     expect(retryAction()).toBeDisabled()
+    expect(retryAction()).toHaveAccessibleDescription('重试失败节点：无法确认 Run 的重试代次，请刷新运行详情。')
     await user.click(retryAction())
     expect(screen.queryByRole('button', { name: '确认重试' })).not.toBeInTheDocument()
     expect(network).not.toHaveBeenCalled()

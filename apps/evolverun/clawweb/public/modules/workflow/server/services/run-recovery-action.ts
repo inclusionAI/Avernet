@@ -30,7 +30,7 @@ export type RunRecoveryDispatchResult =
   | { outcome: "failed"; code: "dispatch_rejected" }
   | { outcome: "uncertain"; code: "dispatch_uncertain" };
 
-type RecoverySender = (input: {
+export type RecoverySender = (input: {
   botId: string;
   lifecycleStage?: PreparedRunRecovery["lifecycleStage"];
   sessionId: string | null;
@@ -38,21 +38,29 @@ type RecoverySender = (input: {
   message: string;
   retryTransientErrors: false;
   requireExplicitAcknowledgement: true;
+  /** Recheck the durable claim after asynchronous transport preparation and immediately before POST. */
+  authorizeSend?: () => Promise<boolean>;
 }) => Promise<{ ok: boolean; messageId?: string; sessionId?: string; failureKind?: "rejected" | "uncertain" }>;
 
-export interface RunRecoveryDependencies {
+export type RunRecoveryDependencies = {
   flowRunRepo: Pick<FlowRunRepository, "findFullByFlowIdStrict"> | null;
   nodeExecRepo: Pick<NodeExecutionRepository, "findExecutionRecordsByFlowIdStrict"> | null;
   facadeRepo?: Pick<FacadeBindingRepository, "findByWorkflowId"> | null;
-  sendIntervention: RecoverySender;
-  /** Host attestation for the specific Bot/stage; unknown and legacy Bots never receive recovery retries. */
-  supportsFencedRetry?: (botId: string, stage: RecoveryLifecycleStage | undefined) => boolean;
-}
+} & (
+  | { sendIntervention: RecoverySender; resolveSender?: never;
+      supportsFencedRetry?: (botId: string, stage: RecoveryLifecycleStage | undefined) => boolean }
+  | {
+    sendIntervention?: never;
+    supportsFencedRetry?: never;
+    /** Verify the host transport and fenced retry support for the exact target before returning a sender. */
+    resolveSender: (run: FlowRunRow, prepared: PreparedRunRecovery) => Promise<RecoverySender>;
+  }
+);
 
 export interface RunRecoveryActions {
   getSource(flowId: string): Promise<RunRecoverySource>;
   prepare(input: RunRecoveryInput, expectedScope?: RunOriginScope): Promise<PreparedRunRecovery>;
-  dispatch(prepared: PreparedRunRecovery): Promise<RunRecoveryDispatchResult>;
+  dispatch(prepared: PreparedRunRecovery, authorizeSend?: () => Promise<boolean>): Promise<RunRecoveryDispatchResult>;
 }
 
 const REQUEST_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/;
@@ -88,7 +96,7 @@ async function requireRetryNode(deps: RunRecoveryDependencies, run: FlowRunRow, 
 /** Prepare holds an in-process capability only. Queue consumers must durably
  * fence a dispatch before calling it, and must not reschedule uncertain sends. */
 export function createRunRecoveryActions(deps: RunRecoveryDependencies): RunRecoveryActions {
-  const preparedMessages = new WeakMap<PreparedRunRecovery, { message: string; delivery?: Promise<RunRecoveryDispatchResult> }>();
+  const preparedMessages = new WeakMap<PreparedRunRecovery, { message: string; send: RecoverySender; delivery?: Promise<RunRecoveryDispatchResult> }>();
   async function load(flowId: string): Promise<FlowRunRow> {
     if (typeof flowId !== "string" || !RECOVERY_SAFE_ID.test(flowId)) throw new RunRecoveryError("bad_request");
     if (!deps.flowRunRepo) throw new RunRecoveryError("unavailable");
@@ -122,7 +130,7 @@ export function createRunRecoveryActions(deps: RunRecoveryDependencies): RunReco
           throw new RunRecoveryError("not_eligible");
         }
         await requireRetryNode(deps, run, input.nodeId, snapshots);
-        if (deps.supportsFencedRetry?.(botId, lifecycleStage) !== true) throw new RunRecoveryError("retry_protocol_unavailable");
+        if (!deps.resolveSender && deps.supportsFencedRetry?.(botId, lifecycleStage) !== true) throw new RunRecoveryError("retry_protocol_unavailable");
         prepared = Object.freeze({ ...base, mode: "retry", nodeId: input.nodeId, sessionId });
         message = `/workflow retry --node ${prepared.nodeId} --flowId ${prepared.flowId} --recovery-epoch ${epoch} --reason cortex-recovery:${prepared.requestId}`;
       } else if (input.mode === "rerun" && input.nodeId === undefined) {
@@ -140,19 +148,21 @@ export function createRunRecoveryActions(deps: RunRecoveryDependencies): RunReco
       } else {
         throw new RunRecoveryError("bad_request");
       }
-      preparedMessages.set(prepared, { message });
+      const send = deps.resolveSender ? await deps.resolveSender(run, prepared) : deps.sendIntervention;
+      preparedMessages.set(prepared, { message, send });
       return prepared;
     },
-    async dispatch(prepared) {
+    async dispatch(prepared, authorizeSend) {
       const entry = preparedMessages.get(prepared);
       if (!entry) throw new RunRecoveryError("bad_request");
       const uncertain = { outcome: "uncertain", code: "dispatch_uncertain" } as const;
       entry.delivery ??= (async (): Promise<RunRecoveryDispatchResult> => {
         try {
-          const receipt = await deps.sendIntervention({
+          const receipt = await entry.send({
             botId: prepared.botId, lifecycleStage: prepared.lifecycleStage, sessionId: prepared.sessionId,
             messageId: prepared.requestId, message: entry.message,
             retryTransientErrors: false, requireExplicitAcknowledgement: true,
+            ...(authorizeSend && { authorizeSend }),
           });
           if (receipt.ok === false && receipt.failureKind === "rejected") return { outcome: "failed", code: "dispatch_rejected" };
           if (receipt.ok !== true || receipt.messageId !== prepared.requestId || !usableRecoverySessionId(receipt.sessionId)) return uncertain;

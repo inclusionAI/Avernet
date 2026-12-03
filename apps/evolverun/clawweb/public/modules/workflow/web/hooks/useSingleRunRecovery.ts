@@ -55,10 +55,11 @@ function feedback(outcome: Outcome | null) {
     case 'unauthorized':
     case 'forbidden': return `没有权限${label}此运行。`
     case 'dispatch_rejected': return `Bot 拒绝了${label}请求。`
-    case 'retry_protocol_unavailable': return '原 Bot 不支持此重试协议，未发送重试请求。请升级 Bot 后再试。'
+    case 'retry_protocol_unavailable': return '原 Bot 不支持此重试协议，未发送重试请求。请确认 Bot 版本及重试配置。'
     case 'invalid_source': return outcome.mode === 'rerun' ? '缺少可安全重放的启动信息，无法重跑。' : '缺少可安全重试的原始运行信息。'
     case 'not_eligible':
     case 'not_found': return `此运行或节点已不可${label}，请刷新后核对状态。`
+    case 'target_unavailable': return '原 Bot 的投递通道不可用，未发送请求。';
     case 'unavailable': return `${label}服务当前不可用，未发送请求。`
     default: return `${label}请求无效，未发送。`
   }

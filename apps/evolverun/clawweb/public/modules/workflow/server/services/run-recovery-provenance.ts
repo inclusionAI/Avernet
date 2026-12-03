@@ -1,8 +1,9 @@
+import { createHash } from 'node:crypto';
 import type { FlowRunRow } from "../repositories/flow-run-repository.js";
 
 export type RecoveryLifecycleStage = "draft" | "verify" | "online";
 export type RecoveryProvenanceRow = Pick<FlowRunRow, "workflow_id" | "parent_flow_id" | "origin_bot_id"
-  | "origin_session_id" | "origin_session_key" | "launch_origin_json" | "credentials_json" | "state_json" | "params_json">;
+  | "origin_session_id" | "origin_session_key" | "launch_origin_json" | "recovery_launch_origin_digest" | "credentials_json" | "state_json" | "params_json">;
 
 type LaunchOrigin = Readonly<{ botId: string; sessionId: string; sessionKey: string }>;
 
@@ -15,7 +16,10 @@ type RecoveryProvenance = Readonly<{
 
 export function readRecoveryProvenance(run: RecoveryProvenanceRow): RecoveryProvenance {
   const credentials = run.credentials_json == null || run.credentials_json === "" ? {} : recordedObject(run.credentials_json);
-  const launchOrigin = run.launch_origin_json == null ? null : readLaunchOrigin(run.launch_origin_json);
+  // No-column hosts require the immutable registration event. Checkpoints and
+  // legacy routing updates cannot provide the initial launch authority.
+  const launchOrigin = run.recovery_launch_origin_digest !== undefined ? verifyLaunchOriginDigest(run)
+    : run.launch_origin_json == null ? null : readLaunchOrigin(run.launch_origin_json);
   return { credentials, launchOrigin, lifecycleStage: sourceStage(credentials), snapshots: checkpoints(run) };
 }
 
@@ -24,6 +28,7 @@ const ERROR_MESSAGES = {
   not_found: "Run not found",
   forbidden: "Run origin no longer matches the authorized scope",
   unavailable: "Run recovery is unavailable",
+  target_unavailable: "Original Bot transport is unavailable",
   retry_protocol_unavailable: "Original Bot does not support fenced retry",
   invalid_source: "Recorded run cannot be recovered",
   not_eligible: "Run or node is no longer eligible for retry",
@@ -61,6 +66,19 @@ export function captureRecoveryLaunchOrigin(run: {
   return origin && JSON.stringify(origin);
 }
 
+/** Only a hash of the canonical Bot/session tuple is written to the event. */
+export function recoveryLaunchOriginDigest(canonicalOrigin: string): string {
+  return createHash('sha256').update(canonicalOrigin).digest('hex');
+}
+
+function verifyLaunchOriginDigest(run: RecoveryProvenanceRow): LaunchOrigin {
+  const origin = launchOriginFrom(run.origin_bot_id, run.origin_session_id, run.origin_session_key);
+  if (!origin || run.recovery_launch_origin_digest !== recoveryLaunchOriginDigest(JSON.stringify(origin))) {
+    throw new RunRecoveryError('invalid_source');
+  }
+  return origin;
+}
+
 function readLaunchOrigin(json: string): LaunchOrigin {
   const object = recordedObject(json);
   const origin = launchOriginFrom(object.botId, object.sessionId, object.sessionKey);
@@ -70,7 +88,8 @@ function readLaunchOrigin(json: string): LaunchOrigin {
 
 function sourceStage(credentials: Record<string, unknown>): RecoveryLifecycleStage | undefined {
   const { BOT_TYPE, STAGE } = credentials;
-  const stage = typeof STAGE === "string" ? STAGE.trim() : STAGE;
+  // Bootloader writes STAGE= for personal Bots with no lifecycle stage.
+  const stage = typeof STAGE === "string" ? STAGE.trim() || undefined : STAGE;
   if (stage != null && stage !== "draft" && stage !== "verify" && stage !== "online") throw new RunRecoveryError("invalid_source");
   if (BOT_TYPE === "personal") return undefined;
   if (stage === "draft" || stage === "verify" || stage === "online") return stage;

@@ -1,5 +1,5 @@
 import { fetchJson } from '@avernet/clawweb-shared/web/api/client'
-import type { RecoveryBatch, RecoveryPreview, RecoveryScope } from '../types/run-recovery'
+import type { RecoveryBatch, RecoveryCapabilities, RecoveryExecutableScope, RecoveryPreview, RecoveryReadOnlyPreview, RecoveryScope } from '../types/run-recovery'
 
 export type RetryNodeRequest = { nodeId: string; expectedEpoch: number }
 
@@ -19,8 +19,14 @@ function post<T>(url: string, data: object) {
 }
 
 export const runRecoveryApi = {
-  capabilities: (workflowId: string, signal?: AbortSignal) => get<{ allowed: boolean }>(`${path(workflowId)}/capabilities`, signal),
-  preview: (workflowId: string, scope: RecoveryScope) => post<RecoveryPreview>(`${path(workflowId)}/preview`, scope),
+  capabilities: (workflowId: string, signal?: AbortSignal) => get<RecoveryCapabilities>(`${path(workflowId)}/capabilities`, signal),
+  preview: (workflowId: string, scope: RecoveryExecutableScope) => post<RecoveryPreview>(`${path(workflowId)}/preview`, scope),
+  previewReadOnly: async (workflowId: string, { mode, from, to, maxRounds, intervalSeconds }: RecoveryScope) => {
+    const query = new URLSearchParams({ mode, from, to, maxRounds: String(maxRounds), intervalSeconds: String(intervalSeconds) })
+    const result = await get<RecoveryReadOnlyPreview>(`${path(workflowId)}/preview?${query}`)
+    if (result?.previewOnly !== true || !Array.isArray(result.items)) throw new Error('Unexpected read-only recovery preview')
+    return result
+  },
   create: (workflowId: string, previewId: string) => post<RecoveryBatch>(`${path(workflowId)}/batches`, { previewId }),
   latest: (workflowId: string, signal?: AbortSignal) => get<RecoveryBatch | null>(`${path(workflowId)}/batches/latest`, signal),
   batch: (workflowId: string, batchId: string, signal?: AbortSignal) => get<RecoveryBatch>(batchPath(workflowId, batchId), signal),
@@ -70,7 +76,7 @@ async function postRecoveryAction(flowId: string, ...[action, body]: ['rerun'] |
 const singleActionRejectionStatuses = {
   RECOVERY_CSRF_REJECTED: 403, RECOVERY_ORIGIN_REJECTED: 403,
   unauthorized: 401, forbidden: 403, bad_request: 400, not_found: 404,
-  not_eligible: 409, invalid_source: 422, unavailable: 503,
+  not_eligible: 409, invalid_source: 422, unavailable: 503, target_unavailable: 503,
   retry_protocol_unavailable: 503, dispatch_rejected: 502,
 } as const
 

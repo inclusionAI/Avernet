@@ -1,4 +1,4 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { focusManager, QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
@@ -12,6 +12,7 @@ vi.mock('../../../hooks/callback-compensation/useCallbackCompensationIdentity', 
 
 const prefix = '/api/workflows/wf%2Fa/run-recoveries'
 const entryName = '批量重跑 / 重试'
+const readOnlyName = '批量重跑 / 重试预览'
 const previewId = 'b5cd1add-d845-4180-a0af-ed54ce09a933'
 const otherBatchId = '23a51292-f427-4e8e-9b2d-2b68d9b6a7cf'
 const exactPath = `/batches/${previewId}`
@@ -28,8 +29,13 @@ const active: RecoveryBatch = {
 }
 let latest: RecoveryBatch | null
 let allowed: boolean
+let previewOnly: boolean
+let previewOnlyReason: string | undefined
+let singleRoundOnly: boolean
+let entireRange: boolean
 let preview: RecoveryPreview
 let previewError: number | null
+let readOnlyResponse: () => Response | Promise<Response>
 let createResponse: (() => Response | Promise<Response>) | null
 let exactResponse: (() => Response) | null
 let latestError: number | null
@@ -42,9 +48,9 @@ function setup() {
   return user
 }
 
-async function open(user: ReturnType<typeof userEvent.setup>) {
-  await user.click(await screen.findByRole('button', { name: entryName }))
-  return within(await screen.findByRole('dialog', { name: entryName }))
+async function open(user: ReturnType<typeof userEvent.setup>, name = entryName) {
+  await user.click(await screen.findByRole('button', { name }))
+  return within(await screen.findByRole('dialog', { name }))
 }
 
 const matching = (suffix: string) => network.mock.calls.filter(([url]) => url === prefix + suffix)
@@ -65,20 +71,28 @@ beforeEach(() => {
   sessionStorage.clear()
   latest = null
   allowed = true
+  previewOnly = singleRoundOnly = entireRange = false
+  previewOnlyReason = undefined
   preview = { previewId, expiresAt: Date.now() + 60_000, items: [ready, skipped] }
+  readOnlyResponse = () => Response.json({ previewOnly: true, items: [{ ...ready, status: 'skipped' }, skipped] })
   previewError = latestError = null
   createResponse = exactResponse = null
   network = vi.fn(async (url: string, init: RequestInit) => {
-    if (url === prefix + '/capabilities') return Response.json({ allowed })
+    if (url === prefix + '/capabilities') return Response.json({
+      allowed, previewOnly: previewOnly || undefined, previewOnlyReason,
+      singleRoundOnly: singleRoundOnly || undefined, entireRange: entireRange || undefined,
+    })
     if (url === prefix + '/batches/latest') {
       return latestError ? new Response('<html>private transport detail</html>', { status: latestError }) : Response.json(latest)
     }
     if (url === prefix + '/preview' && init.method === 'POST') {
       return previewError ? new Response('private transport detail', { status: previewError }) : Response.json(preview)
     }
+    if (url.startsWith(prefix + '/preview?') && (!init.method || init.method === 'GET')) return readOnlyResponse()
     if (url === prefix + '/batches' && init.method === 'POST') {
       if (createResponse) return createResponse()
-      latest = active
+      latest = singleRoundOnly
+        ? { ...active, ...JSON.parse(matching('/preview').at(-1)![1].body) } : active
       return Response.json(latest)
     }
     if (latest && url === `${prefix}/batches/${latest.batchId}/stop` && init.method === 'POST') {
@@ -92,7 +106,7 @@ beforeEach(() => {
   })
   vi.stubGlobal('fetch', network)
 })
-afterEach(() => vi.unstubAllGlobals())
+afterEach(() => { focusManager.setFocused(undefined); vi.unstubAllGlobals() })
 
 describe('workflow batch recovery with local HTTP fixtures', () => {
   it('does not render an entry or read batches if the server denies capabilities', async () => {
@@ -304,5 +318,315 @@ describe('workflow batch recovery with local HTTP fixtures', () => {
     expect(screen.queryByRole('button', { name: entryName })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: '重新检查批量恢复权限' })).toBeInTheDocument()
     expect(matching('/batches')).toHaveLength(0)
+  })
+})
+
+describe('single-round workflow batch recovery', () => {
+  it.each(['retry', 'rerun'] as const)('previews and manually confirms one round of %s', async mode => {
+    singleRoundOnly = true
+    const user = setup()
+    const dialog = await open(user)
+    const scan = await dialog.findByRole('button', { name: '预览失败运行' })
+    expect(dialog.queryByRole('combobox')).not.toBeInTheDocument()
+    expect(dialog.getByText(/先预览，再手工确认发送/)).toBeInTheDocument()
+    const next = dialog.getByRole('button', { name: '下一步：确认发送' })
+    expect(next).toBeDisabled()
+    setDateRange(dialog)
+    if (mode === 'rerun') await user.click(dialog.getByRole('radio', { name: /从头重跑/ }))
+    await user.click(scan)
+    const table = within(await dialog.findByRole('region', { name: '预览运行清单' }))
+    expect(table.getByText('待发送')).toBeInTheDocument()
+    expect(table.getByText('跳过')).toBeInTheDocument()
+    expect(JSON.parse(matching('/preview')[0][1].body)).toEqual({ ...scope, mode, maxRounds: 1, intervalSeconds: 60 })
+    expect(matching('/batches')).toHaveLength(0)
+
+    await user.click(next)
+    expect(dialog.getByText(/每个可发送项最多发起一次，不会自动重发/)).toBeInTheDocument()
+    const start = dialog.getByRole('button', { name: '确认并启动' })
+    expect(start).toBeDisabled()
+    await user.click(dialog.getByRole('checkbox', { name: /我确认只处理预览中的可发送项/ }))
+    expect(matching('/batches')).toHaveLength(0)
+    await user.click(start)
+    await dialog.findByText('批次运行中')
+    expect(matching('/batches').map(([, init]) => JSON.parse(init.body))).toEqual([{ previewId }])
+    expect(dialog.getByText('当前轮次 1 / 1')).toBeInTheDocument()
+    expect(dialog.queryByText(/间隔|下轮预计/)).not.toBeInTheDocument()
+    await user.click(dialog.getByRole('button', { name: '停止未发送请求' }))
+    expect(await dialog.findByText('已请求停止未发送请求')).toBeInTheDocument()
+    expect(matching('/batches')).toHaveLength(1)
+  })
+
+  it('discards the old multi-round preview if the capability changes while confirming', async () => {
+    const user = setup()
+    const dialog = await open(user)
+    await user.click(await dialog.findByRole('button', { name: '预览失败运行' }))
+    await dialog.findByRole('region', { name: '预览运行清单' })
+    await user.click(dialog.getByRole('button', { name: '下一步：确认发送' }))
+    await user.click(dialog.getByRole('checkbox'))
+    expect(dialog.getByRole('button', { name: '确认并启动' })).toBeEnabled()
+
+    singleRoundOnly = true
+    act(() => { focusManager.setFocused(false); focusManager.setFocused(true) })
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    const reopened = await open(user)
+    await reopened.findByRole('button', { name: '预览失败运行' })
+    expect(reopened.queryByRole('combobox')).not.toBeInTheDocument()
+    expect(reopened.getByRole('button', { name: '下一步：确认发送' })).toBeDisabled()
+    expect(matching('/batches')).toHaveLength(0)
+  })
+})
+
+describe('whole-range workflow batch recovery', () => {
+  const singleScope = { ...scope, maxRounds: 1, intervalSeconds: 60 }
+  const firstPage: RecoveryBatch = {
+    ...active, ...singleScope, items: [skipped],
+    range: { page: 1, hasMore: true, previous: { scanned: 0, succeeded: 0, failed: 0, skipped: 0, unknown: 0 } },
+  }
+
+  beforeEach(() => { entireRange = singleRoundOnly = true })
+
+  it('opts in explicitly and confirms once with zero ready, polls later pages, and restores progress on reopen', async () => {
+    preview = { ...preview, items: [skipped], range: { hasMore: true } }
+    createResponse = () => { latest = firstPage; return Response.json(latest) }
+    const user = setup()
+    const dialog = await open(user)
+    const scan = await dialog.findByRole('button', { name: '预览失败运行' })
+    const next = dialog.getByRole('button', { name: '下一步：确认发送' })
+    expect(next).toBeDisabled()
+    expect(dialog.queryByRole('combobox')).not.toBeInTheDocument()
+    setDateRange(dialog)
+    await user.click(scan)
+    expect(await dialog.findByText(/这里只展示首批样本/)).toHaveTextContent('即使首批没有可发送项，确认后也会继续扫描')
+    expect(dialog.getByRole('heading', { name: '首批预览样本' })).toBeInTheDocument()
+    expect(dialog.getByText('首批可发送')).toHaveTextContent('首批可发送0')
+    expect(JSON.parse(matching('/preview')[0][1].body)).toEqual({ ...singleScope, executionScope: 'range' })
+    expect(matching('/batches')).toHaveLength(0)
+
+    await user.click(next)
+    expect(dialog.getByRole('heading', { name: /确认执行整个范围/ })).toBeInTheDocument()
+    expect(dialog.getByText('整个所选范围（自动分批）')).toBeInTheDocument()
+    expect(dialog.getByText(/范围总数须在扫描结束后才能确定/)).toBeInTheDocument()
+    const start = dialog.getByRole('button', { name: '确认并启动' })
+    expect(start).toBeDisabled()
+    await user.click(dialog.getByRole('checkbox', { name: /我确认处理整个所选范围/ }))
+    expect(matching('/batches')).toHaveLength(0)
+    await user.click(start)
+
+    expect(await dialog.findByText(/当前第 1 批/)).toHaveTextContent('累计已扫描 1 条')
+    expect(dialog.getByRole('listitem', { current: 'step' })).toHaveTextContent('范围进度')
+    expect(dialog.getByText(/范围总数未知/)).toBeInTheDocument()
+    expect(dialog.queryByRole('progressbar')).not.toBeInTheDocument()
+    const secondPage: RecoveryBatch = {
+      ...firstPage,
+      items: [{ ...ready, status: 'awaiting', round: 1 }],
+      range: { page: 2, hasMore: true, previous: { scanned: 1, succeeded: 0, failed: 0, skipped: 1, unknown: 0 } },
+    }
+    // Allow the first exact read to settle; the next page must arrive via polling, not via another POST.
+    await waitFor(() => expect(matching(exactPath)).toHaveLength(1))
+    latest = secondPage
+    expect(await dialog.findByText(/当前第 2 批/, {}, { timeout: 5000 })).toHaveTextContent('累计已扫描 2 条')
+    const pageDetails = within(dialog.getByRole('region', { name: '当前批次运行明细' }))
+    expect(pageDetails.getByRole('link', { name: 'run-1' })).toBeInTheDocument()
+    expect(pageDetails.queryByRole('link', { name: 'run-2' })).not.toBeInTheDocument()
+    expect(pageDetails.queryByRole('columnheader', { name: '最近轮次' })).not.toBeInTheDocument()
+    expect(dialog.queryByRole('button', { name: /确认|下一批/ })).not.toBeInTheDocument()
+    expect(dialog.getByText(/任务由服务端执行，关闭窗口不会停止/)).toBeInTheDocument()
+
+    await user.click(dialog.getByRole('button', { name: '关闭', exact: true }))
+    latest = {
+      ...secondPage, status: 'completed',
+      items: [{ ...ready, flowId: 'run-3', status: 'failed', round: 1 }, { ...ready, flowId: 'run-4', status: 'unknown', round: 1 }],
+      range: { page: 3, hasMore: false, previous: { scanned: 2, succeeded: 1, failed: 0, skipped: 1, unknown: 0 } },
+    }
+    const reopened = await open(user)
+    expect(await reopened.findByText('范围执行已结束')).toBeInTheDocument()
+    expect(reopened.getByRole('listitem', { current: 'step' })).toHaveTextContent('最终结果')
+    expect(reopened.getByText(/当前第 3 批/)).toHaveTextContent('累计已扫描 4 条')
+    expect(reopened.getByText('范围扫描已结束，共扫描 4 条运行。')).toBeInTheDocument()
+    const summary = within(reopened.getByRole('region', { name: '整个范围的累计进度' }))
+    for (const label of ['已恢复', '仍失败', '待人工确认', '跳过']) {
+      expect(summary.getByText(label)).toHaveTextContent(`${label}1`)
+    }
+    expect(matching('/batches/latest')).toHaveLength(2)
+    const posts = network.mock.calls.filter(([, init]) => init.method === 'POST')
+    expect(posts.map(([url]) => url)).toEqual([prefix + '/preview', prefix + '/batches'])
+    expect(JSON.parse(posts[1][1].body)).toEqual({ previewId })
+  })
+
+  it('stops later sends on the same batch and reports a partial scan instead of a full-range total', async () => {
+    latest = { ...firstPage, items: [{ ...ready, status: 'awaiting', round: 1 }] }
+    const user = setup()
+    const dialog = await open(user)
+    expect(await dialog.findByText(/停止会阻止当前批次尚未发送的请求及后续批次的发送/)).toHaveTextContent('已发送的请求不会取消')
+    await user.click(dialog.getByRole('button', { name: '停止后续发送' }))
+    expect(await dialog.findByText('已请求停止后续发送')).toBeInTheDocument()
+    expect(dialog.getByRole('button', { name: '等待已发送请求结束' })).toBeDisabled()
+    expect(matching(`${exactPath}/stop`)[0][1]).toMatchObject({ method: 'POST', body: '{}' })
+    expect(within(dialog.getByRole('region', { name: '当前批次运行明细' })).getByText('待确认')).toBeInTheDocument()
+    await user.click(dialog.getByRole('button', { name: '关闭', exact: true }))
+
+    latest = { ...latest!, status: 'stopped', items: [{ ...ready, status: 'unknown', round: 1 }] }
+    const reopened = await open(user)
+    expect(await reopened.findByText('范围执行已停止')).toBeInTheDocument()
+    expect(reopened.getByText(/范围未扫描完，范围总数未知/)).toBeInTheDocument()
+    expect(reopened.queryByText(/范围扫描已结束/)).not.toBeInTheDocument()
+    expect(reopened.queryByRole('button', { name: '停止后续发送' })).not.toBeInTheDocument()
+    expect(network.mock.calls.filter(([, init]) => init.method === 'POST').map(([url]) => url)).toEqual([prefix + exactPath + '/stop'])
+  })
+
+  it.each([false, undefined])('blocks confirmation with zero ready and hasMore=%s', async hasMore => {
+    preview = { ...preview, items: [], range: hasMore === undefined ? undefined : { hasMore } }
+    const user = setup()
+    const dialog = await open(user)
+    await user.click(await dialog.findByRole('button', { name: '预览失败运行' }))
+    expect(await dialog.findByText('首批样本没有失败运行。')).toBeInTheDocument()
+    expect(dialog.getByRole('button', { name: '下一步：确认发送' })).toBeDisabled()
+    expect(matching('/batches')).toHaveLength(0)
+  })
+
+  it('discards a range preview on capability downgrade and sends no opt-in on the old host', async () => {
+    preview = { ...preview, items: [skipped], range: { hasMore: true } }
+    const user = setup()
+    const dialog = await open(user)
+    await user.click(await dialog.findByRole('button', { name: '预览失败运行' }))
+    await dialog.findByText(/这里只展示首批样本/)
+    await user.click(dialog.getByRole('button', { name: '下一步：确认发送' }))
+    await user.click(dialog.getByRole('checkbox'))
+
+    entireRange = false
+    act(() => { focusManager.setFocused(false); focusManager.setFocused(true) })
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    const reopened = await open(user)
+    const scan = await reopened.findByRole('button', { name: '预览失败运行' })
+    setDateRange(reopened)
+    await user.click(scan)
+    await reopened.findByText('有多个失败节点，需单独选择')
+    expect(reopened.queryByText(/首批样本/)).not.toBeInTheDocument()
+    expect(reopened.getByRole('button', { name: '下一步：确认发送' })).toBeDisabled()
+    expect(JSON.parse(matching('/preview')[1][1].body)).toEqual(singleScope)
+    expect(matching('/batches')).toHaveLength(0)
+  })
+})
+
+describe('read-only workflow batch recovery', () => {
+  it('previews via GET with no history or execution controls, even with a stored executable preview', async () => {
+    previewOnly = true
+    latest = active
+    sessionStorage.setItem('run-recovery:pending:wf/a', previewId)
+    const user = setup()
+    const dialog = await open(user, readOnlyName)
+    expect(dialog.getByText(/不会创建批次或向 Bot 发送请求/)).toBeInTheDocument()
+    expect(dialog.queryByText(/暂不可执行/)).not.toBeInTheDocument()
+    expect(dialog.queryByRole('combobox')).not.toBeInTheDocument()
+    expect(dialog.queryByRole('list', { name: '批量操作步骤' })).not.toBeInTheDocument()
+    expect(network.mock.calls.map(([url]) => url)).toEqual([prefix + '/capabilities'])
+
+    setDateRange(dialog)
+    const scan = dialog.getByRole('button', { name: '预览失败运行' })
+    await user.click(scan)
+    const table = within(await dialog.findByRole('region', { name: '预览运行清单' }))
+    expect(table.getByText('有多个失败节点，需单独选择')).toBeInTheDocument()
+    expect(table.getByRole('columnheader', { name: '诊断说明' })).toBeInTheDocument()
+    expect(dialog.getByText('匹配失败运行')).toHaveTextContent('匹配失败运行2')
+    expect(dialog.queryByText(/候选|跳过|可发送|待发送/)).not.toBeInTheDocument()
+    expect(dialog.queryByText(previewId)).not.toBeInTheDocument()
+    expect(dialog.queryByRole('button', { name: /确认|停止|刷新状态/ })).not.toBeInTheDocument()
+    expect(network.mock.calls).toHaveLength(2)
+    const [url, request] = network.mock.calls[1]
+    const parsed = new URL(url, 'https://example.test')
+    expect(parsed.pathname).toBe(prefix + '/preview')
+    expect(Object.fromEntries(parsed.searchParams)).toEqual({ ...scope, maxRounds: '1', intervalSeconds: '60' })
+    expect(request.method ?? 'GET').toBe('GET')
+    expect(request.body).toBeUndefined()
+    expect(request.headers).not.toHaveProperty('x-run-recovery-csrf')
+
+    await user.click(dialog.getByRole('radio', { name: /从头重跑/ }))
+    expect(dialog.queryByRole('region', { name: '预览运行清单' })).not.toBeInTheDocument()
+    await user.click(scan)
+    await dialog.findByRole('region', { name: '预览运行清单' })
+    expect(new URL(network.mock.calls[2][0], 'https://example.test').searchParams.get('mode')).toBe('rerun')
+    expect(network.mock.calls.some(([target]) => target.includes('/batches'))).toBe(false)
+    expect(sessionStorage.getItem('run-recovery:pending:wf/a')).toBe(previewId)
+  })
+
+  it('displays the server readiness reason and stays read-only even with singleRoundOnly', async () => {
+    previewOnly = singleRoundOnly = true
+    previewOnlyReason = '现有批次队列表尚未就绪。'
+    const dialog = await open(setup(), readOnlyName)
+    expect(dialog.getByText(`暂不可执行：${previewOnlyReason}`)).toBeInTheDocument()
+    previewOnlyReason = '当前站点未配置允许写入的来源。'
+    act(() => { focusManager.setFocused(false); focusManager.setFocused(true) })
+    expect(await dialog.findByText(`暂不可执行：${previewOnlyReason}`)).toBeInTheDocument()
+    expect(dialog.queryByRole('button', { name: /确认|停止/ })).not.toBeInTheDocument()
+    expect(network.mock.calls.map(([url]) => url)).toEqual([prefix + '/capabilities', prefix + '/capabilities'])
+  })
+
+  it('shows only the first range sample with no confirmation or extra GET parameters', async () => {
+    previewOnly = singleRoundOnly = entireRange = true
+    readOnlyResponse = () => Response.json({ previewOnly: true, items: [], range: { hasMore: true } })
+    const user = setup()
+    const dialog = await open(user, readOnlyName)
+    setDateRange(dialog)
+    await user.click(dialog.getByRole('button', { name: '预览失败运行' }))
+    expect(await dialog.findByText('首批样本没有失败运行。')).toBeInTheDocument()
+    expect(dialog.getByText(/所选范围还有后续记录，本窗口仅展示首批/)).toHaveTextContent('范围总数须在扫描结束后才能确定')
+    expect(dialog.queryByRole('button', { name: /确认|停止|下一批/ })).not.toBeInTheDocument()
+    expect(network.mock.calls).toHaveLength(2)
+    const [url, request] = network.mock.calls[1]
+    const parsed = new URL(url, 'https://example.test')
+    expect(parsed.pathname).toBe(prefix + '/preview')
+    expect(Object.fromEntries(parsed.searchParams)).toEqual({ ...scope, maxRounds: '1', intervalSeconds: '60' })
+    expect(request.method ?? 'GET').toBe('GET')
+    expect(request.body).toBeUndefined()
+  })
+
+  it('shows safe read-only preview failures and closes if preview access is revoked', async () => {
+    previewOnly = true
+    const user = setup()
+    const dialog = await open(user, readOnlyName)
+    const scan = dialog.getByRole('button', { name: '预览失败运行' })
+    readOnlyResponse = () => Response.json({ code: 'RECOVERY_SCOPE_TOO_LARGE', message: '请缩短时间范围。' }, { status: 413 })
+    await user.click(scan)
+    expect(await dialog.findByRole('alert')).toHaveTextContent('请缩短时间范围。')
+    readOnlyResponse = () => new Response('private diagnostic detail', { status: 503 })
+    await user.click(scan)
+    expect(await dialog.findByRole('alert')).toHaveTextContent('无法预览失败运行')
+    expect(dialog.queryByText(/private diagnostic/)).not.toBeInTheDocument()
+
+    readOnlyResponse = () => Response.json({ code: 'RECOVERY_ADMIN_REQUIRED' }, { status: 403 })
+    await user.click(scan)
+    expect(await screen.findByRole('button', { name: '重新检查批量恢复权限' })).toBeInTheDocument()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: readOnlyName })).not.toBeInTheDocument()
+    expect(network.mock.calls.some(([target]) => target.includes('/batches'))).toBe(false)
+  })
+
+  it('revokes the entry if a pending preview is denied after the user closes the dialog', async () => {
+    previewOnly = true
+    let respond!: (response: Response) => void
+    const pending = new Promise<Response>(resolve => { respond = resolve })
+    readOnlyResponse = () => pending
+    const user = setup()
+    const dialog = await open(user, readOnlyName)
+    await user.click(dialog.getByRole('button', { name: '预览失败运行' }))
+    await waitFor(() => expect(network.mock.calls.some(([url]) => url.startsWith(prefix + '/preview?'))).toBe(true))
+    await user.click(dialog.getByRole('button', { name: '关闭', exact: true }))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: readOnlyName })).toBeInTheDocument()
+
+    respond(Response.json({ code: 'RECOVERY_ADMIN_REQUIRED' }, { status: 403 }))
+    expect(await screen.findByRole('button', { name: '重新检查批量恢复权限' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: readOnlyName })).not.toBeInTheDocument()
+    expect(matching('/capabilities')).toHaveLength(1)
+  })
+
+  it('closes an open preview when the capability is revoked during refresh', async () => {
+    previewOnly = true
+    await open(setup(), readOnlyName)
+    allowed = false
+    act(() => { focusManager.setFocused(false); focusManager.setFocused(true) })
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(screen.queryByRole('button', { name: readOnlyName })).not.toBeInTheDocument()
+    expect(network.mock.calls.map(([url]) => url)).toEqual([prefix + '/capabilities', prefix + '/capabilities'])
   })
 })

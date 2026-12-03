@@ -21,6 +21,7 @@ interface RunSummaryHeaderProps {
   onApproval?: () => void
   pendingApprovalCount?: number
   readOnly?: boolean
+  recoveryExecutionEnabled?: boolean
 }
 
 const actionClass = 'inline-flex min-h-8 items-center justify-center gap-1 rounded-md border px-2.5 py-1 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50'
@@ -40,27 +41,27 @@ export default function RunSummaryHeader(props: RunSummaryHeaderProps) {
   return <RunScopedSummaryHeader key={props.run.flow_id} {...props} />
 }
 
-function RunScopedSummaryHeader({ run, nodeCount, nodes = [], succeededCount, failedCount, onAutoHeal, onApproval, pendingApprovalCount = 0, readOnly = false }: RunSummaryHeaderProps) {
+function RunScopedSummaryHeader({
+  run, nodeCount, nodes = [], succeededCount, failedCount, onAutoHeal, onApproval,
+  pendingApprovalCount = 0, readOnly = false, recoveryExecutionEnabled = true,
+}: RunSummaryHeaderProps) {
   const succeeded = succeededCount ?? run.succeeded_count
   const failed = failedCount ?? run.failed_count
   const succeededPct = nodeCount > 0 ? Math.round((succeeded / nodeCount) * 100) : 0
   const failedPct = nodeCount > 0 ? Math.round((failed / nodeCount) * 100) : 0
 
   const deleteMutation = useDeleteFlowRun()
-  const recovery = useSingleRunRecovery(run, !readOnly)
+  const canExecuteRecovery = !readOnly && recoveryExecutionEnabled
+  const recovery = useSingleRunRecovery(run, canExecuteRecovery)
   const abortMutation = useAbortFlowRun()
   const retryFormId = useId()
+  const recoveryDescriptionId = useId()
   const [retryChoice, setRetryChoice] = useState<{ nodeId: string; impressionKey: string; expectedEpoch: number } | null>(null)
   // Only this Run Detail picker (which receives the run and its nodes together) uses legacy epoch 0.
   // A present but invalid value is not a legacy omission.
   const displayedEpoch = run.retry_epoch === undefined ? 0 : run.retry_epoch
   const validEpoch = typeof displayedEpoch === 'number' && Number.isSafeInteger(displayedEpoch) &&
     displayedEpoch >= 0 && displayedEpoch < Number.MAX_SAFE_INTEGER
-  const currentChoice = retryChoice && retryChoice.impressionKey === recovery.impressionKey && retryChoice.expectedEpoch === displayedEpoch
-    ? retryChoice : null
-  // Discard the old confirmation even if a later refetch returns to the old impression.
-  if (retryChoice && !currentChoice) setRetryChoice(null)
-  const choosingRetry = !!currentChoice && (!recovery.locked || recovery.pendingMode === 'retry')
   const latestNodes = new Map<string, RecoveryNode>()
   for (const node of nodes) {
     const previous = latestNodes.get(node.node_id)
@@ -73,7 +74,27 @@ function RunScopedSummaryHeader({ run, nodeCount, nodes = [], succeededCount, fa
     }
   }
   const failedNodes = [...latestNodes.values()].filter(node => node.status === 'failed')
-  const canRetry = run.status === 'failed' && !!run.origin_bot_id && failedNodes.length > 0
+  const canRerun = !!run.origin_bot_id
+  const environmentReason = recoveryExecutionEnabled ? undefined : '当前环境不支持重跑或重试失败节点。'
+  // Explain an ineligible run before the host setting, which cannot make it eligible.
+  const retryUnavailableReason = run.status !== 'failed' ? '仅失败的运行可重试节点。'
+    : !run.origin_bot_id ? '运行记录缺少发起 Bot。'
+    : failedNodes.length === 0 ? '没有可重试的失败节点。'
+    : !validEpoch ? '无法确认 Run 的重试代次，请刷新运行详情。'
+    : environmentReason
+  const pendingReason = recovery.pendingMode ? '正在发送恢复请求，请等待发送结果。' : undefined
+  const rerunReason = canRerun ? environmentReason ?? pendingReason : undefined
+  const retryReason = retryUnavailableReason ?? pendingReason
+  const sharedReason = !!rerunReason && rerunReason === retryReason
+  const noticeId = `${recoveryDescriptionId}-notice`
+  const lockDescription = recovery.locked && recovery.notice ? noticeId : undefined
+  const rerunReasonId = `${recoveryDescriptionId}-rerun`
+  const retryReasonId = sharedReason ? rerunReasonId : `${recoveryDescriptionId}-retry`
+  const currentChoice = canExecuteRecovery && !retryUnavailableReason && retryChoice &&
+    retryChoice.impressionKey === recovery.impressionKey && retryChoice.expectedEpoch === displayedEpoch ? retryChoice : null
+  // Discard old confirmations even if eligibility or the previous impression later returns.
+  if (retryChoice && !currentChoice) setRetryChoice(null)
+  const choosingRetry = !!currentChoice && (!recovery.locked || recovery.pendingMode === 'retry')
   const retryNodeId = failedNodes.some(node => node.node_id === currentChoice?.nodeId) ? currentChoice.nodeId : ''
   const [confirming, setConfirming] = useState(false)
   const [confirmingAbort, setConfirmingAbort] = useState(false)
@@ -95,8 +116,8 @@ function RunScopedSummaryHeader({ run, nodeCount, nodes = [], succeededCount, fa
 
   const handleRerun = useCallback((e: React.MouseEvent) => {
     e.stopPropagation()
-    recovery.send({ mode: 'rerun' })
-  }, [recovery])
+    if (canExecuteRecovery && canRerun) recovery.send({ mode: 'rerun' })
+  }, [canExecuteRecovery, canRerun, recovery])
 
   const handleAbort = useCallback((e: React.MouseEvent) => {
     e.stopPropagation()
@@ -120,7 +141,6 @@ function RunScopedSummaryHeader({ run, nodeCount, nodes = [], succeededCount, fa
 
   const isAutoHealable = ['failed', 'blocked', 'waiting'].includes(run.status)
   const isAbortable = ['running', 'waiting', 'blocked', 'pending', 'queued', 'postActionsRunning'].includes(run.status)
-  const canRerun = !!run.origin_bot_id
 
   return (
     <section className="min-w-0 rounded-xl border border-border bg-card p-4 text-foreground sm:p-5" aria-label="运行摘要">
@@ -146,29 +166,37 @@ function RunScopedSummaryHeader({ run, nodeCount, nodes = [], succeededCount, fa
       </div>
       {!readOnly && (
         <div role="group" aria-label="运行操作" className="mt-3 flex flex-wrap items-center justify-end gap-1.5">
-          {!readOnly && canRerun && (
+          <div className="inline-flex max-w-full flex-wrap justify-end gap-1.5">
+            {canRerun && (
+              <button
+                type="button"
+                onClick={handleRerun}
+                disabled={!!rerunReason || recovery.locked}
+                aria-describedby={rerunReason ? rerunReasonId : lockDescription}
+                className={`${actionClass} whitespace-nowrap border-success/25 bg-card text-success hover:border-success/50 hover:bg-success/10`}
+                title="重跑：重新发送原始命令到 Bot"
+              >
+                {recovery.pendingMode === 'rerun' ? '发送重跑命令中…' : '🔄 重跑'}
+              </button>
+            )}
             <button
               type="button"
-              onClick={handleRerun}
-              disabled={recovery.locked}
-              className={`${actionClass} border-success/25 bg-card text-success hover:border-success/50 hover:bg-success/10`}
-              title="重跑：重新发送原始命令到 Bot"
-            >
-              {recovery.pendingMode === 'rerun' ? '发送重跑命令中…' : '🔄 重跑'}
-            </button>
-          )}
-          {canRetry && (
-            <button type="button" className={neutralActionClass} aria-expanded={choosingRetry} aria-controls={choosingRetry ? retryFormId : undefined}
-              disabled={!validEpoch || recovery.locked} title={validEpoch ? undefined : '无法确认 Run 的重试代次，请刷新运行详情。'} onClick={() => {
-                if (!validEpoch || recovery.locked) return
+              className={`${neutralActionClass} whitespace-nowrap`}
+              aria-expanded={choosingRetry}
+              aria-controls={choosingRetry ? retryFormId : undefined}
+              aria-describedby={retryReason ? retryReasonId : lockDescription}
+              disabled={!!retryReason || recovery.locked}
+              onClick={() => {
+                if (!canExecuteRecovery || retryUnavailableReason || !validEpoch || recovery.locked) return
                 setRetryChoice(choosingRetry ? null : {
                   nodeId: failedNodes.length === 1 ? failedNodes[0].node_id : '',
                   impressionKey: recovery.impressionKey, expectedEpoch: displayedEpoch,
                 })
-              }}>
+              }}
+            >
               重试失败节点
             </button>
-          )}
+          </div>
           {!readOnly && isAbortable && (
             confirmingAbort ? (
               <span className="inline-flex items-center gap-1">
@@ -251,14 +279,20 @@ function RunScopedSummaryHeader({ run, nodeCount, nodes = [], succeededCount, fa
               🗑 删除
             </button>
           ))}
+          {(rerunReason || retryReason) && (
+            <div className="w-full space-y-0.5 text-right text-xs leading-relaxed text-muted-foreground">
+              {rerunReason && <p id={rerunReasonId}>{sharedReason ? rerunReason : `重跑：${rerunReason}`}</p>}
+              {retryReason && !sharedReason && <p id={retryReasonId}>重试失败节点：{retryReason}</p>}
+            </div>
+          )}
         </div>
       )}
 
-      {!readOnly && choosingRetry && canRetry && (
+      {choosingRetry && (
         <form id={retryFormId} aria-label="重试失败节点" className="mt-3 flex flex-wrap items-end justify-end gap-2 rounded-lg border border-border bg-muted/40 p-3 text-xs"
           onSubmit={event => {
             event.preventDefault()
-            if (!currentChoice || !retryNodeId || recovery.locked) return
+            if (!canExecuteRecovery || !currentChoice || !retryNodeId || recovery.locked) return
             recovery.send({ mode: 'retry', nodeId: retryNodeId, expectedEpoch: currentChoice.expectedEpoch })
           }}>
           {failedNodes.length === 1 && retryNodeId ? <p className="mr-auto self-center text-muted-foreground">
@@ -284,7 +318,7 @@ function RunScopedSummaryHeader({ run, nodeCount, nodes = [], succeededCount, fa
       )}
       {!readOnly && recovery.notice && (
         <div className="mt-2 flex flex-wrap items-center justify-end gap-2">
-          <p role={recovery.rejected ? 'alert' : 'status'} className={`text-xs ${recovery.rejected ? 'text-destructive' : 'text-foreground'}`}>
+          <p id={noticeId} role={recovery.rejected ? 'alert' : 'status'} className={`text-xs ${recovery.rejected ? 'text-destructive' : 'text-foreground'}`}>
             {recovery.notice} {recovery.verifyHint}
           </p>
           {recovery.needsReview && (

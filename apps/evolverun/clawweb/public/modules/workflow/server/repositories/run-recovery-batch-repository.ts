@@ -2,6 +2,7 @@ import type { IDatabase } from '@avernet/clawweb-shared/server/db';
 import {
   hasRecoveryBatchActiveKey, recoveryBatchActiveKey, recoveryBatchTable,
 } from '@avernet/clawweb-shared/server/schema-run-recovery-batch';
+import { probeLegacyRunRecoveryBatchSource } from '../services/run-recovery-batch/source-schema.js';
 import type { RecoveryAttempt, RecoveryStoredBatch, RecoveryStoredItem, RecoveryTarget } from '../services/run-recovery-batch/types.js';
 
 export interface RecoveryBatchRow {
@@ -59,9 +60,13 @@ function encodeItem(item: RecoveryStoredItem): RecoveryStoredItem {
 // that happens to be structurally assignable to RecoveryStoredBatch.
 function encode(batch: RecoveryStoredBatch): string {
   const { batchId, workflowId, mode, from, to, maxRounds, intervalSeconds, currentRound,
-    status, stopRequested, nextRoundAt, items } = batch;
+    status, stopRequested, nextRoundAt, items, range } = batch;
   const snapshot: RecoveryStoredBatch = { batchId, workflowId, mode, from, to, maxRounds, intervalSeconds,
     currentRound, status, stopRequested, nextRoundAt, items: items.map(encodeItem) };
+  if (range) {
+    const { page, to, beforeId, previous: { scanned, succeeded, failed, skipped, unknown } } = range;
+    snapshot.range = { page, to, beforeId, previous: { scanned, succeeded, failed, skipped, unknown } };
+  }
   return JSON.stringify(snapshot);
 }
 
@@ -78,14 +83,15 @@ function activeScopeConflict(error: unknown): boolean {
 
 /** Persists the service's metadata-only batch snapshot, never raw run parameters or callback data. */
 export class RunRecoveryBatchRepository {
-  constructor(private readonly db: IDatabase) {}
+  constructor(private readonly db: IDatabase, private readonly options?: { launchOrigin: 'legacy-no-column' }) {}
 
   /** Read-only readiness probe for managed hosts. Never creates schema on the request path. */
   async ensureAvailable(): Promise<boolean> {
     if (this.db.dbType === 'noop') return false;
     try {
       await this.db.query(`SELECT ${columns}, active_scope, started_at_ms, updated_at_ms FROM ${recoveryBatchTable} LIMIT 0`);
-      await this.db.query('SELECT launch_origin_json FROM flow_runs LIMIT 0');
+      if (this.options?.launchOrigin === 'legacy-no-column') await probeLegacyRunRecoveryBatchSource(this.db);
+      else await this.db.query('SELECT launch_origin_json FROM flow_runs LIMIT 0');
       return await hasRecoveryBatchActiveKey(this.db);
     } catch {
       return false;

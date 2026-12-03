@@ -51,6 +51,7 @@ export async function hasRecoveryBatchActiveKey(db: IDatabase): Promise<boolean>
   return rows.length > 0;
 }
 
+export const runRecoveryLaunchOriginVersion = 166;
 export const runRecoveryLaunchOriginDdl = "ALTER TABLE flow_runs ADD COLUMN launch_origin_json TEXT NULL DEFAULT NULL COMMENT 'Original Bot and session from trusted engine registration; no credentials'";
 
 export const runRecoveryBatchMigrations: readonly Migration[] = [{
@@ -61,7 +62,7 @@ export const runRecoveryBatchMigrations: readonly Migration[] = [{
     await db.exec(runRecoveryBatchDdl(db));
   },
 }, {
-  version: 166,
+  version: runRecoveryLaunchOriginVersion,
   description: 'Capture workflow recovery launch origin once at trusted engine registration',
   sql: [runRecoveryLaunchOriginDdl],
 }];
