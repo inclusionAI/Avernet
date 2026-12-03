@@ -1,20 +1,22 @@
-import { generateKeyPairSync, randomUUID, sign, verify } from 'node:crypto';
+import { generateKeyPairSync, randomUUID, sign } from 'node:crypto';
 import { once } from 'node:events';
 import type { AddressInfo } from 'node:net';
 import Database from 'better-sqlite3';
 import express from 'express';
 import { afterEach, expect, it, vi } from 'vitest';
 import { runMigrations, SqliteDatabase } from '@avernet/clawweb-shared/server/db';
-import { FlowEventRepository } from '../../../repositories/event-repository.js';
-import { FlowRunRepository } from '../../../repositories/flow-run-repository.js';
-import { NodeExecutionRepository } from '../../../repositories/node-execution-repository.js';
-import { RECOVERY_LAUNCH_EVENT } from '../../../repositories/run-recovery-launch-evidence.js';
-import { createRunRecoveryActions, type RecoverySender } from '../../../services/run-recovery-action.js';
-import { createRunRecoveryBatchBindings } from '../../../services/run-recovery-batch/bindings.js';
-import { RunRecoveryBatchService } from '../../../services/run-recovery-batch/service.js';
-import { createInternalEventsRouter } from '../events.js';
-import { createInternalNodeExecutionsRouter } from '../node-executions.js';
-import { createInternalRunsRouter } from '../runs.js';
+import { runRecoveryLaunchOriginVersion } from '@avernet/clawweb-shared/server/schema-run-recovery-batch';
+import { FlowEventRepository } from '@avernet/workflow/server/repositories/event-repository';
+import { FlowRunRepository } from '@avernet/workflow/server/repositories/flow-run-repository';
+import { NodeExecutionRepository } from '@avernet/workflow/server/repositories/node-execution-repository';
+import { RECOVERY_LAUNCH_EVENT } from '@avernet/workflow/server/repositories/run-recovery-launch-evidence';
+import { createRunRecoveryActions, type RecoverySender } from '@avernet/workflow/server/services/run-recovery-action';
+import { createRunRecoveryBatchBindings } from '@avernet/workflow/server/services/run-recovery-batch/bindings';
+import { RunRecoveryBatchService } from '@avernet/workflow/server/services/run-recovery-batch/service';
+import { createInternalEventsRouter } from '@avernet/workflow/server/routes/internal/events';
+import { createInternalNodeExecutionsRouter } from '@avernet/workflow/server/routes/internal/node-executions';
+import { createInternalRunsRouter } from '@avernet/workflow/server/routes/internal/runs';
+import { createInternalEngineAuth } from '../internal-engine-auth.js';
 
 const BOT = 'review-bot:owner';
 const WORKFLOW = 'monthly-review';
@@ -38,27 +40,20 @@ afterEach(async () => { for (const close of cleanups.splice(0).reverse()) await 
 async function fixture(mode: 'record' | 'legacy' | 'public' = 'record') {
   const db = new SqliteDatabase(new Database(':memory:'));
   cleanups.push(() => db.close());
-  await runMigrations(db, 'sqlite');
-  if (mode !== 'public') await db.exec('ALTER TABLE flow_runs DROP COLUMN launch_origin_json');
+  await runMigrations(db, 'sqlite', undefined, mode === 'public' ? {} : { runRecoveryLaunchOrigin: 'omit' });
   const runs = new FlowRunRepository(db, mode === 'public' ? undefined : mode === 'record'
     ? { captureLaunchOrigin: false, recordLaunchOriginEvent: true } : { captureLaunchOrigin: false });
   const nodes = new NodeExecutionRepository(db);
   const events = new FlowEventRepository(db);
   const app = express();
   app.use(express.json());
-  // Match the engine wire contract without depending on a host's composition.
-  app.use('/api/internal', (req, res, next) => {
-    const time = req.get('x-timestamp');
-    const signature = req.get('x-signature');
-    if (!time || !signature || !/^\d+$/.test(time) || Math.abs(Number(time) - Date.now()) > 300_000
-      || !verify(null, Buffer.from(`${time}.${JSON.stringify(req.body)}`), KEY.publicKey, Buffer.from(signature, 'base64'))) {
-      res.sendStatus(401); return;
-    }
-    next();
+  const engineAuth = createInternalEngineAuth({
+    environment: 'prod',
+    publicKeyB64: KEY.publicKey.export({ type: 'spki', format: 'der' }).toString('base64'),
   });
-  app.use('/api/internal/runs', createInternalRunsRouter(runs, nodes));
-  app.use('/api/internal/events', createInternalEventsRouter(events));
-  app.use('/api/internal/node-executions', createInternalNodeExecutionsRouter(nodes));
+  app.use('/api/internal/runs', engineAuth, createInternalRunsRouter(runs, nodes));
+  app.use('/api/internal/events', engineAuth, createInternalEventsRouter(events));
+  app.use('/api/internal/node-executions', engineAuth, createInternalNodeExecutionsRouter(nodes));
   const server = app.listen(0, '127.0.0.1');
   await once(server, 'listening');
   cleanups.push(() => new Promise<void>(resolve => server.close(() => resolve())));
@@ -89,7 +84,11 @@ const retry = { mode: 'retry', nodeId: NODE, expectedEpoch: 0, flowId: FLOW, req
 
 it('registers a normal signed engine run without a checkpoint and dispatches single retry to the full original session key', async () => {
   const f = await fixture();
+  expect(await f.db.query("SELECT name FROM pragma_table_info('flow_runs') WHERE name = 'launch_origin_json'")).toEqual([]);
+  expect(await f.db.query('SELECT version FROM schema_version WHERE version = ?', [runRecoveryLaunchOriginVersion])).toEqual([]);
   expect((await f.register({}, false)).status).toBe(401);
+  expect(await f.reader.findFullByFlowIdStrict(FLOW)).toBeNull();
+  expect(await f.evidence()).toEqual([]);
   const registration = await f.register({ launch_origin_json: 'injected', recovery_launch_origin_digest: 'injected' });
   expect(registration.status).toBe(201);
   expect((await registration.json()).data).toMatchObject({ state_json: null });

@@ -38,7 +38,10 @@ vi.mock("../schema-distributed-lock.js", () => ({ distributedLockMigrations: [] 
 vi.mock("../schema-aistudio-train.js", () => ({ aistudioTrainMigrations: [] }));
 vi.mock("../schema-approval-consumption.js", () => ({ approvalConsumptionMigrations: [] }));
 vi.mock("../schema-approval-input-snapshot.js", () => ({ approvalInputSnapshotMigrations: [] }));
-vi.mock("../schema-run-recovery-batch.js", () => ({ runRecoveryBatchMigrations: [] }));
+vi.mock("../schema-run-recovery-batch.js", async original => ({
+  ...await original<typeof import("../schema-run-recovery-batch.js")>(),
+  runRecoveryBatchMigrations: [],
+}));
 
 import { closeDatabase, initDatabase } from "../db.js";
 import { retryAuditMysqlDdl } from "../schema-retry-audit.js";
