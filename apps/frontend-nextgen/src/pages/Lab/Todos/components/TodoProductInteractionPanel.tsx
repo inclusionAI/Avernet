@@ -54,7 +54,9 @@ export function TodoProductInteractionPanel({
 }: TodoProductInteractionPanelProps) {
   const [replyMessage, setReplyMessage] = useState('');
   const [reviewAction, setReviewAction] = useState<'approve' | 'reject' | null>(null);
-  const latestInteraction = interactions.at(-1);
+  const latestHumanInteraction = interactions
+    .filter((interaction) => interaction.kind === 'human_message')
+    .at(-1);
   const sendDisabled = loading || !canSend || !canInteractWithProductTodo(todoStatus);
   const reviewPendingStage =
     reviewStage?.reviewStageInstanceId && reviewStage.status === 'pending_action'
@@ -89,8 +91,8 @@ export function TodoProductInteractionPanel({
     // human message instead of silently dropping it for lack of a reply target.
     setReplyMessage('');
     const accepted = await onSubmit(
-      latestInteraction
-        ? { message: text, replyToInteractionId: latestInteraction.interactionId }
+      latestHumanInteraction
+        ? { message: text, replyToInteractionId: latestHumanInteraction.interactionId }
         : { message: text },
     );
     if (!accepted) setReplyMessage(text);
