@@ -72,9 +72,27 @@ class TodoProductInteractionRepositoryProtocol(Protocol):
     ) -> tuple[TodoProductInteraction, ...]: ...
 
     @abstractmethod
-    def list_due_interactions(
-        self, *, now: datetime, limit: int
+    def list_gate_failure_interactions(
+        self, *, limit: int
     ) -> tuple[TodoProductInteraction, ...]: ...
+
+    @abstractmethod
+    def list_stale_interactions(
+        self,
+        *,
+        now: datetime,
+        unclaimed_before: datetime,
+        limit: int,
+    ) -> tuple[TodoProductInteraction, ...]: ...
+
+    @abstractmethod
+    def claim_interaction_execution(
+        self,
+        *,
+        interaction_id: str,
+        now: datetime,
+        delivery_deadline_at: datetime,
+    ) -> TodoProductInteraction | None: ...
 
     @abstractmethod
     def begin_delivery_attempt(
@@ -96,7 +114,9 @@ class TodoProductInteractionRepositoryProtocol(Protocol):
     ) -> TodoProductInteraction: ...
 
     @abstractmethod
-    def get_blocking_interaction(self, *, todo_id: str) -> TodoProductInteraction | None: ...
+    def get_blocking_interaction(
+        self, *, todo_id: str
+    ) -> TodoProductInteraction | None: ...
 
     @abstractmethod
     def save_rollout_fence(

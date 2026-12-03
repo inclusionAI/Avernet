@@ -162,11 +162,11 @@ export function BotTeamNodeEditor({
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="human_intervention">通知人工处理</SelectItem>
-                <SelectItem value="automated_replan">自动调整方案并重新执行</SelectItem>
+                <SelectItem value="automated_replan">待办助手</SelectItem>
               </SelectContent>
             </Select>
             <span className="block text-[11px] font-normal text-muted-foreground">
-              自动处理会根据门禁反馈调整方案并创建新一轮执行。
+              待办助手会根据门禁反馈调整方案并创建新一轮执行。
             </span>
           </label>
         </div>

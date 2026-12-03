@@ -147,14 +147,28 @@ or `product_collet.http.create.start`) containing only the actual route, the
 response `request_id`, the caller `X-Request-ID` and bounded metadata/byte sizes.
 
 
-## Super-admin config-only replacement
+## Authenticated config-only replacement
 
 `PUT /api/v1/collaboration/task/context_collab/product_profiles/{profile_id}/config`
-is an **internal, super-admin-only** maintenance operation, separate from the
-ordinary Profile lifecycle update. It requires normal authenticated login and
-membership in the deployment's `user_config.admin.super_admin`; G1 repeats that
-check for direct Service API and repository callers. Empty admin configuration
-denies access. No `/products` or public `/openapi/v1` alias is added.
+is an **internal, login-required** operation, separate from the ordinary Profile
+lifecycle update. It requires normal authenticated human login, but deliberately
+does **not** check super-admin membership, Profile ownership, target permissions,
+tenant or environment. Empty/missing `user_config.admin.super_admin` does not
+restrict this operation. G1 requires a trusted human actor for direct Service API
+and repository callers; unbound Service API callers and non-human actors fail.
+The existing `ProductProfileConfigAdminProtocol` name is retained for consumer/DI
+compatibility, not as an admin requirement. No `/products` or public `/openapi/v1`
+alias is added.
+
+**Access impact:** any authenticated human who can reach this route can replace
+any Profile config in the connected database, including another tenant's
+production-labeled ONLINE Profile. Login is not target-level authorization.
+Deployments must account for this capability at ingress; the internal URL alone
+does not limit who can reach it. Other endpoints and admin permissions are
+unchanged.
+
+PUT replaces the entire `config` subresource at this URL, not the entire Profile.
+Other Profile columns remain unchanged; PATCH/POST aliases are not introduced.
 
 The body has exactly one required field, `config`: the **complete YAML string**
 for `product-profile/config@2` (compatible `config@1` is also accepted). It is not

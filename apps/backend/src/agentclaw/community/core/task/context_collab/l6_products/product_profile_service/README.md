@@ -3,8 +3,8 @@
 Owner: Backend `context_collab` L6. The [Service API](contracts.py) has seven async
 methods, implemented by [ProductProfileService](service.py). A separate
 `ProductProfileConfigAdminProtocol` / [ProductProfileConfigAdmin](config_admin.py)
-exposes super-admin-only config replacement; it is not an eighth ordinary runtime
-operation. Canonical
+exposes login-only cross-scope config replacement; it is not an eighth ordinary
+runtime operation. Canonical
 [ProductProfile](../product_profile.py) contains only `id/name/composition/stages`.
 `composition` records exact L5 Method contracts/policies; public creation takes
 only `name` and strict [YAML](stages_yaml.py) `stages`, installing the product-owned
@@ -132,17 +132,21 @@ unchanged.
 
 `ProductProfileConfigAdminProtocol.replace_config(profile_id, config)` is a
 separate maintenance capability, bound to a narrow config-only SQL repository.
-It requires the trusted actor to be a configured human super-admin, including
-for library/repository callers. It validates the entire versioned YAML config
-and stores the supplied text verbatim. The repository selects by primary key
-without tenant/environment or lifecycle restrictions; this exception is not
-available on the seven ordinary runtime methods or the existing Profile edit.
+It requires a trusted authenticated human actor, including for library/repository
+callers, but deliberately checks neither super-admin membership nor target Profile
+ownership/access. Every logged-in human may replace any reachable Profile across
+tenants and environments, including ONLINE Profiles. The retained `Admin` API
+name is for import/DI compatibility, not an administrator permission requirement.
+It validates the entire versioned YAML config and stores the supplied text
+verbatim. The repository selects by primary key without tenant/environment or
+lifecycle restrictions; this exception is not available on the seven ordinary
+runtime methods or the existing Profile edit.
 Only `config` changes, not audit, lifecycle, scope or timestamp columns. The
 repository intentionally does not parse the previous config so a broken Profile
 can be repaired. Missing IDs fail, commit failures roll back, and successful
 operations emit payload-free application audit logs.
 
-The [internal HTTP contract](../../../../../adapters/http/task/context_collab/README.md#super-admin-config-only-replacement)
+The [internal HTTP contract](../../../../../adapters/http/task/context_collab/README.md#authenticated-config-only-replacement)
 owns request/response examples, auth, limits, database reachability and rollback.
 This operation does not grant access to a separate prod database, create runtime
 work or migrate existing task state. In the five-table path, later queries use

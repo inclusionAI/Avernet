@@ -91,6 +91,7 @@ from agentclaw.community.di.todo_config import (
     TodoProgressProjectionConfig,
     TodoSchedulerConfig,
     TodoStateSyncConfig,
+    TodoGateFailureSchedulerConfig,
 )
 from agentclaw.community.plugin_api.database import DatabasePlugin
 from agentclaw.community.plugin_api.http_client import HttpClient, QUALIFIER_GENERAL
@@ -184,7 +185,6 @@ def test_task_todo_bindings_reject_invalid_scheduler_config(
 
     with pytest.raises(ValueError, match=match):
         TaskTodoBindings().todo_scheduler_config()
-
 
 
 def test_task_todo_bindings_parse_auto_import_scheduler_config(
@@ -283,9 +283,58 @@ def test_task_todo_bindings_reject_invalid_state_sync_config(
     _patch_block(monkeypatch, {"state_sync": {"lock_ttl": 1, "interval_jitter": 2}})
 
     with pytest.raises(
-        ValueError, match="todo.state_sync.lock_ttl must be greater than interval_jitter"
+        ValueError,
+        match="todo.state_sync.lock_ttl must be greater than interval_jitter",
     ):
         TaskTodoBindings().todo_state_sync_config()
+
+
+def test_task_todo_bindings_parse_gate_failure_config(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _patch_block(
+        monkeypatch,
+        {
+            "gate_failure_retry": {
+                "enabled": False,
+                "interval": "3",
+                "interval_jitter": "1",
+                "batch_size": "5",
+                "lock_ttl": "360",
+            }
+        },
+    )
+
+    assert TaskTodoBindings().todo_gate_failure_config() == (
+        TodoGateFailureSchedulerConfig(
+            enabled=False,
+            interval=3,
+            interval_jitter=1,
+            batch_size=5,
+            lock_ttl=360,
+        )
+    )
+
+
+@pytest.mark.parametrize(
+    "block,match",
+    [
+        (
+            {"gate_failure_retry": {"lock_ttl": 1, "interval_jitter": 2}},
+            "todo.gate_failure_retry.lock_ttl must be greater than interval_jitter",
+        ),
+        ({"gate_failure_retry": {"typo": 1}}, "unknown todo.gate_failure_retry key"),
+    ],
+)
+def test_task_todo_bindings_reject_invalid_gate_failure_config(
+    monkeypatch: pytest.MonkeyPatch,
+    block: Any,
+    match: str,
+) -> None:
+    _patch_block(monkeypatch, block)
+
+    with pytest.raises(ValueError, match=match):
+        TaskTodoBindings().todo_gate_failure_config()
 
 
 def test_task_module_installs_task_owned_todo_bindings():
@@ -441,16 +490,20 @@ def test_task_todo_bindings_resolve_source_client_and_service():
 def test_task_todo_bindings_wire_scheduler_resource_control(monkeypatch):
     monkeypatch.setattr(todo_bindings, "get_current_env", lambda: "test")
     todos, creation, cache, configs = object(), object(), object(), object()
-    injector = Injector([
-        TaskTodoBindings(),
-        _InstanceModule({
-            TodoRepositoryProtocol: todos,
-            TodoProductCreationServiceProtocol: creation,
-            CachePlugin: cache,
-            TaskConfigRepositoryProtocol: configs,
-            TodoSchedulerConfig: TodoSchedulerConfig(enabled=False),
-        }),
-    ])
+    injector = Injector(
+        [
+            TaskTodoBindings(),
+            _InstanceModule(
+                {
+                    TodoRepositoryProtocol: todos,
+                    TodoProductCreationServiceProtocol: creation,
+                    CachePlugin: cache,
+                    TaskConfigRepositoryProtocol: configs,
+                    TodoSchedulerConfig: TodoSchedulerConfig(enabled=False),
+                }
+            ),
+        ]
+    )
 
     scheduler = injector.get(TodoScheduler)
 

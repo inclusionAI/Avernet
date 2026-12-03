@@ -36,6 +36,7 @@ from agentclaw.community.core.task.todos.bot_team_service_protocol import (
 )
 from agentclaw.community.core.task.todos.errors import (
     TodoNotFoundError,
+    TodoProductInteractionTransitionError,
     TodoProductInvalidRuntimeBindingError,
     TodoProductRuntimeNotReadyError,
 )
@@ -96,14 +97,12 @@ from agentclaw.community.core.task.todos.stage_models import (
 from agentclaw.community.core.task.todos.stage_outcome_protocol import (
     TodoStageServiceProtocol,
 )
+from agentclaw.community.log import get_logger
 
 _PRODUCT_SOURCE = "todo_product"
 _STOP_MESSAGE = "请停止当前待办执行。"
-_DELIVERY_LEASE_SECONDS = 120
-_DELIVERY_ATTEMPT_TIMEOUT_SECONDS = 60
-_DELIVERY_DEADLINE_SECONDS = 5 * 60
-_MAX_DELIVERY_ATTEMPTS = 3
-_RETRY_BACKOFF_SECONDS = 10
+_INTERACTION_TIMEOUT_SECONDS = 5 * 60
+_INTERACTION_WATCHDOG_SECONDS = 6 * 60
 
 
 class TodoProductInteractionService(TodoProductInteractionServiceProtocol):
@@ -125,6 +124,8 @@ class TodoProductInteractionService(TodoProductInteractionServiceProtocol):
         self._repository = repository
         self._stages = stages
         self._projection = projection
+        self._logger = get_logger()
+        self._delivery_tasks: set[asyncio.Task[None]] = set()
 
     async def list_interactions(
         self,
@@ -219,16 +220,17 @@ class TodoProductInteractionService(TodoProductInteractionServiceProtocol):
             product_collet_id=self._collet_id(todo),
             reply_to_interaction_id=normalized_reply,
         )
+        self._start_delivery(interaction)
         return interaction
 
-    async def handle_gate_failure(
+    async def submit_gate_failure(
         self,
         *,
         todo_id: str,
         actor_id: str,
         stage_rollout_id: int,
         feedback: str,
-    ) -> bool:
+    ) -> TodoProductInteractionDeliveryState:
         normalized_todo = self._required(todo_id, "todo_id", MAX_TODO_ID_LENGTH)
         normalized_actor = self._required(actor_id, "actor_id", MAX_ACTOR_ID_LENGTH)
         normalized_feedback = self._required(
@@ -251,21 +253,59 @@ class TodoProductInteractionService(TodoProductInteractionServiceProtocol):
                 normalized_todo, stage_rollout_id
             ),
             kind=TodoProductInteractionKind.GATE_FAILURE,
-            actor_id="todo_assistant",
+            actor_id=normalized_actor,
             actor_name="待办助手",
             message=normalized_feedback,
             product_collet_id=self._collet_id(todo),
         )
-        if interaction.delivery_state is TodoProductInteractionDeliveryState.SUCCEEDED:
-            return True
-        if interaction.delivery_state is TodoProductInteractionDeliveryState.FAILED:
-            return False
-        completed = await self._deliver_gate_failure(
-            interaction,
-            normalized_actor,
-            stage_rollout_id=stage_rollout_id,
+        self._logger.info(
+            "[todo][gate-failure] gated state detected todo_id=%s "
+            "stage_rollout_id=%s interaction_id=%s state=%s",
+            normalized_todo,
+            stage_rollout_id,
+            interaction.interaction_id,
+            interaction.delivery_state.value,
         )
-        return completed.delivery_state is TodoProductInteractionDeliveryState.SUCCEEDED
+        return interaction.delivery_state
+
+    async def process_gate_failures(
+        self,
+        *,
+        now: datetime,
+        batch_size: int,
+    ) -> dict[str, int | tuple[str, ...]]:
+        if now.tzinfo is None:
+            raise ValueError("now must be timezone-aware")
+        if batch_size <= 0:
+            raise ValidationError("batch_size must be positive")
+        backlog = await asyncio.to_thread(
+            self._repository.list_gate_failure_interactions,
+            limit=batch_size,
+        )
+        if not backlog:
+            return {"inspected": 0, "claimed": 0, "succeeded": 0, "failed": 0}
+        deliveries = [
+            asyncio.create_task(self._claim_and_deliver_gate_failure(row, now=now))
+            for row in backlog
+        ]
+        results = await asyncio.gather(*deliveries)
+        succeeded = sum(
+            result[1] is TodoProductInteractionDeliveryState.SUCCEEDED
+            for result in results
+        )
+        failed_rows = tuple(
+            row
+            for row, result in zip(backlog, results)
+            if result[0]
+            and result[1] is not TodoProductInteractionDeliveryState.SUCCEEDED
+        )
+        return {
+            "inspected": len(backlog),
+            "claimed": sum(result[0] for result in results),
+            "succeeded": succeeded,
+            "failed": len(failed_rows),
+            "failed_interactions": tuple(row.interaction_id for row in failed_rows),
+        }
 
     async def cancel_interaction(
         self,
@@ -300,7 +340,52 @@ class TodoProductInteractionService(TodoProductInteractionServiceProtocol):
             message=_STOP_MESSAGE,
             product_collet_id=self._collet_id(todo),
         )
+        self._start_delivery(interaction)
         return interaction
+
+    def _start_delivery(self, interaction: TodoProductInteraction) -> None:
+        task = asyncio.create_task(
+            self._execute_interaction(interaction),
+            name=f"todo-product-interaction:{interaction.interaction_id}",
+        )
+        self._delivery_tasks.add(task)
+        task.add_done_callback(self._delivery_tasks.discard)
+
+    async def _execute_interaction(self, interaction: TodoProductInteraction) -> None:
+        now = datetime.now(timezone.utc)
+        try:
+            claimed = await asyncio.to_thread(
+                self._repository.claim_interaction_execution,
+                interaction_id=interaction.interaction_id,
+                now=now,
+                delivery_deadline_at=now
+                + timedelta(seconds=_INTERACTION_WATCHDOG_SECONDS),
+            )
+            if claimed is None:
+                return
+            try:
+                await asyncio.wait_for(
+                    self._deliver(
+                        claimed,
+                        claimed.actor_id,
+                        stop_target=(
+                            claimed.kind is TodoProductInteractionKind.STOP_REQUEST
+                        ),
+                    ),
+                    timeout=_INTERACTION_TIMEOUT_SECONDS,
+                )
+            except TimeoutError:
+                await self._fail_active(claimed, "product_interaction_timeout")
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:  # noqa: BLE001 - background boundary must terminate
+            self._logger.error(
+                "[todo][product-interaction] execution failed "
+                "interaction_id=%s error=%s",
+                interaction.interaction_id,
+                exc,
+            )
+            await self._fail_active(interaction, "product_interaction_unavailable")
 
     async def _deliver(
         self,
@@ -308,16 +393,7 @@ class TodoProductInteractionService(TodoProductInteractionServiceProtocol):
         actor_id: str,
         *,
         stop_target: bool = False,
-        now: datetime | None = None,
     ) -> TodoProductInteraction:
-        now = _require_utc_now(now)
-        interaction = await asyncio.to_thread(
-            self._repository.begin_delivery_attempt,
-            interaction_id=interaction.interaction_id,
-            now=now,
-            delivery_deadline_at=now + timedelta(seconds=_DELIVERY_DEADLINE_SECONDS),
-            lease_until=now + timedelta(seconds=_DELIVERY_LEASE_SECONDS),
-        )
         context = ActorContext(
             actor=PrincipalRef("human", actor_id),
             source=_PRODUCT_SOURCE,
@@ -330,11 +406,7 @@ class TodoProductInteractionService(TodoProductInteractionServiceProtocol):
                 )
             runtime = parse_product_rollouts(raw_rollouts)
         except Exception:
-            return await self._retry(
-                interaction,
-                "product_runtime_unavailable",
-                now=now,
-            )
+            return await self._fail(interaction, "product_runtime_unavailable")
 
         interaction = await asyncio.to_thread(
             self._repository.save_rollout_fence,
@@ -353,17 +425,9 @@ class TodoProductInteractionService(TodoProductInteractionServiceProtocol):
         except ContextCollabVersionConflict:
             return await self._fail(interaction, "stale_rollout_revision")
         except (ConnectionError, TimeoutError, asyncio.TimeoutError):
-            return await self._retry(
-                interaction,
-                "interaction_delivery_unknown",
-                now=now,
-            )
+            return await self._fail(interaction, "interaction_delivery_unknown")
         except Exception:
-            return await self._retry(
-                interaction,
-                "product_interaction_unavailable",
-                now=now,
-            )
+            return await self._fail(interaction, "product_interaction_unavailable")
 
         try:
             adjust = AdjustTypeEnum(result.type)
@@ -385,6 +449,71 @@ class TodoProductInteractionService(TodoProductInteractionServiceProtocol):
                 )
             await self._cancel_todo(interaction, actor_id)
         return completed
+
+    async def _claim_and_deliver_gate_failure(
+        self,
+        interaction: TodoProductInteraction,
+        *,
+        now: datetime,
+    ) -> tuple[bool, TodoProductInteractionDeliveryState]:
+        claimed = await asyncio.to_thread(
+            self._repository.claim_interaction_execution,
+            interaction_id=interaction.interaction_id,
+            now=now,
+            delivery_deadline_at=now + timedelta(seconds=_INTERACTION_WATCHDOG_SECONDS),
+        )
+        if claimed is None:
+            self._logger.info(
+                "[todo][gate-failure] delivery already claimed or terminal "
+                "interaction_id=%s",
+                interaction.interaction_id,
+            )
+            return False, interaction.delivery_state
+        stage_rollout_id = _stage_rollout_id(claimed.interaction_id)
+        self._logger.info(
+            "[todo][gate-failure] delivery claimed todo_id=%s "
+            "stage_rollout_id=%s interaction_id=%s",
+            claimed.todo_id,
+            stage_rollout_id,
+            claimed.interaction_id,
+        )
+        try:
+            completed = await asyncio.wait_for(
+                self._deliver_gate_failure(
+                    claimed,
+                    claimed.actor_id,
+                    stage_rollout_id=stage_rollout_id,
+                ),
+                timeout=_INTERACTION_TIMEOUT_SECONDS,
+            )
+        except asyncio.TimeoutError:
+            await self._fail_active(claimed, "product_interaction_timeout")
+            self._logger.warning(
+                "[todo][gate-failure] delivery timed out "
+                "interaction_id=%s timeout_seconds=%s",
+                claimed.interaction_id,
+                _INTERACTION_TIMEOUT_SECONDS,
+            )
+            return True, TodoProductInteractionDeliveryState.FAILED
+        except Exception as exc:  # noqa: BLE001 - scheduler isolation
+            await self._fail_active(claimed, "gate_failure_delivery_failed")
+            self._logger.error(
+                "[todo][gate-failure] delivery failed "
+                "interaction_id=%s todo_id=%s error=%s",
+                claimed.interaction_id,
+                claimed.todo_id,
+                exc,
+            )
+            return True, TodoProductInteractionDeliveryState.FAILED
+        self._logger.info(
+            "[todo][gate-failure] delivery completed "
+            "interaction_id=%s todo_id=%s state=%s response_type=%s",
+            claimed.interaction_id,
+            claimed.todo_id,
+            completed.delivery_state.value,
+            completed.response.type if completed.response is not None else "-",
+        )
+        return True, completed.delivery_state
 
     async def _deliver_gate_failure(
         self,
@@ -435,11 +564,7 @@ class TodoProductInteractionService(TodoProductInteractionServiceProtocol):
         except ContextCollabVersionConflict:
             return await self._fail(interaction, "stale_rollout_revision")
         except (ConnectionError, TimeoutError, asyncio.TimeoutError):
-            return await self._retry(
-                interaction,
-                "interaction_delivery_unknown",
-                now=datetime.now(timezone.utc),
-            )
+            return await self._fail(interaction, "interaction_delivery_unknown")
         except Exception:
             return await self._fail(interaction, "product_interaction_unavailable")
 
@@ -469,7 +594,7 @@ class TodoProductInteractionService(TodoProductInteractionServiceProtocol):
             response_message=self._safe_response(result.message),
         )
 
-    async def recover_due_interactions(
+    async def expire_stale_interactions(
         self,
         *,
         now: datetime,
@@ -479,59 +604,23 @@ class TodoProductInteractionService(TodoProductInteractionServiceProtocol):
             raise ValueError("now must be timezone-aware")
         if batch_size <= 0:
             raise ValueError("batch_size must be positive")
-        due = await asyncio.to_thread(
-            self._repository.list_due_interactions,
+        stale = await asyncio.to_thread(
+            self._repository.list_stale_interactions,
             now=now,
+            unclaimed_before=now - timedelta(seconds=_INTERACTION_WATCHDOG_SECONDS),
             limit=batch_size,
         )
-        succeeded = 0
-        retry_scheduled = 0
-        failed = 0
-        for interaction in due:
-            if self._delivery_expired(interaction, now):
-                result = await self._fail(
-                    interaction,
-                    "product_interaction_timeout",
-                )
-            else:
-                try:
-                    result = await asyncio.wait_for(
-                        self._deliver(
-                            interaction,
-                            interaction.actor_id,
-                            stop_target=(
-                                interaction.kind
-                                is TodoProductInteractionKind.STOP_REQUEST
-                            ),
-                            now=now,
-                        ),
-                        timeout=_DELIVERY_ATTEMPT_TIMEOUT_SECONDS,
-                    )
-                except TimeoutError:
-                    current = await asyncio.to_thread(
-                        self._repository.get_interaction,
-                        todo_id=interaction.todo_id,
-                        interaction_id=interaction.interaction_id,
-                    )
-                    result = await self._retry(
-                        current,
-                        "interaction_delivery_unknown",
-                        now=now,
-                    )
-            if result.delivery_state is (TodoProductInteractionDeliveryState.SUCCEEDED):
-                succeeded += 1
-            elif result.delivery_state is (
-                TodoProductInteractionDeliveryState.DELIVERY_UNKNOWN
-            ):
-                retry_scheduled += 1
-            elif result.delivery_state is (TodoProductInteractionDeliveryState.FAILED):
-                failed += 1
+        failed_ids: list[str] = []
+        for interaction in stale:
+            try:
+                await self._fail(interaction, "product_interaction_timeout")
+            except TodoProductInteractionTransitionError:
+                continue
+            failed_ids.append(interaction.interaction_id)
         return {
-            "due": len(due),
-            "succeeded": succeeded,
-            "retry_scheduled": retry_scheduled,
-            "failed": failed,
-            "failed_interactions": (),
+            "stale": len(stale),
+            "failed": len(failed_ids),
+            "failed_interactions": tuple(failed_ids),
         }
 
     async def _timeline(
@@ -662,41 +751,20 @@ class TodoProductInteractionService(TodoProductInteractionServiceProtocol):
             failure_code=failure_code,
         )
 
-    async def _retry(
-        self,
-        interaction: TodoProductInteraction,
-        failure_code: str,
-        *,
-        now: datetime,
-    ) -> TodoProductInteraction:
-        if self._delivery_expired(interaction, now):
-            return await self._fail(interaction, "product_interaction_timeout")
-        delay = max(
-            _RETRY_BACKOFF_SECONDS,
-            _RETRY_BACKOFF_SECONDS << min(interaction.attempt_count, 5),
-        )
-        next_retry_at = now + timedelta(seconds=delay)
-        deadline = _parse_interaction_datetime(interaction.delivery_deadline_at) or (
-            now + timedelta(seconds=_DELIVERY_DEADLINE_SECONDS)
-        )
-        if next_retry_at > deadline:
-            return await self._fail(interaction, "product_interaction_timeout")
-        return await asyncio.to_thread(
-            self._repository.schedule_retry,
-            interaction_id=interaction.interaction_id,
-            failure_code=failure_code,
-            next_retry_at=next_retry_at,
-        )
-
-    @staticmethod
-    def _delivery_expired(
-        interaction: TodoProductInteraction,
-        now: datetime,
-    ) -> bool:
-        if interaction.attempt_count >= _MAX_DELIVERY_ATTEMPTS:
-            return True
-        deadline = _parse_interaction_datetime(interaction.delivery_deadline_at)
-        return deadline is not None and now >= deadline
+    async def _fail_active(
+        self, interaction: TodoProductInteraction, failure_code: str
+    ) -> None:
+        try:
+            await self._fail(interaction, failure_code)
+        except TodoProductInteractionTransitionError:
+            return
+        except Exception as exc:  # noqa: BLE001 - preserve task cleanup
+            self._logger.error(
+                "[todo][product-interaction] terminal state write failed "
+                "interaction_id=%s error=%s",
+                interaction.interaction_id,
+                exc,
+            )
 
     async def _cancel_todo(
         self, interaction: TodoProductInteraction, actor_id: str
@@ -789,18 +857,9 @@ class TodoProductInteractionService(TodoProductInteractionServiceProtocol):
         return normalized
 
 
-def _require_utc_now(value: datetime | None) -> datetime:
-    if value is None:
-        return datetime.now(timezone.utc)
-    if value.tzinfo is None:
-        raise ValueError("now must be timezone-aware")
-    return value
-
-
-def _parse_interaction_datetime(value: str | None) -> datetime | None:
-    if value is None:
-        return None
-    parsed = datetime.fromisoformat(value)
-    if parsed.tzinfo is None:
-        return parsed.replace(tzinfo=timezone.utc)
-    return parsed.astimezone(timezone.utc)
+def _stage_rollout_id(interaction_id: str) -> int:
+    value = interaction_id.rsplit(":", 1)[-1]
+    try:
+        return int(value)
+    except ValueError:
+        return 0
