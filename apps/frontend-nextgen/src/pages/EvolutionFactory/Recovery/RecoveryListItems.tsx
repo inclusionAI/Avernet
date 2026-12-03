@@ -8,7 +8,7 @@ import { Hint } from '../shared';
 import { OriginalSessionLink, RecoveryBotCell } from './RecoveryBot';
 import { RecoveryConclusion } from './RecoveryConclusion';
 
-export const recoveryListWidths = ['w-[220px]', 'w-[160px]', 'w-[108px]', 'w-[88px]', 'w-[198px]', ''];
+export const recoveryListWidths = ['w-[220px]', 'w-[160px]', 'w-[108px]', 'w-[88px]', 'w-[244px]', ''];
 
 function StatusBadge({ item }: { item: RecoveryRecord }) {
   const { label, tone } = recoveryListStatus(item);
@@ -71,7 +71,7 @@ export const recoveryRecordColumns: DataTableColumn<RecoveryRecord>[] = [
     cell: (item) => (
       <div className="flex min-w-0 items-center gap-2">
         <Hint content={item.overview}>
-          <div className="line-clamp-2 flex-1 break-words text-foreground">{item.overview || '—'}</div>
+          <div className="line-clamp-2 flex-1 break-words text-[13px] text-foreground">{item.overview || '—'}</div>
         </Hint>
         <ChevronRight size={14} className="ml-auto shrink-0 text-muted-foreground" aria-hidden />
       </div>
