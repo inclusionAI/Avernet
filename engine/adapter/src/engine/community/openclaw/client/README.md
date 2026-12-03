@@ -50,7 +50,14 @@ is removed when the consumer leaves. Admission is bounded to 1024
 active/unconfirmed sessions and 32 requests per session; slow-consumer output
 is capped at 1.5 MiB while the observer continues independently.
 
-The delivery deadline (20 minutes by default, or `timeoutMs`) ends only delivery:
+Default delivery expires after 20 consecutive minutes without correlated progress,
+not 20 minutes of total runtime. New assistant text and tool inputs/results on
+the direct run or an exactly registered live child (including changed partial tool
+output, excluding wrapper timing metadata), plus newly accepted child
+completion/announce receipts, extend the window. Heartbeats, status/process
+polls, duplicate snapshots and unrelated session traffic do not. An explicit
+`timeoutMs` remains a fixed budget; queue admission and ACK limits do not change.
+The deadline ends only delivery:
 it reports `DISPATCH_UNCONFIRMED` once and detaches the caller. The original
 worker keeps the session lock, root identity, child receipts and announce
 listeners until the **whole turn** settles. No old generation is retried and no
