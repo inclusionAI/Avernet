@@ -3,6 +3,7 @@ import { once } from 'node:events';
 import type { AddressInfo } from 'node:net';
 import Database from 'better-sqlite3';
 import express from 'express';
+import { rateLimit } from 'express-rate-limit';
 import { afterEach, expect, it, vi } from 'vitest';
 import { runMigrations, SqliteDatabase } from '@avernet/clawweb-shared/server/db';
 import { runRecoveryLaunchOriginVersion } from '@avernet/clawweb-shared/server/schema-run-recovery-batch';
@@ -47,13 +48,14 @@ async function fixture(mode: 'record' | 'legacy' | 'public' = 'record') {
   const events = new FlowEventRepository(db);
   const app = express();
   app.use(express.json());
+  const engineRateLimit = rateLimit({ windowMs: 60_000, limit: 20 });
   const engineAuth = createInternalEngineAuth({
     environment: 'prod',
     publicKeyB64: KEY.publicKey.export({ type: 'spki', format: 'der' }).toString('base64'),
   });
-  app.use('/api/internal/runs', engineAuth, createInternalRunsRouter(runs, nodes));
-  app.use('/api/internal/events', engineAuth, createInternalEventsRouter(events));
-  app.use('/api/internal/node-executions', engineAuth, createInternalNodeExecutionsRouter(nodes));
+  app.use('/api/internal/runs', engineRateLimit, engineAuth, createInternalRunsRouter(runs, nodes));
+  app.use('/api/internal/events', engineRateLimit, engineAuth, createInternalEventsRouter(events));
+  app.use('/api/internal/node-executions', engineRateLimit, engineAuth, createInternalNodeExecutionsRouter(nodes));
   const server = app.listen(0, '127.0.0.1');
   await once(server, 'listening');
   cleanups.push(() => new Promise<void>(resolve => server.close(() => resolve())));
