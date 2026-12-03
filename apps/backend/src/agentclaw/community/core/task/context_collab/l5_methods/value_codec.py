@@ -17,6 +17,11 @@ from agentclaw.community.core.task.context_collab.errors import (
 
 _type_hints = lru_cache(maxsize=128)(get_type_hints)
 
+# Union failure reports carry installed type names and static reasons only;
+# never stored definition content. Budgets keep nested unions bounded.
+_UNION_ARM_CHARS = 120
+_UNION_DETAIL_CHARS = 1024
+
 
 def encode(value):
     from agentclaw.community.core.task.context_collab.l5_methods.method_profile import (
@@ -70,13 +75,16 @@ def decode(data, expected, registry, method_resolver=None):
             raise ContextCollabValidationError("unknown definition literal")
         return data
     if origin in (Union, UnionType):
+        failures = []
         for option in args:
             try:
                 return decode(data, option, registry, method_resolver)
-            except ContextCollabValidationError:
-                continue
+            except ContextCollabValidationError as error:
+                name = getattr(option, "__name__", None) or str(option)
+                failures.append(f"{name}: {error}"[:_UNION_ARM_CHARS])
+        detail = "; ".join(failures)[:_UNION_DETAIL_CHARS]
         raise ContextCollabValidationError(
-            "definition union type/discriminator mismatch"
+            f"definition union type/discriminator mismatch [{detail}]"
         )
     if origin is tuple:
         if type(data) is not list or len(args) != 2 or args[1] is not Ellipsis:
