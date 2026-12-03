@@ -16,9 +16,10 @@ async function diagnosis(id: string, extra: { decision?: string; category?: stri
     [id, extra.owner ?? 'owner', extra.time ?? 100, extra.decision ?? 'ALERT', 'category' in extra ? extra.category : '外部服务异常',
       extra.handler ?? 'NOT_COMPLETED', extra.decision === 'PASS' ? null : 'TC.MCP.DATA', JSON.stringify(extra.results ?? [])]);
 }
-async function task(id: string, eventId: string, owner = 'owner', localEffect?: string) {
+async function task(id: string, eventId: string, owner = 'owner', localEffect?: string,
+  extra: { status?: string; completionReason?: string } = {}) {
   await db.exec('INSERT INTO ce_tasks (task_id, user_id, bot_id, task_type, gmt_create, config_json) VALUES (?, ?, ?, ?, ?, ?)',
-    [id, owner, 'bot', 'session_recovery', 1, JSON.stringify({ request: { event_id: eventId, session_key: 'session', target: { bot_id: 'bot', entity_id: owner, env: 'prod' } }, status: 'completed', phase: 'verify', ...(localEffect ? { judgment: { effect: localEffect } } : {}) })]);
+    [id, owner, 'bot', 'session_recovery', 1, JSON.stringify({ request: { event_id: eventId, session_key: 'session', target: { bot_id: 'bot', entity_id: owner, env: 'prod' } }, status: 'completed', phase: 'verify', ...(localEffect ? { judgment: { effect: localEffect } } : {}), ...extra })]);
 }
 beforeEach(async () => {
   db = database(':memory:'); await initializeMonitoringSqlite(db);
@@ -28,6 +29,39 @@ beforeEach(async () => {
 });
 afterEach(async () => { await db?.close(); });
 describe('TC diagnosis and recovery records', () => {
+  it('includes pending Owner actions and terminal handoffs before pagination without changing their status', async () => {
+    for (let i = 0; i < 13; i++) {
+      await task('SR-owner-' + i, 'missing', 'owner', undefined,
+        i % 2 ? { status: 'waiting_owner' } : { completionReason: 'owner_handoff' });
+    }
+    await diagnosis('normal', { decision: 'PASS', handler: 'COMPLETED' });
+    for (const status of ['running', 'waiting_effect', 'failed', 'canceled']) {
+      await task('SR-' + status, 'missing', 'owner', undefined, { status });
+    }
+    await task('SR-recovered', 'missing', 'owner', 'recovered');
+    await task('SR-user-continued', 'missing', 'owner', undefined, { completionReason: 'user_continued' });
+    await task('SR-other-owner', 'missing', 'other', undefined, { completionReason: 'owner_handoff' });
+    const first = await repo.list([target], 'owner', query({ needsOwner: 'true', pageSize: '10' }));
+    const second = await repo.list([target], 'owner', query({ needsOwner: 'true', pageSize: '10', page: '2' }));
+    expect(first).toMatchObject({ total: 13, page: 1 });
+    expect(first.items).toHaveLength(10);
+    expect(second).toMatchObject({ total: 13, page: 2 });
+    expect(second.items).toHaveLength(3);
+    const items = [...first.items, ...second.items];
+    expect(new Set(items.map(item => item.taskId)).size).toBe(13);
+    expect(items.every(item => item.status === 'waiting_owner'
+      || item.status === 'completed' && item.completionReason === 'owner_handoff')).toBe(true);
+    expect(await repo.list([target], 'owner', query({ needsOwner: 'true', status: 'completed' }))).toMatchObject({ total: 7 });
+    expect(await repo.list([target], 'owner', query({ needsOwner: 'true', status: 'failed' }))).toMatchObject({ total: 0 });
+    expect(await repo.list([target], 'owner', query({ needsOwner: 'true', env: 'pre' }))).toMatchObject({ total: 0 });
+    expect(await repo.detail([target], 'owner', 'task:SR-owner-0')).toMatchObject({ status: 'completed', completionReason: 'owner_handoff' });
+  });
+  it('validates the optional Owner-action filter without changing existing status semantics', () => {
+    expect(query({ needsOwner: 'true' }).needsOwner).toBe(true);
+    expect(query({ needsOwner: 'false' }).needsOwner).toBeUndefined();
+    expect(query({ status: 'waiting_owner' })).toMatchObject({ status: 'waiting_owner' });
+    for (const needsOwner of ['yes', '1', true, ['true']]) expect(() => query({ needsOwner })).toThrow();
+  });
   it('keeps diagnosis-only records, distinguishes normal from missing classification, and never invents a task', async () => {
     await diagnosis('normal', { decision: 'PASS', handler: 'COMPLETED', category: null });
     await diagnosis('incomplete', { decision: 'PASS', handler: 'NOT_COMPLETED', category: null });

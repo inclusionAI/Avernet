@@ -6,13 +6,21 @@ Both require `spaceId` and current space membership. The existing owner-only
 task-list visibility policy is retained; space membership alone grants no access
 to another Owner's records. Existing ClawWeb endpoints are unchanged.
 
-The list accepts `botId`, `env`, `status`, `conclusion`, `effect`, `start`, `end`,
+The list accepts `botId`, `env`, `status`, `conclusion`, `effect`, `needsOwner`, `start`, `end`,
 `page` and `pageSize` (10/20/50). No keyword search is provided. Dates use epoch
 milliseconds with inclusive start and exclusive end, applied to diagnosis time
 or task creation time when a task has no matching diagnosis. Status additionally
 supports `not_created` and `not_needed`. Filters execute before SQL pagination.
 Conclusions are facets of the visible Bot/date scope, independent of selected
 status, effect and conclusion.
+
+`needsOwner=true` selects tasks waiting for Owner approval or feedback
+(`waiting_owner`) together with tasks already completed through Owner handoff
+(`completed` with `completionReason=owner_handoff`). It combines with the other
+filters before counting and pagination. Task statuses remain unchanged: a handoff
+is terminal, while a waiting task can resume after Owner action. `false` or omission
+adds no Owner-action condition. Result notices, automatic execution and failures
+alone do not qualify.
 
 Each diagnosis without a matching recovery task remains a record. A matching
 task replaces that diagnosis-only row; multiple tasks for one diagnosis remain
