@@ -105,8 +105,13 @@ class TodoRepositoryProtocol(Protocol):
         *,
         statuses: tuple[TodoStatus, ...],
         limit: int,
+        offset: int = 0,
     ) -> tuple[TodoRecord, ...]:
-        """Return active Product-bound Todos for periodic runtime work."""
+        """Return one ordered page of active Product-bound Todos.
+
+        Callers rotate ``offset`` across ticks so every eligible Todo is
+        eventually inspected instead of rescanning the same oldest rows.
+        """
         ...
 
     @abstractmethod

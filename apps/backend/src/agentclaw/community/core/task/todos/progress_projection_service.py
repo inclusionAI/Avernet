@@ -50,16 +50,12 @@ from agentclaw.community.log import get_logger
 
 logger = get_logger()
 
-_ACTIVE_PRODUCT_STATUSES = (
-    TodoStatus.IN_PROGRESS,
-    TodoStatus.PENDING_ACTION,
-    TodoStatus.INTERRUPTED,
-)
-_LIVE_RUNTIME_STATUSES = {
-    StatusEnum.CREATE,
+_ACTIVE_PRODUCT_STATUSES = (TodoStatus.IN_PROGRESS,)
+_LIVE_RUNTIME_PRIORITY = (
     StatusEnum.RUNNING,
     StatusEnum.REVIEWING,
-}
+    StatusEnum.CREATE,
+)
 _FINALIZABLE_RUNTIME_STATUSES = {
     StatusEnum.RUN_FINISHED,
     StatusEnum.RUN_FAILED,
@@ -88,14 +84,18 @@ class TodoProgressProjectionService:
         now: datetime,
         batch_size: int,
         message_limit: int,
+        offset: int = 0,
     ) -> tuple[dict[str, int], tuple[str, ...]]:
         if now.tzinfo is None:
             raise ValueError("now must be timezone-aware")
         if batch_size < 1 or message_limit < 1:
             raise ValueError("run dimensions must be positive")
+        if offset < 0:
+            raise ValueError("scan offset must be non-negative")
         todos = self._todos.list_product_todos_by_statuses(
             statuses=_ACTIVE_PRODUCT_STATUSES,
             limit=batch_size,
+            offset=offset,
         )
         inspected = 0
         updated = 0
@@ -113,8 +113,18 @@ class TodoProgressProjectionService:
             except Exception as exc:  # noqa: BLE001 - isolate one Todo
                 failures.append(todo.todo_id)
                 _log_projection_failure(todo.todo_id, exc)
+        # A full page means there may be more eligible Todos. Advance the
+        # scan offset so the next tick inspects the next page instead of
+        # repeatedly rescanning the same oldest rows. A short page marks the
+        # end of this pass; the following tick restarts from the beginning.
+        next_offset = offset + len(todos) if len(todos) == batch_size else 0
         return (
-            {"inspected": inspected, "updated": updated, "failed": len(failures)},
+            {
+                "inspected": inspected,
+                "updated": updated,
+                "failed": len(failures),
+                "next_offset": next_offset,
+            },
             tuple(failures),
         )
 
@@ -171,13 +181,32 @@ class TodoProgressProjectionService:
                 stage.stage_rollout_id,
                 limit=message_limit,
             )
-        digest = message_digest(details.messages)
+        page_last_message_id = _last_message_id(details.messages)
+        new_messages = _messages_after_cursor(
+            details.messages,
+            cursor.last_message_id if cursor is not None else None,
+        )
+        if not new_messages:
+            if cursor is not None:
+                self._projection.touch_cursor(
+                    todo_id=todo.todo_id,
+                    stage_rollout_id=stage.stage_rollout_id,
+                    stage_code=stage.name,
+                    last_message_id=page_last_message_id or cursor.last_message_id,
+                    last_message_digest=cursor.last_message_digest,
+                    previous_summary=cursor.previous_summary,
+                    previous_ongoing=cursor.previous_ongoing,
+                    last_seen_at=now,
+                )
+            return False
+
+        digest = message_digest(new_messages)
         if cursor is not None and cursor.last_message_digest == digest:
             self._projection.touch_cursor(
                 todo_id=todo.todo_id,
                 stage_rollout_id=stage.stage_rollout_id,
                 stage_code=stage.name,
-                last_message_id=cursor.last_message_id,
+                last_message_id=page_last_message_id or cursor.last_message_id,
                 last_message_digest=digest,
                 previous_summary=cursor.previous_summary,
                 previous_ongoing=cursor.previous_ongoing,
@@ -202,10 +231,10 @@ class TodoProgressProjectionService:
             previous_summary=previous_summary,
             previous_ongoing=previous_ongoing,
             milestones=milestones,
-            messages=details.messages,
+            messages=new_messages,
             now=now,
         )
-        last_message_id = _last_message_id(details.messages)
+        last_message_id = page_last_message_id
         if not increment.summary:
             self._projection.touch_cursor(
                 todo_id=todo.todo_id,
@@ -219,7 +248,7 @@ class TodoProgressProjectionService:
             )
             return True
 
-        occurred_at = _occurred_at(details.messages, now)
+        occurred_at = _occurred_at(new_messages, now)
         record = self._projection.upsert_step(
             progress_step_id=_phase_progress_step_id(
                 todo_id=todo.todo_id,
@@ -265,16 +294,14 @@ def _log_projection_failure(todo_id: str, exc: BaseException) -> None:
 
 
 def _select_projection_stage(stages: list[Any]) -> Any | None:
-    live_stage = next(
-        (
-            item
-            for item in stages
-            if item.status in _LIVE_RUNTIME_STATUSES and bool(item.session_id)
-        ),
-        None,
-    )
-    if live_stage is not None:
-        return live_stage
+    # A rollout can carry every configured node, including future nodes that
+    # already have a placeholder status. Prefer the actually running stage,
+    # then a stage waiting for review, and only then an unstarted node. Within
+    # one status the later node in workflow order is the current one.
+    for status in _LIVE_RUNTIME_PRIORITY:
+        for item in reversed(stages):
+            if item.status is status and bool(item.session_id):
+                return item
     return next(
         (
             item
@@ -297,17 +324,41 @@ def _phase_progress_step_id(
     return f"tps_{phase.value}_{digest}"
 
 
+def _messages_after_cursor(
+    messages: list[Any], last_message_id: str | None
+) -> list[Any]:
+    """Return only messages newer than the persisted stage cursor.
+
+    The provider returns a bounded latest window. When the cursor message is
+    still inside that window, drop it and everything before it. When the
+    cursor has fallen out of the window we cannot prove which messages were
+    already processed, so the bounded window is treated as new; the persisted
+    digest still prevents an unchanged window from being summarized again.
+    """
+
+    if not last_message_id or last_message_id == "empty":
+        return list(messages)
+    for index in range(len(messages) - 1, -1, -1):
+        if _message_identity(messages[index]) == last_message_id:
+            return list(messages[index + 1 :])
+    return list(messages)
+
+
+def _message_identity(message: Any) -> str | None:
+    if not isinstance(message, dict):
+        return None
+    for key in ("message_id", "id"):
+        value = message.get(key)
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+    return None
+
+
 def _last_message_id(messages: list[Any]) -> str:
     if not messages:
         return "empty"
     tail = messages[-1]
-    if not isinstance(tail, dict):
-        return f"message-{len(messages)}"
-    for key in ("message_id", "id"):
-        value = tail.get(key)
-        if isinstance(value, str) and value.strip():
-            return value.strip()
-    return f"message-{len(messages)}"
+    return _message_identity(tail) or f"message-{len(messages)}"
 
 
 def _occurred_at(messages: list[Any], now: datetime) -> str:

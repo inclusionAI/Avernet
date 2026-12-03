@@ -473,11 +473,14 @@ class TodoRepository(TodoRepositoryProtocol):
         *,
         statuses: tuple[TodoStatus, ...],
         limit: int,
+        offset: int = 0,
     ) -> tuple[TodoRecord, ...]:
         if not statuses:
             return ()
         if type(limit) is not int or limit < 1:
             raise ValueError("limit must be a positive integer")
+        if type(offset) is not int or offset < 0:
+            raise ValueError("offset must be a non-negative integer")
         with self._db.orm_session() as db:
             rows = (
                 self._scoped_query(db)
@@ -486,6 +489,7 @@ class TodoRepository(TodoRepositoryProtocol):
                     TodoModel.product_collet_id.isnot(None),
                 )
                 .order_by(asc(TodoModel.gmt_create), asc(TodoModel.id))
+                .offset(offset)
                 .limit(limit)
                 .all()
             )
