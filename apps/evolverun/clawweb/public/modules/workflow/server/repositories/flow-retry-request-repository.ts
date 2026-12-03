@@ -45,6 +45,13 @@ export class RetryRequestCancelledError extends Error {
   }
 }
 
+export class RetryRequestManagedElsewhereError extends Error {
+  constructor() {
+    super('An audited retry is already open for this run');
+    this.name = 'RetryRequestManagedElsewhereError';
+  }
+}
+
 export class FlowRetryRequestRepository {
   constructor(private db: IDatabase) {}
 
@@ -67,6 +74,10 @@ export class FlowRetryRequestRepository {
           if (cancelled.length) throw new RetryRequestCancelledError(input.flowId);
         };
         await rejectCancelled();
+        // Uses the existing status column so this remains compatible before DDL.
+        const [managed] = await tx.query<{ request_id: string }>(
+          "SELECT request_id FROM flow_retry_requests WHERE flow_id = ? AND status = 'v2_managed' LIMIT 1", [input.flowId]);
+        if (managed) throw new RetryRequestManagedElsewhereError();
         const open = await tx.query<FlowRetryRequestRow>(
           `SELECT * FROM flow_retry_requests WHERE flow_id = ? AND status IN ('pending','claimed')
            AND NOT EXISTS (SELECT 1 FROM flow_runs WHERE flow_id = ? AND status IN ('cancelled', 'canceled'))
@@ -92,7 +103,7 @@ export class FlowRetryRequestRepository {
         return rows[0] ?? null;
       });
     } catch (error) {
-      if (error instanceof RetryRequestCancelledError) throw error;
+      if (error instanceof RetryRequestCancelledError || error instanceof RetryRequestManagedElsewhereError) throw error;
       const msg = error instanceof Error ? error.message : String(error);
       console.warn(`[db] FlowRetryRequestRepository.create failed: ${msg} (dbType=${this.db.dbType}, flowId=${input.flowId})`);
       return null;
@@ -140,7 +151,7 @@ export class FlowRetryRequestRepository {
   async complete(requestId: string, ok: boolean, message: string): Promise<boolean> {
     try {
       const result = await this.db.exec(
-        "UPDATE flow_retry_requests SET status = ?, result_message = ? WHERE request_id = ?",
+        "UPDATE flow_retry_requests SET status = ?, result_message = ? WHERE request_id = ? AND status NOT IN ('v2_managed','v2_rejected')",
         [ok ? "completed" : "failed", message, requestId],
       );
       return result.affectedRows > 0;
@@ -155,7 +166,7 @@ export class FlowRetryRequestRepository {
   async release(requestId: string): Promise<boolean> {
     try {
       const result = await this.db.exec(
-        "UPDATE flow_retry_requests SET status = 'pending', attempts = attempts + 1, claim_engine = NULL, claimed_at = NULL WHERE request_id = ?",
+        "UPDATE flow_retry_requests SET status = 'pending', attempts = attempts + 1, claim_engine = NULL, claimed_at = NULL WHERE request_id = ? AND status NOT IN ('v2_managed','v2_rejected')",
         [requestId],
       );
       return result.affectedRows > 0;

@@ -1,4 +1,6 @@
 import { seedLegacyApprovalCards } from './legacy-approval-cards-fixture.js';
+import { seedLegacyRetryTables } from './legacy-retry-audit-fixture.js';
+import { preprovisionRetryAuditForMysqlMock } from './retry-audit-mysql-fixture.js';
 import Database from 'better-sqlite3';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -28,6 +30,7 @@ async function withSqlite(test: (raw: Database.Database, db: SqliteDatabase) => 
 
 function previousSchema(raw: Database.Database) {
   seedLegacyApprovalCards(raw);
+  seedLegacyRetryTables(raw);
   raw.exec(`CREATE TABLE schema_version (id INTEGER PRIMARY KEY, version INTEGER, description TEXT,
     gmt_create INTEGER DEFAULT (unixepoch()), gmt_modified INTEGER DEFAULT (unixepoch()));
     INSERT INTO schema_version (version, description) VALUES (156, 'previous');
@@ -189,6 +192,7 @@ function mysqlDb(
     throw new Error(`Unexpected query: ${sql}`);
   });
   const db: IDatabase = { dbType, dialect: dialectFor(dbType), exec, query, transaction: fn => fn(db), close: async () => {} };
+  preprovisionRetryAuditForMysqlMock(db);
   return { db, exec, query, columns };
 }
 

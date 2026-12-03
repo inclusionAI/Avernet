@@ -79,12 +79,13 @@ describe('internal approval-card write snapshots', () => {
     expect((await post(valid)).status).toBe(201);
     const original = read();
     raw.exec("UPDATE flow_runs SET params_json='{}',input_json='{}'");
-    const query = vi.spyOn(db, 'query'), exec = vi.spyOn(db, 'exec');
+    const query = vi.spyOn(SqliteDatabase.prototype, 'query'), exec = vi.spyOn(SqliteDatabase.prototype, 'exec');
     const response = await post({ ...valid, params_json: '"forged"' });
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ success: true, data: { id: 1, snapshot_capability: "approval-input-snapshot-v45" } });
     expect(read()).toEqual(original);
-    expect(query).toHaveBeenCalledTimes(1);
+    expect(query.mock.calls.filter(([sql]) => sql.includes('FROM approval_cards'))).toHaveLength(1);
+    expect(query.mock.calls.some(([sql]) => /SELECT params_json, input_json FROM flow_runs/.test(sql))).toBe(false);
     expect(exec).not.toHaveBeenCalled();
   });
 
@@ -98,12 +99,13 @@ describe('internal approval-card write snapshots', () => {
     expect(original[0]).toMatchObject({ workflow_title: null, approval_type: null, message: null,
       card_fields_json: null, approver_names: '001,002', notification_ids: null, notification_names:null });
     raw.exec("UPDATE flow_runs SET params_json='{}',input_json='{}'");
-    const query = vi.spyOn(db, 'query'), exec = vi.spyOn(db, 'exec');
+    const query = vi.spyOn(SqliteDatabase.prototype, 'query'), exec = vi.spyOn(SqliteDatabase.prototype, 'exec');
     const retry = await post(oldPayload);
     expect(retry.status).toBe(200);
     expect(await retry.json()).toEqual({ success: true, data: { id: 1, snapshot_capability: "approval-input-snapshot-v45" } });
     expect(read()).toEqual(original);
-    expect(query).toHaveBeenCalledTimes(1);
+    expect(query.mock.calls.filter(([sql]) => sql.includes('FROM approval_cards'))).toHaveLength(1);
+    expect(query.mock.calls.some(([sql]) => /SELECT params_json, input_json FROM flow_runs/.test(sql))).toBe(false);
     expect(exec).not.toHaveBeenCalled();
   });
 
@@ -368,20 +370,21 @@ it.each([
   {initial:'900',retry:'901'},
   {initial:'900',retry:undefined},
 ])('fails closed for pending recipient conflicts/unknown history without overwriting: %j', async ({initial,retry}) => {
-  const {db,post,read} = await fixture();
+  const {post,read} = await fixture();
   expect((await post({...valid,notification_ids:initial})).status).toBe(201);
-  const original = read(), query = vi.spyOn(db,'query'), exec = vi.spyOn(db,'exec');
+  const original = read(), query = vi.spyOn(SqliteDatabase.prototype,'query'), exec = vi.spyOn(SqliteDatabase.prototype,'exec');
   const response = await post({...valid,notification_ids:retry,notification_names:retry?'changed-name':undefined});
   expect(response.status).toBe(409);
   expect(await response.json()).toMatchObject({success:false,code:'NOTIFICATION_RECIPIENTS_RECONCILE_REQUIRED',message:expect.stringContaining('reconciliation')});
   expect(read()).toEqual(original);
   expect(exec).not.toHaveBeenCalled();
-  expect(query).toHaveBeenCalledTimes(1);
-  expect(query.mock.calls[0][0]).not.toMatch(/params_json|input_json/);
+  expect(query.mock.calls.filter(([sql]) => sql.includes('FROM approval_cards'))).toHaveLength(1);
+    expect(query.mock.calls.some(([sql]) => /SELECT params_json, input_json FROM flow_runs/.test(sql))).toBe(false);
+  expect(query.mock.calls.find(([sql]) => sql.includes('FROM approval_cards'))![0]).not.toMatch(/params_json|input_json/);
 });
 
 it.each(['api', 'direct'])('reuses exact ID/name pairs independent of order for a %s-created card', async writer => {
-  const {raw,db,repo,post,read} = await fixture();
+  const {raw,repo,post,read} = await fixture();
   const notificationIds = ['900','901','900'], notificationNames = ['Nora','Zoe','Nora'];
   if (writer === 'api') {
     expect((await post({...valid,notification_ids:notificationIds.join(','),notification_names:notificationNames.join(',')})).status).toBe(201);
@@ -390,24 +393,26 @@ it.each(['api', 'direct'])('reuses exact ID/name pairs independent of order for 
   }
   const original = read();
   raw.exec('DELETE FROM flow_runs');
-  const query = vi.spyOn(db,'query'), exec = vi.spyOn(db,'exec');
+  const query = vi.spyOn(SqliteDatabase.prototype,'query'), exec = vi.spyOn(SqliteDatabase.prototype,'exec');
   const response = await post({...valid,notification_ids:'901,900,900',notification_names:'Zoe,Nora,Nora'});
   expect(response.status).toBe(200);
   expect(await response.json()).toEqual({success:true,data:{id:1,snapshot_capability:"approval-input-snapshot-v45"}});
   expect(read()).toEqual(original);
-  expect(query).toHaveBeenCalledTimes(1);
-  expect(query.mock.calls[0][0]).not.toMatch(/params_json|input_json/);
+  expect(query.mock.calls.filter(([sql]) => sql.includes('FROM approval_cards'))).toHaveLength(1);
+    expect(query.mock.calls.some(([sql]) => /SELECT params_json, input_json FROM flow_runs/.test(sql))).toBe(false);
+  expect(query.mock.calls.find(([sql]) => sql.includes('FROM approval_cards'))![0]).not.toMatch(/params_json|input_json/);
   expect(exec).not.toHaveBeenCalled();
 });
 
 it('keeps a known empty non-card-web list distinct from unknown on retry', async () => {
-  const {db,post,read} = await fixture();
+  const {post,read} = await fixture();
   const body = {...valid,delivery_mode:'text',notification_ids:'',notification_names:''};
   expect((await post(body)).status).toBe(201);
-  const original = read(), query = vi.spyOn(db,'query'), exec = vi.spyOn(db,'exec');
+  const original = read(), query = vi.spyOn(SqliteDatabase.prototype,'query'), exec = vi.spyOn(SqliteDatabase.prototype,'exec');
   expect((await post(body)).status).toBe(200);
   expect(read()).toEqual(original);
-  expect(query).toHaveBeenCalledTimes(1);
+  expect(query.mock.calls.filter(([sql]) => sql.includes('FROM approval_cards'))).toHaveLength(1);
+    expect(query.mock.calls.some(([sql]) => /SELECT params_json, input_json FROM flow_runs/.test(sql))).toBe(false);
   expect(exec).not.toHaveBeenCalled();
   expect((await post({...valid,delivery_mode:'text'})).status).toBe(409);
   expect(read()).toEqual(original);
@@ -424,19 +429,20 @@ const pairConflicts = [
 ];
 for (const writer of ['api', 'direct']) {
   it.each(pairConflicts)(`rejects $label on pending retry of a ${writer}-created card`, async ({ids,names}) => {
-    const {db,repo,post,read} = await fixture();
+    const {repo,post,read} = await fixture();
     if (writer === 'api') {
       expect((await post({...valid,notification_ids:'900,901',notification_names:'Nora,Zoe'})).status).toBe(201);
     } else {
       await repo.create({flowId:'f',nodeId:'n',workflowId:'wf',approverIds:['001','002'],notificationIds:['900','901'],notificationNames:['Nora','Zoe']});
     }
-    const original = read(), query = vi.spyOn(db,'query'), exec = vi.spyOn(db,'exec');
+    const original = read(), query = vi.spyOn(SqliteDatabase.prototype,'query'), exec = vi.spyOn(SqliteDatabase.prototype,'exec');
     const response = await post({...valid,notification_ids:ids,notification_names:names});
     expect(response.status).toBe(409);
     expect(await response.json()).toMatchObject({success:false,code:'NOTIFICATION_RECIPIENTS_RECONCILE_REQUIRED',message:expect.stringContaining('reconciliation')});
     expect(read()).toEqual(original);
-    expect(query).toHaveBeenCalledTimes(1);
-    expect(query.mock.calls[0][0]).not.toMatch(/params_json|input_json/);
+    expect(query.mock.calls.filter(([sql]) => sql.includes('FROM approval_cards'))).toHaveLength(1);
+    expect(query.mock.calls.some(([sql]) => /SELECT params_json, input_json FROM flow_runs/.test(sql))).toBe(false);
+    expect(query.mock.calls.find(([sql]) => sql.includes('FROM approval_cards'))![0]).not.toMatch(/params_json|input_json/);
     expect(exec).not.toHaveBeenCalled();
     expect(JSON.stringify(vi.mocked(apiLog).mock.calls)).not.toMatch(/Nora|Zoe|Renamed|Other/);
     expect(apiLogBody).not.toHaveBeenCalled();
@@ -449,15 +455,16 @@ it.each([
   {ids:'900,901',names:'Nora,Zoe,Extra'},
   {ids:null,names:'orphan'},
 ])('requires reconciliation for incomplete stored ID/name pairs: %j', async ({ids,names}) => {
-  const {raw,db,post,read} = await fixture();
+  const {raw,post,read} = await fixture();
   expect((await post({...valid,notification_ids:'900,901',notification_names:'Nora,Zoe'})).status).toBe(201);
   raw.prepare('UPDATE approval_cards SET notification_ids=?,notification_names=?').run(ids,names);
-  const original = read(), query = vi.spyOn(db,'query'), exec = vi.spyOn(db,'exec');
+  const original = read(), query = vi.spyOn(SqliteDatabase.prototype,'query'), exec = vi.spyOn(SqliteDatabase.prototype,'exec');
   const response = await post({...valid,notification_ids:ids ?? undefined,notification_names:ids === null ? undefined : 'Nora,Zoe'});
   expect(response.status).toBe(409);
   expect(await response.json()).toMatchObject({success:false,code:'NOTIFICATION_RECIPIENTS_RECONCILE_REQUIRED'});
   expect(read()).toEqual(original);
-  expect(query).toHaveBeenCalledTimes(1);
+  expect(query.mock.calls.filter(([sql]) => sql.includes('FROM approval_cards'))).toHaveLength(1);
+    expect(query.mock.calls.some(([sql]) => /SELECT params_json, input_json FROM flow_runs/.test(sql))).toBe(false);
   expect(exec).not.toHaveBeenCalled();
 });
 

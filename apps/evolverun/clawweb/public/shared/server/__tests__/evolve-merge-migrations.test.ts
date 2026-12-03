@@ -1,3 +1,4 @@
+import { legacyRetryTableStatements } from './legacy-retry-audit-fixture.js';
 import Database from 'better-sqlite3';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
@@ -47,6 +48,7 @@ async function applyHistory(db: SqliteDatabase, history: HistoricalMigration[], 
   for (const sql of migrations.find(m => m.version === 15)!.sql) {
     await db.exec(db.dialect.renderDdl(sql));
   }
+  for (const ddl of legacyRetryTableStatements()) await db.exec(ddl);
   // Bench predates these Evolve histories too. Model its pre-v143 table;
   // the fixture ledger skips that earlier global DDL during upgrades.
   await db.exec(`CREATE TABLE cm_bench_domains (

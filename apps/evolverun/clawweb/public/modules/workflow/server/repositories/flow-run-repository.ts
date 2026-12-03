@@ -1,6 +1,8 @@
-import { matchesRetryEpoch, withRetryEpochRead } from './flow-run-write-fence.js';
+import { matchesRetryEpoch, withLegacyRetryEpochWrite, withRetryEpochRead } from './flow-run-write-fence.js';
+import { withLegacyFlowWrite } from './legacy-retry-write-fence.js';
 import { writeRunMirror } from './flow-run-mirror.js';
-import { resumeWithCheckpoint } from './flow-run-retry-checkpoint.js';
+import { deleteRunWithRelatedData, type RunDeleteOptions, type RunDeleteOutcome } from './run-delete.js';
+import { resumeWithCheckpoint, resumeWithoutCheckpoint } from './flow-run-retry-checkpoint.js';
 import { writeRunStatus } from './flow-run-status.js';
 import { completeFlowRun } from './flow-run-completion.js';
 import { writeTimeoutFailure, type CompletionOutcome } from './flow-run-timeout-write.js';
@@ -164,6 +166,7 @@ export type FindWorkflowTypesPageResult = {
 };
 
 
+/** Caller must hold the parent lock and have checked legacy write admission in this transaction. */
 export class FlowRunRepository {
   readonly fanoutState: FanoutStateRepository;
   readonly ordinaryRequests: OrdinaryRunRequestService;
@@ -484,11 +487,13 @@ export class FlowRunRepository {
     try {
       const now = this.db.dialect.now();
       // Completion owns the final counts; late node events must not change them.
-      const result = await this.db.exec(
-        `UPDATE flow_runs SET ${field} = ${field} + 1, gmt_modified = ? WHERE flow_id = ? AND completed_at IS NULL AND LOWER(TRIM(status)) NOT IN ('succeeded', 'failed', 'cancelled', 'canceled', 'completed')`,
-        [now, flowId],
-      );
-      return result.affectedRows > 0;
+      return await withLegacyFlowWrite(this.db, flowId, false, async tx => {
+        const result = await tx.exec(
+          `UPDATE flow_runs SET ${field} = ${field} + 1, gmt_modified = ? WHERE flow_id = ? AND completed_at IS NULL AND LOWER(TRIM(status)) NOT IN ('succeeded', 'failed', 'cancelled', 'canceled', 'completed')`,
+          [now, flowId],
+        );
+        return result.affectedRows > 0;
+      });
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
       console.warn(`[db] FlowRunRepository.incrementNodeCount failed: ${msg}`);
@@ -529,7 +534,7 @@ export class FlowRunRepository {
   /** Abort only the selected active generation; omitted epoch is legacy zero. Errors propagate. */
   async abort(flowId: string, reason?: string, retryEpoch?: number): Promise<boolean> {
     type Parent = { status: string; completed_at: number | null; retry_epoch?: number | null };
-    return withRetryEpochRead(this.db, async (db, epoch) => (await db.query<Parent>(
+    return withLegacyRetryEpochWrite(this.db, flowId, false, async (db, epoch) => (await db.query<Parent>(
       `SELECT status, completed_at${epoch ? ', retry_epoch' : ''} FROM flow_runs WHERE flow_id = ?`, [flowId]))[0], async (db, saved) => {
       if (!saved || !['running', 'waiting', 'blocked', 'pending', 'queued', 'postActionsRunning'].includes(saved.status)
         || saved.completed_at !== null || !matchesRetryEpoch(saved, retryEpoch)) return false;
@@ -549,6 +554,8 @@ export class FlowRunRepository {
     });
   }
 
+  // Offline evolution analysis can run after audited settlement. These fields
+  // and the row's modification timestamp are not part of execution settlement.
   async updateAnalysisStatus(flowId: string, status: string): Promise<boolean> {
     try {
       const now = this.db.dialect.now();
@@ -615,27 +622,16 @@ export class FlowRunRepository {
   /** Resume a locally authorized manual retry without rewriting node history or started_at. */
   async resumeForRetry(flowId: string, retryEpoch: number, stateJson?: string): Promise<'resumed' | 'not_found' | 'conflict'> {
     if (!Number.isSafeInteger(retryEpoch) || retryEpoch < 1) throw new TypeError('retry_epoch must be a positive safe integer');
-    if (stateJson !== undefined) return resumeWithCheckpoint(this.db, flowId, retryEpoch, stateJson);
-    const now = this.db.dialect.now();
-    const result = await this.db.exec(
-      `UPDATE flow_runs SET status = 'running', retry_epoch = ?, completed_at = NULL, gmt_modified = ?
-       WHERE flow_id = ? AND LOWER(TRIM(status)) NOT IN ('cancelled', 'canceled') AND COALESCE(retry_epoch, 0) = ?`,
-      [retryEpoch, now, flowId, retryEpoch - 1],
-    );
-    if (result.affectedRows > 0) return 'resumed';
-    const rows = await this.db.query<{ status: string; retry_epoch: number | null }>('SELECT status, retry_epoch FROM flow_runs WHERE flow_id = ?', [flowId]);
-    if (!rows.length) return 'not_found';
-    // A lost response may replay the same retry; an older or skipped epoch must not reopen it.
-    return rows[0].status === 'running' && rows[0].retry_epoch === retryEpoch ? 'resumed' : 'conflict';
+    return stateJson === undefined ? resumeWithoutCheckpoint(this.db, flowId, retryEpoch)
+      : resumeWithCheckpoint(this.db, flowId, retryEpoch, stateJson);
   }
 
   async deleteByFlowId(flowId: string): Promise<boolean> {
     try {
-      const result = await this.db.exec(
-        "DELETE FROM flow_runs WHERE flow_id = ?",
-        [flowId],
-      );
-      return result.affectedRows > 0;
+      return await withLegacyFlowWrite(this.db, flowId, false, async tx => {
+        const result = await tx.exec('DELETE FROM flow_runs WHERE flow_id = ?', [flowId]);
+        return result.affectedRows > 0;
+      });
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
       console.warn(`[db] FlowRunRepository.deleteByFlowId failed: ${msg}`);
@@ -643,14 +639,20 @@ export class FlowRunRepository {
     }
   }
 
+  deleteWithRelatedData(flowId: string, options: RunDeleteOptions): Promise<RunDeleteOutcome> {
+    return deleteRunWithRelatedData(this.db, flowId, options);
+  }
+
   async updateNodeCount(flowId: string, nodeCount: number): Promise<boolean> {
     try {
       const now = this.db.dialect.now();
-      const result = await this.db.exec(
-        "UPDATE flow_runs SET node_count = ?, gmt_modified = ? WHERE flow_id = ?",
-        [nodeCount, now, flowId],
-      );
-      return result.affectedRows > 0;
+      return await withLegacyFlowWrite(this.db, flowId, false, async tx => {
+        const result = await tx.exec(
+          "UPDATE flow_runs SET node_count = ?, gmt_modified = ? WHERE flow_id = ?",
+          [nodeCount, now, flowId],
+        );
+        return result.affectedRows > 0;
+      });
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
       console.warn(`[db] FlowRunRepository.updateNodeCount failed: ${msg}`);
@@ -692,11 +694,13 @@ export class FlowRunRepository {
       if (sets.length === 0) return false;
       sets.push("gmt_modified = ?");
       const where = this.flowIdPredicate(flowId, expectedScope);
-      const result = await this.db.exec(
-        `UPDATE flow_runs SET ${sets.join(", ")} WHERE ${where.sql}`,
-        [...params, now, ...where.params],
-      );
-      return result.affectedRows > 0;
+      return await withLegacyFlowWrite(this.db, flowId, false, async tx => {
+        const result = await tx.exec(
+          `UPDATE flow_runs SET ${sets.join(", ")} WHERE ${where.sql}`,
+          [...params, now, ...where.params],
+        );
+        return result.affectedRows > 0;
+      });
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
       console.warn(`[db] FlowRunRepository.updateSessionInfo failed: ${msg}`);

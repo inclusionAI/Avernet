@@ -1,4 +1,5 @@
 import type { IDatabase } from '@avernet/clawweb-shared/server/db';
+import { withLegacyFlowWrite } from './legacy-retry-write-fence.js';
 
 export type CompletionOutcome = 'updated' | 'duplicate' | 'rejected';
 export type RunSnapshot = {
@@ -39,14 +40,34 @@ export async function withRetryEpochRead<T, R>(
   try { saved = await read(db, true); }
   catch (error) {
     if (!isMissingRetryEpoch(error)) throw error;
-    return db.transaction(async tx => {
-      let epoch = true; let locked: T;
-      try { locked = await read(tx, true); }
-      catch (error) { if (!isMissingRetryEpoch(error)) throw error; epoch = false; locked = await read(tx, false); }
-      return apply(tx, locked, epoch);
-    });
+    return db.transaction(tx => withLockedRetryEpochRead(tx, read, apply));
   }
   return apply(db, saved, true);
+}
+
+/** The caller already holds a transaction through the read and any fallback write. */
+export async function withLockedRetryEpochRead<T, R>(
+  tx: IDatabase, read: (db: IDatabase, epoch: boolean) => Promise<T>,
+  apply: (db: IDatabase, saved: T, epoch: boolean) => Promise<R>,
+): Promise<R> {
+  let epoch = true; let saved: T;
+  try { saved = await read(tx, true); }
+  catch (error) { if (!isMissingRetryEpoch(error)) throw error; epoch = false; saved = await read(tx, false); }
+  return apply(tx, saved, epoch);
+}
+
+/** Keep the optimistic CAS snapshot, but authorize and apply writes under the parent lock. */
+export async function withLegacyRetryEpochWrite<T, R>(
+  db: IDatabase, flowId: string, blocked: R, read: (db: IDatabase, epoch: boolean) => Promise<T>,
+  apply: (db: IDatabase, saved: T, epoch: boolean) => Promise<R>,
+): Promise<R> {
+  let saved: T;
+  try { saved = await read(db, true); }
+  catch (error) {
+    if (!isMissingRetryEpoch(error)) throw error;
+    return withLegacyFlowWrite(db, flowId, blocked, tx => withLockedRetryEpochRead(tx, read, apply));
+  }
+  return withLegacyFlowWrite(db, flowId, blocked, tx => apply(tx, saved, true));
 }
 
 async function readRunSnapshot(db: IDatabase, flowId: string, epoch: boolean): Promise<RunSnapshot | null> {
@@ -82,13 +103,13 @@ const settlementColumns = {
   succeededCount: 'succeeded_count', failedCount: 'failed_count',
 } as const;
 
-/** All terminal writes share one admission/CAS protocol; acknowledgements never UPDATE. */
+/** Legacy terminal writes share one admission/CAS protocol; acknowledgements never UPDATE. */
 export async function writeRunSettlement(
   db: IDatabase, flowId: string, fields: SettlementFields,
   patch: () => { sets: string[]; values: unknown[] },
   acknowledgeDuplicate: boolean, strictlyRunning = false,
 ): Promise<CompletionOutcome> {
-  return withRetryEpochRead(db, (tx, epoch) => readRunSnapshot(tx, flowId, epoch), async (db, snapshot, epoch) => {
+  const apply = async (db: IDatabase, snapshot: RunSnapshot | null, epoch: boolean): Promise<CompletionOutcome> => {
     if (!snapshot || !snapshot.status || snapshot.status !== snapshot.status.trim().toLowerCase()
       || !terminalStatuses.includes(fields.status) || !matchesRetryEpoch(snapshot, fields.retryEpoch)
       || (fields.totalDurationMs != null && (!Number.isFinite(fields.totalDurationMs) || fields.totalDurationMs < 0))) return 'rejected';
@@ -114,5 +135,6 @@ export async function writeRunSettlement(
     if (!acknowledgeDuplicate) return 'rejected';
     const current = await readRunSnapshot(db, flowId, epoch);
     return current ? duplicate(current) : 'rejected';
-  });
+  };
+  return withLegacyRetryEpochWrite(db, flowId, 'rejected', (tx, epoch) => readRunSnapshot(tx, flowId, epoch), apply);
 }

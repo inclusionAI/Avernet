@@ -47,7 +47,18 @@ function fixture(origin: RunOriginScope = scope) {
       router(req, res, error => reject(error ?? new Error('Session route did not respond')));
     });
   const row = () => raw.prepare('SELECT workflow_id, origin_bot_id, origin_session_key, origin_session_id, gmt_modified FROM flow_runs').get();
-  return { raw, db, patch, row };
+  // Ownership fencing writes through a distinct transaction handle, not db.exec.
+  const interceptUpdate = (intercept: (exec: IDatabase['exec'], sql: string, params?: unknown[]) => ReturnType<IDatabase['exec']>) => {
+    const transaction = db.transaction.bind(db);
+    const update = vi.fn(intercept);
+    vi.spyOn(db, 'transaction').mockImplementationOnce(write => transaction(tx => {
+      const exec = tx.exec.bind(tx);
+      vi.spyOn(tx, 'exec').mockImplementationOnce((sql, params) => update(exec, sql, params));
+      return write(tx);
+    }));
+    return update;
+  };
+  return { raw, db, patch, row, interceptUpdate };
 }
 
 describe('BaaS run session PATCH expected origin scope', () => {
@@ -67,8 +78,7 @@ describe('BaaS run session PATCH expected origin scope', () => {
     [{ ...scope, originBotId: null }, { ...scope, originBotId: '' }],
   ])('denies a changed origin between the scoped read and write (%j → %j)', async (expected, changed) => {
     const f = fixture(expected);
-    const exec = f.db.exec.bind(f.db);
-    const update = vi.spyOn(f.db, 'exec').mockImplementationOnce(async (sql, params) => {
+    const update = f.interceptUpdate(async (exec, sql, params) => {
       f.raw.prepare('UPDATE flow_runs SET workflow_id = ?, origin_bot_id = ?').run(changed.workflowId, changed.originBotId);
       return exec(sql, params);
     });
@@ -82,8 +92,7 @@ describe('BaaS run session PATCH expected origin scope', () => {
 
   it('does not serialize a different origin that takes over after the update', async () => {
     const f = fixture();
-    const exec = f.db.exec.bind(f.db);
-    vi.spyOn(f.db, 'exec').mockImplementationOnce(async (sql, params) => {
+    f.interceptUpdate(async (exec, sql, params) => {
       const result = await exec(sql, params);
       f.raw.prepare('UPDATE flow_runs SET origin_bot_id = ?, origin_session_id = ?').run('other-bot', 'other-session');
       return result;
@@ -96,11 +105,24 @@ describe('BaaS run session PATCH expected origin scope', () => {
 
   it.each(['query', 'exec'] as const)('keeps %s failures distinct from a stale scope', async operation => {
     const f = fixture();
-    vi.spyOn(f.db, operation).mockRejectedValueOnce(new Error('database failure detail'));
+    const error = new Error('database failure detail');
+    if (operation === 'query') vi.spyOn(f.db, 'query').mockRejectedValueOnce(error);
+    else f.interceptUpdate(async () => { throw error; });
     expect(await f.patch({ originSessionKey: 'new-key' }, scope)).toEqual({
       status: 500, body: { error: 'Internal Server Error', message: 'Failed to update session info' },
     });
     expect(f.row()).toMatchObject({ origin_session_key: 'old-key', gmt_modified: 1 });
+  });
+
+  it('does not update or expose session fields when audited retry owns the run', async () => {
+    const f = fixture();
+    f.raw.exec(`CREATE TABLE flow_retry_requests (flow_id TEXT, status TEXT);
+      INSERT INTO flow_retry_requests VALUES ('run', 'v2_managed');`);
+    const before = f.row();
+    const response = await f.patch({ originSessionKey: 'new-key' }, scope);
+    expect(response).toMatchObject({ status: 403, body: { error: 'Forbidden' } });
+    expect(response.body).not.toHaveProperty('originSessionKey');
+    expect(f.row()).toEqual(before);
   });
 
   it('preserves unscoped behavior and ignores a scope supplied in the request body', async () => {
@@ -114,9 +136,15 @@ describe('BaaS run session PATCH expected origin scope', () => {
   it.each(['mysql', 'zdas'] as const)('uses a binary identity predicate with the %s dialect', async dbType => {
     const dialect = dialectFor(dbType);
     const exec = vi.fn<IDatabase['exec']>().mockResolvedValue({ affectedRows: 0 });
-    const db: IDatabase = { dbType, dialect, exec, query: vi.fn(), transaction: vi.fn(), close: vi.fn() };
+    const query = vi.fn<IDatabase['query']>().mockResolvedValueOnce([{ flow_id: 'run' }]).mockResolvedValueOnce([]);
+    const tx: IDatabase = { dbType, dialect, exec, query, transaction: vi.fn(), close: vi.fn() };
+    const db: IDatabase = { ...tx, exec: vi.fn(), query: vi.fn(), transaction: fn => fn(tx) };
     const repo = new FlowRunRepository(db);
     expect(await repo.updateSessionInfo('run', { originSessionId: 'new-id' }, scope)).toBe(false);
+    expect(query).toHaveBeenNthCalledWith(1, expect.stringMatching(/FROM flow_runs\s+WHERE flow_id = \? FOR UPDATE$/), ['run']);
+    expect(query).toHaveBeenNthCalledWith(2, expect.stringMatching(/FROM flow_retry_requests.+status = 'v2_managed'\s+LIMIT 1 FOR UPDATE$/), ['run']);
+    expect(db.query).not.toHaveBeenCalled();
+    expect(db.exec).not.toHaveBeenCalled();
     expect(exec).toHaveBeenCalledWith(
       'UPDATE flow_runs SET origin_session_id = ?, gmt_modified = ? WHERE flow_id = ? AND BINARY workflow_id = BINARY ? AND BINARY origin_bot_id = BINARY ?',
       ['new-id', expect.any(String), 'run', scope.workflowId, scope.originBotId],

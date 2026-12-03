@@ -47,7 +47,7 @@ async function fixture(guardedWorkbench = false) {
   await new Promise<void>(resolve => server.once('listening', resolve));
   const origin = `http://127.0.0.1:${(server.address() as {port: number}).port}`;
   const read = () => raw.prepare('SELECT * FROM approval_cards WHERE id=?').get(id);
-  const write = vi.spyOn(db, 'exec'), transaction = vi.spyOn(db, 'transaction');
+  const write = vi.spyOn(SqliteDatabase.prototype, 'exec'), transaction = vi.spyOn(db, 'transaction');
   const submit = (path: string, body: unknown, headers: Record<string, string> = {}) => fetch(`${origin}/api/approval/${id}/${path}`, {
     method: 'POST', headers: { 'content-type': 'application/json', cookie: 'session=reviewer', ...headers },
     body: JSON.stringify(body),
