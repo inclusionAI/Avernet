@@ -1,0 +1,83 @@
+import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
+import type { IDatabase } from '@avernet/clawweb-shared/server/db';
+import { database } from './test-database.js';
+import { initializeMonitoringSqlite } from '../schema.js';
+import { MonitoringRecordsRepository } from '../../../repositories/monitoring-records-repository.js';
+import { createMonitoringRecordsService, parseMonitoringRecordsQuery } from '../records.js';
+import type { MonitoringSpaceSettings, MonitoringPrincipal } from '../directory-contracts.js';
+let db: IDatabase, repo: MonitoringRecordsRepository;
+const target = { botId: 'bot', entityId: 'owner', env: 'prod' };
+const query = (extra = {}) => parseMonitoringRecordsQuery({ spaceId: '42', ...extra }, 100000);
+async function diagnosis(id: string, extra: { decision?: string; category?: string | null; handler?: string | null; time?: number; owner?: string; results?: unknown[] } = {}) {
+  await db.exec(`INSERT INTO insight_monitoring_diagnose
+    (event_id, schema_version, bot_id, entity_id, env, engine, diagnosed_at_ms, decision, business_problem_category,
+     handler_name, tc_fault_label, human_intervention, received_at_ms, self_healing_results)
+    VALUES (?, 'claw-monitoring/diagnosis-event/v4', 'bot', ?, 'prod', 'OC', ?, ?, ?, ?, ?, 0, 1, ?)`,
+    [id, extra.owner ?? 'owner', extra.time ?? 100, extra.decision ?? 'ALERT', 'category' in extra ? extra.category : '外部服务异常',
+      extra.handler ?? 'NOT_COMPLETED', extra.decision === 'PASS' ? null : 'TC.MCP.DATA', JSON.stringify(extra.results ?? [])]);
+}
+async function task(id: string, eventId: string, owner = 'owner') {
+  await db.exec('INSERT INTO ce_tasks (task_id, user_id, bot_id, task_type, gmt_create, config_json) VALUES (?, ?, ?, ?, ?, ?)',
+    [id, owner, 'bot', 'session_recovery', 1, JSON.stringify({ request: { event_id: eventId, session_key: 'session', target: { bot_id: 'bot', entity_id: owner, env: 'prod' } }, status: 'completed', phase: 'verify' })]);
+}
+beforeEach(async () => {
+  db = database(':memory:'); await initializeMonitoringSqlite(db);
+  await db.exec('CREATE TABLE ce_tasks (id INTEGER PRIMARY KEY, task_id TEXT, user_id TEXT, bot_id TEXT, task_type TEXT, gmt_create INTEGER, config_json TEXT)');
+  await db.exec('CREATE INDEX idx_records_test_owner ON ce_tasks(user_id, bot_id)');
+  repo = new MonitoringRecordsRepository(db);
+});
+afterEach(async () => { await db?.close(); });
+describe('TC diagnosis and recovery records', () => {
+  it('keeps diagnosis-only records, distinguishes normal from missing classification, and never invents a task', async () => {
+    await diagnosis('normal', { decision: 'PASS', handler: 'COMPLETED', category: null });
+    await diagnosis('incomplete', { decision: 'PASS', handler: 'NOT_COMPLETED', category: null });
+    await diagnosis('unresolved', { decision: 'UNRESOLVED', category: null });
+    const page = await repo.list([target], 'owner', query());
+    expect(page.total).toBe(3);
+    expect(page.items.find(item => item.diagnosisId === 'normal')).toMatchObject({ taskId: null, conclusion: '正常', status: 'not_needed', effect: null });
+    expect(page.items.find(item => item.diagnosisId === 'incomplete')).toMatchObject({ conclusion: '未分类', status: 'not_created' });
+    expect(page.items.find(item => item.diagnosisId === 'unresolved')).toMatchObject({ conclusion: '未判定' });
+  });
+  it('filters on the latest reported version before pagination and keeps facets independent', async () => {
+    for (let i = 0; i < 13; i++) {
+      await diagnosis('event-' + i, { results: [
+        { task_id: 'SR-' + i, result_version: 9, effect: 'recovered' },
+        { task_id: 'SR-' + i, result_version: 2, effect: 'not_recovered' },
+        { task_id: 'unrelated', result_version: 20, effect: 'not_recovered' },
+      ] });
+      await task('SR-' + i, 'event-' + i);
+    }
+    await diagnosis('normal', { decision: 'PASS', handler: 'COMPLETED' });
+    const page = await repo.list([target], 'owner', query({ effect: 'recovered', page: '2', pageSize: '10' }));
+    expect(page).toMatchObject({ total: 13, page: 2 });
+    expect(page.items).toHaveLength(3);
+    expect(page.items.every(item => item.effect === 'recovered')).toBe(true);
+    expect(page.conclusions).toContain('正常');
+    expect((await repo.list([target], 'owner', query({ effect: 'recovered', page: '3', pageSize: '10' }))).total).toBe(13);
+    const calls = vi.spyOn(db, 'query');
+    await repo.list([target], 'owner', query({ conclusion: "' OR 1=1 --" }));
+    expect(calls.mock.calls.some(([sql, params]) => !sql.includes("' OR 1=1 --") && params?.includes("' OR 1=1 --"))).toBe(true);
+  });
+  it('retains standalone tasks, separates owners, and applies diagnosis time consistently', async () => {
+    await diagnosis('old', { time: 100 }); await task('SR-old', 'old');
+    await diagnosis('recent', { time: 5000 });
+    await diagnosis('other-owner', { owner: 'other' }); await task('SR-other', 'other-owner', 'other');
+    await task('SR-orphan', 'missing');
+    const page = await repo.list([target], 'owner', query({ start: '1000', end: '6000' }));
+    expect(page.items.map(item => item.recordId).sort()).toEqual(['diagnosis:recent', 'task:SR-orphan']);
+    expect((await repo.list([], 'owner', query())).total).toBe(0);
+    expect(await repo.detail([target], 'owner', 'diagnosis:other-owner')).toBeNull();
+    expect(await repo.detail([target], 'owner', 'diagnosis:recent')).toMatchObject({ diagnosisId: 'recent' });
+  });
+  it('checks current space access and ownership for list and detail', async () => {
+    const p = { tenant: 'teamclaw', allowedTargetEnvs: ['prod'], staffId: 'owner', isAuthenticated: true, isClawInsightAdmin: false } as MonitoringPrincipal;
+    const spaces = { listBots: vi.fn().mockResolvedValue([{ ...target, ownerId: 'owner', botName: 'Bot' }]) } as unknown as MonitoringSpaceSettings;
+    const service = createMonitoringRecordsService(repo, spaces, { tenant: 'teamclaw', allowedTargetEnvs: ['prod'] });
+    await diagnosis('event');
+    expect((await service.list(p, { spaceId: '42' })).items[0].botName).toBe('Bot');
+    await expect(service.list({ ...p, isAuthenticated: false }, { spaceId: '42' })).rejects.toMatchObject({ code: 'UNAUTHENTICATED' });
+    vi.mocked(spaces.listBots).mockRejectedValueOnce(new Error('space denied'));
+    await expect(service.detail(p, 'diagnosis:event', { spaceId: '42' })).rejects.toThrow('space denied');
+    expect(() => query({ keyword: 'not-supported' })).toThrow();
+  });
+});
