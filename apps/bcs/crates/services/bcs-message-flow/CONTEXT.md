@@ -482,12 +482,23 @@ an authenticated Bot request, then validates exact parent Run/attempt material
 before admitting a Caller Worker. Owner parents use existing delegation-only
 Human-origin lineage, never a synthetic execution token. Caller parents require
 their exact ParentExecutionTokenRef. Native dispatch cannot redeem the latest
-session capture. Ordinary targets and legacy coordination keep their delivery
-paths. Correlation/receipts are bounded owner-local memory, not durable exactly-once
+session capture. Ordinary targets do not require native Caller correlation.
+Correlation/receipts are bounded owner-local memory, not durable exactly-once
 semantics; missing, reordered or ambiguous starts fail closed. Incremental parent
 reads use canonical scoped LIMIT 2 and existing Run-context/config caches, with no
 new queue scan or schema. See `docs/native-task-caller.md` for costs, retention,
 SDK-ordering prerequisites and conformance coverage.
+
+## Coordination assignment identity
+
+An authenticated `bcs_assign_task` result uses the resolved Worker's Caller
+configuration before deriving identity. An Owner Worker runs the normal task
+path even when the Manager has live Caller lineage, with no Caller invocation
+reservation, session capture redemption, child lineage or execution credential.
+A Caller-enabled Worker still requires trusted parent identity and protected
+Managed dispatch. Config read failures do not select Owner. Matching tool starts,
+intent claims and Manager/Worker membership/role checks are unchanged. See
+[coordination tool-result assignment](../../../docs/native-task-caller.md#coordination-tool-result-assignment).
 
 ## Queued group target failure isolation
 

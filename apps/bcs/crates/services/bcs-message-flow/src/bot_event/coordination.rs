@@ -311,13 +311,7 @@ pub(super) async fn dispatch_coordination_call(
             if let Some(session_id) = cmd.bcs_session_id.as_deref() {
                 payload["bcs_session_id"] = Value::String(session_id.to_string());
             }
-            // Identity inheritance consults the existing execution facts. No
-            // child registration follows admission: the delivery projection
-            // persists the non-secret parent/invocation association atomically.
-            let delegation = crate::caller_delegation::prepare_assignment(
-                flow, cmd, tool_call_id.unwrap_or_default(), target_bot_id,
-            ).await?;
-            match crate::task_flow::handle_task_dispatch(
+            match crate::task_flow::dispatch_coordination_echo(
                 flow,
                 TaskDispatchCommand {
                     driver_bot_id: cmd.bot_id.clone(),
@@ -325,8 +319,10 @@ pub(super) async fn dispatch_coordination_call(
                     target_bot_id: target_bot_id.to_string(),
                     target_bot_name: None,
                     payload,
-                    caller_delegation: delegation.clone(),
+                    caller_delegation: None,
                 },
+                cmd,
+                tool_call_id.unwrap_or_default(),
             )
             .await
             {

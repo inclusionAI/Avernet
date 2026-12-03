@@ -16,3 +16,4 @@ Record trigger, participants, state ownership, failure branches and evidence. Ke
 For the wider inventory of existing app documentation and domain context, see the [existing knowledge catalog](../agents/existing-knowledge.md). Check each entry's status and target version.
 
 - [Request-scoped caller execution](../caller-execution.md): credential delivery and deployment-owned request header policy.
+- [Coordination task assignment identity](../native-task-caller.md#coordination-tool-result-assignment): ordinary Owner Worker versus protected Caller Worker delivery.
