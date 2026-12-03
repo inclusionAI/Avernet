@@ -555,8 +555,8 @@ it('switches record categories through server filters and resets pagination whil
   );
   const view = render(<RecoveryWorkspace spaceId="42" ready loading={false} />);
   await screen.findByRole('tab', { name: '自愈成功' });
-  for (const [label, effect, needsOwner] of [
-    ['自愈成功', 'recovered', null],
+  for (const [label, succeeded, needsOwner] of [
+    ['自愈成功', '1', null],
     ['需要你处理', null, '1'],
     ['全部', null, null],
   ] as const) {
@@ -565,7 +565,8 @@ it('switches record categories through server filters and resets pagination whil
     const params = new URLSearchParams(url.split('?')[1]);
     expect(params.get('recoveryStatus')).toBeNull();
     expect(params.get('recoveryNeedsOwner')).toBe(needsOwner);
-    expect(params.get('recoveryEffect')).toBe(effect);
+    expect(params.get('recoverySucceeded')).toBe(succeeded);
+    expect(params.get('recoveryEffect')).toBeNull();
     expect(params.get('recoveryConclusion')).toBeNull();
     expect(params.get('recoveryPage')).toBeNull();
     expect(params.get('recoveryBot')).toBe('bot');
@@ -577,7 +578,7 @@ it('switches record categories through server filters and resets pagination whil
     expect(screen.getByRole('tab', { name: label })).toHaveAttribute('aria-selected', 'true');
     expect(recoveryApi.records).toHaveBeenLastCalledWith(
       expect.objectContaining({ status: undefined, needsOwner: needsOwner ? true : undefined,
-        effect: effect ?? undefined, botId: 'bot', page: 1 }),
+        succeeded: succeeded ? true : undefined, effect: undefined, botId: 'bot', page: 1 }),
       undefined,
     );
   }
@@ -589,11 +590,28 @@ it('allows keyboard navigation between record categories', async () => {
   all.focus();
   fireEvent.keyDown(all, { key: 'ArrowRight' });
   expect(screen.getByRole('tab', { name: '自愈成功' })).toHaveFocus();
-  expect(String(jest.mocked(history.push).mock.calls.at(-1)![0])).toContain('recoveryEffect=recovered');
+  expect(String(jest.mocked(history.push).mock.calls.at(-1)![0])).toContain('recoverySucceeded=1');
   fireEvent.keyDown(screen.getByRole('tab', { name: '自愈成功' }), { key: 'End' });
   expect(screen.getByRole('tab', { name: '需要你处理' })).toHaveFocus();
   expect(String(jest.mocked(history.push).mock.calls.at(-1)![0])).toContain('recoveryNeedsOwner=1');
   await act(async () => {});
+});
+
+it('keeps the raw recovered filter separate from the successful recovery category', async () => {
+  jest.mocked(useLocation).mockReturnValue({ pathname: '/evolution-factory',
+    search: '?tab=recovery&recoveryEffect=recovered', hash: '' } as ReturnType<typeof useLocation>);
+  jest.mocked(recoveryApi.records).mockResolvedValue({ items: [{ ...namedRecord,
+    completionReason: 'user_continued', effect: 'recovered', overview: '用户续聊，自愈让路' }],
+    total: 1, page: 1, pageSize: 20, conclusions: [] });
+  render(<RecoveryWorkspace spaceId="42" ready loading={false} />);
+  const table = await screen.findByRole('table', { name: '诊断自愈记录列表' });
+  expect(screen.getByRole('tab', { name: '全部' })).toHaveAttribute('aria-selected', 'true');
+  expect(recoveryApi.records).toHaveBeenLastCalledWith(expect.objectContaining({ effect: 'recovered', succeeded: undefined }), undefined);
+  expect(within(table).getByText('已让路')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('tab', { name: '自愈成功' }));
+  const params = new URLSearchParams(String(jest.mocked(history.push).mock.calls.at(-1)![0]).split('?')[1]);
+  expect(params.get('recoverySucceeded')).toBe('1');
+  expect(params.get('recoveryEffect')).toBeNull();
 });
 
 it('keeps terminal Owner handoffs completed in the needs-owner category and preserves the real detail link', async () => {
