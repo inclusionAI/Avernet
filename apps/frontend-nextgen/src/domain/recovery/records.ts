@@ -12,4 +12,5 @@ export type RecoveryRecordDetail = RecoveryRecord & { businessDiagnosis: string 
 export type RecoveryRecordFilters = {
   spaceId: string; page: number; pageSize: number; botId?: string; env?: string;
   status?: RecoveryRecordStatus; conclusion?: string; effect?: RecoveryEffect; start?: string; end?: string;
+  needsOwner?: boolean;
 };

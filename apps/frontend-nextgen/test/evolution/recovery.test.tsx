@@ -465,6 +465,7 @@ it('uses Chinese conclusion labels while preserving the original server filter v
   render(<RecoveryWorkspace spaceId="42" ready loading={false} />);
   const table = await screen.findByRole('table', { name: '诊断自愈记录列表' });
   expect(within(table).getByText('知识缺失 · 工作流程不完整')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: '筛选' }));
   expect(screen.getByRole('combobox', { name: '诊断结论' })).toHaveTextContent('知识缺失 · 工作流程不完整');
   expect(screen.queryByText(/workflow_incomplete/)).not.toBeInTheDocument();
   expect(
@@ -519,4 +520,94 @@ it('keeps unknown diagnosis subtypes distinguishable instead of dropping them', 
   render(<RecoveryWorkspace spaceId="42" ready loading={false} />);
   const table = await screen.findByRole('table', { name: '诊断自愈记录列表' });
   expect(within(table).getByText('异常中断 · new_timeout')).toBeInTheDocument();
+});
+
+it('keeps detailed filters collapsed and preserves applied conditions when closing them', async () => {
+  jest
+    .mocked(useLocation)
+    .mockReturnValue({
+      pathname: '/evolution-factory',
+      search: '?tab=recovery&recoveryConclusion=正常',
+      hash: '',
+    } as ReturnType<typeof useLocation>);
+  render(<RecoveryWorkspace spaceId="42" ready loading={false} />);
+  await screen.findByText('没有符合条件的记录');
+  const toggle = screen.getByRole('button', { name: '筛选' });
+  expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  expect(toggle).toHaveClass('text-primary');
+  expect(screen.queryByRole('combobox', { name: '诊断结论' })).not.toBeInTheDocument();
+  fireEvent.click(toggle);
+  expect(screen.getByRole('region', { name: '详细筛选' })).toBeVisible();
+  expect(screen.getByRole('combobox', { name: '诊断结论' })).toHaveTextContent('正常');
+  fireEvent.click(toggle);
+  expect(screen.queryByRole('region', { name: '详细筛选' })).not.toBeInTheDocument();
+  expect(history.push).not.toHaveBeenCalled();
+  expect(recoveryApi.records).toHaveBeenLastCalledWith(expect.objectContaining({ conclusion: '正常' }), undefined);
+});
+
+it('switches record categories through server filters and resets pagination while retaining Bot and dates', async () => {
+  const location = (search: string) =>
+    jest
+      .mocked(useLocation)
+      .mockReturnValue({ pathname: '/evolution-factory', search, hash: '' } as ReturnType<typeof useLocation>);
+  location(
+    '?tab=recovery&recoveryBot=bot&recoveryEnv=prod&recoveryPage=3&recoveryConclusion=正常&recoveryStatus=failed&recoveryEffect=unknown&recoveryStart=2026-12-01',
+  );
+  const view = render(<RecoveryWorkspace spaceId="42" ready loading={false} />);
+  await screen.findByRole('tab', { name: '自愈成功' });
+  for (const [label, effect, needsOwner] of [
+    ['自愈成功', 'recovered', null],
+    ['需要你处理', null, '1'],
+    ['全部', null, null],
+  ] as const) {
+    fireEvent.click(screen.getByRole('tab', { name: label }));
+    const url = String(jest.mocked(history.push).mock.calls.at(-1)![0]);
+    const params = new URLSearchParams(url.split('?')[1]);
+    expect(params.get('recoveryStatus')).toBeNull();
+    expect(params.get('recoveryNeedsOwner')).toBe(needsOwner);
+    expect(params.get('recoveryEffect')).toBe(effect);
+    expect(params.get('recoveryConclusion')).toBeNull();
+    expect(params.get('recoveryPage')).toBeNull();
+    expect(params.get('recoveryBot')).toBe('bot');
+    expect(params.get('recoveryEnv')).toBe('prod');
+    expect(params.get('recoveryStart')).toBe('2026-12-01');
+    location('?' + params);
+    view.rerender(<RecoveryWorkspace spaceId="42" ready loading={false} />);
+    await act(async () => {});
+    expect(screen.getByRole('tab', { name: label })).toHaveAttribute('aria-selected', 'true');
+    expect(recoveryApi.records).toHaveBeenLastCalledWith(
+      expect.objectContaining({ status: undefined, needsOwner: needsOwner ? true : undefined,
+        effect: effect ?? undefined, botId: 'bot', page: 1 }),
+      undefined,
+    );
+  }
+});
+
+it('allows keyboard navigation between record categories', async () => {
+  render(<RecoveryWorkspace spaceId="42" ready loading={false} />);
+  const all = screen.getByRole('tab', { name: '全部' });
+  all.focus();
+  fireEvent.keyDown(all, { key: 'ArrowRight' });
+  expect(screen.getByRole('tab', { name: '自愈成功' })).toHaveFocus();
+  expect(String(jest.mocked(history.push).mock.calls.at(-1)![0])).toContain('recoveryEffect=recovered');
+  fireEvent.keyDown(screen.getByRole('tab', { name: '自愈成功' }), { key: 'End' });
+  expect(screen.getByRole('tab', { name: '需要你处理' })).toHaveFocus();
+  expect(String(jest.mocked(history.push).mock.calls.at(-1)![0])).toContain('recoveryNeedsOwner=1');
+  await act(async () => {});
+});
+
+it('keeps terminal Owner handoffs completed in the needs-owner category and preserves the real detail link', async () => {
+  jest.mocked(useLocation).mockReturnValue({ pathname: '/evolution-factory',
+    search: '?tab=recovery&recoveryNeedsOwner=1', hash: '' } as ReturnType<typeof useLocation>);
+  jest.mocked(recoveryApi.records).mockResolvedValue({ items: [{ ...namedRecord,
+    completionReason: 'owner_handoff', effect: 'unknown', overview: '需要 Owner 接手处理' }],
+    total: 1, page: 1, pageSize: 20, conclusions: [] });
+  render(<RecoveryWorkspace spaceId="42" ready loading={false} />);
+  const table = await screen.findByRole('table', { name: '诊断自愈记录列表' });
+  expect(screen.getByRole('tab', { name: '需要你处理' })).toHaveAttribute('aria-selected', 'true');
+  expect(recoveryApi.records).toHaveBeenLastCalledWith(expect.objectContaining({ needsOwner: true, status: undefined }), undefined);
+  expect(within(table).getByText('已完成')).toBeInTheDocument();
+  expect(within(table).queryByText('等待用户处理')).not.toBeInTheDocument();
+  fireEvent.click(within(table).getByText('需要 Owner 接手处理'));
+  expect(String(jest.mocked(history.push).mock.calls.at(-1)![0])).toContain('recoveryTaskId=SR-directory-name');
 });
