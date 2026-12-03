@@ -203,6 +203,39 @@ describe('CodingBotStageBoundary', () => {
     );
   });
 
+  it.each(['001234', undefined, ''])('协作服务 Coding Bot 的引擎 owner 与实体定位分离（%s）', async (engineOwnerId) => {
+    const Stage = jest.fn(() => <div data-testid="injected-coding-stage" />);
+    extendCapabilities({
+      getCodingBotConversationHost: () => ({ status: 'available', value: { Stage } }),
+    });
+    const teamBot: ChatBotView = {
+      ...bot,
+      engineOwnerId,
+      botType: 'service',
+      runtimeStage: 'online',
+      isTeamBot: true,
+    };
+    (resolveServiceBotPublishSelection as jest.Mock).mockResolvedValue({ publishId: '77', stage: 'online' });
+
+    render(<CodingBotStageBoundary bot={teamBot} session={session} human={human} />);
+
+    await waitFor(() => expect(screen.getByTestId('injected-coding-stage')).toBeInTheDocument());
+    // Lifecycle uses the entity locator; the child uses the current engine owner.
+    expect(resolveServiceBotPublishSelection).toHaveBeenCalledWith({
+      botId: 'coding-bot', ownerId: '2088', stage: 'online',
+    });
+    expect(Stage).toHaveBeenLastCalledWith(expect.objectContaining({
+      conversationBotId: 'coding-bot:2088',
+      botId: 'coding-bot',
+      ownerId: engineOwnerId || '2088',
+      userId: human.userId,
+      sessionId: session.sessionId,
+      publishId: '77',
+      stage: 'online',
+    }), expect.anything());
+    expect(teamBot.ownerId).toBe('2088');
+  });
+
   it('线上 lifecycle 中没有 running 发布卡时不挂载 Embedded，也不回退草稿', async () => {
     const Stage = jest.fn(() => <div data-testid="injected-coding-stage" />);
     extendCapabilities({
