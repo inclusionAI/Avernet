@@ -2,11 +2,10 @@
 
 import asyncio
 import hashlib
+import json
 from collections import deque
 from collections.abc import Callable
 from typing import Any
-
-import orjson
 
 
 class DeliveryProgress:
@@ -76,10 +75,10 @@ class DeliveryProgress:
             return
         # Compare semantic content, not event timestamps, sequence or wrapper IDs.
         try:
-            digest = hashlib.sha256(orjson.dumps(
-                (payload["runId"], kind, value), option=orjson.OPT_SORT_KEYS,
-            )).digest()
-        except (TypeError, RecursionError):
+            digest = hashlib.sha256(json.dumps(
+                (payload["runId"], kind, value), sort_keys=True, separators=(",", ":"),
+            ).encode()).digest()
+        except (TypeError, ValueError, RecursionError):
             return  # Optional evidence must not interrupt stream handling.
         if digest not in self._recent:
             self._recent.append(digest)
