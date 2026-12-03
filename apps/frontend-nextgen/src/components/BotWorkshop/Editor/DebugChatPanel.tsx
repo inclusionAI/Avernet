@@ -118,7 +118,7 @@ export function DebugChatPanel({
     setCreatingSession(true);
     try {
       const result = await botSessionService.createSession(
-        chatBot, identityId, 'Bot 工坊调试', { subjectScoped: false },
+        chatBot, identityId, '新对话', { subjectScoped: false },
       );
       if (!result.ok) {
         toast.error(result.error.friendlyMessage);
