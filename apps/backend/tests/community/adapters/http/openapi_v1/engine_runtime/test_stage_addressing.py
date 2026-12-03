@@ -305,6 +305,10 @@ _OWNER_ADDRESSED_ELSEWHERE = {
     ("get", "/openapi/v1/bots/{bot_id}/startup-script"),
     ("put", "/openapi/v1/bots/{bot_id}/startup-script"),
     ("delete", "/openapi/v1/bots/{bot_id}/startup-script"),
+    # Config-manifest export reads a shared bot's configuration on the
+    # manifest's own MEMBER bar, so it takes the addressed owner like the
+    # routes above rather than deriving one from the caller.
+    ("post", "/openapi/v1/bots/{bot_id}/config-manifest/export"),
     ("get", "/openapi/v1/bots/{bot_id}/data-init"),
     ("post", "/openapi/v1/bots/{bot_id}/data-init"),
     ("delete", "/openapi/v1/bots/{bot_id}/resources"),
