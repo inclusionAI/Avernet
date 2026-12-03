@@ -32,9 +32,6 @@ def is_parent_continuation(event_name: str, payload: dict[str, Any]) -> bool:
 @dataclass
 class ChildRun:
     session_key: str
-    # Delivery requires exact root attribution; stream routing also accepts
-    # inferred continuations, which must not renew another task's deadline.
-    progress_owned: bool = False
     completed: bool = False
     announced: bool = False
     parent_covered: bool = False
