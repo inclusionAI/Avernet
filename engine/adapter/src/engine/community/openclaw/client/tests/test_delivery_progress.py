@@ -153,3 +153,16 @@ def test_tool_output_ignores_elapsed_time_but_counts_changed_partial_text():
     progress.observe("agent", {"runId": "r", "stream": "command_output",
                                "data": {"name": "exec", "phase": "delta", "output": "row 3"}})
     assert progress.deadline == 3700
+
+
+@pytest.mark.parametrize("make_args", [lambda: {"handle": object()}, lambda: (lambda d: d.update(self=d) or d)({})])
+def test_unhashable_tool_args_are_ignored_without_extending_deadline(make_args):
+    now = [0.0]
+    progress = DeliveryProgress(10, lambda: now[0])
+    now[0] = 5.0
+    progress.observe("agent", {"runId": "old", "stream": "tool",
+                               "data": {"phase": "start", "name": "read", "args": make_args()}})
+    assert progress.deadline == 10
+    progress.observe("agent", {"runId": "old", "stream": "tool",
+                               "data": {"phase": "start", "name": "read", "args": {"file": 1}}})
+    assert progress.deadline == 15
