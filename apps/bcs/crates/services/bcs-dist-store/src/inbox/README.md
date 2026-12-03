@@ -10,15 +10,14 @@ one document for each `(scope, input_id)`; `schedule:<sid>`, `ckpt:<sid>` and
 1. Validate the authenticated scope, session/task identity, request digest and
    physical encoded-size limits.
 2. Create the admission document with document CAS. The document stores the
-   request, generation, phase, schedule registration, candidate ID, Inbox
+   request, generation, phase, schedule registration, append attempts, Inbox
    position and final decision. There is no shard-wide admission root, sequence
    journal, intent document or canonical document.
 3. Register the admission key in the Session schedule, then create the frozen
    session spec and task/index records with create-once semantics.
-4. Reserve one complete StreamID by CAS before sending the append, then record
-   the confirmed position by CAS. `append_attempts` counts reserved IDs.
-   A retry checks the existing reservation before sending another write.
-   Only the selected position can be delivered. The v1 JSON
+4. Record an append attempt by CAS, append with an explicit StreamID, then
+   record the confirmed position by CAS. Only the selected position can be
+   delivered. The v1 JSON
    field `append_credits` is still written as zero for older readers but ignored
    on read.
 5. CAS the decision and schedule activation. A retry with the same scoped
@@ -59,19 +58,19 @@ Neither path scans other Sessions or requires a shard journal.
 
 ### Explicit Inbox IDs
 
-Gateway and Connector writers use the same explicit-ID append path for
-`inbox:<sid>`. New writers start from a client clock and a process-local counter.
-The store accepts only IDs strictly above its head. On rejection or an uncertain
-reply, an exact-ID range checks the complete stored fields. Matching fields
-confirm the original append. A foreign row or definitive ID rejection with no
-matching row permits a new reservation just above the observed tail. If an
-uncertain write has no visible row, the candidate stays reserved for an exact
-check and possible retry at the same ID.
+Gateway and Connector write `1-<Unix microseconds>` to `inbox:<sid>`. The first
+attempt sends one explicit append. The store accepts only IDs strictly above its
+head. On rejection or an uncertain reply, an exact-ID range compares the complete
+stored fields. Matching fields confirm the original append. A foreign row or a
+definitive ID rejection with no matching row permits a tail read. The next ID
+uses the larger of the current Unix microsecond and the tail's minor component
+plus one. An uncertain write with no visible row retries the same ID within the
+append budget.
 
-Intermediate events reserve an ID and content digest in one retained
-`inbox-append:<sid>:<input_id>` document. The identity uses the dispatch, holder
-epoch and sequence. A retry with the same content reuses the position and repairs
-discovery if needed. Different content for that identity is rejected.
+The unconfirmed ID lives only for that append call. A later retry without it
+can leave a physical duplicate if the earlier append landed. Admission-backed
+inputs are delivered at the selected position. Intermediate events retain
+their dispatch, holder epoch and sequence identity for Worker deduplication.
 
 This phase assumes a fresh, retained Inbox and one active writing site. Ordered
 replay copies each complete ID and all fields in source order. A Worker can resume
@@ -175,10 +174,9 @@ call cannot evict its leading/trailing state. For callers without that context,
 the provider remembers 128 dispatch/epoch identities; cold or evicted legacy
 streams can issue an extra leading hint. It caches up to 128 confirmed immutable
 specs. A spec miss reads from storage; absence, caller-proposed specs and mutable
-task or schedule state are not cached. An uncontended warm Delta uses one
-candidate document read and create CAS, one Inbox append, two schedule reads,
-two schedule writes and one active-index add. A collision can add an exact-ID
-read, tail read and candidate replacement CAS. These read at most one row each
+task or schedule state are not cached. An uncontended warm Delta uses one Inbox
+append, two schedule reads, two schedule writes and one active-index add.
+A collision can add an exact-ID read and a tail read, each limited to one row
 within a bounded append episode. Only the wake append is shared; a cold stream
 also reads its spec and sends its leading hint. Wake trimming keeps its cadence.
 

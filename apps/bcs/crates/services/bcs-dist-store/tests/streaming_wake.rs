@@ -125,38 +125,22 @@ async fn tick(ms: u64) {
 }
 
 #[tokio::test]
-async fn delta_retry_on_a_cold_provider_reuses_the_id_after_a_lost_reply() {
+async fn delta_recovers_a_lost_append_reply_without_a_candidate_document() {
     let store = Arc::new(Recorder::default());
     let p = provider(&store);
     seed(&store, SID).await;
     let event = delta(SID, 1);
     let key = layout().inbox(&event.sid).unwrap();
-    let reply = store.pause_after("stream.append", &key, 1);
-    let first = tokio::spawn({
-        let event = event.clone();
-        async move { p.append_stream(event).await }
-    });
-    reply.reached().await;
-    first.abort();
-    assert!(first.await.unwrap_err().is_cancelled());
-    store.clear();
-
-    let retry = provider(&store);
-    let pos = retry.append_stream(event.clone()).await.unwrap();
-    assert_eq!(count(&store, "stream.append", &key), 0);
-    let mut changed = event.clone();
-    changed.event.payload = Payload::Inline(serde_json::json!("different"));
-    assert!(matches!(
-        retry.append_stream(changed).await,
-        Err(StoreError::Invalid { .. })
-    ));
-    let next = provider(&store).append_stream(delta(SID, 2)).await.unwrap();
-    assert_ne!(pos, next);
+    store.lose_write(1);
+    let pos = p.append_stream(event).await.unwrap();
+    assert_eq!(count(&store, "stream.append", &key), 1);
+    assert_eq!(count(&store, "stream.range", &key), 1);
+    assert!(!store.calls().iter().any(|call| call.contains(":inbox-append:")));
     let rows = store.model.range(&key, Bound::Unbounded, Bound::Unbounded,
         NonZeroU32::new(8).unwrap(), false).await.unwrap().entries;
-    assert_eq!(rows.len(), 2);
-    assert_eq!(pos.token.value, format!("{}-{}", rows[0].id.major, rows[0].id.minor));
-    assert_eq!(next.token.value, format!("{}-{}", rows[1].id.major, rows[1].id.minor));
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].id.major, 1);
+    assert_eq!(pos.token.value, format!("1-{}", rows[0].id.minor));
 }
 
 #[tokio::test(start_paused = true)]
@@ -172,13 +156,31 @@ async fn empty_exact_read_after_timeout_keeps_the_original_candidate() {
         async move { p.append_stream(event).await }
     });
     pause.reached().await;
-    assert!(matches!(first.await.unwrap(), Err(StoreError::OutcomeUnknown { .. })));
+    let pos = first.await.unwrap().unwrap();
     assert_eq!(count(&store, "stream.range", &key), 1);
-    assert_eq!(count(&store, "stream.append", &key), 1);
-
-    let original = provider(&store).append_stream(event).await.unwrap();
-    assert_eq!(original.token.value, "100-0");
     assert_eq!(count(&store, "stream.append", &key), 2);
+    let id = pos.token.value.strip_prefix("1-").unwrap().parse().unwrap();
+    assert_eq!(store.inbox_append_ids(), vec![bcs_store_api::stream::AppendId::Explicit(
+        bcs_store_api::stream::StreamId { major: 1, minor: id }
+    ); 2]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_definite_retry_failure_does_not_resolve_an_earlier_timeout() {
+    let store = Arc::new(Recorder::default());
+    let p = provider(&store);
+    seed(&store, SID).await;
+    let event = delta(SID, 1);
+    let key = layout().inbox(&event.sid).unwrap();
+    let pause = store.pause_after("before.stream.append", &key, 1);
+    let pending = tokio::spawn(async move { p.append_stream(event).await });
+    pause.reached().await;
+    store.fail_write(1);
+
+    pending.await.unwrap().unwrap();
+    let ids = store.inbox_append_ids();
+    assert_eq!(ids.len(), 3);
+    assert!(ids.iter().all(|id| *id == ids[0]));
 }
 
 #[tokio::test(start_paused = true)]

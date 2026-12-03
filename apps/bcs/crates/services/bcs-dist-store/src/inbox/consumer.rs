@@ -161,12 +161,12 @@ impl StoreInboxProducer {
         if bytes + 512 > self.inner.config.max_input_bytes {
             return Err(invalid("input_byte_budget"));
         }
-        let position = self.append_intermediate_row(&input, &fields).await?;
+        let id = self.append(&r.sid, &fields, &input.input_id.0).await?;
         self.activate(&r.sid, &input.input_id.0)
             .await
             .map_err(|_| unknown(&input.input_id.0))?;
         self.notify_intermediate(&input, known_followup).await;
-        Ok(position)
+        Ok(self.position(&r.sid, id))
     }
     pub(super) async fn admission_for_input(
         &self,
@@ -224,11 +224,6 @@ impl StoreInboxProducer {
                         if c.position.is_none() {
                             // The append itself succeeded. Select this observed position by
                             // the same EQ as the producer rather than appending another copy.
-                            if let Some(candidate) = c.append_candidate.take()
-                                && self.cursor(sid, &candidate)? != row.id
-                            {
-                                return Err(invalid("admission_append_candidate_mismatch"));
-                            }
                             c.position = Some(self.position(sid, row.id));
                             self.save(key, Some(version), &c, key).await?;
                         } else {

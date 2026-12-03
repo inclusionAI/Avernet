@@ -30,6 +30,7 @@ pub struct Recorder {
     pub model: Model,
     disabled: Option<StoreCapability>,
     calls: Mutex<Vec<String>>,
+    inbox_append_ids: Mutex<Vec<AppendId>>,
     writes: Mutex<usize>,
     lose_write: Mutex<Option<usize>>,
     fail_write: Mutex<Option<usize>>,
@@ -40,6 +41,9 @@ pub struct Recorder {
 }
 
 impl Recorder {
+    pub fn inbox_append_ids(&self) -> Vec<AppendId> {
+        self.inbox_append_ids.lock().unwrap().clone()
+    }
     pub fn fail_removes(&self, enabled: bool) {
         self.fail_removes.store(enabled, std::sync::atomic::Ordering::Relaxed);
     }
@@ -326,6 +330,9 @@ impl StreamStorePlugin for Recorder {
         fields: &BTreeMap<String, Vec<u8>>,
     ) -> StoreResult<StreamId> {
         let effect = self.write("stream.append", key);
+        if key.contains(":inbox:") {
+            self.inbox_append_ids.lock().unwrap().push(id);
+        }
         self.paused("before.stream.append", key).await;
         let result = run!(
             effect,

@@ -3,7 +3,6 @@
 use super::{
     StoreInboxProducer,
     admission::{OccupiedSlot, Registration},
-    append::AppendResult,
     state::*,
     storage::*,
 };
@@ -17,8 +16,7 @@ use std::time::Duration;
 
 pub(super) enum Progress {
     Changed(Version, Box<AdmissionRecord>),
-    AppendGranted(Version, Box<AdmissionRecord>, bool),
-    AppendReassigned(Version, Box<AdmissionRecord>),
+    AppendGranted(Version, Box<AdmissionRecord>),
     Retry,
     Done(AdmitOutcome),
     Full(OccupiedSlot),
@@ -166,44 +164,25 @@ impl StoreInboxProducer {
         mut c: AdmissionRecord,
         key: &str,
     ) -> Result<Progress, StoreError> {
-        if c.append_candidate.is_some() {
-            return Ok(Progress::AppendGranted(v, Box::new(c), false));
-        }
-        // An old writer could have landed an auto-ID row. Its original position
-        // can only be repaired by observing that row.
-        if c.append_attempts != 0 {
-            return Err(unknown(key));
-        }
-        c.append_candidate = Some(self.position(c.sid(), self.inbox_candidate()));
-        c.append_attempts = 1;
-        let Some(claimed) = self.save_version(key, Some(v), &c, key).await? else {
-            return Ok(Progress::Retry);
-        };
-        Ok(Progress::AppendGranted(claimed, Box::new(c), true))
-    }
-
-    pub(super) async fn apply_granted_append(
-        &self, claimed: Version, mut c: AdmissionRecord, key: &str, fresh: bool,
-    ) -> Result<Progress, StoreError> {
-        let mut fields = crate::codec::encode_inbox_entry(&c.request.input)?;
-        fields.insert("admission".into(), key.as_bytes().to_vec());
-        let candidate = c.append_candidate.as_ref().ok_or_else(|| invalid("missing_inbox_candidate"))?;
-        let id = self.cursor(c.sid(), candidate)?;
-        let next = match self.append_candidate(c.sid(), id, &fields, key, fresh).await? {
-            AppendResult::Applied => {
-                c.position = c.append_candidate.take();
-                return self.save_progress(claimed, c, key).await;
-            }
-            AppendResult::RetryAt(next) => next,
-        };
-        c.append_candidate = Some(self.position(c.sid(), next));
+        // Persist the attempt before issuing IO. A retry may append another row,
+        // but only the position selected by CAS can be delivered.
         c.append_attempts = c
             .append_attempts
             .checked_add(1)
             .ok_or_else(|| invalid("append_attempt_exhausted"))?;
-        let Some(version) = self.save_version(key, Some(claimed), &c, key).await? else {
+        let Some(claimed) = self.save_version(key, Some(v), &c, key).await? else {
             return Ok(Progress::Retry);
         };
-        Ok(Progress::AppendReassigned(version, Box::new(c)))
+        Ok(Progress::AppendGranted(claimed, Box::new(c)))
+    }
+
+    pub(super) async fn apply_granted_append(&self, claimed: Version, mut c: AdmissionRecord, key: &str) -> Result<Progress, StoreError> {
+        let mut fields = crate::codec::encode_inbox_entry(&c.request.input)?;
+        fields.insert("admission".into(), key.as_bytes().to_vec());
+        let id = self.append(c.sid(), &fields, key).await?;
+        c.position = Some(self.position(c.sid(), id));
+        // A racing claim/decision may win. Its position/decision is authoritative;
+        // this append remains a physical duplicate with durable responsibility.
+        self.save_progress(claimed, c, key).await
     }
 }

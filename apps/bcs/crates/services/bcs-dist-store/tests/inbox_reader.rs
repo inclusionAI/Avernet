@@ -151,7 +151,7 @@ async fn duplicate_physical_records_advance_coverage_without_business_inputs() {
 }
 
 #[tokio::test]
-async fn retry_after_append_claims_once_and_delivers_one_position() {
+async fn retry_without_the_original_id_can_append_again_and_delivers_one_position() {
     let store = Arc::new(Recorder::default());
     let p = provider(store.clone());
     let r = request("racing-retry");
@@ -168,21 +168,25 @@ async fn retry_after_append_claims_once_and_delivers_one_position() {
     let before = store.model.read_document(&key).await.unwrap().unwrap().value;
     assert_eq!(before["append_attempts"], 1);
     assert!(before["position"].is_null());
+    assert!(before.get("append_candidate").is_none());
     store.clear();
-    let AdmitOutcome::Duplicate(receipt) = p.admit(r.clone()).await.unwrap() else {
+    let retry = provider(store.clone());
+    let AdmitOutcome::Duplicate(receipt) = retry.admit(r.clone()).await.unwrap() else {
         panic!("retry did not finish the original admission");
     };
     let calls = store.calls();
     let append_call = format!("stream.append {inbox}");
-    assert!(!calls.contains(&append_call), "retry must verify the original ID");
-    assert!(calls.contains(&format!("stream.range {inbox}")));
+    assert!(calls.contains(&append_call));
     let selected = store.model.read_document(&key).await.unwrap().unwrap().value;
-    assert_eq!(selected["append_attempts"], 1);
+    assert_eq!(selected["append_attempts"], 2);
     assert!(selected["position"].is_object());
     pause.resume();
     assert_eq!(first.await.unwrap().unwrap(), AdmitOutcome::Accepted(receipt));
     let final_doc = store.model.read_document(&key).await.unwrap().unwrap().value;
     assert_eq!(final_doc["position"], selected["position"]);
+    let rows = store.model.range(&inbox, Bound::Unbounded, Bound::Unbounded,
+        NonZeroU32::new(3).unwrap(), false).await.unwrap().entries;
+    assert_eq!(rows.len(), 2);
 
     let mut feed = p.open(ShardId(42)).await.unwrap();
     feed.watch(r.input.sid, None).await.unwrap();
