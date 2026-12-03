@@ -149,10 +149,13 @@ existing Product `interactive()` seam. Only a resulting successor rollout counts
 as success. Missing feedback, stale runtime state, invalid planner decisions, or
 other automation failures terminal-fail that deterministic row; the next state
 synchronization tick then falls closed to `pending_action` plus the existing
-Human notification. The interaction timeline renders the successful system
-interaction as one `待办助手` card that combines the gate feedback, adjusted plan,
-and exact successor rollout facts; it never presents the automation as a Human
-comment.
+Human notification. The interaction timeline renders the terminal system
+interaction as one `待办助手` card. A successful replan combines the gate feedback,
+adjusted plan, and exact successor rollout facts. A
+`gate_failure_not_replanned` decision keeps the planner response and combines the
+feedback with the no-replan decision, but does not attach execution facts because
+no successor rollout exists. Raw gate protocol interactions are never presented
+as Human comments.
 
 `TodoProductStateSyncServiceProtocol` and `TodoProductStateSyncService` own the
 single-Todo synchronous reconciliation seam behind the target-sync API. It loads

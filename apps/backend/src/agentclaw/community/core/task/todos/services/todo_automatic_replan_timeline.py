@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from agentclaw.community.core.task.context_collab.l4_context_primitives.product_status import (
+    AdjustTypeEnum,
     StatusEnum,
 )
 from agentclaw.community.core.task.todos.product_interaction_models import (
@@ -27,7 +28,7 @@ class AutomaticAdjustment:
 
     adjustment_id: str
     source_rollout_id: int
-    target_rollout_id: int
+    target_rollout_id: int | None
     occurred_at: str
     message: str
     stage_adjustments: tuple[dict[str, Any], ...]
@@ -37,7 +38,7 @@ def automatic_adjustments(
     interactions: tuple[TodoProductInteraction, ...],
     rollouts: tuple[object, ...],
 ) -> tuple[AutomaticAdjustment, ...]:
-    """Project successful local gate interactions onto successor rollouts."""
+    """Project terminal local gate decisions onto the interaction timeline."""
 
     rollout_positions = {
         rollout.rollout_id: position for position, rollout in enumerate(rollouts)
@@ -46,21 +47,30 @@ def automatic_adjustments(
     for interaction in interactions:
         if (
             interaction.kind is not TodoProductInteractionKind.GATE_FAILURE
-            or interaction.delivery_state
-            is not TodoProductInteractionDeliveryState.SUCCEEDED
             or interaction.collet_rollout_id is None
             or interaction.response is None
         ):
             continue
         source_position = rollout_positions.get(interaction.collet_rollout_id)
-        if source_position is None or source_position + 1 >= len(rollouts):
+        if source_position is None:
             continue
-        target = rollouts[source_position + 1]
+        target_rollout_id: int | None = None
+        if interaction.delivery_state is TodoProductInteractionDeliveryState.SUCCEEDED:
+            if source_position + 1 >= len(rollouts):
+                continue
+            target_rollout_id = rollouts[source_position + 1].rollout_id
+        elif not (
+            interaction.delivery_state is TodoProductInteractionDeliveryState.FAILED
+            and interaction.failure_code == "gate_failure_not_replanned"
+            and interaction.response.type
+            in {AdjustTypeEnum.DO_NOTHING.value, AdjustTypeEnum.SHUTDOWN.value}
+        ):
+            continue
         result.append(
             AutomaticAdjustment(
                 adjustment_id=interaction.interaction_id,
                 source_rollout_id=interaction.collet_rollout_id,
-                target_rollout_id=target.rollout_id,
+                target_rollout_id=target_rollout_id,
                 occurred_at=interaction.updated_at,
                 message=_safe_text(
                     interaction.response.message,
@@ -106,20 +116,21 @@ def automatic_adjustment_events(
                     feedback.append(f"{stage_name}：{detail}")
 
         stage_names = [
-            _display_stage_name(stage.name, stages_by_code)
-            for stage in failed_stages
+            _display_stage_name(stage.name, stages_by_code) for stage in failed_stages
         ]
         subject = "、".join(dict.fromkeys(stage_names)) or "节点"
-        plans = (
-            [f"{subject}：{adjustment.message}"] if adjustment.message else []
-        )
+        plans = [f"{subject}：{adjustment.message}"] if adjustment.message else []
         description = f"{subject}门禁未通过。"
         if feedback:
             description += "我收到以下反馈：\n" + "\n".join(
                 f"- {item}" for item in feedback
             )
-        if plans:
+        if plans and adjustment.target_rollout_id is not None:
             description += "\n\n因此我调整了执行方案：\n" + "\n".join(
+                f"- {item}" for item in plans
+            )
+        elif plans:
+            description += "\n\n经过规划，本次未生成新的执行计划：\n" + "\n".join(
                 f"- {item}" for item in plans
             )
 
@@ -129,7 +140,11 @@ def automatic_adjustment_events(
                 todo_id=todo_id,
                 event_type=TodoProductInteractionTimelineEventType.AUTOMATIC_ADJUSTMENT,
                 occurred_at=adjustment.occurred_at,
-                title="自动调整执行方案",
+                title=(
+                    "自动调整执行方案"
+                    if adjustment.target_rollout_id is not None
+                    else "自动规划结果"
+                ),
                 stage_code=failed_stages[0].name if failed_stages else None,
                 stage_name=subject,
                 description=description,
