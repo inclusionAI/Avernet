@@ -461,7 +461,7 @@ class TestAccsRebindSync:
             {"principalRef": "agent:qc-1", "role": "quality"},
         ]
 
-    def test_move_sends_stable_key_derived_from_group_and_row_revision(self):
+    def test_move_sends_stable_key_derived_from_group_route_and_row_revision(self):
         svc = _make_service()
         self._rebind_with_related_bots(
             svc, related_bots=[{"bot_id": "qc-1", "template_key": "k"}]
@@ -471,11 +471,38 @@ class TestAccsRebindSync:
             "2026-12-01T00:00:00Z"
         )
         assert kwargs["revision"] == revision
+        # 键覆盖「成员集 + from→to 路由」：同组换不同目标绝不撞键
         assert kwargs["idempotency_key"] == AccsBotRegistryService.build_idempotency_key(
             "move",
-            AccsBotRegistryService.build_group_fact_key(["c1", "qc-1"]),
+            AccsBotRegistryService.build_group_fact_key(
+                ["c1", "qc-1"], f"old->{TARGET_ID}"
+            ),
             revision,
         )
+
+    def test_move_skipped_when_bot_deleted_after_local_commit(self):
+        # 交删竞态：软删落在「读 Bot → 改模板」之间时，move 若照发会拿到比
+        # 注销更大的 revision，retire 被判 STALE_CHANGE 而 Bot 关系残留。
+        # 屏障 = 提交后复查存活：已删则跳过 move，注销必然胜出。
+        svc = _make_service()
+        svc._accs_registry.is_configured = True
+        svc._repository.get_by_id.side_effect = [_coding_bot(), None]
+        ext = {"architect_bot_id": "old"}
+        svc._template_service.get_template.return_value = _template(ext=ext)
+        svc._template_service.update_template.return_value = {
+            "ext": ext, "gmt_modified": "2026-12-01T00:00:00Z",
+        }
+        result = svc._rebind_coding_bot_to_architect(
+            "c1", TARGET_ID, OPERATOR,
+            target_architect={
+                "bot_id": TARGET_ID, "bot_name": "T",
+                "owner_id": OPERATOR, "gmt_modified": "2026-12-01T00:00:00Z",
+            },
+        )
+        # 本地事实优先（changed=True），accs 侧未同步显式可见
+        assert result["changed"] is True
+        assert result["accs_synced"] is False
+        svc._accs_registry.change_memberships.assert_not_called()
 
     def test_rebind_without_old_architect_joins_without_from(self):
         svc = _make_service()
