@@ -57,7 +57,6 @@ export function RecoveryDiagnosis({ task, record }: { task?: RecoveryTask; recor
             ],
             ...(task ? [['诊断时任务状态', state]] : []),
             ['诊断时间', recoveryTime(task ? item.diagnosis?.diagnosedAt : record?.diagnosedAtMs)],
-            ['诊断编号', item.diagnosis?.diagnosisId || record?.diagnosisId || task?.request.event_id || '—'],
           ].map(([label, value]) => (
             <div key={String(label)} className="min-w-0">
               <dt className="text-xs text-muted-foreground">{label}</dt>

@@ -423,8 +423,8 @@ it('uses the shared diagnosis detail without recovery progress and keeps refresh
   const diagnosis = screen.getByRole('heading', { name: '诊断详情' }).parentElement!;
   expect(diagnosis).toHaveTextContent('诊断结论');
   expect(diagnosis).toHaveTextContent('诊断时间');
-  expect(diagnosis).toHaveTextContent('诊断编号');
-  expect(diagnosis).toHaveTextContent(record.diagnosisId!);
+  expect(screen.queryByText('诊断编号')).not.toBeInTheDocument();
+  expect(screen.queryByText('任务编号')).not.toBeInTheDocument();
   expect(screen.queryByText('核验结果')).not.toBeInTheDocument();
   expect(screen.queryByText('恢复结果')).not.toBeInTheDocument();
   expect(screen.queryByText('修复方案详情')).not.toBeInTheDocument();
@@ -491,7 +491,8 @@ it('opens the real recovery task when a diagnosis record already has one', async
   render(<RecoveryDetail recordId={namedRecord.recordId} spaceId="42" onBack={() => {}} />);
   expect(await screen.findByText('真实诊断')).toBeInTheDocument();
   expect(recoveryApi.detail).toHaveBeenCalledWith(task.taskId, { includeDiagnosis: 'true' }, expect.any(AbortSignal));
-  expect(screen.getByRole('heading', { name: '任务信息' }).parentElement).toHaveTextContent(task.taskId);
+  expect(screen.queryByText('任务编号')).not.toBeInTheDocument();
+  expect(screen.queryByText('诊断编号')).not.toBeInTheDocument();
 });
 
 it('keeps unknown diagnosis subtypes distinguishable instead of dropping them', async () => {

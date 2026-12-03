@@ -189,7 +189,6 @@ export function RecoveryDetail({ taskId, recordId, spaceId, onBack }: RecoveryDe
               {task && (
                 <dl className="m-0 grid grid-cols-2 gap-3 lg:grid-cols-4">
                   {[
-                    ['任务编号', task.taskId],
                     ['创建时间', recoveryTime(created?.at_ms)],
                     ['最近更新', recoveryTime(yielded?.at_ms ?? latest?.at_ms)],
                   ].map(([label, value]) => (
