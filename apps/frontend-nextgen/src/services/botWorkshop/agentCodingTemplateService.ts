@@ -1,3 +1,4 @@
+import { recordUserConfigChanges } from './configUserOverrides';
 import {
   listAgentCodingTemplates,
   type BotTemplateDto,
@@ -438,7 +439,10 @@ export const agentCodingTemplateService = {
     return {
       engine_properties: {
         template_type: template.templateType,
-        template_config: templateConfig,
+        template_config: recordUserConfigChanges(template.config, templateConfig, {
+          ...template.config,
+          ...sanitizeTemplateValues(template.fields, agentCodingTemplateService.getInitialValues(template)),
+        }),
       },
     };
   },

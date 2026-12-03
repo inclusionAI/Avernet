@@ -724,3 +724,11 @@ workspace and its settings drawer after the current space is ready. The same
 parameter selects recovery when `tab` is absent. Closing the drawer removes
 only `openMonitoringSettings`; Bot filters, space context and other URL
 parameters are retained. Opening this link never changes Bot configuration.
+
+## Template input provenance
+
+Coding-template creation records optional `template_config.user_modified` field/env keys
+for explicit differences from rendered defaults. Values stay in their original fields;
+no additional table or duplicated configuration is introduced. Metadata, capabilities
+and derived `AGENT_CONFIG` are not user-owned overrides. See the
+[provenance tests](test/services/botWorkshop/configUserOverrides.test.ts).
