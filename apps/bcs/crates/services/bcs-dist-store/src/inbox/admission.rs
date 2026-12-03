@@ -48,12 +48,12 @@ impl StoreInboxProducer {
             } else {
                 budget.io(key, self.progress(v, c, key, new)).await?
             };
-            let progress = if let Progress::AppendGranted(written, record, fresh) = progress {
+            let progress = if let Progress::AppendGranted(written, record) = progress {
                 let append_budget = EqBudget::new();
-                append_budget.io(key, self.apply_granted_append(written, *record, key, fresh)).await?
+                append_budget.io(key, self.apply_granted_append(written, *record, key)).await?
             } else { progress };
             match progress {
-                Progress::AppendGranted(..) => return Err(invalid("unexpected_append_grant")),
+                Progress::AppendGranted(_, _) => return Err(invalid("unexpected_append_grant")),
                 Progress::Done(outcome) => {
                     if publish_hint
                         && let AdmitOutcome::Accepted(receipt) | AdmitOutcome::Duplicate(receipt) =
@@ -75,9 +75,6 @@ impl StoreInboxProducer {
                 Progress::Changed(written, record) => {
                     confirmed = Some((written, *record));
                     budget = EqBudget::new();
-                }
-                Progress::AppendReassigned(written, record) => {
-                    confirmed = Some((written, *record));
                 }
                 Progress::Retry => {}
             }
@@ -187,12 +184,12 @@ impl StoreInboxProducer {
             } else {
                 budget.io(key, self.progress(v, c, key, false)).await?
             };
-            let progress = if let Progress::AppendGranted(written, record, fresh) = progress {
-                budget.io(key, self.apply_granted_append(written, *record, key, fresh)).await?
+            let progress = if let Progress::AppendGranted(written, record) = progress {
+                budget.io(key, self.apply_granted_append(written, *record, key)).await?
             } else { progress };
             match progress {
-                Progress::AppendGranted(..) => return Err(invalid("unexpected_append_grant")),
-                Progress::Changed(_, _) | Progress::AppendReassigned(_, _) => continue,
+                Progress::AppendGranted(_, _) => return Err(invalid("unexpected_append_grant")),
+                Progress::Changed(_, _) => continue,
                 Progress::Done(outcome) => {
                     if matches!(outcome, AdmitOutcome::Duplicate(_)) {
                         let _ = self.wake(&occupied.sid).await;

@@ -384,8 +384,8 @@ async fn an_intermediate_agent_event_is_appended_and_activates_the_session() {
     .unwrap();
     let decoded = decode_inbox_entry(&Sid(SID.into()), &page.entries[1].fields).unwrap();
     assert_eq!(decoded.body, InputBody::Agent { event });
-    // A retry returns the same position without appending a second row.
-    assert_eq!(p.append_stream(request).await.unwrap(), pos);
+    // A retry of the same event keeps its identity.
+    p.append_stream(request).await.unwrap();
     let page = StreamStorePlugin::range(
         &store.model,
         "bcn:v1:c01:main:s0042:inbox:s0042.7f3a9c",
@@ -396,7 +396,9 @@ async fn an_intermediate_agent_event_is_appended_and_activates_the_session() {
     )
     .await
     .unwrap();
-    assert_eq!(page.entries.len(), 2);
+    let again = decode_inbox_entry(&Sid(SID.into()), &page.entries[2].fields).unwrap();
+    assert_eq!(again.input_id, decoded.input_id);
+    assert_eq!(again.business_digest, decoded.business_digest);
 }
 
 #[tokio::test]

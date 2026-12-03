@@ -72,8 +72,6 @@ pub trait InboxProducerPort: Send + Sync {
     /// algorithm and is verified before journaling; holder/sequence are excluded.
     async fn admit(&self, request: AdmitRequest) -> Result<AdmitOutcome, StoreError>;
     /// Intermediate events only; retry keeps (did, holder epoch, seq) unchanged.
-    /// Repeating the same content returns the original position; conflicting
-    /// content for that identity fails.
     /// Success also requires activation, even if no notification can be delivered.
     async fn append_stream(&self, request: AppendAgentEvent) -> Result<InboxPos, StoreError>;
     /// The Connector already confirmed a Delta in this dispatch and holder epoch.
