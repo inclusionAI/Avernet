@@ -1,0 +1,60 @@
+apps/bcs/crates/services/bcs-dist-store/tests/failures.rs
+  s_aeba762e83e16e::t_b781f01ad1c6ce 127-128,131,148,153
+apps/bcs/crates/services/bcs-dist-store/src/inbox/progress.rs
+  s_aeba762e83e16e::t_b781f01ad1c6ce 21,204-207
+  s_aeba762e83e16e::t_90d80164b62f3f 6,20,169-178,182,185-187,190-203
+apps/bcs/crates/services/bcs-dist-store/src/inbox/journal.rs
+  s_aeba762e83e16e::t_307eee847218f3 25
+apps/bcs/crates/services/bcs-dist-store/src/inbox/README.md
+  s_aeba762e83e16e::t_f974538b06d6b3 13,18-21,60-81,178-183
+apps/bcs/crates/services/bcs-dist-store/src/inbox/mod.rs
+  s_aeba762e83e16e::t_d17ef5916784cc 28
+  s_aeba762e83e16e::t_307eee847218f3 7
+apps/bcs/crates/services/bcs-dist-store/src/inbox/producer.rs
+  s_aeba762e83e16e::t_307eee847218f3 88,132
+apps/bcs/crates/services/bcs-dist-store/tests/common/mod.rs
+  s_aeba762e83e16e::t_8aab6903dff2cf 348-350
+  s_aeba762e83e16e::t_caad135976ee96 328-329,331
+apps/bcs/crates/services/bcs-dist-store/tests/streaming_wake.rs
+  s_aeba762e83e16e::t_86e00f4d86291d 126-161
+  s_aeba762e83e16e::t_caad135976ee96 163-183
+  s_aeba762e83e16e::t_f974538b06d6b3 537-540,542
+  s_aeba762e83e16e::t_8f08ee9281cfde 162
+apps/bcs/crates/services/bcs-dist-store/src/inbox/state.rs
+  s_aeba762e83e16e::t_307eee847218f3 20-21
+apps/bcs/crates/services/bcs-dist-store/src/inbox/append.rs
+  s_aeba762e83e16e::t_3bcc764f5b2593 4-7,10,53-55,84-85,95-108,116-119,122-125,130-132,151-153,160-163,172-175,179-182
+  s_aeba762e83e16e::t_90d80164b62f3f 1-3,8-9,11-52,56-83,86-94,109-115,120-121,126-129,133-150,154-159,164-171,176-178,183-187
+apps/bcs/crates/services/bcs-dist-store/src/layout.rs
+  s_aeba762e83e16e::t_90d80164b62f3f 125-128
+apps/bcs/crates/services/bcs-dist-store/src/inbox/consumer.rs
+  s_aeba762e83e16e::t_90d80164b62f3f 164,169
+  s_aeba762e83e16e::t_163dd15557e79d 227-231
+apps/bcs/docs/flows/README.md
+  s_aeba762e83e16e::t_8aab6903dff2cf 9
+apps/bcs/crates/services/bcs-dist-store/tests/admission.rs
+  s_aeba762e83e16e::t_b605b32f58c3c5 387-388,399
+apps/bcs/crates/services/bcs-dist-store/tests/inbox_reader.rs
+  s_aeba762e83e16e::t_86e00f4d86291d 177-178,180
+apps/bcs/crates/service-api/bcs-service-api/src/port/repo/distributed/inbox.rs
+  s_aeba762e83e16e::t_f974538b06d6b3 75-76
+apps/bcs/crates/services/bcs-dist-store/src/inbox/admission.rs
+  s_aeba762e83e16e::t_307eee847218f3 4,51,53,56,190-191,194
+  s_aeba762e83e16e::t_b781f01ad1c6ce 79-81,195
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a7aece48cc8c28f40c3715bf919e70bdd092070b",
+  "prompts": {},
+  "sessions": {
+    "s_aeba762e83e16e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23afe-005c-7e93-8e86-48ec07e6ab85",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "元歌 <yuange.zjy@antgroup.com>"
+    }
+  }
+}
