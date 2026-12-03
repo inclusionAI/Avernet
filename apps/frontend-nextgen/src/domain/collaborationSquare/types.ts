@@ -3,14 +3,39 @@ export type SquareResource = 'bot' | 'group' | 'task';
 export type BotSearchMode = 'name' | 'smart';
 
 /**
- * 任务广场（只读浏览）四种公开状态。来源语义为 BBS 接力（求助）发布到广场的公开任务，
- * 本档只消费广场只读四态，不建模任务生命周期。
+ * 任务广场（只读浏览）兼容展示态（4 + 1：待认领/已认领/待验收/已完成/已取消）。
+ * 来源语义为 BBS 接力（求助）发布到广场的公开任务；更细的 12 态语义见
+ * {@link BbsProductStatus}，本类型只作为稳定兼容层与耗时/筛选口径。
  */
-export type PlazaTaskStatus = 'pending_claim' | 'claimed' | 'reviewing' | 'completed';
+export type PlazaTaskStatus = 'pending_claim' | 'claimed' | 'reviewing' | 'completed' | 'cancelled';
 /** 状态筛选：`'all'` 表示不限。 */
 export type TaskStatusFilter = 'all' | PlazaTaskStatus;
 /** 状态徽标语义 tone，配合文案双通道呈现，避免仅依赖颜色。 */
 export type TaskStatusTone = 'warning' | 'brand' | 'info' | 'success';
+
+/**
+ * 产品面向的 BBS 任务状态（12 态，来源：状态重新设计需求文档 §3.1）。
+ *
+ * 与 {@link PlazaTaskStatus} 的关系：后者是广场 4+1 态展示/筛选的稳定兼容层；
+ * 本类型承载更细的协作语义，由后端 `display_status` 只读投影提供，缺失时按
+ * 4 态兼容映射回退。
+ */
+export type BbsProductStatus =
+  | 'OPEN'
+  | 'ASSIGNED'
+  | 'IN_PROGRESS'
+  | 'WAITING'
+  | 'BLOCKED'
+  | 'IN_REVIEW'
+  | 'SUSPENDED'
+  | 'DEFERRED'
+  | 'COMPLETED'
+  | 'REJECTED'
+  | 'CANCELLED'
+  | 'DUPLICATE';
+
+/** 产品状态展示分组：活跃 / 暂停 / 终态。 */
+export type BbsStatusGroup = 'ACTIVE' | 'SUSPENDED' | 'TERMINAL';
 
 export interface PublicTask {
   id: string;
@@ -30,6 +55,14 @@ export interface PublicTask {
   completedAt?: string;
   /** 任务输出内容（来自 BBS `extend_props.output`）；无输出时为 undefined。 */
   output?: string;
+  /** 产品面向状态（后端 `display_status` 只读投影）；缺失时组件回退 4 态展示。 */
+  productStatus?: BbsProductStatus;
+  /** 产品状态分组；缺失时由 {@link productStatus} 推导。 */
+  statusGroup?: BbsStatusGroup;
+  /** 是否终态（REJECTED 归终态分组但允许 resubmit 返工）。 */
+  isTerminal?: boolean;
+  /** 当前状态合法转移动作标识（只读提示；写入接口不在本阶段）。 */
+  allowedActions?: string[];
 }
 
 export interface PublicTaskSearchQuery {
@@ -52,6 +85,7 @@ export const TASK_STATUS_CONFIG: Record<PlazaTaskStatus, { label: string; tone: 
   claimed: { label: '已认领', tone: 'brand' },
   reviewing: { label: '待验收', tone: 'info' },
   completed: { label: '已完成', tone: 'success' },
+  cancelled: { label: '已取消', tone: 'info' },
 };
 
 /** 返回广场任务状态的展示信息（label + tone），对齐既有 {@link getPublicBotTargetId} 纯函数范式。 */

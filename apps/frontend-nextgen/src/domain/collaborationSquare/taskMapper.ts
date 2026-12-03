@@ -1,4 +1,12 @@
 import type { BbsTaskItem } from '@/services/backendApi/collaboration/bbsTaskController';
+import {
+  bbsProductStatusToLegacyPlazaStatus,
+  deriveBbsProductStatusFromRuntime,
+  getBbsProductStatusPresentation,
+  isBbsProductStatus,
+  isBbsStatusGroup,
+  legacyPlazaStatusToBbsProductStatus,
+} from './taskStatus';
 import { TASK_STATUS_CONFIG, type PlazaTaskStatus, type PublicTask, type TaskStatusFilter } from './types';
 
 /**
@@ -75,7 +83,8 @@ export function mapPublicTaskDto(dto: PublicTaskTransport): PublicTask | null {
  * | `DONE` | `reviewing` | 已完成执行，待验收 |
  * | `SUCCESS` | `completed` | 验收通过，已完成 |
  *
- * 其余未映射态（`CANCELLED`/`FAILED`/`PLANNING`/未知/缺失）→ `null`（丢弃，不入列）。
+ * 扩展运行态：`PLANNING`/`FAILED` → `claimed`（产品语义另行区分 ASSIGNED/BLOCKED/REJECTED），
+ * `CANCELLED` → `cancelled`；其余未识别态/缺失 → `null`（丢弃，不入列）。
  * 对大小写与前后空白鲁棒（后端枚举通常大写，但防御性归一）。
  */
 export function mapBbsTaskStatus(raw: string | undefined): PlazaTaskStatus | null {
@@ -83,12 +92,16 @@ export function mapBbsTaskStatus(raw: string | undefined): PlazaTaskStatus | nul
     case 'PENDING':
     case 'HUNG':
       return 'pending_claim';
+    case 'PLANNING':
     case 'RUNNING':
+    case 'FAILED':
       return 'claimed';
     case 'DONE':
       return 'reviewing';
     case 'SUCCESS':
       return 'completed';
+    case 'CANCELLED':
+      return 'cancelled';
     default:
       return null;
   }
@@ -109,6 +122,8 @@ export function mapPlazaStatusToBbsStatus(status: TaskStatusFilter): string | un
       return 'DONE';
     case 'completed':
       return 'SUCCESS';
+    case 'cancelled':
+      return 'CANCELLED';
     case 'pending_claim':
       return 'PENDING';
     default:
@@ -161,6 +176,10 @@ function toTaskOutputText(raw: unknown): string | undefined {
  * - `claimedAt` ← `relay_begin_time`；仅当有承接者时填。
  * - `completedAt` ← `relay_end_time`；仅当 `status` 映射为 `completed`（即 SUCCESS）或 `reviewing`（即 DONE）时填。
  * - `output` ← `extend_props.output` 经 {@link toTaskOutputText} 提取为文本（string 直用；对象含 string `content` 取 `content`、含 string `output` 取 `output`，否则对象 JSON）；缺失/null → 不填。
+ * - `productStatus` ← 后端 `display_status`（12 态只读投影）；非法/缺失回退 {@link legacyPlazaStatusToBbsProductStatus}。
+ * - `statusGroup` ← 后端 `status_group`；非法/缺失由 `productStatus` 推导。
+ * - `isTerminal` ← 后端 `is_terminal`；缺失由状态配置推导。
+ * - `allowedActions` ← 后端 `allowed_actions`（字符串数组，过滤空值）；缺失不填。
  */
 export function mapBbsTaskItemDto(
   dto: BbsTaskItem,
@@ -169,7 +188,8 @@ export function mapBbsTaskItemDto(
 ): PublicTask | null {
   const id = dto.task_id?.trim() ?? '';
   if (!id) return null;
-  const status = mapBbsTaskStatus(dto.status);
+  const explicitProductStatus = isBbsProductStatus(dto.display_status) ? dto.display_status : undefined;
+  const status = mapBbsTaskStatus(dto.status) ?? (explicitProductStatus ? bbsProductStatusToLegacyPlazaStatus(explicitProductStatus) : null);
   if (!status) return null;
 
   const publisherId = typeof dto.publisher === 'string' ? dto.publisher.trim() : '';
@@ -184,6 +204,23 @@ export function mapBbsTaskItemDto(
   const completedAt = status === 'completed' || status === 'reviewing' ? dto.relay_end_time?.trim() : undefined;
   const output = toTaskOutputText(dto.extend_props?.output);
   const publisherName = dto.publisher_name?.trim() || undefined;
+  const acceptanceVerdict =
+    dto.acceptance_result && typeof dto.acceptance_result === 'object'
+      ? (dto.acceptance_result as Record<string, unknown>).verdict
+      : undefined;
+  const productStatus =
+    explicitProductStatus ??
+    deriveBbsProductStatusFromRuntime(dto.status, typeof acceptanceVerdict === 'string' ? acceptanceVerdict : undefined) ??
+    legacyPlazaStatusToBbsProductStatus(status);
+  const presentation = getBbsProductStatusPresentation(productStatus);
+  const statusGroup = isBbsStatusGroup(dto.status_group) ? dto.status_group : presentation.group;
+  const isTerminal = typeof dto.is_terminal === 'boolean' ? dto.is_terminal : presentation.terminal;
+  const allowedActions = Array.isArray(dto.allowed_actions)
+    ? dto.allowed_actions
+        .filter((action): action is string => typeof action === 'string')
+        .map((action) => action.trim())
+        .filter((action) => action !== '')
+    : [];
 
   return {
     id,
@@ -203,6 +240,10 @@ export function mapBbsTaskItemDto(
     ...(claimedAt ? { claimedAt } : {}),
     ...(completedAt ? { completedAt } : {}),
     ...(output ? { output } : {}),
+    productStatus,
+    statusGroup,
+    isTerminal,
+    ...(allowedActions.length > 0 ? { allowedActions } : {}),
   };
 }
 

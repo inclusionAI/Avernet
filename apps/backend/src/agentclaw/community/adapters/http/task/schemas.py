@@ -29,6 +29,9 @@ from agentclaw.community.adapters.http.task.schemas_relay_dispatch import (
     TaskDispatchRequestDTO as TaskDispatchRequestDTO,
 )
 from agentclaw.community.adapters.http.task.schemas_runtime_profile import RuntimeProfileDTO
+from agentclaw.community.core.task.bbs_product_status import (
+    project_bbs_product_status,
+)
 from agentclaw.community.core.task.repository.serializers import task_spec_from_dict
 from agentclaw.community.adapters.http.task.schemas_trajectory import (
     TaskTrajectoryDTO as TaskTrajectoryDTO,
@@ -436,6 +439,25 @@ class BbsTaskItemDTO(BaseModel):
     publisher_name: str | None = Field(
         None,
         description="发布方 bot 名称(由 publisher bot_id 批量查 BotService;缺失/降级 → None)",
+    )
+    display_status: str | None = Field(
+        None,
+        description=(
+            "产品面向状态(12 态之一:OPEN/ASSIGNED/IN_PROGRESS/WAITING/BLOCKED/"
+            "IN_REVIEW/SUSPENDED/DEFERRED/COMPLETED/REJECTED/CANCELLED/DUPLICATE;"
+            "只读投影,不驱动写入)"
+        ),
+    )
+    status_group: str | None = Field(
+        None, description="状态展示分组:ACTIVE/SUSPENDED/TERMINAL"
+    )
+    is_terminal: bool = Field(
+        False,
+        description="是否终态(终态不可继续推进;REJECTED 可通过 resubmit 返工)",
+    )
+    allowed_actions: list[str] = Field(
+        default_factory=list,
+        description="当前状态合法转移动作标识(只读提示;写入接口不在本阶段)",
     )
 
 
@@ -913,13 +935,20 @@ def bbs_task_overview_to_dto(record) -> BbsTaskItemDTO:
     context = task_spec.get("context") or {}
     goal = task_spec.get("goal") or {}
     extend_props = record.extend_props or {}
+    product_status = project_bbs_product_status(
+        record.status, record.extend_props, record.acceptance_result
+    )
     return BbsTaskItemDTO(
         task_id=record.task_id,
         node_id=record.node_id,
         run_mode=record.run_mode,
         retry=record.retry,
         assignee_id=record.assignee_id,
-        status=record.status.value if record.status is not None else None,
+        status=(
+            getattr(record.status, "value", record.status)
+            if record.status is not None
+            else None
+        ),
         acceptance_result=_canonical_bbs_acceptance_result(record.acceptance_result),
         extend_props=record.extend_props,
         relay_create_time=record.relay_create_time,
@@ -932,6 +961,14 @@ def bbs_task_overview_to_dto(record) -> BbsTaskItemDTO:
         assignee_name=extend_props.get("assignee_name"),
         publisher=record.publisher,
         publisher_name=record.publisher_name,
+        display_status=product_status.status.value if product_status else None,
+        status_group=product_status.group.value if product_status else None,
+        is_terminal=product_status.is_terminal if product_status else False,
+        allowed_actions=(
+            [action.value for action in product_status.allowed_actions]
+            if product_status
+            else []
+        ),
     )
 
 

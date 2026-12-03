@@ -220,6 +220,9 @@ describe('mapBbsTaskItemDto', () => {
       publisher: 'bot-publisher-1',
       publisherBotName: '产品协作助手',
       publishedAt: '2026-09-01T09:00:00Z',
+      productStatus: 'OPEN',
+      statusGroup: 'ACTIVE',
+      isTerminal: false,
     });
   });
 
