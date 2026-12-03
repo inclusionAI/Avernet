@@ -1,7 +1,10 @@
 # Product configuration and durable rollouts
 
 Owner: Backend `context_collab` L6. The [Service API](contracts.py) has seven async
-methods, implemented by [ProductProfileService](service.py). Canonical
+methods, implemented by [ProductProfileService](service.py). A separate
+`ProductProfileConfigAdminProtocol` / [ProductProfileConfigAdmin](config_admin.py)
+exposes super-admin-only config replacement; it is not an eighth ordinary runtime
+operation. Canonical
 [ProductProfile](../product_profile.py) contains only `id/name/composition/stages`.
 `composition` records exact L5 Method contracts/policies; public creation takes
 only `name` and strict [YAML](stages_yaml.py) `stages`, installing the product-owned
@@ -22,15 +25,19 @@ purpose: Authorized product configuration, restricted Profile lifecycle edits, a
 provides:
   - ProductProfileServiceProtocol
   - ProductProfileService
+  - ProductProfileConfigAdminProtocol
+  - ProductProfileConfigAdmin
   - ProductProfileRecord
   - InteractiveResult
   - ReviewApprovalResult
   - StageRolloutDetails
   - ProductProfileRepository
+  - ProductProfileConfigRepository
   - ProductInteractionActivity
   - default_composition
 consumes:
   - ProductRuntimeAuthorization
+  - ProductProfileConfigRepository
   - ProductInteractionActivity
   - RolloutExecutionPort
   - RolloutInteractionPort
@@ -119,6 +126,28 @@ change is breaking: remove old `context`/`request_id` and interactive
 and `interactive_context` (unknown body fields are rejected). No SQL migration
 is required for that signature change; existing receipts and independent Bot progress replay semantics are
 unchanged.
+
+
+## Exceptional config administration
+
+`ProductProfileConfigAdminProtocol.replace_config(profile_id, config)` is a
+separate maintenance capability, bound to a narrow config-only SQL repository.
+It requires the trusted actor to be a configured human super-admin, including
+for library/repository callers. It validates the entire versioned YAML config
+and stores the supplied text verbatim. The repository selects by primary key
+without tenant/environment or lifecycle restrictions; this exception is not
+available on the seven ordinary runtime methods or the existing Profile edit.
+Only `config` changes, not audit, lifecycle, scope or timestamp columns. The
+repository intentionally does not parse the previous config so a broken Profile
+can be repaired. Missing IDs fail, commit failures roll back, and successful
+operations emit payload-free application audit logs.
+
+The [internal HTTP contract](../../../../../adapters/http/task/context_collab/README.md#super-admin-config-only-replacement)
+owns request/response examples, auth, limits, database reachability and rollback.
+This operation does not grant access to a separate prod database, create runtime
+work or migrate existing task state. In the five-table path, later queries use
+the current Profile; structural Stage changes can make existing Collets invalid.
+Ordinary lifecycle updates retain their existing isolation and frozen-ONLINE rules.
 
 ## Candidate prerequisite-skill instructions
 

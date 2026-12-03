@@ -20,6 +20,21 @@ not the Collet creator. New dispatched Events retain the complete provider route
 (Bot/owner/lifecycle/session/run), independently of business ownership. Repository saves update only
 the business columns, their aggregate statuses and append product audit/receipt events.
 
+
+## Exceptional Profile config maintenance
+
+[SqlProductProfileConfigRepository](product_profile_config_repository.py) is a
+separate, narrow write capability, not a scope-override flag on the ordinary
+business repository. It rechecks G1 human super-admin authority, validates the
+complete config, locks by primary key without env/tenant predicates and replaces
+only `config`. Per-statement ORM tenant-guard opt-outs cannot affect subsequent
+ordinary reads/writes. Explicit `gmt_modified = gmt_modified` suppresses both
+SQLAlchemy and deployed MySQL automatic timestamp changes; all Profile metadata
+is preserved. Missing rows are not inserted; errors roll back. There are no DDL,
+Event or runtime state writes. The injected DatabasePlugin still determines which
+physical database can be reached. See the [maintenance contract](../product_profile_service/README.md#exceptional-config-administration)
+for authorization, active-Profile hazards and the internal HTTP surface.
+
 ## Planning conversation storage
 
 [`replanning_conversations.py`](replanning_conversations.py) implements the L5

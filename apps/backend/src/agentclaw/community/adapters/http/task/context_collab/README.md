@@ -146,6 +146,75 @@ handlers also emit an INFO entry diagnostic (`product_profile.http.create.start`
 or `product_collet.http.create.start`) containing only the actual route, the
 response `request_id`, the caller `X-Request-ID` and bounded metadata/byte sizes.
 
+
+## Super-admin config-only replacement
+
+`PUT /api/v1/collaboration/task/context_collab/product_profiles/{profile_id}/config`
+is an **internal, super-admin-only** maintenance operation, separate from the
+ordinary Profile lifecycle update. It requires normal authenticated login and
+membership in the deployment's `user_config.admin.super_admin`; G1 repeats that
+check for direct Service API and repository callers. Empty admin configuration
+denies access. No `/products` or public `/openapi/v1` alias is added.
+
+The body has exactly one required field, `config`: the **complete YAML string**
+for `product-profile/config@2` (compatible `config@1` is also accepted). It is not
+a partial configuration merge and does not install current defaults. The existing
+strict compiler validates schema, composition/policy limits and the Stage DAG;
+unknown JSON fields, duplicate YAML keys, blank/invalid config and content above
+65,535 UTF-8 bytes fail with 422. The 2 MiB pre-parse request guard remains active.
+The supplied YAML is stored verbatim, including comments and formatting.
+
+```json
+{
+  "config": "schema: product-profile/config@2\ncomposition: ...\nstages: ...\n"
+}
+```
+
+The ellipses illustrate the wire shape, not an executable configuration. To send
+an actual complete document without manually escaping its newlines:
+
+```bash
+python3 -c 'import json,sys; print(json.dumps({"config":open(sys.argv[1]).read()}))' \
+  profile-config.yaml > /tmp/profile-config-request.json
+curl --request PUT \
+  "$PRE_API_BASE/api/v1/collaboration/task/context_collab/product_profiles/$PROFILE_ID/config" \
+  --header 'Content-Type: application/json' \
+  --cookie "$AUTH_COOKIE" \
+  --data-binary @/tmp/profile-config-request.json
+```
+
+`PRE_API_BASE` and authentication material are local operator inputs, not checked-in
+endpoints/credentials. Success is HTTP 200 with Envelope data
+`{"profile_id": <id>}`; no Profile contents or other-tenant metadata are returned.
+Missing IDs fail with 404 and never create a row. Write/commit failures propagate
+and roll back. Repeating the same config is allowed. Writes serialize on the exact
+Profile row; there is no expected-version condition, so a later writer replaces
+the earlier config.
+
+This narrowly scoped capability resolves the positive signed-64-bit **primary key
+only**, without comparing or changing `env` or `avernet_tenant`. It bypasses the
+ORM tenant guard on its own SELECT/UPDATE only and does not change any ambient
+scope or ordinary endpoint behavior. DRAFT, ONLINE and OFFLINE Profiles may all
+be repaired. `name`, `description`, `status`, `creator`, `modifer`, `env`,
+`avernet_tenant`, `gmt_create` and **`gmt_modified` remain unchanged**. The UPDATE
+explicitly self-assigns `gmt_modified` to suppress SQLAlchemy/MySQL automatic
+modification timestamps. Audit is payload-free application logging of actor,
+Profile ID, result and config byte count, not a write to those metadata columns.
+
+A pre-environment API can therefore address a prod-labeled row **only if its
+injected database connection already reaches that row**. This endpoint adds no
+cross-database routing, credentials or network access. It creates no Collet,
+rollout, Event, skill instruction or provider dispatch. It does not migrate
+existing task state: five-table readers reconstruct execution from the current
+Profile, so changes to Stage names/structure can invalidate existing Collets.
+Back up the old config and check consumers before replacing an active Profile;
+restore the saved complete config through this same operation if rollback is needed.
+No DDL or historical row rewrite is required.
+
+The dedicated [Service API](../../../../core/task/context_collab/l6_products/product_profile_service/contracts.py)
+and [real DI/SQL regression suite](../../../../../../../tests/community/repository/task/context_collab/product_relational/test_profile_config_admin.py)
+cover the exception, metadata preservation, ordinary-scope isolation and rollback.
+
 ## Stage rollout details
 
 `GET /api/v1/collaboration/task/context_collab/stages/{stage_rollout_id}/messages`
