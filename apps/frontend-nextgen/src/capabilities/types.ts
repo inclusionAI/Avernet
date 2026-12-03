@@ -699,6 +699,8 @@ export interface AppCapabilities {
   getBotHealthCapability: () => CapabilityResult<BotHealthCapability>;
   /** Whether the deployment provides the session recovery API. Unavailable when omitted. */
   getSessionRecoveryEnabled?: () => CapabilityResult<boolean>;
+  /** Deployment-specific practice guide and service Bot contacts for recovery settings. */
+  getSessionRecoverySettingsGuide?: () => CapabilityResult<{ practiceUrl: string; serviceContacts: string }>;
   /** Conversation host for the recovery target environment; omitted hosts keep same-origin routing. */
   getSessionRecoveryConversationOrigin?: (environment: 'pre' | 'prod') => CapabilityResult<string | undefined>;
   getCurrentOpenApiUserId: (context?: CurrentUserContext) => CapabilityResult<string | undefined>;

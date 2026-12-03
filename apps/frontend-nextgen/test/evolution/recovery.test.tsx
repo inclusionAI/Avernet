@@ -19,6 +19,10 @@ jest.mock('@/capabilities', () => ({
   getCapabilities: () => ({
     ...jest.requireActual<typeof import('@/capabilities')>('@/capabilities').getCapabilities(),
     getSessionRecoveryEnabled: () => ({ value: true }),
+    getSessionRecoverySettingsGuide: () => ({
+      status: 'available',
+      value: { practiceUrl: 'https://guide.example/practice#recovery', serviceContacts: '平台同学' },
+    }),
     getSessionRecoveryConversationOrigin: (env: string) => ({
       status: 'available',
       value: env === 'prod' ? 'https://production.example' : 'https://pre.example',
@@ -315,7 +319,12 @@ it('opens settings from a direct link only after space readiness and preserves U
   expect(recoveryApi.bots).not.toHaveBeenCalled();
   jest.mocked(useEvolutionContext).mockReturnValue(context('42'));
   view.rerender(<EvolutionFactory />);
-  expect(await screen.findByRole('dialog')).toHaveTextContent('自愈设置');
+  const settings = await screen.findByRole('dialog', { name: '自愈设置' });
+  const practice = within(settings).getByRole('link', { name: '查看诊断自愈实践案例' });
+  expect(practice).toHaveAttribute('href', 'https://guide.example/practice#recovery');
+  expect(practice).toHaveAttribute('target', '_blank');
+  expect(settings).toHaveTextContent('跨空间展示的 Bot 仅供查看');
+  expect(settings).toHaveTextContent('服务 Bot 需评估后由平台开启，请联系平台同学。');
   expect(recoveryApi.bots).toHaveBeenCalledWith(expect.objectContaining({ spaceId: '42' }), expect.any(AbortSignal));
   fireEvent.click(screen.getByRole('button', { name: '关闭自愈设置' }));
   expect(history.push).toHaveBeenLastCalledWith('/evolution-factory?keep=1&tab=recovery');
