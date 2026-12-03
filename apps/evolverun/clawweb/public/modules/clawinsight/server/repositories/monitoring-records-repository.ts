@@ -16,7 +16,7 @@ export class MonitoringRecordsRepository implements MonitoringRecordsStore {
       throw new MonitoringError('NOT_READY', '诊断自愈记录暂时无法读取。');
     }
   }
-  private source(targets: readonly MonitoringTarget[], ownerId: string, query?: MonitoringRecordQuery) {
+  private source(targets: readonly MonitoringTarget[], ownerId: string, query?: MonitoringRecordQuery, recordId?: string) {
     const selected = targets.filter(t => (!query?.botId || t.botId === query.botId) && (!query?.env || t.env === query.env));
     if (!selected.length) return null;
     const sqlite = this.db.dbType === 'sqlite';
@@ -24,8 +24,18 @@ export class MonitoringRecordsRepository implements MonitoringRecordsStore {
     const task = (path: string) => extract('t.config_json', path);
     const params: unknown[] = [];
     const diagnosisScope = selected.map(t => { params.push(t.botId, t.entityId, t.env); return '(d.bot_id = ? AND d.entity_id = ? AND d.env = ?)'; }).join(' OR ');
+    const recordType = recordId?.split(':', 1)[0];
+    const rawId = recordId?.slice(recordId.indexOf(':') + 1);
+    let diagnosisSelector = '', taskSelector = '';
+    if (recordType === 'diagnosis') { diagnosisSelector = ' AND d.event_id = ?'; params.push(rawId); }
+    if (recordType === 'task') {
+      diagnosisSelector = ` AND d.event_id = (SELECT ${extract('lookup.config_json', '$.request.event_id')} FROM ce_tasks lookup WHERE lookup.task_id = ? AND lookup.user_id = ? AND lookup.task_type = 'session_recovery')`;
+      params.push(rawId, ownerId);
+    }
     params.push(ownerId);
     const taskScope = selected.map(t => { params.push(t.botId, t.env); return `(t.bot_id = ? AND ${task('$.request.target.env')} = ?)`; }).join(' OR ');
+    if (recordType === 'diagnosis') { taskSelector = ` AND ${task('$.request.event_id')} = ?`; params.push(rawId); }
+    if (recordType === 'task') { taskSelector = ' AND t.task_id = ?'; params.push(rawId); }
     const created = sqlite ? 't.gmt_create * 1000' : 'UNIX_TIMESTAMP(t.gmt_create) * 1000';
     const reportedEffect = sqlite
       ? `(SELECT JSON_EXTRACT(result.value, '$.effect') FROM json_each(COALESCE(d.self_healing_results, '[]')) result
@@ -36,16 +46,16 @@ export class MonitoringRecordsRepository implements MonitoringRecordsStore {
     const normal = "d.decision = 'PASS' AND d.handler_name = 'COMPLETED' AND d.tc_fault_label IS NULL";
     const concat = (parts: string[]) => sqlite ? parts.join(' || ') : `CONCAT(${parts.join(', ')})`;
     const conclusion = `CASE WHEN d.event_id IS NULL THEN '未提供诊断' WHEN d.decision = 'UNRESOLVED' THEN '未判定'
-      WHEN ${normal} THEN '正常' ELSE ${concat(["COALESCE(NULLIF(d.business_problem_category, ''), '未分类')",
+      WHEN ${normal} THEN '正常' ELSE ${concat(["COALESCE(NULLIF(NULLIF(d.business_problem_category, ''), '正常'), '未分类')",
         "CASE WHEN d.business_problem_subtype IS NULL OR d.business_problem_subtype = '' THEN '' ELSE " + concat(["'／'", 'd.business_problem_subtype']) + ' END'])} END`;
     const columns = `${conclusion} AS conclusion, d.event_id AS diagnosisId, d.diagnosed_at_ms AS diagnosedAtMs,
       d.business_diagnosis AS businessDiagnosis, d.system_diagnosis AS systemDiagnosis`;
     const sql = `WITH diagnoses AS (
-      SELECT d.* FROM insight_monitoring_diagnose d WHERE (${diagnosisScope})
+      SELECT d.* FROM insight_monitoring_diagnose d WHERE (${diagnosisScope})${diagnosisSelector}
     ), tasks AS (
       SELECT t.*, ${task('$.request.event_id')} AS eventId, ${task('$.request.target.entity_id')} AS targetOwner,
         ${task('$.request.target.env')} AS targetEnv
-      FROM ce_tasks t WHERE t.task_type = 'session_recovery' AND t.user_id = ? AND (${taskScope})
+      FROM ce_tasks t WHERE t.task_type = 'session_recovery' AND t.user_id = ? AND (${taskScope})${taskSelector}
     ), records AS (
       SELECT ${concat(["'task:'", 't.task_id'])} AS recordId, t.task_id AS taskId, t.bot_id AS botId,
         t.targetOwner AS entityId, t.targetEnv AS env, ${task('$.request.session_key')} AS sessionKey,
@@ -83,7 +93,11 @@ export class MonitoringRecordsRepository implements MonitoringRecordsStore {
       const source = this.source(targets, ownerId, query);
       if (!source) return { items: [], total: 0, page: query.page, pageSize: query.pageSize, conclusions: [] };
       const conditions: string[] = [], filters: unknown[] = [];
-      for (const key of ['status', 'conclusion', 'effect'] as const) if (query[key]) { conditions.push(`${key} = ?`); filters.push(query[key]); }
+      for (const key of ['status', 'conclusion', 'effect'] as const) if (query[key]) {
+        if (key === 'status' && query.status === 'not_created') conditions.push('taskId IS NULL');
+        else { conditions.push(`${key} = ?`); filters.push(query[key]); }
+        if (key === 'effect' && query.effect === 'unknown') conditions.push("COALESCE(completionReason, '') <> 'no_recovery_needed'");
+      }
       const where = conditions.length ? ` WHERE ${conditions.join(' AND ')}` : '';
       const order = 'timeMs DESC, recordId DESC';
       const rows = await this.db.query(`${source.sql} SELECT counts.total, page.* FROM
@@ -97,7 +111,8 @@ export class MonitoringRecordsRepository implements MonitoringRecordsStore {
   }
   async detail(targets: readonly MonitoringTarget[], ownerId: string, recordId: string): Promise<MonitoringRecordDetail | null> {
     return this.run(async () => {
-      const source = this.source(targets, ownerId);
+      if (!/^(?:diagnosis|task):.+$/.test(recordId)) return null;
+      const source = this.source(targets, ownerId, undefined, recordId);
       if (!source) return null;
       const [row] = await this.db.query(`${source.sql} SELECT * FROM records WHERE recordId = ?`, [...source.params, recordId]);
       return row ? { ...this.item(row), businessDiagnosis: row.businessDiagnosis == null ? null : String(row.businessDiagnosis),

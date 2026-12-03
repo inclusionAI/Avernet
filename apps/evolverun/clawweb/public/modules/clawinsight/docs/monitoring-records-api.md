@@ -29,3 +29,8 @@ null for a diagnosis-only record. The query never reads all task artifacts.
 No DDL, data backfill, reporting, notification or recovery execution changes
 are introduced. SQL narrows both source tables to current visible targets and
 Owner before association and JSON result expansion.
+
+The `not_created` status filter selects all diagnoses without a task, including
+normal/no-recovery-needed diagnoses. Detail queries additionally constrain the
+unique diagnosis/task ID before association. The unknown-effect filter excludes
+tasks explicitly closed as no-recovery-needed, matching their display label.

@@ -31,10 +31,12 @@ describe('TC diagnosis and recovery records', () => {
   it('keeps diagnosis-only records, distinguishes normal from missing classification, and never invents a task', async () => {
     await diagnosis('normal', { decision: 'PASS', handler: 'COMPLETED', category: null });
     await diagnosis('incomplete', { decision: 'PASS', handler: 'NOT_COMPLETED', category: null });
+    await diagnosis('misclassified', { decision: 'PASS', handler: 'NOT_COMPLETED', category: '正常' });
     await diagnosis('unresolved', { decision: 'UNRESOLVED', category: null });
     const page = await repo.list([target], 'owner', query());
-    expect(page.total).toBe(3);
+    expect(page.total).toBe(4);
     expect(page.items.find(item => item.diagnosisId === 'normal')).toMatchObject({ taskId: null, conclusion: '正常', status: 'not_needed', effect: null });
+    expect(page.items.find(item => item.diagnosisId === 'misclassified')).toMatchObject({ conclusion: '未分类', status: 'not_created' });
     expect(page.items.find(item => item.diagnosisId === 'incomplete')).toMatchObject({ conclusion: '未分类', status: 'not_created' });
     expect(page.items.find(item => item.diagnosisId === 'unresolved')).toMatchObject({ conclusion: '未判定' });
   });
@@ -80,4 +82,18 @@ describe('TC diagnosis and recovery records', () => {
     await expect(service.detail(p, 'diagnosis:event', { spaceId: '42' })).rejects.toThrow('space denied');
     expect(() => query({ keyword: 'not-supported' })).toThrow();
   });
+});
+
+
+it('uses existing target/owner indexes and narrows diagnosis detail by its unique event ID', async () => {
+  await diagnosis('event');
+  const calls = vi.spyOn(db, 'query');
+  await repo.list([target], 'owner', query());
+  const [sql, params] = calls.mock.calls.find(([sql]) => sql.includes('counts.total'))!;
+  const plan = await db.query<{ detail: string }>('EXPLAIN QUERY PLAN ' + sql, params);
+  expect(plan.some(row => row.detail.includes('idx_monitor_diag_target'))).toBe(true);
+  expect(plan.some(row => row.detail.includes('idx_records_test_owner'))).toBe(true);
+  await repo.detail([target], 'owner', 'diagnosis:event');
+  expect(calls.mock.calls.at(-1)![0]).toContain('d.event_id = ?');
+  expect((await repo.list([target], 'owner', query({ status: 'not_created' }))).total).toBe(1);
 });
