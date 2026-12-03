@@ -123,6 +123,64 @@ async fn tick(ms: u64) {
     tokio::time::advance(Duration::from_millis(ms)).await;
     tokio::task::yield_now().await;
 }
+
+#[tokio::test]
+async fn delta_retry_on_a_cold_provider_reuses_the_id_after_a_lost_reply() {
+    let store = Arc::new(Recorder::default());
+    let p = provider(&store);
+    seed(&store, SID).await;
+    let event = delta(SID, 1);
+    let key = layout().inbox(&event.sid).unwrap();
+    let reply = store.pause_after("stream.append", &key, 1);
+    let first = tokio::spawn({
+        let event = event.clone();
+        async move { p.append_stream(event).await }
+    });
+    reply.reached().await;
+    first.abort();
+    assert!(first.await.unwrap_err().is_cancelled());
+    store.clear();
+
+    let retry = provider(&store);
+    let pos = retry.append_stream(event.clone()).await.unwrap();
+    assert_eq!(count(&store, "stream.append", &key), 0);
+    let mut changed = event.clone();
+    changed.event.payload = Payload::Inline(serde_json::json!("different"));
+    assert!(matches!(
+        retry.append_stream(changed).await,
+        Err(StoreError::Invalid { .. })
+    ));
+    let next = provider(&store).append_stream(delta(SID, 2)).await.unwrap();
+    assert_ne!(pos, next);
+    let rows = store.model.range(&key, Bound::Unbounded, Bound::Unbounded,
+        NonZeroU32::new(8).unwrap(), false).await.unwrap().entries;
+    assert_eq!(rows.len(), 2);
+    assert_eq!(pos.token.value, format!("{}-{}", rows[0].id.major, rows[0].id.minor));
+    assert_eq!(next.token.value, format!("{}-{}", rows[1].id.major, rows[1].id.minor));
+}
+
+#[tokio::test(start_paused = true)]
+async fn empty_exact_read_after_timeout_keeps_the_original_candidate() {
+    let store = Arc::new(Recorder::default());
+    let p = provider(&store);
+    seed(&store, SID).await;
+    let event = delta(SID, 1);
+    let key = layout().inbox(&event.sid).unwrap();
+    let pause = store.pause_after("before.stream.append", &key, 1);
+    let first = tokio::spawn({
+        let event = event.clone();
+        async move { p.append_stream(event).await }
+    });
+    pause.reached().await;
+    assert!(matches!(first.await.unwrap(), Err(StoreError::OutcomeUnknown { .. })));
+    assert_eq!(count(&store, "stream.range", &key), 1);
+    assert_eq!(count(&store, "stream.append", &key), 1);
+
+    let original = provider(&store).append_stream(event).await.unwrap();
+    assert_eq!(original.token.value, "100-0");
+    assert_eq!(count(&store, "stream.append", &key), 2);
+}
+
 #[tokio::test(start_paused = true)]
 async fn first_chunks_wake_each_sid_and_later_chunks_share_a_non_sliding_trailing_timer() {
     let store = Arc::new(Recorder::default());
@@ -476,12 +534,12 @@ async fn overlapping_dispatches_on_one_sid_have_leading_hints_but_share_one_trai
     assert_eq!(wakes(&store).await.len(), 2);
     tick(51).await;
     assert_eq!(wakes(&store).await.len(), 3);
-    for kind in [
-        AgentEventKind::Snapshot,
-        AgentEventKind::Tool,
-        AgentEventKind::Thinking,
+    for (seq, kind) in [
+        (4, AgentEventKind::Snapshot),
+        (5, AgentEventKind::Tool),
+        (6, AgentEventKind::Thinking),
     ] {
-        let mut d = delta(SID, 4);
+        let mut d = delta(SID, seq);
         d.event.kind = kind;
         p.append_stream(d).await.unwrap();
     }

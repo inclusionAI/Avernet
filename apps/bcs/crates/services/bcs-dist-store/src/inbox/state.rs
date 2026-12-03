@@ -17,6 +17,8 @@ pub(super) struct AdmissionRecord {
     pub connector: Option<bcs_service_api::port::repo::distributed::inbox::ConnectorEventIdentity>,
     pub created_at: TimestampMillis,
     pub position: Option<InboxPos>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub append_candidate: Option<InboxPos>,
     pub decision: Option<Decision>,
     pub registered: bool,
     pub append_attempts: u64,

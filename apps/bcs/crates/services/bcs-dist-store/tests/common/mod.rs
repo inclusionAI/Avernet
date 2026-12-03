@@ -325,8 +325,10 @@ impl StreamStorePlugin for Recorder {
         id: AppendId,
         fields: &BTreeMap<String, Vec<u8>>,
     ) -> StoreResult<StreamId> {
+        let effect = self.write("stream.append", key);
+        self.paused("before.stream.append", key).await;
         let result = run!(
-            self.write("stream.append", key),
+            effect,
             self.model.append(key, id, fields).await
         );
         self.paused("stream.append", key).await;
@@ -343,6 +345,9 @@ impl StreamStorePlugin for Recorder {
         limit: NonZeroU32,
         reverse: bool,
     ) -> StoreResult<StreamPage> {
+        if key.contains(":inbox:") {
+            self.read("stream.range", key);
+        }
         let result = StreamStorePlugin::range(&self.model, key, start, end, limit, reverse).await;
         self.paused("stream.range", key).await;
         result

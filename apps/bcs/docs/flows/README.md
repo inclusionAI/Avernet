@@ -6,6 +6,7 @@ Start with [Session Deletion](session-deletion.md). Use these existing contracts
 - [Channel chat session membership and creation](../channel-group-sessions.md)
 - [Public authentication contract](../../api-contracts/v1/authentication/contract.md)
 - [Gateway principal contract](../../api-contracts/v1/gateway-principal/contract.md)
+- [Distributed Inbox writes and replay](../../crates/services/bcs-dist-store/src/inbox/README.md#explicit-inbox-ids)
 
 For cross-app flows start at the [repository flow index](../../../../docs/flows/README.md). Add app-local flow pages here only when existing documents do not cover the needed boundary.
 

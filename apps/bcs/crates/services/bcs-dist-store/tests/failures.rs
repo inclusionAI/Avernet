@@ -124,10 +124,11 @@ async fn intermediate_publication_failure(failed_write: usize) {
         },
     };
     store.clear();
-    // Inbox append, schedule activation, active registration, coverage CAS, optional wake.
+    // Candidate create, Inbox append, schedule activation, active registration,
+    // coverage CAS, optional wake.
     store.fail_write(failed_write);
     let result = p.append_stream(request).await;
-    if failed_write <= 4 {
+    if failed_write <= 5 {
         assert!(matches!(result, Err(StoreError::OutcomeUnknown { .. })), "{result:?}");
     } else {
         assert!(result.is_ok(), "optional wake must not revoke success: {result:?}");
@@ -143,11 +144,11 @@ async fn intermediate_publication_failure(failed_write: usize) {
 
 #[tokio::test]
 async fn intermediate_discovery_failure_reports_uncertain_append() {
-    intermediate_publication_failure(3).await;
     intermediate_publication_failure(4).await;
+    intermediate_publication_failure(5).await;
 }
 
 #[tokio::test]
 async fn intermediate_optional_wake_failure_preserves_success() {
-    intermediate_publication_failure(5).await;
+    intermediate_publication_failure(6).await;
 }

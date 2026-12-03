@@ -22,6 +22,7 @@ impl StoreInboxProducer {
             request,
             created_at: self.inner.clock.now(),
             position: None,
+            append_candidate: None,
             decision: None,
             registered: false,
             append_attempts: 0,
