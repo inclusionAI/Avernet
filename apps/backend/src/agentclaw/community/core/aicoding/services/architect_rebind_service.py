@@ -124,6 +124,7 @@ class ArchitectRebindService:
             target_architect_bot_id=target_architect_bot_id,
             target_architect=target_architect,
             updated_template=updated_template,
+            coding_bot_row=coding_bot,
         )
         return {
             "bot_id": coding_bot_id,
@@ -143,20 +144,23 @@ class ArchitectRebindService:
         target_architect_bot_id: str,
         target_architect: Dict[str, Any],
         updated_template: Optional[Dict[str, Any]] = None,
+        coding_bot_row: Optional[Dict[str, Any]] = None,
     ) -> bool:
         """本地换绑成立后向 accs 受管 Team 整组原子移动（best-effort，v2）。
 
         应用 Bot 随队携带 ``related_bots`` 里已落地的质检子（明传
         ``role:"quality"``）——父切走后质检子留在旧队会失去任务派发上下文。
-        幂等键按组内成员集摘要派生，revision 取改写后的 ``ac_templates``
-        行 ``gmt_modified``（updated_template），重试同 key 同 revision。
+        幂等键按组内成员集摘要派生；revision 取 ``max(bot 行, 模板行)`` 的
+        ``gmt_modified`` 毫秒（同一 DB 时钟，跨表可比；模板行刚被本次改写
+        打到当前时刻 ⇒ 必然大于该 Bot 一切历史事实的 revision，重试时两行
+        不变 ⇒ 同 key 同 revision 可重算）。
 
         409 ``TARGET_TEAM_MISSING``（目标队尚未建）→ 先 ``teams:ensure``
-        目标架构师队，再**原 key/revision** 重试一次；其余 accs 错误只记
-        ``event=accs_move_failed``，不回滚本地、不算该条失败（本地
-        ``changed=True`` 事实优先），欠账由 rebind 重放与对账收敛。
-        返回 False 统一表达「accs 侧未同步」：未注入/未配置 accs，或整组
-        移动最终失败。
+        目标架构师队，再**原 key/revision** 重试一次；``SOURCE_TEAM_MISSING``
+        是源队侧事实异常，只转对账核实，绝不补建/原样空转重试；其余 accs
+        错误只记 ``event=accs_move_failed``，不回滚本地、不算该条失败（本地
+        ``changed=True`` 事实优先），欠账由 rebind 重放与对账收敛。返回 False
+        统一表达「accs 侧未同步」：未注入/未配置 accs，或整组移动最终失败。
         """
         accs_registry = getattr(self, "_accs_registry", None)
         if accs_registry is None or not accs_registry.is_configured:
@@ -172,8 +176,13 @@ class ArchitectRebindService:
                 {"principalRef": f"agent:{child}", "role": "quality"}
                 for child in child_bot_ids
             ]
-            revision = AccsBotRegistryService.revision_from_timestamp(
-                (updated_template or {}).get("gmt_modified")
+            revision = max(
+                AccsBotRegistryService.revision_from_timestamp(
+                    (updated_template or {}).get("gmt_modified")
+                ),
+                AccsBotRegistryService.revision_from_timestamp(
+                    (coding_bot_row or {}).get("gmt_modified")
+                ),
             )
             idempotency_key = AccsBotRegistryService.build_idempotency_key(
                 "move",
@@ -237,13 +246,20 @@ class ArchitectRebindService:
     ) -> None:
         """目标架构师队在 accs 缺失时的兜底建队（幂等，accs 侧原样返回）。
 
-        只发协调者：team 的 human 成员是 accs 侧独立概念，不由 OCB 驱动。
+        与主建队路径同形：初始成员携带目标架构 Bot 的真实 owner 引用
+        （仅 owner，非协作者）——accs 不给已存在的队补装初始成员。
         """
+        target_owner = (
+            target_architect.get("owner_id")
+            or target_architect.get("modifier_id")
+            or ""
+        )
         revision = AccsBotRegistryService.revision_from_timestamp(
             target_architect.get("gmt_modified")
         )
         accs_registry.ensure_team(
             coordinator_ref=f"agent:{target_architect_bot_id}",
+            member_refs=[f"human:{target_owner}"] if target_owner else [],
             idempotency_key=AccsBotRegistryService.build_idempotency_key(
                 "ensure", target_architect_bot_id, revision
             ),

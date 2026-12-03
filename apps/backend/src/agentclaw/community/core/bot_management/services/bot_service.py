@@ -4382,11 +4382,7 @@ class BotService(BotServiceProtocol):
 
             # soft_delete 已成立后向 accs 发权威注销（出受管队、登记注销屏
             # 障；架构 Bot 同时归档其专属队）；与 BCN 同档 best-effort。
-            self._sync_bot_delete_to_accs(
-                bot_id,
-                resource_owner_id,
-                fact_modified=(bot or {}).get("gmt_modified") if isinstance(bot, dict) else None,
-            )
+            self._sync_bot_delete_to_accs(bot_id, resource_owner_id)
 
             # 清理关联的脏数据（仅限非 default bot）
             # default bot 是用户的默认 Bot，删除它通常是"重启"逻辑，应保留技能和配置
@@ -4545,10 +4541,12 @@ class BotService(BotServiceProtocol):
         try:
             revision = AccsBotRegistryService.revision_from_timestamp(fact_modified)
             if ext_dict.get("is_domain_bot") is True:
-                # 建/取架构师队，仅发协调者：team 的 human 成员是 accs 侧独立
-                # 概念（≠ OCB 协作者/owner 事实），不由 OCB 驱动。
+                # 建架构师队：初始成员携带该架构 Bot 的真实 owner 引用
+                # （仅 owner，非协作者集合）——accs 对已存在的队不补装初始
+                # 成员，必须首次建队时就位。
                 accs_registry.ensure_team(
                     coordinator_ref=f"agent:{bot_id}",
+                    member_refs=[f"human:{owner_id}"],
                     idempotency_key=AccsBotRegistryService.build_idempotency_key(
                         "ensure", bot_id, revision
                     ),
@@ -4556,7 +4554,7 @@ class BotService(BotServiceProtocol):
                 )
                 logger.info(
                     "[bot_service._sync_bot_to_accs_registry] %s bot %s ensured "
-                    "accs team (coordinator only)",
+                    "accs team with owner member",
                     log_context, bot_id,
                 )
                 return
@@ -4592,18 +4590,18 @@ class BotService(BotServiceProtocol):
                 fact, bot_id, log_context, owner_id, type(e).__name__, e,
             )
 
-    def _sync_bot_delete_to_accs(
-        self,
-        bot_id: str,
-        user_id: str,
-        fact_modified: Any = None,
-    ) -> None:
+    def _sync_bot_delete_to_accs(self, bot_id: str, user_id: str) -> None:
         """软删成立后向 accs 发权威注销（v2 ``retire_principal``）：清除该
         主体在受管队的有效关系并登记注销屏障；架构 Bot 的主体注销同时把
         其专属队置 archived（即"删除 team"，accs 契约语义）。accs 对未入队
         主体同样 204，无差别重放安全；default bot 的删除是"重启"语义且
-        从未注册，跳过。协作者增删不同步（team 的 human 成员是 accs 侧
-        独立概念，≠ OCB 协作者），此处不涉及。
+        从未注册，跳过。
+
+        revision **必须取软删后的行时间**（soft_delete 把 gmt_modified 打到
+        删除时刻，经 ``get_by_id_including_soft_deleted`` 回读）：软删时刻必然
+        晚于该 Bot 一切历史事实的 revision，retire 才不会被 accs 判
+        STALE_CHANGE——用删除前读的旧值可能真正删了 Bot 却留下关系。行读
+        不到/时间解析失败时宁可跳过（记欠账），不送不可重算的版本。
         """
         accs_registry = self._accs_client()
         if accs_registry is None:
@@ -4611,7 +4609,10 @@ class BotService(BotServiceProtocol):
         if bot_id == "default":
             return
         try:
-            revision = AccsBotRegistryService.revision_from_timestamp(fact_modified)
+            row = self._repository.get_by_id_including_soft_deleted(bot_id) or {}
+            revision = AccsBotRegistryService.revision_from_timestamp(
+                row.get("gmt_modified")
+            )
             accs_registry.retire_principal(
                 principal_ref=f"agent:{bot_id}",
                 idempotency_key=AccsBotRegistryService.build_idempotency_key(
