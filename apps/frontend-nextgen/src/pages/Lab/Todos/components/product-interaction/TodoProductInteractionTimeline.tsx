@@ -1,5 +1,6 @@
 import { Button, Card } from '@/components/ui';
 import type {
+  TodoArtifact,
   TodoProductInteraction,
   TodoProductInteractionTimeline,
 } from '@/domain/todos/models';
@@ -9,6 +10,8 @@ import { ChevronDown, ChevronRight } from 'lucide-react';
 import { InteractionMessage } from './InteractionMessage';
 import { TODO_ASSISTANT_NAME } from './interactionConversation';
 import { buildProductInteractionSessionViews } from './productInteractionSessions';
+import { TodoFilePreviewModal } from '../TodoFilePreviewModal';
+import type { TodoFileArtifact } from '../useTodoFilePreview';
 import {
   assistantIntro,
   AssistantIntroMessage,
@@ -22,6 +25,11 @@ const EMPTY_MESSAGE = '该会话还没有可展示的待办进展。';
 interface TodoProductInteractionTimelineViewProps {
   timeline: TodoProductInteractionTimeline;
   interactions: TodoProductInteraction[];
+  artifacts?: TodoArtifact[];
+  onReadArtifact?: (
+    artifactId: string,
+    disposition: 'inline' | 'attachment',
+  ) => Promise<Blob>;
   blockingInteractionId?: string;
   onCancel: (interactionId: string) => Promise<boolean> | boolean;
   renderReply?: (interaction?: TodoProductInteraction) => ReactNode;
@@ -30,6 +38,8 @@ interface TodoProductInteractionTimelineViewProps {
 export function TodoProductInteractionTimelineView({
   timeline,
   interactions,
+  artifacts = [],
+  onReadArtifact,
   blockingInteractionId,
   onCancel,
   renderReply,
@@ -67,6 +77,24 @@ export function TodoProductInteractionTimelineView({
   const [collapsedAssistantSessions, setCollapsedAssistantSessions] = useState<
     Record<string, boolean>
   >({});
+  const [previewArtifact, setPreviewArtifact] = useState<TodoFileArtifact | null>(null);
+  const artifactById = useMemo(
+    () => new Map(artifacts.map((artifact) => [artifact.artifactId, artifact])),
+    [artifacts],
+  );
+
+  const downloadArtifact = async (artifact: TodoFileArtifact) => {
+    if (!onReadArtifact) return;
+    const blob = await onReadArtifact(artifact.artifactId, 'attachment');
+    const objectUrl = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = objectUrl;
+    anchor.download = artifact.content.fileName || artifact.artifactName;
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    URL.revokeObjectURL(objectUrl);
+  };
 
   useEffect(() => {
     setExpandedExecutions((current) => {
@@ -157,6 +185,8 @@ export function TodoProductInteractionTimelineView({
                         <ExecutionSection
                           key={block.execution.id}
                           execution={block.execution}
+                          artifactById={artifactById}
+                          onOpenFile={onReadArtifact ? setPreviewArtifact : undefined}
                           expanded={isExpanded}
                           onToggle={() => {
                             manuallyToggled.current.add(block.execution.id);
@@ -186,6 +216,14 @@ export function TodoProductInteractionTimelineView({
           </li>
         );
       })}
+      {onReadArtifact ? (
+        <TodoFilePreviewModal
+          artifact={previewArtifact}
+          onOpenChange={setPreviewArtifact}
+          onDownload={(artifact) => void downloadArtifact(artifact)}
+          readArtifact={onReadArtifact}
+        />
+      ) : null}
     </ol>
   );
 }

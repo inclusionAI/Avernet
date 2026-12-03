@@ -134,6 +134,12 @@ async def test_named_secret_is_resolved_for_real_http_headers(
     resolver.get_secret.assert_called_once_with(secret_name)
     assert requests[0].headers["authorization"] == "Bearer resolved-bearer-value"
     assert requests[0].url.host == "baas.example"
+    assert requests[0].extensions["timeout"] == {
+        "connect": 60.0,
+        "read": 60.0,
+        "write": 60.0,
+        "pool": 60.0,
+    }
     assert secret_name not in requests[0].headers["authorization"]
 
 

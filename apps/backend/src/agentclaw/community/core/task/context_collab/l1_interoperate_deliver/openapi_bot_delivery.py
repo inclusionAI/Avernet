@@ -138,7 +138,7 @@ class L1OpenApiBotDelivery(OpenApiBotDeliveryPort):
         *,
         base_url: str,
         api_key: str | Callable[[], str],
-        timeout: float = 30.0,
+        timeout: float = 60.0,
         transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
         if (

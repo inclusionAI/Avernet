@@ -73,14 +73,14 @@ def test_policy_rejects_invalid_values(cls, kwargs):
 @pytest.mark.parametrize(
     "name,high",
     [
-        ("max_rollouts", 32),
-        ("max_elapsed_seconds", 86400),
-        ("max_stage_dispatches", 3200),
-        ("max_strategy_calls", 64),
-        ("max_no_progress", 8),
+        ("max_rollouts", 500),
+        ("max_elapsed_seconds", 7_776_000),
+        ("max_stage_dispatches", 250_000),
+        ("max_strategy_calls", 10_000),
+        ("max_no_progress", 10_000),
     ],
 )
-@pytest.mark.parametrize("value", [0, -1, True, "1", 1.2, None, 100000])
+@pytest.mark.parametrize("value", [0, -1, True, "1", 1.2, None, "above_limit"])
 def test_all_budget_bounds(name, high, value):
     data = dict(
         max_rollouts=1,
@@ -89,9 +89,13 @@ def test_all_budget_bounds(name, high, value):
         max_strategy_calls=1,
         max_no_progress=1,
     )
+    if value == "above_limit":
+        value = high + 1
     data[name] = value
     with pytest.raises(Invalid):
         MultiRolloutLimits(**data)
+    data[name] = high
+    assert getattr(MultiRolloutLimits(**data), name) == high
 
 
 def test_exact_profile_and_matrix_do_not_expand_existing_relations():
@@ -181,3 +185,24 @@ async def test_isolation_effects_and_autonomous_delegation_fail_closed(multi):
     h.isolation.unsafe = False
     with pytest.raises(Exception, match="delegation"):
         await h.create(policy(AdaptiveUntilAccepted("autonomous", "stage-agent@1")))
+
+
+@pytest.mark.parametrize("timeout", [1, 604_800, 2_592_000])
+def test_extended_interactive_feedback_timeout_is_valid(timeout):
+    strategy = AdaptiveUntilAccepted("interactive", "stage-agent@1", timeout)
+    configured = policy(strategy, max_elapsed_seconds=7_776_000)
+    assert decode_composition(encode_composition(composition(configured))) == composition(
+        configured
+    )
+
+
+@pytest.mark.parametrize("timeout", [0, -1, True, "604800", 2_592_001])
+def test_extended_interactive_feedback_timeout_still_has_a_hard_bound(timeout):
+    with pytest.raises(Invalid):
+        AdaptiveUntilAccepted("interactive", "stage-agent@1", timeout)
+
+
+def test_extended_feedback_timeout_cannot_exceed_total_deadline():
+    strategy = AdaptiveUntilAccepted("interactive", "stage-agent@1", 604_800)
+    with pytest.raises(Invalid, match="feedback timeout exceeds"):
+        policy(strategy, max_elapsed_seconds=604_799)
