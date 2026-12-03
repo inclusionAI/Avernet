@@ -1,0 +1,570 @@
+{
+  "date": "2026-12-03",
+  "upstream_base_revision": "86252c1e98d812f18166f930d9f7c2ceafd06f46",
+  "historical_default_run_log": "submission-games.json",
+  "real_table": {
+    "provider": "iFlytek",
+    "model": "Spark-X2.5-4B",
+    "api": "Chat Completions",
+    "lineup": {"original_openclaw_manager": 1, "original_openclaw_workers": 4, "agents_sdk_worker": 1, "simulated_human_seat": 1},
+    "method": "One start per session. The simulated human answered only normal HumanInput nodes. Every cohort used two local model slots. The first three cohorts were observed until joint completion, 330 seconds of inactivity or 1400 seconds elapsed. For the last release session the limits were set in advance to 420 and 2100 seconds to accommodate long model turns.",
+    "before": {
+      "local_referee_hints": false,
+      "speech_reasoning": "provider",
+      "player_runtime_sha256": {
+        "main.py": "b90a3bc486b3609dd628188f29237f6dc5e410f331bbc2618badb3b96c8cb850",
+        "bcn.py": "4ab0f4b2ac649fe6955ada997d623e639274073da9fa96db8c0e6715153f9d92",
+        "player.py": "ad1ef3b19711b715039560aebb1b59c76ef4fcacfd328c664f813a666df93136",
+        "requirements.txt": "177ad92fc6adb24f18e02fea4d5beda58c69453f307e5e095285bb11bb321b22",
+        "constraints.txt": "ac8a616ea04ccdc3196f483500475220c7614334d760dacf22c3657fce203c92",
+        "ballot.py": "9a74256c023cd55fddaa530db8575a2f265352fec67c1c7310d7a0076f296e51"
+      },
+      "gateway_sha256": "3c208c580920398c29cc8e38f510272ad18a2d756662bd722949e798b3df833c",
+      "starts": 3,
+      "finished": 0,
+      "gateway_http_including_readiness_and_openings": {"200": 34},
+      "gateway_transport_events": {},
+      "gateway_local_retries": 0,
+      "rooms_without_recorded_start": [],
+      "sessions": [
+        {
+          "session": "a43dc8d2",
+          "referee": "SPEAK_RUNNING",
+          "bcs": "running",
+          "round": 1,
+          "observed_seconds": 369.6,
+          "human_inputs": 0,
+          "recovery_messages": 0,
+          "host_called_init": true,
+          "first_run_dispatched": true,
+          "workflow_nodes": {"pending": 6, "failed": 1},
+          "player_tasks": {"accepted": 1, "final": 0, "error": 1},
+          "referee_player_record": {"speeches": 0, "speech_violations": 0, "valid_votes": 0, "abstentions": 0, "invalid_votes": 0},
+          "last_observed_condition": "collaboration_run_failed",
+          "player_errors": [
+            {"event": "decision_failed", "node": "speak_1", "error_type": "ModelBehaviorError"},
+            {"event": "error", "node": "speak_1", "error_code": "MODEL_ERROR"}
+          ],
+          "failed_nodes": ["speak_1"]
+        },
+        {
+          "session": "034e21e1",
+          "referee": "AWAIT_START",
+          "bcs": "running",
+          "round": 0,
+          "observed_seconds": 355.6,
+          "human_inputs": 0,
+          "recovery_messages": 0,
+          "host_called_init": true,
+          "first_run_dispatched": false,
+          "workflow_nodes": {},
+          "player_tasks": {"accepted": 0, "final": 0},
+          "referee_player_record": {"speeches": 0, "speech_violations": 0, "valid_votes": 0, "abstentions": 0, "invalid_votes": 0},
+          "last_observed_condition": "referee_has_no_dispatched_run"
+        },
+        {
+          "session": "cffa5a10",
+          "referee": "AWAIT_START",
+          "bcs": "running",
+          "round": 0,
+          "observed_seconds": 354.7,
+          "human_inputs": 0,
+          "recovery_messages": 0,
+          "host_called_init": true,
+          "first_run_dispatched": false,
+          "workflow_nodes": {},
+          "player_tasks": {"accepted": 0, "final": 0},
+          "referee_player_record": {"speeches": 0, "speech_violations": 0, "valid_votes": 0, "abstentions": 0, "invalid_votes": 0},
+          "last_observed_condition": "referee_has_no_dispatched_run"
+        }
+      ]
+    },
+    "after": {
+      "local_referee_hints": true,
+      "speech_reasoning": "none",
+      "player_runtime_sha256": {
+        "main.py": "01ed69729894f7dc59a669f3c099f2fd8abda928240936d9aa92dc4c2e5ea74e",
+        "bcn.py": "4ab0f4b2ac649fe6955ada997d623e639274073da9fa96db8c0e6715153f9d92",
+        "player.py": "56a156843419811e52b9f3c8fa402a8b229be9abfce5d5612514885218407a66",
+        "requirements.txt": "177ad92fc6adb24f18e02fea4d5beda58c69453f307e5e095285bb11bb321b22",
+        "constraints.txt": "ac8a616ea04ccdc3196f483500475220c7614334d760dacf22c3657fce203c92",
+        "ballot.py": "9a74256c023cd55fddaa530db8575a2f265352fec67c1c7310d7a0076f296e51"
+      },
+      "gateway_sha256": "3c208c580920398c29cc8e38f510272ad18a2d756662bd722949e798b3df833c",
+      "starts": 3,
+      "finished": 0,
+      "gateway_http_including_readiness_and_openings": {"200": 53},
+      "gateway_transport_events": {"model_transport_error": 5, "model_disconnected": 1},
+      "gateway_local_retries": 0,
+      "rooms_without_recorded_start": [],
+      "sessions": [
+        {
+          "session": "a750bf9b",
+          "referee": "AWAIT_START",
+          "bcs": "running",
+          "round": 0,
+          "observed_seconds": 349.1,
+          "human_inputs": 0,
+          "recovery_messages": 0,
+          "host_called_init": true,
+          "first_run_dispatched": false,
+          "workflow_nodes": {},
+          "player_tasks": {"accepted": 0, "final": 0},
+          "referee_player_record": {"speeches": 0, "speech_violations": 0, "valid_votes": 0, "abstentions": 0, "invalid_votes": 0},
+          "last_observed_condition": "referee_has_no_dispatched_run"
+        },
+        {
+          "session": "65c9d5e6",
+          "referee": "AWAIT_PK_SPEAK_START",
+          "bcs": "running",
+          "round": 1,
+          "observed_seconds": 1056.8,
+          "human_inputs": 2,
+          "recovery_messages": 0,
+          "host_called_init": true,
+          "first_run_dispatched": true,
+          "workflow_nodes": {"completed": 15},
+          "player_tasks": {"accepted": 2, "final": 2},
+          "referee_player_record": {"speeches": 1, "speech_violations": 0, "valid_votes": 0, "abstentions": 1, "invalid_votes": 0},
+          "recorded_speech": [{"round": 1, "stage": "regular", "characters": 17, "violation": false}],
+          "recorded_ballots": [{"round": 1, "stage": "regular", "ballot": "我弃权", "target": null}],
+          "last_observed_condition": "referee_waiting_to_dispatch_next_stage",
+          "player_errors": []
+        },
+        {
+          "session": "aed2caf5",
+          "referee": "AWAIT_START",
+          "bcs": "running",
+          "round": 0,
+          "observed_seconds": 346.1,
+          "human_inputs": 0,
+          "recovery_messages": 0,
+          "host_called_init": true,
+          "first_run_dispatched": false,
+          "workflow_nodes": {},
+          "player_tasks": {"accepted": 0, "final": 0},
+          "referee_player_record": {"speeches": 0, "speech_violations": 0, "valid_votes": 0, "abstentions": 0, "invalid_votes": 0},
+          "last_observed_condition": "referee_has_no_dispatched_run"
+        }
+      ],
+      "experimental_guidance": {
+        "appended_text_sha256": "562efb3f2dac5405574f670b846003ab13e6e1690dbe6eac329c27fa59691f3a",
+        "description": "Two reminders on dispatching the first round after init and passing seat-keyed strings to tally or collect. This experiment is not part of the released referee profile."
+      }
+    },
+    "before_pk_outage_recovery": {
+      "local_referee_hints": false,
+      "speech_reasoning": "none",
+      "player_runtime_sha256": {
+        "main.py": "2d19ec2d8bf4c479aa19be70da504608622d6fa32263a870ae5eeac3b1735f20",
+        "bcn.py": "4ab0f4b2ac649fe6955ada997d623e639274073da9fa96db8c0e6715153f9d92",
+        "player.py": "3ec1c4716ddbd6ceafe9ffd6ef55fb9f50afc5066ab8617dda9996120284269e",
+        "requirements.txt": "177ad92fc6adb24f18e02fea4d5beda58c69453f307e5e095285bb11bb321b22",
+        "constraints.txt": "ac8a616ea04ccdc3196f483500475220c7614334d760dacf22c3657fce203c92",
+        "ballot.py": "9a74256c023cd55fddaa530db8575a2f265352fec67c1c7310d7a0076f296e51"
+      },
+      "gateway_sha256": "3c208c580920398c29cc8e38f510272ad18a2d756662bd722949e798b3df833c",
+      "starts": 1,
+      "finished": 0,
+      "gateway_http_including_readiness_and_openings": {"200": 57},
+      "gateway_transport_events": {"model_disconnected": 4, "model_transport_error": 7},
+      "gateway_local_retries": 0,
+      "rooms_without_recorded_start": [],
+      "sessions": [
+        {
+          "session": "bbeb609f",
+          "referee": "PK_VOTE_RUNNING",
+          "bcs": "running",
+          "round": 1,
+          "observed_seconds": 1401.8,
+          "human_inputs": 4,
+          "recovery_messages": 0,
+          "host_called_init": true,
+          "first_run_dispatched": true,
+          "workflow_nodes": {"completed": 22, "pending": 1, "running": 2, "failed": 1},
+          "player_tasks": {"accepted": 3, "final": 2, "error": 1},
+          "referee_player_record": {"speeches": 1, "speech_violations": 0, "valid_votes": 0, "abstentions": 1, "invalid_votes": 0},
+          "recorded_speech": [{"round": 1, "stage": "regular", "characters": 14, "violation": false}],
+          "recorded_ballots": [{"round": 1, "stage": "regular", "ballot": "我弃权", "target": null}],
+          "truncated_ballots_retried": 1,
+          "player_decision_events": [
+            {"event": "fallback_abstain", "node": "vote_5", "reason": "InternalServerError", "attempt": 1},
+            {"event": "vote_reasoning_retry", "node": "vote_5", "attempt": 2},
+            {"event": "draft_rejected", "node": "vote_5", "reason": "vote_model_output", "attempt": 1}
+          ],
+          "last_observed_condition": "collaboration_run_failed",
+          "player_errors": [
+            {"event": "decision_failed", "node": "vote_5", "error_type": "InternalServerError"},
+            {"event": "error", "node": "vote_5", "error_code": "MODEL_ERROR"}
+          ],
+          "failed_nodes": ["vote_5"]
+        }
+      ]
+    },
+    "release": {
+      "local_referee_hints": false,
+      "speech_reasoning": "none",
+      "player_runtime_sha256": {
+        "main.py": "2d19ec2d8bf4c479aa19be70da504608622d6fa32263a870ae5eeac3b1735f20",
+        "bcn.py": "4ab0f4b2ac649fe6955ada997d623e639274073da9fa96db8c0e6715153f9d92",
+        "player.py": "69d869112b0f3a68cf7584c0223c40d4b4ddd44a1ca5f493755ba661cab27043",
+        "requirements.txt": "177ad92fc6adb24f18e02fea4d5beda58c69453f307e5e095285bb11bb321b22",
+        "constraints.txt": "ac8a616ea04ccdc3196f483500475220c7614334d760dacf22c3657fce203c92",
+        "ballot.py": "9a74256c023cd55fddaa530db8575a2f265352fec67c1c7310d7a0076f296e51"
+      },
+      "gateway_sha256": "593e6571a2ecf4f5b6c235ad1a470f5f4b8e83a3f483c30164da02e382a9ea5c",
+      "starts": 1,
+      "finished": 0,
+      "gateway_http_including_readiness_and_openings": {"200": 25},
+      "gateway_transport_events": {"model_transport_error": 1, "model_disconnected": 1},
+      "gateway_local_retries": 0,
+      "rooms_without_recorded_start": [],
+      "sessions": [
+        {
+          "session": "e96b7458",
+          "referee": "AWAIT_START",
+          "bcs": "running",
+          "round": 0,
+          "observed_seconds": 439.5,
+          "human_inputs": 0,
+          "recovery_messages": 0,
+          "host_called_init": true,
+          "first_run_dispatched": false,
+          "workflow_nodes": {},
+          "player_tasks": {"accepted": 0, "final": 0},
+          "referee_player_record": {"speeches": 0, "speech_violations": 0, "valid_votes": 0, "abstentions": 0, "invalid_votes": 0},
+          "player_decision_events": [],
+          "last_observed_condition": "referee_has_no_dispatched_run"
+        }
+      ]
+    },
+    "local_profile_sha256": {"prepare_profile.py": "70a1b0960992e75f90fde84bda07ba284637f363065aeee558f7307e7c55413b"},
+    "onboarding": {
+      "seconds": 123.5,
+      "cached_packages": true,
+      "preflight_speech_chars": 18,
+      "preflight_pk_vote": "我投2号",
+      "session_suffix": "4b4322dc",
+      "run_id": "sm-0301d36f-3815-4c87-907b-aba31636ae38",
+      "status": "completed",
+      "nodes": {"speak_4": "completed", "vote_4": "completed"},
+      "speech_length": 17,
+      "speech_violations": 0,
+      "vote": "我投2号",
+      "vote_counted": true,
+      "explicit_abstention": false
+    }
+  },
+  "real_speech_replay": {
+    "session": "a43dc8d2",
+    "unique_player_tasks": 1,
+    "direct_parent_count": 0,
+    "provider_default": [
+      {"budget": 512, "finish_reason": "length", "output_tokens": 512, "reasoning_tokens": 511, "visible_speech_chars": 0},
+      {"budget": 512, "finish_reason": "length", "output_tokens": 512, "reasoning_tokens": 511, "visible_speech_chars": 0},
+      {
+        "budget": 1536,
+        "finish_reason": "length",
+        "output_tokens": 1536,
+        "reasoning_tokens": 1535,
+        "visible_speech_chars": 0
+      }
+    ],
+    "short_speech_reasoning_none": [
+      {"budget": 512, "finish_reason": "stop", "output_tokens": 13, "reasoning_tokens": null, "visible_speech_chars": 16},
+      {"budget": 512, "finish_reason": "stop", "output_tokens": 13, "reasoning_tokens": null, "visible_speech_chars": 18},
+      {"budget": 512, "finish_reason": "stop", "output_tokens": 17, "reasoning_tokens": null, "visible_speech_chars": 20}
+    ]
+  },
+  "local_concurrency_fixture": {
+    "concurrent_clients": 4,
+    "upstream_capacity": 2,
+    "client_library": "OpenAI Python SDK",
+    "direct": [{"upstream_peak": 4, "statuses": [200, 200, 429, 429]}, {"upstream_peak": 4, "statuses": [200, 200, 429, 429]}],
+    "shared_gateway": [{"upstream_peak": 2, "statuses": [200, 200, 200, 200]}, {"upstream_peak": 2, "statuses": [200, 200, 200, 200]}]
+  },
+  "pk_transport_failure_bcn": {
+    "session": "489665fe",
+    "node": "vote_5",
+    "status": "completed",
+    "eligible": [1, 4],
+    "ballot": "我投1号",
+    "upstream_http": 503,
+    "calls": 1,
+    "worker_event": "fallback_pk_draw",
+    "referee_target": 1
+  },
+  "ballot_replay": {
+    "session": "65c9d5e6",
+    "node": "vote_6",
+    "direct_parents": 1,
+    "input_sha256": "c869dcb569287605f94533c5c490f9446e44b7a3c36bde16463888e2105f46c4",
+    "results": {
+      "provider": [
+        {
+          "calls": [
+            {
+              "http": 200,
+              "budget": 512,
+              "finish": "length",
+              "tokens": 512,
+              "reasoning": 511,
+              "visible": false,
+              "mode": "provider"
+            },
+            {
+              "http": 200,
+              "budget": 512,
+              "finish": "length",
+              "tokens": 512,
+              "reasoning": 511,
+              "visible": false,
+              "mode": "provider"
+            }
+          ],
+          "ballot": "我弃权",
+          "grounded": false,
+          "refs": []
+        },
+        {
+          "calls": [
+            {
+              "http": 200,
+              "budget": 512,
+              "finish": "length",
+              "tokens": 512,
+              "reasoning": 511,
+              "visible": false,
+              "mode": "provider"
+            },
+            {
+              "http": 200,
+              "budget": 512,
+              "finish": "length",
+              "tokens": 512,
+              "reasoning": 511,
+              "visible": false,
+              "mode": "provider"
+            }
+          ],
+          "ballot": "我弃权",
+          "grounded": false,
+          "refs": []
+        }
+      ],
+      "budget_1536": [
+        {
+          "calls": [
+            {
+              "http": 200,
+              "budget": 512,
+              "finish": "length",
+              "tokens": 512,
+              "reasoning": 511,
+              "visible": false,
+              "mode": "provider"
+            },
+            {
+              "http": 200,
+              "budget": 1536,
+              "finish": "length",
+              "tokens": 1536,
+              "reasoning": 1535,
+              "visible": false,
+              "mode": "provider"
+            }
+          ],
+          "ballot": "我弃权",
+          "grounded": false,
+          "refs": []
+        },
+        {
+          "calls": [
+            {
+              "http": 200,
+              "budget": 512,
+              "finish": "length",
+              "tokens": 512,
+              "reasoning": 511,
+              "visible": false,
+              "mode": "provider"
+            },
+            {
+              "http": 200,
+              "budget": 1536,
+              "finish": "length",
+              "tokens": 1536,
+              "reasoning": 1535,
+              "visible": false,
+              "mode": "provider"
+            }
+          ],
+          "ballot": "我弃权",
+          "grounded": false,
+          "refs": []
+        }
+      ],
+      "reasoning_none": [
+        {
+          "calls": [
+            {
+              "http": 200,
+              "budget": 512,
+              "finish": "length",
+              "tokens": 512,
+              "reasoning": 511,
+              "visible": false,
+              "mode": "provider"
+            },
+            {
+              "http": 200,
+              "budget": 512,
+              "finish": "stop",
+              "tokens": 13,
+              "reasoning": null,
+              "visible": true,
+              "mode": "none"
+            }
+          ],
+          "ballot": "我投2号",
+          "grounded": true,
+          "refs": ["E2"]
+        },
+        {
+          "calls": [
+            {
+              "http": 200,
+              "budget": 512,
+              "finish": "length",
+              "tokens": 512,
+              "reasoning": 511,
+              "visible": false,
+              "mode": "provider"
+            },
+            {
+              "http": 200,
+              "budget": 512,
+              "finish": "stop",
+              "tokens": 15,
+              "reasoning": null,
+              "visible": true,
+              "mode": "none"
+            }
+          ],
+          "ballot": "我投2号",
+          "grounded": true,
+          "refs": ["E2", "E6"]
+        }
+      ],
+      "release": [
+        {
+          "calls": [
+            {
+              "http": 200,
+              "budget": 512,
+              "finish": "length",
+              "tokens": 512,
+              "reasoning": 511,
+              "visible": false,
+              "mode": "provider"
+            },
+            {
+              "http": 200,
+              "budget": 512,
+              "finish": "stop",
+              "tokens": 13,
+              "reasoning": null,
+              "visible": true,
+              "mode": "none"
+            }
+          ],
+          "ballot": "我投4号",
+          "grounded": true,
+          "refs": ["E4"]
+        },
+        {
+          "calls": [
+            {
+              "http": 200,
+              "budget": 512,
+              "finish": "length",
+              "tokens": 512,
+              "reasoning": 511,
+              "visible": false,
+              "mode": "provider"
+            },
+            {
+              "http": 200,
+              "budget": 512,
+              "finish": "stop",
+              "tokens": 13,
+              "reasoning": null,
+              "visible": true,
+              "mode": "none"
+            }
+          ],
+          "ballot": "我弃权",
+          "grounded": false,
+          "refs": []
+        },
+        {
+          "calls": [
+            {
+              "http": 200,
+              "budget": 512,
+              "finish": "length",
+              "tokens": 512,
+              "reasoning": 511,
+              "visible": false,
+              "mode": "provider"
+            },
+            {
+              "http": 200,
+              "budget": 512,
+              "finish": "stop",
+              "tokens": 13,
+              "reasoning": null,
+              "visible": true,
+              "mode": "none"
+            }
+          ],
+          "ballot": "我投2号",
+          "grounded": true,
+          "refs": ["E2"]
+        }
+      ]
+    }
+  },
+  "setup_check": {
+    "real_attempts_before_final": [
+      {"phase": "speech", "result": "InvalidOutput", "received_start": false},
+      {"phase": "PK vote", "result": "TimeoutError", "deadline_seconds": 45, "received_start": false}
+    ],
+    "final_deadline_per_model_task_seconds": 120,
+    "synthetic_speech_only_same_input": {
+      "before": [
+        {"result": "failed", "rejected_by": ["speech_secret", "speech_length"], "call_count": 2},
+        {"result": "failed", "rejected_by": ["speech_secret", "speech_secret"], "call_count": 2},
+        {"result": "failed", "rejected_by": ["speech_secret", "speech_secret"], "call_count": 2}
+      ],
+      "specific_correction": [
+        {"result": "passed", "rejected_by": ["speech_secret"], "call_count": 2},
+        {"result": "passed", "rejected_by": ["speech_secret"], "call_count": 2},
+        {"result": "failed", "rejected_by": ["speech_secret", "speech_secret"], "call_count": 2}
+      ],
+      "final": [
+        {"result": "passed", "rejected_by": ["speech_format"], "call_count": 2},
+        {"result": "passed", "rejected_by": [], "call_count": 1},
+        {"result": "passed", "rejected_by": [], "call_count": 1}
+      ]
+    },
+    "release_real_bcn_and_provider": {
+      "protocol_version": 3,
+      "model": "Spark-X2.5-4B",
+      "model_api": "chat-completions",
+      "speech_chars": 16,
+      "pk_vote": "我投2号"
+    }
+  },
+  "release_runtime_commit": "8db80120987908d300ee86b53d4b0a6b84489096"
+}
