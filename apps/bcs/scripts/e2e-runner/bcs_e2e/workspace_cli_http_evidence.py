@@ -9,11 +9,16 @@ from __future__ import annotations
 def _invite_url_matches_product_shape(value: str, target: str,
                                       token: str, tier: str) -> bool:
     """Validate the product frontend invite URL shape without coupling API origin."""
-    expected_path = f"/bcn/chat/invite/{target}/{token}"
-    if not value.endswith(expected_path) or "?" in value or "#" in value:
+    expected_paths = (
+        f"/bcn/chat/invite/{target}/{token}",
+        f"/workspace/invite/{target}/{token}",
+    )
+    matches = [path for path in expected_paths if value.endswith(path)]
+    if len(matches) != 1 or "?" in value or "#" in value:
         return False
-    scheme = "https://" if tier == "preprod" else "http://"
+    expected_path = matches[0]
     prefix = value[:-len(expected_path)]
+    scheme = "https://" if tier == "preprod" else "http://"
     if not prefix.startswith(scheme):
         return False
     host = prefix[len(scheme):]

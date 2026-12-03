@@ -59,7 +59,8 @@ class Observation:
 def _binding(operation: str, **extra: str) -> dict:
     method, path, auth = _EDGE_CASES[operation]
     response = (
-        "public-envelope" if operation in GATEWAY_OPERATIONS
+        "plain-json" if operation == "friend_connection_mutation.discover_denied.read"
+        else "public-envelope" if operation in GATEWAY_OPERATIONS
         else "plain-json" if operation in {
             "friend_connection_mutation.register_token.read",
             "friend_connection_mutation.station_discover_collaborate.read",
@@ -181,8 +182,8 @@ class Harness:
             body = {"code": 40400, "message": "unknown", "data": {"error_code": "bot_not_found"}}
             return body, {"operation": "create", "http_status": 404}, 404
         if self.current_member and to_actor == self.current_member and self.current_visibility == "private":
-            body = {"code": 50000, "message": "internal", "data": {"error_code": "internal_error"}}
-            return body, {"operation": "create", "http_status": 500}, 500
+            body = {"code": 40300, "message": "Bot is in private mode and cannot initiate collaboration", "data": {"error_code": "forbidden"}}
+            return body, {"operation": "create", "http_status": 403}, 403
         if (from_actor, to_actor) in self.edges:
             return {"request_ids": [], "status": "approved"}, {"operation": "create", "http_status": 201}, 201
         matches = [row for row in self.pending
@@ -214,9 +215,9 @@ class Harness:
             self.pending = [candidate for candidate in self.pending
                             if {candidate["from_actor"]["id"], candidate["to_actor"]["id"]}
                             != {from_actor, to_actor}]
-            return {"status": status, "decided_by": {"type": "bot", "id": to_actor},
+            return {"status": status, "decided_by": {"type": "bot", "id": from_actor},
                     "edge_ids": [7001, 7002], "edge_id": 7001}, {"operation": action, "http_status": 200}, 200
-        value = {"status": status, "decided_by": {"type": "bot", "id": to_actor}}
+        value = {"status": status, "decided_by": {"type": "bot", "id": from_actor}}
         if action == "cancel":
             value["decision_reason"] = "cancelled by initiator"
         return value, {"operation": action, "http_status": 200}, 200
@@ -276,8 +277,10 @@ class Harness:
             return {"code": "forbidden", "message": "org",
                     "data": {"error": "organization discovery requires a bot caller"}}, record
         if operation == "friend.mutation.discover_denied.read":
-            record["http_status"] = 401
-            return {"code": 401000, "message": "bot only", "data": {}}, record
+            record["http_status"] = 200
+            rows = [{"bot_uuid": DRIVER, "is_friend": True, "visibility": "public"},
+                    {"bot_uuid": "peer", "is_friend": False, "visibility": "protected"}]
+            return {"bots": rows, "count": len(rows)}, record
         raise AssertionError("unsupported fake read: " + operation)
 
 
@@ -487,13 +490,13 @@ class AdapterTest(unittest.TestCase):
     def test_error_and_admission_branches(self):
         result, adapter, harness = self.run_method("run_error_admission_branches")
         methods = [name for name, _ in harness.writes]
-        self.assertEqual(methods, ["register", "patch", "create", "create", "accept", "patch", "patch", "patch", "create", "patch", "create", "create", "accept", "create"])
+        self.assertEqual(methods, ["register", "patch", "create", "create", "accept", "patch", "patch", "patch", "create", "patch", "register", "patch", "create", "create", "accept", "create", "patch"])
         patches = [write for name, write in harness.writes if name == "patch"]
         self.assertEqual([patch["visibility"] for patch in patches],
-                         ["protected", "public", "protected", "private", "public"])
+                         ["protected", "public", "protected", "private", "public", "protected", "public"])
         self.assertEqual(result.data["self_add"]["data"], {"error_code": "cannot_add_self"})
         self.assertEqual(result.data["unknown_bot"]["code"], 40400)
-        self.assertEqual(result.data["private_create_defect"]["code"], 50000)
+        self.assertEqual(result.data["private_create_denial"]["code"], 40300)
         self.assertEqual(result.data["admission_branches"]["protected_no_edge"], "no_edge")
         self.assertEqual(result.data["admission_branches"]["protected_no_edge_human"], "no_edge")
         self.assertEqual(result.data["admission_branches"]["human_public_default"], "public_default")
@@ -529,7 +532,7 @@ class AdapterTest(unittest.TestCase):
         self.assertEqual(result.data["private_discovery_empty"], True)
         self.assertEqual(result.data["role_no_org_drift"]["data"]["params"]["message"], "role_requires_organization_code")
         self.assertEqual(result.data["organization_no_requester_drift"]["code"], "forbidden")
-        self.assertEqual(result.data["gateway_human_discover"]["code"], 401000)
+        self.assertEqual(result.data["gateway_human_discovery"]["access_contract"], "human_discovery_200")
 
     def test_unadmitted_ensure_bot_service_scope_fails_closed(self):
         adapter, _ = self.adapter()

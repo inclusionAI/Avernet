@@ -255,7 +255,7 @@ class WorkspaceCliRunner:
             status = "UNCONFIRMED"
         return status
 
-    def _parse_create_output(self, raw: bytes) -> dict:
+    def _parse_create_output(self, raw: bytes, expected_participants: list[str]) -> dict:
         text = raw.decode("utf-8")
         group_id = self._line(text, "ID")
         session_id = self._line(text, "Session")
@@ -265,8 +265,8 @@ class WorkspaceCliRunner:
                 or session_id != identifier(session_id, "workspace CLI initial Session ID")
                 or not session_id.startswith(group_id + ":")
                 or driver != self.driver_id
-                or len(participants) != 2
-                or [value.strip() for value in participants] != [self.driver_id, self.member_id]):
+                or len(participants) != len(expected_participants)
+                or [value.strip() for value in participants] != expected_participants):
             raise WorkspaceCliRunnerError("workspace CLI create output differs from the product contract")
         return {
             "group_id": group_id,
@@ -412,7 +412,10 @@ class WorkspaceCliRunner:
                 data = self._parse_service_wait_timeout_output(
                     result.stderr, session_id)
             elif operation in GROUP_CREATE_OPERATIONS:
-                data = self._parse_create_output(raw)
+                data = self._parse_create_output(
+                    raw, [self.driver_id]
+                    if operation == "session-cli.driver-only.group.create"
+                    else [self.driver_id, self.member_id])
             elif operation == "fuse.group.fuse":
                 data = self._parse_fuse_output(raw)
             elif operation == "member.group.add-member":

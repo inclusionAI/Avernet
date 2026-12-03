@@ -215,7 +215,7 @@ FRIEND_MUTATION_CONNECTIONS_PATH = (
     "?actor_type=bot&actor_id={actor_id}&target_type=bot&page=1&page_size=20"
 )
 FRIEND_MUTATION_BOT_DETAIL_PATH = "/openapi/v1/collaboration/bots/{bot_id}"
-FRIEND_MUTATION_DISCOVER_PATH = "/openapi/v1/bots/discover?collaborate_bot={target_actor_id}"
+FRIEND_MUTATION_DISCOVER_PATH = "/bots/discover?collaborate_bot={target_actor_id}"
 FRIEND_MUTATION_REVOKE_PATH = (
     "/openapi/v1/collaboration/friend-connections"
     "?target_actor_type=bot&target_actor_id={target_actor_id}"
@@ -633,7 +633,9 @@ def validate_edge_case_bindings(value: object, profile: dict) -> dict:
                                               "edge_admission_human_actor.read",
                                               "edge_admission_actor_kind.read"}
                             else "public-v1")
-        if operation in _FRIEND_MUTATION_GATEWAY_OPS:
+        if operation == "friend_connection_mutation.discover_denied.read":
+            expected_response = "plain-json"
+        elif operation in _FRIEND_MUTATION_GATEWAY_OPS:
             expected_response = "public-envelope"
         elif operation == "friend_connection_mutation.register_token.read":
             expected_response = "plain-json"

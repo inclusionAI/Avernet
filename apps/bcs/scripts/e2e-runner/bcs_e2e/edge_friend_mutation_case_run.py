@@ -118,8 +118,8 @@ _RESOURCE_DISPOSITIONS = {
 
 PRODUCT_DEFECTS = {
     "PD-PRIVATE-CREATE-500": {
-        "observed": "Gateway private-target create returns HTTP 500 code 50000 data.error_code=internal_error.",
-        "shell_expectation": "HTTP 403 private-target denial.",
+        "observed": "Gateway private-target create previously returned HTTP 500 code 50000 data.error_code=internal_error.",
+        "current_closure": "Gateway now returns the reviewed HTTP 403 code 40300 data.error_code=forbidden denial.",
     },
     "PD-GATEWAY-REVOKE-ASYMMETRY": {
         "observed": "Gateway DELETE uses caller_default_actor, ignores act-as, and returns deleted=false.",
@@ -132,7 +132,7 @@ PRODUCT_DEFECTS = {
 }
 
 DOCUMENTED_GAPS = {
-    "GATEWAY_HUMAN_DISCOVER_401": "Gateway human-Cookie bot discovery is rejected on the public face (observed 401 code 401000; 422 code 422000 after cookie refresh); discovery is a station bot-only surface here.",
+    "GATEWAY_HUMAN_DISCOVER_401": "Gateway human-Cookie bot discovery was historically rejected (401/422); current preprod serves the station /bots/discovery route as a bounded 200 JSON directory, and the case now validates that live directory shape.",
     "PREPROD_SERVICE_SCOPE_GAP": "ensure-bot, TC friend-auth sync, and department-scope extensions need a user-credential/mock-Provider batch unavailable in preprod.",
 }
 

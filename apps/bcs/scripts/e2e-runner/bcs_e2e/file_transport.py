@@ -278,10 +278,12 @@ class RemoteFileClient:
             raise error.with_record(response.record)
 
     def _share_sso_required(self) -> bool:
+        transfer = self.profile.get("file_transfer", {})
         return (self.profile["environment"]["tier"] == "preprod"
                 and self.profile["entrypoint"]["kind"] == "gateway"
                 and set(self.profile["auth"].get("header_env", {})) == {"Cookie"}
-                and self.local_auth is None)
+                and self.local_auth is None
+                and transfer.get("preprod_share_access", "sso") != "anonymous")
 
     @staticmethod
     def _login_required_projection(raw: bytes) -> dict:
@@ -610,6 +612,24 @@ class RemoteFileClient:
             if data != {"error": "NOT_FOUND", "message": "shared file not found"}:
                 raise FileTransportError("not-found response does not prove the exact shared outcome").with_record(response.record)
             return None, response.record
+        if self.station_gateway:
+            response = self._send(
+                "GET", self._share_url(token),
+                operation="file.shared_verify_deleted", expected=(404,),
+                include_auth=False, share=True)
+            record = response.record
+            record["response_envelope_request_id_absent"] = True
+            try:
+                data = json.loads(response.body, object_pairs_hook=unique_keys)
+            except (UnicodeError, json.JSONDecodeError):
+                raise FileTransportError(
+                    "deleted shared content did not return exact JSON"
+                ).with_record(record) from None
+            if data != {"error": "NOT_FOUND", "message": "shared file not found"}:
+                raise FileTransportError(
+                    "not-found response does not prove the exact shared outcome"
+                ).with_record(record)
+            return None, record
         return self._verify_absent(self._share_url(token), "shared_file_not_found",
                                    operation="file.shared_verify_deleted", include_auth=False,
                                    share=True)

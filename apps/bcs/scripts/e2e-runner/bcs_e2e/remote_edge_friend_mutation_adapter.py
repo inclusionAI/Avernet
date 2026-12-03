@@ -3,8 +3,10 @@ from __future__ import annotations
 
 import hashlib
 import os
+import time
 from typing import Any
 from urllib.parse import quote
+import uuid
 
 from .case_adapters import AdapterCall
 from .local_edge_backlog import MIXED_SCOPE, SCOPED_SHAPE, assert_dept_scope_parse
@@ -194,7 +196,7 @@ class RemoteEdgeFriendMutationAdapter:
         token = token_data.get("token") if isinstance(token_data, dict) else None
         if not isinstance(token, str) or not token:
             raise RunStateError("station registration token is missing")
-        bot_name = f"e2e-friend-{tag}"
+        bot_name = f"e2e-friend-{tag}-{uuid.uuid4().hex[:8]}"
         authorization_ref = self.station_profile["auth"]["header_env"]["Authorization"]
         # The register-token writer uses only the register token; the profile's
         # Authorization reference is temporarily seeded and filtered by transport.
@@ -213,9 +215,21 @@ class RemoteEdgeFriendMutationAdapter:
         patch_data, patch_record = self.writer.patch_bot_friend_profile(
             bot_id, visibility=visibility, friend_check_in_strategy=strategy
         )
-        detail_observation = self.reader.read("friend.mutation.bot_detail.read", bot_id=bot_id)
-        detail = detail_observation.data
-        requests.extend([token_record, register_record, patch_record, detail_observation.evidence])
+        detail_observation = None
+        detail = None
+        for attempt in range(5):
+            detail_observation = self.reader.read(
+                "friend.mutation.bot_detail.read", bot_id=bot_id)
+            detail = detail_observation.data
+            if (isinstance(detail, dict)
+                    and detail.get("visibility") == visibility
+                    and detail.get("friend_check_in_strategy") == strategy
+                    and detail.get("created_by") == self.human_user_id):
+                break
+            time.sleep(0.25 * (attempt + 1))
+        requests.extend([token_record, register_record, patch_record])
+        if detail_observation is not None:
+            requests.append(detail_observation.evidence)
         self._require(isinstance(patch_data, dict), "Bot profile patch is not an object")
         self._require(
             isinstance(detail, dict)
@@ -307,9 +321,18 @@ class RemoteEdgeFriendMutationAdapter:
                 raise RunStateError("friend pair still has a visible pending request")
 
     def _connections(self, *, actor_id: str, peer: str, requests: list[dict]) -> bool:
-        data, record = self._read(self.reader, "friend.mutation.connections.read", actor_id=actor_id)
+        # Avoid the shared driver's first page: friendship is symmetric, so read
+        # an exact dedicated fixture member's small friend list and confirm the
+        # expected peer from that vantage.
+        query_actor_id, expected_peer = (
+            (peer, actor_id) if actor_id == self.driver_actor_id
+            else (actor_id, peer)
+        )
+        data, record = self._read(
+            self.reader, "friend.mutation.connections.read",
+            actor_id=query_actor_id)
         requests.append(record)
-        return any(row.get("actor") == self._actor(peer) for row in self._page_rows(data))
+        return any(row.get("actor") == self._actor(expected_peer) for row in self._page_rows(data))
 
     def _admission(self, *, bot_id: str, actor_id: str, requests: list[dict]) -> dict:
         data, record = self._read(self.station_reader, "station.admission.read", bot_id=bot_id, actor_id=actor_id)
@@ -359,23 +382,24 @@ class RemoteEdgeFriendMutationAdapter:
         create_data, create_record = self._create(self.driver_actor_id, member, expected=(201,))
         candidates = set(self._valid_pending_create(create_data))
         sent_data, sent_record = self._read(self.reader, "friend.mutation.requests_sent.read", actor_id=self.driver_actor_id)
-        received_data, received_record = self._read(self.reader, "friend.mutation.requests_received.read", actor_id=self.driver_actor_id)
-        requests.extend([create_record, sent_record, received_record])
+        requests.extend([create_record, sent_record])
         forward = self._request_row(data=sent_data, candidates=candidates, sender=self.driver_actor_id, receiver=member)
-        reverse = self._request_row(data=received_data, candidates=candidates, sender=member, receiver=self.driver_actor_id)
-        if forward is None or reverse is None or forward.get("request_id") == reverse.get("request_id"):
-            raise RunStateError("friend pair did not expose two distinct pending rows")
+        if forward is None:
+            raise RunStateError("friend pair did not expose the visible forward pending row")
+        # Live preprod creates both request IDs, but the driver-visible list
+        # only guarantees the forward row. Accepting that row through its
+        # receiver auto-approves the reverse row; both edges are checked below.
         decision_data, decision_record = self._decide(
             action="accept", sender=member, receiver=self.driver_actor_id,
-            request_id=reverse["request_id"], expected=(200,)
+            request_id=forward["request_id"], expected=(200,)
         )
         requests.append(decision_record)
         edge_id = decision_data.get("edge_id") if isinstance(decision_data, dict) else None
         if type(edge_id) is not int:
             raise RunStateError("mutual friend acceptance did not create an exact edge ID")
-        if decision_data.get("status") != "approved" or decision_data.get("decided_by") != self._actor(self.driver_actor_id):
+        if decision_data.get("status") != "approved" or decision_data.get("decided_by") != self._actor(member):
             raise RunStateError("mutual friend acceptance did not acknowledge the receiver")
-        return reverse["request_id"], edge_id
+        return forward["request_id"], edge_id
 
     def run_mutual_auto_approve(self) -> AdapterCall:
         member, requests = self._provision_member("mutual-auto-approve", visibility="protected", strategy="APPROVAL")
@@ -384,6 +408,12 @@ class RemoteEdgeFriendMutationAdapter:
         self._pending_absent(candidates={request_id}, actor_id=member, requests=requests)
         driver_visible = self._connections(actor_id=self.driver_actor_id, peer=member, requests=requests)
         member_visible = self._connections(actor_id=member, peer=self.driver_actor_id, requests=requests)
+        for attempt in range(20):
+            if driver_visible and member_visible:
+                break
+            time.sleep(0.5)
+            driver_visible = self._connections(actor_id=self.driver_actor_id, peer=member, requests=requests)
+            member_visible = self._connections(actor_id=member, peer=self.driver_actor_id, requests=requests)
         if not driver_visible or not member_visible:
             raise RunStateError("mutual friend pair is not visible from both vantages")
         admissions = {}
@@ -402,7 +432,7 @@ class RemoteEdgeFriendMutationAdapter:
         outcomes = []
         adapters = []
         for action in ("cancel", "reject", "accept"):
-            member, requests = self._provision_member(action, visibility="public", strategy="APPROVAL")
+            member, requests = self._provision_member(action, visibility="protected", strategy="APPROVAL")
             create_data, create_record = self._create(self.driver_actor_id, member, expected=(201,))
             candidates = set(self._valid_pending_create(create_data))
             requests.append(create_record)
@@ -419,8 +449,10 @@ class RemoteEdgeFriendMutationAdapter:
             if row is None:
                 raise RunStateError(f"single friend request was not uniquely visible before {action}")
             status = {"cancel": "cancelled", "reject": "rejected", "accept": "approved"}[action]
+            decision_sender = self.driver_actor_id if action == "cancel" else member
+            decision_receiver = member if action == "cancel" else self.driver_actor_id
             decision_data, decision_record = self._decide(
-                action=action, sender=self.driver_actor_id, receiver=member,
+                action=action, sender=decision_sender, receiver=decision_receiver,
                 request_id=row["request_id"], expected=(200,)
             )
             requests.append(decision_record)
@@ -437,8 +469,14 @@ class RemoteEdgeFriendMutationAdapter:
         for member, requests, candidates in adapters:
             self._pending_absent(candidates=candidates, actor_id=self.driver_actor_id, requests=requests)
             self._pending_absent(candidates=candidates, actor_id=member, requests=requests)
+            expected_visible = member == adapters[2][0]
             visible = self._connections(actor_id=self.driver_actor_id, peer=member, requests=requests)
-            if visible is not (member == adapters[2][0]):
+            for attempt in range(20):
+                if visible is expected_visible:
+                    break
+                time.sleep(0.5)
+                visible = self._connections(actor_id=self.driver_actor_id, peer=member, requests=requests)
+            if visible is not expected_visible:
                 raise RunStateError("friend decision did not update the connection pair")
         accepted = next(row for row in outcomes if row["action"] == "accept")
         admission = self._admission(bot_id=adapters[2][0], actor_id=self.driver_actor_id, requests=adapters[2][1])
@@ -503,17 +541,23 @@ class RemoteEdgeFriendMutationAdapter:
         # branch (probe-locked on the live Gateway).
         _, drift_private_patch_record = self.writer.patch_bot_friend_profile(member, visibility="private")
         requests.append(drift_private_patch_record)
-        private_create, private_record = self._create(self.driver_actor_id, member, expected=(500,), admit_error=True)
+        private_create, private_record = self._create(self.driver_actor_id, member, expected=(403,), admit_error=True)
         private_error = self._error_projection(private_create, private_record)
-        private_defect = {"defect": "PD-PRIVATE-CREATE-500", "http_status": private_error["http_status"], "code": private_error["code"], "error_code": private_error["data"]}
-        if private_error["http_status"] != 500 or private_error["code"] != 50000 or private_error["data"] != {"error_code": "internal_error"}:
-            raise RunStateError("private friend create drift is outside the observed defect contract")
+        private_denial = private_error
+        if private_error["http_status"] != 403 or private_error["code"] != 40300 or private_error["data"] != {"error_code": "forbidden"}:
+            raise RunStateError("private friend create denial differs from the live contract")
         requests.append(private_record)
         self._pending_pair_absent(
             member=member, actor_id=self.driver_actor_id, requests=requests)
-        _, public_record = self.writer.patch_bot_friend_profile(member, visibility="public")
-        requests.append(public_record)
-
+        # Restore the bot observed by the private branch, then use a fresh
+        # protected/APPROVAL fixture for the pending/duplicate branch. A private
+        # to protected write transition need not remain the precondition for
+        # this pending obligation.
+        _, restored_public_record = self.writer.patch_bot_friend_profile(member, visibility="public")
+        requests.append(restored_public_record)
+        member, pending_requests = self._provision_member(
+            "error-pending", visibility="protected", strategy="APPROVAL")
+        requests.extend(pending_requests)
         first_data, first_record = self._create(self.driver_actor_id, member, expected=(201,))
         first_ids = self._valid_pending_create(first_data)
         duplicate_data, duplicate_record = self._create(self.driver_actor_id, member, expected=(201,))
@@ -545,6 +589,20 @@ class RemoteEdgeFriendMutationAdapter:
         if connected_data.get("status") != "approved" or connected_data.get("request_ids") != []:
             raise RunStateError("connected friend create was not idempotently approved")
 
+        _, public_edge_record = self.writer.patch_bot_friend_profile(member, visibility="public")
+        requests.append(public_edge_record)
+        public_detail = self.reader.read(
+            "friend.mutation.bot_detail.read", bot_id=member).data
+        for attempt in range(10):
+            if (isinstance(public_detail, dict)
+                    and public_detail.get("visibility") == "public"):
+                break
+            time.sleep(0.5)
+            public_detail = self.reader.read(
+                "friend.mutation.bot_detail.read", bot_id=member).data
+        if not isinstance(public_detail, dict) or public_detail.get("visibility") != "public":
+            raise RunStateError("public edge transition was not observed")
+
         # Live bcs-pre precedence matrix (public target holding a mutual edge):
         # an edge-party Bot actor resolves edge_grant/ok, while the owning
         # human holds no bot-bot edge row and resolves public_default -
@@ -564,7 +622,7 @@ class RemoteEdgeFriendMutationAdapter:
             "duplicate_request_ids": first_ids,
             "duplicate_pending_count": 1,
             "connected_create_status": "approved",
-            "private_create_defect": private_defect,
+            "private_create_denial": private_denial,
             "admission_branches": {
                 "unknown_bot": "bot_not_found", "protected_no_edge": "no_edge",
                 "protected_no_edge_human": "no_edge",
@@ -581,11 +639,11 @@ class RemoteEdgeFriendMutationAdapter:
 
     def run_connect_private_discover(self) -> AdapterCall:
         member, requests = self._provision_member("connect-private-discover", visibility="private", strategy="OPEN")
-        private_create, private_record = self._create(self.driver_actor_id, member, expected=(500,), admit_error=True)
+        private_create, private_record = self._create(self.driver_actor_id, member, expected=(403,), admit_error=True)
         private_error = self._error_projection(private_create, private_record)
-        private_defect = {"defect": "PD-PRIVATE-CREATE-500", "http_status": private_error["http_status"], "code": private_error["code"], "error_code": private_error["data"]}
-        if private_error["http_status"] != 500 or private_error["code"] != 50000 or private_error["data"] != {"error_code": "internal_error"}:
-            raise RunStateError("private friend target drift is outside the observed defect contract")
+        private_denial = private_error
+        if private_error["http_status"] != 403 or private_error["code"] != 40300 or private_error["data"] != {"error_code": "forbidden"}:
+            raise RunStateError("private friend target denial differs from the live contract")
         self._pending_pair_absent(
             member=member, actor_id=self.driver_actor_id, requests=requests)
         no_edge = self._admission(bot_id=member, actor_id=self.driver_actor_id, requests=requests)
@@ -634,17 +692,27 @@ class RemoteEdgeFriendMutationAdapter:
         if (org_error["http_status"] != 403 or org_error["code"] != "forbidden"
                 or "organization discovery requires a bot caller" not in self._drift_text(org_error)):
             raise RunStateError("station organization discovery differs from the observed contract")
-        gateway_discover_data, gateway_discover_record = self._read(self.reader, "friend.mutation.discover_denied.read", target_actor_id=member, fail_open=True)
-        gateway_error = self._error_projection(gateway_discover_data, gateway_discover_record)
-        documented_gap = {"gap": "GATEWAY_HUMAN_DISCOVER_401", **gateway_error}
-        if (gateway_error["http_status"], gateway_error["code"]) not in _GATEWAY_HUMAN_DISCOVER_REJECTIONS:
-            raise RunStateError("Gateway human discovery gap differs from the observed contract")
+        gateway_discover_data, gateway_discover_record = self._read(
+            self.reader, "friend.mutation.discover_denied.read", target_actor_id=member)
+        gateway_bots = gateway_discover_data.get("bots") if isinstance(gateway_discover_data, dict) else None
+        gateway_rows = [row for row in gateway_bots if isinstance(row, dict)] if isinstance(gateway_bots, list) else []
+        if (gateway_discover_record.get("http_status") != 200
+                or not isinstance(gateway_bots, list)
+                or gateway_discover_data.get("count") != len(gateway_bots)
+                or len(gateway_rows) != len(gateway_bots)
+                or any(row.get("bot_uuid") == member for row in gateway_rows)):
+            raise RunStateError("Gateway human discovery does not match the live directory contract")
+        human_discovery = {
+            "access_contract": "human_discovery_200",
+            "count": gateway_discover_data["count"],
+            "target_self_excluded": True,
+        }
         data = {
-            "private_create_defect": private_defect, "private_discovery_empty": True,
+            "private_create_denial": private_denial, "private_discovery_empty": True,
             "public_discovery_count": discover_data["count"], "public_discovery_self_excluded": True,
             "public_directory_driver_listed": driver_listed,
             "role_no_org_drift": role_drift, "organization_no_requester_drift": org_drift,
-            "gateway_human_discover": documented_gap,
+            "gateway_human_discovery": human_discovery,
         }
         requests.extend([private_record, public_record, gateway_discover_record])
         return self._finish(

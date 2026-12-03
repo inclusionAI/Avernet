@@ -15,7 +15,8 @@ class WorkspaceCliRunnerError(RuntimeError):
 GROUP_CREATE_OPERATIONS = frozenset({
     "group.create", "list.group.create", "status.group.create",
     "detail.group.create", "fuse.group.create", "session-file.group.create",
-    "session-cli.group.create", "termination.group.create",
+    "session-cli.group.create", "session-cli.driver-only.group.create",
+    "termination.group.create",
     "session-cli.service.group.create", "member.group.create",
 })
 
@@ -53,6 +54,16 @@ def _create_contract(context: WorkspaceCliCommandContext, operation: str):
                  if context.profile_contract
                  == SESSION_CLI_COLLECTION_PROFILE_CONTRACT
                  else "bcs-e2e-session-cli-create-list-get")
+    elif operation == "session-cli.driver-only.group.create":
+        # Current preprod rejects adding a participant who is already seeded by
+        # create-group. The member-chat story genuinely exercises add-member,
+        # so its fixture group starts with only the driver; the first explicit
+        # create of the Group still supplies one participant.
+        return ("driver", "POST", "/groups", (
+            "create-group", "--driver", context.driver_id,
+            "--participants", context.driver_id,
+            "--topic", "bcs-e2e-session-member-chat",
+        ))
     elif operation == "member.group.create":
         topic = "bcs-e2e-workspace-cli-member"
     elif operation == "session-cli.service.group.create":

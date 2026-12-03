@@ -433,8 +433,13 @@ def _validate_workspace_cli_profile(raw: object, contract_name: str) -> dict:
 
 
 def _validate_session_file_transfer(value: object, tier: str) -> None:
-    transfer = object_keys(
-        value, {"allowed_share_origins", "allowed_storage_origins"}, "file_transfer")
+    keys = {"allowed_share_origins", "allowed_storage_origins"}
+    if "preprod_share_access" in value:
+        keys.add("preprod_share_access")
+    transfer = object_keys(value, keys, "file_transfer")
+    access_mode = transfer.get("preprod_share_access")
+    if access_mode is not None and access_mode not in {"sso", "anonymous"}:
+        raise ConfigError("file_transfer.preprod_share_access: only sso or anonymous is admitted")
     for key, allow_empty in (("allowed_share_origins", False),
                              ("allowed_storage_origins", True)):
         origins = transfer[key]

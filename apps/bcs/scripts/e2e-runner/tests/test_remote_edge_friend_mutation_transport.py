@@ -34,6 +34,7 @@ ORIGIN = "https://bcn-direct.example.test"
 
 _RESPONSES = {
     "friend_connection_mutation.register_token.read": "plain-json",
+    "friend_connection_mutation.discover_denied.read": "plain-json",
     "friend_connection_mutation.register_bot.create": "station-register-json",
     "friend_connection_mutation.legacy_revoke": "station-revoke-json",
     "friend_connection_mutation.station_bot_delete": "station-bot-delete-json",
@@ -467,7 +468,7 @@ class FriendMutationReadTransportTests(unittest.TestCase):
                 {"error_code": "unauthenticated"}, code=401000, http=401,
                 message="Unauthenticated")
             observation = ReadClient(gateway_profile()).read(
-                "friend.mutation.discover_denied.read", target_actor_id=MEMBER,
+                "friend.mutation.bot_detail.read", bot_id=MEMBER,
                 fail_open=True)
         self.assertEqual(observation.data, {"code": 401000,
                                             "message": "Unauthenticated",
@@ -478,13 +479,13 @@ class FriendMutationReadTransportTests(unittest.TestCase):
 
         with patch.dict(os.environ, {"BCS_E2E_HUMAN_COOKIE": COOKIE}), \
                 patch("bcs_e2e.transport.build_opener") as factory:
-            # Live gateway 401 human-discovery gap: envelope code present,
+            # Reviewed fail-open negative diagnostic: envelope code present,
             # data projection null. The reviewed negative diagnostic is
             # admitted without forcing an object data payload.
             factory.return_value.open.return_value = envelope(
                 None, code=401000, http=401, message="bot only")
             observation = ReadClient(gateway_profile()).read(
-                "friend.mutation.discover_denied.read", target_actor_id=MEMBER,
+                "friend.mutation.bot_detail.read", bot_id=MEMBER,
                 fail_open=True)
         self.assertEqual(observation.data, {"code": 401000,
                                             "message": "bot only",
@@ -492,10 +493,10 @@ class FriendMutationReadTransportTests(unittest.TestCase):
 
         with patch.dict(os.environ, {"BCS_E2E_HUMAN_COOKIE": COOKIE}), \
                 patch("bcs_e2e.transport.build_opener") as factory:
-            factory.return_value.open.return_value = envelope({"items": []}, http=401)
+            factory.return_value.open.return_value = Reply({"items": []}, code=401)
             with self.assertRaises(ObservationError):
                 ReadClient(gateway_profile()).read(
-                    "friend.mutation.discover_denied.read", target_actor_id=MEMBER)
+                    "friend.mutation.bot_detail.read", bot_id=MEMBER, fail_open=True)
 
     def test_station_register_token_and_admission_use_the_reviewed_faces(self):
         token_body = {"token": REGISTER_TOKEN, "expires_at": 123,

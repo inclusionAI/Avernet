@@ -437,12 +437,12 @@ class RemoteSessionCliLifecycleAdapter:
                 else "human_cookie")
 
     def create_owned_cli_group(self) -> AdapterCall:
-        result = self.runner.execute("session-cli.group.create")
+        result = self.runner.execute("session-cli.driver-only.group.create")
         data = result.get("data") if isinstance(result, dict) else None
         if (not isinstance(data, dict)
                 or not isinstance(data.get("group_id"), str)
                 or not data["group_id"]
-                or data.get("participants") != [self.driver_id, self.member_id]
+                or data.get("participants") != [self.driver_id]
                 or not isinstance(data.get("session_id"), str)):
             raise RunStateError("Session CLI lifecycle Group setup is not exact")
         self.group_id = data["group_id"]

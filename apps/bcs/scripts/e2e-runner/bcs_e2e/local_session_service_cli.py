@@ -491,6 +491,24 @@ class RemoteLocalSessionServiceMemberChatAdapter(
         self.fixture_effect = SESSION_SERVICE_MEMBER_CHAT_FIXTURE_EFFECT
         self.chat_message = "CLI member-chat lifecycle check"
 
+    def create_owned_cli_group(self) -> AdapterCall:
+        if self.group_id is not None:
+            raise RunStateError(
+                "Session Service member-chat Group creation is a one-shot operation")
+        call = self._run("session-cli.driver-only.group.create")
+        data = call.data
+        if (not isinstance(data, dict)
+                or not isinstance(data.get("group_id"), str)
+                or not data["group_id"]
+                or data.get("driver_bot") != self.driver_id
+                or data.get("participants") != [self.driver_id]
+                or not isinstance(data.get("session_id"), str)
+                or not data["session_id"].startswith(data["group_id"] + ":")):
+            raise RunStateError(
+                "Session Service member-chat Group setup is not exact")
+        self.group_id = data["group_id"]
+        return call
+
     def _member_state(self, data: object, *, present: bool,
                       mode: str | None = None) -> dict:
         if (not isinstance(data, dict)
