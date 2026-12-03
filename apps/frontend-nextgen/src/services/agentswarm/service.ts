@@ -5,6 +5,7 @@
  * state. Callers poll `getRun`/`listRuns` and read `getRunDetail` on demand.
  */
 import { agentswarmRequest } from './http';
+import { exportBotManifest as exportBotManifestRaw } from '@/services/backendApi/bots/botController';
 import type {
   CancelResponseDTO,
   DefinitionDTO,
@@ -42,12 +43,17 @@ export function requiresIdentitySource(agents: Array<{ kind?: string | null }>):
  * Mirror of the service-side refusal so the user sees it before a request is
  * made, instead of as a 400 after one.
  */
-export function validateIdentitySource(dto: Pick<SubmitRunDTO, 'agents' | 'agent_refs' | 'identity_bot_id'>): string | null {
+export function validateIdentitySource(
+  dto: Pick<SubmitRunDTO, 'agents' | 'agent_refs' | 'bot_refs' | 'identity_bot_id'>,
+): string | null {
   // A definition-ref roster is validated server-side against the stored kind;
   // without that knowledge the safer assumption is that Bots are involved,
   // because refusing a needing run is recoverable while a 400 mid-submit is not.
+  // A bot-ref roster is never in doubt: every entry provisions a Bot.
   const needsIdentity =
-    (dto.agents ?? []).some((agent) => agent.kind === 'bot') || (dto.agent_refs ?? []).length > 0;
+    (dto.agents ?? []).some((agent) => agent.kind === 'bot') ||
+    (dto.agent_refs ?? []).length > 0 ||
+    (dto.bot_refs ?? []).length > 0;
   if (!needsIdentity) return null;
   if ((dto.identity_bot_id || '').trim()) return null;
   return '请选择执行权限 Bot：包含 Bot 类型 Agent 的运行必须指定执行权限 Bot';
@@ -150,4 +156,21 @@ export async function deleteDefinition(
     params: tenantParams(tenant),
     data: { definition_id: definitionId },
   });
+}
+/**
+ * Export a Bot's configuration for preview.
+ *
+ * Read-only and side-effect free. The roster shows the result so the operator
+ * sees what will not transfer (MCP, engine config, CLI tools) before running,
+ * and the submit performs the same export again — the preview and the submit
+ * read one implementation, so they cannot disagree.
+ */
+export async function exportBotManifest(
+  tenant: string,
+  botId: string,
+): Promise<{ document: string; warnings: string[] }> {
+  const envelope = await exportBotManifestRaw(botId, { tenant });
+  const data = envelope?.data;
+  if (!data) throw new Error('导出失败：未返回文档');
+  return { document: data.document, warnings: data.warnings ?? [] };
 }

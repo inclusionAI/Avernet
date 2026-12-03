@@ -40,6 +40,10 @@ export interface ChatBotView {
   realBotId: string; // 拆分 head
   ownerId?: string; // 拆分 tail(staffNo)
   displayName: string;
+  /** The API's `bot_desc`. A 我的 Bot roster entry uses it as the default
+   * role, because the description is what the operator wrote to say what the
+   * Bot is for. */
+  description?: string;
   avatarUrl?: string;
   online: boolean;
   /** bots 接口返回的原始状态(PENDING/ACTIVE/FAILED 等);视图侧对非可用态整行禁用,缺省视为可用。 */
@@ -408,6 +412,7 @@ function toOwnedBotView(dto: OwnedBotDto): ChatBotView {
     ownerId,
     engineOwnerId: dto.owner_entity_id,
     displayName: dto.bot_name || dto.bot_id,
+    description: (dto as { bot_desc?: string }).bot_desc || undefined,
     avatarUrl: resolveBotAvatarUrl(dto.avatar_url, dto.bot_id),
     online: dto.status === 'ACTIVE' || dto.status === 'online',
     status: dto.status,

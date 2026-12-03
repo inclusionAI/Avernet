@@ -1,24 +1,32 @@
-import { useMemo, useState } from 'react';
-import { Button } from '@/components/ui/Button';
-import { TruncatedText } from './TruncatedText';
-import { Badge } from '@/components/ui/Badge';
-import { Checkbox } from '@/components/ui/Checkbox';
-import { Empty } from '@/components/ui/Empty';
-import { Input } from '@/components/ui/Input';
-import { Pagination } from '@/components/ui/Pagination';
+import { useEffect, useMemo, useState } from 'react';
 import { Modal, ModalContent, ModalHeader, ModalTitle } from '@/components/ui/Modal';
 import { Segmented } from '@/components/ui/Segmented';
-import { createLibraryAgentRef, type AgentRefDraft } from '@/domain/agentswarm/draft';
+import { createLibraryAgentRef, createBotSourceRef, type AgentRefDraft } from '@/domain/agentswarm/draft';
+import { exportedDocument } from '@/domain/agentswarm/botExport';
+import { useBotExports } from '@/hooks/useBotExports';
 import { useDefinitions } from '@/hooks/useDefinitions';
+import { useSpaceBots } from '@/hooks/useSpaceBots';
+import { useWorkspaceStore } from '@/stores/workspaceStore';
+
+import { BOTS_PER_PAGE, MyBotsBody } from './MyBotsBody';
+import { LibraryBody } from './LibraryBody';
+import { PickerFooter } from './PickerFooter';
 
 /** PRD §3: the three pickers share one modal, chosen by a source tab. */
 export type DefinitionSource = 'library' | 'space' | 'market';
 
+/** What the modal is called for each source. */
+const TITLES: Record<DefinitionSource, string> = {
+  library: '我的 Agent 库',
+  space: '我的 Bot',
+  market: '专家市场',
+};
+
 const SOURCES: Array<{ value: DefinitionSource; label: string; enabled: boolean; note?: string }> = [
   { value: 'library', label: '我的 Agent 库', enabled: true },
-  // Listed but disabled: the PRD requires the entry points to exist, and this
-  // milestone does not wire the spaces or expert-market catalogues yet.
-  { value: 'space', label: '空间 Bot', enabled: false, note: '本期暂未开放' },
+  // A space Bot is an existing Bot the caller owns but assigned to a business
+  // space; adding one makes the roster agent run that Bot's configuration.
+  { value: 'space', label: '我的 Bot', enabled: true },
   { value: 'market', label: '专家市场', enabled: false, note: '本期暂未开放' },
 ];
 
@@ -43,7 +51,30 @@ export function DefinitionPicker({
   onOpenChange: (open: boolean) => void;
   onAdd: (refs: AgentRefDraft[]) => void;
 }) {
+  // Seeded from `initialSource` and re-seeded whenever the modal opens: useState
+  // reads its argument once, so after the first open as 我的 Agent 库 every later
+  // open asked for 我的 Bot was ignored and the library came back.
   const [source, setSource] = useState<DefinitionSource>(initialSource);
+  useEffect(() => {
+    if (open) setSource(initialSource);
+  }, [open, initialSource]);
+  // The caller whose Bots are listed. The library's `tenant` is the run's
+  // tenancy; a Bot list is scoped to a person, so the two are not the same id.
+  const activeIdentityId = useWorkspaceStore((state) => state.activeIdentityId ?? null);
+  const spaceBots = useSpaceBots(activeIdentityId, source === 'space');
+  const [botPage, setBotPage] = useState(1);
+  const botPageCount = Math.max(1, Math.ceil(spaceBots.bots.length / BOTS_PER_PAGE));
+  // A reload can shrink the list under the current page; fall back rather than
+  // rendering an empty page with a pager that claims one exists.
+  useEffect(() => {
+    if (botPage > botPageCount) setBotPage(botPageCount);
+  }, [botPage, botPageCount]);
+  /**
+   * The export preview per selected Bot, taken the moment it is ticked. The add
+   * hands it to the roster entry, so the card's YAML panel renders what was
+   * already fetched and fires no request of its own.
+   */
+  const { exports, requestExport } = useBotExports(tenant);
   const [keyword, setKeyword] = useState('');
   const [page, setPage] = useState(1);
   const [selected, setSelected] = useState<string[]>([]);
@@ -63,15 +94,38 @@ export function DefinitionPicker({
         : [...current, definitionId],
     );
 
+  /**
+   * Which selected Bot entries can actually be added: one whose export is still
+   * loading or has failed says so on its row, and the add does not pretend it
+   * will work. A failure means the gateway would refuse it at submit, so it is
+   * not offered as if valid.
+   */
+  const blockingBot = spaceBots.bots.find((bot) => {
+    const state = exports[bot.realBotId || bot.botId];
+    if (!selected.includes(bot.realBotId || bot.botId)) return false;
+    return !state || state.status === 'loading' || state.status === 'error';
+  });
+
   const confirm = () => {
-    const refs = selected
-      .map((id) => byId.get(id))
-      .filter((definition): definition is NonNullable<typeof definition> => Boolean(definition))
-      .map((definition) => createLibraryAgentRef(definition));
+    const refs =
+      source === 'space'
+        ? spaceBots.bots
+            .filter((bot) => selected.includes(bot.realBotId || bot.botId))
+            // Only a Bot whose export is already in hand is added; the row
+            // states why the rest are not.
+            .map((bot) => ({ bot, document: exportedDocument(exports[bot.realBotId || bot.botId]) }))
+            .filter((entry) => entry.document)
+            .map(({ bot, document }) => createBotSourceRef(bot, document))
+        : selected
+            .map((id) => byId.get(id))
+            .filter((definition): definition is NonNullable<typeof definition> => Boolean(definition))
+            .map((definition) => createLibraryAgentRef(definition));
     if (refs.length) onAdd(refs);
     setSelected([]);
     onOpenChange(false);
   };
+
+  const blockedReason = source === 'space' && blockingBot ? '所勾选 Bot 的配置尚未导出成功，不能添加' : '';
 
   return (
     <Modal open={open} onOpenChange={onOpenChange}>
@@ -79,7 +133,10 @@ export function DefinitionPicker({
           onto three lines each and the list read as a column of fragments. */}
       <ModalContent size="lg">
         <ModalHeader>
-          <ModalTitle>我的 Agent 库</ModalTitle>
+          {/* The title names the source that is actually on: the modal is one
+              surface with three catalogues behind it, and a fixed heading said
+              "library" while a different list was on screen. */}
+          <ModalTitle>{TITLES[source]}</ModalTitle>
         </ModalHeader>
         <div className="flex flex-col gap-3">
           <Segmented
@@ -100,101 +157,55 @@ export function DefinitionPicker({
             }))}
           />
 
-          {source !== 'library' ? (
+          {source === 'market' ? (
             <p role="status" className="m-0 rounded-lg bg-muted/60 px-3 py-2 text-xs text-muted-foreground">
-              本期只接入「我的 Agent 库」，其他来源保留入口。
+              本期只接入「我的 Agent 库」与「我的 Bot」，专家市场保留入口。
             </p>
           ) : null}
 
-          {source === 'library' ? (
-          <>
-          <Input
-            aria-label="搜索定义"
-            placeholder="按名称搜索定义"
-            value={keyword}
-            onChange={(event) => {
-              setKeyword(event.target.value);
-              setPage(1);
-            }}
-          />
-          {error ? (
-            <p role="alert" className="m-0 text-xs text-destructive">
-              {error}
-            </p>
-          ) : null}
-          {/* Two columns, matching the library page's cards: a name and a role
-              alone said nothing about what an agent would do, so the model and
-              whether the YAML is custom decide the pick right here. */}
-          {!loading && !definitions.length ? (
-            <Empty title="定义库是空的" description="先在「我的 Agent 库」新建 Agent 定义，或直接空白创建 Agent。" />
-          ) : (
-            <ul className="m-0 grid max-h-96 list-none grid-cols-1 gap-2 overflow-y-auto p-0 sm:grid-cols-2">
-              {definitions.map((definition) => {
-                const checked = selected.includes(definition.definition_id);
-                return (
-                  <li key={definition.definition_id}>
-                    <label
-                      className={[
-                        'flex h-full cursor-pointer items-center gap-2.5 rounded-lg border px-3 py-2.5 transition-colors',
-                        // Selection is carried by the border and a tint, not by a
-                        // ring: the ring added a second outline that fought the
-                        // card's own border at this size.
-                        checked
-                          ? 'border-primary bg-primary/5'
-                          : 'border-divider hover:border-border hover:bg-accent',
-                      ].join(' ')}
-                    >
-                      <Checkbox
-                        className="shrink-0"
-                        checked={checked}
-                        onCheckedChange={() => toggle(definition.definition_id)}
-                        aria-label={`选择定义 ${definition.name}`}
-                      />
-                      <span className="flex min-w-0 flex-1 flex-col gap-1">
-                        <TruncatedText
-                          text={definition.name}
-                          className="truncate text-sm font-medium text-foreground"
-                        />
-                        <TruncatedText
-                          text={definition.role}
-                          empty="未填写职责"
-                          className="line-clamp-2 text-xs leading-4 text-muted-foreground"
-                        />
-                        <span className="flex flex-wrap items-center gap-1">
-                          <Badge tone={definition.model ? 'primary' : 'outline'}>
-                            {definition.model || '跟随默认'}
-                          </Badge>
-                          <Badge tone={definition.manifest_document.trim() ? 'purple' : 'neutral'}>
-                            {definition.manifest_document.trim() ? '自定义 YAML' : '合成 SOUL.md'}
-                          </Badge>
-                        </span>
-                      </span>
-                    </label>
-                  </li>
+          {source === 'space' ? (
+            <MyBotsBody
+              spaceBots={spaceBots}
+              exports={exports}
+              selected={selected}
+              page={botPage}
+              onPageChange={setBotPage}
+              onToggle={(botId, checking) => {
+                if (checking) requestExport(botId);
+                setSelected((current) =>
+                  current.includes(botId)
+                    ? current.filter((id) => id !== botId)
+                    : [...current, botId],
                 );
-              })}
-            </ul>
-          )}
-          {!loading && total > 0 ? (
-            <Pagination
-              current={page}
-              pageSize={10}
-              total={total}
-              onChange={setPage}
-              layout="between"
+              }}
             />
           ) : null}
-          </>
+
+          {source === 'library' ? (
+            <LibraryBody
+              definitions={definitions}
+              total={total}
+              loading={loading}
+              error={error}
+              keyword={keyword}
+              page={page}
+              onKeywordChange={(next) => {
+                setKeyword(next);
+                setPage(1);
+              }}
+              onPageChange={setPage}
+              selected={selected}
+              onToggle={toggle}
+            />
           ) : null}
         </div>
-        <div className="mt-4 flex justify-end gap-2">
-          <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
-            取消
-          </Button>
-          <Button type="button" disabled={!selected.length} onClick={confirm}>
-            添加 {selected.length ? `(${selected.length})` : ''}
-          </Button>
-        </div>
+        <PickerFooter
+          count={selected.length}
+          disabled={!selected.length}
+          blockedReason={blockedReason || undefined}
+          onCancel={() => onOpenChange(false)}
+          onConfirm={confirm}
+        />
       </ModalContent>
     </Modal>
   );

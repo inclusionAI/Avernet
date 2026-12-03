@@ -179,9 +179,16 @@ export function ComputeConfigForm({
           {collisionNotice}
         </div>
         {/* Never disable on validation failure: the user has to be able to retry
-            after fixing a field, and after a gateway refusal. */}
+            after fixing a field, and after a gateway refusal. An empty roster is
+            not a failure of that kind — there is nothing to fix in place — so the
+            label says what is missing instead of offering a submit that would be
+            refused by the handler below it. */}
         <Button type="submit" disabled={submitting}>
-          {submitting ? '正在提交…' : '提交计算任务'}
+          {submitting
+            ? '正在提交…'
+            : draft.refs.length === 0
+              ? '请先添加 Agent'
+              : '提交计算任务'}
         </Button>
       </footer>
 
