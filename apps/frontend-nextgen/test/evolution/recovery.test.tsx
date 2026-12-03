@@ -139,8 +139,13 @@ const namedRecovery: RecoveryListItem = {
   effect: 'recovered', createdAt: 1,
 };
 
+const namedRecord = {
+  ...namedRecovery, recordId: 'task:SR-directory-name', diagnosisId: 'diagnosis',
+  conclusion: '外部服务异常', diagnosedAtMs: null, createdAtMs: 1, completionReason: null, overview: '',
+};
+
 it.each(['prod', 'pre'])('shows the directory name and full Bot ID and opens the %s conversation host', async (env) => {
-  jest.mocked(recoveryApi.records).mockResolvedValue({ items: [{ ...namedRecovery, env, recordId: 'task:SR-directory-name', diagnosisId: 'diagnosis', conclusion: '外部服务异常', diagnosedAtMs: null, createdAtMs: 1, completionReason: null, overview: '' }], page: 1, pageSize: 20, total: 1, conclusions: [] });
+  jest.mocked(recoveryApi.records).mockResolvedValue({ items: [{ ...namedRecord, env, recordId: 'task:SR-directory-name', diagnosisId: 'diagnosis', conclusion: '外部服务异常', diagnosedAtMs: null, createdAtMs: 1, completionReason: null, overview: '' }], page: 1, pageSize: 20, total: 1, conclusions: [] });
   render(<RecoveryWorkspace spaceId="42" ready loading={false} />);
   const table = await screen.findByRole('table', { name: '诊断自愈记录列表' });
   expect(within(table).getByText(namedRecovery.botName!)).toBeInTheDocument();
@@ -219,6 +224,7 @@ it('opens settings from a direct link only after space readiness and preserves U
     search: '?tab=recovery&keep=1', hash: '' } as ReturnType<typeof useLocation>);
   view.rerender(<EvolutionFactory />);
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  expect(await screen.findByText('暂无诊断自愈记录')).toBeInTheDocument();
 });
 
 it('shows normal and abnormal diagnosis-only records without recovery controls and opens their diagnosis detail', async () => {
@@ -244,4 +250,5 @@ it('sends conclusion, effect, status and diagnosis dates to the server before pa
   render(<RecoveryWorkspace spaceId="42" ready loading={false} />);
   expect(recoveryApi.records).toHaveBeenCalledWith(expect.objectContaining({ status: 'not_created', conclusion: '正常', effect: 'unknown',
     start: String(Date.parse('2026-12-01T00:00:00+08:00')), end: String(Date.parse('2026-12-03T00:00:00+08:00')), page: 2 }), undefined);
+  expect(await screen.findByText('没有符合条件的记录')).toBeInTheDocument();
 });
