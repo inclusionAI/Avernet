@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any, AsyncIterator, Awaitable, Callable
 
 from engine.community.openclaw.client.chat_dispatch import ChatDispatch, supports_dispatch_wait
 from engine.community.openclaw.client.chat_stream import chat_stream_events
+from engine.community.openclaw.client.delivery_progress import DeliveryProgress
 from engine.community.openclaw.protocol import ResponseFrame
 
 if TYPE_CHECKING:
@@ -151,9 +152,12 @@ async def serialized_chat(
             attached = False
             output.put_nowait((None, 0))
 
-    async def delivery_deadline() -> None:
+    async def delivery_deadline(progress: DeliveryProgress | None) -> None:
         nonlocal attached
-        await asyncio.sleep(budget)
+        if progress is None:
+            await asyncio.sleep(budget)
+        else:
+            await progress.wait()
         slot.observing_late = True
         publish({**_error("DISPATCH_UNCONFIRMED",
                           "OpenClaw execution completion could not be confirmed; do not automatically retry."),
@@ -212,10 +216,11 @@ async def serialized_chat(
             if slot.blocked:
                 publish(_error("DISPATCH_UNCONFIRMED", "Previous execution is unconfirmed; do not automatically retry"))
                 return
-            deadline = asyncio.create_task(delivery_deadline())
+            progress = None if timeout_ms else DeliveryProgress(budget, loop.time)
+            deadline = asyncio.create_task(delivery_deadline(progress))
             async with aclosing(chat_stream_events(
                 client, session_key, message, timeout_ms, completion.run, attachments,
-                acknowledge, completion=completion, max_pre_ack_bytes=max_pre_ack_bytes,
+                acknowledge, completion=completion, progress=progress, max_pre_ack_bytes=max_pre_ack_bytes,
             )) as stream:
                 async for event in stream:
                     publish(event)

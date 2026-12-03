@@ -13,6 +13,7 @@ from engine.community.openclaw.client.merged_announce import MergedAnnounce
 from engine.community.openclaw.client.reasoning_announce import ReasoningAnnounce, empty_announce
 
 if TYPE_CHECKING:
+    from engine.community.openclaw.client.delivery_progress import DeliveryProgress
     from engine.community.openclaw.client.gateway_client import OpenClawGatewayClient
     from engine.community.openclaw.client.chat_dispatch import ChatDispatch
 
@@ -77,6 +78,7 @@ async def chat_stream_events(
     on_ack: Callable[[ResponseFrame], Awaitable[None]] | None = None,
     *,
     completion: ChatDispatch | None = None,
+    progress: DeliveryProgress | None = None,
     max_pre_ack_bytes: int = 1_572_864,
 ) -> AsyncIterator[Dict[str, Any]]:
     """
@@ -313,7 +315,15 @@ async def chat_stream_events(
             return
         if retry_probe is not None:
             retry_probe.observe(event)
+        child = children.runs.get(payload["runId"]) if progress is not None else None
+        live_child = (child is not None and child.progress_owned and not child.completed
+                      and child.session_key == payload.get("sessionKey"))
         if children.observe_event(event.event, payload):
+            if progress is not None and live_child and child is not None:
+                if child.completed:
+                    progress.advance()
+                else:
+                    progress.observe(event.event, payload)
             return
         remember_trusted_parent_session(payload)
         if is_announce_event(payload) and not announce_matches_parent_session(payload):
@@ -327,6 +337,11 @@ async def chat_stream_events(
             log.info("[chat_stream][filter_drop] %s", event_summary(event, payload))
             return
 
+        root_progress = (progress is not None and completion is not None and not dispatch_settled
+                         and payload["runId"] in completion.identities
+                         and (payload.get("sessionKey") is None or children.matches_parent(payload)))
+        if root_progress and progress is not None:
+            progress.observe(event.event, payload)
         if completion is not None:
             if not dispatch_settled and completion.hold(event):
                 return
@@ -352,6 +367,8 @@ async def chat_stream_events(
                 retry_probe = None
             if not children.complete_announce(payload_run_id):
                 return
+            if progress is not None and child is not None and child.progress_owned and children.matches_parent(payload):
+                progress.advance()
         revision += 1
         is_foreground_run = isinstance(payload_run_id, str) and (
             payload_run_id in allowed_run_ids or payload_run_id == run_id
@@ -433,6 +450,11 @@ async def chat_stream_events(
                 log.info("[chat_stream][child_spawn_rejected] reason=parent_identity")
             else:
                 children.register(child_run_id, child_session_key)
+                registered = children.runs[child_run_id]
+                if (root_progress and progress is not None and not registered.progress_owned
+                        and registered.session_key == child_session_key):
+                    registered.progress_owned = True
+                    progress.advance()
         elif is_spawn_result:
             log.info(
                 "[chat_stream][sessions_spawn_not_accepted] status=%s isError=%s",
