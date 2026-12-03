@@ -553,6 +553,22 @@ editor retains its 72px compact rail and mobile retains horizontal navigation
 without a resize handle. No global selection styles are changed during dragging.
 Regression coverage: [sidebar.test.tsx](test/taskEscortWorkspace/sidebar.test.tsx).
 
+## AgentCoding creation presentation
+
+The [creation dialog](src/components/BotWorkshop/CreateBotModal/index.tsx) retains
+a shared 710px maximum width for all engines, avoiding width changes when
+switching engines. Selecting `aicoding` retains the compact AgentCoding
+presentation and the icon with a two-line heading; other engines keep the
+inline heading. Template cards retain 12px titles, 10px descriptions, 9px
+capability tags and an 88px minimum height. Official templates omit the owner;
+market templates show the owner prefix. Manual links remain visible without
+hover, and selection uses the border/background without a check badge.
+AgentCoding configuration controls retain their pre-redesign presentation;
+creation validation, model options and after-create actions are unchanged.
+The shared avatar picker and local-device controls are not reverted.
+Regression coverage: [template cards](test/components/BotWorkshop/AgentCodingTemplateCard.test.tsx)
+and [creation dialog](test/components/BotWorkshop/CreateBotModal.test.tsx).
+
 ## AgentCoding after-create actions
 
 AgentCoding template creation keeps the open-claw-compatible after-create
