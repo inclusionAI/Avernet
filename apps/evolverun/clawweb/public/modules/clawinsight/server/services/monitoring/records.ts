@@ -14,6 +14,7 @@ export type MonitoringRecord = {
 export type MonitoringRecordDetail = MonitoringRecord & { businessDiagnosis: string | null; systemDiagnosis: string | null };
 export type MonitoringRecordQuery = {
   spaceId: string; botId: string; env: string; status: string; conclusion: string; effect: string;
+  needsOwner?: boolean;
   startMs: number | null; endMs: number | null; page: number; pageSize: number;
 };
 export type MonitoringRecordPage = { items: MonitoringRecord[]; total: number; page: number; pageSize: number; conclusions: string[] };
@@ -27,7 +28,7 @@ export interface MonitoringRecordsApi {
   detail(principal: MonitoringPrincipal, recordId: string, query: Record<string, unknown>): Promise<MonitoringRecordDetail>;
 }
 export function parseMonitoringRecordsQuery(input: Record<string, unknown>, now: number): MonitoringRecordQuery {
-  queryKeys(input, ['spaceId', 'botId', 'env', 'status', 'conclusion', 'effect', 'start', 'end', 'page', 'pageSize']);
+  queryKeys(input, ['spaceId', 'botId', 'env', 'status', 'conclusion', 'effect', 'needsOwner', 'start', 'end', 'page', 'pageSize']);
   const spaceId = parseSpaceId(input.spaceId);
   const page = Number(input.page ?? 1), pageSize = Number(input.pageSize ?? 20);
   const botId = String(input.botId ?? ''), env = String(input.env ?? ''), status = String(input.status ?? '');
@@ -35,11 +36,13 @@ export function parseMonitoringRecordsQuery(input: Record<string, unknown>, now:
   if (!spaceId || !Number.isSafeInteger(page) || page < 1 || page > 100000 || ![10, 20, 50].includes(pageSize)
     || botId.length > 255 || conclusion.length > 300 || !['', 'dev', 'pre', 'prod', 'gray'].includes(env)
     || !['', 'not_created', 'not_needed', 'running', 'waiting_owner', 'waiting_effect', 'completed', 'failed', 'canceled'].includes(status)
+    || (input.needsOwner !== undefined && input.needsOwner !== 'true' && input.needsOwner !== 'false')
     || !['', 'recovered', 'not_recovered', 'unknown', 'not_intervened'].includes(effect)) {
     throw new MonitoringError('INVALID_EVENT', '诊断自愈查询条件无效。');
   }
   const window = input.start === undefined && input.end === undefined ? { startMs: null, endMs: null } : parseWindow(input, now);
-  return { spaceId, page, pageSize, botId, env, status, conclusion, effect, ...window };
+  return { spaceId, page, pageSize, botId, env, status, conclusion, effect, ...window,
+    ...(input.needsOwner === 'true' ? { needsOwner: true } : {}) };
 }
 export function createMonitoringRecordsService(store: MonitoringRecordsStore, spaces: MonitoringSpaceSettings | undefined,
   scope: DirectoryScope, now: () => number = Date.now): MonitoringRecordsApi {
