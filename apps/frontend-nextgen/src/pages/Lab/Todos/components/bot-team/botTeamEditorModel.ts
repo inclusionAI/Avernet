@@ -30,6 +30,7 @@ export function emptyBotTeamNode(nodes: BotTeamNode[]): BotTeamNode {
     botIds: [],
     approvalRequired: false,
     completionGate: '',
+    gateFailureAction: 'human_intervention',
   };
 }
 

@@ -13,6 +13,8 @@ from agentclaw.community.core.task.todos.auto_import_models import (
     TodoAutoImportCheckpoint,
     TodoAutoImportProgressStatus,
     TodoAutoImportRuleStatus,
+    TodoAutoImportScheduleType,
+    TodoAutoImportTriggerStatus,
 )
 from agentclaw.community.core.task.todos.errors import (
     TodoAutoImportCursorConflictError,
@@ -25,11 +27,14 @@ SOURCE_TIME = datetime(2026, 11, 25, 8, 0, tzinfo=timezone.utc)
 def _create(repo: TodoAutoImportRepository, **overrides):
     values = {
         "space_id": 7,
+        "name": "自动导入",
         "source_container_ids": ("W1", "P1"),
         "filter_text": "只导入需要我处理的高优任务",
         "bot_id": "bot_1",
         "scheduler_bot_id": "scheduler_bot",
         "trigger_interval_seconds": 1800,
+        "schedule_type": TodoAutoImportScheduleType.INTERVAL,
+        "timeout_secs": 1800,
         "cron_expression": "*/30 * * * *",
         "created_by": "user_1",
     }
@@ -73,7 +78,9 @@ def test_management_is_owner_scoped_but_execution_reads_are_tenant_scoped(db) ->
         bot_id="bot_2",
         scheduler_bot_id="scheduler_bot_2",
         trigger_interval_seconds=3600,
+        schedule_type=TodoAutoImportScheduleType.CRON,
         cron_expression="0 9 * * 1-5",
+        timeout_secs=3600,
         status=TodoAutoImportRuleStatus.DISABLED,
     )
 
@@ -82,7 +89,9 @@ def test_management_is_owner_scoped_but_execution_reads_are_tenant_scoped(db) ->
     assert updated.bot_id == "bot_2"
     assert updated.scheduler_bot_id == "scheduler_bot_2"
     assert updated.trigger_interval_seconds == 3600
+    assert updated.schedule_type is TodoAutoImportScheduleType.CRON
     assert updated.cron_expression == "0 9 * * 1-5"
+    assert updated.timeout_secs == 3600
     assert updated.status is TodoAutoImportRuleStatus.DISABLED
     assert repo.list_active_rules(space_id=7) == ()
     with pytest.raises(TodoAutoImportRuleNotFoundError):
@@ -111,6 +120,45 @@ def test_checkpoint_is_idempotent_per_source_version(db) -> None:
     assert retried.detail == "already imported"
     assert len(repo.list_progress(rule_id=rule.rule_id)) == 1
     assert repo.get_rule(rule_id=rule.rule_id).cursor_updated_at is None
+
+
+def test_due_rules_respect_interval_and_cron_schedules(db) -> None:
+    repo = TodoAutoImportRepository(db)
+    interval_rule = _create(repo)
+    cron_rule = _create(
+        repo,
+        name="Cron 自动化",
+        trigger_interval_seconds=3600,
+        schedule_type=TodoAutoImportScheduleType.CRON,
+        cron_expression="0 * * * *",
+        timeout_secs=3600,
+    )
+
+    repo.mark_trigger_result(
+        rule_id=interval_rule.rule_id,
+        triggered_at=SOURCE_TIME,
+        status=TodoAutoImportTriggerStatus.DISPATCHED,
+    )
+    repo.mark_trigger_result(
+        rule_id=cron_rule.rule_id,
+        triggered_at=SOURCE_TIME,
+        status=TodoAutoImportTriggerStatus.DISPATCHED,
+    )
+
+    due_before_next_cron = repo.list_due_rules(
+        now=SOURCE_TIME + timedelta(minutes=45),
+        limit=2,
+    )
+    due_after_next_cron = repo.list_due_rules(
+        now=SOURCE_TIME + timedelta(minutes=61),
+        limit=2,
+    )
+
+    assert [rule.rule_id for rule in due_before_next_cron] == [interval_rule.rule_id]
+    assert {rule.rule_id for rule in due_after_next_cron} == {
+        interval_rule.rule_id,
+        cron_rule.rule_id,
+    }
 
 
 def test_complete_scan_is_idempotent_and_only_moves_forward(db) -> None:

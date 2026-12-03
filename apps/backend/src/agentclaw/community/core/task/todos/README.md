@@ -101,7 +101,11 @@ hide rollout facts already produced within the same dialog. A visible stage fact
 a successor rollout expose the `trigger_interaction_id` of the latest preceding
 `RE_DO` or `OPTIMIZE` interaction. `DO_NOTHING` and `SHUTDOWN` never replace that
 execution attribution, so delayed progress and artifacts remain rendered under
-the interaction that caused the rollout. Product Bot, team, template, and runtime
+the interaction that caused the rollout. An automatic gate-failure replan creates
+no Human message: the Backend emits one `待办助手` automatic-adjustment intro that
+combines the trusted failure feedback and planner decision, then groups the exact
+successor rollout's progress and artifacts in that independent display session.
+Product Bot, team, template, and runtime
 route identities are never used as user-facing speaker names, and this display
 session is not a runtime session identity.
 Runtime-derived timeline facts are best effort; if they are unavailable, the
@@ -130,6 +134,18 @@ are idempotent.
 Legacy Context Todos continue to use the original interaction event flow and never
 write the Product interaction table; Product Todos never post
 `user_interaction.posted`.
+
+A BotTeam revision may configure the Product-only gate failure action as
+`human_intervention` or `automated_replan`; this policy is not compiled into the
+Protocol stage. The state synchronizer treats Protocol `ACCEPTANCE_FAILED` as a
+runtime fact. For `automated_replan` it creates the deterministic local system
+interaction `gate_failure:{todo_id}:{stage_rollout_id}` and calls the existing
+Product `interactive()` seam. Only a resulting successor rollout counts as
+success. Missing feedback, stale runtime state, invalid planner decisions, or
+other automation failures fail closed to `pending_action` plus the existing Human
+notification. The interaction timeline renders the successful system interaction
+as one `待办助手` card that combines the gate feedback, adjusted plan, and exact
+successor rollout facts; it never presents the automation as a Human comment.
 
 `TodoProductStateSyncServiceProtocol` and `TodoProductStateSyncService` own the
 single-Todo synchronous reconciliation seam behind the target-sync API. It loads
@@ -285,9 +301,11 @@ permission. Each rule keeps two Bot roles separate: `bot_id` is the Space-eligib
 Bot assigned to imported Todos, while `scheduler_bot_id` is a Bot available in the
 current Space and selected to execute the scheduled automation. The service
 validates both scopes independently. `trigger_interval_seconds` is the interval
-between automation triggers, not a Todo or Bot execution timeout; the optional
-five-field `cron_expression` is an additional scheduling hint for the external
-Agent. Rule-bound Todo creation takes `space_id`, `bot_id`, and `created_by` only
+between automation triggers for `schedule_type="interval"`, not a Todo or Bot
+execution timeout; `schedule_type="cron"` evaluates the five-field
+`cron_expression` in the backend scheduler. `name` is a required display
+name and `timeout_secs` bounds one dispatch; both are passed to the scheduler
+Bot. Rule-bound Todo creation takes `space_id`, `bot_id`, and `created_by` only
 from the rule; the caller cannot override them. An external Agent scans every
 configured Dima container, interprets the natural-language filter, creates
 matching Todos, and writes one checkpoint per processed item. It should query Dima with

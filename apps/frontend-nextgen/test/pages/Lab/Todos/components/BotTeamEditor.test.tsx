@@ -40,6 +40,9 @@ describe('BotTeamEditor（创建 Bot 小队）', () => {
     expect(screen.getByRole('checkbox', { name: '选择执行 Bot 写作助手' })).not.toBeChecked();
     expect(screen.getByRole('checkbox', { name: '选择执行 Bot 研发助手' })).not.toBeChecked();
     expect(screen.getByText('已选择 0 个 Bot；该节点会把全部候选 Bot 写入小队协议。')).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: '门禁未通过时' })).toHaveTextContent(
+      '通知人工处理',
+    );
 
     fireEvent.click(screen.getByRole('checkbox', { name: '选择执行 Bot 写作助手' }));
     expect(screen.getByRole('checkbox', { name: '选择执行 Bot 写作助手' })).toBeChecked();

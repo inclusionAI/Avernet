@@ -32,6 +32,12 @@ function projectNames(rule: TodoAutoImportRule, projects: TodoSourceProject[]): 
   return resolvedNames.length ? resolvedNames.join('、') : rule.sourceContainerIds.join('、');
 }
 
+function frequencyText(rule: TodoAutoImportRule): string {
+  return rule.scheduleType === 'interval'
+    ? `每 ${rule.triggerIntervalSeconds} 秒`
+    : rule.cronExpression;
+}
+
 export function TodoAutomationPage({ spaceId, executorOptions, schedulerBots, onBack }: TodoAutomationPageProps) {
   const rules = useTodoAutoImportRules({ active: true, spaceId });
   const [projects, setProjects] = useState<TodoSourceProject[]>([]);
@@ -61,31 +67,30 @@ export function TodoAutomationPage({ spaceId, executorOptions, schedulerBots, on
   const columns = useMemo<DataTableColumn<TodoAutoImportRule>[]>(
     () => [
       {
-        id: 'projects',
-        header: 'Dima 空间 / 项目',
-        width: '24%',
-        cell: (rule) => <span className="block truncate text-sm font-medium text-foreground">{projectNames(rule, projects)}</span>,
-      },
-      {
-        id: 'filter',
-        header: '导入条件',
-        width: '30%',
-        cell: (rule) => <span className="block line-clamp-2 text-xs text-muted-foreground">{rule.filterText}</span>,
-      },
-      {
-        id: 'bot',
-        header: '待办执行小队',
-        width: '16%',
+        id: 'name',
+        header: '自动化名称',
+        width: '18%',
         cell: (rule) => (
-          <span className="block truncate text-xs text-muted-foreground">
-            {executorOptions.find((team) => team.id === rule.botId)?.name || rule.botId}
-          </span>
+          <div className="min-w-0">
+            <span className="block truncate text-sm font-medium text-foreground">{rule.name}</span>
+            <span className="mt-0.5 block truncate text-xs text-muted-foreground">
+              {projectNames(rule, projects)}
+            </span>
+          </div>
+        ),
+      },
+      {
+        id: 'instruction',
+        header: '自动化指令',
+        width: '26%',
+        cell: (rule) => (
+          <span className="block line-clamp-2 text-xs text-muted-foreground">{rule.filterText}</span>
         ),
       },
       {
         id: 'schedulerBot',
-        header: '定时任务执行者',
-        width: '16%',
+        header: '自动化 Bot',
+        width: '12%',
         cell: (rule) => (
           <span className="block truncate text-xs text-muted-foreground">
             {schedulerBots.find((bot) => bot.botId === rule.schedulerBotId)?.botName ||
@@ -95,29 +100,49 @@ export function TodoAutomationPage({ spaceId, executorOptions, schedulerBots, on
         ),
       },
       {
+        id: 'executor',
+        header: '待办执行方',
+        width: '12%',
+        cell: (rule) => (
+          <span className="block truncate text-xs text-muted-foreground">
+            {executorOptions.find((team) => team.id === rule.botId)?.name || rule.botId}
+          </span>
+        ),
+      },
+      {
+        id: 'schedule',
+        header: '执行频率',
+        width: '14%',
+        cell: (rule) => (
+          <span className="block truncate font-mono text-xs text-muted-foreground">
+            {frequencyText(rule)}
+          </span>
+        ),
+      },
+      {
         id: 'last',
         header: '最近同步',
-        width: '14%',
+        width: '10%',
         cell: (rule) => <span className="text-xs text-muted-foreground">{formatDateTime(rule.cursorUpdatedAt)}</span>,
       },
       {
         id: 'enabled',
         header: '启动',
-        width: '12%',
+        width: '6%',
         cell: (rule) => (
           <Switch
             size="sm"
             checked={rule.status === 'enabled'}
             loading={rules.updatingRuleId === rule.ruleId}
             onCheckedChange={(checked) => void rules.setRuleEnabled(rule, checked)}
-            aria-label={`${rule.status === 'enabled' ? '停用' : '启用'} ${projectNames(rule, projects)}`}
+            aria-label={`${rule.status === 'enabled' ? '停用' : '启用'} ${rule.name}`}
           />
         ),
       },
       {
         id: 'actions',
         header: '操作',
-        width: '12%',
+        width: '6%',
         align: 'end',
         headerAlign: 'end',
         cell: (rule) => (
@@ -142,7 +167,7 @@ export function TodoAutomationPage({ spaceId, executorOptions, schedulerBots, on
           <ArrowLeft className="size-4" aria-hidden />
         </Button>
         <h2 className="m-0 text-xl font-semibold leading-[30px] text-foreground">自动化</h2>
-        <span className="text-xs text-muted-foreground">· 按 Dima 范围与自然语言条件自动创建待办</span>
+        <span className="text-xs text-muted-foreground">· 按 Dima 范围、自动化指令和自定义频率自动创建待办</span>
       </div>
       <div className="flex items-center justify-end">
         <Button
@@ -166,7 +191,7 @@ export function TodoAutomationPage({ spaceId, executorOptions, schedulerBots, on
       {rules.loading ? (
         <Spin tip="加载自动化中…" className="py-16" />
       ) : rules.rules.length === 0 ? (
-        <Empty title="暂无自动化" description="创建规则后，可由外部 Agent 按配置扫描 Dima 工作项并创建待办。" />
+        <Empty title="暂无自动化" description="创建规则后，可由自动化 Bot 按配置扫描 Dima 工作项并创建待办。" />
       ) : (
         <div className="overflow-hidden rounded-xl border border-border bg-card">
           <DataTable
@@ -174,7 +199,7 @@ export function TodoAutomationPage({ spaceId, executorOptions, schedulerBots, on
             columns={columns}
             rows={rules.rules}
             getRowKey={(rule) => rule.ruleId}
-            minWidth="min-w-[920px]"
+            minWidth="min-w-[1120px]"
           />
         </div>
       )}

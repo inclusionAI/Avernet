@@ -34,6 +34,7 @@ from agentclaw.community.core.task.context_collab.l6_products.product_profile_se
 )
 from agentclaw.community.core.task.todos.bot_team_models import (
     BotTeamDefinition,
+    BotTeamGateFailureAction,
     BotTeamNode,
 )
 from agentclaw.community.core.task.todos.services.todo_bot_team_service import (
@@ -87,6 +88,7 @@ def _definition() -> BotTeamDefinition:
                 bot_ids=("bot-developer", "bot-reviewer"),
                 approval_required=True,
                 completion_gate="代码已提交并通过验证",
+                gate_failure_action=BotTeamGateFailureAction.AUTOMATED_REPLAN,
             ),
         ),
     )
@@ -131,6 +133,7 @@ def test_product_profile_spec_is_deterministic_and_uses_only_original_bot_nodes(
     assert compiled[1].conditions == ("代码已提交并通过验证",)
     assert compiled[0].need_manual_review is False
     assert compiled[1].need_manual_review is True
+    assert "gate_failure_action" not in first.stages
     assert compiled[0].review_required is False
     assert compiled[1].review_required is False
     assert "__approval" not in first.stages
