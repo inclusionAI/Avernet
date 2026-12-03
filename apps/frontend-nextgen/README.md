@@ -86,6 +86,12 @@ provide their own focus style. This does not change persistent selection or
 pressed-state backgrounds, validation colors, or the focus theme on other
 routes. See the [focus theme tests](test/pages/Workspace/Collaboration/focusTheme.test.ts).
 
+## Adding a Session member
+
+If a retried add returns `409 participant_already_exists`, the workspace reads
+Session detail once. It uses the refreshed roster only if it contains the requested
+actor. Other conflicts still fail without a read. See the [Session service tests](test/services/workspace/sessionService.test.ts).
+
 ## Leaving a collaboration Session
 
 [Session leave](src/services/workspace/sessionService.ts) succeeds when the
