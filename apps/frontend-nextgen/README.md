@@ -710,3 +710,11 @@ recovery effect, the list shows the neutral “无需自愈” result in both ta
 compact views. Existing recovered or not-recovered conclusions remain visible.
 Stopping a task without a verified outcome still shows “尚未确认”. This is a
 presentation rule; stored effects and task lifecycle remain unchanged.
+
+## Diagnosis and recovery settings link
+
+`/evolution-factory?tab=recovery&openMonitoringSettings=1` opens the recovery
+workspace and its settings drawer after the current space is ready. The same
+parameter selects recovery when `tab` is absent. Closing the drawer removes
+only `openMonitoringSettings`; Bot filters, space context and other URL
+parameters are retained. Opening this link never changes Bot configuration.
