@@ -84,6 +84,16 @@ Auto-selected Caller reads reuse its transport and request/response/failure
 diagnostics after binding resolution and instance enumeration establish
 authorization and device membership.
 
+Instance expansion offloads synchronous device reads to worker threads under
+the existing expansion concurrency bound. Targeted forwarding, including Caller
+reads and explicit management requests, resolves connections in worker threads
+under the shared query-preparation bound and releases that permit before transport.
+Preparation diagnostics identify the Bot, binding, stage, outcome and elapsed
+time; targeted `queue_ms` measures semaphore waiting, while `elapsed_ms` includes
+waiting and preparation. Neither measures remote HTTP duration. The initial Bot
+target-building loop and the wait for all results remain unchanged. Cancelling an
+await does not stop synchronous provider work that is already running.
+
 ### Owner handoff and resource addressing
 
 Resolve the Bot before selecting a runtime. Published verify/online bindings
