@@ -656,9 +656,19 @@ export class SessionRecoveryAgentService implements RecoveryAgentExecutor, Sessi
       const marker = `[会话自愈：${key}]`;
       const startedAt = this.now();
       const message = `${marker}\n${body.message}`;
+      const deliveryContext = { environment: this.deps.controlPlaneEnvironment, targetEnvironment: task.request.target.env,
+        taskId: task.taskId, executionId: task.execution?.executionId, botId: task.request.target.bot_id,
+        ownerId: task.request.target.entity_id, deliveryKey: key, phase: task.phase };
+      logRepairEvent("session-recovery", "session_recovery_message", "sending", deliveryContext);
       markDispatched();
       const receipt = await this.deps.runtime.sendMessage({ target: deliveryTarget, expectedEngine: { OC: "openclaw", CC: "claude_code", TE: "teclaw" }[task.request.target.engine] as "openclaw" | "claude_code" | "teclaw", sessionKey: deliverySessionKey,
-        deliveryKey: key, messageMarker: marker, message }).catch(() => ({ status: "unknown" as const }));
+        deliveryKey: key, messageMarker: marker, message }).catch(error => {
+        logRepairEvent("session-recovery", "session_recovery_message", "send_failed", { ...deliveryContext,
+          outcome: "failed", status: "unknown", dispatched: true, errorCode: repairLogError(error).errorCode });
+        return { status: "unknown" as const };
+      });
+      logRepairEvent("session-recovery", "session_recovery_message", "send_result", { ...deliveryContext,
+        status: receipt.status, outcome: receipt.status, dispatched: true, elapsedMs: this.now() - startedAt });
       return { ...receipt, session_key: deliverySessionKey, delivery_key: key, message, initial_message: initial,
         started_at_ms: startedAt, finished_at_ms: this.now() };
     });
@@ -680,8 +690,12 @@ export class SessionRecoveryAgentService implements RecoveryAgentExecutor, Sessi
         || evidence.executionId !== task.execution!.executionId
         || !["session_read", "trajectory_read", "runtime_inspect", "logs_search"].includes(evidence.toolName)) fail(422, "必须引用本次执行中、未知操作之后的成功读取证据");
     }
-    return this.tool(task, body, "reconcile_write", false, async () => ({ sourceToolCallId: source.callId,
+    const receipt = await this.tool(task, body, "reconcile_write", false, async () => ({ sourceToolCallId: source.callId,
       outcome: body.outcome, summary: body.summary, evidenceToolCallIds: body.evidenceToolCallIds }));
+    if (receipt.status === "succeeded") logRepairEvent("session-recovery", "session_recovery_tool", "write_reconciled", {
+      environment: this.deps.controlPlaneEnvironment, taskId: task.taskId, executionId: task.execution?.executionId,
+      toolCallId: source.callId, requestId: receipt.toolCallId, operation: source.operation, outcome: String(body.outcome) });
+    return receipt;
   }
   async conclusion(task: RecoveryStoredTask, body: Record<string, unknown>) {
     if (task.execution?.effectRecheck) fail(403, "离线补验只接受验效回报");

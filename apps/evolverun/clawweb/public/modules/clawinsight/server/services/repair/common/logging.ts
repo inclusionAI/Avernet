@@ -14,13 +14,18 @@ type RepairLogFields = {
   queueWaitMs?: number; creationMs?: number; transactionMs?: number; connectionWaitMs?: number;
   pool?: string; requestId?: string; botUsed?: number; poolUsed?: number; botLimit?: number; poolLimit?: number;
   count?: number; attempt?: number; elapsedMs?: number; retryAtMs?: number; stateVersion?: number;
+  policyVersion?: string; channel?: string; notificationKind?: string; outTrackId?: string; ownerRequestId?: string; actorId?: string;
+  deliveryKey?: string; dispatched?: boolean; effect?: string; delivery?: string; response?: string;
+  interventionStatus?: string; handoffReason?: string; automatic?: boolean; nextAtMs?: number; deadlineAtMs?: number; resumes?: number;
 };
 const allowed = new Set(["environment", "targetEnvironment", "eventId", "botId", "taskId", "executionId", "jobId",
   "stepId", "toolCallId", "phase", "status", "outcome", "operation", "reason", "errorCode", "count", "attempt",
   "elapsedMs", "retryAtMs", "stateVersion", "configuration", "source", "mistKey", "ownerId", "teamKey", "routeSource",
   "queueWaitMs", "creationMs", "transactionMs", "connectionWaitMs",
   "pool", "requestId", "botUsed", "poolUsed", "botLimit", "poolLimit",
-  "enabled", "ownerEnabled", "groupEnabled", "failureKind", "httpStatus", "upstreamCode", "transportCode"]);
+  "enabled", "ownerEnabled", "groupEnabled", "failureKind", "httpStatus", "upstreamCode", "transportCode",
+  "policyVersion", "channel", "notificationKind", "outTrackId", "ownerRequestId", "actorId", "deliveryKey", "dispatched",
+  "effect", "delivery", "response", "interventionStatus", "handoffReason", "automatic", "nextAtMs", "deadlineAtMs", "resumes"]);
 
 // Fixed log file; retention and rotation belong to the deployment's logrotate.
 const LOG_DIR = join(homedir(), "logs", "clawweb");
@@ -56,7 +61,7 @@ export function logRepairEvent(scope: "session-recovery" | "agent-execution-moni
     const line = `[${scope}] ` + JSON.stringify({ ...safe, job, event,
       environment: fields.environment ?? getCurrentEnv(), instance: hostname(), pid: process.pid, ts: now.toISOString() });
     if (scope === "session-recovery") {
-      const failed = fields.outcome === "failed" || fields.outcome === "remote_stop_failed" || /_failed$/i.test(event);
+      const failed = fields.outcome === "failed" || fields.outcome === "remote_stop_failed" || /(?:^|_)failed$/i.test(event);
       writeRecoveryLog(`${localTimestamp(now)} ${failed ? "ERROR" : "INFO"} ${line}`);
     } else console.info(line);
   } catch { /* Observability must never change task execution or settlement. */ }

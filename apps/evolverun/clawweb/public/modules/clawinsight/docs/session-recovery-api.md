@@ -463,6 +463,12 @@ Owner/Bot/任务标识；容量配置缺失或关闭时也记录。重复投递�
 
 有意义的过程事实包括创建确认、AIS 派发开始／回执及耗时、技术故障重试时间、持久化后的阶段／状态变化、写工具终态、读取失败或工具结果未知，以及后台核对／维护／通知失败的有界脱敏原因。既有任务过程日志不逐次记录正常读取成功、心跳和未获锁的维护轮询；HTTP 出站另按上述事件计数。获锁的维护每轮仅用既有格式输出 `scan_started` / `scan_completed` 摘要，`stateVersion` 为该轮获锁时的租约版本（不是任务版本），结束摘要带 `elapsedMs`，环境、实例、PID 和时间戳由现有日志器统一输出；不记录诊断正文、用户会话、完整请求／回执、票据或凭据。结果落库后立即异步回传，失败按 1、5、15 分钟退避，最多 4 次；不定时扫描，重启不恢复内存重试。回传日志记录任务、诊断事件、结果版本、次数、耗时和下次重试时间，区分 HTTP 拒绝（状态码及安全业务码）、超时、网络错误和无效回执；不输出原始响应、URL、凭据或异常内部信息。失败沿用原排障日志，不新增告警指标；成功和转交等业务比例由数据库统计。
 
+新增的过程日志不带告警 `count`：`session_recovery_diagnosis` 记录诊断落库及重复，`session_recovery_trigger/skipped` 记录资格策略版本和未创建原因；二者与任务 `created` 通过诊断事件 ID 关联。
+
+`session_recovery_notification` 区分 `owner_text`、`owner_card`、`group_webhook` 渠道及通知类型。`skipped` 明确策略暂停、普通转交、不具备配置、未干预或重复通知等原因；`sending` 表示发起请求，`request_succeeded` 的 `delivered` 只表示卡片接口确认投递、`updated` 只表示更新成功、`accepted` 只表示通知接口受理，不表示 Owner 已读或原任务已恢复。权限卡片 `owner_card_settled` 另外保留时间线对应的 sent／disabled／unconfirmed 状态，更新成功不补造此前未知的首次投递。日志只记录任务、Owner、卡片及待办标识，不输出消息、卡片参数、Webhook、回调正文或凭据。
+
+任务 `state_changed` 同时记录 effect、delivery、response、interventionStatus 和 handoffReason；completed 不等于 recovered。`session_recovery_message` 保留发送及未知结果分类，工具 `write_reconciled` 关联被核实的原调用和 applied／not_applied。`session_recovery_effect_resume` 区分人工／自动续接、次数、时间及自动收口原因。结果回传的 `callback_exhausted` 与 `callback_canceled(reason=shutdown)` 区分重试耗尽和停机取消。日志级别识别独立的 failed 与以 _failed 结尾的事件；已有失败 outcome 同样记录 ERROR。
+
 AIS 派发异常可能把完整响应正文放在异常消息中，因此派发日志只保留错误分类、执行关联和耗时；重试及最终技术失败日志不复制原因正文，具体已脱敏执行报告仍从原任务与 Step 查询。
 
 配置监控时使用多值多分组／分钟统计，关闭常用服务指标，将日志 `count` 求和为一个数值列 `failureCount`，按 1 分钟采集，以普通静态阈值 `failureCount >= 1` 告警，并完成订阅。生产与预发分别采集、分别告警；任务、执行和工具 ID 仅用于追查，不作为聚合维度。上线时需用实际部署日志调试时间戳解析和字段提取，不能仅凭本地测试认定监控采集已经生效。
