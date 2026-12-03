@@ -121,14 +121,17 @@ row in `sending`, `delivery_unknown`, or `cancel_requested` may exist per Todo
 (single-flight). The frontend supplies a stable `client_request_id` as its
 idempotency key; retries with that key return the existing row, while the Backend
 still generates the local `interaction_id` used as the Product protocol
-`request_id`. The POST request only persists the row as `sending` and returns it.
-The distributed interaction scheduler then queries the Collet runtime, persists
-`collet_rollout_id` plus `expected_revision`, and calls `interactive()`. The
-frontend polls the interaction page to recover the durable final result after a
-refresh or request timeout. Protocol timeouts become `delivery_unknown`, which
-keeps the send lock and is retried until the delivery deadline; stale revisions,
-explicit runtime failures, and expired delivery become `failed`. Only a protocol
-`SHUTDOWN` result projects the stop target and Todo as cancelled. Stop requests
+`request_id`. The POST request persists the row as `sending`, starts a one-shot background
+execution, and returns immediately. That task atomically claims the row, queries
+the Collet runtime, persists `collet_rollout_id` plus `expected_revision`, calls
+`interactive()` exactly once, and writes `succeeded` or `failed`. Different Todos
+can execute concurrently while the Todo row lock still enforces one Human
+interaction at a time per Todo. The frontend polls the interaction page to recover
+the durable final result after a refresh or request timeout. The distributed
+interaction scheduler is only a watchdog: it marks orphaned `sending` or legacy
+`delivery_unknown` rows as `failed` after the execution deadline and never calls
+or retries `interactive()`. Only a protocol `SHUTDOWN` result projects the stop
+target and Todo as cancelled. Stop requests
 use the deterministic ID `{interaction_id}:shutdown:v1`, so repeated cancel clicks
 are idempotent.
 Legacy Context Todos continue to use the original interaction event flow and never
@@ -138,14 +141,18 @@ write the Product interaction table; Product Todos never post
 A BotTeam revision may configure the Product-only gate failure action as
 `human_intervention` or `automated_replan`; this policy is not compiled into the
 Protocol stage. The state synchronizer treats Protocol `ACCEPTANCE_FAILED` as a
-runtime fact. For `automated_replan` it creates the deterministic local system
-interaction `gate_failure:{todo_id}:{stage_rollout_id}` and calls the existing
-Product `interactive()` seam. Only a resulting successor rollout counts as
-success. Missing feedback, stale runtime state, invalid planner decisions, or
-other automation failures fail closed to `pending_action` plus the existing Human
-notification. The interaction timeline renders the successful system interaction
-as one `待办助手` card that combines the gate feedback, adjusted plan, and exact
-successor rollout facts; it never presents the automation as a Human comment.
+runtime fact. For `automated_replan` it only creates (or reads) the deterministic
+local system interaction `gate_failure:{todo_id}:{stage_rollout_id}` and returns
+while that row is `sending`; it never waits for the Product call. The dedicated
+`TodoGateFailureScheduler` later claims queued `gate_failure` rows and calls the
+existing Product `interactive()` seam. Only a resulting successor rollout counts
+as success. Missing feedback, stale runtime state, invalid planner decisions, or
+other automation failures terminal-fail that deterministic row; the next state
+synchronization tick then falls closed to `pending_action` plus the existing
+Human notification. The interaction timeline renders the successful system
+interaction as one `待办助手` card that combines the gate feedback, adjusted plan,
+and exact successor rollout facts; it never presents the automation as a Human
+comment.
 
 `TodoProductStateSyncServiceProtocol` and `TodoProductStateSyncService` own the
 single-Todo synchronous reconciliation seam behind the target-sync API. It loads
@@ -174,6 +181,9 @@ Inbox publish result. Inbox failures do not roll back a persisted Todo fact. Pro
 runtime state is synchronized by the distributed `TodoProductStateSyncScheduler`: it
 scans active Product Todos, persists terminal runtime facts to the six Todo states
 with compare-and-set semantics, and then publishes the bounded notification facts.
+The configured batch size is only a repository page size: each tick pages through
+every active Product Todo with tick-local exclusions, so a larger active count
+cannot strand newer Todos behind the oldest page.
 Stable delivery keys make repeated Inbox notification retries idempotent. A failed
 Inbox write does not roll back the persisted Todo fact and the next synchronization
 tick retries the same delivery key.

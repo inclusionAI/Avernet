@@ -57,8 +57,19 @@ class TodoStateSyncConfig:
 
 
 @dataclass(frozen=True)
+class TodoGateFailureSchedulerConfig:
+    """Distributed backend loop that delivers automated gate replans."""
+
+    enabled: bool = True
+    interval: int = 2
+    interval_jitter: int = 1
+    batch_size: int = 20
+    lock_ttl: int = 420
+
+
+@dataclass(frozen=True)
 class TodoProductInteractionRetryConfig:
-    """Distributed backend loop that recovers ambiguous interactions."""
+    """Distributed backend watchdog that expires orphaned interactions."""
 
     enabled: bool = True
     interval: int = 2
@@ -73,5 +84,6 @@ __all__ = [
     "TodoAutoImportSchedulerConfig",
     "TodoProgressProjectionConfig",
     "TodoProductInteractionRetryConfig",
+    "TodoGateFailureSchedulerConfig",
     "TodoStateSyncConfig",
 ]

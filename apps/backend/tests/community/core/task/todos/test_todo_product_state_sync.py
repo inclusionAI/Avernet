@@ -33,6 +33,9 @@ from agentclaw.community.core.task.todos.bot_team_models import (
 )
 from agentclaw.community.core.task.todos.errors import TodoStateConflictError
 from agentclaw.community.core.task.todos.models import TodoRecord, TodoStatus
+from agentclaw.community.core.task.todos.product_interaction_models import (
+    TodoProductInteractionDeliveryState,
+)
 from agentclaw.community.core.task.todos.notification_models import (
     TodoNotificationEvent,
     TodoNotificationPublishResult,
@@ -108,9 +111,11 @@ class _Repository:
     ) -> tuple[TodoRecord, ...]:
         if limit < 1:
             raise ValidationError("batch_size must be positive")
-        assert excluded_todo_ids == ()
+        eligible = (self.todo,) if self.todo.status in statuses else ()
         self.listed_statuses = statuses
-        return (self.todo,) if self.todo.status in statuses else ()
+        return tuple(
+            todo for todo in eligible if todo.todo_id not in excluded_todo_ids
+        )[:limit]
 
     def transition_status(self, **kwargs: Any) -> TodoRecord:
         self.transitions.append(kwargs)
@@ -121,6 +126,25 @@ class _Repository:
 
     def get_todo(self, *, todo_id: str) -> TodoRecord:
         return self.todo
+
+
+class _PagedRepository:
+    def __init__(self, todos: tuple[TodoRecord, ...]) -> None:
+        self.todos = todos
+        self.list_calls: list[tuple[str, ...]] = []
+
+    def list_product_todos_by_statuses(
+        self,
+        *,
+        statuses: tuple[TodoStatus, ...],
+        limit: int,
+        excluded_todo_ids: tuple[str, ...] = (),
+    ) -> tuple[TodoRecord, ...]:
+        self.list_calls.append(excluded_todo_ids)
+        eligible = tuple(todo for todo in self.todos if todo.status in statuses)
+        return tuple(
+            todo for todo in eligible if todo.todo_id not in excluded_todo_ids
+        )[:limit]
 
 
 class _ProductProfiles:
@@ -198,13 +222,18 @@ class _BotTeams:
 
 
 class _Interactions:
-    def __init__(self, handled: bool = False) -> None:
-        self.handled = handled
+    def __init__(
+        self,
+        state: TodoProductInteractionDeliveryState = TodoProductInteractionDeliveryState.FAILED,
+    ) -> None:
+        self.state = state
         self.calls: list[dict[str, Any]] = []
 
-    async def handle_gate_failure(self, **kwargs: Any) -> bool:
+    async def submit_gate_failure(
+        self, **kwargs: Any
+    ) -> TodoProductInteractionDeliveryState:
         self.calls.append(kwargs)
-        return self.handled
+        return self.state
 
 
 class _Cache:
@@ -247,6 +276,37 @@ def _service(
         products,
         publisher,
     )
+
+
+@pytest.mark.asyncio
+async def test_state_sync_processes_all_active_product_todos_across_batches() -> None:
+    repository = _PagedRepository(
+        (
+            _todo(todo_id="todo_1", product_collet_id=22),
+            _todo(todo_id="todo_2", product_collet_id=23),
+        )
+    )
+    service, products, _notifications = _service(
+        repository,
+        _rollouts(_runtime_stage(StatusEnum.CREATE)),
+    )
+
+    summary, failures = await service.execute_once(now=NOW, batch_size=1)
+
+    assert failures == ()
+    assert summary == {
+        "inspected": 2,
+        "transitioned": 0,
+        "delivery_attempts": 0,
+        "delivery_succeeded": 0,
+        "delivery_skipped": 0,
+        "failed": 0,
+    }
+    assert repository.list_calls == [(), ("todo_1",), ("todo_1", "todo_2")]
+    assert products.calls == [
+        {"collet_id": 22, "all_rollout": True},
+        {"collet_id": 23, "all_rollout": True},
+    ]
 
 
 @pytest.mark.parametrize(
@@ -571,7 +631,7 @@ async def test_automated_gate_failure_replans_without_human_notification() -> No
         _runtime_stage(StatusEnum.ACCEPTANCE_FAILED),
         acceptances=[AcceptanceResult("tests pass", False, "tests failed")],
     )
-    interactions = _Interactions(handled=True)
+    interactions = _Interactions(TodoProductInteractionDeliveryState.SUCCEEDED)
     service, _products, notifications = _service(
         repository,
         _rollouts(stage),
@@ -583,6 +643,53 @@ async def test_automated_gate_failure_replans_without_human_notification() -> No
 
     assert failures == ()
     assert summary["delivery_attempts"] == 0
+    assert repository.transitions == []
+    assert notifications.events == []
+    assert interactions.calls == [
+        {
+            "todo_id": "todo_1",
+            "actor_id": "owner_1",
+            "stage_rollout_id": 1001,
+            "feedback": (
+                "stage_1门禁未通过，我收到了以下反馈：\n"
+                "- tests failed\n"
+                "请根据反馈调整执行方案并重新执行。"
+            ),
+        }
+    ]
+
+
+@pytest.mark.asyncio
+async def test_automated_gate_failure_defers_while_submission_is_delivered() -> None:
+    repository = _Repository(
+        _todo(
+            template_id="todo_tpl_1",
+            template_version_id="todo_tplv_1",
+        )
+    )
+    stage = replace(
+        _runtime_stage(StatusEnum.ACCEPTANCE_FAILED),
+        acceptances=[AcceptanceResult("tests pass", False, "tests failed")],
+    )
+    interactions = _Interactions(TodoProductInteractionDeliveryState.SENDING)
+    service, _products, notifications = _service(
+        repository,
+        _rollouts(stage),
+        bot_teams=_BotTeams(BotTeamGateFailureAction.AUTOMATED_REPLAN),
+        interactions=interactions,
+    )
+
+    summary, failures = await service.execute_once(now=NOW, batch_size=50)
+
+    assert failures == ()
+    assert summary == {
+        "inspected": 1,
+        "transitioned": 0,
+        "delivery_attempts": 0,
+        "delivery_succeeded": 0,
+        "delivery_skipped": 0,
+        "failed": 0,
+    }
     assert repository.transitions == []
     assert notifications.events == []
     assert interactions.calls == [
@@ -615,7 +722,7 @@ async def test_automated_gate_failure_falls_back_to_human_when_replan_fails() ->
         repository,
         _rollouts(stage),
         bot_teams=_BotTeams(BotTeamGateFailureAction.AUTOMATED_REPLAN),
-        interactions=_Interactions(handled=False),
+        interactions=_Interactions(TodoProductInteractionDeliveryState.FAILED),
     )
 
     summary, failures = await service.execute_once(now=NOW, batch_size=50)

@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 
 from injector import inject
-from sqlalchemy import asc, or_
+from sqlalchemy import and_, asc, or_
 
 from agentclaw.community.core.repository.protocols.task.todo_product_interactions import (
     TodoProductInteractionRepositoryProtocol,
@@ -55,8 +55,7 @@ class TodoProductInteractionRepository(TodoProductInteractionRepositoryProtocol)
     def _scope(cls, query):
         return query.filter(
             TodoProductInteractionModel.env == get_current_env(),
-            TodoProductInteractionModel.avernet_tenant
-            == get_current_avernet_tenant(),
+            TodoProductInteractionModel.avernet_tenant == get_current_avernet_tenant(),
         )
 
     @classmethod
@@ -94,9 +93,13 @@ class TodoProductInteractionRepository(TodoProductInteractionRepositoryProtocol)
     ) -> TodoProductInteraction:
         with self._transaction() as db:
             self._lock_ready_todo(db, todo_id)
-            existing = self._interaction_query(db, todo_id=todo_id).filter(
-                TodoProductInteractionModel.client_request_id == client_request_id
-            ).one_or_none()
+            existing = (
+                self._interaction_query(db, todo_id=todo_id)
+                .filter(
+                    TodoProductInteractionModel.client_request_id == client_request_id
+                )
+                .one_or_none()
+            )
             if existing is not None:
                 return existing.to_record()
             blocking = (
@@ -189,9 +192,13 @@ class TodoProductInteractionRepository(TodoProductInteractionRepositoryProtocol)
     ) -> TodoProductInteraction:
         with self._transaction() as db:
             self._lock_ready_todo(db, todo_id)
-            existing = self._interaction_query(db, todo_id=todo_id).filter(
-                TodoProductInteractionModel.interaction_id == stop_interaction_id
-            ).one_or_none()
+            existing = (
+                self._interaction_query(db, todo_id=todo_id)
+                .filter(
+                    TodoProductInteractionModel.interaction_id == stop_interaction_id
+                )
+                .one_or_none()
+            )
             if existing is not None:
                 return existing.to_record()
             target = self._require_interaction(
@@ -247,7 +254,9 @@ class TodoProductInteractionRepository(TodoProductInteractionRepositoryProtocol)
             )
             return tuple(row.to_record() for row in rows)
 
-    def list_all_interactions(self, *, todo_id: str) -> tuple[TodoProductInteraction, ...]:
+    def list_all_interactions(
+        self, *, todo_id: str
+    ) -> tuple[TodoProductInteraction, ...]:
         with self._db.orm_session() as db:
             rows = (
                 self._interaction_query(db, todo_id=todo_id)
@@ -259,11 +268,36 @@ class TodoProductInteractionRepository(TodoProductInteractionRepositoryProtocol)
             )
             return tuple(row.to_record() for row in rows)
 
-    def list_due_interactions(
-        self, *, now: datetime, limit: int
+    def list_gate_failure_interactions(
+        self, *, limit: int
     ) -> tuple[TodoProductInteraction, ...]:
         if limit <= 0:
-            raise ValueError("interaction delivery limit must be positive")
+            raise ValueError("gate failure delivery limit must be positive")
+        with self._db.orm_session() as db:
+            rows = (
+                self._scope(db.query(TodoProductInteractionModel))
+                .filter(
+                    TodoProductInteractionModel.interaction_kind
+                    == TodoProductInteractionKind.GATE_FAILURE.value,
+                    TodoProductInteractionModel.delivery_state
+                    == TodoProductInteractionDeliveryState.SENDING.value,
+                    TodoProductInteractionModel.attempt_count == 0,
+                )
+                .order_by(asc(TodoProductInteractionModel.id))
+                .limit(limit)
+                .all()
+            )
+            return tuple(row.to_record() for row in rows)
+
+    def list_stale_interactions(
+        self,
+        *,
+        now: datetime,
+        unclaimed_before: datetime,
+        limit: int,
+    ) -> tuple[TodoProductInteraction, ...]:
+        if limit <= 0:
+            raise ValueError("interaction watchdog limit must be positive")
         with self._db.orm_session() as db:
             rows = (
                 self._scope(db.query(TodoProductInteractionModel))
@@ -274,11 +308,15 @@ class TodoProductInteractionRepository(TodoProductInteractionRepositoryProtocol)
                         (
                             TodoProductInteractionDeliveryState.SENDING.value,
                             TodoProductInteractionDeliveryState.DELIVERY_UNKNOWN.value,
+                            TodoProductInteractionDeliveryState.CANCEL_REQUESTED.value,
                         )
                     ),
                     or_(
-                        TodoProductInteractionModel.next_retry_at.is_(None),
-                        TodoProductInteractionModel.next_retry_at <= now,
+                        TodoProductInteractionModel.delivery_deadline_at <= now,
+                        and_(
+                            TodoProductInteractionModel.delivery_deadline_at.is_(None),
+                            TodoProductInteractionModel.gmt_create <= unclaimed_before,
+                        ),
                     ),
                 )
                 .order_by(asc(TodoProductInteractionModel.id))
@@ -286,6 +324,28 @@ class TodoProductInteractionRepository(TodoProductInteractionRepositoryProtocol)
                 .all()
             )
             return tuple(row.to_record() for row in rows)
+
+    def claim_interaction_execution(
+        self,
+        *,
+        interaction_id: str,
+        now: datetime,
+        delivery_deadline_at: datetime,
+    ) -> TodoProductInteraction | None:
+        with self._transaction() as db:
+            row = self._require_scoped_by_id(db, interaction_id, lock=True)
+            if (
+                row.delivery_state != TodoProductInteractionDeliveryState.SENDING.value
+                or row.attempt_count != 0
+            ):
+                return None
+            row.attempt_count = 1
+            row.last_attempt_at = now
+            row.delivery_deadline_at = delivery_deadline_at
+            row.next_retry_at = None
+            row.failure_code = None
+            db.flush()
+            return row.to_record()
 
     def begin_delivery_attempt(
         self,
@@ -337,7 +397,9 @@ class TodoProductInteractionRepository(TodoProductInteractionRepositoryProtocol)
             db.flush()
             return row.to_record()
 
-    def get_blocking_interaction(self, *, todo_id: str) -> TodoProductInteraction | None:
+    def get_blocking_interaction(
+        self, *, todo_id: str
+    ) -> TodoProductInteraction | None:
         with self._db.orm_session() as db:
             row = (
                 self._interaction_query(db, todo_id=todo_id)
@@ -361,12 +423,16 @@ class TodoProductInteractionRepository(TodoProductInteractionRepositoryProtocol)
         expected_revision: int,
     ) -> TodoProductInteraction:
         with self._transaction() as db:
-            row = db.query(TodoProductInteractionModel).filter(
-                TodoProductInteractionModel.interaction_id == interaction_id,
-                TodoProductInteractionModel.env == get_current_env(),
-                TodoProductInteractionModel.avernet_tenant
-                == get_current_avernet_tenant(),
-            ).one_or_none()
+            row = (
+                db.query(TodoProductInteractionModel)
+                .filter(
+                    TodoProductInteractionModel.interaction_id == interaction_id,
+                    TodoProductInteractionModel.env == get_current_env(),
+                    TodoProductInteractionModel.avernet_tenant
+                    == get_current_avernet_tenant(),
+                )
+                .one_or_none()
+            )
             if row is None:
                 raise TodoNotFoundError("Product interaction not found")
             row.collet_rollout_id = collet_rollout_id
@@ -401,12 +467,16 @@ class TodoProductInteractionRepository(TodoProductInteractionRepositoryProtocol)
             TodoProductInteractionDeliveryState.CANCEL_REQUESTED,
         }
         with self._transaction() as db:
-            row = db.query(TodoProductInteractionModel).filter(
-                TodoProductInteractionModel.interaction_id == interaction_id,
-                TodoProductInteractionModel.env == get_current_env(),
-                TodoProductInteractionModel.avernet_tenant
-                == get_current_avernet_tenant(),
-            ).one_or_none()
+            row = (
+                db.query(TodoProductInteractionModel)
+                .filter(
+                    TodoProductInteractionModel.interaction_id == interaction_id,
+                    TodoProductInteractionModel.env == get_current_env(),
+                    TodoProductInteractionModel.avernet_tenant
+                    == get_current_avernet_tenant(),
+                )
+                .one_or_none()
+            )
             if row is None:
                 raise TodoNotFoundError("Product interaction not found")
             current = TodoProductInteractionDeliveryState(row.delivery_state)
@@ -456,12 +526,16 @@ class TodoProductInteractionRepository(TodoProductInteractionRepositoryProtocol)
         failure_code: str | None = None,
     ) -> TodoProductInteraction:
         with self._transaction() as db:
-            row = db.query(TodoProductInteractionModel).filter(
-                TodoProductInteractionModel.interaction_id == interaction_id,
-                TodoProductInteractionModel.env == get_current_env(),
-                TodoProductInteractionModel.avernet_tenant
-                == get_current_avernet_tenant(),
-            ).one_or_none()
+            row = (
+                db.query(TodoProductInteractionModel)
+                .filter(
+                    TodoProductInteractionModel.interaction_id == interaction_id,
+                    TodoProductInteractionModel.env == get_current_env(),
+                    TodoProductInteractionModel.avernet_tenant
+                    == get_current_avernet_tenant(),
+                )
+                .one_or_none()
+            )
             if row is None:
                 raise TodoNotFoundError("Product interaction not found")
             current = TodoProductInteractionDeliveryState(row.delivery_state)
@@ -526,8 +600,7 @@ class TodoProductInteractionRepository(TodoProductInteractionRepositoryProtocol)
         query = db.query(TodoProductInteractionModel).filter(
             TodoProductInteractionModel.interaction_id == interaction_id,
             TodoProductInteractionModel.env == get_current_env(),
-            TodoProductInteractionModel.avernet_tenant
-            == get_current_avernet_tenant(),
+            TodoProductInteractionModel.avernet_tenant == get_current_avernet_tenant(),
         )
         row = (query.with_for_update() if lock else query).one_or_none()
         if row is None:

@@ -1,4 +1,4 @@
-"""Distributed recovery for ambiguous Todo Product interactions."""
+"""Distributed watchdog for orphaned Todo Product interactions."""
 
 from __future__ import annotations
 
@@ -19,7 +19,7 @@ _LOCK_KEY = "todo:product-interaction-retry"
 
 
 class TodoProductInteractionScheduler(LifecycleBase):
-    """Retry due interactions while one process owns the backend lease."""
+    """Expire stale interactions while one process owns the backend lease."""
 
     def __init__(
         self,
@@ -38,12 +38,12 @@ class TodoProductInteractionScheduler(LifecycleBase):
         if self._started:
             return
         if not self._config.enabled:
-            self._logger.info("[todo][interaction-retry] scheduler disabled")
+            self._logger.info("[todo][interaction-watchdog] scheduler disabled")
             return
         self._started = True
         self._loop_task = asyncio.create_task(self._loop())
         self._logger.info(
-            "[todo][interaction-retry] scheduler started interval=%ss batch=%s",
+            "[todo][interaction-watchdog] scheduler started interval=%ss batch=%s",
             self._config.interval,
             self._config.batch_size,
         )
@@ -58,7 +58,7 @@ class TodoProductInteractionScheduler(LifecycleBase):
                 await loop_task
             except asyncio.CancelledError:
                 pass
-        self._logger.info("[todo][interaction-retry] scheduler stopped")
+        self._logger.info("[todo][interaction-watchdog] scheduler stopped")
 
     async def _loop(self) -> None:
         while self._started:
@@ -71,12 +71,12 @@ class TodoProductInteractionScheduler(LifecycleBase):
             try:
                 result = await self.run_once()
                 self._logger.info(
-                    "[todo][interaction-retry] tick result=%s",
+                    "[todo][interaction-watchdog] tick result=%s",
                     result,
                 )
             except Exception as exc:  # noqa: BLE001 - keep the lifecycle alive
                 self._logger.error(
-                    "[todo][interaction-retry] tick failed: %s",
+                    "[todo][interaction-watchdog] tick failed: %s",
                     exc,
                 )
 
@@ -89,7 +89,7 @@ class TodoProductInteractionScheduler(LifecycleBase):
         if token is None:
             return {"status": "lock_held"}
         try:
-            summary = await self._interactions.recover_due_interactions(
+            summary = await self._interactions.expire_stale_interactions(
                 now=datetime.now(timezone.utc),
                 batch_size=self._config.batch_size,
             )
@@ -101,7 +101,7 @@ class TodoProductInteractionScheduler(LifecycleBase):
             )
             if not released:
                 self._logger.warning(
-                    "[todo][interaction-retry] lease release failed or expired"
+                    "[todo][interaction-watchdog] lease release failed or expired"
                 )
         return {"status": "executed", **summary}
 

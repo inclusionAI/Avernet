@@ -6,7 +6,7 @@ from agentclaw.community.core.task.context_collab.g1_secure_govern.actor_context
     current_actor_context,
 )
 from agentclaw.community.core.task.context_collab.g1_secure_govern.profile_config import (
-    require_profile_config_admin,
+    require_profile_config_actor,
 )
 from agentclaw.community.core.task.context_collab.l4_context_primitives.product_values import (
     positive_id,
@@ -26,7 +26,7 @@ class ProductProfileConfigAdmin(ProductProfileConfigAdminProtocol):
 
     async def replace_config(self, profile_id: int, config: str) -> int:
         context = current_actor_context()
-        require_profile_config_admin(context)
+        require_profile_config_actor(context)
         positive_id(profile_id)
         try:
             # Validate the full document without rewriting its formatting or
