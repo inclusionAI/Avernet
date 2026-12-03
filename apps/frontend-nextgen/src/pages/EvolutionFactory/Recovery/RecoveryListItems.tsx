@@ -8,7 +8,7 @@ import { Hint } from '../shared';
 import { OriginalSessionLink, RecoveryBotCell } from './RecoveryBot';
 import { RecoveryConclusion } from './RecoveryConclusion';
 
-export const recoveryListWidths = ['w-[220px]', 'w-[160px]', 'w-[108px]', 'w-[88px]', 'w-[244px]', ''];
+export const recoveryListWidths = ['w-[220px]', 'w-[160px]', 'w-[148px]', 'w-[88px]', 'w-[244px]', ''];
 
 function StatusBadge({ item }: { item: RecoveryRecord }) {
   const { label, tone } = recoveryListStatus(item);

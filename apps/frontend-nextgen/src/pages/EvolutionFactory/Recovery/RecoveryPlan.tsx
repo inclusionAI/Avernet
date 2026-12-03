@@ -1,22 +1,12 @@
 import { Button } from '@/components/ui/Button';
-import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { Textarea } from '@/components/ui/Textarea';
+import { isOwnerHandoff } from '@/domain/recovery/presentation';
+import { readableReport } from '@/domain/recovery/report';
 import type { RecoveryPlan, RecoveryTask } from '@/domain/recovery/types';
 import { type ReactNode, useState } from 'react';
 import { MarkdownReport } from '../OutputPrimitives';
 import { Section } from '../shared';
-
-export function RecoveryDisclosure({ title, content }: { title: string; content?: string | null }) {
-  if (!content?.trim()) return null;
-  return (
-    <details className="mt-2">
-      <summary className="cursor-pointer text-[13px] text-muted-foreground hover:text-foreground">{title}</summary>
-      <div className="mt-2">
-        <MarkdownReport content={content} />
-      </div>
-    </details>
-  );
-}
+import { RecoveryCooperation, RecoveryDisclosure } from './RecoveryCooperation';
 
 function Note({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -55,17 +45,11 @@ export function RecoveryPlanView({
   return (
     <div className="space-y-3">
       {plan.owner_cooperation.length > 0 && (
-        <section className={panel} aria-label="方案中的用户配合">
-          <h3 className={panelTitle}>{awaiting ? '需要你确认或处理' : 'Bot Owner 配合事项'}</h3>
-          {plan.approvedAt && <p className="text-sm text-muted-foreground">方案已确认</p>}
-          <ol className="m-0 list-decimal space-y-3 pl-5">
-            {plan.owner_cooperation.map((item, index) => (
-              <li key={index}>
-                <MarkdownReport content={item.request} />
-                <RecoveryDisclosure title="查看配合原因" content={item.basis} />
-              </li>
-            ))}
-          </ol>
+        <RecoveryCooperation
+          title={awaiting ? '需要你确认或处理' : 'Bot Owner 配合事项'}
+          items={plan.owner_cooperation}
+          notice={plan.approvedAt ? <p className="text-sm text-muted-foreground">方案已确认</p> : undefined}
+        >
           {awaiting && (
             <label className="mt-3 flex items-start gap-2 text-sm">
               <input
@@ -76,7 +60,7 @@ export function RecoveryPlanView({
               上述配合条件已满足，可以按此方案执行
             </label>
           )}
-        </section>
+        </RecoveryCooperation>
       )}
       <div className="tc-recovery-plan-columns grid gap-3">
         <section className={panel} aria-label="计划执行的自愈操作">
@@ -218,22 +202,56 @@ export function RecoveryOwnerAction({
 }) {
   const request = task.ownerRequest;
   const [feedback, setFeedback] = useState('');
-  if (task.status !== 'waiting_owner' || request?.status !== 'pending') return null;
+  const handoff = !task.simulation && isOwnerHandoff(task);
+  if (!handoff && (task.status !== 'waiting_owner' || request?.status !== 'pending')) return null;
+  const recovered = task.judgment?.effect === 'recovered';
+  const ended = task.timeline.findLast(
+    (event) =>
+      event.kind === 'termination' && isOwnerHandoff({ completionReason: String(event.payload.completion_reason) }),
+  );
+  const report = handoff ? readableReport(task.judgment?.summary || ended?.summary || '') : '';
+  const brief = handoff ? readableReport(task.final_summary?.trim() || '') : '';
+  if (handoff) {
+    return (
+      <div id="owner-cooperation" tabIndex={-1} className="scroll-mt-6 outline-none">
+        <Section title={recovered ? 'Owner 优化建议' : 'Owner 处理指引'}>
+          <RecoveryCooperation
+            title={recovered ? 'Bot Owner 优化建议' : 'Bot Owner 配合事项'}
+            items={brief ? [{ request: brief, basis: '' }] : []}
+            notice={
+              <p className="text-sm text-muted-foreground">
+                {recovered
+                  ? '原任务已恢复，后续建议可按需处理，本次自愈已结束。'
+                  : '本次自愈已结束，剩余事项需你接手处理。'}
+              </p>
+            }
+          >
+            {!brief && (
+              <p className="m-0 text-sm text-muted-foreground">
+                {report ? '简短说明暂不可用，可展开查看详细内容。' : '简短说明暂不可用。'}
+              </p>
+            )}
+          </RecoveryCooperation>
+          <RecoveryDisclosure title="查看详细内容" content={report} />
+        </Section>
+      </div>
+    );
+  }
   return (
     <div id="owner-cooperation" tabIndex={-1} className="scroll-mt-6 outline-none">
       <Section title="需要你处理">
         <div className={`${panel} space-y-3`}>
-          {request.summary && (
+          {request?.summary && (
             <Note label="需要你配合的原因">
               <MarkdownReport content={request.summary} />
             </Note>
           )}
-          {request.instructions && (
+          {request?.instructions && (
             <Note label="怎么处理">
               <MarkdownReport content={request.instructions} />
             </Note>
           )}
-          {task.canOperate && !task.simulation && (
+          {request && task.canOperate && !task.simulation && (
             <>
               <details>
                 <summary className="cursor-pointer text-sm">补充处理说明（可选）</summary>
@@ -260,22 +278,5 @@ export function RecoveryOwnerAction({
         </div>
       </Section>
     </div>
-  );
-}
-
-export function StopRecovery({ busy, onConfirm, error }: { busy: boolean; onConfirm(): Promise<void>; error: string }) {
-  return (
-    <ConfirmDialog
-      title="停止本次自愈？"
-      description={error || '后续自愈处理将取消，已经完成的操作不会撤销。'}
-      disabled={busy}
-      confirmText="停止自愈"
-      confirmVariant="destructive"
-      onConfirm={onConfirm}
-    >
-      <Button type="button" variant="outline" size="sm">
-        停止自愈
-      </Button>
-    </ConfirmDialog>
   );
 }
