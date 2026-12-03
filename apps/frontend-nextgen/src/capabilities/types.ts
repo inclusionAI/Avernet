@@ -429,6 +429,8 @@ export interface CodingBotConversationHostProps {
   publishId?: string | number;
   /** 服务 Bot 发布元数据;必须与 publishId 成对出现。 */
   stage?: 'verify' | 'online';
+  /** Explicit service instance, shared with the host session-list range. */
+  deviceUuid?: string;
   /** Embedded 模式是唯一支持的宿主形态,由 Open 边界固定传入。 */
   mode: 'embed';
 }
