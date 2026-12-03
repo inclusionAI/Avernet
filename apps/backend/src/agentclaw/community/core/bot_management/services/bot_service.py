@@ -49,6 +49,8 @@ from agentclaw.community.core.desktop_bot.device_status_client import DeviceStat
 from agentclaw.community.core.desktop_bot.status_mapping import map_baas_to_display
 from agentclaw.community.core.bot_management.services.accs_registry_service import (
     AccsBotRegistryService,
+    AccsRegistryError,
+    RETRY_AFTER_ENSURE,
 )
 
 if TYPE_CHECKING:
@@ -4532,7 +4534,7 @@ class BotService(BotServiceProtocol):
                     log_context, bot_id,
                 )
                 return
-            accs_registry.join(
+            join_kwargs = dict(
                 to_ref=f"agent:{architect_bot_id}",
                 members=[{"principalRef": f"agent:{bot_id}"}],
                 idempotency_key=AccsBotRegistryService.build_idempotency_key(
@@ -4540,6 +4542,18 @@ class BotService(BotServiceProtocol):
                 ),
                 revision=revision,
             )
+            try:
+                accs_registry.join(**join_kwargs)
+            except AccsRegistryError as e:
+                if e.action != RETRY_AFTER_ENSURE:
+                    raise
+                # 目标队尚未建（工作台把架构身份延迟到 updateBotExt 写入，
+                # 架构 Bot 创建回调看不到标记 → 身份确认前的应用 Bot 会先
+                # 撞这里）：按架构师行兜底建队后**原 key/revision** 重试一次。
+                self._ensure_architect_team_by_id_to_accs(
+                    accs_registry, architect_bot_id=architect_bot_id,
+                )
+                accs_registry.join(**join_kwargs)
             logger.info(
                 "[bot_service._sync_bot_to_accs_registry] %s bot %s joined accs "
                 "team of architect %s",
@@ -4553,6 +4567,31 @@ class BotService(BotServiceProtocol):
                 "error_type=%s error=%s",
                 fact, bot_id, log_context, owner_id, type(e).__name__, e,
             )
+
+    def _ensure_architect_team_by_id_to_accs(
+        self,
+        accs_registry: "AccsBotRegistryService",
+        *,
+        architect_bot_id: str,
+    ) -> None:
+        """按架构师 Bot 行兜底建队（幂等；与主建队路径同形）。
+
+        只在 join/move 撞 ``TARGET_TEAM_MISSING`` 时调用：accs 对已存在的
+        队原样返回 teamId、不补装初始成员，重复调用无害。revision 取架构
+        师行时间——行读不到/时间不可解析则抛给外层挂载点吞成欠账。
+        """
+        architect = self._repository.get_by_id(architect_bot_id) or {}
+        revision = AccsBotRegistryService.revision_from_timestamp(
+            architect.get("gmt_modified")
+        )
+        accs_registry.ensure_team(
+            coordinator_ref=f"agent:{architect_bot_id}",
+            member_refs=[f"human:{architect.get('owner_id') or ''}"],
+            idempotency_key=AccsBotRegistryService.build_idempotency_key(
+                "ensure", architect_bot_id, revision
+            ),
+            revision=revision,
+        )
 
     def _sync_bot_delete_to_accs(self, bot_id: str, user_id: str) -> None:
         """软删成立后向 accs 发权威注销（v2 ``retire_principal``）：清除该
@@ -6741,6 +6780,20 @@ class BotService(BotServiceProtocol):
         ext.update(ext_update)
         self._repository.update_by_owner(bot_id, user_id, {"ext": ext})
         logger.info(f"[bot_service.update_bot_ext] Updated ext for bot {bot_id}: {ext_update}")
+        if isinstance(ext, dict) and ext.get("is_domain_bot") is True:
+            # 工作台把架构身份延迟到创建后的 updateBotExt 写入——创建回调
+            # 看不到标记，**架构身份确认（本方法落库成功）即是建队时点**。
+            # ensure 幂等：重复的 ext 更新重放同型请求，accs 原样返回 teamId、
+            # 不重装成员、不多建队；应用 Bot 的 join 另有 TARGET_TEAM_MISSING
+            # 兜底，两边夹住次序窗口。
+            self._sync_bot_to_accs_registry(
+                bot_id=bot_id,
+                owner_id=user_id,
+                ext=ext,
+                template_config=None,
+                log_context="update_bot_ext.architect_identity",
+                fact_modified=(self.get_bot(bot_id, user_id) or {}).get("gmt_modified"),
+            )
 
     def _require_workspace_hosting(self) -> "WorkspaceHostingService":
         """Return the workspace-hosting service, or raise if not configured.

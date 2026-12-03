@@ -150,10 +150,12 @@ class ArchitectRebindService:
 
         应用 Bot 随队携带 ``related_bots`` 里已落地的质检子（明传
         ``role:"quality"``）——父切走后质检子留在旧队会失去任务派发上下文。
-        幂等键按组内成员集摘要派生；revision 取 ``max(bot 行, 模板行)`` 的
+        幂等键按「排序成员集 + from→to 路由」摘要派生——同组换到不同目标
+        绝不撞同 key 异内容；revision 取 ``max(bot 行, 模板行)`` 的
         ``gmt_modified`` 毫秒（同一 DB 时钟，跨表可比；模板行刚被本次改写
         打到当前时刻 ⇒ 必然大于该 Bot 一切历史事实的 revision，重试时两行
-        不变 ⇒ 同 key 同 revision 可重算）。
+        不变 ⇒ 同 key 同 revision 可重算）。本地提交后先复查 Bot 存活
+        （见方法体交删竞态屏障），已删则跳过——注销必然胜出。
 
         409 ``TARGET_TEAM_MISSING``（目标队尚未建）→ 先 ``teams:ensure``
         目标架构师队，再**原 key/revision** 重试一次；``SOURCE_TEAM_MISSING``
@@ -164,6 +166,18 @@ class ArchitectRebindService:
         """
         accs_registry = getattr(self, "_accs_registry", None)
         if accs_registry is None or not accs_registry.is_configured:
+            return False
+        # 交删竞态屏障：本地模板改写提交后复查 Bot 存活。若此刻已被软删：
+        # 跳过移动——其 retire revision（软删时刻）晚于本次 move 的一切版本，
+        # 注销必然胜出；不跳过则 move 可能以更大 revision 先达，retire 被
+        # 判 STALE_CHANGE，留下已删 Bot 的成员关系。删除发生在复检之后的
+        # 排序天然安全：其 revision 更大、且 accs 注销屏障拦住迟到写。
+        if not self._repository.get_by_id(coding_bot_id):
+            logger.info(
+                "[architect_rebind_service._sync_rebind_to_accs] bot %s deleted "
+                "after local rebind commit, skip accs move (retire wins)",
+                coding_bot_id,
+            )
             return False
         try:
             child_bot_ids = [
@@ -186,7 +200,10 @@ class ArchitectRebindService:
             )
             idempotency_key = AccsBotRegistryService.build_idempotency_key(
                 "move",
-                AccsBotRegistryService.build_group_fact_key(member_ids),
+                AccsBotRegistryService.build_group_fact_key(
+                    member_ids,
+                    route=f"{previous_architect_bot_id or ''}->{target_architect_bot_id}",
+                ),
                 revision,
             )
             try:

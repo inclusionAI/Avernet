@@ -295,6 +295,16 @@ def test_build_group_fact_key_is_order_insensitive():
     )
 
 
+def test_group_fact_key_includes_route_to_avoid_same_key_different_body():
+    # 同组连续换绑到不同目标（DB 秒级时间戳使 revision 相同）不得撞同 key
+    # 异内容——from→to 路由参与键；同一事实重试（同成员同路由）同键。
+    members = ["app-1", "qc-1"]
+    to_a = AccsBotRegistryService.build_group_fact_key(members, "old->a")
+    to_b = AccsBotRegistryService.build_group_fact_key(members, "old->b")
+    assert to_a != to_b
+    assert to_b == AccsBotRegistryService.build_group_fact_key(members, "old->b")
+
+
 def test_revision_from_timestamp_parses_rows_and_refuses_unparseable():
     rev_dt = AccsBotRegistryService.revision_from_timestamp(
         datetime(2026, 12, 1, tzinfo=timezone.utc)
@@ -441,3 +451,68 @@ def test_reentry_mount_resolves_architect_from_persisted_template():
     )
     accs.join.assert_called_once()
     assert accs.join.call_args.kwargs["to_ref"] == "agent:arch-1"
+
+
+def test_create_mount_joins_after_ensure_fallback_on_missing_target_team():
+    # 工作台的创建回调看不到延迟写入的 is_domain_bot —— 首个应用 Bot 的
+    # join 撞 TARGET_TEAM_MISSING 时按架构师行兜底建队并原键重试一次。
+    accs = MagicMock()
+    accs.is_configured = True
+    accs.join.side_effect = [
+        AccsRegistryError("join", 409, '{"code":"TARGET_TEAM_MISSING"}'),
+        True,
+    ]
+    svc = _bot_service(accs)
+    svc._repository.get_by_id.return_value = {
+        "bot_id": "arch-1", "owner_id": "u002", "gmt_modified": DELETED_GMT,
+    }
+    svc._sync_bot_to_accs_registry(
+        bot_id="app-1", owner_id="u1", ext={},
+        template_config={"architect_bot_id": "arch-1"}, log_context="create_bot",
+        fact_modified="2026-12-01T00:00:00Z",
+    )
+    ensure_kwargs = accs.ensure_team.call_args.kwargs
+    assert ensure_kwargs["coordinator_ref"] == "agent:arch-1"
+    assert ensure_kwargs["member_refs"] == ["human:u002"]
+    first, second = accs.join.call_args_list
+    assert first.kwargs == second.kwargs
+
+
+# ── update_bot_ext：架构身份确认即建队（工作台延迟打标的开通时点）────────
+def _architect_identity_service(accs: MagicMock) -> BotService:
+    svc = BotService.__new__(BotService)
+    svc._accs_registry = accs
+    svc._template_service = MagicMock()
+    svc._repository = MagicMock()
+    svc.get_bot = MagicMock(
+        return_value={
+            "bot_id": "arch-1",
+            "owner_id": "u1",
+            "ext": {},
+            "gmt_modified": DELETED_GMT,
+        }
+    )
+    return svc
+
+
+def test_update_bot_ext_ensures_team_when_architect_identity_confirmed():
+    accs = MagicMock()
+    svc = _architect_identity_service(accs)
+    svc.update_bot_ext("arch-1", "u1", {"is_domain_bot": True})
+    accs.ensure_team.assert_called_once_with(
+        coordinator_ref="agent:arch-1",
+        member_refs=["human:u1"],
+        idempotency_key=AccsBotRegistryService.build_idempotency_key(
+            "ensure", "arch-1",
+            AccsBotRegistryService.revision_from_timestamp(DELETED_GMT),
+        ),
+        revision=AccsBotRegistryService.revision_from_timestamp(DELETED_GMT),
+    )
+
+
+def test_update_bot_ext_for_plain_bot_leaves_accs_untouched():
+    accs = MagicMock()
+    svc = _architect_identity_service(accs)
+    svc.update_bot_ext("app-1", "u1", {"some_key": "value"})
+    accs.ensure_team.assert_not_called()
+    accs.join.assert_not_called()

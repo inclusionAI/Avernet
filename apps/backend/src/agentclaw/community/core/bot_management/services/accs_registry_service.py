@@ -143,12 +143,16 @@ class AccsBotRegistryService:
         return key
 
     @classmethod
-    def build_group_fact_key(cls, bot_ids: Sequence[str]) -> str:
-        """组操作（换绑）的事实键：排序后成员集的短摘要 —— 组内容决定键。
+    def build_group_fact_key(cls, bot_ids: Sequence[str], route: str = "") -> str:
+        """组操作（换绑）的事实键：排序成员集 + 移动路由的短摘要。
 
-        用法：``build_idempotency_key("move", build_group_fact_key(ids), rev)``。
+        路由（``"agent:old->agent:new"``）必须参与键：同一组连续两次换绑到
+        不同目标、若 DB 时间戳秒级精度使 revision 相同，成员集摘要会撞出
+        **同 key 异内容**，accs 将以 IDEMPOTENCY_CONFLICT 拒收。用法：
+        ``build_idempotency_key("move", build_group_fact_key(ids, route), rev)``。
         """
-        return hashlib.sha256("|".join(sorted(bot_ids)).encode()).hexdigest()[:16]
+        digest_input = "|".join(sorted(bot_ids)) + (f"#{route}" if route else "")
+        return hashlib.sha256(digest_input.encode()).hexdigest()[:16]
 
     @classmethod
     def revision_from_timestamp(cls, value: Any) -> int:
