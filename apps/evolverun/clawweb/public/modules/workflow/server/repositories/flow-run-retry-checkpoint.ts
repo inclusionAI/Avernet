@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
 import type { IDatabase } from '@avernet/clawweb-shared/server/db';
+import { hasResultSaveFailure } from './result-save-failure-marker.js';
 import { hasAuditedRetryOwner } from './legacy-retry-write-fence.js';
 import { exactRecoveryColumn, findRecoveryRetryReceipt, hasFencedRetryGeneration, insertRecoveryRetryReceipt,
   type RecoveryRetryAdmission } from './run-recovery-retry-admission.js';
@@ -88,6 +89,7 @@ export async function updateRetryCheckpoint(tx: IDatabase, flowId: string, row: 
     throw new RetryCheckpointInvalid('state_json checkpoint workflow identity does not match the run');
   }
   if (['cancelled', 'canceled'].includes(row.status.trim().toLowerCase()) || (row.retry_epoch ?? 0) !== nextEpoch - 1) return false;
+  if (await hasResultSaveFailure(tx, flowId)) return false;
   if (recovery && (row.status !== 'failed' || row.completed_at == null || row.completed_at <= 0)) return false;
   let checkpoint: { stateJson: string; paramsJson: string | null };
   try { checkpoint = prepareCheckpoint(row, next, stateJson, nextEpoch - 1); }
@@ -121,7 +123,7 @@ export async function resumeWithoutCheckpoint(db: IDatabase, flowId: string, nex
     const [row] = await tx.query<{ flow_id: string; status: string; retry_epoch: number | null }>(`SELECT flow_id, status, retry_epoch
       FROM flow_runs WHERE flow_id = ?${tx.dialect.driver === 'mysql2' ? ' FOR UPDATE' : ''}`, [flowId]);
     if (!row) return 'not_found';
-    if (await hasAuditedRetryOwner(tx, row.flow_id)) return 'conflict';
+    if (await hasResultSaveFailure(tx, row.flow_id) || await hasAuditedRetryOwner(tx, row.flow_id)) return 'conflict';
     // Replay may not borrow a generation already admitted by batch recovery. Use the stored ID.
     if (row.status === 'running' && row.retry_epoch === nextEpoch) {
       return await hasFencedRetryGeneration(tx, row.flow_id, nextEpoch) ? 'conflict' : 'resumed';
@@ -147,7 +149,7 @@ export async function resumeWithCheckpoint(
     }
     if (['cancelled', 'canceled'].includes(row.status.trim().toLowerCase())
       || ['_fanoutIdentity', '_fanoutRevision'].some(key => Object.hasOwn(next, key))) return 'conflict';
-    if (await hasAuditedRetryOwner(tx, flowId)) return 'conflict';
+    if (await hasResultSaveFailure(tx, flowId) || await hasAuditedRetryOwner(tx, flowId)) return 'conflict';
     const identity = { flowId, workflowId: row.workflow_id };
     // A replay never rewrites a checkpoint already in progress.
     if (row.status === 'running' && row.retry_epoch === nextEpoch && row.completed_at === null) {

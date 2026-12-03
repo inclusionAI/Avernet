@@ -1,3 +1,4 @@
+import { readResultSaveFailure } from '../repositories/result-save-failure-marker.js';
 import type { FlowRunRepository, FlowRunRow, RunOriginScope } from "../repositories/flow-run-repository.js";
 import type { NodeExecutionRepository } from "../repositories/node-execution-repository.js";
 import type { FacadeBindingRepository } from "../repositories/facade-binding-repository.js";
@@ -116,6 +117,7 @@ export function createRunRecoveryActions(deps: RunRecoveryDependencies): RunReco
       if (expectedScope && (run.workflow_id !== expectedScope.workflowId || run.origin_bot_id !== expectedScope.originBotId)) {
         throw new RunRecoveryError("forbidden");
       }
+      if (readResultSaveFailure(run.result_json)) throw new RunRecoveryError("not_eligible");
       const provenance = readRecoveryProvenance(run);
       const botId = requireOriginalBot(run, provenance);
       const { lifecycleStage, snapshots } = provenance;

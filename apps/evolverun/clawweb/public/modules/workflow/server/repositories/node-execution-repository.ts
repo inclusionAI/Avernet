@@ -1,4 +1,8 @@
 import { reconcileTerminalNodes } from './node-reconcile.js';
+import { blockNodeResultSave, hasNoNodeCompletion, resultSaveInteger, RESULT_SAVE_BLOCK_REASON, type ResultSaveBlockInput, type ResultSaveBlockOutcome } from './node-result-save-block.js';
+import { failNodeResultSave, type ResultSaveFailedInput } from './node-result-save-failed.js';
+import { registerNodeResultSaveDispatch, type ResultSaveDispatchInput } from './node-result-save-dispatch.js';
+import { isPreparedOrBlocked, isResultSaveProtected, matchingResultSaveEpoch, protectedCompletionCas, readLegacyResultSaveTargets } from './node-result-save-legacy-fence.js';
 import { hasAuditedRetryOwner, legacyFlowScope, withLegacyFlowWrite } from './legacy-retry-write-fence.js';
 /**
  * NodeExecutionRepository — reads and writes node_executions table via raw SQL.
@@ -90,7 +94,7 @@ export type FindNodeExecutionsOptions = {
 };
 
 export class LegacyNodeWriteConflict extends Error {
-  constructor() { super('Run is managed by audited retry; legacy node writes are not allowed'); }
+  constructor(message = 'Run is managed by audited retry or protected by an unconfirmed result-save failure; legacy node writes are not allowed') { super(message); }
 }
 
 async function writeLegacyNode<T>(db: IDatabase, flowId: string, write: (tx: IDatabase, parentFlowId: string | undefined) => Promise<T>): Promise<T> {
@@ -201,11 +205,35 @@ export class NodeExecutionRepository {
     }
   }
 
+  blockResultSave(input: ResultSaveBlockInput): Promise<ResultSaveBlockOutcome> {
+    return blockNodeResultSave(this.db, input);
+  }
+
+  registerResultSaveDispatch(input: ResultSaveDispatchInput): Promise<ResultSaveBlockOutcome> {
+    return registerNodeResultSaveDispatch(this.db, input);
+  }
+
+  failResultSave(input: ResultSaveFailedInput): Promise<ResultSaveBlockOutcome> {
+    return failNodeResultSave(this.db, input);
+  }
+
   // ── Write methods (best-effort: catch errors, log, return false/-1) ──
 
   async insert(exec: NodeExecutionInsert): Promise<number> {
     try {
-      return await writeLegacyNode(this.db, exec.flowId, async tx => {
+      return await writeLegacyNode(this.db, exec.flowId, async (tx, parentFlowId) => {
+        const scope = legacyFlowScope(tx, exec.flowId, parentFlowId);
+        const targets = await readLegacyResultSaveTargets(tx, `${scope.sql} AND node_id = ? AND attempt = ?`,
+          [...scope.params, exec.nodeId, exec.attempt]);
+        if (targets.some(isPreparedOrBlocked) || (exec.status !== 'running' && targets.some(isResultSaveProtected))) {
+          const [row] = targets;
+          const id = resultSaveInteger(row.id);
+          if (targets.length === 1 && Number.isSafeInteger(id) && id > 0 && row.flow_id === exec.flowId && row.node_id === exec.nodeId
+            && row.workflow_id === exec.workflowId && row.status === 'running' && hasNoNodeCompletion(row.completed_at)
+            && exec.status === 'running' && hasNoNodeCompletion(exec.completedAt ?? null)
+            && matchingResultSaveEpoch(row, exec.systemContextJson) !== undefined) return id;
+          throw new LegacyNodeWriteConflict('An existing result-save dispatch protects this attempt');
+        }
         const now = tx.dialect.now();
         const result = await tx.exec(
           `INSERT INTO node_executions (flow_id, workflow_id, node_id, executor_type, status, attempt, input_json, output_json, error_text, duration_ms, token_usage_json, node_title, progress_message, session_key, session_id, embedded_session_key, system_context_json, resolved_prompt, version, started_at, completed_at, gmt_create, gmt_modified)
@@ -257,8 +285,15 @@ export class NodeExecutionRepository {
           ? completion.embeddedSessionKey.substring(0, 512)
           : undefined;
         const exactFlow = tx.dialect.driver === 'mysql2' ? 'BINARY flow_id = BINARY ?' : 'flow_id COLLATE BINARY = ?';
+        const [row] = await readLegacyResultSaveTargets(tx, `id = ? AND ${exactFlow}`, [id, target.flow_id]);
+        if (!row) return false;
+        const protectedRow = isResultSaveProtected(row);
+        const guarded = protectedRow ? await protectedCompletionCas(tx, row, completion) : undefined;
+        const cas = guarded?.cas;
+        if (protectedRow && !cas) return false;
         const result = await tx.exec(
-          `UPDATE node_executions SET status = ?, output_json = ?, error_text = ?, duration_ms = ?, token_usage_json = ?, embedded_session_key = COALESCE(?, embedded_session_key), system_context_json = COALESCE(?, system_context_json), resolved_prompt = COALESCE(?, resolved_prompt), completed_at = ?, gmt_modified = ? WHERE id = ? AND ${exactFlow}`,
+          `UPDATE node_executions SET status = ?, output_json = ?, error_text = ?, duration_ms = ?, token_usage_json = ?, embedded_session_key = COALESCE(?, embedded_session_key), system_context_json = COALESCE(?, system_context_json), resolved_prompt = COALESCE(?, resolved_prompt), completed_at = ?, gmt_modified = ?${cas ? ', version = version + 1' : ''} WHERE id = ? AND ${exactFlow}
+            AND (status <> 'blocked' OR COALESCE(error_text, '') <> ?)${cas ? ' AND version = ?' : ''}`,
           [
             completion.status,
             completion.outputJson ?? null,
@@ -266,12 +301,14 @@ export class NodeExecutionRepository {
             completion.durationMs ?? null,
             completion.tokenUsageJson ?? null,
             embeddedKey ?? null,
-            completion.systemContextJson ?? null,
+            guarded?.contextJson ?? completion.systemContextJson ?? null,
             completion.resolvedPrompt ?? null,
             completion.completedAt,
             now,
             id,
             target.flow_id,
+            RESULT_SAVE_BLOCK_REASON,
+            ...(cas ? [cas[1]] : []),
           ],
         );
         return result.affectedRows > 0;
@@ -297,6 +334,18 @@ export class NodeExecutionRepository {
           ? completion.embeddedSessionKey.substring(0, 512)
           : undefined; // undefined → use COALESCE in SQL
 
+        // Fence only an already protected attempt. Keep the historical update for unmarked rows.
+        const targets = await readLegacyResultSaveTargets(tx, `${scope.sql} AND node_id = ? AND attempt = ?`,
+          [...scope.params, nodeId, attempt]);
+        let guarded: Awaited<ReturnType<typeof protectedCompletionCas>>;
+        if (targets.some(isResultSaveProtected)) {
+          const [row] = targets;
+          if (targets.length !== 1 || row.flow_id !== flowId || row.node_id !== nodeId) return false;
+          guarded = await protectedCompletionCas(tx, row, completion);
+          if (!guarded) return false;
+        }
+        const cas = guarded?.cas;
+
         // Build WHERE clause dynamically — add version check when expectedVersion is provided
         const whereClause = completion.expectedVersion !== undefined
           ? `WHERE ${scope.sql} AND node_id = ? AND attempt = ? AND status = 'running' AND version = ?`
@@ -309,7 +358,7 @@ export class NodeExecutionRepository {
           completion.durationMs ?? null,
           completion.tokenUsageJson ?? null,
           embeddedKey ?? null,
-          completion.systemContextJson ?? null,
+          guarded?.contextJson ?? completion.systemContextJson ?? null,
           completion.resolvedPrompt ?? null,
           completion.completedAt,
           now,
@@ -323,8 +372,9 @@ export class NodeExecutionRepository {
           params.push(completion.expectedVersion);
         }
 
+        if (cas) params.push(...cas);
         const result = await tx.exec(
-          `UPDATE node_executions SET status = ?, output_json = ?, error_text = ?, duration_ms = ?, token_usage_json = ?, embedded_session_key = COALESCE(?, embedded_session_key), system_context_json = COALESCE(?, system_context_json), resolved_prompt = COALESCE(?, resolved_prompt), completed_at = ?, version = version + 1, gmt_modified = ? ${whereClause}`,
+          `UPDATE node_executions SET status = ?, output_json = ?, error_text = ?, duration_ms = ?, token_usage_json = ?, embedded_session_key = COALESCE(?, embedded_session_key), system_context_json = COALESCE(?, system_context_json), resolved_prompt = COALESCE(?, resolved_prompt), completed_at = ?, version = version + 1, gmt_modified = ? ${whereClause}${cas ? ' AND id = ? AND version = ?' : ''}`,
           params,
         );
         return result.affectedRows > 0;

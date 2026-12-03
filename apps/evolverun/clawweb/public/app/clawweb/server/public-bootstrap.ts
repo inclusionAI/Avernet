@@ -11,6 +11,7 @@ import { createInsightRuntime, createInsightManagementRuntime, createInsightRout
 import { createApprovalRouter } from "@avernet/workflow/server/routes/approval";
 import { createApprovalWorkbenchRouter } from "@avernet/workflow/server/routes/approval-workbench";
 import { createApprovalWorkbenchStore } from "@avernet/workflow/server/repositories/approval-workbench-store";
+import { createNodeResultSaveBlockHandler, createNodeResultSaveDispatchHandler, createNodeResultSaveFailedHandler, NODE_RESULT_SAVE_BLOCK_PATH, NODE_RESULT_SAVE_DISPATCH_PATH, NODE_RESULT_SAVE_FAILED_PATH } from "@avernet/workflow/server/routes/internal/node-result-save-block";
 import { createInternalRunsRouter } from "@avernet/workflow/server/routes/internal/runs";
 import { createInternalBotWorkflowPermissionsRouter } from "@avernet/workflow/server/routes/internal/bot-workflow-permissions";
 import { createInternalApprovalCardsRouter } from "@avernet/workflow/server/routes/internal/approval-cards";
@@ -73,6 +74,7 @@ import { AistudioService, resolveAistudioConfig } from "@avernet/clawinsight/ser
 import { createRepairAisExecution, resolveRepairAisConfiguration } from "./repair-ais-execution.js";
 import { createWorkflowAiDraftRuntime } from "./workflow-ai-draft-runtime.js";
 import { createWorkflowAiDraftBaasExecution } from "./workflow-ai-draft-baas-execution.js";
+import { createRequiredInternalEngineSignature } from "@avernet/clawweb-shared/server/middleware/internal-engine-signature";
 import { createInternalEngineAuth } from "./internal-engine-auth.js";
 import { createAuditedRetryCanary, type AuditedRetryCanary } from "@avernet/workflow/server/routes/internal/audited-retry-canary";
 import { createAutoHealTriggerRun } from "./auto-heal-trigger-run.js";
@@ -318,6 +320,11 @@ export function createClawWebBootstrap(options: { sessionRecovery?: SessionRecov
       const auditedRetry = await createAuditedRetryCanary(db, options.auditedRetryCanary, ordinaryPublicKeyB64);
       const runsRouter = createInternalRunsRouter(flowRunRepo, nodeExecRepo, resolveFlowControlConfig(), {}, undefined,
         auditedRetry?.delivery, auditedRetry?.audit, auditedRetry?.nodes, auditedRetry?.closeout);
+      // Expose only the fenced result-save operations, not the legacy node writers.
+      const requireSignature = createRequiredInternalEngineSignature(ordinaryPublicKeyB64);
+      app.put(`/api/internal/node-executions${NODE_RESULT_SAVE_BLOCK_PATH}`, requireSignature, createNodeResultSaveBlockHandler(nodeExecRepo));
+      app.put(`/api/internal/node-executions${NODE_RESULT_SAVE_DISPATCH_PATH}`, requireSignature, createNodeResultSaveDispatchHandler(nodeExecRepo));
+      app.put(`/api/internal/node-executions${NODE_RESULT_SAVE_FAILED_PATH}`, requireSignature, createNodeResultSaveFailedHandler(nodeExecRepo));
       app.use('/api/internal/runs', engineAuth, ...(auditedRetry ? [auditedRetry.capabilities] : []), runsRouter);
       app.use("/api/internal/bot-workflow-permissions", engineAuth, createInternalBotWorkflowPermissionsRouter(botPermRepo));
       const facadeRepo = new FacadeBindingRepository(db);

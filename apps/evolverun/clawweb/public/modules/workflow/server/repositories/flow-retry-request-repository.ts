@@ -9,6 +9,7 @@
  * claimable again, so an engine dying mid-execution cannot wedge a request.
  */
 import type { IDatabase } from "@avernet/clawweb-shared/server/db";
+import { hasResultSaveFailure } from "./result-save-failure-marker.js";
 
 export type RetryExecutionOptions = { useCurrentDef?: boolean; debug?: boolean; inputOverrides?: Record<string, string> };
 
@@ -46,8 +47,8 @@ export class RetryRequestCancelledError extends Error {
 }
 
 export class RetryRequestManagedElsewhereError extends Error {
-  constructor() {
-    super('An audited retry is already open for this run');
+  constructor(message = 'An audited retry is already open for this run') {
+    super(message);
     this.name = 'RetryRequestManagedElsewhereError';
   }
 }
@@ -74,6 +75,7 @@ export class FlowRetryRequestRepository {
           if (cancelled.length) throw new RetryRequestCancelledError(input.flowId);
         };
         await rejectCancelled();
+        if (await hasResultSaveFailure(tx, input.flowId)) throw new RetryRequestManagedElsewhereError('Unconfirmed execution result; this run cannot be retried');
         // Uses the existing status column so this remains compatible before DDL.
         const [managed] = await tx.query<{ request_id: string }>(
           "SELECT request_id FROM flow_retry_requests WHERE flow_id = ? AND status = 'v2_managed' LIMIT 1", [input.flowId]);
@@ -131,12 +133,17 @@ export class FlowRetryRequestRepository {
       );
       const claimed: FlowRetryRequestRow[] = [];
       for (const row of candidates) {
-        const result = await this.db.exec(
+        const result = await this.db.transaction(async tx => {
+          // Serialize against a concurrent result-save failure projection.
+          await tx.query(`SELECT flow_id FROM flow_runs WHERE flow_id = ?${tx.dialect.driver === 'mysql2' ? ' FOR UPDATE' : ''}`, [row.flow_id]);
+          if (await hasResultSaveFailure(tx, row.flow_id)) return { affectedRows: 0 };
+          return tx.exec(
           `UPDATE flow_retry_requests SET status = 'claimed', claim_engine = ?, claimed_at = ?
            WHERE request_id = ? AND (status = 'pending' OR (status = 'claimed' AND claimed_at IS NOT NULL AND claimed_at < ?))
              AND NOT EXISTS (SELECT 1 FROM flow_runs WHERE flow_runs.flow_id = flow_retry_requests.flow_id AND flow_runs.status IN ('cancelled', 'canceled'))`,
           [claimEngine, nowSecs, row.request_id, leaseCutoff],
-        );
+          );
+        });
         if (result.affectedRows > 0) claimed.push({ ...row, status: "claimed", claim_engine: claimEngine, claimed_at: nowSecs });
       }
       return claimed;

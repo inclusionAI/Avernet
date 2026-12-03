@@ -1,4 +1,5 @@
 import type { IDatabase } from '@avernet/clawweb-shared/server/db';
+import { hasResultSaveFailure } from './result-save-failure-marker.js';
 
 /** Write decisions require the parent lock used by v2 registration. Read-only
  * displays may opt out of locking; use only original mailbox columns either way. */
@@ -39,7 +40,7 @@ export function withLegacyFlowWrite<T>(db: IDatabase, flowId: string, blocked: T
   return db.transaction(async tx => {
     const [row] = await tx.query<{ flow_id: string }>(`SELECT flow_id FROM flow_runs
       WHERE flow_id = ?${tx.dialect.driver === 'mysql2' ? ' FOR UPDATE' : ''}`, [flowId]);
-    if (await hasAuditedRetryOwner(tx, flowId)
+    if ((row && await hasResultSaveFailure(tx, row.flow_id)) || await hasAuditedRetryOwner(tx, flowId)
       || (row && row.flow_id !== flowId && await hasAuditedRetryOwner(tx, row.flow_id))) return blocked;
     return write(tx, row?.flow_id);
   });

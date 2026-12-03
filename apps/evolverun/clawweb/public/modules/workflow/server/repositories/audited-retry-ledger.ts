@@ -1,3 +1,4 @@
+import { hasResultSaveFailure } from './result-save-failure-marker.js';
 import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import type { IDatabase } from '@avernet/clawweb-shared/server/db';
@@ -279,6 +280,7 @@ export class SqlAuditedRetryLedger implements AuditedRetryDagLedger {
       const active = await tx.query<{ request_id: string }>(`SELECT request_id FROM flow_retry_requests
         WHERE flow_id = ? AND (status IN ('pending','claimed') OR retry_state IN ('received','claimed','admitted')) LIMIT 1`, [input.flowId]);
       const reject = isTerminalCancellation(run.status) ? 'cancelled'
+        : await hasResultSaveFailure(tx, input.flowId) ? 'run_not_retryable'
         : active.length ? 'retry_already_open' : run.status !== 'failed' || run.completed_at === null ? 'run_not_retryable' : null;
       const status = reject === null ? 'received' : 'rejected';
       const stamp = tx.dialect.now();
@@ -308,7 +310,7 @@ export class SqlAuditedRetryLedger implements AuditedRetryDagLedger {
     return this.db.transaction(async tx => {
       const run = await lockRetryRun(tx, input.flowId);
       if (!run) throw new AuditedRetryError('run_not_found');
-      if (run.status !== 'failed' || run.completed_at === null) throw new AuditedRetryError('not_retryable');
+      if (run.status !== 'failed' || run.completed_at === null || await hasResultSaveFailure(tx, input.flowId)) throw new AuditedRetryError('not_retryable');
       const row = verifyRequest(await readLockedRequest(tx, input.retryId), input);
       if (row.retry_state !== 'received' && row.retry_state !== 'claimed') throw new AuditedRetryError('not_retryable');
       const now = await dbClock(tx);
@@ -468,7 +470,7 @@ export class SqlAuditedRetryLedger implements AuditedRetryDagLedger {
         return new AuditedRetryError(code);
       };
       if (Number(run.retry_epoch ?? 0) !== input.previousEpoch) return reject('epoch_conflict');
-      if (run.status !== 'failed' || run.completed_at === null) return reject('not_retryable');
+      if (run.status !== 'failed' || run.completed_at === null || await hasResultSaveFailure(tx, input.flowId)) return reject('not_retryable');
       let authority: AuditedRetryDagAdmissionAuthority | undefined;
       try {
         // v2 requires a checkpoint prepared for this exact locked run and retry target.
