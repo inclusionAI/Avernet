@@ -175,6 +175,7 @@ export function RecoveryList({
                   onRowClick={openRecord}
                   rowHeight="h-20"
                   ariaLabel="诊断自愈记录列表"
+                  minWidth="min-w-[1240px]"
                 />
               </div>
               <div className="tc-recovery-list-cards">
