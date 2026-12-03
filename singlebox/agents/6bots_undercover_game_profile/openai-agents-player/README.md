@@ -51,7 +51,7 @@ export OPENAI_MODEL_API=chat-completions
 export OPENAI_MODEL="${OPENCLAW_OPENAI_MODEL_ID:?请载入当前网关的 Chat Completions 模型 ID}"
 ```
 
-发言和单回合的一两个席位对照使用 512 个输出 token 上限。Responses 将推理 token 计入上限，多席位或跨回合的引文投票给到 1536 个，实际用量取决于模型。Chat Completions 路线使用 512 个。发言按主持人的 25 字规则校验。
+发言首稿和单回合的一两个席位对照使用 512 个输出 token 上限。Responses 将推理计入输出预算。如果服务明确报告发言首稿耗尽 token，且节点剩余时间超过首稿耗时再加一秒，小满用 1536 个 token 的上限再试一次，交付前仍按主持人的 25 字规则校验。多席位或跨回合的引文投票也给到 1536 个。Chat Completions 路线使用 512 个。
 
 开局前先运行一次自检。它会短暂连接 BCN，确认恢复的是小满的身份及 V3 能力，断开后给实际模型一张合成的 PK 选票。模型须选中合法候选并引用该席发言。看到 `check_passed` 后即可启动玩家，自检中的选票仅在本地使用。
 

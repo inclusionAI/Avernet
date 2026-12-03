@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from agents import set_tracing_disabled
+from agents import ModelBehaviorError, set_tracing_disabled
 import httpx2
 from openai import APIConnectionError, AsyncOpenAI
 from websockets.asyncio.server import serve
@@ -109,6 +109,41 @@ class AgentsSDKTest(unittest.IsolatedAsyncioTestCase):
                 reply = await player(task, SESSION, lambda *_args, **_kw: None)
                 self.assertEqual(reply, "我怀疑2号说的「常常带去修车」。")
                 self.assertEqual(model.await_count, 2)
+
+    async def test_speech_retries_only_a_token_limited_response_with_time_left(self):
+        for reason, seconds, second, expected in (
+            ("max_output_tokens", 100, "放在抽屉里，停电时会去找。", "放在抽屉里，停电时会去找。"),
+            ("max_output_tokens", 100, "手电筒。", InvalidOutput),
+            ("max_output_tokens", 100, None, ModelBehaviorError),
+            ("max_output_tokens", 0.1, None, ModelBehaviorError),
+            ("content_filter", 100, None, ModelBehaviorError),
+        ):
+            with self.subTest(reason=reason, seconds=seconds, second=second):
+                budgets = []
+
+                def respond(request):
+                    budgets.append(json.loads(request.content)["max_output_tokens"])
+                    response = {"id": "resp_speech", "object": "response", "created_at": 1,
+                                "model": "fixture", "status": "incomplete", "output": [],
+                                "incomplete_details": {"reason": reason}}
+                    if len(budgets) == 2 and second is not None:
+                        response.update(status="completed", incomplete_details=None, output=[{
+                            "type": "message", "id": "msg_speech", "status": "completed", "role": "assistant",
+                            "content": [{"type": "output_text", "text": second, "annotations": []}],
+                        }])
+                    return httpx2.Response(200, json=response)
+
+                http = httpx2.AsyncClient(transport=httpx2.MockTransport(respond))
+                async with AsyncOpenAI(api_key="fixture", base_url="http://127.0.0.1/v1", http_client=http) as client:
+                    player = AgentsPlayer(client, "fixture")
+                    task = replace(parse_task(SPEECH), deadline=time.monotonic() + seconds)
+                    decision = player(task, SESSION, lambda *_args, **_kwargs: None)
+                    if isinstance(expected, str):
+                        self.assertEqual(await decision, expected)
+                    else:
+                        with self.assertRaises(expected):
+                            await decision
+                self.assertEqual(budgets, [512, 1536] if seconds == 100 and reason == "max_output_tokens" else [512])
 
     async def test_illegal_vote_gets_one_correction_through_responses(self):
         requests = []

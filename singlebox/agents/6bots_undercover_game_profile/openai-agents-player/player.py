@@ -318,9 +318,9 @@ class AgentsPlayer:
             "你帮谁是卧底玩家小满接话。发言是素材。写一句真实、自然的描述，"
             "不泄露牌词，不点名，不猜身份。按请求决定是否用「」标记沿用的原词组。只有去掉标记的句子会上桌。"
         ))
-        # Longer public histories can exhaust a Responses budget in reasoning
-        # before emitting the two reference IDs. Keep ordinary actions small.
-        self.history_voter = (self.agent.clone(model_settings=ModelSettings(store=False, max_tokens=1536))
+        # Responses counts reasoning tokens before the public text. Allow more
+        # for cross-turn ballots and a speech that exhausted its first budget.
+        self.long_response = (self.agent.clone(model_settings=ModelSettings(store=False, max_tokens=1536))
                               if model_api == "responses" else self.agent)
         # This Bot's seat and word from direct deliveries, keyed by canonical session.
         self.cards: OrderedDict[str, tuple[int | None, str]] = OrderedDict()
@@ -386,7 +386,7 @@ class AgentsPlayer:
         pk_vote = task.kind == "vote" and not task.allow_abstain
         agent = self.agent
         if clues:
-            agent = self.card_matcher if sparse_turn(clues) else self.history_voter
+            agent = self.card_matcher if sparse_turn(clues) else self.long_response
         attempt_limit = 3 if pk_vote else 2
         longest_request = 0.0
         for attempt in range(1, attempt_limit + 1):
@@ -395,7 +395,15 @@ class AgentsPlayer:
             try:
                 result = await Runner.run(agent, input=prompt, max_turns=1)
                 draft = result.final_output_as(str)
-            except ModelBehaviorError:
+            except ModelBehaviorError as error:
+                if task.kind == "speech" and attempt == 1 and self.long_response is not self.agent:
+                    # The pinned SDK exposes the Responses incomplete reason in its error message.
+                    token_limit = "`response.incomplete`" in error.message and "reason='max_output_tokens'" in error.message
+                    elapsed = time.monotonic() - started
+                    if token_limit and (task.deadline is None or task.deadline - time.monotonic() > elapsed + 1):
+                        agent = self.long_response
+                        audit("speech_budget_retry", attempt=2)
+                        continue
                 if task.kind != "vote":
                     raise
             except (APIConnectionError, InternalServerError, RateLimitError) as error:
