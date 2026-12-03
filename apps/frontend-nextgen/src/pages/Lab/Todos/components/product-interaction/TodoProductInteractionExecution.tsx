@@ -69,14 +69,14 @@ function ArtifactEventMessage({
 
   if (artifact.kind === 'file' && onOpenFile) {
     return (
-      <button
-        type="button"
+      <Button
+        variant="ghost"
         aria-label={`打开产物 ${event.title}`}
-        className="m-0 cursor-pointer border-0 bg-transparent p-0 text-left text-sm leading-6 text-primary hover:underline"
+        className="h-auto justify-start rounded-none p-0 text-left text-sm font-normal leading-6 text-primary hover:bg-transparent hover:text-primary hover:underline"
         onClick={() => onOpenFile(artifact)}
       >
         {message}
-      </button>
+      </Button>
     );
   }
 
