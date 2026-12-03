@@ -7,6 +7,8 @@ import {
   resolveServiceBotPublishSelection,
   type ServiceBotPublishSelection,
 } from '@/services/workspace/serviceBotPublishResolver';
+import { useConversationStore } from '@/stores/conversationStore';
+import { useConversationInstanceScope } from './hooks/useConversationInstanceScope';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 type ServicePublishResolution =
@@ -74,6 +76,19 @@ export function CodingBotStageBoundary({
 }): JSX.Element {
   const host = getCapabilities().getCodingBotConversationHost();
   const Stage = host.value?.Stage;
+  const instanceScope = useConversationInstanceScope(bot);
+  const instanceCapability = instanceScope?.capability;
+  // Subscribe to selection independently: capability.subscribe only reports
+  // instance-catalog updates, whereas the sidebar selection lives in this store.
+  const selectedDeviceUuid = useConversationStore((state) => state.instanceSelectionByBotId[bot.botId]);
+  const instanceState = instanceCapability?.getState(bot);
+  const instanceRange = instanceState?.service && selectedDeviceUuid
+    ? instanceCapability?.getSessionRange(bot) : null;
+  const instanceReady = !instanceState?.service ||
+    (instanceState.ready && (!instanceState.multiInstance || !!instanceRange?.deviceUuid));
+  useEffect(() => {
+    if (workspaceActive && human && Stage) instanceCapability?.ensureInstancesLoaded(bot);
+  }, [workspaceActive, human, Stage, instanceCapability, bot]);
   const identityReady = human !== null;
   const hostReady = Stage !== undefined;
   const { resolution, retry } = useOnlineServicePublishResolution(bot, hostReady && identityReady && workspaceActive);
@@ -91,13 +106,14 @@ export function CodingBotStageBoundary({
     </section>
   );
 
-  const ready = workspaceActive && identityReady && hostReady &&
+  const ready = workspaceActive && identityReady && hostReady && instanceReady &&
     (!requiresServicePublish || resolution.phase === 'ready');
   const nextProps: CodingBotConversationHostProps | null = ready && human ? {
     conversationBotId: bot.botId, botId: bot.realBotId, sessionId: session?.sessionId,
     // Child Bot lookup needs the current engine owner, not the stable entity locator.
     ownerId: bot.engineOwnerId || bot.ownerId, userId: human.userId, nickName: human.displayName,
     ...(requiresServicePublish && resolution.phase === 'ready' ? resolution.selection : {}),
+    ...(instanceRange?.deviceUuid ? { deviceUuid: instanceRange.deviceUuid } : {}),
     mode: 'embed',
   } : null;
   const nextKey = nextProps ? JSON.stringify(nextProps) : null;
