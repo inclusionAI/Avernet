@@ -1,4 +1,30 @@
+import type { RecoveryRecord } from './records';
 import type { RecoveryEffect, RecoveryListItem, RecoveryStatus, RecoveryTask } from './types';
+
+const diagnosisSubtypeLabels: Record<string, string> = {
+  llm_misunderstood: '理解偏差',
+  llm_wrong_judgment: '判断错误',
+  cron_timeout_killed: '定时任务超时',
+  model_api_timeout: '模型调用超时',
+  no_output_snapshot: '未获取到输出',
+  unterminated_unknown: '中断原因未明',
+  script_exec_error: '脚本执行异常',
+  tool_parse_error: '工具调用解析异常',
+  workflow_incomplete: '工作流程不完整',
+};
+
+export function recoveryConclusion(value?: string | null) {
+  const conclusion = value?.trim() || '未提供诊断';
+  const label =
+    conclusion
+      .split(/\s*[/／]\s*/)
+      .map((part) => diagnosisSubtypeLabels[part] || part)
+      .filter(Boolean)
+      .join(' · ') || '未分类';
+  const tone =
+    label === '正常' ? 'success' : ['未提供诊断', '未判定', '未分类'].includes(label) ? 'neutral' : 'warning';
+  return { label, tone } as const;
+}
 
 export const recoveryStatusLabels: Record<RecoveryStatus, string> = {
   running: '执行中',
@@ -32,17 +58,22 @@ export const recoveryEffectTones = {
   not_intervened: 'neutral',
 } as const;
 
-export function recoveryListEffect(task: RecoveryListItem) {
+export function recoveryListEffect(
+  task: Pick<RecoveryListItem | RecoveryRecord, 'taskId' | 'effect' | 'completionReason'>,
+) {
+  if (!task.taskId) return { label: '不适用', tone: 'neutral' as const };
   if (task.effect === 'unknown' && task.completionReason === 'no_recovery_needed') {
     return { label: '无需自愈', tone: 'neutral' as const };
   }
   return {
-    label: recoveryEffectLabels[task.effect] ?? '尚未确认',
-    tone: recoveryEffectTones[task.effect] ?? ('warning' as const),
+    label: recoveryEffectLabels[task.effect || 'unknown'] ?? '尚未确认',
+    tone: recoveryEffectTones[task.effect || 'unknown'] ?? ('warning' as const),
   };
 }
 
-export function recoveryListStatus(task: RecoveryListItem) {
+export function recoveryListStatus(task: Pick<RecoveryListItem | RecoveryRecord, 'status' | 'completionReason'>) {
+  if (task.status === 'not_needed') return { label: '无需自愈', tone: 'success' as const };
+  if (task.status === 'not_created') return { label: '未创建自愈', tone: 'neutral' as const };
   if (task.completionReason === 'user_continued') return { label: '已让路', tone: 'purple' as const };
   return { label: recoveryStatusLabels[task.status], tone: recoveryStatusTones[task.status] };
 }
