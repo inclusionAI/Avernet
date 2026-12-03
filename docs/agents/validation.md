@@ -87,33 +87,35 @@ the unchanged gate.
 The hook only checks committed changes in the pushed ref. Uncommitted working
 tree changes are outside the natural boundary of a pre-push hook.
 
-The unified `singlebox/ci/singlebox_coverage.sh` starts one standalone product
-stack and reuses it for Backend acceptance and BCS user-story E2E. BCS runs as
-an LLVM-instrumented server; the gate requires all BCS E2E stories to pass,
-runtime line coverage of at least 54%, method coverage of at least 48%,
-100% HTTP endpoint and bcs-cli leaf-command coverage, and E2E changed-line
-coverage above 65% for changes with at least 20 instrumentable changed lines in
-the BCS E2E scope (no exemption; smaller or out-of-scope changes are reported
-only). Within measured Rust files, the [item classifier](../../apps/bcs/scripts/rust_test_cfg.py)
-excludes complete lines of recognized items only when their `cfg` requires
-`test` or a BCS test feature (`test-utils`, `test-support`). For example,
-`any(test, unix)` remains in scope because it also builds on production Unix.
-Unrecognized conditions and uncertain item boundaries do not justify an exclusion.
-BCS reports merge with `--failure-mode all`: one truncated runtime
-profile does not poison the remaining valid profiles, and the report still
-fails closed when aggregation produces no valid coverage. Its canonical
-artifacts are copied to `singlebox/.dependencies/coverage/singlebox/reports/bcs/`
-and are
-included in `summary.json`, `summary.md`, and `dashboard.html`. Keep pre-push
-and `.github/workflows/singlebox-coverage.yml` pointed at this same entrypoint,
-then run `verify_singlebox_coverage_artifacts.py` against the generated report
-directory so local pushes and GitHub PRs enforce the same artifact baseline.
+GitHub's `Singlebox Coverage` workflow detects relevant changes and calls
+[Backend Singlebox](../../.github/workflows/backend-singlebox.yml) and
+[BCS Singlebox](../../.github/workflows/bcs-singlebox.yml) on separate runners.
+Each can also be dispatched individually from Actions. The existing
+`Singlebox coverage` required check waits for both results. A failure,
+cancellation, or unexpected skip fails the check. Relevant PRs and pushes
+run both workflows so cross-service acceptance retains its existing trigger
+scope.
 
-The GitHub workflow starts `qdrant/qdrant:v1.20.0` on ports 6333/6334 and exports
-`QDRANT_MODE=server`, `QDRANT_URL` and `QDRANT_GRPC_PORT`; native multilingual
-BM25 does not support Qdrant Python Local. Before running the same entrypoint
-locally, provide an equivalent Server and those connection settings. The workflow
-also treats `apps/bcsfuse` changes as Singlebox-relevant.
+Backend Singlebox runs `singlebox/ci/singlebox_coverage.sh --backend-only`.
+It starts the shared stack, including BCS for ownership and repair fixtures,
+then gates Backend acceptance and Backend/BaaS coverage.
+BCS Singlebox runs `apps/bcs/scripts/e2e_coverage.sh` with the standalone
+BCS, BCSFuse and Bot stack. It gates the BCS stories, at least 54% runtime line
+coverage, at least 48% method coverage, and 100% HTTP endpoint and bcs-cli
+leaf-command coverage. The changed-line gate requires above 65% once a change
+has at least 20 instrumentable lines in scope. PRs use the merge commit's
+first parent and pushes use the event's before ref. The BCS CI report measures
+profiles from its own E2E run.
+
+The local and pre-push default remains the combined
+`bash singlebox/ci/singlebox_coverage.sh` entrypoint. It shares the stack and
+combines BCS profiles collected across the full run. BCS reports merge
+profiles with `--failure-mode all` and fail when no usable profiles remain.
+
+Both GitHub workflows start `qdrant/qdrant:v1.20.0` and export
+`QDRANT_MODE=server`, `QDRANT_URL` and `QDRANT_GRPC_PORT` because native
+multilingual BM25 requires a Qdrant server. When running these paths locally,
+provide the equivalent server and connection settings.
 
 The BCS unit-test CI gate requires a 100% pass rate and overall line coverage
 strictly above 87%. Changed-line coverage must be strictly above 85% when
@@ -131,16 +133,14 @@ product stack, shares it across Backend acceptance stories and BCS user-story
 E2E, then calculates the Core, Router API, and Plugin API denominators declared
 by each module.
 
-The per-module non-regression results and the shared-stack evidence are written
-to `singlebox/.dependencies/coverage/singlebox/reports/`: `summary.json`,
-`summary.md`, `dashboard.html`, acceptance JUnit/logs, Backend and BaaS
-coverage reports, plus the copied BCS reports under `bcs/`. GitHub's
-`singlebox-coverage-artifacts` artifact uploads that same directory. The
-artifact verifier must run against this report directory after the coverage
-runner, so local pre-push and PR CI enforce the same result.
+The per-module results, JUnit and Python coverage reports are written to
+`singlebox/.dependencies/coverage/singlebox/reports/` and uploaded by the
+Backend workflow as `backend-singlebox-artifacts`. The BCS workflow uploads
+the reports from `apps/bcs/target/cov-e2e/` as `bcs-singlebox-artifacts`. Each
+workflow checks its own reports with `verify_singlebox_coverage_artifacts.py`.
 
-Backend and BaaS coverage combines run concurrently with the independent BCS
-aggregate. `python_backend_report` and `python_baas_report` are the actual
+In the combined local run, Backend and BaaS coverage combines run concurrently
+with BCS aggregation. `python_backend_report` and `python_baas_report` are the actual
 per-component report durations. `python_coverage_reports` instead measures the
 overlap-to-join window, from the first combine launch through the last join, so
 it covers essentially `max(Python, BCS)` and is not pure Python producer time.
@@ -151,7 +151,7 @@ BaaS, which has no SIGTERM coverage handler) and `python_services_stop` must
 finish, because `coverage combine` deletes the raw `.coverage*` inputs those
 writers produce at exit.
 
-`singlebox-coverage.yml` owns Cargo caching through `Swatinem/rust-cache` only;
+The shared CI setup action caches Cargo dependencies through `Swatinem/rust-cache`;
 the separate `actions/cache` entry for `~/.cargo/registry` and `~/.cargo/git` is
 gone. `rust-cache` retains registry indexes/archives and git databases, but it
 re-materializes `registry/src` and git checkouts, so it is not a byte-for-byte

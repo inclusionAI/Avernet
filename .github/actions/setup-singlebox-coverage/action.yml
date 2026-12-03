@@ -1,0 +1,120 @@
+name: Set up Singlebox coverage
+description: Install the local stack toolchains and restore dependency caches.
+inputs:
+  repo-token:
+    description: GitHub token for the protoc release download.
+    required: true
+  save-rust-cache:
+    description: Whether this runner publishes the shared instrumented dependency cache.
+    default: 'false'
+runs:
+  using: composite
+  steps:
+    - name: Set up Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: "3.12"
+
+    - name: Set up Node.js
+      uses: actions/setup-node@v4
+      with:
+        node-version: "22"
+        # Cache ~/.npm keyed on the committed lockfiles. `npm ci` for the
+        # frontend (2153 packages, ~44s) and the BCS panel asset then
+        # resolve tarballs from the cache; the openclaw global install and
+        # the lockfile-less BCN plugin build share the same tarball cache.
+        cache: npm
+        cache-dependency-path: |
+          apps/frontend/package-lock.json
+          apps/bcs/assets/panel/package-lock.json
+
+    - name: Install Rust toolchain
+      shell: bash
+      run: |
+        rustup toolchain install 1.94.0 --profile minimal --component llvm-tools
+        rustup default 1.94.0
+        echo "${HOME}/.cargo/bin" >> "${GITHUB_PATH}"
+        rustc --version
+        cargo --version
+
+    - name: Install cargo-llvm-cov
+      # Prebuilt release binary into ~/.cargo/bin. `cargo install
+      # cargo-llvm-cov --locked` compiled it from source on every run
+      # (~55s of the 61s toolchain step); the download takes seconds.
+      # No version pin, so this tracks the latest release exactly like
+      # `cargo install` did.
+      uses: taiki-e/install-action@v2
+      with:
+        tool: cargo-llvm-cov
+
+    - name: Show cargo-llvm-cov version
+      shell: bash
+      run: cargo llvm-cov --version
+
+    - name: Install protoc
+      # BCS needs protoc. Install the same version previously supplied by
+      # Ubuntu without depending on the runner's apt mirror or DNS path.
+      uses: arduino/setup-protoc@v3
+      with:
+        version: "21.12"
+        repo-token: ${{ inputs.repo-token }}
+
+    - name: Show protoc version
+      shell: bash
+      run: protoc --version
+
+    - name: Install uv
+      # Same setup as unit-tests.yml. The cache holds uv's wheel/sdist-build
+      # cache (~/.cache/uv), keyed on the lockfiles of every project the
+      # coverage stack syncs, so `uv sync` links from cache instead of
+      # re-downloading (and rebuilding jieba from sdist) on every run.
+      uses: astral-sh/setup-uv@v5
+      with:
+        enable-cache: true
+        cache-dependency-glob: |
+          apps/backend/uv.lock
+          apps/baas/uv.lock
+          apps/bcsfuse/uv.lock
+          engine/adapter/uv.lock
+
+    - name: Show uv version
+      shell: bash
+      run: uv --version
+
+    - name: Install OpenClaw CLI
+      shell: bash
+      run: |
+        npm install -g openclaw@2026.6.1
+        openclaw --version || true
+
+    - name: Cache instrumented BCS target
+      uses: Swatinem/rust-cache@v2
+      with:
+        workspaces: apps/bcs -> target/cov-e2e/llvm-cov-target
+        shared-key: singlebox-instrumented-v1
+        cache-workspace-crates: false
+        cache-bin: false
+        env-vars: RUSTFLAGS CARGO_PROFILE_ CARGO_INCREMENTAL
+        save-if: ${{ inputs.save-rust-cache }}
+
+    - name: Cache built BCN plugin
+      uses: actions/cache@v4
+      with:
+        # `setup_bcn_plugin` (singlebox/modules/bcs.sh) rebuilds the plugin from
+        # source on every run: three unlocked npm tree operations in a fresh
+        # temp dir. package-lock.json is gitignored for this package, so npm
+        # re-resolves all 2051 packages from the registry each time — the one
+        # npm step in this job with no lockfile to fall back on. That cost 29s
+        # when the registry was fast and 11m when it was not (run 33837445531).
+        # Restoring dist/ + node_modules makes the script's own
+        # "BCN plugin already built, skipping" branch fire instead.
+        #
+        # No restore-keys: a near-miss would restore a dist/ built from a
+        # different package.json and the skip branch would accept it, so the
+        # key must match exactly or the plugin is rebuilt. node_modules is the
+        # prod-only tree the build reduces to before copying back: `ws` alone,
+        # 232 KB, so this entry stays small against the repo cache budget.
+        path: |
+          apps/bcs/crates/plugins/openclaw-channel-bcn/dist
+          apps/bcs/crates/plugins/openclaw-channel-bcn/node_modules
+        key: ${{ runner.os }}-bcn-plugin-${{ hashFiles('apps/bcs/crates/plugins/openclaw-channel-bcn/package.json', 'apps/bcs/crates/plugins/openclaw-channel-bcn/.npmrc') }}

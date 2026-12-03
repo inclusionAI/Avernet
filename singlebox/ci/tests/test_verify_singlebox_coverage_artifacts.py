@@ -53,7 +53,7 @@ def test_router_gate_recomputes_ratio_instead_of_trusting_percent(tmp_path: Path
     )
     errors: list[str] = []
 
-    metrics = VERIFIER.validate_bcs_artifacts(tmp_path, _args(), errors)
+    metrics = VERIFIER.validate_bcs_artifacts(tmp_path / "bcs", _args(), errors)
 
     assert metrics[2] == 0.0
     assert "BCS Router API coverage has no endpoint denominator" in errors
@@ -67,7 +67,7 @@ def test_router_gate_uses_covered_and_total_fields(tmp_path: Path):
     )
     errors: list[str] = []
 
-    metrics = VERIFIER.validate_bcs_artifacts(tmp_path, _args(), errors)
+    metrics = VERIFIER.validate_bcs_artifacts(tmp_path / "bcs", _args(), errors)
 
     assert metrics[2] == 75.0
     assert "BCS Router API coverage 75.00% < 100.00%" in errors
@@ -84,7 +84,7 @@ def test_malformed_llvm_metric_is_reported_without_crashing(tmp_path: Path):
     )
     errors: list[str] = []
 
-    metrics = VERIFIER.validate_bcs_artifacts(tmp_path, _args(), errors)
+    metrics = VERIFIER.validate_bcs_artifacts(tmp_path / "bcs", _args(), errors)
 
     assert metrics[:2] == (0.0, 0.0)
     assert "BCS lines metric must be an object" in errors
@@ -94,7 +94,7 @@ def test_malformed_llvm_metric_is_reported_without_crashing(tmp_path: Path):
 def test_oauth_artifact_requires_live_scenarios_and_provider_calls(tmp_path: Path):
     _write_bcs_reports(tmp_path, '<overall covered="4" total="4"/>')
     errors = []
-    VERIFIER.validate_oauth_e2e(tmp_path, errors)
+    VERIFIER.validate_oauth_e2e(tmp_path / "bcs", errors)
     assert not errors
     path = tmp_path / "bcs/oauth_e2e.json"
     valid = json.loads(path.read_text())
@@ -102,11 +102,11 @@ def test_oauth_artifact_requires_live_scenarios_and_provider_calls(tmp_path: Pat
                          ("provider_calls", {}), ("provider_calls", {"authorize": 1, "exchange": 0, "userinfo": 1})]:
         path.write_text(json.dumps({**valid, field: value}))
         errors = []
-        VERIFIER.validate_oauth_e2e(tmp_path, errors)
+        VERIFIER.validate_oauth_e2e(tmp_path / "bcs", errors)
         assert errors, field
     path.unlink()
     errors = []
-    VERIFIER.validate_oauth_e2e(tmp_path, errors)
+    VERIFIER.validate_oauth_e2e(tmp_path / "bcs", errors)
     assert any("missing required JSON" in error for error in errors)
 
 
@@ -128,5 +128,5 @@ def test_default_bcs_thresholds_are_inclusive(tmp_path: Path, monkeypatch):
             "functions": {"covered": methods, "count": 10000},
         }}]}), encoding="utf-8")
         errors: list[str] = []
-        VERIFIER.validate_bcs_artifacts(tmp_path, args, errors)
+        VERIFIER.validate_bcs_artifacts(tmp_path / "bcs", args, errors)
         assert errors == expected_errors

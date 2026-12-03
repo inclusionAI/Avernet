@@ -6,6 +6,9 @@ import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 WORKFLOW = REPO_ROOT / ".github/workflows/singlebox-coverage.yml"
+BACKEND_WORKFLOW = REPO_ROOT / ".github/workflows/backend-singlebox.yml"
+BCS_WORKFLOW = REPO_ROOT / ".github/workflows/bcs-singlebox.yml"
+SETUP_ACTION = REPO_ROOT / ".github/actions/setup-singlebox-coverage/action.yml"
 
 
 @pytest.mark.parametrize(
@@ -46,15 +49,16 @@ printenv BCSFUSE_PROVIDER_MODE
 
 def test_workflow_triggers_bcs_and_runs_canonical_gate():
     workflow = WORKFLOW.read_text(encoding="utf-8")
+    backend = BACKEND_WORKFLOW.read_text(encoding="utf-8")
+    bcs = BCS_WORKFLOW.read_text(encoding="utf-8")
 
-    assert workflow.count("apps/bcs") >= 1
-    assert "bash singlebox/ci/singlebox_coverage.sh" in workflow
-    assert "python3 singlebox/ci/verify_singlebox_coverage_artifacts.py" in workflow
-    assert "singlebox/ci/tests/test_singlebox_coverage_workflow.py" in workflow
-    assert 'SINGLEBOX_COVERAGE_BCS_LINE_MIN: "54"' in workflow
-    assert 'SINGLEBOX_COVERAGE_BCS_METHOD_MIN: "48"' in workflow
-    assert "--bcs-router-min 100" in workflow
-    assert "--bcs-cli-min 100" in workflow
+    assert "apps/bcs" in workflow
+    assert "bash singlebox/ci/singlebox_coverage.sh --backend-only" in backend
+    assert "verify_singlebox_coverage_artifacts.py --suite backend" in backend
+    assert "singlebox/ci/tests/test_singlebox_coverage_workflow.py" in backend
+    assert bcs.index("setup bcsfuse bcs_bots") < bcs.index("scripts/e2e_coverage.sh")
+    assert "--bcs-line-min 54 --bcs-method-min 48" in bcs
+    assert "--suite bcs --reports-dir apps/bcs/target/cov-e2e" in bcs
 
 
 @pytest.mark.parametrize(
@@ -77,7 +81,7 @@ def test_relevant_change_runs_singlebox_coverage(tmp_path, changed_path):
     git("add", ".")
     git("commit", "-m", "change Singlebox input")
 
-    job = yaml.safe_load(WORKFLOW.read_text())["jobs"]["singlebox-coverage"]
+    job = yaml.safe_load(WORKFLOW.read_text())["jobs"]["changes"]
     detect = next(step["run"] for step in job["steps"] if step.get("id") == "changes")
     output = tmp_path / "output"
     subprocess.run(
@@ -89,11 +93,10 @@ def test_relevant_change_runs_singlebox_coverage(tmp_path, changed_path):
             "GITHUB_EVENT_NAME": "pull_request",
             "GITHUB_SHA": "HEAD",
             "GITHUB_OUTPUT": str(output),
-            "GITHUB_ENV": str(tmp_path / "env"),
             "SINGLEBOX_BASE_REF": base,
         },
     )
-    assert output.read_text().strip() == "skip=false"
+    assert output.read_text().splitlines() == [f"base-ref={base}", "run=true"]
 
 
 def test_bcs_coverage_merges_valid_profiles_and_fails_closed_on_aggregate_failure():
@@ -111,28 +114,22 @@ def test_bcs_coverage_merges_valid_profiles_and_fails_closed_on_aggregate_failur
 
 
 def test_workflow_installs_pinned_protoc_without_apt():
-    workflow = WORKFLOW.read_text(encoding="utf-8")
-    install_step = workflow.split("- name: Install protoc", 1)[1].split(
+    action = SETUP_ACTION.read_text(encoding="utf-8")
+    install_step = action.split("- name: Install protoc", 1)[1].split(
         "- name: Show protoc version", 1
     )[0]
-
     assert "uses: arduino/setup-protoc@v3" in install_step
     assert 'version: "21.12"' in install_step
-    assert "repo-token: ${{ secrets.GITHUB_TOKEN }}" in install_step
+    assert "repo-token: ${{ inputs.repo-token }}" in install_step
     assert "apt-get" not in install_step
-    assert "run: protoc --version" in workflow
+    assert "run: protoc --version" in action
 
 
 def test_bcs_changed_line_threshold_has_no_branch_waiver():
     import yaml
 
-    workflow = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
-    thresholds = [
-        job["env"]["BCS_E2E_CHANGED_LINE_MIN"]
-        for job in workflow["jobs"].values()
-        if "BCS_E2E_CHANGED_LINE_MIN" in job.get("env", {})
-    ]
-    assert thresholds == ["65"]
+    workflow = yaml.safe_load(BCS_WORKFLOW.read_text(encoding="utf-8"))
+    assert workflow["jobs"]["coverage"]["env"]["BCS_E2E_CHANGED_LINE_MIN"] == "65"
 
 
 def test_oauth_production_paths_are_not_excluded_from_changed_line_coverage():
@@ -146,23 +143,24 @@ def test_pushes_use_event_before_and_upload_phase_timings():
 
     assert "github.event.before" in workflow
     assert "SINGLEBOX_BASE_REF: ${{ github.event_name == 'pull_request' && 'HEAD^1' || (github.event_name == 'push' && github.event.before || 'origin/dev') }}" in workflow
-    assert "phase-timings.tsv" in workflow
+    assert "phase-timings.tsv" in BACKEND_WORKFLOW.read_text(encoding="utf-8")
     assert "git diff --name-only -z \"${base_ref}\" \"${GITHUB_SHA}\"" in workflow
     assert "git diff --name-only \"${SINGLEBOX_BASE_REF}\" --" not in workflow
 
 
 def test_workflow_excludes_provider_credentials_from_artifacts():
-    workflow = WORKFLOW.read_text(encoding="utf-8")
+    workflow = BACKEND_WORKFLOW.read_text(encoding="utf-8")
     upload = workflow.split("- name: Upload singlebox artifacts", 1)[1]
     assert "!singlebox/.dependencies/coverage/**/collaboration-repair-provider.json" in upload
     assert "!singlebox/.dependencies/coverage/**/.repair-provider-*" in upload
 
 
-def test_native_bm25_has_a_ready_qdrant_server():
+@pytest.mark.parametrize("workflow", [BACKEND_WORKFLOW, BCS_WORKFLOW])
+def test_native_bm25_has_a_ready_qdrant_server(workflow):
     import yaml
 
-    document = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
-    job = document["jobs"]["singlebox-coverage"]
+    steps = workflow.read_text(encoding="utf-8")
+    job = yaml.safe_load(steps)["jobs"]["coverage"]
     qdrant = job.get("services", {}).get("qdrant", {})
     assert qdrant.get("image") == "qdrant/qdrant:v1.20.0"
     assert set(qdrant.get("ports", [])) == {"6333:6333", "6334:6334"}
@@ -170,7 +168,6 @@ def test_native_bm25_has_a_ready_qdrant_server():
     assert env.get("QDRANT_MODE") == "server"
     assert env.get("QDRANT_URL") == "http://127.0.0.1:6333"
     assert env.get("QDRANT_GRPC_PORT") == "6334"
-    steps = WORKFLOW.read_text(encoding="utf-8")
     assert "curl --retry 20 --retry-connrefused --retry-delay 1 --fail http://127.0.0.1:6333/readyz" in steps
     template = (REPO_ROOT / "apps/bcsfuse/.env.example").read_text(encoding="utf-8")
     assert 'export QDRANT_MODE="server"' in template
@@ -181,20 +178,22 @@ def test_native_bm25_has_a_ready_qdrant_server():
 def test_bcsfuse_changes_trigger_singlebox_coverage():
     workflow = WORKFLOW.read_text(encoding="utf-8")
     detection = workflow.split("- name: Detect singlebox-relevant changes vs base", 1)[1]
-    detection = detection.split("- name: Mark singlebox coverage as passed", 1)[0]
+    detection = detection.split("\n  backend:", 1)[0]
     assert "            apps/bcsfuse \\\n" in detection
 
 
 def test_singlebox_has_one_cargo_cache_and_excludes_only_rebuildable_dependencies():
-    workflow = WORKFLOW.read_text(encoding="utf-8")
+    workflow = BACKEND_WORKFLOW.read_text(encoding="utf-8")
     upload = workflow.split("- name: Upload singlebox artifacts", 1)[1]
 
-    assert "~/.cargo/registry" not in workflow
-    assert "~/.cargo/git" not in workflow
-    assert workflow.count("uses: Swatinem/rust-cache@") == 1
-    assert "cache-workspace-crates: false" in workflow
-    assert "cache-bin: false" in workflow
-    assert "save-if: ${{ github.event_name == 'push' }}" in workflow
+    action = SETUP_ACTION.read_text(encoding="utf-8")
+    assert "~/.cargo/registry" not in action
+    assert "~/.cargo/git" not in action
+    assert action.count("uses: Swatinem/rust-cache@") == 1
+    assert "cache-workspace-crates: false" in action
+    assert "cache-bin: false" in action
+    assert "save-if: ${{ inputs.save-rust-cache }}" in action
+    assert "save-rust-cache: ${{ github.event_name == 'push' }}" in BCS_WORKFLOW.read_text()
 
     assert "!**/node_modules/**" in upload
     for preserved in (

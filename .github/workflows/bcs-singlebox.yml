@@ -1,0 +1,118 @@
+name: BCS Singlebox
+
+on:
+  workflow_dispatch:
+    inputs:
+      use_cn_mirror:
+        description: Use public China mirrors for dependency downloads
+        type: boolean
+        default: false
+      base_ref:
+        description: Base ref for E2E changed-line coverage
+        type: string
+        default: origin/dev
+  workflow_call:
+    inputs:
+      use_cn_mirror:
+        description: Use public China mirrors for dependency downloads
+        type: boolean
+        default: false
+      base_ref:
+        description: Base ref for E2E changed-line coverage
+        type: string
+        default: origin/dev
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bcs-singlebox-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  coverage:
+    name: BCS coverage
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    services:
+      qdrant:
+        image: qdrant/qdrant:v1.20.0
+        ports:
+          - 6333:6333
+          - 6334:6334
+    env:
+      CI: "true"
+      OCB_SKIP_GIT_HOOKS: "1"
+      SINGLEBOX_MODEL_CONFIG_MODE: mock
+      USE_CN_MIRROR: ${{ inputs.use_cn_mirror && '1' || '' }}
+      BCN_PLUGIN_SOURCE: source
+      CARGO_TERM_COLOR: always
+      RUSTUP_TOOLCHAIN: 1.94.0
+      QDRANT_MODE: server
+      QDRANT_URL: http://127.0.0.1:6333
+      QDRANT_GRPC_PORT: "6334"
+      # Match the identity and offline BCSFuse wiring of the shared stack.
+      SINGLEBOX_COVERAGE: "1"
+      BCS_E2E_APP_IDENTITY: "1"
+      BCS_E2E_CHANGED_BASE_REF: ${{ inputs.base_ref || 'origin/dev' }}
+      BCS_E2E_CHANGED_LINE_MIN: "65"
+
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Singlebox coverage
+        uses: ./.github/actions/setup-singlebox-coverage
+        with:
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
+          save-rust-cache: ${{ github.event_name == 'push' }}
+
+      - name: Wait for Qdrant
+        run: curl --retry 20 --retry-connrefused --retry-delay 1 --fail http://127.0.0.1:6333/readyz
+
+      - name: Prepare BCS Singlebox
+        env:
+          BCS_SKIP_DEBUG_BUILD: "1"
+        run: bash singlebox/singlebox.sh --standalone setup bcsfuse bcs_bots
+
+      - name: Run BCS E2E coverage
+        run: |
+          if [[ "$BCS_E2E_CHANGED_BASE_REF" =~ ^0+$ ]]; then
+            BCS_E2E_CHANGED_BASE_REF="$(git hash-object -w -t tree /dev/null)"
+          fi
+          mkdir -p apps/bcs/target/cov-e2e
+          find apps/bcs/target -type f -name '*.profraw' -delete
+          bash apps/bcs/scripts/e2e_coverage.sh --force-rebuild \
+            --bcs-line-min 54 --bcs-method-min 48 \
+            --changed-base-ref "$BCS_E2E_CHANGED_BASE_REF" \
+            --changed-line-min "$BCS_E2E_CHANGED_LINE_MIN" \
+            2>&1 | tee apps/bcs/target/cov-e2e/e2e.log
+
+      - name: Verify BCS coverage artifacts
+        run: |
+          python3 singlebox/ci/verify_singlebox_coverage_artifacts.py \
+            --suite bcs --reports-dir apps/bcs/target/cov-e2e
+
+      - name: Stop BCS Singlebox
+        if: always()
+        run: bash singlebox/singlebox.sh --standalone stop bcs_bots bcsfuse
+
+      - name: Upload BCS Singlebox artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bcs-singlebox-artifacts
+          path: |
+            apps/bcs/target/cov-e2e/*.json
+            apps/bcs/target/cov-e2e/*.xml
+            apps/bcs/target/cov-e2e/*.txt
+            apps/bcs/target/cov-e2e/*.log
+            singlebox/.dependencies/logs/**
+            .standalone-openclaw/logs/**
+          if-no-files-found: ignore
