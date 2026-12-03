@@ -2,6 +2,16 @@
 
 ## Provides
 
+- Delivery and abort do not infer WebSocket from a missing local Provider binding.
+  A retained affiliation marker needs current, nondeleted Plugin metadata to select
+  WebSocket. A missing Gateway route or missing metadata is an explicit error until
+  the Provider configuration is restored. Ordinary Bot routing is unchanged; SQL
+  has no local marker and pays no extra query for this check.
+- Ordinary retirement uses a registration read independent of heartbeat, then the
+  existing current-role, TC-origin and Provider guards. Identifying an offline Bot
+  does not authorize the historical creator to remove it.
+
+
 - Optional post-commit catalog change notifications for Bot registration, descriptors, visibility and deletion.
 
 ProviderCore validates optional slugs and returns a credential-free

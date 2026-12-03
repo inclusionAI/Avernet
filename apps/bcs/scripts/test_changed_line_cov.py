@@ -190,6 +190,8 @@ class MeasureTest(unittest.TestCase):
         # authority entries instead of a fragile raw count.
         for expected in ("bcs-bot-store/src/memory.rs",
                          "bcs-bot-store/src/memory_authority.rs",
+                         "bcs-bot-store/src/memory_authority_managers.rs",
+                         "bcs-bot-store/src/memory_authority_transfers.rs",
                          "bcs-bot-store/src/memory_ownerships_batch.rs",
                          "bcs-bot-store/src/memory_ownership_sync.rs"):
             self.assertIn(expected, listed)
@@ -215,6 +217,20 @@ class MeasureTest(unittest.TestCase):
                                           {path: {1: 0} for path in paths}, IGNORE, skip)
         self.assertEqual(result.skipped, [])
         self.assertEqual((result.covered, result.instrumentable), (0, 2))
+
+        # An untouched Memory write spine is skipped, but even one runtime hit
+        # restores the *whole* file to the denominator. Other Bot store paths
+        # (including the reachable cold-registration helper) remain in scope.
+        store = "crates/services/bcs-bot-store/src/"
+        managers = store + "memory_authority_managers.rs"
+        transfers = store + "memory_authority_transfers.rs"
+        cold = store + "memory_agent_bots.rs"
+        sql = store + "persistent_repo/registry_storage.rs"
+        result = changed_line_cov.measure({p: {1, 2} for p in (managers, transfers, cold, sql)},
+            {p: {1: int(p == transfers), 2: 0} for p in (managers, transfers, cold, sql)}, IGNORE, skip)
+        self.assertEqual(result.skipped, [managers])
+        self.assertEqual(result.skip_overridden, [transfers])
+        self.assertEqual((result.covered, result.instrumentable), (1, 6))
 
     def test_rate_is_none_without_instrumentable_lines(self):
         result = changed_line_cov.measure({"crates/tools/bcs-bridge/src/x.rs": {1}}, {}, IGNORE)

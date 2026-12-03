@@ -177,6 +177,10 @@ struct RecordingRuntime {
 
 #[async_trait]
 impl CollaborationRuntimeService for RecordingRuntime {
+    async fn configured_initial_bot_ids(&self, _: &Group) -> Result<Vec<String>, CollaborationRuntimeError> {
+        Ok(Vec::new()) // This recording runtime does not dispatch any nodes.
+    }
+
     async fn start_state_machine_run(
         &self,
         cmd: StartStateMachineRunCommand,

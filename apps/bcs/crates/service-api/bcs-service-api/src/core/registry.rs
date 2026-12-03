@@ -272,6 +272,12 @@ pub trait BotRegistryCoreService: Send + Sync {
         Ok(self.get(bot_id).await)
     }
 
+    /// Identify the target of a retirement, including a positively registered offline
+    /// Bot. The registration and its historical creator do not authorize any mutation.
+    async fn retirement_target(&self, id: &str) -> ServiceResult<Option<RegisteredBot>> {
+        self.try_get(id).await
+    }
+
     /// Strict batch read (input order, deduplicated by bot_uuid,
     /// absent ids skipped): every persistence failure is an `Err`
     /// — never a silently omitted candidate. Implementations over
@@ -289,6 +295,13 @@ pub trait BotRegistryCoreService: Send + Sync {
             }
         }
         Ok(out)
+    }
+
+    /// Registered physical Bots among these IDs. Persistent adapters read current-environment
+    /// registrations directly, independent of heartbeat or process cache. Read errors propagate.
+    async fn registered_bot_ids(&self, ids: &[String]) -> ServiceResult<std::collections::HashSet<String>> {
+        Ok(self.try_get_many(ids).await?.into_iter().filter(|b| b.actor_kind == bcs_domain::ActorKind::Bot)
+            .map(|b| b.bot_uuid).collect())
     }
 
     /// Like [`get`](Self::get) but also returns soft-deleted bots.
@@ -928,27 +941,7 @@ pub trait BotRegistryCoreService: Send + Sync {
 /// to the bot UUID. This is the canonical implementation — callers should use
 /// this instead of duplicating the loop.
 pub async fn backfill_bot_names(registry: &dyn BotRegistryCoreService, group: &mut Group) {
-    for participant in &mut group.participants {
-        if !needs_bot_name_backfill(participant) {
-            continue;
-        }
-
-        // Use get_including_deleted so removed (soft-deleted) bots still resolve
-        // their name snapshot for display; the group participant row is retained
-        // after a bot is deleted, and without this the frontend would only see
-        // the bot_uuid with no bot_name.
-        if let Some(bot) = registry.get_including_deleted(&participant.bot_uuid).await {
-            if let Some(name) = bot
-                .capabilities
-                .name
-                .as_deref()
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-            {
-                participant.bot_name = Some(name.to_string());
-            }
-        }
-    }
+    backfill_participant_names(registry, &mut group.participants).await;
 }
 
 /// Same as [`backfill_bot_names`] but operates on a bare participant slice,
