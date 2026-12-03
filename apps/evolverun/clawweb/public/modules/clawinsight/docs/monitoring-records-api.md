@@ -34,3 +34,9 @@ The `not_created` status filter selects all diagnoses without a task, including
 normal/no-recovery-needed diagnoses. Detail queries additionally constrain the
 unique diagnosis/task ID before association. The unknown-effect filter excludes
 tasks explicitly closed as no-recovery-needed, matching their display label.
+
+The deployed OceanBase access parser rejects JSON_TABLE. The MySQL/ZDAS path
+therefore expands the already-scoped JSON history with a recursive CTE; SQLite
+uses json_each. A database recursion limit fails the read rather than silently
+truncating history or fabricating an outcome. No recursion configuration changes
+are introduced.
