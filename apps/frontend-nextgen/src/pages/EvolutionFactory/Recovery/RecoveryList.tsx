@@ -218,11 +218,11 @@ export function RecoveryList({
         <FilterSelect label="恢复结果" value={effect || 'all'}
           onChange={(value) => setParams({ recoveryEffect: value === 'all' ? undefined : value, recoveryPage: undefined })}
           options={[{ value: 'all', label: '全部恢复结果' }, ...Object.entries(recoveryEffectLabels).map(([value, label]) => ({ value, label }))]} />
-        <label className="flex items-center gap-2 text-xs text-muted-foreground">诊断时间
-          <Input type="date" aria-label="诊断开始日期" className="w-36" value={startDate} max={endDate || undefined}
+        <label className="flex items-center gap-2 whitespace-nowrap text-xs text-muted-foreground">诊断时间
+          <Input type="date" aria-label="诊断开始日期" className="w-32" value={startDate} max={endDate || undefined}
             onChange={e => setParams({ recoveryStart: e.target.value || undefined, recoveryPage: undefined })} />
           至
-          <Input type="date" aria-label="诊断结束日期" className="w-36" value={endDate} min={startDate || undefined}
+          <Input type="date" aria-label="诊断结束日期" className="w-32" value={endDate} min={startDate || undefined}
             onChange={e => setParams({ recoveryEnd: e.target.value || undefined, recoveryPage: undefined })} />
         </label>
         <Button
