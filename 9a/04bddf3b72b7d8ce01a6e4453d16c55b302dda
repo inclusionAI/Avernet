@@ -1,0 +1,21 @@
+apps/bcs/crates/bootstrap/bcs/src/server/network_tracing_tests.rs
+  s_f095cb43ebe6bc::t_fcae5667c9d4e0 125-160
+apps/bcs/crates/bootstrap/bcs/src/server/server_run.rs
+  s_f095cb43ebe6bc::t_4848a8ad5357b3 372-377,379-385,393
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "9a04bddf3b72b7d8ce01a6e4453d16c55b302dda",
+  "prompts": {},
+  "sessions": {
+    "s_f095cb43ebe6bc": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22a8c-741a-72e0-b31d-efdd1f922e11",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Zimin Zhang <zhangzimin.zzm@antgroup.com>"
+    }
+  }
+}

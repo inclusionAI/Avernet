@@ -1,0 +1,18 @@
+apps/backend/src/agentclaw/community/core/task/context_collab/l5_methods/REPLANNING.md
+  h_059e888e5e4e82 66-72
+apps/backend/src/agentclaw/community/core/task/context_collab/l5_methods/replanning_conversation.py
+  h_059e888e5e4e82 50-51
+apps/backend/tests/community/core/task/context_collab/test_replanning_conversation.py
+  h_059e888e5e4e82 4,14-16,51-105
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ce2a0a4a2ae40cceb88b1915fca2cfa2b1c26466",
+  "prompts": {},
+  "humans": {
+    "h_059e888e5e4e82": {
+      "author": "jian.jiangj <jian.jiangj@antfin.com>"
+    }
+  }
+}

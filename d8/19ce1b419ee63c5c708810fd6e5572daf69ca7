@@ -1,0 +1,36 @@
+apps/backend/tests/community/services/test_bot_passport.py
+  s_75f6c098b60728::t_73f0015b497631 71,975-1050
+  s_75f6c098b60728::t_e22cb597b69504 37-41
+apps/backend/src/agentclaw/community/core/bot_management/services/bot_service.py
+  s_75f6c098b60728::t_3acc2ded701bff 4938-4942,4951-4955,4982-4983,5064-5065,5073-5074,5165-5166,5202-5203,5209,5213-5223,5225-5226,5232,5238-5240,5245,5285,5299-5329,5338,5505,6319,6326
+  s_75f6c098b60728::t_55c74085b58822 20-24,405,409,4926-4928,5330-5337,5339-5349,5379-5381,6187,6233,6276-6277,6316-6318,6320-6325,6328-6333,6383
+apps/backend/tests/community/repository/devices/test_device_repository_unified.py
+  s_75f6c098b60728::t_73f0015b497631 2624,2641-2713
+  s_75f6c098b60728::t_c7d99bb48a97e3 2618-2623,2625-2640
+apps/backend/src/agentclaw/community/core/bot_management/passport_device_update.py
+  s_75f6c098b60728::t_7ee058fbfa3830 1-91
+apps/backend/src/agentclaw/community/core/devices/repository/record.py
+  s_75f6c098b60728::t_3180f4297810a6 13,21-34
+apps/backend/src/agentclaw/community/core/repository/implementations/devices/device.py
+  s_75f6c098b60728::t_e75444270cffd0 26-27,78,85-90,192,503-504,522-633,655,944-945,947-956,963
+apps/backend/src/agentclaw/community/core/repository/implementations/devices/guarded_lifecycle.py
+  s_75f6c098b60728::t_7be4c06b9f2870 12,188,355-356,670
+apps/backend/src/agentclaw/community/core/repository/protocols/devices.py
+  s_75f6c098b60728::t_40a824138bc5ff 114-139
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d819ce1b419ee63c5c708810fd6e5572daf69ca7",
+  "prompts": {},
+  "sessions": {
+    "s_75f6c098b60728": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a232c6-daf7-73f1-8a40-95fbb7546b64",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  }
+}
