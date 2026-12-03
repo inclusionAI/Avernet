@@ -152,6 +152,17 @@ pub trait TaskReaderPort: Send + Sync {
         scope: &TaskScope,
         tid: &Tid,
     ) -> Result<Option<RestoredTask>, StoreError>;
+    /// Restore the view and, where supported, resume from the stream tail
+    /// observed in the same cut. This can omit rows such as Thinking updates
+    /// that are excluded from the snapshot. Providers without a distinct tail
+    /// cursor use their normal restore cut.
+    async fn restore_at_stream_tail(
+        &self,
+        scope: &TaskScope,
+        tid: &Tid,
+    ) -> Result<Option<RestoredTask>, StoreError> {
+        self.restore(scope, tid).await
+    }
     async fn validate_resume(
         &self,
         scope: &TaskScope,

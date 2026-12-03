@@ -376,11 +376,28 @@ impl Call {
         }
     }
 
+    pub(crate) fn conservative_recovery_reason(&self) -> Option<&str> {
+        // The first holder can still get Claimed if the optimized claim with
+        // a send permit was unavailable. Only later holders recover prior work.
+        if self.held.holder().epoch > HolderEpoch(1) {
+            self.config.conservative_recovery_reason.as_deref()
+        } else {
+            None
+        }
+    }
+
     /// The first step, chosen by the stored phase (B15), then `follow`.
     /// `start` and `reattach` return `Ok` also when they leave the call
     /// unresolved or blind; `follow` then keeps watching for a cancel.
     async fn drive(&mut self) -> Flow {
-        match self.ports.rules.resume_step(self.held.view()) {
+        let step = if self.held.view().execution.phase == DispatchPhase::Claimed
+            && self.conservative_recovery_reason().is_some()
+        {
+            ResumeStep::ResolveStart
+        } else {
+            self.ports.rules.resume_step(self.held.view())
+        };
+        match step {
             ResumeStep::Nothing => return Ok(()),
             ResumeStep::EndCanceledUnsent => return self.end_canceled_unsent().await,
             ResumeStep::Send => self.start(false).await?,

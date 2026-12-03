@@ -6,7 +6,7 @@
 //!
 //! | Id | Form | Derived from |
 //! | --- | --- | --- |
-//! | session | `s<shard:04>.<16 hex>` | tenant, principal, target kind and id, message id; shard = hash mod shard count |
+//! | session | `s<shard:04>.<16 hex>` or `s<shard:04>.<prefix>_<16 hex>` | tenant, principal, target kind and id, message id. Shard = hash mod shard count |
 //! | task | `<session>.<16 hex>` | session, message id |
 //! | input (user) | `in-<32 hex>` | tenant, principal, target kind and id, session, message id |
 //! | input (reply) | `in-<32 hex>` | principal, session, task, message id |
@@ -32,14 +32,25 @@ fn hash(fields: &[&str]) -> [u8; 32] {
     hasher.finalize().into()
 }
 
-pub(crate) fn session_id(scope: &TaskScope, target: &SessionTarget, message: &RequestId, shards: u32) -> Sid {
+pub(crate) fn session_id(
+    scope: &TaskScope,
+    target: &SessionTarget,
+    message: &RequestId,
+    shards: u32,
+    prefix: Option<&str>,
+) -> Sid {
     let namespace = match target { SessionTarget::Group { .. } => "sid", SessionTarget::DirectAgent { .. } => "direct_sid" };
     let digest = hash(&[namespace, &scope.tenant.0, &scope.principal.0, target.id(), &message.0]);
     let mut head = [0u8; 8];
     head.copy_from_slice(&digest[..8]);
     // The modulus is below the shard count, so the narrowing is lossless.
     let shard = ShardId((u64::from_be_bytes(head) % u64::from(shards.max(1))) as u32);
-    Sid(format!("{}.{}", shard.prefix(), hex::encode(&digest[8..16])))
+    let suffix = hex::encode(&digest[8..16]);
+    let shard = shard.prefix();
+    Sid(match prefix {
+        Some(prefix) => format!("{shard}.{prefix}_{suffix}"),
+        None => format!("{shard}.{suffix}"),
+    })
 }
 
 pub(crate) fn task_id(sid: &Sid, message: &RequestId) -> Tid {

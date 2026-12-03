@@ -53,6 +53,7 @@ pub struct Recorder {
     fail_get: Mutex<Option<usize>>,
     before_mutate: Mutex<Option<(String, WriteCondition, JsonMutation)>>,
     deny: Mutex<Option<StoreCapability>>,
+    missing_group_on_read: std::sync::atomic::AtomicBool,
 }
 
 impl Recorder {
@@ -61,6 +62,9 @@ impl Recorder {
             model,
             ..Self::default()
         }
+    }
+    pub fn lose_group_on_next_read(&self) {
+        self.missing_group_on_read.store(true, std::sync::atomic::Ordering::SeqCst);
     }
     pub fn calls(&self) -> Vec<String> {
         self.calls.lock().unwrap().clone()
@@ -318,6 +322,7 @@ impl StreamStorePlugin for Recorder {
         run!(self.write("stream.trim", key), self.model.trim(key, policy).await)
     }
     async fn create_group(&self, key: &str, group: &str, start: GroupStart) -> StoreResult<GroupCreateOutcome> {
+        self.read("stream.create_group", key);
         self.model.create_group(key, group, start).await
     }
     async fn read_group(
@@ -328,6 +333,9 @@ impl StreamStorePlugin for Recorder {
         options: ReadOptions,
     ) -> StoreResult<Vec<StreamEntry>> {
         self.read("stream.read_group", key);
+        if self.missing_group_on_read.swap(false, std::sync::atomic::Ordering::SeqCst) {
+            return Err(StoreError::GroupMissing);
+        }
         self.model.read_group(key, group, consumer, options).await
     }
     async fn ack(&self, key: &str, group: &str, ids: &[StreamId]) -> StoreResult<u64> {

@@ -118,6 +118,9 @@ struct Inner {
     /// permit is stored and the next wait (in the main loop or in
     /// `register`'s retry backoff) returns at once.
     stop: Notify,
+    /// Cancels even a pending run-loop operation after local quiescence ends.
+    halt: Notify,
+    shutdown_gate: tokio::sync::Mutex<()>,
     /// The one shutdown of this process, started by the first `drain` on a
     /// task of its own; every `drain` call waits for it (see
     /// `lifecycle::drain_once`).
@@ -206,6 +209,8 @@ impl ConnectorEngine {
                 claims: AtomicU64::new(0),
                 wake: Notify::new(),
                 stop: Notify::new(),
+                halt: Notify::new(),
+                shutdown_gate: tokio::sync::Mutex::new(()),
                 shutdown: Mutex::new(None),
                 ownership: Mutex::new(partitions::Ownership::default()),
                 yielding: Arc::new(AtomicBool::new(false)),
@@ -235,7 +240,11 @@ impl ConnectorEngine {
         // move on. After a drain the heartbeat keeps going until the drain
         // retires the registration.
         let mut exit = Exit { inner: &self.inner, armed: true };
-        let result = self.run_loop().await;
+        let result = tokio::select! {
+            biased;
+            () = self.inner.halt.notified() => Ok(()),
+            result = self.run_loop() => result,
+        };
         exit.armed = result.is_err();
         drop(exit);
         result
@@ -487,11 +496,7 @@ impl ConnectorEngine {
         // awaiting the handle waits until the task is really gone, so the old
         // actor cannot call the agent or append to the inbox after this.
         // The `Err` the join returns for an aborted task is expected.
-        let old = lock(&self.inner.actors).remove(&did);
-        if let Some(old) = old {
-            old.task.abort();
-            let _ = old.task.await;
-        }
+        self.stop_actor(&did).await;
         let request = ResumeOwnedDispatch {
             did: did.clone(),
             previous,
@@ -523,11 +528,7 @@ impl ConnectorEngine {
         // An older actor of this process for the same call is fenced in the
         // dispatch, but its agent calls and inbox appends are not: stop and
         // join it before the new generation starts.
-        let older = lock(&self.inner.actors).remove(&did);
-        if let Some(older) = older {
-            older.task.abort();
-            let _ = older.task.await;
-        }
+        self.stop_actor(&did).await;
         let holder = held.holder().clone();
         // Only the ids the log needs: the spec also carries the inline request.
         let (pool, tid, sid, attempt, agent) = {
@@ -777,15 +778,21 @@ impl ConnectorEngine {
     /// runs out. No registration (a drain before registering): nothing to
     /// do. A failure is only logged: the
     /// registration then expires on its own, because nothing renews it.
-    async fn retire(&self) {
+    async fn retire(&self) -> bool {
         silence_heartbeat(&self.inner);
         let Some(lease) = lock(&self.inner.lease).clone() else {
-            return;
+            return true;
         };
         match self.inner.ports.membership.retire(&lease).await {
-            Ok(()) => tracing::info!(node = %lease.instance.node, incarnation = %lease.instance.incarnation,
-                "membership retired"),
-            Err(error) => tracing::warn!(?error, "membership retire failed; the registration expires on its own"),
+            Ok(()) => {
+                tracing::info!(node = %lease.instance.node, incarnation = %lease.instance.incarnation,
+                    "membership retired");
+                true
+            }
+            Err(error) => {
+                tracing::warn!(?error, "membership retire failed; the registration expires on its own");
+                false
+            }
         }
     }
 }
@@ -864,92 +871,5 @@ impl DistRuntimeControlPort for ConnectorEngine {
     /// lets it run twice.
     async fn drain(&self, grace: Duration) -> Result<DrainOutcome, RuntimeError> {
         self.drain_once(grace).await
-    }
-}
-
-impl ConnectorEngine {
-    /// The body of `drain`, run once by `drain_once`.
-    async fn shut_down(&self, grace: Duration) -> Result<DrainOutcome, RuntimeError> {
-        let inner = &self.inner;
-        inner.draining.store(true, Ordering::SeqCst);
-        inner.stop.notify_one();
-        inner.wake.notify_waiters();
-        let lease = lock(&inner.lease).clone();
-        if let Some(lease) = lease {
-            if let Err(error) = inner.ports.membership.set_draining(&lease).await {
-                tracing::warn!(?error, "membership drain mark failed");
-            }
-        }
-        inner.yielding.store(true, Ordering::SeqCst);
-        for actor in lock(&inner.actors).values() {
-            actor.poke.notify_one();
-        }
-        let started = Instant::now();
-        let deadline = started + grace;
-        // Renewals already stopped (the main loop failed or was dropped
-        // before this drain): this instance is about to read `Dead`, so its
-        // calls are stopped at once and nothing is offered (a peer's store
-        // needs a live source).
-        let silenced = inner.quiet.load(Ordering::SeqCst);
-        let me = &inner.config.me;
-        tracing::info!(node = %me.node, incarnation = %me.incarnation, pool = %inner.config.pool.0,
-            grace_ms = grace.as_millis() as u64, owned = ?self.owned_partitions().1, active_calls = self.live(),
-            silenced, "Connector drain started");
-        let calls_until = if silenced {
-            Instant::now()
-        } else {
-            deadline - inner.config.handoff_reserve.min(grace / 2)
-        };
-        // First the main loop must leave its iteration: a claim in flight may
-        // still take a call. Then the held calls get the rest of the grace.
-        // Short waits instead of one long one: a wake-up can be missed.
-        // The heartbeat keeps renewing meanwhile (until `retire`), so other
-        // Connectors cannot take over calls whose actors still run here.
-        let step = Duration::from_millis(20);
-        while (inner.looping.load(Ordering::SeqCst) || self.live() > 0) && Instant::now() < calls_until {
-            let _ = tokio::time::timeout(step, inner.wake.notified()).await;
-        }
-        // Whatever still runs is stopped here, not left behind: once the
-        // registration is gone, another Connector may take these calls over,
-        // and the dispatch fences only this actor's `disp` writes, not its
-        // agent calls or inbox writes.
-        // The set collected below is complete: `draining` is already set,
-        // and `spawn` starts no actor once it is (it checks under the same
-        // lock). So retiring after stopping them is safe even if the main
-        // loop is still inside a claim; that claim's call is left held.
-        let stopped = self.stop_actors().await;
-        // No claim made under the current ownership may still be running
-        // when a partition moves: it could take a call back from the new
-        // owner. Wait for claims in flight (the main loop may be inside one);
-        // if one does not end in time, hand nothing over: the partitions
-        // then move only once this instance is `Dead`.
-        let gate_until = deadline.checked_sub(inner.config.peer_timeout).unwrap_or(deadline);
-        let left = match tokio::time::timeout_at(gate_until, inner.claim_gate.write()).await {
-            Ok(_) if silenced => {
-                let owned = self.owned_partitions().1;
-                tracing::warn!(owned = ?owned, "registration already lost; partitions are not handed over");
-                owned.len()
-            }
-            Ok(_quiet_claims) => self.hand_off(deadline).await,
-            Err(_) => {
-                tracing::warn!("a claim is still running; partitions are not handed over");
-                self.owned_partitions().1.len()
-            }
-        };
-        let orphans = lock(&inner.orphans).len();
-        let remaining = stopped + orphans + left;
-        self.retire().await;
-        let looping = inner.looping.load(Ordering::SeqCst);
-        let outcome = if remaining == 0 && !looping {
-            DrainOutcome::Drained
-        } else {
-            DrainOutcome::DeadlineReached {
-                remaining: remaining as u64,
-            }
-        };
-        let elapsed_ms = started.elapsed().as_millis() as u64;
-        tracing::info!(node = %me.node, incarnation = %me.incarnation, ?outcome, calls_stopped = stopped, orphans,
-            partitions_left = left, main_loop_running = looping, elapsed_ms, "Connector drain finished");
-        Ok(outcome)
     }
 }

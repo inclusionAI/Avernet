@@ -183,12 +183,19 @@ impl StoreTaskFeed {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum RestoreMode {
+    PointLookup,
+    Snapshot,
+    AtStreamTail,
+}
+
 impl StoreTaskFeed {
     async fn restore_task(
         &self,
         scope: &TaskScope,
         tid: &Tid,
-        point_lookup: bool,
+        mode: RestoreMode,
     ) -> Result<Option<RestoredTask>, StoreError> {
         'restore: for _ in 0..3 {
             let Some(stored) = self.task(scope, tid).await? else {
@@ -202,7 +209,7 @@ impl StoreTaskFeed {
                 .display(&task.content.snapshot, &task.output_limits)
                 .await?;
             let mut content = task.content.clone();
-            if point_lookup && content.status == TaskStatus::Submitted
+            if mode == RestoreMode::PointLookup && content.status == TaskStatus::Submitted
                 && task.source_commit == CommitSeq(0) && task.snapshot_event_id.is_none()
             {
                 content.snapshot = Payload::Inline(encode_json(&display)?);
@@ -212,11 +219,8 @@ impl StoreTaskFeed {
             }
             let stream_key = self.layout.ev(&task.sid)?;
             let final_snapshot = terminal_status(content.status).is_some();
-            let through = if final_snapshot {
-                task.snapshot_event_id
-            } else {
-                self.stream_tail(&stream_key).await?.max(task.snapshot_event_id)
-            };
+            let stream_tail = if final_snapshot { None } else { self.stream_tail(&stream_key).await? };
+            let through = stream_tail.max(task.snapshot_event_id);
             if !final_snapshot && self.has_gap(&task, task.snapshot_event_id).await? {
                 continue;
             }
@@ -284,8 +288,9 @@ impl StoreTaskFeed {
                 }
                 return Ok(Some(RestoredTask::Final(view)));
             }
+            let position = if mode == RestoreMode::AtStreamTail { stream_tail } else { covered };
             return Ok(Some(RestoredTask::Live {
-                cursor: self.cursor(&task.sid, tid, covered)?,
+                cursor: self.cursor(&task.sid, tid, position)?,
                 view,
             }));
         }
@@ -441,7 +446,7 @@ impl TaskReaderPort for StoreTaskFeed {
         Ok(stored.map(|stored| stored.value.snapshot))
     }
     async fn get_view(&self, scope: &TaskScope, tid: &Tid) -> Result<Option<TaskView>, StoreError> {
-        let cut = tokio::time::timeout(self.config.scan_duration, self.restore_task(scope, tid, true))
+        let cut = tokio::time::timeout(self.config.scan_duration, self.restore_task(scope, tid, RestoreMode::PointLookup))
             .await.map_err(|_| unavailable("restore_budget"))??;
         Ok(cut.map(RestoredTask::into_view))
     }
@@ -450,7 +455,16 @@ impl TaskReaderPort for StoreTaskFeed {
         scope: &TaskScope,
         tid: &Tid,
     ) -> Result<Option<RestoredTask>, StoreError> {
-        tokio::time::timeout(self.config.scan_duration, self.restore_task(scope, tid, false))
+        tokio::time::timeout(self.config.scan_duration, self.restore_task(scope, tid, RestoreMode::Snapshot))
+            .await
+            .map_err(|_| unavailable("restore_budget"))?
+    }
+    async fn restore_at_stream_tail(
+        &self,
+        scope: &TaskScope,
+        tid: &Tid,
+    ) -> Result<Option<RestoredTask>, StoreError> {
+        tokio::time::timeout(self.config.scan_duration, self.restore_task(scope, tid, RestoreMode::AtStreamTail))
             .await
             .map_err(|_| unavailable("restore_budget"))?
     }
