@@ -1,12 +1,13 @@
 /** @jest-environment jsdom */
 import type {
+  TodoArtifact,
   TodoProductInteraction,
   TodoProductInteractionTimeline,
 } from '@/domain/todos/models';
 import { TodoProductInteractionTimelineView } from '@/pages/Lab/Todos/components/product-interaction/TodoProductInteractionTimeline';
 import '@testing-library/jest-dom';
 import '@testing-library/jest-dom/jest-globals';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 const interaction: TodoProductInteraction = {
   interactionId: 'interaction-1',
@@ -71,11 +72,37 @@ const timeline: TodoProductInteractionTimeline = {
   ],
 };
 
-function renderTimeline(currentTimeline = timeline) {
+const fileArtifact: TodoArtifact = {
+  artifactId: 'artifact-file',
+  todoId: 'todo-1',
+  executionId: 'execution-1',
+  artifactName: '事件分析报告',
+  kind: 'file',
+  content: {
+    fileName: '事件分析报告.md',
+    fileType: 'text/markdown',
+    size: 128,
+    isFinalArtifact: true,
+  },
+  createdAt: '2026-11-30T06:05:00Z',
+};
+
+function renderTimeline(
+  currentTimeline = timeline,
+  options: {
+    artifacts?: TodoArtifact[];
+    onReadArtifact?: (
+      artifactId: string,
+      disposition: 'inline' | 'attachment',
+    ) => Promise<Blob>;
+  } = {},
+) {
   return (
     <TodoProductInteractionTimelineView
       timeline={currentTimeline}
       interactions={[interaction]}
+      artifacts={options.artifacts ?? []}
+      onReadArtifact={options.onReadArtifact ?? jest.fn()}
       onCancel={jest.fn()}
     />
   );
@@ -170,6 +197,26 @@ describe('TodoProductInteractionTimelineView', () => {
     expect(artifactMessage?.querySelector('time')).toHaveAttribute(
       'datetime',
       '2026-11-30T06:05:00Z',
+    );
+  });
+
+  it('历史文件产物可以从执行情况中打开预览', async () => {
+    const onReadArtifact = jest.fn().mockResolvedValue(new Blob(['# 分析报告']));
+    const timelineWithArtifactId: TodoProductInteractionTimeline = {
+      ...timeline,
+      events: timeline.events.map((event) =>
+        event.eventId === 'artifact-created'
+          ? { ...event, artifactId: fileArtifact.artifactId }
+          : event,
+      ),
+    };
+
+    render(renderTimeline(timelineWithArtifactId, { artifacts: [fileArtifact], onReadArtifact }));
+
+    fireEvent.click(screen.getByRole('button', { name: '打开产物 事件分析报告' }));
+
+    await waitFor(() =>
+      expect(onReadArtifact).toHaveBeenCalledWith(fileArtifact.artifactId, 'inline'),
     );
   });
 

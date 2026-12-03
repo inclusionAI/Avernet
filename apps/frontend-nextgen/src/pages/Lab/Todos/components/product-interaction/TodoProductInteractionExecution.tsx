@@ -1,5 +1,6 @@
 import { Button } from '@/components/ui';
 import type {
+  TodoArtifact,
   TodoProductInteraction,
   TodoProductInteractionTimelineEvent,
 } from '@/domain/todos/models';
@@ -44,11 +45,80 @@ function eventMessage(event: TodoProductInteractionTimelineEvent): string {
   }
 }
 
-function eventTimelineEntry(event: TodoProductInteractionTimelineEvent) {
+function artifactHref(artifact: TodoArtifact): string | undefined {
+  if (artifact.kind === 'url_link') return artifact.content.url;
+  if (artifact.kind === 'code') {
+    return artifact.content.prLink || artifact.content.codeBaseAddress;
+  }
+  return undefined;
+}
+
+function ArtifactEventMessage({
+  event,
+  artifact,
+  onOpenFile,
+}: {
+  event: TodoProductInteractionTimelineEvent;
+  artifact?: TodoArtifact;
+  onOpenFile?: (artifact: Extract<TodoArtifact, { kind: 'file' }>) => void;
+}) {
+  const message = eventMessage(event);
+  if (!artifact) {
+    return <p className="m-0 text-sm leading-6 text-foreground/85">{message}</p>;
+  }
+
+  if (artifact.kind === 'file' && onOpenFile) {
+    return (
+      <button
+        type="button"
+        aria-label={`打开产物 ${event.title}`}
+        className="m-0 cursor-pointer border-0 bg-transparent p-0 text-left text-sm leading-6 text-primary hover:underline"
+        onClick={() => onOpenFile(artifact)}
+      >
+        {message}
+      </button>
+    );
+  }
+
+  const href = artifactHref(artifact);
+  if (href) {
+    return (
+      <a
+        href={href}
+        target="_blank"
+        rel="noreferrer"
+        aria-label={`打开产物 ${event.title}`}
+        className="text-sm leading-6 text-primary hover:underline"
+      >
+        {message}
+      </a>
+    );
+  }
+
+  if (artifact.kind === 'text') {
+    return (
+      <details className="min-w-0 text-sm text-foreground/85">
+        <summary className="cursor-pointer text-primary hover:underline">{message}</summary>
+        <p className="m-0 mt-1 whitespace-pre-wrap break-words text-xs leading-5 text-muted-foreground">
+          {artifact.content.text}
+        </p>
+      </details>
+    );
+  }
+
+  return <p className="m-0 text-sm leading-6 text-foreground/85">{message}</p>;
+}
+
+function eventTimelineEntry(
+  event: TodoProductInteractionTimelineEvent,
+  artifactById: ReadonlyMap<string, TodoArtifact>,
+  onOpenFile?: (artifact: Extract<TodoArtifact, { kind: 'file' }>) => void,
+) {
   const description =
     event.eventType === 'progress' || event.eventType === 'artifact'
       ? event.description
       : undefined;
+  const artifact = event.artifactId ? artifactById.get(event.artifactId) : undefined;
 
   return (
     <li key={`event-${event.eventId}`} className="relative pl-4">
@@ -60,7 +130,11 @@ function eventTimelineEntry(event: TodoProductInteractionTimelineEvent) {
         <time dateTime={event.occurredAt} className="text-xs text-muted-foreground/70">
           {formatInteractionTime(event.occurredAt)}
         </time>
-        <p className="m-0 text-sm leading-6 text-foreground/85">{eventMessage(event)}</p>
+        {event.eventType === 'artifact' ? (
+          <ArtifactEventMessage event={event} artifact={artifact} onOpenFile={onOpenFile} />
+        ) : (
+          <p className="m-0 text-sm leading-6 text-foreground/85">{eventMessage(event)}</p>
+        )}
       </div>
       {description ? (
         <p className="m-0 mt-1 whitespace-pre-wrap text-xs leading-5 text-muted-foreground">
@@ -175,10 +249,14 @@ export function ExecutionSection({
   execution,
   expanded,
   onToggle,
+  artifactById,
+  onOpenFile,
 }: {
   execution: TodoExecutionBlock;
   expanded: boolean;
   onToggle: () => void;
+  artifactById: ReadonlyMap<string, TodoArtifact>;
+  onOpenFile?: (artifact: Extract<TodoArtifact, { kind: 'file' }>) => void;
 }) {
   return (
     <section
@@ -204,7 +282,7 @@ export function ExecutionSection({
       </Button>
       {expanded ? (
         <ol className="m-0 list-none space-y-3 border-t border-border px-3 py-3">
-          {execution.events.map(eventTimelineEntry)}
+          {execution.events.map((event) => eventTimelineEntry(event, artifactById, onOpenFile))}
         </ol>
       ) : null}
     </section>
