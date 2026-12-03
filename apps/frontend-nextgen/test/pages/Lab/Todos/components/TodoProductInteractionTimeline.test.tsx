@@ -220,7 +220,6 @@ describe('TodoProductInteractionTimelineView', () => {
       <TodoProductInteractionTimelineView
         timeline={automaticTimeline}
         interactions={[]}
-        humanName="风太"
         onCancel={jest.fn()}
       />,
     );
