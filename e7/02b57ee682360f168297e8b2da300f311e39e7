@@ -1,0 +1,30 @@
+src/ecb/ecb/configs/application.yaml
+  s_0ce64e2c707902::t_bd082ed17d30f5 216,221
+src/ecb/tests/infrastructure/task_benchmark/test_config.py
+  s_0ce64e2c707902::t_d3620cd8b5a174 147-152
+src/ecb/tests/application/task_benchmark/test_execution_mode_e2e.py
+  s_0ce64e2c707902::t_d3620cd8b5a174 116-148
+src/ecb/ecb/application/task_benchmark/online_service.py
+  s_0ce64e2c707902::t_bd082ed17d30f5 673,687,689,696,701-702,709,5621-5624
+src/ecb/ecb/infrastructure/task_benchmark/config.py
+  s_0ce64e2c707902::t_bd082ed17d30f5 26,30-32,47-50,57,273-275
+  s_0ce64e2c707902::t_d0391fcb40b833 18-20
+src/ecb/ecb/servers/web/task_benchmark_wiring.py
+  s_0ce64e2c707902::t_bd082ed17d30f5 109
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "e702b57ee682360f168297e8b2da300f311e39e7",
+  "prompts": {},
+  "sessions": {
+    "s_0ce64e2c707902": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23b0a-eb30-75f0-a344-160ffeeb589c",
+        "model": "GLM-5.3"
+      },
+      "human_author": "msjbear <shangjian.msj@antfin.com>"
+    }
+  }
+}
