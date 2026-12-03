@@ -2,11 +2,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({
   config: {
-    mode: "mysql" as "mysql" | "sqlite", sqlitePath: ":memory:",
+    mode: "mysql" as "mysql" | "zdas" | "sqlite", sqlitePath: ":memory:",
     mysql: { host: "localhost", port: 3306, user: "test", password: "", database: "test", poolSize: 1, poolMin: 0 },
   },
   query: vi.fn(async (_sql: string, _params?: unknown[]): Promise<unknown[]> => { throw new Error("Unexpected query"); }),
-  connection: vi.fn(async () => ({ release: vi.fn() })),
+  connection: vi.fn(async () => ({ release: vi.fn(), query: vi.fn(async (_sql: string) => {}) })),
   close: vi.fn(async () => {}),
   repair: vi.fn(async () => {}),
 }));
@@ -17,14 +17,17 @@ vi.mock("../db/config.js", async original => ({
   ...await original<typeof import("../db/config.js")>(),
   resolveDbConfig: () => state.config,
 }));
-vi.mock("../schema.js", () => ({
+vi.mock("../schema.js", async () => ({
   migrations: [
     { version: 1, description: "ordinary", sql: ["CREATE TABLE ordinary_probe (id INT)"] },
     { version: 2, description: "repair", selfHealing: true, migrate: state.repair, sql: [] },
+    ...(await import("../schema-retry-audit.js")).retryAuditMigrations,
+    ...(await import("../schema-retry-audit-producers.js")).retryAuditProducerMigrations,
+    ...(await import("../schema-audited-retry-node.js")).auditedRetryNodeMigrations,
   ],
   sqliteTriggers: [],
 }));
-// Strategy tests register only the ordinary and repair probes above.
+// Strategy tests register only the ordinary and repair probes and the real v162–v164.
 vi.mock("../schema-workflow-snapshot.js", () => ({ workflowSnapshotMigrations: [] }));
 vi.mock("../schema-ordinary-run-request.js", async original => ({
   ...await original<typeof import("../schema-ordinary-run-request.js")>(),
@@ -38,6 +41,8 @@ vi.mock("../schema-approval-input-snapshot.js", () => ({ approvalInputSnapshotMi
 vi.mock("../schema-run-recovery-batch.js", () => ({ runRecoveryBatchMigrations: [] }));
 
 import { closeDatabase, initDatabase } from "../db.js";
+import { retryAuditMysqlDdl } from "../schema-retry-audit.js";
+import { retryAuditMysqlFixture } from "./retry-audit-mysql-fixture.js";
 const ledgerInsert = "INSERT INTO schema_version (version, description) VALUES (?, ?)";
 
 function schemaQuery(sql: string): unknown[] {
@@ -54,7 +59,7 @@ function schemaQuery(sql: string): unknown[] {
 beforeEach(() => {
   vi.clearAllMocks();
   state.config.mode = "mysql";
-  state.connection.mockResolvedValue({ release: vi.fn() });
+  state.connection.mockResolvedValue({ release: vi.fn(), query: vi.fn(async (_sql: string) => {}) });
   state.query.mockReset();
   state.query.mockImplementation(async sql => schemaQuery(sql));
 });
@@ -71,6 +76,32 @@ describe("database initialization strategy", () => {
       [1, "ordinary"], [2, "repair"],
     ]);
     expect(sql.some(query => /clawweb_pack_operations/i.test(query))).toBe(false);
+    expect(state.repair).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ["mysql", "missing"], ["mysql", "incompatible"], ["mysql", "manual"],
+    ["zdas", "missing"], ["zdas", "incompatible"], ["zdas", "manual"],
+  ] as const)("starts %s with %s v162 schema without any v162–v164 SQL or ledger access", async (dbType, provisioned) => {
+    state.config.mode = dbType;
+    const fixture = retryAuditMysqlFixture();
+    if (provisioned !== "missing") retryAuditMysqlDdl.forEach(ddl => fixture.execute(ddl));
+    if (provisioned === "incompatible") fixture.indexes.find(row => row.column_name === 'event_id')!.sub_part = 8;
+    const auditLedgerAccess = (sql: string, params?: unknown[]) => sql.includes('schema_version')
+      && ([162, 163, 164].includes(Number(params?.[0])) || /WHERE version/i.test(sql));
+    state.query.mockImplementation(async (sql, params) => {
+      if (auditLedgerAccess(sql, params)) throw new Error('v162–v164 ledger access denied');
+      const rows = fixture.read(sql, params);
+      return rows ? [rows, []] : schemaQuery(sql);
+    });
+    const { db } = await initDatabase(); // Same default call as mode === undefined in the internal bootstrap.
+    expect(db.dbType).toBe(dbType);
+    expect(state.query.mock.calls.filter(([sql, params]) => fixture.read(sql, params) !== undefined)).toEqual([]);
+    expect(state.query.mock.calls.filter(([sql]) => /^(?:ALTER|CREATE (?:UNIQUE )?INDEX)/i.test(sql))).toEqual([]);
+    expect(state.query.mock.calls.filter(([sql, params]) => auditLedgerAccess(sql, params))).toEqual([]);
+    const auditTables = /retry_audit_producer|audited_retry_(execution_owners|node_executions)/;
+    expect(state.query.mock.calls.some(([sql, params]) => auditTables.test(sql)
+      || params?.some(param => typeof param === 'string' && auditTables.test(param)))).toBe(false);
     expect(state.repair).toHaveBeenCalledOnce();
   });
 

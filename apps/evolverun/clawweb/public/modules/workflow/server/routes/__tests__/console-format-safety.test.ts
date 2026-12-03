@@ -211,20 +211,16 @@ describe("route console format strings treat request-derived values as data", ()
     expect(console.error).not.toHaveBeenCalled();
   });
 
-  it("keeps admin deletion successful when flow-control cleanup fails", async () => {
+  it("reports an atomic admin deletion failure without interpreting its diagnostic", async () => {
     const error = originalFailure();
-    const flowRepo = { findByFlowId: vi.fn().mockResolvedValue({ workflow_id: "workflow-1" }), deleteByFlowId: vi.fn().mockResolvedValue(true) };
-    const nodes = { deleteByFlowId: vi.fn().mockResolvedValue(2) };
-    const events = { deleteByFlowId: vi.fn().mockResolvedValue(3) };
-    const controls = { releaseAllSlotsForFlowByFlowId: vi.fn().mockRejectedValue(error) };
-    const base = await listen(createRunsRouter(flowRepo as never, nodes as never, events as never, null, null, controls as never), true);
+    const deleteWithRelatedData = vi.fn().mockRejectedValue(error);
+    const base = await listen(createRunsRouter({ deleteWithRelatedData } as never, {} as never, {} as never,
+      null, null, {} as never), true);
     const response = await fetch(`${base}/${encodeURIComponent(id)}`, { method: "DELETE" });
-    expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ deleted: true, details: { nodes: 2, events: 3, metrics: 0, alerts: 0 } });
-    expect(flowRepo.deleteByFlowId).toHaveBeenCalledExactlyOnceWith(id);
-    expectDiagnostic("warn", "[runs] failed to release flow-control for flow %s:", [id], error,
-      `[runs] failed to release flow-control for flow ${id}:`);
-    expect(console.error).not.toHaveBeenCalled();
+    expect(response.status).toBe(500);
+    expect(await response.json()).toEqual({ error: "Internal Server Error", message });
+    expect(deleteWithRelatedData).toHaveBeenCalledExactlyOnceWith(id, { flowControl: true, metrics: false, alerts: false });
+    expectDiagnostic("error", "[runs] request failed:", [], error, "[runs] request failed:");
   });
 
   it("keeps workflow save successful with literal permission/history messages and original stacks", async () => {

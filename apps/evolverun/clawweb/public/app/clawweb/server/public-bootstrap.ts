@@ -74,6 +74,7 @@ import { createRepairAisExecution, resolveRepairAisConfiguration } from "./repai
 import { createWorkflowAiDraftRuntime } from "./workflow-ai-draft-runtime.js";
 import { createWorkflowAiDraftBaasExecution } from "./workflow-ai-draft-baas-execution.js";
 import { createInternalEngineAuth } from "./internal-engine-auth.js";
+import { createAuditedRetryCanary, type AuditedRetryCanary } from "@avernet/workflow/server/routes/internal/audited-retry-canary";
 import { createAutoHealTriggerRun } from "./auto-heal-trigger-run.js";
 import { createAIStudioTrainRuntime, captureAIStudioRawBody, type AIStudioTrainPublicAuth } from "./aistudio-train-runtime.js";
 
@@ -111,7 +112,7 @@ export type UnifiedSaveHost = Readonly<{
 
 /** Server-only ACL for complete Editor deployment candidates; omission denies
  * Editor deployment. It never supplies identity or grants Pack file writes. */
-export function createClawWebBootstrap(options: { sessionRecovery?: SessionRecoveryRuntime; unifiedSave?: UnifiedSaveHost; authorizeSnapshotDeploy?: AuthorizeSnapshotDeploy; aistudioTrain?: AIStudioTrainPublicAuth; callbackCompensation?: CallbackCompensationHost; runRecovery?: RunRecoveryHost } = {}): ClawWebBootstrap {
+export function createClawWebBootstrap(options: { sessionRecovery?: SessionRecoveryRuntime; unifiedSave?: UnifiedSaveHost; authorizeSnapshotDeploy?: AuthorizeSnapshotDeploy; aistudioTrain?: AIStudioTrainPublicAuth; callbackCompensation?: CallbackCompensationHost; runRecovery?: RunRecoveryHost; auditedRetryCanary?: AuditedRetryCanary } = {}): ClawWebBootstrap {
   return {
     async start(context) {
       const port = Number.parseInt(process.env.PORT ?? "3001", 10);
@@ -269,10 +270,8 @@ export function createClawWebBootstrap(options: { sessionRecovery?: SessionRecov
       app.use("/api/insight/v1", createInsightManagementRuntime(db).router);
       app.use("/api/insight/v1", createInsightRouter(insight.service));
       // Keep browser approval identity separate from authenticated engine delivery/ACKs.
-      const engineAuth = createInternalEngineAuth({
-        environment: context.environment,
-        publicKeyB64: resolveSignatureConfig().publicKeyB64,
-      });
+      const ordinaryPublicKeyB64 = resolveSignatureConfig().publicKeyB64;
+      const engineAuth = createInternalEngineAuth({ environment: context.environment, publicKeyB64: ordinaryPublicKeyB64 });
       const approvalCardRepo = new ApprovalCardRepository(db);
       // Mount first so the current-card session path and workbench search/detail
       // cannot be shadowed by the legacy approval router.
@@ -316,9 +315,10 @@ export function createClawWebBootstrap(options: { sessionRecovery?: SessionRecov
       const alertRepo = new AlertRepository(db);
       const flowControlRepo = new FlowControlRepository(db);
       const execStepLogRepo = new ExecutionStepLogRepository(db);
-      app.use("/api/internal/runs", engineAuth, createInternalRunsRouter(
-        flowRunRepo, nodeExecRepo, resolveFlowControlConfig(),
-      ));
+      const auditedRetry = await createAuditedRetryCanary(db, options.auditedRetryCanary, ordinaryPublicKeyB64);
+      const runsRouter = createInternalRunsRouter(flowRunRepo, nodeExecRepo, resolveFlowControlConfig(), {}, undefined,
+        auditedRetry?.delivery, auditedRetry?.audit, auditedRetry?.nodes, auditedRetry?.closeout);
+      app.use('/api/internal/runs', engineAuth, ...(auditedRetry ? [auditedRetry.capabilities] : []), runsRouter);
       app.use("/api/internal/bot-workflow-permissions", engineAuth, createInternalBotWorkflowPermissionsRouter(botPermRepo));
       const facadeRepo = new FacadeBindingRepository(db);
       // The public development identity can come from an unverified cookie.

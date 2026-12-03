@@ -120,9 +120,9 @@ not run an old direct writer for a Bot/stage opted in to fenced retry.
 Configure exact browser origins, not values derived from `Host` or forwarded
 headers. Before enabling batch recovery, provision both managed MySQL migrations:
 
-- `public/shared/scripts/sql/migrate_v162_run_recovery_batch_mysql.sql` stores
+- `public/shared/scripts/sql/migrate_v165_run_recovery_batch_mysql.sql` stores
   batch and attempt coordination state.
-- `public/shared/scripts/sql/migrate_v163_run_recovery_launch_origin_mysql.sql`
+- `public/shared/scripts/sql/migrate_v166_run_recovery_launch_origin_mysql.sql`
   adds a private, write-once snapshot of the original Bot ID, session ID and
   session key from trusted engine registration. It does not copy credentials,
   native checkpoints or workflow inputs. It does not backfill old rows from

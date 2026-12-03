@@ -1,3 +1,5 @@
+import { INVALID_AUDITED_APPROVAL_OUTPUT } from '../contracts/audited-retry-approval.js';
+import { publicApprovalDeliveryMode } from '../repositories/approval-card-repository.js';
 import { Router, type Request, type Response, type NextFunction } from 'express'
 import { invalidateResolvedCache } from './internal/approval-cards.js'
 import { approvalOrigins, isTrustedApprovalRead, type ApprovalOriginOptions } from './approval-read-origin.js'
@@ -105,7 +107,7 @@ export function createApprovalWorkbenchRouter(store: ApprovalWorkbenchStore, res
         ...visibleApprovalInputs(card, principal),
         inputSnapshotAt:card.input_snapshot_at == null ? null : Number(card.input_snapshot_at),taskStatus:card.status,
         approvalPolicy:card.approval_policy,approvedBy,rejectedBy,status:card.status,
-        deliveryMode:card.delivery_mode,createdAt:card.created_at,resolvedAt:card.resolved_at,comment:card.comment,note,detail,
+        deliveryMode:publicApprovalDeliveryMode(card.delivery_mode),createdAt:card.created_at,resolvedAt:card.resolved_at,comment:card.comment,note,detail,
         runStatus, canAct:isApprover && latestCardId === id && activeApprovalRun(runStatus) && card.status==='pending' && !hasActor(approvedBy) && !hasActor(rejectedBy)})
     } catch { res.status(503).json({message:'审批详情暂不可用'}) }
   })
@@ -130,6 +132,9 @@ export function createApprovalWorkbenchRouter(store: ApprovalWorkbenchStore, res
       const storedComment = detail && Object.keys(detail).length ? JSON.stringify({note:comment ?? '',detail}) : comment ?? undefined
       const result = await store.resolveActive(id, principal.userId, action, storedComment)
       if (!result.ok) {
+        if (result.code === INVALID_AUDITED_APPROVAL_OUTPUT) {
+          res.status(400).json({ code: result.code, message: result.error }); return
+        }
         const status = result.error === '您不是此审批的授权审批人' ? 403 : result.error === '审批记录未找到' ? 404 : 409
         res.status(status).json({message:result.error ?? '审批未完成'}); return
       }

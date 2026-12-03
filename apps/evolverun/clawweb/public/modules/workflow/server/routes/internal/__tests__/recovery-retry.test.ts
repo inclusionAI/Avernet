@@ -82,12 +82,28 @@ it('rolls back retry admission if persisting its receipt fails', async () => {
   } finally { await f.close(); }
 });
 
-
 it('does not claim the running generation of a legacy retry', async () => {
   const f = await fixture();
   try {
     expect((await f.put({ legacy: 'checkpoint' })).status).toBe(200);
     expect((await f.put()).status).toBe(409);
+    expect(f.events()).toEqual([]);
+  } finally { await f.close(); }
+});
+
+it.each(['received', 'failed'])('does not reopen a v2-owned run or replay its epoch (%s)', async (state) => {
+  const f = await fixture();
+  try {
+    f.raw.exec(`CREATE TABLE flow_retry_requests (flow_id TEXT, status TEXT, retry_state TEXT)`);
+    f.raw.prepare(`INSERT INTO flow_retry_requests VALUES ('flow', 'v2_managed', ?)`).run(state);
+    expect((await f.put()).status).toBe(409);
+    expect((await f.put({ legacy: 'bare' })).status).toBe(409);
+    expect((await f.put({ legacy: 'checkpoint' })).status).toBe(409);
+    expect(f.flow()).toEqual({ status: 'failed', retry_epoch: 2, completed_at: 30 });
+    f.raw.exec(`UPDATE flow_runs SET status = 'running', retry_epoch = 3, completed_at = NULL`);
+    expect((await f.put()).status).toBe(409);
+    expect((await f.put({ flowId: 'FLOW', legacy: 'bare' })).status).toBe(409);
+    expect((await f.put({ legacy: 'checkpoint' })).status).toBe(409);
     expect(f.events()).toEqual([]);
   } finally { await f.close(); }
 });

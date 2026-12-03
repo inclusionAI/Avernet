@@ -7,7 +7,7 @@ const servers: Server[]=[];
 afterEach(async()=>{await Promise.all(servers.splice(0).map(s=>new Promise<void>((resolve,reject)=>s.close(err=>err?reject(err):resolve()))));});
 async function fixture(content: unknown) {
  const row: ApprovalCardRow={id:1,flow_id:'flow-1',node_id:'review',workflow_id:'test',workflow_title:'流程',approval_type:'HUMAN_CONFIRM',message:'确认',card_fields_json:JSON.stringify(content),approver_ids:'reviewer',approver_names:'审核人',approval_policy:'any',approved_by:'',rejected_by:'',status:'pending',delivery_mode:'card-web',created_at:100,resolved_at:null,comment:null};
- const db={query:async(_sql:string,p:unknown[])=>p?.[0]===1?[{...row}]:[],exec:async(_sql:string,p:unknown[])=>{[row.approved_by,row.rejected_by,row.status,row.resolved_at,row.comment]=p as any;return {affectedRows:1};}};
+ const db={dialect:{driver:'sqlite'},dbType:'sqlite',transaction:async(fn:(tx:unknown)=>Promise<unknown>)=>fn(db),query:async(_sql:string,p:unknown[])=>p?.[0]===1?[{...row}]:[],exec:async(_sql:string,p:unknown[])=>{[row.approved_by,row.rejected_by,row.status,row.resolved_at,row.comment]=p as any;return {affectedRows:1};}};
  const app=express();app.use(express.json());app.use('/approval',createApprovalRouter(db as any, {
  dingTalk: {
    clientId: 'test-client-id',
@@ -114,7 +114,7 @@ it('contains read and write driver errors before raw SQL/body/stacks reach a res
  try {
   for(const operation of ['read','write']) {
    const row={id:1,flow_id:'f',node_id:'n',approver_ids:'reviewer',approved_by:'',rejected_by:'',status:'pending',approval_policy:'any'};
-   const db={query:async()=>{if(operation==='read')throw failure;return [row]},exec:async()=>{throw failure}};
+   const db={dialect:{driver:'sqlite'},dbType:'sqlite',transaction:async(fn:(tx:unknown)=>Promise<unknown>)=>fn(db),query:async(sql:string)=>{if(operation==='read')throw failure;return /FROM approval_cards/.test(sql) ? [row] : []},exec:async()=>{throw failure}};
    const forwarded=vi.fn();
    const app=express();app.use(express.json());app.use('/approval',createApprovalRouter(db as never,{resolveSessionIdentity:async()=>({ok:true,userId:'reviewer'}),dingTalk:{clientId:'client',corpId:'corp',exchangeAuthCode:async()=>({ok:true,userId:'reviewer'})}}));
    app.use(((error, _req, res, _next)=>{forwarded(error);res.status(500).json({message:'host error'})}) as express.ErrorRequestHandler);

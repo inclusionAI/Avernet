@@ -7,7 +7,7 @@
  *   POST  /:id/processed — mark a card as processed
  */
 import { Router, type Request, type Response } from "express";
-import { ApprovalCardRepository } from "../../repositories/approval-card-repository.js";
+import { AUDITED_CARD_WEB_MODE, AuditedApprovalWriteConflict, ApprovalCardRepository } from "../../repositories/approval-card-repository.js";
 import { apiLog } from "../internal-logger.js";
 import { asyncHandler } from "@avernet/clawweb-shared/server/middleware/async-handler";
 
@@ -133,6 +133,10 @@ export function createInternalApprovalCardsRouter(approvalCardRepo: ApprovalCard
         badRequest("Optional card fields and recipient lists must be strings");
         return;
       }
+      if (delivery_mode === AUDITED_CARD_WEB_MODE) {
+        badRequest("Reserved approval delivery mode");
+        return;
+      }
       if (notification_names !== undefined && notification_ids === undefined) {
         badRequest("notification_names requires notification_ids");
         return;
@@ -210,7 +214,11 @@ export function createInternalApprovalCardsRouter(approvalCardRepo: ApprovalCard
       const id = creation.id;
       invalidateResolvedCache();
       res.status(201).json({ success: true, data: approvalCardCreationData(id) });
-    } catch {
+    } catch (error) {
+      if (error instanceof AuditedApprovalWriteConflict) {
+        res.status(409).json({ success: false, error: "Conflict", code: "AUDITED_RETRY_OWNER", message: "Approval is owned by an audited retry" });
+        return;
+      }
       // Driver diagnostics may include interpolated launch input; neither logs nor
       // responses should reflect them. The repository still rejects DB failures.
       // The shared logger synthesizes stacks for 500s; keep this failure operation-only.

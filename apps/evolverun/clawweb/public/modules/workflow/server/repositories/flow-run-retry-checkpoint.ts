@@ -1,11 +1,13 @@
 import { isDeepStrictEqual } from 'node:util';
 import type { IDatabase } from '@avernet/clawweb-shared/server/db';
-import { exactRecoveryColumn, findRecoveryRetryReceipt, hasFencedRetryGeneration, insertRecoveryRetryReceipt, type RecoveryRetryAdmission } from './run-recovery-retry-admission.js';
+import { hasAuditedRetryOwner } from './legacy-retry-write-fence.js';
+import { exactRecoveryColumn, findRecoveryRetryReceipt, hasFencedRetryGeneration, insertRecoveryRetryReceipt,
+  type RecoveryRetryAdmission } from './run-recovery-retry-admission.js';
 
 export class RetryCheckpointInvalid extends Error {}
 class SavedCheckpointConflict extends Error {}
 type State = Record<string, unknown>;
-type SavedRun = {
+export type SavedRetryRun = {
   status: string; retry_epoch: number | null; workflow_id: string;
   state_json: string | null; params_json: string | null; completed_at: number | null;
 };
@@ -37,7 +39,7 @@ export function validateRetryCheckpoint(stateJson: unknown, nextEpoch: number): 
   return state;
 }
 
-function prepareCheckpoint(row: SavedRun, next: State, stateJson: string, previousEpoch: number): { stateJson: string; paramsJson: string | null } {
+function prepareCheckpoint(row: SavedRetryRun, next: State, stateJson: string, previousEpoch: number): { stateJson: string; paramsJson: string | null } {
   try {
     const params = row.params_json === null ? null : objectJson(row.params_json);
     const hasEmbedded = params !== null && Object.hasOwn(params, '_clawmind_state');
@@ -68,53 +70,92 @@ function prepareCheckpoint(row: SavedRun, next: State, stateJson: string, previo
   } catch { throw new SavedCheckpointConflict('Saved retry checkpoint conflicts with the original attempt'); }
 }
 
-/** Canonical and historical state are one generation-bearing parent-row CAS. */
+const exact = exactRecoveryColumn;
+
+/** Lock the parent before touching its retry ledger. Call only inside a transaction. */
+export async function lockRetryRun(tx: IDatabase, flowId: string): Promise<SavedRetryRun | undefined> {
+  const [row] = await tx.query<SavedRetryRun>(
+    `SELECT status, retry_epoch, workflow_id, state_json, params_json, completed_at FROM flow_runs
+     WHERE flow_id = ? AND ${exact(tx, 'flow_id')}${tx.dialect.driver === 'mysql2' ? ' FOR UPDATE' : ''}`, [flowId, flowId]);
+  return row;
+}
+
+/** Update a locked run and its checkpoint, without treating a same-epoch write as a replay. */
+export async function updateRetryCheckpoint(tx: IDatabase, flowId: string, row: SavedRetryRun,
+  nextEpoch: number, stateJson: string, recovery?: RecoveryRetryAdmission): Promise<boolean> {
+  const next = validateRetryCheckpoint(stateJson, nextEpoch);
+  if (next.workflowId !== undefined && next.workflowId !== row.workflow_id) {
+    throw new RetryCheckpointInvalid('state_json checkpoint workflow identity does not match the run');
+  }
+  if (['cancelled', 'canceled'].includes(row.status.trim().toLowerCase()) || (row.retry_epoch ?? 0) !== nextEpoch - 1) return false;
+  if (recovery && (row.status !== 'failed' || row.completed_at == null || row.completed_at <= 0)) return false;
+  let checkpoint: { stateJson: string; paramsJson: string | null };
+  try { checkpoint = prepareCheckpoint(row, next, stateJson, nextEpoch - 1); }
+  catch (error) { if (error instanceof SavedCheckpointConflict) return false; throw error; }
+  const conditions = ['flow_id = ?', exact(tx, 'flow_id'), 'COALESCE(retry_epoch, 0) = ?'];
+  const params: unknown[] = [flowId, flowId, nextEpoch - 1];
+  for (const [column, value] of Object.entries(row) as [keyof SavedRetryRun, SavedRetryRun[keyof SavedRetryRun]][]) {
+    if (value === null) conditions.push(`${column} IS NULL`);
+    else { conditions.push(typeof value === 'string' ? exact(tx, column) : `${column} = ?`); params.push(value); }
+  }
+  if (recovery) {
+    conditions.push('parent_flow_id IS NULL');
+    // Select the latest execution before testing its status; attempt numbers can reset on retry.
+    const latestStatus = `(SELECT status FROM node_executions WHERE ${exact(tx, 'flow_id')} AND ${exact(tx, 'workflow_id')}
+      AND ${exact(tx, 'node_id')} ORDER BY started_at DESC, id DESC LIMIT 1)`;
+    conditions.push(exact(tx, latestStatus));
+    params.push(flowId, row.workflow_id, recovery.nodeId, 'failed');
+  }
+  const result = await tx.exec(
+    `UPDATE flow_runs SET status = 'running', retry_epoch = ?, state_json = ?, params_json = ?, completed_at = NULL, gmt_modified = ?
+     WHERE ${conditions.join(' AND ')}`, [nextEpoch, checkpoint.stateJson, checkpoint.paramsJson, tx.dialect.now(), ...params]);
+  if (!Number.isSafeInteger(result.affectedRows) || result.affectedRows < 0 || result.affectedRows > 1) throw new Error('Invalid retry checkpoint affectedRows');
+  return result.affectedRows === 1;
+}
+
+type ResumeOutcome = 'resumed' | 'not_found' | 'conflict';
+
+/** Compatibility path for engines that do not send state_json. Never edit a checkpoint here. */
+export async function resumeWithoutCheckpoint(db: IDatabase, flowId: string, nextEpoch: number): Promise<ResumeOutcome> {
+  return db.transaction(async tx => {
+    const [row] = await tx.query<{ flow_id: string; status: string; retry_epoch: number | null }>(`SELECT flow_id, status, retry_epoch
+      FROM flow_runs WHERE flow_id = ?${tx.dialect.driver === 'mysql2' ? ' FOR UPDATE' : ''}`, [flowId]);
+    if (!row) return 'not_found';
+    if (await hasAuditedRetryOwner(tx, row.flow_id)) return 'conflict';
+    // Replay may not borrow a generation already admitted by batch recovery. Use the stored ID.
+    if (row.status === 'running' && row.retry_epoch === nextEpoch) {
+      return await hasFencedRetryGeneration(tx, row.flow_id, nextEpoch) ? 'conflict' : 'resumed';
+    }
+    if ((row.retry_epoch ?? 0) !== nextEpoch - 1) return 'conflict';
+    const result = await tx.exec(`UPDATE flow_runs SET status = 'running', retry_epoch = ?, completed_at = NULL, gmt_modified = ?
+      WHERE flow_id = ? AND LOWER(TRIM(status)) NOT IN ('cancelled', 'canceled') AND COALESCE(retry_epoch, 0) = ?`,
+    [nextEpoch, tx.dialect.now(), row.flow_id, nextEpoch - 1]);
+    return result.affectedRows > 0 ? 'resumed' : 'conflict';
+  });
+}
+
+/** Legacy v1 or the receipt-backed recovery path. Neither may reopen a v2-owned run. */
 export async function resumeWithCheckpoint(
   db: IDatabase, flowId: string, nextEpoch: number, stateJson: string, recovery?: RecoveryRetryAdmission,
-): Promise<'resumed' | 'not_found' | 'conflict'> {
+): Promise<ResumeOutcome> {
   const next = validateRetryCheckpoint(stateJson, nextEpoch);
   return db.transaction(async tx => {
-    const exact = (column: string) => exactRecoveryColumn(tx, column);
-    const [row] = await tx.query<SavedRun>(
-      `SELECT status, retry_epoch, workflow_id, state_json, params_json, completed_at FROM flow_runs
-       WHERE ${exact('flow_id')}${tx.dialect.driver === 'mysql2' ? ' FOR UPDATE' : ''}`, [flowId]);
+    const row = await lockRetryRun(tx, flowId);
     if (!row) return 'not_found';
     if (next.workflowId !== undefined && next.workflowId !== row.workflow_id) {
       throw new RetryCheckpointInvalid('state_json checkpoint workflow identity does not match the run');
     }
     if (['cancelled', 'canceled'].includes(row.status.trim().toLowerCase())
       || ['_fanoutIdentity', '_fanoutRevision'].some(key => Object.hasOwn(next, key))) return 'conflict';
-    // Replayed admission is not permission to roll back this attempt's progress.
+    if (await hasAuditedRetryOwner(tx, flowId)) return 'conflict';
     const identity = { flowId, workflowId: row.workflow_id };
+    // A replay never rewrites a checkpoint already in progress.
     if (row.status === 'running' && row.retry_epoch === nextEpoch && row.completed_at === null) {
       const replay = recovery ? await findRecoveryRetryReceipt(tx, identity, nextEpoch, recovery)
         : !await hasFencedRetryGeneration(tx, flowId, nextEpoch);
       return replay ? 'resumed' : 'conflict';
     }
-    if ((row.retry_epoch ?? 0) !== nextEpoch - 1
-      || (recovery && (row.status !== 'failed' || row.completed_at == null || row.completed_at <= 0))) return 'conflict';
-    let checkpoint: { stateJson: string; paramsJson: string | null };
-    try { checkpoint = prepareCheckpoint(row, next, stateJson, nextEpoch - 1); }
-    catch (error) { if (error instanceof SavedCheckpointConflict) return 'conflict'; throw error; }
-    const conditions = [exact('flow_id'), 'COALESCE(retry_epoch, 0) = ?'];
-    const params: unknown[] = [flowId, nextEpoch - 1];
-    for (const [column, value] of Object.entries(row)) {
-      if (value === null) conditions.push(`${column} IS NULL`);
-      else { conditions.push(typeof value === 'string' ? exact(column) : `${column} = ?`); params.push(value); }
-    }
-    if (recovery) {
-      conditions.push('parent_flow_id IS NULL');
-      // Do not filter failure before selecting the latest attempt: a manual retry can reset attempt numbering.
-      const latestStatus = `(SELECT status FROM node_executions WHERE ${exact('flow_id')} AND ${exact('workflow_id')}
-        AND ${exact('node_id')} ORDER BY started_at DESC, id DESC LIMIT 1)`;
-      conditions.push(exact(latestStatus));
-      params.push(flowId, row.workflow_id, recovery.nodeId, 'failed');
-    }
-    const result = await tx.exec(
-      `UPDATE flow_runs SET status = 'running', retry_epoch = ?, state_json = ?, params_json = ?, completed_at = NULL, gmt_modified = ?
-       WHERE ${conditions.join(' AND ')}`, [nextEpoch, checkpoint.stateJson, checkpoint.paramsJson, tx.dialect.now(), ...params]);
-    if (!Number.isSafeInteger(result.affectedRows) || result.affectedRows < 0 || result.affectedRows > 1) throw new Error('Invalid retry checkpoint affectedRows');
-    if (result.affectedRows !== 1) return 'conflict';
+    if (!await updateRetryCheckpoint(tx, flowId, row, nextEpoch, stateJson, recovery)) return 'conflict';
     if (recovery) await insertRecoveryRetryReceipt(tx, identity, nextEpoch, recovery);
     return 'resumed';
   });

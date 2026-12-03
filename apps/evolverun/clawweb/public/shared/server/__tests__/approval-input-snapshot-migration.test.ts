@@ -10,11 +10,12 @@ import { approvalInputSnapshotDdl, approvalInputSnapshotMigrations } from '../sc
 const migration = approvalInputSnapshotMigrations[0];
 afterEach(() => vi.restoreAllMocks());
 
-it('registers v161 exactly once and keeps v160 retired', () => {
+it('registers v161 exactly once after prior approvals without reusing retired v160', () => {
   const all = registry.collectMigrations();
   expect(migration.version).toBe(161);
   expect(all.filter(m => m.version === 161)).toEqual([migration]);
-  expect(all.some(m => m.version === 160)).toBe(false);
+  expect(all.find(m => m.version === 160)).toBeUndefined();
+  expect(all.indexOf(migration)).toBeGreaterThan(all.findIndex(m => m.version === 159));
 });
 
 it('rejects a duplicate v161 without weakening existing registry guards', () => {

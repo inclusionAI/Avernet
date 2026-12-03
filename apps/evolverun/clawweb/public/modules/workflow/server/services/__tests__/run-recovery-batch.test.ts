@@ -91,6 +91,18 @@ it('previews by completion time, freezes eligibility, and never dispatches while
   expect(f.sender).not.toHaveBeenCalled();
 });
 
+it('separates latest persisted node from the latest by execution time', async () => {
+  const f = await fixture();
+  await f.run('different-order');
+  await f.node('different-order', 'content-analysis', 'failed');
+  await f.node('different-order', 'content-analysis', 'succeeded');
+  await f.db.exec(`UPDATE node_executions SET started_at = ?, attempt = 12
+    WHERE flow_id = 'different-order' AND status = 'failed'`, [EPOCH - 5]);
+  const nodes = new NodeExecutionRepository(f.db);
+  expect(await nodes.findLatestByFlowId('different-order')).toMatchObject([{ status: 'succeeded', attempt: 1 }]);
+  expect(await nodes.findLatestByFlowId('different-order', 'execution-time')).toMatchObject([{ status: 'failed', attempt: 12 }]);
+});
+
 it('serializes a competing worker claim and only retries a correlated failed generation', async () => {
   const f = await fixture();
   await f.run('original'); await f.node('original');

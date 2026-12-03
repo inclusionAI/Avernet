@@ -1,6 +1,7 @@
 import type { IDatabase } from '@avernet/clawweb-shared/server/db';
 import { FanoutStateRepository } from './fanout-state-repository.js';
-import { matchesRetryEpoch, protectedTerminalStatuses, withRetryEpochRead } from './flow-run-write-fence.js';
+import { matchesRetryEpoch, protectedTerminalStatuses, withLockedRetryEpochRead } from './flow-run-write-fence.js';
+import { hasAuditedRetryOwner } from './legacy-retry-write-fence.js';
 
 type MirrorRow = { status: string; state_json: string | null; params_json: string | null; current_phase: string | null;
   completed_at: number | null; retry_epoch?: number | null };
@@ -8,7 +9,7 @@ type MirrorRow = { status: string; state_json: string | null; params_json: strin
 export async function writeRunMirror(
   db: IDatabase, flowId: string, column: 'state_json' | 'current_phase', value: string, retryEpoch?: number,
 ): Promise<boolean> {
-  return db.transaction(tx => withRetryEpochRead(tx, async (locked, epoch) => {
+  return db.transaction(tx => withLockedRetryEpochRead(tx, async (locked, epoch) => {
     const exact = locked.dialect.driver === 'mysql2' ? 'BINARY flow_id = BINARY ?' : 'flow_id COLLATE BINARY = ?';
     const lock = locked.dialect.driver === 'mysql2' ? ' FOR UPDATE' : '';
     return (await locked.query<MirrorRow>(`SELECT status, state_json, params_json, current_phase, completed_at${epoch ? ', retry_epoch' : ''}
@@ -16,6 +17,7 @@ export async function writeRunMirror(
   }, async (locked, row) => {
     if (!row || !matchesRetryEpoch(row, retryEpoch) || !row.status
       || row.status !== row.status.trim().toLowerCase()) return false;
+    if (await hasAuditedRetryOwner(locked, flowId)) return false;
     // Even a same-value acknowledgement must carry the original generation.
     if (protectedTerminalStatuses.includes(row.status) || row.completed_at !== null) return row[column] === value;
     if (column === 'state_json') {

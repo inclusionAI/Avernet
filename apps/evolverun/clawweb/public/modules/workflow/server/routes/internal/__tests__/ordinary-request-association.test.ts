@@ -75,6 +75,45 @@ describe('ordinary run request association', () => {
     expect(f.authorize.mock.calls.every(call => (call[1] as any).requestKey === 'key_A')).toBe(true);
     expect(f.authorize.mock.calls.at(-1)?.[1]).toMatchObject({ parent: { flowId: 'parent', workflowId: 'parent-wf' }, child: { flowId: 'child', workflowId: 'child-wf' }, requestKey: 'key_A' });
   });
+  it('fences first-use parent markers without disclosing ownership to denied callers', async () => {
+    const f = await fixture();
+    f.raw.exec(`CREATE TABLE flow_retry_requests (flow_id TEXT, status TEXT);
+      INSERT INTO flow_retry_requests VALUES ('parent', 'v2_managed');`);
+    const table = (name: 'flow_runs' | 'ordinary_run_requests' | 'flow_retry_requests') => f.raw.prepare(`SELECT * FROM ${name}`).all();
+    const parent = table('flow_runs');
+    f.authorize.mockResolvedValueOnce(false);
+    expect((await f.post('/request-association/register', start)).status).toBe(404);
+    expect(await f.post('/request-association/register', start)).toMatchObject({
+      status: 409, data: { success: false, error: 'Conflict' },
+    });
+    expect(table('flow_runs')).toEqual(parent);
+    expect(table('ordinary_run_requests')).toEqual([]);
+    expect(table('flow_retry_requests')).toEqual([{ flow_id: 'parent', status: 'v2_managed' }]);
+
+    f.raw.exec("UPDATE flow_retry_requests SET status='v2_rejected'");
+    expect((await f.post('/request-association/register', start)).status).toBe(201);
+  });
+
+  it('rejects a new association with an existing marker but preserves exact replay and lookup', async () => {
+    const f = await fixture();
+    expect((await f.post('/request-association/register', start)).status).toBe(201);
+    const runs = () => f.raw.prepare('SELECT * FROM flow_runs ORDER BY flow_id').all();
+    const associations = () => f.raw.prepare('SELECT * FROM ordinary_run_requests').all();
+    const before = { runs: runs(), associations: associations() };
+    f.raw.exec(`CREATE TABLE flow_retry_requests (flow_id TEXT, status TEXT);
+      INSERT INTO flow_retry_requests VALUES ('parent', 'v2_managed');`);
+
+    const retry = { ...start, flow_id: 'another-child' };
+    expect((await f.post('/request-association/register', { ...retry, ordinary_request_key: 'key_B' })).status).toBe(409);
+    expect(await f.post('/request-association/register', retry)).toMatchObject({
+      status: 200, data: { data: { created: false, flow_id: 'child' } },
+    });
+    expect(await f.post('/request-association/lookup', lookup)).toMatchObject({
+      status: 200, data: { data: { flow_id: 'child' } },
+    });
+    expect({ runs: runs(), associations: associations() }).toEqual(before);
+  });
+
   it('registers only pending runs and rejects malformed initial JSON without writing', async () => {
     const f = await fixture();
     for (const status of ['running', 'succeeded', 'failed', 'cancelled']) {

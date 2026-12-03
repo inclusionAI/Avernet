@@ -8,6 +8,7 @@ import { RepairBatchError } from '../contracts/repair-batch.js';
 import { registerRunRequest } from './run-request-registration.js';
 import { OrdinaryRunRequestRepository, assertOrdinaryRequestSchema, type OrdinaryRequestRow } from '../repositories/ordinary-run-request-repository.js';
 import type { FlowRunInsert } from '../repositories/flow-run-repository.js';
+import { hasAuditedRetryOwner } from '../repositories/legacy-retry-write-fence.js';
 
 export type OrdinaryPrincipal = { botId: string; ownerId: string };
 export type OrdinaryRunIdentity = Readonly<{ originBotId: string | null; userId: string | null;
@@ -192,6 +193,9 @@ export class OrdinaryRunRequestService {
       if (await readRun(tx, run.flowId, true)) throw conflict();
       const parentRun = await readRun(tx, parent, true);
       if (!parentRun) throw absent();
+      // The parent is locked. Reject new associations even if a prior write
+      // already installed its marker; exact replay and lookup are read-only.
+      if (await hasAuditedRetryOwner(tx, parentRun.flow_id)) throw conflict();
       if (parentRun.ordinary_run_marker !== null && !/^[0-9a-f]{64}$/.test(parentRun.ordinary_run_marker))
         throw new Error('Invalid parent run marker');
       const parentMarker = parentRun.ordinary_run_marker ?? randomBytes(32).toString('hex');

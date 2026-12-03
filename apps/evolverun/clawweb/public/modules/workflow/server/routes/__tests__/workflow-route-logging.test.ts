@@ -4,6 +4,7 @@ import { once } from "node:events";
 import type { Server } from "node:http";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { IDatabase } from "@avernet/clawweb-shared/server/db";
+import { dialectFor } from "@avernet/clawweb-shared/server/db/dialect";
 import type { BotWorkflowPermissionRepository } from "@avernet/clawweb-shared/server/repositories/bot-workflow-permission-repository";
 import { ApprovalCardRepository } from "../../repositories/approval-card-repository.js";
 import type { FlowRunRepository } from "../../repositories/flow-run-repository.js";
@@ -103,11 +104,14 @@ describe("workflow route exception logging without response changes", () => {
 
   it("propagates a real repository write failure while keeping the API failure operation-only", async () => {
     const error = persistenceFailureOrigin();
-    const db = {
+    const db: IDatabase = {
+      dbType: "sqlite",
+      dialect: dialectFor("sqlite"),
       query: vi.fn().mockResolvedValue([]),
       exec: vi.fn().mockRejectedValue(error),
       transaction: fn => fn(db),
-    } as unknown as IDatabase;
+      close: vi.fn().mockResolvedValue(undefined),
+    };
     const base = await listen(createInternalApprovalCardsRouter(new ApprovalCardRepository(db)));
     const response = await post(base, { flow_id: "flow-1", node_id: "review", workflow_id: "wf-1", approver_ids: "owner-1" });
     expect(response.status).toBe(500);

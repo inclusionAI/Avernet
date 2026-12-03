@@ -3,9 +3,16 @@ import { NodeReconcileConflict } from '../../repositories/node-reconcile.js';
  * Internal API routes for node_executions — write and read operations for ClawMind.
  */
 import { Router, type Request, type Response } from "express";
-import { NodeExecutionRepository } from "@avernet/workflow/server/repositories/node-execution-repository";
+import { LegacyNodeWriteConflict, NodeExecutionRepository } from "@avernet/workflow/server/repositories/node-execution-repository";
 import { apiLog, NODE_RECONCILE_LOG_PATH } from "@avernet/workflow/server/routes/internal-logger";
 import { asyncHandler } from "@avernet/clawweb-shared/server/middleware/async-handler";
+
+function respondToLegacyConflict(res: Response, error: unknown, path: string, method: 'WRITE' | 'PUT'): boolean {
+  if (!(error instanceof LegacyNodeWriteConflict)) return false;
+  apiLog(method, path, { status: 409, error: 'Audited retry owns this run' });
+  res.status(409).json({ success: false, error: 'Conflict', message: error.message });
+  return true;
+}
 
 export function createInternalNodeExecutionsRouter(nodeExecRepo: NodeExecutionRepository | null): Router {
   const router = Router();
@@ -100,6 +107,7 @@ export function createInternalNodeExecutionsRouter(nodeExecRepo: NodeExecutionRe
       apiLog("WRITE", "/node-executions", { flowId: flow_id, nodeId: node_id, status: 201, insertId: result });
       res.status(201).json({ success: true, data: { insertId: result, affectedRows: 1 } });
     } catch (error) {
+      if (respondToLegacyConflict(res, error, "/node-executions", 'WRITE')) return;
       const msg = error instanceof Error ? error.message : String(error);
       apiLog("WRITE", "/node-executions", { flowId: flow_id, nodeId: node_id, status: 500, error: msg }, error, res);
       res.status(500).json({ success: false, error: "Internal Server Error", message: msg });
@@ -167,6 +175,7 @@ export function createInternalNodeExecutionsRouter(nodeExecRepo: NodeExecutionRe
       apiLog("PUT", `/node-executions/${flowId}/${nodeId}/${attempt}/completion`, { flowId, nodeId, status: 200, newStatus: status, hasError: !!error_text });
       res.json({ success: true, data: row });
     } catch (error) {
+      if (respondToLegacyConflict(res, error, `/node-executions/${flowId}/${nodeId}/${attempt}/completion`, 'PUT')) return;
       const msg = error instanceof Error ? error.message : String(error);
       apiLog("PUT", `/node-executions/${flowId}/${nodeId}/${attempt}/completion`, { flowId, nodeId, status: 500, error: msg }, error, res);
       res.status(500).json({ success: false, error: "Internal Server Error", message: msg });
@@ -223,6 +232,7 @@ export function createInternalNodeExecutionsRouter(nodeExecRepo: NodeExecutionRe
       apiLog("PUT", `/node-executions/${id}/completion`, { id, status: 200, newStatus: status });
       res.json({ success: true, data: row });
     } catch (error) {
+      if (respondToLegacyConflict(res, error, `/node-executions/${id}/completion`, 'PUT')) return;
       const msg = error instanceof Error ? error.message : String(error);
       apiLog("PUT", `/node-executions/${id}/completion`, { id, status: 500, error: msg }, error, res);
       res.status(500).json({ success: false, error: "Internal Server Error", message: msg });
@@ -265,6 +275,7 @@ export function createInternalNodeExecutionsRouter(nodeExecRepo: NodeExecutionRe
       apiLog("PUT", `/node-executions/${flowId}/${nodeId}/${attempt}/progress`, { flowId, nodeId, status: 200 });
       res.json({ success: true, data: row });
     } catch (error) {
+      if (respondToLegacyConflict(res, error, `/node-executions/${flowId}/${nodeId}/${attempt}/progress`, 'PUT')) return;
       const msg = error instanceof Error ? error.message : String(error);
       apiLog("PUT", `/node-executions/${flowId}/${nodeId}/${attempt}/progress`, { flowId, nodeId, status: 500, error: msg }, error, res);
       res.status(500).json({ success: false, error: "Internal Server Error", message: msg });

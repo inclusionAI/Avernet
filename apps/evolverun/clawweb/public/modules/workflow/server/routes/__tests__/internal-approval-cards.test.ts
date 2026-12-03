@@ -59,6 +59,7 @@ function makeRepo(opts: {
 
   const db = {
     dbType: "sqlite",
+    dialect: { driver: "sqlite" },
     transaction: async (fn: (db: unknown) => Promise<unknown>) => fn(db),
     query: async (sql: string, params: unknown[]) => {
       queries.push({ sql, params });
@@ -136,12 +137,13 @@ describe("POST /approval-cards", () => {
 
     expect(res.status).toBe(201);
     expect(await res.json()).toEqual({ success: true, data: { id: 123, snapshot_capability: "approval-input-snapshot-v45" } });
-    expect(queries).toHaveLength(3);
-    expect(queries[0].sql).toContain("FROM approval_cards WHERE flow_id = ? AND node_id = ? AND status = 'pending'");
-    expect(queries[0].params).toEqual(["flow-1", "review"]);
-    expect(queries[1].sql).toContain("SELECT id, notification_ids, notification_names");
-    expect(queries[1].sql).toContain("WHERE flow_id = ? AND node_id = ? AND status = 'pending'");
-    expect(queries[2]).toEqual({
+    const businessQueries = queries.filter(q => /FROM approval_cards|SELECT params_json, input_json FROM flow_runs/.test(q.sql));
+    expect(businessQueries).toHaveLength(3);
+    expect(businessQueries[0].sql).toContain("FROM approval_cards WHERE flow_id = ? AND node_id = ? AND status = 'pending'");
+    expect(businessQueries[0].params).toEqual(["flow-1", "review"]);
+    expect(businessQueries[1].sql).toContain("SELECT id, notification_ids, notification_names");
+    expect(businessQueries[1].sql).toContain("WHERE flow_id = ? AND node_id = ? AND status = 'pending'");
+    expect(businessQueries[2]).toEqual({
       sql: "SELECT params_json, input_json FROM flow_runs WHERE flow_id = ? LIMIT 1",
       params: ["flow-1"],
     });
@@ -179,7 +181,7 @@ describe("POST /approval-cards", () => {
 
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ success: true, data: { id: 777, snapshot_capability: "approval-input-snapshot-v45" } });
-    expect(queries.length).toBe(1);
+    expect(queries.filter(q => q.sql.includes("FROM approval_cards"))).toHaveLength(1);
     expect(inserts.length).toBe(0);
   });
 

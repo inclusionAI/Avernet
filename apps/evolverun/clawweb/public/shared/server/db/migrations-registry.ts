@@ -6,6 +6,9 @@ import { distributedLockMigrations } from '../schema-distributed-lock.js';
 import { aistudioTrainMigrations } from '../schema-aistudio-train.js';
 import { approvalInputSnapshotMigrations } from '../schema-approval-input-snapshot.js';
 import { runRecoveryBatchMigrations } from '../schema-run-recovery-batch.js';
+import { retryAuditMigrations } from '../schema-retry-audit.js';
+import { retryAuditProducerMigrations } from '../schema-retry-audit-producers.js';
+import { auditedRetryNodeMigrations } from '../schema-audited-retry-node.js';
 
 /** Unified registrations, freshly collected per run to preserve upstream registry behavior. */
 export function collectMigrations() {
@@ -37,6 +40,11 @@ export function collectMigrations() {
   for (const { version } of runRecoveryBatchMigrations) {
     if (registry.filter(migration => migration.version === version).length !== 1) {
       throw new Error(`Conflicting run recovery batch migration version ${version}`);
+    }
+  }
+  for (const { version } of [...retryAuditMigrations, ...retryAuditProducerMigrations, ...auditedRetryNodeMigrations]) {
+    if (registry.filter(migration => migration.version === version).length > 1) {
+      throw new Error(`Conflicting retry audit migration version ${version}`);
     }
   }
   return registry;

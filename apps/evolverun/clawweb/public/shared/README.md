@@ -17,7 +17,7 @@ those ledger rows, table definitions and data untouched; it never automatically
 drops them. Shared migration regressions cover fresh databases, v158/v159
 upgrades, and pre-existing compensation tables with and without a v160 row.
 
-Batch run recovery requires both the v162 batch table and the v163 launch-origin
+Batch run recovery requires both the v165 batch table and the v166 launch-origin
 column. See [database initialization](docs/database-initialization.md#batch-run-recovery)
 for provisioning and legacy-schema behavior.
 

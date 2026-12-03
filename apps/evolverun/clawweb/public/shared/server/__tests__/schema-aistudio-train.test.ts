@@ -1,4 +1,8 @@
+import { retryAuditMigrations } from '../schema-retry-audit.js';
+import { retryAuditProducerMigrations } from '../schema-retry-audit-producers.js';
+import { auditedRetryNodeMigrations } from '../schema-audited-retry-node.js';
 import { seedLegacyApprovalCards } from './legacy-approval-cards-fixture.js';
+import { seedLegacyRetryTables } from './legacy-retry-audit-fixture.js';
 import Database from 'better-sqlite3';
 import { describe, expect, it } from 'vitest';
 import { distributedLockMigrations } from '../schema-distributed-lock.js';
@@ -39,6 +43,10 @@ describe('AIStudio schema migration', () => {
       // Provision later additive schema before asserting retired migrations are no-DDL.
       await distributedLockMigrations[0].migrate!(db);
       seedLegacyApprovalCards(raw);
+      seedLegacyRetryTables(raw);
+      await retryAuditMigrations[0].migrate!(db);
+      await retryAuditProducerMigrations[0].migrate!(db);
+      await auditedRetryNodeMigrations[0].migrate!(db);
       await approvalConsumptionMigrations[0].migrate!(db);
       for (const ddl of approvalInputSnapshotDdl) await db.exec(db.dialect.renderDdl(ddl));
       await runRecoveryBatchMigrations[0].migrate!(db);
@@ -74,6 +82,10 @@ describe('AIStudio schema migration', () => {
       // Provision later additive schema before asserting retired migrations are no-DDL.
       await distributedLockMigrations[0].migrate!(db);
       seedLegacyApprovalCards(raw);
+      seedLegacyRetryTables(raw);
+      await retryAuditMigrations[0].migrate!(db);
+      await retryAuditProducerMigrations[0].migrate!(db);
+      await auditedRetryNodeMigrations[0].migrate!(db);
       await approvalConsumptionMigrations[0].migrate!(db);
       for (const ddl of approvalInputSnapshotDdl) await db.exec(db.dialect.renderDdl(ddl));
       await runRecoveryBatchMigrations[0].migrate!(db);

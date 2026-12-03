@@ -29,5 +29,6 @@ launching, and product boundaries.
   TaskGuard, and only then restore writes. This version removes the old 4505
   checks: without isolation, do not release it independently. Nginx emergency
   filtering remains off by default; no runtime feature flag is introduced.
+- [Audited manual retry v2](public/modules/workflow/docs/audited-retry-contract.md): the disabled admission, durable audit upload, and fenced target-node write contracts, covered legacy writes, and manual database preflight.
 - [Rolling-release safety](docs/rolling-release-safety.md): static asset delivery
   and shutdown behavior; not a timeout authorization policy.

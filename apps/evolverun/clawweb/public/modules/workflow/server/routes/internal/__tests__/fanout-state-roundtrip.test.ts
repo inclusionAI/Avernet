@@ -19,6 +19,7 @@ const db = {
     return { affectedRows: 1 };
   },
   query: async (sql: string) => {
+    if (sql.includes("FROM flow_retry_requests")) return [];
     if (sql.includes("SELECT state_json FROM flow_runs")) return [{ state_json: stateJson }];
     return [{
       flow_id: "parent",

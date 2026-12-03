@@ -202,7 +202,7 @@ it('correlates a newly failed rerun using the origin captured at engine registra
   expect(await source.observe('rerun', WORKFLOW, attempt, null)).toEqual({ state: 'unknown', newFlowId: null });
 });
 
-it('supports ordinary registration and legacy single rerun when the database lacks v163, without fabricating session evidence', async () => {
+it('supports ordinary registration and legacy single rerun when the database lacks v166, without fabricating session evidence', async () => {
   const f = await recoveryFixture();
   await f.db.exec('ALTER TABLE flow_runs DROP COLUMN launch_origin_json');
   const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});

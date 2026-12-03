@@ -172,7 +172,12 @@ outbound security interceptor chain. Cache publication is field-wise for
 the same reason: profile fields publish wholesale after the durable write
 like the legacy save path, while the live entry's current
 `agent_code`/`agent_token` are preserved (Memory: the record file keeps
-them with live-entry precedence, file fallback). `AvatarChange::Keep` never
+them with live-entry precedence, file fallback). Card writes
+(registration/replacement, unchanged-card sync, provider admission) go through
+`card_bot_info_json_set`, which normalizes `bot_info` to a JSON object before
+`JSON_SET`, so partial Card writes preserve sibling keys across dialects; the
+registry/profile/control-plane paths still use the legacy `bot_info_json_set`,
+whose SQL does not guarantee that. `AvatarChange::Keep` never
 appears in the SET clause, and token/owner/audit fields are never part of
 the statement. The committed profile write refreshes the process-local
 binding-channel reverse index through the same `sync_binding_channel_index`
