@@ -15,6 +15,10 @@ import { AgentToolCallRepository } from "../../../../repositories/repair/agent-t
 import { SessionRecoveryTaskService } from "../task-service.js";
 import { SessionRecoveryAgentService, recoveryTargetSnapshot } from "../agent-service.js";
 import type { RecoveryTaskResult, RecoveryPlan, RecoveryStoredTask } from "../task-contracts.js";
+import { logRepairEvent } from "../../common/logging.js";
+vi.mock("../../common/logging.js", async original => ({
+  ...await original<typeof import("../../common/logging.js")>(), logRepairEvent: vi.fn(),
+}));
 const exec = promisify(execFile);
 const actor = { userId: "owner", isAdmin: false };
 const request = { event_id: "event-fixture", tc_fault_label: "TC.MCP.PERMISSION", delivery_key: "initial-1", diagnosis: "原 MCP 操作失败", error_location: "原会话第1行",
@@ -36,6 +40,7 @@ async function create(level = "approval", patch = {}) {
 }
 const inspect = (task: RecoveryStoredTask, key = "read-1") => agent.sessionRead(task, { clientRequestId: key, purpose: "观察原会话实际执行" });
 beforeEach(async () => {
+  vi.mocked(logRepairEvent).mockClear();
   now = Date.now(); submissions = []; callbacks = [];
   db = new SqliteDatabase(new Database(":memory:")); await runMigrations(db, "sqlite"); repo = new EvolveRepository(db); const objects = new Map<string, Buffer>();
   artifactStore = { putObject: async (key, content) => { objects.set(key, Buffer.from(content)); return { etag: null }; },
@@ -91,8 +96,16 @@ it.each(["applied", "not_applied"] as const)("does not substitute generic write 
   const sent = await agent.retryMessage(task, { clientRequestId: "intervention-unconfirmed-message", purpose: "提供恢复指引", message: "继续原任务" });
   const evidence = await inspect(await current(task.taskId), "intervention-message-check");
   expect(evidence.result.delivery_confirmed).toBe(false);
-  await agent.reconcileWrite(await current(task.taskId), { clientRequestId: "intervention-message-reconcile", purpose: "记录已有核实结论", sourceToolCallId: sent.toolCallId,
-    outcome, summary: "这项通用写入结论不能代替消息触达证明", evidenceToolCallIds: [evidence.toolCallId] });
+  const input = { clientRequestId: "intervention-message-reconcile", purpose: "记录已有核实结论", sourceToolCallId: sent.toolCallId,
+    outcome, summary: "这项通用写入结论不能代替消息触达证明", evidenceToolCallIds: [evidence.toolCallId] };
+  const first = await agent.reconcileWrite(await current(task.taskId), input);
+  const replay = await agent.reconcileWrite(await current(task.taskId), structuredClone(input));
+  expect(first.status).toBe("succeeded");
+  expect(replay.toolCallId).toBe(first.toolCallId);
+  const reconciliations = vi.mocked(logRepairEvent).mock.calls.filter(([, job, event, fields]) =>
+    job === "session_recovery_tool" && event === "write_reconciled" && fields?.toolCallId === sent.toolCallId);
+  expect(reconciliations).toHaveLength(1);
+  expect(reconciliations[0][3]).toMatchObject({ requestId: first.toolCallId, outcome });
   await service.executionFailure(task.taskId, "结束本次执行");
   await flush();
   expect(callbacks.at(-1)?.intervention_status).toBe("unknown");

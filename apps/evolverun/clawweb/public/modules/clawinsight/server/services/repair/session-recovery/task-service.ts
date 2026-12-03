@@ -784,13 +784,21 @@ export class SessionRecoveryTaskService implements SessionRecoveryTaskApi {
   }
 
   private async closeEffectWait(task: RecoveryStoredTask, config: RecoveryEffectResumeConfig | null, expiredBeforeDispatch = false): Promise<void> {
+    let closeReason: string | undefined;
     const updated = await this.mutate(task.taskId, task.version, value => {
       const wait = recoveryEffectWait(value);
+      const now = this.now();
       const ready = expiredBeforeDispatch
-        ? value.status === "running" && effectResumeDispatchExpired(value, this.now(), config)
+        ? value.status === "running" && effectResumeDispatchExpired(value, now, config)
           && (!value.execution || value.execution.state === "ended")
-        : wait && config && !value.effectResumeSlot && effectResumeAction({ ...value, effectWait: wait }, this.now(), config) === "close";
+        : wait && config && !value.effectResumeSlot && effectResumeAction({ ...value, effectWait: wait }, now, config) === "close";
       if (!ready || (value.judgment && value.judgment.effect !== "unknown")) this.fail(409, "等待效果的收口条件已变化");
+      // Classify the branch that actually closed the task at the eligibility check's timestamp.
+      // A reserved final round is still allowed to dispatch when resumes === maxResumes.
+      closeReason = !config ? "disabled" : expiredBeforeDispatch
+        ? now >= wait!.firstAt + config.windowSeconds * 1000 ? "window_expired" : "resume_limit_reached"
+        : wait!.resumes >= config.maxResumes ? "resume_limit_reached"
+          : now >= wait!.firstAt + config.windowSeconds * 1000 ? "window_expired" : "next_resume_outside_window";
       const reason = !config ? "自动续接已停用" : `已到自动续接的时间或次数上限（${config.windowSeconds} 秒、${config.maxResumes} 次）`;
       const summary = `${reason}，仍缺少确认恢复的证据，本次自愈已结束。`;
       const judgment: RecoveryJudgment = { delivery: "unconfirmed", response: "unknown", evidence_ids: [], ...value.judgment,
@@ -801,9 +809,7 @@ export class SessionRecoveryTaskService implements SessionRecoveryTaskApi {
     });
     this.logTask(updated, "session_recovery_effect_resume", "closed", { automatic: true,
       resumes: updated.effectWait?.resumes, effect: updated.judgment?.effect,
-      reason: !config ? "disabled" : (updated.effectWait?.resumes ?? 0) >= config.maxResumes ? "resume_limit_reached"
-        : updated.effectWait && this.now() >= updated.effectWait.firstAt + config.windowSeconds * 1000
-          ? "window_expired" : "next_resume_outside_window" });
+      reason: closeReason });
     await this.deps.agent.release(updated);
   }
 
