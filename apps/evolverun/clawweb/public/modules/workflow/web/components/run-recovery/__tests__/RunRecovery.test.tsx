@@ -12,7 +12,8 @@ vi.mock('../../../hooks/callback-compensation/useCallbackCompensationIdentity', 
 
 const prefix = '/api/workflows/wf%2Fa/run-recoveries'
 const entryName = '批量重跑 / 重试'
-const readOnlyName = '批量重跑 / 重试预览'
+const readOnlyDialogName = /^批量重跑 \/ 重试\s*（只读预览）$/
+const steps = ['选择范围', '数据预览', '批次进度', '最终结果'] as const
 const previewId = 'b5cd1add-d845-4180-a0af-ed54ce09a933'
 const otherBatchId = '23a51292-f427-4e8e-9b2d-2b68d9b6a7cf'
 const exactPath = `/batches/${previewId}`
@@ -48,9 +49,25 @@ function setup() {
   return user
 }
 
-async function open(user: ReturnType<typeof userEvent.setup>, name = entryName) {
-  await user.click(await screen.findByRole('button', { name }))
-  return within(await screen.findByRole('dialog', { name }))
+async function open(user: ReturnType<typeof userEvent.setup>, readOnly = false) {
+  await user.click(await screen.findByRole('button', { name: entryName }))
+  return within(await screen.findByRole('dialog', { name: readOnly ? readOnlyDialogName : entryName }))
+}
+
+function expectStep(dialog: ReturnType<typeof within>, step: typeof steps[number], readOnly = false) {
+  const list = within(dialog.getByRole('list', { name: '批量操作步骤' }))
+  const items = list.getAllByRole('listitem')
+  expect(items).toHaveLength(steps.length)
+  items.forEach((item, index) => {
+    expect(within(item).getByText(steps[index])).toBeVisible()
+    if (readOnly && index >= 2) expect(within(item).getByText('暂不可用')).toBeVisible()
+    else expect(within(item).queryByText('暂不可用')).not.toBeInTheDocument()
+  })
+  expect(list.getByRole('listitem', { current: 'step' })).toBe(items[steps.indexOf(step)])
+}
+
+function refreshCapabilities() {
+  act(() => { focusManager.setFocused(false); focusManager.setFocused(true) })
 }
 
 const matching = (suffix: string) => network.mock.calls.filter(([url]) => url === prefix + suffix)
@@ -120,10 +137,12 @@ describe('workflow batch recovery with local HTTP fixtures', () => {
     const user = setup()
     const dialog = await open(user)
     const previewButton = await dialog.findByRole('button', { name: '预览失败运行' })
+    expectStep(dialog, '选择范围')
     setDateRange(dialog)
     expect(dialog.getByText('北京时间 UTC+8')).toBeInTheDocument()
     await user.click(previewButton)
     const previewTable = within(await dialog.findByRole('region', { name: '预览运行清单' }))
+    expectStep(dialog, '数据预览')
     expect(previewTable.getByText('有多个失败节点，需单独选择')).toBeInTheDocument()
     expect(previewTable.getByRole('link', { name: 'run-2' })).toHaveAttribute('href', '/runs/run-2?from=workspace')
     expect(previewTable.getAllByText(/15:54:00/)).toHaveLength(2)
@@ -133,11 +152,13 @@ describe('workflow batch recovery with local HTTP fixtures', () => {
     expect(previewRequest.headers).toMatchObject({ 'Content-Type': 'application/json', 'x-run-recovery-csrf': '1' })
     expect(matching('/batches')).toHaveLength(0)
     await user.click(dialog.getByRole('button', { name: '下一步：确认发送' }))
+    expectStep(dialog, '数据预览')
     const start = dialog.getByRole('button', { name: '确认并启动' })
     expect(start).toBeDisabled()
     await user.click(dialog.getByRole('checkbox'))
     await user.click(start)
     await dialog.findByText('批次运行中')
+    expectStep(dialog, '批次进度')
     expect(matching('/batches')).toHaveLength(1)
     expect(JSON.parse(matching('/batches')[0][1].body)).toEqual({ previewId })
     expect(dialog.getByText('待确认')).toBeInTheDocument()
@@ -151,12 +172,13 @@ describe('workflow batch recovery with local HTTP fixtures', () => {
     latest = { ...active, status: 'stopped', stopRequested: true, items: [{ ...ready, status: 'unknown', round: 1 }, skipped] }
     const reopened = await open(user)
     expect(await reopened.findByText('批次已停止')).toBeInTheDocument()
-    expect(reopened.getByRole('listitem', { current: 'step' })).toHaveTextContent('最终结果')
+    expectStep(reopened, '最终结果')
     expect(within(reopened.getByRole('region', { name: '批次运行明细' })).getByText('待人工确认')).toBeInTheDocument()
     expect(matching('/batches/latest')).toHaveLength(2)
     expect(reopened.queryByRole('button', { name: '停止后续轮次' })).not.toBeInTheDocument()
     await user.click(reopened.getByRole('button', { name: '配置新批次' }))
     expect(await reopened.findByRole('button', { name: '预览失败运行' })).toBeEnabled()
+    expectStep(reopened, '选择范围')
   })
 
   it('clears prior preview when inputs change, blocks skipped-only lists and explains over-limit previews', async () => {
@@ -220,6 +242,7 @@ describe('workflow batch recovery with local HTTP fixtures', () => {
     dialog = await open(user)
     expect(await dialog.findByRole('alert')).toHaveTextContent('暂未找到原批次')
     expect(dialog.getByText(previewId)).toBeInTheDocument()
+    expectStep(dialog, '数据预览')
     expect(matching(exactPath)).toHaveLength(2)
     expect(matching('/batches/latest')).toHaveLength(1)
     expect(matching('/batches')).toHaveLength(1)
@@ -366,7 +389,7 @@ describe('single-round workflow batch recovery', () => {
     expect(dialog.getByRole('button', { name: '确认并启动' })).toBeEnabled()
 
     singleRoundOnly = true
-    act(() => { focusManager.setFocused(false); focusManager.setFocused(true) })
+    refreshCapabilities()
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
     const reopened = await open(user)
     await reopened.findByRole('button', { name: '预览失败运行' })
@@ -397,6 +420,7 @@ describe('whole-range workflow batch recovery', () => {
     setDateRange(dialog)
     await user.click(scan)
     expect(await dialog.findByText(/这里只展示首批样本/)).toHaveTextContent('即使首批没有可发送项，确认后也会继续扫描')
+    expectStep(dialog, '数据预览')
     expect(dialog.getByRole('heading', { name: '首批预览样本' })).toBeInTheDocument()
     expect(dialog.getByText('首批可发送')).toHaveTextContent('首批可发送0')
     expect(JSON.parse(matching('/preview')[0][1].body)).toEqual({ ...singleScope, executionScope: 'range' })
@@ -413,7 +437,7 @@ describe('whole-range workflow batch recovery', () => {
     await user.click(start)
 
     expect(await dialog.findByText(/当前第 1 批/)).toHaveTextContent('累计已扫描 1 条')
-    expect(dialog.getByRole('listitem', { current: 'step' })).toHaveTextContent('范围进度')
+    expectStep(dialog, '批次进度')
     expect(dialog.getByText(/范围总数未知/)).toBeInTheDocument()
     expect(dialog.queryByRole('progressbar')).not.toBeInTheDocument()
     const secondPage: RecoveryBatch = {
@@ -425,6 +449,7 @@ describe('whole-range workflow batch recovery', () => {
     await waitFor(() => expect(matching(exactPath)).toHaveLength(1))
     latest = secondPage
     expect(await dialog.findByText(/当前第 2 批/, {}, { timeout: 5000 })).toHaveTextContent('累计已扫描 2 条')
+    expectStep(dialog, '批次进度')
     const pageDetails = within(dialog.getByRole('region', { name: '当前批次运行明细' }))
     expect(pageDetails.getByRole('link', { name: 'run-1' })).toBeInTheDocument()
     expect(pageDetails.queryByRole('link', { name: 'run-2' })).not.toBeInTheDocument()
@@ -440,7 +465,7 @@ describe('whole-range workflow batch recovery', () => {
     }
     const reopened = await open(user)
     expect(await reopened.findByText('范围执行已结束')).toBeInTheDocument()
-    expect(reopened.getByRole('listitem', { current: 'step' })).toHaveTextContent('最终结果')
+    expectStep(reopened, '最终结果')
     expect(reopened.getByText(/当前第 3 批/)).toHaveTextContent('累计已扫描 4 条')
     expect(reopened.getByText('范围扫描已结束，共扫描 4 条运行。')).toBeInTheDocument()
     const summary = within(reopened.getByRole('region', { name: '整个范围的累计进度' }))
@@ -494,7 +519,7 @@ describe('whole-range workflow batch recovery', () => {
     await user.click(dialog.getByRole('checkbox'))
 
     entireRange = false
-    act(() => { focusManager.setFocused(false); focusManager.setFocused(true) })
+    refreshCapabilities()
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
     const reopened = await open(user)
     const scan = await reopened.findByRole('button', { name: '预览失败运行' })
@@ -514,11 +539,13 @@ describe('read-only workflow batch recovery', () => {
     latest = active
     sessionStorage.setItem('run-recovery:pending:wf/a', previewId)
     const user = setup()
-    const dialog = await open(user, readOnlyName)
+    const dialog = await open(user, true)
     expect(dialog.getByText(/不会创建批次或向 Bot 发送请求/)).toBeInTheDocument()
-    expect(dialog.queryByText(/暂不可执行/)).not.toBeInTheDocument()
+    expect(dialog.getByText('暂不可执行：当前仅支持只读预览。')).toBeVisible()
     expect(dialog.queryByRole('combobox')).not.toBeInTheDocument()
-    expect(dialog.queryByRole('list', { name: '批量操作步骤' })).not.toBeInTheDocument()
+    expectStep(dialog, '选择范围', true)
+    const announcement = dialog.getByRole('status')
+    expect(announcement).toBeEmptyDOMElement()
     expect(network.mock.calls.map(([url]) => url)).toEqual([prefix + '/capabilities'])
 
     setDateRange(dialog)
@@ -526,6 +553,8 @@ describe('read-only workflow batch recovery', () => {
     await user.click(scan)
     const table = within(await dialog.findByRole('region', { name: '预览运行清单' }))
     expect(table.getByText('有多个失败节点，需单独选择')).toBeInTheDocument()
+    expectStep(dialog, '数据预览', true)
+    expect(announcement).toHaveTextContent('数据预览完成，匹配 2 条失败运行。')
     expect(table.getByRole('columnheader', { name: '诊断说明' })).toBeInTheDocument()
     expect(dialog.getByText('匹配失败运行')).toHaveTextContent('匹配失败运行2')
     expect(dialog.queryByText(/候选|跳过|可发送|待发送/)).not.toBeInTheDocument()
@@ -541,6 +570,7 @@ describe('read-only workflow batch recovery', () => {
     expect(request.headers).not.toHaveProperty('x-run-recovery-csrf')
 
     await user.click(dialog.getByRole('radio', { name: /从头重跑/ }))
+    expectStep(dialog, '选择范围', true)
     expect(dialog.queryByRole('region', { name: '预览运行清单' })).not.toBeInTheDocument()
     await user.click(scan)
     await dialog.findByRole('region', { name: '预览运行清单' })
@@ -552,10 +582,10 @@ describe('read-only workflow batch recovery', () => {
   it('displays the server readiness reason and stays read-only even with singleRoundOnly', async () => {
     previewOnly = singleRoundOnly = true
     previewOnlyReason = '现有批次队列表尚未就绪。'
-    const dialog = await open(setup(), readOnlyName)
+    const dialog = await open(setup(), true)
     expect(dialog.getByText(`暂不可执行：${previewOnlyReason}`)).toBeInTheDocument()
     previewOnlyReason = '当前站点未配置允许写入的来源。'
-    act(() => { focusManager.setFocused(false); focusManager.setFocused(true) })
+    refreshCapabilities()
     expect(await dialog.findByText(`暂不可执行：${previewOnlyReason}`)).toBeInTheDocument()
     expect(dialog.queryByRole('button', { name: /确认|停止/ })).not.toBeInTheDocument()
     expect(network.mock.calls.map(([url]) => url)).toEqual([prefix + '/capabilities', prefix + '/capabilities'])
@@ -565,11 +595,12 @@ describe('read-only workflow batch recovery', () => {
     previewOnly = singleRoundOnly = entireRange = true
     readOnlyResponse = () => Response.json({ previewOnly: true, items: [], range: { hasMore: true } })
     const user = setup()
-    const dialog = await open(user, readOnlyName)
+    const dialog = await open(user, true)
     setDateRange(dialog)
     await user.click(dialog.getByRole('button', { name: '预览失败运行' }))
     expect(await dialog.findByText('首批样本没有失败运行。')).toBeInTheDocument()
-    expect(dialog.getByText(/所选范围还有后续记录，本窗口仅展示首批/)).toHaveTextContent('范围总数须在扫描结束后才能确定')
+    expectStep(dialog, '数据预览', true)
+    expect(dialog.getByText(/所选范围还有后续记录，本窗口仅展示首批/)).toHaveTextContent('当前无法提供范围总数')
     expect(dialog.queryByRole('button', { name: /确认|停止|下一批/ })).not.toBeInTheDocument()
     expect(network.mock.calls).toHaveLength(2)
     const [url, request] = network.mock.calls[1]
@@ -583,7 +614,7 @@ describe('read-only workflow batch recovery', () => {
   it('shows safe read-only preview failures and closes if preview access is revoked', async () => {
     previewOnly = true
     const user = setup()
-    const dialog = await open(user, readOnlyName)
+    const dialog = await open(user, true)
     const scan = dialog.getByRole('button', { name: '预览失败运行' })
     readOnlyResponse = () => Response.json({ code: 'RECOVERY_SCOPE_TOO_LARGE', message: '请缩短时间范围。' }, { status: 413 })
     await user.click(scan)
@@ -597,7 +628,7 @@ describe('read-only workflow batch recovery', () => {
     await user.click(scan)
     expect(await screen.findByRole('button', { name: '重新检查批量恢复权限' })).toBeInTheDocument()
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: readOnlyName })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: entryName })).not.toBeInTheDocument()
     expect(network.mock.calls.some(([target]) => target.includes('/batches'))).toBe(false)
   })
 
@@ -607,26 +638,60 @@ describe('read-only workflow batch recovery', () => {
     const pending = new Promise<Response>(resolve => { respond = resolve })
     readOnlyResponse = () => pending
     const user = setup()
-    const dialog = await open(user, readOnlyName)
+    const dialog = await open(user, true)
     await user.click(dialog.getByRole('button', { name: '预览失败运行' }))
     await waitFor(() => expect(network.mock.calls.some(([url]) => url.startsWith(prefix + '/preview?'))).toBe(true))
     await user.click(dialog.getByRole('button', { name: '关闭', exact: true }))
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: readOnlyName })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: entryName })).toBeInTheDocument()
 
     respond(Response.json({ code: 'RECOVERY_ADMIN_REQUIRED' }, { status: 403 }))
     expect(await screen.findByRole('button', { name: '重新检查批量恢复权限' })).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: readOnlyName })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: entryName })).not.toBeInTheDocument()
     expect(matching('/capabilities')).toHaveLength(1)
+  })
+
+  it('keeps the same entry on execution downgrade and discards the unsubmitted confirmation', async () => {
+    const user = setup()
+    const dialog = await open(user)
+    await user.click(await dialog.findByRole('button', { name: '预览失败运行' }))
+    await dialog.findByRole('region', { name: '预览运行清单' })
+    await user.click(dialog.getByRole('button', { name: '下一步：确认发送' }))
+    await user.click(dialog.getByRole('checkbox'))
+    expect(dialog.getByRole('button', { name: '确认并启动' })).toBeEnabled()
+
+    previewOnly = true
+    previewOnlyReason = '执行条件未就绪。'
+    refreshCapabilities()
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    const readOnly = await open(user, true)
+    expectStep(readOnly, '选择范围', true)
+    expect(readOnly.getByText(`暂不可执行：${previewOnlyReason}`)).toBeVisible()
+    expect(readOnly.queryByRole('button', { name: /确认|停止|下一批/ })).not.toBeInTheDocument()
+    expect(readOnly.queryByRole('checkbox')).not.toBeInTheDocument()
+    await user.click(readOnly.getByRole('button', { name: '预览失败运行' }))
+    await readOnly.findByRole('region', { name: '预览运行清单' })
+    expectStep(readOnly, '数据预览', true)
+    expect(matching('/batches/latest')).toHaveLength(1) // Executable dialog only.
+    expect(network.mock.calls.filter(([, init]) => init.method === 'POST').map(([url]) => url)).toEqual([prefix + '/preview'])
+
+    previewOnly = false
+    refreshCapabilities()
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    const executable = await open(user)
+    await executable.findByRole('button', { name: '预览失败运行' })
+    expectStep(executable, '选择范围')
+    expect(executable.getByRole('button', { name: '下一步：确认发送' })).toBeDisabled()
+    expect(matching('/batches')).toHaveLength(0)
   })
 
   it('closes an open preview when the capability is revoked during refresh', async () => {
     previewOnly = true
-    await open(setup(), readOnlyName)
+    await open(setup(), true)
     allowed = false
-    act(() => { focusManager.setFocused(false); focusManager.setFocused(true) })
+    refreshCapabilities()
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
-    expect(screen.queryByRole('button', { name: readOnlyName })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: entryName })).not.toBeInTheDocument()
     expect(network.mock.calls.map(([url]) => url)).toEqual([prefix + '/capabilities', prefix + '/capabilities'])
   })
 })
