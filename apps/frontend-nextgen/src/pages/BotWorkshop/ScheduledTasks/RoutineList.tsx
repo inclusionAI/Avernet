@@ -4,6 +4,7 @@ import { Input } from '@/components/ui/Input';
 import { Pagination } from '@/components/ui/Pagination';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/Select';
 import { stageNames, type ManagedRoutine, type RoutineStage } from '@/services/botScheduledTasks/types';
+import { formatInstanceName } from '@/services/botWorkshop/botContainerService';
 import { getRoutineScheduleLabel } from '@/services/botWorkshop/routineSchedule';
 import { Search } from 'lucide-react';
 import type { ReactNode } from 'react';
@@ -51,11 +52,13 @@ export function RoutineList({
   actions: (task: ManagedRoutine) => ReactNode;
 }) {
   const now = useRoutineClock();
-  const visible = tasks.filter((task) =>
-    `${task.name} ${task.command} ${task.cron} ${task.device_uuid || ''}`
+  // 检索词既匹配展示加工名，也保留 raw id 匹配（粘贴完整 id 仍可命中）。
+  const visible = tasks.filter((task) => {
+    const device = task.device_uuid ? `${task.device_uuid} ${formatInstanceName(task.device_uuid)}` : '';
+    return `${task.name} ${task.command} ${task.cron} ${device}`
       .toLowerCase()
-      .includes(keyword.trim().toLowerCase()),
-  );
+      .includes(keyword.trim().toLowerCase());
+  });
   return (
     <section className="overflow-hidden rounded-xl border border-border bg-card">
       <div className="flex flex-wrap items-center gap-3 border-b border-divider px-5 py-4 sm:px-6">
@@ -136,8 +139,8 @@ export function RoutineList({
                     ) : (
                       <span className="text-muted-foreground">运行态未报告</span>
                     )}
-                    <p className="mb-0 mt-1 break-all font-mono text-muted-foreground">
-                      {task.device_uuid || '实例未报告'}
+                    <p className="mb-0 mt-1 break-all text-muted-foreground">
+                      {task.device_uuid ? formatInstanceName(task.device_uuid) : '实例未报告'}
                     </p>
                   </td>
                   <td className="px-4 py-3.5 text-xs">
