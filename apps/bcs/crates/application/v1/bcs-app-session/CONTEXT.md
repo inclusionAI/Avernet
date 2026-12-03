@@ -8,6 +8,10 @@
   lengths fail the entire admission closed; no partial permits are returned.
 
 - `SessionServiceImpl`, the transport-agnostic BCN V1 Session facade.
+- On create, shared launch checks the configured state-machine driver or the SessionContext
+  lead Bot(s) after caller/creator authorization and before writing a Session. A missing
+  registration returns `404 bot_not_found`; this is not an online/heartbeat test.
+  It does not make later runtime or response projection failures transactional.
 - V1 session list summaries expose lightweight `participants` rows (bot-avatar
   plan design §5.2): identity plus THIS session's own member name snapshot
   verbatim (null allowed, session-only dynamic members included, never

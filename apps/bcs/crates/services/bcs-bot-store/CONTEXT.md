@@ -21,6 +21,11 @@ only when that column is null. Both sources participate in conflict detection.
 The legacy branch can examine unbackfilled rows; LIMIT bounds rows returned,
 not total database work. No automatic backfill or migration is introduced.
 
+`registered_bot_ids` projects only IDs of nondeleted Bots in the current environment.
+Session creation uses this read instead of cached Bot metadata: an offline registration
+is sufficient, and another process's completed retirement is visible. SQL reads at
+most 100 IDs per statement, once per chunk (normally one ID); DB failure is not absence.
+
 Bot/Provider repository implementations own SQL and process-local caching.
 DbProviderStore caches binding presence (including negative results), Provider
 records and by-kind credentials with bounded 30-second TTL caches. Successful

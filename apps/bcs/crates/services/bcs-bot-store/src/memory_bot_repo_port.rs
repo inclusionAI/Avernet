@@ -151,6 +151,15 @@ impl BotRepoPort for MemoryBotRepo {
         }
     }
 
+    async fn registered_bot_ids(&self, ids: &[String]) -> ServiceResult<HashSet<String>> {
+        let bots = self.bots.read().await;
+        let deleted = self.deleted_bot_ids.read().await;
+        let env = resolve_env();
+        Ok(ids.iter().filter(|id| !deleted.contains(*id) && bots.get(*id).is_some_and(|b| {
+            b.actor_kind == bcs_service_api::ActorKind::Bot && b.env.as_ref().is_none_or(|e| e == &env)
+        })).cloned().collect())
+    }
+
     async fn get(&self, bot_id: &str) -> Option<RegisteredBot> {
         let bots = self.bots.read().await;
         bots.get(bot_id)

@@ -414,6 +414,10 @@ impl BotRegistryCoreService for BotCore {
         self.repo.try_get(bot_id).await
     }
 
+    async fn registered_bot_ids(&self, ids: &[String]) -> ServiceResult<std::collections::HashSet<String>> {
+        self.repo.registered_bot_ids(ids).await
+    }
+
     async fn try_get_many(&self, bot_ids: &[String]) -> ServiceResult<Vec<RegisteredBot>> {
         self.repo.try_get_many(bot_ids).await
     }

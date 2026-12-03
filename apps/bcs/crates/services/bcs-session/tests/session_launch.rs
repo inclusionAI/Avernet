@@ -707,77 +707,8 @@ async fn state_machine_human_is_added_as_present_observer() {
     );
 }
 
-#[tokio::test]
-async fn launch_matrix_routes_only_state_machine_service_to_runtime() {
-    let cases = [
-        (GroupStrategy::Chat, SessionKind::Chat, false),
-        (GroupStrategy::Chat, SessionKind::ServiceInvocation, false),
-        (GroupStrategy::ManagerWorker, SessionKind::Chat, false),
-        (
-            GroupStrategy::ManagerWorker,
-            SessionKind::ServiceInvocation,
-            false,
-        ),
-        (GroupStrategy::StateMachine, SessionKind::Chat, false),
-        (
-            GroupStrategy::StateMachine,
-            SessionKind::ServiceInvocation,
-            true,
-        ),
-    ];
-
-    for (index, (strategy, kind, expects_runtime)) in cases.into_iter().enumerate() {
-        let fixture = Fixture::new();
-        let lead_role = if strategy == GroupStrategy::ManagerWorker {
-            ParticipantRole::Manager
-        } else {
-            ParticipantRole::Driver
-        };
-        fixture.add_bot("lead", "alice").await;
-        let mut group = Group::new(
-            format!("group-{index}"),
-            "lead",
-            vec![Participant::bot("lead", lead_role)],
-        );
-        group.group_strategy = strategy;
-        let group_id = group.id.clone();
-        fixture.add_group(group).await;
-
-        let outcome = fixture
-            .service
-            .create(CreateSessionLaunch {
-                request: SessionLaunchRequest {
-                    kind: Some(kind),
-                    input: Some(serde_json::json!({"case": index})),
-                    ..request(human("alice"), &group_id, Some("lead"))
-                },
-            })
-            .await
-            .expect("matrix launch succeeds");
-        tokio::task::yield_now().await;
-
-        assert_eq!(outcome.state_machine_run.is_some(), expects_runtime);
-        assert_eq!(outcome.initial_run.is_none(), expects_runtime);
-        assert_eq!(
-            fixture
-                .runtime
-                .commands
-                .lock()
-                .expect("runtime commands lock")
-                .len(),
-            usize::from(expects_runtime)
-        );
-        assert_eq!(
-            fixture
-                .system_message
-                .events
-                .lock()
-                .expect("system events lock")
-                .len(),
-            usize::from(!expects_runtime)
-        );
-    }
-}
+#[path = "session_launch/lead_registration.rs"]
+mod lead_registration;
 
 #[tokio::test]
 async fn raw_input_metadata_and_context_delivery_reach_session_context() {

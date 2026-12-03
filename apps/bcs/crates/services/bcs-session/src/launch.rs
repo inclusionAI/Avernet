@@ -214,6 +214,10 @@ impl SessionLaunchApplication {
             .any(|participant| participant.bot_uuid == creator))
     }
 
+    fn starts_state_machine(group: &Group, kind: SessionKind) -> bool {
+        group.group_strategy == GroupStrategy::StateMachine && kind == SessionKind::ServiceInvocation
+    }
+
     fn resolve_kind(group: &Group, requested: Option<SessionKind>) -> SessionKind {
         requested.unwrap_or_else(|| {
             if group.group_strategy == GroupStrategy::StateMachine {
@@ -286,8 +290,7 @@ impl SessionLaunchApplication {
             participant.message_view_scope = human_message_view_scope;
         }
 
-        if group.group_strategy == GroupStrategy::StateMachine
-            && kind == SessionKind::ServiceInvocation
+        if Self::starts_state_machine(group, kind)
             && let SessionCaller::Human {
                 actor_id,
                 display_name,
@@ -458,9 +461,7 @@ impl SessionLaunchApplication {
         created: bool,
         emit_session_context: bool,
     ) -> Result<SessionLaunchOutcome, SessionLaunchError> {
-        if prepared.group.group_strategy == GroupStrategy::StateMachine
-            && session.session_kind == SessionKind::ServiceInvocation
-        {
+        if Self::starts_state_machine(&prepared.group, session.session_kind) {
             let authenticated_human = match &prepared.caller {
                 SessionCaller::Human {
                     actor_id,
@@ -580,6 +581,20 @@ impl SessionLaunchService for SessionLaunchApplication {
     ) -> Result<SessionLaunchOutcome, SessionLaunchError> {
         let group_id = command.request.group_id.clone();
         let prepared = self.prepare(command.request).await?;
+        // Validate after authorization but before the first Session write. Display
+        // name backfill intentionally includes retired Bots and is not a liveness check.
+        let required_ids = if Self::starts_state_machine(&prepared.group, prepared.params.session_kind) {
+            vec![prepared.group.driver_bot.clone()]
+        } else {
+            prepared.group.context_lead_bot_ids(&prepared.params.participants)
+                .into_iter()
+                .map(str::to_owned)
+                .collect()
+        };
+        let registered = self.registry.registered_bot_ids(&required_ids).await?;
+        if let Some(id) = required_ids.into_iter().find(|id| !registered.contains(id)) {
+            return Err(ServiceError::BotNotFound(id).into());
+        }
         let outcome = self
             .sessions
             .create_or_reactivate(CreateOrReactivateCommand {

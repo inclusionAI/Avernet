@@ -291,6 +291,13 @@ pub trait BotRegistryCoreService: Send + Sync {
         Ok(out)
     }
 
+    /// Registered physical Bots among these IDs. Persistent adapters read current-environment
+    /// registrations directly, independent of heartbeat or process cache. Read errors propagate.
+    async fn registered_bot_ids(&self, ids: &[String]) -> ServiceResult<std::collections::HashSet<String>> {
+        Ok(self.try_get_many(ids).await?.into_iter().filter(|b| b.actor_kind == bcs_domain::ActorKind::Bot)
+            .map(|b| b.bot_uuid).collect())
+    }
+
     /// Like [`get`](Self::get) but also returns soft-deleted bots.
     ///
     /// Used for display-only enrichment (e.g. filling in a removed bot's name
