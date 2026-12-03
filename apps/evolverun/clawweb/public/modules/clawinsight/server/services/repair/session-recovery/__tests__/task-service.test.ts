@@ -277,6 +277,8 @@ describe("self-healing task orchestration", () => {
     await service.plan(task.taskId, task.version, { summary: "需要 Owner 开通权限", basis: "已核实权限受限", scope: "目标服务权限",
       verification: "权限恢复后核查原任务", actions: [], owner_cooperation: [{ request: "申请服务权限", basis: "服务明确拒绝访问" }] });
     expect(notifier.notify).not.toHaveBeenCalled();
+    expect(logRepairEvent).toHaveBeenCalledWith("session-recovery", "session_recovery_notification", "skipped", expect.objectContaining({
+      taskId: task.taskId, channel: "owner_text", notificationKind: "plan", reason: "plan_notifications_paused" }));
     const saved = records.get(task.taskId)!;
     expect(saved.status).toBe("waiting_owner");
     expect(saved.timeline.some(event => event.kind === "notification")).toBe(false);
