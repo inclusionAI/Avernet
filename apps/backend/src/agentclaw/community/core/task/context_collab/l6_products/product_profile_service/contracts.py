@@ -134,8 +134,10 @@ class ProductProfileServiceProtocol(Protocol):
 class ProductProfileConfigAdminProtocol(Protocol):
     """Exceptional full-config replacement, not a Profile lifecycle edit.
 
-    Requires a trusted human super-admin actor. The positive Profile primary
-    key is resolved without env/avernet_tenant filtering in the connected DB.
+    Requires a trusted authenticated human actor, without super-admin or owner
+    authorization. The positive Profile primary key is resolved without
+    env/avernet_tenant filtering in the connected DB. Every logged-in human may
+    replace any reachable Profile; library callers must bind trusted identity.
     Validate the complete versioned YAML but persist it verbatim; ONLINE and
     OFFLINE Profiles are writable. Every other column, including audit and GMT
     metadata, remains unchanged. Ordinary APIs retain their isolation/lifecycle

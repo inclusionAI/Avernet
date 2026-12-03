@@ -1,9 +1,8 @@
-"""Authenticated super-admin delivery of the cross-scope, config-only operation."""
+"""Authenticated human delivery of the cross-scope, config-only operation."""
 
 from fastapi import APIRouter, Depends, Path, Request
 from pydantic import BaseModel, ConfigDict, Field
 
-from agentclaw.community.adapters.http.auth.dependencies import require_super_admin
 from agentclaw.community.adapters.http.openapi_v1.contracts import Envelope
 from agentclaw.community.adapters.http.openapi_v1.responses import (
     envelope,
@@ -33,14 +32,14 @@ router = APIRouter(
     prefix="/context_collab/product_profiles",
     tags=["product-profiles"],
     route_class=ProductBodyLimitRoute,
-    dependencies=[Depends(require_super_admin), Depends(authenticated_actor)],
+    dependencies=[Depends(authenticated_actor)],
 )
 
 
 @router.put(
     "/{profile_id}/config",
     response_model=Envelope[dict],
-    summary="Replace only Profile config by global ID (super-admin, cross-scope)",
+    summary="Replace only Profile config by global ID (login required, cross-scope)",
 )
 @envelope_errors
 async def replace_profile_config(

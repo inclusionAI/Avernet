@@ -6,7 +6,7 @@ The new [ProductProfileService](l6_products/product_profile_service/README.md)
 provides the seven-method product API, canonical integer-ID objects, YAML-owned
 stages and durable rollouts. That guide owns its authority, DDL, worker/report
 integration, real session routing and finite v1 compatibility boundary. A separate
-[super-admin config-only maintenance operation](l6_products/product_profile_service/README.md#exceptional-config-administration)
+[login-only config replacement operation](l6_products/product_profile_service/README.md#exceptional-config-administration)
 can address Profile primary keys across tenant/environment labels in the connected
 database without relaxing ordinary runtime isolation or changing metadata.
 The [MultiRollout@1.0 local extension](l5_methods/MULTI-ROLLOUT.md) adds

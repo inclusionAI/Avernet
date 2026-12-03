@@ -80,7 +80,7 @@ class ProductInteractionActivity(Protocol):
 
 @runtime_checkable
 class ProductProfileConfigRepository(Protocol):
-    """Narrow privileged capability; no scope overrides on ordinary repositories."""
+    """Human-only cross-scope capability; no overrides on ordinary repositories."""
 
     @abstractmethod
     def replace_config(
