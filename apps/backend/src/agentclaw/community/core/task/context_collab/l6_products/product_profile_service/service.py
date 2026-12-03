@@ -75,7 +75,10 @@ from agentclaw.community.core.task.context_collab.l6_products.product_profile_se
 )
 from .candidate_skills import ProductProfileCandidateSkills
 
-from ...l5_methods.replanning_context import SCHEMA as ITERATION_SCHEMA
+from ...l5_methods.replanning_context import (
+    SCHEMA as ITERATION_SCHEMA,
+    compact_previous_context,
+)
 from ...l5_methods.stage_replanning import validate_stage_adjustments
 from ...l5_methods.multi_rollout_projection import control_metadata
 from ...l5_methods.multi_rollout_controller import MultiRolloutController
@@ -639,14 +642,17 @@ class ProductProfileService(ProductProfileServiceProtocol):
         intents, successor = [], None
         if adjustment.type in {A.OPTIMIZE, A.RE_DO}:
             affected = affected_stages(snapshot, adjustment.stages)
-            # Preserve complete iteration context; the instruction cannot edit
-            # the frozen candidate/DAG/acceptance configuration.
+            # Persist history through predecessor rows, not recursive JSON copies.
+            # Instructions cannot edit the frozen candidates/DAG/acceptance.
+            previous_context = snapshot.current().content
+            if str(collet_rollout_id) in snapshot.parents:
+                previous_context = compact_previous_context(previous_context)
             iteration = {
                 "schema_version": ITERATION_SCHEMA,
                 "action": adjustment.type.value,
                 "original_content": snapshot.collet.content,
                 "stage_adjustments": stage_adjustments,
-                "previous_context": snapshot.current().content,
+                "previous_context": previous_context,
                 "feedback": interactive_context,
                 "instruction": adjustment.instruction,
             }

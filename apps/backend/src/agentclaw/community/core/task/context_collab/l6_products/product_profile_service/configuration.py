@@ -83,6 +83,8 @@ COMPOSITION_TYPES = (
 def default_composition() -> MethodCompositionTemplate:
     """Product-owned interactive iteration over the static YAML workflow.
 
+    Budgets accommodate 1,000 human interventions and at most 500 total rollouts,
+    with headroom for strategy recomputation and repeated failure evidence.
     References identify required host capabilities, not concrete implementations.
     The host must install them; missing capabilities still fail closed.
     """
@@ -94,14 +96,14 @@ def default_composition() -> MethodCompositionTemplate:
                     strategy=AdaptiveUntilAccepted(
                         feedback_mode="interactive",
                         adaptation_ref="stage-improvement-agent@1",
-                        feedback_timeout_seconds=600,
+                        feedback_timeout_seconds=604_800,
                     ),
                     limits=MultiRolloutLimits(
-                        max_rollouts=4,
-                        max_elapsed_seconds=3600,
-                        max_stage_dispatches=400,
-                        max_strategy_calls=8,
-                        max_no_progress=2,
+                        max_rollouts=500,
+                        max_elapsed_seconds=2_592_000,
+                        max_stage_dispatches=50_000,
+                        max_strategy_calls=2_000,
+                        max_no_progress=2_000,
                     ),
                     isolation_ref="per-candidate-workspace@1",
                 ),

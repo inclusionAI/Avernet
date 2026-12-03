@@ -1,6 +1,7 @@
 """Public creation owns static Swarm + human-gated Agent adaptation defaults."""
 
 from copy import deepcopy
+from dataclasses import asdict
 
 import pytest
 
@@ -29,6 +30,8 @@ from agentclaw.community.core.task.context_collab.l5_methods.multi_rollout_contr
 )
 from agentclaw.community.core.task.context_collab.l5_methods.multi_rollout_policy import (
     AdaptiveUntilAccepted,
+    MultiRolloutLimits,
+    MultiRolloutMethodPolicy,
 )
 from agentclaw.community.core.task.context_collab.l6_products.persistence.rollout_models import (
     ProductConfigurationRow,
@@ -66,7 +69,14 @@ def test_default_composition_is_exact_interactive_multi_nest_static_swarm():
     assert type(root.policy.strategy) is AdaptiveUntilAccepted
     assert root.policy.strategy.feedback_mode == "interactive"
     assert root.policy.strategy.adaptation_ref == "stage-improvement-agent@1"
-    assert root.policy.strategy.feedback_timeout_seconds == 600
+    assert root.policy.strategy.feedback_timeout_seconds == 604_800
+    assert asdict(root.policy.limits) == {
+        "max_rollouts": 500,
+        "max_elapsed_seconds": 2_592_000,
+        "max_stage_dispatches": 50_000,
+        "max_strategy_calls": 2_000,
+        "max_no_progress": 2_000,
+    }
     assert (
         type(body.policy) is SwarmStagesPolicy
     )  # no independently writable legacy DAG
@@ -329,3 +339,68 @@ async def test_manual_review_keeps_last_stage_and_controller_pending(
     await h.engine.report(*report(h, stage, request="human-approved"))
     assert saved(h).multi.phase == "SUCCEEDED"
     assert saved(h).collet.status is S.ACCEPTANCE_SUCCEED
+
+
+@pytest.mark.asyncio
+async def test_default_budgets_cover_thousandth_interaction_and_failure_headroom(multi):
+    h = multi
+    rid = await create_default(h)
+    await finish(h, rid, False)
+    snapshot = saved(h)
+    # Model the budget boundary without 999 redundant provider/SQL calls. The
+    # shared no-progress counter also includes preceding repeated failures.
+    snapshot.multi.strategy_calls = 999
+    snapshot.multi.strategy_attempts = [
+        {
+            "key": f"prior-{ordinal}",
+            "kind": "interactive",
+            "fence": f"prior-fence-{ordinal}",
+            "generation": snapshot.multi.generation,
+            "ordinal": ordinal,
+            "started_at": snapshot.multi.created_at,
+            "state": "committed",
+            "elapsed_ms": 0,
+        }
+        for ordinal in range(1, 1_000)
+    ]
+    snapshot.multi.no_progress = 1_498
+    h.repository.save(snapshot, snapshot.revision)
+    h.strategy.propose_adjustment.return_value = AdjustmentProposal(
+        A.DO_NOTHING, "继续澄清需求"
+    )
+    result = await h.service.interactive(rid, "feedback-1000", "先讨论，不要重跑")
+    after = saved(h)
+    assert result.type is A.DO_NOTHING
+    assert after.multi.strategy_calls == 1_000
+    assert after.multi.no_progress == 1_499
+    assert after.multi.phase == "WAITING_FEEDBACK"
+    assert len(after.rollouts) == 1
+    assert await h.service.interactive(rid, "feedback-1000", "先讨论，不要重跑") == result
+    assert saved(h).multi.strategy_calls == 1_000
+    h.strategy.propose_adjustment.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_new_defaults_do_not_reconfigure_an_existing_profile_or_running_task(multi):
+    h = await multi.create(
+        MultiRolloutMethodPolicy(
+            strategy=AdaptiveUntilAccepted("interactive", "stage-agent@1", 600),
+            limits=MultiRolloutLimits(
+                max_rollouts=4,
+                max_elapsed_seconds=3600,
+                max_stage_dispatches=20,
+                max_strategy_calls=8,
+                max_no_progress=2,
+            ),
+            isolation_ref="isolated-workspace@1",
+        )
+    )
+    before = saved(h)
+    existing = await h.service.create_product_profile(h.profile.name, h.profile.stages)
+    after = saved(h)
+    assert existing == h.profile
+    assert existing.composition != default_composition()
+    assert after.multi.policy == before.multi.policy
+    assert after.multi.policy.limits.max_rollouts == 4
+    assert after.multi.policy.strategy.feedback_timeout_seconds == 600
+    assert after.multi.deadline == before.multi.deadline

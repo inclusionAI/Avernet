@@ -244,7 +244,11 @@ control/route facts merely because the business graph has been inserted.
    overall/per-Stage intent: every Stage action/description is in the accepted
    receipt and successor content; `RE_DO` does not produce instruction patches.
    Versioned `todo-iteration@1` content preserves the overall action, original
-   Collet text and current feedback separately from history. For `OPTIMIZE`,
+   Collet text and current feedback separately from history. Successor
+   `previous_context` copies only the immediate predecessor decision, replacing
+   its nested history with the original task text; full history stays in the
+   predecessor rows/receipts. This avoids exponential JSON escaping at hundreds
+   of rollouts without changing old rows or the envelope shape. For `OPTIMIZE`,
    corresponding predecessor sessions are inherited at Stage creation, except
    explicit per-Stage `RE_DO` and stages without a prior session. A CREATE Stage's
    inherited session is a validated pending continuation target, not the new

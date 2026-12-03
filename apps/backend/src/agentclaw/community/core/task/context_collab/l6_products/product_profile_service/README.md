@@ -352,6 +352,11 @@ Stage intent; any Stage shutdown requires overall shutdown (the DAG cannot skip
 a node). No backend/skill path can change frozen candidates, topology or acceptance.
 Structured decisions survive in receipts and successor context. On the five-table
 path, versioned successor context retains overall action and original Collet text.
+`previous_context` retains a bounded copy of the immediate predecessor decision:
+its nested `previous_context` is replaced by the original task text. Full history
+remains in predecessor rollout rows and receipts, not recursively escaped JSON.
+Existing versioned envelopes remain readable and are compacted when used to build
+a new successor; no historical row is rewritten.
 `OPTIMIZE` inherits corresponding old worker sessions (unless a Stage explicitly
 chooses `RE_DO`); `RE_DO` starts fresh. Continued messages contain current feedback
 and only the current Stage's adjustment. Fresh redo messages contain original
@@ -744,10 +749,17 @@ together; do not rewrite immutable configurations to restore an old request body
   authorizes a retry. Successful Swarm acceptance completes a legacy snapshot-backed
   controller without calling a planning/adaptation Agent; the current five-table
   feedback path above can evaluate a later human request after success.
-- Default limits: four total rollouts, 3,600 seconds overall, 400 stage dispatches,
-  eight strategy calls and two no-progress decisions; each human-feedback wait
-  is bounded to 600 seconds and the overall absolute deadline. Every successor
-  reruns the workflow with fresh candidate/session/workspace identities.
+- New-Profile defaults target 1,000 human interventions and at most 500 total
+  rollouts: 2,592,000 seconds (30 days) overall, 50,000 stage dispatches,
+  2,000 strategy operations and 2,000 no-progress counts. Each human-feedback wait
+  is bounded to 604,800 seconds (7 days) and the overall absolute deadline.
+  Strategy/no-progress headroom covers repeated failure evidence and recomputation;
+  it is not a separate message-count limit. See the [L5 finite budget bounds](../../l5_methods/MULTI-ROLLOUT.md#finite-budget-bounds).
+  Existing Profiles, including same-name create replays, keep their stored values;
+  these defaults do not migrate an existing task or add missing five-table budget
+  control. Every successor reruns the workflow; current session continuation follows
+  the five-table replanning contract above, not the initial snapshot controller's
+  fresh-session rule.
 
 These defaults require installed exact capabilities: `openapi-bot/v1`,
 `trusted-evidence/v1`, `stage-improvement-agent@1`, `per-candidate-workspace@1`
