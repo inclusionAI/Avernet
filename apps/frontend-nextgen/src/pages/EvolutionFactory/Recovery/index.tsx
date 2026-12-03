@@ -19,7 +19,7 @@ export default function RecoveryWorkspace({
   const location = useLocation();
   const params = new URLSearchParams(location.search);
   const taskId = params.get('openMonitoringSettings') === '1' ? null : params.get('recoveryTaskId');
-  const recordId = params.get('recoveryRecordId');
+  const recordId = params.get('openMonitoringSettings') === '1' ? null : params.get('recoveryRecordId');
   function setParams(values: Record<string, string | undefined>) {
     const next = new URLSearchParams(location.search);
     for (const [key, value] of Object.entries(values)) {
