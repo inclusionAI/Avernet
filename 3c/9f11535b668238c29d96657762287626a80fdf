@@ -1,0 +1,22 @@
+apps/backend/specs/2026-11-27-context-collab-relational-product-storage/delivery.md
+  h_059e888e5e4e82 1066-1085
+apps/backend/src/agentclaw/community/core/task/context_collab/l5_methods/README.md
+  h_059e888e5e4e82 70-71,74,87-89
+apps/backend/src/agentclaw/community/core/task/context_collab/l5_methods/stage_task_input.py
+  h_059e888e5e4e82 69
+apps/backend/tests/community/core/task/context_collab/product_profile_service/test_stage_input.py
+  h_059e888e5e4e82 37-39,117-120,145,163-174,194-195,198
+apps/backend/tests/community/repository/task/context_collab/product_relational/test_service_adapter.py
+  h_059e888e5e4e82 250-253
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "3c9f11535b668238c29d96657762287626a80fdf",
+  "prompts": {},
+  "humans": {
+    "h_059e888e5e4e82": {
+      "author": "jian.jiangj <jian.jiangj@antfin.com>"
+    }
+  }
+}
