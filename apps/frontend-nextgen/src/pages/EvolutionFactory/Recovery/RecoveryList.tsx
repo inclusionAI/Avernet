@@ -53,6 +53,7 @@ export function RecoveryList({
   const { botId, env, page, pageSize } = filters;
   const taskStatus = filters.status;
   const needsOwner = params.get('recoveryNeedsOwner') === '1' || undefined;
+  const succeeded = params.get('recoverySucceeded') === '1' || undefined;
   const conclusion = params.get('recoveryConclusion') || undefined;
   const rawEffect = params.get('recoveryEffect') || '';
   const effect = rawEffect in recoveryEffectLabels ? (rawEffect as RecoveryEffect) : undefined;
@@ -61,13 +62,14 @@ export function RecoveryList({
   const start = startDate ? String(Date.parse(`${startDate}T00:00:00+08:00`)) : 'all';
   const end = endDate ? String(Date.parse(`${endDate}T00:00:00+08:00`) + 86400000) : 'all';
   const [filtersOpen, setFiltersOpen] = useState(false);
-  const category = needsOwner ? 'owner' : effect === 'recovered' ? 'success' : 'all';
+  const category = needsOwner ? 'owner' : succeeded ? 'success' : 'all';
   const hasFilters = Boolean(conclusion || taskStatus || effect || startDate || endDate);
   function selectCategory(value: string) {
     setParams({
       recoveryStatus: undefined,
       recoveryNeedsOwner: value === 'owner' ? '1' : undefined,
-      recoveryEffect: value === 'success' ? 'recovered' : undefined,
+      recoverySucceeded: value === 'success' ? '1' : undefined,
+      recoveryEffect: undefined,
       recoveryConclusion: undefined,
       recoveryPage: undefined,
     });
@@ -75,8 +77,8 @@ export function RecoveryList({
   const openRecord = (item: RecoveryRecord) => (item.taskId ? onOpen(item.taskId) : onOpenRecord(item.recordId));
   const load = useCallback(
     () =>
-      recoveryService.list({ spaceId, botId, env, status: taskStatus, needsOwner, conclusion, effect, start, end, page, pageSize }),
-    [spaceId, botId, env, taskStatus, needsOwner, conclusion, effect, start, end, page, pageSize],
+      recoveryService.list({ spaceId, botId, env, status: taskStatus, needsOwner, succeeded, conclusion, effect, start, end, page, pageSize }),
+    [spaceId, botId, env, taskStatus, needsOwner, succeeded, conclusion, effect, start, end, page, pageSize],
   );
   const result = useResource(load);
   const items = result.data?.items ?? [];
@@ -205,7 +207,7 @@ export function RecoveryList({
                   title={
                     result.data.total
                       ? '当前页没有记录'
-                      : botId || taskStatus || needsOwner || conclusion || effect || startDate || endDate
+                      : botId || taskStatus || needsOwner || succeeded || conclusion || effect || startDate || endDate
                       ? '没有符合条件的记录'
                       : '暂无诊断自愈记录'
                   }
