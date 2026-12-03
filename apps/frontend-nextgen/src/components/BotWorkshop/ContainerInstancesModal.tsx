@@ -3,7 +3,12 @@ import { Empty } from '@/components/ui/Empty';
 import { Modal, ModalContent, ModalDescription, ModalHeader, ModalTitle } from '@/components/ui/Modal';
 import { Spin } from '@/components/ui/Spin';
 import type { BotDomain } from '@/services/botWorkshop';
-import { botContainerService, type ContainerInstance, type ContainerSnapshot } from '@/services/botWorkshop/botContainerService';
+import {
+  botContainerService,
+  formatInstanceName,
+  type ContainerInstance,
+  type ContainerSnapshot,
+} from '@/services/botWorkshop/botContainerService';
 import { Check, Copy, RefreshCw } from 'lucide-react';
 import React from 'react';
 import { toast } from 'sonner';
@@ -59,7 +64,7 @@ export function ContainerInstancesModal({ bot, userId, canRestart = false, onClo
     setRestartingId(instance.id);
     try {
       await botContainerService.restart(bot.id, instance.id, userId);
-      toast.success(`实例 ${instance.id} 已开始重启`);
+      toast.success(`实例 ${formatInstanceName(instance.id)} 已开始重启`);
       await load();
     } catch (cause) {
       toast.error(cause instanceof Error ? cause.message : '实例重启失败');
@@ -129,7 +134,7 @@ export function ContainerInstancesModal({ bot, userId, canRestart = false, onClo
                         className="grid grid-cols-[minmax(0,1fr)_112px_96px] items-center gap-4 border-b border-divider px-4 py-3 last:border-b-0"
                       >
                       <div className="min-w-0 flex-1">
-                        <p className="truncate text-sm font-medium">{instance.providerInstanceId || instance.id}</p>
+                        <p className="truncate text-sm font-medium">{formatInstanceName(instance.id)}</p>
                         <p className="mt-1 truncate font-mono text-xs text-muted-foreground">ID: {instance.id}</p>
                         {instance.providerInstanceId ? (
                           <div className="mt-1 flex min-w-0 items-center gap-1 font-mono text-xs text-muted-foreground">

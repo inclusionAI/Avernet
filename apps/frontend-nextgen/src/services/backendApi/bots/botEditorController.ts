@@ -133,6 +133,14 @@ export interface RenderScreenDto extends BackendUnknownRecord {
   created_at?: string;
   updated_at?: string;
 }
+export interface ServiceDeploymentDto extends BackendUnknownRecord {
+  action: string;
+  target: string;
+  status: string;
+  error_message?: string | null;
+  started_at?: string | null;
+  finished_at?: string | null;
+}
 export interface ServicePublicationDto extends BackendUnknownRecord {
   publication_id: number;
   card_id: string;
@@ -141,7 +149,7 @@ export interface ServicePublicationDto extends BackendUnknownRecord {
   internal_status: string;
   live_version?: number;
   available_actions: string[];
-  deployment?: BackendUnknownRecord;
+  deployment?: ServiceDeploymentDto;
   approval?: BackendUnknownRecord;
   created_at: string;
   updated_at: string;
@@ -482,6 +490,23 @@ export const botEditorController = {
   cancelStaging: (botId: string, ownerId?: string) => request(path(botId, 'lifecycle/cancel-staging'), 'POST', { owner_id: ownerId }),
   offlineLifecycle: (botId: string, ownerId?: string) => request(path(botId, 'lifecycle/offline'), 'POST', { owner_id: ownerId }),
   retryLifecycle: (botId: string, ownerId?: string) => request(path(botId, 'lifecycle/retry'), 'POST', { owner_id: ownerId }),
+  /**
+   * 失败版本退回草稿（frontend-interaction.md §3）：契约要求 query 显式 entity_id
+   * （owner_id 为其退役别名，不再传递）；body 仅 version。错误由调用层统一呈现。
+   */
+  resetToDraftLifecycle: (
+    botId: string,
+    version: number,
+    entityId: string,
+    options?: EditLockRequestOptions,
+  ) =>
+    request<ServicePublicationDto>(
+      path(botId, 'lifecycle/reset-to-draft'),
+      'POST',
+      { entity_id: entityId },
+      { version },
+      options,
+    ),
   deleteLifecycleDraft: (botId: string, ownerId?: string) => request(path(botId, 'lifecycle'), 'DELETE', { owner_id: ownerId }),
   getEditLock: (botId: string, ownerId?: string, requestOptions?: EditLockRequestOptions) =>
     request<EditLockDto>(path(botId, 'edit-lock'), 'GET', { owner_id: ownerId }, undefined, requestOptions),
