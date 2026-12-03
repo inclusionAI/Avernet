@@ -108,9 +108,11 @@ class _Repository:
     ) -> tuple[TodoRecord, ...]:
         if limit < 1:
             raise ValidationError("batch_size must be positive")
-        assert excluded_todo_ids == ()
+        eligible = (self.todo,) if self.todo.status in statuses else ()
         self.listed_statuses = statuses
-        return (self.todo,) if self.todo.status in statuses else ()
+        return tuple(
+            todo for todo in eligible if todo.todo_id not in excluded_todo_ids
+        )[:limit]
 
     def transition_status(self, **kwargs: Any) -> TodoRecord:
         self.transitions.append(kwargs)
@@ -121,6 +123,25 @@ class _Repository:
 
     def get_todo(self, *, todo_id: str) -> TodoRecord:
         return self.todo
+
+
+class _PagedRepository:
+    def __init__(self, todos: tuple[TodoRecord, ...]) -> None:
+        self.todos = todos
+        self.list_calls: list[tuple[str, ...]] = []
+
+    def list_product_todos_by_statuses(
+        self,
+        *,
+        statuses: tuple[TodoStatus, ...],
+        limit: int,
+        excluded_todo_ids: tuple[str, ...] = (),
+    ) -> tuple[TodoRecord, ...]:
+        self.list_calls.append(excluded_todo_ids)
+        eligible = tuple(todo for todo in self.todos if todo.status in statuses)
+        return tuple(
+            todo for todo in eligible if todo.todo_id not in excluded_todo_ids
+        )[:limit]
 
 
 class _ProductProfiles:
@@ -247,6 +268,37 @@ def _service(
         products,
         publisher,
     )
+
+
+@pytest.mark.asyncio
+async def test_state_sync_processes_all_active_product_todos_across_batches() -> None:
+    repository = _PagedRepository(
+        (
+            _todo(todo_id="todo_1", product_collet_id=22),
+            _todo(todo_id="todo_2", product_collet_id=23),
+        )
+    )
+    service, products, _notifications = _service(
+        repository,
+        _rollouts(_runtime_stage(StatusEnum.CREATE)),
+    )
+
+    summary, failures = await service.execute_once(now=NOW, batch_size=1)
+
+    assert failures == ()
+    assert summary == {
+        "inspected": 2,
+        "transitioned": 0,
+        "delivery_attempts": 0,
+        "delivery_succeeded": 0,
+        "delivery_skipped": 0,
+        "failed": 0,
+    }
+    assert repository.list_calls == [(), ("todo_1",), ("todo_1", "todo_2")]
+    assert products.calls == [
+        {"collet_id": 22, "all_rollout": True},
+        {"collet_id": 23, "all_rollout": True},
+    ]
 
 
 @pytest.mark.parametrize(

@@ -177,6 +177,9 @@ Inbox publish result. Inbox failures do not roll back a persisted Todo fact. Pro
 runtime state is synchronized by the distributed `TodoProductStateSyncScheduler`: it
 scans active Product Todos, persists terminal runtime facts to the six Todo states
 with compare-and-set semantics, and then publishes the bounded notification facts.
+The configured batch size is only a repository page size: each tick pages through
+every active Product Todo with tick-local exclusions, so a larger active count
+cannot strand newer Todos behind the oldest page.
 Stable delivery keys make repeated Inbox notification retries idempotent. A failed
 Inbox write does not roll back the persisted Todo fact and the next synchronization
 tick retries the same delivery key.

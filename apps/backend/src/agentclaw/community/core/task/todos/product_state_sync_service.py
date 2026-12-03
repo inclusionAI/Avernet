@@ -90,39 +90,45 @@ class TodoProductStateSyncService:
             raise ValueError("now must be timezone-aware")
         if batch_size < 1:
             raise ValueError("batch_size must be positive")
-        todos = await asyncio.to_thread(
-            self._todos.list_product_todos_by_statuses,
-            statuses=_SYNC_STATUSES,
-            limit=batch_size,
-        )
         inspected = 0
         transitioned = 0
         delivery_attempts = 0
         delivery_succeeded = 0
         delivery_skipped = 0
         failures: list[str] = []
-        for todo in todos:
-            inspected += 1
-            try:
-                transitioned_delta, delivery_status = await self._sync_todo(
-                    todo, now=now
-                )
-                transitioned += transitioned_delta
-                if delivery_status is not None:
-                    delivery_attempts += 1
-                    if delivery_status is TodoNotificationPublishStatus.SKIPPED:
-                        delivery_skipped += 1
-                    else:
-                        delivery_succeeded += 1
-                    if delivery_status is TodoNotificationPublishStatus.FAILED:
-                        raise RuntimeError("todo notification unavailable")
-            except Exception as exc:  # noqa: BLE001 - isolate one Todo
-                failures.append(todo.todo_id)
-                _LOG.warning(
-                    "Todo Product state sync failed for %s: %s",
-                    todo.todo_id,
-                    type(exc).__name__,
-                )
+        inspected_todo_ids: list[str] = []
+        while True:
+            todos = await asyncio.to_thread(
+                self._todos.list_product_todos_by_statuses,
+                statuses=_SYNC_STATUSES,
+                limit=batch_size,
+                excluded_todo_ids=tuple(inspected_todo_ids),
+            )
+            if not todos:
+                break
+            for todo in todos:
+                inspected_todo_ids.append(todo.todo_id)
+                inspected += 1
+                try:
+                    transitioned_delta, delivery_status = await self._sync_todo(
+                        todo, now=now
+                    )
+                    transitioned += transitioned_delta
+                    if delivery_status is not None:
+                        delivery_attempts += 1
+                        if delivery_status is TodoNotificationPublishStatus.SKIPPED:
+                            delivery_skipped += 1
+                        else:
+                            delivery_succeeded += 1
+                        if delivery_status is TodoNotificationPublishStatus.FAILED:
+                            raise RuntimeError("todo notification unavailable")
+                except Exception as exc:  # noqa: BLE001 - isolate one Todo
+                    failures.append(todo.todo_id)
+                    _LOG.warning(
+                        "Todo Product state sync failed for %s: %s",
+                        todo.todo_id,
+                        type(exc).__name__,
+                    )
         return (
             {
                 "inspected": inspected,
