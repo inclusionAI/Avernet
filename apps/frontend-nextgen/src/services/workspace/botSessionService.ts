@@ -197,7 +197,7 @@ export function withConversationSubjectParams<T extends { user_id: string; owner
   };
 }
 
-/** 按产品入口选择运行时参数；关闭 subject scope 时仍保留服务 Bot 的阶段寻址。 */
+/** 按产品入口选择运行时参数；编辑调试保留 Bot Owner 和阶段，不改写登录用户或引入好友主体。 */
 export function withBotSessionScope<T extends { user_id: string; owner_id?: string; stage?: BotIamTokenStage }>(
   bot: ChatBotView,
   userId: string,
@@ -206,8 +206,10 @@ export function withBotSessionScope<T extends { user_id: string; owner_id?: stri
 ): Omit<T, 'stage'> & { stage?: BotIamTokenStage; f_user_id?: string } {
   if (subjectScoped) return withConversationSubjectParams(bot, userId, params);
   const { stage: requestedStage, ...baseParams } = params;
+  const ownerId = params.owner_id ?? bot.ownerId;
   return {
     ...baseParams,
+    ...(ownerId ? { owner_id: ownerId } : {}),
     ...(bot.botType === 'service'
       ? { stage: requestedStage ?? resolveChatRuntimeStage(bot) }
       : {}),
