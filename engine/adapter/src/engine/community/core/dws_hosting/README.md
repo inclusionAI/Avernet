@@ -58,7 +58,7 @@ chat, session, BCN or engine plugin behavior changes.
   sufficient for product activation. Owner checks and account verification are
   implemented in the library; authenticated personal-Bot routing and consent UI
   remain pending. Rebinding the same ID to a different identity fails.
-- Inbox insertion and batch assignment commit together. Deduplication uses
+- Inbox insertion and batch assignment (or durable deferral) commit together. Deduplication uses
   `(binding_id, conversation_id, message_id)`. Duplicate delivery cannot change
   content or extend the batch deadline. Opaque IDs are case-sensitive.
 - A conversation has a persistent random session ID. Bindings carry Bot,
@@ -142,6 +142,29 @@ positive cache; retries are throttled for 5 seconds. Recovery resumes only after
 fresh positive check. Explicit denial still disables hosting durably, and neither
 recovery nor a later grant can undo a manual disable. This contract affects only
 DWS runtime eligibility; management-command verification still fails closed.
+
+### Backlog and restart recovery
+
+- Recovery pages exclude terminal records with no remaining work. A completed
+  manual execution with explicit scope permission may still need its owner notice
+  enqueued; the existing identity, expiry and send barriers still apply.
+- At the 1,000 unfinished-batch limit, eligible messages remain in the bounded
+  inbox with a `deferred_inbox` marker and the original control epochs. Complete
+  history can still advance the checkpoint. Only after recovery succeeds does
+  the claim worker admit deferred messages in receipt order, at most 100 per
+  transaction, preserving original batching times and the latest rule at claim.
+  Existing batches can fill without consuming another slot. No messages are
+  dropped and the unfinished-batch cap is not raised.
+- Disable/takeover invalidates deferred work; retention never erases its payload
+  while pending. Inbox/hint/database/disk limits remain hard, fail-closed bounds.
+  Unknown executions and sends still block their conversation and never replay.
+  If all slots depend on unknown outcomes, operators must resolve those outcomes
+  with evidence; a restart does not manufacture completion or delivery receipts.
+- Schema v8 adds only deferred-message metadata. It does not enable hosting or
+  reclassify historical inbox rows. Stop workers and back up the private database
+  before upgrading; older binaries reject v8, so downgrade requires restoring
+  the pre-upgrade backup. `tests/test_backlog_recovery.py` covers these guarantees
+  with SQLite and fake providers, not production delivery.
 
 ## Execution and Results
 

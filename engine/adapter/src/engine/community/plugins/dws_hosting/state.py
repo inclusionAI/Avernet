@@ -20,7 +20,7 @@ from engine.community.kernel.dws_hosting import (
 )
 from engine.community.plugins.dws_hosting.database import HostingDatabase
 from engine.community.kernel.dws_runtime import RuntimePolicy
-from engine.community.plugins.dws_hosting.capacity import check_intake
+from engine.community.plugins.dws_hosting.capacity import batch_slot_available, check_intake
 from engine.community.plugins.dws_hosting.revocation import retire_revoked
 
 
@@ -161,7 +161,12 @@ class SqliteHostingStateStore:
                 and len(message.text) <= self._policy.max_characters
             )
             batch_id = None
-            if eligible:
+            # Preserve admission order when earlier messages are waiting for a slot.
+            deferred = db.execute(
+                "SELECT 1 FROM deferred_inbox WHERE binding_id = ? LIMIT 1",
+                (binding_id,),
+            ).fetchone()
+            if eligible and not deferred:
                 batch_id = self._append_batch(
                     db, binding, conversation, message, now_ms
                 )
@@ -170,6 +175,12 @@ class SqliteHostingStateStore:
                    message_json, batch_id, received_ms) VALUES (?, ?, ?, ?, ?, ?)""",
                 (*key, message.model_dump_json(), batch_id, now_ms),
             )
+            if eligible and batch_id is None:
+                db.execute(
+                    """INSERT INTO deferred_inbox(binding_id, conversation_id,
+                       message_id, binding_epoch, conversation_epoch) VALUES (?, ?, ?, ?, ?)""",
+                    (*key, binding["epoch"], conversation["epoch"]),
+                )
             return "queued" if eligible else "ignored"
 
     def claim_ready(self, binding_id: str, *, now_ms: int) -> Turn | None:
@@ -183,6 +194,8 @@ class SqliteHostingStateStore:
                 (binding_id, binding["epoch"]),
             ).fetchone():
                 return None
+            retire_revoked(db, binding_id)
+            self._admit_deferred(db, binding)
             db.execute(
                 """UPDATE batches SET state = 'ready' WHERE binding_id = ?
                    AND state = 'collecting' AND deadline_ms <= ?""",
@@ -264,6 +277,36 @@ class SqliteHostingStateStore:
                 "UPDATE batches SET state = ? WHERE batch_id = ?", (outcome, turn_id)
             )
 
+    def _admit_deferred(self, db: sqlite3.Connection, binding: sqlite3.Row) -> None:
+        rows = db.execute(
+            """SELECT i.* FROM deferred_inbox d JOIN inbox i
+               USING (binding_id, conversation_id, message_id)
+               WHERE d.binding_id = ? ORDER BY i.received_ms, i.rowid LIMIT 100""",
+            (binding["binding_id"],),
+        ).fetchall()
+        for row in rows:
+            conversation = self._conversation(
+                db, binding["binding_id"], row["conversation_id"]
+            )
+            batch_id = self._append_batch(
+                db, binding, conversation,
+                DirectMessage.model_validate_json(row["message_json"]),
+                row["received_ms"],
+            )
+            if batch_id is None:
+                break
+            key = (row["binding_id"], row["conversation_id"], row["message_id"])
+            db.execute(
+                """UPDATE inbox SET batch_id = ? WHERE binding_id = ?
+                   AND conversation_id = ? AND message_id = ?""",
+                (batch_id, *key),
+            )
+            db.execute(
+                """DELETE FROM deferred_inbox WHERE binding_id = ?
+                   AND conversation_id = ? AND message_id = ?""",
+                key,
+            )
+
     def _append_batch(
         self,
         db: sqlite3.Connection,
@@ -271,7 +314,7 @@ class SqliteHostingStateStore:
         conversation: sqlite3.Row,
         message: DirectMessage,
         now_ms: int,
-    ) -> str:
+    ) -> str | None:
         binding_id = binding["binding_id"]
         batch = db.execute(
             """SELECT * FROM batches WHERE binding_id = ? AND conversation_id = ?
@@ -289,6 +332,10 @@ class SqliteHostingStateStore:
             )
             batch = None
         if batch is None:
+            # Backpressure applies to new batches, not durable history intake.
+            # Otherwise a full queue cannot finish recovery and drain after restart.
+            if not batch_slot_available(db, self._runtime_policy):
+                return None
             batch_id = uuid4().hex
             db.execute(
                 """INSERT INTO batches(batch_id, binding_id, conversation_id,

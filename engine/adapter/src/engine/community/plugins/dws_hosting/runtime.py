@@ -144,11 +144,16 @@ class SqliteHostingRuntimeStore:
         with self.database.transaction() as db:
             self._binding(db, binding)
             self._cancel_unreserved(db, binding)
+            # Terminal manual rows need recovery only for an authorized notice
+            # not yet enqueued. Out-of-scope failures must not consume this page.
             rows = db.execute(
                 """SELECT b.batch_id, e.turn_id FROM batches b
                 LEFT JOIN executions e ON e.turn_id = b.batch_id
                 LEFT JOIN outbox o ON o.turn_id = b.batch_id
-                WHERE b.binding_id = ? AND o.turn_id IS NULL AND
+                WHERE b.binding_id = ? AND (b.state IN ('running','unknown')
+                OR (b.state = 'completed' AND e.state = 'manual'
+                    AND json_extract(e.invocation_json, '$.scope.decision') = 'allow'))
+                AND o.turn_id IS NULL AND
                 ((b.state = 'running' AND e.turn_id IS NULL) OR e.state = 'received'
                 OR e.state = 'manual' OR (e.state = 'resolved' AND json_extract(e.decision_json, '$.action') != 'ignore'))
                 ORDER BY b.first_ms, b.rowid LIMIT ?""",
@@ -190,7 +195,11 @@ class SqliteHostingRuntimeStore:
             db.execute(
                 """UPDATE inbox SET message_json = '' WHERE rowid IN
                 (SELECT rowid FROM inbox WHERE binding_id = ? AND batch_id IS NULL
-                AND received_ms < ? AND message_json != '' LIMIT 100)""",
+                AND received_ms < ? AND message_json != ''
+                AND NOT EXISTS (SELECT 1 FROM deferred_inbox d
+                    WHERE d.binding_id = inbox.binding_id
+                    AND d.conversation_id = inbox.conversation_id
+                    AND d.message_id = inbox.message_id) LIMIT 100)""",
                 (binding.binding_id, now_ms - self.policy.retention_ms),
             )
         # Keep compact deduplication IDs indefinitely; never revive old messages.
