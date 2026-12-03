@@ -171,7 +171,6 @@ QUALIFIER_BCN = "bcn"
 QUALIFIER_GENERAL = "general"
 QUALIFIER_MASA_AGENT_EVAL = "masa_agent_eval"
 QUALIFIER_CLAWWEB = "clawweb"
-QUALIFIER_ACCS_REGISTRY = "accs_registry"
 """General-purpose HttpClient with ``base_url=""`` — callers pass full absolute
 URLs so no base-URL prefix is prepended. Use when the target host varies
 per-call (e.g. BaaS ``invoke_http`` / ``get_http_info`` where the container
@@ -182,3 +181,9 @@ clawweb origin (prod / pre / simulator-internal), selected by the deployment
 overlay the same way every other qualified binding is; the ``task_nav``
 handler's clone Port injects this qualifier and POSTs the relative
 ``/api/internal/bot-workflow-permissions/clone`` path."""
+QUALIFIER_ACCS_REGISTRY = "accs_registry"
+"""Accservice collab-plane host — the OCB → accs S2S sync channel
+(``AccsBotRegistryService``: managed-team ensure/join/move/retire under
+``/internal/v1``). ``base_url`` is the per-deployment accs origin injected via
+the ``user_config.accs_registry`` overlay block; when empty the whole sync
+layer is skipped, so devbox binds an idle client with no requests sent."""

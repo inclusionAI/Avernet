@@ -393,7 +393,7 @@ class TestRebindArchitectBotBatch:
             raise AssertionError(f"unexpected update call for {bid}")
 
         svc._template_service.update_template.side_effect = _update
-        svc._accs_registry.change_memberships.return_value = True
+        svc._accs_registry.move.return_value = True
 
         result = svc.rebind_architect_bot_batch(
             ["c1", "c2", "c3", "c4", "c5"], ARCH_ID, TARGET_ID, OPERATOR
@@ -450,10 +450,9 @@ class TestAccsRebindSync:
             ],
         )
         assert result["accs_synced"] is True
-        kwargs = svc._accs_registry.change_memberships.call_args.kwargs
+        kwargs = svc._accs_registry.move.call_args.kwargs
         assert kwargs["from_ref"] == "agent:old"
         assert kwargs["to_ref"] == f"agent:{TARGET_ID}"
-        assert kwargs["operation"] == "move"
         # 应用主体不传 role；质检子随行明传 role=quality
         # pending 槽位（bot_id 为空或显式 pending）不随父移动
         assert kwargs["members"] == [
@@ -466,7 +465,7 @@ class TestAccsRebindSync:
         self._rebind_with_related_bots(
             svc, related_bots=[{"bot_id": "qc-1", "template_key": "k"}]
         )
-        kwargs = svc._accs_registry.change_memberships.call_args.kwargs
+        kwargs = svc._accs_registry.move.call_args.kwargs
         revision = AccsBotRegistryService.revision_from_timestamp(
             "2026-12-01T00:00:00Z"
         )
@@ -502,7 +501,7 @@ class TestAccsRebindSync:
         # 本地事实优先（changed=True），accs 侧未同步显式可见
         assert result["changed"] is True
         assert result["accs_synced"] is False
-        svc._accs_registry.change_memberships.assert_not_called()
+        svc._accs_registry.move.assert_not_called()
 
     def test_rebind_without_old_architect_joins_without_from(self):
         svc = _make_service()
@@ -515,7 +514,7 @@ class TestAccsRebindSync:
             "c1", TARGET_ID, OPERATOR,
             target_architect={"bot_id": TARGET_ID, "bot_name": "T", "owner_id": OPERATOR},
         )
-        kwargs = svc._accs_registry.change_memberships.call_args.kwargs
+        kwargs = svc._accs_registry.move.call_args.kwargs
         assert kwargs["from_ref"] is None
         assert kwargs["to_ref"] == f"agent:{TARGET_ID}"
         assert result["accs_synced"] is True
@@ -523,24 +522,26 @@ class TestAccsRebindSync:
     def test_target_team_missing_ensures_then_retries_same_key(self):
         svc = _make_service()
         svc._accs_registry.is_configured = True
-        svc._accs_registry.change_memberships.side_effect = [
+        svc._accs_registry.move.side_effect = [
             AccsRegistryError("move", 409, '{"code":"TARGET_TEAM_MISSING"}'),
             True,
         ]
+        target_architect = {
+            "bot_id": TARGET_ID, "bot_name": "T",
+            "owner_id": OPERATOR, "gmt_modified": "2026-12-01T00:00:00Z",
+        }
         self._rebind_with_related_bots(
             svc,
-            target_architect={
-                "bot_id": TARGET_ID, "bot_name": "T",
-                "owner_id": OPERATOR, "gmt_modified": "2026-12-01T00:00:00Z",
-            },
+            target_architect=target_architect,
             related_bots=[{"bot_id": "qc-1", "template_key": "k"}],
         )
-        # 兜底建队与主建队同形：携带目标架构 Bot 的真实 owner 引用（仅 owner）
-        ensure_kwargs = svc._accs_registry.ensure_team.call_args.kwargs
-        assert ensure_kwargs["coordinator_ref"] == f"agent:{TARGET_ID}"
-        assert ensure_kwargs["member_refs"] == [f"human:{OPERATOR}"]
-        # 原键原 revision 重试一次：两次 memberships:change 入参完全一致
-        first, second = svc._accs_registry.change_memberships.call_args_list
+        # 兜底建队经由共享装配口：携带目标架构 Bot 的真实 owner 引用
+        # （仅 owner；口径统一在 AccsBotRegistryService.ensure_team_for_architect）
+        assert svc._accs_registry.ensure_team_for_architect.call_args.args[0] == (
+            target_architect
+        )
+        # 原键原 revision 重试一次：两次 move 入参完全一致
+        first, second = svc._accs_registry.move.call_args_list
         assert first.kwargs == second.kwargs
 
     def test_noop_rebind_never_touches_accs(self):
@@ -555,11 +556,11 @@ class TestAccsRebindSync:
         )
         assert result["changed"] is False
         assert result["accs_synced"] is False
-        svc._accs_registry.change_memberships.assert_not_called()
+        svc._accs_registry.move.assert_not_called()
 
     def test_accs_failure_is_reported_not_raised(self):
         svc = _make_service()
-        svc._accs_registry.change_memberships.side_effect = RuntimeError("accs down")
+        svc._accs_registry.move.side_effect = RuntimeError("accs down")
         result = self._rebind_with_related_bots(svc)
         # 本地 changed=True 的事实优先；accs 欠帐显式可见
         assert result["changed"] is True
@@ -568,14 +569,14 @@ class TestAccsRebindSync:
     def test_idempotency_conflict_is_not_retried_with_a_fresh_key(self):
         svc = _make_service()
         svc._accs_registry.is_configured = True
-        svc._accs_registry.change_memberships.side_effect = AccsRegistryError(
+        svc._accs_registry.move.side_effect = AccsRegistryError(
             "move", 409, '{"code":"IDEMPOTENCY_CONFLICT"}'
         )
         result = self._rebind_with_related_bots(svc)
         assert result["accs_synced"] is False
         # 严禁造新 key 绕过：只发了一次
-        assert svc._accs_registry.change_memberships.call_count == 1
-        svc._accs_registry.ensure_team.assert_not_called()
+        assert svc._accs_registry.move.call_count == 1
+        svc._accs_registry.ensure_team_for_architect.assert_not_called()
 
     def test_unconfigured_accs_reports_not_synced(self):
         svc = _make_service()
@@ -583,4 +584,4 @@ class TestAccsRebindSync:
         result = self._rebind_with_related_bots(svc)
         assert result["changed"] is True
         assert result["accs_synced"] is False
-        svc._accs_registry.change_memberships.assert_not_called()
+        svc._accs_registry.move.assert_not_called()

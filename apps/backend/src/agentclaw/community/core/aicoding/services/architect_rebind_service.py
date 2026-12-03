@@ -206,16 +206,16 @@ class ArchitectRebindService:
                 ),
                 revision,
             )
+            move_kwargs = dict(
+                from_ref=f"agent:{previous_architect_bot_id}"
+                if previous_architect_bot_id else None,
+                to_ref=f"agent:{target_architect_bot_id}",
+                members=members,
+                idempotency_key=idempotency_key,
+                revision=revision,
+            )
             try:
-                accs_registry.change_memberships(
-                    from_ref=f"agent:{previous_architect_bot_id}"
-                    if previous_architect_bot_id else None,
-                    to_ref=f"agent:{target_architect_bot_id}",
-                    members=members,
-                    idempotency_key=idempotency_key,
-                    revision=revision,
-                    operation="move",
-                )
+                accs_registry.move(**move_kwargs)
             except AccsRegistryError as e:
                 if e.action != RETRY_AFTER_ENSURE:
                     raise
@@ -225,20 +225,10 @@ class ArchitectRebindService:
                     "key for bot %s",
                     target_architect_bot_id, coding_bot_id,
                 )
-                self._ensure_target_team_to_accs(
-                    accs_registry,
-                    target_architect_bot_id=target_architect_bot_id,
-                    target_architect=target_architect,
-                )
-                accs_registry.change_memberships(
-                    from_ref=f"agent:{previous_architect_bot_id}"
-                    if previous_architect_bot_id else None,
-                    to_ref=f"agent:{target_architect_bot_id}",
-                    members=members,
-                    idempotency_key=idempotency_key,
-                    revision=revision,
-                    operation="move",
-                )
+                # 兜底建队口径统一在 ensure_team_for_architect（owner 回退
+                # modifier_id，缺则不带 memberRefs），与 create 主路径同源。
+                accs_registry.ensure_team_for_architect(target_architect)
+                accs_registry.move(**move_kwargs)
             logger.info(
                 "[architect_rebind_service._sync_rebind_to_accs] bot %s (+%d "
                 "quality children) moved to accs team %s",
@@ -253,35 +243,6 @@ class ArchitectRebindService:
                 type(e).__name__, e,
             )
             return False
-
-    @staticmethod
-    def _ensure_target_team_to_accs(
-        accs_registry: AccsBotRegistryService,
-        *,
-        target_architect_bot_id: str,
-        target_architect: Dict[str, Any],
-    ) -> None:
-        """目标架构师队在 accs 缺失时的兜底建队（幂等，accs 侧原样返回）。
-
-        与主建队路径同形：初始成员携带目标架构 Bot 的真实 owner 引用
-        （仅 owner，非协作者）——accs 不给已存在的队补装初始成员。
-        """
-        target_owner = (
-            target_architect.get("owner_id")
-            or target_architect.get("modifier_id")
-            or ""
-        )
-        revision = AccsBotRegistryService.revision_from_timestamp(
-            target_architect.get("gmt_modified")
-        )
-        accs_registry.ensure_team(
-            coordinator_ref=f"agent:{target_architect_bot_id}",
-            member_refs=[f"human:{target_owner}"] if target_owner else [],
-            idempotency_key=AccsBotRegistryService.build_idempotency_key(
-                "ensure", target_architect_bot_id, revision
-            ),
-            revision=revision,
-        )
 
     def rebind_architect_bot(
         self,

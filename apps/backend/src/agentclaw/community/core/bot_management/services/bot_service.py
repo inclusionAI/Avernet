@@ -4537,7 +4537,9 @@ class BotService(BotServiceProtocol):
         ``event=accs_ensure_failed / accs_join_failed``，不阻断主流程。
         """
         accs_registry = self._accs_client()
-        if accs_registry is None:
+        # 未配置 accs（devbox / 未接入部署）不进确认日志：直接 no-op，与
+        # service 层的"skipped"日志分工——挂载层只报真正送出的行为。
+        if accs_registry is None or not accs_registry.is_configured:
             return
         ext_dict = self._accs_ext_dict(ext)
         try:
@@ -4545,14 +4547,11 @@ class BotService(BotServiceProtocol):
             if ext_dict.get("is_domain_bot") is True:
                 # 建架构师队：初始成员携带该架构 Bot 的真实 owner 引用
                 # （仅 owner，非协作者集合）——accs 对已存在的队不补装初始
-                # 成员，必须首次建队时就位。
-                accs_registry.ensure_team(
-                    coordinator_ref=f"agent:{bot_id}",
-                    member_refs=[f"human:{owner_id}"],
-                    idempotency_key=AccsBotRegistryService.build_idempotency_key(
-                        "ensure", bot_id, revision
-                    ),
-                    revision=revision,
+                # 成员，必须首次建队时就位。装配口径统一在
+                # ensure_team_for_architect（owner 回退 modifier_id，缺则
+                # 不带 memberRefs）。
+                accs_registry.ensure_team_for_architect(
+                    {"bot_id": bot_id, "owner_id": owner_id, "gmt_modified": fact_modified}
                 )
                 logger.info(
                     "[bot_service._sync_bot_to_accs_registry] %s bot %s ensured "
@@ -4613,21 +4612,17 @@ class BotService(BotServiceProtocol):
         """按架构师 Bot 行兜底建队（幂等；与主建队路径同形）。
 
         只在 join/move 撞 ``TARGET_TEAM_MISSING`` 时调用：accs 对已存在的
-        队原样返回 teamId、不补装初始成员，重复调用无害。revision 取架构
-        师行时间——行读不到/时间不可解析则抛给外层挂载点吞成欠账。
+        队原样返回 teamId、不补装初始成员，重复调用无害。装配口径统一在
+        ``AccsBotRegistryService.ensure_team_for_architect``；行读不到也
+        抛给外层挂载点吞成欠账（源队事实侧本就异常，转对账核实）。
         """
-        architect = self._repository.get_by_id(architect_bot_id) or {}
-        revision = AccsBotRegistryService.revision_from_timestamp(
-            architect.get("gmt_modified")
-        )
-        accs_registry.ensure_team(
-            coordinator_ref=f"agent:{architect_bot_id}",
-            member_refs=[f"human:{architect.get('owner_id') or ''}"],
-            idempotency_key=AccsBotRegistryService.build_idempotency_key(
-                "ensure", architect_bot_id, revision
-            ),
-            revision=revision,
-        )
+        architect = self._repository.get_by_id(architect_bot_id)
+        if not architect:
+            raise AccsRegistryError(
+                "ensure_architect_team", None,
+                f"architect bot row not found: {architect_bot_id}",
+            )
+        accs_registry.ensure_team_for_architect(architect)
 
     def _sync_bot_delete_to_accs(self, bot_id: str, user_id: str) -> None:
         """软删成立后向 accs 发权威注销（v2 ``retire_principal``）：清除该
@@ -4643,7 +4638,7 @@ class BotService(BotServiceProtocol):
         不到/时间解析失败时宁可跳过（记欠账），不送不可重算的版本。
         """
         accs_registry = self._accs_client()
-        if accs_registry is None:
+        if accs_registry is None or not accs_registry.is_configured:
             return
         if bot_id == "default":
             return
@@ -6946,13 +6941,19 @@ class BotService(BotServiceProtocol):
             # ensure 幂等：重复的 ext 更新重放同型请求，accs 原样返回 teamId、
             # 不重装成员、不多建队；应用 Bot 的 join 另有 TARGET_TEAM_MISSING
             # 兜底，两边夹住次序窗口。
+            #
+            # 行时间读取刻意用 get_by_id_and_owner（软删/竞态下返回 None 而非
+            # 抛错）：ext 更新**已落库**，accs 是 best-effort 挂载，读不到行
+            # 时间就在挂载内部被判欠账（revision 拒解析），绝不能把本地已
+            # 成功的更新报成失败。
+            row = self._repository.get_by_id_and_owner(bot_id, user_id) or {}
             self._sync_bot_to_accs_registry(
                 bot_id=bot_id,
                 owner_id=user_id,
                 ext=ext,
                 template_config=None,
                 log_context="update_bot_ext.architect_identity",
-                fact_modified=(self.get_bot(bot_id, user_id) or {}).get("gmt_modified"),
+                fact_modified=row.get("gmt_modified"),
             )
 
     def _require_workspace_hosting(self) -> "WorkspaceHostingService":

@@ -28,7 +28,8 @@ environment / source / name / ownerRef 一律不出网：
 from __future__ import annotations
 
 import hashlib
-from datetime import datetime
+import json
+from datetime import datetime, timezone
 from typing import Any, Dict, Mapping, Optional, Sequence
 from urllib.parse import quote, urlencode
 
@@ -54,29 +55,53 @@ STOP_FOR_HUMANS = "stop_for_humans"
 RECONCILE_LATER = "reconcile_later"
 FIX_INPUT = "fix_input"
 RETRY_TRANSIENT = "retry_transient"
+#: 客户端出网前预检失败（载荷形状本地即为错）：重试永远不会成功，
+#: 与服务端暂态失败分开，便于告警按「需要修代码」而非「等一会」处置。
+INVALID_REQUEST = "invalid_request"
+
+#: accs 契约在错误体里可能出现、需要映射动作的稳定错误码。
+_ERROR_CODE_TOKENS = frozenset((
+    "TARGET_TEAM_MISSING", "SOURCE_TEAM_MISSING", "TEAM_ARCHIVED",
+    "COORDINATOR_CONFLICT", "STALE_CHANGE", "IDEMPOTENCY_CONFLICT",
+    "INVALID_SCHEMA",
+))
 
 
 class AccsRegistryError(Exception):
-    """accs S2S 调用失败（非 2xx / 网络异常）。
+    """accs S2S 调用失败（非 2xx / 网络异常 / 出网前预检失败）。
 
-    ``code`` 从错误体解析（TARGET_TEAM_MISSING / IDEMPOTENCY_CONFLICT / …）；
-    ``action`` 是 §14.1 动作表给出的处置建议，挂载点据此分支。
+    ``code`` 从错误体解析（优先 JSON ``code`` 字段，退化全文子串）——
+    TARGET_TEAM_MISSING / IDEMPOTENCY_CONFLICT / …；``action`` 是 §14.1
+    动作表给出的处置建议，挂载点据此分支；自定义 ``action`` 仅用于
+    本地预检（INVALID_REQUEST，无 HTTP 对话）。
     """
 
-    def __init__(self, operation: str, status: Optional[int], detail: str):
+    def __init__(self, operation: str, status: Optional[int], detail: str,
+                 *, action: Optional[str] = None):
         self.operation = operation
         self.status = status
         self.detail = detail
         self.code = _parse_error_code(detail)
-        self.action = _action_for(self.code, status)
-        super().__init__(f"accs {operation} failed: status={status} code={self.code} detail={detail}")
+        self.action = action if action is not None else _action_for(self.code, status)
+        # detail 只在异常消息里截断——完整错误体用于 code 解析，长 body
+        # 里 code 字段出现在开头之外的任意位置都必须解析得到。
+        super().__init__(
+            f"accs {operation} failed: status={status} code={self.code} "
+            f"detail={str(detail)[:300]}"
+        )
 
 
 def _parse_error_code(detail: str) -> Optional[str]:
-    for token in ("TARGET_TEAM_MISSING", "SOURCE_TEAM_MISSING", "TEAM_ARCHIVED",
-                  "COORDINATOR_CONFLICT", "STALE_CHANGE", "IDEMPOTENCY_CONFLICT",
-                  "INVALID_SCHEMA"):
-        if token in (detail or ""):
+    text = detail or ""
+    try:
+        payload = json.loads(text)
+    except ValueError:
+        payload = None
+    code = payload.get("code") if isinstance(payload, dict) else None
+    if isinstance(code, str) and code in _ERROR_CODE_TOKENS:
+        return code
+    for token in _ERROR_CODE_TOKENS:
+        if token in text:
             return token
     return None
 
@@ -159,18 +184,25 @@ class AccsBotRegistryService:
         """触发行 ``gmt_modified`` → 正 u64（Unix 毫秒）。
 
         行时间是 DB 写入时间（单写库），同一提交事实重试时值稳定、事实
-        更新则自然前进——满足 accs 的来源序号可比性。**解析失败直接拒绝**
-        （抛 ValueError，由挂载点吞成欠账日志、转对账收敛）：降级进程墙钟
-        会产生跨进程不可重算、且可能后退的版本，accs 会据此误判
-        STALE_CHANGE，宁可本次不送、由对账补平。
+        更新则自然前进——满足 accs 的来源序号可比性。naive 值（DB 的
+        DateTime 列普遍不带 tz）**一律按 UTC 解释**：按进程本地时区解释
+        会让跨时区部署的 OCB 实例对同一事实派生出相差数小时的 revision，
+        accs 的 STALE_CHANGE 判序随之失效；统一 UTC 后残余的恒定偏移
+        无害——同源比较只看相对先后。**解析失败直接拒绝**（抛
+        ValueError，由挂载点吞成欠账日志、转对账收敛）：降级进程墙钟
+        会产生跨进程不可重算、且可能后退的版本，宁可本次不送、由对账
+        补平。
         """
         if isinstance(value, datetime):
+            if value.tzinfo is None:
+                value = value.replace(tzinfo=timezone.utc)
             return int(value.timestamp() * 1000)
         if isinstance(value, str) and value.strip():
             try:
-                return int(
-                    datetime.fromisoformat(value.strip().replace("Z", "+00:00")).timestamp() * 1000
-                )
+                parsed = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
+                if parsed.tzinfo is None:
+                    parsed = parsed.replace(tzinfo=timezone.utc)
+                return int(parsed.timestamp() * 1000)
             except ValueError:
                 pass
         raise ValueError(
@@ -199,7 +231,7 @@ class AccsBotRegistryService:
     def _raise(self, operation: str, e: Exception) -> None:
         if isinstance(e, HttpClientStatusError):
             status = e.response.status_code if e.response is not None else None
-            body = (e.response.text[:300] if e.response is not None else "") or ""
+            body = (e.response.text if e.response is not None else "") or ""
             raise AccsRegistryError(operation, status, body) from e
         raise AccsRegistryError(operation, None, type(e).__name__) from e
 
@@ -255,6 +287,30 @@ class AccsBotRegistryService:
                    idempotency_key=idempotency_key, revision=revision)
         return True
 
+    def ensure_team_for_architect(self, architect: Mapping[str, Any]) -> bool:
+        """按架构师 Bot 行装配 ``teams:ensure`` —— 全部建队路径的共享出口。
+
+        建队口径（create 主路径、join/move 的 TARGET_TEAM_MISSING 兜底）只有
+        这一份：初始成员取 ``owner_id``，缺失回退 ``modifier_id``，两者皆缺
+        **省略 memberRefs**（绝不发 ``human:`` 空引用）；幂等键/revision 由行
+        ``gmt_modified`` 派生。行缺 bot_id 或时间不可解析则抛错，由挂载点
+        吞成欠账、转对账收敛。
+        """
+        bot_id = str(architect.get("bot_id") or "")
+        if not bot_id:
+            raise AccsRegistryError(
+                "ensure_team_for_architect", None, "architect row missing bot_id",
+                action=INVALID_REQUEST,
+            )
+        owner = architect.get("owner_id") or architect.get("modifier_id") or ""
+        revision = self.revision_from_timestamp(architect.get("gmt_modified"))
+        return self.ensure_team(
+            coordinator_ref=f"agent:{bot_id}",
+            member_refs=[f"human:{owner}"] if owner else (),
+            idempotency_key=self.build_idempotency_key("ensure", bot_id, revision),
+            revision=revision,
+        )
+
     def change_memberships(
         self,
         *,
@@ -270,7 +326,7 @@ class AccsBotRegistryService:
         members: ``[{principalRef, role?}]``，1..500 互异；role 非空 trimmed
         ≤64 —— 质检子首次入队与随父移动都显式带 "quality"（重写同值幂等），
         应用主体不传 role。整组原子：任一子项失败整组不写。
-        ``operation`` 只影响异常里的事实名，便于日志区分 join/leave/move。
+        ``operation`` 只影响异常里的事实名，便于日志区分 join/move。
         """
         if not self._check_configured(operation):
             return False
@@ -278,6 +334,7 @@ class AccsBotRegistryService:
             raise AccsRegistryError(
                 operation, None,
                 f"members must be 1..{MAX_MEMBERS_PER_REQUEST}, got {len(members)}",
+                action=INVALID_REQUEST,
             )
         payload: Dict[str, Any] = {"members": [dict(m) for m in members]}
         if from_ref:
@@ -300,21 +357,15 @@ class AccsBotRegistryService:
             idempotency_key=idempotency_key, revision=revision, operation="join",
         )
 
-    def leave(
-        self, *, from_ref: str, members: Sequence[Mapping[str, Any]],
-        idempotency_key: str, revision: int,
-    ) -> bool:
-        """退出某队（对账清位 / 回滚场景）。"""
-        return self.change_memberships(
-            from_ref=from_ref, to_ref=None, members=members,
-            idempotency_key=idempotency_key, revision=revision, operation="leave",
-        )
-
     def move(
-        self, *, from_ref: str, to_ref: str, members: Sequence[Mapping[str, Any]],
+        self, *, from_ref: Optional[str], to_ref: str,
+        members: Sequence[Mapping[str, Any]],
         idempotency_key: str, revision: int,
     ) -> bool:
-        """换绑：应用 Bot + 其质检子（随行 role:"quality"）整组原子移动。"""
+        """换绑：应用 Bot + 其质检子（随行 role:"quality"）整组原子移动。
+
+        ``from_ref=None`` 表示旧架构师缺失/未测定（无旧队可退），等价 join。
+        """
         return self.change_memberships(
             from_ref=from_ref, to_ref=to_ref, members=members,
             idempotency_key=idempotency_key, revision=revision, operation="move",
@@ -338,7 +389,9 @@ class AccsBotRegistryService:
             return False
         if not principal_ref.startswith("agent:"):
             raise AccsRegistryError(
-                "retire_principal", None, f"OCB cleanup permits agent: only, got {principal_ref}"
+                "retire_principal", None,
+                f"OCB cleanup permits agent: only, got {principal_ref}",
+                action=INVALID_REQUEST,
             )
         path = f"/internal/v1/principals/{quote(principal_ref, safe='')}/memberships"
         try:

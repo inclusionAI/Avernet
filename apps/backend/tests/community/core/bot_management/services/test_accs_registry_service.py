@@ -18,6 +18,7 @@ from agentclaw.community.core.bot_management.services.accs_registry_service impo
     RETRY_TRANSIENT,
     STOP_FOR_HUMANS,
     RECONCILE_LATER,
+    INVALID_REQUEST,
     AccsBotRegistryService,
     AccsRegistryError,
 )
@@ -63,13 +64,16 @@ def _service(config: AccsRegistryConfig = CONFIGURED, http: MagicMock | None = N
         lambda svc: svc.ensure_team(coordinator_ref="agent:a", idempotency_key="k", revision=1),
         lambda svc: svc.join(to_ref="agent:a", members=[{"principalRef": "agent:b"}],
                              idempotency_key="k", revision=1),
-        lambda svc: svc.leave(from_ref="agent:a", members=[{"principalRef": "agent:b"}],
-                               idempotency_key="k", revision=1),
         lambda svc: svc.move(from_ref="agent:a", to_ref="agent:c",
                              members=[{"principalRef": "agent:b"}],
                              idempotency_key="k", revision=1),
         lambda svc: svc.retire_principal(principal_ref="agent:b",
                                          idempotency_key="k", revision=1),
+        lambda svc: svc.retire_principal(principal_ref="agent:b",
+                                         idempotency_key="k", revision=1),
+        lambda svc: svc.ensure_team_for_architect(
+            {"bot_id": "a", "owner_id": "u1", "gmt_modified": "2026-12-01T00:00:00Z"}
+        ),
     ],
 )
 def test_unconfigured_skips_every_write_method_without_request(call):
@@ -143,16 +147,49 @@ def test_move_posts_from_to_and_members_atomically():
     }
 
 
-def test_leave_posts_from_only():
+def test_ensure_team_for_architect_assembles_owner_member_and_derived_headers():
+    # 全部建队路径（create 主路径 / join/move 的 TARGET_TEAM_MISSING 兜底）
+    # 的共享装配口：载荷由架构师行派生，幂等头由行时间派生。
     svc, client = _service()
-    assert svc.leave(
-        from_ref="agent:arch-1", members=[{"principalRef": "agent:app-1"}],
-        idempotency_key="k", revision=3,
-    ) is True
-    assert client.post.call_args.kwargs["json"] == {
-        "from": "agent:arch-1",
-        "members": [{"principalRef": "agent:app-1"}],
+    assert svc.ensure_team_for_architect({
+        "bot_id": "arch-9", "owner_id": "u1", "gmt_modified": "2026-12-01T00:00:00Z",
+    }) is True
+    path, kwargs = client.post.call_args.args, client.post.call_args.kwargs
+    revision = AccsBotRegistryService.revision_from_timestamp("2026-12-01T00:00:00Z")
+    assert path[0] == PATH_ENSURE
+    assert kwargs["json"] == {
+        "coordinatorRef": "agent:arch-9",
+        "memberRefs": ["human:u1"],
     }
+    assert kwargs["headers"]["Idempotency-Key"] == (
+        AccsBotRegistryService.build_idempotency_key("ensure", "arch-9", revision)
+    )
+    assert kwargs["headers"]["Source-Revision"] == str(revision)
+
+
+def test_ensure_team_for_architect_omits_member_refs_when_owner_unresolvable():
+    # owner_id 与 modifier_id 均缺：省略 memberRefs，绝不发 "human:" 空引用
+    svc, client = _service()
+    assert svc.ensure_team_for_architect({
+        "bot_id": "arch-9", "gmt_modified": "2026-12-01T00:00:00Z",
+    }) is True
+    assert client.post.call_args.kwargs["json"] == {"coordinatorRef": "agent:arch-9"}
+    # owner_id 缺失时回退 modifier_id，口径与 rebind 兜底一致
+    assert svc.ensure_team_for_architect({
+        "bot_id": "arch-9", "modifier_id": "m1",
+        "gmt_modified": "2026-12-01T00:00:00Z",
+    }) is True
+    assert client.post.call_args.kwargs["json"] == {
+        "coordinatorRef": "agent:arch-9",
+        "memberRefs": ["human:m1"],
+    }
+
+
+def test_ensure_team_for_architect_requires_row_identity():
+    svc, _ = _service()
+    with pytest.raises(AccsRegistryError) as exc:
+        svc.ensure_team_for_architect({"owner_id": "u1"})
+    assert exc.value.action == INVALID_REQUEST
 
 
 def test_change_memberships_rejects_empty_or_overlarge_batches():
@@ -161,8 +198,10 @@ def test_change_memberships_rejects_empty_or_overlarge_batches():
         with pytest.raises(AccsRegistryError) as exc:
             svc.change_memberships(from_ref=None, to_ref="agent:a",
                                    members=members, idempotency_key="k", revision=1)
-        # 出网前的客户端预检：无 HTTP 请求产生
+        # 出网前的客户端预检：无 HTTP 请求产生；不是暂态——重试永远不会
+        # 成功，独立 action 便于告警按「修输入」而非「等一会」处置
         assert exc.value.status is None
+        assert exc.value.action == INVALID_REQUEST
     client.post.assert_not_called()
 
 
@@ -276,6 +315,36 @@ def test_transient_5xx_maps_to_retry_transient():
     assert exc.value.action == RETRY_TRANSIENT
 
 
+def test_error_code_parses_from_json_field_even_deep_in_a_long_body():
+    # 错误体不截断后再解析：code 字段出现在长 detail 之后的任意位置都必须
+    # 解析得到——截断会静默落成 RETRY_TRANSIENT，把可兜底的 TARGET_TEAM_MISSING
+    # 误导给暂态重试。
+    svc, client = _service()
+    long_detail = '{"message":"' + "x" * 2000 + '","code":"TARGET_TEAM_MISSING"}'
+    client.post.return_value = _response(status=409, text=long_detail)
+    with pytest.raises(AccsRegistryError) as exc:
+        svc.join(to_ref="agent:a", members=[{"principalRef": "agent:b"}],
+                 idempotency_key="k", revision=1)
+    assert exc.value.code == "TARGET_TEAM_MISSING"
+    assert exc.value.action == RETRY_AFTER_ENSURE
+    # 异常消息保持有界，detail 全量保留供断言
+    assert len(str(exc.value)) < len(long_detail)
+
+
+def test_error_code_prefers_json_field_over_incidental_substring():
+    # JSON 有 code 字段时以它为准；错误体文本里偶然包含 token 字样不误判。
+    # （真实 accs 错误体是 JSON，子串扫描只是非 JSON 响应的退化路径。）
+    from agentclaw.community.core.bot_management.services.accs_registry_service import (
+        _parse_error_code,
+    )
+
+    body = '{"message":"unlike TARGET_TEAM_MISSING this is free text","code":"STALE_CHANGE"}'
+    assert _parse_error_code(body) == "STALE_CHANGE"
+    assert _parse_error_code("plain TARGET_TEAM_MISSING text") == "TARGET_TEAM_MISSING"
+    assert _parse_error_code('{"code":"SOME_OTHER_CODE"}') is None
+    assert _parse_error_code(None) is None
+
+
 # ── 幂等键 / revision 派生 ────────────────────────────────────────────────
 def test_build_idempotency_key_is_stable_and_contract_shaped():
     key = AccsBotRegistryService.build_idempotency_key("join", "bot-1", 1234)
@@ -319,6 +388,21 @@ def test_revision_from_timestamp_parses_rows_and_refuses_unparseable():
         AccsBotRegistryService.revision_from_timestamp("不是时间")
 
 
+def test_revision_from_timestamp_interprets_naive_values_as_utc():
+    # DB 的 DateTime 列普遍不带 tz：naive 值一律按 UTC 解释，跨时区部署的
+    # OCB 实例对同一事实派生同一 revision；按进程本地时区解释则相差数小时，
+    # accs 的 STALE_CHANGE 判序随之失效。
+    aware = AccsBotRegistryService.revision_from_timestamp(
+        datetime(2026, 12, 1, tzinfo=timezone.utc)
+    )
+    assert AccsBotRegistryService.revision_from_timestamp(
+        datetime(2026, 12, 1)
+    ) == aware
+    assert AccsBotRegistryService.revision_from_timestamp(
+        "2026-12-01T00:00:00"
+    ) == AccsBotRegistryService.revision_from_timestamp("2026-12-01T00:00:00Z")
+
+
 # ── BotService 挂载点行为 ────────────────────────────────────────────────
 DELETED_GMT = "2026-12-01T09:00:00Z"
 
@@ -345,15 +429,29 @@ def test_create_mount_ensures_architect_team_with_owner_member():
         log_context="create_bot",
         fact_modified="2026-12-01T00:00:00Z",
     )
-    accs.ensure_team.assert_called_once_with(
-        coordinator_ref="agent:arch-1",
-        member_refs=["human:u1"],
-        idempotency_key=AccsBotRegistryService.build_idempotency_key(
-            "ensure", "arch-1",
-            AccsBotRegistryService.revision_from_timestamp("2026-12-01T00:00:00Z"),
-        ),
-        revision=AccsBotRegistryService.revision_from_timestamp("2026-12-01T00:00:00Z"),
+    # 主路径经由共享装配口，载荷断言在 service 侧测试覆盖
+    accs.ensure_team_for_architect.assert_called_once_with({
+        "bot_id": "arch-1",
+        "owner_id": "u1",
+        "gmt_modified": "2026-12-01T00:00:00Z",
+    })
+
+
+def test_mount_noops_without_touching_accs_when_unconfigured():
+    # 未配置（devbox / 未接入部署）：挂载层直接 no-op，不打"已同步"确认日志
+    accs = MagicMock()
+    accs.is_configured = False
+    svc = _bot_service(accs)
+    svc._sync_bot_to_accs_registry(
+        bot_id="arch-1", owner_id="u1", ext={"is_domain_bot": True},
+        template_config=None, log_context="create_bot",
+        fact_modified="2026-12-01T00:00:00Z",
     )
+    svc._sync_bot_delete_to_accs("app-1", "u1")
+    accs.ensure_team.assert_not_called()
+    accs.ensure_team_for_architect.assert_not_called()
+    accs.join.assert_not_called()
+    accs.retire_principal.assert_not_called()
 
 
 def test_create_mount_joins_application_bot_without_role():
@@ -471,9 +569,10 @@ def test_create_mount_joins_after_ensure_fallback_on_missing_target_team():
         template_config={"architect_bot_id": "arch-1"}, log_context="create_bot",
         fact_modified="2026-12-01T00:00:00Z",
     )
-    ensure_kwargs = accs.ensure_team.call_args.kwargs
-    assert ensure_kwargs["coordinator_ref"] == "agent:arch-1"
-    assert ensure_kwargs["member_refs"] == ["human:u002"]
+    ensure_kwargs = accs.ensure_team_for_architect.call_args
+    assert ensure_kwargs.args[0] == {
+        "bot_id": "arch-1", "owner_id": "u002", "gmt_modified": DELETED_GMT,
+    }
     first, second = accs.join.call_args_list
     assert first.kwargs == second.kwargs
 
@@ -492,6 +591,10 @@ def _architect_identity_service(accs: MagicMock) -> BotService:
             "gmt_modified": DELETED_GMT,
         }
     )
+    # 挂载点用 get_by_id_and_owner 复读行时间（update_by_owner 刚打过当前时刻）
+    svc._repository.get_by_id_and_owner.return_value = {
+        "bot_id": "arch-1", "owner_id": "u1", "gmt_modified": DELETED_GMT,
+    }
     return svc
 
 
@@ -499,15 +602,21 @@ def test_update_bot_ext_ensures_team_when_architect_identity_confirmed():
     accs = MagicMock()
     svc = _architect_identity_service(accs)
     svc.update_bot_ext("arch-1", "u1", {"is_domain_bot": True})
-    accs.ensure_team.assert_called_once_with(
-        coordinator_ref="agent:arch-1",
-        member_refs=["human:u1"],
-        idempotency_key=AccsBotRegistryService.build_idempotency_key(
-            "ensure", "arch-1",
-            AccsBotRegistryService.revision_from_timestamp(DELETED_GMT),
-        ),
-        revision=AccsBotRegistryService.revision_from_timestamp(DELETED_GMT),
-    )
+    ensure_kwargs = accs.ensure_team_for_architect.call_args
+    assert ensure_kwargs.args[0] == {
+        "bot_id": "arch-1", "owner_id": "u1", "gmt_modified": DELETED_GMT,
+    }
+
+
+def test_update_bot_ext_survives_row_vanishing_after_commit():
+    # best-effort 击穿回归：ext 更新已落库后行读不到（软删/竞态），挂载
+    # 绝不能把本地已成功的更新报成失败。
+    accs = MagicMock()
+    svc = _architect_identity_service(accs)
+    svc._repository.get_by_id_and_owner.return_value = None
+    svc.update_bot_ext("arch-1", "u1", {"is_domain_bot": True})
+    svc._repository.update_by_owner.assert_called_once()
+    accs.ensure_team_for_architect.assert_not_called()
 
 
 def test_update_bot_ext_for_plain_bot_leaves_accs_untouched():
@@ -515,4 +624,5 @@ def test_update_bot_ext_for_plain_bot_leaves_accs_untouched():
     svc = _architect_identity_service(accs)
     svc.update_bot_ext("app-1", "u1", {"some_key": "value"})
     accs.ensure_team.assert_not_called()
+    accs.ensure_team_for_architect.assert_not_called()
     accs.join.assert_not_called()
