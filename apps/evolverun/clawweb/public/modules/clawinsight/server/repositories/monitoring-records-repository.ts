@@ -105,6 +105,7 @@ export class MonitoringRecordsRepository implements MonitoringRecordsStore {
       if (!source) return { items: [], total: 0, page: query.page, pageSize: query.pageSize, conclusions: [] };
       const conditions: string[] = [], filters: unknown[] = [];
       if (query.needsOwner) conditions.push("(status = 'waiting_owner' OR (status = 'completed' AND completionReason = 'owner_handoff'))");
+      if (query.succeeded) conditions.push("(status = 'completed' AND effect = 'recovered' AND COALESCE(completionReason, '') <> 'user_continued')");
       for (const key of ['status', 'conclusion', 'effect'] as const) if (query[key]) {
         conditions.push(`${key} = ?`); filters.push(query[key]);
         if (key === 'effect' && query.effect === 'unknown') conditions.push("COALESCE(completionReason, '') <> 'no_recovery_needed'");

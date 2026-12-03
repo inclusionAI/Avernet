@@ -29,6 +29,40 @@ beforeEach(async () => {
 });
 afterEach(async () => { await db?.close(); });
 describe('TC diagnosis and recovery records', () => {
+  it('excludes yielded recoveries from successful recovery counts before pagination and preserves reported effects', async () => {
+    for (let i = 0; i < 13; i++) {
+      for (const yielded of [false, true]) {
+        const id = `${yielded ? 'yielded' : 'success'}-${i}`;
+        await diagnosis(id, { results: [{ task_id: 'SR-' + id, result_version: 1, effect: 'recovered' }] });
+        await task('SR-' + id, id, 'owner', 'recovered', yielded ? { completionReason: 'user_continued' } : {});
+      }
+    }
+    await diagnosis('waiting', { results: [{ task_id: 'SR-waiting', result_version: 1, effect: 'recovered' }] });
+    await task('SR-waiting', 'waiting', 'owner', 'recovered', { status: 'waiting_effect' });
+    await task('SR-unknown', 'missing');
+    const first = await repo.list([target], 'owner', query({ succeeded: 'true', pageSize: '10' }));
+    const second = await repo.list([target], 'owner', query({ succeeded: 'true', pageSize: '10', page: '2' }));
+    expect(first).toMatchObject({ total: 13, page: 1 });
+    expect(first.items).toHaveLength(10);
+    expect(second).toMatchObject({ total: 13, page: 2 });
+    expect(second.items).toHaveLength(3);
+    expect(new Set([...first.items, ...second.items].map(item => item.taskId)).size).toBe(13);
+    expect([...first.items, ...second.items].every(item => item.taskId?.startsWith('SR-success-'))).toBe(true);
+    expect(await repo.list([target], 'owner', query({ succeeded: 'true', pageSize: '10', page: '3' })))
+      .toMatchObject({ total: 13, items: [] });
+    const rawEffect = await repo.list([target], 'owner', query({ effect: 'recovered', pageSize: '50' }));
+    expect(rawEffect.total).toBe(27);
+    expect(rawEffect.items.filter(item => item.completionReason === 'user_continued')).toHaveLength(13);
+    expect(await repo.list([target], 'owner', query({ succeeded: 'false' }))).toMatchObject({ total: 28 });
+    expect(await repo.detail([target], 'owner', 'task:SR-yielded-0'))
+      .toMatchObject({ status: 'completed', effect: 'recovered', completionReason: 'user_continued' });
+  });
+  it('validates the optional success category independently of raw effect filters', () => {
+    expect(query({ succeeded: 'true' }).succeeded).toBe(true);
+    expect(query({ succeeded: 'false' }).succeeded).toBeUndefined();
+    expect(query({ effect: 'recovered' })).not.toHaveProperty('succeeded');
+    for (const succeeded of ['yes', '1', true, ['true']]) expect(() => query({ succeeded })).toThrow();
+  });
   it('includes pending Owner actions and terminal handoffs before pagination without changing their status', async () => {
     for (let i = 0; i < 13; i++) {
       await task('SR-owner-' + i, 'missing', 'owner', undefined,
