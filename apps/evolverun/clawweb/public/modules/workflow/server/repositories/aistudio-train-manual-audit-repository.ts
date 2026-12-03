@@ -1,4 +1,4 @@
-import { assertAIStudioStateSchema, aistudioStateKey, AUDIT_STATE_OWNER, STATE_COLUMNS, exactStateSql, stateLockSql, parseAIStudioState, stateVersion, uniqueStateConflict, type AIStudioStateRow } from './aistudio-train-state.js';
+import { assertAIStudioStateSchema, assertAIStudioStateSchemaForReadiness, aistudioStateKey, AUDIT_STATE_OWNER, STATE_COLUMNS, exactStateSql, stateLockSql, parseAIStudioState, stateVersion, uniqueStateConflict, type AIStudioStateRow } from './aistudio-train-state.js';
 import type { IDatabase } from '@avernet/clawweb-shared/server/db';
 import type { FlowEventInsert, FlowEventRow } from './event-repository.js';
 import { isIdentity, isEpochSeconds, isPositiveInteger } from '../contracts/aistudio-train.js';
@@ -39,7 +39,7 @@ export class AIStudioTrainManualAuditRepository {
   }
   async isReady(): Promise<boolean> {
     try {
-      await assertAIStudioStateSchema(this.db);
+      await assertAIStudioStateSchemaForReadiness(this.db);
       await this.db.query('SELECT id,event_id,flow_id,workflow_id,node_id,event_type,attempt,time,data_json,error_text,gmt_create,gmt_modified FROM flow_events LIMIT 0');
       return true;
     } catch { return false; }
