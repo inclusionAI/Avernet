@@ -69,7 +69,7 @@ def test_default_composition_is_exact_interactive_multi_nest_static_swarm():
     assert type(root.policy.strategy) is AdaptiveUntilAccepted
     assert root.policy.strategy.feedback_mode == "interactive"
     assert root.policy.strategy.adaptation_ref == "stage-improvement-agent@1"
-    assert root.policy.strategy.feedback_timeout_seconds == 604_800
+    assert root.policy.strategy.feedback_timeout_seconds == 2_592_000
     assert asdict(root.policy.limits) == {
         "max_rollouts": 500,
         "max_elapsed_seconds": 2_592_000,

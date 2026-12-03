@@ -96,7 +96,7 @@ def default_composition() -> MethodCompositionTemplate:
                     strategy=AdaptiveUntilAccepted(
                         feedback_mode="interactive",
                         adaptation_ref="stage-improvement-agent@1",
-                        feedback_timeout_seconds=604_800,
+                        feedback_timeout_seconds=2_592_000,
                     ),
                     limits=MultiRolloutLimits(
                         max_rollouts=500,

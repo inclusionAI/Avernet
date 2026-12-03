@@ -46,7 +46,7 @@ runs of the maximum 100-Stage YAML workflow before additional dispatch attempts.
 | `max_stage_dispatches` | 50,000 | 1–250,000 |
 | `max_strategy_calls` | 2,000 | 1–10,000 |
 | `max_no_progress` | 2,000 | 1–10,000 |
-| `feedback_timeout_seconds` | 604,800 (7 days) | 1–2,592,000 (30 days) |
+| `feedback_timeout_seconds` | 2,592,000 (30 days) | 1–2,592,000 (30 days) |
 
 Interactive feedback timeout must not exceed the total elapsed budget;
 autonomous mode must still omit it. Total elapsed time includes human waits, and

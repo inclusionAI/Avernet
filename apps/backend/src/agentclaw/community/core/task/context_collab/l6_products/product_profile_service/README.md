@@ -752,7 +752,8 @@ together; do not rewrite immutable configurations to restore an old request body
 - New-Profile defaults target 1,000 human interventions and at most 500 total
   rollouts: 2,592,000 seconds (30 days) overall, 50,000 stage dispatches,
   2,000 strategy operations and 2,000 no-progress counts. Each human-feedback wait
-  is bounded to 604,800 seconds (7 days) and the overall absolute deadline.
+  is bounded to 2,592,000 seconds (30 days) and the overall absolute deadline;
+  a wait entered later cannot extend the original 30-day task deadline.
   Strategy/no-progress headroom covers repeated failure evidence and recomputation;
   it is not a separate message-count limit. See the [L5 finite budget bounds](../../l5_methods/MULTI-ROLLOUT.md#finite-budget-bounds).
   Existing Profiles, including same-name create replays, keep their stored values;
