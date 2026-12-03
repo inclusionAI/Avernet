@@ -53,6 +53,32 @@ async fn cached_intent(flow: &BcsMessageFlow, value: &str) -> ServiceResult<Vec<
     Ok(vec![Task::Uncertain])
 }
 
+// Canonical UUIDs returned by direct dispatch have an existing unique delivery key.
+// Short references and historical rows with random keys use the compatibility resolver.
+async fn exact_dispatches(flow: &BcsMessageFlow, refs: &[String]) -> ServiceResult<BTreeMap<uuid::Uuid, Task>> {
+    let mut found = BTreeMap::new();
+    let Some(service) = &flow.managed_deliveries else { return Ok(found); };
+    let ids: std::collections::BTreeSet<_> = refs.iter().filter(|r| r.len() == 36)
+        .filter_map(|r| uuid::Uuid::parse_str(r).ok()).collect();
+    let keys: Vec<_> = ids.iter().map(|id| format!("task:{id}")).collect();
+    let cutoff = chrono::Utc::now().timestamp_millis().saturating_sub(RETENTION_MS);
+    for chunk in keys.chunks(8) {
+        let rows = service.lookup(DeliveryLookup::Ids(chunk.to_vec())).await
+            .map_err(|_| ServiceError::InternalError("task delivery lookup unavailable".into()))?;
+        for row in rows {
+            let Some(task) = crate::queued_task::intent(&row)? else { continue; };
+            let Ok(id) = uuid::Uuid::parse_str(&task.task_id) else { continue; };
+            if task.leg == crate::queued_task::TaskLeg::Dispatch && task.assignment_intent_id.is_none()
+                && ids.contains(&id) && row.delivery_id == format!("task:{id}")
+                && (row.terminal_at_ms.is_none_or(|ts| ts >= cutoff)
+                    || (row.state.status == D::Expired && row.state.may_have_been_sent)) {
+                found.insert(id, Task::Managed(row));
+            }
+        }
+    }
+    Ok(found)
+}
+
 async fn lookup(flow: &BcsMessageFlow, value: &str) -> ServiceResult<Vec<Task>> {
     let prefix = prefix(value)?;
     if value.starts_with("bcs_intent_") && prefix.len() == 32 {
@@ -158,26 +184,41 @@ async fn view(flow: &BcsMessageFlow, value: String, task: &Task) -> View {
 }
 pub(crate) async fn status(flow: &BcsMessageFlow, refs: Vec<String>) -> ServiceResult<Vec<View>> {
     if refs.is_empty() || refs.len() > 20 { return Err(invalid("task_refs requires 1..20 refs")); }
-    // Full intent IDs use shared cache correlation and indexed delivery ID reads.
-    // Split mixed batches so these selectors never reach the JSON-prefix SQL path.
-    if refs.iter().any(|value| value.starts_with("bcs_intent_") && value.len() == 43) {
-        use futures::{stream, StreamExt, TryStreamExt};
-        for value in &refs { prefix(value)?; }
-        let unique: std::collections::BTreeSet<_> = refs.iter().cloned().collect();
-        let resolved: BTreeMap<String, View> = stream::iter(unique)
-            .map(|value| async move {
-                let tasks = lookup(flow, &value).await?;
-                let item = match tasks.as_slice() {
-                    [] => View::new(value.clone(), S::NotFound),
-                    [task] => view(flow, value.clone(), task).await,
-                    _ => View::new(value.clone(), S::Ambiguous),
-                };
-                Ok::<_, ServiceError>((value, item))
-            })
-            .buffered(4)
-            .try_collect().await?;
-        return Ok(refs.into_iter().map(|value| resolved[&value].clone()).collect());
+    for value in &refs { prefix(value)?; }
+    let exact = exact_dispatches(flow, &refs).await?;
+    let unique: std::collections::BTreeSet<_> = refs.iter().cloned().collect();
+    let mut resolved = BTreeMap::new();
+    let mut intents = Vec::new();
+    let mut missing = Vec::new();
+    for value in unique {
+        let task = uuid::Uuid::parse_str(&value).ok().and_then(|id| exact.get(&id));
+        if value.len() == 36 && let Some(task) = task {
+            resolved.insert(value.clone(), view(flow, value, task).await);
+        } else if value.starts_with("bcs_intent_") && value.len() == 43 {
+            intents.push(value);
+        } else {
+            missing.push(value);
+        }
     }
+    // Keep the shared-cache selector out of the historical SQL batch, even for mixed requests.
+    use futures::{stream, StreamExt, TryStreamExt};
+    let cached: Vec<_> = stream::iter(intents).map(|value| async move {
+        let tasks = lookup(flow, &value).await?;
+        let item = match tasks.as_slice() {
+            [] => View::new(value, S::NotFound),
+            [task] => view(flow, value, task).await,
+            _ => View::new(value, S::Ambiguous),
+        };
+        Ok::<_, ServiceError>(item)
+    }).buffered(4).try_collect().await?;
+    for item in cached { resolved.insert(item.task_ref.clone(), item); }
+    if !missing.is_empty() {
+        for item in prefix_status(flow, missing).await? { resolved.insert(item.task_ref.clone(), item); }
+    }
+    Ok(refs.into_iter().map(|value| resolved[&value].clone()).collect())
+}
+
+async fn prefix_status(flow: &BcsMessageFlow, refs: Vec<String>) -> ServiceResult<Vec<View>> {
     let prefixes = refs.iter().map(|value| prefix(value)).collect::<ServiceResult<std::collections::BTreeSet<_>>>()?;
     let prefixes: Vec<_> = prefixes.into_iter().collect();
     let legacy_intents = legacy_suppressions(flow, &prefixes).await?;
@@ -221,7 +262,11 @@ pub(crate) async fn cancel(flow: &BcsMessageFlow, value: String, reason: String)
 }
 async fn cancel_inner(flow: &BcsMessageFlow, value: &str, reason: &str) -> ServiceResult<View> {
     use bcs_service_api::core::message_delivery::DeliveryLifecycleEvent as Event;
-    let mut tasks = lookup(flow, value).await?;
+    let mut exact = exact_dispatches(flow, &[value.to_owned()]).await?;
+    let mut tasks = match exact.pop_first() {
+        Some((_, task)) => vec![task],
+        None => lookup(flow, value).await?,
+    };
     let simple = |s| View::new(value.into(), s);
     if tasks.is_empty() { return Ok(simple(S::NotFound)); }
     if tasks.len() > 1 { return Ok(simple(S::Ambiguous)); }

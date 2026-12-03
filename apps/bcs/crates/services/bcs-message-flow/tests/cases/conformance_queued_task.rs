@@ -879,10 +879,15 @@ async fn direct_owner_dispatch_needs_no_event_and_returns_a_usable_handle() {
     assert_eq!(outcome.status, "queued");
     assert_eq!(outcome.task_ref, format!("T-{}", &outcome.task_id[..8]));
     assert!(bcs_protocol::CoordinationCall::from_stdout(&serde_json::to_string(&outcome).unwrap()).is_none());
-    let status = fixture.flow.task_status(vec![outcome.task_id.clone()]).await.unwrap();
-    assert_eq!(status[0].status, bcs_service_api::TaskHandleStatus::Queued);
-    assert_eq!(fixture.rows().await.len(), 1);
-    assert_eq!(fixture.flow.cancel_task(outcome.task_id, "test".into()).await.unwrap().status, bcs_service_api::TaskHandleStatus::Cancelled);
+    let rows = fixture.rows().await;
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].delivery_id, format!("task:{}", outcome.task_id));
+    let restarted = Fixture::make_flow(&fixture.support, &fixture.service, &fixture.repo, &fixture.live).await;
+    let refs = vec![outcome.task_ref.clone(), outcome.task_id.clone(), outcome.task_id.clone()];
+    let statuses = restarted.task_status(refs.clone()).await.unwrap();
+    assert_eq!(statuses.iter().map(|s| s.task_ref.clone()).collect::<Vec<_>>(), refs);
+    assert!(statuses.iter().all(|s| s.status == bcs_service_api::TaskHandleStatus::Queued));
+    assert_eq!(restarted.cancel_task(outcome.task_id, "test".into()).await.unwrap().status, bcs_service_api::TaskHandleStatus::Cancelled);
 }
 
 #[tokio::test]
