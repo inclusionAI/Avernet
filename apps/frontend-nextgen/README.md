@@ -565,6 +565,9 @@ market templates show the owner prefix. Manual links remain visible without
 hover, and selection uses the border/background without a check badge.
 AgentCoding configuration controls retain their pre-redesign presentation;
 creation validation, model options and after-create actions are unchanged.
+Dynamic configuration fields are scoped to the template key and version: switching
+templates reinitializes model selection and token state from the new template,
+without writing the previous selection back into the new draft.
 The shared avatar picker and local-device controls are not reverted.
 Regression coverage: [template cards](test/components/BotWorkshop/AgentCodingTemplateCard.test.tsx)
 and [creation dialog](test/components/BotWorkshop/CreateBotModal.test.tsx).
