@@ -2,10 +2,9 @@ import { useId, useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
 import { recoveryAccessDenied, recoveryErrorStatus, recoveryRequestBlocked, runRecoveryApi } from '../../api/run-recovery'
 import type { RecoveryScope } from '../../types/run-recovery'
-import { Button, Modal, ModalContent, ModalDescription, ModalHeader, ModalTitle } from '../callback-compensation/primitives'
+import { Button, Modal, ModalContent } from '../callback-compensation/primitives'
+import { RecoveryDialogHeader } from './RecoveryDialogHeader'
 import { defaultRecoveryForm, recoveryScope, RecoveryScopeForm } from './RecoveryScopeForm'
-
-export const readOnlyRecoveryTitle = '批量重跑 / 重试预览'
 
 function previewError(error: unknown, entireRange: boolean) {
   if (recoveryRequestBlocked(error)) return '请求未通过来源校验。请从受信任的工作台地址打开后再操作。'
@@ -24,7 +23,6 @@ export function RunRecoveryReadOnlyDialog({ workflowId, title, onClose, onDenied
 }) {
   const titleId = useId()
   const [form, setForm] = useState(defaultRecoveryForm)
-  const reason = typeof previewOnlyReason === 'string' ? previewOnlyReason.trim() : ''
   const [invalidRange, setInvalidRange] = useState(false)
   const preview = useMutation({
     mutationFn: (scope: RecoveryScope) => runRecoveryApi.previewReadOnly(workflowId, scope),
@@ -40,20 +38,17 @@ export function RunRecoveryReadOnlyDialog({ workflowId, title, onClose, onDenied
   }
 
   if (recoveryAccessDenied(preview.error)) return null
+  const matched = preview.data?.items.length ?? 0
   const alert = preview.isError ? previewError(preview.error, entireRange) : invalidRange
     ? '请选择有效的失败完成时间范围，结束时间必须晚于开始时间，最多 31 天。' : null
   return <Modal open onOpenChange={open => { if (!open) onClose() }}>
     <ModalContent labelledBy={titleId} closeLabel="关闭批量恢复窗口"
       className="flex max-h-[calc(100dvh-2rem)] max-w-[900px] flex-col gap-0 overflow-hidden rounded-xl p-0">
-      <ModalHeader className="shrink-0 space-y-2 border-b border-border px-4 pb-3 pt-5 sm:px-6">
-        <ModalTitle id={titleId} className="pr-8 text-lg font-semibold">{readOnlyRecoveryTitle}</ModalTitle>
-        <ModalDescription className="break-all text-xs text-muted-foreground">
-          仅预览当前工作流的失败运行。不会创建批次或向 Bot 发送请求。 · {title || workflowId}
-          {reason && <span className="mt-2 block break-words">暂不可执行：{reason}</span>}
-        </ModalDescription>
-      </ModalHeader>
+      <RecoveryDialogHeader titleId={titleId} workflowId={workflowId} title={title} step={preview.data ? 'preview' : 'scope'}
+        previewOnly previewOnlyReason={previewOnlyReason} />
       <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4 sm:px-6">
         {alert && <p role="alert" className="rounded-lg border border-destructive/20 bg-destructive/5 p-2 text-xs text-destructive">{alert}</p>}
+        <p role="status" className="sr-only">{matched > 0 && `数据预览完成，${entireRange ? '首批' : ''}匹配 ${matched} 条失败运行。`}</p>
         <RecoveryScopeForm previewOnly entireRange={entireRange} form={form} preview={preview.data} pending={preview.isPending} onPreview={makePreview}
           onChange={next => { setForm(next); preview.reset(); setInvalidRange(false) }} />
       </div>

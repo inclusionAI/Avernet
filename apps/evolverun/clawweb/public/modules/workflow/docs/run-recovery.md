@@ -79,8 +79,11 @@ validated workflow ID and scope. All five query parameters are required exactly
 once; unknown keys are rejected. Times must be valid UTC timestamps ending in
 `Z` (seconds, optionally with three fractional digits). Rounds and interval must
 be exact decimal strings: `1`, `2`, or `3` and `60`, `300`, or `600` respectively.
-The read-only dialog sends `1` and `60` without exposing execution settings,
-and does not look up batch history or offer confirmation or stop controls.
+The batch dialog shows the same four stages in both modes: scope, data
+preview, batch progress, and final results. The read-only dialog sends `1` and
+`60` without exposing execution settings. When execution is unavailable, it
+explains why and marks the last two stages unavailable; it does not look up
+batch history or offer confirmation or stop controls.
 The capability can also advertise `singleRoundOnly:true`; in this mode the form
 fixes the round count at one and requires a manual confirmation.
 A host opting into read-only or manual single-round mode must enforce its own execution restrictions;

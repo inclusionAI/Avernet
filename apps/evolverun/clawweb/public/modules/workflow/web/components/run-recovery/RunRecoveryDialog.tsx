@@ -1,8 +1,9 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { recoveryAccessDenied, recoveryErrorCode, recoveryErrorStatus, recoveryRequestBlocked } from '../../api/run-recovery'
 import { useRunRecoveryBatch } from '../../hooks/useRunRecovery'
-import { Button, Modal, ModalContent, ModalDescription, ModalHeader, ModalTitle } from '../callback-compensation/primitives'
+import { Button, Modal, ModalContent } from '../callback-compensation/primitives'
 import { formatRecoveryTime, RecoveryBatchView, recoveryModeName, recoveryTimeZone } from './RecoveryBatchView'
+import { RecoveryDialogHeader } from './RecoveryDialogHeader'
 import { defaultRecoveryForm, recoveryScope, RecoveryScopeForm } from './RecoveryScopeForm'
 
 const previewIdPattern = /^[a-f0-9-]{36}$/
@@ -48,7 +49,7 @@ export function RunRecoveryDialog({ workflowId, title, onClose, onDenied, single
     && (createCode === 'RECOVERY_BATCH_NOT_FOUND' || createCode === 'RECOVERY_NO_ELIGIBLE_ITEMS')
   const canRetry = reconciling && exactNotFound && !resolving && !canReset
   const terminal = !!batch && batch.status !== 'running'
-  const stage = batch ? terminal ? 3 : 2 : preview.data ? 1 : 0
+  const step = batch ? (terminal ? 'result' : 'progress') : (preview.data || reconciling ? 'preview' : 'scope')
   const scope = recoveryScope(form, singleRoundOnly)
   const items = preview.data?.items ?? []
   const ready = items.filter(item => item.status === 'ready').length
@@ -73,7 +74,7 @@ export function RunRecoveryDialog({ workflowId, title, onClose, onDenied, single
     if (!content.current) return
     content.current.scrollTop = 0
     content.current.focus({ preventScroll: true })
-  }, [stage, confirming, reconciling])
+  }, [step, confirming, reconciling])
 
   function makePreview() {
     setError(null)
@@ -122,23 +123,7 @@ export function RunRecoveryDialog({ workflowId, title, onClose, onDenied, single
   return <Modal open onOpenChange={open => { if (!open && !writing) onClose() }}>
     <ModalContent labelledBy={titleId} closeLabel="关闭批量恢复窗口" closeDisabled={writing}
       className="flex max-h-[calc(100dvh-2rem)] max-w-[900px] flex-col gap-0 overflow-hidden rounded-xl p-0">
-      <ModalHeader className="shrink-0 space-y-2 border-b border-border px-4 pt-5 sm:px-6">
-        <div className="flex items-center gap-2 pr-8">
-          <RecoveryIcon className="size-5 shrink-0 text-primary" />
-          <ModalTitle id={titleId} className="text-lg font-semibold">批量重跑 / 重试</ModalTitle>
-        </div>
-        <ModalDescription className="break-all text-xs text-muted-foreground">
-          仅处理当前工作流的失败运行 · {title || workflowId}{title && title !== workflowId ? <> · <code>{workflowId}</code></> : null}
-        </ModalDescription>
-        <ol aria-label="批量操作步骤" className="grid grid-cols-4 gap-2">
-          {['选择范围', entireRange ? '首批预览' : '数据预览', rangeBatch || (!batch && entireRange) ? '范围进度' : '批次进度', '最终结果'].map((label, index) => <li key={label}
-            aria-current={stage === index ? 'step' : undefined}
-            className={`flex items-center gap-1 border-t-2 py-2 text-xs ${stage >= index ? 'border-primary text-primary' : 'border-border text-muted-foreground'}`}>
-            <span className={`grid size-5 shrink-0 place-items-center rounded-full ${stage === index ? 'bg-primary text-primary-foreground' : 'bg-muted'}`}>{index + 1}</span>
-            {label}
-          </li>)}
-        </ol>
-      </ModalHeader>
+      <RecoveryDialogHeader titleId={titleId} workflowId={workflowId} title={title} step={step} />
       <div ref={content} tabIndex={-1} className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4 outline-none sm:px-6">
         {alert && <p role="alert" className="rounded-lg border border-destructive/20 bg-destructive/5 p-2 text-xs text-destructive">{alert}</p>}
         {batch ? <RecoveryBatchView batch={batch} singleRoundOnly={singleRoundBatch} range={rangeBatch} /> : reconciling ?
@@ -209,10 +194,4 @@ export function RunRecoveryDialog({ workflowId, title, onClose, onDenied, single
       </footer>
     </ModalContent>
   </Modal>
-}
-
-export function RecoveryIcon({ className }: { className: string }) {
-  return <svg className={className} aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-    <path d="m3 7 9-4 9 4-9 4-9-4Zm0 5 9 4 9-4M3 17l9 4 9-4" />
-  </svg>
 }

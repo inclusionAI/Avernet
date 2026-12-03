@@ -67,7 +67,7 @@ export function RecoveryScopeForm({ form, onChange, onPreview, preview, pending,
     </div>
     {preview ? <>
       {entireRange && <p className="text-xs text-muted-foreground">
-        这里只展示首批样本，不代表整个范围；范围总数须在扫描结束后才能确定。
+        这里只展示首批样本，不代表整个范围。{previewOnly ? '当前无法提供范围总数。' : '范围总数须在扫描结束后才能确定。'}
         {preview.range?.hasMore === true && (previewOnly ? '所选范围还有后续记录，本窗口仅展示首批。'
           : '所选范围还有后续记录，即使首批没有可发送项，确认后也会继续扫描。')}
       </p>}

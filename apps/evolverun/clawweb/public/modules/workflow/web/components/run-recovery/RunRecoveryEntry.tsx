@@ -3,8 +3,9 @@ import { useQuery } from '@tanstack/react-query'
 import { recoveryAccessDenied, runRecoveryApi } from '../../api/run-recovery'
 import { useCallbackCompensationIdentity } from '../../hooks/callback-compensation/useCallbackCompensationIdentity'
 import { Button } from '../callback-compensation/primitives'
-import { RecoveryIcon, RunRecoveryDialog } from './RunRecoveryDialog'
-import { readOnlyRecoveryTitle, RunRecoveryReadOnlyDialog } from './RunRecoveryReadOnlyDialog'
+import { recoveryDialogTitle, RecoveryIcon } from './RecoveryDialogHeader'
+import { RunRecoveryDialog } from './RunRecoveryDialog'
+import { RunRecoveryReadOnlyDialog } from './RunRecoveryReadOnlyDialog'
 
 type Props = { workflowId: string; title?: string }
 type RecoveryDialogMode = 'preview' | 'range-preview' | 'single-round' | 'entire-range' | 'execute'
@@ -42,7 +43,7 @@ function CapabilityEntry({ workflowId, title }: Props) {
   if (!authorized) return null
   return <>
     <Button aria-haspopup="dialog" size="sm" variant="outline" className="border-primary/30 bg-primary/5 text-primary hover:bg-primary/10"
-      onClick={() => setOpenMode(mode)}><RecoveryIcon className="size-3.5" />{previewOnly ? readOnlyRecoveryTitle : '批量重跑 / 重试'}</Button>
+      onClick={() => setOpenMode(mode)}><RecoveryIcon className="size-3.5" />{recoveryDialogTitle}</Button>
     {openMode === mode && (previewOnly
       ? <RunRecoveryReadOnlyDialog workflowId={workflowId} title={title} onDenied={deny} onClose={close}
         previewOnlyReason={capabilities.data?.previewOnlyReason} entireRange={entireRange} />
