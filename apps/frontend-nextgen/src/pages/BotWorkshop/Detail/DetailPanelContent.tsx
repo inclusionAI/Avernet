@@ -95,6 +95,7 @@ export function DetailPanelContent({
       editable={editable}
       engineStatus={editor.engineStatus}
       restoringDefaults={editor.restoringDefaultEngineConfig}
+      showRestoreDefaults={bot.deployment !== 'local'}
       onConfigChange={editor.setEngineConfig}
       onSave={editor.saveEngineConfig}
       onRestoreDefaults={editor.restoreDefaultEngineConfig}
