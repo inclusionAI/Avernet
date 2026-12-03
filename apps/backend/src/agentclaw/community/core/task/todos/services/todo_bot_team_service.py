@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 import asyncio
 from dataclasses import dataclass
 
@@ -36,13 +37,17 @@ from agentclaw.community.core.task.context_collab.l6_products.product_profile_se
 )
 from agentclaw.community.core.repository.protocols.bot import BotRepository
 from agentclaw.community.core.spaces.protocols import SpaceAccessServiceProtocol
-from agentclaw.community.core.task.todos.bot_scope import resolve_todo_bot
+from agentclaw.community.core.task.todos.bot_scope import (
+    require_todo_bot_owner_id,
+    resolve_todo_bot,
+)
 from agentclaw.community.core.task.todos.bot_team_template_lifecycle_protocol import (
     TodoBotTeamTemplateLifecycleProtocol,
 )
 from agentclaw.community.core.task.todos.bot_team_models import (
     BotTeamDefinition,
     BotTeamDetail,
+    BotTeamGateFailureAction,
     BotTeamNode,
     BotTeamPage,
     BotTeamRecord,
@@ -77,6 +82,17 @@ from agentclaw.community.core.task.todos.template_models import (
 
 _OWNER_KEY = "todo_owner"
 _SCHEMA_VERSION = "1.0"
+
+
+def _qualified_bot_candidate(bot_id: str, owners: Mapping[str, str]) -> str:
+    """Freeze the Space-validated Bot and owner in the protocol candidate."""
+
+    owner_id = owners.get(bot_id, "")
+    if not owner_id:
+        raise TodoTemplateValidationError(
+            f"Bot team node candidate {bot_id!r} has no current owner"
+        )
+    return f"{bot_id}:{owner_id}"
 
 
 @dataclass(frozen=True)
@@ -121,18 +137,24 @@ def build_bot_team_product_profile_spec(
     composition: MethodCompositionTemplate,
     *,
     name: str | None = None,
+    bot_owners: Mapping[str, str] | None = None,
 ) -> BotTeamProductProfileSpec:
     """Translate product nodes into strict linear ProductProfile stage YAML."""
 
     stages: list[dict[str, object]] = []
     previous: str | None = None
+    owners = bot_owners or {}
     for node in definition.nodes:
         conditions = [node.completion_gate or "stage output must be complete"]
         stages.append(
             {
                 "name": node.code,
                 "candidates": [
-                    {"type": "bot", "uuid": bot_id} for bot_id in node.bot_ids
+                    {
+                        "type": "bot",
+                        "uuid": _qualified_bot_candidate(bot_id, owners),
+                    }
+                    for bot_id in node.bot_ids
                 ],
                 "depends_on": [] if previous is None else [previous],
                 "acceptance": [{"condition": condition} for condition in conditions],
@@ -178,7 +200,7 @@ class TodoBotTeamService(TodoBotTeamServiceProtocol):
         env: str | None = None,
     ) -> BotTeamDetail:
         template_definition = self._to_template_definition(definition)
-        await asyncio.to_thread(
+        bot_owners = await asyncio.to_thread(
             self._require_space_and_bots,
             space_id=space_id,
             actor_id=actor_id,
@@ -207,6 +229,7 @@ class TodoBotTeamService(TodoBotTeamServiceProtocol):
             actor_id=actor_id,
             definition=definition,
             env=env,
+            bot_owners=bot_owners,
         )
         return self._to_detail(
             await asyncio.to_thread(
@@ -271,7 +294,7 @@ class TodoBotTeamService(TodoBotTeamServiceProtocol):
             actor_id=actor_id,
             env=env,
         )
-        await asyncio.to_thread(
+        bot_owners = await asyncio.to_thread(
             self._require_space_and_bots,
             space_id=current.template.space_id,
             actor_id=actor_id,
@@ -311,6 +334,7 @@ class TodoBotTeamService(TodoBotTeamServiceProtocol):
             actor_id=actor_id,
             definition=definition,
             env=env,
+            bot_owners=bot_owners,
         )
         return self._to_detail(
             await asyncio.to_thread(
@@ -343,13 +367,13 @@ class TodoBotTeamService(TodoBotTeamServiceProtocol):
         actor_id: str,
         nodes: tuple[BotTeamNode, ...],
         env: str | None,
-    ) -> None:
+    ) -> Mapping[str, str]:
         space, _member = self._space_access.require_space_member(
             space_id=space_id,
             user_id=actor_id,
             env=env,
         )
-        self._require_available_bots(
+        return self._require_available_bots(
             space=space,
             actor_id=actor_id,
             nodes=nodes,
@@ -363,6 +387,7 @@ class TodoBotTeamService(TodoBotTeamServiceProtocol):
         actor_id: str,
         definition: BotTeamDefinition,
         env: str | None,
+        bot_owners: Mapping[str, str] | None = None,
     ) -> TodoTemplateVersionRecord:
         composition = self._composition_factory.build()
         profile_name = build_bot_team_product_profile_name(
@@ -373,6 +398,7 @@ class TodoBotTeamService(TodoBotTeamServiceProtocol):
             definition,
             composition,
             name=profile_name,
+            bot_owners=bot_owners or {},
         )
         with actor_context_scope(
             ActorContext(
@@ -415,15 +441,23 @@ class TodoBotTeamService(TodoBotTeamServiceProtocol):
         space,
         actor_id: str,
         nodes: tuple[BotTeamNode, ...],
-    ) -> None:
+    ) -> Mapping[str, str]:
+        owners: dict[str, str] = {}
         for node in nodes:
             for bot_id in node.bot_ids:
-                resolve_todo_bot(
+                bot = resolve_todo_bot(
                     bot_repository=self._bot_repository,
                     space=space,
                     actor_id=actor_id,
                     bot_id=bot_id,
                 )
+                owner_id = require_todo_bot_owner_id(bot)
+                if bot_id in owners and owners[bot_id] != owner_id:
+                    raise TodoTemplateValidationError(
+                        f"Bot team candidate {bot_id!r} resolved multiple owners"
+                    )
+                owners[bot_id] = owner_id
+        return owners
 
     @classmethod
     def _to_template_definition(
@@ -456,6 +490,7 @@ class TodoBotTeamService(TodoBotTeamServiceProtocol):
                     completion_gate=TodoCompletionGate(),
                     executor_candidates=candidates,
                     completion_condition=node.completion_gate,
+                    gate_failure_action=node.gate_failure_action.value,
                 )
             )
             if node.approval_required:
@@ -536,6 +571,10 @@ class TodoBotTeamService(TodoBotTeamServiceProtocol):
             if not isinstance(node.approval_required, bool):
                 raise TodoTemplateValidationError(
                     f"Bot team node {node.code!r} approval_required must be boolean"
+                )
+            if not isinstance(node.gate_failure_action, BotTeamGateFailureAction):
+                raise TodoTemplateValidationError(
+                    f"Bot team node {node.code!r} gate_failure_action is invalid"
                 )
 
     @classmethod
@@ -644,6 +683,9 @@ class TodoBotTeamService(TodoBotTeamServiceProtocol):
                     bot_ids=bot_ids,
                     approval_required=approval_required,
                     completion_gate=completion_gate,
+                    gate_failure_action=BotTeamGateFailureAction(
+                        stage.gate_failure_action
+                    ),
                 )
             )
             index += 1

@@ -180,7 +180,6 @@ export default function TodoDetailPage() {
                       todoStatus={todo.status}
                       loading={detail.mutationLoading}
                       error={detail.productInteractionError}
-                      humanName={humanIdentity?.displayName || '我'}
                       timeline={detail.productInteractionPage?.timeline}
                       onCancel={detail.productStopInteraction}
                       onRetry={() => void detail.refreshProductInteractions()}

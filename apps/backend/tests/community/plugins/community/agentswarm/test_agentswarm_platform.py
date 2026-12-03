@@ -246,7 +246,7 @@ class TestCreate:
         assert [w["bot_id"] for w in seen] == [first, first]
 
     def test_persona_name_is_id_format_desc_carries_the_label(self, monkeypatch):
-        # The platform caps bot_name at 32 chars and a spec-derived name
+        # The platform caps bot_name length and a spec-derived name
         # (composite spawn name + digest) can exceed it, so the NAME is the
         # id-format digest and the descriptive label rides bot_desc.
         seen = self._record_submit(monkeypatch)
@@ -368,7 +368,7 @@ class TestCreate:
         assert "File weekly reports." in document
         host_spec = w["spec"]
         # Id-format naming contract: bot_name IS the derived id (the
-        # platform's 32-char bot_name cap forbids spec-derived names);
+        # platform's bot_name length cap forbids spec-derived names);
         # the descriptive label moves into bot_desc ahead of the role.
         assert host_spec.bot_name == w["bot_id"]
         assert host_spec.bot_name.startswith("agent_swarm_")

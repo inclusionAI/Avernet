@@ -23,7 +23,6 @@ interface TodoProductInteractionTimelineViewProps {
   timeline: TodoProductInteractionTimeline;
   interactions: TodoProductInteraction[];
   blockingInteractionId?: string;
-  humanName: string;
   onCancel: (interactionId: string) => Promise<boolean> | boolean;
   renderReply?: (interaction?: TodoProductInteraction) => ReactNode;
 }
@@ -32,7 +31,6 @@ export function TodoProductInteractionTimelineView({
   timeline,
   interactions,
   blockingInteractionId,
-  humanName,
   onCancel,
   renderReply,
 }: TodoProductInteractionTimelineViewProps) {
@@ -147,7 +145,6 @@ export function TodoProductInteractionTimelineView({
                               block.interaction.kind === 'human_message' &&
                               block.interaction.interactionId === blockingInteractionId
                             }
-                            humanName={humanName}
                             onCancel={onCancel}
                           />
                         );

@@ -46,7 +46,7 @@ from agentclaw.community.core.apply_engine.skill_package_upload import (
     DeviceSkillPackageUpload,
 )
 from agentclaw.community.core.ports.activation_port import ActivationPort
-from agentclaw.community.core.ports.identity_file_port import IdentityFilePort
+from agentclaw.community.core.ports.identity_file_port import IdentityFileSnapshotPort
 from agentclaw.community.core.ports.resource_file_port import ResourceFilePort
 from agentclaw.community.core.ports.skill_package_upload_port import (
     BatchSkillPackageUploadPort,
@@ -108,7 +108,7 @@ def _port_methods(port) -> list[str]:
 #: typed by a port and bound to a delegate on the ARCA path.
 _DEVICE_IMPLS = [
     (ActivationPort, DeviceActivation),
-    (IdentityFilePort, DeviceIdentity),
+    (IdentityFileSnapshotPort, DeviceIdentity),
     (ResourceFilePort, DeviceResource),
 ]
 

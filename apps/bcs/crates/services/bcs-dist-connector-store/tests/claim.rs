@@ -16,7 +16,7 @@ fn store() -> Arc<Recorder> {
 }
 
 #[tokio::test]
-async fn first_claim_takes_the_call_at_the_claim_version() {
+async fn first_claim_compares_the_created_revision_and_records_epoch_one() {
     let store = store();
     let worker = WorkerFixture::new(&store);
     assert!(worker.create().await);
@@ -27,7 +27,7 @@ async fn first_claim_takes_the_call_at_the_claim_version() {
     assert_eq!(held.holder(), &Holder { instance: me.clone(), epoch: HolderEpoch(1) });
     assert_eq!(held.view().execution.phase, DispatchPhase::Claimed);
     let (doc, version) = stored(&store).await;
-    assert_eq!(version, 1_000_000_000, "claim version = holder epoch x 10^9");
+    assert_eq!(version, 2, "first claim advances exactly one revision");
     assert_eq!(doc["execution"]["holder"]["epoch"], 1);
     assert_eq!(doc["execution"]["holder"]["instance"]["node"], "conn-03");
     assert_eq!(doc["execution"]["phase"], "claimed");
@@ -59,7 +59,7 @@ async fn two_claimers_one_winner() {
     assert_eq!(names.iter().filter(|n| **n == "acquired").count(), 1, "{names:?}");
     assert_eq!(names.iter().filter(|n| **n == "held_by_other").count(), 1, "{names:?}");
     let (doc, version) = stored(&store).await;
-    assert_eq!(version, 1_000_000_000);
+    assert_eq!(version, 2);
     assert!(doc["execution"]["holder"]["instance"]["node"].is_string());
     // The partition index is shared: the loser leaves the call listed.
     assert_eq!(held_members(&store).await, vec![DID.to_owned()]);
@@ -74,7 +74,7 @@ async fn a_lost_race_is_decided_from_a_fresh_read() {
     store.reject_json(1);
     let held = acquire(&queue(&store), &instance("conn-03")).await;
     assert_eq!(held.holder().epoch, HolderEpoch(1));
-    assert_eq!(stored(&store).await.1, 1_000_000_000);
+    assert_eq!(stored(&store).await.1, 2);
 
     // Rejected every time with no holder to report: a definite, retryable error.
     let other = Arc::new(Recorder::default());
@@ -98,7 +98,7 @@ async fn same_instance_gets_owned_by_me_not_a_second_handle() {
         ClaimOutcome::OwnedByMe(holder) => assert_eq!(&holder, held.holder()),
         other => panic!("{}", outcome_name(&other)),
     }
-    assert_eq!(stored(&store).await.1, 1_000_000_000, "no second claim write");
+    assert_eq!(stored(&store).await.1, 2, "no second claim write");
     assert_eq!(held_members(&store).await, vec![DID.to_owned()]);
 }
 
@@ -147,7 +147,7 @@ async fn a_holder_not_proven_dead_is_held_by_other() {
         ClaimOutcome::HeldByOther(holder) => assert_eq!(&holder, first.holder()),
         outcome => panic!("{}", outcome_name(&outcome)),
     }
-    assert_eq!(stored(&store).await.1, 1_000_000_000);
+    assert_eq!(stored(&store).await.1, 2);
     // Listed once, by the holder's claim.
     assert_eq!(held_members(&store).await, vec![DID.to_owned()]);
 }
@@ -202,7 +202,7 @@ async fn lost_claim_response_is_resolved_by_reading_back() {
     store.lose_write(2); // 1 = held index, 2 = the claim
     let held = acquire(&queue(&store), &me).await;
     assert_eq!(held.holder().epoch, HolderEpoch(1));
-    assert_eq!(stored(&store).await.1, 1_000_000_000);
+    assert_eq!(stored(&store).await.1, 2);
     assert_eq!(held_members(&store).await, vec![DID.to_owned()]);
 }
 
@@ -469,7 +469,7 @@ async fn a_claim_write_that_did_not_land_is_made_again() {
     store.drop_write(2); // the claim: not applied, outcome unknown
     let held = acquire(&queue(&store), &me).await;
     assert_eq!(held.holder().epoch, HolderEpoch(1));
-    assert_eq!(stored(&store).await.1, 1_000_000_000);
+    assert_eq!(stored(&store).await.1, 2);
     assert_eq!(store.count("json.mutate"), 2, "the second attempt wrote it");
     // An unknown claim write may still land later: the call is never
     // unlisted on it (the index may list too much, never too little).
@@ -492,4 +492,65 @@ async fn an_unreadable_document_after_an_unknown_claim_is_outcome_unknown() {
     // The claim landed; the index still lists it and a retry finds it.
     assert_eq!(held_members(&store).await, vec![DID.to_owned()]);
     assert_eq!(outcome_name(&queue(&store).claim(claim_request(&me)).await.unwrap()), "owned_by_me");
+}
+
+struct DurableStart;
+#[async_trait::async_trait]
+impl FirstStartCheck for DurableStart {
+    async fn ready(&self, spec: &DispatchSpec) -> Option<RequestId> {
+        Some(RequestId(format!("{}:start", spec.did.0)))
+    }
+}
+
+fn owned_claim(store: &Arc<Recorder>) -> (bcs_dist_connector_store::StoreDispatchQueue, DispatchClaimRequest) {
+    let me = instance("conn-03");
+    let owners = Arc::new(MemoryOwners::default());
+    let mut req = claim_request(&me);
+    req.partition = Some(owners.set(0, &me, 1));
+    (queue_owned(store, Arc::new(FixedLiveness(Liveness::Unknown)), owners, config(1)), req)
+}
+
+#[tokio::test]
+async fn lost_combined_reply_cannot_be_read_back_as_a_first_send_permit() {
+    let store = store();
+    WorkerFixture::new(&store).create().await;
+    let (queue, req) = owned_claim(&store);
+    store.lose_write(2); // held-index add, then exact claim + Sending
+    assert!(matches!(queue.claim_with_start(req.clone(), &DurableStart).await, Err(StoreError::OutcomeUnknown { .. })));
+    assert_eq!(held_members(&store).await, [DID]);
+    assert_eq!(stored(&store).await.0["execution"]["phase"], "sending");
+    let ClaimOutcome::OwnedByMe(previous) = queue.claim_with_start(req.clone(), &DurableStart).await.unwrap() else { panic!("lost claim") };
+    let ClaimOutcome::Acquired(mut held) = queue.resume_owned(ResumeOwnedDispatch { did: req.did, previous, request_id: req.request_id }).await.unwrap() else { panic!("resume") };
+    assert_eq!(held.view().execution.phase, DispatchPhase::Sending);
+    assert!(held.take_first_start().is_none(), "must enter uncertain-send recovery");
+}
+
+#[tokio::test]
+async fn cancel_between_preflight_and_exact_claim_revokes_the_fast_path() {
+    use bcs_store_api::{Version, WriteCondition, json::JsonMutation};
+    let store = store();
+    WorkerFixture::new(&store).create().await;
+    let (queue, req) = owned_claim(&store);
+    let patch = serde_json::json!({"control": {"cancel": cancel_intent()}});
+    store.before_next_mutate(disp_key(), WriteCondition::Version(Version(1)), JsonMutation::Merge(patch.as_object().unwrap().clone()));
+    let ClaimOutcome::Acquired(mut held) = queue.claim_with_start(req, &DurableStart).await.unwrap() else { panic!("claim") };
+    assert_eq!(held.view().control.cancel, Some(cancel_intent()));
+    assert_eq!(held.view().execution.phase, DispatchPhase::Claimed);
+    assert!(held.take_first_start().is_none());
+}
+
+#[tokio::test]
+async fn delayed_ordinary_first_claim_cannot_overwrite_a_combined_winner() {
+    use bcs_store_api::{Version, WriteCondition, json::JsonMutation};
+    let store = store();
+    WorkerFixture::new(&store).create().await;
+    let winner = Holder { instance: instance("winner"), epoch: HolderEpoch(1) };
+    // The ordinary claimer already read v1. Land the combined claim before its write.
+    let patch = serde_json::json!({"execution": {"holder": winner, "phase": "sending"}, "connector": {}});
+    store.before_next_mutate(disp_key(), WriteCondition::Version(Version(1)), JsonMutation::Merge(patch.as_object().unwrap().clone()));
+    let outcome = queue(&store).claim(claim_request(&instance("other"))).await.unwrap();
+    assert!(matches!(outcome, ClaimOutcome::HeldByOther(holder) if holder == winner));
+    let (doc, version) = stored(&store).await;
+    assert_eq!(doc["execution"]["phase"], "sending");
+    assert_eq!(version, 2);
 }

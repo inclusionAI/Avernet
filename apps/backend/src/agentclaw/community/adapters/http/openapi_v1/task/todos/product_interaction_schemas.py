@@ -13,7 +13,7 @@ from agentclaw.community.core.task.todos.product_interaction_models import (
     TodoProductInteractionTimelineEvent,
 )
 
-TodoProductInteractionKindSchema = Literal["human_message", "stop_request"]
+TodoProductInteractionKindSchema = Literal["human_message", "stop_request", "gate_failure"]
 TodoProductInteractionDeliveryStateSchema = Literal[
     "sending",
     "delivery_unknown",
@@ -24,6 +24,7 @@ TodoProductInteractionDeliveryStateSchema = Literal[
 ]
 TodoProductInteractionTimelineEventTypeSchema = Literal[
     "todo_started",
+    "automatic_adjustment",
     "stage_started",
     "progress",
     "artifact",
@@ -33,6 +34,11 @@ TodoProductInteractionTimelineEventTypeSchema = Literal[
 class CreateTodoProductInteractionRequest(BaseModel):
     """Human-owned request body; identity and request id are never accepted."""
 
+    client_request_id: str = Field(
+        min_length=1,
+        max_length=128,
+        description="Client-generated idempotency identity reused for request retries.",
+    )
     message: str = Field(
         min_length=1,
         max_length=5000,
@@ -62,6 +68,10 @@ class TodoProductInteractionResponseSchema(BaseModel):
     """One request/response dialog; protocol objects are never leaked."""
 
     interaction_id: str = Field(description="Local identity and protocol request id.")
+    client_request_id: str | None = Field(
+        default=None,
+        description="Client-generated idempotency identity when supplied.",
+    )
     todo_id: str = Field(description="Owning Todo identity.")
     kind: TodoProductInteractionKindSchema = Field(description="Request kind.")
     actor_id: str = Field(description="Authenticated Human actor identity.")
@@ -101,9 +111,12 @@ class TodoProductInteractionResponseSchema(BaseModel):
     updated_at: str = Field(description="Last local delivery-state update timestamp.")
 
     @classmethod
-    def from_record(cls, record: TodoProductInteraction) -> "TodoProductInteractionResponseSchema":
+    def from_record(
+        cls, record: TodoProductInteraction
+    ) -> "TodoProductInteractionResponseSchema":
         return cls(
             interaction_id=record.interaction_id,
+            client_request_id=record.client_request_id,
             todo_id=record.todo_id,
             kind=record.kind.value,
             actor_id=record.actor_id,
@@ -270,7 +283,10 @@ class TodoProductInteractionPageResponse(BaseModel):
     @classmethod
     def from_record(cls, record) -> "TodoProductInteractionPageResponse":
         return cls(
-            items=[TodoProductInteractionResponseSchema.from_record(item) for item in record.items],
+            items=[
+                TodoProductInteractionResponseSchema.from_record(item)
+                for item in record.items
+            ],
             can_send=record.can_send,
             blocking_interaction_id=record.blocking_interaction_id,
             timeline=TodoProductInteractionTimelineSchema.from_record(record.timeline),

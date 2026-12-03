@@ -235,6 +235,10 @@ and Bot repository provide dedup and ext CAS primitives. Repository contracts an
 writes are separate; lifecycle-field CAS is not provided. No table migration is needed; frontend consumers must distinguish restart progress from runtime readiness.
 See the 2026-10-08 durable-restart spec for recovery and query limitations.
 
+Passport auto-recovery calls the standard `aicoding.bot.restart` submission
+with `require_active_binding_id` so the existing coding backup, journal, and
+idempotency flow run only while the Bot and its binding remain ACTIVE and idle.
+
 ### Restart backup scope
 
 Only explicit `aicoding` / `claude_code` restart strategies run the guard. Direct

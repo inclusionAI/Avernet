@@ -370,6 +370,13 @@ class TaskInfoRecordDTO(BaseModel):
     owner_user_name: str | None = Field(None, description="归属用户名称")
     owner_bot_id: str = Field(..., description="归属 botId")
     owner_bot_name: str | None = Field(None, description="归属 Bot 名称")
+    owner_bot_entity_id: str | None = Field(
+        None,
+        description=(
+            "归属 Bot 的创建锚点(ac_bots.entity_id 原文);与 owner_bot_id 组成唯一性"
+            "展示 id '{bot_id}:{entity_id}'。null 表示关联 Bot 行不可解析,不以 owner 伪装。"
+        ),
+    )
     execution_config: dict[str, Any] | None = Field(
         None, description="执行配置(task_type/yaml/workflow_id + 透传键)"
     )
@@ -860,6 +867,7 @@ def task_info_record_to_dto(record) -> TaskInfoRecordDTO:
         owner_user_name=getattr(record, "owner_user_name", None),
         owner_bot_id=record.owner_bot_id,
         owner_bot_name=getattr(record, "owner_bot_name", None),
+        owner_bot_entity_id=getattr(record, "owner_bot_entity_id", None),
         execution_config=(
             dict(record.execution_config)
             if record.execution_config is not None

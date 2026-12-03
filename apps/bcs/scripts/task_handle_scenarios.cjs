@@ -2,7 +2,7 @@
 const assert = require('node:assert/strict');
 
 module.exports = async function scenarios(context) {
-  const {api, until, manager, worker, dispatch, ref, status, cancel, policy} = context;
+  const {base, api, until, manager, worker, dispatch, ref, status, cancel, policy, sessionId, groupId} = context;
   const updatePolicy = async () => {
     const current = await api('/admin/message-delivery/policy');
     await api('/admin/message-delivery/policy', {
@@ -30,6 +30,60 @@ module.exports = async function scenarios(context) {
     }
     return {task, reference, request};
   };
+
+  const taskBody = (overrides = {}) => ({
+    session_id: sessionId(), target_bot: worker.id, message: 'direct dispatch probe', ...overrides,
+  });
+  const postDispatch = body => fetch(base + '/tasks/dispatch', {
+    method: 'POST', headers: {'content-type': 'application/json'},
+    body: typeof body === 'string' ? body : JSON.stringify(body),
+  });
+  const expectRejection = async (body, code, error) => {
+    const response = await postDispatch(body);
+    const payload = await response.json();
+    assert.equal(response.status, code, JSON.stringify(payload));
+    assert.equal(payload.error, error);
+  };
+  const completeDirect = async (target, expectedStatus) => {
+    const message = `HTTP ${expectedStatus} dispatch to ${target}`;
+    const response = await postDispatch(taskBody({target_bot: target, message, response_mode: 'full', timeout_s: 90}));
+    const receipt = await response.json();
+    assert.equal(response.status, 200, JSON.stringify(receipt));
+    assert.match(receipt.task_id, /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/);
+    assert.deepEqual(receipt, {task_id: receipt.task_id, task_ref: ref(receipt), status: expectedStatus});
+    const request = await sent(receipt.task_ref);
+    // Legacy chat.send uses the task UUID as its request ID; queued sends carry a separate run ID.
+    assert.equal(expectedStatus === 'queued' ? request.params.task_id : request.id, receipt.task_id);
+    assert(worker.text(request).includes(message));
+    const reply = `Completed ${message}`;
+    worker.final(request, reply);
+    await result(receipt.task_ref, '任务完成', reply);
+    await until(async () => {
+      const batch = await api('/tasks/status', {task_refs: [receipt.task_id]});
+      return batch.tasks[0].status === 'completed';
+    }, `completed direct task ${receipt.task_id}`);
+  };
+
+  await expectRejection('{', 400, 'invalid_request');
+  await expectRejection({target_bot: worker.id, message: 'missing session field'}, 400, 'invalid_request');
+  await expectRejection(taskBody({unknown: true}), 400, 'invalid_request');
+  for (const invalid of [{session_id: ''}, {timeout_s: 0}, {response_mode: 'invalid'}]) {
+    await expectRejection(taskBody(invalid), 400, 'invalid_request');
+  }
+  await expectRejection(taskBody({session_id: groupId + ':missing'}), 404, 'session_not_found');
+  await expectRejection(taskBody({session_id: groupId}), 404, 'session_not_found');
+  await expectRejection(taskBody({target_bot: 'no-such-probe-worker'}), 404, 'bot_not_found');
+  await expectRejection(taskBody({target_bot: manager.id}), 400, 'invalid_operation');
+  const disposable = await api(`/groups/${groupId}/sessions`, {group_context_delivery: 'inject'}, manager.token);
+  const endedId = disposable.session_id || disposable.id;
+  assert(endedId && endedId !== sessionId());
+  await api(`/sessions/${endedId}/complete`, {}, manager.token);
+  await expectRejection(taskBody({session_id: endedId}), 400, 'session_not_running');
+  console.log('PASS: direct HTTP dispatch rejects malformed requests, invalid sessions and ineligible targets');
+
+  await completeDirect(worker.id, 'queued');
+  await completeDirect('TaskHandleProbe-Worker', 'queued');
+  console.log('PASS: direct HTTP managed dispatch by Worker ID and name completes and returns to Manager');
 
   // Validate the actual HTTP adapter, including normalized, repeated selectors.
   const missing = 'T-00000000';
@@ -91,6 +145,8 @@ module.exports = async function scenarios(context) {
   assert.equal(await status(rejectedRef), 'failed');
   assert.equal((await cancel(rejectedRef)).status, 'already_finished');
   assert.equal(worker.sends.length, sendsBeforeRejection);
+  await expectRejection(taskBody({message: 'direct capacity rejected'}), 429, 'capacity_exceeded');
+  assert.equal(worker.sends.length, sendsBeforeRejection);
   assert.equal((await cancel(ref(queued))).status, 'cancelled');
   assert.equal((await cancel(blocker.reference)).status, 'cancelled');
   delete policy.bots[worker.id];
@@ -118,6 +174,8 @@ module.exports = async function scenarios(context) {
   await context.newSession();
   policy.flow_enabled.task = false;
   await updatePolicy();
+  await completeDirect(worker.id, 'dispatched');
+  console.log('PASS: direct HTTP legacy dispatch completes and returns to Manager');
   const legacy = await assign('legacy completion');
   worker.send({type: 'event', event: 'chat.event', seq: 0, payload: {
     run_id: legacy.request.id, bcs_group_id: legacy.request.params.bcs_group_id,

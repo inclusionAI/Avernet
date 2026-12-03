@@ -194,14 +194,15 @@ describe('BotTable 表格结构', () => {
     expect(screen.getByRole('link', { name: '打开客户端' })).toBeInTheDocument();
   });
 
-  test('机器人信息列渲染 40px DiceBear 头像（dmore 稿）、名称与 entityKey', () => {
+  test('机器人信息列渲染 40px DiceBear 头像（dmore 稿）、名称与唯一性 ID', () => {
     renderTable(bot);
 
     const avatar = dataRow().querySelector('img');
     expect(avatar).toHaveAttribute('src', expect.stringMatching(/^data:image\/svg\+xml/));
     expect(avatar).toHaveClass('size-10', 'rounded-full');
     expect(screen.getByText('Openclaw Bot')).toBeInTheDocument();
-    expect(screen.getByText(bot.entityKey)).toBeInTheDocument();
+    // 全站唯一口径 {bot_id}:{entity_id}；该行 wire 无 entity_id → 回落裸 bot_id。
+    expect(screen.getByText(bot.id)).toBeInTheDocument();
   });
 
   test('没有数据时只渲染表头,空态由页面承担', () => {
@@ -1336,5 +1337,53 @@ describe('编辑锁 standing 门控接线（fix-edit-lock-steal-permission-ux）
     const ownBot = { ...bot, ownerId: 'u-owner', lock: { status: 'mine' as const, holderUserId: 'u-owner', holderName: '我' } };
     renderTable(ownBot, { currentUserId: 'u-owner', onClaimLock: jest.fn(), onReleaseLock: jest.fn() });
     expect(screen.getByRole('button', { name: '释放锁：锁定协作机器人' })).toBeEnabled();
+  });
+});
+
+/** 详情入口收口到状态菜单「查看发布详情」（用户反馈：直出按钮与菜单项重复，删除直出按钮）。 */
+describe('发布失败详情入口（add-servicebot-failed-reset-draft）', () => {
+  const failedBot = () =>
+    mapBotDto({
+      bot_id: 'b-fail',
+      card_id: 'service:b-fail:3255',
+      publication_version: 2,
+      bot_name: '失败服务Bot',
+      bot_type: 'service',
+      kind: 'service',
+      engine: 'openclaw',
+      publish: { id: 3255, status: 'failed', version: 2 },
+      actions: ['view', 'retry'],
+    }).item;
+
+  test('BotTable 透传 onPublicationDetail，失败行经状态下拉「查看发布详情」打开详情', async () => {
+    const load = jest.spyOn(botEditorService, 'listLifecycle').mockResolvedValue([
+      {
+        publicationId: 3255,
+        cardId: 'service:b-fail:3255',
+        version: 2,
+        status: 'deploying',
+        internalStatus: 'failed',
+        availableActions: ['retry'],
+        createdAt: '',
+        updatedAt: '',
+      },
+    ]);
+    const onPublicationDetail = jest.fn();
+    const bot = failedBot();
+    renderTable(bot, {
+      onAction: jest.fn().mockResolvedValue(undefined),
+      onPublicationChanged: jest.fn().mockResolvedValue(undefined),
+      onPublicationDetail,
+    });
+    expect(screen.queryByRole('button', { name: '查看失败详情' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '失败服务Bot 发布状态' }));
+    fireEvent.click(await screen.findByRole('button', { name: '查看发布详情' }));
+    expect(onPublicationDetail).toHaveBeenCalledWith(bot);
+    load.mockRestore();
+  });
+
+  test('失败行不再直出「查看失败详情」独立按钮', () => {
+    renderTable(failedBot(), { onPublicationDetail: jest.fn() });
+    expect(screen.queryByRole('button', { name: '查看失败详情' })).not.toBeInTheDocument();
   });
 });

@@ -19,6 +19,7 @@ interface Props {
   children: ReactNode;
   onPublicationChanged?: () => Promise<void>;
   onPublicationGateBlocked?: (bot: BotDomain) => void;
+  onPublicationDetail?: (bot: BotDomain) => void;
 }
 
 /** 状态下拉直接提供当前版本可执行的操作，确认后调用原生命周期接口。 */
@@ -27,6 +28,7 @@ export function BotStatusPublicationMenu({
   children,
   onPublicationChanged,
   onPublicationGateBlocked,
+  onPublicationDetail,
 }: Props) {
   const [open, setOpen] = useState(false);
   const [selection, setSelection] = useState<{ item: ServicePublication; action: PublicationMenuAction }>();
@@ -46,7 +48,12 @@ export function BotStatusPublicationMenu({
   const disabledReason =
     bot.lock?.status === 'other' ? '该 Bot 正被他人编辑，暂时无法执行发布操作。' : publication.disabledReason;
   const actionable = menu.items.filter(
-    (item) => item.availableActions.some(isPublicationMenuAction) || item.approval?.approvalUrl,
+    (item) =>
+      item.availableActions.some(isPublicationMenuAction) ||
+      item.approval?.approvalUrl ||
+      // 失败版本即使后端未下发任何菜单动作，也要露出退回草稿/详情入口。
+      (item.internalStatus === 'failed' && item.version >= 1) ||
+      Boolean(onPublicationDetail),
   );
   return (
     <div className="inline-flex" onClick={(event) => event.stopPropagation()}>
@@ -134,6 +141,36 @@ export function BotStatusPublicationMenu({
                     {publicationActionLabel[action]}
                   </Button>
                 ))}
+                {/* 失败版本自渲染「退回草稿」：后端 available_actions 不含该动词（契约 §1），按 internalStatus 判定。 */}
+                {item.internalStatus === 'failed' && item.version >= 1 ? (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    disabled={menu.pending}
+                    className="w-full justify-start"
+                    onClick={() => {
+                      cancelClose();
+                      setSelection({ item, action: 'reset_to_draft' });
+                      setOpen(false);
+                    }}
+                  >
+                    退回草稿
+                  </Button>
+                ) : null}
+                {onPublicationDetail ? (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="w-full justify-start"
+                    onClick={() => {
+                      cancelClose();
+                      setOpen(false);
+                      onPublicationDetail(bot);
+                    }}
+                  >
+                    查看发布详情
+                  </Button>
+                ) : null}
                 {item.approval?.approvalUrl ? (
                   <Button
                     variant="ghost"
@@ -156,15 +193,21 @@ export function BotStatusPublicationMenu({
         title={selection ? publicationActionLabel[selection.action] : '确认操作'}
         description={
           selection
-            ? `确认对「${bot.name}」V${selection.item.version}（${
-                publicationStatusLabel[selection.item.status]
-              }）执行“${publicationActionLabel[selection.action]}”？${
-                selection.action === 'offline'
-                  ? '下线后该服务将不可用。'
-                  : selection.action === 'upgrade'
-                  ? '将基于此版本创建新的升级草稿。'
-                  : ''
-              }`
+            ? selection.action === 'reset_to_draft'
+              ? `确认将「${bot.name}」V${selection.item.version} 退回草稿？退回后可继续编辑，并按草稿流程重新发布。${
+                  selection.item.liveVersion
+                    ? `该 Bot 已有正式运行版本 V${selection.item.liveVersion}，退回期间该版本会继续服务。`
+                    : ''
+                }`
+              : `确认对「${bot.name}」V${selection.item.version}（${
+                  publicationStatusLabel[selection.item.status]
+                }）执行“${publicationActionLabel[selection.action]}”？${
+                  selection.action === 'offline'
+                    ? '下线后该服务将不可用。'
+                    : selection.action === 'upgrade'
+                    ? '将基于此版本创建新的升级草稿。'
+                    : ''
+                }`
             : undefined
         }
         confirmText={selection ? publicationActionLabel[selection.action] : '确定'}

@@ -12,6 +12,7 @@ import { sessionReadCoverage } from "../../services/repair/session-recovery/sess
 import { createAgentExecutionStep } from "../../services/repair/common/agent-execution.js";
 import { parseEffectResumeConfig } from "../../services/repair/session-recovery/effect-resume.js";
 import { trajectoryIndexReads } from "../../services/repair/session-recovery/bootstrap-evidence.js";
+import { SessionRecoveryAdmissionRepository } from './session-recovery-admission-repository.js';
 import { presentRecoveryTask } from "../../services/repair/session-recovery/task-list.js";
 
 export type { RecoveryStoredTask } from "../../services/repair/session-recovery/task-contracts.js";
@@ -24,19 +25,29 @@ const phases = ["assess", "observe", "plan", "apply", "verify"] as const;
 
 /** Same ownership as Repair: Task state, Step reports, object artifacts and tool audit. */
 export class SessionRecoveryTaskRepository implements RecoveryTaskStore {
-  constructor(private readonly db: IDatabase, private readonly tasks: EvolveRepository, private readonly artifacts: RecoveryArtifactStore) {}
+  private readonly admission: SessionRecoveryAdmissionRepository;
+  constructor(private readonly db: IDatabase, private readonly tasks: EvolveRepository, private readonly artifacts: RecoveryArtifactStore) {
+    this.admission = new SessionRecoveryAdmissionRepository(db);
+  }
 
   async create(value: RecoveryStoredTask, stepId: string): Promise<void> {
-    const details = await this.put(value.taskId, this.details({ ...value, interventionAuditComplete: true }));
-    const report = await this.put(value.taskId, { events: value.timeline, details });
-    await this.db.transaction(async tx => {
+    await this.createPrepared(value, stepId, async () => {});
+  }
+
+  async createPrepared(value: RecoveryStoredTask, stepId: string, prepare: () => Promise<void>, signal?: AbortSignal): Promise<boolean> {
+    let details!: ArtifactRef, report!: ArtifactRef;
+    return this.admission.create(value, async tx => {
       await new EvolveRepository(tx).createTaskWithStep({
         task: { taskId: value.taskId, taskType: "session_recovery", userId: value.request.target.entity_id,
           botId: value.request.target.bot_id, taskName: "会话自愈", remark: this.eventRemark(value.request.event_id), createdBy: "session-recovery-service", configJson: this.config(value, details) },
         step: { stepId, stepType: "session_recovery_assess", stepNo: 1, command: "session_recovery" },
       });
       await tx.exec("UPDATE ce_steps SET output_json = ?, status = 'running' WHERE step_id = ?", [JSON.stringify(report), stepId]);
-    });
+    }, async () => {
+      await prepare();
+      details = await this.put(value.taskId, this.details({ ...value, interventionAuditComplete: true }));
+      report = await this.put(value.taskId, { events: value.timeline, details });
+    }, signal);
   }
   async listForMaintenance(limit: number, afterTaskId = "", environment?: AgentControlPlaneEnvironment): Promise<Array<RecoveryStoredTask | RecoveryMaintenanceTask>> {
     this.limit(limit);
@@ -124,13 +135,44 @@ export class SessionRecoveryTaskRepository implements RecoveryTaskStore {
       return true;
     });
   }
+  async findForDedup(taskId: string) {
+    const [row] = await this.db.query<{ task_type: string; config_json: string }>(
+      'SELECT task_type, config_json FROM ce_tasks WHERE task_id = ?', [taskId]);
+    if (row?.task_type !== 'session_recovery') return null;
+    const state = JSON.parse(row.config_json) as RecoveryStoredTask;
+    return { request: state.request, simulation: state.simulation };
+  }
   async find(taskId: string, options: { forBootstrap?: boolean } = {}): Promise<RecoveryStoredTask | null> {
     const row = await this.tasks.findTask(taskId);
     return row?.task_type === "session_recovery" ? this.hydrate(this.db, row.config_json, options.forBootstrap) : null;
   }
-  async listTasks(query: import('../../services/repair/session-recovery/task-list.js').RecoveryTaskListQuery, ownerId: string) {
+  async listTasks(query: import('../../services/repair/session-recovery/task-list.js').RecoveryTaskListQuery, ownerId: string,
+    targets?: readonly import('../../services/repair/session-recovery/task-list.js').RecoveryTaskListTarget[]) {
+    if (query.spaceId !== undefined && targets === undefined) throw new Error('Space task targets are required');
     const where = ["task_type = 'session_recovery'", 'user_id = ?'];
     const params: unknown[] = [ownerId];
+    if (targets !== undefined) {
+      const visible = targets.filter(target => target.entity_id === ownerId && ['dev', 'pre', 'prod', 'gray'].includes(target.env)
+        && (!query.botId || target.bot_id === query.botId) && (!query.env || target.env === query.env));
+      if (!visible.length) return { items: [], total: 0, page: query.page, pageSize: query.pageSize };
+      const byEnv = new Map<string, Set<string>>();
+      for (const target of visible) {
+        if (!byEnv.has(target.env)) byEnv.set(target.env, new Set());
+        byEnv.get(target.env)!.add(target.bot_id);
+      }
+      const botIds = [...new Set(visible.map(target => target.bot_id))];
+      where.push(`bot_id IN (${botIds.map(() => '?').join(', ')})`);
+      params.push(...botIds);
+      where.push("JSON_EXTRACT(config_json, '$.request.target.entity_id') = ?");
+      params.push(ownerId);
+      const environments = [...byEnv].map(([env, bots]) => {
+        params.push(env);
+        if (byEnv.size === 1) return "JSON_EXTRACT(config_json, '$.request.target.env') = ?";
+        params.push(...bots);
+        return `(JSON_EXTRACT(config_json, '$.request.target.env') = ? AND bot_id IN (${[...bots].map(() => '?').join(', ')}))`;
+      });
+      where.push(`(${environments.join(' OR ')})`);
+    }
     if (query.botId) { where.push('bot_id = ?'); params.push(query.botId); }
     if (query.env) { where.push("JSON_EXTRACT(config_json, '$.request.target.env') = ?"); params.push(query.env); }
     if (query.status) { where.push("JSON_EXTRACT(config_json, '$.status') = ?"); params.push(query.status); }

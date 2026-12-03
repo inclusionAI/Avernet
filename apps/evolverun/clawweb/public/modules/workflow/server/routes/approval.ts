@@ -11,7 +11,7 @@
  * and records the action; workflow runtime polls the DB to detect resolution.
  */
 
-import { Router, type Request, type Response } from "express";
+import { Router, type Request, type Response, type ErrorRequestHandler } from "express";
 import type { IDatabase } from "@avernet/clawweb-shared/server/db";
 import { ApprovalCardRepository } from "../repositories/approval-card-repository.js";
 import { asyncHandler } from "@avernet/clawweb-shared/server/middleware/async-handler";
@@ -288,6 +288,17 @@ export function createApprovalRouter(db: IDatabase, options: ApprovalRouterOptio
 
   /** POST /api/approval/:id/resolve/session — resolve from a server-verified ClawWeb session. */
   router.post("/:id/resolve/session", asyncHandler(async (req: Request, res: Response) => {
+    // Session cookies are ambient credentials: the actual UI's legacy endpoint
+    // needs its own CSRF boundary. Never trust arbitrary forwarded-host headers.
+    // Behind ingress the host must preserve Host and supply the correct protocol
+    // through Express's explicitly trusted proxy setup, otherwise fail closed.
+    const host = req.get("host"), fetchSite = req.get("sec-fetch-site");
+    const expectedOrigin = host ? `${req.protocol}://${host}` : "";
+    if (!expectedOrigin || req.get("origin") !== expectedOrigin || (fetchSite && fetchSite !== "same-origin")) {
+      res.setHeader("Cache-Control", "no-store");
+      res.status(403).json({ error: "Forbidden", message: "审批请求来源不可信" });
+      return;
+    }
     const parsed = parseResolveRequest(req, res);
     if (!parsed) return;
     if (!options.resolveSessionIdentity) {
@@ -332,5 +343,14 @@ export function createApprovalRouter(db: IDatabase, options: ApprovalRouterOptio
     });
   }));
 
+  // Do not forward raw driver errors to a host error logger or Express's default
+  // development handler: either may serialize SQL, parameters and error stacks.
+  const handleApprovalError: ErrorRequestHandler = (_error, _req, res, next) => {
+    console.error("[approval] operation failed");
+    if (res.headersSent) { next(new Error("Approval operation failed")); return; }
+    res.setHeader("Cache-Control", "no-store");
+    res.status(503).json({ error: "Service Unavailable", message: "Approval operation failed" });
+  };
+  router.use(handleApprovalError);
   return router;
 }

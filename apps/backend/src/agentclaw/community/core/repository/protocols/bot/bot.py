@@ -54,6 +54,7 @@ class BotRepository(Protocol):
         *,
         execution_options: dict | None = None,
         env: str | None = None,
+        include_tenant: bool = False,
     ) -> Optional[Dict[str, Any]]:
         """Get bot by bot_id and its current owner_id.
 
@@ -70,6 +71,7 @@ class BotRepository(Protocol):
 
         ``env`` optionally overrides the runtime data environment for admin
         cross-env corrections; ``None`` keeps the current-env scoping.
+        ``include_tenant`` adds the private tenant locator only for a unique match.
         """
         ...
 

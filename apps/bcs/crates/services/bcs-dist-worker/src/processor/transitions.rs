@@ -9,11 +9,7 @@ pub(super) fn next_checkpoint(
     completed: Option<&CompletedEffects>,
 ) -> Result<Checkpoint, StoreError> {
     if let Some(batch) = &before.outbox
-        && !completed.is_some_and(|done| {
-            done.commit_id == batch.commit_id
-                && done.sequence == batch.source_commit
-                && done.digest == batch.content_digest
-        })
+        && !completed.is_some_and(|done| done.matches(batch))
     {
         return Err(invalid("previous_effects_incomplete"));
     }
@@ -87,7 +83,8 @@ pub(super) fn apply_decision(
         .iter()
         .map(|d| d.id.clone())
         .collect::<std::collections::BTreeSet<_>>();
-    for deadline in &candidate.deadlines {
+    // A queued peer's budget is not a Runner occurrence for this task.
+    for deadline in candidate.deadlines.iter().filter(|d| belongs_to_task(d, &task.tid)) {
         if !matches!(deadline.kind, DeadlineKind::Snapshot { .. } | DeadlineKind::CancelGrace { .. }) {
             candidate
                 .deadline_history
@@ -130,7 +127,7 @@ pub(super) fn apply_decision(
             );
         }
     }
-    let outputs = assign_events(&metadata.tid, candidate.commit_seq, events)?;
+    let mut outputs = assign_events(&metadata.tid, candidate.commit_seq, events)?;
     for event in &outputs {
         if matches!(
             event.body,
@@ -153,10 +150,6 @@ pub(super) fn apply_decision(
     }
     if !outputs.is_empty() {
         candidate.last_event_id = outputs.last().map(|event| event.id);
-        kinds.push(EffectKind::AppendEvents {
-            previous: before.last_event_id,
-            events: outputs,
-        });
     }
     let policy = task.output_limits.snapshots;
     if task.publication.pending_events > 0 && task.publication.flush_deadline.is_none() {
@@ -190,22 +183,31 @@ pub(super) fn apply_decision(
             .flush_deadline
             .as_ref()
             .is_some_and(|deadline| deadline.at <= now);
+    // A fresh Task is not necessarily the Session's first output. The provider
+    // additionally verifies the physical head and streams before any append.
+    let first_working = publish && before.last_event_id.is_none()
+        && metadata.source_commit == CommitSeq(0) && metadata.snapshot_event_id.is_none()
+        && old_status == TaskStatus::Submitted && content.status == TaskStatus::Working
+        && matches!(outputs.as_slice(), [OutputEvent { body: OutputBody::Status { status: TaskStatus::Working, .. }, .. }]);
+    if !first_working && !outputs.is_empty() {
+        kinds.push(EffectKind::AppendEvents {
+            previous: before.last_event_id,
+            events: std::mem::take(&mut outputs),
+        });
+    }
     if publish {
         task.publication.pending_events = 0;
         task.publication.pending_bytes = 0;
         task.publication.published_through = candidate.last_event_id;
         task.publication.flush_deadline = None;
         candidate.deadlines.retain(|deadline| !matches!(&deadline.kind, DeadlineKind::Snapshot { tid } if *tid == task.tid));
-        kinds.push(EffectKind::PublishSnapshot {
-            snapshot: published(
-                metadata,
-                content.clone(),
-                task.output_usage,
-                candidate.commit_seq,
-                candidate.last_event_id,
-                now,
-            ),
-        });
+        let snapshot = published(metadata, content.clone(), task.output_usage, candidate.commit_seq,
+            candidate.last_event_id, now);
+        if let Some(event) = outputs.pop() {
+            kinds.push(EffectKind::PublishWorkingV2 { event, snapshot });
+        } else {
+            kinds.push(EffectKind::PublishSnapshot { snapshot });
+        }
     }
     if let Some((status, result)) = decision.finish {
         let record = FinalTaskRecord {
@@ -308,7 +310,17 @@ pub(super) fn archive_confirmed(
         .finalization
         .as_mut()
         .ok_or_else(|| invalid("frozen_result_missing"))?;
-    if task.tid != metadata.tid
+    let mut saved = before.outbox.iter().flat_map(|batch| &batch.effects).filter_map(|effect| {
+        match &effect.kind {
+            EffectKind::SaveResult { record } if record.tid == task.tid => Some(record),
+            _ => None,
+        }
+    });
+    if saved.next() != Some(&finalization.record) || saved.next().is_some() {
+        return Err(invalid("archive_record_conflict"));
+    }
+    if task.tid != metadata.tid || finalization.record.scope != metadata.scope
+        || finalization.record.sid != metadata.sid
         || finalization.record.status != status
         || finalization.record.tid != task.tid
     {
@@ -445,7 +457,7 @@ fn belongs_to_task(deadline: &Deadline, task: &Tid) -> bool {
         | DeadlineKind::Snapshot { tid } => tid == task,
     }
 }
-fn terminal_status(status: TerminalStatus) -> TaskStatus {
+pub(super) fn terminal_status(status: TerminalStatus) -> TaskStatus {
     match status {
         TerminalStatus::Completed => TaskStatus::Completed,
         TerminalStatus::Failed => TaskStatus::Failed,

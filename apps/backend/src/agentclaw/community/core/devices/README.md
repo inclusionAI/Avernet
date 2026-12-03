@@ -15,6 +15,19 @@ only when the Engine upload response contains its explicit read-only marker. Oth
 without being classified as read-only. This does not promise atomic writes or
 change the permissions of the underlying filesystem.
 
+## Guarded device restart
+
+A background caller can supply `require_active_binding_id` to `restart_bot` /
+`restart_bot_async` so automatic recovery defers with `DeviceRestartDeferred`
+whenever the Bot or binding is no longer `ACTIVE`, the binding changed, the
+Bot restart lock is held, or an existing BaaS/coding restart is already in
+flight. When preconditions pass, it executes the standard restart lifecycle.
+
+A recovery marker is binding-private (`device_props.passport_recovery`). Write
+it through the row-locked property compare-and-set with the expected device,
+provider, status, and physical identity. Ordinary property updates and binding
+reuse preserve the marker.
+
 ## Staff template overrides
 
 Staff template overrides (`system/personal_bot_test_template_whitelist`) match

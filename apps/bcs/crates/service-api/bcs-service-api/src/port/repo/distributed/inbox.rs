@@ -64,7 +64,8 @@ pub trait InboxProducerPort: Send + Sync {
     fn scan_budget_profile(&self) -> Option<super::budget::ScanBudgetProfile> {
         None
     }
-    /// Success requires recoverable input, initial task/spec and durable activation.
+    /// Success requires recoverable input, initial task/spec and durable activation,
+    /// including recoverable discovery without relying on optional wake delivery.
     /// Retry completes partial activation before returning Duplicate. Conflicting
     /// content under the same scoped InputId never returns success. Critical
     /// Agent InputId uses the provider's documented stable did/remote-event ID
@@ -73,6 +74,11 @@ pub trait InboxProducerPort: Send + Sync {
     /// Intermediate events only; retry keeps (did, holder epoch, seq) unchanged.
     /// Success also requires activation, even if no notification can be delivered.
     async fn append_stream(&self, request: AppendAgentEvent) -> Result<InboxPos, StoreError>;
+    /// The Connector already confirmed a Delta in this dispatch and holder epoch.
+    /// This hint affects notification batching only, never append or discovery.
+    async fn append_followup_delta(&self, request: AppendAgentEvent) -> Result<InboxPos, StoreError> {
+        self.append_stream(request).await
+    }
 }
 
 /// Ephemeral acknowledgement identity; not serializable or a recovery cursor.
@@ -123,6 +129,10 @@ pub trait ShardFeedPort: Send {
     /// None means earliest retained required input, never "tail only".
     async fn watch(&mut self, sid: Sid, after: Option<InboxPos>) -> Result<(), StoreError>;
     async fn unwatch(&mut self, sid: &Sid) -> Result<(), StoreError>;
+    /// Event-driven readers must inspect only this watch (no sibling fallback).
+    async fn next_for(&mut self, _sid: &Sid, _limits: ReadLimits) -> Result<FeedBatch, StoreError> {
+        Err(StoreError::Invalid { code: "targeted_read_unsupported".into() })
+    }
     /// Ordered within each session; physical duplicates are classified by provider.
     async fn next(
         &mut self,
@@ -134,8 +144,22 @@ pub trait ShardFeedPort: Send {
 /// A pending page was not read; retry from the same cursor when resources free up.
 pub const PENDING_SCAN_DEFERRED: &str = "pending_scan_deferred";
 
+/// Ephemeral position within one shard's disposable wake stream, never an Inbox ack.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WakePosition(pub u64, pub u64);
+#[derive(Debug)]
+pub struct WakePage {
+    pub through: Option<WakePosition>,
+    pub sids: Vec<Sid>,
+}
+
 #[async_trait]
 pub trait InboxConsumerPort: Send + Sync {
+    /// Older providers keep their existing scheduler until they support both wake and targeted read.
+    fn supports_sid_wakes(&self) -> bool { false }
+    async fn read_wakes(&self, _shard: ShardId, _after: Option<WakePosition>, _wait: Duration) -> Result<WakePage, StoreError> {
+        Err(StoreError::Invalid { code: "shard_wake_unsupported".into() })
+    }
     fn reader_resources(&self) -> Option<InboxReaderResources> {
         None
     }
@@ -200,8 +224,23 @@ pub enum SettleOutcome {
     Fenced,
 }
 
+/// Exact persisted outbox for which the worker completed a fenced settlement.
+/// This is a recovery scheduling hint, never permission to skip replay on acquisition.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SettledHead {
+    pub source_commit: CommitSeq,
+    pub commit_id: CommitId,
+    pub content_digest: Digest,
+}
+
 #[async_trait]
 pub trait InboxSchedulingPort: Send + Sync {
+    /// Read-only; providers can also certify staged discovery revisions for later cleanup.
+    /// Older providers without a witness conservatively replay a retained batch.
+    async fn settled_head(&self, _sid: &Sid) -> Result<Option<SettledHead>, StoreError> {
+        Ok(None)
+    }
+
     /// Unknown on legacy adapters; full phase-one assembly requires one shared identity.
     fn scan_budget_profile(&self) -> Option<super::budget::ScanBudgetProfile> {
         None

@@ -17,7 +17,8 @@ function EvolutionFactoryContent({ context, recoveryScopeChanging }: {
   recoveryScopeChanging: boolean;
 }) {
   const location = useLocation();
-  const selectedTab = new URLSearchParams(location.search).get('tab');
+  const params = new URLSearchParams(location.search);
+  const selectedTab = params.get('openMonitoringSettings') === '1' ? 'recovery' : params.get('tab');
   const recoveryEnabled = sessionRecoveryEnabled();
   const tab =
     selectedTab === 'versions' || selectedTab === 'templates' || (selectedTab === 'recovery' && recoveryEnabled)

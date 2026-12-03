@@ -19,7 +19,7 @@
 //! peer_timeout       2 s        handoff_reserve   5 s
 //! ```
 
-use bcs_dist_model::{Did, Instance, PoolId};
+use bcs_dist_model::{Did, Instance, PoolId, TimestampMillis};
 use bcs_service_api::core::dist_connector::DistConnectorCoreService;
 use bcs_service_api::port::dist_agent::DistAgentClientPort;
 use bcs_service_api::port::dist_runtime::DistWorkerPeerPort;
@@ -70,7 +70,7 @@ pub struct ConnectorConfig {
     /// within it the record expires. A registration that
     /// is not confirmed within it fails the start-up.
     pub membership_ttl: Duration,
-    /// How often the membership record is renewed; well below the TTL.
+    /// Independent renewal interval; nonzero and well below the TTL.
     pub membership_renew: Duration,
     /// URL where other processes reach this process's control endpoint
     /// (where a draining Connector offers it a partition); stored in the
@@ -135,6 +135,8 @@ impl ConnectorConfig {
 /// `Arc`s only; every actor gets its own clone.
 #[derive(Clone)]
 pub struct ConnectorPorts {
+    /// Wall clock in the same epoch as the dispatch's absolute start deadline.
+    pub now: Arc<dyn Fn() -> TimestampMillis + Send + Sync>,
     /// The command stream (hints) and the `disp` documents: claim, resume,
     /// ack, and the per-call holder handle.
     pub queue: Arc<dyn DispatchQueuePort>,

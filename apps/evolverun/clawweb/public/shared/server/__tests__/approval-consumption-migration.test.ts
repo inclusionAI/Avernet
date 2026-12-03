@@ -12,6 +12,7 @@ import {
 
 const opened: SqliteDatabase[] = [];
 const ledgerInsert = 'INSERT INTO schema_version (version, description) VALUES (?, ?)';
+const unknownSnapshot = { params_json: null, input_json: null, input_snapshot_at: null, notification_ids: null, notification_names: null };
 const legacyTableDdl = `CREATE TABLE approval_cards (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   flow_id TEXT NOT NULL,
@@ -78,7 +79,7 @@ describe('approval consumption migration v159', () => {
       .toEqual([[], []]);
   });
 
-  it('creates a complete fresh SQLite schema and ledger through v160, once', async () => {
+  it('creates a complete fresh SQLite schema and ledger through v159, once', async () => {
     const db = new SqliteDatabase(new Database(':memory:'));
     opened.push(db);
     await runMigrations(db, 'sqlite');
@@ -128,7 +129,7 @@ describe('approval consumption migration v159', () => {
     await runMigrations(db, 'sqlite');
 
     expect(await db.query('SELECT * FROM approval_cards ORDER BY id'))
-      .toEqual(before.map(row => ({ ...row, processed_at: null })));
+      .toEqual(before.map(row => ({ ...row, processed_at: null, ...unknownSnapshot })));
     const columns = await db.query<{ name: string; type: string; notnull: number; dflt_value: string }>('PRAGMA table_info(approval_cards)');
     expect(columns.find(column => column.name === 'processed_at'))
       .toMatchObject({ type: 'INTEGER', notnull: 0, dflt_value: 'NULL' });
@@ -161,7 +162,7 @@ describe('approval consumption migration v159', () => {
 
     expect(exec.mock.calls.some(([sql]) => /^(?:ALTER TABLE approval_cards|CREATE INDEX.*idx_approval_cards_polling)/i.test(sql))).toBe(false);
     expect(exec).not.toHaveBeenCalledWith(ledgerInsert, [159, expect.any(String)]);
-    expect(await db.query('SELECT * FROM approval_cards ORDER BY id')).toEqual(before);
+    expect(await db.query('SELECT * FROM approval_cards ORDER BY id')).toEqual(before.map(row => ({ ...row, ...unknownSnapshot })));
     expect(await indexColumns(db)).toEqual(['delivery_mode', 'processed_at', 'status', 'resolved_at', 'id']);
     expect(await consumptionLedger(db)).toHaveLength(1);
   });

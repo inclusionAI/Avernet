@@ -352,12 +352,13 @@ async fn isolated_session_yields_the_only_local_slot(blocked: bool) {
     .await;
     f.admit("isolated").await;
     f.warm().await;
+    if !blocked { quarantine(&f, "legacy-isolation").await; }
     for _ in 0..150 {
         let _ = f.step().await;
         tokio::time::sleep(std::time::Duration::from_millis(5)).await;
         if let Some(c) = f.coordination.load_control(&spec().sid).await.unwrap()
             && match c.control.mode {
-                ControlMode::Blocked { isolation } => isolation.closure.is_some(),
+                ControlMode::Normal if blocked => f.sessions.release_calls.load(std::sync::atomic::Ordering::SeqCst) > 0,
                 ControlMode::Quarantined { isolation } => isolation.completion.is_some(),
                 _ => false,
             }
@@ -373,7 +374,8 @@ async fn isolated_session_yields_the_only_local_slot(blocked: bool) {
         .unwrap();
     assert!(matches!(
         isolated.control.mode,
-        ControlMode::Blocked { .. } | ControlMode::Quarantined { .. }
+        ControlMode::Normal if blocked
+    ) || matches!(isolated.control.mode, ControlMode::Quarantined { .. } if !blocked
     ));
     let retained = f.checkpoint().await;
     let mut sibling = spec();

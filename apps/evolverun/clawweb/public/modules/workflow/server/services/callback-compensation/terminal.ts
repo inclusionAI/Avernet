@@ -16,5 +16,5 @@ export function terminalCallback(status: unknown) {
   }
 }
 
-/** Fixed, trusted literals shared by the existence read and the final SQL CAS. */
+/** Fixed, trusted literals shared by the existence read and the final read-only checkpoint. */
 export const terminalCallbackEventsSql = Object.values(callbacks).map(c => `'${c.notifyEvent}'`).join(', ');

@@ -85,6 +85,9 @@ endpoint_path = "/metrics"
 [telemetry]
 enabled = true
 service_name = "bcn"
+# V1 span scheme may use X-Forwarded-Proto from these immediate proxy IPs.
+# List only proxies that overwrite this header with the original client scheme.
+trusted_proxy_ips = []
 # Complete OTLP traces endpoint; include /v1/traces.
 otlp_traces_endpoint = "http://otel-collector.example.com:4318/v1/traces"
 

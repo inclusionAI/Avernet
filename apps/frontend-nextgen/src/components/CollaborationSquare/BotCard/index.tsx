@@ -1,4 +1,5 @@
 import { getCapabilities } from '@/capabilities';
+import { CopyableBotId } from '@/components/Common/CopyableBotId';
 import { Badge } from '@/components/ui/Badge';
 import { Avatar } from '@/components/ui/Avatar';
 import { Card } from '@/components/ui/Card';
@@ -117,13 +118,12 @@ export default function SquareBotCard({ bot, activeActor, busy, highlighted, onS
                 <span className="truncate">{bot.ownerName}</span>
               </span>
             </FullTextTooltip>
-            <FullTextTooltip text={bot.id}>
-              <span className="flex min-w-0 flex-1 items-center gap-1" tabIndex={0}>
-                <Hash aria-hidden className="h-3 w-3 shrink-0" />
-                <span className="sr-only">Bot UUID：</span>
-                <span className="truncate">{bot.id}</span>
-              </span>
-            </FullTextTooltip>
+            {/* Bot UUID 旁挂复制按钮（CopyableBotId 内带悬停全量预览）。 */}
+            <span className="flex min-w-0 flex-1 items-center gap-1">
+              <Hash aria-hidden className="h-3 w-3 shrink-0" />
+              <span className="sr-only">Bot UUID：</span>
+              <CopyableBotId text={bot.id} textClassName="min-w-0 truncate" noun="Bot UUID" />
+            </span>
           </div>
         </div>
         {/* 右上角操作区（dmore Frame 9）：可操作时为图标按钮组，等待/命中自身时为状态 chip。 */}

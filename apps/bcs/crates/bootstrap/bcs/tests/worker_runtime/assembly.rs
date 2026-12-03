@@ -95,6 +95,14 @@ pub struct Worker {
     pub processor: Arc<WorkerProcessor>,
     pub stopped: bool,
 }
+/// Only the send-permit Store clock is advanced: the actor and Worker keep wall time.
+#[derive(Default)]
+pub struct SendPermitClock(pub std::sync::atomic::AtomicI64);
+impl Clock for SendPermitClock {
+    fn now(&self) -> TimestampMillis {
+        TimestampMillis(SystemClock.now().0.saturating_add(self.0.load(std::sync::atomic::Ordering::SeqCst)))
+    }
+}
 pub struct Host {
     shard: ShardId,
     pub model: Arc<Model>,
@@ -105,6 +113,7 @@ pub struct Host {
     pub coordination: Arc<CoordinationStore>,
     pub dispatch: Arc<StoreDispatch>,
     pub queue: bcs_dist_connector_store::StoreDispatchQueue,
+    pub send_permit_clock: Arc<SendPermitClock>,
     /// Connector partition owner records (one pool's worth; the story's
     /// dispatches share one pool).
     pub partitions: Arc<CoordinationStore>,
@@ -173,6 +182,7 @@ impl Host {
                 .with_partition_owners(PoolId(if direct { "direct-pool" } else { "fixture-pool" }.into()))
                 .unwrap(),
         );
+        let send_permit_clock = Arc::new(SendPermitClock::default());
         let queue = bcs_dist_connector_store::StoreDispatchQueue::new(
             model.clone(),
             model.clone(),
@@ -180,7 +190,7 @@ impl Host {
             coordination.clone(),
             partitions.clone(),
             layout.clone(),
-            Arc::new(SystemClock),
+            send_permit_clock.clone(),
             bcs_dist_connector_store::DispatchBoardConfig::new(
                 BackendId(layout.namespace_identity()),
                 DispatchConfig::default().command_streams,
@@ -225,6 +235,7 @@ impl Host {
             archive,
             coordination,
             queue,
+            send_permit_clock,
             partitions,
             connectors: Arc::new(ConnectorPeers::default()),
             dispatch,

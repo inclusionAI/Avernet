@@ -76,7 +76,6 @@ function renderTimeline(currentTimeline = timeline) {
     <TodoProductInteractionTimelineView
       timeline={currentTimeline}
       interactions={[interaction]}
-      humanName="风太"
       onCancel={jest.fn()}
     />
   );
@@ -87,6 +86,33 @@ function executionButtons() {
 }
 
 describe('TodoProductInteractionTimelineView', () => {
+  it('历史互动缺少名称时展示 Actor 身份，不冒充当前登录用户', () => {
+    const interactionWithoutName = {
+      ...interaction,
+      actorId: '149844',
+      actorName: undefined,
+    };
+    const timelineWithoutName = {
+      ...timeline,
+      sessions: timeline.sessions.map((session) =>
+        session.speaker === 'human'
+          ? { ...session, actorId: '149844', actorName: undefined }
+          : session,
+      ),
+    };
+
+    render(
+      <TodoProductInteractionTimelineView
+        timeline={timelineWithoutName}
+        interactions={[interactionWithoutName]}
+        onCancel={jest.fn()}
+      />,
+    );
+
+    expect(screen.getByText('149844')).toBeInTheDocument();
+    expect(screen.queryByText('当前查看者')).not.toBeInTheDocument();
+  });
+
   it('对话始终展示，执行情况分版本折叠并在刷新后保留人工展开状态', () => {
     const view = render(renderTimeline());
     const [initialExecution, latestExecution] = executionButtons();
@@ -145,6 +171,70 @@ describe('TodoProductInteractionTimelineView', () => {
       'datetime',
       '2026-11-30T06:05:00Z',
     );
+  });
+
+  it('自动门禁调整以待办助手会话合并展示并承接新一轮执行', () => {
+    const automaticTimeline: TodoProductInteractionTimeline = {
+      events: [
+        timeline.events[0],
+        {
+          eventId: 'automatic-adjustment',
+          todoId: 'todo-1',
+          eventType: 'automatic_adjustment',
+          occurredAt: '2026-11-30T06:10:00Z',
+          title: '自动调整执行方案',
+          stageName: '代码开发',
+          description:
+            '代码开发门禁未通过。我收到以下反馈：\n- 代码开发：空值场景未处理\n\n因此我调整了执行方案：\n- 代码开发：修复空值问题并补充测试',
+          rolloutId: 12,
+        },
+        {
+          eventId: 'automatic-progress',
+          todoId: 'todo-1',
+          eventType: 'progress',
+          occurredAt: '2026-11-30T06:11:00Z',
+          title: '已开始修复空值问题',
+          stageName: '代码开发',
+          rolloutId: 12,
+        },
+      ],
+      sessions: [
+        {
+          sessionId: 'assistant-session',
+          speaker: 'todo_assistant',
+          startedAt: '2026-11-30T05:54:00Z',
+          interactionIds: [],
+          eventIds: ['todo-started'],
+        },
+        {
+          sessionId: 'automatic-session',
+          speaker: 'todo_assistant',
+          startedAt: '2026-11-30T06:10:00Z',
+          interactionIds: [],
+          eventIds: ['automatic-adjustment', 'automatic-progress'],
+        },
+      ],
+    };
+
+    render(
+      <TodoProductInteractionTimelineView
+        timeline={automaticTimeline}
+        interactions={[]}
+        onCancel={jest.fn()}
+      />,
+    );
+
+    expect(
+      screen.getByText(/代码开发门禁未通过。我收到以下反馈/),
+    ).toHaveTextContent('因此我调整了执行方案');
+    expect(screen.getAllByText('待办助手')).toHaveLength(2);
+    expect(screen.queryByText('风太')).not.toBeInTheDocument();
+    expect(executionButtons()).toHaveLength(1);
+    expect(executionButtons()[0]).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByText('进度：已开始修复空值问题')).toBeInTheDocument();
+    expect(
+      screen.queryAllByText(/代码开发门禁未通过。我收到以下反馈/),
+    ).toHaveLength(1);
   });
 
   it('同框多轮互动各自跟随执行版本，DO_NOTHING 不创建执行情况', () => {
@@ -220,7 +310,6 @@ describe('TodoProductInteractionTimelineView', () => {
           thirdInteraction,
           outerInteraction,
         ]}
-        humanName="风太"
         onCancel={jest.fn()}
       />,
     );

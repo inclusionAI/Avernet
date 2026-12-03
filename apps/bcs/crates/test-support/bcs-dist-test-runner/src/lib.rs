@@ -49,6 +49,7 @@ impl DistRunnerCoreService for Runner {
             if let RunnerInput::Start {
                 tid,
                 payload: Payload::Inline(value),
+                ..
             } = input
             {
                 // The Gateway story supplies its deterministic workload as an A2A DataPart.
@@ -216,6 +217,7 @@ pub fn specification(sid: Sid) -> SessionSpec {
 }
 pub fn metadata(spec: &SessionSpec, tid: Tid) -> TaskSnapshot {
     TaskSnapshot {
+        deadline: None,
         schema_version: 1,
         scope: spec.scope.clone(),
         sid: spec.sid.clone(),

@@ -1,6 +1,7 @@
 //! Admission is stored in one scoped document keyed by `(scope, input_id)`.
 //! Schedule EQ is the unique accept/close linearization point. All durable
-//! records are retained; the active set and wake stream are disposable hints.
+//! records are retained; active membership provides durable discovery while the
+//! wake stream is only an optional accelerator.
 use super::{Clock, state::*, storage::*};
 use crate::{capability, codec::encode_wake_entry, layout::KeyLayout};
 use async_trait::async_trait;
@@ -81,8 +82,10 @@ pub(super) struct Inner {
     pub io: tokio::sync::Semaphore,
     pub readers: Arc<tokio::sync::Semaphore>,
     pub watches: Arc<tokio::sync::Semaphore>,
+    pub(super) streaming: super::streaming::Streaming,
     pub wake_appends: AtomicU64,
     pub slot_rotation: AtomicUsize,
+    pub discovery_candidates: std::sync::Mutex<std::collections::VecDeque<super::discovery::Candidate>>,
     pub receipts: std::sync::Mutex<std::collections::BTreeMap<String, super::consumer::Delivery>>,
     pub receipt_sequence: AtomicU64,
     pub scan_budget: Arc<dyn bcs_service_api::port::repo::distributed::budget::ScanBudgetPort>,
@@ -121,8 +124,10 @@ impl StoreInboxProducer {
                 readers: Arc::new(tokio::sync::Semaphore::new(config.max_readers)),
                 watches: Arc::new(tokio::sync::Semaphore::new(config.max_watches)),
                 config,
+                streaming: Default::default(),
                 wake_appends: AtomicU64::new(0),
                 slot_rotation: AtomicUsize::new(0),
+                discovery_candidates: std::sync::Mutex::new(Default::default()),
                 receipts: std::sync::Mutex::new(Default::default()),
                 receipt_sequence: AtomicU64::new(0),
                 scan_budget,
@@ -172,63 +177,25 @@ impl StoreInboxProducer {
             },
         }
     }
-    pub(super) async fn hint(
-        &self,
-        sid: &Sid,
-        due: Option<TimestampMillis>,
-    ) -> Result<(), StoreError> {
+    pub(super) async fn wake(&self, sid: &Sid) -> Result<(), StoreError> {
         let shard = KeyLayout::shard_of(sid)?;
         let _permit = self.io_permit().await?;
         let action = async {
-            if let Some(due) = due {
-                self.inner
-                    .zset
-                    .add(
-                        &self.inner.layout.active(shard),
-                        &[ZSetEntry {
-                            member: sid.0.clone(),
-                            score: due.0 as f64,
-                        }],
-                        ZAddMode::Upsert,
-                    )
-                    .await?;
-                self.inner
-                    .stream
-                    .append(
-                        &self.inner.layout.wake(shard),
-                        AppendId::Auto,
-                        &encode_wake_entry(sid),
-                    )
-                    .await?;
-                if self
-                    .inner
-                    .wake_appends
-                    .fetch_add(1, Ordering::Relaxed)
-                    .is_multiple_of(self.inner.config.wake_trim_every)
-                {
-                    self.inner
-                        .stream
-                        .trim(
-                            &self.inner.layout.wake(shard),
-                            TrimPolicy::MaxLen(self.inner.config.wake_max_len),
-                        )
-                        .await?;
-                }
-            } else {
-                self.inner
-                    .zset
-                    .remove(
-                        &self.inner.layout.active(shard),
-                        std::slice::from_ref(&sid.0),
-                    )
-                    .await?;
+            self.inner.stream.append(
+                &self.inner.layout.wake(shard), AppendId::Auto, &encode_wake_entry(sid),
+            ).await?;
+            if self.inner.wake_appends.fetch_add(1, Ordering::Relaxed)
+                .is_multiple_of(self.inner.config.wake_trim_every)
+            {
+                self.inner.stream.trim(
+                    &self.inner.layout.wake(shard), TrimPolicy::MaxLen(self.inner.config.wake_max_len),
+                ).await?;
             }
             Ok::<_, bcs_store_api::StoreError>(())
         };
-        tokio::time::timeout(Duration::from_millis(100), action)
-            .await
-            .map_err(|_| unknown("scheduling_hint"))?
-            .map_err(|e| crate::error::from_write(&e, "scheduling_hint"))
+        tokio::time::timeout(Duration::from_millis(100), action).await
+            .map_err(|_| unknown("scheduling_wake"))?
+            .map_err(|e| crate::error::from_write(&e, "scheduling_wake"))
     }
 }
 #[async_trait]
@@ -251,15 +218,14 @@ impl InboxProducerPort for StoreInboxProducer {
         request: ConnectorAdmission,
     ) -> Result<AdmitOutcome, StoreError> {
         let spec = self
-            .load::<SessionSpec>(&self.inner.layout.spec(&request.input.sid)?)
+            .frozen_spec(&request.input.sid)
             .await?
             .ok_or_else(|| StoreError::NotApplied {
                 code: "session_not_found".into(),
-            })?
-            .1;
+            })?;
         self.admit_scoped(
             AdmitRequest {
-                scope: spec.scope,
+                scope: spec.scope.clone(),
                 input: request.input,
                 create_session: None,
                 create_task: None,
@@ -269,7 +235,10 @@ impl InboxProducerPort for StoreInboxProducer {
         .await
     }
     async fn append_stream(&self, request: AppendAgentEvent) -> Result<InboxPos, StoreError> {
-        self.append_intermediate(request).await
+        self.append_intermediate(request, false).await
+    }
+    async fn append_followup_delta(&self, request: AppendAgentEvent) -> Result<InboxPos, StoreError> {
+        self.append_intermediate(request, true).await
     }
 }
 

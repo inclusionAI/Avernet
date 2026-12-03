@@ -1,0 +1,14 @@
+/* 协作群沿用搜索框的品牌蓝焦点色。作用域放在 body，Radix 传送到 body 的
+   菜单、弹窗和移动端抽屉也会继承；离开协作群后恢复全局主题。 */
+body:has([data-collaboration-workspace]) {
+  --ring: var(--brand);
+}
+
+/* 原生控件（包括 SDK 的按钮）没有共享 Button/Input 的 ring 时也有蓝色焦点提示。
+   位于 base 层，已有 focus 样式和 outline-none 仍可覆盖，避免重复描边。 */
+@layer base {
+  body:has([data-collaboration-workspace]) :where(button, a[href], input, select, textarea, summary, [tabindex='0']):focus-visible {
+    outline: 2px solid hsl(var(--ring));
+    outline-offset: 2px;
+  }
+}

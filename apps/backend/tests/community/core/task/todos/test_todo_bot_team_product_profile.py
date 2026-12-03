@@ -34,6 +34,7 @@ from agentclaw.community.core.task.context_collab.l6_products.product_profile_se
 )
 from agentclaw.community.core.task.todos.bot_team_models import (
     BotTeamDefinition,
+    BotTeamGateFailureAction,
     BotTeamNode,
 )
 from agentclaw.community.core.task.todos.services.todo_bot_team_service import (
@@ -50,6 +51,11 @@ from agentclaw.community.core.task.todos.template_management_models import (
 )
 
 _NOW = datetime(2026, 11, 27, 8, 0, tzinfo=timezone.utc)
+_BOT_OWNERS = {
+    "bot-requirement": "owner",
+    "bot-developer": "owner",
+    "bot-reviewer": "review-owner",
+}
 _COMPOSITION = MethodCompositionTemplate(
     (
         MethodTemplate(
@@ -82,6 +88,7 @@ def _definition() -> BotTeamDefinition:
                 bot_ids=("bot-developer", "bot-reviewer"),
                 approval_required=True,
                 completion_gate="代码已提交并通过验证",
+                gate_failure_action=BotTeamGateFailureAction.AUTOMATED_REPLAN,
             ),
         ),
     )
@@ -97,6 +104,7 @@ def test_product_profile_spec_is_deterministic_and_uses_only_original_bot_nodes(
             template_id="todo_tpl_1",
             version_no=1,
         ),
+        bot_owners=_BOT_OWNERS,
     )
     second = build_bot_team_product_profile_spec(
         _definition(),
@@ -105,6 +113,7 @@ def test_product_profile_spec_is_deterministic_and_uses_only_original_bot_nodes(
             template_id="todo_tpl_1",
             version_no=1,
         ),
+        bot_owners=_BOT_OWNERS,
     )
 
     assert first == second
@@ -118,12 +127,13 @@ def test_product_profile_spec_is_deterministic_and_uses_only_original_bot_nodes(
     assert compiled[0].depends_on == ()
     assert compiled[1].depends_on == ("requirement_analysis",)
     assert [candidate.agent_id for candidate in compiled[1].candidates] == [
-        "bot-developer",
-        "bot-reviewer",
+        "bot-developer:owner",
+        "bot-reviewer:review-owner",
     ]
     assert compiled[1].conditions == ("代码已提交并通过验证",)
     assert compiled[0].need_manual_review is False
     assert compiled[1].need_manual_review is True
+    assert "gate_failure_action" not in first.stages
     assert compiled[0].review_required is False
     assert compiled[1].review_required is False
     assert "__approval" not in first.stages
@@ -233,7 +243,7 @@ class _Bots:
             {
                 "bot_id": bot_id,
                 "bot_name": bot_id,
-                "owner_id": "owner",
+                "owner_id": _BOT_OWNERS[bot_id],
                 "space_id": 7,
             }
         ]
@@ -265,6 +275,7 @@ async def test_create_publishes_profile_before_revision(monkeypatch) -> None:
                 _definition(),
                 _COMPOSITION,
                 name="todo_team:todo_tpl_1:v1",
+                bot_owners=_BOT_OWNERS,
             ).stages,
             "context": ActorContext(
                 PrincipalRef("human", "admin-1"),

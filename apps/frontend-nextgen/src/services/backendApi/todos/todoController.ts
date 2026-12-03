@@ -50,6 +50,7 @@ export interface BotTeamNodeDto extends BackendUnknownRecord {
   bot_id?: string;
   approval_required?: boolean;
   completion_gate?: string | { required_artifacts?: Array<BackendUnknownRecord> };
+  gate_failure_action?: string;
 }
 
 export interface BotTeamRecordDto extends BackendUnknownRecord {
@@ -159,6 +160,7 @@ export interface TodoPageDto {
 
 export interface TodoProductInteractionDto extends BackendUnknownRecord {
   interaction_id?: string;
+  client_request_id?: string | null;
   todo_id?: string;
   kind?: string;
   actor_id?: string;
@@ -269,12 +271,15 @@ export interface TodoSourceDraftDto extends BackendUnknownRecord {
 export interface TodoAutoImportRuleDto extends BackendUnknownRecord {
   rule_id?: string;
   space_id?: number | string;
+  name?: string;
   source_container_ids?: unknown[];
   filter_text?: string;
   bot_id?: string;
   scheduler_bot_id?: string | null;
   trigger_interval_seconds?: number | string;
+  schedule_type?: string;
   cron_expression?: string;
+  timeout_secs?: number | string;
   status?: string;
   cursor_updated_at?: string | null;
   created_at?: string;
@@ -431,7 +436,10 @@ export function listTodoProductInteractions(todoId: string, page = 1, pageSize =
 }
 
 export function createTodoProductInteraction(todoId: string, input: CreateTodoProductInteractionInput) {
-  const data: BackendUnknownRecord = { message: input.message };
+  const data: BackendUnknownRecord = {
+    client_request_id: input.clientRequestId,
+    message: input.message,
+  };
   if (input.replyToInteractionId) data.reply_to_interaction_id = input.replyToInteractionId;
   return backendRequest<BackendApiEnvelope<TodoProductInteractionDto>>(
     TODO_ENDPOINTS.productInteractions(todoId),
@@ -592,11 +600,15 @@ export function createTodoAutoImportRule(input: CreateTodoAutoImportRuleInput) {
     params: userScopedParams(),
     data: {
       space_id: input.spaceId,
+      name: input.name,
       source_container_ids: input.sourceContainerIds,
       filter_text: input.filterText,
       bot_id: input.botId,
       scheduler_bot_id: input.schedulerBotId,
       trigger_interval_seconds: input.triggerIntervalSeconds,
+      schedule_type: input.scheduleType,
+      cron_expression: input.cronExpression,
+      timeout_secs: input.timeoutSecs,
     },
     operation: 'create-todo-auto-import-rule',
   });
@@ -616,11 +628,15 @@ export function listTodoAutoImportRules(spaceId: number, status?: TodoAutoImport
 
 export function updateTodoAutoImportRule(ruleId: string, input: UpdateTodoAutoImportRuleInput) {
   const data: BackendUnknownRecord = {};
+  if (input.name !== undefined) data.name = input.name;
   if (input.sourceContainerIds) data.source_container_ids = input.sourceContainerIds;
   if (input.filterText !== undefined) data.filter_text = input.filterText;
   if (input.botId !== undefined) data.bot_id = input.botId;
   if (input.schedulerBotId !== undefined) data.scheduler_bot_id = input.schedulerBotId;
   if (input.triggerIntervalSeconds !== undefined) data.trigger_interval_seconds = input.triggerIntervalSeconds;
+  if (input.scheduleType !== undefined) data.schedule_type = input.scheduleType;
+  if (input.cronExpression !== undefined) data.cron_expression = input.cronExpression;
+  if (input.timeoutSecs !== undefined) data.timeout_secs = input.timeoutSecs;
   if (input.status !== undefined) data.status = input.status;
   return backendRequest<BackendApiEnvelope<TodoAutoImportRuleDto>>(TODO_ENDPOINTS.dimaAutoImportRule(ruleId), {
     method: 'PATCH',
@@ -641,6 +657,7 @@ function botTeamDefinitionData(input: SaveBotTeamInput): BackendUnknownRecord {
       bot_ids: node.botIds,
       approval_required: node.approvalRequired,
       completion_gate: node.completionGate,
+      gate_failure_action: node.gateFailureAction,
     })),
   };
 }

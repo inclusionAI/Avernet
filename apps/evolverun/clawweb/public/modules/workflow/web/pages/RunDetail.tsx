@@ -17,6 +17,7 @@ import AggregationProgress from '../components/workflow-workspace/AggregationPro
 import type { RunEvolutionAnalysisResponse, WorkflowAnalysisProgressResponse } from '@avernet/clawweb-shared/web/api/client'
 import type { FlowRun, NodeExecution, WorkflowNode } from '@avernet/clawweb-shared/web/types'
 import RunArchivePanel from '../components/RunArchivePanel'
+import DingTalkNotificationPanel from '../components/dingtalk-notifications/NotificationPanel'
 import AutoHealPanel from '../components/AutoHealPanel'
 import ApprovalPanel from '../components/ApprovalPanel'
 import ApprovalSlidePanel from '../components/ApprovalSlidePanel'
@@ -24,7 +25,7 @@ import { useFlowApprovals } from '@avernet/clawweb-shared/web/api/hooks'
 import type { ApprovalCardSummary } from '@avernet/clawweb-shared/web/api/client'
 import type { SubworkflowGroupRef } from '../api/run-subworkflows'
 
-type TabId = 'nodes' | 'archive'
+type TabId = 'nodes' | 'archive' | 'dingtalk'
 
 const ANALYSIS_STATUS_LABEL: Record<string, { label: string; cls: string }> = {
   analyzing: { label: '分析中', cls: 'bg-amber-50 text-amber-700' },
@@ -316,6 +317,7 @@ function RunDetailContent({ flowId, searchParams, ancestors, readOnly = false, h
           <div className="mt-6 flex flex-wrap items-center justify-between gap-x-6 border-b border-border">
             <nav className="-mb-px flex gap-6" aria-label="运行详情视图">
               <TabButton active={activeTab === 'nodes'} onClick={() => { setLocateRequest(undefined); setActiveTab('nodes') }} label="节点" />
+              <TabButton active={activeTab === 'dingtalk'} onClick={() => { setLocateRequest(undefined); setActiveTab('dingtalk') }} label="钉钉通知" />
               <TabButton active={activeTab === 'archive'} onClick={() => { setLocateRequest(undefined); setActiveTab('archive') }} label="运行档案" />
             </nav>
             <p className="py-2 text-[11px] text-muted-foreground">日志统一至「运行档案 → 运行过程 → 运行日志」</p>
@@ -355,6 +357,10 @@ function RunDetailContent({ flowId, searchParams, ancestors, readOnly = false, h
                 />
                 </SubworkflowProvider>
               </div>
+            )}
+
+            {activeTab === 'dingtalk' && (
+              <DingTalkNotificationPanel flowId={flowId} readOnly={readOnly} />
             )}
 
             {activeTab === 'archive' && (

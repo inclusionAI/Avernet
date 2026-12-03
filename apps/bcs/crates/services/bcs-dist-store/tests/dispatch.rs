@@ -329,3 +329,73 @@ async fn takeover_preserves_a_concurrent_worker_cancel_in_the_same_document() {
     assert_eq!(raw.value["receipts"].as_array().unwrap().len(), 2);
     assert!(raw.value.get("view").is_none() && raw.value.get("data").is_none());
 }
+
+#[tokio::test]
+async fn fresh_create_uses_the_reservation_and_create_receipt_not_dispatch_reads() {
+    let f = Fixture::new().await;
+    f.base.storage.clear();
+    f.create().await;
+    let calls = f.base.storage.calls();
+    let disp = f.base.layout.disp(&spec().did).unwrap();
+    let journal = f.base.layout.dispatch_journal(ShardId(42));
+    assert_eq!(calls.iter().filter(|c| **c == format!("json.get {disp}")).count(), 0, "{calls:?}");
+    assert_eq!(calls.iter().filter(|c| **c == format!("document.read {journal}")).count(), 2,
+        "reserve and fresh clear_pending: {calls:?}");
+}
+
+#[tokio::test]
+async fn every_command_appends_but_each_stream_trims_only_about_every_128() {
+    use bcs_service_api::port::repo::distributed::session::EffectKind;
+    let f = Fixture::new().await;
+    let first = f.create().await.spec;
+    let mut second = first.clone();
+    second.did.0.push('b');
+    second.pool = PoolId("second".into());
+    let source = f.base.commit(2, vec![EffectKind::CreateDispatch { spec: second.clone() }]).await.remove(0);
+    f.board.create(CreateCommittedDispatch { source, spec: second.clone() }).await.unwrap();
+    f.base.storage.clear();
+    for _ in 0..256 {
+        for spec in [&first, &second] {
+            f.board.notify(&spec.pool, &spec.did).await.unwrap();
+        }
+    }
+    let calls = f.base.storage.calls();
+    for spec in [&first, &second] {
+        let key = f.base.layout.command(&spec.pool, 0).unwrap();
+        assert_eq!(calls.iter().filter(|c| **c == format!("stream.append {key}")).count(), 256);
+        assert_eq!(calls.iter().filter(|c| **c == format!("stream.trim {key}")).count(), 2);
+    }
+}
+
+#[tokio::test]
+async fn cleanup_retries_a_stale_journal_read_without_consuming_another_intent() {
+    use bcs_service_api::port::repo::distributed::session::EffectKind;
+    use bcs_store_api::document::DocumentStorePlugin;
+    let f = Fixture::new().await;
+    let a = spec();
+    let mut b = a.clone();
+    b.did.0.push('b');
+    let sources = f.base.commit(1, vec![
+        EffectKind::CreateDispatch { spec: a.clone() },
+        EffectKind::CreateDispatch { spec: b.clone() },
+    ]).await;
+    let first = CreateCommittedDispatch { source: sources[0].clone(), spec: a };
+    let second = CreateCommittedDispatch { source: sources[1].clone(), spec: b };
+    let journal = f.base.layout.dispatch_journal(ShardId(42));
+    let pause = f.base.storage.pause_after("document.read", &journal, 2); // A's cleanup snapshot
+    let board = f.reopen();
+    let create = tokio::spawn(async move { board.create(first).await });
+    pause.reached().await;
+    f.base.storage.fail_write(2); // B reserved in the journal; its dispatch write did not land
+    assert!(f.board.create(second.clone()).await.is_err());
+    pause.resume();
+    assert_eq!(create.await.unwrap().unwrap(), IdempotentWrite::Applied);
+    let root = f.base.storage.read_document(&journal).await.unwrap().unwrap().value;
+    let pending = root["pending"].as_array().unwrap();
+    assert_eq!(pending.len(), 1);
+    assert_eq!(pending[0]["effect"], serde_json::to_value(&second.source.effect_id).unwrap());
+    assert_eq!(f.reopen().create(second).await.unwrap(), IdempotentWrite::Applied);
+    let root = f.base.storage.read_document(&journal).await.unwrap().unwrap().value;
+    assert!(root["pending"].as_array().unwrap().is_empty());
+    assert!(root["directory"].as_array().unwrap().iter().all(|d| d["receipts"] == 1));
+}

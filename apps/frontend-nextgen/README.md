@@ -60,6 +60,32 @@ existing membership state and are hidden in restricted single-Group views.
 The filter popover contains only Group kinds; its active indicator reflects
 only the kind filter. See the [sidebar filter tests](test/pages/Workspace/components/GroupSidebar/GroupSidebar.filterPopover.test.tsx).
 
+Successful Session deletion from either the sidebar or the management panel
+refreshes the current role’s `session_only` Group list. The server decides
+whether the Group still has a Session for that role; an empty filtered or
+paginated view does not establish that the Group should disappear. See the
+[deletion regression tests](test/pages/Workspace/GroupWorkspaceArea.deleteSession.test.tsx).
+
+## Collaboration chat title and avatars
+
+The chat header shows the selected Session title and its own member avatars
+and counts. With no Session selected, it shows the Group name and roster.
+When only a total is available, the header does not infer a user/Bot split.
+The empty Session screen uses the Group list's avatar rendering: member
+images when available, with the same ID-seeded fallback for Bots. It keeps
+its existing three-avatar limit and overflow count. See the
+[header](test/pages/Workspace/components/GroupHeader.test.tsx) and
+[empty state](test/pages/Workspace/components/GroupChatPane/GroupChatEmptyState.test.tsx) tests.
+
+## Collaboration keyboard focus
+
+The [collaboration routes](src/pages/Workspace/Collaboration) use the brand-blue
+focus token for controls, including menus, dialogs, and mobile drawers rendered
+through portals. Native controls get a blue keyboard-focus outline unless they
+provide their own focus style. This does not change persistent selection or
+pressed-state backgrounds, validation colors, or the focus theme on other
+routes. See the [focus theme tests](test/pages/Workspace/Collaboration/focusTheme.test.ts).
+
 ## Leaving a collaboration Session
 
 [Session leave](src/services/workspace/sessionService.ts) succeeds when the
@@ -676,3 +702,19 @@ add optional runtime and typed, allowlisted business engine properties. Omitted
 or null update fields preserve existing runtime policy. Model metadata may carry
 runtime and supported engines; the host does not infer runtime from labels.
 Deploy compatible backend support before an extension that sends these fields.
+
+## Recovery list results
+
+When an assessment ends with `completionReason=no_recovery_needed` and an unknown
+recovery effect, the list shows the neutral “无需自愈” result in both table and
+compact views. Existing recovered or not-recovered conclusions remain visible.
+Stopping a task without a verified outcome still shows “尚未确认”. This is a
+presentation rule; stored effects and task lifecycle remain unchanged.
+
+## Diagnosis and recovery settings link
+
+`/evolution-factory?tab=recovery&openMonitoringSettings=1` opens the recovery
+workspace and its settings drawer after the current space is ready. The same
+parameter selects recovery when `tab` is absent. Closing the drawer removes
+only `openMonitoringSettings`; Bot filters, space context and other URL
+parameters are retained. Opening this link never changes Bot configuration.

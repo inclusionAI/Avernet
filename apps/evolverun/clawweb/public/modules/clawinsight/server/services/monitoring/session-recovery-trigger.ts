@@ -45,7 +45,7 @@ export function createMonitoringRecoveryTrigger(input: {
   service: SessionRecoveryApi | null;
 }): MonitoringRecoveryTrigger {
   return {
-    async trigger(event) {
+    async trigger(event, signal) {
       const reason = recoverySkipReason(event);
       if (reason) {
         console.info("[monitoring] recovery skipped", { eventId: event.eventId, policy: RECOVERY_POLICY_VERSION, reason });
@@ -80,11 +80,14 @@ export function createMonitoringRecoveryTrigger(input: {
       }
       if (!input.service) {
         logRepairEvent("session-recovery", "session_recovery_task", "CREATE_FAILED", { eventId: event.eventId,
-          botId: event.botId, targetEnvironment: event.env, phase: "create", outcome: "failed", count: 1, errorCode: "recovery_not_ready" });
+          botId: event.botId, ownerId: request.target.entity_id, pool: "unknown",
+          targetEnvironment: event.env, phase: "create", outcome: "failed", count: 1, errorCode: "recovery_not_ready" });
         throw new MonitoringError("NOT_READY", "自愈服务尚未就绪。");
       }
       try {
-        await input.service.create(request, { userId: event.entityId, isAdmin: false });
+        const actor = { userId: event.entityId, isAdmin: false };
+        if (signal) await input.service.create(request, actor, signal);
+        else await input.service.create(request, actor);
       } catch (error) {
         if (error instanceof SessionRecoveryError && error.code === "recovery_disabled") {
           console.info("[monitoring] recovery skipped", { eventId: event.eventId, reason: "recovery_disabled" });
@@ -92,6 +95,10 @@ export function createMonitoringRecoveryTrigger(input: {
         }
         console.error("[monitoring] recovery creation failed", { eventId: event.eventId,
           code: error instanceof SessionRecoveryError ? error.code : "recovery_unavailable" });
+        if (error instanceof SessionRecoveryError && error.code === 'recovery_quota_exceeded')
+          throw new MonitoringError('RECOVERY_QUOTA_EXCEEDED', '诊断记录已保存，自愈配额已满，任务未创建。');
+        if (error instanceof SessionRecoveryError && error.code === 'recovery_quota_busy')
+          throw new MonitoringError('RECOVERY_BUSY', '诊断记录已保存，自愈接收繁忙，任务尚未受理。');
         if (error instanceof SessionRecoveryError && error.status < 500) {
           throw new MonitoringError(error.status === 409 ? "EVENT_CONFLICT" : "INVALID_EVENT", "自愈创建请求被拒绝，诊断记录已保存。");
         }

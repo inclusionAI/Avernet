@@ -26,6 +26,12 @@ from agentclaw.community.core.task.context_collab.l5_methods.stage_rollout impor
 from agentclaw.community.core.task.context_collab.l6_products.product_profile_service.contracts import (
     ProductProfileServiceProtocol,
 )
+from agentclaw.community.core.task.todos.bot_team_models import (
+    BotTeamGateFailureAction,
+)
+from agentclaw.community.core.task.todos.bot_team_service_protocol import (
+    TodoBotTeamServiceProtocol,
+)
 from agentclaw.community.core.task.todos.errors import TodoStateConflictError
 from agentclaw.community.core.task.todos.models import TodoRecord, TodoStatus
 from agentclaw.community.core.task.todos.notification_models import (
@@ -37,6 +43,9 @@ from agentclaw.community.core.task.todos.notification_models import (
 )
 from agentclaw.community.core.task.todos.notification_publisher_protocol import (
     TodoNotificationPublisherProtocol,
+)
+from agentclaw.community.core.task.todos.product_interaction_protocol import (
+    TodoProductInteractionServiceProtocol,
 )
 from agentclaw.community.core.task.todos.product_state_sync_models import (
     TodoProductStateSyncResult,
@@ -62,10 +71,14 @@ class TodoProductStateSyncService:
         todos: TodoRepositoryProtocol,
         product_profiles: ProductProfileServiceProtocol,
         notifications: TodoNotificationPublisherProtocol,
+        bot_teams: TodoBotTeamServiceProtocol,
+        interactions: TodoProductInteractionServiceProtocol,
     ) -> None:
         self._todos = todos
         self._product_profiles = product_profiles
         self._notifications = notifications
+        self._bot_teams = bot_teams
+        self._interactions = interactions
 
     async def execute_once(
         self,
@@ -156,6 +169,31 @@ class TodoProductStateSyncService:
         if runtime_stage is None or target_status is None:
             return 0, None
 
+        if runtime_stage.status is StatusEnum.ACCEPTANCE_FAILED:
+            action = await self._gate_failure_action(todo, runtime_stage.name)
+            if action is BotTeamGateFailureAction.AUTOMATED_REPLAN:
+                feedback = _gate_failure_feedback(runtime_stage)
+                handled = False
+                if feedback:
+                    try:
+                        handled = await self._interactions.handle_gate_failure(
+                            todo_id=todo.todo_id,
+                            actor_id=todo.owner_id or todo.created_by,
+                            stage_rollout_id=runtime_stage.stage_rollout_id,
+                            feedback=feedback,
+                        )
+                    except Exception as exc:  # noqa: BLE001 - fall back to Human
+                        _LOG.warning(
+                            "[todo][state-sync] automatic gate handling failed "
+                            "todo_id=%s stage_rollout_id=%s error=%s",
+                            todo.todo_id,
+                            runtime_stage.stage_rollout_id,
+                            type(exc).__name__,
+                        )
+                if handled:
+                    return await self._persist_running_after_automation(todo)
+                target_status = TodoStatus.PENDING_ACTION
+
         transitioned = 0
         if target_status is not todo.status:
             try:
@@ -187,6 +225,59 @@ class TodoProductStateSyncService:
             now=now,
         )
         return transitioned, delivered
+
+    async def _gate_failure_action(
+        self, todo: TodoRecord, stage_code: str
+    ) -> BotTeamGateFailureAction:
+        if not todo.template_id or not todo.template_version_id:
+            return BotTeamGateFailureAction.HUMAN_INTERVENTION
+        actor_id = todo.owner_id or todo.created_by
+        try:
+            detail = await asyncio.to_thread(
+                self._bot_teams.get_bot_team,
+                bot_team_id=todo.template_id,
+                actor_id=actor_id,
+            )
+        except Exception:  # noqa: BLE001 - missing policy must fail closed
+            return BotTeamGateFailureAction.HUMAN_INTERVENTION
+        revision = next(
+            (
+                item
+                for item in detail.revisions
+                if item.bot_team_revision_id == todo.template_version_id
+            ),
+            None,
+        )
+        if revision is None:
+            return BotTeamGateFailureAction.HUMAN_INTERVENTION
+        node = next((item for item in revision.nodes if item.code == stage_code), None)
+        return (
+            node.gate_failure_action
+            if node is not None
+            else BotTeamGateFailureAction.HUMAN_INTERVENTION
+        )
+
+    async def _persist_running_after_automation(
+        self, todo: TodoRecord
+    ) -> tuple[int, None]:
+        if todo.status is TodoStatus.IN_PROGRESS:
+            return 0, None
+        try:
+            await asyncio.to_thread(
+                self._todos.transition_status,
+                todo_id=todo.todo_id,
+                expected_status=todo.status,
+                new_status=TodoStatus.IN_PROGRESS,
+            )
+            return 1, None
+        except TodoStateConflictError:
+            current = await asyncio.to_thread(
+                self._todos.get_todo,
+                todo_id=todo.todo_id,
+            )
+            if current.status is TodoStatus.IN_PROGRESS:
+                return 0, None
+            raise
 
     async def _query_runtime(self, todo: TodoRecord):
         actor_id = todo.owner_id or todo.created_by
@@ -254,6 +345,23 @@ class TodoProductStateSyncService:
             result.reason,
         )
         return result.status
+
+
+def _gate_failure_feedback(stage: StageRollout) -> str:
+    details: list[str] = []
+    for acceptance in stage.acceptances:
+        if acceptance.passed:
+            continue
+        detail = _safe_text(acceptance.reason) or _safe_text(acceptance.condition)
+        if detail and detail not in details:
+            details.append(detail)
+    if not details:
+        return ""
+    return (
+        f"{stage.name}门禁未通过，我收到了以下反馈：\n"
+        + "\n".join(f"- {detail}" for detail in details)
+        + "\n请根据反馈调整执行方案并重新执行。"
+    )
 
 
 def _runtime_fact(

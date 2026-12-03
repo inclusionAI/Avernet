@@ -108,7 +108,7 @@ impl StoreDispatch {
                     let Some(intent) = work.intent.as_ref() else {
                         return Err(invalid("dispatch_scan_intent"));
                     };
-                    match self.apply(intent).await {
+                    match self.apply(intent, false).await {
                         Ok(_) => work.phase = Phase::Clear,
                         Err(_) => work.phase = Phase::Read,
                     }

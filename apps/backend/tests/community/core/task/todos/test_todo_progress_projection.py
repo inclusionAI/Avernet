@@ -97,19 +97,26 @@ def _todo(status: TodoStatus = TodoStatus.IN_PROGRESS) -> TodoRecord:
 
 
 class _Todos:
-    def __init__(self, todo: TodoRecord) -> None:
-        self.todo = todo
+    def __init__(self, *todos: TodoRecord) -> None:
+        self.todos = todos
+        self.calls: list[
+            tuple[tuple[TodoStatus, ...], int, tuple[str, ...]]
+        ] = []
 
     def list_product_todos_by_statuses(
-        self, *, statuses: tuple[TodoStatus, ...], limit: int
+        self,
+        *,
+        statuses: tuple[TodoStatus, ...],
+        limit: int,
+        excluded_todo_ids: tuple[str, ...] = (),
     ) -> tuple[TodoRecord, ...]:
-        assert statuses == (
-            TodoStatus.IN_PROGRESS,
-            TodoStatus.PENDING_ACTION,
-            TodoStatus.INTERRUPTED,
+        self.calls.append((statuses, limit, excluded_todo_ids))
+        matches = tuple(
+            todo
+            for todo in self.todos
+            if todo.status in statuses and todo.todo_id not in excluded_todo_ids
         )
-        assert limit == 10
-        return (self.todo,) if self.todo.status in statuses else ()
+        return matches[:limit]
 
 
 class _Products:
@@ -326,16 +333,18 @@ def _service(
     products: _Products,
     llm: _LLM | _NoopLLM,
     todo: TodoRecord = _todo(),
-) -> tuple[TodoProgressProjectionService, _Projection]:
+) -> tuple[TodoProgressProjectionService, _Projection, _Todos]:
     projection = _Projection()
+    todos = _Todos(todo)
     return (
         TodoProgressProjectionService(
-            todos=_Todos(todo),
+            todos=todos,
             product_profiles=products,
             projection=projection,
             llm=llm,
         ),
         projection,
+        todos,
     )
 
 
@@ -343,7 +352,7 @@ def test_projection_appends_one_differential_summary_step(caplog) -> None:
     caplog.set_level(logging.INFO, logger="start")
     products = _Products(_rollout(), [{"message_id": "m1", "text": "完成 X"}])
     llm = _LLM()
-    service, projection = _service(products, llm)
+    service, projection, _todos = _service(products, llm)
 
     summary, failures = _render(
         service.execute_once(now=NOW, batch_size=10, message_limit=20)
@@ -372,6 +381,46 @@ def test_projection_appends_one_differential_summary_step(caplog) -> None:
     )
 
 
+def test_projection_scans_all_in_progress_todos_without_batch_truncation() -> None:
+    todos = tuple(
+        replace(
+            _todo(),
+            todo_id=f"todo_{index}",
+        )
+        for index in range(51)
+    )
+    todo_repository = _Todos(*todos)
+    service = TodoProgressProjectionService(
+        todos=todo_repository,
+        product_profiles=_Products(
+            _rollout(status=StatusEnum.ACCEPTANCE_SUCCEED, session_id=""),
+            [],
+        ),
+        projection=_Projection(),
+        llm=_LLM(),
+    )
+
+    summary, failures = _render(
+        service.execute_once(now=NOW, batch_size=50, message_limit=20)
+    )
+
+    assert summary == {"inspected": 51, "updated": 0, "failed": 0}
+    assert failures == ()
+    assert todo_repository.calls == [
+        ((TodoStatus.IN_PROGRESS,), 50, ()),
+        (
+            (TodoStatus.IN_PROGRESS,),
+            50,
+            tuple(f"todo_{index}" for index in range(50)),
+        ),
+        (
+            (TodoStatus.IN_PROGRESS,),
+            50,
+            tuple(f"todo_{index}" for index in range(51)),
+        ),
+    ]
+
+
 def test_projection_prefers_running_stage_over_earlier_finished_stage() -> None:
     rollout = ColletRollout(
         collet_id=22,
@@ -393,7 +442,7 @@ def test_projection_prefers_running_stage_over_earlier_finished_stage() -> None:
         [{"message_id": "m2", "text": "第二阶段正在执行"}],
     )
     llm = _LLM()
-    service, projection = _service(products, llm)
+    service, projection, _todos = _service(products, llm)
 
     summary, failures = _render(
         service.execute_once(now=NOW, batch_size=10, message_limit=20)
@@ -428,7 +477,7 @@ def test_projection_falls_back_to_latest_finished_stage_without_live_stage() -> 
         [{"message_id": "m1", "text": "阶段执行完成"}],
     )
     llm = _LLM()
-    service, projection = _service(products, llm)
+    service, projection, _todos = _service(products, llm)
 
     summary, failures = _render(
         service.execute_once(now=NOW, batch_size=10, message_limit=20)
@@ -445,7 +494,7 @@ def test_projection_falls_back_to_latest_finished_stage_without_live_stage() -> 
 def test_projection_updates_the_same_phase_instead_of_appending_a_log() -> None:
     products = _Products(_rollout(), [{"message_id": "m1", "text": "开始编码"}])
     llm = _LLM((TodoProgressPhase.EXECUTION, TodoProgressPhase.EXECUTION))
-    service, projection = _service(products, llm)
+    service, projection, _todos = _service(products, llm)
 
     _render(service.execute_once(now=NOW, batch_size=10, message_limit=20))
     products.messages.append({"message_id": "m2", "text": "完成核心实现"})
@@ -463,45 +512,7 @@ def test_projection_updates_the_same_phase_instead_of_appending_a_log() -> None:
 def test_projection_creates_a_new_step_only_when_phase_changes() -> None:
     products = _Products(_rollout(), [{"message_id": "m1", "text": "定位问题"}])
     llm = _LLM((TodoProgressPhase.ANALYSIS, TodoProgressPhase.EXECUTION))
-    service, projection = _service(products, llm)
-
-    _render(service.execute_once(now=NOW, batch_size=10, message_limit=20))
-    products.messages.append({"message_id": "m2", "text": "开始开发"})
-    _render(service.execute_once(now=NOW, batch_size=10, message_limit=20))
-
-    assert len(projection.steps) == 2
-    assert [step.status for step in projection.steps] == [
-        TodoProgressStageStatus.COMPLETED,
-        TodoProgressStageStatus.IN_PROGRESS,
-    ]
-    assert [step.model_version for step in projection.steps] == [
-        "todo-progress-phase-v1:analysis",
-        "todo-progress-phase-v1:execution",
-    ]
-
-
-def test_projection_updates_the_same_phase_instead_of_appending_a_log() -> None:
-    products = _Products(_rollout(), [{"message_id": "m1", "text": "开始编码"}])
-    llm = _LLM((TodoProgressPhase.EXECUTION, TodoProgressPhase.EXECUTION))
-    service, projection = _service(products, llm)
-
-    _render(service.execute_once(now=NOW, batch_size=10, message_limit=20))
-    products.messages.append({"message_id": "m2", "text": "完成核心实现"})
-    _render(service.execute_once(now=NOW, batch_size=10, message_limit=20))
-
-    assert len(projection.steps) == 1
-    assert projection.steps[0].title == "完成新增步骤 2"
-    assert projection.steps[0].status is TodoProgressStageStatus.IN_PROGRESS
-    assert llm.contexts[1] == (
-        TodoProgressPhase.EXECUTION,
-        ("完成新增步骤 1",),
-    )
-
-
-def test_projection_creates_a_new_step_only_when_phase_changes() -> None:
-    products = _Products(_rollout(), [{"message_id": "m1", "text": "定位问题"}])
-    llm = _LLM((TodoProgressPhase.ANALYSIS, TodoProgressPhase.EXECUTION))
-    service, projection = _service(products, llm)
+    service, projection, _todos = _service(products, llm)
 
     _render(service.execute_once(now=NOW, batch_size=10, message_limit=20))
     products.messages.append({"message_id": "m2", "text": "开始开发"})
@@ -522,7 +533,7 @@ def test_unchanged_message_set_skips_llm_and_touches_cursor_only() -> None:
     messages = [{"message_id": "m1", "text": "完成 X"}]
     products = _Products(_rollout(), messages)
     llm = _NoopLLM()
-    service, projection = _service(products, llm)
+    service, projection, _todos = _service(products, llm)
 
     _render(service.execute_once(now=NOW, batch_size=10, message_limit=20))
     snapshot = projection.cursor
@@ -550,7 +561,7 @@ def test_completed_stage_is_not_scanned() -> None:
         [{"message_id": "m1", "text": "完成"}],
     )
     llm = _LLM()
-    service, projection = _service(products, llm)
+    service, projection, _todos = _service(products, llm)
 
     summary, failures = _render(
         service.execute_once(now=NOW, batch_size=10, message_limit=20)
@@ -565,7 +576,7 @@ def test_completed_stage_is_not_scanned() -> None:
 def test_todo_without_collet_is_ignored() -> None:
     products = _Products(_rollout(), [])
     llm = _LLM()
-    service, projection = _service(
+    service, projection, _todos = _service(
         products,
         llm,
         todo=TodoRecord(
@@ -598,7 +609,9 @@ def test_todo_without_collet_is_ignored() -> None:
 
 def test_projection_failure_is_isolated_and_logged_without_payload(caplog) -> None:
     caplog.set_level(logging.ERROR, logger="start")
-    service, _projection = _service(_BrokenProducts(_rollout(), []), _LLM())
+    service, _projection, _todos = _service(
+        _BrokenProducts(_rollout(), []), _LLM()
+    )
 
     summary, failures = _render(
         service.execute_once(now=NOW, batch_size=10, message_limit=20)

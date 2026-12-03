@@ -20,6 +20,7 @@
 //!   each owned partition is offered to the best HRW-ranked live,
 //!   non-draining peer over its control endpoint; the peer commits the
 //!   transfer into the owner record. A refusal moves on to the next peer.
+//!   The partitions are offered concurrently (bounded), from one member list.
 //! - **Incoming handoff** (`accept`): the peer side of that offer.
 //!
 //! The Worker's `source_done` is not used: the source stops every call before
@@ -34,11 +35,17 @@ use bcs_service_api::port::repo::distributed::ownership::{
     ClaimShard, HandoffOutcome, HandoffRequest, LeaseClaim, Liveness, MemberRecord, RuntimeRole, ShardClaim,
 };
 use bcs_service_api::types::dist_runtime::RuntimeError;
+use futures::stream::{self, StreamExt};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::num::NonZeroU32;
 use std::sync::atomic::Ordering;
 use tokio::time::{Instant, timeout};
+
+/// How many partitions a drain offers at once. Bounded so that a process
+/// owning many partitions does not send the peers and the store one burst of
+/// offers and owner-record reads.
+const HANDOFF_CONCURRENCY: usize = 8;
 
 /// Highest-random-weight order of `candidates` for `partition`, best first.
 /// Every Connector computes the same order from the same member list.
@@ -100,11 +107,14 @@ impl Ownership {
     /// is recorded, a claim answered `NotOwner`, or it was handed over):
     /// drops the proof and any pending recovery, and bumps `version` if it
     /// was owned.
-    pub(super) fn lose(&mut self, partition: u32) {
-        if self.owned.remove(&partition).is_some() {
+    /// `true` when the partition was owned here until now.
+    pub(super) fn lose(&mut self, partition: u32) -> bool {
+        let owned = self.owned.remove(&partition).is_some();
+        if owned {
             self.version += 1;
         }
         self.recover.retain(|p| *p != partition);
+        owned
     }
 }
 
@@ -203,7 +213,10 @@ impl ConnectorEngine {
                     }
                     continue;
                 }
-                lock(&inner.ownership).lose(partition);
+                if lock(&inner.ownership).lose(partition) {
+                    tracing::info!(partition, pool = %inner.config.pool.0, owner = %record.claim.owner.instance.node,
+                        epoch = record.claim.owner.epoch.0, "partition lost to another Connector");
+                }
                 let owner = &record.claim.owner.instance;
                 let key = (owner.node.clone(), owner.incarnation.clone());
                 let live = match liveness.get(&key) {
@@ -235,7 +248,9 @@ impl ConnectorEngine {
             if since.elapsed() < inner.config.candidate_backoff.saturating_mul(u32::try_from(rank).unwrap_or(u32::MAX)) {
                 continue;
             }
+            let previous_owner = current.as_ref().map(|r| r.claim.owner.instance.node.clone());
             let expected = current.map(|r| r.claim.owner.epoch);
+            let previous_epoch = expected.map(|e| e.0);
             let request = ClaimShard {
                 shard,
                 me: me.clone(),
@@ -250,7 +265,9 @@ impl ConnectorEngine {
             };
             match timeout(inner.config.peer_timeout, inner.ports.partitions.claim(request)).await {
                 Ok(Ok(LeaseClaim::Claimed(claim) | LeaseClaim::AlreadyClaimed(claim))) => {
-                    tracing::info!(partition, epoch = claim.owner.epoch.0, "partition claimed");
+                    // `previous_*` names the owner this claim replaced (failover), if any.
+                    tracing::info!(partition, pool = %inner.config.pool.0, epoch = claim.owner.epoch.0,
+                        previous_owner = previous_owner.as_deref(), previous_epoch, "partition claimed");
                     lock(&inner.ownership).keep(partition, claim);
                 }
                 Ok(Ok(LeaseClaim::Conflict)) => {}
@@ -274,13 +291,13 @@ impl ConnectorEngine {
             let listed = inner.ports.queue.held_in(&inner.config.pool, partition, limit).await;
             match listed {
                 Ok(dids) => {
-                    tracing::info!(partition, calls = dids.len(), "recovering an acquired partition");
+                    tracing::info!(partition, pool = %inner.config.pool.0, calls = dids.len(), "recovering an acquired partition");
                     for did in dids {
                         if inner.draining.load(Ordering::SeqCst) {
                             return;
                         }
                         // A failure is left to the re-posted hints.
-                        let _ = self.claim_and_run(&did).await;
+                        let _ = self.claim_and_run(&did, "partition_recovery").await;
                     }
                 }
                 Err(error) => tracing::warn!(partition, ?error, "held index of an acquired partition unreadable"),
@@ -291,61 +308,107 @@ impl ConnectorEngine {
     /// Hands every owned partition to a peer before `deadline` (drain only,
     /// after every call of this process stopped). Returns how many were not
     /// handed over; those are claimed by others once this process is `Dead`.
+    ///
+    /// The partitions are offered side by side (at most `HANDOFF_CONCURRENCY`
+    /// at once): each has its own owner record and claim, so one slow peer or
+    /// store read costs its own partition's time, not that of the partitions
+    /// after it. The member list is read once and shared by every partition.
     pub(super) async fn hand_off(&self, deadline: Instant) -> usize {
         let owned: Vec<(u32, ShardClaim)> = lock(&self.inner.ownership)
             .owned
             .iter()
             .map(|(p, c)| (*p, c.clone()))
             .collect();
-        let mut left = 0;
-        for (partition, claim) in owned {
-            if self.hand_off_one(partition, &claim, deadline).await {
-                lock(&self.inner.ownership).lose(partition);
-            } else {
-                left += 1;
-            }
+        if owned.is_empty() {
+            return 0;
         }
-        left
+        let listed_at = Instant::now();
+        if listed_at + self.inner.config.peer_timeout > deadline {
+            tracing::warn!(partitions = owned.len(), "no time left to hand the partitions over");
+            return owned.len();
+        }
+        // Bounded by the drain's deadline, like every step here: a slow
+        // store must not keep the drain from retiring on time.
+        let Ok(members) = tokio::time::timeout_at(deadline, self.candidates()).await else {
+            tracing::warn!(partitions = owned.len(), "member list too slow; no partition handed over");
+            return owned.len();
+        };
+        let members = members.unwrap_or_default();
+        let members = members.as_slice();
+        let handed: Vec<bool> = stream::iter(owned)
+            .map(|(partition, claim)| async move {
+                let handed = self.hand_off_one(partition, &claim, members, listed_at, deadline).await;
+                if handed {
+                    lock(&self.inner.ownership).lose(partition);
+                }
+                handed
+            })
+            .buffer_unordered(HANDOFF_CONCURRENCY)
+            .collect()
+            .await;
+        handed.into_iter().filter(|handed| !handed).count()
     }
 
     /// Offers one partition to the peers in HRW order until one takes it, it
-    /// is no longer this process's, or time runs out.
-    async fn hand_off_one(&self, partition: u32, claim: &ShardClaim, deadline: Instant) -> bool {
+    /// is no longer this process's, or time runs out. `members` is the member
+    /// list read by `hand_off` (from `listed_at` on); it is read again only
+    /// once every peer on it refused.
+    ///
+    /// An attempt starts only while a whole `peer_timeout` is left, counted
+    /// from before the member list in use was read: a slow read still gets
+    /// its offer out, answered by the deadline at the latest.
+    async fn hand_off_one(
+        &self,
+        partition: u32,
+        claim: &ShardClaim,
+        members: &[MemberRecord],
+        listed_at: Instant,
+        deadline: Instant,
+    ) -> bool {
         let inner = &self.inner;
         let me = &inner.config.me;
         let mut refused: Vec<Instance> = Vec::new();
+        let mut fresh: Option<Vec<MemberRecord>> = None;
+        let mut since = listed_at;
         let mut attempt = 0u32;
         let mut backoff = Backoff::new(&inner.config);
         loop {
-            let now = Instant::now();
-            if now + inner.config.peer_timeout > deadline {
+            if since + inner.config.peer_timeout > deadline {
                 tracing::warn!(partition, "no time left to hand the partition over");
                 return false;
             }
-            // Bounded by the drain's deadline, like every step here: a slow
-            // store must not keep the drain from retiring on time.
-            let Ok(candidates) = tokio::time::timeout_at(deadline, self.candidates()).await else {
-                tracing::warn!(partition, "member list too slow; partition not handed over");
-                return false;
+            let target = {
+                let peers: Vec<&MemberRecord> = fresh
+                    .as_deref()
+                    .unwrap_or(members)
+                    .iter()
+                    .filter(|m| m.instance != *me && !m.draining && !refused.contains(&m.instance))
+                    .collect();
+                let instances: Vec<Instance> = peers.iter().map(|m| m.instance.clone()).collect();
+                rank_candidates(partition, &instances)
+                    .first()
+                    .and_then(|best| peers.iter().find(|m| m.instance == *best))
+                    .map(|m| (*m).clone())
             };
-            let peers: Vec<MemberRecord> = candidates
-                .unwrap_or_default()
-                .into_iter()
-                .filter(|m| m.instance != *me && !m.draining && !refused.contains(&m.instance))
-                .collect();
-            let instances: Vec<Instance> = peers.iter().map(|m| m.instance.clone()).collect();
-            let Some(target) = rank_candidates(partition, &instances)
-                .first()
-                .and_then(|best| peers.iter().find(|m| m.instance == *best))
-                .cloned()
-            else {
+            let Some(target) = target else {
                 if refused.is_empty() {
                     tracing::warn!(partition, "no peer to hand the partition to");
                     return false;
                 }
-                // Everyone refused: ask them again after a pause.
+                // Everyone refused: ask them again after a pause, from a
+                // fresh member list (peers may have become ready or joined).
                 refused.clear();
                 backoff.wait_at_most(deadline.saturating_duration_since(Instant::now())).await;
+                since = Instant::now();
+                if since + inner.config.peer_timeout > deadline {
+                    tracing::warn!(partition, "no time left to hand the partition over");
+                    return false;
+                }
+                let Ok(members) = tokio::time::timeout_at(deadline, self.candidates()).await else {
+                    tracing::warn!(partition, "member list too slow; partition not handed over");
+                    return false;
+                };
+                fresh = Some(members.unwrap_or_default());
                 continue;
             };
             attempt += 1;
@@ -383,14 +446,22 @@ impl ConnectorEngine {
                 // which a transfer to another peer replaces.
                 other => {
                     tracing::warn!(partition, target = %target.instance.node, ?other, "handoff answer unclear");
-                    match tokio::time::timeout_at(deadline, inner.ports.partitions.current(claim.shard)).await {
+                    // One store read, bounded like a peer's answer: a slow
+                    // store must not use up the rest of the drain here.
+                    let read_by = (Instant::now() + inner.config.peer_timeout).min(deadline);
+                    match tokio::time::timeout_at(read_by, inner.ports.partitions.current(claim.shard)).await {
                         Ok(Ok(Some(record))) if record.claim != *claim => return true,
                         Ok(Ok(None)) => return true,
-                        Ok(_) => refused.push(target.instance),
-                        Err(_) => return false,
+                        // Still this claim, or not known in time: the next
+                        // peer. A transfer to this one that committed after
+                        // all fences that offer, which then reads it here.
+                        Ok(_) | Err(_) => refused.push(target.instance),
                     }
                 }
             }
+            // The next attempt reads no member list first: its time counts
+            // from now.
+            since = Instant::now();
         }
     }
 
@@ -428,7 +499,7 @@ impl ConnectorEngine {
                 failed("partition_handoff_failed")
             })?;
         if let HandoffOutcome::Accepted(record) = &outcome {
-            tracing::info!(partition, epoch = record.claim.owner.epoch.0, "partition taken over by handoff");
+            tracing::info!(partition, pool = %inner.config.pool.0, epoch = record.claim.owner.epoch.0, "partition taken over by handoff");
             lock(&inner.ownership).keep(partition, record.claim.clone());
         }
         Ok(outcome)

@@ -6,6 +6,7 @@ import json
 import uuid
 from datetime import datetime, timedelta, timezone
 
+from apscheduler.triggers.cron import CronTrigger
 from injector import inject
 from sqlalchemy import desc
 
@@ -21,6 +22,7 @@ from agentclaw.community.core.task.todos.auto_import_models import (
     TodoAutoImportCheckpoint,
     TodoAutoImportProgressRecord,
     TodoAutoImportRuleRecord,
+    TodoAutoImportScheduleType,
     TodoAutoImportRuleStatus,
     TodoAutoImportTriggerStatus,
 )
@@ -98,18 +100,22 @@ class TodoAutoImportRepository(TodoAutoImportRepositoryProtocol):
         self,
         *,
         space_id: int,
+        name: str,
         source_container_ids: tuple[str, ...],
         filter_text: str,
         bot_id: str,
         scheduler_bot_id: str,
         trigger_interval_seconds: int,
+        schedule_type: TodoAutoImportScheduleType,
         cron_expression: str,
+        timeout_secs: int,
         created_by: str,
     ) -> TodoAutoImportRuleRecord:
         with self._transaction() as db:
             row = TodoAutoImportRuleModel(
                 rule_id=f"todo_air_{uuid.uuid4().hex}",
                 space_id=space_id,
+                name=name,
                 source_type="dima",
                 source_container_ids_json=json.dumps(
                     source_container_ids,
@@ -120,7 +126,9 @@ class TodoAutoImportRepository(TodoAutoImportRepositoryProtocol):
                 bot_id=bot_id,
                 scheduler_bot_id=scheduler_bot_id,
                 trigger_interval_seconds=trigger_interval_seconds,
+                schedule_type=schedule_type.value,
                 cron_expression=cron_expression,
+                timeout_secs=timeout_secs,
                 status=TodoAutoImportRuleStatus.ENABLED.value,
                 cursor_updated_at=None,
                 created_by=created_by,
@@ -215,17 +223,9 @@ class TodoAutoImportRepository(TodoAutoImportRepositoryProtocol):
                 .all()
             )
             due: list[TodoAutoImportRuleModel] = []
-            current_now = _storage_datetime(now)
             for row in rows:
-                if row.last_triggered_at is None:
+                if row.last_triggered_at is None or _rule_is_due(row, now):
                     due.append(row)
-                else:
-                    last = row.last_triggered_at
-                    if last.tzinfo is not None:
-                        last = last.astimezone(timezone.utc).replace(tzinfo=None)
-                    cutoff = last + timedelta(seconds=row.trigger_interval_seconds)
-                    if current_now >= cutoff:
-                        due.append(row)
                 if len(due) == limit:
                     break
             return tuple(row.to_record() for row in due)
@@ -279,12 +279,15 @@ class TodoAutoImportRepository(TodoAutoImportRepositoryProtocol):
         *,
         rule_id: str,
         created_by: str,
+        name: str | None = None,
         source_container_ids: tuple[str, ...] | None = None,
         filter_text: str | None = None,
         bot_id: str | None = None,
         scheduler_bot_id: str | None = None,
         trigger_interval_seconds: int | None = None,
+        schedule_type: TodoAutoImportScheduleType | None = None,
         cron_expression: str | None = None,
+        timeout_secs: int | None = None,
         status: TodoAutoImportRuleStatus | None = None,
     ) -> TodoAutoImportRuleRecord:
         with self._transaction() as db:
@@ -297,6 +300,8 @@ class TodoAutoImportRepository(TodoAutoImportRepositoryProtocol):
                     ensure_ascii=False,
                     separators=(",", ":"),
                 )
+            if name is not None:
+                row.name = name
             if filter_text is not None:
                 row.filter_text = filter_text
             if bot_id is not None:
@@ -305,8 +310,12 @@ class TodoAutoImportRepository(TodoAutoImportRepositoryProtocol):
                 row.scheduler_bot_id = scheduler_bot_id
             if trigger_interval_seconds is not None:
                 row.trigger_interval_seconds = trigger_interval_seconds
+            if schedule_type is not None:
+                row.schedule_type = schedule_type.value
             if cron_expression is not None:
                 row.cron_expression = cron_expression
+            if timeout_secs is not None:
+                row.timeout_secs = timeout_secs
             if status is not None:
                 row.status = status.value
             db.flush()
@@ -397,6 +406,19 @@ class TodoAutoImportRepository(TodoAutoImportRepositoryProtocol):
                 .all()
             )
             return tuple(row.to_record() for row in rows)
+
+
+def _rule_is_due(row: TodoAutoImportRuleModel, now: datetime) -> bool:
+    last = row.last_triggered_at
+    if last is None:
+        return True
+    aware_last = last.replace(tzinfo=timezone.utc)
+    if row.schedule_type == TodoAutoImportScheduleType.CRON.value:
+        trigger = CronTrigger.from_crontab(row.cron_expression, timezone="Asia/Shanghai")
+        next_fire = trigger.get_next_fire_time(aware_last, now)
+        return next_fire is not None and now >= next_fire
+    cutoff = aware_last + timedelta(seconds=row.trigger_interval_seconds)
+    return now >= cutoff
 
 
 def _storage_datetime(value: datetime) -> datetime:

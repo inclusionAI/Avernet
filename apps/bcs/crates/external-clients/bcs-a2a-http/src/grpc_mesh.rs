@@ -52,6 +52,11 @@ impl GrpcMeshConfig {
     }
 
     pub fn supports(&self, url: &str) -> bool { self.routes.iter().any(|route| route.interface_url == url) }
+    /// The mesh service an interface URL routes to: a safe destination name for
+    /// the outbound call log (the interface URL itself is only a lookup key).
+    pub fn service_name(&self, url: &str) -> Option<&str> {
+        self.routes.iter().find(|route| route.interface_url == url).map(|route| route.service_name.as_str())
+    }
 
     pub fn fingerprint(&self, url: &str) -> ServiceResult<String> {
         use sha2::Digest;

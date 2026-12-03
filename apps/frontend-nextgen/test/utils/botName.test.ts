@@ -1,6 +1,6 @@
 /** @jest-environment node */
 // FE bot name validator mirrors backend ``validate_bot_name`` (bot_service.py):
-// only Chinese/letters/digits/underscore/hyphen/space and + ( ), length <= 32.
+// only Chinese/letters/digits/underscore/hyphen/space and + ( ), length <= 128.
 // These cases pin the contract so the FE does not accept a name the server
 // rejects (copy/create otherwise pack the manifest + authorize first, then
 // fail the async create_bot task and leave a half-built bot 404ing forever).
@@ -35,7 +35,7 @@ describe('botNameHasInvalidCharacter', () => {
 });
 
 describe('BOT_NAME_MAX_LEN', () => {
-  it('matches the backend 32-char cap', () => {
-    expect(BOT_NAME_MAX_LEN).toBe(32);
+  it('matches the backend 128-char cap', () => {
+    expect(BOT_NAME_MAX_LEN).toBe(128);
   });
 });

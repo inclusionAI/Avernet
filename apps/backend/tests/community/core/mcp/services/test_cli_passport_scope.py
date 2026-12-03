@@ -119,11 +119,11 @@ def test_generalcc_bootstrap_retains_legacy_creation_clis_and_adds_yaml_clis() -
     )
 
     legacy_codes = [item["cli_code"] for item in legacy_items]
-    assert result.cli_codes == (*legacy_codes, "dataphin", "deepinsight-cli")
+    assert result.cli_codes == (*legacy_codes, "dataphin", "deepinsight-cli", "AntCR")
     assert passport.updated is not None
     assert [
         item["cli_code"] for item in passport.updated["resource_scope"]["cli_items"]
-    ] == [*legacy_codes, "dataphin", "deepinsight-cli"]
+    ] == [*legacy_codes, "dataphin", "deepinsight-cli", "AntCR"]
 
 
 def test_bootstrap_applies_mcp_sparse_identity_without_dropping_cli_snapshot() -> None:

@@ -50,6 +50,10 @@ use bcs_dist_model::*;
 /// id, otherwise it blocks the input as uncertain.
 pub const INPUT_MAYBE_SENT: &str = "input_maybe_sent";
 
+/// A Start permit was refused on the holder's fenced read at/after its deadline.
+/// Resolve the durable phase; this code alone does not prove that no earlier send happened.
+pub const START_DEADLINE_EXPIRED: &str = "start_deadline_expired";
+
 /// Report position of one held call. A new cursor is made after every claim.
 ///
 /// So `seq` restarts at 1 for every holder generation (B7); `(did,

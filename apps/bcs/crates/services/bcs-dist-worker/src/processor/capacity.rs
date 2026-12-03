@@ -35,7 +35,7 @@ fn content() -> Value {
     json!({"status":"input_required", "interactions":interactions, "snapshot":framed_payload(), "result_ref":null})
 }
 pub(super) fn snapshot() -> Result<TaskSnapshot, StoreError> {
-    serde_json::from_value(json!({"schema_version":1,"scope":scope(),"sid":identity(1),"tid":identity(2),"content":content(),"output_limits":PHASE_ONE_OUTPUT_LIMITS,"output_usage":{"cumulative_bytes":8_388_608u64},"snapshot_event_id":{"commit":u64::MAX,"index":u32::MAX},"source_commit":u64::MAX,"created_at":i64::MIN,"updated_at":i64::MIN})).map_err(|_| invalid("capacity_shape"))
+    serde_json::from_value(json!({"schema_version":1,"scope":scope(),"sid":identity(1),"tid":identity(2),"content":content(),"output_limits":PHASE_ONE_OUTPUT_LIMITS,"output_usage":{"cumulative_bytes":8_388_608u64},"snapshot_event_id":{"commit":u64::MAX,"index":u32::MAX},"source_commit":u64::MAX,"created_at":i64::MIN,"deadline":i64::MAX,"updated_at":i64::MIN})).map_err(|_| invalid("capacity_shape"))
 }
 fn dispatch(i: usize) -> Result<EffectKind, StoreError> {
     serde_json::from_value(json!({"kind":"create_dispatch","spec":{"schema_version":1,"sid":identity(1),"tid":identity(2),"did":identity(i+100),"source":identity(5),"attempt":u32::MAX,"agent":identity(6),"pool":identity(9),"downstream_context":identity(8),"request":framed_payload(),"deadline":i64::MIN}})).map_err(|_| invalid("capacity_shape"))
@@ -65,6 +65,10 @@ pub(super) fn candidate() -> Result<Checkpoint, StoreError> {
         "deadline_history":(0..256).map(|i|(identity(i+600),deadline(i))).collect::<BTreeMap<_,_>>(),
         "view_drafts":{identity(2):content()},"last_event_id":{"commit":u64::MAX-1,"index":u32::MAX},"outbox":null,
     })).map_err(|_| invalid("capacity_shape"))?;
+    for i in 0..PHASE_ONE_OUTPUT_LIMITS.max_queued_tasks as usize {
+        result.deadlines.push(Deadline { id: DeadlineId(identity(i+1100)), at: TimestampMillis(i64::MIN),
+            kind: DeadlineKind::Task { tid: Tid(identity(i+3)) } });
+    }
     result.deadlines.push(Deadline {
         id: DeadlineId(identity(999)), at: TimestampMillis(i64::MIN),
         kind: DeadlineKind::CancelGrace { did: Did(identity(100)) },
@@ -199,6 +203,13 @@ pub(super) fn validate_shapes(envelope_reserve: usize) -> Result<(), StoreError>
             let inline = Payload::Inline(json!("x".repeat(64 * 1024 - 2)));
             frozen.record.snapshot = inline.clone();
             frozen.record.result = inline;
+            // The modeled archive receipt and the frozen Task must describe
+            // the same large result, just as they do after a real SaveResult.
+            let record = frozen.record.clone();
+            let saved = before.outbox.as_mut().and_then(|batch| batch.effects.iter_mut()
+                .find(|e| matches!(&e.kind, EffectKind::SaveResult { .. })))
+                .ok_or_else(|| invalid("capacity_finalization"))?;
+            saved.kind = EffectKind::SaveResult { record };
             let mut done = completed(&before)?;
             let reference = serde_json::from_value(payload()["value"].clone())
                 .map_err(|_| invalid("capacity_reference"))?;

@@ -53,6 +53,7 @@ impl DistGatewayConfig {
 }
 
 pub struct DistGateway {
+    now: Arc<dyn Fn() -> TimestampMillis + Send + Sync>,
     core: Arc<dyn DistGatewayCoreService>,
     directory: Arc<dyn DistSessionDirectoryPort>,
     config: DistGatewayConfig,
@@ -69,6 +70,11 @@ impl DistGateway {
             return Err(invalid("shard_count_zero"));
         }
         Ok(Self {
+            now: Arc::new(|| {
+                let elapsed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
+                    .unwrap_or_default();
+                TimestampMillis(i64::try_from(elapsed.as_millis()).unwrap_or(i64::MAX))
+            }),
             core,
             directory,
             config,
@@ -77,6 +83,11 @@ impl DistGateway {
 }
 
 impl DistGateway {
+    pub fn with_clock(mut self, now: Arc<dyn Fn() -> TimestampMillis + Send + Sync>) -> Self {
+        self.now = now;
+        self
+    }
+
     /// A session is reached only through the target it was created for. The
     /// frozen spec holds that target; another one is answered as NotFound, so a
     /// caller learns nothing about sessions it did not address.

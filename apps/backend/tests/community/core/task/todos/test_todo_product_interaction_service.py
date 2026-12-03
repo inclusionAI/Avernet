@@ -1,8 +1,8 @@
 from __future__ import annotations
 
 import asyncio
-from dataclasses import dataclass
-from datetime import datetime, timezone
+from dataclasses import dataclass, replace
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 import pytest
@@ -68,9 +68,7 @@ class _Repository:
             raise KeyError(interaction_id)
         return self.rows[interaction_id]
 
-    def _update(
-        self, interaction_id: str, **changes: Any
-    ) -> TodoProductInteraction:
+    def _update(self, interaction_id: str, **changes: Any) -> TodoProductInteraction:
         row = self._row(interaction_id)
         result = TodoProductInteraction(**{**row.__dict__, **changes})
         self.rows[interaction_id] = result
@@ -81,6 +79,7 @@ class _Repository:
         *,
         todo_id: str,
         interaction_id: str,
+        client_request_id: str,
         kind: TodoProductInteractionKind,
         actor_id: str,
         actor_name: str | None,
@@ -88,6 +87,37 @@ class _Repository:
         product_collet_id: int,
         reply_to_interaction_id: str | None = None,
     ) -> TodoProductInteraction:
+        row = TodoProductInteraction(
+            interaction_id=interaction_id,
+            client_request_id=client_request_id,
+            todo_id=todo_id,
+            kind=kind,
+            actor_id=actor_id,
+            actor_name=actor_name,
+            request_message=message,
+            delivery_state=TodoProductInteractionDeliveryState.SENDING,
+            product_collet_id=product_collet_id,
+            created_at=NOW.isoformat(),
+            updated_at=NOW.isoformat(),
+            target_interaction_id=reply_to_interaction_id,
+        )
+        self.rows[interaction_id] = row
+        return row
+
+    def get_or_create_system_interaction(
+        self,
+        *,
+        todo_id: str,
+        interaction_id: str,
+        kind: TodoProductInteractionKind,
+        actor_id: str,
+        actor_name: str | None,
+        message: str,
+        product_collet_id: int,
+    ) -> TodoProductInteraction:
+        existing = self.rows.get(interaction_id)
+        if existing is not None:
+            return existing
         row = TodoProductInteraction(
             interaction_id=interaction_id,
             todo_id=todo_id,
@@ -99,7 +129,6 @@ class _Repository:
             product_collet_id=product_collet_id,
             created_at=NOW.isoformat(),
             updated_at=NOW.isoformat(),
-            target_interaction_id=reply_to_interaction_id,
         )
         self.rows[interaction_id] = row
         return row
@@ -121,6 +150,7 @@ class _Repository:
         )
         stop = TodoProductInteraction(
             interaction_id=stop_interaction_id,
+            client_request_id=stop_interaction_id,
             todo_id=todo_id,
             kind=TodoProductInteractionKind.STOP_REQUEST,
             actor_id=actor_id,
@@ -165,6 +195,40 @@ class _Repository:
             None,
         )
 
+    def list_due_interactions(self, *, now: Any, limit: int):
+        return tuple(
+            row
+            for row in self.rows.values()
+            if row.delivery_state.value in {"sending", "delivery_unknown"}
+            and (row.next_retry_at is None or row.next_retry_at <= now.isoformat())
+        )[:limit]
+
+    def begin_delivery_attempt(
+        self,
+        *,
+        interaction_id: str,
+        now: Any,
+        delivery_deadline_at: Any,
+        lease_until: Any,
+    ) -> TodoProductInteraction:
+        return self._update(
+            interaction_id,
+            attempt_count=self._row(interaction_id).attempt_count + 1,
+            delivery_deadline_at=delivery_deadline_at.isoformat(),
+            next_retry_at=lease_until.isoformat(),
+            last_attempt_at=now.isoformat(),
+        )
+
+    def schedule_retry(
+        self, *, interaction_id: str, failure_code: str, next_retry_at: Any
+    ) -> TodoProductInteraction:
+        return self._update(
+            interaction_id,
+            delivery_state=TodoProductInteractionDeliveryState.DELIVERY_UNKNOWN,
+            failure_code=failure_code,
+            next_retry_at=next_retry_at.isoformat(),
+        )
+
     def save_rollout_fence(
         self, *, interaction_id: str, collet_rollout_id: int, expected_revision: int
     ) -> TodoProductInteraction:
@@ -204,7 +268,9 @@ class _Repository:
             failure_code=failure_code,
         )
 
-    def mark_cancelled(self, *, todo_id: str, interaction_id: str) -> TodoProductInteraction:
+    def mark_cancelled(
+        self, *, todo_id: str, interaction_id: str
+    ) -> TodoProductInteraction:
         return self._update(
             interaction_id,
             delivery_state=TodoProductInteractionDeliveryState.CANCELLED,
@@ -225,17 +291,15 @@ class _RepositoryFailWriteFailure(_Repository):
         raise RuntimeError("database write failed")
 
 
-class _RepositoryUnknownWriteFailure(_Repository):
-    def mark_delivery_unknown(
-        self, *, interaction_id: str, failure_code: str
+class _RepositoryRetryWriteFailure(_Repository):
+    def schedule_retry(
+        self, *, interaction_id: str, failure_code: str, next_retry_at: Any
     ) -> TodoProductInteraction:
         raise RuntimeError("database write failed")
 
 
 class _Todos:
-    def __init__(
-        self, stages: tuple[TodoStageRecord, ...] | None = None
-    ) -> None:
+    def __init__(self, stages: tuple[TodoStageRecord, ...] | None = None) -> None:
         self.todo = _todo()
         self.stages = stages or (_stage(),)
 
@@ -286,23 +350,37 @@ class _ProductProfiles:
         query_failure: Exception | None = None,
         interactive_failure: Exception | None = None,
         rollouts: tuple[ColletRollout, ...] | None = None,
+        rollouts_after_interactive: tuple[ColletRollout, ...] | None = None,
+        multi_rollout_control: dict[str, Any] | None = None,
     ) -> None:
         self.result = result or InteractiveResult(type="RE_DO", message="已重新执行")
         self.query_failure = query_failure
         self.interactive_failure = interactive_failure
         self.rollouts = rollouts
+        self.rollouts_after_interactive = rollouts_after_interactive
+        self.multi_rollout_control = multi_rollout_control
         self.calls: list[dict[str, Any]] = []
 
-    async def query_collet_rollout(
-        self, collet_id: int, all_rollout: bool = True
-    ):
+    async def query_collet_rollout(self, collet_id: int, all_rollout: bool = True):
         self.calls.append({"op": "query", "collet_id": collet_id})
         if self.query_failure is not None:
             raise self.query_failure
-        values = list(self.rollouts or ())
+        delivered = any(call["op"] == "interactive" for call in self.calls)
+        selected = (
+            self.rollouts_after_interactive
+            if delivered and self.rollouts_after_interactive is not None
+            else self.rollouts
+        )
+        values = list(selected or ())
         if not values:
             values = [_rollout()]
-        return RolloutList(values, 7, values[-1].rollout_id, False)
+        return RolloutList(
+            values,
+            7,
+            values[-1].rollout_id,
+            False,
+            multi_rollout_control=self.multi_rollout_control,
+        )
 
     async def query_stage_rollout_details(
         self, stage_rollout_id: int, *, limit: int = 50
@@ -530,7 +608,6 @@ def _service(
     )
 
 
-
 def test_timeline_keeps_completed_stage_artifact_before_the_next_stage() -> None:
     stage_started = datetime(2026, 11, 28, 10, 0, tzinfo=timezone.utc)
     stage_completed = datetime(2026, 11, 28, 11, 0, tzinfo=timezone.utc)
@@ -628,8 +705,7 @@ def test_timeline_keeps_completed_stage_artifact_before_the_next_stage() -> None
     )
 
     assert [
-        (event.event_type.value, event.stage_code)
-        for event in result.timeline.events
+        (event.event_type.value, event.stage_code) for event in result.timeline.events
     ] == [
         ("todo_started", None),
         ("stage_started", "stage_1"),
@@ -637,6 +713,7 @@ def test_timeline_keeps_completed_stage_artifact_before_the_next_stage() -> None
         ("artifact", "stage_1"),
         ("stage_started", "stage_2"),
     ]
+
 
 def test_list_interactions_returns_timeline_without_raw_runtime_session() -> None:
     service, _repository, products, _stages, projection = _service()
@@ -661,14 +738,13 @@ def test_list_interactions_returns_timeline_without_raw_runtime_session() -> Non
         "需求分析.md",
     ]
     assert products.calls == [{"op": "query", "collet_id": 22}]
-    assert projection.calls == [
-        {"todo_id": "todo_1", "stage_rollout_id": 1001}
-    ]
+    assert projection.calls == [{"todo_id": "todo_1", "stage_rollout_id": 1001}]
 
 
 def test_timeline_sessions_group_events_by_product_rollout_versions() -> None:
     interaction = TodoProductInteraction(
         interaction_id="tpi_10",
+        client_request_id="tpi_10",
         todo_id="todo_1",
         kind=TodoProductInteractionKind.HUMAN_MESSAGE,
         actor_id="human_1",
@@ -720,6 +796,7 @@ def test_timeline_sessions_group_events_by_product_rollout_versions() -> None:
 def test_replies_stay_in_root_session_and_outer_message_starts_new_session() -> None:
     first = TodoProductInteraction(
         interaction_id="tpi_10",
+        client_request_id="tpi_10",
         todo_id="todo_1",
         kind=TodoProductInteractionKind.HUMAN_MESSAGE,
         actor_id="human_1",
@@ -735,6 +812,7 @@ def test_replies_stay_in_root_session_and_outer_message_starts_new_session() -> 
     )
     second = TodoProductInteraction(
         interaction_id="tpi_11",
+        client_request_id="tpi_11",
         todo_id="todo_1",
         kind=TodoProductInteractionKind.HUMAN_MESSAGE,
         actor_id="human_1",
@@ -751,6 +829,7 @@ def test_replies_stay_in_root_session_and_outer_message_starts_new_session() -> 
     )
     third = TodoProductInteraction(
         interaction_id="tpi_12",
+        client_request_id="tpi_12",
         todo_id="todo_1",
         kind=TodoProductInteractionKind.HUMAN_MESSAGE,
         actor_id="human_1",
@@ -767,6 +846,7 @@ def test_replies_stay_in_root_session_and_outer_message_starts_new_session() -> 
     )
     outer = TodoProductInteraction(
         interaction_id="tpi_20",
+        client_request_id="tpi_20",
         todo_id="todo_1",
         kind=TodoProductInteractionKind.HUMAN_MESSAGE,
         actor_id="human_1",
@@ -855,24 +935,34 @@ def test_list_timeline_keeps_local_history_when_runtime_is_unavailable() -> None
     ]
 
 
-
 def test_send_uses_local_request_id_and_current_rollout_metadata() -> None:
     service, repository, products, _stages, _projection = _service()
 
-    result = asyncio.run(
+    created = asyncio.run(
         service.send_interaction(
-            todo_id="todo_1", actor_id="human_1", message="请重新执行"
+            todo_id="todo_1",
+            actor_id="human_1",
+            actor_name="Human One",
+            client_request_id="client-request-send",
+            message="请重新执行",
         )
     )
+    summary = asyncio.run(
+        service.recover_due_interactions(now=NOW, batch_size=10)
+    )
+    result = repository.rows[created.interaction_id]
 
+    assert created.delivery_state is TodoProductInteractionDeliveryState.SENDING
+    assert summary["succeeded"] == 1
     assert result.delivery_state is TodoProductInteractionDeliveryState.SUCCEEDED
     assert result.response is not None
     assert result.response.type == "RE_DO"
     assert products.calls[-1]["collet_rollout_id"] == 501
-    assert products.calls[-1]["interactive_uuid"] == result.interaction_id
+    assert products.calls[-1]["interactive_uuid"] == created.interaction_id
     assert products.calls[-1]["interactive_context"] == "请重新执行"
-    assert repository.rows[result.interaction_id].expected_revision == 7
-    assert repository.rows[result.interaction_id].request_message == "请重新执行"
+    assert result.expected_revision == 7
+    assert result.request_message == "请重新执行"
+    assert result.actor_name == "Human One"
 
 
 def test_version_conflict_is_failed_not_replayed() -> None:
@@ -882,32 +972,79 @@ def test_version_conflict_is_failed_not_replayed() -> None:
         )
     )
 
-    result = asyncio.run(
+    created = asyncio.run(
         service.send_interaction(
-            todo_id="todo_1", actor_id="human_1", message="请重新执行"
+            todo_id="todo_1",
+            actor_id="human_1",
+            actor_name="Human One",
+            client_request_id="client-request-conflict",
+            message="请重新执行",
         )
     )
+    asyncio.run(service.recover_due_interactions(now=NOW, batch_size=10))
 
+    result = repository.rows[created.interaction_id]
     assert result.delivery_state is TodoProductInteractionDeliveryState.FAILED
     assert result.failure_code == "stale_rollout_revision"
     assert len(_products.calls) == 2
 
 
 def test_timeout_becomes_delivery_unknown() -> None:
-    service, _repository, _products, _stages, _projection = _service(
-        product=_ProductProfiles(
-            interactive_failure=TimeoutError("timeout")
-        )
+    service, repository, _products, _stages, _projection = _service(
+        product=_ProductProfiles(interactive_failure=TimeoutError("timeout"))
     )
 
-    result = asyncio.run(
+    created = asyncio.run(
         service.send_interaction(
-            todo_id="todo_1", actor_id="human_1", message="请重新执行"
+            todo_id="todo_1",
+            actor_id="human_1",
+            actor_name="Human One",
+            client_request_id="client-request-timeout",
+            message="请重新执行",
         )
     )
+    asyncio.run(service.recover_due_interactions(now=NOW, batch_size=10))
 
+    result = repository.rows[created.interaction_id]
     assert result.delivery_state is TodoProductInteractionDeliveryState.DELIVERY_UNKNOWN
     assert result.failure_code == "interaction_delivery_unknown"
+
+
+def test_recover_due_interactions_retries_the_ambiguous_delivery() -> None:
+    service, repository, _products, _stages, _projection = _service()
+    repository.create_interaction_single_flight(
+        todo_id="todo_1",
+        interaction_id="tpi_retry_1",
+        client_request_id="tpi_retry_1",
+        kind=TodoProductInteractionKind.HUMAN_MESSAGE,
+        actor_id="human_1",
+        actor_name=None,
+        message="请重新执行",
+        product_collet_id=22,
+    )
+    repository._update(
+        "tpi_retry_1",
+        delivery_state=TodoProductInteractionDeliveryState.DELIVERY_UNKNOWN,
+        failure_code="interaction_delivery_unknown",
+    )
+
+    summary = asyncio.run(
+        service.recover_due_interactions(
+            now=NOW + timedelta(seconds=30),
+            batch_size=10,
+        )
+    )
+
+    assert summary == {
+        "due": 1,
+        "succeeded": 1,
+        "retry_scheduled": 0,
+        "failed": 0,
+        "failed_interactions": (),
+    }
+    assert repository.rows["tpi_retry_1"].delivery_state is (
+        TodoProductInteractionDeliveryState.SUCCEEDED
+    )
 
 
 def test_cancel_only_project_cancelled_after_protocol_shutdown() -> None:
@@ -918,6 +1055,7 @@ def test_cancel_only_project_cancelled_after_protocol_shutdown() -> None:
     repository.create_interaction_single_flight(
         todo_id="todo_1",
         interaction_id="int_1",
+        client_request_id="int_1",
         kind=TodoProductInteractionKind.HUMAN_MESSAGE,
         actor_id="human_1",
         actor_name=None,
@@ -927,12 +1065,19 @@ def test_cancel_only_project_cancelled_after_protocol_shutdown() -> None:
 
     stop = asyncio.run(
         service.cancel_interaction(
-            todo_id="todo_1", actor_id="human_1", interaction_id="int_1"
+            todo_id="todo_1",
+            actor_id="human_1",
+            actor_name="Human One",
+            interaction_id="int_1",
         )
     )
+    asyncio.run(service.recover_due_interactions(now=NOW, batch_size=10))
 
     assert stop.interaction_id == "int_1:shutdown:v1"
-    assert stop.delivery_state is TodoProductInteractionDeliveryState.SUCCEEDED
+    assert stop.delivery_state is TodoProductInteractionDeliveryState.SENDING
+    assert repository.rows[stop.interaction_id].delivery_state is (
+        TodoProductInteractionDeliveryState.SUCCEEDED
+    )
     assert repository.rows["int_1"].delivery_state is (
         TodoProductInteractionDeliveryState.CANCELLED
     )
@@ -941,41 +1086,134 @@ def test_cancel_only_project_cancelled_after_protocol_shutdown() -> None:
 
 def test_local_rollout_fence_write_failure_is_not_hidden_as_runtime_failure() -> None:
     repository = _RepositorySaveFailure({})
-    service, _repository, _products, _stages, _projection = _service(repository=repository)
+    service, _repository, _products, _stages, _projection = _service(
+        repository=repository
+    )
+    asyncio.run(
+        service.send_interaction(
+            todo_id="todo_1",
+            actor_id="human_1",
+            actor_name="Human One",
+            client_request_id="client-request-fence-failure",
+            message="请重新执行",
+        )
+    )
 
     with pytest.raises(RuntimeError, match="database write failed"):
-        asyncio.run(
-            service.send_interaction(
-                todo_id="todo_1", actor_id="human_1", message="请重新执行"
-            )
-        )
+        asyncio.run(service.recover_due_interactions(now=NOW, batch_size=10))
 
 
-def test_failed_state_write_failure_is_reported() -> None:
+def test_retry_state_write_failure_is_reported_for_runtime_unavailable() -> None:
     service, repository, _products, _stages, _projection = _service(
         product=_ProductProfiles(query_failure=RuntimeError("runtime unavailable")),
-        repository=_RepositoryFailWriteFailure({}),
+        repository=_RepositoryRetryWriteFailure({}),
+    )
+    asyncio.run(
+        service.send_interaction(
+            todo_id="todo_1",
+            actor_id="human_1",
+            actor_name="Human One",
+            client_request_id="client-request-query-failure",
+            message="请重新执行",
+        )
     )
 
     with pytest.raises(RuntimeError, match="database write failed"):
-        asyncio.run(
-            service.send_interaction(
-                todo_id="todo_1", actor_id="human_1", message="请重新执行"
-            )
-        )
+        asyncio.run(service.recover_due_interactions(now=NOW, batch_size=10))
     assert repository is not None
 
 
-def test_unknown_state_write_failure_is_reported() -> None:
+def test_retry_state_write_failure_is_reported() -> None:
     service, repository, _products, _stages, _projection = _service(
         product=_ProductProfiles(interactive_failure=TimeoutError("timeout")),
-        repository=_RepositoryUnknownWriteFailure({}),
+        repository=_RepositoryRetryWriteFailure({}),
+    )
+    asyncio.run(
+        service.send_interaction(
+            todo_id="todo_1",
+            actor_id="human_1",
+            actor_name="Human One",
+            client_request_id="client-request-timeout-failure",
+            message="请重新执行",
+        )
     )
 
     with pytest.raises(RuntimeError, match="database write failed"):
-        asyncio.run(
-            service.send_interaction(
-                todo_id="todo_1", actor_id="human_1", message="请重新执行"
-            )
-        )
+        asyncio.run(service.recover_due_interactions(now=NOW, batch_size=10))
     assert repository is not None
+
+
+def test_gate_failure_creates_assistant_interaction_and_new_rollout() -> None:
+    original = _rollout(501)
+    source = replace(
+        original,
+        stages=[replace(original.stages[0], status=StatusEnum.ACCEPTANCE_FAILED)],
+        status=StatusEnum.ACCEPTANCE_FAILED,
+    )
+    target = _rollout(502)
+    products = _ProductProfiles(
+        rollouts=(source,),
+        rollouts_after_interactive=(source, target),
+        result=InteractiveResult(type="OPTIMIZE", message="修复缺陷并重新执行"),
+    )
+    service, repository, _products, _stages, _projection = _service(product=products)
+
+    handled = asyncio.run(
+        service.handle_gate_failure(
+            todo_id="todo_1",
+            actor_id="owner_1",
+            stage_rollout_id=1001,
+            feedback="stage_1门禁未通过：测试失败",
+        )
+    )
+
+    assert handled is True
+    interaction = repository.rows["gate_failure:todo_1:1001"]
+    assert interaction.actor_id == "todo_assistant"
+    assert interaction.actor_name == "待办助手"
+    assert interaction.delivery_state is TodoProductInteractionDeliveryState.SUCCEEDED
+    assert [call["op"] for call in products.calls] == [
+        "query",
+        "interactive",
+        "query",
+    ]
+
+    handled_again = asyncio.run(
+        service.handle_gate_failure(
+            todo_id="todo_1",
+            actor_id="owner_1",
+            stage_rollout_id=1001,
+            feedback="stage_1门禁未通过：测试失败",
+        )
+    )
+    assert handled_again is True
+    assert [call["op"] for call in products.calls].count("interactive") == 1
+
+
+def test_gate_failure_requires_replan_and_new_rollout() -> None:
+    original = _rollout(501)
+    source = replace(
+        original,
+        stages=[replace(original.stages[0], status=StatusEnum.ACCEPTANCE_FAILED)],
+        status=StatusEnum.ACCEPTANCE_FAILED,
+    )
+    service, repository, _products, _stages, _projection = _service(
+        product=_ProductProfiles(
+            rollouts=(source,),
+            result=InteractiveResult(type="DO_NOTHING", message="保持原方案"),
+        )
+    )
+
+    handled = asyncio.run(
+        service.handle_gate_failure(
+            todo_id="todo_1",
+            actor_id="owner_1",
+            stage_rollout_id=1001,
+            feedback="stage_1门禁未通过：测试失败",
+        )
+    )
+
+    assert handled is False
+    assert repository.rows["gate_failure:todo_1:1001"].failure_code == (
+        "gate_failure_not_replanned"
+    )

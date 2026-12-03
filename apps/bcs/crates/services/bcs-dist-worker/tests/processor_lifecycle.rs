@@ -218,7 +218,9 @@ async fn task_timeout_and_step_limit_finalize_without_isolation_and_allow_next_t
         let mut s = session();
         s.limits.max_task_steps = if timeout { 100 } else { 1 };
         let first = f.admit_for(s.clone(), "first").await;
-        let second = f.admit_for(s, "second").await;
+        // Deadlines are frozen at admission; at t=61s only the first is due.
+        f.clock.0.store(2_000, Ordering::SeqCst);
+        let second = f.admit_for_at(s, "second", TimestampMillis(2_000)).await;
         f.warm().await;
         until_status(&f, &f.processor, &first, TaskStatus::Working).await;
         drive(&f, &f.processor, 20).await;

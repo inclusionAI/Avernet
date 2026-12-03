@@ -3562,6 +3562,7 @@ class TestUpdateBotConfigUpdate:
             bot_config.callback_timeout_seconds = None
             bot_config.auto_approve_publish = False
             bot_config.publish_max_retry_times = None
+            bot_config.publish_stage = None
 
             result = await service.update_bot(
                 tenant="test_tenant",
@@ -3609,6 +3610,7 @@ class TestUpdateBotConfigUpdate:
                 bot_config.callback_timeout_seconds = None
                 bot_config.auto_approve_publish = False
                 bot_config.publish_max_retry_times = None
+                bot_config.publish_stage = None
 
                 await service.update_bot(
                     tenant="test_tenant",
@@ -3896,6 +3898,7 @@ class TestUpdateBotConfigUpdate:
             bot_config.callback_timeout_seconds = None
             bot_config.auto_approve_publish = False
             bot_config.publish_max_retry_times = None
+            bot_config.publish_stage = None
 
             result = await service.update_bot(
                 tenant="test_tenant",
@@ -4071,6 +4074,7 @@ class TestUpdateBotConfigUpdate:
             bot_config.callback_timeout_seconds = None
             bot_config.auto_approve_publish = False
             bot_config.publish_max_retry_times = None
+            bot_config.publish_stage = None
 
             result = await service.update_bot(
                 tenant="test_tenant",
@@ -4151,6 +4155,7 @@ class TestUpdateBotConfigUpdate:
             bot_config.callback_timeout_seconds = None
             bot_config.auto_approve_publish = False
             bot_config.publish_max_retry_times = None
+            bot_config.publish_stage = None
 
             result = await service.update_bot(
                 tenant="test_tenant",
@@ -4602,6 +4607,7 @@ class TestUpdateBotConfigMerges:
             bot_config.callback_timeout_seconds = None
             bot_config.auto_approve_publish = False
             bot_config.publish_max_retry_times = None
+            bot_config.publish_stage = None
 
             result = await service.update_bot(
                 tenant="test_tenant",
@@ -4678,6 +4684,7 @@ class TestUpdateBotConfigMerges:
             bot_config.callback_timeout_seconds = None
             bot_config.auto_approve_publish = False
             bot_config.publish_max_retry_times = None
+            bot_config.publish_stage = None
 
             result = await service.update_bot(
                 tenant="test_tenant",
@@ -4754,6 +4761,7 @@ class TestUpdateBotConfigMerges:
             bot_config.callback_timeout_seconds = None
             bot_config.auto_approve_publish = False
             bot_config.publish_max_retry_times = None
+            bot_config.publish_stage = None
 
             result = await service.update_bot(
                 tenant="test_tenant",
@@ -4764,6 +4772,84 @@ class TestUpdateBotConfigMerges:
             )
 
             assert result.publish_id == 890
+
+    @pytest.mark.asyncio
+    async def test_update_bot_merges_publish_stage(self):
+        """update_bot forwards incoming publish_stage into the UPDATE publish."""
+        mock_record = MagicMock()
+        mock_record.id = 1
+        mock_record.bot_uuid = "BOT-001"
+        mock_record.status = "ACTIVE"
+        mock_record.extra_config = {}
+        mock_record.name = "Test Bot"
+
+        mock_publish = MagicMock()
+        mock_publish.id = 892
+
+        mock_updated_bot = MagicMock()
+        mock_updated_bot.model_dump.return_value = {
+            "id": 1,
+            "bot_uuid": "BOT-001",
+            "tenant": "test_tenant",
+            "env": "dev",
+            "domain": "default",
+            "is_deleted": 0,
+            "creator": "user1",
+            "modifier": "user1",
+            "status": "ACTIVE",
+            "name": "Test Bot",
+            "description": None,
+            "template_uuid": None,
+            "replica_desired": 1,
+            "replica_minimum": 1,
+            "replica_maximum": 10,
+            "auto_scaling_enabled": 0,
+            "sla_grade": "standard",
+            "gmt_create": "2024-01-01T00:00:00",
+            "gmt_modified": "2024-01-01T00:00:00",
+            "config": None,
+        }
+
+        mock_bot_repo = MagicMock()
+        mock_device_repo = MagicMock()
+        mock_device_repo.list_by_bot_id.return_value = [MagicMock()]
+        mock_publish_service = MagicMock()
+        mock_publish_service.create_publish = AsyncMock(return_value=mock_publish)
+        mock_bot_service = MagicMock()
+        mock_bot_service.get_bot = AsyncMock(return_value=mock_updated_bot)
+        service = _make_service(
+            bot_repo=mock_bot_repo,
+            device_repo=mock_device_repo,
+            publish_service=mock_publish_service,
+            bot_service=mock_bot_service,
+        )
+
+        with patch.object(
+            service,
+            "_get_operational_bot_record_by_uuid_for_update",
+            return_value=mock_record,
+        ):
+            bot_config = MagicMock(spec=BotConfig)
+            bot_config.share_policy = None
+            bot_config.deploy_config = None
+            bot_config.entity_id = ""
+            bot_config.entity_type = ""
+            bot_config.sla_grade = ""
+            bot_config.callback_timeout_seconds = None
+            bot_config.auto_approve_publish = False
+            bot_config.publish_max_retry_times = None
+            bot_config.publish_stage = "online"
+
+            await service.update_bot(
+                tenant="test_tenant",
+                bot_uuid="BOT-001",
+                operator="user1",
+                bot_config=bot_config,
+                request_id="test-request-id-12345678901234567890",
+            )
+
+            publish_config = mock_publish_service.create_publish.call_args.kwargs["config"]
+            assert publish_config.publish_stage == "online"
 
     @pytest.mark.asyncio
     async def test_update_bot_merges_callback_timeout_seconds(self):
@@ -4830,6 +4916,7 @@ class TestUpdateBotConfigMerges:
             bot_config.callback_timeout_seconds = 600
             bot_config.auto_approve_publish = False
             bot_config.publish_max_retry_times = None
+            bot_config.publish_stage = None
 
             result = await service.update_bot(
                 tenant="test_tenant",
@@ -4906,6 +4993,7 @@ class TestUpdateBotConfigMerges:
             bot_config.callback_timeout_seconds = None
             bot_config.auto_approve_publish = False
             bot_config.publish_max_retry_times = None
+            bot_config.publish_stage = None
 
             result = await service.update_bot(
                 tenant="test_tenant",
@@ -5249,6 +5337,7 @@ class TestAutoApprovePublish:
             bot_config.callback_timeout_seconds = None
             bot_config.auto_approve_publish = True
             bot_config.publish_max_retry_times = None
+            bot_config.publish_stage = None
 
             result = await service.update_bot(
                 tenant="test_tenant",
@@ -5334,6 +5423,7 @@ class TestAutoApprovePublish:
             bot_config.callback_timeout_seconds = None
             bot_config.auto_approve_publish = False
             bot_config.publish_max_retry_times = None
+            bot_config.publish_stage = None
 
             result = await service.update_bot(
                 tenant="test_tenant",
@@ -5418,6 +5508,7 @@ class TestAutoApprovePublish:
             bot_config.callback_timeout_seconds = None
             bot_config.auto_approve_publish = True
             bot_config.publish_max_retry_times = None
+            bot_config.publish_stage = None
 
             await service.update_bot(
                 tenant="test_tenant",

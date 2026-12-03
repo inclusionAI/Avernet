@@ -1,5 +1,4 @@
 """Per-route authorization inventory; vocabulary lives in models_authorization."""
-
 from agentclaw.community.core.bot_collaborator.models import PermissionLevel
 from .authorization_rules_bot_mcp import BOT_MCP_AUTHORIZATION
 from .authorization_rules_catalog import CATALOG_AUTHORIZATION
@@ -322,6 +321,7 @@ AUTHORIZATION: dict[tuple[str, str], Authorization] = {
     ("POST", "/openapi/v1/bots/{bot_id}/lifecycle/restart"): Check(
         PermissionLevel.MEMBER, EDIT_LOCK, explicit=True
     ),
+    ("POST", "/openapi/v1/bots/{bot_id}/lifecycle/reset-to-draft"): Check(PermissionLevel.MEMBER, EDIT_LOCK, explicit=True),
     ("POST", "/openapi/v1/bots/{bot_id}/lifecycle/retry"): Check(
         PermissionLevel.MEMBER, EDIT_LOCK, explicit=True
     ),

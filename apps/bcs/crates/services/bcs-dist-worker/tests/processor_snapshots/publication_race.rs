@@ -79,6 +79,9 @@ struct GatedPublisher {
 }
 #[async_trait]
 impl TaskPublisherPort for GatedPublisher {
+    async fn publish_working_v2(&self, r: PublishCommittedWorkingV2) -> Result<IdempotentWrite, StoreError> {
+        self.inner.publish_working_v2(r).await
+    }
     async fn append(&self, r: AppendCommittedEvents) -> Result<AppendOutcome, StoreError> {
         self.inner.append(r).await
     }

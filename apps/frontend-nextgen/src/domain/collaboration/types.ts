@@ -179,6 +179,7 @@ export interface TaskDeliveryView {
   /** Complete admitted assignment identity; absent for legacy deliveries. */
   intent_id?: string;
   task_ref: string;
+  task_id?: string;
   summary: string;
   manager_id: string;
   worker_id: string;

@@ -13,7 +13,9 @@
 //! - **Intermediate event** (delta, thinking, tool, snapshot): appended with
 //!   `append_stream`, identified by `(did, holder_epoch, seq)` (B7, B9).
 //!   Retrying the same append repeats the same triple, and the Worker drops
-//!   the repeat.
+//!   the repeat. The Inbox producer coalesces only Delta wake hints; this
+//!   path must still await each append in order. Terminal reports use key
+//!   admission, not the Delta timer.
 //! - **seq restarts at 1 per claim**: `Call::new` makes a fresh cursor for
 //!   the new holder epoch. So seq values repeat across generations and only
 //!   `(holder_epoch, seq)` orders events; and when a new holder re-reports
@@ -129,6 +131,10 @@ impl Call {
         let written = held_write!(self, "finish", self.held.finish(outcome, evidence.to_owned()));
         if written == IdempotentWrite::ContentConflict {
             tracing::error!(did = %self.did().0, ?outcome, "the call already ended with another outcome");
+        } else {
+            let spec = self.spec();
+            tracing::info!(did = %spec.did.0, pool = %spec.pool.0, tid = %spec.tid.0, ?outcome, evidence,
+                "Connector dispatch finished");
         }
         self.ended = true;
         self.events = None;
@@ -180,8 +186,17 @@ impl Call {
         let mut backoff = self.backoff();
         loop {
             // Same (did, holder_epoch, seq) on every attempt: the Worker drops repeats.
-            match self.ports.inbox.append_stream(request.clone()).await {
-                Ok(_) => return Ok(()),
+            let is_delta = request.event.kind == AgentEventKind::Delta;
+            let appended = if is_delta && self.reported_delta {
+                self.ports.inbox.append_followup_delta(request.clone()).await
+            } else {
+                self.ports.inbox.append_stream(request.clone()).await
+            };
+            match appended {
+                Ok(_) => {
+                    self.reported_delta |= is_delta;
+                    return Ok(());
+                }
                 Err(error) if crate::call::permanent(&error) => {
                     tracing::error!(did = %self.did().0, ?error, "event append cannot succeed; the call stays held");
                     return Err(Stop::Invalid);

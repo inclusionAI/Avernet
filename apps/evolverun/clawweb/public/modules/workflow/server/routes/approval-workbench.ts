@@ -1,20 +1,51 @@
-import { captureApiError } from "./error-log-format.js";
 import { Router, type Request, type Response, type NextFunction } from 'express'
 import { invalidateResolvedCache } from './internal/approval-cards.js'
 import { parseApprovalCardContent } from '../../shared/approval-display.js'
-import { ApprovalWorkbenchError, activeApprovalRun, normalizeApprovalEmployee, searchApprovalWorkbench, type ApprovalPrincipal, type ApprovalWorkbenchFilters, type ApprovalWorkbenchStore } from '../services/approval-workbench.js'
+import { ApprovalWorkbenchError, activeApprovalRun, normalizeApprovalEmployee, visibleApprovalInputs, searchApprovalWorkbench, type ApprovalPrincipal, type ApprovalWorkbenchFilters, type ApprovalWorkbenchStore } from '../services/approval-workbench.js'
+
+type ApprovalWorkbenchRouterOptions = {
+  publicBaseUrl?: string
+  trustedOrigins?: readonly string[]
+  allowPost?: boolean
+  allowGet?: boolean
+}
+
+function isExactHttpOrigin(value: unknown): value is string {
+  if (typeof value !== 'string' || value.includes('*')) return false
+  try {
+    const url = new URL(value)
+    return (url.protocol === 'http:' || url.protocol === 'https:') && url.origin === value
+  } catch {
+    return false
+  }
+}
+
+function approvalOrigins({ trustedOrigins, publicBaseUrl }: ApprovalWorkbenchRouterOptions): ReadonlySet<string> {
+  const origins = new Set<string>()
+  if (trustedOrigins !== undefined) {
+    if (!Array.isArray(trustedOrigins)) throw new Error('Invalid approval workbench trustedOrigins: expected an array of exact HTTP(S) origins')
+    for (const [index, origin] of trustedOrigins.entries()) {
+      if (!isExactHttpOrigin(origin)) throw new Error(`Invalid approval workbench trustedOrigins[${index}]: expected an exact HTTP(S) origin without wildcards`)
+      origins.add(origin)
+    }
+  } else if (publicBaseUrl) {
+    try {
+      const { origin } = new URL(publicBaseUrl)
+      if (isExactHttpOrigin(origin)) origins.add(origin)
+    } catch { /* fail closed for Origin requests */ }
+  }
+  return origins
+}
 
 /** The composition root must resolve identity and admin role from verified sources. */
-export function createApprovalWorkbenchRouter(store: ApprovalWorkbenchStore, resolvePrincipal: (req: Request) => Promise<ApprovalPrincipal | null>, options: { publicBaseUrl?: string; allowPost?: boolean; allowGet?: boolean } = {}): Router {
+export function createApprovalWorkbenchRouter(store: ApprovalWorkbenchStore, resolvePrincipal: (req: Request) => Promise<ApprovalPrincipal | null>, options: ApprovalWorkbenchRouterOptions = {}): Router {
+  const trustedOrigins = approvalOrigins(options)
   const router = Router()
-  // The host's global CORS policy admits other internal sites. Approval data is
-  // sensitive, so browser reads must not be exposed cross-origin with cookies.
+  // Do not let a broader host CORS policy expose approval data cross-origin.
   const requireSameOriginRead = (req: Request, res: Response, next: NextFunction) => {
     const origin = req.get('origin'), fetchSite = req.get('sec-fetch-site')
-    let expectedOrigin = ''
-    try { if (options.publicBaseUrl) expectedOrigin = new URL(options.publicBaseUrl).origin } catch { /* fail closed for Origin requests */ }
-    if ((origin && (!expectedOrigin || origin !== expectedOrigin)) ||
-        (fetchSite && fetchSite !== 'same-origin' && fetchSite !== 'none')) {
+    if ((origin !== undefined && !trustedOrigins.has(origin)) ||
+        (fetchSite !== undefined && fetchSite !== 'same-origin' && fetchSite !== 'none')) {
       res.status(403).json({message:'审批请求来源不可信'}); return
     }
     next()
@@ -23,7 +54,7 @@ export function createApprovalWorkbenchRouter(store: ApprovalWorkbenchStore, res
     res.setHeader('Cache-Control', 'no-store')
     try {
       const principal = await resolvePrincipal(req)
-      if (!principal) { res.status(401).json({code:'UNAUTHENTICATED',message:'请先登录'}); return }
+      if (!principal || !principal.userId.trim()) { res.status(401).json({code:'UNAUTHENTICATED',message:'请先登录'}); return }
       const input = req.method === 'POST' ? req.body : req.query
       if (!input || typeof input !== 'object' || Array.isArray(input)) throw new ApprovalWorkbenchError('INVALID_ARGUMENT', '无效请求参数')
       const stringParam = (key: string) => {
@@ -53,9 +84,14 @@ export function createApprovalWorkbenchRouter(store: ApprovalWorkbenchStore, res
       if (status && !['pending','handled','approved','rejected'].includes(status)) throw new ApprovalWorkbenchError('INVALID_ARGUMENT','无效审批状态')
       const cardStatus = stringParam('status')
       if (cardStatus && !['pending','approved','rejected'].includes(cardStatus)) throw new ApprovalWorkbenchError('INVALID_ARGUMENT','无效卡片状态')
+      const role = stringParam('role')
+      if (role && role !== 'approver' && role !== 'notifier') throw new ApprovalWorkbenchError('INVALID_ARGUMENT','无效查询角色')
+      // Unlike identifiers, inputKeyword is a literal substring: retain spaces and metacharacters.
+      const inputKeyword = input.inputKeyword
+      if (inputKeyword != null && (typeof inputKeyword !== 'string' || inputKeyword.length > 256)) throw new ApprovalWorkbenchError('INVALID_ARGUMENT','无效输入关键字')
       const scope = stringParam('scope')
       if (scope && scope !== 'all') throw new ApprovalWorkbenchError('INVALID_ARGUMENT','无效查询范围')
-      const filters: ApprovalWorkbenchFilters = { scope:scope as ApprovalWorkbenchFilters['scope'], empId:stringParam('empId'),workflowId:stringParam('workflowId'),flowId:stringParam('flowId'),
+      const filters: ApprovalWorkbenchFilters = { role:role as ApprovalWorkbenchFilters['role'], inputKeyword, scope:scope as ApprovalWorkbenchFilters['scope'], empId:stringParam('empId'),workflowId:stringParam('workflowId'),flowId:stringParam('flowId'),
         personalStatus:status as ApprovalWorkbenchFilters['personalStatus'], status:cardStatus as ApprovalWorkbenchFilters['status'], createdFrom:dateParam('createdFrom'),createdTo:dateParam('createdTo'),limit:numberParam('limit'),cursor:stringParam('cursor'),start:numberParam('start'),end:numberParam('end') }
       const result = await searchApprovalWorkbench(store, principal, filters)
       const base = (options.publicBaseUrl ?? '').replace(/\/+$/, '')
@@ -63,7 +99,7 @@ export function createApprovalWorkbenchRouter(store: ApprovalWorkbenchStore, res
         items:result.items.map(item=>({...item,createdAt:new Date(item.createdAt * 1000).toISOString(),approvalUrl:`${base}/approval/${item.cardId}`})) })
     } catch (error) {
       if (error instanceof ApprovalWorkbenchError) { res.status(error.code === 'FORBIDDEN' ? 403 : 400).json({code:error.code,message:error.message}); return }
-      console.error('[approval-workbench] query failed', captureApiError(res, error))
+      console.error('[approval-workbench] query failed')
       res.status(503).json({code:'UNAVAILABLE',message:'审批查询暂不可用'})
     }
   }
@@ -73,16 +109,20 @@ export function createApprovalWorkbenchRouter(store: ApprovalWorkbenchStore, res
     res.setHeader('Cache-Control', 'no-store')
     try {
       const principal = await resolvePrincipal(req)
-      if (!principal) { res.status(401).json({message:'请先登录'}); return }
+      if (!principal || !principal.userId.trim()) { res.status(401).json({message:'请先登录'}); return }
       const id = Number(req.params.id)
       if (!Number.isSafeInteger(id) || id <= 0) { res.status(400).json({message:'无效审批 ID'}); return }
-      const card = await store.findById?.(id)
+      if (!store.findWorkbenchById) { res.status(503).json({message:'审批详情暂不可用'}); return }
+      const card = await store.findWorkbenchById(id)
       if (!card) { res.status(404).json({message:'审批记录未找到'}); return }
       const ids = (value: string | null) => (value ?? '').split(',').map(v=>v.trim()).filter(Boolean)
+      // Keep CSV name positions aligned with the corresponding identity indices.
+      const names = (value: string | null | undefined) => value?.trim() ? value.split(',').map(v=>v.trim()) : []
       const approverIds = ids(card.approver_ids), approvedBy = ids(card.approved_by), rejectedBy = ids(card.rejected_by)
       const hasActor = (values: string[]) => values.some(v=>normalizeApprovalEmployee(v)===normalizeApprovalEmployee(principal.userId))
-      const isApprover = hasActor(approverIds)
-      if (!isApprover && !principal.isAdmin) { res.status(403).json({message:'无权查看该审批'}); return }
+      const notificationIds = card.notification_ids == null ? null : ids(card.notification_ids)
+      const isApprover = hasActor(approverIds), isNotifier = hasActor(notificationIds ?? [])
+      if (!isApprover && !isNotifier && !principal.isAdmin) { res.status(403).json({message:'无权查看该审批'}); return }
       const runStatus = await store.findRunStatus?.(card.flow_id) ?? null
       const latestCardId = await store.findLatestCardId?.(card.flow_id, card.node_id) ?? null
       const {fields:cardFields, sections, display} = parseApprovalCardContent(card.card_fields_json)
@@ -90,20 +130,26 @@ export function createApprovalWorkbenchRouter(store: ApprovalWorkbenchStore, res
       try { const parsed = card.comment ? JSON.parse(card.comment) : null; note = parsed?.note; detail = parsed?.detail } catch { /* ordinary text comment */ }
       res.json({id:card.id,flowId:card.flow_id,nodeId:card.node_id,workflowId:card.workflow_id,workflowTitle:card.workflow_title,
         approvalType:card.approval_type,message:card.message,cardFields,sections,display,approverIds,
-        approverNames:ids(card.approver_names),approvalPolicy:card.approval_policy,approvedBy,rejectedBy,status:card.status,
+        approverNames:names(card.approver_names),notificationIds,
+        notificationNames:card.notification_names == null ? null : names(card.notification_names),
+        ...visibleApprovalInputs(card, principal),
+        inputSnapshotAt:card.input_snapshot_at == null ? null : Number(card.input_snapshot_at),taskStatus:card.status,
+        approvalPolicy:card.approval_policy,approvedBy,rejectedBy,status:card.status,
         deliveryMode:card.delivery_mode,createdAt:card.created_at,resolvedAt:card.resolved_at,comment:card.comment,note,detail,
         runStatus, canAct:isApprover && latestCardId === id && activeApprovalRun(runStatus) && card.status==='pending' && !hasActor(approvedBy) && !hasActor(rejectedBy)})
-    } catch (error) { console.error("[approval-workbench] request failed:", captureApiError(res, error)); res.status(503).json({message:'审批详情暂不可用'}) }
+    } catch { res.status(503).json({message:'审批详情暂不可用'}) }
   })
-  if (options.allowGet !== false) router.post('/workbench/:id/resolve', async (req, res) => {
+  // Mount before the legacy router: the existing UI session path must use the
+  // trusted browser origins and the same transactional/current-card safeguards.
+  if (options.allowGet !== false) router.post(['/workbench/:id/resolve', '/:id/resolve/session'], async (req, res) => {
     res.setHeader('Cache-Control', 'no-store')
+    const origin = req.get('origin'), fetchSite = req.get('sec-fetch-site')
+    if (origin === undefined || !trustedOrigins.has(origin) || (fetchSite !== undefined && fetchSite !== 'same-origin')) {
+      res.status(403).json({message:'审批请求来源不可信'}); return
+    }
     try {
-      const expectedOrigin = options.publicBaseUrl ? new URL(options.publicBaseUrl).origin : ''
-      if (!expectedOrigin || req.get('origin') !== expectedOrigin || (req.get('sec-fetch-site') && req.get('sec-fetch-site') !== 'same-origin')) {
-        res.status(403).json({message:'审批请求来源不可信'}); return
-      }
       const principal = await resolvePrincipal(req)
-      if (!principal) { res.status(401).json({message:'请先登录'}); return }
+      if (!principal || !principal.userId.trim()) { res.status(401).json({message:'请先登录'}); return }
       const id = Number(req.params.id), { action, comment, detail } = req.body ?? {}
       if (!Number.isSafeInteger(id) || id <= 0 || (action !== 'approve' && action !== 'reject') ||
           (comment != null && (typeof comment !== 'string' || Buffer.byteLength(comment, 'utf8') > 10000)) ||
@@ -118,8 +164,8 @@ export function createApprovalWorkbenchRouter(store: ApprovalWorkbenchStore, res
         res.status(status).json({message:result.error ?? '审批未完成'}); return
       }
       invalidateResolvedCache()
-      res.json({ ...result, action })
-    } catch (error) { console.error("[approval-workbench] request failed:", captureApiError(res, error)); res.status(503).json({message:'审批结果未确认，请刷新后查看'}) }
+      res.json({ ...result, action, comment: comment ?? null })
+    } catch { res.status(503).json({message:'审批结果未确认，请刷新后查看'}) }
   })
   return router
 }

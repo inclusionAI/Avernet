@@ -54,6 +54,12 @@ SHA-256 encoding and defaults to stable node names. Healthy shards do not move
 when membership changes.
 
 The host supervises `run(stop)` and calls `drain(grace)` from its shutdown hook.
+Inbox polls and routine shard scans use the confirmed local lease until its
+conservative expiry; they do not read self-membership on each poll. A lost or
+uncertain renewal disables new work until a renewal succeeds. An explicit
+readiness probe cannot restore this permission. Session commits and effects
+still require their existing owner fences.
+
 `run` owns independent heartbeat and scan futures, so scanning cannot starve
 renewal. It creates no detached tasks. Manual `tick` is also available for tests
 and embedding, but its caller must independently drive `heartbeat` during long
@@ -73,12 +79,19 @@ initial checkpoint construction and uses `WorkerProcessor::run(stop)` for the
 complete execution loop. Worker recovery scans and separately scheduled Dispatch
 supervision share the same scan budget instance.
 
-1. Recovery scans enumerate pending sessions, including future deadlines, acquire
-   the checkpoint, and install the scheduling fence before exposing it through
-   `acquired_sessions`.
+1. One supervised single-key blocking wake read per owned shard provides SID
+   signals. Providers advertising the wake/targeted-read capability use this
+   path; legacy adapters retain the previous polling interface. Bounded recovery
+   pages prefilter checkpoint obligations and unread Inbox entries before
+   acquiring a Session, including missed notifications for resident Sessions.
+   An actionable cold Session acquires the checkpoint and installs the scheduling
+   fence before appearing through `acquired_sessions`.
 2. The processor reconciles/replays the saved outbox. Only then does it call
    `recovery_completed`, which watches from the saved consumed position.
-3. `read_inputs` reads a shard feed; `begin_round` admits a single session round.
+3. A signal queues only its SID. The processor reads that SID from the committed
+   position, coalescing duplicate scheduling hints but not Inbox entries.
+   `begin_round` admits a single Session round. A waiting Slot with future
+   deadlines remains resident without an execution permit or per-SID BLOCK.
 4. The processor checks `may_continue_round` before issuing further writes or
    effects. A confirmed checkpoint and its matching receipt are passed together
    to `checkpoint_confirmed`. Uncertain results remain `round_unknown` until the
@@ -113,12 +126,39 @@ most the configured shard budget and starts at most the configured acquisition
 budget. Member-page cursors advance across ticks, including pages containing
 orphan registrations; a bounded prefix cannot hide every newer member forever.
 Foreign-owner liveness is memoized once per distinct instance per tick.
+Ownership discovery reads at most two selected shard records concurrently in
+[inline windows](src/ownership_scan.rs), then applies results in selection order.
+Claims, liveness checks and handoff writes remain serial and retain their existing
+fencing. Each selected owner lookup still makes one DocumentStore read; the
+per-tick selection budget and priority/persistent-cursor alternation are unchanged.
+Cancellation drops the window's reads, and later scans revisit those shards.
+Per-shard cleanup/liveness failures are reported without discarding sibling
+results; failed foreign liveness is memoized as Unknown, never treated as death.
+This bounds coordination-read overlap to two, not total Worker IO: these reads
+share the provider connection pool but are separate from the injected log/session
+scan permits. No pool or recovery quota is enlarged.
+Debug events from `bcs_dist_worker::runtime` and `bcs_dist_worker::recovery`
+report ownership-scan duration and one summary per recovery pass: elapsed time,
+start/end shard cursor, selected shards (including a deferred selection),
+shared-budget deferral, acquisition budget used, local session/acquisition counts
+and readiness. They add no storage reads and contain no Session payloads.
+A selected shard is not proof that its page was read or a task completed.
 Local session and incoming-handoff capacities reject further admission rather
 than growing without bound. A scan page is retained until its entries have been
 visited; it is not replaced by a mutable offset. The Store may return smaller
 pages using the remaining scan quota. If it defers the page before reading, the
 Worker keeps the cursor and retries on a later tick. Startup validates the configured
 session limit against the store's advertised local capacity (if supplied).
+
+The [recovery prefilter](src/recovery/prefilter.rs) checks at most one physical
+Inbox entry after `consumed`, including from the beginning on a missing checkpoint.
+Quiet historical names neither acquire a Slot nor write a Session. A cold wake
+uses `try_lock`: a busy scan records a bounded retry instead of blocking hot
+turns or authorizing eviction. Pages advance even at capacity. Future cold
+deadlines share one [timer loop](src/recovery/timers.rs); it only signals the SID
+for rechecking. Timer/retry overflow falls back to the existing paginated index.
+A legacy outbox without a matching settlement witness may need one conservative
+replay before the Session can be classified as quiet.
 
 Recovery prepares a frozen initial checkpoint before issuing an acquisition.
 Definite preparation/first-attempt failures enter bounded backoff without becoming
@@ -197,3 +237,17 @@ Runtime snapshots expose active work and pending effects. Structured tracing
 records membership, claim, handoff, deferred acquisition and unfinished-drain
 transitions with instance/shard/request identities and machine-safe error codes.
 No exporter-specific metric registry is introduced here.
+
+The [discovery latency tests](tests/discovery_scan_latency.rs) cover owner-read
+concurrency, timeout isolation, cancellation and bounded cursor rotation. Its
+ignored diagnostic uses 1024 shards with 342 owned locally and independently
+injected owner/pending-page latency; it measures scheduling, not native-provider
+capacity. The [processor latency diagnostic](tests/processor_latency.rs) delays
+coordination DocumentStore operations after acquisition warmup to isolate
+finalization/retry cost. Run either diagnostic explicitly with
+`cargo test -p bcs-dist-worker --test discovery_scan_latency --test processor_latency -- --ignored --nocapture`
+from the BCS workspace. Neither replaces deployed full-chain acceptance.
+
+The Dispatch Supervisor accepts up to 8192 execution shards per Worker. This
+configuration bound does not change scan, claim, active-session or IO budgets,
+and does not imply a proven throughput or lease-stability bound at that size.

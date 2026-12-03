@@ -645,7 +645,7 @@ class TestCreateBot:
 
     def test_overlong_bot_name_returns_400(self, client):
         tc, svc, passport = client
-        resp = tc.post("/api/bots", json={"bot_name": "a" * 33})
+        resp = tc.post("/api/bots", json={"bot_name": "a" * 129})
         data = resp.json()
         assert data["success"] is False
         assert data["error_code"] == 400
@@ -739,14 +739,14 @@ class TestCreateBot:
         passport_kwargs = passport.apply_first_agent_passport.call_args.kwargs
         assert passport_kwargs.get("bot_name") == "Bot 1"
 
-    def test_bot_name_at_32_char_boundary_passes(self, client):
-        """D: 32 字符为允许的最长长度，不应被 400 拦截。"""
+    def test_bot_name_at_128_char_boundary_passes(self, client):
+        """D: 128 字符为允许的最长长度，不应被 400 拦截。"""
         tc, svc, passport = client
         passport.apply_first_agent_passport.return_value = {
             "token": "tok123",
             "agent_code": "agent-test",
         }
-        name = "a" * 32
+        name = "a" * 128
         resp = tc.post("/api/bots", json={"bot_name": name})
         data = resp.json()
         assert data["success"] is True

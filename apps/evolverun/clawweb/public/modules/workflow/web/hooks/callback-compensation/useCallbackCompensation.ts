@@ -6,10 +6,11 @@ import {
 } from '../../models/callbackCompensation';
 import {
   callbackCompensationErrorMessage,
-  callbackCompensationErrorStatus,
+  callbackCompensationAuthorizationDenied,
 } from '../../models/callbackCompensationErrors';
 import type {
   CallbackCompensationCapabilities,
+  CallbackCompensationExecutionMode,
   CallbackCompensationPreview,
   CallbackCompensationRange,
 } from '../../models/callbackCompensationTypes';
@@ -17,7 +18,6 @@ import type { CallbackCompensationContext } from '../../models/callbackCompensat
 import { callbackCompensationService as service } from '../../api/callback-compensation';
 import { useEffect, useRef, useState } from 'react';
 import { useCallbackCompensationBatch } from './useCallbackCompensationBatch';
-import { useCallbackCompensationPending } from './useCallbackCompensationPending';
 
 export function useCallbackCompensation(
   context: CallbackCompensationContext,
@@ -33,23 +33,19 @@ export function useCallbackCompensation(
   const [preview, setPreview] = useState<CallbackCompensationPreview | null>(null);
   const [previewRange, setPreviewRange] = useState<CallbackCompensationRange | null>(null);
   const [selected, setSelected] = useState<string[]>([]);
+  const [executionMode, setExecutionModeValue] = useState<CallbackCompensationExecutionMode>('page');
   const [confirming, setConfirming] = useState(false);
   const [reason, setReason] = useState(''),
     [acknowledged, setAcknowledged] = useState(false);
   const [receiptAcknowledged, setReceiptAcknowledged] = useState(false);
-  const { pending, pendingRef, freezePending, resolvePending } =
-    useCallbackCompensationPending(context, capabilities.environment);
-  const [busy, setBusy] = useState<'preview' | 'create' | null>(null),
+  const [busy, setBusy] = useState<'preview' | null>(null),
     busyRef = useRef(false);
   const [error, setError] = useState('');
   const [now, setNow] = useState(Date.now);
   const alive = useRef(true),
     controller = useRef<AbortController | null>(null);
-  const batch = useCallbackCompensationBatch(
-    { ...scope, scopeKey: context.scopeKey, userId: context.userId },
-    open,
-    onDenied,
-  );
+  const executionReady = callbackCompensationExecutionReady(capabilities);
+  const batch = useCallbackCompensationBatch(scope, executionReady, onDenied);
   useEffect(() => {
     alive.current = true;
     return () => {
@@ -67,7 +63,6 @@ export function useCallbackCompensation(
     const timer = window.setTimeout(() => setNow(Date.now()), Math.min(remaining + 1, 2147483647));
     return () => window.clearTimeout(timer);
   }, [preview, now]);
-  const executionReady = callbackCompensationExecutionReady(capabilities);
   const expired = !!preview && Date.parse(preview.expiresAt) <= now;
   const canExecute = callbackCompensationCanExecute({
     capabilities,
@@ -75,7 +70,7 @@ export function useCallbackCompensation(
     itemIds: selected,
     reason,
     acknowledged: acknowledged && receiptAcknowledged,
-    now,
+    now, executionMode,
   });
   const clearPreview = () => {
     setPreview(null);
@@ -88,16 +83,12 @@ export function useCallbackCompensation(
     setError('');
   };
   const startNew = () => {
-    // An ambiguous create can only be resolved with its frozen request, never a new preview/key.
-    if (busyRef.current || pendingRef.current || !batch.resetResolved()) return;
+    if (busyRef.current || !batch.resetResolved()) return;
     clearPreview();
-    setRange(callbackCompensationDefaultRange());
-    setConfigId(capabilities.configs[0]?.configId ?? '');
-    setRunIds('');
-    setMode('time');
+    // Keep the entered range/config; each new preview applies its own ID/time log policy.
     setNow(Date.now());
   };
-  const editable = () => !busyRef.current && !pendingRef.current && !batch.batchId;
+  const editable = () => !busyRef.current && !batch.batch;
   const updateRange = (
     patch: Partial<typeof range> & { configId?: string; runIds?: string; mode?: 'time' | 'ids' },
   ) => {
@@ -109,18 +100,30 @@ export function useCallbackCompensation(
     if (patch.runIds !== undefined) setRunIds(patch.runIds);
     if (patch.mode !== undefined) setMode(patch.mode);
   };
-  const generatePreview = async () => {
-    if (!editable() || !capabilities.configs.some((config) => config.configId === configId)) return;
+  const generatePreview = async (nextPage = false) => {
+    if (capabilities.canPreview !== true || !editable() || !capabilities.configs.some((config) => config.configId === configId)) return;
     let input: CallbackCompensationRange;
     try {
-      input = callbackCompensationRange(configId, range.from, range.to, runIds, mode);
+      if (nextPage) {
+        if (!preview?.nextCursor || !previewRange) return;
+        input = { ...previewRange, cursor: preview.nextCursor };
+      } else {
+        input = callbackCompensationRange(configId, range.from, range.to, runIds, mode);
+        if (mode === 'time') input = { ...input, limit: 20 };
+      }
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : '请检查范围');
       return;
     }
     busyRef.current = true;
     setBusy('preview');
-    clearPreview();
+    // Keep the current page visible while loading; a failed read can be explicitly retried.
+    setSelected([]);
+    setConfirming(false);
+    setReason('');
+    setAcknowledged(false);
+    setReceiptAcknowledged(false);
+    setError('');
     const request = new AbortController();
     controller.current = request;
     try {
@@ -128,11 +131,12 @@ export function useCallbackCompensation(
       if (!alive.current || request.signal.aborted) return;
       setPreview(value);
       setPreviewRange(input);
+      if (executionMode === 'range') setSelected(value.items.filter(item => item.status === 'eligible').map(item => item.itemId));
       setNow(Date.now());
     } catch (failure) {
       if (!alive.current || request.signal.aborted) return;
-      if ([401, 403].includes(Number(callbackCompensationErrorStatus(failure)))) onDenied();
-      else setError(callbackCompensationErrorMessage(failure, '预览暂时不可用，请稍后重试；不会使用模拟数据。'));
+      if (callbackCompensationAuthorizationDenied(failure)) onDenied();
+      else setError(callbackCompensationErrorMessage(failure, '预览暂时不可用，请稍后重试。'));
     } finally {
       if (alive.current && !request.signal.aborted) {
         busyRef.current = false;
@@ -140,59 +144,16 @@ export function useCallbackCompensation(
       }
     }
   };
-  const execute = async () => {
-    if (busyRef.current || batch.batchId || !executionReady) return;
-    let input = pendingRef.current;
-    if (!input) {
-      if (
-        !confirming ||
-        !callbackCompensationCanExecute({
-          capabilities,
-          preview,
-          itemIds: selected,
-          reason,
-          acknowledged: acknowledged && receiptAcknowledged,
-          now: Date.now(),
-        })
-      )
-        return;
-      try {
-        input = freezePending({
-          previewId: preview!.previewId,
-          itemIds: selected,
-          reason: reason.trim(),
-        });
-      } catch {
-        setError('当前浏览器无法生成安全请求标识，未发起补偿。');
-        return;
-      }
-    }
-    busyRef.current = true;
-    setBusy('create');
-    setError('');
-    const request = new AbortController();
-    controller.current = request;
-    try {
-      const value = await service.create(scope, input, request.signal);
-      if (!alive.current || request.signal.aborted) return;
-      batch.accept(value);
-      resolvePending();
-    } catch (failure) {
-      if (!alive.current || request.signal.aborted) return;
-      if ([401, 403].includes(Number(callbackCompensationErrorStatus(failure)))) onDenied();
-      else
-        setError(
-          `创建结果尚未确认。${callbackCompensationErrorMessage(
-            failure,
-            '只能使用同一请求重试，不会重新获得投递资格或新建请求标识。',
-          )}`,
-        );
-    } finally {
-      if (alive.current && !request.signal.aborted) {
-        busyRef.current = false;
-        setBusy(null);
-      }
-    }
+  const execute = () => {
+    if (busyRef.current || batch.batch || !confirming || !preview || !previewRange ||
+      !callbackCompensationCanExecute({
+        capabilities, preview, itemIds: selected, reason,
+        acknowledged: acknowledged && receiptAcknowledged, now: Date.now(), executionMode,
+      })) return;
+    // The batch hook locks synchronously before the first await; rapid clicks cannot double-send.
+    // Preview fingerprints bind this policy. Never infer it from editable mode or batching scope.
+    void batch.execute(preview, [...selected], reason.trim() || undefined,
+      executionMode === 'range' ? previewRange : undefined, !!previewRange.flowIds?.length);
   };
   return {
     open,
@@ -205,6 +166,15 @@ export function useCallbackCompensation(
     preview,
     previewRange,
     selected,
+    executionMode,
+    setExecutionMode: (value: CallbackCompensationExecutionMode) => {
+      if (!editable()) return;
+      setExecutionModeValue(value);
+      setConfirming(false);
+      setAcknowledged(false);
+      setReceiptAcknowledged(false);
+      if (value === 'range' && preview) setSelected(preview.items.filter(item => item.status === 'eligible').map(item => item.itemId));
+    },
     confirming,
     reason,
     acknowledged,
@@ -212,20 +182,22 @@ export function useCallbackCompensation(
     setAcknowledged,
     receiptAcknowledged,
     setReceiptAcknowledged,
-    pending,
     busy,
     error,
     batch,
     expired,
     executionReady,
-    canExecute: canExecute && !busy && !batch.batchId,
-    canStartNew: batch.canStartNew && !busy && !pending,
+    canPreview: capabilities.canPreview,
+    canExecute: canExecute && !busy && !batch.batch,
+    canStartNew: batch.canStartNew && !busy,
     startNew,
     generatePreview: () => void generatePreview(),
+    nextPreview: () => void generatePreview(true),
     execute: () => void execute(),
     select: (id: string, checked: boolean) => {
       if (
         !editable() ||
+        executionMode === 'range' ||
         !executionReady ||
         expired ||
         !preview?.items.some((item) => item.itemId === id && item.status === 'eligible')
@@ -234,7 +206,7 @@ export function useCallbackCompensation(
       setSelected((items) => (checked ? [...new Set([...items, id])] : items.filter((item) => item !== id)));
     },
     selectAll: (checked: boolean) => {
-      if (!editable() || !executionReady || expired || !preview) return;
+      if (!editable() || executionMode === 'range' || !executionReady || expired || !preview) return;
       setSelected(checked ? preview.items.filter((item) => item.status === 'eligible').map((item) => item.itemId) : []);
     },
     modifyRange: () => {
@@ -245,7 +217,8 @@ export function useCallbackCompensation(
         editable() &&
         executionReady &&
         !expired &&
-        selected.length &&
+        !!preview &&
+        (selected.length || executionMode === 'range') &&
         selected.every((id) => preview?.items.some((item) => item.itemId === id && item.status === 'eligible'))
       )
         setConfirming(true);

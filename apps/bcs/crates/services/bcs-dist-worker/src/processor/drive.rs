@@ -163,6 +163,10 @@ impl WorkerProcessor {
             // Only this quiescent cut is eligible: unknown commits, committed
             // effects and acknowledgements were handled above. Durable pending
             // work stays due while a hot Session yields capacity to siblings.
+            if self.runtime.inbox.supports_sid_wakes() {
+                slot.commits_since_yield = 0;
+                return Ok(());
+            }
             return self.settle(slot).await;
         }
         if slot.reader_paused && slot.input.is_none() {
@@ -201,6 +205,11 @@ impl WorkerProcessor {
                 self.runtime.round_aborted(&owner)?;
                 slot.round_started = false;
                 result?;
+                if self.runtime.inbox.supports_sid_wakes() && slot.input.is_none()
+                    && !slot.acquired.envelope.checkpoint.deadlines.is_empty() {
+                    slot.waiting = true;
+                    return Ok(());
+                }
                 self.settle(slot).await
             }
         }
@@ -273,7 +282,7 @@ impl WorkerProcessor {
         slot.ack_pending = true;
         Ok(())
     }
-    async fn settle(&self, slot: &mut Slot) -> Result<(), RuntimeError> {
+    pub(super) async fn settle(&self, slot: &mut Slot) -> Result<(), RuntimeError> {
         let owner = &slot.acquired.ownership;
         if slot.settlement.is_none() {
             let observation = self.io(self.runtime.scheduling.observe(owner)).await?;
@@ -312,6 +321,7 @@ impl WorkerProcessor {
         let release = slot.input.is_none()
             && (slot.commits_since_yield >= self.config.max_commits_per_turn
                 || request.next_check.is_none_or(|at| at > (self.ports.now)()));
+        let has_pending_work = request.next_check.is_some();
         match self.io(self.runtime.scheduling.settle(request)).await? {
             SettleOutcome::Applied => {
                 self.runtime.scheduling_completed(owner)?;
@@ -321,7 +331,11 @@ impl WorkerProcessor {
                 if release {
                     slot.releasing = true;
                     self.runtime.release_session(owner).await?;
-                    self.runtime.defer_local_reacquire(owner)?;
+                    // A fully settled Session has no local retry obligation.
+                    // Later input publishes a new durable activation for discovery.
+                    if has_pending_work && !self.runtime.inbox.supports_sid_wakes() {
+                        self.runtime.defer_local_reacquire(owner)?;
+                    }
                 }
                 Ok(())
             }

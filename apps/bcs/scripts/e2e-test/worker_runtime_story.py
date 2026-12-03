@@ -49,7 +49,7 @@ class Host:
             raise value
         return value
 
-    def call(self, op, *, error=None, **fields):
+    def call(self, op, *, error=None, allow_processor_errors=(), **fields):
         self.process.stdin.write(json.dumps({'op': op, **fields}) + '\n')
         self.process.stdin.flush()
         result = self.read()
@@ -58,7 +58,8 @@ class Host:
             return result
         assert result['ok'], result
         if op == 'tick':
-            assert set(result['value']['processor_errors']) <= {'risk_outcome_pending'}, result
+            allowed = {'risk_outcome_pending', *allow_processor_errors}
+            assert set(result['value']['processor_errors']) <= allowed, result
         return result['value']
 
     def until(self, predicate, description):
@@ -70,8 +71,22 @@ class Host:
         raise AssertionError(description)
 
     def status(self, tid, status):
-        self.until(lambda: self.call('snapshot', tid=tid)['content']['status'] == status,
-                   f'{tid} did not reach {status}; snapshot={self.call("snapshot", tid=tid)}')
+        def reached():
+            snapshot = self.call('snapshot', tid=tid)
+            actual = snapshot['content']['status']
+            if actual in ('completed', 'failed', 'canceled', 'rejected'):
+                assert actual == status, f'{tid} reached {actual}, not {status}; snapshot={snapshot}'
+            return actual == status
+
+        self.until(reached, f'{tid} did not reach {status}')
+
+    def wait_for_processor_error(self, code):
+        deadline = time.monotonic() + 30
+        while time.monotonic() < deadline:
+            result = self.call('tick', count=5, allow_processor_errors=(code,))
+            if code in result['processor_errors']:
+                return
+        raise AssertionError(f'Worker did not report {code}')
 
     def close(self, success):
         try:
@@ -136,7 +151,11 @@ def run(h, checks):
         request = dict(sid=sid, tid=tid, id=sid + '.start', payload={'mode': mode, 'bytes': size})
         admitted = h.call('admit', **request)
         assert admitted.startswith('Accepted'), admitted
+        first = h.call('snapshot', tid=tid)
+        assert first['created_at'] > 0 and first['deadline'] - first['created_at'] == 60_000, first
         assert h.call('admit', **request).startswith('Duplicate')
+        duplicate = h.call('snapshot', tid=tid)
+        assert (duplicate['created_at'], duplicate['deadline']) == (first['created_at'], first['deadline'])
         h.status(tid, 'completed')
         saved = h.call('archive', tid=tid)
         assert saved is not None
@@ -167,31 +186,18 @@ def run(h, checks):
     checks.append('cancel_independent_of_runner')
     from worker_runtime_dispatch_story import run as run_dispatch
     run_dispatch(h, checks)
-    for mode, expected in [('quarantine', 'quarantined'), ('blocked', 'blocked')]:
-        sid, tid = f's0001.{mode}', f's0001.{mode}.task'
-        h.call('admit', sid=sid, tid=tid, id=sid + '.start', payload={'mode': mode})
-        h.until(lambda: (h.call('isolation', sid=sid) or {}).get('control', {}).get('mode', {}).get('kind') == expected,
-                f'{mode} isolation missing')
-        h.call('isolation', sid=sid, wrong_actor=True, error='forbidden')
-        if mode == 'quarantine':
-            h.status(tid, 'rejected')
-            h.until(lambda: h.call('isolation', sid=sid)['control']['mode']['isolation']['completion'] is not None,
-                    'isolation closure did not complete')
-            snapshot = h.call('isolation', sid=sid)
-            isolation = snapshot['control']['mode']['isolation']
-            authorization = {
-                'guard': {'owner': snapshot['owner'], 'expected_head': snapshot['head'],
-                          'expected_revision': snapshot['control']['revision']},
-                'isolation_id': isolation['operation_id'], 'completion': isolation['completion'],
-                'request_id': 'explicit-test-recovery',
-            }
-            h.call('resume', authorization=authorization, wrong_actor=True, error='forbidden')
-            resumed = h.call('resume', authorization=authorization)
-            assert resumed.startswith(('Applied', 'AlreadyApplied')), resumed
-            new_tid = sid + '.after-resume'
-            h.call('admit', sid=sid, tid=new_tid, id=sid + '.after-resume', payload={'mode': 'finish'})
-            h.status(new_tid, 'completed')
-        checks.append(f'{mode}_and_control_authorization')
+    # The test runner's legacy "quarantine" mode returns a decision for the wrong task.
+    sid, tid = 's0001.invalid-decision', 's0001.invalid-decision.task'
+    h.call('admit', sid=sid, tid=tid, id=sid + '.start', payload={'mode': 'quarantine'})
+    h.status(tid, 'failed')
+    assert h.call('archive', tid=tid)['result'] == {
+        'kind': 'inline', 'value': {'code': 'RunnerInvalidDecision'}}
+    assert h.call('isolation', sid=sid)['control']['mode']['kind'] == 'normal'
+    h.call('isolation', sid=sid, wrong_actor=True, error='forbidden')
+    new_tid = sid + '.next'
+    h.call('admit', sid=sid, tid=new_tid, id=new_tid + '.start', payload={'mode': 'finish'})
+    h.status(new_tid, 'completed')
+    checks.append('invalid_runner_decision_fails_only_current_task')
     # Same Store instance, a new Worker incarnation: this is not process-restart
     # persistence. Explicit Store time advancement expires the old member lease.
     sid, tid = 's0001.takeover', 's0001.takeover.task'
@@ -218,6 +224,21 @@ def run(h, checks):
     assert h.call('checkpoint', sid=sid)['owner']['instance'] == handoff['target']
     assert h.call('tick')['runner_calls'] == before_handoff_calls
     checks.append('graceful_handoff_preserves_pending_task')
+
+    # Run last: the diagnostic intentionally leaves the input available for retry.
+    sid, tid = 's0001.unsupported-format', 's0001.unsupported-format.task'
+    h.call('admit', sid=sid, tid=tid, id=sid + '.start', payload={'mode': 'blocked'})
+    h.wait_for_processor_error('runner_unsupported_format')
+    control = h.call('isolation', sid=sid)['control']
+    assert control['mode']['kind'] == 'normal' and control['active_attempt'] is None, control
+    assert h.call('checkpoint', sid=sid)['checkpoint']['consumed'] is None
+    assert h.call('snapshot', tid=tid)['content']['status'] == 'submitted'
+    assert h.call('archive', tid=tid) is None
+    h.call('isolation', sid=sid, wrong_actor=True, error='forbidden')
+    new_tid = sid + '.next'
+    admitted = h.call('admit', sid=sid, tid=new_tid, id=new_tid + '.start', payload={'mode': 'finish'})
+    assert admitted.startswith('Accepted'), admitted
+    checks.append('unsupported_runner_state_does_not_isolate_or_consume')
 
 
 def main():

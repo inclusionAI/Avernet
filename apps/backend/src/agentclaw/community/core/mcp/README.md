@@ -144,7 +144,9 @@ For example, `{"headers":{"X-Region":"cn"},"url":null}` sets one Header and
 clears the Bot URL. Omitted fields and Header names retain their stored values.
 Names match case-insensitively. A null Header value clears that single override
 and restores inheritance. An empty string is a Header value, and an empty
-`headers` map leaves all Headers unchanged. A custom HTTP(S) URL can be staged
+`headers` map leaves all Headers unchanged. The entire `headers` field must be
+an object; `headers: null` is invalid. Omit `url` to preserve its override;
+`url: null` clears it. A custom HTTP(S) URL can be staged
 before the server is registered. The write touches only the addressed Bot's
 overrides. Manifest Apply can later replace or clear those overrides.
 

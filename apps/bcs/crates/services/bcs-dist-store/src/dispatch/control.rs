@@ -107,6 +107,9 @@ impl DispatchControlPort for StoreDispatch {
             &key,
         )
         .await?;
+        if !self.command_trims.after_append(&key) {
+            return Ok(());
+        }
         // Only disposable hints are trimmed; the journal is the recovery source.
         self.io(
             async {
@@ -180,7 +183,7 @@ impl DispatchControlPort for StoreDispatch {
     }
 }
 impl StoreDispatch {
-    async fn repair_existing(&self, intent: &Intent) -> Result<(), StoreError> {
+    pub(super) async fn repair_existing(&self, intent: &Intent) -> Result<(), StoreError> {
         // Normally the directory survives forever. A lost create reply still follows
         // this path and finishes the root slot before reporting success.
         self.clear_pending(intent).await?;

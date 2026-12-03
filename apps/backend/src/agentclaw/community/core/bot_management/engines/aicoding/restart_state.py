@@ -136,6 +136,38 @@ class RestartSuperseded(RuntimeError):
     """This delivery no longer owns the journal; it must not issue side effects."""
 
 
+class RestartTargetChanged(RuntimeError):
+    """Guarded restart preconditions changed before provider mutation."""
+
+    reason = "target_changed"
+
+
+_UNSET = object()
+
+
+def is_guarded_target_active(
+    bot: Any, *, required_binding_id: int | None, binding: Any = _UNSET
+) -> bool:
+    """Return whether a Bot (and optional binding) still meets active recovery preconditions."""
+    if required_binding_id is None:
+        return True
+    if not isinstance(bot, dict) or (
+        bot.get("bot_type") not in {"personal", "service"}
+        or bot.get("binding_id") != required_binding_id
+        or bot.get("status") != "ACTIVE"
+        or recycle_journal(bot).get("phase") in BLOCKING
+    ):
+        return False
+    if binding is _UNSET:
+        return True
+    status = (
+        binding.get("status")
+        if isinstance(binding, dict)
+        else getattr(binding, "status", None)
+    )
+    return status == "ACTIVE"
+
+
 @dataclass
 class RestartState:
     repository: Any
@@ -220,6 +252,9 @@ class RestartState:
                 and bot.get("active_engine") == payload["engine"]
                 and bot.get("binding_id") == payload["binding_id"]
                 and bot.get("status") == payload["previous_status"]
+                and is_guarded_target_active(
+                    bot, required_binding_id=payload.get("require_active_binding_id")
+                )
             )
             record = {
                 "operation_id": self.operation_id,
@@ -305,6 +340,16 @@ class RestartExecution:
     def operation_id(self) -> str:
         return self.state.operation_id
 
+    @property
+    def required_active_binding_id(self) -> int | None:
+        return self.payload.get("require_active_binding_id")
+
+    def assert_active_bot(self, bot: dict) -> None:
+        if not is_guarded_target_active(
+            bot, required_binding_id=self.required_active_binding_id
+        ):
+            raise RestartTargetChanged("重启目标或状态已变化，禁止替换")
+
     def check_target(self, ctx, binding_id) -> None:
         bot = self.state.read()
         record = journal(bot)
@@ -313,6 +358,7 @@ class RestartExecution:
             or record.get("phase") != "BACKING_UP"
         ):
             raise RestartSuperseded("Restart no longer owns backup")
+        self.assert_active_bot(bot)
         if (
             ctx.bot_id != self.state.bot_id
             or ctx.owner_id != self.state.owner_id
@@ -331,6 +377,7 @@ class RestartExecution:
         if time.time() - self.payload["started_at"] >= BUSINESS_TIMEOUT:
             raise TimeoutError("Restart deadline elapsed before mutation")
         bot = self.state.read()
+        self.assert_active_bot(bot)
         if (
             bot.get("binding_id") != self.payload["binding_id"]
             or bot.get("active_engine") != self.payload["engine"]

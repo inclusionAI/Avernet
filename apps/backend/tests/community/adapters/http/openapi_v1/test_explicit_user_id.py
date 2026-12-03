@@ -719,7 +719,7 @@ _LOGS_PREFIX = f"{PUBLIC_API_PREFIX}/bots/logs"
 # work-items snapshot then adds one more no-Bot aggregate: none 199 -> 200.
 # The targeted Product state-trigger is Human/Space-scoped and adds another
 # no-Bot aggregate: none 200 -> 201.
-_BOT_ID_PLACEMENT = {"path": 238, "query": 2, "none": 201}
+_BOT_ID_PLACEMENT = {"path": 239, "query": 2, "none": 201}
 
 
 def _schema() -> dict:
@@ -959,7 +959,7 @@ def test_the_pinned_number_of_operations_take_it():
     # Todo progress read and three Product interaction operations: 349 -> 353.
     # The targeted Product state trigger adds one more explicit user-scoped
     # operation: 353 -> 354.
-    assert len(taking) == 354
+    assert len(taking) == 355
 
 
 def test_the_exempt_operations_take_none():

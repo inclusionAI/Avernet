@@ -69,7 +69,7 @@ impl Fixture {
             membership.clone(),
             partition_owners(&base.layout),
             base.layout.clone(),
-            Arc::new(bcs_dist_store::inbox::SystemClock),
+            Arc::new(crate::common::FixedClock(0)),
             bcs_dist_connector_store::DispatchBoardConfig::new(
                 BackendId(base.layout.namespace_identity()),
                 DispatchConfig::default().command_streams,

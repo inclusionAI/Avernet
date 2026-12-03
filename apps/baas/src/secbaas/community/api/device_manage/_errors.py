@@ -26,6 +26,7 @@ class ErrorCode(StrEnum):
         COMMAND_TIMEOUT: Command execution exceeded timeout
         COMMAND_FAILED: Command execution failed (non-zero exit)
         DEVICE_UNAVAILABLE: Device exists but is not reachable/responding
+        DEVICE_CONNECTION_FAILED: Physical provider confirmed this device cannot be connected
 
     Platform connectivity errors:
         PLATFORM_UNAVAILABLE: PaaS platform API unreachable
@@ -54,6 +55,7 @@ class ErrorCode(StrEnum):
     COMMAND_TIMEOUT = "COMMAND_TIMEOUT"
     COMMAND_FAILED = "COMMAND_FAILED"
     DEVICE_UNAVAILABLE = "DEVICE_UNAVAILABLE"
+    DEVICE_CONNECTION_FAILED = "DEVICE_CONNECTION_FAILED"
     PLATFORM_UNAVAILABLE = "PLATFORM_UNAVAILABLE"
     PLATFORM_ERROR = "PLATFORM_ERROR"
     AUTH_FAILED = "AUTH_FAILED"

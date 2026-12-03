@@ -17,6 +17,9 @@ generated Java models.
 
 ## REST v1 operations
 
+REST responses use the [BCS V1 JSON envelope](../../../README.md), including
+the optional `traceId` field when the service has a reportable trace.
+
 | Proto RPC | REST |
 | --- | --- |
 | `RegisterAgent` | `POST /api/v1/collaboration/a2a/agents` |

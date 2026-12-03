@@ -264,6 +264,10 @@ POST /api/insight/v1/monitoring/session-recoveries/:taskId/terminate
 
 任务列表按登录用户分页，支持 `page`、`pageSize`、`botId`、`env` 和 `status`。传 `includePresentation=true` 时，根据已保存的诊断报告和处理事件补充 `overview`、`startAtMs`、`endAtMs` 和 `completionReason`。缺少对应记录时省略该字段。
 
+可选的 `spaceId` 使用当前空间标识。宿主核验用户的实时空间访问权限并读取该空间的完整 Bot 目录，列表在原登录用户范围内按 Bot、归属实体和环境精确过滤，再统计总数和分页。空目录返回空列表；空间不可访问、目录未配置或读取失败时拒绝查询，不退回无空间范围。省略 `spaceId` 的现有 ClawWeb 调用保持原行为。TeamClaw 列表始终传当前空间；切换空间时清除上个空间的 Bot 筛选、页码和任务详情，首次直接打开的详情链接仍保留。
+
+列表可复用已核验的空间 Bot 目录，按完整 Bot、归属实体和环境匹配返回可选 `botName`。详情在任务读取授权通过后，由宿主查询同一目标的实际名称；查不到名称或目录读取失败时省略该字段，仍返回已授权的任务。名称仅用于响应展示，不写入任务目标、历史请求或持久化状态。未装配名称查询的宿主保持原有响应。
+
 任务详情可传 `includeDiagnosis=true`。任务鉴权通过后，按任务对应的事件、Bot、目标环境和原会话核对诊断上报。匹配时返回 `diagnosis`，包含诊断时间、问题类型、诊断时的任务状态和诊断原文。
 
 分享设置请求：`{ "shared": true }`（关闭为 `false`），返回更新后的任务详情。仅布尔值合法；重复设置同一状态幂等。
@@ -386,6 +390,56 @@ Owner 卡片资源独立保存在既有 `ce_app_config` 表的 `session_recovery
 
 字段缺失表示尚未生成或摘要不可用，不代表任务失败。旧任务、外部停止和执行异常可能没有摘要，不自动回填；原判断、消息、方案、证据和效果继续可查。在线等待方案时不提前保存最终摘要；观察到期暂停的摘要只说明截至暂停的进展，恢复观察后清除，后续按新的收尾结果保存。此字段不扩展诊断结果回传协议，也不改变仿真不回传和原统计规则。
 
+## 任务配额与 HTTP 调用观测
+
+配额按未结束 Task 计数，单 Bot 使用目标环境＋Owner＋Bot，两池分别设总上限。团队
+`high_protection` 决定新任务属于高保还是普通池，池归属存入 Task 并保持不变。
+等待 Owner、效果及 AIS 失败后的重试都占配额；最终完成、失败或取消才归还。
+`session_recovery_quota` 缺失或关闭时不限制任务，新任务仍保存池归属。旧任务仅缺少分池字段或为 JSON null 时，统计按 Bot 当前可信团队配置解析，沿用新配置／旧配置兼容／默认团队的既有顺序；不回写任务、不修改版本。已有冻结归属继续保留；非法字段、身份缺失或配置读取失败仍报错。
+
+启用后，所有创建入口共用本进程的一条 FIFO 队列，不获取全局创建锁。
+轮到时从主库查重、读取容量配置并统计一次；有余量才解析运行目标和准备 OSS，
+最后在同一事务中创建 Task/Step。处理完立即开始下一个，AIS 异步启动。
+等待长度由 `admission.max_waiting` 控制（不含正在处理的一个），从入队到开始处理
+由 `admission.wait_timeout_ms` 控制；超时或取消的等待者移除，不会之后再开始创建。
+两个配置必须显式提供，容量记录关闭时不排队。请求取消信号从诊断上报、直接创建和
+仿真入口传递；开始处理后不通过超时竞争让后台继续写入，须等待事务／结果核实结束。
+
+高保任务只用高保池，普通任务只用普通池。两池在同库 pre/prod 共用容量；本地队列独立。
+同进程依次创建，跨进程允许竞争导致少量超额。原有占用未超额度、所有入口共用各进程唯一处理者、配置稳定、
+直接读取主库已提交数据时，N 个处理者对单 Bot／单池最多多出 N−1 个任务；单 Bot 上限 1
+不是严格互斥。扩容、开关切换及新旧版本混跑按 spec 另外评估。
+
+满额返回 `recovery_quota_exceeded`（429），日志原因 `bot_full/pool_full`；本地等待队列满或
+排队超时返回 `recovery_quota_busy`（503），日志原因 `queue_full/queue_timeout`，均未创建新任务。
+重复投递及提交结果不明确时核实原请求，一致返回原任务，不一致仍 409。
+自动诊断入口保留 `MONITORING_RECOVERY_QUOTA_EXCEEDED`、`MONITORING_RECOVERY_BUSY`，
+诊断记录已保存，不能按非法输入处理。原有维护锁和续接／结果回传不变。
+
+实际出站日志复用下节文件和格式，`job=session_recovery_http`。`source` 首版为
+`baas`、`agentproxy`，允许扩展；`operation` 只含方法及规范化路径，不含查询参数、
+具体资源标识、凭据或正文。`pool` 使用 Task 冻结值，旧任务未分池时不猜归属。
+`request_started` 带 `count=1`；`request_finished` 带 `elapsedMs`、已取得的
+`httpStatus` 和 `outcome`，不带 `count`。每次 HTTP 尝试的两条事件共用 `requestId`，
+重试重新生成。按发起事件求调用量，按完成事件统计耗时和失败比例。
+
+任务创建曲线筛选 `job=session_recovery_task`、`event=created`，按分钟、`pool` 对
+`count` 求和。事件在 Task/Step 落库后记录 `count=1`、冻结的 `pool/teamKey` 及
+Owner/Bot/任务标识；容量配置缺失或关闭时也记录。重复投递返回原任务、AIS 续接
+不增加创建数。拒绝曲线分别筛选下述 `rejected` 和 `busy`，按每次被拒绝的创建请求
+计数；相同请求再次被拒绝会再计一次。需先配置团队的 `high_protection` 才能区分
+高保／普通，容量限制可以保持关闭，关闭期间配额拒绝为 0。
+
+`job=session_recovery_quota` 的 `checked` 记录检查时的 `botUsed`、`poolUsed`、
+`botLimit`、`poolLimit` 和 SQL `elapsedMs`，不带 `count`。最终 `rejected/busy` 才带
+`count=1`，分别统计容量拒绝、队列满／超时；核实后返回原任务不记拒绝。
+结束记录带排队 `queueWaitMs`、实际处理 `creationMs`、创建事务 `transactionMs`，
+可用时带连接取得耗时 `connectionWaitMs`。实际处理包含查重、配额、目标／OSS、写入及
+异常结果核实；排队和处理分开观察。占用是当次快照，不能当作无新请求时的实时占用。
+日志在本地创建处理结束后写入，不占用写入事务。
+
+详细设计及启用条件见 [任务配额、高保与调用观测方案](../../../../../docs/clawweb/specs/clawinsight-session-recovery-quota.md)。
+
 ## 失败监控与排障日志
 
 自愈日志由 Repair 的 `common/logging.ts` 写入 `~/logs/clawweb/clawweb-session-recovery.log`，不重复输出到 console。每行以容器本地时间 `yyyy-MM-dd HH:mm:ss.SSS` 开头，随后是大写级别（INFO 或 ERROR）、`[session-recovery]` 和单行 JSON；JSON 内的 `ts` 仍为 UTC ISO 时间。日志字段白名单和错误脱敏保持不变，不依赖工作流日志或继承工作流上下文。Repair 共用执行监测仍通过原 console 入口输出 `[agent-execution-monitor]`。
@@ -394,7 +448,9 @@ Owner 卡片资源独立保存在既有 `ce_app_config` 表的 `session_recovery
 
 内部 Host 的采集路径为 `/home/admin/logs/clawweb/clawweb-session-recovery.log`，已有 `clawweb/*.log` 的 logrotate 规则覆盖此文件。AntMonitor 和日志查询平台需采集这个文件，并确认预发与生产机器覆盖范围。时间戳解析从第 0 位开始，格式为 `yyyy-MM-dd HH:mm:ss.SSS`，与容器本地时区一致；不要使用 JSON 内位置不固定的 UTC `ts` 作为采集时间。
 
-分钟统计仅筛选 `job=session_recovery_task` 且 `event` 为下表两个值，对 `count` 求和；按事件类型和控制面环境分组。失败语义在 `event` / `outcome` 中，不按日志级别筛选。
+分钟统计仅筛选 `job=session_recovery_task` 且 `event` 为下表两个值，对 `count` 求和；按事件类型、控制面环境和任务池分组。失败语义在 `event` / `outcome` 中，不按日志级别筛选。
+
+创建失败复用本次创建已解析的 `teamKey` / `pool`；执行失败使用任务保存的分池结果，同时记录 `ownerId`。尚未完成团队解析、服务未装配或历史任务未保存分池时，`pool=unknown`，不归入普通池；日志不为补齐这些字段额外查询数据库。历史缺少池子的失败只能计入整体，不能据当前团队配置改写历史归属。
 
 | event | count | 计数边界 |
 | --- | --- | --- |
@@ -405,7 +461,7 @@ Owner 卡片资源独立保存在既有 `ce_app_config` 表的 `session_recovery
 
 排障时按 `taskId` 查询，再用 `executionId` / `stepId` / `jobId` 关联 AIS，或用 `toolCallId` 查询既有工具审计。`eventId` 对应上游诊断；`environment` 是控制面环境，`targetEnvironment` 是目标 Bot 环境，两者可以不同。
 
-有意义的过程事实包括创建确认、AIS 派发开始／回执及耗时、技术故障重试时间、持久化后的阶段／状态变化、写工具终态、读取失败或工具结果未知，以及后台核对／维护／通知失败的有界脱敏原因。正常读取成功、心跳和未获锁的维护轮询不新增日志；获锁的维护每轮仅用既有格式输出 `scan_started` / `scan_completed` 摘要，`stateVersion` 为该轮获锁时的租约版本（不是任务版本），结束摘要带 `elapsedMs`，环境、实例、PID 和时间戳由现有日志器统一输出；不记录诊断正文、用户会话、完整请求／回执、票据或凭据。结果落库后立即异步回传，失败按 1、5、15 分钟退避，最多 4 次；不定时扫描，重启不恢复内存重试。回传日志记录任务、诊断事件、结果版本、次数、耗时和下次重试时间，区分 HTTP 拒绝（状态码及安全业务码）、超时、网络错误和无效回执；不输出原始响应、URL、凭据或异常内部信息。失败沿用原排障日志，不新增告警指标；成功和转交等业务比例由数据库统计。
+有意义的过程事实包括创建确认、AIS 派发开始／回执及耗时、技术故障重试时间、持久化后的阶段／状态变化、写工具终态、读取失败或工具结果未知，以及后台核对／维护／通知失败的有界脱敏原因。既有任务过程日志不逐次记录正常读取成功、心跳和未获锁的维护轮询；HTTP 出站另按上述事件计数。获锁的维护每轮仅用既有格式输出 `scan_started` / `scan_completed` 摘要，`stateVersion` 为该轮获锁时的租约版本（不是任务版本），结束摘要带 `elapsedMs`，环境、实例、PID 和时间戳由现有日志器统一输出；不记录诊断正文、用户会话、完整请求／回执、票据或凭据。结果落库后立即异步回传，失败按 1、5、15 分钟退避，最多 4 次；不定时扫描，重启不恢复内存重试。回传日志记录任务、诊断事件、结果版本、次数、耗时和下次重试时间，区分 HTTP 拒绝（状态码及安全业务码）、超时、网络错误和无效回执；不输出原始响应、URL、凭据或异常内部信息。失败沿用原排障日志，不新增告警指标；成功和转交等业务比例由数据库统计。
 
 AIS 派发异常可能把完整响应正文放在异常消息中，因此派发日志只保留错误分类、执行关联和耗时；重试及最终技术失败日志不复制原因正文，具体已脱敏执行报告仍从原任务与 Step 查询。
 

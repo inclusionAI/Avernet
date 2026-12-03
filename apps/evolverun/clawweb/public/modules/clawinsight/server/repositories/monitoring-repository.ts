@@ -52,12 +52,12 @@ function checkFromRow(row: Row): BotCheck {
     checkedAt: iso(row.checked_at_ms), lastSuccessfulCheckAt: iso(row.last_successful_check_at_ms), status: row.status }, integer(row.checked_at_ms));
 }
 function item(event: DiagnosisEvent): DiagnosisItem {
-  const { eventId: _event, engine: _engine, runtimeIdentity: _runtimeIdentity, sessionNasPath: _sessionNasPath, ...result } = event;
+  const { eventId: _event, engine: _engine, runtimeIdentity: _runtimeIdentity, sessionNasPath: _sessionNasPath, diagnosticExt: _diagnosticExt, ...result } = event;
   return result;
 }
-// NAS metadata is first-write-only, not part of diagnosis content equality.
+// NAS and usage metadata are first-write-only.
 function diagnosisContent(event: DiagnosisEvent): string {
-  const { sessionNasPath: _path, ...content } = event;
+  const { sessionNasPath: _path, diagnosticExt: _diagnosticExt, ...content } = event;
   return JSON.stringify(content);
 }
 function isDuplicate(error: unknown): boolean {
@@ -138,9 +138,11 @@ export class MonitoringRepository implements MonitoringStore {
         if (name === "confidence") return value === null ? null : JSON.stringify(value);
         return value;
       });
+      const diagnosticExtJson = event.diagnosticExt === undefined ? null : JSON.stringify(event.diagnosticExt);
       try {
-        const result = await this.db.exec(`INSERT INTO ${DIAGNOSES_TABLE} (${columns.join(", ")}, received_at_ms)
-          VALUES (${[...values, receivedAt].map(() => "?").join(", ")})`, [...values, receivedAt]);
+        const params = [...values, receivedAt, diagnosticExtJson];
+        const result = await this.db.exec(`INSERT INTO ${DIAGNOSES_TABLE} (${columns.join(", ")}, received_at_ms, diagnostic_ext_json)
+          VALUES (${params.map(() => "?").join(", ")})`, params);
         if (result.affectedRows !== 1) throw new Error("Insert did not persist");
         return true;
       } catch (error) {

@@ -100,17 +100,48 @@ async fn duplicate_admission_after_clock_advance_keeps_original_success() {
     .unwrap();
     let mut definition = spec("g");
     definition.limits.task_timeout_millis = (i64::MAX - 101) as u64;
+    // A low-level AdmitRequest already carries the Gateway's receipt time;
+    // the store clock controls scheduling, not a new task budget.
+    let mut initial = task();
+    initial.created_at = TimestampMillis(100);
+    initial.updated_at = initial.created_at;
     let r = AdmitRequest {
         scope: scope(),
         input: user_input("timeout-retry", "hello"),
         create_session: Some(definition),
-        create_task: Some(task()),
+        create_task: Some(initial),
     };
-    assert!(matches!(
-        p.admit(r.clone()).await.unwrap(),
-        AdmitOutcome::Accepted(_)
-    ));
+    let key = r.input.input_id.clone();
+    let AdmitOutcome::Accepted(receipt) = p.admit(r.clone()).await.unwrap() else {
+        panic!("first receipt")
+    };
+    let frozen = p
+        .lookup(&scope(), &key)
+        .await
+        .unwrap()
+        .unwrap()
+        .create_task
+        .unwrap();
+    assert_eq!(frozen.created_at, TimestampMillis(100));
+    assert_eq!(frozen.deadline, Some(TimestampMillis(i64::MAX - 1)));
     clock.0.store(102, std::sync::atomic::Ordering::SeqCst);
-    let retry = p.admit(r).await;
-    assert!(matches!(retry, Ok(AdmitOutcome::Duplicate(_))), "{retry:?}");
+    assert_eq!(
+        p.admit(r.clone()).await.unwrap(),
+        AdmitOutcome::Duplicate(receipt)
+    );
+    assert_eq!(
+        p.lookup(&scope(), &key).await.unwrap().unwrap().create_task,
+        Some(frozen)
+    );
+
+    let mut late = r;
+    late.input.input_id = InputId("really-overflows".into());
+    late.input.tid = Tid(format!("{}.late", late.input.sid.0));
+    let task = late.create_task.as_mut().unwrap();
+    task.tid = late.input.tid.clone();
+    task.created_at = TimestampMillis(102);
+    task.updated_at = task.created_at;
+    assert!(
+        matches!(p.admit(late).await, Err(bcs_service_api::port::repo::distributed::common::StoreError::Invalid { code }) if code == "task_deadline_range")
+    );
 }

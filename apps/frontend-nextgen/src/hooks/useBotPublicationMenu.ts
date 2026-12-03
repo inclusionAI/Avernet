@@ -15,6 +15,7 @@ export const publicationActionLabel: Record<PublicationMenuAction, string> = {
   offline: '下线',
   retry: '重试',
   upgrade: '创建升级草稿',
+  reset_to_draft: '退回草稿',
 };
 export type PublicationMenuRunResult = 'success' | 'blocked' | 'failed';
 
@@ -95,7 +96,13 @@ export function useBotPublicationMenu(
       if (bot.lock?.status === 'other') throw new Error('该 Bot 正被他人编辑，暂时无法执行此操作。');
       const latest = await botEditorService.listLifecycle(bot.id, bot.ownerId);
       const current = rowPublication(bot, latest);
-      if (current?.publicationId !== item.publicationId || !current.availableActions.includes(action)) {
+      // reset_to_draft 不在 available_actions 枚举里（frontend-interaction.md §1），
+      // freshness 校验改为核对目标版本此刻仍处 failed 态。
+      if (action === 'reset_to_draft') {
+        if (current?.publicationId !== item.publicationId || current.internalStatus !== 'failed') {
+          throw new Error('发布状态已更新，请刷新后操作。');
+        }
+      } else if (current?.publicationId !== item.publicationId || !current.availableActions.includes(action)) {
         throw new Error('发布状态已更新，请重新打开状态菜单后操作。');
       }
       if (action === 'publish_staging') {
@@ -120,6 +127,10 @@ export function useBotPublicationMenu(
         case 'retry':
           await botEditorService.retryLifecycle(bot.id, bot.ownerId);
           break;
+        case 'reset_to_draft':
+          // 契约要求显式 entity_id；他人持锁路径已在上方守卫拦截，此处不做任何抢锁。
+          await botEditorService.resetToDraft(bot.id, item.version, bot.entityId);
+          break;
         case 'upgrade':
           await botEditorService.upgradeLifecycle(bot.id, item.publicationId, bot.ownerId);
           break;
@@ -129,17 +140,23 @@ export function useBotPublicationMenu(
           ? '升级草稿已创建'
           : action === 'cancel_staging'
           ? '已取消试运行'
+          : action === 'reset_to_draft'
+          ? '已退回草稿，可继续编辑并重新发布'
           : action === 'publish_staging'
           ? '试运行请求已提交'
           : action === 'publish_online'
           ? '正式运行请求已提交'
           : `${publicationActionLabel[action]}请求已提交`,
       );
-      // 操作已成功，列表刷新失败不能提示用户重复提交。
+      // 操作已成功，列表刷新失败不能提示用户重复提交（reset 场景为终态成功，与提交类不同）。
       try {
         await onChanged?.();
       } catch {
-        toast.error('操作已提交，列表刷新失败，请刷新列表查看最新状态。');
+        toast.error(
+          action === 'reset_to_draft'
+            ? '已退回草稿，页面刷新失败，请重新加载'
+            : '操作已提交，列表刷新失败，请刷新列表查看最新状态。',
+        );
       }
       return 'success';
     } catch (cause) {

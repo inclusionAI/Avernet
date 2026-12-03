@@ -3,6 +3,8 @@ use crate::runtime::*;
 use bcs_dist_model::*;
 use bcs_service_api::{port::repo::distributed::common::*, types::dist_runtime::RuntimeError};
 use bcs_service_api::port::repo::distributed::session::AcquiredSession;
+use bcs_service_api::port::repo::distributed::ownership::ShardClaim;
+
 impl WorkerRuntime {
     pub(crate) fn defer_local_reacquire(
         &self,
@@ -20,6 +22,36 @@ impl WorkerRuntime {
                     tokio::time::Instant::now() + self.config.check_interval,
                 ),
             );
+        }
+        Ok(())
+    }
+    /// Release only ephemeral state. New diagnostics do not isolate or close a
+    /// Session. Durable discovery can retry after a cooldown (or a new owner).
+    pub(crate) async fn park_diagnostic(&self, owner: &SessionOwnership) -> Result<(), RuntimeError> {
+        self.park_local(owner).await?;
+        self.diagnostic_cooldown(owner)?;
+        Ok(())
+    }
+    pub(crate) async fn defer_bad_acquisition(&self, sid: &Sid, claim: &ShardClaim, code: &str) -> Result<(), RuntimeError> {
+        let owner = SessionOwnership { sid: sid.clone(), shard: claim.shard, owner: claim.owner.clone() };
+        tracing::warn!(sid=%sid.0, code, "Worker deferred unreadable Session acquisition; durable state is unchanged");
+        // No business CAS was issued. Do not acquire a raw control header, create
+        // an isolation record, close admission or advance the scheduling token.
+        self.bounded(self.sessions.release_local(&owner)).await?;
+        let mut state = self.state()?;
+        if state.acquisitions.get(sid).is_some_and(|a| a.claim == *claim && matches!(a.stage, AcquisitionStage::Diagnostic { .. })) {
+            state.acquisitions.remove(sid);
+            state.made_progress();
+        }
+        drop(state);
+        self.diagnostic_cooldown(&owner)?;
+        Err(err(code))
+    }
+    fn diagnostic_cooldown(&self, owner: &SessionOwnership) -> Result<(), RuntimeError> {
+        let mut state = self.state()?;
+        if let Some(claim) = state.shards.get(&owner.shard).filter(|c| c.owner == owner.owner).cloned()
+            && (state.retries.contains_key(&owner.sid) || state.retries.len() < self.config.max_active_sessions) {
+            state.retries.insert(owner.sid.clone(), (claim, tokio::time::Instant::now() + self.config.check_interval.max(std::time::Duration::from_secs(30))));
         }
         Ok(())
     }

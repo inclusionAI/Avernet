@@ -5,7 +5,6 @@ import {
   callbackCompensationDefaultRange,
   callbackCompensationRange,
   callbackCompensationRunStatusLabel,
-  callbackCompensationStorageKey,
 } from '../callbackCompensation';
 import {
   callbackCompensationBatch as batch,
@@ -42,7 +41,6 @@ it('binds execution to current server eligibility, capability, preview TTL and r
     { itemIds: ['forged'] },
     { itemIds: [] },
     { itemIds: ['eligible', 'eligible'] },
-    { reason: '过短' },
     { reason: 'a'.repeat(501) },
     { acknowledged: false },
     { now: Date.parse('2100-01-01T00:00:00Z') },
@@ -67,13 +65,6 @@ it('uses server log eligibility without requiring receiver identity or idempoten
   expect(callbackCompensationCanExecute({ ...valid, itemIds: ['eligible', 'delivered'] })).toBe(false);
 });
 
-it('partitions the batch-only storage key by environment/scope/user/workflow without separator collisions', () => {
-  const scope = { environment: 'PRE', scopeKey: 'space:a', userId: 'alice', workflowId: 'wf/a' };
-  const key = callbackCompensationStorageKey(scope);
-  for (const patch of [{ environment: 'PROD' }, { scopeKey: 'space:b' }, { userId: 'bob' }, { workflowId: 'other' }])
-    expect(callbackCompensationStorageKey({ ...scope, ...patch })).not.toBe(key);
-});
-
 it('supports mutually exclusive flowIds-only selection, without sending stale time inputs', () => {
   expect(callbackCompensationRange('cfg', '', '', 'r1,r2\nr1', 'ids')).toEqual({
     configId: 'cfg',
@@ -86,20 +77,17 @@ it('supports mutually exclusive flowIds-only selection, without sending stale ti
   expect(() => callbackCompensationRange('cfg', '2026-09-01T00:00', '2026-11-28T00:00', '', 'time')).toThrow(/31/);
 });
 
-it('matches the service reason length contract for multi-unit Unicode, not just ASCII', () => {
-  expect(
-    callbackCompensationCanExecute({
-      capabilities,
-      preview,
-      itemIds: ['eligible'],
-      reason: '😀'.repeat(251),
-      acknowledged: true,
-      now: Date.now(),
-    }),
-  ).toBe(false);
+it('allows an omitted, blank or short reason and caps trimmed text at 500 UTF-16 code units', () => {
+  const input = { capabilities, preview, itemIds: ['eligible'], acknowledged: true, now: Date.now() };
+  expect(callbackCompensationCanExecute(input)).toBe(true);
+  expect(callbackCompensationCanExecute({ ...input, reason: '' })).toBe(true);
+  expect(callbackCompensationCanExecute({ ...input, reason: ' \n\t ' })).toBe(true);
+  expect(callbackCompensationCanExecute({ ...input, reason: ' 短 ' })).toBe(true);
+  expect(callbackCompensationCanExecute({ ...input, reason: ` ${'😀'.repeat(250)}\n` })).toBe(true);
+  expect(callbackCompensationCanExecute({ ...input, reason: `${'😀'.repeat(250)}a` })).toBe(false);
 });
 
-it('permits a new compensation only when a verified terminal batch has no work or audit still pending', () => {
+it('resolves page-local execution after terminal responses even with audit pending', () => {
   const resolved = {
     ...batch,
     status: 'completed' as const,
@@ -117,7 +105,7 @@ it('permits a new compensation only when a verified terminal batch has no work o
     ).toBe(false);
   expect(
     callbackCompensationBatchResolved({ ...resolved, items: [{ ...resolved.items[0], auditPending: true }] }),
-  ).toBe(false);
+  ).toBe(true);
 });
 
 it('defaults to the previous 24 hours at minute precision with local absolute date inputs', () => {

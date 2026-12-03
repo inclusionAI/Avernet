@@ -27,6 +27,19 @@ export interface ContainerSnapshot {
   instances: ContainerInstance[];
 }
 
+/**
+ * 实例展示名：`instance-xxxxxx-xxxx`（id 尾 6 位 + 倒数 7-10 位）。
+ * 与老前端 `apps/frontend` DeviceInstanceTypes.formatInstanceName 逐字符一致——
+ * 同一 device（ContainerInstance.id ≡ 老前端 device_uuid）在两版前端展示相同名称。
+ * 基于逻辑 id 自身特征派生，不依赖列表顺序，跨渲染稳定；物理沙箱 id
+ * （providerInstanceId）仅作为元信息展示，不参与该名称派生。
+ */
+export function formatInstanceName(id: string): string {
+  const suffix = id.slice(-6);
+  const seq = id.slice(-10, -6);
+  return `instance-${suffix}-${seq}`;
+}
+
 function optionalText(value: string | null | undefined) {
   return value?.trim() || undefined;
 }

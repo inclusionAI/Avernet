@@ -17,14 +17,14 @@ export default function RecoveryWorkspace({
 }) {
   const location = useLocation();
   const params = new URLSearchParams(location.search);
-  const taskId = params.get('recoveryTaskId');
+  const taskId = params.get('openMonitoringSettings') === '1' ? null : params.get('recoveryTaskId');
   function setParams(values: Record<string, string | undefined>) {
     const next = new URLSearchParams(location.search);
     for (const [key, value] of Object.entries(values)) {
       if (value === undefined) next.delete(key);
       else next.set(key, value);
     }
-    history.push(`${location.pathname}?${next}`);
+    history.push(`${location.pathname}?${next}${location.hash || ''}`);
   }
   return (
     <section id="evolution-recovery-panel" aria-labelledby="evolution-recovery-tab">

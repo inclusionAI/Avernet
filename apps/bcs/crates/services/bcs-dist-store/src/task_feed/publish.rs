@@ -174,7 +174,11 @@ impl StoreTaskFeed {
                 return Err(invalid("snapshot_frozen_identity"));
             }
             if current.value.source_commit > snapshot.source_commit {
-                // Only a verified original effect may be classified superseded.
+                // Supersession is sufficient for a diagnostic snapshot, never
+                // for terminal publication: cleanup requires this exact proof.
+                if terminal_status(snapshot.content.status).is_some() {
+                    return Ok(PublishOutcome::ContentConflict);
+                }
                 self.complete(&source.effect_id, &completion).await?;
                 return Ok(PublishOutcome::Superseded {
                     source_commit: current.value.source_commit,

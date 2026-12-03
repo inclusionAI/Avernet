@@ -23,19 +23,6 @@ export function callbackCompensationRunStatusLabel(status?: string): string {
   return Object.prototype.hasOwnProperty.call(runStatusLabels, status) ? runStatusLabels[status] : '未知运行状态';
 }
 
-export function callbackCompensationStorageKey(scope: {
-  environment: string;
-  scopeKey: string;
-  userId?: string;
-  workflowId: string;
-}) {
-  return `callback-compensation:batch:${JSON.stringify([
-    scope.environment,
-    scope.scopeKey,
-    scope.userId ?? '',
-    scope.workflowId,
-  ])}`;
-}
 export function callbackCompensationLocalDate(date: Date) {
   const pad = (n: number) => String(n).padStart(2, '0');
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(
@@ -77,9 +64,8 @@ export function callbackCompensationRange(
   if (end.getTime() - start.getTime() > 31 * 86400000) throw new Error('单次时间范围最多 31 天');
   return { configId, from: start.toISOString(), to: end.toISOString() };
 }
-export function callbackCompensationReasonValid(reason: string) {
-  const length = reason.trim().length;
-  return length >= 10 && length <= 500;
+export function callbackCompensationReasonValid(reason?: string) {
+  return (reason?.trim().length ?? 0) <= 500;
 }
 export function callbackCompensationExecutionReady(capabilities: CallbackCompensationCapabilities | null) {
   return (
@@ -92,9 +78,10 @@ export function callbackCompensationCanExecute(input: {
   capabilities: CallbackCompensationCapabilities | null;
   preview: CallbackCompensationPreview | null;
   itemIds: string[];
-  reason: string;
+  reason?: string;
   acknowledged: boolean;
   now: number;
+  executionMode?: 'page' | 'range';
 }) {
   const { capabilities, preview, itemIds, reason, acknowledged, now } = input;
   if (
@@ -103,7 +90,7 @@ export function callbackCompensationCanExecute(input: {
     !preview ||
     !acknowledged ||
     !callbackCompensationReasonValid(reason) ||
-    !itemIds.length ||
+    (!itemIds.length && input.executionMode !== 'range') ||
     new Set(itemIds).size !== itemIds.length ||
     preview.workflowId !== capabilities.workflowId ||
     preview.environment !== capabilities.environment ||
@@ -119,6 +106,6 @@ export function callbackCompensationBatchResolved(batch: CallbackCompensationBat
   return (
     !!batch &&
     ['stopped', 'completed'].includes(batch.status) &&
-    batch.items.every((item) => !item.auditPending && item.state !== 'queued' && item.state !== 'sending')
+    batch.items.every((item) => item.state !== 'queued' && item.state !== 'sending')
   );
 }

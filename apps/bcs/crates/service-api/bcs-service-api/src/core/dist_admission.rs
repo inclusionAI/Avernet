@@ -8,6 +8,9 @@ use bcs_dist_model::*;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct TaskAdmissionCommand {
+    /// Trusted Gateway receipt time, before authorization/directory I/O. Non-Gateway
+    /// callers may omit it; admission samples its own clock before the first await.
+    pub received_at: Option<TimestampMillis>,
     pub input: InputEnvelope,
     /// A resolved definition is a proposal only until Inbox selects the original.
     pub create_session: Option<FrozenSessionProposal>,

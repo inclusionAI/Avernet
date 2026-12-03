@@ -4,6 +4,7 @@ import {
   createTodoAutoImportRule,
   createTodo,
   createTodoInteraction,
+  createTodoProductInteraction,
   getTodo,
   getTodoSourceDraft,
   importDimaTodos,
@@ -269,11 +270,15 @@ describe('todoController', () => {
   it('创建、查询和更新 Dima 自动导入规则时使用用户作用域', async () => {
     await createTodoAutoImportRule({
       spaceId: 10,
+      name: '自动导入',
       sourceContainerIds: ['W1', 'P1'],
       filterText: '只导入需要研发处理且尚未完成的事项',
       botId: 'bot-owned:u-1',
       schedulerBotId: 'scheduler-bot-owned:u-1',
       triggerIntervalSeconds: 1800,
+      scheduleType: 'cron',
+      cronExpression: '*/30 * * * *',
+      timeoutSecs: 1800,
     });
     expect(request).toHaveBeenLastCalledWith(
       '/openapi/v1/collaboration/tasks/todos/sources/dima/auto-import-rules',
@@ -282,11 +287,15 @@ describe('todoController', () => {
         params: userParams,
         data: {
           space_id: 10,
+          name: '自动导入',
           source_container_ids: ['W1', 'P1'],
           filter_text: '只导入需要研发处理且尚未完成的事项',
           bot_id: 'bot-owned:u-1',
           scheduler_bot_id: 'scheduler-bot-owned:u-1',
           trigger_interval_seconds: 1800,
+          schedule_type: 'cron',
+          cron_expression: '*/30 * * * *',
+          timeout_secs: 1800,
         },
         operation: 'create-todo-auto-import-rule',
       },
@@ -327,6 +336,7 @@ describe('todoController', () => {
           botIds: ['bot-developer', 'bot-reviewer'],
           approvalRequired: true,
           completionGate: '代码已提交并通过验证',
+          gateFailureAction: 'automated_replan',
         },
       ],
     });
@@ -345,6 +355,7 @@ describe('todoController', () => {
             bot_ids: ['bot-developer', 'bot-reviewer'],
             approval_required: true,
             completion_gate: '代码已提交并通过验证',
+            gate_failure_action: 'automated_replan',
           },
         ],
       },
@@ -412,6 +423,28 @@ describe('todoController', () => {
       },
       operation: 'create-todo-interaction',
     });
+  });
+
+  it('创建 Product 互动时下发稳定 client request id', async () => {
+    await createTodoProductInteraction('todo/1', {
+      clientRequestId: 'client-request-1',
+      message: '补充价格来源',
+      replyToInteractionId: 'interaction-1',
+    });
+
+    expect(request).toHaveBeenCalledWith(
+      '/openapi/v1/collaboration/tasks/todos/todo%2F1/product-interactions',
+      {
+        method: 'POST',
+        params: userParams,
+        data: {
+          client_request_id: 'client-request-1',
+          message: '补充价格来源',
+          reply_to_interaction_id: 'interaction-1',
+        },
+        operation: 'create-todo-product-interaction',
+      },
+    );
   });
 
   it('查询事件时下发当前用户', async () => {

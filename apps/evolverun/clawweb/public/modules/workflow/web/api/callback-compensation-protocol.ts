@@ -1,8 +1,8 @@
 import type {
-  CallbackCompensationBatch,
+  CallbackCompensationExecute,
+  CallbackCompensationExecutionResult,
   CallbackCompensationCapabilities,
   CallbackCompensationEligibility,
-  CallbackCompensationItemState,
   CallbackCompensationNotifyEvent,
   CallbackCompensationPreview,
   CallbackCompensationReceiver,
@@ -74,11 +74,11 @@ export function parseCallbackCompensationCapabilities(
   workflowId: string,
 ): CallbackCompensationCapabilities {
   const row = object(value);
-  if (row.workflowId !== workflowId || row.canPreview !== true) return invalid();
+  if (row.workflowId !== workflowId) return invalid();
   return {
     workflowId,
     environment: text(row.environment),
-    canPreview: true,
+    canPreview: boolean(row.canPreview),
     executionEnabled: boolean(row.executionEnabled),
     blockedReasons: strings(row.blockedReasons),
     configs: unique(array(row.configs).map(receiver), (config) => config.configId),
@@ -95,6 +95,8 @@ export function parseCallbackCompensationPreview(
   if (target.configId !== configId) return invalid();
   const expiresAt = text(row.expiresAt);
   if (!Number.isFinite(Date.parse(expiresAt))) return invalid();
+  const nextCursor = row.nextCursor === undefined ? undefined : text(row.nextCursor);
+  if (nextCursor !== undefined && nextCursor.length > 2048) return invalid();
   const summary = object(row.summary);
   const items = unique(
     array(row.items).map((value) => {
@@ -111,11 +113,13 @@ export function parseCallbackCompensationPreview(
     }),
     (item) => item.itemId,
   );
+  unique(items, (item) => item.flowId);
   return {
     ...expected,
     previewId: text(row.previewId),
     receiver: target,
     expiresAt,
+    ...(nextCursor === undefined ? {} : { nextCursor }),
     items,
     summary: {
       eligible: number(summary.eligible),
@@ -125,41 +129,25 @@ export function parseCallbackCompensationPreview(
     },
   };
 }
-export function parseCallbackCompensationBatch(
+/** The execute response has no scope fields: bind both identifiers to the exact scoped request. */
+export function parseCallbackCompensationExecution(
   value: unknown,
-  expected: CallbackCompensationScope,
-  batchId?: string,
-): CallbackCompensationBatch {
+  expected: Pick<CallbackCompensationExecute, 'itemId' | 'flowId'>,
+): CallbackCompensationExecutionResult {
   const row = object(value);
-  scope(row, expected);
-  if (batchId !== undefined && row.batchId !== batchId) return invalid();
-  const counts = object(row.counts);
+  if (row.itemId !== expected.itemId || row.flowId !== expected.flowId) return invalid();
+  const httpStatus = row.httpStatus === undefined ? undefined : number(row.httpStatus);
+  if (httpStatus !== undefined && (httpStatus < 100 || httpStatus > 599)) return invalid();
+  const state = member(row.state, ['received', 'failed', 'unknown', 'skipped']);
+  const auditPending = boolean(row.auditPending);
+  if (state === 'received' && (httpStatus === undefined || httpStatus < 200 || httpStatus >= 300 || auditPending)) return invalid();
   return {
-    ...expected,
-    batchId: text(row.batchId),
-    status: member(row.status, ['queued', 'running', 'stopped', 'completed']),
-    counts: Object.fromEntries(Object.entries(counts).map(([key, value]) => [key, number(value)])),
-    items: unique(
-      array(row.items).map((value) => {
-        const item = object(value);
-        return {
-          itemId: text(item.itemId),
-          flowId: text(item.flowId),
-          ...runMetadata(item),
-          state: member<CallbackCompensationItemState>(item.state, [
-            'queued',
-            'sending',
-            'received',
-            'failed',
-            'unknown',
-            'skipped',
-          ]),
-          auditPending: boolean(item.auditPending),
-          ...(item.reason === undefined ? {} : { reason: text(item.reason) }),
-          ...(item.httpStatus === undefined ? {} : { httpStatus: number(item.httpStatus) }),
-        };
-      }),
-      (item) => item.itemId,
-    ),
+    itemId: expected.itemId,
+    flowId: expected.flowId,
+    ...runMetadata(row),
+    state,
+    auditPending,
+    ...(row.reason === undefined ? {} : { reason: text(row.reason) }),
+    ...(httpStatus === undefined ? {} : { httpStatus }),
   };
 }

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { callbackCompensationService as service } from '../../api/callback-compensation'
-import { callbackCompensationErrorStatus } from '../../models/callbackCompensationErrors'
+import { callbackCompensationAuthorizationDenied, callbackCompensationErrorCode, callbackCompensationErrorStatus } from '../../models/callbackCompensationErrors'
 import type { CallbackCompensationCapabilities, CallbackCompensationContext } from '../../models/callbackCompensationTypes'
 import { useCallbackCompensation } from '../../hooks/callback-compensation/useCallbackCompensation'
 import { useCallbackCompensationIdentity } from '../../hooks/callback-compensation/useCallbackCompensationIdentity'
@@ -16,7 +16,7 @@ function Authorized({ context, capabilities, visible, onDenied }: {
       className="border-primary/30 bg-primary/5 text-primary hover:bg-primary/10"
       onClick={() => state.setOpen(true)}>
       <BellRing aria-hidden className="size-3.5" />终态回调补偿
-      {state.batch.batchId && <span aria-hidden className="size-1.5 rounded-full bg-primary" />}
+      {state.batch.batch && <span aria-hidden className="size-1.5 rounded-full bg-primary" />}
     </Button>}
     <CallbackCompensationDialog context={context} state={state} capabilities={capabilities} />
   </>
@@ -29,10 +29,12 @@ function CapabilityEntry({ context, visible }: { context: CallbackCompensationCo
   const [revoked, setRevoked] = useState(false)
   const request = useRef<AbortController | null>(null)
   const sequence = useRef(0)
+  const lastAuthorized = useRef<CallbackCompensationCapabilities | null>(null)
   const deny = useCallback(() => {
     // A mutation denial invalidates any older capability read, not just the visible dialog.
     ++sequence.current
     request.current?.abort()
+    lastAuthorized.current = null
     setCapabilities(null)
     setStatus('denied')
     setRevoked(true)
@@ -46,9 +48,19 @@ function CapabilityEntry({ context, visible }: { context: CallbackCompensationCo
       try {
         const value = await service.capabilities(context.workflowId, controller.signal)
         if (!active || controller.signal.aborted || serial !== sequence.current) return
+        lastAuthorized.current = value
         setCapabilities(value); setStatus('allowed'); setRevoked(false)
       } catch (failure) {
         if (!active || controller.signal.aborted || serial !== sequence.current) return
+        if (callbackCompensationErrorStatus(failure) === 403 &&
+          !callbackCompensationAuthorizationDenied(failure) && lastAuthorized.current) {
+          // Origin/CSRF misconfiguration is not identity revocation. Keep this dialog,
+          // but pause further sends until a successful capability read revalidates execution.
+          setCapabilities({ ...lastAuthorized.current, executionEnabled: false,
+            blockedReasons: [String(callbackCompensationErrorCode(failure))] })
+          return
+        }
+        lastAuthorized.current = null
         setCapabilities(null)
         setStatus([401, 403].includes(Number(callbackCompensationErrorStatus(failure))) ? 'denied' : 'unavailable')
       }
@@ -70,7 +82,7 @@ function CapabilityEntry({ context, visible }: { context: CallbackCompensationCo
 }
 
 /** The native workspace boundary aborts old actor/scope/workflow requests and discards their views.
- * Uncertain creates remain partitioned in memory, never cleared by this unmount. */
+ * No progress or uncertain request is restored/replayed after this unmount. */
 export function CallbackCompensation({ workflowId, title, visible = true }: { workflowId: string; title?: string; visible?: boolean }) {
   const identity = useCallbackCompensationIdentity()
   if (!workflowId || !identity) return null

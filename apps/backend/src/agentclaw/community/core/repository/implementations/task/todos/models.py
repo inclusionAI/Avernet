@@ -28,6 +28,7 @@ from agentclaw.community.core.task.todos.auto_import_models import (
     TodoAutoImportProgressStatus,
     TodoAutoImportRuleRecord,
     TodoAutoImportRuleStatus,
+    TodoAutoImportScheduleType,
     TodoAutoImportTriggerStatus,
 )
 from agentclaw.community.core.task.todos.models import TodoRecord, TodoStatus
@@ -405,13 +406,16 @@ class TodoAutoImportRuleModel(Base):
     )
     rule_id = Column(String(64), nullable=False)
     space_id = Column(AutoIncrementBigInteger, nullable=False)
+    name = Column(String(128), nullable=False, default="未命名自动化")
     source_type = Column(String(32), nullable=False, default="dima")
     source_container_ids_json = Column(Text, nullable=False)
     filter_text = Column(Text, nullable=False)
     bot_id = Column(String(256), nullable=False)
     scheduler_bot_id = Column(String(256), nullable=True)
     trigger_interval_seconds = Column(Integer, nullable=False, default=1800)
+    schedule_type = Column(String(16), nullable=False, default=TodoAutoImportScheduleType.INTERVAL.value)
     cron_expression = Column(String(128), nullable=False, default="*/30 * * * *")
+    timeout_secs = Column(Integer, nullable=False, default=1800)
     status = Column(String(32), nullable=False)
     cursor_updated_at = Column(DateTime, nullable=True)
     created_by = Column(String(256), nullable=False)
@@ -459,12 +463,15 @@ class TodoAutoImportRuleModel(Base):
         return TodoAutoImportRuleRecord(
             rule_id=self.rule_id,
             space_id=self.space_id,
+            name=self.name,
             source_container_ids=tuple(str(item) for item in container_ids),
             filter_text=self.filter_text,
             bot_id=self.bot_id,
             scheduler_bot_id=self.scheduler_bot_id,
             trigger_interval_seconds=self.trigger_interval_seconds,
+            schedule_type=TodoAutoImportScheduleType(self.schedule_type),
             cron_expression=self.cron_expression,
+            timeout_secs=self.timeout_secs,
             status=TodoAutoImportRuleStatus(self.status),
             cursor_updated_at=self.cursor_updated_at,
             created_by=self.created_by,
@@ -655,6 +662,7 @@ class TodoProductInteractionModel(Base):
         nullable=False,
     )
     interaction_id = Column(String(128), nullable=False)
+    client_request_id = Column(String(128), nullable=True)
     todo_id = Column(String(64), nullable=False)
     interaction_kind = Column(String(32), nullable=False)
     target_interaction_id = Column(String(128), nullable=True)
@@ -668,6 +676,10 @@ class TodoProductInteractionModel(Base):
     response_type = Column(String(64), nullable=True)
     response_message = Column(Text, nullable=True)
     failure_code = Column(String(64), nullable=True)
+    attempt_count = Column(Integer, nullable=False, default=0)
+    next_retry_at = Column(DateTime, nullable=True)
+    delivery_deadline_at = Column(DateTime, nullable=True)
+    last_attempt_at = Column(DateTime, nullable=True)
     env = Column(String(20), nullable=False, default=get_current_env)
     avernet_tenant = Column(String(64), nullable=False, server_default="teamclaw")
     gmt_create = Column(DateTime, nullable=False, server_default=func.now())
@@ -685,6 +697,13 @@ class TodoProductInteractionModel(Base):
             "interaction_id",
             name="uk_todo_product_interaction_tenant_env_id",
         ),
+        UniqueConstraint(
+            "avernet_tenant",
+            "env",
+            "todo_id",
+            "client_request_id",
+            name="uk_todo_product_interaction_request",
+        ),
         Index(
             "idx_todo_product_interaction_list",
             "avernet_tenant",
@@ -701,11 +720,20 @@ class TodoProductInteractionModel(Base):
             "delivery_state",
             "id",
         ),
+        Index(
+            "idx_todo_product_interaction_due",
+            "avernet_tenant",
+            "env",
+            "delivery_state",
+            "next_retry_at",
+            "id",
+        ),
     )
 
     def to_record(self) -> TodoProductInteraction:
         return TodoProductInteraction(
             interaction_id=self.interaction_id,
+            client_request_id=self.client_request_id,
             todo_id=self.todo_id,
             kind=TodoProductInteractionKind(self.interaction_kind),
             actor_id=self.actor_id,
@@ -722,6 +750,18 @@ class TodoProductInteractionModel(Base):
                 else None
             ),
             failure_code=self.failure_code,
+            attempt_count=self.attempt_count,
+            next_retry_at=(
+                self.next_retry_at.isoformat() if self.next_retry_at else None
+            ),
+            delivery_deadline_at=(
+                self.delivery_deadline_at.isoformat()
+                if self.delivery_deadline_at
+                else None
+            ),
+            last_attempt_at=(
+                self.last_attempt_at.isoformat() if self.last_attempt_at else None
+            ),
             created_at=self.gmt_create.isoformat(),
             updated_at=self.gmt_modified.isoformat(),
         )

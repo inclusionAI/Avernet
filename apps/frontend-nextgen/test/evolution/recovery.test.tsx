@@ -168,3 +168,55 @@ it('shows the real Bot name in task information and preserves the production con
   expect(screen.getByRole('link', { name: '查看原会话' })).toHaveAttribute('href',
     expect.stringContaining('https://production.example/workspace/chat?'));
 });
+
+it.each([
+  ['completed', 'no_recovery_needed', 'unknown', '无需自愈'],
+  ['completed', undefined, 'unknown', '尚未确认'],
+  ['canceled', undefined, 'unknown', '尚未确认'],
+  ['completed', 'no_recovery_needed', 'recovered', '已恢复'],
+  ['completed', 'no_recovery_needed', 'not_recovered', '未恢复'],
+] as const)('shows %s / %s / %s as %s in the list', async (status, completionReason, effect, expected) => {
+  jest.mocked(recoveryApi.list).mockResolvedValue({
+    items: [
+      {
+        taskId: 'result-display',
+        botId: 'test-bot',
+        entityId: 'test-owner',
+        env: 'prod',
+        sessionKey: 'agent:main:test',
+        status,
+        phase: 'assess',
+        effect,
+        completionReason,
+        createdAt: 1,
+      },
+    ],
+    page: 1,
+    pageSize: 20,
+    total: 1,
+  });
+  render(<RecoveryWorkspace spaceId={42} loading={false} ready />);
+  const badges = await screen.findAllByText(expected);
+  expect(badges.every((badge) => badge.classList.contains('bg-muted'))).toBe(expected === '无需自愈');
+  expect(screen.queryAllByText('尚未确认')).toHaveLength(expected === '尚未确认' ? badges.length : 0);
+});
+
+
+it('opens settings from a direct link only after space readiness and preserves URL state on close', async () => {
+  jest.mocked(useLocation).mockReturnValue({ pathname: '/evolution-factory',
+    search: '?openMonitoringSettings=1&keep=1', hash: '' } as ReturnType<typeof useLocation>);
+  jest.mocked(useEvolutionContext).mockReturnValue(context());
+  jest.mocked(recoveryApi.bots).mockResolvedValue({ items: [], nextCursor: null });
+  const view = render(<EvolutionFactory />);
+  expect(recoveryApi.bots).not.toHaveBeenCalled();
+  jest.mocked(useEvolutionContext).mockReturnValue(context('42'));
+  view.rerender(<EvolutionFactory />);
+  expect(await screen.findByRole('dialog')).toHaveTextContent('自愈设置');
+  expect(recoveryApi.bots).toHaveBeenCalledWith(expect.objectContaining({ spaceId: '42' }), expect.any(AbortSignal));
+  fireEvent.click(screen.getByRole('button', { name: '关闭自愈设置' }));
+  expect(history.push).toHaveBeenLastCalledWith('/evolution-factory?keep=1&tab=recovery');
+  jest.mocked(useLocation).mockReturnValue({ pathname: '/evolution-factory',
+    search: '?tab=recovery&keep=1', hash: '' } as ReturnType<typeof useLocation>);
+  view.rerender(<EvolutionFactory />);
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+});

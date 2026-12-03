@@ -1,12 +1,16 @@
 use super::*;
 pub struct FaultConsumer {
     pub inner: Arc<StoreInboxProducer>,
+    pub event_driven: AtomicBool,
+    pub discard_wakes: AtomicBool,
+    pub targeted_reads: Arc<std::sync::Mutex<Vec<Sid>>>,
     pub fail: Arc<AtomicBool>,
     pub opens: Arc<AtomicUsize>,
     pub failed_watch: Arc<std::sync::Mutex<Option<Sid>>>,
     pub mixed_failure: Arc<std::sync::Mutex<Option<Sid>>>,
 }
 struct FaultFeed {
+    targeted_reads: Arc<std::sync::Mutex<Vec<Sid>>>,
     failed_watch: Arc<std::sync::Mutex<Option<Sid>>>,
     mixed_failure: Arc<std::sync::Mutex<Option<Sid>>>,
     inner: Box<dyn ShardFeedPort>,
@@ -24,6 +28,13 @@ impl ShardFeedPort for FaultFeed {
     }
     async fn unwatch(&mut self, s: &Sid) -> Result<(), StoreError> {
         self.inner.unwatch(s).await
+    }
+    async fn next_for(&mut self, sid: &Sid, limits: ReadLimits) -> Result<FeedBatch, StoreError> {
+        self.targeted_reads.lock().unwrap().push(sid.clone());
+        if self.fail.swap(false, Ordering::SeqCst) {
+            return Err(StoreError::NotApplied { code: "injected_reader_failure".into() });
+        }
+        self.inner.next_for(sid, limits).await
     }
     async fn next(&mut self, l: ReadLimits, w: Duration) -> Result<FeedBatch, StoreError> {
         if self.fail.swap(false, Ordering::SeqCst) {
@@ -45,6 +56,14 @@ impl ShardFeedPort for FaultFeed {
 }
 #[async_trait]
 impl InboxConsumerPort for FaultConsumer {
+    fn supports_sid_wakes(&self) -> bool {
+        self.event_driven.load(Ordering::SeqCst)
+    }
+    async fn read_wakes(&self, shard: ShardId, after: Option<WakePosition>, wait: Duration) -> Result<WakePage, StoreError> {
+        let mut page = self.inner.read_wakes(shard, after, wait).await?;
+        if self.discard_wakes.load(Ordering::SeqCst) { page.sids.clear(); }
+        Ok(page)
+    }
     fn reader_resources(&self) -> Option<InboxReaderResources> {
         self.inner.reader_resources()
     }
@@ -57,6 +76,7 @@ impl InboxConsumerPort for FaultConsumer {
         let inner = self.inner.open(s).await?;
         self.opens.fetch_add(1, Ordering::SeqCst);
         Ok(Box::new(FaultFeed {
+            targeted_reads: self.targeted_reads.clone(),
             inner,
             fail: self.fail.clone(),
             failed_watch: self.failed_watch.clone(),

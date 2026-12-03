@@ -62,6 +62,7 @@ from agentclaw.community.core.task.todos.auto_import_models import (
     TodoAutoImportProgressStatus,
     TodoAutoImportRuleRecord,
     TodoAutoImportRuleStatus,
+    TodoAutoImportScheduleType,
 )
 from agentclaw.community.core.task.todos.errors import (
     TodoAutoImportCursorConflictError,
@@ -297,12 +298,15 @@ def _auto_import_rule(
     return TodoAutoImportRuleRecord(
         rule_id="rule_1",
         space_id=42,
+        name="自动导入",
         source_container_ids=("W1", "P1"),
         filter_text="只导入需要研发处理且尚未完成的事项",
         bot_id="bot_1",
         scheduler_bot_id="scheduler_bot_1",
         trigger_interval_seconds=300,
+        schedule_type=TodoAutoImportScheduleType.CRON,
         cron_expression="0 */2 * * *",
+        timeout_secs=1800,
         status=status,
         cursor_updated_at=AUTO_IMPORT_TIME.replace(tzinfo=None),
         created_by="human_1",
@@ -712,6 +716,7 @@ async def test_auto_import_rule_routes_forward_authenticated_human_fields():
     created_payload = await create_dima_auto_import_rule(
         body=CreateTodoAutoImportRuleRequest(
             space_id=42,
+            name="自动导入",
             source_container_ids=["W1", "P1"],
             filter_text="只导入需要研发处理且尚未完成的事项",
             bot_id="bot_1",
@@ -759,12 +764,15 @@ async def test_auto_import_rule_routes_forward_authenticated_human_fields():
             "operation": "create_rule",
             "space_id": 42,
             "actor_id": "human_1",
+            "name": "自动导入",
             "source_container_ids": ("W1", "P1"),
             "filter_text": "只导入需要研发处理且尚未完成的事项",
             "bot_id": "bot_1",
             "scheduler_bot_id": "scheduler_bot_1",
             "trigger_interval_seconds": 1800,
+            "schedule_type": TodoAutoImportScheduleType.INTERVAL,
             "cron_expression": "*/30 * * * *",
+            "timeout_secs": 1800,
         },
         {
             "operation": "list_rules",
@@ -877,12 +885,15 @@ async def test_auto_import_detail_update_progress_and_checkpoint_routes():
             "operation": "update_rule",
             "rule_id": "rule_1",
             "actor_id": "human_1",
+            "name": None,
             "source_container_ids": ("P2",),
             "filter_text": "只导入缺陷",
             "bot_id": "bot_2",
             "scheduler_bot_id": None,
             "trigger_interval_seconds": None,
+            "schedule_type": None,
             "cron_expression": None,
+            "timeout_secs": None,
             "status": "disabled",
         },
         {

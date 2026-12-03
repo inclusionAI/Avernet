@@ -139,6 +139,7 @@ impl StoreTaskFeed {
                     return Err(invalid("output_head_missing"));
                 }
             }
+            head.first_working = None;
             head.pending = Some(reservation.clone());
             if budget
                 .io(&key, self.write(&key, version, &head, &key))
@@ -174,7 +175,7 @@ impl StoreTaskFeed {
         Ok(AppendOutcome::Appended)
     }
 
-    async fn append_one(
+    pub(super) async fn append_one(
         &self,
         key: &str,
         id: EventId,

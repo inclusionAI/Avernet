@@ -1,5 +1,6 @@
 /** @jest-environment jsdom */
 import { BotManagementRuntimeItems } from '@/components/BotWorkshop/BotCard/BotManagementRuntimeItems';
+import BotStatusCell from '@/components/BotWorkshop/BotCard/BotStatusCell';
 import { BotStatusPublicationMenu } from '@/components/BotWorkshop/BotCard/BotStatusPublicationMenu';
 import type { ServicePublication } from '@/domain/botEditor';
 import { botEditorService } from '@/services/botWorkshop/botEditorService';
@@ -327,4 +328,52 @@ test('当前版本没有操作时，不展示其他版本的操作', async () =>
   fireEvent.click(screen.getByRole('button', { name: '服务 Bot 发布状态' }));
   expect(await screen.findByText('当前暂无可执行操作')).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: '提交试运行' })).not.toBeInTheDocument();
+});
+
+/** 失败行此前被 botManagementPolicy 整条隐藏（failed 且未声明动作 → visible:false），
+ *  导致 Popover 里的「退回草稿/查看发布详情」永远不可达（add-servicebot-failed-reset-draft 回归）。 */
+const failedBot = () =>
+  mapBotDto({
+    bot_id: 'bot-1',
+    card_id: 'bot-1:17',
+    publication_version: 3,
+    bot_name: '服务 Bot',
+    bot_type: 'service',
+    kind: 'service',
+    engine: 'openclaw',
+    publish_status: 'FAILED',
+  }).item;
+
+test('失败行即便未声明发布动作也保留状态菜单，退回草稿可达', async () => {
+  const bot = failedBot();
+  load.mockResolvedValue([
+    { ...item, version: 3, status: 'deploying', internalStatus: 'failed', availableActions: [] },
+  ]);
+  setup(bot);
+  fireEvent.click(screen.getByRole('button', { name: '服务 Bot 发布状态' }));
+  expect(await screen.findByRole('button', { name: '退回草稿' })).toBeInTheDocument();
+});
+
+/** 详情入口收口到状态菜单「查看发布详情」，徽章下方不再直出独立按钮（用户反馈去重）。 */
+test('失败行详情经状态菜单「查看发布详情」进入，无直出按钮', async () => {
+  const bot = failedBot();
+  load.mockResolvedValue([
+    { ...item, version: 3, status: 'deploying', internalStatus: 'failed', availableActions: [] },
+  ]);
+  const openDetail = jest.fn();
+  const rowClick = jest.fn();
+  render(
+    <div onClick={rowClick}>
+      <BotStatusCell
+        bot={bot}
+        onPublicationChanged={jest.fn().mockResolvedValue(undefined)}
+        onPublicationDetail={openDetail}
+      />
+    </div>,
+  );
+  expect(screen.queryByRole('button', { name: '查看失败详情' })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: '服务 Bot 发布状态' }));
+  fireEvent.click(await screen.findByRole('button', { name: '查看发布详情' }));
+  expect(openDetail).toHaveBeenCalledWith(bot);
+  expect(rowClick).not.toHaveBeenCalled();
 });

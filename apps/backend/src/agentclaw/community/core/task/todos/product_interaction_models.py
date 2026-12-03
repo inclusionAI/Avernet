@@ -7,6 +7,7 @@ from enum import StrEnum
 
 
 MAX_PRODUCT_INTERACTION_ID_LENGTH = 128
+MAX_PRODUCT_INTERACTION_CLIENT_REQUEST_ID_LENGTH = 128
 MAX_PRODUCT_INTERACTION_MESSAGE_LENGTH = 5000
 
 
@@ -15,6 +16,7 @@ class TodoProductInteractionKind(StrEnum):
 
     HUMAN_MESSAGE = "human_message"
     STOP_REQUEST = "stop_request"
+    GATE_FAILURE = "gate_failure"
 
 
 class TodoProductInteractionDeliveryState(StrEnum):
@@ -59,17 +61,23 @@ class TodoProductInteraction:
     product_collet_id: int
     created_at: str
     updated_at: str
+    client_request_id: str | None = None
     collet_rollout_id: int | None = None
     expected_revision: int | None = None
     target_interaction_id: str | None = None
     response: TodoProductInteractionResponse | None = None
     failure_code: str | None = None
+    attempt_count: int = 0
+    next_retry_at: str | None = None
+    delivery_deadline_at: str | None = None
+    last_attempt_at: str | None = None
 
 
 class TodoProductInteractionTimelineEventType(StrEnum):
     """Product facts displayed in the interaction history view."""
 
     TODO_STARTED = "todo_started"
+    AUTOMATIC_ADJUSTMENT = "automatic_adjustment"
     STAGE_STARTED = "stage_started"
     PROGRESS = "progress"
     ARTIFACT = "artifact"
@@ -128,9 +136,7 @@ class TodoProductInteractionPage:
     items: tuple[TodoProductInteraction, ...]
     can_send: bool
     blocking_interaction_id: str | None
-    timeline: TodoProductInteractionTimeline = (
-        TodoProductInteractionTimeline()
-    )
+    timeline: TodoProductInteractionTimeline = TodoProductInteractionTimeline()
 
 
 def build_product_interaction_id() -> str:
@@ -139,6 +145,12 @@ def build_product_interaction_id() -> str:
     import uuid
 
     return f"tpi_{uuid.uuid4().hex}"
+
+
+def build_gate_failure_interaction_id(todo_id: str, stage_rollout_id: int) -> str:
+    """Build the idempotent identity for one failed gate handling attempt."""
+
+    return f"gate_failure:{todo_id}:{stage_rollout_id}"
 
 
 def build_stop_request_id(interaction_id: str) -> str:

@@ -29,6 +29,7 @@ user_config:
     engine_adapter: "real"
     file_transfer: "stub"
     database: "mariadb"
+    changeflow: "stub"  # stub | real (ChangeFlow observe audit; OSS defaults off)
     sandbox:
       arca: "aliyun_ack"
       desktop: "stub"

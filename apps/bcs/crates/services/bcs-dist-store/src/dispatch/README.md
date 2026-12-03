@@ -19,6 +19,10 @@ receipt together; only then can the pending journal slot be cleared. Receipts
 survive input dequeue and outbox advancement. Replay compares full immutable
 completion identity and effect body, never an opaque proof. A failed verifier is
 followed by another receipt read to cover concurrent completion/outbox advance.
+Only the successful reservation of a new directory entry skips the dispatch
+probe. The write is create-only. A rejected create probes for the receipt;
+unknown writes are reconciled on replay. Cleanup always reads the current
+shared journal and conditionally removes only the matching intent.
 
 The document's version, due and execution/control state are authoritative. `sched`
 and `held` are hints. `scan_due` independently traverses the retained directory
@@ -56,8 +60,9 @@ A new request against a proven terminal dispatch records that outcome and
 evidence rather than creating another cancellation obligation.
 
 Worker writes use the exact observed revision (EQ); receipts and control changes
-commit together. Connector writes use a strictly greater revision (GT): normally
-the last read plus one, or `epoch × 10^9` on claim. A claim changes only holder,
+commit together. For a pristine inline `Created` record, **all** competing first claimers
+compare the exact revision. Other claims and takeovers use `epoch × 10^9`;
+holder updates use the last read plus one. A claim changes only holder,
 initial phase and the optional Connector object; it cannot overwrite a racing
 Worker cancel or queued input. A former holder's late write cannot cross the new
 version band. A terminal write sets `due=0` in the same mutation as its evidence.
@@ -65,8 +70,23 @@ Object updates recursively merge; `null` removes an obsolete field, while arrays
 (including queued inputs and receipts) replace as units. Worker journals and
 scan cursors still use exact whole-document replacement.
 
-Connector takeover requires the prior holder to be definitively dead. Retries by
-an already current owner do not start another actor. A durable send intent and
+The Connector lists the DID as held before the claim. With a current partition
+proof, an unexpired inline request, no cancel or prior execution, and negotiated
+durable start deduplication, the exact claim may also record `Sending`. Only a
+definite CAS reply grants a one-use first-send permit; it never survives a
+resume. Check the deadline again before the network call. An uncertain start
+uses the original ID, context and payload under downstream deduplication, or
+queries by request ID; without either it remains unresolved. Blob requests and
+unproven capabilities keep the ordinary `Claimed` then `Sending` path.
+
+**Rollout:** drain old first claimers (including in-flight GT writes) before
+running these claimers in the same namespace; an old epoch jump could otherwise
+overwrite an exact first claim. Keep the Agent's authenticated endpoint and
+negotiated deduplication contract stable during recovery.
+
+Without a partition ownership proof, Connector takeover requires the prior
+holder to be definitively dead. Retries by an already current owner do not
+start another actor. A durable send intent and
 contiguous acceptance watermark protect pending input; a cancel observation alone
 never ends a call. See `bcs-dist-connector-store` for the authoritative rules.
 
@@ -74,7 +94,9 @@ Worker and Connector must configure the same `CommandStreams` partition count.
 Each physical hint has its own acknowledgement. Duplicate hints are harmless:
 the dispatch record decides who can act. A lost or trimmed hint does not remove
 the independent Worker recovery obligation. Notifications are trimmed to a target
-of 4,096 after append; trim failure does not roll back an append.
+of 4,096 on the first successful append and about every 128 appends per stream
+per producer thereafter. Every notification still appends; trim failure does
+not roll it back.
 
 ## Explicit initial capacities
 

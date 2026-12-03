@@ -19,6 +19,7 @@ user_config:
       poolab: stub
     bot:
       teclaw: stub
+    changeflow: "stub"  # stub | real (ChangeFlow observe audit; OSS defaults off)
     database: sqlite
   database:
     database_url: "sqlite:///:memory:"

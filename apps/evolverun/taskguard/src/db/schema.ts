@@ -1,3 +1,4 @@
+import { approvalCardSnapshotMigrations } from "./migrations/approval-card-snapshot.js";
 /**
  * Schema DDL for workflow engine tables.
  *
@@ -890,4 +891,5 @@ END`,
       `ALTER TABLE flow_runs ADD COLUMN state_json TEXT`,
     ],
   },
+  ...approvalCardSnapshotMigrations,
 ];

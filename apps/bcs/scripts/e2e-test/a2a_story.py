@@ -293,7 +293,10 @@ class A2aStory(Story):
     def request(self, method, path, body=None, **kwargs):
         value = super().request(method, path, body, **kwargs)
         if path.startswith("/api/v1/collaboration/a2a/"):
-            assert set(value) == {"code", "message", "data", "request_id"}
+            required = {"code", "message", "data", "request_id"}
+            assert required <= value.keys() <= required | {"traceId"}
+            if "traceId" in value:
+                assert isinstance(value["traceId"], str) and value["traceId"]
             expected = kwargs.get("status", 200)
             assert value["code"] == expected * 100
             assert value["request_id"]

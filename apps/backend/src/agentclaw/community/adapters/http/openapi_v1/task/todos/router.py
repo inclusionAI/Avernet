@@ -22,6 +22,7 @@ from agentclaw.community.adapters.http.openapi_v1.principal import (
     call_user,
     USER_ID_DESCRIPTION,
     caller_owner_id,
+    caller_user_display_name,
     refuse_app_only_caller,
 )
 from agentclaw.community.adapters.http.openapi_v1.responses import (
@@ -37,6 +38,9 @@ from agentclaw.community.api.task.todo_artifact_query_service import (
 )
 from agentclaw.community.api.task.todo_auto_import_service import (
     TodoAutoImportServiceProtocol,
+)
+from agentclaw.community.core.task.todos.auto_import_models import (
+    TodoAutoImportScheduleType,
 )
 from agentclaw.community.api.task.todo_product_creation_service import (
     TodoProductCreationServiceProtocol,
@@ -432,12 +436,15 @@ async def create_dima_auto_import_rule(
         service.create_rule,
         space_id=body.space_id,
         actor_id=actor_id,
+        name=body.name,
         source_container_ids=tuple(body.source_container_ids),
         filter_text=body.filter_text,
         bot_id=body.bot_id,
         scheduler_bot_id=body.scheduler_bot_id,
         trigger_interval_seconds=body.trigger_interval_seconds,
+        schedule_type=TodoAutoImportScheduleType(body.schedule_type),
         cron_expression=body.cron_expression,
+        timeout_secs=body.timeout_secs,
     )
     response.status_code = 201
     return created(TodoAutoImportRuleResponse.from_record(rule), request)
@@ -502,6 +509,7 @@ async def update_dima_auto_import_rule(
         service.update_rule,
         rule_id=rule_id,
         actor_id=actor_id,
+        name=body.name,
         source_container_ids=(
             tuple(body.source_container_ids)
             if body.source_container_ids is not None
@@ -511,7 +519,13 @@ async def update_dima_auto_import_rule(
         bot_id=body.bot_id,
         scheduler_bot_id=body.scheduler_bot_id,
         trigger_interval_seconds=body.trigger_interval_seconds,
+        schedule_type=(
+            TodoAutoImportScheduleType(body.schedule_type)
+            if body.schedule_type is not None
+            else None
+        ),
         cron_expression=body.cron_expression,
+        timeout_secs=body.timeout_secs,
         status=body.status,
     )
     return envelope(TodoAutoImportRuleResponse.from_record(rule), request)
@@ -698,11 +712,13 @@ async def create_todo_product_interaction(
         TodoProductInteractionServiceProtocol
     ),
 ) -> Envelope[TodoProductInteractionResponseSchema]:
-    """Persist and send one Human Product interaction under single-flight."""
+    """Persist one Human Product interaction for asynchronous delivery."""
     actor_id = call_user(user_id=user_id, principal=principal)
     result = await service.send_interaction(
         todo_id=todo_id,
         actor_id=actor_id,
+        actor_name=caller_user_display_name(principal),
+        client_request_id=body.client_request_id,
         message=body.message,
         reply_to_interaction_id=body.reply_to_interaction_id,
     )
@@ -730,6 +746,7 @@ async def cancel_todo_product_interaction(
     result = await service.cancel_interaction(
         todo_id=todo_id,
         actor_id=actor_id,
+        actor_name=caller_user_display_name(principal),
         interaction_id=interaction_id,
     )
     return envelope(TodoProductInteractionResponseSchema.from_record(result), request)

@@ -1,8 +1,7 @@
-//! One outbox effect per visit, with persistent replay attempt classification.
+//! One proven committed effect per visit. Only legacy isolation needs attempt records.
 use super::{commit::verify_checkpoint, effects::*, engine::*};
 use crate::runtime::{err, store_error};
 use bcs_dist_encoding::digest_json;
-use bcs_dist_model::*;
 use bcs_service_api::{
     port::repo::distributed::{common::*, control::*, session::CommittedBatch},
     types::dist_runtime::RuntimeError,
@@ -14,23 +13,25 @@ impl WorkerProcessor {
         batch: &CommittedBatch,
         receipt: &CommitReceipt,
     ) -> Result<Option<CompletedEffects>, RuntimeError> {
-        let digest = digest_json(&serde_json::json!({"batch":batch}));
-        let attempt = if let Some(effect) = batch.effects.first() {
-            Some(
-                self.begin_risk(
-                    slot,
-                    "effect",
-                    digest.clone(),
-                    Digest("outbox-replay:v1".into()),
-                    (self.ports.now)(),
-                    Some((&effect.id, &effect.content_digest)),
-                )
-                .await?,
-            )
-        } else {
-            None
-        };
         let owner = slot.acquired.ownership.clone();
+        let control = slot.control.as_ref().ok_or_else(|| err("control_missing"))?;
+        if control.owner != owner || control.head != receipt.sequence {
+            return Err(err("control_head_conflict"));
+        }
+        // The driver verified the current owner/head and checkpoint receipt.
+        // EffectPorts verifies every committed body and its provider completion.
+        let legacy = match &control.control.mode {
+            ControlMode::Normal => None,
+            ControlMode::Quarantined { .. } => {
+                if let Some(effect) = batch.effects.first() {
+                    let digest = digest_json(&serde_json::json!({"batch":batch}));
+                    let attempt = self.begin_legacy_replay(slot, digest.clone(),
+                        &effect.id, &effect.content_digest).await?;
+                    Some((attempt, digest))
+                } else { None }
+            }
+            _ => return Err(err("session_control_paused")),
+        };
         let result = self
             .effects
             .replay(
@@ -38,13 +39,14 @@ impl WorkerProcessor {
                 receipt,
                 self.config.request_timeout,
                 &mut slot.replay,
+                &mut slot.dispatch_specs,
                 || self.runtime.may_continue_round(&owner).unwrap_or(false),
             )
             .await;
         match result {
             Ok(completed) => {
                 if completed.is_some()
-                    && let Some(attempt) = attempt
+                    && let Some((attempt, digest)) = legacy
                 {
                     slot.risk_outcome = Some((
                         attempt,
@@ -66,7 +68,7 @@ impl WorkerProcessor {
                     && slot.evaluation.is_none()
                     && slot.settlement.is_none()
                     && !slot.round_started;
-                if let Some(attempt) = attempt {
+                if let Some((attempt, _)) = legacy {
                     slot.risk_outcome = Some((
                         attempt,
                         AttemptOutcome::Transient {
