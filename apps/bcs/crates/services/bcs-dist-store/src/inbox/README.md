@@ -64,13 +64,18 @@ head. On rejection or an uncertain reply, an exact-ID range compares the complet
 stored fields. Matching fields confirm the original append. A foreign row or a
 definitive ID rejection with no matching row permits a tail read. The next ID
 uses the larger of the current Unix microsecond and the tail's minor component
-plus one. An uncertain write with no visible row retries the same ID within the
-append budget.
+plus one. Retry immediately after choosing the new ID. The append allows up to
+eight attempts in 500 ms, including reads and writes. An uncertain write with
+no visible row retries the same ID while that budget remains. Budget expiry
+returns `OutcomeUnknown`.
 
-The unconfirmed ID lives only for that append call. A later retry without it
-can leave a physical duplicate if the earlier append landed. Admission-backed
-inputs are delivered at the selected position. Intermediate events retain
-their dispatch, holder epoch and sequence identity for Worker deduplication.
+The unconfirmed ID lives only for that append call. If the original append
+landed and admission has yet to select a position, a retry in a new call can
+append a second physical row. The Worker delivers the input once at the position
+selected by admission. That position can follow another input appended after
+the original attempt. For example, a physical sequence of A, B, A can be
+delivered as B, A when admission selects the second A. Intermediate events
+retain their dispatch, holder epoch and sequence identity for Worker deduplication.
 
 This phase assumes a fresh, retained Inbox and one active writing site. Ordered
 replay copies each complete ID and all fields in source order. A Worker can resume
