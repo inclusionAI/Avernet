@@ -42,16 +42,17 @@ export function RecoveryDetail({ taskId, recordId, spaceId, onBack }: RecoveryDe
     const controller = new AbortController();
     async function load() {
       try {
-        const nextRecord = recordId ? await recoveryService.record(recordId, spaceId!, controller.signal) : undefined;
+        const nextRecord =
+          recordId && spaceId ? await recoveryService.record(recordId, spaceId, controller.signal) : undefined;
+        if (recordId && (!nextRecord || nextRecord.recordId !== recordId)) {
+          setError('诊断记录详情响应不完整，请刷新重试。');
+          return;
+        }
         const id = nextRecord?.taskId || taskId;
         const value = id ? await recoveryService.detail(id, controller.signal) : undefined;
         if (controller.signal.aborted) return;
-        if (value && (value.taskId !== id || !Array.isArray(value.timeline) || !value.request?.target)) {
+        if (id && (!value || value.taskId !== id || !Array.isArray(value.timeline) || !value.request?.target)) {
           setError('自愈任务详情响应不完整，请刷新重试。');
-          return;
-        }
-        if (nextRecord && nextRecord.recordId !== recordId) {
-          setError('诊断记录详情响应不完整，请刷新重试。');
           return;
         }
         setTask(value);

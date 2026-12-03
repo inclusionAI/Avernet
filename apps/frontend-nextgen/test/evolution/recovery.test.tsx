@@ -416,11 +416,11 @@ it('uses the shared diagnosis detail without recovery progress and keeps refresh
   render(<RecoveryDetail recordId={record.recordId} spaceId="42" onBack={onBack} />);
   expect(await screen.findByText(record.businessDiagnosis!)).toBeInTheDocument();
   expect(screen.getByText('会话 Key').parentElement).toHaveTextContent(namedRecovery.sessionKey);
-  expect(screen.getByRole('heading', { name: '任务信息', exact: true })).toBeInTheDocument();
+  expect(screen.getByRole('heading', { name: '任务信息' })).toBeInTheDocument();
   expect(screen.getByText('Owner ID').parentElement).toHaveTextContent(record.entityId);
   expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
   expect(recoveryApi.detail).not.toHaveBeenCalled();
-  const diagnosis = screen.getByRole('heading', { name: '诊断详情', exact: true }).parentElement!;
+  const diagnosis = screen.getByRole('heading', { name: '诊断详情' }).parentElement!;
   expect(diagnosis).toHaveTextContent('诊断结论');
   expect(diagnosis).toHaveTextContent('诊断时间');
   expect(diagnosis).toHaveTextContent('诊断编号');
@@ -481,14 +481,12 @@ it('opens the real recovery task when a diagnosis record already has one', async
     judgment: null,
     timeline: [],
   };
-  jest
-    .mocked(recoveryApi.record)
-    .mockResolvedValue({
-      ...namedRecord,
-      diagnosisId: 'diag-linked',
-      businessDiagnosis: '原始诊断',
-      systemDiagnosis: null,
-    });
+  jest.mocked(recoveryApi.record).mockResolvedValue({
+    ...namedRecord,
+    diagnosisId: 'diag-linked',
+    businessDiagnosis: '原始诊断',
+    systemDiagnosis: null,
+  });
   jest.mocked(recoveryApi.detail).mockResolvedValue(task);
   render(<RecoveryDetail recordId={namedRecord.recordId} spaceId="42" onBack={() => {}} />);
   expect(await screen.findByText('真实诊断')).toBeInTheDocument();
