@@ -303,6 +303,24 @@ def test_transition_status_requires_expected_status(db):
         )
 
 
+def test_list_product_todos_excludes_processed_rows_before_limiting(db):
+    repo = TodoRepository(db)
+    first = _create(repo, title="First")
+    second = _create(repo, title="Second")
+    repo.bind_product_collet(todo_id=first.todo_id, product_collet_id=101)
+    repo.bind_product_collet(todo_id=second.todo_id, product_collet_id=102)
+    _transition(repo, first.todo_id, TodoStatus.PENDING, TodoStatus.IN_PROGRESS)
+    _transition(repo, second.todo_id, TodoStatus.PENDING, TodoStatus.IN_PROGRESS)
+
+    rows = repo.list_product_todos_by_statuses(
+        statuses=(TodoStatus.IN_PROGRESS,),
+        limit=1,
+        excluded_todo_ids=(first.todo_id,),
+    )
+
+    assert tuple(row.todo_id for row in rows) == (second.todo_id,)
+
+
 def test_repository_isolates_tenants_for_reads_and_scheduler_scans(db):
     repo = TodoRepository(db)
     with avernet_tenant_scope("tenant-a"):

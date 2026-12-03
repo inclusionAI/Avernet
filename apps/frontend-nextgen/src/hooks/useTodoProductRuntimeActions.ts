@@ -3,12 +3,12 @@ import type {
   CompleteTodoStageReviewInput,
   CreateTodoProductInteractionInput,
   TodoProductInteraction,
-  TodoProductInteractionResponseType,
   TodoRecord,
   TodoStageProgress,
 } from '@/domain/todos/models';
 import {
   buildSendingInteraction,
+  createProductInteractionClientRequestId,
   replaceFailedDraftWithSending,
 } from '@/domain/todos/productInteractionDrafts';
 import { canInteractWithProductTodo } from '@/domain/todos/status';
@@ -26,11 +26,6 @@ interface TodoProductRuntimeActionsOptions {
   selectedTodo: TodoRecord | null;
   isProductInteractionRuntime: boolean;
   onListRefresh?: () => Promise<void> | void;
-  rolloutRevision?: number;
-  onExecutionRefreshRequested?: (input: {
-    previousRolloutRevision?: number;
-    responseType: TodoProductInteractionResponseType;
-  }) => Promise<void> | void;
   refreshProgress: (expandedStageCode?: string) => Promise<void>;
   refreshProductInteractions: () => Promise<void>;
 }
@@ -40,8 +35,6 @@ export function useTodoProductRuntimeActions({
   selectedTodo,
   isProductInteractionRuntime,
   onListRefresh,
-  rolloutRevision,
-  onExecutionRefreshRequested,
   refreshProgress,
   refreshProductInteractions,
 }: TodoProductRuntimeActionsOptions) {
@@ -115,10 +108,22 @@ export function useTodoProductRuntimeActions({
         return false;
       }
 
+      const failedDraft = draftInteractions.find(
+        (interaction) =>
+          interaction.deliveryState === 'failed' &&
+          interaction.requestMessage === text &&
+          interaction.targetInteractionId === input.replyToInteractionId,
+      );
+      const clientRequestId =
+        input.clientRequestId ??
+        failedDraft?.clientRequestId ??
+        createProductInteractionClientRequestId();
+
       draftInteractionSeqRef.current += 1;
       const draftId = `local-interaction-${draftInteractionSeqRef.current}`;
       const optimisticInteraction = buildSendingInteraction({
         draftId,
+        clientRequestId,
         todoId,
         actorId: selectedTodo.ownerId || '',
         message: text,
@@ -130,25 +135,15 @@ export function useTodoProductRuntimeActions({
       setMutationLoading(true);
       try {
         const interaction = await addTodoProductInteraction(todoId, {
+          clientRequestId,
           message: text,
           replyToInteractionId: input.replyToInteractionId,
         });
-        setDraftInteractions((current) => current.filter((item) => item.interactionId !== draftId));
+        setDraftInteractions((current) =>
+          current.map((item) => (item.interactionId === draftId ? interaction : item)),
+        );
         notifySuccess('互动已提交');
-        const responseType = interaction.response?.type;
-        const executionRefresh =
-          responseType === 'OPTIMIZE' || responseType === 'RE_DO'
-            ? onExecutionRefreshRequested?.({
-                previousRolloutRevision: rolloutRevision,
-                responseType,
-              })
-            : undefined;
-        await Promise.all([
-          refreshProductInteractions(),
-          refreshProgress(),
-          executionRefresh,
-        ]);
-        await onListRefresh?.();
+        await refreshProductInteractions();
         return true;
       } catch (cause) {
         safeReportError(cause, { title: '提交互动失败' });
@@ -166,12 +161,9 @@ export function useTodoProductRuntimeActions({
       }
     },
     [
+      draftInteractions,
       isProductInteractionRuntime,
-      onExecutionRefreshRequested,
-      onListRefresh,
       refreshProductInteractions,
-      refreshProgress,
-      rolloutRevision,
       selectedTodo,
       setMutationLoading,
       todoId,

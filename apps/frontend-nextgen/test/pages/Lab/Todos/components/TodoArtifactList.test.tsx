@@ -70,3 +70,27 @@ test('Markdown 文件产物在页面内渲染预览，不再另开下载', async
   anchorClick.mockRestore();
   expect(anchorClick).not.toHaveBeenCalled();
 });
+
+test('执行中轮询替换同一产物对象时不重复加载已打开的预览', async () => {
+  onReadFile.mockResolvedValue(
+    new Blob(['# 执行中产物\n'], { type: 'text/markdown' }),
+  );
+  const artifact = fileArtifact('执行中产物.md', 'text/markdown');
+  const view = render(
+    <TodoArtifactList artifacts={[artifact]} onReadFile={onReadFile} />,
+  );
+
+  fireEvent.click(screen.getByRole('button', { name: '预览' }));
+  expect(await screen.findByRole('heading', { name: '执行中产物' })).toBeInTheDocument();
+  expect(onReadFile).toHaveBeenCalledTimes(1);
+
+  view.rerender(
+    <TodoArtifactList
+      artifacts={[{ ...artifact, content: { ...artifact.content } }]}
+      onReadFile={onReadFile}
+    />,
+  );
+
+  await waitFor(() => expect(onReadFile).toHaveBeenCalledTimes(1));
+  expect(screen.getByRole('heading', { name: '执行中产物' })).toBeInTheDocument();
+});

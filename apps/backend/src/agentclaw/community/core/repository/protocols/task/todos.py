@@ -105,8 +105,9 @@ class TodoRepositoryProtocol(Protocol):
         *,
         statuses: tuple[TodoStatus, ...],
         limit: int,
+        excluded_todo_ids: tuple[str, ...] = (),
     ) -> tuple[TodoRecord, ...]:
-        """Return active Product-bound Todos for periodic runtime work."""
+        """Return Product-bound Todos after tick-local exclusions and before limit."""
         ...
 
     @abstractmethod
