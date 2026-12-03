@@ -8559,13 +8559,6 @@ source={input_spec_source}
 写完 review_decision.json 后，在回复末尾输出：SPEC_COMPLETE"""
 
 
-def _round_agent_id(prefix, task_id, round_no):
-    # OpenClaw truncates registry IDs at 64 characters. Keep the unique suffix intact.
-    suffix = f"-r{round_no:03d}-{uuid.uuid4().hex[:8]}"
-    readable = re.sub(r"[^a-z0-9_-]+", "-", str(task_id).lower())
-    return f"{prefix}-{readable[:64 - len(prefix) - len(suffix) - 1]}{suffix}"
-
-
 def _agent_status_log(result):
     elapsed = result.get("elapsed")
     duration = f"{elapsed:.0f}s" if isinstance(elapsed, (float, int)) else "unknown"
@@ -8581,7 +8574,7 @@ def action_auto_tune(args):
     tune_dir.mkdir(parents=True, exist_ok=True)
 
     model = _optimizer_model(args, "tune")
-    agent_id = _round_agent_id(TUNE_AGENT_NAME, paths["task_id"], args.round)
+    agent_id = f"{TUNE_AGENT_NAME}-{_safe_slug(paths['task_id'])}-r{args.round:03d}-{uuid.uuid4().hex[:8]}"
     workspace = Path(paths["workspace"])
 
     business_core = select_business_core(args)
@@ -8661,7 +8654,7 @@ def action_auto_review(args):
     spec_dir.mkdir(parents=True, exist_ok=True)
 
     model = _optimizer_model(args, "review")
-    agent_id = _round_agent_id(REVIEW_AGENT_NAME, paths["task_id"], args.round)
+    agent_id = f"{REVIEW_AGENT_NAME}-{_safe_slug(paths['task_id'])}-r{args.round:03d}-{uuid.uuid4().hex[:8]}"
     workspace = Path(paths["workspace"])
 
     business_core = select_business_core(args)

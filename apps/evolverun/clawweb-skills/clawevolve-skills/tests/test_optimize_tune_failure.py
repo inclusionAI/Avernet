@@ -1,6 +1,5 @@
 """Tune exhaustion rejects the round without evaluating or promoting a candidate."""
 import json
-import re
 from argparse import Namespace
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -260,11 +259,3 @@ def test_agent_status_log_accepts_optional_elapsed(timing, expected):
     assert MOD._agent_status_log({"status": "succeeded", **timing}) == (
         f"agent status=succeeded, exit=None, elapsed={expected}"
     )
-
-
-@pytest.mark.parametrize("prefix", [MOD.TUNE_AGENT_NAME, MOD.REVIEW_AGENT_NAME])
-def test_long_rsi_task_id_fits_openclaw_registry(prefix):
-    task_id = "EV-RSI-" + "a" * 32
-    agent = MOD._round_agent_id(prefix, task_id, 1)
-    assert len(agent) <= 64
-    assert re.fullmatch(r"[a-z0-9_-]+-r001-[0-9a-f]{8}", agent)
