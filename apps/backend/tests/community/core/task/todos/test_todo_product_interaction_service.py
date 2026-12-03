@@ -326,12 +326,22 @@ class _Repository:
         )
 
     def fail_interaction(
-        self, *, interaction_id: str, failure_code: str
+        self,
+        *,
+        interaction_id: str,
+        failure_code: str,
+        response_type: str | None = None,
+        response_message: str | None = None,
     ) -> TodoProductInteraction:
         return self._update(
             interaction_id,
             delivery_state=TodoProductInteractionDeliveryState.FAILED,
             failure_code=failure_code,
+            response=(
+                TodoProductInteractionResponse(response_type, response_message or "")
+                if response_type is not None
+                else None
+            ),
         )
 
     def mark_cancelled(
@@ -1430,4 +1440,7 @@ def test_gate_failure_requires_replan_and_new_rollout() -> None:
     assert summary["failed_interactions"] == ("gate_failure:todo_1:1001",)
     assert repository.rows["gate_failure:todo_1:1001"].failure_code == (
         "gate_failure_not_replanned"
+    )
+    assert repository.rows["gate_failure:todo_1:1001"].response == (
+        TodoProductInteractionResponse(type="DO_NOTHING", message="保持原方案")
     )

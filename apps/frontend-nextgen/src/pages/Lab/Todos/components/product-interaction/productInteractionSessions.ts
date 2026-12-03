@@ -17,6 +17,12 @@ export interface TodoProductInteractionSessionView {
 
 const FALLBACK_ASSISTANT_SESSION_ID = 'timeline_todo_assistant';
 
+function userVisibleInteractions(
+  interactions: TodoProductInteraction[],
+): TodoProductInteraction[] {
+  return interactions.filter((interaction) => interaction.kind !== 'gate_failure');
+}
+
 function fallbackAssistantSession(
   timeline: TodoProductInteractionTimeline,
   interactions: TodoProductInteraction[],
@@ -108,19 +114,17 @@ export function buildProductInteractionSessionViews(
   timeline: TodoProductInteractionTimeline,
   interactions: TodoProductInteraction[],
 ): TodoProductInteractionSessionView[] {
+  const visibleInteractions = userVisibleInteractions(interactions);
   const nativeSessions = timeline.sessions.length
     ? timeline.sessions
     : [
         fallbackAssistantSession(timeline, interactions),
-        ...fallbackHumanSessions(interactions),
+        ...fallbackHumanSessions(visibleInteractions),
       ];
-  const sessions = withLocalInteractions(
-    nativeSessions,
-    interactions,
-  );
+  const sessions = withLocalInteractions(nativeSessions, visibleInteractions);
   const eventById = new Map(timeline.events.map((event) => [event.eventId, event]));
   const interactionById = new Map(
-    interactions.map((interaction) => [interaction.interactionId, interaction]),
+    visibleInteractions.map((interaction) => [interaction.interactionId, interaction]),
   );
 
   return sessions.map((session) => ({

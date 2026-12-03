@@ -491,7 +491,12 @@ class TodoProductInteractionRepository(TodoProductInteractionRepositoryProtocol)
             return row.to_record()
 
     def fail_interaction(
-        self, *, interaction_id: str, failure_code: str
+        self,
+        *,
+        interaction_id: str,
+        failure_code: str,
+        response_type: str | None = None,
+        response_message: str | None = None,
     ) -> TodoProductInteraction:
         return self._transition(
             interaction_id,
@@ -502,6 +507,8 @@ class TodoProductInteractionRepository(TodoProductInteractionRepositoryProtocol)
                 TodoProductInteractionDeliveryState.CANCEL_REQUESTED,
             },
             failure_code=failure_code,
+            response_type=response_type,
+            response_message=response_message,
         )
 
     def mark_cancelled(
@@ -524,6 +531,8 @@ class TodoProductInteractionRepository(TodoProductInteractionRepositoryProtocol)
         allowed: set[TodoProductInteractionDeliveryState],
         *,
         failure_code: str | None = None,
+        response_type: str | None = None,
+        response_message: str | None = None,
     ) -> TodoProductInteraction:
         with self._transaction() as db:
             row = (
@@ -545,6 +554,9 @@ class TodoProductInteractionRepository(TodoProductInteractionRepositoryProtocol)
             row.next_retry_at = None
             if failure_code is not None:
                 row.failure_code = failure_code
+            if response_type is not None:
+                row.response_type = response_type
+                row.response_message = response_message or ""
             db.flush()
             return row.to_record()
 

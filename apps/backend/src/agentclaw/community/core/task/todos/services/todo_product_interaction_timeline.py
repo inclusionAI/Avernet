@@ -223,6 +223,11 @@ def _session_event_ids(
     automatic_index_by_rollout = {
         adjustment.target_rollout_id: index
         for index, adjustment in enumerate(automatic)
+        if adjustment.target_rollout_id is not None
+    }
+    automatic_index_by_event_id = {
+        f"timeline_automatic_adjustment_{adjustment.adjustment_id}": index
+        for index, adjustment in enumerate(automatic)
     }
     session_index_by_interaction_id = {
         interaction.interaction_id: session_index + 1
@@ -230,7 +235,9 @@ def _session_event_ids(
         for interaction in session.interactions
     }
     for event in events:
-        automatic_index = automatic_index_by_rollout.get(event.rollout_id)
+        automatic_index = automatic_index_by_event_id.get(event.event_id)
+        if automatic_index is None:
+            automatic_index = automatic_index_by_rollout.get(event.rollout_id)
         if automatic_index is not None:
             automatic_event_ids[automatic_index].append(event.event_id)
             continue
