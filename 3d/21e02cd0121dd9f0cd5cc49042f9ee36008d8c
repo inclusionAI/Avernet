@@ -1,0 +1,61 @@
+apps/frontend-nextgen/src/pages/EvolutionFactory/Recovery/RecoveryDetailSections.tsx
+  s_0d2d7f5762ab21::t_1d743b3646c764 16,27,58-60,62
+  s_0d2d7f5762ab21::t_de51fe4267283c 3,28-37,51-57
+apps/frontend-nextgen/src/domain/recovery/presentation.ts
+  s_bffa39660e2c66::t_bb76b63c46daad 4-17,27-28
+  s_0d2d7f5762ab21::t_1d743b3646c764 1,21,64,69-70,74-76
+  s_bffa39660e2c66::t_a9c6dc1a0425fe 20
+  s_0d2d7f5762ab21::t_de51fe4267283c 61-63
+  s_bffa39660e2c66::t_fee7b3634f0ca0 26
+  s_bffa39660e2c66::t_98bc3c13f03ebf 18-19,22-25
+apps/frontend-nextgen/src/pages/EvolutionFactory/Recovery/RecoveryDetail.tsx
+  s_0d2d7f5762ab21::t_1d743b3646c764 3-4,11,16-21,23,43-67,69-71,73,104-106,115,124,138,157,160,178,182
+  s_bffa39660e2c66::t_fee7b3634f0ca0 168-170,185
+  s_0d2d7f5762ab21::t_de51fe4267283c 102-103,188-202,204-217,219-237,239-243
+  s_0d2d7f5762ab21::t_045d9186b762a1 163-167,171-177,179-181,183-184,187
+apps/frontend-nextgen/src/pages/EvolutionFactory/Recovery/RecoveryConclusion.tsx
+  s_bffa39660e2c66::t_bb76b63c46daad 1-5,11
+  s_bffa39660e2c66::t_fee7b3634f0ca0 7-9
+  s_bffa39660e2c66::t_98bc3c13f03ebf 6,10
+apps/frontend-nextgen/src/pages/EvolutionFactory/Recovery/RecoveryList.tsx
+  s_bffa39660e2c66::t_bb76b63c46daad 23,221
+  s_0d2d7f5762ab21::t_1d743b3646c764 10-11,32,41
+  s_bffa39660e2c66::t_fee7b3634f0ca0 80
+  s_bffa39660e2c66::t_98bc3c13f03ebf 5,8,16,26-28,55-60,77-79,81-82,123-126,132,179,184,186-187,215-220,222-227,237-257,259-266,308-314
+  s_0d2d7f5762ab21::t_e37f776642482b 228
+apps/frontend-nextgen/test/evolution/recovery.test.tsx
+  s_bffa39660e2c66::t_ba565d029adcc0 38,403,405,413-415,417,428-440,446,452-454,456-457,464
+  s_bffa39660e2c66::t_5f5bf37dd3d55e 254,256,258-259,418,458-461,463
+  s_bffa39660e2c66::t_fee7b3634f0ca0 255,419-420,455
+  s_0d2d7f5762ab21::t_1d743b3646c764 404,416
+  s_bffa39660e2c66::t_98bc3c13f03ebf 5-6,23-24,42-48,52-56,98-103,116-118,121-125,128-138,144-149,155-157,164-169,177-186,190-197,201-219,233-246,260-263,304-308,319-323,330-371,383-388,390-400,406-412,441-445,447-451
+  s_0d2d7f5762ab21::t_de51fe4267283c 469-482,484-491,502-506
+  s_0d2d7f5762ab21::t_498234a33a76d1 421-427,465-468,483,492-501,507-511
+  s_0d2d7f5762ab21::t_02c49e6f60ebce 257,462
+apps/frontend-nextgen/src/pages/EvolutionFactory/Recovery/index.tsx
+  s_0d2d7f5762ab21::t_de51fe4267283c 39-44
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "3d21e02cd0121dd9f0cd5cc49042f9ee36008d8c",
+  "prompts": {},
+  "sessions": {
+    "s_0d2d7f5762ab21": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23aad-12ef-7c50-9383-8b1478552a17",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "xieanyi.xay <xieanyi.xay@antgroup.com>"
+    },
+    "s_bffa39660e2c66": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23a05-df6b-7c20-a848-738aecc701df",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "xieanyi.xay <xieanyi.xay@antgroup.com>"
+    }
+  }
+}

@@ -1,0 +1,21 @@
+apps/frontend-nextgen/src/pages/EvolutionFactory/Recovery/RecoveryPlan.tsx
+  s_a6cf0b4901b3a8::t_a831bad80fa4a0 3,173-174,240,243
+apps/frontend-nextgen/src/pages/Lab/Todos/components/TodoProgressStageItem.tsx
+  s_a6cf0b4901b3a8::t_a831bad80fa4a0 89
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "9f1fe7cbed9b090b87cf135c4579a15065ae3c70",
+  "prompts": {},
+  "sessions": {
+    "s_a6cf0b4901b3a8": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a211d3-b312-7363-b8f8-a812788340a7",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "xieanyi.xay <xieanyi.xay@antgroup.com>"
+    }
+  }
+}

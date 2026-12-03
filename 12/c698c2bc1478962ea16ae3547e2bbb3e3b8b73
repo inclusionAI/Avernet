@@ -1,0 +1,60 @@
+apps/backend/src/agentclaw/community/adapters/http/task/context_collab/README.md
+  h_059e888e5e4e82 4,135-140,145-147,182-189,195,197,209,281-282,284,288
+apps/backend/src/agentclaw/community/adapters/http/task/context_collab/events.py
+  h_059e888e5e4e82 58
+apps/backend/src/agentclaw/community/adapters/http/task/context_collab/products.py
+  h_059e888e5e4e82 64
+apps/backend/src/agentclaw/community/core/task/context_collab/g1_secure_govern/product_runtime.py
+  h_059e888e5e4e82 10-16,18
+apps/backend/src/agentclaw/community/core/task/context_collab/l5_methods/MULTI-ROLLOUT.md
+  h_059e888e5e4e82 91-92,114-119
+apps/backend/src/agentclaw/community/core/task/context_collab/l5_methods/README.md
+  h_059e888e5e4e82 26-32,36-44
+apps/backend/src/agentclaw/community/core/task/context_collab/l5_methods/hosted_rollout_capabilities.py
+  h_059e888e5e4e82 6,93,105,123,127,129,131-132
+apps/backend/src/agentclaw/community/core/task/context_collab/l5_methods/rollout_contracts.py
+  h_059e888e5e4e82 106-114
+apps/backend/src/agentclaw/community/core/task/context_collab/l5_methods/rollout_engine.py
+  h_059e888e5e4e82 506-509,514
+apps/backend/src/agentclaw/community/core/task/context_collab/l5_methods/rollout_lifecycle.py
+  h_059e888e5e4e82 153
+apps/backend/src/agentclaw/community/core/task/context_collab/l5_methods/rollout_progress_protocol.py
+  h_059e888e5e4e82 19-21,29-34
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/product_profile_service/README.md
+  h_059e888e5e4e82 56-62,118-119,212-213,221-224,235,257-261,324-327,360,496-497
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/product_profile_service/contracts.py
+  h_059e888e5e4e82 48-51
+apps/backend/tests/community/core/task/context_collab/multi_rollout/test_adaptive.py
+  h_059e888e5e4e82 40,47,66-104,168
+apps/backend/tests/community/core/task/context_collab/product_profile_service/test_actor_scope.py
+  h_059e888e5e4e82 133
+apps/backend/tests/community/core/task/context_collab/product_profile_service/test_execution.py
+  h_059e888e5e4e82 165,167,212,352-353,356-357,361-393,395,710-712,726-728
+apps/backend/tests/community/core/task/context_collab/product_profile_service/test_http.py
+  h_059e888e5e4e82 117,132,139,141-142,144
+apps/backend/tests/community/core/task/context_collab/product_profile_service/test_interactive_idempotency.py
+  h_059e888e5e4e82 140,151-159
+apps/backend/tests/community/core/task/context_collab/product_profile_service/test_service.py
+  h_059e888e5e4e82 170,173-185
+apps/backend/tests/community/endpoints/test_context_collab_product_endpoints.py
+  h_059e888e5e4e82 148,153-156,158-159
+apps/backend/tests/community/repository/task/context_collab/product_relational/test_event_ingress.py
+  h_059e888e5e4e82 86-88,190-191,260-357,541-542,544-546
+apps/backend/tests/community/repository/task/context_collab/product_relational/test_hosted_runtime_di.py
+  h_059e888e5e4e82 200-204,206,212
+apps/backend/tests/community/repository/task/context_collab/product_relational/test_profile_storage.py
+  h_059e888e5e4e82 249-250
+apps/backend/tests/community/repository/task/context_collab/product_relational/test_service_adapter.py
+  h_059e888e5e4e82 583-588,590,634-636
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "12c698c2bc1478962ea16ae3547e2bbb3e3b8b73",
+  "prompts": {},
+  "humans": {
+    "h_059e888e5e4e82": {
+      "author": "jian.jiangj <jian.jiangj@antfin.com>"
+    }
+  }
+}
