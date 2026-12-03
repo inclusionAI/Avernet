@@ -29,7 +29,7 @@ pub(super) async fn admit_output(
 }
 
 pub(super) async fn admit_queued_dispatch(
-    flow: &BcsMessageFlow, group: &Group, mut command: AdmitMessageDeliveries, origin: dispatch::Origin,
+    flow: &BcsMessageFlow, group: &Group, mut command: AdmitMessageDeliveries, origin: dispatch::Origin<'_>,
 ) -> ServiceResult<Option<PersistedMessageDelivery>> {
     let service = flow.managed_deliveries.as_ref()
         .ok_or_else(|| crate::queued_task::error("task queue unavailable"))?;
