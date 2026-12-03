@@ -34,13 +34,15 @@ beforeEach(() => {
   useWorkspaceStore.getState().selectSession(null);
 });
 
-it('keeps the current session selected after adding a member', async () => {
+it('applies the refreshed roster and keeps the session selected after adding a member', async () => {
   ss.addMember.mockResolvedValue({ ok: true, data: refreshed });
-  const { result } = renderHook(() => useSessionManagement(session, jest.fn()));
+  const applySessionUpdate = jest.fn();
+  const { result } = renderHook(() => useSessionManagement(session, applySessionUpdate));
 
   const ok = await act(() => result.current.addMember('b2'));
 
   expect(ok).toBe(true);
+  expect(applySessionUpdate).toHaveBeenCalledWith('s1', refreshed);
   expect(useWorkspaceStore.getState().selectedSessionId).toBe('s1');
 });
 
