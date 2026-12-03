@@ -8,12 +8,14 @@ from typing import Protocol, runtime_checkable
 
 from agentclaw.community.core.task.todos.auto_import_models import (
     DEFAULT_TODO_AUTO_IMPORT_CRON_EXPRESSION,
+    DEFAULT_TODO_AUTO_IMPORT_TIMEOUT_SECONDS,
     DEFAULT_TODO_AUTO_IMPORT_TRIGGER_INTERVAL_SECONDS,
     TodoAutoImportCheckpoint,
     TodoAutoImportProcessResult,
     TodoAutoImportProgressRecord,
     TodoAutoImportRuleRecord,
     TodoAutoImportRuleStatus,
+    TodoAutoImportScheduleType,
 )
 from agentclaw.community.core.task.todos.models import TodoRecord
 from agentclaw.community.core.task.todos.source_models import TodoSourceInput
@@ -27,12 +29,15 @@ class TodoAutoImportServiceProtocol(Protocol):
         *,
         space_id: int,
         actor_id: str,
+        name: str,
         source_container_ids: tuple[str, ...],
         filter_text: str,
         bot_id: str,
         scheduler_bot_id: str,
         trigger_interval_seconds: int = DEFAULT_TODO_AUTO_IMPORT_TRIGGER_INTERVAL_SECONDS,
+        schedule_type: TodoAutoImportScheduleType = TodoAutoImportScheduleType.INTERVAL,
         cron_expression: str = DEFAULT_TODO_AUTO_IMPORT_CRON_EXPRESSION,
+        timeout_secs: int = DEFAULT_TODO_AUTO_IMPORT_TIMEOUT_SECONDS,
     ) -> TodoAutoImportRuleRecord: ...
 
     @abstractmethod
@@ -60,12 +65,15 @@ class TodoAutoImportServiceProtocol(Protocol):
         *,
         rule_id: str,
         actor_id: str,
+        name: str | None = None,
         source_container_ids: tuple[str, ...] | None = None,
         filter_text: str | None = None,
         bot_id: str | None = None,
         scheduler_bot_id: str | None = None,
         trigger_interval_seconds: int | None = None,
+        schedule_type: TodoAutoImportScheduleType | None = None,
         cron_expression: str | None = None,
+        timeout_secs: int | None = None,
         status: TodoAutoImportRuleStatus | str | None = None,
     ) -> TodoAutoImportRuleRecord: ...
 

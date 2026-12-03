@@ -136,12 +136,18 @@ export function mapBotTeamNodeDto(dto: BotTeamNodeDto): BotTeamNode {
       })
       .join('; ');
   }
+  const rawGateFailureAction = stringValue(dto.gate_failure_action);
+  const gateFailureAction = rawGateFailureAction || 'human_intervention';
+  if (gateFailureAction !== 'human_intervention' && gateFailureAction !== 'automated_replan') {
+    throw new Error(`Unsupported Bot team gate failure action: ${JSON.stringify(dto.gate_failure_action)}`);
+  }
   return {
     code: requiredString(dto.code, 'node.code'),
     name: requiredString(dto.name, 'node.name'),
     botIds,
     approvalRequired: Boolean(dto.approval_required),
     completionGate,
+    gateFailureAction,
   };
 }
 
@@ -314,6 +320,7 @@ export function mapTodoArtifactDto(dto: TodoArtifactDto): TodoArtifact | null {
 const TODO_PRODUCT_INTERACTION_KINDS = new Set<TodoProductInteractionKind>([
   'human_message',
   'stop_request',
+  'gate_failure',
 ]);
 
 const TODO_PRODUCT_INTERACTION_STATES = new Set<TodoProductInteractionDeliveryState>([
@@ -501,6 +508,7 @@ export function mapTodoProductInteractionDto(dto: TodoProductInteractionDto): To
 
 const TODO_PRODUCT_TIMELINE_EVENT_TYPES = new Set<TodoProductInteractionTimelineEventType>([
   'todo_started',
+  'automatic_adjustment',
   'stage_started',
   'progress',
   'artifact',
