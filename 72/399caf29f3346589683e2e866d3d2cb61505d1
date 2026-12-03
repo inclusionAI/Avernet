@@ -1,0 +1,63 @@
+apps/frontend-nextgen/src/components/CollaborationSquare/FriendRequestDialog/index.tsx
+  s_03cbb652e066a6::t_98c3d1891781e2 1
+  s_03cbb652e066a6::t_0e47f76dda8e00 94
+apps/frontend-nextgen/src/components/CollaborationSquare/BotCard/index.tsx
+  s_03cbb652e066a6::t_da576b5fe075fe 121-126
+  s_03cbb652e066a6::t_af8adb0c2399cd 2
+apps/frontend-nextgen/src/components/BotWorkshop/BotBasicInfoDrawer.tsx
+  s_03cbb652e066a6::t_1cda2c88d791b8 6,9
+  s_03cbb652e066a6::t_74a0b8d80ea720 1,38
+  s_03cbb652e066a6::t_ad48c987895349 35-37,39
+apps/frontend-nextgen/src/components/BotWorkshop/BotCard/BotInfoCell.tsx
+  s_03cbb652e066a6::t_3c65774c7ca3a6 96
+  s_03cbb652e066a6::t_74a0b8d80ea720 2,41-43
+apps/frontend-nextgen/test/components/Common/CopyableBotId.test.tsx
+  s_03cbb652e066a6::t_f76ed11d61f0cb 2,6-16
+  s_03cbb652e066a6::t_d884d6012bd2d3 1,3-5,17-47
+apps/frontend-nextgen/test/components/BotWorkshop/BotInfoCell.test.tsx
+  s_03cbb652e066a6::t_4080c7f94f8c93 94
+  s_03cbb652e066a6::t_12947a05b1025f 56,66-68,70,75,84-86,91-93
+  s_03cbb652e066a6::t_81910dfb962a56 33
+  s_03cbb652e066a6::t_b2053ff47b95d7 74,76-83,87-90
+  s_03cbb652e066a6::t_6a37137293bb3d 95
+apps/frontend-nextgen/src/pages/MyTask/components/UserTaskTableCells.tsx
+  s_03cbb652e066a6::t_c61b9851e784b4 1
+  s_03cbb652e066a6::t_bcea17d88c0274 86-91
+apps/frontend-nextgen/src/components/BotWorkshop/ExternalBotPanel.tsx
+  s_03cbb652e066a6::t_2aa2366804e796 4
+  s_03cbb652e066a6::t_ec3feb0d015ff0 58-65
+apps/frontend-nextgen/src/pages/MyTask/components/UserTaskTab.tsx
+  s_03cbb652e066a6::t_d6184b441043e9 233-236
+  s_03cbb652e066a6::t_e8374b98705bd7 1
+apps/frontend-nextgen/src/domain/tasks/models.ts
+  s_03cbb652e066a6::t_a996539d3b2982 79-80
+apps/frontend-nextgen/src/domain/collaborationSquare/mapper.ts
+  s_03cbb652e066a6::t_cf45634c524532 162-163
+  s_03cbb652e066a6::t_c56e208008d2b5 1
+apps/frontend-nextgen/src/components/BotWorkshop/CreateBotModal/ExpertCreationResult.tsx
+  s_03cbb652e066a6::t_fcb68696bea709 1
+  s_03cbb652e066a6::t_6c8cb8a47fd0dd 71-76
+apps/frontend-nextgen/src/components/Common/CopyableBotId.tsx
+  s_03cbb652e066a6::t_2307a569a7d6c9 3-5,13,15-17,19-47,61,66-69,79-80
+  s_03cbb652e066a6::t_3f705572820a09 6-12,14
+  s_03cbb652e066a6::t_902136df21d90b 1-2,48-60,62-65,70-78
+  s_03cbb652e066a6::t_d2301ba5d98a8e 18
+apps/frontend-nextgen/test/components/BotWorkshop/BotTable.test.tsx
+  s_03cbb652e066a6::t_91b8dd750dd624 197,204-205
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "72399caf29f3346589683e2e866d3d2cb61505d1",
+  "prompts": {},
+  "sessions": {
+    "s_03cbb652e066a6": {
+      "agent_id": {
+        "tool": "antcc",
+        "id": "6c11fb0e-0f3b-4285-8d20-f615a516156d",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": "拓界 <wangyuqiao.wyq@digital-engine.com>"
+    }
+  }
+}
