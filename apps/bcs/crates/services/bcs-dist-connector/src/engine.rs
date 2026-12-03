@@ -274,6 +274,8 @@ impl ConnectorEngine {
                 failed("command_feed_unavailable")
             })?;
         inner.ready.store(true, Ordering::SeqCst);
+        tracing::info!(node = %config.me.node, incarnation = %config.me.incarnation, pool = %config.pool.0,
+            control_address = %config.control_address, "Connector ready");
         self.start_heartbeat();
         let mut owned_at: Option<Instant> = None;
         let mut assigned: Option<u64> = None;
@@ -293,6 +295,8 @@ impl ConnectorEngine {
             // the control path between rounds.
             let (version, owned) = self.owned_partitions();
             if assigned != Some(version) {
+                // Also logged once at start, so an instance owning nothing says so.
+                tracing::info!(pool = %config.pool.0, owned = ?owned, "owned partitions changed");
                 assigned = Some(version);
                 feed.assign(&owned);
             }
@@ -778,8 +782,10 @@ impl ConnectorEngine {
         let Some(lease) = lock(&self.inner.lease).clone() else {
             return;
         };
-        if let Err(error) = self.inner.ports.membership.retire(&lease).await {
-            tracing::warn!(?error, "membership retire failed; the registration expires on its own");
+        match self.inner.ports.membership.retire(&lease).await {
+            Ok(()) => tracing::info!(node = %lease.instance.node, incarnation = %lease.instance.incarnation,
+                "membership retired"),
+            Err(error) => tracing::warn!(?error, "membership retire failed; the registration expires on its own"),
         }
     }
 }
@@ -878,12 +884,17 @@ impl ConnectorEngine {
         for actor in lock(&inner.actors).values() {
             actor.poke.notify_one();
         }
-        let deadline = Instant::now() + grace;
+        let started = Instant::now();
+        let deadline = started + grace;
         // Renewals already stopped (the main loop failed or was dropped
         // before this drain): this instance is about to read `Dead`, so its
         // calls are stopped at once and nothing is offered (a peer's store
         // needs a live source).
         let silenced = inner.quiet.load(Ordering::SeqCst);
+        let me = &inner.config.me;
+        tracing::info!(node = %me.node, incarnation = %me.incarnation, pool = %inner.config.pool.0,
+            grace_ms = grace.as_millis() as u64, owned = ?self.owned_partitions().1, active_calls = self.live(),
+            silenced, "Connector drain started");
         let calls_until = if silenced {
             Instant::now()
         } else {
@@ -914,20 +925,31 @@ impl ConnectorEngine {
         // then move only once this instance is `Dead`.
         let gate_until = deadline.checked_sub(inner.config.peer_timeout).unwrap_or(deadline);
         let left = match tokio::time::timeout_at(gate_until, inner.claim_gate.write()).await {
-            Ok(_) if silenced => self.owned_partitions().1.len(),
+            Ok(_) if silenced => {
+                let owned = self.owned_partitions().1;
+                tracing::warn!(owned = ?owned, "registration already lost; partitions are not handed over");
+                owned.len()
+            }
             Ok(_quiet_claims) => self.hand_off(deadline).await,
             Err(_) => {
                 tracing::warn!("a claim is still running; partitions are not handed over");
                 self.owned_partitions().1.len()
             }
         };
-        let remaining = stopped + lock(&inner.orphans).len() + left;
+        let orphans = lock(&inner.orphans).len();
+        let remaining = stopped + orphans + left;
         self.retire().await;
-        if remaining == 0 && !inner.looping.load(Ordering::SeqCst) {
-            return Ok(DrainOutcome::Drained);
-        }
-        Ok(DrainOutcome::DeadlineReached {
-            remaining: remaining as u64,
-        })
+        let looping = inner.looping.load(Ordering::SeqCst);
+        let outcome = if remaining == 0 && !looping {
+            DrainOutcome::Drained
+        } else {
+            DrainOutcome::DeadlineReached {
+                remaining: remaining as u64,
+            }
+        };
+        let elapsed_ms = started.elapsed().as_millis() as u64;
+        tracing::info!(node = %me.node, incarnation = %me.incarnation, ?outcome, calls_stopped = stopped, orphans,
+            partitions_left = left, main_loop_running = looping, elapsed_ms, "Connector drain finished");
+        Ok(outcome)
     }
 }
