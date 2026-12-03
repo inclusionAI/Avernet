@@ -226,6 +226,8 @@ async fn a_handoff_is_logged_on_both_sides_with_a_summary() {
     events.print();
 
     has(&events.find("Connector drain started"), &["INFO", "node=conn-03", "owned=[0]"]);
+    has(&events.find("partition handoff started"), &["INFO", "partitions=[0]", "peers=[\"conn-07\"]"]);
+    has(&events.find("offering partition to peer"), &["INFO", "partition=0", "target=conn-07", "attempt=1"]);
     has(&events.find("partition handed over"), &["INFO", "partition=0", "target=conn-07"]);
     has(&events.find("partition taken over by handoff"), &["INFO", "partition=0", "source=conn-03"]);
     has(&events.find("partition handoff finished"), &["INFO", "offered=1", "handed_over=1", "left=0"]);

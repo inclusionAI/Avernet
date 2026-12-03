@@ -337,6 +337,14 @@ impl ConnectorEngine {
         let members = members.unwrap_or_default();
         let members = members.as_slice();
         let offered = owned.len();
+        let me = &self.inner.config.me;
+        let peers: Vec<&str> = members
+            .iter()
+            .filter(|m| m.instance != *me && !m.draining)
+            .map(|m| m.instance.node.as_str())
+            .collect();
+        tracing::info!(pool = %self.inner.config.pool.0, partitions = ?owned.iter().map(|(p, _)| *p).collect::<Vec<_>>(),
+            peers = ?peers, "partition handoff started");
         let handed: Vec<bool> = stream::iter(owned)
             .map(|(partition, claim)| async move {
                 let handed = self.hand_off_one(partition, &claim, members, listed_at, deadline).await;
@@ -433,6 +441,8 @@ impl ConnectorEngine {
                 target: target.instance.clone(),
                 grace: deadline.saturating_duration_since(now),
             };
+            tracing::info!(partition, target = %target.instance.node, attempt, epoch = claim.owner.epoch.0,
+                "offering partition to peer");
             let outcome = tokio::time::timeout_at(answer_by, inner.ports.peers.handoff(&target, request.clone())).await;
             match outcome {
                 Ok(Ok(HandoffOutcome::Accepted(record)))
