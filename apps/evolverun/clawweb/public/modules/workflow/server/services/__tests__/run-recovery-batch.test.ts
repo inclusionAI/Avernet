@@ -5,15 +5,18 @@ import * as migrationRegistry from '@avernet/clawweb-shared/server/db/migrations
 import { FlowRunRepository } from '../../repositories/flow-run-repository.js';
 import { NodeExecutionRepository } from '../../repositories/node-execution-repository.js';
 import { RunRecoveryBatchRepository } from '../../repositories/run-recovery-batch-repository.js';
+import { insertRecoveryRetryReceipt, recoveryRetryEventId } from '../../repositories/run-recovery-retry-admission.js';
 import { createRunRecoveryActions, type RecoverySender } from '../run-recovery-action.js';
 import { createRunRecoveryBatchBindings } from '../run-recovery-batch/bindings.js';
 import { DISPATCH_TIMEOUT_MS, MAX_RECOVERY_ITEMS, OBSERVATION_TIMEOUT_MS } from '../run-recovery-batch/policy.js';
-import { RunRecoveryBatchSource } from '../run-recovery-batch/source.js';
+import { captureRecoveryLaunchOrigin, recoveryLaunchOriginDigest } from '../run-recovery-provenance.js';
+import { RunRecoveryBatchSource, type ReadRecoveryLaunchEvidence } from '../run-recovery-batch/source.js';
 import { RunRecoveryBatchService } from '../run-recovery-batch/service.js';
 
 const WORKFLOW = 'monthly-review';
 const ACTOR = 'reviewer';
 const BOT = 'review-bot:owner';
+const RETRY_NODE = 'content-analysis';
 const EPOCH_MS = Date.parse('2026-12-02T02:00:00Z');
 const EPOCH = EPOCH_MS / 1000;
 const RANGE = { from: new Date(EPOCH_MS - 60_000).toISOString(), to: new Date(EPOCH_MS).toISOString(),
@@ -21,6 +24,13 @@ const RANGE = { from: new Date(EPOCH_MS - 60_000).toISOString(), to: new Date(EP
 const databases: SqliteDatabase[] = [];
 const schemas = ['public', 'v165'] as const;
 afterEach(async () => { for (const db of databases.splice(0)) await db.close(); });
+
+/** Raw evidence for SQL-only edge cases that cannot pass writer validation. */
+function completionContext(retryEpoch: number, requestId: string, dispatchToken: string) {
+  return { resultSaveDispatchPrepared: true, resultSaveRetryEpoch: retryEpoch, resultSaveDispatchToken: dispatchToken,
+    resultSaveFencedRecoveryAdmission: { eventId: recoveryRetryEventId(retryEpoch, requestId), dispatchToken },
+    resultSaveExecutorCompletion: { retryEpoch, dispatchToken } };
+}
 
 async function fixture(schema: typeof schemas[number] = 'public') {
   const db = new SqliteDatabase(new Database(':memory:'));
@@ -36,7 +46,8 @@ async function fixture(schema: typeof schemas[number] = 'public') {
   const sender = vi.fn<RecoverySender>(async p => ({ ok: true, messageId: p.messageId,
     sessionId: p.sessionId ?? `agent:main:session:${p.messageId}:user:owner` }));
   const runs = new FlowRunRepository(db, schema === 'v165' ? { captureLaunchOrigin: false, recordLaunchOriginEvent: true } : undefined);
-  const actions = createRunRecoveryActions({ flowRunRepo: runs, nodeExecRepo: new NodeExecutionRepository(db), supportsFencedRetry: () => true, sendIntervention: sender });
+  const nodes = new NodeExecutionRepository(db);
+  const actions = createRunRecoveryActions({ flowRunRepo: runs, nodeExecRepo: nodes, supportsFencedRetry: () => true, sendIntervention: sender });
   let time = EPOCH_MS;
   const worker = (environment = 'test') => new RunRecoveryBatchService({ store, source, actions, environment, enabled: true, now: () => time });
   const service = worker();
@@ -64,14 +75,35 @@ async function fixture(schema: typeof schemas[number] = 'public') {
       JSON.stringify({ workflowId: workflow, originBotId: BOT, originSessionId: sessionId, originSessionKey: sessionKey })]);
   }
   const node = (flowId: string, id = 'content-analysis', status = 'failed') => db.exec(`INSERT INTO node_executions
-    (flow_id, workflow_id, node_id, executor_type, status, attempt, started_at) VALUES (?, ?, ?, 'llm', ?, 1, ?)`, [flowId, WORKFLOW, id, status, EPOCH - 6]);
-  async function completedRetry(flowId: string, epoch: number, status: string, requestId: string, nodeId = 'content-analysis') {
-    const seconds = Math.floor(time / 1000);
+    (flow_id, workflow_id, node_id, executor_type, status, attempt, started_at, completed_at, system_context_json)
+    VALUES (?, ?, ?, 'llm', ?, 1, ?, ?, ?)`,
+  [flowId, WORKFLOW, id, status, EPOCH - 6, status === 'succeeded' || status === 'failed' ? Math.floor(time / 1000) : null,
+    JSON.stringify({ resultSaveRetryEpoch: 0, resultSaveDispatchToken: 'original-dispatch' })]);
+  async function admitRetry(flowId: string, epoch: number, requestId: string, nodeId = RETRY_NODE) {
     const prior = await runs.findFullByFlowIdStrict(flowId);
     expect(await runs.resumeRecoveryRetry(flowId, epoch, JSON.stringify({ ...JSON.parse(prior!.state_json ?? '{}'),
-      retryEpoch: epoch, nodeStates: { [nodeId]: { status: 'pending' } } }),
-      { requestId, nodeId })).toBe('resumed');
-    await db.exec('UPDATE flow_runs SET completed_at = ?, status = ? WHERE flow_id = ?', [seconds, status, flowId]);
+      retryEpoch: epoch, recoveryRetryProtocol: 'clawweb-fenced-retry.v1', recoveryRetryRequestId: requestId,
+      nodeStates: { [nodeId]: { status: 'pending' } } }),
+      { requestId, nodeId }, async () => true)).toBe('resumed');
+  }
+  async function reserveRetry(flowId: string, retryEpoch: number, nodeId = RETRY_NODE, systemContext?: Record<string, unknown>) {
+    const dispatchToken = `dispatch-${retryEpoch}`;
+    expect(await nodes.registerRecoveryResultSaveDispatch({ flowId, workflowId: WORKFLOW, nodeId, attempt: 1, retryEpoch,
+      dispatchToken, executorType: 'llm', systemContext })).toBe('applied');
+    return { flowId, nodeId, retryEpoch, dispatchToken };
+  }
+  async function finishRetryNode(reservation: Awaited<ReturnType<typeof reserveRetry>>, status: 'succeeded' | 'failed') {
+    const { flowId, nodeId, retryEpoch, dispatchToken } = reservation;
+    expect(await nodes.updateCompletionByFlowNode(flowId, nodeId, 1, { status, completedAt: Math.floor(time / 1000),
+      systemContextJson: JSON.stringify({ resultSaveRetryEpoch: retryEpoch, resultSaveDispatchToken: dispatchToken }) })).toBe(true);
+  }
+  async function finishRun(flowId: string, retryEpoch: number, status: 'succeeded' | 'failed') {
+    expect(await runs.updateCompletion(flowId, { status, retryEpoch, completedAt: Math.floor(time / 1000) })).toBe(true);
+  }
+  async function completedRetry(flowId: string, epoch: number, status: 'succeeded' | 'failed', requestId: string, nodeId = RETRY_NODE) {
+    await admitRetry(flowId, epoch, requestId, nodeId);
+    await finishRetryNode(await reserveRetry(flowId, epoch, nodeId), status);
+    await finishRun(flowId, epoch, status);
   }
   async function activate(mode: 'rerun' | 'retry' = 'retry') {
     const { previewId } = await service.preview(WORKFLOW, ACTOR, { ...RANGE, mode });
@@ -80,7 +112,8 @@ async function fixture(schema: typeof schemas[number] = 'public') {
     await service.activate(WORKFLOW, ACTOR, previewId);
     return () => service.get(WORKFLOW, previewId);
   }
-  return { run, node, completedRetry, activate, tick: () => service.tick(), step: (ms: number) => { time += ms; }, service, store, source, sender, worker, rangeWorker, db };
+  return { run, node, nodes, admitRetry, reserveRetry, finishRetryNode, finishRun, completedRetry, activate, tick: () => service.tick(),
+    step: (ms: number) => { time += ms; }, service, store, source, sender, worker, rangeWorker, db };
 }
 
 it.each(schemas)('%s previews by completion time, freezes eligibility, and never dispatches while previewing', async schema => {
@@ -152,6 +185,223 @@ it.each(schemas)('%s serializes a competing worker claim and only retries a corr
   expect(batch.items[0]).not.toHaveProperty('history');
   expect((await f.store.find('test:monthly-review', batch.batchId))?.batch.items[0].history)
     .toMatchObject([{ round: 1, status: 'failed', attempt: { requestId: attempt.messageId } }]);
+});
+
+it.each(schemas)('%s waits for a new execution of the selected node even after an admitted Run is terminal', async schema => {
+  const f = await fixture(schema);
+  await f.run('original'); await f.node('original');
+  const get = await f.activate();
+  await f.tick();
+  const [attempt] = f.sender.mock.calls[0];
+  f.step(5000);
+  await f.admitRetry('original', 1, attempt.messageId);
+  // Neither editing the old attempt nor starting another node proves that this node ran again.
+  await f.db.exec("UPDATE node_executions SET status = 'succeeded' WHERE flow_id = 'original'");
+  const reservation = await f.reserveRetry('original', 1);
+  await f.finishRun('original', 1, 'succeeded');
+  await f.node('original', 'different-node', 'succeeded');
+  await f.node('original', 'Content-Analysis', 'succeeded');
+  await f.tick();
+  expect((await get()).items[0].status).toBe('awaiting');
+  await f.finishRetryNode(reservation, 'succeeded');
+  f.step(5000);
+  await f.tick();
+  expect((await get()).items[0]).toMatchObject({ status: 'succeeded', flowId: 'original' });
+  expect(f.sender).toHaveBeenCalledTimes(1);
+});
+
+it.each(schemas)('%s keeps an admitted retry pending while its newest selected execution is a reservation', async schema => {
+  const f = await fixture(schema);
+  await f.run('original'); await f.node('original');
+  const get = await f.activate();
+  await f.tick();
+  const [attempt] = f.sender.mock.calls[0];
+  f.step(5000);
+  await f.completedRetry('original', 1, 'succeeded', attempt.messageId);
+  // This newer, pre-invocation reservation must mask even a post-admission terminal row.
+  await f.db.exec(`INSERT INTO node_executions (id, flow_id, workflow_id, node_id, status, started_at)
+    VALUES (1000, 'original', ?, 'content-analysis', 'running', ?)`, [WORKFLOW, EPOCH + 5]);
+  await f.tick();
+  expect((await get()).items[0].status).toBe('awaiting');
+
+  // Even a matching marker must not override inconsistent terminal columns.
+  const proof = completionContext(1, attempt.messageId, 'other-dispatch');
+  await f.db.exec('UPDATE node_executions SET completed_at = ?, system_context_json = ? WHERE id = 1000',
+    [EPOCH + 10, JSON.stringify(proof)]);
+  f.step(5000);
+  await f.tick();
+  expect((await get()).items[0].status).toBe('awaiting');
+
+  await f.db.exec("UPDATE node_executions SET status = 'succeeded', completed_at = 0 WHERE id = 1000");
+  f.step(5000);
+  await f.tick();
+  expect((await get()).items[0].status).toBe('awaiting');
+
+  await f.db.exec('UPDATE node_executions SET completed_at = ?, system_context_json = NULL WHERE id = 1000', [EPOCH + 20]);
+  f.step(5000);
+  await f.tick();
+  expect((await get()).items[0].status).toBe('awaiting');
+
+  for (const stale of [
+    { ...proof, resultSaveExecutorCompletion: { retryEpoch: 1, dispatchToken: 'old-token' } },
+    { ...proof, resultSaveExecutorCompletion: { retryEpoch: 0, dispatchToken: 'other-dispatch' } },
+    { ...proof, resultSaveFencedRecoveryAdmission: { eventId: recoveryRetryEventId(1, 'other-request'), dispatchToken: 'other-dispatch' } },
+  ]) {
+    await f.db.exec('UPDATE node_executions SET system_context_json = ? WHERE id = 1000', [JSON.stringify(stale)]);
+    f.step(5000);
+    await f.tick();
+    expect((await get()).items[0].status).toBe('awaiting');
+  }
+  await f.db.exec('UPDATE node_executions SET system_context_json = ? WHERE id = 1000', [JSON.stringify(proof)]);
+  f.step(5000);
+  await f.tick();
+  expect((await get()).items[0]).toMatchObject({ status: 'succeeded', flowId: 'original' });
+  expect(f.sender).toHaveBeenCalledTimes(1);
+});
+
+const reservationCloseouts = ['reconcile', 'result-save failure'] as const;
+it.each(schemas.flatMap(schema => reservationCloseouts.map(path => [schema, path] as const)))('%s never counts a fenced reservation closed by %s as executor completion', async (schema, path) => {
+  const f = await fixture(schema);
+  await f.run('original'); await f.node('original');
+  const get = await f.activate();
+  await f.tick();
+  const [{ messageId }] = f.sender.mock.calls[0];
+  f.step(5000);
+  await f.admitRetry('original', 1, messageId);
+  // Registration metadata cannot pretend the executor already completed.
+  const reservation = await f.reserveRetry('original', 1, RETRY_NODE,
+    { resultSaveExecutorCompletion: { retryEpoch: 1, dispatchToken: 'dispatch-1' } });
+  if (path === 'reconcile') {
+    await f.finishRun('original', 1, 'failed');
+    expect(await f.nodes.reconcileStaleRunning('original', 'failed', 'An ordinary-looking failure', 1)).toBe(1);
+  } else {
+    expect(await f.nodes.failResultSave({ ...reservation, attempt: 1 })).toBe('applied');
+  }
+
+  const [row] = await f.db.query<{ status: string; completed_at: number; system_context_json: string }>(`SELECT status, completed_at,
+    system_context_json FROM node_executions WHERE flow_id = 'original' ORDER BY id DESC LIMIT 1`);
+  expect(row.status).toBe('failed');
+  expect(row.completed_at).toBeGreaterThan(0);
+  expect(JSON.parse(row.system_context_json)).toMatchObject({ resultSaveDispatchPrepared: true,
+    resultSaveDispatchToken: reservation.dispatchToken, resultSaveRetryEpoch: 1 });
+  expect(JSON.parse(row.system_context_json)).not.toHaveProperty('resultSaveExecutorCompletion');
+  await f.tick();
+  expect((await get()).items[0].status).toBe('awaiting');
+
+  f.step(OBSERVATION_TIMEOUT_MS + 1);
+  await f.tick(); await f.tick();
+  expect(await get()).toMatchObject({ status: 'completed', currentRound: 1, items: [{ status: 'unknown' }] });
+  expect(f.sender).toHaveBeenCalledTimes(1);
+});
+
+it('uses only the host evidence policy for legacy fingerprints and rerun attribution', async () => {
+  const f = await fixture('v165');
+  const proven = new Set<string>();
+  const credentials = JSON.stringify({ CLIENT_ID: `DEVICE-${'a'.repeat(32)}`, BOT_TYPE: 'service', STAGE: 'online' });
+  const readLaunchEvidence = vi.fn<ReadRecoveryLaunchEvidence>(async row => {
+    const origin = captureRecoveryLaunchOrigin({ originBotId: row.origin_bot_id, originSessionId: row.origin_session_id,
+      originSessionKey: row.origin_session_key });
+    return origin && row.root_flow_id === null && proven.has(row.flow_id) ? recoveryLaunchOriginDigest(origin) : null;
+  });
+  const { source } = createRunRecoveryBatchBindings(f.db, { launchOrigin: 'legacy-no-column', readLaunchEvidence });
+  await f.run('old'); // Has a built-in event; it must not serve as a proof fallback.
+  await f.db.exec("UPDATE flow_runs SET env = 'test', tag = 'fixture', credentials_json = ? WHERE flow_id = 'old'", [credentials]);
+  expect(await f.source.sourceFingerprint(WORKFLOW, 'old')).toEqual(expect.any(String));
+  expect(await source.sourceFingerprint(WORKFLOW, 'old')).toBeNull();
+  expect(readLaunchEvidence).toHaveBeenLastCalledWith(expect.objectContaining({ id: expect.any(Number), flow_id: 'old',
+    root_flow_id: null, input_json: '{"message":"run inputs"}', params_json: '{"account":"demo-account"}',
+    triggered_by: 'workflow', env: 'test', tag: 'fixture' }));
+  proven.add('old');
+  const externalFingerprint = await source.sourceFingerprint(WORKFLOW, 'old');
+  expect(externalFingerprint).toEqual(expect.any(String));
+  expect(externalFingerprint).not.toEqual(await f.source.sourceFingerprint(WORKFLOW, 'old'));
+
+  const attempt = { requestId: 'message', messageId: 'message', sessionId: 'message', startedAt: EPOCH_MS,
+    checkedAt: EPOCH_MS, botId: BOT, target: { flowId: 'old', epoch: 0, completedAt: EPOCH - 5 } };
+  await f.run('new', { session: 'message', started: EPOCH, completed: EPOCH + 1, status: 'succeeded' });
+  await f.db.exec(`UPDATE flow_runs SET env = 'test', tag = 'fixture', triggered_by = 'facade:review',
+    state_json = '{"workflowId":"monthly-review","nodeStates":{}}', credentials_json = ? WHERE flow_id = 'new'`, [credentials]);
+  expect(await source.observe('rerun', WORKFLOW, attempt, null)).toEqual({ state: 'pending', newFlowId: null });
+  expect(readLaunchEvidence).toHaveBeenLastCalledWith(expect.objectContaining({ id: expect.any(Number), flow_id: 'new',
+    root_flow_id: null, input_json: '{"message":"run inputs"}', params_json: '{"account":"demo-account"}',
+    triggered_by: 'facade:review', env: 'test', tag: 'fixture' }));
+  proven.add('new');
+  expect(await source.observe('rerun', WORKFLOW, attempt, null)).toEqual({ state: 'succeeded', newFlowId: 'new' });
+  proven.delete('old');
+  expect(await source.observe('rerun', WORKFLOW, attempt, null)).toEqual({ state: 'unknown', newFlowId: null });
+  expect(readLaunchEvidence).toHaveBeenLastCalledWith(expect.objectContaining({ flow_id: 'old' }));
+});
+
+it.each([
+  ['device', {}, { CLIENT_ID: `DEVICE-${'b'.repeat(32)}` }],
+  ['stage', {}, { STAGE: 'verify' }],
+  // Both encodings can attest a personal device, but they are not exact matches.
+  ['Bot type', { BOT_TYPE: 'personal', STAGE: '' }, { BOT_TYPE: undefined }],
+])('does not attribute a rerun to the same session on a different attested %s', async (_label, original, changes) => {
+  const f = await fixture('v165');
+  const originalCredentials = { CLIENT_ID: `DEVICE-${'a'.repeat(32)}`, BOT_TYPE: 'service', STAGE: 'online', ...original };
+  const registered = new Map([
+    ['old', JSON.stringify(originalCredentials)],
+    ['new', JSON.stringify({ ...originalCredentials, ...changes })],
+  ]);
+  const readLaunchEvidence = vi.fn<ReadRecoveryLaunchEvidence>(async row => {
+    const origin = captureRecoveryLaunchOrigin({ originBotId: row.origin_bot_id, originSessionId: row.origin_session_id,
+      originSessionKey: row.origin_session_key });
+    return origin && registered.get(row.flow_id) === row.credentials_json ? recoveryLaunchOriginDigest(origin) : null;
+  });
+  const { source } = createRunRecoveryBatchBindings(f.db, { launchOrigin: 'legacy-no-column', readLaunchEvidence });
+  await f.run('old');
+  await f.run('new', { session: 'message', started: EPOCH, completed: EPOCH + 1, status: 'succeeded' });
+  for (const [flowId, credentials] of registered) {
+    await f.db.exec('UPDATE flow_runs SET credentials_json = ? WHERE flow_id = ?', [credentials, flowId]);
+  }
+  const attempt = { requestId: 'message', messageId: 'message', sessionId: 'message', startedAt: EPOCH_MS,
+    checkedAt: EPOCH_MS, botId: BOT, target: { flowId: 'old', epoch: 0, completedAt: EPOCH - 5 } };
+  expect(await source.observe('rerun', WORKFLOW, attempt, null)).toEqual({ state: 'unknown', newFlowId: null });
+  expect(readLaunchEvidence.mock.calls.map(([row]) => row.flow_id)).toEqual(['old', 'new']);
+});
+
+it.each(schemas)('%s persists and checks retry execution IDs above JavaScript safe integer precision', async schema => {
+  const f = await fixture(schema);
+  await f.run('original'); await f.node('original');
+  await f.db.exec('UPDATE node_executions SET id = 9007199254740995');
+  const get = await f.activate();
+  await f.tick();
+  const [attempt] = f.sender.mock.calls[0];
+  f.step(5000);
+  // Simulate a receipt admitted before writer preflight. The writer cannot safely
+  // target these IDs, but receipt persistence/readback must still compare them exactly.
+  await f.db.transaction(async tx => {
+    await tx.exec("UPDATE flow_runs SET retry_epoch = 1, status = 'succeeded', completed_at = ? WHERE flow_id = 'original'", [EPOCH + 5]);
+    await insertRecoveryRetryReceipt(tx, { flowId: 'original', workflowId: WORKFLOW }, 1,
+      { requestId: attempt.messageId, nodeId: 'content-analysis' });
+  });
+  const [receipt] = await f.db.query<{ data_json: string }>("SELECT data_json FROM flow_events WHERE event_type = 'node_recovery_retry_admitted'");
+  expect(JSON.parse(receipt.data_json).priorNodeExecutionId).toBe('9007199254740995');
+  await f.tick();
+  expect((await get()).items[0].status).toBe('awaiting');
+  await f.db.exec(`INSERT INTO node_executions (id, flow_id, workflow_id, node_id, status, started_at, completed_at, system_context_json)
+    VALUES (9007199254740996, 'original', ?, 'content-analysis', 'succeeded', ?, ?, ?)`,
+  [WORKFLOW, EPOCH - 6, EPOCH + 5, JSON.stringify(completionContext(1, attempt.messageId, 'large-id-dispatch'))]);
+  f.step(5000);
+  await f.tick();
+  expect((await get()).items[0].status).toBe('succeeded');
+});
+
+it.each(schemas)('%s does not guess the pre-admission watermark for older retry receipts', async schema => {
+  const f = await fixture(schema);
+  await f.run('original'); await f.node('original');
+  const get = await f.activate();
+  await f.tick();
+  const [attempt] = f.sender.mock.calls[0];
+  f.step(5000);
+  await f.completedRetry('original', 1, 'succeeded', attempt.messageId);
+  await f.db.exec("UPDATE flow_events SET data_json = ? WHERE event_type = 'node_recovery_retry_admitted'",
+    [JSON.stringify({ requestId: attempt.messageId, retryEpoch: 1 })]);
+  f.step(OBSERVATION_TIMEOUT_MS);
+  await f.tick(); await f.tick();
+  expect((await get()).items[0].status).toBe('unknown');
+  expect(f.sender).toHaveBeenCalledTimes(1);
 });
 
 it.each(schemas)('%s observes a rerun by its new session and targets that Run on a confirmed failure', async schema => {

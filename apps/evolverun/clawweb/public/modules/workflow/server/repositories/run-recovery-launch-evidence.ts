@@ -4,6 +4,12 @@ import { exactRecoveryColumn } from './run-recovery-retry-admission.js';
 
 export const RECOVERY_LAUNCH_EVENT = 'run_recovery_launch_registered';
 const PREFIX = 'cortex-launch-origin:v1:';
+export const RECOVERY_RETRY_GRANT_EVENT = 'run_recovery_retry_granted';
+export const RECOVERY_RETRY_GRANT_PREFIX = 'cortex-retry-granted:v1:';
+
+export function isReservedRecoveryRetryGrant(id: string, type: string): boolean {
+  return type.toLowerCase() === RECOVERY_RETRY_GRANT_EVENT || id.toLowerCase().startsWith(RECOVERY_RETRY_GRANT_PREFIX);
+}
 
 type RunIncarnation = { id: number; flow_id: string; workflow_id: string };
 

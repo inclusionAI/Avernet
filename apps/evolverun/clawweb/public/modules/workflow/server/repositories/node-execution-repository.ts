@@ -1,8 +1,10 @@
 import { reconcileTerminalNodes } from './node-reconcile.js';
 import { blockNodeResultSave, hasNoNodeCompletion, resultSaveInteger, RESULT_SAVE_BLOCK_REASON, type ResultSaveBlockInput, type ResultSaveBlockOutcome } from './node-result-save-block.js';
 import { failNodeResultSave, type ResultSaveFailedInput } from './node-result-save-failed.js';
-import { registerNodeResultSaveDispatch, type ResultSaveDispatchInput } from './node-result-save-dispatch.js';
-import { isPreparedOrBlocked, isResultSaveProtected, matchingResultSaveEpoch, protectedCompletionCas, readLegacyResultSaveTargets } from './node-result-save-legacy-fence.js';
+import { registerNodeResultSaveDispatch, registerRecoveryNodeResultSaveDispatch, type ResultSaveDispatchInput } from './node-result-save-dispatch.js';
+import { isFencedRetryTarget, isPreparedOrBlocked, isResultSaveProtected, matchingResultSaveEpoch, protectedCompletionCas,
+  readLegacyResultSaveParent, readLegacyResultSaveTargets, selectLegacyResultSaveTarget,
+  stripResultSaveServerProof } from './node-result-save-legacy-fence.js';
 import { hasAuditedRetryOwner, legacyFlowScope, withLegacyFlowWrite } from './legacy-retry-write-fence.js';
 /**
  * NodeExecutionRepository — reads and writes node_executions table via raw SQL.
@@ -213,6 +215,10 @@ export class NodeExecutionRepository {
     return registerNodeResultSaveDispatch(this.db, input);
   }
 
+  registerRecoveryResultSaveDispatch(input: ResultSaveDispatchInput): Promise<ResultSaveBlockOutcome> {
+    return registerRecoveryNodeResultSaveDispatch(this.db, input);
+  }
+
   failResultSave(input: ResultSaveFailedInput): Promise<ResultSaveBlockOutcome> {
     return failNodeResultSave(this.db, input);
   }
@@ -225,14 +231,19 @@ export class NodeExecutionRepository {
         const scope = legacyFlowScope(tx, exec.flowId, parentFlowId);
         const targets = await readLegacyResultSaveTargets(tx, `${scope.sql} AND node_id = ? AND attempt = ?`,
           [...scope.params, exec.nodeId, exec.attempt]);
-        if (targets.some(isPreparedOrBlocked) || (exec.status !== 'running' && targets.some(isResultSaveProtected))) {
-          const [row] = targets;
-          const id = resultSaveInteger(row.id);
-          if (targets.length === 1 && Number.isSafeInteger(id) && id > 0 && row.flow_id === exec.flowId && row.node_id === exec.nodeId
+        const parent = parentFlowId === undefined ? undefined : await readLegacyResultSaveParent(tx, parentFlowId);
+        if (parent === null) throw new LegacyNodeWriteConflict('Ambiguous parent for node execution');
+        if (targets.some(isPreparedOrBlocked) || ((targets.length > 1 || exec.status !== 'running') && targets.some(isResultSaveProtected))
+          || (parent && parentFlowId === exec.flowId && await isFencedRetryTarget(tx, exec.flowId, exec.nodeId, parent))) {
+          const row = selectLegacyResultSaveTarget(targets, exec.flowId, exec.nodeId, exec.systemContextJson);
+          const epoch = row && matchingResultSaveEpoch(row, exec.systemContextJson);
+          const id = row && resultSaveInteger(row.id);
+          if (row && id !== undefined && Number.isSafeInteger(id) && id > 0 && epoch !== undefined && parent
+            && resultSaveInteger(parent.retry_epoch ?? 0) === epoch && parent.workflow_id === row.workflow_id
+            && parent.status !== 'cancelled' && parent.status !== 'canceled'
             && row.workflow_id === exec.workflowId && row.status === 'running' && hasNoNodeCompletion(row.completed_at)
-            && exec.status === 'running' && hasNoNodeCompletion(exec.completedAt ?? null)
-            && matchingResultSaveEpoch(row, exec.systemContextJson) !== undefined) return id;
-          throw new LegacyNodeWriteConflict('An existing result-save dispatch protects this attempt');
+            && exec.status === 'running' && hasNoNodeCompletion(exec.completedAt ?? null)) return id;
+          throw new LegacyNodeWriteConflict('A fenced result-save dispatch must be registered before a tracker insert');
         }
         const now = tx.dialect.now();
         const result = await tx.exec(
@@ -255,7 +266,7 @@ export class NodeExecutionRepository {
             exec.sessionKey ?? null,
             exec.sessionId ?? null,
             exec.embeddedSessionKey ? exec.embeddedSessionKey.substring(0, 512) : null,
-            exec.systemContextJson ?? null,
+            stripResultSaveServerProof(exec.systemContextJson),
             exec.resolvedPrompt ?? null,
             exec.version ?? 1,
             exec.startedAt,
@@ -288,6 +299,10 @@ export class NodeExecutionRepository {
         const [row] = await readLegacyResultSaveTargets(tx, `id = ? AND ${exactFlow}`, [id, target.flow_id]);
         if (!row) return false;
         const protectedRow = isResultSaveProtected(row);
+        if (protectedRow) {
+          const targets = await readLegacyResultSaveTargets(tx, `${exactFlow} AND node_id = ? AND attempt = ?`, [row.flow_id, row.node_id, row.attempt]);
+          if (selectLegacyResultSaveTarget(targets, row.flow_id, row.node_id, completion.systemContextJson)?.id !== row.id) return false;
+        }
         const guarded = protectedRow ? await protectedCompletionCas(tx, row, completion) : undefined;
         const cas = guarded?.cas;
         if (protectedRow && !cas) return false;
@@ -301,7 +316,7 @@ export class NodeExecutionRepository {
             completion.durationMs ?? null,
             completion.tokenUsageJson ?? null,
             embeddedKey ?? null,
-            guarded?.contextJson ?? completion.systemContextJson ?? null,
+            guarded?.contextJson ?? stripResultSaveServerProof(completion.systemContextJson),
             completion.resolvedPrompt ?? null,
             completion.completedAt,
             now,
@@ -339,8 +354,8 @@ export class NodeExecutionRepository {
           [...scope.params, nodeId, attempt]);
         let guarded: Awaited<ReturnType<typeof protectedCompletionCas>>;
         if (targets.some(isResultSaveProtected)) {
-          const [row] = targets;
-          if (targets.length !== 1 || row.flow_id !== flowId || row.node_id !== nodeId) return false;
+          const row = selectLegacyResultSaveTarget(targets, flowId, nodeId, completion.systemContextJson);
+          if (!row) return false;
           guarded = await protectedCompletionCas(tx, row, completion);
           if (!guarded) return false;
         }
@@ -358,7 +373,7 @@ export class NodeExecutionRepository {
           completion.durationMs ?? null,
           completion.tokenUsageJson ?? null,
           embeddedKey ?? null,
-          guarded?.contextJson ?? completion.systemContextJson ?? null,
+          guarded?.contextJson ?? stripResultSaveServerProof(completion.systemContextJson),
           completion.resolvedPrompt ?? null,
           completion.completedAt,
           now,
@@ -421,10 +436,15 @@ export class NodeExecutionRepository {
     try {
       return await writeLegacyNode(this.db, flowId, async (tx, parentFlowId) => {
         const scope = legacyFlowScope(tx, flowId, parentFlowId);
+        const where = `${scope.sql} AND node_id = ? AND attempt = ?`;
+        const params = [...scope.params, nodeId, attempt];
+        const [matched] = await tx.query<{ count: string | number }>(`SELECT COUNT(*) AS count FROM node_executions WHERE ${where}`, params);
+        // Progress has no token; do not broadcast a stale write over protected history.
+        if (Number(matched?.count) > 1 && (await readLegacyResultSaveTargets(tx, where, params)).some(isResultSaveProtected)) return false;
         const now = tx.dialect.now();
         const result = await tx.exec(
-          `UPDATE node_executions SET progress_message = ?, gmt_modified = ? WHERE ${scope.sql} AND node_id = ? AND attempt = ?`,
-          [message, now, ...scope.params, nodeId, attempt],
+          `UPDATE node_executions SET progress_message = ?, gmt_modified = ? WHERE ${where}`,
+          [message, now, ...params],
         );
         return result.affectedRows > 0;
       });

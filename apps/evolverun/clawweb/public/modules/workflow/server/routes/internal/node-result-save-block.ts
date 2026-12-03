@@ -3,11 +3,13 @@ import type { NodeExecutionRepository } from '../../repositories/node-execution-
 import { readDispatchContext, type ResultSaveBlockInput, type ResultSaveBlockOutcome } from '../../repositories/node-result-save-block.js';
 import type { ResultSaveFailedInput } from '../../repositories/node-result-save-failed.js';
 import type { ResultSaveDispatchInput } from '../../repositories/node-result-save-dispatch.js';
+import { FENCED_RETRY_PROTOCOL } from '../../repositories/recovery-result-save-reservation.js';
 import { apiLog } from '../internal-logger.js';
 
 export const NODE_RESULT_SAVE_BLOCK_PATH = '/:flowId/:nodeId/:attempt/result-save-blocked';
 export const NODE_RESULT_SAVE_FAILED_PATH = '/:flowId/:nodeId/:attempt/result-save-failed';
 export const NODE_RESULT_SAVE_DISPATCH_PATH = '/:flowId/:nodeId/:attempt/result-save-dispatch';
+export const NODE_RECOVERY_RESULT_SAVE_DISPATCH_PATH = '/:flowId/:nodeId/:attempt/recovery-result-save-dispatch';
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
 function validId(value: unknown): value is string {
@@ -15,16 +17,20 @@ function validId(value: unknown): value is string {
     && !/[\u0000-\u001f\u007f]/.test(value) && Buffer.from(value).toString() === value;
 }
 
-function parseRequest(params: Record<string, unknown>, body: Record<string, unknown>): ResultSaveBlockInput | undefined {
+function parseNodeAttempt(params: Record<string, unknown>): Pick<ResultSaveBlockInput, 'flowId' | 'nodeId' | 'attempt'> | undefined {
   const { flowId, nodeId, attempt } = params;
-  if (!validId(flowId) || !validId(nodeId) || typeof attempt !== 'string' || !/^[1-9]\d*$/.test(attempt)) return;
+  if (!validId(flowId) || !validId(nodeId) || typeof attempt !== 'string' || !/^[1-9]\d{0,15}$/.test(attempt)) return;
   const attemptNumber = Number(attempt);
-  if (!Number.isSafeInteger(attemptNumber)) return;
-  if (!Object.hasOwn(body, 'retry_epoch') || !Object.hasOwn(body, 'dispatch_token')) return;
+  if (Number.isSafeInteger(attemptNumber)) return { flowId, nodeId, attempt: attemptNumber };
+}
+
+function parseRequest(params: Record<string, unknown>, body: Record<string, unknown>): ResultSaveBlockInput | undefined {
+  const identity = parseNodeAttempt(params);
+  if (!identity || !Object.hasOwn(body, 'retry_epoch') || !Object.hasOwn(body, 'dispatch_token')) return;
   const { retry_epoch, dispatch_token } = body;
   if (typeof retry_epoch !== 'number' || !Number.isSafeInteger(retry_epoch) || retry_epoch < 0
     || typeof dispatch_token !== 'string' || dispatch_token.length !== 36 || !uuid.test(dispatch_token)) return;
-  return { flowId, nodeId, attempt: attemptNumber, retryEpoch: retry_epoch, dispatchToken: dispatch_token };
+  return { ...identity, retryEpoch: retry_epoch, dispatchToken: dispatch_token };
 }
 
 const startFields = [
@@ -73,7 +79,7 @@ function parseFailedRequest(params: Record<string, unknown>, body: Record<string
   return { ...input, targets: parsed, stateJson: state_json as string | undefined };
 }
 
-function createResultSaveHandler<T>(operation: 'block' | 'dispatch' | 'failed', path: string,
+function createResultSaveHandler<T>(operation: 'block' | 'dispatch' | 'failed' | 'recovery-dispatch', path: string,
   parse: (params: Record<string, unknown>, body: Record<string, unknown>) => T | undefined,
   write: (input: T) => Promise<ResultSaveBlockOutcome> | 'unsupported',
 ): RequestHandler {
@@ -89,6 +95,17 @@ function createResultSaveHandler<T>(operation: 'block' | 'dispatch' | 'failed', 
     }
     try {
       const outcome = await write(input);
+      if (operation === 'recovery-dispatch') {
+        if (outcome === 'applied' || outcome === 'already_applied') {
+          apiLog('PUT', logPath, { status: 200, outcome });
+          res.status(200).json({ success: true, data: { outcome, protocol: FENCED_RETRY_PROTOCOL } });
+        } else {
+          const status = outcome === 'not_found' ? 404 : outcome === 'conflict' ? 409 : 503;
+          apiLog('PUT', logPath, { status, outcome });
+          res.status(status).json({ success: false });
+        }
+        return;
+      }
       apiLog('PUT', logPath, { status: 200, outcome });
       res.status(200).json(operation === 'dispatch' ? { success: true, data: { outcome } } : { outcome });
     } catch {
@@ -110,6 +127,29 @@ export function createNodeResultSaveBlockHandler(nodeExecRepo: Pick<NodeExecutio
 export function createNodeResultSaveDispatchHandler(nodeExecRepo: Pick<NodeExecutionRepository, 'registerResultSaveDispatch'> | null): RequestHandler {
   return createResultSaveHandler('dispatch', NODE_RESULT_SAVE_DISPATCH_PATH, parseDispatchRequest,
     input => nodeExecRepo?.registerResultSaveDispatch(input) ?? 'unsupported');
+}
+
+type RecoveryResultSaveDispatchRepository = Partial<Pick<NodeExecutionRepository, 'registerRecoveryResultSaveDispatch'>>;
+
+/** Advertises the mounted writer only; it does not verify run state or storage readiness. */
+export function createNodeRecoveryResultSaveDispatchCapabilityHandler(nodeExecRepo: RecoveryResultSaveDispatchRepository | null): RequestHandler {
+  return (req, res) => {
+    res.set('Cache-Control', 'private, no-store');
+    const identity = parseNodeAttempt(req.params);
+    if (!identity) { res.status(400).json({ success: false }); return; }
+    if (typeof nodeExecRepo?.registerRecoveryResultSaveDispatch !== 'function') {
+      res.status(503).json({ success: false }); return;
+    }
+    res.json({ success: true, data: { protocol: FENCED_RETRY_PROTOCOL, ...identity } });
+  };
+}
+
+export function createNodeRecoveryResultSaveDispatchHandler(nodeExecRepo: RecoveryResultSaveDispatchRepository | null): RequestHandler {
+  return createResultSaveHandler('recovery-dispatch', NODE_RECOVERY_RESULT_SAVE_DISPATCH_PATH,
+    (params, body) => {
+      const input = parseDispatchRequest(params, body);
+      return input && input.retryEpoch > 0 ? input : undefined;
+    }, input => nodeExecRepo?.registerRecoveryResultSaveDispatch?.(input) ?? 'unsupported');
 }
 
 export function createNodeResultSaveFailedHandler(nodeExecRepo: Pick<NodeExecutionRepository, 'failResultSave'> | null): RequestHandler {

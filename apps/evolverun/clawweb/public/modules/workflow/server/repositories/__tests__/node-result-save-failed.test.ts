@@ -3,6 +3,7 @@ import { afterEach, beforeEach, expect, it } from 'vitest';
 import { SqliteDatabase } from '@avernet/clawweb-shared/server/db';
 import { NodeExecutionRepository, LegacyNodeWriteConflict } from '../node-execution-repository.js';
 import { FlowRunRepository } from '../flow-run-repository.js';
+import { FENCED_RETRY_PROTOCOL } from '../recovery-result-save-reservation.js';
 import { FlowRetryRequestRepository, RetryRequestManagedElsewhereError } from '../flow-retry-request-repository.js';
 import { resultSaveFailureId, readResultSaveFailure, RESULT_SAVE_FAILURE_REASON } from '../result-save-failure-marker.js';
 
@@ -64,7 +65,9 @@ it('commits failure when optional native mirror is omitted; blocks ordinary retr
   expect(await repo.failResultSave(request)).toBe('already_applied');
   expect(await runs.resumeForRetry('flow', 3)).toBe('conflict');
   expect(await runs.resumeForRetry('flow', 3, JSON.stringify({ workflowId: 'wf', recoveryEpoch: 3 }))).toBe('conflict');
-  expect(await runs.resumeRecoveryRetry('flow', 3, JSON.stringify({ workflowId: 'wf', recoveryEpoch: 3 }), { requestId: 'retry', nodeId: 'a' })).toBe('conflict');
+  expect(await runs.resumeRecoveryRetry('flow', 3, JSON.stringify({ workflowId: 'wf', recoveryEpoch: 3,
+    recoveryRetryRequestId: 'retry', recoveryRetryProtocol: FENCED_RETRY_PROTOCOL }),
+  { requestId: 'retry', nodeId: 'a' }, async () => true)).toBe('conflict');
   expect(await runs.updateStatus('flow', 'running', 2)).toBe(false);
   expect(await runs.updateCompletion('flow', { status: 'succeeded', completedAt: 5, retryEpoch: 2 })).toBe(false);
   expect(await runs.abort('flow', 'late cancel', 2)).toBe(false);

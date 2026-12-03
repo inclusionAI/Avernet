@@ -6,6 +6,7 @@
  */
 import type { IDatabase, Row } from "../types.js";
 import { nowForDb } from "../types.js";
+import { ORDINARY_FLOW_EVENT_PARAMS, ORDINARY_FLOW_EVENT_SQL } from "./recovery-event-visibility.js";
 import type { IFlowEventRepository } from "./types.js";
 
 export type FlowEventRow = {
@@ -87,8 +88,9 @@ export class FlowEventRepository implements IFlowEventRepository {
     const offset = options.offset ?? 0;
     try {
       return await this.db.query<FlowEventRow>(
-        `SELECT * FROM flow_events WHERE flow_id = ? ORDER BY time DESC LIMIT ? OFFSET ?`,
-        [flowId, limit, offset],
+        `SELECT * FROM flow_events WHERE flow_id = ? AND ${ORDINARY_FLOW_EVENT_SQL}
+         ORDER BY time DESC LIMIT ? OFFSET ?`,
+        [flowId, ...ORDINARY_FLOW_EVENT_PARAMS, limit, offset],
       );
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
@@ -111,15 +113,17 @@ export class FlowEventRepository implements IFlowEventRepository {
         return await this.db.query<FlowEventRow>(
           `SELECT * FROM flow_events
            WHERE workflow_id = ? AND time >= ? AND time <= ? AND event_type = ?
+           AND ${ORDINARY_FLOW_EVENT_SQL}
            ORDER BY time DESC LIMIT ? OFFSET ?`,
-          [workflowId, startTime, endTime, options.eventType, limit, offset],
+          [workflowId, startTime, endTime, options.eventType, ...ORDINARY_FLOW_EVENT_PARAMS, limit, offset],
         );
       }
       return await this.db.query<FlowEventRow>(
         `SELECT * FROM flow_events
          WHERE workflow_id = ? AND time >= ? AND time <= ?
+         AND ${ORDINARY_FLOW_EVENT_SQL}
          ORDER BY time DESC LIMIT ? OFFSET ?`,
-        [workflowId, startTime, endTime, limit, offset],
+        [workflowId, startTime, endTime, ...ORDINARY_FLOW_EVENT_PARAMS, limit, offset],
       );
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);

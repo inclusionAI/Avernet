@@ -18,6 +18,27 @@ rerun and retry controls without sending a request. A concrete retry eligibility
 problem takes precedence over the host-level explanation for that action. This
 UI setting does not replace server authorization or eligibility checks.
 
+A host can opt in to `verifyRecoveryCapabilities` for the actionable detail.
+The controls then require a successful, uncached
+`GET /api/runs/:flowId/recovery-capabilities` for the displayed Run. The UI expects
+`{ flowId, rerun, retry }`. Each decision has `allowed: true` or
+`{ allowed: false, reason }`. An allowed retry also returns `failedNodeIds`
+(the eligible nodes based on each node's latest recorded attempt) and
+`expectedEpoch` (the run's observed generation). The safe reason codes are `forbidden`,
+`unavailable`, `launch_unverified`, `invalid_source`, `not_eligible`,
+`target_unavailable`, or `retry_protocol_unavailable`. The response is
+advisory: it carries no execution token, and POSTs must still authorize and
+validate the requested action independently. The client shows only its own
+messages for those codes, never raw server diagnostics.
+
+While checking, and when the route is absent, fails, or returns an invalid
+response, the opt-in controls remain disabled. A changed run or retry
+generation requires a fresh check. An unverified retry also discards any open
+confirmation. Read-only details, the explicit `recoveryExecutionEnabled={false}`
+setting, and the public default make no capability request. Older clients may
+ignore the additional retry fields. The operator's POST still uses the generation
+and node they explicitly reviewed; the read never silently rebases their selection.
+
 ## HTTP service API
 
 The browser client sends JSON, `X-Run-Recovery-CSRF: 1` and an `Origin` from
@@ -33,6 +54,7 @@ command, Bot, stage, or session.
 
 | Route | Body | Meaning |
 | --- | --- | --- |
+| `GET /api/runs/:flowId/recovery-capabilities` | None; no query parameters | Read advisory rerun and retry decisions. Uses the same verified principal and run authorization as POST; never sends, creates a dispatch capability, or writes an audit event. |
 | `POST /api/runs/:flowId/rerun` | `{}` | Replay the original launch against the original Bot in a fresh session. Never overwrite the original run. |
 | `POST /api/runs/:flowId/retry` | `{ "nodeId": "content-analysis", "expectedEpoch": 0 }` | Send a retry for the selected failed node to the original Bot/session, retaining the same run ID. |
 
@@ -55,8 +77,8 @@ invocation; structured launch parameters take precedence when that is the only
 accurate record. Missing retry session, a stale node, or a Bot whose recovery
 protocol is not enabled also fail closed. The Web service uses the latest node
 execution for eligibility; a launch or retry-admission checkpoint may still
-show the node as pending. TaskGuard independently validates the failed node in
-its native state before reopening a run.
+show the node as pending. The compatible runtime independently validates the
+failed node in its native state before reopening a run.
 A transport uncertainty is not retried automatically by the adapter.
 
 Batch routes are under `/api/workflows/:workflowId/run-recoveries` and require a
@@ -129,8 +151,30 @@ the failed generation that the operator saw; do not remove it or downgrade to
 manual retry. Older TaskGuard parsers reject the new flag. The Bot must load the
 failed run in its original session and verify the failed node and generation
 before retry admission. The API writer uses `PUT
-/api/internal/runs/:flowId/recovery-retry-resume` (an older API returns 404,
-never the legacy admission route). The BaaS `message_id` is the generated
+/api/internal/runs/:flowId/recovery-retry-resume/device-v1` (an older writer does
+not expose this path; the client never falls back). The signed GET on that path can negotiate
+`clawweb-fenced-retry.v1`; supplying `epoch`, `requestId`, and `nodeId` reads
+only the exact receipt for that admission. A receipt verifies admission, not
+workflow or node execution. PUT is never replayed to retrieve a receipt. Signed GET with the same selectors and
+`authorize=1` checks the host’s exact short-lived operator grant and returns
+`authorize: 1` on a match without writing anything. The engine must obtain
+this confirmation before creating local retry state. It also checks a signed
+`GET /api/internal/node-executions/:flowId/:nodeId/1/recovery-result-save-dispatch`
+for the exact node and protocol. The latter is only a read-only writer
+capability check; it neither reads an execution row nor reserves a dispatch.
+Neither check can be replaced by legacy writer acknowledgements. The enterprise policy
+also requires a separate device signature on the exact operation, selector,
+and PUT checkpoint; the shared engine key alone does not authorize it. The
+PUT rechecks the injected `authorizeRecoveryRetry` policy inside the original-Run
+CAS transaction and requires a checkpoint matching the request ID and protocol.
+Both checks use the persisted workflow snapshot to validate downstream history.
+An unmarked historical `skipped` row in a downstream node is ambiguous and
+blocks admission before the epoch changes; a node with no history does not.
+Without that host policy the route does not admit a retry. A writer-confirmed
+non-admission can return HTTP 409 with `code: "retry_not_admitted"` and `data`
+containing exactly `flowId`, `protocol`, `epoch`, `requestId`, and `nodeId`.
+A bare 409, authentication failure or ambiguous response does not prove
+non-admission. The BaaS `message_id` is the generated
 per-attempt request ID. An audit reason alone never authorizes admission. The
 batch stores a durable dispatch claim before calling the BaaS adapter. Custom
 recovery senders with asynchronous transport preparation must call the supplied
@@ -141,8 +185,17 @@ interrupted claim) is recorded without resending.
 In fixed-preview mode, only newly correlated terminal failures are sent in a subsequent round. Retry
 requires the next `retry_epoch` in the original run and a
 `node_recovery_retry_admitted` receipt written atomically with that generation,
-matched on exact request, node, and run in one read snapshot. Legacy retry
-cannot borrow the same generation. Rerun requires one new root run for the
+matched on exact request, node, and run in one read snapshot. The receipt also
+records the selected node's execution-ID watermark at admission. A terminal
+run is not evidence of retry execution until an exact matching node execution
+has a higher ID and itself reaches `succeeded` or `failed` with a completion
+timestamp and an executor-completion stamp bound to the reserved generation
+and dispatch token. A prepared `running` row, generic status reconciliation,
+an update to an old attempt, running a different node, or an older receipt
+without a watermark cannot confirm execution. After admission the engine uses
+signed `PUT /api/internal/node-executions/:flowId/:nodeId/:attempt/recovery-result-save-dispatch`
+and accepts only an explicit `clawweb-fenced-retry.v1` success. The ordinary
+prepare and legacy retry routes cannot borrow a fenced generation. Rerun requires one new root run for the
 same workflow and Bot in the fresh session acknowledged by BaaS and must also
 match the independently recorded launch origin; mutable session columns alone
 do not suffice.
@@ -168,17 +221,17 @@ origins. They still require a verified administrator and use the same origin and
 no-cache middleware as the existing batch routes. The existing POST origin,
 JSON, and CSRF requirements are unchanged.
 
-For executable recovery, the host must supply
-`createClawWebBootstrap({ runRecovery: { principal, trustedOrigins, supportsFencedRetry } })`.
-The verified `callbackCompensation`
-host contract can supply authentication and origins for rerun, but retry is
-opt-in per Bot and lifecycle stage via `supportsFencedRetry`. Hosts without
-verified authentication/origins deny recovery; Bots with unknown protocol
-support never receive a recovery retry. Upgrade and verify the ClawWeb engine
-API and the exact Bot/stage before enabling retry. Private engine adapters must
-implement the same contract before being opted in; do not assume compatibility
-from the historical slash command alone. A mixed fleet sharing a direct DB must
-not run an old direct writer for a Bot/stage opted in to fenced retry.
+The public bootstrap permits host-authorized rerun through
+`createClawWebBootstrap({ runRecovery: { principal, trustedOrigins } })`.
+Its legacy `supportsFencedRetry` option does not enable retry. A fenced retry
+integration needs a paired host with authenticated exact-device delivery, a
+private operator grant issued only on an authorized send, and the corresponding
+grant verifier on the signed writer. Verify the versioned reservation before
+invoking executors; attempt 1 must get a new execution ID. A direct writer can
+reuse the old ID, and a database with a unique `(flow_id, node_id, attempt)` key
+can reject a fresh row. Neither confirms execution. A rerun replays the inputs
+and workflow ID under the original Bot’s normal resolution; it does not pin
+the historical published workflow version.
 Configure exact browser origins, not values derived from `Host` or forwarded
 headers. The default public batch binding requires both managed MySQL migrations:
 
@@ -217,6 +270,27 @@ and child registration cannot create this evidence. A missing or mismatching
 event is not backfilled or bypassed: pre-deploy runs without the event cannot
 use executable recovery in this mode, even if their mutable columns match.
 
+A host using external launch evidence can supply `onRecoveryLaunch` in the
+internal runs router's `observers` argument. The observer receives the original
+registration body and a copy of the exact stored row. Only a newly inserted,
+direct, `pending` or `running` root launched as `workflow` or
+`facade:<command>` with explicitly supplied device proof invokes the observer.
+The legacy v166 launch snapshot still accepts only `running`. The router awaits it before replying. Observer errors do not fail an
+otherwise successful registration; the router logs only a fixed diagnostic and
+does not echo the proof. The host is responsible for authenticating and
+validating any proof and for storing it securely.
+
+Pass `readLaunchEvidence` to `createRunRecoveryBatchBindings` to replace the
+built-in legacy event reader for both batch fingerprints and rerun observation.
+The host should return the canonical provenance digest only after verifying
+its external proof for that row. Both reads supply the run incarnation,
+lineage, provenance, `input_json`, `triggered_by`, `env`, and `tag`. A `null`
+result never falls back to the built-in event; it makes a source ineligible,
+and an observed rerun can remain pending until proof becomes available or the
+observation deadline passes. Configure the same evidence policy in the host's
+single-run recovery reader. Public bindings and legacy bindings without the
+callback keep their built-in evidence policies.
+
 Pass both v165 bindings to `RunRecoveryBatchService`. Use a distinct host-owned
 `environment` value that is not nested under a default worker's scope prefix
 (for example `legacy-recovery-pre`, not `pre:legacy-recovery`). Do not switch
@@ -231,8 +305,13 @@ Batch execution still requires manual confirmation of a persisted preview.
 
 SQLite applies both through the normal migration runner. Batch availability
 checks do not perform DDL. Test with a mocked BaaS adapter
-first; check a real Bot/session receipt and TaskGuard association in a controlled
-pre-production rollout rather than treating an HTTP 200 as recovery success.
+first; then use a new synthetic failure on an approved pre-production Bot.
+Verify both Run Detail and a confirmed one-item batch: rerun must create a
+new root Run in a new session, and retry must append a terminal execution for
+the selected node on the original Run. Neither operation is complete merely
+because BaaS acknowledges it. Before rolling back, stop new sends and drain
+or reconcile all pending intents and admitted nonterminal generations; do not
+allow an older writer or runtime to take over such generations.
 
 Roll out the recovery-enabled Web assets with the matching server. Legacy shared
 `api.runs.rerun` consumers must migrate to the recovery API client (JSON plus the

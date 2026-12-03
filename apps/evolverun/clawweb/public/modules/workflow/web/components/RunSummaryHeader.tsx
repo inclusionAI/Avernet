@@ -8,6 +8,7 @@ import type { RunLaunchMetadata } from '../../shared/run-launch-metadata'
 import RunLaunchDetails from './RunLaunchDetails'
 import { formatTime, formatDuration } from '@avernet/workflow/web/utils/time'
 import { useSingleRunRecovery, type RecoveryRun } from '../hooks/useSingleRunRecovery'
+import { useSingleRunRecoveryAvailability } from '../hooks/useSingleRunRecoveryAvailability'
 
 type RecoveryNode = NodeExecution & { id?: number }
 
@@ -22,6 +23,7 @@ interface RunSummaryHeaderProps {
   pendingApprovalCount?: number
   readOnly?: boolean
   recoveryExecutionEnabled?: boolean
+  verifyRecoveryCapabilities?: boolean
 }
 
 const actionClass = 'inline-flex min-h-8 items-center justify-center gap-1 rounded-md border px-2.5 py-1 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50'
@@ -38,13 +40,21 @@ const confirmActionClass = `${actionClass} border-destructive bg-destructive tex
 
 export default function RunSummaryHeader(props: RunSummaryHeaderProps) {
   // Destructive confirmations belong to one run, never a cached navigation destination.
+  if (props.verifyRecoveryCapabilities && !props.readOnly && props.recoveryExecutionEnabled !== false) {
+    return <CapabilityCheckedSummaryHeader key={props.run.flow_id} {...props} />
+  }
   return <RunScopedSummaryHeader key={props.run.flow_id} {...props} />
+}
+
+function CapabilityCheckedSummaryHeader(props: RunSummaryHeaderProps) {
+  const availability = useSingleRunRecoveryAvailability(props.run)
+  return <RunScopedSummaryHeader {...props} availability={availability} />
 }
 
 function RunScopedSummaryHeader({
   run, nodeCount, nodes = [], succeededCount, failedCount, onAutoHeal, onApproval,
-  pendingApprovalCount = 0, readOnly = false, recoveryExecutionEnabled = true,
-}: RunSummaryHeaderProps) {
+  pendingApprovalCount = 0, readOnly = false, recoveryExecutionEnabled = true, availability,
+}: RunSummaryHeaderProps & { availability?: ReturnType<typeof useSingleRunRecoveryAvailability> }) {
   const succeeded = succeededCount ?? run.succeeded_count
   const failed = failedCount ?? run.failed_count
   const succeededPct = nodeCount > 0 ? Math.round((succeeded / nodeCount) * 100) : 0
@@ -73,17 +83,20 @@ function RunScopedSummaryHeader({
       latestNodes.set(node.node_id, node)
     }
   }
-  const failedNodes = [...latestNodes.values()].filter(node => node.status === 'failed')
+  const displayedFailures = [...latestNodes.values()].filter(node => node.status === 'failed')
+  const verifiedNodes = availability?.failedNodeIds
+  const failedNodes = verifiedNodes ? displayedFailures.filter(node => verifiedNodes.includes(node.node_id)) : displayedFailures
   const canRerun = !!run.origin_bot_id
   const environmentReason = recoveryExecutionEnabled ? undefined : '当前环境不支持重跑或重试失败节点。'
-  // Explain an ineligible run before the host setting, which cannot make it eligible.
+  const rerunUnavailableReason = environmentReason ?? availability?.rerun
+  // Explain an ineligible run before the server decision, which cannot make it eligible.
   const retryUnavailableReason = run.status !== 'failed' ? '仅失败的运行可重试节点。'
     : !run.origin_bot_id ? '运行记录缺少发起 Bot。'
-    : failedNodes.length === 0 ? '没有可重试的失败节点。'
+    : displayedFailures.length === 0 ? '没有可重试的失败节点。'
     : !validEpoch ? '无法确认 Run 的重试代次，请刷新运行详情。'
-    : environmentReason
+    : environmentReason ?? availability?.retry ?? (failedNodes.length === 0 ? '当前详情没有服务端确认可重试的失败节点，请刷新运行详情。' : undefined)
   const pendingReason = recovery.pendingMode ? '正在发送恢复请求，请等待发送结果。' : undefined
-  const rerunReason = canRerun ? environmentReason ?? pendingReason : undefined
+  const rerunReason = canRerun ? rerunUnavailableReason ?? pendingReason : undefined
   const retryReason = retryUnavailableReason ?? pendingReason
   const sharedReason = !!rerunReason && rerunReason === retryReason
   const noticeId = `${recoveryDescriptionId}-notice`
@@ -116,8 +129,8 @@ function RunScopedSummaryHeader({
 
   const handleRerun = useCallback((e: React.MouseEvent) => {
     e.stopPropagation()
-    if (canExecuteRecovery && canRerun) recovery.send({ mode: 'rerun' })
-  }, [canExecuteRecovery, canRerun, recovery])
+    if (canExecuteRecovery && canRerun && !rerunUnavailableReason) recovery.send({ mode: 'rerun' })
+  }, [canExecuteRecovery, canRerun, rerunUnavailableReason, recovery])
 
   const handleAbort = useCallback((e: React.MouseEvent) => {
     e.stopPropagation()

@@ -1,4 +1,4 @@
-import { createNodeResultSaveBlockHandler, createNodeResultSaveDispatchHandler, createNodeResultSaveFailedHandler, NODE_RESULT_SAVE_BLOCK_PATH, NODE_RESULT_SAVE_DISPATCH_PATH, NODE_RESULT_SAVE_FAILED_PATH } from './node-result-save-block.js';
+import { createNodeRecoveryResultSaveDispatchCapabilityHandler, createNodeRecoveryResultSaveDispatchHandler, createNodeResultSaveBlockHandler, createNodeResultSaveDispatchHandler, createNodeResultSaveFailedHandler, NODE_RECOVERY_RESULT_SAVE_DISPATCH_PATH, NODE_RESULT_SAVE_BLOCK_PATH, NODE_RESULT_SAVE_DISPATCH_PATH, NODE_RESULT_SAVE_FAILED_PATH } from './node-result-save-block.js';
 import { NodeReconcileConflict } from '../../repositories/node-reconcile.js';
 /**
  * Internal API routes for node_executions — write and read operations for ClawMind.
@@ -23,6 +23,8 @@ export function createInternalNodeExecutionsRouter(nodeExecRepo: NodeExecutionRe
   const requireSignature = createRequiredInternalEngineSignature(resolveSignatureConfig().publicKeyB64);
   router.put(NODE_RESULT_SAVE_BLOCK_PATH, requireSignature, createNodeResultSaveBlockHandler(nodeExecRepo));
   router.put(NODE_RESULT_SAVE_DISPATCH_PATH, requireSignature, createNodeResultSaveDispatchHandler(nodeExecRepo));
+  router.get(NODE_RECOVERY_RESULT_SAVE_DISPATCH_PATH, requireSignature, createNodeRecoveryResultSaveDispatchCapabilityHandler(nodeExecRepo));
+  router.put(NODE_RECOVERY_RESULT_SAVE_DISPATCH_PATH, requireSignature, createNodeRecoveryResultSaveDispatchHandler(nodeExecRepo));
   router.put(NODE_RESULT_SAVE_FAILED_PATH, requireSignature, createNodeResultSaveFailedHandler(nodeExecRepo));
 
   /** POST / — insert a node execution */

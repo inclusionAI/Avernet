@@ -2,13 +2,13 @@ import { matchesRetryEpoch, withLegacyRetryEpochWrite, withRetryEpochRead } from
 import { withLegacyFlowWrite } from './legacy-retry-write-fence.js';
 import { writeRunMirror } from './flow-run-mirror.js';
 import { deleteRunWithRelatedData, type RunDeleteOptions, type RunDeleteOutcome } from './run-delete.js';
-import { resumeWithCheckpoint, resumeWithoutCheckpoint } from './flow-run-retry-checkpoint.js';
-import type { RecoveryRetryAdmission } from './run-recovery-retry-admission.js';
+import { hasRecoveryRetryHistoryReadiness, resumeWithCheckpoint, resumeWithoutCheckpoint } from './flow-run-retry-checkpoint.js';
+import { hasRecoveryRetryReadback, type RecoveryRetryAdmission, type RecoveryRetryAuthorization, type RecoveryRetryReceiptSelector } from './run-recovery-retry-admission.js';
 import { writeRunStatus } from './flow-run-status.js';
 import { completeFlowRun } from './flow-run-completion.js';
 import { writeTimeoutFailure, type CompletionOutcome } from './flow-run-timeout-write.js';
 import { normalizeFlowRunLineage } from '../services/flow-run-lineage.js';
-import { captureRecoveryLaunchOrigin, recoveryLaunchOriginDigest } from '../services/run-recovery-provenance.js';
+import { captureRecoveryLaunchOrigin, isRecoveryRootLaunch, recoveryLaunchOriginDigest } from '../services/run-recovery-provenance.js';
 import { insertRunRecoveryLaunchEvidence, readRunRecoveryLaunchEvidence } from './run-recovery-launch-evidence.js';
 import { normalizeFlowRunMarkers } from '../services/flow-run-markers.js';
 import { OrdinaryRunRequestService } from '../services/ordinary-run-request.js';
@@ -473,8 +473,9 @@ export class FlowRunRepository {
       const markers = normalizeFlowRunMarkers(run);
       const lineage = normalizeFlowRunLineage(run);
       const columnMode = this.config?.captureLaunchOrigin !== false;
-      const launchOrigin = (columnMode || this.config?.recordLaunchOriginEvent === true) && options?.engineLaunch && lineage.parent_flow_id === null && lineage.root_flow_id === null
-        && run.status === 'running' && (run.triggeredBy === 'workflow' || /^facade:[a-z0-9_][a-z0-9_-]*$/.test(run.triggeredBy ?? ''))
+      const launchOrigin = (columnMode || this.config?.recordLaunchOriginEvent === true) && options?.engineLaunch
+        && isRecoveryRootLaunch({ status: run.status, triggeredBy: run.triggeredBy ?? null,
+          parentFlowId: lineage.parent_flow_id, rootFlowId: lineage.root_flow_id })
         ? captureRecoveryLaunchOrigin(run) : null;
       // The run must not survive a failed snapshot read/write. Transaction-bound
       // repositories reuse their caller's transaction for purpose registration.
@@ -524,9 +525,12 @@ export class FlowRunRepository {
           console.warn('[db] Run recovery launch origin unavailable: apply the flow_runs migration');
           inserted = await insert(null);
         }
+        if (options?.engineLaunch && inserted.affectedRows !== 1) {
+          throw new Error('Engine run registration did not insert exactly one row');
+        }
         if (!columnMode && launchOrigin !== null) {
           const id = inserted.insertId;
-          if (inserted.affectedRows !== 1 || id === undefined || !Number.isSafeInteger(id) || id < 1) {
+          if (id === undefined || !Number.isSafeInteger(id) || id < 1) {
             throw new Error('Run recovery registration identity was not confirmed');
           }
           await insertRunRecoveryLaunchEvidence(tx, { id, flow_id: run.flowId, workflow_id: run.workflowId },
@@ -685,9 +689,22 @@ export class FlowRunRepository {
       : resumeWithCheckpoint(this.db, flowId, retryEpoch, stateJson);
   }
 
-  async resumeRecoveryRetry(flowId: string, retryEpoch: number, stateJson: string, recovery: RecoveryRetryAdmission) {
+  async resumeRecoveryRetry(flowId: string, retryEpoch: number, stateJson: string, recovery: RecoveryRetryAdmission,
+    authorize: RecoveryRetryAuthorization) {
     if (!Number.isSafeInteger(retryEpoch) || retryEpoch < 1) throw new TypeError('retry_epoch must be a positive safe integer');
-    return resumeWithCheckpoint(this.db, flowId, retryEpoch, stateJson, recovery);
+    return resumeWithCheckpoint(this.db, flowId, retryEpoch, stateJson, recovery, authorize);
+  }
+
+  /** The grant is only queried here; the locked writer checks it again before admission. */
+  async hasRecoveryRetryAuthorization(flowId: string, selector: RecoveryRetryReceiptSelector,
+    authorize: RecoveryRetryAuthorization): Promise<boolean> {
+    const { epoch, nodeId, requestId } = selector;
+    return await hasRecoveryRetryHistoryReadiness(this.db, flowId, selector)
+      && await authorize(this.db, { flowId, epoch, nodeId, requestId }) === true;
+  }
+
+  hasRecoveryRetryReadback(flowId: string, receipt?: RecoveryRetryReceiptSelector): Promise<boolean> {
+    return hasRecoveryRetryReadback(this.db, flowId, receipt);
   }
 
   async deleteByFlowId(flowId: string): Promise<boolean> {

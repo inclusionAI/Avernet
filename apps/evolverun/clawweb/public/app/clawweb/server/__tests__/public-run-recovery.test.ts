@@ -65,7 +65,7 @@ async function start(runRecovery?: RunRecoveryHost) {
   return `http://127.0.0.1:${(server!.address() as AddressInfo).port}`;
 }
 
-it('wires recovery via the verified recovery host, preserving Bot receipts and no preview side effects', async () => {
+it('keeps rerun available but denies ungrantable fenced retry even with the legacy flag', async () => {
   const base = await start({ supportsFencedRetry: botId => botId === 'test-bot:owner', trustedOrigins: [ORIGIN], principal: async req => req.get('Authorization') === ADMIN_TOKEN
     ? { actorId: OWNER, isAdmin: true } : null });
   const path = `${base}/api/workflows/verification/run-recoveries`;
@@ -75,20 +75,18 @@ it('wires recovery via the verified recovery host, preserving Bot receipts and n
   const preview = await fetch(`${path}/preview`, { method: 'POST', headers, body: JSON.stringify({ mode: 'retry', maxRounds: 3,
     intervalSeconds: 60, from: new Date(CURRENT - 60_000).toISOString(), to: new Date(CURRENT).toISOString() }) });
   expect(preview.status).toBe(200);
-  expect(await preview.json()).toMatchObject({ items: [{ flowId: 'test-flow', nodeId: 'content-analysis', status: 'ready' }] });
+  expect(await preview.json()).toMatchObject({ items: [{ flowId: 'test-flow', nodeId: null, status: 'skipped' }] });
   expect(state.sender).not.toHaveBeenCalled();
   const action = (mode: 'retry' | 'rerun', body: object) => fetch(`${base}/api/runs/test-flow/${mode}`, { method: 'POST', headers, body: JSON.stringify(body) });
   const retry = await action('retry', { nodeId: 'content-analysis', expectedEpoch: 0 });
-  expect(retry.ok).toBe(true);
-  const first = state.sender.mock.calls[0][0];
-  expect(first).toMatchObject({ botId: 'test-bot:owner', sessionId: 'original-session',
-    message: `/workflow retry --node content-analysis --flowId test-flow --recovery-epoch 0 --reason cortex-recovery:${first.messageId}` });
+  expect(await retry.json()).toEqual({ error: 'retry_protocol_unavailable' });
+  expect(state.sender).not.toHaveBeenCalled();
   const rerun = await action('rerun', {});
   expect(rerun.ok).toBe(true);
-  const second = state.sender.mock.calls[1][0];
-  expect(second).toMatchObject({ botId: 'test-bot:owner', sessionId: null,
+  const first = state.sender.mock.calls[0][0];
+  expect(first).toMatchObject({ botId: 'test-bot:owner', sessionId: null,
     message: '/workflow run verification --contact fixture "original input"' });
-  expect(await rerun.json()).toMatchObject({ newFlowId: null, messageId: second.messageId });
+  expect(await rerun.json()).toMatchObject({ newFlowId: null, messageId: first.messageId });
 });
 
 it('exposes the retry generation on Run Detail and rejects a stale confirmation without sending', async () => {
@@ -125,7 +123,7 @@ it('dispatches only a confirmed batch from the background worker and restores it
     const base = await start({ supportsFencedRetry: botId => botId === 'test-bot:owner', trustedOrigins: [ORIGIN], principal: async () => ({ actorId: OWNER, isAdmin: true }) });
     const path = `${base}/api/workflows/verification/run-recoveries`;
     const post = (route: string, body: object) => fetch(`${path}/${route}`, { method: 'POST', headers, body: JSON.stringify(body) });
-    const preview = await post('preview', { mode: 'retry', maxRounds: 2, intervalSeconds: 60,
+    const preview = await post('preview', { mode: 'rerun', maxRounds: 2, intervalSeconds: 60,
       from: new Date(CURRENT - 60_000).toISOString(), to: new Date(CURRENT).toISOString() });
     expect(preview.status).toBe(200);
     const { previewId } = await preview.json();

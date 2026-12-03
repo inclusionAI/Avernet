@@ -5,14 +5,15 @@ import { apiErrorDiagnostic, captureApiError, errorStack } from "../error-log-fo
 import { FlowRunMarkerError, normalizeFlowRunMarkers } from '../../services/flow-run-markers.js';
 import { hasTrialFields, OrdinaryRequestError, type OrdinaryRequestAuth, type OrdinaryPrincipal } from '../../services/ordinary-run-request.js';
 import { RepairBatchError } from '../../contracts/repair-batch.js';
+import { shouldObserveRecoveryLaunch } from "../../services/run-recovery-provenance.js";
 import { parseParentRelation, ParentRelationError } from '../../services/parent-related-run-registration.js';
 /**
  * Internal API routes for flow_runs — write and read operations for ClawMind.
  */
 import { Router, type Request, type Response } from "express";
-import { FlowRunRepository } from "../../repositories/flow-run-repository.js";
+import { FlowRunRepository, type FlowRunRow } from "../../repositories/flow-run-repository.js";
 import { FanoutStorageError, type FanoutAdmissionConfig } from "../../repositories/fanout-state-repository.js";
-import { createInternalRecoveryRetryRouter } from "./recovery-retry.js";
+import { createInternalRecoveryRetryRouter, type RecoveryRetryAuthorization } from "./recovery-retry.js";
 import { createInternalFanoutsRouter } from "./fanouts.js";
 import { createAuditedRetryRouter, hasAuditedRetryEnvelope,
   type AuditedRetryDelivery, type RetryAuditDelivery, type AuditedRetryNodeDelivery, type AuditedRetryCloseoutDelivery } from "./audited-retry.js";
@@ -20,6 +21,8 @@ import { NodeExecutionRepository } from "../../repositories/node-execution-repos
 import { apiLog, apiLogBody, RUN_COMPLETION_LOG_PATH } from "../internal-logger.js";
 import { asyncHandler } from "@avernet/clawweb-shared/server/middleware/async-handler";
 import type { RunTerminalObserver } from "@avernet/clawevolve/server/services/evolve/run-analysis-starter";
+
+export type { RecoveryRetryAuthorization } from "./recovery-retry.js";
 
 
 // Only the durable fanout child slot is reserved. Items, params, and other
@@ -60,7 +63,12 @@ export function createInternalRunsRouter(
   flowRunRepo: FlowRunRepository | null,
   nodeExecRepo?: NodeExecutionRepository | null,
   flowControlConfig?: FanoutAdmissionConfig,
-  observers: { onTerminal?: RunTerminalObserver } = {},
+  observers: {
+    authorizeRecoveryRetry?: RecoveryRetryAuthorization;
+    onTerminal?: RunTerminalObserver;
+    /** Best-effort post-registration evidence; completion is not part of the response. */
+    onRecoveryLaunch?: (body: Record<string, unknown>, row: FlowRunRow) => Promise<void>;
+  } = {},
   ordinaryAuth?: OrdinaryRequestAuth,
   auditedRetry?: AuditedRetryDelivery,
   retryAudit?: RetryAuditDelivery,
@@ -68,7 +76,7 @@ export function createInternalRunsRouter(
   retryCloseout?: AuditedRetryCloseoutDelivery,
 ): Router {
   const router = Router();
-  router.use(createInternalRecoveryRetryRouter(flowRunRepo));
+  router.use(createInternalRecoveryRetryRouter(flowRunRepo, observers.authorizeRecoveryRetry));
   router.use(createAuditedRetryRouter(auditedRetry, retryAudit, retryNodes, retryCloseout));
   router.use(createInternalFanoutsRouter(flowRunRepo?.fanoutState?.withAdmissionConfig(flowControlConfig) ?? null, flowRunRepo?.runLogs ?? null));
 
@@ -296,6 +304,14 @@ export function createInternalRunsRouter(
       const row = await flowRunRepo.findFullByFlowId(flow_id);
       apiLog("WRITE", "/runs", { status: 201, flow_id, workflow_id, status_field: status });
       res.status(registered === 'existing' ? 200 : 201).json({ success: true, data: row });
+
+      const observeRecoveryLaunch = observers.onRecoveryLaunch;
+      if (observeRecoveryLaunch && registered === null) {
+        // The Run is committed; private evidence can still be pending or absent.
+        void Promise.resolve().then(() => {
+          if (shouldObserveRecoveryLaunch(requestBody, row)) return observeRecoveryLaunch(requestBody, { ...row });
+        }).catch(() => console.warn("[internal-runs] recovery launch observer failed"));
+      }
     } catch (error) {
       if (error instanceof FlowRunMarkerError || error instanceof FlowRunLineageError) {
         res.status(400).json({ success: false, error: 'Bad Request', message: error.message }); return;

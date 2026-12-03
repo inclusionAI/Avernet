@@ -101,16 +101,12 @@ remain independently bounded by the configured API client.
   invalid/future/conflicting anchors defer; only historical states with no
   anchor retain original-start accounting. No `/started-at` or `/result-json`
   write is used for retry; deprecated-route rejection is not swallowed.
-- ClawWeb recovery retry is distinct from ordinary manual retry: the explicit
-  `--recovery-epoch <failedEpoch>` flag requires the original bound session,
-  the original failed runtime generation, a failed node and a recovery request
-  ID. In API mode it uses `/api/internal/runs/:flowId/recovery-retry-resume`,
-  with no fallback to `/retry-resume`; in direct mode the same failed-run and
-  latest-node guards apply. The receipt is committed atomically with the new
-  generation and checkpoint. Only the same request/node can replay that
-  admission while the generation is running; generic retry cannot reuse it.
-  Hosts must opt in only after checking the exact Bot and API support this
-  contract. Retained older Bot parsers fail on the new flag.
+- ClawWeb device-authorized retry is distinct from ordinary manual retry.
+  TaskGuard does not implement the new `/recovery-retry-resume/device-v1`
+  admission and versioned writer protocol and must not be enrolled for it.
+  A historical TaskGuard recovery command uses `/recovery-retry-resume`; the
+  new ClawWeb host refuses that HTTP path rather than silently downgrading.
+  This does not change ordinary TaskGuard manual retry or local SQL mode.
 - Waiting/blocked queue transitions use nonterminal status/phase mirrors, never
   completion timestamps, so an admitted same-epoch resume remains possible.
 

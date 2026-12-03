@@ -75,10 +75,11 @@ export async function failNodeResultSave(db: IDatabase, input: ResultSaveFailedI
 
       const pending: { target: Target; cas: [number, number]; contextJson: string; status: string }[] = [];
       for (const target of targets) {
-        const { row, duplicate: duplicateNode, hasCurrentHigherAttempt } = await readResultSaveTarget(tx, { ...input, ...target });
+        const { row, conflict, hasCurrentHigherAttempt } = await readResultSaveTarget(tx, { ...input, ...target }, parent.workflow_id);
+        if (conflict) return 'conflict';
         if (!row) return replay ? 'conflict' : 'not_found';
         const context = readDispatchContext(row.system_context_json);
-        if (duplicateNode || row.workflow_id !== parent.workflow_id || !context || context.resultSaveDispatchToken !== target.dispatchToken
+        if (!context || context.resultSaveDispatchToken !== target.dispatchToken
           || readDispatchEpoch(context) !== input.retryEpoch || await hasCurrentHigherAttempt()) return 'conflict';
         if (replay) {
           if (row.status !== 'failed' || row.error_text !== RESULT_SAVE_FAILURE_REASON || Number(row.completed_at) !== terminalAt) return 'conflict';

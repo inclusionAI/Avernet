@@ -26,6 +26,7 @@ function CapabilityEntry({ workflowId, title }: Props) {
     queryFn: ({ signal }) => runRecoveryApi.capabilities(workflowId, signal),
     retry: false, gcTime: 0, refetchInterval: 5_000, refetchOnWindowFocus: 'always',
   })
+  const checking = capabilities.fetchStatus !== 'idle'
   const close = useCallback(() => setOpenMode(null), [])
   const deny = useCallback(() => { close(); setRevoked(true) }, [close])
   const authorized = !capabilities.isError && capabilities.data?.allowed === true
@@ -48,6 +49,6 @@ function CapabilityEntry({ workflowId, title }: Props) {
       ? <RunRecoveryReadOnlyDialog workflowId={workflowId} title={title} onDenied={deny} onClose={close}
         previewOnlyReason={capabilities.data?.previewOnlyReason} entireRange={entireRange} />
       : <RunRecoveryDialog workflowId={workflowId} title={title} onDenied={deny} onClose={close}
-        singleRoundOnly={mode === 'single-round' || entireRange} entireRange={entireRange} />)}
+        checkingCapabilities={checking} singleRoundOnly={mode === 'single-round' || entireRange} entireRange={entireRange} />)}
   </>
 }

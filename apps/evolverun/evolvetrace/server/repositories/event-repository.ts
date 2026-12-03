@@ -4,6 +4,21 @@
  */
 import type { IDatabase } from "../db.js";
 
+// Match ClawWeb's private journal namespaces without a dependency on the ClawWeb runtime.
+const journalTypes = ["run_recovery_launch_registered", "run_recovery_retry_granted"];
+const journalPrefixes = ["cortex-launch-origin:v1:", "cortex-retry-granted:v1:"];
+const visibleEventParams = [...journalTypes, ...journalPrefixes.flatMap(prefix => [prefix.length, prefix])];
+
+function visibleEventPredicate(dbType: IDatabase["dbType"]): string {
+  // Fold case but compare the result exactly, even under a MySQL accent-insensitive collation.
+  const exact = dbType === "mysql"
+    ? (value: string) => `CAST(${value} AS BINARY)`
+    : (value: string) => `${value} COLLATE BINARY`;
+  const prefixMatch = `${exact("SUBSTR(LOWER(event_id), 1, ?)")} = ${exact("?")}`;
+  return `${exact("LOWER(event_type)")} NOT IN (${journalTypes.map(() => exact("?")).join(", ")})
+    AND NOT (${journalPrefixes.map(() => prefixMatch).join(" OR ")})`;
+}
+
 export type FlowEventRow = {
   id: number;
   event_id: string;
@@ -51,8 +66,8 @@ export class FlowEventRepository {
     const offset = options.offset ?? 0;
     try {
       return await this.db.query<FlowEventRow>(
-        "SELECT * FROM flow_events WHERE flow_id = ? ORDER BY time DESC LIMIT ? OFFSET ?",
-        [flowId, limit, offset],
+        `SELECT * FROM flow_events WHERE flow_id = ? AND ${visibleEventPredicate(this.db.dbType)} ORDER BY time DESC LIMIT ? OFFSET ?`,
+        [flowId, ...visibleEventParams, limit, offset],
       );
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
@@ -71,8 +86,9 @@ export class FlowEventRepository {
     const offset = options.offset ?? 0;
     try {
       return await this.db.query<FlowEventRow>(
-        "SELECT * FROM flow_events WHERE workflow_id = ? AND time >= ? AND time <= ? ORDER BY time DESC LIMIT ? OFFSET ?",
-        [workflowId, startTime, endTime, limit, offset],
+        `SELECT * FROM flow_events WHERE workflow_id = ? AND time >= ? AND time <= ?
+          AND ${visibleEventPredicate(this.db.dbType)} ORDER BY time DESC LIMIT ? OFFSET ?`,
+        [workflowId, startTime, endTime, ...visibleEventParams, limit, offset],
       );
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
@@ -98,6 +114,9 @@ export class FlowEventRepository {
   }
 
   async insert(event: FlowEventInsert): Promise<boolean> {
+    const id = typeof event.id === "string" ? event.id.toLowerCase() : "";
+    const type = typeof event.type === "string" ? event.type.toLowerCase() : "";
+    if (journalTypes.includes(type) || journalPrefixes.some(prefix => id.startsWith(prefix))) return false;
     try {
       const now = this.db.dialect.now();
       await this.db.exec(

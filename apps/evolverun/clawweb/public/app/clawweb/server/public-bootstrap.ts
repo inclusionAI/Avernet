@@ -12,7 +12,7 @@ import { createInsightRuntime, createInsightManagementRuntime, createInsightRout
 import { createApprovalRouter } from "@avernet/workflow/server/routes/approval";
 import { createApprovalWorkbenchRouter } from "@avernet/workflow/server/routes/approval-workbench";
 import { createApprovalWorkbenchStore } from "@avernet/workflow/server/repositories/approval-workbench-store";
-import { createNodeResultSaveBlockHandler, createNodeResultSaveDispatchHandler, createNodeResultSaveFailedHandler, NODE_RESULT_SAVE_BLOCK_PATH, NODE_RESULT_SAVE_DISPATCH_PATH, NODE_RESULT_SAVE_FAILED_PATH } from "@avernet/workflow/server/routes/internal/node-result-save-block";
+import { createNodeRecoveryResultSaveDispatchCapabilityHandler, createNodeRecoveryResultSaveDispatchHandler, createNodeResultSaveBlockHandler, createNodeResultSaveDispatchHandler, createNodeResultSaveFailedHandler, NODE_RECOVERY_RESULT_SAVE_DISPATCH_PATH, NODE_RESULT_SAVE_BLOCK_PATH, NODE_RESULT_SAVE_DISPATCH_PATH, NODE_RESULT_SAVE_FAILED_PATH } from "@avernet/workflow/server/routes/internal/node-result-save-block";
 import { createInternalRunsRouter } from "@avernet/workflow/server/routes/internal/runs";
 import { createInternalBotWorkflowPermissionsRouter } from "@avernet/workflow/server/routes/internal/bot-workflow-permissions";
 import { createInternalApprovalCardsRouter } from "@avernet/workflow/server/routes/internal/approval-cards";
@@ -344,6 +344,8 @@ export function createClawWebBootstrap(options: { sessionRecovery?: SessionRecov
       const requireSignature = createRequiredInternalEngineSignature(ordinaryPublicKeyB64);
       app.put(`/api/internal/node-executions${NODE_RESULT_SAVE_BLOCK_PATH}`, internalEngineRateLimit, requireSignature, createNodeResultSaveBlockHandler(nodeExecRepo));
       app.put(`/api/internal/node-executions${NODE_RESULT_SAVE_DISPATCH_PATH}`, internalEngineRateLimit, requireSignature, createNodeResultSaveDispatchHandler(nodeExecRepo));
+      app.get(`/api/internal/node-executions${NODE_RECOVERY_RESULT_SAVE_DISPATCH_PATH}`, internalEngineRateLimit, requireSignature, createNodeRecoveryResultSaveDispatchCapabilityHandler(nodeExecRepo));
+      app.put(`/api/internal/node-executions${NODE_RECOVERY_RESULT_SAVE_DISPATCH_PATH}`, internalEngineRateLimit, requireSignature, createNodeRecoveryResultSaveDispatchHandler(nodeExecRepo));
       app.put(`/api/internal/node-executions${NODE_RESULT_SAVE_FAILED_PATH}`, internalEngineRateLimit, requireSignature, createNodeResultSaveFailedHandler(nodeExecRepo));
       app.use('/api/internal/runs', internalEngineRateLimit, engineAuth, ...(auditedRetry ? [auditedRetry.capabilities] : []), runsRouter);
       app.use("/api/internal/bot-workflow-permissions", internalEngineRateLimit, engineAuth, createInternalBotWorkflowPermissionsRouter(botPermRepo));

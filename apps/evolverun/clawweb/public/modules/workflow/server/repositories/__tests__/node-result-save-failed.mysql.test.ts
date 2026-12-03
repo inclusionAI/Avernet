@@ -36,9 +36,9 @@ it.each(['mysql', 'zdas'] as const)('%s locks parent and sorted exact siblings, 
   expect(calls.slice(0, 6)).toEqual([
     [expect.stringMatching(/FROM flow_runs[\s\S]*LIMIT 2 FOR UPDATE$/), ['flow', 'flow']],
     [expect.stringMatching(/FROM flow_retry_requests[\s\S]*FOR UPDATE$/), ['flow']],
-    [expect.stringMatching(/attempt = \? LIMIT 2 FOR UPDATE$/), ['flow', 'flow', 'a', 'a', 1]],
+    [expect.stringMatching(/attempt = \? ORDER BY id FOR UPDATE$/), ['flow', 'flow', 'a', 'a', 1]],
     [expect.stringMatching(/attempt > \? FOR UPDATE$/), ['flow', 'flow', 'a', 'a', 1]],
-    [expect.stringMatching(/attempt = \? LIMIT 2 FOR UPDATE$/), ['flow', 'flow', 'b', 'b', 2]],
+    [expect.stringMatching(/attempt = \? ORDER BY id FOR UPDATE$/), ['flow', 'flow', 'b', 'b', 2]],
     [expect.stringMatching(/attempt > \? FOR UPDATE$/), ['flow', 'flow', 'b', 'b', 2]],
   ]);
   const completedAt = calls[6]![1]![1];

@@ -2,6 +2,7 @@ import { useEffect, useId, useState } from 'react'
 import { useMutation, useMutationState, useQueryClient, type Mutation, type QueryClient } from '@tanstack/react-query'
 import type { FlowRun } from '@avernet/clawweb-shared/web/types'
 import { runRecoveryApi, singleActionRejection, type RetryNodeRequest } from '../api/run-recovery'
+import { singleRunRecoveryCapabilityKey } from './useSingleRunRecoveryAvailability'
 
 export type RecoveryRun = Pick<FlowRun, 'flow_id' | 'status' | 'completed_at'> & { retry_epoch?: number | null }
 type Action = { mode: 'rerun' } | ({ mode: 'retry' } & RetryNodeRequest)
@@ -95,7 +96,11 @@ export function useSingleRunRecovery(run: RecoveryRun, enabled = true) {
     mutationFn: ({ action }: Attempt) => action.mode === 'rerun'
       ? runRecoveryApi.rerun(flowId) : runRecoveryApi.retryNode(flowId, { nodeId: action.nodeId, expectedEpoch: action.expectedEpoch }),
     onSettled: (_receipt, error, { action }) => {
-      if (singleActionRejection(error)) return
+      if (singleActionRejection(error)) {
+        // An opted-in detail must not keep using the decision that preceded a definitive POST refusal.
+        void client.invalidateQueries({ queryKey: singleRunRecoveryCapabilityKey(flowId) })
+        return
+      }
       void client.invalidateQueries({ queryKey: ['runs'] }, { cancelRefetch: false })
       if (action.mode === 'retry') refreshRetryRun(client, flowId)
       else void client.invalidateQueries({ queryKey: ['workflow-types'] })

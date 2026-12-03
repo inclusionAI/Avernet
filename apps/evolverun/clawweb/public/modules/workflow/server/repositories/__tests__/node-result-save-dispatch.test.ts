@@ -182,3 +182,60 @@ it('promotes the exact same-token legacy start before acknowledging dedicated pr
   expect(await repo.updateCompletionByFlowNode('flow','node',1,{ ...terminal, systemContextJson: context(0) })).toBe(true);
   expect(JSON.parse(String(rows()[0].system_context_json))).toMatchObject({ resultSaveDispatchPrepared: true });
 });
+
+function setFencedEpoch(epoch: number) {
+  raw.exec(`CREATE TABLE flow_events (flow_id TEXT, workflow_id TEXT, node_id TEXT, event_type TEXT, event_id TEXT, data_json TEXT);`);
+  const priorNodeExecutionId = String(raw.prepare('SELECT MAX(id) FROM node_executions').pluck().get());
+  raw.prepare('INSERT INTO flow_events VALUES (?, ?, ?, ?, ?, ?)').run(input.flowId, input.workflowId, input.nodeId,
+    'node_recovery_retry_admitted', `cortex-retry-admitted:${epoch}:request`, JSON.stringify({ retryEpoch: epoch, requestId: 'request', priorNodeExecutionId }));
+  raw.prepare('UPDATE flow_runs SET retry_epoch = ?').run(epoch);
+}
+
+it.each([null, '{malformed', '{}', '{"resultSaveRetryEpoch":0}',
+  JSON.stringify({ resultSaveRetryEpoch: 0, resultSaveDispatchToken: 12 }), context(2)])(
+  'does not append, reset or permit tracker fallback for unproven history: %s', async persisted => {
+    expect(await repo.registerResultSaveDispatch(input)).toBe('applied');
+    raw.prepare("UPDATE node_executions SET system_context_json = ?, status = 'failed', completed_at = 3").run(persisted);
+    setFencedEpoch(1);
+    const before = rows();
+    const next = { ...input, retryEpoch: 1, dispatchToken: otherToken };
+    expect(await repo.registerResultSaveDispatch(next)).toBe('conflict');
+    expect(await repo.registerRecoveryResultSaveDispatch(next)).toBe('conflict');
+    await expect(repo.insert({ ...legacyStart, ...terminal, attempt: 2 })).rejects.toBeInstanceOf(LegacyNodeWriteConflict);
+    expect(rows()).toEqual(before);
+  },
+);
+
+it.each([context(0, otherToken), context(1), context(1, otherToken), '{malformed'])(
+  'refuses all protected writers when another same-tuple row makes generation ownership ambiguous: %s', async ambiguous => {
+    expect(await repo.registerResultSaveDispatch(input)).toBe('applied');
+    setFencedEpoch(1);
+    const next = { ...input, retryEpoch: 1, dispatchToken: otherToken };
+    expect(await repo.registerRecoveryResultSaveDispatch(next)).toBe('applied');
+    raw.prepare(`INSERT INTO node_executions (flow_id, workflow_id, node_id, attempt, status, version, system_context_json)
+      VALUES (?, ?, ?, ?, 'running', 1, ?)`).run(input.flowId, input.workflowId, input.nodeId, input.attempt, ambiguous);
+    const before = rows();
+    const current = { systemContextJson: context(1, otherToken) };
+    expect(await repo.registerResultSaveDispatch(next)).toBe('conflict');
+    expect(await repo.registerRecoveryResultSaveDispatch(next)).toBe('conflict');
+    expect(await repo.blockResultSave(next)).toBe('conflict');
+    await expect(repo.insert({ ...legacyStart, ...current })).rejects.toBeInstanceOf(LegacyNodeWriteConflict);
+    expect(await repo.updateCompletionByFlowNode(input.flowId, input.nodeId, input.attempt, { ...terminal, ...current })).toBe(false);
+    expect(await repo.updateCompletion(Number(before[1].id), { ...terminal, ...current })).toBe(false);
+    expect(rows()).toEqual(before);
+  },
+);
+
+
+it('does not replace history even if the SQLite tuple constraint defaults to replacement', async () => {
+  const ddl = raw.prepare("SELECT sql FROM sqlite_master WHERE name = 'node_executions'").pluck().get() as string;
+  raw.exec('DROP TABLE node_executions');
+  raw.exec(`${ddl.slice(0, -1)}, UNIQUE (flow_id, node_id, attempt) ON CONFLICT REPLACE)`);
+  expect(await repo.registerResultSaveDispatch(input)).toBe('applied');
+  const before = rows();
+  setFencedEpoch(1);
+  const next = { ...input, retryEpoch: 1, dispatchToken: otherToken };
+  expect(await repo.registerResultSaveDispatch(next)).toBe('conflict');
+  expect(await repo.registerRecoveryResultSaveDispatch(next)).toBe('unsupported');
+  expect(rows()).toEqual(before);
+});

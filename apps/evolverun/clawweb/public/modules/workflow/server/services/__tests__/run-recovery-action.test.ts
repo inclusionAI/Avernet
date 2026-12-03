@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from "vitest";
 import type { FlowRunRow } from "../../repositories/flow-run-repository.js";
-import { createRunRecoveryActions } from "../run-recovery-action.js";
+import { createRunRecoveryActions, RunRecoveryError } from "../run-recovery-action.js";
 
 const RUN = {
   flow_id: "flow-1", workflow_id: "workflow-1", origin_bot_id: "source-bot:owner", status: "failed",
@@ -122,4 +122,26 @@ it("requires host opt-in for the source Bot/stage and rejects a stale batch gene
   await expect(actions.prepare({ ...RETRY, expectedEpoch: 2 })).rejects.toMatchObject({ code: "retry_protocol_unavailable" });
   expect(supports).toHaveBeenCalledWith(RUN.origin_bot_id, undefined);
   expect(send).not.toHaveBeenCalled();
+});
+
+it("checks host transport per action without calling the returned sender", async () => {
+  const { read, nodes, send } = fixture();
+  const resolveSender = vi.fn(async (_run, prepared) => {
+    if (prepared.mode === "retry") throw new RunRecoveryError("retry_protocol_unavailable");
+    return send;
+  });
+  const actions = createRunRecoveryActions({ flowRunRepo: { findFullByFlowIdStrict: read },
+    nodeExecRepo: { findExecutionRecordsByFlowIdStrict: nodes }, resolveSender });
+  const scope = await actions.getSource(RUN.flow_id);
+  expect(await actions.getCapabilities(RUN.flow_id, scope)).toEqual({ flowId: RUN.flow_id, rerun: { allowed: true },
+    retry: { allowed: false, reason: "retry_protocol_unavailable" } });
+  expect(resolveSender.mock.calls.map(([, target]) => target.mode).sort()).toEqual(["rerun", "retry"]);
+  expect(send).not.toHaveBeenCalled();
+
+  read.mockResolvedValueOnce({ ...RUN, recovery_launch_origin_digest: null });
+  expect(await actions.getCapabilities(RUN.flow_id, scope)).toEqual({ flowId: RUN.flow_id,
+    rerun: { allowed: false, reason: "launch_unverified" }, retry: { allowed: false, reason: "launch_unverified" } });
+  read.mockResolvedValueOnce({ ...RUN, origin_bot_id: "other-bot:owner" });
+  await expect(actions.getCapabilities(RUN.flow_id, scope)).rejects.toMatchObject({ code: "forbidden" });
+  expect(resolveSender).toHaveBeenCalledTimes(2);
 });

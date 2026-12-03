@@ -2,10 +2,10 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-const mocks = vi.hoisted(() => ({ status: 'waiting', definitionError: false, refetchWorkflow: vi.fn(), cards: [] as Array<Record<string, unknown>> }))
+const mocks = vi.hoisted(() => ({ flowId: 'layout-run', status: 'waiting', definitionError: false, refetchWorkflow: vi.fn(), cards: [] as Array<Record<string, unknown>> }))
 vi.mock('../../api/hooks', () => ({
   useFlowRun: () => ({ data: {
-    run: { flow_id: 'layout-run', workflow_id: 'layout-workflow', status: mocks.status, node_count: 3 },
+    run: { flow_id: mocks.flowId, workflow_id: 'layout-workflow', status: mocks.status, node_count: 3 },
     nodes: [{ flow_id: 'layout-run', node_id: 'a', node_title: '已有记录 A', status: 'succeeded', executor_type: 'action' }],
   }, isLoading: false, isError: false, refetch: vi.fn() }),
   useDbWorkflow: () => ({ isError: mocks.definitionError, refetch: mocks.refetchWorkflow, data: { nodes: [
@@ -20,10 +20,10 @@ vi.mock('../../api/hooks', () => ({
 vi.mock('@avernet/clawweb-shared/web/api/hooks', () => ({
   useFlowApprovals: () => ({ data: { items: mocks.cards }, isLoading: false, isError: false, refetch: vi.fn() }),
 }))
-vi.mock('../../components/RunSummaryHeader', () => ({ default: ({ run, recoveryExecutionEnabled }: {
-  run: { flow_id: string }; recoveryExecutionEnabled?: boolean
+vi.mock('../../components/RunSummaryHeader', () => ({ default: ({ run, recoveryExecutionEnabled, verifyRecoveryCapabilities }: {
+  run: { flow_id: string }; recoveryExecutionEnabled?: boolean; verifyRecoveryCapabilities?: boolean
 }) => (
-  <section aria-label="运行摘要" data-recovery-enabled={recoveryExecutionEnabled}>摘要 {run.flow_id}</section>
+  <section aria-label="运行摘要" data-recovery-enabled={recoveryExecutionEnabled} data-verify-recovery={verifyRecoveryCapabilities}>摘要 {run.flow_id}</section>
 ) }))
 vi.mock('../../components/RunDagView', () => ({ default: ({ specNodes, onNodeClick }: any) => <div>{specNodes.map((node: any) => <button key={node.id} onClick={() => onNodeClick(node.id)}>定位节点 {node.id}</button>)}</div> }))
 vi.mock('../../components/NodeExecutionList', () => ({ default: ({ selectedNodeId, locateRequest }: any) => <section aria-label="节点执行记录" data-selected={selectedNodeId} data-request={locateRequest?.requestId}>节点列表</section> }))
@@ -38,6 +38,7 @@ import RunDetail from '../RunDetail'
 
 afterEach(cleanup)
 beforeEach(() => {
+  mocks.flowId = 'layout-run'
   mocks.status = 'waiting'
   mocks.definitionError = false
   mocks.refetchWorkflow.mockReset()
@@ -52,8 +53,20 @@ describe('run detail layout keeps existing business content', () => {
   it('forwards the default and explicitly disabled recovery capability to the run summary', () => {
     const view = open()
     expect(screen.getByRole('region', { name: '运行摘要' })).toHaveAttribute('data-recovery-enabled', 'true')
+    expect(screen.getByRole('region', { name: '运行摘要' })).toHaveAttribute('data-verify-recovery', 'false')
     view.unmount()
     open(<RunDetail recoveryExecutionEnabled={false} />)
+    expect(screen.getByRole('region', { name: '运行摘要' })).toHaveAttribute('data-recovery-enabled', 'false')
+  })
+
+  it('opts in to verified recovery only when requested by the host', () => {
+    open(<RunDetail verifyRecoveryCapabilities />)
+    expect(screen.getByRole('region', { name: '运行摘要' })).toHaveAttribute('data-verify-recovery', 'true')
+  })
+
+  it('disables checked recovery if the detail payload does not match the route', () => {
+    mocks.flowId = 'stale-run'
+    open(<RunDetail verifyRecoveryCapabilities />)
     expect(screen.getByRole('region', { name: '运行摘要' })).toHaveAttribute('data-recovery-enabled', 'false')
   })
 

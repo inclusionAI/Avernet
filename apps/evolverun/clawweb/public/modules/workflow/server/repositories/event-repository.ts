@@ -3,8 +3,22 @@
  * No dependency on ClawFlow; shares the same database schema.
  */
 import type { IDatabase } from "@avernet/clawweb-shared/server/db";
-import { isReservedRecoveryLaunchEvent, RECOVERY_LAUNCH_EVENT } from "./run-recovery-launch-evidence.js";
-import { RECOVERY_RETRY_EVENT } from "./run-recovery-retry-admission.js";
+import {
+  isReservedRecoveryLaunchEvent, isReservedRecoveryRetryGrant, RECOVERY_LAUNCH_EVENT,
+  RECOVERY_RETRY_GRANT_EVENT, RECOVERY_RETRY_GRANT_PREFIX,
+} from "./run-recovery-launch-evidence.js";
+import { exactRecoveryColumn, RECOVERY_RETRY_EVENT } from "./run-recovery-retry-admission.js";
+
+// Match the launch-evidence and grant namespaces, including mislabeled rows, before pagination.
+const journalPrefixes = ["cortex-launch-origin:v1:", RECOVERY_RETRY_GRANT_PREFIX];
+const visibleEventParams = [RECOVERY_LAUNCH_EVENT, RECOVERY_RETRY_GRANT_EVENT,
+  ...journalPrefixes.flatMap(prefix => [prefix.length, prefix])];
+
+function visibleEventPredicate(db: IDatabase): string {
+  // Compare folded prefixes byte-for-byte, rather than relying on the column's collation.
+  const prefixMatch = exactRecoveryColumn(db, "SUBSTR(LOWER(event_id), 1, ?)");
+  return `LOWER(event_type) NOT IN (?, ?) AND NOT (${journalPrefixes.map(() => prefixMatch).join(" OR ")})`;
+}
 
 export type FlowEventRow = {
   id: number;
@@ -53,8 +67,8 @@ export class FlowEventRepository {
     const offset = options.offset ?? 0;
     try {
       return await this.db.query<FlowEventRow>(
-        "SELECT * FROM flow_events WHERE flow_id = ? AND event_type <> ? ORDER BY time DESC LIMIT ? OFFSET ?",
-        [flowId, RECOVERY_LAUNCH_EVENT, limit, offset],
+        `SELECT * FROM flow_events WHERE flow_id = ? AND ${visibleEventPredicate(this.db)} ORDER BY time DESC LIMIT ? OFFSET ?`,
+        [flowId, ...visibleEventParams, limit, offset],
       );
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
@@ -73,8 +87,9 @@ export class FlowEventRepository {
     const offset = options.offset ?? 0;
     try {
       return await this.db.query<FlowEventRow>(
-        "SELECT * FROM flow_events WHERE workflow_id = ? AND time >= ? AND time <= ? AND event_type <> ? ORDER BY time DESC LIMIT ? OFFSET ?",
-        [workflowId, startTime, endTime, RECOVERY_LAUNCH_EVENT, limit, offset],
+        `SELECT * FROM flow_events WHERE workflow_id = ? AND time >= ? AND time <= ?
+          AND ${visibleEventPredicate(this.db)} ORDER BY time DESC LIMIT ? OFFSET ?`,
+        [workflowId, startTime, endTime, ...visibleEventParams, limit, offset],
       );
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
@@ -105,7 +120,8 @@ export class FlowEventRepository {
     if (event.id.startsWith("aistudio_manual_")
       || (event.data?.source === "aistudio-train" && event.data?.manual === true)) return false;
     // Recovery receipts are written only by the transaction that admits the epoch.
-    if (isReservedRecoveryLaunchEvent(event.id, event.type) || event.type === RECOVERY_RETRY_EVENT || event.id.startsWith('cortex-retry-admitted:')) return false;
+    if (isReservedRecoveryLaunchEvent(event.id, event.type) || isReservedRecoveryRetryGrant(event.id, event.type)
+      || event.type === RECOVERY_RETRY_EVENT || event.id.startsWith('cortex-retry-admitted:')) return false;
     try {
       const now = this.db.dialect.now();
       await this.db.exec(

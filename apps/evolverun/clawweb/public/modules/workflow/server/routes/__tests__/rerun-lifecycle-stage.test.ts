@@ -115,6 +115,58 @@ describe("operator recovery routes", () => {
     return { status: res.status, body: await res.json() };
   }
 
+  async function capabilities(path = "api/runs/flow-1/recovery-capabilities", headers: Record<string, string> = {}) {
+    const res = await fetch(`${baseUrl}/${path}`, { headers: { "x-user-id": "owner", ...headers } });
+    return { status: res.status, cache: res.headers.get("cache-control"), body: await res.json() };
+  }
+
+  it("reports both actions and only the latest eligible failed nodes without dispatching or writing an audit event", async () => {
+    insertRun({ credentialsJson: '{"TOKEN":"private-source-data"}' });
+    insertNode({ nodeId: "stale", attempt: 9 });
+    insertNode({ nodeId: "stale", status: "succeeded", attempt: 1 });
+    insertNode({ nodeId: "retry-a", time: 12 });
+    insertNode({ nodeId: "retry-b", time: 11 });
+    insertNode({ nodeId: "invalid node id" });
+    raw.exec("UPDATE flow_runs SET retry_epoch = 2");
+    expect(await capabilities()).toEqual({ status: 200, cache: "no-store", body: {
+      flowId: "flow-1", rerun: { allowed: true }, retry: { allowed: true, expectedEpoch: 2, failedNodeIds: ["retry-a", "retry-b"] },
+    } });
+    expect(permissions.hasExecutePermission).toHaveBeenCalledExactlyOnceWith("test-workflow", "owner", "test-bot");
+    expect(send).not.toHaveBeenCalled();
+    expect(raw.prepare("SELECT COUNT(*) AS count FROM flow_events").get()).toEqual({ count: 0 });
+    expect(await request("retry", { nodeId: "retry-a", expectedEpoch: 1 })).toMatchObject({ status: 409 });
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("returns an independent, safe reason per action", async () => {
+    insertRun({ inputJson: null });
+    insertNode();
+    expect((await capabilities()).body).toEqual({ flowId: "flow-1", rerun: { allowed: false, reason: "invalid_source" },
+      retry: { allowed: true, failedNodeIds: ["node-1"], expectedEpoch: 0 } });
+    raw.exec("UPDATE flow_runs SET input_json = '{\"message\":\"ready\"}', status = 'running'");
+    expect((await capabilities()).body).toEqual({ flowId: "flow-1", rerun: { allowed: true }, retry: { allowed: false, reason: "not_eligible" } });
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("requires the same origin, verified identity and ownership grants as POST", async () => {
+    insertRun();
+    expect(await capabilities("unsecured/flow-1/recovery-capabilities")).toMatchObject({ status: 403, cache: "no-store" });
+    expect(await capabilities("unconfigured/flow-1/recovery-capabilities")).toMatchObject({ status: 503, cache: "no-store" });
+    expect(await capabilities(undefined, { Origin: "https://other.example.test" })).toMatchObject({ status: 403, body: { code: "RECOVERY_ORIGIN_REJECTED" } });
+    expect(principal).not.toHaveBeenCalled();
+    principal.mockResolvedValueOnce(null).mockResolvedValueOnce({ actorId: "not-owner" });
+    expect(await capabilities()).toMatchObject({ status: 401 });
+    expect(await capabilities()).toMatchObject({ status: 403 });
+    permissions.hasExecutePermission.mockResolvedValue(false);
+    expect(await capabilities()).toMatchObject({ status: 403 });
+    expect(await capabilities("api/runs/flow-1/recovery-capabilities?expectedEpoch=0")).toMatchObject({ status: 400 });
+    expect(await capabilities("api/runs/%20bad/recovery-capabilities")).toMatchObject({ status: 400 });
+    expect(await capabilities("api/runs/missing/recovery-capabilities")).toMatchObject({ status: 404 });
+    principal.mockResolvedValueOnce({ actorId: "admin", isAdmin: true });
+    expect(await capabilities()).toMatchObject({ status: 200, body: { rerun: { allowed: true } } });
+    expect(send).not.toHaveBeenCalled();
+  });
+
   it("replays a confirmed facade directly, audits the verified actor, and never claims a new run exists", async () => {
     const sentinel = randomUUID();
     insertRun({ status: "completed", inputJson: JSON.stringify({ command: "/test-facade 2088242692000193" }),

@@ -12,12 +12,14 @@ import { runRecoverySecurity } from '@avernet/workflow/server/routes/run-recover
 import { createRunRecoveryBatchesRouter, type RecoveryPrincipalResolver } from '@avernet/workflow/server/routes/run-recovery-batches';
 
 export type RunRecoveryHost = { principal: RecoveryPrincipalResolver; trustedOrigins: readonly string[];
+  /** @deprecated The default public writer cannot authorize ClawWeb fenced retry. */
   supportsFencedRetry?: RunRecoveryDependencies['supportsFencedRetry']; };
 
 export function createRunRecoveryRuntime(db: IDatabase, environment: string, host?: RunRecoveryHost) {
   const principal: RecoveryPrincipalResolver = host?.principal ?? (async () => null);
   const actions = createRunRecoveryActions({ flowRunRepo: new FlowRunRepository(db), nodeExecRepo: new NodeExecutionRepository(db),
-    facadeRepo: new FacadeBindingRepository(db), sendIntervention, supportsFencedRetry: host?.supportsFencedRetry });
+    // A feature flag is no substitute for a paired, authorized admission writer.
+    facadeRepo: new FacadeBindingRepository(db), sendIntervention });
   const store = new RunRecoveryBatchRepository(db);
   const service = new RunRecoveryBatchService({ environment, store, source: new RunRecoveryBatchSource(db), actions, enabled: Boolean(host?.trustedOrigins.length) });
   const security = runRecoverySecurity(host?.trustedOrigins ?? []);

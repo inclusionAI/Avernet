@@ -164,21 +164,30 @@ it('captures launch origin on real signed TaskGuard registration without copying
   expect(data).not.toHaveProperty('launch_origin_json');
 
   expect(await f.nodes.insert({ flowId: FLOW, workflowId: WORKFLOW, nodeId: NODE, status: 'failed', attempt: 1,
-    startedAt: STARTED, completedAt: STARTED + 1 })).toBeGreaterThan(0);
+    startedAt: STARTED, completedAt: STARTED + 1,
+    systemContextJson: JSON.stringify({ resultSaveRetryEpoch: 0, resultSaveDispatchToken: ID }) })).toBeGreaterThan(0);
   expect((await f.complete()).status).toBe(200);
   const recovery = { requestId: 'operator-request', nodeId: NODE };
   const retry = { ...recovery, mode: 'retry', flowId: FLOW, expectedEpoch: 0 } as const;
   await expect(f.actions.prepare(retry)).resolves.toMatchObject({ botId: BOT, sessionId: KEY, lifecycleStage: 'verify' });
   const retryRequest = { flow_id: FLOW, retry_epoch: 1,
     state_json: JSON.stringify({ workflowId: WORKFLOW, retryEpoch: 1 }), recovery };
-  expect((await f.request('PUT', `/${FLOW}/recovery-retry-resume`, retryRequest, false)).status).toBe(401);
-  expect((await f.request('PUT', `/${FLOW}/recovery-retry-resume`, retryRequest)).status).toBe(200);
-  expect((await f.complete({ ...FINISHED, retry_epoch: 1, completed_at: STARTED + 2 })).status).toBe(200);
-  expect((await f.runs.findFullByFlowIdStrict(FLOW))?.launch_origin_json).toBe(captured?.launch_origin_json);
-  await expect(f.actions.prepare({ ...retry, expectedEpoch: 1 })).resolves.toMatchObject({ sessionId: KEY });
+  const fencedPath = `/${FLOW}/recovery-retry-resume/device-v1`;
+  const query = `?epoch=1&nodeId=${encodeURIComponent(NODE)}&requestId=${recovery.requestId}`;
+  const before = await f.runs.findFullByFlowIdStrict(FLOW);
+  const beforeExecutions = await f.nodes.findByFlowId(FLOW);
+  expect((await f.request('GET', `${fencedPath}${query}&authorize=1`, undefined, false)).status).toBe(401);
+  expect((await f.request('GET', `${fencedPath}${query}&authorize=1`)).status).toBe(503);
+  expect((await f.request('PUT', fencedPath, retryRequest, false)).status).toBe(401);
+  expect((await f.request('PUT', fencedPath, retryRequest)).status).toBe(503);
+  expect((await f.request('GET', `${fencedPath}${query}`)).status).toBe(404);
+  expect(await f.runs.findFullByFlowIdStrict(FLOW)).toEqual(before);
+  expect(await f.nodes.findByFlowId(FLOW)).toEqual(beforeExecutions);
+  expect(before?.launch_origin_json).toBe(captured?.launch_origin_json);
+  await expect(f.actions.prepare(retry)).resolves.toMatchObject({ sessionId: KEY });
 
   expect(await f.runs.updateSessionInfo(FLOW, { originSessionId: 'changed', originSessionKey: 'changed' })).toBe(true);
-  await expect(f.actions.prepare({ ...retry, expectedEpoch: 1 })).rejects.toMatchObject({ code: 'invalid_source' });
+  await expect(f.actions.prepare(retry)).rejects.toMatchObject({ code: 'invalid_source' });
   expect(await f.runs.updateSessionInfo(FLOW, { originBotId: 'different-bot:owner' })).toBe(true);
   await expect(f.actions.prepare({ mode: 'rerun', flowId: FLOW, requestId: 'rerun' })).rejects.toMatchObject({ code: 'invalid_source' });
   expect((await f.runs.findFullByFlowIdStrict(FLOW))?.launch_origin_json).toBe(captured?.launch_origin_json);
@@ -222,10 +231,29 @@ const fixtureId = randomUUID();
 const blockBody = { retry_epoch: 0, dispatch_token: fixtureId };
 const blockPath = '/node-executions/engine-parent/work/1/result-save-blocked';
 const dispatchPath = '/node-executions/engine-parent/work/1/result-save-dispatch';
+const recoveryDispatchPath = '/node-executions/engine-parent/work/1/recovery-result-save-dispatch';
 const dispatchBody = { ...blockBody, workflow_id: insert.workflow_id, executor_type: 'embedded-agent' };
 function putBlock(body: unknown, headers: Record<string, string> = {}, path = blockPath) {
   return fetch(base + path, { method: 'PUT', headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(body) });
 }
+
+it('mounts the signed, non-cacheable node writer probe on the public host without a run or attempt', async () => {
+  await start('dev', publicKeyB64);
+  const path = base + recoveryDispatchPath;
+  for (const headers of [{}, signed(dispatchBody)]) {
+    const denied = await fetch(path, { headers });
+    expect(denied.status).toBe(401);
+    expect(denied.headers.get('cache-control')).toContain('no-store');
+  }
+  const response = await fetch(path, { headers: signed() });
+  expect(response.status).toBe(200);
+  expect(response.headers.get('cache-control')).toContain('no-store');
+  expect(await response.json()).toEqual({ success: true, data: {
+    protocol: 'clawweb-fenced-retry.v1', flowId: 'engine-parent', nodeId: 'work', attempt: 1,
+  } });
+  expect(raw.prepare('SELECT COUNT(*) FROM flow_runs').pluck().get()).toBe(0);
+  expect(raw.prepare('SELECT COUNT(*) FROM node_executions').pluck().get()).toBe(0);
+});
 
 it('shares the socket-peer auth quota between ordinary and strict engine routes without counting completed signed traffic', async () => {
   await start('prod', publicKeyB64);
@@ -306,6 +334,7 @@ it('does not allow unsigned public-host loopback requests for result-save block 
   await start('dev');
   expect((await putBlock(blockBody)).status).toBe(503);
   expect((await putBlock(dispatchBody, {}, dispatchPath)).status).toBe(503);
+  expect((await fetch(base + recoveryDispatchPath)).status).toBe(503);
   expect((await putBlock(blockBody, {}, blockPath.replace('blocked', 'failed'))).status).toBe(503);
 });
 
@@ -327,6 +356,11 @@ it.each([false, true])('shared node router independently requires its configured
     const dispatch = await putBlock(dispatchBody, signed(dispatchBody), dispatchPath);
     expect(dispatch.status).toBe(configured ? 200 : 503);
     if (configured) expect(await dispatch.json()).toEqual({ success: true, data: { outcome: 'unsupported' } });
+    expect((await fetch(base + recoveryDispatchPath)).status).toBe(configured ? 401 : 503);
+    const probe = await fetch(base + recoveryDispatchPath, { headers: signed() });
+    expect(probe.status).toBe(503);
+    expect(probe.headers.get('cache-control')).toContain('no-store');
+    expect(await probe.json()).toMatchObject({ success: false });
     const failedPath = blockPath.replace('blocked', 'failed');
     expect((await putBlock(blockBody, {}, failedPath)).status).toBe(configured ? 401 : 503);
     const failed = await putBlock(blockBody, signed(blockBody), failedPath);

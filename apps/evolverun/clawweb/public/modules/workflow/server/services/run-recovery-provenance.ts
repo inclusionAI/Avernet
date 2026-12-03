@@ -58,6 +58,48 @@ function launchOriginFrom(botId: unknown, sessionId: unknown, sessionKey: unknow
   return { botId, sessionId, sessionKey };
 }
 
+function isRootLaunchTrigger(value: unknown): boolean {
+  return value === 'workflow' || (typeof value === 'string' && /^facade:[a-z0-9_][a-z0-9_-]*$/.test(value));
+}
+
+/** Keep the legacy engine-only origin capture restricted to running launches. */
+export function isRecoveryRootLaunch(run: { status: string; triggeredBy: string | null;
+  parentFlowId: string | null; rootFlowId: string | null }): boolean {
+  return run.parentFlowId === null && run.rootFlowId === null && run.status === 'running'
+    && isRootLaunchTrigger(run.triggeredBy);
+}
+
+function hasTerminalLaunchPayload(run: {
+  completed_at?: unknown; result_json?: unknown; total_duration_ms?: unknown; total_token_usage?: unknown;
+  succeeded_count?: unknown; failed_count?: unknown;
+}): boolean {
+  return run.completed_at != null || run.result_json != null || run.total_duration_ms != null || run.total_token_usage != null
+    || (run.succeeded_count !== undefined && run.succeeded_count !== 0)
+    || (run.failed_count !== undefined && run.failed_count !== 0);
+}
+
+function hasInitialCheckpoint(state: string | null): boolean {
+  if (state === null) return true; // TaskGuard may not send a launch checkpoint.
+  try {
+    const checkpoint = recordedObject(state);
+    return (checkpoint.retryEpoch === undefined || checkpoint.retryEpoch === 0)
+      && (checkpoint.recoveryEpoch === undefined || checkpoint.recoveryEpoch === 0);
+  } catch { return false; }
+}
+
+/** Gate the device verifier only after a new, direct engine insert, never on replay or update. */
+export function shouldObserveRecoveryLaunch(registration: Record<string, unknown>, row: FlowRunRow | null): row is FlowRunRow {
+  return row !== null && Object.hasOwn(registration, 'recovery_launch_proof') && registration.recovery_launch_proof != null
+    && (row.status === 'pending' || row.status === 'running') && row.status === registration.status
+    && row.flow_id === registration.flow_id && row.workflow_id === registration.workflow_id
+    && row.triggered_by === registration.triggered_by && isRootLaunchTrigger(row.triggered_by)
+    && row.parent_flow_id === null && row.root_flow_id === null
+    && registration.parent_flow_id == null && registration.root_flow_id == null
+    && row.retry_epoch === 0 && (registration.retry_epoch === undefined || registration.retry_epoch === 0)
+    && !hasTerminalLaunchPayload(registration) && !hasTerminalLaunchPayload(row)
+    && row.state_json === (registration.state_json ?? null) && hasInitialCheckpoint(row.state_json);
+}
+
 /** Build the server-owned snapshot from the trusted engine's initial registration only. */
 export function captureRecoveryLaunchOrigin(run: {
   originBotId?: string | null; originSessionId?: string | null; originSessionKey?: string | null;

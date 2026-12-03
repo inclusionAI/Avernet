@@ -52,19 +52,51 @@ export function readResultSaveParents(tx: IDatabase, flowId: string): Promise<Re
     WHERE flow_id = ? AND ${exactRecoveryColumn(tx, 'flow_id')} LIMIT 2${lock}`, [flowId, flowId]);
 }
 
+/** Multiple physical rows are safe only when every exact tuple has unambiguous
+ * generation and token proof. Callers read in ascending physical ID order. */
+export function selectKnownResultSaveGeneration<Row extends Pick<ResultSaveNodeRow, 'id' | 'workflow_id' | 'system_context_json'>>(
+  rows: readonly Row[], workflowId: string, retryEpoch: number,
+): { current?: Row; previous?: Row; olderTokens: Set<string> } | undefined {
+  let current: Row | undefined;
+  let previous: Row | undefined;
+  let lastEpoch = -1;
+  let lastId = 0;
+  const olderTokens = new Set<string>();
+  for (const row of rows) {
+    const id = resultSaveInteger(row.id);
+    const context = readDispatchContext(row.system_context_json);
+    const epoch = readDispatchEpoch(context);
+    const token = context?.resultSaveDispatchToken;
+    if (row.workflow_id !== workflowId || !Number.isSafeInteger(id) || id <= lastId
+      || epoch === undefined || epoch <= lastEpoch || epoch > retryEpoch
+      || typeof token !== 'string' || !token.trim() || olderTokens.has(token)) return;
+    lastId = id;
+    lastEpoch = epoch;
+    if (epoch === retryEpoch) current = row;
+    else { previous = row; olderTokens.add(token); }
+  }
+  return { current, previous, olderTokens };
+}
+
 type ResultSaveTarget = {
   parent: ResultSaveParentRow;
   row: ResultSaveNodeRow | undefined;
+  olderTokens: ReadonlySet<string> | undefined;
   hasCurrentHigherAttempt: () => Promise<boolean>;
 };
 
-export async function readResultSaveTarget(tx: IDatabase, input: ResultSaveBlockInput, includeExecutor = false) {
+export async function readResultSaveTarget(tx: IDatabase, input: ResultSaveBlockInput, workflowId: string, includeExecutor = false) {
   const lock = tx.dialect.driver === 'mysql2' ? ' FOR UPDATE' : '';
   const node = `flow_id = ? AND ${exactRecoveryColumn(tx, 'flow_id')} AND node_id = ? AND ${exactRecoveryColumn(tx, 'node_id')}`;
   const scope = [input.flowId, input.flowId, input.nodeId, input.nodeId, input.attempt];
-  const [row, duplicate] = await tx.query<ResultSaveNodeRow>(`SELECT id, workflow_id, status, version, completed_at, error_text, system_context_json${includeExecutor ? ', executor_type' : ''}
-    FROM node_executions WHERE ${node} AND attempt = ? LIMIT 2${lock}`, scope);
-  return { row: row as ResultSaveNodeRow | undefined, duplicate: duplicate as ResultSaveNodeRow | undefined, hasCurrentHigherAttempt: async () => {
+  const rows = await tx.query<ResultSaveNodeRow>(`SELECT id, workflow_id, status, version, completed_at, error_text, system_context_json${includeExecutor ? ', executor_type' : ''}
+    FROM node_executions WHERE ${node} AND attempt = ? ORDER BY id${lock}`, scope);
+  const generation = selectKnownResultSaveGeneration(rows, workflowId, input.retryEpoch);
+  const conflict = rows.length > 1 ? !generation || rows.some(row => !resultSaveVersion(row)) : !!rows[0] && rows[0].workflow_id !== workflowId;
+  // The last older row is only a candidate for dispatch. Block/failure still
+  // require its epoch and token to equal the current request before writing.
+  const row: ResultSaveNodeRow | undefined = generation?.current ?? generation?.previous ?? rows[0];
+  return { row, olderTokens: generation?.olderTokens, conflict, hasCurrentHigherAttempt: async () => {
     // Manual retries can reset attempt numbers. Ignore higher attempts only
     // with positive evidence that each is from a strictly older epoch.
     const higher = await tx.query<Pick<ResultSaveNodeRow, 'system_context_json'>>(`SELECT system_context_json
@@ -91,9 +123,9 @@ export async function withResultSaveTarget(db: IDatabase, input: ResultSaveBlock
         || resultSaveInteger(parent.retry_epoch ?? 0) !== input.retryEpoch) return 'conflict';
       if (await hasAuditedRetryOwner(tx, input.flowId)) return 'conflict';
 
-      const { row, duplicate, hasCurrentHigherAttempt } = await readResultSaveTarget(tx, input, includeExecutor);
-      if (duplicate || (row && row.workflow_id !== parent.workflow_id)) return 'conflict';
-      return write(tx, { parent, row, hasCurrentHigherAttempt });
+      const { row, olderTokens, conflict, hasCurrentHigherAttempt } = await readResultSaveTarget(tx, input, parent.workflow_id, includeExecutor);
+      if (conflict) return 'conflict';
+      return write(tx, { parent, row, olderTokens, hasCurrentHigherAttempt });
     });
   } catch (error) {
     // A known old schema cannot safely implement this write. Never substitute an unguarded update.

@@ -12,6 +12,7 @@ import { IssueAggregationRepository } from '../../repositories/issue-aggregation
 import { ISSUE_AGGREGATION_INPUT_V1, ISSUE_AGGREGATION_INPUT_V2, type IssueAggregationInputVersion } from '../../services/evolution/issue-aggregation.js';
 import type { IDatabase, Row } from "@avernet/clawweb-shared/server/db";
 import type { EvolveRepository } from "../../repositories/evolve-repository.js";
+import { queryArchiveFlowEvents } from "../../repositories/run-archive-flow-events.js";
 import crypto from "node:crypto";
 import { digestCanonicalJson, validateWorkflowEvolutionAnalysisResult } from "../../services/evolution/contracts.js";
 import {
@@ -545,7 +546,7 @@ export function createInternalEvolveRouter(repos: InternalEvolveRepos): Router {
       const [flow, nodes, flowEvents, stepTraces, stepLogs, runLogs] = await Promise.all([
         flowRunRepo.findFullByFlowId(flowId),
         nodeExecRepo.findByFlowId(flowId, { limit: 1000 }),
-        db.query<Row>("SELECT * FROM flow_events WHERE flow_id = ? ORDER BY time", [flowId]).catch((): Row[] => []),
+        queryArchiveFlowEvents(db, flowId),
         nodeStepTraceRepo.findByFlowId(flowId, { limit: 1000 }),
         executionStepLogRepo ? executionStepLogRepo.getStepsByFlow(flowId, { limit: 1000 }) : Promise.resolve([]),
         runLogRepo ? runLogRepo.findByFlowId(flowId) : Promise.resolve([]),
@@ -602,7 +603,7 @@ export function createInternalEvolveRouter(repos: InternalEvolveRepos): Router {
 
       const [flow, flowEvents, stepTraces, stepLogs, runLogs] = await Promise.all([
         flowRunRepo.findFullByFlowId(flowId),
-        db.query<Row>("SELECT * FROM flow_events WHERE flow_id = ? ORDER BY time", [flowId]).catch((): Row[] => []),
+        queryArchiveFlowEvents(db, flowId),
         nodeStepTraceRepo.findByFlowId(flowId, { limit: 1000 }),
         executionStepLogRepo ? executionStepLogRepo.getStepsByFlow(flowId, { limit: 1000 }) : Promise.resolve([]),
         runLogRepo ? runLogRepo.findByFlowId(flowId) : Promise.resolve([]),

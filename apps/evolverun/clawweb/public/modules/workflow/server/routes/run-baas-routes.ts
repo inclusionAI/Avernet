@@ -314,8 +314,10 @@ export function createRunBaasRouter(
     }
   }));
 
-  function recover(mode: RunRecoveryInput["mode"]) {
+  function authenticatedRecovery(handle: (req: Request, res: Response, recovery: RunRecoveryHttpOptions,
+    principal: RunRecoveryPrincipal) => Promise<void>) {
     return asyncHandler(async (req: Request, res: Response) => {
+      res.set("Cache-Control", "no-store");
       if (!recovery) {
         res.status(503).json({ error: "unavailable" });
         return;
@@ -331,59 +333,7 @@ export function createRunBaasRouter(
           res.status(401).json({ error: "unauthorized" });
           return;
         }
-        const flowId = String(req.params.flowId);
-        const requestId = randomUUID();
-        let input: RunRecoveryInput;
-        if (mode === "retry") {
-          const body = req.body;
-          if (!body || typeof body !== "object" || Array.isArray(body)
-            || Object.keys(body).length !== 2 || !Object.hasOwn(body, "nodeId") || typeof body.nodeId !== "string"
-            || !Object.hasOwn(body, "expectedEpoch") || !Number.isSafeInteger(body.expectedEpoch)
-            || body.expectedEpoch < 0 || body.expectedEpoch >= Number.MAX_SAFE_INTEGER) {
-            throw new RunRecoveryError("bad_request");
-          }
-          input = { mode, flowId, nodeId: body.nodeId, expectedEpoch: body.expectedEpoch, requestId };
-        } else {
-          input = { mode, flowId, requestId };
-        }
-        const source = await recovery.actions.getSource(flowId);
-        if (!await canOperateRunRecovery(principal, source, permissions)) {
-          res.status(403).json({ error: "forbidden" });
-          return;
-        }
-        const prepared = await recovery.actions.prepare(input, source);
-        const result = await recovery.actions.dispatch(prepared);
-        if (result.outcome !== "accepted") {
-          res.status(502).json({ error: result.code, requestId });
-          return;
-        }
-        const { messageId, sessionId } = result;
-        if (prepared.mode === "retry") {
-          res.json({ ok: true, flowId, nodeId: prepared.nodeId, requestId, messageId, sessionId });
-          return;
-        }
-
-        // Preserve the existing rerun audit event, but do not store launch text or credentials.
-        if (eventRepo) {
-          try {
-            const inserted = await eventRepo.insert({
-              id: `rerun-${requestId}`,
-              time: Math.floor(Date.now() / 1000),
-              type: "rerun_triggered",
-              flowId,
-              workflowId: prepared.workflowId,
-              nodeId: null,
-              data: {
-                action: "rerun", operatorId: principal.actorId, operatorName: principal.actorId,
-                originalFlowId: flowId, requestId, originBotId: prepared.botId,
-                lifecycleStage: prepared.lifecycleStage ?? null, baasMessageId: messageId, baasSessionId: sessionId,
-              },
-            });
-            if (!inserted) console.warn("[runs] rerun audit was not recorded");
-          } catch { console.warn("[runs] rerun audit was not recorded"); }
-        }
-        // BaaS acknowledges message delivery, not creation of a TaskGuard flow.
-        res.json({ ok: true, flowId, requestId, messageId, sessionId, newFlowId: null });
+        await handle(req, res, recovery, principal);
       } catch (error) {
         if (error instanceof RunRecoveryError) {
           res.status(RECOVERY_ERROR_STATUS[error.code]).json({ error: error.code });
@@ -392,6 +342,74 @@ export function createRunBaasRouter(
         console.error("[run-baas-routes] run recovery failed");
         res.status(500).json({ error: "internal_error" });
       }
+    });
+  }
+
+  async function authorizedSource(recovery: RunRecoveryHttpOptions, principal: RunRecoveryPrincipal, flowId: string) {
+    const source = await recovery.actions.getSource(flowId);
+    if (!await canOperateRunRecovery(principal, source, permissions)) throw new RunRecoveryError("forbidden");
+    return source;
+  }
+
+  router.get("/:flowId/recovery-capabilities", authenticatedRecovery(async (req, res, recovery, principal) => {
+    if (Object.keys(req.query).length !== 0) throw new RunRecoveryError("bad_request");
+    const flowId = String(req.params.flowId);
+    const source = await authorizedSource(recovery, principal, flowId);
+    if (!recovery.actions.getCapabilities) throw new RunRecoveryError("unavailable");
+    res.json(await recovery.actions.getCapabilities(flowId, source));
+  }));
+
+  function recover(mode: RunRecoveryInput["mode"]) {
+    return authenticatedRecovery(async (req, res, recovery, principal) => {
+      const flowId = String(req.params.flowId);
+      const requestId = randomUUID();
+      let input: RunRecoveryInput;
+      if (mode === "retry") {
+        const body = req.body;
+        if (!body || typeof body !== "object" || Array.isArray(body)
+          || Object.keys(body).length !== 2 || !Object.hasOwn(body, "nodeId") || typeof body.nodeId !== "string"
+          || !Object.hasOwn(body, "expectedEpoch") || !Number.isSafeInteger(body.expectedEpoch)
+          || body.expectedEpoch < 0 || body.expectedEpoch >= Number.MAX_SAFE_INTEGER) {
+          throw new RunRecoveryError("bad_request");
+        }
+        input = { mode, flowId, nodeId: body.nodeId, expectedEpoch: body.expectedEpoch, requestId };
+      } else {
+        input = { mode, flowId, requestId };
+      }
+      const source = await authorizedSource(recovery, principal, flowId);
+      const prepared = await recovery.actions.prepare(input, source);
+      const result = await recovery.actions.dispatch(prepared);
+      if (result.outcome !== "accepted") {
+        res.status(502).json({ error: result.code, requestId });
+        return;
+      }
+      const { messageId, sessionId } = result;
+      if (prepared.mode === "retry") {
+        res.json({ ok: true, flowId, nodeId: prepared.nodeId, requestId, messageId, sessionId });
+        return;
+      }
+
+      // Preserve the existing rerun audit event, but do not store launch text or credentials.
+      if (eventRepo) {
+        try {
+          const inserted = await eventRepo.insert({
+            id: `rerun-${requestId}`,
+            time: Math.floor(Date.now() / 1000),
+            type: "rerun_triggered",
+            flowId,
+            workflowId: prepared.workflowId,
+            nodeId: null,
+            data: {
+              action: "rerun", operatorId: principal.actorId, operatorName: principal.actorId,
+              originalFlowId: flowId, requestId, originBotId: prepared.botId,
+              lifecycleStage: prepared.lifecycleStage ?? null, baasMessageId: messageId, baasSessionId: sessionId,
+            },
+          });
+          if (!inserted) console.warn("[runs] rerun audit was not recorded");
+        } catch { console.warn("[runs] rerun audit was not recorded"); }
+      }
+      // BaaS acknowledges message delivery, not creation of a TaskGuard flow.
+      res.json({ ok: true, flowId, requestId, messageId, sessionId, newFlowId: null });
     });
   }
 

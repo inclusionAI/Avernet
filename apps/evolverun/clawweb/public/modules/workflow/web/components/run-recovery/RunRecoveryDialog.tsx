@@ -1,12 +1,10 @@
 import { useEffect, useId, useRef, useState } from 'react'
-import { recoveryAccessDenied, recoveryErrorCode, recoveryErrorStatus, recoveryRequestBlocked } from '../../api/run-recovery'
+import { recoveryAccessDenied, recoveryErrorCode, recoveryErrorStatus, recoveryPreviewIdPattern, recoveryRequestBlocked } from '../../api/run-recovery'
 import { useRunRecoveryBatch } from '../../hooks/useRunRecovery'
 import { Button, Modal, ModalContent } from '../callback-compensation/primitives'
 import { formatRecoveryTime, RecoveryBatchView, recoveryModeName, recoveryTimeZone } from './RecoveryBatchView'
 import { RecoveryDialogHeader } from './RecoveryDialogHeader'
 import { defaultRecoveryForm, recoveryScope, RecoveryScopeForm } from './RecoveryScopeForm'
-
-const previewIdPattern = /^[a-f0-9-]{36}$/
 
 function clearPendingPreview(storageKey: string, previewId: string | null) {
   try {
@@ -14,8 +12,9 @@ function clearPendingPreview(storageKey: string, previewId: string | null) {
   } catch { /* Storage can be unavailable. */ }
 }
 
-export function RunRecoveryDialog({ workflowId, title, onClose, onDenied, singleRoundOnly = false, entireRange = false }: {
-  workflowId: string; title?: string; onClose: () => void; onDenied: () => void; singleRoundOnly?: boolean; entireRange?: boolean
+export function RunRecoveryDialog({ workflowId, title, onClose, onDenied, checkingCapabilities, singleRoundOnly = false, entireRange = false }: {
+  workflowId: string; title?: string; onClose: () => void; onDenied: () => void
+  checkingCapabilities: boolean; singleRoundOnly?: boolean; entireRange?: boolean
 }) {
   const titleId = useId()
   const content = useRef<HTMLDivElement>(null)
@@ -25,7 +24,7 @@ export function RunRecoveryDialog({ workflowId, title, onClose, onDenied, single
   const [submittedPreviewId, setSubmittedPreviewId] = useState<string | null>(() => {
     try {
       const id = window.sessionStorage.getItem(storageKey)
-      return id && previewIdPattern.test(id) ? id : null
+      return id && recoveryPreviewIdPattern.test(id) ? id : null
     } catch { return null }
   })
   const { latest, detail, create, stop, preview, configureNewBatch } = useRunRecoveryBatch(workflowId, submittedPreviewId)
@@ -36,8 +35,9 @@ export function RunRecoveryDialog({ workflowId, title, onClose, onDenied, single
   const [error, setError] = useState<string | null>(null)
   const denied = [latest.error, detail.error, create.error, stop.error, preview.error].some(recoveryAccessDenied)
   const batch = detail.data
-  const rangeBatch = entireRange ? batch?.range : undefined
-  const singleRoundBatch = singleRoundOnly && batch?.maxRounds === 1
+  // Current capabilities govern new previews, not how an existing batch was executed.
+  const rangeBatch = batch?.range
+  const singleRoundBatch = batch?.maxRounds === 1
   const loadingLatest = latest.isPending || latest.isFetching
   const reconciling = !!submittedPreviewId && !batch
   const resolving = create.isPending || detail.isFetching
@@ -77,6 +77,7 @@ export function RunRecoveryDialog({ workflowId, title, onClose, onDenied, single
   }, [step, confirming, reconciling])
 
   function makePreview() {
+    if (checkingCapabilities) return
     setError(null)
     if (!scope) {
       setError('请选择有效的失败完成时间范围，结束时间必须晚于开始时间，最多 31 天。')
@@ -87,9 +88,9 @@ export function RunRecoveryDialog({ workflowId, title, onClose, onDenied, single
   }
 
   function start() {
-    if (submittedPreviewId || !preview.data || !acknowledged || !canConfirmPreview || create.isPending) return
+    if (checkingCapabilities || submittedPreviewId || !preview.data || !acknowledged || !canConfirmPreview || create.isPending) return
     const { previewId, expiresAt } = preview.data
-    if (!previewIdPattern.test(previewId) || !Number.isFinite(expiresAt) || Date.now() >= expiresAt) return
+    if (Date.now() >= expiresAt) return
     try { window.sessionStorage.setItem(storageKey, previewId) } catch { /* Retain in this dialog if storage is unavailable. */ }
     setSubmittedPreviewId(previewId)
     setError(null)
@@ -125,6 +126,7 @@ export function RunRecoveryDialog({ workflowId, title, onClose, onDenied, single
       className="flex max-h-[calc(100dvh-2rem)] max-w-[900px] flex-col gap-0 overflow-hidden rounded-xl p-0">
       <RecoveryDialogHeader titleId={titleId} workflowId={workflowId} title={title} step={step} />
       <div ref={content} tabIndex={-1} className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4 outline-none sm:px-6">
+        {checkingCapabilities && <p role="status" className="text-xs text-muted-foreground">正在核对批量恢复权限，暂不能提交操作。</p>}
         {alert && <p role="alert" className="rounded-lg border border-destructive/20 bg-destructive/5 p-2 text-xs text-destructive">{alert}</p>}
         {batch ? <RecoveryBatchView batch={batch} singleRoundOnly={singleRoundBatch} range={rangeBatch} /> : reconciling ?
           <div className="space-y-2 text-sm">
@@ -159,7 +161,7 @@ export function RunRecoveryDialog({ workflowId, title, onClose, onDenied, single
               {entireRange ? '我确认处理整个所选范围内的可发送项，且结果不明时不会自动重发。'
                 : '我确认只处理预览中的可发送项，且结果不明时不会自动重发。'}
             </label>
-          </div> : <RecoveryScopeForm form={form} preview={preview.data} pending={preview.isPending} singleRoundOnly={singleRoundOnly} entireRange={entireRange}
+          </div> : <RecoveryScopeForm form={form} preview={preview.data} pending={preview.isPending} previewDisabled={checkingCapabilities} singleRoundOnly={singleRoundOnly} entireRange={entireRange}
             onChange={next => { setForm(next); preview.reset(); setError(null) }} onPreview={makePreview} />}
       </div>
       <footer className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-border bg-card px-4 py-3 sm:px-6">
@@ -168,8 +170,8 @@ export function RunRecoveryDialog({ workflowId, title, onClose, onDenied, single
         {batch ? <>
           {detail.isError && <Button size="sm" variant="outline" loading={detail.isFetching} onClick={() => void detail.refetch()}>刷新状态</Button>}
           {terminal ? <Button size="sm" variant="outline" disabled={detail.isError} onClick={resetConfirmation}>配置新批次</Button> :
-            <Button size="sm" variant="outline" loading={stop.isPending} disabled={batch.stopRequested || detail.isError}
-              onClick={() => stop.mutate(batch.batchId)}>{batch.stopRequested ? '等待已发送请求结束'
+            <Button size="sm" variant="outline" loading={stop.isPending} disabled={checkingCapabilities || batch.stopRequested || detail.isError}
+              onClick={() => { if (!checkingCapabilities) stop.mutate(batch.batchId) }}>{batch.stopRequested ? '等待已发送请求结束'
                 : rangeBatch ? '停止后续发送' : singleRoundBatch ? '停止未发送请求' : '停止后续轮次'}</Button>}
           <Button size="sm" disabled={writing} onClick={onClose}>关闭</Button>
         </> : reconciling ? <>
@@ -178,18 +180,18 @@ export function RunRecoveryDialog({ workflowId, title, onClose, onDenied, single
             onClick={() => void detail.refetch()}>查询原批次</Button>
           {canReset ?
             <Button size="sm" disabled={writing} onClick={resetConfirmation}>返回配置</Button> :
-            <Button size="sm" loading={create.isPending} disabled={!canRetry} onClick={() => {
-              if (submittedPreviewId && canRetry) create.mutate(submittedPreviewId)
+            <Button size="sm" loading={create.isPending} disabled={checkingCapabilities || !canRetry} onClick={() => {
+              if (!checkingCapabilities && submittedPreviewId && canRetry) create.mutate(submittedPreviewId)
             }}>重试同一预览的确认</Button>}
         </> : latest.isError ? <>
           <Button size="sm" variant="outline" onClick={onClose}>关闭</Button>
           <Button size="sm" loading={latest.isFetching} onClick={() => void latest.refetch()}>重新读取最新批次</Button>
         </> : confirming ? <>
           <Button size="sm" variant="outline" disabled={writing} onClick={() => { setConfirming(false); setAcknowledged(false) }}>返回预览</Button>
-          <Button size="sm" loading={create.isPending} disabled={!canConfirmPreview || !acknowledged || expired} onClick={start}>确认并启动</Button>
+          <Button size="sm" loading={create.isPending} disabled={checkingCapabilities || !canConfirmPreview || !acknowledged || expired} onClick={start}>确认并启动</Button>
         </> : <>
           <Button size="sm" variant="outline" onClick={onClose}>取消</Button>
-          <Button size="sm" disabled={!canConfirmPreview || expired || preview.isPending || loadingLatest} onClick={() => { setConfirming(true); setError(null) }}>下一步：确认发送</Button>
+          <Button size="sm" disabled={checkingCapabilities || !canConfirmPreview || expired || preview.isPending || loadingLatest} onClick={() => { setConfirming(true); setError(null) }}>下一步：确认发送</Button>
         </>}
       </footer>
     </ModalContent>

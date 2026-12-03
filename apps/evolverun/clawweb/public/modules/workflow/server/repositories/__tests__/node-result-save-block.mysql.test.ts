@@ -30,7 +30,7 @@ it.each(['mysql', 'zdas'] as const)('%s locks the parent, mailbox and node on th
   expect(calls).toEqual([
     [expect.stringMatching(/FROM flow_runs\s+WHERE flow_id = \? AND BINARY flow_id = BINARY \? LIMIT 2 FOR UPDATE$/), ['flow', 'flow']],
     [expect.stringMatching(/FROM flow_retry_requests.*[\s\S]*FOR UPDATE$/), ['flow']],
-    [expect.stringMatching(/BINARY node_id = BINARY \? AND attempt = \? LIMIT 2 FOR UPDATE$/), ['flow', 'flow', 'node', 'node', 3]],
+    [expect.stringMatching(/BINARY node_id = BINARY \? AND attempt = \? ORDER BY id FOR UPDATE$/), ['flow', 'flow', 'node', 'node', 3]],
     [expect.stringMatching(/BINARY node_id = BINARY \? AND attempt > \? FOR UPDATE$/), ['flow', 'flow', 'node', 'node', 3]],
     [expect.stringMatching(/WHERE id = \? AND version = \? AND BINARY status = BINARY \? AND \(completed_at IS NULL OR completed_at = 0\)$/),
       [RESULT_SAVE_BLOCK_REASON, expect.any(String), 42, 4, 'running']],

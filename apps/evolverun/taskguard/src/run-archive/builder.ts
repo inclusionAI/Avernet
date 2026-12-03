@@ -13,6 +13,7 @@
  * (queryTracesFromDB): session_id → traces → trace_ids → observations.
  */
 import type { IDatabase, Row } from "../db/types.js";
+import { ORDINARY_FLOW_EVENT_PARAMS, ORDINARY_FLOW_EVENT_SQL } from "../db/repositories/recovery-event-visibility.js";
 import type { IRunLogRepository } from "../db/repositories/types.js";
 import type {
   RunArchive,
@@ -45,7 +46,10 @@ export class RunArchiveBuilder {
     ] = await Promise.all([
       this.queryOne(`SELECT * FROM flow_runs WHERE flow_id = ?`, [flowId]),
       this.queryMany(`SELECT * FROM node_executions WHERE flow_id = ? ORDER BY started_at`, [flowId]),
-      this.queryMany(`SELECT * FROM flow_events WHERE flow_id = ? ORDER BY time`, [flowId]),
+      this.queryMany(
+        `SELECT * FROM flow_events WHERE flow_id = ? AND ${ORDINARY_FLOW_EVENT_SQL} ORDER BY time`,
+        [flowId, ...ORDINARY_FLOW_EVENT_PARAMS],
+      ),
       this.queryMany(`SELECT * FROM node_step_traces WHERE flow_id = ? ORDER BY step_seq`, [flowId]),
       this.queryMany(`SELECT * FROM execution_step_log WHERE flow_id = ? ORDER BY timestamp`, [flowId]),
       this.runLogRepo.findByFlowId(flowId).catch((): RunLogRow[] => []),

@@ -30,7 +30,7 @@ function setup(nodes: NodeExecution[], props: Partial<Parameters<typeof RunSumma
   }
   const view = (next: typeof props) => <QueryClientProvider client={client}><MemoryRouter><ObservedRun next={next} /></MemoryRouter></QueryClientProvider>
   const { rerender } = render(view(props))
-  return { user: userEvent.setup(), records, update: (next: typeof props) => rerender(view({ ...props, ...next })) }
+  return { user: userEvent.setup(), client, records, update: (next: typeof props) => rerender(view({ ...props, ...next })) }
 }
 
 const retryAction = () => screen.getByRole('button', { name: '重试失败节点' })
@@ -257,4 +257,239 @@ describe('RunSummaryHeader recovery actions', () => {
     expect(network).toHaveBeenCalledTimes(1)
   })
 
+})
+
+const allowed = { allowed: true } as const
+const allowedRetry = (failedNodeIds = ['review'], expectedEpoch = 0) => ({ ...allowed, failedNodeIds, expectedEpoch })
+const deny = (reason: string) => ({ allowed: false, reason })
+const unverified = '未能验证此运行的恢复能力，请刷新运行详情后重试。'
+
+// The capability-only fixture rejects unexpected writes, including ones ignored by the UI.
+function capabilityRead(respond: () => Response | Promise<Response>) {
+  network.mockImplementation(async (url: string, init?: RequestInit) => {
+    if (!url.endsWith('/recovery-capabilities') || (init?.method ?? 'GET') !== 'GET' || init?.body !== undefined) {
+      throw new Error('Only a capability read is expected')
+    }
+    return respond()
+  })
+}
+
+function expectReadOnlyCalls(total: number) {
+  expect(network).toHaveBeenCalledTimes(total)
+  for (const [url, init] of network.mock.calls) {
+    expect(url).toMatch(/\/recovery-capabilities$/)
+    expect(init).toEqual(expect.objectContaining({ method: 'GET', cache: 'no-store', credentials: 'include', redirect: 'error' }))
+    expect(init.body).toBeUndefined()
+    const headers = new Headers(init.headers)
+    expect(headers.has('x-run-recovery-csrf')).toBe(false)
+    expect(headers.has('authorization')).toBe(false)
+  }
+}
+
+describe('Run Detail opt-in capability checks', () => {
+  it.each([
+    [{ rerun: allowed, retry: deny('retry_protocol_unavailable') }, 'retry', /无法确认原 Bot 支持失败节点重试/],
+    [{ rerun: deny('invalid_source'), retry: allowedRetry() }, 'rerun', /缺少可安全恢复的原始运行信息/],
+  ] as const)('keeps both buttons visible while checking and only enables the explicitly allowed action', async (decisions, denied, reason) => {
+    let resolve!: (value: Response) => void
+    capabilityRead(() => new Promise(accept => { resolve = accept }))
+    const { user } = setup([node('review')], { verifyRecoveryCapabilities: true })
+    for (const button of [rerunAction(), retryAction()]) {
+      expect(button).toBeDisabled()
+      expect(button).toHaveAccessibleDescription('正在验证此运行的恢复能力…')
+      await user.click(button)
+    }
+    resolve(Response.json({ flowId: flow, ...decisions }))
+    const disabled = denied === 'rerun' ? rerunAction() : retryAction()
+    const enabled = denied === 'rerun' ? retryAction() : rerunAction()
+    await waitFor(() => expect(enabled).toBeEnabled())
+    expect(disabled).toBeDisabled()
+    expect(disabled).toHaveAccessibleDescription(reason)
+    await user.click(disabled)
+    if (denied === 'rerun') {
+      await user.click(enabled)
+      expect(submit()).toBeEnabled()
+    }
+    expectReadOnlyCalls(1)
+    expect(network.mock.calls[0][0]).toBe('/api/runs/flow%2F1/recovery-capabilities')
+  })
+
+  it('sends only the mocked rerun against the original run when retry is unavailable', async () => {
+    network.mockImplementation(async (url: string, init: RequestInit) => {
+      if (url === '/api/runs/flow%2F1/recovery-capabilities' && init.method === 'GET') {
+        return Response.json({ flowId: flow, rerun: allowed, retry: deny('retry_protocol_unavailable') })
+      }
+      if (url === '/api/runs/flow%2F1/rerun' && init.method === 'POST') {
+        return Response.json({ ok: true, flowId: flow, messageId: 'receipt-not-a-run', newFlowId: null })
+      }
+      throw new Error('Unexpected recovery request')
+    })
+    const { user } = setup([node('review')], { verifyRecoveryCapabilities: true })
+    await waitFor(() => expect(rerunAction()).toBeEnabled())
+    await user.click(retryAction())
+    await user.click(rerunAction())
+    expect(await screen.findByText(/重跑命令已受理，尚未确认新 Run/)).toBeVisible()
+    expect(screen.queryByText('receipt-not-a-run')).not.toBeInTheDocument()
+    expect(network.mock.calls.map(([url, init]) => [url, init.method, init.body])).toEqual([
+      ['/api/runs/flow%2F1/recovery-capabilities', 'GET', undefined],
+      ['/api/runs/flow%2F1/rerun', 'POST', '{}'],
+    ])
+  })
+
+  it('rechecks after a refused retry and leaves rerun available when only retry becomes unsupported', async () => {
+    let retry: ReturnType<typeof allowedRetry> | ReturnType<typeof deny> = allowedRetry(['review'], 7)
+    network.mockImplementation(async (url: string, init: RequestInit) => {
+      if (url === '/api/runs/flow%2F1/recovery-capabilities' && init.method === 'GET') {
+        return Response.json({ flowId: flow, rerun: allowed, retry })
+      }
+      if (url === '/api/runs/flow%2F1/retry' && init.method === 'POST') {
+        retry = deny('retry_protocol_unavailable')
+        return Response.json({ error: 'retry_protocol_unavailable' }, { status: 503 })
+      }
+      throw new Error('Unexpected recovery request')
+    })
+    const { user } = setup([node('review')], { verifyRecoveryCapabilities: true, run: { ...run, retry_epoch: 7 } })
+    await waitFor(() => expect(retryAction()).toBeEnabled())
+    await user.click(retryAction())
+    await user.click(submit())
+    expect(await screen.findByRole('alert')).toHaveTextContent('未发送重试请求')
+    await waitFor(() => expect(retryAction()).toHaveAccessibleDescription(/无法确认原 Bot 支持失败节点重试/))
+    expect(retryAction()).toBeDisabled()
+    expect(rerunAction()).toBeEnabled()
+    expect(screen.queryByRole('form', { name: '重试失败节点' })).not.toBeInTheDocument()
+    expect(network.mock.calls.map(([url, init]) => [url, init.method, init.body])).toEqual([
+      ['/api/runs/flow%2F1/recovery-capabilities', 'GET', undefined],
+      ['/api/runs/flow%2F1/retry', 'POST', '{"nodeId":"review","expectedEpoch":7}'],
+      ['/api/runs/flow%2F1/recovery-capabilities', 'GET', undefined],
+    ])
+  })
+
+  it.each([
+    ['non-200 success status', () => Response.json({ flowId: flow, rerun: allowed, retry: allowedRetry() }, { status: 202 })],
+    ['missing endpoint', () => new Response(null, { status: 404 })],
+    ['server failure', () => Response.json({ message: 'private diagnostic' }, { status: 503 })],
+    ['login HTML', () => new Response('<html>login</html>')],
+    ['network error', () => Promise.reject(new TypeError('offline'))],
+    ['wrong run', () => Response.json({ flowId: 'another-run', rerun: allowed, retry: allowedRetry() })],
+    ['incomplete answer', () => Response.json({ flowId: flow, rerun: allowed })],
+    ['missing retry metadata', () => Response.json({ flowId: flow, rerun: allowed, retry: allowed })],
+    ['invalid retry generation', () => Response.json({ flowId: flow, rerun: allowed, retry: allowedRetry(['review'], -1) })],
+    ['empty retry node list', () => Response.json({ flowId: flow, rerun: allowed, retry: allowedRetry([]) })],
+    ['truthy flag', () => Response.json({ flowId: flow, rerun: allowed, retry: { allowed: 'true' } })],
+    ['contradictory flag', () => Response.json({ flowId: flow, rerun: { ...allowed, reason: 'launch_unverified' }, retry: allowedRetry() })],
+    ['unrecognized reason', () => Response.json({ flowId: flow, rerun: allowed, retry: deny('private diagnostic') })],
+  ] as const)('fails closed for both actions with %s', async (_name, response) => {
+    capabilityRead(response)
+    const { user } = setup([node('review')], { verifyRecoveryCapabilities: true })
+    await screen.findByText(unverified)
+    for (const button of [rerunAction(), retryAction()]) {
+      expect(button).toBeDisabled()
+      expect(button).toHaveAccessibleDescription(unverified)
+      await user.click(button)
+    }
+    expect(screen.queryByText(/private diagnostic/)).not.toBeInTheDocument()
+    expectReadOnlyCalls(1)
+  })
+
+  it('shows the verified run denial without exposing arbitrary diagnostics', async () => {
+    capabilityRead(() => Response.json({ flowId: flow, rerun: deny('launch_unverified'), retry: deny('launch_unverified') }))
+    setup([node('review')], { verifyRecoveryCapabilities: true })
+    await screen.findByText('无法验证此运行的原始启动来源。')
+    expect(rerunAction()).toBeDisabled()
+    expect(retryAction()).toBeDisabled()
+    expectReadOnlyCalls(1)
+  })
+
+  it('limits retries to the intersection of server-verified nodes and the displayed failed nodes', async () => {
+    capabilityRead(() => Response.json({ flowId: flow, rerun: allowed, retry: allowedRetry(['review', 'not-displayed'], 3) }))
+    const { update, user } = setup([node('review'), node('loop-alias')], {
+      verifyRecoveryCapabilities: true, run: { ...run, retry_epoch: 3 },
+    })
+    await waitFor(() => expect(retryAction()).toBeEnabled())
+    await user.click(retryAction())
+    expect(screen.getByText('review')).toBeVisible()
+    expect(screen.queryByRole('combobox')).not.toBeInTheDocument()
+    expect(screen.queryByText(/not-displayed|loop-alias/)).not.toBeInTheDocument()
+    update({ nodes: [node('loop-alias')] })
+    expect(retryAction()).toBeDisabled()
+    expect(retryAction()).toHaveAccessibleDescription(/没有服务端确认可重试的失败节点/)
+    expect(rerunAction()).toBeEnabled()
+    expectReadOnlyCalls(1)
+  })
+
+  it('does not retarget a stale detail to the server generation or block an allowed rerun', async () => {
+    capabilityRead(() => Response.json({ flowId: flow, rerun: allowed, retry: allowedRetry(['review'], 4) }))
+    const { user } = setup([node('review')], { verifyRecoveryCapabilities: true, run: { ...run, retry_epoch: 3 } })
+    await waitFor(() => expect(rerunAction()).toBeEnabled())
+    expect(retryAction()).toBeDisabled()
+    expect(retryAction()).toHaveAccessibleDescription(/重试代次与当前详情不一致/)
+    await user.click(retryAction())
+    expect(screen.queryByRole('form', { name: '重试失败节点' })).not.toBeInTheDocument()
+    expectReadOnlyCalls(1)
+  })
+
+  it('cannot bypass local retry eligibility even with a positive server decision', async () => {
+    capabilityRead(() => Response.json({ flowId: flow, rerun: allowed, retry: allowedRetry() }))
+    setup([], { verifyRecoveryCapabilities: true })
+    await waitFor(() => expect(rerunAction()).toBeEnabled())
+    expect(retryAction()).toBeDisabled()
+    expect(retryAction()).toHaveAccessibleDescription(/没有可重试的失败节点/)
+    expectReadOnlyCalls(1)
+  })
+
+  it('never continues to use old permission after revalidation or restores a stale retry confirmation', async () => {
+    let resolve!: (value: Response) => void
+    capabilityRead(() => Response.json({ flowId: flow, rerun: allowed, retry: allowedRetry() }))
+    const { client, user } = setup([node('review')], { verifyRecoveryCapabilities: true })
+    await waitFor(() => expect(retryAction()).toBeEnabled())
+    await user.click(retryAction())
+    const form = screen.getByRole('form', { name: '重试失败节点' })
+    capabilityRead(() => new Promise(accept => { resolve = accept }))
+    act(() => { void client.invalidateQueries({ queryKey: ['single-run-recovery-capabilities'] }) })
+    await waitFor(() => expect(form).not.toBeInTheDocument())
+    expect(rerunAction()).toBeDisabled()
+    expect(retryAction()).toBeDisabled()
+    fireEvent.submit(form)
+    resolve(Response.json({ error: 'forbidden', message: 'private diagnostic' }, { status: 403 }))
+    await screen.findByText('没有权限恢复此运行。')
+    expect(rerunAction()).toBeDisabled()
+    expect(retryAction()).toBeDisabled()
+    capabilityRead(() => Response.json({ flowId: flow, rerun: allowed, retry: allowedRetry() }))
+    await act(async () => { await client.invalidateQueries({ queryKey: ['single-run-recovery-capabilities'] }) })
+    await waitFor(() => expect(retryAction()).toBeEnabled())
+    expect(screen.queryByRole('form', { name: '重试失败节点' })).not.toBeInTheDocument()
+    expectReadOnlyCalls(3)
+  })
+
+  it('drops prior decisions when the displayed retry generation or run changes', async () => {
+    capabilityRead(() => Response.json({ flowId: flow, rerun: allowed, retry: allowedRetry(['review'], 1) }))
+    const { update } = setup([node('review')], { verifyRecoveryCapabilities: true, run: { ...run, retry_epoch: 1 } })
+    await waitFor(() => expect(retryAction()).toBeEnabled())
+    let oldResolve!: (value: Response) => void
+    capabilityRead(() => new Promise(accept => { oldResolve = accept }))
+    update({ run: { ...run, retry_epoch: 2 } })
+    expect(retryAction()).toBeDisabled()
+    const nextFlow = 'different-run'
+    capabilityRead(() => Response.json({ flowId: nextFlow, rerun: deny('launch_unverified'), retry: deny('launch_unverified') }))
+    update({ run: { ...run, flow_id: nextFlow, retry_epoch: 2 } })
+    await act(async () => { oldResolve(Response.json({ flowId: flow, rerun: allowed, retry: allowedRetry() })) })
+    await screen.findByText('无法验证此运行的原始启动来源。')
+    expect(rerunAction()).toBeDisabled()
+    expect(retryAction()).toBeDisabled()
+    expectReadOnlyCalls(3)
+  })
+
+  it('never checks capabilities in legacy, explicitly disabled, or read-only mode', async () => {
+    const { update, user } = setup([node('review')])
+    expect(rerunAction()).toBeEnabled()
+    expect(retryAction()).toBeEnabled()
+    await user.click(retryAction())
+    expect(submit()).toBeEnabled()
+    update({ verifyRecoveryCapabilities: true, recoveryExecutionEnabled: false })
+    expect(retryAction()).toBeDisabled()
+    expect(rerunAction()).toBeDisabled()
+    update({ verifyRecoveryCapabilities: true, readOnly: true })
+    expect(screen.queryByRole('group', { name: '运行操作' })).not.toBeInTheDocument()
+    expect(network).not.toHaveBeenCalled()
+  })
 })

@@ -47,12 +47,13 @@ function formatAnalysisElapsed(elapsedMs: number): string {
   return remainder > 0 ? `${minutes}分${remainder}秒` : `${minutes}分`
 }
 
-type RunDetailProps = { recoveryExecutionEnabled?: boolean }
+type RunDetailProps = { recoveryExecutionEnabled?: boolean; verifyRecoveryCapabilities?: boolean }
 
-export default function RunDetail({ recoveryExecutionEnabled = true }: RunDetailProps) {
+export default function RunDetail({ recoveryExecutionEnabled = true, verifyRecoveryCapabilities = false }: RunDetailProps) {
   const { flowId } = useParams<{ flowId: string }>()
   const [searchParams] = useSearchParams()
-  return <RunDetailContent key={flowId} flowId={flowId ?? ''} searchParams={searchParams} ancestors={flowId ? [flowId] : []} recoveryExecutionEnabled={recoveryExecutionEnabled} />
+  return <RunDetailContent key={flowId} flowId={flowId ?? ''} searchParams={searchParams} ancestors={flowId ? [flowId] : []}
+    recoveryExecutionEnabled={recoveryExecutionEnabled} verifyRecoveryCapabilities={verifyRecoveryCapabilities} />
 }
 
 type RunDetailContentProps = RunDetailProps & { flowId: string; searchParams: URLSearchParams; ancestors: string[] }
@@ -78,7 +79,9 @@ function ChildRunDetailContent(props: RunDetailContentProps) {
   return <RunDetailContent {...props} readOnly historicalSnapshot={{ nodes: query.isFetching ? undefined : query.data, isError: query.isError, flowId: props.flowId }} />
 }
 
-function RunDetailContent({ flowId, searchParams, ancestors, readOnly = false, historicalSnapshot, recoveryExecutionEnabled }: RunDetailContentProps & { readOnly?: boolean; historicalSnapshot?: HistoricalSnapshot }) {
+function RunDetailContent({
+  flowId, searchParams, ancestors, readOnly = false, historicalSnapshot, recoveryExecutionEnabled, verifyRecoveryCapabilities,
+}: RunDetailContentProps & { readOnly?: boolean; historicalSnapshot?: HistoricalSnapshot }) {
   const fromWorkspace = searchParams.get('from') === 'workspace'
   const workspaceView = searchParams.get('workspaceView')
   const [activeTab, setActiveTab] = useState<TabId>('nodes')
@@ -242,7 +245,8 @@ function RunDetailContent({ flowId, searchParams, ancestors, readOnly = false, h
         <>
           <RunSummaryHeader
             readOnly={readOnly}
-            recoveryExecutionEnabled={recoveryExecutionEnabled}
+            recoveryExecutionEnabled={recoveryExecutionEnabled && (!verifyRecoveryCapabilities || run.flow_id === flowId)}
+            verifyRecoveryCapabilities={verifyRecoveryCapabilities}
             run={run}
             nodes={nodes}
             nodeCount={nodeProgress.total}

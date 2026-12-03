@@ -1,14 +1,61 @@
 import { fetchJson } from '@avernet/clawweb-shared/web/api/client'
-import type { RecoveryBatch, RecoveryCapabilities, RecoveryExecutableScope, RecoveryPreview, RecoveryReadOnlyPreview, RecoveryScope } from '../types/run-recovery'
+import type { RecoveryBatch, RecoveryCapabilities, RecoveryExecutableScope, RecoveryItem, RecoveryPreview, RecoveryReadOnlyPreview, RecoveryScope, SingleRunRecoveryCapabilities, SingleRunRecoveryDecision, SingleRunRecoveryReason, SingleRunRetryDecision } from '../types/run-recovery'
 
 export type RetryNodeRequest = { nodeId: string; expectedEpoch: number }
 
 const path = (workflowId: string) => `/api/workflows/${encodeURIComponent(workflowId)}/run-recoveries`
 const batchPath = (workflowId: string, batchId: string) => `${path(workflowId)}/batches/${encodeURIComponent(batchId)}`
+export const recoveryPreviewIdPattern = /^[a-f0-9-]{36}$/
 
 function get<T>(url: string, signal?: AbortSignal) {
   const timeout = AbortSignal.timeout(15_000)
-  return fetchJson<T>(url, { signal: signal ? AbortSignal.any([signal, timeout]) : timeout, credentials: 'include' })
+  return fetchJson<T>(url, {
+    signal: signal ? AbortSignal.any([signal, timeout]) : timeout, credentials: 'include', redirect: 'error',
+  })
+}
+
+const capabilityReasons: Record<SingleRunRecoveryReason, true> = {
+  forbidden: true, unavailable: true, launch_unverified: true, invalid_source: true,
+  not_eligible: true, target_unavailable: true, retry_protocol_unavailable: true,
+}
+
+function parseDecision(value: unknown): SingleRunRecoveryDecision {
+  if (value && typeof value === 'object' && 'allowed' in value) {
+    if (value.allowed === true && !('reason' in value)) return { allowed: true }
+    if (value.allowed === false && 'reason' in value && typeof value.reason === 'string' &&
+      Object.hasOwn(capabilityReasons, value.reason)) {
+      return { allowed: false, reason: value.reason as SingleRunRecoveryReason }
+    }
+  }
+  throw new Error('Invalid single-run recovery decision')
+}
+
+function parseRetryDecision(value: unknown): SingleRunRetryDecision {
+  const decision = parseDecision(value)
+  if (decision.allowed === false) return decision
+  if (typeof value === 'object' && value && 'failedNodeIds' in value && Array.isArray(value.failedNodeIds) &&
+    value.failedNodeIds.length > 0 && value.failedNodeIds.every(id => typeof id === 'string' && id.trim()) &&
+    new Set(value.failedNodeIds).size === value.failedNodeIds.length && 'expectedEpoch' in value &&
+    typeof value.expectedEpoch === 'number' && Number.isSafeInteger(value.expectedEpoch) &&
+    value.expectedEpoch >= 0 && value.expectedEpoch < Number.MAX_SAFE_INTEGER) {
+    return { allowed: true, failedNodeIds: value.failedNodeIds, expectedEpoch: value.expectedEpoch }
+  }
+  throw new Error('Invalid single-run retry confirmation scope')
+}
+
+async function singleRunCapabilities(flowId: string, signal?: AbortSignal): Promise<SingleRunRecoveryCapabilities> {
+  const timeout = AbortSignal.timeout(15_000)
+  const response = await fetch(`/api/runs/${encodeURIComponent(flowId)}/recovery-capabilities`, {
+    method: 'GET', credentials: 'include', cache: 'no-store', redirect: 'error',
+    signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+  })
+  if (response.status !== 200) throw Object.assign(new Error('Single-run recovery capabilities unavailable'), { status: response.status })
+  const value: unknown = await response.json()
+  if (!value || typeof value !== 'object' || !('flowId' in value) || value.flowId !== flowId ||
+    !('rerun' in value) || !('retry' in value)) {
+    throw new Error('Invalid single-run recovery capabilities')
+  }
+  return { flowId, rerun: parseDecision(value.rerun), retry: parseRetryDecision(value.retry) }
 }
 
 function post<T>(url: string, data: object) {
@@ -18,13 +65,44 @@ function post<T>(url: string, data: object) {
   })
 }
 
+async function batchCapabilities(workflowId: string, signal?: AbortSignal): Promise<RecoveryCapabilities> {
+  const value = await get<Partial<RecoveryCapabilities> | null>(`${path(workflowId)}/capabilities`, signal)
+  if (typeof value?.allowed !== 'boolean' ||
+    (['previewOnly', 'singleRoundOnly', 'entireRange'] as const).some(key => key in value && value[key] !== true)) {
+    throw new Error('Invalid batch recovery capabilities')
+  }
+  return { ...value, allowed: value.allowed }
+}
+
+function displayablePreviewItem(value: unknown) {
+  if (!value || typeof value !== 'object') return false
+  const item = value as Partial<RecoveryItem>
+  return typeof item.flowId === 'string' && item.flowId.trim() !== '' &&
+    typeof item.completedAt === 'number' && Number.isFinite(item.completedAt) &&
+    (item.nodeId === null || typeof item.nodeId === 'string') && (item.detail === null || typeof item.detail === 'string')
+}
+
+async function executablePreview(workflowId: string, scope: RecoveryExecutableScope): Promise<RecoveryPreview> {
+  const value = await post<Partial<RecoveryPreview> | null>(`${path(workflowId)}/preview`, scope)
+  if (!value || typeof value !== 'object' || 'previewOnly' in value || typeof value.previewId !== 'string' || !recoveryPreviewIdPattern.test(value.previewId) ||
+    typeof value.expiresAt !== 'number' || !Number.isFinite(value.expiresAt) || !Array.isArray(value.items) ||
+    !value.items.every(item => displayablePreviewItem(item) && (item.status === 'ready' || item.status === 'skipped')) ||
+    (scope.executionScope === 'range' ? typeof value.range?.hasMore !== 'boolean' : 'range' in value)) {
+    throw new Error('Invalid executable recovery preview')
+  }
+  return { ...value, previewId: value.previewId, expiresAt: value.expiresAt, items: value.items }
+}
+
 export const runRecoveryApi = {
-  capabilities: (workflowId: string, signal?: AbortSignal) => get<RecoveryCapabilities>(`${path(workflowId)}/capabilities`, signal),
-  preview: (workflowId: string, scope: RecoveryExecutableScope) => post<RecoveryPreview>(`${path(workflowId)}/preview`, scope),
+  singleRunCapabilities,
+  capabilities: batchCapabilities,
+  preview: executablePreview,
   previewReadOnly: async (workflowId: string, { mode, from, to, maxRounds, intervalSeconds }: RecoveryScope) => {
     const query = new URLSearchParams({ mode, from, to, maxRounds: String(maxRounds), intervalSeconds: String(intervalSeconds) })
     const result = await get<RecoveryReadOnlyPreview>(`${path(workflowId)}/preview?${query}`)
-    if (result?.previewOnly !== true || !Array.isArray(result.items)) throw new Error('Unexpected read-only recovery preview')
+    if (result?.previewOnly !== true || !Array.isArray(result.items) || !result.items.every(displayablePreviewItem)) {
+      throw new Error('Unexpected read-only recovery preview')
+    }
     return result
   },
   create: (workflowId: string, previewId: string) => post<RecoveryBatch>(`${path(workflowId)}/batches`, { previewId }),

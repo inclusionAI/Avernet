@@ -8,6 +8,20 @@ export interface RecoveryCapabilities {
 
 export type RecoveryMode = 'rerun' | 'retry'
 
+export type SingleRunRecoveryReason = 'forbidden' | 'unavailable' | 'launch_unverified' |
+  'invalid_source' | 'not_eligible' | 'target_unavailable' | 'retry_protocol_unavailable'
+
+export type SingleRunRecoveryDecision = { allowed: true } | { allowed: false; reason: SingleRunRecoveryReason }
+
+export type SingleRunRetryDecision = Extract<SingleRunRecoveryDecision, { allowed: false }> |
+  { allowed: true; failedNodeIds: string[]; expectedEpoch: number }
+
+export interface SingleRunRecoveryCapabilities {
+  flowId: string
+  rerun: SingleRunRecoveryDecision
+  retry: SingleRunRetryDecision
+}
+
 export interface RecoveryScope {
   mode: RecoveryMode
   from: string

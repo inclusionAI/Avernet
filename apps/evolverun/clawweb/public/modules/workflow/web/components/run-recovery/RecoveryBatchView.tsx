@@ -36,16 +36,16 @@ export function RecoveryItems({ items, mode, preview, rangePage = false }: {
         {preview && <th scope="col" className="whitespace-nowrap">失败完成时间</th>}
         {(mode === 'retry' || !preview) && <th scope="col">{mode === 'retry' ? '失败节点' : '新 Run ID'}</th>}
         {!preview && !rangePage && <th scope="col" className="whitespace-nowrap">最近轮次</th>}
-        <th scope="col" className="whitespace-nowrap">{preview === 'read-only' ? '诊断说明' : preview ? '处理结果' : '当前结果'}</th>
+        <th scope="col" className="whitespace-nowrap">{preview === 'read-only' ? '诊断说明' : preview ? '发送资格' : '当前结果'}</th>
       </tr></thead>
       <tbody className="divide-y divide-border">{items.map(item => {
-        const [label, tone] = itemStatus[item.status] ?? ['状态未知', 'warning']
+        const [label, tone] = preview === 'executable' && item.status === 'ready' ? ['预检通过', 'success']
+          : itemStatus[item.status] ?? ['状态未知', 'warning']
         return <tr key={item.flowId}>
           <td className="break-all font-mono"><Link className="text-primary hover:underline" to={`/runs/${encodeURIComponent(item.flowId)}?from=workspace`}>{item.flowId}</Link></td>
           {preview && <td className="whitespace-nowrap font-mono">{formatRecoveryTime(item.completedAt * 1000)}</td>}
-          {(mode === 'retry' || !preview) && <td className="break-all font-mono">{mode === 'rerun' && item.newFlowId
-            ? <Link className="text-primary hover:underline" to={`/runs/${encodeURIComponent(item.newFlowId)}?from=workspace`}>{item.newFlowId}</Link>
-            : item.nodeId ?? '—'}</td>}
+          {(mode === 'retry' || !preview) && <td className="break-all font-mono">{mode === 'retry' ? item.nodeId ?? '—' : item.newFlowId
+            ? <Link className="text-primary hover:underline" to={`/runs/${encodeURIComponent(item.newFlowId)}?from=workspace`}>{item.newFlowId}</Link> : '—'}</td>}
           {!preview && !rangePage && <td>{item.round > 0 ? item.round : '—'}</td>}
           <td>{preview === 'read-only'
             ? <p className="break-words text-muted-foreground [overflow-wrap:anywhere]">{item.detail || '—'}</p>

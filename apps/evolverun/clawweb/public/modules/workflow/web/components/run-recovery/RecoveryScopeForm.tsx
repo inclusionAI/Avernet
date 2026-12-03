@@ -21,10 +21,10 @@ export function recoveryScope(form: RecoveryForm, singleRoundOnly = false): Reco
       from: new Date(from).toISOString(), to: new Date(to).toISOString() } : null
 }
 
-export function RecoveryScopeForm({ form, onChange, onPreview, preview, pending, previewOnly = false, singleRoundOnly = false, entireRange = false }: {
+export function RecoveryScopeForm({ form, onChange, onPreview, preview, pending, previewDisabled = false, previewOnly = false, singleRoundOnly = false, entireRange = false }: {
   form: RecoveryForm; onChange: (form: RecoveryForm) => void; onPreview: () => void
   preview: Pick<RecoveryPreview, 'items' | 'range'> | undefined
-  pending: boolean; previewOnly?: boolean; singleRoundOnly?: boolean; entireRange?: boolean
+  pending: boolean; previewDisabled?: boolean; previewOnly?: boolean; singleRoundOnly?: boolean; entireRange?: boolean
 }) {
   const showRoundSettings = !previewOnly && !singleRoundOnly
   const fieldClass = 'min-w-0 space-y-1 text-xs font-medium'
@@ -39,7 +39,7 @@ export function RecoveryScopeForm({ form, onChange, onPreview, preview, pending,
         <input type="radio" className="accent-primary" name="recovery-mode" checked={form.mode === mode} onChange={() => onChange({ ...form, mode })} />
         <span><b className="block">{recoveryModeName[mode]}</b><span className="text-muted-foreground">
           {previewOnly ? (mode === 'retry' ? '查看失败运行和记录的失败节点' : '查看失败运行及诊断说明')
-            : mode === 'retry' ? '在原 Run 继续，不重复执行已成功的上游节点' : '用原启动参数重新触发，可能重复业务操作'}
+            : mode === 'retry' ? '在原 Run 中从唯一可确认的失败节点继续' : '用原启动参数重新触发，可能重复业务操作'}
         </span></span>
       </label>)}
     </fieldset>
@@ -60,10 +60,12 @@ export function RecoveryScopeForm({ form, onChange, onPreview, preview, pending,
       ? '先选择时间范围并预览，手工确认一次后，服务端会自动分批处理整个所选范围，无需逐批确认。'
       : singleRoundOnly
       ? '先预览，再手工确认发送。仅对预览中的可发送项各发起一次，不安排后续轮次。'
-      : '只有上一轮确认失败的运行才进入下一轮；运行中、发送结果不明或无法关联新 Run 的不会重复发送。'}</p>}
+      : form.mode === 'rerun'
+        ? '只有上一轮关联到新 Run 且确认再次失败的运行才进入下一轮；发送结果不明的不会重复发送。'
+        : '只有上一轮确认原 Run 已执行对应重试且再次失败的运行才进入下一轮；发送结果不明的不会重复发送。'}</p>}
     <div className="flex items-center justify-between gap-2">
       <h3 className="text-sm font-semibold">{entireRange ? '首批预览样本' : previewOnly ? '失败运行预览' : '待处理运行预览'}</h3>
-      <Button size="sm" variant="outline" loading={pending} onClick={onPreview}>预览失败运行</Button>
+      <Button size="sm" variant="outline" loading={pending} disabled={previewDisabled} onClick={onPreview}>预览失败运行</Button>
     </div>
     {preview ? <>
       {entireRange && <p className="text-xs text-muted-foreground">
