@@ -352,7 +352,7 @@ describe('botSessionService', () => {
       '20260402_ab', params, { title: 'Debug' },
     );
     expect(mocked.deleteBotSessionMessages).toHaveBeenLastCalledWith(
-      '20260402_ab', 'debug', { user_id: '900003', stage: 'verify' },
+      '20260402_ab', 'debug', params,
     );
     expect(mocked.listBotModels).toHaveBeenLastCalledWith('20260402_ab', {
       ...params, page: 1, page_size: 50,
