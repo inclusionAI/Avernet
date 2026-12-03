@@ -195,15 +195,30 @@ test('internal overlay 引擎卡片沿用 open-claw 描述，选中 AgentCoding 
   expect(screen.queryByTestId('agent-coding-section')).not.toBeInTheDocument();
   expect(templateList).not.toHaveBeenCalled();
 
+  expect(screen.getByRole('dialog')).toHaveClass('max-w-[710px]');
+  expect(screen.getByRole('dialog').querySelector('.lucide-cloud')).toBeNull();
+
   const agentCoding = screen.getByRole('button', { name: 'AgentCoding' });
   fireEvent.click(agentCoding);
   expect(screen.getByTestId('agent-coding-section')).toBeInTheDocument();
+  expect(screen.getByRole('dialog')).toHaveClass('max-w-[710px]');
+  expect(screen.getByRole('dialog').querySelector('.lucide-cloud')).not.toBeNull();
   await screen.findByText('架构 Bot');
+  fireEvent.click(screen.getByRole('button', { name: /架构 Bot/ }));
+  expect(screen.getByText('Bot 配置')).toHaveClass('text-xs', 'font-semibold');
   expect(templateList).toHaveBeenCalledTimes(1);
 
   fireEvent.click(agentCoding);
   expect(screen.getByTestId('agent-coding-section')).toBeInTheDocument();
   expect(templateList).toHaveBeenCalledTimes(1);
+  fireEvent.click(screen.getByRole('button', { name: 'OpenClaw' }));
+  expect(screen.getByRole('dialog')).toHaveClass('max-w-[710px]');
+  expect(screen.getByRole('dialog').querySelector('.lucide-cloud')).toBeNull();
+  for (const engine of ['Hermes', 'TEClaw', 'AgentCoding', 'OpenClaw']) {
+    fireEvent.click(screen.getByRole('button', { name: engine }));
+    expect(screen.getByRole('dialog')).toHaveClass('max-w-[710px]');
+    expect(screen.getByRole('dialog')).not.toHaveClass('max-w-[680px]');
+  }
 });
 
 test('切换到普通引擎时收起 AgentCoding 面板并清理模板提交状态', async () => {
