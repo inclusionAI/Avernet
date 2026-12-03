@@ -1,0 +1,27 @@
+apps/evolverun/clawweb/public/shared/server/__tests__/approval-input-snapshot.test.ts
+  s_695cdb5458e460::t_c1c1d1c3d65fc9 1-19
+apps/evolverun/clawweb/public/shared/server/__tests__/approval-input.test.ts
+  s_695cdb5458e460::t_0b8bab9203311b 1-83
+apps/evolverun/clawweb/public/shared/server/approval-input-snapshot.ts
+  s_695cdb5458e460::t_0893cb2c7b02ff 1-24
+apps/evolverun/clawweb/public/shared/server/approval-input.ts
+  s_695cdb5458e460::t_2d927a87e95b45 1-54
+apps/evolverun/clawweb/public/shared/server/db/migrations-registry.ts
+  s_695cdb5458e460::t_b4b41340c5d4ae 7,12,28-32
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "93b9c0e1577a792548542543795bd8c2ede6b6f7",
+  "prompts": {},
+  "sessions": {
+    "s_695cdb5458e460": {
+      "agent_id": {
+        "tool": "codefuse",
+        "id": "01c0e3cb-45cd-4f40-b79b-225f8408be92",
+        "model": "codefuse_official_channel/GLM-5.3:glink_domestic"
+      },
+      "human_author": "fudp <dapeng.fdp@antgroup.com>"
+    }
+  }
+}

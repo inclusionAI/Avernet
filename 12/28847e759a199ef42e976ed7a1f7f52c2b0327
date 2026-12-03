@@ -1,0 +1,54 @@
+apps/backend/src/agentclaw/community/core/bot_config_manifest/compiler/compile.py
+  s_5a7799310055d5::t_a5a28548036db7 143
+apps/backend/tests/community/core/apply_engine/test_device_port_forwarding.py
+  s_5a7799310055d5::t_a5a28548036db7 49,111
+apps/backend/src/agentclaw/community/core/apply_engine/materialisers/identity.py
+  s_5a7799310055d5::t_a5a28548036db7 67,190,192-201,205,216
+apps/backend/src/agentclaw/community/core/repository/implementations/skill_center/apply_skill_set_commands.py
+  s_5a7799310055d5::t_a5a28548036db7 5-6,61-71,74-75,95-113,180
+apps/backend/src/agentclaw/community/core/apply_engine/identity_files.py
+  s_5a7799310055d5::t_a5a28548036db7 4,33,39,42,92-105
+  s_5a7799310055d5::t_a12c74a13c086e 106
+apps/backend/src/agentclaw/community/core/ports/identity_file_port.py
+  s_5a7799310055d5::t_a5a28548036db7 91-108
+apps/backend/src/agentclaw/community/core/services/identity.py
+  s_5a7799310055d5::t_a5a28548036db7 21,218,811-826,829,857
+apps/backend/src/agentclaw/community/core/bot_config_manifest/sources/source_session.py
+  s_5a7799310055d5::t_a5a28548036db7 49,66-68,130,300-301
+apps/backend/src/agentclaw/community/core/ports/README.md
+  s_75f6c098b60728::t_7d9a9d63842e0d 60-61,100,125
+apps/backend/tests/community/architecture/test_narrow_ports_are_declared.py
+  s_75f6c098b60728::t_177c3736d18ba1 62,80,92
+apps/backend/tests/community/core/apply_engine/_fixture_data.py
+  s_75f6c098b60728::t_a460ac801a9882 460-467
+apps/backend/tests/community/core/bot_config_manifest/compiler/test_baselines.py
+  s_75f6c098b60728::t_0e32ee76840725 6-7,115-150
+apps/backend/tests/community/core/services/test_identity_stage_addressing.py
+  s_75f6c098b60728::t_d73b5166776880 204-230
+apps/backend/tests/community/repository/skill_center/test_apply_skill_sets_uow.py
+  s_75f6c098b60728::t_b09b669865d237 645-700
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "1228847e759a199ef42e976ed7a1f7f52c2b0327",
+  "prompts": {},
+  "sessions": {
+    "s_5a7799310055d5": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22b80-e0d0-7cb1-9779-fe4364282645",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    },
+    "s_75f6c098b60728": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a232c6-daf7-73f1-8a40-95fbb7546b64",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  }
+}

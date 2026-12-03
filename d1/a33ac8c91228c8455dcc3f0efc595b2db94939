@@ -1,0 +1,75 @@
+apps/bcs/crates/application/v1/bcs-app-session/src/errors.rs
+  s_24eea98dc0a606::t_be726708767487 37-40
+  s_24eea98dc0a606::t_d04e7b36fdd5c0 3
+  s_24eea98dc0a606::t_8bad784e8702ad 1-2,4-36,41-115
+apps/bcs/crates/adapters/http/bcs-http/src/routes/sessions/creation.rs
+  s_24eea98dc0a606::t_d04e7b36fdd5c0 12,116-120
+apps/bcs/crates/bootstrap/bcs/src/server/state_default_tests.rs
+  s_24eea98dc0a606::t_d04e7b36fdd5c0 134,136-138,149
+  s_24eea98dc0a606::t_670d8d03aa2362 89-133,135,139-148,150-153
+apps/bcs/crates/contracts/bcs-domain/src/group.rs
+  s_24eea98dc0a606::t_d04e7b36fdd5c0 503-514
+  s_24eea98dc0a606::t_d2b7854060d9f0 501-502,515-516
+apps/bcs/crates/services/bcs-session/tests/session_launch/lead_registration.rs
+  s_24eea98dc0a606::t_d04e7b36fdd5c0 4,74,76,131-142,144-147,149-165,167-171,173-179
+  s_24eea98dc0a606::t_6da318fc92972b 1-3,5-73,75,77-130,143,148,166,172
+apps/bcs/crates/services/bcs-bot-store/tests/conformance_agent_registration.rs
+  s_24eea98dc0a606::t_d04e7b36fdd5c0 218-226,228-240
+  s_24eea98dc0a606::t_7007956c1fccc0 227
+apps/bcs/crates/application/v1/bcs-app-session/src/lib.rs
+  s_24eea98dc0a606::t_be726708767487 67
+  s_24eea98dc0a606::t_414a0d2661e749 14
+apps/bcs/docs/diagnostics/README.md
+  s_24eea98dc0a606::t_d04e7b36fdd5c0 8
+apps/bcs/crates/services/bcs-session/src/launch.rs
+  s_24eea98dc0a606::t_d04e7b36fdd5c0 217-220,293,464,584-592
+  s_24eea98dc0a606::t_004665d62b7a8d 593-597
+apps/bcs/api-contracts/v1/openapi/sessions.yaml
+  s_24eea98dc0a606::t_0fef039b1b168b 190,193
+apps/bcs/crates/adapters/http/bcs-http/tests/cases/session_handler_edges.rs
+  s_24eea98dc0a606::t_6f437a7aa27c31 416-417,460-463
+apps/bcs/crates/adapters/http/bcs-http/tests/cases/session_handler_edges/creation.rs
+  s_24eea98dc0a606::t_d593a6839462af 253-265
+apps/bcs/crates/application/v1/bcs-app-session/CONTEXT.md
+  s_24eea98dc0a606::t_547c74b81129cd 11-14
+apps/bcs/crates/application/v1/bcs-app-session/src/tests.rs
+  s_24eea98dc0a606::t_e9918b9a0310cc 171-187
+apps/bcs/crates/service-api/bcs-service-api/src/core/registry.rs
+  s_24eea98dc0a606::t_8ccff52aa809e9 294-300
+apps/bcs/crates/service-api/bcs-service-api/src/port/repo/bot.rs
+  s_24eea98dc0a606::t_ba4ea08f74cfea 204-210
+apps/bcs/crates/services/bcs-bot-store/CONTEXT.md
+  s_24eea98dc0a606::t_cb4dd29777876c 24-28
+apps/bcs/crates/services/bcs-bot-store/src/memory_bot_repo_port.rs
+  s_24eea98dc0a606::t_6d91a6c750d093 154-162
+apps/bcs/crates/services/bcs-bot-store/src/persistent_repo/bot_repo_port.rs
+  s_24eea98dc0a606::t_58d4a43e017892 186-189
+apps/bcs/crates/services/bcs-bot-store/src/persistent_repo/registry_storage.rs
+  s_24eea98dc0a606::t_d57d4aec37525a 388-410
+apps/bcs/crates/services/bcs-bot-store/tests/registration_create.rs
+  s_24eea98dc0a606::t_f4619734f5e004 648-672
+apps/bcs/crates/services/bcs-bot/src/core/bot_core.rs
+  s_24eea98dc0a606::t_68bb43b9c4d7a1 417-420
+apps/bcs/crates/services/bcs-session/tests/session_launch.rs
+  s_24eea98dc0a606::t_c8cf8684c4e8e1 710-711
+apps/bcs/crates/services/bcs-system-message/src/producers/session_context.rs
+  s_24eea98dc0a606::t_2cea2e86266e39 71,73
+apps/bcs/crates/test-support/bcs-test-support/src/contract/bot_registration_create.rs
+  s_24eea98dc0a606::t_ec228da4433dc3 41-42,75
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d1a33ac8c91228c8455dcc3f0efc595b2db94939",
+  "prompts": {},
+  "sessions": {
+    "s_24eea98dc0a606": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a239c1-fee8-7631-afa7-e1e74b4aee0c",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "章梧 <zhangwu.zh@antgroup.com>"
+    }
+  }
+}
