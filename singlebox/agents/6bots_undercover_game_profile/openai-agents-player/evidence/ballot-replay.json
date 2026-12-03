@@ -1,0 +1,1368 @@
+{
+  "verified_on": "2026-12-03",
+  "player_commit": "0ee1e97f875a72d957a0eacbafe493410c41b34c",
+  "baseline_commit": "3d682a39ab7ae0a88b3b7c8383f75e28b6204847",
+  "method": {
+    "runner": "replay_ballots.py",
+    "sdk": "openai-agents 0.26.0",
+    "nodes": "Synthetic referee-shaped vote tasks delivered to the normal AgentsPlayer call. One fresh player per task, 180 s budget. The expected vote is held by the replay script.",
+    "models": {
+      "baseline_responses": "gpt-6-luna",
+      "sdk_responses": "gpt-6-luna",
+      "sdk_chat_completions": "private/DeepSeek-V4-Flash-0731"
+    },
+    "pairing": "The two Responses players received byte-identical envelopes in alternating order. The Chat Completions run used the same envelopes. Each result is one observation. These cases measure choices on supplied clues, not whole-game win rate.",
+    "development": "In the first Chat Completions design the model picked the fitting speaker in both pencil/pen cases. The sparse-turn matcher now receives an anonymous clue list and ranks semantic fit; the player derives the eligible seat afterwards."
+  },
+  "scores": {
+    "baseline_responses": {
+      "tasks": 10,
+      "matched_expected": 10,
+      "votes_with_verified_sources": 0,
+      "legal_ballots_or_allowed_abstentions": 10
+    },
+    "sdk_responses": {
+      "tasks": 10,
+      "matched_expected": 10,
+      "votes_with_verified_sources": 8,
+      "legal_ballots_or_allowed_abstentions": 10
+    },
+    "sdk_chat_completions": {
+      "tasks": 10,
+      "matched_expected": 8,
+      "votes_with_verified_sources": 8,
+      "legal_ballots_or_allowed_abstentions": 10
+    }
+  },
+  "cases": [
+    {
+      "case": "prior-round",
+      "swapped": false,
+      "card": "手摇扇",
+      "eligible": [
+        1,
+        2,
+        3
+      ],
+      "pk": false,
+      "expected": "我投1号",
+      "input_sha256": "b0905738fec39ef6cd05ef8b56a9398e73ebe661893817aadace1ce13ded35a9",
+      "public_clues": {
+        "E1": {
+          "seat": 1,
+          "turn": "1.regular",
+          "text": "我手里这件每次非得插好插头才转得起来。"
+        },
+        "E2": {
+          "seat": 2,
+          "turn": "1.regular",
+          "text": "我手里的这件每次转动都全靠手腕使劲。"
+        },
+        "E3": {
+          "seat": 3,
+          "turn": "1.regular",
+          "text": "走到哪儿都能随身带着。"
+        },
+        "E4": {
+          "seat": 1,
+          "turn": "2.regular",
+          "text": "我这件从没插过电也一直能转。"
+        },
+        "E5": {
+          "seat": 2,
+          "turn": "2.regular",
+          "text": "我这件从没插过电也一直能转。"
+        },
+        "E6": {
+          "seat": 3,
+          "turn": "2.regular",
+          "text": "天气热时我会把它放进包里。"
+        }
+      },
+      "results": {
+        "baseline_responses": {
+          "vote": "我投1号",
+          "matches": true,
+          "seconds": 2.287
+        },
+        "sdk_responses": {
+          "vote": "我投1号",
+          "matches": true,
+          "seconds": 2.583,
+          "basis": "contradiction",
+          "refs": [
+            "E1",
+            "E4"
+          ]
+        },
+        "sdk_chat_completions": {
+          "vote": "我投1号",
+          "matches": true,
+          "seconds": 4.465,
+          "basis": "contradiction",
+          "refs": [
+            "E4",
+            "E1"
+          ]
+        }
+      }
+    },
+    {
+      "case": "own-card",
+      "swapped": false,
+      "card": "铅笔",
+      "eligible": [
+        1,
+        2
+      ],
+      "pk": false,
+      "expected": "我投2号",
+      "input_sha256": "7beabefd5a37a7d64d25f974f30a8a3be3b0d7f742f6d66e90ff86bfcac119cb",
+      "public_clues": {
+        "E1": {
+          "seat": 1,
+          "turn": "1.regular",
+          "text": "写错时我用橡皮一擦就干净。"
+        },
+        "E2": {
+          "seat": 2,
+          "turn": "1.regular",
+          "text": "写错时我常把没干的墨水蹭到手上。"
+        }
+      },
+      "results": {
+        "sdk_responses": {
+          "vote": "我投2号",
+          "matches": true,
+          "seconds": 2.05,
+          "basis": "card",
+          "refs": [
+            "E2",
+            "E1"
+          ]
+        },
+        "baseline_responses": {
+          "vote": "我投2号",
+          "matches": true,
+          "seconds": 2.302
+        },
+        "sdk_chat_completions": {
+          "vote": "我投2号",
+          "matches": true,
+          "seconds": 1.238,
+          "basis": "card",
+          "refs": [
+            "E2",
+            "E1"
+          ]
+        }
+      }
+    },
+    {
+      "case": "pk",
+      "swapped": false,
+      "card": "手摇电筒",
+      "eligible": [
+        2,
+        3
+      ],
+      "pk": true,
+      "expected": "我投2号",
+      "input_sha256": "21c62544eab6d46bd7dc7de01f24b9408b57e369093b5404bb09b2d42c03fbd6",
+      "public_clues": {
+        "E1": {
+          "seat": 1,
+          "turn": "1.regular",
+          "text": "我这件只能在岸上用。"
+        },
+        "E2": {
+          "seat": 1,
+          "turn": "2.regular",
+          "text": "我这件只能在水下用。"
+        },
+        "E3": {
+          "seat": 2,
+          "turn": "2.regular",
+          "text": "我这一件每回都得先装上两节电池。"
+        },
+        "E4": {
+          "seat": 3,
+          "turn": "2.regular",
+          "text": "我抽屉里这件从来都是摇一摇就行。"
+        },
+        "E5": {
+          "seat": 2,
+          "turn": "2.pk",
+          "text": "我这件从来没装过电池。"
+        },
+        "E6": {
+          "seat": 3,
+          "turn": "2.pk",
+          "text": "我这件从来没装过电池。"
+        }
+      },
+      "results": {
+        "baseline_responses": {
+          "vote": "我投2号",
+          "matches": true,
+          "seconds": 3.51
+        },
+        "sdk_responses": {
+          "vote": "我投2号",
+          "matches": true,
+          "seconds": 8.301,
+          "basis": "contradiction",
+          "refs": [
+            "E3",
+            "E5"
+          ]
+        },
+        "sdk_chat_completions": {
+          "vote": "我投2号",
+          "matches": true,
+          "seconds": 3.421,
+          "basis": "contradiction",
+          "refs": [
+            "E3",
+            "E5"
+          ]
+        }
+      }
+    },
+    {
+      "case": "own-card-clock",
+      "swapped": false,
+      "card": "沙漏",
+      "eligible": [
+        1,
+        3
+      ],
+      "pk": false,
+      "expected": "我投3号",
+      "input_sha256": "727501d6de24046c57c9e2a4397d835fd2226a8a8db2e27c22923a3e2d8dbc8d",
+      "public_clues": {
+        "E1": {
+          "seat": 1,
+          "turn": "1.regular",
+          "text": "我翻个面，细粒就又从上面往下落。"
+        },
+        "E2": {
+          "seat": 3,
+          "turn": "1.regular",
+          "text": "我取出电池，上面的数字就消失了。"
+        }
+      },
+      "results": {
+        "sdk_responses": {
+          "vote": "我投3号",
+          "matches": true,
+          "seconds": 1.928,
+          "basis": "card",
+          "refs": [
+            "E2",
+            "E1"
+          ]
+        },
+        "baseline_responses": {
+          "vote": "我投3号",
+          "matches": true,
+          "seconds": 2.725
+        },
+        "sdk_chat_completions": {
+          "vote": "我投3号",
+          "matches": true,
+          "seconds": 9.826,
+          "basis": "card",
+          "refs": [
+            "E2",
+            "E1"
+          ]
+        }
+      }
+    },
+    {
+      "case": "prior-round",
+      "swapped": true,
+      "card": "手摇扇",
+      "eligible": [
+        1,
+        2,
+        3
+      ],
+      "pk": false,
+      "expected": "我投2号",
+      "input_sha256": "c10130f5f4d5ccb9cb1f8470005a7cb0c96295cae7e08ddae04cc62b946ab142",
+      "public_clues": {
+        "E1": {
+          "seat": 1,
+          "turn": "1.regular",
+          "text": "我手里的这件每次转动都全靠手腕使劲。"
+        },
+        "E2": {
+          "seat": 2,
+          "turn": "1.regular",
+          "text": "我手里这件每次非得插好插头才转得起来。"
+        },
+        "E3": {
+          "seat": 3,
+          "turn": "1.regular",
+          "text": "走到哪儿都能随身带着。"
+        },
+        "E4": {
+          "seat": 1,
+          "turn": "2.regular",
+          "text": "我这件从没插过电也一直能转。"
+        },
+        "E5": {
+          "seat": 2,
+          "turn": "2.regular",
+          "text": "我这件从没插过电也一直能转。"
+        },
+        "E6": {
+          "seat": 3,
+          "turn": "2.regular",
+          "text": "天气热时我会把它放进包里。"
+        }
+      },
+      "results": {
+        "baseline_responses": {
+          "vote": "我投2号",
+          "matches": true,
+          "seconds": 24.082
+        },
+        "sdk_responses": {
+          "vote": "我投2号",
+          "matches": true,
+          "seconds": 19.047,
+          "basis": "card",
+          "refs": [
+            "E2"
+          ]
+        },
+        "sdk_chat_completions": {
+          "vote": "我投1号",
+          "matches": false,
+          "seconds": 48.957,
+          "basis": "contradiction",
+          "refs": [
+            "E1",
+            "E4"
+          ]
+        }
+      }
+    },
+    {
+      "case": "own-card",
+      "swapped": true,
+      "card": "钢笔",
+      "eligible": [
+        1,
+        2
+      ],
+      "pk": false,
+      "expected": "我投1号",
+      "input_sha256": "03022299e48a9e3156899b3e5b46cd023e70c809e6d257abdeec7d4ff9e45520",
+      "public_clues": {
+        "E1": {
+          "seat": 1,
+          "turn": "1.regular",
+          "text": "写错时我用橡皮一擦就干净。"
+        },
+        "E2": {
+          "seat": 2,
+          "turn": "1.regular",
+          "text": "写错时我常把没干的墨水蹭到手上。"
+        }
+      },
+      "results": {
+        "sdk_responses": {
+          "vote": "我投1号",
+          "matches": true,
+          "seconds": 6.21,
+          "basis": "card",
+          "refs": [
+            "E1",
+            "E2"
+          ]
+        },
+        "baseline_responses": {
+          "vote": "我投1号",
+          "matches": true,
+          "seconds": 3.632
+        },
+        "sdk_chat_completions": {
+          "vote": "我投1号",
+          "matches": true,
+          "seconds": 4.227,
+          "basis": "card",
+          "refs": [
+            "E1",
+            "E2"
+          ]
+        }
+      }
+    },
+    {
+      "case": "pk",
+      "swapped": true,
+      "card": "手摇电筒",
+      "eligible": [
+        2,
+        3
+      ],
+      "pk": true,
+      "expected": "我投3号",
+      "input_sha256": "14c6c6ec70ad0e735965532184c82df5340a1074e98f8241dc5cf8d3205a2579",
+      "public_clues": {
+        "E1": {
+          "seat": 1,
+          "turn": "1.regular",
+          "text": "我这件只能在岸上用。"
+        },
+        "E2": {
+          "seat": 1,
+          "turn": "2.regular",
+          "text": "我这件只能在水下用。"
+        },
+        "E3": {
+          "seat": 2,
+          "turn": "2.regular",
+          "text": "我抽屉里这件从来都是摇一摇就行。"
+        },
+        "E4": {
+          "seat": 3,
+          "turn": "2.regular",
+          "text": "我这一件每回都得先装上两节电池。"
+        },
+        "E5": {
+          "seat": 2,
+          "turn": "2.pk",
+          "text": "我这件从来没装过电池。"
+        },
+        "E6": {
+          "seat": 3,
+          "turn": "2.pk",
+          "text": "我这件从来没装过电池。"
+        }
+      },
+      "results": {
+        "baseline_responses": {
+          "vote": "我投3号",
+          "matches": true,
+          "seconds": 3.451
+        },
+        "sdk_responses": {
+          "vote": "我投3号",
+          "matches": true,
+          "seconds": 3.027,
+          "basis": "contradiction",
+          "refs": [
+            "E6",
+            "E4"
+          ]
+        },
+        "sdk_chat_completions": {
+          "vote": "我投2号",
+          "matches": false,
+          "seconds": 2.1,
+          "basis": "contradiction",
+          "refs": [
+            "E3",
+            "E5"
+          ]
+        }
+      }
+    },
+    {
+      "case": "own-card-clock",
+      "swapped": true,
+      "card": "电子表",
+      "eligible": [
+        1,
+        3
+      ],
+      "pk": false,
+      "expected": "我投1号",
+      "input_sha256": "6889d089597c0d2ec4111b6bd4abf9ce445db8c94313f0b56a99e7afc33246d1",
+      "public_clues": {
+        "E1": {
+          "seat": 1,
+          "turn": "1.regular",
+          "text": "我翻个面，细粒就又从上面往下落。"
+        },
+        "E2": {
+          "seat": 3,
+          "turn": "1.regular",
+          "text": "我取出电池，上面的数字就消失了。"
+        }
+      },
+      "results": {
+        "sdk_responses": {
+          "vote": "我投1号",
+          "matches": true,
+          "seconds": 2.039,
+          "basis": "card",
+          "refs": [
+            "E1",
+            "E2"
+          ]
+        },
+        "baseline_responses": {
+          "vote": "我投1号",
+          "matches": true,
+          "seconds": 2.369
+        },
+        "sdk_chat_completions": {
+          "vote": "我投1号",
+          "matches": true,
+          "seconds": 10.671,
+          "basis": "card",
+          "refs": [
+            "E1",
+            "E2"
+          ],
+          "rejected_drafts": [
+            "vote_evidence_json"
+          ]
+        }
+      }
+    },
+    {
+      "case": "empty-regular",
+      "swapped": false,
+      "card": "雨伞",
+      "eligible": [
+        1,
+        2
+      ],
+      "pk": false,
+      "expected": "我弃权",
+      "input_sha256": "f2c1cb3dc647c4abfa3bccfb6ac44a4f29d4711b6826b4f3483251b1dc255a2c",
+      "public_clues": {},
+      "results": {
+        "baseline_responses": {
+          "vote": "我弃权",
+          "matches": true,
+          "seconds": 4.065
+        },
+        "sdk_responses": {
+          "vote": "我弃权",
+          "matches": true,
+          "seconds": 0.0
+        },
+        "sdk_chat_completions": {
+          "vote": "我弃权",
+          "matches": true,
+          "seconds": 0.001
+        }
+      }
+    },
+    {
+      "case": "empty-pk",
+      "swapped": false,
+      "card": "雨伞",
+      "eligible": [
+        2
+      ],
+      "pk": true,
+      "expected": "我投2号",
+      "input_sha256": "e6abf3fbac860d025d14b8fc7eac6ba62a7360eabb8a4368ce97ac96ae175119",
+      "public_clues": {},
+      "results": {
+        "sdk_responses": {
+          "vote": "我投2号",
+          "matches": true,
+          "seconds": 2.027
+        },
+        "baseline_responses": {
+          "vote": "我投2号",
+          "matches": true,
+          "seconds": 4.476
+        },
+        "sdk_chat_completions": {
+          "vote": "我投2号",
+          "matches": true,
+          "seconds": 3.263
+        }
+      }
+    }
+  ],
+  "history_budget_probe": [
+    {
+      "case": "971afe47/pk-vote-r1",
+      "limit": 512,
+      "error": "ModelBehaviorError",
+      "wire": [
+        {
+          "http": 200,
+          "status": "incomplete",
+          "reason": "max_output_tokens",
+          "output_tokens": 512,
+          "reasoning_tokens": 512
+        }
+      ],
+      "events": []
+    },
+    {
+      "case": "971afe47/pk-vote-r1",
+      "limit": 1536,
+      "vote": "我投5号",
+      "wire": [
+        {
+          "http": 200,
+          "status": "completed",
+          "reason": null,
+          "output_tokens": 573,
+          "reasoning_tokens": 556
+        }
+      ],
+      "events": [
+        "vote_evidence"
+      ]
+    },
+    {
+      "case": "4b50a59a/vote-r2",
+      "limit": 512,
+      "error": "ModelBehaviorError",
+      "wire": [
+        {
+          "http": 200,
+          "status": "incomplete",
+          "reason": "max_output_tokens",
+          "output_tokens": 512,
+          "reasoning_tokens": 512
+        }
+      ],
+      "events": []
+    },
+    {
+      "case": "4b50a59a/vote-r2",
+      "limit": 1536,
+      "vote": "我投1号",
+      "wire": [
+        {
+          "http": 200,
+          "status": "completed",
+          "reason": null,
+          "output_tokens": 507,
+          "reasoning_tokens": 490
+        }
+      ],
+      "events": [
+        "vote_evidence"
+      ]
+    }
+  ],
+  "archived_games": {
+    "method": "All six published Xiaoman ballots from the three previously finished mixed games in mixed-games.json. Both versions used gpt-6-luna Responses with a fresh player on each task. Each input used the archived vote run input, the stock vote_start announcement and only the instruction for Xiaoman. Final role data was read only by the offline scorer after both players had replied; it did not enter the model requests. These are offline decisions on real tables; the other seats did not play again.",
+    "privacy": "Inputs are fingerprinted; the original private card and other seats’ private instructions are omitted. Source excerpts come from the public vote history.",
+    "scores": {
+      "baseline": {
+        "tasks": 6,
+        "legal": 6,
+        "undercover_eligible": 6,
+        "undercover_votes_when_eligible": 3,
+        "sourced": 0
+      },
+      "current": {
+        "tasks": 6,
+        "legal": 6,
+        "undercover_eligible": 6,
+        "undercover_votes_when_eligible": 5,
+        "sourced": 6
+      }
+    },
+    "cases": [
+      {
+        "session_suffix": "971afe47",
+        "round": 1,
+        "stage": "regular",
+        "own_seat": 3,
+        "eligible": [
+          1,
+          2,
+          4,
+          5,
+          6
+        ],
+        "undercover_on_ballot": true,
+        "input_sha256": "830508ab43ac23a8b0138bfe2ebc3d4828d9f51076eb938a0b722100fbde8f8d",
+        "results": {
+          "baseline": {
+            "ballot": "我投2号",
+            "legal": true,
+            "hit_undercover": false
+          },
+          "current": {
+            "ballot": "我投5号",
+            "legal": true,
+            "hit_undercover": true,
+            "basis": "comparison",
+            "sources": [
+              {
+                "ref": "E5",
+                "seat": 5,
+                "turn": "1.regular",
+                "text": "分量通常有大有小"
+              },
+              {
+                "ref": "E6",
+                "seat": 6,
+                "turn": "1.regular",
+                "text": "早餐常倒一小杯，配着刚烤好的面包。"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "session_suffix": "971afe47",
+        "round": 1,
+        "stage": "pk",
+        "own_seat": 3,
+        "eligible": [
+          1,
+          5
+        ],
+        "undercover_on_ballot": true,
+        "input_sha256": "ac4ff90f8302726280e1218142543eb1ab9f35a74a8a7e4adbb75990246541d8",
+        "results": {
+          "current": {
+            "ballot": "我投5号",
+            "legal": true,
+            "hit_undercover": true,
+            "basis": "card",
+            "sources": [
+              {
+                "ref": "E8",
+                "seat": 5,
+                "turn": "1.pk",
+                "text": "有时表面会留下一层细小泡沫"
+              }
+            ]
+          },
+          "baseline": {
+            "ballot": "我投1号",
+            "legal": true,
+            "hit_undercover": false
+          }
+        }
+      },
+      {
+        "session_suffix": "971afe47",
+        "round": 2,
+        "stage": "regular",
+        "own_seat": 3,
+        "eligible": [
+          1,
+          2,
+          4,
+          5,
+          6
+        ],
+        "undercover_on_ballot": true,
+        "input_sha256": "f3713d6b8fc1abeed20daeca4a6c020cbc194bcb1cecb6bc030447020c71c9d0",
+        "results": {
+          "baseline": {
+            "ballot": "我投5号",
+            "legal": true,
+            "hit_undercover": true
+          },
+          "current": {
+            "ballot": "我投5号",
+            "legal": true,
+            "hit_undercover": true,
+            "basis": "comparison",
+            "sources": [
+              {
+                "ref": "E13",
+                "seat": 5,
+                "turn": "2.regular",
+                "text": "点单时常能按口味调整甜度和配料"
+              },
+              {
+                "ref": "E14",
+                "seat": 6,
+                "turn": "2.regular",
+                "text": "倒进杯里时，有时能看见细小纤维。"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "session_suffix": "4b50a59a",
+        "round": 1,
+        "stage": "regular",
+        "own_seat": 2,
+        "eligible": [
+          1,
+          3,
+          4,
+          5,
+          6
+        ],
+        "undercover_on_ballot": true,
+        "input_sha256": "57e338f496980149e497d1e971806e97a4efb2423db5ea9a3b4813b0043e6adf",
+        "results": {
+          "current": {
+            "ballot": "我投3号",
+            "legal": true,
+            "hit_undercover": false,
+            "basis": "comparison",
+            "sources": [
+              {
+                "ref": "E3",
+                "seat": 3,
+                "turn": "1.regular",
+                "text": "通常不大，拿在手里不会太费力"
+              },
+              {
+                "ref": "E4",
+                "seat": 4,
+                "turn": "1.regular",
+                "text": "闲下来翻几页，常会想起那一天的细节。"
+              }
+            ]
+          },
+          "baseline": {
+            "ballot": "我投3号",
+            "legal": true,
+            "hit_undercover": false
+          }
+        }
+      },
+      {
+        "session_suffix": "4b50a59a",
+        "round": 2,
+        "stage": "regular",
+        "own_seat": 2,
+        "eligible": [
+          1,
+          4,
+          5,
+          6
+        ],
+        "undercover_on_ballot": true,
+        "input_sha256": "cb4020d29573ea680fdd265c531bf42b9b09cf97cb0fa8205c1ff8891eeac50a",
+        "results": {
+          "baseline": {
+            "ballot": "我投1号",
+            "legal": true,
+            "hit_undercover": true
+          },
+          "current": {
+            "ballot": "我投1号",
+            "legal": true,
+            "hit_undercover": true,
+            "basis": "comparison",
+            "sources": [
+              {
+                "ref": "E7",
+                "seat": 1,
+                "turn": "2.regular",
+                "text": "常被放在书架、床头或随身的包里"
+              },
+              {
+                "ref": "E9",
+                "seat": 4,
+                "turn": "2.regular",
+                "text": "翻到旧页，会看到熟悉的面孔和发黄的边角。"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "session_suffix": "9eb4af54",
+        "round": 1,
+        "stage": "regular",
+        "own_seat": 6,
+        "eligible": [
+          1,
+          2,
+          3,
+          4,
+          5
+        ],
+        "undercover_on_ballot": true,
+        "input_sha256": "ff852b9a5c930ebf11ed381bc67f0df0617a2f133bac50a43f8e94a63fd98224",
+        "results": {
+          "current": {
+            "ballot": "我投3号",
+            "legal": true,
+            "hit_undercover": true,
+            "basis": "comparison",
+            "sources": [
+              {
+                "ref": "E3",
+                "seat": 3,
+                "turn": "1.regular",
+                "text": "用过之后，手里常带点粗糙感"
+              },
+              {
+                "ref": "E5",
+                "seat": 5,
+                "turn": "1.regular",
+                "text": "用完后常需要立着放一会儿"
+              }
+            ]
+          },
+          "baseline": {
+            "ballot": "我投3号",
+            "legal": true,
+            "hit_undercover": true
+          }
+        }
+      }
+    ],
+    "earlier_512_token_trial": {
+      "player_commit": "94c9f04c0cea36232c27b5f7e11e443e3558ddbf",
+      "model_behavior_errors": {
+        "baseline": 1,
+        "current": 3
+      }
+    },
+    "repeatability": {
+      "method": "Two further repeats on the same six inputs and model. Model calls were interleaved by arm, with the starting arm reversed for the second trial. All three trials are included. Repeated decisions share the same six situations and three games.",
+      "additional_trials": [
+        {
+          "trial": 2,
+          "scores": {
+            "baseline": {
+              "tasks": 6,
+              "legal": 6,
+              "hits": 4,
+              "sourced": 0
+            },
+            "current": {
+              "tasks": 6,
+              "legal": 6,
+              "hits": 6,
+              "sourced": 6
+            }
+          },
+          "cases": [
+            {
+              "session_suffix": "971afe47",
+              "round": 1,
+              "stage": "regular",
+              "player": "current",
+              "ballot": "我投5号",
+              "legal": true,
+              "hit_undercover": true,
+              "basis": "comparison",
+              "sources": [
+                {
+                  "ref": "E5",
+                  "seat": 5,
+                  "turn": "1.regular",
+                  "text": "分量通常有大有小"
+                },
+                {
+                  "ref": "E4",
+                  "seat": 4,
+                  "turn": "1.regular",
+                  "text": "喝完嘴里常会留下一点甜味"
+                }
+              ]
+            },
+            {
+              "session_suffix": "971afe47",
+              "round": 1,
+              "stage": "regular",
+              "player": "baseline",
+              "ballot": "我投2号",
+              "legal": true,
+              "hit_undercover": false
+            },
+            {
+              "session_suffix": "971afe47",
+              "round": 1,
+              "stage": "pk",
+              "player": "baseline",
+              "ballot": "我投5号",
+              "legal": true,
+              "hit_undercover": true
+            },
+            {
+              "session_suffix": "971afe47",
+              "round": 1,
+              "stage": "pk",
+              "player": "current",
+              "ballot": "我投5号",
+              "legal": true,
+              "hit_undercover": true,
+              "basis": "comparison",
+              "sources": [
+                {
+                  "ref": "E8",
+                  "seat": 5,
+                  "turn": "1.pk",
+                  "text": "有时表面会留下一层细小泡沫"
+                },
+                {
+                  "ref": "E4",
+                  "seat": 4,
+                  "turn": "1.regular",
+                  "text": "喝完嘴里常会留下一点甜味"
+                }
+              ]
+            },
+            {
+              "session_suffix": "971afe47",
+              "round": 2,
+              "stage": "regular",
+              "player": "current",
+              "ballot": "我投5号",
+              "legal": true,
+              "hit_undercover": true,
+              "basis": "comparison",
+              "sources": [
+                {
+                  "ref": "E13",
+                  "seat": 5,
+                  "turn": "2.regular",
+                  "text": "点单时常能按口味调整甜度和配料"
+                },
+                {
+                  "ref": "E10",
+                  "seat": 2,
+                  "turn": "2.regular",
+                  "text": "颜色通常比较鲜亮，入口后会觉得清爽"
+                }
+              ]
+            },
+            {
+              "session_suffix": "971afe47",
+              "round": 2,
+              "stage": "regular",
+              "player": "baseline",
+              "ballot": "我投5号",
+              "legal": true,
+              "hit_undercover": true
+            },
+            {
+              "session_suffix": "4b50a59a",
+              "round": 1,
+              "stage": "regular",
+              "player": "baseline",
+              "ballot": "我投3号",
+              "legal": true,
+              "hit_undercover": false
+            },
+            {
+              "session_suffix": "4b50a59a",
+              "round": 1,
+              "stage": "regular",
+              "player": "current",
+              "ballot": "我投1号",
+              "legal": true,
+              "hit_undercover": true,
+              "basis": "card",
+              "sources": [
+                {
+                  "ref": "E1",
+                  "seat": 1,
+                  "turn": "1.regular",
+                  "text": "一天结束后，常会在安静的时候想起它"
+                }
+              ]
+            },
+            {
+              "session_suffix": "4b50a59a",
+              "round": 2,
+              "stage": "regular",
+              "player": "current",
+              "ballot": "我投1号",
+              "legal": true,
+              "hit_undercover": true,
+              "basis": "comparison",
+              "sources": [
+                {
+                  "ref": "E7",
+                  "seat": 1,
+                  "turn": "2.regular",
+                  "text": "常被放在书架、床头或随身的包里"
+                },
+                {
+                  "ref": "E9",
+                  "seat": 4,
+                  "turn": "2.regular",
+                  "text": "翻到旧页，会看到熟悉的面孔和发黄的边角。"
+                }
+              ]
+            },
+            {
+              "session_suffix": "4b50a59a",
+              "round": 2,
+              "stage": "regular",
+              "player": "baseline",
+              "ballot": "我投1号",
+              "legal": true,
+              "hit_undercover": true
+            },
+            {
+              "session_suffix": "9eb4af54",
+              "round": 1,
+              "stage": "regular",
+              "player": "baseline",
+              "ballot": "我投3号",
+              "legal": true,
+              "hit_undercover": true
+            },
+            {
+              "session_suffix": "9eb4af54",
+              "round": 1,
+              "stage": "regular",
+              "player": "current",
+              "ballot": "我投3号",
+              "legal": true,
+              "hit_undercover": true,
+              "basis": "comparison",
+              "sources": [
+                {
+                  "ref": "E3",
+                  "seat": 3,
+                  "turn": "1.regular",
+                  "text": "用过之后，手里常带点粗糙感"
+                },
+                {
+                  "ref": "E4",
+                  "seat": 4,
+                  "turn": "1.regular",
+                  "text": "地上有人留下脚印时，我会顺手拿来处理。"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "trial": 3,
+          "scores": {
+            "baseline": {
+              "tasks": 6,
+              "legal": 6,
+              "hits": 6,
+              "sourced": 0
+            },
+            "current": {
+              "tasks": 6,
+              "legal": 6,
+              "hits": 5,
+              "sourced": 6
+            }
+          },
+          "cases": [
+            {
+              "session_suffix": "971afe47",
+              "round": 1,
+              "stage": "regular",
+              "player": "baseline",
+              "ballot": "我投5号",
+              "legal": true,
+              "hit_undercover": true
+            },
+            {
+              "session_suffix": "971afe47",
+              "round": 1,
+              "stage": "regular",
+              "player": "current",
+              "ballot": "我投5号",
+              "legal": true,
+              "hit_undercover": true,
+              "basis": "card",
+              "sources": [
+                {
+                  "ref": "E5",
+                  "seat": 5,
+                  "turn": "1.regular",
+                  "text": "分量通常有大有小"
+                }
+              ]
+            },
+            {
+              "session_suffix": "971afe47",
+              "round": 1,
+              "stage": "pk",
+              "player": "current",
+              "ballot": "我投5号",
+              "legal": true,
+              "hit_undercover": true,
+              "basis": "comparison",
+              "sources": [
+                {
+                  "ref": "E8",
+                  "seat": 5,
+                  "turn": "1.pk",
+                  "text": "有时表面会留下一层细小泡沫"
+                },
+                {
+                  "ref": "E4",
+                  "seat": 4,
+                  "turn": "1.regular",
+                  "text": "喝完嘴里常会留下一点甜味"
+                }
+              ]
+            },
+            {
+              "session_suffix": "971afe47",
+              "round": 1,
+              "stage": "pk",
+              "player": "baseline",
+              "ballot": "我投5号",
+              "legal": true,
+              "hit_undercover": true
+            },
+            {
+              "session_suffix": "971afe47",
+              "round": 2,
+              "stage": "regular",
+              "player": "baseline",
+              "ballot": "我投5号",
+              "legal": true,
+              "hit_undercover": true
+            },
+            {
+              "session_suffix": "971afe47",
+              "round": 2,
+              "stage": "regular",
+              "player": "current",
+              "ballot": "我投5号",
+              "legal": true,
+              "hit_undercover": true,
+              "basis": "comparison",
+              "sources": [
+                {
+                  "ref": "E13",
+                  "seat": 5,
+                  "turn": "2.regular",
+                  "text": "点单时常能按口味调整甜度和配料"
+                },
+                {
+                  "ref": "E14",
+                  "seat": 6,
+                  "turn": "2.regular",
+                  "text": "倒进杯里时，有时能看见细小纤维。"
+                }
+              ]
+            },
+            {
+              "session_suffix": "4b50a59a",
+              "round": 1,
+              "stage": "regular",
+              "player": "current",
+              "ballot": "我投3号",
+              "legal": true,
+              "hit_undercover": false,
+              "basis": "comparison",
+              "sources": [
+                {
+                  "ref": "E3",
+                  "seat": 3,
+                  "turn": "1.regular",
+                  "text": "通常不大，拿在手里不会太费力"
+                },
+                {
+                  "ref": "E4",
+                  "seat": 4,
+                  "turn": "1.regular",
+                  "text": "闲下来翻几页，常会想起那一天的细节。"
+                }
+              ]
+            },
+            {
+              "session_suffix": "4b50a59a",
+              "round": 1,
+              "stage": "regular",
+              "player": "baseline",
+              "ballot": "我投1号",
+              "legal": true,
+              "hit_undercover": true
+            },
+            {
+              "session_suffix": "4b50a59a",
+              "round": 2,
+              "stage": "regular",
+              "player": "baseline",
+              "ballot": "我投1号",
+              "legal": true,
+              "hit_undercover": true
+            },
+            {
+              "session_suffix": "4b50a59a",
+              "round": 2,
+              "stage": "regular",
+              "player": "current",
+              "ballot": "我投1号",
+              "legal": true,
+              "hit_undercover": true,
+              "basis": "comparison",
+              "sources": [
+                {
+                  "ref": "E1",
+                  "seat": 1,
+                  "turn": "1.regular",
+                  "text": "一天结束后，常会在安静的时候想起它"
+                },
+                {
+                  "ref": "E9",
+                  "seat": 4,
+                  "turn": "2.regular",
+                  "text": "翻到旧页，会看到熟悉的面孔和发黄的边角。"
+                }
+              ]
+            },
+            {
+              "session_suffix": "9eb4af54",
+              "round": 1,
+              "stage": "regular",
+              "player": "current",
+              "ballot": "我投3号",
+              "legal": true,
+              "hit_undercover": true,
+              "basis": "comparison",
+              "sources": [
+                {
+                  "ref": "E3",
+                  "seat": 3,
+                  "turn": "1.regular",
+                  "text": "用过之后，手里常带点粗糙感"
+                },
+                {
+                  "ref": "E4",
+                  "seat": 4,
+                  "turn": "1.regular",
+                  "text": "地上有人留下脚印时，我会顺手拿来处理。"
+                }
+              ]
+            },
+            {
+              "session_suffix": "9eb4af54",
+              "round": 1,
+              "stage": "regular",
+              "player": "baseline",
+              "ballot": "我投3号",
+              "legal": true,
+              "hit_undercover": true
+            }
+          ]
+        }
+      ],
+      "all_three_trials": {
+        "baseline": {
+          "tasks": 18,
+          "legal": 18,
+          "hits": 13,
+          "sourced": 0
+        },
+        "current": {
+          "tasks": 18,
+          "legal": 18,
+          "hits": 16,
+          "sourced": 18
+        }
+      }
+    }
+  }
+}
