@@ -15,6 +15,9 @@
 //! | `ListTasks` | `list_tasks` |
 //!
 //! Push notifications are not supported (agent card and `-32003`).
+//!
+//! SSE clients can return an opaque event ID through `Last-Event-ID`. The
+//! [cursor codec](cursor) supports legacy IDs and namespaced task-feed IDs.
 
 mod card;
 mod content;
