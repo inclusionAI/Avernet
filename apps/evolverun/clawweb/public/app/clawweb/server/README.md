@@ -34,6 +34,20 @@ SPA entrypoint. Missing file-like paths outside `/assets` also return no-store
 frontend directory is absent. Earlier API handlers retain precedence. The
 helper does not configure an external asset store or start business services.
 
+## Internal engine request limits
+
+In the standalone public host, the signature-protected approval-card, run,
+bot-workflow-permission, and node result-save routes share a rate limit per
+process and socket peer (IPv6 `/56` subnet). Forwarded IP headers do not select
+the quota. Up to 120 in-flight or HTTP 401/403 requests count toward the
+60-second window. Completed responses with other statuses release their slot,
+so normal engine traffic does not accumulate against the authentication budget.
+
+Over-limit requests receive HTTP 429 with `Retry-After` before engine
+authentication or the endpoint handler runs. This is a transport rejection,
+not a result-save receipt or authorization to re-execute a node. Deployments
+behind a proxy share the socket peer's quota and still need ingress protection.
+
 ## Task Guard diagnostics
 
 See [Task Guard API logging](../../../modules/workflow/server/routes/README.md)

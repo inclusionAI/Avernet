@@ -1,6 +1,7 @@
 import { createRunRecoveryRuntime, type RunRecoveryHost } from './run-recovery-runtime.js';
 import { createCallbackCompensationRuntime, type CallbackCompensationHost } from './callback-compensation-runtime.js';
 import express, { type RequestHandler } from "express";
+import { ipKeyGenerator, rateLimit } from "express-rate-limit";
 import { withWorkflowBackgroundContext } from '@avernet/clawweb-shared/server/services/workflow-background-log';
 import compression from "compression";
 import cookieParser from "cookie-parser";
@@ -274,6 +275,25 @@ export function createClawWebBootstrap(options: { sessionRecovery?: SessionRecov
       // Keep browser approval identity separate from authenticated engine delivery/ACKs.
       const ordinaryPublicKeyB64 = resolveSignatureConfig().publicKeyB64;
       const engineAuth = createInternalEngineAuth({ environment: context.environment, publicKeyB64: ordinaryPublicKeyB64 });
+      // Count in-flight requests and 401/403 responses against one shared quota.
+      // Key by the socket peer; forwarded addresses are not trusted here.
+      const internalEngineRateLimit = rateLimit({
+        windowMs: 60_000,
+        limit: 120,
+        keyGenerator: req => ipKeyGenerator(req.socket.remoteAddress ?? "unknown"),
+        skipSuccessfulRequests: true,
+        requestWasSuccessful: (_req, res) => res.statusCode !== 401 && res.statusCode !== 403,
+        standardHeaders: "draft-7",
+        legacyHeaders: false,
+        handler: (_req, res) => {
+          res.set("Cache-Control", "private, no-store");
+          res.status(429).json({
+            success: false,
+            error: "Too Many Requests",
+            message: "Internal engine request limit exceeded. Retry after the indicated delay.",
+          });
+        },
+      });
       const approvalCardRepo = new ApprovalCardRepository(db);
       // Mount first so the current-card session path and workbench search/detail
       // cannot be shadowed by the legacy approval router.
@@ -296,7 +316,7 @@ export function createClawWebBootstrap(options: { sessionRecovery?: SessionRecov
             : { ok: false, error: "未登录或登录状态已失效" };
         },
       }));
-      app.use("/api/approval-cards", engineAuth, createInternalApprovalCardsRouter(approvalCardRepo));
+      app.use("/api/approval-cards", internalEngineRateLimit, engineAuth, createInternalApprovalCardsRouter(approvalCardRepo));
 
       // AutoHeal fallbacks only; the router resolves DB overrides on each save/deploy.
       const autoHealConfig = resolveAutoHealConfig();
@@ -322,11 +342,11 @@ export function createClawWebBootstrap(options: { sessionRecovery?: SessionRecov
         auditedRetry?.delivery, auditedRetry?.audit, auditedRetry?.nodes, auditedRetry?.closeout);
       // Expose only the fenced result-save operations, not the legacy node writers.
       const requireSignature = createRequiredInternalEngineSignature(ordinaryPublicKeyB64);
-      app.put(`/api/internal/node-executions${NODE_RESULT_SAVE_BLOCK_PATH}`, requireSignature, createNodeResultSaveBlockHandler(nodeExecRepo));
-      app.put(`/api/internal/node-executions${NODE_RESULT_SAVE_DISPATCH_PATH}`, requireSignature, createNodeResultSaveDispatchHandler(nodeExecRepo));
-      app.put(`/api/internal/node-executions${NODE_RESULT_SAVE_FAILED_PATH}`, requireSignature, createNodeResultSaveFailedHandler(nodeExecRepo));
-      app.use('/api/internal/runs', engineAuth, ...(auditedRetry ? [auditedRetry.capabilities] : []), runsRouter);
-      app.use("/api/internal/bot-workflow-permissions", engineAuth, createInternalBotWorkflowPermissionsRouter(botPermRepo));
+      app.put(`/api/internal/node-executions${NODE_RESULT_SAVE_BLOCK_PATH}`, internalEngineRateLimit, requireSignature, createNodeResultSaveBlockHandler(nodeExecRepo));
+      app.put(`/api/internal/node-executions${NODE_RESULT_SAVE_DISPATCH_PATH}`, internalEngineRateLimit, requireSignature, createNodeResultSaveDispatchHandler(nodeExecRepo));
+      app.put(`/api/internal/node-executions${NODE_RESULT_SAVE_FAILED_PATH}`, internalEngineRateLimit, requireSignature, createNodeResultSaveFailedHandler(nodeExecRepo));
+      app.use('/api/internal/runs', internalEngineRateLimit, engineAuth, ...(auditedRetry ? [auditedRetry.capabilities] : []), runsRouter);
+      app.use("/api/internal/bot-workflow-permissions", internalEngineRateLimit, engineAuth, createInternalBotWorkflowPermissionsRouter(botPermRepo));
       const facadeRepo = new FacadeBindingRepository(db);
       // The public development identity can come from an unverified cookie.
       // Do not expose scripts until a verified principal and Pack ACL exist.

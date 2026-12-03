@@ -4,6 +4,7 @@ import { once } from 'node:events';
 import type { Server } from 'node:http';
 import Database from 'better-sqlite3';
 import express from 'express';
+import { rateLimit } from 'express-rate-limit';
 import { SqliteDatabase, runMigrations, type IDatabase } from '@avernet/clawweb-shared/server/db';
 import { createRequiredInternalEngineSignature } from '@avernet/clawweb-shared/server/middleware/internal-engine-signature';
 import { FlowRunRepository } from '@avernet/workflow/server/repositories/flow-run-repository';
@@ -226,6 +227,39 @@ function putBlock(body: unknown, headers: Record<string, string> = {}, path = bl
   return fetch(base + path, { method: 'PUT', headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(body) });
 }
 
+it('shares the socket-peer auth quota between ordinary and strict engine routes without counting completed signed traffic', async () => {
+  await start('prod', publicKeyB64);
+  expect((await post('/runs', insert, signed(insert))).status).toBe(201);
+  // This signed 400 reaches the application but must not consume the auth budget.
+  expect((await putBlock({}, signed({}))).status).toBe(400);
+  const dispatched = await putBlock(dispatchBody, signed(dispatchBody), dispatchPath);
+  expect(dispatched.status).toBe(200);
+  expect(await dispatched.json()).toEqual({ success: true, data: { outcome: 'applied' } });
+  const nodes = new NodeExecutionRepository(state.db!);
+  const before = await nodes.findByFlowId(insert.flow_id);
+  expect(before).toMatchObject([{ status: 'running' }]);
+
+  // Fill 119 slots on an ordinary route, then the 120th on the strict route.
+  for (let i = 0; i < 119; i++) {
+    const denied = await fetch(base + '/runs/engine-parent');
+    expect(denied.status, `ordinary denial ${i + 1}`).toBe(401);
+    await denied.arrayBuffer();
+  }
+  expect((await putBlock(blockBody)).status).toBe(401);
+
+  // The next request could block the running node if it reached the handler.
+  const limited = await putBlock(blockBody, {
+    ...signed(blockBody), 'X-Forwarded-For': '198.51.100.24', 'X-Real-IP': '198.51.100.24', Forwarded: 'for=198.51.100.24',
+  });
+  expect(limited.status).toBe(429);
+  expect(limited.headers.get('cache-control')).toBe('private, no-store');
+  const retryAfter = Number(limited.headers.get('retry-after'));
+  expect(retryAfter).toBeGreaterThan(0);
+  expect(retryAfter).toBeLessThanOrEqual(60);
+  expect(await limited.json()).toEqual({ success: false, error: 'Too Many Requests', message: expect.any(String) });
+  expect(await nodes.findByFlowId(insert.flow_id)).toEqual(before);
+});
+
 it('mounts the signed result-save block write, rejects bad requests, and returns its top-level outcomes', async () => {
   await start('prod', publicKeyB64);
   expect((await post('/runs', insert, signed(insert))).status).toBe(201);
@@ -390,7 +424,8 @@ it('keeps legacy approval callbacks in a waiting run compatible on the real shar
   const runs = new FlowRunRepository(state.db!);
   expect(await runs.insert({ flowId: insert.flow_id, workflowId: insert.workflow_id, status: 'waiting', startedAt: 1 })).toBe(true);
   const app = express(); app.use(express.json());
-  app.use('/api/internal/node-executions', createRequiredInternalEngineSignature(publicKeyB64), createInternalNodeExecutionsRouter(new NodeExecutionRepository(state.db!)));
+  app.use('/api/internal/node-executions', rateLimit({ windowMs: 60_000, limit: 20 }),
+    createRequiredInternalEngineSignature(publicKeyB64), createInternalNodeExecutionsRouter(new NodeExecutionRepository(state.db!)));
   const server = await new Promise<Server>(resolve => { const listener = app.listen(0, '127.0.0.1', () => resolve(listener)); });
   try {
     base = `http://127.0.0.1:${(server.address() as { port: number }).port}/api/internal`;
