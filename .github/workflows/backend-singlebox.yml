@@ -103,7 +103,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: backend-singlebox-artifacts
+          name: backend-singlebox-artifacts-attempt-${{ github.run_attempt }}
           path: |
             singlebox/.dependencies/logs/**
             singlebox/.dependencies/coverage/singlebox/**

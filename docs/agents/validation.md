@@ -135,9 +135,11 @@ by each module.
 
 The per-module results, JUnit and Python coverage reports are written to
 `singlebox/.dependencies/coverage/singlebox/reports/` and uploaded by the
-Backend workflow as `backend-singlebox-artifacts`. The BCS workflow uploads
-the reports from `apps/bcs/target/cov-e2e/` as `bcs-singlebox-artifacts`. Each
-workflow checks its own reports with `verify_singlebox_coverage_artifacts.py`.
+Backend workflow as `backend-singlebox-artifacts-attempt-N`. The BCS workflow
+uploads from `apps/bcs/target/cov-e2e/` as `bcs-singlebox-artifacts-attempt-N`.
+Job reruns create reports under a new attempt number, preserving earlier
+reports. Each workflow checks its own reports with
+`verify_singlebox_coverage_artifacts.py`.
 
 In the combined local run, Backend and BaaS coverage combines run concurrently
 with BCS aggregation. `python_backend_report` and `python_baas_report` are the actual

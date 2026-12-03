@@ -21,6 +21,9 @@ def test_pr_gate_calls_both_dispatchable_workflows():
         events = workflow.get("on", workflow.get(True))
         assert {"workflow_call", "workflow_dispatch"} <= events.keys()
         assert gate[lane]["needs"] == "changes"
+        upload = next(step for step in workflow["jobs"]["coverage"]["steps"]
+                      if step.get("uses") == "actions/upload-artifact@v4")
+        assert upload["with"]["name"] == f"{lane}-singlebox-artifacts-attempt-${{{{ github.run_attempt }}}}"
     assert gate["singlebox-coverage"]["name"] == "Singlebox coverage"
     assert set(gate["singlebox-coverage"]["needs"]) == {"changes", "backend", "bcs"}
 
