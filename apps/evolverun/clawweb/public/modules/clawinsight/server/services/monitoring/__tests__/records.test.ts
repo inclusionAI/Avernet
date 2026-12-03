@@ -16,9 +16,9 @@ async function diagnosis(id: string, extra: { decision?: string; category?: stri
     [id, extra.owner ?? 'owner', extra.time ?? 100, extra.decision ?? 'ALERT', 'category' in extra ? extra.category : '外部服务异常',
       extra.handler ?? 'NOT_COMPLETED', extra.decision === 'PASS' ? null : 'TC.MCP.DATA', JSON.stringify(extra.results ?? [])]);
 }
-async function task(id: string, eventId: string, owner = 'owner') {
+async function task(id: string, eventId: string, owner = 'owner', localEffect?: string) {
   await db.exec('INSERT INTO ce_tasks (task_id, user_id, bot_id, task_type, gmt_create, config_json) VALUES (?, ?, ?, ?, ?, ?)',
-    [id, owner, 'bot', 'session_recovery', 1, JSON.stringify({ request: { event_id: eventId, session_key: 'session', target: { bot_id: 'bot', entity_id: owner, env: 'prod' } }, status: 'completed', phase: 'verify' })]);
+    [id, owner, 'bot', 'session_recovery', 1, JSON.stringify({ request: { event_id: eventId, session_key: 'session', target: { bot_id: 'bot', entity_id: owner, env: 'prod' } }, status: 'completed', phase: 'verify', ...(localEffect ? { judgment: { effect: localEffect } } : {}) })]);
 }
 beforeEach(async () => {
   db = database(':memory:'); await initializeMonitoringSqlite(db);
@@ -96,4 +96,26 @@ it('uses existing target/owner indexes and narrows diagnosis detail by its uniqu
   await repo.detail([target], 'owner', 'diagnosis:event');
   expect(calls.mock.calls.at(-1)![0]).toContain('d.event_id = ?');
   expect((await repo.list([target], 'owner', query({ status: 'not_created' }))).total).toBe(1);
+});
+
+
+it('uses reported effects consistently for legacy inline judgments, orphan tasks, details and filtered counts', async () => {
+  await diagnosis('legacy-linked');
+  await task('SR-legacy-linked', 'legacy-linked', 'owner', 'recovered');
+  await task('SR-legacy-orphan', 'missing-diagnosis', 'owner', 'recovered');
+  await diagnosis('reported-failure', { results: [{ task_id: 'SR-reported-failure', result_version: 3, effect: 'not_recovered' }] });
+  await task('SR-reported-failure', 'reported-failure', 'owner', 'recovered');
+  await diagnosis('reported-success', { results: [{ task_id: 'SR-reported-success', result_version: 7, effect: 'recovered' }] });
+  await task('SR-reported-success', 'reported-success', 'owner', 'not_recovered');
+  const recovered = await repo.list([target], 'owner', query({ effect: 'recovered' }));
+  expect(recovered.total).toBe(1);
+  expect(recovered.items.map(item => item.taskId)).toEqual(['SR-reported-success']);
+  const unknown = await repo.list([target], 'owner', query({ effect: 'unknown' }));
+  expect(unknown.total).toBe(2);
+  expect(unknown.items.map(item => item.taskId).sort()).toEqual(['SR-legacy-linked', 'SR-legacy-orphan']);
+  const beyondPage = await repo.list([target], 'owner', query({ effect: 'unknown', page: '2', pageSize: '10' }));
+  expect(beyondPage).toMatchObject({ total: 2, items: [] });
+  for (const id of ['SR-legacy-linked', 'SR-legacy-orphan']) expect(await repo.detail([target], 'owner', 'task:' + id)).toMatchObject({ effect: 'unknown' });
+  expect(await repo.detail([target], 'owner', 'task:SR-reported-failure')).toMatchObject({ effect: 'not_recovered' });
+  expect(await repo.detail([target], 'owner', 'task:SR-reported-success')).toMatchObject({ effect: 'recovered' });
 });

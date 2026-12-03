@@ -71,7 +71,7 @@ export class MonitoringRecordsRepository implements MonitoringRecordsStore {
       SELECT ${concat(["'task:'", 't.task_id'])} AS recordId, t.task_id AS taskId, t.bot_id AS botId,
         t.targetOwner AS entityId, t.targetEnv AS env, ${task('$.request.session_key')} AS sessionKey,
         ${task('$.status')} AS status, ${task('$.phase')} AS phase,
-        COALESCE(${reportedEffect}, ${task('$.judgment.effect')}, 'unknown') AS effect,
+        COALESCE(${reportedEffect}, 'unknown') AS effect,
         ${task('$.completionReason')} AS completionReason, ${created} AS createdAtMs,
         COALESCE(d.diagnosed_at_ms, ${created}) AS timeMs,
         SUBSTR(COALESCE(d.business_diagnosis, ${task('$.request.diagnosis')}, ''), 1, 1200) AS overview, ${columns}
