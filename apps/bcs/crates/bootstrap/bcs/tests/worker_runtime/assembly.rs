@@ -26,7 +26,7 @@ use std::{
 #[derive(Default)]
 pub struct ConnectorPeers(pub Mutex<Vec<bcs_dist_connector::ConnectorEngine>>);
 #[async_trait]
-impl DistWorkerPeerPort for ConnectorPeers {
+impl DistPeerPort for ConnectorPeers {
     async fn handoff(&self, target: &MemberRecord, request: HandoffRequest) -> Result<HandoffOutcome, RuntimeError> {
         let engines: Vec<_> = self.0.lock().unwrap().clone();
         for candidate in engines {
@@ -36,14 +36,11 @@ impl DistWorkerPeerPort for ConnectorPeers {
         }
         Err(RuntimeError { code: "peer_offline".into() })
     }
-    async fn source_done(&self, _: &MemberRecord, _: Instance, _: ShardClaim, _: RequestId) -> Result<bool, RuntimeError> {
-        Err(RuntimeError { code: "peer_offline".into() })
-    }
 }
 #[derive(Default)]
 struct Peers(Mutex<BTreeMap<String, Weak<WorkerRuntime>>>);
 #[async_trait]
-impl DistWorkerPeerPort for Peers {
+impl DistPeerPort for Peers {
     async fn handoff(
         &self,
         target: &MemberRecord,
@@ -65,6 +62,9 @@ impl DistWorkerPeerPort for Peers {
         )
         .await
     }
+}
+#[async_trait]
+impl DistWorkerPeerPort for Peers {
     async fn source_done(
         &self,
         target: &MemberRecord,

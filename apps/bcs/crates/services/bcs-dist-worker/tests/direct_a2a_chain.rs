@@ -390,7 +390,7 @@ async fn a_confirmed_abort_keeps_the_context_and_an_unconfirmed_abort_rotates_it
 /// The test's only Connector has no peer to hand partitions to.
 struct NoConnectorPeers;
 #[async_trait]
-impl bcs_service_api::port::dist_runtime::DistWorkerPeerPort for NoConnectorPeers {
+impl bcs_service_api::port::dist_runtime::DistPeerPort for NoConnectorPeers {
     async fn handoff(
         &self,
         _: &bcs_service_api::port::repo::distributed::ownership::MemberRecord,
@@ -399,15 +399,6 @@ impl bcs_service_api::port::dist_runtime::DistWorkerPeerPort for NoConnectorPeer
         bcs_service_api::port::repo::distributed::ownership::HandoffOutcome,
         bcs_service_api::types::dist_runtime::RuntimeError,
     > {
-        Err(bcs_service_api::types::dist_runtime::RuntimeError { code: "peer_offline".into() })
-    }
-    async fn source_done(
-        &self,
-        _: &bcs_service_api::port::repo::distributed::ownership::MemberRecord,
-        _: Instance,
-        _: bcs_service_api::port::repo::distributed::ownership::ShardClaim,
-        _: RequestId,
-    ) -> Result<bool, bcs_service_api::types::dist_runtime::RuntimeError> {
         Err(bcs_service_api::types::dist_runtime::RuntimeError { code: "peer_offline".into() })
     }
 }

@@ -1565,6 +1565,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "bcs-dist-connector-http"
+version = "0.1.4-beta.3"
+dependencies = [
+ "async-trait",
+ "axum",
+ "bcs-dist-model",
+ "bcs-dist-peer-client",
+ "bcs-service-api",
+ "reqwest 0.12.28",
+ "tokio",
+]
+
+[[package]]
 name = "bcs-dist-connector-store"
 version = "0.1.4-beta.3"
 dependencies = [
@@ -1666,6 +1679,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "bcs-dist-peer-client"
+version = "0.1.4-beta.3"
+dependencies = [
+ "async-trait",
+ "bcs-dist-model",
+ "bcs-service-api",
+ "reqwest 0.12.28",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "bcs-dist-projection"
 version = "0.1.4-beta.3"
 dependencies = [
@@ -1748,25 +1773,13 @@ dependencies = [
 ]
 
 [[package]]
-name = "bcs-dist-worker-client"
-version = "0.1.4-beta.3"
-dependencies = [
- "async-trait",
- "bcs-dist-model",
- "bcs-service-api",
- "reqwest 0.12.28",
- "serde",
- "serde_json",
-]
-
-[[package]]
 name = "bcs-dist-worker-http"
 version = "0.1.4-beta.3"
 dependencies = [
  "async-trait",
  "axum",
  "bcs-dist-model",
- "bcs-dist-worker-client",
+ "bcs-dist-peer-client",
  "bcs-service-api",
  "reqwest 0.12.28",
  "serde",

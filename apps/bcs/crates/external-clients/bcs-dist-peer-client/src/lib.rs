@@ -1,17 +1,25 @@
-//! Instance-bound Worker (or Connector) control client. Composition supplies
-//! the headers used to bind this exact registration lifetime at a trusted
-//! receiver.
+//! Instance-bound peer control client, shared by Workers and Connectors.
+//! Composition supplies the headers used to bind this exact registration
+//! lifetime at a trusted receiver. [`HttpPeer`] offers a shard or partition
+//! to a peer of the given role; [`HttpWorkerPeer`] adds the Worker's
+//! `source_done` step.
 use async_trait::async_trait;
 use bcs_dist_model::{Instance, RequestId};
 use bcs_service_api::{
-    port::{dist_runtime::DistWorkerPeerPort, repo::distributed::ownership::*},
+    port::{
+        dist_runtime::{DistPeerPort, DistWorkerPeerPort},
+        repo::distributed::ownership::*,
+    },
     types::dist_runtime::RuntimeError,
 };
 use reqwest::{Client, Url, header::HeaderMap};
 use serde::{Serialize, de::DeserializeOwned};
 use std::time::Duration;
 
-pub struct HttpWorkerPeer {
+const WORKER_ROUTES: &str = "/internal/bcn/worker";
+const CONNECTOR_ROUTES: &str = "/internal/bcn/connector";
+
+pub struct HttpPeer {
     instance: Instance,
     client: Client,
     headers: HeaderMap,
@@ -28,26 +36,24 @@ struct DoneRequest {
 fn error(code: &str) -> RuntimeError {
     RuntimeError { code: code.into() }
 }
-impl HttpWorkerPeer {
-    pub fn new(
+impl HttpPeer {
+    /// A client of the Worker peer routes (`worker_router`). Use
+    /// [`HttpWorkerPeer`] when the Worker's `source_done` step is needed.
+    pub fn worker(
         instance: Instance,
         headers: HeaderMap,
         timeout: Duration,
     ) -> Result<Self, RuntimeError> {
-        Self::with_routes(instance, headers, timeout, "/internal/bcn/worker")
+        Self::with_routes(instance, headers, timeout, WORKER_ROUTES)
     }
-    // TODO(connector-peer-refactor): the Connector should not borrow the
-    // Worker's client. Move this peer client to a crate shared by the Worker
-    // and the Connector, under a role-neutral name (not `HttpWorkerPeer`).
     /// A client of the Connector peer route (`connector_router`): a draining
-    /// Connector offers its partitions with `handoff`. `source_done` is not
-    /// served there.
+    /// Connector offers its partitions with `handoff`.
     pub fn connector(
         instance: Instance,
         headers: HeaderMap,
         timeout: Duration,
     ) -> Result<Self, RuntimeError> {
-        Self::with_routes(instance, headers, timeout, "/internal/bcn/connector")
+        Self::with_routes(instance, headers, timeout, CONNECTOR_ROUTES)
     }
     fn with_routes(
         instance: Instance,
@@ -56,14 +62,14 @@ impl HttpWorkerPeer {
         routes: &'static str,
     ) -> Result<Self, RuntimeError> {
         if headers.is_empty() || timeout.is_zero() {
-            return Err(error("worker_peer_configuration"));
+            return Err(error("peer_configuration"));
         }
         let client = Client::builder()
             .no_proxy()
             .timeout(timeout)
             .redirect(reqwest::redirect::Policy::none())
             .build()
-            .map_err(|_| error("worker_peer_configuration"))?;
+            .map_err(|_| error("peer_configuration"))?;
         Ok(Self {
             instance,
             client,
@@ -78,7 +84,7 @@ impl HttpWorkerPeer {
         body: &T,
     ) -> Result<R, RuntimeError> {
         let address =
-            Url::parse(&target.control_address).map_err(|_| error("worker_peer_address"))?;
+            Url::parse(&target.control_address).map_err(|_| error("peer_address"))?;
         if !matches!(address.scheme(), "http" | "https")
             || address.host_str().is_none()
             || !address.username().is_empty()
@@ -86,11 +92,11 @@ impl HttpWorkerPeer {
             || address.fragment().is_some()
             || address.query().is_some()
         {
-            return Err(error("worker_peer_address"));
+            return Err(error("peer_address"));
         }
         let url = address
             .join(path)
-            .map_err(|_| error("worker_peer_address"))?;
+            .map_err(|_| error("peer_address"))?;
         let mut response = self
             .client
             .post(url)
@@ -98,33 +104,33 @@ impl HttpWorkerPeer {
             .json(body)
             .send()
             .await
-            .map_err(|_| error("worker_peer_outcome_unknown"))?;
+            .map_err(|_| error("peer_outcome_unknown"))?;
         if !response.status().is_success() {
-            return Err(error("worker_peer_outcome_unknown"));
+            return Err(error("peer_outcome_unknown"));
         }
         let mut bytes = Vec::new();
         while let Some(part) = response
             .chunk()
             .await
-            .map_err(|_| error("worker_peer_outcome_unknown"))?
+            .map_err(|_| error("peer_outcome_unknown"))?
         {
             if bytes.len().saturating_add(part.len()) > 16_384 {
-                return Err(error("worker_peer_outcome_unknown"));
+                return Err(error("peer_outcome_unknown"));
             }
             bytes.extend_from_slice(&part);
         }
-        serde_json::from_slice(&bytes).map_err(|_| error("worker_peer_outcome_unknown"))
+        serde_json::from_slice(&bytes).map_err(|_| error("peer_outcome_unknown"))
     }
 }
 #[async_trait]
-impl DistWorkerPeerPort for HttpWorkerPeer {
+impl DistPeerPort for HttpPeer {
     async fn handoff(
         &self,
         target: &MemberRecord,
         request: HandoffRequest,
     ) -> Result<HandoffOutcome, RuntimeError> {
         if request.from.owner.instance != self.instance || request.target != target.instance {
-            return Err(error("worker_peer_identity"));
+            return Err(error("peer_identity"));
         }
         let response = self
             .send(target, &format!("{}/handoff", self.routes), &request)
@@ -134,10 +140,37 @@ impl DistWorkerPeerPort for HttpWorkerPeer {
                 || record.claim.shard != request.from.shard
                 || Some(record.claim.owner.epoch.0) != request.from.owner.epoch.0.checked_add(1))
         {
-            return Err(error("worker_peer_outcome_unknown"));
+            return Err(error("peer_outcome_unknown"));
         }
         Ok(response)
     }
+}
+
+/// The Worker's peer client: [`HttpPeer::worker`] plus `source_done`.
+pub struct HttpWorkerPeer {
+    peer: HttpPeer,
+}
+impl HttpWorkerPeer {
+    pub fn new(
+        instance: Instance,
+        headers: HeaderMap,
+        timeout: Duration,
+    ) -> Result<Self, RuntimeError> {
+        HttpPeer::worker(instance, headers, timeout).map(|peer| Self { peer })
+    }
+}
+#[async_trait]
+impl DistPeerPort for HttpWorkerPeer {
+    async fn handoff(
+        &self,
+        target: &MemberRecord,
+        request: HandoffRequest,
+    ) -> Result<HandoffOutcome, RuntimeError> {
+        self.peer.handoff(target, request).await
+    }
+}
+#[async_trait]
+impl DistWorkerPeerPort for HttpWorkerPeer {
     async fn source_done(
         &self,
         target: &MemberRecord,
@@ -145,18 +178,19 @@ impl DistWorkerPeerPort for HttpWorkerPeer {
         claim: ShardClaim,
         id: RequestId,
     ) -> Result<bool, RuntimeError> {
-        if source != self.instance || claim.owner.instance != target.instance {
-            return Err(error("worker_peer_identity"));
+        if source != self.peer.instance || claim.owner.instance != target.instance {
+            return Err(error("peer_identity"));
         }
-        self.send(
-            target,
-            &format!("{}/source-done", self.routes),
-            &DoneRequest {
-                source,
-                target: claim,
-                request_id: id,
-            },
-        )
-        .await
+        self.peer
+            .send(
+                target,
+                &format!("{}/source-done", self.peer.routes),
+                &DoneRequest {
+                    source,
+                    target: claim,
+                    request_id: id,
+                },
+            )
+            .await
     }
 }

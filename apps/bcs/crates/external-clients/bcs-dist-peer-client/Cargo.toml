@@ -1,5 +1,5 @@
 [package]
-name = "bcs-dist-worker-client"
+name = "bcs-dist-peer-client"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

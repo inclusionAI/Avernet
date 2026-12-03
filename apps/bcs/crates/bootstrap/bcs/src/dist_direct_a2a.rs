@@ -35,7 +35,7 @@ use bcs_service_api::{
     BotRegistryCoreService,
     application::dist_gateway::GatewayError,
     port::dist_agent::DistSessionAuthorizerPort,
-    port::dist_runtime::DistWorkerPeerPort,
+    port::dist_runtime::{DistPeerPort, DistWorkerPeerPort},
     port::repo::distributed::{budget::ScanBudgetPort, ownership::ShardLeasePort, session::Checkpoint},
     types::dist_runtime::RuntimeError,
 };
@@ -165,7 +165,7 @@ impl DirectA2aStores {
         config: ConnectorConfig,
         queue: Arc<StoreDispatchQueue>,
         partitions: Arc<dyn ShardLeasePort>,
-        peers: Arc<dyn DistWorkerPeerPort>,
+        peers: Arc<dyn DistPeerPort>,
         registry: Arc<dyn BotRegistryCoreService>,
         guard: OutboundUrlGuard,
         grpc: Option<GrpcMeshConfig>,
