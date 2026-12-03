@@ -100,7 +100,7 @@ def fixture(monkeypatch):
         return WsConnectionInfo(
             ws_url=BASE_URL.replace("https:", "wss:") + path,
             target="provider-A:20003",
-            token="fake-proxy-token",
+            token="test-token",
             expires_at=datetime.now(UTC),
         )
 
@@ -288,7 +288,7 @@ def test_new_session_is_created_only_on_pinned_endpoint(fixture):
     assert response.json()["data"]["session_id"] == "agent:main:created"
     fx.session_client.assert_called_once_with(
         base_url=BASE_URL,
-        headers={"x-proxypass-token": "fake-proxy-token"},
+        headers={"x-proxypass-token": "test-token"},
         timeout=fx.service._config.request_timeout,
         follow_redirects=False,
     )
@@ -700,8 +700,8 @@ def test_personal_bot_can_use_only_online(fixture, stage, expected):
     "url, token",
     [
         ("ws://localhost:20003" + WS_PATH, ""),
-        (WS_URL.replace("wss:", "ws:"), "fake-proxy-token"),
-        (WS_URL.replace("provider-A", "provider-B"), "fake-proxy-token"),
+        (WS_URL.replace("wss:", "ws:"), "test-token"),
+        (WS_URL.replace("provider-A", "provider-B"), "test-token"),
         (WS_URL, ""),
     ],
 )

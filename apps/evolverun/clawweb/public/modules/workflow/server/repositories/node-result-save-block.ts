@@ -66,14 +66,14 @@ export function selectKnownResultSaveGeneration<Row extends Pick<ResultSaveNodeR
     const id = resultSaveInteger(row.id);
     const context = readDispatchContext(row.system_context_json);
     const epoch = readDispatchEpoch(context);
-    const token = context?.resultSaveDispatchToken;
+    const dispatchId = context?.resultSaveDispatchToken;
     if (row.workflow_id !== workflowId || !Number.isSafeInteger(id) || id <= lastId
       || epoch === undefined || epoch <= lastEpoch || epoch > retryEpoch
-      || typeof token !== 'string' || !token.trim() || olderTokens.has(token)) return;
+      || typeof dispatchId !== 'string' || !dispatchId.trim() || olderTokens.has(dispatchId)) return;
     lastId = id;
     lastEpoch = epoch;
     if (epoch === retryEpoch) current = row;
-    else { previous = row; olderTokens.add(token); }
+    else { previous = row; olderTokens.add(dispatchId); }
   }
   return { current, previous, olderTokens };
 }

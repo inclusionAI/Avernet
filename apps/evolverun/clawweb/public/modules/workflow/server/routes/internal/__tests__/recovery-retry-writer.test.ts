@@ -166,7 +166,8 @@ it('uses only the exact current generation for block, atomic failure and their r
       }
     }
     expect(await query()).toEqual(before);
-    const current = { retry_epoch: 1, dispatch_token: dispatchToken };
+    const { retry_epoch, dispatch_token } = dispatch(1, dispatchToken);
+    const current = { retry_epoch, dispatch_token };
     expect(await put('result-save-blocked', current)).toEqual({ outcome: 'applied' });
     expect(await put('result-save-blocked', current)).toEqual({ outcome: 'already_applied' });
     expect(await put('result-save-failed', current)).toEqual({ outcome: 'applied' });
@@ -245,9 +246,9 @@ it('admits a reset with marked higher attempts and ignores an unrelated case-var
       })).status).toBe(200);
     };
     for (const attempt of [1, 2]) {
-      const token = randomUUID();
-      await reserve(attempt, 0, token);
-      await finish(attempt, 0, token);
+      const dispatchId = randomUUID();
+      await reserve(attempt, 0, dispatchId);
+      await finish(attempt, 0, dispatchId);
     }
     await db.exec(`INSERT INTO node_executions (flow_id, workflow_id, node_id, attempt, status, started_at)
       VALUES ('flow', 'wf', 'Target', 2, 'failed', 1)`);
@@ -257,9 +258,9 @@ it('admits a reset with marked higher attempts and ignores an unrelated case-var
 
     expect((await request('PUT', admissionPath, admission(1))).status).toBe(200);
     for (const attempt of [1, 2]) {
-      const token = randomUUID();
-      await reserve(attempt, 1, token);
-      await finish(attempt, 1, token);
+      const dispatchId = randomUUID();
+      await reserve(attempt, 1, dispatchId);
+      await finish(attempt, 1, dispatchId);
     }
     expect(await rows()).toEqual([...before,
       expect.objectContaining({ node_id: 'target', attempt: 1, status: 'failed' }),
@@ -286,10 +287,10 @@ it.each([
   ['unique attempt key', 'CREATE UNIQUE INDEX legacy_tuple ON node_executions (attempt, node_id, flow_id)'],
 ])('does not reopen the failed generation with %s', async (_label, mutate) => {
   await fixture(async ({ db, request }) => {
-    const token = randomUUID();
-    const started = await request('PUT', `${tuple}/result-save-dispatch`, dispatch(0, token));
+    const dispatchId = randomUUID();
+    const started = await request('PUT', `${tuple}/result-save-dispatch`, dispatch(0, dispatchId));
     expect((await started.json()).data.outcome).toBe('applied');
-    expect((await request('PUT', `${tuple}/completion`, { status: 'failed', completed_at: 14, system_context_json: proof(0, token) })).status).toBe(200);
+    expect((await request('PUT', `${tuple}/completion`, { status: 'failed', completed_at: 14, system_context_json: proof(0, dispatchId) })).status).toBe(200);
     expect((await request('PUT', '/runs/flow/completion', { status: 'failed', completed_at: 14, retry_epoch: 0 })).status).toBe(200);
     await db.exec(mutate);
     const snapshot = async () => ({

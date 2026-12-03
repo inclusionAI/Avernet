@@ -121,7 +121,7 @@ describe("operator recovery routes", () => {
   }
 
   it("reports both actions and only the latest eligible failed nodes without dispatching or writing an audit event", async () => {
-    insertRun({ credentialsJson: '{"TOKEN":"private-source-data"}' });
+    insertRun({ credentialsJson: JSON.stringify({ TOKEN: 'test-token' }) });
     insertNode({ nodeId: "stale", attempt: 9 });
     insertNode({ nodeId: "stale", status: "succeeded", attempt: 1 });
     insertNode({ nodeId: "retry-a", time: 12 });

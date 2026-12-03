@@ -36,12 +36,12 @@ function failedTarget(row: RunControl): RecoveryTarget | null {
 function hasExecutorCompletion(json: string | null, epoch: number, receiptId: string): boolean {
   const context = readDispatchContext(json);
   if (context?.resultSaveDispatchPrepared !== true || readDispatchEpoch(context) !== epoch) return false;
-  const token = context.resultSaveDispatchToken;
-  if (typeof token !== 'string' || !token.trim()) return false;
+  const dispatchId = context.resultSaveDispatchToken;
+  if (typeof dispatchId !== 'string' || !dispatchId.trim()) return false;
   const reservation = context[FENCED_DISPATCH_ADMISSION] as { eventId?: unknown; dispatchToken?: unknown } | undefined;
   const completion = context.resultSaveExecutorCompletion as { retryEpoch?: unknown; dispatchToken?: unknown } | undefined;
-  return reservation?.eventId === receiptId && reservation.dispatchToken === token
-    && completion?.retryEpoch === epoch && completion.dispatchToken === token;
+  return reservation?.eventId === receiptId && reservation.dispatchToken === dispatchId
+    && completion?.retryEpoch === epoch && completion.dispatchToken === dispatchId;
 }
 
 export class RunRecoveryBatchSource {
