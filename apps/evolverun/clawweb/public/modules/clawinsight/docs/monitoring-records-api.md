@@ -1,0 +1,31 @@
+# TC diagnosis and recovery records
+
+The authenticated TC surface adds `GET /monitoring/records` and
+`GET /monitoring/records/:recordId` under the existing monitoring prefix.
+Both require `spaceId` and current space membership. The existing owner-only
+task-list visibility policy is retained; space membership alone grants no access
+to another Owner's records. Existing ClawWeb endpoints are unchanged.
+
+The list accepts `botId`, `env`, `status`, `conclusion`, `effect`, `start`, `end`,
+`page` and `pageSize` (10/20/50). No keyword search is provided. Dates use epoch
+milliseconds with inclusive start and exclusive end, applied to diagnosis time
+or task creation time when a task has no matching diagnosis. Status additionally
+supports `not_created` and `not_needed`. Filters execute before SQL pagination.
+Conclusions are facets of the visible Bot/date scope, independent of selected
+status, effect and conclusion.
+
+Each diagnosis without a matching recovery task remains a record. A matching
+task replaces that diagnosis-only row; multiple tasks for one diagnosis remain
+separate real tasks. Standalone/historical recovery tasks remain visible.
+Normal requires an explicit PASS, completed task and no fault label. Missing
+classification is never normal, and UNRESOLVED remains unclassified diagnosis
+(`未判定`). A normal diagnosis without a task is `not_needed`; another diagnosis
+without a task is `not_created`. Neither fabricates a Task ID or recovery effect.
+
+Recovery effect uses the highest reported result version for the exact task
+from the existing diagnosis result history; it may lag the task detail until
+report delivery succeeds. No result means unknown for an existing task, and
+null for a diagnosis-only record. The query never reads all task artifacts.
+No DDL, data backfill, reporting, notification or recovery execution changes
+are introduced. SQL narrows both source tables to current visible targets and
+Owner before association and JSON result expansion.
