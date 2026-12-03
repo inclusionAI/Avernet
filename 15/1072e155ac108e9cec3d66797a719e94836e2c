@@ -1,0 +1,27 @@
+engine/adapter/src/engine/community/openclaw/client/README.md
+  s_3b198be521bb7f::t_aed598840af439 53-60
+engine/adapter/src/engine/community/openclaw/client/chat_stream.py
+  s_3b198be521bb7f::t_aed598840af439 16,81,318-320,322-326,340-344,370-371,453-457
+engine/adapter/src/engine/community/openclaw/client/tests/test_delivery_progress.py
+  s_3b198be521bb7f::t_5dded98a95488e 1-155
+engine/adapter/src/engine/community/openclaw/client/child_runs.py
+  s_3b198be521bb7f::t_aed598840af439 35-37
+engine/adapter/src/engine/community/openclaw/client/chat_serialization.py
+  s_3b198be521bb7f::t_aed598840af439 16,155,157-160,219-220,223
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "151072e155ac108e9cec3d66797a719e94836e2c",
+  "prompts": {},
+  "sessions": {
+    "s_3b198be521bb7f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a166c7-61d8-7221-aa2e-e6efde122735",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "evilcoda <yipu.hj@antgroup.com>"
+    }
+  }
+}
