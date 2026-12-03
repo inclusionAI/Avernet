@@ -223,6 +223,15 @@ describe('botEditorController', () => {
       expect.objectContaining({ method: 'POST', body: JSON.stringify({ stage: 'prestable' }) }),
     );
   });
+  test('resets a failed publication to draft with the contracted entity_id query', async () => {
+    const fetch = jest.spyOn(globalThis, 'fetch').mockImplementation(ok);
+    await botEditorController.resetToDraftLifecycle('bot-1', 3, 'entity-9');
+    // 契约（frontend-interaction.md §3）：query 显式 entity_id（不传退役别名 owner_id），body 仅 version。
+    expect(fetch).toHaveBeenCalledWith(
+      '/openapi/v1/bots/bot-1/lifecycle/reset-to-draft?entity_id=entity-9',
+      expect.objectContaining({ method: 'POST', body: JSON.stringify({ version: 3 }) }),
+    );
+  });
   test('uploads Skill ZIP as a raw body', async () => {
     const fetch = jest.spyOn(globalThis, 'fetch').mockImplementation(ok);
     const body = new Uint8Array([1, 2, 3]).buffer;

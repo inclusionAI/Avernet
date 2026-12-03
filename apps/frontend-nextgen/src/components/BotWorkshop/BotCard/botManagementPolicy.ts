@@ -1,13 +1,11 @@
 import type { BotDomain } from '@/services/botWorkshop';
 
-const publicationActions = ['publish_staging', 'publish_online', 'cancel_staging', 'offline', 'retry', 'upgrade'];
-
 export function publicationManagementAvailability(bot: BotDomain) {
-  const declared = publicationActions.some((action) => bot.actions.includes(action) || Boolean(bot.disabledActions[action]));
   if (bot.lifecycle === 'deploying') {
     return { visible: true, enabled: false, disabledReason: 'Bot 部署中，暂不能推进发布阶段' };
   }
-  if (bot.lifecycle === 'failed' && !declared) return { visible: false, enabled: false };
+  // 失败行不隐藏菜单：失败详情 Drawer 与退回草稿入口依赖该菜单，
+  // 即使库存未声明任何发布动作（add-servicebot-failed-reset-draft）。
   return { visible: true, enabled: true };
 }
 
