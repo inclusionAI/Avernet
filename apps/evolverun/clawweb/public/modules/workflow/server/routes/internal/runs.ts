@@ -836,6 +836,14 @@ export function createInternalRunsRouter(
     const offset = parseInt(req.query.offset as string, 10) || 0;
     apiLog("READ", "/runs", { status, workflowId, limit, offset });
 
+    // Retire global running discovery used by legacy timeout pollers. By-ID
+    // reads and other list queries remain available; this is not an ownership gate.
+    if (typeof status === "string" && status.trim().toLowerCase() === "running") {
+      apiLog("READ", "/runs", { status: 200, shortcut: "legacy-running-list-disabled", count: 0 });
+      res.json({ success: true, data: [], total: 0, limit, offset });
+      return;
+    }
+
     // When flow control is disabled, short-circuit flow-control-related queries:
     // - status=blocked: "blocked" is a pure flow-control status (set when flow is
     //   queued/blocked by the dispatcher), so it cannot exist when flow control is off.
