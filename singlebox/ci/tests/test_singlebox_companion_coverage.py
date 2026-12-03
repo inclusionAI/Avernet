@@ -173,6 +173,8 @@ def test_run_only_wrappers_use_prebuilt_bins_without_touching_shared_evidence(tm
             'import os, sys\nfrom pathlib import Path\n'
             'with Path(os.environ["EVENTS"]).open("a") as f: f.write(Path(__file__).name+"\\n")\n'
             'assert "%m-%p.profraw" in os.environ["LLVM_PROFILE_FILE"]\n'
+            'if Path(__file__).name == "custom_binding_story.py":\n'
+            '    assert "BCS_E2E_APP_IDENTITY" not in os.environ\n'
             'if "--grpc-peer-binary" in sys.argv:\n'
             '    path = Path(sys.argv[sys.argv.index("--diagnostics-dir") + 1])\n'
             '    path.mkdir(parents=True, exist_ok=True)\n'
@@ -189,7 +191,7 @@ def test_run_only_wrappers_use_prebuilt_bins_without_touching_shared_evidence(tm
     uname.chmod(0o755)
     diagnostics = tmp_path / 'reports/grpc-binding'
     env = {**os.environ, 'EVENTS': str(events), 'PATH': str(tools) + ':' + os.environ['PATH'],
-           'BCS_E2E_DIAGNOSTICS_DIR': str(diagnostics)}
+           'BCS_E2E_DIAGNOSTICS_DIR': str(diagnostics), 'BCS_E2E_APP_IDENTITY': '1'}
     result = subprocess.run(['bash', str(scripts / f'{name}_e2e_coverage.sh'), '--run-only'],
                             env=env, capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
