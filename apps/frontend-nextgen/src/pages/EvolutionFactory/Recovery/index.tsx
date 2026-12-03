@@ -1,4 +1,3 @@
-import { DiagnosisDetail } from './DiagnosisDetail';
 import { history, useLocation } from '@umijs/max';
 import { ErrorBox } from '../shared';
 import { RecoveryDetail } from './RecoveryDetail';
@@ -37,7 +36,12 @@ export default function RecoveryWorkspace({
       ) : !ready || error || !spaceId ? (
         <ErrorBox message={error || '请先选择可访问的空间'} />
       ) : recordId ? (
-        <DiagnosisDetail key={recordId} recordId={recordId} spaceId={String(spaceId)} onBack={() => setParams({ recoveryRecordId: undefined })} />
+        <RecoveryDetail
+          key={recordId}
+          recordId={recordId}
+          spaceId={String(spaceId)}
+          onBack={() => setParams({ recoveryRecordId: undefined })}
+        />
       ) : taskId ? (
         <RecoveryDetail key={taskId} taskId={taskId} onBack={() => setParams({ recoveryTaskId: undefined })} />
       ) : (
