@@ -1,6 +1,7 @@
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
-import { recoveryListStatus, recoveryStatus, recoveryTime } from '@/domain/recovery/presentation';
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
+import { isOwnerHandoff, recoveryListStatus, recoveryStatus, recoveryTime } from '@/domain/recovery/presentation';
 import type { RecoveryRecordDetail } from '@/domain/recovery/records';
 import { userContinuationEvent } from '@/domain/recovery/report';
 import type { RecoveryTask } from '@/domain/recovery/types';
@@ -11,12 +12,29 @@ import { ErrorBox, Section } from '../shared';
 import { OriginalSessionLink } from './RecoveryBot';
 import { RecoveryDiagnosis, RecoveryOutcome } from './RecoveryDetailSections';
 import { RecoveryHistory, RecoveryPlans } from './RecoveryHistory';
-import { RecoveryOwnerAction, RecoveryPlanView, StopRecovery } from './RecoveryPlan';
+import { RecoveryOwnerAction, RecoveryPlanView } from './RecoveryPlan';
 
 type RecoveryDetailProps = { onBack(): void } & (
   | { taskId: string; recordId?: never; spaceId?: never }
   | { taskId?: never; recordId: string; spaceId: string }
 );
+
+function StopRecovery({ busy, onConfirm, error }: { busy: boolean; onConfirm(): Promise<void>; error: string }) {
+  return (
+    <ConfirmDialog
+      title="停止本次自愈？"
+      description={error || '后续自愈处理将取消，已经完成的操作不会撤销。'}
+      disabled={busy}
+      confirmText="停止自愈"
+      confirmVariant="destructive"
+      onConfirm={onConfirm}
+    >
+      <Button type="button" variant="outline" size="sm">
+        停止自愈
+      </Button>
+    </ConfirmDialog>
+  );
+}
 
 export function RecoveryDetail({ taskId, recordId, spaceId, onBack }: RecoveryDetailProps) {
   const [task, setTask] = useState<RecoveryTask>();
@@ -112,6 +130,16 @@ export function RecoveryDetail({ taskId, recordId, spaceId, onBack }: RecoveryDe
   );
   const yielded = task ? userContinuationEvent(task) : undefined;
 
+  const handoff = task && !task.simulation && isOwnerHandoff(task);
+  const ownerAction = task && (
+    <RecoveryOwnerAction
+      key={task.ownerRequest?.requestId}
+      task={task}
+      busy={busy}
+      onConfirm={(requestId, feedback) => mutate(() => recoveryService.confirmOwner(task.taskId, requestId, feedback))}
+    />
+  );
+
   return (
     <div className="tc-recovery-detail mx-auto w-full max-w-[1040px] min-w-0" aria-label="诊断与自愈详情">
       <Button
@@ -205,14 +233,7 @@ export function RecoveryDetail({ taskId, recordId, spaceId, onBack }: RecoveryDe
             <>
               <RecoveryHistory task={task}>
                 <RecoveryDiagnosis task={task} />
-                <RecoveryOwnerAction
-                  key={task.ownerRequest?.requestId}
-                  task={task}
-                  busy={busy}
-                  onConfirm={(requestId, feedback) =>
-                    mutate(() => recoveryService.confirmOwner(task.taskId, requestId, feedback))
-                  }
-                />
+                {!handoff && ownerAction}
               </RecoveryHistory>
               <RecoveryPlans
                 task={task}
@@ -236,6 +257,7 @@ export function RecoveryDetail({ taskId, recordId, spaceId, onBack }: RecoveryDe
                   />
                 )}
               />
+              {handoff && ownerAction}
               <RecoveryOutcome task={task} />
             </>
           ) : (
