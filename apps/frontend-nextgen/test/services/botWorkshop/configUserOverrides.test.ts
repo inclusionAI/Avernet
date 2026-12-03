@@ -25,3 +25,11 @@ describe('template user override persistence', () => {
     expect(saved.engine_properties.template_config.bot_template_config).toEqual(template.config.bot_template_config);
   });
 });
+
+  it('does not freeze values filled by the fixed application form on mount', () => {
+    const template: any = { key: 'applicationCoding', versionId: '9', templateType: 'applicationCoding', fields: [], config: {} };
+    const inherited = { is_hosted_24x7: 1, trigger_frequency: 'daily', concurrency_limit: 5 };
+    const build = (edit: Record<string, unknown>) => agentCodingTemplateService.toCreateFields(template, { ...inherited, ...edit });
+    expect(build({}).engine_properties.template_config.user_modified.fields).toEqual([]);
+    expect(build({ is_hosted_24x7: 0 }).engine_properties.template_config.user_modified.fields).toEqual(['is_hosted_24x7']);
+  });

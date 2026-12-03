@@ -44,6 +44,7 @@ from agentclaw.community.core.bot_management.bot_quota import (
     BotQuotaUnavailableError,
 )
 from agentclaw.community.core.bot_management.services.template_service import TemplateService
+from agentclaw.community.core.bot_management.snapshot_guard import detail_snapshot_fields
 from agentclaw.community.core.bot_management.services.aicoding.workspace_hosting_service import WorkspaceHostingService
 from agentclaw.community.core.bot_management.codefuse_write import (
     CodefuseWriteResult,
@@ -2613,7 +2614,7 @@ class BotService(BotServiceProtocol):
             mark("bot.template")
             template = self._template_service.get_template(bot_id)
             if template:
-                bot["template_config"] = template.get("ext")
+                bot.update(detail_snapshot_fields(template.get("ext")))
         except Exception as e:
             logger.warning(f"[bot_service.get_bot] Failed to get template for bot {bot_id}: {e}", exc_info=True)
 

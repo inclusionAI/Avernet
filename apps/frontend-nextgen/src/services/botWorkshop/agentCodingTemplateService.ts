@@ -1,3 +1,4 @@
+import { applicationFormDefaults } from './applicationFormDefaults';
 import { recordUserConfigChanges } from './configUserOverrides';
 import {
   listAgentCodingTemplates,
@@ -440,6 +441,7 @@ export const agentCodingTemplateService = {
       engine_properties: {
         template_type: template.templateType,
         template_config: recordUserConfigChanges(template.config, templateConfig, {
+          ...(template.templateType === 'applicationCoding' ? applicationFormDefaults : {}),
           ...template.config,
           ...sanitizeTemplateValues(template.fields, agentCodingTemplateService.getInitialValues(template)),
         }),
