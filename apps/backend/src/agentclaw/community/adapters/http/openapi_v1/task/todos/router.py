@@ -39,6 +39,9 @@ from agentclaw.community.api.task.todo_artifact_query_service import (
 from agentclaw.community.api.task.todo_auto_import_service import (
     TodoAutoImportServiceProtocol,
 )
+from agentclaw.community.core.task.todos.auto_import_models import (
+    TodoAutoImportScheduleType,
+)
 from agentclaw.community.api.task.todo_product_creation_service import (
     TodoProductCreationServiceProtocol,
 )
@@ -433,12 +436,15 @@ async def create_dima_auto_import_rule(
         service.create_rule,
         space_id=body.space_id,
         actor_id=actor_id,
+        name=body.name,
         source_container_ids=tuple(body.source_container_ids),
         filter_text=body.filter_text,
         bot_id=body.bot_id,
         scheduler_bot_id=body.scheduler_bot_id,
         trigger_interval_seconds=body.trigger_interval_seconds,
+        schedule_type=TodoAutoImportScheduleType(body.schedule_type),
         cron_expression=body.cron_expression,
+        timeout_secs=body.timeout_secs,
     )
     response.status_code = 201
     return created(TodoAutoImportRuleResponse.from_record(rule), request)
@@ -503,6 +509,7 @@ async def update_dima_auto_import_rule(
         service.update_rule,
         rule_id=rule_id,
         actor_id=actor_id,
+        name=body.name,
         source_container_ids=(
             tuple(body.source_container_ids)
             if body.source_container_ids is not None
@@ -512,7 +519,13 @@ async def update_dima_auto_import_rule(
         bot_id=body.bot_id,
         scheduler_bot_id=body.scheduler_bot_id,
         trigger_interval_seconds=body.trigger_interval_seconds,
+        schedule_type=(
+            TodoAutoImportScheduleType(body.schedule_type)
+            if body.schedule_type is not None
+            else None
+        ),
         cron_expression=body.cron_expression,
+        timeout_secs=body.timeout_secs,
         status=body.status,
     )
     return envelope(TodoAutoImportRuleResponse.from_record(rule), request)

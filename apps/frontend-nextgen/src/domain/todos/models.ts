@@ -13,8 +13,10 @@ export type TodoSourceType = 'manual' | 'dima';
 export type TodoSourceWorkItemCategory = 'req' | 'task' | 'bug';
 export type TodoSourceMetadata = Record<string, string>;
 export type TodoAutoImportRuleStatus = 'enabled' | 'disabled';
+export type TodoAutoImportScheduleType = 'interval' | 'cron';
 export type TodoExecutorType = 'bot' | 'bot_team';
 export type BotTeamStatus = 'active' | 'archived';
+export type BotTeamGateFailureAction = 'human_intervention' | 'automated_replan';
 
 export interface TodoOwner {
   userId: string;
@@ -38,6 +40,7 @@ export interface BotTeamNode {
   botIds: string[];
   approvalRequired: boolean;
   completionGate: string;
+  gateFailureAction: BotTeamGateFailureAction;
 }
 
 export interface BotTeamRecord {
@@ -127,11 +130,15 @@ export interface TodoCreateSource {
 export interface TodoAutoImportRule {
   ruleId: string;
   spaceId: number;
+  name: string;
   sourceContainerIds: string[];
   filterText: string;
   botId: string;
   schedulerBotId?: string;
   triggerIntervalSeconds: number;
+  scheduleType: TodoAutoImportScheduleType;
+  cronExpression: string;
+  timeoutSecs: number;
   status: TodoAutoImportRuleStatus;
   cursorUpdatedAt?: string;
   createdAt: string;
@@ -140,19 +147,27 @@ export interface TodoAutoImportRule {
 
 export interface CreateTodoAutoImportRuleInput {
   spaceId: number;
+  name: string;
   sourceContainerIds: string[];
   filterText: string;
   botId: string;
   schedulerBotId: string;
   triggerIntervalSeconds: number;
+  scheduleType: TodoAutoImportScheduleType;
+  cronExpression: string;
+  timeoutSecs: number;
 }
 
 export interface UpdateTodoAutoImportRuleInput {
+  name?: string;
   sourceContainerIds?: string[];
   filterText?: string;
   botId?: string;
   schedulerBotId?: string;
   triggerIntervalSeconds?: number;
+  scheduleType?: TodoAutoImportScheduleType;
+  cronExpression?: string;
+  timeoutSecs?: number;
   status?: TodoAutoImportRuleStatus;
 }
 
@@ -399,7 +414,7 @@ export interface TodoBotOption {
   ownerId?: string;
 }
 
-export type TodoProductInteractionKind = 'human_message' | 'stop_request';
+export type TodoProductInteractionKind = 'human_message' | 'stop_request' | 'gate_failure';
 
 export type TodoProductInteractionDeliveryState =
   | 'sending'
@@ -438,6 +453,7 @@ export interface TodoProductInteraction {
 
 export type TodoProductInteractionTimelineEventType =
   | 'todo_started'
+  | 'automatic_adjustment'
   | 'stage_started'
   | 'progress'
   | 'artifact';

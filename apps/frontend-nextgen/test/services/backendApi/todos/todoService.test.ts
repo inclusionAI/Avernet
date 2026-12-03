@@ -235,12 +235,15 @@ describe('todoService Dima auto import rule normalization', () => {
   const ruleDto = {
     rule_id: 'rule-1',
     space_id: 10,
+    name: '自动导入',
     source_container_ids: ['W1', 'P1'],
     filter_text: '只导入需要研发处理且尚未完成的事项',
     bot_id: 'bot-owned:u-1',
     scheduler_bot_id: 'scheduler-bot-owned:u-1',
     trigger_interval_seconds: 1800,
+    schedule_type: 'cron',
     cron_expression: '*/30 * * * *',
+    timeout_secs: 1800,
     status: 'enabled',
     cursor_updated_at: '2026-11-25T08:00:00+00:00',
     created_at: '2026-11-25T07:00:00+00:00',
@@ -250,11 +253,15 @@ describe('todoService Dima auto import rule normalization', () => {
   const rule = {
     ruleId: 'rule-1',
     spaceId: 10,
+    name: '自动导入',
     sourceContainerIds: ['W1', 'P1'],
     filterText: '只导入需要研发处理且尚未完成的事项',
     botId: 'bot-owned:u-1',
     schedulerBotId: 'scheduler-bot-owned:u-1',
     triggerIntervalSeconds: 1800,
+    scheduleType: 'cron' as const,
+    cronExpression: '*/30 * * * *',
+    timeoutSecs: 1800,
     status: 'enabled' as const,
     cursorUpdatedAt: '2026-11-25T08:00:00+00:00',
     createdAt: '2026-11-25T07:00:00+00:00',
@@ -268,11 +275,15 @@ describe('todoService Dima auto import rule normalization', () => {
     await expect(
       createTodoAutoImportRuleService({
         spaceId: 10,
+        name: '自动导入',
         sourceContainerIds: ['W1', 'P1'],
         filterText: '只导入需要研发处理且尚未完成的事项',
         botId: 'bot-owned:u-1',
         schedulerBotId: 'scheduler-bot-owned:u-1',
         triggerIntervalSeconds: 1800,
+        scheduleType: 'cron',
+        cronExpression: '*/30 * * * *',
+        timeoutSecs: 1800,
       }),
     ).resolves.toEqual(rule);
     await expect(loadTodoAutoImportRules(10)).resolves.toEqual([rule]);

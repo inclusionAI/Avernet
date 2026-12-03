@@ -9,10 +9,14 @@ from pydantic import BaseModel, Field
 
 from agentclaw.community.core.task.todos.auto_import_models import (
     DEFAULT_TODO_AUTO_IMPORT_CRON_EXPRESSION,
+    DEFAULT_TODO_AUTO_IMPORT_TIMEOUT_SECONDS,
     DEFAULT_TODO_AUTO_IMPORT_TRIGGER_INTERVAL_SECONDS,
     MAX_TODO_AUTO_IMPORT_CONTAINERS,
     MAX_TODO_AUTO_IMPORT_CRON_LENGTH,
     MAX_TODO_AUTO_IMPORT_FILTER_LENGTH,
+    MAX_TODO_AUTO_IMPORT_NAME_LENGTH,
+    MAX_TODO_AUTO_IMPORT_TIMEOUT_SECONDS,
+    MIN_TODO_AUTO_IMPORT_TIMEOUT_SECONDS,
     MAX_TODO_AUTO_IMPORT_PROGRESS_DETAIL_LENGTH,
     MAX_TODO_AUTO_IMPORT_TRIGGER_INTERVAL_SECONDS,
     MIN_TODO_AUTO_IMPORT_TRIGGER_INTERVAL_SECONDS,
@@ -30,6 +34,11 @@ class CreateTodoAutoImportRuleRequest(BaseModel):
     """Create one automatic Dima import rule for an external Agent."""
 
     space_id: int = Field(gt=0, description="Product Space that owns imported Todos.")
+    name: str = Field(
+        min_length=1,
+        max_length=MAX_TODO_AUTO_IMPORT_NAME_LENGTH,
+        description="Human-readable automation name.",
+    )
     source_container_ids: list[str] = Field(
         min_length=1,
         max_length=MAX_TODO_AUTO_IMPORT_CONTAINERS,
@@ -54,19 +63,35 @@ class CreateTodoAutoImportRuleRequest(BaseModel):
         default=DEFAULT_TODO_AUTO_IMPORT_TRIGGER_INTERVAL_SECONDS,
         ge=MIN_TODO_AUTO_IMPORT_TRIGGER_INTERVAL_SECONDS,
         le=MAX_TODO_AUTO_IMPORT_TRIGGER_INTERVAL_SECONDS,
-        description="Interval in seconds between automatic import triggers.",
+        description="Legacy interval in seconds; applies when schedule_type is interval.",
+    )
+    schedule_type: Literal["interval", "cron"] = Field(
+        default="interval",
+        description="Scheduling strategy for automatic import dispatch.",
     )
     cron_expression: str = Field(
         default=DEFAULT_TODO_AUTO_IMPORT_CRON_EXPRESSION,
         min_length=1,
         max_length=MAX_TODO_AUTO_IMPORT_CRON_LENGTH,
-        description="Reserved five-field Cron expression. The current backend scheduler only uses trigger_interval_seconds; no cron priority is evaluated.",
+        description="Five-field Cron expression; applies when schedule_type is cron.",
+    )
+    timeout_secs: int = Field(
+        default=DEFAULT_TODO_AUTO_IMPORT_TIMEOUT_SECONDS,
+        ge=MIN_TODO_AUTO_IMPORT_TIMEOUT_SECONDS,
+        le=MAX_TODO_AUTO_IMPORT_TIMEOUT_SECONDS,
+        description="Maximum one-run wait time in seconds.",
     )
 
 
 class UpdateTodoAutoImportRuleRequest(BaseModel):
     """Patch mutable configuration or enablement of one import rule."""
 
+    name: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=MAX_TODO_AUTO_IMPORT_NAME_LENGTH,
+        description="Replacement human-readable automation name.",
+    )
     source_container_ids: list[str] | None = Field(
         default=None,
         min_length=1,
@@ -95,13 +120,23 @@ class UpdateTodoAutoImportRuleRequest(BaseModel):
         default=None,
         ge=MIN_TODO_AUTO_IMPORT_TRIGGER_INTERVAL_SECONDS,
         le=MAX_TODO_AUTO_IMPORT_TRIGGER_INTERVAL_SECONDS,
-        description="Replacement interval between automatic import triggers.",
+        description="Replacement legacy interval; applies when schedule_type is interval.",
+    )
+    schedule_type: Literal["interval", "cron"] | None = Field(
+        default=None,
+        description="Replacement scheduling strategy for automatic import dispatch.",
     )
     cron_expression: str | None = Field(
         default=None,
         min_length=1,
         max_length=MAX_TODO_AUTO_IMPORT_CRON_LENGTH,
-        description="Replacement reserved cron value. The current backend scheduler only uses trigger_interval_seconds.",
+        description="Replacement five-field Cron expression; applies when schedule_type is cron.",
+    )
+    timeout_secs: int | None = Field(
+        default=None,
+        ge=MIN_TODO_AUTO_IMPORT_TIMEOUT_SECONDS,
+        le=MAX_TODO_AUTO_IMPORT_TIMEOUT_SECONDS,
+        description="Replacement maximum one-run wait time in seconds.",
     )
     status: Literal["enabled", "disabled"] | None = Field(
         default=None,
@@ -114,6 +149,7 @@ class TodoAutoImportRuleResponse(BaseModel):
 
     rule_id: str = Field(description="Stable automatic import rule identifier.")
     space_id: int = Field(description="Product Space that owns imported Todos.")
+    name: str = Field(description="Human-readable automation name.")
     source_container_ids: list[str] = Field(
         description="Dima workspace or project identifiers scanned by the Agent."
     )
@@ -124,8 +160,12 @@ class TodoAutoImportRuleResponse(BaseModel):
     scheduler_bot_id: str | None = Field(
         description="Bot that executes this scheduled automation, or null for legacy rules."
     )
-    trigger_interval_seconds: int = Field(description="Trigger interval in seconds.")
-    cron_expression: str = Field(description="Reserved cron text retained for display and future use; current runtime ignores it.")
+    trigger_interval_seconds: int = Field(description="Legacy trigger interval in seconds.")
+    schedule_type: Literal["interval", "cron"] = Field(
+        description="Whether the rule is dispatched by a fixed interval or a Cron expression."
+    )
+    cron_expression: str = Field(description="Five-field Cron expression used when schedule_type is cron.")
+    timeout_secs: int = Field(description="Maximum one-run wait time in seconds.")
     status: Literal["enabled", "disabled"] = Field(
         description="Whether the backend scheduler should dispatch this rule to its scheduler Bot."
     )
@@ -150,12 +190,15 @@ class TodoAutoImportRuleResponse(BaseModel):
         return cls(
             rule_id=record.rule_id,
             space_id=record.space_id,
+            name=record.name,
             source_container_ids=list(record.source_container_ids),
             filter_text=record.filter_text,
             bot_id=record.bot_id,
             scheduler_bot_id=record.scheduler_bot_id,
             trigger_interval_seconds=record.trigger_interval_seconds,
+            schedule_type=record.schedule_type.value,
             cron_expression=record.cron_expression,
+            timeout_secs=record.timeout_secs,
             status=record.status.value,
             cursor_updated_at=(
                 _iso_datetime(record.cursor_updated_at)

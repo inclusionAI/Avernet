@@ -7,12 +7,16 @@ from datetime import datetime
 from enum import Enum
 
 MAX_TODO_AUTO_IMPORT_RULE_ID_LENGTH = 64
+MAX_TODO_AUTO_IMPORT_NAME_LENGTH = 128
 MAX_TODO_AUTO_IMPORT_FILTER_LENGTH = 4_000
 MAX_TODO_AUTO_IMPORT_CONTAINERS = 20
 MAX_TODO_AUTO_IMPORT_PROGRESS_DETAIL_LENGTH = 2_000
 MIN_TODO_AUTO_IMPORT_TRIGGER_INTERVAL_SECONDS = 1
 MAX_TODO_AUTO_IMPORT_TRIGGER_INTERVAL_SECONDS = 86_400
 MAX_TODO_AUTO_IMPORT_CRON_LENGTH = 128
+MIN_TODO_AUTO_IMPORT_TIMEOUT_SECONDS = 1
+MAX_TODO_AUTO_IMPORT_TIMEOUT_SECONDS = 86_400
+DEFAULT_TODO_AUTO_IMPORT_TIMEOUT_SECONDS = 1_800
 DEFAULT_TODO_AUTO_IMPORT_TRIGGER_INTERVAL_SECONDS = 1_800
 DEFAULT_TODO_AUTO_IMPORT_CRON_EXPRESSION = "*/30 * * * *"
 
@@ -37,18 +41,28 @@ class TodoAutoImportTriggerStatus(str, Enum):
     FAILED = "failed"
 
 
+class TodoAutoImportScheduleType(str, Enum):
+    """Scheduling strategy stored with one automatic import rule."""
+
+    INTERVAL = "interval"
+    CRON = "cron"
+
+
 @dataclass(frozen=True)
 class TodoAutoImportRuleRecord:
     """One saved automatic Dima import rule owned by a Human."""
 
     rule_id: str
     space_id: int
+    name: str
     source_container_ids: tuple[str, ...]
     filter_text: str
     bot_id: str
     scheduler_bot_id: str | None
     trigger_interval_seconds: int
+    schedule_type: TodoAutoImportScheduleType
     cron_expression: str
+    timeout_secs: int
     status: TodoAutoImportRuleStatus
     cursor_updated_at: datetime | None
     created_by: str

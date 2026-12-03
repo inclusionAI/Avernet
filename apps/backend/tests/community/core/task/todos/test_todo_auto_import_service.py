@@ -15,6 +15,7 @@ from agentclaw.community.core.task.todos.auto_import_models import (
     TodoAutoImportProgressStatus,
     TodoAutoImportRuleRecord,
     TodoAutoImportRuleStatus,
+    TodoAutoImportScheduleType,
 )
 from agentclaw.community.core.task.todos.bot_team_models import BotTeamStatus
 from agentclaw.community.core.task.todos.errors import (
@@ -124,12 +125,15 @@ class _Repository:
         rule = TodoAutoImportRuleRecord(
             rule_id=f"rule_{len(self.rules) + 1}",
             space_id=kwargs["space_id"],
+            name=kwargs["name"],
             source_container_ids=kwargs["source_container_ids"],
             filter_text=kwargs["filter_text"],
             bot_id=kwargs["bot_id"],
             scheduler_bot_id=kwargs["scheduler_bot_id"],
             trigger_interval_seconds=kwargs["trigger_interval_seconds"],
+            schedule_type=kwargs["schedule_type"],
             cron_expression=kwargs["cron_expression"],
+            timeout_secs=kwargs["timeout_secs"],
             status=TodoAutoImportRuleStatus.ENABLED,
             cursor_updated_at=None,
             created_by=kwargs["created_by"],
@@ -173,6 +177,7 @@ class _Repository:
         )
         updated = replace(
             rule,
+            name=kwargs["name"] or rule.name,
             source_container_ids=kwargs["source_container_ids"]
             or rule.source_container_ids,
             filter_text=kwargs["filter_text"] or rule.filter_text,
@@ -182,6 +187,8 @@ class _Repository:
                 kwargs["trigger_interval_seconds"] or rule.trigger_interval_seconds
             ),
             cron_expression=kwargs["cron_expression"] or rule.cron_expression,
+            schedule_type=kwargs["schedule_type"] or rule.schedule_type,
+            timeout_secs=kwargs["timeout_secs"] or rule.timeout_secs,
             status=kwargs["status"] or rule.status,
         )
         self.rules[rule.rule_id] = updated
@@ -288,6 +295,7 @@ def test_create_update_and_active_list_validate_space_and_bot_scope() -> None:
     service, repository, _, _ = _service()
 
     rule = service.create_rule(
+        name="自动导入",
         space_id=7,
         actor_id="user_1",
         source_container_ids=("W1", "W1", "P1"),
@@ -298,19 +306,32 @@ def test_create_update_and_active_list_validate_space_and_bot_scope() -> None:
     assert rule.source_container_ids == ("W1", "P1")
     assert rule.filter_text == "只导入高优任务"
     assert rule.trigger_interval_seconds == 1800
+    assert rule.schedule_type is TodoAutoImportScheduleType.INTERVAL
     assert rule.cron_expression == "*/30 * * * *"
+    assert rule.timeout_secs == 1800
     assert service.list_active_rules() == (rule,)
+
+    renamed = service.update_rule(
+        rule_id=rule.rule_id,
+        actor_id="user_1",
+        name="重命名自动导入",
+    )
+    assert renamed.name == "重命名自动导入"
 
     updated = service.update_rule(
         rule_id=rule.rule_id,
         actor_id="user_1",
         trigger_interval_seconds=3600,
+        schedule_type=TodoAutoImportScheduleType.CRON,
         cron_expression="0 9 * * 1-5",
+        timeout_secs=3600,
         status="disabled",
     )
     assert updated.status is TodoAutoImportRuleStatus.DISABLED
     assert updated.trigger_interval_seconds == 3600
+    assert updated.schedule_type is TodoAutoImportScheduleType.CRON
     assert updated.cron_expression == "0 9 * * 1-5"
+    assert updated.timeout_secs == 3600
     assert service.list_active_rules() == ()
 
     with pytest.raises(TodoTemplateValidationError):
@@ -335,6 +356,7 @@ def test_rule_schedule_validation(field: str, value: object, message: str) -> No
     kwargs = {
         "space_id": 7,
         "actor_id": "user_1",
+        "name": "自动导入",
         "source_container_ids": ("W1",),
         "filter_text": "all",
         "bot_id": "team_1",
@@ -361,6 +383,7 @@ def test_rule_scheduler_must_be_uniquely_available_in_space(
 
     with pytest.raises(error_type):
         service.create_rule(
+            name="自动导入",
             space_id=7,
             actor_id="user_1",
             source_container_ids=("W1",),
@@ -373,6 +396,7 @@ def test_rule_scheduler_must_be_uniquely_available_in_space(
 def test_cross_space_owner_list_hides_rules_after_membership_is_lost() -> None:
     service, repository, access, _ = _service()
     visible = service.create_rule(
+        name="自动导入",
         space_id=7,
         actor_id="user_1",
         source_container_ids=("W1",),
@@ -392,6 +416,7 @@ def test_cross_space_owner_list_hides_rules_after_membership_is_lost() -> None:
 def test_checkpoint_and_progress_do_not_require_rule_owner() -> None:
     service, repository, _, _ = _service()
     rule = service.create_rule(
+        name="自动导入",
         space_id=7,
         actor_id="user_1",
         source_container_ids=("W1",),
@@ -412,6 +437,7 @@ def test_checkpoint_and_progress_do_not_require_rule_owner() -> None:
 def test_checkpoint_validates_outcome_container_and_aware_times() -> None:
     service, _, _, _ = _service()
     rule = service.create_rule(
+        name="自动导入",
         space_id=7,
         actor_id="user_1",
         source_container_ids=("W1",),
@@ -434,6 +460,7 @@ def test_checkpoint_validates_outcome_container_and_aware_times() -> None:
 def test_failed_checkpoint_may_omit_todo() -> None:
     service, repository, _, _ = _service()
     rule = service.create_rule(
+        name="自动导入",
         space_id=7,
         actor_id="user_1",
         source_container_ids=("W1",),
@@ -456,6 +483,7 @@ def test_failed_checkpoint_may_omit_todo() -> None:
 def test_progress_filter_rejects_naive_source_time() -> None:
     service, _, _, _ = _service()
     rule = service.create_rule(
+        name="自动导入",
         space_id=7,
         actor_id="user_1",
         source_container_ids=("W1",),
@@ -474,6 +502,7 @@ def test_progress_filter_rejects_naive_source_time() -> None:
 def test_any_rule_reader_can_create_with_rule_owned_scope() -> None:
     service, _, _, todos = _service()
     rule = service.create_rule(
+        name="自动导入",
         space_id=7,
         actor_id="user_1",
         source_container_ids=("W1",),
@@ -513,6 +542,7 @@ def test_any_rule_reader_can_create_with_rule_owned_scope() -> None:
 def test_process_item_creates_todo_and_checkpoint_in_one_service_call() -> None:
     service, repository, _, _ = _service()
     rule = service.create_rule(
+        name="自动导入",
         space_id=7,
         actor_id="user_1",
         source_container_ids=("W1",),
@@ -536,6 +566,7 @@ def test_process_item_creates_todo_and_checkpoint_in_one_service_call() -> None:
 def test_complete_scan_sets_rule_watermark_and_rejects_disabled_rules() -> None:
     service, repository, _, _ = _service()
     rule = service.create_rule(
+        name="自动导入",
         space_id=7,
         actor_id="user_1",
         source_container_ids=("W1",),
@@ -574,6 +605,7 @@ def test_complete_scan_sets_rule_watermark_and_rejects_disabled_rules() -> None:
 def test_process_item_retry_after_duplicate_records_existing_todo() -> None:
     service, repository, _, todos = _service()
     rule = service.create_rule(
+        name="自动导入",
         space_id=7,
         actor_id="user_1",
         source_container_ids=("W1",),
@@ -604,6 +636,7 @@ def test_process_item_retry_after_duplicate_records_existing_todo() -> None:
 def test_process_item_failure_creates_failed_checkpoint() -> None:
     service, repository, _, todos = _service()
     rule = service.create_rule(
+        name="自动导入",
         space_id=7,
         actor_id="user_1",
         source_container_ids=("W1",),
@@ -630,6 +663,7 @@ def test_process_item_failure_creates_failed_checkpoint() -> None:
 def test_create_from_rule_rejects_disabled_or_unconfigured_source() -> None:
     service, repository, _, _ = _service()
     rule = service.create_rule(
+        name="自动导入",
         space_id=7,
         actor_id="user_1",
         source_container_ids=("W1",),
@@ -674,6 +708,7 @@ def test_rule_executor_must_be_active_published_bot_team(
 
     with pytest.raises(error_type):
         service.create_rule(
+            name="自动导入",
             space_id=7,
             actor_id="user_1",
             source_container_ids=("W1",),

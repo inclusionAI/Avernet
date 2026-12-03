@@ -419,12 +419,16 @@ describe('LabTodosPage（产品待办工作台）', () => {
     expect(createAutomation).toBeEnabled();
     fireEvent.click(createAutomation);
     const automationDialog = await screen.findByRole('dialog');
-    await chooseSelect('选择待办执行小队', 'Coding 小队');
-    await chooseSelect('选择定时任务执行者', '写作助手');
-    expect(within(automationDialog).getByRole('combobox', { name: '选择待办执行小队' })).toHaveTextContent('Coding 小队');
-    expect(within(automationDialog).getByRole('combobox', { name: '选择定时任务执行者' })).toHaveTextContent('写作助手');
-    expect(within(automationDialog).getByRole('spinbutton', { name: '执行频率（秒）' })).toHaveValue(1800);
-    expect(within(automationDialog).getByText('每 1800 秒执行一次。')).toBeInTheDocument();
+    await chooseSelect('选择待办执行方', 'Coding 小队');
+    await chooseSelect('选择自动化 Bot', '写作助手');
+    expect(within(automationDialog).getByRole('combobox', { name: '选择待办执行方' })).toHaveTextContent('Coding 小队');
+    expect(within(automationDialog).getByRole('combobox', { name: '选择自动化 Bot' })).toHaveTextContent('写作助手');
+    fireEvent.click(
+      within(within(automationDialog).getByRole('group', { name: '执行频率输入方式' }))
+        .getByRole('button', { name: '固定间隔' }),
+    );
+    expect(within(automationDialog).getByRole('spinbutton', { name: '执行间隔（秒）' })).toHaveValue(1800);
+    expect(within(automationDialog).getByText('每 1800 秒触发一次。')).toBeInTheDocument();
   });
 
   it('当前空间没有可选 Bot 或小队时仍可进入自动化创建', async () => {
@@ -440,8 +444,8 @@ describe('LabTodosPage（产品待办工作台）', () => {
     fireEvent.click(createAutomation);
 
     const automationDialog = await screen.findByRole('dialog');
-    expect(within(automationDialog).getByRole('combobox', { name: '选择待办执行小队' })).toBeDisabled();
-    expect(within(automationDialog).getByRole('combobox', { name: '选择定时任务执行者' })).toBeDisabled();
+    expect(within(automationDialog).getByRole('combobox', { name: '选择待办执行方' })).toBeDisabled();
+    expect(within(automationDialog).getByRole('combobox', { name: '选择自动化 Bot' })).toBeDisabled();
     expect(within(automationDialog).getByRole('button', { name: '保存' })).toBeDisabled();
   });
 

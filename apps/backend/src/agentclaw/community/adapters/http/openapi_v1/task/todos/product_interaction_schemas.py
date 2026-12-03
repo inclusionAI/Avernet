@@ -13,7 +13,7 @@ from agentclaw.community.core.task.todos.product_interaction_models import (
     TodoProductInteractionTimelineEvent,
 )
 
-TodoProductInteractionKindSchema = Literal["human_message", "stop_request"]
+TodoProductInteractionKindSchema = Literal["human_message", "stop_request", "gate_failure"]
 TodoProductInteractionDeliveryStateSchema = Literal[
     "sending",
     "delivery_unknown",
@@ -24,6 +24,7 @@ TodoProductInteractionDeliveryStateSchema = Literal[
 ]
 TodoProductInteractionTimelineEventTypeSchema = Literal[
     "todo_started",
+    "automatic_adjustment",
     "stage_started",
     "progress",
     "artifact",
@@ -110,7 +111,9 @@ class TodoProductInteractionResponseSchema(BaseModel):
     updated_at: str = Field(description="Last local delivery-state update timestamp.")
 
     @classmethod
-    def from_record(cls, record: TodoProductInteraction) -> "TodoProductInteractionResponseSchema":
+    def from_record(
+        cls, record: TodoProductInteraction
+    ) -> "TodoProductInteractionResponseSchema":
         return cls(
             interaction_id=record.interaction_id,
             client_request_id=record.client_request_id,
@@ -280,7 +283,10 @@ class TodoProductInteractionPageResponse(BaseModel):
     @classmethod
     def from_record(cls, record) -> "TodoProductInteractionPageResponse":
         return cls(
-            items=[TodoProductInteractionResponseSchema.from_record(item) for item in record.items],
+            items=[
+                TodoProductInteractionResponseSchema.from_record(item)
+                for item in record.items
+            ],
             can_send=record.can_send,
             blocking_interaction_id=record.blocking_interaction_id,
             timeline=TodoProductInteractionTimelineSchema.from_record(record.timeline),

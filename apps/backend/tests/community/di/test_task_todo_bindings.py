@@ -22,6 +22,12 @@ from agentclaw.community.core.task.context_collab.l6_products.operations.collabo
 from agentclaw.community.core.task.context_collab.l6_products.product_profile_service.contracts import (
     ProductProfileServiceProtocol,
 )
+from agentclaw.community.core.task.todos.bot_team_service_protocol import (
+    TodoBotTeamServiceProtocol,
+)
+from agentclaw.community.core.task.todos.product_interaction_protocol import (
+    TodoProductInteractionServiceProtocol,
+)
 from agentclaw.community.core.task.todos.product_state_sync_protocol import (
     TodoProductStateSyncServiceProtocol,
 )
@@ -343,6 +349,7 @@ def test_task_todo_bindings_resolve_template_repository_and_service():
 def test_task_todo_bindings_resolve_product_state_sync_service():
     """The targeted Product route must receive a fully constructed sync service."""
     todos, product_profiles, notifications = object(), object(), object()
+    bot_teams, interactions = object(), object()
     injector = Injector(
         [
             TaskTodoBindings(),
@@ -351,6 +358,8 @@ def test_task_todo_bindings_resolve_product_state_sync_service():
                     TodoRepositoryProtocol: todos,
                     ProductProfileServiceProtocol: product_profiles,
                     TodoNotificationPublisherProtocol: notifications,
+                    TodoBotTeamServiceProtocol: bot_teams,
+                    TodoProductInteractionServiceProtocol: interactions,
                 }
             ),
         ]
@@ -362,6 +371,8 @@ def test_task_todo_bindings_resolve_product_state_sync_service():
     assert service._todos is todos
     assert service._product_profiles is product_profiles
     assert service._notifications is notifications
+    assert service._bot_teams is bot_teams
+    assert service._interactions is interactions
 
 
 class _BbsQualifyingSenderModule(Module):

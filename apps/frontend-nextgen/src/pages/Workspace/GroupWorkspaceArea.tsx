@@ -44,6 +44,7 @@ export function GroupWorkspaceArea({
     scope && ws.selectedGroupId !== scope.group.groupId ? null : ws.selectedGroupId,
     expandedGroupIds,
     sessionOnly ? scope?.session ?? undefined : undefined,
+    scope ? undefined : ws.refreshGroups,
   );
   const chat = useGroupChat(scope && !ws.selectedGroup ? null : sessions.selectedSession, userIdentityId);
   const [activePanel, setActivePanel] = useState<GroupPanelKind>('none');
@@ -110,10 +111,10 @@ export function GroupWorkspaceArea({
       lastManagedGroupRef.current = null;
       return;
     }
+    if (!selectedGroup) return; // 不让管理面板补拉把刚移出目录的群重新插入。
     const entering = lastManagedGroupRef.current !== selectedGroupId;
     lastManagedGroupRef.current = selectedGroupId;
-    const detailLoaded = selectedGroup?.participantDetailsLoaded ??
-      ((selectedGroup?.participants.length ?? 0) > 0);
+    const detailLoaded = selectedGroup.participantDetailsLoaded ?? selectedGroup.participants.length > 0;
     if (entering || !detailLoaded) void reloadSelectedGroup(selectedGroupId);
   }, [activePanel, selectedGroupId, selectedGroup, reloadSelectedGroup]);
 

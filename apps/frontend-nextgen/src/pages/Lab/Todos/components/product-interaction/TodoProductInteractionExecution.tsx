@@ -35,6 +35,8 @@ function eventMessage(event: TodoProductInteractionTimelineEvent): string {
       if (todoTitle) return `开始处理待办「${todoTitle}」`;
       return title && title !== '待办开始' ? `开始处理待办「${title}」` : '开始处理待办';
     }
+    case 'automatic_adjustment':
+      return event.description?.trim() || title || '根据门禁反馈自动调整执行方案';
     case 'stage_started':
       if (stageName) return `开始${stageName}`;
       return title && title !== '阶段开始' ? `开始${title}` : '开始处理阶段';
@@ -149,7 +151,10 @@ export function assistantIntro(
   session: TodoProductInteractionSessionView,
 ): TodoProductInteractionTimelineEvent | undefined {
   if (session.speaker !== 'todo_assistant') return undefined;
-  return session.events.find((event) => event.eventType === 'todo_started');
+  return session.events.find(
+    (event) =>
+      event.eventType === 'todo_started' || event.eventType === 'automatic_adjustment',
+  );
 }
 
 export function buildExecutionBlocks(
@@ -237,7 +242,7 @@ export function AssistantIntroMessage({
             </time>
           ) : null}
         </div>
-        <p className="m-0 mt-1 text-sm leading-6 text-foreground/85">
+        <p className="m-0 mt-1 whitespace-pre-wrap text-sm leading-6 text-foreground/85">
           {event ? eventMessage(event) : RECEIVED_MESSAGE}
         </p>
       </div>

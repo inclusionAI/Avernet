@@ -14,9 +14,13 @@ from agentclaw.community.core.repository.protocols.task.todo_auto_imports import
 from agentclaw.community.core.spaces.protocols import SpaceAccessServiceProtocol
 from agentclaw.community.core.task.todos.auto_import_models import (
     DEFAULT_TODO_AUTO_IMPORT_CRON_EXPRESSION,
+    DEFAULT_TODO_AUTO_IMPORT_TIMEOUT_SECONDS,
     DEFAULT_TODO_AUTO_IMPORT_TRIGGER_INTERVAL_SECONDS,
     MAX_TODO_AUTO_IMPORT_CRON_LENGTH,
     MAX_TODO_AUTO_IMPORT_FILTER_LENGTH,
+    MAX_TODO_AUTO_IMPORT_NAME_LENGTH,
+    MAX_TODO_AUTO_IMPORT_TIMEOUT_SECONDS,
+    MIN_TODO_AUTO_IMPORT_TIMEOUT_SECONDS,
     MAX_TODO_AUTO_IMPORT_PROGRESS_DETAIL_LENGTH,
     MAX_TODO_AUTO_IMPORT_TRIGGER_INTERVAL_SECONDS,
     MIN_TODO_AUTO_IMPORT_TRIGGER_INTERVAL_SECONDS,
@@ -26,6 +30,7 @@ from agentclaw.community.core.task.todos.auto_import_models import (
     TodoAutoImportProgressStatus,
     TodoAutoImportRuleRecord,
     TodoAutoImportRuleStatus,
+    TodoAutoImportScheduleType,
     normalize_source_container_ids,
 )
 from agentclaw.community.core.task.todos.auto_import_service_protocol import (
@@ -89,16 +94,22 @@ class TodoAutoImportService(TodoAutoImportServiceProtocol):
         *,
         space_id: int,
         actor_id: str,
+        name: str,
         source_container_ids: tuple[str, ...],
         filter_text: str,
         bot_id: str,
         scheduler_bot_id: str,
         trigger_interval_seconds: int = DEFAULT_TODO_AUTO_IMPORT_TRIGGER_INTERVAL_SECONDS,
+        schedule_type: TodoAutoImportScheduleType = TodoAutoImportScheduleType.INTERVAL,
         cron_expression: str = DEFAULT_TODO_AUTO_IMPORT_CRON_EXPRESSION,
+        timeout_secs: int = DEFAULT_TODO_AUTO_IMPORT_TIMEOUT_SECONDS,
     ) -> TodoAutoImportRuleRecord:
         actor = _required_text(actor_id, "actor_id", MAX_ACTOR_ID_LENGTH)
         normalized_space_id = _space_id(space_id)
         containers = _containers(source_container_ids)
+        rule_name = _required_text(
+            name, "name", MAX_TODO_AUTO_IMPORT_NAME_LENGTH
+        )
         rule_filter = _required_text(
             filter_text, "filter_text", MAX_TODO_AUTO_IMPORT_FILTER_LENGTH
         )
@@ -110,6 +121,8 @@ class TodoAutoImportService(TodoAutoImportServiceProtocol):
             trigger_interval_seconds
         )
         normalized_cron = _cron_expression(cron_expression)
+        normalized_schedule_type = _schedule_type(schedule_type)
+        normalized_timeout_secs = _timeout_secs(timeout_secs)
         space, _member = self._space_access.require_space_member(
             space_id=normalized_space_id,
             user_id=actor,
@@ -127,12 +140,15 @@ class TodoAutoImportService(TodoAutoImportServiceProtocol):
         )
         return self._repository.create_rule(
             space_id=normalized_space_id,
+            name=rule_name,
             source_container_ids=containers,
             filter_text=rule_filter,
             bot_id=selected_bot_id,
             scheduler_bot_id=selected_scheduler_bot_id,
             trigger_interval_seconds=normalized_trigger_interval,
+            schedule_type=normalized_schedule_type,
             cron_expression=normalized_cron,
+            timeout_secs=normalized_timeout_secs,
             created_by=actor,
         )
 
@@ -183,12 +199,15 @@ class TodoAutoImportService(TodoAutoImportServiceProtocol):
         *,
         rule_id: str,
         actor_id: str,
+        name: str | None = None,
         source_container_ids: tuple[str, ...] | None = None,
         filter_text: str | None = None,
         bot_id: str | None = None,
         scheduler_bot_id: str | None = None,
         trigger_interval_seconds: int | None = None,
+        schedule_type: TodoAutoImportScheduleType | None = None,
         cron_expression: str | None = None,
+        timeout_secs: int | None = None,
         status: TodoAutoImportRuleStatus | str | None = None,
     ) -> TodoAutoImportRuleRecord:
         actor = _required_text(actor_id, "actor_id", MAX_ACTOR_ID_LENGTH)
@@ -204,6 +223,11 @@ class TodoAutoImportService(TodoAutoImportServiceProtocol):
         containers = (
             _containers(source_container_ids)
             if source_container_ids is not None
+            else None
+        )
+        rule_name = (
+            _required_text(name, "name", MAX_TODO_AUTO_IMPORT_NAME_LENGTH)
+            if name is not None
             else None
         )
         rule_filter = (
@@ -231,6 +255,12 @@ class TodoAutoImportService(TodoAutoImportServiceProtocol):
         normalized_cron = (
             _cron_expression(cron_expression) if cron_expression is not None else None
         )
+        normalized_schedule_type = (
+            _schedule_type(schedule_type) if schedule_type is not None else None
+        )
+        normalized_timeout_secs = (
+            _timeout_secs(timeout_secs) if timeout_secs is not None else None
+        )
         normalized_status = _rule_status(status)
         if all(
             value is None
@@ -240,7 +270,10 @@ class TodoAutoImportService(TodoAutoImportServiceProtocol):
                 selected_bot_id,
                 selected_scheduler_bot_id,
                 normalized_trigger_interval,
+                rule_name,
+                normalized_schedule_type,
                 normalized_cron,
+                normalized_timeout_secs,
                 normalized_status,
             )
         ):
@@ -261,12 +294,15 @@ class TodoAutoImportService(TodoAutoImportServiceProtocol):
         return self._repository.update_rule(
             rule_id=normalized_rule_id,
             created_by=actor,
+            name=rule_name,
             source_container_ids=containers,
             filter_text=rule_filter,
             bot_id=selected_bot_id,
             scheduler_bot_id=selected_scheduler_bot_id,
             trigger_interval_seconds=normalized_trigger_interval,
+            schedule_type=normalized_schedule_type,
             cron_expression=normalized_cron,
+            timeout_secs=normalized_timeout_secs,
             status=normalized_status,
         )
 
@@ -538,6 +574,28 @@ def _cron_expression(value: object) -> str:
     if len(normalized.split()) != 5:
         raise ValidationError("cron_expression must contain exactly 5 fields")
     return normalized
+
+
+def _schedule_type(value: object) -> TodoAutoImportScheduleType:
+    try:
+        return TodoAutoImportScheduleType(value)
+    except ValueError as exc:
+        raise ValidationError("schedule_type must be interval or cron") from exc
+
+
+def _timeout_secs(value: object) -> int:
+    if type(value) is not int:
+        raise ValidationError("timeout_secs must be an integer")
+    if not (
+        MIN_TODO_AUTO_IMPORT_TIMEOUT_SECONDS
+        <= value
+        <= MAX_TODO_AUTO_IMPORT_TIMEOUT_SECONDS
+    ):
+        raise ValidationError(
+            f"timeout_secs must be between {MIN_TODO_AUTO_IMPORT_TIMEOUT_SECONDS} "
+            f"and {MAX_TODO_AUTO_IMPORT_TIMEOUT_SECONDS}"
+        )
+    return value
 
 
 def _rule_status(
