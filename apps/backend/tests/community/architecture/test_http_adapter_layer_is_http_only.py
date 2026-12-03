@@ -88,6 +88,10 @@ _NON_ENDPOINT_FILES: frozenset[str] = frozenset({
     # The service-Bot evaluation rows of that table, split from authorization_rules
     # at the 1000-line module cap. Policy rows only, no HTTP stack.
     "authorization_rules_service_eval.py",
+    # The config-manifest group's rows, split from authorization_rules at the
+    # 1000-line module cap when export joined them. Policy rows only, no HTTP
+    # stack; concrete-service imports remain checked.
+    "authorization_rules_config_manifest.py",
 
     "__init__.py",
 })
