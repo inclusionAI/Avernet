@@ -29,6 +29,8 @@ export interface BotTableProps {
   onAuthorize?: (bot: BotDomain) => void;
   onPublicationChanged?: () => Promise<void>;
   onPublicationGateBlocked?: (bot: BotDomain) => void;
+  /** 打开发布详情 Drawer（失败版本「查看发布详情」入口）。 */
+  onPublicationDetail?: (bot: BotDomain) => void;
   onAction?: (action: BotCardManagementAction, bot: BotDomain) => Promise<void>;
   onClaimLock?: (bot: BotDomain) => Promise<void>;
   onReleaseLock?: (bot: BotDomain) => Promise<void>;
@@ -66,6 +68,7 @@ export type BotTableColumnOptions = Pick<
   | 'onAuthorize'
   | 'onPublicationChanged'
   | 'onPublicationGateBlocked'
+  | 'onPublicationDetail'
   | 'onAction'
   | 'onClaimLock'
   | 'onReleaseLock'

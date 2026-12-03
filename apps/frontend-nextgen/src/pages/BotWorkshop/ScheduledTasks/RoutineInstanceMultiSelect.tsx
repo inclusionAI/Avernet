@@ -1,6 +1,7 @@
 import { Checkbox } from '@/components/ui/Checkbox';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/Popover';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/Select';
+import { formatInstanceName } from '@/services/botWorkshop/botContainerService';
 import { cn } from '@/utils/cn';
 import { ChevronDown } from 'lucide-react';
 import type { ReactNode } from 'react';
@@ -56,7 +57,7 @@ export function RoutineInstanceMultiSelect({
                 className="flex cursor-pointer items-center gap-2 rounded-sm px-2 py-1.5 text-xs hover:bg-accent"
               >
                 <Checkbox checked={value.includes(id)} onCheckedChange={(checked) => toggle(id, checked)} aria-label={id} />
-                <span className="truncate font-mono">{id}</span>
+                <span className="truncate">{formatInstanceName(id)}</span>
               </label>
             ))}
           </div>
@@ -77,7 +78,7 @@ export function RoutineInstanceFixedSelect({ value, options }: { value?: string 
         <SelectContent>
           {[...new Set([...options, ...(value ? [value] : [])])].map((uid) => (
             <SelectItem key={uid} value={uid}>
-              {uid}
+              {formatInstanceName(uid)}
             </SelectItem>
           ))}
         </SelectContent>
