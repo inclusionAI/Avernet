@@ -8,6 +8,14 @@ apps/frontend-nextgen/src/pages/EvolutionFactory/index.tsx
   s_bffa39660e2c66::t_1a5b1ee61f4b3d 13
 apps/frontend-nextgen/src/services/backendApi/clawinsight/recoveryController.ts
   s_bffa39660e2c66::t_794388351f1c23 1,18-20
+apps/frontend-nextgen/test/evolution/recovery.test.tsx
+  s_bffa39660e2c66::t_599e7b219f5e18 36,46,62,70,77,79,103,107-108,114-115,117,120-122,143,145,179,223-245
+apps/frontend-nextgen/src/services/recovery/recoveryService.ts
+  s_bffa39660e2c66::t_599e7b219f5e18 4-5
+apps/frontend-nextgen/src/pages/EvolutionFactory/Recovery/RecoveryList.tsx
+  s_bffa39660e2c66::t_599e7b219f5e18 7-9,13-15,24,28-30,39-41,55,63-64,72-73,75,90,94,105,113,124,138,147,153,167,170-177,179-180,186,188-189,208,215-227,243,254-255,257,261,268
+apps/frontend-nextgen/src/pages/EvolutionFactory/Recovery/DiagnosisDetail.tsx
+  s_bffa39660e2c66::t_599e7b219f5e18 1-29
 ---
 {
   "schema_version": "authorship/3.0.0",
