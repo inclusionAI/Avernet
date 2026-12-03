@@ -1,0 +1,27 @@
+src/ecb/ecb/application/task_benchmark/task_monitor/service.py
+  s_885ffb973587a3::t_c2a830af47cf8c 101
+  s_885ffb973587a3::t_5eab36c114aade 153-162,165-169
+src/ecb/ecb/domain/task_benchmark/task_monitor/models.py
+  s_885ffb973587a3::t_5eab36c114aade 122-126
+src/ecb/docs/task_benchmark/TASK_MONITOR.md
+  s_885ffb973587a3::t_956482a660a4db 15-16,18,97
+src/ecb/tests/application/task_benchmark/task_monitor/test_task_monitor_service.py
+  s_885ffb973587a3::t_5eab36c114aade 91-92,96-99,101,160-164,167-174
+  s_885ffb973587a3::t_c2a830af47cf8c 159,165-166
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "5fbc87afcacc9bdb4ba9a01eb2d03a75b1f81af2",
+  "prompts": {},
+  "sessions": {
+    "s_885ffb973587a3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a17742-1085-7833-94e1-041d70172b63",
+        "model": "GLM-5.3"
+      },
+      "human_author": "msjbear <shangjian.msj@antfin.com>"
+    }
+  }
+}
