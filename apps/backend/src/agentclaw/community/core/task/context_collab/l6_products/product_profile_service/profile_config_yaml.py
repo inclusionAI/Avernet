@@ -11,8 +11,15 @@ from agentclaw.community.core.task.context_collab.l4_context_primitives.product_
 )
 from .configuration import (
     compile_configuration,
+    compile_relay_configuration,
     decode_composition,
     encode_composition,
+)
+from ..relay_product import (
+    RELAY_SCHEMA,
+    compile_relay_profile,
+    is_relay_profile_yaml,
+    relay_config_to_dict,
 )
 from .stages_yaml import StrictLoader, compile_stages
 
@@ -47,6 +54,19 @@ def stages_config(stages: str) -> list[dict]:
 
 
 def encode_config(composition, stages: str) -> str:
+    if is_relay_profile_yaml(stages):
+        compile_relay_configuration(composition, stages)
+        definition = compile_relay_profile(stages)
+        payload = {
+            "schema": RELAY_SCHEMA,
+            "composition": encode_composition(composition),
+            "relay": relay_config_to_dict(definition.config),
+        }
+        if definition.goal is not None:
+            payload["goal"] = definition.goal
+        value = yaml.safe_dump(payload, allow_unicode=True, sort_keys=False)
+        text(value, maximum=MAX_CONFIG_BYTES)
+        return value
     compile_configuration(composition, stages)
     value = yaml.safe_dump(
         {
@@ -67,13 +87,39 @@ def _read_config(value: str):
         data = yaml.load(value, Loader=StrictLoader)
     except (yaml.YAMLError, RecursionError, TypeError, ValueError):
         raise Invalid("invalid stored Profile YAML") from None
-    shape(data, {"schema", "composition", "stages"})
+    if type(data) is not dict or "schema" not in data:
+        raise Invalid("invalid stored Profile YAML")
+    schema = data["schema"]
+    if schema == RELAY_SCHEMA:
+        keys = set(data)
+        if not {"schema", "composition", "relay"} <= keys or keys - {
+            "schema",
+            "composition",
+            "relay",
+            "goal",
+        }:
+            raise Invalid("invalid stored relay Profile YAML")
+    elif schema in {SCHEMA, LEGACY_SCHEMA}:
+        shape(data, {"schema", "composition", "stages"})
+    else:
+        raise Invalid("unsupported Profile YAML schema")
     return data
 
 
 def decode_config(value: str):
     data = _read_config(value)
-    schema, stored_stages = data["schema"], data["stages"]
+    schema = data["schema"]
+    if schema == RELAY_SCHEMA:
+        from ..relay_product import RelayProductDefinition, parse_relay_config
+
+        definition = RelayProductDefinition(
+            data.get("goal"), parse_relay_config(data["relay"])
+        )
+        stages = definition.to_yaml()
+        composition = decode_composition(data["composition"])
+        compile_relay_configuration(composition, stages)
+        return composition, stages
+    stored_stages = data["stages"]
     if schema == SCHEMA:
         if type(stored_stages) is not list:
             raise Invalid("stored Profile stages must be a YAML list")

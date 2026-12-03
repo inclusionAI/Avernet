@@ -31,6 +31,7 @@ from agentclaw.community.log import get_logger
 from agentclaw.community.utils.avernet_tenant import get_current_avernet_tenant
 
 from .stages_yaml import compile_stages
+from ..relay_product import is_relay_profile_yaml
 
 logger = get_logger()
 CONFIG_NAME = "to_do_task_pre_install_skill"
@@ -54,6 +55,14 @@ class ProductProfileCandidateSkills:
         self._bot, self._identities = bot, identities
 
     async def notify(self, profile: ProductProfile, context: ActorContext) -> None:
+        if is_relay_profile_yaml(profile.stages):
+            # Relay candidates are discovered leg by leg; there is no static
+            # candidate list to pre-install skills on.
+            logger.info(
+                "CONTEXT_COLLAB， product_profile.skills.skipped profile_id=%d reason=relay_dynamic_discovery",
+                profile.id,
+            )
+            return
         row = await asyncio.to_thread(
             self._configs.get_by_name, env=self._env, config_name=CONFIG_NAME
         )

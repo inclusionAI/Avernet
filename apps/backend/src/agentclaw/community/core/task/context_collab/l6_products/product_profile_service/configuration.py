@@ -14,6 +14,7 @@ from agentclaw.community.core.task.context_collab.l5_methods.method_policies imp
     SwarmWorkflowPolicy,
     OpenMethodPolicy,
     SwarmMethodPolicy,
+    RelayMethodPolicy,
 )
 from agentclaw.community.core.task.context_collab.l5_methods.method_composition import (
     CompositionRelation,
@@ -53,6 +54,15 @@ from agentclaw.community.core.task.context_collab.l5_methods.publication import 
 from agentclaw.community.core.task.context_collab.l6_products.relation_storage import (
     from_legacy_relation_fields,
 )
+from agentclaw.community.core.task.context_collab.l6_products.relay_product import (
+    compile_relay_profile,
+    is_relay_profile_yaml,
+)
+from agentclaw.community.core.task.context_collab.l5_methods.relay_profile import (
+    RelayAgentQuery,
+    RelayCompletionCriteria,
+    RelayConfig,
+)
 
 from ...l5_methods.multi_rollout_policy import (
     MULTI_POLICY_TYPES,
@@ -73,6 +83,10 @@ COMPOSITION_TYPES = (
     SwarmWorkflowPolicy,
     SwarmMethodPolicy,
     OpenMethodPolicy,
+    RelayMethodPolicy,
+    RelayAgentQuery,
+    RelayCompletionCriteria,
+    RelayConfig,
     OpenAdmissionPolicy,
     BotSelfApplicationAdmission,
     OpenPublicationProfile,
@@ -136,6 +150,8 @@ def decode_composition(data: dict) -> MethodCompositionTemplate:
 
 
 def compile_configuration(composition, stages):
+    if is_relay_profile_yaml(stages):
+        return compile_relay_configuration(composition, stages)
     if type(composition) is not MethodCompositionTemplate:
         raise Invalid("composition is required")
     required, optional = composition.required_methods, composition.optional_methods
@@ -220,8 +236,34 @@ def compile_configuration(composition, stages):
     return specs, policies[0]
 
 
+def compile_relay_configuration(composition, stages):
+    """Validate a goal-only Relay Profile: no stage graph, no Swarm body."""
+    if type(composition) is not MethodCompositionTemplate:
+        raise Invalid("composition is required")
+    if composition.optional_methods or composition.relations:
+        raise Invalid("Relay profiles accept one required Relay Method only")
+    required = composition.required_methods
+    if type(required) is not tuple or len(required) != 1:
+        raise Invalid("Relay profile requires exactly one required Method")
+    declaration = required[0]
+    if type(declaration) is not MethodTemplate:
+        raise Invalid("Relay profile Method must be a typed declaration")
+    if declaration.profile != get_profile("Relay", "0.1"):
+        raise Invalid("Relay profile must select the exact Relay@0.1 contract")
+    if type(declaration.policy) is not RelayMethodPolicy:
+        raise Invalid("Relay profile requires a RelayMethodPolicy")
+    definition = compile_relay_profile(stages)
+    if declaration.policy.config != definition.config:
+        raise Invalid("Relay policy and YAML configuration disagree")
+    # Relay owns no pre-authored stages.  Execution is a separate adapter; a
+    # caller must not interpret the empty tuple as a completed workflow.
+    return (), declaration.policy
+
+
 def validate_configuration(composition, stages, execution):
     specs, policy = compile_configuration(composition, stages)
+    if type(policy) is RelayMethodPolicy:
+        raise Invalid("relay ProductProfiles require the relay execution adapter")
     execution.require(policy.execution_ref, policy.acceptance_ref, specs)
     return specs, policy
 

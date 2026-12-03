@@ -3,6 +3,9 @@
 from agentclaw.community.core.task.context_collab.l5_methods.swarm_workflow import (
     SwarmWorkflowDefinition,
 )
+from agentclaw.community.core.task.context_collab.l5_methods.relay_profile import (
+    RelayConfig,
+)
 
 from dataclasses import dataclass, field
 from typing import Literal, TypeAlias
@@ -82,10 +85,25 @@ class SwarmStagesPolicy:
             raise ContextCollabValidationError("overall acceptance must be explicit")
 
 
+@dataclass(frozen=True)
+class RelayMethodPolicy:
+    """Bounded Relay configuration selected by an L6 product composition."""
+
+    config: RelayConfig
+    method: Literal["Relay"] = field(default="Relay", init=False)
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.config, RelayConfig):
+            raise ContextCollabValidationError(
+                "Relay Method policy requires a RelayConfig"
+            )
+
+
 MethodPolicy: TypeAlias = (
     MultiRolloutMethodPolicy
     | SwarmStagesPolicy
     | OpenMethodPolicy
     | SwarmMethodPolicy
     | SwarmWorkflowPolicy
+    | RelayMethodPolicy
 )

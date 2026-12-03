@@ -1,5 +1,21 @@
 # L5 Method contracts and operations
 
+## Relay local extension
+
+[ACCS-306 Relay](../../../../../../../specs/2026-12-03-context-collab-relay-mode/spec.md)
+adds `Relay@0.1` for decentralized sequential baton passing. It is a real L5
+extension, not a single-stage workflow: `relay_profile.py` owns the frozen
+Baton/RelayRunner/HandoffRecord values and transition rules,
+`relay_runner.py` owns the transport-free operation service over narrow
+repository/query/event ports, and `RelayMethodPolicy` is selected by an L6
+goal-only Relay Profile. L2 Query is side-effect free; Handoff is the explicit
+selection action. A mandatory `RelayAuthorizationPort` fails closed when the host
+has not installed a real G1 check. Operations are recorded in a kind/digest-bound
+idempotency ledger, and the host tick calls `check_deadlines` for overall and
+idle timeouts. The service requires a durable repository adapter and a real L2
+query adapter before production use; the in-memory repository is a reference
+implementation for tests only.
+
 ## MultiRollout local extension
 
 [MultiRollout@1.0](MULTI-ROLLOUT.md) nests one durable Swarm body through explicit
