@@ -12,6 +12,7 @@ from agentclaw.community.core.task.context_collab.g1_secure_govern.actor_context
 )
 from agentclaw.community.core.task.context_collab.l1_interoperate_deliver.openapi_bot_delivery import (
     OpenApiBotDeliveryPort,
+    OpenApiBotError,
 )
 from agentclaw.community.core.task.context_collab.l4_context_primitives.product_values import (
     text,
@@ -25,7 +26,6 @@ from agentclaw.community.core.task.context_collab.l6_products.product_profile im
 from agentclaw.community.core.task.task_config.repository_protocol import (
     TaskConfigRepositoryProtocol,
 )
-from agentclaw.community.core.task.task_runner.client.ports import OpenApiBotError
 from agentclaw.community.core.task.context_collab.runtime_logging import runtime_span
 from agentclaw.community.log import get_logger
 from agentclaw.community.utils.avernet_tenant import get_current_avernet_tenant
