@@ -153,9 +153,9 @@ Delivery recovery supports at most eight IDs in a single lookup.
 New task dispatches without an assignment intent use a UUID-derived delivery key. Full UUID reads
 use the existing `(env, delivery_id)` index. Short references and historical random-key deliveries
 use a projection query against task and system rows in the same environment. A batch of up to
-20 distinct prefixes and 256 legacy suppressions uses at most 300 bound parameters. Rows are
-deduplicated by task identity before limiting candidates. Runtime cost for a compatibility query
-depends on environment history. Confirmed terminal retention is 24 hours. Rejections expire from
+20 distinct prefixes and 256 legacy suppressions uses at most 301 bound parameters. Rows are
+deduplicated by task identity before limiting candidates. The probe reads up to 257 keys from the existing environment and delivery ID index.
+More than 256 keys returns a typed incomplete-history result before reading projections. Confirmed terminal retention is 24 hours. Rejections expire from
 creation, and expired assignments and persisted results still suppress superseded uncertainty.
 Memory resolves a batch against one snapshot.
 

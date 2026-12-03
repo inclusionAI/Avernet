@@ -403,7 +403,7 @@ async fn task_prefix_batch_without_lookup_columns_deduplicates_and_retains_uncer
     let legacy_intents = (1..=256).map(|n| format!("{n:032x}")).collect();
     let rows = repo.lookup(DeliveryLookup::TaskPrefixes { prefixes, retained_after_ms:100, legacy_intents }).await?;
     assert_eq!(rows.len(), 2);
-    assert_eq!(recording.queries.lock().unwrap()[0].0.params().len(), 300, "bounded below SQLite's 999 bind limit");
+    assert_eq!(recording.queries.lock().unwrap()[0].0.params().len(), 301, "bounded below SQLite's 999 bind limit");
     assert_eq!(recording.queries.lock().unwrap().len(), 1, "20 DISTINCT selectors also use one query");
     let rows = repo.lookup(DeliveryLookup::TaskPrefix { prefix:"abcdef120".into(), retained_after_ms:100, legacy_intents:Vec::new() }).await?;
     assert_eq!(rows.len(), 1);

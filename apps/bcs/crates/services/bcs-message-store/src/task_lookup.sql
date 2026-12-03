@@ -1,7 +1,16 @@
 WITH selectors AS ({selectors}),
 legacy_intents AS ({legacy}),
+history_keys AS (
+    SELECT delivery_id FROM bcs_message_deliveries
+    WHERE env = ? ORDER BY delivery_id LIMIT {probe_limit}
+),
+overflow AS (SELECT 1 AS exceeded FROM history_keys LIMIT 1 OFFSET {history_limit}),
+eligible AS (
+    SELECT delivery_id FROM history_keys WHERE NOT EXISTS (SELECT 1 FROM overflow)
+    LIMIT {history_limit}
+),
 projected AS (
-    SELECT delivery_id, state_version, updated_at_ms,
+    SELECT d.delivery_id, state_version, updated_at_ms,
            CASE WHEN flow_kind = 'task' AND {leg} = 'dispatch'
                 THEN LOWER(REPLACE({task_id}, '-', '')) ELSE {rejected} END AS identity_key,
            CASE WHEN flow_kind = 'task' AND {leg} IN ('dispatch', 'result')
@@ -10,7 +19,9 @@ projected AS (
            CASE WHEN {rejected} IS NOT NULL THEN created_at_ms >= ?
                 ELSE terminal_at_ms IS NULL OR terminal_at_ms >= ?
                      OR (status = 'expired' AND may_have_been_sent = 1) END AS retained
-    FROM bcs_message_deliveries WHERE env = ? AND flow_kind IN ('task', 'system')
+    FROM eligible k LEFT JOIN bcs_message_deliveries d
+      ON d.env = ? AND d.delivery_id = k.delivery_id AND d.flow_kind IN ('task', 'system')
+    LIMIT {history_limit}
 ),
 handle_keys AS (
     SELECT delivery_id, state_version, updated_at_ms, identity_key, retained,
@@ -41,6 +52,10 @@ candidates AS (
         PARTITION BY prefix_key, pending ORDER BY identity_key
     ) AS candidate_rank
     FROM versions WHERE version_rank = 1
+),
+result_keys AS (
+    SELECT DISTINCT delivery_id, 0 AS exceeded FROM candidates WHERE candidate_rank <= 2
+    UNION ALL SELECT NULL, exceeded FROM overflow
 )
-SELECT d.* FROM bcs_message_deliveries d
-WHERE d.env = ? AND d.delivery_id IN (SELECT delivery_id FROM candidates WHERE candidate_rank <= 2)
+SELECT d.*, k.exceeded AS history_exceeded FROM result_keys k
+LEFT JOIN bcs_message_deliveries d ON d.env = ? AND d.delivery_id = k.delivery_id

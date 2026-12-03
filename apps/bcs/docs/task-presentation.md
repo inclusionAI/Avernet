@@ -66,7 +66,11 @@ per read). The run ID and the Manager result delivery have independent identitie
 coordination handles retain their shared-cache correlation.
 
 Short references and historical random-key deliveries resolve against stored task and system
-projections in one compatibility query per batch. This can read historical rows in the environment.
+projections in one compatibility query per batch. The indexed probe reads up to 257 delivery keys
+for the environment, before filtering on task type or retention. If the environment contains more
+than 256 deliveries, or the process-local task ledger exceeds 256 entries, these handles return
+`unknown` and cancellation performs no transition. The full-UUID and full-intent fast paths remain
+available in mixed batches.
 Candidate limits apply after deduplication and uncertainty suppression, including persisted legacy
 results and up to 256 matching process-local intents. No task lookup columns or indexes are required.
 

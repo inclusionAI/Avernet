@@ -2,7 +2,7 @@
 use crate::{BcsMessageFlow, task_store::{TaskEntry, TaskLedgerStatus}};
 use bcs_domain::message_delivery::{MessageDeliveryStatus as D, PersistedMessageDelivery};
 use bcs_service_api::{ServiceError, ServiceResult, TaskHandleStatus as S, TaskHandleView as View};
-use bcs_service_api::port::repo::message_delivery::DeliveryLookup;
+use bcs_service_api::port::repo::message_delivery::{DeliveryLookup, MessageDeliveryRepoError};
 use std::collections::BTreeMap;
 use std::time::Duration;
 
@@ -18,15 +18,6 @@ fn prefix(value: &str) -> ServiceResult<String> {
         return Err(invalid("task ref must contain an 8..32 hexadecimal prefix"));
     }
     Ok(value.to_ascii_lowercase())
-}
-
-async fn legacy_suppressions(flow: &BcsMessageFlow, prefixes: &[String]) -> ServiceResult<Vec<String>> {
-    let mut known = std::collections::BTreeSet::new();
-    for prefix in prefixes { known.extend(flow.task_store.known_legacy_intents(prefix).await); }
-    // Fail closed rather than dropping candidates that might conceal a collision.
-    // The bound keeps a 20-selector SQLite query below its 999 parameter limit.
-    if known.len() > 256 { return Err(ServiceError::InternalError("task lookup legacy correlation budget exceeded".into())); }
-    Ok(known.into_iter().collect())
 }
 
 enum Task { Uncertain, Rejected, Managed(PersistedMessageDelivery), Legacy(TaskEntry) }
@@ -55,7 +46,7 @@ async fn cached_intent(flow: &BcsMessageFlow, value: &str) -> ServiceResult<Vec<
 
 // Canonical UUIDs returned by direct dispatch have an existing unique delivery key.
 // Short references and historical rows with random keys use the compatibility resolver.
-async fn exact_dispatches(flow: &BcsMessageFlow, refs: &[String]) -> ServiceResult<BTreeMap<uuid::Uuid, Task>> {
+async fn exact_dispatches(flow: &BcsMessageFlow, refs: &[String]) -> ServiceResult<BTreeMap<uuid::Uuid, Option<Task>>> {
     let mut found = BTreeMap::new();
     let Some(service) = &flow.managed_deliveries else { return Ok(found); };
     let ids: std::collections::BTreeSet<_> = refs.iter().filter(|r| r.len() == 36)
@@ -69,10 +60,10 @@ async fn exact_dispatches(flow: &BcsMessageFlow, refs: &[String]) -> ServiceResu
             let Some(task) = crate::queued_task::intent(&row)? else { continue; };
             let Ok(id) = uuid::Uuid::parse_str(&task.task_id) else { continue; };
             if task.leg == crate::queued_task::TaskLeg::Dispatch && task.assignment_intent_id.is_none()
-                && ids.contains(&id) && row.delivery_id == format!("task:{id}")
-                && (row.terminal_at_ms.is_none_or(|ts| ts >= cutoff)
-                    || (row.state.status == D::Expired && row.state.may_have_been_sent)) {
-                found.insert(id, Task::Managed(row));
+                && ids.contains(&id) && row.delivery_id == format!("task:{id}") {
+                let retained = row.terminal_at_ms.is_none_or(|ts| ts >= cutoff)
+                    || (row.state.status == D::Expired && row.state.may_have_been_sent);
+                found.insert(id, retained.then_some(Task::Managed(row)));
             }
         }
     }
@@ -85,13 +76,22 @@ async fn lookup(flow: &BcsMessageFlow, value: &str) -> ServiceResult<Vec<Task>> 
         return cached_intent(flow, &format!("bcs_intent_{prefix}")).await;
     }
     let cutoff = chrono::Utc::now().timestamp_millis().saturating_sub(RETENTION_MS);
-    let legacy_intents = legacy_suppressions(flow, std::slice::from_ref(&prefix)).await?;
-    let rows = match &flow.managed_deliveries {
-        Some(service) => service.lookup(DeliveryLookup::TaskPrefix { prefix, retained_after_ms: cutoff, legacy_intents:legacy_intents.clone() }).await
-            .map_err(|_| ServiceError::InternalError("task lookup unavailable".into()))?,
-        None => Vec::new(),
+    let Some(legacy_intents) = flow.task_store.known_legacy_intents(std::slice::from_ref(&prefix)).await else {
+        return Ok(vec![Task::Uncertain]);
     };
+    let scope = DeliveryLookup::TaskPrefix { prefix, retained_after_ms: cutoff, legacy_intents: legacy_intents.clone() };
+    let Some(rows) = history_rows(flow, scope).await? else { return Ok(vec![Task::Uncertain]); };
     resolve_rows(flow, value, &rows, &legacy_intents).await
+}
+
+// An incomplete history cannot prove either absence or a unique cancellation target.
+async fn history_rows(flow: &BcsMessageFlow, scope: DeliveryLookup) -> ServiceResult<Option<Vec<PersistedMessageDelivery>>> {
+    let Some(service) = &flow.managed_deliveries else { return Ok(Some(Vec::new())); };
+    match service.lookup(scope).await {
+        Ok(rows) => Ok(Some(rows)),
+        Err(bcs_service_api::ManagedDeliveryError::Repository(MessageDeliveryRepoError::TaskHistoryLimit)) => Ok(None),
+        Err(_) => Err(ServiceError::InternalError("task lookup unavailable".into())),
+    }
 }
 
 async fn resolve_rows(flow: &BcsMessageFlow, value: &str, rows: &[PersistedMessageDelivery], legacy_intents: &[String]) -> ServiceResult<Vec<Task>> {
@@ -100,7 +100,10 @@ async fn resolve_rows(flow: &BcsMessageFlow, value: &str, rows: &[PersistedMessa
     let mut tasks = BTreeMap::new();
     let mut covered_intents: std::collections::BTreeSet<_> = legacy_intents.iter().cloned().collect();
     let mut uncertain = std::collections::BTreeSet::new();
-    for entry in flow.task_store.matching_handles(&prefix, cutoff.max(0) as u64).await {
+    let Some(entries) = flow.task_store.matching_handles(&prefix, cutoff.max(0) as u64).await else {
+        return Ok(vec![Task::Uncertain]);
+    };
+    for entry in entries {
         covered_intents.insert(entry.task_id.replace('-', "").to_ascii_lowercase());
         if let Some(id) = entry.assignment_intent_id.as_deref().and_then(|id| id.strip_prefix("bcs_intent_")) {
             let id = id.to_ascii_lowercase();
@@ -193,7 +196,11 @@ pub(crate) async fn status(flow: &BcsMessageFlow, refs: Vec<String>) -> ServiceR
     for value in unique {
         let task = uuid::Uuid::parse_str(&value).ok().and_then(|id| exact.get(&id));
         if value.len() == 36 && let Some(task) = task {
-            resolved.insert(value.clone(), view(flow, value, task).await);
+            let item = match task {
+                Some(task) => view(flow, value.clone(), task).await,
+                None => View::new(value.clone(), S::NotFound),
+            };
+            resolved.insert(value, item);
         } else if value.starts_with("bcs_intent_") && value.len() == 43 {
             intents.push(value);
         } else {
@@ -221,12 +228,14 @@ pub(crate) async fn status(flow: &BcsMessageFlow, refs: Vec<String>) -> ServiceR
 async fn prefix_status(flow: &BcsMessageFlow, refs: Vec<String>) -> ServiceResult<Vec<View>> {
     let prefixes = refs.iter().map(|value| prefix(value)).collect::<ServiceResult<std::collections::BTreeSet<_>>>()?;
     let prefixes: Vec<_> = prefixes.into_iter().collect();
-    let legacy_intents = legacy_suppressions(flow, &prefixes).await?;
-    let rows = match &flow.managed_deliveries {
-        Some(service) => service.lookup(DeliveryLookup::TaskPrefixes {
-            prefixes, legacy_intents:legacy_intents.clone(), retained_after_ms: chrono::Utc::now().timestamp_millis().saturating_sub(RETENTION_MS),
-        }).await.map_err(|_| ServiceError::InternalError("task lookup unavailable".into()))?,
-        None => Vec::new(),
+    let Some(legacy_intents) = flow.task_store.known_legacy_intents(&prefixes).await else {
+        return Ok(refs.into_iter().map(|value| View::new(value, S::Unknown)).collect());
+    };
+    let scope = DeliveryLookup::TaskPrefixes {
+        prefixes, legacy_intents: legacy_intents.clone(), retained_after_ms: chrono::Utc::now().timestamp_millis().saturating_sub(RETENTION_MS),
+    };
+    let Some(rows) = history_rows(flow, scope).await? else {
+        return Ok(refs.into_iter().map(|value| View::new(value, S::Unknown)).collect());
     };
     let mut result = Vec::new();
     let mut cache: BTreeMap<String, View> = BTreeMap::new();
@@ -264,7 +273,7 @@ async fn cancel_inner(flow: &BcsMessageFlow, value: &str, reason: &str) -> Servi
     use bcs_service_api::core::message_delivery::DeliveryLifecycleEvent as Event;
     let mut exact = exact_dispatches(flow, &[value.to_owned()]).await?;
     let mut tasks = match exact.pop_first() {
-        Some((_, task)) => vec![task],
+        Some((_, task)) => task.into_iter().collect(),
         None => lookup(flow, value).await?,
     };
     let simple = |s| View::new(value.into(), s);

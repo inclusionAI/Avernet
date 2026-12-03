@@ -1,7 +1,7 @@
 //! Compatibility lookup for short references and deliveries with historical random keys.
-use bcs_db_api::DbStatement;
+use bcs_db_api::{DbStatement, db_get_column};
 use bcs_domain::message_delivery::PersistedMessageDelivery;
-use bcs_service_api::port::repo::message_delivery::MessageDeliveryRepoError as Error;
+use bcs_service_api::port::repo::message_delivery::{MessageDeliveryRepoError as Error, TASK_HANDLE_HISTORY_LIMIT};
 use crate::MySqlMessageStore;
 
 pub(crate) fn valid_prefix(prefix: &str) -> bool {
@@ -26,7 +26,7 @@ pub(crate) async fn lookup_batch(repo: &MySqlMessageStore, prefixes: &[String], 
     let legacy = if legacy_intents.is_empty() { "SELECT NULL AS intent WHERE 0=1".to_owned() }
         else { vec!["SELECT ? AS intent"; legacy_intents.len()].join(" UNION ALL ") };
     params.extend(legacy_intents.iter().map(|id| bcs_db_api::DbValue::from(id.as_str())));
-    params.extend([cutoff.into(), cutoff.into(), repo.env.as_str().into(), repo.env.as_str().into()]);
+    params.extend([repo.env.as_str().into(), cutoff.into(), cutoff.into(), repo.env.as_str().into(), repo.env.as_str().into()]);
 
     // Only static JSON paths are interpolated. Prefixes, environments and cutoffs are bound.
     let extract = |path: &str| {
@@ -34,11 +34,16 @@ pub(crate) async fn lookup_batch(repo: &MySqlMessageStore, prefixes: &[String], 
         if repo.flavor == bcs_db_api::DbSqlFlavor::Mysql { format!("JSON_UNQUOTE({json})") } else { json }
     };
     let sql = format!(include_str!("task_lookup.sql"), selectors = selectors, legacy = legacy,
+        history_limit = TASK_HANDLE_HISTORY_LIMIT, probe_limit = TASK_HANDLE_HISTORY_LIMIT + 1,
         leg = extract("$.task.leg"), task_id = extract("$.task.task_id"),
         intent_id = extract("$.task.assignment_intent_id"), rejected = extract("$.task_rejected_id"),
         uncertain = extract("$.task_uncertain_id"));
     let rows = repo.db.query(DbStatement::with_params(sql, params)).await.map_err(|e| Error::Storage(e.to_string()))?;
-    rows.into_iter().map(crate::delivery::row_to_delivery).collect()
+    rows.into_iter().map(|row| {
+        let exceeded: i64 = db_get_column(&row, "history_exceeded").map_err(|e| Error::Storage(e.to_string()))?;
+        if exceeded != 0 { return Err(Error::TaskHistoryLimit); }
+        crate::delivery::row_to_delivery(row)
+    }).collect()
 }
 
 pub(crate) fn memory(rows: &[PersistedMessageDelivery], prefix: &str, cutoff: i64, legacy_intents: &[String]) -> Result<Vec<PersistedMessageDelivery>, Error> {
