@@ -160,6 +160,33 @@ fn collaborate_run_requires_panel_component_for_dependent_arguments() {
 }
 
 #[test]
+fn collaborate_cancel_parses_run_and_optional_reason() {
+    let cli = Cli::try_parse_from([
+        "bcs-cli",
+        "collaborate",
+        "--token",
+        "test-token",
+        "cancel",
+        "sm-123",
+        "--reason",
+        "stuck node",
+    ])
+    .unwrap();
+
+    match cli.command {
+        Commands::Collaboration {
+            token: Some(token),
+            command: CollaborationCommands::Cancel { run, reason },
+        } => {
+            assert_eq!(token, "test-token");
+            assert_eq!(run, "sm-123");
+            assert_eq!(reason.as_deref(), Some("stuck node"));
+        }
+        _ => panic!("expected collaborate cancel command"),
+    }
+}
+
+#[test]
 fn panel_opening_message_requires_object_params() {
     let error = build_panel_opening_message(
         Some("partnerPanel.OneShotRunView".to_string()),

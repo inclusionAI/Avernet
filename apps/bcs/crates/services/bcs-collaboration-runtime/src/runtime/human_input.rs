@@ -287,6 +287,25 @@ pub(super) fn human_input_prompt_actor_ids(
             ));
         }
 
+        // A terminal Run must not keep owning the session's Human-input
+        // channel. `get_run_by_session_id` deliberately returns the latest Run
+        // regardless of status (history/recovery need it), so the lock release
+        // has to be decided here: once the Run is completed/failed/aborted the
+        // session is ordinary chat again and the driver Bot must be able to
+        // send messages and start the next Run. StateMachine groups still
+        // require a live Run, so they keep the explicit conflict below.
+        if !matches!(
+            run.status,
+            StateMachineRunStatus::Pending | StateMachineRunStatus::Running
+        ) {
+            if state_machine_group {
+                return Err(CollaborationRuntimeError::Conflict(
+                    "state-machine session has no active run".to_string(),
+                ));
+            }
+            return Ok(HandleSessionHumanInputOutcome::NotStateMachine);
+        }
+
         let pending = self
             .list_pending_human_nodes(ListPendingHumanNodesCommand {
                 run_id: run.run_id.clone(),

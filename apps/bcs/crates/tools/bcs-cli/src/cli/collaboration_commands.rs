@@ -230,6 +230,45 @@ pub(super) async fn execute(
                 }
             }
 
+            CollaborationCommands::Cancel { run, reason } => {
+                let token = get_token(token.as_deref())?;
+                let client = create_client(
+                    &bcs_url,
+                    &token,
+                    bcs_cookie.as_deref(),
+                    oauth_headers.as_ref(),
+                );
+                debug_request!(
+                    debug,
+                    "POST",
+                    &format!("/state-machine-runs/{run}/cancel"),
+                    json!({ "reason": &reason })
+                );
+                let result = client
+                    .cancel_collaboration_run(&run, reason.as_deref())
+                    .await?;
+                debug_response!(debug, "200", &result);
+                if structured_mode {
+                    println!("{}", serde_json::to_string(&result)?);
+                } else {
+                    println!("State-machine run cancelled:");
+                    println!(
+                        "  Run: {}",
+                        result
+                            .get("run_id")
+                            .and_then(serde_json::Value::as_str)
+                            .unwrap_or(&run)
+                    );
+                    println!(
+                        "  Status: {}",
+                        result
+                            .get("status")
+                            .and_then(serde_json::Value::as_str)
+                            .unwrap_or("?")
+                    );
+                }
+            }
+
             CollaborationCommands::Validate { file } => {
                 let definition_yaml = std::fs::read_to_string(&file).map_err(|error| {
                     anyhow!("Failed to read YAML file {}: {error}", file.display())
