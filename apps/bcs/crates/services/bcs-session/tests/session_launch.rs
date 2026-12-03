@@ -23,11 +23,16 @@ use bcs_session_store::MemorySessionRepo;
 
 #[derive(Default)]
 struct RecordingRuntime {
+    initial_bots: Mutex<Vec<String>>,
     commands: Mutex<Vec<StartStateMachineRunCommand>>,
 }
 
 #[async_trait]
 impl CollaborationRuntimeService for RecordingRuntime {
+    async fn configured_initial_bot_ids(&self, _: &Group) -> Result<Vec<String>, CollaborationRuntimeError> {
+        Ok(self.initial_bots.lock().unwrap().clone())
+    }
+
     async fn start_state_machine_run(
         &self,
         command: StartStateMachineRunCommand,

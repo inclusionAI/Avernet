@@ -266,21 +266,18 @@ impl MemoryBotRepo {
             )?;
         }
 
-        // Swap the authority projection (the staged pass
-        // is all-or-nothing), then the infallible
-        // runtime tombstone.
-        *state_guard = staged;
+        // Stage fallible disk revocation before publishing authority or live
+        // indexes, with no await between the durable commit and local swaps.
         if changed {
-            self.bots.write().await.remove(bot_id);
-            self.token_to_bot
-                .write()
-                .await
-                .retain(|_, value| value != bot_id);
-            self.deleted_bot_ids
-                .write()
-                .await
-                .insert(bot_id.to_string());
+            let mut bots = self.bots.write().await;
+            let mut tokens = self.token_to_bot.write().await;
+            let mut deleted = self.deleted_bot_ids.write().await;
+            self.revoke_disk_registration(bot_id).await?;
+            bots.remove(bot_id);
+            tokens.retain(|_, value| value != bot_id);
+            deleted.insert(bot_id.to_string());
         }
+        *state_guard = staged;
         Ok(changed)
     }
 

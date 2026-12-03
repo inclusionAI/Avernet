@@ -177,3 +177,37 @@ async fn roster_without_a_lead_uses_the_configured_driver() {
         matches!(error, SessionLaunchError::Internal(ServiceError::BotNotFound(id)) if id == "old-driver")
     );
 }
+
+#[tokio::test]
+async fn missing_initial_assignee_never_reaches_run_creation() {
+    let fixture = Fixture::new();
+    fixture.add_bot("driver", "alice").await;
+    let mut group = Group::new(
+        "group",
+        "driver",
+        vec![Participant::bot("driver", ParticipantRole::Driver)],
+    );
+    group.group_strategy = GroupStrategy::StateMachine;
+    fixture.add_group(group).await;
+    *fixture.runtime.initial_bots.lock().unwrap() = vec!["driver".into(), "retired-worker".into()];
+    for _ in 0..2 {
+        let launch = CreateSessionLaunch {
+            request: SessionLaunchRequest {
+                kind: None,
+                ..request(human("alice"), "group", None)
+            },
+        };
+        assert!(
+            matches!(fixture.service.create(launch).await, Err(SessionLaunchError::Internal(ServiceError::BotNotFound(id))) if id == "retired-worker")
+        );
+    }
+    assert!(fixture.runtime.commands.lock().unwrap().is_empty());
+    assert_eq!(
+        fixture
+            .session_repo
+            .count_by_group("group", None, None, None)
+            .await
+            .unwrap(),
+        0
+    );
+}

@@ -26,6 +26,14 @@ Session creation uses this read instead of cached Bot metadata: an offline regis
 is sufficient, and another process's completed retirement is visible. SQL reads at
 most 100 IDs per statement, once per chunk (normally one ID); DB failure is not absence.
 
+In local memory mode, disk-backed registrations store their environment in `bot.json`.
+Cold delivery, Agent discovery and Session admission can use this positive registration
+evidence after eviction or restart without restoring a connection or management edge.
+Retirement revokes the evidence before reporting success and retains display data.
+Unmarked legacy files (indistinguishable from retained tombstones) are not sufficient
+for a cold lookup: re-register the Bot in the intended environment. Malformed profiles
+and I/O errors fail the routing read rather than being classified as absence.
+
 Bot/Provider repository implementations own SQL and process-local caching.
 DbProviderStore caches binding presence (including negative results), Provider
 records and by-kind credentials with bounded 30-second TTL caches. Successful

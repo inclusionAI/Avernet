@@ -182,6 +182,12 @@ pub trait BotRepoPort: Send + Sync {
         Ok(self.get(bot_id).await)
     }
 
+    /// Strict routing lookup; local stores may use a persisted, environment-scoped
+    /// registration after heartbeat eviction. Does not establish caller identity.
+    async fn try_get_for_delivery(&self, id: &str) -> ServiceResult<Option<RegisteredBot>> {
+        self.try_get(id).await
+    }
+
     /// Strict batch read (input order, deduplicated by bot_uuid,
     /// absent ids skipped): every persistence failure is an `Err`
     /// — never a silently omitted candidate. SQL stores SHOULD

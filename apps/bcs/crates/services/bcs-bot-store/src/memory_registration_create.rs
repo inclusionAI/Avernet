@@ -1,14 +1,9 @@
 //! Atomic local creation with no replacement of existing memory or files.
 //!
-//! This memory adapter does not provide durable pending-registration recovery.
-//! Cancellation while awaiting blocking persistence can leave a complete file
-//! without a published in-memory Bot. A retry refuses that file without hydrating
-//! it, so the caller's active-Bot check fails closed. The same applies after a
-//! repository restart. Files alone cannot prove a Bot is active: deletion markers
-//! are process-local and another writer may have rotated its token or metadata.
-//! Use PersistentBotRepo for durable creation; scoped registration does not replay
-//! credentials or resume owner-edge writes. Do not recover this
-//! window by publishing the retry's candidate or blindly loading the old file.
+//! Files do not restore ownership or credentials into the live registry. A committed,
+//! environment-tagged profile can prove offline delivery registration only. A worker
+//! stages a private file; the caller publishes it under the registration guards so
+//! cancellation cannot publish routing proof for an abandoned registration.
 
 use std::io::{ErrorKind, Write};
 use std::path::Path;
@@ -81,6 +76,7 @@ impl MemoryBotRepo {
         let mut audit = self.control_plane_audit.write().await;
         let now = unix_millis();
         let persisted = PersistedCapabilities {
+            registration_env: Some(resolve_env()),
             bot_id: bot_id.clone(),
             name: capabilities.name.clone(),
             summary: capabilities.summary.clone(),
@@ -104,11 +100,7 @@ impl MemoryBotRepo {
             friend_check_in_strategy: Default::default(),
         };
         let path = self.bot_info_path(&bot_id);
-        let created = tokio::task::spawn_blocking(move || persist_once(&path, &persisted))
-            .await
-            .map_err(|_| {
-                ServiceError::InternalError("Bot registration persistence task failed".into())
-            })??;
+        let created = persist_once(path, persisted).await?;
         if !created {
             return Ok(false);
         }
@@ -164,26 +156,24 @@ fn existing_record(path: &Path, bot_id: &str) -> ServiceResult<bool> {
     }
 }
 
-pub(super) fn persist_once(path: &Path, record: &PersistedCapabilities) -> ServiceResult<bool> {
-    if existing_record(path, &record.bot_id)? {
-        return Ok(false);
-    }
-    let directory = path
-        .parent()
-        .ok_or_else(|| ServiceError::InternalError("invalid Bot registration path".into()))?;
-    std::fs::create_dir_all(directory)?;
-    let content = serde_json::to_vec_pretty(record)
-        .map_err(|_| ServiceError::InternalError("Bot registration serialization failed".into()))?;
-    // Write a private temporary file completely before linking it into place.
-    // persist_noclobber atomically refuses an existing destination, including
-    // one created by a separate repository instance/process after our read.
-    let mut pending = tempfile::NamedTempFile::new_in(directory)?;
-    pending.write_all(&content)?;
-    pending.as_file().sync_all()?;
-    match pending.persist_noclobber(path) {
+pub(super) async fn persist_once(path: std::path::PathBuf, record: PersistedCapabilities) -> ServiceResult<bool> {
+    let bot_id = record.bot_id.clone();
+    let stage_path = path.clone();
+    let pending = tokio::task::spawn_blocking(move || -> ServiceResult<_> {
+        if existing_record(&stage_path, &record.bot_id)? { return Ok(None); }
+        let directory = stage_path.parent().ok_or_else(|| ServiceError::InternalError("invalid Bot registration path".into()))?;
+        std::fs::create_dir_all(directory)?;
+        let mut file = tempfile::NamedTempFile::new_in(directory)?;
+        serde_json::to_writer_pretty(&mut file, &record)?;
+        file.flush()?;
+        file.as_file().sync_all()?;
+        Ok(Some(file))
+    }).await.map_err(|_| ServiceError::InternalError("Bot registration persistence task failed".into()))??;
+    let Some(pending) = pending else { return Ok(false); };
+    match pending.persist_noclobber(&path) {
         Ok(_) => Ok(true),
         Err(error) if error.error.kind() == ErrorKind::AlreadyExists => {
-            if existing_record(path, &record.bot_id)? {
+            if existing_record(&path, &bot_id)? {
                 Ok(false)
             } else {
                 Err(ServiceError::InternalError(

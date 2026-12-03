@@ -4,8 +4,8 @@ impl BotCore {
     pub(super) async fn resolve_delivery_target_impl(&self, bot_id: &str, for_abort:bool) -> ServiceResult<BotDeliveryTarget> {
         let bot = self
             .repo
-            .get(bot_id)
-            .await
+            .try_get_for_delivery(bot_id)
+            .await?
             .ok_or_else(|| ServiceError::BotNotFound(bot_id.to_string()))?;
 
         let Some(bindings) = &self.provider_bindings else {

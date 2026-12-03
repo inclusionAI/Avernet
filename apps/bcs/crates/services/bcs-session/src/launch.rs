@@ -214,6 +214,16 @@ impl SessionLaunchApplication {
             .any(|participant| participant.bot_uuid == creator))
     }
 
+    async fn require_registered(&self, ids: Vec<String>) -> Result<(), SessionLaunchError> {
+        if !ids.is_empty() {
+            let registered = self.registry.registered_bot_ids(&ids).await?;
+            if let Some(id) = ids.into_iter().find(|id| !registered.contains(id)) {
+                return Err(ServiceError::BotNotFound(id).into());
+            }
+        }
+        Ok(())
+    }
+
     fn starts_state_machine(group: &Group, kind: SessionKind) -> bool {
         group.group_strategy == GroupStrategy::StateMachine && kind == SessionKind::ServiceInvocation
     }
@@ -583,17 +593,15 @@ impl SessionLaunchService for SessionLaunchApplication {
         let prepared = self.prepare(command.request).await?;
         // Validate after authorization but before the first Session write. Display
         // name backfill intentionally includes retired Bots and is not a liveness check.
-        let required_ids = if Self::starts_state_machine(&prepared.group, prepared.params.session_kind) {
-            vec![prepared.group.driver_bot.clone()]
+        if Self::starts_state_machine(&prepared.group, prepared.params.session_kind) {
+            let driver = &prepared.group.driver_bot;
+            self.require_registered(vec![driver.clone()]).await?;
+            let mut initial = self.runtime.configured_initial_bot_ids(&prepared.group).await?;
+            initial.retain(|id| id != driver);
+            self.require_registered(initial).await?;
         } else {
-            prepared.group.context_lead_bot_ids(&prepared.params.participants)
-                .into_iter()
-                .map(str::to_owned)
-                .collect()
-        };
-        let registered = self.registry.registered_bot_ids(&required_ids).await?;
-        if let Some(id) = required_ids.into_iter().find(|id| !registered.contains(id)) {
-            return Err(ServiceError::BotNotFound(id).into());
+            let leads = prepared.group.context_lead_bot_ids(&prepared.params.participants);
+            self.require_registered(leads.into_iter().map(str::to_owned).collect()).await?;
         }
         let outcome = self
             .sessions

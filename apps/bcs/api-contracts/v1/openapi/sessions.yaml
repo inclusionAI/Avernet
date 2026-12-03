@@ -187,7 +187,7 @@ GroupSessionsPath:
             schema:
               $ref: ../shared.yaml#/ErrorEnvelope
       "404":
-        description: Group is missing or hidden, or a Bot required to lead the launch is no longer registered.
+        description: Group is missing or hidden, or a launch lead or initial state-machine node assignee is not registered.
         x-error-codes:
           - group_not_found
           - bot_not_found

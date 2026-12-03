@@ -229,6 +229,7 @@ impl MemoryBotRepo {
         // way the base create path refuses its retries.
         let now = super::unix_millis();
         let persisted = PersistedCapabilities {
+            registration_env: Some(env.clone()),
             bot_id: bot_id.clone(),
             name: capabilities.name.clone(),
             summary: capabilities.summary.clone(),
@@ -252,15 +253,7 @@ impl MemoryBotRepo {
             friend_check_in_strategy: Default::default(),
         };
         let path = self.bot_info_path(&bot_id);
-        let created = tokio::task::spawn_blocking(move || {
-            super::registration_create::persist_once(&path, &persisted)
-        })
-        .await
-        .map_err(|_| {
-            ServiceError::InternalError(
-                "Bot registration persistence task failed".into(),
-            )
-        })??;
+        let created = super::registration_create::persist_once(path, persisted).await?;
         if !created {
             return Ok(false);
         }
