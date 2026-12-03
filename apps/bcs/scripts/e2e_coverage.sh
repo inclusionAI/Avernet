@@ -395,6 +395,10 @@ if [[ "$no_stop" -eq 0 ]]; then
   e2e_unreachable_memory_repos=(
     bcs-bot-store/src/memory.rs
     bcs-bot-store/src/memory_authority.rs
+    # Manager and transfer writes split out of the memory authority store. The
+    # shared-stack authority story exercises SQL; count these again on any E2E hit.
+    bcs-bot-store/src/memory_authority_managers.rs
+    bcs-bot-store/src/memory_authority_transfers.rs
     # Candidate-owner batch spine split from the memory authority facet;
     # 66 changed instrumentable lines had zero hits in the 2026-11 SQLite E2E measurement.
     bcs-bot-store/src/memory_ownerships_batch.rs

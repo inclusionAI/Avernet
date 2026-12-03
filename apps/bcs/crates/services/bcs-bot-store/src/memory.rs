@@ -181,6 +181,10 @@ pub struct MemoryBotRepo {
 /// Persisted capabilities format.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct PersistedCapabilities {
+    /// Positive registration evidence for offline routing, not a credential. Old
+    /// profiles and retired registrations intentionally have no evidence.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    registration_env: Option<String>,
     bot_id: String,
     #[serde(default)]
     name: Option<String>,
@@ -914,6 +918,20 @@ mod tests {
         let active = registry.list_active().await;
         assert_eq!(active.len(), 1);
         assert_eq!(active[0].bot_uuid, "bot2");
+    }
+
+    #[tokio::test]
+    async fn routing_registration_outlives_a_cleaned_up_heartbeat() {
+        let dir = tempfile::tempdir().unwrap();
+        let repo = MemoryBotRepo::with_base_dir(dir.path().into());
+        let ids = ["offline".to_string()];
+        repo.register(ids[0].clone(), Default::default()).await.unwrap();
+        repo.save_to_storage(&ids[0], &Default::default()).await.unwrap();
+        repo.bots.write().await.get_mut(&ids[0]).unwrap().last_heartbeat = Instant::now() - BOT_EXPIRY - Duration::from_secs(1);
+        repo.cleanup_expired().await;
+        assert!(repo.get(&ids[0]).await.is_none());
+        assert!(repo.registered_bot_ids(&ids).await.unwrap().contains(&ids[0]));
+        assert!(repo.try_get_for_delivery(&ids[0]).await.unwrap().is_some());
     }
 
     #[tokio::test]
