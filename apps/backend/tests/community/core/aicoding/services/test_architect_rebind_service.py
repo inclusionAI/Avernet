@@ -26,6 +26,10 @@ from agentclaw.community.core.bot_management.services.bot_service import (
 from agentclaw.community.core.aicoding.services.architect_rebind_service import (
     ArchitectRebindService,
 )
+from agentclaw.community.core.bot_management.services.accs_registry_service import (
+    AccsBotRegistryService,
+    AccsRegistryError,
+)
 
 
 ARCH_ID = "arch1"
@@ -37,6 +41,7 @@ def _make_service() -> ArchitectRebindService:
     svc = ArchitectRebindService.__new__(ArchitectRebindService)
     svc._repository = MagicMock()
     svc._template_service = MagicMock()
+    svc._accs_registry = MagicMock()
     return svc
 
 
@@ -49,7 +54,13 @@ def _architect_bot(bot_id: str = ARCH_ID, is_domain: bool = True) -> dict:
 
 
 def _coding_bot(bot_id: str = "c1", template_type: str = "applicationCoding") -> dict:
-    return {"bot_id": bot_id, "template_type": template_type, "owner_id": OPERATOR}
+    return {
+        "bot_id": bot_id,
+        "template_type": template_type,
+        "owner_id": OPERATOR,
+        # bot 行时间早于换绑时刻：move 的 revision = max(bot 行, 模板行) 取模板
+        "gmt_modified": "2026-11-01T00:00:00Z",
+    }
 
 
 def _template(bot_id: str = "c1", ext: dict | None = None) -> dict:
@@ -149,7 +160,7 @@ class TestRebindCodingBotToArchitect:
         svc = _make_service()
         svc._repository.get_by_id.return_value = None
         with pytest.raises(BotNotFoundError):
-            svc._rebind_coding_bot_to_architect("missing", ARCH_ID, OPERATOR)
+            svc._rebind_coding_bot_to_architect("missing", ARCH_ID, OPERATOR, target_architect={"bot_id": TARGET_ID, "bot_name": "T", "owner_id": OPERATOR})
         # owner check moved to architect side -> not used here
         svc._repository.get_by_id_and_owner.assert_not_called()
 
@@ -157,7 +168,7 @@ class TestRebindCodingBotToArchitect:
         svc = _make_service()
         svc._repository.get_by_id.return_value = _coding_bot(template_type="other")
         with pytest.raises(BotServiceError):
-            svc._rebind_coding_bot_to_architect("c1", ARCH_ID, OPERATOR)
+            svc._rebind_coding_bot_to_architect("c1", ARCH_ID, OPERATOR, target_architect={"bot_id": TARGET_ID, "bot_name": "T", "owner_id": OPERATOR})
         svc._template_service.get_template.assert_not_called()
 
     def test_template_missing_raises_service_error(self):
@@ -165,7 +176,7 @@ class TestRebindCodingBotToArchitect:
         svc._repository.get_by_id.return_value = _coding_bot()
         svc._template_service.get_template.return_value = None
         with pytest.raises(BotServiceError):
-            svc._rebind_coding_bot_to_architect("c1", ARCH_ID, OPERATOR)
+            svc._rebind_coding_bot_to_architect("c1", ARCH_ID, OPERATOR, target_architect={"bot_id": TARGET_ID, "bot_name": "T", "owner_id": OPERATOR})
 
     def test_ext_not_dict_is_coerced_and_rebinds(self):
         svc = _make_service()
@@ -174,7 +185,7 @@ class TestRebindCodingBotToArchitect:
         svc._template_service.update_template.return_value = {
             "bot_id": "c1", "ext": {"architect_bot_id": ARCH_ID}
         }
-        result = svc._rebind_coding_bot_to_architect("c1", ARCH_ID, OPERATOR)
+        result = svc._rebind_coding_bot_to_architect("c1", ARCH_ID, OPERATOR, target_architect={"bot_id": TARGET_ID, "bot_name": "T", "owner_id": OPERATOR})
         assert result["changed"] is True
         # ext None -> coerced to {} -> only architect_bot_id set
         new_ext = svc._template_service.update_template.call_args.args[1]
@@ -186,7 +197,7 @@ class TestRebindCodingBotToArchitect:
         svc._template_service.get_template.return_value = _template(
             ext={"architect_bot_id": ARCH_ID}
         )
-        result = svc._rebind_coding_bot_to_architect("c1", ARCH_ID, OPERATOR)
+        result = svc._rebind_coding_bot_to_architect("c1", ARCH_ID, OPERATOR, target_architect={"bot_id": TARGET_ID, "bot_name": "T", "owner_id": OPERATOR})
         assert result["changed"] is False
         assert result["previous_architect_bot_id"] == ARCH_ID
         svc._template_service.update_template.assert_not_called()
@@ -199,7 +210,7 @@ class TestRebindCodingBotToArchitect:
         )
         updated = {"bot_id": "c1", "ext": {"architect_bot_id": ARCH_ID, "token": "enc:v1:abc"}}
         svc._template_service.update_template.return_value = updated
-        result = svc._rebind_coding_bot_to_architect("c1", ARCH_ID, OPERATOR)
+        result = svc._rebind_coding_bot_to_architect("c1", ARCH_ID, OPERATOR, target_architect={"bot_id": TARGET_ID, "bot_name": "T", "owner_id": OPERATOR})
         assert result["changed"] is True
         assert result["previous_architect_bot_id"] == "old"
         assert result["template"] is updated
@@ -366,7 +377,11 @@ class TestRebindArchitectBotBatch:
             "c5": _template("c5", ext={"architect_bot_id": "old"}),
         }
         svc._template_service.get_template.side_effect = lambda bid: templates[bid]
-        updated = {"bot_id": "x", "ext": {"architect_bot_id": TARGET_ID}}
+        updated = {
+            "bot_id": "x",
+            "ext": {"architect_bot_id": TARGET_ID},
+            "gmt_modified": "2026-12-01T00:00:00Z",
+        }
 
         def _update(bid, ext, template_type=None):
             if bid == "c1":
@@ -378,6 +393,7 @@ class TestRebindArchitectBotBatch:
             raise AssertionError(f"unexpected update call for {bid}")
 
         svc._template_service.update_template.side_effect = _update
+        svc._accs_registry.move.return_value = True
 
         result = svc.rebind_architect_bot_batch(
             ["c1", "c2", "c3", "c4", "c5"], ARCH_ID, TARGET_ID, OPERATOR
@@ -393,6 +409,7 @@ class TestRebindArchitectBotBatch:
             "changed": True,
             "previous_architect_bot_id": "old",
             "architect_bot_id": TARGET_ID,
+            "accs_synced": True,
         }
         assert by_id["c2"]["success"] is False and by_id["c2"]["error_code"] == "not_found"
         assert by_id["c3"]["success"] is False and by_id["c3"]["error_code"] == "invalid"
@@ -402,3 +419,169 @@ class TestRebindArchitectBotBatch:
         assert "token" not in by_id["c1"]
         # source owner-scoped check happened exactly once for the whole batch
         assert svc._repository.get_by_id_and_owner.call_count == 1
+
+
+# ===========================================================================
+# accs v2 rebind 同步（changed=True 后 memberships:change 整组移动，best-effort）
+# ===========================================================================
+class TestAccsRebindSync:
+    def _rebind_with_related_bots(self, svc, target_architect=None, **ext_extra):
+        svc._repository.get_by_id.return_value = _coding_bot()
+        ext = {"architect_bot_id": "old"}
+        ext.update(ext_extra)
+        svc._template_service.get_template.return_value = _template(ext=ext)
+        svc._template_service.update_template.return_value = {
+            "ext": ext, "gmt_modified": "2026-12-01T00:00:00Z",
+        }
+        return svc._rebind_coding_bot_to_architect(
+            "c1", TARGET_ID, OPERATOR,
+            target_architect=target_architect
+            or {"bot_id": TARGET_ID, "bot_name": "T", "owner_id": OPERATOR},
+        )
+
+    def test_changed_bot_moves_with_quality_children(self):
+        svc = _make_service()
+        result = self._rebind_with_related_bots(
+            svc,
+            related_bots=[
+                {"bot_id": "qc-1", "template_key": "k"},
+                {"bot_id": None, "template_key": "k", "pending": True},
+                {"bot_id": "qc-2", "template_key": "k", "pending": True},
+            ],
+        )
+        assert result["accs_synced"] is True
+        kwargs = svc._accs_registry.move.call_args.kwargs
+        assert kwargs["from_ref"] == "agent:old"
+        assert kwargs["to_ref"] == f"agent:{TARGET_ID}"
+        # 应用主体不传 role；质检子随行明传 role=quality
+        # pending 槽位（bot_id 为空或显式 pending）不随父移动
+        assert kwargs["members"] == [
+            {"principalRef": "agent:c1"},
+            {"principalRef": "agent:qc-1", "role": "quality"},
+        ]
+
+    def test_move_sends_stable_key_derived_from_group_route_and_row_revision(self):
+        svc = _make_service()
+        self._rebind_with_related_bots(
+            svc, related_bots=[{"bot_id": "qc-1", "template_key": "k"}]
+        )
+        kwargs = svc._accs_registry.move.call_args.kwargs
+        revision = AccsBotRegistryService.revision_from_timestamp(
+            "2026-12-01T00:00:00Z"
+        )
+        assert kwargs["revision"] == revision
+        # 键覆盖「成员集 + from→to 路由」：同组换不同目标绝不撞键
+        assert kwargs["idempotency_key"] == AccsBotRegistryService.build_idempotency_key(
+            "move",
+            AccsBotRegistryService.build_group_fact_key(
+                ["c1", "qc-1"], f"old->{TARGET_ID}"
+            ),
+            revision,
+        )
+
+    def test_move_skipped_when_bot_deleted_after_local_commit(self):
+        # 交删竞态：软删落在「读 Bot → 改模板」之间时，move 若照发会拿到比
+        # 注销更大的 revision，retire 被判 STALE_CHANGE 而 Bot 关系残留。
+        # 屏障 = 提交后复查存活：已删则跳过 move，注销必然胜出。
+        svc = _make_service()
+        svc._accs_registry.is_configured = True
+        svc._repository.get_by_id.side_effect = [_coding_bot(), None]
+        ext = {"architect_bot_id": "old"}
+        svc._template_service.get_template.return_value = _template(ext=ext)
+        svc._template_service.update_template.return_value = {
+            "ext": ext, "gmt_modified": "2026-12-01T00:00:00Z",
+        }
+        result = svc._rebind_coding_bot_to_architect(
+            "c1", TARGET_ID, OPERATOR,
+            target_architect={
+                "bot_id": TARGET_ID, "bot_name": "T",
+                "owner_id": OPERATOR, "gmt_modified": "2026-12-01T00:00:00Z",
+            },
+        )
+        # 本地事实优先（changed=True），accs 侧未同步显式可见
+        assert result["changed"] is True
+        assert result["accs_synced"] is False
+        svc._accs_registry.move.assert_not_called()
+
+    def test_rebind_without_old_architect_joins_without_from(self):
+        svc = _make_service()
+        svc._repository.get_by_id.return_value = _coding_bot()
+        svc._template_service.get_template.return_value = _template(ext={})
+        svc._template_service.update_template.return_value = {
+            "ext": {}, "gmt_modified": "2026-12-01T00:00:00Z",
+        }
+        result = svc._rebind_coding_bot_to_architect(
+            "c1", TARGET_ID, OPERATOR,
+            target_architect={"bot_id": TARGET_ID, "bot_name": "T", "owner_id": OPERATOR},
+        )
+        kwargs = svc._accs_registry.move.call_args.kwargs
+        assert kwargs["from_ref"] is None
+        assert kwargs["to_ref"] == f"agent:{TARGET_ID}"
+        assert result["accs_synced"] is True
+
+    def test_target_team_missing_ensures_then_retries_same_key(self):
+        svc = _make_service()
+        svc._accs_registry.is_configured = True
+        svc._accs_registry.move.side_effect = [
+            AccsRegistryError("move", 409, '{"code":"TARGET_TEAM_MISSING"}'),
+            True,
+        ]
+        target_architect = {
+            "bot_id": TARGET_ID, "bot_name": "T",
+            "owner_id": OPERATOR, "gmt_modified": "2026-12-01T00:00:00Z",
+        }
+        self._rebind_with_related_bots(
+            svc,
+            target_architect=target_architect,
+            related_bots=[{"bot_id": "qc-1", "template_key": "k"}],
+        )
+        # 兜底建队经由共享装配口：携带目标架构 Bot 的真实 owner 引用
+        # （仅 owner；口径统一在 AccsBotRegistryService.ensure_team_for_architect）
+        assert svc._accs_registry.ensure_team_for_architect.call_args.args[0] == (
+            target_architect
+        )
+        # 原键原 revision 重试一次：两次 move 入参完全一致
+        first, second = svc._accs_registry.move.call_args_list
+        assert first.kwargs == second.kwargs
+
+    def test_noop_rebind_never_touches_accs(self):
+        svc = _make_service()
+        svc._repository.get_by_id.return_value = _coding_bot()
+        svc._template_service.get_template.return_value = _template(
+            ext={"architect_bot_id": ARCH_ID}
+        )
+        result = svc._rebind_coding_bot_to_architect(
+            "c1", ARCH_ID, OPERATOR,
+            target_architect={"bot_id": TARGET_ID, "bot_name": "T", "owner_id": OPERATOR},
+        )
+        assert result["changed"] is False
+        assert result["accs_synced"] is False
+        svc._accs_registry.move.assert_not_called()
+
+    def test_accs_failure_is_reported_not_raised(self):
+        svc = _make_service()
+        svc._accs_registry.move.side_effect = RuntimeError("accs down")
+        result = self._rebind_with_related_bots(svc)
+        # 本地 changed=True 的事实优先；accs 欠帐显式可见
+        assert result["changed"] is True
+        assert result["accs_synced"] is False
+
+    def test_idempotency_conflict_is_not_retried_with_a_fresh_key(self):
+        svc = _make_service()
+        svc._accs_registry.is_configured = True
+        svc._accs_registry.move.side_effect = AccsRegistryError(
+            "move", 409, '{"code":"IDEMPOTENCY_CONFLICT"}'
+        )
+        result = self._rebind_with_related_bots(svc)
+        assert result["accs_synced"] is False
+        # 严禁造新 key 绕过：只发了一次
+        assert svc._accs_registry.move.call_count == 1
+        svc._accs_registry.ensure_team_for_architect.assert_not_called()
+
+    def test_unconfigured_accs_reports_not_synced(self):
+        svc = _make_service()
+        svc._accs_registry.is_configured = False
+        result = self._rebind_with_related_bots(svc)
+        assert result["changed"] is True
+        assert result["accs_synced"] is False
+        svc._accs_registry.move.assert_not_called()
