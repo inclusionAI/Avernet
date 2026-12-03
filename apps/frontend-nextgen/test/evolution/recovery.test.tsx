@@ -606,8 +606,67 @@ it('keeps terminal Owner handoffs completed in the needs-owner category and pres
   const table = await screen.findByRole('table', { name: '诊断自愈记录列表' });
   expect(screen.getByRole('tab', { name: '需要你处理' })).toHaveAttribute('aria-selected', 'true');
   expect(recoveryApi.records).toHaveBeenLastCalledWith(expect.objectContaining({ needsOwner: true, status: undefined }), undefined);
-  expect(within(table).getByText('已完成')).toBeInTheDocument();
+  expect(within(table).getByText('已转交 Owner')).toBeInTheDocument();
   expect(within(table).queryByText('等待用户处理')).not.toBeInTheDocument();
   fireEvent.click(within(table).getByText('需要 Owner 接手处理'));
   expect(String(jest.mocked(history.push).mock.calls.at(-1)![0])).toContain('recoveryTaskId=SR-directory-name');
+});
+
+it.each(['owner_handoff', 'mcp_permission_required'] as const)(
+  'shows the complete Owner instructions and terminal history for %s without approval controls', async (completionReason) => {
+    const summary = '## 原任务目标\n\n读取指定文档。\n\n## 剩余阻塞\n\n文档检索后端不可用。\n\n## 具体 Owner 事项\n\n联系服务提供方确认检索服务状态。';
+    const task: RecoveryTask = {
+      taskId: 'handoff', status: 'completed', phase: 'plan', completionReason, canOperate: true,
+      request: { target: { bot_id: 'bot', entity_id: 'owner', env: 'prod', engine: 'OC' },
+        event_id: 'diagnosis', session_key: 'session', diagnosis: '读取文档时受阻。' },
+      plan: null, judgment: { effect: 'not_recovered', summary },
+      timeline: [
+        { event_id: 'message', at_ms: 2, actor: 'service', kind: 'message', summary: '发送续接指引',
+          payload: { result: { status: 'accepted', message: '请继续原任务。', delivery_key: 'guidance' } } },
+        { event_id: 'handoff', at_ms: 3, actor: 'agent', kind: 'termination', summary,
+          payload: { completion_reason: completionReason } },
+      ],
+    };
+    jest.mocked(recoveryApi.detail).mockResolvedValue(task);
+    render(<RecoveryDetail taskId={task.taskId} onBack={() => {}} />);
+    await screen.findByRole('heading', { name: 'Owner 处理指引' });
+    expect(screen.getByText('联系服务提供方确认检索服务状态。')).toBeVisible();
+    expect(screen.getAllByText('已转交 Owner').length).toBeGreaterThan(0);
+    expect(screen.getByText('本次自愈已结束，剩余事项需你接手处理。')).toBeVisible();
+    expect(screen.getByText('未恢复')).toBeVisible();
+    expect(screen.getAllByText('向 Bot 发送恢复指引').length).toBeGreaterThan(0);
+    expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
+    expect(screen.queryByText('未核验')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /停止任务|确认完整方案|拒绝方案|我已处理/ })).not.toBeInTheDocument();
+  },
+);
+
+it('keeps recovered historical handoffs as optional suggestions rather than blocking Owner work', async () => {
+  jest.mocked(recoveryApi.detail).mockResolvedValue({
+    taskId: 'recovered-handoff', status: 'completed', phase: 'verify', completionReason: 'owner_handoff',
+    canOperate: false, request: { target: { bot_id: 'bot', entity_id: 'owner', env: 'prod', engine: 'OC' },
+      event_id: 'diagnosis', session_key: 'session', diagnosis: '原任务受阻。' },
+    plan: null, judgment: { effect: 'recovered', summary: '原任务已完成；建议补充使用说明。' }, timeline: [],
+  });
+  render(<RecoveryDetail taskId="recovered-handoff" onBack={() => {}} />);
+  await screen.findByRole('heading', { name: 'Owner 优化建议' });
+  expect(screen.getByText('原任务已恢复，后续建议可按需处理，本次自愈已结束。')).toBeVisible();
+  expect(screen.queryByText('本次自愈已结束，剩余事项需你接手处理。')).not.toBeInTheDocument();
+  expect(screen.getByText('已恢复')).toBeVisible();
+});
+
+it('preserves all paragraphs of a result report without recognized result headings', async () => {
+  jest.mocked(recoveryApi.detail).mockResolvedValue({
+    taskId: 'complete-report', status: 'completed', phase: 'verify', canOperate: false,
+    request: { target: { bot_id: 'bot', entity_id: 'owner', env: 'prod', engine: 'OC' },
+      event_id: 'diagnosis', session_key: 'session', diagnosis: '原任务受阻。' },
+    plan: null, judgment: { effect: 'unknown', summary: '## 处理记录\n\n已发送指引。\n\n## 后续情况\n\n仍需要核对原任务结果。' },
+    final_summary: '已核查现场并发送指引，结果尚未确认。', timeline: [],
+  });
+  render(<RecoveryDetail taskId="complete-report" onBack={() => {}} />);
+  expect(await screen.findByText('仍需要核对原任务结果。')).toBeVisible();
+  expect(screen.getByText('已核查现场并发送指引，结果尚未确认。')).toBeVisible();
+  const header = screen.getByRole('heading', { name: '诊断与自愈详情' }).closest('header');
+  expect(header).toHaveTextContent('已结束');
+  expect(header).not.toHaveTextContent('已完成');
 });

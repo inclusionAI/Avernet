@@ -16,7 +16,7 @@ export function MarkdownReport({ content }: { content: string }) {
   const html = useMemo(() => sanitizeMarkdownHtml(markdown.render(content)), [content]);
   return (
     <SafeHtml
-      className="prose prose-sm max-w-none overflow-x-auto break-words dark:prose-invert"
+      className="markdown-body max-w-none overflow-x-auto break-words text-sm [&_ol]:list-decimal [&_ul]:list-disc"
       html={html}
     />
   );

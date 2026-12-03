@@ -1,6 +1,7 @@
 import { Button } from '@/components/ui/Button';
-import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { Textarea } from '@/components/ui/Textarea';
+import { isOwnerHandoff } from '@/domain/recovery/presentation';
+import { readableReport } from '@/domain/recovery/report';
 import type { RecoveryPlan, RecoveryTask } from '@/domain/recovery/types';
 import { type ReactNode, useState } from 'react';
 import { MarkdownReport } from '../OutputPrimitives';
@@ -218,6 +219,29 @@ export function RecoveryOwnerAction({
 }) {
   const request = task.ownerRequest;
   const [feedback, setFeedback] = useState('');
+  if (!task.simulation && isOwnerHandoff(task)) {
+    const recovered = task.judgment?.effect === 'recovered';
+    const handoff = task.timeline.findLast(
+      (event) =>
+        event.kind === 'termination' &&
+        ['owner_handoff', 'mcp_permission_required'].includes(String(event.payload.completion_reason)),
+    );
+    const instructions = task.judgment?.summary || handoff?.summary || task.final_summary;
+    return (
+      <div id="owner-cooperation" tabIndex={-1} className="scroll-mt-6 outline-none">
+        <Section title={recovered ? 'Owner 优化建议' : 'Owner 处理指引'}>
+          <div className={`${panel} space-y-3`}>
+            <p className="m-0 text-sm text-muted-foreground">
+              {recovered
+                ? '原任务已恢复，后续建议可按需处理，本次自愈已结束。'
+                : '本次自愈已结束，剩余事项需你接手处理。'}
+            </p>
+            <MarkdownReport content={readableReport(instructions || '未提供 Owner 处理指引，请查看处理记录。')} />
+          </div>
+        </Section>
+      </div>
+    );
+  }
   if (task.status !== 'waiting_owner' || request?.status !== 'pending') return null;
   return (
     <div id="owner-cooperation" tabIndex={-1} className="scroll-mt-6 outline-none">
@@ -260,22 +284,5 @@ export function RecoveryOwnerAction({
         </div>
       </Section>
     </div>
-  );
-}
-
-export function StopRecovery({ busy, onConfirm, error }: { busy: boolean; onConfirm(): Promise<void>; error: string }) {
-  return (
-    <ConfirmDialog
-      title="停止本次自愈？"
-      description={error || '后续自愈处理将取消，已经完成的操作不会撤销。'}
-      disabled={busy}
-      confirmText="停止自愈"
-      confirmVariant="destructive"
-      onConfirm={onConfirm}
-    >
-      <Button type="button" variant="outline" size="sm">
-        停止自愈
-      </Button>
-    </ConfirmDialog>
   );
 }
