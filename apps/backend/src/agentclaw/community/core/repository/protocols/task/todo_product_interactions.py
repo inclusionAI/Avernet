@@ -72,6 +72,11 @@ class TodoProductInteractionRepositoryProtocol(Protocol):
     ) -> tuple[TodoProductInteraction, ...]: ...
 
     @abstractmethod
+    def list_gate_failure_interactions(
+        self, *, limit: int
+    ) -> tuple[TodoProductInteraction, ...]: ...
+
+    @abstractmethod
     def list_stale_interactions(
         self,
         *,
@@ -109,7 +114,9 @@ class TodoProductInteractionRepositoryProtocol(Protocol):
     ) -> TodoProductInteraction: ...
 
     @abstractmethod
-    def get_blocking_interaction(self, *, todo_id: str) -> TodoProductInteraction | None: ...
+    def get_blocking_interaction(
+        self, *, todo_id: str
+    ) -> TodoProductInteraction | None: ...
 
     @abstractmethod
     def save_rollout_fence(

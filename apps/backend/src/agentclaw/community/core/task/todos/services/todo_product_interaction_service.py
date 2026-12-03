@@ -223,14 +223,14 @@ class TodoProductInteractionService(TodoProductInteractionServiceProtocol):
         self._start_delivery(interaction)
         return interaction
 
-    async def handle_gate_failure(
+    async def submit_gate_failure(
         self,
         *,
         todo_id: str,
         actor_id: str,
         stage_rollout_id: int,
         feedback: str,
-    ) -> bool:
+    ) -> TodoProductInteractionDeliveryState:
         normalized_todo = self._required(todo_id, "todo_id", MAX_TODO_ID_LENGTH)
         normalized_actor = self._required(actor_id, "actor_id", MAX_ACTOR_ID_LENGTH)
         normalized_feedback = self._required(
@@ -253,21 +253,59 @@ class TodoProductInteractionService(TodoProductInteractionServiceProtocol):
                 normalized_todo, stage_rollout_id
             ),
             kind=TodoProductInteractionKind.GATE_FAILURE,
-            actor_id="todo_assistant",
+            actor_id=normalized_actor,
             actor_name="待办助手",
             message=normalized_feedback,
             product_collet_id=self._collet_id(todo),
         )
-        if interaction.delivery_state is TodoProductInteractionDeliveryState.SUCCEEDED:
-            return True
-        if interaction.delivery_state is TodoProductInteractionDeliveryState.FAILED:
-            return False
-        completed = await self._deliver_gate_failure(
-            interaction,
-            normalized_actor,
-            stage_rollout_id=stage_rollout_id,
+        self._logger.info(
+            "[todo][gate-failure] gated state detected todo_id=%s "
+            "stage_rollout_id=%s interaction_id=%s state=%s",
+            normalized_todo,
+            stage_rollout_id,
+            interaction.interaction_id,
+            interaction.delivery_state.value,
         )
-        return completed.delivery_state is TodoProductInteractionDeliveryState.SUCCEEDED
+        return interaction.delivery_state
+
+    async def process_gate_failures(
+        self,
+        *,
+        now: datetime,
+        batch_size: int,
+    ) -> dict[str, int | tuple[str, ...]]:
+        if now.tzinfo is None:
+            raise ValueError("now must be timezone-aware")
+        if batch_size <= 0:
+            raise ValidationError("batch_size must be positive")
+        backlog = await asyncio.to_thread(
+            self._repository.list_gate_failure_interactions,
+            limit=batch_size,
+        )
+        if not backlog:
+            return {"inspected": 0, "claimed": 0, "succeeded": 0, "failed": 0}
+        deliveries = [
+            asyncio.create_task(self._claim_and_deliver_gate_failure(row, now=now))
+            for row in backlog
+        ]
+        results = await asyncio.gather(*deliveries)
+        succeeded = sum(
+            result[1] is TodoProductInteractionDeliveryState.SUCCEEDED
+            for result in results
+        )
+        failed_rows = tuple(
+            row
+            for row, result in zip(backlog, results)
+            if result[0]
+            and result[1] is not TodoProductInteractionDeliveryState.SUCCEEDED
+        )
+        return {
+            "inspected": len(backlog),
+            "claimed": sum(result[0] for result in results),
+            "succeeded": succeeded,
+            "failed": len(failed_rows),
+            "failed_interactions": tuple(row.interaction_id for row in failed_rows),
+        }
 
     async def cancel_interaction(
         self,
@@ -411,6 +449,71 @@ class TodoProductInteractionService(TodoProductInteractionServiceProtocol):
                 )
             await self._cancel_todo(interaction, actor_id)
         return completed
+
+    async def _claim_and_deliver_gate_failure(
+        self,
+        interaction: TodoProductInteraction,
+        *,
+        now: datetime,
+    ) -> tuple[bool, TodoProductInteractionDeliveryState]:
+        claimed = await asyncio.to_thread(
+            self._repository.claim_interaction_execution,
+            interaction_id=interaction.interaction_id,
+            now=now,
+            delivery_deadline_at=now + timedelta(seconds=_INTERACTION_WATCHDOG_SECONDS),
+        )
+        if claimed is None:
+            self._logger.info(
+                "[todo][gate-failure] delivery already claimed or terminal "
+                "interaction_id=%s",
+                interaction.interaction_id,
+            )
+            return False, interaction.delivery_state
+        stage_rollout_id = _stage_rollout_id(claimed.interaction_id)
+        self._logger.info(
+            "[todo][gate-failure] delivery claimed todo_id=%s "
+            "stage_rollout_id=%s interaction_id=%s",
+            claimed.todo_id,
+            stage_rollout_id,
+            claimed.interaction_id,
+        )
+        try:
+            completed = await asyncio.wait_for(
+                self._deliver_gate_failure(
+                    claimed,
+                    claimed.actor_id,
+                    stage_rollout_id=stage_rollout_id,
+                ),
+                timeout=_INTERACTION_TIMEOUT_SECONDS,
+            )
+        except asyncio.TimeoutError:
+            await self._fail_active(claimed, "product_interaction_timeout")
+            self._logger.warning(
+                "[todo][gate-failure] delivery timed out "
+                "interaction_id=%s timeout_seconds=%s",
+                claimed.interaction_id,
+                _INTERACTION_TIMEOUT_SECONDS,
+            )
+            return True, TodoProductInteractionDeliveryState.FAILED
+        except Exception as exc:  # noqa: BLE001 - scheduler isolation
+            await self._fail_active(claimed, "gate_failure_delivery_failed")
+            self._logger.error(
+                "[todo][gate-failure] delivery failed "
+                "interaction_id=%s todo_id=%s error=%s",
+                claimed.interaction_id,
+                claimed.todo_id,
+                exc,
+            )
+            return True, TodoProductInteractionDeliveryState.FAILED
+        self._logger.info(
+            "[todo][gate-failure] delivery completed "
+            "interaction_id=%s todo_id=%s state=%s response_type=%s",
+            claimed.interaction_id,
+            claimed.todo_id,
+            completed.delivery_state.value,
+            completed.response.type if completed.response is not None else "-",
+        )
+        return True, completed.delivery_state
 
     async def _deliver_gate_failure(
         self,
@@ -752,3 +855,11 @@ class TodoProductInteractionService(TodoProductInteractionServiceProtocol):
         if len(normalized) > max_length:
             raise ValidationError(f"{field} exceeds the maximum length")
         return normalized
+
+
+def _stage_rollout_id(interaction_id: str) -> int:
+    value = interaction_id.rsplit(":", 1)[-1]
+    try:
+        return int(value)
+    except ValueError:
+        return 0

@@ -126,9 +126,12 @@ def test_cancel_uses_one_deterministic_stop_request_and_is_idempotent(
     assert stop.target_interaction_id == target_id
     assert stop.kind is TodoProductInteractionKind.STOP_REQUEST
     assert repeated.interaction_id == stop.interaction_id
-    assert repository.get_interaction(
-        todo_id=todo_id, interaction_id=target_id
-    ).delivery_state is TodoProductInteractionDeliveryState.CANCEL_REQUESTED
+    assert (
+        repository.get_interaction(
+            todo_id=todo_id, interaction_id=target_id
+        ).delivery_state
+        is TodoProductInteractionDeliveryState.CANCEL_REQUESTED
+    )
     blocking = repository.get_blocking_interaction(todo_id=todo_id)
     assert blocking is not None
     assert blocking.interaction_id == target_id
@@ -224,6 +227,14 @@ def test_system_gate_failure_is_idempotent_and_does_not_block_human(
     assert repository.get_blocking_interaction(todo_id=todo_id).interaction_id == (
         human.interaction_id
     )
+    assert repository.list_gate_failure_interactions(limit=10) == (created,)
+    claimed_gated = repository.claim_interaction_execution(
+        interaction_id=created.interaction_id,
+        now=datetime(2027, 1, 2, 12, 0, tzinfo=timezone.utc),
+        delivery_deadline_at=datetime(2027, 1, 2, 12, 10, tzinfo=timezone.utc),
+    )
+    assert claimed_gated is not None
+    assert repository.list_gate_failure_interactions(limit=10) == ()
     now = datetime(2027, 1, 2, 12, 0, tzinfo=timezone.utc)
     repository.claim_interaction_execution(
         interaction_id=human.interaction_id,
@@ -324,9 +335,12 @@ def test_client_request_id_replays_one_interaction(db, repository) -> None:
     )
 
     assert replay == first
-    assert repository.get_interaction(
-        todo_id=todo_id, interaction_id=replay.interaction_id
-    ).client_request_id == "client-request-4"
+    assert (
+        repository.get_interaction(
+            todo_id=todo_id, interaction_id=replay.interaction_id
+        ).client_request_id
+        == "client-request-4"
+    )
 
 
 def test_execution_claim_is_one_shot_and_watchdog_uses_deadline(db, repository) -> None:

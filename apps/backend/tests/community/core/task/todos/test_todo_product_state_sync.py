@@ -33,6 +33,9 @@ from agentclaw.community.core.task.todos.bot_team_models import (
 )
 from agentclaw.community.core.task.todos.errors import TodoStateConflictError
 from agentclaw.community.core.task.todos.models import TodoRecord, TodoStatus
+from agentclaw.community.core.task.todos.product_interaction_models import (
+    TodoProductInteractionDeliveryState,
+)
 from agentclaw.community.core.task.todos.notification_models import (
     TodoNotificationEvent,
     TodoNotificationPublishResult,
@@ -219,13 +222,18 @@ class _BotTeams:
 
 
 class _Interactions:
-    def __init__(self, handled: bool = False) -> None:
-        self.handled = handled
+    def __init__(
+        self,
+        state: TodoProductInteractionDeliveryState = TodoProductInteractionDeliveryState.FAILED,
+    ) -> None:
+        self.state = state
         self.calls: list[dict[str, Any]] = []
 
-    async def handle_gate_failure(self, **kwargs: Any) -> bool:
+    async def submit_gate_failure(
+        self, **kwargs: Any
+    ) -> TodoProductInteractionDeliveryState:
         self.calls.append(kwargs)
-        return self.handled
+        return self.state
 
 
 class _Cache:
@@ -623,7 +631,7 @@ async def test_automated_gate_failure_replans_without_human_notification() -> No
         _runtime_stage(StatusEnum.ACCEPTANCE_FAILED),
         acceptances=[AcceptanceResult("tests pass", False, "tests failed")],
     )
-    interactions = _Interactions(handled=True)
+    interactions = _Interactions(TodoProductInteractionDeliveryState.SUCCEEDED)
     service, _products, notifications = _service(
         repository,
         _rollouts(stage),
@@ -635,6 +643,53 @@ async def test_automated_gate_failure_replans_without_human_notification() -> No
 
     assert failures == ()
     assert summary["delivery_attempts"] == 0
+    assert repository.transitions == []
+    assert notifications.events == []
+    assert interactions.calls == [
+        {
+            "todo_id": "todo_1",
+            "actor_id": "owner_1",
+            "stage_rollout_id": 1001,
+            "feedback": (
+                "stage_1门禁未通过，我收到了以下反馈：\n"
+                "- tests failed\n"
+                "请根据反馈调整执行方案并重新执行。"
+            ),
+        }
+    ]
+
+
+@pytest.mark.asyncio
+async def test_automated_gate_failure_defers_while_submission_is_delivered() -> None:
+    repository = _Repository(
+        _todo(
+            template_id="todo_tpl_1",
+            template_version_id="todo_tplv_1",
+        )
+    )
+    stage = replace(
+        _runtime_stage(StatusEnum.ACCEPTANCE_FAILED),
+        acceptances=[AcceptanceResult("tests pass", False, "tests failed")],
+    )
+    interactions = _Interactions(TodoProductInteractionDeliveryState.SENDING)
+    service, _products, notifications = _service(
+        repository,
+        _rollouts(stage),
+        bot_teams=_BotTeams(BotTeamGateFailureAction.AUTOMATED_REPLAN),
+        interactions=interactions,
+    )
+
+    summary, failures = await service.execute_once(now=NOW, batch_size=50)
+
+    assert failures == ()
+    assert summary == {
+        "inspected": 1,
+        "transitioned": 0,
+        "delivery_attempts": 0,
+        "delivery_succeeded": 0,
+        "delivery_skipped": 0,
+        "failed": 0,
+    }
     assert repository.transitions == []
     assert notifications.events == []
     assert interactions.calls == [
@@ -667,7 +722,7 @@ async def test_automated_gate_failure_falls_back_to_human_when_replan_fails() ->
         repository,
         _rollouts(stage),
         bot_teams=_BotTeams(BotTeamGateFailureAction.AUTOMATED_REPLAN),
-        interactions=_Interactions(handled=False),
+        interactions=_Interactions(TodoProductInteractionDeliveryState.FAILED),
     )
 
     summary, failures = await service.execute_once(now=NOW, batch_size=50)

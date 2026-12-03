@@ -55,8 +55,7 @@ class TodoProductInteractionRepository(TodoProductInteractionRepositoryProtocol)
     def _scope(cls, query):
         return query.filter(
             TodoProductInteractionModel.env == get_current_env(),
-            TodoProductInteractionModel.avernet_tenant
-            == get_current_avernet_tenant(),
+            TodoProductInteractionModel.avernet_tenant == get_current_avernet_tenant(),
         )
 
     @classmethod
@@ -94,9 +93,13 @@ class TodoProductInteractionRepository(TodoProductInteractionRepositoryProtocol)
     ) -> TodoProductInteraction:
         with self._transaction() as db:
             self._lock_ready_todo(db, todo_id)
-            existing = self._interaction_query(db, todo_id=todo_id).filter(
-                TodoProductInteractionModel.client_request_id == client_request_id
-            ).one_or_none()
+            existing = (
+                self._interaction_query(db, todo_id=todo_id)
+                .filter(
+                    TodoProductInteractionModel.client_request_id == client_request_id
+                )
+                .one_or_none()
+            )
             if existing is not None:
                 return existing.to_record()
             blocking = (
@@ -189,9 +192,13 @@ class TodoProductInteractionRepository(TodoProductInteractionRepositoryProtocol)
     ) -> TodoProductInteraction:
         with self._transaction() as db:
             self._lock_ready_todo(db, todo_id)
-            existing = self._interaction_query(db, todo_id=todo_id).filter(
-                TodoProductInteractionModel.interaction_id == stop_interaction_id
-            ).one_or_none()
+            existing = (
+                self._interaction_query(db, todo_id=todo_id)
+                .filter(
+                    TodoProductInteractionModel.interaction_id == stop_interaction_id
+                )
+                .one_or_none()
+            )
             if existing is not None:
                 return existing.to_record()
             target = self._require_interaction(
@@ -247,7 +254,9 @@ class TodoProductInteractionRepository(TodoProductInteractionRepositoryProtocol)
             )
             return tuple(row.to_record() for row in rows)
 
-    def list_all_interactions(self, *, todo_id: str) -> tuple[TodoProductInteraction, ...]:
+    def list_all_interactions(
+        self, *, todo_id: str
+    ) -> tuple[TodoProductInteraction, ...]:
         with self._db.orm_session() as db:
             rows = (
                 self._interaction_query(db, todo_id=todo_id)
@@ -255,6 +264,27 @@ class TodoProductInteractionRepository(TodoProductInteractionRepositoryProtocol)
                     asc(TodoProductInteractionModel.gmt_create),
                     asc(TodoProductInteractionModel.id),
                 )
+                .all()
+            )
+            return tuple(row.to_record() for row in rows)
+
+    def list_gate_failure_interactions(
+        self, *, limit: int
+    ) -> tuple[TodoProductInteraction, ...]:
+        if limit <= 0:
+            raise ValueError("gate failure delivery limit must be positive")
+        with self._db.orm_session() as db:
+            rows = (
+                self._scope(db.query(TodoProductInteractionModel))
+                .filter(
+                    TodoProductInteractionModel.interaction_kind
+                    == TodoProductInteractionKind.GATE_FAILURE.value,
+                    TodoProductInteractionModel.delivery_state
+                    == TodoProductInteractionDeliveryState.SENDING.value,
+                    TodoProductInteractionModel.attempt_count == 0,
+                )
+                .order_by(asc(TodoProductInteractionModel.id))
+                .limit(limit)
                 .all()
             )
             return tuple(row.to_record() for row in rows)
@@ -367,7 +397,9 @@ class TodoProductInteractionRepository(TodoProductInteractionRepositoryProtocol)
             db.flush()
             return row.to_record()
 
-    def get_blocking_interaction(self, *, todo_id: str) -> TodoProductInteraction | None:
+    def get_blocking_interaction(
+        self, *, todo_id: str
+    ) -> TodoProductInteraction | None:
         with self._db.orm_session() as db:
             row = (
                 self._interaction_query(db, todo_id=todo_id)
@@ -391,12 +423,16 @@ class TodoProductInteractionRepository(TodoProductInteractionRepositoryProtocol)
         expected_revision: int,
     ) -> TodoProductInteraction:
         with self._transaction() as db:
-            row = db.query(TodoProductInteractionModel).filter(
-                TodoProductInteractionModel.interaction_id == interaction_id,
-                TodoProductInteractionModel.env == get_current_env(),
-                TodoProductInteractionModel.avernet_tenant
-                == get_current_avernet_tenant(),
-            ).one_or_none()
+            row = (
+                db.query(TodoProductInteractionModel)
+                .filter(
+                    TodoProductInteractionModel.interaction_id == interaction_id,
+                    TodoProductInteractionModel.env == get_current_env(),
+                    TodoProductInteractionModel.avernet_tenant
+                    == get_current_avernet_tenant(),
+                )
+                .one_or_none()
+            )
             if row is None:
                 raise TodoNotFoundError("Product interaction not found")
             row.collet_rollout_id = collet_rollout_id
@@ -431,12 +467,16 @@ class TodoProductInteractionRepository(TodoProductInteractionRepositoryProtocol)
             TodoProductInteractionDeliveryState.CANCEL_REQUESTED,
         }
         with self._transaction() as db:
-            row = db.query(TodoProductInteractionModel).filter(
-                TodoProductInteractionModel.interaction_id == interaction_id,
-                TodoProductInteractionModel.env == get_current_env(),
-                TodoProductInteractionModel.avernet_tenant
-                == get_current_avernet_tenant(),
-            ).one_or_none()
+            row = (
+                db.query(TodoProductInteractionModel)
+                .filter(
+                    TodoProductInteractionModel.interaction_id == interaction_id,
+                    TodoProductInteractionModel.env == get_current_env(),
+                    TodoProductInteractionModel.avernet_tenant
+                    == get_current_avernet_tenant(),
+                )
+                .one_or_none()
+            )
             if row is None:
                 raise TodoNotFoundError("Product interaction not found")
             current = TodoProductInteractionDeliveryState(row.delivery_state)
@@ -486,12 +526,16 @@ class TodoProductInteractionRepository(TodoProductInteractionRepositoryProtocol)
         failure_code: str | None = None,
     ) -> TodoProductInteraction:
         with self._transaction() as db:
-            row = db.query(TodoProductInteractionModel).filter(
-                TodoProductInteractionModel.interaction_id == interaction_id,
-                TodoProductInteractionModel.env == get_current_env(),
-                TodoProductInteractionModel.avernet_tenant
-                == get_current_avernet_tenant(),
-            ).one_or_none()
+            row = (
+                db.query(TodoProductInteractionModel)
+                .filter(
+                    TodoProductInteractionModel.interaction_id == interaction_id,
+                    TodoProductInteractionModel.env == get_current_env(),
+                    TodoProductInteractionModel.avernet_tenant
+                    == get_current_avernet_tenant(),
+                )
+                .one_or_none()
+            )
             if row is None:
                 raise TodoNotFoundError("Product interaction not found")
             current = TodoProductInteractionDeliveryState(row.delivery_state)
@@ -556,8 +600,7 @@ class TodoProductInteractionRepository(TodoProductInteractionRepositoryProtocol)
         query = db.query(TodoProductInteractionModel).filter(
             TodoProductInteractionModel.interaction_id == interaction_id,
             TodoProductInteractionModel.env == get_current_env(),
-            TodoProductInteractionModel.avernet_tenant
-            == get_current_avernet_tenant(),
+            TodoProductInteractionModel.avernet_tenant == get_current_avernet_tenant(),
         )
         row = (query.with_for_update() if lock else query).one_or_none()
         if row is None:

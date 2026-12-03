@@ -191,6 +191,18 @@ class _Repository:
             if self.rows[key].todo_id == todo_id
         )
 
+    def list_gate_failure_interactions(
+        self, *, limit: int
+    ) -> tuple[TodoProductInteraction, ...]:
+        rows = tuple(
+            row
+            for row in self.rows.values()
+            if row.kind is TodoProductInteractionKind.GATE_FAILURE
+            and row.delivery_state is TodoProductInteractionDeliveryState.SENDING
+            and row.attempt_count == 0
+        )
+        return rows[:limit]
+
     def get_blocking_interaction(self, *, todo_id: str):
         return next(
             (
@@ -1228,9 +1240,7 @@ def test_cancel_only_projects_cancelled_after_protocol_shutdown() -> None:
         products = _ProductProfiles(
             result=InteractiveResult(type="SHUTDOWN", message="已停止")
         )
-        service, repository, _products, stages, _projection = _service(
-            product=products
-        )
+        service, repository, _products, stages, _projection = _service(product=products)
         repository.create_interaction_single_flight(
             todo_id="todo_1",
             interaction_id="int_1",
@@ -1299,35 +1309,45 @@ def test_gate_failure_creates_assistant_interaction_and_new_rollout() -> None:
     )
     service, repository, _products, _stages, _projection = _service(product=products)
 
-    handled = asyncio.run(
-        service.handle_gate_failure(
+    async def scenario() -> TodoProductInteractionDeliveryState:
+        return await service.submit_gate_failure(
             todo_id="todo_1",
             actor_id="owner_1",
             stage_rollout_id=1001,
             feedback="stage_1门禁未通过：测试失败",
         )
-    )
 
-    assert handled is True
+    submitted = asyncio.run(scenario())
+    assert submitted is TodoProductInteractionDeliveryState.SENDING
     interaction = repository.rows["gate_failure:todo_1:1001"]
-    assert interaction.actor_id == "todo_assistant"
     assert interaction.actor_name == "待办助手"
-    assert interaction.delivery_state is TodoProductInteractionDeliveryState.SUCCEEDED
+    assert interaction.delivery_state is TodoProductInteractionDeliveryState.SENDING
+    assert [call["op"] for call in products.calls] == []
+
+    summary = asyncio.run(
+        service.process_gate_failures(
+            now=NOW,
+            batch_size=10,
+        )
+    )
+    assert summary == {
+        "inspected": 1,
+        "claimed": 1,
+        "succeeded": 1,
+        "failed": 0,
+        "failed_interactions": (),
+    }
+    completed = repository.rows["gate_failure:todo_1:1001"]
+    assert completed.delivery_state is TodoProductInteractionDeliveryState.SUCCEEDED
     assert [call["op"] for call in products.calls] == [
         "query",
         "interactive",
         "query",
     ]
 
-    handled_again = asyncio.run(
-        service.handle_gate_failure(
-            todo_id="todo_1",
-            actor_id="owner_1",
-            stage_rollout_id=1001,
-            feedback="stage_1门禁未通过：测试失败",
-        )
-    )
-    assert handled_again is True
+    submitted_again = asyncio.run(scenario())
+    assert submitted_again is TodoProductInteractionDeliveryState.SUCCEEDED
+    assert summary["succeeded"] == 1
     assert [call["op"] for call in products.calls].count("interactive") == 1
 
 
@@ -1345,16 +1365,21 @@ def test_gate_failure_requires_replan_and_new_rollout() -> None:
         )
     )
 
-    handled = asyncio.run(
-        service.handle_gate_failure(
+    async def submit() -> TodoProductInteractionDeliveryState:
+        return await service.submit_gate_failure(
             todo_id="todo_1",
             actor_id="owner_1",
             stage_rollout_id=1001,
             feedback="stage_1门禁未通过：测试失败",
         )
-    )
 
-    assert handled is False
+    async def process() -> dict[str, object]:
+        return await service.process_gate_failures(now=NOW, batch_size=10)
+
+    assert asyncio.run(submit()) is TodoProductInteractionDeliveryState.SENDING
+    summary = asyncio.run(process())
+    assert summary["failed"] == 1
+    assert summary["failed_interactions"] == ("gate_failure:todo_1:1001",)
     assert repository.rows["gate_failure:todo_1:1001"].failure_code == (
         "gate_failure_not_replanned"
     )

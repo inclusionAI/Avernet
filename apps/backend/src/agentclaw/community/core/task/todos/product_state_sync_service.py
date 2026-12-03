@@ -47,6 +47,9 @@ from agentclaw.community.core.task.todos.notification_publisher_protocol import 
 from agentclaw.community.core.task.todos.product_interaction_protocol import (
     TodoProductInteractionServiceProtocol,
 )
+from agentclaw.community.core.task.todos.product_interaction_models import (
+    TodoProductInteractionDeliveryState,
+)
 from agentclaw.community.core.task.todos.product_state_sync_models import (
     TodoProductStateSyncResult,
 )
@@ -179,10 +182,9 @@ class TodoProductStateSyncService:
             action = await self._gate_failure_action(todo, runtime_stage.name)
             if action is BotTeamGateFailureAction.AUTOMATED_REPLAN:
                 feedback = _gate_failure_feedback(runtime_stage)
-                handled = False
                 if feedback:
                     try:
-                        handled = await self._interactions.handle_gate_failure(
+                        submission_state = await self._interactions.submit_gate_failure(
                             todo_id=todo.todo_id,
                             actor_id=todo.owner_id or todo.created_by,
                             stage_rollout_id=runtime_stage.stage_rollout_id,
@@ -190,14 +192,21 @@ class TodoProductStateSyncService:
                         )
                     except Exception as exc:  # noqa: BLE001 - fall back to Human
                         _LOG.warning(
-                            "[todo][state-sync] automatic gate handling failed "
+                            "[todo][state-sync] automatic gate submission failed "
                             "todo_id=%s stage_rollout_id=%s error=%s",
                             todo.todo_id,
                             runtime_stage.stage_rollout_id,
                             type(exc).__name__,
                         )
-                if handled:
-                    return await self._persist_running_after_automation(todo)
+                    else:
+                        if submission_state is (
+                            TodoProductInteractionDeliveryState.SENDING
+                        ):
+                            return 0, None
+                        if submission_state is (
+                            TodoProductInteractionDeliveryState.SUCCEEDED
+                        ):
+                            return await self._persist_running_after_automation(todo)
                 target_status = TodoStatus.PENDING_ACTION
 
         transitioned = 0

@@ -47,7 +47,9 @@ from agentclaw.community.di.modules.bot_knowledge_module import BotKnowledgeModu
 from agentclaw.community.di.modules.bot_management_module import BotManagementModule
 from agentclaw.community.di.modules.manifest_apply_module import ManifestApplyModule
 from agentclaw.community.di.modules.managed_bots_module import ManagedBotsModule
-from agentclaw.community.di.openapi_bot_operations_config import OpenApiBotOperationsConfig
+from agentclaw.community.di.openapi_bot_operations_config import (
+    OpenApiBotOperationsConfig,
+)
 from agentclaw.community.di.modules.bot_message_feedback_module import (
     BotMessageFeedbackModule,
 )
@@ -103,7 +105,9 @@ from agentclaw.community.di.modules.bot_manager_sync_module import (
     BotManagerSyncModule,
 )
 from agentclaw.community.di.bot_manager_sync_config import ManagerSyncConfig
-from agentclaw.community.di.modules.bot_ownership_sync_module import BotOwnershipSyncModule
+from agentclaw.community.di.modules.bot_ownership_sync_module import (
+    BotOwnershipSyncModule,
+)
 from agentclaw.community.di.modules.collaboration_repair_module import (
     CollaborationRepairModule,
 )
@@ -131,8 +135,12 @@ from agentclaw.community.di.modules.task_artifact_config_module import (
 )
 from agentclaw.community.di.modules.task_discovery_module import TaskDiscoveryModule
 from agentclaw.community.di.modules.task_module import TaskModule
-from agentclaw.community.di.modules.openapi_bot_config_module import OpenApiBotConfigModule
-from agentclaw.community.di.modules.task.product_bot_delivery import ProductBotDeliveryModule
+from agentclaw.community.di.modules.openapi_bot_config_module import (
+    OpenApiBotConfigModule,
+)
+from agentclaw.community.di.modules.task.product_bot_delivery import (
+    ProductBotDeliveryModule,
+)
 from agentclaw.community.di.modules.task_config_module import TaskConfigModule
 from agentclaw.community.di.modules.task_persistence_module import TaskPersistenceModule
 from agentclaw.community.di.modules.task_queue_module import TaskQueueModule
@@ -159,6 +167,7 @@ from agentclaw.community.di.todo_config import (
     TodoSchedulerConfig,
     TodoStateSyncConfig,
     TodoProductInteractionRetryConfig,
+    TodoGateFailureSchedulerConfig,
 )
 from agentclaw.community.di.space_knowledge_capture_config import (
     SpaceKnowledgeCaptureConfig,
@@ -358,6 +367,7 @@ def build_injector(
     _app_injector.get(TodoSchedulerConfig)
     _app_injector.get(TodoStateSyncConfig)
     _app_injector.get(TodoProductInteractionRetryConfig)
+    _app_injector.get(TodoGateFailureSchedulerConfig)
     _app_injector.get(SpaceKnowledgeCaptureConfig)
     _app_injector.get(CanonicalCenterStoreConfig)
     _app_injector.get(DraftContentStoreConfig)
