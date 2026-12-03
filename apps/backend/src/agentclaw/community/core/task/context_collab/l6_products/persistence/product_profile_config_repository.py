@@ -1,4 +1,4 @@
-"""Super-admin-only config replacement by global primary key, with no scope filter."""
+"""Authenticated human config replacement by global primary key, with no scope filter."""
 
 from sqlalchemy import select, update
 
@@ -9,7 +9,7 @@ from agentclaw.community.core.task.context_collab.g1_secure_govern.actor_context
     ActorContext,
 )
 from agentclaw.community.core.task.context_collab.g1_secure_govern.profile_config import (
-    require_profile_config_admin,
+    require_profile_config_actor,
 )
 from agentclaw.community.core.task.context_collab.l4_context_primitives.product_values import (
     positive_id,
@@ -32,9 +32,9 @@ class SqlProductProfileConfigRepository(ProductProfileConfigRepository):
     def replace_config(
         self, profile_id: int, config: str, context: ActorContext
     ) -> None:
-        # Keep authorization at the capability boundary as well as the service:
-        # an ordinary library caller must not inherit this isolation exception.
-        require_profile_config_admin(context)
+        # Keep the trusted human-actor requirement at the capability boundary.
+        # This operation intentionally has no admin, owner or scope restriction.
+        require_profile_config_actor(context)
         positive_id(profile_id)
         decode_config(config)
         with self._db.transactional_orm_session() as session:

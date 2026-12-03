@@ -30,7 +30,8 @@ from tests.community.framework import (
 )
 
 PATH = "/api/v1/collaboration/task/context_collab/product_profiles/{profile_id}/config"
-ADMIN = "100000"  # Configured super-admin in the test deployment only.
+ADMIN = "100000"  # Existing super-admin callers remain compatible.
+EDITOR = "ordinary-user"
 STAGES = """stages:
 - name: build
   candidates: [{type: bot, uuid: worker}]
@@ -63,6 +64,18 @@ def seed(world):
                 gmt_modified=datetime(2020, 2, 3),
             )
         )
+
+
+def seed_editor(world):
+    seed(world)
+    make_staff_user(world, user_id=EDITOR)
+
+
+def assert_config_unchanged(_response, world):
+    table = ProductProfileRow.__table__
+    with world.get(DatabasePlugin).orm_session() as session:
+        row = session.execute(table.select().where(table.c.id == 1)).mappings().one()
+        assert row["config"] == CONFIG
 
 
 def assert_only_config_changed(response, world):
@@ -132,14 +145,31 @@ def missing_profile():
 @endpoint_test(
     method="PUT",
     path=PATH,
-    scenario="ordinary_user_cannot_cross_scope",
-    seed=lambda world: make_staff_user(world, user_id="ordinary-user"),
+    scenario="ordinary_user_replaces_cross_scope_config",
+    seed=seed_editor,
     input=CaseInput(
-        headers={"x-user-id": "ordinary-user"},
+        headers={"x-user-id": EDITOR},
         path_params={"profile_id": 1},
         json_body={"config": REPLACEMENT},
     ),
-    expect=ExpectError(status=403),
+    expect=ExpectSuccess(status=200, json_contains={"data": {"profile_id": 1}}),
+    extra_assertions=(assert_only_config_changed,),
 )
-def ordinary_user_denied():
-    """Login alone does not grant the cross-scope maintenance capability."""
+def ordinary_user_replaces_config():
+    """Any authenticated human may replace the prod/foreign-tenant config."""
+
+
+@endpoint_test(
+    method="PUT",
+    path=PATH,
+    scenario="login_is_required",
+    seed=seed,
+    input=CaseInput(
+        path_params={"profile_id": 1},
+        json_body={"config": REPLACEMENT},
+    ),
+    expect=ExpectError(status=401),
+    extra_assertions=(assert_config_unchanged,),
+)
+def unauthenticated_user_denied():
+    """Removing administrator authorization does not remove authentication."""
