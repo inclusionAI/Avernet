@@ -11,7 +11,7 @@ import { RefreshCw } from 'lucide-react';
 import { useCallback } from 'react';
 import { ErrorBox, FilterSelect, ListSkeleton, TablePanel, useResource } from '../shared';
 import { RecoveryBotFilter, RecoverySettings } from './RecoveryBotOptions';
-import { RecoveryCompactList, recoveryListWidths, recoveryRecordColumns } from './RecoveryRecords';
+import { RecoveryCompactList, recoveryListWidths, recoveryRecordColumns } from './RecoveryListItems';
 
 const pageSizes = [10, 20, 50];
 const statuses = Object.entries({ not_needed: '无需自愈', not_created: '未创建自愈', ...recoveryStatusLabels }).map(
