@@ -169,22 +169,10 @@ ADMISSION: dict[tuple[str, str], AdmissionMode] = {
     # MEMBER to read and ADMIN to write (authorization.py), so the owner arrives
     # on the wire rather than being pinned to the caller, and the grant is
     # checked against that addressed owner.
-    (
-        "GET",
-        "/openapi/v1/bots/{bot_id}/config-manifest",
-    ): AdmissionMode.GRANT_CHECKED_ADDRESSED_BOT,
-    (
-        "PUT",
-        "/openapi/v1/bots/{bot_id}/config-manifest",
-    ): AdmissionMode.GRANT_CHECKED_ADDRESSED_BOT,
-    (
-        "DELETE",
-        "/openapi/v1/bots/{bot_id}/config-manifest",
-    ): AdmissionMode.GRANT_CHECKED_ADDRESSED_BOT,
-    (
-        "GET",
-        "/openapi/v1/bots/{bot_id}/config-manifest/capabilities",
-    ): AdmissionMode.GRANT_CHECKED_ADDRESSED_BOT,
+    ("GET", "/openapi/v1/bots/{bot_id}/config-manifest"): AdmissionMode.GRANT_CHECKED_ADDRESSED_BOT,
+    ("PUT", "/openapi/v1/bots/{bot_id}/config-manifest"): AdmissionMode.GRANT_CHECKED_ADDRESSED_BOT,
+    ("DELETE", "/openapi/v1/bots/{bot_id}/config-manifest"): AdmissionMode.GRANT_CHECKED_ADDRESSED_BOT,
+    ("GET", "/openapi/v1/bots/{bot_id}/config-manifest/capabilities"): AdmissionMode.GRANT_CHECKED_ADDRESSED_BOT,
     # Apply's mode is not a free choice — it FOLLOWS from its Check(...) row.
     # ``require_check``'s gate declares OwnerIdDep -> resolve_owner_id ->
     # AddressedBotGrantDep, so any row carrying Check(...) pulls in
@@ -197,21 +185,12 @@ ADMISSION: dict[tuple[str, str], AdmissionMode] = {
         "POST",
         "/openapi/v1/bots/{bot_id}/config-manifest/apply",
     ): AdmissionMode.GRANT_CHECKED_ADDRESSED_BOT,
-    (
-        "GET",
-        "/openapi/v1/bots/{bot_id}/config-manifest/applies/{apply_id}",
-    ): AdmissionMode.GRANT_CHECKED_ADDRESSED_BOT,
-    (
-        "GET",
-        "/openapi/v1/bots/{bot_id}/config-manifest/last-apply",
-    ): AdmissionMode.GRANT_CHECKED_ADDRESSED_BOT,
+    ("GET", "/openapi/v1/bots/{bot_id}/config-manifest/applies/{apply_id}"): AdmissionMode.GRANT_CHECKED_ADDRESSED_BOT,
+    ("GET", "/openapi/v1/bots/{bot_id}/config-manifest/last-apply"): AdmissionMode.GRANT_CHECKED_ADDRESSED_BOT,
     # Export reads the same bot configuration the group above reads, at the same
     # MEMBER bar, so it takes the same mode: the owner arrives on the wire and
     # the grant is checked against that addressed owner.
-    (
-        "POST",
-        "/openapi/v1/bots/{bot_id}/config-manifest/export",
-    ): AdmissionMode.GRANT_CHECKED_ADDRESSED_BOT,
+    ("POST", "/openapi/v1/bots/{bot_id}/config-manifest/export"): AdmissionMode.GRANT_CHECKED_ADDRESSED_BOT,
     **TASK_BBS_ADMISSION,
     # W9's CLI tools sit beside the config manifest and for the same reason:
     # collaborator-scoped (MEMBER to read, ADMIN to write), so the owner arrives

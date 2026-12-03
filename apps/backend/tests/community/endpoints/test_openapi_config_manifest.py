@@ -791,8 +791,11 @@ def put_config_manifest_on_a_pending_teclaw_bot():
 # unknown bot, which the addressed-owner resolve refuses before any read.
 
 
-def _assert_exported_document(_world, response) -> None:
+def _assert_exported_document(response, _world) -> None:
     """The document is a workspace reference, and declares no task navigation.
+
+    The runner passes ``(response, world)`` in that order — ``ExtraAssertion``
+    is ``Callable[[Any, Any], None]``, and its two members are positional.
 
     Asserted here rather than through ``json_contains`` because the document is
     one YAML string: the shape that matters is inside it.

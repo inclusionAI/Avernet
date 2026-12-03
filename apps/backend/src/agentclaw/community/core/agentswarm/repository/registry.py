@@ -40,6 +40,9 @@ from agentclaw.community.core.agentswarm.repository.agent_definition.model impor
 from agentclaw.community.core.agentswarm.repository.run_agent_ref.model import (
     AcAgentSwarmRunAgentRefModel,
 )
+from agentclaw.community.core.agentswarm.repository.run_agent_ref.bot_model import (
+    AcAgentSwarmRunAgentBotRefModel,
+)
 
 ALL_MODELS = (
     AcAgentSwarmRunModel,
@@ -53,4 +56,5 @@ ALL_MODELS = (
     AcAgentSwarmAuditModel,
     AcAgentSwarmAgentDefinitionModel,
     AcAgentSwarmRunAgentRefModel,
+    AcAgentSwarmRunAgentBotRefModel,
 )

@@ -75,6 +75,8 @@ def db():
     Base.metadata.create_all(engine, tables=[
         om.AcAgentSwarmAgentDefinitionModel.__table__,
         om.AcAgentSwarmRunAgentRefModel.__table__,
+        # Read on every run detail now: the bot-reference half of provenance.
+        om.AcAgentSwarmRunAgentBotRefModel.__table__,
         om.AcAgentSwarmRunModel.__table__,
         om.AcAgentSwarmRunDispatchModel.__table__,
         om.AcAgentSwarmAgentModel.__table__,
