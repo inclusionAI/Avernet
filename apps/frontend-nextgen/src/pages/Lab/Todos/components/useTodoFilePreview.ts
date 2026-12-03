@@ -33,6 +33,12 @@ const initialPreview: SessionFilePreviewState = {
 export function useTodoFilePreview(
   artifact: TodoFileArtifact | null,
   readArtifact: (artifactId: string, disposition: 'inline' | 'attachment') => Promise<Blob>,
+  /**
+   * Explicit refresh signal. Polling replaces the artifact object on every
+   * refresh, so the effect must not depend on object identity; callers bump
+   * this token when the user asks to reload updated content.
+   */
+  reloadToken = 0,
 ): SessionFilePreviewState {
   const [preview, setPreview] = useState<SessionFilePreviewState>(initialPreview);
   const artifactId = artifact?.artifactId ?? null;
@@ -40,7 +46,7 @@ export function useTodoFilePreview(
   const fileType = artifact?.content.fileType ?? '';
 
   useEffect(() => {
-    if (!artifact || !artifactId) {
+    if (!artifactId) {
       setPreview(initialPreview);
       return;
     }
@@ -95,7 +101,7 @@ export function useTodoFilePreview(
     return () => {
       cancelled = true;
     };
-  }, [artifact, artifactId, fileName, fileType, readArtifact]);
+  }, [artifactId, fileName, fileType, readArtifact, reloadToken]);
 
   useEffect(() => {
     const contentUrl = preview.contentUrl;

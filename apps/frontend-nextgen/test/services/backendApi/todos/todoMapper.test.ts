@@ -1,5 +1,6 @@
 import type { TodoStatus } from '@/domain/todos/models';
 import {
+  mapTodoArtifactDto,
   mapTodoDto,
   mapTodoProductInteractionDto,
   mapTodoProductInteractionPageDto,
@@ -28,6 +29,28 @@ describe('mapTodoDto status contract', () => {
       );
     },
   );
+});
+
+describe('mapTodoArtifactDto content version contract', () => {
+  it('maps optional content_version and updated_at for preview update detection', () => {
+    const mapped = mapTodoArtifactDto({
+      artifact_id: 'artifact-1',
+      todo_id: 'todo-1',
+      todo_execution_id: 'execution-1',
+      artifact_name: '报告',
+      kind: 'file',
+      content: { file_name: '报告.txt', file_type: 'text/plain', size: 12 },
+      created_at: '2026-11-30T10:00:00Z',
+      content_version: 'content-hash-v2',
+      updated_at: '2026-11-30T11:00:00Z',
+    });
+
+    expect(mapped).toMatchObject({
+      artifactId: 'artifact-1',
+      contentVersion: 'content-hash-v2',
+      updatedAt: '2026-11-30T11:00:00Z',
+    });
+  });
 });
 
 const stage = {

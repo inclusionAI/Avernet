@@ -140,8 +140,9 @@ class _ContextArtifacts:
 
 
 class _ProductProfiles:
-    def __init__(self) -> None:
+    def __init__(self, file_content: str = "") -> None:
         self.calls = 0
+        self.file_content = file_content
 
     async def query_collet_rollout(self, collet_id: int, all_rollout: bool = True):
         self.calls += 1
@@ -170,7 +171,7 @@ class _ProductProfiles:
                         "bucket/example.txt",
                         "example.txt",
                         "text/plain",
-                        "",
+                        self.file_content,
                         "task-art-stage-file",
                     ),
                 ),
@@ -256,6 +257,33 @@ async def test_product_todo_projects_latest_stage_inline_artifacts() -> None:
     }
     assert products.calls == 1
     assert artifacts.calls == 0
+
+
+@pytest.mark.asyncio
+async def test_product_file_content_version_changes_with_identical_metadata() -> None:
+    def service_with(file_content: str) -> TodoArtifactQueryService:
+        return TodoArtifactQueryService(
+            todos=_TodoService(_todo(product_collet_id=22)),
+            artifacts=_ArtifactService(),
+            product_profiles=_ProductProfiles(file_content=file_content),
+            context_artifacts=_ContextArtifacts(),
+        )
+
+    first_records = await service_with("AAAA").list_artifacts(
+        todo_id="todo_1", actor_id="user_1"
+    )
+    second_records = await service_with("BBBB").list_artifacts(
+        todo_id="todo_1", actor_id="user_1"
+    )
+    first_file = next(
+        record for record in first_records if record.artifact_kind is TodoArtifactKind.FILE
+    )
+    second_file = next(
+        record for record in second_records if record.artifact_kind is TodoArtifactKind.FILE
+    )
+
+    assert first_file.content == second_file.content
+    assert first_file.content_hash != second_file.content_hash
 
 
 @pytest.mark.asyncio

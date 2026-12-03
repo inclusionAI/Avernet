@@ -735,6 +735,20 @@ class TodoArtifactRecordResponse(BaseModel):
     created_at: str = Field(
         description="Artifact creation timestamp in ISO-8601 format."
     )
+    content_version: str | None = Field(
+        default=None,
+        description=(
+            "Opaque content fingerprint. Changes when the artifact content changes; "
+            "clients use it to detect updates without re-reading file bytes."
+        ),
+    )
+    updated_at: str | None = Field(
+        default=None,
+        description=(
+            "Artifact record update timestamp in ISO-8601 format. Product runtime "
+            "projections may use the owning Todo's update time."
+        ),
+    )
 
     @classmethod
     def from_record(cls, record: TodoArtifactRecord) -> "TodoArtifactRecordResponse":
@@ -749,6 +763,8 @@ class TodoArtifactRecordResponse(BaseModel):
             kind=TodoArtifactKindSchema(record.artifact_kind.value),
             content=content,
             created_at=record.created_at.isoformat(),
+            content_version=record.content_hash or None,
+            updated_at=record.updated_at.isoformat() if record.updated_at else None,
         )
 
 
