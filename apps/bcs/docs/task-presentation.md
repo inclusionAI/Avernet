@@ -70,9 +70,24 @@ projections in one compatibility query per batch. This can read historical rows 
 Candidate limits apply after deduplication and uncertainty suppression, including persisted legacy
 results and up to 256 matching process-local intents. No task lookup columns or indexes are required.
 
-Version 038 is reserved for migration history. Fresh installations record the slot without modifying
-the delivery table. Existing installations retain their original history and can continue to use the
-same code with the previous physical schema. No physical rollback or history rewrite is required.
+### Migration 038 and rollback
+
+The approved correction to the frozen migration chain is scoped to version 038 in MySQL and SQLite.
+It retires creation of the three delivery lookup indexes and the corresponding MySQL generated
+columns on fresh installations. A later drop migration would still build the indexes during setup.
+The original migration bodies are available at commit `ddeef8fbe7cdea999d5bf35bbd5c6990c84496a1`.
+
+- **Existing MySQL installations.** The current validator accepts the original 038 checksum and
+  preserves both the record and the physical schema. Before rolling back to a release that reads
+  the generated columns, verify that its migration validator accepts the database and that its
+  required columns and indexes exist.
+- **MySQL installations initialized with the retired 038.** Older validators reject the new
+  checksum, and the old task query needs columns absent from the table. Use a fix-forward release
+  that supports this schema. A downgrade to the old reader requires a separately planned database
+  transition. Preserve migration history during recovery.
+- **SQLite.** The 038 history checksum derives from the version and name on both releases.
+  Fresh databases omit the expression indexes. An older SQLite reader can still evaluate the
+  expressions, but the original query can be expensive without those indexes.
 
 Confirmed terminal tasks leave the lookup after 24 hours; running/uncertain
 Worker tasks do not. In particular, uncertainty expiry with possible send is
