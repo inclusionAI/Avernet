@@ -8,6 +8,15 @@ from __future__ import annotations
 
 from pydantic import BaseModel, Field
 
+# Preserve the public Python import path for existing callers.
+from agentclaw.community.adapters.http.harness.schemas import (
+    ApplyResponse as ApplyResponse,
+    DiagnoseStartResponse as DiagnoseStartResponse,
+    DimHistoryResponse as DimHistoryResponse,
+    DimReportResponse as DimReportResponse,
+    PreviewResponse as PreviewResponse,
+)
+
 
 class HarnessDiagnoseRequest(BaseModel):
     """Start a diagnose scan for a bot."""

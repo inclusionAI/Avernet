@@ -1,6 +1,4 @@
 """Public operation admission table; re-exported by admission."""
-
-from .authorization_rules_evolution import ADMISSION as EVOLUTION_ADMISSION
 from .admission_modes import AdmissionMode
 from .authorization_rules_routines import ADMISSION as ROUTINE_ADMISSION
 from .admission_account_routes import ACCOUNT_ADMISSION
@@ -10,6 +8,7 @@ from .admission_task_routes import (
     TASK_PUBLIC_ADMISSION,
     TASK_TODO_ADMISSION,
 )
+from .authorization_rules_evolution import ADMISSION as EVOLUTION_ADMISSION
 
 _SPACE_SKILL_BASE = "/openapi/v1/bots/spaces/{space_id}/skills/{skill_id}"
 _SPACE_SKILL_PUBLICATION = f"{_SPACE_SKILL_BASE}/publications"

@@ -11,6 +11,9 @@ This README is staged to the distribution root by
 `scripts/build_community_dist.py` so the assembled community tree `uv sync`s and
 builds standalone (the `pyproject.toml` here declares `readme = "README.md"`).
 
+See the [stateless model completion contract](docs/model-completion-api.md) for
+Bot-owned inference, supported authentication and deployment limits.
+
 ## Run it
 
 See the full getting-started guide (both engines, config, troubleshooting):
@@ -64,9 +67,6 @@ Callers still serialize writes to a single target and coordinate layout
 changes. The capability does not provide remote fencing for a timed-out
 request. An Engine exposing only `skills.local_package.apply.v1` supports
 whole-package publication without advertising that concurrency contract.
-
-See the [stateless model completion contract](docs/model-completion-api.md) for
-Bot-owned inference, supported authentication and deployment limits.
 
 ## Layout
 

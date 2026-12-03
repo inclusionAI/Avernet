@@ -220,11 +220,6 @@ export function RsiCandidateCard({
               </ul>
             </div>
           ) : null}
-          <div className="space-y-2">
-            <h5 className="font-medium">实际版本 Diff（候选相对固定父版本）</h5>
-            <p className="text-muted-foreground">来自已记录快照，不是模型建议；展示差异不表示已通过验证或已 Apply。</p>
-            <RevisionDiff scope={scope} revision={report.revision_id} against={report.parent_revision_id} />
-          </div>
           {report.rationale ? <p className="break-all text-muted-foreground">策略说明：{report.rationale}</p> : null}
           <div>
             <h5 className="font-medium">
@@ -259,7 +254,13 @@ export function RsiCandidateCard({
               <p className="text-muted-foreground">判定落定后才会进行门禁决策。</p>
             )}
           </div>
-          <RsiManualPromotion scope={scope} report={report} />
+          <div className="space-y-2">
+            <h5 className="font-medium">实际版本 Diff（候选相对固定父版本）</h5>
+            <p className="text-muted-foreground">来自已记录快照，不是模型建议；展示差异不表示已通过验证或已 Apply。</p>
+            <RevisionDiff scope={scope} revision={report.revision_id} against={report.parent_revision_id}>
+              {(diffReady) => <RsiManualPromotion scope={scope} report={report} diffReady={diffReady} />}
+            </RevisionDiff>
+          </div>
           <div>
             <h5 className="font-medium">风险评审（09，仅记录）</h5>
             <ReviewBlock

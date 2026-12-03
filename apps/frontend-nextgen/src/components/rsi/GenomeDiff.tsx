@@ -3,7 +3,7 @@ import { Button } from '@/components/ui/Button';
 import { genomeErrorMessage } from '@/services/rsi/errors';
 import { getGenomeDiff, type GenomeDiff } from '@/services/rsi/service';
 import type { RsiScope } from '@/types/rsi';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 
 export function GenomeDiffView({ diff }: { diff: GenomeDiff }) {
   return (
@@ -22,13 +22,16 @@ export function GenomeDiffView({ diff }: { diff: GenomeDiff }) {
   );
 }
 
-function RevisionDiffBody({ scope, revision, against }: { scope: RsiScope; revision: string; against: string }) {
+type DiffProps = { scope: RsiScope; revision: string; against: string; children?: (ready: boolean) => ReactNode };
+
+function RevisionDiffBody({ scope, revision, against, children }: DiffProps) {
+  const { botId, ownerId, actorId } = scope;
   const [diff, setDiff] = useState<GenomeDiff | null>(null);
   const [error, setError] = useState('');
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let active = true;
-    void getGenomeDiff(scope, revision, against).then((value) => {
+    void getGenomeDiff({ botId, ownerId, actorId }, revision, against).then((value) => {
       if (!active) return;
       if (value.revision !== revision || value.against !== against) throw new Error('diff identity mismatch');
       setDiff(value);
@@ -36,17 +39,17 @@ function RevisionDiffBody({ scope, revision, against }: { scope: RsiScope; revis
       if (active) setError(genomeErrorMessage(cause, '真实 Diff 读取失败；不能据此判断候选没有修改。'));
     });
     return () => { active = false; };
-  }, [scope, revision, against, attempt]);
-  if (error) return (
+  }, [botId, ownerId, actorId, revision, against, attempt]);
+  const view = error ? (
     <div className="space-y-1">
       <p role="alert" className="text-xs text-destructive">{error}</p>
       <Button size="sm" variant="outline" onClick={() => { setError(''); setAttempt((value) => value + 1); }}>重试读取 Diff</Button>
     </div>
-  );
-  return diff ? <GenomeDiffView diff={diff} /> : <p className="text-xs text-muted-foreground">正在读取真实 Diff…</p>;
+  ) : diff ? <GenomeDiffView diff={diff} /> : <p className="text-xs text-muted-foreground">正在读取真实 Diff…</p>;
+  return <>{view}{children?.(!!diff && !error)}</>;
 }
 
-export function RevisionDiff(props: { scope: RsiScope; revision: string; against: string }) {
+export function RevisionDiff(props: DiffProps) {
   // Exact hashes, not movable refs; discard late reads on actor/Bot/revision changes.
   return <RevisionDiffBody key={JSON.stringify([props.scope, props.revision, props.against])} {...props} />;
 }

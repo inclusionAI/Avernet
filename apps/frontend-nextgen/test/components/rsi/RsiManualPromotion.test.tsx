@@ -40,7 +40,7 @@ function confirmAuthorization() {
 }
 
 test('read-only by default; authorization and real Bot Apply require separate explicit confirmations', async () => {
-  render(<RsiManualPromotion scope={scope} report={report} />);
+  render(<RsiManualPromotion diffReady scope={scope} report={report} />);
   expect(authorize).not.toHaveBeenCalled(); expect(apply).not.toHaveBeenCalled();
   expect((screen.getByText('人工授权晋升（不 Apply）') as HTMLButtonElement).disabled).toBe(true);
   confirmAuthorization(); fireEvent.click(screen.getByText('人工授权晋升（不 Apply）'));
@@ -58,7 +58,7 @@ test('read-only by default; authorization and real Bot Apply require separate ex
 
 test('lost authorization response freezes key and body; original request retry does not Apply', async () => {
   authorize.mockRejectedValueOnce(new Error('timeout'));
-  render(<RsiManualPromotion scope={scope} report={report} />);
+  render(<RsiManualPromotion diffReady scope={scope} report={report} />);
   confirmAuthorization(); fireEvent.click(screen.getByText('人工授权晋升（不 Apply）'));
   await screen.findByRole('alert');
   expect((screen.getByLabelText('人工晋升理由（必填）') as HTMLTextAreaElement).disabled).toBe(true);
@@ -69,17 +69,17 @@ test('lost authorization response freezes key and body; original request retry d
 });
 
 test('remount recovers authoritative authorization without another POST', async () => {
-  const view = render(<RsiManualPromotion scope={scope} report={report} />);
+  const view = render(<RsiManualPromotion diffReady scope={scope} report={report} />);
   fireEvent.click(screen.getByText('刷新授权与交付状态'));
   await screen.findByText('Apply 到真实 Bot');
   view.unmount();
-  render(<RsiManualPromotion scope={scope} report={authorized} />);
+  render(<RsiManualPromotion diffReady scope={scope} report={authorized} />);
   expect(screen.getByText(/授权依据：human/)).toBeTruthy();
   expect(authorize).not.toHaveBeenCalled(); expect(apply).not.toHaveBeenCalled();
 });
 
 test.each(['applied_partial', 'apply_failed', 'applied'] as const)('shows honest %s settlement, never changes verdict', async (status) => {
-  render(<RsiManualPromotion scope={scope} report={{ ...authorized, manual_promotion: { authorization: auth, promotion: { ...promotion, status } } }} />);
+  render(<RsiManualPromotion diffReady scope={scope} report={{ ...authorized, manual_promotion: { authorization: auth, promotion: { ...promotion, status } } }} />);
   expect(screen.getByRole('status').textContent).toContain(status);
   expect(screen.getByText(/原评测结论保留为 inconclusive/)).toBeTruthy();
   expect(screen.queryByText('Apply 到真实 Bot')).toBeNull();
@@ -90,27 +90,27 @@ test.each(['applied_partial', 'apply_failed', 'applied'] as const)('shows honest
 test('switching Bot while authorization is pending cannot enable an old-scope Apply', async () => {
   let resolve!: (value: api.RsiManualPromotion) => void;
   authorize.mockImplementationOnce(() => new Promise((r) => { resolve = r; }));
-  const view = render(<RsiManualPromotion scope={scope} report={report} />);
+  const view = render(<RsiManualPromotion diffReady scope={scope} report={report} />);
   confirmAuthorization(); fireEvent.click(screen.getByText('人工授权晋升（不 Apply）'));
   await waitFor(() => expect(authorize).toHaveBeenCalledTimes(1));
-  view.rerender(<RsiManualPromotion scope={{ ...scope, botId: 'bot-b' }} report={report} />);
+  view.rerender(<RsiManualPromotion diffReady scope={{ ...scope, botId: 'bot-b' }} report={report} />);
   await act(async () => resolve({ authorization: auth }));
   expect(screen.queryByText('Apply 到真实 Bot')).toBeNull();
   expect(apply).not.toHaveBeenCalled();
 });
 
 test('known rejection blocks authorization; missing capability stays disabled', () => {
-  const view = render(<RsiManualPromotion scope={scope} report={{ ...report, verdict: 'reject' }} />);
+  const view = render(<RsiManualPromotion diffReady scope={scope} report={{ ...report, verdict: 'reject' }} />);
   confirmAuthorization();
   expect((screen.getByText('人工授权晋升（不 Apply）') as HTMLButtonElement).disabled).toBe(true);
-  view.rerender(<RsiManualPromotion scope={scope} report={{ ...report, manual_promotion: null }} />);
+  view.rerender(<RsiManualPromotion diffReady scope={scope} report={{ ...report, manual_promotion: null }} />);
   expect(screen.getByText(/当前部署未启用/)).toBeTruthy();
   expect(authorize).not.toHaveBeenCalled();
 });
 
 test('lost Apply response recovers using the same authorization, never a second authorization', async () => {
   apply.mockRejectedValueOnce(new Error('timeout'));
-  render(<RsiManualPromotion scope={scope} report={authorized} />);
+  render(<RsiManualPromotion diffReady scope={scope} report={authorized} />);
   fireEvent.click(screen.getByRole('checkbox')); fireEvent.click(screen.getByText('Apply 到真实 Bot'));
   await screen.findByRole('alert');
   read.mockResolvedValue({ ...authorized, manual_promotion: { authorization: auth, promotion: { ...promotion, status: 'applied' } } });
@@ -127,7 +127,7 @@ test('HTTP without randomUUID can authorize and retry with the same cryptographi
   Object.defineProperty(globalThis, 'crypto', { configurable: true, value: { getRandomValues: random } });
   try {
     authorize.mockRejectedValueOnce(new Error('timeout'));
-    render(<RsiManualPromotion scope={scope} report={report} />);
+    render(<RsiManualPromotion diffReady scope={scope} report={report} />);
     confirmAuthorization(); fireEvent.click(screen.getByText('人工授权晋升（不 Apply）'));
     await screen.findByRole('alert');
     expect(authorize).toHaveBeenCalledTimes(1);
@@ -152,7 +152,7 @@ test.each(['missing', 'throwing'] as const)('unavailable random source (%s) repo
     value: mode === 'missing' ? undefined : { getRandomValues: () => { throw new Error('private runtime detail'); } },
   });
   try {
-    render(<RsiManualPromotion scope={scope} report={report} />);
+    render(<RsiManualPromotion diffReady scope={scope} report={report} />);
     confirmAuthorization(); fireEvent.click(screen.getByText('人工授权晋升（不 Apply）'));
     const alert = await screen.findByRole('alert');
     expect(alert.textContent).toContain('本次操作尚未发送');
@@ -167,7 +167,7 @@ test.each(['missing', 'throwing'] as const)('unavailable random source (%s) repo
 
 
 test('authorization reason is bounded and editing it requires confirming the new request', () => {
-  render(<RsiManualPromotion scope={scope} report={report} />);
+  render(<RsiManualPromotion diffReady scope={scope} report={report} />);
   confirmAuthorization();
   const reason = screen.getByLabelText('人工晋升理由（必填）') as HTMLTextAreaElement;
   const submit = screen.getByText('人工授权晋升（不 Apply）') as HTMLButtonElement;
@@ -180,7 +180,7 @@ test('authorization reason is bounded and editing it requires confirming the new
 });
 
 test('settled delivery is labelled as a historical receipt, not current live baseline verification', () => {
-  render(<RsiManualPromotion scope={scope} report={{ ...authorized,
+  render(<RsiManualPromotion diffReady scope={scope} report={{ ...authorized,
     manual_promotion: { authorization: auth, promotion: { ...promotion, status: 'applied' } },
   }} />);
   expect(screen.getByRole('status').textContent).toContain('此为历史回执');

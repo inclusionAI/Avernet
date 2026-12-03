@@ -9,9 +9,9 @@ import {
 import type { RsiScope } from '@/types/rsi';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-type Props = { scope: RsiScope; report: RsiCandidateReport };
+type Props = { scope: RsiScope; report: RsiCandidateReport; diffReady: boolean };
 
-function ManualPromotion({ scope, report }: Props) {
+function ManualPromotion({ scope, report, diffReady }: Props) {
   const [current, setCurrent] = useState(report);
   const [reason, setReason] = useState('');
   const [confirmed, setConfirmed] = useState(false);
@@ -79,6 +79,7 @@ function ManualPromotion({ scope, report }: Props) {
   }, [promotion, scope, report.candidate_id, validate]);
 
   const authorize = () => act(async () => {
+    if (!attempt && (!diffReady || !confirmed || !reason.trim())) return;
     const request = attempt ?? {
       key: createRsiRequestKey(),
       body: { revision_id: report.revision_id, parent_revision_id: report.parent_revision_id, reason: reason.trim() },
@@ -139,11 +140,11 @@ function ManualPromotion({ scope, report }: Props) {
               disabled={busy || !!attempt} value={reason} onChange={(e) => { setReason(e.target.value); setConfirmed(false); }} />
           </label>
           <label className="flex items-start gap-2">
-            <input type="checkbox" checked={confirmed} disabled={busy || !!attempt} onChange={(e) => setConfirmed(e.target.checked)} />
+            <input type="checkbox" checked={confirmed} disabled={busy || !!attempt || !diffReady} onChange={(e) => setConfirmed(e.target.checked)} />
             我已检查上方实际 Diff，确认人工判断替代本次评测授权；这一步不 Apply。
           </label>
           {attempt ? <p>上次授权请求结果未确认，理由和幂等键已冻结；重试只恢复同一请求，或先刷新状态。</p> : null}
-          <Button size="sm" disabled={busy || blocked || (!attempt && (!confirmed || !reason.trim()))} onClick={() => void authorize()}>
+          <Button size="sm" disabled={busy || blocked || (!attempt && (!diffReady || !confirmed || !reason.trim()))} onClick={() => void authorize()}>
             {attempt ? '使用原请求重试授权' : '人工授权晋升（不 Apply）'}
           </Button>
         </div>
