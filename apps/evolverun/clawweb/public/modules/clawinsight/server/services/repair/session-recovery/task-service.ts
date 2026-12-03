@@ -801,8 +801,9 @@ export class SessionRecoveryTaskService implements SessionRecoveryTaskApi {
     });
     this.logTask(updated, "session_recovery_effect_resume", "closed", { automatic: true,
       resumes: updated.effectWait?.resumes, effect: updated.judgment?.effect,
-      reason: !config ? "disabled" : updated.effectWait && this.now() >= updated.effectWait.firstAt + config.windowSeconds * 1000
-        ? "window_expired" : "resume_limit_reached" });
+      reason: !config ? "disabled" : (updated.effectWait?.resumes ?? 0) >= config.maxResumes ? "resume_limit_reached"
+        : updated.effectWait && this.now() >= updated.effectWait.firstAt + config.windowSeconds * 1000
+          ? "window_expired" : "next_resume_outside_window" });
     await this.deps.agent.release(updated);
   }
 

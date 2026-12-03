@@ -663,8 +663,10 @@ export class SessionRecoveryAgentService implements RecoveryAgentExecutor, Sessi
       markDispatched();
       const receipt = await this.deps.runtime.sendMessage({ target: deliveryTarget, expectedEngine: { OC: "openclaw", CC: "claude_code", TE: "teclaw" }[task.request.target.engine] as "openclaw" | "claude_code" | "teclaw", sessionKey: deliverySessionKey,
         deliveryKey: key, messageMarker: marker, message }).catch(error => {
+        const causeCode = error && typeof error === "object" ? error.cause?.code : undefined;
+        const transportCode = typeof causeCode === "string" && /^[A-Z0-9_]{1,64}$/.test(causeCode) ? causeCode : undefined;
         logRepairEvent("session-recovery", "session_recovery_message", "send_failed", { ...deliveryContext,
-          outcome: "failed", status: "unknown", dispatched: true, errorCode: repairLogError(error).errorCode });
+          outcome: "failed", status: "unknown", dispatched: true, errorCode: repairLogError(error).errorCode, transportCode });
         return { status: "unknown" as const };
       });
       logRepairEvent("session-recovery", "session_recovery_message", "send_result", { ...deliveryContext,

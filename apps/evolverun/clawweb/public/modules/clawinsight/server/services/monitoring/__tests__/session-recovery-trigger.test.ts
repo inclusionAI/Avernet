@@ -182,7 +182,9 @@ it("does not downgrade missing or mismatched v4 identity to old recovery", async
     await trigger.trigger({ ...event, schemaVersion: DIAGNOSIS_V4_VERSION, runtimeIdentity: identity });
   }
   expect(service.create).not.toHaveBeenCalled();
-  expect(warning).toHaveBeenCalledTimes(3);
+  expect(vi.mocked(logRepairEvent).mock.calls.filter(([, job, name, fields]) => job === "session_recovery_trigger"
+    && name === "skipped" && fields?.reason === "runtime_identity_unavailable_or_mismatched")).toHaveLength(3);
+  expect(warning).not.toHaveBeenCalled();
 });
 
 it.each([{}, { STAGE: "" }])("creates recovery for a v4 personal Bot without a service stage: %j", async fields => {
