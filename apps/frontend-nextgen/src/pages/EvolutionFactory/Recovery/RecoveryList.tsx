@@ -12,7 +12,7 @@ import {
 import type { RecoveryListItem, RecoveryStatus } from '@/domain/recovery/types';
 import { recoveryService } from '@/services/recovery/recoveryService';
 import { ChevronRight, RefreshCw } from 'lucide-react';
-import { useCallback, useState } from 'react';
+import { useCallback } from 'react';
 import { ErrorBox, FilterSelect, Hint, ListSkeleton, TablePanel, useResource } from '../shared';
 import { OriginalSessionLink, RecoveryBotCell } from './RecoveryBot';
 import { RecoveryBotFilter, RecoverySettings } from './RecoveryBotOptions';
@@ -141,7 +141,8 @@ export function RecoveryList({
   setParams(values: Record<string, string | undefined>): void;
   onOpen(taskId: string): void;
 }) {
-  const [settings, setSettings] = useState(false);
+  const settings = params.get('openMonitoringSettings') === '1';
+  const setSettings = (open: boolean) => setParams({ tab: 'recovery', openMonitoringSettings: open ? '1' : undefined });
   const size = Number(params.get('recoveryPageSize'));
   const requestedPage = Number(params.get('recoveryPage'));
   const filters: ListFilters = {

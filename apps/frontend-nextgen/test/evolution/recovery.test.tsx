@@ -200,3 +200,23 @@ it.each([
   expect(badges.every((badge) => badge.classList.contains('bg-muted'))).toBe(expected === '无需自愈');
   expect(screen.queryAllByText('尚未确认')).toHaveLength(expected === '尚未确认' ? badges.length : 0);
 });
+
+
+it('opens settings from a direct link only after space readiness and preserves URL state on close', async () => {
+  jest.mocked(useLocation).mockReturnValue({ pathname: '/evolution-factory',
+    search: '?openMonitoringSettings=1&keep=1', hash: '' } as ReturnType<typeof useLocation>);
+  jest.mocked(useEvolutionContext).mockReturnValue(context());
+  jest.mocked(recoveryApi.bots).mockResolvedValue({ items: [], nextCursor: null });
+  const view = render(<EvolutionFactory />);
+  expect(recoveryApi.bots).not.toHaveBeenCalled();
+  jest.mocked(useEvolutionContext).mockReturnValue(context('42'));
+  view.rerender(<EvolutionFactory />);
+  expect(await screen.findByRole('dialog')).toHaveTextContent('自愈设置');
+  expect(recoveryApi.bots).toHaveBeenCalledWith(expect.objectContaining({ spaceId: '42' }), expect.any(AbortSignal));
+  fireEvent.click(screen.getByRole('button', { name: '关闭自愈设置' }));
+  expect(history.push).toHaveBeenLastCalledWith('/evolution-factory?keep=1&tab=recovery');
+  jest.mocked(useLocation).mockReturnValue({ pathname: '/evolution-factory',
+    search: '?tab=recovery&keep=1', hash: '' } as ReturnType<typeof useLocation>);
+  view.rerender(<EvolutionFactory />);
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+});
