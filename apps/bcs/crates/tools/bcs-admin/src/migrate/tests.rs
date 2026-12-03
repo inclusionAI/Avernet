@@ -419,3 +419,18 @@ async fn sqlite_apply_records_code_defined_migrations() -> Result<(), Box<dyn st
     assert_eq!(db_get_column::<String>(&rows[1], "dialect")?, "sqlite");
     Ok(())
 }
+
+#[test]
+fn retired_task_lookup_accepts_its_original_record() {
+    let sql = include_str!("../../../../../migrations/mysql/038_task_handle_lookup.sql");
+    let plan = MysqlMigrationPlan {
+        version: 38, name: "task_handle_lookup".into(), checksum: sha256_hex(sql.as_bytes()),
+    };
+    let mut applied = AppliedMysqlMigration {
+        version: 38, name: plan.name.clone(), dialect: "mysql".into(),
+        checksum: "692edab68bcc9c299a79c8878ae15c3b7f40785b64cd466f233d2660742065e3".into(),
+    };
+    assert!(validate_mysql_migration_record(&plan, &applied).is_ok());
+    applied.checksum = "corrupt".into();
+    assert!(validate_mysql_migration_record(&plan, &applied).is_err());
+}

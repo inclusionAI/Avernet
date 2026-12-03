@@ -60,36 +60,38 @@ adds bounded metadata to the existing canonical write, not another record.
 call application services (internal MCP clients retain `/tasks/status` and `/tasks/cancel`); native tools use equivalent `task.status/task.cancel`
 WS methods. V1 intentionally permits global lookup within the store environment;
 refs are not credentials. Status batches contain 1–20 selectors, normalized and
-request-deduplicated. SQL uses three task-only indexes (task ID, intent ID and unresolved
-intent marker; SQLite migration 038, MySQL 038), one bounded-output batch query and no canonical-body reads. It groups
-by full task identity before collision detection; both identity indexes can match. Unresolved request markers remain queryable
-as `unknown` until an authoritative assignment or rejection supersedes them;
-expired authoritative rows and persisted legacy Result intents still suppress an
-obsolete marker. Up to 256 matching process-local legacy intents are supplied as
-bound suppression evidence before the SQL candidate limit. If that budget is
-exceeded or admission races the snapshot, resolution fails closed (no cancel)
-instead of falsely reporting a unique match. The
-query plan uses index ranges, but cost still depends on the number of matching
-retained identities (a `LIMIT` is not a total scan-cost guarantee).
+request-deduplicated. New managed dispatches without an assignment intent use `task:<uuid>` as the Worker delivery key.
+Full task UUIDs resolve through the existing environment and delivery ID index (up to eight keys
+per read). The run ID and the Manager result delivery have independent identities. Full legacy
+coordination handles retain their shared-cache correlation.
 
-Uncertainty notices are suppressed by either the authoritative assignment intent
-or the normalized task UUID, including native WS assignments without an intent.
-The SQL batch uses separate existing-index existence checks for those identities;
-this adds no database round trip, schema change, or canonical-message read.
+Short references and historical random-key deliveries resolve against stored task and system
+projections in one compatibility query per batch. The indexed probe reads up to 257 delivery keys
+for the environment, before filtering on task type or retention. If the environment contains more
+than 256 deliveries, or the process-local task ledger exceeds 256 entries, these handles return
+`unknown` and cancellation performs no transition. The full-UUID and full-intent fast paths remain
+available in mixed batches.
+Candidate limits apply after deduplication and uncertainty suppression, including persisted legacy
+results and up to 256 matching process-local intents. No task lookup columns or indexes are required.
 
-### MySQL migration numbering compatibility
+### Migration 038 and rollback
 
-The task-handle migration is MySQL **038_task_handle_lookup.sql**; the merged
-dev chain already owns **037_session_speaking_leases.sql**. SQLite remains
-**038_task_handle_lookup.sql**. The MySQL renumbering preserves the original SQL
-bytes and was explicitly approved for this unmerged PR.
+The approved correction to the frozen migration chain is scoped to version 038 in MySQL and SQLite.
+It retires creation of the three delivery lookup indexes and the corresponding MySQL generated
+columns on fresh installations. A later drop migration would still build the indexes during setup.
+The original migration bodies are available at commit `ddeef8fbe7cdea999d5bf35bbd5c6990c84496a1`.
 
-A database that already recorded the old PR's **037_task_handle_lookup.sql**
-must not be upgraded as though it had applied the new dev 037 migration. Keep
-that database and its version/checksum records intact. Disposable PR validation
-must use a fresh database; a retained deployment needs an owned, separately
-reviewed reconciliation plan before adopting this chain. Do not delete, relabel,
-or overwrite applied migration records to make startup succeed.
+- **Existing MySQL installations.** The current validator accepts the original 038 checksum and
+  preserves both the record and the physical schema. Before rolling back to a release that reads
+  the generated columns, verify that its migration validator accepts the database and that its
+  required columns and indexes exist.
+- **MySQL installations initialized with the retired 038.** Older validators reject the new
+  checksum, and the old task query needs columns absent from the table. Use a fix-forward release
+  that supports this schema. A downgrade to the old reader requires a separately planned database
+  transition. Preserve migration history during recovery.
+- **SQLite.** The 038 history checksum derives from the version and name on both releases.
+  Fresh databases omit the expression indexes. An older SQLite reader can still evaluate the
+  expressions, but the original query can be expensive without those indexes.
 
 Confirmed terminal tasks leave the lookup after 24 hours; running/uncertain
 Worker tasks do not. In particular, uncertainty expiry with possible send is

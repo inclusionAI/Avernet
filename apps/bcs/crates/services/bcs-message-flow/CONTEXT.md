@@ -353,8 +353,8 @@ persist separate task metadata for Bot rendering. These changes add no remote
 reads, repository operations, timers or retry policy. See
 `apps/bcs/docs/task-presentation.md` for the display contract.
 
-Task-handle controls additionally use indexed bounded-output repository reads;
-20 selectors share one SQL batch with request-level deduplication. Cancellation
+Full UUIDs from new managed dispatches use the existing delivery index. Historical and
+short references share a compatibility query over task and system projections. Cancellation
 uses post-commit notifications with a 1s lookup fallback and retains legacy abort
 confirmation processing beyond HTTP wait expiry. Task deadlines add no soft
 reminders. See `apps/bcs/docs/task-presentation.md` for retention, legacy Provider
