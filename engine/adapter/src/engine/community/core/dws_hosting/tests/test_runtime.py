@@ -300,7 +300,6 @@ def test_cleanup_preserves_unknown_records(tmp_path):
     "field,code",
     [
         ("max_inbox", "inbox_capacity"),
-        ("max_pending", "backlog_capacity"),
         ("max_database_bytes", "database_capacity"),
     ],
 )

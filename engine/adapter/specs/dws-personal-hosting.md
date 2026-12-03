@@ -354,3 +354,22 @@ core README for bounds, failure behavior and legacy-record compatibility.
 
 These changes are Adapter-only, with no database schema migration, Backend,
 ordinary chat, other-engine or OpenClaw-source change.
+
+## 2026-12-03 Backlog Recovery Follow-Up
+
+Supersedes the Phase 6 fail-on-batch-capacity behavior, not its storage bounds
+or safety gates. Recovery no longer repeatedly selects completed, non-notifiable
+manual records. Schema v8 durably defers new batch admission when unfinished
+batches reach the limit, allowing history recovery to finish before work drains.
+Disable/takeover, scope, identity, review and uncertain-send protections remain.
+See the [current contract](../src/engine/community/core/dws_hosting/README.md#backlog-and-restart-recovery)
+for migration and operational limits. Implementation is based on dev `9bb8d4c785`;
+it is not a merge, deployment or production-recovery claim.
+
+Local verification: 953 DWS tests passed, including 16 backlog/recovery cases;
+the five changed persistence implementation modules have 100% line and branch
+coverage. The broader Adapter run passed 4,708 tests (before four additional
+backlog cases), with the CI-standard five corp-only deselections. One unchanged
+ACLI restart test failed on macOS because it reads Linux `/proc/<pid>/cmdline`;
+Linux acceptance remains unverified. Ruff and whitespace checks passed. No
+production calls, deployment, hosting changes or actual messages were performed.

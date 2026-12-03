@@ -73,6 +73,12 @@ and leaves the draft untouched so the snapshot can preserve the link as-is.
 A regular layout probe still reports the missing target as invalid. Layout
 markers, shared Skill storage and mount evidence retain their usual checks.
 
+### Personal DWS hosting
+
+See the [hosting contract and recovery diagnostics](src/engine/community/core/dws_hosting/README.md#backlog-and-restart-recovery)
+for bounded intake, deferred batches, restart barriers and SQLite compatibility.
+This opt-in worker is separate from interactive chat and other engines.
+
 ## Layout
 
 ```

@@ -51,7 +51,11 @@ class HostingStateStore(Protocol):
         *,
         now_ms: int,
     ) -> IntakeResult:
-        """Deduplicate then persist; old, disabled and owner messages are not queued."""
+        """Deduplicate then persist; old, disabled and owner messages are not queued.
+
+        Queued messages may wait durably for a batch slot. Backpressure must not
+        discard them or prevent history reconciliation; storage bounds still apply.
+        """
         ...
 
     def claim_ready(self, binding_id: str, *, now_ms: int) -> Turn | None:
