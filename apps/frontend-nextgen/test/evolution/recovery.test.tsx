@@ -2,10 +2,11 @@
 // Load Jest before the Umi-dependent module graph.
 import { beforeEach, expect, it, jest } from '@jest/globals';
 
+import type { RecoveryRecordDetail } from '@/domain/recovery/records';
+import type { RecoveryListItem, RecoveryTask } from '@/domain/recovery/types';
 import EvolutionFactory from '@/pages/EvolutionFactory';
 import RecoveryWorkspace from '@/pages/EvolutionFactory/Recovery';
 import { RecoveryDetail } from '@/pages/EvolutionFactory/Recovery/RecoveryDetail';
-import type { RecoveryListItem, RecoveryTask } from '@/domain/recovery/types';
 import { EvolutionModeSwitch, EvolutionTabs } from '@/pages/EvolutionFactory/shared';
 import { useEvolutionContext } from '@/pages/EvolutionFactory/useEvolutionContext';
 import { recoveryApi } from '@/services/backendApi/clawinsight/recoveryController';
@@ -19,7 +20,8 @@ jest.mock('@/capabilities', () => ({
     ...jest.requireActual<typeof import('@/capabilities')>('@/capabilities').getCapabilities(),
     getSessionRecoveryEnabled: () => ({ value: true }),
     getSessionRecoveryConversationOrigin: (env: string) => ({
-      status: 'available', value: env === 'prod' ? 'https://production.example' : 'https://pre.example',
+      status: 'available',
+      value: env === 'prod' ? 'https://production.example' : 'https://pre.example',
     }),
   }),
 }));
@@ -33,15 +35,25 @@ jest.mock('@/pages/EvolutionFactory/TaskList', () => ({ __esModule: true, defaul
 jest.mock('@/pages/EvolutionFactory/VersionList', () => ({ __esModule: true, default: () => null }));
 jest.mock('@/pages/EvolutionFactory/TaskTypePicker', () => ({ TaskTypePicker: () => null }));
 jest.mock('@/services/backendApi/clawinsight/recoveryController', () => ({
-  recoveryApi: { records: jest.fn(), list: jest.fn(), detail: jest.fn(), bots: jest.fn() },
+  recoveryApi: { records: jest.fn(), record: jest.fn(), list: jest.fn(), detail: jest.fn(), bots: jest.fn() },
 }));
 
 function context(spaceId?: string) {
-  return { spaceId, key: `owner:${spaceId || ''}`, ready: Boolean(spaceId), loading: !spaceId, error: '' } as ReturnType<typeof useEvolutionContext>;
+  return {
+    spaceId,
+    key: `owner:${spaceId || ''}`,
+    ready: Boolean(spaceId),
+    loading: !spaceId,
+    error: '',
+  } as ReturnType<typeof useEvolutionContext>;
 }
 beforeEach(() => {
   jest.clearAllMocks();
-  jest.mocked(useLocation).mockReturnValue({ pathname: '/evolution-factory', search: '?tab=recovery', hash: '' } as ReturnType<typeof useLocation>);
+  jest
+    .mocked(useLocation)
+    .mockReturnValue({ pathname: '/evolution-factory', search: '?tab=recovery', hash: '' } as ReturnType<
+      typeof useLocation
+    >);
   jest.mocked(useEvolutionContext).mockReturnValue(context('42'));
   jest.mocked(recoveryApi.records).mockResolvedValue({ items: [], page: 1, pageSize: 20, total: 0, conclusions: [] });
 });
@@ -83,9 +95,12 @@ it('loads the list at the recovery entry and defers bot settings reads until ope
 it('preserves the initial detail link but clears old-space filters and detail before the next request', async () => {
   const mock = jest.mocked(recoveryApi);
   mock.detail.mockImplementation(() => new Promise(() => {}));
-  const search = '?tab=recovery&recoveryBot=old-bot&recoveryEnv=prod&recoveryBotName=Old&recoveryPage=7'
-    + '&recoveryTaskId=SR-original&recoveryStatus=failed&recoveryPageSize=50&keep=1';
-  jest.mocked(useLocation).mockReturnValue({ pathname: '/evolution-factory', search, hash: '#anchor' } as ReturnType<typeof useLocation>);
+  const search =
+    '?tab=recovery&recoveryBot=old-bot&recoveryEnv=prod&recoveryBotName=Old&recoveryPage=7' +
+    '&recoveryTaskId=SR-original&recoveryStatus=failed&recoveryPageSize=50&keep=1';
+  jest
+    .mocked(useLocation)
+    .mockReturnValue({ pathname: '/evolution-factory', search, hash: '#anchor' } as ReturnType<typeof useLocation>);
   jest.mocked(useEvolutionContext).mockReturnValue(context());
   const view = render(<EvolutionFactory />);
   expect(mock.detail).not.toHaveBeenCalled();
@@ -98,54 +113,110 @@ it('preserves the initial detail link but clears old-space filters and detail be
   view.rerender(<EvolutionFactory />);
   jest.mocked(useEvolutionContext).mockReturnValue(context('97'));
   view.rerender(<EvolutionFactory />);
-  expect(history.replace).toHaveBeenCalledWith('/evolution-factory?tab=recovery&recoveryStatus=failed&recoveryPageSize=50&keep=1#anchor');
+  expect(history.replace).toHaveBeenCalledWith(
+    '/evolution-factory?tab=recovery&recoveryStatus=failed&recoveryPageSize=50&keep=1#anchor',
+  );
   expect(mock.detail).not.toHaveBeenCalled();
   expect(mock.records).not.toHaveBeenCalled();
-  jest.mocked(useLocation).mockReturnValue({ pathname: '/evolution-factory',
-    search: '?tab=recovery&recoveryStatus=failed&recoveryPageSize=50&keep=1', hash: '#anchor' } as ReturnType<typeof useLocation>);
+  jest.mocked(useLocation).mockReturnValue({
+    pathname: '/evolution-factory',
+    search: '?tab=recovery&recoveryStatus=failed&recoveryPageSize=50&keep=1',
+    hash: '#anchor',
+  } as ReturnType<typeof useLocation>);
   view.rerender(<EvolutionFactory />);
   expect(await screen.findByText('没有符合条件的记录')).toBeInTheDocument();
-  expect(mock.records).toHaveBeenCalledWith(expect.objectContaining({ spaceId: '97', page: 1, pageSize: 50,
-    botId: undefined, env: undefined, status: 'failed' }), undefined);
+  expect(mock.records).toHaveBeenCalledWith(
+    expect.objectContaining({
+      spaceId: '97',
+      page: 1,
+      pageSize: 50,
+      botId: undefined,
+      env: undefined,
+      status: 'failed',
+    }),
+    undefined,
+  );
 });
 
 it('reloads an unfiltered list for the new space and ignores an old-space response arriving later', async () => {
   const mock = jest.mocked(recoveryApi);
   let resolveOld!: (page: Awaited<ReturnType<typeof recoveryApi.records>>) => void;
-  mock.records.mockImplementationOnce(() => new Promise(resolve => { resolveOld = resolve; }));
+  mock.records.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        resolveOld = resolve;
+      }),
+  );
   const view = render(<EvolutionFactory />);
   expect(mock.records).toHaveBeenCalledWith(expect.objectContaining({ spaceId: '42' }), undefined);
   jest.mocked(useEvolutionContext).mockReturnValue(context('97'));
   view.rerender(<EvolutionFactory />);
   expect(await screen.findByText('暂无诊断自愈记录')).toBeInTheDocument();
-  await act(async () => { resolveOld({ items: [], page: 1, pageSize: 20, total: 210, conclusions: [] }); });
+  await act(async () => {
+    resolveOld({ items: [], page: 1, pageSize: 20, total: 210, conclusions: [] });
+  });
   expect(mock.records).toHaveBeenLastCalledWith(expect.objectContaining({ spaceId: '97', page: 1 }), undefined);
   expect(history.replace).not.toHaveBeenCalled();
   expect(screen.queryByText(/210/)).not.toBeInTheDocument();
 });
 
 it('keeps the three Bot evolution tabs together and underlined in TeamClaw', () => {
-  render(<><EvolutionModeSwitch tab="templates" /><EvolutionTabs tab="templates" /></>);
+  render(
+    <>
+      <EvolutionModeSwitch tab="templates" />
+      <EvolutionTabs tab="templates" />
+    </>,
+  );
   expect(screen.getByRole('button', { name: 'Bot进化' })).toHaveAttribute('aria-pressed', 'true');
   expect(screen.getByRole('tablist', { name: 'Bot进化入口' })).toHaveClass('border-b');
   expect(screen.getByRole('tab', { name: '评测模板' })).toHaveClass('border-primary');
   expect(screen.getAllByRole('tab')).toHaveLength(3);
 });
 
-
 const namedRecovery: RecoveryListItem = {
-  taskId: 'SR-directory-name', botName: 'Directory Bot', botId: 'full-bot-identifier-2026', entityId: 'owner',
-  env: 'prod', sessionKey: 'agent:main:session:original:user:owner', status: 'completed', phase: 'verify',
-  effect: 'recovered', createdAt: 1,
+  taskId: 'SR-directory-name',
+  botName: 'Directory Bot',
+  botId: 'full-bot-identifier-2026',
+  entityId: 'owner',
+  env: 'prod',
+  sessionKey: 'agent:main:session:original:user:owner',
+  status: 'completed',
+  phase: 'verify',
+  effect: 'recovered',
+  createdAt: 1,
 };
 
 const namedRecord = {
-  ...namedRecovery, recordId: 'task:SR-directory-name', diagnosisId: 'diagnosis',
-  conclusion: '外部服务异常', diagnosedAtMs: null, createdAtMs: 1, completionReason: null, overview: '',
+  ...namedRecovery,
+  recordId: 'task:SR-directory-name',
+  diagnosisId: 'diagnosis',
+  conclusion: '外部服务异常',
+  diagnosedAtMs: null,
+  createdAtMs: 1,
+  completionReason: null,
+  overview: '',
 };
 
 it.each(['prod', 'pre'])('shows the directory name and full Bot ID and opens the %s conversation host', async (env) => {
-  jest.mocked(recoveryApi.records).mockResolvedValue({ items: [{ ...namedRecord, env, recordId: 'task:SR-directory-name', diagnosisId: 'diagnosis', conclusion: '外部服务异常', diagnosedAtMs: null, createdAtMs: 1, completionReason: null, overview: '' }], page: 1, pageSize: 20, total: 1, conclusions: [] });
+  jest.mocked(recoveryApi.records).mockResolvedValue({
+    items: [
+      {
+        ...namedRecord,
+        env,
+        recordId: 'task:SR-directory-name',
+        diagnosisId: 'diagnosis',
+        conclusion: '外部服务异常',
+        diagnosedAtMs: null,
+        createdAtMs: 1,
+        completionReason: null,
+        overview: '',
+      },
+    ],
+    page: 1,
+    pageSize: 20,
+    total: 1,
+    conclusions: [],
+  });
   render(<RecoveryWorkspace spaceId="42" ready loading={false} />);
   const table = await screen.findByRole('table', { name: '诊断自愈记录列表' });
   expect(within(table).getByText(namedRecovery.botName!)).toBeInTheDocument();
@@ -159,10 +230,20 @@ it.each(['prod', 'pre'])('shows the directory name and full Bot ID and opens the
 
 it('shows the real Bot name in task information and preserves the production conversation host in details', async () => {
   const task: RecoveryTask = {
-    taskId: namedRecovery.taskId, botName: namedRecovery.botName, status: 'completed', phase: 'verify', canOperate: false,
-    request: { target: { bot_id: namedRecovery.botId, entity_id: 'owner', env: 'prod', engine: 'OC' },
-      session_key: namedRecovery.sessionKey, event_id: 'diagnosis', diagnosis: 'Recorded diagnostic' },
-    plan: null, judgment: null, timeline: [],
+    taskId: namedRecovery.taskId,
+    botName: namedRecovery.botName,
+    status: 'completed',
+    phase: 'verify',
+    canOperate: false,
+    request: {
+      target: { bot_id: namedRecovery.botId, entity_id: 'owner', env: 'prod', engine: 'OC' },
+      session_key: namedRecovery.sessionKey,
+      event_id: 'diagnosis',
+      diagnosis: 'Recorded diagnostic',
+    },
+    plan: null,
+    judgment: null,
+    timeline: [],
   };
   jest.mocked(recoveryApi.detail).mockResolvedValue(task);
   render(<RecoveryDetail taskId={task.taskId} onBack={() => {}} />);
@@ -170,8 +251,19 @@ it('shows the real Bot name in task information and preserves the production con
   const label = screen.getByText('Bot 名称');
   expect(label.parentElement).toHaveTextContent(namedRecovery.botName!);
   expect(screen.getByText('Bot ID').parentElement).toHaveTextContent(namedRecovery.botId);
-  expect(screen.getByRole('link', { name: '查看原会话' })).toHaveAttribute('href',
-    expect.stringContaining('https://production.example/workspace/chat?'));
+  expect(screen.getByText('会话 Key').parentElement).toHaveTextContent(namedRecovery.sessionKey);
+  expect(screen.getByText('Owner ID').parentElement).toHaveTextContent('owner');
+  expect(screen.getByRole('heading', { name: '诊断与自愈详情' }).closest('header')).not.toHaveTextContent(
+    namedRecovery.botId,
+  );
+  expect(screen.queryByText('任务编号')).not.toBeInTheDocument();
+  expect(screen.queryByText('诊断编号')).not.toBeInTheDocument();
+  expect(screen.getByText('创建时间')).toBeInTheDocument();
+  expect(screen.getByText('最近更新')).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: '查看原会话' })).toHaveAttribute(
+    'href',
+    expect.stringContaining('https://production.example/workspace/chat?'),
+  );
 });
 
 it.each([
@@ -211,10 +303,12 @@ it.each([
   expect(screen.queryAllByText('尚未确认')).toHaveLength(expected === '尚未确认' ? badges.length : 0);
 });
 
-
 it('opens settings from a direct link only after space readiness and preserves URL state on close', async () => {
-  jest.mocked(useLocation).mockReturnValue({ pathname: '/evolution-factory',
-    search: '?openMonitoringSettings=1&keep=1', hash: '' } as ReturnType<typeof useLocation>);
+  jest.mocked(useLocation).mockReturnValue({
+    pathname: '/evolution-factory',
+    search: '?openMonitoringSettings=1&keep=1',
+    hash: '',
+  } as ReturnType<typeof useLocation>);
   jest.mocked(useEvolutionContext).mockReturnValue(context());
   jest.mocked(recoveryApi.bots).mockResolvedValue({ items: [], nextCursor: null });
   const view = render(<EvolutionFactory />);
@@ -225,20 +319,59 @@ it('opens settings from a direct link only after space readiness and preserves U
   expect(recoveryApi.bots).toHaveBeenCalledWith(expect.objectContaining({ spaceId: '42' }), expect.any(AbortSignal));
   fireEvent.click(screen.getByRole('button', { name: '关闭自愈设置' }));
   expect(history.push).toHaveBeenLastCalledWith('/evolution-factory?keep=1&tab=recovery');
-  jest.mocked(useLocation).mockReturnValue({ pathname: '/evolution-factory',
-    search: '?tab=recovery&keep=1', hash: '' } as ReturnType<typeof useLocation>);
+  jest
+    .mocked(useLocation)
+    .mockReturnValue({ pathname: '/evolution-factory', search: '?tab=recovery&keep=1', hash: '' } as ReturnType<
+      typeof useLocation
+    >);
   view.rerender(<EvolutionFactory />);
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   expect(await screen.findByText('暂无诊断自愈记录')).toBeInTheDocument();
 });
 
 it('shows normal and abnormal diagnosis-only records without recovery controls and opens their diagnosis detail', async () => {
-  jest.mocked(recoveryApi.records).mockResolvedValue({ page: 1, pageSize: 20, total: 2, conclusions: ['正常', '外部服务异常'], items: [
-    { recordId: 'diagnosis:normal', diagnosisId: 'normal', taskId: null, botId: 'bot', entityId: 'owner', env: 'prod', sessionKey: 'session',
-      conclusion: '正常', diagnosedAtMs: 1000, createdAtMs: null, status: 'not_needed', phase: null, effect: null, completionReason: null, overview: '正常业务' },
-    { recordId: 'diagnosis:alert', diagnosisId: 'alert', taskId: null, botId: 'bot', entityId: 'owner', env: 'prod', sessionKey: 'session',
-      conclusion: '外部服务异常', diagnosedAtMs: 2000, createdAtMs: null, status: 'not_created', phase: null, effect: null, completionReason: null, overview: '诊断内容' },
-  ] });
+  jest.mocked(recoveryApi.records).mockResolvedValue({
+    page: 1,
+    pageSize: 20,
+    total: 2,
+    conclusions: ['正常', '外部服务异常'],
+    items: [
+      {
+        recordId: 'diagnosis:normal',
+        diagnosisId: 'normal',
+        taskId: null,
+        botId: 'bot',
+        entityId: 'owner',
+        env: 'prod',
+        sessionKey: 'session',
+        conclusion: '正常',
+        diagnosedAtMs: 1000,
+        createdAtMs: null,
+        status: 'not_needed',
+        phase: null,
+        effect: null,
+        completionReason: null,
+        overview: '正常业务',
+      },
+      {
+        recordId: 'diagnosis:alert',
+        diagnosisId: 'alert',
+        taskId: null,
+        botId: 'bot',
+        entityId: 'owner',
+        env: 'prod',
+        sessionKey: 'session',
+        conclusion: '外部服务异常',
+        diagnosedAtMs: 2000,
+        createdAtMs: null,
+        status: 'not_created',
+        phase: null,
+        effect: null,
+        completionReason: null,
+        overview: '诊断内容',
+      },
+    ],
+  });
   render(<RecoveryWorkspace spaceId="42" ready loading={false} />);
   const table = await screen.findByRole('table', { name: '诊断自愈记录列表' });
   expect(within(table).getByText('正常')).toBeInTheDocument();
@@ -250,10 +383,131 @@ it('shows normal and abnormal diagnosis-only records without recovery controls a
 });
 
 it('sends conclusion, effect, status and diagnosis dates to the server before pagination', async () => {
-  jest.mocked(useLocation).mockReturnValue({ pathname: '/evolution-factory',
-    search: '?tab=recovery&recoveryStatus=not_created&recoveryConclusion=正常&recoveryEffect=unknown&recoveryStart=2026-12-01&recoveryEnd=2026-12-02&recoveryPage=2', hash: '' } as ReturnType<typeof useLocation>);
+  jest.mocked(useLocation).mockReturnValue({
+    pathname: '/evolution-factory',
+    search:
+      '?tab=recovery&recoveryStatus=not_created&recoveryConclusion=正常&recoveryEffect=unknown&recoveryStart=2026-12-01&recoveryEnd=2026-12-02&recoveryPage=2',
+    hash: '',
+  } as ReturnType<typeof useLocation>);
   render(<RecoveryWorkspace spaceId="42" ready loading={false} />);
-  expect(recoveryApi.records).toHaveBeenCalledWith(expect.objectContaining({ status: 'not_created', conclusion: '正常', effect: 'unknown',
-    start: String(Date.parse('2026-12-01T00:00:00+08:00')), end: String(Date.parse('2026-12-03T00:00:00+08:00')), page: 2 }), undefined);
+  expect(recoveryApi.records).toHaveBeenCalledWith(
+    expect.objectContaining({
+      status: 'not_created',
+      conclusion: '正常',
+      effect: 'unknown',
+      start: String(Date.parse('2026-12-01T00:00:00+08:00')),
+      end: String(Date.parse('2026-12-03T00:00:00+08:00')),
+      page: 2,
+    }),
+    undefined,
+  );
   expect(await screen.findByText('没有符合条件的记录')).toBeInTheDocument();
+});
+
+it('uses the shared diagnosis detail without recovery progress and keeps refresh and back actions', async () => {
+  const record: RecoveryRecordDetail = {
+    ...namedRecord,
+    recordId: 'diagnosis:only',
+    taskId: null,
+    status: 'not_needed',
+    conclusion: '正常',
+    businessDiagnosis: '用户要求取消查询，原任务正常结束。',
+    systemDiagnosis: '未发现系统异常。',
+  };
+  jest.mocked(recoveryApi.record).mockResolvedValue(record);
+  const onBack = jest.fn();
+  render(<RecoveryDetail recordId={record.recordId} spaceId="42" onBack={onBack} />);
+  expect(await screen.findByText(record.businessDiagnosis!)).toBeInTheDocument();
+  expect(screen.getByText('会话 Key').parentElement).toHaveTextContent(namedRecovery.sessionKey);
+  expect(screen.getByRole('heading', { name: '任务信息' })).toBeInTheDocument();
+  expect(screen.getByText('Owner ID').parentElement).toHaveTextContent(record.entityId);
+  expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
+  expect(recoveryApi.detail).not.toHaveBeenCalled();
+  const diagnosis = screen.getByRole('heading', { name: '诊断详情' }).parentElement!;
+  expect(diagnosis).toHaveTextContent('诊断结论');
+  expect(diagnosis).toHaveTextContent('诊断时间');
+  expect(screen.queryByText('诊断编号')).not.toBeInTheDocument();
+  expect(screen.queryByText('任务编号')).not.toBeInTheDocument();
+  expect(screen.queryByText('核验结果')).not.toBeInTheDocument();
+  expect(screen.queryByText('恢复结果')).not.toBeInTheDocument();
+  expect(screen.queryByText('修复方案详情')).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /停止/ })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: '刷新' }));
+  await act(async () => {});
+  expect(recoveryApi.record).toHaveBeenCalledTimes(2);
+  fireEvent.click(screen.getByRole('button', { name: '返回记录列表' }));
+  expect(onBack).toHaveBeenCalledTimes(1);
+});
+
+it('uses Chinese conclusion labels while preserving the original server filter value', async () => {
+  const conclusion = '知识缺失 / workflow_incomplete';
+  jest.mocked(useLocation).mockReturnValue({
+    pathname: '/evolution-factory',
+    search: `?tab=recovery&recoveryConclusion=${encodeURIComponent(conclusion)}`,
+    hash: '',
+  } as ReturnType<typeof useLocation>);
+  jest.mocked(recoveryApi.records).mockResolvedValue({
+    items: [{ ...namedRecord, conclusion }],
+    page: 1,
+    pageSize: 20,
+    total: 1,
+    conclusions: [conclusion],
+  });
+  render(<RecoveryWorkspace spaceId="42" ready loading={false} />);
+  const table = await screen.findByRole('table', { name: '诊断自愈记录列表' });
+  expect(within(table).getByText('知识缺失 · 工作流程不完整')).toBeInTheDocument();
+  expect(screen.getByRole('combobox', { name: '诊断结论' })).toHaveTextContent('知识缺失 · 工作流程不完整');
+  expect(screen.queryByText(/workflow_incomplete/)).not.toBeInTheDocument();
+  expect(
+    screen
+      .getAllByRole('combobox')
+      .map((element) => element.getAttribute('aria-label'))
+      .filter((label) => ['诊断结论', '自愈状态', '恢复结果'].includes(label || '')),
+  ).toEqual(['诊断结论', '自愈状态', '恢复结果']);
+  expect(recoveryApi.records).toHaveBeenCalledWith(expect.objectContaining({ conclusion }), undefined);
+});
+
+it('opens the real recovery task when a diagnosis record already has one', async () => {
+  const task: RecoveryTask = {
+    taskId: namedRecovery.taskId,
+    botName: namedRecovery.botName,
+    status: 'completed',
+    phase: 'verify',
+    canOperate: false,
+    request: {
+      target: { bot_id: namedRecovery.botId, entity_id: namedRecovery.entityId, env: 'prod', engine: 'TE' },
+      session_key: namedRecovery.sessionKey,
+      event_id: 'diag-linked',
+      diagnosis: '真实诊断',
+    },
+    plan: null,
+    judgment: null,
+    timeline: [],
+  };
+  jest.mocked(recoveryApi.record).mockResolvedValue({
+    ...namedRecord,
+    diagnosisId: 'diag-linked',
+    businessDiagnosis: '原始诊断',
+    systemDiagnosis: null,
+  });
+  jest.mocked(recoveryApi.detail).mockResolvedValue(task);
+  render(<RecoveryDetail recordId={namedRecord.recordId} spaceId="42" onBack={() => {}} />);
+  expect(await screen.findByText('真实诊断')).toBeInTheDocument();
+  expect(recoveryApi.detail).toHaveBeenCalledWith(task.taskId, { includeDiagnosis: 'true' }, expect.any(AbortSignal));
+  expect(screen.queryByText('任务编号')).not.toBeInTheDocument();
+  expect(screen.queryByText('诊断编号')).not.toBeInTheDocument();
+});
+
+it('keeps unknown diagnosis subtypes distinguishable instead of dropping them', async () => {
+  const conclusion = '异常中断 / new_timeout';
+  jest.mocked(recoveryApi.records).mockResolvedValue({
+    items: [{ ...namedRecord, conclusion }],
+    page: 1,
+    pageSize: 20,
+    total: 1,
+    conclusions: [conclusion],
+  });
+  render(<RecoveryWorkspace spaceId="42" ready loading={false} />);
+  const table = await screen.findByRole('table', { name: '诊断自愈记录列表' });
+  expect(within(table).getByText('异常中断 · new_timeout')).toBeInTheDocument();
 });
