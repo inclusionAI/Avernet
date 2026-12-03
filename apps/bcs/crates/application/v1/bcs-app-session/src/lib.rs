@@ -11,7 +11,7 @@
 
 mod connection;
 mod delivery_admission;
-mod errors;
+mod launch_errors;
 mod file;
 mod group_context_access;
 mod authorization;
@@ -64,7 +64,7 @@ use bcs_service_api::{
     SystemMessageEvent, backfill_participant_names,
 };
 
-use errors::{map_authority_error, map_group_use_case_error, map_launch_error, map_runtime_error, map_service_error, map_session_error};
+use launch_errors::{map_launch_error, map_runtime_error};
 use projections::{
     map_status_to_domain, project_participant, project_status, project_summary,
 };
@@ -912,4 +912,73 @@ fn merge_participant_state_machine_snapshot(
 
 fn saturating_usize(value: u64) -> usize {
     usize::try_from(value).unwrap_or(usize::MAX)
+}
+
+fn map_session_error(error: SessionUseCaseError) -> ApplicationError {
+    match error {
+        SessionUseCaseError::NotFound(sid) => ApplicationError::not_found(
+            "session_not_found",
+            format!("Session '{sid}' was not found"),
+        ),
+        SessionUseCaseError::InvalidParams(message) => {
+            ApplicationError::invalid("invalid_request", message)
+        }
+        SessionUseCaseError::Conflict(message) => ApplicationError::conflict("conflict", message),
+        SessionUseCaseError::Internal(service_error) => map_service_error(service_error),
+    }
+}
+
+/// Map one authority read to application errors: a strict
+/// deny (`Forbidden`) is 403; every other read failure
+/// propagates as an internal error (spec §3.2: 存储错误
+/// 返回错误 — never a deny-as-false).
+fn map_authority_error(error: ServiceError) -> ApplicationError {
+    match error {
+        ServiceError::Forbidden(message) => ApplicationError::forbidden(message),
+        other => ApplicationError::internal(format!(
+            "bot authority lookup failed: {other}"
+        )),
+    }
+}
+
+fn map_service_error(error: ServiceError) -> ApplicationError {
+    match error {
+        ServiceError::SessionNotFound(sid) => ApplicationError::not_found(
+            "session_not_found",
+            format!("Session '{sid}' was not found"),
+        ),
+        ServiceError::GroupNotFound(id) => {
+            ApplicationError::not_found("group_not_found", format!("Group '{id}' was not found"))
+        }
+        ServiceError::BotNotFound(id) | ServiceError::BotNotRegistered(id) => {
+            ApplicationError::not_found("bot_not_found", format!("Bot '{id}' was not found"))
+        }
+        ServiceError::ParticipantNotFound(id) => ApplicationError::not_found(
+            "participant_not_found",
+            format!("Participant '{id}' was not found"),
+        ),
+        ServiceError::Unauthorized(_) => ApplicationError::Unauthenticated,
+        ServiceError::Forbidden(message) => ApplicationError::forbidden(message),
+        ServiceError::Conflict(message) => ApplicationError::conflict("conflict", message),
+        ServiceError::SessionInvalidParams(message)
+        | ServiceError::InvalidOperation { message, .. } => {
+            ApplicationError::invalid("invalid_request", message)
+        }
+        other => ApplicationError::internal(other.to_string()),
+    }
+}
+
+/// Map the legacy `GroupUseCaseError` returned by the shared
+/// Session-history application service into the stable V1 error surface.
+fn map_group_use_case_error(error: GroupUseCaseError) -> ApplicationError {
+    match error {
+        GroupUseCaseError::Unauthorized(_) => ApplicationError::Unauthenticated,
+        GroupUseCaseError::Forbidden(message) => ApplicationError::forbidden(message),
+        GroupUseCaseError::InvalidHistoryLimit(limit) => ApplicationError::invalid(
+            "invalid_request",
+            format!("limit must be greater than zero, got {limit}"),
+        ),
+        GroupUseCaseError::Service(service_error) => map_service_error(service_error),
+        other => ApplicationError::internal(other.to_string()),
+    }
 }
