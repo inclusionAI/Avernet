@@ -3,8 +3,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import Database from 'better-sqlite3';
 import { afterEach, expect, it, vi } from 'vitest';
-import { SqliteDatabase, type IDatabase } from '@avernet/clawweb-shared/server/db';
+import { runMigrations, SqliteDatabase, type IDatabase } from '@avernet/clawweb-shared/server/db';
 import { runRecoveryBatchDdl, recoveryBatchTable, runRecoveryLaunchOriginDdl } from '@avernet/clawweb-shared/server/schema-run-recovery-batch';
+import { createRunRecoveryBatchBindings } from '../../services/run-recovery-batch/bindings.js';
 import type { RecoveryStoredBatch } from '../../services/run-recovery-batch/types.js';
 import { RunRecoveryBatchRepository } from '../run-recovery-batch-repository.js';
 
@@ -73,6 +74,34 @@ it('probes readiness without DDL, including missing, partial, and unusable index
   const noop = { dbType: 'noop', query: vi.fn() } as unknown as IDatabase;
   await expect(new RunRecoveryBatchRepository(noop).ensureAvailable()).resolves.toBe(false);
   expect(noop.query).not.toHaveBeenCalled();
+});
+
+it('opts into exactly the same durable v165 fence without probing for the v166 column', async () => {
+  const { db, repo } = connect();
+  const { store } = createRunRecoveryBatchBindings(db, { launchOrigin: 'legacy-no-column' });
+  const ddl = runRecoveryBatchDdl(db);
+  const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  try { await runMigrations(db, 'sqlite'); } finally { log.mockRestore(); warn.mockRestore(); }
+  await db.exec('ALTER TABLE flow_runs DROP COLUMN launch_origin_json');
+  await db.exec(`DROP TABLE ${recoveryBatchTable}`);
+  await expect(store.ensureAvailable()).resolves.toBe(false);
+  await db.exec(ddl.replace(', UNIQUE (active_scope)', ''));
+  const exec = vi.spyOn(db, 'exec');
+  await expect(store.ensureAvailable()).resolves.toBe(false);
+  expect(exec).not.toHaveBeenCalled();
+  exec.mockRestore();
+  await db.exec(`CREATE UNIQUE INDEX full_active_scope ON ${recoveryBatchTable}(active_scope)`);
+  await expect(repo.ensureAvailable()).resolves.toBe(false);
+  const query = vi.spyOn(db, 'query');
+  await expect(store.ensureAvailable()).resolves.toBe(true);
+  expect(query.mock.calls.map(([sql]) => sql).join('\n')).not.toContain('launch_origin_json');
+  const first = await preview(store, 'first');
+  const second = await preview(store, 'second');
+  await expect(store.activate(first, first.batch, now)).resolves.toBe(true);
+  await expect(store.activate(second, second.batch, now)).resolves.toBe(false);
+  await db.exec('DROP TABLE flow_events');
+  await expect(store.ensureAvailable()).resolves.toBe(false);
 });
 
 it('writes only metadata, including the attempt observation timestamp', async () => {

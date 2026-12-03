@@ -18,30 +18,75 @@ const interval = (batch: RecoveryStoredBatch) => batch.intervalSeconds * 1000;
 type BatchStore = Pick<RunRecoveryBatchRepository, 'ensureAvailable' | 'insertPreview' | 'find' | 'latest' | 'active' | 'activate' | 'save'>;
 type BatchSource = Pick<RunRecoveryBatchSource, 'candidates' | 'failed' | 'failedNodes' | 'sourceFingerprint' | 'observe'>;
 
+type RangePolicy = { entireRange?: false; source: BatchSource }
+  | { entireRange: true; source: BatchSource & Pick<RunRecoveryBatchSource, 'rangeCandidates'> };
+const queueReady = (items: RecoveryStoredItem[]): RecoveryStoredItem[] => items.map(item =>
+  item.status === 'ready' ? { ...item, status: 'queued', round: 1 } : item);
+
 export class RunRecoveryBatchService implements RecoveryBatchServiceApi {
   private readonly prefix: string;
   constructor(private readonly deps: {
     environment: string;
     store: BatchStore;
-    source: BatchSource;
     actions: RunRecoveryActions;
     enabled: boolean;
     now?: () => number;
-  }) { this.prefix = `${deps.environment}:`; }
+  } & RangePolicy) { this.prefix = `${deps.environment}:`; }
 
   private get now(): number { return this.deps.now?.() ?? Date.now(); }
   private scope(workflowId: string): string { return `${this.prefix}${workflowId}`; }
 
-  async capabilities() { return { allowed: this.deps.enabled && await this.deps.store.ensureAvailable() }; }
+  async capabilities() {
+    const allowed = this.deps.enabled && await this.deps.store.ensureAvailable();
+    return allowed && this.deps.entireRange
+      ? { allowed, singleRoundOnly: true, entireRange: true } as const
+      : { allowed };
+  }
 
   async preview(workflowId: string, actorId: string, input: unknown) {
     if (!(await this.capabilities()).allowed) throw new RecoveryBatchError(503, 'RECOVERY_UNAVAILABLE', '批量处理暂不可用。');
-    const options = parseRecoveryScope(input);
-    const targets = await this.deps.source.candidates(workflowId, Math.ceil(Date.parse(options.from) / 1000),
-      Math.floor(Date.parse(options.to) / 1000), MAX_RECOVERY_ITEMS + 1);
-    if (targets.length > MAX_RECOVERY_ITEMS) {
-      throw new RecoveryBatchError(413, 'RECOVERY_SCOPE_TOO_LARGE', `匹配超过 ${MAX_RECOVERY_ITEMS} 条运行，请缩短时间范围。`);
+    const { executionScope, ...options } = parseRecoveryScope(input);
+    const from = Math.ceil(Date.parse(options.from) / 1000);
+    const to = Math.floor(Date.parse(options.to) / 1000);
+    let range: RecoveryStoredBatch['range'];
+    let targets: RecoveryTarget[];
+    if (executionScope === 'range') {
+      if (!this.deps.entireRange) {
+        throw new RecoveryBatchError(400, 'INVALID_RECOVERY_SCOPE', '当前站点不支持整个时间范围执行。');
+      }
+      if (options.maxRounds !== 1) {
+        throw new RecoveryBatchError(400, 'RECOVERY_MANUAL_ONLY', '整个所选范围内，每条运行最多发送一次。');
+      }
+      // The DB stores completion times in seconds; exclude the current, not-yet-closed second.
+      const cutoff = Math.min(to, Math.floor(this.now / 1000) - 1);
+      const page = await this.rangePage(workflowId, from, cutoff);
+      targets = page.targets;
+      range = { page: 1, to: cutoff, beforeId: page.beforeId,
+        previous: { scanned: 0, succeeded: 0, failed: 0, skipped: 0, unknown: 0 } };
+    } else {
+      targets = await this.deps.source.candidates(workflowId, from, to, MAX_RECOVERY_ITEMS + 1);
+      if (targets.length > MAX_RECOVERY_ITEMS) {
+        throw new RecoveryBatchError(413, 'RECOVERY_SCOPE_TOO_LARGE', `匹配超过 ${MAX_RECOVERY_ITEMS} 条运行，请缩短时间范围。`);
+      }
     }
+    const items = await this.prepareItems(workflowId, options, targets);
+    const now = this.now;
+    const batch: RecoveryStoredBatch = { ...options, workflowId, batchId: randomUUID(), items,
+      currentRound: 0, stopRequested: false, nextRoundAt: null, status: 'completed', ...(range && { range }) };
+    const expiresAt = now + PREVIEW_TTL_MS;
+    await this.deps.store.insertPreview({ scope: this.scope(workflowId), ownerId: actorId, expiresAt, batch }, now);
+    return { previewId: batch.batchId, expiresAt, items: items.map(publicItem),
+      ...(range && { range: { hasMore: range.beforeId !== null } }) };
+  }
+
+  private async rangePage(workflowId: string, from: number, to: number, beforeId?: string) {
+    if (!this.deps.entireRange) throw new Error('Range recovery requires a range source');
+    const rows = await this.deps.source.rangeCandidates(workflowId, from, to, MAX_RECOVERY_ITEMS + 1, beforeId);
+    const page = rows.slice(0, MAX_RECOVERY_ITEMS);
+    return { targets: page.map(row => row.target), beforeId: rows.length > page.length ? page[page.length - 1].id : null };
+  }
+
+  private async prepareItems(workflowId: string, options: Pick<RecoveryScope, 'mode'>, targets: RecoveryTarget[]) {
     const items: RecoveryStoredItem[] = [];
     // Bound DB fan-out while keeping preview responsive for larger windows.
     for (let i = 0; i < targets.length; i += 8) {
@@ -56,12 +101,7 @@ export class RunRecoveryBatchService implements RecoveryBatchServiceApi {
         }
       })));
     }
-    const now = this.now;
-    const batch: RecoveryStoredBatch = { ...options, workflowId, batchId: randomUUID(), items,
-      currentRound: 0, stopRequested: false, nextRoundAt: null, status: 'completed' };
-    const expiresAt = now + PREVIEW_TTL_MS;
-    await this.deps.store.insertPreview({ scope: this.scope(workflowId), ownerId: actorId, expiresAt, batch }, now);
-    return { previewId: batch.batchId, expiresAt, items: items.map(publicItem) };
+    return items;
   }
 
   async activate(workflowId: string, actorId: string, previewId: string) {
@@ -70,11 +110,12 @@ export class RunRecoveryBatchService implements RecoveryBatchServiceApi {
     if (!row || row.ownerId !== actorId) throw missing();
     if (row.kind === 'batch') return publicBatch(row.batch);
     if (row.expiresAt <= this.now) throw new RecoveryBatchError(410, 'RECOVERY_PREVIEW_EXPIRED', '预览已过期，请重新预览。');
-    if (!row.batch.items.some(item => item.status === 'ready')) {
+    const hasMore = row.batch.range?.beforeId != null;
+    if (!hasMore && !row.batch.items.some(item => item.status === 'ready')) {
       throw new RecoveryBatchError(422, 'RECOVERY_NO_ELIGIBLE_ITEMS', '没有可发送的失败运行。');
     }
     const batch: RecoveryStoredBatch = { ...row.batch, currentRound: 1, status: 'running',
-      items: row.batch.items.map(item => item.status === 'ready' ? { ...item, status: 'queued', round: 1 } : item) };
+      items: queueReady(row.batch.items) };
     if (!await this.deps.store.activate(row, batch, this.now)) {
       const confirmed = await this.deps.store.find(row.scope, row.id);
       if (confirmed?.kind === 'batch' && confirmed.ownerId === actorId) return publicBatch(confirmed.batch);
@@ -144,6 +185,7 @@ export class RunRecoveryBatchService implements RecoveryBatchServiceApi {
     if (error instanceof RecoveryBatchError) return error.message;
     if (error instanceof RunRecoveryError) {
       if (error.code === 'unavailable') throw error;
+      if (error.code === 'target_unavailable') return '原 Bot 的投递通道不可用，未发送。';
       if (error.code === 'retry_protocol_unavailable') return '原 Bot 尚未启用代次保护的重试协议。';
       return error.code === 'invalid_source'
         ? (mode === 'rerun' ? '缺少可重放的启动信息或原 Bot。' : '缺少原 Bot 会话，或该运行不支持续跑。')
@@ -154,6 +196,7 @@ export class RunRecoveryBatchService implements RecoveryBatchServiceApi {
 
   private async advance(row: RecoveryBatchRow): Promise<void> {
     const batch = row.batch;
+    if (batch.range && !this.deps.entireRange) throw new Error('Cannot advance a range queue with a fixed-list worker');
     const now = this.now;
     const dispatching = batch.items.findIndex(item => item.status === 'dispatching');
     if (dispatching !== -1) {
@@ -175,6 +218,14 @@ export class RunRecoveryBatchService implements RecoveryBatchServiceApi {
       await this.deps.store.save(row, { ...batch, items: changed }, this.now);
       return;
     }
+    if (batch.range) {
+      if (batch.stopRequested || batch.range.beforeId === null) {
+        await this.deps.store.save(row, { ...batch, status: batch.stopRequested ? 'stopped' : 'completed' }, now);
+      } else {
+        await this.advanceRange(row, batch.range, batch.range.beforeId);
+      }
+      return;
+    }
     const retryable = (item: RecoveryStoredItem) => item.status === 'failed' && item.round === batch.currentRound
       && item.attempt !== null && (item.target.flowId !== item.attempt.target.flowId || item.target.epoch > item.attempt.target.epoch);
     if (batch.stopRequested || batch.currentRound >= batch.maxRounds || !batch.items.some(retryable)) {
@@ -188,6 +239,25 @@ export class RunRecoveryBatchService implements RecoveryBatchServiceApi {
           nodeId: null, detail: null, fingerprint: null, newFlowId: null, history: [...(item.history ?? []),
             { round: item.round, status: item.status, detail: item.detail, newFlowId: item.newFlowId, attempt: item.attempt }] } : item) }, now);
     }
+  }
+
+  private async advanceRange(row: RecoveryBatchRow, range: NonNullable<RecoveryStoredBatch['range']>, cursor: string) {
+    const batch = row.batch;
+    const { targets, beforeId } = await this.rangePage(batch.workflowId,
+      Math.ceil(Date.parse(batch.from) / 1000), range.to, cursor);
+    if (!targets.length) {
+      await this.deps.store.save(row, { ...batch, status: 'completed', range: { ...range, beforeId: null } }, this.now);
+      return;
+    }
+    const items = await this.prepareItems(batch.workflowId, batch, targets);
+    const previous = { ...range.previous, scanned: range.previous.scanned + batch.items.length };
+    for (const { status } of batch.items) {
+      if (status === 'succeeded' || status === 'failed' || status === 'skipped' || status === 'unknown') previous[status]++;
+    }
+    // No sends during the scan. Stop and other workers can win the same revision;
+    // the cursor advances only along with its next page of queued candidates.
+    await this.deps.store.save(row, { ...batch, items: queueReady(items),
+      range: { ...range, page: range.page + 1, previous, beforeId } }, this.now);
   }
 
   private async check(row: RecoveryBatchRow, item: RecoveryStoredItem, now: number): Promise<RecoveryStoredItem> {
@@ -235,15 +305,18 @@ export class RunRecoveryBatchService implements RecoveryBatchServiceApi {
       }
       return;
     }
-    const latestClaim = await this.deps.store.find(row.scope, row.id);
-    const claimed = latestClaim?.batch.items[index];
-    if (!latestClaim || claimed?.status !== 'dispatching' || claimed.attempt?.requestId !== attempt.requestId) return;
-    if (latestClaim.batch.stopRequested) {
-      await this.saveItem(latestClaim, index, { status: 'stopped', detail: '已取消后续发送。' });
-      return;
-    }
-    if (this.now - attempt.startedAt >= DISPATCH_TIMEOUT_MS) return;
-    const receipt = await this.deps.actions.dispatch(prepared);
+    const authorizeSend = async () => {
+      const latest = await this.deps.store.find(row.scope, row.id);
+      const claimed = latest?.batch.items[index];
+      if (!latest || claimed?.status !== 'dispatching' || claimed.attempt?.requestId !== attempt.requestId) return false;
+      if (latest.batch.stopRequested) {
+        await this.saveItem(latest, index, { status: 'stopped', detail: '已取消后续发送。' });
+        return false;
+      }
+      return this.now - attempt.startedAt < DISPATCH_TIMEOUT_MS;
+    };
+    if (!await authorizeSend()) return;
+    const receipt = await this.deps.actions.dispatch(prepared, authorizeSend);
     for (let i = 0; i < 6; i++) {
       const latest = await this.deps.store.find(row.scope, row.id);
       const active = latest?.batch.items[index];

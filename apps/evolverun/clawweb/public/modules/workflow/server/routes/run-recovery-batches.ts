@@ -1,4 +1,5 @@
 import { Router, type Request, type Response, type RequestHandler } from 'express';
+import { parseRecoveryScope, publicItem } from '../services/run-recovery-batch/policy.js';
 import { RecoveryBatchError, type RecoveryBatchServiceApi } from '../services/run-recovery-batch/types.js';
 import type { RunRecoveryPrincipal } from '../services/run-recovery-action.js';
 
@@ -12,6 +13,17 @@ function body(req: Request, expected: string[]) {
   const data: unknown = req.body;
   if (!data || typeof data !== 'object' || Array.isArray(data) || Object.keys(data).some(key => !expected.includes(key))) throw invalid();
   return data as Record<string, unknown>;
+}
+
+function previewScope(req: Request) {
+  const query = new URL(req.originalUrl, 'http://localhost').searchParams;
+  const mode = query.get('mode'), from = query.get('from'), to = query.get('to');
+  const rounds = query.get('maxRounds'), interval = query.get('intervalSeconds');
+  // All five keys must occur exactly once. Do not coerce whitespace, decimals, or alternate integer spellings.
+  if (query.size !== 5 || [mode, from, to].includes(null)
+    || (rounds !== '1' && rounds !== '2' && rounds !== '3')
+    || (interval !== '60' && interval !== '300' && interval !== '600')) throw invalid();
+  return parseRecoveryScope({ mode, from, to, maxRounds: Number(rounds), intervalSeconds: Number(interval) });
 }
 
 const batchId = (input: unknown): string => {
@@ -37,6 +49,14 @@ export function createRunRecoveryBatchesRouter(options: { service: RecoveryBatch
       }
     };
   router.get(`${base}/capabilities`, authorized(async (_req, res) => { res.json(await options.service.capabilities()); }));
+  const previewReadOnly = options.service.previewReadOnly?.bind(options.service);
+  if (previewReadOnly) {
+    router.get(`${base}/preview`, authorized(async (req, res, workflow, actor) => {
+      const { items, range } = await previewReadOnly(workflow, actor, previewScope(req));
+      res.json({ previewOnly: true, items: items.map(publicItem),
+        ...(range && { range: { hasMore: range.hasMore } }) });
+    }));
+  }
   router.post(`${base}/preview`, authorized(async (req, res, workflow, actor) => { res.json(await options.service.preview(workflow, actor, req.body)); }));
   router.post(`${base}/batches`, authorized(async (req, res, workflow, actor) => {
     const { previewId } = body(req, ['previewId']);

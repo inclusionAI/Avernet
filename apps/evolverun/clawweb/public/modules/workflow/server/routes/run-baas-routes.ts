@@ -49,7 +49,7 @@ export type RunRecoveryHttpOptions = {
 };
 
 const RECOVERY_ERROR_STATUS = {
-  bad_request: 400, not_found: 404, forbidden: 403, unavailable: 503, invalid_source: 422, not_eligible: 409, retry_protocol_unavailable: 503,
+  bad_request: 400, not_found: 404, forbidden: 403, unavailable: 503, target_unavailable: 503, invalid_source: 422, not_eligible: 409, retry_protocol_unavailable: 503,
 } as const;
 
 export function createRunBaasRouter(

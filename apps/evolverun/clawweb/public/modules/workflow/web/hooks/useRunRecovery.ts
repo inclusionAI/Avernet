@@ -1,7 +1,7 @@
 import { useId, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { runRecoveryApi as api } from '../api/run-recovery'
-import type { RecoveryScope } from '../types/run-recovery'
+import type { RecoveryExecutableScope } from '../types/run-recovery'
 
 /** Each dialog has its own read cache. A submitted preview pins reads to its exact batch ID. */
 export function useRunRecoveryBatch(workflowId: string, submittedPreviewId: string | null) {
@@ -50,7 +50,7 @@ export function useRunRecoveryBatch(workflowId: string, submittedPreviewId: stri
     refetchInterval: (query) => query.state.data?.status === 'running' ? 3_000 : false,
   })
   const preview = useMutation({
-    mutationFn: (scope: RecoveryScope) => api.preview(workflowId, scope),
+    mutationFn: (scope: RecoveryExecutableScope) => api.preview(workflowId, scope),
     retry: false, networkMode: 'always',
   })
 

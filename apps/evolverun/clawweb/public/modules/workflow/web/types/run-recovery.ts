@@ -1,3 +1,11 @@
+export interface RecoveryCapabilities {
+  allowed: boolean
+  previewOnly?: true
+  previewOnlyReason?: string
+  singleRoundOnly?: true
+  entireRange?: true
+}
+
 export type RecoveryMode = 'rerun' | 'retry'
 
 export interface RecoveryScope {
@@ -7,6 +15,8 @@ export interface RecoveryScope {
   maxRounds: number
   intervalSeconds: number
 }
+
+export type RecoveryExecutableScope = RecoveryScope & { executionScope?: 'range' }
 
 export type RecoveryItemStatus = 'ready' | 'skipped' | 'queued' | 'dispatching' | 'awaiting' |
   'succeeded' | 'failed' | 'unknown' | 'stopped'
@@ -25,6 +35,13 @@ export interface RecoveryPreview {
   previewId: string
   expiresAt: number // epoch milliseconds
   items: RecoveryItem[]
+  range?: { hasMore: boolean }
+}
+
+export interface RecoveryReadOnlyPreview {
+  previewOnly: true
+  items: RecoveryItem[]
+  range?: RecoveryPreview['range']
 }
 
 export interface RecoveryBatch extends RecoveryScope {
@@ -34,4 +51,9 @@ export interface RecoveryBatch extends RecoveryScope {
   stopRequested: boolean
   nextRoundAt: number | null // epoch milliseconds
   items: RecoveryItem[]
+  range?: {
+    page: number
+    hasMore: boolean
+    previous: { scanned: number; succeeded: number; failed: number; skipped: number; unknown: number }
+  }
 }

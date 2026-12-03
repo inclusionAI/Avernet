@@ -8,7 +8,8 @@ import { writeRunStatus } from './flow-run-status.js';
 import { completeFlowRun } from './flow-run-completion.js';
 import { writeTimeoutFailure, type CompletionOutcome } from './flow-run-timeout-write.js';
 import { normalizeFlowRunLineage } from '../services/flow-run-lineage.js';
-import { captureRecoveryLaunchOrigin } from '../services/run-recovery-provenance.js';
+import { captureRecoveryLaunchOrigin, recoveryLaunchOriginDigest } from '../services/run-recovery-provenance.js';
+import { insertRunRecoveryLaunchEvidence, readRunRecoveryLaunchEvidence } from './run-recovery-launch-evidence.js';
 import { normalizeFlowRunMarkers } from '../services/flow-run-markers.js';
 import { OrdinaryRunRequestService } from '../services/ordinary-run-request.js';
 import { WorkflowSnapshotRepository } from '@avernet/clawweb-shared/server/services/workflow-snapshot';
@@ -76,6 +77,8 @@ export type FlowRunRow = {
   origin_bot_id: string | null;
   /** Strict recovery read only. Absent on pre-migration installations. */
   launch_origin_json?: string | null;
+  /** Strict recovery read only. Present (possibly null) in no-column mode. */
+  recovery_launch_origin_digest?: string | null;
   user_id: string | null;
   plugin_version: string | null;
   engine: string | null;
@@ -184,7 +187,11 @@ export class FlowRunRepository {
   readonly ordinaryRequests: OrdinaryRunRequestService;
   readonly runLogs: RunLogRepository;
 
-  constructor(private db: IDatabase) {
+  constructor(private db: IDatabase, private readonly config?: {
+    captureLaunchOrigin: false;
+    /** Enable only on the trusted, signature-protected engine registration mount. */
+    recordLaunchOriginEvent?: true;
+  }) {
     this.fanoutState = new FanoutStateRepository(db);
     this.runLogs = new RunLogRepository(db);
     this.ordinaryRequests = new OrdinaryRunRequestService(db, async (tx, run) => {
@@ -281,7 +288,7 @@ export class FlowRunRepository {
    */
   async findFullByFlowId(flowId: string): Promise<FlowRunRow | null> {
     try {
-      const row = await this.findFullByFlowIdStrict(flowId);
+      const row = await this.readFullByFlowId(flowId);
       if (!row) return null;
       const { launch_origin_json: _launchOrigin, ...run } = row;
       return run;
@@ -294,6 +301,15 @@ export class FlowRunRepository {
 
   /** Read provenance for recovery without turning a database failure into a missing run. */
   async findFullByFlowIdStrict(flowId: string): Promise<FlowRunRow | null> {
+    const run = await this.readFullByFlowId(flowId);
+    if (run && this.config?.captureLaunchOrigin === false) {
+      delete run.launch_origin_json;
+      run.recovery_launch_origin_digest = await readRunRecoveryLaunchEvidence(this.db, run);
+    }
+    return run;
+  }
+
+  private async readFullByFlowId(flowId: string): Promise<FlowRunRow | null> {
     const rows = await this.db.query<FlowRunRow>(
       "SELECT * FROM flow_runs WHERE flow_id = ?",
       [flowId],
@@ -456,7 +472,8 @@ export class FlowRunRepository {
     try {
       const markers = normalizeFlowRunMarkers(run);
       const lineage = normalizeFlowRunLineage(run);
-      const launchOrigin = options?.engineLaunch && lineage.parent_flow_id === null && lineage.root_flow_id === null
+      const columnMode = this.config?.captureLaunchOrigin !== false;
+      const launchOrigin = (columnMode || this.config?.recordLaunchOriginEvent === true) && options?.engineLaunch && lineage.parent_flow_id === null && lineage.root_flow_id === null
         && run.status === 'running' && (run.triggeredBy === 'workflow' || /^facade:[a-z0-9_][a-z0-9_-]*$/.test(run.triggeredBy ?? ''))
         ? captureRecoveryLaunchOrigin(run) : null;
       // The run must not survive a failed snapshot read/write. Transaction-bound
@@ -497,13 +514,23 @@ export class FlowRunRepository {
             ...(origin === null ? [] : [origin]),
           ],
         );
-        try { await insert(launchOrigin); }
+        const columnOrigin = columnMode ? launchOrigin : null;
+        let inserted;
+        try { inserted = await insert(columnOrigin); }
         catch (error) {
-          if (launchOrigin === null || !isMissingLaunchOriginColumn(error)) throw error;
+          if (columnOrigin === null || !isMissingLaunchOriginColumn(error)) throw error;
           // An unprovisioned managed DB must not interrupt ordinary launches.
           // Do not manufacture evidence later from the changeable routing columns.
           console.warn('[db] Run recovery launch origin unavailable: apply the flow_runs migration');
-          await insert(null);
+          inserted = await insert(null);
+        }
+        if (!columnMode && launchOrigin !== null) {
+          const id = inserted.insertId;
+          if (inserted.affectedRows !== 1 || id === undefined || !Number.isSafeInteger(id) || id < 1) {
+            throw new Error('Run recovery registration identity was not confirmed');
+          }
+          await insertRunRecoveryLaunchEvidence(tx, { id, flow_id: run.flowId, workflow_id: run.workflowId },
+            recoveryLaunchOriginDigest(launchOrigin));
         }
         await new WorkflowSnapshotRepository(tx).associateRun(run.flowId);
         return true;

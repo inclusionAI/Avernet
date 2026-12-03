@@ -1,11 +1,15 @@
 import { createHash } from 'node:crypto';
 import type { IDatabase } from '@avernet/clawweb-shared/server/db';
+import { trialRunSql } from '@avernet/clawweb-shared/server/services/run-purpose';
+import { readRunRecoveryLaunchEvidence } from '../../repositories/run-recovery-launch-evidence.js';
 import { exactRecoveryColumn, RECOVERY_RETRY_EVENT, recoveryRetryEventId } from '../../repositories/run-recovery-retry-admission.js';
 import { readRecoveryProvenance, requireOriginalBot, requireOriginalSession, RunRecoveryError,
   type RecoveryProvenanceRow } from '../run-recovery-provenance.js';
 import { positiveEpoch } from './policy.js';
+import { recoveryBatchFingerprintColumns } from './source-schema.js';
 import type { RecoveryAttempt, RecoveryMode, RecoveryTarget } from './types.js';
 
+type RunIncarnation = { id: number; flow_id: string; workflow_id: string };
 type RunControl = {
   workflow_id?: string; origin_bot_id?: string; origin_session_id?: string;
   flow_id: string; status: string; completed_at: number | string | null; retry_epoch: number | string | null;
@@ -24,12 +28,19 @@ function failedTarget(row: RunControl): RecoveryTarget | null {
 }
 
 export class RunRecoveryBatchSource {
-  constructor(private readonly db: IDatabase) {}
+  constructor(private readonly db: IDatabase, private readonly options?: {
+    exactIds: boolean; launchOrigin?: 'legacy-no-column';
+  }) {}
+
+  private get legacyLaunchOrigin(): boolean { return this.options?.launchOrigin === 'legacy-no-column'; }
 
   async candidates(workflowId: string, from: number, to: number, limit: number): Promise<RecoveryTarget[]> {
+    // Keep the indexed equality, then exclude collation aliases before applying the limit.
+    const exact = this.options?.exactIds === true;
+    const exactWorkflow = exact ? ` AND ${exactRecoveryColumn(this.db, 'r.workflow_id')}` : '';
     const rows = await this.db.query<RunControl>(`SELECT r.flow_id, r.status, r.completed_at, r.retry_epoch
-      FROM flow_runs r WHERE r.workflow_id = ? AND r.status = 'failed' AND r.completed_at BETWEEN ? AND ?
-      ORDER BY r.completed_at DESC, r.flow_id DESC LIMIT ?`, [workflowId, from, to, limit]);
+      FROM flow_runs r WHERE r.workflow_id = ?${exactWorkflow} AND r.status = 'failed' AND r.completed_at BETWEEN ? AND ?
+      ORDER BY r.completed_at DESC, r.flow_id DESC LIMIT ?`, [workflowId, ...(exact ? [workflowId] : []), from, to, limit]);
     return rows.map(row => {
       const snapshot = failedTarget(row);
       if (!snapshot) throw new Error('Invalid recovery source');
@@ -37,31 +48,63 @@ export class RunRecoveryBatchSource {
     });
   }
 
+  async rangeCandidates(workflowId: string, from: number, to: number, limit: number, beforeId?: string) {
+    const sqlite = this.db.dbType === 'sqlite';
+    // Immutable numeric IDs give a strict, collation-independent cursor even if a Run's
+    // completion time changes. Round-trip BIGINT as decimal text, not a JS number.
+    const id = `CAST(r.id AS ${sqlite ? 'TEXT' : 'CHAR'})`;
+    const bound = beforeId === undefined ? '' : ` AND r.id < CAST(? AS ${sqlite ? 'INTEGER' : 'SIGNED'})`;
+    const rows = await this.db.query<RunControl & { scan_id: string }>(`SELECT ${id} AS scan_id,
+      r.flow_id, r.status, r.completed_at, r.retry_epoch FROM flow_runs r
+      WHERE r.workflow_id = ? AND ${exactRecoveryColumn(this.db, 'r.workflow_id')}
+      AND r.status = 'failed' AND r.completed_at BETWEEN ? AND ?${bound} ORDER BY r.id DESC LIMIT ?`,
+    [workflowId, workflowId, from, to, ...(beforeId === undefined ? [] : [beforeId]), limit]);
+    return rows.map(row => {
+      const target = failedTarget(row);
+      if (!target || !/^[1-9][0-9]*$/.test(row.scan_id)) throw new Error('Invalid recovery range source');
+      return { target, id: row.scan_id };
+    });
+  }
+
   async failedNodes(workflowId: string, flowId: string): Promise<string[]> {
+    const exact = this.options?.exactIds === true;
+    const exactScope = exact ? ` AND ${exactRecoveryColumn(this.db, 'flow_id')} AND ${exactRecoveryColumn(this.db, 'workflow_id')}` : '';
     const rows = await this.db.query<{ node_id: string; status: string }>(`SELECT node_id, status FROM node_executions
-      WHERE flow_id = ? AND workflow_id = ? ORDER BY started_at DESC, id DESC`, [flowId, workflowId]);
+      WHERE flow_id = ? AND workflow_id = ?${exactScope} ORDER BY started_at DESC, id DESC`,
+    [flowId, workflowId, ...(exact ? [flowId, workflowId] : [])]);
     const latest = new Map<string, string>();
     for (const row of rows) if (!latest.has(row.node_id)) latest.set(row.node_id, row.status);
     return [...latest].filter(([, status]) => status === 'failed').map(([id]) => id);
   }
 
   async failed(workflowId: string, flowId: string): Promise<RecoveryTarget | null> {
+    const exact = this.options?.exactIds === true;
+    const exactScope = exact ? ` AND ${exactRecoveryColumn(this.db, 'workflow_id')} AND ${exactRecoveryColumn(this.db, 'flow_id')}` : '';
     const rows = await this.db.query<RunControl>(`SELECT flow_id, status, completed_at, retry_epoch FROM flow_runs
-      WHERE workflow_id = ? AND flow_id = ?`, [workflowId, flowId]);
+      WHERE workflow_id = ? AND flow_id = ?${exactScope}`, [workflowId, flowId, ...(exact ? [workflowId, flowId] : [])]);
     return rows[0]?.flow_id === flowId ? failedTarget(rows[0]) : null;
   }
 
   // Freeze launch input, routing, and source generation without persisting raw input into the batch queue.
   async sourceFingerprint(workflowId: string, flowId: string): Promise<string | null> {
-    const rows = await this.db.query<{ flow_id: string; parent_flow_id: string | null }>(`SELECT r.flow_id, r.parent_flow_id,
-      r.origin_bot_id, r.origin_session_key, r.origin_session_id, r.env, r.tag, r.engine, r.plugin_version,
-      r.input_json, r.params_json, r.credentials_json, r.state_json, r.launch_origin_json, r.triggered_by, r.workflow_version, r.workflow_deploy_number FROM flow_runs r
-      WHERE r.workflow_id = ? AND r.flow_id = ? AND r.status = 'failed'
-      AND NOT EXISTS (SELECT 1 FROM workflow_repair_release_records t
-        WHERE t.record_kind IN ('trial', 'trial_run') AND t.record_id = r.flow_id)`, [workflowId, flowId]);
+    const legacy = this.legacyLaunchOrigin;
+    const exact = this.options?.exactIds === true;
+    const exactScope = exact ? ` AND ${exactRecoveryColumn(this.db, 'r.workflow_id')} AND ${exactRecoveryColumn(this.db, 'r.flow_id')}` : '';
+    const rows = await this.db.query<RunIncarnation & { parent_flow_id: string | null }>(`SELECT
+      ${legacy ? 'r.id, r.workflow_id, ' : ''}${recoveryBatchFingerprintColumns(legacy)} FROM flow_runs r
+      WHERE r.workflow_id = ? AND r.flow_id = ?${exactScope} AND r.status = 'failed'
+      AND NOT ${trialRunSql('r.flow_id')}`,
+    [workflowId, flowId, ...(exact ? [workflowId, flowId] : [])]);
     const row = rows[0];
     if (row?.flow_id !== flowId || row.parent_flow_id) return null;
-    return createHash('sha256').update(JSON.stringify(row)).digest('hex');
+    const hash = createHash('sha256');
+    if (legacy) {
+      const evidence = await readRunRecoveryLaunchEvidence(this.db, row);
+      if (!evidence) return null;
+      // A preview prepared using a different evidence policy cannot dispatch.
+      hash.update('legacy-launch-event-v1\0').update(evidence);
+    }
+    return hash.update(JSON.stringify(row)).digest('hex');
   }
 
   async observe(mode: RecoveryMode, workflowId: string, attempt: RecoveryAttempt, nodeId: string | null): Promise<RecoveryObservation> {
@@ -90,7 +133,10 @@ export class RunRecoveryBatchSource {
   }
 
   private async observeRerun(workflowId: string, attempt: RecoveryAttempt): Promise<RecoveryObservation> {
-    if (!attempt.sessionId || !attempt.messageId) return { state: 'unknown', newFlowId: null };
+    const legacy = this.legacyLaunchOrigin;
+    if (!attempt.sessionId || !attempt.messageId || (legacy && attempt.messageId !== attempt.requestId)) {
+      return { state: 'unknown', newFlowId: null };
+    }
     // BaaS returns a fresh planned key; some adapters and TaskGuard store a
     // shorter form. Accept those aliases only for a known plan format whose
     // UUID is the receipt's exact message ID.
@@ -105,8 +151,11 @@ export class RunRecoveryBatchSource {
       if (agentPlan?.[1] === 'main') aliases.push(`agent:main:${id}`);
     }
     const exact = (column: string) => exactRecoveryColumn(this.db, column);
-    const rows = await this.db.query<RunControl & RecoveryProvenanceRow>(`SELECT flow_id, workflow_id, origin_bot_id, origin_session_id,
-      origin_session_key, state_json, params_json, credentials_json, launch_origin_json, parent_flow_id, status, completed_at, retry_epoch FROM flow_runs
+    const origin = legacy ? '' : 'launch_origin_json, ';
+    // Keep trial runs in the two-row ambiguity check, but never attribute a trial to the command.
+    const trial = legacy ? `, ${trialRunSql('flow_runs.flow_id')} AS repair_trial` : '';
+    const rows = await this.db.query<RunControl & RunIncarnation & RecoveryProvenanceRow & { repair_trial?: number | string }>(`SELECT ${legacy ? 'id, ' : ''}flow_id, workflow_id, origin_bot_id, origin_session_id,
+      origin_session_key, state_json, params_json, credentials_json, ${origin}parent_flow_id, status, completed_at, retry_epoch${trial} FROM flow_runs
       WHERE ${exact('workflow_id')} AND ${exact('origin_bot_id')}
       AND (${aliases.map(() => exact('origin_session_id')).join(' OR ')}) AND flow_id <> ?
       AND parent_flow_id IS NULL AND started_at >= ? ORDER BY id LIMIT 2`,
@@ -114,6 +163,8 @@ export class RunRecoveryBatchSource {
     if (rows.length > 1) return { state: 'unknown', newFlowId: null };
     if (!rows.length) return { state: 'pending', newFlowId: null };
     const [row] = rows;
+    if (legacy && row.repair_trial !== 0 && row.repair_trial !== '0') return { state: 'unknown', newFlowId: null };
+    if (legacy) row.recovery_launch_origin_digest = await readRunRecoveryLaunchEvidence(this.db, row);
     try {
       const provenance = readRecoveryProvenance(row);
       if (requireOriginalBot(row, provenance) !== attempt.botId || !aliases.includes(requireOriginalSession(row, provenance))) {

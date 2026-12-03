@@ -4,6 +4,20 @@ Run recovery sends a new command to the Bot that started a run. It is separate
 from terminal callback compensation, which re-delivers a notification and
 never starts or resumes execution.
 
+## Single-run controls in Run Detail
+
+The actionable Run Detail shows **重试失败节点** beside **重跑** (when the
+original Bot is known). Retry remains visible but disabled when the run is not
+failed, the original Bot is unknown, no node's latest execution is failed, or
+the retry generation is invalid. The summary explains why without requiring a
+hover. Read-only details do not show these controls.
+
+`RunDetail` accepts `recoveryExecutionEnabled` (default `true`). A host that
+does not expose single-run recovery can pass `false` to disable the summary's
+rerun and retry controls without sending a request. A concrete retry eligibility
+problem takes precedence over the host-level explanation for that action. This
+UI setting does not replace server authorization or eligibility checks.
+
 ## HTTP service API
 
 The browser client sends JSON, `X-Run-Recovery-CSRF: 1` and an `Origin` from
@@ -51,19 +65,53 @@ safe display `message` for rejected requests.
 
 | Route | Meaning |
 | --- | --- |
-| `GET /capabilities` | Whether the host and batch database support the operation. |
-| `POST /preview` | `{mode, from, to, maxRounds, intervalSeconds}`; UTC ISO-8601 times based on `completed_at`, inclusive, up to 31 days; mode `rerun` or `retry`; 1–3 rounds; interval 60, 300 or 600 seconds. Returns an expiring preview and eligible/skipped items without sending. |
-| `POST /batches` | `{previewId}`; confirms the exact preview for its owner within ten minutes, with one active batch per workflow/environment. Repeating the same valid confirmation does not create another batch. If confirmation is uncertain, the UI queries only the original ID and can retry confirmation only with that same ID. |
+| `GET /capabilities` | `{allowed}` for executable batch support; `{allowed: true, previewOnly: true}` advertises only the read-only preview. `entireRange: true` advertises the range UI. |
+| `GET /preview` | Optional read-only preview for the same scope as POST, supplied as five query parameters. Returns `{previewOnly: true, items}` (plus `range.hasMore` when supported) without a preview ID, a persisted batch, or a Bot request. |
+| `POST /preview` | `{mode, from, to, maxRounds, intervalSeconds}`; UTC ISO-8601 times based on `completed_at`, inclusive, up to 31 days; mode `rerun` or `retry`; 1–3 rounds; interval 60, 300 or 600 seconds. Returns an expiring preview and eligible/skipped items without sending. Only an opted-in host accepts `executionScope: "range"` with one round. |
+| `POST /batches` | `{previewId}`; confirms the execution scope stored with the preview for its owner within ten minutes, with one active batch per workflow/environment. Repeating the same valid confirmation does not create another batch. If confirmation is uncertain, the UI queries only the original ID and can retry confirmation only with that same ID. |
 | `GET /batches/latest` | Most recently activated batch for this workflow/environment, or `null`. |
-| `GET /batches/:batchId` | Current round, item status, next round time, linked Run where known. |
+| `GET /batches/:batchId` | Current round, item status, next round time, linked Run where known. Range execution adds the current page, `hasMore`, and previous-page counts. |
 | `POST /batches/:batchId/stop` | `{}`; prevent new sends. A dispatch already claimed may finish, and accepted commands are not revoked. |
 
-Windows matching more than 200 runs must be narrowed. Only failed runs are
-previewed; child and repair trial runs are skipped. A batch retry requires one
-unambiguous failed node; multiple failed nodes must be handled individually in
-Run Detail. The worker rechecks the source snapshot (status, generation, launch
-inputs and routing) before sending. Confirmation fixes the set of original runs;
-workflows that fail after confirmation are not added.
+The router exposes `GET /preview` only when the host supplies
+`RecoveryBatchServiceApi.previewReadOnly`. It passes the verified actor and the
+validated workflow ID and scope. All five query parameters are required exactly
+once; unknown keys are rejected. Times must be valid UTC timestamps ending in
+`Z` (seconds, optionally with three fractional digits). Rounds and interval must
+be exact decimal strings: `1`, `2`, or `3` and `60`, `300`, or `600` respectively.
+The read-only dialog sends `1` and `60` without exposing execution settings,
+and does not look up batch history or offer confirmation or stop controls.
+The capability can also advertise `singleRoundOnly:true`; in this mode the form
+fixes the round count at one and requires a manual confirmation.
+A host opting into read-only or manual single-round mode must enforce its own execution restrictions;
+neither capability metadata nor hiding browser controls authorizes a write.
+
+Only failed runs are previewed; child and repair trial runs are skipped. A batch
+retry requires one unambiguous failed node; multiple failed nodes must be handled
+individually in Run Detail. The worker rechecks status, generation, launch
+inputs and routing before sending.
+
+- **Fixed preview (default):** Confirmation fixes the list of original runs.
+  Windows matching more than 200 runs must be narrowed.
+- **Entire selected range:** Hosts opt in with `entireRange: true` on
+  `RunRecoveryBatchService`. The client must explicitly send `executionScope:
+  "range"` at preview with `maxRounds: 1`; omission (including by older assets)
+  retains the fixed-preview behavior. The first page is a sample, not the
+  total. It can be confirmed with no ready items if `range.hasMore` is true.
+  The confirmed worker walks the same failure-time range in descending immutable
+  run row ID order, capped at the last complete second when preview starts.
+  Later registrations do not enter the remaining pages. Eligibility is evaluated
+  per page; a processed run cannot reappear even if its completion time changes.
+  Each settled page rolls into cumulative counts and the worker advances without
+  additional confirmation, including over entirely skipped pages. The list shows
+  current-page details and the total remains unknown until scanning completes.
+  Each run is sent at most once per range confirmation, and stopping prevents
+  advancing to another page. No scheduled executions are created.
+
+Hosts that implement read-only previews define their own diagnostic listing of
+failed runs. A listed run is not evidence of execution eligibility. The dialog
+counts matched failures and displays any recorded failed node and diagnostic
+reason, without interpreting item statuses as dispatch decisions.
 
 ## Bot/BaaS contract and round semantics
 
@@ -81,10 +129,13 @@ before retry admission. The API writer uses `PUT
 /api/internal/runs/:flowId/recovery-retry-resume` (an older API returns 404,
 never the legacy admission route). The BaaS `message_id` is the generated
 per-attempt request ID. An audit reason alone never authorizes admission. The
-batch stores a durable dispatch claim before calling the BaaS adapter.
-Unknown delivery (including an interrupted claim) is recorded without resending.
+batch stores a durable dispatch claim before calling the BaaS adapter. Custom
+recovery senders with asynchronous transport preparation must call the supplied
+`authorizeSend` guard after that preparation and immediately before the actual
+send. A false result or error prevents sending. Unknown delivery (including an
+interrupted claim) is recorded without resending.
 
-Only newly correlated terminal failures are sent in a subsequent round. Retry
+In fixed-preview mode, only newly correlated terminal failures are sent in a subsequent round. Retry
 requires the next `retry_epoch` in the original run and a
 `node_recovery_retry_admitted` receipt written atomically with that generation,
 matched on exact request, node, and run in one read snapshot. Legacy retry
@@ -101,14 +152,22 @@ observe already-accepted commands. Pausing or closing the browser does not stop
 the background batch.
 
 The database retains batch metadata, source fingerprints, attempt IDs/receipts,
-and prior-round outcomes for audit. Recovery payloads, commands, credentials,
+and prior-round outcomes for audit. For range execution it stores the current
+page and cumulative result counts; earlier pages do not retain item details in
+the batch snapshot. Recovery payloads, commands, credentials,
 and adapter response bodies are not copied into the batch store or exposed by
 batch routes. Expired, unconfirmed previews are purged separately.
 
 ## Deployment and validation
 
-The host must supply `createClawWebBootstrap({ runRecovery: { principal,
-trustedOrigins, supportsFencedRetry } })`. The verified `callbackCompensation`
+Same-origin read-only previews can use the secured route with no configured POST
+origins. They still require a verified administrator and use the same origin and
+no-cache middleware as the existing batch routes. The existing POST origin,
+JSON, and CSRF requirements are unchanged.
+
+For executable recovery, the host must supply
+`createClawWebBootstrap({ runRecovery: { principal, trustedOrigins, supportsFencedRetry } })`.
+The verified `callbackCompensation`
 host contract can supply authentication and origins for rerun, but retry is
 opt-in per Bot and lifecycle stage via `supportsFencedRetry`. Hosts without
 verified authentication/origins deny recovery; Bots with unknown protocol
@@ -118,7 +177,7 @@ implement the same contract before being opted in; do not assume compatibility
 from the historical slash command alone. A mixed fleet sharing a direct DB must
 not run an old direct writer for a Bot/stage opted in to fenced retry.
 Configure exact browser origins, not values derived from `Host` or forwarded
-headers. Before enabling batch recovery, provision both managed MySQL migrations:
+headers. The default public batch binding requires both managed MySQL migrations:
 
 - `public/shared/scripts/sql/migrate_v165_run_recovery_batch_mysql.sql` stores
   batch and attempt coordination state.
@@ -128,6 +187,44 @@ headers. Before enabling batch recovery, provision both managed MySQL migrations
   native checkpoints or workflow inputs. It does not backfill old rows from
   mutable origin columns. A historical run remains recoverable only when its
   existing launch evidence meets the checks for the requested operation.
+
+For a managed host that intentionally does not use v166, configure the
+registration writer and recovery reader separately. Enable the event writer
+**only** on the trusted, signature-required engine registration mount:
+
+```ts
+import { FlowRunRepository } from '@avernet/workflow/server/repositories/flow-run-repository';
+import { createRunRecoveryBatchBindings } from '@avernet/workflow/server/services/run-recovery-batch/bindings';
+
+const engineRuns = new FlowRunRepository(db, { captureLaunchOrigin: false, recordLaunchOriginEvent: true });
+const recoveryRuns = new FlowRunRepository(db, { captureLaunchOrigin: false });
+const { store, source } = createRunRecoveryBatchBindings(db, { launchOrigin: 'legacy-no-column' });
+```
+
+Wire `engineRuns` to the existing engine `POST /api/internal/runs` handler
+and `recoveryRuns` to `createRunRecoveryActions` (single and batch). Upgrade
+all event writers to reject the reserved launch event before enabling this
+mode. An eligible running root registration inserts its run and an append-only,
+server-owned `flow_events` entry in one transaction. It stores only a digest
+of the Bot ID, session ID and session key, scoped to that run incarnation;
+no checkpoint, credentials or input is copied. The normal registration and
+completion payloads need no additional field. Ordinary session or state
+updates, generic event writes, repair trials, ordinary request association,
+and child registration cannot create this evidence. A missing or mismatching
+event is not backfilled or bypassed: pre-deploy runs without the event cannot
+use executable recovery in this mode, even if their mutable columns match.
+
+Pass both v165 bindings to `RunRecoveryBatchService`. Use a distinct host-owned
+`environment` value that is not nested under a default worker's scope prefix
+(for example `legacy-recovery-pre`, not `pre:legacy-recovery`). Do not switch
+bindings or evidence policies on an active queue. Batch execution still
+requires the v165 table and unique active-scope key, plus the existing run,
+node, trial and event schema. The bindings perform no DDL and never fall back
+after SQL errors. Batch fingerprints include launch evidence; rerun observation
+requires a newly registered run with evidence matching the acknowledged Bot
+and session. Retry observation still requires the fenced admission receipt.
+The bindings do not configure host authentication, transport or worker startup.
+Batch execution still requires manual confirmation of a persisted preview.
 
 SQLite applies both through the normal migration runner. Batch availability
 checks do not perform DDL. Test with a mocked BaaS adapter
