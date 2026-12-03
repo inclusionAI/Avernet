@@ -60,6 +60,12 @@ existing membership state and are hidden in restricted single-Group views.
 The filter popover contains only Group kinds; its active indicator reflects
 only the kind filter. See the [sidebar filter tests](test/pages/Workspace/components/GroupSidebar/GroupSidebar.filterPopover.test.tsx).
 
+## Adding a Session member
+
+If a retried add returns `409 participant_already_exists`, the workspace reads
+Session detail once. It uses the refreshed roster only if it contains the requested
+actor. Other conflicts still fail without a read. See the [Session service tests](test/services/workspace/sessionService.test.ts).
+
 ## Leaving a collaboration Session
 
 [Session leave](src/services/workspace/sessionService.ts) succeeds when the
