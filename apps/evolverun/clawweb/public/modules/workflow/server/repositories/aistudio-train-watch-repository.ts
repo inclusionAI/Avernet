@@ -4,7 +4,7 @@ import {
   WATCH_IDENTITY_FIELDS, assertWatchLeaseOwner, assertWatchDueCursor, type WatchDueCursor, type WatchRecord, type AIStudioTrainWatchStore,
 } from '../contracts/aistudio-train.js';
 import {
-  assertAIStudioStateSchema, assertAIStudioStateSchemaForReadiness, aistudioStateKey, watchStateDescription, WATCH_STATE_OWNER, STATE_COLUMNS, exactStateSql, stateLockSql,
+  assertAIStudioStateSchemaCached, aistudioStateKey, watchStateDescription, WATCH_STATE_OWNER, STATE_COLUMNS, exactStateSql, stateLockSql,
   parseAIStudioState, stateVersion, uniqueStateConflict, type AIStudioStateRow,
 } from './aistudio-train-state.js';
 
@@ -38,7 +38,7 @@ export class AIStudioTrainWatchRepository implements AIStudioTrainWatchStore {
   }
   async isReady(): Promise<boolean> {
     try {
-      await assertAIStudioStateSchemaForReadiness(this.db);
+      await assertAIStudioStateSchemaCached(this.db);
       return true;
     } catch { return false; }
   }
@@ -58,7 +58,7 @@ export class AIStudioTrainWatchRepository implements AIStudioTrainWatchStore {
     if (record.version !== 1) throw new Error('AIStudio watch creation requires version 1');
     try {
       return await this.db.transaction(async tx => {
-        await assertAIStudioStateSchema(tx);
+        await assertAIStudioStateSchemaCached(this.db, tx);
         // Retain the prior watchId collision contract without a new index/table.
         const rows = await this.scan(tx,true);
         if (rows.some(w => w.watchId === record.watchId && keyOf(w) !== keyOf(record))) throw new Error('AIStudio watch ID conflict');
@@ -114,7 +114,7 @@ export class AIStudioTrainWatchRepository implements AIStudioTrainWatchStore {
     assertWatchCas(expectedVersion,next);
     if (leaseOwner !== undefined) assertWatchLeaseOwner(leaseOwner);
     return this.db.transaction(async tx => {
-      await assertAIStudioStateSchema(tx);
+      await assertAIStudioStateSchemaCached(this.db, tx);
       const row = await this.readRow(tx,keyOf(next),true);
       const old = row ? fromRow(row) : null;
       if (!old || old.version !== expectedVersion || !sameIdentity(old,next)) return false;
@@ -135,7 +135,7 @@ export class AIStudioTrainWatchRepository implements AIStudioTrainWatchStore {
     const now = next.manualRequestedAt;
     if (now === null || next.lastManualRequestedAt !== now || !next.manualRequestedBy?.trim()) throw new Error('Invalid manual poll mailbox');
     return this.db.transaction(async tx => {
-      await assertAIStudioStateSchema(tx);
+      await assertAIStudioStateSchemaCached(this.db, tx);
       const row = await this.readRow(tx,keyOf(next),true);
       const old = row ? fromRow(row) : null;
       if (!old || old.version !== expectedVersion || !sameIdentity(old,next) || old.canceled

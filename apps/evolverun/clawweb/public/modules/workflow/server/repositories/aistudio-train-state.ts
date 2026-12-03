@@ -77,19 +77,78 @@ export async function assertAIStudioStateSchema(db: IDatabase): Promise<void> {
   }
 }
 
-const readinessProbes = new WeakMap<IDatabase, Promise<void>>();
+export const AISTUDIO_STATE_SCHEMA_CACHE_TTL_MS = 60_000;
+const verifiedUntil = new WeakMap<IDatabase, number>();
+const inFlightProbes = new WeakMap<IDatabase, {
+  promise: Promise<void>;
+  usesPool: boolean;
+  cacheable: boolean;
+  publishedByTransaction: boolean;
+}>();
 
-/** Share only overlapping readiness probes on the same root database handle.
- * Writes must validate independently on their own transaction connection. */
+/** Cache successful remote schema observations. Write transactions use their
+ * connection on a cache miss unless another connection can safely do the work. */
+export function assertAIStudioStateSchemaCached(
+  rootDb: IDatabase,
+  probeDb: IDatabase = rootDb,
+  ttlMs = AISTUDIO_STATE_SCHEMA_CACHE_TTL_MS,
+): Promise<void> {
+  // SQLite's root handle can reenter its transaction. Keep that observation
+  // separate from work queued behind the transaction and from its callers.
+  if (isSQLiteInTransaction(probeDb)) return assertAIStudioStateSchema(probeDb);
+
+  const remote = rootDb.dbType === 'mysql' || rootDb.dbType === 'zdas';
+  const canCache = remote && ttlMs > 0;
+  if (canCache && Date.now() < (verifiedUntil.get(rootDb) ?? -Infinity)) {
+    return Promise.resolve();
+  }
+
+  const inFlight = inFlightProbes.get(rootDb);
+  if (inFlight) {
+    if (!inFlight.usesPool || probeDb === rootDb) return inFlight.promise;
+
+    // A transaction already holds a connection. A root readiness probe can
+    // still need a connection from the same pool, so waiting here can deadlock.
+    return assertAIStudioStateSchema(probeDb).then(() => {
+      const now = Date.now();
+      if (canCache && inFlightProbes.get(rootDb) === inFlight && inFlight.cacheable
+        && now >= (verifiedUntil.get(rootDb) ?? -Infinity)) {
+        verifiedUntil.set(rootDb, now + ttlMs);
+        // The older root observation must not extend this verified window.
+        inFlight.publishedByTransaction = true;
+      }
+    }, error => {
+      const pending = inFlightProbes.get(rootDb);
+      if (pending) pending.cacheable = false;
+      verifiedUntil.delete(rootDb);
+      throw error;
+    });
+  }
+
+  const probe = {
+    usesPool: remote && probeDb === rootDb,
+    cacheable: true,
+    publishedByTransaction: false,
+    promise: assertAIStudioStateSchema(probeDb).then(() => {
+      if (canCache && probe.cacheable && !probe.publishedByTransaction && inFlightProbes.get(rootDb) === probe) {
+        verifiedUntil.set(rootDb, Date.now() + ttlMs);
+      }
+    }, error => {
+      if (inFlightProbes.get(rootDb) === probe) verifiedUntil.delete(rootDb);
+      throw error;
+    }).finally(() => {
+      if (inFlightProbes.get(rootDb) === probe) inFlightProbes.delete(rootDb);
+    }),
+  };
+  inFlightProbes.set(rootDb, probe);
+  return probe.promise;
+}
+
 export function assertAIStudioStateSchemaForReadiness(db: IDatabase): Promise<void> {
-  // The SQLite root handle can reenter its transaction. Sharing there can
-  // wait on work queued behind that transaction or expose its uncommitted schema.
-  if (isSQLiteInTransaction(db)) return assertAIStudioStateSchema(db);
-  const inFlight = readinessProbes.get(db);
-  if (inFlight) return inFlight;
-  const probe = assertAIStudioStateSchema(db).finally(() => {
-    readinessProbes.delete(db);
-  });
-  readinessProbes.set(db, probe);
-  return probe;
+  return assertAIStudioStateSchemaCached(db, db);
+}
+
+export function resetAIStudioStateSchemaCacheForTests(db: IDatabase): void {
+  verifiedUntil.delete(db);
+  inFlightProbes.delete(db);
 }
