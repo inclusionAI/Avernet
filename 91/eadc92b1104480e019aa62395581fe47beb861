@@ -1,0 +1,18 @@
+apps/evolverun/clawweb/docs/run-recovery.md
+  h_5f06d4d8b4bdd5 5-6,15-18,23-29,125-131
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/run-recovery-launch-evidence-wiring.test.ts
+  h_5f06d4d8b4bdd5 61-84
+apps/evolverun/clawweb/internal/bootstrap/clawweb/src/App.tsx
+  h_5f06d4d8b4bdd5 177-178
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "91eadc92b1104480e019aa62395581fe47beb861",
+  "prompts": {},
+  "humans": {
+    "h_5f06d4d8b4bdd5": {
+      "author": "fudp <dapeng.fdp@antgroup.com>"
+    }
+  }
+}
