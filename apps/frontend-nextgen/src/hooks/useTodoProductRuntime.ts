@@ -1,4 +1,5 @@
 import type {
+  TodoProductInteractionDeliveryState,
   TodoProductInteractionResponseType,
   TodoRecord,
 } from '@/domain/todos/models';
@@ -46,6 +47,8 @@ export function useTodoProductRuntime({
   const progressRequestRef = useRef(0);
   const progressInFlightRef = useRef<Promise<void> | null>(null);
   const interactionRequestRef = useRef(0);
+  const interactionStatesRef = useRef<Map<string, TodoProductInteractionDeliveryState>>(new Map());
+  const interactionStatesInitializedRef = useRef(false);
 
   const refreshProductInteractions = useCallback(async () => {
     if (!todoId) return;
@@ -129,8 +132,6 @@ export function useTodoProductRuntime({
     selectedTodo,
     isProductInteractionRuntime,
     onListRefresh,
-    rolloutRevision: progress?.rolloutRevision,
-    onExecutionRefreshRequested,
     refreshProgress,
     refreshProductInteractions,
   });
@@ -138,7 +139,18 @@ export function useTodoProductRuntime({
   const productInteractionPage = useMemo(() => {
     if (actions.draftInteractions.length === 0) return baseProductInteractionPage;
     const basePage = baseProductInteractionPage ?? EMPTY_PRODUCT_INTERACTION_PAGE;
-    const blockingDraft = [...actions.draftInteractions]
+    const serverInteractionIds = new Set(basePage.items.map((interaction) => interaction.interactionId));
+    const serverClientRequestIds = new Set(
+      basePage.items.flatMap((interaction) =>
+        interaction.clientRequestId ? [interaction.clientRequestId] : [],
+      ),
+    );
+    const visibleDrafts = actions.draftInteractions.filter(
+      (interaction) =>
+        !serverInteractionIds.has(interaction.interactionId) &&
+        (!interaction.clientRequestId || !serverClientRequestIds.has(interaction.clientRequestId)),
+    );
+    const blockingDraft = [...visibleDrafts]
       .reverse()
       .find((interaction) =>
         ['sending', 'delivery_unknown', 'cancel_requested'].includes(
@@ -147,18 +159,50 @@ export function useTodoProductRuntime({
       );
     return {
       ...basePage,
-      items: [...basePage.items, ...actions.draftInteractions],
+      items: [...basePage.items, ...visibleDrafts],
       canSend: blockingDraft ? false : basePage.canSend,
       blockingInteractionId:
         blockingDraft?.interactionId ?? basePage.blockingInteractionId,
     };
   }, [actions.draftInteractions, baseProductInteractionPage]);
 
+  useEffect(() => {
+    if (!baseProductInteractionPage) return;
+    const currentStates = new Map<string, TodoProductInteractionDeliveryState>(
+      baseProductInteractionPage.items.map((interaction) => [
+        interaction.interactionId,
+        interaction.deliveryState,
+      ]),
+    );
+    if (!interactionStatesInitializedRef.current) {
+      interactionStatesRef.current = currentStates;
+      interactionStatesInitializedRef.current = true;
+      return;
+    }
+
+    const completedInteraction = [...baseProductInteractionPage.items]
+      .reverse()
+      .find((interaction) => {
+        if (interaction.deliveryState !== 'succeeded') return false;
+        const responseType = interaction.response?.type;
+        if (responseType !== 'OPTIMIZE' && responseType !== 'RE_DO') return false;
+        return interactionStatesRef.current.get(interaction.interactionId) !== 'succeeded';
+      });
+    interactionStatesRef.current = currentStates;
+    if (!completedInteraction?.response) return;
+    void onExecutionRefreshRequested?.({
+      previousRolloutRevision: completedInteraction.expectedRevision ?? progress?.rolloutRevision,
+      responseType: completedInteraction.response.type,
+    });
+  }, [baseProductInteractionPage, onExecutionRefreshRequested, progress?.rolloutRevision]);
+
   useEffect(
     () => () => {
       progressRequestRef.current += 1;
       progressInFlightRef.current = null;
       interactionRequestRef.current += 1;
+      interactionStatesRef.current = new Map();
+      interactionStatesInitializedRef.current = false;
     },
     [todoId],
   );

@@ -517,10 +517,14 @@ describe('Todo Product interaction', () => {
     expect(within(interactionView).getByText('发送中')).toBeInTheDocument();
 
     await waitFor(() =>
-      expect(mockedService.addTodoProductInteraction).toHaveBeenCalledWith('todo-1', {
-        message: '补充价格来源',
-        replyToInteractionId: 'pi-1',
-      }),
+      expect(mockedService.addTodoProductInteraction).toHaveBeenCalledWith(
+        'todo-1',
+        expect.objectContaining({
+          clientRequestId: expect.any(String),
+          message: '补充价格来源',
+          replyToInteractionId: 'pi-1',
+        }),
+      ),
     );
     expect(mockedService.addTodoInteraction).not.toHaveBeenCalled();
   });
@@ -543,9 +547,13 @@ describe('Todo Product interaction', () => {
     fireEvent.click(within(interactionView).getByRole('button', { name: '发送回复' }));
 
     await waitFor(() =>
-      expect(mockedService.addTodoProductInteraction).toHaveBeenCalledWith('todo-1', {
-        message: '当前做到哪一步了',
-      }),
+      expect(mockedService.addTodoProductInteraction).toHaveBeenCalledWith(
+        'todo-1',
+        expect.objectContaining({
+          clientRequestId: expect.any(String),
+          message: '当前做到哪一步了',
+        }),
+      ),
     );
   });
 
@@ -591,9 +599,13 @@ describe('Todo Product interaction', () => {
     fireEvent.click(within(composer).getByRole('button', { name: '发送评论' }));
 
     await waitFor(() =>
-      expect(mockedService.addTodoProductInteraction).toHaveBeenCalledWith('todo-1', {
-        message: '新开一个验收问题',
-      }),
+      expect(mockedService.addTodoProductInteraction).toHaveBeenCalledWith(
+        'todo-1',
+        expect.objectContaining({
+          clientRequestId: expect.any(String),
+          message: '新开一个验收问题',
+        }),
+      ),
     );
   });
 
@@ -654,9 +666,13 @@ describe('Todo Product interaction', () => {
     fireEvent.click(within(composer).getByRole('button', { name: '发送评论' }));
 
     await waitFor(() =>
-      expect(mockedService.addTodoProductInteraction).toHaveBeenCalledWith('todo-1', {
-        message: '当前进展如何？',
-      }),
+      expect(mockedService.addTodoProductInteraction).toHaveBeenCalledWith(
+        'todo-1',
+        expect.objectContaining({
+          clientRequestId: expect.any(String),
+          message: '当前进展如何？',
+        }),
+      ),
     );
   });
 

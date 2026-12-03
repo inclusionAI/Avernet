@@ -158,6 +158,7 @@ from agentclaw.community.di.profile_modules import modules_for
 from agentclaw.community.di.todo_config import (
     TodoSchedulerConfig,
     TodoStateSyncConfig,
+    TodoProductInteractionRetryConfig,
 )
 from agentclaw.community.di.space_knowledge_capture_config import (
     SpaceKnowledgeCaptureConfig,
@@ -356,6 +357,7 @@ def build_injector(
     # whose compatibility behavior intentionally skips raising providers.
     _app_injector.get(TodoSchedulerConfig)
     _app_injector.get(TodoStateSyncConfig)
+    _app_injector.get(TodoProductInteractionRetryConfig)
     _app_injector.get(SpaceKnowledgeCaptureConfig)
     _app_injector.get(CanonicalCenterStoreConfig)
     _app_injector.get(DraftContentStoreConfig)
