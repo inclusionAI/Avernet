@@ -46,14 +46,16 @@ export function createMonitoringRecoveryTrigger(input: {
 }): MonitoringRecoveryTrigger {
   return {
     async trigger(event, signal) {
+      const context = { eventId: event.eventId, botId: event.botId, ownerId: event.entityId, targetEnvironment: event.env, policyVersion: RECOVERY_POLICY_VERSION };
+      const skipped = (reason: string) => logRepairEvent("session-recovery", "session_recovery_trigger", "skipped", { ...context, reason });
       const reason = recoverySkipReason(event);
       if (reason) {
-        console.info("[monitoring] recovery skipped", { eventId: event.eventId, policy: RECOVERY_POLICY_VERSION, reason });
+        skipped(reason);
         return;
       }
       const recoveryTarget = buildRecoveryTarget(event);
       if (recoveryTarget === null) {
-        console.warn("[monitoring] recovery skipped", { eventId: event.eventId, reason: "runtime_identity_unavailable_or_mismatched" });
+        skipped("runtime_identity_unavailable_or_mismatched");
         return;
       }
       let request;
@@ -75,7 +77,7 @@ export function createMonitoringRecoveryTrigger(input: {
         });
       } catch (error) {
         if (!(error instanceof SessionRecoveryError) || error.status !== 422) throw error;
-        console.warn("[monitoring] recovery skipped", { eventId: event.eventId, reason: "invalid_recovery_input" });
+        skipped("invalid_recovery_input");
         return;
       }
       if (!input.service) {
@@ -90,7 +92,7 @@ export function createMonitoringRecoveryTrigger(input: {
         else await input.service.create(request, actor);
       } catch (error) {
         if (error instanceof SessionRecoveryError && error.code === "recovery_disabled") {
-          console.info("[monitoring] recovery skipped", { eventId: event.eventId, reason: "recovery_disabled" });
+          skipped("recovery_disabled");
           return;
         }
         console.error("[monitoring] recovery creation failed", { eventId: event.eventId,

@@ -138,7 +138,7 @@ describe("monitoring automatic recovery", () => {
     const { service, trigger } = setup();
     await trigger.trigger({ ...event, sessionKey: null, traceId: "trace" });
     expect(service.create).not.toHaveBeenCalled();
-    expect(warning).toHaveBeenCalledWith("[monitoring] recovery skipped", expect.objectContaining({ eventId: event.eventId, reason: "invalid_recovery_input" }));
+    expect(logRepairEvent).toHaveBeenCalledWith("session-recovery", "session_recovery_trigger", "skipped", expect.objectContaining({ eventId: event.eventId, reason: "invalid_recovery_input" }));
   });
 
   it("preserves v4 diagnostics without a physical Session ID", async () => {
@@ -206,7 +206,7 @@ it("preserves the physical Cron session ID and defers inconsistent locators to r
   expect(service.create.mock.calls[0][0]).toMatchObject({ session_key: cron.sessionKey, session_id: cron.sessionId });
   await trigger.trigger({ ...cron, sessionId: "different-run" });
   expect(service.create).toHaveBeenCalledTimes(1);
-  expect(warning).toHaveBeenCalledWith("[monitoring] recovery skipped", expect.objectContaining({ reason: "invalid_recovery_input" }));
+  expect(logRepairEvent).toHaveBeenCalledWith("session-recovery", "session_recovery_trigger", "skipped", expect.objectContaining({ reason: "invalid_recovery_input" }));
 });
 
 it.each([

@@ -510,3 +510,36 @@ it('delivers legacy and migrated notifications through the same claim and audit 
   await new Promise(resolve => setImmediate(resolve));
   expect(sender.send).toHaveBeenCalledTimes(2); // No inheritance from the still-enabled legacy channel.
 });
+
+
+it("logs Owner notification gating and confirmed card delivery without logging its content", async () => {
+  const logs = vi.mocked(logRepairEvent).mockClear();
+  const sender = { sendNotification: vi.fn(), sendCard: vi.fn().mockResolvedValue(undefined) };
+  const bots = notificationBotConfig('{}');
+  const notifier = new SessionRecoveryNotifier(sender, "https://service.invalid", {
+    findByKey: async () => ({ enabled: 1, config_json: JSON.stringify({ pre: { template_id: "template" } }) }),
+  }, "pre", bots);
+  const input = { ownerId: "owner", botId: "bot", targetEnvironment: "prod" as const, taskId: "SR-log",
+    sessionKey: "original", kind: "result" as const, summary: "PRIVATE_MESSAGE" };
+  expect(await notifier.notify(input)).toBe(false);
+  expect(sender.sendCard).not.toHaveBeenCalled();
+  expect(logs).toHaveBeenCalledWith("session-recovery", "session_recovery_notification", "skipped", expect.objectContaining({
+    taskId: "SR-log", channel: "owner_card", reason: "owner_disabled_or_unavailable" }));
+  (await bots.findForOwner()).configJson = '{"notifications":{"owner":{"enabled":true}}}';
+  expect(await notifier.notify(input)).toBe(true);
+  expect(sender.sendCard).toHaveBeenCalledOnce();
+  expect(logs).toHaveBeenCalledWith("session-recovery", "session_recovery_notification", "request_succeeded", expect.objectContaining({
+    taskId: "SR-log", outTrackId: "sr-owner-handoff:pre:SR-log", operation: "create", status: "delivered", outcome: "succeeded" }));
+  expect(JSON.stringify(logs.mock.calls)).not.toContain("PRIVATE_MESSAGE");
+});
+
+it("explains a terminal group notice skipped for no intervention", async () => {
+  const logs = vi.mocked(logRepairEvent).mockClear();
+  const { notifier, task, sender } = setup();
+  task.interventionStatus = "none";
+  notifier.after({ ...message, kind: "result" });
+  await new Promise(resolve => setImmediate(resolve));
+  expect(sender.send).not.toHaveBeenCalled();
+  expect(logs).toHaveBeenCalledWith("session-recovery", "session_recovery_notification", "skipped", expect.objectContaining({
+    taskId: task.taskId, channel: "group_webhook", notificationKind: "result", reason: "no_intervention" }));
+});
