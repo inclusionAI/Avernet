@@ -4,7 +4,7 @@ import {
   WATCH_IDENTITY_FIELDS, assertWatchLeaseOwner, assertWatchDueCursor, type WatchDueCursor, type WatchRecord, type AIStudioTrainWatchStore,
 } from '../contracts/aistudio-train.js';
 import {
-  assertAIStudioStateSchema, aistudioStateKey, watchStateDescription, WATCH_STATE_OWNER, STATE_COLUMNS, exactStateSql, stateLockSql,
+  assertAIStudioStateSchema, assertAIStudioStateSchemaForReadiness, aistudioStateKey, watchStateDescription, WATCH_STATE_OWNER, STATE_COLUMNS, exactStateSql, stateLockSql,
   parseAIStudioState, stateVersion, uniqueStateConflict, type AIStudioStateRow,
 } from './aistudio-train-state.js';
 
@@ -38,7 +38,7 @@ export class AIStudioTrainWatchRepository implements AIStudioTrainWatchStore {
   }
   async isReady(): Promise<boolean> {
     try {
-      await assertAIStudioStateSchema(this.db);
+      await assertAIStudioStateSchemaForReadiness(this.db);
       return true;
     } catch { return false; }
   }

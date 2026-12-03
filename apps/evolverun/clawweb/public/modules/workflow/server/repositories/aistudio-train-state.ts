@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { IDatabase } from '@avernet/clawweb-shared/server/db';
+import { isSQLiteInTransaction } from '@avernet/clawweb-shared/server/db/sqlite-database';
 
 export const WATCH_STATE_OWNER = 'aistudio-train-watch:v1';
 export const watchStateDescription = (w: {ownerBotId:string;phase:string;canceled:boolean}): string =>
@@ -74,4 +75,21 @@ export async function assertAIStudioStateSchema(db: IDatabase): Promise<void> {
   if (![...indexes.values()].some(fields => fields.length === 1 && fields[0].column_name === 'config_key' && fields[0].prefix_length === null)) {
     throw new Error('AIStudio state requires an existing full-column unique config_key constraint');
   }
+}
+
+const readinessProbes = new WeakMap<IDatabase, Promise<void>>();
+
+/** Share only overlapping readiness probes on the same root database handle.
+ * Writes must validate independently on their own transaction connection. */
+export function assertAIStudioStateSchemaForReadiness(db: IDatabase): Promise<void> {
+  // The SQLite root handle can reenter its transaction. Sharing there can
+  // wait on work queued behind that transaction or expose its uncommitted schema.
+  if (isSQLiteInTransaction(db)) return assertAIStudioStateSchema(db);
+  const inFlight = readinessProbes.get(db);
+  if (inFlight) return inFlight;
+  const probe = assertAIStudioStateSchema(db).finally(() => {
+    readinessProbes.delete(db);
+  });
+  readinessProbes.set(db, probe);
+  return probe;
 }

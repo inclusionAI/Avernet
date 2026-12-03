@@ -1,5 +1,6 @@
 import Database from 'better-sqlite3';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { IDatabase } from '@avernet/clawweb-shared/server/db';
 import { SqliteDatabase } from '@avernet/clawweb-shared/server/db/sqlite-database';
 import { dialectFor, sqliteDialect, zdasDialect } from '@avernet/clawweb-shared/server/db/dialect';
 import { migrations } from '@avernet/clawweb-shared/server/schema';
@@ -21,6 +22,12 @@ function fixture() {
     node_id TEXT,event_type TEXT,attempt INTEGER,time BIGINT,data_json TEXT,error_text TEXT,gmt_create INTEGER,gmt_modified INTEGER)`);
   const db = new SqliteDatabase(raw);
   return {raw, db, watches: new AIStudioTrainWatchRepository(db), audits: new AIStudioTrainManualAuditRepository(db)};
+}
+
+function readinessBarrier() {
+  let release!: () => void;
+  const reached = new Promise<void>(resolve => { release = resolve; });
+  return { reached, release };
 }
 
 describe('existing config schema uniqueness is a read-only AIS prerequisite', () => {
@@ -79,5 +86,151 @@ describe('existing config schema uniqueness is a read-only AIS prerequisite', ()
     await expect(watches.compareAndSwap(1, {...w, version:2})).rejects.toThrow(/unique/i);
     await expect(watches.requestManualPoll(1, {...w, version:2,manualRequestedAt:200,lastManualRequestedAt:200,manualRequestedBy:'owner'})).rejects.toThrow(/unique/i);
     expect(await watches.find(w.flowId,w.nodeId,w.attempt)).toEqual(w);
+  });
+});
+
+describe('AIStudio readiness schema probes', () => {
+  it('shares an in-flight observation while writes still reject a missing unique key', async () => {
+    const { raw, db, watches, audits } = fixture();
+    raw.exec('CREATE UNIQUE INDEX existing_config_key ON cm_app_config(config_key)');
+    const watch = await watches.create(watchFixture());
+    const observed = readinessBarrier();
+    const resume = readinessBarrier();
+    const runQuery = db.query.bind(db);
+    const query = vi.spyOn(db, 'query').mockImplementation(async (sql, params) => {
+      const rows = await runQuery(sql, params);
+      if (sql.includes('pragma_index_info')) {
+        observed.release();
+        await resume.reached;
+      }
+      return rows;
+    });
+
+    const first = watches.isReady();
+    await observed.reached;
+    raw.exec('DROP INDEX existing_config_key');
+    const overlapping = audits.isReady();
+    try {
+      await expect(watches.compareAndSwap(1, { ...watch, version: 2 })).rejects.toThrow(/unique/i);
+      expect(await watches.find(watch.flowId, watch.nodeId, watch.attempt)).toEqual(watch);
+    } finally {
+      resume.release();
+    }
+
+    await expect(Promise.all([first, overlapping])).resolves.toEqual([true, true]);
+    const indexListCalls = () => query.mock.calls.filter(([sql]) => sql.includes('pragma_index_list')).length;
+    expect(indexListCalls()).toBe(1);
+    await expect(watches.isReady()).resolves.toBe(false);
+    expect(indexListCalls()).toBe(2);
+  });
+
+  it('starts a SQLite transaction-local probe even while the outer probe is queued', async () => {
+    const { raw, db, watches } = fixture();
+    raw.exec('CREATE UNIQUE INDEX existing_config_key ON cm_app_config(config_key)');
+    const transactionStarted = readinessBarrier();
+    const startInnerProbe = readinessBarrier();
+    const query = vi.spyOn(db, 'query');
+    let innerProbe: Promise<boolean> | undefined;
+    const transaction = db.transaction(async () => {
+      transactionStarted.release();
+      await startInnerProbe.reached;
+      innerProbe = watches.isReady();
+      const stateQueries = query.mock.calls.filter(([sql]) => sql.includes('FROM cm_app_config LIMIT 0'));
+      // Do not await a shared promise here if it is queued behind this transaction.
+      return stateQueries.length === 2 && await innerProbe;
+    });
+
+    await transactionStarted.reached;
+    const outerProbe = watches.isReady();
+    startInnerProbe.release();
+    await expect(transaction).resolves.toBe(true);
+    await expect(outerProbe).resolves.toBe(true);
+    await expect(innerProbe).resolves.toBe(true);
+  });
+
+  it('does not expose an uncommitted SQLite schema observation outside its transaction', async () => {
+    const { raw, db, watches } = fixture();
+    const observed = readinessBarrier();
+    const finish = readinessBarrier();
+    const runQuery = db.query.bind(db);
+    const query = vi.spyOn(db, 'query').mockImplementation(async (sql, params) => {
+      const rows = await runQuery(sql, params);
+      if (sql.includes('pragma_index_info')) {
+        observed.release();
+        await finish.reached;
+      }
+      return rows;
+    });
+    const transaction = db.transaction(async () => {
+      raw.exec('CREATE UNIQUE INDEX uncommitted_config_key ON cm_app_config(config_key)');
+      await expect(watches.isReady()).resolves.toBe(true);
+      throw new Error('rollback schema change');
+    });
+    const rolledBack = expect(transaction).rejects.toThrow('rollback schema change');
+
+    await observed.reached;
+    const outerProbe = watches.isReady();
+    finish.release();
+    await rolledBack;
+    await expect(outerProbe).resolves.toBe(false);
+    expect(query.mock.calls.filter(([sql]) => sql.includes('pragma_index_list'))).toHaveLength(2);
+  });
+
+  it.each(['mysql', 'zdas'] as const)('isolates %s instances and retries after a shared rejection', async dbType => {
+    function source() {
+      const indexes = vi.fn(async () => [{ index_name: 'key', column_name: 'config_key', prefix_length: null }]);
+      const db: IDatabase = {
+        dbType,
+        dialect: dialectFor(dbType),
+        async query<T>(sql: string): Promise<T[]> {
+          if (sql.includes('information_schema.STATISTICS')) return await indexes() as T[];
+          return [];
+        },
+        exec: vi.fn(),
+        transaction: vi.fn(),
+        close: vi.fn(),
+      };
+      return { indexes, watches: new AIStudioTrainWatchRepository(db), audits: new AIStudioTrainManualAuditRepository(db) };
+    }
+
+    const first = source();
+    const other = source();
+    first.indexes.mockRejectedValueOnce(new Error('metadata unavailable'));
+    await expect(Promise.all([
+      first.watches.isReady(), first.audits.isReady(), other.watches.isReady(),
+    ])).resolves.toEqual([false, false, true]);
+    expect(first.indexes).toHaveBeenCalledTimes(1);
+    expect(other.indexes).toHaveBeenCalledTimes(1);
+    await expect(first.watches.isReady()).resolves.toBe(true);
+    await expect(first.audits.isReady()).resolves.toBe(true);
+    expect(first.indexes).toHaveBeenCalledTimes(3);
+  });
+
+  it('runs the audit-only probe independently and releases the shared schema probe before it finishes', async () => {
+    const { raw, db, watches, audits } = fixture();
+    raw.exec('CREATE UNIQUE INDEX existing_config_key ON cm_app_config(config_key)');
+    const auditStarted = readinessBarrier();
+    const finishAudit = readinessBarrier();
+    const runQuery = db.query.bind(db);
+    const query = vi.spyOn(db, 'query').mockImplementation(async (sql, params) => {
+      if (sql.includes('FROM flow_events LIMIT 0')) {
+        auditStarted.release();
+        await finishAudit.reached;
+        throw new Error('flow_events unavailable');
+      }
+      return runQuery(sql, params);
+    });
+
+    const audit = audits.isReady();
+    const overlapping = watches.isReady();
+    await auditStarted.reached;
+    try {
+      await expect(overlapping).resolves.toBe(true);
+      await expect(watches.isReady()).resolves.toBe(true);
+      expect(query.mock.calls.filter(([sql]) => sql.includes('pragma_index_list'))).toHaveLength(2);
+    } finally {
+      finishAudit.release();
+    }
+    await expect(audit).resolves.toBe(false);
   });
 });
