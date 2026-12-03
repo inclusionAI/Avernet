@@ -6,9 +6,9 @@
 
 ## 先在观众席投一票
 
-在本地浏览器打开观众席，就能试玩三桌已经结束的真实对局。从 GitHub 查看时，下载该 HTML 文件并双击打开。页面离线运行，首次体验无需安装依赖或配置模型。[打开观众席](spectator.html)
+在本地浏览器打开观众席，就能试玩三桌已经结束的真实对局。在 GitHub 文件页点右上角的 **Download raw file**，保存为 `spectator.html` 后双击打开。页面离线运行，首次体验无需安装依赖或配置模型。[打开观众席](spectator.html)
 
-先读本轮发言，选中怀疑的席位，锁票后对照原桌票数和当时小满的选择。平票时能听到 PK 双方的辩解，也能翻回之前的原话。你的判断单独记分，原局沿当时的票型推进，到终局揭晓卧底。每张桌子的进度在本次打开页面期间保留。[原始三局记录](evidence/mixed-games.json)
+先读本轮发言，选中怀疑的席位，锁票后对照原桌票数和当时小满的选择。平票时可以读到 PK 玩家的辩解，也能翻回之前的原话。你的判断单独记分，原局沿当时的票型推进，到终局揭晓卧底。每张桌子的进度在本次打开页面期间保留。[原始三局记录](evidence/mixed-games.json)
 
 ## 启动
 
@@ -33,13 +33,14 @@ python -m pip install -r "$profile/openai-agents-player/requirements.txt" \
 
 如果牌桌启动时自定义了运行目录，请在同一终端沿用 `STANDALONE_OPENCLAW_ROOT`。依赖约束记录了 WSL 2 中用于验收的版本。如果 PyPI 下载读取超时，可在 pip 安装命令中加上 `--timeout 60 --retries 4` 重试。
 
-Python 进程从 `OPENAI_API_KEY`、`OPENAI_BASE_URL` 和 `OPENAI_MODEL` 读取模型配置。若原牌桌使用 Singlebox 手动模式，并且该服务支持 Responses，在载入原牌桌配置的终端执行以下命令。服务地址、模型 ID 和密钥应来自同一路服务。使用其他配置模式时，直接给 Python 进程设置这三个变量即可。省略模型时默认使用 `gpt-6-luna`，命令行也支持 `--model`。
+Python 进程从 `OPENAI_API_KEY`、`OPENAI_BASE_URL` 和 `OPENAI_MODEL` 读取模型配置。若原牌桌使用 Singlebox 手动模式，且模型支持 Responses，请在仓库根目录运行下面的命令。按原版教程把配置保存在本机 `singlebox/.env.local` 的同学，可以先执行 `. ./singlebox/.env.local`，让当前终端也读到这些变量。服务地址、模型 ID 和密钥应来自同一路服务。使用其他配置模式时，直接给 Python 进程设置这三个变量即可。省略模型时默认使用 `gpt-6-luna`，命令行也支持 `--model`。
 
 ```bash
 export OPENAI_BASE_URL="${OPENCLAW_OPENAI_BASE_URL:?请先载入原牌桌的服务地址}"
 export OPENAI_MODEL="${OPENCLAW_OPENAI_MODEL_ID:?请先载入原牌桌的模型 ID}"
-# 若原配置用 OPENAI_API_KEY 引用同名环境变量，请先在当前终端载入该变量。
-if [ "${OPENCLAW_OPENAI_API_KEY:-}" != OPENAI_API_KEY ]; then
+if [ "${OPENCLAW_OPENAI_API_KEY:-}" = OPENAI_API_KEY ]; then
+  export OPENAI_API_KEY="${OPENAI_API_KEY:?原牌桌引用了 OPENAI_API_KEY，请先载入该变量}"
+else
   export OPENAI_API_KEY="${OPENCLAW_OPENAI_API_KEY:?请先载入原牌桌的模型凭据}"
 fi
 ```
@@ -63,6 +64,8 @@ python "$profile/openai-agents-player/main.py" \
 ```
 
 如果自检报告 `already_connected`，先确认小满的原 OpenClaw 进程已退出。出现模型接口的 `check failed` 时，按异常类型检查模型 ID、接口类型、服务地址和 API 凭据。通过自检后，可以按工作台规则开局。
+
+如果实桌停住，在小满日志中找到当前节点的 `run_id` 和 `final`，再到工作台查看同轮其余玩家以及汇总发言的 `collect`、计票的 `tally`。小满已经交票时，主持人仍可能在等另一席或处理模型网关错误。原版教程给出了超过五分钟没有进展时的恢复操作。[原版对局教程](../../../../docs/undercover-game-tutorial.zh-CN.md)
 
 会话文件记录 Bot 的身份和登录凭据，实际位置以本机 OpenClaw 配置为准。启动日志出现 `connected` 和 `protocol_version: 3` 后，在工作台按原版教程创建或进入协作群。把主持人设为 manager，五个玩家设为 worker，真人加入当前会话后按教程开局。
 
@@ -122,18 +125,10 @@ python -B -m unittest -v
 python evidence/replay_ballots.py
 ```
 
-升级版在本地 BCS V3 完成了发言和投票两个真实节点，产物均通过了原版裁判检查。[验证记录](VALIDATION.zh-CN.md#更新版真实-bcn-复验)附有合成任务定义和回执摘要。
-
-初版的三局混合实战已完整结束。[统计和复验说明](VALIDATION.zh-CN.md)汇总了公开动作、裁判判定和接入计时。小满共发言 5 次，违规 0 次。6 张票均被原版裁判计入，其中 1 张为 PK 票。第一局和第三局发牌后只需真人席正常发言、投票。第二局遇到模型网关过载，按原版流程恢复后完成，日志保留了 3 条恢复消息。
-
-本地测试曾遇到模型网关并发限制。完成的实战沿用同一模型和上游网关，本地测试转发器在把回复交给 Bot 前，会对明确的限流或过载响应自动重试一次。开局前还通过 BCS 会话成员表核对了本地主持人的正式 Bot ID，因为它与显示名恰好相同。
-
-启动时要区分群组 ID 和完整会话 ID。玩家直接从 BCN 信封读取会话 ID，原版主持人的命令也需要带上冒号后的会话后缀。
+当前版本的 2 局完整实战经过原版裁判计票，小满 4/4 张选票获得有效票或明确弃权判定。第三份实战记录来自前一提交的 DeepSeek 会话 `1e323633`。记录中可逐局核对发言、票面、状态机节点及其他开局尝试。[提交验收](VALIDATION.zh-CN.md#提交验收) · [原始三局的公开动作](evidence/mixed-games.json)
 
 ### 30 分钟接入复现
 
-2026-12-03 用同一路 DeepSeek Chat Completions 模型接入五个 OpenClaw 角色和 Python 小满。模拟新同学从六个原版 Bot 在线的牌桌开始，沿用注册身份与缓存依赖，在新的虚拟环境中启动。停原 Bot 后 **76.1 秒**，原版裁判接受了小满的 18 字发言和「我投2号」。这一项使用合成节点单独计时。[本次接入与完整牌局回执](evidence/grounded-games.json)
-
-2026-12-02 模拟新同学按上面的命令接入。从已在线的六 Bot 牌桌开始，使用已有模型凭据、缓存的依赖和新虚拟环境。**78.4 秒**后，原版裁判确认小满的首句发言 20 字、零违规，首张票「我投2号」有效。修正 BCN 插件的接收者身份信息后，默认源码牌桌另开会话 `a5a0dca7`，用直连的 `gpt-6-luna` 在 167.2 秒后结束了整局。真人席正常发言、投票各一次，恢复消息为零。[接入计时和默认整局记录](VALIDATION.zh-CN.md#默认整局)
+模拟新同学从六个已注册、已在线的原版 Bot 开始，使用原牌桌的模型配置、本地依赖缓存和新建的虚拟环境。从停原 Bot 到原版裁判接受 14 字发言和「我投2号」用时 **75.4 秒**。发言、投票经真实 BCN 的合成节点交付。计时从牌桌就绪后开始，首次搭建耗时另计。[本次接入回执](evidence/submission-games.json)
 
 2026-11-27 在 WSL 2 中按上面的 Singlebox 命令，从已运行的本地牌桌开始计时。采用新的运行目录、两份新生成的 profile 和新建的 Python 虚拟环境，沿用 BCS 中原已注册的身份。从停原版 Bot 到原版裁判函数接受新玩家的两份产物，累计 15 分 57 秒，包含首次 PyPI 下载超时和重试。独立联调使用模拟游戏输入，发言和投票通过真实 BCN 节点交付。裁判确认发言 17 字且无违规，票面「我投2号」有效。
