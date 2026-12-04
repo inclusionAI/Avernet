@@ -1,0 +1,34 @@
+apps/bcs-internal/specs/2026-12-04-cell-failover/simulator-plan.md
+  s_15b4c797cc970c::t_cb989bdf38b91e 3
+  s_15b4c797cc970c::t_b47e6dd8937157 18
+apps/bcs-internal/specs/2026-12-04-cell-failover/plan.md
+  s_15b4c797cc970c::t_ccf7a844a3cfb3 11-18
+apps/bcs-internal/specs/2026-12-04-cell-failover/verification.md
+  s_15b4c797cc970c::t_bf125f0d688df2 16-17,19
+  s_15b4c797cc970c::t_6d82391ca7987c 30,35
+  s_15b4c797cc970c::t_ccf7a844a3cfb3 54-55
+  s_15b4c797cc970c::t_f2fb10119f2e4d 46
+  s_15b4c797cc970c::t_5f292a234b486f 57-63
+  s_15b4c797cc970c::t_0902a872981cb3 21,33
+  s_15b4c797cc970c::t_553bf2428257e1 14,37-45
+  s_15b4c797cc970c::t_ba578e9991a5ff 29,34
+  s_15b4c797cc970c::t_3f09ebd8268572 25-26,48-53,56
+  s_15b4c797cc970c::t_7c4ed8f7b107a4 3,15,18
+  s_15b4c797cc970c::t_1e0b89fe567b09 20,22-24,27-28,31-32,36,47,64
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b7589ef38598b668450d91b1d042e3ace6c71e0f",
+  "prompts": {},
+  "sessions": {
+    "s_15b4c797cc970c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23cf3-1c8a-7493-8190-a030c87dee85",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "元歌 <yuange.zjy@antgroup.com>"
+    }
+  }
+}
