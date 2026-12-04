@@ -35,11 +35,12 @@ async function responseBody(response: Response): Promise<Record<string, unknown>
 /** One callback attempt. The caller owns retries; callback failure never resends the Bot message. */
 export class HttpRecoveryResultReporter implements RecoveryResultReporter {
   private readonly url: URL;
-  constructor(private readonly options: { baseUrl: string; timeoutMs?: number }) {
+  constructor(private readonly options: { baseUrl: string; timeoutMs?: number; allowRemoteHttp?: boolean }) {
     this.url = new URL(options.baseUrl);
     if (!["https:", "http:"].includes(this.url.protocol) || this.url.username || this.url.password
       || this.url.pathname !== "/" || this.url.search || this.url.hash
-      || (this.url.protocol === "http:" && !["127.0.0.1", "localhost", "[::1]"].includes(this.url.hostname))) {
+      || (this.url.protocol === "http:" && !options.allowRemoteHttp
+        && !["127.0.0.1", "localhost", "[::1]"].includes(this.url.hostname))) {
       throw new Error("Session recovery callback requires a trusted HTTPS or loopback origin");
     }
     if (options.timeoutMs !== undefined && (!Number.isSafeInteger(options.timeoutMs) || options.timeoutMs < 1 || options.timeoutMs > 60000)) throw new Error("Invalid callback timeout");

@@ -4817,13 +4817,15 @@ def _prepare_source_plan(args, workspace: Path) -> None:
     import urllib.request
     base = str(args.clawweb_url or "").rstrip("/")
     # Use only the dispatcher-provided ClawWeb endpoint, never a source URL
-    # from model output. Deployed ClawWeb uses HTTPS; local HTTP stays loopback.
+    # from model output. The simulator pins its HTTP origin at deployment.
     parsed = urllib.parse.urlsplit(base)
+    allow_http = (parsed.hostname in {"127.0.0.1", "localhost"}
+                  or base == os.environ.get("CLAWEVOLVE_SIMULATOR_CLAWWEB_ORIGIN"))
     if (not parsed.hostname or parsed.username is not None or parsed.password is not None
         or parsed.query or parsed.fragment
         or not (parsed.scheme == "https" or (
-            parsed.scheme == "http" and parsed.hostname in {"127.0.0.1", "localhost"}))):
-        raise ValueError("ClawWeb URL must use HTTPS or loopback HTTP")
+            parsed.scheme == "http" and allow_http))):
+        raise ValueError("ClawWeb URL must use HTTPS or a permitted HTTP origin")
     task_id, step_id = str(args.task_id), str(args.step_id)
     for value in (task_id, step_id):
         if not re.fullmatch(r"[A-Za-z0-9_.-]+", value) or ".." in value:
@@ -8557,6 +8559,12 @@ source={input_spec_source}
 写完 review_decision.json 后，在回复末尾输出：SPEC_COMPLETE"""
 
 
+def _agent_status_log(result):
+    elapsed = result.get("elapsed")
+    duration = f"{elapsed:.0f}s" if isinstance(elapsed, (float, int)) else "unknown"
+    return f"agent status={result['status']}, exit={result.get('exitCode')}, elapsed={duration}"
+
+
 def action_auto_tune(args):
     killed = _cleanup_orphan_openclaw_agents()
     if killed:
@@ -8596,7 +8604,7 @@ def action_auto_tune(args):
         result, tune_dir / "agent_session"
     )
 
-    _log(args, "ensure-tune", f"agent status={result['status']}, exit={result.get('exitCode')}, elapsed={result.get('elapsed'):.0f}s")
+    _log(args, "ensure-tune", _agent_status_log(result))
     _log_block(args, "ensure-tune", "AGENT STDOUT", result.get("stdout", ""))
     if result.get("stderr"):
         _log_block(args, "ensure-tune", "AGENT STDERR", result.get("stderr", ""))
@@ -8676,7 +8684,7 @@ def action_auto_review(args):
         result, spec_dir / "agent_session"
     )
 
-    _log(args, "ensure-review", f"agent status={result['status']}, exit={result.get('exitCode')}, elapsed={result.get('elapsed'):.0f}s")
+    _log(args, "ensure-review", _agent_status_log(result))
     _log_block(args, "ensure-review", "AGENT STDOUT", result.get("stdout", ""))
     if result.get("stderr"):
         _log_block(args, "ensure-review", "AGENT STDERR", result.get("stderr", ""))

@@ -2673,7 +2673,8 @@ export function createEvolveRouter(repo: EvolveRepository | null, deps: EvolveRo
         res.status(409).json({ code: "IMPROVEMENT_STATE_CONFLICT", error: message }); return;
       }
     }
-    const taskId = evolveTaskId();
+    const rsiTaskId: string | undefined = res.locals.rsiTaskId;
+    const taskId = rsiTaskId ?? evolveTaskId();
     const stepId = id("STEP");
     const clawwebUrl = getClawWebPublicBaseUrl();
     const enabledNodeKeys = (["diagnose", "hardening", "plan", "optimize"] as const)
@@ -2762,12 +2763,25 @@ export function createEvolveRouter(repo: EvolveRepository | null, deps: EvolveRo
       ...(hasEnabledStageExtensions(stageExtensions) ? { stageExtensions } : {}),
       ...(targetSkill ? { targetSkill } : {}),
     };
-    await repo.createTask({
-      taskId, taskType, userId: String(userId), botId: String(botId),
-      taskName: String(taskName).trim(), remark: String(remark ?? "").trim() || null,
-      configJson: JSON.stringify(teamclawTaskConfig(req, config)), createdBy: improvementActorUserId ?? String(req.header("X-User-Id") || userId),
-      auditActorId: improvementActorUserId ?? resolveRequestUserId(req) ?? String(userId),
-    });
+    try {
+      await repo.createTask({
+        taskId, taskType, userId: String(userId), botId: String(botId),
+        taskName: String(taskName).trim(), remark: String(remark ?? "").trim() || null,
+        configJson: JSON.stringify(teamclawTaskConfig(req, config)), createdBy: improvementActorUserId ?? String(req.header("X-User-Id") || userId),
+        auditActorId: improvementActorUserId ?? resolveRequestUserId(req) ?? String(userId),
+      });
+    } catch (error) {
+      // The task primary key serializes concurrent requests; only the creator dispatches.
+      const existing = rsiTaskId ? await repo.findTask(rsiTaskId) : null;
+      if (!existing) throw error;
+      const previous = JSON.parse(existing.config_json);
+      if (existing.task_name !== taskName || existing.bot_id !== botId || existing.user_id !== userId
+          || existing.task_type !== taskType || previous.goal !== config.goal || previous.maxRounds !== rounds) {
+        res.status(409).json({ error: "Conflicting RSI task inputs" }); return;
+      }
+      res.json(publicTask(existing as unknown as Record<string, unknown>, await repo.listSteps(taskId)));
+      return;
+    }
     if (improvementId !== null && improvementRequestId && improvementActorUserId && improvementRepo) {
       try {
         await improvementRepo.linkEvolveTask({
@@ -3659,7 +3673,7 @@ export function createEvolveRouter(repo: EvolveRepository | null, deps: EvolveRo
       publicTask(row as unknown as Record<string, unknown>, await repo.listSteps(row.task_id)),
       row,
       taskSourceService,
-    ))), page, pageSize, total: result.total, totalPages: Math.max(1, Math.ceil(result.total / pageSize)), scope: teamclawScope(req) ? "space" : scope, canViewAll: !teamclawScope(req) && req.isClawEvolveAdmin === true });
+    ))), ...(res.locals.rsiTaskLookup ? { rsiIdempotentCreate: true } : {}), page, pageSize, total: result.total, totalPages: Math.max(1, Math.ceil(result.total / pageSize)), scope: teamclawScope(req) ? "space" : scope, canViewAll: !teamclawScope(req) && req.isClawEvolveAdmin === true });
   }));
 
   router.use("/tasks/:taskId", asyncHandler(async (req, res, next) => {

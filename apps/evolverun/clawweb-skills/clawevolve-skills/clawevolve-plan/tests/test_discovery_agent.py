@@ -329,6 +329,45 @@ class DiscoveryAgentTransportTests(unittest.TestCase):
         self.assertEqual(result.diagnostics["agentExecution"], "gateway-success")
         sleep.assert_called_once_with(0.5)
 
+    def test_explicit_gateway_skips_local_and_checks_visibility(self):
+        agent_id = "clawevolve-plan-EV-2"
+        gateway_list_calls = 0
+
+        def fake_run(cmd, **_kwargs):
+            nonlocal gateway_list_calls
+            if cmd[1:3] == ["config", "validate"]:
+                return command_result(0)
+            if cmd[1:4] == ["agents", "list", "--json"]:
+                return command_result(0, stdout=registry_json(agent_id))
+            if cmd[1:3] == ["agent", "--local"]:
+                raise AssertionError("explicit Gateway must not start a local agent")
+            if cmd[1:4] == ["gateway", "call", "agents.list"]:
+                gateway_list_calls += 1
+                visible = gateway_list_calls >= 2
+                return command_result(
+                    0,
+                    stdout=registry_json(*([agent_id] if visible else [])),
+                )
+            if cmd[1] == "agent" and "--local" not in cmd:
+                return command_result(0, stdout=json.dumps({"response": "gateway done"}))
+            raise AssertionError(cmd)
+
+        with tempfile.TemporaryDirectory(prefix="plan-agent-gateway-") as td, patch(
+            "clawevolve_plan.discovery.agent._openclaw_env", return_value={"CLAWEVOLVE_PLAN_AGENT_TRANSPORT": "gateway"}
+        ), patch(
+            "clawevolve_plan.discovery.agent._run_command", side_effect=fake_run
+        ), patch(
+            "clawevolve_plan.discovery.agent.time.sleep"
+        ) as sleep:
+            result = self._run(Path(td), agent_id=agent_id)
+
+        self.assertEqual(result.status, "success")
+        self.assertEqual(result.transport, "gateway")
+        self.assertEqual(result.response_text, "gateway done")
+        self.assertTrue(result.diagnostics["gatewayAgentVisible"])
+        self.assertEqual(result.diagnostics["agentExecution"], "gateway-success")
+        sleep.assert_called_once_with(0.5)
+
     def test_gateway_not_synced_returns_precise_failure(self):
         agent_id = "clawevolve-plan-EV-3"
 

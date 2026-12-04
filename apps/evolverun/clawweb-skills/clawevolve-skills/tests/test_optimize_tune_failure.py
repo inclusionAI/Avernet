@@ -250,3 +250,12 @@ def test_failure_to_record_rejection_cannot_fall_through_to_bench(run_case, monk
     for operation in c.candidates.values():
         operation.assert_not_called()
     assert c.requests == []
+
+
+@pytest.mark.parametrize(("timing", "expected"), [
+    ({}, "unknown"), ({"elapsed": None}, "unknown"), ({"elapsed": 12.3}, "12s"),
+])
+def test_agent_status_log_accepts_optional_elapsed(timing, expected):
+    assert MOD._agent_status_log({"status": "succeeded", **timing}) == (
+        f"agent status=succeeded, exit=None, elapsed={expected}"
+    )

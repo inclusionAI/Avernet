@@ -50,6 +50,8 @@ def create_app(settings: Settings, *, platform_factory=load_platform) -> FastAPI
             app.include_router(build_job_router(lambda: runtime.channel, prefix=PREFIX))
             app.include_router(registration_router(platform.strategy_publisher, settings.registration_token))
             app.openapi_schema = None
+            if settings.consumer and hasattr(platform.native_tasks, "start_monitor"):
+                platform.native_tasks.start_monitor(runtime.store)
             await runtime.runner.startup()
             yield
         finally:

@@ -27,7 +27,7 @@ export const SESSION_RECOVERY_MAINTENANCE_INTERVAL_MS = 120_000;
 
 export function createSessionRecoveryRuntime(options: {
   db: IDatabase; repo: EvolveRepository; runtime: BotRuntime; targets: BotTargetResolver; ais: AisExecutor;
-  publicBaseUrl: string; snapshotId: number; artifactStore: RecoveryArtifactStore;
+  allowRemoteHttp?: boolean; publicBaseUrl: string; snapshotId: number; artifactStore: RecoveryArtifactStore;
   notificationSender?: RecoveryNotificationSender | null; logs?: AgentLogTool; runtimeTool?: AgentRuntimeTool;
   resolveSessionUrl?: ConstructorParameters<typeof SessionRecoveryNotifier>[5];
   trajectory?: BotSessionTrajectoryReader; nasRoots: string[];
@@ -51,7 +51,9 @@ export function createSessionRecoveryRuntime(options: {
   const botConfigurations = new BotDiagnosisRecoveryConfigRepository(options.db);
   const actionNotifier = new SessionRecoveryGroupNotifier({ controlPlaneEnvironment, tasks: store,
     config: notificationConfig, botConfigurations, sender: new DingTalkWebhookSender(), publicBaseUrl: options.publicBaseUrl });
-  const reporter = new HttpRecoveryResultReporter({ baseUrl: options.publicBaseUrl });
+  const reporter = new HttpRecoveryResultReporter({
+    baseUrl: options.publicBaseUrl, allowRemoteHttp: options.allowRemoteHttp,
+  });
   let tasks: SessionRecoveryTaskService;
   const notifier = new SessionRecoveryNotifier(options.notificationSender, options.publicBaseUrl, notificationConfig, controlPlaneEnvironment, botConfigurations, options.resolveSessionUrl);
   const agent = new SessionRecoveryAgentService({ controlPlaneEnvironment, tasks: store, repo: options.repo,

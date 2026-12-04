@@ -135,9 +135,10 @@ def _normalized_sha256(value: Any) -> str:
 def _base_url(value: str) -> str:
     raw = value.strip().rstrip("/")
     parsed = urllib.parse.urlsplit(raw)
-    local = parsed.hostname in {"127.0.0.1", "localhost"}
+    allow_http = (parsed.hostname in {"127.0.0.1", "localhost"}
+                  or raw == os.environ.get("CLAWEVOLVE_SIMULATOR_CLAWWEB_ORIGIN"))
     if (
-        parsed.scheme not in ({"http", "https"} if local else {"https"})
+        parsed.scheme not in ({"http", "https"} if allow_http else {"https"})
         or not parsed.hostname
         or parsed.username
         or parsed.password

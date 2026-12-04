@@ -35,6 +35,12 @@ it("rejects arbitrary callback paths and insecure origins", () => {
   }
 });
 
+it("accepts a remote HTTP origin when the host opts in", () => {
+  const baseUrl = "http://clawweb-simulator.example.test:12010";
+  expect(() => new HttpRecoveryResultReporter({ baseUrl, allowRemoteHttp: true })).not.toThrow();
+  expect(() => new HttpRecoveryResultReporter({ baseUrl: baseUrl + "/other", allowRemoteHttp: true })).toThrow();
+});
+
 it("preserves the safe monitoring code and HTTP status without logging provider content", async () => {
   vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({ error: { code: "MONITORING_RESULT_TARGET_NOT_FOUND", message: "PRIVATE_BODY" } }), { status: 404 })));
   const reporter = new HttpRecoveryResultReporter({ baseUrl: "https://monitor.example.test" });
