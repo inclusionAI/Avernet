@@ -1,0 +1,22 @@
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/tests/dev_process/explicit_inbox.rs
+  s_42344b27289e10::t_4be057b87da006 34,37-41,62,93,99,172,179,181,183-184,197-198
+  s_42344b27289e10::t_95fccf1fe5b885 186-191,204-207
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/README.md
+  s_42344b27289e10::t_4be057b87da006 237-239
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "9a692f740d01bf1be563f333b7eee5271027018c",
+  "prompts": {},
+  "sessions": {
+    "s_42344b27289e10": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23b23-06f7-7121-a122-f37ae8f06285",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "元歌 <yuange.zjy@antgroup.com>"
+    }
+  }
+}
