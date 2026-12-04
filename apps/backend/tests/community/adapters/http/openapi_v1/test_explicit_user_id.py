@@ -721,8 +721,9 @@ _LOGS_PREFIX = f"{PUBLIC_API_PREFIX}/bots/logs"
 # no-Bot aggregate: none 200 -> 201. Config-manifest export addresses its Bot in
 # the path, like every manifest route: path 238 -> 239. The failed-publication
 # reset-to-draft operation lands after it and takes the addressed Bot too:
-# path 239 -> 240.
-_BOT_ID_PLACEMENT = {"path": 240, "query": 2, "none": 201}
+# path 239 -> 240. The read-only batched publish progress route addresses its
+# Bot in the path too: path 240 -> 241.
+_BOT_ID_PLACEMENT = {"path": 241, "query": 2, "none": 201}
 
 
 def _schema() -> dict:
