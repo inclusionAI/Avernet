@@ -265,6 +265,9 @@ AUTHORIZATION: dict[tuple[str, str], Authorization] = {
         "resource address validation is not actor authorization"
     ),
     ("GET", "/openapi/v1/bots/{bot_id}/lifecycle"): Check(PermissionLevel.MEMBER),
+    ("GET", "/openapi/v1/bots/{bot_id}/lifecycle/{publication_id}/progress"): Check(
+        PermissionLevel.MEMBER
+    ),
     ("POST", "/openapi/v1/bots/{bot_id}/lifecycle/advance"): Check(
         PermissionLevel.MEMBER, EDIT_LOCK, explicit=True
     ),

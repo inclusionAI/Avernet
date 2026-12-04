@@ -333,6 +333,8 @@ _OWNER_ADDRESSED_ELSEWHERE = {
     # ``owner_id`` seam -- so they stop carrying ``owner_id`` and drop out of
     # this pin (they still carry no ``stage``, since the switch is per-bot, not
     # a runtime). See ``test_explicit_user_id._NO_USER_DIMENSION``.
+    # The read-only batched publish progress route addresses its Bot by owner.
+    ("get", "/openapi/v1/bots/{bot_id}/lifecycle/{publication_id}/progress"),
 }
 
 

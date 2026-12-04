@@ -624,6 +624,10 @@ ADMISSION: dict[tuple[str, str], AdmissionMode] = {
         "/openapi/v1/bots/{bot_id}/lifecycle",
     ): AdmissionMode.GRANT_CHECKED_ADDRESSED_BOT,
     (
+        "GET",
+        "/openapi/v1/bots/{bot_id}/lifecycle/{publication_id}/progress",
+    ): AdmissionMode.GRANT_CHECKED_ADDRESSED_BOT,
+    (
         "DELETE",
         "/openapi/v1/bots/{bot_id}/lifecycle",
     ): AdmissionMode.GRANT_CHECKED_ADDRESSED_BOT,
