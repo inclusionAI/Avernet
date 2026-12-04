@@ -19,7 +19,6 @@ interface Props {
   children: ReactNode;
   onPublicationChanged?: () => Promise<void>;
   onPublicationGateBlocked?: (bot: BotDomain) => void;
-  onPublicationDetail?: (bot: BotDomain) => void;
 }
 
 /** 状态下拉直接提供当前版本可执行的操作，确认后调用原生命周期接口。 */
@@ -28,7 +27,6 @@ export function BotStatusPublicationMenu({
   children,
   onPublicationChanged,
   onPublicationGateBlocked,
-  onPublicationDetail,
 }: Props) {
   const [open, setOpen] = useState(false);
   const [selection, setSelection] = useState<{ item: ServicePublication; action: PublicationMenuAction }>();
@@ -51,9 +49,8 @@ export function BotStatusPublicationMenu({
     (item) =>
       item.availableActions.some(isPublicationMenuAction) ||
       item.approval?.approvalUrl ||
-      // 失败版本即使后端未下发任何菜单动作，也要露出退回草稿/详情入口。
-      (item.internalStatus === 'failed' && item.version >= 1) ||
-      Boolean(onPublicationDetail),
+      // 失败版本即使后端未下发任何菜单动作，也要露出退回草稿入口与失败原因。
+      (item.internalStatus === 'failed' && item.version >= 1),
   );
   return (
     <div className="inline-flex" onClick={(event) => event.stopPropagation()}>
@@ -155,20 +152,6 @@ export function BotStatusPublicationMenu({
                     }}
                   >
                     退回草稿
-                  </Button>
-                ) : null}
-                {onPublicationDetail ? (
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    className="w-full justify-start"
-                    onClick={() => {
-                      cancelClose();
-                      setOpen(false);
-                      onPublicationDetail(bot);
-                    }}
-                  >
-                    查看发布详情
                   </Button>
                 ) : null}
                 {item.approval?.approvalUrl ? (

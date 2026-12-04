@@ -10,7 +10,6 @@ import CopyBotModal from '@/components/BotWorkshop/CopyBotModal';
 import CreateBotModal from '@/components/BotWorkshop/CreateBotModal';
 import { ExternalBotPanel } from '@/components/BotWorkshop/ExternalBotPanel';
 import { ServiceBotEvalGateBlockedModal } from '@/components/BotWorkshop/ServiceBotEvaluation/ServiceBotEvalGateBlockedModal';
-import { ServicePublicationDrawer } from '@/components/BotWorkshop/ServicePublicationDrawer';
 import { BotGeneralConfigDialog } from '@/components/CollaborationPrivacy/BotGeneralConfigDialog';
 import { PageHeader } from '@/components/Common/PageHeader';
 import { Button } from '@/components/ui/Button';
@@ -47,7 +46,6 @@ const BotWorkshopPage: React.FC = () => {
   const [generalConfigBot, setGeneralConfigBot] = useState<BotDomain>();
   const [basicInfoBot, setBasicInfoBot] = useState<BotDomain>();
   const [containerBot, setContainerBot] = useState<BotDomain>();
-  const [publicationDetailBot, setPublicationDetailBot] = useState<BotDomain>();
   const [activeTab, setActiveTab] = useState<BotManagementTab>('tc');
   const showBotLogs = getCapabilities().getLoginStrategy().value === 'ace-gateway';
   const effectiveTab = workshop.currentSpaceKind === 'personal' ? activeTab : 'tc';
@@ -184,7 +182,6 @@ const BotWorkshopPage: React.FC = () => {
                       onGeneralConfig={setGeneralConfigBot}
                       onPublicationChanged={() => workshop.retry({ silent: true })}
                       onPublicationGateBlocked={setEvalGateModalBot}
-                      onPublicationDetail={setPublicationDetailBot}
                       onOpenEvaluation={openEvaluation}
                       onOpenEvalHistory={openEvaluationHistory}
                       onAction={workshop.runAction}
@@ -265,14 +262,6 @@ const BotWorkshopPage: React.FC = () => {
           <BotGeneralConfigDialog bot={generalConfigBot} onClose={() => setGeneralConfigBot(undefined)} />
         ) : null}
         <BotBasicInfoDrawer bot={basicInfoBot} onClose={() => setBasicInfoBot(undefined)} />
-        {/* 服务发布详情/失败详情承载面：状态菜单「查看发布详情」进入，退回草稿等操作后刷新库存。 */}
-        <ServicePublicationDrawer
-          bot={publicationDetailBot}
-          onClose={() => setPublicationDetailBot(undefined)}
-          onChanged={async () => {
-            await workshop.retry({ silent: true });
-          }}
-        />
         <ContainerInstancesModal
           bot={containerBot}
           userId={workshop.containerUserId}
