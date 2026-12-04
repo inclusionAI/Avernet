@@ -34,7 +34,7 @@ async function fixture({ security = true, origins = [ORIGIN], readOnly = false, 
     return null;
   };
   const directService = {
-    preview: vi.fn(async () => ({ items: [], snapshot: {}, hasMore: false, expiresAt: 42 })),
+    preview: vi.fn(async () => ({ items: [], snapshot: {}, hasMore: false, continuation: null as string | null, expiresAt: 42 })),
     send: vi.fn(),
   };
   app.use('/api/workflows', direct
@@ -168,6 +168,12 @@ it('direct routes require an administrator and explicit, scoped JSON confirmatio
     .toEqual({ allowed: true, directSend: true, singleRoundOnly: true, deliveryMode: 'openclaw-message' });
   expect((await f.post('preview', HEADERS, { mode: 'retry' })).status).toBe(200);
   expect(f.directService.send).not.toHaveBeenCalled();
+  const nextPage = { continuation: 'fixture-cursor' };
+  expect((await f.post('preview', { ...HEADERS, Authorization: 'Bearer viewer-fixture' }, nextPage)).status).toBe(403);
+  expect((await f.post('preview', { ...HEADERS, Origin: '' }, nextPage)).status).toBe(403);
+  expect(f.directService.preview).toHaveBeenCalledTimes(1);
+  expect((await f.post('preview', HEADERS, nextPage)).status).toBe(200);
+  expect(f.directService.preview).toHaveBeenLastCalledWith('test-flow', 'admin-verified', nextPage);
   const confirmation = { flowId: 'run-1', snapshot: 'fixture-ticket' };
   expect((await f.post('send', { ...HEADERS, Authorization: 'Bearer viewer-fixture' }, confirmation)).status).toBe(403);
   expect((await f.post('send', { ...HEADERS, Origin: '' }, confirmation)).status).toBe(403);

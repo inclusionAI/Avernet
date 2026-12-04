@@ -10,6 +10,14 @@ type Ticket = {
   nodeId: string | null; fingerprint: string; expiresAt: number;
 };
 
+type Page = {
+  workflowId: string; actorId: string; mode: RecoveryMode;
+  from: number; to: number; beforeId?: string;
+  paged: boolean;
+};
+// Sixteen sequential requests fit within the ten-minute ticket TTL at the browser timeout.
+export const DIRECT_RECOVERY_PAGE_SIZE = 16;
+
 const itemFor = (target: RecoveryTarget): RecoveryItem => ({ flowId: target.flowId, completedAt: target.completedAt,
   nodeId: null, status: 'ready', detail: null, round: 0, newFlowId: null });
 const invalidTicket = () => new RecoveryBatchError(400, 'INVALID_RECOVERY_CONFIRMATION', '请从当前工作流重新预览后确认。');
@@ -25,37 +33,58 @@ function skipReason(error: unknown): string {
   return '运行或节点不再符合执行条件，未发送。';
 }
 
-/** Each confirmation performs one synchronous delivery. No queue, claims, writes or background processing. */
+/** Each send request performs one synchronous delivery. No queue, claims, writes or background processing. */
 export function createDirectRunRecoveryService({ source, actions, signingKey, now = Date.now }: {
-  source: Pick<RunRecoveryBatchSource, 'candidates' | 'failed' | 'failedNodes' | 'sourceFingerprint'>;
+  source: Pick<RunRecoveryBatchSource, 'candidates' | 'rangeCandidates' | 'failed' | 'failedNodes' | 'sourceFingerprint'>;
   actions: RunRecoveryActions;
   signingKey: KeyObject;
   now?: () => number;
 }) {
   if (actions.deliveryMode !== 'openclaw-message') throw new Error('Direct recovery requires OpenClaw message delivery');
 
-  function mac(payload: string) {
-    // Separate this browser contract from the server's run-registration evidence.
-    return createHmac('sha256', signingKey).update('clawweb:direct-recovery-preview:v1\0').update(payload).digest();
+  function mac(purpose: 'preview' | 'cursor', payload: string) {
+    // Separate delivery and pagination tokens from each other and from run-registration evidence.
+    return createHmac('sha256', signingKey).update(`clawweb:direct-recovery-${purpose}:v1\0`).update(payload).digest();
   }
 
-  function seal(ticket: Ticket) {
-    const payload = Buffer.from(JSON.stringify(ticket)).toString('base64url');
-    return `${payload}.${mac(payload).toString('base64url')}`;
+  function seal(purpose: 'preview' | 'cursor', value: Ticket | (Page & { expiresAt: number })) {
+    const payload = Buffer.from(JSON.stringify(value)).toString('base64url');
+    return `${payload}.${mac(purpose, payload).toString('base64url')}`;
   }
 
-  function open(workflowId: string, actorId: string, flowId: string, snapshot: string): Ticket {
-    if (snapshot.length > 4096) throw invalidTicket();
-    const match = /^([A-Za-z0-9_-]+)\.([A-Za-z0-9_-]{43})$/.exec(snapshot);
+  function open(purpose: 'preview' | 'cursor', token: string): unknown {
+    if (token.length > 4096) throw invalidTicket();
+    const match = /^([A-Za-z0-9_-]+)\.([A-Za-z0-9_-]{43})$/.exec(token);
     if (!match) throw invalidTicket();
     const [, payload, signature] = match;
     const supplied = Buffer.from(signature, 'base64url');
-    if (!timingSafeEqual(mac(payload), supplied) || supplied.toString('base64url') !== signature) throw invalidTicket();
+    if (!timingSafeEqual(mac(purpose, payload), supplied) || supplied.toString('base64url') !== signature) throw invalidTicket();
     // Only parse data that was issued by seal() for this version and host key.
-    const ticket = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as Ticket;
-    if (ticket.workflowId !== workflowId || ticket.actorId !== actorId || ticket.target.flowId !== flowId) throw invalidTicket();
-    if (now() >= ticket.expiresAt) throw expiredTicket();
-    return ticket;
+    return JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
+  }
+
+  function pageFor(workflowId: string, actorId: string, input: unknown): Page {
+    if (input && typeof input === 'object' && Object.hasOwn(input, 'continuation')) {
+      const { continuation } = input as { continuation: unknown };
+      if (Object.keys(input).length !== 1 || typeof continuation !== 'string') throw invalidTicket();
+      const page = open('cursor', continuation) as Page & { expiresAt: number };
+      if (page.workflowId !== workflowId || page.actorId !== actorId) throw invalidTicket();
+      if (now() >= page.expiresAt) throw expiredTicket();
+      return page;
+    }
+    // Old assets omit paging and still receive the original fixed-preview protocol.
+    let scopeInput = input;
+    let paged = false;
+    if (input && typeof input === 'object' && !Array.isArray(input) && Object.hasOwn(input, 'paging')) {
+      const { paging, ...scope } = input as Record<string, unknown>;
+      if (paging !== true) throw invalidTicket();
+      paged = true;
+      scopeInput = scope;
+    }
+    const scope = parseRecoveryScope(scopeInput);
+    if (scope.maxRounds !== 1 || scope.executionScope) throw new RecoveryBatchError(400, 'RECOVERY_MANUAL_ONLY', '每项仅发送一次，不安排自动重试。');
+    return { workflowId, actorId, paged, mode: scope.mode, from: Math.ceil(Date.parse(scope.from) / 1000),
+      to: Math.min(Math.floor(Date.parse(scope.to) / 1000), Math.floor(now() / 1000) - 1) };
   }
 
   async function assertCurrent(workflowId: string, target: RecoveryTarget) {
@@ -83,12 +112,12 @@ export function createDirectRunRecoveryService({ source, actions, signingKey, no
 
   return {
     async preview(workflowId: string, actorId: string, input: unknown) {
-      const scope = parseRecoveryScope(input);
-      if (scope.maxRounds !== 1 || scope.executionScope) throw new RecoveryBatchError(400, 'RECOVERY_MANUAL_ONLY', '每次只确认发送预览中的一批运行。');
-      const from = Math.ceil(Date.parse(scope.from) / 1000);
-      const to = Math.min(Math.floor(Date.parse(scope.to) / 1000), Math.floor(now() / 1000) - 1);
-      const targets = from <= to ? await source.candidates(workflowId, from, to, MAX_RECOVERY_ITEMS + 1) : [];
-      if (targets.length > MAX_RECOVERY_ITEMS) {
+      const page = pageFor(workflowId, actorId, input);
+      const { from, to, mode, beforeId, paged } = page;
+      const rows = paged && from <= to ? await source.rangeCandidates(workflowId, from, to, DIRECT_RECOVERY_PAGE_SIZE + 1, beforeId) : [];
+      const selected = rows.slice(0, DIRECT_RECOVERY_PAGE_SIZE);
+      const targets = paged ? selected.map(row => row.target) : from <= to ? await source.candidates(workflowId, from, to, MAX_RECOVERY_ITEMS + 1) : [];
+      if (!paged && targets.length > MAX_RECOVERY_ITEMS) {
         return { items: targets.slice(0, MAX_RECOVERY_ITEMS).map(target => ({ ...itemFor(target), status: 'skipped' as const,
           detail: '超出单次发送上限，缩小范围后重新预览。' })), snapshot: null, hasMore: true, expiresAt: now() + PREVIEW_TTL_MS };
       }
@@ -102,8 +131,8 @@ export function createDirectRunRecoveryService({ source, actions, signingKey, no
             await assertCurrent(workflowId, target);
             const fingerprint = await source.sourceFingerprint(workflowId, target.flowId);
             if (!fingerprint) throw new RunRecoveryError('invalid_source');
-            const nodeId = scope.mode === 'retry' ? await retryNode(workflowId, target.flowId) : null;
-            const ticket = { workflowId, actorId, target, nodeId, mode: scope.mode, fingerprint };
+            const nodeId = mode === 'retry' ? await retryNode(workflowId, target.flowId) : null;
+            const ticket = { workflowId, actorId, target, nodeId, mode, fingerprint };
             await prepare(workflowId, ticket);
             ready.push(ticket);
             return { ...item, nodeId };
@@ -113,11 +142,17 @@ export function createDirectRunRecoveryService({ source, actions, signingKey, no
         })));
       }
       const expiresAt = now() + PREVIEW_TTL_MS;
-      return { items, snapshot: Object.fromEntries(ready.map(ticket => [ticket.target.flowId, seal({ ...ticket, expiresAt })])), hasMore: false, expiresAt };
+      const tail = selected.at(-1);
+      const continuation = tail && rows.length > selected.length
+        ? seal('cursor', { ...page, beforeId: tail.id, expiresAt }) : null;
+      const snapshot = Object.fromEntries(ready.map(ticket => [ticket.target.flowId, seal('preview', { ...ticket, expiresAt })]));
+      return { items, snapshot, hasMore: continuation !== null, ...(paged && { continuation }), expiresAt };
     },
 
     async send(workflowId: string, actorId: string, flowId: string, snapshot: string): Promise<RecoveryItem> {
-      const ticket = open(workflowId, actorId, flowId, snapshot);
+      const ticket = open('preview', snapshot) as Ticket;
+      if (ticket.workflowId !== workflowId || ticket.actorId !== actorId || ticket.target.flowId !== flowId) throw invalidTicket();
+      if (now() >= ticket.expiresAt) throw expiredTicket();
       const { target, nodeId, fingerprint, mode } = ticket;
       const item = { ...itemFor(target), nodeId, round: 1 };
       async function verify() {

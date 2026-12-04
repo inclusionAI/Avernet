@@ -88,30 +88,50 @@ and uncertain delivery remain distinct, and neither is automatically resent.
 
 OpenClaw hosts can mount `createDirectRunRecoveryRouter` instead of the durable
 batch router. It advertises `directSend: true` together with `singleRoundOnly`
-and `deliveryMode`. A verified administrator previews the failed runs, checks
-the exact list, then explicitly confirms one round. The browser sends one POST
-per eligible run, sequentially. No batch table, migration, queue, worker, or
-stored receipt is used. The server reads the existing workflow records and
-revalidates the source, failed generation and, for retry, the failed node and
-original OpenClaw session immediately before sending through the existing adapter.
+and `deliveryMode`. A verified administrator previews a sample of the actual
+failed runs, then confirms the **entire selected failure-time range** once.
+The browser reads further pages and sends one POST per eligible run,
+sequentially. A page is not a retry round: each candidate is visited at most
+once in a confirmation, and uncertain or rejected sends are not repeated.
+No new table, migration, queue, worker, or stored receipt is used. Before
+sending, the server revalidates the source, failed generation, and, for retry,
+the selected failed node and the original OpenClaw session.
 
-- `POST /preview` takes the same scope body below with `maxRounds: 1` and no
-  `executionScope`. It returns `{items, snapshot, hasMore, expiresAt}`. `snapshot`
-  maps eligible run IDs to individually signed, ten-minute confirmation tickets
+- The first `POST /preview` takes the same scope body below with `maxRounds: 1`,
+  `paging: true`, and no `executionScope`. It evaluates up to 16 candidates, with fixed
+  failure-completion bounds capped at the last full second at preview time.
+  The response is `{items, snapshot, hasMore, continuation, expiresAt}`.
+  `snapshot` maps eligible run IDs to individually signed, ten-minute tickets
   scoped to the verified administrator, workflow, action and source fingerprint.
-  More than 200 matches require narrowing the range; the response contains a
-  sample but no tickets. Nothing is sent by previewing.
+  `hasMore` indicates more candidates, not whether any of them can be sent.
+  Even if all sample rows are skipped, the operator can confirm when more rows
+  exist. Preview never sends a command.
+- Subsequent `POST /preview` requests take only `{continuation}`. The signed,
+  expiring cursor binds the same administrator, workflow, mode and time bounds,
+  and resumes below the previous page's immutable run row ID. Newer rows do not
+  enter the remaining pages. Each page gets fresh tickets. The scan reads live
+  status, not a stored snapshot of the entire range. An expired or failed page
+  read stops the browser sequence instead of treating partial results as complete.
 - `POST /send` takes `{flowId, snapshot}` where `snapshot` is that run's ticket.
   The only successful delivery status is `sent`. This endpoint does not accept
   a browser-supplied command, Bot or session.
-- Progress exists only on the current page. Stop, close or navigation prevents
-  scheduling more requests; a request already in flight can finish. The UI
-  does not automatically retry unconfirmed sends. This mode does not guarantee
-  cross-tab, cross-request or post-reload deduplication; verify uncertain sends
-  before confirming another preview.
+- Progress stays in the dialog, with details for the current or last page and
+  counts across all scanned pages; earlier unknown results remain visible for
+  manual verification. The range total is not known during scanning.
+  Stop, close or navigation prevents scheduling more requests; a request already
+  in flight can finish. This mode does not guarantee cross-tab, cross-request or
+  post-reload deduplication; verify uncertain sends before confirming again.
 - The direct router does not mount persisted batch history, stop or activation
   routes. Stop old workers before switching a host to direct delivery; old
   persisted entries are left untouched. Other hosts may keep durable batches.
+
+For rolling releases, requests without `paging` retain the old fixed-preview
+shape and 200-item limit. New assets fall back to that read-only request only
+on a structured old-host scope rejection before confirmation. There is no
+fallback after confirmation: if a continuation hits an older instance, the
+browser stops, preserves known results and asks the operator to reconcile
+before any new confirmation. To guarantee uninterrupted range sends, complete
+the server rollout before using the paged UI.
 
 Both modes use `/api/workflows/:workflowId/run-recoveries` and require a verified
 administrator. The table below describes the persisted mode (plus shared
