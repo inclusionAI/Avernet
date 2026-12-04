@@ -1,0 +1,37 @@
+import { useProviderCatalogSearch } from '@/components/BotWorkshop/ProviderCatalogSearch';
+import {
+  getTemplateProviderId,
+  groupModelsByProvider,
+  type ProviderModelMetadata,
+} from '@/utils/templateModelProviders';
+import type { ReactNode } from 'react';
+
+/** Provider subgroups inside an existing runtime group. Leaves legacy menus unchanged. */
+export function ProviderModelGroups<T extends ProviderModelMetadata & { id: string }>({
+  models,
+  renderModel,
+}: {
+  models: T[];
+  renderModel: (model: T) => ReactNode;
+}) {
+  const { visible, search } = useProviderCatalogSearch(models);
+  const showLabels = models.some((model) => !!getTemplateProviderId(model));
+  return (
+    <>
+      {search}
+      {groupModelsByProvider(visible).map((group) => (
+        <div key={group.key}>
+          {showLabels && (
+            <div
+              title={group.label}
+              className="truncate px-3 py-1.5 text-xs font-medium text-muted-foreground bg-muted"
+            >
+              {group.label}
+            </div>
+          )}
+          {group.models.map(renderModel)}
+        </div>
+      ))}
+    </>
+  );
+}

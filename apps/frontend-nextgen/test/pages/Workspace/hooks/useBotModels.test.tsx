@@ -133,3 +133,12 @@ it('模型请求未完成切换 Bot 时，旧响应不覆盖新上下文', async
   await act(async () => finishOld({ ok: true, data: [{ modelId: 'old', name: 'Old', provider: '' }] }));
   expect(result.current.models[0]?.modelId).toBe('model-1');
 });
+
+it('shows both providers to a fresh session but never silently switches the provider of an existing session', async () => {
+  const items = ['a','b'].map(p=>({modelId:`codex/provider/${p}/same`,name:'Same',provider:'codex'}));
+  mockedListModels.mockResolvedValueOnce({ok:true,data:items});
+  const { result,rerender }=renderHook(({count})=> useBotModels(managedBot,{...session,botId:managedBot.botId,model:items[0].modelId,messageCount:count},'human_900003',jest.fn()), {initialProps:{count:0}});
+  await waitFor(()=>expect(result.current.models).toHaveLength(2));
+  rerender({count:1});
+  expect(result.current.models.map(m=>m.modelId)).toEqual([items[0].modelId]);
+});

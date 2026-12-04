@@ -1,14 +1,16 @@
 import { getCapabilities } from '@/capabilities';
 import { RoutineExecutionEnvironment } from '@/components/BotWorkshop/Editor/RoutineExecutionEnvironment';
+import { RoutineModelSelect } from '@/components/BotWorkshop/Editor/RoutineModelSelect';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { Modal, ModalContent, ModalFooter, ModalHeader, ModalTitle } from '@/components/ui/Modal';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/Select';
 import { Textarea } from '@/components/ui/Textarea';
-import type { BotEditorModel } from '@/domain/botEditor';
+import type { BotEditorModel, BotModelTarget } from '@/domain/botEditor';
 import {
   routineInstanceIds,
   routineInstanceMode,
+  selectedCreateInstances,
   stageNames,
   validateCreateTarget,
   type ManagedRoutine,
@@ -16,10 +18,11 @@ import {
   type RoutineForm,
   type RoutineStage,
 } from '@/services/botScheduledTasks/types';
+import { readTargetModels } from '@/services/botWorkshop/routineModelTargets';
 import { DEFAULT_ROUTINE_CRON } from '@/services/botWorkshop/routineSchedule';
-import { useEffect, useRef, useState } from 'react';
-import { RoutineScheduleFields } from './RoutineScheduleFields';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { RoutineInstanceFixedSelect, RoutineInstanceMultiSelect } from './RoutineInstanceMultiSelect';
+import { RoutineScheduleFields } from './RoutineScheduleFields';
 import { useRoutineModels } from './useRoutineModels';
 
 /** 弹窗内的小节标题：与详情页分组称呼一致，弱化为眉题而不是大块标题。 */
@@ -40,7 +43,7 @@ export function RoutineFormDialog({
   editable: boolean;
   onClose: () => void;
   onSave: (form: RoutineForm) => Promise<void>;
-  onLoadModels: () => Promise<BotEditorModel[]>;
+  onLoadModels: (target?: BotModelTarget) => Promise<BotEditorModel[]>;
 }) {
   const extension = getCapabilities().resolveRoutineExtension?.(context);
   const [form, setForm] = useState<RoutineForm>(() => {
@@ -57,7 +60,18 @@ export function RoutineFormDialog({
         };
     return extension?.initialize(initial, Boolean(original)) ?? initial;
   });
-  const { models, error: modelsError, loading: modelsLoading } = useRoutineModels(onLoadModels);
+  const stage = form.runtime_stage || undefined;
+  const { device_uuid, device_uuids } = form;
+  const fixedInstance = original?.device_uuid;
+  const devices = useMemo(
+    () =>
+      fixedInstance
+        ? [fixedInstance]
+        : selectedCreateInstances(context, { runtime_stage: stage, device_uuid, device_uuids }),
+    [context, stage, device_uuid, device_uuids, fixedInstance],
+  );
+  const loadModels = useCallback(() => readTargetModels(onLoadModels, stage, devices), [onLoadModels, stage, devices]);
+  const { models, error: modelsError, loading: modelsLoading } = useRoutineModels(loadModels);
   const [saving, setSaving] = useState(false);
   const savingRef = useRef(false);
   const [error, setError] = useState('');
@@ -226,6 +240,17 @@ export function RoutineFormDialog({
               models,
               loading: modelsLoading,
               error: modelsError,
+              renderCatalog: (options) => (
+                <RoutineModelSelect
+                  models={options}
+                  model={form.model}
+                  runtime={form.runtime}
+                  loading={modelsLoading || extensionProps.disabled}
+                  allowDefaultModel={!original?.model}
+                  requireRuntime={Boolean(original && form.runtime)}
+                  onChange={(model, runtime) => setForm((current) => ({ ...current, model, runtime }))}
+                />
+              ),
             })}
             form={form}
             models={models}
