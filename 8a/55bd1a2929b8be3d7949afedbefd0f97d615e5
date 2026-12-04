@@ -1,0 +1,19 @@
+apps/backend/src/agentclaw/corp/core/default_env_bot/default_env_bot_service.py
+  s_149a77ec45bbd9::t_94d886ee3cd4cc 1075-1082
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "8a55bd1a2929b8be3d7949afedbefd0f97d615e5",
+  "prompts": {},
+  "sessions": {
+    "s_149a77ec45bbd9": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "s_149a77ec45bbd9",
+        "model": "unknown"
+      },
+      "human_author": "david.zj <david.zj@antgroup.com>"
+    }
+  }
+}

@@ -1,0 +1,41 @@
+apps/agentclawscs/conf/docker/scripts/admin/bin/prepare-bcs-warning-log.sh
+  s_5b44cec08841c4::t_ceca54acbfb7ae 1-16
+apps/agentclawscs/conf/docker/scripts/admin/bin/start.sh
+  s_5b44cec08841c4::t_96bd957bf61984 16
+apps/agentclawscs/docker/bcn/Dockerfile
+  s_5b44cec08841c4::t_79b18767254f14 34
+apps/agentclawscs/docker/bcn/scripts/admin/bin/start.sh
+  s_5b44cec08841c4::t_f5e3fe02bcd9ab 21
+apps/agentclawscs/docker/bcs/Dockerfile
+  s_5b44cec08841c4::t_039dfba4f08ceb 45
+apps/agentclawscs/docker/bcs/scripts/admin/bin/start.sh
+  s_5b44cec08841c4::t_305e3136b9247e 21
+apps/agentclawscs/docker/utils/prepare-bcs-warning-log.sh
+  s_5b44cec08841c4::t_103a56d297f307 1-16
+apps/agentclawscs/docs/diagnostics/README.md
+  s_5b44cec08841c4::t_6d61a82eac3ab6 16-17
+apps/bcs-internal/Cargo.lock
+  s_5b44cec08841c4::t_a6227ef42a9baf 756,780,2400
+apps/bcs-internal/docs/sofa-tracer.md
+  s_5b44cec08841c4::t_11173a1de4abda 462-483
+apps/bcs-internal/tests/test_warning_log_permissions.py
+  s_5b44cec08841c4::t_3443483fabbc9a 1-62
+submodules/avernet
+  s_5b44cec08841c4::t_73c4a9b4cfa9ec 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "4a9aff00ff02851083b607c1fd9bedc277593267",
+  "prompts": {},
+  "sessions": {
+    "s_5b44cec08841c4": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a20bc3-1a1a-7d92-9cc9-503e72584124",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "仰望 <lifang.shen@antgroup.com>"
+    }
+  }
+}

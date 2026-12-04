@@ -1,0 +1,14 @@
+apps/backend/tests/community/framework/coverage_baseline.txt
+  h_059e888e5e4e82 553-554
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "9de9291a54fd258e2c3c59044c96f52c3d4cfb0f",
+  "prompts": {},
+  "humans": {
+    "h_059e888e5e4e82": {
+      "author": "jian.jiangj <jian.jiangj@antfin.com>"
+    }
+  }
+}
