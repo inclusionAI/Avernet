@@ -319,3 +319,18 @@ def test_an_unknown_bot_type_gets_501_without_touching_the_device(models_client,
     body = fails(models_client.get(f"/openapi/v1/bots/{BOT}/models"), 501)
     assert body["message"] == "Not supported for this bot type"
     assert relay.calls == []
+
+
+@pytest.mark.parametrize("bot_type", ["personal", "service"])
+def test_provider_models_keep_public_routing_metadata(models_client, relay, bot_type):
+    relay.set_bot_type(bot_type)
+    raw = {"id": "codex/provider/alpha/vendor/model", "name": "vendor/model",
+           "provider": "codex", "runtime": "codex", "display_name": "Provider Model",
+           "upstream_provider_id": "alpha", "upstream_provider_name": "Alpha",
+           "model_provider": "aix_template_alpha", "api_key_ciphertext": "not-public"}
+    relay.results = [EngineResult(data={"models": [raw], "total": 1})]
+    item = ok(models_client.get(f"/openapi/v1/bots/{BOT}/models"))["items"][0]
+    assert item["model_id"] == raw["id"]
+    for key in ("runtime", "display_name", "upstream_provider_id", "upstream_provider_name", "model_provider"):
+        assert item[key] == raw[key]
+    assert "api_key_ciphertext" not in item

@@ -66,6 +66,7 @@ export interface RoutineDto extends BackendUnknownRecord {
   enabled: boolean;
   timezone?: string;
   model?: string | null;
+  runtime?: string | null;
   timeout_secs?: number | null;
   gmt_modified?: string;
   next_run_at?: string;
@@ -77,9 +78,13 @@ export interface RoutineWrite {
   enabled: boolean;
   timezone?: string;
   model?: string;
+  runtime?: string;
   timeout_secs: number;
 }
 export interface BotEditorModelDto extends BackendUnknownRecord {
+  display_name?: string;
+  upstream_provider_id?: string;
+  upstream_provider_name?: string;
   runtime?: string;
   engine?: string[];
   model_id: string;
@@ -383,11 +388,9 @@ export const botEditorController = {
       page_size: 100,
       owner_id: ownerId,
     }),
-  listModels: (botId: string, ownerId?: string) =>
+  listModels: (botId: string, ownerId?: string, target?: import('@/domain/botEditor').BotModelTarget & { page?: number }) =>
     request<BackendApiPage<BotEditorModelDto>>(path(botId, 'models'), 'GET', {
-      page: 1,
-      page_size: 100,
-      owner_id: ownerId,
+      page: 1, page_size: 100, ...target, owner_id: ownerId,
     }),
   createRoutine: (botId: string, body: RoutineWrite, ownerId?: string) =>
     request<RoutineDto>(path(botId, 'routines'), 'POST', { owner_id: ownerId }, body),

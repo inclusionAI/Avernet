@@ -75,3 +75,15 @@ it('无 badge 的模型项不渲染徽标与「查看介绍」', async () => {
   expect(screen.queryByText('推荐')).not.toBeInTheDocument();
   expect(screen.queryByText('查看介绍')).not.toBeInTheDocument();
 });
+
+it('keeps same-name models in distinct provider groups and searches by the full id', async () => {
+  const choose=jest.fn();
+  const rows=['a','b'].map(id=>({modelId:`codex/provider/${id}/shared`, name:'Shared',provider:'codex',upstream_provider_name:`Vendor ${id}`}));
+  render(<BotModelSelector models={rows} activeModelId={null} onSelect={choose} />);
+  fireEvent.click(screen.getByRole('button',{name:'选择模型'}));
+  expect(await screen.findByText('Vendor a')).toBeTruthy();
+  expect(screen.getByText('Vendor b')).toBeTruthy();
+  fireEvent.change(screen.getByRole('searchbox'),{target:{value:'/B/SHARED'}});
+  fireEvent.click(screen.getByText('Shared'));
+  expect(choose).toHaveBeenCalledWith(rows[1].modelId);
+});

@@ -529,6 +529,20 @@ describe('botSessionService', () => {
     expect(res.ok && res.data[0]).toMatchObject({ modelId: 'openai/gpt-5.3', name: 'GPT-5.3', provider: 'openai' });
   });
 
+  it('reads the second page under the same subject; switches the opaque id with its runtime', async () => {
+    const model = 'codex/provider/b/shared/model';
+    const response = {code:200000,message:'OK',request_id:'r'};
+    mocked.listBotModels.mockResolvedValueOnce({...response,data:{items:Array.from({length:50}, (_, i)=>({model_id:`plain-${i}`,name:'Plain',provider:'local'})),total:51}})
+      .mockResolvedValueOnce({...response,data:{items:[{model_id:model,name:'shared/model',display_name:'Shared',provider:'codex',upstream_provider_name:'B'}],total:51}});
+    const result=await botSessionService.listModels(bot,'human_900003');
+    expect(mocked.listBotModels).toHaveBeenLastCalledWith(bot.realBotId,expect.objectContaining({page:2,page_size:50,owner_id:'2088',f_user_id:'900003'}));
+    expect(result.ok && result.data[50]).toMatchObject({modelId:model,name:'Shared',upstream_provider_name:'B'});
+    mocked.updateBotSession.mockResolvedValue({...response,data:{session_id:'s',title:'Session',agent_id:'main',model,message_count:1,gmt_modified:'',gmt_create:''}});
+    const saved=await botSessionService.updateSessionModel(bot,'human_900003','s',model);
+    expect(saved.ok).toBe(true);
+    expect(mocked.updateBotSession).toHaveBeenLastCalledWith(bot.realBotId,'s',expect.objectContaining({f_user_id:'900003'}),{model,runtime:'codex'});
+  });
+
   it('updateSessionModel 调用 PATCH 并返回更新后的会话', async () => {
     mocked.updateBotSession.mockResolvedValue({
       code: 200000,
