@@ -1,0 +1,60 @@
+docs/runbooks/simulator-feature-verification.md
+  h_a129abc57ede46 211-218
+simulator/.simulator.conf.example
+  h_a129abc57ede46 71-76,79-80,111
+simulator/AGENTS.md
+  h_a129abc57ede46 158-159,338,342,352,470,557-558,564,576,593,601-602,606-608,767,774-775,1166-1193,1228-1229,1295-1297
+simulator/modules/frontend/docker/Dockerfile
+  h_a129abc57ede46 1-3
+simulator/modules/frontend/docker/open-claw/Dockerfile
+  h_a129abc57ede46 1-9
+simulator/modules/frontend/docker/open-claw/README.md
+  h_a129abc57ede46 1-59
+simulator/modules/frontend/docker/open-claw/nginx.conf
+  h_a129abc57ede46 1-141
+simulator/modules/frontend/docker/open-claw/session.js
+  h_a129abc57ede46 1-46
+simulator/modules/frontend/manifest/pod.yaml
+  h_a129abc57ede46 1-3,26
+simulator/profiles/README.md
+  h_a129abc57ede46 1-14
+simulator/profiles/default/profile.yaml
+  h_a129abc57ede46 1-13
+simulator/profiles/old-fe/frontend.yaml
+  h_a129abc57ede46 1-78
+simulator/profiles/old-fe/profile.yaml
+  h_a129abc57ede46 1-17
+simulator/scripts/build.sh
+  h_a129abc57ede46 444-455,467-472,474,479,508,520,561,574-576,602,663-670,745-755
+simulator/scripts/cluster-common.sh
+  h_a129abc57ede46 17,19-20,77-78,100-101,123,126,184-185,192,762-945,982-984,987-992,1131-1132,1135-1136,1146-1148,1172-1177,1256,1264-1265,1267,1411,1424-1425,1467,1478
+simulator/scripts/down.sh
+  h_a129abc57ede46 70-71
+simulator/scripts/help.sh
+  h_a129abc57ede46 96-97,165-172,186,218
+simulator/scripts/push-image.sh
+  h_a129abc57ede46 46,60
+simulator/scripts/start-service.sh
+  h_a129abc57ede46 24,32-40
+simulator/scripts/tests/test-cluster-scripts.sh
+  h_a129abc57ede46 238,610-625,632,634-635,646,697,699,703-704,733-745,794,798,800,854,868,895-897,899-911,930,1006-1016,1251,1590-1613,1920,1922-1923,2135-2146,2204-2205,2219-2220,2222,2235,2239-2255,2334-2345,2446,2449-2450,2458,2460,2463,2471,2474-2476,2479-2481,2486,2489,2491,2494,2496,2501,2504-2506,2511,2514-2516,2521-2539,2542,2588-2599,2693,2718-2831,2834,2839-2840,2846-2847,2850,2855,2858-2864,2868,2871-2875,3599,3606-3607,3639,3663,3669-3675,3677,3683-3687,3759,3801
+simulator/scripts/tests/test_apparmor.py
+  h_a129abc57ede46 311-312
+simulator/scripts/tests/test_bcs_distributed.py
+  h_a129abc57ede46 347
+simulator/scripts/up.sh
+  h_a129abc57ede46 135-136,156-158,279-280,290,311,315-319,321,346
+simulator/tests/test_default_skills_command.py
+  h_a129abc57ede46 72
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f542425f643c018cd2070007b065fbf4829f1138",
+  "prompts": {},
+  "humans": {
+    "h_a129abc57ede46": {
+      "author": "毅舒 <aiyi.ay@antgroup.com>"
+    }
+  }
+}

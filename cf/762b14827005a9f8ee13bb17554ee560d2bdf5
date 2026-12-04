@@ -1,0 +1,42 @@
+apps/frontend-nextgen/src/pages/Workspace/components/GroupChatPane/index.tsx
+  s_07d4e340cda282::t_caddedd2877c31 172
+apps/frontend-nextgen/README.md
+  s_07d4e340cda282::t_caddedd2877c31 76-84
+apps/frontend-nextgen/src/pages/Workspace/components/groupSharing.ts
+  s_07d4e340cda282::t_caddedd2877c31 1-9
+apps/frontend-nextgen/test/pages/Workspace/components/ManagePanel/GroupManagePanel.test.tsx
+  s_07d4e340cda282::t_ddec7c0a8bfad7 91-114
+apps/frontend-nextgen/src/pages/Workspace/components/ManagePanel/GroupManagePanel.tsx
+  s_07d4e340cda282::t_caddedd2877c31 8,10,70-75,279-288
+  s_07d4e340cda282::t_4b22b8d74a4a21 7,14,198-202
+apps/frontend-nextgen/src/pages/Workspace/components/ManagePanel/GroupShareButton.tsx
+  s_07d4e340cda282::t_4b22b8d74a4a21 1-45
+apps/frontend-nextgen/src/pages/Workspace/components/GroupHeader.tsx
+  s_07d4e340cda282::t_caddedd2877c31 4,25,29,47,85,103-108,215-216,277-287
+  s_07d4e340cda282::t_4b22b8d74a4a21 211
+apps/frontend-nextgen/test/pages/Workspace/components/GroupHeader.test.tsx
+  s_07d4e340cda282::t_ddec7c0a8bfad7 2,9,55-57,61,147-157,159-170,172-183
+  s_07d4e340cda282::t_15f24e2dab09d9 33-42
+  s_07d4e340cda282::t_fff25ec1896408 158,171
+  s_07d4e340cda282::t_0192bea05c402b 184
+apps/frontend-nextgen/src/pages/Workspace/components/GroupHeaderIcon.tsx
+  s_07d4e340cda282::t_caddedd2877c31 11,19,27-28
+apps/frontend-nextgen/src/components/ui/IconButton.tsx
+  s_07d4e340cda282::t_caddedd2877c31 9,16-41
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "cf762b14827005a9f8ee13bb17554ee560d2bdf5",
+  "prompts": {},
+  "sessions": {
+    "s_07d4e340cda282": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23087-1e5f-73d1-be71-63b0aeeac04a",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "章梧 <zhangwu.zh@antgroup.com>"
+    }
+  }
+}

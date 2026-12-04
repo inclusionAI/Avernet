@@ -1,0 +1,31 @@
+apps/bcsfuse/internal/zbcsfuse_internal/adapters/tr_discover.py
+  s_f9448a67993c61::t_0756dff744ec15 270,297
+  s_f9448a67993c61::t_d3b797eb45529b 28,266-269,298
+apps/bcsfuse/tests/alipay/test_tr_discover.py
+  s_f9448a67993c61::t_9f1a0b185b7aee 111-132,134-138,154-168,177-207
+apps/bcsfuse/docs/deployment/zbcsfuse-logging-monitoring.md
+  s_f9448a67993c61::t_dd05892741e5ba 57-58
+  s_f9448a67993c61::t_f5daeaacb0353a 56,240-251
+apps/bcsfuse/scripts/odps/add_request_context.sql
+  s_f9448a67993c61::t_254275376e6f10 1-7
+apps/bcsfuse/scripts/odps/clean_search_request.sql
+  s_f9448a67993c61::t_8c54c01ba0db41 1-85
+submodules/avernet
+  s_f9448a67993c61::t_7201102042e804 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "48c5bc1724e36d247f1e756f9ba6b89a4f921fd4",
+  "prompts": {},
+  "sessions": {
+    "s_f9448a67993c61": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a1c37b-a948-7d12-8346-7160e12ca8b0",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "墨馠 <mohan.wy@antgroup.com>"
+    }
+  }
+}
