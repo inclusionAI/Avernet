@@ -168,6 +168,9 @@ export class RunRecoveryBatchService implements RecoveryBatchServiceApi {
   private async prepare(workflowId: string, options: Pick<RecoveryScope, 'mode'>, item: RecoveryStoredItem, recheck: boolean) {
     const { flowId } = item.target;
     const fingerprint = await this.deps.source.sourceFingerprint(workflowId, flowId);
+    if (!fingerprint && !recheck && this.deps.actions.deliveryMode === 'openclaw-message') {
+      throw new RecoveryBatchError(422, 'RECOVERY_SOURCE_UNVERIFIED', '缺少可信的原始启动记录，或此运行不支持重跑 / 重试。');
+    }
     if (!fingerprint || (recheck && item.fingerprint && fingerprint !== item.fingerprint)
       || !sameTarget(await this.deps.source.failed(workflowId, flowId), item.target)) {
       throw new RecoveryBatchError(409, 'RECOVERY_SOURCE_CHANGED', '运行或启动信息已变化，或不支持恢复子运行 / 试运行。');
