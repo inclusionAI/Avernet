@@ -181,22 +181,6 @@ export function ServicePublicationDrawer({
                     </div>
                   ) : null}
                   <div className="flex flex-wrap gap-2">
-                    {item.internalStatus === 'failed' && item.version >= 1 ? (
-                      <ConfirmDialog
-                        title="退回草稿"
-                        description={`确认将 V${item.version} 退回草稿？退回后可继续编辑，并按草稿流程重新发布。${
-                          item.liveVersion
-                            ? `该 Bot 已有正式运行版本 V${item.liveVersion}，退回期间该版本会继续服务。`
-                            : ''
-                        }`}
-                        confirmText="确认退回"
-                        onConfirm={() => run('reset_to_draft', item)}
-                      >
-                        <Button variant="secondary" size="sm" leftIcon={<Undo2 className="size-3" />}>
-                          退回草稿
-                        </Button>
-                      </ConfirmDialog>
-                    ) : null}
                     {item.availableActions
                       .filter((action) => action !== 'restart_publish' && action !== 'delete')
                       .map((action) => (
@@ -204,11 +188,23 @@ export function ServicePublicationDrawer({
                           key={action}
                           title={label[action]}
                           description={
-                            action === 'upgrade'
+                            action === 'reset_to_draft'
+                              ? `确认将 V${item.version} 退回草稿？退回后可继续编辑，并按草稿流程重新发布。${
+                                  item.liveVersion
+                                    ? `该 Bot 已有正式运行版本 V${item.liveVersion}，退回期间该版本会继续服务。`
+                                    : ''
+                                }`
+                              : action === 'upgrade'
                               ? `将基于当前运行版本 V${item.version} 创建新的升级草稿，确认继续？`
                               : `确认对 V${item.version} 执行“${label[action]}”？`
                           }
-                          confirmText={action === 'upgrade' ? '确认升级' : '确定'}
+                          confirmText={
+                            action === 'upgrade'
+                              ? '确认升级'
+                              : action === 'reset_to_draft'
+                              ? '确认退回'
+                              : '确定'
+                          }
                           confirmVariant={
                             action === 'offline' || action === 'cancel_staging' ? 'destructive' : 'primary'
                           }
@@ -220,7 +216,9 @@ export function ServicePublicationDrawer({
                             }
                             size="sm"
                             leftIcon={
-                              action === 'retry' || action === 'upgrade' ? (
+                              action === 'reset_to_draft' ? (
+                                <Undo2 className="size-3" />
+                              ) : action === 'retry' || action === 'upgrade' ? (
                                 <RotateCw className="size-3" />
                               ) : (
                                 <ArrowRight className="size-3" />

@@ -38,14 +38,17 @@ const failedItem: ServicePublication = {
   version: 3,
   status: 'deploying',
   internalStatus: 'failed',
-  availableActions: ['retry'],
+  // 后端版本最新性守卫：最新失败记录才下发 reset_to_draft
+  // （OpenSpec add-reset-draft-newer-version-guard）。
+  availableActions: ['retry', 'reset_to_draft'],
   createdAt: '2026-12-02T09:00:00Z',
   updatedAt: '2026-12-02T10:05:00Z',
 };
 
-const itemFromApi = (internalStatus: string): ServicePublication => ({
+const itemFromApi = (internalStatus: string, availableActions: string[] = failedItem.availableActions): ServicePublication => ({
   ...failedItem,
   internalStatus,
+  availableActions,
 });
 
 beforeEach(() => {
@@ -86,7 +89,7 @@ test('他人持锁：不提交退回请求，也不触发任何抢锁', async ()
 });
 
 test('版本已非 failed（并发冲突）：按状态更新提示，不重复提交', async () => {
-  (botEditorService.listLifecycle as jest.Mock).mockResolvedValue([itemFromApi('draft')]);
+  (botEditorService.listLifecycle as jest.Mock).mockResolvedValue([itemFromApi('draft', [])]);
   const { result } = renderHook(() => useBotPublicationMenu(makeBot(), true, jest.fn()));
   let outcome: string | undefined;
   await act(async () => {
@@ -94,7 +97,21 @@ test('版本已非 failed（并发冲突）：按状态更新提示，不重复�
   });
   expect(outcome).toBe('failed');
   expect(botEditorService.resetToDraft).not.toHaveBeenCalled();
-  expect(toast.error).toHaveBeenCalledWith('发布状态已更新，请刷新后操作。');
+  expect(toast.error).toHaveBeenCalledWith('发布状态已更新，请重新打开状态菜单后操作。');
+});
+
+test('守卫收回动作（版本链已前移）：提交前按状态更新提示，不发请求', async () => {
+  // 后端对旧失败版本不再下发 reset_to_draft（出现更新版本），freshness
+  // 校验以 availableActions 同源为准，直调在提交前被拦截。
+  (botEditorService.listLifecycle as jest.Mock).mockResolvedValue([itemFromApi('failed', ['retry'])]);
+  const { result } = renderHook(() => useBotPublicationMenu(makeBot(), true, jest.fn()));
+  let outcome: string | undefined;
+  await act(async () => {
+    outcome = await result.current.run('reset_to_draft', failedItem);
+  });
+  expect(outcome).toBe('failed');
+  expect(botEditorService.resetToDraft).not.toHaveBeenCalled();
+  expect(toast.error).toHaveBeenCalledWith('发布状态已更新，请重新打开状态菜单后操作。');
 });
 
 test('退回成功但刷新失败：保留成功事实并单独提示，不引导重新提交', async () => {

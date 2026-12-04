@@ -331,7 +331,9 @@ test('当前版本没有操作时，不展示其他版本的操作', async () =>
 });
 
 /** 失败行此前被 botManagementPolicy 整条隐藏（failed 且未声明动作 → visible:false），
- *  导致 Popover 里的「退回草稿/查看发布详情」永远不可达（add-servicebot-failed-reset-draft 回归）。 */
+ *  导致 Popover 里的「查看发布详情」永远不可达（add-servicebot-failed-reset-draft 回归）。
+ *  「退回草稿」自 add-reset-draft-newer-version-guard 起按 availableActions 渲染：
+ *  最新失败记录（后端守卫下发 reset_to_draft）可见，旧失败记录不下发即不出现。 */
 const failedBot = () =>
   mapBotDto({
     bot_id: 'bot-1',
@@ -344,14 +346,26 @@ const failedBot = () =>
     publish_status: 'FAILED',
   }).item;
 
-test('失败行即便未声明发布动作也保留状态菜单，退回草稿可达', async () => {
+test('最新失败行由 availableActions 下发退回草稿入口', async () => {
   const bot = failedBot();
   load.mockResolvedValue([
-    { ...item, version: 3, status: 'deploying', internalStatus: 'failed', availableActions: [] },
+    { ...item, version: 3, status: 'deploying', internalStatus: 'failed', availableActions: ['retry', 'reset_to_draft'] },
   ]);
   setup(bot);
   fireEvent.click(screen.getByRole('button', { name: '服务 Bot 发布状态' }));
   expect(await screen.findByRole('button', { name: '退回草稿' })).toBeInTheDocument();
+});
+
+test('守卫未下发 reset_to_draft 的失败行不渲染退回草稿，但保留详情入口', async () => {
+  const bot = failedBot();
+  load.mockResolvedValue([
+    // 旧失败版本卡：版本链已前移，后端守卫只下发 retry。
+    { ...item, version: 3, status: 'deploying', internalStatus: 'failed', availableActions: ['retry'] },
+  ]);
+  setup(bot);
+  fireEvent.click(screen.getByRole('button', { name: '服务 Bot 发布状态' }));
+  expect(await screen.findByRole('button', { name: '重试' })).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: '退回草稿' })).not.toBeInTheDocument();
 });
 
 /** 详情入口收口到状态菜单「查看发布详情」，徽章下方不再直出独立按钮（用户反馈去重）。 */

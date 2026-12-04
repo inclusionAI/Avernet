@@ -106,7 +106,9 @@ test('失败版本展示诊断块与日志式失败原因，徽章标部署失�
         version: 2,
         status: 'deploying',
         internalStatus: 'failed',
-        availableActions: ['retry'],
+        // 最新失败记录：后端版本最新性守卫下发 reset_to_draft
+        // （OpenSpec add-reset-draft-newer-version-guard）。
+        availableActions: ['retry', 'reset_to_draft'],
         deployment: {
           action: 'publish',
           target: 'online',
@@ -140,4 +142,38 @@ test('失败版本展示诊断块与日志式失败原因，徽章标部署失�
   expect(screen.queryByText('failed')).not.toBeInTheDocument();
   expect(screen.getByRole('button', { name: '重试' })).toBeInTheDocument();
   expect(screen.getByRole('button', { name: '退回草稿' })).toBeInTheDocument();
+});
+
+/** 版本最新性守卫（OpenSpec add-reset-draft-newer-version-guard）：
+ *  旧失败版本卡由后端守卫收回 reset_to_draft 动作，抽屉不再对 internalStatus
+ *  自渲染「退回草稿」——历史失败行只保留重试与诊断信息。 */
+test('守卫未下发 reset_to_draft 的旧失败版本不渲染退回草稿按钮', () => {
+  mockedPublications.mockReturnValue({
+    items: [
+      {
+        publicationId: 18,
+        cardId: 'service:bot-3:18',
+        version: 1,
+        status: 'deploying',
+        internalStatus: 'failed',
+        availableActions: ['retry'],
+        createdAt: '',
+        updatedAt: '2026-12-03T06:22:05Z',
+      },
+    ],
+    loading: false,
+    reload: jest.fn(),
+    advance: jest.fn(),
+    restart: jest.fn(),
+    cancel: jest.fn(),
+    offline: jest.fn(),
+    retry: jest.fn(),
+    resetToDraft: jest.fn(),
+    upgrade: jest.fn(),
+    deleteDraft: jest.fn(),
+  });
+  const bot = mapBotDto({ bot_id: 'bot-3', bot_name: 'Service Bot', engine: 'openclaw', bot_type: 'service' }).item;
+  render(<ServicePublicationDrawer bot={bot} onClose={jest.fn()} />);
+  expect(screen.getByRole('button', { name: '重试' })).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: '退回草稿' })).not.toBeInTheDocument();
 });
