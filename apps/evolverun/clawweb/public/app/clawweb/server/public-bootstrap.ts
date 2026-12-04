@@ -142,6 +142,10 @@ export function createClawWebBootstrap(options: { sessionRecovery?: SessionRecov
         adminConfig = fallbackAdminConfig;
       }
       const app = express();
+      // This host has no verified principal for scoped run data (including loopback dev cookies).
+      app.get("/api/workflows/:workflowId/abnormal-runs", (_request, response) => {
+        response.set("Cache-Control", "no-store").status(401).json({ error: "Authentication required" });
+      });
       const callbackCompensation = createCallbackCompensationRuntime(db, context.environment, options.callbackCompensation);
       callbackCompensation.mountSecurity(app);
       const runRecovery = createRunRecoveryRuntime(db, context.environment, options.runRecovery ?? options.callbackCompensation);
