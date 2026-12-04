@@ -49,7 +49,7 @@ class LocalRuntime:
         if status not in ('running', 'completed'):
             status = 'failed'
         output = state.get('output')
-        if isinstance(output, dict):
+        if isinstance(output, dict) and output:
             import json
             output = json.dumps(output, ensure_ascii=False)
         if status == 'completed' and (state.get('error_message') or not isinstance(output, str) or not output.strip()):

@@ -4,7 +4,7 @@ import shutil
 import sys
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
@@ -12,6 +12,7 @@ from core.profile_loader import load_bench, validate_profile
 from adapters.local.agents import LocalTeam
 from adapters.local.bcn import BcnAdapter
 from adapters.local.solo import SoloRuntime
+from adapters.local.runtime import LocalRuntime
 from adapters.local.evidence import collect_member
 from core.grading import code_grade
 
@@ -61,16 +62,38 @@ class StrategyTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             runtime = SoloRuntime({}, None, None)
             runtime.log = Path(directory) / 'log'
-            runtime.log.write_text('diagnostic\n' + json.dumps({
-                'payloads': [{'text': 'answer'}], 'meta': {'stopReason': 'stop'}}) + '\n[agent] ended\n')
-            from unittest.mock import Mock
+            response = {'payloads': [{'text': 'answer'}],
+                        'meta': {'agentMeta': {'sessionId': runtime.sid}, 'stopReason': 'stop'}}
+            diagnostic = json.dumps({'payloads': [{'text': 'diagnostic'}]})
             runtime.proc = Mock()
             runtime.proc.poll.return_value = 0
-            self.assertEqual(runtime.poll(1)['status'], 'completed')
+            for envelope in [response, {'result': response}]:
+                runtime.log.write_text(diagnostic + '\n' + json.dumps(envelope) + '\n[agent] ended\n')
+                self.assertEqual(runtime.poll(1)['output'], 'answer')
+            foreign = dict(response, meta={'agentMeta': {'sessionId': 'other'}})
+            for documents in [[response, response], [foreign], [json.loads(diagnostic)]]:
+                runtime.log.write_text('\n'.join(map(json.dumps, documents)))
+                with self.assertRaises(ValueError):
+                    runtime.poll(1)
             runtime.proc.poll.return_value = 1
             self.assertEqual(runtime.poll(1)['status'], 'failed')
             runtime.proc.poll.return_value = None
             self.assertEqual(runtime.poll(1)['status'], 'running')
+
+    def test_group_completed_requires_nonempty_delivery(self):
+        runtime = LocalRuntime.__new__(LocalRuntime)
+        runtime.sid = 'session'
+        runtime.client = Mock()
+        for output, error, expected in [
+            (None, None, 'failed'), ('', None, 'failed'), ({}, None, 'failed'),
+            ({'summary': 'answer'}, None, 'completed'), ({'summary': 'answer'}, 'error', 'failed'),
+        ]:
+            with self.subTest(output=output, error=error):
+                runtime.client.get.return_value = {'status': 'completed', 'output': output, 'error_message': error}
+                state = runtime.poll(1)
+                self.assertEqual(state['status'], expected)
+                if expected == 'completed':
+                    self.assertEqual(json.loads(state['output']), output)
 
     def test_collect_only_exact_solo_session(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -95,6 +118,17 @@ class StrategyTests(unittest.TestCase):
             final.write_text(json.dumps({'supplier': '远帆', 'total_price': 8800, 'delivery_days': 10,
                                          'reason': '青禾 9600 6天'}))
             self.assertTrue(all(v == 0 for v in code_grade(case, directory, 5, []).values()))
+
+    def test_quote_summary_forms_match_solo(self):
+        case = load_bench(QUOTE)[0]
+        answer = {'supplier': '青禾', 'total_price': 9600, 'delivery_days': 6, 'reason': '满足约束'}
+        with tempfile.TemporaryDirectory() as directory:
+            for delivery in [answer, dict(answer, summary='已核对'), {'summary': answer},
+                             {'summary': json.dumps(answer)}]:
+                with self.subTest(delivery=delivery):
+                    (Path(directory) / 'final.md').write_text(json.dumps(delivery))
+                    self.assertEqual(code_grade(case, directory, 5, []),
+                                     {'selection': 1, 'price': 1, 'delivery': 1})
 
     def test_peer_roundtrip_requires_successful_route_results(self):
         case = load_bench(CASES / 'task_04_peer_connectivity', 'peer-to-peer')[0]

@@ -1,4 +1,5 @@
 """Own only child process groups created by this run; never kill by port/name."""
+from contextlib import ExitStack
 import os
 import signal
 import socket
@@ -16,10 +17,12 @@ class Processes:
     def __init__(self):
         self.children = []
 
-    def start(self, command, cwd, env, log):
-        with log.open('a') as output:
+    def start(self, command, cwd, env, log, *, stderr_log=None):
+        with ExitStack() as files:
+            output = files.enter_context(log.open('a'))
+            errors = files.enter_context(stderr_log.open('a')) if stderr_log else subprocess.STDOUT
             proc = subprocess.Popen(command, cwd=cwd, env=env, stdin=subprocess.DEVNULL,
-                                    stdout=output, stderr=subprocess.STDOUT, start_new_session=True)
+                                    stdout=output, stderr=errors, start_new_session=True)
         self.children.append(proc)
         return proc
 
