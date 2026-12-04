@@ -250,6 +250,14 @@ and child registration cannot create this evidence. A missing or mismatching
 event is not backfilled or bypassed: pre-deploy runs without the event cannot
 use executable recovery in this mode, even if their mutable columns match.
 
+Without relying on a clean cutover of the event table, hosts can supply the
+same server-only `launchEvidenceKey` to the registration repository, recovery
+repository and batch binding. This opt-in authenticates the journal and rejects
+digest-only records rather than falling back. It records evidence only for
+OpenClaw launches, uses the existing reserved event namespace, and does not
+change the engine request or response. Use a separate batch scope when adopting
+this policy; a host key change makes previous evidence unverifiable.
+
 Pass both v165 bindings to `RunRecoveryBatchService`. Use a distinct host-owned
 `environment` value that is not nested under a default worker's scope prefix
 (for example `legacy-recovery-pre`, not `pre:legacy-recovery`). Do not switch

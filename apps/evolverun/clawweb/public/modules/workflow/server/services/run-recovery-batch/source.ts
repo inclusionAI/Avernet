@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { createHash, type KeyObject } from 'node:crypto';
 import type { IDatabase } from '@avernet/clawweb-shared/server/db';
 import { trialRunSql } from '@avernet/clawweb-shared/server/services/run-purpose';
 import { readRunRecoveryLaunchEvidence } from '../../repositories/run-recovery-launch-evidence.js';
@@ -29,7 +29,7 @@ function failedTarget(row: RunControl): RecoveryTarget | null {
 
 export class RunRecoveryBatchSource {
   constructor(private readonly db: IDatabase, private readonly options?: {
-    exactIds: boolean; launchOrigin?: 'legacy-no-column';
+    exactIds: boolean; launchOrigin?: 'legacy-no-column'; launchEvidenceKey?: KeyObject;
   }) {}
 
   private get legacyLaunchOrigin(): boolean { return this.options?.launchOrigin === 'legacy-no-column'; }
@@ -99,10 +99,10 @@ export class RunRecoveryBatchSource {
     if (row?.flow_id !== flowId || row.parent_flow_id) return null;
     const hash = createHash('sha256');
     if (legacy) {
-      const evidence = await readRunRecoveryLaunchEvidence(this.db, row);
+      const evidence = await readRunRecoveryLaunchEvidence(this.db, row, this.options?.launchEvidenceKey);
       if (!evidence) return null;
       // A preview prepared using a different evidence policy cannot dispatch.
-      hash.update('legacy-launch-event-v1\0').update(evidence);
+      hash.update(this.options?.launchEvidenceKey ? 'authenticated-launch-event-v1\0' : 'legacy-launch-event-v1\0').update(evidence);
     }
     return hash.update(JSON.stringify(row)).digest('hex');
   }
@@ -164,7 +164,7 @@ export class RunRecoveryBatchSource {
     if (!rows.length) return { state: 'pending', newFlowId: null };
     const [row] = rows;
     if (legacy && row.repair_trial !== 0 && row.repair_trial !== '0') return { state: 'unknown', newFlowId: null };
-    if (legacy) row.recovery_launch_origin_digest = await readRunRecoveryLaunchEvidence(this.db, row);
+    if (legacy) row.recovery_launch_origin_digest = await readRunRecoveryLaunchEvidence(this.db, row, this.options?.launchEvidenceKey);
     try {
       const provenance = readRecoveryProvenance(row);
       if (requireOriginalBot(row, provenance) !== attempt.botId || !aliases.includes(requireOriginalSession(row, provenance))) {
