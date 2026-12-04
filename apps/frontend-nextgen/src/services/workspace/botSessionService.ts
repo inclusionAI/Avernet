@@ -1,3 +1,5 @@
+import { templateProviderRuntime } from '@/utils/templateModelProviders';
+import { readModelPages } from '../botWorkshop/providerCatalogPages';
 import { resolveBotAvatarUrl } from '@/domain/botAvatar';
 import { resolveBotRuntime } from '@/adapters/bot-runtime/resolveBotRuntime';
 import type { BotModelBadge } from '@/capabilities';
@@ -105,6 +107,7 @@ export interface BotMessagePageView {
 }
 
 export interface BotModelView {
+  upstream_provider_name?: string;
   modelId: string;
   name: string;
   provider: string;
@@ -355,7 +358,8 @@ function toSessionView(
 }
 
 function toModelView(s: BotModelDto): BotModelView {
-  return { modelId: s.model_id, name: s.name, provider: s.provider };
+  return { modelId: s.model_id, name: s.display_name || s.name || s.model_id, provider: s.provider,
+    ...(s.upstream_provider_name ? { upstream_provider_name: s.upstream_provider_name } : {}) };
 }
 
 function asRecord(value: unknown): Record<string, unknown> {
@@ -742,8 +746,9 @@ export const botSessionService = {
         page: 1,
         page_size: 50,
       }, subjectScoped);
-      const resp = await listBotModels(bot.realBotId, params);
-      return { ok: true, data: (resp.data?.items ?? []).map(toModelView) };
+      const rows = await readModelPages(async (page, page_size) =>
+        (await listBotModels(bot.realBotId, {...params, page, page_size})).data, 50);
+      return { ok: true, data: rows.map(toModelView) };
     } catch (e) {
       return { ok: false, error: toDomainError(e) };
     }
@@ -760,7 +765,8 @@ export const botSessionService = {
       const params = withBotSessionScope(
         bot, userId, { user_id: resolveUserId(userId) }, subjectScoped,
       );
-      const resp = await updateBotSession(bot.realBotId, sessionId, params, { model });
+      const runtime = templateProviderRuntime(model);
+      const resp = await updateBotSession(bot.realBotId, sessionId, params, {model,...(runtime ? {runtime} : {})});
       if (!resp.data) throw new Error('更新会话模型失败');
       return { ok: true, data: toSessionView(resp.data, bot.botId) };
     } catch (e) {

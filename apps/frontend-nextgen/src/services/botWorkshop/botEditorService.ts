@@ -1,3 +1,5 @@
+import type { BotModelTarget } from '@/domain/botEditor';
+import { readModelPages } from './providerCatalogPages';
 import type {
   BotCapabilitySet,
   BotEditorMcp,
@@ -494,13 +496,18 @@ export const botEditorService = {
       finishedAt: run.finished_at,
     }));
   },
-  async listRoutineModels(botId: string, ownerId?: string) {
-    const response = await botEditorController.listModels(botId, ownerId);
-    return (response.data?.items ?? []).map((item) => ({
+  async listRoutineModels(botId: string, ownerId?: string, target?: BotModelTarget) {
+    const items = await readModelPages(async (page) => {
+      const response = await botEditorController.listModels(botId, ownerId, { ...target, page });
+      return response.data;
+    });
+    return items.map((item) => ({
       ...(item.runtime ? { runtime: item.runtime } : {}),
       ...(item.engine ? { engine: item.engine } : {}),
       id: item.model_id,
-      name: item.name || item.model_id,
+      name: item.display_name || item.name || item.model_id,
+      ...(item.upstream_provider_id ? { upstream_provider_id: item.upstream_provider_id } : {}),
+      ...(item.upstream_provider_name ? { upstream_provider_name: item.upstream_provider_name } : {}),
       provider: item.provider,
     }));
   },

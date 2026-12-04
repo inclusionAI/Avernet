@@ -10,7 +10,13 @@ export interface RoutineExtension {
   renderConfiguration?: (props: RoutineExtensionProps) => ReactNode;
   renderFields: (props: RoutineExtensionProps) => ReactNode;
   renderModel?: (
-    props: RoutineExtensionProps & { models: BotEditorModel[]; loading: boolean; error: string },
+    props: RoutineExtensionProps & {
+      models: BotEditorModel[];
+      loading: boolean;
+      error: string;
+      /** Optional host catalog UI; extensions keep their runtime filtering, the host keeps selection wiring. */
+      renderCatalog?: (options: BotEditorModel[]) => ReactNode;
+    },
   ) => ReactNode;
   detailFields?: (task: ManagedRoutine) => Array<[string, ReactNode]>;
   readableCommand?: (task: ManagedRoutine) => string;
