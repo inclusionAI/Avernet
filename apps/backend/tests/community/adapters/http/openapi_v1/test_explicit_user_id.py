@@ -965,7 +965,9 @@ def test_the_pinned_number_of_operations_take_it():
     # Bot-addressed like the manifest routes beside it: 354 -> 355. The
     # failed-publication reset-to-draft operation is user-scoped as well:
     # 355 -> 356.
-    assert len(taking) == 356
+    # The read-only batched publish progress route (GET /lifecycle/{publication_id}/progress)
+    # adds one Bot-addressed, user-scoped operation: 356 -> 357.
+    assert len(taking) == 357
 
 
 def test_the_exempt_operations_take_none():
