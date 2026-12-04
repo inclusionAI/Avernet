@@ -13,7 +13,8 @@ class LocalRuntime:
         self.team = self.client = None
         self.gid = self.sid = None
         self.session = {}
-        self.metadata = {'mode': 'local', 'model_id': config.get('model_id'),
+        self.metadata = {'mode': 'local', 'strategy': config.get('strategy', 'manager-worker').replace('-', '_'),
+                         'model_id': config.get('model_id'),
                          'answer_isolation': 'Prompt only; same-host filesystem is not a security boundary'}
         self.stopped = False
         self.group_terminated = None
@@ -33,7 +34,7 @@ class LocalRuntime:
         self.output.progress('被测团队已启动；建群并一次性提交协作目标')
         self.metadata['submission_status'] = 'uncertain'
         self.gid, self.sid = self.client.create(self.metadata['members'], prompt,
-                                               self.output.run_id, entry_member)
+                                               self.output.run_id, entry_member, self.config.get('strategy', 'manager-worker'))
         self.metadata.update(group_id=self.gid, session_id=self.sid, entry_member=entry_member, submission_status='confirmed')
         return {'group_id': self.gid, 'session_id': self.sid}
 
@@ -48,6 +49,9 @@ class LocalRuntime:
         if status not in ('running', 'completed'):
             status = 'failed'
         output = state.get('output')
+        if isinstance(output, dict):
+            import json
+            output = json.dumps(output, ensure_ascii=False)
         if status == 'completed' and (state.get('error_message') or not isinstance(output, str) or not output.strip()):
             status = 'failed'
         return {'status': status, 'output': output if status == 'completed' else '', 'session': state}

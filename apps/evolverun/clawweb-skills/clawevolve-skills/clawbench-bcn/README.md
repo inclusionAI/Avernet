@@ -2,7 +2,7 @@
 
 由独立评测 Agent 执行的 BCN 群协作评测 Skill。
 
-- **当前能力**：本地 POC、成套 Case/Profile、隔离的 Manager/Worker、证据回收、代码检查及评估交接。
+- **当前能力**：本地 POC、成套 Case/Profile、Solo、Manager-worker（默认）和 Peer-to-peer 三种执行策略、证据回收、代码检查及评估交接。
 - **后续规划**：通过远程 API 管理被测团队生命周期并回收证据；当前版本尚未实现远程模式。
 - [本地使用说明](references/local.md)
 - [评测 Agent 操作说明](SKILL.md)
@@ -15,14 +15,14 @@
 
 ### 1. 准备环境
 
-需要 Python 3、Node.js >=22.19、可在 PATH 中调用的 OpenClaw，以及已构建的 BCN 插件。
+需要 Python 3、Node.js >=22.19、可在 PATH 中调用的 OpenClaw。群模式还需要已构建的 BCN 插件。
 本地 `~/.openclaw/openclaw.json` 需配置可用的主模型和凭据；Bench 默认从这里读取模型配置。
 
 ```bash
 python3 -m pip install -r apps/evolverun/clawweb-skills/clawevolve-skills/clawbench-bcn/requirements.txt
 ```
 
-首次准备基础服务，或更新代码涉及依赖/构建变化时，使用 Singlebox：
+群模式首次准备基础服务，或更新代码涉及依赖/构建变化时，使用 Singlebox：
 
 ```bash
 ./singlebox/singlebox.sh setup baas backend bcs
@@ -30,7 +30,7 @@ python3 -m pip install -r apps/evolverun/clawweb-skills/clawevolve-skills/clawbe
 
 已准备好环境可直接启动服务。
 
-### 2. 启动基础服务
+### 2. 启动基础服务（仅群模式，已有健康服务可跳过）
 
 ```bash
 ./singlebox/singlebox.sh start baas backend bcs
@@ -62,6 +62,18 @@ python3 apps/evolverun/clawweb-skills/clawevolve-skills/clawbench-bcn/scripts/be
 结束后基础服务继续运行，不受 Bench 清理影响。
 
 可选参数：`--check` 仅校验 Case/Profile，不启动进程或检查服务；`--model-config <文件>` 指定模型配置；`--output-dir <目录>` 指定运行输出父目录。
+
+#### 同题比较三种模式
+
+报价选择案例共用同一个任务和代码评分规则。Solo 直接运行单个 OpenClaw Agent，可跳过基础服务准备和启动。两个群模式使用案例默认的双成员 Profile。
+
+```bash
+BENCH=apps/evolverun/clawweb-skills/clawevolve-skills/clawbench-bcn/scripts/bench.py
+CASE=apps/evolverun/bench-case/bcn-bench-case/task_03_quote_selection
+python3 "$BENCH" run --mode local --strategy manager-worker --bench-dir "$CASE"
+python3 "$BENCH" run --mode local --strategy solo --bench-dir "$CASE" --profile-dir "$CASE/profiles-solo"
+python3 "$BENCH" run --mode local --strategy peer-to-peer --bench-dir "$CASE"
+```
 
 ### 4. 查看结果
 

@@ -16,9 +16,9 @@ def collect_member(profile_root, session, output):
         store = json.loads(index.read_text())
         for key, record in store.items():
             # OpenClaw route key ends with canonical BCS Session peer ID.
-            if not (key == session or key.endswith(":" + session)):
-                continue
             if not isinstance(record, dict):
+                continue
+            if not (key == session or key.endswith(":" + session) or record.get("sessionId") == session):
                 continue
             sid = record.get("sessionId")
             if not isinstance(sid, str) or Path(sid).name != sid:
