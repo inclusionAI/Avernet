@@ -106,7 +106,8 @@ class _HangingChatPlatform:
         return True
 
     def chat(self, bot_id, message, owner_id="", session_key=None,
-             cancel_event=None, timeout_seconds=None, tenant=""):
+             cancel_event=None, timeout_seconds=None, tenant="",
+             continue_session=False):
         self.started.append(time.monotonic())
         self.session_keys.append(session_key)
         if cancel_event is None:
@@ -289,13 +290,14 @@ class TestSlowLegsLoopLiveness:
 class _SessionModelPlatform:
     """Recording platform modelling the session the engine serves: every
     chat appends to the session its caller addressed and answers with what
-    that session has seen. The swarm now addresses nothing — the key the
-    platform records for every leg is None, and fresh context is the
-    platform's own reset-before-chat, not caller-derived addressing."""
+    that session has seen. The swarm names each attempt's conversation, so a
+    retry can address the same one; what keeps a respawn fresh is the
+    platform's reset-before-chat, which every non-continuing leg asks for."""
 
     def __init__(self):
         self.sessions: dict[str | None, list[str]] = {}
         self.session_keys: list[str | None] = []
+        self.continues: list[bool] = []
 
     def create_bot(self, *, spec, idempotency_key, owner_id=""):
         return "bot-42"
@@ -307,8 +309,10 @@ class _SessionModelPlatform:
         return True
 
     def chat(self, bot_id, message, owner_id="", session_key=None,
-             cancel_event=None, timeout_seconds=None, tenant=""):
+             cancel_event=None, timeout_seconds=None, tenant="",
+             continue_session=False):
         self.session_keys.append(session_key)
+        self.continues.append(continue_session)
         history = self.sessions.setdefault(session_key, [])
         history.append(message)
         return json.dumps({"history": history})
@@ -316,11 +320,10 @@ class _SessionModelPlatform:
 
 class TestSessionAddressing:
 
-    def test_retry_attempts_pass_no_session_key(self):
-        # The per-attempt key derivation is gone from the caller: a retried
-        # or respawned turn never mints a novel key the live engine would
-        # refuse — every leg addresses the platform's own conversation and
-        # relies on its per-leg reset (host.py) for fresh context.
+    def test_each_attempt_names_its_own_conversation_and_starts_fresh(self):
+        # The attempt's conversation is named so an eval retry can address the
+        # same one, but every construction still begins FRESH: the platform
+        # resets before sending, so a respawned attempt inherits nothing.
         platform = _SessionModelPlatform()
 
         async def main():
@@ -329,16 +332,17 @@ class TestSessionAddressing:
                 await sub.run_task(_mk_envelope())
 
         asyncio.run(main())
-        assert list(platform.sessions) == [None]
-        assert platform.session_keys == [None, None, None]
+        keys = platform.session_keys
+        assert len(keys) == 3
+        assert all(k and k.startswith("agentswarm:") for k in keys)
+        # Each construction addresses the same attempt's conversation, and
+        # always as a fresh start rather than a continuation.
+        assert platform.continues == [False, False, False]
 
-    def test_attempt_widens_identity_not_session_addressing(self):
-        # The per-attempt SESSION machinery stays gone: ``attempt`` enters
-        # the persona idempotency key only (D-J) — the chat leg still
-        # addresses the engine-served default conversation and no caller
-        # session key ever crosses the seam, whatever the attempt index.
-        # Junk widenings keep failing loudly instead of silently minting
-        # novel engine keys.
+    def test_attempt_widens_identity_and_names_its_own_conversation(self):
+        # ``attempt`` enters the persona idempotency key (D-J) *and* names the
+        # conversation, so a retry within attempt 7 continues attempt 7's
+        # conversation and never attempt 1's. It still starts FRESH.
         platform = _SessionModelPlatform()
 
         async def main():
@@ -346,7 +350,8 @@ class TestSessionAddressing:
             await sub.run_task(_mk_envelope())
 
         asyncio.run(main())
-        assert list(platform.sessions) == [None]
-        assert platform.session_keys == [None]
+        assert platform.session_keys and ":7" in platform.session_keys[0]
+        assert platform.continues == [False]
+        # The conversation is not a constructor concern: it is derived.
         with pytest.raises(TypeError):
             _ready_subagent(_SessionModelPlatform(), session_key="agent:7")
