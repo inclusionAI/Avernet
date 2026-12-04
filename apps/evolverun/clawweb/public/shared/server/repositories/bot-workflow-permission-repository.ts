@@ -50,7 +50,11 @@ export class BotWorkflowPermissionRepository implements RunViewPermissions {
    * Directory failures remove this additional access path; direct grants still work.
    * Do not cache relationships here: membership removal must take effect on the next check.
    */
-  private async inheritedGrants(userId: string, workflowId?: string): Promise<BotWorkflowPermissionRow[]> {
+  private async inheritedGrants(
+    userId: string,
+    workflowId?: string,
+    identityMatch: "legacy" | "exact" = "legacy",
+  ): Promise<BotWorkflowPermissionRow[]> {
     if (!this.botDirectory) return [];
     let bots: DirectoryBot[];
     try {
@@ -61,9 +65,10 @@ export class BotWorkflowPermissionRepository implements RunViewPermissions {
     }
     const identities = new Map<string, { botId: string; ownerId: string }>();
     for (const bot of bots) {
-      const botId = bot.botId?.trim();
-      const ownerId = bot.ownerId?.trim();
-      if (!botId || botId === "*" || !ownerId || ownerId === "*") continue;
+      // Run scope must not normalize a directory identity into someone else's grant.
+      const botId = identityMatch === "exact" ? bot.botId : bot.botId?.trim();
+      const ownerId = identityMatch === "exact" ? bot.ownerId : bot.ownerId?.trim();
+      if (!botId?.trim() || botId === "*" || !ownerId?.trim() || ownerId === "*") continue;
       identities.set(JSON.stringify([botId, ownerId]), { botId, ownerId });
     }
     const pairs = [...identities.values()];
@@ -79,7 +84,12 @@ export class BotWorkflowPermissionRepository implements RunViewPermissions {
          WHERE (${conditions.join(" OR ")})${workflowId ? " AND workflow_id = ?" : ""}`,
         params,
       );
-      grants.push(...rows);
+      for (const row of rows) {
+        if (identityMatch === "legacy" || batch.some(({ botId, ownerId }) =>
+          row.bot_id === botId && (row.bot_owner_id === ownerId || row.bot_owner_id === "*"))) {
+          grants.push(row);
+        }
+      }
     }
     return grants;
   }
@@ -286,17 +296,22 @@ export class BotWorkflowPermissionRepository implements RunViewPermissions {
 
   async listRunViewScopes(userId: string, workflowId?: string): Promise<Map<string, RunViewScope>> {
     type Grant = Pick<BotWorkflowPermissionRow, "workflow_id" | "bot_id" | "bot_owner_id" | "can_view" | "can_edit">;
-    const direct = await this.db.query<Grant>(
+    // Keep the SQL predicates for indexed candidate lookup only; a non-binary
+    // table collation can equate distinct actor, workflow, Bot and wildcard keys.
+    const directCandidates = await this.db.query<Grant>(
       `SELECT workflow_id, bot_id, bot_owner_id, can_view, can_edit FROM bot_workflow_permissions
        WHERE (can_view = 1 OR can_edit = 1)
-         AND (bot_owner_id = ? OR (bot_owner_id = '*' AND bot_id IS NOT NULL AND bot_id != ''))
-         ${workflowId ? "AND workflow_id = ?" : ""}`,
-      workflowId ? [userId, workflowId] : [userId],
+         AND (bot_owner_id = ? OR (bot_owner_id = '*' AND bot_id IS NOT NULL))
+         ${workflowId !== undefined ? "AND workflow_id = ?" : ""}`,
+      workflowId !== undefined ? [userId, workflowId] : [userId],
     );
-    const inherited = await this.inheritedGrants(userId, workflowId);
+    const direct = directCandidates.filter(row => row.bot_owner_id === userId ||
+      (row.bot_owner_id === "*" && Boolean(row.bot_id?.trim())));
+    const inherited = await this.inheritedGrants(userId, workflowId, "exact");
     const scopes = new Map<string, RunViewScope>();
     const seen = new Set<string>();
     for (const row of [...direct, ...inherited]) {
+      if (workflowId !== undefined && row.workflow_id !== workflowId) continue;
       if (row.can_view !== 1 && row.can_edit !== 1) continue;
       if (scopes.get(row.workflow_id) === "all") continue;
       if (!row.bot_id || row.bot_id === "*") {
