@@ -1,0 +1,19 @@
+apps/backend/tests/community/endpoints/manifest_device_seed.py
+  s_5a7799310055d5::t_022d1044eec9ef 12-15,17-19
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "1078972c680d36a472d209f336868ddf2de1fce7",
+  "prompts": {},
+  "sessions": {
+    "s_5a7799310055d5": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22b80-e0d0-7cb1-9779-fe4364282645",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  }
+}

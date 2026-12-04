@@ -1,0 +1,122 @@
+apps/evolverun/clawweb/README.md
+  h_bb3ca6fb13c5df 19
+apps/evolverun/clawweb/public/app/clawweb/server/__tests__/callback-compensation-runtime.test.ts
+  h_bb3ca6fb13c5df 1,13-14,17-18,20-27
+apps/evolverun/clawweb/public/app/clawweb/server/callback-compensation-runtime.ts
+  h_bb3ca6fb13c5df 24-27
+apps/evolverun/clawweb/public/modules/workflow/docs/callback-compensation.md
+  h_bb3ca6fb13c5df 3-61,67-69,80-167
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/__tests__/pack-operation-migration.test.ts
+  h_bb3ca6fb13c5df 10,84
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/callback-compensation-authority.ts
+  h_bb3ca6fb13c5df 22
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/callback-compensation-repository.ts
+  h_bb3ca6fb13c5df 3,5,7-13,15-27,29
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/callback-compensation-source.ts
+  h_bb3ca6fb13c5df 39,41,46,48-84
+apps/evolverun/clawweb/public/modules/workflow/server/routes/__tests__/callback-compensations-integration.test.ts
+  h_bb3ca6fb13c5df 1-7,10-15,17-28,30,32-44,46-53,55-64,66-69,71-77
+apps/evolverun/clawweb/public/modules/workflow/server/routes/__tests__/callback-compensations.test.ts
+  h_bb3ca6fb13c5df 11,58,60-63,65,67-68,70-93
+apps/evolverun/clawweb/public/modules/workflow/server/routes/callback-compensations.ts
+  h_bb3ca6fb13c5df 4,9,87-90,101,103-104,108,110-113,116
+apps/evolverun/clawweb/public/modules/workflow/server/services/callback-compensation/__tests__/eligibility.test.ts
+  h_bb3ca6fb13c5df 16-17,19-20,30,32-35,75,82-83
+apps/evolverun/clawweb/public/modules/workflow/server/services/callback-compensation/__tests__/execute.test.ts
+  h_bb3ca6fb13c5df 3-6,8,10-12,14,16,22,28-51,54-65,68-176
+apps/evolverun/clawweb/public/modules/workflow/server/services/callback-compensation/__tests__/fixture.ts
+  h_bb3ca6fb13c5df 18,47,49-51,58
+apps/evolverun/clawweb/public/modules/workflow/server/services/callback-compensation/__tests__/pagination.test.ts
+  h_bb3ca6fb13c5df 3,5-6,8-32,34-44,46-52,54-57,59-62,64-69,71-77,79-84
+apps/evolverun/clawweb/public/modules/workflow/server/services/callback-compensation/__tests__/run-markers.test.ts
+  h_bb3ca6fb13c5df 3,5-8,10,12-28,31-34
+apps/evolverun/clawweb/public/modules/workflow/server/services/callback-compensation/__tests__/schema.test.ts
+  h_bb3ca6fb13c5df 7,23-24,28-29,51
+apps/evolverun/clawweb/public/modules/workflow/server/services/callback-compensation/__tests__/terminal.test.ts
+  h_bb3ca6fb13c5df 18,20-21,24,28-29,37,39,41-43,51-54,57,60,65,69,73-76,79-80,86-88,95,97,101,114,116-119,121-125
+apps/evolverun/clawweb/public/modules/workflow/server/services/callback-compensation/policy.ts
+  h_bb3ca6fb13c5df 27-29
+apps/evolverun/clawweb/public/modules/workflow/server/services/callback-compensation/service.ts
+  h_bb3ca6fb13c5df 3,7-9,14,20-21,24-26,32,40,57,81,84,86,90-92,96-100,104-115,117-133,135-153,155,157,160
+apps/evolverun/clawweb/public/modules/workflow/server/services/callback-compensation/terminal.ts
+  h_bb3ca6fb13c5df 19
+apps/evolverun/clawweb/public/modules/workflow/server/services/callback-compensation/types.ts
+  h_bb3ca6fb13c5df 11,14-15,24,26,31-36,52-53
+apps/evolverun/clawweb/public/modules/workflow/web/api/__tests__/callback-compensation.test.ts
+  h_bb3ca6fb13c5df 1-3,5,8-12,15,17-20,23-24,28-29,31-33,35,38-41,43-124,126-141,143-166,168-205
+apps/evolverun/clawweb/public/modules/workflow/web/api/callback-compensation-protocol.ts
+  h_bb3ca6fb13c5df 2-3,77,81,98-99,116,122,132-133,135-136,138-143,145-151
+apps/evolverun/clawweb/public/modules/workflow/web/api/callback-compensation.ts
+  h_bb3ca6fb13c5df 2,8,17,22,61-62,70-76
+apps/evolverun/clawweb/public/modules/workflow/web/components/callback-compensation/CallbackCompensation.tsx
+  h_bb3ca6fb13c5df 3,19,32,37,51,55-63,85
+apps/evolverun/clawweb/public/modules/workflow/web/components/callback-compensation/CallbackCompensationBatch.tsx
+  h_bb3ca6fb13c5df 17,20-21,27-29,46,109,118,129,154,159,161,163,165-166,172
+apps/evolverun/clawweb/public/modules/workflow/web/components/callback-compensation/CallbackCompensationConfirm.tsx
+  h_bb3ca6fb13c5df 65,73
+apps/evolverun/clawweb/public/modules/workflow/web/components/callback-compensation/CallbackCompensationDialog.tsx
+  h_bb3ca6fb13c5df 27,51,83,97,108,110
+apps/evolverun/clawweb/public/modules/workflow/web/components/callback-compensation/CallbackCompensationPreview.tsx
+  h_bb3ca6fb13c5df 30,157,160-166
+apps/evolverun/clawweb/public/modules/workflow/web/components/callback-compensation/CallbackCompensationResult.tsx
+  h_bb3ca6fb13c5df 13,24,26,28,30,32-33,44,69-71,74,76
+apps/evolverun/clawweb/public/modules/workflow/web/components/callback-compensation/CallbackCompensationScope.tsx
+  h_bb3ca6fb13c5df 123
+apps/evolverun/clawweb/public/modules/workflow/web/components/callback-compensation/__tests__/BlockedCapabilities.test.tsx
+  h_bb3ca6fb13c5df 1-36
+apps/evolverun/clawweb/public/modules/workflow/web/components/callback-compensation/__tests__/CallbackCompensation.test.tsx
+  h_bb3ca6fb13c5df 1-2,10-11,13,15,17-18,20,22,24,28-33,35,37-42,44,46-55,57-73,75,78,80-104,106-119,124-139
+apps/evolverun/clawweb/public/modules/workflow/web/components/callback-compensation/__tests__/CallbackCompensationFlow.test.tsx
+  h_bb3ca6fb13c5df 1-2,7,10,12,14-20,22-41,44-46,48,52-62,64,66-92,94-120,123-151,153-158,160-183,186-193,195-199,202,204-232
+apps/evolverun/clawweb/public/modules/workflow/web/components/callback-compensation/__tests__/CallbackCompensationIdentityLifecycle.test.tsx
+  h_bb3ca6fb13c5df 14
+apps/evolverun/clawweb/public/modules/workflow/web/components/callback-compensation/__tests__/CallbackCompensationLogRules.test.tsx
+  h_bb3ca6fb13c5df 5,16,25-26,34,54,69,92,95-97,102-103,105,109,115-116,119
+apps/evolverun/clawweb/public/modules/workflow/web/components/callback-compensation/__tests__/CallbackCompensationProgress.test.tsx
+  h_bb3ca6fb13c5df 1-2,9-10,12,15-23,27-38,40-44,46-55,57-62,64-67
+apps/evolverun/clawweb/public/modules/workflow/web/components/callback-compensation/__tests__/CallbackCompensationSecurityErrors.test.tsx
+  h_bb3ca6fb13c5df 1-130
+apps/evolverun/clawweb/public/modules/workflow/web/components/callback-compensation/__tests__/CallbackCompensationTerminal.test.tsx
+  h_bb3ca6fb13c5df 19,49-52,70,95-96,104
+apps/evolverun/clawweb/public/modules/workflow/web/components/workflow-workspace/__tests__/CallbackCompensationOverview.test.tsx
+  h_bb3ca6fb13c5df 7,14,68,183-184
+apps/evolverun/clawweb/public/modules/workflow/web/hooks/callback-compensation/useCallbackCompensation.ts
+  h_bb3ca6fb13c5df 9,39,45-46,84,86,89,101-102,105-111,118-124,135,144-151,176-178,181
+apps/evolverun/clawweb/public/modules/workflow/web/hooks/callback-compensation/useCallbackCompensationBatch.ts
+  h_bb3ca6fb13c5df 1-3,5,7,12-13,17-18,20-21,25,27-30,35-36,39-107,110-112,114,116-118,126,128-130
+apps/evolverun/clawweb/public/modules/workflow/web/models/__tests__/callbackCompensation.test.ts
+  h_bb3ca6fb13c5df 94,112
+apps/evolverun/clawweb/public/modules/workflow/web/models/__tests__/callbackCompensationErrors.test.ts
+  h_bb3ca6fb13c5df 3,60,64-121
+apps/evolverun/clawweb/public/modules/workflow/web/models/__tests__/callbackCompensationProgress.test.ts
+  h_bb3ca6fb13c5df 16,47
+apps/evolverun/clawweb/public/modules/workflow/web/models/callbackCompensation.ts
+  h_bb3ca6fb13c5df 109
+apps/evolverun/clawweb/public/modules/workflow/web/models/callbackCompensationErrors.ts
+  h_bb3ca6fb13c5df 10-13,18,21-23,28-29,52-53,66-67,69-79
+apps/evolverun/clawweb/public/modules/workflow/web/models/callbackCompensationProgress.ts
+  h_bb3ca6fb13c5df 13,37
+apps/evolverun/clawweb/public/modules/workflow/web/models/callbackCompensationTypes.ts
+  h_bb3ca6fb13c5df 1,13,35,44-45,47-51,66-69
+apps/evolverun/clawweb/public/shared/README.md
+  h_bb3ca6fb13c5df 7-20
+apps/evolverun/clawweb/public/shared/server/__tests__/approval-consumption-migration.test.ts
+  h_bb3ca6fb13c5df 81
+apps/evolverun/clawweb/public/shared/server/__tests__/callback-compensation-migration.test.ts
+  h_bb3ca6fb13c5df 10-69,72,75-81,94-97,101-103,106,108-109,113-114,117,120-122,125-130,132-137,143-146,149-154,156-162,166-172
+apps/evolverun/clawweb/public/shared/server/__tests__/managed-migrations.test.ts
+  h_bb3ca6fb13c5df 202-203,220,235,336,354,459
+apps/evolverun/clawweb/public/shared/server/db/migrations-registry.ts
+  h_bb3ca6fb13c5df 22-24
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "82b59446af67ff776780834cc2e92fcf9a6cd7f7",
+  "prompts": {},
+  "humans": {
+    "h_bb3ca6fb13c5df": {
+      "author": "fudapeng <dapeng.fdp@antgroup.com>"
+    }
+  }
+}
