@@ -62,6 +62,17 @@ for subsequent management. Targets are container-local and are not migrated when
 a container is replaced. CronTargetedOperationsMixin records request, resolved
 binding, transport result/failure and response events without connection credentials.
 
+### OpenAPI trigger outcomes
+
+The OpenAPI run-now response describes the trigger attempt, not the result of
+an existing execution. For compatibility, a declined trigger keeps
+`status=failed`; `reason=already-running` means no duplicate execution was
+started and does not mean the active task failed. `not-due` and `invalid-spec`
+are also preserved. The optional `reason` is null for successful triggers or
+when absent. Other provider text is projected to `cron_api_failed` in both
+public responses and routine diagnostics. Per-instance batch results use the
+same projection. Read run history for actual execution outcomes.
+
 ### Default list and Caller identity
 
 GET /api/cron with no operator_id/device_uuid supports bot_id=all and a specific
