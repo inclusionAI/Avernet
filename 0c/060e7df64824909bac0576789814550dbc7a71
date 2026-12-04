@@ -1,0 +1,21 @@
+apps/backend/tests/corp/core/config/test_corp_overlay_merge.py
+  s_72dc39351db296::t_8625ff757365b3 120-121,123-124
+apps/backend/src/agentclaw/corp/configs/application-prod.yaml
+  s_72dc39351db296::t_8625ff757365b3 708
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "0c060e7df64824909bac0576789814550dbc7a71",
+  "prompts": {},
+  "sessions": {
+    "s_72dc39351db296": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22f57-45e0-7b82-a6ef-0de4cb421cf6",
+        "model": "GLM-5.3"
+      },
+      "human_author": "msjbear <shangjian.msj@antfin.com>"
+    }
+  }
+}
