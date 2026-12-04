@@ -25,7 +25,7 @@ beforeEach(async () => {
   raw.exec(`CREATE TABLE flow_runs (flow_id TEXT COLLATE NOCASE PRIMARY KEY, workflow_id TEXT, status TEXT, retry_epoch INTEGER,
     completed_at INTEGER, result_json TEXT, state_json TEXT, params_json TEXT, gmt_modified INTEGER, failed_count INTEGER,
     started_at INTEGER, input_json TEXT, current_phase TEXT, total_duration_ms INTEGER, total_token_usage INTEGER, succeeded_count INTEGER);
-    CREATE TABLE flow_retry_requests (flow_id TEXT, status TEXT);
+    CREATE TABLE flow_retry_requests (flow_id TEXT, status TEXT, gmt_create INTEGER NOT NULL DEFAULT (unixepoch()));
     CREATE TABLE node_executions (id INTEGER PRIMARY KEY, flow_id TEXT COLLATE NOCASE, node_id TEXT COLLATE NOCASE,
       workflow_id TEXT, attempt INTEGER, status TEXT, version INTEGER, completed_at INTEGER, error_text TEXT, system_context_json TEXT,
       input_json TEXT, output_json TEXT, token_usage_json TEXT, duration_ms INTEGER, executor_type TEXT, node_title TEXT,
@@ -83,7 +83,7 @@ it.each([
   "UPDATE flow_runs SET status = 'failed', completed_at = 5, result_json = '{}';", 'UPDATE flow_runs SET retry_epoch = 3',
   "UPDATE node_executions SET status='succeeded', completed_at=5 WHERE node_id='b'", "UPDATE node_executions SET system_context_json = '{}' WHERE node_id='b'",
   "UPDATE node_executions SET system_context_json = '{\"resultSaveRetryEpoch\":1}' WHERE node_id='b'",
-  "INSERT INTO flow_retry_requests VALUES ('flow','v2_managed')",
+  "INSERT INTO flow_retry_requests (flow_id, status) VALUES ('flow','v2_managed')",
 ])('refuses the entire sibling batch after %s', async sql => {
   raw.exec(sql); const before = rows(); const prior = parent();
   expect(await repo.failResultSave(request)).toBe('conflict');
