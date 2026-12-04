@@ -1,0 +1,42 @@
+apps/backend/tests/corp/core/test_related_config_sync.py
+  s_d7f296cd450321::t_53aee917b350cc 124-125
+  s_d7f296cd450321::t_368bfaa9f4ed9f 1-17,19-123,126-361,363-382,384-424
+  s_d7f296cd450321::t_912ef0d8aefb6d 362
+  s_d7f296cd450321::t_4ab5b66ee4469c 383
+  s_d7f296cd450321::t_a105f182535ac9 18,425
+apps/backend/src/agentclaw/corp/di/modules/infrastructure/corp/app_services.py
+  s_d7f296cd450321::t_3d7a4c6f66d7fc 9
+  s_d7f296cd450321::t_8785795e85bb7e 104
+  s_d7f296cd450321::t_f26dc65d324600 101
+  s_d7f296cd450321::t_5e91130e14ab44 28-31
+  s_d7f296cd450321::t_2c3f6fbca00020 139-165
+apps/backend/src/agentclaw/corp/adapters/http/related_config_sync/router.py
+  s_d7f296cd450321::t_b208529d1d3be2 1-10,14-22,24-103
+  s_d7f296cd450321::t_a105f182535ac9 11-13,23,104
+apps/backend/src/agentclaw/corp/core/aicoding/related_bot/config_sync.py
+  s_d7f296cd450321::t_84071fe88008cc 44
+  s_d7f296cd450321::t_a105f182535ac9 12,14,23,28,648
+  s_d7f296cd450321::t_155592429571b6 289-294,296-304
+  s_d7f296cd450321::t_e6e3abf41d980e 230
+  s_d7f296cd450321::t_26e46a108efe0f 1-11,13,15-22,24-27,29-43,45-129,145-153,155-229,231-288,295,305-439,444-539,549-647
+  s_d7f296cd450321::t_ec8425c057dc31 154
+  s_d7f296cd450321::t_1f08aaeffb7639 540-548
+  s_d7f296cd450321::t_8f4a3b5949379d 440-443
+  s_d7f296cd450321::t_6c16b1a6e22fef 130-144
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "bc8f328bc10f08e66ded98ae40b481872f8a0d24",
+  "prompts": {},
+  "sessions": {
+    "s_d7f296cd450321": {
+      "agent_id": {
+        "tool": "antcc",
+        "id": "ff7c5685-d40f-4c5b-bf66-3cf3b4cabb86",
+        "model": "antchat/DeepSeek-V4.1-Flash-1017"
+      },
+      "human_author": "CapQing <honghu.hq@antgroup.com>"
+    }
+  }
+}
