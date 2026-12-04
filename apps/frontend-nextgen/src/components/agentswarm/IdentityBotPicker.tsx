@@ -20,9 +20,9 @@ export interface IdentityBotPickerProps {
 /**
  * Run-level identity source for an Agent Compute run.
  *
- * One selection for the whole run — the gateway carries `identity_bot_id` once
- * on the submit, not per agent. The caller renders this only when the run
- * actually provisions Bots, so there is no exemption branch to carry here.
+ * The default for agents that have no source of their own — inline agents and
+ * definition references. An agent created from a Bot runs as that Bot instead,
+ * so this selection does not govern it; the agent card says which Bot it uses.
  */
 export function IdentityBotPicker({
   options,
@@ -60,6 +60,7 @@ export function IdentityBotPicker({
 
       <p className="text-xs text-muted-foreground">
         本次计算任务将使用所选 Bot 的权限执行，仅可选择你拥有管理权限的 Bot。
+        从 Bot 添加的 Agent 沿用其来源 Bot。
       </p>
 
       {error ? (

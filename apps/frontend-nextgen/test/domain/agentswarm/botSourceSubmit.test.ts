@@ -44,8 +44,31 @@ test('a bot-sourced roster submits bot_refs and no agent_refs', () => {
   expect(dto.agents).toBeUndefined();
 });
 
-test('the run-level identity source travels with a bot roster', () => {
-  expect(toSubmitDTO(draft(), 'acme').identity_bot_id).toBe('identity_bot');
+test('a bot roster does not send a run-level identity source', () => {
+  // Each entry runs as its own Bot, so a run-level value would only be
+  // consulted for an agent with no source — which this form never produces.
+  const dto = toSubmitDTO(draft(), 'acme');
+  expect(dto.identity_bot_id).toBeUndefined();
+  // Omitting the per-agent field is what makes the gateway use the source Bot.
+  expect(dto.bot_refs?.[0]).not.toHaveProperty('identity_bot_id');
+});
+
+test('an identity equal to the source Bot is omitted, not restated', () => {
+  // Saying it explicitly is the same thing said longer; the default is the
+  // contract, and restating it would freeze the default into the request.
+  const dto = toSubmitDTO(
+    draft({ refs: [botSourceRef('1', { identityBotId: 'bot_1' })] }),
+    'acme',
+  );
+  expect(dto.bot_refs?.[0]).not.toHaveProperty('identity_bot_id');
+});
+
+test('an explicit per-agent identity is sent on that entry', () => {
+  const dto = toSubmitDTO(
+    draft({ refs: [botSourceRef('1', { identityBotId: 'other_bot' })] }),
+    'acme',
+  );
+  expect(dto.bot_refs?.[0].identity_bot_id).toBe('other_bot');
 });
 
 test('an alias is omitted rather than sent empty', () => {
@@ -78,11 +101,18 @@ test('a mixed roster is refused with a message about the roster', () => {
   expect(() => toSubmitDTO(mixed, 'acme', { l: 'd1' })).toThrow(/不能混用/);
 });
 
-test('a bot roster always requires an identity source', () => {
+test('a bot roster needs no run-level identity source', () => {
+  // Every entry runs as the Bot it was exported from, so the run-level picker
+  // is not consulted and its absence must not block the submit.
+  expect(validateIdentitySource({ bot_refs: [{ bot_id: 'b', owner_id: 'u' }] })).toBeNull();
   const withoutIdentity = draft({ identityBotId: null });
-  expect(validateIdentitySource({ bot_refs: [{ bot_id: 'b', owner_id: 'u' }] })).toMatch(/执行权限 Bot/);
-  // And the submit path surfaces the same refusal.
-  expect(toSubmitDTO(withoutIdentity, 'acme').identity_bot_id).toBeUndefined();
+  expect(toSubmitDTO(withoutIdentity, 'acme').bot_refs).toHaveLength(1);
+  expect(canSubmit(withoutIdentity)).toBe(true);
+});
+
+test('an inline bot agent still requires a run-level identity source', () => {
+  // Inline agents have no source of their own, so they still need the picker.
+  expect(validateIdentitySource({ agents: [{ name: 'a', role: 'r', kind: 'bot' }] })).toMatch(/执行权限 Bot/);
 });
 test('an unresolved bot source blocks submit with a reason naming the agent', () => {
   const ref = botSourceRef('1', { sourceBotId: undefined });

@@ -2,7 +2,7 @@
 import '@testing-library/jest-dom';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { ComputeConfigForm } from '@/components/agentswarm/ComputeConfigForm';
-import { createNewAgentRef, type ComputeDraft } from '@/domain/agentswarm/draft';
+import { createBotSourceRef, createNewAgentRef, type ComputeDraft } from '@/domain/agentswarm/draft';
 import type { IdentityOption } from '@/domain/agentswarm/identityOptions';
 
 // The form reads the definition library so a typed name can resolve to it; the
@@ -207,4 +207,24 @@ test('填入示例任务 reuses definitions a previous submit already saved', ()
   );
   expect(filled.refs.every((ref: { origin: string }) => ref.origin === 'library')).toBe(true);
   expect(onChange).not.toHaveBeenCalled();
+});
+
+test('a mixed-roster error is shown once, not on the manifest or the footer too', () => {
+  // One problem, one place: it used to be filed under 'agents' (which the YAML
+  // panel also read) and the footer echoed issues[0] on top of the field alert.
+  const bot = createBotSourceRef(
+    { realBotId: 'bot_1', botId: 'bot_1', displayName: '助手', ownerId: 'u1' },
+    { document: "schema_version: 1\nscript:\n  body: ''\n", warnings: [] },
+  );
+  renderForm({ ...botDraft({ refs: [newRef({ key: 'n', name: 'inline', role: 'r' }), { ...bot, key: 'b' }] }) });
+  fireEvent.click(screen.getByRole('button', { name: /提交|创建/ }));
+  expect(screen.getAllByText(/不能混用/)).toHaveLength(1);
+});
+
+test('a submit-level refusal still shows in the footer', () => {
+  // It has no field of its own, so the footer is its only home.
+  renderForm(botDraft(), {
+    submitIssues: [{ field: 'submit', message: '网关拒绝了本次提交' }],
+  });
+  expect(screen.getByText('网关拒绝了本次提交')).toBeInTheDocument();
 });

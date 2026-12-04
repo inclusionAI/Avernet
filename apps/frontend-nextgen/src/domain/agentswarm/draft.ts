@@ -72,11 +72,18 @@ export interface AgentRefDraft {
    */
   sourceDocument?: string;
   sourceDocumentWarnings?: string[];
+  /**
+   * For a `bot` entry: the Bot whose identity this agent runs under, when the
+   * operator pointed it somewhere other than its own source Bot. Blank means
+   * "use the source Bot", which is the gateway's default for a bot reference —
+   * sending the source Bot explicitly would be the same thing said longer.
+   */
+  identityBotId?: string;
 }
 
 export interface DraftIssue {
   /** `submit` carries a gateway refusal, which belongs to no single field. */
-  field: 'goal' | 'agents' | 'identity' | 'options' | 'submit';
+  field: 'goal' | 'agents' | 'manifest' | 'identity' | 'options' | 'submit';
   message: string;
 }
 
@@ -129,7 +136,9 @@ export function validateDraft(draft: ComputeDraft): DraftIssue[] {
     const validation = validateManifest(ref.body.config_manifest ?? '');
     if (!validation.ok) {
       issues.push({
-        field: 'agents',
+        // Its own field: this message belongs on the manifest editor, and
+        // filing it under 'agents' made the roster alert print it as well.
+        field: 'manifest',
         message: `${ref.body.name.trim() || '未命名 Agent'} 的配置清单无法提交：${summarizeIssues(validation.issues)}`,
       });
       break;
@@ -194,8 +203,15 @@ export function validateDraft(draft: ComputeDraft): DraftIssue[] {
 
   const optionIssue = validateOptions(draft.options)[0];
   if (optionIssue) issues.push({ field: 'options', message: optionIssue.message });
-  // Only a roster that provisions Bots needs an execution-permission Bot.
-  const needsIdentity = draft.refs.some((ref) => ref.body.kind === 'bot');
+  // Only an agent that provisions a Bot needs an execution-permission Bot, and
+// only when it has no source of its own. A bot-origin entry runs as the Bot it
+// was exported from, so the run-level picker does not govern it.
+  const needsIdentity = draft.refs.some(
+    (ref) =>
+      ref.body.kind === 'bot' &&
+      ref.origin !== 'bot' &&
+      !(ref.identityBotId || '').trim(),
+  );
   if (needsIdentity && !(draft.identityBotId || '').trim()) {
     issues.push({ field: 'identity', message: IDENTITY_REQUIRED_MESSAGE });
   }
@@ -280,10 +296,19 @@ export function toSubmitDTO(
       if (role) entry.role = role;
       const instructions = (ref.body.instructions || '').trim();
       if (instructions) entry.instructions = instructions;
+      // A bot reference runs as the Bot it was exported from unless the
+      // operator pointed it elsewhere. Sending the run-level value here would
+      // override that default and make an agent provision from one Bot's
+      // configuration while applying for another's passport.
+      const perAgentIdentity = (ref.identityBotId || '').trim();
+      if (perAgentIdentity && perAgentIdentity !== botId) {
+        entry.identity_bot_id = perAgentIdentity;
+      }
       return entry;
     });
-    const identityBot = (draft.identityBotId || '').trim();
-    if (identityBot) dto.identity_bot_id = identityBot;
+    // The run-level source is not sent alongside bot references: every entry
+    // resolves to its own Bot, so a run-level value could only be consulted
+    // for an agent that has none — which this form never produces.
     const botOptions = normalizeOptions(draft.options);
     if (botOptions) dto.options = botOptions;
     return dto;
