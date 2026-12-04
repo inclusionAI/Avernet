@@ -77,6 +77,24 @@ def api(sim_api):
 
 
 @pytest.fixture
+def listed_item(api):
+    """Find a resource by identity in a paginated Simulator collection."""
+
+    def find(path, field, value, **query):
+        page = 1
+        while True:
+            result = api("GET", path, page=page, page_size=50, **query)
+            for item in result["items"]:
+                if item[field] == value:
+                    return item
+            if not result["items"] or page * 50 >= result["total"]:
+                pytest.fail(f"{field}={value!r} absent from {path}")
+            page += 1
+
+    return find
+
+
+@pytest.fixture
 def track(resource_registry, api):
     def register(kind, route, *, read_path=None, before_delete=None, **query):
         def remove():
@@ -136,6 +154,7 @@ def signed_api(backend_client, signing_key, e2e_recorder):
         body=None,
         application=None,
         query=None,
+        include_user_id=True,
     ):
         now = int(time.time())
         principals = [
@@ -172,7 +191,7 @@ def signed_api(backend_client, signing_key, e2e_recorder):
             method,
             path,
             headers={"X-Avernet-Principal": token},
-            params={"user_id": actor, **(query or {})},
+            params={**({"user_id": actor} if include_user_id else {}), **(query or {})},
             json=body,
         )
         assert response.status_code == status, (
