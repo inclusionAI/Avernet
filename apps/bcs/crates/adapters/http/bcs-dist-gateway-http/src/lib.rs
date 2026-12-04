@@ -17,7 +17,8 @@
 //! Push notifications are not supported (agent card and `-32003`).
 //!
 //! SSE clients can return an opaque event ID through `Last-Event-ID`. The
-//! [cursor codec](cursor) supports legacy IDs and namespaced task-feed IDs.
+//! [cursor codec](cursor) preserves the replay token's backend, generation,
+//! and opaque value in format 2.
 
 mod card;
 mod content;
