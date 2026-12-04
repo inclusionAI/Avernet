@@ -77,8 +77,9 @@ test_singlebox_bcs_launcher_exports_matching_principal_aliases() (
       "${BCS_SECRET_BCS_API_PRINCIPAL_SIGNING_KEY-<unset>}" > "$capture"
   }
 
-  export BCS_SERVER_ENV=local
+  export BCS_SERVER_ENV=local SERVER_ENV=local
   unset AVERNET_SECRET_PRINCIPAL_SIGNING_KEY_VALUE BCS_SECRET_BCS_API_PRINCIPAL_SIGNING_KEY
+  unset principal_signing_key AGENTCLAW_SECRET_GATEWAY_PRINCIPAL_SIGNING_KEY_VALUE
   : > "$starts"
   : > "$stops"
   rm -f "$capture"
@@ -89,12 +90,14 @@ test_singlebox_bcs_launcher_exports_matching_principal_aliases() (
 
   export AVERNET_SECRET_PRINCIPAL_SIGNING_KEY_VALUE="old-side-key"
   unset BCS_SECRET_BCS_API_PRINCIPAL_SIGNING_KEY
+  unset principal_signing_key AGENTCLAW_SECRET_GATEWAY_PRINCIPAL_SIGNING_KEY_VALUE
   rm -f "$capture"
   start_bcs_binary >/dev/null 2>&1 || fail "singlebox BCS start failed for a one-sided Principal key"
   wait_for_nonempty_file "$capture" || fail "singlebox stub BCS child never received the one-sided key"
   assert_eq $'principal=old-side-key\napi_auth=old-side-key' \
     "$(cat "$capture")" "singlebox one-sided Principal aliases"
 
+  unset principal_signing_key AGENTCLAW_SECRET_GATEWAY_PRINCIPAL_SIGNING_KEY_VALUE
   export AVERNET_SECRET_PRINCIPAL_SIGNING_KEY_VALUE="same-side-key"
   export BCS_SECRET_BCS_API_PRINCIPAL_SIGNING_KEY="same-side-key"
   rm -f "$capture"
@@ -117,6 +120,7 @@ test_singlebox_bcs_launcher_exports_matching_principal_aliases() (
 
   export BCS_SERVER_ENV=dev
   unset AVERNET_SECRET_PRINCIPAL_SIGNING_KEY_VALUE BCS_SECRET_BCS_API_PRINCIPAL_SIGNING_KEY
+  unset principal_signing_key AGENTCLAW_SECRET_GATEWAY_PRINCIPAL_SIGNING_KEY_VALUE
   rm -f "$capture"
   start_bcs_binary >/dev/null 2>&1 || fail "singlebox BCS start failed for a non-local server env"
   wait_for_nonempty_file "$capture" || fail "singlebox stub BCS child never ran for a non-local server env"
@@ -213,7 +217,55 @@ STUB
     "$(cat "$capture")" "5bot non-local must not inject a default Principal key"
 )
 
+test_singlebox_gateway_uses_the_shared_local_key() (
+  setup_env
+  export GATEWAY_DIR="${TEST_ROOT}/gateway"
+  export BCS_SERVER_ENV=local SERVER_ENV=local
+  unset AVERNET_SECRET_PRINCIPAL_SIGNING_KEY_VALUE principal_signing_key
+  unset AGENTCLAW_SECRET_GATEWAY_PRINCIPAL_SIGNING_KEY_VALUE
+  export BCS_SECRET_BCS_API_PRINCIPAL_SIGNING_KEY="fixture-one-sided"
+  export CAPTURE="${DEP_DIR}/gateway-principal-env"
+  mkdir -p "${GATEWAY_DIR}/scripts"
+  source "${ROOT}/singlebox/modules/gateway.sh"
+  cat > "$GATEWAY_APP_SCRIPT" <<'EOF'
+#!/usr/bin/env bash
+# The shipped Gateway app reads principal_signing_key, not the BCS alias.
+printf '%s|%s|%s\n' "${principal_signing_key-<unset>}" \
+  "${AVERNET_SECRET_PRINCIPAL_SIGNING_KEY_VALUE-<unset>}" \
+  "${AGENTCLAW_SECRET_GATEWAY_PRINCIPAL_SIGNING_KEY_VALUE-<unset>}" > "$CAPTURE"
+EOF
+  chmod +x "$GATEWAY_APP_SCRIPT"
+  gateway_setup() { :; }
+  check_directory_exists() { :; }
+  stop_port_processes_if_owned() { :; }
+  stop_matching_processes_if_owned() { :; }
+  require_port_available_after_owned_stop() { :; }
+  gateway_ready() { :; }
+  gateway_start >/dev/null 2>&1 || fail "singlebox Gateway did not start with a one-sided key"
+  assert_eq "fixture-one-sided|fixture-one-sided|fixture-one-sided" \
+    "$(cat "$CAPTURE")" "Gateway signer must share BCS and Backend key"
+  cd "$ROOT"
+
+  # Separate launch commands must reject mismatched keys before touching a service.
+  rm "$CAPTURE"
+  stop_port_processes_if_owned() { touch "$CAPTURE"; }
+  export principal_signing_key="fixture-disagreement"
+  if gateway_start >/dev/null 2>&1; then
+    fail "singlebox Gateway accepted a conflicting signer key"
+  fi
+  [ ! -e "$CAPTURE" ] || fail "Gateway touched the service before rejecting mismatched keys"
+
+  export BCS_SERVER_ENV=dev SERVER_ENV=dev
+  unset principal_signing_key AVERNET_SECRET_PRINCIPAL_SIGNING_KEY_VALUE
+  unset BCS_SECRET_BCS_API_PRINCIPAL_SIGNING_KEY AGENTCLAW_SECRET_GATEWAY_PRINCIPAL_SIGNING_KEY_VALUE
+  stop_port_processes_if_owned() { :; }
+  gateway_start >/dev/null 2>&1 || fail "singlebox non-local Gateway did not start"
+  assert_eq "<unset>|<unset>|<unset>" "$(cat "$CAPTURE")" \
+    "Singlebox must not inject the local key on a non-local Gateway launch"
+)
+
 test_singlebox_bcs_launcher_exports_matching_principal_aliases
 test_five_bot_bcs_launcher_exports_matching_principal_aliases
+test_singlebox_gateway_uses_the_shared_local_key
 
 printf 'PASS: singlebox Principal environment wiring tests\n'

@@ -230,13 +230,19 @@ Principal signing key:
   mapping for the logical `[api.auth.gateway].signing_key_secret`
   `bcs-api-principal-signing-key`.
 
-Local launchers (`singlebox`, the 5-bot/coverage scripts) source
+Local launchers (Singlebox, the 5-bot/coverage scripts, `dev-gateway.sh`, and
+`test-master-slave/setup.sh`) source
 `scripts/local_principal_env.sh` and call `bcs_resolve_local_principal_env`.
 It fails before starting any service when both aliases are non-empty and
 different, fills the missing alias from the other, and only for local
 development falls back to the public placeholder
 `avernet-dev-signing-key-NOT-FOR-PROD`. That placeholder is not a server
 default; non-local startup paths must not inject it.
+
+When Singlebox starts a local stack, it also pairs Gateway's `principal_signing_key`
+and Backend's `AGENTCLAW_SECRET_GATEWAY_PRINCIPAL_SIGNING_KEY_VALUE` with the
+BCS aliases. Any one non-empty value is enough; conflicting values are rejected
+before the affected service is restarted.
 
 A direct `cargo run` bypasses the launcher, so export both aliases yourself:
 

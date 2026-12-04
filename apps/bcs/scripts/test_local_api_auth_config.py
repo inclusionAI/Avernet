@@ -8,6 +8,8 @@ not a compatibility deployment. The legacy ``[auth]`` chain and the
 Run with ``python3 apps/bcs/scripts/test_local_api_auth_config.py``.
 """
 
+import subprocess
+import tempfile
 import tomllib
 import unittest
 from pathlib import Path
@@ -87,6 +89,26 @@ class LocalApiAuthConfigTest(unittest.TestCase):
         self.assertEqual(
             self.config["secret"]["providers"]["env"]["prefix"], "BCS_SECRET_"
         )
+
+
+class StandaloneLauncherApiAuthConfigTest(unittest.TestCase):
+    def test_generated_configs_enable_explicit_gateway_auth(self):
+        bcs = CONFIG.parents[1]
+        for name in ("dev-gateway.sh", "test-master-slave/setup.sh"):
+            with self.subTest(launcher=name), tempfile.TemporaryDirectory() as tmp:
+                launcher = bcs / "scripts" / name
+                # Exercise the real config writer without building or starting
+                # BCS/OpenClaw, or touching local profiles and service ports.
+                start = 'cat > "$CONFIG_DIR/bcs-config.toml" <<EOF'
+                writer = 'source "$PROJECT_ROOT/scripts/local_principal_env.sh"\n' + start
+                writer += launcher.read_text().split(start, 1)[1].split("# ── Step", 1)[0]
+                env = {"PATH": "/usr/bin:/bin", "CONFIG_DIR": tmp, "WORK_DIR": tmp,
+                       "BOTS_DIR": tmp, "LOG_DIR": tmp, "BCS_PORT": "21000",
+                       "SCRIPT_DIR": str(launcher.parent), "PROJECT_ROOT": str(bcs)}
+                subprocess.run(["bash", "-euc", writer], env=env, check=True)
+                config = tomllib.loads((Path(tmp) / "bcs-config.toml").read_text())
+                self.assertEqual(config["api"]["auth"], EXPECTED_API_AUTH)
+                self.assertEqual(config["secret"]["provider"], "env")
 
 
 if __name__ == "__main__":

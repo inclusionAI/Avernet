@@ -3,10 +3,7 @@
 [[ -n "${_BCS_SH_LOADED:-}" ]] && return 0
 _BCS_SH_LOADED=1
 
-# Load the Principal environment helper from this module's own source location;
-# BCS_DIR is a replaceable runtime data directory in isolated tests.
-_BCS_MODULE_CODE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-source "${_BCS_MODULE_CODE_DIR}/../../apps/bcs/scripts/local_principal_env.sh" || return $?
+source "$(dirname "${BASH_SOURCE[0]}")/principal_env.sh" || return $?
 
 # Service-specific constants
 DEFAULT_BCS_PORT="21000"
@@ -666,7 +663,13 @@ start_bcs_binary() {
     # two aliases before touching the service port or generating runtime config,
     # so a conflicting pair fails without side effects.
     if [ "${BCS_SERVER_ENV}" = "local" ]; then
-        bcs_resolve_local_principal_env || return $?
+        if [ "${SERVER_ENV:-local}" = "local" ]; then
+            singlebox_resolve_local_principal_env || return $?
+        else
+            # A separately configured non-local Gateway must not inherit a
+            # development key from a local BCS instance.
+            bcs_resolve_local_principal_env || return $?
+        fi
     fi
 
     stop_port_processes_if_owned "${BCS_PORT}" "${PROJECT_ROOT}" "existing BCS"
