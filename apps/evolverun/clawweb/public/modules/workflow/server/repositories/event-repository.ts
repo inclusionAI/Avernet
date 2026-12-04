@@ -3,6 +3,8 @@
  * No dependency on ClawFlow; shares the same database schema.
  */
 import type { IDatabase } from "@avernet/clawweb-shared/server/db";
+import { isReservedRecoveryLaunchEvent, RECOVERY_LAUNCH_EVENT } from "./run-recovery-launch-evidence.js";
+import { RECOVERY_RETRY_EVENT } from "./run-recovery-retry-admission.js";
 
 export type FlowEventRow = {
   id: number;
@@ -51,8 +53,8 @@ export class FlowEventRepository {
     const offset = options.offset ?? 0;
     try {
       return await this.db.query<FlowEventRow>(
-        "SELECT * FROM flow_events WHERE flow_id = ? ORDER BY time DESC LIMIT ? OFFSET ?",
-        [flowId, limit, offset],
+        "SELECT * FROM flow_events WHERE flow_id = ? AND event_type <> ? ORDER BY time DESC LIMIT ? OFFSET ?",
+        [flowId, RECOVERY_LAUNCH_EVENT, limit, offset],
       );
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
@@ -71,8 +73,8 @@ export class FlowEventRepository {
     const offset = options.offset ?? 0;
     try {
       return await this.db.query<FlowEventRow>(
-        "SELECT * FROM flow_events WHERE workflow_id = ? AND time >= ? AND time <= ? ORDER BY time DESC LIMIT ? OFFSET ?",
-        [workflowId, startTime, endTime, limit, offset],
+        "SELECT * FROM flow_events WHERE workflow_id = ? AND time >= ? AND time <= ? AND event_type <> ? ORDER BY time DESC LIMIT ? OFFSET ?",
+        [workflowId, startTime, endTime, RECOVERY_LAUNCH_EVENT, limit, offset],
       );
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
@@ -102,6 +104,8 @@ export class FlowEventRepository {
     // both the reserved namespace and disguised IDs carrying its audit marker.
     if (event.id.startsWith("aistudio_manual_")
       || (event.data?.source === "aistudio-train" && event.data?.manual === true)) return false;
+    // Recovery receipts are written only by the transaction that admits the epoch.
+    if (isReservedRecoveryLaunchEvent(event.id, event.type) || event.type === RECOVERY_RETRY_EVENT || event.id.startsWith('cortex-retry-admitted:')) return false;
     try {
       const now = this.db.dialect.now();
       await this.db.exec(

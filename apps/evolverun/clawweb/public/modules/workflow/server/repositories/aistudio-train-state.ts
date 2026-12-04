@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { IDatabase } from '@avernet/clawweb-shared/server/db';
+import { isSQLiteInTransaction } from '@avernet/clawweb-shared/server/db/sqlite-database';
 
 export const WATCH_STATE_OWNER = 'aistudio-train-watch:v1';
 export const watchStateDescription = (w: {ownerBotId:string;phase:string;canceled:boolean}): string =>
@@ -74,4 +75,80 @@ export async function assertAIStudioStateSchema(db: IDatabase): Promise<void> {
   if (![...indexes.values()].some(fields => fields.length === 1 && fields[0].column_name === 'config_key' && fields[0].prefix_length === null)) {
     throw new Error('AIStudio state requires an existing full-column unique config_key constraint');
   }
+}
+
+export const AISTUDIO_STATE_SCHEMA_CACHE_TTL_MS = 60_000;
+const verifiedUntil = new WeakMap<IDatabase, number>();
+const inFlightProbes = new WeakMap<IDatabase, {
+  promise: Promise<void>;
+  usesPool: boolean;
+  cacheable: boolean;
+  publishedByTransaction: boolean;
+}>();
+
+/** Cache successful remote schema observations. Write transactions use their
+ * connection on a cache miss unless another connection can safely do the work. */
+export function assertAIStudioStateSchemaCached(
+  rootDb: IDatabase,
+  probeDb: IDatabase = rootDb,
+  ttlMs = AISTUDIO_STATE_SCHEMA_CACHE_TTL_MS,
+): Promise<void> {
+  // SQLite's root handle can reenter its transaction. Keep that observation
+  // separate from work queued behind the transaction and from its callers.
+  if (isSQLiteInTransaction(probeDb)) return assertAIStudioStateSchema(probeDb);
+
+  const remote = rootDb.dbType === 'mysql' || rootDb.dbType === 'zdas';
+  const canCache = remote && ttlMs > 0;
+  if (canCache && Date.now() < (verifiedUntil.get(rootDb) ?? -Infinity)) {
+    return Promise.resolve();
+  }
+
+  const inFlight = inFlightProbes.get(rootDb);
+  if (inFlight) {
+    if (!inFlight.usesPool || probeDb === rootDb) return inFlight.promise;
+
+    // A transaction already holds a connection. A root readiness probe can
+    // still need a connection from the same pool, so waiting here can deadlock.
+    return assertAIStudioStateSchema(probeDb).then(() => {
+      const now = Date.now();
+      if (canCache && inFlightProbes.get(rootDb) === inFlight && inFlight.cacheable
+        && now >= (verifiedUntil.get(rootDb) ?? -Infinity)) {
+        verifiedUntil.set(rootDb, now + ttlMs);
+        // The older root observation must not extend this verified window.
+        inFlight.publishedByTransaction = true;
+      }
+    }, error => {
+      const pending = inFlightProbes.get(rootDb);
+      if (pending) pending.cacheable = false;
+      verifiedUntil.delete(rootDb);
+      throw error;
+    });
+  }
+
+  const probe = {
+    usesPool: remote && probeDb === rootDb,
+    cacheable: true,
+    publishedByTransaction: false,
+    promise: assertAIStudioStateSchema(probeDb).then(() => {
+      if (canCache && probe.cacheable && !probe.publishedByTransaction && inFlightProbes.get(rootDb) === probe) {
+        verifiedUntil.set(rootDb, Date.now() + ttlMs);
+      }
+    }, error => {
+      if (inFlightProbes.get(rootDb) === probe) verifiedUntil.delete(rootDb);
+      throw error;
+    }).finally(() => {
+      if (inFlightProbes.get(rootDb) === probe) inFlightProbes.delete(rootDb);
+    }),
+  };
+  inFlightProbes.set(rootDb, probe);
+  return probe.promise;
+}
+
+export function assertAIStudioStateSchemaForReadiness(db: IDatabase): Promise<void> {
+  return assertAIStudioStateSchemaCached(db, db);
+}
+
+export function resetAIStudioStateSchemaCacheForTests(db: IDatabase): void {
+  verifiedUntil.delete(db);
+  inFlightProbes.delete(db);
 }

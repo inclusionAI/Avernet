@@ -5,6 +5,8 @@ import { Input } from './Input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from './Select';
 
 export interface PaginationProps {
+  /** 是否展示总条数；隐藏时仍用 total 计算翻页边界。 */
+  showTotal?: boolean;
   /** 当前页码（1-based） */
   current: number;
   /** 每页条数 */
@@ -47,6 +49,7 @@ function pageSequence(current: number, totalPages: number): number[] {
 
 /** 简单分页器：数字页码 + 上一页/下一页，可选每页条数选择与跳页输入 */
 export function Pagination({
+  showTotal = true,
   current,
   pageSize,
   total,
@@ -83,9 +86,11 @@ export function Pagination({
         className,
       )}
     >
-      <span className="tabular-nums">
-        共 {total} 条{showPageInfo ? ` · 第 ${current}/${totalPages} 页` : ''}
-      </span>
+      {showTotal && (
+        <span className="tabular-nums">
+          共 {total} 条{showPageInfo ? ` · 第 ${current}/${totalPages} 页` : ''}
+        </span>
+      )}
       <div className={cn('flex flex-wrap items-center gap-3', layout === 'between' ? '' : 'ml-auto')}>
         {showPageSizePicker ? (
           <Select

@@ -33,6 +33,19 @@ class ServiceContainerUpstreamError(ServicePublicationError):
     """The runtime provider failed while serving a container operation."""
 
 
+class ServicePublishWorkflowNotFoundError(ServicePublicationError):
+    """The addressed BaaS publish workflow is absent or hidden from the caller.
+
+    Distinct from :class:`ServicePublicationNotFoundError`: that type reports
+    a local Bot/publication pair that does not exist, while this one relays the
+    upstream BaaS provider's own "publish workflow not found" answer.
+    """
+
+
+class ServicePublishUpstreamError(ServicePublicationError):
+    """The BaaS provider failed while serving a publish-progress query."""
+
+
 class ServicePublicationGateBlockedError(ServicePublicationError):
     """The release is blocked by the unified service-Bot evaluation gate."""
 
@@ -41,6 +54,14 @@ class ServicePublicationGateBlockedError(ServicePublicationError):
         super().__init__(
             str(self.gate_result.get("display_message") or "评测未通过，无法推进发布")
         )
+
+
+class BotRetirementError(Exception):
+    """Administrative retirement refusal; code is an adapter-neutral error category."""
+
+    def __init__(self, message: str, status_code: int = 409):
+        super().__init__(message)
+        self.status_code = status_code
 
 
 class ServicePublicationGatePendingError(ServicePublicationError):

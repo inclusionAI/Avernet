@@ -10,6 +10,7 @@ import CopyBotModal from '@/components/BotWorkshop/CopyBotModal';
 import CreateBotModal from '@/components/BotWorkshop/CreateBotModal';
 import { ExternalBotPanel } from '@/components/BotWorkshop/ExternalBotPanel';
 import { ServiceBotEvalGateBlockedModal } from '@/components/BotWorkshop/ServiceBotEvaluation/ServiceBotEvalGateBlockedModal';
+import { ServicePublicationDrawer } from '@/components/BotWorkshop/ServicePublicationDrawer';
 import { BotGeneralConfigDialog } from '@/components/CollaborationPrivacy/BotGeneralConfigDialog';
 import { PageHeader } from '@/components/Common/PageHeader';
 import { Button } from '@/components/ui/Button';
@@ -19,6 +20,7 @@ import { useBotWorkshop } from '@/hooks/useBotWorkshop';
 import { useServiceBotEvalMenuVisibility } from '@/hooks/useServiceBotEvalMenuVisibility';
 import { getGeneralConfigAvailability, type BotDomain } from '@/services/botWorkshop';
 import { Points } from '@/tracking/points';
+import { markElementReady } from '@/tracking/perf';
 import { Tracert } from '@/utils/tracert';
 import { history } from '@umijs/max';
 import React, { useEffect, useState } from 'react';
@@ -26,6 +28,10 @@ import React, { useEffect, useState } from 'react';
 const BotWorkshopPage: React.FC = () => {
   const workshop = useBotWorkshop();
   const evalMenuBots = useServiceBotEvalMenuVisibility(workshop.items, workshop.currentUserId);
+  // page_ready 证据：Bot 管理工作台挂载即导航壳就绪（列表数据由 useBotWorkshop 回执）。
+  useEffect(() => {
+    markElementReady('workshop/nav-ready');
+  }, []);
   // 对话菜单落地参数(2026-11-05):?create=cloud 默认唤起云端创建;?keyword=Bot 名称按名称
   // 过滤定位该 Bot(Bot 行「跳转至 Bot 管理」前置入口传入)。挂载一次性消费并清参,避免刷新/回退重复触发。
   useEffect(() => {
@@ -41,6 +47,7 @@ const BotWorkshopPage: React.FC = () => {
   const [generalConfigBot, setGeneralConfigBot] = useState<BotDomain>();
   const [basicInfoBot, setBasicInfoBot] = useState<BotDomain>();
   const [containerBot, setContainerBot] = useState<BotDomain>();
+  const [publicationDetailBot, setPublicationDetailBot] = useState<BotDomain>();
   const [activeTab, setActiveTab] = useState<BotManagementTab>('tc');
   const showBotLogs = getCapabilities().getLoginStrategy().value === 'ace-gateway';
   const effectiveTab = workshop.currentSpaceKind === 'personal' ? activeTab : 'tc';
@@ -112,7 +119,10 @@ const BotWorkshopPage: React.FC = () => {
               </div>
               {/* 结果面板：数据视图为白底 + 灰蓝表头条（白底上不再描边，靠表头/行分割线自明）；
                   空态/错误态为 2% 灰底的居中留白面板。 */}
-              {workshop.loading ? (
+              {/* 骨架屏只接管「还没有可展示的列表」的首次加载；后续刷新（身份/空间初始化
+                  级联触发的二次 load）保持 BotTable 挂载，避免表格被骨架屏反复替换导致
+                  引擎版本探测等行内请求被卸载中断后重发。 */}
+              {workshop.loading && workshop.items.length === 0 ? (
                 <div className="overflow-hidden rounded-[10px] bg-card">
                   <BotTableSkeleton showOwner={workshop.currentSpaceKind === 'team'} />
                 </div>
@@ -161,6 +171,7 @@ const BotWorkshopPage: React.FC = () => {
                       onOpenContainers={setContainerBot}
                       canViewContainers={workshop.canViewContainers}
                       containerUserId={workshop.containerUserId}
+                      currentUserId={workshop.currentUserId}
                       onEngineVersionUpdated={() => workshop.retry({ silent: true })}
                       onChangeSpace={(bot) => {
                         if (workshop.canChangeSpace(bot)) workshop.openSpaceChange(bot);
@@ -173,6 +184,7 @@ const BotWorkshopPage: React.FC = () => {
                       onGeneralConfig={setGeneralConfigBot}
                       onPublicationChanged={() => workshop.retry({ silent: true })}
                       onPublicationGateBlocked={setEvalGateModalBot}
+                      onPublicationDetail={setPublicationDetailBot}
                       onOpenEvaluation={openEvaluation}
                       onOpenEvalHistory={openEvaluationHistory}
                       onAction={workshop.runAction}
@@ -253,6 +265,14 @@ const BotWorkshopPage: React.FC = () => {
           <BotGeneralConfigDialog bot={generalConfigBot} onClose={() => setGeneralConfigBot(undefined)} />
         ) : null}
         <BotBasicInfoDrawer bot={basicInfoBot} onClose={() => setBasicInfoBot(undefined)} />
+        {/* 服务发布详情/失败详情承载面：状态菜单「查看发布详情」进入，退回草稿等操作后刷新库存。 */}
+        <ServicePublicationDrawer
+          bot={publicationDetailBot}
+          onClose={() => setPublicationDetailBot(undefined)}
+          onChanged={async () => {
+            await workshop.retry({ silent: true });
+          }}
+        />
         <ContainerInstancesModal
           bot={containerBot}
           userId={workshop.containerUserId}

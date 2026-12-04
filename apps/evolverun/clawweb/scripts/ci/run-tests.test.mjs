@@ -5,7 +5,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, symlinkSyn
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { main, selectWorkspacePackages } from './run-tests.mjs';
+import { main, selectWorkspacePackages, testWorkerCount } from './run-tests.mjs';
 import { classifyResult, writeReports } from './test-reports.mjs';
 import { verifyPackageBoundaries } from './verify-package-boundaries.mjs';
 
@@ -15,6 +15,13 @@ function verifyFixture(root) {
 
 const json = { numTotalTests: 1, numPassedTests: 1, numFailedTests: 0,
   numPendingTests: 0, numFailedTestSuites: 0, success: true, testResults: [{ status: 'passed' }] };
+test('uses available CPUs up to four coverage workers without oversubscribing small runners', () => {
+  assert.equal(testWorkerCount(1), 1);
+  assert.equal(testWorkerCount(2), 2);
+  assert.equal(testWorkerCount(4), 4);
+  assert.equal(testWorkerCount(16), 4);
+});
+
 test('nonzero exit cannot be overridden by a passing JSON report', () => {
   assert.equal(classifyResult(json, { status: 1 }).status, 'FAIL');
 });

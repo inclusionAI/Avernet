@@ -1466,3 +1466,57 @@ async def test_run_routine_translates_unexpected_adapter_exception():
             request=_request_without_trace(),
         )
     assert exc.value.error_code == 502
+
+
+def test_routine_projects_only_safe_policy_fields_and_runtime():
+    row = _map_routine(_adapter_dict(
+        payload={"message": "work", "model": "opaque/id", "runtime": "codefuse-codex"},
+        engine_properties={"reuse_session": False, "kind": "autoInitiate", "space": "s",
+                           "maxTaskNum": 2, "custom_message": "a|b:c", "token": "secret", "auth": {"key": "secret"}},
+    ))
+    assert row.runtime == "codefuse-codex"
+    assert row.model == "opaque/id"
+    assert row.engine_properties.reuse_session is False
+    assert row.engine_properties.custom_message == "a|b:c"
+    assert "secret" not in row.model_dump_json()
+    assert _map_routine(_adapter_dict(engine_properties={"reuseSession": "false", "space": {}})).engine_properties is None
+
+
+@pytest.mark.asyncio
+async def test_routine_create_forwards_runtime_and_allowlisted_policy():
+    service = _StubCronCreateService(_adapter_dict())
+    await create_routine(
+        bot_id="bot-x", user_id="u1", owner_id="u1", factory=service,
+        request=_request_without_trace(),
+        body=RoutineSpec(name="job", trigger=ScheduleTrigger(cron="0 9 * * *"), command="work",
+                         runtime="codefuse-codex", model="opaque/id",
+                         engine_properties={"reuseSession": False, "token": "secret"}),
+    )
+    sent = service.last_call_kwargs["body"]
+    assert sent["runtime"] == "codefuse-codex"
+    assert sent["model"] == "opaque/id"
+    assert sent["engine_properties"] == {"reuseSession": False}
+
+
+@pytest.mark.asyncio
+async def test_routine_update_forwards_policy_but_omission_keeps_existing_behavior():
+    service = _StubCronUpdateService(_adapter_dict())
+    for body, expected in [
+        (RoutineUpdate(enabled=False), {"enabled": False}),
+        (RoutineUpdate(runtime=None, engine_properties=None), {}),
+        (RoutineUpdate(runtime="claude-code", engine_properties={"reuseSession": False}),
+         {"runtime": "claude-code", "engine_properties": {"reuseSession": False}}),
+    ]:
+        await update_routine(routine_id="id", bot_id="bot-x", user_id="u1", owner_id="u1",
+                             factory=service, request=_request_without_trace(), body=body)
+        assert service.last_call_kwargs["body"] == expected
+
+
+def test_model_projection_preserves_runtime_pairs_without_private_extensions():
+    from agentclaw.community.adapters.http.openapi_v1.engine_runtime.models.router import _map_model
+    model = _map_model({"id": "opaque/id", "name": "M", "provider": "p", "runtime": "codefuse-codex",
+                        "engine": ["claude", "codex", None], "token": "secret"})
+    assert model.runtime == "codefuse-codex"
+    assert model.engine == ["claude", "codex"]
+    assert "secret" not in model.model_dump_json()
+    assert _map_model({"id": "old"}).runtime is None

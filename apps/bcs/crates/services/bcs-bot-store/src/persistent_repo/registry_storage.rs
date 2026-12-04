@@ -385,6 +385,29 @@ impl PersistentBotRepo {
             ));
     }
 
+    pub(super) async fn load_registered_bot_ids(
+        &self, ids: &[String],
+    ) -> ServiceResult<std::collections::HashSet<String>> {
+        let env = resolve_env();
+        let mut registered = std::collections::HashSet::new();
+        for chunk in ids.chunks(REGISTRY_LOAD_CHUNK) {
+            let placeholders = vec!["?"; chunk.len()].join(", ");
+            let sql = format!("SELECT bot_uuid FROM bcs_bots WHERE env = ? AND bot_uuid IN ({placeholders}) \
+                AND COALESCE(is_deleted, 0) = 0 AND COALESCE(actor_kind, 'bot') = 'bot'");
+            let params = std::iter::once(Value::from(env.as_str()))
+                .chain(chunk.iter().map(|id| Value::from(id.as_str()))).collect();
+            let rows = self.db_query(&sql, params).await.map_err(|error| {
+                ServiceError::InternalError(format!("read Bot registrations: {error}"))
+            })?;
+            for row in &rows {
+                registered.insert(db_get_column::<String>(row, "bot_uuid").map_err(|error| {
+                    ServiceError::InternalError(format!("read registered Bot id: {error}"))
+                })?);
+            }
+        }
+        Ok(registered)
+    }
+
     /// Batched strict registry load (legacy-mine ruling: ONE
     /// chunked statement set instead of a per-id round trip).
     /// The row decode is shared with the single-row path so a

@@ -32,7 +32,7 @@ pub struct ShardOwner {
 /// Session processing identity returned after acquisition/sealing. Providers
 /// validate sid-to-shard membership and the exact owner sealed in the checkpoint;
 /// a caller-created value or a larger epoch alone cannot authorize a write.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SessionOwnership {
     pub sid: Sid,
     pub shard: ShardId,
@@ -53,6 +53,9 @@ pub struct CommitReceipt {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EffectSource {
+    /// A live Worker may require the publisher to verify current normal-mode
+    /// authority together with the durable effect. Never part of provenance.
+    pub control_revision: Option<u64>,
     pub commit: CommitReceipt,
     pub effect_id: EffectId,
     pub content_digest: Digest,

@@ -57,3 +57,12 @@ fn startup_installation_is_one_shot() {
     install(fixture()).unwrap();assert!(install(fixture()).is_err());
     assert!(!registry().project(&declaration()).unwrap()["supportedInterfaces"].as_array().unwrap().is_empty());
 }
+#[test]
+fn describe_names_the_binding_and_only_a_destination_it_declares() {
+    let registry=fixture();
+    let projected=registry.project(&declaration()).unwrap();
+    let url=projected["supportedInterfaces"][0]["url"].as_str().unwrap();
+    assert_eq!(registry.describe(url),Some(("EXAMPLE".into(),None)));
+    assert_eq!(Registry::default().describe(url),None);
+    assert_eq!(registry.describe("https://example.org"),None);
+}

@@ -121,6 +121,10 @@ pub use bcs_group_store::GroupBuilder;
 pub use bcs_routing::MessageRouter;
 
 // Server modules
+#[cfg(feature = "dist-direct-a2a")]
+pub mod dist_agent_registry;
+#[cfg(feature = "dist-direct-a2a")]
+pub mod dist_direct_a2a;
 pub mod api_auth_registry;
 pub mod api_auth_wiring;
 pub mod api_auth_ports;
@@ -277,5 +281,9 @@ pub async fn run_with_resolved_config_and_extensions(
         }
     }
 
+    let server = match telemetry.exporting_tracer() {
+        Some(tracer) => server.with_v1_tracer_and_global_propagator(tracer),
+        None => server,
+    };
     server.run_with_listener(listener).await
 }

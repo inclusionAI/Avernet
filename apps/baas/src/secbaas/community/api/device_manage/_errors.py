@@ -26,6 +26,7 @@ class ErrorCode(StrEnum):
         COMMAND_TIMEOUT: Command execution exceeded timeout
         COMMAND_FAILED: Command execution failed (non-zero exit)
         DEVICE_UNAVAILABLE: Device exists but is not reachable/responding
+        DEVICE_CONNECTION_FAILED: Physical provider confirmed this device cannot be connected
 
     Platform connectivity errors:
         PLATFORM_UNAVAILABLE: PaaS platform API unreachable
@@ -54,6 +55,7 @@ class ErrorCode(StrEnum):
     COMMAND_TIMEOUT = "COMMAND_TIMEOUT"
     COMMAND_FAILED = "COMMAND_FAILED"
     DEVICE_UNAVAILABLE = "DEVICE_UNAVAILABLE"
+    DEVICE_CONNECTION_FAILED = "DEVICE_CONNECTION_FAILED"
     PLATFORM_UNAVAILABLE = "PLATFORM_UNAVAILABLE"
     PLATFORM_ERROR = "PLATFORM_ERROR"
     AUTH_FAILED = "AUTH_FAILED"
@@ -252,21 +254,21 @@ class DeviceCreationError(Exception):
 DEVICE_CREATION_ERROR_TO_HTTP_STATUS: dict[str, int] = {
     "BAD_GATEWAY": 502,
     "COMMAND_FAILED": 500,
-    "CONTAINER_LIMIT_EXCEEDED": 503,
+    "CONTAINER_LIMIT_EXCEEDED": 429,
     "CONTAINER_NOT_FOUND": 404,
     "CREATION_FAILED": 500,
     "DESTROY_FAILED": 500,
     "IMAGE_NOT_FOUND": 404,
-    "INSTANCE_NOT_ASSIGNED": 503,
+    "INSTANCE_NOT_ASSIGNED": 409,
     "INVALID_DEVICE_TYPE": 400,
     "INVALID_PARAMS": 400,
     "INVALID_RESPONSE": 500,
     "INVALID_STATUS": 400,  # Phase 65
     "LAZY_ROUTER_INIT_FAILED": 500,
     "LOCAL_TEMPLATE_NOT_CONFIGURED": 500,
-    "MACHINE_NOT_CONNECTED": 503,
+    "MACHINE_NOT_CONNECTED": 502,
     "MACHINE_NOT_FOUND": 404,
-    "MACHINE_OFFLINE": 503,
+    "MACHINE_OFFLINE": 502,
     "MISSING_CONTAINER_ID": 400,
     "OPEN_FOLDER_FAILED": 500,
     "PATH_NOT_FOUND": 404,  # reserved for mng daemon dynamic error responses
@@ -281,7 +283,7 @@ DEVICE_CREATION_ERROR_TO_HTTP_STATUS: dict[str, int] = {
     "FILE_TRANSFER_STATE_CONFLICT": 409,
     "FILE_TRANSFER_FAILED": 502,
     "RESTART_FAILED": 500,
-    "RESOURCE_EXHAUSTED": 503,
+    "RESOURCE_EXHAUSTED": 429,
     "TIMEOUT": 502,
-    "WORKER_OFFLINE": 503,
+    "WORKER_OFFLINE": 502,
 }

@@ -8,15 +8,18 @@
 import Database from "better-sqlite3";
 import { SqliteDatabase } from "./db/sqlite-database.js";
 import mysql from "mysql2/promise";
+import { MysqlDatabase } from "./db/mysql-database.js";
 import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { getCurrentEnv } from "./env.js";
 import type { DbType } from "./schema.js";
 import { ensureSqliteTriggers } from "./db/sqlite-triggers.js";
 import { collectMigrations } from "./db/migrations-registry.js";
+import { runRecoveryLaunchOriginVersion } from "./schema-run-recovery-batch.js";
+import { assertFlowRunLineageSchema } from "./schema-flow-run-lineage.js";
 export { allMigrations } from "./db/migrations-registry.js";
 import { OrdinaryMarkerSchemaIncompatible, OrdinaryRequestSchemaIncompatible, OrdinarySchemaDdlDenied, confirmConcurrentOrdinarySqlite } from "./schema-ordinary-run-request.js";
-import { dialectFor, sqliteDialect, type Dialect } from "./db/dialect.js";
+import { sqliteDialect, type Dialect } from "./db/dialect.js";
 import { readYamlConfig, getEnv, envInt, repairEnvInteger, resolveDbConfig,
   type ResolvedDbConfig, type YamlAntLogsConfig } from "./db/config.js";
 
@@ -61,12 +64,18 @@ export type ExecResult = {
   insertId?: number;
 };
 
+/** Optional transaction diagnostics; no connection or session policy changes. */
+export type TransactionOptions = {
+  /** Acquisition time, including pool queueing; observer failures never alter the transaction. */
+  onConnectionWait?: (milliseconds: number) => void;
+};
+
 export interface IDatabase {
   readonly dbType: "sqlite" | "mysql" | "zdas" | "noop";
   readonly dialect: Dialect;
   query<T = Row>(sql: string, params?: unknown[]): Promise<T[]>;
   exec(sql: string, params?: unknown[]): Promise<ExecResult>;
-  transaction<T>(fn: (db: IDatabase) => Promise<T>): Promise<T>;
+  transaction<T>(fn: (db: IDatabase) => Promise<T>, options?: TransactionOptions): Promise<T>;
   close(): Promise<void>;
 }
 
@@ -84,89 +93,6 @@ class NoOpDatabase implements IDatabase {
 // ── SQLite Database ──
 
 // ── MySQL Database ──
-
-class MysqlDatabase implements IDatabase {
-  readonly dbType: "mysql" | "zdas";
-  readonly dialect: Dialect;
-  private pool: mysql.Pool;
-
-  constructor(pool: mysql.Pool, dbType: "mysql" | "zdas" = "mysql") {
-    this.pool = pool;
-    this.dbType = dbType;
-    this.dialect = dialectFor(dbType);
-  }
-
-  async query<T>(sql: string, params?: unknown[]): Promise<T[]> {
-    const [rows] = await this.pool.query(sql, params as mysql.QueryValues | undefined);
-    return rows as T[];
-  }
-
-  async exec(sql: string, params?: unknown[]): Promise<ExecResult> {
-    // Use pool.query() (text protocol) instead of pool.execute() (binary protocol).
-    // pool.execute() creates server-side Prepared Statements that consume cursors;
-    // under high concurrency with OceanBase/MySQL this exhausts open_cursors limits.
-    // For one-shot write operations (INSERT/UPDATE/DELETE) there is no performance
-    // benefit from prepared statements — the text protocol is just as fast and
-    // does not leak cursors. See: maximum open cursors exceeded production incident.
-    const [result] = await this.pool.query(sql, params as mysql.QueryValues | undefined);
-    const r = result as mysql.ResultSetHeader;
-    return { affectedRows: r.affectedRows, insertId: r.insertId || undefined };
-  }
-
-  async transaction<T>(fn: (db: IDatabase) => Promise<T>): Promise<T> {
-    const conn = await this.pool.getConnection();
-    try {
-      await conn.beginTransaction();
-      const txDb = new MysqlTransactionDb(conn, this.dbType);
-      const result = await fn(txDb);
-      await conn.commit();
-      return result;
-    } catch (err) {
-      await conn.rollback();
-      throw err;
-    } finally {
-      conn.release();
-    }
-  }
-
-  async close(): Promise<void> {
-    await this.pool.end();
-  }
-}
-
-class MysqlTransactionDb implements IDatabase {
-  readonly dbType: "mysql" | "zdas";
-  readonly dialect: Dialect;
-  private conn: mysql.PoolConnection;
-
-  constructor(conn: mysql.PoolConnection, dbType: "mysql" | "zdas" = "mysql") {
-    this.conn = conn;
-    this.dbType = dbType;
-    this.dialect = dialectFor(dbType);
-  }
-
-  async query<T>(sql: string, params?: unknown[]): Promise<T[]> {
-    const [rows] = await this.conn.query(sql, params as mysql.QueryValues | undefined);
-    return rows as T[];
-  }
-
-  async exec(sql: string, params?: unknown[]): Promise<ExecResult> {
-    // Use conn.query() instead of conn.execute() to avoid server-side Prepared
-    // Statement cursor leaks on OceanBase/MySQL. Same rationale as MysqlDatabase.exec().
-    const [result] = await this.conn.query(sql, params as mysql.QueryValues | undefined);
-    const r = result as mysql.ResultSetHeader | null;
-    if (!r) {
-      return { affectedRows: 0 };
-    }
-    return { affectedRows: r.affectedRows, insertId: r.insertId || undefined };
-  }
-
-  async transaction<T>(fn: (db: IDatabase) => Promise<T>): Promise<T> {
-    return fn(this);
-  }
-
-  async close(): Promise<void> {}
-}
 
 // ── Migration Runner ──
 
@@ -216,7 +142,11 @@ async function deferOptionalSqlite(db: IDatabase, version: number, error: unknow
   return true;
 }
 
-async function runMigrations(db: IDatabase, dbType: DbType, onSqliteDeferred?: () => void): Promise<void> {
+type RunRecoverySchemaPolicy = { runRecoveryLaunchOrigin?: "omit" };
+
+async function runMigrations(db: IDatabase, dbType: DbType, onSqliteDeferred?: () => void,
+  policy: RunRecoverySchemaPolicy = {},
+): Promise<void> {
   const canDdl = await ensureSchemaVersionTable(db);
   if (!canDdl) {
     // Managed runtime accounts may deny CREATE regardless of whether the
@@ -228,9 +158,13 @@ async function runMigrations(db: IDatabase, dbType: DbType, onSqliteDeferred?: (
 
   const current = canDdl ? await getSchemaVersion(db) : 0;
   let sqliteDdlDeferred = false;
+  let schemaDeferred = false;
 
   // v146 and v149 are retired; reserve these versions and leave existing tables untouched.
   for (const migration of collectMigrations()) {
+    // Permanent host schema choice: v165 can be used without the public v166 snapshot.
+    // Never apply the DDL or mark this migration as applied for that host.
+    if (migration.version === runRecoveryLaunchOriginVersion && policy.runRecoveryLaunchOrigin === "omit") continue;
     if (!canDdl && !migration.selfHealing) continue;
     // Self-healing repairs also run when the ledger reports them as applied.
     if (!migration.selfHealing && migration.version <= current) continue;
@@ -249,6 +183,7 @@ async function runMigrations(db: IDatabase, dbType: DbType, onSqliteDeferred?: (
         if (db.dbType === "sqlite" && !(error instanceof OrdinarySchemaDdlDenied)) onSqliteDeferred?.();
         const reason = error instanceof OrdinarySchemaDdlDenied ? `${error.operation} denied` : error.message;
         console.warn(`[clawweb] Migration v${error.version} deferred: ordinary schema ${reason}; later migrations stopped`);
+        schemaDeferred = true;
         break;
       }
     }
@@ -295,6 +230,7 @@ async function runMigrations(db: IDatabase, dbType: DbType, onSqliteDeferred?: (
 
   // Trigger failures are fatal: a missing update trigger must not look ready.
   if (dbType === "sqlite") await ensureSqliteTriggers(db, !sqliteDdlDeferred);
+  if (!canDdl || schemaDeferred || sqliteDdlDeferred) await assertFlowRunLineageSchema(db);
 }
 
 // ── Public API ──
@@ -304,10 +240,10 @@ export type Repositories = {
 };
 
 let repos: Repositories | null = null;
-let initializedSchema: "migrate" | "external" | null = null;
+let initializedSchema: string | null = null;
 
 /** External schemas are provisioned by the caller; connection failures remain fatal. */
-export type DatabaseInitOptions = { schema?: "migrate" | "external" };
+export type DatabaseInitOptions = { schema?: "migrate" | "external" } & RunRecoverySchemaPolicy;
 
 export async function initDatabase(
   configPath?: string,
@@ -317,8 +253,9 @@ export async function initDatabase(
   if (schema !== "migrate" && schema !== "external") {
     throw new Error(`Unsupported database schema initialization: ${schema}`);
   }
+  const schemaStrategy = `${schema}:${options.runRecoveryLaunchOrigin ?? "default"}`;
   if (repos) {
-    if (initializedSchema !== schema) {
+    if (initializedSchema !== schemaStrategy) {
       throw new Error("Database already initialized with a different schema strategy");
     }
     return repos;
@@ -341,8 +278,9 @@ export async function initDatabase(
       db = initSqlite(config.sqlitePath);
     }
 
-    if (schema === "migrate") await runMigrations(db, db.dbType as DbType, () => { sqliteDeferred = true; });
+    if (schema === "migrate") await runMigrations(db, db.dbType as DbType, () => { sqliteDeferred = true; }, options);
     if (sqliteDeferred) throw new Error("SQLite migrations deferred; initialization incomplete");
+    if (schema === "external") await assertFlowRunLineageSchema(db);
   } catch (err) {
     if (db) {
       try { await db.close(); } catch (closeError) { console.warn("[clawweb] Failed to close database after init failure:", closeError); }
@@ -355,7 +293,7 @@ export async function initDatabase(
   }
 
   repos = { db };
-  initializedSchema = schema;
+  initializedSchema = schemaStrategy;
   console.log(db.dbType === "noop" ? "[clawweb] Database unavailable (type=noop)" : `[clawweb] Database ready (type=${db.dbType})`);
   return repos;
 }

@@ -1,3 +1,4 @@
+import { CopyableBotId } from '@/components/Common/CopyableBotId';
 import { Button } from '@/components/ui/Button';
 import { switchSpaceContext } from '@/hooks/useSpaceContext';
 import type { BotCreateInput } from '@/services/botWorkshop';
@@ -67,7 +68,12 @@ export function ExpertCreationResult({
           {error}
         </p>
       )}
-      {botId && <p className="text-xs text-muted-foreground">Bot：{botId}</p>}
+      {botId && (
+        <p className="flex items-center gap-1 text-xs text-muted-foreground">
+          Bot：
+          <CopyableBotId text={botId} textClassName="break-all" />
+        </p>
+      )}
       {status?.apply?.apply_id && (
         <div aria-label="配置报告" className="space-y-1 text-sm">
           <p>Apply：{status.apply.apply_id} · {status.apply.result}</p>

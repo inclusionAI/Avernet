@@ -48,7 +48,7 @@ it("counts an unavailable recovery service at the creation entry point", async (
       expect(rejected.status).toBe(503); // Keep the existing unavailable-service HTTP contract.
     }
     const events = output.mock.calls.map(([_scope, job, event, fields]) => ({ job, event, ...fields }));
-    expect(events.filter(event => event.event === "CREATE_FAILED")).toEqual([expect.objectContaining({ errorCode: "recovery_not_ready", count: 1 })]);
+    expect(events.filter(event => event.event === "CREATE_FAILED")).toEqual([expect.objectContaining({ errorCode: "recovery_not_ready", ownerId: "owner", pool: "unknown", count: 1 })]);
   } finally {
     server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve()));
     output.mockClear(); error.mockRestore();

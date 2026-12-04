@@ -1,19 +1,13 @@
 use async_trait::async_trait;
 use bcs_dist_model::*;
 use futures::stream::BoxStream;
+use crate::port::dist_output::FormattedOutputEvent;
 
-#[derive(Debug, Clone, PartialEq)]
-pub struct AdmitTaskCommand {
-    pub input: InputEnvelope,
-    pub create_session: Option<SessionSpec>,
-    pub create_task: Option<TaskSnapshot>,
-}
+pub use super::dist_admission::TaskAdmissionCommand as AdmitTaskCommand;
 
+/// The input is admitted, whether by this call or an earlier one.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum CoreAdmission {
-    Accepted(AdmissionReceipt),
-    Duplicate(AdmissionReceipt),
-}
+pub struct CoreAdmission(pub AdmissionReceipt);
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum DistGatewayCoreError {
@@ -42,7 +36,7 @@ pub struct RestoredTaskCut {
 #[derive(Debug, Clone, PartialEq)]
 pub enum CoreFollowItem {
     Events {
-        events: Vec<OutputEvent>,
+        events: Vec<FormattedOutputEvent>,
         next: TaskCursor,
     },
     Gap,
@@ -78,6 +72,16 @@ pub trait DistGatewayCoreService: Send + Sync {
         scope: &TaskScope,
         command: AdmitTaskCommand,
     ) -> Result<CoreAdmission, DistGatewayCoreError>;
+    /// The group a session was frozen for at admission. NotFound when the
+    /// session is absent or belongs to another scope.
+    async fn session_target(
+        &self,
+        scope: &TaskScope,
+        sid: &Sid,
+    ) -> Result<SessionTarget, DistGatewayCoreError>;
+    async fn get_task(&self, scope: &TaskScope, tid: &Tid) -> Result<TaskView, DistGatewayCoreError> {
+        Ok(self.restore_task(scope, tid).await?.view)
+    }
     async fn restore_task(
         &self,
         scope: &TaskScope,

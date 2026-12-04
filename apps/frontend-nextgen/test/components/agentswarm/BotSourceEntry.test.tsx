@@ -1,0 +1,90 @@
+/** @jest-environment jsdom */
+/**
+ * What a 我的 Bot entry lets you edit.
+ *
+ * Name and role describe this run's agent. Instructions, identity, capabilities
+ * and model are the Bot's own: they become part of its exported document at
+ * submit, so an editable field here would promise a change the submit ignores.
+ */
+import '@testing-library/jest-dom';
+import { fireEvent, render, screen } from '@testing-library/react';
+
+import { AgentEditor } from '@/components/agentswarm/AgentFieldCard';
+import { createBotSourceRef, createNewAgentRef } from '@/domain/agentswarm/draft';
+
+// The read-only YAML panel renders through the highlighted CodeMirror editor,
+// whose lazy import cannot run under jsdom. Stub it with a plain <pre>: these
+// cases assert the document text and the copy around it, not highlighting.
+jest.mock('@/pages/Workspace/components/Modals/YamlEditor', () => ({
+  YamlCodeEditor: ({ value }: { value: string }) => (
+    <pre data-testid="yaml-editor-stub">{value}</pre>
+  ),
+}));
+
+const botRef = () =>
+  createBotSourceRef({
+    realBotId: 'bot_1',
+    botId: 'bot_1',
+    displayName: '空间助手',
+    ownerId: 'u1',
+  });
+
+const renderEditor = (ref = botRef()) =>
+  render(
+    <AgentEditor
+      refs={[ref]}
+      index={0}
+      tab="basic"
+      onTabChange={() => {}}
+      onSelect={() => {}}
+      showErrors={false}
+      duplicateNames={new Set()}
+      canRemove
+      onChange={() => {}}
+      onDuplicate={() => {}}
+      onRemove={() => {}}
+      onAdd={() => {}}
+      tenant="teamclaw"
+    />,
+  );
+
+test('a 我的 Bot entry keeps its name editable', () => {
+  renderEditor();
+  const name = screen.getByLabelText(/名称|name/i) as HTMLInputElement;
+  expect(name).not.toBeDisabled();
+});
+
+test('a 我的 Bot entry keeps its role editable', () => {
+  renderEditor();
+  const role = screen.getByLabelText(/角色|职责|role/i) as HTMLTextAreaElement;
+  expect(role).not.toBeDisabled();
+});
+
+test('instructions are the Bot\'s, so they are read-only here', () => {
+  renderEditor();
+  const instructions = screen.getByLabelText(/指令/) as HTMLTextAreaElement;
+  expect(instructions).toBeDisabled();
+  expect(
+    screen.getByText('指令来源所选 Bot，这里只读。要改行为请修改该 Bot，或换一个 Bot。'),
+  ).toBeInTheDocument();
+});
+
+test('the manifest is read-only for a 我的 Bot entry', async () => {
+  renderEditor();
+  fireEvent.click(screen.getByRole('tab', { name: '身份与能力' }));
+  // The manifest editor exposes no textarea to edit in this mode.
+  expect(screen.queryByRole('textbox', { name: /YAML|清单/i })).not.toBeInTheDocument();
+});
+
+test('a new entry still edits its instructions', () => {
+  // The read-only rule is about bot entries only; a fresh agent writes its own.
+  renderEditor(createNewAgentRef({ name: 'planner', role: 'plans', kind: 'llm' }));
+  expect(screen.getByLabelText(/指令/)).not.toBeDisabled();
+});
+test('a bot entry is labelled 来自我的 Bot, not 来自我的 Agent 库', () => {
+  // The banner names the source; the capabilities tab's document is read-only
+  // too and used to reuse the definition wording for it.
+  renderEditor();
+  expect(screen.getByText(/来自我的 Bot：/)).toBeInTheDocument();
+  expect(screen.queryByText(/来自我的 Agent 库：/)).not.toBeInTheDocument();
+});

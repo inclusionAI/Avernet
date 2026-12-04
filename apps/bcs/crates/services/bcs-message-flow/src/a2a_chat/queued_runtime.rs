@@ -8,7 +8,11 @@ use bcs_service_api::core::message_delivery::DeliveryLifecycleEvent as Event;
 impl A2aChat {
     pub(crate) async fn prepare_direct(&self, flow: &crate::BcsMessageFlow, row: &PersistedMessageDelivery) -> ServiceResult<PreparedManagedDelivery> {
         let p: DirectProjection = serde_json::from_value(row.semantic_projection_json.clone()).map_err(|_| invalid("invalid direct projection"))?;
-        if p.version != 1 || row.flow_kind != DeliveryFlowKind::DirectA2a || !row.group_id.is_empty() { return Err(invalid("invalid direct projection scope")); }
+        if p.version != 1
+            || row.flow_kind != DeliveryFlowKind::DirectA2a || !row.group_id.is_empty()
+        {
+            return Err(invalid("invalid direct projection scope"));
+        }
         let sessions = self.session_management.as_ref().ok_or_else(|| invalid("direct session service unavailable"))?;
         let registration = sessions.session_registration(&row.session_id).await.map_err(|_| invalid("direct session read failed"))?
             .ok_or_else(|| invalid("session_registry_missing"))?;
@@ -44,7 +48,7 @@ impl A2aChat {
             downstream_run_id: None, cancel_reason: None, task_timeout: false, downstream_session_key: row.session_id.clone(),
             provider_route_headers: headers.clone(), relay_route_headers: None };
         Ok(PreparedManagedDelivery {
-            command: BotDeliveryCommand { target, run_id: run.into(), frame, delivery_kind: BotDeliveryKind::Send,
+            command: BotDeliveryCommand { a2a_test_user: None, target, run_id: run.into(), frame, delivery_kind: BotDeliveryKind::Send,
                 provider_transport: if p.client.as_deref().is_some_and(|c| c.starts_with("bcs-cli")) { ProviderTransportPreference::Callback } else { ProviderTransportPreference::SseFirst },
                 provider_bypass_headers: headers },
             transport_context_json: serde_json::to_value(transport)?,

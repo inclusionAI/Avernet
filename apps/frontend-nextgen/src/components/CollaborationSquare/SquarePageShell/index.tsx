@@ -11,8 +11,9 @@ import SquareSearchBar from '@/components/CollaborationSquare/SquareSearchBar';
 import { PageHeader } from '@/components/Common/PageHeader';
 import type { BotCatalogViewModel, SquareResource } from '@/domain/collaborationSquare/types';
 import { useCollaborationSquare } from '@/hooks/useCollaborationSquare';
-import { type UIEvent, useCallback, useRef } from 'react';
+import { type UIEvent, useCallback, useEffect, useRef } from 'react';
 import { Points } from '@/tracking/points';
+import { markElementReady } from '@/tracking/perf';
 import { Tracert } from '@/utils/tracert';
 import { TrackExpo } from '@/tracking/TrackExpo';
 
@@ -26,6 +27,10 @@ export interface SquarePageShellProps {
 export function SquarePageShell({ resource }: SquarePageShellProps) {
   const square = useCollaborationSquare(resource);
   const scrollRootRef = useRef<HTMLElement>(null);
+  // page_ready 证据：发现页导航壳挂载即核心控件就绪（保证空态也能凑齐证据）。
+  useEffect(() => {
+    markElementReady('square/nav-ready');
+  }, []);
   const canLoadMore = square.hasMore && !square.loading && !square.loadingMore && !square.error;
   // 稳定引用：面板把 loadMore 写进 IntersectionObserver effect 依赖，逐帧新建箭头函数会反复重建 observer。
   const handleLoadMore = useCallback(() => square.loadMore(), [square.loadMore]);
@@ -60,6 +65,8 @@ export function SquarePageShell({ resource }: SquarePageShellProps) {
     reload: () => square.load(),
     loadMore: handleLoadMore,
     primaryAction: square.primaryBotAction,
+    // 「申请中」重试入口（好友申请死锁自救：取消当前申请并重发，触发 owner 通知重试）。
+    resubmitAction: square.resubmitBotFriendRequest,
     share: (bot) => square.share('bot', bot.id, bot.name, bot.audience),
     openProfile: square.openBotProfile,
     closeProfile: square.closeBotProfile,

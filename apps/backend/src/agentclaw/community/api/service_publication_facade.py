@@ -86,6 +86,12 @@ class ServicePublicationFacadeProtocol(Protocol):
         owner_id: str,
     ) -> dict[str, Any]: ...
 
+    def reset_failed_to_draft(
+        self, bot_id: str, version: int, *, actor_id: str, entity_id: str
+    ) -> dict[str, Any]:
+        """Reset the exact entity/version from failed to draft with optimistic locking."""
+        ...
+
     def delete_initial_draft(
         self,
         bot_id: str,
@@ -103,7 +109,8 @@ class ServicePublicationFacadeProtocol(Protocol):
     def get_lock(self, bot_id: str, *, actor_id: str, owner_id: str) -> Any: ...
 
     def list_containers(
-        self, bot_id: str, *, actor_id: str, owner_id: str
+        self, bot_id: str, *, actor_id: str, owner_id: str,
+        allow_unpublished: bool = False,
     ) -> dict[str, Any]: ...
 
     def restart_container(

@@ -12,6 +12,7 @@ import { copyBot as copyBotApi, retryCopyBot as retryCopyBotApi } from '@/servic
 import { mapBotDto } from '@/services/botWorkshop/botMapper';
 import { botWorkshopService } from '@/services/botWorkshop/botWorkshopService';
 import type { BotCopyInput } from '@/services/botWorkshop';
+import { BOT_NAME_MAX_LEN } from '@/utils/botName';
 
 jest.mock('@/services/backendApi/bots/botController', () => ({
   copyBot: jest.fn(),
@@ -53,6 +54,7 @@ describe('botWorkshopService.copyBot — 请求体契约', () => {
     const body = copyBotApiMock.mock.calls[0][0];
     expect(body).toEqual({
       source_bot_id: 'src_1',
+      source_owner_id: 'u1',
       bot_name: '副本',
       bot_desc: 'desc',
       request_detail: { excludes: ['/x', '/y'] },
@@ -68,6 +70,8 @@ describe('botWorkshopService.copyBot — 请求体契约', () => {
     await botWorkshopService.copyBot(baseInput({ excludes: [] }));
     const body = copyBotApiMock.mock.calls[0][0];
     expect(body).not.toHaveProperty('request_detail');
+    // source_owner_id 恒传(bot_id 非全局唯一,后端按 owner 定位源行)。
+    expect(body.source_owner_id).toBe('u1');
   });
 });
 
@@ -175,5 +179,25 @@ describe('mapBotDto — copy_state 镜像', () => {
     };
     const { item } = mapBotDto(dto);
     expect(item.copyState).toBeUndefined();
+  });
+});
+
+describe('botWorkshopService.copyBot — 名称长度与 BOT_NAME_MAX_LEN 对齐', () => {
+  beforeEach(() => copyBotApiMock.mockReset());
+
+  test('上限长度的名称可以发出复制请求', async () => {
+    copyBotApiMock.mockResolvedValueOnce(
+      envelope({ type: 'success', operation_id: 'op_1', bot_id: 'dst_1' }),
+    );
+    const name = 'a'.repeat(BOT_NAME_MAX_LEN);
+    await botWorkshopService.copyBot(baseInput({ name }));
+    expect(copyBotApiMock.mock.calls[0][0].bot_name).toBe(name);
+  });
+
+  test('超过上限的名称在请求前被拒', async () => {
+    await expect(
+      botWorkshopService.copyBot(baseInput({ name: 'a'.repeat(BOT_NAME_MAX_LEN + 1) })),
+    ).rejects.toThrow(`Bot 名称不能超过 ${BOT_NAME_MAX_LEN} 个字符`);
+    expect(copyBotApiMock).not.toHaveBeenCalled();
   });
 });

@@ -3,6 +3,7 @@ import { Drawer, DrawerClose, DrawerContent, DrawerDescription, DrawerHeader, Dr
 import { Empty } from '@/components/ui/Empty';
 import { runStatusLabel } from '@/services/botScheduledTasks/results';
 import { stageNames, type RoutineRun } from '@/services/botScheduledTasks/types';
+import { formatInstanceName } from '@/services/botWorkshop/botContainerService';
 import { SafeHtml } from '@/components/Common/RichContent';
 import { sanitizeMarkdownHtml } from '@/components/Common/RichContent';
 import MarkdownIt from 'markdown-it';
@@ -43,7 +44,7 @@ export function RoutineRunConversation({ run, botType }: { run: RoutineRun; botT
             <div>执行记录：{run.id}</div>
             <div>状态：{runStatusLabel(run.status)}</div>
             {(!hideMissingTarget || run.runtime_stage?.trim()) && <div>环境：{run.runtime_stage ? stageNames[run.runtime_stage] || run.runtime_stage : '未报告'}</div>}
-            {(!hideMissingTarget || run.device_uuid?.trim()) && <div>运行实例：{run.device_uuid || '未报告'}</div>}
+            {(!hideMissingTarget || run.device_uuid?.trim()) && <div>运行实例：{run.device_uuid ? formatInstanceName(run.device_uuid) : '未报告'}</div>}
             {(!hideMissingTarget || run.operator_id?.trim()) && <div>Caller：{run.operator_id || '未报告'}</div>}
           </dl>
           <div className="space-y-4">

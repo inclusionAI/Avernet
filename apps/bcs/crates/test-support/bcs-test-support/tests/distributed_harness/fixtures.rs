@@ -51,6 +51,7 @@ pub fn proof() -> CommitReceipt {
 
 pub fn source() -> EffectSource {
     EffectSource {
+        control_revision: None,
         commit: proof(),
         effect_id: EffectId {
             sid: owner().sid,
@@ -88,6 +89,7 @@ pub fn receipt() -> AdmissionReceipt {
 
 pub fn admission() -> AdmitRequest {
     AdmitRequest {
+        scope: scope(),
         input: input(),
         create_session: Some(spec()),
         create_task: Some(snapshot()),
@@ -122,11 +124,14 @@ pub fn task_view() -> TaskView {
 
 pub fn snapshot() -> TaskSnapshot {
     TaskSnapshot {
+        deadline: None,
         schema_version: 1,
         scope: scope(),
         sid: owner().sid,
         tid: input().tid,
         content: content(),
+        output_limits: PHASE_ONE_OUTPUT_LIMITS,
+        output_usage: OutputUsage::default(),
         snapshot_event_id: Some(event_id()),
         source_commit: CommitSeq(8),
         created_at: TimestampMillis(100),
@@ -155,18 +160,30 @@ pub fn checkpoint() -> Checkpoint {
         commit_seq: CommitSeq(8),
         consumed: Some(position()),
         tasks: vec![TaskProgress {
+            steps: 0,
             tid: input().tid,
             phase: TaskPhase::Running,
             input: payload(),
             result_ref: None,
+            output_limits: PHASE_ONE_OUTPUT_LIMITS,
+            output_usage: OutputUsage::default(),
+            publication: SnapshotProgress::default(),
+            finalization: None,
         }]
         .into(),
-        runner_state: state(),
+        downstream_generation: 0,
+        pending_cancel_did: None,
+        runner_state: Some(TaskRunnerState {
+            tid: input().tid,
+            state: state(),
+        }),
         dispatch_seq: Default::default(),
         deadlines: vec![],
+        deadline_history: Default::default(),
         view_drafts: Default::default(),
         last_event_id: Some(event_id()),
         outbox: Some(CommittedBatch {
+            created_at: None,
             commit_id: proof().commit_id,
             source_commit: CommitSeq(8),
             content_digest: Digest("batch-digest".into()),
@@ -181,24 +198,8 @@ pub fn checkpoint() -> Checkpoint {
     }
 }
 
-pub fn target() -> AgentBinding {
-    AgentBinding {
-        agent: AgentId("agent-a".into()),
-        binding_version: BindingVersion("v2".into()),
-        credential_ref: CredentialRef("credential-reference".into()),
-    }
-}
-
-pub fn capabilities() -> DownstreamCapabilities {
-    DownstreamCapabilities {
-        idempotent_start: true,
-        idempotent_input: true,
-        query_by_request: true,
-        query_by_task: true,
-        subscribe: true,
-        resume_events: true,
-        cancel: true,
-    }
+pub fn target() -> AgentId {
+    AgentId("agent-a".into())
 }
 
 pub fn spec() -> SessionSpec {
@@ -207,32 +208,25 @@ pub fn spec() -> SessionSpec {
         sid: owner().sid,
         shard: owner().shard,
         scope: scope(),
-        kind: SessionKind::FsmGroup,
-        group: GroupId("group-a".into()),
-        workflow: WorkflowRef {
-            definition_id: "workflow-a".into(),
+        target: SessionTarget::Group { group: GroupId("group-a".into()) },
+        mode_envelope: ModeConfigEnvelope {
+            mode: CollaborationMode::StateMachine,
+            mode_version: 1,
             revision: "2".into(),
             digest: Digest("workflow-digest".into()),
+            payload: Payload::Inline(serde_json::json!({})),
         },
-        participants: vec![ParticipantBinding {
-            node: NodeId("node-a".into()),
-            target: target(),
-            pool: PoolId("pool-a".into()),
-            capabilities: capabilities(),
+        authorized_agents: vec![AuthorizedAgent {
+            agent: target(),
         }],
         limits: SessionLimits {
             max_queued_tasks: 10,
-            max_task_steps: 100,
             task_timeout_millis: 60_000,
             max_inline_bytes: 4096,
         },
         digest: Digest("spec-digest".into()),
         created_at: TimestampMillis(100),
     }
-}
-
-pub fn workflow() -> bcs_domain::collaboration::StateMachineDefinition {
-    serde_json::from_value(json!({})).expect("workflow fixture")
 }
 
 pub fn dispatch_view() -> DispatchView {
@@ -242,11 +236,11 @@ pub fn dispatch_view() -> DispatchView {
             sid: owner().sid,
             tid: input().tid,
             did: Did("dispatch-a".into()),
-            node: NodeId("node-a".into()),
+            source: CorrelationKey("node-a".into()),
             attempt: 1,
-            target: target(),
+            agent: target(),
             pool: PoolId("pool-a".into()),
-            capabilities: capabilities(),
+            downstream_context: None,
             request: payload(),
             deadline: TimestampMillis(60_100),
         },

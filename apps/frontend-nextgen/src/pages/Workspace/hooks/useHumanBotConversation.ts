@@ -43,7 +43,9 @@ export function useHumanBotConversation({
     () => findSelectedChatBot(allChatBots, botSessions.selectedSession?.botId, expandedBotIds),
     [allChatBots, botSessions.selectedSession?.botId, expandedBotIds],
   );
-  const botChat = useBotChat(selectedChatBot, botSessions.selectedSession, panelRef);
+  const botChat = useBotChat(selectedChatBot, botSessions.selectedSession, panelRef, undefined, undefined, {
+    perfAction: 'send_msg',
+  });
 
   return {
     chatBots: owned.chatBots,

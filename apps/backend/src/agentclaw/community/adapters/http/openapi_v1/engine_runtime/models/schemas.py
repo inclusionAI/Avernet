@@ -25,6 +25,8 @@ class Model(BaseModel):
     )
     name: str = Field(description="Display name; may be empty.")
     provider: str = Field(description="Provider name; may be empty.")
+    runtime: str | None = Field(default=None, description="Execution runtime paired with this opaque model identifier; null when unreported.")
+    engine: list[str] | None = Field(default=None, description="Supported execution engines when reported by the model provider; null when unreported.")
 
 
 __all__ = ["Model"]

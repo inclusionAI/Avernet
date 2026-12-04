@@ -207,7 +207,7 @@ def _register_stream(method: str, req_model: type[BaseModel]):
         429: {"description": "流控"},
         500: {"description": "服务内部错误"},
         501: {"description": "不支持的 method"},
-        503: {"description": "服务暂不可用"},
+        502: {"description": "上游服务暂不可用"},
     },
 )
 @inject

@@ -86,9 +86,7 @@ class BotNotAvailableError(BotServiceError):
 
 class NoDevicesFoundError(BotServiceError):
     error_code = "NO_DEVICES_FOUND"
-    http_status = (
-        503  # Retryable — overridden by _map_start_progress_error with Retry-After
-    )
+    http_status = 404  # Not retryable: the bot exists but has no usable device
 
     def __init__(self, bot_uuid: str = ""):
         self.bot_uuid = bot_uuid

@@ -1,6 +1,6 @@
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/Tooltip';
 import { Button } from '@/components/ui';
-import { formatTaskDuration, isTerminalTask, taskStatusLabels, type GroupTask } from '@/domain/groupTasks/projection';
+import { formatTaskDuration, isTerminalTask, taskHandle, taskStatusLabels, type GroupTask } from '@/domain/groupTasks/projection';
 import { CheckCircle2, ChevronRight, CircleHelp, Clock3, LoaderCircle, XCircle } from 'lucide-react';
 import { useId, useState } from 'react';
 
@@ -96,7 +96,7 @@ export function GroupTaskRow({
             aria-hidden
           />
         </Button>
-        {task.intentId && !terminal && (task.status === 'queued' || task.status === 'running' || pending) ? (
+        {taskHandle(task) && !terminal && (task.status === 'queued' || task.status === 'running' || pending) ? (
           <Button
             variant="ghost"
             size="sm"

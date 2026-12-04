@@ -212,6 +212,33 @@ export function getInventoryActionAvailability(bot: BotDomain, action: BotInvent
 
 export type BotCollaborationMode = 'authorize' | 'request';
 
+// VIEW_CONFIG grants read-only configuration access, but the inventory
+// backend emits it only for an explicit service-Bot collaborator. Treat it
+// as collaboration standing (not edit capability). Approved collaborators
+// may also be identified by lifecycle/management actions such as EDIT,
+// RESTART_PUBLISH or OFFLINE. Ordinary Space members are reduced to VIEW/CHAT.
+// Do not infer standing from disabledActions: denied operations are returned
+// there for ordinary members as well.
+const NON_STANDING_ACTIONS = new Set(['view', 'chat']);
+
+/** inventory `actions` 含 view/chat 之外的操作即为显式协作者（standing）。 */
+export function hasBotCollaborationStanding(bot: BotDomain): boolean {
+  return bot.actions.some((action) => !NON_STANDING_ACTIONS.has(action));
+}
+
+/**
+ * 当前用户是否具备该 Bot 的编辑 standing：Owner 直判，或 inventory actions 表明是
+ * 显式协作者。空间可见 ≠ 协作身份——普通空间成员（仅 view/chat）对编辑锁应为禁用态，
+ * 锁写请求也会被后端以权限拒绝（防枚举 404）。
+ */
+export function hasBotEditStanding(
+  bot: BotDomain,
+  currentUserId: string | undefined,
+): boolean {
+  if (currentUserId && bot.ownerId === currentUserId) return true;
+  return hasBotCollaborationStanding(bot);
+}
+
 export function getBotCollaborationMode(
   bot: BotDomain,
   isOwner: boolean,
@@ -220,16 +247,7 @@ export function getBotCollaborationMode(
   if (bot.spaceKind !== 'team') return undefined;
   if (isOwner) return 'authorize';
 
-  // VIEW_CONFIG grants read-only configuration access, but the inventory
-  // backend emits it only for an explicit service-Bot collaborator. Treat it
-  // as collaboration standing (not edit capability). Approved collaborators
-  // may also be identified by lifecycle/management actions such as EDIT,
-  // RESTART_PUBLISH or OFFLINE. Ordinary Space members are reduced to VIEW/CHAT.
-  // Do not infer standing from disabledActions: denied operations are returned
-  // there for ordinary members as well.
-  const nonStandingActions = new Set(['view', 'chat']);
-  const hasCollaborationStanding = bot.actions.some((action) => !nonStandingActions.has(action));
-  return hasCollaborationStanding ? undefined : 'request';
+  return hasBotCollaborationStanding(bot) ? undefined : 'request';
 }
 
 /**

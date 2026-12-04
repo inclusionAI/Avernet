@@ -127,6 +127,12 @@ class BotInventoryItem(BaseModel):
         default=None, description="Currently running service version, when one exists."
     )
     owner_entity_id: str = Field(description="User who owns the bot.")
+    entity_id: str = Field(
+        default="",
+        description="Immutable creation anchor (ac_bots.entity_id), raw DB value "
+        "with no normalization; combined with bot_id it forms the unique "
+        "display id '{bot_id}:{entity_id}'. Empty when the row cannot supply it.",
+    )
     space: BusinessSpace | None = Field(
         default=None, description="Business space containing the bot, when resolved."
     )

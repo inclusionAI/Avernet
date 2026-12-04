@@ -71,6 +71,14 @@ HINT_SCHEMA = """CREATE TABLE intake_hints (
     UNIQUE(binding_id, conversation_id, message_id)
 )"""
 
+DEFERRED_SCHEMA = """CREATE TABLE deferred_inbox (
+    binding_id TEXT NOT NULL, conversation_id TEXT NOT NULL, message_id TEXT NOT NULL,
+    binding_epoch INTEGER NOT NULL, conversation_epoch INTEGER NOT NULL,
+    PRIMARY KEY (binding_id, conversation_id, message_id),
+    FOREIGN KEY (binding_id, conversation_id, message_id)
+        REFERENCES inbox(binding_id, conversation_id, message_id)
+)"""
+
 
 class HostingDatabase:
     """One dedicated state directory, on storage verified to support SQLite locks.
@@ -94,7 +102,7 @@ class HostingDatabase:
             if db.execute("PRAGMA journal_mode").fetchone()[0] != "delete":
                 raise ValueError("DWS state requires DELETE journal mode")
             version = db.execute("PRAGMA user_version").fetchone()[0]
-            if version not in (0, 1, 2, 3, 4, 5, 6, 7):
+            if version not in (0, 1, 2, 3, 4, 5, 6, 7, 8):
                 raise ValueError("unsupported DWS state schema version")
             application_id = db.execute("PRAGMA application_id").fetchone()[0]
             if version == 0:
@@ -144,6 +152,9 @@ class HostingDatabase:
             if version < 7:
                 db.execute("ALTER TABLE executions ADD COLUMN review_json TEXT")
                 db.execute("PRAGMA user_version = 7")
+            if version < 8:
+                db.execute(DEFERRED_SCHEMA)
+                db.execute("PRAGMA user_version = 8")
 
     @staticmethod
     def _check_private(path: Path, *, directory: bool) -> None:

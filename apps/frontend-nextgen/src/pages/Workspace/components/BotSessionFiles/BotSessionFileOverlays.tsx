@@ -1,5 +1,6 @@
 import { WORKSPACE_RIGHT_PANEL_LAYOUT } from '@/components/Workspace/workspacePanelLayout';
 import type { BotRuntimeStage } from '@/domain/botWorkshop';
+import type { UseBotSessionBotResourcesResult } from '@/pages/Workspace/hooks/useBotSessionBotResources';
 import type { UseBotSessionFileUploadResult } from '@/pages/Workspace/hooks/useBotSessionFileUpload';
 import type { UseBotSessionFilesResult } from '@/pages/Workspace/hooks/useBotSessionFiles';
 import type { BotSessionFileView } from '@/services/workspace/botSessionFileService';
@@ -16,8 +17,8 @@ interface BotSessionFileOverlaysProps {
   stage?: BotRuntimeStage;
   /** 多实例选中实例(openspec add-session-files-device-uuid 扩展段),预览内容链定向;缺省不携带 */
   deviceUuid?: string;
-  /** Caller 模式 Bot 运行时定位(openspec add-session-files-caller-runtime-target),缺省不携带 */
-  callerRuntimeTarget?: 'service' | 'caller_instance';
+  /** 好友会话身份(2026-11-19 需求追加:预览内容链携带 f_user_id),缺省不携带 */
+  friendUserId?: string;
   files: UseBotSessionFilesResult;
   upload: UseBotSessionFileUploadResult;
   drawerOpen: boolean;
@@ -29,6 +30,10 @@ interface BotSessionFileOverlaysProps {
   onReference(file: BotSessionFileView): void;
   /** 跳转 Bot 完整资源目录入口；不传则不渲染（好友 Bot 等场景）。 */
   resourceJump?: BotResourceJump;
+  /** 「Bot 资源目录」只读 Tab（openspec add-chat-drawer-bot-resource-tab）。
+   *  botResourceTabEnabled 传 false 或缺省时面板保持单视图原样（好友 Bot / 不支持文件能力）。 */
+  botResources?: UseBotSessionBotResourcesResult;
+  botResourceTabEnabled?: boolean;
 }
 
 /**
@@ -37,7 +42,7 @@ interface BotSessionFileOverlaysProps {
  * BotSessionFilesPanel 保持「挂载 == 打开」的列表刷新语义，仅展开态渲染。
  */
 export function BotSessionFileOverlays(props: BotSessionFileOverlaysProps) {
-  const { botId, sessionId, userId, ownerId, stage, deviceUuid, callerRuntimeTarget, files, upload } = props;
+  const { botId, sessionId, userId, ownerId, stage, deviceUuid, friendUserId, files, upload } = props;
   return (
     <>
       <BotUploadFilesModal
@@ -70,7 +75,7 @@ export function BotSessionFileOverlays(props: BotSessionFileOverlaysProps) {
             ownerId={ownerId}
             stage={stage}
             deviceUuid={deviceUuid}
-            callerRuntimeTarget={callerRuntimeTarget}
+            friendUserId={friendUserId}
             onClose={props.onCloseDrawer}
             onUploadClick={props.onOpenUpload}
             onOpen={() => void files.refresh()}
@@ -78,6 +83,8 @@ export function BotSessionFileOverlays(props: BotSessionFileOverlaysProps) {
             onDownload={(file) => void files.downloadFile(file)}
             onReference={props.onReference}
             resourceJump={props.resourceJump}
+            botResources={props.botResources}
+            botResourceTabEnabled={props.botResourceTabEnabled}
           />
         ) : null}
       </ResizableWorkspaceSidebar>

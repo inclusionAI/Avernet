@@ -369,8 +369,8 @@ class TestDeliverMessage:
         assert exc.value.detail["code"] == 60001
 
     @pytest.mark.asyncio
-    async def test_bot_not_available_returns_503(self):
-        """BotNotAvailableError → 503."""
+    async def test_bot_not_available_returns_4xx(self):
+        """BotNotAvailableError → 409."""
         api_key = _make_api_key_record(app_type="system")
         ctx = _make_context()
         req = _make_message_request()
@@ -394,7 +394,7 @@ class TestDeliverMessage:
                     bot_runner=mock_runner,
                     eval_session_log=_make_eval_session_log(),
                 )
-        assert exc.value.status_code == 503
+        assert exc.value.status_code == 409
         assert exc.value.detail["code"] == 60001
 
     @pytest.mark.asyncio

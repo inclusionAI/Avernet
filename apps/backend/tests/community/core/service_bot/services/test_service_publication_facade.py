@@ -32,6 +32,8 @@ from agentclaw.community.core.devices.errors import (
     InvalidDeviceStatusError,
 )
 from agentclaw.community.core.devices.services.device_instance_service import (
+    BotOnlinePublicationNotFoundError,
+    BindingNotFoundError,
     BotPublishNotFoundError,
 )
 from agentclaw.community.core.service_bot.services.service_publication_facade import (
@@ -703,7 +705,7 @@ def test_convert_returns_created_publication(deps, monkeypatch):
 
     assert result["publication_id"] == 7
     deps.publish_service.upgrade_bot_to_service.assert_called_once_with(
-        bot_id="bot-1", owner_id="owner"
+        bot_id="bot-1", owner_id="owner", audit_operator_id="owner"
     )
 
 
@@ -986,7 +988,7 @@ async def test_offline_honors_approval_then_executes_when_skipped(deps, monkeypa
     )
     executed = await deps.facade.offline("bot-1", actor_id="owner", owner_id="owner")
     assert executed["operation_status"] == "pending"
-    deps.publish_service.offline_publish.assert_awaited_once_with(3)
+    deps.publish_service.offline_publish.assert_awaited_once_with(3, operator_id="owner")
 
 
 def test_delete_delegates_the_domain_rule(deps, monkeypatch):
@@ -1195,3 +1197,97 @@ def test_upgrade_publication_maps_retained_draft_failure_to_upstream(deps, monke
     deps.publish_service.upgrade_publish.side_effect = UpgradeDraftRestartError(draft)
     with pytest.raises(ServiceContainerUpstreamError, match="draft"):
         deps.facade.upgrade_publication("bot-1", 1, actor_id="admin", owner_id="owner")
+
+
+@pytest.mark.parametrize("allow_unpublished", [False, True])
+def test_container_snapshot_without_publication_is_empty_only_when_requested(deps, allow_unpublished):
+    deps.device_service.get_instances_by_bot.side_effect = BotOnlinePublicationNotFoundError("not published")
+    if allow_unpublished:
+        assert deps.facade.list_containers("bot-1", actor_id="owner", owner_id="owner", allow_unpublished=True) == {
+            "bot_id": "bot-1", "instances": []
+        }
+    else:
+        with pytest.raises(ServiceContainerConflictError):
+            deps.facade.list_containers("bot-1", actor_id="owner", owner_id="owner")
+
+
+@pytest.mark.parametrize("error,expected", [
+    (BotPublishNotFoundError("invalid publication"), ServiceContainerConflictError),
+    (BindingNotFoundError("missing binding"), ServiceContainerConflictError),
+    (DeviceServiceError("provider failed"), ServiceContainerUpstreamError),
+])
+def test_allow_unpublished_does_not_hide_broken_runtime(deps, error, expected):
+    deps.device_service.get_instances_by_bot.side_effect = error
+    with pytest.raises(expected):
+        deps.facade.list_containers("bot-1", actor_id="owner", owner_id="owner", allow_unpublished=True)
+
+
+def test_allow_unpublished_does_not_bypass_bot_authorization(deps):
+    deps.collaborator_service.get_permission_level.return_value = PermissionLevel.NONE
+    with pytest.raises(ServicePublicationNotFoundError):
+        deps.facade.list_containers("bot-1", actor_id="stranger", owner_id="owner", allow_unpublished=True)
+    deps.device_service.get_instances_by_bot.assert_not_called()
+
+
+def test_reset_failed_to_draft_reuses_generic_service_with_exact_entity(deps):
+    original = {"source_status": "building", "nested": {"kept": True}}
+    failed = record(91, PublishStatus.FAILED, version=3, ext=original)
+    draft = record(91, PublishStatus.DRAFT, version=3, ext={**original, "source_status": ""})
+    deps.bot_repo.get_by_id_and_entity.return_value = {
+        "id": 10, "bot_id": "bot-1", "entity_id": "entity-1",
+        "owner_id": "new-owner", "bot_type": "service", "env": "dev",
+    }
+    deps.publish_repo.get_by_source_bot_and_version.return_value = failed
+    deps.publish_service.update_publish_status_with_ext.return_value = draft
+    deps.publish_repo.list_by_source_bot.return_value = [draft]
+
+    result = deps.facade.reset_failed_to_draft(
+        "bot-1", 3, actor_id="new-owner", entity_id="entity-1"
+    )
+
+    assert result["publication_id"] == 91
+    assert result["internal_status"] == "draft"
+    deps.bot_repo.get_by_id_and_entity.assert_called_once_with("bot-1", "entity-1")
+    deps.bot_repo.list_matches_by_legacy_locator.assert_not_called()
+    deps.publish_repo.get_by_source_bot_and_version.assert_called_once_with(
+        source_bot_pk=10, version=3, env="dev"
+    )
+    args = deps.publish_service.update_publish_status_with_ext.call_args.kwargs
+    assert args == {"publish_id": 91, "target_status": "draft", "source_status": "failed",
+                    "ext": {"source_status": "", "nested": {"kept": True}}, "expected_ext": original}
+    assert args["ext"] is not original
+    assert args["ext"]["nested"] is not original["nested"]
+    assert original["source_status"] == "building"
+    deps.lock_service.get_lock_info.assert_called_once_with("bot-1", "entity-1", "new-owner")
+
+
+@pytest.mark.parametrize("case", ["missing", "wrong-bot", "wrong-env", "draft", "race", "denied", "locked", "personal"])
+def test_reset_failed_to_draft_refuses_without_unrelated_write(deps, case):
+    deps.bot_repo.get_by_id_and_entity.return_value = {
+        "id": 10, "bot_id": "bot-1", "entity_id": "entity-1",
+        "owner_id": "owner", "bot_type": "personal" if case == "personal" else "service", "env": "dev",
+    }
+    deps.publish_repo.get_by_source_bot_and_version.return_value = (
+        None if case == "missing" else record(
+            91, PublishStatus.DRAFT if case == "draft" else PublishStatus.FAILED,
+            source_bot_pk=99 if case == "wrong-bot" else 10,
+            env="other" if case == "wrong-env" else "dev",
+        )
+    )
+    if case == "race":
+        deps.publish_service.update_publish_status_with_ext.side_effect = PublishNotFoundError("changed")
+    if case == "denied":
+        deps.collaborator_service.get_permission_level.return_value = PermissionLevel.NONE
+    if case == "locked":
+        deps.lock_service.get_lock_info.return_value = SimpleNamespace(has_collaborators=True, lock=None)
+    expected = {
+        "missing": ServicePublicationNotFoundError, "wrong-bot": ServicePublicationNotFoundError,
+        "wrong-env": ServicePublicationNotFoundError, "draft": ServicePublicationConflictError,
+        "race": ServicePublicationConflictError, "denied": ServicePublicationNotFoundError,
+        "locked": ServicePublicationLockedError, "personal": ServicePublicationUnsupportedError,
+    }[case]
+    with pytest.raises(expected):
+        deps.facade.reset_failed_to_draft("bot-1", 3, actor_id="actor", entity_id="entity-1")
+    if case != "race":
+        deps.publish_service.update_publish_status_with_ext.assert_not_called()
+    deps.flow_service.process.assert_not_called()

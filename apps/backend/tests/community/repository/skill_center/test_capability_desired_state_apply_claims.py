@@ -8,6 +8,7 @@ from agentclaw.community.core.models.skill import (
     SkillSet,
     SkillSetSkill,
 )
+from agentclaw.community.core.models.space_skill import SkillVersion
 from agentclaw.community.core.models.mcp import (
     BotMCPConfig,
     BotMCPInstallation,
@@ -185,10 +186,30 @@ def test_an_apply_skill_claim_refuses_the_current_center_default_version_by_name
         )
         session.add_all([default, current, local])
         session.flush()
+        session.add(SkillVersion(
+            skill_id=current.id, version_ordinal=2, status="PUBLISHED",
+            sc_version_number="2", name="same-name", metadata_json='{"mcp_dependencies":[]}',
+            created_by="owner", env="dev",
+        ))
         session.add(SkillSetSkill(skill_set_id=default.id, skill_id=999, skill_uuid="same-uuid", env="dev"))
 
     with pytest.raises(SkillSetControlPlaneConflictError):
         repository.claim_apply_skill(skill_id=str(local.id), **_APPLY_SCOPE)
+    with db.orm_session() as session:
+        assert session.query(DefaultSkillsetSkillExclusion).count() == 0
+
+
+def test_an_unpublished_default_center_does_not_reserve_the_runtime_name():
+    db = _Database()
+    repository = CapabilityDesiredStateRepository(db)
+    with db.transactional_orm_session() as session:
+        default = SkillSet(name="default", user_id="", bolt_id="", engine_type="openclaw", is_default=True, env="dev")
+        center = Skill(name="same-name", git_path="center://same-uuid", skill_uuid="same-uuid", status="PUBLISHED", env="dev")
+        local = Skill(name="same-name", git_path="local://same-name", user_id="owner", bolt_id="bot", env="dev")
+        session.add_all([default, center, local])
+        session.flush()
+        session.add(SkillSetSkill(skill_set_id=default.id, skill_id=999, skill_uuid="same-uuid", env="dev"))
+    assert repository.claim_apply_skill(skill_id=str(local.id), **_APPLY_SCOPE).changed
     with db.orm_session() as session:
         assert session.query(DefaultSkillsetSkillExclusion).count() == 0
 
@@ -247,3 +268,31 @@ def test_an_apply_may_not_claim_another_bots_local_package():
 
     with pytest.raises(SkillSetControlPlaneNotFoundError):
         repository.claim_apply_skill(skill_id=str(foreign.id), **_APPLY_SCOPE)
+
+
+def test_bot_operations_can_edit_an_apply_managed_mcp_and_next_apply_can_replace_it():
+    from agentclaw.community.core.repository.implementations.bot.scoped_mcp_config import (
+        ScopedMCPConfigRepository,
+    )
+    from agentclaw.community.plugin_api.models import BotModel
+
+    db = _Database()
+    repository = CapabilityDesiredStateRepository(db)
+    with db.orm_session() as session:
+        bot_pk = session.query(BotModel).filter_by(bot_id="bot", entity_id="owner").one().id
+
+    scope = dict(server_code="mcp.free", platform_default_codes=frozenset(), **_APPLY_SCOPE)
+    manifest = {"headers": {"X-Region": "manifest"}, "url": "https://manifest.example.invalid/mcp"}
+    repository.claim_apply_mcp(**scope, config=manifest)
+    override, changed = ScopedMCPConfigRepository(db).patch_bot(
+        bot_pk=bot_pk, bot_id="bot", entity_id="owner", current_owner_id="owner",
+        server_code="mcp.free", patch={"headers": {"X-Region": "ops"}},
+    )
+    assert changed
+    assert override == {**manifest, "headers": {"X-Region": "ops"}}
+    with db.orm_session() as session:
+        assert [row.server_code for row in session.query(BotMCPInstallation)] == ["mcp.free"]
+        assert session.query(SkillSetMCPServer).count() == 0
+
+    repository.claim_apply_mcp(**scope, config=manifest)
+    assert repository.get_mcp_overrides(bot_id="bot", owner_id="owner") == {"mcp.free": manifest}

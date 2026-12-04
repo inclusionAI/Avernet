@@ -358,6 +358,7 @@ async def test_legacy_sync_exposes_partial_database_failure_in_historical_db_syn
     )
     assert response.success is True
     assert response.data["synced"] is False
+    assert response.data["status"] == "failed"
     assert response.data["db_sync"]["failed"] == 1
 
 

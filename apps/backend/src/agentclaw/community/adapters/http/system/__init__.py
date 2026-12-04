@@ -10,3 +10,7 @@ __all__ = ["system_health_router", "system_readiness_router", "system_disk_usage
 from agentclaw.community.adapters.http.system.content_store_backfill import content_store_router  # noqa: E402
 
 system_readiness_router.include_router(content_store_router)
+
+from agentclaw.community.adapters.http.system.bot_retirement import router as bot_retirement_router
+
+system_readiness_router.include_router(bot_retirement_router)

@@ -1289,11 +1289,12 @@ class TestDBFirstFlow:
         context,
     ):
         """Idempotency: when record exists without session_id,
-        return empty session_id without calling create_session."""
+        return None instead of fabricating an empty-session success."""
         mock_bot_service_plugin.get_binding.return_value = arca_binding_data
         existing_record = MagicMock(
             result_extra=None,
             metadata=None,
+            status="FAILED",
         )
         mock_run_repo.get_by_run_id.return_value = existing_record
 
@@ -1307,11 +1308,44 @@ class TestDBFirstFlow:
         )
 
         assert msg_id == "existing-msg-id"
-        assert sess_id == ""
+        assert sess_id is None
         # create_session not called
         mock_bot_service.create_session.assert_not_called()
         # No insert_run for idempotent hit
         mock_run_repo.insert_run.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_deliver_message_idempotent_with_blank_session_id(
+        self,
+        mock_selector,
+        mock_bot_service,
+        mock_run_repo,
+        mock_bot_service_plugin,
+        arca_binding_data,
+        context,
+    ):
+        """Idempotency: a stored blank session_id is unusable, so the
+        idempotent hit reports None rather than an empty-session success."""
+        mock_bot_service_plugin.get_binding.return_value = arca_binding_data
+        existing_record = MagicMock(
+            result_extra={"session_id": "  "},
+            status="FAILED",
+        )
+        mock_run_repo.get_by_run_id.return_value = existing_record
+
+        runner = _make_runner(mock_selector, mock_run_repo, mock_bot_service_plugin)
+        msg_id, sess_id = await runner.deliver_message(
+            bot_id=f"{BOT_ID}:{ENTITY_ID}",
+            message="hello",
+            context=context,
+            metadata={},
+            message_id="existing-msg-id",
+        )
+
+        assert msg_id == "existing-msg-id"
+        assert sess_id is None
+        mock_run_repo.insert_run.assert_not_called()
+        mock_bot_service.create_session.assert_not_called()
 
 
 # ==================== Tests: explicit session_id reuse ====================
@@ -1432,11 +1466,13 @@ class TestInjectMessageIdempotency:
         arca_binding_data,
         context,
     ):
-        """inject_message: when record exists without session_id, return empty string."""
+        """inject_message: when record exists without session_id,
+        return None instead of fabricating an empty-session success."""
         mock_bot_service_plugin.get_binding.return_value = arca_binding_data
         existing_record = MagicMock(
             result_extra=None,
             metadata=None,
+            status="FAILED",
         )
         mock_run_repo.get_by_run_id.return_value = existing_record
 
@@ -1450,7 +1486,7 @@ class TestInjectMessageIdempotency:
         )
 
         assert msg_id == "existing-msg-id"
-        assert sess_id == ""
+        assert sess_id is None
         mock_bot_service.create_session.assert_not_called()
         mock_run_repo.insert_run.assert_not_called()
 
@@ -3479,3 +3515,45 @@ class TestResolveBindingDefaultTag:
         call_kw = mock_bot_service_plugin.get_binding.call_args.kwargs
         assert call_kw["stage"] == "eval"
         assert call_kw["default_tag"] == "default"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("lifecycle_stage", ["draft", "online"])
+async def test_runtime_status_resolves_stage_without_starting_run(
+    mock_selector,
+    mock_run_repo,
+    mock_bot_service_plugin,
+    context,
+    lifecycle_stage,
+):
+    from types import SimpleNamespace
+
+    from secbaas.community.api.bot_runtime import SessionRuntimeStatus
+
+    runner = _make_runner(mock_selector, mock_run_repo, mock_bot_service_plugin)
+    expected = SessionRuntimeStatus(
+        session_id="s-1", found=False, reason="NO_ACTIVE_RUN"
+    )
+    service = MagicMock()
+    service.get_session_runtime_status = AsyncMock(return_value=expected)
+    binding = MagicMock()
+    metadata = {"bot_options": {"lifecycle_stage": lifecycle_stage}}
+    with patch.object(runner, "_resolve_bot_route", new_callable=AsyncMock) as resolve:
+        resolve.return_value = SimpleNamespace(
+            bot_service=service, binding_info=binding
+        )
+        result = await runner.get_session_runtime_status(
+            bot_id=BOT_ID,
+            session_id="s-1",
+            context=context,
+            metadata=metadata,
+        )
+    assert result == expected
+    resolve.assert_awaited_once_with(BOT_ID, metadata)
+    service.get_session_runtime_status.assert_awaited_once_with(
+        session_id="s-1",
+        binding_info=binding,
+        context=context,
+    )
+    service.create_session.assert_not_called()
+    mock_run_repo.insert_run.assert_not_called()

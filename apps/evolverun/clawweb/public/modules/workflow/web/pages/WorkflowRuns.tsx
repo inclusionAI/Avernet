@@ -1,6 +1,7 @@
+import { useSingleRunRecovery } from '../hooks/useSingleRunRecovery'
 import { useMemo, useState, useCallback } from 'react'
 import { useParams, useNavigate, useSearchParams, Link } from 'react-router-dom'
-import { useFlowRuns, useDeleteFlowRun, useRerunFlowRun, useAnalyzeRun } from '@avernet/workflow/web/api/hooks'
+import { useFlowRuns, useDeleteFlowRun, useAnalyzeRun } from '@avernet/workflow/web/api/hooks'
 import { useDebounce } from '../hooks/useDebounce'
 import { getClientUser } from '@avernet/clawweb-shared/web/hooks/useClientUser'
 import StatusBadge from '@avernet/workflow/web/components/StatusBadge'
@@ -509,7 +510,7 @@ export default function WorkflowRuns() {
 function RunRow({ run, onAutoHeal, onAnalyze, analyzeMutation }: { run: FlowRun; onAutoHeal: (run: FlowRun) => void; onAnalyze: (run: FlowRun) => void; analyzeMutation: ReturnType<typeof useAnalyzeRun> }) {
   const navigate = useNavigate()
   const deleteMutation = useDeleteFlowRun()
-  const rerunMutation = useRerunFlowRun()
+  const recovery = useSingleRunRecovery(run)
   const isAnalyzingThisRun = analyzeMutation.isPending && analyzeMutation.variables?.flowId === run.flow_id
   const [confirming, setConfirming] = useState(false)
 
@@ -530,8 +531,8 @@ function RunRow({ run, onAutoHeal, onAnalyze, analyzeMutation }: { run: FlowRun;
 
   const handleRerun = useCallback((e: React.MouseEvent) => {
     e.stopPropagation()
-    rerunMutation.mutate(run.flow_id)
-  }, [rerunMutation, run.flow_id])
+    recovery.send({ mode: 'rerun' })
+  }, [recovery])
 
   const handleAutoHeal = useCallback((e: React.MouseEvent) => {
     e.stopPropagation()
@@ -639,11 +640,11 @@ function RunRow({ run, onAutoHeal, onAnalyze, analyzeMutation }: { run: FlowRun;
             {canRerun && (
               <button
                 onClick={handleRerun}
-                disabled={rerunMutation.isPending}
+                disabled={recovery.locked}
                 className="inline-flex items-center gap-0.5 rounded-md border border-green-200 bg-white px-1.5 py-1 text-xs text-green-600 transition-colors hover:border-green-400 hover:bg-green-50 hover:text-green-700 disabled:cursor-not-allowed disabled:opacity-50"
                 title="重跑：重新发送原始命令到 Bot"
               >
-                {rerunMutation.isPending ? '⏳' : '🔄'}
+                {recovery.pendingMode === 'rerun' ? '发送中…' : '🔄'}
               </button>
             )}
             {isAutoHealable && (
@@ -662,6 +663,17 @@ function RunRow({ run, onAutoHeal, onAnalyze, analyzeMutation }: { run: FlowRun;
             >
               删除
             </button>
+          </div>
+        )}
+        {recovery.notice && (
+          <div className="mt-1 max-w-64 whitespace-normal text-xs">
+            <p role={recovery.rejected ? 'alert' : 'status'} className={recovery.rejected ? 'text-destructive' : 'text-foreground'}>
+              {recovery.notice} {recovery.verifyHint}
+            </p>
+            {recovery.needsReview && (
+              <button type="button" className="mt-1 rounded border border-input bg-background px-2 py-1 text-foreground"
+                onClick={event => { event.stopPropagation(); recovery.acknowledgeReview() }}>我已核对运行记录</button>
+            )}
           </div>
         )}
       </td>

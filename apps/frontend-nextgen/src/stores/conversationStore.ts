@@ -45,6 +45,15 @@ export const useConversationStore = create<ConversationState>((set) => ({
         ...revisionPatch(state, botId),
       };
     }),
+  // 外部建聊(协作广场「立即开始对话」等)在跳转前调用:会话在列表外新建,已展开 Bot
+  // 的列表缓存若不失效,loadSessionPage 的缓存命中短路会让侧栏看不到新会话。与搜索/
+  // 实例切换同语义:清缓存(managed/others 好友分组一并)+ 过滤代次 +1,在途旧响应经
+  // revision 写回校验自动丢弃。
+  invalidateBotSessionList: (botId) =>
+    set((state) => ({
+      ...invalidateListCaches(state, botId),
+      ...revisionPatch(state, botId),
+    })),
   setBotInstanceSelection: (botId, instanceUuid) =>
     set((state) => instanceSelectionSet(state, botId, instanceUuid.trim())),
   setFriendBotScope: (botId, scope) =>
@@ -59,6 +68,21 @@ export const useConversationStore = create<ConversationState>((set) => ({
         ...revisionPatch(state, botId),
       };
     }),
+  // 移除好友后的本地状态清理(服务端关系已解除):清该 Bot 的好友会话缓存/范围记忆/
+  // 检索条件与展开位;主会话选中不在此处处理(由移除动线按当前选中判定后单独清空)。
+  removeFriendBotState: (botId) =>
+    set((state) => ({
+      ...(state.friendBotSessionsByBotId[botId] !== undefined
+        ? { friendBotSessionsByBotId: withoutKey(state.friendBotSessionsByBotId, botId) }
+        : {}),
+      ...(state.scopeByFriendBotId[botId] !== undefined
+        ? { scopeByFriendBotId: withoutKey(state.scopeByFriendBotId, botId) }
+        : {}),
+      ...(state.sessionKeyByBotId[botId] !== undefined
+        ? { sessionKeyByBotId: withoutKey(state.sessionKeyByBotId, botId) }
+        : {}),
+      ...(state.expandedBotIds[botId] ? { expandedBotIds: withoutKey(state.expandedBotIds, botId) } : {}),
+    })),
   setExpandedFriend: (botId, friendUserId, expanded) =>
     set((state) => {
       const current = state.expandedFriendUserIdsByBotId[botId] ?? {};

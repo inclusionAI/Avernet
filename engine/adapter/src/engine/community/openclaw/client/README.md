@@ -19,6 +19,31 @@ RPC and malformed-list failures propagate through the existing HTTP error path
 (500), never as an empty result or a false 404. Other engine implementations and
 successful response schemas are unchanged.
 
+## Per-request chat lifetime
+
+`chat_stream.py` forwards events for one request. The Adapter does not retain
+a session-wide dispatch lock or an unconfirmed-execution block after the
+request ends. A later user request is forwarded to the Gateway; it is not an
+automatic replay of the earlier message. Native Gateway queueing and caller
+idempotency keys remain authoritative. Concurrent requests to the same session
+are not serialized by the Adapter.
+
+The stream waits up to 20 minutes for its next matching event by default, or
+the caller's `timeout_ms`. On silence it returns `AGENT_TIMEOUT` and removes
+that request's listeners; it neither aborts nor retries the upstream task.
+This is not an execution-completion guarantee or an effective-progress timer.
+An upstream task may still be running when a subsequent request is admitted.
+The caller must inspect prior side effects before resubmitting work.
+
+This rollback removes the dispatch/completion scheme introduced in #4340 and
+its recovery/late-observer follow-ups (#4540, #4594). Independent ACK, approval
+forwarding, connection recovery and child-result handling remain.
+The older compaction/early-empty-final limitations return: an empty final can
+close a stream after its grace period, and a compaction attempt's terminal can
+be mistaken for the end of the response. It does not claim to solve these
+cases. See [rollback regression tests](tests/test_dispatch_rollback.py),
+[ACK/approval tests](tests/test_chat_ack.py) and the child-run tests below.
+
 ## Child run completion
 
 Each chat stream registers accepted `sessions_spawn` results by exact child

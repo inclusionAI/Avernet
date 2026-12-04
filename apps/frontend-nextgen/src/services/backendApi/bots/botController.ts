@@ -17,9 +17,12 @@ export type MutateBotRequest = BackendUnknownRecord;
  * `POST /openapi/v1/bots/copy` 请求体(后端 `BotCopyRequest` `extra="forbid"`)。
  * `request_detail` 承载未来 copy 参数(当前仅 `excludes`);**禁止**在顶层塞
  * `avatar_url`/`excludes` —— 后端会 422。
+ * `source_owner_id` 定位源 bot 行:`bot_id` 非全局唯一(共享 bot_id 如 `default`
+ * 每用户一行),后端按 `bot_id + owner_id + env` 精确定位,避免回取他行。
  */
 export interface BotCopyRequestBody {
   source_bot_id: string;
+  source_owner_id: string;
   bot_name: string;
   bot_desc?: string;
   request_detail?: { excludes?: string[]; [key: string]: unknown };
@@ -71,7 +74,7 @@ export interface OwnedBotDto {
   disabled_actions?: Record<string, string>;
   space_id?: string | number;
   space_name?: string;
-  /** Caller 模式标记('caller'):IAM 换签需带 caller_runtime_target(openspec add-iam-caller-runtime-target);缺失视为非 Caller Bot。 */
+  /** Caller 模式标记('caller'),遗留目录字段:新版目录接口不再下发,前端不再消费;保留仅为类型兼容。 */
   call_type?: string;
   /** 归属空间(2026-10-21 对齐线上实际返回的嵌套形态;bots 接口实测 space_id/name/kind)。 */
   space?: { space_id: string; name: string; kind: string } | null;
@@ -104,7 +107,7 @@ export interface BotMetadataDto {
   owner_name?: string;
   /** 服务 Bot 是否有可用的 online 发布；非服务 Bot 为 null。 */
   online_available?: boolean | null;
-  /** Caller 模式标记('caller'):IAM 换签需带 caller_runtime_target(openspec add-iam-caller-runtime-target);缺失视为非 Caller Bot。 */
+  /** Caller 模式标记('caller'),遗留目录字段:新版目录接口不再下发,前端不再消费;保留仅为类型兼容。 */
   call_type?: string;
   status?: string;
 }
@@ -150,6 +153,9 @@ export const BOT_ENDPOINTS = {
   upgradeService: (bot_id: string) => `/openapi/v1/bots/${bot_id}/lifecycle/upgrade`,
   lifecycle: (bot_id: string) => `/openapi/v1/bots/${bot_id}/lifecycle`,
   local: (bot_id: string) => `/openapi/v1/bots/${bot_id}/local`,
+  /** 导出一个 Bot 的配置清单；只读，不创建任何东西。 */
+  exportManifest: (bot_id: string) =>
+    `/openapi/v1/bots/${encodeURIComponent(bot_id)}/config-manifest/export`,
   restartLocal: (bot_id: string) => `/openapi/v1/bots/${bot_id}/local/restart`,
   space: (bot_id: string) => `/openapi/v1/bots/${bot_id}/space`,
   authStatus: (bot_id: string) => `/openapi/v1/bots/${bot_id}/auth-status`,
@@ -368,5 +374,30 @@ export function updateBotExt(bot_id: string, body: BackendUnknownRecord) {
       operation: 'agent-coding-after-create',
       target: 'legacy-agentclaw',
     },
+  );
+}
+
+/** `POST /openapi/v1/bots/{bot_id}/config-manifest/export` 响应体。 */
+export interface BotManifestExportDto {
+  bot_id: string;
+  document: string;
+  /** 文档未包含的内容，逐项说明 —— 文档本身按构造就缺这些段。 */
+  warnings: string[];
+}
+
+/**
+ * 导出一个 Bot 的配置清单（只读）。
+ *
+ * 不作为模板保存，也不创建任何东西：调用方拿到文档后自行决定用途。用作
+ * Agent 依据时，网关会在提交那一刻再导出一次并快照到运行上。
+ */
+export function exportBotManifest(
+  botId: string,
+  params?: BackendUnknownRecord,
+  signal?: AbortSignal,
+) {
+  return backendRequest<BackendApiEnvelope<BotManifestExportDto>>(
+    BOT_ENDPOINTS.exportManifest(botId),
+    { method: 'POST', params: userScopedParams(params), data: {}, signal },
   );
 }

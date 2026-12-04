@@ -540,6 +540,7 @@ impl BcsServerState {
                 session_management.clone(),
                 system_message.clone(),
             )
+            .with_catalog_label_policy(config.catalog_label_policy.clone())
             .with_channel_binding_cleanup(channel_binding_cleanup.clone())
             .with_participant_view_bindings(frontend_connections.clone())
             .with_bot_runtime(bot_use_cases.clone())
@@ -878,6 +879,7 @@ impl BcsServerState {
 
 /// BCS server.
 pub struct BcsServer {
+    pub(super) v1_tracer: Option<(opentelemetry_sdk::trace::SdkTracer, super::v1_http_tracing::Propagation)>,
     pub(super) config: BcsConfig,
     pub(super) state: Arc<BcsServerState>,
 }

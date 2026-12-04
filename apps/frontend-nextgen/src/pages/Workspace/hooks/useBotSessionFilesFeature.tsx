@@ -5,6 +5,7 @@ import { supportsBotSessionFiles } from '@/domain/botSessionFileCapability';
 import type { ComposerCapabilitySetsState } from '@/components/Workspace/CapabilitySetViewer/types';
 import { BotSessionFileOverlays } from '@/pages/Workspace/components/BotSessionFiles/BotSessionFileOverlays';
 import { useBotResourceJump } from '@/pages/Workspace/hooks/useBotResourceJump';
+import { useBotSessionBotResources, type UseBotSessionBotResourcesResult } from '@/pages/Workspace/hooks/useBotSessionBotResources';
 import { useBotSessionCommands } from '@/pages/Workspace/hooks/useBotSessionCommands';
 import { useBotCapabilitySets } from '@/pages/Workspace/hooks/useBotCapabilitySets';
 import { useBotSessionFileUpload } from '@/pages/Workspace/hooks/useBotSessionFileUpload';
@@ -38,6 +39,15 @@ export interface UseBotSessionFilesFeatureResult {
   /** 「通用协作能力」能力集只读查看装配（我的/团队空间 Bot 非空；好友 Bot 为 null，
    *  「通用协作能力」文案区随之不渲染，规格见 add-composer-capability-set-viewer）。 */
   capabilitySets: ComposerCapabilitySetsState | null;
+  /** 「Bot 资源目录」只读 Tab 的数据源（openspec add-chat-drawer-bot-resource-tab）。 */
+  botResources: UseBotSessionBotResourcesResult;
+  /** Tab 露出裁决：好友 Bot 不露出，首拉 404（masked）后收起。 */
+  botResourceTabEnabled: boolean;
+}
+
+interface BotSessionFilesFeatureOptions {
+  /** 对话会话传 true；编辑调试传 false，保持运维请求不携带 f_user_id。 */
+  subjectScoped?: boolean;
 }
 
 export function useBotSessionFilesFeature(
@@ -46,6 +56,7 @@ export function useBotSessionFilesFeature(
   userId: string | null,
   onClear: () => Promise<void>,
   stageOverride?: BotRuntimeStage,
+  options: BotSessionFilesFeatureOptions = {},
 ): UseBotSessionFilesFeatureResult {
   const filesSupported = supportsBotSessionFiles(bot);
   const botId = filesSupported ? bot?.realBotId ?? null : null;
@@ -59,39 +70,33 @@ export function useBotSessionFilesFeature(
 
   // 多实例选中实例范围(openspec add-session-files-device-uuid):与会话列表/IAM token 同一
   // range 取值源(useBotSessionRange → instanceSelectionByBotId)。supportsConversationInstanceScope
-  // 已排除好友 Bot 与 teclaw——好友/个人 Bot 对话天成不携带 device_uuid。
+  // 已排除 Caller、好友 Bot 与 teclaw——这些对话按会话主体寻址，不携带 device_uuid。
   const instanceRange = useBotSessionRange(bot);
   const deviceUuid = instanceRange?.deviceUuid;
 
-  // Caller 模式 Bot(call_type === 'caller')的文件请求运行时目标(openspec
-  // add-session-files-caller-runtime-target):好友 Bot → caller_instance(当前用户独立
-  // Caller 实例);我管理的/我协作的 Bot → service(Bot 服务实例池,实例仍由
-  // stage/device_uuid 定位)。推导与 botChatProvider.fetchIamToken 同款,非 Caller Bot 不带。
-  const callerRuntimeTarget =
-    bot?.callType === 'caller'
-      ? bot.isFriendBot
-        ? ('caller_instance' as const)
-        : ('service' as const)
-      : undefined;
+  // 对话栏目本人会话全链携带 f_user_id；Bot 编辑调试显式关闭 subject scope，
+  // 继续保持原运维请求形状。好友链路保留既有 subject 参数。
+  const friendUserId = options.subjectScoped !== false || bot?.isFriendBot
+    ? userId ?? undefined
+    : undefined;
 
   const files = useBotSessionFiles(
     botId,
     sessionId,
     userId,
     ownerId,
-    bot?.isFriendBot ? userId ?? undefined : undefined,
-    ...(stage ? ([stage] as const) : []),
-    ...(deviceUuid ? ([deviceUuid] as const) : []),
-    ...(callerRuntimeTarget ? ([callerRuntimeTarget] as const) : []),
+    friendUserId,
+    stage,
+    deviceUuid,
   );
   const upload = useBotSessionFileUpload(
     botId,
     sessionId,
     userId,
     ownerId,
-    ...(stage ? ([stage] as const) : []),
-    ...(deviceUuid ? ([deviceUuid] as const) : []),
-    ...(callerRuntimeTarget ? ([callerRuntimeTarget] as const) : []),
+    friendUserId,
+    stage,
+    deviceUuid,
   );
   const skillsState = useBotSkills(bot, userId, false);
   // 「通用协作能力」能力集装配：好友 Bot / 不可会话 Bot 为 null（文案区随之隐藏）。
@@ -175,6 +180,19 @@ export function useBotSessionFilesFeature(
   // 资源管理面板 → Bot 完整资源目录：露出/置灰/跨空间切换由独立 Hook 承担。
   const resourceJump = useBotResourceJump(bot, stage);
 
+  // 「Bot 资源目录」只读 Tab（openspec add-chat-drawer-bot-resource-tab）：可见性与跳转图标
+  // 同口径（好友 Bot 不露出）；寻址对齐当前会话（stage/deviceUuid 同源）；首拉 404 的
+  // masked 回答由数据源给出 hidden 信号，整 Tab 收起（真实防线在后端，隐藏只是不诱导）。
+  const botResourceTabVisible = filesSupported && !bot?.isFriendBot;
+  const botResources = useBotSessionBotResources({
+    botId,
+    ownerId,
+    stage,
+    deviceUuid,
+    enabled: botResourceTabVisible && drawerOpen,
+  });
+  const botResourceTabEnabled = botResourceTabVisible && !botResources.hidden;
+
   const featureNode = filesSupported ? (
     <BotSessionFileOverlays
       botId={botId}
@@ -183,7 +201,7 @@ export function useBotSessionFilesFeature(
       ownerId={ownerId}
       stage={stage}
       deviceUuid={deviceUuid}
-      callerRuntimeTarget={callerRuntimeTarget}
+      friendUserId={friendUserId}
       files={files}
       upload={upload}
       drawerOpen={drawerOpen}
@@ -194,6 +212,8 @@ export function useBotSessionFilesFeature(
       onAddToSession={addReadyUploadsToSession}
       onReference={handleReference}
       resourceJump={resourceJump}
+      botResources={botResources}
+      botResourceTabEnabled={botResourceTabEnabled}
     />
   ) : null;
 
@@ -210,5 +230,7 @@ export function useBotSessionFilesFeature(
     openUpload,
     cancelUploads: upload.cancelAll,
     capabilitySets,
+    botResources,
+    botResourceTabEnabled,
   };
 }

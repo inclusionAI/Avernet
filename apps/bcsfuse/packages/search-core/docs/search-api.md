@@ -43,6 +43,19 @@ comparable across sources. TC exposes complete Profile keys as IDs and returns
 name source is supplied. A valid empty result is HTTP 200 with an empty list.
 Search failures must not be converted to an empty success by new providers.
 
+A catalog host may enable a bounded empty-search fallback. When a `search`
+completes empty and the result was not already routed to default candidates,
+the service reads one filtered page of at most five points from the active
+keyword collection and returns up to `min(limit, 5)` eligible Cards. The result
+retains any dependency failures and includes `default_candidates`. These items carry no
+relevance score. The fallback is not a recall branch, does not fetch another
+page, does not use the timeout projection for Card hydration, and is controlled
+by the host's empty-result fallback setting: a catalog host that opted into
+separate retrieval defaults sets `empty_result_fallback_enabled` through
+`update_retrieval`, while a host on the legacy emergency policy uses
+`retrieval.empty_result_fallback_enabled` in `emergencyConfig`. Recommendation
+and all-off paths retain their existing selection rules.
+
 Items produced by the hybrid retrieval pipeline additionally include optional
 `scoreDetails`. Existing `summary`, numeric `score`, `score_source` and
 `extensions` retain their meanings and types. Each present stage has a finite
@@ -85,7 +98,7 @@ request parameters:
 ```json
 {
   "items": [],
-  "status": "degraded",
+  "status": "ok",
   "reasons": ["vector_disabled", "reranker_disabled"],
   "effective": {
     "limit": 20,
@@ -105,7 +118,11 @@ trace**. A cache hit can skip providers, and an enabled provider can fail.
 `status` and `reasons` describe the result: `ok` means no reported degradation,
 not proof that every provider ran; `degraded` still returns usable results
 (possibly empty) with reasons such as `embedding_unavailable`,
-`reranker_unavailable`, or intentionally disabled branches. HTTP errors retain
+`reranker_unavailable`, or a stage denied by emergency policy.
+Normal defaults and explicit opt-outs can return `ok` with informational
+`*_disabled` reasons. When emergency policy disables an otherwise requested
+stage, the response adds `keyword_disabled_by_emergency`,
+`vector_disabled_by_emergency` or `reranker_disabled_by_emergency` as applicable. HTTP errors retain
 the existing error contract below, rather than masquerading as degraded success.
 Recognized failures also append a specific reason: `embedding_timeout`,
 `embedding_http_429`, or `embedding_invalid_response`, for example. Keyword and
@@ -261,8 +278,8 @@ details of the reused result.
 Logging treats configured branch disabling and default-candidate selection as
 successful execution. These reasons remain in `reasons`, while `outcome` (and
 the timing summary reason) is `ok` if there is no actual failure. Actual
-dependency failures still emit `search_degraded` warnings. Response `status`
-retains the existing API semantics described above.
+dependency failures still emit `search_degraded` warnings. Emergency denials emit a request degradation event without a stage failure.
+Response `status` agrees with the completed request outcome.
 
 
 `CatalogSearchApplication` emits `search_timing` through that same background
@@ -279,6 +296,8 @@ Embedding, keyword/vector recall, recall filtering/deduplication (`recall_merge`
 RRF (`fusion`), reranking, result construction, Card hydration (`card_metadata`,
 including `card_fetch` for database reads), eligibility.
 Default TopK records `default_candidates`, including cache/refresh wait time.
+The bounded empty-search fallback records `filtered_default_candidates`,
+including candidate read, Card hydration and returned count.
 Optional business extensions can use `stage_timing` with fixed stage names.
 
 Times include waiting, not just CPU or upstream service time. `recall` spans the
@@ -296,7 +315,7 @@ TC's legacy orchestration is unchanged.
 
 ## 可选召回分支
 
-`HybridRetrievalService` 组合参数新增 `keyword_enabled`、`vector_enabled`，默认均为 true，现有 TC 调用不变。向量关闭时跳过查询 Embedding 和向量调用；关键词关闭时跳过关键词调用；至少开启一路。主动关闭的分支在结果 reasons 中记为 `keyword_disabled` / `vector_disabled`，结果为 degraded。关闭分支不算成功兜底：唯一开启的分支失败仍返回检索不可用；成功但无匹配则允许空结果。参数是服务组装能力，不开放给 HTTP 调用方，也不引入 DRM 依赖。
+`HybridRetrievalService` 组合参数新增 `keyword_enabled`、`vector_enabled`，默认均为 true，现有 TC 调用不变。向量关闭时跳过查询 Embedding 和向量调用；关键词关闭时跳过关键词调用；至少开启一路。主动关闭的分支在结果 reasons 中记为 `keyword_disabled` / `vector_disabled`，正常配置关闭时目录搜索响应为 `ok`。关闭分支不算成功兜底：唯一开启的分支失败仍返回检索不可用；成功但无匹配则允许空结果。参数是服务组装能力，不开放给 HTTP 调用方，也不引入 DRM 依赖。
 
 ## Optional bounded local cache primitive
 
@@ -314,9 +333,11 @@ that wraps retrieval owns complete cache keys, business-filter separation, data
 revision invalidation, successful-result admission and final eligibility checks.
 Hosts must keep authentication and overload protection outside cache shortcuts.
 
-`EmergencyPolicy.embedding_singleflight_enabled` controls sharing overlapping
-query-embedding calls and defaults to `true`. Hosts using DRM set this top-level
-field in the existing `emergencyConfig` JSON; other required fields remain required.
+`embedding_singleflight_enabled` controls sharing overlapping query-embedding
+calls and defaults to `true`. A catalog host that opted into separate retrieval
+defaults sets it through `update_retrieval`; a host on the legacy emergency policy
+sets the top-level `EmergencyPolicy.embedding_singleflight_enabled` field in
+`emergencyConfig`, where the other legacy fields remain required.
 It is independent of cache TTL: disabling caches does not disable coalescing.
 Set it to `false` to restore separate model calls while retaining any configured
 vector cache. Updates affect new requests; existing requests keep their snapshot.

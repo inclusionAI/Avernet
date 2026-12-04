@@ -7,6 +7,7 @@ import NodeExecutionList from '../NodeExecutionList'
 import ApprovalPanel from '../ApprovalPanel'
 
 const mutate = vi.fn()
+vi.mock('../../hooks/useSingleRunRecovery', () => ({ useSingleRunRecovery: () => ({ send: mutate, locked: false }) }))
 vi.mock('@avernet/clawweb-shared/web/api/hooks', () => ({
   useDeleteFlowRun: () => ({ mutate }), useRerunFlowRun: () => ({ mutate }), useAbortFlowRun: () => ({ mutate }),
   useFlowApprovals: () => ({ data: { items: [{ id: 'approval-1', status: 'pending', approvalType: 'HUMAN_CONFIRM', approverNames: [], approverIds: [], approvedBy: [], rejectedBy: [], nodeId: 'n', createdAt: null }] } }),
@@ -21,7 +22,7 @@ const node = { flow_id: 'child', node_id: 'n', node_title: 'node', executor_type
 
 describe('read-only run detail components', () => {
   it('retains the summary but hides rerun, abort, delete, heal, and approval actions', () => {
-    const view = render(<RunSummaryHeader run={run} nodeCount={1} onAutoHeal={() => {}} onApproval={() => {}} pendingApprovalCount={1} />)
+    const view = render(<RunSummaryHeader run={run} nodeCount={1} onAutoHeal={() => {}} onApproval={() => {}} pendingApprovalCount={1} />, { wrapper: MemoryRouter })
     expect(screen.getByTitle('重跑：重新发送原始命令到 Bot')).toBeInTheDocument()
     expect(screen.getByTitle('中止运行中的工作流')).toBeInTheDocument()
     expect(screen.getByTitle('AI 自动诊断与修复')).toBeInTheDocument()

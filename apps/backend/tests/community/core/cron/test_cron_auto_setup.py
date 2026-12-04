@@ -455,6 +455,7 @@ class TestCronAutoSetupService:
         assert body["owner_id"] == "user1"
         assert body["bot_id"] == "bot1"
         assert body["kind"] == "autoInitiate"  # kind 字段应显式设置为 autoInitiate
+        assert body["builtin"] is True
         assert body["timezone"] == DEFAULT_CRON_TIMEZONE
         assert body["enabled"] is True
         assert body["timeout_secs"] == DEFAULT_CRON_TIMEOUT_SECS

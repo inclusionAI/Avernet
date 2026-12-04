@@ -61,11 +61,29 @@ class _MemoryTaskInfoRepository:
         self._records[task_id] = replace(record, status=status)
         return True
 
+    @staticmethod
+    def _keyword_matches(record: TaskInfoRecord, keyword: str | None) -> bool:
+        normalized = (keyword or "").strip().lower()
+        if not normalized:
+            return True
+        task_spec = record.task_spec or {}
+        context_title = task_spec.get("context", {}).get("title", "")
+        metadata_title = task_spec.get("metadata", {}).get("title", "")
+        return normalized in (
+            record.task_id.lower(),
+            record.source_type.lower(),
+            record.owner_bot_id.lower(),
+            context_title.lower(),
+            metadata_title.lower(),
+        )
+
     def list_records(
         self,
         status: Sequence[Status] | None = None,
         *,
         owner_user_id: str | None = None,
+        keyword: str | None = None,
+        task_ids: Sequence[str] | None = None,
     ) -> list[TaskInfoRecord]:
         records = list(self._records.values())
         if status:
@@ -75,6 +93,10 @@ class _MemoryTaskInfoRepository:
                 record for record in records
                 if record.owner_user_id == owner_user_id
             ]
+        if task_ids:
+            required_ids = set(task_ids)
+            records = [record for record in records if record.task_id in required_ids]
+        records = [record for record in records if self._keyword_matches(record, keyword)]
         return sorted(records, key=lambda record: record.id, reverse=True)
 
     def list_records_page(
@@ -82,10 +104,14 @@ class _MemoryTaskInfoRepository:
         status: Sequence[Status] | None = None,
         *,
         owner_user_id: str | None = None,
+        keyword: str | None = None,
+        task_ids: Sequence[str] | None = None,
         page: int = 1,
         page_size: int = 20,
     ) -> tuple[list[TaskInfoRecord], int]:
-        records = self.list_records(status, owner_user_id=owner_user_id)
+        records = self.list_records(
+            status, owner_user_id=owner_user_id, keyword=keyword, task_ids=task_ids
+        )
         total = len(records)
         start = (page - 1) * page_size
         return records[start : start + page_size], total
@@ -502,6 +528,44 @@ class TestTaskList:
         assert "metadata" not in records[0]["task_spec"]
         assert records[0]["task_spec"]["context"]["title"] == ""
 
+    def test_public_list_filters_by_explicit_task_ids(self, client):
+        c, inj = client
+        repo = inj.get(TaskInfoRepositoryProtocol)
+        for tid in ("exact-target", "exact-sibling"):
+            repo.insert(TaskInfoRecord(
+                id=0,
+                task_id=tid,
+                source_type="bot",
+                owner_user_id="owner_user",
+                owner_bot_id="owner_bot",
+                execution_config={"task_type": "dynamic"},
+                task_spec={"context": {"title": tid}},
+                status=Status.PENDING,
+            ))
+
+        r = c.get(
+            "/openapi/v1/collaboration/tasks/list",
+            params={"user_id": "owner_user", "task_ids": "exact-sibling,exact-target,missing"},
+        )
+
+        assert r.status_code == 200, r.text
+        assert {record["task_id"] for record in r.json()["data"]} == {
+            "exact-sibling",
+            "exact-target",
+        }
+
+        invalid = c.get(
+            "/openapi/v1/collaboration/tasks/list",
+            params={"user_id": "owner_user", "task_ids": " ,"},
+        )
+        assert invalid.status_code == 400, invalid.text
+
+        too_many = c.get(
+            "/openapi/v1/collaboration/tasks/list",
+            params={"user_id": "owner_user", "task_ids": ",".join(f"id-{i}" for i in range(51))},
+        )
+        assert too_many.status_code == 400, too_many.text
+
     def test_list_filters_persisted_status(self, client):
         c, _ = client
         task_id = _execute_and_get_id(c)
@@ -558,6 +622,47 @@ class TestTaskList:
         )
         assert r.status_code == 200, r.text
         assert isinstance(r.json()["data"], list)
+
+    def test_list_keyword_searches_before_pagination(self, client):
+        c, inj = client
+        inj.get(TaskInfoRepositoryProtocol).insert(
+            TaskInfoRecord(
+                id=0,
+                task_id="keyword-task",
+                source_type="bot",
+                owner_user_id="owner_user",
+                owner_bot_id="owner_bot",
+                execution_config={},
+                task_spec={"context": {"title": "storage due diligence"}},
+                status=Status.PENDING,
+            )
+        )
+
+        matched = c.get(
+            "/openapi/v1/collaboration/tasks/list",
+            params={
+                "user_id": "owner_user",
+                "keyword": "keyword-task",
+                "page": 1,
+                "page_size": 2,
+            },
+        )
+        missed = c.get(
+            "/openapi/v1/collaboration/tasks/list",
+            params={
+                "user_id": "owner_user",
+                "keyword": "missing-keyword",
+                "page": 1,
+                "page_size": 2,
+            },
+        )
+
+        assert matched.status_code == 200, matched.text
+        assert matched.json()["data"]["total"] == 1
+        assert [item["task_id"] for item in matched.json()["data"]["items"]] == ["keyword-task"]
+        assert missed.status_code == 200, missed.text
+        assert missed.json()["data"]["total"] == 0
+        assert missed.json()["data"]["items"] == []
 
     def test_list_with_page_params_returns_page(self, client):
         c, _ = client

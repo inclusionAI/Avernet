@@ -10,6 +10,8 @@ import {
   getBotEntryAvailability,
   getGeneralConfigAvailability,
   getInventoryActionAvailability,
+  hasBotCollaborationStanding,
+  hasBotEditStanding,
   isDraftOrPrestableServiceCodingBot,
 } from '@/services/botWorkshop/botPolicy';
 
@@ -377,5 +379,51 @@ describe('公开设置菜单项门禁（collab-permission-entry-migration AC-02/
   test('未发布服务 Bot 的非 Owner 命中 Owner 原因优先', () => {
     const draftServiceBot = { ...publishedServiceBot, lifecycle: 'draft' as const };
     expect(getGeneralConfigAvailability(draftServiceBot, false, false).disabledReason).toBe('仅 Bot Owner 可变更公开设置');
+  });
+});
+
+describe('编辑 standing 判定（fix-edit-lock-steal-permission-ux）', () => {
+  const serviceBotDto = () => ({
+    bot_id: 'standing-service-bot',
+    owner_entity_id: 'owner-user',
+    bot_type: 'service',
+    kind: 'service',
+    engine: 'openclaw',
+    status: 'ACTIVE',
+    space: { space_id: '12', kind: 'team' as const },
+  });
+
+  test('仅 view/chat 的普通空间成员无协作 standing', () => {
+    const bot = mapBotDto({ ...serviceBotDto(), actions: ['view', 'chat'] }).item;
+    expect(hasBotCollaborationStanding(bot)).toBe(false);
+    expect(hasBotEditStanding(bot, 'member-user')).toBe(false);
+  });
+
+  test('actions 含 EDIT / VIEW_CONFIG 等即为显式协作者', () => {
+    const editBot = mapBotDto({ ...serviceBotDto(), actions: ['view', 'chat', 'edit'] }).item;
+    const viewConfigBot = mapBotDto({ ...serviceBotDto(), actions: ['view', 'view_config', 'chat'] }).item;
+    expect(hasBotEditStanding(editBot, 'member-user')).toBe(true);
+    expect(hasBotEditStanding(viewConfigBot, 'member-user')).toBe(true);
+  });
+
+  test('Owner 直判有 standing，无需依赖 actions', () => {
+    const bot = mapBotDto({ ...serviceBotDto(), actions: ['view', 'chat'] }).item;
+    expect(hasBotEditStanding(bot, 'owner-user')).toBe(true);
+  });
+
+  test('actions 缺失时保守视为无 standing（Owner 仍可通过直判）', () => {
+    const bot = mapBotDto(serviceBotDto()).item;
+    expect(hasBotEditStanding(bot, 'member-user')).toBe(false);
+    expect(hasBotEditStanding(bot, 'owner-user')).toBe(true);
+  });
+
+  test('standing 判定不依赖空间类型（与 getBotCollaborationMode 的 team 前提解耦）', () => {
+    const personalSpaceBot = mapBotDto({
+      ...serviceBotDto(),
+      space: { space_id: '1', kind: 'personal' as const },
+      actions: ['view', 'view_config'],
+    }).item;
+    expect(getBotCollaborationMode(personalSpaceBot, false)).toBeUndefined();
+    expect(hasBotEditStanding(personalSpaceBot, 'member-user')).toBe(true);
   });
 });

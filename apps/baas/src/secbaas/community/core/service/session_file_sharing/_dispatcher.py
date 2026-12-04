@@ -222,7 +222,7 @@ class DefaultSessionFileSharingDispatcher(SessionFileSharingDispatcher):
                         multipart_session.session_id,
                     )
                 except Exception:
-                    # The client must still receive the original 503 even if
+                    # The client must still receive the original 502 even if
                     # the cleanup roundtrip fails; log for operator review.
                     logger.exception(
                         "Aborting leaked multipart session %s failed (transfer_id=%s)",

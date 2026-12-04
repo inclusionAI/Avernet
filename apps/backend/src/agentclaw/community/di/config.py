@@ -110,20 +110,20 @@ class BcnConfig:
 
 @dataclass(frozen=True)
 class OpenApiBotConfig:
-    """``openapi_bot`` block for BaaS Open API single-bot task dispatch.
+    """Neutral ``openapi_bot`` config; the shared Avernet root reads every profile.
 
-    The community adapter uses the env-selected Bearer ``api_key`` against
-    ``/openapi/v1/messages`` and the optional allowed-bots grant path. Keys are
-    literal env-injected secrets: ``api_key_secret`` for pre/dev and
-    ``api_key_secret_prod`` for prod. An empty selected key or host makes the
-    ``OpenApiBotPort`` ``None`` (fail-closed). ``api_key_prefix`` defaults to
-    ``api_key[:10]`` of the selected key.
+    Legacy community task dispatch and public Product delivery consume literal
+    env-injected keys: non-prod ``api_key_secret``, prod ``api_key_secret_prod``.
+    Product delivery on corp/corp_test/local-k8s instead resolves secret names
+    lazily through SecretResolver; those hosts may provide overlay-selected
+    ``base_url`` without a pre pair. No enterprise DTO alias is required.
+    Empty selected host/key disables delivery; ``api_key_prefix`` is optional.
     """
 
-    base_url: str = ""  # env-aware resolved prod host
-    base_url_pre: str = ""  # env-aware pre host
-    api_key_secret: str = ""  # LITERAL non-prod (pre/dev) Bearer api_key (no Mist in community)
-    api_key_secret_prod: str = ""  # LITERAL prod/gray Bearer api_key (no Mist in community)
+    base_url: str = ""  # default host, or the host selected by an environment overlay
+    base_url_pre: str = ""  # pre host for deployments with an explicit host pair
+    api_key_secret: str = ""  # non-prod literal key / named secret, per delivery assembly
+    api_key_secret_prod: str = ""  # prod/gray literal key / named secret, per delivery assembly
     api_key_prefix: str = ""
 
 

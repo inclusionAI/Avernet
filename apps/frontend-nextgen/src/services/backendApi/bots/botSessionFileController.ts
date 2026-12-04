@@ -77,7 +77,11 @@ export interface BotSessionFileListData {
 export interface BotRequestParams {
   user_id: string;
   owner_id?: string;
-  /** 仅文件列表支持好友身份；不授予上传、删除或内容访问权限。 */
+  /**
+   * 好友 Bot（isFriendBot）会话的好友身份（2026-11-19 需求追加）：好友 Bot 文件全链
+   * （列表/上传三接口/删除/内容/下载）携带 `f_user_id`；非好友会话不携带。
+   * （原注释「仅文件列表支持好友身份；不授予上传、删除或内容访问权限」为旧契约，作废。）
+   */
   f_user_id?: string;
   stage?: 'draft' | 'verify' | 'online';
   /**
@@ -86,13 +90,6 @@ export interface BotRequestParams {
    * Bot（服务 Bot + 非好友 + 非 teclaw）且已选实例时携带；缺省完全不出现该键。
    */
   device_uuid?: string;
-  /**
-   * Caller 模式 Bot 的运行时定位（openspec add-session-files-caller-runtime-target，
-   * 与 IAM 换签同参数）。`service` = 按 stage(+device_uuid)选择服务 Bot 实例（我管理的/
-   * 我协作的 Bot 会话）；`caller_instance` = 当前用户的独立 Caller 实例（好友 Bot 会话）。
-   * 仅 `call_type === 'caller'` 的 Bot 由装配层注入；缺省完全不出现该键。
-   */
-  caller_runtime_target?: 'service' | 'caller_instance';
 }
 
 const base = (botId: string, sessionId: string) =>

@@ -17,6 +17,13 @@ from datetime import datetime
 from pathlib import Path
 from typing import Callable, Optional, Dict, Any, List, Literal, Tuple, TYPE_CHECKING
 
+from agentclaw.community.core.bot_management.errors import DeviceRestartDeferred
+from agentclaw.community.core.bot_management.passport_device_update import (
+    PassportDeviceUpdate,
+    observe_passport_device_update,
+)
+from agentclaw.community.core.bot_management.engines.registry import assert_lifecycle_mutable
+from agentclaw.community.core.bot_management.engines.provisioning import held_resource_lock, serialize_resource_release
 from agentclaw.community.core.caller_identity.scheduled_refresh import ScheduledCallerRefreshProtocol
 from agentclaw.community.core.common_config.bot_config_protocol import BotStoragePolicyProtocol
 from agentclaw.community.core.bot_management.avatar import validate_avatar_storage
@@ -269,7 +276,7 @@ class DefaultBotTeclawNotAllowedError(BotServiceError):
 
 
 # 仅允许中英文、数字、下划线、中划线、空格，以及产品名/版本说明所需的 +、(、) ；禁止 @ # / 等特殊字符。
-_BOT_NAME_MAX_LEN = 32
+_BOT_NAME_MAX_LEN = 128
 _BOT_NAME_ALLOWED_RE = re.compile(r"^[\w一-鿿 \-()+]+$", re.UNICODE)
 
 
@@ -278,7 +285,7 @@ def validate_bot_name(bot_name: Optional[str]) -> str:
 
     Rules:
     - must be non-empty after strip
-    - length <= 32 characters
+    - length <= 128 characters
     - only Chinese/letters/digits/underscore/hyphen/space and + ( ) allowed
     """
     if bot_name is None:
@@ -354,6 +361,8 @@ def generate_bot_id(owner_id: str, bot_repository: BotRepository) -> str:
 class BotService(BotServiceProtocol):
     """Bot service for managing bot lifecycle."""
 
+    _passport_device_update_observer: Callable[[PassportDeviceUpdate], None] | None = None
+
     def __init__(
         self,
         repository: BotRepository,
@@ -395,9 +404,11 @@ class BotService(BotServiceProtocol):
         bot_storage_policy: BotStoragePolicyProtocol | None = None,
         restart_backup_dependencies: "RestartBackupDependencies | None" = None,
         scheduled_caller_refresh: ScheduledCallerRefreshProtocol | None = None,
+        passport_device_update_observer: Callable[[PassportDeviceUpdate], None] | None = None,
     ) -> None:
         self._repository = repository
         self._scheduled_caller_refresh = scheduled_caller_refresh
+        self._passport_device_update_observer = passport_device_update_observer
         self._skills_pool_native_creation_policy = skills_pool_native_creation_policy
         self._skill_layout_repository = skill_layout_repository
         self._bot_storage_policy = bot_storage_policy
@@ -1023,6 +1034,22 @@ class BotService(BotServiceProtocol):
                 bot_id, owner_id, e,
             )
             return []
+
+    def is_restart_lock_held(self, env: str, entity_id: str, bot_id: str) -> bool:
+        """Return whether a fresh Bot restart/release lock row is currently held."""
+        repo = getattr(self, "_restart_lock_repo", None)
+        if repo is None or repo.get(env, entity_id, bot_id) is None:
+            return False
+        return repo.get_if_stale(env, entity_id, bot_id, RESTART_LOCK_TTL_SECONDS) is None
+
+    @staticmethod
+    def _assert_guarded_lifecycle_mutable(bot: dict, *, guarded: bool) -> None:
+        try:
+            assert_lifecycle_mutable(bot)
+        except BotInvalidLifecycleStateError as exc:
+            if guarded:
+                raise DeviceRestartDeferred("lifecycle_in_progress") from exc
+            raise
 
     def _try_acquire_restart_lock(
         self, env: str, entity_id: str, bot_id: str, holder_user_id: str
@@ -2127,6 +2154,7 @@ class BotService(BotServiceProtocol):
                         permission_owner="owner",
                         description=bot_desc,
                         owner_name=nick_name,
+                        operator_id=user_id,
                     )
                     # 将发布单信息保存到 bot_record 中
                     bot_record["publish"] = publish_record.to_dict()
@@ -4148,6 +4176,7 @@ class BotService(BotServiceProtocol):
 
         return bot
 
+    @serialize_resource_release
     def delete_bot(self, bot_id: str, user_id: str, nick_name: Optional[str] = None) -> bool:
         """
         Soft delete a bot.
@@ -4170,6 +4199,7 @@ class BotService(BotServiceProtocol):
 
         try:
             bot = self.validate_delete_bot(bot_id, user_id)
+            assert_lifecycle_mutable(bot)
             # Resolve before grant withdrawal, device release or soft deletion.
             provider_address = provider_address_kwargs(bot)
             from agentclaw.community.core.bot_management.addressing import stable_resource_owner_id
@@ -4253,6 +4283,28 @@ class BotService(BotServiceProtocol):
                             operator=operator,
                         )
                         logger.info(f"[bot_service.delete_bot] Released device for binding {binding_id}")
+                    except InvalidDeviceStatusError as e:
+                        # The pre-check above and release_device's own status
+                        # validation are two separate reads; a concurrent actor
+                        # (stop_bot, admin release, async recycle, duplicate
+                        # delete) can release this binding in between. Re-read:
+                        # gone or RELEASED means the desired end state was
+                        # already reached by someone else, so the deletion
+                        # continues instead of failing on the transient race.
+                        # Any other status keeps the failure fatal.
+                        raced = None
+                        try:
+                            raced = service.get_device(binding_id=binding_id)
+                        except Exception:
+                            raced = None
+                        if raced is None or raced.status == DeviceBindingStatus.RELEASED.value:
+                            logger.info(
+                                f"[bot_service.delete_bot] Binding {binding_id} already released "
+                                f"by a concurrent operation ({e}); continuing with bot deletion"
+                            )
+                        else:
+                            logger.error(f"[bot_service.delete_bot] Failed to release device for binding {binding_id}: {e}")
+                            raise BotServiceError(f"设备释放失败，无法删除 Bot: {e}")
                     except Exception as e:
                         # 释放失败，阻断删除，抛出异常
                         logger.error(f"[bot_service.delete_bot] Failed to release device for binding {binding_id}: {e}")
@@ -4305,7 +4357,7 @@ class BotService(BotServiceProtocol):
             return True
         except BotNotFoundError:
             raise
-        except BotOperationNotAllowedError:
+        except (BotOperationNotAllowedError, BotInvalidLifecycleStateError):
             # 必须在 catch-all 之前放行：否则"不允许删除 default bot"这类客户端错误
             # 会被重新包成通用 BotServiceError，调用方看到 500 并可能无谓重试。
             raise
@@ -4542,6 +4594,7 @@ class BotService(BotServiceProtocol):
 
         return self._repository.exists_by_bot_name(bot_name.strip())
 
+    @serialize_resource_release
     def stop_bot(
         self,
         bot_id: str,
@@ -4571,6 +4624,8 @@ class BotService(BotServiceProtocol):
         bot = self._repository.get_by_id_and_owner(bot_id, user_id)
         if not bot:
             raise BotNotFoundError(f"Bot not found: {bot_id}")
+
+        assert_lifecycle_mutable(bot)
 
         # 桌面 bot 的设备管理走 BaaS 流程，不应通过 DeviceService 释放，
         # 也不应清空 binding_id/device_id（桌面 bot 的 delete/restart 由 DesktopBotService 处理）。
@@ -4779,6 +4834,8 @@ class BotService(BotServiceProtocol):
         if not bot:
             raise BotNotFoundError(f"Bot not found: {bot_id}")
 
+        assert_lifecycle_mutable(bot)
+
         entity_id = bot.get("entity_id")
         entity_type = bot.get("entity_type", "staff")
         engine_types = bot.get("engine_types", _get_engine_types())
@@ -4862,6 +4919,9 @@ class BotService(BotServiceProtocol):
     async def restart_bot_async(self, **kwargs) -> Dict[str, Any]:
         """HTTP adapter entrypoint; retain the synchronous lifecycle and engine policy."""
         bot = self.get_bot(kwargs['bot_id'], kwargs['user_id'])
+        self._assert_guarded_lifecycle_mutable(
+            bot, guarded=kwargs.get("require_active_binding_id") is not None,
+        )
         ctx, strategy = resolve_restart_strategy(bot)
         from agentclaw.community.core.bot_management.engines.restart_contract import RestartServices
 
@@ -4883,6 +4943,8 @@ class BotService(BotServiceProtocol):
         user_id: str,
         nick_name: Optional[str] = None,
         extra_configs: Optional[Dict[str, Any]] = None,
+        *,
+        require_active_binding_id: int | None = None,
     ) -> Dict[str, Any]:
         """
         Restart a bot by releasing current device and allocating a new one.
@@ -4892,6 +4954,9 @@ class BotService(BotServiceProtocol):
             user_id: User ID for permission check (must be the owner)
             nick_name: Nick name for device allocation (optional, defaults to user_id)
             extra_configs: Optional engine-agnostic restart extension envelope
+            require_active_binding_id: Optional active binding guard for automated
+                recovery. When set, defers unless the Bot and this binding remain
+                ACTIVE and idle before and after acquiring the Bot restart lock.
 
         Returns:
             Updated bot record with PENDING status (device allocation in progress)
@@ -4899,6 +4964,7 @@ class BotService(BotServiceProtocol):
         Raises:
             BotNotFoundError: If bot not found
             BotServiceError: If restart fails
+            DeviceRestartDeferred: If require_active_binding_id preconditions are not met
         """
         if not user_id:
             raise BotServiceError("User ID is required for restarting bot")
@@ -4907,6 +4973,17 @@ class BotService(BotServiceProtocol):
         bot = self._repository.get_by_id_and_owner(bot_id, user_id)
         if not bot:
             raise BotNotFoundError(f"Bot not found: {bot_id}")
+
+        self._assert_guarded_lifecycle_mutable(
+            bot, guarded=require_active_binding_id is not None,
+        )
+
+        if require_active_binding_id is not None:
+            if (
+                bot.get("bot_type") not in {"personal", "service"}
+                or bot.get("binding_id") != require_active_binding_id
+            ):
+                raise DeviceRestartDeferred("target_changed")
 
         if self.is_teclaw_bot(bot.get("active_engine")):
             logger.warning(
@@ -4924,6 +5001,8 @@ class BotService(BotServiceProtocol):
             )
 
         bot_status = str(bot.get("status") or "").upper()
+        if require_active_binding_id is not None and bot_status != "ACTIVE":
+            raise DeviceRestartDeferred("lifecycle_in_progress")
         # REACTIVATING is an explicit lifecycle operation. PENDING is not:
         # failed startup reporting can strand a bot there indefinitely, so a
         # restart request must be allowed to reach the durable restart lock
@@ -4956,7 +5035,6 @@ class BotService(BotServiceProtocol):
         from agentclaw.community.core.bot_management.engines import (
             resolve_provisioning,
         )
-
         ctx, strategy = resolve_provisioning(
             bot_id=bot_id,
             owner_id=str(bot.get("owner_id") or ""),
@@ -4965,6 +5043,10 @@ class BotService(BotServiceProtocol):
             template_type=bot.get("template_type"),
             template_config=None,
         )
+        if require_active_binding_id is not None:
+            strategy.assert_no_inflight_restart(
+                ctx, bot, task_queue=getattr(self, "_task_queue_service", None),
+            )
         try:
             strategy.apply_restart_extra_configs(
                 ctx,
@@ -4978,6 +5060,8 @@ class BotService(BotServiceProtocol):
             # An intentional write rejection must not become a successful restart.
             raise
         except Exception as exc:
+            if strategy.restart_config_error_is_fatal(exc) is True:
+                raise
             # Optional engine extensions must never block the existing restart path.
             logger.warning(
                 "[bot_service.restart_bot] applying restart extra configs failed; "
@@ -4986,7 +5070,6 @@ class BotService(BotServiceProtocol):
                 exc,
                 exc_info=True,
             )
-
         env = get_current_env()
         entity_id = bot.get("entity_id")
         if not entity_id:
@@ -5005,12 +5088,19 @@ class BotService(BotServiceProtocol):
         binding_id = bot.get("binding_id")
         recovered_without_binding = False
         if binding_id:
-            current_device_provider, binding_status = (
-                self._resolve_current_device_restart_context(
-                    bot_id=bot_id,
-                    binding_id=binding_id,
+            try:
+                current_device_provider, binding_status = (
+                    self._resolve_current_device_restart_context(
+                        bot_id=bot_id,
+                        binding_id=binding_id,
+                    )
                 )
-            )
+            except BotServiceError as exc:
+                if require_active_binding_id is not None:
+                    raise DeviceRestartDeferred("target_changed") from exc
+                raise
+            if require_active_binding_id is not None and binding_status != DeviceBindingStatus.ACTIVE.value:
+                raise DeviceRestartDeferred("lifecycle_in_progress")
             # An ACTIVE bot with a PENDING binding is still converging. When
             # both records are PENDING, however, allow the explicit restart to
             # recover the stranded lifecycle through the lock-protected path.
@@ -5101,6 +5191,8 @@ class BotService(BotServiceProtocol):
         # behaves identically to the first click (no duplicate sandbox/binding).
         lock = self._try_acquire_restart_lock(env, entity_id, bot_id, user_id)
         if lock is None:
+            if require_active_binding_id is not None:
+                raise DeviceRestartDeferred("lifecycle_lock_held")
             logger.info(
                 "[bot_service.restart_bot] Restart already in progress for bot %s "
                 "(env=%s, entity_id=%s); suppressing duplicate request.",
@@ -5134,7 +5226,30 @@ class BotService(BotServiceProtocol):
         # lock so a synchronous failure can't orphan it.
         lock_key = (env, entity_id, bot_id, lock.lock_token)
         handed_off = False
+        resource_token = held_resource_lock.set((env, entity_id, bot_id, user_id))
         try:
+            current_bot = self._repository.get_by_id_and_owner(bot_id, user_id)
+            self._assert_guarded_lifecycle_mutable(
+                current_bot or bot, guarded=require_active_binding_id is not None,
+            )
+            in_place = (
+                binding_id
+                and current_device_provider == BAAS_DEVICE_PROVIDER
+                and self._baas_service_provider is not None
+            )
+            if require_active_binding_id is not None:
+                if current_device_provider is None:
+                    raise DeviceRestartDeferred("target_changed")
+                bot = self._read_guarded_restart_bot(
+                    bot,
+                    current_bot,
+                    current_device_provider,
+                    bool(in_place),
+                    expected_binding_id=require_active_binding_id,
+                )
+                strategy.assert_no_inflight_restart(
+                    ctx, bot, task_queue=getattr(self, "_task_queue_service", None),
+                )
             # Under-lock verification: the backup must still match the binding
             # and container identity we are about to replace. On failure the
             # existing except/finally below releases the lock untouched.
@@ -5144,11 +5259,7 @@ class BotService(BotServiceProtocol):
                 bot.get("active_engine")
             ):
                 bot = self._mark_service_bot_default_image(bot)
-            if (
-                binding_id
-                and current_device_provider == BAAS_DEVICE_PROVIDER
-                and self._baas_service_provider is not None
-            ):
+            if in_place:
                 # BaaS 原地重启：不 destroy、不 release binding，bot_uuid/device_uuid 不变,
                 # session NAS 目录复用，历史 session 留存。arca 永不进此支(provider 取自 binding 表)。
                 # 同步完成、无 async 接管，handed_off 保持 False → finally 当场释放锁。
@@ -5203,18 +5314,81 @@ class BotService(BotServiceProtocol):
                 logger.info(f"[bot_service.restart_bot] Bot {bot_id} restart initiated, device allocation in progress")
             return updated_bot
 
-        except BotNotFoundError:
+        except (BotNotFoundError, DeviceRestartDeferred):
             raise
         except Exception as e:
             logger.error(f"[bot_service.restart_bot] Failed to restart bot {bot_id}: {e}")
             raise BotServiceError(f"Failed to restart bot: {e}")
         finally:
+            held_resource_lock.reset(resource_token)
             # Only release here if the async thread never took ownership (i.e. a
             # synchronous failure before allocation was spawned). Otherwise the
             # thread's finally is responsible for the release. The token ensures
             # we only delete the row we acquired.
             if not handed_off:
                 self._restart_lock_repo.release(env, entity_id, bot_id, lock.lock_token)
+
+    def _read_guarded_restart_bot(
+        self,
+        previous: dict,
+        current: dict | None,
+        provider: str,
+        in_place: bool,
+        *,
+        expected_binding_id: int,
+    ) -> dict:
+        if (
+            current is None
+            or current.get("binding_id") != expected_binding_id
+            or current.get("bot_type") not in {"personal", "service"}
+            or any(
+                current.get(key) != previous.get(key)
+                for key in (
+                    "binding_id", "device_id", "entity_id", "owner_id",
+                    "bot_type", "active_engine", "template_type",
+                )
+            )
+        ):
+            raise DeviceRestartDeferred("target_changed")
+        if str(current.get("status") or "").upper() != "ACTIVE":
+            raise DeviceRestartDeferred("lifecycle_in_progress")
+        binding = self._device_service_provider().get_device(binding_id=expected_binding_id)
+        if binding is None:
+            raise DeviceRestartDeferred("target_changed")
+        if isinstance(binding, dict):
+            binding_provider = binding.get("device_provider")
+            status = binding.get("status")
+            props = binding.get("device_props")
+        else:
+            binding_provider = getattr(binding, "device_provider", None)
+            status = getattr(binding, "status", None)
+            props = getattr(binding, "device_props", None)
+        if binding_provider != provider:
+            raise DeviceRestartDeferred("target_changed")
+        if status != DeviceBindingStatus.ACTIVE.value or (
+            in_place and self._has_durable_baas_restart_intent(props)
+        ):
+            raise DeviceRestartDeferred("lifecycle_in_progress")
+        return current
+
+    @staticmethod
+    def _has_durable_baas_restart_intent(binding_props: Any) -> bool:
+        from agentclaw.community.core.devices.services.baas_publish_task_handlers import (
+            RESTART_REQUEST_ID_KEY,
+            RESTART_WORKFLOW_BASELINE_KEY,
+        )
+
+        if not isinstance(binding_props, dict):
+            return False
+        request_id = binding_props.get(RESTART_REQUEST_ID_KEY)
+        baseline = binding_props.get(RESTART_WORKFLOW_BASELINE_KEY)
+        return (
+            isinstance(request_id, str)
+            and bool(request_id)
+            and isinstance(baseline, int)
+            and not isinstance(baseline, bool)
+            and baseline >= 0
+        )
 
     def _restart_bot_baas(self, *, bot_id: str, user_id: str, binding_id: int, bot: Dict[str, Any]) -> Dict[str, Any]:
         """BaaS 原地重启：调 BaasService.upgrade_bot（走 /update）不 destroy、不 release binding。
@@ -5246,14 +5420,7 @@ class BotService(BotServiceProtocol):
         binding_props = raw_binding_props if isinstance(raw_binding_props, dict) else {}
         restart_request_id = binding_props.get(RESTART_REQUEST_ID_KEY)
         restart_workflow_baseline = binding_props.get(RESTART_WORKFLOW_BASELINE_KEY)
-        has_durable_recovery_intent = (
-            isinstance(restart_request_id, str)
-            and bool(restart_request_id)
-            and isinstance(restart_workflow_baseline, int)
-            and not isinstance(restart_workflow_baseline, bool)
-            and restart_workflow_baseline >= 0
-        )
-        if has_durable_recovery_intent:
+        if self._has_durable_baas_restart_intent(binding_props):
             logger.info(
                 "[bot_service._restart_bot_baas] restart already has a durable "
                 "recovery intent: bot_id=%s binding_id=%s request_id=%s baseline=%s",
@@ -5959,6 +6126,25 @@ class BotService(BotServiceProtocol):
                         operator=operator,
                     )
                     logger.info(f"[bot_service.release_bot_for_others] Released device for binding {binding_id}")
+                except InvalidDeviceStatusError as e:
+                    # Same transient race as delete_bot: the status pre-check
+                    # above and release_device's own validation are two reads,
+                    # and a concurrent release in between flips the binding to
+                    # RELEASED. Re-read and treat "already released" as the
+                    # desired end state; keep any other status fatal.
+                    raced = None
+                    try:
+                        raced = service.get_device(binding_id=binding_id)
+                    except Exception:
+                        raced = None
+                    if raced is None or raced.status == DeviceBindingStatus.RELEASED.value:
+                        logger.info(
+                            f"[bot_service.release_bot_for_others] Binding {binding_id} already "
+                            f"released by a concurrent operation ({e}); continuing"
+                        )
+                    else:
+                        logger.error(f"[bot_service.release_bot_for_others] Failed to release device for binding {binding_id}: {e}")
+                        raise BotServiceError(f"释放设备失败: {e}")
                 except Exception as e:
                     logger.error(f"[bot_service.release_bot_for_others] Failed to release device for binding {binding_id}: {e}")
                     raise BotServiceError(f"释放设备失败: {e}")
@@ -6040,6 +6226,7 @@ class BotService(BotServiceProtocol):
             bot_id,
             user_id,
             execution_options={"skip_avernet_tenant_guard": True},
+            **({"include_tenant": True} if self._passport_device_update_observer else {}),
         )
         if not bot:
             logger.warning(f"[bot_service.refresh_passport_token] Bot not found: bot_id={bot_id}, user_id={user_id}")
@@ -6085,6 +6272,7 @@ class BotService(BotServiceProtocol):
                 personal_result = self._hot_update_by_device_binding(
                     bot_id=bot_id, user_id=user_id, token=new_token,
                     binding_id=bot.get("binding_id"), agent_code=agent_code,
+                    **({"passport_target": bot} if self._passport_device_update_observer else {}),
                 )
                 devices = personal_result.get("devices", [])
                 bindings = [{
@@ -6127,7 +6315,8 @@ class BotService(BotServiceProtocol):
         }
 
     def _hot_update_by_device_binding(
-        self, bot_id: str, user_id: str, token: str, binding_id: int | None, agent_code: str = ""
+        self, bot_id: str, user_id: str, token: str, binding_id: int | None, agent_code: str = "",
+        *, passport_target: dict | None = None,
     ) -> dict:
         """通过 device binding 热更新设备 header。
 
@@ -6166,8 +6355,24 @@ class BotService(BotServiceProtocol):
         )
 
         # ========== 步骤 4: 调用热更新接口更新设备 header ==========
-        update_result = service.update_device_headers(device=device, agent_pass_token=token, agent_code=agent_code)
+        try:
+            update_result = service.update_device_headers(
+                device=device, agent_pass_token=token, agent_code=agent_code,
+            )
+        except Exception as error:
+            if passport_target and self._passport_device_update_observer:
+                observe_passport_device_update(
+                    self._passport_device_update_observer, bot_id, passport_target,
+                    binding_id, device, error=error,
+                )
+            raise
         devices = update_result if isinstance(update_result, list) else []
+        if passport_target and self._passport_device_update_observer:
+            observe_passport_device_update(
+                self._passport_device_update_observer, bot_id, passport_target, binding_id, device,
+                updated_devices=devices,
+                direct_update_succeeded=device.device_provider == ARCA_DEVICE_PROVIDER and update_result is True,
+            )
         # Direct ARCA acknowledges its single sandbox with an exact True;
         # BaaS/teclaw report physical devices as a list. Do not invent inventory
         # or accept truthy values / another provider's boolean as confirmation.
@@ -6217,6 +6422,7 @@ class BotService(BotServiceProtocol):
                 draft_result = self._hot_update_by_device_binding(
                     bot_id=bot_id, user_id=user_id, token=token,
                     binding_id=draft_binding_id, agent_code=agent_code,
+                    **({"passport_target": bot} if self._passport_device_update_observer else {}),
                 )
                 devices = draft_result.get("devices", [])
                 updated_bindings.append({

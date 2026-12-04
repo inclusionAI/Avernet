@@ -83,6 +83,7 @@ source "$SCRIPT_DIR/actor.sh"
 source "$SCRIPT_DIR/register.sh"
 source "$SCRIPT_DIR/stories.sh"
 source "$SCRIPT_DIR/authority.sh"
+source "$SCRIPT_DIR/owner_friend_roster_story.sh"
 source "$SCRIPT_DIR/provider_scope_story.sh"
 source "$SCRIPT_DIR/provider_managers_story.sh"
 source "$SCRIPT_DIR/a2a_story.sh"
@@ -104,8 +105,17 @@ source "$SCRIPT_DIR/service_policy_story.sh"
 source "$SCRIPT_DIR/group_card_story.sh"
 source "$SCRIPT_DIR/fuse_cards_story.sh"
 source "$SCRIPT_DIR/delivery_fault_isolation_story.sh"
+source "$SCRIPT_DIR/log_rotation_story.sh"
 source "$SCRIPT_DIR/caller_config_storage_story.sh"
 source "$SCRIPT_DIR/edge_permission.sh"
+
+story_v1_http_tracing() {
+    local result=0
+    uv run --script "$SCRIPT_DIR/v1_http_tracing_story.py" \
+        "${BCS_BIN:-$SCRIPT_DIR/../../target/debug/bcs}" || result=$?
+    assert_eq "V1 response trace IDs match the exported HTTP server spans" "$result" "0"
+}
+E2E_TESTS_STORIES+=(story_v1_http_tracing)
 
 # Both registration paths share parent identity while each child keeps its own
 # credential and lifecycle. Run through the live server used by Singlebox.
@@ -118,6 +128,21 @@ story_provider_operator_manages_subbots() {
 }
 
 E2E_TESTS_STORIES+=("story_provider_operator_manages_subbots")
+
+# Keep isolated Worker coverage in the BCS story phase, so both split and
+# standalone coverage runs finish this producer before aggregating profiles.
+if [[ "${BCS_E2E_WORKER_COVERAGE:-0}" == 1 ]]; then
+    story_gateway_worker_coverage() {
+        local result=0
+        PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover \
+            -s "$SCRIPT_DIR/../ci/tests" -p test_worker_e2e.py || result=$?
+        assert_eq "Worker coverage harness regressions" "$result" "0"
+        result=0
+        bash "$SCRIPT_DIR/../worker_e2e_coverage.sh" || result=$?
+        assert_eq "Gateway and Worker live-process coverage" "$result" "0"
+    }
+    E2E_TESTS_STORIES+=("story_gateway_worker_coverage")
+fi
 
 # ============================================================================
 # Collect All Tests (Bash 3.2 compatible — no associative arrays)

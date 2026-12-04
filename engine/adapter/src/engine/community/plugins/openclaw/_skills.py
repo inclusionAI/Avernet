@@ -45,6 +45,9 @@ from engine.community.plugins.skills_pool.mapping_contract import (
     apply_logical_mapping_request,
     resolve_mapping_payload,
 )
+from engine.community.plugins.skills_pool.service_layout_probe import (
+    inspect_legacy_service_layout,
+)
 
 log = logging.getLogger("openclaw-port")
 
@@ -118,6 +121,7 @@ class _SkillsPortMixin:
         return result.to_data()
 
     async def probe_pool_layout(self, params: dict[str, Any]) -> dict[str, Any]:
+        for_service_build = params.get("for_service_build") is True
         result = await asyncio.to_thread(
             inspect_runtime_layout,
             engine="openclaw",
@@ -125,7 +129,21 @@ class _SkillsPortMixin:
             mapping_contract_version=MAPPING_CONTRACT_VERSION,
             home=self._skills_runtime_home(),
             layout_context=self._skills_runtime_context(),
+            for_service_build=for_service_build,
         )
+        if (
+            for_service_build
+            and result.evidence.get("reason") == "pool_ready_marker_absent"
+        ):
+            legacy = await asyncio.to_thread(
+                inspect_legacy_service_layout,
+                engine="openclaw",
+                context=self._skills_runtime_context(),
+                contract_version=params["layout_contract_version"],
+                is_mounted=self._skills_center_is_mounted,
+            )
+            if legacy is not None:
+                return legacy.to_data()
         return result.to_data()
 
     async def publish_pool_mappings(self, params: dict[str, Any]) -> dict[str, Any]:

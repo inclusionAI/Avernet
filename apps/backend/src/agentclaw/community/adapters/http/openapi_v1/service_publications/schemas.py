@@ -158,6 +158,14 @@ class LifecycleAdvanceRequest(BaseModel):
     )
 
 
+class LifecycleResetToDraftRequest(BaseModel):
+    """Exact failed publication version to restore to draft."""
+
+    model_config = _STRICT
+
+    version: int = Field(ge=1, strict=True, description="Service-Bot publication version to reset.")
+
+
 class LifecycleRestartRequest(BaseModel):
     """Published runtime selected for restart."""
 

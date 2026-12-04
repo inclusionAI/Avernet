@@ -271,3 +271,16 @@ it.each([
   expect(JSON.stringify(events)).not.toMatch(/PRIVATE_SESSION_BODY|PRIVATE_TICKET/);
   expect((await tasks.find(task_id))!.status).toBe("failed");
 });
+
+it("records unknown guidance delivery with its transport code without exposing message or raw error content", async () => {
+  const ack = await service.create(request, actor);
+  await vi.waitFor(async () => expect((await tasks.find(ack.task_id))?.execution?.jobId).toBe("job-1"));
+  const task = (await tasks.find(ack.task_id))!;
+  const logs = vi.mocked(logRepairEvent).mockClear();
+  vi.mocked(runtime.sendMessage).mockRejectedValue(new TypeError("PRIVATE_PROVIDER_RESPONSE", { cause: { code: "ECONNRESET" } }));
+  const result = await agent.retryMessage(task, { clientRequestId: "send-unknown", purpose: "继续原任务", message: "PRIVATE_GUIDANCE" });
+  expect(result).toMatchObject({ status: "unknown", result: { status: "unknown" } });
+  expect(logs).toHaveBeenCalledWith("session-recovery", "session_recovery_message", "send_failed", expect.objectContaining({
+    taskId: task.taskId, deliveryKey: task.request.delivery_key, dispatched: true, status: "unknown", transportCode: "ECONNRESET" }));
+  expect(JSON.stringify(logs.mock.calls)).not.toContain("PRIVATE_");
+});

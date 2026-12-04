@@ -1,4 +1,5 @@
 import { getCapabilities } from '@/capabilities';
+import { markElementReady } from '@/tracking/perf';
 import { Empty } from '@/components/ui';
 import { ChatMessageSkeleton } from '@/components/Workspace/ChatPanel/ChatMessageSkeleton';
 import { ChatPanelHeader } from '@/components/Workspace/ChatPanel/ChatPanelHeader';
@@ -22,6 +23,7 @@ import type { SenderRef } from '@tc-chat/ui/es/Sender';
 import { Sender, ToolbarButton } from '@tc-chat/ui/es/Sender';
 import { Headphones, RefreshCw, Sparkles } from 'lucide-react';
 import { useCallback, useEffect } from 'react';
+import { ChatRunActions } from './ChatRunActions';
 import { ChatEmptyState } from './ChatEmptyState';
 import { ChatMessageList } from './ChatMessageList';
 import type { ChatPanelProps } from './chatPanelContracts';
@@ -128,6 +130,10 @@ export function ChatPanel({
   useEffect(() => {
     if (inputRef) (inputRef as { current: SenderRef | null }).current = senderRef?.current ?? null;
   });
+  // page_ready 证据：对话面板（含 Sender 输入框）挂载即核心控件就绪；契约不匹配的页自然忽略。
+  useEffect(() => {
+    markElementReady('composer-ready');
+  }, []);
   // 空态欢迎文案的产品名经 capability 解析（Open=Avernet；internal=TeamClaw），不硬编码。
   const brand = getCapabilities().getProductBrand().value;
   // 空态富化（真空会话）：Bot 头像标记 + 主副文案 + 开场指令的常规空态解剖
@@ -203,7 +209,6 @@ export function ChatPanel({
           onManageFiles={onManageFiles}
           actions={headerActions}
         />
-
         {/* 单聊 HTTP 历史就绪即展示；未提供独立就绪信号的场景保留原骨架策略。 */}
         {resolvedMode !== 'demo' && messageAreaSkeleton ? (
           <ChatMessageSkeleton />
@@ -236,9 +241,7 @@ export function ChatPanel({
           />
         )}
 
-        {/* 单聊输入框用原生 <Sender>(forwardRef,暴露 SenderRef)替代 <ChatLayout.Sender>(普通函数组件,非 forwardRef,
-            ref 恒 null)。ref={senderRef} 经 useChatBridge.setInputRef 注册到全局桥,使 aixcore 卡片
-            bridge.getInputRef().insert(text) 填入主屏输入框(根因 5 修复,对齐 open-claw ChatInputArea)。 */}
+
         <div className="flex shrink-0 flex-col gap-2 bg-background px-3 py-1.5 sm:px-6 sm:py-2">
           {editingMessageId ? <MessageEditBar onCancel={cancelEdit} /> : null}
           <MessageQuoteBar quote={messageInteractions.quote} onClear={messageInteractions.clearQuote} />
@@ -255,7 +258,10 @@ export function ChatPanel({
             placeholder={composerPlaceholder ?? '可使用 /file 引用文件、/skill 调用能力'}
             fileChip={fileChip}
             command={command}
-            slots={{ header: composerHeader }}
+            slots={{
+              header: composerHeader,
+              suffix: isRequesting ? <ChatRunActions onStop={onStop} /> : undefined,
+            }}
             toolbar={{
               left:
                 taskComposer || modelSelector || connectionCopy.detail || fileToolbar ? (
@@ -280,7 +286,6 @@ export function ChatPanel({
         </div>
           </>
         )}
-
         {sidePaneEnabled ? (
           <ChatLayoutPanelSlot
             ref={panelRef}

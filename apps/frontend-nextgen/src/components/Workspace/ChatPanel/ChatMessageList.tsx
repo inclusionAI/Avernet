@@ -1,3 +1,4 @@
+import { ChatRunIndicator } from './ChatRunIndicator';
 import { Button } from '@/components/ui';
 import { UserMessageText } from '@/components/Workspace/ChatPanel/UserMessageText';
 import { ChatMessageSkeleton } from '@/components/Workspace/ChatPanel/ChatMessageSkeleton';
@@ -12,6 +13,7 @@ import { useHistoryPrependAnchor } from '@/pages/Workspace/hooks/useHistoryPrepe
 import type { MessageInteractions } from '@/pages/Workspace/hooks/useMessageInteractions';
 import { getLatestUserMessageId, getMessageText } from '@/pages/Workspace/hooks/useMessageInteractions';
 import { useStickToBottom } from '@/pages/Workspace/hooks/useStickToBottom';
+import { getCapabilities } from '@/capabilities';
 import type { Block, ChatMessage } from '@tc-chat/core';
 import { Bubble } from '@tc-chat/ui/es/Bubble';
 import { ChatLayout } from '@tc-chat/ui/es/ChatLayout';
@@ -73,6 +75,8 @@ export function ChatMessageList({
     (node: HTMLDivElement | null) => {
       listRootRef.current = node;
       (interactions.rootRef as MutableRefObject<HTMLDivElement | null>).current = node;
+      // 流正文观察根登记（性能打点桥；Open Core 默认 no-op、实现方自持最新根策略）。
+      getCapabilities().perfTelemetry.markStreamBodyRoot(node);
     },
     [interactions.rootRef],
   );
@@ -204,6 +208,7 @@ export function ChatMessageList({
           />
         </div>
       )}
+      {!readOnly && isRequesting ? <ChatRunIndicator /> : null}
       <MessageSelectionToolbar
         selection={interactions.selection}
         onCopy={(text) => interactions.copyText(text, '选中文本')}

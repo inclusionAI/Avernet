@@ -3,6 +3,10 @@ use bcs_service_api::types::dist_runtime::RuntimeError;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::time::Duration;
+
+/// Upper bound for one Worker execution topology; shard IDs are zero-based.
+pub const MAX_EXECUTION_SHARDS: u32 = 8192;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum HrwIdentity {
@@ -41,11 +45,11 @@ impl Default for WorkerConfig {
             exit_margin: Duration::from_secs(1),
             handoff_concurrency: 8,
             identity: HrwIdentity::Node,
-            page_size: 200,
+            page_size: 128,
             max_acquires_per_tick: 32,
             max_shards_per_tick: 32,
             max_member_pages: 32,
-            max_active_sessions: 10_000,
+            max_active_sessions: 128,
             max_inflight_handoffs: 32,
             shards: vec![],
         }

@@ -5,7 +5,7 @@ import type { RoutineRun } from '@/services/botScheduledTasks/types';
 import '@testing-library/jest-dom';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 
-const base: RoutineRun = { id: 'run', routineId: 'job', status: 'ok', runtime_stage: 'online', device_uuid: 'instance-a', operator_id: 'caller-a' };
+const base: RoutineRun = { id: 'run', routineId: 'job', status: 'ok', runtime_stage: 'online', device_uuid: 'DEVICE-e1799351da74463db05399d708c9a618da', operator_id: 'caller-a' };
 const open = () => fireEvent.click(screen.getByRole('button', { name: '查看会话' }));
 
 test('shows ordered messages and partial execution errors, closes and reopens without requests', () => {
@@ -19,7 +19,7 @@ test('shows ordered messages and partial execution errors, closes and reopens wi
   expect(within(dialog).getByText('historical answer')).toBeInTheDocument();
   expect(within(dialog).getByText('partial failure')).toBeInTheDocument();
   expect(within(dialog).queryByText('fallback output')).not.toBeInTheDocument();
-  expect(dialog).toHaveTextContent('运行实例：instance-a');
+  expect(dialog).toHaveTextContent('运行实例：instance-a618da-08c9');
   expect(dialog).toHaveTextContent('Caller：caller-a');
   fireEvent.click(screen.getByRole('button', { name: '关闭执行会话' }));
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
@@ -46,12 +46,12 @@ test('older backend or missing content shows an explicit empty state instead of 
 test('duplicate execution IDs on different instances open the selected row content', () => {
   render(<>
     <RoutineRunConversation run={{ ...base, output: 'answer-a' }} />
-    <RoutineRunConversation run={{ ...base, device_uuid: 'instance-b', operator_id: 'caller-b', output: 'answer-b' }} />
+    <RoutineRunConversation run={{ ...base, device_uuid: 'DEVICE-e1799351da74463db05399d7ca1be1e4', operator_id: 'caller-b', output: 'answer-b' }} />
   </>);
   fireEvent.click(screen.getAllByRole('button', { name: '查看会话' })[1]);
   const dialog = screen.getByRole('dialog');
   expect(dialog).toHaveTextContent('answer-b');
-  expect(dialog).toHaveTextContent('instance-b');
+  expect(dialog).toHaveTextContent('instance-1be1e4-d7ca');
   expect(dialog).toHaveTextContent('caller-b');
   expect(dialog).not.toHaveTextContent('answer-a');
 });
@@ -100,8 +100,8 @@ test('keeps reported target fields for a personal Bot and hides only missing fie
   render(<RoutineRunConversation botType="personal" run={{ ...base, operator_id: '  ' }} />);
   open();
   const dialog = screen.getByRole('dialog');
-  expect(dialog).toHaveTextContent('环境：运行中');
-  expect(dialog).toHaveTextContent('运行实例：instance-a');
+  expect(dialog).toHaveTextContent('环境：正式运行');
+  expect(dialog).toHaveTextContent('运行实例：instance-a618da-08c9');
   expect(dialog).not.toHaveTextContent('Caller：');
 });
 

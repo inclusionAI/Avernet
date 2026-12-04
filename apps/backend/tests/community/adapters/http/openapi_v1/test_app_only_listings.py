@@ -423,6 +423,7 @@ def test_workshop_inventory_passes_owned_grants_before_pagination(make_client):
                 display_state=DisplayState.RUNNING,
                 status="ACTIVE",
                 owner_entity_id=USER,
+                entity_id=USER,
                 space=None,
                 card_id=GRANTED,
             )
@@ -475,6 +476,7 @@ def test_workshop_inventory_serializes_batched_edit_lock(make_client):
                 display_state=DisplayState.SERVICE_DRAFT,
                 status="draft",
                 owner_entity_id=USER,
+                entity_id=USER,
                 space=None,
                 card_id=f"service:{GRANTED}:1",
                 edit_lock=ServiceEditLockState(

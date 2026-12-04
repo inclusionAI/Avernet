@@ -27,7 +27,7 @@ afterEach(async()=>{
   if(state.db)await state.db.close();state.db=null;
   vi.restoreAllMocks();vi.unstubAllEnvs();state.send.mockReset();
 });
-it('drains a manual completion through the public bootstrap timer without AIS or automatic-analysis configuration', async()=>{
+it('drains a manual completion through the public bootstrap repair timer without AIS, automatic-analysis configuration or a compensation worker', async()=>{
   const info=vi.spyOn(console,'info').mockImplementation(()=>{});
   const raw=new Database(':memory:');const db=new SqliteDatabase(raw);state.db=db;
   await runMigrations(db,'sqlite');
@@ -35,8 +35,13 @@ it('drains a manual completion through the public bootstrap timer without AIS or
   const repo=new WorkflowAutomationRepository(db);
   const job=await repo.ensure('wf','auto_notice','manual-completion',{kind:'completion',title:'优化草稿已可审阅',text:'请审阅草稿',path:'/workflows/workspace?workflowId=wf&repairTaskId=task'},0);
   const polls: Array<()=>unknown>=[];const setIntervalOriginal=globalThis.setInterval;
+  const repairTimers: Array<ReturnType<typeof setInterval>>=[];
+  const compensationTimers: Array<ReturnType<typeof setInterval>>=[];
   vi.spyOn(globalThis,'setInterval').mockImplementation(((callback:()=>unknown,delay:number)=>{
-    if(delay===15000)polls.push(callback);return setIntervalOriginal(callback,delay);
+    const timer=setIntervalOriginal(callback,delay);
+    if(delay===15000){polls.push(callback);repairTimers.push(timer);}
+    if(delay===5000)compensationTimers.push(timer);
+    return timer;
   }) as typeof setInterval);
   vi.stubEnv('PORT','0');vi.stubEnv('CLAWWEB_PUBLIC_BASE_URL','http://127.0.0.1:5189');
   lifecycle=await createClawWebBootstrap().start({environment:'prod',profile:'public',config:{},configSources:[]});
@@ -44,6 +49,8 @@ it('drains a manual completion through the public bootstrap timer without AIS or
   expect(info).toHaveBeenCalledWith(expect.stringContaining('"consumer":"notification_only"'));
   expect(info).toHaveBeenCalledWith(expect.stringContaining('"senderConfigured":true'));
   expect(polls).toHaveLength(1);
+  expect(repairTimers).toHaveLength(1);
+  expect(compensationTimers).toHaveLength(0);
   await polls[0]();
   await vi.waitFor(async()=>expect((await repo.get(job.id))?.status).toBe('done'));
   expect(state.send).toHaveBeenCalledOnce();
@@ -59,5 +66,6 @@ it('drains a manual completion through the public bootstrap timer without AIS or
   expect(JSON.stringify(warn.mock.calls)).not.toContain('private-provider-secret');
   const clearing=vi.spyOn(globalThis,'clearInterval');
   await lifecycle?.stop?.();lifecycle=undefined;
-  expect(clearing).toHaveBeenCalledOnce();
+  expect(clearing).toHaveBeenCalledTimes(1);
+  expect(clearing).toHaveBeenCalledWith(repairTimers[0]);
 });

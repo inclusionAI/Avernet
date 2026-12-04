@@ -36,10 +36,13 @@ async fn producer_checks_replay_identity_and_content_conflict() -> ContractResul
 }
 
 #[tokio::test]
-async fn producer_rejects_a_second_fresh_admission_and_changed_content_success() {
+async fn producer_rejects_a_changed_retry_receipt_and_changed_content_success() {
     for index in [1, 2] {
         let (script, fresh, changed) = producer_script();
-        script.replace(index, ok(AdmitOutcome::Accepted(receipt())));
+        // A retry must answer with the same receipt; changed content must not succeed.
+        let mut other = receipt();
+        other.tid = Tid("another-task".into());
+        script.replace(index, ok(AdmitOutcome::Accepted(other)));
         rejects(
             inbox_producer_port_contract_tests(&script, fresh, changed),
             "assertion",
@@ -78,7 +81,7 @@ async fn consumer_checks_durable_coverage_and_repeat_confirmation() -> ContractR
                 owner().shard,
                 PageRequest {
                     after: None,
-                    limit: NonZeroU32::MAX,
+                    limit: NonZeroU32::new(64).unwrap(),
                 },
             ),
             ok(Page {
@@ -121,11 +124,12 @@ async fn feed_watches_from_retained_start_and_checks_returned_input() -> Contrac
                 ReadLimits {
                     max_sessions: NonZeroU32::MIN,
                     max_entries: NonZeroU32::MIN,
-                    max_bytes: NonZeroU32::MAX,
+                    max_bytes: NonZeroU32::new(1024 * 1024).unwrap(),
                 },
                 Duration::from_secs(1),
             ),
             ok(FeedBatch {
+                failures: vec![],
                 sessions: vec![SessionBatch {
                     sid: expected.sid.clone(),
                     entries: vec![expected.clone()],

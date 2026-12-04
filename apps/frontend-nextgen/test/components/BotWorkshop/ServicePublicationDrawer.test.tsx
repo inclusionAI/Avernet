@@ -42,6 +42,7 @@ test('在发布与阶段推进中展示并确认升级服务 Bot 版本', async 
     cancel: jest.fn(),
     offline: jest.fn(),
     retry: jest.fn(),
+    resetToDraft: jest.fn(),
     upgrade,
     deleteDraft: jest.fn(),
   });
@@ -84,12 +85,59 @@ test('发布与阶段推进不混入重启发布和删除', () => {
     cancel: jest.fn(),
     offline: jest.fn(),
     retry: jest.fn(),
+    resetToDraft: jest.fn(),
     upgrade: jest.fn(),
     deleteDraft: jest.fn(),
   });
   const bot = mapBotDto({ bot_id: 'bot-2', bot_name: 'Service Bot', engine: 'openclaw', bot_type: 'service' }).item;
   render(<ServicePublicationDrawer bot={bot} onClose={jest.fn()} />);
-  expect(screen.getByRole('button', { name: '发布上线' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: '提交正式运行' })).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: '重启发布' })).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: '删除草稿' })).not.toBeInTheDocument();
+});
+
+/** 失败详情承载面（add-servicebot-failed-reset-draft）：诊断块结论先行 + 日志式原因。 */
+test('失败版本展示诊断块与日志式失败原因，徽章标部署失败', () => {
+  mockedPublications.mockReturnValue({
+    items: [
+      {
+        publicationId: 19,
+        cardId: 'service:bot-3:19',
+        version: 2,
+        status: 'deploying',
+        internalStatus: 'failed',
+        availableActions: ['retry'],
+        deployment: {
+          action: 'publish',
+          target: 'online',
+          status: 'failed',
+          errorMessage: 'health check timeout',
+          startedAt: '2026-12-03T06:21:00Z',
+          finishedAt: '2026-12-03T06:22:05Z',
+        },
+        createdAt: '',
+        updatedAt: '2026-12-03T06:22:05Z',
+      },
+    ],
+    loading: false,
+    reload: jest.fn(),
+    advance: jest.fn(),
+    restart: jest.fn(),
+    cancel: jest.fn(),
+    offline: jest.fn(),
+    retry: jest.fn(),
+    resetToDraft: jest.fn(),
+    upgrade: jest.fn(),
+    deleteDraft: jest.fn(),
+  });
+  const bot = mapBotDto({ bot_id: 'bot-3', bot_name: 'Service Bot', engine: 'openclaw', bot_type: 'service' }).item;
+  render(<ServicePublicationDrawer bot={bot} onClose={jest.fn()} />);
+  // 徽章与诊断块各有一处「部署失败」。
+  expect(screen.getAllByText('部署失败').length).toBeGreaterThanOrEqual(2);
+  expect(screen.getByText('health check timeout')).toBeInTheDocument();
+  expect(screen.getByText(/目标阶段/)).toBeInTheDocument();
+  expect(screen.getByText(/开始时间/)).toBeInTheDocument();
+  expect(screen.queryByText('failed')).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: '重试' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: '退回草稿' })).toBeInTheDocument();
 });

@@ -9,6 +9,7 @@ service.  That relation check is the IDOR boundary for publication identifiers.
 
 from __future__ import annotations
 
+import copy
 import json
 from collections.abc import Iterable
 from dataclasses import dataclass
@@ -37,6 +38,7 @@ from agentclaw.community.core.devices.models import OperatorContext
 from agentclaw.community.core.devices.services.device_instance_service import (
     BindingNotFoundError,
     BotPublishNotFoundError,
+    BotOnlinePublicationNotFoundError,
     InstanceHealthStatus,
 )
 from agentclaw.community.core.repository.protocols.bot import BotRepository
@@ -138,6 +140,7 @@ class ServicePublicationFacade:
         owner_id: str,
         required_level: PermissionLevel = PermissionLevel.MEMBER,
         require_service: bool = True,
+        entity_id: str | None = None,
     ) -> tuple[dict[str, Any], PermissionLevel]:
         """Resolve the bot, adjudicate the caller, and return both.
 
@@ -176,7 +179,7 @@ class ServicePublicationFacade:
         """
         try:
             bot = dict(BotAddressResolver(self._bot_repo).resolve(
-                bot_id=bot_id, legacy_owner_id=owner_id,
+                bot_id=bot_id, entity_id=entity_id, legacy_owner_id=owner_id,
             ).bot)
         except BotAddressNotFoundError as exc:
             raise ServicePublicationNotFoundError("bot not found") from exc
@@ -389,7 +392,8 @@ class ServicePublicationFacade:
         return {"bot_id": bot_id, "items": cards}
 
     def list_containers(
-        self, bot_id: str, *, actor_id: str, owner_id: str
+        self, bot_id: str, *, actor_id: str, owner_id: str,
+        allow_unpublished: bool = False,
     ) -> dict[str, Any]:
         """Return live service-Bot instances after collaborator authorization."""
         self._resolve_bot(bot_id, actor_id=actor_id, owner_id=owner_id)
@@ -398,6 +402,10 @@ class ServicePublicationFacade:
                 bot_id=bot_id,
                 health_check=True,
             )
+        except BotOnlinePublicationNotFoundError as exc:
+            if allow_unpublished:
+                return {"bot_id": bot_id, "instances": []}
+            raise ServiceContainerConflictError("service runtime is not live") from exc
         except (BotPublishNotFoundError, BindingNotFoundError) as exc:
             raise ServiceContainerConflictError("service runtime is not live") from exc
         except (DeviceServiceError, BaasServiceError) as exc:
@@ -496,7 +504,7 @@ class ServicePublicationFacade:
                 decision.reason or "local bots cannot be serviced"
             )
         result = self._publish_service.upgrade_bot_to_service(
-            bot_id=bot_id, owner_id=bot["owner_id"]
+            bot_id=bot_id, owner_id=bot["owner_id"], audit_operator_id=actor_id
         )
         record = result.get("publish_record")
         if record is None:
@@ -779,7 +787,7 @@ class ServicePublicationFacade:
             actor_id=actor_id,
             owner_id=owner_id,
         )
-        result = await self._publish_service.offline_publish(record.id)
+        result = await self._publish_service.offline_publish(record.id, operator_id=actor_id)
         return self._operation(record, action="cancel_staging", result=result)
 
     async def offline(
@@ -796,7 +804,7 @@ class ServicePublicationFacade:
         )
         result: Any = None
         if not approval.should_approval:
-            result = await self._publish_service.offline_publish(record.id)
+            result = await self._publish_service.offline_publish(record.id, operator_id=actor_id)
         return self._operation(
             record, action="offline", result=result, approval=approval
         )
@@ -812,6 +820,36 @@ class ServicePublicationFacade:
         )
         result = await self._flow_service.retry(record.id, actor_id)
         return self._operation(record, action="retry", result=result.model_dump())
+
+    def reset_failed_to_draft(
+        self, bot_id: str, version: int, *, actor_id: str, entity_id: str
+    ) -> dict[str, Any]:
+        """Reset exactly one entity/version through the existing status/ext CAS."""
+        bot, level = self._resolve_bot(
+            bot_id, actor_id=actor_id, owner_id=entity_id, entity_id=entity_id
+        )
+        record = self._publish_repo.get_by_source_bot_and_version(
+            source_bot_pk=int(bot["id"]), version=version, env=get_current_env()
+        )
+        # COSEC: version is scoped to the authorized entity's immutable Bot PK.
+        if (record is None or record.source_bot_pk != bot["id"]
+                or record.source_bot_id != bot_id or record.env != get_current_env()):
+            raise ServicePublicationNotFoundError("publication not found")
+        if record.status != PublishStatus.FAILED.value:
+            raise ServicePublicationConflictError("publication is not failed")
+        self._require_draft_lock(bot_id, bot["entity_id"], actor_id)
+        expected_ext = copy.deepcopy(record.ext)
+        ext = copy.deepcopy(record.ext or {})
+        ext["source_status"] = ""
+        try:
+            updated = self._publish_service.update_publish_status_with_ext(
+                publish_id=record.id, target_status=PublishStatus.DRAFT.value,
+                source_status=PublishStatus.FAILED.value, ext=ext, expected_ext=expected_ext,
+            )
+        except PublishNotFoundError:
+            raise ServicePublicationConflictError("publication changed") from None
+        records = self._publish_repo.list_by_source_bot(bot["id"], get_current_env())
+        return self._project(updated, level=level, all_records=records)
 
     def delete_initial_draft(
         self, bot_id: str, *, actor_id: str, owner_id: str

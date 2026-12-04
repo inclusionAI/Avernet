@@ -3,37 +3,69 @@ import { Input } from '@/components/ui/Input';
 import { Modal, ModalContent, ModalDescription, ModalFooter, ModalHeader, ModalTitle } from '@/components/ui/Modal';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/Select';
 import { Textarea } from '@/components/ui/Textarea';
-import type { TodoBotOption } from '@/domain/todos/models';
+import type { CreateTodoInput, TodoExecutor, TodoExecutorOption, TodoOwner } from '@/domain/todos/models';
 import { useEffect, useState } from 'react';
-
-interface TodoFormValues {
-  title: string;
-  description: string;
-  botId: string;
-}
+import { TodoExecutorSelect } from './TodoExecutorSelect';
 
 interface TodoCreateModalProps {
   open: boolean;
-  bots: TodoBotOption[];
+  executorOptions: TodoExecutorOption[];
+  owners: TodoOwner[];
   loading: boolean;
   onOpenChange: (open: boolean) => void;
-  onSubmit: (input: TodoFormValues) => Promise<boolean>;
+  onSubmit: (input: Omit<CreateTodoInput, 'spaceId'>) => Promise<boolean>;
 }
 
-export function TodoCreateModal({ open, bots, loading, onOpenChange, onSubmit }: TodoCreateModalProps) {
+export function TodoCreateModal({
+  open,
+  executorOptions,
+  owners,
+  loading,
+  onOpenChange,
+  onSubmit,
+}: TodoCreateModalProps) {
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
-  const [botId, setBotId] = useState('');
+  const [executor, setExecutor] = useState<TodoExecutor | undefined>();
+  const [ownerId, setOwnerId] = useState('');
+
   useEffect(() => {
     if (!open) return;
     setTitle('');
     setDescription('');
-    setBotId(bots[0]?.botId || '');
-  }, [bots, open]);
+    const firstExecutor = executorOptions[0];
+    setExecutor(
+      firstExecutor
+        ? {
+            type: firstExecutor.type,
+            id: firstExecutor.id,
+            ...(firstExecutor.revisionId ? { revisionId: firstExecutor.revisionId } : {}),
+          }
+        : undefined,
+    );
+    setOwnerId(owners[0]?.userId ?? '');
+  }, [open]);
+
+  useEffect(() => {
+    if (!open || executor || !executorOptions[0]) return;
+    const first = executorOptions[0];
+    setExecutor({ type: first.type, id: first.id, ...(first.revisionId ? { revisionId: first.revisionId } : {}) });
+  }, [executor, executorOptions, open]);
+
+  useEffect(() => {
+    if (!open || ownerId || !owners[0]) return;
+    setOwnerId(owners[0].userId);
+  }, [open, ownerId, owners]);
 
   const submit = async () => {
-    if (!title.trim() || !botId) return;
-    const success = await onSubmit({ title: title.trim(), description: description.trim(), botId });
+    const owner = owners.find((item) => item.userId === ownerId);
+    if (!title.trim() || !executor || !owner) return;
+    const success = await onSubmit({
+      title: title.trim(),
+      description: description.trim(),
+      executor,
+      owner,
+    });
     if (success) onOpenChange(false);
   };
 
@@ -41,52 +73,57 @@ export function TodoCreateModal({ open, bots, loading, onOpenChange, onSubmit }:
     <Modal open={open} onOpenChange={onOpenChange}>
       <ModalContent size="lg" aria-describedby={undefined}>
         <ModalHeader>
-          <ModalTitle>创建待办</ModalTitle>
-          <ModalDescription>待办创建后进入待处理状态，系统将自动调度所选 Bot 执行。</ModalDescription>
+          <ModalTitle>发起待办</ModalTitle>
+          <ModalDescription>填写待办内容，选择负责执行的 Bot 小队，以及人工负责人。</ModalDescription>
         </ModalHeader>
         <div className="space-y-4">
-          <label className="block space-y-1.5 text-xs font-medium text-foreground">
+          <label className="block space-y-1.5 text-sm font-medium text-foreground">
             <span>标题</span>
             <Input
               value={title}
               onChange={(event) => setTitle(event.target.value)}
-              placeholder="例如：分析本周用户反馈"
+              placeholder="一句话描述这个待办"
               autoFocus
             />
           </label>
-          <label className="block space-y-1.5 text-xs font-medium text-foreground">
-            <span>描述</span>
+          <label className="block space-y-1.5 text-sm font-medium text-foreground">
+            <span>正文</span>
             <Textarea
               value={description}
               onChange={(event) => setDescription(event.target.value)}
-              placeholder="补充 Bot 需要完成的目标和要求"
+              placeholder="详细描述、验收标准、上下文..."
               rows={5}
             />
           </label>
-          <label className="block space-y-1.5 text-xs font-medium text-foreground">
-            <span>选择 Bot</span>
-            <Select value={botId || undefined} onValueChange={setBotId} disabled={bots.length === 0}>
-              <SelectTrigger aria-label="选择 Bot">
-                <SelectValue placeholder={bots.length ? '请选择 Bot' : '当前空间暂无可用 Bot'} />
+          <label className="block space-y-1.5 text-sm font-medium text-foreground">
+            <span>执行方</span>
+            <TodoExecutorSelect options={executorOptions} value={executor} onChange={setExecutor} />
+          </label>
+          <label className="block space-y-1.5 text-sm font-medium text-foreground">
+            <span>负责人</span>
+            <Select value={ownerId || undefined} onValueChange={setOwnerId} disabled={owners.length === 0}>
+              <SelectTrigger aria-label="选择负责人">
+                <SelectValue placeholder={owners.length ? '请选择负责人' : '当前空间暂无可选成员'} />
               </SelectTrigger>
               <SelectContent>
-                {bots.map((bot) => (
-                  <SelectItem key={bot.botId} value={bot.botId}>
-                    {bot.botName || bot.botId}
+                {owners.map((owner) => (
+                  <SelectItem key={owner.userId} value={owner.userId}>
+                    {owner.userName}
                   </SelectItem>
                 ))}
               </SelectContent>
             </Select>
           </label>
-          {bots.length === 0 ? (
-            <p className="m-0 text-xs text-muted-foreground">当前空间没有可用 Bot，暂时无法创建待办。</p>
-          ) : null}
         </div>
         <ModalFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)}>
             取消
           </Button>
-          <Button onClick={() => void submit()} loading={loading} disabled={!title.trim() || !botId}>
+          <Button
+            loading={loading}
+            disabled={!title.trim() || !executor || !ownerId}
+            onClick={() => void submit()}
+          >
             创建待办
           </Button>
         </ModalFooter>

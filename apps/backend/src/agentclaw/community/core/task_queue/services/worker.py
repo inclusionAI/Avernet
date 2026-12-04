@@ -43,7 +43,7 @@ from typing import Iterator, Optional
 from injector import inject
 
 from agentclaw.community.core.repository.protocols.platform import TaskQueueRepositoryProtocol
-from agentclaw.community.core.task_queue.services.registry import GivesUp, HandlerRegistry
+from agentclaw.community.core.task_queue.services.registry import GivesUp, HandlerRegistry, HandlesTaskRecord
 from agentclaw.community.core.task_queue.services.wakeup import WorkerWakeup
 from agentclaw.community.core.task_queue.types import (
     Complete,
@@ -323,7 +323,12 @@ class TaskWorker(LifecycleBase):
         # the handler returns (or the lease is lost to another worker).
         heartbeat = asyncio.create_task(self._heartbeat(task.id))
         try:
-            outcome = await asyncio.to_thread(handler.handle, task.payload)
+            if isinstance(handler, HandlesTaskRecord):
+                logger.debug("[TaskWorker] record_handler_dispatch task_id=%s worker_id=%s",
+                             task.id, self._worker_id)
+                outcome = await asyncio.to_thread(handler.handle_task, task)
+            else:
+                outcome = await asyncio.to_thread(handler.handle, task.payload)
         except Exception as exc:  # handler raising == implicit Retry with backoff
             logger.warning(
                 "[TaskWorker] handler raised for task id=%s type=%s: %r",
@@ -395,12 +400,16 @@ class TaskWorker(LifecycleBase):
         else:  # pragma: no cover - defensive; outcomes are a closed union
             raise TypeError(f"unknown TaskOutcome: {outcome!r}")
 
+        business_ext_args = {}
+        if isinstance(outcome, Reschedule) and outcome.business_ext is not None:
+            business_ext_args["business_ext"] = outcome.business_ext
         written = await self._write_outcome(
             self._repo.reschedule,
             task_id=task.id,
             worker_id=self._worker_id,
             delay_seconds=delay,
             error=error,
+            **business_ext_args,
         )
         # ``reschedule`` answers True both when it re-pended the task and when it retired it past the
         # deadline; only a handler with a give-up hook pays the one read that tells them apart.

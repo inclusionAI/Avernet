@@ -38,15 +38,34 @@ pub enum ControlOutcome {
 pub struct DispatchRecord {
     pub view: DispatchView,
     pub revision: Revision,
+    /// Retained evidence for the definitive terminal outcome. Unknown remote
+    /// work has no terminal evidence; Supervisor must not fabricate an outcome.
+    pub terminal_evidence: Option<String>,
 }
 
 #[async_trait]
 pub trait DispatchControlPort: Send + Sync {
+    /// Provider validates the optional live control revision before applying
+    /// or repairing an effect, using the same read as outbox verification.
+    fn verifies_live_control(&self) -> bool { false }
+
+    /// True if the last partial page has no outstanding IO on this shard.
+    /// A supervisor may then visit another shard before fetching its continuation.
+    fn scan_can_yield(&self, _shard: ShardId) -> bool { false }
+
+    /// Unknown on legacy adapters; full phase-one assembly requires one shared identity.
+    fn scan_budget_profile(&self) -> Option<super::budget::ScanBudgetProfile> {
+        None
+    }
     /// Success includes durable recheck registration, repaired on an existing row.
     /// Equal did with changed immutable content is a conflict, not successful NX.
     async fn create(&self, request: CreateCommittedDispatch)
-        -> Result<IdempotentWrite, StoreError>;
-    /// Monotonic intent: replay cannot reset a later cancellation observation.
+    -> Result<IdempotentWrite, StoreError>;
+    /// Monotonic intent: an authorized later request with a distinct ID shares
+    /// an existing cancellation obligation without replacing its identity or
+    /// resetting an observation. A retained successful request ID with different
+    /// content conflicts. A new request against proven terminal state returns
+    /// the terminal outcome and evidence; source/effect replay checks still apply.
     async fn request_cancel(
         &self,
         request: CommittedCancelIntent,
@@ -59,6 +78,8 @@ pub trait DispatchControlPort: Send + Sync {
     async fn notify(&self, pool: &PoolId, did: &Did) -> Result<(), StoreError>;
     async fn get(&self, did: &Did) -> Result<Option<DispatchRecord>, StoreError>;
     /// Unresolved remote cancellation/unknown sends remain supervised after task end.
+    /// A last page ends a completed sweep. An unfinished scan returns a continuation,
+    /// including when the scan budget defers IO. A caller can immediately start a new sweep.
     async fn scan_due(
         &self,
         shard: ShardId,
@@ -87,6 +108,9 @@ pub enum ClaimOutcome {
     HeldByOther(Holder),
     Ended,
     NotFound,
+    /// The claim carried a partition ownership proof that the current owner
+    /// record does not confirm: another instance owns the partition now.
+    NotOwner,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -94,6 +118,12 @@ pub struct DispatchClaimRequest {
     pub did: Did,
     pub me: Instance,
     pub request_id: RequestId,
+    /// The claimant's ownership of the dispatch's command partition, as
+    /// granted by the partition owner record. With it, the claim succeeds
+    /// only while that record still names exactly this claim, and may then
+    /// take the call over from any other holder. Without it, only a holder
+    /// proven dead may be taken over.
+    pub partition: Option<super::ownership::ShardClaim>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -103,9 +133,29 @@ pub struct ResumeOwnedDispatch {
     pub request_id: RequestId,
 }
 
+/// Read-only preflight for the exact immutable spec observed by the queue.
+/// Return its stable start ID only for a ready request and a target that
+/// guarantees durable deduplication of that request, including after restart.
+#[async_trait]
+pub trait FirstStartCheck: Send + Sync {
+    async fn ready(&self, spec: &DispatchSpec) -> Option<RequestId>;
+}
+
 #[async_trait]
 pub trait DispatchQueuePort: Send + Sync {
+    /// Number of command partitions of a pool (the same for every pool).
+    fn command_partitions(&self) -> u32;
+    /// The command partition a dispatch's hints are posted to, `0..N`.
+    fn partition_of(&self, did: &Did) -> u32;
     async fn claim(&self, request: DispatchClaimRequest) -> Result<ClaimOutcome, StoreError>;
+    /// Optional one-write first claim. Older adapters use the two-step path.
+    async fn claim_with_start(
+        &self,
+        request: DispatchClaimRequest,
+        _check: &dyn FirstStartCheck,
+    ) -> Result<ClaimOutcome, StoreError> {
+        self.claim(request).await
+    }
     /// Only after the local actor is stopped/joined. Atomically advances generation.
     async fn resume_owned(&self, request: ResumeOwnedDispatch) -> Result<ClaimOutcome, StoreError>;
     async fn notifications(
@@ -113,6 +163,15 @@ pub trait DispatchQueuePort: Send + Sync {
         pool: PoolId,
         me: Instance,
     ) -> Result<Box<dyn CommandFeedPort>, StoreError>;
+    /// Unfinished calls listed for one command partition of `pool`, oldest
+    /// first, at most `limit`. May list too much (ended calls whose removal
+    /// failed), never too little.
+    async fn held_in(
+        &self,
+        pool: &PoolId,
+        partition: u32,
+        limit: NonZeroU32,
+    ) -> Result<Vec<Did>, StoreError>;
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -133,6 +192,9 @@ pub trait CommandFeedPort: Send {
     ) -> Result<Vec<CommandDelivery>, StoreError>;
     /// Reliable takeover/no-action determination, NOT remote completion.
     async fn ack(&mut self, delivery: &CommandDelivery) -> Result<(), StoreError>;
+    /// Read only these partitions from now on (the ones this instance owns).
+    /// Reads already in flight may still deliver; the claim decides.
+    fn assign(&mut self, partitions: &[u32]);
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -173,8 +235,15 @@ pub struct AcceptanceEvidence {
 pub trait HeldDispatchPort: Send {
     fn view(&self) -> &DispatchView;
     fn holder(&self) -> &Holder;
+    /// A one-use, process-local permit from a definitely successful combined
+    /// claim. Never reconstruct this from a Sending read or an unknown reply.
+    fn take_first_start(&mut self) -> Option<SendPermit> {
+        None
+    }
     async fn refresh(&mut self) -> Result<DispatchView, HolderError>;
     /// Persist possible-send intent before any network call. Every write fences holder.
+    /// For Start, reject an expired deadline before granting a permit, including
+    /// on a CAS retry; a permit granted earlier is not valid after the deadline.
     async fn begin_send(&mut self, operation: SendOperation) -> Result<SendPermit, HolderError>;
     async fn record_acceptance(
         &mut self,
