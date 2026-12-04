@@ -1,3 +1,4 @@
+import type { KeyObject } from 'node:crypto';
 import { matchesRetryEpoch, withLegacyRetryEpochWrite, withRetryEpochRead } from './flow-run-write-fence.js';
 import { withLegacyFlowWrite } from './legacy-retry-write-fence.js';
 import { writeRunMirror } from './flow-run-mirror.js';
@@ -191,6 +192,8 @@ export class FlowRunRepository {
     captureLaunchOrigin: false;
     /** Enable only on the trusted, signature-protected engine registration mount. */
     recordLaunchOriginEvent?: true;
+    /** Opt into authenticated journal reads/writes with no legacy fallback. */
+    launchEvidenceKey?: KeyObject;
   }) {
     this.fanoutState = new FanoutStateRepository(db);
     this.runLogs = new RunLogRepository(db);
@@ -304,7 +307,7 @@ export class FlowRunRepository {
     const run = await this.readFullByFlowId(flowId);
     if (run && this.config?.captureLaunchOrigin === false) {
       delete run.launch_origin_json;
-      run.recovery_launch_origin_digest = await readRunRecoveryLaunchEvidence(this.db, run);
+      run.recovery_launch_origin_digest = await readRunRecoveryLaunchEvidence(this.db, run, this.config.launchEvidenceKey);
     }
     return run;
   }
@@ -473,7 +476,8 @@ export class FlowRunRepository {
       const markers = normalizeFlowRunMarkers(run);
       const lineage = normalizeFlowRunLineage(run);
       const columnMode = this.config?.captureLaunchOrigin !== false;
-      const recordEvent = !columnMode && this.config?.recordLaunchOriginEvent === true;
+      const recordEvent = !columnMode && this.config?.recordLaunchOriginEvent === true
+        && (!this.config.launchEvidenceKey || run.engine === 'openclaw');
       // The OpenClaw mirror registers normal launches as pending before native
       // promotion. Capture the routing tuple at the original insert, not on updates.
       const initialLaunch = run.status === 'running' || (recordEvent && run.status === 'pending' && run.engine === 'openclaw');
@@ -534,7 +538,7 @@ export class FlowRunRepository {
             throw new Error('Run recovery registration identity was not confirmed');
           }
           await insertRunRecoveryLaunchEvidence(tx, { id, flow_id: run.flowId, workflow_id: run.workflowId },
-            recoveryLaunchOriginDigest(launchOrigin));
+            recoveryLaunchOriginDigest(launchOrigin), this.config?.launchEvidenceKey);
         }
         await new WorkflowSnapshotRepository(tx).associateRun(run.flowId);
         return true;
