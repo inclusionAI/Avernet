@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+from dataclasses import replace
 from typing import Annotated, Literal
 from urllib.parse import quote
 
@@ -19,10 +21,10 @@ from agentclaw.community.adapters.http.openapi_v1.dependencies import (
     require_principal,
 )
 from agentclaw.community.adapters.http.openapi_v1.principal import (
+    OwnerNameDep,
     call_user,
     USER_ID_DESCRIPTION,
     caller_owner_id,
-    caller_user_display_name,
     refuse_app_only_caller,
 )
 from agentclaw.community.adapters.http.openapi_v1.responses import (
@@ -41,12 +43,6 @@ from agentclaw.community.api.task.todo_auto_import_service import (
 )
 from agentclaw.community.core.task.todos.auto_import_models import (
     TodoAutoImportScheduleType,
-)
-from agentclaw.community.api.task.todo_product_creation_service import (
-    TodoProductCreationServiceProtocol,
-)
-from agentclaw.community.api.task.todo_auto_import_service import (
-    TodoAutoImportServiceProtocol,
 )
 from agentclaw.community.api.task.todo_product_creation_service import (
     TodoProductCreationServiceProtocol,
@@ -76,6 +72,12 @@ from agentclaw.community.core.task.todos.product_creation_models import (
     TodoExecutorSelection,
     TodoOwnerInput,
 )
+from agentclaw.community.core.task.todos.product_interaction_models import (
+    TodoProductInteractionPage,
+)
+from agentclaw.community.log import get_logger
+from agentclaw.community.plugin_api.staff_dept import StaffDeptPlugin
+from agentclaw.community.utils.work_no import normalize_work_no_for_lookup
 from agentclaw.community.core.task.todos.product_creation_models import (
     TodoDimaImportItem,
 )
@@ -116,6 +118,100 @@ from .schemas import (
 )
 
 OwnersDep = Annotated[str, Query(min_length=1, description=USER_ID_DESCRIPTION)]
+
+logger = get_logger()
+
+
+def _staff_dept_reader(request: Request) -> StaffDeptPlugin | None:
+    """The staff-directory reader for this app, or ``None`` when not wired."""
+    app = request.scope.get("app")
+    injector = getattr(getattr(app, "state", None), "injector", None)
+    if injector is None:
+        return None
+    try:
+        return injector.get(StaffDeptPlugin)
+    except Exception:  # noqa: BLE001 — any resolution failure means "not wired"
+        logger.warning(
+            "no %s bound; historical interaction names stay unresolved",
+            StaffDeptPlugin.__name__,
+        )
+        return None
+
+
+def _resolve_nickname(reader: StaffDeptPlugin | None, user_id: str) -> str | None:
+    """Resolve a display nickname for a stable actor id; failures degrade to None."""
+    if reader is None or not user_id:
+        return None
+    try:
+        profile = reader.get_profile_by_work_no(
+            work_no=normalize_work_no_for_lookup(user_id)
+        )
+    except Exception:  # noqa: BLE001 — display enrichment only
+        logger.warning(
+            "staff profile lookup failed for historical interaction user_id=%s",
+            user_id,
+            exc_info=True,
+        )
+        return None
+    nickname = (profile.nick_name or "").strip()
+    return nickname or None
+
+
+def _enrich_product_interaction_page(
+    page: TodoProductInteractionPage,
+    reader: StaffDeptPlugin | None,
+) -> TodoProductInteractionPage:
+    """Fill missing historical actor names from the directory without overwriting snapshots."""
+    if reader is None:
+        return page
+    cache: dict[str, str | None] = {}
+
+    def nickname(user_id: str | None) -> str | None:
+        if not user_id:
+            return None
+        if user_id not in cache:
+            cache[user_id] = _resolve_nickname(reader, user_id)
+        return cache[user_id]
+
+    items = tuple(
+        item
+        if item.actor_name or not nickname(item.actor_id)
+        else replace(item, actor_name=nickname(item.actor_id))
+        for item in page.items
+    )
+    sessions = tuple(
+        session
+        if session.actor_name or not nickname(session.actor_id)
+        else replace(session, actor_name=nickname(session.actor_id))
+        for session in page.timeline.sessions
+    )
+    return replace(
+        page,
+        items=items,
+        timeline=replace(page.timeline, sessions=sessions),
+    )
+
+
+def _enrich_legacy_interaction_events(events, reader: StaffDeptPlugin | None):
+    """Backfill ``payload.author_name`` for historical Human interactions."""
+    if reader is None:
+        return tuple(events)
+    cache: dict[str, str | None] = {}
+    enriched = []
+    for event in events:
+        if event.actor_type == "human":
+            payload = dict(event.payload)
+            if not str(payload.get("author_name") or "").strip():
+                actor_id = event.actor_id
+                if actor_id not in cache:
+                    cache[actor_id] = _resolve_nickname(reader, actor_id)
+                nickname = cache[actor_id]
+                if nickname:
+                    payload["author_name"] = nickname
+                    enriched.append(replace(event, payload=payload))
+                    continue
+        enriched.append(event)
+    return tuple(enriched)
 
 
 def _auth_request(request: Request, principal: Principal) -> AuthRequestContext:
@@ -693,6 +789,11 @@ async def list_todo_product_interactions(
         page=page,
         page_size=page_size,
     )
+    result = await asyncio.to_thread(
+        _enrich_product_interaction_page,
+        result,
+        _staff_dept_reader(request),
+    )
     return envelope(TodoProductInteractionPageResponse.from_record(result), request)
 
 
@@ -707,6 +808,7 @@ async def create_todo_product_interaction(
     request: Request,
     response: Response,
     principal: PrincipalDep,
+    actor_name: OwnerNameDep,
     user_id: str = Query(min_length=1, description=USER_ID_DESCRIPTION),
     service: TodoProductInteractionServiceProtocol = Injected(
         TodoProductInteractionServiceProtocol
@@ -717,7 +819,7 @@ async def create_todo_product_interaction(
     result = await service.send_interaction(
         todo_id=todo_id,
         actor_id=actor_id,
-        actor_name=caller_user_display_name(principal),
+        actor_name=actor_name,
         client_request_id=body.client_request_id,
         message=body.message,
         reply_to_interaction_id=body.reply_to_interaction_id,
@@ -736,6 +838,7 @@ async def cancel_todo_product_interaction(
     interaction_id: Annotated[str, Path(description="In-flight interaction to stop.")],
     request: Request,
     principal: PrincipalDep,
+    actor_name: OwnerNameDep,
     user_id: str = Query(min_length=1, description=USER_ID_DESCRIPTION),
     service: TodoProductInteractionServiceProtocol = Injected(
         TodoProductInteractionServiceProtocol
@@ -746,7 +849,7 @@ async def cancel_todo_product_interaction(
     result = await service.cancel_interaction(
         todo_id=todo_id,
         actor_id=actor_id,
-        actor_name=caller_user_display_name(principal),
+        actor_name=actor_name,
         interaction_id=interaction_id,
     )
     return envelope(TodoProductInteractionResponseSchema.from_record(result), request)
@@ -854,6 +957,11 @@ async def list_todo_interactions(
         todo_id=todo_id,
         actor_id=actor_id,
     )
+    events = await asyncio.to_thread(
+        _enrich_legacy_interaction_events,
+        events,
+        _staff_dept_reader(request),
+    )
     return envelope(
         [TodoInteractionResponse.from_record(item) for item in events], request
     )
@@ -869,6 +977,7 @@ async def create_todo_interaction(
     request: Request,
     response: Response,
     principal: PrincipalDep,
+    actor_name: OwnerNameDep,
     user_id: str = Query(min_length=1, description=USER_ID_DESCRIPTION),
     service: TodoServiceProtocol = Injected(TodoServiceProtocol),
 ) -> Envelope[TodoInteractionResponse]:
@@ -877,7 +986,7 @@ async def create_todo_interaction(
     event = await service.create_interaction(
         todo_id=todo_id,
         actor_id=actor_id,
-        author_name=None,
+        author_name=actor_name,
         message=body.message,
         reply_to_event_id=body.reply_to_event_id,
         mentions=tuple(
@@ -899,6 +1008,7 @@ async def submit_todo_acceptance(
     body: SubmitTodoAcceptanceRequest,
     request: Request,
     principal: PrincipalDep,
+    actor_name: OwnerNameDep,
     user_id: str = Query(min_length=1, description=USER_ID_DESCRIPTION),
     service: TodoServiceProtocol = Injected(TodoServiceProtocol),
 ) -> Envelope[TodoResponse]:
@@ -908,6 +1018,7 @@ async def submit_todo_acceptance(
         service.submit_acceptance,
         todo_id=todo_id,
         actor_id=actor_id,
+        author_name=actor_name,
         verdict=body.verdict,
         decision_id=body.decision_id,
         message=body.message,

@@ -373,6 +373,7 @@ class TodoService(TodoServiceProtocol):
         *,
         todo_id: str,
         actor_id: str,
+        author_name: str | None = None,
         verdict: AcceptanceVerdict | str,
         decision_id: str,
         message: str | None,
@@ -391,6 +392,9 @@ class TodoService(TodoServiceProtocol):
         normalized_message = self._acceptance_message(
             verdict=normalized_verdict,
             message=message,
+        )
+        normalized_author_name = self._optional_text(
+            author_name, "author_name", MAX_ACTOR_NAME_LENGTH
         )
         normalized_targets = self._acceptance_targets(
             verdict=normalized_verdict,
@@ -426,6 +430,8 @@ class TodoService(TodoServiceProtocol):
                 "author_id": normalized_actor_id,
                 "targets": self._target_payloads(normalized_targets),
             }
+            if normalized_author_name is not None:
+                payload["author_name"] = normalized_author_name
             try:
                 decision_event = self._collaboration.append_event(
                     collab_context_id=context_id,
