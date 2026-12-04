@@ -60,3 +60,19 @@ Diagnosis detail links remain valid after a recovery task is created. The origin
 diagnosis record ID resolves to the newest matching real task, if any; list rows
 continue to use their exact task IDs. The current Owner and target scope apply
 to both forms.
+
+## Query execution
+
+Counting and paging use scoped record metadata, without diagnosis bodies or
+recovery histories. The selected page and its bodies are read in one SQL
+statement. Ordinary list and detail requests resolve the latest reported effect
+from only those returned histories; task IDs match case-sensitively and the
+highest result version wins, independent of array order.
+
+Effect filters (including `succeeded`) first apply the other record filters,
+then expand only candidate task histories and rank matching results once before
+counting and paging. MySQL-compatible connections use the supported recursive
+CTE, carrying each history through its expansion; SQLite uses `json_each`.
+Diagnosis conclusion options remain independent of status/effect filters and do
+not read bodies or result histories. Storage, callback writes and indexes are
+unchanged.
