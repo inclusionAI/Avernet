@@ -1,0 +1,33 @@
+apps/backend/src/agentclaw/community/core/task/task_runner/modal_executor/task_executor.py
+  s_72dc39351db296::t_360790ab4d27af 415-416,418,441
+  s_72dc39351db296::t_15dc506bec30fe 407-408
+  s_72dc39351db296::t_0d324049076d65 366,417,442
+apps/backend/tests/community/core/task/task_context/test_relay_report.py
+  s_72dc39351db296::t_65d26c048d1585 128-145
+  s_72dc39351db296::t_46a7b66f4a3241 146-163
+apps/backend/tests/community/core/task/task_context/test_task_graph_service.py
+  s_72dc39351db296::t_87b744eaa182f4 395-398,404
+apps/backend/src/agentclaw/community/core/task/task_context/task_graph_support.py
+  s_72dc39351db296::t_e6798f25b2d311 81-83,97,99-100,102-104
+  s_72dc39351db296::t_ac5ff559891345 91-93,95-96,105-115
+  s_72dc39351db296::t_49d941bfb781fd 94,98
+apps/backend/tests/community/core/task/task_runner/integration/test_dispatch_single_bot.py
+  s_72dc39351db296::t_2d08b0445d1df0 680-681,692
+  s_72dc39351db296::t_87b744eaa182f4 693-695,698
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "0e8a662bf8a38e51d51bb913e65ce88fb6c1c89b",
+  "prompts": {},
+  "sessions": {
+    "s_72dc39351db296": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22f57-45e0-7b82-a6ef-0de4cb421cf6",
+        "model": "GLM-5.3"
+      },
+      "human_author": "msjbear <shangjian.msj@antfin.com>"
+    }
+  }
+}
