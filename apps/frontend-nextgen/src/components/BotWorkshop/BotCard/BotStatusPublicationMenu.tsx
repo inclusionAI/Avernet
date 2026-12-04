@@ -12,13 +12,14 @@ import {
 import type { BotDomain } from '@/services/botWorkshop';
 import { ChevronDown, ExternalLink } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { publicationManagementAvailability } from './botManagementPolicy';
+import { isPublishDeploying, publicationManagementAvailability } from './botManagementPolicy';
 
 interface Props {
   bot: BotDomain;
   children: ReactNode;
   onPublicationChanged?: () => Promise<void>;
   onPublicationGateBlocked?: (bot: BotDomain) => void;
+  onViewPublishProgress?: (bot: BotDomain, publicationId: number) => void;
 }
 
 /** 状态下拉直接提供当前版本可执行的操作，确认后调用原生命周期接口。 */
@@ -27,6 +28,7 @@ export function BotStatusPublicationMenu({
   children,
   onPublicationChanged,
   onPublicationGateBlocked,
+  onViewPublishProgress,
 }: Props) {
   const [open, setOpen] = useState(false);
   const [selection, setSelection] = useState<{ item: ServicePublication; action: PublicationMenuAction }>();
@@ -52,6 +54,15 @@ export function BotStatusPublicationMenu({
       // 失败版本即使后端未下发任何菜单动作，也要露出退回草稿入口与失败原因。
       (item.internalStatus === 'failed' && item.version >= 1),
   );
+  // 发布流部署中(草稿→试运行 VALIDATE_PUB / 试运行→正式运行 ONLINE_PUB)、试运行(prestable)
+  // 或已正式运行的 service bot 展示「查看发布单」。升级草稿的部署(BUILDING/BUILT)不展示——
+  // 那是草稿实例构建,没有发布单,按原行为 disable。
+  const showViewPublishProgress =
+    bot.serviceMode === 'service' &&
+    (isPublishDeploying(bot) || bot.lifecycle === 'running' || bot.lifecycle === 'prestable') &&
+    Boolean(onViewPublishProgress) &&
+    !menu.loading;
+  const targetPublicationId = menu.items[0]?.publicationId;
   return (
     <div className="inline-flex" onClick={(event) => event.stopPropagation()}>
       <Popover open={open} onOpenChange={setOpen}>
@@ -92,7 +103,24 @@ export function BotStatusPublicationMenu({
           }}
           onClick={(event) => event.stopPropagation()}
         >
-          {disabledReason ? (
+          {showViewPublishProgress && targetPublicationId ? (
+            <Button
+              variant="ghost"
+              size="sm"
+              className="w-full justify-start"
+              onClick={() => {
+                cancelClose();
+                setOpen(false);
+                onViewPublishProgress?.(bot, targetPublicationId);
+              }}
+            >
+              查看发布单
+            </Button>
+          ) : null}
+          {/* 发布流部署中(有发布单可查)在 loading 时不展示「Bot 部署中…」文案,
+              和其他阶段一样走「正在加载可用操作…」;升级草稿部署(BUILDING/BUILT)
+              保留原 disable 文案,且不露查看发布单/提交试运行。 */}
+          {disabledReason && !isPublishDeploying(bot) ? (
             <p className="m-0 px-2 py-2 text-xs text-muted-foreground">{disabledReason}</p>
           ) : menu.loading ? (
             <p role="status" className="m-0 px-2 py-2 text-xs text-muted-foreground">
@@ -106,7 +134,9 @@ export function BotStatusPublicationMenu({
               </Button>
             </div>
           ) : !actionable.length ? (
-            <p className="m-0 px-2 py-2 text-xs text-muted-foreground">当前暂无可执行操作</p>
+            showViewPublishProgress ? null : (
+              <p className="m-0 px-2 py-2 text-xs text-muted-foreground">当前暂无可执行操作</p>
+            )
           ) : (
             actionable.map((item) => (
               <div key={item.cardId} className="py-1">

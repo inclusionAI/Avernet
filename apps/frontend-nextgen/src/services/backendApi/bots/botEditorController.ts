@@ -508,6 +508,8 @@ export const botEditorController = {
       options,
     ),
   deleteLifecycleDraft: (botId: string, ownerId?: string) => request(path(botId, 'lifecycle'), 'DELETE', { owner_id: ownerId }),
+  getPublishProgress: (botId: string, publicationId: number, ownerId?: string) =>
+    request<BackendUnknownRecord>(path(botId, `lifecycle/${publicationId}/progress`), 'GET', { owner_id: ownerId }),
   getEditLock: (botId: string, ownerId?: string, requestOptions?: EditLockRequestOptions) =>
     request<EditLockDto>(path(botId, 'edit-lock'), 'GET', { owner_id: ownerId }, undefined, requestOptions),
   /** 成功响应也可能 acquired=false；抢占必须另经用户确认。 */

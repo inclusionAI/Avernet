@@ -90,6 +90,72 @@ export interface ServicePublication {
   updatedAt: string;
 }
 
+// --- BaaS batched publish progress (read-only detail view) ---
+export type BaasPublishStatus =
+  | 'PENDING'
+  | 'ACTIVE'
+  | 'APPROVING'
+  | 'REJECTED'
+  | 'FAILED'
+  | 'SUCCESS'
+  | 'REVOKED';
+export type BaasBatchStatus = 'PENDING' | 'RUNNING' | 'COMPLETED' | 'FAILED' | 'ROLLED_BACK';
+export type BaasPublishStage =
+  | 'PREPUB'
+  | 'GRAY'
+  | 'PROD_FIRST_BATCH'
+  | 'PROD_OTHER_BATCH'
+  | 'SUCCESS';
+
+export interface PublishProgressDevice {
+  device_id?: string | number;
+  device_uuid?: string;
+  event_type?: string;
+  result_status: string;
+  result_message?: string;
+  publish_retry_count?: number;
+  publish_manual_retry_count?: number;
+  gmt_create?: string;
+}
+
+export interface PublishProgressBatch {
+  batch_id: string | number;
+  batch_index: number;
+  stage: string;
+  status: BaasBatchStatus | string;
+  devices: PublishProgressDevice[];
+}
+
+export interface PublishProgressStage {
+  stage: BaasPublishStage | string;
+  status: string;
+  batches_completed: number;
+  batches_total: number;
+  devices_processed: number;
+  devices_failed: number;
+  devices_total: number;
+}
+
+export interface PublishProgress {
+  publish_id: number;
+  status: BaasPublishStatus | string;
+  current_stage?: BaasPublishStage | string;
+  overall_progress: {
+    total_batches: number;
+    completed_batches: number;
+    total_devices: number;
+    processed_devices: number;
+    failed_devices: number;
+    progress_percentage: number;
+  };
+  stages: PublishProgressStage[];
+  device_details?: PublishProgressBatch[];
+  failed_devices?: PublishProgressDevice[];
+  skipped_devices?: PublishProgressDevice[];
+  timeline?: { gmt_create?: string; gmt_modified?: string; estimated_remaining_seconds?: number | null };
+  replica_shortfall?: number;
+}
+
 export interface BotEditorResource {
   path: string;
   /** 请求该条目时使用的目录；空字符串表示根目录响应。 */
