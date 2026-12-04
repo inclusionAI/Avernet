@@ -1,0 +1,85 @@
+apps/frontend-nextgen/config/config.ts
+  s_81e59a1109a044::t_ec7cfded56110c 136-140
+apps/frontend-nextgen/package.json
+  s_81e59a1109a044::t_69e410016adb47 6,73
+apps/frontend-nextgen/scripts/perf-patrol.mjs
+  s_81e59a1109a044::t_98cd2a5a000573 1-236
+apps/frontend-nextgen/src/extensions/internal.ts
+  s_81e59a1109a044::t_664bf2a5cc5431 44-45,401-404,753-755
+apps/frontend-nextgen/src/internal/capability-workshop/components/WorkshopPage.tsx
+  s_81e59a1109a044::t_3f22dbc7b9efe6 21,89-92
+apps/frontend-nextgen/src/internal/capability-workshop/hooks/useSpaceSkills.ts
+  s_81e59a1109a044::t_02daa2d0cad5af 9,81-82,86
+apps/frontend-nextgen/src/internal/knowledge/pages/KnowledgeListPage.tsx
+  s_81e59a1109a044::t_e5c33945eb0f5b 7,10,90-94
+apps/frontend-nextgen/src/internal/market/components/MarketPage.tsx
+  s_81e59a1109a044::t_47a033e7061d15 6,53-56
+apps/frontend-nextgen/src/internal/market/hooks/useMarketSkills.ts
+  s_81e59a1109a044::t_0acefb3ed26452 4,119-123
+apps/frontend-nextgen/src/internal/perf/body-visible.ts
+  s_81e59a1109a044::t_8b6ce5b60cb249 1-96
+apps/frontend-nextgen/src/internal/perf/bootstrap.ts
+  s_81e59a1109a044::t_e7735d5781c6d0 1-152
+apps/frontend-nextgen/src/internal/perf/budgets.ts
+  s_81e59a1109a044::t_7eb9481d3ba212 1-86
+apps/frontend-nextgen/src/internal/perf/capability.ts
+  s_81e59a1109a044::t_116cdb7dbbfd52 1-120
+apps/frontend-nextgen/src/internal/perf/clock.ts
+  s_81e59a1109a044::t_4dc4286b6df71a 1-24
+apps/frontend-nextgen/src/internal/perf/emitter.ts
+  s_81e59a1109a044::t_958540146adf43 1-182
+apps/frontend-nextgen/src/internal/perf/endpoint-registry.ts
+  s_81e59a1109a044::t_43d999026700b6 1-85
+apps/frontend-nextgen/src/internal/perf/envelope.ts
+  s_81e59a1109a044::t_b369baf13c6a28 1-48
+apps/frontend-nextgen/src/internal/perf/fetch-hook.ts
+  s_81e59a1109a044::t_777fb2da7c347e 1-153
+apps/frontend-nextgen/src/internal/perf/index.ts
+  s_81e59a1109a044::t_1e562be1b14675 1-231
+apps/frontend-nextgen/src/internal/perf/infer.ts
+  s_81e59a1109a044::t_bd5cc5484b5c8a 1-144
+apps/frontend-nextgen/src/internal/perf/monitor-map.ts
+  s_81e59a1109a044::t_2dbceba7d54468 1-186
+apps/frontend-nextgen/src/internal/perf/nav-guard.ts
+  s_81e59a1109a044::t_6f0dc037cb7421 1-107
+apps/frontend-nextgen/src/internal/perf/observers.ts
+  s_81e59a1109a044::t_cf468da8902f43 1-76
+apps/frontend-nextgen/src/internal/perf/page-ready.ts
+  s_81e59a1109a044::t_aa722587bde0b3 1-152
+apps/frontend-nextgen/src/internal/perf/sampler.ts
+  s_81e59a1109a044::t_4cb13799c3b41a 1-38
+apps/frontend-nextgen/src/internal/perf/timing.ts
+  s_81e59a1109a044::t_3e1606290ba95c 1-568
+apps/frontend-nextgen/src/internal/perf/types.ts
+  s_81e59a1109a044::t_a8237702059ae3 1-210
+apps/frontend-nextgen/test/internal/perf/budgets.test.ts
+  s_81e59a1109a044::t_ee3a32a4f04199 1-72
+apps/frontend-nextgen/test/internal/perf/capability.test.ts
+  s_81e59a1109a044::t_cb7c16d76732fe 1-140
+apps/frontend-nextgen/test/internal/perf/fetch-hook.test.ts
+  s_81e59a1109a044::t_09b90437181994 1-55
+apps/frontend-nextgen/test/internal/perf/monitor-map.test.ts
+  s_81e59a1109a044::t_9a63a437c19efa 1-147
+apps/frontend-nextgen/test/internal/perf/timing.test.ts
+  s_81e59a1109a044::t_bbcb1a1f58aff3 1-328
+apps/frontend-nextgen/test/pages/Workspace/Chat/ConversationPage.test.tsx
+  s_81e59a1109a044::t_1466ae968f7193 106,377,434,494-527,867,993-1000
+apps/frontend-nextgen/test/pages/Workspace/hooks/useBotChat.test.ts
+  s_81e59a1109a044::t_d5a8d843f52dd3 3,5,25,42,51,53-56,59,74-78,97-113,121-182,329-357
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "57df1cec0b23268b2646af21781bfae01ca78b3a",
+  "prompts": {},
+  "sessions": {
+    "s_81e59a1109a044": {
+      "agent_id": {
+        "tool": "antcc",
+        "id": "3746d349-e7b8-4daa-8d7f-8f229fc00ee3",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": "拓界 <wangyuqiao.wyq@digital-engine.com>"
+    }
+  }
+}
