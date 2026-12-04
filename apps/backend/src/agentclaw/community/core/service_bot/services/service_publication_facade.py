@@ -59,6 +59,7 @@ from agentclaw.community.core.service_bot.errors import (
     ServicePublicationConflictError,
     ServicePublicationLockedError,
     ServicePublicationNotFoundError,
+    ServicePublicationStaleVersionError,
     ServicePublicationUnsupportedError,
     ServicePublicationGateBlockedError,
     ServicePublicationGatePendingError,
@@ -79,6 +80,7 @@ from agentclaw.community.core.service_bot.services.publish_flow_service import (
     PublishFlowService,
 )
 from agentclaw.community.core.service_bot.types import (
+    can_reset_to_draft_from_records,
     can_upgrade_publication_from_records,
 )
 from agentclaw.community.plugin_api.service_bot_eval import (
@@ -314,6 +316,13 @@ class ServicePublicationFacade:
             actions.extend(("restart_publish", "offline"))
         elif record.status == PublishStatus.FAILED.value:
             actions.append("retry")
+            # 版本最新性守卫（宽口径）：只有 max(version, id) 的失败记录才下
+            # 发 reset_to_draft；旧失败记录是「新者胜」机制下的历史行，
+            # 翻回草稿只会产生被动作解析静默忽略的僵尸草稿
+            # （OpenSpec add-reset-draft-newer-version-guard，design D1/D2）。
+            allowed, _ = can_reset_to_draft_from_records(record, all_records)
+            if allowed:
+                actions.append("reset_to_draft")
         return actions
 
     def _project(
@@ -838,6 +847,14 @@ class ServicePublicationFacade:
         if record.status != PublishStatus.FAILED.value:
             raise ServicePublicationConflictError("publication is not failed")
         self._require_draft_lock(bot_id, bot["entity_id"], actor_id)
+        # 版本最新性守卫兜底：availableActions 只是指引，显式带旧 version 的
+        # 直调仍会到达这里——非最新失败记录翻回草稿会产生被「新者胜」机制
+        # 静默忽略的僵尸草稿，与 _actions 下发口径同源拒 409
+        # （OpenSpec add-reset-draft-newer-version-guard，design D2）。
+        records = self._publish_repo.list_by_source_bot(bot["id"], get_current_env())
+        allowed, reason = can_reset_to_draft_from_records(record, records)
+        if not allowed:
+            raise ServicePublicationStaleVersionError(reason)
         expected_ext = copy.deepcopy(record.ext)
         ext = copy.deepcopy(record.ext or {})
         ext["source_status"] = ""
@@ -848,7 +865,6 @@ class ServicePublicationFacade:
             )
         except PublishNotFoundError:
             raise ServicePublicationConflictError("publication changed") from None
-        records = self._publish_repo.list_by_source_bot(bot["id"], get_current_env())
         return self._project(updated, level=level, all_records=records)
 
     def delete_initial_draft(

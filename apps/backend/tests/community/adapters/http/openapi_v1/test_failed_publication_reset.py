@@ -120,3 +120,83 @@ def test_reset_http_cas_race_preserves_concurrent_ext(reset_client, world, monke
     stored = repo.get_by_id(writes[0])
     assert stored.status == "failed"
     assert stored.ext == {"source_status": "building", "preserved": {"value": True}, "concurrent_write": True}
+
+
+# ── 版本最新性守卫（OpenSpec add-reset-draft-newer-version-guard，design D1/D2）──
+# 宽口径：failed → draft 仅 max(version, id) 记录可退；旧失败记录是「新者胜」
+# 机制下的历史行，翻回草稿只会产生被动作解析静默忽略的僵尸草稿。
+
+
+def _seed_versions(world, versions, status, *, entity=_ENTITY):
+    """Same bot/publication chain, one record per ``(version, status)`` pair."""
+    from tests.community.endpoints.test_openapi_service_publications import _seed_verifier
+
+    _seed_verifier(world)
+    bots = world.get(BotRepository)
+    bot = bots.insert({
+        "bot_id": _BOT, "bot_name": "Guard Bot", "owner_id": _ACTOR,
+        "entity_id": entity, "entity_type": "user", "creator_id": _ACTOR,
+        "bot_type": "service", "status": "ACTIVE", "active_engine": "openclaw",
+    })
+    repo = world.get(BotPublishRepositoryProtocol)
+    for version, state in zip(versions, status):
+        repo.insert({
+            "source_bot_pk": bot["id"], "source_bot_id": _BOT,
+            "publish_bot_id": f"{_BOT}-{entity}-v{version}", "name": "Guard publication",
+            "owner_id": _ACTOR, "permission_owner": _ACTOR, "status": state,
+            "version": version, "ext": {"source_status": "building"},
+        })
+
+
+@pytest.fixture
+def guarded_stale_client(app_with_testing_modules, world):
+    # v2 是历史失败行，v4 是版本链前移后的更新记录（draft）。
+    _seed_versions(world, [2, 4], ["failed", "draft"])
+    with TestClient(app_with_testing_modules) as client:
+        yield client
+
+
+def test_reset_rejects_stale_failed_record(guarded_stale_client, world):
+    response = _post(guarded_stale_client, body={"version": 2})
+    assert response.status_code == 409, response.text
+    assert "已有更新的版本 v4" in response.text
+    # 状态未被翻动：守卫拒绝不得留下任何写入。
+    bot = world.get(BotRepository).get_by_id_and_entity(_BOT, _ENTITY)
+    record = world.get(BotPublishRepositoryProtocol).get_by_source_bot_and_version(
+        bot["id"], 2, get_current_env()
+    )
+    assert record.status == "failed"
+    assert record.ext["source_status"] == "building"
+
+
+@pytest.fixture
+def guarded_multi_failed_client(app_with_testing_modules, world):
+    # 多条 failed 并存：仅最新的 v3 可退，v2 是历史失败行。
+    _seed_versions(world, [2, 3], ["failed", "failed"])
+    with TestClient(app_with_testing_modules) as client:
+        yield client
+
+
+def test_actions_and_reset_share_freshness_criterion(guarded_multi_failed_client, world):
+    """availableActions 下发与接口兜底同源：先 GET 断言动作可见性，再以同一
+    记录集验证 409/200 的接口行为，两处判定不得漂移。"""
+    client = guarded_multi_failed_client
+    lifecycle = client.get(
+        f"/openapi/v1/bots/{_BOT}/lifecycle",
+        params={"user_id": _ACTOR, "entity_id": _ENTITY},
+        headers=_HEADERS,
+    )
+    assert lifecycle.status_code == 200, lifecycle.text
+    cards = {item["version"]: item for item in lifecycle.json()["data"]["items"]}
+    assert "reset_to_draft" not in cards[2]["available_actions"]
+    assert "reset_to_draft" in cards[3]["available_actions"]
+
+    # v2 历史失败行：接口兜底同样拒绝且状态不变。
+    stale = _post(client, body={"version": 2})
+    assert stale.status_code == 409, stale.text
+    assert "已有更新的版本 v3" in stale.text
+
+    # v3 最新失败行：守卫放行，走到既有 CAS 翻 draft。
+    latest = _post(client, body={"version": 3})
+    assert latest.status_code == 200, latest.text
+    assert latest.json()["data"]["status"] == "draft"
