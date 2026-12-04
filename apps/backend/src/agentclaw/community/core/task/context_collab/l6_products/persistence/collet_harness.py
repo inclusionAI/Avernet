@@ -1,25 +1,27 @@
-"""Scoped sidecar reservations in the existing Event ledger; no new tables."""
+"""L6 product facts and atomic reservations for the G2 harness; no supervision loop."""
 
 from dataclasses import asdict
 from datetime import datetime, timedelta, timezone
-from hashlib import sha256
 
 from ...errors import ContextCollabValidationError as Invalid
 from ...g1_secure_govern.actor_context import current_actor_context
-from ...harness.contracts import (
-    COLLET_MAX_AGE,
+from ...g2_keep_reliable_live.harness.contracts import (
     HARNESS_ACTOR,
     HarnessAction,
     HarnessActionKind,
+)
+from ...g2_keep_reliable_live.harness.policy import (
+    creation_window,
     due_action,
+    intervention_id,
 )
 from ...l4_context_primitives.product_status import StatusEnum as S
 from ..product_profile_service.snapshot_codec import canonical, load
 from .product_relational_models import (
-    ColletRow,
     ColletRolloutRow,
-    StageRolloutRow,
+    ColletRow,
     EventRow,
+    StageRolloutRow,
 )
 from .product_relational_repository import SqlProductBusinessRepository
 from .runtime_event_writer import product_stopped
@@ -104,13 +106,12 @@ class SqlColletHarnessRepository:
 
     def _recent_creation(self, session, axes, context_id, now):
         """Use original Collet audit, never successor creation or DB-local GMT."""
-        if now.tzinfo is None:
-            raise Invalid("harness clock requires a timezone-aware instant")
+        earliest, latest = creation_window(now)
         return self._repository._query(session, EventRow, axes).filter(
             EventRow.collab_context_id == context_id,
             EventRow.event_kind == "product_runtime.collet.created",
-            EventRow.gmt_create >= now - COLLET_MAX_AGE,
-            EventRow.gmt_create <= now,
+            EventRow.gmt_create >= earliest,
+            EventRow.gmt_create <= latest,
         )
 
     def _root(self, session, axes, collet_id, *, lock=False):
@@ -121,7 +122,9 @@ class SqlColletHarnessRepository:
             return None
         return repo._root(session, root.id, axes)
 
-    def _candidate(self, session, axes, root, now) -> HarnessAction | None:
+    def _candidate(
+        self, session, axes, root, now, *, history_check=False
+    ) -> HarnessAction | None:
         if (
             self._recent_creation(session, axes, root.collab_context_id, now).first()
             is None
@@ -184,32 +187,37 @@ class SqlColletHarnessRepository:
             )
             .all()
         )
-        since = (
-            max(event_instant(state), event_instant(activity))
-            if activity
-            else event_instant(state)
+        # G2 owns thresholds and identity. Reuse it here for both the initial
+        # read and the locked claim check; never authorize a claim from old facts.
+        kind = due_action(
+            S(rollout.status),
+            now=now,
+            state_entered_at=event_instant(state),
+            last_human_at=event_instant(activity) if activity is not None else None,
+            history_check=history_check,
         )
-        kind = due_action(S(rollout.status), now - since)
         if kind is None:
             return None
-        identity = {
-            **axes,
-            "collet": root.id,
-            "rollout": rollout.id,
-            "stage": stage.id,
-            "state_entry": state.event_id,
-            "human_activity": activity.event_id if activity else "none",
-            "action": kind.value,
-        }
-        action_id = (
-            "product-harness-v1:" + sha256(canonical(identity).encode()).hexdigest()
+        action_id = intervention_id(
+            scope=axes,
+            collet_id=root.id,
+            rollout_id=rollout.id,
+            stage_id=stage.id,
+            state_entry_id=state.event_id,
+            human_activity_id=activity.event_id if activity is not None else None,
+            kind=kind,
         )
         route = None
-        if kind is HarnessActionKind.ASK_PROGRESS:
+        if kind in (
+            HarnessActionKind.ASK_PROGRESS,
+            HarnessActionKind.MISSING_WORK_INTERVENTION,
+        ):
             route = read_provider_routes(session, axes, root, [stage]).get(stage.id)
             if route is None:
                 raise Invalid("running Stage has no trustworthy delivery route")
-        return HarnessAction(action_id, root.id, rollout.id, stage.id, kind, route)
+        return HarnessAction(
+            action_id, root.id, rollout.id, stage.id, kind, stage.name, route
+        )
 
     def _event(self, session, axes, root, event_id):
         return (
@@ -239,7 +247,26 @@ class SqlColletHarnessRepository:
             )
         )
 
-    def claim(self, collet_id: int, now: datetime) -> HarnessAction | None:
+    def history_candidate(self, collet_id: int, now: datetime) -> HarnessAction | None:
+        self._check_actor()
+        repo = self._repository
+        axes = repo._axes()
+        with repo._transaction() as session:
+            root = self._root(session, axes, collet_id)
+            if root is None:
+                return None
+            action = self._candidate(session, axes, root, now, history_check=True)
+            if action is None or self._event(session, axes, root, action.action_id):
+                return None
+            return action
+
+    def claim(
+        self,
+        collet_id: int,
+        now: datetime,
+        *,
+        expected: HarnessAction | None = None,
+    ) -> HarnessAction | None:
         self._check_actor()
         repo = self._repository
         axes = repo._axes()
@@ -247,7 +274,16 @@ class SqlColletHarnessRepository:
             root = self._root(session, axes, collet_id, lock=True)
             if root is None:
                 return None
-            action = self._candidate(session, axes, root, now)
+            action = self._candidate(
+                session,
+                axes,
+                root,
+                now,
+                history_check=expected is not None
+                and expected.kind is HarnessActionKind.MISSING_WORK_INTERVENTION,
+            )
+            if expected is not None and action != expected:
+                return None
             if action is None or self._event(session, axes, root, action.action_id):
                 return None
             self._append(
@@ -264,7 +300,14 @@ class SqlColletHarnessRepository:
             root = self._root(session, axes, action.collet_id)
             if root is None:
                 return False
-            candidate = self._candidate(session, axes, root, now)
+            candidate = self._candidate(
+                session,
+                axes,
+                root,
+                now,
+                history_check=action.kind
+                is HarnessActionKind.MISSING_WORK_INTERVENTION,
+            )
             claim = self._event(session, axes, root, action.action_id)
             if candidate != action or claim is None:
                 return False

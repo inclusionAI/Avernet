@@ -2,190 +2,54 @@
 
 import asyncio
 import json
-from datetime import datetime, timedelta, timezone
+from datetime import timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
-from uuid import uuid4
 
 import pytest
-import pytest_asyncio
-from injector import Injector
-
 from agentclaw.community.core.errors import Forbidden
-from agentclaw.community.core.repository.protocols.bot import BotRepository
-from agentclaw.community.core.task.task_config.repository_protocol import (
-    TaskConfigRepositoryProtocol,
-)
-from agentclaw.community.plugin_api.database import DatabasePlugin
-from agentclaw.community.core.task.task_discovery.notify_messages_provider import (
-    NotifyMessagesProvider,
-)
 from agentclaw.community.core.task.context_collab.g1_secure_govern.actor_context import (
     actor_context_scope,
     current_actor_context,
 )
-from agentclaw.community.core.task.context_collab.harness.contracts import (
+from agentclaw.community.core.task.context_collab.g2_keep_reliable_live.harness.contracts import (
     HARNESS_ACTOR,
-    HarnessActionKind as K,
     MESSAGES,
 )
-from agentclaw.community.core.task.context_collab.harness.scheduler import (
+from agentclaw.community.core.task.context_collab.g2_keep_reliable_live.harness.contracts import (
+    HarnessActionKind as K,
+)
+from agentclaw.community.core.task.context_collab.g2_keep_reliable_live.harness.scheduler import (
     ColletHarnessScheduler,
 )
-from agentclaw.community.core.task.context_collab.harness.service import ColletHarness
-from agentclaw.community.core.task.context_collab.l1_interoperate_deliver.openapi_bot_delivery import (
-    OpenApiBotDeliveryPort,
-    BotSendResult,
+from agentclaw.community.core.task.context_collab.g2_keep_reliable_live.harness.service import (
+    ColletHarness,
+)
+from agentclaw.community.core.task.context_collab.l4_context_primitives.product_status import (
+    AdjustTypeEnum as A,
 )
 from agentclaw.community.core.task.context_collab.l4_context_primitives.product_status import (
     StatusEnum as S,
-    AdjustTypeEnum as A,
-)
-from agentclaw.community.core.task.context_collab.l5_methods.rollout_contracts import (
-    RolloutRepository,
 )
 from agentclaw.community.core.task.context_collab.l6_products.persistence.collet_harness import (
     SqlColletHarnessRepository,
 )
 from agentclaw.community.core.task.context_collab.l6_products.persistence.product_relational_models import (
-    ColletRow,
-    ColletRolloutRow,
-    StageRolloutRow,
     EventRow,
 )
 from agentclaw.community.core.task.context_collab.l6_products.product_profile_service.contracts import (
-    ProductProfileServiceProtocol,
     InteractiveResult,
-)
-from agentclaw.community.di.modules.task.product_profile_runtime import (
-    ProductProfileRuntimeModule,
 )
 from agentclaw.community.kernel.lifecycle import discover_lifecycle_participants
 from agentclaw.community.utils.avernet_tenant import avernet_tenant_scope
-from tests.community.repository.task.context_collab.product_runtime_fakes import (
-    FakeBot,
-    LiveBots,
-    FakeSender,
+from tests.community.repository.task.context_collab.collet_harness_support import (
+    NOW,
+    age_activity,
+    age_creation,
+    age_state,
+    audit,
+    set_status,
 )
-
-NOW = datetime(2026, 12, 1, 12, tzinfo=timezone.utc)
-
-
-class HarnessBot(FakeBot):
-    async def _send_message(self, *, bot_id, message, metadata, message_id=None):
-        if metadata.get("product_capability") == "context-collab-harness@1":
-            assert message_id
-            return BotSendResult(str(uuid4()), metadata["session_id"])
-        return await super()._send_message(
-            bot_id=bot_id, message=message, metadata=metadata, message_id=message_id
-        )
-
-
-@pytest_asyncio.fixture
-async def supervised(business, replanning_configs):
-    h = business
-    h.bot = HarnessBot("z_design", ("z_design", "a_build"), action="DO_NOTHING")
-    h.injector = Injector([ProductProfileRuntimeModule()], auto_bind=False)
-    for port, value in (
-        (NotifyMessagesProvider, FakeSender()),
-        (DatabasePlugin, h.db),
-        (BotRepository, LiveBots()),
-        (TaskConfigRepositoryProtocol, replanning_configs),
-        (OpenApiBotDeliveryPort, h.bot),
-    ):
-        h.injector.binder.bind(port, to=value)
-    h.products = h.injector.get(ProductProfileServiceProtocol)
-    h.adapter = h.injector.get(RolloutRepository)
-    with actor_context_scope(h.owner):
-        profile = await h.products.create_product_profile("harness-test", h.stages)
-        h.collet = await h.products.create_product_collet(profile.id, "test task")
-        h.rollout = h.adapter.get_collet(h.collet.id).current()
-    h.profile = profile
-    h.store = SqlColletHarnessRepository(h.repo)
-    h.calls = []
-
-    async def interactive(*args):
-        h.calls.append((args, current_actor_context()))
-        return await h.products.interactive(*args)
-
-    h.interactive = AsyncMock(side_effect=interactive)
-    h.harness = ColletHarness(
-        h.store, SimpleNamespace(interactive=h.interactive), h.bot, clock=lambda: NOW
-    )
-    h.bot.send_message.reset_mock()
-    return h
-
-
-def age_state(h, age):
-    """Advance time without guessing SQL TIMESTAMP timezone defaults."""
-    with h.db.orm_session() as session:
-        for row in session.query(EventRow).filter(
-            EventRow.collab_context_id == f"product-v2:{h.collet.id}",
-            EventRow.event_kind.in_(
-                (
-                    "product_runtime.collet.created",
-                    "product_runtime.stage.successor_created",
-                    "product_runtime.stage.dispatched",
-                )
-            ),
-        ):
-            row.gmt_create = NOW - age
-            row.occurred_at = NOW - age
-
-
-def age_creation(h, age):
-    """Only the original Collet creation sets its 12-hour eligibility window."""
-    with h.db.orm_session() as session:
-        row = (
-            session.query(EventRow)
-            .filter_by(
-                collab_context_id=f"product-v2:{h.collet.id}",
-                event_kind="product_runtime.collet.created",
-            )
-            .one()
-        )
-        row.gmt_create = NOW - age
-        row.occurred_at = NOW - age
-
-
-def set_status(h, status, *, active=None):
-    with h.db.orm_session() as session:
-        session.get(ColletRow, h.collet.id).status = status.value
-        session.get(ColletRolloutRow, h.rollout.rollout_id).status = status.value
-        rows = (
-            session.query(StageRolloutRow)
-            .filter_by(collet_rollout_id=h.rollout.rollout_id)
-            .order_by(StageRolloutRow.id)
-            .all()
-        )
-        if status is S.CREATE:
-            for row in rows:
-                row.status = S.CREATE.value
-                row.session_id = row.assignee_type = row.assignee_uuid = ""
-            session.query(EventRow).filter_by(
-                event_kind="product_runtime.stage.dispatched"
-            ).delete()
-        else:
-            rows[0].status = (active or status).value
-
-
-def audit(h, kind):
-    with h.db.orm_session() as session:
-        return [
-            (row.event_id, row.payload, row.gmt_create)
-            for row in session.query(EventRow).filter_by(event_kind=kind)
-        ]
-
-
-def age_activity(h, received_age, receipt_age=None):
-    with h.db.orm_session() as session:
-        for row in session.query(EventRow):
-            if row.event_kind == "product_runtime.interaction.received":
-                row.gmt_create = NOW - received_age
-            elif (
-                row.event_kind == "product_runtime.receipt" and receipt_age is not None
-            ):
-                row.gmt_create = NOW - receipt_age
 
 
 @pytest.mark.asyncio
@@ -315,9 +179,9 @@ async def test_creation_window_is_rechecked_after_scan_and_before_delivery(
     age_state(h, timedelta(hours=7))
     age_creation(h, timedelta(hours=12) - timedelta(seconds=1))
     times = (
-        [NOW, NOW, NOW + timedelta(seconds=2)]
+        [NOW, NOW, NOW, NOW + timedelta(seconds=2)]
         if expire_before_delivery
-        else [NOW, NOW + timedelta(seconds=2)]
+        else [NOW, NOW, NOW + timedelta(seconds=2)]
     )
     clock = iter(times)
     harness = ColletHarness(
@@ -726,7 +590,7 @@ async def test_one_failed_collet_does_not_block_the_rest(online):
 
 @pytest.mark.asyncio
 async def test_scheduler_is_idempotent_survives_bad_tick_and_cleans_up(monkeypatch):
-    from agentclaw.community.core.task.context_collab.harness import scheduler as module
+    from agentclaw.community.core.task.context_collab.g2_keep_reliable_live.harness import scheduler as module
 
     invoked = asyncio.Event()
     never = asyncio.Event()
