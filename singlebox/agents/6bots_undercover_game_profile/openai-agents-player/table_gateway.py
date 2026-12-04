@@ -13,6 +13,7 @@ import threading
 import time
 from urllib.parse import urlsplit
 
+from referee_model import ACTIONS, bind_decision, decision_request, observation
 from referee_turn import completion, next_move
 
 ROUTES = {"/v1/responses": "/responses", "/v1/chat/completions": "/chat/completions"}
@@ -68,13 +69,16 @@ def permanent_error(data):
 class TableGateway(ThreadingHTTPServer):
     request_queue_size = 16
 
-    def __init__(self, port, upstream, max_in_flight):
+    def __init__(self, port, upstream, max_in_flight, *, local_no_auth=False):
         url = urlsplit(upstream)
         loopback = url.hostname in {"127.0.0.1", "localhost", "::1"}
         if not url.hostname or (url.scheme != "https" and not (url.scheme == "http" and loopback)):
             raise ValueError("Use an HTTPS provider URL or a loopback HTTP provider")
         if url.username is not None or url.password is not None or url.query or url.fragment:
             raise ValueError("The provider base URL must contain only its origin and API path")
+        if local_no_auth and not loopback:
+            raise ValueError("An anonymous model provider must be on loopback")
+        self.local_no_auth = local_no_auth
         if max_in_flight < 1:
             raise ValueError("max-in-flight must be positive")
         self.connection_class = http.client.HTTPSConnection if url.scheme == "https" else http.client.HTTPConnection
@@ -158,13 +162,76 @@ class ModelRequest(BaseHTTPRequestHandler):
             finally:
                 upstream.close()
 
+    def send_move(self, data, move, model):
+        content_type, result = completion(data, move, model=model)
+        self.send_response(200)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(result)))
+        self.end_headers()
+        self.sent_headers = True
+        self.wfile.write(result)
+
+    def ask_referee_model(self, payload, timeout):
+        upstream = self.server.connection_class(self.server.upstream_host, self.server.upstream_port, timeout=timeout)
+        try:
+            headers = {"Content-Type": "application/json"}
+            if self.headers.get("Authorization"):
+                headers["Authorization"] = self.headers["Authorization"]
+            upstream.request("POST", self.server.prefix + "/chat/completions", json.dumps(payload).encode(), headers)
+            response = upstream.getresponse()
+            return response.status, response.read(65537)
+        finally:
+            upstream.close()
+
+    def request_decision(self, data, facts, request_id):
+        model = data.get("model")
+        if not isinstance(model, str) or not model:
+            return self.reply_error(400, "A referee model is required")
+        payload = decision_request(model, facts)
+        deadline = time.monotonic() + 120
+        for attempt in (1, 2):
+            timeout = deadline - time.monotonic()
+            if self.disconnected():
+                return
+            if timeout <= 0:
+                return self.reply_error(504, "The referee model decision timed out")
+            status, raw = self.ask_referee_model(payload, timeout)
+            if status != 200:
+                return self.reply_error(status, "The model provider could not choose a referee action")
+            choice = "invalid"
+            try:
+                if len(raw) > 65536:
+                    raise ValueError("Oversized completion")
+                result = json.loads(raw)["choices"][0]
+                if result["finish_reason"] != "stop":
+                    raise ValueError("Incomplete model decision")
+                answer = json.loads(result["message"]["content"])
+                if isinstance(answer, dict) and answer.get("action") in ACTIONS:
+                    choice = answer["action"]
+                move = bind_decision(data, answer)
+            except (ValueError, KeyError, IndexError, TypeError):
+                log_event("referee_model_rejected", request=request_id, source=facts["source"], last=facts["last"],
+                          action=choice, attempt=attempt)
+                if attempt == 2:
+                    return self.reply_error(422, "The referee model did not choose an authorized action")
+                # No native action was issued. Let the model reconsider once without disclosing a valid choice.
+                payload["messages"].append({"role": "user", "content":
+                    f"Your choice ({choice}) could not be accepted for this receipt. Review the same facts and "
+                    "choose a different action, or wait. Return one JSON object with the field action."})
+                continue
+            log_event("referee_model_decision", request=request_id, source=facts["source"], last=facts["last"],
+                      action=choice, attempt=attempt)
+            return self.send_move(data, move, model)
+
     def do_POST(self):
         referee_route = self.path == "/referee/v1/chat/completions"
-        short_player_route = self.path == "/players/v1/chat/completions"
-        route = "/chat/completions" if referee_route or short_player_route else ROUTES.get(self.path)
+        model_route = self.path == "/referee-model/v1/chat/completions"
+        text_player = self.path == "/text-player/v1/chat/completions"
+        short_player_route = self.path == "/players/v1/chat/completions" or text_player
+        route = "/chat/completions" if referee_route or model_route or short_player_route else ROUTES.get(self.path)
         if route is None:
             return self.reply_error(404, "Unknown model endpoint")
-        if not self.headers.get("Authorization"):
+        if not self.server.local_no_auth and not self.headers.get("Authorization"):
             return self.reply_error(401, "The client must supply its provider credential")
         try:
             length = int(self.headers.get("Content-Length", ""))
@@ -184,19 +251,22 @@ class ModelRequest(BaseHTTPRequestHandler):
         if referee_route:
             move = next_move(data)
             if move:
-                content_type, response = completion(data, move)
-                self.send_response(200)
-                self.send_header("Content-Type", content_type)
-                self.send_header("Content-Length", str(len(response)))
-                self.end_headers()
-                self.wfile.write(response)
+                self.send_move(data, move, "local/referee-continuation")
                 log_event("referee_continuation", request=request_id, action=move.name)
                 return
         elif short_player_route:
+            if text_player:
+                # The four stock game players specify one text artifact per activation.
+                for field in ("tools", "tool_choice", "parallel_tool_calls", "functions", "function_call"):
+                    data.pop(field, None)
             if not any(key in data for key in ("reasoning_effort", "thinking", "enable_thinking")):
                 log_event("chat_reasoning_default", request=request_id, effort="none")
                 data["reasoning_effort"] = "none"
-                body = json.dumps(data, ensure_ascii=False).encode()
+            body = json.dumps(data, ensure_ascii=False).encode()
+        try:
+            facts = observation(data) if model_route else None
+        except ValueError:
+            return self.reply_error(422, "The current referee tool receipt is unconfirmed")
         if not self.server.slots.acquire(blocking=False):
             log_event("model_queued", request=request_id, route=route)
             while not self.server.slots.acquire(timeout=1):
@@ -206,7 +276,10 @@ class ModelRequest(BaseHTTPRequestHandler):
         self.sent_headers = False
         try:
             log_event("model_slot", request=request_id, route=route, wait_ms=round(1000 * (time.monotonic() - started)))
-            self.forward(body, route, replayable_request(data), request_id)
+            if facts is None:
+                self.forward(body, route, replayable_request(data), request_id)
+            else:
+                self.request_decision(data, facts, request_id)
         except (BrokenPipeError, ConnectionResetError):
             log_event("model_disconnected", request=request_id)
         except (OSError, http.client.HTTPException):
@@ -222,9 +295,11 @@ if __name__ == "__main__":
     parser.add_argument("--upstream", required=True, help="Original provider base URL, including its API prefix")
     parser.add_argument("--port", type=int, default=18761)
     parser.add_argument("--max-in-flight", type=int, default=2)
+    parser.add_argument("--local-no-auth", action="store_true",
+                        help="Accept calls without Authorization for a local model server on loopback")
     args = parser.parse_args()
     try:
-        with TableGateway(args.port, args.upstream, args.max_in_flight) as gateway:
+        with TableGateway(args.port, args.upstream, args.max_in_flight, local_no_auth=args.local_no_auth) as gateway:
             log_event("table_gateway_ready", port=gateway.server_port, max_in_flight=args.max_in_flight)
             gateway.serve_forever()
     except (ValueError, OSError) as error:

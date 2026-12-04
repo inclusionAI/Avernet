@@ -271,12 +271,16 @@ def eulogy_return(messages, index):
         return after_receipt(origin, *opened)
 
 
-def next_move(data):
+def offered_tools(data):
     tools = data.get("tools")
-    if not isinstance(tools, list) or data.get("tool_choice") == "none":
-        return
-    offered = {t["function"]["name"] for t in tools if isinstance(t, dict) and t.get("type") == "function"
-               and isinstance(t.get("function"), dict) and isinstance(t["function"].get("name"), str)}
+    if not isinstance(tools, list) or data.get("tool_choice") not in (None, "auto"):
+        return set()
+    return {t["function"]["name"] for t in tools if isinstance(t, dict) and t.get("type") == "function"
+            and isinstance(t.get("function"), dict) and isinstance(t["function"].get("name"), str)}
+
+
+def next_move(data):
+    offered = offered_tools(data)
     if "exec" not in offered:
         return
     messages = data.get("messages")
@@ -324,11 +328,11 @@ def next_move(data):
                 return tally_move(origin, messages, result)
 
 
-def completion(data, move):
+def completion(data, move, *, model="local/referee-continuation"):
     """Return an OpenAI-compatible local reply. OpenClaw executes each tool call itself."""
     key = json.dumps(data["messages"][-1], sort_keys=True) + move.name
     call_digest = hashlib.sha256(key.encode()).hexdigest()[:24]
-    base = {"id": "chatcmpl-local-" + call_digest, "model": "local/referee-continuation", "created": int(time.time())}
+    base = {"id": "chatcmpl-local-" + call_digest, "model": model, "created": int(time.time())}
     message = {"role": "assistant", "content": move.text or None}
     chunks = [({"role": "assistant", "content": move.text}, None)]
     finish = "stop"

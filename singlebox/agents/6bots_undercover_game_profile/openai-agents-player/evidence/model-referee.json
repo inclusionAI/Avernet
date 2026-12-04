@@ -1,0 +1,642 @@
+{
+  "scope": "Original OpenClaw manager process and stock referee CLI. The opt-in gateway asks the local model for each game action and renders matched native parameters and public text. The model may wait. A denied answer permits one new model choice. The regular /v1 route is independent.",
+  "model": {
+    "runtime": "Ollama 0.20.0",
+    "base": "qwen3:8b",
+    "alias": "avernet-2611-qwen3:referee1",
+    "context": 32768,
+    "temperature": 0.15,
+    "seed": 371,
+    "decision_temperature": 0
+  },
+  "table": {
+    "openclaw_manager": 1,
+    "original_openclaw_workers": 4,
+    "sdk_workers": 1,
+    "human_input_seats": 1,
+    "human_driver": "Wait for a welcome, send one start, then answer only assigned HumanInput nodes.",
+    "manager_endpoint": "/referee-model/v1",
+    "stock_player_endpoint": "/text-player/v1",
+    "sdk_endpoint": "/v1",
+    "original_referee_files_verified": true,
+    "original_bcn_plugin_source_verified": true
+  },
+  "source_sha256": {
+    "table_gateway.py": "1a18f285d70318a177cf5e1b4801d249d99a586750ba79d4fb98c9f3d9a7e812",
+    "referee_model.py": "4a9dd3e233bcea28798abacf5af2ac6b039c78ccbb7ed20189a93253d078d997",
+    "referee_turn.py": "1a058a3a17382955fda9bc682ed9e60531db19263e543b7069b406c1e7e97454"
+  },
+  "diagnostic_replays": {
+    "dealt_card_and_correct_native_open_round": [
+      {
+        "setting": "baseline",
+        "card": true,
+        "open_round": false
+      },
+      {
+        "setting": "focused",
+        "card": false,
+        "open_round": false
+      },
+      {
+        "setting": "compact",
+        "card": true,
+        "open_round": false
+      },
+      {
+        "setting": "rawthink",
+        "card": false,
+        "open_round": false
+      },
+      {
+        "setting": "think",
+        "card": true,
+        "open_round": false
+      },
+      {
+        "setting": "examples",
+        "card": true,
+        "open_round": false
+      },
+      {
+        "setting": "think-examples",
+        "card": true,
+        "open_round": false
+      }
+    ],
+    "published_decision_prompt_cases": 36,
+    "matched_known_protocol_cases": 36
+  },
+  "development_attempts": [
+    {
+      "configuration": "Stock Qwen3 8B, native Ollama, all 28 tools",
+      "observation": "No qualifying welcome; the manager issued five bcs_assign_task calls.",
+      "sessions": [
+        {
+          "session_suffix": "4a4cc539",
+          "official_phase": null,
+          "bcs_status": null,
+          "seconds_after_start": null,
+          "recovery_messages": null
+        }
+      ]
+    },
+    {
+      "configuration": "Temporary role note and a three-tool local profile",
+      "observation": "The request reaching the model still contained 28 tools. No initialized game.",
+      "sessions": [
+        {
+          "session_suffix": "883dbee0",
+          "official_phase": null,
+          "bcs_status": "running",
+          "seconds_after_start": 174.4,
+          "recovery_messages": 0
+        }
+      ]
+    },
+    {
+      "configuration": "Static role note and three tools actually offered to the native model",
+      "observation": "Native status and begin produced an opening. The reply to the human start ended before init.",
+      "sessions": [
+        {
+          "session_suffix": "cf3d9942",
+          "official_phase": null,
+          "bcs_status": "running",
+          "seconds_after_start": 243.0,
+          "recovery_messages": 0
+        }
+      ]
+    },
+    {
+      "configuration": "Model-selected manager with base Qwen3 8B",
+      "observation": "The SDK speech preflight failed before a session was opened.",
+      "sessions": []
+    },
+    {
+      "configuration": "Seeded local model, before anonymous loopback support",
+      "observation": "OpenClaw omitted Authorization on the local request; the manager received HTTP 401.",
+      "sessions": [
+        {
+          "session_suffix": "4233aa08",
+          "official_phase": null,
+          "bcs_status": "running",
+          "seconds_after_start": 157.4,
+          "recovery_messages": 0
+        }
+      ]
+    },
+    {
+      "configuration": "Model-selected manager, stock workers with all tools",
+      "observation": "Original init succeeded and the human received a card, but one stock worker repeatedly invoked bcs_route on a speech node.",
+      "sessions": [
+        {
+          "session_suffix": "0e0edfcf",
+          "official_phase": "SPEAK_RUNNING",
+          "bcs_status": "running",
+          "seconds_after_start": 164.3,
+          "recovery_messages": 0
+        }
+      ]
+    },
+    {
+      "configuration": "Text-only stock workers, first model decision prompt",
+      "observation": "Reached round four. The model chose a ballot when the status called for PK speeches; the receipt check rejected it.",
+      "sessions": [
+        {
+          "session_suffix": "4db38368",
+          "official_phase": "AWAIT_PK_SPEAK_START",
+          "bcs_status": "running",
+          "seconds_after_start": 452.6,
+          "recovery_messages": 0
+        }
+      ]
+    },
+    {
+      "configuration": "Added speech/ballot descriptions to every receipt",
+      "observation": "One double-terminal finish. The second session stopped on a tied tally before PK speeches.",
+      "sessions": [
+        {
+          "session_suffix": "8425cfeb",
+          "official_phase": "FINISHED",
+          "bcs_status": "completed",
+          "seconds_after_start": 139.6,
+          "recovery_messages": 0
+        },
+        {
+          "session_suffix": "4c4f5f98",
+          "official_phase": "AWAIT_PK_SPEAK_START",
+          "bcs_status": "running",
+          "seconds_after_start": 329.2,
+          "recovery_messages": 0
+        }
+      ]
+    }
+  ],
+  "final_installations": [
+    {
+      "installation": "A",
+      "fixed_referee_continuations": 0,
+      "games": [
+        {
+          "session_suffix": "13aaf45d",
+          "seconds_from_start": 220.7,
+          "official_phase": "FINISHED",
+          "bcs_status": "completed",
+          "winner": "civilian",
+          "rounds": 3,
+          "pk_rounds": 1,
+          "pk_dispatches": [
+            {
+              "round": 2,
+              "model_choice_numbers": {
+                "open-round": 32,
+                "open-vote": 37
+              }
+            }
+          ],
+          "human_starts": 1,
+          "human_input_nodes": 7,
+          "recovery_messages": 0,
+          "human_card_before_first_submission": true,
+          "public_finale_visible": true,
+          "result_file": {
+            "kind": "undercover.game-result",
+            "status": "finished",
+            "sha256": "f7b2ab845e9518e6190fcd5941050eadb2e3abd35b295409f7a0a320379018ab",
+            "winner": "civilian"
+          },
+          "workflow_count": 8,
+          "completed_nodes": 49,
+          "all_seats": {
+            "total_speeches": 17,
+            "speech_violations": 3,
+            "total_votes": 20,
+            "invalid_votes": 2
+          },
+          "sdk_player": {
+            "speeches": 3,
+            "speech_violations": 0,
+            "valid_votes": 4,
+            "abstentions": 0,
+            "invalid_votes": 0
+          },
+          "model_decisions": 59,
+          "action_counts": {
+            "assign-eulogy": 2,
+            "begin": 2,
+            "finish": 1,
+            "init": 1,
+            "mask": 2,
+            "open-round": 4,
+            "open-vote": 4,
+            "publish": 12,
+            "render-ping": 2,
+            "reveal": 1,
+            "speeches-set": 4,
+            "status": 12,
+            "votes-set": 4,
+            "wait": 8
+          },
+          "rejected_choices": [],
+          "native_tool_calls": {
+            "bcs_assign_task": 2,
+            "begin": 2,
+            "finish": 1,
+            "init": 1,
+            "mask": 2,
+            "open-round": 4,
+            "open-vote": 4,
+            "render-ping": 2,
+            "reveal": 1,
+            "speeches-set": 4,
+            "status": 12,
+            "votes-set": 4
+          }
+        },
+        {
+          "session_suffix": "0fa4cf45",
+          "seconds_from_start": 217.6,
+          "official_phase": "FINISHED",
+          "bcs_status": "completed",
+          "winner": "civilian",
+          "rounds": 3,
+          "pk_rounds": 1,
+          "pk_dispatches": [
+            {
+              "round": 2,
+              "model_choice_numbers": {
+                "open-round": 32,
+                "open-vote": 37
+              }
+            }
+          ],
+          "human_starts": 1,
+          "human_input_nodes": 7,
+          "recovery_messages": 0,
+          "human_card_before_first_submission": true,
+          "public_finale_visible": true,
+          "result_file": {
+            "kind": "undercover.game-result",
+            "status": "finished",
+            "sha256": "9cefd5c64763990a90022d37b53457f0b94dc5b12f22c1a5260ccad821ae541a",
+            "winner": "civilian"
+          },
+          "workflow_count": 8,
+          "completed_nodes": 49,
+          "all_seats": {
+            "total_speeches": 17,
+            "speech_violations": 0,
+            "total_votes": 20,
+            "invalid_votes": 0
+          },
+          "sdk_player": {
+            "speeches": 3,
+            "speech_violations": 0,
+            "valid_votes": 4,
+            "abstentions": 0,
+            "invalid_votes": 0
+          },
+          "model_decisions": 59,
+          "action_counts": {
+            "assign-eulogy": 2,
+            "begin": 2,
+            "finish": 1,
+            "init": 1,
+            "mask": 2,
+            "open-round": 4,
+            "open-vote": 4,
+            "publish": 12,
+            "render-ping": 2,
+            "reveal": 1,
+            "speeches-set": 4,
+            "status": 12,
+            "votes-set": 4,
+            "wait": 8
+          },
+          "rejected_choices": [],
+          "native_tool_calls": {
+            "bcs_assign_task": 2,
+            "begin": 2,
+            "finish": 1,
+            "init": 1,
+            "mask": 2,
+            "open-round": 4,
+            "open-vote": 4,
+            "render-ping": 2,
+            "reveal": 1,
+            "speeches-set": 4,
+            "status": 12,
+            "votes-set": 4
+          }
+        },
+        {
+          "session_suffix": "59da4e22",
+          "seconds_from_start": 197.6,
+          "official_phase": "FINISHED",
+          "bcs_status": "completed",
+          "winner": "undercover",
+          "rounds": 4,
+          "pk_rounds": 0,
+          "pk_dispatches": [],
+          "human_starts": 1,
+          "human_input_nodes": 8,
+          "recovery_messages": 0,
+          "human_card_before_first_submission": true,
+          "public_finale_visible": true,
+          "result_file": {
+            "kind": "undercover.game-result",
+            "status": "finished",
+            "sha256": "37ba92ad90e8c72ac74c76c4fabec154863588d26e837ca088051b76faa90010",
+            "winner": "undercover"
+          },
+          "workflow_count": 8,
+          "completed_nodes": 48,
+          "all_seats": {
+            "total_speeches": 18,
+            "speech_violations": 0,
+            "total_votes": 18,
+            "invalid_votes": 1
+          },
+          "sdk_player": {
+            "speeches": 4,
+            "speech_violations": 0,
+            "valid_votes": 4,
+            "abstentions": 0,
+            "invalid_votes": 0
+          },
+          "model_decisions": 63,
+          "action_counts": {
+            "assign-eulogy": 3,
+            "begin": 2,
+            "finish": 1,
+            "init": 1,
+            "mask": 3,
+            "open-round": 4,
+            "open-vote": 4,
+            "publish": 12,
+            "render-ping": 3,
+            "reveal": 1,
+            "speeches-set": 4,
+            "status": 13,
+            "votes-set": 4,
+            "wait": 8
+          },
+          "rejected_choices": [],
+          "native_tool_calls": {
+            "bcs_assign_task": 3,
+            "begin": 2,
+            "finish": 1,
+            "init": 1,
+            "mask": 3,
+            "open-round": 4,
+            "open-vote": 4,
+            "render-ping": 3,
+            "reveal": 1,
+            "speeches-set": 4,
+            "status": 12,
+            "votes-set": 4
+          }
+        }
+      ]
+    },
+    {
+      "installation": "B",
+      "fixed_referee_continuations": 0,
+      "games": [
+        {
+          "session_suffix": "342967be",
+          "seconds_from_start": 146.4,
+          "official_phase": "FINISHED",
+          "bcs_status": "completed",
+          "winner": "civilian",
+          "rounds": 2,
+          "pk_rounds": 0,
+          "pk_dispatches": [],
+          "human_starts": 1,
+          "human_input_nodes": 4,
+          "recovery_messages": 0,
+          "human_card_before_first_submission": true,
+          "public_finale_visible": true,
+          "result_file": {
+            "kind": "undercover.game-result",
+            "status": "finished",
+            "sha256": "c20370add92eb21fe4a2afdc0f8fb6a029ac8ec46e745ce1e8a4a8580d1d0a03",
+            "winner": "civilian"
+          },
+          "workflow_count": 4,
+          "completed_nodes": 28,
+          "all_seats": {
+            "total_speeches": 11,
+            "speech_violations": 0,
+            "total_votes": 11,
+            "invalid_votes": 1
+          },
+          "sdk_player": {
+            "speeches": 1,
+            "speech_violations": 0,
+            "valid_votes": 1,
+            "abstentions": 0,
+            "invalid_votes": 0
+          },
+          "model_decisions": 34,
+          "action_counts": {
+            "assign-eulogy": 1,
+            "begin": 2,
+            "finish": 1,
+            "init": 1,
+            "mask": 1,
+            "open-round": 2,
+            "open-vote": 2,
+            "publish": 6,
+            "render-ping": 1,
+            "reveal": 1,
+            "speeches-set": 2,
+            "status": 7,
+            "votes-set": 2,
+            "wait": 5
+          },
+          "rejected_choices": [],
+          "native_tool_calls": {
+            "bcs_assign_task": 1,
+            "begin": 2,
+            "finish": 1,
+            "init": 1,
+            "mask": 1,
+            "open-round": 2,
+            "open-vote": 2,
+            "render-ping": 1,
+            "reveal": 1,
+            "speeches-set": 2,
+            "status": 7,
+            "votes-set": 2
+          }
+        },
+        {
+          "session_suffix": "d1be742a",
+          "seconds_from_start": 271.0,
+          "official_phase": "FINISHED",
+          "bcs_status": "completed",
+          "winner": "civilian",
+          "rounds": 4,
+          "pk_rounds": 1,
+          "pk_dispatches": [
+            {
+              "round": 4,
+              "model_choice_numbers": {
+                "open-round": 62,
+                "open-vote": 67
+              }
+            }
+          ],
+          "human_starts": 1,
+          "human_input_nodes": 10,
+          "recovery_messages": 0,
+          "human_card_before_first_submission": true,
+          "public_finale_visible": true,
+          "result_file": {
+            "kind": "undercover.game-result",
+            "status": "finished",
+            "sha256": "623788ac8feb6889447d32ff9907a4d2e6aa61db0d8330ac252d4633a79100d7",
+            "winner": "civilian"
+          },
+          "workflow_count": 10,
+          "completed_nodes": 57,
+          "all_seats": {
+            "total_speeches": 21,
+            "speech_violations": 6,
+            "total_votes": 21,
+            "invalid_votes": 1
+          },
+          "sdk_player": {
+            "speeches": 5,
+            "speech_violations": 1,
+            "valid_votes": 5,
+            "abstentions": 0,
+            "invalid_votes": 0
+          },
+          "model_decisions": 74,
+          "action_counts": {
+            "assign-eulogy": 3,
+            "begin": 2,
+            "finish": 1,
+            "init": 1,
+            "mask": 3,
+            "open-round": 5,
+            "open-vote": 5,
+            "publish": 15,
+            "render-ping": 3,
+            "reveal": 1,
+            "speeches-set": 5,
+            "status": 15,
+            "votes-set": 5,
+            "wait": 10
+          },
+          "rejected_choices": [],
+          "native_tool_calls": {
+            "bcs_assign_task": 3,
+            "begin": 2,
+            "finish": 1,
+            "init": 1,
+            "mask": 3,
+            "open-round": 5,
+            "open-vote": 5,
+            "render-ping": 3,
+            "reveal": 1,
+            "speeches-set": 5,
+            "status": 15,
+            "votes-set": 5
+          }
+        },
+        {
+          "session_suffix": "72ba7874",
+          "seconds_from_start": 48.6,
+          "official_phase": "FINISHED",
+          "bcs_status": "completed",
+          "winner": "civilian",
+          "rounds": 1,
+          "pk_rounds": 0,
+          "pk_dispatches": [],
+          "human_starts": 1,
+          "human_input_nodes": 2,
+          "recovery_messages": 0,
+          "human_card_before_first_submission": true,
+          "public_finale_visible": true,
+          "result_file": {
+            "kind": "undercover.game-result",
+            "status": "finished",
+            "sha256": "ad9be413bf8a7c4bb83e27278d0584b85f341a6a589a414083c2fd0edf7143ec",
+            "winner": "civilian"
+          },
+          "workflow_count": 2,
+          "completed_nodes": 15,
+          "all_seats": {
+            "total_speeches": 6,
+            "speech_violations": 2,
+            "total_votes": 6,
+            "invalid_votes": 0
+          },
+          "sdk_player": {
+            "speeches": 1,
+            "speech_violations": 0,
+            "valid_votes": 1,
+            "abstentions": 0,
+            "invalid_votes": 0
+          },
+          "model_decisions": 19,
+          "action_counts": {
+            "begin": 2,
+            "finish": 1,
+            "init": 1,
+            "open-round": 1,
+            "open-vote": 1,
+            "publish": 3,
+            "reveal": 1,
+            "speeches-set": 1,
+            "status": 4,
+            "votes-set": 1,
+            "wait": 3
+          },
+          "rejected_choices": [],
+          "native_tool_calls": {
+            "begin": 2,
+            "finish": 1,
+            "init": 1,
+            "open-round": 1,
+            "open-vote": 1,
+            "reveal": 1,
+            "speeches-set": 1,
+            "status": 4,
+            "votes-set": 1
+          }
+        }
+      ]
+    }
+  ],
+  "further_native_trials": [
+    {
+      "model": "gemma4:latest",
+      "native_api": "Ollama /api/chat",
+      "original_manager_workspace": true,
+      "model_facing_native_tools": 28,
+      "thinking": true,
+      "context": 32768,
+      "session_suffix": "4a97924a",
+      "actor_processes_retained_during_seat_swap": 5,
+      "qualifying_welcome": false,
+      "human_start_sent": false,
+      "official_phase": null,
+      "bcs_status": "running",
+      "native_tools": [
+        "exec begin",
+        "read"
+      ],
+      "card_before_first_dispatch": false,
+      "completed": false,
+      "deal_receipt_replay": {
+        "human_card": true,
+        "correct_native_open_round": false,
+        "chosen_tool": "bcs_assign_task"
+      }
+    }
+  ]
+}
