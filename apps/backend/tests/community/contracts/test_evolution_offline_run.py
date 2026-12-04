@@ -38,6 +38,9 @@ from avernet_evolution.strategy_release import descriptor
 from avernet_genome.models import BotRef, Provenance, ProvenanceKind
 from fastapi.testclient import TestClient
 
+from tests.community._flows.evolution.api_lifecycle import EVOLUTION_SUBMIT_FLOW
+from tests.community.framework.flow import FlowContext
+from tests.community.framework.flow_runner import run_flow
 from tests.community.factories.evolution_control import (
     BOT,
     ENTITY,
@@ -248,9 +251,17 @@ def test_image_run(world, app_with_testing_modules, tmp_path, monkeypatch, scena
             reason="fixture",
             moved_at=datetime.now(timezone.utc).replace(tzinfo=None),
         )
-    accepted = submit()
-    assert accepted.status_code == 202, accepted.text
-    run = accepted.json()["data"]["run"]
+    ctx = FlowContext()
+    ctx["bot_id"], ctx["entity_id"], ctx["user_id"] = BOT, ENTITY, OWNER
+    flow = replace(
+        EVOLUTION_SUBMIT_FLOW,
+        steps=[replace(step, headers=user) for step in EVOLUTION_SUBMIT_FLOW.steps],
+    )
+    result = run_flow(flow, app_with_testing_modules, world, initial_context=ctx)
+    for kind in ("strategy", "evaluator"):
+        ref = f"{result[kind + '_id']}@{result[kind + '_version']}"
+        assert result["pinned_" + kind] == binding[kind] == ref
+    run = result["run_id"]
     assert submit().json()["data"]["run"] == run
     assert call("POST", "/runs", json={"binding_id": "different"}).status_code == 409
     lane = "/api/internal/evolution-worker/v1"
