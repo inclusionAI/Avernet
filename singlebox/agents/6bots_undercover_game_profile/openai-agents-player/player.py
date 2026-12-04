@@ -313,6 +313,10 @@ def vote_request(task: GameTask) -> tuple[str, dict[str, Clue]]:
     return prompt + "\n没有候选席位的可引发言，按本节点规则直接提交票面。", {}
 
 
+def without_chat_reasoning(agent: Agent) -> Agent:
+    return agent.clone(model_settings=replace(agent.model_settings, extra_body={"reasoning_effort": "none"}))
+
+
 class AgentsPlayer:
     def __init__(self, client: AsyncOpenAI, model: str, model_api: str = "responses", *,
                  speech_reasoning: str = "auto") -> None:
@@ -333,8 +337,7 @@ class AgentsPlayer:
         self.spark_chat = model_api == "chat-completions" and model.casefold() == "spark-x2.5-4b"
         direct_speech = speech_reasoning == "none" or (speech_reasoning == "auto" and self.spark_chat)
         if model_api == "chat-completions" and direct_speech:
-            self.speaker = self.agent.clone(model_settings=replace(
-                self.agent.model_settings, extra_body={"reasoning_effort": "none"}))
+            self.speaker = without_chat_reasoning(self.agent)
         self.speech_editor = self.speaker.clone(instructions=(
             "你帮谁是卧底玩家小满接话。发言是素材。写一句真实、自然的描述，"
             "不泄露牌词，不点名，不猜身份。按请求决定是否用「」标记沿用的原词组。只有去掉标记的句子会上桌。"
@@ -407,18 +410,33 @@ class AgentsPlayer:
                 prompt += f"\n仅供检查禁词，你自己收到的牌词是【{own_word}】。不得在遗言中提到它。"
         quote = eulogy_quote(task, own_seat, own_word) if task.kind == "eulogy" and own_seat and own_word else None
         pk_vote = task.kind == "vote" and not task.allow_abstain
-        agent = self.speaker if task.kind == "speech" else self.agent
+        agent = self.speaker if task.kind in ("speech", "eulogy") else self.agent
         if clues:
             agent = self.card_matcher if sparse_turn(clues) else self.long_response
+        short_refs: dict[str, str] = {}
         attempt_limit = 3 if pk_vote else 2
         longest_request = 0.0
         for attempt in range(1, attempt_limit + 1):
             started = time.monotonic()
             draft = None
+            # Leave a second opportunity for a mandatory evidence ballot if the provider never answers the first.
+            first_pk_budget = None
+            if attempt == 1 and pk_vote and self.spark_chat and clues and task.deadline is not None:
+                first_pk_budget = max(0.0, (task.deadline - started) / 2)
             try:
-                result = await Runner.run(agent, input=prompt, max_turns=1)
+                result = await asyncio.wait_for(Runner.run(agent, input=prompt, max_turns=1), timeout=first_pk_budget)
                 draft = result.final_output_as(str)
+            except asyncio.TimeoutError:
+                if first_pk_budget is None or time.monotonic() >= task.deadline:
+                    raise
+                agent = without_chat_reasoning(agent)
+                audit("vote_reasoning_retry", reason="first_request_timeout", attempt=2)
+                continue
             except ModelBehaviorError as error:
+                if quote is not None and ("finish_reason='length'" in error.message or
+                        ("`response.incomplete`" in error.message and "reason='max_output_tokens'" in error.message)):
+                    audit("fallback_eulogy", reason="output_token_limit", attempt=attempt)
+                    return quote
                 if task.kind == "speech" and attempt == 1 and self.long_response is not self.agent:
                     # The pinned SDK exposes the Responses incomplete reason in its error message.
                     token_limit = "`response.incomplete`" in error.message and "reason='max_output_tokens'" in error.message
@@ -431,7 +449,7 @@ class AgentsPlayer:
                     raise
                 if self.spark_chat and attempt == 1 and "finish_reason='length'" in error.message:
                     # Keep the ballot instructions and its evidence checks on the existing correction attempt.
-                    agent = agent.clone(model_settings=replace(agent.model_settings, extra_body={"reasoning_effort": "none"}))
+                    agent = without_chat_reasoning(agent)
                     audit("vote_reasoning_retry", attempt=2)
             except (APIConnectionError, InternalServerError, RateLimitError) as error:
                 if task.kind == "vote" and task.allow_abstain:
@@ -451,10 +469,14 @@ class AgentsPlayer:
                 if draft is None:
                     raise InvalidOutput("vote_model_output")
                 if clues:
-                    try:
-                        target, basis, refs = resolve_ballot(draft, task.choices, clues)
-                    except ValueError as error:
-                        raise InvalidOutput(str(error)) from None
+                    selected = draft.strip() if isinstance(draft, str) else ""
+                    if selected in short_refs:
+                        target, basis, refs = clues[selected].seat, "card", [selected]
+                    else:
+                        try:
+                            target, basis, refs = resolve_ballot(draft, task.choices, clues)
+                        except ValueError as error:
+                            raise InvalidOutput(str(error)) from None
                     reply = validate_output(task, f"我投{target}号", own_word, own_seat)
                     audit("vote_evidence", seat=target, basis=basis, refs=refs)
                     return reply
@@ -476,6 +498,14 @@ class AgentsPlayer:
                                      task.deadline - time.monotonic() <= max(1.0, longest_request)):
                     audit("retry_skipped", reason="insufficient_run_budget", attempt=3)
                     raise
+                if attempt == 2 and pk_vote and self.spark_chat and clues:
+                    latest = {clue.seat: (ref, clue.text) for ref, clue in clues.items() if clue.seat in task.choices}
+                    short_refs = dict(latest.values())
+                    agent = self.speaker
+                    prompt = (f"你的词是【{own_word}】。选择与它最不相符的一条候选发言。"
+                              "只回复一个引文编号，须与表中编号完全一致。\n" + json.dumps(short_refs, ensure_ascii=False))
+                    audit("pk_reference_retry", attempt=3)
+                    continue
                 shape = "按指定的 JSON 格式重交选票和引文编号。" if clues else "重新只交合规的一句。"
                 if task.kind == "speech":
                     shape = f"换个角度说自己怎么用它。避开牌词里的每一个字，只写一句不超过 {min(18, task.max_chars)} 字的口语。"

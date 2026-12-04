@@ -19,7 +19,7 @@ def write_profile(output: Path, original: Path, manifest: dict) -> None:
     pending.replace(target)
 
 
-def prepare(output: Path) -> None:
+def prepare(output: Path, separate_referee: bool = False) -> None:
     original = Path(__file__).resolve().parent.parent
     manifest = json.loads((original / "bots.json").read_text(encoding="utf-8"))
     bots = manifest["bots"]
@@ -28,7 +28,16 @@ def prepare(output: Path) -> None:
         raise ValueError("Expected exactly one player-xiaoman in the source profile")
     slot = matches[0]
     # Singlebox calculates each port from its index. Preserve the gap at Xiaoman's port.
-    write_profile(output / "before-xiaoman", original, {**manifest, "bots": bots[:slot]})
+    first_player = 0
+    if separate_referee:
+        if not slot or bots[0]["source"] != "referee":
+            raise ValueError("Expected the referee in the first slot")
+        write_profile(output / "referee-only", original, {**manifest, "bots": bots[:1]})
+        first_player = 1
+    write_profile(output / "before-xiaoman", original, {
+        **manifest, "port_start": manifest["port_start"] + first_player * manifest["port_step"],
+        "bots": bots[first_player:slot],
+    })
     after_port = manifest["port_start"] + (slot + 1) * manifest["port_step"]
     write_profile(output / "after-xiaoman", original, {
         **manifest, "port_start": after_port, "bots": bots[slot + 1 :],
@@ -38,4 +47,7 @@ def prepare(output: Path) -> None:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, required=True)
-    prepare(parser.parse_args().output.resolve())
+    parser.add_argument("--separate-referee", action="store_true",
+                        help="Give the original referee a separate provider URL while preserving every Bot port")
+    args = parser.parse_args()
+    prepare(args.output.resolve(), args.separate_referee)

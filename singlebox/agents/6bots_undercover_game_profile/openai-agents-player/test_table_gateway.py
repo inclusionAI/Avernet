@@ -174,6 +174,19 @@ class TableGatewayTest(unittest.TestCase):
                     release.set()
                     conn.close()
 
+    def test_short_chat_setting_only_fills_an_unset_player_option(self):
+        with serving(TableGateway(0, f"http://127.0.0.1:{self.origin}/v1", 1)) as port:
+            for route, payload, expected in [
+                ("/players/v1/chat/completions", {}, {"reasoning_effort": "none"}),
+                ("/players/v1/chat/completions", {"reasoning_effort": "low"}, {"reasoning_effort": "low"}),
+                ("/players/v1/chat/completions", {"thinking": {"type": "enabled"}}, {"thinking": {"type": "enabled"}}),
+                ("/v1/chat/completions", {}, {}), ("/referee/v1/chat/completions", {}, {}), ("/v1/responses", {}, {}),
+            ]:
+                with self.subTest(route=route, payload=payload):
+                    self.replies.append((200, {}, b"ok"))
+                    self.assertEqual(request(port, route, json.dumps(payload).encode())[0], 200)
+                    self.assertEqual(json.loads(self.seen[-1][2]), expected)
+
     def test_provider_can_decline_retry_and_requests_use_only_model_endpoints(self):
         self.replies[:] = [(502, {"x-should-retry": "false"}, b"provider declined")]
         self.assertEqual(request(self.port)[:2], (502, b"provider declined"))

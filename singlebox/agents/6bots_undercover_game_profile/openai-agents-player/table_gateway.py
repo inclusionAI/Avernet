@@ -13,6 +13,8 @@ import threading
 import time
 from urllib.parse import urlsplit
 
+from referee_turn import completion, next_move
+
 ROUTES = {"/v1/responses": "/responses", "/v1/chat/completions": "/chat/completions"}
 TEMPORARY = {429, 502, 503, 504}
 PERMANENT_ERRORS = {"insufficient_quota", "billing_hard_limit_reached", "billing_not_active",
@@ -157,7 +159,9 @@ class ModelRequest(BaseHTTPRequestHandler):
                 upstream.close()
 
     def do_POST(self):
-        route = ROUTES.get(self.path)
+        referee_route = self.path == "/referee/v1/chat/completions"
+        short_player_route = self.path == "/players/v1/chat/completions"
+        route = "/chat/completions" if referee_route or short_player_route else ROUTES.get(self.path)
         if route is None:
             return self.reply_error(404, "Unknown model endpoint")
         if not self.headers.get("Authorization"):
@@ -177,6 +181,22 @@ class ModelRequest(BaseHTTPRequestHandler):
             return self.reply_error(400, "Expected a complete JSON object")
         started = time.monotonic()
         request_id = next(self.server.sequence)
+        if referee_route:
+            move = next_move(data)
+            if move:
+                content_type, response = completion(data, move)
+                self.send_response(200)
+                self.send_header("Content-Type", content_type)
+                self.send_header("Content-Length", str(len(response)))
+                self.end_headers()
+                self.wfile.write(response)
+                log_event("referee_continuation", request=request_id, action=move.name)
+                return
+        elif short_player_route:
+            if not any(key in data for key in ("reasoning_effort", "thinking", "enable_thinking")):
+                log_event("chat_reasoning_default", request=request_id, effort="none")
+                data["reasoning_effort"] = "none"
+                body = json.dumps(data, ensure_ascii=False).encode()
         if not self.server.slots.acquire(blocking=False):
             log_event("model_queued", request=request_id, route=route)
             while not self.server.slots.acquire(timeout=1):

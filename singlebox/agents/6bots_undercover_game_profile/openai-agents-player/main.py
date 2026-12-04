@@ -3,11 +3,12 @@
 import argparse
 import asyncio
 from collections import OrderedDict
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 import json
 import logging
 import os
 from pathlib import Path
+import time
 from urllib.parse import urlsplit
 
 from agents import set_tracing_disabled
@@ -46,7 +47,7 @@ def settings() -> Settings:
     parser.add_argument("--check", action="store_true", help="Check BCN V3, a short speech and a PK ballot, then exit")
     modes = ("auto", "provider", "none")
     parser.add_argument("--speech-reasoning", choices=modes, default=os.environ.get("OPENAI_SPEECH_REASONING", "auto"),
-                        help="Reasoning for short Chat Completions speeches only (auto tunes Spark-X2.5-4B)")
+                        help="Reasoning for short Chat Completions speeches and eulogies (auto tunes Spark-X2.5-4B)")
     args = parser.parse_args()
     if args.speech_reasoning not in modes:
         parser.error("OPENAI_SPEECH_REASONING must be auto, provider or none")
@@ -87,16 +88,19 @@ async def check(config: Settings, player: AgentsPlayer) -> None:
     )
     vote = parse_task(
         '[State Machine Task]\nnode_id: vote_1\n\n[Input]\n'
-        '{"round":1,"history":[{"round":1,"speeches":[{"seat":2,"text":"雨水落下时会洇开。"}]}]}'
-        '\n\n[Instruction]\n第 1 轮 PK 投票。\n你是 1 号，词是【铅笔】。\n可以投：2号；不能投自己。'
+        '{"round":1,"history":[{"round":1,"speeches":[{"seat":2,"text":"雨水落下时会洇开。"},'
+        '{"seat":3,"text":"写错了可以擦掉。"}]}]}'
+        '\n\n[Instruction]\n第 1 轮 PK 投票。\n你是 1 号，词是【铅笔】。\n可以投：2号、3号；不能投自己。'
     )
     api_name = "Responses" if config.model_api == "responses" else "Chat Completions"
     action = "speech"
     # A small model may still be generating its first ballot after 45 seconds.
     task_timeout = 120
     try:
+        speech = replace(speech, deadline=time.monotonic() + task_timeout)
         line = await asyncio.wait_for(player(speech, "setup-check", audit), timeout=task_timeout)
         action = "PK vote"
+        vote = replace(vote, deadline=time.monotonic() + task_timeout)
         ballot = await asyncio.wait_for(player(vote, "setup-check", audit), timeout=task_timeout)
     except APIStatusError as error:
         if error.code == "model_not_found":
@@ -105,7 +109,9 @@ async def check(config: Settings, player: AgentsPlayer) -> None:
         raise CheckFailed(f"{api_name} {action} check failed (HTTP {error.status_code}, {type(error).__name__})") from None
     except InvalidOutput as error:
         rule = str(error)
-        reason = f", {rule}" if rule in {"speech_length", "speech_format", "speech_secret"} else ""
+        known = {"speech_length", "speech_format", "speech_secret", "vote_model_output", "vote_target",
+                 "vote_evidence_ranking", "vote_evidence_refs", "vote_evidence_json", "vote_evidence_turn"}
+        reason = f", {rule}" if rule in known else ""
         raise CheckFailed(f"{api_name} {action} check failed (InvalidOutput{reason})") from None
     except Exception as error:
         raise CheckFailed(f"{api_name} {action} check failed ({type(error).__name__})") from None

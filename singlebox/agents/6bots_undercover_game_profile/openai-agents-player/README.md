@@ -14,6 +14,8 @@
 
 接入从一张已经可以使用的本地牌桌开始。准备 Python 3.10 或更新版本、支持 Responses 或 Chat Completions 的模型，并按 [原版对局教程](../../../../docs/undercover-game-tutorial.zh-CN.md) 启动本地 BCS 和工作台、注册并启动六个原版 Bot。保留小满的 .bcs 会话文件。从仓库根目录、沿用原牌桌的 Singlebox 模型设置执行下列命令。两组 profile 保留五个原版 Bot 的身份和端口。
 
+使用免费 Spark-X2.5-4B 试玩时，建议先启动本地转发器，再按「免费小模型主持时自动衔接阶段」配置各席位。真人仍然只需说一次「开始」，之后在副屏发言和投票。[免费模型启动步骤](#免费小模型主持时自动衔接阶段)
+
 如果六个角色共用一份限流额度，可先按[多席共用模型额度](#多席共用模型额度)启动本地转发，再执行下面的启动命令。
 
 默认的 `BCN_PLUGIN_SOURCE=source` 使用当前检出的 OpenClaw BCN 插件。若是从旧提交升级已有牌桌，停 Bot 后将旧的 `apps/bcs/crates/plugins/openclaw-channel-bcn/dist` 备份到插件目录外，再执行下面的 `start bots`。Singlebox 会从源码重新编译，主持人就能从每次投递中读到自己的正式 Bot ID。
@@ -54,9 +56,9 @@ export OPENAI_MODEL_API=chat-completions
 export OPENAI_MODEL="${OPENCLAW_OPENAI_MODEL_ID:?请载入当前网关的 Chat Completions 模型 ID}"
 ```
 
-发言首稿和单回合的一两个席位对照使用 512 个输出 token 上限。Responses 将推理计入输出预算。如果服务明确报告发言首稿耗尽 token，且节点剩余时间超过首稿耗时再加一秒，小满用 1536 个 token 的上限再试一次，交付前仍按主持人的 25 字规则校验。多席位或跨回合的引文投票也给到 1536 个。Chat Completions 路线使用 512 个。当 Chat Completions 模型为 `Spark-X2.5-4B` 时，小满在写发言和改稿时使用 `reasoning_effort=none`，把预算留给上桌的句子。投票首稿保留模型自身的思考。若该型号在 512 个输出 token 内耗尽预算，SDK 报告截断，小满在原有的改票机会中关闭思考，再按同一组公开引文选票。其他支持此参数的模型可设置 `OPENAI_SPEECH_REASONING=none`，要让所有发言也沿用模型设置可选 `provider`。命令行等价参数为 `--speech-reasoning`。
+发言首稿和单回合的一两个席位对照使用 512 个输出 token 上限。Responses 将推理计入输出预算。如果服务明确报告发言首稿耗尽 token，且节点剩余时间超过首稿耗时再加一秒，小满用 1536 个 token 的上限再试一次，交付前仍按主持人的 25 字规则校验。多席位或跨回合的引文投票也给到 1536 个。Chat Completions 路线使用 512 个。当 Chat Completions 模型为 `Spark-X2.5-4B` 时，小满在写发言、改稿和写遗言时使用 `reasoning_effort=none`，把预算留给上桌的句子。投票首稿保留模型自身的思考。若该型号在 512 个输出 token 内耗尽预算，SDK 报告截断，小满在原有的改票机会中关闭思考，再按同一组公开引文选票。限时 PK 有可用引文时，首个请求最多使用剩余时间的一半。如果到时模型还没返回，小满取消这次等待，用剩下的时间向模型再要一张有引文依据的票。其他支持此参数的模型可设置 `OPENAI_SPEECH_REASONING=none`，要让所有发言也沿用模型设置可选 `provider`。命令行等价参数为 `--speech-reasoning`。
 
-开局前先运行一次自检。它会短暂连接 BCN，确认恢复的是小满的身份及 V3 能力，断开后用同一个真实模型试发言和 PK 投票。模型须先给出符合字数与避词规则的首轮发言，再根据公开引文投给合法席位。两项各有 120 秒上限，会按服务商规则计费。看到 `check_passed` 后可核对发言字数和测试票面并启动玩家，两份合成任务都只在本地使用。如返回 `model_not_found`，请核对当前凭据可用的模型 ID 与接口，并更新 `OPENAI_MODEL` 以及使用同一服务的原版角色配置，再运行自检。
+开局前先运行一次自检。它会短暂连接 BCN，确认恢复的是小满的身份及 V3 能力，断开后用同一个真实模型试发言和 PK 投票。模型须先给出符合字数与避词规则的首轮发言，再比较两位候选人的公开引文，选出一位投票。两项各有 120 秒上限，会按服务商规则计费。看到 `check_passed` 后可核对发言字数和测试票面并启动玩家，两份合成任务都只在本地使用。如返回 `model_not_found`，请核对当前凭据可用的模型 ID 与接口，并更新 `OPENAI_MODEL` 以及使用同一服务的原版角色配置，再运行自检。
 
 ```bash
 session_file="$runtime/profiles/undercover-player-xiaoman/.bcs/session.json"
@@ -89,6 +91,47 @@ export OPENCLAW_OPENAI_BASE_URL="$TABLE_MODEL_BASE_URL"
 ```
 
 默认整桌共享两个在途请求，可用 `--max-in-flight` 对齐服务商额度。有席位排队时记录 `model_queued`，入场时的 `model_slot.wait_ms` 给出等待时长。慢模型占用名额期间，已连接的客户端可继续排队，取消的请求会在转发前退出。每个客户端请求遇到 429、502、503 或 504，转发器最多补试一次，并遵守最多 15 秒的服务端等待提示。等待更久时直接返回原响应。已接受的流立即转发，鉴权失败、模型不可用和带服务端工具的请求均保留原结果。日志只记录请求序号、路由、状态和时长。结束本次试玩后停止转发进程，恢复原服务地址并重启 Bot 即可直连。
+
+### 免费小模型主持时自动衔接阶段
+
+在免费 Spark-X2.5-4B 牌桌上，主持人有时会在发牌后结束回复，真人一直等不到首轮发言节点。可选的本地阶段衔接会读取原版工具的回执，确认当前会话、轮次和阶段，再让 OpenClaw 主持人派发下一步。发牌、开投、平票后的 PK、遗言和结算都按原版裁判的结果推进。玩家各自发言和投票，主持人把当轮原话和原票交给裁判，只播报裁判检查后的内容。
+
+网关以 `referee_continuation` 记录本地触发的主持动作。两次独立安装各连续完成三局，模拟真人每局只发一次「开始」，六局均未发送恢复消息。从「开始」到裁判与 BCS 均确认结束，用时 38 至 331 秒。[逐局验收](VALIDATION.zh-CN.md#免费模型主持衔接实测)
+
+终端一按上一节启动转发器，上游使用原牌桌的讯飞服务地址。终端二在仓库根目录，按「启动」一节载入同一账号的凭据 `OPENAI_API_KEY` 和原牌桌的 Singlebox 凭据。如果使用 `singlebox/.env.local`，确认其中的模型是 `Spark-X2.5-4B`、接口为 `openai-completions`，并按上一节让服务地址接受 `TABLE_MODEL_BASE_URL`。从六个已在线的原版 Bot 开始，可依次执行以下命令。
+
+```bash
+profile=singlebox/agents/6bots_undercover_game_profile
+runtime=${STANDALONE_OPENCLAW_ROOT:-.standalone-openclaw}
+mixed="$runtime/undercover-openai-agents"
+example="$profile/openai-agents-player"
+
+./singlebox/singlebox.sh stop bots --profile-dir "$profile"
+python3 "$example/prepare_profile.py" --output "$mixed" --separate-referee
+export SINGLEBOX_MODEL_CONFIG_MODE=manual
+export OPENCLAW_OPENAI_MODEL_ID=Spark-X2.5-4B OPENCLAW_OPENAI_MODEL_API=openai-completions
+export TABLE_MODEL_BASE_URL=http://127.0.0.1:18761/v1
+export OPENCLAW_OPENAI_BASE_URL="$TABLE_MODEL_BASE_URL"
+TABLE_MODEL_BASE_URL=http://127.0.0.1:18761/referee/v1 \
+OPENCLAW_OPENAI_BASE_URL=http://127.0.0.1:18761/referee/v1 \
+  ./singlebox/singlebox.sh start bots --profile-dir "$mixed/referee-only"
+for side in before-xiaoman after-xiaoman; do
+  TABLE_MODEL_BASE_URL=http://127.0.0.1:18761/players/v1 \
+  OPENCLAW_OPENAI_BASE_URL=http://127.0.0.1:18761/players/v1 \
+    ./singlebox/singlebox.sh start bots --profile-dir "$mixed/$side"
+done
+
+python3 -m venv "$mixed/.venv"
+py="$mixed/.venv/bin/python"
+"$py" -m pip install -r "$example/requirements.txt" -c "$example/constraints.txt"
+export OPENAI_MODEL="$OPENCLAW_OPENAI_MODEL_ID" OPENAI_MODEL_API=chat-completions
+export OPENAI_BASE_URL="$TABLE_MODEL_BASE_URL"
+session_file="$runtime/profiles/undercover-player-xiaoman/.bcs/session.json"
+"$py" "$example/main.py" --check --session-file "$session_file" && \
+  "$py" "$example/main.py" --session-file "$session_file"
+```
+
+四名原版玩家走 `/players/v1`，已有思考设置的请求按原设置执行，其余请求补上 `reasoning_effort=none`。Python 小满走普通 `/v1`，自行选择各回合的推理设置。自检通过且小满显示 `connected` 后即可在工作台开局。停桌时退出 Python 进程，对 `referee-only`、`before-xiaoman`、`after-xiaoman` 分别执行 `stop bots`。复验由模型自行选择工具的原版主持方式时，可按「启动」一节重新生成两组 profile。
 
 ### 验证第一句发言和第一张票
 
@@ -125,10 +168,10 @@ bcs-cli collaboration query --run "$run_id" --node vote_4
 - 小满先写一句能直接交给裁判的发言。普通轮首稿明显复述已有发言时，同一模型可以换一个角度，给同桌一条新线索。平票后的 PK 优先接自己的旧话，用其中两到六个字的短语补充一个细节。程序核对出处、字数、泄词和重复，最多为改写等 8 秒，并留出交付时间。改稿未通过或服务超时就交付合规首稿。
 - 投票时，小满把节点 `[Input].history` 中的公开发言按席位排列，保留每句话的轮次和常规或 PK 阶段。模型选出可疑引文，也可以给出一条对照引文。程序从第一条引文的作者得出票面。对照引文来自同一席位的另一个回合时，记录为前后矛盾；来自其他席位时，记录为席间比较。模型也可以用一条发言与自己的词牌比对。程序能核实出处，语义是否真的矛盾可以由读者对照两句原话复核。
 - 当材料仅有同一回合的一两个席位时，SDK 模型只收到自己的词和带临时编号的原话，程序保管编号与席位的映射。模型按符合程度排列描述，程序再将最不符合的合法候选引文还原为席位。两种方式每份初稿各用一次请求，BCN 上只交形如「我投2号」的票面。
-- 普通投票在全部历轮没有可用发言时直接弃权。PK 必须选合法候选。引文或目标有误会触发重试。PK 第二稿仍不合规时，剩余时间超过前两次较慢的一次才允许第三次请求。本地 `vote_evidence` 记录本次草稿的依据类型与引文编号，按同一 run 的 `final` 和裁判票面核对是否交付。在该工作流的 `run.input.history` 中，按顺序数有席位且含有效文字的公开发言，第一条为 `E1`。每个投票节点重新编号。
+- 普通投票在全部历轮没有可用发言时直接弃权。PK 必须选合法候选。引文或目标有误会触发重试。PK 第二稿仍不合规时，余下时间须超过前两稿较慢的一次才会再请求。Spark-X2.5-4B 在这最后一稿可直接选一个引文编号。候选表只列每个合法席位最近的一句公开发言，所选编号的作者就是票的目标。本地 `vote_evidence` 记录本次草稿的依据类型与引文编号，按同一 run 的 `final` 和裁判票面核对是否交付。在该工作流的 `run.input.history` 中，按顺序数有席位且含有效文字的公开发言，第一条为 `E1`。每个投票节点重新编号。
 - `chat.abort` 按完整会话 ID 和 run ID 取消，先锁定终态再取消模型任务。随后即使模型返回旧结果，也只记 `late_result_discarded`。同一次运行最多发出一个 final、error 或 aborted。此进程在 WebSocket 重连后保留最近 1024 个已结束 run 的会话关联。收到已记录的同会话任务时只确认原 run ID。
 - 新任务根据 BCN 消息时间戳扣除传输耗时。收件时已过期就返回 `TIMEOUT`，不启动模型。缺少时间戳的旧信封从收件时开始计时。普通投票从剩余时间里预留五分之一、最多一秒交付。模型超出前段预算、连续两稿违规或遭遇连接、限流、服务端故障时，小满明确回传「我弃权」，并以 `fallback_abstain` 记录原因。PK 禁止弃权。如果模型服务中断，且本轮所有合法候选的 PK 发言都已公开，小满在合法候选间抽签，按会话、轮次和自己的节点固定签位，重投得到同一结果。日志以 `fallback_pk_draw` 标明抽签，语义引文票另记。缺少本轮候选发言时保留错误，到期或取消继续按 BCN 的终态处理。
-- 每一稿遗言都要点名一个座位，带引号的片段须逐字出现在该座位的公开发言里。不加引号时可引用整句公开发言。有本人座位记录时也排除自引。错误归属、编造引文或只喊冤会触发重试。连续两稿不合规或遇到上述模型故障时，若本会话已收到本人的座位和牌词，小满会尝试从其他座位的发言中取一段，通过同样的引文、字数和牌词校验后回传，并记录 `fallback_eulogy`。
+- 每一稿遗言都要点名一个座位，带引号的片段须逐字出现在该座位的公开发言里。不加引号时可引用整句公开发言。有本人座位记录时也排除自引。错误归属、编造引文或只喊冤会触发重试。连续两稿不合规、模型明确报告输出额度用尽，或遇到上述连接及服务故障时，若本会话已收到本人的座位和牌词，小满会尝试从其他座位的发言中取一段，通过同样的引文、字数和牌词校验后回传，并记录 `fallback_eulogy`。
 - 日志记录运行 ID、节点、耗时与终态，供对照裁判的逐轮记录。牌词、模型原始输出和凭据留在运行时，不写进诊断日志。
 
 ## 验证
