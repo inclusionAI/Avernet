@@ -143,12 +143,24 @@ describe('CollaborationSquareApiAdapter 好友申请', () => {
       data: { request_ids: ['request-1'], edge_ids: [], status, auto_accepted: status === 'approved' },
     });
 
-    await expect(new CollaborationSquareApiAdapter().requestBotFriendship('bot-1', humanContext)).resolves.toEqual({
-      status: expected,
-    });
+    await expect(new CollaborationSquareApiAdapter().requestBotFriendship('bot-1', humanContext)).resolves.toEqual(
+      // pending 透传本次新建申请单号（重试链写回本地依赖）；非 pending 无单号字段。
+      status === 'pending' ? { status: expected, pendingRequestId: 'request-1' } : { status: expected },
+    );
     expect(mockedCreateFriendConnectionRequest).toHaveBeenCalledWith({
       to_actor: { type: 'bot', id: 'bot-1' },
       from_actor: { type: 'human', id: '900003' },
+    });
+  });
+
+  it('applying 且响应缺 request_ids 时不伪造单号（老后端兜底，调用方保留既有单号）', async () => {
+    mockedCreateFriendConnectionRequest.mockResolvedValue({
+      code: 20100,
+      data: { request_ids: [], edge_ids: [], status: 'pending', auto_accepted: false },
+    });
+
+    await expect(new CollaborationSquareApiAdapter().requestBotFriendship('bot-1', humanContext)).resolves.toEqual({
+      status: 'applying',
     });
   });
 
@@ -160,7 +172,7 @@ describe('CollaborationSquareApiAdapter 好友申请', () => {
 
     await expect(
       new CollaborationSquareApiAdapter().requestBotFriendship('default', humanContext, 'explicit-bot-uuid'),
-    ).resolves.toEqual({ status: 'applying' });
+    ).resolves.toEqual({ status: 'applying', pendingRequestId: 'request-1' });
     expect(mockedCreateFriendConnectionRequest).toHaveBeenCalledWith({
       to_actor: { type: 'bot', id: 'explicit-bot-uuid' },
       from_actor: { type: 'human', id: '900003' },
@@ -175,7 +187,7 @@ describe('CollaborationSquareApiAdapter 好友申请', () => {
 
     await expect(
       new CollaborationSquareApiAdapter().requestBotFriendship('20260410_kt9ermvn', humanContext, '20260410_kt9ermvn:431368'),
-    ).resolves.toEqual({ status: 'applying' });
+    ).resolves.toEqual({ status: 'applying', pendingRequestId: 'request-1' });
     expect(mockedCreateFriendConnectionRequest).toHaveBeenCalledWith({
       to_actor: { type: 'bot', id: '20260410_kt9ermvn:431368' },
       from_actor: { type: 'human', id: '900003' },
@@ -193,7 +205,7 @@ describe('CollaborationSquareApiAdapter 好友申请', () => {
         type: 'bot',
         id: 'bot-xyz',
       }),
-    ).resolves.toEqual({ status: 'applying' });
+    ).resolves.toEqual({ status: 'applying', pendingRequestId: 'request-1' });
     expect(mockedCreateFriendConnectionRequest).toHaveBeenCalledWith({
       to_actor: { type: 'bot', id: 'bot-1' },
       from_actor: { type: 'bot', id: 'bot-xyz' },
