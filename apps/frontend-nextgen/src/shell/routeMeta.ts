@@ -128,7 +128,7 @@ export const routeMetaList: RouteMeta[] = [
   {
     // 实验室「待办」工作台：当前空间待办、事件时序、互动和验收。
     path: '/lab/todos',
-    title: '待办',
+    title: '我的代办',
     section: 'collab',
     navKey: 'lab',
     openCore: true,

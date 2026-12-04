@@ -196,7 +196,7 @@ describe('LabTodosPage（产品待办工作台）', () => {
   it('按原型展示待办列表、筛选和产品入口', async () => {
     render(<LabTodosPage />);
 
-    expect(screen.getByRole('heading', { name: '待办' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: '我的代办' })).toBeInTheDocument();
     expect(screen.getByText('在同一空间内，让 Bot 与团队协作，与团队一起完成工作')).toBeInTheDocument();
     expect(await screen.findByText('编写实施方案')).toBeInTheDocument();
     const table = screen.getByRole('table', { name: '待办列表' });
