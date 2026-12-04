@@ -5,7 +5,7 @@ use bcs_dist_store::{coordination::CoordinationStore, layout::KeyLayout};
 use bcs_dist_worker::{WorkerConfig, WorkerRuntime};
 use bcs_service_api::{
     port::{
-        dist_runtime::{DistRuntimeControlPort, DistWorkerPeerPort},
+        dist_runtime::{DistPeerPort, DistRuntimeControlPort, DistWorkerPeerPort},
         repo::distributed::{common::*, inbox::*, ownership::*, session::*},
     },
     types::dist_runtime::*,
@@ -296,7 +296,7 @@ pub struct Peers {
     pub unknown_shards: Mutex<Vec<ShardId>>,
 }
 #[async_trait]
-impl DistWorkerPeerPort for Peers {
+impl DistPeerPort for Peers {
     async fn handoff(
         &self,
         target: &MemberRecord,
@@ -347,6 +347,9 @@ impl DistWorkerPeerPort for Peers {
         }
         Ok(result)
     }
+}
+#[async_trait]
+impl DistWorkerPeerPort for Peers {
     async fn source_done(
         &self,
         target: &MemberRecord,
@@ -466,7 +469,6 @@ impl World {
             authorized_agents: vec![],
             limits: SessionLimits {
                 max_queued_tasks: 4,
-                max_task_steps: 32,
                 task_timeout_millis: 10_000,
                 max_inline_bytes: 1024,
             },

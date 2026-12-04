@@ -1,12 +1,14 @@
+import type { ApprovalNotificationFields } from '../../api/approval-notification'
+
 export type ApprovalRole = 'approver' | 'notifier'
 export type PersonalStatus = 'pending' | 'approved' | 'rejected'
-export type ApprovalItem = {
+export type ApprovalItem = ApprovalNotificationFields & {
   cardId: number; flowId: string; nodeId: string; workflowId: string; workflowTitle: string | null
   message: string | null; approverIds: string[]; status: string; personalStatus: PersonalStatus | null
   matchedApprovers?: Array<{empId: string; personalStatus: PersonalStatus}>
   actionability?: 'available' | 'unknown' | 'none'; createdAt: string; approvalUrl: string
   // Missing permission fields fail closed; NULL recipients or snapshots remain unavailable, not inferred.
-  notificationIds?: string[] | null; notificationNames?: string[] | null; approverNames?: string[]
+  approverNames?: string[]
   paramsJson?: string | null; inputJson?: string | null; inputSnapshotAt?: number | null
   taskStatus?: PersonalStatus; canAct?: boolean
 }
@@ -15,23 +17,33 @@ function statusLabel(status: PersonalStatus | null, actionability?: ApprovalItem
   return status == null ? '—' : status === 'pending' ? (actionability === 'unknown' ? '待确认' : '待审批') : status === 'approved' ? '已同意' : '已驳回'
 }
 
-export function ApprovalItemStatus({item, role}: {item: ApprovalItem; role: ApprovalRole}) {
+export function approvalStatusDisplay(item: ApprovalItem, role: ApprovalRole): string | Array<{empId: string; label: string}> {
   if (role === 'notifier') {
     const status = item.taskStatus ?? item.status
-    return <>{status === 'pending' ? '任务待审批' : status === 'approved' ? '任务已通过' : status === 'rejected' ? '任务已驳回' : '—'}</>
+    return status === 'pending' ? '任务待审批' : status === 'approved' ? '任务已通过' : status === 'rejected' ? '任务已驳回' : '—'
   }
-  return <>{item.matchedApprovers?.length
-    ? item.matchedApprovers.map(person => <div key={person.empId}>{person.empId}：{statusLabel(person.personalStatus, item.actionability)}</div>)
-    : statusLabel(item.personalStatus, item.actionability)}</>
+  if (item.matchedApprovers?.length) return item.matchedApprovers.map(person => ({
+    empId: person.empId,
+    label: `${person.empId}：${statusLabel(person.personalStatus, item.actionability)}`,
+  }))
+  return statusLabel(item.personalStatus, item.actionability)
+}
+
+export function ApprovalItemStatus({item, role}: {item: ApprovalItem; role: ApprovalRole}) {
+  const status = approvalStatusDisplay(item, role)
+  return <>{typeof status === 'string' ? status : status.map(person => <div key={person.empId}>{person.label}</div>)}</>
+}
+
+export function approvalPersonLabel(id: string, name?: string): string {
+  const trimmedName = name?.trim()
+  return trimmedName && trimmedName !== id ? `${trimmedName} (${id})` : id
 }
 
 export function ApprovalPeople({ids, names}: {ids?: string[] | null; names?: string[] | null}) {
-  if (ids == null) return <span className="text-muted-foreground">历史任务未记录</span>
-  if (!ids.length) return <span className="text-muted-foreground">—</span>
-  return <div className="space-y-1">{ids.map((id, index) => {
-    const name = names?.[index]?.trim()
-    return <div key={id} className="break-words">{name && name !== id ? `${name} (${id})` : id}</div>
-  })}</div>
+  if (!ids?.length) return <span className="text-muted-foreground">—</span>
+  return <div className="space-y-1">{ids.map((id, index) => (
+    <div key={id} className="break-words">{approvalPersonLabel(id, names?.[index])}</div>
+  ))}</div>
 }
 
 function readableJson(value: string): string {

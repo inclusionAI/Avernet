@@ -15,6 +15,7 @@ import { getCurrentEnv } from "./env.js";
 import type { DbType } from "./schema.js";
 import { ensureSqliteTriggers } from "./db/sqlite-triggers.js";
 import { collectMigrations } from "./db/migrations-registry.js";
+import { runRecoveryBatchVersion, runRecoveryLaunchOriginVersion } from "./schema-run-recovery-batch.js";
 import { assertFlowRunLineageSchema } from "./schema-flow-run-lineage.js";
 export { allMigrations } from "./db/migrations-registry.js";
 import { OrdinaryMarkerSchemaIncompatible, OrdinaryRequestSchemaIncompatible, OrdinarySchemaDdlDenied, confirmConcurrentOrdinarySqlite } from "./schema-ordinary-run-request.js";
@@ -141,7 +142,11 @@ async function deferOptionalSqlite(db: IDatabase, version: number, error: unknow
   return true;
 }
 
-async function runMigrations(db: IDatabase, dbType: DbType, onSqliteDeferred?: () => void): Promise<void> {
+type RunRecoverySchemaPolicy = { runRecoveryBatchStorage?: "omit"; runRecoveryLaunchOrigin?: "omit" };
+
+async function runMigrations(db: IDatabase, dbType: DbType, onSqliteDeferred?: () => void,
+  policy: RunRecoverySchemaPolicy = {},
+): Promise<void> {
   const canDdl = await ensureSchemaVersionTable(db);
   if (!canDdl) {
     // Managed runtime accounts may deny CREATE regardless of whether the
@@ -157,6 +162,9 @@ async function runMigrations(db: IDatabase, dbType: DbType, onSqliteDeferred?: (
 
   // v146 and v149 are retired; reserve these versions and leave existing tables untouched.
   for (const migration of collectMigrations()) {
+    // Permanent host schema choices. Do not apply or record an omitted migration.
+    if (migration.version === runRecoveryBatchVersion && policy.runRecoveryBatchStorage === "omit") continue;
+    if (migration.version === runRecoveryLaunchOriginVersion && policy.runRecoveryLaunchOrigin === "omit") continue;
     if (!canDdl && !migration.selfHealing) continue;
     // Self-healing repairs also run when the ledger reports them as applied.
     if (!migration.selfHealing && migration.version <= current) continue;
@@ -232,10 +240,10 @@ export type Repositories = {
 };
 
 let repos: Repositories | null = null;
-let initializedSchema: "migrate" | "external" | null = null;
+let initializedSchema: string | null = null;
 
 /** External schemas are provisioned by the caller; connection failures remain fatal. */
-export type DatabaseInitOptions = { schema?: "migrate" | "external" };
+export type DatabaseInitOptions = { schema?: "migrate" | "external" } & RunRecoverySchemaPolicy;
 
 export async function initDatabase(
   configPath?: string,
@@ -245,8 +253,9 @@ export async function initDatabase(
   if (schema !== "migrate" && schema !== "external") {
     throw new Error(`Unsupported database schema initialization: ${schema}`);
   }
+  const schemaStrategy = `${schema}:${options.runRecoveryLaunchOrigin ?? "default"}:${options.runRecoveryBatchStorage ?? "default"}`;
   if (repos) {
-    if (initializedSchema !== schema) {
+    if (initializedSchema !== schemaStrategy) {
       throw new Error("Database already initialized with a different schema strategy");
     }
     return repos;
@@ -269,7 +278,7 @@ export async function initDatabase(
       db = initSqlite(config.sqlitePath);
     }
 
-    if (schema === "migrate") await runMigrations(db, db.dbType as DbType, () => { sqliteDeferred = true; });
+    if (schema === "migrate") await runMigrations(db, db.dbType as DbType, () => { sqliteDeferred = true; }, options);
     if (sqliteDeferred) throw new Error("SQLite migrations deferred; initialization incomplete");
     if (schema === "external") await assertFlowRunLineageSchema(db);
   } catch (err) {
@@ -284,7 +293,7 @@ export async function initDatabase(
   }
 
   repos = { db };
-  initializedSchema = schema;
+  initializedSchema = schemaStrategy;
   console.log(db.dbType === "noop" ? "[clawweb] Database unavailable (type=noop)" : `[clawweb] Database ready (type=${db.dbType})`);
   return repos;
 }

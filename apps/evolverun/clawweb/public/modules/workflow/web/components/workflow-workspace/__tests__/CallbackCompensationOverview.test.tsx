@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
@@ -5,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({
   capabilities: vi.fn(), preview: vi.fn(), execute: vi.fn(),
-  identity: vi.fn(),
+  identity: vi.fn(), batchCapabilities: vi.fn(),
   user: { userId: 'admin', nickName: '显示用户', isAdmin: false },
   refetch: vi.fn(),
 }))
@@ -13,6 +14,10 @@ vi.mock('../../../api/callback-compensation', () => ({
   callbackCompensationService: {
     capabilities: mocks.capabilities, preview: mocks.preview, execute: mocks.execute,
   },
+}))
+vi.mock('../../../api/run-recovery', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../../../api/run-recovery')>(),
+  runRecoveryApi: { capabilities: mocks.batchCapabilities },
 }))
 vi.mock('../../../hooks/callback-compensation/useCallbackCompensationIdentity', () => ({
   useCallbackCompensationIdentity: mocks.identity,
@@ -37,7 +42,6 @@ vi.mock('../../AutoHealPanel', () => ({ default: () => null }))
 vi.mock('../../ApprovalSlidePanel', () => ({ default: () => null }))
 vi.mock('@avernet/clawweb-shared/web/api/hooks', () => ({
   useDeleteFlowRun: () => ({ mutate: vi.fn(), isPending: false }),
-  useRerunFlowRun: () => ({ mutate: vi.fn(), isPending: false }),
   useRunArchive: () => ({ data: null, isLoading: false, isError: false, error: null }),
   useFlowApprovals: () => ({ data: { items: [] }, isLoading: false }),
 }))
@@ -61,7 +65,7 @@ const capabilities = {
   configs: [{ configId: 'cfg', name: '通知接收者', receiverId: 'receiver', targetOrigin: 'https://receiver.example' }],
 }
 function overview(selected = workflow) {
-  return <MemoryRouter><OverviewTab workflow={selected} /></MemoryRouter>
+  return <QueryClientProvider client={new QueryClient()}><MemoryRouter><OverviewTab workflow={selected} /></MemoryRouter></QueryClientProvider>
 }
 function expectNoMutations() {
   expect(mocks.preview).not.toHaveBeenCalled()
@@ -75,19 +79,24 @@ beforeEach(() => {
   mocks.user.isAdmin = false
   mocks.identity.mockReturnValue({ actorId: 'admin', scopeKey: `normal:${window.location.origin}`, generation: 1 })
   mocks.capabilities.mockResolvedValue(capabilities)
+  mocks.batchCapabilities.mockResolvedValue({ allowed: false })
 })
 afterEach(() => cleanup())
 
 describe('callback compensation in the native workflow run overview', () => {
   it('places the real authorized entry left of Refresh, hides it on nodes and restores it on runs', async () => {
+    mocks.batchCapabilities.mockResolvedValue({ allowed: true })
     render(overview())
     const entry = await screen.findByRole('button', { name: '终态回调补偿' })
     const refresh = screen.getByRole('button', { name: '刷新' })
-    expect(entry.compareDocumentPosition(refresh) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    const recovery = await screen.findByRole('button', { name: '批量重跑 / 重试' })
+    expect(entry.nextElementSibling).toBe(recovery)
+    expect(recovery.nextElementSibling).toBe(refresh)
     expect(mocks.capabilities).toHaveBeenCalledWith(workflow.workflow_id, expect.any(AbortSignal))
     expectNoMutations()
     await userEvent.click(screen.getByRole('button', { name: '节点分析', exact: true }))
     expect(screen.getByText('原生节点分析内容')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '批量重跑 / 重试' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '终态回调补偿' })).not.toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: '运行列表', exact: true }))
     expect(await screen.findByRole('button', { name: '终态回调补偿' })).toBeEnabled()

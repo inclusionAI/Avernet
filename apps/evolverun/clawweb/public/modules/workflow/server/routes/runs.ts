@@ -1,5 +1,5 @@
 import { captureApiError, errorStack } from "./error-log-format.js";
-import { createRunBaasRouter, computeAvailableInterventions } from "./run-baas-routes.js";
+import { createRunBaasRouter, computeAvailableInterventions, type RunRecoveryHttpOptions } from "./run-baas-routes.js";
 import type { RunSubworkflowsReader } from "../contracts/run-subworkflows.js";
 import { createRunReadRouter } from "../services/run-read-http.js";
 import { registerRunExecutionRecord } from "./run-execution-record.js";
@@ -84,6 +84,8 @@ export interface RunsRouterOptions {
   executionRecordConfigRepo?: Pick<AppConfigRepository, "findByKey"> | null;
   /** Enable only on mounts with verified per-run view authorization. */
   exposeRuntimeMetadata?: boolean;
+  /** Verified host actions; recovery is disabled on mounts without this option. */
+  runRecovery?: RunRecoveryHttpOptions;
 }
 
 export function createRunsRouter(
@@ -103,14 +105,13 @@ export function createRunsRouter(
   const router = Router();
   const exposeRuntimeMetadata = options.exposeRuntimeMetadata === true;
   const effectiveRunSubviews = runSubviews ?? (facadeRepo && 'listRuns' in facadeRepo ? facadeRepo : null);
-  const effectiveFacadeRepo = facadeRepo && !('listRuns' in facadeRepo) ? facadeRepo : null;
   registerRunExecutionRecord(router, flowRunRepo, nodeExecRepo, {
     executionRecordConfigRepo: options.executionRecordConfigRepo,
     restrictFanoutPayloads: Boolean(effectiveRunSubviews),
   });
   router.use(createRunReadRouter(flowRunRepo, nodeExecRepo, eventRepo, botPermRepo, workflowSpecRepo,
     executionStepLogRepo, effectiveRunSubviews, exposeRuntimeMetadata));
-  router.use(createRunBaasRouter(flowRunRepo, eventRepo, effectiveFacadeRepo));
+  router.use(createRunBaasRouter(flowRunRepo, eventRepo, options.runRecovery ?? null, botPermRepo));
 
   /** GET / — list flow runs, filtered by view permission if botOwnerId provided */
   router.get("/", asyncHandler(async (_req: Request, res: Response) => {
@@ -336,7 +337,9 @@ export function createRunsRouter(
         res.status(404).json({ error: "Not Found", message: `Flow ${req.params.flowId} not found` });
         return;
       }
-      const nodes = await nodeExecRepo.findLatestByFlowId(run.flow_id);
+      const nodes = run.status === "failed" || (run.retry_epoch ?? 0) > 0
+        ? await nodeExecRepo.findLatestByFlowId(run.flow_id, "recovery-display")
+        : await nodeExecRepo.findLatestByFlowId(run.flow_id);
       const availableInterventions = computeAvailableInterventions(run);
       // Never expose credentials_json; add safe derived fields
       const safeRun = toSafeRunFields(fixDurationMs(run) as Record<string, unknown>);
@@ -615,38 +618,20 @@ export function createRunsRouter(
     }
     try {
       const flowId = String(req.params.flowId);
-      const run = await flowRunRepo.findByFlowId(flowId);
-      if (!run) {
+      const outcome = await flowRunRepo.deleteWithRelatedData(flowId, {
+        flowControl: flowControlRepo !== null,
+        metrics: metricsRepo !== null,
+        alerts: alertRepo !== null,
+      });
+      if (outcome.status === 'not_found') {
         res.status(404).json({ error: "Not Found", message: `Flow ${flowId} not found` });
         return;
       }
-
-      // Release flow control slots and delete queue entries for this flow
-      // This prevents slot leaks when deleting running/waiting/blocked flows
-      if (flowControlRepo) {
-        try {
-          const slotsReleased = await flowControlRepo.releaseAllSlotsForFlowByFlowId(flowId);
-          const queueDeleted = await flowControlRepo.deleteQueueEntriesForFlowByFlowId(flowId);
-          if (slotsReleased > 0 || queueDeleted > 0) {
-            console.log(`[runs] released flow-control for deleted flow ${flowId}: slots=${slotsReleased}, queue=${queueDeleted}`);
-          }
-        } catch (fcErr) {
-          // Flow control cleanup is best-effort — don't block the delete
-          console.warn("[runs] failed to release flow-control for flow %s:", flowId, errorStack(fcErr));
-        }
+      if (outcome.status === 'conflict') {
+        res.status(409).json({ error: "Conflict", message: "Run is managed by audited retry and cannot be deleted" });
+        return;
       }
-
-      // Delete child records first (order matters for FK safety if any)
-      const nodesDeleted = await nodeExecRepo.deleteByFlowId(flowId);
-      const eventsDeleted = await eventRepo.deleteByFlowId(flowId);
-      const metricsDeleted = metricsRepo ? await metricsRepo.deleteByFlowId(flowId) : 0;
-      const alertsDeleted = alertRepo ? await alertRepo.deleteByFlowId(flowId) : 0;
-      const runDeleted = await flowRunRepo.deleteByFlowId(flowId);
-
-      res.json({
-        deleted: runDeleted,
-        details: { nodes: nodesDeleted, events: eventsDeleted, metrics: metricsDeleted, alerts: alertsDeleted },
-      });
+      res.json({ deleted: true, details: outcome.details });
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
       console.error("[runs] request failed:", captureApiError(res, error));

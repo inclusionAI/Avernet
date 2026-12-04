@@ -22,6 +22,8 @@ import { DEFAULT_CODE_REPOSITORY_TENANT } from './CodeRepositoryTenantSwitch';
 import type { ModelOption } from './CodingModelConfigField';
 import { Hosting24x7ConfigField } from './Hosting24x7ConfigField';
 type TemplateConfig = Record<string, any>;
+import { applicationFormDefaults } from '@/services/botWorkshop/applicationFormDefaults';
+
 export interface AppCodingConfigFormProps {
   /** 外部禁用（如 iframe 授权期间） */
   disabled?: boolean;
@@ -76,7 +78,7 @@ export const AppCodingConfigForm = forwardRef<AppCodingConfigFormRef, AppCodingC
     const [libRepoTenant, setLibRepoTenant] = useState<CodeRepositoryTenant>(DEFAULT_CODE_REPOSITORY_TENANT);
     const [architectBotId, setArchitectBotId] = useState('');
     const [devflowWorkflow, setDevflowWorkflow] = useState<WorkflowItem | null>(null);
-    const [enable24x7Hosting, setEnable24x7Hosting] = useState(true);
+    const [enable24x7Hosting, setEnable24x7Hosting] = useState<boolean>(Boolean(applicationFormDefaults.is_hosted_24x7));
     const [yuqueKbRepos, setYuqueKbRepos] = useState<{ url: string; token: string }[]>([{ url: '', token: '' }]);
     const [yuqueKbErrors, setYuqueKbErrors] = useState<Record<number, string>>({});
     const [validatingYuque, setValidatingYuque] = useState(false);
@@ -140,7 +142,7 @@ export const AppCodingConfigForm = forwardRef<AppCodingConfigFormRef, AppCodingC
         setDevflowWorkflow(initialConfig.devflow_workflow);
       }
       if (initialConfig.is_hosted_24x7 !== undefined) {
-        setEnable24x7Hosting(initialConfig.is_hosted_24x7 === 1);
+        setEnable24x7Hosting(initialConfig.is_hosted_24x7 === 1 || initialConfig.is_hosted_24x7 === true);
       }
       if (initialConfig.yuque_kb_repos && initialConfig.yuque_kb_repos.length > 0) {
         setYuqueKbRepos(
@@ -189,8 +191,8 @@ export const AppCodingConfigForm = forwardRef<AppCodingConfigFormRef, AppCodingC
         architect_bot_id: architectBotId?.trim() || undefined,
         devflow_workflow: devflowWorkflow || undefined,
         is_hosted_24x7: enable24x7Hosting ? 1 : 0,
-        trigger_frequency: 'daily',
-        concurrency_limit: 5,
+        trigger_frequency: initialConfig?.trigger_frequency ?? applicationFormDefaults.trigger_frequency,
+        concurrency_limit: initialConfig?.concurrency_limit ?? applicationFormDefaults.concurrency_limit,
         members: '',
         yuque_kb_repos: (yuqueKbRepos || [])
           .filter((r) => r?.url?.trim())

@@ -57,14 +57,15 @@ it('serializes a fenced legacy mirror with the first concurrent committed fanout
   expect(saved.subworkflowFanouts.fanout).toEqual(group());
 });
 
-it('retries a fanout write whose read raced with a committed ordinary mirror', async () => {
+it('serializes an ordinary mirror behind a fanout group save that holds the parent lock', async () => {
   let release!: () => void;
   let observed!: () => void;
   const paused = new Promise<void>(resolve => { observed = resolve; });
   const resume = new Promise<void>(resolve => { release = resolve; });
   let first = true;
-  const racingDb = new Proxy(f.db, {
+  const wrap = (db: IDatabase): IDatabase => new Proxy(db, {
     get(target, key) {
+      if (key === 'transaction') return (write: (tx: IDatabase) => Promise<unknown>) => target.transaction(tx => write(wrap(tx)));
       if (key === 'query') return async (sql: string, params?: unknown[]) => {
         const rows = await target.query(sql, params);
         if (first && sql.includes('SELECT flow_id, workflow_id')) { first = false; observed(); await resume; }
@@ -74,11 +75,16 @@ it('retries a fanout write whose read raced with a committed ordinary mirror', a
       return typeof value === 'function' ? value.bind(target) : value;
     },
   });
-  const save = new FlowRunRepository(racingDb).fanoutState.saveGroup('parent', 'fanout', { group: group(), expectedRevision: null });
+  const save = new FlowRunRepository(wrap(f.db)).fanoutState.saveGroup('parent', 'fanout', { group: group(), expectedRevision: null });
   await paused;
-  try { await repo.updateStateJson('parent', JSON.stringify({ phase: 'new' })); }
-  finally { release(); }
+  let mirrored = false;
+  const mirror = repo.updateStateJson('parent', JSON.stringify({ phase: 'new' })).then(value => { mirrored = true; return value; });
+  try {
+    await new Promise<void>(resolve => setImmediate(resolve));
+    expect(mirrored).toBe(false);
+  } finally { release(); }
   await save;
+  expect(await mirror).toBe(true);
   const saved = JSON.parse(f.raw.prepare("SELECT state_json FROM flow_runs WHERE flow_id='parent'").get().state_json);
   expect(saved.phase).toBe('new');
   expect(saved.subworkflowFanouts.fanout).toEqual(group());

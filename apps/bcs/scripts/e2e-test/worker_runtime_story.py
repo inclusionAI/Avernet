@@ -15,6 +15,9 @@ import threading
 import time
 
 
+PRIVATE_RESULT = {'code': 'fixture-private-code', 'message': 'fixture-private-message'}
+
+
 class Host:
     def __init__(self, binary, archive, log, *options):
         self.process = subprocess.Popen([str(binary), '--archive', str(archive), *options],
@@ -79,6 +82,14 @@ class Host:
             return actual == status
 
         self.until(reached, f'{tid} did not reach {status}')
+
+    def assert_start_reuses_checkpoint(self, sid):
+        # Let the Processor finish the confirmed delivery and poll the restored watch.
+        self.call('tick', count=10)
+        ops = self.call('trace_worker_session', sid=sid)
+        commit = ops.index('checkpoint.write')
+        next_poll = ops.index('inbox.read', commit + 1)
+        assert ops[commit + 1:next_poll] == [], ops
 
     def wait_for_processor_error(self, code):
         deadline = time.monotonic() + 30
@@ -145,6 +156,12 @@ def run(h, checks):
     gateway_run(h, checks)
     document_story(h)
     checks.append('document_projection_atomic_patch_and_unknown')
+    inbox = h.call('inbox_explicit_retries')
+    assert inbox['confirmed'] == inbox['stored'] == ['1-100000', '1-100001'], inbox
+    assert inbox['recovery'] == [
+        'stream.append', 'stream.range', 'stream.range', 'stream.append', 'stream.range',
+    ], inbox
+    checks.append('inbox_collision_and_lost_reply')
     h.until(lambda: h.call('runtime')['ready'], 'Worker never became ready')
     for mode, size in [('finish', 12), ('append', 70_000)]:
         sid, tid = f's0001.{mode}', f's0001.{mode}.task'
@@ -198,6 +215,11 @@ def run(h, checks):
     h.call('admit', sid=sid, tid=new_tid, id=new_tid + '.start', payload={'mode': 'finish'})
     h.status(new_tid, 'completed')
     checks.append('invalid_runner_decision_fails_only_current_task')
+    sid, tid = 's0001.private-failure', 's0001.private-failure.task'
+    h.call('admit', sid=sid, tid=tid, id=sid + '.start',
+           payload={'mode': 'fail', 'result': PRIVATE_RESULT})
+    h.status(tid, 'failed')
+    assert h.call('archive', tid=tid)['result'] == {'kind': 'inline', 'value': PRIVATE_RESULT}
     # Same Store instance, a new Worker incarnation: this is not process-restart
     # persistence. Explicit Store time advancement expires the old member lease.
     sid, tid = 's0001.takeover', 's0001.takeover.task'
@@ -206,14 +228,21 @@ def run(h, checks):
     prior = h.call('checkpoint', sid=sid)
     h.call('stop_worker', index=0)
     h.call('advance_store_clock', millis=2000)
+    h.call('trace_worker_session', sid=sid, start=True)
     h.call('add_worker', name='worker-b')
     h.call('cancel', sid=sid, tid=tid, id=sid + '.cancel-after-takeover')
     h.status(tid, 'canceled')
+    recovered = h.call('trace_worker_session', sid=sid)
+    # The new owner recovers the committed head before reading the pending Cancel.
+    before_cancel = recovered[:recovered.index('inbox.read')]
+    assert 'checkpoint.read' in before_cancel and 'checkpoint.write' not in before_cancel, recovered
     assert h.call('checkpoint', sid=sid)['owner'] != prior['owner']
     checks.append('memory_store_worker_takeover')
     sid, tid = 's0001.handoff', 's0001.handoff.task'
+    h.call('trace_worker_session', sid=sid, start=True)
     h.call('admit', sid=sid, tid=tid, id=sid + '.start', payload={'mode': 'hold'})
     h.status(tid, 'working')
+    h.assert_start_reuses_checkpoint(sid)
     before_handoff_calls = h.call('tick')['runner_calls']
     handoff = h.call('handoff')
     assert handoff['outcome'] == 'Drained', handoff
@@ -241,6 +270,28 @@ def run(h, checks):
     checks.append('unsupported_runner_state_does_not_isolate_or_consume')
 
 
+def assert_terminal_logs(log_path):
+    contents = log_path.read_text(encoding='utf-8')
+    assert all(value not in contents for value in PRIVATE_RESULT.values()), 'Worker logged a private result'
+    events = [json.loads(line) for line in contents.splitlines() if line.startswith('{')]
+    fields = [event['fields'] for event in events
+              if event.get('level') == 'INFO'
+              and event['fields'].get('message') == 'Worker task terminal checkpoint confirmed']
+    for scenario, status, reason, steps in [
+        ('finish', 'Completed', 'none', 1),
+        ('cancel', 'Canceled', 'CanceledByUser', 1),
+        ('invalid-decision', 'Failed', 'RunnerInvalidDecision', 1),
+        ('private-failure', 'Failed', 'RunnerFailed', 1),
+    ]:
+        sid = f's0001.{scenario}'
+        tid = sid + '.task'
+        matching = [event for event in fields if event.get('tid') == tid]
+        # Require one confirmed terminal event, including after the finish story's late Cancel.
+        assert matching == [{'message': 'Worker task terminal checkpoint confirmed',
+                             'tid': tid, 'sid': sid, 'status': status, 'reason': reason,
+                             'steps': steps}], matching
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--binary', required=True, type=Path)
@@ -251,8 +302,9 @@ def main():
     args.report.parent.mkdir(parents=True, exist_ok=True)
     args.report.write_text(json.dumps(report) + '\n')
     try:
+        log_path = args.report.with_suffix('.log')
         with tempfile.TemporaryDirectory(prefix='worker-story-') as directory:
-            with args.report.with_suffix('.log').open('w') as log:
+            with log_path.open('w') as log:
                 from direct_worker_story import run as run_direct
                 for scenario, database, flags in [(run, 'archive.db', []),
                                                   (run_direct, 'direct.db', ['--direct'])]:
@@ -263,6 +315,8 @@ def main():
                         passed = True
                     finally:
                         h.close(passed)
+        assert_terminal_logs(log_path)
+        report['checks'].append('terminal_checkpoint_diagnostics_are_payload_free')
         report['status'] = 'passed'
     except Exception as exc:
         report['error'] = str(exc)

@@ -1,5 +1,6 @@
 """Narrow Profile storage seam; execution consumes only the lower RolloutRepository."""
 
+from abc import abstractmethod
 from typing import Protocol, runtime_checkable
 from agentclaw.community.core.task.context_collab.l2_agent_network.network_refs import (
     PrincipalRef,
@@ -74,4 +75,14 @@ class ProductInteractionActivity(Protocol):
         request_id: str,
         content: str,
         context: ActorContext,
+    ) -> None: ...
+
+
+@runtime_checkable
+class ProductProfileConfigRepository(Protocol):
+    """Human-only cross-scope capability; no overrides on ordinary repositories."""
+
+    @abstractmethod
+    def replace_config(
+        self, profile_id: int, config: str, context: ActorContext
     ) -> None: ...

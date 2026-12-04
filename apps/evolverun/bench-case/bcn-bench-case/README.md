@@ -70,3 +70,16 @@ python3 "$BENCH" run --mode local --bench-dir "$CASES/task_02_evacuation_routes"
 4. 从仓库根目录用 `--check` 校验 Case 与 Profile 结构，再运行实际评测验证协作和评分逻辑。
 
 评测程序只将 `case.md` 的 `Prompt` 段作为群协作目标。成员所需资料随各自 Profile 分发，参考答案和评分材料保留在评测端。当前 `workspace_files` 应设为 `[]`。
+
+
+## 三模式本地对照
+
+V5 的 task_03_quote_selection 使用同一业务题和代码验收器。Solo 读取 profiles-solo；主从和对等共用 profiles，两边都能读取相同的报价材料。运行方式见 [本地评测说明](../../clawweb-skills/clawevolve-skills/clawbench-bcn/references/local.md#三模式同题运行)。
+
+| Case | Profile 与模式 | 目标 |
+| --- | --- | --- |
+| task_00_connectivity | profiles，默认 manager-worker | 已有派工、回复、收卷链路 |
+| task_03_quote_selection | profiles-solo + solo；profiles + manager-worker / peer-to-peer | 同题、同材料、同验收三模式对照 |
+| task_04_peer_connectivity | profiles + peer-to-peer | 双向路由、成员真实回复与 driver 收卷 |
+
+对等连通性题请显式指定 --strategy peer-to-peer。普通群的收卷人为 driver，成员通过 bcs_route 点名并在公开正文中交流。运行日志与评分结果保存到本次独立目录，由独立评测 Agent 读取证据生成分析报告。

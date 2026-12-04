@@ -10,7 +10,7 @@ import CopyBotModal from '@/components/BotWorkshop/CopyBotModal';
 import CreateBotModal from '@/components/BotWorkshop/CreateBotModal';
 import { ExternalBotPanel } from '@/components/BotWorkshop/ExternalBotPanel';
 import { ServiceBotEvalGateBlockedModal } from '@/components/BotWorkshop/ServiceBotEvaluation/ServiceBotEvalGateBlockedModal';
-import { ServicePublicationDrawer } from '@/components/BotWorkshop/ServicePublicationDrawer';
+import { PublishProgressModal } from '@/components/BotWorkshop/PublishProgressModal';
 import { BotGeneralConfigDialog } from '@/components/CollaborationPrivacy/BotGeneralConfigDialog';
 import { PageHeader } from '@/components/Common/PageHeader';
 import { Button } from '@/components/ui/Button';
@@ -20,6 +20,7 @@ import { useBotWorkshop } from '@/hooks/useBotWorkshop';
 import { useServiceBotEvalMenuVisibility } from '@/hooks/useServiceBotEvalMenuVisibility';
 import { getGeneralConfigAvailability, type BotDomain } from '@/services/botWorkshop';
 import { Points } from '@/tracking/points';
+import { markElementReady } from '@/tracking/perf';
 import { Tracert } from '@/utils/tracert';
 import { history } from '@umijs/max';
 import React, { useEffect, useState } from 'react';
@@ -27,6 +28,10 @@ import React, { useEffect, useState } from 'react';
 const BotWorkshopPage: React.FC = () => {
   const workshop = useBotWorkshop();
   const evalMenuBots = useServiceBotEvalMenuVisibility(workshop.items, workshop.currentUserId);
+  // page_ready 证据：Bot 管理工作台挂载即导航壳就绪（列表数据由 useBotWorkshop 回执）。
+  useEffect(() => {
+    markElementReady('workshop/nav-ready');
+  }, []);
   // 对话菜单落地参数(2026-11-05):?create=cloud 默认唤起云端创建;?keyword=Bot 名称按名称
   // 过滤定位该 Bot(Bot 行「跳转至 Bot 管理」前置入口传入)。挂载一次性消费并清参,避免刷新/回退重复触发。
   useEffect(() => {
@@ -39,10 +44,10 @@ const BotWorkshopPage: React.FC = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- 仅挂载一次性消费,workshop 方法每渲染重建不进依赖。
   }, []);
   const [evalGateModalBot, setEvalGateModalBot] = useState<BotDomain>();
+  const [publishProgress, setPublishProgress] = useState<{ bot: BotDomain; publicationId: number } | undefined>();
   const [generalConfigBot, setGeneralConfigBot] = useState<BotDomain>();
   const [basicInfoBot, setBasicInfoBot] = useState<BotDomain>();
   const [containerBot, setContainerBot] = useState<BotDomain>();
-  const [publicationDetailBot, setPublicationDetailBot] = useState<BotDomain>();
   const [activeTab, setActiveTab] = useState<BotManagementTab>('tc');
   const showBotLogs = getCapabilities().getLoginStrategy().value === 'ace-gateway';
   const effectiveTab = workshop.currentSpaceKind === 'personal' ? activeTab : 'tc';
@@ -179,7 +184,7 @@ const BotWorkshopPage: React.FC = () => {
                       onGeneralConfig={setGeneralConfigBot}
                       onPublicationChanged={() => workshop.retry({ silent: true })}
                       onPublicationGateBlocked={setEvalGateModalBot}
-                      onPublicationDetail={setPublicationDetailBot}
+                      onViewPublishProgress={(bot, publicationId) => setPublishProgress({ bot, publicationId })}
                       onOpenEvaluation={openEvaluation}
                       onOpenEvalHistory={openEvaluationHistory}
                       onAction={workshop.runAction}
@@ -260,13 +265,10 @@ const BotWorkshopPage: React.FC = () => {
           <BotGeneralConfigDialog bot={generalConfigBot} onClose={() => setGeneralConfigBot(undefined)} />
         ) : null}
         <BotBasicInfoDrawer bot={basicInfoBot} onClose={() => setBasicInfoBot(undefined)} />
-        {/* 服务发布详情/失败详情承载面：状态菜单「查看发布详情」进入，退回草稿等操作后刷新库存。 */}
-        <ServicePublicationDrawer
-          bot={publicationDetailBot}
-          onClose={() => setPublicationDetailBot(undefined)}
-          onChanged={async () => {
-            await workshop.retry({ silent: true });
-          }}
+        <PublishProgressModal
+          bot={publishProgress?.bot}
+          publicationId={publishProgress?.publicationId}
+          onClose={() => setPublishProgress(undefined)}
         />
         <ContainerInstancesModal
           bot={containerBot}

@@ -556,6 +556,14 @@ pub trait CollaborationRuntimeService: Send + Sync {
         ))
     }
 
+    /// Resolve only Bot nodes dispatched synchronously on a configured group launch.
+    /// Human input and downstream nodes are not launch dependencies.
+    async fn configured_initial_bot_ids(&self, _group: &crate::Group) -> Result<Vec<String>, CollaborationRuntimeError> {
+        Err(CollaborationRuntimeError::Internal(ServiceError::InternalError(
+            "configured launch preflight is not implemented".into(),
+        )))
+    }
+
     async fn start_state_machine_run(
         &self,
         cmd: StartStateMachineRunCommand,

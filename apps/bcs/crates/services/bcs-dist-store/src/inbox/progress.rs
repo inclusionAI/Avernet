@@ -15,7 +15,8 @@ use bcs_store_api::{
 use std::time::Duration;
 
 pub(super) enum Progress {
-    Changed,
+    Changed(Version, Box<AdmissionRecord>),
+    AppendGranted(Version, Box<AdmissionRecord>),
     Retry,
     Done(AdmitOutcome),
     Full(OccupiedSlot),
@@ -43,7 +44,13 @@ impl StoreInboxProducer {
                 Registration::Ready(Some(decision)) => c.decision = Some(decision),
                 Registration::Ready(None) => {
                     c.registered = true;
-                    c.phase = Phase::Registered;
+                    c.phase = if c.request.create_session.is_some() {
+                        Phase::Registered
+                    } else if c.request.create_task.is_some() {
+                        Phase::SpecReady
+                    } else {
+                        Phase::TaskReady
+                    };
                 }
             },
             Phase::Registered => {
@@ -71,31 +78,31 @@ impl StoreInboxProducer {
                     .create_task
                     .as_ref()
                     .ok_or_else(|| invalid("initial_task_missing"))?;
-                let index = if c.phase == Phase::SpecReady {
-                    self.inner.layout.tasks(&task.scope)?
-                } else {
-                    self.inner.layout.session_tasks(&task.sid)?
-                };
-                let _permit = self.io_permit().await?;
-                tokio::time::timeout(
-                    Duration::from_millis(500),
-                    self.inner.zset.add(
-                        &index,
-                        &[ZSetEntry {
-                            member: task.tid.0.clone(),
-                            score: 0.0,
-                        }],
-                        ZAddMode::InsertOnly,
-                    ),
-                )
-                .await
-                .map_err(|_| unknown(key))?
-                .map_err(|e| crate::error::from_write(&e, key))?;
-                c.phase = if c.phase == Phase::SpecReady {
-                    Phase::ScopeIndexed
-                } else {
-                    Phase::SessionIndexed
-                };
+                let indexes = [
+                    self.inner.layout.tasks(&task.scope)?,
+                    self.inner.layout.session_tasks(&task.sid)?,
+                ];
+                // Both additions are insert-only and invisible as Tasks until
+                // the document exists. An interrupted pair can repeat safely.
+                let start = usize::from(c.phase == Phase::ScopeIndexed);
+                for index in &indexes[start..] {
+                    let _permit = self.io_permit().await?;
+                    tokio::time::timeout(
+                        Duration::from_millis(500),
+                        self.inner.zset.add(
+                            index,
+                            &[ZSetEntry {
+                                member: task.tid.0.clone(),
+                                score: 0.0,
+                            }],
+                            ZAddMode::InsertOnly,
+                        ),
+                    )
+                    .await
+                    .map_err(|_| unknown(key))?
+                    .map_err(|e| crate::error::from_write(&e, key))?;
+                }
+                c.phase = Phase::SessionIndexed;
             }
             Phase::SessionIndexed => {
                 let task = c
@@ -121,9 +128,12 @@ impl StoreInboxProducer {
             Phase::TaskReady if c.position.is_some() => {
                 c.decision = Some(self.decide_slot(key, &c, Decision::Accepted).await?);
             }
-            Phase::TaskReady => return self.append_step(v, c, key).await,
+            Phase::TaskReady => return self.grant_append(v, c, key).await,
         }
-        self.save_progress(v, &c, key).await
+        if c.phase == Phase::TaskReady && c.decision.is_none() && c.position.is_none() {
+            return self.grant_append(v, c, key).await;
+        }
+        self.save_progress(v, c, key).await
     }
     async fn finish_content_conflict(
         &self,
@@ -134,28 +144,26 @@ impl StoreInboxProducer {
         // These identity fields are frozen. After an interrupted write, the
         // same phase finds the conflict again and copies the existing slot decision.
         c.decision = Some(self.decide_slot(key, &c, Decision::ContentConflict).await?);
-        self.save_progress(v, &c, key).await
+        self.save_progress(v, c, key).await
     }
     async fn save_progress(
         &self,
         v: Version,
-        c: &AdmissionRecord,
+        c: AdmissionRecord,
         key: &str,
     ) -> Result<Progress, StoreError> {
-        Ok(if self.save(key, Some(v), c, key).await? {
-            Progress::Changed
+        Ok(if let Some(written) = self.save_version(key, Some(v), &c, key).await? {
+            Progress::Changed(written, Box::new(c))
         } else {
             Progress::Retry
         })
     }
-    async fn append_step(
+    async fn grant_append(
         &self,
         v: Version,
         mut c: AdmissionRecord,
         key: &str,
     ) -> Result<Progress, StoreError> {
-        let mut fields = crate::codec::encode_inbox_entry(&c.request.input)?;
-        fields.insert("admission".into(), key.as_bytes().to_vec());
         // Persist the attempt before issuing IO. A retry may append another row,
         // but only the position selected by CAS can be delivered.
         c.append_attempts = c
@@ -165,11 +173,16 @@ impl StoreInboxProducer {
         let Some(claimed) = self.save_version(key, Some(v), &c, key).await? else {
             return Ok(Progress::Retry);
         };
+        Ok(Progress::AppendGranted(claimed, Box::new(c)))
+    }
+
+    pub(super) async fn apply_granted_append(&self, claimed: Version, mut c: AdmissionRecord, key: &str) -> Result<Progress, StoreError> {
+        let mut fields = crate::codec::encode_inbox_entry(&c.request.input)?;
+        fields.insert("admission".into(), key.as_bytes().to_vec());
         let id = self.append(c.sid(), &fields, key).await?;
         c.position = Some(self.position(c.sid(), id));
         // A racing claim/decision may win. Its position/decision is authoritative;
         // this append remains a physical duplicate with durable responsibility.
-        self.save(key, Some(claimed), &c, key).await?;
-        Ok(Progress::Changed)
+        self.save_progress(claimed, c, key).await
     }
 }

@@ -9,6 +9,7 @@
  * claimable again, so an engine dying mid-execution cannot wedge a request.
  */
 import type { IDatabase } from "@avernet/clawweb-shared/server/db";
+import { hasResultSaveFailure } from "./result-save-failure-marker.js";
 
 export type RetryExecutionOptions = { useCurrentDef?: boolean; debug?: boolean; inputOverrides?: Record<string, string> };
 
@@ -45,6 +46,13 @@ export class RetryRequestCancelledError extends Error {
   }
 }
 
+export class RetryRequestManagedElsewhereError extends Error {
+  constructor(message = 'An audited retry is already open for this run') {
+    super(message);
+    this.name = 'RetryRequestManagedElsewhereError';
+  }
+}
+
 export class FlowRetryRequestRepository {
   constructor(private db: IDatabase) {}
 
@@ -67,6 +75,11 @@ export class FlowRetryRequestRepository {
           if (cancelled.length) throw new RetryRequestCancelledError(input.flowId);
         };
         await rejectCancelled();
+        if (await hasResultSaveFailure(tx, input.flowId)) throw new RetryRequestManagedElsewhereError('Unconfirmed execution result; this run cannot be retried');
+        // Uses the existing status column so this remains compatible before DDL.
+        const [managed] = await tx.query<{ request_id: string }>(
+          "SELECT request_id FROM flow_retry_requests WHERE flow_id = ? AND status = 'v2_managed' LIMIT 1", [input.flowId]);
+        if (managed) throw new RetryRequestManagedElsewhereError();
         const open = await tx.query<FlowRetryRequestRow>(
           `SELECT * FROM flow_retry_requests WHERE flow_id = ? AND status IN ('pending','claimed')
            AND NOT EXISTS (SELECT 1 FROM flow_runs WHERE flow_id = ? AND status IN ('cancelled', 'canceled'))
@@ -92,7 +105,7 @@ export class FlowRetryRequestRepository {
         return rows[0] ?? null;
       });
     } catch (error) {
-      if (error instanceof RetryRequestCancelledError) throw error;
+      if (error instanceof RetryRequestCancelledError || error instanceof RetryRequestManagedElsewhereError) throw error;
       const msg = error instanceof Error ? error.message : String(error);
       console.warn(`[db] FlowRetryRequestRepository.create failed: ${msg} (dbType=${this.db.dbType}, flowId=${input.flowId})`);
       return null;
@@ -120,12 +133,17 @@ export class FlowRetryRequestRepository {
       );
       const claimed: FlowRetryRequestRow[] = [];
       for (const row of candidates) {
-        const result = await this.db.exec(
+        const result = await this.db.transaction(async tx => {
+          // Serialize against a concurrent result-save failure projection.
+          await tx.query(`SELECT flow_id FROM flow_runs WHERE flow_id = ?${tx.dialect.driver === 'mysql2' ? ' FOR UPDATE' : ''}`, [row.flow_id]);
+          if (await hasResultSaveFailure(tx, row.flow_id)) return { affectedRows: 0 };
+          return tx.exec(
           `UPDATE flow_retry_requests SET status = 'claimed', claim_engine = ?, claimed_at = ?
            WHERE request_id = ? AND (status = 'pending' OR (status = 'claimed' AND claimed_at IS NOT NULL AND claimed_at < ?))
              AND NOT EXISTS (SELECT 1 FROM flow_runs WHERE flow_runs.flow_id = flow_retry_requests.flow_id AND flow_runs.status IN ('cancelled', 'canceled'))`,
           [claimEngine, nowSecs, row.request_id, leaseCutoff],
-        );
+          );
+        });
         if (result.affectedRows > 0) claimed.push({ ...row, status: "claimed", claim_engine: claimEngine, claimed_at: nowSecs });
       }
       return claimed;
@@ -140,7 +158,7 @@ export class FlowRetryRequestRepository {
   async complete(requestId: string, ok: boolean, message: string): Promise<boolean> {
     try {
       const result = await this.db.exec(
-        "UPDATE flow_retry_requests SET status = ?, result_message = ? WHERE request_id = ?",
+        "UPDATE flow_retry_requests SET status = ?, result_message = ? WHERE request_id = ? AND status NOT IN ('v2_managed','v2_rejected')",
         [ok ? "completed" : "failed", message, requestId],
       );
       return result.affectedRows > 0;
@@ -155,7 +173,7 @@ export class FlowRetryRequestRepository {
   async release(requestId: string): Promise<boolean> {
     try {
       const result = await this.db.exec(
-        "UPDATE flow_retry_requests SET status = 'pending', attempts = attempts + 1, claim_engine = NULL, claimed_at = NULL WHERE request_id = ?",
+        "UPDATE flow_retry_requests SET status = 'pending', attempts = attempts + 1, claim_engine = NULL, claimed_at = NULL WHERE request_id = ? AND status NOT IN ('v2_managed','v2_rejected')",
         [requestId],
       );
       return result.affectedRows > 0;

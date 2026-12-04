@@ -129,6 +129,63 @@ class AgentDefinitionRefDTO(BaseModel):
     )
 
 
+class BotRefDTO(BaseModel):
+    """An agent described by an existing Bot.
+
+    The Bot's configuration is exported at submit and snapshotted onto the run,
+    so the run executes what it was submitted with even if the Bot is edited or
+    deleted afterwards. No definition is created and no template is stored: this
+    is a roster source, not a durable artifact.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    bot_id: str = Field(
+        max_length=64,
+        description="The Bot whose configuration this agent is provisioned from.",
+    )
+    owner_id: str = Field(
+        max_length=128,
+        description=(
+            "The Bot's owner. A bot_id is not globally unique — the reserved "
+            "`default` bot has a row per account — so the owner disambiguates "
+            "the row the export reads."
+        ),
+    )
+    alias: str | None = Field(
+        default=None,
+        max_length=128,
+        description=(
+            "Optional catalog name to spawn this agent under. Defaults to the "
+            "source Bot's name; a run may reference the same Bot twice with "
+            "distinct aliases."
+        ),
+    )
+    role: str = Field(default="", max_length=20000)
+    instructions: str = Field(default="", max_length=20000)
+    kind: AgentKind | None = Field(
+        default=None,
+        description=(
+            "Defaults to a bot-kind agent: a Bot reference describes a persona "
+            "to provision, so omitting this never silently produces an "
+            "in-process agent."
+        ),
+    )
+    engine: str | None = Field(default=None, max_length=64)
+    bot_type: str | None = Field(default=None, max_length=32)
+    identity_bot_id: str | None = Field(
+        default=None,
+        max_length=64,
+        description=(
+            "The Bot whose AgentPass identity this agent runs under. Defaults "
+            "to this reference's own Bot — an agent exported from a Bot runs as "
+            "that Bot unless the caller says otherwise. Naming one here "
+            "overrides that default; the run-level `identity_bot_id` is not "
+            "consulted while this agent has a source of its own."
+        ),
+    )
+
+
 class SubmitRunDTO(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -141,6 +198,16 @@ class SubmitRunDTO(BaseModel):
         description=(
             "The roster as references to stored agent definitions. Supply "
             "either this or `agents`, never both: mixing them is refused."
+        ),
+    )
+    bot_refs: list[BotRefDTO] = Field(
+        default_factory=list,
+        max_length=64,
+        description=(
+            "The roster as references to existing Bots. Each Bot's "
+            "configuration is exported at submit and snapshotted onto the run. "
+            "Supply exactly one of `agents`, `agent_refs` or `bot_refs`: "
+            "mixing them is refused."
         ),
     )
     provider: ProviderKind | None = None
@@ -161,14 +228,26 @@ class SubmitRunDTO(BaseModel):
 
     @model_validator(mode="after")
     def _exactly_one_roster_form(self) -> "SubmitRunDTO":
-        # Neither form is a malformed request; both is ambiguous rather than a
-        # merge, so it is refused instead of guessing which one wins.
-        if self.agents and self.agent_refs:
-            raise ValueError(
-                "supply either 'agents' or 'agent_refs', not both"
+        # Neither form is a malformed request; two together is ambiguous rather
+        # than a merge, so it is refused instead of guessing which one wins.
+        forms = [
+            name
+            for name, value in (
+                ("agents", self.agents),
+                ("agent_refs", self.agent_refs),
+                ("bot_refs", self.bot_refs),
             )
-        if not self.agents and not self.agent_refs:
-            raise ValueError("a submit needs 'agents' or 'agent_refs'")
+            if value
+        ]
+        if len(forms) > 1:
+            raise ValueError(
+                "supply exactly one of 'agents', 'agent_refs' or 'bot_refs'; "
+                f"got {', '.join(repr(f) for f in forms)}"
+            )
+        if not forms:
+            raise ValueError(
+                "a submit needs 'agents', 'agent_refs' or 'bot_refs'"
+            )
         return self
 
 
@@ -275,6 +354,23 @@ class AgentCatalogSpecDTO(BaseModel):
     definition_row_id: int | None = Field(
         default=None,
         description="The exact definition version (row id) captured at submit.",
+    )
+    source_bot_id: str | None = Field(
+        default=None,
+        description=(
+            "The existing Bot this entry was exported from; null unless the run "
+            "was submitted with `bot_refs`. Like the definition fields, it is "
+            "per catalog entry: the export is taken once at submit and every "
+            "spawn of this entry runs the snapshot captured then, even if the "
+            "Bot has since been edited or deleted."
+        ),
+    )
+    source_bot_owner_id: str | None = Field(
+        default=None,
+        description=(
+            "The source Bot's owner, reported beside the id because a bot_id is "
+            "not globally unique."
+        ),
     )
 
 

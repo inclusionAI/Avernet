@@ -57,9 +57,7 @@ def repository(db):
     return TodoProductInteractionRepository(db)
 
 
-def test_create_is_single_flight_and_rejects_wrong_reply_target(
-    db, repository
-) -> None:
+def test_create_is_single_flight_and_rejects_wrong_reply_target(db, repository) -> None:
     todo_id = _todo_id(db)
     interaction_id = build_product_interaction_id()
 
@@ -128,9 +126,12 @@ def test_cancel_uses_one_deterministic_stop_request_and_is_idempotent(
     assert stop.target_interaction_id == target_id
     assert stop.kind is TodoProductInteractionKind.STOP_REQUEST
     assert repeated.interaction_id == stop.interaction_id
-    assert repository.get_interaction(
-        todo_id=todo_id, interaction_id=target_id
-    ).delivery_state is TodoProductInteractionDeliveryState.CANCEL_REQUESTED
+    assert (
+        repository.get_interaction(
+            todo_id=todo_id, interaction_id=target_id
+        ).delivery_state
+        is TodoProductInteractionDeliveryState.CANCEL_REQUESTED
+    )
     blocking = repository.get_blocking_interaction(todo_id=todo_id)
     assert blocking is not None
     assert blocking.interaction_id == target_id
@@ -226,11 +227,26 @@ def test_system_gate_failure_is_idempotent_and_does_not_block_human(
     assert repository.get_blocking_interaction(todo_id=todo_id).interaction_id == (
         human.interaction_id
     )
-    due = repository.list_due_interactions(
-        now=datetime(2026, 12, 2, 12, 0, tzinfo=timezone.utc),
+    assert repository.list_gate_failure_interactions(limit=10) == (created,)
+    claimed_gated = repository.claim_interaction_execution(
+        interaction_id=created.interaction_id,
+        now=datetime(2027, 1, 2, 12, 0, tzinfo=timezone.utc),
+        delivery_deadline_at=datetime(2027, 1, 2, 12, 10, tzinfo=timezone.utc),
+    )
+    assert claimed_gated is not None
+    assert repository.list_gate_failure_interactions(limit=10) == ()
+    now = datetime(2027, 1, 2, 12, 0, tzinfo=timezone.utc)
+    repository.claim_interaction_execution(
+        interaction_id=human.interaction_id,
+        now=now - timedelta(minutes=7),
+        delivery_deadline_at=now - timedelta(minutes=1),
+    )
+    stale = repository.list_stale_interactions(
+        now=now,
+        unclaimed_before=now - timedelta(minutes=6),
         limit=10,
     )
-    assert [row.interaction_id for row in due] == [human.interaction_id]
+    assert [row.interaction_id for row in stale] == [human.interaction_id]
 
 
 def test_system_interaction_does_not_change_latest_human_reply_target(
@@ -292,6 +308,7 @@ def test_system_interaction_rejects_non_gate_failure_kind(db, repository) -> Non
             product_collet_id=22,
         )
 
+
 def test_client_request_id_replays_one_interaction(db, repository) -> None:
     todo_id = _todo_id(db, "todo_4")
     interaction_id = build_product_interaction_id()
@@ -318,13 +335,16 @@ def test_client_request_id_replays_one_interaction(db, repository) -> None:
     )
 
     assert replay == first
-    assert repository.get_interaction(
-        todo_id=todo_id, interaction_id=replay.interaction_id
-    ).client_request_id == "client-request-4"
+    assert (
+        repository.get_interaction(
+            todo_id=todo_id, interaction_id=replay.interaction_id
+        ).client_request_id
+        == "client-request-4"
+    )
 
 
-def test_delivery_attempt_and_retry_are_persisted(db, repository) -> None:
-    now = datetime(2026, 12, 2, 12, 0, tzinfo=timezone.utc)
+def test_execution_claim_is_one_shot_and_watchdog_uses_deadline(db, repository) -> None:
+    now = datetime(2027, 1, 2, 12, 0, tzinfo=timezone.utc)
     todo_id = _todo_id(db, "todo_5")
     interaction_id = build_product_interaction_id()
     created = repository.create_interaction_single_flight(
@@ -339,29 +359,82 @@ def test_delivery_attempt_and_retry_are_persisted(db, repository) -> None:
     )
     assert created.attempt_count == 0
 
-    attempt = repository.begin_delivery_attempt(
+    claimed = repository.claim_interaction_execution(
         interaction_id=interaction_id,
         now=now,
-        delivery_deadline_at=now + timedelta(minutes=15),
-        lease_until=now + timedelta(seconds=120),
+        delivery_deadline_at=now + timedelta(minutes=6),
     )
-    assert attempt.attempt_count == 1
-    assert attempt.delivery_deadline_at is not None
-    assert attempt.last_attempt_at is not None
+    assert claimed is not None
+    assert claimed.attempt_count == 1
+    assert claimed.delivery_deadline_at is not None
+    assert claimed.last_attempt_at is not None
+    assert (
+        repository.claim_interaction_execution(
+            interaction_id=interaction_id,
+            now=now,
+            delivery_deadline_at=now + timedelta(minutes=6),
+        )
+        is None
+    )
 
-    retry = repository.schedule_retry(
+    assert (
+        repository.list_stale_interactions(
+            now=now + timedelta(minutes=5),
+            unclaimed_before=now - timedelta(minutes=1),
+            limit=10,
+        )
+        == ()
+    )
+    stale = repository.list_stale_interactions(
+        now=now + timedelta(minutes=6),
+        unclaimed_before=now,
+        limit=10,
+    )
+    assert [row.interaction_id for row in stale] == [interaction_id]
+
+
+def test_watchdog_includes_cancel_requested_target(db, repository) -> None:
+    now = datetime(2027, 1, 2, 12, 0, tzinfo=timezone.utc)
+    todo_id = _todo_id(db, "todo_6")
+    interaction_id = build_product_interaction_id()
+    repository.create_interaction_single_flight(
+        todo_id=todo_id,
         interaction_id=interaction_id,
-        failure_code="interaction_delivery_unknown",
-        next_retry_at=now + timedelta(seconds=30),
+        client_request_id="client-request-6",
+        kind=TodoProductInteractionKind.HUMAN_MESSAGE,
+        actor_id="human_1",
+        actor_name=None,
+        message="请继续处理",
+        product_collet_id=22,
     )
-    assert retry.delivery_state is (
-        TodoProductInteractionDeliveryState.DELIVERY_UNKNOWN
+    repository.claim_interaction_execution(
+        interaction_id=interaction_id,
+        now=now,
+        delivery_deadline_at=now + timedelta(minutes=6),
     )
-    assert retry.failure_code == "interaction_delivery_unknown"
-    assert repository.list_due_interactions(
-        now=now, limit=10
-    ) == ()
-    due = repository.list_due_interactions(
-        now=now + timedelta(seconds=30), limit=10
+    stop_id = build_stop_request_id(interaction_id)
+    repository.request_cancel_and_create_stop(
+        todo_id=todo_id,
+        interaction_id=interaction_id,
+        stop_interaction_id=stop_id,
+        actor_id="human_1",
+        actor_name=None,
+        message="请停止当前待办执行。",
+        product_collet_id=22,
     )
-    assert [row.interaction_id for row in due] == [interaction_id]
+    repository.claim_interaction_execution(
+        interaction_id=stop_id,
+        now=now,
+        delivery_deadline_at=now + timedelta(minutes=12),
+    )
+
+    stale = repository.list_stale_interactions(
+        now=now + timedelta(minutes=6),
+        unclaimed_before=now,
+        limit=10,
+    )
+
+    assert [row.interaction_id for row in stale] == [interaction_id]
+    assert stale[0].delivery_state is (
+        TodoProductInteractionDeliveryState.CANCEL_REQUESTED
+    )

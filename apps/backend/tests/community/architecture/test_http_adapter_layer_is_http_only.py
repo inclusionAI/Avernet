@@ -88,6 +88,10 @@ _NON_ENDPOINT_FILES: frozenset[str] = frozenset({
     # The service-Bot evaluation rows of that table, split from authorization_rules
     # at the 1000-line module cap. Policy rows only, no HTTP stack.
     "authorization_rules_service_eval.py",
+    # The config-manifest group's rows, split from authorization_rules at the
+    # 1000-line module cap when export joined them. Policy rows only, no HTTP
+    # stack; concrete-service imports remain checked.
+    "authorization_rules_config_manifest.py",
 
     "__init__.py",
 })
@@ -168,6 +172,14 @@ _NON_ENDPOINT_NAME_PATTERNS: tuple[str, ...] = (
     "trajectory_html",
                      # trajectory route dispatch target for display=html; pure DTO to HTML
                      # render with no FastAPI import, tested without a client.
+    "run_projections",
+                     # the agentswarm group's run read-surface helpers (summary/
+                     # detail DTO assembly + the HTML report), split out when
+                     # router.py reached the module line cap. Plain functions
+                     # over durable rows — no FastAPI, which is what lets the
+                     # projection tests run without a client. Named in full
+                     # rather than as a short pattern so this entry cannot exempt
+                     # anything else.
     "relay_callback_guard",
                      # inbound relay-callback guard + failure trajectory logging; imports the
                      # adapter translator, so it cannot move to core and stays here.

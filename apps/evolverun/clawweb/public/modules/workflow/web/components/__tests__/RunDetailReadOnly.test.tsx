@@ -7,6 +7,7 @@ import NodeExecutionList from '../NodeExecutionList'
 import ApprovalPanel from '../ApprovalPanel'
 
 const mutate = vi.fn()
+vi.mock('../../hooks/useSingleRunRecovery', () => ({ useSingleRunRecovery: () => ({ send: mutate, locked: false }) }))
 vi.mock('@avernet/clawweb-shared/web/api/hooks', () => ({
   useDeleteFlowRun: () => ({ mutate }), useRerunFlowRun: () => ({ mutate }), useAbortFlowRun: () => ({ mutate }),
   useFlowApprovals: () => ({ data: { items: [{ id: 'approval-1', status: 'pending', approvalType: 'HUMAN_CONFIRM', approverNames: [], approverIds: [], approvedBy: [], rejectedBy: [], nodeId: 'n', createdAt: null }] } }),

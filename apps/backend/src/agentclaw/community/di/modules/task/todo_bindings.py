@@ -106,6 +106,9 @@ from agentclaw.community.core.task.todos.collaboration.protocol import (
 from agentclaw.community.core.task.todos.execution_protocol import (
     TodoExecutionServiceProtocol,
 )
+from agentclaw.community.core.task.todos.gate_failure_scheduler import (
+    TodoGateFailureScheduler,
+)
 from agentclaw.community.core.task.todos.notification_publisher_protocol import (
     TodoNotificationPublisherProtocol,
 )
@@ -209,10 +212,14 @@ from agentclaw.community.core.task.todos.services.todo_template_service import (
     TodoTemplateService,
 )
 from agentclaw.community.di.modules.config_module import _as_bool, _as_int, _block
+from agentclaw.community.di.modules.task.gate_failure_config import (
+    parse_todo_gate_failure_config,
+)
 from agentclaw.community.di.todo_config import (
     TodoAutoImportSchedulerConfig,
     TodoDimaSourceConfig,
     TodoProductInteractionRetryConfig,
+    TodoGateFailureSchedulerConfig,
     TodoProgressProjectionConfig,
     TodoSchedulerConfig,
     TodoStateSyncConfig,
@@ -229,6 +236,7 @@ _TODO_KEYS = frozenset(
         "progress_projection",
         "state_sync",
         "product_interaction_retry",
+        "gate_failure_retry",
         "dima_source",
     }
 )
@@ -242,6 +250,9 @@ _PROGRESS_PROJECTION_KEYS = frozenset(
 _STATE_SYNC_KEYS = frozenset(field.name for field in fields(TodoStateSyncConfig))
 _PRODUCT_INTERACTION_RETRY_KEYS = frozenset(
     field.name for field in fields(TodoProductInteractionRetryConfig)
+)
+_GATE_FAILURE_RETRY_KEYS = frozenset(
+    field.name for field in fields(TodoGateFailureSchedulerConfig)
 )
 
 
@@ -538,7 +549,9 @@ class TaskTodoBindings(Module):
             )
             return UnavailableTodoAutoImportBotDispatch(str(exc))
         if bot is None:
-            return UnavailableTodoAutoImportBotDispatch("OpenApiBotPort resolved to None")
+            return UnavailableTodoAutoImportBotDispatch(
+                "OpenApiBotPort resolved to None"
+            )
         return TodoAutoImportBotDispatchService(
             bot,
             bot_repository,
@@ -612,7 +625,9 @@ class TaskTodoBindings(Module):
             ),
         )
         if config.message_limit > 200:
-            raise ValueError("todo.progress_projection.message_limit must be at most 200")
+            raise ValueError(
+                "todo.progress_projection.message_limit must be at most 200"
+            )
         if config.lock_ttl <= config.interval_jitter:
             raise ValueError(
                 "todo.progress_projection.lock_ttl must be greater than interval_jitter"
@@ -798,6 +813,21 @@ class TaskTodoBindings(Module):
         config: TodoProductInteractionRetryConfig,
     ) -> TodoProductInteractionScheduler:
         return TodoProductInteractionScheduler(interactions, cache, config)
+
+    @singleton
+    @provider
+    def todo_gate_failure_config(self) -> TodoGateFailureSchedulerConfig:
+        return parse_todo_gate_failure_config(_block("todo"))
+
+    @singleton
+    @provider
+    def todo_gate_failure_scheduler(
+        self,
+        interactions: TodoProductInteractionServiceProtocol,
+        cache: CachePlugin,
+        config: TodoGateFailureSchedulerConfig,
+    ) -> TodoGateFailureScheduler:
+        return TodoGateFailureScheduler(interactions, cache, config)
 
     @singleton
     @provider

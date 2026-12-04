@@ -281,7 +281,9 @@ export function createRunReadRouter(
         res.status(404).json({ error: "Not Found", message: `Flow ${req.params.flowId} not found` });
         return;
       }
-      const nodes = await nodeExecRepo.findLatestByFlowId(run.flow_id);
+      const nodes = run.status === "failed" || (typeof run.retry_epoch === "number" && run.retry_epoch > 0)
+        ? await nodeExecRepo.findLatestByFlowId(run.flow_id, "recovery-display")
+        : await nodeExecRepo.findLatestByFlowId(run.flow_id);
       const availableInterventions = res.locals.runRead?.managed || res.locals.runRead?.sensitiveChild ? [] : computeAvailableInterventions(run);
       // Never expose credentials_json; add safe derived fields
       const safeRun = projectRun(toSafeRunFields(fixDurationMs(run) as Record<string, unknown>), inspection);

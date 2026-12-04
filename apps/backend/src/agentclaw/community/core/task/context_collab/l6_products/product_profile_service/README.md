@@ -1,7 +1,10 @@
 # Product configuration and durable rollouts
 
 Owner: Backend `context_collab` L6. The [Service API](contracts.py) has seven async
-methods, implemented by [ProductProfileService](service.py). Canonical
+methods, implemented by [ProductProfileService](service.py). A separate
+`ProductProfileConfigAdminProtocol` / [ProductProfileConfigAdmin](config_admin.py)
+exposes login-only cross-scope config replacement; it is not an eighth ordinary
+runtime operation. Canonical
 [ProductProfile](../product_profile.py) contains only `id/name/composition/stages`.
 `composition` records exact L5 Method contracts/policies; public creation takes
 only `name` and strict [YAML](stages_yaml.py) `stages`, installing the product-owned
@@ -9,11 +12,14 @@ interactive MultiRollout NEST Swarm composition. YAML is the sole, static workfl
 DAG input; no planning Agent chooses or changes that graph. Required Methods are
 selected, optional Methods are validated and retained but never implicitly activated.
 
-The [Collet runtime harness](../../harness/README.md) is an automatically scheduled
-sidecar using this same `interactive` API under an explicit system identity.
+The [G2 Collet runtime harness](../../g2_keep_reliable_live/harness/README.md)
+is an automatically scheduled sidecar using this same `interactive` API under an explicit system identity.
 Human input is audited before planning through `ProductInteractionActivity`,
 so slow/failed calls count as activity; automated feedback does not. The harness
-guide owns its three strict timeout thresholds and durable delivery semantics.
+guide owns its idle thresholds, 30-minute missing-work recovery rule and durable
+delivery semantics. L6 supplies its [SQL adapter](../persistence/collet_harness.py)
+for product facts and atomic claims/results, not a second supervision loop;
+Product/L5 services retain all execution transition authority.
 
 ## Context Boundary
 
@@ -22,15 +28,19 @@ purpose: Authorized product configuration, restricted Profile lifecycle edits, a
 provides:
   - ProductProfileServiceProtocol
   - ProductProfileService
+  - ProductProfileConfigAdminProtocol
+  - ProductProfileConfigAdmin
   - ProductProfileRecord
   - InteractiveResult
   - ReviewApprovalResult
   - StageRolloutDetails
   - ProductProfileRepository
+  - ProductProfileConfigRepository
   - ProductInteractionActivity
   - default_composition
 consumes:
   - ProductRuntimeAuthorization
+  - ProductProfileConfigRepository
   - ProductInteractionActivity
   - RolloutExecutionPort
   - RolloutInteractionPort
@@ -119,6 +129,32 @@ change is breaking: remove old `context`/`request_id` and interactive
 and `interactive_context` (unknown body fields are rejected). No SQL migration
 is required for that signature change; existing receipts and independent Bot progress replay semantics are
 unchanged.
+
+
+## Exceptional config administration
+
+`ProductProfileConfigAdminProtocol.replace_config(profile_id, config)` is a
+separate maintenance capability, bound to a narrow config-only SQL repository.
+It requires a trusted authenticated human actor, including for library/repository
+callers, but deliberately checks neither super-admin membership nor target Profile
+ownership/access. Every logged-in human may replace any reachable Profile across
+tenants and environments, including ONLINE Profiles. The retained `Admin` API
+name is for import/DI compatibility, not an administrator permission requirement.
+It validates the entire versioned YAML config and stores the supplied text
+verbatim. The repository selects by primary key without tenant/environment or
+lifecycle restrictions; this exception is not available on the seven ordinary
+runtime methods or the existing Profile edit.
+Only `config` changes, not audit, lifecycle, scope or timestamp columns. The
+repository intentionally does not parse the previous config so a broken Profile
+can be repaired. Missing IDs fail, commit failures roll back, and successful
+operations emit payload-free application audit logs.
+
+The [internal HTTP contract](../../../../../adapters/http/task/context_collab/README.md#authenticated-config-only-replacement)
+owns request/response examples, auth, limits, database reachability and rollback.
+This operation does not grant access to a separate prod database, create runtime
+work or migrate existing task state. In the five-table path, later queries use
+the current Profile; structural Stage changes can make existing Collets invalid.
+Ordinary lifecycle updates retain their existing isolation and frozen-ONLINE rules.
 
 ## Candidate prerequisite-skill instructions
 
@@ -352,6 +388,11 @@ Stage intent; any Stage shutdown requires overall shutdown (the DAG cannot skip
 a node). No backend/skill path can change frozen candidates, topology or acceptance.
 Structured decisions survive in receipts and successor context. On the five-table
 path, versioned successor context retains overall action and original Collet text.
+`previous_context` retains a bounded copy of the immediate predecessor decision:
+its nested `previous_context` is replaced by the original task text. Full history
+remains in predecessor rollout rows and receipts, not recursively escaped JSON.
+Existing versioned envelopes remain readable and are compacted when used to build
+a new successor; no historical row is rewritten.
 `OPTIMIZE` inherits corresponding old worker sessions (unless a Stage explicitly
 chooses `RE_DO`); `RE_DO` starts fresh. Continued messages contain current feedback
 and only the current Stage's adjustment. Fresh redo messages contain original
@@ -744,10 +785,18 @@ together; do not rewrite immutable configurations to restore an old request body
   authorizes a retry. Successful Swarm acceptance completes a legacy snapshot-backed
   controller without calling a planning/adaptation Agent; the current five-table
   feedback path above can evaluate a later human request after success.
-- Default limits: four total rollouts, 3,600 seconds overall, 400 stage dispatches,
-  eight strategy calls and two no-progress decisions; each human-feedback wait
-  is bounded to 600 seconds and the overall absolute deadline. Every successor
-  reruns the workflow with fresh candidate/session/workspace identities.
+- New-Profile defaults target 1,000 human interventions and at most 500 total
+  rollouts: 2,592,000 seconds (30 days) overall, 50,000 stage dispatches,
+  2,000 strategy operations and 2,000 no-progress counts. Each human-feedback wait
+  is bounded to 2,592,000 seconds (30 days) and the overall absolute deadline;
+  a wait entered later cannot extend the original 30-day task deadline.
+  Strategy/no-progress headroom covers repeated failure evidence and recomputation;
+  it is not a separate message-count limit. See the [L5 finite budget bounds](../../l5_methods/MULTI-ROLLOUT.md#finite-budget-bounds).
+  Existing Profiles, including same-name create replays, keep their stored values;
+  these defaults do not migrate an existing task or add missing five-table budget
+  control. Every successor reruns the workflow; current session continuation follows
+  the five-table replanning contract above, not the initial snapshot controller's
+  fresh-session rule.
 
 These defaults require installed exact capabilities: `openapi-bot/v1`,
 `trusted-evidence/v1`, `stage-improvement-agent@1`, `per-candidate-workspace@1`

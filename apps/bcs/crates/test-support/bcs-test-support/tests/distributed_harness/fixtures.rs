@@ -51,6 +51,7 @@ pub fn proof() -> CommitReceipt {
 
 pub fn source() -> EffectSource {
     EffectSource {
+        control_revision: None,
         commit: proof(),
         effect_id: EffectId {
             sid: owner().sid,
@@ -220,7 +221,6 @@ pub fn spec() -> SessionSpec {
         }],
         limits: SessionLimits {
             max_queued_tasks: 10,
-            max_task_steps: 100,
             task_timeout_millis: 60_000,
             max_inline_bytes: 4096,
         },

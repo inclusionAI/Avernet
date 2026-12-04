@@ -17,6 +17,7 @@ export function retryCheckpointFixture() {
     total_duration_ms INTEGER, total_token_usage INTEGER, succeeded_count INTEGER, failed_count INTEGER, gmt_modified INTEGER);
     CREATE TABLE node_executions (flow_id TEXT, status TEXT);
     INSERT INTO node_executions VALUES ('flow', 'failed');
+    CREATE TABLE flow_events (flow_id TEXT, event_type TEXT, event_id TEXT);
     CREATE TABLE retry_audit (epoch INTEGER, status TEXT, state_json TEXT, params_json TEXT);
     CREATE TRIGGER retry_audit AFTER UPDATE ON flow_runs BEGIN
       INSERT INTO retry_audit VALUES (NEW.retry_epoch, NEW.status, NEW.state_json, NEW.params_json); END;`);

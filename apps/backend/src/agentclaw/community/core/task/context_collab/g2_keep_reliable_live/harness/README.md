@@ -1,0 +1,240 @@
+# G2 Collet runtime harness
+
+Owner: `context_collab/g2_keep_reliable_live/harness`.
+
+Sidecar supervision of the durable five-table Product runtime, not the legacy
+TaskGraph harness or the Bot diagnostics harness. It proposes recovery through
+the existing Product interaction authority; it never forces lifecycle states,
+changes artifacts, reassigns workers or fabricates execution evidence.
+
+## Context Boundary
+
+```yaml
+purpose: Detect idle or missing-work CREATE/RUNNING Collet executions and dispatch bounded, durable interventions.
+provides:
+  - ColletHarness
+  - ColletHarnessScheduler
+  - ColletHarnessRepository
+  - HarnessAction
+  - HarnessActionKind
+  - creation_window
+  - due_action
+  - intervention_id
+consumes:
+  - ProductProfileServiceProtocol
+  - OpenApiBotDeliveryPort
+  - ColletHarnessRepository
+internal_dependencies:
+  - agentclaw.community.core.task.context_collab.errors
+  - agentclaw.community.core.task.context_collab.g1_secure_govern
+  - agentclaw.community.core.task.context_collab.l1_interoperate_deliver
+  - agentclaw.community.core.task.context_collab.l2_agent_network
+  - agentclaw.community.core.task.context_collab.l4_context_primitives
+  - agentclaw.community.core.task.context_collab.l5_methods
+  - agentclaw.community.core.task.context_collab.l6_products.product_profile_service.contracts
+  - agentclaw.community.core.task.context_collab.runtime_logging
+  - agentclaw.community.kernel.lifecycle
+  - agentclaw.community.log
+  - agentclaw.community.utils
+```
+
+### Change impact
+
+The Product runtime DI installs this lifecycle participant and its scoped SQL
+adapter. Changes affect automatic intervention timing, direct Stage conversation
+messages and Event audit consumers. Product APIs, CAS revisions, G1 checks,
+execution routes, acceptance/manual-review gates and the static DAG retain their
+existing authority. No new HTTP endpoint, table or schema migration is required.
+
+## G2 supervision and L6 adaptation
+
+There is one supervisor, not separate G2 and L6 harnesses. G2 owns the scheduler,
+history-query retry policy, action precedence, delivery uncertainty and the pure
+[policy](policy.py) for creation windows, timing and deterministic intervention
+identity. These are local Product-runtime recovery rules, not new ACCS wire
+operations or mandatory protocol-wide thresholds.
+
+The L6 [SQL adapter](../../l6_products/persistence/collet_harness.py) implements
+`ColletHarnessRepository`: it selects the current authoritative rollout/Stage,
+interprets persisted dispatch and human-activity audits, reads the exact route,
+and atomically reserves claims and appends outcomes in the existing Event ledger.
+It reuses the same G2 policy during candidate reads, locked claim revalidation
+and the final pre-send check. Keeping that revalidation in the storage transaction
+prevents stale history reads from authorizing an action for a changed execution;
+it does not give L6 a second supervision loop or an independent threshold policy.
+
+The G2 supervisor consumes `ProductProfileServiceProtocol`, never its concrete
+implementation or SQL repository. The existing Product/L5 runtime alone decides
+whether to accept `RE_DO`, create a successor and dispatch its Stage. The
+[DI fragment](../../../../../di/modules/task/collet_harness.py) assembles the G2
+supervisor, L6 adapter, Product service and delivery port.
+
+The ownership move preserves the `product-harness-v1:` identity bytes, claim and
+result event schema, system identity, thresholds and no-resend semantics. Existing
+claims therefore continue to fence the same action; no database migration is
+needed. Internal Python consumers use the canonical G2 import path.
+
+## Detection and actions
+
+Each minute, the scheduler processes a page of up to 50 active Product Collets
+**created within the last 12 hours**. Eligibility uses the original
+`product_runtime.collet.created` audit in the current tenant/environment, with
+an inclusive window `[now - 12 hours, now]`. Older tasks, future creation times
+and missing creation evidence are excluded. A successor rollout, a new Stage or
+human interaction does not renew the Collet's creation window. This prerequisite
+applies to all four actions below, during SQL scanning, claim reservation and
+immediately before sending; an action that ages out is skipped.
+Per-tenant/environment keyset pagination prevents already-handled Collets
+from starving later ones. The scan filters the creation window before pagination.
+`Collet.current_rollout_id` selects the authoritative latest execution, not an
+arbitrary historical rollout. Both Collet and rollout must agree on CREATE or
+RUNNING. The runtime preallocates future CREATE Stages: for RUNNING, the harness
+selects the latest actually RUNNING Stage, not the greatest preallocated Stage ID.
+For an all-CREATE rollout, the last Stage represents the same unstarted graph.
+Stopped, terminal, REVIEWING and RUN_FINISHED/manual-review waits are excluded;
+a RUNNING aggregate with no RUNNING Stage is not a working-session target.
+
+For the existing 15-minute/two-hour/six-hour rules, idle time starts at the
+**later** of the current state-entry audit and the latest human interaction
+anywhere in the Collet. Thus a newly dispatched Stage or new
+rollout gets its own full grace period, even if the user's last input was old.
+CREATE uses the creation/successor audit; RUNNING uses that Stage's committed
+dispatch audit. Routine SQL `gmt_modified`, progress observations, Bot reports,
+planner replies and automated harness messages do not reset this clock.
+Event GMT is explicitly Beijing wall time and converted to an aware UTC instant;
+SQL TIMESTAMP defaults/session timezones are not used to infer elapsed time.
+Missing state-entry evidence fails closed rather than guessing a historical age.
+
+| Current rollout / Stage | Strict threshold | Action |
+| --- | --- | --- |
+| CREATE / CREATE | >15 minutes | `ProductProfileService.interactive(..., "任务一直没有开始运行，请重试")` |
+| RUNNING / RUNNING | >30 minutes since Stage dispatch, and history empty/unavailable | Request `RE_DO` through `ProductProfileService.interactive` (see below) |
+| RUNNING / RUNNING | >2 hours idle, at most 6 hours | Send a progress question to the Stage's existing working session |
+| RUNNING / RUNNING | >6 hours idle | `ProductProfileService.interactive(..., "任务为什么运行这么久还不结束")` |
+
+A qualifying missing-work intervention takes precedence over an ordinary idle
+intervention in the same tick. With nonempty history, the ordinary rules are
+unchanged. Among those rules, the six-hour intervention takes precedence on a
+first late scan; it does not also send the overdue two-hour question. A previously sent question does not postpone
+the six-hour escalation. The question uses the **persisted dispatch route's**
+Bot, owner, lifecycle and session, never a newly resolved/random candidate. It is
+a new message, not a Stage redispatch: it does not replace the Stage's original
+run/session route or mark execution finished. The provider must support messages
+to an existing working session; no live provider compatibility is asserted here.
+The intervention result is the existing planner's governed decision, not a
+promise that the harness itself has repaired or restarted the task.
+
+## Missing-work recovery without a startup receipt
+
+For the latest actually RUNNING Stage, the harness reads the existing session
+history once its committed dispatch audit is **strictly more than 30 minutes**
+old. This is Stage runtime age, not time since human input: later human input
+does not restart the 30-minute grace period. No startup receipt, engine change,
+BaaS change or additional database table is required.
+
+The query uses `OpenApiBotDeliveryPort.get_session_messages` with `limit=1` and
+the committed dispatch route's session, actual Bot/owner and lifecycle. Any
+returned message counts; the harness does not filter by role or infer work from
+message text. Nonempty history consumes no intervention claim and remains
+eligible for inspection on later ticks. A successful empty response immediately
+qualifies for recovery. A failed query is retried at most **three times after the
+initial attempt** (four attempts total), with a one-second wait between failures.
+A later successful response wins, whether empty or nonempty. If all attempts
+fail, the Stage also qualifies. Cancellation propagates without retry or recovery.
+Missing delivery configuration or an untrustworthy persisted route fails closed
+rather than pretending a history request was made.
+
+After empty history or exhausted query retries, a short SQL transaction reserves
+an intervention only if the exact execution, human-activity epoch and eligibility
+still match the pre-query candidate. The runner revalidates again before sending.
+No SQL lock is held over history queries, retry backoff or planner I/O. The
+intervention uses this exact template with the persisted Stage name:
+
+```text
+经检测，当前任务的stage：{stage_name}长时间处于RUNNING状态，但是检测不到实际工作消息，判定为任务异常，总体需要重试，请RE_DO
+```
+
+The action kind is `missing_work_intervention`. It calls the existing Product
+`interactive` API with its durably reserved action ID; it does not send a progress
+question to the worker, directly redispatch, force a failure state or bypass
+planner/budget/CAS/cancellation authority. The actual planner decision may still
+be `DO_NOTHING` or fail. A given execution/human epoch gets at most one reserved
+missing-work intervention, including when the planner call times out or a process
+crashes. Later ordinary idle actions remain independent.
+
+This is an operator-selected **recovery heuristic, not proof that the engine did
+not start**. A history outage, an empty response masking an upstream failure, or
+work that has not appeared in history can cause an unnecessary retry request.
+The message intentionally requests `RE_DO` even after read failures; it is not a
+new engine execution fact or a guarantee that the original run has stopped.
+
+Diagnostics include `harness.history_checked` (message presence and attempt
+count) and `harness.history_query_failed` (attempt, maximum attempts and exception
+type), in addition to the existing claim/result audit and send/failure logs.
+Neither message bodies nor provider exception text are logged or persisted.
+
+## Human activity and trusted identity
+
+The shared Product service records human `interactive` input after validation,
+authorization, receipt replay and current-rollout checks, **before** calling the
+planner. `ProductInteractionActivity` records a deterministic
+`product_runtime.interaction.received` audit, without message plaintext or a CAS
+revision change. Slow/failed planning therefore does not erase incoming activity;
+a retry with the same UUID/input keeps its first timestamp and changed input is
+a conflict. Older accepted human `interactive` receipts remain readable as a
+fallback. When both the received event and receipt exist, only the received
+event counts; a delayed receipt is not another human message. Legacy runtimes
+without this optional activity adapter keep their existing interaction behavior.
+
+The harness binds `system:context-collab-harness`, source `product_harness`, only
+at its trusted library entrypoint. It never impersonates the Collet owner and
+never writes human-input activity. Normal Product authorization, receipt replay,
+explicit-stop consent and current-rollout/CAS checks still apply.
+
+All SQL reads, claims and outcomes retain the current trusted tenant/environment.
+The automatic lifecycle loop inherits the bootstrap's tenant (normally the
+default tenant) and deployment environment; it does not bypass tenant guards to
+enumerate other tenants. Hosts scheduling another tenant must call `run_once`
+inside that tenant's trusted scope. A request cannot supply scope or actor data.
+
+## Deduplication, races and delivery uncertainty
+
+A short transaction locks the Collet, re-evaluates eligibility and appends one
+`product_runtime.harness.claimed` Event. Its deterministic identity covers scope,
+Collet, rollout, Stage, state entry, last human-input epoch and action kind.
+Multiple replicas and process restarts therefore reserve at most one action per
+epoch/threshold. A new human message or execution opens a new epoch; a polling
+tick does not. Claims do not mutate business status or hold SQL locks during IO.
+The runner revalidates eligibility immediately before IO. Subsequent Product
+state changes are protected by the existing interactive current-rollout/CAS
+checks. There is no distributed transaction with the provider: a transition or
+human message arriving after that last check can race with an already-started
+remote send. The harness does not cancel or resend it based on guesses.
+
+`product_runtime.harness.result` records `sent`, `skipped` or `unknown`. A failed,
+timed-out or cancelled/crashed claimed send is **not automatically retried**:
+the provider may already have accepted it. A claim with no result also means
+unknown delivery, not permission to resend. Operators must inspect the provider
+and audit before an explicit new intervention; no automatic claim deletion or
+lease expiry authorizes another message. An independent six-hour escalation is
+still eligible after a failed two-hour question. Logged failures contain only
+exception types, not private provider payloads. Per-Collet failures are counted
+and isolated; scan failures are logged and the lifecycle continues next tick.
+
+## Verification
+
+Pure timing/identity tests:
+`tests/community/core/task/context_collab/test_harness_policy.py`.
+The dependency gate is
+`tests/community/architecture/test_context_collab_harness_boundaries.py`.
+Offline consumer/SQL/DI tests:
+`tests/community/repository/task/context_collab/product_relational/test_collet_harness.py`.
+The missing-work rule's SQL/consumer tests are in
+`tests/community/repository/task/context_collab/product_relational/test_harness_work_messages.py`.
+Together they exercise the 12-hour creation window (including expiry before
+delivery), thresholds, input receipt timing, persisted identity routing,
+concurrent claims, restart behavior, scope isolation, history-query retry bounds,
+state changes during queries, exact Stage feedback and lifecycle discovery.
+Activity-port failure and concurrent receipt replay are covered separately in
+`tests/community/core/task/context_collab/product_profile_service/test_interaction_activity.py`.
+The harness module is registered in the module-boundary architecture gate.

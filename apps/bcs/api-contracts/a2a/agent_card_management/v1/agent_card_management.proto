@@ -474,6 +474,13 @@ message FindAgentCardsRequest {
 // ---------------------------------------------------------------------------
 // Responses (identical envelope shape for all four methods)
 // ---------------------------------------------------------------------------
+//
+// The REST V1 face additionally wraps every success and business rejection in
+// an envelope whose optional top-level camelCase traceId carries the server
+// ingress trace (the SOFA trace id under SOFA tracing, else a sampled OTLP
+// HTTP server span). Callers treat it as an opaque troubleshooting handle: it
+// is projected into trace_id and stays empty whenever the server omitted it
+// (untraced request or older deployment), independent of success/items/error.
 
 message AgentCardView {
   // Provider slug pinned server-side from the admin token at call time;
@@ -523,6 +530,7 @@ message RegisterAgentResponse {
   bool success = 2;
   AgentCardView view = 3;    // set iff success
   ManagementError error = 4; // set iff !success
+  string trace_id = 5;       // REST envelope `traceId`; empty when omitted
 }
 
 message GetAgentCardResponse {
@@ -530,6 +538,7 @@ message GetAgentCardResponse {
   bool success = 2;
   AgentCardView view = 3;
   ManagementError error = 4;
+  string trace_id = 5;       // REST envelope `traceId`; empty when omitted
 }
 
 message UpdateAgentCardResponse {
@@ -537,6 +546,7 @@ message UpdateAgentCardResponse {
   bool success = 2;
   AgentCardView view = 3;
   ManagementError error = 4;
+  string trace_id = 5;       // REST envelope `traceId`; empty when omitted
 }
 
 message RefreshAgentCardResponse {
@@ -544,6 +554,7 @@ message RefreshAgentCardResponse {
   bool success = 2;
   AgentCardView view = 3;
   ManagementError error = 4;
+  string trace_id = 5;       // REST envelope `traceId`; empty when omitted
 }
 
 message UpdateAgentCardMetadataResponse {
@@ -551,6 +562,7 @@ message UpdateAgentCardMetadataResponse {
   bool success = 2;
   AgentCardView view = 3;
   ManagementError error = 4;
+  string trace_id = 5;       // REST envelope `traceId`; empty when omitted
 }
 
 message FindAgentCardsResponse {
@@ -558,6 +570,7 @@ message FindAgentCardsResponse {
   bool success = 2;
   repeated AgentCardView items = 3;
   ManagementError error = 4;
+  string trace_id = 5;       // REST envelope `traceId`; empty when omitted
 }
 
 // ---------------------------------------------------------------------------

@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from typing import Any, Final, Protocol, runtime_checkable
 
 from agentclaw.community.core.agentswarm.domain.models import (
-    AgentDefinition, AgentDefinitionId, AgentDefinitionPage, RunAgentRef,
+    AgentDefinition, AgentDefinitionId, AgentDefinitionPage, RunAgentBotRef, RunAgentRef,
     AgentKind, AgentSpec, AgentStatus, GuardKind, ProviderKind,
     RequestMetadata, Run,
     RunOptions, RunPage, RunStatus,
@@ -34,6 +34,15 @@ class SubmitRunRequest:
     ``None`` keeps the ordinary flow, where each Bot agent applies for its own
     passport and may park at the human authorization gate.
     """
+    bot_ref_provenance: tuple[RunAgentBotRef, ...] = ()
+    """Provenance for a roster the adapter resolved from existing Bots.
+
+    The adapter exports each referenced Bot into an ordinary spec and fills
+    ``agents`` with the result, so the service executes them like inline agents.
+    This field carries only what the catalog entries cannot: which Bot each one
+    came from. Empty for every other roster form.
+    """
+
     agent_refs: tuple[AgentDefinitionRef, ...] = ()
     """The roster as stored-definition references.
 
@@ -65,6 +74,12 @@ class ResolvedRoster:
 
     specs: tuple[AgentSpec, ...]
     refs: tuple[RunAgentRef, ...] = ()
+    bot_refs: tuple[RunAgentBotRef, ...] = ()
+    """Bot-reference provenance, for the roster form that exported Bots.
+
+    Exclusive with ``refs`` in practice: a submit uses one roster form, and each
+    form records only its own provenance.
+    """
 
 
 @dataclass(frozen=True)
@@ -348,6 +363,14 @@ class RunDetail:
     agents: tuple[AgentDetailItem, ...]
     rounds: tuple[RoundDetailItem, ...]
     guards: tuple[GuardEventDetailItem, ...]
+    bot_refs: dict[str, RunAgentBotRef] = field(default_factory=dict)
+    """Bot provenance, keyed by catalog name.
+
+    One entry per catalog that was exported from an existing Bot; empty for
+    every other roster form. Exclusive with ``agent_refs`` in practice: a
+    submit uses one roster form, so a run carries one or the other.
+    """
+
     agent_refs: dict[str, RunAgentRef] = field(default_factory=dict)
     """Definition provenance, keyed by catalog name.
 
@@ -395,10 +418,21 @@ class IdentitySourceInvalid(Exception):
     absent rather than wrong.
     """
 
-    def __init__(self, bot_id: str, reason: str, *, message: str = "") -> None:
+    def __init__(
+        self,
+        bot_id: str,
+        reason: str,
+        *,
+        message: str = "",
+        agent_name: str | None = None,
+    ) -> None:
         self.bot_id = bot_id
         self.reason = reason
         self.message = message
+        # Which roster entry named this source. A run may hold several
+        # sources, so an id alone does not tell the caller which agent to
+        # fix; None means the source was the run-level one.
+        self.agent_name = agent_name
         # The generic text names the id; a per-case caller (the HTTP adapter)
         # supplies the actionable wording from ``reason`` when none came with
         # the refusal.

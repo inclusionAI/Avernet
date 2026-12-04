@@ -151,7 +151,7 @@ async fn duplicate_physical_records_advance_coverage_without_business_inputs() {
 }
 
 #[tokio::test]
-async fn retry_after_append_claims_once_and_delivers_one_position() {
+async fn retry_without_the_original_id_delivers_once_at_the_later_position() {
     let store = Arc::new(Recorder::default());
     let p = provider(store.clone());
     let r = request("racing-retry");
@@ -168,15 +168,17 @@ async fn retry_after_append_claims_once_and_delivers_one_position() {
     let before = store.model.read_document(&key).await.unwrap().unwrap().value;
     assert_eq!(before["append_attempts"], 1);
     assert!(before["position"].is_null());
+    assert!(before.get("append_candidate").is_none());
+    let later = request("later");
+    assert!(matches!(p.admit(later.clone()).await.unwrap(), AdmitOutcome::Accepted(_)));
     store.clear();
-    let AdmitOutcome::Duplicate(receipt) = p.admit(r.clone()).await.unwrap() else {
+    let retry = provider(store.clone());
+    let AdmitOutcome::Duplicate(receipt) = retry.admit(r.clone()).await.unwrap() else {
         panic!("retry did not finish the original admission");
     };
     let calls = store.calls();
     let append_call = format!("stream.append {inbox}");
-    let append = calls.iter().position(|call| call == &append_call).unwrap();
-    let claim = format!("document.replace {key}");
-    assert_eq!(calls[..append].iter().filter(|c| **c == claim).count(), 1);
+    assert!(calls.contains(&append_call));
     let selected = store.model.read_document(&key).await.unwrap().unwrap().value;
     assert_eq!(selected["append_attempts"], 2);
     assert!(selected["position"].is_object());
@@ -184,6 +186,11 @@ async fn retry_after_append_claims_once_and_delivers_one_position() {
     assert_eq!(first.await.unwrap().unwrap(), AdmitOutcome::Accepted(receipt));
     let final_doc = store.model.read_document(&key).await.unwrap().unwrap().value;
     assert_eq!(final_doc["position"], selected["position"]);
+    let rows = store.model.range(&inbox, Bound::Unbounded, Bound::Unbounded,
+        NonZeroU32::new(3).unwrap(), false).await.unwrap().entries;
+    let ids: Vec<_> = rows.iter().map(|row| row.fields["input_id"].as_slice()).collect();
+    assert_eq!(ids, [r.input.input_id.0.as_bytes(), later.input.input_id.0.as_bytes(), r.input.input_id.0.as_bytes()]);
+    assert!(rows.windows(2).all(|pair| pair[0].id < pair[1].id));
 
     let mut feed = p.open(ShardId(42)).await.unwrap();
     feed.watch(r.input.sid, None).await.unwrap();
@@ -191,8 +198,8 @@ async fn retry_after_append_claims_once_and_delivers_one_position() {
     assert!(batch.failures.is_empty());
     assert_eq!(batch.sessions.len(), 1);
     let entries = &batch.sessions[0].entries;
-    assert_eq!(entries.len(), 1);
-    assert_eq!(entries[0].input_id, r.input.input_id);
+    let delivered: Vec<_> = entries.iter().map(|input| &input.input_id).collect();
+    assert_eq!(delivered, [&later.input.input_id, &r.input.input_id]);
 }
 
 async fn persist_commit(store: &Recorder, consumed: Option<InboxPos>) -> CommitReceipt {

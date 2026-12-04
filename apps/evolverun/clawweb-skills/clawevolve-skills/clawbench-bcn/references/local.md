@@ -33,3 +33,26 @@ python3 apps/evolverun/clawweb-skills/clawevolve-skills/clawbench-bcn/scripts/be
 `result.json`、`report.md`、`evaluation-request.json`、`evidence/` 用于评测交接；完成后增加 `analysis-report.md`。OpenClaw 配置、服务配置及私有日志可能含凭据，不属于可上传证据。
 
 评分条件是正式终态、证据完整且已固定，不是某个本地进程必须停止。清理详情单独记录在 `cleanup` 中；Token 缺失与日志缺失分别披露。
+
+
+## 三模式同题运行
+
+默认命令继续运行主从。新增策略为 solo、manager-worker、peer-to-peer；Profile 默认取案例内 profiles，覆盖路径相对当前工作目录解析。
+
+仓库根目录示例：
+
+```bash
+BENCH=apps/evolverun/clawweb-skills/clawevolve-skills/clawbench-bcn/scripts/bench.py
+CASE=apps/evolverun/bench-case/bcn-bench-case/task_03_quote_selection
+python3 "$BENCH" run --mode local --strategy solo --bench-dir "$CASE" --profile-dir "$CASE/profiles-solo"
+python3 "$BENCH" run --mode local --strategy manager-worker --bench-dir "$CASE"
+python3 "$BENCH" run --mode local --strategy peer-to-peer --bench-dir "$CASE"
+```
+
+Solo 直接启动一次隔离 OpenClaw 本地运行，使用 Profile 中的业务指令、材料和显式 Skill 名单。默认 BCN 插件、渠道及协作 Skill 关闭，单成员配置不会注册 BCN Bot。主从与对等群复用已启动的基础服务。对等群默认注入最低限度的运行说明，成员使用 bcs_route 互询，driver 用 session complete 提交有效 JSON 交付。
+
+task_04_peer_connectivity 检查两成员路由往返；task_00_connectivity 继续用于原主从链路检查。task_03_quote_selection 的三模式都能读取相同报价，业务评分检查最终 JSON，而非讨论过程中的数字。
+
+按次保存 run.json 的策略、Profile 摘要、实际会话和成员证据。Solo 的标准输出在 `solo-agent-private.log`，标准错误在 `solo-stderr-private.log`，精确会话归档位于 evidence/<成员>。该私有日志可能含模型上下文，按本地私有运行材料管理。所有模式最终通过独立评测 Agent 阅读 evaluation-request.json，生成报告后执行 finalize；退出码 3 仍表示等待报告。
+
+Node 请求如遇到本机证书链错误，应配置本机信任的 CA。例如支持系统证书的 Node 可在该次命令前设置 NODE_OPTIONS=--use-system-ca，保留证书验证。模型配置继续从本机读取，不将凭据写入案例。

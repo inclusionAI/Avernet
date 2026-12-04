@@ -330,7 +330,7 @@ impl LocalPeers {
 }
 
 #[async_trait]
-impl bcs_service_api::port::dist_runtime::DistWorkerPeerPort for LocalPeers {
+impl bcs_service_api::port::dist_runtime::DistPeerPort for LocalPeers {
     async fn handoff(
         &self,
         target: &bcs_service_api::port::repo::distributed::ownership::MemberRecord,
@@ -349,15 +349,6 @@ impl bcs_service_api::port::dist_runtime::DistWorkerPeerPort for LocalPeers {
             Some(engine) => engine.accept_handoff(request).await,
             None => Err(bcs_service_api::types::dist_runtime::RuntimeError { code: "peer_offline".into() }),
         }
-    }
-    async fn source_done(
-        &self,
-        _: &bcs_service_api::port::repo::distributed::ownership::MemberRecord,
-        _: Instance,
-        _: bcs_service_api::port::repo::distributed::ownership::ShardClaim,
-        _: RequestId,
-    ) -> Result<bool, bcs_service_api::types::dist_runtime::RuntimeError> {
-        Ok(false)
     }
 }
 

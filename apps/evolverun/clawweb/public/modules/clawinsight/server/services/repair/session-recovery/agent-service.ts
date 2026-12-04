@@ -656,9 +656,21 @@ export class SessionRecoveryAgentService implements RecoveryAgentExecutor, Sessi
       const marker = `[会话自愈：${key}]`;
       const startedAt = this.now();
       const message = `${marker}\n${body.message}`;
+      const deliveryContext = { environment: this.deps.controlPlaneEnvironment, targetEnvironment: task.request.target.env,
+        taskId: task.taskId, executionId: task.execution?.executionId, botId: task.request.target.bot_id,
+        ownerId: task.request.target.entity_id, deliveryKey: key, phase: task.phase };
+      logRepairEvent("session-recovery", "session_recovery_message", "sending", deliveryContext);
       markDispatched();
       const receipt = await this.deps.runtime.sendMessage({ target: deliveryTarget, expectedEngine: { OC: "openclaw", CC: "claude_code", TE: "teclaw" }[task.request.target.engine] as "openclaw" | "claude_code" | "teclaw", sessionKey: deliverySessionKey,
-        deliveryKey: key, messageMarker: marker, message }).catch(() => ({ status: "unknown" as const }));
+        deliveryKey: key, messageMarker: marker, message }).catch(error => {
+        const causeCode = error && typeof error === "object" ? error.cause?.code : undefined;
+        const transportCode = typeof causeCode === "string" && /^[A-Z0-9_]{1,64}$/.test(causeCode) ? causeCode : undefined;
+        logRepairEvent("session-recovery", "session_recovery_message", "send_failed", { ...deliveryContext,
+          outcome: "failed", status: "unknown", dispatched: true, errorCode: repairLogError(error).errorCode, transportCode });
+        return { status: "unknown" as const };
+      });
+      logRepairEvent("session-recovery", "session_recovery_message", "send_result", { ...deliveryContext,
+        status: receipt.status, outcome: receipt.status, dispatched: true, elapsedMs: this.now() - startedAt });
       return { ...receipt, session_key: deliverySessionKey, delivery_key: key, message, initial_message: initial,
         started_at_ms: startedAt, finished_at_ms: this.now() };
     });
@@ -906,6 +918,12 @@ export class SessionRecoveryAgentService implements RecoveryAgentExecutor, Sessi
     if (write || status !== "succeeded") logRepairEvent("session-recovery", "session_recovery_tool", "tool_settled", {
       environment: this.deps.controlPlaneEnvironment, taskId: task.taskId, executionId: execution.executionId,
       toolCallId: call.callId, operation: name, phase: task.phase, outcome: status, ...failure });
+    if (name === "reconcile_write" && status === "succeeded") {
+      const reconciled = result as { sourceToolCallId: string; outcome: string };
+      logRepairEvent("session-recovery", "session_recovery_tool", "write_reconciled", {
+        environment: this.deps.controlPlaneEnvironment, taskId: task.taskId, executionId: task.execution?.executionId,
+        toolCallId: reconciled.sourceToolCallId, requestId: call.callId, operation: name, outcome: reconciled.outcome });
+    }
     const evidenceId = await this.recordToolEvidence(task.taskId, call.callId, name, body, status, result);
     return { toolCallId: call.callId, status, result, evidenceId };
   }

@@ -41,14 +41,22 @@ class TodoProductInteractionServiceProtocol(Protocol):
     ) -> TodoProductInteraction: ...
 
     @abstractmethod
-    async def handle_gate_failure(
+    async def submit_gate_failure(
         self,
         *,
         todo_id: str,
         actor_id: str,
         stage_rollout_id: int,
         feedback: str,
-    ) -> bool: ...
+    ) -> TodoProductInteractionDeliveryState: ...
+
+    @abstractmethod
+    async def process_gate_failures(
+        self,
+        *,
+        now: datetime,
+        batch_size: int,
+    ) -> dict[str, int | tuple[str, ...]]: ...
 
     @abstractmethod
     async def cancel_interaction(
@@ -61,12 +69,13 @@ class TodoProductInteractionServiceProtocol(Protocol):
     ) -> TodoProductInteraction: ...
 
     @abstractmethod
-    async def recover_due_interactions(
+    async def expire_stale_interactions(
         self,
         *,
         now: datetime,
         batch_size: int,
     ) -> dict[str, int | tuple[str, ...]]: ...
+
 
 __all__ = [
     "TodoProductInteractionDeliveryState",

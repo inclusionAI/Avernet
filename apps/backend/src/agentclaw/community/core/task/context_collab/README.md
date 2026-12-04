@@ -5,16 +5,22 @@
 The new [ProductProfileService](l6_products/product_profile_service/README.md)
 provides the seven-method product API, canonical integer-ID objects, YAML-owned
 stages and durable rollouts. That guide owns its authority, DDL, worker/report
-integration, real session routing and finite v1 compatibility boundary.
+integration, real session routing and finite v1 compatibility boundary. A separate
+[login-only config replacement operation](l6_products/product_profile_service/README.md#exceptional-config-administration)
+can address Profile primary keys across tenant/environment labels in the connected
+database without relaxing ordinary runtime isolation or changing metadata.
 The [MultiRollout@1.0 local extension](l5_methods/MULTI-ROLLOUT.md) adds
 explicit NEST Swarm composition, parallel best-of-N and feedback-driven iteration
 on this same durable authority, not the process-local MethodStore. Its isolation,
 trusted strategy/evidence, tenant admission and explicit worker/deadline capabilities
 are required; new Profile creation defaults to its human-feedback strategy over
 a static Swarm YAML workflow, while uninstalled public host capabilities fail closed.
-The [Collet runtime harness](harness/README.md) supervises idle CREATE/RUNNING
-executions with durable, deduplicated 15-minute / 2-hour / 6-hour interventions.
-It is installed by the Product runtime lifecycle, uses genuine human-input
+The [G2 Collet runtime harness](g2_keep_reliable_live/harness/README.md)
+supervises idle CREATE/RUNNING
+executions with durable, deduplicated interventions, including 30-minute
+missing-work recovery. [G2](g2_keep_reliable_live/README.md) owns supervision
+and policy; L6 supplies the product-fact/transaction adapter. It is installed
+by the Product runtime lifecycle, uses genuine human-input
 activity and never bypasses Product transition or manual-review authority.
 
 The remaining sections describe the retained **legacy v1** collaboration path;

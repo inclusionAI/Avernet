@@ -32,6 +32,13 @@ codes live only in a temporary directory/in memory and are not artifacts.
 
 ## Acceptance journeys
 
+- Session retirement (`session_retirement.py`): on both SQLite and memory, a Human
+  retires a Bot that leads a chat and is the initial assignee of a separate workflow.
+  Repeated V1 launches and the legacy endpoint return `404 bot_not_found`; listing
+  Sessions confirms no rows were added. A nonmember still gets 403. After a memory
+  restart on the same data directory, the retired Bot stays missing and the surviving
+  registration alone does not authorize retirement.
+
 - SQLite and memory: all four providers log in, project the current user,
   refresh across V1/legacy entries, invalidate old tokens, revoke refreshed
   descendants, and protect new logins from stale logout.

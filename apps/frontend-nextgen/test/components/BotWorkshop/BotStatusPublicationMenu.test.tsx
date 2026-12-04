@@ -1,6 +1,5 @@
 /** @jest-environment jsdom */
 import { BotManagementRuntimeItems } from '@/components/BotWorkshop/BotCard/BotManagementRuntimeItems';
-import BotStatusCell from '@/components/BotWorkshop/BotCard/BotStatusCell';
 import { BotStatusPublicationMenu } from '@/components/BotWorkshop/BotCard/BotStatusPublicationMenu';
 import type { ServicePublication } from '@/domain/botEditor';
 import { botEditorService } from '@/services/botWorkshop/botEditorService';
@@ -352,28 +351,9 @@ test('失败行即便未声明发布动作也保留状态菜单，退回草稿�
   setup(bot);
   fireEvent.click(screen.getByRole('button', { name: '服务 Bot 发布状态' }));
   expect(await screen.findByRole('button', { name: '退回草稿' })).toBeInTheDocument();
+  // 「查看发布详情」入口与发布详情 Drawer 已整体下线，状态菜单不再出现该入口。
+  expect(screen.queryByRole('button', { name: '查看发布详情' })).not.toBeInTheDocument();
 });
 
-/** 详情入口收口到状态菜单「查看发布详情」，徽章下方不再直出独立按钮（用户反馈去重）。 */
-test('失败行详情经状态菜单「查看发布详情」进入，无直出按钮', async () => {
-  const bot = failedBot();
-  load.mockResolvedValue([
-    { ...item, version: 3, status: 'deploying', internalStatus: 'failed', availableActions: [] },
-  ]);
-  const openDetail = jest.fn();
-  const rowClick = jest.fn();
-  render(
-    <div onClick={rowClick}>
-      <BotStatusCell
-        bot={bot}
-        onPublicationChanged={jest.fn().mockResolvedValue(undefined)}
-        onPublicationDetail={openDetail}
-      />
-    </div>,
-  );
-  expect(screen.queryByRole('button', { name: '查看失败详情' })).not.toBeInTheDocument();
-  fireEvent.click(screen.getByRole('button', { name: '服务 Bot 发布状态' }));
-  fireEvent.click(await screen.findByRole('button', { name: '查看发布详情' }));
-  expect(openDetail).toHaveBeenCalledWith(bot);
-  expect(rowClick).not.toHaveBeenCalled();
-});
+/**「查看发布详情」入口与发布详情 Drawer 已整体下线；失败行菜单保障见上条测试。 */
+

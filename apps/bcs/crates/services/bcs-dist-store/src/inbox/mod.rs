@@ -4,6 +4,7 @@
 //! See `README.md` for retained data, budgets and Worker integration obligations.
 
 mod admission;
+mod append;
 mod discovery;
 mod closure;
 pub use closure::StoreAdmissionControl;
@@ -24,9 +25,17 @@ pub use producer::{InboxProducerConfig, StoreInboxProducer};
 
 use bcs_dist_model::TimestampMillis;
 
-/// Wall clock for `active` scores; injected so tests are deterministic.
+/// Wall clock for `active` scores and Inbox ID proposals.
 pub trait Clock: Send + Sync {
     fn now(&self) -> TimestampMillis;
+
+    fn unix_micros(&self) -> u64 {
+        let micros = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_micros())
+            .unwrap_or_default();
+        u64::try_from(micros).unwrap_or(u64::MAX)
+    }
 }
 
 /// The system clock.

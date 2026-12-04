@@ -80,6 +80,16 @@ export function createMonitoringRouter(runtime: MonitoringRuntime = createMonito
     if (!runtime.browser || !runtime.principal) throw new MonitoringError("NOT_READY", "监控认证和目录尚未装配。");
     return runtime.principal(req);
   };
+  router.get('/monitoring/records', async (req, res) => {
+    const user = await principal(req);
+    if (!runtime.records) throw new MonitoringError('NOT_READY', '诊断自愈查询尚未就绪。');
+    res.json(await runtime.records.list(user, req.query));
+  });
+  router.get('/monitoring/records/:recordId', async (req, res) => {
+    const user = await principal(req);
+    if (!runtime.records) throw new MonitoringError('NOT_READY', '诊断自愈查询尚未就绪。');
+    res.json(await runtime.records.detail(user, String(req.params.recordId), req.query));
+  });
   router.get("/monitoring/bot-options", async (req, res) => {
     const user = await principal(req);
     res.json(await runtime.browser!.options(user, req.query));

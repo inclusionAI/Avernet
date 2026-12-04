@@ -10,6 +10,9 @@ const mutations = vi.hoisted(() => ({
   abort: { mutate: vi.fn(), isPending: false },
 }))
 
+vi.mock('../../hooks/useSingleRunRecovery', () => ({ useSingleRunRecovery: () => ({
+  send: mutations.rerun.mutate, locked: mutations.rerun.isPending, pendingMode: mutations.rerun.isPending ? 'rerun' : null,
+}) }))
 vi.mock('@avernet/clawweb-shared/web/api/hooks', () => ({
   useDeleteFlowRun: () => mutations.delete,
   useRerunFlowRun: () => mutations.rerun,
@@ -94,7 +97,7 @@ describe('RunSummaryHeader launch details integration', () => {
     const onApproval = vi.fn()
     renderHeader({ onAutoHeal, onApproval, pendingApprovalCount: 2 })
     await user.click(screen.getByRole('button', { name: '🔄 重跑' }))
-    expect(mutations.rerun.mutate).toHaveBeenCalledExactlyOnceWith('current-run')
+    expect(mutations.rerun.mutate).toHaveBeenCalledExactlyOnceWith({ mode: 'rerun' })
     await user.click(screen.getByRole('button', { name: '🩹 修复' }))
     expect(onAutoHeal).toHaveBeenCalledExactlyOnceWith(run)
     await user.click(screen.getByRole('button', { name: /审批/ }))

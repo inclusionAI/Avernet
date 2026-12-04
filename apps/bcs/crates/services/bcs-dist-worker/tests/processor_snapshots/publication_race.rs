@@ -79,8 +79,8 @@ struct GatedPublisher {
 }
 #[async_trait]
 impl TaskPublisherPort for GatedPublisher {
-    async fn publish_working_v2(&self, r: PublishCommittedWorkingV2) -> Result<IdempotentWrite, StoreError> {
-        self.inner.publish_working_v2(r).await
+    async fn publish_working(&self, r: PublishCommittedWorking) -> Result<IdempotentWrite, StoreError> {
+        self.inner.publish_working(r).await
     }
     async fn append(&self, r: AppendCommittedEvents) -> Result<AppendOutcome, StoreError> {
         self.inner.append(r).await
@@ -106,7 +106,9 @@ impl TaskPublisherPort for GatedPublisher {
 
 #[tokio::test(start_paused = true)]
 async fn slow_publication_and_lost_replies_keep_trim_safe_and_count_full_snapshot_retry_bytes() {
-    let runner = Runner::new(Mode::Stream);
+    // Each input emits two events. Their batch receipt survives physical trim,
+    // so durable snapshot coverage is the remaining condition for removal.
+    let runner = Runner::new(Mode::StreamWithSuffix);
     let f = Fixture::new(runner.clone()).await;
     let blobs = Arc::new(CountedBlobs {
         inner: f.archive.clone(),
@@ -183,8 +185,8 @@ async fn slow_publication_and_lost_replies_keep_trim_safe_and_count_full_snapsho
     let snapshot = f.snapshot(&tid).await;
     assert_eq!(snapshot.snapshot_event_id, Some(cut));
     assert_eq!(
-        snapshot.output_usage.cumulative_bytes, 66_010,
-        "encoded seed and two deltas charged once"
+        snapshot.output_usage.cumulative_bytes, 66_016,
+        "encoded seed, two deltas and their suffixes charged once"
     );
     let Some(RestoredTask::Live { view, .. }) =
         f.feed.restore(&session().scope, &tid).await.unwrap()
@@ -197,7 +199,7 @@ async fn slow_publication_and_lost_replies_keep_trim_safe_and_count_full_snapsho
     let display: DisplaySnapshot = serde_json::from_value(raw).unwrap();
     assert_eq!(
         display.units[0].content,
-        serde_json::json!(format!("seed{}{}", "a".repeat(33_000), "b".repeat(33_000)))
+        serde_json::json!(format!("seed{}!{}!", "a".repeat(33_000), "b".repeat(33_000)))
     );
     let writes = blobs.full_snapshot_writes.lock().unwrap().clone();
     let mut unique: Vec<(BlobRef, usize)> = vec![];

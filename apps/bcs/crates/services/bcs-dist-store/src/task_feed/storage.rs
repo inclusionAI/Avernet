@@ -6,7 +6,28 @@ pub(super) const MAX_ENTRY_BYTES: usize = MAX_EVENT_BYTES + 1024;
 pub(super) struct StoredOutput {
     pub event: OutputEvent,
     pub effect: EffectId,
+    pub final_body: Option<FinalBodyReceipt>,
 }
+impl StoredOutput {
+    pub(super) fn decode(entry: &StreamEntry) -> Result<(Self, usize), StoreError> {
+        let encoded = entry.fields.get("event").ok_or_else(|| invalid("output_entry"))?;
+        let source = entry.fields.get("effect").ok_or_else(|| invalid("output_entry_source"))?;
+        if source.len() > 1024 { return Err(invalid("output_entry_source")) }
+        if entry.fields.len() != 2 || encoded.len() > MAX_EVENT_BYTES {
+            return Err(invalid("output_page_bytes"));
+        }
+        let size = encoded.len() + source.len();
+        let event: OutputEvent = serde_json::from_slice(encoded).map_err(|_| invalid("output_entry"))?;
+        let source: StreamSource = serde_json::from_slice(source).map_err(|_| invalid("output_entry_source"))?;
+        if event.id != event_id(entry.id)? { return Err(invalid("output_page_order")); }
+        if source.effect.commit != event.id.commit || !event.tid.0.starts_with(&format!("{}.", source.effect.sid.0)) {
+            return Err(invalid("output_entry_source"));
+        }
+        let final_body = FinalBodyReceipt::from_row(&source, &event)?;
+        Ok((Self { event, effect: source.effect, final_body }, size))
+    }
+}
+
 impl StoreTaskFeed {
     pub(super) async fn io<T>(
         &self,
@@ -72,20 +93,6 @@ impl StoreTaskFeed {
             WriteOutcome::Applied { version } => Some(version),
             WriteOutcome::ConditionNotMet => None,
         })
-    }
-    pub(super) async fn head(
-        &self,
-        sid: &Sid,
-    ) -> Result<(Option<Version>, OutputHead), StoreError> {
-        Ok(
-            match self
-                .read::<OutputHead>(&self.layout.output_head(sid)?)
-                .await?
-            {
-                Some(stored) => (Some(stored.version), stored.value),
-                None => (None, OutputHead::default()),
-            },
-        )
     }
     pub(super) async fn task(
         &self,
@@ -169,7 +176,7 @@ impl StoreTaskFeed {
         &self,
         key: &str,
         after: Option<EventId>,
-        through: EventId,
+        through: impl Into<Option<EventId>>,
     ) -> Result<Vec<OutputEvent>, StoreError> {
         Ok(self
             .stored_page(key, after, through)
@@ -182,8 +189,9 @@ impl StoreTaskFeed {
         &self,
         key: &str,
         after: Option<EventId>,
-        through: EventId,
+        through: impl Into<Option<EventId>>,
     ) -> Result<Vec<StoredOutput>, StoreError> {
+        let through = through.into();
         // The plugin takes a count, not a byte limit. Use the maximum admitted
         // wire event size to bound even its returned page before deserialization.
         let count = self
@@ -199,7 +207,7 @@ impl StoreTaskFeed {
                         after
                             .map(|id| Bound::Excluded(stream_id(id)))
                             .unwrap_or(Bound::Unbounded),
-                        Bound::Included(stream_id(through)),
+                        through.map(|id| Bound::Included(stream_id(id))).unwrap_or(Bound::Unbounded),
                         NonZeroU32::new(count).ok_or_else(|| invalid("output_page_count"))?,
                         false,
                     )
@@ -215,43 +223,15 @@ impl StoreTaskFeed {
         page.entries
             .into_iter()
             .map(|entry| {
-                let encoded = entry
-                    .fields
-                    .get("event")
-                    .ok_or_else(|| invalid("output_entry"))?;
-                let source = entry
-                    .fields
-                    .get("effect")
-                    .ok_or_else(|| invalid("output_entry_source"))?;
-                if source.len() > 1024 {
-                    return Err(invalid("output_entry_source"));
-                }
-                bytes = bytes
-                    .checked_add(encoded.len() + source.len())
-                    .ok_or_else(|| invalid("output_page_bytes"))?;
-                if entry.fields.len() != 2
-                    || encoded.len() > MAX_EVENT_BYTES
-                    || bytes > self.config.page_bytes
-                {
-                    return Err(invalid("output_page_bytes"));
-                }
-                let event: OutputEvent =
-                    serde_json::from_slice(encoded).map_err(|_| invalid("output_entry"))?;
-                if event.id != event_id(entry.id)?
-                    || event.id > through
-                    || previous.is_some_and(|id| id >= event.id)
-                {
+                let (stored, size) = StoredOutput::decode(&entry)?;
+                bytes = bytes.checked_add(size).ok_or_else(|| invalid("output_page_bytes"))?;
+                if bytes > self.config.page_bytes { return Err(invalid("output_page_bytes")) }
+                let id = stored.event.id;
+                if through.is_some_and(|limit| id > limit) || previous.is_some_and(|last| id <= last) {
                     return Err(invalid("output_page_order"));
                 }
-                previous = Some(event.id);
-                let effect: EffectId =
-                    serde_json::from_slice(source).map_err(|_| invalid("output_entry_source"))?;
-                if effect.commit != event.id.commit
-                    || !event.tid.0.starts_with(&format!("{}.", effect.sid.0))
-                {
-                    return Err(invalid("output_entry_source"));
-                }
-                Ok(StoredOutput { event, effect })
+                previous = Some(id);
+                Ok(stored)
             })
             .collect()
     }

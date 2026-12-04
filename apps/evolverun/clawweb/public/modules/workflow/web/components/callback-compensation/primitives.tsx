@@ -27,7 +27,7 @@ export function Modal({ open, onOpenChange, children }: { open: boolean; onOpenC
   return <ModalContext.Provider value={{ open, onOpenChange }}>{children}</ModalContext.Provider>
 }
 const focusable = 'button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), a[href], summary, [tabindex="0"]'
-export function ModalContent({ children, closeLabel, className = '' }: { children: ReactNode; closeLabel: string; className?: string; size?: string }) {
+export function ModalContent({ children, closeLabel, labelledBy, closeDisabled, className = '' }: { children: ReactNode; closeLabel: string; labelledBy?: string; closeDisabled?: boolean; className?: string; size?: string }) {
   const { open, onOpenChange } = useContext(ModalContext)
   const panel = useRef<HTMLDivElement>(null), close = useRef<HTMLButtonElement>(null)
   const onClose = useRef(onOpenChange)
@@ -62,9 +62,9 @@ export function ModalContent({ children, closeLabel, className = '' }: { childre
   if (!open) return null
   return createPortal(<div className="fixed inset-0 z-50 flex items-center justify-center bg-foreground/40 p-4"
     onPointerDown={event => { if (event.target === event.currentTarget) onOpenChange(false) }}>
-    <div ref={panel} role="dialog" aria-modal="true" aria-label="终态回调补偿" className={`relative w-full border border-border bg-background text-foreground shadow-xl ${className}`}>
-      <button ref={close} type="button" aria-label={closeLabel} onClick={() => onOpenChange(false)}
-        className="absolute right-3 top-3 z-10 rounded-md px-2 py-1 text-muted-foreground hover:bg-muted">×</button>
+    <div ref={panel} role="dialog" aria-modal="true" aria-labelledby={labelledBy} aria-label={labelledBy ? undefined : "终态回调补偿"} className={`relative w-full border border-border bg-background text-foreground shadow-xl ${className}`}>
+      <button ref={close} type="button" aria-label={closeLabel} disabled={closeDisabled} onClick={() => onOpenChange(false)}
+        className="absolute right-3 top-3 z-10 rounded-md px-2 py-1 text-muted-foreground hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50">×</button>
       {children}
     </div>
   </div>, document.body)

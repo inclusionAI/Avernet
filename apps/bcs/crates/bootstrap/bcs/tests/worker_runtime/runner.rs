@@ -26,6 +26,13 @@ struct Args {
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     let args = Args::parse();
+    // stdout is reserved for the JSON-lines command protocol.
+    tracing_subscriber::fmt()
+        .with_env_filter("bcs_dist_worker::processor::diagnostics=info")
+        .with_writer(std::io::stderr)
+        .without_time()
+        .json()
+        .init();
     let mut host = assembly::Host::new(&args.archive, args.direct).await;
     let mut lines = BufReader::new(tokio::io::stdin()).lines();
     println!(

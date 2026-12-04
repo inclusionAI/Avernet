@@ -166,3 +166,32 @@ it('retry cannot author a new authoritative group through checkpoint', async () 
   f.seed(); expect(await resume(JSON.stringify({ ...nextRetryState, subworkflowFanouts: { forged: {} } }))).toBe('resumed');
   expect(JSON.parse(f.row().state_json as string)).not.toHaveProperty('subworkflowFanouts');
 });
+
+for (const useCheckpoint of [false, true]) {
+  it(`an active v2 request blocks v1 ${useCheckpoint ? "with" : "without"} checkpoint, including same-epoch replay`, async () => {
+    f.seed();
+    const payload = useCheckpoint ? JSON.stringify(nextRetryState) : undefined;
+    // The fence works with the original mailbox schema; no v2 columns needed.
+    f.raw.exec(`CREATE TABLE flow_retry_requests (flow_id TEXT, status TEXT);
+      INSERT INTO flow_retry_requests VALUES ('flow', 'v2_managed');`);
+    const before = f.row();
+    expect(await resume(payload)).toBe('conflict');
+    expect(f.row()).toEqual(before);
+    f.raw.exec("UPDATE flow_runs SET retry_epoch = 3, status = 'running', completed_at = NULL");
+    const admitted = f.row();
+    expect(await resume(payload)).toBe('conflict');
+    expect(f.row()).toEqual(admitted);
+    f.raw.exec("UPDATE flow_retry_requests SET status = 'v2_rejected'");
+    expect(await resume(payload)).toBe('resumed');
+    expect(f.row()).toEqual(admitted);
+  });
+}
+
+it('unexpected mailbox schema error cannot bypass the v1 ownership fence', async () => {
+  f.seed();
+  f.raw.exec('CREATE TABLE flow_retry_requests (flow_id TEXT)');
+  const before = f.row();
+  await expect(resume()).rejects.toThrow(/no such column: status/);
+  await expect(resume(JSON.stringify(nextRetryState))).rejects.toThrow(/no such column: status/);
+  expect(f.row()).toEqual(before);
+});

@@ -4,7 +4,7 @@
  * instance holding the flow's TaskFlow state executes and completes it.
  */
 import { Router, type Request, type Response } from "express";
-import { FlowRetryRequestRepository, RetryRequestCancelledError } from "../../repositories/flow-retry-request-repository.js";
+import { FlowRetryRequestRepository, RetryRequestCancelledError, RetryRequestManagedElsewhereError } from "../../repositories/flow-retry-request-repository.js";
 import { apiLog, apiLogBody } from "../internal-logger.js";
 import { asyncHandler } from "@avernet/clawweb-shared/server/middleware/async-handler";
 
@@ -46,7 +46,7 @@ export function createInternalRetryRequestsRouter(retryRequestRepo: FlowRetryReq
       apiLog("WRITE", "/retry-requests", { status: 200, requestId: row.request_id, flowId: row.flow_id, deduped: row.request_id !== request_id });
       res.json({ success: true, data: row });
     } catch (error) {
-      if (error instanceof RetryRequestCancelledError) {
+      if (error instanceof RetryRequestCancelledError || error instanceof RetryRequestManagedElsewhereError) {
         apiLog("WRITE", "/retry-requests", { status: 409, error: error.message });
         res.status(409).json({ success: false, error: "Conflict", message: error.message });
         return;

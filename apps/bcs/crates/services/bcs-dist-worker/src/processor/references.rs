@@ -142,7 +142,7 @@ impl References {
                             }
                         }
                     }
-                    EffectKind::PublishSnapshot { snapshot } | EffectKind::PublishWorkingV2 { snapshot, .. } => {
+                    EffectKind::PublishSnapshot { snapshot } | EffectKind::PublishWorking { snapshot, .. } => {
                         one!(&mut snapshot.content.snapshot)
                     }
                     EffectKind::SaveResult { record } => {

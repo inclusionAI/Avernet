@@ -43,7 +43,7 @@ impl BotRepoPort for MemoryBotRepo {
     async fn create_registration_if_absent(
         &self, bot_id: String, capabilities: BotCapabilities, created_by: &str, token: &str,
     ) -> ServiceResult<bool> {
-        self.create_registration_once(bot_id, capabilities, created_by, token).await
+        self.create_registration_once(bot_id, capabilities, created_by, token, None).await
     }
 
     async fn create_registration_if_absent_with_ownership(
@@ -149,6 +149,14 @@ impl BotRepoPort for MemoryBotRepo {
             debug!(bot_id = %bot_id, "Bot not found for status update");
             false
         }
+    }
+
+    async fn try_get_for_delivery(&self, id: &str) -> ServiceResult<Option<RegisteredBot>> {
+        self.registered_bot_for_routing(id).await
+    }
+
+    async fn registered_bot_ids(&self, ids: &[String]) -> ServiceResult<HashSet<String>> {
+        self.registered_ids_for_routing(ids).await
     }
 
     async fn get(&self, bot_id: &str) -> Option<RegisteredBot> {
@@ -452,18 +460,19 @@ impl BotRepoPort for MemoryBotRepo {
 
     async fn soft_delete(&self, bot_id: &str) -> bool {
         let _write_guard = self.record_write_lock.lock().await;
-        self.deleted_bot_ids.write().await.insert(bot_id.to_string());
         let mut bots = self.bots.write().await;
+        let mut tokens = self.token_to_bot.write().await;
+        let mut deleted = self.deleted_bot_ids.write().await;
+        let mut bindings = self.binding_channel_index.write().await;
+        if let Err(error) = self.revoke_disk_registration(bot_id).await {
+            warn!(bot_id, %error, "Bot retirement could not revoke persisted registration");
+            return false;
+        }
+        // No await after durable revocation: publish all local indexes together.
+        deleted.insert(bot_id.to_string());
         let memory_removed = bots.remove(bot_id).is_some();
-        drop(bots);
-
-        let mut token_to_bot = self.token_to_bot.write().await;
-        token_to_bot.retain(|_, value| value != bot_id);
-        drop(token_to_bot);
-
-        let mut binding_index = self.binding_channel_index.write().await;
-        binding_index.retain(|_, value| value != bot_id);
-
+        tokens.retain(|_, value| value != bot_id);
+        bindings.retain(|_, value| value != bot_id);
         memory_removed || self.bot_info_path(bot_id).exists()
     }
 

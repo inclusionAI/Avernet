@@ -71,10 +71,10 @@ pub(super) fn validate_batch(
             return Err(EffectFailure::Blocked("outbox_effect_identity"));
         }
         match &effect.kind {
-            EffectKind::PublishWorkingV2 { .. } if appended || published => {
+            EffectKind::PublishWorking { .. } if appended || published => {
                 return Err(EffectFailure::Blocked("outbox_output_order"));
             }
-            EffectKind::PublishWorkingV2 { .. } | EffectKind::PublishSnapshot { .. } => published = true,
+            EffectKind::PublishWorking { .. } | EffectKind::PublishSnapshot { .. } => published = true,
             EffectKind::AppendEvents { .. } if published => {
                 return Err(EffectFailure::Blocked("outbox_output_order"));
             }
@@ -85,7 +85,23 @@ pub(super) fn validate_batch(
     Ok(())
 }
 
+pub(super) fn committed_dispatch_prefix(batch: &CommittedBatch) -> usize {
+    batch.effects.iter()
+        .take_while(|effect| matches!(effect.kind, EffectKind::CreateDispatch { .. }))
+        .count()
+}
+
 impl EffectPorts {
+    pub(super) fn can_verify_control(&self, effect: &Effect) -> bool {
+        match effect.kind {
+            EffectKind::AppendEvents { .. } | EffectKind::PublishSnapshot { .. }
+            | EffectKind::PublishWorking { .. } => self.output.verifies_live_control(),
+            EffectKind::CreateDispatch { .. } | EffectKind::RequestCancel { .. }
+            | EffectKind::PushInput { .. } => self.dispatch.verifies_live_control(),
+            EffectKind::SaveResult { .. } => self.results.verifies_live_control(),
+        }
+    }
+
     /// One effect per visit bounds slow-session occupancy. This local cursor is
     /// only an optimization; takeover replays the durable batch with original IDs.
     pub(super) async fn replay(
@@ -95,6 +111,9 @@ impl EffectPorts {
         timeout: Duration,
         progress: &mut Option<ReplayProgress>,
         dispatch_specs: &mut BTreeMap<Did, DispatchSpec>,
+        last_publication: &mut Option<(Tid, CommitSeq)>,
+        control_revision: Option<u64>,
+        delta_tid: Option<&Tid>,
         may_continue: impl Fn() -> bool,
     ) -> Result<Option<CompletedEffects>, EffectFailure> {
         validate_batch(batch, receipt)?;
@@ -117,6 +136,13 @@ impl EffectPorts {
                 return Err(EffectFailure::Stopped);
             }
             let source = EffectSource {
+                // The initial dispatches need no preceding effect to run.
+                // A creation later in the batch can depend on a cancel or input.
+                control_revision: if progress.next < committed_dispatch_prefix(batch) {
+                    None
+                } else {
+                    control_revision
+                },
                 commit: receipt.clone(),
                 effect_id: effect.id.clone(),
                 content_digest: effect.content_digest.clone(),
@@ -126,7 +152,7 @@ impl EffectPorts {
                 effect.id.sid.0, effect.id.commit.0, effect.id.index
             );
             let deadline = tokio::time::Instant::now() + timeout;
-            let archive = tokio::time::timeout_at(deadline, self.apply(source, &effect.kind))
+            let archive = tokio::time::timeout_at(deadline, self.apply(source, &effect.kind, last_publication, delta_tid))
                 .await
                 .map_err(|_| EffectFailure::Store(StoreError::OutcomeUnknown { operation_id }))??;
             if let Some((tid, reference)) = archive {
@@ -153,25 +179,35 @@ impl EffectPorts {
         &self,
         source: EffectSource,
         kind: &EffectKind,
+        last_publication: &mut Option<(Tid, CommitSeq)>,
+        delta_tid: Option<&Tid>,
     ) -> Result<Option<(Tid, BlobRef)>, EffectFailure> {
         match kind {
-            EffectKind::PublishWorkingV2 { event, snapshot } => {
-                if self.output.publish_working_v2(PublishCommittedWorkingV2 {
-                    source, event: event.clone(), snapshot: snapshot.clone(),
-                }).await? == IdempotentWrite::ContentConflict {
+            EffectKind::PublishWorking { previous, event, snapshot } => {
+                // Only a fresh live publication proves the version written on this path.
+                // Recovery, duplicate receipts and superseded snapshots use current storage.
+                *last_publication = None;
+                let live = source.control_revision.is_some();
+                let outcome = self.output.publish_working(PublishCommittedWorking {
+                    source, previous: *previous, event: event.clone(), snapshot: snapshot.clone(),
+                }).await?;
+                if outcome == IdempotentWrite::ContentConflict {
                     return Err(EffectFailure::Blocked("output_publication_conflict"));
+                }
+                if live && outcome == IdempotentWrite::Applied {
+                    *last_publication = Some((snapshot.tid.clone(), snapshot.source_commit));
                 }
             }
             EffectKind::AppendEvents { previous, events } => {
-                match self
-                    .output
-                    .append(AppendCommittedEvents {
-                        source: source.clone(),
-                        previous: *previous,
-                        events: events.clone(),
-                    })
-                    .await?
-                {
+                let request = AppendCommittedEvents {
+                    source: source.clone(), previous: *previous, events: events.clone(),
+                };
+                let outcome = if matches!(events.as_slice(), [event] if Some(&event.tid) == delta_tid) {
+                    self.output.append_delta(request).await?
+                } else {
+                    self.output.append(request).await?
+                };
+                match outcome {
                     AppendOutcome::Appended | AppendOutcome::AlreadyApplied => {}
                     AppendOutcome::Compacted(proof)
                         if proof.sid == source.commit.sid
@@ -180,10 +216,15 @@ impl EffectPorts {
                 }
             }
             EffectKind::PublishSnapshot { snapshot } => {
+                *last_publication = None;
+                let live = source.control_revision.is_some();
                 let outcome = self.output.publish(PublishCommittedSnapshot {
                     source,
                     snapshot: snapshot.clone(),
                 }).await?;
+                if live && outcome == PublishOutcome::Published {
+                    *last_publication = Some((snapshot.tid.clone(), snapshot.source_commit));
+                }
                 if matches!(outcome, PublishOutcome::ContentConflict)
                     || (snapshot.content.result_ref.is_some() && matches!(outcome, PublishOutcome::Superseded { .. }))
                 {

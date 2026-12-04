@@ -100,6 +100,48 @@ async fn card_capabilities_are_synchronized_with_bot_info() {
 }
 
 #[tokio::test]
+async fn card_writes_keep_bot_info_as_an_object_and_preserve_other_owners_fields() {
+    for wrapped in [false, true] {
+        let db=database().await;
+        let original=json!({"agent_code":"keep-agent","future_private":{"nested":true},"summary":"old"}).to_string();
+        let stored=if wrapped {serde_json::to_string(&original).unwrap()} else {original};
+        db.execute(DbStatement::with_params("UPDATE bcs_bots SET bot_info=? WHERE env='test' AND bot_uuid='bot'",
+            vec![stored.into()])).await.unwrap();
+        let store=DbA2aBotStore::sqlite(db.clone(),"test".into());
+        let first=record();
+        assert!(store.compare_and_set(&first,0).await.unwrap());
+        for round in 0..3 {
+            let info=stored_bot_info(&db,"bot").await;
+            assert!(info.is_object(),"round {round} wrapped={wrapped}");
+            assert_eq!(info["agent_code"],"keep-agent");
+            assert_eq!(info["future_private"],json!({"nested":true}));
+            assert_eq!(info["name"],"Agent");
+            if round==0 {
+                store.synchronize_card_projection(&first).await.unwrap();
+            } else if round==1 {
+                let mut second=first.clone();second.revision=2;
+                second.agent_card["description"]=json!("updated description");
+                assert!(store.compare_and_set(&second,1).await.unwrap());
+            }
+        }
+    }
+}
+
+#[tokio::test]
+async fn card_write_replaces_non_object_bot_info_with_an_object() {
+    for raw in ["not-json", "null", "[]", "42", "true", "\"plain string\""] {
+        let db=database().await;
+        db.execute(DbStatement::with_params("UPDATE bcs_bots SET bot_info=? WHERE env='test' AND bot_uuid='bot'",
+            vec![raw.into()])).await.unwrap();
+        let store=DbA2aBotStore::sqlite(db.clone(),"test".into());
+        assert!(store.compare_and_set(&record(),0).await.unwrap());
+        let info=stored_bot_info(&db,"bot").await;
+        assert!(info.is_object(),"input={raw}");
+        assert_eq!(info["name"],"Agent");
+    }
+}
+
+#[tokio::test]
 async fn stale_refresh_cannot_overwrite_card_or_management_metadata() {
     let db = database().await;
     let store = DbA2aBotStore::sqlite(db, "test".into());

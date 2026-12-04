@@ -182,6 +182,12 @@ pub trait BotRepoPort: Send + Sync {
         Ok(self.get(bot_id).await)
     }
 
+    /// Strict routing lookup; local stores may use a persisted, environment-scoped
+    /// registration after heartbeat eviction. Does not establish caller identity.
+    async fn try_get_for_delivery(&self, id: &str) -> ServiceResult<Option<RegisteredBot>> {
+        self.try_get(id).await
+    }
+
     /// Strict batch read (input order, deduplicated by bot_uuid,
     /// absent ids skipped): every persistence failure is an `Err`
     /// — never a silently omitted candidate. SQL stores SHOULD
@@ -199,6 +205,13 @@ pub trait BotRepoPort: Send + Sync {
             }
         }
         Ok(out)
+    }
+
+    /// Registered physical Bots among these IDs. Persistent adapters read current-environment
+    /// registrations directly, independent of heartbeat or process cache. Read errors propagate.
+    async fn registered_bot_ids(&self, ids: &[String]) -> ServiceResult<std::collections::HashSet<String>> {
+        Ok(self.try_get_many(ids).await?.into_iter().filter(|b| b.actor_kind == bcs_domain::ActorKind::Bot)
+            .map(|b| b.bot_uuid).collect())
     }
 
     /// Like [`get`](Self::get) but also returns soft-deleted bots.

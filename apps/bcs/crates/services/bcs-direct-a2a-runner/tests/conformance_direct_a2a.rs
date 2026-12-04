@@ -32,7 +32,6 @@ fn spec() -> SessionSpec {
         authorized_agents: vec![AuthorizedAgent { agent }],
         limits: SessionLimits {
             max_queued_tasks: 2,
-            max_task_steps: 100,
             task_timeout_millis: 1000,
             max_inline_bytes: 65536,
         },

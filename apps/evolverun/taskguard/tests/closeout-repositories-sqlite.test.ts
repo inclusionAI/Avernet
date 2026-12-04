@@ -27,6 +27,9 @@ async function fixture(t: any, path = ":memory:") {
     embedded_session_key TEXT, system_context_json TEXT, resolved_prompt TEXT,
     started_at INTEGER, version INTEGER NOT NULL DEFAULT 0
   )`);
+  await db.exec(`CREATE TABLE IF NOT EXISTS flow_events (
+    event_id TEXT, flow_id TEXT, workflow_id TEXT, event_type TEXT
+  )`);
   const runs = new FlowRunRepository(db);
   const nodes = new NodeExecutionRepository(db);
   async function seed(id: string, status = "running", epoch = 0) {
@@ -179,7 +182,7 @@ test("SQLite upgrade backfills historical rows without changing existing state s
   const [row] = await db.query<any>("SELECT retry_epoch, state_json, params_json FROM flow_runs");
   assert.equal(row.retry_epoch, 0); assert.equal(row.state_json, null);
   assert.equal(row.params_json, state);
-  assert.deepEqual((await db.query<{ version: number }>("SELECT version FROM schema_version ORDER BY version")).map(r => r.version), [35, 36, 37]);
+  assert.deepEqual((await db.query<{ version: number }>("SELECT version FROM schema_version ORDER BY version")).map(r => r.version), [35, 36, 37, 38]);
   const [card] = await db.query("SELECT params_json, input_json, input_snapshot_at, notification_ids, notification_names FROM approval_cards");
   assert.deepEqual({ ...card }, { params_json: null, input_json: null, input_snapshot_at: null, notification_ids: null, notification_names: null });
 });

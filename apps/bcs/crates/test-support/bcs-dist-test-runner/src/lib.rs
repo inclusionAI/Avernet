@@ -79,6 +79,11 @@ impl DistRunnerCoreService for Runner {
                         status: TerminalStatus::Completed,
                         result: Payload::Inline(serde_json::Value::Null),
                     }),
+                    "fail" => actions.push(ActionIntent::FinishTask {
+                        tid: tid.clone(),
+                        status: TerminalStatus::Failed,
+                        result: Payload::Inline(value["result"].clone()),
+                    }),
                     "blocked" => return Err(RunnerError::UnsupportedFormat { format: 99 }),
                     "hold" => actions.push(ActionIntent::SetStatus {
                         tid: tid.clone(),
@@ -207,7 +212,6 @@ pub fn specification(sid: Sid) -> SessionSpec {
         authorized_agents: vec![participant()],
         limits: SessionLimits {
             max_queued_tasks: 32,
-            max_task_steps: 100,
             task_timeout_millis: 60_000,
             max_inline_bytes: 65_536,
         },

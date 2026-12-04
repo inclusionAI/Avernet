@@ -1,8 +1,7 @@
 use super::{StoreInboxProducer, progress::Progress, state::*, storage::*};
 use bcs_dist_model::*;
 use bcs_service_api::port::repo::distributed::{common::StoreError, inbox::AdmitOutcome};
-use bcs_store_api::stream::{AppendId, StreamId};
-use std::{sync::atomic::Ordering, time::Duration};
+use std::sync::atomic::Ordering;
 
 pub(super) enum Registration {
     Ready(Option<Decision>),
@@ -17,15 +16,22 @@ pub(super) struct OccupiedSlot {
 
 impl StoreInboxProducer {
     pub(super) async fn advance(&self, key: &str, new: bool) -> Result<AdmitOutcome, StoreError> {
+        self.advance_from(key, new, None).await
+    }
+
+    pub(super) async fn advance_from(&self, key: &str, new: bool,
+        mut confirmed: Option<(bcs_store_api::Version, AdmissionRecord)>,
+    ) -> Result<AdmitOutcome, StoreError> {
         let mut budget = EqBudget::new();
         let mut publish_hint = new;
         let mut helped_slot = false;
         loop {
             budget.attempt(key).await?;
-            let (v, c) = budget
-                .io(key, self.admission_record(key))
-                .await?
-                .ok_or_else(|| invalid("admission_missing"))?;
+            let (v, c) = match confirmed.take() {
+                Some(record) => record,
+                None => budget.io(key, self.admission_record(key)).await?
+                    .ok_or_else(|| invalid("admission_missing"))?,
+            };
             // A retry that helps finish an incomplete admission must make
             // the Session discoverable even if the creator disconnected.
             // A Connector retry may be the first to finish publication after a
@@ -42,7 +48,12 @@ impl StoreInboxProducer {
             } else {
                 budget.io(key, self.progress(v, c, key, new)).await?
             };
+            let progress = if let Progress::AppendGranted(written, record) = progress {
+                let append_budget = EqBudget::new();
+                append_budget.io(key, self.apply_granted_append(written, *record, key)).await?
+            } else { progress };
             match progress {
+                Progress::AppendGranted(_, _) => return Err(invalid("unexpected_append_grant")),
                 Progress::Done(outcome) => {
                     if publish_hint
                         && let AdmitOutcome::Accepted(receipt) | AdmitOutcome::Duplicate(receipt) =
@@ -61,7 +72,10 @@ impl StoreInboxProducer {
                     helped_slot = true;
                     self.help_slot(slot).await?;
                 }
-                Progress::Changed => budget = EqBudget::new(),
+                Progress::Changed(written, record) => {
+                    confirmed = Some((written, *record));
+                    budget = EqBudget::new();
+                }
                 Progress::Retry => {}
             }
         }
@@ -170,8 +184,12 @@ impl StoreInboxProducer {
             } else {
                 budget.io(key, self.progress(v, c, key, false)).await?
             };
+            let progress = if let Progress::AppendGranted(written, record) = progress {
+                budget.io(key, self.apply_granted_append(written, *record, key)).await?
+            } else { progress };
             match progress {
-                Progress::Changed => continue,
+                Progress::AppendGranted(_, _) => return Err(invalid("unexpected_append_grant")),
+                Progress::Changed(_, _) => continue,
                 Progress::Done(outcome) => {
                     if matches!(outcome, AdmitOutcome::Duplicate(_)) {
                         let _ = self.wake(&occupied.sid).await;
@@ -184,23 +202,6 @@ impl StoreInboxProducer {
             }
         }
         Err(unknown(key))
-    }
-    pub(super) async fn append(
-        &self,
-        sid: &Sid,
-        fields: &std::collections::BTreeMap<String, Vec<u8>>,
-        op: &str,
-    ) -> Result<StreamId, StoreError> {
-        let _permit = self.io_permit().await?;
-        tokio::time::timeout(
-            Duration::from_millis(500),
-            self.inner
-                .stream
-                .append(&self.inner.layout.inbox(sid)?, AppendId::Auto, fields),
-        )
-        .await
-        .map_err(|_| unknown(op))?
-        .map_err(|e| crate::error::from_write(&e, op))
     }
     pub(super) async fn decide_slot(
         &self,

@@ -168,8 +168,7 @@ export function AgentCodingSection({
       </div>
       {selected && value ? (
         <div className="relative mt-4 overflow-visible border-t border-divider pt-3">
-          {/* figma 稿 node 2041:48753:「Bot 配置」组标题 13/500 + 分割线。 */}
-          <div className="mb-2.5 flex items-center gap-2 text-[13px] font-medium text-foreground">
+          <div className="mb-2.5 flex items-center gap-2 text-xs font-semibold text-foreground">
             <span className="size-1.5 rounded-full bg-primary" />
             Bot 配置
           </div>
@@ -185,6 +184,8 @@ export function AgentCodingSection({
             />
           ) : (
             <DynamicTemplateFields
+              // 模板切换时重建有状态字段，防止旧模型/token 与新配置的 effect 相互回写。
+              key={`${selected.key}:${selected.versionId}`}
               fields={selected.fields as BotTemplateField[]}
               value={value.values}
               contextValues={{ ...selected.config, ...value.values }}

@@ -250,3 +250,16 @@ async fn create_session_uses_a_human_caller_identity() {
         "the ambient Human identity is forwarded as a Human Session caller"
     );
 }
+
+#[tokio::test]
+async fn create_session_maps_missing_launch_bot() {
+    for failure in [LaunchFailure::MissingBot, LaunchFailure::RuntimeMissingBot] {
+        let env = builder(GroupStrategy::Chat, None)
+            .await
+            .launch(ScriptedLaunch::failing(failure))
+            .build();
+        let (status, body) = call(&env.app, create_request(json!({}))).await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        assert_eq!(body["error"], "bot_not_found");
+    }
+}

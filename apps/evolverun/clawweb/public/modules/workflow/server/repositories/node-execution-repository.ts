@@ -1,4 +1,9 @@
 import { reconcileTerminalNodes } from './node-reconcile.js';
+import { blockNodeResultSave, hasNoNodeCompletion, resultSaveInteger, RESULT_SAVE_BLOCK_REASON, type ResultSaveBlockInput, type ResultSaveBlockOutcome } from './node-result-save-block.js';
+import { failNodeResultSave, type ResultSaveFailedInput } from './node-result-save-failed.js';
+import { registerNodeResultSaveDispatch, type ResultSaveDispatchInput } from './node-result-save-dispatch.js';
+import { isPreparedOrBlocked, isResultSaveProtected, matchingResultSaveEpoch, protectedCompletionCas, readLegacyResultSaveTargets } from './node-result-save-legacy-fence.js';
+import { hasAuditedRetryOwner, legacyFlowScope, withLegacyFlowWrite } from './legacy-retry-write-fence.js';
 /**
  * NodeExecutionRepository — reads and writes node_executions table via raw SQL.
  * No dependency on ClawFlow; shares the same database schema.
@@ -88,6 +93,17 @@ export type FindNodeExecutionsOptions = {
   offset?: number;
 };
 
+export class LegacyNodeWriteConflict extends Error {
+  constructor(message = 'Run is managed by audited retry or protected by an unconfirmed result-save failure; legacy node writes are not allowed') { super(message); }
+}
+
+async function writeLegacyNode<T>(db: IDatabase, flowId: string, write: (tx: IDatabase, parentFlowId: string | undefined) => Promise<T>): Promise<T> {
+  const blocked = Symbol('audited-retry-owner');
+  const result = await withLegacyFlowWrite<T | typeof blocked>(db, flowId, blocked, write);
+  if (result === blocked) throw new LegacyNodeWriteConflict();
+  return result;
+}
+
 export class NodeExecutionRepository {
   constructor(private db: IDatabase) {}
 
@@ -157,18 +173,30 @@ export class NodeExecutionRepository {
     );
   }
 
-  async findLatestByFlowId(flowId: string): Promise<NodeExecutionRow[]> {
+  /** Audited retries keep the persisted row order even in the recovery picker. */
+  async findLatestByFlowId(flowId: string, ordering: "persisted" | "execution-time" | "recovery-display" = "persisted"): Promise<NodeExecutionRow[]> {
     try {
+      if (ordering === "execution-time" || (ordering === "recovery-display" && !await hasAuditedRetryOwner(this.db, flowId, false))) {
+        return await this.db.query<NodeExecutionRow>(
+          `SELECT ne.* FROM node_executions ne
+           WHERE ne.flow_id = ? AND ne.id = (
+             SELECT candidate.id FROM node_executions candidate
+             WHERE candidate.flow_id = ne.flow_id AND candidate.node_id = ne.node_id
+             ORDER BY candidate.started_at DESC, candidate.id DESC LIMIT 1
+           ) ORDER BY ne.started_at ASC, ne.id ASC`,
+          [flowId],
+        );
+      }
       return await this.db.query<NodeExecutionRow>(
         `SELECT ne.* FROM node_executions ne
          INNER JOIN (
-           SELECT node_id, MAX(attempt) AS max_attempt, MAX(id) AS max_id
+           SELECT MAX(id) AS max_id
            FROM node_executions
            WHERE flow_id = ?
            GROUP BY node_id
-         ) latest ON ne.node_id = latest.node_id AND ne.attempt = latest.max_attempt AND ne.id = latest.max_id AND ne.flow_id = ?
+         ) latest ON ne.id = latest.max_id
          ORDER BY ne.started_at ASC`,
-        [flowId, flowId],
+        [flowId],
       );
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
@@ -177,42 +205,69 @@ export class NodeExecutionRepository {
     }
   }
 
+  blockResultSave(input: ResultSaveBlockInput): Promise<ResultSaveBlockOutcome> {
+    return blockNodeResultSave(this.db, input);
+  }
+
+  registerResultSaveDispatch(input: ResultSaveDispatchInput): Promise<ResultSaveBlockOutcome> {
+    return registerNodeResultSaveDispatch(this.db, input);
+  }
+
+  failResultSave(input: ResultSaveFailedInput): Promise<ResultSaveBlockOutcome> {
+    return failNodeResultSave(this.db, input);
+  }
+
   // ── Write methods (best-effort: catch errors, log, return false/-1) ──
 
   async insert(exec: NodeExecutionInsert): Promise<number> {
     try {
-      const now = this.db.dialect.now();
-      const result = await this.db.exec(
-        `INSERT INTO node_executions (flow_id, workflow_id, node_id, executor_type, status, attempt, input_json, output_json, error_text, duration_ms, token_usage_json, node_title, progress_message, session_key, session_id, embedded_session_key, system_context_json, resolved_prompt, version, started_at, completed_at, gmt_create, gmt_modified)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        [
-          exec.flowId,
-          exec.workflowId,
-          exec.nodeId,
-          exec.executorType ?? null,
-          exec.status,
-          exec.attempt,
-          exec.inputJson ?? null,
-          exec.outputJson ?? null,
-          truncateError(exec.errorText),
-          exec.durationMs ?? null,
-          exec.tokenUsageJson ?? null,
-          exec.nodeTitle ?? null,
-          exec.progressMessage ?? null,
-          exec.sessionKey ?? null,
-          exec.sessionId ?? null,
-          exec.embeddedSessionKey ? exec.embeddedSessionKey.substring(0, 512) : null,
-          exec.systemContextJson ?? null,
-          exec.resolvedPrompt ?? null,
-          exec.version ?? 1,
-          exec.startedAt,
-          exec.completedAt ?? null,
-          now,
-          now,
-        ],
-      );
-      return result.insertId ?? -1;
+      return await writeLegacyNode(this.db, exec.flowId, async (tx, parentFlowId) => {
+        const scope = legacyFlowScope(tx, exec.flowId, parentFlowId);
+        const targets = await readLegacyResultSaveTargets(tx, `${scope.sql} AND node_id = ? AND attempt = ?`,
+          [...scope.params, exec.nodeId, exec.attempt]);
+        if (targets.some(isPreparedOrBlocked) || (exec.status !== 'running' && targets.some(isResultSaveProtected))) {
+          const [row] = targets;
+          const id = resultSaveInteger(row.id);
+          if (targets.length === 1 && Number.isSafeInteger(id) && id > 0 && row.flow_id === exec.flowId && row.node_id === exec.nodeId
+            && row.workflow_id === exec.workflowId && row.status === 'running' && hasNoNodeCompletion(row.completed_at)
+            && exec.status === 'running' && hasNoNodeCompletion(exec.completedAt ?? null)
+            && matchingResultSaveEpoch(row, exec.systemContextJson) !== undefined) return id;
+          throw new LegacyNodeWriteConflict('An existing result-save dispatch protects this attempt');
+        }
+        const now = tx.dialect.now();
+        const result = await tx.exec(
+          `INSERT INTO node_executions (flow_id, workflow_id, node_id, executor_type, status, attempt, input_json, output_json, error_text, duration_ms, token_usage_json, node_title, progress_message, session_key, session_id, embedded_session_key, system_context_json, resolved_prompt, version, started_at, completed_at, gmt_create, gmt_modified)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [
+            exec.flowId,
+            exec.workflowId,
+            exec.nodeId,
+            exec.executorType ?? null,
+            exec.status,
+            exec.attempt,
+            exec.inputJson ?? null,
+            exec.outputJson ?? null,
+            truncateError(exec.errorText),
+            exec.durationMs ?? null,
+            exec.tokenUsageJson ?? null,
+            exec.nodeTitle ?? null,
+            exec.progressMessage ?? null,
+            exec.sessionKey ?? null,
+            exec.sessionId ?? null,
+            exec.embeddedSessionKey ? exec.embeddedSessionKey.substring(0, 512) : null,
+            exec.systemContextJson ?? null,
+            exec.resolvedPrompt ?? null,
+            exec.version ?? 1,
+            exec.startedAt,
+            exec.completedAt ?? null,
+            now,
+            now,
+          ],
+        );
+        return result.insertId ?? -1;
+      });
     } catch (error) {
+      if (error instanceof LegacyNodeWriteConflict) throw error;
       const msg = error instanceof Error ? error.message : String(error);
       console.warn(`[db] NodeExecutionRepository.insert failed: ${msg}`);
       return -1;
@@ -221,28 +276,45 @@ export class NodeExecutionRepository {
 
   async updateCompletion(id: number, completion: NodeExecutionCompletion): Promise<boolean> {
     try {
-      const now = this.db.dialect.now();
-      const embeddedKey = completion.embeddedSessionKey
-        ? completion.embeddedSessionKey.substring(0, 512)
-        : undefined;
-      const result = await this.db.exec(
-        `UPDATE node_executions SET status = ?, output_json = ?, error_text = ?, duration_ms = ?, token_usage_json = ?, embedded_session_key = COALESCE(?, embedded_session_key), system_context_json = COALESCE(?, system_context_json), resolved_prompt = COALESCE(?, resolved_prompt), completed_at = ?, gmt_modified = ? WHERE id = ?`,
-        [
-          completion.status,
-          completion.outputJson ?? null,
-          truncateError(completion.errorText),
-          completion.durationMs ?? null,
-          completion.tokenUsageJson ?? null,
-          embeddedKey ?? null,
-          completion.systemContextJson ?? null,
-          completion.resolvedPrompt ?? null,
-          completion.completedAt,
-          now,
-          id,
-        ],
-      );
-      return result.affectedRows > 0;
+      // Resolve the parent without taking a child lock (parent-first ordering).
+      const [target] = await this.db.query<{ flow_id: string }>('SELECT flow_id FROM node_executions WHERE id = ?', [id]);
+      if (!target) return false;
+      return await writeLegacyNode(this.db, target.flow_id, async tx => {
+        const now = tx.dialect.now();
+        const embeddedKey = completion.embeddedSessionKey
+          ? completion.embeddedSessionKey.substring(0, 512)
+          : undefined;
+        const exactFlow = tx.dialect.driver === 'mysql2' ? 'BINARY flow_id = BINARY ?' : 'flow_id COLLATE BINARY = ?';
+        const [row] = await readLegacyResultSaveTargets(tx, `id = ? AND ${exactFlow}`, [id, target.flow_id]);
+        if (!row) return false;
+        const protectedRow = isResultSaveProtected(row);
+        const guarded = protectedRow ? await protectedCompletionCas(tx, row, completion) : undefined;
+        const cas = guarded?.cas;
+        if (protectedRow && !cas) return false;
+        const result = await tx.exec(
+          `UPDATE node_executions SET status = ?, output_json = ?, error_text = ?, duration_ms = ?, token_usage_json = ?, embedded_session_key = COALESCE(?, embedded_session_key), system_context_json = COALESCE(?, system_context_json), resolved_prompt = COALESCE(?, resolved_prompt), completed_at = ?, gmt_modified = ?${cas ? ', version = version + 1' : ''} WHERE id = ? AND ${exactFlow}
+            AND (status <> 'blocked' OR COALESCE(error_text, '') <> ?)${cas ? ' AND version = ?' : ''}`,
+          [
+            completion.status,
+            completion.outputJson ?? null,
+            truncateError(completion.errorText),
+            completion.durationMs ?? null,
+            completion.tokenUsageJson ?? null,
+            embeddedKey ?? null,
+            guarded?.contextJson ?? completion.systemContextJson ?? null,
+            completion.resolvedPrompt ?? null,
+            completion.completedAt,
+            now,
+            id,
+            target.flow_id,
+            RESULT_SAVE_BLOCK_REASON,
+            ...(cas ? [cas[1]] : []),
+          ],
+        );
+        return result.affectedRows > 0;
+      });
     } catch (error) {
+      if (error instanceof LegacyNodeWriteConflict) throw error;
       const msg = error instanceof Error ? error.message : String(error);
       console.warn(`[db] NodeExecutionRepository.updateCompletion failed: ${msg}`);
       return false;
@@ -251,47 +323,64 @@ export class NodeExecutionRepository {
 
   async updateCompletionByFlowNode(flowId: string, nodeId: string, attempt: number, completion: NodeExecutionCompletion): Promise<boolean> {
     try {
-      const now = this.db.dialect.now();
-      // Use COALESCE for embedded_session_key: if the completion payload
-      // doesn't include it (undefined/null), preserve the existing value
-      // that was set during onNodeStart INSERT — otherwise the UPDATE
-      // would overwrite it with NULL.
-      const embeddedKey = completion.embeddedSessionKey
-        ? completion.embeddedSessionKey.substring(0, 512)
-        : undefined; // undefined → use COALESCE in SQL
+      return await writeLegacyNode(this.db, flowId, async (tx, parentFlowId) => {
+        const scope = legacyFlowScope(tx, flowId, parentFlowId);
+        const now = tx.dialect.now();
+        // Use COALESCE for embedded_session_key: if the completion payload
+        // doesn't include it (undefined/null), preserve the existing value
+        // that was set during onNodeStart INSERT — otherwise the UPDATE
+        // would overwrite it with NULL.
+        const embeddedKey = completion.embeddedSessionKey
+          ? completion.embeddedSessionKey.substring(0, 512)
+          : undefined; // undefined → use COALESCE in SQL
 
-      // Build WHERE clause dynamically — add version check when expectedVersion is provided
-      const whereClause = completion.expectedVersion !== undefined
-        ? `WHERE flow_id = ? AND node_id = ? AND attempt = ? AND status = 'running' AND version = ?`
-        : `WHERE flow_id = ? AND node_id = ? AND attempt = ? AND status = 'running'`;
+        // Fence only an already protected attempt. Keep the historical update for unmarked rows.
+        const targets = await readLegacyResultSaveTargets(tx, `${scope.sql} AND node_id = ? AND attempt = ?`,
+          [...scope.params, nodeId, attempt]);
+        let guarded: Awaited<ReturnType<typeof protectedCompletionCas>>;
+        if (targets.some(isResultSaveProtected)) {
+          const [row] = targets;
+          if (targets.length !== 1 || row.flow_id !== flowId || row.node_id !== nodeId) return false;
+          guarded = await protectedCompletionCas(tx, row, completion);
+          if (!guarded) return false;
+        }
+        const cas = guarded?.cas;
 
-      const params: any[] = [
-        completion.status,
-        completion.outputJson ?? null,
-        truncateError(completion.errorText),
-        completion.durationMs ?? null,
-        completion.tokenUsageJson ?? null,
-        embeddedKey ?? null,
-        completion.systemContextJson ?? null,
-        completion.resolvedPrompt ?? null,
-        completion.completedAt,
-        now,
-        flowId,
-        nodeId,
-        attempt,
-      ];
+        // Build WHERE clause dynamically — add version check when expectedVersion is provided
+        const whereClause = completion.expectedVersion !== undefined
+          ? `WHERE ${scope.sql} AND node_id = ? AND attempt = ? AND status = 'running' AND version = ?`
+          : `WHERE ${scope.sql} AND node_id = ? AND attempt = ? AND status = 'running'`;
 
-      // Append version parameter when optimistic locking is active
-      if (completion.expectedVersion !== undefined) {
-        params.push(completion.expectedVersion);
-      }
+        const params: any[] = [
+          completion.status,
+          completion.outputJson ?? null,
+          truncateError(completion.errorText),
+          completion.durationMs ?? null,
+          completion.tokenUsageJson ?? null,
+          embeddedKey ?? null,
+          guarded?.contextJson ?? completion.systemContextJson ?? null,
+          completion.resolvedPrompt ?? null,
+          completion.completedAt,
+          now,
+          ...scope.params,
+          nodeId,
+          attempt,
+        ];
 
-      const result = await this.db.exec(
-        `UPDATE node_executions SET status = ?, output_json = ?, error_text = ?, duration_ms = ?, token_usage_json = ?, embedded_session_key = COALESCE(?, embedded_session_key), system_context_json = COALESCE(?, system_context_json), resolved_prompt = COALESCE(?, resolved_prompt), completed_at = ?, version = version + 1, gmt_modified = ? ${whereClause}`,
-        params,
-      );
-      return result.affectedRows > 0;
+        // Append version parameter when optimistic locking is active
+        if (completion.expectedVersion !== undefined) {
+          params.push(completion.expectedVersion);
+        }
+
+        if (cas) params.push(...cas);
+        const result = await tx.exec(
+          `UPDATE node_executions SET status = ?, output_json = ?, error_text = ?, duration_ms = ?, token_usage_json = ?, embedded_session_key = COALESCE(?, embedded_session_key), system_context_json = COALESCE(?, system_context_json), resolved_prompt = COALESCE(?, resolved_prompt), completed_at = ?, version = version + 1, gmt_modified = ? ${whereClause}${cas ? ' AND id = ? AND version = ?' : ''}`,
+          params,
+        );
+        return result.affectedRows > 0;
+      });
     } catch (error) {
+      if (error instanceof LegacyNodeWriteConflict) throw error;
       const msg = error instanceof Error ? error.message : String(error);
       console.warn(`[db] NodeExecutionRepository.updateCompletionByFlowNode failed: ${msg}`);
       return false;
@@ -300,21 +389,27 @@ export class NodeExecutionRepository {
 
   /** Reset all failed node executions for a flow back to pending (for retry-failed). */
   async resetFailedByFlowId(flowId: string, db: IDatabase = this.db): Promise<number> {
-    const now = db.dialect.now();
-    const result = await db.exec(
-      `UPDATE node_executions SET status = 'pending', error_text = NULL, duration_ms = NULL, completed_at = NULL, gmt_modified = ? WHERE flow_id = ? AND status = 'failed'`,
-      [now, flowId],
-    );
-    return result.affectedRows;
+    return withLegacyFlowWrite(db, flowId, 0, async (tx, parentFlowId) => {
+      const scope = legacyFlowScope(tx, flowId, parentFlowId);
+      const now = tx.dialect.now();
+      const result = await tx.exec(
+        `UPDATE node_executions SET status = 'pending', error_text = NULL, duration_ms = NULL, completed_at = NULL, gmt_modified = ? WHERE ${scope.sql} AND status = 'failed'`,
+        [now, ...scope.params],
+      );
+      return result.affectedRows;
+    });
   }
 
   async deleteByFlowId(flowId: string): Promise<number> {
     try {
-      const result = await this.db.exec(
-        "DELETE FROM node_executions WHERE flow_id = ?",
-        [flowId],
-      );
-      return result.affectedRows;
+      return await withLegacyFlowWrite(this.db, flowId, 0, async (tx, parentFlowId) => {
+        const scope = legacyFlowScope(tx, flowId, parentFlowId);
+        const result = await tx.exec(
+          `DELETE FROM node_executions WHERE ${scope.sql}`,
+          scope.params,
+        );
+        return result.affectedRows;
+      });
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
       console.warn(`[db] NodeExecutionRepository.deleteByFlowId failed: ${msg}`);
@@ -324,13 +419,17 @@ export class NodeExecutionRepository {
 
   async updateProgressMessage(flowId: string, nodeId: string, attempt: number, message: string): Promise<boolean> {
     try {
-      const now = this.db.dialect.now();
-      const result = await this.db.exec(
-        "UPDATE node_executions SET progress_message = ?, gmt_modified = ? WHERE flow_id = ? AND node_id = ? AND attempt = ?",
-        [message, now, flowId, nodeId, attempt],
-      );
-      return result.affectedRows > 0;
+      return await writeLegacyNode(this.db, flowId, async (tx, parentFlowId) => {
+        const scope = legacyFlowScope(tx, flowId, parentFlowId);
+        const now = tx.dialect.now();
+        const result = await tx.exec(
+          `UPDATE node_executions SET progress_message = ?, gmt_modified = ? WHERE ${scope.sql} AND node_id = ? AND attempt = ?`,
+          [message, now, ...scope.params, nodeId, attempt],
+        );
+        return result.affectedRows > 0;
+      });
     } catch (error) {
+      if (error instanceof LegacyNodeWriteConflict) throw error;
       const msg = error instanceof Error ? error.message : String(error);
       console.warn(`[db] NodeExecutionRepository.updateProgressMessage failed: ${msg}`);
       return false;

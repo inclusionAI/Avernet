@@ -86,6 +86,12 @@ provide their own focus style. This does not change persistent selection or
 pressed-state backgrounds, validation colors, or the focus theme on other
 routes. See the [focus theme tests](test/pages/Workspace/Collaboration/focusTheme.test.ts).
 
+## Adding a Session member
+
+If a retried add returns `409 participant_already_exists`, the workspace reads
+Session detail once. It uses the refreshed roster only if it contains the requested
+actor. Other conflicts still fail without a read. See the [Session service tests](test/services/workspace/sessionService.test.ts).
+
 ## Leaving a collaboration Session
 
 [Session leave](src/services/workspace/sessionService.ts) succeeds when the
@@ -547,6 +553,25 @@ editor retains its 72px compact rail and mobile retains horizontal navigation
 without a resize handle. No global selection styles are changed during dragging.
 Regression coverage: [sidebar.test.tsx](test/taskEscortWorkspace/sidebar.test.tsx).
 
+## AgentCoding creation presentation
+
+The [creation dialog](src/components/BotWorkshop/CreateBotModal/index.tsx) retains
+a shared 710px maximum width for all engines, avoiding width changes when
+switching engines. Selecting `aicoding` retains the compact AgentCoding
+presentation and the icon with a two-line heading; other engines keep the
+inline heading. Template cards retain 12px titles, 10px descriptions, 9px
+capability tags and an 88px minimum height. Official templates omit the owner;
+market templates show the owner prefix. Manual links remain visible without
+hover, and selection uses the border/background without a check badge.
+AgentCoding configuration controls retain their pre-redesign presentation;
+creation validation, model options and after-create actions are unchanged.
+Dynamic configuration fields are scoped to the template key and version: switching
+templates reinitializes model selection and token state from the new template,
+without writing the previous selection back into the new draft.
+The shared avatar picker and local-device controls are not reverted.
+Regression coverage: [template cards](test/components/BotWorkshop/AgentCodingTemplateCard.test.tsx)
+and [creation dialog](test/components/BotWorkshop/CreateBotModal.test.tsx).
+
 ## AgentCoding after-create actions
 
 AgentCoding template creation keeps the open-claw-compatible after-create
@@ -718,3 +743,13 @@ workspace and its settings drawer after the current space is ready. The same
 parameter selects recovery when `tab` is absent. Closing the drawer removes
 only `openMonitoringSettings`; Bot filters, space context and other URL
 parameters are retained. Opening this link never changes Bot configuration.
+
+## Template input provenance
+
+Coding-template creation records optional `template_config.user_modified` field/env keys
+for explicit differences from rendered defaults. Values stay in their original fields;
+no additional table or duplicated configuration is introduced. Metadata, capabilities
+and derived `AGENT_CONFIG` are not user-owned overrides. See the
+[provenance tests](test/services/botWorkshop/configUserOverrides.test.ts).
+
+Defaults emitted by a fixed application form are inherited, not manual edits. Derived form environment data omits credential fields, including inside arrays.

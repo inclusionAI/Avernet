@@ -521,3 +521,33 @@ async fn full_intent_without_cache_returns_unknown_without_database_fallback() {
     assert_eq!(state(&f, reference).await, S::Unknown);
     assert_eq!(f.flow.cancel_task(reference.into(), "stop".into()).await.unwrap().status, S::Unknown);
 }
+
+#[tokio::test]
+async fn historical_lookup_budget_preserves_exact_status_and_refuses_partial_cancel() {
+    use bcs_db_api::{DbPlugin, DbStatement};
+    let db = Arc::new(bcs_db_local::LocalSqliteDbPlugin::new().unwrap());
+    migrations::run_sqlite_migrations(db.as_ref()).await.unwrap();
+    db.execute(DbStatement::new("INSERT INTO bcs_group_sessions (session_id,group_id,env,participants) VALUES ('group-1:task','group-1','dev','[]')")).await.unwrap();
+    let repo = Arc::new(bcs_message_store::MySqlMessageStore::sqlite(db.clone(), "dev".into()));
+    let f = Fixture::with_repos(repo.clone(), repo).await;
+    let historical = assign(&f, "12345678000000000000000000000000", None).await;
+    let mut cmd = dispatch_command();
+    cmd.payload.as_object_mut().unwrap().remove("assignment_intent_id");
+    let direct = f.flow.handle_task_dispatch(cmd).await.unwrap().task_id;
+    // Two Worker dispatches plus 254 unrelated rows fill the history budget.
+    db.execute(DbStatement::new("WITH RECURSIVE nums(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM nums WHERE n<254)
+        INSERT INTO bcs_message_deliveries (delivery_id,env,source_message_id,target_bot_id,session_id,group_id,source_session_seq,flow_kind,kind,status,state_version,may_have_been_sent,available_at_ms,created_at_ms,updated_at_ms,attempt_no,semantic_projection_json)
+        SELECT 'filler-'||n,'dev','msg-'||n,'other','other','g',n,'group','send','queued',1,0,1,1,1,0,'{}' FROM nums")).await.unwrap();
+    assert_eq!(state(&f, "T-12345678").await, S::Queued);
+    let insert = "INSERT INTO bcs_message_deliveries (delivery_id,env,source_message_id,target_bot_id,session_id,group_id,source_session_seq,flow_kind,kind,status,state_version,may_have_been_sent,available_at_ms,created_at_ms,updated_at_ms,attempt_no,semantic_projection_json)
+        VALUES ('extra','dev','extra','other','other','g',255,'group','send','queued',1,0,1,1,1,0,'{}')";
+    db.execute(DbStatement::new(insert)).await.unwrap();
+    let refs = vec!["T-12345678".into(), direct.clone(), historical.semantic_projection_json["task"]["task_id"].as_str().unwrap().into()];
+    let statuses = f.flow.task_status(refs).await.unwrap();
+    assert_eq!(statuses.into_iter().map(|v| v.status).collect::<Vec<_>>(), [S::Unknown, S::Queued, S::Unknown]);
+    assert_eq!(f.flow.cancel_task("T-12345678".into(), "stop".into()).await.unwrap().status, S::Unknown);
+    let row = f.rows().await.into_iter().find(|row| row.delivery_id == historical.delivery_id).unwrap();
+    assert_eq!(row.state.status, Status::Queued);
+    assert!(row.cancel_reason.is_none());
+    assert_eq!(f.flow.cancel_task(direct, "stop".into()).await.unwrap().status, S::Cancelled);
+}

@@ -14,6 +14,11 @@ content digest and candidate survive timeout and cancellation until the provider
 confirms the outcome. Only a confirmed commit permits effect replay or Inbox ack.
 
 Effects replay one operation per visit with stable committed identities.
+After a fresh snapshot publication succeeds, the slot remembers its task and
+source commit. The next visit can reuse that exact local snapshot for the same
+owner and scope. Losing the slot, replaying the publication, or missing the
+cached version sends metadata reads back to the store. A snapshot update always
+uses a versioned write. See the [TaskFeed stream format](../../../bcs-dist-store/src/task_feed/README.md).
 A confirmed `CreateDispatch` seeds the resident immutable DispatchSpec cache;
 failed or uncertain creations do not. On handoff or a cache miss the Worker
 reads the durable Dispatch. The immediate Connector notification uses
@@ -33,8 +38,12 @@ Only after the archive receipt matches the frozen result does the Worker commit
 `Done` with terminal append and snapshot publication still owed. Replay finishes
 both without new input. The completed `Done` and its outbox may remain in an
 idle checkpoint; the next business commit retires them. Cleanup alone neither
-schedules a wake nor advances the checkpoint sequence. Metadata/count exhaustion, cancellation and task timeout use the same
-independent finalizer and do not require the Runner to cooperate.
+schedules a wake nor advances the checkpoint sequence. Metadata/count exhaustion,
+cancellation and task timeout use the same independent finalizer and do not require
+the Runner to cooperate. The Worker counts Runner evaluations for diagnostics but
+never caps them, regardless of mode. A streamed Delta can require its own evaluation
+without advancing a workflow. Task deadlines, output bounds and queue limits still
+apply.
 
 Raw Thinking is temporary output: it advances raw sequence/consumed and
 emits a Thinking event, but does not call Runner, charge durable-output usage or
@@ -49,6 +58,13 @@ consumed position in one fenced commit; an eligible idle Start commits its
 Running state and Dispatch effect together. Task deadlines are absolute from
 the first admitted request, including time spent queued. The local candidate
 survives unknown commit results; only durable proof permits effect replay.
+A confirmed ordinary commit supplies the local control observation for the
+next pure step. The next commit still checks owner, sequence and control
+revision by CAS. TaskFeed, Dispatch and Archive verify current normal-mode
+authority and the committed effect body from the same checkpoint read. Recovery
+and providers without that capability use a separate live control read. A
+rejected revision returns to live control reconciliation.
+
 Previously isolated Sessions retain their legacy control/replay protocol. A
 new pure computation failure must not automatically close a Session or count
 ordinary takeovers as failure evidence. Contradictory durable evidence retains
@@ -132,9 +148,12 @@ Session durations must not be summed as serial tick cost.
 
 This adds no provider calls, tasks, retained history or payload logging. There
 is one tick event and at most `concurrency` Session-step events per completed
-tick; normal info logging is unchanged. Cancellation before a visit completes
-may omit its timing event. The [diagnostic test](../../tests/processor_diagnostics.rs)
-checks real input-failure attribution, continued finalization and payload exclusion.
+tick. Cancellation before a visit completes may omit its timing event.
+At info level, a newly confirmed terminal checkpoint logs `tid`, `sid`, `status`,
+`reason` (fixed diagnostic codes only) and `steps`. This confirms that the result
+was archived and terminal publication was committed, not that SSE delivered it.
+The [diagnostic test](../../tests/processor_diagnostics.rs) checks input-failure
+attribution, continued finalization and payload exclusion.
 
 ## Validation boundary
 

@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import ApprovalSlidePanel from '../ApprovalSlidePanel'
+import ApprovalWorkbenchExportButton from './ApprovalWorkbenchExportButton'
+import { searchApprovals } from './approval-workbench-search'
 import { ApprovalInputSnapshot, ApprovalItemStatus, ApprovalPeople, type ApprovalItem as Item, type ApprovalRole } from './ApprovalWorkbenchFields'
 
 type Filters = { workflowId: string; inputKeyword: string; empId: string; from: string; to: string; decision: string }
@@ -35,7 +37,7 @@ export default function ApprovalWorkbench({isAdmin, userId = ''}: {isAdmin: bool
   }, [isAdmin, adminMode])
 
   const makeParams = useCallback(() => {
-    const p = new URLSearchParams({role, personalStatus: tab === 'pending' ? 'pending' : filters.decision, limit: String(pageSize)})
+    const p = new URLSearchParams({role, personalStatus: tab === 'pending' ? 'pending' : filters.decision})
     if (filters.inputKeyword) p.set('inputKeyword', filters.inputKeyword)
     if (filters.workflowId.trim()) p.set('workflowId', filters.workflowId.trim())
     if (activeAdminMode) {
@@ -44,21 +46,17 @@ export default function ApprovalWorkbench({isAdmin, userId = ''}: {isAdmin: bool
     }
     if (filters.from) p.set('createdFrom', String(Math.floor(new Date(`${filters.from}T00:00:00`).getTime() / 1000)))
     if (filters.to) { const date = new Date(`${filters.to}T00:00:00`); date.setDate(date.getDate() + 1); p.set('createdTo', String(Math.floor(date.getTime() / 1000))) }
-    if (cursor) p.set('cursor', cursor)
     return p
-  }, [activeAdminMode, cursor, filters, pageSize, role, tab])
+  }, [activeAdminMode, filters, role, tab])
+  const exportQuery = tab === 'handled' ? makeParams().toString() : ''
 
   useEffect(() => {
     const abort = new AbortController()
     setLoading(true); setError(null); setItems([]); setNextCursor(null)
     const params = makeParams()
-    fetch(`/api/approval/search?${params}`, {signal: abort.signal}).then(async response => {
-      const body = await response.json()
-      if (!response.ok) throw new Error(body.message || `查询失败 (${response.status})`)
-      if (params.get('role') === 'notifier' && body.role !== 'notifier') throw new Error('当前服务尚不支持通知人查询，请更新服务后重试')
-      if (params.get('scope') === 'all' && body.scope !== 'all') throw new Error('当前服务尚不支持管理员全部人员查询')
-      return body as {items: Item[]; nextCursor: string | null}
-    }).then(body => {
+    params.set('limit', String(pageSize))
+    if (cursor) params.set('cursor', cursor)
+    searchApprovals(params, abort.signal).then(body => {
       if (!abort.signal.aborted) { setItems(body.items); setNextCursor(body.nextCursor) }
     }).catch(err => {
       if (!abort.signal.aborted) setError(err instanceof Error ? err.message : '查询失败')
@@ -66,7 +64,7 @@ export default function ApprovalWorkbench({isAdmin, userId = ''}: {isAdmin: bool
       if (!abort.signal.aborted) setLoading(false)
     })
     return () => abort.abort()
-  }, [makeParams, revision])
+  }, [cursor, makeParams, pageSize, revision])
 
   const resetPage = () => setNavigation(firstPage())
   const changeRole = (next: ApprovalRole) => { setRole(next); resetPage(); setSelected(null) }
@@ -116,6 +114,8 @@ export default function ApprovalWorkbench({isAdmin, userId = ''}: {isAdmin: bool
       <label className="text-xs text-slate-600">创建日期至<input type="date" value={draft.to} onChange={e => setDraft({...draft, to: e.target.value})} className="mt-1 block rounded-md border border-slate-300 px-3 py-2 text-sm" /></label>
       {tab === 'handled' && <label className="text-xs text-slate-600">{role === 'notifier' ? '任务结果' : '处理结果'}<select value={draft.decision} onChange={e => setDraft({...draft, decision: e.target.value})} className="mt-1 block rounded-md border border-slate-300 px-3 py-2 text-sm"><option value="handled">全部已办</option><option value="approved">{role === 'notifier' ? '已通过' : '已同意'}</option><option value="rejected">已驳回</option></select></label>}
       <button type="submit" className="rounded-md bg-primary px-4 py-2 text-sm text-primary-foreground">查询</button><button type="button" onClick={() => {setDraft({...empty}); setFilters({...empty}); resetPage(); setRevision(n => n + 1)}} className="rounded-md border border-slate-300 px-4 py-2 text-sm">重置</button>
+      {tab === 'handled' && <ApprovalWorkbenchExportButton key={JSON.stringify([userId, isAdmin, exportQuery])}
+        query={exportQuery} role={role} disabled={loading || error !== null || items.length === 0} />}
     </form>
     {error && <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</div>}
     <div className="overflow-x-auto rounded-xl border border-input bg-card">

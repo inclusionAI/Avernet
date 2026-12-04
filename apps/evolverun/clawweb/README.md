@@ -20,6 +20,8 @@ launching, and product boundaries.
 - [DingTalk notification evidence](public/modules/workflow/docs/dingtalk-notifications.md): run-level and approval-node send/response history, read queries, and confirmed idempotent resends; existing run-log archive and schema unchanged.
 
 - [Terminal callback compensation](public/modules/workflow/docs/callback-compensation.md): administrator-only notification recovery in the native ClawWeb run overview for terminal runs: time ranges recover missing terminal-event logs, while explicit run IDs allow deliberate resend despite existing logs, reusing existing callback URL/signing configuration and callback logs; progress is page-local, with no new tables.
+- [Abnormal workflow runs](public/modules/workflow/docs/abnormal-runs-contract.md): permission-scoped, read-only detection of long-running node attempts and long-running flows with zero active nodes; no schema change or automated action.
+- [Workflow run recovery](public/modules/workflow/docs/run-recovery.md): single reruns and failed-node retries through the original Bot, plus administrator-only batches. OpenClaw message-delivery hosts report sends, not execution results; unavailable hosts can offer read-only previews.
 - [Approval consumption contract](public/modules/workflow/docs/approval-consumption-contract.md): terminal-run polling exclusion, durable approval acknowledgments, and schema-first rollout.
 - [Workflow timeout write policy](docs/workflow-timeout-write-policy.md): the executor decides
   when a run times out; Clawweb fences the database write and notifies the
@@ -28,5 +30,7 @@ launching, and product boundaries.
   TaskGuard, and only then restore writes. This version removes the old 4505
   checks: without isolation, do not release it independently. Nginx emergency
   filtering remains off by default; no runtime feature flag is introduced.
+- [Node result-save dispatch and failure](public/modules/workflow/docs/node-result-save-block-contract.md): authenticated dispatch registration and atomic exact-node/flow failure for an unconfirmed result save; no node redispatch.
+- [Audited manual retry v2](public/modules/workflow/docs/audited-retry-contract.md): the disabled admission, durable audit upload, and fenced target-node write contracts, covered legacy writes, and manual database preflight.
 - [Rolling-release safety](docs/rolling-release-safety.md): static asset delivery
   and shutdown behavior; not a timeout authorization policy.

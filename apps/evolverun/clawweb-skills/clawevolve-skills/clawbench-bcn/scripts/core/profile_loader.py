@@ -6,7 +6,7 @@ from pathlib import Path
 from core.case_loader import load_case
 
 
-def validate_profile(source):
+def validate_profile(source, strategy="manager-worker"):
     source = Path(source)
     if source.is_symlink():
         raise ValueError("Profile root must not be a symlink")
@@ -21,7 +21,13 @@ def validate_profile(source):
     if not isinstance(manifest.get("scopes", "production"), str):
         raise ValueError("Profile scopes must be a comma-separated string")
     bots = manifest.get("bots")
-    if not isinstance(bots, list) or len(bots) < 2:
+    if strategy not in ("solo", "manager-worker", "peer-to-peer"):
+        raise ValueError("Unsupported execution strategy")
+    if not isinstance(bots, list) or not bots:
+        raise ValueError("Profile requires members")
+    if strategy == "solo" and len(bots) != 1:
+        raise ValueError("Solo requires exactly one member")
+    if strategy != "solo" and len(bots) < 2:
         raise ValueError("A group Bench requires at least two members")
     aliases, names = set(), set()
     allowed = {"source", "profile", "name", "summary", "domains", "skills", "runtime"}
@@ -60,11 +66,11 @@ def profile_digest(source):
     return digest.hexdigest()
 
 
-def load_bench(directory):
+def load_bench(directory, strategy="manager-worker", profile_dir=None):
     directory = Path(directory).expanduser().resolve()
     case = load_case(directory / "case.md")
-    source = directory / "profiles"
-    manifest = validate_profile(source)
+    source = Path(profile_dir).expanduser() if profile_dir else directory / "profiles"
+    manifest = validate_profile(source, strategy)
     case['entry_member'] = manifest['entry_member']
     case["case_sha256"] = hashlib.sha256((directory / "case.md").read_bytes()).hexdigest()
     return case, source, manifest

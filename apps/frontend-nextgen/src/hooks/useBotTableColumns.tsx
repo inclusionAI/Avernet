@@ -36,7 +36,7 @@ export function useBotTableColumns(options: BotTableColumnOptions): DataTableCol
     onHealthCheck,
     onChangeSpace,
     onAuthorize,
-    onPublicationChanged, onPublicationGateBlocked, onPublicationDetail, onOpenEvaluation, onOpenEvalHistory,
+    onPublicationChanged, onPublicationGateBlocked, onViewPublishProgress, onOpenEvaluation, onOpenEvalHistory,
     onAction, onClaimLock, onReleaseLock,
     getInventoryActions,
     getHealthCheckAvailability,
@@ -82,7 +82,7 @@ export function useBotTableColumns(options: BotTableColumnOptions): DataTableCol
             onToggleProgress={() => toggleProgress(bot.id)}
             onPublicationChanged={onAction ? onPublicationChanged : undefined}
             onPublicationGateBlocked={onPublicationGateBlocked}
-            onPublicationDetail={onPublicationDetail}
+            onViewPublishProgress={onViewPublishProgress}
           />
         ),
       },
@@ -223,7 +223,7 @@ export function useBotTableColumns(options: BotTableColumnOptions): DataTableCol
       onAuthorize,
       onPublicationChanged,
       onPublicationGateBlocked,
-      onPublicationDetail,
+      onViewPublishProgress,
       onOpenEvaluation,
       onOpenEvalHistory,
       onAction,

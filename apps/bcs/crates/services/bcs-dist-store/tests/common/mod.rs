@@ -30,6 +30,8 @@ pub struct Recorder {
     pub model: Model,
     disabled: Option<StoreCapability>,
     calls: Mutex<Vec<String>>,
+    inbox_append_ids: Mutex<Vec<AppendId>>,
+    lose_inbox_write_before_apply: std::sync::atomic::AtomicBool,
     writes: Mutex<usize>,
     lose_write: Mutex<Option<usize>>,
     fail_write: Mutex<Option<usize>>,
@@ -40,6 +42,12 @@ pub struct Recorder {
 }
 
 impl Recorder {
+    pub fn inbox_append_ids(&self) -> Vec<AppendId> {
+        self.inbox_append_ids.lock().unwrap().clone()
+    }
+    pub fn lose_inbox_write_before_apply(&self) {
+        self.lose_inbox_write_before_apply.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
     pub fn fail_removes(&self, enabled: bool) {
         self.fail_removes.store(enabled, std::sync::atomic::Ordering::Relaxed);
     }
@@ -325,8 +333,18 @@ impl StreamStorePlugin for Recorder {
         id: AppendId,
         fields: &BTreeMap<String, Vec<u8>>,
     ) -> StoreResult<StreamId> {
+        let effect = self.write("stream.append", key);
+        if key.contains(":inbox:") {
+            self.inbox_append_ids.lock().unwrap().push(id);
+        }
+        self.paused("before.stream.append", key).await;
+        if key.contains(":inbox:")
+            && self.lose_inbox_write_before_apply.swap(false, std::sync::atomic::Ordering::Relaxed)
+        {
+            return Err(StoreError::OutcomeUnknown("injected before write".into()));
+        }
         let result = run!(
-            self.write("stream.append", key),
+            effect,
             self.model.append(key, id, fields).await
         );
         self.paused("stream.append", key).await;
@@ -343,6 +361,9 @@ impl StreamStorePlugin for Recorder {
         limit: NonZeroU32,
         reverse: bool,
     ) -> StoreResult<StreamPage> {
+        if key.contains(":inbox:") {
+            self.read("stream.range", key);
+        }
         let result = StreamStorePlugin::range(&self.model, key, start, end, limit, reverse).await;
         self.paused("stream.range", key).await;
         result
@@ -413,7 +434,6 @@ pub fn spec(group: &str) -> SessionSpec {
         authorized_agents: vec![],
         limits: SessionLimits {
             max_queued_tasks: 4,
-            max_task_steps: 32,
             task_timeout_millis: 600_000,
             max_inline_bytes: 65_536,
         },

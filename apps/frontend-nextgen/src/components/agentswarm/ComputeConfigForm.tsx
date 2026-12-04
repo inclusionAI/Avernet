@@ -87,7 +87,14 @@ export function ComputeConfigForm({
   const duplicateNames = new Set(
     spawnNames.filter((name, index, all) => name && all.indexOf(name) !== index),
   );
-  const manifestIssue = issueFor('agents')?.message;
+  // The manifest editor's own issue. Not `issueFor('agents')`: that is the
+  // roster's field, and reusing it printed every roster problem on the YAML
+  // panel as well as under the roster.
+  const manifestIssue = issueFor('manifest')?.message;
+  // A submit-level refusal has no field to sit under, so the footer is its
+  // only home. Every field issue already renders beside its own field; echoing
+  // the first one here printed the same sentence twice.
+  const footerIssue = issueFor('submit');
   // 提交前检查 counts entries that can actually be submitted: a name and a role.
   const rosterSize = draft.refs.length;
   const readyCount = draft.refs.filter((ref) => ref.body.name.trim() && ref.body.role.trim()).length;
@@ -169,9 +176,9 @@ export function ComputeConfigForm({
 
       <footer className="flex shrink-0 flex-wrap items-end justify-between gap-4 border-t border-border bg-card px-5 py-4">
         <div className="min-w-0 flex-1 space-y-2">
-          {showFieldErrors && issues.length > 0 ? (
+          {showFieldErrors && footerIssue ? (
             <p role="alert" className="m-0 text-sm text-destructive">
-              {issues[0].message}
+              {footerIssue.message}
             </p>
           ) : null}
           {/* A collision belongs next to the action it blocks, not at the top of
@@ -179,9 +186,16 @@ export function ComputeConfigForm({
           {collisionNotice}
         </div>
         {/* Never disable on validation failure: the user has to be able to retry
-            after fixing a field, and after a gateway refusal. */}
+            after fixing a field, and after a gateway refusal. An empty roster is
+            not a failure of that kind — there is nothing to fix in place — so the
+            label says what is missing instead of offering a submit that would be
+            refused by the handler below it. */}
         <Button type="submit" disabled={submitting}>
-          {submitting ? '正在提交…' : '提交计算任务'}
+          {submitting
+            ? '正在提交…'
+            : draft.refs.length === 0
+              ? '请先添加 Agent'
+              : '提交计算任务'}
         </Button>
       </footer>
 

@@ -18,6 +18,7 @@ export default function RecoveryWorkspace({
   const location = useLocation();
   const params = new URLSearchParams(location.search);
   const taskId = params.get('openMonitoringSettings') === '1' ? null : params.get('recoveryTaskId');
+  const recordId = params.get('openMonitoringSettings') === '1' ? null : params.get('recoveryRecordId');
   function setParams(values: Record<string, string | undefined>) {
     const next = new URLSearchParams(location.search);
     for (const [key, value] of Object.entries(values)) {
@@ -34,6 +35,13 @@ export default function RecoveryWorkspace({
         </p>
       ) : !ready || error || !spaceId ? (
         <ErrorBox message={error || '请先选择可访问的空间'} />
+      ) : recordId ? (
+        <RecoveryDetail
+          key={recordId}
+          recordId={recordId}
+          spaceId={String(spaceId)}
+          onBack={() => setParams({ recoveryRecordId: undefined })}
+        />
       ) : taskId ? (
         <RecoveryDetail key={taskId} taskId={taskId} onBack={() => setParams({ recoveryTaskId: undefined })} />
       ) : (
@@ -41,6 +49,7 @@ export default function RecoveryWorkspace({
           spaceId={String(spaceId)}
           params={params}
           setParams={setParams}
+          onOpenRecord={(id) => setParams({ recoveryRecordId: id })}
           onOpen={(id) => setParams({ recoveryTaskId: id })}
         />
       )}

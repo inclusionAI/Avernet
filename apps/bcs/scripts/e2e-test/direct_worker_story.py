@@ -224,8 +224,12 @@ def run(host, checks):
         def dispatch(tid):
             return host.call('dispatch', action='get', did=tid + '.agent.1')
 
-        ambiguous = send('lost-start-reply')['result']['task']['id']
+        started = send('lost-start-reply')['result']['task']
+        ambiguous = started['id']
+        host.call('trace_worker_session', sid=started['contextId'], start=True)
         host.until(agent.start_received.is_set, 'agent never received the first start')
+        wait(ambiguous, 'TASK_STATE_WORKING')
+        host.assert_start_reuses_checkpoint(started['contextId'])
         assert dispatch(ambiguous)['view']['execution']['phase'] == 'sending'
         held = host.call('connector_pending')
         # Only the Store clock moves. A retry cannot rely on the actor's earlier

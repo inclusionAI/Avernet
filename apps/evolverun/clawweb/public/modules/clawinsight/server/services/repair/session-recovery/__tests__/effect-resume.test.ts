@@ -10,6 +10,10 @@ import { AgentToolCallRepository } from "../../../../repositories/repair/agent-t
 import { SessionRecoveryAgentService } from "../agent-service.js";
 import type { RecoveryStoredTask } from "../task-contracts.js";
 
+import { logRepairEvent } from "../../common/logging.js";
+vi.mock("../../common/logging.js", async original => ({
+  ...await original<typeof import("../../common/logging.js")>(), logRepairEvent: vi.fn(),
+}));
 const hour = 3600000;
 const unknown = { delivery: "confirmed", response: "acted", effect: "unknown", summary: "尚无业务结果", evidence_ids: [] } as const;
 let db: SqliteDatabase, tasks: SessionRecoveryTaskRepository, repo: EvolveRepository, now: number;
@@ -17,6 +21,7 @@ let service: SessionRecoveryTaskService, deps: ConstructorParameters<typeof Sess
 let start: ReturnType<typeof vi.fn<(task: RecoveryStoredTask) => Promise<void>>>, getObject: ReturnType<typeof vi.fn>;
 
 beforeEach(async () => {
+  vi.mocked(logRepairEvent).mockClear();
   db = new SqliteDatabase(new Database(":memory:"));
   await runMigrations(db, "sqlite");
   repo = new EvolveRepository(db);
@@ -264,4 +269,43 @@ it("uses only status predicates for every maintenance candidate page", async () 
     expect(sql).not.toMatch(/LIKE|JSON_EXTRACT|\bOR\b/);
     expect(params).toEqual(["", 200]);
   }
+});
+
+it.each([
+  [3, 24, "window_expired"],
+  [4, 1, "resume_limit_reached"],
+  [3, 1, null],
+] as const)("classifies an undispatched reserved round: resumes=%s age=%sh", async (resumes, ageHours, reason) => {
+  await enable(1);
+  await seed("reserved-round", { status: "running", requiresFreshObservation: true,
+    executionNo: 2, effectResumeSlot: { firstExecutionNo: 3 },
+    effectWait: { firstAt: now - ageHours * hour, sinceAt: now - hour, resumes } });
+  await service.maintenance();
+  if (reason) {
+    await vi.waitFor(async () => expect(await current("reserved-round")).toMatchObject({ status: "completed", judgment: { effect: "unknown" } }));
+    expect(start).not.toHaveBeenCalled();
+    expect(logRepairEvent).toHaveBeenCalledWith("session-recovery", "session_recovery_effect_resume", "closed",
+      expect.objectContaining({ taskId: "reserved-round", resumes, reason }));
+  } else {
+    await vi.waitFor(() => expect(start).toHaveBeenCalledOnce());
+    expect((await current("reserved-round")).status).toBe("running");
+    expect(vi.mocked(logRepairEvent).mock.calls.filter(([, , event]) => event === "closed")).toEqual([]);
+  }
+});
+
+it("keeps the committed closeout reason when the clock advances before logging", async () => {
+  await new AppConfigRepository(db).create({ config_key: "session_recovery_effect_resume_pre",
+    config_json: '{"concurrency":1,"intervalSeconds":600,"windowSeconds":1200,"maxResumes":3}' });
+  await seed("next-outside-window", { effectWait: { firstAt: now - 600000, sinceAt: now, resumes: 0 } });
+  const update = tasks.update.bind(tasks);
+  vi.spyOn(tasks, "update").mockImplementation(async (...args) => {
+    const saved = await update(...args);
+    if (saved?.taskId === "next-outside-window" && saved.status === "completed") now += hour;
+    return saved;
+  });
+  // The next interval lies exactly at the window boundary; the window has not expired yet.
+  await service.maintenance();
+  expect((await current("next-outside-window")).status).toBe("completed");
+  expect(logRepairEvent).toHaveBeenCalledWith("session-recovery", "session_recovery_effect_resume", "closed",
+    expect.objectContaining({ taskId: "next-outside-window", reason: "next_resume_outside_window" }));
 });

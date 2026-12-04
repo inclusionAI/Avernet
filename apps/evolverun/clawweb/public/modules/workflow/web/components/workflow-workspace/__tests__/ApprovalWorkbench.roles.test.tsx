@@ -16,6 +16,7 @@ function response(body: unknown) { return {ok: true, json: async () => body} }
 function detail(canAct = false) {
   return {id: 1, flowId: 'flow-1', nodeId: 'review', workflowId: 'expense', workflowTitle: '费用审批',
     approvalType: null, message: '审批详情内容', cardFields: [], approverIds: ['00123'], approverNames: ['张三'],
+    notificationIds: item.notificationIds, notificationNames: item.notificationNames,
     approvalPolicy: 'any', approvedBy: [], rejectedBy: [], status: 'pending', deliveryMode: 'card-web',
     createdAt: 100, resolvedAt: null, canAct}
 }
@@ -148,13 +149,13 @@ it.each([['pending', 'approver'], ['pending', 'notifier'], ['handled', 'approver
   expect(within(row).getByText('012')).toBeInTheDocument()
 })
 
-it.each([null, undefined])('marks %s legacy notification recipients as unknown, without substituting approvers', async notificationIds => {
+it.each([null, undefined])('shows %s legacy notification recipients as empty, without substituting approvers', async notificationIds => {
   mockServer([{...item, notificationIds, notificationNames: null}])
   render(<ApprovalWorkbench isAdmin={false}/>)
   const row = (await screen.findByText('费用审批')).closest('tr')!
   const cells = within(row).getAllByRole('cell')
   expect(cells[3]).toHaveTextContent('张三 (00123)')
-  expect(cells[4]).toHaveTextContent('历史任务未记录')
+  expect(cells[4]).toHaveTextContent('—')
   expect(cells[4]).not.toHaveTextContent('00123')
 })
 
@@ -166,7 +167,23 @@ it('distinguishes a recorded empty notification list from unknown names with kno
   const recipients = within(rows[1].closest('tr')!).getAllByRole('cell')[4]
   expect(recipients).toHaveTextContent('789')
   expect(recipients).toHaveTextContent('012')
-  expect(recipients).not.toHaveTextContent('历史任务未记录')
+  expect(recipients).not.toHaveTextContent('—')
+})
+
+it.each(['pending', 'handled'] as const)('shows the saved notification recipients in the read-only %s detail drawer', async tab => {
+  const fetcher = mockServer()
+  render(<ApprovalWorkbench isAdmin={false}/>)
+  await screen.findByText('费用审批')
+  await selectTab(tab)
+  await userEvent.click(screen.getByRole('button', {name: '查看详情'}))
+
+  expect(await screen.findByText('通知人', {selector: 'div'})).toBeVisible()
+  const recipients = within(screen.getByRole('list'))
+  expect(recipients.getByText('李四 (789)')).toBeVisible()
+  expect(recipients.getByText('012')).toBeVisible()
+  expect(recipients.queryByText('张三')).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', {name: '通过'})).not.toBeInTheDocument()
+  expect(fetcher).toHaveBeenCalledWith('/api/approval/workbench/1')
 })
 
 it('expands and collapses readable params_json and input_json as React-escaped text', async () => {

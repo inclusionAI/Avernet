@@ -1,7 +1,7 @@
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { planAnchor, recoveryEntryAnchor, recoveryJourney } from '@/domain/recovery/journey';
-import { recoveryTime } from '@/domain/recovery/presentation';
+import { isOwnerHandoff, recoveryStatus, recoveryTime } from '@/domain/recovery/presentation';
 import { object, readableReport, text } from '@/domain/recovery/report';
 import type { RecoveryPlan, RecoveryTask } from '@/domain/recovery/types';
 import { Check, CircleHelp } from 'lucide-react';
@@ -74,10 +74,13 @@ export function RecoveryHistory({ task, children }: { task: RecoveryTask; childr
               ? '待确认方案'
               : '待你处理'
             : entry.progress?.state ?? entry.status ?? '已记录',
-          done: !awaiting && entry.tone === 'success',
+          done: !awaiting && (entry.tone === 'success' || entry.phase === 'handoff'),
         };
       }),
-    ...(!observed && task.completionReason !== 'user_continued'
+    ...(!task.simulation && isOwnerHandoff(task) && !entries.some((entry) => entry.phase === 'handoff')
+      ? [{ id: 'owner-cooperation', label: '转交 Owner', state: '自愈已结束', done: true }]
+      : []),
+    ...(!observed && active && task.completionReason !== 'user_continued'
       ? [
           {
             id: 'recovery-result',
@@ -107,21 +110,25 @@ export function RecoveryHistory({ task, children }: { task: RecoveryTask; childr
   return (
     <>
       <Section title="执行进度">
-        <div className="mb-4 flex items-center gap-3 text-xs text-muted-foreground">
-          <div
-            className="h-1.5 flex-1 overflow-hidden rounded-full bg-muted"
-            role="progressbar"
-            aria-label="自愈节点完成数"
-            aria-valuemin={0}
-            aria-valuemax={nodes.length}
-            aria-valuenow={done}
-          >
-            <div className="h-full bg-primary" style={{ width: `${(100 * done) / nodes.length}%` }} />
+        {active ? (
+          <div className="mb-4 flex items-center gap-3 text-xs text-muted-foreground">
+            <div
+              className="h-1.5 flex-1 overflow-hidden rounded-full bg-muted"
+              role="progressbar"
+              aria-label="自愈节点完成数"
+              aria-valuemin={0}
+              aria-valuemax={nodes.length}
+              aria-valuenow={done}
+            >
+              <div className="h-full bg-primary" style={{ width: `${(100 * done) / nodes.length}%` }} />
+            </div>
+            <span>
+              已完成 {done} / {nodes.length} 个节点
+            </span>
           </div>
-          <span>
-            已完成 {done} / {nodes.length} 个节点
-          </span>
-        </div>
+        ) : (
+          <p className="mb-4 text-sm text-muted-foreground">自愈流程已结束 · {recoveryStatus(task).label}</p>
+        )}
         <ol className="m-0 flex list-none overflow-x-auto p-0 pb-2">
           {nodes.map(({ id, label, state, done: finished }, index) => (
             <li key={id} className="tc-recovery-progress-node relative min-w-[105px] flex-1 px-2 text-center">
@@ -147,9 +154,9 @@ export function RecoveryHistory({ task, children }: { task: RecoveryTask; childr
           ))}
         </ol>
         {(permissionWaiting || planWaiting) && (
-          <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-md bg-primary/5 p-3 text-sm">
-            <div className="min-w-0">
-              <strong>{permissionWaiting ? '需要你处理配合事项' : '等待你确认修复方案'}</strong>
+          <div className="mt-3 flex flex-col items-start gap-3 rounded-md bg-primary/5 p-3 text-sm">
+            <div className="min-w-0 w-full space-y-2">
+              <strong className="block">{permissionWaiting ? '需要你处理配合事项' : '等待你确认修复方案'}</strong>
               {permissionWaiting && task.ownerRequest?.summary && (
                 <MarkdownReport content={readableReport(task.ownerRequest.summary)} />
               )}

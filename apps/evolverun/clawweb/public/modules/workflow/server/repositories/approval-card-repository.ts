@@ -1,3 +1,6 @@
+import { auditedApprovalResult, INVALID_AUDITED_APPROVAL_OUTPUT, type AuditedApprovalDecision } from '../contracts/audited-retry-approval.js';
+import { auditedApprovalClockMs, lockAuditedApprovalVoteScope, recordAuditedApprovalVote, type AuditedApprovalVoteScope } from './audited-retry-approval-vote.js';
+import { hasAuditedRetryOwner } from "./legacy-retry-write-fence.js";
 /**
  * Approval card repository — DB-backed CRUD for card-web approval cards.
  *
@@ -46,7 +49,7 @@ export type ApprovalCardRow = {
   comment: string | null;
   gmt_create?: number | string;
   gmt_modified?: number | string;
-  /** Storage-only metadata, excluded from legacy public/poller projections. */
+  /** Stored delivery targets, excluded from the default reader and poller projections. */
   notification_ids?: string | null;
   notification_names?: string | null;
 };
@@ -75,6 +78,7 @@ export type ApprovalActionResult = {
   approvedBy: string[];
   rejectedBy: string[];
   error?: string;
+  code?: typeof INVALID_AUDITED_APPROVAL_OUTPUT;
 };
 
 /** Explicit legacy wire shape; adding storage columns must not widen public/poller reads. */
@@ -116,6 +120,12 @@ export type ApprovalCardCreationResult = {
   existing: ApprovalCardRow | null;
 };
 
+/** Persistence-only mode: browser pages still present it as card-web. Old
+ * pollers that select only card-web cannot consume these attempt-bound cards. */
+export const AUDITED_CARD_WEB_MODE = 'audited-retry-card-web';
+export class AuditedApprovalWriteConflict extends Error {}
+export const publicApprovalDeliveryMode = (mode: string) => mode === AUDITED_CARD_WEB_MODE ? 'card-web' : mode;
+
 export class ApprovalCardRepository {
   constructor(private db: IDatabase) {}
 
@@ -123,7 +133,7 @@ export class ApprovalCardRepository {
   async create(card: ApprovalCardCreate): Promise<number> {
     try {
       // Writers report resolved notification targets; omission is UNKNOWN, not approvers.
-      const now = Math.floor(Date.now() / 1000);
+      const now = Math.floor((card.deliveryMode === AUDITED_CARD_WEB_MODE ? await auditedApprovalClockMs(this.db) : Date.now()) / 1000);
       const approvers = normalizeApprovalPeople(card.approverIds, card.approverNames);
       if (!approvers.length) throw new Error("nonempty approverIds required");
       if (card.notificationNames !== undefined && card.notificationIds === undefined) {
@@ -184,12 +194,11 @@ export class ApprovalCardRepository {
       // lock the owning flow row before the pending lookup and keep it until insert
       // commit so two workers cannot both see no pending row.
       const inserted = await this.db.transaction(async tx => {
-        if (tx.dbType === "mysql" || tx.dbType === "zdas") {
-          await tx.exec("UPDATE flow_runs SET gmt_modified = gmt_modified WHERE flow_id = ?", [card.flowId]);
-        }
+        await this.lockLegacyCardWriter(tx, card.flowId);
+        if (card.deliveryMode === AUDITED_CARD_WEB_MODE) throw new AuditedApprovalWriteConflict();
         const existing = await tx.query<ApprovalCardRow>(
           `SELECT id, notification_ids, notification_names FROM approval_cards
-           WHERE flow_id = ? AND node_id = ? AND status = 'pending' ORDER BY id DESC LIMIT 1`,
+           WHERE flow_id = ? AND node_id = ? AND status = 'pending' AND delivery_mode <> '${AUDITED_CARD_WEB_MODE}' ORDER BY id DESC LIMIT 1`,
           [card.flowId, card.nodeId],
         );
         if (existing[0]) return { id: existing[0].id, inserted: false, existing: existing[0] };
@@ -250,12 +259,29 @@ export class ApprovalCardRepository {
     }
   }
 
+  /** Opt-in for verified browser reads only; never select launch-input snapshots here. */
+  private async readCards(where: string, params: unknown[], includeNotificationRecipients: boolean): Promise<ApprovalCardRow[]> {
+    const optionalColumns = includeNotificationRecipients ? ["notification_ids", "notification_names"] : [];
+    while (true) {
+      try {
+        const columns = [...APPROVAL_CARD_LEGACY_COLUMNS, ...optionalColumns].join(", ");
+        return await this.db.query<ApprovalCardRow>(
+          `SELECT ${columns} FROM approval_cards ${where}`, params,
+        );
+      } catch (error) {
+        const message = error instanceof Error ? error.message : "";
+        const missing = /^(?:ER_BAD_FIELD_ERROR:\s*)?(?:no such column|unknown column):?\s+['"`]?(notification_(?:ids|names))['"`]?(?: in 'field list')?$/i.exec(message);
+        const index = missing ? optionalColumns.indexOf(missing[1].toLowerCase()) : -1;
+        if (index < 0) throw error;
+        // On partially migrated databases, keep reading the other optional column.
+        optionalColumns.splice(index, 1);
+      }
+    }
+  }
+
   /** Find an approval card by its ID. */
-  async findById(id: number): Promise<ApprovalCardRow | null> {
-    const rows = await this.db.query<ApprovalCardRow>(
-      `SELECT ${approvalCardLegacyProjection()} FROM approval_cards WHERE id = ?`,
-      [id],
-    );
+  async findById(id: number, { includeNotificationRecipients = false } = {}): Promise<ApprovalCardRow | null> {
+    const rows = await this.readCards("WHERE id = ?", [id], includeNotificationRecipients);
     return rows[0] ?? null;
   }
 
@@ -270,26 +296,38 @@ export class ApprovalCardRepository {
   /** Find the newest pending approval card by flowId + nodeId. */
   async findPendingByFlowNode(flowId: string, nodeId: string): Promise<ApprovalCardRow | null> {
     const rows = await this.db.query<ApprovalCardRow>(
-      `SELECT ${approvalCardLegacyProjection()} FROM approval_cards WHERE flow_id = ? AND node_id = ? AND status = 'pending' ORDER BY created_at DESC LIMIT 1`,
+      `SELECT ${approvalCardLegacyProjection()} FROM approval_cards WHERE flow_id = ? AND node_id = ? AND status = 'pending' AND delivery_mode <> '${AUDITED_CARD_WEB_MODE}' ORDER BY created_at DESC LIMIT 1`,
       [flowId, nodeId],
     );
     return rows[0] ?? null;
   }
 
-  /** Internal creation reconciliation only; never used by the legacy poller/public routes. */
+  private async lockLegacyCardWriter(tx: IDatabase, flowId: string): Promise<void> {
+    const lock = tx.dialect.driver === 'mysql2' ? ' FOR UPDATE' : '';
+    const [parent] = await tx.query<{flow_id: string}>(`SELECT flow_id FROM flow_runs WHERE flow_id = ?${lock}`, [flowId]);
+    if (await hasAuditedRetryOwner(tx, flowId) || (parent && parent.flow_id !== flowId && await hasAuditedRetryOwner(tx, parent.flow_id))) {
+      throw new AuditedApprovalWriteConflict();
+    }
+  }
+
+  /** Internal creation reconciliation only; never expose the new attempt to an old poller. */
   async findPendingForCreation(flowId: string, nodeId: string): Promise<ApprovalCardRow | null> {
-    const rows = await this.db.query<ApprovalCardRow>(
-      `SELECT ${approvalCardLegacyProjection()}, notification_ids, notification_names FROM approval_cards WHERE flow_id = ? AND node_id = ? AND status = 'pending' ORDER BY id DESC LIMIT 1`,
-      [flowId, nodeId],
-    );
-    return rows[0] ?? null;
+    return this.db.transaction(async tx => {
+      await this.lockLegacyCardWriter(tx, flowId);
+      const rows = await tx.query<ApprovalCardRow>(
+        `SELECT ${approvalCardLegacyProjection()}, notification_ids, notification_names FROM approval_cards WHERE flow_id = ? AND node_id = ? AND status = 'pending' AND delivery_mode <> '${AUDITED_CARD_WEB_MODE}' ORDER BY id DESC LIMIT 1`,
+        [flowId, nodeId],
+      );
+      return rows[0] ?? null;
+    });
   }
 
   /** Find all approval cards for a given flow (run), newest first. */
-  async findByFlowId(flowId: string): Promise<ApprovalCardRow[]> {
-    return this.db.query<ApprovalCardRow>(
-      `SELECT ${approvalCardLegacyProjection()} FROM approval_cards WHERE flow_id = ? ORDER BY created_at DESC`,
+  async findByFlowId(flowId: string, { includeNotificationRecipients = false } = {}): Promise<ApprovalCardRow[]> {
+    return this.readCards(
+      "WHERE flow_id = ? ORDER BY created_at DESC",
       [flowId],
+      includeNotificationRecipients,
     );
   }
 
@@ -326,11 +364,34 @@ export class ApprovalCardRepository {
     comment?: string,
     retryAttempt = 0,
   ): Promise<ApprovalActionResult> {
-    const card = await this.findById(cardId);
-    if (!card) {
-      return { ok: false, status: "pending", approvedBy: [], rejectedBy: [], error: "审批记录未找到" };
+    const initial = await this.findById(cardId);
+    const unavailable = () => ({ ok: false, status: "pending" as const, approvedBy: [], rejectedBy: [], error: "该审批已过期或未绑定当前重试" });
+    if (!initial) return { ...unavailable(), error: "审批记录未找到" };
+    const result = await this.db.transaction(async tx => {
+      const lock = tx.dialect.driver === 'mysql2' ? ' FOR UPDATE' : '';
+      const [parent] = await tx.query<{flow_id: string; status: string}>(`SELECT flow_id,status FROM flow_runs WHERE flow_id = ?${lock}`, [initial.flow_id]);
+      const repo = new ApprovalCardRepository(tx);
+      const card = await repo.findById(cardId);
+      if (!card || card.flow_id !== initial.flow_id || card.node_id !== initial.node_id || card.delivery_mode !== initial.delivery_mode) return unavailable();
+      let auditedScope: AuditedApprovalVoteScope | undefined;
+      if (card.delivery_mode === AUDITED_CARD_WEB_MODE) {
+        if (!parent || parent.flow_id !== card.flow_id || parent.status !== 'running') return unavailable();
+        const bound = await lockAuditedApprovalVoteScope(tx, card);
+        if (!bound) return unavailable();
+        auditedScope = bound;
+      } else if (await hasAuditedRetryOwner(tx, card.flow_id)
+        || (parent && parent.flow_id !== card.flow_id && await hasAuditedRetryOwner(tx, parent.flow_id))) return unavailable();
+      return repo.recordLockedAction(card, empId, action, comment, auditedScope);
+    });
+    if (result.error === "审批状态已变更，请刷新后重试" && retryAttempt < 3) {
+      return this.recordAction(cardId, empId, action, comment, retryAttempt + 1);
     }
+    return result;
+  }
 
+  private async recordLockedAction(card: ApprovalCardRow, empId: string, action: 'approve' | 'reject', comment?: string,
+    auditedScope?: AuditedApprovalVoteScope): Promise<ApprovalActionResult> {
+    const cardId = card.id;
     if (!this.isApprover(card, empId)) {
       return { ok: false, status: "pending" as const, approvedBy: [], rejectedBy: [], error: "您不是此审批的授权审批人" };
     }
@@ -350,6 +411,13 @@ export class ApprovalCardRepository {
     // Find the canonical empId from the configured approver list.
     // We compare ignoring leading zeros, but store using the DB's original format.
     const rawApproverIds = this.parseList(card.approver_ids);
+    if (auditedScope) {
+      const priorVoters = [...rawApprovedBy, ...rawRejectedBy];
+      if (new Set(priorVoters).size !== priorVoters.length || priorVoters.some(id => !rawApproverIds.includes(id))
+        || this.evaluatePolicy(rawApproverIds, rawApprovedBy, rawRejectedBy, card.approval_policy).status !== 'pending') {
+        return { ok: false, status: 'pending', approvedBy: [], rejectedBy: [], error: '该审批已过期或未绑定当前重试' };
+      }
+    }
     const canonicalEmpId = rawApproverIds.find((id) => normalize(id) === normalizedEmpId) ?? empId;
 
     // Idempotent: already performed this exact action
@@ -358,6 +426,11 @@ export class ApprovalCardRepository {
     }
     if (action === "reject" && rawRejectedBy.some((id) => normalize(id) === normalizedEmpId)) {
       return this.evaluatePolicy(approverIds, rawApprovedBy, rawRejectedBy, card.approval_policy);
+    }
+
+    // For audited cards, an already accepted vote cannot switch via a different browser endpoint.
+    if (auditedScope && [...rawApprovedBy, ...rawRejectedBy].some(id => normalize(id) === normalizedEmpId)) {
+      return { ok: false, status: 'pending', approvedBy: rawApprovedBy, rejectedBy: rawRejectedBy, error: '您已处理此审批，请刷新工作台' };
     }
 
     // Apply action using the canonical empId (preserves leading zeros from DB config).
@@ -381,19 +454,29 @@ export class ApprovalCardRepository {
     // Update database
     const newStatus = policyResult.status;
     // resolved_at is BIGINT (unix timestamp) in MySQL / INTEGER in SQLite — always use integer.
-    const resolvedAt = newStatus !== "pending" ? Math.floor(Date.now() / 1000) : null;
+    const resolvedAtMs = newStatus !== "pending" ? (auditedScope ? await auditedApprovalClockMs(this.db) : Date.now()) : null;
+    const resolvedAt = resolvedAtMs === null ? null : Math.floor(resolvedAtMs / 1000);
 
+    const decision: AuditedApprovalDecision | undefined = auditedScope && newStatus !== 'pending' && resolvedAt !== null
+      ? { status: newStatus, reviewer: canonicalEmpId, resolvedAt, comment: comment ?? null } : undefined;
+    if (decision && !auditedApprovalResult(decision)) {
+      return { ok: false, status: 'pending', approvedBy: rawApprovedBy, rejectedBy: rawRejectedBy,
+        code: INVALID_AUDITED_APPROVAL_OUTPUT, error: '审批意见过长或格式不受支持，请精简后重新提交' };
+    }
+    if (decision && decision.resolvedAt < Number(card.created_at)) throw new Error('Audited approval clock precedes card creation');
+    // The audited card's comment belongs only to its terminal vote (including an explicit NULL).
+    // Legacy cards retain their historical comment-coalescing behavior.
     const update = await this.db.exec(
       `UPDATE approval_cards
        SET approved_by = ?, rejected_by = ?, status = ?, resolved_at = COALESCE(?, resolved_at),
-           comment = COALESCE(?, comment)
+           comment = ${auditedScope ? '?' : 'COALESCE(?, comment)'}
        WHERE id = ? AND status = ? AND approved_by = ? AND rejected_by = ?`,
       [
         approvedBy.join(","),
         rejectedBy.join(","),
         newStatus,
         resolvedAt,
-        comment ?? null,
+        auditedScope ? decision?.comment ?? null : comment ?? null,
         cardId,
         card.status,
         card.approved_by,
@@ -405,8 +488,17 @@ export class ApprovalCardRepository {
     });
 
     if (update.affectedRows === 0) {
-      if (retryAttempt < 3) return this.recordAction(cardId, empId, action, comment, retryAttempt + 1);
       return { ok: false, status: "pending", approvedBy: [], rejectedBy: [], error: "审批状态已变更，请刷新后重试" };
+    }
+    if (decision && auditedScope && resolvedAtMs !== null) {
+      if (update.affectedRows !== 1) throw new Error('Audited approval did not update exactly one card');
+      await recordAuditedApprovalVote(this.db, auditedScope, decision, resolvedAtMs);
+      const persisted = await this.findById(cardId);
+      if (!persisted || persisted.status !== decision.status || Number(persisted.resolved_at) !== decision.resolvedAt
+        || persisted.approver_ids !== card.approver_ids || persisted.approval_policy !== card.approval_policy
+        || persisted.comment !== decision.comment || persisted.approved_by !== approvedBy.join(',') || persisted.rejected_by !== rejectedBy.join(',')) {
+        throw new Error('Audited approval decision did not persist exactly');
+      }
     }
     return policyResult;
   }

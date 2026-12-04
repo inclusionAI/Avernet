@@ -5,7 +5,7 @@ import shutil
 import subprocess
 
 
-def load_local_config(model_path=None, output_dir=None):
+def load_local_config(model_path=None, output_dir=None, strategy="manager-worker"):
     repo = next((p for p in Path(__file__).resolve().parents if (p / 'apps/bcs').is_dir()), None)
     if repo is None:
         raise ValueError('Local mode requires an Avernet checkout')
@@ -31,10 +31,10 @@ def load_local_config(model_path=None, output_dir=None):
         raise ValueError('Select Node.js >=22.19 in PATH before starting the Bench')
     plugin = repo / 'apps/bcs/crates/plugins/openclaw-channel-bcn'
     plugin = next((p for p in (plugin, plugin / 'package') if (p / 'dist/esm/index.js').is_file()), None)
-    if plugin is None:
+    if plugin is None and strategy != "solo":
         raise ValueError('Build the BCN plugin before running the Bench')
     return {'repository': repo, 'output_dir': Path(output_dir or '~/.cache/clawbench-bcn/runs').expanduser().resolve(),
-        'model_config_path': path.resolve(), 'model_data': model, 'provider': provider, 'model_id': model_id,
+        'strategy': strategy, 'model_config_path': path.resolve(), 'model_data': model, 'provider': provider, 'model_id': model_id,
         'bcs_url': 'http://127.0.0.1:21000', 'openclaw': openclaw, 'plugin_path': plugin,
         'port_start': 32001, 'startup_timeout_seconds': 120,
         'judge': {'timeout_seconds': 120}}

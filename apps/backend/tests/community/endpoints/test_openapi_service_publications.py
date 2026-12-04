@@ -60,6 +60,7 @@ _BOT_ID = "lifecycle-bot"
 _KEY = "service-publications-framework-signing-key-32b"
 _LIFECYCLE = "/openapi/v1/bots/{bot_id}/lifecycle"
 _LIFECYCLE_UPGRADE = f"{_LIFECYCLE}/{{publication_id}}/upgrade"
+_LIFECYCLE_PROGRESS = f"{_LIFECYCLE}/{{publication_id}}/progress"
 _EDIT_LOCK = "/openapi/v1/bots/{bot_id}/edit-lock"
 _PATH_PARAMS = {"bot_id": _BOT_ID}
 #: Timestamps as a string, the shape the facade's own projection emits and the
@@ -178,6 +179,24 @@ def _seed_happy_services(world) -> None:
         result["card_id"] = f"service:{bot_id}:{publication_id}"
         return result
 
+    def get_publish_progress(_self, bot_id, publication_id, **_kwargs):
+        # Raw BaaS progress dict, passed through ``Envelope[dict[str, Any]]``.
+        # ``publication_id`` off the path is echoed so the case proves the path
+        # param reached the facade; ``status`` pins a shape only this op emits.
+        return {
+            "bot_id": bot_id,
+            "publication_id": publication_id,
+            "status": "SUCCESS",
+            "overall_progress": {
+                "total_batches": 1,
+                "completed_batches": 1,
+                "total_devices": 1,
+                "processed_devices": 1,
+                "failed_devices": 0,
+                "progress_percentage": 100,
+            },
+        }
+
     def get_service_config(_self, bot_id, **_kwargs):
         return {"bot_id": bot_id, "should_approval": False}
 
@@ -218,6 +237,7 @@ def _seed_happy_services(world) -> None:
             "offline": offline,
             "retry": retry,
             "delete_initial_draft": delete_initial_draft,
+            "get_publish_progress": get_publish_progress,
         },
     )
 
@@ -297,6 +317,22 @@ _HAPPY_CASES = (
         ),
         200,
         {"code": 200000, "data": {"card_id": _CARD_ID, "status": "draft"}},
+    ),
+    (
+        "GET",
+        _LIFECYCLE_PROGRESS,
+        CaseInput(
+            path_params={**_PATH_PARAMS, "publication_id": _PUBLICATION_ID},
+            query_params=_QUERY,
+            headers=_HEADERS,
+        ),
+        200,
+        # ``publication_id`` is the path param travelling the whole way through;
+        # ``status`` is the stand-in's marker. No action verbs — read-only.
+        {
+            "code": 200000,
+            "data": {"publication_id": _PUBLICATION_ID, "status": "SUCCESS"},
+        },
     ),
     (
         "GET",

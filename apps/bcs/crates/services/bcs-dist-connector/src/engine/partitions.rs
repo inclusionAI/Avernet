@@ -320,6 +320,7 @@ impl ConnectorEngine {
             .map(|(p, c)| (*p, c.clone()))
             .collect();
         if owned.is_empty() {
+            tracing::info!(pool = %self.inner.config.pool.0, "no partition owned; nothing to hand over");
             return 0;
         }
         let listed_at = Instant::now();
@@ -335,6 +336,15 @@ impl ConnectorEngine {
         };
         let members = members.unwrap_or_default();
         let members = members.as_slice();
+        let offered = owned.len();
+        let me = &self.inner.config.me;
+        let peers: Vec<&str> = members
+            .iter()
+            .filter(|m| m.instance != *me && !m.draining)
+            .map(|m| m.instance.node.as_str())
+            .collect();
+        tracing::info!(pool = %self.inner.config.pool.0, partitions = ?owned.iter().map(|(p, _)| *p).collect::<Vec<_>>(),
+            peers = ?peers, "partition handoff started");
         let handed: Vec<bool> = stream::iter(owned)
             .map(|(partition, claim)| async move {
                 let handed = self.hand_off_one(partition, &claim, members, listed_at, deadline).await;
@@ -346,7 +356,10 @@ impl ConnectorEngine {
             .buffer_unordered(HANDOFF_CONCURRENCY)
             .collect()
             .await;
-        handed.into_iter().filter(|handed| !handed).count()
+        let left = handed.into_iter().filter(|handed| !handed).count();
+        tracing::info!(pool = %self.inner.config.pool.0, offered, handed_over = offered - left, left,
+            "partition handoff finished");
+        left
     }
 
     /// Offers one partition to the peers in HRW order until one takes it, it
@@ -428,6 +441,8 @@ impl ConnectorEngine {
                 target: target.instance.clone(),
                 grace: deadline.saturating_duration_since(now),
             };
+            tracing::info!(partition, target = %target.instance.node, attempt, epoch = claim.owner.epoch.0,
+                "offering partition to peer");
             let outcome = tokio::time::timeout_at(answer_by, inner.ports.peers.handoff(&target, request.clone())).await;
             match outcome {
                 Ok(Ok(HandoffOutcome::Accepted(record)))
@@ -471,16 +486,18 @@ impl ConnectorEngine {
     pub(super) async fn accept(&self, request: HandoffRequest) -> Result<HandoffOutcome, RuntimeError> {
         let inner = &self.inner;
         let partition = request.from.shard.0;
+        let source = request.from.owner.instance.node.clone();
         if request.target != inner.config.me || partition >= inner.ports.queue.command_partitions() {
+            tracing::info!(partition, %source, target = %request.target.node, "handoff offer fenced: not for this instance");
             return Ok(HandoffOutcome::Fenced);
         }
-        let ready = inner.ready.load(Ordering::SeqCst) && !inner.draining.load(Ordering::SeqCst);
-        if !ready || request.grace.is_zero() {
+        let (started, draining) = (inner.ready.load(Ordering::SeqCst), inner.draining.load(Ordering::SeqCst));
+        if !started || draining || request.grace.is_zero() {
             let current = timeout(inner.config.peer_timeout, inner.ports.partitions.current(request.from.shard))
                 .await
                 .map_err(|_| failed("partition_owner_unknown"))?
                 .map_err(|_| failed("partition_owner_unknown"))?;
-            return Ok(match current {
+            let answer = match current {
                 Some(record)
                     if record.claim.owner.instance == inner.config.me
                         && record.handoff.as_ref().is_some_and(|h| h.request_id == request.request_id) =>
@@ -489,7 +506,10 @@ impl ConnectorEngine {
                 }
                 Some(record) if record.claim == request.from => HandoffOutcome::Rejected,
                 _ => HandoffOutcome::Fenced,
-            });
+            };
+            tracing::info!(partition, %source, ready = started, draining, grace_ms = request.grace.as_millis() as u64,
+                answer = ?answer, "handoff offer not taken: this instance cannot take partitions now");
+            return Ok(answer);
         }
         let outcome = timeout(inner.config.peer_timeout, inner.ports.partitions.handoff(request))
             .await
@@ -499,8 +519,10 @@ impl ConnectorEngine {
                 failed("partition_handoff_failed")
             })?;
         if let HandoffOutcome::Accepted(record) = &outcome {
-            tracing::info!(partition, pool = %inner.config.pool.0, epoch = record.claim.owner.epoch.0, "partition taken over by handoff");
+            tracing::info!(partition, pool = %inner.config.pool.0, %source, epoch = record.claim.owner.epoch.0, "partition taken over by handoff");
             lock(&inner.ownership).keep(partition, record.claim.clone());
+        } else {
+            tracing::info!(partition, %source, answer = ?outcome, "handoff offer not committed by the owner record");
         }
         Ok(outcome)
     }

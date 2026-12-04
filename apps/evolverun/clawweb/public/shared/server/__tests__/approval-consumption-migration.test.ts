@@ -1,3 +1,4 @@
+import { legacyRetryTableStatements } from './legacy-retry-audit-fixture.js';
 import Database from 'better-sqlite3';
 import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -31,7 +32,10 @@ async function legacyDb() {
   opened.push(db);
   await db.exec('CREATE TABLE schema_version (version INTEGER, description TEXT)');
   await db.exec("INSERT INTO schema_version VALUES (158, 'pre-consumption ledger')");
+  // v158 already has flow_runs; later migrations still run from this fixture.
+  await db.exec('CREATE TABLE flow_runs (id INTEGER PRIMARY KEY, gmt_modified INTEGER, parent_flow_id VARCHAR(255) DEFAULT NULL, root_flow_id VARCHAR(255) DEFAULT NULL)');
   await db.exec(legacyTableDdl);
+  for (const ddl of legacyRetryTableStatements()) await db.exec(ddl);
   for (const [status, mode, comment, resolved, approved, rejected] of [
     ['pending', 'card-web', null, null, '', ''],
     ['approved', 'card-web', '{"text":"accepted"}', 101, 'approver-a', ''],

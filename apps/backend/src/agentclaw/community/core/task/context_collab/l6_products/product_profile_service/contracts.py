@@ -130,6 +130,26 @@ class ProductProfileServiceProtocol(Protocol):
     ) -> StageRolloutDetails: ...
 
 
+@runtime_checkable
+class ProductProfileConfigAdminProtocol(Protocol):
+    """Exceptional full-config replacement, not a Profile lifecycle edit.
+
+    Requires a trusted authenticated human actor, without super-admin or owner
+    authorization. The positive Profile primary key is resolved without
+    env/avernet_tenant filtering in the connected DB. Every logged-in human may
+    replace any reachable Profile; library callers must bind trusted identity.
+    Validate the complete versioned YAML but persist it verbatim; ONLINE and
+    OFFLINE Profiles are writable. Every other column, including audit and GMT
+    metadata, remains unchanged. Ordinary APIs retain their isolation/lifecycle
+    rules. No Collet, rollout, Bot instruction or dispatch is created.
+    """
+
+    @abstractmethod
+    async def replace_config(self, profile_id: int, config: str) -> int:
+        """Return the replaced Profile ID; missing rows fail without an insert."""
+        ...
+
+
 class RolloutList(list[ColletRollout]):
     """List result with transport/control metadata, not extra domain fields."""
 

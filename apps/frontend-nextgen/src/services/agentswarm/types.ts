@@ -180,6 +180,33 @@ export interface RunOptionsDTO {
   max_attempts?: number | null;
 }
 
+/**
+ * A roster entry described by an existing Bot.
+ *
+ * The gateway exports that Bot's configuration at submit and snapshots the
+ * result onto the run, so the run executes what it was submitted with even if
+ * the Bot changes afterwards. Nothing is saved as a template.
+ */
+export interface AgentBotRefDTO {
+  bot_id: string;
+  /** The Bot's owner: a bot_id is not globally unique. */
+  owner_id: string;
+  /** Catalog name to spawn under. Defaults to the source Bot's name. */
+  alias?: string | null;
+  role?: string;
+  instructions?: string;
+  /** Defaults to a bot-kind agent: a Bot reference describes a persona. */
+  kind?: AgentKind | null;
+  engine?: string | null;
+  bot_type?: string | null;
+  /**
+   * The Bot whose identity this agent runs under. Defaults to the source Bot —
+   * an agent exported from a Bot runs as that Bot. Use it only to point an
+   * agent at a different identity.
+   */
+  identity_bot_id?: string | null;
+}
+
 /** A roster entry that names a stored definition instead of restating it. */
 export interface AgentDefinitionRefDTO {
   definition_id: string;
@@ -190,12 +217,24 @@ export interface AgentDefinitionRefDTO {
   alias?: string | null;
 }
 
+/** A catalog entry's provenance, as the run detail reports it. */
+export interface AgentCatalogProvenance {
+  definition_id?: string | null;
+  definition_row_id?: number | null;
+  source_bot_id?: string | null;
+  source_bot_owner_id?: string | null;
+}
+
 export interface SubmitRunDTO {
   tenant: string;
   goal: string;
-  /** A run is EITHER a list of inline specs OR a list of definition refs. */
+  /**
+   * A run is EITHER a list of inline specs, OR definition refs, OR bot refs —
+   * exactly one of the three. Supplying two is refused by the gateway.
+   */
   agents?: AgentSpecDTO[];
   agent_refs?: AgentDefinitionRefDTO[];
+  bot_refs?: AgentBotRefDTO[];
   provider?: ProviderKind | null;
   model?: string | null;
   idempotency_key?: string | null;
@@ -381,6 +420,15 @@ export interface AgentCatalogSpecDTO {
   definition_id?: string | null;
   /** The exact definition version (row id) captured at submit. */
   definition_row_id?: number | null;
+  /**
+   * The existing Bot this entry was exported from; null unless the run was
+   * submitted with `bot_refs`. Like the definition fields it is per catalog
+   * entry: the export is taken once at submit, so even a deleted Bot still
+   * names the configuration this run executes.
+   */
+  source_bot_id?: string | null;
+  /** The source Bot's owner, beside the id because a bot_id is not unique. */
+  source_bot_owner_id?: string | null;
 }
 
 export interface RoundDetailDTO {

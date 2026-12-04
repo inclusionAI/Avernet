@@ -68,8 +68,9 @@ impl SystemMessageProducerService for SessionContextMessageProducer {
             contains_provider_downlink_bot(&bot_participants, registry).await;
 
         let mut messages = Vec::new();
+        let lead_ids = render_group.context_lead_bot_ids(&render_group.participants);
         for participant in bot_participants {
-            let is_driver = is_lead_participant(&render_group, participant);
+            let is_driver = lead_ids.contains(participant.bot_uuid.as_str());
             let is_manager_worker = render_group.group_strategy == GroupStrategy::ManagerWorker;
             let delivery_type = if is_driver {
                 driver_delivery.unwrap_or(DeliveryType::Send)
@@ -141,15 +142,6 @@ pub(super) async fn contains_provider_downlink_bot(
         }
     }
     false
-}
-
-fn is_lead_participant(group: &Group, participant: &Participant) -> bool {
-    let lead_role = group.group_strategy.lead_role();
-    if group.participants.iter().any(|p| p.role == lead_role) {
-        participant.role == lead_role
-    } else {
-        participant.bot_uuid == group.driver_bot
-    }
 }
 
 /// Renders the unified free-chat `<GroupContext>` block for one recipient.

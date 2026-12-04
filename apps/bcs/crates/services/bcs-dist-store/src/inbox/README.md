@@ -15,9 +15,9 @@ one document for each `(scope, input_id)`; `schedule:<sid>`, `ckpt:<sid>` and
    journal, intent document or canonical document.
 3. Register the admission key in the Session schedule, then create the frozen
    session spec and task/index records with create-once semantics.
-4. Increment `append_attempts` by CAS before each physical Inbox append, then
-   record the returned position by CAS. A retry does not need a separate write
-   to reserve capacity. Only the selected position can be delivered. The v1 JSON
+4. Record an append attempt by CAS, append with an explicit StreamID, then
+   record the confirmed position by CAS. Only the selected position can be
+   delivered. The v1 JSON
    field `append_credits` is still written as zero for older readers but ignored
    on read.
 5. CAS the decision and schedule activation. A retry with the same scoped
@@ -55,6 +55,33 @@ background completion. No later accepted input may depend on that retry:
   release a closed-generation Start; capacity pressure is never proof of completion.
 
 Neither path scans other Sessions or requires a shard journal.
+
+### Explicit Inbox IDs
+
+Gateway and Connector write `1-<Unix microseconds>` to `inbox:<sid>`. The first
+attempt sends one explicit append. The store accepts only IDs strictly above its
+head. On rejection or an uncertain reply, an exact-ID range compares the complete
+stored fields. Matching fields confirm the original append. A foreign row or a
+definitive ID rejection with no matching row permits a tail read. The next ID
+uses the larger of the current Unix microsecond and the tail's minor component
+plus one. Retry immediately after choosing the new ID. The append allows up to
+eight attempts in 500 ms, including reads and writes. An uncertain write with
+no visible row retries the same ID while that budget remains. Budget expiry
+returns `OutcomeUnknown`.
+
+The unconfirmed ID lives only for that append call. If the original append
+landed and admission has yet to select a position, a retry in a new call can
+append a second physical row. The Worker delivers the input once at the position
+selected by admission. That position can follow another input appended after
+the original attempt. For example, a physical sequence of A, B, A can be
+delivered as B, A when admission selects the second A. Intermediate events
+retain their dispatch, holder epoch and sequence identity for Worker deduplication.
+
+This phase assumes a fresh, retained Inbox and one active writing site. Ordered
+replay copies each complete ID and all fields in source order. A Worker can resume
+after the synchronized checkpoint with the same SID, backend and log-generation
+identity. Admission records referenced by the replayed rows must also be present
+on the destination.
 
 Connector key reports use the same admission record and activation path. The Store
 gets scope from the existing SessionSpec and checks the stable event identity
@@ -123,7 +150,10 @@ The feed keeps each Session watch installed across IO. It reports failed watches
 separately, preserves a confirmed contiguous read position, and classifies
 physical duplicates through the admission document. `DeliveryReceipt` remains
 an ephemeral acknowledgement handle; only a committed checkpoint proof can
-advance a read position.
+advance a read position. For the same reader generation, `resume_committed`
+can verify the exact delivery cursor using the colocated coordination store's
+confirmed commit. Recovery and cache misses verify the commit from storage.
+This provider retains the physical Inbox log.
 
 ### Streaming Delta and terminal returns
 
@@ -149,10 +179,11 @@ call cannot evict its leading/trailing state. For callers without that context,
 the provider remembers 128 dispatch/epoch identities; cold or evicted legacy
 streams can issue an extra leading hint. It caches up to 128 confirmed immutable
 specs. A spec miss reads from storage; absence, caller-proposed specs and mutable
-task or schedule state are not cached. In an uncontended warm burst each Delta
-still costs one Inbox append, two schedule reads, two schedule writes and one
-active-index add. Only the wake append is shared; a cold stream also reads its
-spec and sends its leading hint. Wake trimming keeps its existing cadence.
+task or schedule state are not cached. An uncontended warm Delta uses one Inbox
+append, two schedule reads, two schedule writes and one active-index add.
+A collision can add an exact-ID read and a tail read, each limited to one row
+within a bounded append episode. Only the wake append is shared; a cold stream
+also reads its spec and sends its leading hint. Wake trimming keeps its cadence.
 
 The [producer tests](../../tests/streaming_wake.rs) cover a stale settle, idle
 retirement followed by new input, and ordered recovery from a committed cursor
@@ -167,39 +198,6 @@ checkpoint prefix. Accepted Starts and checkpoint tasks require verified termina
 evidence. The Store rechecks the checkpoint before persisting a certificate
 bound to the Session, closed generation and isolation operation. Recovery
 requires the exact stored certificate before reopening at the next generation.
-### Streaming Delta and terminal returns
-
-Each successful Delta appends its own Inbox row, invalidates the previous drain
-observation, and confirms revision-qualified `active` publication. The producer
-never takes a pending timer or cached spec as evidence that a Session is still
-registered. This matters when a Worker settles idle between chunks: a lost or
-trimmed wake must not make the next input depend on another chunk or client retry.
-
-The first observed Delta for a dispatch and holder epoch attempts an immediate
-wake. Later Deltas for the same SID share a 50 ms window, even across dispatches
-on producer clones. Its deadline starts at the first deferred Delta and does not
-slide; silence still flushes the last batch. The batch closes **before** issuing
-wake IO so an append racing that write starts its own window. Up to 128 detached
-jobs can wait or write; at capacity the caller drives its SID's timer rather
-than spawning more jobs or sending per-chunk wakes. `Final` and `Error` bypass
-the timer; Connector admission attempts a wake after confirming durable coverage,
-including a retry completing interrupted publication. Other intermediate kinds
-retain their immediate wakes. Wake delivery is best effort, not a 50 ms SLA.
-
-The Connector remembers the first confirmed Delta for its own holder, so another
-call cannot evict its leading/trailing state. For callers without that context,
-the provider remembers 128 dispatch/epoch identities; cold or evicted legacy
-streams can issue an extra leading hint. It caches up to 128 confirmed immutable
-specs. A spec miss reads from storage; absence, caller-proposed specs and mutable
-task or schedule state are not cached. In an uncontended warm burst each Delta
-still costs one Inbox append, two schedule reads, two schedule writes and one
-active-index add. Only the wake append is shared; a cold stream also reads its
-spec and sends its leading hint. Wake trimming keeps its existing cadence.
-
-The [producer tests](../../tests/streaming_wake.rs) cover a stale settle, idle
-retirement followed by new input, and ordered recovery from a committed cursor
-with all later wakes lost. The [Connector return test](../../../bcs-dist-connector/tests/streaming_return.rs)
-checks that durable terminal admission and its wake attempt precede dispatch finish.
 
 There is no shard-wide admission journal, maintenance round or retained-history
 observation.

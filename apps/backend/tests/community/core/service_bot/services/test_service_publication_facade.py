@@ -464,6 +464,102 @@ def test_upgrade_publication_rejects_member_permission(deps):
     deps.publish_service.upgrade_publish.assert_not_called()
 
 
+def test_get_publish_progress_prefers_online_baas_workflow(deps, monkeypatch):
+    monkeypatch.setattr(
+        "agentclaw.community.core.service_bot.services.service_publication_facade.get_current_env",
+        lambda: "dev",
+    )
+    online = record(
+        1,
+        PublishStatus.VALIDATING,
+        ext={"publish": {"online": 7701, "verify": 7700}},
+    )
+    deps.publish_repo.get_by_id.return_value = online
+    deps.flow_service.get_baas_publish_progress.return_value = {
+        "publish_id": 7701,
+        "status": "ACTIVE",
+        "overall_progress": {"progress_percentage": 50},
+    }
+
+    result = deps.facade.get_publish_progress(
+        "bot-1",
+        1,
+        actor_id="member",
+        owner_id="owner",
+    )
+
+    assert result["publish_id"] == 7701
+    deps.flow_service.get_baas_publish_progress.assert_called_once_with(
+        baas_publish_id=7701,
+        include_devices=True,
+    )
+
+
+def test_get_publish_progress_falls_back_to_verify_workflow(deps, monkeypatch):
+    monkeypatch.setattr(
+        "agentclaw.community.core.service_bot.services.service_publication_facade.get_current_env",
+        lambda: "dev",
+    )
+    verifying = record(1, PublishStatus.VALIDATING, ext={"publish": {"verify": 6600}})
+    deps.publish_repo.get_by_id.return_value = verifying
+
+    deps.facade.get_publish_progress(
+        "bot-1",
+        1,
+        actor_id="member",
+        owner_id="owner",
+    )
+
+    deps.flow_service.get_baas_publish_progress.assert_called_once_with(
+        baas_publish_id=6600,
+        include_devices=True,
+    )
+
+
+def test_get_publish_progress_rejects_publication_without_baas_workflow(
+    deps, monkeypatch
+):
+    monkeypatch.setattr(
+        "agentclaw.community.core.service_bot.services.service_publication_facade.get_current_env",
+        lambda: "dev",
+    )
+    deps.publish_repo.get_by_id.return_value = record(
+        1, PublishStatus.DRAFT, ext={"publish": {}}
+    )
+
+    with pytest.raises(ServicePublicationConflictError):
+        deps.facade.get_publish_progress(
+            "bot-1",
+            1,
+            actor_id="member",
+            owner_id="owner",
+        )
+
+    deps.flow_service.get_baas_publish_progress.assert_not_called()
+
+
+def test_get_publish_progress_rejects_publication_from_another_bot(
+    deps, monkeypatch
+):
+    monkeypatch.setattr(
+        "agentclaw.community.core.service_bot.services.service_publication_facade.get_current_env",
+        lambda: "dev",
+    )
+    deps.publish_repo.get_by_id.return_value = record(
+        1, PublishStatus.VALIDATING, source_bot_pk=99, ext={"publish": {"online": 7701}}
+    )
+
+    with pytest.raises(ServicePublicationNotFoundError):
+        deps.facade.get_publish_progress(
+            "bot-1",
+            1,
+            actor_id="member",
+            owner_id="owner",
+        )
+
+    deps.flow_service.get_baas_publish_progress.assert_not_called()
+
+
 @pytest.mark.parametrize(
     "status",
     [

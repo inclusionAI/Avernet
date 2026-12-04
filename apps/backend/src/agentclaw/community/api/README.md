@@ -104,6 +104,7 @@ untangling first: `baas_service.py`, `bot_build_service.py`,
 purpose: "Service API Protocols — transport-agnostic contracts between adapters and core services."
 provides:
   - ProductProfileServiceProtocol
+  - ProductProfileConfigAdminProtocol  # Internal login-only, cross-scope config replacement
   - ContextCollabArtifactObjectFileServiceProtocol
   - RolloutProgressServiceProtocol
   - TaskCommissionServiceProtocol  # Product use cases and binding-scoped Swarm controls

@@ -15,6 +15,9 @@ from agentclaw.community.adapters.http.task.context_collab.artifact_object_files
 from agentclaw.community.adapters.http.task.context_collab.events import (
     router as events_router,
 )
+from agentclaw.community.adapters.http.task.context_collab.product_profile_config import (
+    router as profile_config_router,
+)
 from agentclaw.community.adapters.http.task.context_collab.products import (
     router as products_router,
 )
@@ -48,6 +51,7 @@ from fastapi import APIRouter, Depends, Request
 
 router = APIRouter(prefix="/api/v1/collaboration/task", tags=["task-context-collab"])
 router.include_router(products_router)
+router.include_router(profile_config_router)
 router.include_router(events_router)
 router.include_router(artifact_object_files_router)
 

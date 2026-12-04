@@ -4,7 +4,7 @@
  *
  * Its tabs are four sources, but only one is wired in this milestone. The other
  * two were listed without being disabled, so they took the click and left the
- * library on screen — the tab said 空间 Bot while the body showed definitions.
+ * library on screen — the tab said 我的 Bot while the body showed definitions.
  */
 import '@testing-library/jest-dom';
 import { fireEvent, render, screen } from '@testing-library/react';
@@ -34,11 +34,13 @@ function renderPicker() {
 }
 
 describe('DefinitionPicker sources', () => {
-  test('the unimplemented catalogues are disabled', () => {
+  test('space Bots are selectable and only the market stays unimplemented', () => {
     renderPicker();
 
-    // Disabled, not merely annotated: clicking must do nothing.
-    expect(tab('空间 Bot')).toBeDisabled();
+    // 我的 Bot is wired: every Bot the caller owns is a legitimate roster
+    // source, so the tab must actually switch.
+    expect(tab('我的 Bot')).toBeEnabled();
+    // 专家市场 has no catalogue behind it yet; disabled, not merely annotated.
     expect(tab('专家市场')).toBeDisabled();
   });
 
@@ -51,16 +53,54 @@ describe('DefinitionPicker sources', () => {
 
   test('an unselected catalogue does not render the library underneath', () => {
     // Guard against the tab and the body disagreeing: whatever the source says,
-    // the body must only show a list it actually loaded.
+    // the body must only show a list it actually loaded. The market is still
+    // unimplemented, so it is the source that cannot switch.
     renderPicker();
     const library = tab('我的 Agent 库');
-    fireEvent.click(tab('空间 Bot'));
+    fireEvent.click(tab('专家市场'));
 
     // A disabled tab takes no click, so the library stays the selected source
-    // and its list stays on screen.
+    // and its search box stays on screen.
     expect(library).toHaveAttribute('aria-pressed', 'true');
-    // And no "not available" notice either: the source never changed.
-    expect(screen.queryByText(/本期只接入/)).not.toBeInTheDocument();
     expect(screen.getByLabelText('搜索定义')).toBeInTheDocument();
+  });
+
+  test('opening on the space source selects that tab', () => {
+    // useState reads its seed once, so a second open with a different
+    // `initialSource` was ignored and the library came back.
+    const { rerender } = render(
+      <DefinitionPicker tenant="t" open={false} onOpenChange={() => {}} onAdd={() => {}} />,
+    );
+    rerender(
+      <DefinitionPicker
+        tenant="t"
+        open
+        initialSource="space"
+        onOpenChange={() => {}}
+        onAdd={() => {}}
+      />,
+    );
+    expect(tab('我的 Bot')).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  test('the title names the source that is on', () => {
+    // The modal is one surface over three catalogues; a fixed "我的 Agent 库"
+    // heading sat above the space Bot list and said the wrong thing.
+    renderPicker();
+    // The tab label repeats the title text, so assert the heading, not the text.
+    expect(screen.getByRole('heading', { name: '我的 Agent 库' })).toBeInTheDocument();
+
+    fireEvent.click(tab('我的 Bot'));
+    expect(screen.getByRole('heading', { name: '我的 Bot' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: '我的 Agent 库' })).not.toBeInTheDocument();
+  });
+
+  test('switching to space Bots replaces the library list', () => {
+    renderPicker();
+    fireEvent.click(tab('我的 Bot'));
+
+    // The library's search box belongs to the library, so it must go.
+    expect(screen.queryByLabelText('搜索定义')).not.toBeInTheDocument();
+    expect(tab('我的 Bot')).toHaveAttribute('aria-pressed', 'true');
   });
 });

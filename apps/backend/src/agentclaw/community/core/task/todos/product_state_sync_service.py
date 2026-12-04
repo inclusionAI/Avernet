@@ -47,6 +47,9 @@ from agentclaw.community.core.task.todos.notification_publisher_protocol import 
 from agentclaw.community.core.task.todos.product_interaction_protocol import (
     TodoProductInteractionServiceProtocol,
 )
+from agentclaw.community.core.task.todos.product_interaction_models import (
+    TodoProductInteractionDeliveryState,
+)
 from agentclaw.community.core.task.todos.product_state_sync_models import (
     TodoProductStateSyncResult,
 )
@@ -90,39 +93,45 @@ class TodoProductStateSyncService:
             raise ValueError("now must be timezone-aware")
         if batch_size < 1:
             raise ValueError("batch_size must be positive")
-        todos = await asyncio.to_thread(
-            self._todos.list_product_todos_by_statuses,
-            statuses=_SYNC_STATUSES,
-            limit=batch_size,
-        )
         inspected = 0
         transitioned = 0
         delivery_attempts = 0
         delivery_succeeded = 0
         delivery_skipped = 0
         failures: list[str] = []
-        for todo in todos:
-            inspected += 1
-            try:
-                transitioned_delta, delivery_status = await self._sync_todo(
-                    todo, now=now
-                )
-                transitioned += transitioned_delta
-                if delivery_status is not None:
-                    delivery_attempts += 1
-                    if delivery_status is TodoNotificationPublishStatus.SKIPPED:
-                        delivery_skipped += 1
-                    else:
-                        delivery_succeeded += 1
-                    if delivery_status is TodoNotificationPublishStatus.FAILED:
-                        raise RuntimeError("todo notification unavailable")
-            except Exception as exc:  # noqa: BLE001 - isolate one Todo
-                failures.append(todo.todo_id)
-                _LOG.warning(
-                    "Todo Product state sync failed for %s: %s",
-                    todo.todo_id,
-                    type(exc).__name__,
-                )
+        inspected_todo_ids: list[str] = []
+        while True:
+            todos = await asyncio.to_thread(
+                self._todos.list_product_todos_by_statuses,
+                statuses=_SYNC_STATUSES,
+                limit=batch_size,
+                excluded_todo_ids=tuple(inspected_todo_ids),
+            )
+            if not todos:
+                break
+            for todo in todos:
+                inspected_todo_ids.append(todo.todo_id)
+                inspected += 1
+                try:
+                    transitioned_delta, delivery_status = await self._sync_todo(
+                        todo, now=now
+                    )
+                    transitioned += transitioned_delta
+                    if delivery_status is not None:
+                        delivery_attempts += 1
+                        if delivery_status is TodoNotificationPublishStatus.SKIPPED:
+                            delivery_skipped += 1
+                        else:
+                            delivery_succeeded += 1
+                        if delivery_status is TodoNotificationPublishStatus.FAILED:
+                            raise RuntimeError("todo notification unavailable")
+                except Exception as exc:  # noqa: BLE001 - isolate one Todo
+                    failures.append(todo.todo_id)
+                    _LOG.warning(
+                        "Todo Product state sync failed for %s: %s",
+                        todo.todo_id,
+                        type(exc).__name__,
+                    )
         return (
             {
                 "inspected": inspected,
@@ -173,10 +182,9 @@ class TodoProductStateSyncService:
             action = await self._gate_failure_action(todo, runtime_stage.name)
             if action is BotTeamGateFailureAction.AUTOMATED_REPLAN:
                 feedback = _gate_failure_feedback(runtime_stage)
-                handled = False
                 if feedback:
                     try:
-                        handled = await self._interactions.handle_gate_failure(
+                        submission_state = await self._interactions.submit_gate_failure(
                             todo_id=todo.todo_id,
                             actor_id=todo.owner_id or todo.created_by,
                             stage_rollout_id=runtime_stage.stage_rollout_id,
@@ -184,14 +192,21 @@ class TodoProductStateSyncService:
                         )
                     except Exception as exc:  # noqa: BLE001 - fall back to Human
                         _LOG.warning(
-                            "[todo][state-sync] automatic gate handling failed "
+                            "[todo][state-sync] automatic gate submission failed "
                             "todo_id=%s stage_rollout_id=%s error=%s",
                             todo.todo_id,
                             runtime_stage.stage_rollout_id,
                             type(exc).__name__,
                         )
-                if handled:
-                    return await self._persist_running_after_automation(todo)
+                    else:
+                        if submission_state is (
+                            TodoProductInteractionDeliveryState.SENDING
+                        ):
+                            return 0, None
+                        if submission_state is (
+                            TodoProductInteractionDeliveryState.SUCCEEDED
+                        ):
+                            return await self._persist_running_after_automation(todo)
                 target_status = TodoStatus.PENDING_ACTION
 
         transitioned = 0

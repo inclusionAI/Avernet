@@ -28,7 +28,6 @@ pub(super) fn session(spec: &SessionSpec, limits: &OutputLimits) -> Result<(), P
         || spec.authorized_agents.len() > PHASE_ONE_OUTPUT_LIMITS.max_dispatches as usize
         || spec.limits.max_queued_tasks == 0
         || spec.limits.max_queued_tasks > PHASE_ONE_OUTPUT_LIMITS.max_queued_tasks
-        || spec.limits.max_task_steps == 0
         || spec.limits.task_timeout_millis == 0
         || i64::try_from(spec.limits.task_timeout_millis).is_err()
         || spec.limits.max_inline_bytes == 0

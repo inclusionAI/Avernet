@@ -53,7 +53,6 @@ pub struct DownstreamCapabilities {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SessionLimits {
     pub max_queued_tasks: u32,
-    pub max_task_steps: u32,
     pub task_timeout_millis: u64,
     pub max_inline_bytes: u32,
 }

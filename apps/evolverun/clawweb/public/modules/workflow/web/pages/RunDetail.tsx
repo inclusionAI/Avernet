@@ -47,16 +47,18 @@ function formatAnalysisElapsed(elapsedMs: number): string {
   return remainder > 0 ? `${minutes}分${remainder}秒` : `${minutes}分`
 }
 
-export default function RunDetail() {
+type RunDetailProps = { recoveryExecutionEnabled?: boolean }
+
+export default function RunDetail({ recoveryExecutionEnabled = true }: RunDetailProps) {
   const { flowId } = useParams<{ flowId: string }>()
   const [searchParams] = useSearchParams()
-  return <RunDetailContent key={flowId} flowId={flowId ?? ''} searchParams={searchParams} ancestors={flowId ? [flowId] : []} />
+  return <RunDetailContent key={flowId} flowId={flowId ?? ''} searchParams={searchParams} ancestors={flowId ? [flowId] : []} recoveryExecutionEnabled={recoveryExecutionEnabled} />
 }
 
-type RunDetailProps = { flowId: string; searchParams: URLSearchParams; ancestors: string[] }
+type RunDetailContentProps = RunDetailProps & { flowId: string; searchParams: URLSearchParams; ancestors: string[] }
 type HistoricalSnapshot = { nodes: WorkflowNode[] | undefined; isError: boolean; flowId: string }
 
-function ChildRunDetailContent(props: RunDetailProps) {
+function ChildRunDetailContent(props: RunDetailContentProps) {
   const observerId = useId()
   const client = useQueryClient()
   const queryKey = ['child-run-workflow-snapshot', observerId, props.flowId] as const
@@ -76,7 +78,7 @@ function ChildRunDetailContent(props: RunDetailProps) {
   return <RunDetailContent {...props} readOnly historicalSnapshot={{ nodes: query.isFetching ? undefined : query.data, isError: query.isError, flowId: props.flowId }} />
 }
 
-function RunDetailContent({ flowId, searchParams, ancestors, readOnly = false, historicalSnapshot }: RunDetailProps & { readOnly?: boolean; historicalSnapshot?: HistoricalSnapshot }) {
+function RunDetailContent({ flowId, searchParams, ancestors, readOnly = false, historicalSnapshot, recoveryExecutionEnabled }: RunDetailContentProps & { readOnly?: boolean; historicalSnapshot?: HistoricalSnapshot }) {
   const fromWorkspace = searchParams.get('from') === 'workspace'
   const workspaceView = searchParams.get('workspaceView')
   const [activeTab, setActiveTab] = useState<TabId>('nodes')
@@ -238,7 +240,18 @@ function RunDetailContent({ flowId, searchParams, ancestors, readOnly = false, h
         </div>
       ) : run ? (
         <>
-          <RunSummaryHeader readOnly={readOnly} run={run} nodeCount={nodeProgress.total} succeededCount={nodeProgress.succeeded} failedCount={nodeProgress.failed} onAutoHeal={(selected) => setAutoHealRun(selected)} onApproval={() => setApprovalCard(pendingApprovals[0] ?? approvalCards[0])} pendingApprovalCount={pendingApprovals.length} />
+          <RunSummaryHeader
+            readOnly={readOnly}
+            recoveryExecutionEnabled={recoveryExecutionEnabled}
+            run={run}
+            nodes={nodes}
+            nodeCount={nodeProgress.total}
+            succeededCount={nodeProgress.succeeded}
+            failedCount={nodeProgress.failed}
+            onAutoHeal={(selected) => setAutoHealRun(selected)}
+            onApproval={() => setApprovalCard(pendingApprovals[0] ?? approvalCards[0])}
+            pendingApprovalCount={pendingApprovals.length}
+          />
 
           <div className="mt-5">
             <RunDagSection

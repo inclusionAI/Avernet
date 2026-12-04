@@ -32,6 +32,9 @@ export function ManifestField({
   synthesized,
   error,
   readOnly = false,
+  source,
+  exportedDocument,
+  exportError,
   onChange,
 }: {
   agent: AgentDraft;
@@ -39,6 +42,19 @@ export function ManifestField({
   error?: string;
   /** A reference shows its definition's YAML; editing happens in 我的 Agent 库. */
   readOnly?: boolean;
+  /**
+   * Where a read-only document came from. Both a definition reference and a Bot
+   * reference are read-only, but they are not the same thing: one is a stored
+   * template, the other is a running Bot's exported configuration.
+   */
+  source?: 'definition' | 'bot';
+  /**
+   * For a bot entry: the document the submit will export. A bot entry has no
+   * `config_manifest` of its own, so without this the panel would render the
+   * synthesized persona placeholder — a document the run never uses.
+   */
+  exportedDocument?: string;
+  exportError?: string;
   onChange: (patch: Partial<AgentDraft>) => void;
 }) {
   const [editorHeight, setEditorHeight] = useState(EDITOR_DEFAULT_HEIGHT);
@@ -90,11 +106,38 @@ export function ManifestField({
 
       {readOnly ? (
         <>
-          <pre className="max-h-[280px] overflow-auto whitespace-pre-wrap break-words rounded-md bg-muted p-3 font-mono text-xs leading-5">
-            {(agent.config_manifest ?? '').trim() || synthesizeManifest(agent.instructions ?? '')}
-          </pre>
+          {/* Read-only still gets the highlighted view: the same YAML the editable
+              branch renders, minus the editing. The plain <pre> here showed an
+              unhighlighted block while the tab beside it highlighted, and the two
+              read for different documents. A bot entry with nothing in flight yet
+              keeps its placeholder until the document lands. */}
+          {(source === 'bot' && !(exportedDocument ?? '').trim()) ? (
+            <pre className="max-h-[280px] overflow-auto whitespace-pre-wrap break-words rounded-md bg-muted p-3 font-mono text-xs leading-5">
+              正在导出该 Bot 的配置…
+            </pre>
+          ) : (
+            <YamlCodeEditor
+              value={
+                source === 'bot'
+                  ? (exportedDocument ?? '')
+                  : ((agent.config_manifest ?? '').trim() ||
+                    synthesizeManifest(agent.instructions ?? ''))
+              }
+              onChange={() => {}}
+              editable={false}
+              height={280}
+              placeholder=""
+            />
+          )}
+          {source === 'bot' && exportError ? (
+            <p role="alert" className="m-0 text-xs text-destructive">
+              该 Bot 的配置无法导出：{exportError}
+            </p>
+          ) : null}
           <p className="text-xs leading-5 text-muted-foreground">
-            来自定义库，只读。要修改请到「我的 Agent 库」编辑该定义，或改名为新名称另存一份。
+            {source === 'bot'
+              ? '来自我的 Bot，只读。该 Bot 的配置在提交时导出并快照到本次运行，要改行为请修改该 Bot。'
+              : '来自我的 Agent 库，只读。要修改请到「我的 Agent 库」编辑该定义，或改名为新名称另存一份。'}
           </p>
         </>
       ) : synthesized ? (

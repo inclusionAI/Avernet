@@ -5,6 +5,9 @@ import * as registry from '../db/migrations-registry.js';
 import { migrations } from '../schema.js';
 import { approvalConsumptionColumnDdl, approvalConsumptionMigrations } from '../schema-approval-consumption.js';
 import { approvalInputSnapshotMigrations } from '../schema-approval-input-snapshot.js';
+import { retryAuditMigrations } from '../schema-retry-audit.js';
+import { retryAuditProducerMigrations } from '../schema-retry-audit-producers.js';
+import { auditedRetryNodeMigrations } from '../schema-audited-retry-node.js';
 
 const opened: SqliteDatabase[] = [];
 const ledgerInsert = 'INSERT INTO schema_version (version, description) VALUES (?, ?)';
@@ -95,13 +98,15 @@ afterEach(async () => {
 describe('callback compensation requires no managed schema', () => {
   it('keeps compensation unregistered alongside approval consumption and input snapshots', () => {
     const collected = registry.collectMigrations();
-    expect(collected.filter(m => m.version >= 158)).toEqual([
+    expect(collected.filter(m => m.version >= 158 && m.version <= 164)).toEqual([
       expect.objectContaining({ version: 158 }),
       approvalConsumptionMigrations[0],
       approvalInputSnapshotMigrations[0],
+      retryAuditMigrations[0],
+      retryAuditProducerMigrations[0],
+      auditedRetryNodeMigrations[0],
     ]);
     expect(registry.allMigrations).toEqual(collected);
-    expect(Math.max(...collected.map(m => m.version))).toBe(161);
     expect(collected.flatMap(m => m.sql).join('\n')).not.toContain('workflow_callback_compensation_');
   });
 
@@ -120,13 +125,12 @@ describe('callback compensation requires no managed schema', () => {
     await runMigrations(db, 'sqlite');
 
     expect(await db.query('SELECT name FROM sqlite_master WHERE name GLOB ?', [callbackTablePattern])).toEqual([]);
-    expect(await db.query('SELECT MAX(version) AS version FROM schema_version')).toEqual([{ version: 161 }]);
-    expect(await db.query('SELECT version, description FROM schema_version WHERE version >= 159')).toEqual([
+    expect(await db.query('SELECT version, description FROM schema_version WHERE version BETWEEN 159 AND 161')).toEqual([
       { version: 159, description: approvalConsumptionMigrations[0].description },
       { version: 161, description: approvalInputSnapshotMigrations[0].description },
     ]);
     expect(exec.mock.calls.some(([sql]) => sql.includes('workflow_callback_compensation_'))).toBe(false);
-    expect(exec.mock.calls.filter(([sql, params]) => sql === ledgerInsert && Number(params?.[0]) >= 159)
+    expect(exec.mock.calls.filter(([sql, params]) => sql === ledgerInsert && Number(params?.[0]) >= 159 && Number(params?.[0]) <= 161)
       .map(([, params]) => params)).toEqual([...(current < 159 ? [[159, approvalConsumptionMigrations[0].description]] : []),
         [161, approvalInputSnapshotMigrations[0].description]]);
     expect(exec.mock.calls.filter(([sql]) => sql === db.dialect.renderDdl(approvalConsumptionColumnDdl)))
@@ -176,7 +180,7 @@ describe('callback compensation requires no managed schema', () => {
     await runMigrations(db, 'sqlite');
 
     expect(exec.mock.calls.some(([sql]) => sql.includes('workflow_callback_compensation_'))).toBe(false);
-    expect(exec.mock.calls.filter(([sql]) => sql === ledgerInsert).map(([, params]) => params)).toEqual([[161, approvalInputSnapshotMigrations[0].description]]);
+    expect(exec.mock.calls.filter(([sql, params]) => sql === ledgerInsert && Number(params?.[0]) <= 161).map(([, params]) => params)).toEqual([[161, approvalInputSnapshotMigrations[0].description]]);
     expect(await Promise.all(tables.map(({ name }) => db.query(`SELECT * FROM ${name} ORDER BY id`)))).toEqual(rows);
     expect(await db.query('SELECT * FROM schema_version WHERE version < 161 ORDER BY id')).toEqual(ledger);
     expect(await db.query('SELECT version, description FROM schema_version WHERE version = 160')).toEqual(recorded ? [{ version: 160,

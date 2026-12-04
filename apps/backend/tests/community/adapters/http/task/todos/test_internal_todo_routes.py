@@ -102,6 +102,7 @@ def test_internal_list_todos_uses_authenticated_staff_id() -> None:
         keyword=None,
         status=None,
         bot_id=None,
+        template_id=None,
         page=1,
         page_size=10,
     )

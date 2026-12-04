@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { IDatabase } from '@avernet/clawweb-shared/server/db';
 import { FlowRunRepository } from '../flow-run-repository.js';
 import { NOW_SECONDS, structuredTimeout, timeoutEvidence, timeoutFixture } from './timeout-write.fixture.js';
 
@@ -13,6 +14,18 @@ const claim = (reason = timeoutEvidence(), extra: Record<string, unknown> = {}) 
 });
 
 const classified = JSON.stringify({ reason: 'flow_timeout' });
+
+/** Render MySQL CAS SQL, executing the parent/owner reads against the SQLite fixture. */
+function mysqlSqlShapeDb(dbType: 'mysql' | 'zdas', exec: IDatabase['exec']): IDatabase {
+  f.raw.exec('CREATE TABLE flow_retry_requests (flow_id TEXT, status TEXT)');
+  const wrap = (db: IDatabase): IDatabase => ({
+    dbType, dialect: { ...db.dialect, driver: 'mysql2' }, exec,
+    query: (sql, params) => db.query(sql.replace(/ FOR UPDATE$/, ''), params),
+    transaction: write => db.transaction(tx => write(wrap(tx))),
+    close: () => db.close(),
+  });
+  return wrap(f.db);
+}
 
 for (const path of ['completion', 'watchdog']) {
   const settle = (reason: string, extra: Record<string, unknown> = {}) => path === 'completion'
@@ -163,11 +176,10 @@ it.each(['completed_at = 1', "result_json = 'concurrent node result'"])(
 it.each(['mysql', 'zdas'] as const)('renders exact MySQL-driver SQL for %s without NULL/zero coalescing', async dbType => {
   f.seed(undefined, { epoch: null });
   let updateSql = '';
-  const db = {
-    dbType, dialect: { ...f.db.dialect, driver: 'mysql2' as const },
-    query: f.db.query.bind(f.db), transaction: f.db.transaction.bind(f.db), close: async () => {},
-    exec: async (sql: string) => { updateSql = sql; return { affectedRows: 0 }; },
-  };
+  const db = mysqlSqlShapeDb(dbType, async sql => {
+    updateSql = sql;
+    return { affectedRows: 0 };
+  });
   expect(await new FlowRunRepository(db).markFailedIfRunning('flow', claim())).toBe(false);
   expect(updateSql).toContain('BINARY state_json = BINARY ?');
   expect(updateSql).toContain('BINARY status = BINARY ?');
@@ -329,11 +341,10 @@ it('a failed row without a completion timestamp is not a settled timeout', async
 it.each(['mysql', 'zdas'] as const)('plain-failure %s SQL fences its one write against the raw saved status', async dbType => {
   f.seed();
   const writes: Array<{ sql: string; params?: unknown[] }> = [];
-  const db = {
-    dbType, dialect: { ...f.db.dialect, driver: 'mysql2' as const },
-    query: f.db.query.bind(f.db), transaction: f.db.transaction.bind(f.db), close: async () => {},
-    exec: async (sql: string, params?: unknown[]) => { writes.push({ sql, params }); return { affectedRows: 0 }; },
-  };
+  const db = mysqlSqlShapeDb(dbType, async (sql, params) => {
+    writes.push({ sql, params });
+    return { affectedRows: 0 };
+  });
   expect(await new FlowRunRepository(db).updateCompletionOutcome('flow', completion('plain failure', { retryEpoch: 0 }))).toBe('rejected');
   expect(writes).toHaveLength(1);
   for (const { sql, params } of writes) {

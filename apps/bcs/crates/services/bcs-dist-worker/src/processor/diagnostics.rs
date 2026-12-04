@@ -1,6 +1,8 @@
 //! A diagnostic never writes control, acknowledges delivery or executes an effect.
 use super::engine::*;
 use crate::runtime::err;
+use bcs_dist_model::{CommitSeq, Payload, TerminalStatus};
+use bcs_service_api::port::repo::distributed::session::{Checkpoint, TaskPhase};
 use bcs_service_api::types::dist_runtime::RuntimeError;
 
 pub(super) fn requires_block(code: &str) -> bool {
@@ -54,5 +56,62 @@ impl WorkerProcessor {
             self.runtime.park_diagnostic(owner).await?;
         }
         Err(err(code))
+    }
+}
+
+/// Observe the newly confirmed terminal checkpoint, not an uncommitted evaluation
+/// or a later replay of its outbox. The archived result can contain Agent content.
+pub(super) fn log_terminal_commit(checkpoint: &Checkpoint, sequence: CommitSeq) {
+    for task in &checkpoint.tasks {
+        if task.phase == TaskPhase::Done
+            && let Some(finalization) = &task.finalization
+            && finalization.terminal_event_id.is_some_and(|id| id.commit == sequence)
+        {
+            let record = &finalization.record;
+            tracing::info!(tid = %task.tid.0, sid = %record.sid.0, status = ?record.status,
+                reason = terminal_reason(record.status, &record.result), steps = task.steps,
+                "Worker task terminal checkpoint confirmed");
+        }
+    }
+}
+
+fn terminal_reason(status: TerminalStatus, result: &Payload) -> &'static str {
+    if status == TerminalStatus::Completed {
+        return "none";
+    }
+    // Log only fixed codes, never a dynamic code, message, payload or Blob reference.
+    if let Payload::Inline(value) = result {
+        match value.get("code").and_then(serde_json::Value::as_str) {
+            Some("TaskDeadlineExceeded") => return "TaskDeadlineExceeded",
+            Some("DispatchDeadlineExceeded") => return "DispatchDeadlineExceeded",
+            Some("QueueCapacityExceeded") => return "QueueCapacityExceeded",
+            Some("OutputQuotaExceeded") => return "OutputQuotaExceeded",
+            Some("RunnerInvalidWorkflow") => return "RunnerInvalidWorkflow",
+            Some("RunnerInvalidDecision") => return "RunnerInvalidDecision",
+            Some("SessionQuarantined") => return "SessionQuarantined",
+            Some("CanceledByUser") => return "CanceledByUser",
+            _ => {}
+        }
+    }
+    match status {
+        TerminalStatus::Completed => "none",
+        TerminalStatus::Failed => "RunnerFailed",
+        TerminalStatus::Canceled => "RunnerCanceled",
+        TerminalStatus::Rejected => "RunnerRejected",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn classifies_failures_without_logging_the_result() {
+        let known = Payload::Inline(json!({"code": "TaskDeadlineExceeded"}));
+        assert_eq!(terminal_reason(TerminalStatus::Failed, &known), "TaskDeadlineExceeded");
+        let arbitrary = Payload::Inline(json!({"code": "secret", "message": "business result"}));
+        assert_eq!(terminal_reason(TerminalStatus::Failed, &arbitrary), "RunnerFailed");
+        assert_eq!(terminal_reason(TerminalStatus::Completed, &arbitrary), "none");
     }
 }

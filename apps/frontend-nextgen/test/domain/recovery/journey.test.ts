@@ -163,4 +163,84 @@ describe('recovery handling history', () => {
       details: [{ label: '用户续聊原文', body: '请按只读方式再查一次。' }],
     });
   });
+
+  it('retains legacy message events and the terminal Owner handoff in their real order', () => {
+    const sent = event('legacy', 'message', 2, {
+      result: {
+        status: 'accepted',
+        delivery_key: 'legacy-message',
+        message: '权限恢复后继续查询。',
+      },
+    });
+    const handoff = event('handoff', 'termination', 3, { completion_reason: 'owner_handoff' }, '检索服务仍不可用。');
+    const entries = recoveryJourney({ ...task, completionReason: 'owner_handoff', timeline: [handoff, sent] });
+    expect(entries.map((item) => item.title)).toEqual(['向 Bot 发送恢复指引', '转交 Owner']);
+    expect(entries[0]).toMatchObject({ originalMessage: '权限恢复后继续查询。', status: '待确认送达' });
+    expect(entries[1]).toMatchObject({ status: '自愈已结束', link: { target: 'owner-cooperation' } });
+  });
+
+  it('shows one message action when legacy and audit records describe the same delivery', () => {
+    const legacy = event('legacy', 'message', 2, { result: { status: 'accepted', delivery_key: 'sent-once' } });
+    const entries = recoveryJourney({ ...task, timeline: [legacy, guidance()] });
+    expect(entries).toHaveLength(1);
+    expect(entries[0].id).toBe('sent-once');
+  });
+
+  it('does not mark a confirmed historical Owner request as still pending', () => {
+    const entries = recoveryJourney({
+      ...task,
+      ownerRequest: {
+        requestId: 'request',
+        status: 'confirmed',
+        createdAtMs: 1,
+        summary: '原权限问题已处理。',
+        instructions: '开通调用权限。',
+        feedback: { text: '权限已恢复。', atMs: 2 },
+      },
+    });
+    expect(entries).toHaveLength(1);
+    expect(entries[0].progress?.state).toBe('已处理');
+  });
+
+  it('reads the producer legacy RecoveryResult delivery receipt and matches its read proof', () => {
+    const legacy = event('legacy', 'message', 2, {
+      result: {
+        event_id: 'diagnosis',
+        delivery: {
+          status: 'accepted',
+          delivery_key: 'legacy-key',
+          result_text: '投递已受理。',
+        },
+      },
+    });
+    const read = event('read', 'operation', 3, {
+      tool_name: 'session_read',
+      status: 'succeeded',
+      result: { delivery_key: 'legacy-key', delivery_confirmed: true },
+    });
+    const entries = recoveryJourney({ ...task, timeline: [legacy, read] });
+    expect(entries).toHaveLength(1);
+    expect(entries[0]).toMatchObject({ status: '已送达', originalMessage: '' });
+    expect(recoveryJourney({ ...task, timeline: [legacy] })[0].status).toBe('待确认送达');
+    expect(recoveryJourney({ ...task, timeline: [legacy, guidance('legacy-key', 3)] })).toHaveLength(1);
+  });
+
+  it('preserves an actual failure in a nested legacy delivery receipt', () => {
+    const legacy = event('legacy', 'message', 2, {
+      result: {
+        delivery: {
+          status: 'failed',
+          delivery_key: 'legacy-key',
+          error: '投递通道不可用。',
+          result_text: '失败回执。',
+        },
+      },
+    });
+    expect(recoveryJourney({ ...task, timeline: [legacy] })[0]).toMatchObject({
+      status: '发送失败',
+      body: '投递通道不可用。',
+      originalMessage: '',
+      tone: 'failed',
+    });
+  });
 });

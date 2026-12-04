@@ -123,10 +123,13 @@ export function RosterSection({
                     我的 Agent 库
                   </DropdownMenuItem>
                   <DropdownMenuItem
-                    disabled
-                    title="空间 Bot 本期暂未开放"
+                    onClick={() => {
+                      setAddMenuOpen(false);
+                      setPickerSource('space');
+                      setPickerOpen(true);
+                    }}
                   >
-                    空间 Bot
+                    我的 Bot
                   </DropdownMenuItem>
                   <DropdownMenuItem disabled title="专家市场本期暂未开放">
                     专家市场
@@ -155,7 +158,11 @@ export function RosterSection({
             showErrors={showFieldErrors}
             duplicateNames={showFieldErrors ? duplicateNames : new Set()}
             manifestError={showFieldErrors ? manifestIssue : undefined}
-            canRemove={draft.refs.length > 1}
+            // Always removable. Keeping the last entry hostage made a wrong pick
+            // irreversible without first adding another agent, and it was never
+            // what kept the submit honest: an empty roster is refused by
+            // `validateDraft` with 请至少定义一个执行 Agent.
+            canRemove
             onNameBlur={onNameBlur}
             onChange={(patch) => {
               const current = draft.refs[Math.min(selectedAgent, draft.refs.length - 1)];
@@ -174,10 +181,21 @@ export function RosterSection({
                     body: { ...item.body, ...patch },
                   };
                 }
+                // A bot entry's name IS its alias — that is what the submit
+                // sends as the catalog name. Writing only `body.name` left the
+                // alias on the source Bot's name, so the edit the operator saw
+                // never reached the run.
+                if (patch.name !== undefined && item.origin === 'bot') {
+                  return {
+                    ...item,
+                    alias: patch.name,
+                    body: { ...item.body, ...patch },
+                  };
+                }
                 return { ...item, body: { ...item.body, ...patch } };
               });
               // Typing the name of an agent that already exists resolves this
-              // entry to it, so the roster shows it as 来自定义库 right away.
+              // entry to it, so the roster shows it as 来自我的 Agent 库 right away.
               onChange(autoReferenceByBodyName({ ...draft, refs: updated }, definitions));
             }}
             onDuplicate={() => {

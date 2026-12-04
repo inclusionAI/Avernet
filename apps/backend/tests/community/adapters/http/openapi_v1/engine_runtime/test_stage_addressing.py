@@ -305,6 +305,10 @@ _OWNER_ADDRESSED_ELSEWHERE = {
     ("get", "/openapi/v1/bots/{bot_id}/startup-script"),
     ("put", "/openapi/v1/bots/{bot_id}/startup-script"),
     ("delete", "/openapi/v1/bots/{bot_id}/startup-script"),
+    # Config-manifest export reads a shared bot's configuration on the
+    # manifest's own MEMBER bar, so it takes the addressed owner like the
+    # routes above rather than deriving one from the caller.
+    ("post", "/openapi/v1/bots/{bot_id}/config-manifest/export"),
     ("get", "/openapi/v1/bots/{bot_id}/data-init"),
     ("post", "/openapi/v1/bots/{bot_id}/data-init"),
     ("delete", "/openapi/v1/bots/{bot_id}/resources"),
@@ -329,6 +333,8 @@ _OWNER_ADDRESSED_ELSEWHERE = {
     # ``owner_id`` seam -- so they stop carrying ``owner_id`` and drop out of
     # this pin (they still carry no ``stage``, since the switch is per-bot, not
     # a runtime). See ``test_explicit_user_id._NO_USER_DIMENSION``.
+    # The read-only batched publish progress route addresses its Bot by owner.
+    ("get", "/openapi/v1/bots/{bot_id}/lifecycle/{publication_id}/progress"),
 }
 
 

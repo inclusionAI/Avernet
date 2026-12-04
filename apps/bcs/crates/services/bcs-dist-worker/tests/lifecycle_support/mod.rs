@@ -26,6 +26,7 @@ use std::sync::{
 pub enum Mode {
     Interaction,
     Stream,
+    StreamWithSuffix,
     Wait,
     Parallel,
     Finish,
@@ -47,7 +48,6 @@ impl Runner {
 }
 pub fn session() -> SessionSpec {
     let mut s = processor_support::spec();
-    s.limits.max_task_steps = 1024;
     s.authorized_agents = vec![AuthorizedAgent {
         agent: AgentId("agent".into()),
     }];
@@ -112,7 +112,7 @@ impl DistRunnerCoreService for Runner {
                             kind: InteractionKind::HumanInput,
                         }],
                     }),
-                    Mode::Stream => {
+                    Mode::Stream | Mode::StreamWithSuffix => {
                         actions.push(show(tid, Payload::Inline(serde_json::json!("seed"))))
                     }
                     Mode::Finish => actions.push(finish(tid)),
@@ -134,8 +134,11 @@ impl DistRunnerCoreService for Runner {
                 actions.push(show(tid, payload.clone()));
                 actions.push(finish(tid));
             }
-            RunnerInput::Agent { tid, event } if matches!(self.mode, Mode::Stream) => {
-                actions.push(show(tid, event.payload.clone()))
+            RunnerInput::Agent { tid, event } if matches!(self.mode, Mode::Stream | Mode::StreamWithSuffix) => {
+                actions.push(show(tid, event.payload.clone()));
+                if matches!(self.mode, Mode::StreamWithSuffix) {
+                    actions.push(show(tid, Payload::Inline(serde_json::json!("!"))));
+                }
             }
             RunnerInput::Agent { .. } | RunnerInput::Timeout(_) => {}
             other => panic!("unexpected Runner input: {other:?}"),
@@ -362,8 +365,8 @@ impl Publisher {
 }
 #[async_trait]
 impl TaskPublisherPort for Publisher {
-    async fn publish_working_v2(&self, r: PublishCommittedWorkingV2) -> Result<IdempotentWrite, StoreError> {
-        self.inner.publish_working_v2(r).await
+    async fn publish_working(&self, r: PublishCommittedWorking) -> Result<IdempotentWrite, StoreError> {
+        self.inner.publish_working(r).await
     }
     async fn append(&self, r: AppendCommittedEvents) -> Result<AppendOutcome, StoreError> {
         self.inner.append(r).await

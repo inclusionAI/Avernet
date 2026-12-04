@@ -265,20 +265,85 @@ impl StoreInboxProducer {
         }
     }
 }
-#[async_trait]
-impl ShardFeedPort for Feed {
-    async fn watch(&mut self, sid: Sid, after: Option<InboxPos>) -> Result<(), StoreError> {
+impl StoreInboxProducer {
+    fn with_delivery<T>(
+        &self, r: &DeliveryReceipt, proof: &CommitReceipt,
+        action: impl FnOnce(&mut Delivery) -> Result<T, StoreError>,
+    ) -> Result<T, StoreError> {
+        if r.backend != self.inner.config.backend {
+            return Err(invalid("receipt_backend"));
+        }
+        let mut receipts = self.inner.receipts.lock().map_err(|_| invalid("receipt_lock"))?;
+        let delivery = receipts.get_mut(&r.opaque).ok_or_else(|| invalid("receipt_unknown"))?;
+        if delivery.generation != r.consumer_generation || delivery.sid != proof.sid {
+            return Err(invalid("receipt_scope"));
+        }
+        action(delivery)
+    }
+
+    fn confirm_delivery(&self, r: &DeliveryReceipt, proof: &CommitReceipt) -> Result<(), StoreError> {
+        self.with_delivery(r, proof, |delivery| {
+            let consumed = proof.consumed.as_ref().ok_or_else(|| invalid("commit_without_coverage"))?;
+            if self.cursor(&delivery.sid, consumed)? < self.cursor(&delivery.sid, &delivery.through)? {
+                return Err(invalid("insufficient_committed_coverage"));
+            }
+            delivery.confirmed = true;
+            Ok(())
+        })
+    }
+}
+
+impl Feed {
+    fn check_watch(&self, sid: &Sid) -> Result<(), StoreError> {
         if self.failed {
             return Err(invalid("reader_restart_required"));
         }
-        if KeyLayout::shard_of(&sid)? != self.shard {
+        if KeyLayout::shard_of(sid)? != self.shard {
             return Err(invalid("watch_shard"));
         }
-        if !self.watches.iter().any(|w| w.sid == sid)
+        if !self.watches.iter().any(|w| &w.sid == sid)
             && self.watches.len() >= self.store.inner.config.max_watches
         {
             return Err(pressure());
         }
+        Ok(())
+    }
+    fn install_watch(
+        &mut self, sid: Sid, committed: Option<InboxPos>,
+        confirmation: Option<(&DeliveryReceipt, &CommitReceipt)>,
+    ) -> Result<(), StoreError> {
+        // Reserve capacity before acknowledging. A failed reservation must leave
+        // both cursor and delivery intact so the caller can retry the same receipt.
+        let existing = self.watches.iter_mut().find(|watch| watch.sid == sid);
+        let next = match existing {
+            Some(watch) => {
+                if let Some((delivery, proof)) = confirmation {
+                    self.store.confirm_delivery(delivery, proof)?;
+                }
+                watch.after = committed;
+                watch.failure = None;
+                return Ok(());
+            }
+            None => Watch {
+                sid,
+                after: committed,
+                _permit: self.store.inner.watches.clone().try_acquire_owned().map_err(|_| pressure())?,
+                failure: None,
+            },
+        };
+        if let Some((delivery, proof)) = confirmation {
+            self.store.confirm_delivery(delivery, proof)?;
+        }
+        self.watches.push_back(next);
+        Ok(())
+    }
+
+}
+
+#[async_trait]
+impl ShardFeedPort for Feed {
+    async fn watch(&mut self, sid: Sid, after: Option<InboxPos>) -> Result<(), StoreError> {
+        self.check_watch(&sid)?;
         let committed = self
             .store
             .checkpoint(&sid)
@@ -294,25 +359,29 @@ impl ShardFeedPort for Feed {
                 return Err(invalid("watch_uncommitted_cursor"));
             }
         }
-        if let Some(watch) = self.watches.iter_mut().find(|w| w.sid == sid) {
-            watch.after = committed;
-            watch.failure = None;
-            return Ok(());
+        self.install_watch(sid, committed, None)
+    }
+    async fn resume_committed(
+        &mut self, proof: &CommitReceipt, delivery: Option<&DeliveryReceipt>,
+    ) -> Result<bool, StoreError> {
+        self.check_watch(&proof.sid)?;
+        if delivery.is_some_and(|receipt| receipt.consumer_generation != self.generation) {
+            return Err(invalid("receipt_scope"));
         }
-        let permit = self
-            .store
-            .inner
-            .watches
-            .clone()
-            .try_acquire_owned()
-            .map_err(|_| pressure())?;
-        self.watches.push_back(Watch {
-            sid,
-            after: committed,
-            _permit: permit,
-            failure: None,
-        });
-        Ok(())
+        // The retained log is unchanged. An exact same-reader delivery can use
+        // the committed cursor we observed locally. Recovery validates it live.
+        let committed = if delivery.is_some()
+            && self.store.sessions.as_ref().is_some_and(|s| s.has_commit_receipt(proof))
+        {
+            proof.consumed.clone()
+        } else {
+            self.store.validate_proof(proof).await?.checkpoint.consumed
+        };
+        if let Some(pos) = &committed {
+            self.store.cursor(&proof.sid, pos)?;
+        }
+        self.install_watch(proof.sid.clone(), committed, delivery.map(|r| (r, proof)))?;
+        Ok(true)
     }
     async fn unwatch(&mut self, sid: &Sid) -> Result<(), StoreError> {
         self.watches.retain(|w| &w.sid != sid);
@@ -617,39 +686,10 @@ impl InboxConsumerPort for StoreInboxProducer {
         r: &DeliveryReceipt,
         proof: &CommitReceipt,
     ) -> Result<(), StoreError> {
-        if r.backend != self.inner.config.backend {
-            return Err(invalid("receipt_backend"));
-        }
-        let delivery = self
-            .inner
-            .receipts
-            .lock()
-            .map_err(|_| invalid("receipt_lock"))?
-            .get(&r.opaque)
-            .cloned()
-            .ok_or_else(|| invalid("receipt_unknown"))?;
-        if delivery.generation != r.consumer_generation || delivery.sid != proof.sid {
-            return Err(invalid("receipt_scope"));
-        }
-        let c = self.validate_proof(proof).await?;
-        let consumed = c
-            .checkpoint
-            .consumed
-            .as_ref()
-            .ok_or_else(|| invalid("commit_without_coverage"))?;
-        if self.cursor(&delivery.sid, consumed)? < self.cursor(&delivery.sid, &delivery.through)? {
-            return Err(invalid("insufficient_committed_coverage"));
-        }
-        let mut receipts = self
-            .inner
-            .receipts
-            .lock()
-            .map_err(|_| invalid("receipt_lock"))?;
-        let delivery = receipts
-            .get_mut(&r.opaque)
-            .ok_or_else(|| invalid("receipt_expired"))?;
-        delivery.confirmed = true;
-        Ok(())
+        // Reject a foreign or expired handle before performing any storage IO.
+        self.with_delivery(r, proof, |_| Ok(()))?;
+        self.validate_proof(proof).await?;
+        self.confirm_delivery(r, proof)
     }
     async fn trim_committed(&self, proof: &CommitReceipt) -> Result<(), StoreError> {
         self.validate_proof(proof).await?;
