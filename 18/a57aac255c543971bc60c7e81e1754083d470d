@@ -1,0 +1,21 @@
+apps/backend/src/agentclaw/corp/configs/application-prod.yaml
+  s_0866a18cc4e16a::t_7f15a4c5c66cfb 708
+apps/backend/tests/corp/core/config/test_corp_overlay_merge.py
+  s_0866a18cc4e16a::t_7f15a4c5c66cfb 120-121,123-124
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "18a57aac255c543971bc60c7e81e1754083d470d",
+  "prompts": {},
+  "sessions": {
+    "s_0866a18cc4e16a": {
+      "agent_id": {
+        "tool": "antcc",
+        "id": "6e70a1b7-4b33-45a0-9dd1-c30b9e2631e5",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": "jian.jiangj <jian.jiangj@antfin.com>"
+    }
+  }
+}
