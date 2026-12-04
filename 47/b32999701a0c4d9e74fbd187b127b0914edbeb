@@ -1,0 +1,25 @@
+apps/backend/src/agentclaw/community/core/bot_management/engines/provisioning.py
+  s_75f6c098b60728::t_9731f90b62778a 159-160
+apps/backend/src/agentclaw/community/core/repository/implementations/devices/device.py
+  s_75f6c098b60728::t_909bc1f47803cd 83,522-534
+apps/backend/src/agentclaw/community/core/repository/protocols/devices.py
+  s_75f6c098b60728::t_93cc32e91f58d9 114-118
+apps/backend/tests/community/repository/devices/test_device_repository_unified.py
+  s_75f6c098b60728::t_4d37218b484347 2714-2720
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "47b32999701a0c4d9e74fbd187b127b0914edbeb",
+  "prompts": {},
+  "sessions": {
+    "s_75f6c098b60728": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a232c6-daf7-73f1-8a40-95fbb7546b64",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  }
+}

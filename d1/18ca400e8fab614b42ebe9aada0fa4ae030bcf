@@ -1,0 +1,19 @@
+apps/backend/src/agentclaw/community/configs/application.yaml
+  s_b75a3c6cb61a0a::t_57ea88db715892 12
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "d118ca400e8fab614b42ebe9aada0fa4ae030bcf",
+  "prompts": {},
+  "sessions": {
+    "s_b75a3c6cb61a0a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23c68-e537-7770-8480-989d15f635ac",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "运海 <zhangyunhai.zyh@antgroup.com>"
+    }
+  }
+}
