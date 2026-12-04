@@ -14,14 +14,13 @@ def run(case: dict, runtime: Runtime, output: Output, judge_timeout=120, poll_in
         except OSError:
             pass
 
-    info = {'run_id': output.run_id, 'case_id': case['meta']['id'], 'strategy': 'manager_worker',
+    info = {'run_id': output.run_id, 'case_id': case['meta']['id'], 'strategy': runtime.metadata.get('strategy', 'manager_worker'),
             'case_sha256': case.get('case_sha256'), 'started_at': time.time()}
     result = {'execution_status': 'environment_error', 'grading_status': 'skipped',
               'score': None, 'max_score': 1, 'breakdown': {}, 'evidence_complete': False,
               'evidence_stable': False, 'total_tokens': None, 'usage_complete': False}
     evidence = {'messages': [], 'session': {}}
     transcript = []
-    submitted = False
     started = None
     try:
         progress('准备本次运行')
@@ -30,10 +29,9 @@ def run(case: dict, runtime: Runtime, output: Output, judge_timeout=120, poll_in
         output.write_json('run.json', info)
         started = time.monotonic()
         info.update(runtime.submit(case['sections']['Prompt'].strip(), case['entry_member']))
-        submitted = True
         info['phase'] = 'executing'
         output.write_json('run.json', info)
-        progress(f"Group: {info.get('group_id')}; Session: {info.get('session_id')}")
+        progress(f"策略: {info['strategy']}; Group: {info.get('group_id')}; Session: {info.get('session_id')}")
         deadline = started + case['meta']['timeout_seconds']
         last_notice = None
         result['execution_status'] = 'timeout'
@@ -50,7 +48,7 @@ def run(case: dict, runtime: Runtime, output: Output, judge_timeout=120, poll_in
             status = state['status']
             now = time.monotonic()
             if last_notice is None or now - last_notice >= 30 or status != 'running':
-                progress(f"BCN状态: {status}; 已执行 {int(now - started)}s / {case['meta']['timeout_seconds']}s")
+                progress(f"执行状态: {status}; 已执行 {int(now - started)}s / {case['meta']['timeout_seconds']}s")
                 last_notice = now
             if status != 'running':
                 if status not in ('completed', 'failed', 'cancelled', 'timeout'):
@@ -63,12 +61,10 @@ def run(case: dict, runtime: Runtime, output: Output, judge_timeout=120, poll_in
                     output.write_text('artifacts/final.md', final)
                 break
             time.sleep(min(poll_interval, max(0, deadline - time.monotonic())))
-    except TimeoutError:
-        result['execution_status'] = 'timeout' if submitted else 'environment_error'
     except KeyboardInterrupt:
         result['execution_status'] = 'cancelled'
     except Exception as error:
-        result['execution_status'] = 'failed' if submitted else 'environment_error'
+        result['execution_status'] = 'environment_error'
         result['error_type'] = type(error).__name__
         progress(f"执行异常: {type(error).__name__}；检查本次私有运行日志")
     finally:

@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import secrets
 import shutil
+import yaml
 from urllib.parse import urlsplit
 from core.profile_loader import validate_profile, profile_digest
 from .processes import Processes, listening, wait_ready
@@ -18,7 +19,8 @@ class LocalTeam:
         self.mapping, self.display_names, self.ports = {}, {}, []
         self.processes = Processes()
         self.digest = profile_digest(source)
-        self.manifest = validate_profile(source)
+        self.strategy = config.get("strategy", "manager-worker")
+        self.manifest = validate_profile(source, self.strategy)
         self.source = Path(source).resolve()
         if self.run_dir.resolve().is_relative_to(self.source):
             raise ValueError('Run directory must be outside Profile')
@@ -33,7 +35,7 @@ class LocalTeam:
             self.mapping[alias] = f'bench-{self.run_dir.name}-{alias}'
             self.display_names[alias] = f"{bot['name']} [{self.run_dir.name}]"
             port = config['port_start'] + i * 10
-            if port > 65535 or listening(port):
+            if self.strategy != 'solo' and (port > 65535 or listening(port)):
                 raise ValueError(f'Bot port unavailable: {port}')
             self.ports.append(port)
 
@@ -44,9 +46,24 @@ class LocalTeam:
         shutil.copytree(self.source / bot['source'], workspace)
         repo = self.config['repository']
         shared = workspace / 'skills/bcs-coordination'
-        if shared.exists():
-            raise ValueError('Profile must not override shared bcs-coordination in this POC')
-        shutil.copytree(repo / 'apps/bcs/crates/tools/bcs-cli/bcs-coordination', shared)
+        if self.strategy != 'solo':
+            if shared.exists():
+                raise ValueError('Profile must not override shared bcs-coordination in this POC')
+            shutil.copytree(repo / 'apps/bcs/crates/tools/bcs-cli/bcs-coordination', shared)
+        elif shared.exists():
+            raise ValueError('Solo Profile must contain business skills only')
+        if self.strategy == 'peer-to-peer':
+            instructions = (
+                "\n## 本次评测运行方式\n"
+                "当前为普通结构化群，群成员可以使用 bcs_route 自主选择下一位响应者。"
+                "路由调用后须输出对方需要的公开正文；等待真实回复再继续。"
+                "不创建 OpenClaw subagents，不使用主从派工工具。"
+                "只有本次群 driver 可以提交最终结果："
+                "使用 bcs-cli session complete <当前BCS Session ID> --output '<JSON>'。"
+                "JSON 至少包含 summary 字段和实际交付内容。"
+                "其他成员把结果交回 driver；driver 在满足任务要求后自行收卷。\n")
+            with (workspace / 'AGENTS.md').open('a', encoding='utf-8') as handle:
+                handle.write(instructions)
         profile.mkdir(parents=True)
         model = self.config['model_data']
         # Only model fields are imported; never inherit user's personal tools/channels/workspace.
@@ -74,6 +91,26 @@ class LocalTeam:
             'plugins': {'load': {'paths': [str(self.config['plugin_path'])]},
                         'entries': {'openclaw-channel-bcn': {'enabled': True}}},
         }
+        if self.strategy == 'solo':
+            data['channels'] = {}
+            data['plugins'] = {'enabled': False}
+            data['tools'] = {'profile': 'coding', 'deny': [
+                'bcs_route', 'bcs_assign_task', 'bcs_task_complete', 'bcs_task_status',
+                'bcs_cancel_task', 'sessions_spawn', 'sessions_send', 'subagents']}
+            data['skills']['load'] = {'extraDirs': []}
+            # Managed user skills must resolve inside this run, not ~/.openclaw.
+            data['skills']['entries'] = {}
+            skill_names = []
+            for skill_file in sorted(workspace.glob('skills/**/SKILL.md')):
+                parts = skill_file.read_text(encoding='utf-8').split('---', 2)
+                if len(parts) < 3 or parts[0].strip():
+                    raise ValueError('Business Skill requires YAML frontmatter')
+                metadata = yaml.safe_load(parts[1])
+                name = metadata.get('name') if isinstance(metadata, dict) else None
+                if not isinstance(name, str) or not name.strip() or name in skill_names:
+                    raise ValueError('Business Skill names must be nonempty and unique')
+                skill_names.append(name)
+            data['agents']['list'][0]['skills'] = skill_names
         path = profile / 'openclaw.json'
         path.write_text(json.dumps(data, ensure_ascii=False, indent=2))
         path.chmod(0o600)
@@ -81,6 +118,11 @@ class LocalTeam:
             'OPENCLAW_STATE_DIR': str(profile), 'OPENCLAW_CONFIG_PATH': str(path),
             'OPENCLAW_WORKSPACE_DIR': str(workspace), 'BCS_API_BASE_URL': self.config['bcs_url'],
             'BCS_IGNORE_CREDENTIALS': '1'}
+        if self.strategy == 'solo':
+            env['OPENCLAW_HOME'] = str(profile)
+            for key in list(env):
+                if key.startswith(('BCS_', 'BCN_')):
+                    env.pop(key)
         return profile, env
 
     def command(self, action):

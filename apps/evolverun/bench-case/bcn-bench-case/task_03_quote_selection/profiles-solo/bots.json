@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "name": "报价选择",
+  "entry_member": "analyst",
+  "bots": [
+    {
+      "source": "analyst",
+      "profile": "analyst",
+      "name": "报价分析员",
+      "runtime": {
+        "type": "openclaw"
+      }
+    }
+  ]
+}

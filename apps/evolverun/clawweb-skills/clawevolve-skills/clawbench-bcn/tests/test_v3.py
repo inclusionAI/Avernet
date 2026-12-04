@@ -85,7 +85,7 @@ class V3Tests(unittest.TestCase):
         self.assertIn('release', runtime.calls)
 
     def test_timeout_and_cancel_have_handoff_no_grade(self):
-        for error, status in [(TimeoutError(), 'failed'), (KeyboardInterrupt(), 'cancelled')]:
+        for error, status in [(TimeoutError(), 'environment_error'), (OSError(), 'environment_error'), (KeyboardInterrupt(), 'cancelled')]:
             runtime = RemoteLikeRuntime()
             with patch.object(runtime, 'poll', side_effect=error):
                 output, result = self.execute(runtime)
