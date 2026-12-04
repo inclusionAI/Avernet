@@ -302,12 +302,14 @@ export class FlowRunRepository {
     }
   }
 
-  /** Read provenance for recovery without turning a database failure into a missing run. */
-  async findFullByFlowIdStrict(flowId: string): Promise<FlowRunRow | null> {
+  /** Keep storage failures distinct from missing runs. Chat delivery also reads launch evidence. */
+  async findFullByFlowIdStrict(flowId: string, { includeRecoveryLaunchEvidence = true } = {}): Promise<FlowRunRow | null> {
     const run = await this.readFullByFlowId(flowId);
     if (run && this.config?.captureLaunchOrigin === false) {
       delete run.launch_origin_json;
-      run.recovery_launch_origin_digest = await readRunRecoveryLaunchEvidence(this.db, run, this.config.launchEvidenceKey);
+      if (includeRecoveryLaunchEvidence) {
+        run.recovery_launch_origin_digest = await readRunRecoveryLaunchEvidence(this.db, run, this.config.launchEvidenceKey);
+      }
     }
     return run;
   }

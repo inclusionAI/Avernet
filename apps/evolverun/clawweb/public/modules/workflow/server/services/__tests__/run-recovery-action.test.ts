@@ -72,6 +72,26 @@ describe("reusable recovery action", () => {
     expect(send.mock.calls[0][0].message).toContain("--recovery-epoch 1");
   });
 
+  it("checks corroborated BaaS-managed and unsupported session shapes without resolving a sender", async () => {
+    const read = vi.fn(async () => RUN);
+    const resolveSender = vi.fn();
+    const actions = createRunRecoveryActions({ flowRunRepo: { findFullByFlowIdStrict: read }, nodeExecRepo: null,
+      deliveryMode: "openclaw-message", resolveSender });
+    const scope = await actions.getSource(RETRY.flowId);
+    const sessionId = "74313981-7237-45c3-a949-a899b959afc2";
+    const managedKey = `agent:main:session:${sessionId}:user:fixture`;
+    const bcsKey = "agent:main:bcs_grp_fixture:0123abcd";
+    function setSession(key: string) {
+      read.mockResolvedValue({ ...RUN, origin_session_id: sessionId, origin_session_key: key,
+        state_json: JSON.stringify({ originBotId: RUN.origin_bot_id, originSessionId: sessionId, originSessionKey: key }) });
+    }
+    setSession(managedKey);
+    expect(await actions.inspectRetrySource?.(RETRY.flowId, scope)).toBeUndefined();
+    setSession(bcsKey);
+    expect(await actions.inspectRetrySource?.(RETRY.flowId, scope)).toBe("invalid_original_route");
+    expect(resolveSender).not.toHaveBeenCalled();
+  });
+
   it("requires independent launch evidence rather than trusting mutable origin columns", async () => {
     const { actions, read, send } = fixture({ ...RUN, state_json: null });
     await expect(actions.prepare(RETRY)).rejects.toMatchObject({ code: "invalid_source" });

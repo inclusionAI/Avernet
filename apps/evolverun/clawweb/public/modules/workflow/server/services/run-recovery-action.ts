@@ -61,7 +61,11 @@ export type RunRecoveryDependencies = {
   }
 );
 
+type RetrySourceBlocker = "unverified_launch" | "invalid_original_route" | "not_eligible";
+
 export interface RunRecoveryActions {
+  /** Inspect persisted retry provenance only; never resolve a sender or contact the Bot. */
+  inspectRetrySource?(flowId: string, expectedScope: RunOriginScope): Promise<RetrySourceBlocker | undefined>;
   readonly deliveryMode?: RunRecoveryDeliveryMode;
   getSource(flowId: string): Promise<RunRecoverySource>;
   prepare(input: RunRecoveryInput, expectedScope?: RunOriginScope): Promise<PreparedRunRecovery>;
@@ -112,8 +116,33 @@ export function createRunRecoveryActions(deps: RunRecoveryDependencies): RunReco
     return run;
   }
 
+  function assertScope(run: FlowRunRow, expectedScope?: RunOriginScope) {
+    if (expectedScope && (run.workflow_id !== expectedScope.workflowId || run.origin_bot_id !== expectedScope.originBotId)) {
+      throw new RunRecoveryError("forbidden");
+    }
+  }
+
   return {
     deliveryMode,
+    async inspectRetrySource(flowId, expectedScope) {
+      const run = await load(flowId);
+      assertScope(run, expectedScope);
+      if (run.status !== "failed" || readResultSaveFailure(run.result_json)) return "not_eligible";
+      // Explicit null means this repository requires a verified journal, but found no valid entry.
+      // Undefined is the separate public policy, which may verify historical checkpoints instead.
+      if (run.recovery_launch_origin_digest === null) return "unverified_launch";
+      try {
+        const provenance = readRecoveryProvenance(run);
+        requireOriginalBot(run, provenance);
+        requireOriginalSession(run, provenance);
+      } catch (error) {
+        if (error instanceof RunRecoveryError) {
+          if (error.code === "not_eligible") return "not_eligible";
+          if (error.code === "invalid_source") return "invalid_original_route";
+        }
+        throw error;
+      }
+    },
     async getSource(flowId) {
       const run = await load(flowId);
       return { flowId, workflowId: run.workflow_id, originBotId: run.origin_bot_id };
@@ -121,9 +150,7 @@ export function createRunRecoveryActions(deps: RunRecoveryDependencies): RunReco
     async prepare(input, expectedScope) {
       if (typeof input.requestId !== "string" || !REQUEST_ID.test(input.requestId)) throw new RunRecoveryError("bad_request");
       const run = await load(input.flowId);
-      if (expectedScope && (run.workflow_id !== expectedScope.workflowId || run.origin_bot_id !== expectedScope.originBotId)) {
-        throw new RunRecoveryError("forbidden");
-      }
+      assertScope(run, expectedScope);
       if (readResultSaveFailure(run.result_json)) throw new RunRecoveryError("not_eligible");
       const provenance = readRecoveryProvenance(run);
       const botId = requireOriginalBot(run, provenance);

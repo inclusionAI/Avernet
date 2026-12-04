@@ -2,7 +2,8 @@ import { fetchJson } from '@avernet/clawweb-shared/web/api/client'
 import type { RecoveryBatch, RecoveryCapabilities, RecoveryExecutableScope, RecoveryItem, RecoveryPreview, RecoveryReadOnlyPreview, RecoveryScope } from '../types/run-recovery'
 import { parseDirectPreview, parseDirectResult } from './run-recovery-direct-protocol'
 
-export type RetryNodeRequest = { nodeId: string; expectedEpoch: number }
+export type RetryNodeRequest = { nodeId: string; expectedEpoch: number; requestId?: string }
+export type RetryRequestStatus = 'queued' | 'admitted' | 'not_admitted' | 'expired'
 
 const path = (workflowId: string) => `/api/workflows/${encodeURIComponent(workflowId)}/run-recoveries`
 const batchPath = (workflowId: string, batchId: string) => `${path(workflowId)}/batches/${encodeURIComponent(batchId)}`
@@ -55,6 +56,13 @@ export const runRecoveryApi = {
   stop: (workflowId: string, batchId: string) => post<RecoveryBatch>(`${batchPath(workflowId, batchId)}/stop`, {}),
   rerun: (flowId: string) => postRecoveryAction(flowId, 'rerun'),
   retryNode: (flowId: string, body: RetryNodeRequest) => postRecoveryAction(flowId, 'retry', body),
+  retryStatus: async (flowId: string, requestId: string, signal?: AbortSignal): Promise<RetryRequestStatus> => {
+    const result = await get<{ flowId?: unknown; requestId?: unknown; status?: unknown } | null>(
+      `/api/runs/${encodeURIComponent(flowId)}/retry/${encodeURIComponent(requestId)}`, signal)
+    if (result?.flowId !== flowId || result.requestId !== requestId || (result.status !== 'queued' && result.status !== 'admitted'
+      && result.status !== 'not_admitted' && result.status !== 'expired')) throw new Error('Unconfirmed run retry status')
+    return result.status
+  },
 }
 
 export function recoveryErrorStatus(error: unknown) {
@@ -81,9 +89,14 @@ export function recoveryAccessDenied(error: unknown) {
 
 async function postRecoveryAction(flowId: string, ...[action, body]: ['rerun'] | ['retry', RetryNodeRequest]) {
   const receipt = await post<{
-    ok?: unknown; outcome?: unknown; flowId?: unknown; nodeId?: unknown; messageId?: unknown; newFlowId?: unknown;
+    ok?: unknown; outcome?: unknown; flowId?: unknown; nodeId?: unknown; messageId?: unknown; newFlowId?: unknown; requestId?: unknown;
   } | null>(`/api/runs/${encodeURIComponent(flowId)}/${action}`, body ?? {})
   const outcome = receipt?.outcome
+  if (body?.requestId !== undefined) {
+    if (receipt?.ok !== true || outcome !== 'queued' || receipt.flowId !== flowId
+      || receipt.nodeId !== body.nodeId || receipt.requestId !== body.requestId) throw new Error('Unconfirmed run retry receipt')
+    return { ok: true as const, outcome, requestId: body.requestId, newFlowId: null }
+  }
   // Only older rerun endpoints put the message receipt in newFlowId. Neither field proves a Run exists.
   const messageId = receipt?.messageId ?? (action === 'rerun' && outcome !== 'sent' ? receipt?.newFlowId : undefined)
   if (receipt?.ok !== true || typeof messageId !== 'string' || !messageId.trim() ||
@@ -92,7 +105,7 @@ async function postRecoveryAction(flowId: string, ...[action, body]: ['rerun'] |
     (body && receipt.nodeId !== undefined && receipt.nodeId !== body.nodeId)) {
     throw new Error('Unconfirmed run recovery receipt')
   }
-  return { ok: true as const, outcome: outcome ?? 'accepted', messageId, newFlowId: null }
+  return { ok: true as const, outcome: outcome === 'sent' ? 'sent' as const : 'accepted' as const, messageId, newFlowId: null }
 }
 
 // Require a known, structured rejection before telling the operator the command was not accepted.
