@@ -220,7 +220,14 @@
           {
             "event": "check_passed"
           }
-        ]
+        ],
+        "first_live_table_timing": {
+          "session": "f74d148b",
+          "gateway_ready_ms": 1796353493727,
+          "speech_node_completed_ms": 1796353587327,
+          "vote_node_completed_ms": 1796353629297,
+          "first_tally_receipt_observed_ms": 1796353707577
+        }
       },
       {
         "installation": "B",
@@ -243,7 +250,14 @@
           {
             "event": "check_passed"
           }
-        ]
+        ],
+        "first_live_table_timing": {
+          "session": "4f245c79",
+          "gateway_ready_ms": 1796354372748,
+          "speech_node_completed_ms": 1796354435466,
+          "vote_node_completed_ms": 1796354485637,
+          "first_tally_receipt_observed_ms": 1796354489910
+        }
       }
     ],
     "sessions": [
