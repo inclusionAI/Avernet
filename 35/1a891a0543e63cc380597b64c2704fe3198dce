@@ -1,0 +1,14 @@
+simulator/modules/clawweb/docker/gateway-trust.mjs
+  h_7a798d84ef6599 7-31
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "351a891a0543e63cc380597b64c2704fe3198dce",
+  "prompts": {},
+  "humans": {
+    "h_7a798d84ef6599": {
+      "author": "chongwen.zcw <chongwen.zcw@antfin.com>"
+    }
+  }
+}
