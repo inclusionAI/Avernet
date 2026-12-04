@@ -65,8 +65,9 @@ class StrategyTests(unittest.TestCase):
             response = {'payloads': [{'text': 'answer'}],
                         'meta': {'agentMeta': {'sessionId': runtime.sid}, 'stopReason': 'stop'}}
             diagnostic = json.dumps({'payloads': [{'text': 'diagnostic'}]})
+            runtime.team = Mock()
             runtime.proc = Mock()
-            runtime.proc.poll.return_value = 0
+            runtime.team.processes.solo_exit_code.return_value = 0
             for envelope in [response, {'result': response}]:
                 runtime.log.write_text(diagnostic + '\n' + json.dumps(envelope) + '\n[agent] ended\n')
                 self.assertEqual(runtime.poll(1)['output'], 'answer')
@@ -75,9 +76,9 @@ class StrategyTests(unittest.TestCase):
                 runtime.log.write_text('\n'.join(map(json.dumps, documents)))
                 with self.assertRaises(ValueError):
                     runtime.poll(1)
-            runtime.proc.poll.return_value = 1
+            runtime.team.processes.solo_exit_code.return_value = 1
             self.assertEqual(runtime.poll(1)['status'], 'failed')
-            runtime.proc.poll.return_value = None
+            runtime.team.processes.solo_exit_code.return_value = None
             self.assertEqual(runtime.poll(1)['status'], 'running')
 
     def test_group_completed_requires_nonempty_delivery(self):
@@ -132,30 +133,68 @@ class StrategyTests(unittest.TestCase):
 
     def test_peer_roundtrip_requires_successful_route_results(self):
         case = load_bench(CASES / 'task_04_peer_connectivity', 'peer-to-peer')[0]
-        data = {'run': {'entry_member': 'a', 'members': {'a': 'A', 'b': 'B'},
-                        'member_names': {'a': 'A-name', 'b': 'B-name'}},
+        data = {'run': {'entry_member': 'a', 'session_id': 's', 'members': {'a': 'A', 'b': 'B'},
+                        'member_names': {'a': 'A', 'b': 'B'}},
+                'session': {'session_id': 's', 'status': 'completed', 'completed_at': 12},
                 'result': {'group_messages_complete': True}, 'messages': []}
-        for sender, receiver, stamp in [('A', 'B', 1), ('B', 'A', 2)]:
-            data['messages'].append({'sender': sender, 'role': 'tool_result', 'timestamp': stamp,
-                'metadata': {'tool_name': 'bcs_route', 'is_error': False,
-                             'result': {'ok': True, 'captured': True,
-                                        'resolved': [{'value': receiver}]}}})
-        data['messages'].append({'sender': 'B', 'role': 'assistant', 'timestamp': 3, 'content': 'BCN_PEER_ACK'})
+        transcript = []
+        for sender, receiver, stamp, body, parent in [
+            ('A', 'B', 1, 'please check', 'goal'), ('B', 'A', 6, 'BCN_PEER_ACK', 'receiptA')
+        ]:
+            data['messages'].extend([
+                {'sender': sender, 'role': 'assistant', 'run_id': sender, 'timestamp': stamp, 'content': body},
+                {'sender': sender, 'role': 'tool_result', 'run_id': sender, 'timestamp': stamp+1,
+                 'metadata': {'tool_name': 'bcs_route', 'tool_call_id': sender, 'is_error': False,
+                              'result': {'ok': True, 'captured': True, 'resolved': [{'value': receiver}]}}}])
+            transcript.extend([
+                {'sender': sender, 'session_id': 's', 'inbound_id': parent,
+                 'message': {'content': [{'id': sender, 'name': 'bcs_route'}]}},
+                {'sender': receiver, 'id': 'receipt'+sender, 'session_id': 's', 'origin': 'member_inbox',
+                 'message': {'timestamp': stamp+2, 'content': [{'text':
+                    f'- 当前投递: chat.send (需要响应)\n- 发送者bot_id: {sender}\n[消息内容]\n{body}'}]}}])
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory)
             (path / 'final.md').write_text('BCN_PEER_OK')
-            def grade():
+            def grade(events):
                 (path / 'bcn-evidence.json').write_text(json.dumps(data))
-                return code_grade(case, directory, 5, [])
-            self.assertEqual(grade()['roundtrip'], 1)
-            # Group logs can persist the reply before the return-route tool result.
-            data['messages'][1]['timestamp'] = 4
-            self.assertEqual(grade()['roundtrip'], 1)
-            data['messages'][-1]['timestamp'] = 0
-            self.assertEqual(grade()['roundtrip'], 0)
-            data['messages'][-1]['timestamp'] = 3
-            data['messages'][0]['metadata']['result']['ok'] = False
-            self.assertEqual(grade()['roundtrip'], 0)
+                return code_grade(case, directory, 5, events)
+            self.assertEqual(grade(transcript), {'roundtrip': 1, 'delivery': 1})
+            self.assertEqual(grade(transcript[:-1]), {'roundtrip': 0, 'delivery': 0})
+            data['session']['completed_at'] = 7
+            self.assertEqual(grade(transcript)['roundtrip'], 0)
+            data['session']['completed_at'] = 12
+            transcript[2]['inbound_id'] = 'different-request'
+            self.assertEqual(grade(transcript)['roundtrip'], 0)
+
+    def test_solo_drains_group_after_leader_exits_and_on_cancel(self):
+        import os
+        import time
+        from adapters.local.processes import Processes
+        for cancel in (False, True):
+            with self.subTest(cancel=cancel), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                processes = Processes()
+                script = ('import subprocess,time,pathlib; child=subprocess.Popen(["sleep","30"]); '
+                          'pathlib.Path("child").write_text(str(child.pid)); time.sleep('
+                          + ('30' if cancel else '0') + ')')
+                proc = processes.start([sys.executable, '-c', script], root, os.environ, root/'log')
+                try:
+                    deadline = time.monotonic() + 5
+                    while time.monotonic() < deadline:
+                        if (root/'child').exists() and (cancel or proc.pid not in processes._solo_active(proc)):
+                            break
+                        time.sleep(.02)
+                    child = int((root/'child').read_text())
+                    self.assertIn(child, processes._solo_active(proc))
+                    if cancel:
+                        processes.stop_solo(proc)
+                    else:
+                        self.assertEqual(processes.solo_exit_code(proc), 0)
+                    with self.assertRaises(ProcessLookupError):
+                        os.kill(child, 0)
+                finally:
+                    if proc.returncode is None:
+                        processes.stop_solo(proc)
 
 
 if __name__ == '__main__':

@@ -48,9 +48,10 @@ class SoloRuntime:
         return {'session_id': self.sid, 'entry_member': self.alias}
 
     def poll(self, timeout):
-        code = self.proc.poll()
+        code = self.team.processes.solo_exit_code(self.proc)
         if code is None:
             return {'status': 'running', 'session': self.session}
+        self.stopped = True
         if code:
             self.session.update(status='failed', exit_code=code)
             return {'status': 'failed', 'session': self.session}
@@ -88,9 +89,9 @@ class SoloRuntime:
         return {'status': status, 'output': final if not failed else '', 'session': self.session}
 
     def quiesce(self, reason):
-        if self.team:
-            self.team.processes.stop()
-        self.stopped = True
+        if self.proc is not None and not self.stopped:
+            self.team.processes.stop_solo(self.proc)
+            self.stopped = True
         self.metadata['agent_processes'] = [p.pid for p in self.team.processes.children] if self.team else []
         self.session['status'] = reason
         return {'evidence_stable': True, 'bots_stopped': True}
@@ -118,6 +119,7 @@ class SoloRuntime:
                     'total_tokens': item['total_tokens'], 'tool_calls': item['tool_calls']}}
 
     def release(self):
-        if self.team:
-            self.team.processes.stop()
+        if self.proc is not None and not self.stopped:
+            self.team.processes.stop_solo(self.proc)
+            self.stopped = True
         return {'bots_stopped': True, 'resources_released': True}

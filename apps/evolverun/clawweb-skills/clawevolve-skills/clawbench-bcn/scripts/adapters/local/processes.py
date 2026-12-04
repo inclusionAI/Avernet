@@ -26,6 +26,44 @@ class Processes:
         self.children.append(proc)
         return proc
 
+    def _solo_active(self, proc):
+        # POSIX retains the group leader's PID until wait(). Never poll/reap
+        # this child before its owned group is drained.
+        if proc not in self.children or proc.returncode is not None:
+            raise RuntimeError('Cannot establish Solo group ownership')
+        rows = subprocess.check_output(
+            ['ps', '-A', '-o', 'pid=', '-o', 'pgid=', '-o', 'stat='], text=True)
+        active = set()
+        leader = False
+        for row in rows.splitlines():
+            pid, group, state = row.split()
+            if int(group) == proc.pid:
+                leader |= int(pid) == proc.pid
+                if not state.startswith('Z'):
+                    active.add(int(pid))
+        if not leader:
+            raise RuntimeError('Solo group leader is no longer pinned')
+        return active
+
+    def solo_exit_code(self, proc):
+        if proc.pid in self._solo_active(proc):
+            return None
+        return self.stop_solo(proc)
+
+    def stop_solo(self, proc):
+        active = self._solo_active(proc)
+        for sig, seconds in ((signal.SIGTERM, 3), (signal.SIGKILL, 5)):
+            if not active:
+                break
+            os.killpg(proc.pid, sig)
+            deadline = time.monotonic() + seconds
+            while active and time.monotonic() < deadline:
+                time.sleep(.05)
+                active = self._solo_active(proc)
+        if active:
+            raise RuntimeError('Solo group still contains active processes')
+        return proc.wait()
+
     def stop(self):
         failures = []
         for proc in reversed(self.children):

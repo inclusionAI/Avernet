@@ -94,7 +94,8 @@ class LocalRuntime:
             except Exception:
                 item = {'evidence_complete': False, 'total_tokens': None, 'missing': ['collection failed']}
             try:
-                tool_events.extend(archived_tool_calls(item.get('files', []), self.metadata['members'][alias], self.sid))
+                tool_events.extend(archived_tool_calls(item.get('files', []), self.metadata['members'][alias], self.sid,
+                                                       include_receipts=self.metadata['strategy'] == 'peer_to_peer'))
             except (OSError, ValueError):
                 item['evidence_complete'] = False
                 item.setdefault('missing', []).append('tool call evidence could not be read')
