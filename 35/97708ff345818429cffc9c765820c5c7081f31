@@ -1,0 +1,32 @@
+apps/bcs-internal/crates/test-support/bcs-worker-proxy-tests/tests/loopback/mod.rs
+  s_b033c54cc00da7::t_fc8774c9725fa6 1-68,74-92,98-101,109-174,179-202,207-208,214-220,226-236,241-249,259-274,282-283,295-297,316-317,327-335,349-355,367-376,382-400,406-412,416,423-425,431-439,443-448,451-453,458-462,472-473
+  s_b033c54cc00da7::t_884d05711eafbc 69-73,93-97,102-108,175-178,203-206,209-213,221-225,237-240,250-258,275-281,284-294,298-315,318-326,336-348,356-366,377-381,401-405,413-415,417-422,426-430,440-442,449-450,454-457,464-471
+  s_b033c54cc00da7::t_88182b80b0a78f 463,474-476
+apps/bcs-internal/crates/bootstrap/bcs-gateway-internal/tests/dev_process.rs
+  s_b033c54cc00da7::t_884d05711eafbc 1-86
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/tests/dev_process.rs
+  s_b033c54cc00da7::t_884d05711eafbc 1-113,115-157
+  s_b033c54cc00da7::t_6f6c35a30bff48 114,158-165
+apps/bcs-internal/crates/bootstrap/bcs-gateway-internal/Cargo.toml
+  s_b033c54cc00da7::t_fc8774c9725fa6 31-37
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/Cargo.toml
+  s_b033c54cc00da7::t_fc8774c9725fa6 44-50
+apps/bcs-internal/Cargo.lock
+  s_b033c54cc00da7::t_54ae2516a5d389 1961,1963,1966-1968,2998,3000,3002
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "3597708ff345818429cffc9c765820c5c7081f31",
+  "prompts": {},
+  "sessions": {
+    "s_b033c54cc00da7": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a1f49a-9c74-7520-a98f-cccfab724cf5",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    }
+  }
+}

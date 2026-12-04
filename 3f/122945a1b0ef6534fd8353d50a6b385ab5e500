@@ -1,0 +1,34 @@
+apps/backend/README.md
+  h_5b2ec9c12c4d18 28
+apps/backend/src/agentclaw/corp/adapters/http/task_experience/router.py
+  h_5b2ec9c12c4d18 1-63
+apps/backend/src/agentclaw/corp/adapters/http/task_experience/schemas.py
+  h_5b2ec9c12c4d18 1-64
+apps/backend/src/agentclaw/corp/configs/application-prepub.yaml
+  h_5b2ec9c12c4d18 12-16
+apps/backend/src/agentclaw/corp/core/task/task_experience/README.md
+  h_5b2ec9c12c4d18 1-46
+apps/backend/src/agentclaw/corp/core/task/task_experience/search.py
+  h_5b2ec9c12c4d18 1-204
+apps/backend/src/agentclaw/corp/di/modules/infrastructure/corp/app_services.py
+  h_5b2ec9c12c4d18 4-5,21,43,45,52-56,97-109
+apps/backend/src/agentclaw/corp/di/modules/infrastructure/corp/task_experience.py
+  h_5b2ec9c12c4d18 1-36
+apps/backend/src/agentclaw/corp/plugins/prod/task_policy_recall.py
+  h_5b2ec9c12c4d18 1-111
+apps/backend/tests/corp/core/task_experience/test_policy_search.py
+  h_5b2ec9c12c4d18 1-473
+apps/gateway/tests/test_task_experience_policy_forwarding.py
+  h_5b2ec9c12c4d18 1-110
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "3f122945a1b0ef6534fd8353d50a6b385ab5e500",
+  "prompts": {},
+  "humans": {
+    "h_5b2ec9c12c4d18": {
+      "author": "msjbear <shangjian.msj@antfin.com>"
+    }
+  }
+}
