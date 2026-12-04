@@ -1,0 +1,14 @@
+src/mobile/ios/Runner.xcodeproj/project.pbxproj
+  h_f0e9a87bc3eaea 498-499,501,508,510,687-688,690,697,699,713-714,716,723,725
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "5f82b5b5f1b20ff212ba2164381b0c2b7802a9e6",
+  "prompts": {},
+  "humans": {
+    "h_f0e9a87bc3eaea": {
+      "author": "小菀 <yuanxinying.yxy@antgroup.com>"
+    }
+  }
+}

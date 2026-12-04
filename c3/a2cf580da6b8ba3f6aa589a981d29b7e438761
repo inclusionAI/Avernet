@@ -1,0 +1,25 @@
+apps/agentclawscs/docker/ocbcn/Dockerfile
+  s_cdf9feb0ccc474::t_9557fe8dc1bfa1 20
+apps/agentclawscs/docker/bcnconn/Dockerfile
+  s_cdf9feb0ccc474::t_9557fe8dc1bfa1 15
+apps/bcs-internal/crates/bootstrap/bcs-dist-archive-internal/README.md
+  s_cdf9feb0ccc474::t_9557fe8dc1bfa1 3,8,54
+apps/bcs-internal/worker-configs/worker-config-pre.toml
+  s_cdf9feb0ccc474::t_9557fe8dc1bfa1 6
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "c3a2cf580da6b8ba3f6aa589a981d29b7e438761",
+  "prompts": {},
+  "sessions": {
+    "s_cdf9feb0ccc474": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2309b-e266-7da2-99d4-7106f1e4135f",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "元歌 <yuange.zjy@antgroup.com>"
+    }
+  }
+}

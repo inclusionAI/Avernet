@@ -1,0 +1,35 @@
+apps/bcs/crates/bootstrap/bcs/tests/worker_runtime/assembly.rs
+  s_5acef21790c935::t_0d7c5e1efcc322 17,289-294,302-303,319-320,324-325,328,351
+apps/bcs/crates/bootstrap/bcs/tests/worker_runtime/commands.rs
+  s_5acef21790c935::t_0d7c5e1efcc322 141,144-145
+  s_5acef21790c935::t_a9a5dd34012dfb 139-140,142-143
+apps/bcs/scripts/e2e-test/direct_worker_story.py
+  s_5acef21790c935::t_0d7c5e1efcc322 166
+  s_5acef21790c935::t_5064c76f819ce3 162-164,167
+apps/bcs/crates/bootstrap/bcs/CONTEXT.md
+  s_5acef21790c935::t_a74456025b079d 374-377
+apps/bcs/crates/bootstrap/bcs/src/dist_direct_a2a.rs
+  s_5acef21790c935::t_e504d60721f218 85,97-105,110,131-132,143-144,146-147
+apps/bcs/crates/bootstrap/bcs/tests/worker_runtime/README.md
+  s_5acef21790c935::t_cc254544218f98 16-20
+apps/bcs/crates/bootstrap/bcs/tests/worker_runtime/storage.rs
+  s_5acef21790c935::t_2a666c52cce108 60-76
+apps/bcs/scripts/e2e-test/worker_runtime_story.py
+  s_5acef21790c935::t_5331aa1263d880 83-90,217,221-224,228,231
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "684449f321082129f7f0e4b31633d6be012842b2",
+  "prompts": {},
+  "sessions": {
+    "s_5acef21790c935": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22d41-7dc0-7da2-9188-cd5935391447",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    }
+  }
+}

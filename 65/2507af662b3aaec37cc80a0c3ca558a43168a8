@@ -1,0 +1,19 @@
+apps/backend/specs/2026-11-27-bot-knowledge-lifecycle/verification.md
+  s_b660e1f6e78323::t_ce0f820ec45546 158-207
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "652507af662b3aaec37cc80a0c3ca558a43168a8",
+  "prompts": {},
+  "sessions": {
+    "s_b660e1f6e78323": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a20b74-2b1a-7db2-ba27-c69db6d8656c",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "qiaoyifan <28057829+qiaoyifan@users.noreply.github.com>"
+    }
+  }
+}
