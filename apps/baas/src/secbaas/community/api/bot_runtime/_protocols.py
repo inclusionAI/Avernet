@@ -24,6 +24,7 @@ from ._file_transfer_models import (
 from ._http_connection_info import HttpConnectionInfo
 from ._models import (
     BotChatContext,
+    BotRunAbortResult,
     MessageInfo,
     SessionInfo,
 )
@@ -208,6 +209,26 @@ class BotHttpConnInfoDispatcher(Protocol):
 
 
 @runtime_checkable
+class BotRunAbortService(Protocol):
+    """Abort the running runs for a bot/session pair.
+
+    This is the transport-neutral run-cancellation surface. Callers resolve
+    their own message/run identity, then delegate cancellation by these two
+    domain dimensions.
+    """
+
+    async def abort_runs_by_session(
+        self, session_id: str, bot_id: str
+    ) -> BotRunAbortResult:
+        """Abort RUNNING runs and return the concrete run IDs affected.
+
+        Raises:
+            BotRunAlreadyTerminatedError: No run was aborted because the
+                target bot already has a terminal run in the session.
+        """
+        ...
+
+
 class BotRunner(Protocol):
     """Bot Runner 协议
 

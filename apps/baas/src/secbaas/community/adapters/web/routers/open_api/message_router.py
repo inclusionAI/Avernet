@@ -36,12 +36,6 @@ from secbaas.community.adapters.web.routers.open_api.model import (
 )
 from secbaas.community.adapters.web.session_id import extract_response_session_id
 from secbaas.community.api.api_gateway import APIKeyRecord
-from secbaas.community.api.bcn import (
-    BcnDownlinkService,
-    BcnRunTerminatedError,
-    BotRef,
-    ChatAbortInput,
-)
 from secbaas.community.api.bot_interaction import (
     BotInteractionService,
     InteractionResolution,
@@ -51,6 +45,8 @@ from secbaas.community.api.bot_runtime import (
     BotChatContext,
     BotNotAvailableError,
     BotNotFoundError,
+    BotRunAbortService,
+    BotRunAlreadyTerminatedError,
     BotRunner,
     BotServiceError,
     TooManyRequestsError,
@@ -547,17 +543,17 @@ async def abort_message(
     message_id: str,
     api_key_record: APIKeyRecord = Depends(validate_api_key),
     bot_runner: BotRunner = Depends(Provide[ApplicationContainer.services.bot_runner]),
-    bcn_downlink_service: BcnDownlinkService = Depends(
-        Provide[ApplicationContainer.services.bcn_downlink_service]
+    bot_run_abort_service: BotRunAbortService = Depends(
+        Provide[ApplicationContainer.services.bot_run_abort_service]
     ),
 ) -> MessageAbortResponse:
     """Abort message delivery endpoint.
 
-    Redispatch the stored message's ``(bot_id, session_id)`` through the BCN
-    chat-abort service. That service owns run cancellation: it marks runs
-    ``ABORTED``, finishes queue work, cancels local tasks, and best-effort
-    notifies the engine. The engine client alone cannot make these state
-    changes, so its ``abort`` method is intentionally not called here.
+    Delegate the stored message's ``(bot_id, session_id)`` to the transport-
+    neutral run-cancellation service. That service marks runs ``ABORTED``,
+    finishes queue work, cancels local tasks, and best-effort notifies the
+    engine. The engine client alone cannot make these state changes, so its
+    ``abort`` method is intentionally not called here.
     """
     try:
         logger.info(
@@ -597,19 +593,9 @@ async def abort_message(
         session_id = extract_response_session_id(
             message_info.metadata, message_info.result_extra
         )
-        metadata = message_info.metadata or {}
-        bcn_group_id = str(metadata.get("bcn_group_id") or "")
-
-        abort_input = ChatAbortInput(
-            id=message_id,
-            session_id=session_id,
-            bcn_group_id=bcn_group_id,
-            to_bot=BotRef(
-                provider_id="baas",
-                provider_bot_ref=bot_id,
-            ),
+        abort_result = await bot_run_abort_service.abort_runs_by_session(
+            session_id, bot_id
         )
-        abort_result = await bcn_downlink_service.handle_chat_abort(abort_input)
 
         logger.info(
             f"abort_message handled: message_id={message_id}, "
@@ -626,7 +612,7 @@ async def abort_message(
             ),
         )
 
-    except BcnRunTerminatedError as e:
+    except BotRunAlreadyTerminatedError as e:
         logger.info(
             f"abort_message already terminated: message_id={message_id}, "
             f"session_id={e.session_id}"

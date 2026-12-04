@@ -9,11 +9,9 @@ from secbaas.community.adapters.web.routers.open_api.message_router import (
     abort_message,
     get_message_result,
 )
-from secbaas.community.api.bcn import (
-    BcnRunTerminatedError,
-    BotRef,
-    ChatAbortInput,
-    ChatAbortResult,
+from secbaas.community.api.bot_runtime import (
+    BotRunAbortResult,
+    BotRunAlreadyTerminatedError,
 )
 from secbaas.community.api.open_api import OpenAPICode
 
@@ -330,9 +328,9 @@ class TestAbortMessage:
         return mock_runner
 
     @staticmethod
-    def _make_bcn_service(result=None, error=None):
-        service = MagicMock(spec=["handle_chat_abort"])
-        service.handle_chat_abort = AsyncMock(
+    def _make_abort_service(result=None, error=None):
+        service = MagicMock(spec=["abort_runs_by_session"])
+        service.abort_runs_by_session = AsyncMock(
             return_value=result, side_effect=None if error is None else error
         )
         return service
@@ -345,8 +343,8 @@ class TestAbortMessage:
             metadata={"session_id": "sess-1", "bcn_group_id": "group-1"}
         )
         runner = self._make_runner(record)
-        bcn_service = self._make_bcn_service(
-            ChatAbortResult(aborted=True, aborted_run_ids=["msg-001"])
+        abort_service = self._make_abort_service(
+            BotRunAbortResult(aborted=True, aborted_run_ids=["msg-001"])
         )
 
         with patch(
@@ -357,19 +355,14 @@ class TestAbortMessage:
                 message_id="msg-001",
                 api_key_record=api_key,
                 bot_runner=runner,
-                bcn_downlink_service=bcn_service,
+                bot_run_abort_service=abort_service,
             )
 
         assert result.code == 0
         assert result.data.aborted is True
         assert result.data.aborted_run_ids == ["msg-001"]
-        bcn_service.handle_chat_abort.assert_awaited_once_with(
-            ChatAbortInput(
-                id="msg-001",
-                session_id="sess-1",
-                bcn_group_id="group-1",
-                to_bot=BotRef(provider_id="baas", provider_bot_ref="bot-1:entity-1"),
-            )
+        abort_service.abort_runs_by_session.assert_awaited_once_with(
+            "sess-1", "bot-1:entity-1"
         )
 
     @pytest.mark.asyncio
@@ -379,8 +372,8 @@ class TestAbortMessage:
         record = _make_run_record(
             metadata=None, result_extra={"session_id": "sess-extra"}
         )
-        bcn_service = self._make_bcn_service(
-            ChatAbortResult(aborted=False, aborted_run_ids=[])
+        abort_service = self._make_abort_service(
+            BotRunAbortResult(aborted=False, aborted_run_ids=[])
         )
 
         with patch(
@@ -391,39 +384,40 @@ class TestAbortMessage:
                 message_id="msg-001",
                 api_key_record=api_key,
                 bot_runner=self._make_runner(record),
-                bcn_downlink_service=bcn_service,
+                bot_run_abort_service=abort_service,
             )
 
         assert result.code == 0
         assert result.data.aborted is False
         assert result.data.aborted_run_ids == []
-        abort_input = bcn_service.handle_chat_abort.await_args.args[0]
-        assert abort_input.session_id == "sess-extra"
+        abort_service.abort_runs_by_session.assert_awaited_once_with(
+            "sess-extra", "bot-1:entity-1"
+        )
 
     @pytest.mark.asyncio
     async def test_non_system_app_type_returns_403(self):
         """api_key_record.app_type outside system/app is forbidden."""
         api_key = _make_api_key_record(app_type="user")
-        bcn_service = self._make_bcn_service()
+        abort_service = self._make_abort_service()
 
         with pytest.raises(HTTPException) as exc:
             await abort_message(
                 message_id="msg-001",
                 api_key_record=api_key,
                 bot_runner=MagicMock(),
-                bcn_downlink_service=bcn_service,
+                bot_run_abort_service=abort_service,
             )
 
         assert exc.value.status_code == status.HTTP_403_FORBIDDEN
         assert exc.value.detail["code"] == OpenAPICode.FORBIDDEN
-        bcn_service.handle_chat_abort.assert_not_awaited()
+        abort_service.abort_runs_by_session.assert_not_awaited()
 
     @pytest.mark.asyncio
     async def test_api_key_prefix_mismatch_returns_business_error(self):
         """api_key_prefix mismatch returns business error and does not abort."""
         api_key = _make_api_key_record()
         record = _make_run_record(api_key_prefix="kp-OTHER")
-        bcn_service = self._make_bcn_service()
+        abort_service = self._make_abort_service()
 
         with patch(
             "secbaas.community.adapters.web.routers.open_api.message_router.validate_policy",
@@ -433,12 +427,12 @@ class TestAbortMessage:
                 message_id="msg-001",
                 api_key_record=api_key,
                 bot_runner=self._make_runner(record),
-                bcn_downlink_service=bcn_service,
+                bot_run_abort_service=abort_service,
             )
 
         assert result.code == OpenAPICode.BUSINESS_ERROR
         assert result.data is None
-        bcn_service.handle_chat_abort.assert_not_awaited()
+        abort_service.abort_runs_by_session.assert_not_awaited()
 
     @pytest.mark.asyncio
     async def test_key_error_returns_404(self):
@@ -450,7 +444,7 @@ class TestAbortMessage:
                 message_id="msg-404",
                 api_key_record=api_key,
                 bot_runner=self._make_runner(KeyError("msg-404")),
-                bcn_downlink_service=self._make_bcn_service(),
+                bot_run_abort_service=self._make_abort_service(),
             )
 
         assert exc.value.status_code == status.HTTP_404_NOT_FOUND
@@ -461,7 +455,9 @@ class TestAbortMessage:
         """Already-terminal runs reuse chat.abort's stable terminal semantics."""
         api_key = _make_api_key_record()
         record = _make_run_record(metadata={"session_id": "sess-1"})
-        bcn_service = self._make_bcn_service(error=BcnRunTerminatedError("sess-1"))
+        abort_service = self._make_abort_service(
+            error=BotRunAlreadyTerminatedError("sess-1")
+        )
 
         with patch(
             "secbaas.community.adapters.web.routers.open_api.message_router.validate_policy",
@@ -472,7 +468,7 @@ class TestAbortMessage:
                     message_id="msg-001",
                     api_key_record=api_key,
                     bot_runner=self._make_runner(record),
-                    bcn_downlink_service=bcn_service,
+                    bot_run_abort_service=abort_service,
                 )
 
         assert exc.value.status_code == status.HTTP_410_GONE
@@ -482,7 +478,7 @@ class TestAbortMessage:
     async def test_generic_exception_returns_500(self):
         """Unexpected errors map to HTTP 500."""
         api_key = _make_api_key_record()
-        bcn_service = self._make_bcn_service(error=RuntimeError("boom"))
+        abort_service = self._make_abort_service(error=RuntimeError("boom"))
 
         with patch(
             "secbaas.community.adapters.web.routers.open_api.message_router.validate_policy",
@@ -493,7 +489,7 @@ class TestAbortMessage:
                     message_id="msg-001",
                     api_key_record=api_key,
                     bot_runner=self._make_runner(_make_run_record()),
-                    bcn_downlink_service=bcn_service,
+                    bot_run_abort_service=abort_service,
                 )
 
         assert exc.value.status_code == status.HTTP_500_INTERNAL_SERVER_ERROR
