@@ -33,6 +33,7 @@ export function ChatPanel({
   target,
   viewer,
   authenticatedUserId,
+  authenticatedUserName,
   userAvatarUrl,
   messages,
   isRequesting,
@@ -100,6 +101,8 @@ export function ChatPanel({
       target,
       viewer,
       userAvatarUrl,
+      authenticatedUserId,
+      authenticatedUserName,
     );
     messageInteractions.quoteMessage(selectedMessage.id, sender.name, text);
   };
@@ -113,6 +116,8 @@ export function ChatPanel({
       target,
       viewer,
       userAvatarUrl,
+      authenticatedUserId,
+      authenticatedUserName,
     );
     onDraftChange(buildExplainPrompt(sender.name, text));
     messageInteractions.clearQuote();
@@ -218,7 +223,14 @@ export function ChatPanel({
             onQuoteSelected={quoteSelectedMessage}
             onExplainSelected={explainSelectedMessage}
             resolveSender={(message) =>
-              resolveSingleSender(message, target, viewer, userAvatarUrl)
+              resolveSingleSender(
+                message,
+                target,
+                viewer,
+                userAvatarUrl,
+                authenticatedUserId,
+                authenticatedUserName,
+              )
             }
             getMessageTime={getMessageTime}
             getMessageBlocks={getMessageBlocks}

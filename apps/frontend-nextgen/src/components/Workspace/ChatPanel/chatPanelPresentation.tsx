@@ -1,5 +1,6 @@
 import { Avatar } from '@/components/ui';
 import type { IdentityView } from '@/domain/collaboration';
+import { isSameHumanIdentity } from '@/domain/userIdentity';
 import { buildMessageBlocks } from '@/services/workspace/messageBlockBuilder';
 import type { ConversationTarget } from '@/services/workspace/workspaceModel';
 import { formatChatTime } from '@/utils/format';
@@ -31,6 +32,8 @@ export function resolveSingleSender(
   target: ConversationTarget,
   viewer?: IdentityView | null,
   userAvatarUrl?: string,
+  authenticatedUserId?: string | null,
+  authenticatedUserName?: string | null,
 ): { name: string; avatar: ReactNode | null } {
   if (message.role === 'assistant') {
     const name = target.name || '未命名 Bot';
@@ -38,8 +41,15 @@ export function resolveSingleSender(
   }
   const senderId = typeof message.extra?.senderId === 'string' ? message.extra.senderId : undefined;
   const senderName = typeof message.extra?.senderName === 'string' ? message.extra.senderName.trim() : '';
-  // 历史消息必须展示消息创建时保存的发送人快照，不能用当前登录用户补齐：
-  // 同一条消息换人查看时名称不应变化，用户改名后历史也保留旧快照。
-  const name = senderName || senderId || '未命名成员';
+  // 消息自带的发送人快照永远优先：同一条历史消息换人查看、发送人改名后都应
+  // 保留创建时名称。快照缺失时只允许对「当前查看者自己的消息」用当前身份降级；
+  // 其他发送人的消息回退到稳定 senderId，绝不借用当前登录人的名字。
+  const isCurrentUser = !senderId || isSameHumanIdentity(senderId, authenticatedUserId, 'human');
+  const currentUserName =
+    authenticatedUserName?.trim() ||
+    (viewer?.kind === 'user' ? viewer.displayName : '') ||
+    '';
+  const name =
+    senderName || (isCurrentUser ? currentUserName : '') || senderId || '未命名成员';
   return { name, avatar: renderUserAvatar(name, userAvatarUrl ?? viewer?.avatarUrl) };
 }

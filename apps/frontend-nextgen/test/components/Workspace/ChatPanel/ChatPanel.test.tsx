@@ -512,7 +512,7 @@ describe('ChatPanel interactive', () => {
     expect(assistantAvatar.container.querySelector('img')?.getAttribute('style')).toContain('24');
   });
 
-  it('消息名称优先取发送人快照，缺名回退稳定 senderId，不借用当前认证用户', () => {
+  it('消息名称优先取发送人快照，其他发送人缺名回退稳定 senderId', () => {
     const current = resolveSingleSender(
       {
         id: 'u-current',
@@ -524,6 +524,8 @@ describe('ChatPanel interactive', () => {
       botModeTarget as any,
       { id: 'bot-1', kind: 'bot', displayName: '当前 Bot', online: true },
       undefined,
+      '900004',
+      '示例用户',
     );
     const other = resolveSingleSender(
       {
@@ -536,10 +538,27 @@ describe('ChatPanel interactive', () => {
       botModeTarget as any,
       { id: 'bot-1', kind: 'bot', displayName: '当前 Bot', online: true },
       undefined,
+      '900004',
+      '示例用户',
+    );
+    const otherWithoutSnapshot = resolveSingleSender(
+      {
+        id: 'u-other-2',
+        role: 'user',
+        content: '你好',
+        status: 'history',
+        extra: { senderId: 'human_447148' },
+      } as never,
+      botModeTarget as any,
+      { id: 'bot-1', kind: 'bot', displayName: '当前 Bot', online: true },
+      undefined,
+      '900004',
+      '示例用户',
     );
 
-    expect(current.name).toBe('human_900004');
+    expect(current.name).toBe('示例用户');
     expect(other.name).toBe('其他成员');
+    expect(otherWithoutSnapshot.name).toBe('human_447148');
   });
 
   it('消息列表按快照渲染发送人，同时保留其他用户和 Bot 的名称', () => {

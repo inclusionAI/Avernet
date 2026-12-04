@@ -283,11 +283,42 @@ class TodoService(TodoServiceProtocol):
             collab_context_id=todo.collab_context_id,
             actor_id=normalized_actor_id,
         )
-        return tuple(
+        events = tuple(
             event
             for event in self._to_event_records(context.events)
             if event.event_type in _INTERACTION_EVENT_TYPES
         )
+        return self._with_owner_snapshot(events, todo)
+
+    @staticmethod
+    def _with_owner_snapshot(
+        events: tuple[TodoEventRecord, ...], todo: TodoRecord
+    ) -> tuple[TodoEventRecord, ...]:
+        """Attach the persisted Todo-owner name to the creator's own events.
+
+        ``owner_name`` is part of the Todo record written at creation time (for
+        Product Todos it comes from the owner binding), so it is a real snapshot
+        rather than a read-time directory lookup. Events authored by other
+        Humans keep whatever snapshot they already carry.
+        """
+        owner_id = (todo.owner_id or "").strip()
+        owner_name = (todo.owner_name or "").strip()
+        if not owner_id or not owner_name or owner_name == owner_id:
+            return events
+        enriched = []
+        for event in events:
+            payload = dict(event.payload)
+            if (
+                event.actor_type == "human"
+                and event.actor_id == owner_id
+                and not str(payload.get("author_name") or "").strip()
+            ):
+                payload["author_name"] = owner_name
+                payload.setdefault("author_id", event.actor_id)
+                enriched.append(replace(event, payload=payload))
+                continue
+            enriched.append(event)
+        return tuple(enriched)
 
     async def create_interaction(
         self,
