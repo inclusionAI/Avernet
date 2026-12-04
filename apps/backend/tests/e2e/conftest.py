@@ -14,6 +14,7 @@ _ROOT_E2E_DIR = str(Path(__file__).resolve().parents[4] / "tests" / "e2e")
 if _ROOT_E2E_DIR not in sys.path:
     sys.path.insert(0, _ROOT_E2E_DIR)
 
+from avernet_e2e.sim_client import BotAuthorizationRequired  # noqa: E402
 from avernet_e2e.recorder import AssertionRecord  # noqa: E402
 from avernet_e2e.plugin import (  # noqa: E402, F401
     e2e_recorder,
@@ -42,6 +43,9 @@ def pytest_runtest_makereport(item, call):
         return
     recorder = item.stash.get(_CASE_RECORDER, None)
     if recorder is None or recorder.blocked_reason or recorder.not_run_reason:
+        return
+    if call.excinfo.errisinstance(BotAuthorizationRequired):
+        recorder.mark_blocked(str(call.excinfo.value))
         return
     if all(check.passed for check in recorder.assertions):
         # A timeout or schema error may escape before expect() receives a value.
@@ -155,6 +159,7 @@ def signed_api(backend_client, signing_key, e2e_recorder):
         application=None,
         query=None,
         include_user_id=True,
+        expected_code=None,
     ):
         now = int(time.time())
         principals = [
@@ -197,7 +202,10 @@ def signed_api(backend_client, signing_key, e2e_recorder):
         assert response.status_code == status, (
             f"{method} {path}: expected {status}, got {response.status_code}"
         )
-        return response.json().get("data")
+        envelope = response.json()
+        if expected_code is not None:
+            e2e_recorder.expect("public response code", envelope["code"], expected_code)
+        return envelope.get("data")
 
     return call, owner
 

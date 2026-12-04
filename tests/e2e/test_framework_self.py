@@ -400,3 +400,84 @@ def test_gate3_check_openapi_coverage(tmp_path: Path) -> None:
     errs = check_openapi_coverage(tmp_path, base_spec, head_spec, exempt, today=date(2026, 12, 4))
     assert any("expired on 2026-11-01" in e for e in errs)
     assert any("stale exemption" in e for e in errs)
+
+
+@pytest.mark.parametrize("sha,profile", [("other", "local"), ("head", "simulator")])
+def test_stamp_rejects_mixed_targets(tmp_path, capsys, sha, profile):
+    for i, (revision, target) in enumerate([("head", "local"), (sha, profile)]):
+        directory = tmp_path / str(i)
+        directory.mkdir()
+        (directory / "result.json").write_text(json.dumps({
+            "source_revision": {"avernet": revision}, "profile": target,
+        }))
+    assert cli.cmd_render_pr_evidence(tmp_path) == 1
+    output = capsys.readouterr()
+    assert output.out == ""
+    assert "multiple revisions or profiles" in output.err
+
+
+def test_stamp_reports_cleanup_failure_on_business_failure():
+    stamp = cli.render_pr_evidence([{
+        "status": "FAIL", "cleanup": {"status": "FAIL"}, "residual_warning": False,
+    }])
+    assert "`1` cleanup failures" in stamp
+    assert "Cleanup clean" not in stamp
+
+
+def test_backend_lint_includes_unmarked_modules(tmp_path, capsys):
+    for file in ("test_unmarked.py", "nested/helpers.py"):
+        _write_e2e_file(tmp_path, "apps/backend/tests/e2e/" + file, "from unittest.mock import MagicMock")
+    assert cli.cmd_lint(tmp_path) == 1
+    errors = capsys.readouterr().err
+    assert "test_unmarked.py" in errors
+    assert "nested/helpers.py" in errors
+
+
+@pytest.mark.parametrize("artifact_enabled", [False, True])
+def test_pytest_reports_cleanup_failure(tmp_path, artifact_enabled):
+    import os
+    import sys
+
+    _write_e2e_file(tmp_path, "test_cleanup.py", """
+        def test_case(e2e_recorder, resource_registry):
+            def remove():
+                raise RuntimeError("resource still exists")
+            resource_registry.register("bot", "sample", remove)
+            e2e_recorder.expect("business", "done", "done")
+    """)
+    env = dict(os.environ, PYTHONPATH=str(Path(__file__).parent.resolve()))
+    env.pop("E2E_ARTIFACT_DIR", None)
+    if artifact_enabled:
+        env["E2E_ARTIFACT_DIR"] = str(tmp_path / "evidence")
+    run = subprocess.run(
+        [sys.executable, "-m", "pytest", "-q", "-p", "avernet_e2e.plugin"],
+        cwd=tmp_path, env=env, text=True, capture_output=True,
+    )
+    assert run.returncode == 1, run.stdout + run.stderr
+    assert "E2E cleanup failed for: bot sample" in run.stdout
+    if artifact_enabled:
+        result = json.loads(next(tmp_path.rglob("result.json")).read_text())
+        assert (result["status"], result["cleanup"]["status"]) == ("PASS", "FAIL")
+
+
+@pytest.mark.parametrize("field", ["iframe_url", "redirect_url", "state"])
+def test_simulator_interactive_consent_stops_without_poll_timeout(monkeypatch, field):
+    from avernet_e2e.sim_client import BotAuthorizationRequired, SimApiClient
+
+    client = SimApiClient(gateway_url="http://example.test")
+    calls = []
+
+    def request(method, path, **kwargs):
+        calls.append(method)
+        if method == "POST":
+            data = {"bot_id": "sample"}
+            if field != "state":
+                data[field] = "https://example.test/consent"
+            return 202, {"data": data}
+        return 200, {"data": {"state": "AWAITING_AUTHORIZATION"}}
+
+    monkeypatch.setattr(client, "request", request)
+    with pytest.raises(BotAuthorizationRequired, match="interactive Passport consent"):
+        _, _, bot_id = client.create_bot_with_manifest()
+        client.wait_bot_terminal(bot_id)
+    assert calls == (["POST", "GET"] if field == "state" else ["POST"])

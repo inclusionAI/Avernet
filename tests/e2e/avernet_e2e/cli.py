@@ -14,6 +14,7 @@ from typing import Any
 from avernet_e2e.gates import (
     _ast_const_str,
     _ast_const_str_list,
+    _check_blackbox_violations,
     _is_e2e_case_decorator,
     check_base_ground_truth,
     check_openapi_coverage,
@@ -245,12 +246,16 @@ def render_pr_evidence(results: list[dict[str, Any]]) -> str:
             "- Status: `NOT_RUN` (no `result.json` artifacts collected)\n"
         )
 
-    first_rev = results[0].get("source_revision") or {}
-    avernet_sha = first_rev.get("avernet", "unknown")
-    profile = results[0].get("profile", "unknown")
+    targets = {
+        ((r.get("source_revision") or {}).get("avernet", "unknown"), r.get("profile", "unknown"))
+        for r in results
+    }
+    if len(targets) != 1:
+        raise ValueError("Results contain multiple revisions or profiles; supply one target per stamp.")
+    avernet_sha, profile = targets.pop()
     total = len(results)
     passed = sum(1 for r in results if r.get("status") == "PASS")
-    residual_count = sum(1 for r in results if r.get("residual_warning"))
+    residual_count = sum(1 for r in results if (r.get("cleanup") or {}).get("status") == "FAIL")
 
     lines = [
         "<!-- teamclaw-verification-stamp:v1 -->",
@@ -279,7 +284,12 @@ def render_pr_evidence(results: list[dict[str, Any]]) -> str:
 def cmd_render_pr_evidence(results_dir: Path) -> int:
     files = sorted(results_dir.rglob("result.json")) if results_dir.exists() else []
     results = [json.loads(f.read_text(encoding="utf-8")) for f in files]
-    print(render_pr_evidence(results), end="")
+    try:
+        stamp = render_pr_evidence(results)
+    except ValueError as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
+    print(stamp, end="")
     return 0
 
 
@@ -295,7 +305,14 @@ def _report_gate_result(name: str, errors: list[str]) -> int:
 
 def cmd_lint(repo_root: Path, openapi_spec: Path | None = None) -> int:
     errors = lint_e2e_cases(repo_root, openapi_spec=openapi_spec)
-    return _report_gate_result("lint", errors)
+    # Backend has completed migration. Its helpers and unmarked tests share
+    # the same black-box boundary, including directories without any cases.
+    backend_suite = repo_root / "apps/backend/tests/e2e"
+    for path in sorted(backend_suite.rglob("*.py")):
+        errors.extend(_check_blackbox_violations(
+            path.read_text(encoding="utf-8"), path.relative_to(repo_root).as_posix()
+        ))
+    return _report_gate_result("lint", list(dict.fromkeys(errors)))
 
 
 def cmd_check_base(repo_root: Path, base_ref: str, allow_contract_change: bool = False) -> int:

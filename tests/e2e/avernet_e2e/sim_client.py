@@ -40,6 +40,10 @@ TERMINAL_BOT_STATES = frozenset(
 )
 
 
+class BotAuthorizationRequired(RuntimeError):
+    """The Simulator requires interactive Passport consent for this creation."""
+
+
 class SimApiClient:
     """Thin black-box OpenAPI client authenticated via Simulator /_dev/login."""
 
@@ -200,6 +204,8 @@ class SimApiClient:
                 bot_id,
                 lambda bid=bot_id: self.delete_bot_and_verify(bid),
             )
+        if status == 202 and (data.get("iframe_url") or data.get("redirect_url")):
+            raise BotAuthorizationRequired("Simulator requires interactive Passport consent")
         return status, body, bot_id
 
     def wait_bot_terminal(self, bot_id: str, *, timeout: float = 180.0) -> str:
@@ -213,6 +219,8 @@ class SimApiClient:
             )
             data = body.get("data", {}) if isinstance(body, dict) else {}
             state = str(data.get("state") or "")
+            if state == "AWAITING_AUTHORIZATION":
+                raise BotAuthorizationRequired("Simulator requires interactive Passport consent")
             return state in TERMINAL_BOT_STATES, state
 
         return self.wait_until(_probe, timeout=timeout, interval=3.0, desc=f"bot {bot_id} terminal")

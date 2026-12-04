@@ -179,3 +179,28 @@ def test_existing_personal_space(api, sim_api, e2e_recorder):
     e2e_recorder.expect(
         "unchanged quota", api("GET", "/openapi/v1/bots/ceiling")["ceiling"], quota
     )
+
+
+@e2e_case(
+    id="BACKEND-ORDER-004",
+    suite="backend-space-requests",
+    layer="service-api",
+    state="ready",
+    covers=[
+        "POST /openapi/v1/bots/spaces/{space_id}/join-requests",
+        "GET /openapi/v1/bots/spaces/{space_id}/members",
+    ],
+    summary="Refuse a team owner's duplicate join request and preserve the original membership",
+)
+def test_owner_join_preserves_membership(space, resource_registry, e2e_recorder):
+    call, path, owner = space
+    request_path = path + "/join-requests"
+    members = path + "/members"
+    before = call("GET", members)["items"]
+    e2e_recorder.expect(
+        "original creator",
+        [(row["user_id"], row["role"], row["is_creator"]) for row in before],
+        [(owner, "ADMIN", True)],
+    )
+    call("POST", request_path, 409, body={"reason": "Already a member"}, expected_code=409203)
+    e2e_recorder.expect("membership preserved", call("GET", members)["items"], before)

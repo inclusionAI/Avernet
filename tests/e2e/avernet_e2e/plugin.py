@@ -46,6 +46,13 @@ def e2e_recorder(
     artifact_dir = os.environ.get("E2E_ARTIFACT_DIR", "").strip()
     if artifact_dir:
         recorder.write_result(Path(artifact_dir), cleanup_report=cleanup_report)
+    if cleanup_report["status"] == "FAIL":
+        failed = [
+            f"{item['kind']} {item['resource_id']}"
+            for item in cleanup_report["items"]
+            if item["status"] == "FAIL"
+        ]
+        pytest.fail("E2E cleanup failed for: " + ", ".join(failed), pytrace=False)
 
 
 @pytest.fixture
