@@ -11,6 +11,7 @@ sibling: a replay converges rather than colliding, and a delete is a soft one.
 
 from __future__ import annotations
 
+import dataclasses
 from contextlib import contextmanager
 
 import pytest
@@ -132,3 +133,17 @@ def test_a_deleted_entry_is_not_reported(repo, db):
         row = session.query(bm.AcAgentSwarmRunAgentBotRefModel).first()
         row.is_deleted = True
     assert repo.get_bots_for_run(RUN, TENANT) == {}
+
+def test_the_row_is_keyed_by_the_run_the_call_is_for(repo):
+    # The adapter cannot know the run id (it is minted in the service), so a
+    # reference may arrive carrying the empty placeholder. Writing that
+    # verbatim put every run's rows on uk_run_catalog_bot's empty run_id, and
+    # the second run collided with 1062 — the live simulator caught it.
+    unstamped = dataclasses.replace(_ref("executor"), run_id=RunId(""))
+    repo.replace_bots_for_run(RUN, TENANT, [unstamped])
+
+    found = repo.get_bots_for_run(RUN, TENANT)
+    assert set(found) == {"executor"}
+    assert found["executor"].run_id == RUN
+    # And nothing landed on the empty key.
+    assert repo.get_bots_for_run(RunId(""), TENANT) == {}

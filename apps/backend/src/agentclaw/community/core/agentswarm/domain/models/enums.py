@@ -70,6 +70,10 @@ class TerminationReason(StrEnum):
     STUCK = "stuck"
     ERROR = "error"
     GUARD = "guard"
+    # A bot agent kept producing answers its eval rejected until the retry
+    # budget ran out. Distinct from ERROR/STUCK: nothing broke, the work was
+    # simply never accepted.
+    EVAL_EXHAUSTED = "eval_exhausted"
 
 
 class DecisionKind(StrEnum):
@@ -87,6 +91,10 @@ class WaitMode(StrEnum):
 class LlmCallKind(StrEnum):
     ORCHESTRATOR = "orchestrator"
     SUBAGENT = "subagent"
+    # The judge that grades a bot agent's answer before it is accepted. Kept
+    # distinct so its cost is attributable apart from the work it grades, and
+    # so a model may be chosen for judging independently of both.
+    EVAL = "eval"
 
 
 class WorkerOutcomeKind(StrEnum):
@@ -138,6 +146,13 @@ class ProviderKind(StrEnum):
 WIRE_MAX_TURNS_CAP = 999
 WIRE_MAX_TOTAL_AGENTS_CAP = 256
 WIRE_BOT_CHAT_TIMEOUT_CAP = 3600.0
+#: An eval retry revises an answer rather than producing one, so its own
+#: deadline may be shorter; it still cannot claim a whole slice.
+WIRE_EVAL_RETRY_CHAT_TIMEOUT_CAP = 3600.0
+#: A ceiling on retries, not an expectation: with the default attempt budget
+#: the deadline normally binds first. It exists so a deployment that widens
+#: the budget still cannot loop unbounded.
+WIRE_MAX_EVAL_RETRIES_CAP = 64
 
 
 @dataclass(frozen=True)
@@ -153,6 +168,8 @@ class RunOptions:
     per_attempt_timeout_seconds: float | None = None
     setup_timeout_seconds: float | None = None
     bot_chat_timeout_seconds: float | None = None
+    eval_retry_chat_timeout_seconds: float | None = None
+    max_eval_retries: int | None = None
     max_turns: int | None = None
     max_total_agents: int | None = None
     max_width: int | None = None
@@ -168,6 +185,9 @@ class RunOptions:
             per_attempt_timeout_seconds=dto.per_attempt_timeout_seconds,
             setup_timeout_seconds=dto.setup_timeout_seconds,
             bot_chat_timeout_seconds=getattr(dto, "bot_chat_timeout_seconds", None),
+            eval_retry_chat_timeout_seconds=getattr(
+                dto, "eval_retry_chat_timeout_seconds", None),
+            max_eval_retries=getattr(dto, "max_eval_retries", None),
             max_turns=dto.max_turns,
             max_total_agents=dto.max_total_agents,
             max_width=dto.max_width,
@@ -196,6 +216,9 @@ class RunOptions:
             per_attempt_timeout_seconds=val("per_attempt_timeout_seconds", float),
             setup_timeout_seconds=val("setup_timeout_seconds", float),
             bot_chat_timeout_seconds=val("bot_chat_timeout_seconds", float),
+            eval_retry_chat_timeout_seconds=val(
+                "eval_retry_chat_timeout_seconds", float),
+            max_eval_retries=val("max_eval_retries", int),
             max_turns=val("max_turns", int),
             max_total_agents=val("max_total_agents", int),
             max_width=val("max_width", int),
@@ -209,6 +232,8 @@ class RunOptions:
             "per_attempt_timeout_seconds": self.per_attempt_timeout_seconds,
             "setup_timeout_seconds": self.setup_timeout_seconds,
             "bot_chat_timeout_seconds": self.bot_chat_timeout_seconds,
+            "eval_retry_chat_timeout_seconds": self.eval_retry_chat_timeout_seconds,
+            "max_eval_retries": self.max_eval_retries,
             "max_turns": self.max_turns,
             "max_total_agents": self.max_total_agents,
             "max_width": self.max_width,
@@ -278,3 +303,26 @@ class RunOptions:
             return float(config_value)
         return max(1.0, min(float(self.bot_chat_timeout_seconds),
                             WIRE_BOT_CHAT_TIMEOUT_CAP))
+
+    def resolved_eval_retry_chat_timeout(self, config_value: float) -> float:
+        """Effective deadline for one eval retry leg.
+
+        A retry revises an answer it has already produced, so it needs less
+        time than a first attempt; the deployment default reflects that. A
+        request may override it, within the wire cap. The attempt's own
+        budget still bounds the whole loop, so this only decides how long one
+        retry leg may take before the deadline check stops it."""
+        if self.eval_retry_chat_timeout_seconds is None:
+            return float(config_value)
+        return max(1.0, min(float(self.eval_retry_chat_timeout_seconds),
+                            WIRE_EVAL_RETRY_CHAT_TIMEOUT_CAP))
+
+    def resolved_max_eval_retries(self, config_value: int) -> int:
+        """Effective retry ceiling: the request replaces the deployment
+        default within the wire cap. Zero is meaningful — it disables the
+        retry — so this floors at 0, unlike the turn/agent budgets which
+        must stay at least 1."""
+        if self.max_eval_retries is None:
+            return int(config_value)
+        return max(0, min(int(self.max_eval_retries),
+                          WIRE_MAX_EVAL_RETRIES_CAP))
