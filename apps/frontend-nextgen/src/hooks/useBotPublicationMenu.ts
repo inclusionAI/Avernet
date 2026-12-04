@@ -96,13 +96,10 @@ export function useBotPublicationMenu(
       if (bot.lock?.status === 'other') throw new Error('该 Bot 正被他人编辑，暂时无法执行此操作。');
       const latest = await botEditorService.listLifecycle(bot.id, bot.ownerId);
       const current = rowPublication(bot, latest);
-      // reset_to_draft 不在 available_actions 枚举里（frontend-interaction.md §1），
-      // freshness 校验改为核对目标版本此刻仍处 failed 态。
-      if (action === 'reset_to_draft') {
-        if (current?.publicationId !== item.publicationId || current.internalStatus !== 'failed') {
-          throw new Error('发布状态已更新，请刷新后操作。');
-        }
-      } else if (current?.publicationId !== item.publicationId || !current.availableActions.includes(action)) {
+      // reset_to_draft 已进入 available_actions 枚举且由后端版本最新性守卫下发
+      // （OpenSpec add-reset-draft-newer-version-guard）：旧失败版本卡不再下发
+      // 该动作，可见性与提交校验同源，与其他动作共用同一 freshness 检查。
+      if (current?.publicationId !== item.publicationId || !current.availableActions.includes(action)) {
         throw new Error('发布状态已更新，请重新打开状态菜单后操作。');
       }
       if (action === 'publish_staging') {
