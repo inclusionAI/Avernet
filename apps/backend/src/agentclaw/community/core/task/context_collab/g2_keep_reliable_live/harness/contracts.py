@@ -1,21 +1,17 @@
-"""Transport-free harness policy and its durable storage Plugin API."""
+"""G2 intervention values and the durable storage port implemented by L6."""
 
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import datetime
 from enum import StrEnum
 from typing import Protocol
 
-from ..g1_secure_govern.actor_context import ActorContext
-from ..l2_agent_network.network_refs import PrincipalRef
-from ..l4_context_primitives.product_status import StatusEnum
-from ..l5_methods.rollout_contracts import SessionRoute
+from ...g1_secure_govern.actor_context import ActorContext
+from ...l2_agent_network.network_refs import PrincipalRef
+from ...l5_methods.rollout_contracts import SessionRoute
 
 HARNESS_ACTOR = ActorContext(
     PrincipalRef("system", "context-collab-harness"), "product_harness"
 )
-
-COLLET_MAX_AGE = timedelta(hours=12)
-WORK_MESSAGES_GRACE = timedelta(minutes=30)
 
 
 class HarnessActionKind(StrEnum):
@@ -36,18 +32,6 @@ MESSAGES = {
 }
 
 
-def due_action(status: StatusEnum, idle: timedelta) -> HarnessActionKind | None:
-    """Strictly greater thresholds; six-hour escalation supersedes the nudge."""
-    if status is StatusEnum.CREATE and idle > timedelta(minutes=15):
-        return HarnessActionKind.START_INTERVENTION
-    if status is StatusEnum.RUNNING:
-        if idle > timedelta(hours=6):
-            return HarnessActionKind.LONG_RUN_INTERVENTION
-        if idle > timedelta(hours=2):
-            return HarnessActionKind.ASK_PROGRESS
-    return None
-
-
 @dataclass(frozen=True)
 class HarnessAction:
     """One reserved action for an exact rollout/stage/human-activity epoch."""
@@ -63,7 +47,10 @@ class HarnessAction:
 
 
 class ColletHarnessRepository(Protocol):
-    """Scoped SQL boundary. Claims serialize on the Collet, not over remote IO.
+    """Product storage port; claims serialize on the Collet, not over remote IO.
+
+    L6 reads authoritative product facts and reuses G2 policy inside its short
+    transactions. It owns neither the supervision loop nor a second policy.
 
     Claimed actions are never automatically resent, even on timeout/crash: the
     provider may already have accepted them. Outcomes are append-only diagnostics.

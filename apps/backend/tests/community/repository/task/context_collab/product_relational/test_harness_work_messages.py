@@ -10,16 +10,18 @@ import pytest
 from agentclaw.community.core.task.context_collab.g1_secure_govern.actor_context import (
     actor_context_scope,
 )
-from agentclaw.community.core.task.context_collab.harness import (
+from agentclaw.community.core.task.context_collab.g2_keep_reliable_live.harness import (
     service as harness_service,
 )
-from agentclaw.community.core.task.context_collab.harness.contracts import (
+from agentclaw.community.core.task.context_collab.g2_keep_reliable_live.harness.contracts import (
     HARNESS_ACTOR,
 )
-from agentclaw.community.core.task.context_collab.harness.contracts import (
+from agentclaw.community.core.task.context_collab.g2_keep_reliable_live.harness.contracts import (
     HarnessActionKind as K,
 )
-from agentclaw.community.core.task.context_collab.harness.service import ColletHarness
+from agentclaw.community.core.task.context_collab.g2_keep_reliable_live.harness.service import (
+    ColletHarness,
+)
 from agentclaw.community.core.task.context_collab.l4_context_primitives.product_status import (
     StatusEnum as S,
 )
@@ -358,3 +360,52 @@ async def test_settled_or_reviewing_stage_does_not_trigger_history_probe(
     assert (await h.harness.run_once())["sent"] == 0
     h.bot.get_session_messages.assert_not_awaited()
     h.interactive.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_new_human_epoch_reopens_missing_work_once_without_a_new_stage(supervised):
+    h = supervised
+    age_state(h, timedelta(minutes=31))
+    h.bot.get_session_messages.return_value = []
+    assert (await h.harness.run_once())["sent"] == 1
+    assert (await h.harness.run_once())["sent"] == 0
+    with actor_context_scope(h.owner):
+        await h.products.interactive(h.rollout.rollout_id, "new-human", "progress?")
+        assert h.adapter.get_collet(h.collet.id).current().rollout_id == h.rollout.rollout_id
+    age_activity(h, timedelta(seconds=1))
+    assert (await h.harness.run_once())["sent"] == 1
+    assert (await h.harness.run_once())["sent"] == 0
+    claims = audit(h, "product_runtime.harness.claimed")
+    assert len(claims) == 2
+    assert claims[0][0] != claims[1][0]
+    assert h.interactive.await_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("seconds", [1800, 1801])
+async def test_redo_successor_gets_its_own_missing_work_grace(supervised, seconds):
+    h = supervised
+    age_state(h, timedelta(hours=7))
+    h.bot.get_session_messages.return_value = []
+    assert (await h.harness.run_once())["sent"] == 1
+    proposal = json.loads(h.bot.get_run.return_value["result"]["content"])
+    proposal.update(action="RE_DO", adjustment="retry task")
+    proposal["stages"][0].update(action="RE_DO", adjustment="retry")
+    h.bot.get_run.return_value["result"]["content"] = json.dumps(proposal)
+    with actor_context_scope(h.owner):
+        await h.products.interactive(h.rollout.rollout_id, "human-redo", "retry task")
+        successor = h.adapter.get_collet(h.collet.id).current()
+    assert successor.rollout_id != h.rollout.rollout_id
+    with h.db.orm_session() as session:
+        for row in session.query(EventRow).filter_by(
+            collet_rollout_id=successor.rollout_id,
+            event_kind="product_runtime.stage.dispatched",
+        ):
+            row.gmt_create = NOW - timedelta(seconds=seconds)
+    # Further harness feedback stays DO_NOTHING, isolating the timing rule.
+    proposal.update(action="DO_NOTHING", adjustment="")
+    proposal["stages"][0].update(action="DO_NOTHING", adjustment="")
+    h.bot.get_run.return_value["result"]["content"] = json.dumps(proposal)
+    h.bot.get_session_messages.reset_mock()
+    assert (await h.harness.run_once())["sent"] == int(seconds > 1800)
+    assert h.bot.get_session_messages.await_count == int(seconds > 1800)

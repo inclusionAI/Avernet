@@ -23,7 +23,9 @@ from agentclaw.community.core.task.context_collab.g1_secure_govern.profile_publi
 from agentclaw.community.core.task.context_collab.g1_secure_govern.profile_use import (
     DenyProductProfileUse,
 )
-from agentclaw.community.core.task.context_collab.harness.service import ColletHarness
+from agentclaw.community.core.task.context_collab.g2_keep_reliable_live.harness.service import (
+    ColletHarness,
+)
 from agentclaw.community.core.task.context_collab.l1_interoperate_deliver.openapi_bot_delivery import (
     OpenApiBotDeliveryPort,
 )

@@ -8,12 +8,12 @@ from agentclaw.community.log import get_logger
 from agentclaw.community.utils.avernet_tenant import get_current_avernet_tenant
 from agentclaw.community.utils.env_utils import get_current_env
 
-from ..g1_secure_govern.actor_context import actor_context_scope
-from ..l1_interoperate_deliver.openapi_bot_delivery import OpenApiBotDeliveryPort
-from ..l6_products.product_profile_service.contracts import (
+from ...g1_secure_govern.actor_context import actor_context_scope
+from ...l1_interoperate_deliver.openapi_bot_delivery import OpenApiBotDeliveryPort
+from ...l6_products.product_profile_service.contracts import (
     ProductProfileServiceProtocol,
 )
-from ..runtime_logging import runtime_span
+from ...runtime_logging import runtime_span
 from .contracts import (
     HARNESS_ACTOR,
     MESSAGES,

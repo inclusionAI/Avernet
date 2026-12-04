@@ -1,18 +1,19 @@
-"""Scoped sidecar reservations in the existing Event ledger; no new tables."""
+"""L6 product facts and atomic reservations for the G2 harness; no supervision loop."""
 
 from dataclasses import asdict
 from datetime import datetime, timedelta, timezone
-from hashlib import sha256
 
 from ...errors import ContextCollabValidationError as Invalid
 from ...g1_secure_govern.actor_context import current_actor_context
-from ...harness.contracts import (
-    COLLET_MAX_AGE,
+from ...g2_keep_reliable_live.harness.contracts import (
     HARNESS_ACTOR,
-    WORK_MESSAGES_GRACE,
     HarnessAction,
     HarnessActionKind,
+)
+from ...g2_keep_reliable_live.harness.policy import (
+    creation_window,
     due_action,
+    intervention_id,
 )
 from ...l4_context_primitives.product_status import StatusEnum as S
 from ..product_profile_service.snapshot_codec import canonical, load
@@ -105,13 +106,12 @@ class SqlColletHarnessRepository:
 
     def _recent_creation(self, session, axes, context_id, now):
         """Use original Collet audit, never successor creation or DB-local GMT."""
-        if now.tzinfo is None:
-            raise Invalid("harness clock requires a timezone-aware instant")
+        earliest, latest = creation_window(now)
         return self._repository._query(session, EventRow, axes).filter(
             EventRow.collab_context_id == context_id,
             EventRow.event_kind == "product_runtime.collet.created",
-            EventRow.gmt_create >= now - COLLET_MAX_AGE,
-            EventRow.gmt_create <= now,
+            EventRow.gmt_create >= earliest,
+            EventRow.gmt_create <= latest,
         )
 
     def _root(self, session, axes, collet_id, *, lock=False):
@@ -187,33 +187,25 @@ class SqlColletHarnessRepository:
             )
             .all()
         )
-        since = (
-            max(event_instant(state), event_instant(activity))
-            if activity
-            else event_instant(state)
+        # G2 owns thresholds and identity. Reuse it here for both the initial
+        # read and the locked claim check; never authorize a claim from old facts.
+        kind = due_action(
+            S(rollout.status),
+            now=now,
+            state_entered_at=event_instant(state),
+            last_human_at=event_instant(activity) if activity is not None else None,
+            history_check=history_check,
         )
-        if history_check:
-            if (
-                rollout.status != S.RUNNING.value
-                or now - event_instant(state) <= WORK_MESSAGES_GRACE
-            ):
-                return None
-            kind = HarnessActionKind.MISSING_WORK_INTERVENTION
-        else:
-            kind = due_action(S(rollout.status), now - since)
         if kind is None:
             return None
-        identity = {
-            **axes,
-            "collet": root.id,
-            "rollout": rollout.id,
-            "stage": stage.id,
-            "state_entry": state.event_id,
-            "human_activity": activity.event_id if activity else "none",
-            "action": kind.value,
-        }
-        action_id = (
-            "product-harness-v1:" + sha256(canonical(identity).encode()).hexdigest()
+        action_id = intervention_id(
+            scope=axes,
+            collet_id=root.id,
+            rollout_id=rollout.id,
+            stage_id=stage.id,
+            state_entry_id=state.event_id,
+            human_activity_id=activity.event_id if activity is not None else None,
+            kind=kind,
         )
         route = None
         if kind in (

@@ -12,17 +12,19 @@ from agentclaw.community.core.task.context_collab.g1_secure_govern.actor_context
     actor_context_scope,
     current_actor_context,
 )
-from agentclaw.community.core.task.context_collab.harness.contracts import (
+from agentclaw.community.core.task.context_collab.g2_keep_reliable_live.harness.contracts import (
     HARNESS_ACTOR,
     MESSAGES,
 )
-from agentclaw.community.core.task.context_collab.harness.contracts import (
+from agentclaw.community.core.task.context_collab.g2_keep_reliable_live.harness.contracts import (
     HarnessActionKind as K,
 )
-from agentclaw.community.core.task.context_collab.harness.scheduler import (
+from agentclaw.community.core.task.context_collab.g2_keep_reliable_live.harness.scheduler import (
     ColletHarnessScheduler,
 )
-from agentclaw.community.core.task.context_collab.harness.service import ColletHarness
+from agentclaw.community.core.task.context_collab.g2_keep_reliable_live.harness.service import (
+    ColletHarness,
+)
 from agentclaw.community.core.task.context_collab.l4_context_primitives.product_status import (
     AdjustTypeEnum as A,
 )
@@ -588,7 +590,7 @@ async def test_one_failed_collet_does_not_block_the_rest(online):
 
 @pytest.mark.asyncio
 async def test_scheduler_is_idempotent_survives_bad_tick_and_cleans_up(monkeypatch):
-    from agentclaw.community.core.task.context_collab.harness import scheduler as module
+    from agentclaw.community.core.task.context_collab.g2_keep_reliable_live.harness import scheduler as module
 
     invoked = asyncio.Event()
     never = asyncio.Event()

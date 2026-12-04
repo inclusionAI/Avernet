@@ -1,4 +1,6 @@
-# Collet runtime harness
+# G2 Collet runtime harness
+
+Owner: `context_collab/g2_keep_reliable_live/harness`.
 
 Sidecar supervision of the durable five-table Product runtime, not the legacy
 TaskGraph harness or the Bot diagnostics harness. It proposes recovery through
@@ -15,12 +17,22 @@ provides:
   - ColletHarnessRepository
   - HarnessAction
   - HarnessActionKind
+  - creation_window
+  - due_action
+  - intervention_id
 consumes:
   - ProductProfileServiceProtocol
   - OpenApiBotDeliveryPort
   - ColletHarnessRepository
 internal_dependencies:
-  - agentclaw.community.core.task.context_collab
+  - agentclaw.community.core.task.context_collab.errors
+  - agentclaw.community.core.task.context_collab.g1_secure_govern
+  - agentclaw.community.core.task.context_collab.l1_interoperate_deliver
+  - agentclaw.community.core.task.context_collab.l2_agent_network
+  - agentclaw.community.core.task.context_collab.l4_context_primitives
+  - agentclaw.community.core.task.context_collab.l5_methods
+  - agentclaw.community.core.task.context_collab.l6_products.product_profile_service.contracts
+  - agentclaw.community.core.task.context_collab.runtime_logging
   - agentclaw.community.kernel.lifecycle
   - agentclaw.community.log
   - agentclaw.community.utils
@@ -33,6 +45,34 @@ adapter. Changes affect automatic intervention timing, direct Stage conversation
 messages and Event audit consumers. Product APIs, CAS revisions, G1 checks,
 execution routes, acceptance/manual-review gates and the static DAG retain their
 existing authority. No new HTTP endpoint, table or schema migration is required.
+
+## G2 supervision and L6 adaptation
+
+There is one supervisor, not separate G2 and L6 harnesses. G2 owns the scheduler,
+history-query retry policy, action precedence, delivery uncertainty and the pure
+[policy](policy.py) for creation windows, timing and deterministic intervention
+identity. These are local Product-runtime recovery rules, not new ACCS wire
+operations or mandatory protocol-wide thresholds.
+
+The L6 [SQL adapter](../../l6_products/persistence/collet_harness.py) implements
+`ColletHarnessRepository`: it selects the current authoritative rollout/Stage,
+interprets persisted dispatch and human-activity audits, reads the exact route,
+and atomically reserves claims and appends outcomes in the existing Event ledger.
+It reuses the same G2 policy during candidate reads, locked claim revalidation
+and the final pre-send check. Keeping that revalidation in the storage transaction
+prevents stale history reads from authorizing an action for a changed execution;
+it does not give L6 a second supervision loop or an independent threshold policy.
+
+The G2 supervisor consumes `ProductProfileServiceProtocol`, never its concrete
+implementation or SQL repository. The existing Product/L5 runtime alone decides
+whether to accept `RE_DO`, create a successor and dispatch its Stage. The
+[DI fragment](../../../../../di/modules/task/collet_harness.py) assembles the G2
+supervisor, L6 adapter, Product service and delivery port.
+
+The ownership move preserves the `product-harness-v1:` identity bytes, claim and
+result event schema, system identity, thresholds and no-resend semantics. Existing
+claims therefore continue to fence the same action; no database migration is
+needed. Internal Python consumers use the canonical G2 import path.
 
 ## Detection and actions
 
@@ -183,6 +223,10 @@ and isolated; scan failures are logged and the lifecycle continues next tick.
 
 ## Verification
 
+Pure timing/identity tests:
+`tests/community/core/task/context_collab/test_harness_policy.py`.
+The dependency gate is
+`tests/community/architecture/test_context_collab_harness_boundaries.py`.
 Offline consumer/SQL/DI tests:
 `tests/community/repository/task/context_collab/product_relational/test_collet_harness.py`.
 The missing-work rule's SQL/consumer tests are in

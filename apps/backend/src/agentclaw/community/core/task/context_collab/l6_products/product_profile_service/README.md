@@ -12,12 +12,14 @@ interactive MultiRollout NEST Swarm composition. YAML is the sole, static workfl
 DAG input; no planning Agent chooses or changes that graph. Required Methods are
 selected, optional Methods are validated and retained but never implicitly activated.
 
-The [Collet runtime harness](../../harness/README.md) is an automatically scheduled
-sidecar using this same `interactive` API under an explicit system identity.
+The [G2 Collet runtime harness](../../g2_keep_reliable_live/harness/README.md)
+is an automatically scheduled sidecar using this same `interactive` API under an explicit system identity.
 Human input is audited before planning through `ProductInteractionActivity`,
 so slow/failed calls count as activity; automated feedback does not. The harness
 guide owns its idle thresholds, 30-minute missing-work recovery rule and durable
-delivery semantics.
+delivery semantics. L6 supplies its [SQL adapter](../persistence/collet_harness.py)
+for product facts and atomic claims/results, not a second supervision loop;
+Product/L5 services retain all execution transition authority.
 
 ## Context Boundary
 
