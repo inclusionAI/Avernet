@@ -363,6 +363,7 @@ class TaskExecutor(TaskExecutorOwnerMixin, TaskExecutorRelayMixin, TaskExecutorB
         # BCS 身份(bot_id:owner_id)且不设人类(BCS 拒人类建群)。manager_worker 带
         # event_subscriptions → BCS require_human,需预发绑真实 BcsBotTokenProvider
         # (driver-bot session_token Bearer)才放行建群,否则建群被拒。
+        selected_bot_id = str(node.run_info.assignee or "").strip()
         driver_bot = openapi_bot_id
         gf = GroupFormation(
             bot_ids=[driver_bot],
@@ -403,14 +404,18 @@ class TaskExecutor(TaskExecutorOwnerMixin, TaskExecutorRelayMixin, TaskExecutorB
             "[task][task-executor] singlebot_2_group 建群成功 task=%s node=%s group_id=%s",
             node.task_id, node.node_id, gid,
         )
-        # 落库:run_mode single_bot→coop_group(收敛按协作群),extend_props 记 actual_run_mode=single_bot(原模式留痕)。
+        # 落库:run_mode single_bot→coop_group(收敛按协作群),extend_props 记
+        # actual_run_mode=single_bot(原模式留痕)和 assign_id(原产品 Bot ID,供执行者排除投影使用)。
         if self._graph is not None:
             self._report_node_patch(
                 TaskNodePatch(
                     task_id=node.task_id,
                     node_id=node.node_id,
                     run_mode="coop_group",
-                    extend_props_patch={"actual_run_mode": "single_bot"},
+                    extend_props_patch={
+                        "actual_run_mode": "single_bot",
+                        "assign_id": selected_bot_id,
+                    },
                 )
             )
             logger.info(
@@ -433,6 +438,8 @@ class TaskExecutor(TaskExecutorOwnerMixin, TaskExecutorRelayMixin, TaskExecutorB
                     run_id=None,
                 )
             )
+        node.run_info.extend_props["actual_run_mode"] = "single_bot"
+        node.run_info.extend_props["assign_id"] = selected_bot_id
         node.run_info.assignee = gid
         node.run_info.run_mode = "coop_group"
         self._persist_dispatch_ids(
