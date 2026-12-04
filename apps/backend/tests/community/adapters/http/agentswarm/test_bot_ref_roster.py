@@ -230,11 +230,56 @@ def test_per_agent_parameters_are_carried():
     assert spec.instructions == "say hi"
 
 
-def test_the_run_identity_source_is_applied_to_bot_agents():
+def test_a_bot_reference_defaults_to_its_own_bot_as_identity():
+    # An agent exported from a Bot runs as that Bot: it was provisioned from
+    # that Bot's configuration, so applying for a passport under another Bot
+    # would split who it is from what it does.
+    service = _StubService()
+    client = _client(service=service)
+    _submit(client, bot_refs=[_bot_ref()])
+    assert service.seen.agents[0].identity_bot_id == BOT_ID
+
+
+def test_the_run_level_identity_does_not_override_a_bot_reference():
+    # The run-level source governs agents with no source of their own; a bot
+    # reference always has one.
     service = _StubService()
     client = _client(service=service)
     _submit(client, bot_refs=[_bot_ref()], identity_bot_id="identity_bot")
-    assert service.seen.agents[0].identity_bot_id == "identity_bot"
+    assert service.seen.agents[0].identity_bot_id == BOT_ID
+
+
+def test_an_explicit_per_agent_identity_wins_over_the_source_bot():
+    service = _StubService()
+    client = _client(service=service)
+    _submit(
+        client,
+        bot_refs=[_bot_ref(identity_bot_id="other_bot")],
+    )
+    assert service.seen.agents[0].identity_bot_id == "other_bot"
+
+
+def test_several_references_default_independently():
+    service = _StubService()
+    readers = _readers()
+    bot_repo = readers[0]
+    template = bot_repo.get_by_id_and_owner.return_value
+
+    def _row_for(bot_id, owner_id, **_):
+        # Same Bot shape, one per id: the test is about which id an agent
+        # inherits, not about differing content.
+        return _Source({**template, "bot_id": bot_id, "bot_name": bot_id})
+
+    bot_repo.get_by_id_and_owner.side_effect = _row_for
+    client = _client(readers=readers, service=service)
+    _submit(
+        client,
+        bot_refs=[
+            _bot_ref(alias="a", bot_id="bot_x"),
+            _bot_ref(alias="b", bot_id="bot_y"),
+        ],
+    )
+    assert [s.identity_bot_id for s in service.seen.agents] == ["bot_x", "bot_y"]
 
 
 def test_several_references_resolve_to_several_specs():

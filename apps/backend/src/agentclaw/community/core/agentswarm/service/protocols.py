@@ -418,10 +418,21 @@ class IdentitySourceInvalid(Exception):
     absent rather than wrong.
     """
 
-    def __init__(self, bot_id: str, reason: str, *, message: str = "") -> None:
+    def __init__(
+        self,
+        bot_id: str,
+        reason: str,
+        *,
+        message: str = "",
+        agent_name: str | None = None,
+    ) -> None:
         self.bot_id = bot_id
         self.reason = reason
         self.message = message
+        # Which roster entry named this source. A run may hold several
+        # sources, so an id alone does not tell the caller which agent to
+        # fix; None means the source was the run-level one.
+        self.agent_name = agent_name
         # The generic text names the id; a per-case caller (the HTTP adapter)
         # supplies the actionable wording from ``reason`` when none came with
         # the refusal.

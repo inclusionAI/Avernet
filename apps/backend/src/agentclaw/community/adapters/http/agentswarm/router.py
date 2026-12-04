@@ -247,7 +247,6 @@ async def submit_run(
         exported, provenance = await resolve_bot_refs(
             dto.bot_refs,
             owner_id=user.staffId,
-            identity_bot_id=dto.identity_bot_id,
             request=request,
             tenant=tenant,
         )
@@ -538,6 +537,9 @@ def _identity_source_message(exc: IdentitySourceInvalid) -> str:
     }.get(exc.reason, (
         f"identity_bot_id {exc.bot_id!r} is not a usable identity source"
     ))
+    if exc.agent_name:
+        # Several sources may be in play; name the entry to fix.
+        return f"agent {exc.agent_name!r}: {exc.message or fallback}"
     return exc.message or fallback
 
 
