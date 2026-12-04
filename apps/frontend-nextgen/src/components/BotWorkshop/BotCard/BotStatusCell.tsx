@@ -13,7 +13,6 @@ export interface BotStatusCellProps {
   onToggleProgress?: () => void;
   onPublicationChanged?: () => Promise<void>;
   onPublicationGateBlocked?: (bot: BotDomain) => void;
-  onPublicationDetail?: (bot: BotDomain) => void;
 }
 
 /**
@@ -51,7 +50,6 @@ const BotStatusCell: React.FC<BotStatusCellProps> = ({
   onToggleProgress,
   onPublicationChanged,
   onPublicationGateBlocked,
-  onPublicationDetail,
 }) => {
   // 复制进行中(gated by 特性开关):copy_state 非空时,该 bot 仍是「复制中」态,
   // 状态列直接展示复制进度文案替代生命周期状态(部署/发布菜单在此态无意义),
@@ -95,7 +93,6 @@ const BotStatusCell: React.FC<BotStatusCellProps> = ({
       bot={bot}
       onPublicationChanged={onPublicationChanged}
       onPublicationGateBlocked={onPublicationGateBlocked}
-      onPublicationDetail={onPublicationDetail}
     >
       {statusDisplay}
     </BotStatusPublicationMenu>
