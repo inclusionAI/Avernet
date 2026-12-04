@@ -1,4 +1,5 @@
 import { getCapabilities } from '@/capabilities';
+import { markElementReady } from '@/tracking/perf';
 import type { GroupPanelKind } from '@/pages/Workspace/components/GroupHeader';
 import { filterVisibleGroupMessages } from '@/pages/Workspace/hooks/groupChatHistoryUtils';
 import { useWorkspaceStore } from '@/stores/workspaceStore';
@@ -35,6 +36,10 @@ export function GroupWorkspaceArea({
   onOpenMobileList,
 }: GroupWorkspaceAreaProps) {
   const ws = useGroupWorkspace(scope?.group);
+  // page_ready 证据：协作群工作区挂载即群列表容器就绪（契约不匹配的页自然忽略）。
+  React.useEffect(() => {
+    markElementReady('group-list-ready');
+  }, []);
   const expandedGroupIds = React.useMemo(
     // 数据加载只跟随显式展开意图，不把搜索/类型筛选的显隐当成重新展开。
     () => Object.keys(ws.expandedGroupIds).filter((id) => !scope || id === scope.group.groupId),

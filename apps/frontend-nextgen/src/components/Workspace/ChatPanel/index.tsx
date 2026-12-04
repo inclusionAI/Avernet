@@ -1,4 +1,5 @@
 import { getCapabilities } from '@/capabilities';
+import { markElementReady } from '@/tracking/perf';
 import { Empty } from '@/components/ui';
 import { ChatMessageSkeleton } from '@/components/Workspace/ChatPanel/ChatMessageSkeleton';
 import { ChatPanelHeader } from '@/components/Workspace/ChatPanel/ChatPanelHeader';
@@ -129,6 +130,10 @@ export function ChatPanel({
   useEffect(() => {
     if (inputRef) (inputRef as { current: SenderRef | null }).current = senderRef?.current ?? null;
   });
+  // page_ready 证据：对话面板（含 Sender 输入框）挂载即核心控件就绪；契约不匹配的页自然忽略。
+  useEffect(() => {
+    markElementReady('composer-ready');
+  }, []);
   // 空态欢迎文案的产品名经 capability 解析（Open=Avernet；internal=TeamClaw），不硬编码。
   const brand = getCapabilities().getProductBrand().value;
   // 空态富化（真空会话）：Bot 头像标记 + 主副文案 + 开场指令的常规空态解剖

@@ -22,6 +22,7 @@ import {
 import { canOpenDraftOrPrestableServiceCodingBot } from '@/services/botWorkshop/botPolicy';
 import { useBotWorkshopStore } from '@/stores/botWorkshopStore';
 import { useWorkspaceStore } from '@/stores/workspaceStore';
+import { markRequestReady } from '@/tracking/perf';
 import { history } from '@umijs/max';
 import { useCallback, useEffect, useRef } from 'react';
 import { toast } from 'sonner';
@@ -88,11 +89,13 @@ export function useBotWorkshop() {
           loading: false,
           error: undefined,
         });
+        markRequestReady('workshop/bot-list');
       } catch (error) {
         if (sequence !== loadSequence.current) return;
         if (options?.silent) return;
         const message = error instanceof Error ? error.message : 'Bot 列表加载失败';
         state.setResult({ items: [], total: undefined, hasMore: undefined, loading: false, error: message });
+        markRequestReady('workshop/bot-list'); // 失败也回执：终态可观测
       }
     },
     [
