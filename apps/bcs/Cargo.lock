@@ -1231,6 +1231,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "bcs-cell-runtime"
+version = "0.1.4-beta.3"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "bcs-service-api",
+ "futures",
+ "http",
+ "serde",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "bcs-channel"
 version = "0.1.4-beta.3"
 dependencies = [
@@ -1629,10 +1643,12 @@ name = "bcs-dist-gateway-http"
 version = "0.1.4-beta.3"
 dependencies = [
  "a2a-lf",
+ "anyhow",
  "async-trait",
  "axum",
  "base64 0.22.1",
  "bcs-app-dist-gateway",
+ "bcs-cell-runtime",
  "bcs-dist-a2a-output",
  "bcs-dist-gateway",
  "bcs-dist-gateway-store",
@@ -1645,11 +1661,15 @@ dependencies = [
  "bcs-store-api",
  "bcs-test-support",
  "futures",
+ "reqwest 0.12.28",
  "serde",
  "serde_json",
+ "sha2",
+ "subtle",
  "tokio",
  "tower",
  "tracing",
+ "url",
 ]
 
 [[package]]

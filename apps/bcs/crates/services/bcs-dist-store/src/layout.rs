@@ -220,6 +220,11 @@ impl KeyLayout {
         format!("{PREFIX}:{}:{}", self.cluster, self.namespace)
     }
 
+    /// Durable writer generation shared by the owners of this Cell keyspace.
+    pub fn cell_generation(&self) -> String {
+        format!("{}:cell-gen", self.namespace_identity())
+    }
+
     /// Stable task listing, ordered lexicographically by immutable tid.
     pub fn tasks(&self, scope: &bcs_dist_model::TaskScope) -> Result<String, StoreError> {
         segment(&scope.tenant.0)?;
