@@ -88,6 +88,7 @@ class ServicePublication(ExtensibleResponse):
             "upgrade",
             "offline",
             "retry",
+            "reset_to_draft",
             "delete",
         ]
     ] = Field(description="Commands currently valid for the caller and state.")
