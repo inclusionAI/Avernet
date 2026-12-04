@@ -39,7 +39,9 @@ def test_create_bot_with_manifest_to_ready(
     detail = detail_env.get("data", {}) if isinstance(detail_env, dict) else {}
     e2e_recorder.expect("readback_bot_id", detail.get("bot_id"), bot_id)
     e2e_recorder.expect("readback_engine", detail.get("engine"), "openclaw")
-    e2e_recorder.expect("readback_owner_entity", detail.get("owner_entity_id"), sim_api.staff_id)
+    e2e_recorder.expect(
+        "readback_owner_entity", detail.get("owner_entity_id"), sim_api.staff_id
+    )
 
 
 @e2e_case(
@@ -68,3 +70,20 @@ def test_non_owner_cannot_read_private_bot(
     e2e_recorder.expect("non_owner_rejected_403", deny_status, 403)
     has_data = bool(isinstance(deny_body, dict) and deny_body.get("data"))
     e2e_recorder.expect("no_bot_payload_leaked", has_data, False)
+
+
+@e2e_case(
+    id="BACKEND-BOT-003",
+    layer="simulator",
+    suite="backend-bot-lifecycle",
+    state="draft",
+    covers=["PUT /openapi/v1/bots/{bot_id}", "GET /openapi/v1/bots/{bot_id}"],
+    summary="Update bot metadata and verify ownership and identity survive",
+)
+def test_update_description(bot_path, api, sim_api, e2e_recorder):
+    description = "Updated " + sim_api.run_id
+    api("PUT", bot_path, body={"bot_desc": description})
+    detail = api("GET", bot_path)
+    e2e_recorder.expect("updated description", detail["bot_desc"], description)
+    e2e_recorder.expect("same owner", detail["owner_entity_id"], sim_api.staff_id)
+    e2e_recorder.expect("same bot", detail["bot_id"], bot_path.rsplit("/", 1)[1])
