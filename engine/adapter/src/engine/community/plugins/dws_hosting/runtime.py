@@ -17,6 +17,7 @@ from engine.community.plugins.dws_hosting.capacity import check_disk
 from engine.community.plugins.dws_hosting.database import HostingDatabase
 from engine.community.plugins.dws_hosting.state import SqliteHostingStateStore as State
 from engine.community.plugins.dws_hosting.revocation import retire_revoked
+from engine.community.plugins.dws_hosting.expiry import retire_expired
 
 
 class SqliteHostingRuntimeStore:
@@ -100,6 +101,7 @@ class SqliteHostingRuntimeStore:
                 key,
             )
             self._cancel_unreserved(db, binding)
+            retire_expired(db, binding.binding_id, now_ms)
 
     def issues(
         self, binding: Binding, *, limit: int, offset: int
@@ -168,6 +170,7 @@ class SqliteHostingRuntimeStore:
         with self.database.transaction() as db:
             self._binding(db, binding)
             retire_revoked(db, binding.binding_id)
+            retire_expired(db, binding.binding_id, now_ms)
             # Only confirmed terminal work; unknown/manual records remain until acknowledged.
             rows = db.execute(
                 """SELECT b.batch_id FROM batches b LEFT JOIN executions e ON e.turn_id = b.batch_id

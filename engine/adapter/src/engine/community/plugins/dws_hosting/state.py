@@ -22,6 +22,8 @@ from engine.community.plugins.dws_hosting.database import HostingDatabase
 from engine.community.kernel.dws_runtime import RuntimePolicy
 from engine.community.plugins.dws_hosting.capacity import batch_slot_available, check_intake
 from engine.community.plugins.dws_hosting.revocation import retire_revoked
+from engine.community.kernel.dws_freshness import message_is_fresh
+from engine.community.plugins.dws_hosting.expiry import fresh_messages, retire_expired
 
 
 class SqliteHostingStateStore:
@@ -157,7 +159,7 @@ class SqliteHostingStateStore:
                     binding["active_since"],
                     conversation["active_since"],
                 )
-                and message.created_at_ms <= now_ms
+                and message_is_fresh(message.created_at_ms, now_ms)
                 and len(message.text) <= self._policy.max_characters
             )
             batch_id = None
@@ -187,6 +189,7 @@ class SqliteHostingStateStore:
         self._check_time(now_ms)
         with self._database.transaction() as db:
             binding = self._binding(db, binding_id)
+            retire_expired(db, binding_id, now_ms)
             if not binding["enabled"]:
                 return None
             if db.execute(
@@ -217,13 +220,7 @@ class SqliteHostingStateStore:
             ).fetchone()
             if batch is None:
                 return None
-            messages = [
-                DirectMessage.model_validate_json(row[0])
-                for row in db.execute(
-                    "SELECT message_json FROM inbox WHERE batch_id = ? ORDER BY rowid",
-                    (batch["batch_id"],),
-                )
-            ]
+            messages = fresh_messages(db, batch["batch_id"], now_ms)
             # History pages may arrive out of order; retain deterministic event ordering.
             messages.sort(
                 key=lambda message: (message.created_at_ms, message.message_id)
