@@ -1,0 +1,88 @@
+src/mobile/lib/pages/chat/chat_shared_widgets.dart
+  s_b09e7192bad6b8::t_f5b22b77b044ee 3,1996-2002
+src/mobile/lib/pages/my_bot_chat_page.dart
+  s_53e3cf217fd588::t_8406f761bc6f72 1048-1050,1082,1085-1097,1102
+  s_53e3cf217fd588::t_0bcd0f6c7916af 1057-1065,1071-1076
+src/mobile/lib/utils/chat_message_identity.dart
+  s_3e9ce08dcfaaff::t_f315ed7d753406 1-26,28,30-56
+  s_3e9ce08dcfaaff::t_e5f016d370d4ad 27,29
+src/mobile/lib/services/chat_message_reconciler.dart
+  s_3e9ce08dcfaaff::t_e5f016d370d4ad 148,150
+  s_3e9ce08dcfaaff::t_f315ed7d753406 1-93,98-99,101-102,111-112,114-121,131-142,151-174,177-239
+  s_3e9ce08dcfaaff::t_b4a84dd95bba7f 94-97,100,103-110,113,122-130,143-147,149,175-176
+src/mobile/test/services/chat_message_reconciler_test.dart
+  s_53e3cf217fd588::t_d29b55da6584ab 1-132,135-256
+  s_53e3cf217fd588::t_fc0c6632794c20 133-134
+src/mobile/lib/services/chat_storage_service.dart
+  s_3e9ce08dcfaaff::t_f315ed7d753406 9-10,343-344,346-347,364-365,367-368,390-405
+src/mobile/lib/pages/chat/aicoding/task_card.dart
+  s_b09e7192bad6b8::t_04c33df2277e4b 8,52-53,124-127,129-130
+  s_b09e7192bad6b8::t_f71209b0d79406 34-37
+  s_b09e7192bad6b8::t_66036f09bf35c4 2,9,15,33,38-45,47-51,54-80,84-86,115-123,132-137,139-143,145,164-166,183-186,189-190,193-194,200
+  s_b09e7192bad6b8::t_123894706179f3 128,138,163,175,191-192
+src/mobile/test/pages/chat_message_version_roundtrip_test.dart
+  s_3e9ce08dcfaaff::t_e5f016d370d4ad 34-64
+  s_3e9ce08dcfaaff::t_4cc867fbabe961 1-33,65-100
+src/mobile/lib/pages/chat/base_chat_page.dart
+  s_3e9ce08dcfaaff::t_f315ed7d753406 16-17,486-487,489-490,1607-1608,1613,1660-1664,1783
+  s_b09e7192bad6b8::t_933407b07e1b8d 65,4989-4990
+  s_53e3cf217fd588::t_a495db875340da 4018
+  s_b09e7192bad6b8::t_a840df157488b9 4994-5000,5005-5024,9392
+  s_53e3cf217fd588::t_789953f5c95c93 1270-1272,1291-1296,1299,5941
+  s_b09e7192bad6b8::t_04c33df2277e4b 3166-3168,4981,4984-4987,4993,5001-5004
+  s_b09e7192bad6b8::t_66036f09bf35c4 4983,4988,4992
+  s_53e3cf217fd588::t_bbd045b927e909 634-682,1033,3947-3995,3997-4017,4019-4043,4217-4220,4709,9333,9360-9389
+  s_3e9ce08dcfaaff::t_6fdd41bcc0b64a 1717-1718
+  s_53e3cf217fd588::t_0bcd0f6c7916af 9393-9404,9407,9409-9410
+  s_b09e7192bad6b8::t_70bdee910a3ef9 18,1315-1317,1719,1754,1772-1782,1787,2515-2517,2607-2609,3996,4991,9391
+src/mobile/test/pages/aicoding_task_card_projection_test.dart
+  s_b09e7192bad6b8::t_83122f9ff47926 130,132
+  s_b09e7192bad6b8::t_c8927cff29c2cf 1-117,119-129,131,133-136
+  s_b09e7192bad6b8::t_f71209b0d79406 118
+src/mobile/test/utils/chat_message_version_test.dart
+  s_53e3cf217fd588::t_d29b55da6584ab 1-72
+src/mobile/lib/pages/chat/aicoding/task_event_state.dart
+  s_b09e7192bad6b8::t_04c33df2277e4b 20-22,24-26
+  s_b09e7192bad6b8::t_933407b07e1b8d 1-19,23,27-43
+src/mobile/test/pages/aicoding_empty_history_cache_test.dart
+  s_53e3cf217fd588::t_86e3057621027f 22-71
+src/mobile/lib/utils/agent_nesting.dart
+  s_b09e7192bad6b8::t_c8927cff29c2cf 8-9
+  s_b09e7192bad6b8::t_04c33df2277e4b 6-7,10-26,35,42,46,72-77,85
+  s_b09e7192bad6b8::t_f5b22b77b044ee 49-54
+src/mobile/lib/utils/chat_message_version.dart
+  s_3e9ce08dcfaaff::t_f315ed7d753406 1-17,20-36,38-70
+  s_3e9ce08dcfaaff::t_ff66874d3ae5aa 18-19,37
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "94c287e529735b05cd6a9ae0d10a50ad1da15df8",
+  "prompts": {},
+  "sessions": {
+    "s_3e9ce08dcfaaff": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a1e783-6b12-7173-9e08-8147fa8e705b",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "小菀 <yuanxinying.yxy@antgroup.com>"
+    },
+    "s_53e3cf217fd588": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a1e414-910c-7a70-90f6-6e4adcc2e603",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "小菀 <yuanxinying.yxy@antgroup.com>"
+    },
+    "s_b09e7192bad6b8": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a1e80d-e483-7f91-86ea-182852942fec",
+        "model": "gpt-6-sol"
+      },
+      "human_author": "小菀 <yuanxinying.yxy@antgroup.com>"
+    }
+  }
+}
