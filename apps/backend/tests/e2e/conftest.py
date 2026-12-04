@@ -127,7 +127,16 @@ def backend_client(signing_key):
 def signed_api(backend_client, signing_key, e2e_recorder):
     owner = "owner-" + e2e_recorder.case_run_id
 
-    def call(method, path, status=200, *, actor=owner, body=None, application=None):
+    def call(
+        method,
+        path,
+        status=200,
+        *,
+        actor=owner,
+        body=None,
+        application=None,
+        query=None,
+    ):
         now = int(time.time())
         principals = [
             {
@@ -163,7 +172,7 @@ def signed_api(backend_client, signing_key, e2e_recorder):
             method,
             path,
             headers={"X-Avernet-Principal": token},
-            params={"user_id": actor},
+            params={"user_id": actor, **(query or {})},
             json=body,
         )
         assert response.status_code == status, (
@@ -232,3 +241,19 @@ def service_bot(api, sim_api, track_service_bot):
     path = f"/openapi/v1/bots/{bot['bot_id']}"
     track_service_bot(path)
     return path
+
+
+@pytest.fixture
+def baseline(e2e_recorder):
+    """Read the identifiers of dedicated Simulator resources for a journey."""
+    import os
+
+    def required(name):
+        value = os.environ.get(name)
+        if not value:
+            reason = f"{name} must identify the Simulator baseline for this case"
+            e2e_recorder.mark_blocked(reason)
+            pytest.fail(reason)
+        return value
+
+    return required
