@@ -64,13 +64,21 @@ export class MonitoringRecordsRepository implements MonitoringRecordsStore {
       UNION ALL
       SELECT ${concat(["'diagnosis:'", 'd.event_id'])}, NULL, d.bot_id, d.entity_id, d.env, d.session_key,
         CASE WHEN ${normal} THEN 'not_needed' ELSE 'not_created' END, NULL, NULL, NULL, d.diagnosed_at_ms, NULL, ${columns}
-      FROM diagnoses d WHERE NOT EXISTS (SELECT 1 FROM tasks t WHERE t.eventId = d.event_id
-        AND t.bot_id = d.bot_id AND t.targetEnv = d.env AND t.targetOwner = t.user_id AND ${task('$.simulation')} IS NULL)
+      FROM diagnoses d
     )`;
-    const window: string[] = [];
-    if (query?.startMs != null) { window.push('timeMs >= ?'); params.push(query.startMs); }
-    if (query?.endMs != null) { window.push('timeMs < ?'); params.push(query.endMs); }
-    return { sql: sql + `, records AS (SELECT * FROM all_records${window.length ? ' WHERE ' + window.join(' AND ') : ''})`, params };
+    return { sql, params };
+  }
+  /** Resolve task/diagnosis membership once, before any date or status filters. */
+  private records(source: string) {
+    const diagnosisKey = this.db.dbType === 'sqlite' ? 'diagnosisId COLLATE BINARY' : 'BINARY diagnosisId';
+    return `${source}, matched_records AS (
+      SELECT all_records.*, MAX(CASE WHEN taskId IS NOT NULL THEN 1 ELSE 0 END)
+        OVER (PARTITION BY ${diagnosisKey}) AS hasTask FROM all_records
+    ), records AS (
+      SELECT recordId, taskId, botId, entityId, env, sessionKey, status, phase, completionReason,
+        createdAtMs, timeMs, effect, conclusion, diagnosisId, diagnosedAtMs
+      FROM matched_records WHERE taskId IS NOT NULL OR hasTask = 0
+    )`;
   }
   /** Page rows and their bodies share a database statement/read snapshot. */
   private pageContent() {
@@ -97,23 +105,27 @@ export class MonitoringRecordsRepository implements MonitoringRecordsStore {
     return this.run(async () => {
       const source = this.source(targets, ownerId, query);
       if (!source) return { items: [], total: 0, page: query.page, pageSize: query.pageSize, conclusions: [] };
-      const conditions: string[] = [], filters: unknown[] = [];
+      const window: string[] = [], times: unknown[] = [];
+      if (query.startMs != null) { window.push('timeMs >= ?'); times.push(query.startMs); }
+      if (query.endMs != null) { window.push('timeMs < ?'); times.push(query.endMs); }
+      const conditions = [...window], filters: unknown[] = [];
       if (query.needsOwner) conditions.push("(status = 'waiting_owner' OR (status = 'completed' AND completionReason = 'owner_handoff'))");
       if (query.succeeded) conditions.push("(status = 'completed' AND COALESCE(completionReason, '') <> 'user_continued' AND effect = 'recovered')");
       for (const key of ['status', 'conclusion', 'effect'] as const) if (query[key]) {
         conditions.push(`${key} = ?`); filters.push(query[key]);
       }
       if (query.effect === 'unknown') conditions.push("COALESCE(completionReason, '') <> 'no_recovery_needed'");
-      const sql = `${source.sql}, candidates AS (SELECT * FROM records${conditions.length ? ' WHERE ' + conditions.join(' AND ') : ''})`;
+      const sql = `${this.records(source.sql)}, candidates AS (SELECT * FROM records${conditions.length ? ' WHERE ' + conditions.join(' AND ') : ''})`;
       const body = this.pageContent();
       const rows = await this.db.query(`${sql}, page AS (
         SELECT * FROM candidates ORDER BY timeMs DESC, recordId DESC LIMIT ? OFFSET ?
       ) SELECT counts.total, page.*, ${body.columns}
       FROM (SELECT COUNT(*) AS total FROM candidates) counts LEFT JOIN page ON 1 = 1
       ${body.joins} ORDER BY page.timeMs DESC, page.recordId DESC`,
-      [...source.params, ...filters, query.pageSize, (query.page - 1) * query.pageSize, ownerId]);
+      [...source.params, ...times, ...filters, query.pageSize, (query.page - 1) * query.pageSize, ownerId]);
+      // DISTINCT conclusions need no task/diagnosis suppression: linked rows share their diagnosis time and conclusion.
       // Facets intentionally ignore status/effect filters and never read bodies or histories.
-      const facets = await this.db.query<{ conclusion: string }>(`${source.sql} SELECT DISTINCT conclusion FROM records ORDER BY conclusion`, source.params);
+      const facets = await this.db.query<{ conclusion: string }>(`${source.sql} SELECT DISTINCT conclusion FROM all_records${window.length ? ' WHERE ' + window.join(' AND ') : ''} ORDER BY conclusion`, [...source.params, ...times]);
       return { items: rows.filter(row => row.recordId != null).map(row => this.item(row)), total: Number(rows[0]?.total ?? 0),
         page: query.page, pageSize: query.pageSize, conclusions: facets.map(row => row.conclusion) };
     });
@@ -125,7 +137,7 @@ export class MonitoringRecordsRepository implements MonitoringRecordsStore {
       if (!source) return null;
       const diagnosisId = recordId.startsWith('diagnosis:') ? recordId.slice('diagnosis:'.length) : null;
       const body = this.pageContent();
-      const [row] = await this.db.query(`${source.sql}, page AS (
+      const [row] = await this.db.query(`${this.records(source.sql)}, page AS (
         SELECT * FROM records WHERE ${diagnosisId ? 'diagnosisId' : 'recordId'} = ?
         ORDER BY createdAtMs DESC, recordId DESC LIMIT 1
       ) SELECT page.*, ${body.columns} FROM page ${body.joins}`, [...source.params, diagnosisId ?? recordId, ownerId]);

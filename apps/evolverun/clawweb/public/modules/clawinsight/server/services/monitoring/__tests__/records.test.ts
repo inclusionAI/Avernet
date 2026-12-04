@@ -300,3 +300,38 @@ it('uses newly received effects without a read-side history fallback', async () 
     .toMatchObject({ total: 1, items: [expect.objectContaining({ effect: 'recovered' })] });
   expect(await repo.detail([target], 'owner', 'diagnosis:callback')).toMatchObject({ effect: 'recovered' });
 });
+
+
+it('keeps every matching task and suppresses only its exact diagnosis before filtering', async () => {
+  await diagnosis('Event', { time: 2000, category: '已关联' });
+  await diagnosis('event', { time: 2000, category: '独立诊断' });
+  await task('SR-first', 'Event');
+  await task('SR-second', 'Event', 'owner', undefined, { status: 'failed' });
+  const page = await repo.list([target], 'owner', query({ start: '1000', end: '3000' }));
+  expect(page.total).toBe(3);
+  expect(page.items.map(item => item.recordId).sort()).toEqual(['diagnosis:event', 'task:SR-first', 'task:SR-second']);
+  const standalone = await repo.list([target], 'owner', query({ status: 'not_created', start: '1000', end: '3000' }));
+  expect(standalone).toMatchObject({ total: 1, items: [expect.objectContaining({ recordId: 'diagnosis:event' })] });
+  expect(standalone.conclusions.sort()).toEqual(['已关联', '独立诊断'].sort());
+  expect(await repo.list([target], 'owner', query({ status: 'failed' })))
+    .toMatchObject({ total: 1, items: [expect.objectContaining({ taskId: 'SR-second' })] });
+});
+
+it('keeps distinct facets for standalone and simulated tasks using diagnosis-time fallback', async () => {
+  await diagnosis('outside', { time: 100, category: '过期' });
+  await task('SR-outside', 'outside');
+  await diagnosis('inside', { time: 2000, category: '已关联' });
+  await task('SR-inside', 'inside');
+  await db.exec('UPDATE ce_tasks SET gmt_create = 100 WHERE task_id = ?', ['SR-inside']);
+  await diagnosis('simulation', { time: 2000, category: '模拟诊断' });
+  await task('SR-simulation', 'simulation');
+  await db.exec("UPDATE ce_tasks SET config_json = JSON_SET(config_json, '$.simulation', JSON('{}')) WHERE task_id = ?", ['SR-simulation']);
+  await task('SR-orphan', 'missing');
+  await diagnosis('standalone', { time: 2000, category: '独立诊断' });
+  await diagnosis('boundary', { time: 3000, category: '边界' });
+  const page = await repo.list([target], 'owner', query({ start: '1000', end: '3000', status: 'failed' }));
+  expect(page).toMatchObject({ total: 0, items: [] });
+  expect(page.conclusions.sort()).toEqual(['已关联', '模拟诊断', '独立诊断', '未提供诊断'].sort());
+  expect(await repo.list([target], 'owner', query({ start: '1000', end: '3000', status: 'not_created' })))
+    .toMatchObject({ total: 2 });
+});
