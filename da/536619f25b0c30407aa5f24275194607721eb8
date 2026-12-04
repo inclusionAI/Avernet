@@ -1,0 +1,42 @@
+apps/backend/specs/2026-11-27-context-collab-relational-product-storage/delivery.md
+  h_059e888e5e4e82 281,284,339
+apps/backend/specs/2026-11-27-context-collab-relational-product-storage/spec.md
+  h_059e888e5e4e82 78
+apps/backend/src/agentclaw/community/core/task/context_collab/l1_interoperate_deliver/README.md
+  h_059e888e5e4e82 1-28
+apps/backend/src/agentclaw/community/core/task/context_collab/l1_interoperate_deliver/openapi_bot_delivery.py
+  h_059e888e5e4e82 1-371
+apps/backend/src/agentclaw/community/core/task/context_collab/l5_methods/README.md
+  h_059e888e5e4e82 68,82
+apps/backend/src/agentclaw/community/core/task/context_collab/l5_methods/hosted_rollout_capabilities.py
+  h_059e888e5e4e82 52-54,142
+apps/backend/src/agentclaw/community/core/task/context_collab/l5_methods/openapi_rollout_execution.py
+  h_059e888e5e4e82 5-7,22
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/product_profile_service/README.md
+  h_059e888e5e4e82 232
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/product_profile_service/session_messages.py
+  h_059e888e5e4e82 5-6,9,19
+apps/backend/src/agentclaw/community/di/modules/task/product_profile_runtime.py
+  h_059e888e5e4e82 4,14-19,108-126,140,154,191
+apps/backend/tests/community/architecture/test_context_collab_l1_boundaries.py
+  h_059e888e5e4e82 1-30
+apps/backend/tests/community/core/task/context_collab/l1_interoperate_deliver/test_openapi_bot_delivery.py
+  h_059e888e5e4e82 1-150
+apps/backend/tests/community/core/task/context_collab/product_profile_service/conftest.py
+  h_059e888e5e4e82 58
+apps/backend/tests/community/repository/task/context_collab/product_relational/test_hosted_runtime_di.py
+  h_059e888e5e4e82 55,57,110,125,133
+apps/backend/tests/community/repository/task/context_collab/product_relational/test_service_adapter.py
+  h_059e888e5e4e82 20
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "da536619f25b0c30407aa5f24275194607721eb8",
+  "prompts": {},
+  "humans": {
+    "h_059e888e5e4e82": {
+      "author": "jian.jiangj <jian.jiangj@antfin.com>"
+    }
+  }
+}

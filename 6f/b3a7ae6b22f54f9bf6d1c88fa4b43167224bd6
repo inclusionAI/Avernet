@@ -1,0 +1,46 @@
+apps/backend/docs/arch/generated/dependents.md
+  h_059e888e5e4e82 366-369
+apps/backend/src/agentclaw/community/core/task/context_collab/README.md
+  h_059e888e5e4e82 15-19
+apps/backend/src/agentclaw/community/core/task/context_collab/harness/README.md
+  h_059e888e5e4e82 1-140
+apps/backend/src/agentclaw/community/core/task/context_collab/harness/__init__.py
+  h_059e888e5e4e82 1
+apps/backend/src/agentclaw/community/core/task/context_collab/harness/contracts.py
+  h_059e888e5e4e82 1-71
+apps/backend/src/agentclaw/community/core/task/context_collab/harness/scheduler.py
+  h_059e888e5e4e82 1-41
+apps/backend/src/agentclaw/community/core/task/context_collab/harness/service.py
+  h_059e888e5e4e82 1-144
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/persistence/collet_harness.py
+  h_059e888e5e4e82 1-301
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/persistence/interaction_activity.py
+  h_059e888e5e4e82 1-70
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/product_profile_service/README.md
+  h_059e888e5e4e82 12-17,30,34
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/product_profile_service/ports.py
+  h_059e888e5e4e82 60-77
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/product_profile_service/service.py
+  h_059e888e5e4e82 71,104,113,562-584
+apps/backend/src/agentclaw/community/di/modules/task/collet_harness.py
+  h_059e888e5e4e82 1-66
+apps/backend/src/agentclaw/community/di/modules/task/product_profile_runtime.py
+  h_059e888e5e4e82 96,118-122,309,319
+apps/backend/tests/community/architecture/test_module_boundaries.py
+  h_059e888e5e4e82 115
+apps/backend/tests/community/core/task/context_collab/product_profile_service/test_interaction_activity.py
+  h_059e888e5e4e82 1-97
+apps/backend/tests/community/repository/task/context_collab/product_relational/test_collet_harness.py
+  h_059e888e5e4e82 1-770
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "6fb3a7ae6b22f54f9bf6d1c88fa4b43167224bd6",
+  "prompts": {},
+  "humans": {
+    "h_059e888e5e4e82": {
+      "author": "jian.jiangj <jian.jiangj@antfin.com>"
+    }
+  }
+}

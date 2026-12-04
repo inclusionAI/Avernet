@@ -1,0 +1,23 @@
+apps/backend/tests/community/core/service_bot/services/test_baas_service_http_methods.py
+  s_75f6c098b60728::t_44e06daf2eb426 444-445
+apps/backend/src/agentclaw/community/api/baas_service.py
+  s_75f6c098b60728::t_47d8ed91339c3a 138,142-143
+apps/backend/src/agentclaw/community/core/service_bot/services/baas_service.py
+  s_75f6c098b60728::t_47d8ed91339c3a 1408,1434
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "81e1a12207c732a64686017a6deb8e2ff38519d2",
+  "prompts": {},
+  "sessions": {
+    "s_75f6c098b60728": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a232c6-daf7-73f1-8a40-95fbb7546b64",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  }
+}

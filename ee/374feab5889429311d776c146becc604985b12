@@ -1,0 +1,34 @@
+docs/runbooks/simulator-feature-verification.md
+  h_a129abc57ede46 216-218
+simulator/AGENTS.md
+  h_a129abc57ede46 352,557-558,593,601,767,1189
+simulator/modules/frontend/docker/Dockerfile
+  h_a129abc57ede46 1-63,66-68
+simulator/modules/frontend/docker/README.md
+  h_a129abc57ede46 3-5,7,9-11,13-19,21-23,25-27,30-48
+simulator/modules/frontend/docker/nginx.conf
+  h_a129abc57ede46 16-19,21
+simulator/modules/frontend/manifest/pod.yaml
+  h_a129abc57ede46 72,79
+simulator/scripts/build.sh
+  h_a129abc57ede46 456,481-486
+simulator/scripts/cluster-common.sh
+  h_a129abc57ede46 77
+simulator/scripts/help.sh
+  h_a129abc57ede46 169-174,217
+simulator/scripts/tests/test-cluster-scripts.sh
+  h_a129abc57ede46 1596-1600,1602-1603,1606-1608,1610-1612,2336-2337,3902
+simulator/scripts/tests/test_service_ports.py
+  h_a129abc57ede46 11,30,60,63,66
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ee374feab5889429311d776c146becc604985b12",
+  "prompts": {},
+  "humans": {
+    "h_a129abc57ede46": {
+      "author": "毅舒 <aiyi.ay@antgroup.com>"
+    }
+  }
+}

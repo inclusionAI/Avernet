@@ -1,0 +1,35 @@
+apps/backend/specs/2026-11-27-bot-knowledge-lifecycle/verification.md
+  s_b660e1f6e78323::t_794b16b0a501aa 101-122
+  s_b660e1f6e78323::t_ff885c3479160f 123-124
+apps/backend/tests/community/core/space_knowledge/test_bot_knowledge_source_http.py
+  s_b660e1f6e78323::t_035cd02010368a 142
+apps/backend/tests/community/core/space_knowledge/test_bot_knowledge_lifecycle.py
+  s_b660e1f6e78323::t_b26fd02c4fae50 123
+  s_b660e1f6e78323::t_55d497899769f1 537,553
+apps/backend/specs/2026-11-27-bot-knowledge-lifecycle/plan.md
+  s_b660e1f6e78323::t_b26fd02c4fae50 4
+apps/backend/src/agentclaw/community/core/repository/implementations/bot/knowledge_effects.py
+  s_b660e1f6e78323::t_b26fd02c4fae50 59
+apps/backend/src/agentclaw/community/core/space_knowledge/README.md
+  s_b660e1f6e78323::t_b26fd02c4fae50 168-170
+apps/backend/src/agentclaw/community/adapters/http/bot_management/router.py
+  s_b660e1f6e78323::t_b26fd02c4fae50 78-79,1129
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/bots/router.py
+  s_b660e1f6e78323::t_b26fd02c4fae50 21
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "979c3030508752c41921190e6a0c40fa5336a9e4",
+  "prompts": {},
+  "sessions": {
+    "s_b660e1f6e78323": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a20b74-2b1a-7db2-ba27-c69db6d8656c",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "qiaoyifan <28057829+qiaoyifan@users.noreply.github.com>"
+    }
+  }
+}

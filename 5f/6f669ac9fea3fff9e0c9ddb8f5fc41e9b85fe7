@@ -1,0 +1,36 @@
+apps/backend/src/agentclaw/community/core/bot_management/engines/aicoding/restart_arca.py
+  h_9d7cfd405752f5 61,67,77,84
+apps/backend/src/agentclaw/community/core/bot_management/engines/aicoding/restart_arca_lifecycle.py
+  h_9d7cfd405752f5 13,24-25,30-33,59-67
+apps/backend/src/agentclaw/community/core/bot_management/engines/aicoding/restart_baas.py
+  h_9d7cfd405752f5 18,150-154,158,165,167-172,192,207-208
+apps/backend/src/agentclaw/community/core/bot_management/engines/aicoding/restart_backup.py
+  h_9d7cfd405752f5 867-872,878-879,916,946-947,953-966,968-969
+apps/backend/src/agentclaw/community/core/bot_management/engines/aicoding/restart_state.py
+  h_9d7cfd405752f5 139-170,255-257,343-352,361,380
+apps/backend/src/agentclaw/community/core/bot_management/engines/aicoding/restart_task.py
+  h_9d7cfd405752f5 44,91-92,210-211,317,327-331,354,364-377
+apps/backend/src/agentclaw/community/core/bot_management/services/bot_service.py
+  h_9d7cfd405752f5 5246-5250
+apps/backend/tests/community/core/bot_management/aicoding/test_arca_restart_backup.py
+  h_9d7cfd405752f5 188-215
+apps/backend/tests/community/core/bot_management/aicoding/test_restart_arca_lifecycle.py
+  h_9d7cfd405752f5 96-131
+apps/backend/tests/community/core/bot_management/aicoding/test_restart_service.py
+  h_9d7cfd405752f5 744-769
+apps/backend/tests/community/core/bot_management/aicoding/test_restart_task.py
+  h_9d7cfd405752f5 951,962-1011
+apps/backend/tests/community/core/service_bot/services/test_publish_owner_handoff_lifecycle.py
+  h_9d7cfd405752f5 58
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "5f6f669ac9fea3fff9e0c9ddb8f5fc41e9b85fe7",
+  "prompts": {},
+  "humans": {
+    "h_9d7cfd405752f5": {
+      "author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  }
+}
