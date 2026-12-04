@@ -94,7 +94,8 @@ def retire_expired(db, binding_id: str, now_ms: int) -> None:
         LEFT JOIN outbox o ON o.turn_id = b.batch_id WHERE b.binding_id = ?
         AND b.snapshot_json IS NOT NULL AND (b.state IN ('running','unknown')
             OR (b.state = 'completed' AND e.state = 'manual' AND o.turn_id IS NULL
-                AND json_extract(e.invocation_json, '$.scope.decision') = 'allow'))
+                AND json_extract(e.invocation_json, '$.scope.decision') = 'allow')
+            OR o.state IN ('queued','claimed'))
         AND (e.state IS NULL OR e.state IN ('received','resolved','manual'))
         AND (o.state IS NULL OR o.state IN ('queued','claimed'))""",
         (binding_id,),

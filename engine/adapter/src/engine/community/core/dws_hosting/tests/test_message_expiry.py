@@ -84,7 +84,17 @@ def test_expired_collecting_and_deferred_rows_do_not_block_fresh_work(tmp_path):
 
 
 @pytest.mark.parametrize(
-    "stage", ["unreserved", "received", "resolved", "manual", "queued", "claimed"]
+    "stage",
+    [
+        "unreserved",
+        "received",
+        "resolved",
+        "manual",
+        "queued",
+        "claimed",
+        "manual-queued",
+        "manual-claimed",
+    ],
 )
 def test_upgrade_expires_old_backlog_without_sending_or_resetting_controls(
     tmp_path, stage
@@ -104,7 +114,7 @@ def test_upgrade_expires_old_backlog_without_sending_or_resetting_controls(
                     result_json=result_json(),
                 ),
             )
-        elif stage == "manual":
+        elif stage.startswith("manual"):
             ledger.reserve(turn, invocation_for(turn, permitted_context(turn)))
             ledger.record_scope(
                 "binding",
@@ -116,9 +126,9 @@ def test_upgrade_expires_old_backlog_without_sending_or_resetting_controls(
             )
         else:
             resolve(ledger, turn)
-        if stage in ("queued", "claimed"):
+        if stage in ("queued", "claimed", "manual-queued", "manual-claimed"):
             outbox.enqueue("binding", turn.turn_id, now_ms=10000)
-        if stage == "claimed":
+        if stage in ("claimed", "manual-claimed"):
             outbox.claim("binding", now_ms=10000)
     before = query(
         directory, "SELECT enabled, epoch, rule_version, rule_text FROM bindings"
