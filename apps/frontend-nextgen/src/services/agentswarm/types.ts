@@ -199,6 +199,12 @@ export interface AgentBotRefDTO {
   kind?: AgentKind | null;
   engine?: string | null;
   bot_type?: string | null;
+  /**
+   * The Bot whose identity this agent runs under. Defaults to the source Bot —
+   * an agent exported from a Bot runs as that Bot. Use it only to point an
+   * agent at a different identity.
+   */
+  identity_bot_id?: string | null;
 }
 
 /** A roster entry that names a stored definition instead of restating it. */

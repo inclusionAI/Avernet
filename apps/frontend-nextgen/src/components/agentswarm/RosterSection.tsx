@@ -181,6 +181,17 @@ export function RosterSection({
                     body: { ...item.body, ...patch },
                   };
                 }
+                // A bot entry's name IS its alias — that is what the submit
+                // sends as the catalog name. Writing only `body.name` left the
+                // alias on the source Bot's name, so the edit the operator saw
+                // never reached the run.
+                if (patch.name !== undefined && item.origin === 'bot') {
+                  return {
+                    ...item,
+                    alias: patch.name,
+                    body: { ...item.body, ...patch },
+                  };
+                }
                 return { ...item, body: { ...item.body, ...patch } };
               });
               // Typing the name of an agent that already exists resolves this
