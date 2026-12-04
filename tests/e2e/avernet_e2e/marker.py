@@ -7,8 +7,7 @@ from typing import Callable, Iterable, TypeVar
 
 import pytest
 
-VALID_LAYERS = frozenset({"service-api", "simulator"})
-VALID_STATES = frozenset({"draft", "ready", "retired"})
+from avernet_e2e.gates import VALID_LAYERS, VALID_STATES
 
 F = TypeVar("F", bound=Callable[..., object])
 

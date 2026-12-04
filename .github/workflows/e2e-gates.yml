@@ -1,0 +1,103 @@
+name: E2E Quality Gates
+
+on:
+  pull_request:
+    branches:
+      - dev
+      - dev_refactory_collaboration
+      - main
+      - 'REL*'
+    paths:
+      - 'tests/e2e/**'
+      - 'apps/*/tests/e2e/**'
+      - 'apps/backend/**'
+      - 'FEATURE-MAP.md'
+      - 'docs/verify/**'
+      - '.github/workflows/e2e-gates.yml'
+  push:
+    branches:
+      - dev
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: e2e-gates-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  e2e-gates:
+    name: E2E Feature Map & Quality Hard Gates
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      E2E_BASE_REF: ${{ github.event_name == 'pull_request' && 'HEAD^1' || 'origin/dev' }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+          cache-dependency-glob: apps/backend/uv.lock
+
+      - name: Gate 1a - Verify FEATURE-MAP.md sync
+        run: python3 tests/e2e/cli.py check-map
+
+      - name: Run E2E harness & gate self-tests
+        run: uv run --project apps/backend python -m pytest tests/e2e/test_framework_self.py -v
+
+      - name: Dump head public OpenAPI schema
+        run: DEPLOY_PROFILE=test uv run --project apps/backend python apps/backend/scripts/dump_openapi.py /tmp/head_openapi.json
+
+      - name: Gate 1b - Run E2E static quality linter
+        run: python3 tests/e2e/cli.py lint --openapi-spec /tmp/head_openapi.json
+
+      - name: Gate 2 - Verify base-branch ready cases anti-tampering
+        env:
+          HAS_CONTRACT_CHANGE_LABEL: ${{ contains(github.event.pull_request.labels.*.name, 'contract-change') }}
+        run: |
+          if [ "${GITHUB_EVENT_NAME}" != "pull_request" ]; then
+            git fetch --no-tags --depth=1 origin dev 2>/dev/null || true
+          fi
+          extra_flag=""
+          if [ "${HAS_CONTRACT_CHANGE_LABEL}" = "true" ]; then
+            extra_flag="--allow-contract-change"
+          fi
+          python3 tests/e2e/cli.py check-base --base-ref "${E2E_BASE_REF}" ${extra_flag}
+
+      - name: Detect backend source changes for Gate 3
+        id: backend_src
+        if: github.event_name == 'pull_request'
+        shell: bash
+        run: |
+          mapfile -t changed < <(git diff --name-only "${E2E_BASE_REF}" -- apps/backend/src/ || true)
+          if [ "${#changed[@]}" -gt 0 ]; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Gate 3 - Verify new /openapi/v1/* routes have E2E coverage or valid exemption
+        if: github.event_name == 'pull_request' && steps.backend_src.outputs.changed == 'true'
+        shell: bash
+        run: |
+          tmp_wt="/tmp/avernet-base-openapi-wt"
+          rm -rf "${tmp_wt}"
+          git worktree add --detach "${tmp_wt}" "${E2E_BASE_REF}"
+          trap 'git worktree remove --force "${tmp_wt}" >/dev/null 2>&1 || true' EXIT
+          PYTHONPATH="${tmp_wt}/apps/backend/src" DEPLOY_PROFILE=test uv run --no-sync --project apps/backend python "${tmp_wt}/apps/backend/scripts/dump_openapi.py" /tmp/base_openapi.json
+          python3 tests/e2e/cli.py check-openapi-coverage \
+            --base-openapi /tmp/base_openapi.json \
+            --head-openapi /tmp/head_openapi.json \
+            --exempt-file docs/verify/e2e-openapi-exempt.json

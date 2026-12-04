@@ -68,8 +68,29 @@ Each run writes a redacted `result.json` with independent business and cleanup v
 - **Cleanup `cleanup.status`**: `PASS` / `FAIL` / `NOT_NEEDED`. When `business == "PASS"` and `cleanup == "FAIL"`, `residual_warning` is set to `true` so residual resources are explicitly reported instead of claiming "all green".
 - **PR Evidence**: Run `python3 tests/e2e/cli.py render-pr-evidence --results-dir <dir>` to generate the `<!-- teamclaw-verification-stamp:v1 -->` Markdown summary bound to `HEAD` commit SHA.
 
-## 5. Anti-Tampering & Continuous Freshness
+## 5. Quality Hard Gates (v1 Active) & Deferred Roadmap
 
-1. **Base-branch ground truth**: PR regression loads existing `ready` cases and `FEATURE-MAP.md` from the target base branch; feature PRs may add new E2E cases, never weaken existing `ready` assertions to force a pass.
-2. **CI sync gate**: Run `python3 tests/e2e/cli.py check-map` in CI to ensure `@e2e_case` decorators match `FEATURE-MAP.md` with zero drift.
-3. **Periodic freshness**: Background maintenance tasks diff recent OpenAPI/code changes against `FEATURE-MAP.md` and submit small, focused PRs to cover new routes or retire removed contracts.
+### Active v1 Hard Gates (Enforced on Every PR)
+
+1. **Gate 1 — Feature Map Sync & Static Quality Linter (`check-map` + `lint`)**:
+   - `python3 tests/e2e/cli.py check-map`: Zero drift between `@e2e_case` decorators and generated `FEATURE-MAP.md` files.
+   - `python3 tests/e2e/cli.py lint --openapi-spec <spec.json>`: Static AST linter enforcing five hard rules:
+     - **Black-box red line**: Forbids `monkeypatch`, `unittest.mock`, `MagicMock`, `AsyncMock`, `DatabasePlugin`, raw `INSERT INTO`, or `/local/sql/execute` anywhere under `apps/*/tests/e2e/`.
+     - **Metadata hygiene**: Unique non-empty `id` across the repository and well-formed `covers` (`METHOD /path`).
+     - **Assertion depth**: Rejects cases with zero assertions or status-code-only checks (`HTTP 200` without business payload/state assertions or semantic wait helpers).
+     - **OpenAPI route validity**: Every `covers` entry under `/openapi/v1` must exist in the dumped OpenAPI spec (`apps/backend/scripts/dump_openapi.py`).
+     - **Cleanup hook**: Cases covering mutating routes (`POST` / `PUT` / `PATCH`) must declare `sim_api` / `resource_registry` / `registry` or explicitly register/delete resources.
+2. **Gate 2 — Base-Branch Ground Truth (`check-base`)**:
+   - `python3 tests/e2e/cli.py check-base --base-ref origin/dev`: Ordinary feature PRs cannot delete, downgrade (`ready` → `draft`/`retired`), add `@pytest.mark.skip`, remove `covers` routes, or reduce assertion count on existing `state="ready"` cases. Explicit breaking contract PRs require `--allow-contract-change` (CI `contract-change` label) and human review.
+3. **Gate 3 — New `/openapi/v1/*` Route Coverage (`check-openapi-coverage`)**:
+   - `python3 tests/e2e/cli.py check-openapi-coverage --base-openapi <base.json> --head-openapi <head.json> --exempt-file docs/verify/e2e-openapi-exempt.json`: Every newly introduced `/openapi/v1/*` route must be covered by at least one active `@e2e_case` (`draft` or `ready`) or carry a non-expired entry (`route`, `reason`, `expires_at`) in `docs/verify/e2e-openapi-exempt.json`. Expired or stale exemptions fail CI.
+
+### Deferred Roadmap Gates (Not Enabled in v1)
+
+- `draft -> ready` two-consecutive-run promotion gate (requires live execution artifacts across profiles).
+- Production `access.log` Golden Path `ready` coverage gate (enabled after gateway access log ingestion is connected).
+- Gate 4: PR Verification Stamp (`render-pr-evidence`) enforcement, nightly regression patrol, and bounded `quarantine` cap.
+
+## 6. Continuous Freshness
+
+- Background maintenance tasks diff recent OpenAPI/code changes against `FEATURE-MAP.md` and submit small, focused PRs to cover new routes or retire removed contracts.

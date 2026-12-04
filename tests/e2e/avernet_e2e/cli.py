@@ -11,6 +11,15 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from avernet_e2e.gates import (
+    _ast_const_str,
+    _ast_const_str_list,
+    _is_e2e_case_decorator,
+    check_base_ground_truth,
+    check_openapi_coverage,
+    lint_e2e_cases,
+)
+
 DRAFT_START = "<!-- DRAFT_CANDIDATES:START -->"
 DRAFT_END = "<!-- DRAFT_CANDIDATES:END -->"
 
@@ -35,28 +44,6 @@ class DiscoveredCase:
     summary: str
     rel_file: str
     func_name: str
-
-
-def _ast_const_str(node: ast.AST | None, default: str = "") -> str:
-    if isinstance(node, ast.Constant) and isinstance(node.value, str):
-        return node.value.strip()
-    return default
-
-
-def _ast_const_str_list(node: ast.AST | None) -> tuple[str, ...]:
-    if isinstance(node, (ast.List, ast.Tuple)):
-        items = [_ast_const_str(el) for el in node.elts]
-        return tuple(x for x in items if x)
-    return ()
-
-
-def _is_e2e_case_decorator(dec: ast.AST) -> bool:
-    if not isinstance(dec, ast.Call):
-        return False
-    func = dec.func
-    return (isinstance(func, ast.Name) and func.id == "e2e_case") or (
-        isinstance(func, ast.Attribute) and func.attr == "e2e_case"
-    )
 
 
 def scan_cases(repo_root: Path) -> list[DiscoveredCase]:
@@ -190,6 +177,15 @@ def render_root_feature_map(cases: list[DiscoveredCase]) -> str:
             "# Check FEATURE-MAP.md drift in CI",
             "python3 tests/e2e/cli.py check-map",
             "",
+            "# Gate 1: Static AST quality & OpenAPI route lint",
+            "python3 tests/e2e/cli.py lint --openapi-spec /tmp/head_openapi.json",
+            "",
+            "# Gate 2: Base-branch ground truth anti-tampering check",
+            "python3 tests/e2e/cli.py check-base --base-ref origin/dev",
+            "",
+            "# Gate 3: New /openapi/v1/* route coverage check",
+            "python3 tests/e2e/cli.py check-openapi-coverage --base-openapi /tmp/base_openapi.json --head-openapi /tmp/head_openapi.json --exempt-file docs/verify/e2e-openapi-exempt.json",
+            "",
             "# Render PR Verification Stamp from result.json artifacts",
             "python3 tests/e2e/cli.py render-pr-evidence --results-dir /tmp/e2e-out",
             "```",
@@ -287,6 +283,45 @@ def cmd_render_pr_evidence(results_dir: Path) -> int:
     return 0
 
 
+def _report_gate_result(name: str, errors: list[str]) -> int:
+    if errors:
+        for err in errors:
+            print(err, file=sys.stderr)
+        print(f"FAIL [{name}]: {len(errors)} violation(s) found.", file=sys.stderr)
+        return 1
+    print(f"OK [{name}]: passed.")
+    return 0
+
+
+def cmd_lint(repo_root: Path, openapi_spec: Path | None = None) -> int:
+    errors = lint_e2e_cases(repo_root, openapi_spec=openapi_spec)
+    return _report_gate_result("lint", errors)
+
+
+def cmd_check_base(repo_root: Path, base_ref: str, allow_contract_change: bool = False) -> int:
+    errors = check_base_ground_truth(
+        repo_root,
+        base_ref=base_ref,
+        allow_contract_change=allow_contract_change,
+    )
+    return _report_gate_result("check-base", errors)
+
+
+def cmd_check_openapi_coverage(
+    repo_root: Path,
+    base_openapi: Path,
+    head_openapi: Path,
+    exempt_file: Path,
+) -> int:
+    errors = check_openapi_coverage(
+        repo_root,
+        base_openapi=base_openapi,
+        head_openapi=head_openapi,
+        exempt_file=exempt_file,
+    )
+    return _report_gate_result("check-openapi-coverage", errors)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Avernet E2E Feature Map & Evidence CLI")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -297,6 +332,24 @@ def main(argv: list[str] | None = None) -> int:
     p_check = sub.add_parser("check-map", help="Verify FEATURE-MAP.md files match @e2e_case decorators")
     p_check.add_argument("--root", type=Path, default=Path.cwd())
 
+    p_lint = sub.add_parser("lint", help="Run Gate 1 static AST quality and OpenAPI route checks")
+    p_lint.add_argument("--root", type=Path, default=Path.cwd())
+    p_lint.add_argument("--openapi-spec", type=Path, default=None)
+
+    p_base = sub.add_parser("check-base", help="Run Gate 2 base-branch ready-case anti-tampering check")
+    p_base.add_argument("--root", type=Path, default=Path.cwd())
+    p_base.add_argument("--base-ref", default="origin/dev")
+    p_base.add_argument("--allow-contract-change", action="store_true")
+
+    p_cov = sub.add_parser(
+        "check-openapi-coverage",
+        help="Run Gate 3 coverage check on newly added /openapi/v1/* routes",
+    )
+    p_cov.add_argument("--root", type=Path, default=Path.cwd())
+    p_cov.add_argument("--base-openapi", type=Path, required=True)
+    p_cov.add_argument("--head-openapi", type=Path, required=True)
+    p_cov.add_argument("--exempt-file", type=Path, default=Path("docs/verify/e2e-openapi-exempt.json"))
+
     p_ev = sub.add_parser("render-pr-evidence", help="Render PR Verification Stamp from result.json files")
     p_ev.add_argument("--results-dir", type=Path, required=True)
 
@@ -305,6 +358,24 @@ def main(argv: list[str] | None = None) -> int:
         return cmd_sync_map(args.root.resolve())
     if args.command == "check-map":
         return cmd_check_map(args.root.resolve())
+    if args.command == "lint":
+        spec = args.openapi_spec.resolve() if args.openapi_spec else None
+        return cmd_lint(args.root.resolve(), openapi_spec=spec)
+    if args.command == "check-base":
+        return cmd_check_base(
+            args.root.resolve(),
+            base_ref=args.base_ref,
+            allow_contract_change=args.allow_contract_change,
+        )
+    if args.command == "check-openapi-coverage":
+        root = args.root.resolve()
+        exempt = args.exempt_file if args.exempt_file.is_absolute() else (root / args.exempt_file)
+        return cmd_check_openapi_coverage(
+            root,
+            base_openapi=args.base_openapi.resolve(),
+            head_openapi=args.head_openapi.resolve(),
+            exempt_file=exempt.resolve(),
+        )
     if args.command == "render-pr-evidence":
         return cmd_render_pr_evidence(args.results_dir.resolve())
     return 1
