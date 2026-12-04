@@ -56,6 +56,9 @@ from agentclaw.community.core.bot_collaborator.protocols import (
 from agentclaw.community.core.repository.protocols.bot import (
     CollaboratorRepositoryProtocol,
 )
+from agentclaw.community.core.repository.protocols.bot_knowledge_effects import (
+    BotKnowledgePersistenceEffects,
+)
 from agentclaw.community.core.repository.protocols.bot import RenderScreenRepository
 from agentclaw.community.core.bot_collaborator.services.credentials_admins_writer import (
     DeviceCredentialsAdminsWriter,
@@ -396,8 +399,10 @@ class BotManagementModule(Module):
     @singleton
     @provider
     @inject
-    def bot_repository(self, db: DatabasePlugin) -> BotRepository:
-        return UnifiedBotRepository(db)
+    def bot_repository(
+        self, db: DatabasePlugin, knowledge_effects: BotKnowledgePersistenceEffects
+    ) -> BotRepository:
+        return UnifiedBotRepository(db, knowledge_effects)
 
 
     @singleton

@@ -100,15 +100,14 @@ def test_forum_recipient_snapshot_respects_tenant_and_ambiguity(repo):
 
 
 def test_forum_recipient_snapshot_respects_environment(repo, monkeypatch):
-    target = "agentclaw.community.core.repository.implementations.bot.bot.get_current_env"
     with avernet_tenant_scope(TENANT_A):
-        monkeypatch.setattr(target, lambda: "prod")
+        monkeypatch.setenv("SERVER_ENV", "prod")
         repo.insert(_bot(is_delete=1))
-        monkeypatch.setattr(target, lambda: "pre")
+        monkeypatch.setenv("SERVER_ENV", "pre")
         assert repo.classify_forum_recipient("bot-A") == ("missing", None)
         repo.insert(_bot(owner_id="pre-owner"))
         assert repo.classify_forum_recipient("bot-A") == ("live", "pre-owner")
-        monkeypatch.setattr(target, lambda: "prod")
+        monkeypatch.setenv("SERVER_ENV", "prod")
         assert repo.classify_forum_recipient("bot-A") == ("deleted", None)
 
 

@@ -38,7 +38,6 @@ prod consumers only read the projected subset) plus a nested
 
 from __future__ import annotations
 
-import json
 from datetime import datetime, timedelta
 from typing import Any, Dict, List, Optional
 
@@ -70,10 +69,15 @@ from agentclaw.community.core.repository.implementations.bot.explicit_env import
 from agentclaw.community.core.repository.implementations.bot.forum_recipient import (
     BotForumRecipientQueries,
 )
-from agentclaw.community.core.workspace.constants import SUPPORTED_ENGINE_TYPES
 from agentclaw.community.log import get_logger
 from agentclaw.community.utils.runtime_list_timing import mark
 from agentclaw.community.plugin_api.database import DatabasePlugin
+from agentclaw.community.core.repository.protocols.bot_knowledge_effects import (
+    BotKnowledgePersistenceEffects,
+)
+from agentclaw.community.core.repository.implementations.bot.knowledge_effects import (
+    NoBotKnowledgePersistenceEffects,
+)
 from agentclaw.community.plugin_api.models import BotModel
 from agentclaw.community.utils.env_utils import get_current_env
 from agentclaw.community.core.repository.protocols.bot import (
@@ -107,53 +111,14 @@ class BotRepository(
     """Unified ORM ``BotRepository`` implementation."""
 
     @inject
-    def __init__(self, db: DatabasePlugin) -> None:
+    def __init__(
+        self,
+        db: DatabasePlugin,
+        knowledge_effects: BotKnowledgePersistenceEffects = NoBotKnowledgePersistenceEffects(),
+    ) -> None:
         self._db = db
+        self._knowledge_effects = knowledge_effects
         self.Model = BotModel
-
-    # ── insert (plain INSERT — no unique key, never an upsert) ──
-
-    def _new_bot_model(self, bot_data: Dict[str, Any]) -> BotModel:
-        share_policy = bot_data.get("share_policy")
-        if share_policy is not None:
-            share_policy = json.dumps(share_policy)
-
-        ext = bot_data.get("ext")
-        if ext is not None:
-            ext = json.dumps(ext)
-
-        engine_types = bot_data.get("engine_types")
-        engine_types = (
-            json.dumps(engine_types)
-            if engine_types is not None
-            else json.dumps(list(SUPPORTED_ENGINE_TYPES))
-        )
-
-        return self.Model(
-            bot_id=bot_data["bot_id"],
-            bot_name=bot_data.get("bot_name"),
-            bot_desc=bot_data.get("bot_desc"),
-            entity_id=bot_data["entity_id"],
-            entity_type=bot_data["entity_type"],
-            creator_id=bot_data["creator_id"],
-            owner_id=bot_data["owner_id"],
-            engine_types=engine_types,
-            status=bot_data.get("status", "PENDING"),
-            binding_id=bot_data.get("binding_id"),
-            modifier_id=bot_data.get("modifier_id"),
-            share_policy=share_policy,
-            is_delete=bot_data.get("is_delete", 0),
-            active_engine=bot_data.get("active_engine", "moltis"),
-            device_id=bot_data.get("device_id"),
-            env=get_current_env(),
-            owner_name=bot_data.get("owner_name"),
-            public=bot_data.get("public", "0"),
-            ext=ext,
-            bot_type=bot_data.get("bot_type", "personal"),
-            template_type=bot_data.get("template_type"),
-            space_id=bot_data.get("space_id"),
-            identity_bot_id=bot_data.get("identity_bot_id"),
-        )
 
     # ── queries (env-scoped — adopt prod) ───────────────────────
 

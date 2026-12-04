@@ -474,7 +474,16 @@ from agentclaw.community.api.bot_retirement import BotRetirementProtocol
 from agentclaw.community.core.service_bot.services.bot_retirement import BotRetirementService
 
 
+from agentclaw.community.api.knowledge_automation_service import (
+    KnowledgeAutoAuthorizationServiceProtocol,
+)
+from agentclaw.community.core.knowledge_management.automation.policy import (
+    KnowledgeAutoAuthorizationService,
+)
+
+
 _PAIRS = [
+    (KnowledgeAutoAuthorizationServiceProtocol, KnowledgeAutoAuthorizationService),
     (BotRetirementProtocol, BotRetirementService),
     (ContextCollabArtifactObjectFileServiceProtocol, ContextCollabArtifactObjectFileService),
     (RolloutProgressServiceProtocol, RolloutEngine),

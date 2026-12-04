@@ -189,10 +189,7 @@ def _bot_data() -> dict[str, object]:
 
 def test_bot_and_pool_native_layout_are_inserted_atomically(monkeypatch) -> None:
     database = InMemorySqliteDB()
-    monkeypatch.setattr(
-        "agentclaw.community.core.repository.implementations.bot.bot.get_current_env",
-        lambda: "pre",
-    )
+    monkeypatch.setenv("SERVER_ENV", "pre")
     bot = BotRepository(database).insert_with_initial_skill_layout(
         _bot_data(),
         layout=InitialSkillLayoutSelection(
@@ -216,10 +213,7 @@ def test_bot_and_pool_native_layout_are_inserted_atomically(monkeypatch) -> None
 
 def test_layout_insert_failure_rolls_back_the_bot_row(monkeypatch) -> None:
     database = InMemorySqliteDB()
-    monkeypatch.setattr(
-        "agentclaw.community.core.repository.implementations.bot.bot.get_current_env",
-        lambda: "pre",
-    )
+    monkeypatch.setenv("SERVER_ENV", "pre")
 
     def fail_layout_insert(*_args, **_kwargs) -> None:
         raise RuntimeError("layout write failed")
