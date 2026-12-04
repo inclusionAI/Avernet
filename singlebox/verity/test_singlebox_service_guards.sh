@@ -626,6 +626,9 @@ test_coverage_gate_resolves_the_principal_environment() {
   grep -F 'AVERNET_SECRET_PRINCIPAL_SIGNING_KEY_VALUE="$SINGLEBOX_GATEWAY_PRINCIPAL_SIGNING_KEY"' \
     "$coverage_stack" >/dev/null || \
     fail "coverage stack must supply the BCS principal verification key"
+  grep -F 'BCS_SECRET_BCS_API_PRINCIPAL_SIGNING_KEY="$SINGLEBOX_GATEWAY_PRINCIPAL_SIGNING_KEY"' \
+    "$coverage_stack" >/dev/null || \
+    fail "coverage stack must isolate the explicit API auth key from the parent environment"
   grep -F 'AGENTCLAW_SECRET_GATEWAY_PRINCIPAL_SIGNING_KEY_VALUE="$SINGLEBOX_GATEWAY_PRINCIPAL_SIGNING_KEY"' \
     "$coverage_stack" >/dev/null || \
     fail "coverage stack must supply the Backend principal verification key"
@@ -650,9 +653,12 @@ test_local_bcs_launchers_supply_required_signing_keys() {
 
   # File-level source wiring: the helper must be loaded from the code tree, not
   # from a replaceable data directory (BCS_DIR).
-  grep -F 'source "${_BCS_MODULE_CODE_DIR}/../../apps/bcs/scripts/local_principal_env.sh" || return $?' \
+  grep -F 'source "$(dirname "${BASH_SOURCE[0]}")/principal_env.sh" || return $?' \
     "${ROOT}/singlebox/modules/bcs.sh" >/dev/null || \
-    fail "singlebox BCS module must load the Principal environment helper from its own source location"
+    fail "singlebox BCS module must load the shared Singlebox Principal resolver"
+  grep -F '/../../apps/bcs/scripts/local_principal_env.sh' \
+    "${ROOT}/singlebox/modules/principal_env.sh" >/dev/null || \
+    fail "the Singlebox resolver must locate the BCS helper in the code tree"
   grep -F 'source "$SCRIPT_DIR/local_principal_env.sh" || exit $?' \
     "${ROOT}/apps/bcs/scripts/start_bcs_bots.sh" >/dev/null || \
     fail "5bot root launcher must load the Principal environment helper via SCRIPT_DIR"
@@ -661,7 +667,7 @@ test_local_bcs_launchers_supply_required_signing_keys() {
     fail "singlebox BCS launcher must scope the group-session key default to local mode"
   grep -F "$group_secret_default" <<<"$singlebox_start" >/dev/null || \
     fail "singlebox BCS launcher must provide an overridable local group-session key"
-  grep -F 'bcs_resolve_local_principal_env || return $?' <<<"$singlebox_start" >/dev/null || \
+  grep -F 'singlebox_resolve_local_principal_env || return $?' <<<"$singlebox_start" >/dev/null || \
     fail "singlebox BCS launcher must resolve the local Principal environment before service side effects"
   grep -F 'if [ "$SERVER_ENV" = "local" ]; then' <<<"$five_bot_start" >/dev/null || \
     fail "5bot BCS launcher must scope the group-session key default to local mode"
@@ -807,7 +813,10 @@ test_backend_start_injects_baas_openapi_key() (
   export BACKEND_DIR="$(mktemp -d)"
   export CHAT_ENGINE="openclaw"
   export LOCAL_AIDESKTOP_DIR="$(mktemp -d)"
-  export LOCAL_MODE=true
+  export LOCAL_MODE=true BCS_SERVER_ENV=local SERVER_ENV=local
+  export BCS_SECRET_BCS_API_PRINCIPAL_SIGNING_KEY=fixture-backend-principal
+  unset AVERNET_SECRET_PRINCIPAL_SIGNING_KEY_VALUE principal_signing_key
+  unset AGENTCLAW_SECRET_GATEWAY_PRINCIPAL_SIGNING_KEY_VALUE
   export BAAS_BACKEND_OPENAPI_KEY_FILE="${DEP_DIR}/baas-backend-openapi-key.json"
   mkdir -p "${BACKEND_DIR}/.venv/bin" \
     "${BACKEND_DIR}/src/agentclaw/community"
@@ -835,8 +844,9 @@ test_backend_start_injects_baas_openapi_key() (
   check_directory_exists() { return 0; }
   backend_ready() { return 0; }
   start_in_detached_session() {
-    printf 'authorization=%s\nauthorization_prefix=%s\n' \
-      "${api_key_secret:-}" "${api_key_prefix:-}" > "${captured}"
+    printf 'authorization=%s\nauthorization_prefix=%s\nprincipal=%s\n' \
+      "${api_key_secret:-}" "${api_key_prefix:-}" \
+      "${AGENTCLAW_SECRET_GATEWAY_PRINCIPAL_SIGNING_KEY_VALUE:-}" > "${captured}"
     while [ ! -e "${release}" ]; do
       sleep 0.05
     done
@@ -848,8 +858,8 @@ test_backend_start_injects_baas_openapi_key() (
     sleep 0.05
   done
 
-  expected=$'authorization=test-baas-key\nauthorization_prefix=pref0001'
-  assert_eq "$expected" "$(cat "${captured}")" "Backend must receive the BAAS credential"
+  expected=$'authorization=test-baas-key\nauthorization_prefix=pref0001\nprincipal=fixture-backend-principal'
+  assert_eq "$expected" "$(cat "${captured}")" "Backend must receive the BAAS credential and shared local Principal key"
 
   touch "${release}"
 )
