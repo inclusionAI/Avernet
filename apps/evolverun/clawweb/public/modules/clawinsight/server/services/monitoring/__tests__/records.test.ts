@@ -211,3 +211,80 @@ it('uses reported effects consistently for legacy inline judgments, orphan tasks
   expect(await repo.detail([target], 'owner', 'task:SR-reported-failure')).toMatchObject({ effect: 'not_recovered' });
   expect(await repo.detail([target], 'owner', 'task:SR-reported-success')).toMatchObject({ effect: 'recovered' });
 });
+
+it('keeps page, detail and effect filters consistent across tasks and out-of-order versions', async () => {
+  await diagnosis('shared', { results: [
+    { task_id: 'SR-A', result_version: 12, effect: 'not_recovered' },
+    { task_id: 'SR-A', result_version: 2, effect: 'recovered' },
+    { task_id: 'SR-a', result_version: 30, effect: 'recovered' },
+    { task_id: 'SR-B', result_version: 8, effect: 'not_intervened' },
+    { task_id: 'unrelated', result_version: 99, effect: 'recovered' },
+  ] });
+  for (const id of ['SR-A', 'SR-B', 'SR-missing']) await task(id, 'shared');
+  const page = await repo.list([target], 'owner', query());
+  expect(page.total).toBe(3);
+  for (const [taskId, effect] of [['SR-A', 'not_recovered'], ['SR-B', 'not_intervened'], ['SR-missing', 'unknown']]) {
+    expect(page.items.find(item => item.taskId === taskId)?.effect).toBe(effect);
+    const filtered = await repo.list([target], 'owner', query({ effect }));
+    expect(filtered.total).toBe(1);
+    expect(filtered.items).toEqual(page.items.filter(item => item.taskId === taskId));
+    expect(await repo.detail([target], 'owner', `task:${taskId}`)).toMatchObject({ taskId, effect });
+  }
+  expect(await repo.list([target], 'owner', query({ succeeded: 'true' }))).toMatchObject({ total: 0, items: [] });
+});
+
+it('hydrates only the selected page while facets do not parse result histories', async () => {
+  await diagnosis('old', { time: 1 });
+  await task('SR-old', 'old');
+  await db.exec('UPDATE insight_monitoring_diagnose SET self_healing_results = ? WHERE event_id = ?', ['broken', 'old']);
+  for (let i = 0; i < 10; i++) {
+    await diagnosis('recent-' + i, { time: 100 + i, results: [{ task_id: 'SR-' + i, result_version: 1, effect: 'recovered' }] });
+    await task('SR-' + i, 'recent-' + i);
+  }
+  const page = await repo.list([target], 'owner', query({ pageSize: '10' }));
+  expect(page.total).toBe(11);
+  expect(page.items).toHaveLength(10);
+  expect(page.items.every(item => item.effect === 'recovered')).toBe(true);
+  expect(page.conclusions).toEqual(['外部服务异常']);
+  expect(await repo.list([target], 'owner', query({ pageSize: '10', page: '50' }))).toMatchObject({ total: 11, items: [] });
+  // A malformed history on the requested page must still fail, never silently become unknown.
+  await expect(repo.list([target], 'owner', query({ pageSize: '10', page: '2' }))).rejects.toMatchObject({ code: 'NOT_READY' });
+});
+
+it('preserves diagnosis-time filtering and body fallbacks through page hydration', async () => {
+  await diagnosis('outside', { time: 100 }); await task('SR-outside', 'outside');
+  await diagnosis('inside', { time: 2000, results: [{ task_id: 'SR-inside', result_version: 1, effect: 'recovered' }] });
+  await task('SR-inside', 'inside');
+  await db.exec('UPDATE ce_tasks SET gmt_create = 100 WHERE task_id = ?', ['SR-inside']);
+  await db.exec('UPDATE insight_monitoring_diagnose SET business_diagnosis = ?, system_diagnosis = ? WHERE event_id = ?', ['业务正文', '系统正文', 'inside']);
+  await task('SR-orphan', 'missing');
+  await db.exec("UPDATE ce_tasks SET config_json = JSON_SET(config_json, '$.request.diagnosis', ?) WHERE task_id = ?", ['备'.repeat(1300), 'SR-orphan']);
+  const page = await repo.list([target], 'owner', query({ start: '1000', end: '3000' }));
+  expect(page.items.map(item => item.taskId)).toEqual(['SR-inside', 'SR-orphan']);
+  expect(page.items.map(item => item.overview)).toEqual(['业务正文', '备'.repeat(1200)]);
+  expect(await repo.detail([target], 'owner', 'task:SR-inside')).toMatchObject({ businessDiagnosis: '业务正文', systemDiagnosis: '系统正文', effect: 'recovered' });
+  expect(await repo.list([target], 'owner', query({ start: '1000', end: '3000', effect: 'recovered' })))
+    .toMatchObject({ total: 1, items: [expect.objectContaining({ taskId: 'SR-inside' })] });
+});
+
+it('does not attach results to simulations or mismatched targets and retains unknown exclusions', async () => {
+  for (const id of ['simulation', 'pre', 'owner-mismatch', 'no-recovery', 'handoff']) {
+    await diagnosis(id, { results: [{ task_id: 'SR-' + id, result_version: 1, effect: 'recovered' }] });
+    await task('SR-' + id, id);
+  }
+  await db.exec("UPDATE ce_tasks SET config_json = JSON_SET(config_json, '$.simulation', JSON('{}')) WHERE task_id = ?", ['SR-simulation']);
+  await db.exec("UPDATE ce_tasks SET config_json = JSON_SET(config_json, '$.request.target.env', 'pre') WHERE task_id = ?", ['SR-pre']);
+  await db.exec("UPDATE ce_tasks SET config_json = JSON_SET(config_json, '$.request.target.entity_id', 'other') WHERE task_id = ?", ['SR-owner-mismatch']);
+  for (const [id, reason] of [['no-recovery', 'no_recovery_needed'], ['handoff', 'owner_handoff']]) {
+    await db.exec('UPDATE insight_monitoring_diagnose SET self_healing_results = NULL WHERE event_id = ?', [id]);
+    await db.exec("UPDATE ce_tasks SET config_json = JSON_SET(config_json, '$.completionReason', ?) WHERE task_id = ?", [reason, 'SR-' + id]);
+  }
+  const page = await repo.list([target], 'owner', query());
+  expect(page.items.map(item => item.recordId).sort()).toEqual([
+    'diagnosis:owner-mismatch', 'diagnosis:pre', 'diagnosis:simulation', 'task:SR-handoff', 'task:SR-no-recovery', 'task:SR-simulation',
+  ]);
+  expect(page.items.filter(item => item.taskId).every(item => item.effect === 'unknown')).toBe(true);
+  const unknown = await repo.list([target], 'owner', query({ effect: 'unknown' }));
+  expect(unknown.items.map(item => item.taskId).sort()).toEqual(['SR-handoff', 'SR-simulation']);
+  expect(await repo.list([target], 'owner', query({ effect: 'recovered' }))).toMatchObject({ total: 0, items: [] });
+});
