@@ -55,6 +55,21 @@ class BallotTest(unittest.TestCase):
             with self.subTest(ranked=ranked), self.assertRaisesRegex(ValueError, "vote_evidence_ranking"):
                 resolve_ballot(json.dumps({"most_to_least": ranked}), (1, 2), clues)
 
+    def test_one_json_fence_preserves_evidence_validation(self):
+        clues = public_clues(HISTORY[:1])
+        draft = '{"most_to_least":["E2","E1"]}'
+        fence = "```json\n" + draft + "\n```"
+        for wrapped in (fence, fence.replace("json", "", 1).replace("\n", "\r\n")):
+            self.assertEqual(resolve_ballot(wrapped, (1, 2), clues), resolve_ballot(draft, (1, 2), clues))
+        for extra in ("说明\n" + fence, fence + "\n下一段", fence + "\n" + fence,
+                      fence.replace("```json", "```python"), fence[:-3]):
+            with self.assertRaisesRegex(ValueError, "vote_evidence_json"):
+                resolve_ballot(extra, (1, 2), clues)
+        with self.assertRaisesRegex(ValueError, "vote_evidence_ranking"):
+            resolve_ballot(fence.replace("E1", "E9"), (1, 2), clues)
+        with self.assertRaisesRegex(ValueError, "vote_target"):
+            resolve_ballot(fence, (3,), clues)
+
     def test_sparse_matcher_receives_only_the_card_and_anonymous_descriptions(self):
         task = parse_task(VOTE.replace('{"round": 1}', json.dumps({"history": HISTORY[:1]}, ensure_ascii=False)))
         prompt, clues = vote_request(task)

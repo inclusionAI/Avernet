@@ -71,6 +71,12 @@ def ballot_instructions(clues: dict[str, Clue], choices: tuple[int, ...]) -> str
 
 def resolve_ballot(draft: str, choices: tuple[int, ...], clues: dict[str, Clue]) -> tuple[int, str, list[str]]:
     """Check source ownership and turn relationships before publishing the seat."""
+    # Some chat models wrap their private JSON in one Markdown code block.
+    if not isinstance(draft, str):
+        raise ValueError("vote_evidence_json")
+    lines = draft.strip().splitlines()
+    if len(lines) >= 3 and lines[0].lower() in {"```", "```json"} and lines[-1] == "```":
+        draft = "\n".join(lines[1:-1])
     try:
         ballot = json.loads(draft)
     except ValueError:

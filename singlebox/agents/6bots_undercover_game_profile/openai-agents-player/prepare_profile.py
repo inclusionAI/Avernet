@@ -1,4 +1,4 @@
-"""Prepare two Singlebox profiles that keep the original Bot gateway ports."""
+"""Prepare Singlebox profiles that keep the original Bot identities and gateway ports."""
 
 import argparse
 import json
@@ -19,7 +19,7 @@ def write_profile(output: Path, original: Path, manifest: dict) -> None:
     pending.replace(target)
 
 
-def prepare(output: Path, separate_referee: bool = False) -> None:
+def prepare(output: Path, separate_referee: bool = False, *, xiaoman_only: bool = False) -> None:
     original = Path(__file__).resolve().parent.parent
     manifest = json.loads((original / "bots.json").read_text(encoding="utf-8"))
     bots = manifest["bots"]
@@ -27,6 +27,14 @@ def prepare(output: Path, separate_referee: bool = False) -> None:
     if len(matches) != 1:
         raise ValueError("Expected exactly one player-xiaoman in the source profile")
     slot = matches[0]
+    if xiaoman_only:
+        if separate_referee:
+            raise ValueError("Choose either a single-seat handoff or separate referee routing")
+        write_profile(output / "xiaoman-only", original, {
+            **manifest, "port_start": manifest["port_start"] + slot * manifest["port_step"],
+            "bots": [bots[slot]],
+        })
+        return
     # Singlebox calculates each port from its index. Preserve the gap at Xiaoman's port.
     first_player = 0
     if separate_referee:
@@ -47,7 +55,10 @@ def prepare(output: Path, separate_referee: bool = False) -> None:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--separate-referee", action="store_true",
-                        help="Give the original referee a separate provider URL while preserving every Bot port")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--xiaoman-only", action="store_true",
+                      help="Prepare only the original Xiaoman seat to stop or restore it on a running table")
+    mode.add_argument("--separate-referee", action="store_true",
+                      help="Give the original referee a separate provider URL while preserving every Bot port")
     args = parser.parse_args()
-    prepare(args.output.resolve(), args.separate_referee)
+    prepare(args.output.resolve(), args.separate_referee, xiaoman_only=args.xiaoman_only)

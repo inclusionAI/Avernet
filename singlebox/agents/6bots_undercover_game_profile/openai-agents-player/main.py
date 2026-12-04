@@ -35,6 +35,8 @@ class Settings:
     check_only: bool = False
     model_api: str = "responses"
     speech_reasoning: str = "auto"
+    vote_reasoning: str = "auto"
+    model_only: bool = False
 
 
 def settings() -> Settings:
@@ -44,11 +46,19 @@ def settings() -> Settings:
     parser.add_argument("--model", default=os.environ.get("OPENAI_MODEL", "gpt-6-luna"))
     apis = ("responses", "chat-completions")
     parser.add_argument("--model-api", choices=apis, default=os.environ.get("OPENAI_MODEL_API", "responses"))
-    parser.add_argument("--check", action="store_true", help="Check BCN V3, a short speech and a PK ballot, then exit")
+    checks = parser.add_mutually_exclusive_group()
+    checks.add_argument("--check", action="store_true", help="Check BCN V3, a short speech and a PK ballot, then exit")
+    checks.add_argument("--check-model", action="store_true", help="Check speech and PK voting before replacing the live Bot")
     modes = ("auto", "provider", "none")
     parser.add_argument("--speech-reasoning", choices=modes, default=os.environ.get("OPENAI_SPEECH_REASONING", "auto"),
                         help="Reasoning for short Chat Completions speeches and eulogies (auto tunes Spark-X2.5-4B)")
+    parser.add_argument("--vote-reasoning", choices=("auto", "none"), default=os.environ.get("OPENAI_VOTE_REASONING", "auto"),
+                        help="Use none on compatible Chat Completions models to keep the ballot budget for visible JSON")
     args = parser.parse_args()
+    if args.vote_reasoning not in ("auto", "none"):
+        parser.error("OPENAI_VOTE_REASONING must be auto or none")
+    if args.vote_reasoning == "none" and args.model_api != "chat-completions":
+        parser.error("--vote-reasoning none requires chat-completions")
     if args.speech_reasoning not in modes:
         parser.error("OPENAI_SPEECH_REASONING must be auto, provider or none")
     if args.speech_reasoning == "none" and args.model_api != "chat-completions":
@@ -71,16 +81,17 @@ def settings() -> Settings:
     if not model_key:
         parser.error("OPENAI_API_KEY is required")
     return Settings(url, bot_id, token, args.model, os.environ.get("OPENAI_BASE_URL"), model_key, args.check,
-                    args.model_api, args.speech_reasoning)
+                    args.model_api, args.speech_reasoning, args.vote_reasoning, args.check_model)
 
 
 async def check(config: Settings, player: AgentsPlayer) -> None:
-    try:
-        async with connect(config.bcn_url, open_timeout=15, close_timeout=2) as socket:
-            bot = BotConnection(socket, config.bot_id, player, OrderedDict())
-            await bot.handshake(config.bcn_token)
-    except (OSError, ConnectionClosed, InvalidHandshake, asyncio.TimeoutError, ValueError) as error:
-        raise CheckFailed(f"BCN WebSocket check failed ({type(error).__name__})") from None
+    if not config.model_only:
+        try:
+            async with connect(config.bcn_url, open_timeout=15, close_timeout=2) as socket:
+                bot = BotConnection(socket, config.bot_id, player, OrderedDict())
+                await bot.handshake(config.bcn_token)
+        except (OSError, ConnectionClosed, InvalidHandshake, asyncio.TimeoutError, ValueError) as error:
+            raise CheckFailed(f"BCN WebSocket check failed ({type(error).__name__})") from None
 
     speech = parse_task(
         '[State Machine Task]\nnode_id: speak_1\n\n[Input]\n{"round":1}\n\n[Instruction]\n'
@@ -115,15 +126,19 @@ async def check(config: Settings, player: AgentsPlayer) -> None:
         raise CheckFailed(f"{api_name} {action} check failed (InvalidOutput{reason})") from None
     except Exception as error:
         raise CheckFailed(f"{api_name} {action} check failed ({type(error).__name__})") from None
-    audit("check_passed", protocol_version=3, model=config.model, model_api=config.model_api,
-          speech_chars=len(line), pk_vote=ballot)
+    fields = dict(model=config.model, model_api=config.model_api, speech_chars=len(line), pk_vote=ballot)
+    if config.model_only:
+        audit("model_check_passed", **fields)
+    else:
+        audit("check_passed", protocol_version=3, **fields)
 
 
 async def run(config: Settings) -> None:
     set_tracing_disabled(True)
     async with AsyncOpenAI(api_key=config.model_key, base_url=config.model_url, max_retries=1) as client:
-        player = AgentsPlayer(client, config.model, config.model_api, speech_reasoning=config.speech_reasoning)
-        if config.check_only:
+        player = AgentsPlayer(client, config.model, config.model_api, speech_reasoning=config.speech_reasoning,
+                              vote_reasoning=config.vote_reasoning)
+        if config.check_only or config.model_only:
             await check(config, player)
             return
         terminal_runs: OrderedDict[str, str] = OrderedDict()

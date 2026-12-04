@@ -160,6 +160,24 @@ class AgentsSDKTest(unittest.IsolatedAsyncioTestCase):
                 self.assertNotIn("这一句会直接给同桌看", requests[1]["messages"][-1]["content"])
                 self.assertEqual(requests[0].get("max_tokens", requests[0].get("max_completion_tokens")), 512)
 
+    async def test_opt_in_direct_vote_uses_validated_private_json_on_first_call(self):
+        set_tracing_disabled(True)
+        inputs = [{"seat": 1, "text": "一直插着电。"}, {"seat": 2, "text": "手摇才会亮。"}]
+        requests = []
+        def respond(request):
+            requests.append(json.loads(request.content))
+            content = '```json\n{"most_to_least":["E2","E1"]}\n```'
+            return httpx2.Response(200, json={
+                "id": "local", "object": "chat.completion", "created": 1, "model": "local",
+                "choices": [{"index": 0, "finish_reason": "stop", "message": {"role": "assistant", "content": content}}],
+            })
+        http = httpx2.AsyncClient(transport=httpx2.MockTransport(respond))
+        async with AsyncOpenAI(api_key="fixture", base_url="http://127.0.0.1/v1", http_client=http) as client:
+            player = AgentsPlayer(client, "local", "chat-completions", vote_reasoning="none")
+            task = parse_task(VOTE.replace('{"round": 1}', json.dumps({"history": [{"round": 1, "speeches": inputs}]})))
+            self.assertEqual(await player(task, SESSION, lambda *_args, **_kw: None), "我投1号")
+        self.assertEqual([r.get("reasoning_effort") for r in requests], ["none"])
+
     async def test_slow_first_spark_pk_request_leaves_time_for_another_real_ballot(self):
         set_tracing_disabled(True)
         history = {"history": [{"round": 1, "speeches": [{"seat": 2, "text": "晚上出门常带。"}]}]}
@@ -402,6 +420,19 @@ class AgentsSDKTest(unittest.IsolatedAsyncioTestCase):
                 for unusable in [dict(current, round=2), dict(current, speeches=readings[:1])]:
                     with self.assertRaises(APIConnectionError):
                         await player(task_for([unusable]), SESSION, record)
+
+    async def test_model_check_can_run_while_the_stock_bot_owns_its_connection(self):
+        config = Settings("ws://127.0.0.1:1", "probe-bot", "fixture", "local", None, "fixture", model_only=True)
+        answers = ["灯灭时总会想起它。", "我投2号"]
+        async def decide(task, *_):
+            return answers.pop(0)
+        with patch("main.connect") as connect, patch("main.audit") as log:
+            await check(config, decide)
+        connect.assert_not_called()
+        self.assertEqual(answers, [])
+        event = log.call_args
+        self.assertEqual(event.args, ("model_check_passed",))
+        self.assertNotIn("protocol_version", event.kwargs)
 
     async def test_setup_check_restores_identity_and_requires_a_legal_model_reply(self):
         frames = []

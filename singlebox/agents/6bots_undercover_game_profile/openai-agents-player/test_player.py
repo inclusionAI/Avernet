@@ -76,6 +76,22 @@ class RulesTest(unittest.TestCase):
 
 
 class ProfileTest(unittest.TestCase):
+    def test_single_seat_profile_can_stop_and_restore_only_xiaoman(self):
+        original = Path(__file__).resolve().parent.parent
+        manifest = json.loads((original / "bots.json").read_text())
+        slot, player = next((i, bot) for i, bot in enumerate(manifest["bots"])
+                            if bot["source"] == "player-xiaoman")
+        with TemporaryDirectory() as directory:
+            output = Path(directory)
+            prepare(output, xiaoman_only=True)
+            prepare(output, xiaoman_only=True)
+            self.assertEqual(list(output.iterdir()), [output / "xiaoman-only"])
+            profile = output / "xiaoman-only"
+            expected = {**manifest, "bots": [player],
+                        "port_start": manifest["port_start"] + slot * manifest["port_step"]}
+            self.assertEqual(json.loads((profile / "bots.json").read_text()), expected)
+            self.assertEqual((profile / player["source"]).resolve(), original / player["source"])
+
     def test_replacement_keeps_the_other_gateway_ports(self):
         original = Path(__file__).resolve().parent.parent
         source = json.loads((original / "bots.json").read_text())
