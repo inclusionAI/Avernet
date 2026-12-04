@@ -1,5 +1,6 @@
 """Replay Xiaoman's published ballots with the stock referee. Uses only the standard library."""
 
+import argparse
 from collections import Counter
 import json
 from pathlib import Path
@@ -23,6 +24,8 @@ def verify(games, turns, parse_vote):
             row = by_turn.pop(key, None)
             if row is None or row["ballot"] != recorded["ballot"]:
                 raise ValueError(f"{key}: ballot missing or different from the live record")
+            if "target" in recorded and row["target"] != recorded["target"]:
+                raise ValueError(f"{key}: target differs from the live tally")
             voter, alive = row["voter"], row["alive"]
             candidates = row.get("pk_candidates")
             if voter not in alive or len(alive) != len(set(alive)):
@@ -63,9 +66,22 @@ def verify(games, turns, parse_vote):
 
 
 if __name__ == "__main__":
-    release = json.loads((HERE / "referee-continuation.json").read_text(encoding="utf-8"))["release"]
-    turns = [json.loads(line) for line in (HERE / "free-table-turns.jsonl").read_text(encoding="utf-8").splitlines()]
-    counts = verify(release["sessions"], turns, runpy.run_path(str(REFEREE))["parse_vote"])
-    print(f"{len(release['sessions'])} games, {len(turns)} ballots: {counts['valid_votes']} votes, "
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--model-referee", action="store_true", help="replay the local Qwen3 mixed tables")
+    args = parser.parse_args()
+    if args.model_referee:
+        installations = json.loads((HERE / "model-referee.json").read_text(encoding="utf-8"))["final_installations"]
+        games = [
+            {"session": game["session_suffix"], "ballots": game["ballots"], "python_player": game["sdk_player"]}
+            for installation in installations for game in installation["games"]
+        ]
+        turns_file = "model-referee-turns.jsonl"
+    else:
+        release = json.loads((HERE / "referee-continuation.json").read_text(encoding="utf-8"))["release"]
+        games, turns_file = release["sessions"], "free-table-turns.jsonl"
+    turns = [json.loads(line) for line in (HERE / turns_file).read_text(encoding="utf-8").splitlines()]
+    counts = verify(games, turns, runpy.run_path(str(REFEREE))["parse_vote"])
+    violation_label = "violation" if counts["speech_violations"] == 1 else "violations"
+    print(f"{len(games)} games, {len(turns)} ballots: {counts['valid_votes']} votes, "
           f"{counts['abstentions']} explicit abstentions, {counts['speeches']} public speeches, "
-          f"{counts['speech_violations']} recorded speech violations.")
+          f"{counts['speech_violations']} recorded speech {violation_label}.")

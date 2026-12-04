@@ -251,7 +251,33 @@
             "speeches-set": 4,
             "status": 12,
             "votes-set": 4
-          }
+          },
+          "ballots": [
+            {
+              "round": 1,
+              "stage": "regular",
+              "ballot": "我投2号",
+              "target": 2
+            },
+            {
+              "round": 2,
+              "stage": "regular",
+              "ballot": "我投2号",
+              "target": 2
+            },
+            {
+              "round": 2,
+              "stage": "pk",
+              "ballot": "我投2号",
+              "target": 2
+            },
+            {
+              "round": 3,
+              "stage": "regular",
+              "ballot": "我投3号",
+              "target": 3
+            }
+          ]
         },
         {
           "session_suffix": "0fa4cf45",
@@ -327,7 +353,33 @@
             "speeches-set": 4,
             "status": 12,
             "votes-set": 4
-          }
+          },
+          "ballots": [
+            {
+              "round": 1,
+              "stage": "regular",
+              "ballot": "我投2号",
+              "target": 2
+            },
+            {
+              "round": 2,
+              "stage": "regular",
+              "ballot": "我投2号",
+              "target": 2
+            },
+            {
+              "round": 2,
+              "stage": "pk",
+              "ballot": "我投2号",
+              "target": 2
+            },
+            {
+              "round": 3,
+              "stage": "regular",
+              "ballot": "我投2号",
+              "target": 2
+            }
+          ]
         },
         {
           "session_suffix": "59da4e22",
@@ -395,7 +447,33 @@
             "speeches-set": 4,
             "status": 12,
             "votes-set": 4
-          }
+          },
+          "ballots": [
+            {
+              "round": 1,
+              "stage": "regular",
+              "ballot": "我投5号",
+              "target": 5
+            },
+            {
+              "round": 2,
+              "stage": "regular",
+              "ballot": "我投2号",
+              "target": 2
+            },
+            {
+              "round": 3,
+              "stage": "regular",
+              "ballot": "我投2号",
+              "target": 2
+            },
+            {
+              "round": 4,
+              "stage": "regular",
+              "ballot": "我投3号",
+              "target": 3
+            }
+          ]
         }
       ]
     },
@@ -469,7 +547,15 @@
             "speeches-set": 2,
             "status": 7,
             "votes-set": 2
-          }
+          },
+          "ballots": [
+            {
+              "round": 1,
+              "stage": "regular",
+              "ballot": "我投6号",
+              "target": 6
+            }
+          ]
         },
         {
           "session_suffix": "d1be742a",
@@ -545,7 +631,39 @@
             "speeches-set": 5,
             "status": 15,
             "votes-set": 5
-          }
+          },
+          "ballots": [
+            {
+              "round": 1,
+              "stage": "regular",
+              "ballot": "我投6号",
+              "target": 6
+            },
+            {
+              "round": 2,
+              "stage": "regular",
+              "ballot": "我投1号",
+              "target": 1
+            },
+            {
+              "round": 3,
+              "stage": "regular",
+              "ballot": "我投1号",
+              "target": 1
+            },
+            {
+              "round": 4,
+              "stage": "regular",
+              "ballot": "我投2号",
+              "target": 2
+            },
+            {
+              "round": 4,
+              "stage": "pk",
+              "ballot": "我投2号",
+              "target": 2
+            }
+          ]
         },
         {
           "session_suffix": "72ba7874",
@@ -607,7 +725,15 @@
             "speeches-set": 1,
             "status": 4,
             "votes-set": 1
-          }
+          },
+          "ballots": [
+            {
+              "round": 1,
+              "stage": "regular",
+              "ballot": "我投6号",
+              "target": 6
+            }
+          ]
         }
       ]
     }
@@ -638,5 +764,130 @@
         "chosen_tool": "bcs_assign_task"
       }
     }
-  ]
+  ],
+  "native_qwen_followup": {
+    "model": "Qwen3 8B, local Ollama native chat",
+    "configuration": {
+      "original_manager_workspace_and_referee_cli": true,
+      "main_chat_native_tool_count": 28,
+      "model_history_template": "Keeps text and tool calls from the same assistant turn. Includes static examples with different sender and recipient IDs.",
+      "on_verified_human_start": "Only on the matching successful begin receipt, relabel the stock lobby guidance and add the fact that the verified human already started. Native model responses go back to OpenClaw unchanged.",
+      "player_routes": "Four text-only stock workers and one SDK worker on regular chat completions.",
+      "human_driver": "Wait for an explicit invitation, send one start, then answer only assigned HumanInput nodes.",
+      "fixed_stage_continuation": false,
+      "decision_gateway": false
+    },
+    "observed_begin_replay": {
+      "source_room": "4b0f392c",
+      "unchanged_stock_receipt": "Welcome repeated without init.",
+      "same_receipt_with_activation_context": "Native exec init matched the original session, manager and full roster."
+    },
+    "earlier_pilots": [
+      {
+        "session_suffix": "6cc6c609",
+        "outcome": "The model passed the system sender to begin as the referee. The original CLI returned REFEREE_MISMATCH."
+      },
+      {
+        "session_suffix": "4b0f392c",
+        "outcome": "After one human start, native status and begin succeeded. The model repeated the welcome. No init."
+      },
+      {
+        "session_suffix": "73d00f36",
+        "outcome": "Local diagnostic relay connection refused before a model decision."
+      },
+      {
+        "session_suffix": "388c098f",
+        "outcome": "A stricter opening observer required game-related keywords. It did not send a human start; native status and begin were called."
+      }
+    ],
+    "sessions": [
+      {
+        "session_suffix": "c145bdbc",
+        "qualifying_welcome": true,
+        "human_starts": 1,
+        "correct_human_card_visible": true,
+        "card_before_first_dispatch_receipt": null,
+        "official_phase": "AWAIT_START",
+        "bcs_status": "running",
+        "double_terminal": false,
+        "round_observed": 0,
+        "workflows_dispatched": 0,
+        "workflow_nodes_completed": 0,
+        "sdk_delivered_nodes": 0,
+        "human_input_nodes": 0,
+        "recovery_messages": 0,
+        "seconds_after_start": 243.4,
+        "native_tool_attempts": {
+          "begin": 1,
+          "init": 1,
+          "status": 1
+        }
+      },
+      {
+        "session_suffix": "a5e0b3a2",
+        "qualifying_welcome": true,
+        "human_starts": 1,
+        "correct_human_card_visible": true,
+        "card_before_first_dispatch_receipt": true,
+        "official_phase": "SPEAK_RUNNING",
+        "bcs_status": "running",
+        "double_terminal": false,
+        "round_observed": 1,
+        "workflows_dispatched": 1,
+        "workflow_nodes_completed": 7,
+        "sdk_delivered_nodes": 1,
+        "human_input_nodes": 1,
+        "recovery_messages": 0,
+        "seconds_after_start": 460.5,
+        "native_tool_attempts": {
+          "begin": 1,
+          "init": 1,
+          "open-round": 1,
+          "open-vote": 1,
+          "status": 1
+        }
+      },
+      {
+        "session_suffix": "b4224e77",
+        "qualifying_welcome": true,
+        "human_starts": 1,
+        "correct_human_card_visible": true,
+        "card_before_first_dispatch_receipt": null,
+        "official_phase": "AWAIT_START",
+        "bcs_status": "running",
+        "double_terminal": false,
+        "round_observed": 0,
+        "workflows_dispatched": 0,
+        "workflow_nodes_completed": 0,
+        "sdk_delivered_nodes": 0,
+        "human_input_nodes": 0,
+        "recovery_messages": 0,
+        "seconds_after_start": 241.2,
+        "native_tool_attempts": {
+          "begin": 1,
+          "init": 1,
+          "status": 1
+        }
+      }
+    ],
+    "first_workflow_observation": {
+      "session_suffix": "a5e0b3a2",
+      "result": "All six speech nodes and collect completed. No speeches-set tool call was made. The stock CLI refused open-vote in SPEAK_RUNNING."
+    },
+    "post_deal_replays": {
+      "source_room": "c145bdbc",
+      "input": "Recorded init receipt and delivered human card, followed by a generic self-check. No suggested tool or arguments in the self-check.",
+      "answers": [
+        {
+          "self_check": 1,
+          "wait": true
+        },
+        {
+          "self_check": 2,
+          "native_tool": "exec open-round",
+          "correct_session": true
+        }
+      ]
+    }
+  }
 }

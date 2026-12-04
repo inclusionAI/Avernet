@@ -1,5 +1,6 @@
 import http.client
 import json
+import shlex
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -49,6 +50,29 @@ class ModelRefereeTest(unittest.TestCase):
                 else:
                     self.assertNotIn("tool_calls", msg)
                     self.assertEqual(msg["content"], "NO_REPLY")
+
+    def test_same_begin_receipt_distinguishes_the_lobby_from_a_human_start(self):
+        roster = ["init", "--session", SID, "--referee-uuid", MANAGER, "--human", HUMAN, "--bot", "测试玩家"]
+        result = {"referee_uuid": MANAGER, "human_present": True, "human_actor_id": HUMAN,
+                  "init_command": shlex.join(["uc", *roster]),
+                  "next_action": "说开场白，请人类回一句「开始」。**这一步不 init**——他可能还想先问问规则。"}
+        for start, source, choice in ((False, "created", "publish"), (True, "start", "init")):
+            with self.subTest(source=source):
+                data = turn() if start else turn("bcs-system-message", "已创建会话")
+                receipt(data, ["begin", "--session", SID, "--referee-uuid", MANAGER], result)
+                status, wire, calls = self.exercise(data, choice)
+                self.assertEqual(status, 200)
+                self.assertEqual(len(calls), 1)
+                seen = json.loads(calls[0]["messages"][-1]["content"])
+                self.assertEqual(seen, {"source": source, "last": "begin", "human_present": True})
+                self.assertNotIn("next_action", json.dumps(calls))
+                msg = json.loads(wire)["choices"][0]["message"]
+                if start:
+                    cmd = json.loads(msg["tool_calls"][0]["function"]["arguments"])["command"]
+                    self.assertEqual(shlex.split(cmd), ["python3", SCRIPT, *roster])
+                else:
+                    self.assertIn("开始", msg["content"])
+                    self.assertNotIn("tool_calls", msg)
 
     def test_deal_uses_real_selection_and_does_not_send_private_values(self):
         args = ["init", "--session", SID, "--human", HUMAN]
