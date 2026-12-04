@@ -125,13 +125,12 @@ describe('TaskArtifactPreviewDrawer 覆盖补齐', () => {
     second.unmount();
   });
 
-  it('预览错误不展示 errorMessage', () => {
+  it('预览错误在窗口内展示可读提示，而不是静默关闭内容区', () => {
     mockedPreview.mockReturnValue(preview({ kind: 'other', status: 'error', errorMessage: '产物文件不存在或已被删除。' }));
 
     render(<TaskArtifactPreviewDrawer artifact={fileArtifact()} context={context} onClose={jest.fn()} />);
 
-    expect(screen.queryByRole('alert')).toBeNull();
-    expect(screen.queryByText('产物文件不存在或已被删除。')).toBeNull();
+    expect(screen.getByRole('alert')).toHaveTextContent('产物文件不存在或已被删除。');
   });
 
   it('预览就绪但无内容:展示兜底提示', () => {

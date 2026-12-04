@@ -312,6 +312,29 @@ describe('useTaskArtifactPreview 覆盖补全', () => {
     });
     expect(result.current.status).toBe('unsupported');
   });
+
+  it('轮询以新对象重建同内容产物时不重复读取、不重置已就绪预览', async () => {
+    const first = artifact({
+      name: 'report.pdf',
+      fileRef: { storageType: 'object_file', storageId: 'task-artifacts/1/report.pdf', fileId: null },
+    });
+    const { result, rerender } = renderHook(
+      ({ art }: { art: TaskArtifactView }) => useTaskArtifactPreview(art, context),
+      { initialProps: { art: first } },
+    );
+
+    await waitFor(() => expect(result.current.status).toBe('ready'));
+    expect(mockedDownloadContent).toHaveBeenCalledTimes(1);
+
+    // 新对象引用、相同内容语义：effect 不应重跑。
+    rerender({ art: { ...first, fileRef: { ...first.fileRef! } } });
+    expect(result.current.status).toBe('ready');
+    expect(mockedDownloadContent).toHaveBeenCalledTimes(1);
+
+    // 内容版本变化（updatedAt）才重新读取，供用户主动刷新时使用。
+    rerender({ art: { ...first, updatedAt: '2026-12-04T00:05:00.000Z' } });
+    await waitFor(() => expect(mockedDownloadContent).toHaveBeenCalledTimes(2));
+  });
 });
 
 // ── 下载 ───────────────────────────────────────────────────────────────────
