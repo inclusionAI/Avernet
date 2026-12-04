@@ -36,7 +36,8 @@ def grade(transcript, workspace_path):
         return json.loads(text)
     try:
         data = parse(text)
-        if isinstance(data, dict) and 'summary' in data:
+        fields = {'supplier', 'total_price', 'delivery_days', 'reason'}
+        if isinstance(data, dict) and fields.isdisjoint(data) and 'summary' in data:
             data = data['summary']
             if isinstance(data, str):
                 data = parse(data)

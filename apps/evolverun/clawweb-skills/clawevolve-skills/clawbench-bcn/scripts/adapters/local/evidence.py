@@ -74,16 +74,23 @@ def collect_member(profile_root, session, output):
             "usage_complete": usage_complete and not missing}
 
 
-def archived_tool_calls(files, member, session_id):
+def archived_tool_calls(files, member, session_id, *, include_receipts=False):
     """Use real tool calls from exact-session logs; never infer calls from results."""
     events, seen = [], set()
     for file in files:
+        inbound = {}
         for line in Path(file).read_text(encoding='utf-8').splitlines():
             if not line.strip():
                 continue
             event = json.loads(line)
             message = event.get('message', {})
             content = message.get('content', [])
+            if include_receipts and event.get('id'):
+                inbound[event['id']] = (event['id'] if message.get('role') == 'user'
+                                         else inbound.get(event.get('parentId')))
+            if include_receipts and message.get('role') == 'user' and isinstance(content, str) and content.startswith('[BCS Group Context]'):
+                events.append({**event, 'sender': member, 'session_id': session_id, 'origin': 'member_inbox'})
+                continue
             if message.get('role') != 'assistant' or not isinstance(content, list):
                 continue
             calls = [block for block in content if isinstance(block, dict)
@@ -96,6 +103,8 @@ def archived_tool_calls(files, member, session_id):
             if key:
                 seen.add(key)
             # Text is already present in group messages. Only add original calls.
+            if include_receipts:
+                event['inbound_id'] = inbound.get(key)
             events.append({**event, 'type': 'message', 'sender': member, 'session_id': session_id,
                            'message': {**message, 'content': calls}})
     return events

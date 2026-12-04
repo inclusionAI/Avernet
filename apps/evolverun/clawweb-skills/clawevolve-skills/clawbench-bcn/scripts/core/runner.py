@@ -28,21 +28,25 @@ def run(case: dict, runtime: Runtime, output: Output, judge_timeout=120, poll_in
         info.update(runtime.metadata, phase='submitting')
         output.write_json('run.json', info)
         started = time.monotonic()
+        timeout = case['meta']['timeout_seconds']
+        deadline_ms = int((time.time() + timeout) * 1000)
         info.update(runtime.submit(case['sections']['Prompt'].strip(), case['entry_member']))
         info['phase'] = 'executing'
         output.write_json('run.json', info)
         progress(f"策略: {info['strategy']}; Group: {info.get('group_id')}; Session: {info.get('session_id')}")
-        deadline = started + case['meta']['timeout_seconds']
+        deadline = started + timeout
         last_notice = None
         result['execution_status'] = 'timeout'
-        while time.monotonic() < deadline:
+        final_check = timeout <= 0
+        while not final_check:
             remaining = deadline - time.monotonic()
+            final_check = remaining <= 0
             try:
-                state = runtime.poll(max(.1, min(30, remaining)))
+                state = runtime.poll(2 if final_check else max(.1, min(30, remaining)))
             except TimeoutError:
-                if time.monotonic() >= deadline:
-                    break
-                raise RuntimeError('Status query timed out before task deadline') from None
+                if not final_check and time.monotonic() >= deadline:
+                    continue
+                raise RuntimeError('Cannot confirm task status') from None
             evidence['session'] = state.get('session', {})
             output.write_json('evidence/session.json', evidence['session'])
             status = state['status']
@@ -50,6 +54,12 @@ def run(case: dict, runtime: Runtime, output: Output, judge_timeout=120, poll_in
             if last_notice is None or now - last_notice >= 30 or status != 'running':
                 progress(f"执行状态: {status}; 已执行 {int(now - started)}s / {case['meta']['timeout_seconds']}s")
                 last_notice = now
+            if status == 'completed' and now >= deadline:
+                completed_at = evidence['session'].get('completed_at')
+                if type(completed_at) is not int or completed_at <= 0:
+                    raise ValueError('Missing completion time at deadline')
+                if completed_at > deadline_ms:
+                    break
             if status != 'running':
                 if status not in ('completed', 'failed', 'cancelled', 'timeout'):
                     raise ValueError('Unsupported normalized execution status')
@@ -59,6 +69,8 @@ def run(case: dict, runtime: Runtime, output: Output, judge_timeout=120, poll_in
                 result['execution_status'] = status
                 if status == 'completed':
                     output.write_text('artifacts/final.md', final)
+                break
+            if final_check:
                 break
             time.sleep(min(poll_interval, max(0, deadline - time.monotonic())))
     except KeyboardInterrupt:

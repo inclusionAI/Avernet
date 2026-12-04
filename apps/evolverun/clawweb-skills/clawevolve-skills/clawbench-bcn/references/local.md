@@ -53,6 +53,6 @@ Solo 直接启动一次隔离 OpenClaw 本地运行，使用 Profile 中的业�
 
 task_04_peer_connectivity 检查两成员路由往返；task_00_connectivity 继续用于原主从链路检查。task_03_quote_selection 的三模式都能读取相同报价，业务评分检查最终 JSON，而非讨论过程中的数字。
 
-按次保存 run.json 的策略、Profile 摘要、实际会话和成员证据。Solo 的原始输出在 solo-agent-private.log，精确会话归档位于 evidence/<成员>。该私有日志可能含模型上下文，按本地私有运行材料管理。所有模式最终通过独立评测 Agent 阅读 evaluation-request.json，生成报告后执行 finalize；退出码 3 仍表示等待报告。
+按次保存 run.json 的策略、Profile 摘要、实际会话和成员证据。Solo 的标准输出在 `solo-agent-private.log`，标准错误在 `solo-stderr-private.log`，精确会话归档位于 evidence/<成员>。该私有日志可能含模型上下文，按本地私有运行材料管理。所有模式最终通过独立评测 Agent 阅读 evaluation-request.json，生成报告后执行 finalize；退出码 3 仍表示等待报告。
 
 Node 请求如遇到本机证书链错误，应配置本机信任的 CA。例如支持系统证书的 Node 可在该次命令前设置 NODE_OPTIONS=--use-system-ca，保留证书验证。模型配置继续从本机读取，不将凭据写入案例。
