@@ -1,0 +1,26 @@
+apps/frontend-nextgen/test/pages/Workspace/hooks/useSessionManagement.test.tsx
+  s_24eea98dc0a606::t_34b401c3d3f747 37,39-40,45
+apps/frontend-nextgen/src/services/workspace/sessionService.ts
+  s_24eea98dc0a606::t_34b401c3d3f747 18,30-35,245-250
+  s_24eea98dc0a606::t_41357d24289016 17
+apps/frontend-nextgen/README.md
+  s_24eea98dc0a606::t_8f7572c51cdd2c 89-94
+apps/frontend-nextgen/test/services/workspace/sessionService.test.ts
+  s_24eea98dc0a606::t_5f861cb8693aff 4,374-418
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "71b8c58f76c4ba62155795222d8c78c33824c692",
+  "prompts": {},
+  "sessions": {
+    "s_24eea98dc0a606": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a239c1-fee8-7631-afa7-e1e74b4aee0c",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "章梧 <zhangwu.zh@antgroup.com>"
+    }
+  }
+}
