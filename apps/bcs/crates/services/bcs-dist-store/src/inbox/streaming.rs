@@ -1,5 +1,5 @@
 //! Process-local accelerators only. Neither a spec hit nor a pending wake proves discovery.
-use super::{StoreInboxProducer, producer::Inner, storage::invalid};
+use super::{StoreInboxProducer, producer::{Inner, WriteGeneration}, storage::invalid};
 use bcs_dist_model::{
     AgentEvent, AgentEventKind, Did, HolderEpoch, InputBody, InputEnvelope, SessionSpec, Sid,
 };
@@ -39,6 +39,7 @@ struct DeltaHints {
 // Do not keep the producer or its store alive for an optional hint.
 struct PendingWake {
     inner: Weak<Inner>,
+    writer: Option<Arc<WriteGeneration>>,
     sid: Sid,
     deadline: Instant,
 }
@@ -54,10 +55,11 @@ impl PendingWake {
         tokio::time::sleep_until(self.deadline).await;
         let Some(inner) = self.inner.upgrade() else { return };
         let sid = self.sid.clone();
+        let writer = self.writer.clone();
         // Close the batch before issuing IO: the reader could drain this wake
         // while its write reply is still in flight.
         drop(self);
-        let _ = StoreInboxProducer { inner, sessions: None }.wake(&sid).await;
+        let _ = StoreInboxProducer { inner, sessions: None, writer }.wake(&sid).await;
     }
 }
 
@@ -145,6 +147,7 @@ impl StoreInboxProducer {
         }
         DeltaWake::Trailing(PendingWake {
             inner: Arc::downgrade(&self.inner),
+            writer: self.writer.clone(),
             sid: sid.clone(),
             deadline: Instant::now() + DELTA_WINDOW,
         })

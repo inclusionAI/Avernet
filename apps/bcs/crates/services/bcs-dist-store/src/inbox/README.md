@@ -58,16 +58,27 @@ Neither path scans other Sessions or requires a shard journal.
 
 ### Explicit Inbox IDs
 
-Gateway and Connector write `1-<Unix microseconds>` to `inbox:<sid>`. The first
-attempt sends one explicit append. The store accepts only IDs strictly above its
-head. On rejection or an uncertain reply, an exact-ID range compares the complete
-stored fields. Matching fields confirm the original append. A foreign row or a
-definitive ID rejection with no matching row permits a tail read. The next ID
-uses the larger of the current Unix microsecond and the tail's minor component
-plus one. Retry immediately after choosing the new ID. The append allows up to
-eight attempts in 500 ms, including reads and writes. An uncertain write with
-no visible row retries the same ID while that budget remains. Budget expiry
-returns `OutcomeUnknown`.
+Gateway and Connector write `<major>-<Unix microseconds>` to `inbox:<sid>`.
+The default major is 1. A Cell runtime acquires a generation for one ownership
+grant using the persistent, per-Cell `cell-gen` document. Concurrent startups
+and retries of the same grant reuse one generation. A later grant increments
+it with CAS and can specify a minimum generation when replication lags. The
+persisted grant includes its normalized minimum generation. Each runtime binds
+the acquired major to its local write grant for the lifetime of the writer.
+Durable Inbox mutations verify the local grant after obtaining their I/O
+permit. Before reporting the runtime stopped, the owner closes the writer and
+waits for already admitted writes to leave the provider boundary. Closure
+also revokes clones and delayed hints.
+
+The first append attempt sends one explicit ID. On rejection or an uncertain
+reply, an exact-ID range compares the complete stored fields. Matching fields
+confirm the original append. A foreign row or a definitive ID rejection with no
+matching row permits a tail read. A higher-major tail fences the old writer. A
+same-major collision advances only the minor to the larger of the current Unix
+microsecond and the tail's minor plus one. Retry immediately after choosing the
+new ID. The append allows up to eight attempts in 500 ms, including reads and
+writes. An uncertain write with no visible row retries the same ID while that
+budget remains. Budget expiry returns `OutcomeUnknown`.
 
 The unconfirmed ID lives only for that append call. If the original append
 landed and admission has yet to select a position, a retry in a new call can
@@ -77,11 +88,13 @@ the original attempt. For example, a physical sequence of A, B, A can be
 delivered as B, A when admission selects the second A. Intermediate events
 retain their dispatch, holder epoch and sequence identity for Worker deduplication.
 
-This phase assumes a fresh, retained Inbox and one active writing site. Ordered
-replay copies each complete ID and all fields in source order. A Worker can resume
-after the synchronized checkpoint with the same SID, backend and log-generation
-identity. Admission records referenced by the replayed rows must also be present
-on the destination.
+Only one site may write a Cell at a time. Storage isolation is required for
+replicas that can continue accepting writes without seeing the new grant or
+the higher stream tail. Ordered replay copies each complete ID and all fields
+in source order. A Worker can resume after the synchronized checkpoint with the
+same SID, backend and log-generation identity. The Inbox major orders entries
+within that log identity. Admission records referenced by replayed rows must
+also be present on the destination.
 
 Connector key reports use the same admission record and activation path. The Store
 gets scope from the existing SessionSpec and checks the stable event identity

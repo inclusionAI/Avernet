@@ -5,7 +5,7 @@ use bcs_store_api::{
     StoreError as PluginError,
     stream::{AppendId, StreamId},
 };
-use std::{collections::BTreeMap, num::NonZeroU32, ops::Bound};
+use std::{collections::BTreeMap, num::NonZeroU32, ops::Bound, sync::atomic::Ordering};
 
 impl StoreInboxProducer {
     pub(super) async fn append(
@@ -16,7 +16,7 @@ impl StoreInboxProducer {
     ) -> Result<StreamId, StoreError> {
         let mut budget = EqBudget::new();
         let mut id = StreamId {
-            major: 1,
+            major: self.writer.as_ref().map_or(1, |writer| writer.major.get()),
             minor: self.inner.clock.unix_micros(),
         };
         let mut uncertain = false;
@@ -25,7 +25,7 @@ impl StoreInboxProducer {
             budget.attempt_now(op)?;
             let result = budget
                 .io(op, async {
-                    let _permit = self.io_permit().await?;
+                    let _permit = self.write_permit().await?;
                     Ok(self
                         .inner
                         .stream
@@ -79,8 +79,11 @@ impl StoreInboxProducer {
                 .map(|row| row.id)
                 .filter(|head| *head >= id)
                 .ok_or_else(|| unknown(op))?;
-            if head.major != 1 {
-                return Err(invalid("inbox_id_format"));
+            if head.major > id.major {
+                if let Some(writer) = &self.writer {
+                    writer.fenced.store(true, Ordering::Release);
+                }
+                return Err(crate::cell_generation::fenced());
             }
             let next = head
                 .minor
