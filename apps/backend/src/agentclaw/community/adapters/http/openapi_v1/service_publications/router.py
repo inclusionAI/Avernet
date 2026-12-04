@@ -115,6 +115,37 @@ async def upgrade_publication(
     return envelope(ServicePublication.model_validate(result), request)
 
 
+@router.get(
+    "/{publication_id}/progress",
+    response_model=Envelope[dict[str, Any]],
+)
+@envelope_errors
+async def get_publish_progress(
+    bot_id: BotIdPath,
+    publication_id: PublicationIdPath,
+    request: Request,
+    actor_id: UserIdDep,
+    owner_id: OwnerIdDep,
+    facade: ServicePublicationFacadeProtocol = Injected(
+        ServicePublicationFacadeProtocol
+    ),
+) -> Envelope[dict[str, Any]]:
+    """Read-only batched publish progress for one service-Bot publication.
+
+    Returns the BaaS publish-workflow progress (overall progress, per-stage and
+    per-batch device breakdown, failed/skipped devices). Does not advance the
+    publication. Only publications with a BaaS publish workflow (the online
+    release, or the verify pre-publish) carry progress; others raise 409.
+    """
+    progress = facade.get_publish_progress(
+        bot_id,
+        publication_id,
+        actor_id=actor_id,
+        owner_id=owner_id,
+    )
+    return envelope(progress, request)
+
+
 @router.get("", response_model=Envelope[ServicePublicationList])
 @envelope_errors
 async def get_lifecycle(

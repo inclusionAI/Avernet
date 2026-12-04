@@ -79,6 +79,7 @@ from agentclaw.community.core.service_bot.services.publish_flow_service import (
     PublishFlowService,
 )
 from agentclaw.community.core.service_bot.types import (
+    PublishStage,
     can_upgrade_publication_from_records,
 )
 from agentclaw.community.plugin_api.service_bot_eval import (
@@ -777,6 +778,44 @@ class ServicePublicationFacade:
         if result.get("ext"):
             acknowledgement["ext"] = result["ext"]
         return acknowledgement
+
+    def get_publish_progress(
+        self,
+        bot_id: str,
+        publication_id: int,
+        *,
+        actor_id: str,
+        owner_id: str,
+    ) -> dict[str, Any]:
+        """Return BaaS batched publish progress for one publication.
+
+        Read-only: queries the BaaS publish-workflow progress and never advances
+        the publication. Resolves the BaaS publish workflow id from the
+        publication's ``ext["publish"][stage]`` slot (written by
+        ``PublishExtMixin.record_release_ext``), preferring the online-stage
+        workflow then falling back to verify. This intentionally differs from
+        ``_determine_sync_stage`` (used by the progress poll task), which only
+        resolves a stage during the narrow ``*_PUB`` wait states — the detail
+        page must serve any non-terminal publication regardless of wait state.
+        """
+        _, publication, _ = self._resolve_publication(
+            bot_id,
+            publication_id,
+            actor_id=actor_id,
+            owner_id=owner_id,
+        )
+        publish_info = (publication.ext or {}).get("publish", {}) or {}
+        baas_publish_id = publish_info.get(PublishStage.ONLINE.value) or publish_info.get(
+            PublishStage.VERIFY.value
+        )
+        if not baas_publish_id:
+            raise ServicePublicationConflictError(
+                "no BaaS publish workflow for this publication"
+            )
+        return self._flow_service.get_baas_publish_progress(
+            baas_publish_id=int(baas_publish_id),
+            include_devices=True,
+        )
 
     async def cancel_staging(
         self, bot_id: str, *, actor_id: str, owner_id: str
