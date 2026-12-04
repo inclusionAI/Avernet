@@ -36,6 +36,12 @@ from secbaas.community.adapters.web.routers.open_api.model import (
 )
 from secbaas.community.adapters.web.session_id import extract_response_session_id
 from secbaas.community.api.api_gateway import APIKeyRecord
+from secbaas.community.api.bcn import (
+    BcnDownlinkService,
+    BcnRunTerminatedError,
+    BotRef,
+    ChatAbortInput,
+)
 from secbaas.community.api.bot_interaction import (
     BotInteractionService,
     InteractionResolution,
@@ -523,12 +529,16 @@ async def get_message_result(
     "/messages/{message_id}/abort",
     response_model=MessageAbortResponse,
     summary="Abort message delivery",
-    description="Best-effort abort a running message delivery by message_id",
+    description=(
+        "Best-effort abort running message runs by message_id, scoped to the "
+        "message's bot and session"
+    ),
     responses={
-        200: {"description": "Abort request accepted"},
+        200: {"description": "Abort request handled"},
         401: {"description": "Authentication failed"},
         403: {"description": "Forbidden"},
         404: {"description": "Message not found"},
+        410: {"description": "Message run already terminated"},
         500: {"description": "Internal server error"},
     },
 )
@@ -537,16 +547,17 @@ async def abort_message(
     message_id: str,
     api_key_record: APIKeyRecord = Depends(validate_api_key),
     bot_runner: BotRunner = Depends(Provide[ApplicationContainer.services.bot_runner]),
+    bcn_downlink_service: BcnDownlinkService = Depends(
+        Provide[ApplicationContainer.services.bcn_downlink_service]
+    ),
 ) -> MessageAbortResponse:
-    """Abort message delivery endpoint
+    """Abort message delivery endpoint.
 
-    Args:
-        message_id: Message ID
-        api_key_record: Record obtained from API Key validation
-        bot_runner: BotRunner instance
-
-    Returns:
-        MessageAbortResponse: Abort response
+    Redispatch the stored message's ``(bot_id, session_id)`` through the BCN
+    chat-abort service. That service owns run cancellation: it marks runs
+    ``ABORTED``, finishes queue work, cancels local tasks, and best-effort
+    notifies the engine. The engine client alone cannot make these state
+    changes, so its ``abort`` method is intentionally not called here.
     """
     try:
         logger.info(
@@ -568,7 +579,7 @@ async def abort_message(
 
         message_info = bot_runner.get_result(message_id)
 
-        validate_policy(api_key_record, message_info.bot_id)
+        bot_id = validate_policy(api_key_record, message_info.bot_id)
 
         # Validate message ownership to prevent horizontal privilege escalation
         if message_info.api_key_prefix != api_key_record.api_key_prefix:
@@ -586,19 +597,44 @@ async def abort_message(
         session_id = extract_response_session_id(
             message_info.metadata, message_info.result_extra
         )
+        metadata = message_info.metadata or {}
+        bcn_group_id = str(metadata.get("bcn_group_id") or "")
 
-        await bot_runner.abort(session_id=session_id, run_id=message_info.run_id)
+        abort_input = ChatAbortInput(
+            id=message_id,
+            session_id=session_id,
+            bcn_group_id=bcn_group_id,
+            to_bot=BotRef(
+                provider_id="baas",
+                provider_bot_ref=bot_id,
+            ),
+        )
+        abort_result = await bcn_downlink_service.handle_chat_abort(abort_input)
 
         logger.info(
-            f"abort_message accepted: message_id={message_id}, session_id={session_id}"
+            f"abort_message handled: message_id={message_id}, "
+            f"session_id={session_id}, aborted={abort_result.aborted}, "
+            f"aborted_run_ids={abort_result.aborted_run_ids}"
         )
 
         return MessageAbortResponse(
             code=0,
             message="success",
-            data=MessageAbortResponseData(ok=True),
+            data=MessageAbortResponseData(
+                aborted=abort_result.aborted,
+                aborted_run_ids=abort_result.aborted_run_ids,
+            ),
         )
 
+    except BcnRunTerminatedError as e:
+        logger.info(
+            f"abort_message already terminated: message_id={message_id}, "
+            f"session_id={e.session_id}"
+        )
+        raise HTTPException(
+            status_code=status.HTTP_410_GONE,
+            detail={"code": "run_terminated", "message": str(e)},
+        )
     except KeyError:
         logger.warning(f"abort_message not found: message_id={message_id}")
         raise HTTPException(
