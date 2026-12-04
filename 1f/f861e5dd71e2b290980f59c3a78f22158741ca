@@ -1,0 +1,39 @@
+apps/bcs-internal/crates/bootstrap/bcs-gateway-internal/tests/dev_process.rs
+  s_15b4c797cc970c::t_539012a4c976a7 260-261
+apps/bcs-internal/crates/bootstrap/bcs-gateway-internal/src/main.rs
+  s_15b4c797cc970c::t_c66860997b38c5 141,176
+apps/bcs-internal/docs/flows/bcn-cell-failover.md
+  s_15b4c797cc970c::t_c66860997b38c5 15
+  s_15b4c797cc970c::t_beb5906cc39328 20
+apps/bcs-internal/crates/bootstrap/bcs-connector-internal/tests/cli.rs
+  s_15b4c797cc970c::t_539012a4c976a7 335-336
+apps/bcs-internal/crates/bootstrap/bcs-dist-archive-internal/README.md
+  s_15b4c797cc970c::t_c66860997b38c5 38-42
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/tests/cli.rs
+  s_15b4c797cc970c::t_539012a4c976a7 390-396,397-404
+  s_15b4c797cc970c::t_ab0e14549adc38 388-389
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/src/main.rs
+  s_15b4c797cc970c::t_c66860997b38c5 31-34,36,49
+apps/bcs-internal/crates/bootstrap/bcs-connector-internal/src/main.rs
+  s_15b4c797cc970c::t_c66860997b38c5 118,133
+apps/bcs-internal/crates/bootstrap/bcs-cell-routing-internal/src/source.rs
+  s_15b4c797cc970c::t_c66860997b38c5 100,105,113,120,122-132,163,199,226-227,231-232,239,275
+apps/bcs-internal/crates/bootstrap/bcs-dist-archive-internal/src/lib.rs
+  s_15b4c797cc970c::t_c66860997b38c5 92-100
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "1ff861e5dd71e2b290980f59c3a78f22158741ca",
+  "prompts": {},
+  "sessions": {
+    "s_15b4c797cc970c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23cf3-1c8a-7493-8190-a030c87dee85",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "元歌 <yuange.zjy@antgroup.com>"
+    }
+  }
+}
