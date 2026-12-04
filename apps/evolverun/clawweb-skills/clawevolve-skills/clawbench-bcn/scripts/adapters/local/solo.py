@@ -48,7 +48,7 @@ class SoloRuntime:
         return {'session_id': self.sid, 'entry_member': self.alias}
 
     def poll(self, timeout):
-        code = self.team.processes.solo_exit_code(self.proc)
+        code = self.team.processes.exit_code(self.proc)
         if code is None:
             return {'status': 'running', 'session': self.session}
         self.stopped = True
@@ -85,12 +85,13 @@ class SoloRuntime:
         failed = meta.get('aborted') or meta.get('error') or meta.get('stopReason') in ('error', 'aborted') or not final.strip()
         status = 'failed' if failed else 'completed'
         self.session = {'session_id': self.sid, 'status': status, 'output': final,
+                        'completed_at': self.log.stat().st_mtime_ns // 1_000_000,
                         'exit_code': code, 'error_message': 'OpenClaw run failed' if failed else None}
         return {'status': status, 'output': final if not failed else '', 'session': self.session}
 
     def quiesce(self, reason):
         if self.proc is not None and not self.stopped:
-            self.team.processes.stop_solo(self.proc)
+            self.team.processes.stop_group(self.proc)
             self.stopped = True
         self.metadata['agent_processes'] = [p.pid for p in self.team.processes.children] if self.team else []
         self.session['status'] = reason
@@ -120,6 +121,6 @@ class SoloRuntime:
 
     def release(self):
         if self.proc is not None and not self.stopped:
-            self.team.processes.stop_solo(self.proc)
+            self.team.processes.stop_group(self.proc)
             self.stopped = True
         return {'bots_stopped': True, 'resources_released': True}

@@ -142,7 +142,7 @@ class LocalTeam:
                     return listening(port) and bool(session.get('bot_uuid') and session.get('token'))
                 except (OSError, ValueError):
                     return False
-            wait_ready(proc, ready, self.config['startup_timeout_seconds'], bot['profile'])
+            wait_ready(proc, ready, self.config['startup_timeout_seconds'], bot['profile'], self.processes)
             # WebSocket connection only issues credentials. Onboard registers the
             # searchable Bot; Singlebox performs this distinct step before grouping.
             client = BcnAdapter(self.config['repository'] / 'apps/bcs/target/debug/bcs-cli',

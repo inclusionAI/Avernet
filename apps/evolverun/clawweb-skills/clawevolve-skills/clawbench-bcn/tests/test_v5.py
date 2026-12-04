@@ -67,7 +67,7 @@ class StrategyTests(unittest.TestCase):
             diagnostic = json.dumps({'payloads': [{'text': 'diagnostic'}]})
             runtime.team = Mock()
             runtime.proc = Mock()
-            runtime.team.processes.solo_exit_code.return_value = 0
+            runtime.team.processes.exit_code.return_value = 0
             for envelope in [response, {'result': response}]:
                 runtime.log.write_text(diagnostic + '\n' + json.dumps(envelope) + '\n[agent] ended\n')
                 self.assertEqual(runtime.poll(1)['output'], 'answer')
@@ -76,9 +76,9 @@ class StrategyTests(unittest.TestCase):
                 runtime.log.write_text('\n'.join(map(json.dumps, documents)))
                 with self.assertRaises(ValueError):
                     runtime.poll(1)
-            runtime.team.processes.solo_exit_code.return_value = 1
+            runtime.team.processes.exit_code.return_value = 1
             self.assertEqual(runtime.poll(1)['status'], 'failed')
-            runtime.team.processes.solo_exit_code.return_value = None
+            runtime.team.processes.exit_code.return_value = None
             self.assertEqual(runtime.poll(1)['status'], 'running')
 
     def test_group_completed_requires_nonempty_delivery(self):
@@ -170,8 +170,9 @@ class StrategyTests(unittest.TestCase):
         import os
         import time
         from adapters.local.processes import Processes
-        for cancel in (False, True):
-            with self.subTest(cancel=cancel), tempfile.TemporaryDirectory() as directory:
+        for mode in ("solo", "cancel", "group"):
+            cancel = mode == "cancel"
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as directory:
                 root = Path(directory)
                 processes = Processes()
                 script = ('import subprocess,time,pathlib; child=subprocess.Popen(["sleep","30"]); '
@@ -181,20 +182,23 @@ class StrategyTests(unittest.TestCase):
                 try:
                     deadline = time.monotonic() + 5
                     while time.monotonic() < deadline:
-                        if (root/'child').exists() and (cancel or proc.pid not in processes._solo_active(proc)):
+                        if (root/'child').exists() and (cancel or proc.pid not in processes._active_members(proc)):
                             break
                         time.sleep(.02)
                     child = int((root/'child').read_text())
-                    self.assertIn(child, processes._solo_active(proc))
-                    if cancel:
-                        processes.stop_solo(proc)
+                    self.assertIn(child, processes._active_members(proc))
+                    if mode == "group":
+                        processes.stop()
+                        processes.stop()  # release retries after quiesce
+                    elif cancel:
+                        processes.stop_group(proc)
                     else:
-                        self.assertEqual(processes.solo_exit_code(proc), 0)
+                        self.assertEqual(processes.exit_code(proc), 0)
                     with self.assertRaises(ProcessLookupError):
                         os.kill(child, 0)
                 finally:
                     if proc.returncode is None:
-                        processes.stop_solo(proc)
+                        processes.stop_group(proc)
 
 
 if __name__ == '__main__':

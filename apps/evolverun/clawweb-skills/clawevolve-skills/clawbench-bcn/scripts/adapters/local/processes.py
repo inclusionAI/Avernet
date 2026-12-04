@@ -16,6 +16,7 @@ def listening(port):
 class Processes:
     def __init__(self):
         self.children = []
+        self.drained = set()
 
     def start(self, command, cwd, env, log, *, stderr_log=None):
         with ExitStack() as files:
@@ -26,11 +27,11 @@ class Processes:
         self.children.append(proc)
         return proc
 
-    def _solo_active(self, proc):
+    def _active_members(self, proc):
         # POSIX retains the group leader's PID until wait(). Never poll/reap
         # this child before its owned group is drained.
         if proc not in self.children or proc.returncode is not None:
-            raise RuntimeError('Cannot establish Solo group ownership')
+            raise RuntimeError('Cannot establish process group ownership')
         rows = subprocess.check_output(
             ['ps', '-A', '-o', 'pid=', '-o', 'pgid=', '-o', 'stat='], text=True)
         active = set()
@@ -42,53 +43,47 @@ class Processes:
                 if not state.startswith('Z'):
                     active.add(int(pid))
         if not leader:
-            raise RuntimeError('Solo group leader is no longer pinned')
+            raise RuntimeError('process group leader is no longer pinned')
         return active
 
-    def solo_exit_code(self, proc):
-        if proc.pid in self._solo_active(proc):
+    def exit_code(self, proc):
+        if proc.pid in self._active_members(proc):
             return None
-        return self.stop_solo(proc)
+        return self.stop_group(proc)
 
-    def stop_solo(self, proc):
-        active = self._solo_active(proc)
-        for sig, seconds in ((signal.SIGTERM, 3), (signal.SIGKILL, 5)):
+    def stop_group(self, proc, term_timeout=3):
+        if proc in self.drained:
+            return proc.returncode
+        active = self._active_members(proc)
+        for sig, seconds in ((signal.SIGTERM, term_timeout), (signal.SIGKILL, 5)):
             if not active:
                 break
             os.killpg(proc.pid, sig)
             deadline = time.monotonic() + seconds
             while active and time.monotonic() < deadline:
                 time.sleep(.05)
-                active = self._solo_active(proc)
+                active = self._active_members(proc)
         if active:
-            raise RuntimeError('Solo group still contains active processes')
-        return proc.wait()
+            raise RuntimeError('process group still contains active processes')
+        code = proc.wait()
+        self.drained.add(proc)
+        return code
 
     def stop(self):
         failures = []
         for proc in reversed(self.children):
-            # A live child is the ownership proof. Do not signal a recycled PID.
-            if proc.poll() is not None:
-                continue
             try:
-                os.killpg(proc.pid, signal.SIGTERM)
-                try:
-                    proc.wait(timeout=15)
-                except subprocess.TimeoutExpired:
-                    os.killpg(proc.pid, signal.SIGKILL)
-                    proc.wait(timeout=5)
-            except ProcessLookupError:
-                pass
+                self.stop_group(proc, term_timeout=15)
             except Exception:
                 failures.append(proc.pid)
         if failures:
             raise RuntimeError(f'Owned processes did not stop: {failures}')
 
 
-def wait_ready(proc, check, timeout, label):
+def wait_ready(proc, check, timeout, label, processes):
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
-        if proc.poll() is not None:
+        if processes.exit_code(proc) is not None:
             raise RuntimeError(f'{label} exited before ready; inspect its private log')
         if check():
             return
