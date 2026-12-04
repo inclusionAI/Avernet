@@ -1,0 +1,38 @@
+apps/evolverun/clawweb/public/app/clawweb/server/__tests__/run-recovery-launch-registration.test.ts
+  h_5f06d4d8b4bdd5 1,13,45,47,73,83,99-100,118,152,186-205
+apps/evolverun/clawweb/public/modules/workflow/docs/run-recovery.md
+  h_5f06d4d8b4bdd5 82-85,199,202-206,210-217,219-223
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/flow-run-repository.ts
+  h_5f06d4d8b4bdd5 12,190-191,193-194,307,476-477,528,534
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/run-recovery-launch-evidence.ts
+  h_5f06d4d8b4bdd5 1,6-7,12-13,16-29,33,37-38,42-43,48,53-58
+apps/evolverun/clawweb/public/modules/workflow/server/services/__tests__/run-recovery-batch.test.ts
+  h_5f06d4d8b4bdd5 2,9,35-36,41
+apps/evolverun/clawweb/public/modules/workflow/server/services/run-recovery-batch/bindings.ts
+  h_5f06d4d8b4bdd5 3,7-9,12
+apps/evolverun/clawweb/public/modules/workflow/server/services/run-recovery-batch/source.ts
+  h_5f06d4d8b4bdd5 4,32,102,105,167
+apps/evolverun/clawweb/public/modules/workflow/web/components/run-recovery/RecoveryDialogHeader.tsx
+  h_5f06d4d8b4bdd5 1-51
+apps/evolverun/clawweb/public/modules/workflow/web/components/run-recovery/RecoveryScopeForm.tsx
+  h_5f06d4d8b4bdd5 70
+apps/evolverun/clawweb/public/modules/workflow/web/components/run-recovery/RunRecoveryDialog.tsx
+  h_5f06d4d8b4bdd5 4,6,52,77,126
+apps/evolverun/clawweb/public/modules/workflow/web/components/run-recovery/RunRecoveryEntry.tsx
+  h_5f06d4d8b4bdd5 6-8,46
+apps/evolverun/clawweb/public/modules/workflow/web/components/run-recovery/RunRecoveryReadOnlyDialog.tsx
+  h_5f06d4d8b4bdd5 5-6,41,47-48,51
+apps/evolverun/clawweb/public/modules/workflow/web/components/run-recovery/__tests__/RunRecovery.test.tsx
+  h_5f06d4d8b4bdd5 15-16,52-70,140,145,155,161,175,181,245,392,423,440,452,468,522,542,544,546-548,556-557,573,585,588,598,602-603,617,631,641,646,650,654-687,690,692,694
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "20697688b79ed4cba54d005522c649ffb7db8ffc",
+  "prompts": {},
+  "humans": {
+    "h_5f06d4d8b4bdd5": {
+      "author": "fudp <dapeng.fdp@antgroup.com>"
+    }
+  }
+}
