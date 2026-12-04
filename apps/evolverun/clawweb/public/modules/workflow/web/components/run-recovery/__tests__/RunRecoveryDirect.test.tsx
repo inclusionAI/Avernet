@@ -22,17 +22,31 @@ const next: RecoveryItem = { ...ready, flowId: 'run-2', nodeId: 'node-b' }
 const skipped: RecoveryItem = { ...ready, flowId: 'run-3', nodeId: null, status: 'skipped', detail: '有多个失败节点，需单独选择' }
 const sent = (item: RecoveryItem) => Response.json({ ...item, status: 'sent', round: 1 })
 let preview: RecoveryDirectPreview
+let continuationPages: Map<string, Response | Promise<Response>>
+let legacyPreview: Record<string, unknown> | undefined
 let capabilities: Record<string, unknown>
 let send: (input: { flowId: string; snapshot: string }) => Response | Promise<Response>
 let network: ReturnType<typeof vi.fn>
 
 beforeEach(() => {
   capabilities = { allowed: true, directSend: true, singleRoundOnly: true, deliveryMode: 'openclaw-message' }
-  preview = { items: [ready, skipped, next], snapshot: { 'run-1': 'ticket-one', 'run-2': 'ticket-two' }, hasMore: false, expiresAt: Date.now() + 60_000 }
+  preview = { items: [ready, skipped, next], snapshot: { 'run-1': 'ticket-one', 'run-2': 'ticket-two' }, hasMore: false, continuation: null, expiresAt: Date.now() + 60_000 }
+  continuationPages = new Map()
+  legacyPreview = undefined
   send = ({ flowId }) => sent(flowId === ready.flowId ? ready : next)
   network = vi.fn(async (url: string, init: RequestInit) => {
     if (url === base + '/capabilities' && !init.method) return Response.json(capabilities)
-    if (url === base + '/preview' && init.method === 'POST') return Response.json(preview)
+    if (url === base + '/preview' && init.method === 'POST') {
+      const { continuation, paging } = JSON.parse(init.body as string)
+      if (continuation === undefined) {
+        if (legacyPreview) return paging ? Response.json({ code: 'INVALID_RECOVERY_SCOPE' }, { status: 400 }) : Response.json(legacyPreview)
+        return Response.json(preview)
+      }
+      const page = continuationPages.get(continuation)
+      if (!page) throw new Error(`Unexpected continuation: ${continuation}`)
+      continuationPages.delete(continuation)
+      return page
+    }
     if (url === base + '/send' && init.method === 'POST') return send(JSON.parse(init.body as string))
     throw new Error(`Unexpected fetch: ${url}`)
   })
@@ -62,6 +76,7 @@ async function confirm(user: ReturnType<typeof userEvent.setup>, dialog: ReturnT
 }
 
 const calls = (suffix: string) => network.mock.calls.filter(([url]) => url === base + suffix)
+const continuationBodies = () => calls('/preview').slice(1).map(([, init]) => JSON.parse(init.body))
 const sends = () => calls('/send').map(([, init]) => JSON.parse(init.body))
 const row = (dialog: ReturnType<typeof within>, flowId: string) => within(dialog.getByRole('row', { name: new RegExp(flowId) }))
 
@@ -85,7 +100,7 @@ describe('browser-only direct recovery', () => {
     await user.click(dialog.getByRole('button', { name: previewButton }))
     expect(await dialog.findByText(skipped.detail!)).toBeVisible()
     expect(calls('/preview')[0][1]).toMatchObject({ method: 'POST', body: JSON.stringify({
-      mode: 'retry', from: '2026-12-02T06:00:00.000Z', to: '2026-12-02T08:00:00.000Z', maxRounds: 1, intervalSeconds: 60,
+      mode: 'retry', from: '2026-12-02T06:00:00.000Z', to: '2026-12-02T08:00:00.000Z', maxRounds: 1, intervalSeconds: 60, paging: true,
     }), credentials: 'include', headers: { 'x-run-recovery-csrf': '1', 'Content-Type': 'application/json' } })
     expect(sends()).toEqual([])
     await user.click(dialog.getByRole('button', { name: nextButton }))
@@ -111,17 +126,145 @@ describe('browser-only direct recovery', () => {
     expect(setItem).not.toHaveBeenCalled()
   })
 
-  it('shows the over-limit sample but requires a narrower preview before any send', async () => {
-    preview = { ...preview, hasMore: true, snapshot: null }
+  it('confirms an all-skipped sample once, advances through later pages sequentially, and reports cumulative results', async () => {
+    const firstSend = holdResponse()
+    const laterSkipped: RecoveryItem = { ...skipped, flowId: 'run-4' }
+    const [secondPage, thirdPage, fourthPage] = ['opaque-page-2', 'opaque-page-3', 'opaque-page-4']
+    preview = { ...preview, items: [skipped], snapshot: {}, hasMore: true, continuation: secondPage }
+    continuationPages.set(secondPage, Response.json({
+      ...preview, items: [ready], snapshot: { 'run-1': 'page-two-ticket' }, continuation: thirdPage,
+    }))
+    continuationPages.set(thirdPage, Response.json({ ...preview, items: [laterSkipped], continuation: fourthPage }))
+    continuationPages.set(fourthPage, Response.json({
+      ...preview, items: [next], snapshot: { 'run-2': 'page-four-ticket' }, hasMore: false, continuation: null,
+    }))
+    send = ({ flowId }) => flowId === ready.flowId ? firstSend.response : sent(next)
+
     const { user } = setup()
     const dialog = await open(user)
     await user.click(dialog.getByRole('button', { name: previewButton }))
-    expect(await dialog.findByRole('alert')).toHaveTextContent('超过 200 条')
-    expect(dialog.getByRole('region', { name: '预览运行清单' })).toHaveTextContent('run-1')
-    expect(dialog.getByRole('button', { name: nextButton })).toBeDisabled()
-    fireEvent.change(dialog.getByLabelText('开始时间'), { target: { value: '2026-12-02T14:23' } })
-    expect(dialog.queryByRole('region', { name: '预览运行清单' })).not.toBeInTheDocument()
+    const sample = within(await dialog.findByRole('region', { name: '预览运行清单' }))
+    expect(sample.getByRole('row', { name: /run-3/ })).toHaveTextContent('跳过')
+    expect(calls('/preview')).toHaveLength(1)
     expect(sends()).toEqual([])
+
+    const nextStep = dialog.getByRole('button', { name: nextButton })
+    expect(nextStep).toBeEnabled()
+    await user.click(nextStep)
+    const start = dialog.getByRole('button', { name: '确认并发送' })
+    expect(start).toBeDisabled()
+    expect(calls('/preview')).toHaveLength(1)
+    expect(sends()).toEqual([])
+    await user.click(dialog.getByRole('checkbox'))
+    expect(start).toBeEnabled()
+    expect(calls('/preview')).toHaveLength(1)
+    expect(sends()).toEqual([])
+
+    await user.click(start)
+    await waitFor(() => expect(sends()).toEqual([{ flowId: 'run-1', snapshot: 'page-two-ticket' }]))
+    expect(continuationBodies()).toEqual([{ continuation: secondPage }])
+    await firstSend.finish(sent(ready))
+
+    expect(await dialog.findByRole('heading', { name: '重试失败节点 · 发送已结束' })).toBeVisible()
+    expect(continuationBodies()).toEqual([
+      { continuation: secondPage }, { continuation: thirdPage }, { continuation: fourthPage },
+    ])
+    expect(sends()).toEqual([
+      { flowId: 'run-1', snapshot: 'page-two-ticket' }, { flowId: 'run-2', snapshot: 'page-four-ticket' },
+    ])
+    expect(row(dialog, next.flowId).getByText('已发送')).toBeVisible()
+    const summary = within(dialog.getByRole('region', { name: /累计进度/ })).getByRole('status')
+    expect(summary).toHaveTextContent(/已发送\s*2\b/)
+    expect(summary).toHaveTextContent(/跳过\s*2\b/)
+  })
+
+  it('does not schedule later sends or previews when stopped during a continuation fetch', async () => {
+    const later = holdResponse()
+    preview = { ...preview, items: [ready], snapshot: { 'run-1': 'ticket-one' }, hasMore: true, continuation: 'opaque-page-2' }
+    continuationPages.set('opaque-page-2', later.response)
+    const { user } = setup()
+    const dialog = await open(user)
+    await confirm(user, dialog)
+    await waitFor(() => expect(continuationBodies()).toEqual([{ continuation: 'opaque-page-2' }]))
+    expect(sends()).toEqual([{ flowId: 'run-1', snapshot: 'ticket-one' }])
+
+    await user.click(dialog.getByRole('button', { name: '停止后续发送' }))
+    // A response can still arrive after stop. It must not trigger either a send or another preview.
+    await later.finish(Response.json({
+      ...preview, items: [next], snapshot: { 'run-2': 'ticket-two' }, continuation: 'opaque-page-3',
+    }))
+    expect(await dialog.findByRole('heading', { name: '重试失败节点 · 发送已停止' })).toBeVisible()
+    expect(sends()).toEqual([{ flowId: 'run-1', snapshot: 'ticket-one' }])
+    expect(continuationBodies()).toEqual([{ continuation: 'opaque-page-2' }])
+  })
+
+  it.each([
+    { problem: 'a null snapshot on an all-skipped page', page: { items: [skipped], snapshot: null, continuation: 'opaque-page-3' } },
+    { problem: 'a missing continuation token', page: { continuation: null } },
+    { problem: 'a replayed continuation token', page: { continuation: 'opaque-page-2' } },
+    { problem: 'a replayed run with a fresh ticket', page: {
+      items: [next, ready], snapshot: { 'run-2': 'ticket-two', 'run-1': 'replayed-ticket' }, hasMore: false, continuation: null,
+    } },
+  ])('fails closed on a later page with $problem', async ({ page }) => {
+    preview = { ...preview, items: [ready], snapshot: { 'run-1': 'ticket-one' }, hasMore: true, continuation: 'opaque-page-2' }
+    continuationPages.set('opaque-page-2', Response.json({ ...preview, items: [next], snapshot: { 'run-2': 'ticket-two' }, ...page }))
+    const { user } = setup()
+    const dialog = await open(user)
+    await confirm(user, dialog)
+    expect(await dialog.findByRole('alert')).toBeVisible()
+    expect(await dialog.findByRole('heading', { name: '重试失败节点 · 发送已停止' })).toBeVisible()
+    expect(sends()).toEqual([{ flowId: 'run-1', snapshot: 'ticket-one' }])
+    expect(continuationBodies()).toEqual([{ continuation: 'opaque-page-2' }])
+  })
+
+  it('falls back to an old server’s fixed preview only on a structured unsupported scope error', async () => {
+    const { continuation: _cursor, ...legacy } = preview
+    legacyPreview = legacy
+    const { user } = setup()
+    const dialog = await open(user)
+    await confirm(user, dialog)
+    expect(await dialog.findByRole('heading', { name: '重试失败节点 · 发送已结束' })).toBeVisible()
+    expect(calls('/preview').map(([, init]) => JSON.parse(init.body))).toEqual([
+      expect.objectContaining({ paging: true }), expect.not.objectContaining({ paging: expect.anything() }),
+    ])
+    expect(sends().map(item => item.flowId)).toEqual(['run-1', 'run-2'])
+  })
+
+  it('explains the old server limit without enabling confirmation for its inspection-only sample', async () => {
+    legacyPreview = { items: [skipped], snapshot: null, hasMore: true, expiresAt: preview.expiresAt }
+    const { user } = setup()
+    const dialog = await open(user)
+    await user.click(dialog.getByRole('button', { name: previewButton }))
+    expect(await dialog.findByRole('alert')).toHaveTextContent('该服务版本暂不支持分批发送')
+    expect(dialog.getByRole('button', { name: nextButton })).toBeDisabled()
+    expect(sends()).toEqual([])
+  })
+
+  it('stops without falling back or resending if a continuation reaches an old host', async () => {
+    preview = { ...preview, items: [ready], snapshot: { 'run-1': 'ticket-one' }, hasMore: true, continuation: 'opaque-page-2' }
+    continuationPages.set('opaque-page-2', Response.json({ code: 'INVALID_RECOVERY_SCOPE' }, { status: 400 }))
+    const { user } = setup()
+    const dialog = await open(user)
+    await confirm(user, dialog)
+    expect(await dialog.findByRole('heading', { name: '重试失败节点 · 发送已停止' })).toBeVisible()
+    expect(dialog.getByRole('alert')).toHaveTextContent('请先核对已发送结果')
+    expect(calls('/preview')).toHaveLength(2)
+    expect(row(dialog, ready.flowId).getByText('已发送')).toBeVisible()
+    expect(sends()).toEqual([{ flowId: 'run-1', snapshot: 'ticket-one' }])
+  })
+
+  it('keeps an earlier unknown run and its node identifiable after later pages finish, without resending', async () => {
+    preview = { ...preview, items: [ready], snapshot: { 'run-1': 'ticket-one' }, hasMore: true, continuation: 'opaque-page-2' }
+    continuationPages.set('opaque-page-2', Response.json({ ...preview, items: [next], snapshot: { 'run-2': 'ticket-two' }, hasMore: false, continuation: null }))
+    send = ({ flowId }) => flowId === ready.flowId ? Response.json({ ...ready, status: 'unknown', round: 1 }) : sent(next)
+    const { user } = setup()
+    const dialog = await open(user)
+    await confirm(user, dialog)
+    expect(await dialog.findByRole('heading', { name: '重试失败节点 · 发送已结束' })).toBeVisible()
+    await user.click(dialog.getByText(/前序批次待人工确认（1 条）/))
+    const pending = within(dialog.getByRole('region', { name: '前序批次待人工确认清单' }))
+    expect(row(pending, ready.flowId).getByText('node-a')).toBeVisible()
+    expect(sends().map(item => item.flowId)).toEqual(['run-1', 'run-2'])
   })
 
   it('refuses missing or inherited tickets rather than using an object prototype property', async () => {

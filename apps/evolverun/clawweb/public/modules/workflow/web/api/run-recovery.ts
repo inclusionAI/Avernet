@@ -20,11 +20,26 @@ function post<T>(url: string, data: object, { signal, redirect }: Pick<RequestIn
   })
 }
 
+export const directPagingUnavailable = '该服务版本暂不支持分批发送。请刷新页面后重试，或先缩小失败完成时间范围。'
+
 export const runRecoveryApi = {
   capabilities: (workflowId: string, signal?: AbortSignal) => get<RecoveryCapabilities>(`${path(workflowId)}/capabilities`, signal),
   preview: (workflowId: string, scope: RecoveryExecutableScope) => post<RecoveryPreview>(`${path(workflowId)}/preview`, scope),
-  previewDirect: async (workflowId: string, { mode, from, to }: RecoveryScope, signal: AbortSignal) =>
-    parseDirectPreview(await post<unknown>(`${path(workflowId)}/preview`, { mode, from, to, maxRounds: 1, intervalSeconds: 60 }, { signal })),
+  previewDirect: async (workflowId: string, { mode, from, to }: RecoveryScope, signal: AbortSignal) => {
+    const scope = { mode, from, to, maxRounds: 1, intervalSeconds: 60 }
+    try {
+      return parseDirectPreview(await post<unknown>(`${path(workflowId)}/preview`, { ...scope, paging: true }, { signal }))
+    } catch (error) {
+      // Old hosts reject the new field before doing anything. Retry only this read-only preview.
+      if (signal.aborted || recoveryErrorStatus(error) !== 400 || recoveryErrorCode(error) !== 'INVALID_RECOVERY_SCOPE') throw error
+      const result = await post<unknown>(`${path(workflowId)}/preview`, scope, { signal })
+      if (result && typeof result === 'object' && 'hasMore' in result && result.hasMore === true
+        && 'snapshot' in result && result.snapshot === null) throw new Error(directPagingUnavailable)
+      return parseDirectPreview(result, true)
+    }
+  },
+  nextDirectPage: async (workflowId: string, continuation: string, signal: AbortSignal) =>
+    parseDirectPreview(await post<unknown>(`${path(workflowId)}/preview`, { continuation }, { signal })),
   // A 307/308 must not cause Fetch to replay a message delivery outside the dialog's send loop.
   sendDirect: async (workflowId: string, snapshot: string, item: RecoveryItem, signal: AbortSignal) =>
     parseDirectResult(await post<unknown>(`${path(workflowId)}/send`, { snapshot, flowId: item.flowId }, { signal, redirect: 'error' }), item),
