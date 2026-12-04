@@ -229,19 +229,33 @@ beforeEach(() => {
     { id: 'bot-1', ownerId: 'actual-owner-id' } as unknown as BotDomain,
   ]);
   mockedService.loadTodoInteractions.mockResolvedValue([
-    event(1, { eventType: 'task.created', actorType: 'human', content: '整理三款产品的定价与功能矩阵' }),
+    event(1, {
+      eventType: 'task.created',
+      actorType: 'human',
+      actorId: '149844',
+      content: '整理三款产品的定价与功能矩阵',
+      payload: { author_id: '149844', author_name: '持续' },
+    }),
     artifactEvent(3, artifacts[0], '产出文本：已完成三款产品的定价对比。'),
     artifactEvent(4, artifacts[1], '产出文件：定价与功能矩阵.xlsx'),
     artifactEvent(5, artifacts[2], '产出链接：产品官网'),
     artifactEvent(6, artifacts[3], '产出代码：pricing-analysis'),
     event(7, { eventType: 'task.completed', actorType: 'bot', content: '' }),
-    event(8, { eventType: 'user_interaction.posted', actorType: 'human', content: '请补充价格来源' }),
+    event(8, {
+      eventType: 'user_interaction.posted',
+      actorType: 'human',
+      actorId: '149844',
+      content: '请补充价格来源',
+      payload: { author_id: '149844', author_name: '持续' },
+    }),
   ]);
   mockedService.loadTodoEvents.mockResolvedValue([
     event(1, {
       eventType: 'task.created',
       actorType: 'human',
+      actorId: '149844',
       content: '整理三款产品的定价与功能矩阵',
+      payload: { author_id: '149844', author_name: '持续' },
     }),
     event(2, { eventType: 'task.started', content: '开始采集竞品资料' }),
     artifactEvent(3, artifacts[0], '产出文本：已完成三款产品的定价对比。'),
@@ -249,7 +263,13 @@ beforeEach(() => {
     artifactEvent(5, artifacts[2], '产出链接：产品官网'),
     artifactEvent(6, artifacts[3], '产出代码：pricing-analysis'),
     event(7, { eventType: 'task.completed', content: '', status: 'pending_action' }),
-    event(8, { eventType: 'user_interaction.posted', actorType: 'human', content: '请补充价格来源' }),
+    event(8, {
+      eventType: 'user_interaction.posted',
+      actorType: 'human',
+      actorId: '149844',
+      content: '请补充价格来源',
+      payload: { author_id: '149844', author_name: '持续' },
+    }),
   ]);
   mockedService.loadTodoArtifacts.mockResolvedValue(artifacts);
   mockedService.loadTodoProgress.mockResolvedValue(todoProgress);
@@ -322,7 +342,8 @@ describe('TodoDetailPage', () => {
     fireEvent.click(screen.getByRole('tab', { name: '互动' }));
     const interactionView = screen.getByRole('region', { name: '待办互动' });
     expect(within(interactionView).getAllByText('数据分析助手').length).toBeGreaterThan(0);
-    expect(within(interactionView).getAllByText('风太').length).toBeGreaterThan(0);
+    expect(within(interactionView).getAllByText('持续').length).toBeGreaterThan(0);
+    expect(within(interactionView).queryByText('风太')).not.toBeInTheDocument();
     expect(within(interactionView).getByText('数据分析助手 开始处理')).toBeInTheDocument();
     expect(within(interactionView).getByText('转为待处理，等待发起人验收')).toBeInTheDocument();
     expect(
@@ -350,7 +371,7 @@ describe('TodoDetailPage', () => {
     const interactionView = screen.getByRole('region', { name: '待办互动' });
     const feedbackFloor = within(interactionView).getByText('请补充价格来源').closest('li') as HTMLElement;
     fireEvent.click(within(feedbackFloor).getByRole('button', { name: '回复 f8' }));
-    expect(within(interactionView).getByText('回复 f8 · 风太')).toBeInTheDocument();
+    expect(within(interactionView).getByText('回复 f8 · 持续')).toBeInTheDocument();
 
     fireEvent.change(within(interactionView).getByPlaceholderText('告诉 Bot 需要补充或修改的内容'), {
       target: { value: '我会在这个楼层补充' },

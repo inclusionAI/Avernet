@@ -81,8 +81,8 @@ export function TodoInteractionPanel({
   );
   const entryByTarget = useMemo(() => indexEntriesByTarget(entries), [entries]);
   const replyReferences = useMemo(
-    () => indexReplyReferences(entries, resolvedBotName, humanName),
-    [entries, humanName, resolvedBotName],
+    () => indexReplyReferences(entries, resolvedBotName),
+    [entries, resolvedBotName],
   );
   const floors = selectedFloors(selectedTargets);
   const openFileArtifact = async (artifact: Extract<TodoArtifact, { kind: 'file' }>) => {
