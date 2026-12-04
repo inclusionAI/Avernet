@@ -63,7 +63,7 @@ describe('PersonalInfoDialog（collab-permission-entry-migration AC-12~15）', (
     jest.clearAllMocks();
   });
 
-  it('internal 形态：展示工号、部门路径与 icon 同步按钮，无退出登录（AC-13/14）', () => {
+  it('canLogout=false 时不渲染退出按钮，仍展示工号、部门路径与 icon 同步按钮（AC-13/14）', () => {
     render(<PersonalInfoDialog {...baseProps} />);
 
     expect(screen.getByText('个人信息')).toBeInTheDocument();

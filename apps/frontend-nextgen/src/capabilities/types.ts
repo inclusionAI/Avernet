@@ -795,6 +795,12 @@ export interface AppCapabilities {
    */
   getLoginStrategy: () => CapabilityResult<LoginStrategy>;
   /**
+   * ACE 统一登录登出地址（仅 `ace-gateway` 策略使用）。Open Core 默认 `null`（无 ACE 网关）；
+   * internal overlay 注入真实 SSO 登出地址。返回 `null` 时 `useAccountLogout` 的 `canLogout`
+   * 回退 `false`（兜底安全）。同步签名，不发请求。
+   */
+  getAceGatewayLogoutUrl: () => CapabilityResult<string | null>;
+  /**
    * 当前运行环境。开发/预发/内部部署的识别规则可能依赖平台细节，统一通过 capability 承载。
    * Open Core 默认按公开构建变量读取，变量缺失时回落 PRE；internal overlay 可注入真实 hostname 判断。
    * 同步签名，不发请求。
