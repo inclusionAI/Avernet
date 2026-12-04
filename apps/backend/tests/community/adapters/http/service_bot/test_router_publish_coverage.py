@@ -342,6 +342,55 @@ async def test_update_publish_status_success_and_errors():
 
 @pytest.mark.unit
 @pytest.mark.asyncio
+async def test_update_publish_status_reset_guard_blocks_stale_failed():
+    """failed → draft 仅最新失败版本可退（OpenSpec add-reset-draft-newer-version-guard）。"""
+    req = UpdatePublishStatusRequest(source_status="failed", target_status="draft", failed_status="")
+    service = MagicMock()
+    service.get_publish_by_id.return_value = Record(ext={"source_status": "building"})
+    service.can_reset_to_draft.return_value = (False, "已有更新的版本 v4，不能退回草稿")
+
+    resp = await router_publish.update_publish_status(1, req, user=_USER, publish_service=service)
+    assert_error(resp, 409, "已有更新的版本 v4，不能退回草稿")
+    service.update_publish_status_with_ext.assert_not_called()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_update_publish_status_reset_guard_allows_latest_failed():
+    req = UpdatePublishStatusRequest(source_status="failed", target_status="draft", failed_status="")
+    service = MagicMock()
+    service.get_publish_by_id.return_value = Record(ext={"source_status": "building"})
+    service.can_reset_to_draft.return_value = (True, "")
+    service.update_publish_status_with_ext.return_value = Record(ext={"new": "value"})
+
+    resp = await router_publish.update_publish_status(1, req, user=_USER, publish_service=service)
+    assert resp.success is True
+    service.update_publish_status_with_ext.assert_called_once_with(
+        publish_id=1,
+        target_status="draft",
+        # failed_status="" 语义即清空失败点标记，与 facade reset 行为一致
+        ext={"source_status": ""},
+        source_status="failed",
+        expected_ext={"source_status": "building"},
+    )
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_update_publish_status_guard_skipped_for_other_transitions():
+    """守卫只作用于 failed → draft；其他状态迁移（如 draft → built）不得触发守卫查询。"""
+    service = MagicMock()
+    service.get_publish_by_id.return_value = Record(ext=None)
+    service.update_publish_status_with_ext.return_value = Record(ext={})
+    req = UpdatePublishStatusRequest(source_status="draft", target_status="built", failed_status="building")
+
+    resp = await router_publish.update_publish_status(1, req, user=_USER, publish_service=service)
+    assert resp.success is True
+    service.can_reset_to_draft.assert_not_called()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
 async def test_offline_publish_success_and_errors():
     service = MagicMock()
     service.offline_publish = AsyncMock(return_value={"success": True, "message": "offline ok"})
