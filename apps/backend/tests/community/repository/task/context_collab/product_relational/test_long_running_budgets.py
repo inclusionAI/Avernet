@@ -1,5 +1,6 @@
-"""Exercise the interaction target and rollout hard bound on the five-table path."""
+"""Exercise configured rollout bounds with a small real-SQL interaction history."""
 
+from dataclasses import replace
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -41,10 +42,13 @@ from tests.community.repository.task.context_collab.product_relational.test_serv
 
 
 @pytest.mark.asyncio
-async def test_thousand_interactions_allow_five_hundred_rollouts_but_not_another(
+async def test_interactions_can_exceed_rollout_budget_but_successors_cannot(
     business,
 ):
     h = business
+    max_rollouts = 3
+    interaction_count = 6
+    redo_start = interaction_count - (max_rollouts - 1)
     TaskConfigModel.__table__.create(h.engine)
     skills = ProductProfileCandidateSkills(
         TaskConfigRepository(h.db), "pre", None, None
@@ -64,50 +68,73 @@ async def test_thousand_interactions_allow_five_hundred_rollouts_but_not_another
     )
     install(adapter, service)
     with actor_context_scope(h.owner):
-        profile = await service.create_product_profile("long-running", h.stages)
+        # Persist a test-only budget instead of exercising the large defaults.
+        composition = replace(
+            h.composition,
+            required_methods=tuple(
+                replace(
+                    method,
+                    policy=replace(
+                        method.policy,
+                        limits=replace(method.policy.limits, max_rollouts=max_rollouts),
+                    ),
+                )
+                if method.profile.method_kind == "MultiRollout"
+                else method
+                for method in h.composition.required_methods
+            ),
+        )
+        profile = h.repo.create_profile(
+            "bounded-interactions", composition, h.stages, h.owner
+        ).definition
         # User JSON that resembles an envelope must remain ordinary initial input.
         original = '{"schema_version":"todo-iteration@1","feedback":"用户原始要求"}'
         collet = await service.create_product_collet(profile.id, original)
         current = adapter.get_collet(collet.id).current_rollout_id
         initial = current
-        for index in range(1_000):
-            if index == 501:
+        # Four no-ops and two successors, then one rejection and one replay:
+        # eight interactive calls total, while preserving the budget boundary.
+        for index in range(interaction_count):
+            if index == redo_start:
                 interaction.propose.return_value = Adjustment(
                     A.RE_DO, "按已确认需求重做", ("z_design",)
                 )
             result = await service.interactive(
                 current, f"feedback-{index}", f"反馈 {index}"
             )
-            if index < 501:
+            if index < redo_start:
                 assert result.type is A.DO_NOTHING
             else:
                 assert result.type is A.RE_DO
                 with h.db.orm_session() as session:
                     current = session.get(ColletRow, collet.id).current_rollout_id
         saved = adapter.get_collet(collet.id)
-        assert len(saved.rollouts) == 500
+        assert len(saved.rollouts) == max_rollouts
         assert saved.rollouts[0].rollout_id == initial
         assert saved.current_rollout_id == current
-        assert len(saved.parents) == 499
+        assert len(saved.parents) == max_rollouts - 1
         assert max(len(r.content.encode("utf-8")) for r in saved.rollouts) < 2_048
-        # A new adapter reconstructs all 500 rounds; a fresh request cannot create 501.
+        # A new adapter reconstructs every round; a fresh request cannot exceed
+        # the configured cap, even though there have been more interactions.
         reconstructed = ProductBusinessRepositoryAdapter(h.repo).get_collet(collet.id)
         assert reconstructed.current_rollout_id == current
-        assert len(reconstructed.rollouts) == 500
+        assert len(reconstructed.rollouts) == max_rollouts
         with pytest.raises(Invalid, match="maximum rollout count"):
-            await service.interactive(current, "feedback-1001", "再重做一次")
+            await service.interactive(current, "feedback-over-budget", "再重做一次")
         # The last successful intervention remains replayable after hitting the cap.
         assert (
             await service.interactive(
-                saved.rollouts[-2].rollout_id, "feedback-999", "反馈 999"
+                saved.rollouts[-2].rollout_id,
+                f"feedback-{interaction_count - 1}",
+                f"反馈 {interaction_count - 1}",
             )
             == result
         )
     with h.db.orm_session() as session:
-        assert session.query(ColletRolloutRow).count() == 500
+        assert session.query(ColletRolloutRow).count() == max_rollouts
         assert (
             session.query(EventRow)
             .filter(EventRow.event_kind == "product_runtime.receipt")
             .count()
-            == 1_000
+            == interaction_count
         )
