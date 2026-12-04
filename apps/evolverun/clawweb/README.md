@@ -21,7 +21,7 @@ launching, and product boundaries.
 
 - [Terminal callback compensation](public/modules/workflow/docs/callback-compensation.md): administrator-only notification recovery in the native ClawWeb run overview for terminal runs: time ranges recover missing terminal-event logs, while explicit run IDs allow deliberate resend despite existing logs, reusing existing callback URL/signing configuration and callback logs; progress is page-local, with no new tables.
 - [Abnormal workflow runs](public/modules/workflow/docs/abnormal-runs-contract.md): permission-scoped, read-only detection of long-running node attempts; no schema change or automated action.
-- [Workflow run recovery](public/modules/workflow/docs/run-recovery.md): single reruns and failed-node retries through the original Bot, plus administrator-only batches. OpenClaw message-delivery hosts report sends, not execution results; unavailable hosts can offer read-only previews.
+- [Workflow run recovery](public/modules/workflow/docs/run-recovery.md): single reruns and failed-node retries through the original Bot, plus administrator-only batches. OpenClaw hosts can send a confirmed batch without storage and report sends, not execution results; unavailable hosts can offer read-only previews.
 - [Approval consumption contract](public/modules/workflow/docs/approval-consumption-contract.md): terminal-run polling exclusion, durable approval acknowledgments, and schema-first rollout.
 - [Workflow timeout write policy](docs/workflow-timeout-write-policy.md): the executor decides
   when a run times out; Clawweb fences the database write and notifies the

@@ -4,11 +4,12 @@ import { recoveryAccessDenied, runRecoveryApi } from '../../api/run-recovery'
 import { useCallbackCompensationIdentity } from '../../hooks/callback-compensation/useCallbackCompensationIdentity'
 import { Button } from '../callback-compensation/primitives'
 import { recoveryDialogTitle, RecoveryIcon } from './RecoveryDialogHeader'
+import { RunRecoveryDirectDialog } from './RunRecoveryDirectDialog'
 import { RunRecoveryDialog } from './RunRecoveryDialog'
 import { RunRecoveryReadOnlyDialog } from './RunRecoveryReadOnlyDialog'
 
 type Props = { workflowId: string; title?: string }
-type RecoveryDialogMode = 'preview' | 'range-preview' | 'single-round' | 'entire-range' | 'execute'
+type RecoveryDialogMode = 'preview' | 'range-preview' | 'direct' | 'single-round' | 'entire-range' | 'execute'
 
 export function RunRecoveryEntry({ workflowId, title }: Props) {
   const identity = useCallbackCompensationIdentity()
@@ -28,12 +29,15 @@ function CapabilityEntry({ workflowId, title }: Props) {
   })
   const close = useCallback(() => setOpenKey(null), [])
   const deny = useCallback(() => { close(); setRevoked(true) }, [close])
-  const authorized = !capabilities.isError && capabilities.data?.allowed === true
   const previewOnly = capabilities.data?.previewOnly === true
+  const direct = capabilities.data?.directSend === true
+  const singleRoundOnly = capabilities.data?.singleRoundOnly === true
   const entireRange = capabilities.data?.entireRange === true
-  const mode: RecoveryDialogMode = previewOnly ? (entireRange ? 'range-preview' : 'preview')
-    : entireRange ? 'entire-range' : capabilities.data?.singleRoundOnly === true ? 'single-round' : 'execute'
   const messageDelivery = !previewOnly && capabilities.data?.deliveryMode === 'openclaw-message'
+  const authorized = !capabilities.isError && capabilities.data?.allowed === true
+    && (previewOnly || !direct || (singleRoundOnly && messageDelivery))
+  const mode: RecoveryDialogMode = previewOnly ? (entireRange ? 'range-preview' : 'preview')
+    : direct ? 'direct' : entireRange ? 'entire-range' : singleRoundOnly ? 'single-round' : 'execute'
   const modeKey = `${mode}:${messageDelivery}`
   useEffect(() => { if (!authorized || openKey !== modeKey) close() }, [authorized, close, modeKey, openKey])
   if (revoked || (capabilities.isError && !recoveryAccessDenied(capabilities.error))) {
@@ -43,13 +47,14 @@ function CapabilityEntry({ workflowId, title }: Props) {
     }}>{revoked ? '重新检查批量恢复权限' : '重试加载批量恢复权限'}</Button>
   }
   if (!authorized) return null
+  const dialogProps = { workflowId, title, onDenied: deny, onClose: close }
   return <>
     <Button aria-haspopup="dialog" size="sm" variant="outline" className="border-primary/30 bg-primary/5 text-primary hover:bg-primary/10"
       onClick={() => setOpenKey(modeKey)}><RecoveryIcon className="size-3.5" />{recoveryDialogTitle}</Button>
     {openKey === modeKey && (previewOnly
-      ? <RunRecoveryReadOnlyDialog workflowId={workflowId} title={title} onDenied={deny} onClose={close}
-        previewOnlyReason={capabilities.data?.previewOnlyReason} entireRange={entireRange} />
-      : <RunRecoveryDialog workflowId={workflowId} title={title} onDenied={deny} onClose={close}
+      ? <RunRecoveryReadOnlyDialog {...dialogProps} previewOnlyReason={capabilities.data?.previewOnlyReason} entireRange={entireRange} />
+      : direct ? <RunRecoveryDirectDialog {...dialogProps} />
+      : <RunRecoveryDialog {...dialogProps}
         singleRoundOnly={mode === 'single-round' || entireRange} entireRange={entireRange} messageDelivery={messageDelivery} />)}
   </>
 }

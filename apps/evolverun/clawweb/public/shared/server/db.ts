@@ -15,7 +15,7 @@ import { getCurrentEnv } from "./env.js";
 import type { DbType } from "./schema.js";
 import { ensureSqliteTriggers } from "./db/sqlite-triggers.js";
 import { collectMigrations } from "./db/migrations-registry.js";
-import { runRecoveryLaunchOriginVersion } from "./schema-run-recovery-batch.js";
+import { runRecoveryBatchVersion, runRecoveryLaunchOriginVersion } from "./schema-run-recovery-batch.js";
 import { assertFlowRunLineageSchema } from "./schema-flow-run-lineage.js";
 export { allMigrations } from "./db/migrations-registry.js";
 import { OrdinaryMarkerSchemaIncompatible, OrdinaryRequestSchemaIncompatible, OrdinarySchemaDdlDenied, confirmConcurrentOrdinarySqlite } from "./schema-ordinary-run-request.js";
@@ -142,7 +142,7 @@ async function deferOptionalSqlite(db: IDatabase, version: number, error: unknow
   return true;
 }
 
-type RunRecoverySchemaPolicy = { runRecoveryLaunchOrigin?: "omit" };
+type RunRecoverySchemaPolicy = { runRecoveryBatchStorage?: "omit"; runRecoveryLaunchOrigin?: "omit" };
 
 async function runMigrations(db: IDatabase, dbType: DbType, onSqliteDeferred?: () => void,
   policy: RunRecoverySchemaPolicy = {},
@@ -162,8 +162,8 @@ async function runMigrations(db: IDatabase, dbType: DbType, onSqliteDeferred?: (
 
   // v146 and v149 are retired; reserve these versions and leave existing tables untouched.
   for (const migration of collectMigrations()) {
-    // Permanent host schema choice: v165 can be used without the public v166 snapshot.
-    // Never apply the DDL or mark this migration as applied for that host.
+    // Permanent host schema choices. Do not apply or record an omitted migration.
+    if (migration.version === runRecoveryBatchVersion && policy.runRecoveryBatchStorage === "omit") continue;
     if (migration.version === runRecoveryLaunchOriginVersion && policy.runRecoveryLaunchOrigin === "omit") continue;
     if (!canDdl && !migration.selfHealing) continue;
     // Self-healing repairs also run when the ledger reports them as applied.
@@ -253,7 +253,7 @@ export async function initDatabase(
   if (schema !== "migrate" && schema !== "external") {
     throw new Error(`Unsupported database schema initialization: ${schema}`);
   }
-  const schemaStrategy = `${schema}:${options.runRecoveryLaunchOrigin ?? "default"}`;
+  const schemaStrategy = `${schema}:${options.runRecoveryLaunchOrigin ?? "default"}:${options.runRecoveryBatchStorage ?? "default"}`;
   if (repos) {
     if (initializedSchema !== schemaStrategy) {
       throw new Error("Database already initialized with a different schema strategy");

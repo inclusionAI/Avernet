@@ -1,5 +1,6 @@
 import { fetchJson } from '@avernet/clawweb-shared/web/api/client'
-import type { RecoveryBatch, RecoveryCapabilities, RecoveryExecutableScope, RecoveryPreview, RecoveryReadOnlyPreview, RecoveryScope } from '../types/run-recovery'
+import type { RecoveryBatch, RecoveryCapabilities, RecoveryExecutableScope, RecoveryItem, RecoveryPreview, RecoveryReadOnlyPreview, RecoveryScope } from '../types/run-recovery'
+import { parseDirectPreview, parseDirectResult } from './run-recovery-direct-protocol'
 
 export type RetryNodeRequest = { nodeId: string; expectedEpoch: number }
 
@@ -11,16 +12,22 @@ function get<T>(url: string, signal?: AbortSignal) {
   return fetchJson<T>(url, { signal: signal ? AbortSignal.any([signal, timeout]) : timeout, credentials: 'include' })
 }
 
-function post<T>(url: string, data: object) {
+function post<T>(url: string, data: object, { signal, redirect }: Pick<RequestInit, 'signal' | 'redirect'> = {}) {
+  const timeout = AbortSignal.timeout(30_000)
   return fetchJson<T>(url, {
     method: 'POST', body: JSON.stringify(data), headers: { 'x-run-recovery-csrf': '1' },
-    credentials: 'include', signal: AbortSignal.timeout(30_000),
+    credentials: 'include', signal: signal ? AbortSignal.any([signal, timeout]) : timeout, ...(redirect && { redirect }),
   })
 }
 
 export const runRecoveryApi = {
   capabilities: (workflowId: string, signal?: AbortSignal) => get<RecoveryCapabilities>(`${path(workflowId)}/capabilities`, signal),
   preview: (workflowId: string, scope: RecoveryExecutableScope) => post<RecoveryPreview>(`${path(workflowId)}/preview`, scope),
+  previewDirect: async (workflowId: string, { mode, from, to }: RecoveryScope, signal: AbortSignal) =>
+    parseDirectPreview(await post<unknown>(`${path(workflowId)}/preview`, { mode, from, to, maxRounds: 1, intervalSeconds: 60 }, { signal })),
+  // A 307/308 must not cause Fetch to replay a message delivery outside the dialog's send loop.
+  sendDirect: async (workflowId: string, snapshot: string, item: RecoveryItem, signal: AbortSignal) =>
+    parseDirectResult(await post<unknown>(`${path(workflowId)}/send`, { snapshot, flowId: item.flowId }, { signal, redirect: 'error' }), item),
   previewReadOnly: async (workflowId: string, { mode, from, to, maxRounds, intervalSeconds }: RecoveryScope) => {
     const query = new URLSearchParams({ mode, from, to, maxRounds: String(maxRounds), intervalSeconds: String(intervalSeconds) })
     const result = await get<RecoveryReadOnlyPreview>(`${path(workflowId)}/preview?${query}`)
