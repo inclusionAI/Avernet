@@ -15,6 +15,7 @@ import { lockRetryRun, RetryCheckpointInvalid, updateRetryCheckpoint, validateRe
   type SavedRetryRun } from './flow-run-retry-checkpoint.js';
 import { appendRetryAudit, findRetryAuditEvent } from './retry-audit-repository.js';
 import { matchesAuditedRetryDagRelease } from './audited-retry-dag-release.js';
+import { hasOpenWebRetry } from './run-id-retry-mailbox.js';
 import type { AuditedRetryDagAssignment } from '../contracts/audited-retry.js';
 
 type LedgerRow = {
@@ -281,7 +282,7 @@ export class SqlAuditedRetryLedger implements AuditedRetryDagLedger {
         WHERE flow_id = ? AND (status IN ('pending','claimed') OR retry_state IN ('received','claimed','admitted')) LIMIT 1`, [input.flowId]);
       const reject = isTerminalCancellation(run.status) ? 'cancelled'
         : await hasResultSaveFailure(tx, input.flowId) ? 'run_not_retryable'
-        : active.length ? 'retry_already_open' : run.status !== 'failed' || run.completed_at === null ? 'run_not_retryable' : null;
+        : (active.length || await hasOpenWebRetry(tx, input.flowId)) ? 'retry_already_open' : run.status !== 'failed' || run.completed_at === null ? 'run_not_retryable' : null;
       const status = reject === null ? 'received' : 'rejected';
       const stamp = tx.dialect.now();
       const timestamp = await dbClock(tx);
@@ -334,6 +335,7 @@ export class SqlAuditedRetryLedger implements AuditedRetryDagLedger {
         throw new Error('An unclaimed retry has a persisted claim generation');
       }
       if (generation !== input.expectedClaimGeneration) throw new AuditedRetryError('stale_claim');
+      if (await hasOpenWebRetry(tx, input.flowId)) throw new AuditedRetryError('not_retryable');
       const leaseExpiresAtMs = now + input.leaseMs;
       changed((await tx.exec(`UPDATE flow_retry_requests SET retry_state='claimed',claim_token=?,claim_engine=?,
         lease_expires_at_ms=?,attempts=?,gmt_modified=? WHERE request_id=? AND status='v2_managed' AND attempts=?`,
@@ -471,6 +473,8 @@ export class SqlAuditedRetryLedger implements AuditedRetryDagLedger {
       };
       if (Number(run.retry_epoch ?? 0) !== input.previousEpoch) return reject('epoch_conflict');
       if (run.status !== 'failed' || run.completed_at === null || await hasResultSaveFailure(tx, input.flowId)) return reject('not_retryable');
+      // A competing Web request is a temporary fence, not a terminal rejection of this lease.
+      if (await hasOpenWebRetry(tx, input.flowId)) throw new AuditedRetryError('not_retryable');
       let authority: AuditedRetryDagAdmissionAuthority | undefined;
       try {
         // v2 requires a checkpoint prepared for this exact locked run and retry target.

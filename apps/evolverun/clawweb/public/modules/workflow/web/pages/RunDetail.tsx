@@ -89,6 +89,7 @@ function RunDetailContent({ flowId, searchParams, ancestors, readOnly = false, h
   const [analyzeModalOpen, setAnalyzeModalOpen] = useState(false)
   const [autoHealRun, setAutoHealRun] = useState<FlowRun | null>(null)
   const [approvalCard, setApprovalCard] = useState<ApprovalCardSummary | null>(null)
+  const [checkingRetrySource, setCheckingRetrySource] = useState(false)
 
   const approvalsQuery = useFlowApprovals(flowId ?? '')
   const approvalCards = approvalsQuery.data?.items ?? []
@@ -102,6 +103,14 @@ function RunDetailContent({ flowId, searchParams, ancestors, readOnly = false, h
     error: runErrorObj,
     refetch: refetchRun,
   } = useFlowRun(flowId ?? '')
+  const checkRetrySource = useCallback(async () => {
+    setCheckingRetrySource(true)
+    try {
+      await refetchRun()
+    } finally {
+      setCheckingRetrySource(false)
+    }
+  }, [refetchRun])
   const analyzeMutation = useAnalyzeRun()
   const resetAnalysisMutation = useResetAnalysisRun()
   const analysisProgressQuery = useAnalysisProgress(
@@ -150,6 +159,7 @@ function RunDetailContent({ flowId, searchParams, ancestors, readOnly = false, h
   }, [])
 
   const run = runDetail?.run
+  const retrySourceBlocker = runDetail?.retrySourceBlocker
   const nodes = useMemo(() => runDetail?.nodes ?? [], [runDetail?.nodes])
   const workspaceReturnUrl = run?.workflow_id
     ? (() => {
@@ -243,6 +253,10 @@ function RunDetailContent({ flowId, searchParams, ancestors, readOnly = false, h
           <RunSummaryHeader
             readOnly={readOnly}
             recoveryExecutionEnabled={recoveryExecutionEnabled}
+            retrySourceBlocker={retrySourceBlocker}
+            retryDelivery={runDetail?.retryDelivery}
+            checkingRetrySource={checkingRetrySource}
+            onCheckRetrySource={checkRetrySource}
             run={run}
             nodes={nodes}
             nodeCount={nodeProgress.total}
@@ -271,6 +285,7 @@ function RunDetailContent({ flowId, searchParams, ancestors, readOnly = false, h
               flowId={flowId ?? ''}
               runStatus={run.status}
               nodes={nodes}
+              suppressRetry={runDetail?.retryDelivery === 'run-id-mailbox' || retrySourceBlocker !== undefined || checkingRetrySource}
             />
           </div>}
 

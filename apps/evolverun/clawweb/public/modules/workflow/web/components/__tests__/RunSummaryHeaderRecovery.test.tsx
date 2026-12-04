@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MemoryRouter } from 'react-router-dom'
-import type { FlowRun, NodeExecution } from '@avernet/clawweb-shared/web/types'
+import type { FlowRun, NodeExecution, RetrySourceBlocker } from '@avernet/clawweb-shared/web/types'
 import RunSummaryHeader from '../RunSummaryHeader'
 
 const flow = 'flow/1'
@@ -68,6 +68,80 @@ describe('RunSummaryHeader recovery actions', () => {
     for (const fetchRecord of Object.values(records)) expect(fetchRecord).toHaveBeenCalledTimes(2)
   })
 
+  it('queues the exact node and retry generation without claiming it started', async () => {
+    network.mockImplementation(async (url, init) => {
+      if (init?.method !== 'POST') return Response.json({ status: 'queued', flowId: flow, requestId: url.split('/').at(-1) })
+      const { nodeId, requestId } = JSON.parse(init.body)
+      return Response.json({ ok: true, outcome: 'queued', flowId: flow, nodeId, requestId }, { status: 202 })
+    })
+    const { user } = setup([node('review')], { retryDelivery: 'run-id-mailbox', run: { ...run, retry_epoch: 3 } })
+    await user.click(retryAction())
+    expect(screen.getByRole('form', { name: '重试失败节点' })).toHaveTextContent('在原运行中重试：review')
+    expect(screen.queryByText(/向原会话发送/)).not.toBeInTheDocument()
+    await user.click(submit())
+    expect(await screen.findByText(/已提交重试请求，等待/)).toBeInTheDocument()
+    expect(retryAction()).toBeDisabled()
+    expect(network.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(1)
+    expect(network.mock.calls[0][0]).toBe('/api/runs/flow%2F1/retry')
+    expect(JSON.parse(network.mock.calls[0][1].body)).toEqual({ nodeId: 'review', expectedEpoch: 3,
+      requestId: expect.stringMatching(/^web-retry-[0-9a-f-]{36}$/) })
+  })
+
+  it('does not accept a legacy chat receipt for a Run-ID submission or send again', async () => {
+    network.mockResolvedValue(Response.json({ ok: true, outcome: 'sent', messageId: 'unexpected-message' }))
+    const { user } = setup([node('review')], { retryDelivery: 'run-id-mailbox' })
+    await user.click(retryAction())
+    await user.click(submit())
+    expect(await screen.findByText(/未确认重试请求是否提交/)).toBeInTheDocument()
+    expect(retryAction()).toBeDisabled()
+    expect(network.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(1)
+  })
+
+  it('cannot unlock a queued Run-ID attempt by reopening the same Run view', async () => {
+    network.mockImplementation(async (url, init) => {
+      if (init?.method !== 'POST') return Response.json({ status: 'queued', flowId: flow, requestId: url.split('/').at(-1) })
+      const { nodeId, requestId } = JSON.parse(init.body)
+      return Response.json({ ok: true, outcome: 'queued', flowId: flow, nodeId, requestId }, { status: 202 })
+    })
+    const { user, update } = setup([node('review')], { retryDelivery: 'run-id-mailbox' })
+    await user.click(retryAction())
+    await user.click(submit())
+    expect(await screen.findByText(/已提交重试请求，等待/)).toBeInTheDocument()
+    update({ run: { ...run, flow_id: 'another' } })
+    update({ run })
+    expect(retryAction()).toBeDisabled()
+    expect(screen.queryByRole('button', { name: /已核对/ })).not.toBeInTheDocument()
+    expect(network.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(1)
+  })
+
+  it('allows a new id only after the server confirms expiry of the exact retry', async () => {
+    network.mockImplementation(async (url, init) => {
+      if (init?.method !== 'POST') return Response.json({ flowId: flow, requestId: url.split('/').at(-1), status: 'expired' })
+      const { nodeId, requestId } = JSON.parse(init.body)
+      return Response.json({ ok: true, outcome: 'queued', flowId: flow, nodeId, requestId }, { status: 202 })
+    })
+    const { user } = setup([node('review')], { retryDelivery: 'run-id-mailbox' })
+    await user.click(retryAction())
+    await user.click(submit())
+    expect(await screen.findByText(/重试请求已过期/)).toBeInTheDocument()
+    expect(retryAction()).toBeEnabled()
+    await user.click(retryAction())
+    await user.click(submit())
+    const posts = network.mock.calls.filter(([, init]) => init?.method === 'POST')
+    expect(posts).toHaveLength(2)
+    expect(JSON.parse(posts[1][1].body).requestId).not.toBe(JSON.parse(posts[0][1].body).requestId)
+  })
+
+  it('requires new confirmation if the chosen transport changes', async () => {
+    const { user, update } = setup([node('review')])
+    await user.click(retryAction())
+    const oldForm = screen.getByRole('form', { name: '重试失败节点' })
+    update({ retryDelivery: 'run-id-mailbox' })
+    expect(oldForm).not.toBeInTheDocument()
+    fireEvent.submit(oldForm)
+    expect(network).not.toHaveBeenCalled()
+  })
+
   it('requires a choice for multiple nodes and keeps errors truthful', async () => {
     network.mockResolvedValue(Response.json({ error: 'not_eligible', message: 'private route diagnostics' }, { status: 409 }))
     const time = '2026-12-02T07:00:00Z'
@@ -105,6 +179,45 @@ describe('RunSummaryHeader recovery actions', () => {
     expect(retryAction()).toHaveAccessibleDescription(expect.stringContaining(reason))
     expect(screen.getByText(`重试失败节点：${reason}`)).toBeVisible()
     await user.click(retryAction())
+    expect(screen.queryByRole('form', { name: '重试失败节点' })).not.toBeInTheDocument()
+    expect(network).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['unverified_launch', '无法验证原始启动，不能在原会话中重试。请联系工作流负责人。'],
+    ['__proto__', '无法确认重试来源，不能在原会话中重试。'],
+  ])('blocks original-session retry for %s and leaves rerun available', async (blocker, reason) => {
+    const { user } = setup([node('review')], { retrySourceBlocker: blocker as RetrySourceBlocker })
+    expect(retryAction()).toBeDisabled()
+    expect(retryAction()).toHaveAccessibleDescription(`重试失败节点：${reason}`)
+    expect(screen.getByText(`重试失败节点：${reason}`)).toBeVisible()
+    await user.click(retryAction())
+    expect(screen.queryByRole('form', { name: '重试失败节点' })).not.toBeInTheDocument()
+    expect(network).not.toHaveBeenCalled()
+
+    network.mockResolvedValue(Response.json({ ok: true, outcome: 'sent', messageId: 'rerun-1', newFlowId: null }))
+    expect(rerunAction()).toBeEnabled()
+    await user.click(rerunAction())
+    expect(await screen.findByRole('status')).toHaveTextContent('已发送')
+    expect(network).toHaveBeenCalledExactlyOnceWith('/api/runs/flow%2F1/rerun', expect.objectContaining({ method: 'POST' }))
+  })
+
+  it('discards an open retry confirmation when the original route becomes invalid', async () => {
+    const { user, update } = setup([node('review')])
+    await user.click(retryAction())
+    expect(submit()).toBeEnabled()
+    const staleForm = screen.getByRole('form', { name: '重试失败节点' })
+
+    update({ retrySourceBlocker: 'invalid_original_route' })
+    expect(retryAction()).toBeDisabled()
+    expect(retryAction()).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.getByText('重试失败节点：原会话路由无效，不能在原会话中重试。')).toBeVisible()
+    expect(staleForm).not.toBeInTheDocument()
+    fireEvent.submit(staleForm)
+    expect(network).not.toHaveBeenCalled()
+
+    update({ retrySourceBlocker: undefined })
+    expect(retryAction()).toBeEnabled()
     expect(screen.queryByRole('form', { name: '重试失败节点' })).not.toBeInTheDocument()
     expect(network).not.toHaveBeenCalled()
   })

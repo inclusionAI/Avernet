@@ -1,8 +1,8 @@
 # Run recovery: rerun and retry
 
-Run recovery sends a new command to the Bot that started a run. It is separate
-from terminal callback compensation, which re-delivers a notification and
-never starts or resumes execution.
+Recovery can replay a launch in a new Run or resume a failed node in the same
+Run. It is separate from terminal callback compensation, which re-delivers a
+notification and never starts or resumes execution.
 
 ## Single-run controls in Run Detail
 
@@ -11,6 +11,24 @@ original Bot is known). Retry remains visible but disabled when the run is not
 failed, the original Bot is unknown, no node's latest execution is failed, or
 the retry generation is invalid. The summary explains why without requiring a
 hover. Read-only details do not show these controls.
+
+On a chat-delivery host, an authorized Run Detail (`GET /api/runs/:flowId`)
+can include an optional `retrySourceBlocker` for a failed run. The same
+verified principal must have both run view and recovery execution access. The
+server checks persisted source evidence without contacting the Bot or creating
+a retry. `unverified_launch` means the configured recovery journal could not
+verify the run's original launch; `invalid_original_route` means the recorded
+Bot or original session could not be validated by this recovery path.
+`not_eligible` indicates an ineligible run, and `source_check_unavailable` a
+temporary failure to read or check the source. The browser disables the
+failed-node retry control when a blocker is returned and preserves older
+servers' behavior when it is omitted. Temporary unavailability can be
+checked again with a read-only refresh. A definitive `invalid_source` from a
+retry POST invalidates that confirmation and refreshes the detail without
+resending. The response contains no journal data.
+A source check does not reserve an attempt or prove delivery: the retry POST
+still independently checks authorization, source, node, epoch and transport.
+This check does not change the full-run replay path.
 
 `RunDetail` accepts `recoveryExecutionEnabled` (default `true`). A host that
 does not expose single-run recovery can pass `false` to disable the summary's
@@ -26,25 +44,77 @@ verified principal resolver. A user header or a decoded, unverified IAM cookie
 is not a principal. Reads in these endpoints are not cacheable.
 
 Single-run operations allow a verified administrator, or the recorded Bot owner
-with execute permission for the workflow and that Bot. The same Bot and
-lifecycle stage are used as recorded in the run. The server generates the request
-ID and validates the target and launch input; the browser does not supply the
-command, Bot, stage, or session.
+with execute permission for the workflow and that Bot. Run-ID retry additionally
+checks the verified operator’s view permission on the specific Run. For chat
+delivery the service validates and uses the recorded Bot and lifecycle stage and
+generates the request ID. The browser never supplies a command, Bot, stage or
+session.
 
 | Route | Body | Meaning |
 | --- | --- | --- |
 | `POST /api/runs/:flowId/rerun` | `{}` | Replay the original launch against the original Bot in a fresh session. Never overwrite the original run. |
-| `POST /api/runs/:flowId/retry` | `{ "nodeId": "content-analysis", "expectedEpoch": 0 }` | Send a retry for the selected failed node to the original Bot/session, retaining the same run ID. |
+| `POST /api/runs/:flowId/retry` | `{ "nodeId": "content-analysis", "expectedEpoch": 0, "requestId": "web-retry-<UUID>" }` | On a Run-ID host, durably queue the exact node/epoch for the native owner. Returns `202` with `outcome: "queued"` and the same Run, node and request ID. |
+| `POST /api/runs/:flowId/retry` | `{ "nodeId": "content-analysis", "expectedEpoch": 0 }` | On a legacy chat-delivery host only, send a retry command to the original Bot/session. |
+| `GET /api/runs/:flowId/retry/:requestId` | — | Read the original submitter's exact request status (`queued`, `admitted`, `not_admitted`, or `expired`). Requires current view and execute access to the Run. |
 
 `expectedEpoch` is captured from the displayed Run Detail's `retry_epoch` when
 opening the retry confirmation. It must be a nonnegative safe integer below
-`Number.MAX_SAFE_INTEGER`, so the next generation can also be represented.
+`Number.MAX_SAFE_INTEGER`; the mailbox path also requires it to be below
+`2,147,483,647` (the storage limit). The next generation must be representable.
 Only an omitted `retry_epoch` in a complete legacy Run Detail is interpreted as
 `0`; an invalid value (including `null`) does not enable confirmation. If the
 displayed run changes before submission, the operator must review it again.
 The request never switches silently to a newer generation. If the stored
 generation has changed, the API returns `409 not_eligible` without sending a
 command. Reload the run before deciding whether to retry the newer failure.
+
+### Run-ID mailbox (`web-v1`)
+
+Opt-in hosts expose `retryDelivery: "run-id-mailbox"` to authorized viewers on
+eligible standalone Run Details with an authorized worker for the recorded Bot.
+Unconfigured Bots keep the host’s existing legacy behavior. This selects the **single** failed-node action;
+rerun and batch behavior are unchanged. No signed chat-launch record, BaaS lookup,
+or remapped chat session is used for this action, including for BCS-origin runs
+if the compatible ClawMind worker still owns the recorded native state. The
+original definition and checkpoint remain authoritative. A shared mirror is not
+executable. The UI says queued, not started or successful, and shows progress
+from the original Run. The older intervention shortcut is not an alternate
+transport for a failed Run on these hosts.
+
+- The request binds the exact Run, workflow, recorded Bot, selected failed
+  node, original epoch, verified actor, and server-selected environment to a unique browser request ID. New
+  rows are scoped to that attempt; identical replays acknowledge the existing
+  request without re-enqueueing, and mismatches or competing open retries
+  conflict. The Run and its latest target execution are checked transactionally.
+- Only the authenticated `web-v1` worker routes can claim these rows. A worker
+  must prove its configured installation, Bot and environment using a signing
+  key separate from the fleet-wide signature. The environment stored at enqueue
+  must match the worker's authorized environment at every mailbox step. The
+  worker offers local Run IDs and rechecks native owner/session, node and epoch
+  under the per-Run recovery lock. The browser cannot choose the worker or the environment.
+  It resumes through the distinct `web-v1` admission route; server-side CAS
+  checks the claim and generation and records the receipt in the same
+  transaction as the new checkpoint. After a crash or lost reply, the
+  native journal can reconcile the same admission, not open a new one.
+  If an exact denial and unchanged predecessors cannot be proven, the engine
+  leaves the retry paused rather than overwriting newer state or starting
+  uncertain work. Legacy mailbox consumers cannot claim or settle these rows;
+  there is no fallback to chat or legacy admission.
+- A queued request alone is neither proof that a worker still owns the Run nor
+  proof of execution. Unadmitted requests expire after ten minutes, are not
+  reassigned automatically, and cannot be withdrawn via the Run's abort action
+  (the Run is still failed while queued). The UI may allow another confirmation
+  after an authoritative `not_admitted`/`expired` status, not from a local timer
+  or a missing response. If the original engine state is gone, the workflow
+  cannot continue from its Web mirror. If the prior attempt is unresolved,
+  reconcile it rather than retrying an ambiguous execution.
+- Upgrade the Web server and UI and verify the matching worker protocol on the
+  target lifecycle environment before enabling. Keep the feature off on mixed
+  Web hosts. During rollbacks stop admitting new requests first and keep the
+  signed worker endpoints available until outstanding requests are reconciled.
+  Verify with a dedicated test Run, not an affected business Run.
+
+### Chat delivery
 
 A BaaS receipt confirms **acceptance**, not successful execution. The single
 rerun response returns `messageId` as a receipt and `newFlowId: null`; check the
@@ -59,7 +129,7 @@ show the node as pending. TaskGuard independently validates the failed node in
 its native state before reopening a run.
 A transport uncertainty is not retried automatically by the adapter.
 
-### OpenClaw message-delivery hosts
+#### OpenClaw message-delivery hosts
 
 Hosts can opt into `deliveryMode: "openclaw-message"` when they provide a
 `resolveSender` that checks the original Bot and route are OpenClaw. Both
