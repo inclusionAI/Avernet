@@ -291,7 +291,10 @@ async def bindings(
     if config.catalog_source != "backend":
         return await reply()
     data = await run_in_threadpool(
-        drafts.get().get, get_current_avernet_tenant(), bot.entity_id, bot.bot_id
+        drafts.get().read_binding_draft,
+        get_current_avernet_tenant(),
+        bot.entity_id,
+        bot.bot_id,
     )
     response.headers["ETag"] = f'"{data["etag"]}"'
     return envelope(data, request)
@@ -328,7 +331,7 @@ async def put_bindings(
         raise HTTPException(412, "Expected the quoted binding revision")
     try:
         data = await run_in_threadpool(
-            drafts.get().replace,
+            drafts.get().replace_binding_draft,
             get_current_avernet_tenant(),
             bot.entity_id,
             bot.bot_id,
@@ -420,7 +423,7 @@ async def strategies(
 ):
     if config.catalog_source == "backend":
         data = await run_in_threadpool(
-            catalog.get().strategies, get_current_avernet_tenant()
+            catalog.get().list_strategy_releases, get_current_avernet_tenant()
         )
         return envelope(data, request)
     return await reply()
@@ -442,7 +445,9 @@ async def evaluators(
     if config.catalog_source != "backend":
         raise HTTPException(503, "Backend evaluator catalog is not enabled")
     return envelope(
-        await run_in_threadpool(catalog.get().evaluators, get_current_avernet_tenant()),
+        await run_in_threadpool(
+            catalog.get().list_evaluator_releases, get_current_avernet_tenant()
+        ),
         request,
     )
 

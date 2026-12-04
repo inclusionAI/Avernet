@@ -27,7 +27,7 @@ class EvolutionBindingService(EvolutionBindingServiceProtocol):
         self.repo = repo
         self.catalog = catalog
 
-    def get(self, tenant: str, entity: str, bot: str) -> dict[str, Any]:
+    def read_binding_draft(self, tenant: str, entity: str, bot: str) -> dict[str, Any]:
         record = self.repo.get(get_current_env(), tenant, entity, bot)
         if record is None:
             return {"bindings": [], "etag": "", "state": "draft"}
@@ -37,7 +37,7 @@ class EvolutionBindingService(EvolutionBindingServiceProtocol):
             "state": "draft",
         }
 
-    def replace(
+    def replace_binding_draft(
         self,
         tenant: str,
         entity: str,

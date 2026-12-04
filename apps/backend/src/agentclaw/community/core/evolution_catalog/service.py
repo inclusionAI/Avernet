@@ -51,7 +51,7 @@ class EvolutionCatalogService(EvolutionCatalogServiceProtocol):
             raise ReleaseOutsideScope
         return self.releases.insert(get_current_env(), tenant, verified)
 
-    def strategies(self, tenant: str) -> StrategyCatalog:
+    def list_strategy_releases(self, tenant: str) -> StrategyCatalog:
         records = self.releases.registrations(get_current_env(), tenant, "strategy")
         # Registration is not conformance or run admission. Never project runtime metadata.
         return StrategyCatalog(
@@ -69,7 +69,7 @@ class EvolutionCatalogService(EvolutionCatalogServiceProtocol):
             ]
         )
 
-    def evaluators(self, tenant: str) -> EvaluatorCatalog:
+    def list_evaluator_releases(self, tenant: str) -> EvaluatorCatalog:
         records = self.releases.registrations(get_current_env(), tenant, "evaluator")
         return EvaluatorCatalog(
             evaluators=[

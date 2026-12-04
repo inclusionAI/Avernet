@@ -9,10 +9,12 @@ class BindingPreconditionFailed(Exception):
 @runtime_checkable
 class EvolutionBindingServiceProtocol(Protocol):
     @abstractmethod
-    def get(self, tenant: str, entity: str, bot: str) -> dict[str, Any]: ...
+    def read_binding_draft(
+        self, tenant: str, entity: str, bot: str
+    ) -> dict[str, Any]: ...
 
     @abstractmethod
-    def replace(
+    def replace_binding_draft(
         self,
         tenant: str,
         entity: str,

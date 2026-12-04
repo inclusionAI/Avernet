@@ -70,7 +70,7 @@ def test_publish_and_read_without_upstream(world, app_with_testing_modules):
     assert not world.get(EvolutionControlClientFactory).calls
     assert (
         not world.get(EvolutionCatalogServiceProtocol)
-        .strategies("another-tenant")
+        .list_strategy_releases("another-tenant")
         .strategies
     )
     assert not world.get(EvolutionReleaseRepositoryProtocol).registrations(
@@ -109,7 +109,7 @@ def test_rejected_descriptors_never_enter_catalog(world, app_with_testing_module
     )
     assert (
         not world.get(EvolutionCatalogServiceProtocol)
-        .strategies(DEFAULT_AVERNET_TENANT)
+        .list_strategy_releases(DEFAULT_AVERNET_TENANT)
         .strategies
     )
 
