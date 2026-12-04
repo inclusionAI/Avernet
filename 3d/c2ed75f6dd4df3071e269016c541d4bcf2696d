@@ -1,0 +1,31 @@
+apps/frontend/src/pages/Market/SkillMarket/SkillMarketComponents.tsx
+  s_56f828178ac5ee::t_f8ce83eb46876c 493
+  s_56f828178ac5ee::t_af3f061afdd77b 562
+apps/frontend/src/pages/Assistant/Skill/SkillTab.tsx
+  s_56f828178ac5ee::t_af3f061afdd77b 174-181,542,548
+apps/frontend/src/hooks/useSkillMarket.ts
+  s_56f828178ac5ee::t_3edee05f0ef4b2 18-21
+  s_56f828178ac5ee::t_af3f061afdd77b 924,927-936,942,1011
+apps/frontend/src/hooks/useSkillSets.ts
+  s_56f828178ac5ee::t_af3f061afdd77b 471-474,482
+apps/frontend/src/hooks/useServiceSkillSets.ts
+  s_56f828178ac5ee::t_af3f061afdd77b 430,434-438,446,515
+apps/frontend/src/hooks/__tests__/useSkillMarket.addSkillsToSet.test.ts
+  s_56f828178ac5ee::t_3edee05f0ef4b2 1-81
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "3dc2ed75f6dd4df3071e269016c541d4bcf2696d",
+  "prompts": {},
+  "sessions": {
+    "s_56f828178ac5ee": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23fc9-623c-7180-ad60-0e767d6853e2",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    }
+  }
+}
