@@ -39,7 +39,7 @@ const MATRIX_BASELINE: Record<string, WorkOrderTypeMeta> = {
   // bot-public-risk-check：Bot 公开风险前置检测结果通知（后端 #3224 已推送）
   BOT_PUBLIC_RISK: { label: 'Bot公开风险检测', tone: 'purple', category: 'NOTICE' },
   // Todo 产品通知：执行过程需要 Human 进入处理、补充、验收，以及完成/中断结果通知。
-  TODO_HUMAN_ACTION_REQUIRED: { label: '待办人工处理', tone: 'blue', category: 'NOTICE' },
+  TODO_HUMAN_ACTION_REQUIRED: { label: '待办人工介入', tone: 'blue', category: 'NOTICE' },
   TODO_BOT_INFORMATION_REQUIRED: { label: '待办补充信息', tone: 'blue', category: 'NOTICE' },
   TODO_EXECUTION_INTERRUPTED: { label: '待办执行中断', tone: 'orange', category: 'NOTICE' },
   TODO_VERIFICATION_REQUIRED: { label: '待办验收', tone: 'blue', category: 'NOTICE' },
