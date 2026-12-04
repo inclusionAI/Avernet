@@ -3,9 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
-from datetime import datetime
 from typing import Any, Iterable
-from urllib.parse import urlsplit
 
 from injector import inject
 
@@ -60,12 +58,11 @@ from agentclaw.community.core.task.todos.stage_models import (
 )
 from agentclaw.community.core.task.todos.service_protocol import TodoServiceProtocol
 from agentclaw.community.core.task.todos.source_models import (
-    MAX_TODO_SOURCE_CONTAINER_ID_LENGTH,
-    MAX_TODO_SOURCE_ITEM_ID_LENGTH,
-    MAX_TODO_SOURCE_UPDATED_AT_LENGTH,
-    MAX_TODO_SOURCE_URL_LENGTH,
     TodoSourceInput,
-    normalize_todo_source_metadata,
+    normalize_todo_source_input,
+)
+from agentclaw.community.core.task.todos.todo_import_models import (
+    TodoImportAuditInput,
 )
 from agentclaw.community.core.task.todos.collaboration.protocol import (
     TodoCollaborationEvent,
@@ -183,6 +180,7 @@ class TodoService(TodoServiceProtocol):
         owner: TodoOwnerInput | None = None,
         source: TodoSourceInput | None = None,
         env: str | None = None,
+        import_audit: TodoImportAuditInput | None = None,
     ) -> TodoRecord:
         normalized_space_id = self._space_id(space_id)
         normalized_actor_id = self._required_text(
@@ -227,6 +225,8 @@ class TodoService(TodoServiceProtocol):
             )
         if normalized_source is not None:
             create_args["source"] = normalized_source
+        if import_audit is not None:
+            create_args["import_audit"] = import_audit
         return self._project_todo(self._repository.create_todo(**create_args))
 
     def _project_todo(self, todo: TodoRecord) -> TodoRecord:
@@ -861,42 +861,7 @@ class TodoService(TodoServiceProtocol):
     def _source(cls, value: TodoSourceInput | None) -> TodoSourceInput | None:
         if value is None:
             return None
-        if not isinstance(value, TodoSourceInput):
-            raise ValidationError("source must be a TodoSourceInput")
-        if value.source_type != "dima":
-            raise ValidationError("source type is invalid")
-        url = cls._optional_text(value.url, "source url", MAX_TODO_SOURCE_URL_LENGTH)
-        if url is not None:
-            parsed = urlsplit(url)
-            if parsed.scheme not in {"http", "https"} or not parsed.netloc:
-                raise ValidationError("source url is invalid")
-        updated_at = cls._optional_text(
-            value.updated_at,
-            "source updated_at",
-            MAX_TODO_SOURCE_UPDATED_AT_LENGTH,
-        )
-        if updated_at is not None:
-            try:
-                datetime.fromisoformat(updated_at.replace("Z", "+00:00"))
-            except ValueError as exc:
-                raise ValidationError("source updated_at is invalid") from exc
         try:
-            metadata = normalize_todo_source_metadata(value.metadata)
+            return normalize_todo_source_input(value)
         except ValueError as exc:
             raise ValidationError(str(exc)) from exc
-        return TodoSourceInput(
-            source_type="dima",
-            container_id=cls._required_text(
-                value.container_id,
-                "source container_id",
-                MAX_TODO_SOURCE_CONTAINER_ID_LENGTH,
-            ),
-            item_id=cls._required_text(
-                value.item_id,
-                "source item_id",
-                MAX_TODO_SOURCE_ITEM_ID_LENGTH,
-            ),
-            url=url,
-            updated_at=updated_at,
-            metadata=metadata,
-        )

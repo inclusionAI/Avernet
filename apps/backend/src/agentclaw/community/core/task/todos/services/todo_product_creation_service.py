@@ -10,6 +10,7 @@ from agentclaw.community.core.errors import ValidationError
 from agentclaw.community.core.repository.protocols.task.todos import (
     TodoRepositoryProtocol,
 )
+from agentclaw.community.core.spaces.protocols import SpaceAccessServiceProtocol
 from agentclaw.community.core.task.context_collab.errors import (
     ContextCollabValidationError,
 )
@@ -67,17 +68,34 @@ from agentclaw.community.core.task.todos.product_creation_protocol import (
     TodoProductCreationServiceProtocol,
 )
 from agentclaw.community.core.task.todos.service_protocol import TodoServiceProtocol
-from agentclaw.community.core.task.todos.source_models import TodoSourceInput
+from agentclaw.community.core.task.todos.source_models import (
+    TodoSourceInput,
+    normalize_todo_source_input,
+)
 from agentclaw.community.core.task.todos.stage_models import (
     TodoParticipantBindingInput,
 )
 from agentclaw.community.core.task.todos.template_creation_protocol import (
     TodoTemplateCreationServiceProtocol,
 )
+from agentclaw.community.core.task.todos.todo_import_models import (
+    MAX_IMPORT_DETAIL_LENGTH,
+    TodoImportAction,
+    TodoImportAuditInput,
+    TodoImportOutcome,
+    TodoImportSnapshot,
+    TodoImportTriggerContext,
+    map_todo_import_snapshot,
+)
 
 _MAX_BOT_TEAM_ID_LENGTH = 64
 _MAX_BOT_TEAM_REVISION_ID_LENGTH = 64
 _OWNER_BINDING_KEY = "todo_owner"
+
+
+def _import_failure_detail(exc: Exception) -> str:
+    detail = f"{type(exc).__name__}: {exc}"
+    return detail[:MAX_IMPORT_DETAIL_LENGTH].rstrip()
 
 
 class TodoProductCreationService(TodoProductCreationServiceProtocol):
@@ -91,12 +109,14 @@ class TodoProductCreationService(TodoProductCreationServiceProtocol):
         template_creation: TodoTemplateCreationServiceProtocol,
         product_profiles: ProductProfileServiceProtocol,
         repository: TodoRepositoryProtocol,
+        space_access: SpaceAccessServiceProtocol,
     ) -> None:
         self._todos = todos
         self._bot_teams = bot_teams
         self._template_creation = template_creation
         self._product_profiles = product_profiles
         self._repository = repository
+        self._space_access = space_access
 
     def create_todo(
         self,
@@ -110,6 +130,180 @@ class TodoProductCreationService(TodoProductCreationServiceProtocol):
         source: TodoSourceInput | None = None,
         env: str | None = None,
     ) -> TodoRecord:
+        return self._create_todo(
+            space_id=space_id,
+            actor_id=actor_id,
+            title=title,
+            description=description,
+            executor=executor,
+            owner=owner,
+            source=source,
+            env=env,
+        )
+
+    def import_todo(
+        self,
+        *,
+        space_id: int,
+        actor_id: str,
+        title: str,
+        description: str,
+        executor: TodoExecutorSelection,
+        owner: TodoOwnerInput,
+        source: TodoSourceInput,
+        trigger: TodoImportTriggerContext,
+        env: str | None = None,
+    ) -> TodoImportOutcome:
+        """Create or refresh one Dima Todo through the only import path."""
+
+        if not isinstance(source, TodoSourceInput) or source.source_type != "dima":
+            raise ValidationError("source must be a Dima source")
+        if not isinstance(trigger, TodoImportTriggerContext):
+            raise ValidationError("trigger must be a TodoImportTriggerContext")
+        self._space_access.require_space_member(space_id=space_id, user_id=actor_id)
+        try:
+            source = normalize_todo_source_input(source)
+        except ValueError as exc:
+            raise ValidationError(str(exc)) from exc
+        mapped = map_todo_import_snapshot(
+            TodoImportSnapshot(
+                title=title,
+                description=description,
+                source=source,
+            ),
+            fallback_owner=self._owner(owner),
+        )
+        mapped_owner = self._owner(mapped.owner)
+        normalized_title = self._required_text(
+            mapped.title,
+            "title",
+            MAX_TITLE_LENGTH,
+        )
+        normalized_description = self._text_allow_empty(
+            mapped.description,
+            "description",
+            MAX_DESCRIPTION_LENGTH,
+        )
+        existing_todo_id = self._repository.get_source_binding_todo_id(
+            space_id=space_id,
+            source_type=source.source_type,
+            source_item_id=source.item_id,
+        )
+        if existing_todo_id is not None:
+            return self._refresh_existing_import(
+                space_id=space_id,
+                actor_id=actor_id,
+                env=env,
+                todo_id=existing_todo_id,
+                title=normalized_title,
+                description=normalized_description,
+                owner=mapped_owner,
+                source=source,
+                trigger=trigger,
+            )
+        audit = TodoImportAuditInput(
+            trigger=trigger,
+            action=TodoImportAction.CREATED,
+            detail="created",
+        )
+        try:
+            todo = self._create_todo(
+                space_id=space_id,
+                actor_id=actor_id,
+                title=normalized_title,
+                description=normalized_description,
+                executor=executor,
+                owner=mapped_owner,
+                source=source,
+                env=env,
+                import_audit=audit,
+            )
+            todo = self._project_import_todo(
+                todo=todo,
+                actor_id=actor_id,
+                env=env,
+            )
+        except TodoSourceAlreadyImportedError as exc:
+            return self._refresh_existing_import(
+                space_id=space_id,
+                actor_id=actor_id,
+                env=env,
+                todo_id=exc.existing_todo_id,
+                title=normalized_title,
+                description=normalized_description,
+                owner=mapped_owner,
+                source=source,
+                trigger=trigger,
+            )
+        return TodoImportOutcome(
+            todo=todo,
+            action=TodoImportAction.CREATED,
+        )
+
+    def _refresh_existing_import(
+        self,
+        *,
+        space_id: int,
+        actor_id: str,
+        env: str | None,
+        todo_id: str,
+        title: str,
+        description: str,
+        owner: TodoOwnerInput,
+        source: TodoSourceInput,
+        trigger: TodoImportTriggerContext,
+    ) -> TodoImportOutcome:
+        outcome = self._repository.update_imported_todo(
+            space_id=space_id,
+            todo_id=todo_id,
+            title=title,
+            description=description,
+            owner_user_id=owner.user_id,
+            owner_user_name=owner.user_name,
+            source=source,
+            import_audit=TodoImportAuditInput(
+                trigger=trigger,
+                action=TodoImportAction.UPDATED,
+            ),
+        )
+        return TodoImportOutcome(
+            todo=self._project_import_todo(
+                todo=outcome.todo,
+                actor_id=actor_id,
+                env=env,
+            ),
+            action=outcome.action,
+        )
+
+    def _project_import_todo(
+        self,
+        *,
+        todo: TodoRecord,
+        actor_id: str,
+        env: str | None,
+    ) -> TodoRecord:
+        try:
+            return self._todos.get_todo(
+                todo_id=todo.todo_id,
+                actor_id=actor_id,
+                env=env,
+            )
+        except Exception:
+            return todo
+
+    def _create_todo(
+        self,
+        *,
+        space_id: int,
+        actor_id: str,
+        title: str,
+        description: str,
+        executor: TodoExecutorSelection,
+        owner: TodoOwnerInput,
+        source: TodoSourceInput | None = None,
+        env: str | None = None,
+        import_audit: TodoImportAuditInput | None = None,
+    ) -> TodoRecord:
         normalized_title = self._required_text(title, "title", MAX_TITLE_LENGTH)
         normalized_description = self._text_allow_empty(
             description,
@@ -122,17 +316,22 @@ class TodoProductCreationService(TodoProductCreationServiceProtocol):
         if executor_kind is TodoExecutorKind.BOT:
             if executor.revision_id is not None:
                 raise ValidationError("revision_id is not allowed for a Bot executor")
-            return self._todos.create_todo(
-                space_id=space_id,
-                actor_id=actor_id,
-                title=normalized_title,
-                description=normalized_description,
-                bot_id=self._required_text(
+            create_args: dict[str, object] = {
+                "space_id": space_id,
+                "actor_id": actor_id,
+                "title": normalized_title,
+                "description": normalized_description,
+                "bot_id": self._required_text(
                     executor.id, "executor id", MAX_BOT_ID_LENGTH
                 ),
-                owner=normalized_owner,
-                source=source,
-                env=env,
+                "owner": normalized_owner,
+                "source": source,
+                "env": env,
+            }
+            if import_audit is not None:
+                create_args["import_audit"] = import_audit
+            return self._todos.create_todo(
+                **create_args,  # type: ignore[arg-type]
             )
 
         bot_team_id = self._required_text(
@@ -163,22 +362,27 @@ class TodoProductCreationService(TodoProductCreationServiceProtocol):
             raise TodoTemplateValidationError(
                 "revision does not belong to the selected Bot team"
             )
-        return self._template_creation.create_todo_from_template(
-            space_id=space_id,
-            actor_id=actor_id,
-            template_id=bot_team_id,
-            template_version_id=revision_id,
-            title=normalized_title,
-            description=normalized_description,
-            bindings={
+        template_args: dict[str, object] = {
+            "space_id": space_id,
+            "actor_id": actor_id,
+            "template_id": bot_team_id,
+            "template_version_id": revision_id,
+            "title": normalized_title,
+            "description": normalized_description,
+            "bindings": {
                 _OWNER_BINDING_KEY: TodoParticipantBindingInput(
                     subject_type="human",
                     subject_id=normalized_owner.user_id,
                     subject_name=normalized_owner.user_name,
                 )
             },
-            source=source,
-            env=env,
+            "source": source,
+            "env": env,
+        }
+        if import_audit is not None:
+            template_args["import_audit"] = import_audit
+        return self._template_creation.create_todo_from_template(
+            **template_args,  # type: ignore[arg-type]
         )
 
     async def import_dima_todos(
@@ -218,9 +422,13 @@ class TodoProductCreationService(TodoProductCreationServiceProtocol):
     ) -> TodoDimaImportResult:
         status = TodoDimaImportStatus.IMPORTED
         todo_id: str | None = None
+        trigger = TodoImportTriggerContext(
+            trigger_type="manual",
+            imported_by=actor_id,
+        )
         try:
-            todo = await asyncio.to_thread(
-                self.create_todo,
+            outcome = await asyncio.to_thread(
+                self.import_todo,
                 space_id=space_id,
                 actor_id=actor_id,
                 title=item.title,
@@ -228,13 +436,20 @@ class TodoProductCreationService(TodoProductCreationServiceProtocol):
                 executor=executor,
                 owner=owner,
                 source=item.source,
+                trigger=trigger,
                 env=env,
             )
-            todo_id = todo.todo_id
-        except TodoSourceAlreadyImportedError as exc:
-            status = TodoDimaImportStatus.DUPLICATE
-            todo_id = exc.existing_todo_id
-        except Exception:
+            todo_id = outcome.todo.todo_id
+            if outcome.action is not TodoImportAction.CREATED:
+                status = TodoDimaImportStatus.DUPLICATE
+        except Exception as exc:
+            await asyncio.to_thread(
+                self.record_import_failure,
+                space_id=space_id,
+                source=item.source,
+                trigger=trigger,
+                detail=_import_failure_detail(exc),
+            )
             return TodoDimaImportResult(
                 source_work_item_id=item.source.item_id,
                 status=TodoDimaImportStatus.FAILED,
@@ -259,6 +474,27 @@ class TodoProductCreationService(TodoProductCreationServiceProtocol):
             todo_id=todo_id,
             product_runtime_status=TodoProductColletStatus.NOT_APPLICABLE,
         )
+
+    def record_import_failure(
+        self,
+        *,
+        space_id: int,
+        source: TodoSourceInput,
+        trigger: TodoImportTriggerContext,
+        detail: str,
+    ) -> None:
+        try:
+            self._repository.record_import_failure(
+                space_id=space_id,
+                source=source,
+                import_audit=TodoImportAuditInput(
+                    trigger=trigger,
+                    action=TodoImportAction.FAILED,
+                    detail=detail,
+                ),
+            )
+        except Exception:
+            pass
 
     @staticmethod
     def _dima_import_items(

@@ -24,7 +24,6 @@ from agentclaw.community.core.task.todos.errors import (
     TodoBotScopeError,
     TodoTemplateStateConflictError,
     TodoTemplateValidationError,
-    TodoSourceAlreadyImportedError,
 )
 from agentclaw.community.core.task.todos.models import TodoRecord, TodoStatus
 from agentclaw.community.core.task.todos.product_creation_models import (
@@ -36,6 +35,12 @@ from agentclaw.community.core.task.todos.services.todo_auto_import_service impor
     TodoAutoImportService,
 )
 from agentclaw.community.core.task.todos.source_models import TodoSourceInput
+from agentclaw.community.core.task.todos.todo_import_models import (
+    SYSTEM_AUTO_IMPORT_ACTOR,
+    TodoImportAction,
+    TodoImportOutcome,
+    TodoImportTriggerContext,
+)
 
 NOW = datetime(2026, 11, 25, 8, 0, tzinfo=timezone.utc)
 
@@ -229,27 +234,45 @@ class _ProductCreation:
         self.duplicate = False
         self.failure = False
 
-    def create_todo(self, **kwargs: Any) -> TodoRecord:
+    def import_todo(self, **kwargs: Any) -> TodoImportOutcome:
         self.calls.append(kwargs)
         if self.duplicate:
-            raise TodoSourceAlreadyImportedError("existing_todo")
+            return TodoImportOutcome(
+                todo=TodoRecord(
+                    todo_id="existing_todo",
+                    space_id=kwargs["space_id"],
+                    title=kwargs["title"],
+                    description=kwargs["description"],
+                    bot_id="",
+                    bot_name="",
+                    status=TodoStatus.NOT_STARTED,
+                    collab_context_id=None,
+                    created_by=kwargs["actor_id"],
+                    created_at=NOW,
+                    updated_at=NOW,
+                ),
+                action=TodoImportAction.UPDATED,
+            )
         if self.failure:
             raise RuntimeError("provider unavailable")
         executor = kwargs["executor"]
-        return TodoRecord(
-            todo_id="todo_1",
-            space_id=kwargs["space_id"],
-            title=kwargs["title"],
-            description=kwargs["description"],
-            bot_id="",
-            bot_name="",
-            status=TodoStatus.NOT_STARTED,
-            collab_context_id=None,
-            created_by=kwargs["actor_id"],
-            created_at=NOW,
-            updated_at=NOW,
-            template_id=executor.id,
-            template_version_id=executor.revision_id,
+        return TodoImportOutcome(
+            todo=TodoRecord(
+                todo_id="todo_1",
+                space_id=kwargs["space_id"],
+                title=kwargs["title"],
+                description=kwargs["description"],
+                bot_id="",
+                bot_name="",
+                status=TodoStatus.NOT_STARTED,
+                collab_context_id=None,
+                created_by=kwargs["actor_id"],
+                created_at=NOW,
+                updated_at=NOW,
+                template_id=executor.id,
+                template_version_id=executor.revision_id,
+            ),
+            action=TodoImportAction.CREATED,
         )
 
 
@@ -535,6 +558,11 @@ def test_any_rule_reader_can_create_with_rule_owned_scope() -> None:
                 user_name="user_1",
             ),
             "source": _source(),
+            "trigger": TodoImportTriggerContext(
+                trigger_type="auto",
+                imported_by=SYSTEM_AUTO_IMPORT_ACTOR,
+                trigger_rule_id=rule.rule_id,
+            ),
         }
     ]
 
@@ -628,7 +656,7 @@ def test_process_item_retry_after_duplicate_records_existing_todo() -> None:
         _checkpoint(
             status=TodoAutoImportProgressStatus.DUPLICATE,
             todo_id="existing_todo",
-            detail="Dima item already imported",
+            detail="Dima item updated",
         )
     ]
 

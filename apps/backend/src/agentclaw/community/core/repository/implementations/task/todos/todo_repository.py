@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import uuid
+from dataclasses import replace
 from datetime import datetime, timezone
 
 from injector import inject
@@ -14,6 +15,7 @@ from agentclaw.community.core.repository.implementations.task.todos.models impor
     TodoAcceptanceModel,
     TodoArtifactModel,
     TodoExecutionModel,
+    TodoImportAuditModel,
     TodoModel,
     TodoSourceBindingModel,
     TodoStageInstanceModel,
@@ -34,6 +36,14 @@ from agentclaw.community.core.task.todos.models import (
     TodoStatus,
 )
 from agentclaw.community.core.task.todos.source_models import TodoSourceInput
+from agentclaw.community.core.task.todos.todo_import_models import (
+    MAX_IMPORT_DETAIL_LENGTH,
+    TodoImportAction,
+    TodoImportAuditInput,
+    TodoImportAuditRecord,
+    TodoImportOutcome,
+    TodoImportTriggerType,
+)
 from agentclaw.community.core.task.todos.stage_outcome_models import (
     TodoStageOutcome,
     TodoStageOutcomeKind,
@@ -127,6 +137,7 @@ class TodoRepository(TodoRepositoryProtocol):
         created_by: str,
         source: TodoSourceInput | None = None,
         participant_bindings: tuple[TodoParticipantBinding, ...] = (),
+        import_audit: TodoImportAuditInput | None = None,
     ) -> TodoRecord:
         if source is not None:
             existing_todo_id = self._find_source_todo_id(
@@ -166,25 +177,22 @@ class TodoRepository(TodoRepositoryProtocol):
                 db.add(row)
                 if source is not None:
                     db.add(
-                        TodoSourceBindingModel(
+                        self._source_binding_model(
                             todo_id=todo_id,
                             space_id=space_id,
-                            source_type=source.source_type,
-                            source_container_id=source.container_id,
-                            source_item_id=source.item_id,
-                            source_url=source.url,
-                            source_updated_at=source.updated_at,
-                            source_metadata_json=json.dumps(
-                                source.metadata,
-                                ensure_ascii=False,
-                                sort_keys=True,
-                                separators=(",", ":"),
-                            ),
+                            source=source,
                             imported_by=created_by,
-                            env=get_current_env(),
-                            avernet_tenant=get_current_avernet_tenant(),
                         )
                     )
+                    if import_audit is not None:
+                        db.add(
+                            self._import_audit_model(
+                                todo_id=todo_id,
+                                space_id=space_id,
+                                source=source,
+                                import_audit=import_audit,
+                            )
+                        )
                 db.flush()
                 db.refresh(row)
                 return row.to_record()
@@ -206,6 +214,7 @@ class TodoRepository(TodoRepositoryProtocol):
         participant_bindings: tuple[TodoParticipantBinding, ...],
         stages: tuple[TodoStageRecord, ...],
         source: TodoSourceInput | None = None,
+        import_audit: TodoImportAuditInput | None = None,
     ) -> TodoRecord:
         if source is not None:
             existing_todo_id = self._find_source_todo_id(
@@ -251,6 +260,15 @@ class TodoRepository(TodoRepositoryProtocol):
                             imported_by=record.created_by,
                         )
                     )
+                    if import_audit is not None:
+                        db.add(
+                            self._import_audit_model(
+                                todo_id=record.todo_id,
+                                space_id=record.space_id,
+                                source=source,
+                                import_audit=import_audit,
+                            )
+                        )
                 db.flush()
                 for stage in stages:
                     db.add(self._stage_model(todo_id=record.todo_id, stage=stage))
@@ -304,6 +322,40 @@ class TodoRepository(TodoRepositoryProtocol):
             url=row.source_url,
             updated_at=row.source_updated_at,
             metadata=json.loads(row.source_metadata_json or "{}"),
+        )
+
+    @classmethod
+    def _source_binding_query_by_todo(cls, db, *, todo_id: str, space_id: int):
+        return db.query(TodoSourceBindingModel).filter(
+            TodoSourceBindingModel.todo_id == todo_id,
+            TodoSourceBindingModel.space_id == space_id,
+            TodoSourceBindingModel.env == get_current_env(),
+            TodoSourceBindingModel.avernet_tenant == get_current_avernet_tenant(),
+        )
+
+    @staticmethod
+    def _import_audit_model(
+        *,
+        todo_id: str,
+        space_id: int,
+        source: TodoSourceInput,
+        import_audit: TodoImportAuditInput,
+    ) -> TodoImportAuditModel:
+        detail = import_audit.detail.strip() or import_audit.action.value
+        return TodoImportAuditModel(
+            audit_id=f"todo_import_{uuid.uuid4().hex}",
+            todo_id=todo_id,
+            space_id=space_id,
+            source_type=source.source_type,
+            source_container_id=source.container_id,
+            source_item_id=source.item_id,
+            trigger_type=import_audit.trigger.trigger_type,
+            imported_by=import_audit.trigger.imported_by,
+            trigger_rule_id=import_audit.trigger.trigger_rule_id,
+            action=import_audit.action.value,
+            detail=detail[:MAX_IMPORT_DETAIL_LENGTH],
+            env=get_current_env(),
+            avernet_tenant=get_current_avernet_tenant(),
         )
 
     def get_source_binding(self, *, todo_id: str) -> TodoSourceInput | None:
@@ -360,6 +412,179 @@ class TodoRepository(TodoRepositoryProtocol):
                 .all()
             )
             return {todo_id: completed_at for todo_id, completed_at in rows}
+
+    def get_source_binding_todo_id(
+        self,
+        *,
+        space_id: int,
+        source_type: str,
+        source_item_id: str,
+    ) -> str | None:
+        """Return the Todo bound to one stable source identity, if any."""
+
+        return self._find_source_todo_id(
+            space_id=space_id,
+            source_type=source_type,
+            source_item_id=source_item_id,
+        )
+
+    def update_imported_todo(
+        self,
+        *,
+        space_id: int,
+        todo_id: str,
+        title: str,
+        description: str,
+        owner_user_id: str,
+        owner_user_name: str,
+        source: TodoSourceInput,
+        import_audit: TodoImportAuditInput,
+    ) -> TodoImportOutcome:
+        """Refresh one imported Todo under one row lock and audit the action.
+
+        Business fields and the audit row share the same transaction, so a
+        concurrent automatic/manual import can only leave one complete result.
+        """
+
+        with self._transaction() as db:
+            binding = (
+                self._source_binding_query_by_todo(
+                    db,
+                    todo_id=todo_id,
+                    space_id=space_id,
+                )
+                .with_for_update()
+                .one_or_none()
+            )
+            if binding is None:
+                raise TodoNotFoundError(f"Todo {todo_id} source binding not found")
+            row = self._require_todo(db, todo_id=binding.todo_id, lock=True)
+            current_owner = _owner_from_participant_bindings(
+                row.participant_bindings_json
+            )
+            normalized_metadata = json.dumps(
+                source.metadata,
+                ensure_ascii=False,
+                sort_keys=True,
+                separators=(",", ":"),
+            )
+            owner_changed = current_owner != (owner_user_id, owner_user_name)
+            changed = (
+                row.title != title
+                or row.description != description
+                or owner_changed
+                or binding.source_container_id != source.container_id
+                or binding.source_url != source.url
+                or binding.source_updated_at != source.updated_at
+                or (binding.source_metadata_json or "{}") != normalized_metadata
+            )
+            action = (
+                TodoImportAction.UPDATED
+                if changed
+                else TodoImportAction.UNCHANGED
+            )
+            row.title = title
+            row.description = description
+            row.participant_bindings_json = _merge_owner_binding_json(
+                row.participant_bindings_json,
+                owner_user_id=owner_user_id,
+                owner_user_name=owner_user_name,
+            )
+            if owner_changed:
+                for stage in (
+                    db.query(TodoStageInstanceModel)
+                    .filter(
+                        TodoStageInstanceModel.todo_id == row.todo_id,
+                        TodoStageInstanceModel.owner_binding_key == "todo_owner",
+                        TodoStageInstanceModel.env == get_current_env(),
+                        TodoStageInstanceModel.avernet_tenant
+                        == get_current_avernet_tenant(),
+                    )
+                    .all()
+                ):
+                    stage.owner_user_id = owner_user_id
+                    stage.owner_user_name = owner_user_name
+            binding.source_container_id = source.container_id
+            binding.source_url = source.url
+            binding.source_updated_at = source.updated_at
+            binding.source_metadata_json = normalized_metadata
+            audit_row = self._import_audit_model(
+                todo_id=row.todo_id,
+                space_id=row.space_id,
+                source=source,
+                import_audit=replace(
+                    import_audit,
+                    action=action,
+                    detail=import_audit.detail or action.value,
+                ),
+            )
+            db.add(audit_row)
+            db.flush()
+            db.refresh(row)
+            return TodoImportOutcome(
+                todo=row.to_record(),
+                action=action,
+            )
+
+    def record_import_failure(
+        self,
+        *,
+        space_id: int,
+        source: TodoSourceInput,
+        import_audit: TodoImportAuditInput,
+    ) -> None:
+        """Write a failure audit after the business transaction rolled back."""
+
+        with self._transaction() as db:
+            db.add(
+                self._import_audit_model(
+                    todo_id="",
+                    space_id=space_id,
+                    source=source,
+                    import_audit=import_audit,
+                )
+            )
+            db.flush()
+
+    def list_import_audits(
+        self,
+        *,
+        space_id: int,
+        source_item_id: str | None = None,
+        trigger_type: TodoImportTriggerType | None = None,
+        imported_by: str | None = None,
+        limit: int = 100,
+    ) -> tuple[TodoImportAuditRecord, ...]:
+        """Return the tenant-scoped import audit trail in newest-first order."""
+
+        with self._db.orm_session() as db:
+            query = db.query(TodoImportAuditModel).filter(
+                TodoImportAuditModel.space_id == space_id,
+                TodoImportAuditModel.env == get_current_env(),
+                TodoImportAuditModel.avernet_tenant
+                == get_current_avernet_tenant(),
+            )
+            if source_item_id is not None:
+                query = query.filter(
+                    TodoImportAuditModel.source_item_id == source_item_id
+                )
+            if trigger_type is not None:
+                query = query.filter(
+                    TodoImportAuditModel.trigger_type == trigger_type
+                )
+            if imported_by is not None:
+                query = query.filter(
+                    TodoImportAuditModel.imported_by == imported_by
+                )
+            return tuple(
+                row.to_record()
+                for row in query.order_by(
+                    TodoImportAuditModel.gmt_create.desc(),
+                    TodoImportAuditModel.id.desc(),
+                )
+                .limit(limit)
+                .all()
+            )
 
     def bind_product_collet(
         self, *, todo_id: str, product_collet_id: int
@@ -985,3 +1210,76 @@ class TodoRepository(TodoRepositoryProtocol):
             db.flush()
             db.refresh(row)
             return row.to_record()
+
+
+def _owner_from_participant_bindings(raw: str) -> tuple[str, str] | None:
+    try:
+        bindings = json.loads(raw or "[]")
+    except (TypeError, ValueError, json.JSONDecodeError):
+        return None
+    if not isinstance(bindings, list):
+        return None
+    for binding in bindings:
+        if not isinstance(binding, dict):
+            continue
+        if (
+            binding.get("key") != "todo_owner"
+            or binding.get("subject_type") != "human"
+        ):
+            continue
+        subject_id = binding.get("subject_id")
+        subject_name = binding.get("subject_name")
+        if isinstance(subject_id, str) and subject_id.strip():
+            normalized_name = (
+                subject_name.strip()
+                if isinstance(subject_name, str) and subject_name.strip()
+                else subject_id.strip()
+            )
+            return subject_id.strip(), normalized_name
+    return None
+
+
+def _merge_owner_binding_json(
+    raw: str,
+    *,
+    owner_user_id: str,
+    owner_user_name: str,
+) -> str:
+    """Replace the single todo_owner binding while preserving every other one."""
+
+    try:
+        bindings = json.loads(raw or "[]")
+    except (TypeError, ValueError, json.JSONDecodeError):
+        bindings = []
+    if not isinstance(bindings, list):
+        bindings = []
+    normalized: list[dict[str, object]] = []
+    replaced = False
+    for binding in bindings:
+        if not isinstance(binding, dict):
+            continue
+        if binding.get("key") == "todo_owner":
+            if replaced:
+                continue
+            binding = {
+                **binding,
+                "subject_id": owner_user_id,
+                "subject_name": owner_user_name,
+            }
+            replaced = True
+        normalized.append(binding)
+    if not replaced:
+        normalized.append(
+            {
+                "key": "todo_owner",
+                "label": "待办负责人",
+                "subject_type": "human",
+                "subject_id": owner_user_id,
+                "subject_name": owner_user_name,
+            }
+        )
+    return json.dumps(
+        normalized,
+        ensure_ascii=False,
+        separators=(",", ":"),
+    )

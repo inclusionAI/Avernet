@@ -36,6 +36,11 @@ from agentclaw.community.core.task.context_collab.l4_context_primitives.product_
     StatusEnum,
 )
 from agentclaw.community.core.task.todos.source_models import TodoSourceInput
+from agentclaw.community.core.task.todos.todo_import_models import (
+    TodoImportAction,
+    TodoImportOutcome,
+    TodoImportTriggerContext,
+)
 
 _NOW = datetime(2026, 11, 26, 12, 0, tzinfo=timezone.utc)
 
@@ -103,11 +108,28 @@ def _detail(
 class _Todos:
     def __init__(self) -> None:
         self.calls: list[dict[str, Any]] = []
+        self.last: TodoRecord | None = None
 
     def create_todo(self, **kwargs: Any) -> TodoRecord:
         self.calls.append(kwargs)
         owner = kwargs["owner"]
-        return _todo(owner_id=owner.user_id, owner_name=owner.user_name)
+        self.last = _todo(owner_id=owner.user_id, owner_name=owner.user_name)
+        return self.last
+
+    def get_todo(self, **kwargs: Any) -> TodoRecord:
+        if self.last is not None:
+            return self.last
+        return _todo(todo_id=kwargs["todo_id"])
+
+
+class _SpaceAccess:
+    def require_space_member(self, **kwargs: Any) -> None:
+        return None
+
+
+class _DeniedSpaceAccess:
+    def require_space_member(self, **kwargs: Any) -> None:
+        raise ValidationError("not a space member")
 
 
 class _BotTeams:
@@ -165,8 +187,31 @@ class _ProductProfiles:
 
 
 class _Repository:
-    def __init__(self) -> None:
+    def __init__(self, *, existing_todo_id: str | None = None) -> None:
         self.calls: list[dict[str, Any]] = []
+        self.updated_calls: list[dict[str, Any]] = []
+        self.failure_calls: list[dict[str, Any]] = []
+        self.existing_todo_id = existing_todo_id
+
+    def get_source_binding_todo_id(self, **kwargs: Any) -> str | None:
+        self.calls.append({"operation": "get_source_binding_todo_id", **kwargs})
+        return self.existing_todo_id
+
+    def update_imported_todo(self, **kwargs: Any) -> TodoImportOutcome:
+        self.updated_calls.append(kwargs)
+        return TodoImportOutcome(
+            todo=_todo(
+                todo_id=kwargs["todo_id"],
+                title=kwargs["title"],
+                description=kwargs["description"],
+                owner_id=kwargs["owner_user_id"],
+                owner_name=kwargs["owner_user_name"],
+            ),
+            action=TodoImportAction.UPDATED,
+        )
+
+    def record_import_failure(self, **kwargs: Any) -> None:
+        self.failure_calls.append(kwargs)
 
     def get_todo(self, **kwargs: Any) -> TodoRecord:
         self.calls.append({"operation": "get_todo", **kwargs})
@@ -212,6 +257,7 @@ def _service(
             template_creation=templates,
             product_profiles=product_profiles or _ProductProfiles(),
             repository=repository,
+            space_access=_SpaceAccess(),
         ),
         todos,
         bot_teams,
@@ -513,6 +559,7 @@ async def test_single_bot_dima_import_succeeds_without_product_collet() -> None:
         template_creation=_TemplateCreation(),
         product_profiles=_ProductProfiles(),
         repository=_SingleBotRepository(),
+        space_access=_SpaceAccess(),
     )
 
     results = await service.import_dima_todos(
@@ -533,3 +580,247 @@ async def test_single_bot_dima_import_succeeds_without_product_collet() -> None:
     assert results[0].error_code is None
     assert results[0].retryable is False
     assert todos.calls[0]["bot_id"] == "bot_1"
+
+
+def test_manual_and_auto_import_share_mapping_and_only_audit_differs() -> None:
+    todos = _Todos()
+    service = TodoProductCreationService(
+        todos=todos,
+        bot_teams=_BotTeams(),
+        template_creation=_TemplateCreation(),
+        product_profiles=_ProductProfiles(),
+        repository=_Repository(),
+        space_access=_SpaceAccess(),
+    )
+    source = TodoSourceInput(
+        source_type="dima",
+        container_id="P1",
+        item_id="DIM-SHARED",
+        url="https://dima.example/DIM-SHARED",
+        updated_at="2026-11-20T12:00:00Z",
+        metadata={"processor_id": "source_owner", "processor_name": "来源负责人"},
+    )
+    executor = TodoExecutorSelection(type=TodoExecutorKind.BOT, id="bot_1")
+    fallback_owner = TodoOwnerInput(user_id="selected_owner", user_name="选择人")
+
+    manual = service.import_todo(
+        space_id=7,
+        actor_id="manual_actor",
+        title=" Shared title ",
+        description=" Shared body ",
+        executor=executor,
+        owner=fallback_owner,
+        source=source,
+        trigger=TodoImportTriggerContext(
+            trigger_type="manual", imported_by="manual_actor"
+        ),
+    )
+    automatic = service.import_todo(
+        space_id=7,
+        actor_id="rule_owner",
+        title=" Shared title ",
+        description=" Shared body ",
+        executor=executor,
+        owner=fallback_owner,
+        source=source,
+        trigger=TodoImportTriggerContext(
+            trigger_type="auto",
+            imported_by="system:auto_import",
+            trigger_rule_id="rule_1",
+        ),
+    )
+
+    assert manual.todo.owner_id == "source_owner"
+    assert automatic.todo.owner_id == "source_owner"
+    assert todos.calls[0]["owner"] == todos.calls[1]["owner"] == TodoOwnerInput(
+        user_id="source_owner", user_name="来源负责人"
+    )
+    assert todos.calls[0]["title"] == todos.calls[1]["title"] == "Shared title"
+    assert todos.calls[0]["description"] == todos.calls[1]["description"] == "Shared body"
+    manual_audit = todos.calls[0]["import_audit"]
+    auto_audit = todos.calls[1]["import_audit"]
+    assert manual_audit.trigger.trigger_type == "manual"
+    assert manual_audit.trigger.imported_by == "manual_actor"
+    assert auto_audit.trigger.trigger_type == "auto"
+    assert auto_audit.trigger.imported_by == "system:auto_import"
+    assert auto_audit.trigger.trigger_rule_id == "rule_1"
+
+
+def test_import_requires_space_membership_before_lookup_or_write() -> None:
+    repository = _Repository()
+    service = TodoProductCreationService(
+        todos=_Todos(),
+        bot_teams=_BotTeams(),
+        template_creation=_TemplateCreation(),
+        product_profiles=_ProductProfiles(),
+        repository=repository,
+        space_access=_DeniedSpaceAccess(),
+    )
+
+    with pytest.raises(ValidationError, match="not a space member"):
+        service.import_todo(
+            space_id=7,
+            actor_id="outsider",
+            title="Imported",
+            description="Body",
+            executor=TodoExecutorSelection(type=TodoExecutorKind.BOT, id="bot_1"),
+            owner=TodoOwnerInput(user_id="owner_1", user_name="Owner"),
+            source=TodoSourceInput(
+                source_type="dima", container_id="P1", item_id="DIM-1"
+            ),
+            trigger=TodoImportTriggerContext(
+                trigger_type="manual", imported_by="outsider"
+            ),
+        )
+
+    assert repository.calls == []
+    assert repository.updated_calls == []
+
+
+def test_import_normalizes_source_identity_before_lookup() -> None:
+    repository = _Repository()
+    todos = _Todos()
+    service = TodoProductCreationService(
+        todos=todos,
+        bot_teams=_BotTeams(),
+        template_creation=_TemplateCreation(),
+        product_profiles=_ProductProfiles(),
+        repository=repository,
+        space_access=_SpaceAccess(),
+    )
+
+    service.import_todo(
+        space_id=7,
+        actor_id="owner_1",
+        title="Imported",
+        description="Body",
+        executor=TodoExecutorSelection(type=TodoExecutorKind.BOT, id="bot_1"),
+        owner=TodoOwnerInput(user_id="owner_1", user_name="Owner"),
+        source=TodoSourceInput(
+            source_type="dima",
+            container_id=" P1 ",
+            item_id=" DIM-1 ",
+            url=" https://dima.example/DIM-1 ",
+            updated_at=" 2026-11-20T12:00:00Z ",
+            metadata={" processor_id ": " owner_1 "},
+        ),
+        trigger=TodoImportTriggerContext(
+            trigger_type="manual", imported_by="owner_1"
+        ),
+    )
+
+    lookup = repository.calls[0]
+    assert lookup["source_item_id"] == "DIM-1"
+    created = todos.calls[0]
+    assert created["source"].item_id == "DIM-1"
+    assert created["source"].container_id == "P1"
+    assert created["source"].metadata == {"processor_id": "owner_1"}
+
+
+def test_import_rejects_invalid_source_before_lookup() -> None:
+    repository = _Repository()
+    service = TodoProductCreationService(
+        todos=_Todos(),
+        bot_teams=_BotTeams(),
+        template_creation=_TemplateCreation(),
+        product_profiles=_ProductProfiles(),
+        repository=repository,
+        space_access=_SpaceAccess(),
+    )
+
+    with pytest.raises(ValidationError, match="source url is invalid"):
+        service.import_todo(
+            space_id=7,
+            actor_id="owner_1",
+            title="Imported",
+            description="Body",
+            executor=TodoExecutorSelection(type=TodoExecutorKind.BOT, id="bot_1"),
+            owner=TodoOwnerInput(user_id="owner_1", user_name="Owner"),
+            source=TodoSourceInput(
+                source_type="dima",
+                container_id="P1",
+                item_id="DIM-1",
+                url="ftp://dima.example/DIM-1",
+            ),
+            trigger=TodoImportTriggerContext(
+                trigger_type="manual", imported_by="owner_1"
+            ),
+        )
+
+    assert repository.calls == []
+
+
+def test_existing_source_import_uses_shared_update_path() -> None:
+    repository = _Repository(existing_todo_id="todo_existing")
+    service = TodoProductCreationService(
+        todos=_Todos(),
+        bot_teams=_BotTeams(),
+        template_creation=_TemplateCreation(),
+        product_profiles=_ProductProfiles(),
+        repository=repository,
+        space_access=_SpaceAccess(),
+    )
+    source = TodoSourceInput(
+        source_type="dima",
+        container_id="P1",
+        item_id="DIM-1",
+        metadata={"processor_id": "source_owner", "processor_name": "来源负责人"},
+    )
+
+    outcome = service.import_todo(
+        space_id=7,
+        actor_id="actor_1",
+        title="Refreshed",
+        description="Body",
+        executor=TodoExecutorSelection(type=TodoExecutorKind.BOT, id="bot_1"),
+        owner=TodoOwnerInput(user_id="selected", user_name="Selected"),
+        source=source,
+        trigger=TodoImportTriggerContext(
+            trigger_type="auto",
+            imported_by="system:auto_import",
+            trigger_rule_id="rule_1",
+        ),
+    )
+
+    assert outcome.action is TodoImportAction.UPDATED
+    assert repository.updated_calls[0]["space_id"] == 7
+    assert repository.updated_calls[0]["todo_id"] == "todo_existing"
+    assert repository.updated_calls[0]["owner_user_id"] == "source_owner"
+    assert repository.updated_calls[0]["source"].item_id == "DIM-1"
+
+
+@pytest.mark.asyncio
+async def test_manual_import_retry_after_failure_completes_without_duplicate() -> None:
+    templates = _TemplateCreation(
+        failing_source_item_ids=frozenset({"DIM-RETRY"}),
+    )
+    service, _todos, _bot_teams, _templates = _service(templates=templates)
+
+    first = await service.import_dima_todos(
+        space_id=7,
+        actor_id="actor_1",
+        executor=TodoExecutorSelection(
+            type=TodoExecutorKind.BOT_TEAM,
+            id="todo_tpl_1",
+            revision_id="todo_tplv_1",
+        ),
+        owner=TodoOwnerInput(user_id="owner_1", user_name="Owner"),
+        items=(_import_item("DIM-RETRY"),),
+    )
+    templates.failing_source_item_ids = frozenset()
+    second = await service.import_dima_todos(
+        space_id=7,
+        actor_id="actor_1",
+        executor=TodoExecutorSelection(
+            type=TodoExecutorKind.BOT_TEAM,
+            id="todo_tpl_1",
+            revision_id="todo_tplv_1",
+        ),
+        owner=TodoOwnerInput(user_id="owner_1", user_name="Owner"),
+        items=(_import_item("DIM-RETRY"),),
+    )
+
+    assert first[0].status is TodoDimaImportStatus.FAILED
+    assert first[0].todo_id is None
+    assert second[0].status is TodoDimaImportStatus.IMPORTED
+    assert second[0].todo_id == "todo_1"

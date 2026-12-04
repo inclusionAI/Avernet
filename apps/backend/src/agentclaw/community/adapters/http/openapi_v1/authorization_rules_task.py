@@ -290,6 +290,12 @@ TASK_TODO_AUTHORIZATION: dict[tuple[str, str], Authorization] = {
     ): NoCheck(
         "Human Dima batch import validates Space and executor ownership in the service"
     ),
+    (
+        "GET",
+        "/openapi/v1/collaboration/tasks/todos/sources/dima/import-audits",
+    ): NoCheck(
+        "Import audit query verifies Space membership before returning scoped rows"
+    ),
     ("GET", "/openapi/v1/collaboration/tasks/todos/sources/dima/projects"): NoCheck(
         "Human self-service source read is bound to the verified principal"
     ),
