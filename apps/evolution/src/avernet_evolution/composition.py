@@ -119,8 +119,8 @@ async def compose(settings: Settings, platform: Platform) -> Runtime:
                 if ref in platform.strategies or registration.runtime.kind != "job_worker":
                     raise ValueError("snapshot ref conflicts with a static factory or runtime")
                 continue
-            if registration.runtime.kind != "job_worker" or ref not in platform.strategies:
-                raise ValueError("isolated strategy requires a registered Worker image and factory")
+            if registration.runtime.kind != "job_worker":
+                raise ValueError("isolated strategy requires a registered Worker image")
             image = registration.runtime.image
             if not image:
                 raise ValueError("registered Worker image is required")
@@ -267,6 +267,7 @@ async def compose(settings: Settings, platform: Platform) -> Runtime:
             verifier=verifier,
             models=platform.models,
             snapshot_lane=lane,
+            require_dispatch=platform.sandbox is not None,
         )
 
         async def context(run, **kwargs):

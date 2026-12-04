@@ -5,7 +5,8 @@ from dataclasses import replace
 import pytest
 from test_rule_verifier import BOT, CANDIDATE, PARENT, _Genome, _ref
 
-from avernet_evolution.core.evolution_verify import (
+from avernet_evolution.core.evolution_verify import VerdictStatus
+from avernet_evolution.evaluation_sdk import (
     Case,
     CaseOrigin,
     CaseOriginKind,
@@ -14,10 +15,9 @@ from avernet_evolution.core.evolution_verify import (
     JudgingSpec,
     RolloutRecord,
     Split,
-    VerdictStatus,
+    VerificationMethod,
 )
 from avernet_evolution.plugins.verifiers.composed import (
-    VerificationMethod,
     build_composed_verifier,
     markdown_secret_scan,
 )

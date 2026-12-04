@@ -12,6 +12,7 @@ import {
   initializeGenomeBaseline,
   listRsiRuns,
   listRsiStrategies,
+  listRsiEvaluators,
   putRsiBindings,
   submitRsiRun,
   type BindingDocument,
@@ -34,6 +35,13 @@ function RsiPanelBody({ scope }: { scope: RsiScope }) {
   const [document, setDocument] = useState<BindingDocument | null>(null);
   const [draft, setDraft] = useState('[]');
   const [strategies, setStrategies] = useState<RsiStrategy[]>([]);
+  const [evaluationRefs, setEvaluationRefs] = useState<string[]>([]);
+  const [chosenStrategy, setChosenStrategy] = useState('');
+  const [chosenEvaluator, setChosenEvaluator] = useState('');
+  const [meetingBudget, setMeetingBudget] = useState('');
+  const meeting = chosenEvaluator.startsWith('examples/meeting-ifeval@');
+  const validMeeting = chosenStrategy.startsWith('examples/meeting-llm@') && Number.isFinite(Number(meetingBudget)) && Number(meetingBudget) > 0;
+  const offline = document?.state === 'draft';
   const [bindingId, setBindingId] = useState('');
   const [runs, setRuns] = useState<RsiRun[]>([]);
   const [total, setTotal] = useState(0);
@@ -58,7 +66,12 @@ function RsiPanelBody({ scope }: { scope: RsiScope }) {
   const loadConfiguration = useCallback(async () => {
     setLoaded(false);
     const [config, catalog] = await Promise.all([getRsiBindings(scope), listRsiStrategies(scope)]);
+    const evaluators = config.state === 'draft' ? (await listRsiEvaluators(scope)).evaluators : [];
     if (!alive.current) return;
+    setEvaluationRefs(evaluators.map((item) => `${item.id}@${item.version}`));
+    setChosenEvaluator('');
+    setMeetingBudget('');
+    setChosenStrategy('');
     setDocument(config);
     setDraft(pretty(config.bindings));
     setStrategies(catalog.strategies);
@@ -80,12 +93,12 @@ function RsiPanelBody({ scope }: { scope: RsiScope }) {
     const poll = async () => {
       try {
         const list = await listRsiRuns(scope);
-        const queue = await getRsiReviewQueue(scope).catch(() => null);
+        const queue = offline ? null : await getRsiReviewQueue(scope).catch(() => null);
         const detail = runId ? await Promise.all([getRsiEvidence(scope, runId), getRsiCandidates(scope, runId)]) : null;
         if (!active) return;
         setRuns(list.runs);
         setTotal(list.total);
-        if (queue) setReviewQueue(queue);
+        setReviewQueue(queue);
         if (detail) {
           setEvidence(detail[0]);
           setCandidates(detail[1].candidates);
@@ -101,7 +114,7 @@ function RsiPanelBody({ scope }: { scope: RsiScope }) {
       active = false;
       clearTimeout(timer);
     };
-  }, [scope, runId, loaded]);
+  }, [scope, runId, loaded, offline]);
 
   async function act(action: () => Promise<void>) {
     setBusy(true);
@@ -146,7 +159,8 @@ function RsiPanelBody({ scope }: { scope: RsiScope }) {
       if (!alive.current) return;
       setDocument(saved);
       setDraft(pretty(saved.bindings));
-      setBindingId(saved.bindings[0]?.id ?? '');
+      const added = saved.bindings.filter((row) => !document.bindings.some((old) => old.id === row.id));
+      setBindingId(added.length === 1 ? added[0].id : saved.bindings.find((row) => row.id === bindingId)?.id ?? saved.bindings[0]?.id ?? '');
     });
   }
   async function submit() {
@@ -199,6 +213,24 @@ function RsiPanelBody({ scope }: { scope: RsiScope }) {
           <p className="text-xs text-muted-foreground">
             已注册：{strategies.map((item) => `${item.id}@${item.version}（${item.conformance}）`).join('、') || '无'}
           </p>
+          {offline && <>
+            <label htmlFor="rsi-strategy-release">策略版本</label>
+            <select id="rsi-strategy-release" className={field} value={chosenStrategy} onChange={(event) => setChosenStrategy(event.target.value)}>
+              <option value="">选择已登记策略</option>
+              {strategies.map(({ id, version }) => <option key={`${id}@${version}`}>{id}@{version}</option>)}
+            </select>
+            <label htmlFor="rsi-eval-release">评测版本</label>
+            <select id="rsi-eval-release" className={field} value={chosenEvaluator} onChange={(event) => setChosenEvaluator(event.target.value)}>
+              <option value="">选择已登记评测</option>
+              {evaluationRefs.map((ref) => <option key={ref}>{ref}</option>)}
+            </select>
+            {meeting && <>
+              <label htmlFor="rsi-meeting-budget">本次会议策略预算上限（USD）</label>
+              <input id="rsi-meeting-budget" className={field} type="number" step="any" min="0" value={meetingBudget} onChange={(e) => setMeetingBudget(e.target.value)} />
+              <p className="text-xs text-muted-foreground">请选择 meeting-llm 策略；父版和候选各评 8 题，加上策略最多调用模型 17 次。预算须覆盖 17 次部署侧单次费用上限。</p>
+            </>}
+            <p className="text-xs text-muted-foreground">登记不代表可执行。仅允许已批准的镜像组合；会议 Skill 的 IFEval 是指令遵循检查，不会应用候选。</p>
+          </>}
           <label className="block text-sm" htmlFor="rsi-bindings">
             绑定配置（完整 JSON 数组）
           </label>
@@ -218,8 +250,18 @@ function RsiPanelBody({ scope }: { scope: RsiScope }) {
             </Button>
             <Button
               variant="outline"
-              disabled={!loaded || busy || Boolean(pending)}
+              disabled={!loaded || busy || dirty || Boolean(pending) || (offline && (!chosenStrategy || !chosenEvaluator || (meeting && !validMeeting)))}
               onClick={() => {
+                if (offline && document) {
+                  setDraft(pretty([...document.bindings, {
+                    id: `manual-${Date.now()}`, strategy: chosenStrategy, evaluator: chosenEvaluator,
+                    allowed_genes: [meeting ? 'skills/meeting-actions-local/SKILL.md' : 'persona/SOUL.md'],
+                    verification_profile: meeting ? 'eval-only/meeting-ifeval-mini@1' : 'persona-heading-smoke@1',
+                    budget: meeting ? { max_wall_clock_s: 1800, max_rollouts: 16, max_usd: Number(meetingBudget) }
+                      : { max_wall_clock_s: 600, max_usd: 0 },
+                  }]));
+                  return;
+                }
                 const strategy = strategies.find((item) => item.enabled);
                 if (!strategy || !document) return;
                 setDraft(
@@ -244,7 +286,7 @@ function RsiPanelBody({ scope }: { scope: RsiScope }) {
             </Button>
           </div>
           <p className="text-xs text-muted-foreground">
-            示例默认仅允许 persona，不是本地 Skill 的现成配置。修改 Skill 时须按注册能力配置 allowed_genes / mutation_scope、params 和预算；保存使用 ETag，冲突时不会覆盖别人的修改。
+            保存时会校验配置版本；如有冲突，请重新读取后再修改。只有同时满足策略能力、Bot 权限和预发放行范围的绑定才能执行。
           </p>
           <label className="block text-sm" htmlFor="rsi-binding">
             运行绑定
@@ -273,7 +315,7 @@ function RsiPanelBody({ scope }: { scope: RsiScope }) {
             </p>
           ) : null}
         </section>
-        <RsiReviewQueue queue={reviewQueue} onSelect={setRunId} />
+        {!offline && <RsiReviewQueue queue={reviewQueue} onSelect={setRunId} />}
         <section className="space-y-2" aria-label="RSI运行记录">
           <h3 className="font-medium">
             最近运行（{runs.length}/{total}）

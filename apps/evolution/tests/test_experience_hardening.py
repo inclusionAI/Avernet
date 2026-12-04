@@ -103,33 +103,37 @@ async def test_container_hosts_claim_only_their_pinned_strategy_version(settings
         async def destroy(self, sandbox_id):
             self.destroyed.append(sandbox_id)
 
-    platform = await build_local_platform(settings)
-    original = (await platform.registry.list())[0]
-    registration = replace(
-        original.registration,
-        runtime=replace(original.registration.runtime, kind="job_worker", image=old_image, package=None),
-    )
-    platform.registry._records[(registration.id, registration.version)] = replace(
-        original, registration=registration
-    )
-    await platform.registry.register(
-        registration_from_json(
-            {
-                "id": "local/identity-hardening",
-                "version": "1.1.0",
-                "runtime": {"kind": "job_worker", "image": new_image},
-                "needs": {"experience.sessions@1": {}},
-                "params_schema": {"type": "object", "additionalProperties": False},
-            }
-        ),
-        {},
-    )
-    platform.strategies[REF] = ExperienceHardening
     sandbox = Sandbox()
-    platform.sandbox = sandbox
-    platform.worker_image = old_image
+
+    async def deployment():
+        platform = await build_local_platform(settings)
+        original = (await platform.registry.list())[0]
+        registration = replace(
+            original.registration,
+            runtime=replace(original.registration.runtime, kind="job_worker", image=old_image, package=None),
+        )
+        platform.registry._records[(registration.id, registration.version)] = replace(
+            original, registration=registration
+        )
+        await platform.registry.register(
+            registration_from_json(
+                {
+                    "id": "local/identity-hardening",
+                    "version": "1.1.0",
+                    "runtime": {"kind": "job_worker", "image": new_image},
+                    "needs": {"experience.sessions@1": {}},
+                    "params_schema": {"type": "object", "additionalProperties": False},
+                }
+            ),
+            {},
+        )
+        platform.strategies.clear()  # No author factories on the control-plane host.
+        platform.sandbox = sandbox
+        platform.worker_image = old_image
+        return platform
+
     production = settings.model_copy(update={"profile": "production", "platform_factory": "fixture:build"})
-    runtime = await compose(production, platform)
+    runtime = await compose(production, await deployment())
     sandbox.runtime = runtime
     try:
         bindings = [
@@ -154,6 +158,12 @@ async def test_container_hosts_claim_only_their_pinned_strategy_version(settings
             )["run"]
             for binding in bindings
         ]
+    finally:
+        await runtime.close()
+    # Outstanding image-only runs must also survive control-plane restart.
+    runtime = await compose(production, await deployment())
+    sandbox.runtime = runtime
+    try:
         assert await runtime.runner.tick() == 1
         assert await runtime.runner.tick() == 1
         assert [image for _, image in sandbox.created] == [old_image, new_image]

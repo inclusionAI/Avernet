@@ -4,11 +4,9 @@ from __future__ import annotations
 
 import logging
 import secrets
-from dataclasses import replace
 from datetime import datetime
 from typing import Any
 
-from .enums import RunStatus
 from .errors import JobNotFound
 from .records import ClaimedJob, LeaseState
 from .store import EvolutionStore, utcnow
@@ -23,22 +21,21 @@ class JobService:
         self.lease_seconds = lease_seconds
         self.max_attempts = max_attempts
 
-    async def claim(self, worker_id: str, strategy_ids: list[str]) -> ClaimedJob | None:
+    async def claim(
+        self, worker_id: str, strategy_ids: list[str], *, job_id: str | None = None
+    ) -> ClaimedJob | None:
         """租一个 queued 作业；认领即把运行转入 running（首次开始记时间）。"""
 
         claimed = self.store.claim_job(
             worker_id,
             list(strategy_ids),
+            job_id=job_id,
             lease_seconds=self.lease_seconds,
             fencing_token="ft_" + secrets.token_hex(6),
         )
         if claimed is None:
             return None
         job, run = claimed
-        if run.status is RunStatus.QUEUED:
-            running = replace(run, status=RunStatus.RUNNING, started_at=run.started_at or utcnow())
-            self.store.update_run(running)
-            run = running
         self._event("job.claimed", job.id)
         return ClaimedJob(job=job, run=run)
 

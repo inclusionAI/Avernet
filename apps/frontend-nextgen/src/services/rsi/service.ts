@@ -7,6 +7,7 @@ import type { RsiScope } from '@/types/rsi';
 export interface RsiBinding {
   id: string;
   strategy: string;
+  evaluator?: string;
   trigger: Record<string, unknown>;
   parent: string;
   allowed_genes: string[];
@@ -16,10 +17,13 @@ export interface RsiBinding {
   auto_promote_ceiling?: null;
 }
 export interface BindingDocument {
+  state?: 'draft';
   bindings: RsiBinding[];
   etag: string;
 }
 export interface RsiRun {
+  evaluator?: string;
+  scores?: { parent?: number; candidate?: number };
   id: string;
   binding_id: string;
   strategy: string;
@@ -78,6 +82,8 @@ export const putRsiBindings = (scope: RsiScope, document: BindingDocument) =>
   });
 export const listRsiStrategies = (scope: RsiScope) =>
   request<{ strategies: RsiStrategy[] }>(scope, `${base(scope)}/strategies`);
+export const listRsiEvaluators = (scope: RsiScope) =>
+  request<{ evaluators: { id: string; version: string; gene: string }[] }>(scope, `${base(scope)}/evaluators`);
 export const listRsiRuns = (scope: RsiScope) =>
   request<{ runs: RsiRun[]; total: number }>(scope, `${base(scope)}/runs`);
 export const submitRsiRun = (scope: RsiScope, bindingId: string, key: string) =>

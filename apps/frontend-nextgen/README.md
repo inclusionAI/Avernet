@@ -494,6 +494,10 @@ Presentation and interaction regression coverage lives in
 score display and output inspection. Run `npm test -- --runInBand test/evolution`
 in a configured frontend workspace.
 
+## RSI Backend pre-release path
+
+With the Backend binding catalog, the Bot side panel offers separate strategy and evaluator selectors. Save the pair before submitting. The candidate-only persona profile displays parent/candidate scores without showing legacy review or Apply controls. The [pre-release guide](../../docs/specs/2026-12-03-evolution-backend-control/preflight.md) describes the required Bot, images, and browser session.
+
 ## RSI final strategy output
 
 The selected Run in the RSI side panel separately loads

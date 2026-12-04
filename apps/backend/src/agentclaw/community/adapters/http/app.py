@@ -978,6 +978,10 @@ app.include_router(build_public_router())
 
 from agentclaw.community.adapters.http.openapi_v1.evolution_data import router as evolution_data_router  # noqa: E402
 app.include_router(evolution_data_router)
+from agentclaw.community.adapters.http.evolution_publisher import router as evolution_publisher_router  # noqa: E402
+app.include_router(evolution_publisher_router)
+from agentclaw.community.adapters.http.openapi_v1.evolution_worker import router as evolution_worker_router  # noqa: E402
+app.include_router(evolution_worker_router)
 
 
 # =============================================================================

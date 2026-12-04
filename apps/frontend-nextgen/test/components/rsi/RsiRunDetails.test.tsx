@@ -91,3 +91,19 @@ test.each([true, false])('shows benchmark grades without treating missing pairs 
   expect(screen.getByText(complete ? '候选总分：1/1（100%）；父版本总分：0/1（0%）' : '候选总分：暂无总分；父版本总分：暂无总分')).toBeTruthy();
   expect(screen.queryByText('0 · 未通过') !== null).toBe(complete);
 });
+
+test('offline result compares the frozen revisions without legacy review or model-output calls', async () => {
+  jest.mocked(api.getGenomeDiff).mockResolvedValue({
+    revision: report.revision_id, against: run.parent_revision, risk_tier: 'T1', rewrite_flags: [],
+    changes: [{ gene: 'persona/SOUL.md', kind: 'modified', diff: '+# Persona' }],
+  });
+  render(<RsiRunDetails scope={scope} selected={{ ...run, evaluator: 'examples/persona-heading@1.0.0',
+    scores: { parent: 0, candidate: 1 }, summary: 'improved' }} evidence={evidence}
+    candidates={[{ candidate_id: report.candidate_id, revision: report.revision_id, verdict: 'improved' }]}
+    act={act} busy={false} />);
+  await screen.findByText('+# Persona');
+  expect(screen.getByText(/父版本评分：0；候选评分：1/)).toBeTruthy();
+  expect(api.getGenomeDiff).toHaveBeenCalledWith(scope, report.revision_id, run.parent_revision);
+  expect(api.getRsiCandidateReport).not.toHaveBeenCalled();
+  expect(api.getRsiStrategyOutput).not.toHaveBeenCalled();
+});

@@ -22,6 +22,7 @@ OPERATIONS = (
     ("GET", "/runs/{run_id}/evidence"),
     ("GET", "/runs/{run_id}/strategy-output"),
     ("GET", "/strategies"),
+    ("GET", "/evaluators"),
     ("GET", "/candidates/{candidate_id}"),
     ("GET", "/review-queue"),
     ("POST", "/candidates/{candidate_id}:approve"),

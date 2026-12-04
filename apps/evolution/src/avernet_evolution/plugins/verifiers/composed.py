@@ -8,9 +8,8 @@ must have independently authored validation, regression and safety coverage.
 from __future__ import annotations
 
 import hashlib
-from collections.abc import Awaitable, Callable, Sequence
-from dataclasses import dataclass
-from typing import Any, Literal
+from collections.abc import Sequence
+from typing import Any
 
 from avernet_evolution.core.evolution_verify import (
     CandidateRef,
@@ -27,19 +26,7 @@ from avernet_evolution.core.evolution_verify import (
     Split,
     VerificationProfile,
 )
-
-Gene = Literal["persona", "skills"]
-
-
-@dataclass(frozen=True)
-class VerificationMethod:
-    """Platform cases and executor/grader for one gene and one versioned method."""
-
-    gene: Gene
-    name: str
-    cases: tuple[Case, ...]
-    execute: Callable[[Any, str, Case, int], Awaitable[RolloutRecord]]
-    grade: Callable[[Case, RolloutRecord], Awaitable[Grade]]
+from avernet_evolution.evaluation_sdk import Gene, VerificationMethod
 
 
 def build_composed_verifier(

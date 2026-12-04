@@ -1,10 +1,65 @@
 # RSI 策略开发接口参考：注册、运行与验收（SDK 1 / OpenAPI v1）
 
-**一个通用 Worker 镜像可以运行多个策略。** 策略作者实现 `Strategy.run`，通过同一个 Avernet 注册 API 取得不可变的 `strategy_ref`；Bot 操作者在 Binding 中选择这个 ref，再提交 Run。发布策略、授权 Bot 使用它、运行、把候选改动写回 Bot，是四件不同的事。
+**两种交付方式，共用一份执行 SPI。** 策略都实现 `async run(ctx) -> RunSummary`；Bot 选择不可变的 `策略 ID@版本`，不是选择镜像标签。发布代码、授权 Bot 使用、运行、把候选写回 Bot 是四个操作。本文描述仓内契约，不代表部署已经切流。
 
-本文覆盖这条链路用到的接口，不是部署手册，也不是整个 Avernet 的 API 目录。第一次写策略只需 **§1–3**；实现平台适配器读 §4，排查候选、Worker 和服务间调用再查后面的表。
+## 0. 独立镜像策略：作者、CI 和平台各做什么
 
-## 1. 注册：策略作者 → Evolution
+1. **作者**：复制[最小插件目录](../examples/image-strategies/hello/)，也可以放到协作仓。`strategy.json` 声明 `sdk: 1`、`id: owner/name`、`version: 1.0.0`、`entrypoint: hello_strategy:Strategy`。类可无参构造；从 `avernet_evolution.strategy_sdk` 导入 `StrategyContext`、`RunSummary`，不导入 Backend。代码、依赖或清单有变化就升版；`dev/`、`sim-dev/` 留给 §1 的快照。
+   要调用模型，见[会议策略实现](../examples/image-strategies/meeting-llm/meeting_strategy.py)及同目录清单：声明 `models@1` 和 `candidates@1`，通过 `ctx.models.complete(messages=..., max_tokens=512)` 获取文本，只提交 `skill.update`。对应的[IFEval 评测](../examples/image-evaluators/meeting-ifeval/meeting_ifeval.py)通过 `evaluation_sdk.complete_text` 读取固定模型的单次回复。两个 SPI 在这个预发 profile 中都是请求/恢复两次进入，模型调用前不可做非幂等写入或生成随机提示；不在插件内读 key、连模型端点或重试。独立制品构建和准入配置见[预发手册 §6](../../../docs/specs/2026-12-03-evolution-backend-control/preflight.md)。
+
+   如要看**真正提交候选**而不是仅返回摘要的例子，见[补标题策略](../examples/image-strategies/persona-heading/)和[独立标题评测](../examples/image-evaluators/persona-heading/)。策略只需 `candidates@1`，只更新冻结范围内已有的 `persona/SOUL.md`。
+2. **作者声明能力，平台负责授权**：`needs` 默认 `{}`；镜像清单 v1 接受 `experience.sessions@1`、`experience.feedback@1`、`models@1`、`candidates@1`，参数均为 `{}`。可选的 `params_schema` 和 `mutation_capability` 与下文含义一致；未支持上传 agent definition 部件。策略不得从请求指定导入路径，也不要在 Run 启动时安装第三方依赖。
+3. **CI 打镜像**：从包含本版 SDK 和入口的受信 Worker 基础镜像（按 digest 固定，无预设 `EVOLUTION_WORKER_STRATEGIES`）构建。平台在 Avernet 仓根运行 `docker build -f apps/evolution/Dockerfile --target worker-base -t "$BASE_TAG" .`，推送并记录基础镜像 digest；不要省略 `--target`，默认目标仍启动旧控制服务。插件示例 [Dockerfile](../examples/image-strategies/hello/Dockerfile) 将代码和清单一起复制进镜像；有依赖的插件在构建时按锁文件安装。每个策略产出自己的镜像，不重新打包 Backend 或其他插件。普通 Dockerfile 用于通用容器宿主；预发 ARCA 改用示例的 `Dockerfile.arca`，保留平台终端服务入口，具体 build-arg 与镜像内测试见[预发手册](../../../docs/specs/2026-12-03-evolution-backend-control/preflight.md)。
+4. **CI 输出描述文件**：在安装对应版本 `avernet-evolution` 的 CI 环境，使用**推送后镜像仓库返回的 manifest digest**（不是 tag 或本地 image ID）和源码完整 Git SHA。若预发平台另有目标镜像仓，应在推送后等待异步同步完成，核实最终目标产物，以目标镜像的地址和 digest 生成两类描述文件；不可用源仓 digest 拼接目标地址。以下从插件目录运行：
+
+   ```sh
+   docker build --build-arg WORKER_BASE="$WORKER_BASE_AT_DIGEST" -t "$IMAGE_TAG" .
+   docker push "$IMAGE_TAG"
+   # IMAGE_AT_DIGEST 是最终执行仓已核实的不可变引用，格式为 registry/repo@sha256:…
+   python -m avernet_evolution.strategy_release strategy.json \
+     --image "$IMAGE_AT_DIGEST" --commit "$GIT_SHA" > strategy-release.json
+   ```
+
+   `strategy-release.json` 含 `kind`、`sdk`、`entrypoint`、`source_commit`、`registration`；其中 `registration.runtime` 固定为 `job_worker` 和镜像 digest。命令校验元数据，不导入作者代码、不访问镜像仓库、不调用注册 API。CI 应归档该文件并单独在构建出的镜像里做加载/运行测试。
+5. **CI 登记到 Backend**：将这一步放在**受保护的发布任务**，不要在有发布凭据的进程里执行作者代码或可被作者改写的脚本。CI 使用不可变构建产物，在可信工作目录用平台固定版本工具校验；源码 SHA 取自实际插件 checkout。登记使用内部 HTTPS，不走 Bot Gateway，不把凭据写入归档或构建日志。
+
+   ```sh
+   curl --silent --show-error --fail-with-body \
+     --header "Authorization: Bearer $PUBLISHER_TOKEN" \
+     --header 'Content-Type: application/json' \
+     --data-binary @strategy-release.json \
+     "${BACKEND_INTERNAL_ORIGIN}/api/internal/evolution-publisher/v1/strategies"
+   ```
+
+   `201` 表示新版本已入库；超时可用**原文件**重试，完全相同返回 `200`。`409` 表示同 ref 已固定其他内容，不要覆盖或强制重试，要改版本重建。`404` 查发布器配置，`401` 查凭据，`403` 查命名空间与镜像路径，`413/415/422` 查大小（32 KiB）、媒体类型及描述格式。启用 `catalog_source: backend` 的预演环境中，再用有权限的 **Bot 身份**通过 §3 的 GET 查 `id@version`。登记和读通不等于可执行：当前此目录的版本均为 `enabled=false, conformance=pending`。不要将此请求发给 §1 的快照接口。
+6. **执行与验收**：沙箱入口从镜像内 `EVOLUTION_STRATEGY_MANIFEST` 读取唯一 ref，通过现有作业协议认领一次，匹配后才加载作者类，执行并回报结果。该变量不是用户提交 Run 时的参数，不能同时配置旧策略表。隔离服务端按本次作业 ID、策略 ref、worker 身份和有效期验证凭据；镜像自报的 ref 不是权限。源码已覆盖重试隔离，预发仍需用真实镜像验收。完成注册与派发接线后，Bot 侧使用 §3 所列流程，不传镜像地址。
+
+### 独立评测镜像：怎么写、怎么登记、怎么选
+
+- 复制[最小评测插件](../examples/image-evaluators/persona-heading/)。在 `evaluator.json` 固定 `sdk`、`id`、`version`、`gene` 和无参工厂 `entrypoint`。工厂返回 [`VerificationMethod`](../src/avernet_evolution/evaluation_sdk.py)：`name` 等于清单的 `id@version`，提供固定 `cases`；`execute(bot, revision_id, case, seed)` 只观测本次输入，`grade(case, rollout)` 输出 `[0, 1]` 评分。示例只检查文件标题，是接入冒烟，不代替行为质量判断。
+- 在**评测专属**发布任务中使用同一个按 digest 固定的 Worker 基础镜像，每个评测单独构建（第三方依赖在镜像构建时从锁文件安装）。用上面的 build/push 步骤，换成评测目录与评测镜像仓。在有发布凭据之前完成镜像内测试；受保护步骤运行：
+
+  ```sh
+  python -m avernet_evolution.evaluation_release evaluator.json \
+    --image "$EVALUATOR_IMAGE_AT_DIGEST" --commit "$GIT_SHA" > evaluator-release.json
+  curl --silent --show-error --fail-with-body \
+    -H "Authorization: Bearer $EVALUATOR_PUBLISHER_TOKEN" -H 'Content-Type: application/json' \
+    --data-binary @evaluator-release.json "${BACKEND_INTERNAL_ORIGIN}/api/internal/evolution-publisher/v1/evaluators"
+  ```
+
+  登记、重试和版本冲突语义与策略相同；策略发布凭据不能登记评测。镜像版本只由 CI 登记，Bot 不直接写镜像地址。
+- **先登记并保存草稿，再按部署授权运行。** 用 Bot 身份分别从 `/strategies` 和 `/evaluators` 查到版本，GET `/bindings` 后用原样的 ETag 作 `If-Match`，PUT 完整列表，例如：
+
+  ```json
+  {"bindings":[{"id":"hello-smoke","strategy":"examples/hello@1.0.0","evaluator":"examples/persona-heading@1.0.0","allowed_genes":["persona"],"verification_profile":"behavior-quality@1","budget":{"max_usd":1,"max_wall_clock_s":60}}]}
+  ```
+
+  这里的路径都在 §3 的 Bot 前缀下。成功返回 `state=draft`；选择评测不取代平台 verification profile。草稿还不证明 profile 或参数可执行。新模式可按[预发手册](../../../docs/specs/2026-12-03-evolution-backend-control/preflight.md)在获准的测试 Bot 上用两份固定镜像启动标题样例；未放行返回 503，不能拿草稿去旧服务执行。
+- **执行面如何消费评测**：平台用冻结的清单、镜像 digest、已审核的用例和沙箱适配器构造 [`image_method`](../src/avernet_evolution/plugins/verifiers/image.py)，交给现有配对验证器；控制面和配对验证器不导入作者的工厂。每次只给一个 Bot、revision、case 和 seed，父版本和候选版本各用新的 `assignment_id`。协作者实现 `execute` / `grade` 即可，标准镜像入口负责回显本次 assignment。
+- **谁能决定结果**：受信调用方只从成功退出的进程接收至多 4 KiB 的单个 JSON，逐项核对 assignment，只接受 `[0,1]` 数字分数，不接受 Verdict。串单、超时、额外字段或非零退出都不能生成有效分数；组合验证器把这次评测记为 `inconclusive`。校验回包只能证明它对应本次调用，不能证明作者的评分公允，方法和用例仍须审核。
+- **预发执行契约**：宿主通过 ARCA terminal 启动 `offline_step`；沙箱只收到本阶段快照和输入，返回 patch 或评分，不持有回调凭据。先父评测，再策略，再候选评测。通用回调型 Worker 与此离线入口不能互换；真实模板、digest 和清理需平台探测。
+
+## 1. 开发快照注册：策略作者 → 本地 Evolution（既有通道）
 
 `POST /openapi/v1/evolution/strategies` 直接发往启用了注册的本机 Evolution；不带 `bot_id`。使用 `Content-Type: application/json` 和专用 `Authorization: Bearer <registration-token>`，不是 Bot 登录凭据，也不是 Worker token。
 

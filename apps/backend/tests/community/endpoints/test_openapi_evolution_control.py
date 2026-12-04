@@ -53,6 +53,8 @@ def _check(allowed, method, suffix, payload):
 
 
 for _method, _suffix in OPERATIONS:
+    if _suffix == "/evaluators":  # Backend only; covered in test_evolution_publisher.
+        continue
     _payload = None
     if _method == "PUT":
         _payload = {"bindings": []}

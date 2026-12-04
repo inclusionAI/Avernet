@@ -126,7 +126,9 @@ class ContentStoreProtocol(ContentReader, Protocol):
         ...
 
     @abstractmethod
-    def is_reachable(self, scope: ContentScope, digest: str, *, produced_by: Optional[str] = None) -> bool:
+    def is_reachable(
+        self, scope: ContentScope, digest: str, *, produced_by: Optional[str] = None, max_bytes: int | None = None
+    ) -> bool:
         """Whether this bot holds a provenance row for the digest.
 
         With ``produced_by`` (an origin's first segment, ``"genome"``), only

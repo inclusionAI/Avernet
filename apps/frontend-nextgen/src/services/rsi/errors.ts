@@ -51,7 +51,7 @@ export function rsiErrorMessage(error: unknown, fallback: string): string {
     return '操作冲突（409）。保存配置需重新读取后再编辑；提交任务请先核对已有运行，重试会复用原幂等键。';
   }
   if (error instanceof Error && 'status' in error && error.status === 503) {
-    return '独立 Evolution 服务未接通或暂不可用，当前无法确认任务状态。请检查部署与路由，不要重复创建任务。';
+    return 'RSI 服务未接通或暂不可用，当前无法确认任务状态。请检查部署与路由，不要重复创建任务。';
   }
   return fallback;
 }

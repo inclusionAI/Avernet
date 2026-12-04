@@ -12,6 +12,10 @@
 | `service.py` | §4、§5、§6、§9 | `verify`（pending→最终、按 Run/候选/profile 幂等）、`strategy_view`（仅 validation 聚合）、`resume_pending`（重启补跑）、`reconcile_finalized`（补齐下游）、训练评估、holdout 审计 |
 | `store.py` | §4.2 | `VerdictStore`：`evolution_verdict`，跨重启读取，终态不改写 |
 
+## 评测方法作者入口
+
+从 [`avernet_evolution.evaluation_sdk`](../../evaluation_sdk.py) 导入 `VerificationMethod`：声明版本化方法名、适用 gene、固定的 `Case`；实现 `async execute(bot, revision, case, seed) -> RolloutRecord` 与 `async grade(case, rollout) -> Grade`。平台分别给出父版本和候选版本，配对比较后才产生 Verdict。[可运行例子](../../../../tests/unit/plugins/test_composed_verifier.py)包括执行失败、回归和缺用例时的行为。组合器只装配平台显式提供的方法；独立镜像可按[作者指南](../../../../docs/strategy-api-reference.zh-CN.md)打包、向 Backend 登记和选择。平台可用 [`image_method`](../../plugins/verifiers/image.py) 将已审核的用例和固定 digest 装配为一个方法，复用父子配对和失败判定。它逐项核对单次回包，只转交有效 score，不转发插件日志或 Verdict。[本地配对契约](../../../../tests/unit/plugins/test_image_verifier.py)覆盖示例进程、过期回包及失败；真实沙箱 provider 和 Backend Run 派发仍未接入。
+
 ## 不变量
 
 - **只有 validation 决定改进。** `regression`/`safety` 只能阻断；`train` 绝不用于接受判断。

@@ -32,3 +32,24 @@ def _fallback(instance: Any, schema: dict[str, Any]) -> list[str]:
     required = schema.get("required") or []
     missing = [key for key in required if not isinstance(instance, dict) or key not in instance]
     return [f"<root>: missing required property {key!r}" for key in missing]
+
+
+def _check_schema(node):
+    # No resolution outside the submitted schema, including network references.
+    if isinstance(node, dict):
+        if {"$ref", "$dynamicRef", "$recursiveRef"} & node.keys():
+            raise ValueError("schema references are not supported")
+        for child in node.values():
+            _check_schema(child)
+    elif isinstance(node, list):
+        for child in node:
+            _check_schema(child)
+
+
+def validate_parameters_schema(schema: dict[str, Any]) -> None:
+    from jsonschema import Draft202012Validator
+
+    _check_schema(schema)
+    Draft202012Validator.check_schema(schema)
+    if not isinstance(schema, dict) or schema.get("type") != "object":
+        raise ValueError("params_schema must describe an object")

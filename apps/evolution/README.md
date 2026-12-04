@@ -5,9 +5,13 @@ Canonical Python 包为 `avernet_evolution`，不依赖 Backend 的 Python 包�
 历史规格仍在 [bot-evolution](../backend/docs/bot-evolution/README.zh-CN.md)；
 本次迁移记录和验收边界见 [migration report](../../docs/specs/2026-11-17-evolution-service-migration/report.md)。
 
+默认运行拓扑尚未切换；新预发通道从本目录构建独立执行宿主和两类插件，不部署控制服务。见[CI 发布与首跑步骤](../../docs/specs/2026-12-03-evolution-backend-control/preflight.md)。下一阶段的[控制面迁移范围与切流门槛](../../docs/specs/2026-12-03-evolution-backend-control/spec.md)区分已落地代码和待验证能力。
+
 ## 策略开发者入口
 
-**开发自己的策略从[策略 API / SPI 参考](docs/strategy-api-reference.zh-CN.md)开始。** §1–3 是实现、注册和在测试 Bot 上运行的最短流程；§4 给接入发布器的平台维护者；§5–7 供查询控制面和内部接口。可复制的 [HelloWorld、Persona 和 Skill 示例](examples/strategies/README.md)都包含源码和注册清单。
+**开发自己的策略从[策略 API / SPI 参考](docs/strategy-api-reference.zh-CN.md)开始。** 独立镜像插件读 §0（[最小策略、清单和 Dockerfile](examples/image-strategies/hello/)）；发布描述文件与注册成功是两个步骤。现有本地快照读 §1–3；§4 给接入发布器的平台维护者；§5–7 供查询控制面和内部接口。可复制的 [HelloWorld、Persona 和 Skill 示例](examples/strategies/README.md)都包含源码和注册清单。
+
+预发可运行示例：[会议 Skill 的 LLM 策略](examples/image-strategies/meeting-llm/) 与[独立 IFEval 评测镜像](examples/image-evaluators/meeting-ifeval/)；部署和验收按预发手册 §6，不需要在插件内配置模型凭据。
 
 **Source closeout (2026-11-26):** Bot-scoped model inference, frozen mutation
 scope, protected final strategy output and explicit human promotion authorization

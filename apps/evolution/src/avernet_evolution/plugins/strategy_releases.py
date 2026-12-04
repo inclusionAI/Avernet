@@ -9,13 +9,12 @@ from dataclasses import dataclass
 from keyword import iskeyword
 from pathlib import Path
 
-from jsonschema import Draft202012Validator
-
 from avernet_evolution.core.evolution_strategy import (
     InMemoryStrategyRegistry,
     registration_from_json,
 )
 
+from ..core.evolution_strategy.params_schema import validate_parameters_schema
 from ..core.evolution_strategy.snapshot import (
     COMMAND,
     LIMIT,
@@ -26,18 +25,6 @@ from ..core.evolution_strategy.snapshot import (
 
 MAX_RELEASES = 512
 CAPABILITIES = {"experience.sessions@1", "models@1", "candidates@1"}
-
-
-def _check_schema(node):
-    # No resolution outside the submitted schema, including network references.
-    if isinstance(node, dict):
-        if {"$ref", "$dynamicRef", "$recursiveRef"} & node.keys():
-            raise ValueError("schema references are not supported")
-        for child in node.values():
-            _check_schema(child)
-    elif isinstance(node, list):
-        for child in node:
-            _check_schema(child)
 
 
 def validate(bundle, image):
@@ -78,10 +65,7 @@ def validate(bundle, image):
         raise ValueError("unsupported capability or capability arguments")
     if "params_schema" in m:
         schema = m["params_schema"]
-        _check_schema(schema)
-        Draft202012Validator.check_schema(schema)
-        if not isinstance(schema, dict) or schema.get("type") != "object":
-            raise ValueError("params_schema must describe an object")
+        validate_parameters_schema(schema)
     snapshot = bundle | {"image": image}
     ref = snapshot_ref(snapshot)
     record = {k: v for k, v in m.items() if k != "sdk"} | {

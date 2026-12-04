@@ -83,3 +83,31 @@ class ApplyCandidateBody(BaseModel):
     authorization_id: str = Field(
         pattern=r"^[0-9a-f]{32}$", description="Existing authorization for this exact candidate."
     )
+
+
+class StrategyCatalogItem(BaseModel):
+    """Public selection metadata; never contains an image, source code or credentials."""
+
+    id: str
+    version: str
+    enabled: bool
+    conformance: str
+    needs: dict[str, dict[str, Any]]
+    params_schema: dict[str, Any] | None
+    mutation_capability: list[dict[str, Any]] | None
+
+
+class StrategyCatalog(BaseModel):
+    strategies: list[StrategyCatalogItem]
+
+
+class EvaluatorCatalogItem(BaseModel):
+    id: str
+    version: str
+    gene: str
+    enabled: bool
+    conformance: str
+
+
+class EvaluatorCatalog(BaseModel):
+    evaluators: list[EvaluatorCatalogItem]

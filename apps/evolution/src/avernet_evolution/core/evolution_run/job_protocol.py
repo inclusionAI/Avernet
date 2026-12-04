@@ -7,7 +7,6 @@
 from __future__ import annotations
 
 import hashlib
-import hmac
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
@@ -15,28 +14,12 @@ from avernet_evolution.core.evolution_strategy.errors import CapabilityNotGrante
 
 from .budget import BudgetUsage
 from .data_scope import data_scope, run_data_scope
+from .dispatch_credentials import JobTokenIssuer, JobUnauthorized
 from .enums import ChargeSource
 from .errors import JobNotFound, StaleFencingToken
 from .ports import ExperienceQueryFactory
 
 __all__ = ["JobChannel", "JobTokenIssuer", "JobUnauthorized", "WorkerTransport"]
-
-
-class JobUnauthorized(Exception):
-    """令牌或 fencing token 与作业不符。"""
-
-
-@dataclass(frozen=True)
-class JobTokenIssuer:
-    """HMAC 令牌：沙箱创建时注入，claim 时校验，策略拿不到别的凭证。"""
-
-    secret: bytes
-
-    def issue(self, worker_id: str) -> str:
-        return hmac.new(self.secret, worker_id.encode(), hashlib.sha256).hexdigest()
-
-    def verify(self, worker_id: str, token: str) -> bool:
-        return hmac.compare_digest(self.issue(worker_id), token or "")
 
 
 class WorkerTransport(Protocol):
@@ -127,22 +110,35 @@ class JobChannel:
     snapshot_lane: Any = None
     snapshot_permits: dict[str, tuple[str, dict]] = field(default_factory=dict, repr=False)
 
+    require_dispatch: bool = False  # Isolated runtimes never accept a fixture's unscoped token.
+
     async def claim(self, worker_id: str, token: str, strategy_refs: list[str]) -> dict[str, Any] | None:
-        if self.tokens is None or not self.tokens.verify(worker_id, token):
+        if self.tokens is None or not isinstance(worker_id, str) or not isinstance(token, str):
+            raise JobUnauthorized(worker_id)
+        permit = None
+        if self.require_dispatch or "." in token:
+            permit = self.tokens.dispatch_scope(worker_id, token)
+        elif not self.tokens.verify(worker_id, token):
             raise JobUnauthorized(worker_id)
         snapshot = None
         if worker_id.startswith("snapshot_"):
             if self.snapshot_lane is None or strategy_refs:
                 raise JobUnauthorized(worker_id)
             # Only a live, host-issued permit can claim, once, for one exact ref.
-            permit = self.snapshot_permits.pop(worker_id, None)
-            if permit is None:
+            snapshot_grant = self.snapshot_permits.pop(worker_id, None)
+            if snapshot_grant is None:
                 raise JobUnauthorized(worker_id)
-            ref, snapshot = permit
+            ref, snapshot = snapshot_grant
             strategy_refs = [ref]
         elif self.snapshot_lane and any(self.snapshot_lane.owns(ref) for ref in strategy_refs):
             raise JobUnauthorized(worker_id)
-        claimed = await self.jobs.claim(worker_id, list(strategy_refs))
+        if permit is not None:
+            if permit.strategy_ref not in strategy_refs:
+                raise JobUnauthorized(worker_id)
+            strategy_refs = [permit.strategy_ref]
+        claimed = await self.jobs.claim(
+            worker_id, list(strategy_refs), job_id=permit.job_id if permit else None
+        )
         if claimed is None:
             return None
         job, run = claimed.job, claimed.run

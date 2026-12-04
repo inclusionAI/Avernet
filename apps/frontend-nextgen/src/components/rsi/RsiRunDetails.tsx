@@ -1,4 +1,5 @@
 /** Selected Run evidence and immutable candidate reports. */
+import { RevisionDiff } from '@/components/rsi/GenomeDiff';
 import { RsiEventTimeline } from '@/components/rsi/RsiEventTimeline';
 import { RsiCandidateCard } from '@/components/rsi/RsiReview';
 import { RsiStrategyOutputPanel } from '@/components/rsi/RsiStrategyOutput';
@@ -41,15 +42,18 @@ export function RsiRunDetails({
         <br />
         结束原因：{selected.end_reason ?? '—'}
       </p>
+      {selected.scores && <p className="text-sm">父版本评分：{selected.scores.parent ?? '待评测'}；候选评分：{selected.scores.candidate ?? '待评测'}。只生成候选，不修改 active。</p>}
       {selected.summary ? (
         <details>
-          <summary className="cursor-pointer text-xs text-muted-foreground">策略执行摘要</summary>
+          <summary className="cursor-pointer text-xs text-muted-foreground">{selected.evaluator ? '评测判定' : '策略执行摘要'}</summary>
           <pre className="overflow-auto whitespace-pre-wrap break-words rounded bg-muted p-2 text-xs">
             {pretty(selected.summary)}
           </pre>
         </details>
       ) : null}
-      <RsiStrategyOutputPanel key={`${rsiScopeKey(scope)}:${selected.id}`} scope={scope} run={selected} />
+      {!selected.evaluator && (
+        <RsiStrategyOutputPanel key={`${rsiScopeKey(scope)}:${selected.id}`} scope={scope} run={selected} />
+      )}
       {!isRsiTerminal(selected.status) ? (
         <Button
           variant="outline"
@@ -73,7 +77,12 @@ export function RsiRunDetails({
       {candidates === null ? (
         <p className="text-xs text-muted-foreground">候选尚未读取成功。</p>
       ) : candidates.length ? (
-        candidates.map((candidate) => (
+        candidates.map((candidate) => selected.evaluator ? (
+          <section key={candidate.candidate_id} aria-label="离线候选与父版本差异">
+            <p className="break-all text-sm">候选 {candidate.revision} · {candidate.verdict ?? '待评测'}</p>
+            <RevisionDiff scope={scope} revision={candidate.revision} against={selected.parent_revision} />
+          </section>
+        ) : (
           <RsiCandidateCard key={`${rsiScopeKey(scope)}:${selected.id}:${candidate.candidate_id}`} scope={scope} progress={progressFor(evidence?.events ?? [], candidate.candidate_id)} candidate={candidate} act={act} busy={busy} />
         ))
       ) : (

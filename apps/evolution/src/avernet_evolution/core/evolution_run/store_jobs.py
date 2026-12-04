@@ -68,18 +68,20 @@ class JobStoreMixin:
         worker_id: str,
         strategy_refs: list[str],
         *,
+        job_id: str | None = None,
         lease_seconds: int,
         fencing_token: str,
     ) -> tuple[Job, Run] | None:
         if not strategy_refs:
             return None
         placeholders = ",".join("?" * len(strategy_refs))
+        exact_job = "AND j.job_id=?" if job_id is not None else ""
         row = self.conn.execute(
             f"SELECT j.*, r.* FROM evolution_job j "
             f"JOIN evolution_run r ON r.run_id=j.run_id "
             f"WHERE j.open=1 AND j.worker_id IS NULL AND r.status='queued' AND r.strategy || '@' || r.strategy_version IN ({placeholders}) "
-            f"ORDER BY r.created_at LIMIT 1",
-            strategy_refs,
+            f"{exact_job} ORDER BY r.created_at LIMIT 1",
+            [*strategy_refs, job_id] if job_id is not None else strategy_refs,
         ).fetchone()
         if row is None:
             return None

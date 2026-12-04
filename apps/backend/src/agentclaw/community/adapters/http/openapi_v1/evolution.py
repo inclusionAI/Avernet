@@ -1,15 +1,40 @@
-"""Thin RSI ingress: shared principal/Bot gates, then internal service delivery.
+"""RSI ingress: shared principal/Bot gates before Backend catalog reads or relay.
 
 No scheduler, database, user login, worker execution or promotion lives here.
-Only the explicit control operations below can be relayed, never Worker routes.
+Only the explicit legacy control operations may be relayed, never Worker routes.
 """
 
+import re
 from collections.abc import Awaitable, Callable
 from functools import partial
 from typing import Annotated, Any
 from urllib.parse import quote
 
 import httpx
+from avernet_evolution.adapters.backend_access import HEADER, fingerprint, issue_grant
+from avernet_evolution.control_contract import (
+    ApplyCandidateBody,
+    AuthorizePromotionBody,
+    BindingsBody,
+    CancelBody,
+    EvaluatorCatalog,
+    ReviewBody,
+    RunBody,
+    StrategyCatalog,
+)
+from avernet_genome.models import BotRef
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request, Response
+from injector import ProviderOf
+from starlette.concurrency import run_in_threadpool
+
+from agentclaw.community.api.evolution_binding_service import (
+    BindingPreconditionFailed,
+    EvolutionBindingServiceProtocol,
+)
+from agentclaw.community.api.evolution_catalog_service import (
+    EvolutionCatalogServiceProtocol,
+    ReleaseNotFound,
+)
 from agentclaw.community.core.bot_collaborator.models import PermissionLevel
 from agentclaw.community.core.bot_management.addressing import ResolvedBotContext
 from agentclaw.community.di import Injected
@@ -21,17 +46,6 @@ from agentclaw.community.utils.avernet_tenant import get_current_avernet_tenant
 from agentclaw.community.utils.gateway_principal_config import (
     get_principal_verifier_config,
 )
-from avernet_evolution.adapters.backend_access import HEADER, fingerprint, issue_grant
-from avernet_evolution.control_contract import (
-    ApplyCandidateBody,
-    AuthorizePromotionBody,
-    BindingsBody,
-    CancelBody,
-    ReviewBody,
-    RunBody,
-)
-from avernet_genome.models import BotRef
-from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request, Response
 
 from .authorization import PublicAPIRoute
 from .authorization_rules_evolution import BASE
@@ -39,12 +53,22 @@ from .bot_access import resolve_bot_permission, resolve_legacy_bot
 from .bots.config_manifest_support import audit_actor
 from .contracts import Envelope
 from .engine_runtime.params import OwnerIdDep
+from .evolution_offline import RunProvider, dispatch
 from .errors import BotAccessRefusedError
 from .principal import ActingCallerDep, UserIdDep
+from .response_envelopes import envelope
 
 router = APIRouter(prefix=BASE, tags=["evolution"], route_class=PublicAPIRoute)
 BotDep = Annotated[ResolvedBotContext, Depends(resolve_legacy_bot)]
 ConfigDep = Annotated[EvolutionControlConfig, Injected(EvolutionControlConfig)]
+CatalogService = Annotated[
+    ProviderOf[EvolutionCatalogServiceProtocol],
+    Injected(ProviderOf[EvolutionCatalogServiceProtocol]),
+]
+DraftService = Annotated[
+    ProviderOf[EvolutionBindingServiceProtocol],
+    Injected(ProviderOf[EvolutionBindingServiceProtocol]),
+]
 ClientDep = Annotated[
     EvolutionControlClientFactory, Injected(EvolutionControlClientFactory)
 ]
@@ -57,13 +81,20 @@ async def delivery(
     caller: ActingCallerDep,
     config: ConfigDep,
     clients: ClientDep,
+    runs: RunProvider,
 ) -> Callable[[], Awaitable[Response]]:
     # Construct the delivery only. Handler validation must finish before any
     # network side effect, including idempotent submission or binding writes.
+    if config.catalog_source == "backend":
+        return partial(dispatch, request, bot, user_id, caller, config, runs)
     return partial(relay, request, bot, user_id, caller, config, clients)
 
 
 async def relay(request, bot, user_id, caller, config, clients) -> Response:
+    if config.catalog_source == "backend":
+        # An id@version in the legacy registry can refer to a different image.
+        # Never send operations selected in the new catalog to the old owner.
+        raise HTTPException(503, "Backend evolution execution is not enabled")
     if not config.upstream:
         raise HTTPException(503, "Evolution service is not configured")
     key = get_principal_verifier_config().signing_key
@@ -87,14 +118,29 @@ async def relay(request, bot, user_id, caller, config, clients) -> Response:
     route_path = request.scope["route"].path
     suffix = route_path.removeprefix(BASE)
     tenant = get_current_avernet_tenant()
-    operator = user_id if config.builtin_data_tenant == tenant and not caller.is_application else None
-    manual_action = suffix in {"/candidates/{candidate_id}:authorize-promotion", "/candidates/{candidate_id}:apply"}
+    operator = (
+        user_id
+        if config.builtin_data_tenant == tenant and not caller.is_application
+        else None
+    )
+    manual_action = suffix in {
+        "/candidates/{candidate_id}:authorize-promotion",
+        "/candidates/{candidate_id}:apply",
+    }
     if manual_action and operator is None:
         raise BotAccessRefusedError("human built-in operator required")
-    if operator is not None and request.method == "POST" and (suffix == "/runs" or manual_action):
+    if (
+        operator is not None
+        and request.method == "POST"
+        and (suffix == "/runs" or manual_action)
+    ):
         level = await resolve_bot_permission(
-            request, bot_id=bot.bot_id, caller_id=operator, owner_id=bot.entity_id,
-            explicit=True, resolved_bot=bot,
+            request,
+            bot_id=bot.bot_id,
+            caller_id=operator,
+            owner_id=bot.entity_id,
+            explicit=True,
+            resolved_bot=bot,
         )
         if level < PermissionLevel.ADMIN:
             raise BotAccessRefusedError("Bot access unavailable")
@@ -202,17 +248,112 @@ CandidateId = Annotated[
 ]
 
 
-@router.get("/bindings", response_model=Envelope[dict[str, Any]])
-async def bindings(owner_id: OwnerIdDep, reply: Reply):
-    return await reply()
+# Document the wire preconditions without changing their established 428/400
+# error semantics to FastAPI's missing-header 422.
+_ETAG_RESPONSE = {
+    200: {
+        "headers": {
+            "ETag": {
+                "schema": {"type": "string"},
+                "description": "Quoted binding revision.",
+            }
+        }
+    }
+}
 
 
-@router.put("/bindings", response_model=Envelope[dict[str, Any]])
-async def put_bindings(owner_id: OwnerIdDep, payload: BindingsBody, reply: Reply):
-    return await reply()
+def _required_header(name: str, description: str) -> dict:
+    return {
+        "parameters": [
+            {
+                "name": name,
+                "in": "header",
+                "required": True,
+                "schema": {"type": "string"},
+                "description": description,
+            }
+        ]
+    }
 
 
-@router.post("/runs", status_code=202, response_model=Envelope[dict[str, Any]])
+@router.get(
+    "/bindings", response_model=Envelope[dict[str, Any]], responses=_ETAG_RESPONSE
+)
+async def bindings(
+    request: Request,
+    response: Response,
+    owner_id: OwnerIdDep,
+    bot: BotDep,
+    reply: Reply,
+    config: ConfigDep,
+    drafts: DraftService,
+):
+    if config.catalog_source != "backend":
+        return await reply()
+    data = await run_in_threadpool(
+        drafts.get().get, get_current_avernet_tenant(), bot.entity_id, bot.bot_id
+    )
+    response.headers["ETag"] = f'"{data["etag"]}"'
+    return envelope(data, request)
+
+
+@router.put(
+    "/bindings",
+    response_model=Envelope[dict[str, Any]],
+    responses=_ETAG_RESPONSE,
+    openapi_extra=_required_header(
+        "If-Match", "Use the quoted ETag returned by GET bindings."
+    ),
+)
+async def put_bindings(
+    request: Request,
+    response: Response,
+    owner_id: OwnerIdDep,
+    payload: BindingsBody,
+    bot: BotDep,
+    caller: ActingCallerDep,
+    user_id: UserIdDep,
+    reply: Reply,
+    config: ConfigDep,
+    drafts: DraftService,
+):
+    if config.catalog_source != "backend":
+        return await reply()
+    if len(await request.body()) > 512 * 1024:
+        raise HTTPException(413, "Evolution control request too large")
+    tags = request.headers.getlist("if-match")
+    if not tags:
+        raise HTTPException(428, "If-Match is required")
+    if len(tags) != 1 or not re.fullmatch(r'"(?:[0-9a-f]{32})?"', tags[0]):
+        raise HTTPException(412, "Expected the quoted binding revision")
+    try:
+        data = await run_in_threadpool(
+            drafts.get().replace,
+            get_current_avernet_tenant(),
+            bot.entity_id,
+            bot.bot_id,
+            audit_actor(caller, user_id),
+            tags[0][1:-1],
+            payload.bindings,
+        )
+    except BindingPreconditionFailed:
+        raise HTTPException(412, "Binding revision has changed") from None
+    except (ValueError, ReleaseNotFound):
+        raise HTTPException(
+            422, "Invalid binding draft or unknown plugin version"
+        ) from None
+    response.headers["ETag"] = f'"{data["etag"]}"'
+    return envelope(data, request)
+
+
+@router.post(
+    "/runs",
+    status_code=202,
+    response_model=Envelope[dict[str, Any]],
+    openapi_extra=_required_header(
+        "Idempotency-Key", "Reuse the same key when retrying this submission."
+    ),
+)
 async def submit(owner_id: OwnerIdDep, payload: RunBody, reply: Reply):
     return await reply()
 
@@ -265,9 +406,45 @@ async def evidence(
     return await reply()
 
 
-@router.get("/strategies", response_model=Envelope[dict[str, Any]])
-async def strategies(owner_id: OwnerIdDep, reply: Reply):
+@router.get(
+    "/strategies",
+    response_model=Envelope[StrategyCatalog],
+    summary="List strategy versions for this Bot",
+)
+async def strategies(
+    request: Request,
+    owner_id: OwnerIdDep,
+    reply: Reply,
+    config: ConfigDep,
+    catalog: CatalogService,
+):
+    if config.catalog_source == "backend":
+        data = await run_in_threadpool(
+            catalog.get().strategies, get_current_avernet_tenant()
+        )
+        return envelope(data, request)
     return await reply()
+
+
+@router.get(
+    "/evaluators",
+    response_model=Envelope[EvaluatorCatalog],
+    summary="List evaluation method versions for this Bot",
+)
+async def evaluators(
+    request: Request,
+    owner_id: OwnerIdDep,
+    bot: BotDep,
+    user_id: UserIdDep,
+    config: ConfigDep,
+    catalog: CatalogService,
+):
+    if config.catalog_source != "backend":
+        raise HTTPException(503, "Backend evaluator catalog is not enabled")
+    return envelope(
+        await run_in_threadpool(catalog.get().evaluators, get_current_avernet_tenant()),
+        request,
+    )
 
 
 # -- 09 §10.1 candidate report and review queue ------------------------------------------------
@@ -321,13 +498,26 @@ async def reject_candidate(
     return await reply()
 
 
-@router.post("/candidates/{candidate_id}:authorize-promotion", response_model=Envelope[dict[str, Any]])
-async def authorize_promotion(owner_id: OwnerIdDep, candidate_id: CandidateId,
-                              payload: AuthorizePromotionBody, reply: Reply):
+@router.post(
+    "/candidates/{candidate_id}:authorize-promotion",
+    response_model=Envelope[dict[str, Any]],
+)
+async def authorize_promotion(
+    owner_id: OwnerIdDep,
+    candidate_id: CandidateId,
+    payload: AuthorizePromotionBody,
+    reply: Reply,
+):
     return await reply()
 
 
-@router.post("/candidates/{candidate_id}:apply", response_model=Envelope[dict[str, Any]])
-async def apply_candidate(owner_id: OwnerIdDep, candidate_id: CandidateId,
-                          payload: ApplyCandidateBody, reply: Reply):
+@router.post(
+    "/candidates/{candidate_id}:apply", response_model=Envelope[dict[str, Any]]
+)
+async def apply_candidate(
+    owner_id: OwnerIdDep,
+    candidate_id: CandidateId,
+    payload: ApplyCandidateBody,
+    reply: Reply,
+):
     return await reply()

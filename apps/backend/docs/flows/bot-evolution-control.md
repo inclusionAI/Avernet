@@ -1,7 +1,7 @@
 # Bot RSI 控制入口：复用系统身份，独立执行
 
-Backend 只拥有用户侧协议适配和既有权限边界；
-执行、队列、恢复、数据库仍由 [Evolution](../../../evolution/README.md) 拥有。
+Backend 拥有用户侧协议适配、既有权限边界，以及可独立启用的双插件目录、Binding 和候选专用 Run 通道。
+默认目录、Binding、Run、执行队列及其恢复仍由 [Evolution](../../../evolution/README.md) 拥有。
 独立服务归属遵循 [ADR 0021](../../../../docs/adr/0021-evolution-control-plane-in-apps-evolution.md)。
 本文不是已部署或已修复真实登录问题的证明。
 
@@ -14,13 +14,13 @@ Bot 聊天页的 RSI 面板通过共享 `backendRequest` 请求同源 `/openapi`
    collaborator gate 决定能否访问 Bot；浏览器参数不是身份凭据。
 3. Backend 从相同的缓存 Bot 解析依赖获取稳定 entity、当前 owner；actor 从已验证
    caller 得到。三者不相互替代，不能使用对话中给定的工号或 Bot owner 冒充用户。
-4. 薄适配验证 DTO/分页，只转发显式允许的控制操作；绑定 CAS、幂等键保持原义。
+4. 选择状态所有者：`backend` 在共享库管理目录、配置与获准 Bot 的离线 Run，执行由独立 ARCA 宿主领单；不支持的操作不回退；默认 `legacy` 模式才执行以下两步。
 5. Backend 签发60秒内部授权回执，绑定租户、BotRef、actor 和精确请求指纹。
    Evolution 验证的是 Backend 已完成的授权结果，不再读取浏览器登录 Cookie。
 6. Evolution 持久化 Binding/Run/Job，独立派发 Worker；Backend 发布重启不拥有其进程。
    Worker 的 claim/fencing 密钥是作业隔离协议，与用户登录完全不同。
 
-读操作采用既有 MEMBER 门槛，保存和取消要求显式 MEMBER。启用内置数据通道后，
+读操作采用既有 MEMBER 门槛，保存 Binding 要求显式 MEMBER。新通道启动和取消均要求显式 ADMIN；旧通道取消要求显式 MEMBER。启用内置数据通道后，
 手动启动要求现有的显式 ADMIN（Owner 通过），与记录 Genome 候选的权限一致；旧应用通道
 保留原启动权限。Space 合成的查看/聊天权限不等于 Bot 编辑/操作权限。RSI 不引入新的
 Bot 角色，也不修改个人空间初始化、用户昵称或登录实现。
@@ -31,6 +31,12 @@ Bot 角色，也不修改个人空间初始化、用户昵称或登录实现。
 为准。策略目录为 `/openapi/v1/bots/{bot_id}/evolution/strategies`，不代理旧无 Bot
 目录或任何 Worker 路径。
 
+Gateway 的 `bots` 域复用此转发，不运行策略。预发 RSI 公布 11 个操作：在上述
+Bot 的 `/evolution` 前缀下，`GET /strategies`、`GET /evaluators` 分别查看策略和评测版本，`GET /bindings` 取 ETag，
+`PUT /bindings` 带 `If-Match` 保存，`POST /runs` 带 `Idempotency-Key` 提交，
+`GET /runs` 和 `GET /runs/{run_id}` 查询；Run 下可 GET `evidence`、`candidates`、`strategy-output`，用 `POST /runs/{run_id}:cancel` 取消。离线标题策略没有模型最终输出，面板直接显示分数和候选对父版本的 Genome Diff。CI 镜像注册不是 Bot API，不能向
+`/strategies` 写入发布包。Gateway 只负责入口；是否允许执行由控制面决定，不取决于 OpenAPI 中是否列有该方法。
+
 Backend 配置（`user_config` 下的块）：
 
 ```yaml
@@ -40,7 +46,21 @@ evolution_control:
   builtin_data_tenant: "" # 配置为与 Evolution 匹配的系统租户后启用
 ```
 
-默认 upstream 为空，返回503；仅允许部署配置的 HTTP(S) origin，不允许 path、query、
+**新路径用于独立预发部署，不是生产切流开关。** 还需应用 [Run SQL](../../sql/2026_12_04_evolution_run.sql)，配置与放行步骤见[预发手册](../../../../docs/specs/2026-12-03-evolution-backend-control/preflight.md)。 在独立预演环境先应用[发布目录 SQL](../../sql/2026_12_03_evolution_plugin_release.sql) 和 [Binding 草稿 SQL](../../sql/2026_12_03_evolution_binding.sql)，再在同一 `evolution_control` 块配置以下字段，所有 Backend 副本使用同一配置与数据库：
+
+| 字段 | 作用 |
+| --- | --- |
+| `catalog_source` | 默认 `legacy`。`backend` 在共享库提供两个插件目录及 Binding GET/PUT；仅明确放行的 Bot/digest 对可运行标题样例、读候选和证据；审核和晋升关闭，不回退旧上游。`legacy` 不提供新评测目录。 |
+| `publisher_token_sha256` | 专用高熵随机 CI Bearer 的 SHA-256 小写 hex；原始凭据至少 32 字符，仅在受保护发布步骤注入，不入库、不入镜像。 |
+| `publisher_tenant` | 此 CI 主体唯一可写的租户；请求不能指定租户或环境。 |
+| `publisher_namespace` | 此 CI 可发布的策略 ID 所有者，例如 `examples`。 |
+| `publisher_image_prefix` | 镜像仓库路径前缀，例如 `registry.example.org/plugins`，不带末尾 `/`。 |
+
+评测发布使用同后缀的四个 `evaluator_publisher_*` 字段。每组须完整提供；整组留空只关闭对应入口。两类发布者必须用不同凭据，不向各作者分发凭据。在受信模板中按分支/评审权限控制**谁能发布该命名空间里的哪个插件**。Backend 核对清单、范围与 digest 形式，不验证仓库中的镜像确实存在或可信；这一步和镜像内测试由 CI 负责。[CI 请求与状态码](../../../evolution/docs/strategy-api-reference.zh-CN.md#0-独立镜像策略作者ci-和平台各做什么)。切回 `legacy` 会重新看到旧库；不会复制、合并或删除新登记和草稿。切换前先停止预演写入。目录返回 `enabled=false` 和 `conformance=pending`，不代表任意插件已授权执行。
+
+**新模式保存配置**：先 GET `/bindings` 取 ETag（首次为 `""`），再 PUT 完整列表，带该 `If-Match`。每条必须给出明确的 `strategy` 和 `evaluator` 版本；不能指定镜像。后端在同一次保存中固定两个 digest；相同插件后续升版不会改变旧配置。缺头返回 428，过期或格式错误返回 412，引用不存在或非法草稿返回 422，均不改旧值。返回的 `state=draft` 是可编辑配置，不表示运行时策略校验、授权或评测已通过。
+
+默认 upstream 为空，需 relay 的请求返回503；仅允许部署配置的 HTTP(S) origin，不允许 path、query、
 userinfo 或 HTTP 输入指定目标。timeout 范围 `(0, 120]` 秒。前端仅开启
 `RSI_ENABLED=true`，继续使用已有 Gateway 路由，不配置独立 Evolution upstream。
 
@@ -130,7 +150,7 @@ app 不挂载内部 Worker 路由。原 DI 模块移到显式 `di/evolution_acce
 Bot Genome/平台 Promotion、Apply Engine、人工授权和独立 Apply 不属于此次删除范围；
 源码清理不迁移、不重建已有 Run、Binding、候选或 Bot 基线。
 
-## 分层接线验收
+## Legacy 分层接线验收（不适用于新预发首跑）
 
 新增[双服务接线测试](../../tests/community/adapters/http/openapi_v1/test_evolution_service_wiring.py)：
 使用真实 Backend 默认权限路由、实际授权回执签发/验证、真实 Evolution HTTP 路由与

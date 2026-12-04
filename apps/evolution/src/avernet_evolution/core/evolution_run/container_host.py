@@ -13,7 +13,9 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
+from .dispatch_credentials import JobTokenIssuer
 from .events import ExecutionEventWriteError
+from .records import Run
 from .sandbox import JobWorkerSandbox, job_worker_spec
 
 __all__ = ["ContainerHost"]
@@ -33,8 +35,8 @@ class ContainerHost:
     runs: object
     image_of: Callable[[object], str]
     job_endpoint: str
+    tokens: JobTokenIssuer
     strategy_refs: tuple[str, ...] = ()
-    tokens: object = None
     command: Callable[[object], str] = _default_command
     poll_interval_s: float = 0.05
     settle_s: float = 5.0
@@ -44,9 +46,11 @@ class ContainerHost:
     async def run_once(self, worker_id: str) -> bool:
         self.last_error = None
         del worker_id  # 认领发生在沙箱内：worker id 属于沙箱，不属于宿主进程
-        if not self.store.has_queued_job(list(self.strategy_refs)):
+        queued = self.store.queued_job(list(self.strategy_refs))
+        if queued is None:
             return False
-        await self._execute()
+        job, run = queued
+        await self._execute(job.id, run)
         return True
 
     async def run_pending(self, worker_id: str, *, max_jobs: int = 100) -> int:
@@ -55,15 +59,13 @@ class ContainerHost:
             count += 1
         return count
 
-    async def _execute(self) -> None:
+    async def _execute(self, job_id: str, run: Run) -> None:
         worker_id = self.worker_id_factory()
-        token = ""
-        if self.tokens is not None:
-            token = self.tokens.issue(worker_id)
+        token = self.tokens.issue_dispatch(worker_id, job_id, run.strategy_ref)
         try:
             spec = job_worker_spec(
                 worker_id=worker_id,
-                image=self.image_of(None),
+                image=self.image_of(run),
                 job_endpoint=self.job_endpoint,
                 job_token=token,
             )

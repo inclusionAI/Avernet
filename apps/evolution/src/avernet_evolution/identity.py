@@ -23,11 +23,15 @@ async def validate_identities(store, platform, signing_key: bytes, *, control_sc
         "worker-signing-key": hashlib.sha256(signing_key).hexdigest(),
         "control-scope": hashlib.sha256(control_scope.encode()).hexdigest(),
     }
-    refs = set()
+    executable_refs = set()
     for record in await platform.registry.list():
         registration = record.registration
         ref = f"{registration.id}@{registration.version}"
-        refs.add(ref)
+        if platform.sandbox is not None:
+            if registration.runtime.kind == "job_worker" and registration.runtime.image:
+                executable_refs.add(ref)
+        elif ref in platform.strategies:
+            executable_refs.add(ref)
         registration_json = asdict(registration)
         # Preserve the exact pre-scope identity for old registered versions.
         registration_json.pop("mutation_capability")
@@ -49,14 +53,7 @@ async def validate_identities(store, platform, signing_key: bytes, *, control_sc
         "SELECT DISTINCT strategy || '@' || strategy_version AS ref FROM evolution_run "
         "WHERE status IN ('queued', 'running')"
     ).fetchall()
-    if any(
-        row["ref"] not in refs
-        or not (
-            row["ref"] in platform.strategies
-            or (platform.snapshot_lane and platform.snapshot_lane.owns(row["ref"]))
-        )
-        for row in unresolved
-    ):
+    if any(row["ref"] not in executable_refs for row in unresolved):
         raise ValueError("outstanding run strategy is missing from the deployment")
     store.conn.execute(
         "CREATE TABLE IF NOT EXISTS evolution_identity (name TEXT PRIMARY KEY, digest TEXT NOT NULL)"

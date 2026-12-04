@@ -136,7 +136,8 @@ async def test_container_host_runs_worker_then_destroys(services) -> None:
     assert len(sandbox.created) == 1
     spec = sandbox.created[0]
     assert spec.image == IMAGE and set(spec.envs()) == ALLOWED_ENV_KEYS
-    assert spec.job_token == JobTokenIssuer(secret=b"s").issue(spec.worker_id)
+    scope = JobTokenIssuer(secret=b"s").dispatch_scope(spec.worker_id, spec.job_token)
+    assert (scope.job_id, scope.strategy_ref) == (f"{run.id}_1", REF)
     (sandbox_id, command, timeout_ms) = sandbox.executed[0]
     assert sandbox_id == "sbx_1" and timeout_ms > 0
     assert command == "python -m avernet_evolution.plugins.entrypoint"

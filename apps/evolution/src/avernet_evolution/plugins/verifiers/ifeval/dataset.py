@@ -5,6 +5,8 @@ import json
 from dataclasses import dataclass
 from pathlib import Path
 
+from avernet_evolution.smoke_profiles import IFEVAL_KEYS as KEYS
+
 from ....core.evolution_verify import (
     Case,
     CaseOrigin,
@@ -15,7 +17,6 @@ from ....core.evolution_verify import (
 
 COMMIT = "26d8ccdab6fec61b5c83ad6327ea8bda9e580288"
 SHA256 = "67ffeee0fcb87c317c5b08a2de85557b4a7e96ada6178aa645b4954fe4b53d49"
-KEYS = (1162, 2015, 1187, 2239, 2324, 281, 3323, 2010)
 
 
 @dataclass(frozen=True)

@@ -60,6 +60,7 @@ class Platform:
     kills: KillSwitchesPort
     experience: ExperienceQueryFactory
     registry: Any
+    # Local InProcessHost factories only. Isolated registrations need no author imports.
     strategies: dict[str, Callable[[], Any]]
     # Production uses isolated JobWorkerSandbox workers. Each registration pins
     # its own image; each image must declare only its assigned strategy refs.

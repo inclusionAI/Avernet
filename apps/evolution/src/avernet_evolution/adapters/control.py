@@ -18,6 +18,8 @@ from ..control_contract import (
     CancelBody,
     ReviewBody,
     RunBody,
+    StrategyCatalog,
+    StrategyCatalogItem,
 )
 from ..core.evolution_run.api import error_envelope
 from ..core.evolution_run.data_scope import DataScope, data_scope
@@ -302,20 +304,20 @@ def build_control_router(runtime, *, backend_access=None) -> APIRouter:
         records = await runtime.platform.registry.list()
         return response(
             request,
-            {
-                "strategies": [
-                    {
-                        "id": r.registration.id,
-                        "version": r.registration.version,
-                        "enabled": r.enabled,
-                        "conformance": r.conformance.status.value,
-                        "needs": r.registration.needs,
-                        "params_schema": r.registration.params_schema,
-                        "mutation_capability": scope_json(r.registration.mutation_capability),
-                    }
+            StrategyCatalog(
+                strategies=[
+                    StrategyCatalogItem(
+                        id=r.registration.id,
+                        version=r.registration.version,
+                        enabled=r.enabled,
+                        conformance=r.conformance.status.value,
+                        needs=r.registration.needs,
+                        params_schema=r.registration.params_schema,
+                        mutation_capability=scope_json(r.registration.mutation_capability),
+                    )
                     for r in records
                 ]
-            },
+            ).model_dump(mode="json"),
         )
 
     return router

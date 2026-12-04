@@ -68,7 +68,7 @@ regressions. Preserve wire compatibility; do not restore Backend-owned execution
 策略是处理不可信数据的不可信代码，所以生产路径**不在 Backend 或 Evolution 控制面进程里执行它**：
 
 - `ContainerHost` 只在有排队作业时创建一次性沙箱；`worker_id` 属于沙箱，令牌由
-  `JobTokenIssuer` 按 worker 签发。注入的环境变量只有 `EVOLUTION_JOB_ENDPOINT` /
+  `JobTokenIssuer` 按 worker、确切作业 ID（含尝试）及策略版本签发，15 分钟内可开始认领；已被领取或重派的作业不会转而认领下一项。认领后仍用原有租约与 fencing token。隔离组合不接受本地夹具的通用认领凭据。注入的环境变量只有 `EVOLUTION_JOB_ENDPOINT` /
   `_JOB_TOKEN` / `_WORKER_ID` 三个（`ALLOWED_ENV_KEYS`），不挂载任何密钥。
 - 镜像必须按 digest 固定（`…@sha256:…`），CPU/内存来自规格；出网白名单只有作业
   协议端点。
