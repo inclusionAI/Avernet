@@ -11,6 +11,7 @@ use axum::Router;
 use axum::body::Body;
 use axum::extract::Extension;
 use axum::http::{Request, StatusCode};
+use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use bcs_app_dist_gateway::{DistGateway, DistGatewayConfig};
 use bcs_dist_gateway::DistGatewayCore;
 use bcs_dist_gateway_http::{GatewayCaller, GatewayHttpConfig, cursor, router};
@@ -344,7 +345,7 @@ async fn a_streaming_send_sends_the_task_first_then_events_with_cursor_ids() {
         .iter()
         .map(|frame| {
             let id = frame.id.as_ref().expect("event frames carry an id");
-            assert!(id.starts_with("1."));
+            assert!(id.starts_with("2."));
             let decoded = cursor::decode(id).unwrap();
             assert_eq!(decoded.tid.0, tid);
             decoded.token.value
@@ -381,7 +382,8 @@ async fn last_event_id_resumes_without_a_snapshot_and_a_bad_one_gets_the_task_fi
     assert_eq!(frames[0].data["result"]["statusUpdate"]["status"]["state"], "TASK_STATE_INPUT_REQUIRED");
 
     // No usable id: the stored task first, then the events after its coverage.
-    for header in [None, Some("garbage")] {
+    let retired_id = format!("1.{}", URL_SAFE_NO_PAD.encode(format!("{tid}:2-1")));
+    for header in [None, Some("garbage"), Some(retired_id.as_str())] {
         let headers: Vec<(&str, &str)> = header.map(|h| ("last-event-id", h)).into_iter().collect();
         let request = rpc_with("SubscribeToTask", json!({ "id": tid }), &headers);
         let frames = read_frames(app.clone().oneshot(request).await.unwrap(), 10).await;
@@ -684,11 +686,16 @@ fn a_cursor_round_trips_and_other_formats_are_rejected() {
         },
     };
     let id = cursor::encode(&at).unwrap();
-    // The example of the decisions page: base64url of "s0042.7f3a9c.b21e:12-1".
-    assert_eq!(id, "1.czAwNDIuN2YzYTljLmIyMWU6MTItMQ");
+    assert!(id.starts_with("2."));
     assert_eq!(cursor::decode(&id), Some(at.clone()));
 
-    for bad in ["", "12-1", "2.czAwNDIuN2YzYTljLmIyMWU6MTItMQ", "1.!!!", "1.czAwNDI"] {
+    for bad in [
+        "",
+        "12-1",
+        "1.czAwNDIuN2YzYTljLmIyMWU6MTItMQ",
+        "2.czAwNDIuN2YzYTljLmIyMWU6MTItMQ",
+        "2.!!!",
+    ] {
         assert_eq!(cursor::decode(bad), None, "{bad}");
     }
     let mut other = at.clone();
@@ -707,8 +714,6 @@ fn a_cursor_round_trips_and_other_formats_are_rejected() {
 
 #[test]
 fn version_two_requires_well_formed_fields_and_a_bounded_task_binding() {
-    use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
-
     let encode_wire = |json: &str| format!("2.{}", URL_SAFE_NO_PAD.encode(json));
     let valid = r#"{"tid":"s0001.test-a_a.b","backend":"provider","generation":"gen-1","value":"p"}"#;
     let wire = encode_wire(valid);
