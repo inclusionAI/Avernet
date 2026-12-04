@@ -88,26 +88,56 @@ class ApplyCandidateBody(BaseModel):
 class StrategyCatalogItem(BaseModel):
     """Public selection metadata; never contains an image, source code or credentials."""
 
-    id: str
-    version: str
-    enabled: bool
-    conformance: str
-    needs: dict[str, dict[str, Any]]
-    params_schema: dict[str, Any] | None
-    mutation_capability: list[dict[str, Any]] | None
+    id: str = Field(
+        description="Namespaced strategy identifier. Pair it with the version to select a release."
+    )
+    version: str = Field(description="Registered version of this strategy.")
+    enabled: bool = Field(
+        description="Whether this strategy version is enabled; registration alone does not enable it."
+    )
+    conformance: str = Field(
+        description="Conformance check status for this strategy version, such as pending."
+    )
+    needs: dict[str, dict[str, Any]] = Field(
+        description="Capabilities requested by the strategy, keyed by versioned capability name."
+    )
+    params_schema: dict[str, Any] | None = Field(
+        description="JSON Schema for strategy parameters, or null if none was declared."
+    )
+    mutation_capability: list[dict[str, Any]] | None = Field(
+        description="Declared mutation targets and operations, or null if unspecified. This declaration does not grant write permission."
+    )
 
 
 class StrategyCatalog(BaseModel):
-    strategies: list[StrategyCatalogItem]
+    """Strategy releases visible in the current catalog, including releases not yet enabled."""
+
+    strategies: list[StrategyCatalogItem] = Field(
+        description="Registered strategy versions; empty when none are visible."
+    )
 
 
 class EvaluatorCatalogItem(BaseModel):
-    id: str
-    version: str
-    gene: str
-    enabled: bool
-    conformance: str
+    """One registered evaluator version and the part of a Bot it assesses."""
+
+    id: str = Field(
+        description="Namespaced evaluator identifier. Pair it with the version to select a release."
+    )
+    version: str = Field(description="Registered version of this evaluator.")
+    gene: str = Field(
+        description="Bot genome component assessed by the evaluator, such as persona or skills."
+    )
+    enabled: bool = Field(
+        description="Whether this evaluator version is enabled; registration alone does not enable it."
+    )
+    conformance: str = Field(
+        description="Conformance check status for this evaluator version, such as pending."
+    )
 
 
 class EvaluatorCatalog(BaseModel):
-    evaluators: list[EvaluatorCatalogItem]
+    """Evaluator releases visible in the current catalog, including releases not yet enabled."""
+
+    evaluators: list[EvaluatorCatalogItem] = Field(
+        description="Registered evaluator versions; empty when none are visible."
+    )

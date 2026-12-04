@@ -34098,29 +34098,34 @@
               "$ref": "#/components/schemas/StrategyCatalogItem"
             },
             "title": "Strategies",
-            "type": "array"
+            "type": "array",
+            "description": "Registered strategy versions; empty when none are visible."
           }
         },
         "required": [
           "strategies"
         ],
         "title": "StrategyCatalog",
-        "type": "object"
+        "type": "object",
+        "description": "Strategy releases visible in the current catalog, including releases not yet enabled."
       },
       "StrategyCatalogItem": {
         "description": "Public selection metadata; never contains an image, source code or credentials.",
         "properties": {
           "conformance": {
             "title": "Conformance",
-            "type": "string"
+            "type": "string",
+            "description": "Conformance check status for this strategy version, such as pending."
           },
           "enabled": {
             "title": "Enabled",
-            "type": "boolean"
+            "type": "boolean",
+            "description": "Whether this strategy version is enabled; registration alone does not enable it."
           },
           "id": {
             "title": "Id",
-            "type": "string"
+            "type": "string",
+            "description": "Namespaced strategy identifier. Pair it with the version to select a release."
           },
           "mutation_capability": {
             "anyOf": [
@@ -34135,7 +34140,8 @@
                 "type": "null"
               }
             ],
-            "title": "Mutation Capability"
+            "title": "Mutation Capability",
+            "description": "Declared mutation targets and operations, or null if unspecified. This declaration does not grant write permission."
           },
           "needs": {
             "additionalProperties": {
@@ -34143,7 +34149,8 @@
               "type": "object"
             },
             "title": "Needs",
-            "type": "object"
+            "type": "object",
+            "description": "Capabilities requested by the strategy, keyed by versioned capability name."
           },
           "params_schema": {
             "anyOf": [
@@ -34155,11 +34162,13 @@
                 "type": "null"
               }
             ],
-            "title": "Params Schema"
+            "title": "Params Schema",
+            "description": "JSON Schema for strategy parameters, or null if none was declared."
           },
           "version": {
             "title": "Version",
-            "type": "string"
+            "type": "string",
+            "description": "Registered version of this strategy."
           }
         },
         "required": [
@@ -34288,36 +34297,43 @@
               "$ref": "#/components/schemas/EvaluatorCatalogItem"
             },
             "title": "Evaluators",
-            "type": "array"
+            "type": "array",
+            "description": "Registered evaluator versions; empty when none are visible."
           }
         },
         "required": [
           "evaluators"
         ],
         "title": "EvaluatorCatalog",
-        "type": "object"
+        "type": "object",
+        "description": "Evaluator releases visible in the current catalog, including releases not yet enabled."
       },
       "EvaluatorCatalogItem": {
         "properties": {
           "conformance": {
             "title": "Conformance",
-            "type": "string"
+            "type": "string",
+            "description": "Conformance check status for this evaluator version, such as pending."
           },
           "enabled": {
             "title": "Enabled",
-            "type": "boolean"
+            "type": "boolean",
+            "description": "Whether this evaluator version is enabled; registration alone does not enable it."
           },
           "gene": {
             "title": "Gene",
-            "type": "string"
+            "type": "string",
+            "description": "Bot genome component assessed by the evaluator, such as persona or skills."
           },
           "id": {
             "title": "Id",
-            "type": "string"
+            "type": "string",
+            "description": "Namespaced evaluator identifier. Pair it with the version to select a release."
           },
           "version": {
             "title": "Version",
-            "type": "string"
+            "type": "string",
+            "description": "Registered version of this evaluator."
           }
         },
         "required": [
@@ -34328,7 +34344,8 @@
           "conformance"
         ],
         "title": "EvaluatorCatalogItem",
-        "type": "object"
+        "type": "object",
+        "description": "One registered evaluator version and the part of a Bot it assesses."
       },
       "CancelBody": {
         "additionalProperties": false,
