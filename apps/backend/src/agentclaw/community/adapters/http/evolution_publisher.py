@@ -63,7 +63,8 @@ async def _publish(
 ) -> Response:
     if not scope.token_sha256:
         raise HTTPException(404)
-    scheme, _, token = request.headers.get("Authorization", "").partition(" ")
+    authorization = request.headers.get("Authorization", "")
+    scheme, _, token = authorization.partition(" ")
     if (
         scheme.lower() != "bearer"
         or len(token) < 32

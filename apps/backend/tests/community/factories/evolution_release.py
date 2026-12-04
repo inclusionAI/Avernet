@@ -2,6 +2,7 @@
 
 import hashlib
 from pathlib import Path
+from secrets import token_hex
 
 from avernet_evolution import evaluation_release
 from avernet_evolution.core.evolution_strategy.image_manifest import (
@@ -13,11 +14,11 @@ from agentclaw.community.di.evolution_control_config import EvolutionControlConf
 from agentclaw.community.utils.avernet_tenant import DEFAULT_AVERNET_TENANT
 
 EVAL_PUBLISH = "/api/internal/evolution-publisher/v1/evaluators"
-EVAL_TOKEN = "evaluator-ci-fixture-not-a-production-secret"
+EVAL_TOKEN = token_hex(32)
 EVAL_AUTH = {"Authorization": "Bearer " + EVAL_TOKEN}
 
 PUBLISH = "/api/internal/evolution-publisher/v1/strategies"
-TOKEN = "ci-fixture-only-not-a-production-secret"
+TOKEN = token_hex(32)
 AUTH = {"Authorization": "Bearer " + TOKEN}
 
 

@@ -3,6 +3,7 @@
 import base64
 import json
 import time
+from secrets import token_hex
 
 import httpx
 import pytest
@@ -36,6 +37,7 @@ RID = "b" * 32
     ],
 )
 def test_provider(fault, monkeypatch):
+    platform_key = token_hex(32)
     assignment = []
     calls = []
     completions = []
@@ -44,7 +46,7 @@ def test_provider(fault, monkeypatch):
     def platform(req):
         calls.append(req.method)
         assert "authorization" not in req.headers
-        assert req.headers["x-agent-sandbox-api-key"] == "platform-key"
+        assert req.headers["x-agent-sandbox-api-key"] == platform_key
         if req.url.path == INSTANCES:
             body = json.loads(req.content)
             assert body["template_version"] == 7 and body["image"] == IMAGE
@@ -129,7 +131,7 @@ def test_provider(fault, monkeypatch):
         httpx.Client(
             transport=httpx.MockTransport(platform),
             base_url="https://platform.test",
-            headers={"x-agent-sandbox-api-key": "platform-key"},
+            headers={"x-agent-sandbox-api-key": platform_key},
         ) as arca,
         httpx.Client(transport=httpx.MockTransport(control), base_url="https://control.test") as client,
     ):

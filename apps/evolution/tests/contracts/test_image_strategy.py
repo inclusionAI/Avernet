@@ -84,11 +84,13 @@ async def test_image_worker_claims_exact_ref_then_loads_example(monkeypatch):
     async with httpx.AsyncClient(transport=transport, base_url="http://worker.test") as client:
         http = HttpWorkerTransport("http://worker.test", client=client)
 
+        worker_id = "fixture-image"
+
         def worker(strategy_id):
             manifest = StrategyImageManifest(**(DATA | {"id": strategy_id}))
-            return Worker(http, entrypoint.image_strategy(manifest), "fixture-image")
+            return Worker(http, entrypoint.image_strategy(manifest), worker_id)
 
-        token = TOKENS.issue("fixture-image")
+        token = TOKENS.issue(worker_id)
         assert not await worker("examples/hello").run_once(token)
         assert "hello_strategy" not in sys.modules
         correct = worker("test/worker")
