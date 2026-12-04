@@ -6,6 +6,13 @@ from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
 
+from agentclaw.community.core.skill_center.runtime_projection_contract import (
+    CENTER_RUNTIME_RESTART_ACTION,
+    CENTER_RUNTIME_RESTART_REASON,
+    CENTER_RUNTIME_RESTART_REQUIRED,
+    RuntimeProjectionResult,
+)
+
 
 class SkillCenterReferenceStatus(StrEnum):
     QUEUED = "QUEUED"
@@ -55,6 +62,20 @@ class SkillCenterReferenceItem:
     error_message: str | None
     gmt_created: datetime
     gmt_modified: datetime
+    runtime_notice_code: str | None = None
+
+    @property
+    def runtime_projection(self) -> RuntimeProjectionResult | None:
+        if (
+            self.status is SkillCenterReferenceStatus.COMPLETED
+            and self.runtime_notice_code == CENTER_RUNTIME_RESTART_REQUIRED
+        ):
+            return RuntimeProjectionResult.pending(
+                code=CENTER_RUNTIME_RESTART_REQUIRED,
+                reason=CENTER_RUNTIME_RESTART_REASON,
+                suggested_action=CENTER_RUNTIME_RESTART_ACTION,
+            )
+        return None
 
 
 @dataclass(frozen=True, slots=True)

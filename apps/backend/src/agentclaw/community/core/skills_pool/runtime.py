@@ -74,11 +74,17 @@ class SkillsPoolRuntime:
         bot_id: str,
         user_id: str,
         engine: str,
+        context: DeviceContext | None = None,
     ) -> RuntimeLayoutProbeResult:
+        if context is None:
+            return await self._probe.probe_bot(
+                bot_id=bot_id, user_id=user_id, engine=engine
+            )
         return await self._probe.probe_bot(
             bot_id=bot_id,
             user_id=user_id,
             engine=engine,
+            context=context,
         )
 
     async def apply_mappings(
@@ -121,7 +127,7 @@ class SkillsPoolRuntime:
             except Exception:
                 return self._unavailable_apply_result("runtime_mapping_apply_health_unavailable")
             if health.get("status") == "ok" and health.get("engine") == engine:
-                raise LegacyMappingApplyRequired() from error
+                raise LegacyMappingApplyRequired(route_missing=True) from error
             return self._unavailable_apply_result("runtime_mapping_apply_health_mismatch")
         except DeviceAdapterHTTPStatusError as error:
             # Validation responses can echo request fields, including a short-lived

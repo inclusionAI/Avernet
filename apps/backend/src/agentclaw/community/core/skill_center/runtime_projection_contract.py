@@ -17,6 +17,9 @@ from agentclaw.community.core.skills_pool.models import PoolSkillMapping
 
 
 ENGINE_SKILL_MAPPING_UNSUPPORTED_CODE = "ENGINE_SKILL_MAPPING_UNSUPPORTED"
+CENTER_RUNTIME_RESTART_REQUIRED = "CENTER_RUNTIME_RESTART_REQUIRED"
+CENTER_RUNTIME_RESTART_ACTION = "本次升级引入了 Skill Center 技能，请重启 Bot 一次"
+CENTER_RUNTIME_RESTART_REASON = "Bot 尚未加载 Skill Center 目录，请重启 Bot 后重试"
 
 
 class RuntimeProjectionStatus(StrEnum):

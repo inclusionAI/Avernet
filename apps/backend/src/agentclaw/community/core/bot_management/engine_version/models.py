@@ -11,6 +11,11 @@ from typing import Literal, NotRequired, TypedDict
 @dataclass(frozen=True)
 class EngineVersionConfig:
     target_release: str
+    verified_center_restart_bindings: frozenset[int] = frozenset()
+
+    def __post_init__(self) -> None:
+        if any(binding_id <= 0 for binding_id in self.verified_center_restart_bindings):
+            raise ValueError("CENTER_SKILL_VERIFIED_RESTART_BINDINGS requires positive binding IDs")
 
 
 class Detection(TypedDict):
