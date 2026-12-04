@@ -42,6 +42,10 @@ async function fixture(schema: typeof schemas[number] = 'public') {
   const service = worker();
   const rangeWorker = () => new RunRecoveryBatchService({ store, source, actions, environment: 'range', enabled: true,
     entireRange: true, now: () => time });
+  const openclawActions = createRunRecoveryActions({ flowRunRepo: runs, nodeExecRepo: new NodeExecutionRepository(db),
+    resolveSender: async () => sender, deliveryMode: 'openclaw-message' });
+  const openclawWorker = () => new RunRecoveryBatchService({ store, source, actions: openclawActions,
+    environment: 'openclaw-message-test', enabled: true, entireRange: true, now: () => time });
   async function run(flowId: string, opts: { workflow?: string; status?: string; started?: number; completed?: number; session?: string; sessionKey?: string; parent?: string; omitEvidence?: boolean } = {}) {
     const workflow = opts.workflow ?? WORKFLOW;
     const sessionId = opts.session ?? 'original-session';
@@ -80,7 +84,8 @@ async function fixture(schema: typeof schemas[number] = 'public') {
     await service.activate(WORKFLOW, ACTOR, previewId);
     return () => service.get(WORKFLOW, previewId);
   }
-  return { run, node, completedRetry, activate, tick: () => service.tick(), step: (ms: number) => { time += ms; }, service, store, source, sender, worker, rangeWorker, db };
+  return { run, node, completedRetry, activate, tick: () => service.tick(), step: (ms: number) => { time += ms; },
+    service, store, source, sender, worker, rangeWorker, openclawWorker, db };
 }
 
 it.each(schemas)('%s previews by completion time, freezes eligibility, and never dispatches while previewing', async schema => {
@@ -354,6 +359,61 @@ it('v165 only correlates receipt aliases bound to the attempt message ID', async
 });
 
 const wholeRange = { ...RANGE, maxRounds: 1, executionScope: 'range' } as const;
+
+it.each(['retry', 'rerun'] as const)('OpenClaw batch %s sends once per eligible item, without observing the run', async mode => {
+  const f = await fixture('v165');
+  await f.run('older'); await f.node('older');
+  for (let i = 0; i < MAX_RECOVERY_ITEMS - 1; i++) await f.run(`skip-${i}`, { omitEvidence: true });
+  await f.run('original'); await f.node('original');
+  const recovery = f.openclawWorker();
+  const observe = vi.spyOn(f.source, 'observe');
+  expect(await recovery.capabilities()).toEqual({ allowed: true, singleRoundOnly: true, entireRange: true, deliveryMode: 'openclaw-message' });
+  await expect(recovery.preview(WORKFLOW, ACTOR, { ...RANGE, mode })).rejects.toMatchObject({ code: 'RECOVERY_MANUAL_ONLY' });
+  const { previewId } = await recovery.preview(WORKFLOW, ACTOR, { ...wholeRange, mode });
+  await recovery.activate(WORKFLOW, ACTOR, previewId);
+  await f.rangeWorker().tick();
+  expect(f.sender).not.toHaveBeenCalled();
+  await Promise.all([recovery.tick(), f.openclawWorker().tick()]);
+  expect(f.sender).toHaveBeenCalledOnce();
+  expect(f.sender.mock.calls[0][0]).toMatchObject({ botId: BOT,
+    ...(mode === 'retry' ? { sessionId: 'original-session', message: '/workflow retry --flowId original --node content-analysis' }
+      : { sessionId: null, message: '/workflow run monthly-review --account demo-account "run inputs"' }),
+    retryTransientErrors: false, requireExplicitAcknowledgement: true });
+  expect((await recovery.get(WORKFLOW, previewId)).items[0]).toMatchObject({ status: 'sent', detail: '已发送', newFlowId: null });
+  for (let i = 0; i < 4; i++) await recovery.tick();
+  expect(await recovery.get(WORKFLOW, previewId)).toMatchObject({ status: 'completed', currentRound: 1, nextRoundAt: null,
+    range: { page: 2, previous: { sent: 1, succeeded: 0, skipped: MAX_RECOVERY_ITEMS - 1 } },
+    items: [{ flowId: 'older', status: 'sent', newFlowId: null }] });
+  expect(f.sender).toHaveBeenCalledTimes(2);
+  expect(observe).not.toHaveBeenCalled();
+});
+
+it('does not advance an older awaiting batch with the OpenClaw message worker', async () => {
+  const f = await fixture('v165');
+  await f.run('original'); await f.node('original');
+  const get = await f.activate();
+  await f.tick();
+  const observe = vi.spyOn(f.source, 'observe');
+  await f.openclawWorker().tick();
+  expect((await get()).items[0]).toMatchObject({ status: 'awaiting' });
+  expect(f.sender).toHaveBeenCalledOnce();
+  expect(observe).not.toHaveBeenCalled();
+});
+
+it.each(['rejected', 'uncertain'] as const)('OpenClaw batch shows %s delivery separately and never sends it again', async failureKind => {
+  const f = await fixture('v165');
+  await f.run('original'); await f.node('original');
+  const recovery = f.openclawWorker();
+  const { previewId } = await recovery.preview(WORKFLOW, ACTOR, wholeRange);
+  await recovery.activate(WORKFLOW, ACTOR, previewId);
+  f.sender.mockResolvedValueOnce({ ok: false, failureKind });
+  await recovery.tick(); await recovery.tick();
+  f.step(OBSERVATION_TIMEOUT_MS);
+  await recovery.tick();
+  expect(await recovery.get(WORKFLOW, previewId)).toMatchObject({ status: 'completed', currentRound: 1, nextRoundAt: null,
+    items: [{ status: failureKind === 'rejected' ? 'failed' : 'unknown', newFlowId: null }] });
+  expect(f.sender).toHaveBeenCalledOnce();
+});
 
 it.each(['retry', 'rerun'] as const)('v165 %s: one confirmation drains three pages without resending or widening the scope', async mode => {
   const f = await fixture('v165');

@@ -9,7 +9,7 @@ import { sqliteDialect } from "@avernet/clawweb-shared/server/db/dialect";
 import { FlowRunRepository } from "../../repositories/flow-run-repository.js";
 import { FlowEventRepository } from "../../repositories/event-repository.js";
 import { NodeExecutionRepository } from "../../repositories/node-execution-repository.js";
-import { createRunRecoveryActions, type RunRecoveryPrincipal } from "../../services/run-recovery-action.js";
+import { createRunRecoveryActions, RunRecoveryError, type RunRecoveryPrincipal } from "../../services/run-recovery-action.js";
 import { createRunsRouter } from "../runs.js";
 import { runRecoverySecurity } from "../run-recovery-security.js";
 
@@ -40,6 +40,9 @@ describe("operator recovery routes", () => {
       { id: 1, command: "test-facade", workflow_id: workflowId, pack_id: null, remark: null, gmt_create: 0, gmt_modified: 0 },
     ] },
   });
+  const resolveOpenClaw = vi.fn(async () => send);
+  const openclaw = createRunRecoveryActions({ flowRunRepo, nodeExecRepo: nodeRepo,
+    deliveryMode: "openclaw-message", resolveSender: resolveOpenClaw });
   let server: Server;
   let baseUrl: string;
 
@@ -62,11 +65,12 @@ describe("operator recovery routes", () => {
     const app = express();
     app.use(express.json());
     const markSecured: express.RequestHandler = (_req, res, next) => { res.locals.runRecoverySecured = true; next(); };
-    const create = (configured: boolean) => createRunsRouter(
+    const create = (configured: boolean, impl = actions) => createRunsRouter(
       flowRunRepo, nodeRepo, eventRepo, null, null, null, permissions as never, null, null, null, null,
-      configured ? { runRecovery: { actions, principal } } : {},
+      configured ? { runRecovery: { actions: impl, principal } } : {},
     );
     app.use("/api/runs", runRecoverySecurity([TRUSTED_ORIGIN]), create(true));
+    app.use("/openclaw", markSecured, create(true, openclaw));
     app.use("/unsecured", create(true));
     app.use("/unconfigured", markSecured, create(false));
     await new Promise<void>(resolve => { server = app.listen(0, "127.0.0.1", resolve); });
@@ -83,6 +87,7 @@ describe("operator recovery routes", () => {
     principal.mockResolvedValue({ actorId: "owner" });
     permissions.hasExecutePermission.mockResolvedValue(true);
     send.mockImplementation(async ({ messageId, sessionId }) => ({ ok: true, messageId, sessionId: sessionId ?? NEW_SESSION }));
+    resolveOpenClaw.mockResolvedValue(send);
     raw.exec("DELETE FROM flow_runs; DELETE FROM flow_events; DELETE FROM node_executions;");
   });
 
@@ -185,6 +190,37 @@ describe("operator recovery routes", () => {
       message: `/workflow retry --node node-1 --flowId flow-1 --recovery-epoch 0 --reason cortex-recovery:${body.requestId}`,
       retryTransientErrors: false, requireExplicitAcknowledgement: true,
     });
+  });
+
+  it.each([
+    ["retry", ORIGINAL_SESSION_KEY, "/workflow retry --flowId flow-1 --node node-1"],
+    ["rerun", null, "/workflow run test-workflow"],
+  ] as const)("OpenClaw single %s reports only a send receipt", async (mode, sessionId, message) => {
+    insertRun(); insertNode();
+    const { status, body } = await request(mode, mode === "retry" ? { nodeId: "node-1", expectedEpoch: 0 } : {}, "openclaw");
+    expect(status).toBe(200);
+    expect(body).toEqual({ ok: true, outcome: "sent", flowId: "flow-1", requestId: expect.stringMatching(UUID),
+      messageId: body.requestId, sessionId: sessionId ?? NEW_SESSION,
+      ...(mode === "retry" ? { nodeId: "node-1" } : { newFlowId: null }) });
+    expect(send).toHaveBeenCalledExactlyOnceWith({ botId: "test-bot:owner", lifecycleStage: undefined,
+      sessionId, message, messageId: body.requestId, retryTransientErrors: false, requireExplicitAcknowledgement: true });
+  });
+
+  it("does not send OpenClaw retry when the host cannot verify the original session", async () => {
+    insertRun(); insertNode();
+    resolveOpenClaw.mockRejectedValueOnce(new RunRecoveryError("original_session_unavailable"));
+    expect(await request("retry", { nodeId: "node-1", expectedEpoch: 0 }, "openclaw"))
+      .toEqual({ status: 409, body: { error: "original_session_unavailable" } });
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it.each(["rerun", "retry"] as const)("does not report sent for OpenClaw %s with the wrong session in the receipt", async mode => {
+    insertRun(); insertNode();
+    send.mockImplementationOnce(async ({ messageId }) => ({ ok: true, messageId,
+      sessionId: mode === "rerun" ? ORIGINAL_SESSION_KEY : NEW_SESSION }));
+    expect(await request(mode, mode === "retry" ? { nodeId: "node-1", expectedEpoch: 0 } : {}, "openclaw"))
+      .toEqual({ status: 502, body: { error: "dispatch_uncertain", requestId: expect.stringMatching(UUID) } });
+    expect(send).toHaveBeenCalledOnce();
   });
 
   it("rejects historical failed attempts, including when manual retry reset the attempt count", async () => {

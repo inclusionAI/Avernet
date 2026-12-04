@@ -49,7 +49,8 @@ export type RunRecoveryHttpOptions = {
 };
 
 const RECOVERY_ERROR_STATUS = {
-  bad_request: 400, not_found: 404, forbidden: 403, unavailable: 503, target_unavailable: 503, invalid_source: 422, not_eligible: 409, retry_protocol_unavailable: 503,
+  bad_request: 400, not_found: 404, forbidden: 403, unavailable: 503, target_unavailable: 503,
+  invalid_source: 422, not_eligible: 409, original_session_unavailable: 409, retry_protocol_unavailable: 503,
 } as const;
 
 export function createRunBaasRouter(
@@ -353,13 +354,14 @@ export function createRunBaasRouter(
         }
         const prepared = await recovery.actions.prepare(input, source);
         const result = await recovery.actions.dispatch(prepared);
-        if (result.outcome !== "accepted") {
+        if (result.outcome === "failed" || result.outcome === "uncertain") {
           res.status(502).json({ error: result.code, requestId });
           return;
         }
         const { messageId, sessionId } = result;
+        const delivery = result.outcome === "sent" ? { outcome: "sent" } : {};
         if (prepared.mode === "retry") {
-          res.json({ ok: true, flowId, nodeId: prepared.nodeId, requestId, messageId, sessionId });
+          res.json({ ok: true, ...delivery, flowId, nodeId: prepared.nodeId, requestId, messageId, sessionId });
           return;
         }
 
@@ -383,7 +385,7 @@ export function createRunBaasRouter(
           } catch { console.warn("[runs] rerun audit was not recorded"); }
         }
         // BaaS acknowledges message delivery, not creation of a TaskGuard flow.
-        res.json({ ok: true, flowId, requestId, messageId, sessionId, newFlowId: null });
+        res.json({ ok: true, ...delivery, flowId, requestId, messageId, sessionId, newFlowId: null });
       } catch (error) {
         if (error instanceof RunRecoveryError) {
           res.status(RECOVERY_ERROR_STATUS[error.code]).json({ error: error.code });

@@ -34,6 +34,7 @@ let previewOnly: boolean
 let previewOnlyReason: string | undefined
 let singleRoundOnly: boolean
 let entireRange: boolean
+let deliveryMode: 'openclaw-message' | undefined
 let preview: RecoveryPreview
 let previewError: number | null
 let readOnlyResponse: () => Response | Promise<Response>
@@ -89,6 +90,7 @@ beforeEach(() => {
   latest = null
   allowed = true
   previewOnly = singleRoundOnly = entireRange = false
+  deliveryMode = undefined
   previewOnlyReason = undefined
   preview = { previewId, expiresAt: Date.now() + 60_000, items: [ready, skipped] }
   readOnlyResponse = () => Response.json({ previewOnly: true, items: [{ ...ready, status: 'skipped' }, skipped] })
@@ -97,7 +99,7 @@ beforeEach(() => {
   network = vi.fn(async (url: string, init: RequestInit) => {
     if (url === prefix + '/capabilities') return Response.json({
       allowed, previewOnly: previewOnly || undefined, previewOnlyReason,
-      singleRoundOnly: singleRoundOnly || undefined, entireRange: entireRange || undefined,
+      singleRoundOnly: singleRoundOnly || undefined, entireRange: entireRange || undefined, deliveryMode,
     })
     if (url === prefix + '/batches/latest') {
       return latestError ? new Response('<html>private transport detail</html>', { status: latestError }) : Response.json(latest)
@@ -123,7 +125,7 @@ beforeEach(() => {
   })
   vi.stubGlobal('fetch', network)
 })
-afterEach(() => { focusManager.setFocused(undefined); vi.unstubAllGlobals() })
+afterEach(() => { focusManager.setFocused(undefined); vi.useRealTimers(); vi.unstubAllGlobals() })
 
 describe('workflow batch recovery with local HTTP fixtures', () => {
   it('does not render an entry or read batches if the server denies capabilities', async () => {
@@ -394,6 +396,121 @@ describe('single-round workflow batch recovery', () => {
     const reopened = await open(user)
     await reopened.findByRole('button', { name: '预览失败运行' })
     expect(reopened.queryByRole('combobox')).not.toBeInTheDocument()
+    expect(reopened.getByRole('button', { name: '下一步：确认发送' })).toBeDisabled()
+    expect(matching('/batches')).toHaveLength(0)
+  })
+})
+
+describe('OpenClaw message-only batch recovery', () => {
+  beforeEach(() => { singleRoundOnly = true; deliveryMode = 'openclaw-message' })
+
+  it.each([
+    { mode: 'retry', target: '原会话', selection: /重试失败节点/ },
+    { mode: 'rerun', target: '新会话', selection: /从头重跑/ },
+  ] as const)('confirms $mode to the $target and counts sent separately from failure, unknown and skipped', async ({ mode, target, selection }) => {
+    createResponse = () => {
+      latest = {
+        ...active, mode, status: 'completed', maxRounds: 1,
+        items: [
+          { ...ready, status: 'sent', newFlowId: 'not-a-run-id', detail: '不应展示额外结果', round: 1 },
+          { ...ready, flowId: 'run-failed', status: 'failed', detail: '原 Bot 拒绝命令', round: 1 },
+          { ...ready, flowId: 'run-unknown', status: 'unknown', round: 1 },
+          skipped,
+        ],
+      }
+      return Response.json(latest)
+    }
+    const user = setup()
+    const dialog = await open(user)
+    const radio = await dialog.findByRole('radio', { name: selection })
+    expect(radio).toHaveAccessibleName(new RegExp(`向${target}发送`))
+    await user.click(radio)
+    await user.click(dialog.getByRole('button', { name: '预览失败运行' }))
+    await dialog.findByRole('region', { name: '预览运行清单' })
+    expect(JSON.parse(matching('/preview')[0][1].body)).toMatchObject({ mode, maxRounds: 1 })
+    await user.click(dialog.getByRole('button', { name: '下一步：确认发送' }))
+    expect(dialog.getByText(/「已发送」仅表示命令已提交投递/)).toHaveTextContent(`向${target}发送`)
+    expect(dialog.getByText(/每个可发送项最多发起一次/)).toHaveTextContent('不会自动重发')
+    await user.click(dialog.getByRole('checkbox'))
+    await user.click(dialog.getByRole('button', { name: '确认并启动' }))
+
+    expect(await dialog.findByText('批次发送已结束')).toBeInTheDocument()
+    expectStep(dialog, '最终结果')
+    const summary = within(dialog.getByRole('status'))
+    for (const label of ['已发送', '失败', '待人工确认', '跳过']) {
+      expect(summary.getByText(label)).toHaveTextContent(`${label}1`)
+    }
+    expect(summary.getByText('处理中 / 待发送')).toHaveTextContent('处理中 / 待发送0')
+    expect(dialog.queryByText('已恢复')).not.toBeInTheDocument()
+    const items = within(dialog.getByRole('region', { name: '批次运行明细' }))
+    expect(within(items.getByRole('row', { name: /run-1/ })).getByText('已发送')).toBeInTheDocument()
+    expect(items.queryByText(/not-a-run-id|不应展示额外结果/)).not.toBeInTheDocument()
+    expect(items.getByText('原 Bot 拒绝命令')).toBeInTheDocument()
+    expect(matching('/batches')).toHaveLength(1)
+    expect(dialog.queryByRole('button', { name: /停止|重试同一预览/ })).not.toBeInTheDocument()
+  })
+
+  it.each([undefined, 2])('includes earlier sent counts when available (previous.sent=%s) without relabeling historical successes', async sent => {
+    entireRange = true
+    latest = {
+      ...active, maxRounds: 1, status: 'completed',
+      items: [{ ...ready, status: 'sent', round: 1 }],
+      range: { page: 2, hasMore: false, previous: { scanned: (sent ?? 0) + 1, sent, succeeded: 1, failed: 0, skipped: 0, unknown: 0 } },
+    }
+    const dialog = await open(setup())
+    expect(await dialog.findByText('范围发送已结束')).toBeInTheDocument()
+    const summary = within(dialog.getByRole('region', { name: '整个范围的累计进度' }))
+    expect(summary.getByText('已发送')).toHaveTextContent(`已发送${(sent ?? 0) + 1}`)
+    expect(summary.getByText('已恢复')).toHaveTextContent('已恢复1')
+    expect(summary.getByText('当前批次处理中 / 待发送')).toHaveTextContent('当前批次处理中 / 待发送0')
+  })
+
+  it('polls a running range batch but stops reading batch progress once all sends settle', async () => {
+    vi.useFakeTimers()
+    entireRange = true
+    latest = {
+      ...active, maxRounds: 1, items: [{ ...ready, status: 'queued', round: 1 }],
+      range: { page: 1, hasMore: false, previous: { scanned: 0, succeeded: 0, failed: 0, skipped: 0, unknown: 0 } },
+    }
+    setup()
+    await act(() => vi.advanceTimersByTimeAsync(10))
+    fireEvent.click(screen.getByRole('button', { name: entryName }))
+    await act(() => vi.advanceTimersByTimeAsync(10))
+    expect(screen.getByText('范围发送中')).toBeInTheDocument()
+    expect(matching(exactPath)).toHaveLength(1)
+    latest = { ...latest!, status: 'completed', items: [{ ...ready, status: 'sent', round: 1 }] }
+    await act(() => vi.advanceTimersByTimeAsync(3_100))
+    expect(screen.getByText('范围发送已结束')).toBeInTheDocument()
+    expect(matching(exactPath)).toHaveLength(2)
+    await act(() => vi.advanceTimersByTimeAsync(12_000))
+    expect(matching(exactPath)).toHaveLength(2)
+    expect(network.mock.calls.filter(([, init]) => init.method === 'POST')).toHaveLength(0)
+  })
+
+  it('preserves awaiting semantics for an older batch after the capability changes', async () => {
+    latest = { ...active, maxRounds: 1 }
+    const dialog = await open(setup())
+    expect(await dialog.findByText('待确认')).toBeInTheDocument()
+    expect(dialog.getByText('核对结果中')).toBeInTheDocument()
+    expect(dialog.getByText(/历史批次中待确认的请求仍会核对运行结果/)).toBeInTheDocument()
+    expect(dialog.getByText('处理中 / 待发送')).toHaveTextContent('处理中 / 待发送1')
+  })
+
+  it('discards confirmation when delivery mode changes without changing the round or range capabilities', async () => {
+    const user = setup()
+    const dialog = await open(user)
+    await user.click(await dialog.findByRole('button', { name: '预览失败运行' }))
+    await dialog.findByRole('region', { name: '预览运行清单' })
+    await user.click(dialog.getByRole('button', { name: '下一步：确认发送' }))
+    await user.click(dialog.getByRole('checkbox'))
+    expect(dialog.getByRole('button', { name: '确认并启动' })).toBeEnabled()
+
+    deliveryMode = undefined
+    refreshCapabilities()
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    const reopened = await open(user)
+    await reopened.findByRole('button', { name: '预览失败运行' })
+    expect(reopened.getByRole('radio', { name: /在原 Run 继续/ })).toBeChecked()
     expect(reopened.getByRole('button', { name: '下一步：确认发送' })).toBeDisabled()
     expect(matching('/batches')).toHaveLength(0)
   })

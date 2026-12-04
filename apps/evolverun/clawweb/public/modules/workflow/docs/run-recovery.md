@@ -59,6 +59,38 @@ show the node as pending. TaskGuard independently validates the failed node in
 its native state before reopening a run.
 A transport uncertainty is not retried automatically by the adapter.
 
+### OpenClaw message-delivery hosts
+
+Hosts can opt into `deliveryMode: "openclaw-message"` when they provide a
+`resolveSender` that checks the original Bot and route are OpenClaw. Both
+single and batch actions then use the same command and sender:
+
+- Rerun sends the validated launch (typically `/workflow run …`) without a
+  session ID so the transport starts a fresh conversation on the original Bot.
+- Retry sends `/workflow retry --flowId <originalFlowId> --node <nodeId>`.
+  The host must check the recorded original conversation through a read-only
+  lookup and must not substitute another key or omit the session ID. If it
+  cannot verify the conversation when preparing the command, the single-run
+  endpoint returns `409 original_session_unavailable`; batch preview skips it.
+  `expectedEpoch` is a ClawWeb stale-page check only. The existing manual command
+  is evaluated against the Bot's state when handled, not the failure generation
+  the operator saw. If another retry intervenes, it can run the selected node
+  again. The session lookup and send are also not atomic.
+
+A matched receipt gives single actions `outcome: "sent"` and batch items a
+terminal `sent` status (**已发送**). It means the transport accepted the command
+for delivery, not that the Bot has handled it or that a run succeeded. The new
+batch mode is one round; it does not poll for executions, schedule follow-up
+attempts, or turn older `succeeded` items into `sent`. Range progress reports
+previous-page sends separately as `range.previous.sent` when present. Rejected
+and uncertain delivery remain distinct, and neither is automatically resent.
+
+These hosts advertise `deliveryMode: "openclaw-message"` on executable batch
+capabilities. Give their workers a separate, non-overlapping environment
+prefix: previously confirmed execution-observing batches must not switch to
+the new protocol mid-flight. Drain or stop old batches before switching. Hosts
+that have not opted in keep the fenced retry contract below.
+
 Batch routes are under `/api/workflows/:workflowId/run-recoveries` and require a
 verified administrator. The API returns a machine-readable error `code` and a
 safe display `message` for rejected requests.
@@ -116,7 +148,7 @@ failed runs. A listed run is not evidence of execution eligibility. The dialog
 counts matched failures and displays any recorded failed node and diagnostic
 reason, without interpreting item statuses as dispatch decisions.
 
-## Bot/BaaS contract and round semantics
+## Fenced retry contract and execution-observing batches
 
 The precise retry command is:
 
@@ -207,7 +239,8 @@ const { store, source } = createRunRecoveryBatchBindings(db, { launchOrigin: 'le
 Wire `engineRuns` to the existing engine `POST /api/internal/runs` handler
 and `recoveryRuns` to `createRunRecoveryActions` (single and batch). Upgrade
 all event writers to reject the reserved launch event before enabling this
-mode. An eligible running root registration inserts its run and an append-only,
+mode. An eligible running root registration, or a signed OpenClaw workflow/
+facade root registered initially as `pending`, inserts its run and an append-only,
 server-owned `flow_events` entry in one transaction. It stores only a digest
 of the Bot ID, session ID and session key, scoped to that run incarnation;
 no checkpoint, credentials or input is copied. The normal registration and

@@ -107,8 +107,9 @@ describe('task escort overview layout', () => {
 
   it.each([
     { outcome: 'accepted', response: () => Response.json({ ok: true, messageId: 'receipt-1', newFlowId: null }), message: '尚未确认新 Run' },
+    { outcome: 'sent', response: () => Response.json({ ok: true, outcome: 'sent', messageId: 'receipt-1', newFlowId: null }), message: /^已发送$/ },
     { outcome: 'uncertain', response: () => Response.json({ error: 'dispatch_uncertain' }, { status: 502 }), message: 'Bot 可能已收到请求' },
-  ])('holds an $outcome rerun until the operator revisits and confirms verification', async ({ response, message }) => {
+  ])('holds an $outcome rerun until the operator revisits and confirms verification', async ({ response, message, outcome }) => {
     mockQueries()
     mocks.useFlowRuns().data.runs = [{ flow_id: 'run-1', workflow_id: workflow.workflow_id, origin_bot_id: 'origin:owner',
       status: 'failed', node_count: 1, failed_count: 1, succeeded_count: 0 }]
@@ -137,7 +138,7 @@ describe('task escort overview layout', () => {
     await user.click(screen.getByRole('button', { name: '节点分析', exact: true }))
     await user.click(screen.getByRole('button', { name: '运行列表', exact: true }))
     expect(rerun()).toBeDisabled()
-    expect(row().getByRole('status')).toHaveTextContent('刷新运行列表并核对是否已出现新 Run')
+    expect(row().getByRole('status')).toHaveTextContent(outcome === 'sent' ? message : '刷新运行列表并核对是否已出现新 Run')
     await user.click(row().getByRole('button', { name: '我已核对运行记录' }))
     expect(rerun()).toBeEnabled()
     expect(network).toHaveBeenCalledTimes(1)

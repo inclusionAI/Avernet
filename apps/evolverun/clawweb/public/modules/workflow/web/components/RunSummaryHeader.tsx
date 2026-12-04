@@ -296,7 +296,7 @@ function RunScopedSummaryHeader({
             recovery.send({ mode: 'retry', nodeId: retryNodeId, expectedEpoch: currentChoice.expectedEpoch })
           }}>
           {failedNodes.length === 1 && retryNodeId ? <p className="mr-auto self-center text-muted-foreground">
-            在原 Run 中继续：<code className="break-all text-foreground">{retryNodeId}</code>
+            向原会话发送重试命令：<code className="break-all text-foreground">{retryNodeId}</code>
           </p> : <label className="mr-auto flex min-w-0 flex-col gap-1 text-muted-foreground">
             选择失败节点
             <select className="max-w-full rounded-md border border-input bg-background p-1.5 text-foreground" value={retryNodeId}

@@ -59,16 +59,18 @@ export function recoveryAccessDenied(error: unknown) {
 
 async function postRecoveryAction(flowId: string, ...[action, body]: ['rerun'] | ['retry', RetryNodeRequest]) {
   const receipt = await post<{
-    ok?: unknown; flowId?: unknown; nodeId?: unknown; messageId?: unknown; newFlowId?: unknown;
+    ok?: unknown; outcome?: unknown; flowId?: unknown; nodeId?: unknown; messageId?: unknown; newFlowId?: unknown;
   } | null>(`/api/runs/${encodeURIComponent(flowId)}/${action}`, body ?? {})
-  // Older rerun endpoints put the message receipt in newFlowId. Neither field proves a Run exists.
-  const messageId = receipt?.messageId ?? (action === 'rerun' ? receipt?.newFlowId : undefined)
+  const outcome = receipt?.outcome
+  // Only older rerun endpoints put the message receipt in newFlowId. Neither field proves a Run exists.
+  const messageId = receipt?.messageId ?? (action === 'rerun' && outcome !== 'sent' ? receipt?.newFlowId : undefined)
   if (receipt?.ok !== true || typeof messageId !== 'string' || !messageId.trim() ||
+    (outcome !== undefined && outcome !== 'accepted' && outcome !== 'sent') ||
     (receipt.flowId !== undefined && receipt.flowId !== flowId) ||
     (body && receipt.nodeId !== undefined && receipt.nodeId !== body.nodeId)) {
     throw new Error('Unconfirmed run recovery receipt')
   }
-  return { ok: true as const, messageId, newFlowId: null }
+  return { ok: true as const, outcome: outcome ?? 'accepted', messageId, newFlowId: null }
 }
 
 // Require a known, structured rejection before telling the operator the command was not accepted.
@@ -76,7 +78,7 @@ async function postRecoveryAction(flowId: string, ...[action, body]: ['rerun'] |
 const singleActionRejectionStatuses = {
   RECOVERY_CSRF_REJECTED: 403, RECOVERY_ORIGIN_REJECTED: 403,
   unauthorized: 401, forbidden: 403, bad_request: 400, not_found: 404,
-  not_eligible: 409, invalid_source: 422, unavailable: 503, target_unavailable: 503,
+  not_eligible: 409, original_session_unavailable: 409, invalid_source: 422, unavailable: 503, target_unavailable: 503,
   retry_protocol_unavailable: 503, dispatch_rejected: 502,
 } as const
 

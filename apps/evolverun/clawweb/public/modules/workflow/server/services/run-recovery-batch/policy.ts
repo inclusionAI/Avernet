@@ -41,5 +41,6 @@ export function publicBatch(batch: RecoveryStoredBatch): RecoveryBatch {
   return { batchId, mode, from, to, maxRounds, intervalSeconds, currentRound, status, stopRequested, nextRoundAt, items: items.map(publicItem),
     ...(range && { range: { page: range.page, hasMore: range.beforeId !== null,
       previous: { scanned: range.previous.scanned, succeeded: range.previous.succeeded, failed: range.previous.failed,
-        skipped: range.previous.skipped, unknown: range.previous.unknown } } }) };
+        skipped: range.previous.skipped, unknown: range.previous.unknown,
+        ...(range.previous.sent !== undefined && { sent: range.previous.sent }) } } }) };
 }
