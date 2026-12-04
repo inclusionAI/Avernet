@@ -946,6 +946,65 @@ class TestCanUpgradePublish:
         assert result is False
 
 
+class TestCanResetToDraft:
+    """can_reset_to_draft 方法测试（failed → draft 版本最新性守卫）。"""
+
+    def test_can_reset_to_draft_latest_failed_allowed(self):
+        """最新 failed 记录可以退回草稿。"""
+        mock_repo = Mock()
+        original_record = _create_mock_record(
+            record_id=2,
+            status=PublishStatus.FAILED,
+            version=2,
+        )
+        mock_repo.get_by_id.return_value = original_record
+        mock_repo.list_by_source_bot.return_value = [
+            _create_mock_record(record_id=1, status=PublishStatus.SUCCESS, version=1),
+            original_record,
+        ]
+
+        service = _make_service(bot_publish_repo=mock_repo)
+
+        allowed, reason = service.can_reset_to_draft(publish_id=2)
+        assert allowed is True
+        assert reason == ""
+
+    def test_can_reset_to_draft_older_failed_blocked(self):
+        """版本链已前移的旧 failed 记录不可退回草稿。"""
+        mock_repo = Mock()
+        original_record = _create_mock_record(
+            record_id=1,
+            status=PublishStatus.FAILED,
+            version=2,
+        )
+        newer_record = _create_mock_record(
+            record_id=2,
+            status=PublishStatus.DRAFT,
+            version=3,
+            last_pub_id=1,
+        )
+        mock_repo.get_by_id.return_value = original_record
+        mock_repo.list_by_source_bot.return_value = [original_record, newer_record]
+
+        service = _make_service(bot_publish_repo=mock_repo)
+
+        allowed, reason = service.can_reset_to_draft(publish_id=1)
+        assert allowed is False
+        assert "v3" in reason
+
+    def test_can_reset_to_draft_not_found(self):
+        """发布单不存在时直接拒绝，不触发版本链查询。"""
+        mock_repo = Mock()
+        mock_repo.get_by_id.return_value = None
+
+        service = _make_service(bot_publish_repo=mock_repo)
+
+        allowed, reason = service.can_reset_to_draft(publish_id=999)
+        assert allowed is False
+        assert "999" in reason
+        mock_repo.list_by_source_bot.assert_not_called()
+
+
 class TestCanDeleteBot:
     """can_delete_bot 方法测试。"""
 
