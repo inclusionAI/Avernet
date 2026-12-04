@@ -3708,6 +3708,9 @@ def test_get_baas_publish_progress_other_baas_failure_maps_to_public_upstream_er
     with pytest.raises(ServicePublishUpstreamError, match="publish provider failed") as excinfo:
         svc.get_baas_publish_progress(baas_publish_id=1)
     assert excinfo.value.__cause__ is original
+    # The BaaS failure detail must ride along so sync restart/scale log
+    # signatures stay triageable instead of degrading to the static prefix.
+    assert "upstream exploded" in str(excinfo.value)
 
 
 @pytest.mark.unit
