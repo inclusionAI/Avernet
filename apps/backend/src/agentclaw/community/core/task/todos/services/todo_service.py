@@ -294,23 +294,31 @@ class TodoService(TodoServiceProtocol):
     def _with_owner_snapshot(
         events: tuple[TodoEventRecord, ...], todo: TodoRecord
     ) -> tuple[TodoEventRecord, ...]:
-        """Attach the persisted Todo-owner name to the creator's own events.
+        """Attach the persisted owner name to the creator's own events.
 
         ``owner_name`` is part of the Todo record written at creation time (for
         Product Todos it comes from the owner binding), so it is a real snapshot
-        rather than a read-time directory lookup. Events authored by other
-        Humans keep whatever snapshot they already carry.
+        rather than a read-time directory lookup. That name only describes the
+        creator when creator and owner are the same person; a reassigned Todo
+        must not label the creator with the owner's name, so those events keep
+        their existing payload and fall back to identity/directory resolution.
         """
         owner_id = (todo.owner_id or "").strip()
         owner_name = (todo.owner_name or "").strip()
-        if not owner_id or not owner_name or owner_name == owner_id:
+        creator_id = (todo.created_by or "").strip()
+        if (
+            not creator_id
+            or creator_id != owner_id
+            or not owner_name
+            or owner_name == owner_id
+        ):
             return events
         enriched = []
         for event in events:
             payload = dict(event.payload)
             if (
                 event.actor_type == "human"
-                and event.actor_id == owner_id
+                and event.actor_id == creator_id
                 and not str(payload.get("author_name") or "").strip()
             ):
                 payload["author_name"] = owner_name

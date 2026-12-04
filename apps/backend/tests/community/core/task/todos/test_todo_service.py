@@ -779,6 +779,25 @@ def test_list_interactions_uses_persisted_owner_name_for_creator_events():
     assert "author_name" not in result[2].payload
 
 
+def test_list_interactions_does_not_label_creator_with_reassigned_owner_name():
+    events = (_event(1, "task.created", content="original request"),)
+    todo = _todo(
+        status=TodoStatus.PENDING_ACCEPTANCE,
+        collab_context_id="context_todo_1",
+        created_by="user_1",
+        owner_id="user_2",
+        owner_name="另一位负责人",
+    )
+    service, _, _, _, _, _ = _service(
+        todos=(todo,),
+        contexts=(_context(events=events),),
+    )
+
+    result = service.list_interactions(todo_id="todo_1", actor_id="user_1")
+
+    assert "author_name" not in result[0].payload
+
+
 @pytest.mark.asyncio
 async def test_create_interaction_persists_event_and_claim_without_execution():
     todo = _todo(
