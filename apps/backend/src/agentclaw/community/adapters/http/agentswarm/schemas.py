@@ -173,6 +173,17 @@ class BotRefDTO(BaseModel):
     )
     engine: str | None = Field(default=None, max_length=64)
     bot_type: str | None = Field(default=None, max_length=32)
+    identity_bot_id: str | None = Field(
+        default=None,
+        max_length=64,
+        description=(
+            "The Bot whose AgentPass identity this agent runs under. Defaults "
+            "to this reference's own Bot — an agent exported from a Bot runs as "
+            "that Bot unless the caller says otherwise. Naming one here "
+            "overrides that default; the run-level `identity_bot_id` is not "
+            "consulted while this agent has a source of its own."
+        ),
+    )
 
 
 class SubmitRunDTO(BaseModel):

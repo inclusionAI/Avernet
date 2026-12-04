@@ -145,14 +145,21 @@ Request body (`SubmitRunDTO`, strict — unknown keys are `422`):
 | `identity_bot_id` | string | — | ≤ 64 chars. The Bot whose AgentPass identity the run's Bot agents run under — see below |
 | `options` | object | — | Operational overrides (table below) |
 
-**`identity_bot_id` — the identity a run's Bot agents inherit.** Any run that
-contains a `bot`-kind agent **must** name it: a bot agent cannot wait for its
-own approval, so it runs under an existing Bot's passport instead. An
-`llm`-only run needs none, and a value supplied there is ignored.
+**`identity_bot_id` — the identity a run's Bot agents inherit.** A run whose
+`bot`-kind agents come from inline `agents` or `agent_refs` **must** name it: a
+bot agent cannot wait for its own approval, so it runs under an existing Bot's
+passport instead. An `llm`-only run needs none, and a value supplied there is
+ignored.
+
+An agent taken from an existing Bot (a `bot_refs` entry) needs no run-level
+value: it runs as the Bot it was exported from. A `bot_refs` entry may carry
+its own `identity_bot_id` (≤ 64 chars) to point that agent at a different Bot;
+omitting it means "use the source Bot". Every distinct source a run would use is
+validated by the rules below, and a refusal names the agent it came from.
 
 | Situation | Answer |
 | --- | --- |
-| A bot-kind run omits it | `400` — the field is required |
+| A bot-kind run omits it and has no other source (inline or `agent_refs`) | `400` — the field is required |
 | It names a Bot the caller does not own (including one that does not exist) | `422` — refused, and the Bot's passport is not consulted |
 | It names a Bot with no issued passport | `422` — issue a passport for it, or name another Bot |
 | The Bot's passport could not be resolved | `422` — retry; this is never a verdict on the Bot |

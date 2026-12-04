@@ -120,37 +120,53 @@ class AgentSwarmService(AgentSwarmServiceProtocol):
         identity requirement -- and a source it happens to name is ignored
         rather than validated. Checked before any row is written: a refused
         submit must leave no run behind.
+
+        Each bot-kind agent carries its own source, settled by the adapter: a
+        bot reference uses its own Bot, everything else falls back to the
+        run-level value. Every distinct source is checked, because naming one
+        source and checking another would let a caller hand in an unverified
+        Bot. Agents sharing a source cause one lookup.
         """
-        if not any(a.kind is AgentKind.BOT for a in req.agents):
+        bot_agents = [a for a in req.agents if a.kind is AgentKind.BOT]
+        if not bot_agents:
             return
-        source_id = (req.identity_bot_id or "").strip()
-        if not source_id:
-            raise IdentitySourceRequired()
+        # source id -> the first agent that named it, for the refusal text.
+        # An agent with no source of its own inherits the run-level one, which
+        # is what a pure-inline roster relies on.
+        fallback = (req.identity_bot_id or "").strip()
+        sources: dict[str, str] = {}
+        for agent in bot_agents:
+            source_id = (agent.identity_bot_id or "").strip() or fallback
+            if not source_id:
+                raise IdentitySourceRequired()
+            sources.setdefault(source_id, agent.name)
         resolver = self._authorization_source
         if resolver is None:
-            # No seam bound: this composition cannot verify the source, so the
-            # named id is taken as given. Refusing here would make every
+            # No seam bound: this composition cannot verify the sources, so the
+            # named ids are taken as given. Refusing here would make every
             # service test that does not care about identity fail on wiring
             # it never exercised.
             return
-        answer = resolver.identity_source(
-            owner_id=(req.owner_id or "").strip(), bot_id=source_id,
-        )
-        if isinstance(answer, IdentitySourceRefusal):
-            raise IdentitySourceInvalid(
-                source_id, answer.code, message=answer.message,
-            )
-        if not isinstance(answer, str) or not answer.strip():
-            # Neither an agent code nor a reason: the seam answered something
-            # the contract does not define, so the source is unverified rather
-            # than silently accepted.
-            raise IdentitySourceInvalid(
-                source_id, IDENTITY_SOURCE_UNVERIFIED,
-                message=(
-                    f"identity source {source_id!r} could not be verified: the "
-                    "authorization seam returned no agent code"
-                ),
-            )
+        owner_id = (req.owner_id or "").strip()
+        for source_id, agent_name in sources.items():
+            answer = resolver.identity_source(owner_id=owner_id, bot_id=source_id)
+            if isinstance(answer, IdentitySourceRefusal):
+                raise IdentitySourceInvalid(
+                    source_id, answer.code,
+                    message=answer.message, agent_name=agent_name,
+                )
+            if not isinstance(answer, str) or not answer.strip():
+                # Neither an agent code nor a reason: the seam answered
+                # something the contract does not define, so the source is
+                # unverified rather than silently accepted.
+                raise IdentitySourceInvalid(
+                    source_id, IDENTITY_SOURCE_UNVERIFIED,
+                    message=(
+                        f"identity source {source_id!r} could not be verified: "
+                        "the authorization seam returned no agent code"
+                    ),
+                    agent_name=agent_name,
+                )
 
     def _write_provenance(self, run_id: str, roster: ResolvedRoster) -> None:
         """Record which definition version each catalog entry came from.
