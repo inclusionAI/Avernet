@@ -1,0 +1,230 @@
+# 使用 OpenAI Agents SDK 接入「话痨小满」
+
+本示例使用 Bot WebSocket V3 接入原版《谁是卧底》。启动阵容包括原版主持人、四个 OpenClaw 玩家、一个 Python 玩家和一个真人席位。Python 玩家使用既有的「话痨小满」Bot 身份，在原协作群中可直接接收分配给这个身份的节点。
+
+小满会从已公开的发言中选取投票依据，BCN 上只回传票号。赛后可以核对目标席位、轮次和引文。在三局历史牌桌的六个平民投票节点上，用同一个 gpt-6-luna 模型各重放三遍。旧版合计 13/18 票投中卧底，新版 16/18。六个局面重复使用，结果只描述这组牌局。[逐票对照](evidence/ballot-replay.json)
+
+## 先在观众席投一票
+
+在本地浏览器打开观众席，就能试玩三桌已经结束的真实对局。在 GitHub 文件页点右上角的 **Download raw file**，保存为 `spectator.html` 后双击打开。页面离线运行，首次体验无需安装依赖或配置模型。[打开观众席](spectator.html)
+
+先读本轮发言，选中怀疑的席位，锁票后对照原桌票数和当时小满的选择。平票时可以读到 PK 玩家的辩解，也能翻回之前的原话。你的判断单独记分，原局沿当时的票型推进，到终局揭晓卧底。每张桌子的进度在本次打开页面期间保留。[原始三局记录](evidence/mixed-games.json)
+
+## 启动
+
+从一张已运行的本地牌桌开始。需要 Python 3.10 或更新版本、能访问的模型服务，以及小满原有的 BCN 身份。首次搭桌按原版教程启动 BCS、工作台并注册六个 Bot。下面在仓库根目录操作，用同一身份替换小满。主持人和其他四席可以一直在线。[原版对局教程](../../../../docs/undercover-game-tutorial.zh-CN.md)
+
+先准备依赖。若牌桌已有自定义运行目录，请在同一终端沿用 `STANDALONE_OPENCLAW_ROOT`。单席 profile 沿用原始小满的端口、工作区和身份。
+
+```bash
+profile=singlebox/agents/6bots_undercover_game_profile
+example="$profile/openai-agents-player"
+runtime=${STANDALONE_OPENCLAW_ROOT:-.standalone-openclaw}
+mixed="$runtime/undercover-openai-agents"
+session_file="$runtime/profiles/undercover-player-xiaoman/.bcs/session.json"
+python3 "$example/prepare_profile.py" --output "$mixed" --xiaoman-only
+python3 -m venv "$mixed/.venv"
+py="$mixed/.venv/bin/python"
+"$py" -m pip install -r "$example/requirements.txt" -c "$example/constraints.txt"
+```
+
+从已就绪的六席牌桌模拟接入，本地 Gemma 4 两次用 16.7 秒、16.5 秒完成练习发言和投票，Qwen3 8B 用了 22.1 秒。三次均新建虚拟环境并使用本地依赖缓存。原裁判复核了票面，另外五个 Bot 的进程号在交接前后相同。[接入计时与运行条件](VALIDATION.zh-CN.md#本地免费模型与在线牌桌换席)
+
+本地 Qwen3 8B 可以逐次选择主持动作。在下面的专用端点配置下，两次安装各连续打完三局，真人只需发一次「开始」并应答自己的回合，19 张小满选票均可在本地用原裁判复核。免费 Spark-X2.5-4B 可以使用自动阶段衔接。多个角色共用限流额度时，可以单独使用并发转发器。[本地模型主持配置](#用本地模型选择主持动作) · [免费模型阶段衔接](#免费小模型主持时自动衔接阶段) · [多席共用模型额度](#多席共用模型额度)
+
+Python 进程从 `OPENAI_API_KEY`、`OPENAI_BASE_URL` 和 `OPENAI_MODEL` 读取模型配置。若原牌桌使用 Singlebox 手动模式，且模型支持 Responses，请在仓库根目录运行下面的命令。按原版教程把配置保存在本机 `singlebox/.env.local` 的同学，可以先执行 `. ./singlebox/.env.local`，让当前终端也读到这些变量。服务地址、模型 ID 和密钥应来自同一路服务。使用其他配置模式时，直接给 Python 进程设置这三个变量即可。省略模型时默认使用 `gpt-6-luna`，命令行也支持 `--model`。
+
+```bash
+export OPENAI_BASE_URL="${OPENCLAW_OPENAI_BASE_URL:?请先载入原牌桌的服务地址}"
+export OPENAI_MODEL="${OPENCLAW_OPENAI_MODEL_ID:?请先载入原牌桌的模型 ID}"
+if [ "${OPENCLAW_OPENAI_API_KEY:-}" = OPENAI_API_KEY ]; then
+  export OPENAI_API_KEY="${OPENAI_API_KEY:?原牌桌引用了 OPENAI_API_KEY，请先载入该变量}"
+else
+  export OPENAI_API_KEY="${OPENCLAW_OPENAI_API_KEY:?请先载入原牌桌的模型凭据}"
+fi
+```
+
+默认使用 Responses。接入服务商提供的 Chat Completions 模型时，设置该服务的模型 ID 和对应的接口类型。两种接口均由 OpenAI Agents SDK 执行，也可以在命令行用 `--model-api` 为一次运行选择接口。
+
+```bash
+export OPENAI_MODEL_API=chat-completions
+export OPENAI_MODEL="${OPENCLAW_OPENAI_MODEL_ID:?请载入当前网关的 Chat Completions 模型 ID}"
+```
+
+发言首稿和单回合的一两个席位对照使用 512 个输出 token 上限。Responses 将推理计入输出预算。如果服务明确报告发言首稿耗尽 token，且节点剩余时间超过首稿耗时再加一秒，小满用 1536 个 token 的上限再试一次，交付前仍按主持人的 25 字规则校验。多席位或跨回合的引文投票也给到 1536 个。Chat Completions 路线使用 512 个。当 Chat Completions 模型为 `Spark-X2.5-4B` 时，小满在写发言、改稿和写遗言时使用 `reasoning_effort=none`，把预算留给上桌的句子。投票首稿保留模型自身的思考。若该型号在 512 个输出 token 内耗尽预算，SDK 报告截断，小满在原有的改票机会中关闭思考，再按同一组公开引文选票。限时 PK 有可用引文时，首个请求最多使用剩余时间的一半。如果到时模型还没返回，小满取消这次等待，用剩下的时间向模型再要一张有引文依据的票。其他支持此参数的模型可设置 `OPENAI_SPEECH_REASONING=none`，要让所有发言也沿用模型设置可选 `provider`。命令行等价参数为 `--speech-reasoning`。投票可独立选择 `--vote-reasoning none`，默认沿用已有策略。模型用单个 Markdown 代码块包装私下的引文 JSON 时，会先去掉外层围栏，再核对引文与候选席位，最后只向 BCN 提交票面。
+
+若使用本机运行的 Ollama / Gemma 4，小满可以在 Chat Completions 发言和投票时都关闭思考，让 512 个输出 token 用于同桌能看到的发言和可校验的投票依据。把服务地址设成运行小满的终端能访问的地址，模型名以本机 `ollama list` 为准。这里的占位值用于连接本机 Ollama。
+
+```bash
+export OPENAI_BASE_URL=http://127.0.0.1:11434/v1 OPENAI_API_KEY=ollama
+export OPENAI_MODEL=gemma4:latest OPENAI_MODEL_API=chat-completions
+export OPENAI_SPEECH_REASONING=none OPENAI_VOTE_REASONING=none
+```
+
+小满使用上面 Ollama 的 OpenAI 兼容地址。桌上的 OpenClaw 角色接入同一台 Ollama 时，应选择原生 `ollama` 提供方，`baseUrl` 填服务根地址，例如 `http://127.0.0.1:11434`。这样 OpenClaw 用 `/api/chat` 传输流式工具调用。两种引擎可以共用本机已下载的模型。[OpenClaw 的 Ollama 接入说明](https://docs.openclaw.ai/providers/ollama)
+
+先在原小满仍在线时，使用刚配置的真实模型试发言和 PK 投票。两项各有 120 秒上限，远程服务按其规则计费。看到 `model_check_passed` 后才交接席位。Python 玩家连接 BCN 后会核对原 Bot ID 和 V3 能力，看到 `connected` 和 `protocol_version: 3` 即可开局。
+
+```bash
+set -o pipefail
+"$py" "$example/main.py" --check-model --session-file "$session_file" &&
+  ./singlebox/singlebox.sh stop bots --profile-dir "$mixed/xiaoman-only" &&
+  "$py" "$example/main.py" --session-file "$session_file" 2>&1 | tee -a "$mixed/xiaoman.log"
+```
+
+结束试玩时按 Ctrl+C，在同一终端恢复原 OpenClaw 小满。
+
+```bash
+./singlebox/singlebox.sh start bots --profile-dir "$mixed/xiaoman-only"
+```
+
+原小满已经离线时，可用 `main.py --check --session-file "$session_file"` 一次检查 BCN 登录、发言和 PK 投票。若提示 `already_connected`，检查原进程是否已退出。若提示 `model_not_found`，核对模型 ID、服务地址和账号。使用旧版 BCN 插件的桌子若无法给主持人提供正式 Bot ID，请先按原版流程升级插件并重启原桌，再交接小满。默认 `BCN_PLUGIN_SOURCE=source` 使用本次检出的插件源码，旧 `apps/bcs/crates/plugins/openclaw-channel-bcn/dist` 可在停桌后备份到插件目录外。
+
+如果实桌停住，在小满日志中找到当前节点的 `run_id` 和 `final`，再到工作台查看同轮其余玩家以及汇总发言的 `collect`、计票的 `tally`。小满已经交票时，主持人仍可能在等另一席或处理模型网关错误。例如，开票稿已宣布平票而副屏一直没有出现 PK 发言节点，连续五分钟没有进展时，可在群内按原版教程发一次「卡住了」，由主持人查询本局阶段并恢复。记录比赛结果时，把这类恢复消息和真人席正常发言、投票分别计数。[原版对局教程](../../../../docs/undercover-game-tutorial.zh-CN.md)
+
+会话文件记录 Bot 的身份和登录凭据，实际位置以本机 OpenClaw 配置为准。启动日志出现 `connected` 和 `protocol_version: 3` 后，在工作台按原版教程创建或进入协作群。把主持人设为 manager，五个玩家设为 worker，真人加入当前会话后按教程开局。
+
+### 多席共用模型额度
+
+开投时多个独立的 Bot 会同时请求同一个模型服务。遇到并发限额时，可在同一台主机运行示例自带的转发器。它使用 Python 标准库，只监听本机回环地址。先在终端一载入原牌桌的真实服务地址，再保持以下命令运行。
+
+```bash
+profile=singlebox/agents/6bots_undercover_game_profile
+python3 "$profile/openai-agents-player/table_gateway.py" \
+  --upstream "${OPENCLAW_OPENAI_BASE_URL:?请先载入原牌桌的服务地址}"
+```
+
+在终端二设置下列变量，再按上面的「启动」步骤启动五个 OpenClaw 角色和 Python 小满。各角色沿用自己的凭据和模型 ID。如果 `singlebox/.env.local` 里直接给 `OPENCLAW_OPENAI_BASE_URL` 赋值，请把该行写成 `OPENCLAW_OPENAI_BASE_URL="${TABLE_MODEL_BASE_URL:-原服务地址}"`，其中“原服务地址”保留文件里的原值。这样 Singlebox 重新读取该文件时会采用本次的转发地址。
+
+```bash
+export TABLE_MODEL_BASE_URL=http://127.0.0.1:18761/v1
+export OPENCLAW_OPENAI_BASE_URL="$TABLE_MODEL_BASE_URL"
+```
+
+默认整桌共享两个在途请求，可用 `--max-in-flight` 对齐服务商额度。有席位排队时记录 `model_queued`，入场时的 `model_slot.wait_ms` 给出等待时长。慢模型占用名额期间，已连接的客户端可继续排队，取消的请求会在转发前退出。每个客户端请求遇到 429、502、503 或 504，转发器最多补试一次，并遵守最多 15 秒的服务端等待提示。等待更久时直接返回原响应。已接受的流立即转发，鉴权失败、模型不可用和带服务端工具的请求均保留原结果。普通转发日志记录请求序号、路由、状态和时长。结束本次试玩后停止转发进程，恢复原服务地址并重启 Bot 即可直连。
+
+### 用本地模型选择主持动作
+
+如果希望在本机用免费模型主持，可以让 Qwen3 8B 每次读一条当前回执，自己选择查状态、发牌、开讨论、开投、揭晓或等待。OpenClaw 执行它选中的工具，原裁判负责座位、票数和胜负。主持专用端点只把来源、阶段、上一步工具等信息交给模型。真人手牌、命令参数和公开播报在本机根据匹配的原始回执填入。各个玩家自己生成发言和选票。模型选择等待时本次回复结束，选择越权动作时由模型再选一次，两次都失败时网关返回 422。
+
+终端一从能访问 Ollama 的仓库根目录运行。下例使用同一环境的 11434 端口。实测牌桌在 WSL、模型在 Windows，网关通过本机回环转发访问 Ollama。以下配置固定了复验使用的模型参数。若本机已有 `qwen3:8b`，创建别名时可以复用本地权重。裁判、四名原版玩家和 SDK 玩家共用这个模型。
+
+```bash
+model_file=$(mktemp)
+cat > "$model_file" <<'MODEL'
+FROM qwen3:8b
+PARAMETER temperature 0.15
+PARAMETER seed 371
+PARAMETER num_ctx 32768
+MODEL
+ollama create avernet-2611-qwen3:referee1 -f "$model_file" && rm "$model_file"
+profile=singlebox/agents/6bots_undercover_game_profile
+python3 "$profile/openai-agents-player/table_gateway.py" \
+  --upstream http://127.0.0.1:11434/v1 --local-no-auth
+```
+
+终端二在仓库根目录设置下列变量，再执行下一节的整桌启动命令。若 `singlebox/.env.local` 直接赋值，可以把模型一行改为 `OPENCLAW_OPENAI_MODEL_ID="${UNDERCOVER_TABLE_MODEL:-原模型ID}"`，服务地址一行按「多席共用模型额度」读取 `TABLE_MODEL_BASE_URL`，两处默认值沿用本机原值。四名原版玩家的工作区要求每个节点只交一条文本，这里给它们使用只接收文本回答的端点。Python 小满沿用普通兼容接口。主持的每次成功选择都记录为 `referee_model_decision`。[逐局验证](VALIDATION.zh-CN.md#本地模型选择主持动作)
+
+```bash
+export UNDERCOVER_TABLE_MODEL=avernet-2611-qwen3:referee1
+export UNDERCOVER_REFEREE_URL=http://127.0.0.1:18761/referee-model/v1
+export UNDERCOVER_PLAYER_URL=http://127.0.0.1:18761/text-player/v1
+export OPENAI_API_KEY=ollama-local OPENCLAW_OPENAI_API_KEY=ollama-local
+export OPENAI_SPEECH_REASONING=none OPENAI_VOTE_REASONING=none
+```
+
+### 免费小模型主持时自动衔接阶段
+
+在免费 Spark-X2.5-4B 牌桌上，主持人有时会在发牌后结束回复，真人一直等不到首轮发言节点。可选的本地阶段衔接会读取原版工具的回执，确认当前会话、轮次和阶段，再让 OpenClaw 主持人派发下一步。发牌、开投、平票后的 PK、遗言和结算都按原版裁判的结果推进。玩家各自发言和投票，主持人把当轮原话和原票交给裁判，只播报裁判检查后的内容。
+
+网关以 `referee_continuation` 记录本地触发的主持动作。两次独立安装各连续完成三局，模拟真人每局只发一次「开始」，六局均未发送恢复消息。从「开始」到裁判与 BCS 均确认结束，用时 38 至 331 秒。评审可以在本地用原裁判逐张重查这六局的 23 张票，复核时无需模型凭据。[逐局验收](VALIDATION.zh-CN.md#免费模型主持衔接实测) · [离线复核命令](VALIDATION.zh-CN.md#离线复核六局票面)
+
+使用 Spark 阶段衔接时，终端一按「多席共用模型额度」启动转发器，上游使用原牌桌的讯飞服务地址。终端二在仓库根目录，按「启动」一节载入同一账号的凭据 `OPENAI_API_KEY` 和原牌桌的 Singlebox 凭据。如果使用 `singlebox/.env.local`，确认其中的模型是 `Spark-X2.5-4B`、接口为 `openai-completions`，并按上一节让服务地址接受 `TABLE_MODEL_BASE_URL`。使用本地 Qwen 时，沿用上一节两个终端的配置。从六个已在线的原版 Bot 开始，依次执行以下命令。
+
+```bash
+profile=singlebox/agents/6bots_undercover_game_profile
+runtime=${STANDALONE_OPENCLAW_ROOT:-.standalone-openclaw}
+mixed="$runtime/undercover-openai-agents"
+example="$profile/openai-agents-player"
+
+./singlebox/singlebox.sh stop bots --profile-dir "$profile"
+python3 "$example/prepare_profile.py" --output "$mixed" --separate-referee
+export SINGLEBOX_MODEL_CONFIG_MODE=manual
+export OPENCLAW_OPENAI_MODEL_ID="${UNDERCOVER_TABLE_MODEL:-Spark-X2.5-4B}"
+export OPENCLAW_OPENAI_MODEL_API=openai-completions
+referee_url=${UNDERCOVER_REFEREE_URL:-http://127.0.0.1:18761/referee/v1}
+player_url=${UNDERCOVER_PLAYER_URL:-http://127.0.0.1:18761/players/v1}
+export TABLE_MODEL_BASE_URL=http://127.0.0.1:18761/v1
+export OPENCLAW_OPENAI_BASE_URL="$TABLE_MODEL_BASE_URL"
+TABLE_MODEL_BASE_URL="$referee_url" \
+OPENCLAW_OPENAI_BASE_URL="$referee_url" \
+  ./singlebox/singlebox.sh start bots --profile-dir "$mixed/referee-only"
+for side in before-xiaoman after-xiaoman; do
+  TABLE_MODEL_BASE_URL="$player_url" \
+  OPENCLAW_OPENAI_BASE_URL="$player_url" \
+    ./singlebox/singlebox.sh start bots --profile-dir "$mixed/$side"
+done
+
+python3 -m venv "$mixed/.venv"
+py="$mixed/.venv/bin/python"
+"$py" -m pip install -r "$example/requirements.txt" -c "$example/constraints.txt"
+export OPENAI_MODEL="$OPENCLAW_OPENAI_MODEL_ID" OPENAI_MODEL_API=chat-completions
+export OPENAI_BASE_URL="$TABLE_MODEL_BASE_URL"
+session_file="$runtime/profiles/undercover-player-xiaoman/.bcs/session.json"
+"$py" "$example/main.py" --check --session-file "$session_file" && \
+  "$py" "$example/main.py" --session-file "$session_file" 2>&1 | tee -a "$mixed/xiaoman.log"
+```
+
+Spark 配置的四名原版玩家走 `/players/v1`，已有思考设置的请求按原设置执行，其余请求补上 `reasoning_effort=none`。Python 小满走普通 `/v1`，自行选择各回合的推理设置。自检通过且小满显示 `connected` 后即可在工作台开局。停桌时退出 Python 进程，对 `referee-only`、`before-xiaoman`、`after-xiaoman` 分别执行 `stop bots`。切回原版主持人自主选工具时，先停止这三组 Bot 和 Python 玩家，再按原牌桌的服务配置重新启动六席，最后按「启动」交接小满。
+
+### 验证第一句发言和第一张票
+
+在工作台的游戏协作群里新建一个专用测试会话，复制带后缀的完整会话 ID。保持 Python 小满在线，在第二个终端回到仓库根目录，沿用同一 `STANDALONE_OPENCLAW_ROOT` 和本地 BCS 地址。核验命令通过原版 `bcs-cli` 派发两个串联的练习节点，用本机 Python 玩家日志对照 BCS 完成回执，再用原裁判检查发言和票面。
+
+```bash
+example=singlebox/agents/6bots_undercover_game_profile/openai-agents-player
+runtime=${STANDALONE_OPENCLAW_ROOT:-.standalone-openclaw}
+mixed="$runtime/undercover-openai-agents"
+export BCS_API_BASE_URL="${BCS_API_BASE_URL:-http://127.0.0.1:21000}"
+read -r -p '测试会话完整 ID：' session_id
+python3 "$example/evidence/check_join.py" --session "$session_id" --worker-log "$mixed/xiaoman.log"
+```
+
+若可执行文件未加入 `PATH`，附上 `--cli ./apps/bcs/target/debug/bcs-cli`。结果 JSON 只列运行 ID、两次 SDK 交付、发言字数及违规数、实际票面。若中断，保留启动时打印的 `sm-…`，用相同命令附加 `--run sm-…` 即可重查原回执。提交回执超时时，先在这个测试会话里查看已生成的运行 ID，再用 `--run` 重查。新同学可从准备依赖时开始计时，保留本次耗时、环境和这行 JSON。体验完整牌局时另建会话，真人加入后发送「开始」。
+
+## 接入笔记
+
+- `bot.connect` 协商 V3，再定时发送 `bot.status`。启动时校验恢复的 Bot 身份。出现 `already_connected` 时先确认该玩家的 OpenClaw 进程已停止。详见 [Bot 接入指南](../../../../docs/bot-integration.zh-CN.md)。
+- `chat.send` 有效时立即确认 run，随后异步生成产物。优先读取 `session_context.message` 中的原始任务，缺失时读取消息正文。发言素材来自该任务的 `[Input]` 和 `[Upstream Outputs]`，`chat.inject` 只确认。模型调用采用独立上下文。
+- 引擎校验发言长度、句数、自己的完整牌词、连续两字和拆散说全的情况。拼音、英文、谐音和轮次钝度由玩家指令约束，裁判继续做全局判定。
+- 小满先写一句能直接交给裁判的发言。普通轮首稿明显复述已有发言时，同一模型可以换一个角度，给同桌一条新线索。平票后的 PK 优先接自己的旧话，用其中两到六个字的短语补充一个细节。程序核对出处、字数、泄词和重复，最多为改写等 8 秒，并留出交付时间。改稿未通过或服务超时就交付合规首稿。
+- 投票时，小满把节点 `[Input].history` 中的公开发言按席位排列，保留每句话的轮次和常规或 PK 阶段。模型选出可疑引文，也可以给出一条对照引文。程序从第一条引文的作者得出票面。对照引文来自同一席位的另一个回合时，记录为前后矛盾；来自其他席位时，记录为席间比较。模型也可以用一条发言与自己的词牌比对。程序能核实出处，语义是否真的矛盾可以由读者对照两句原话复核。
+- 当材料仅有同一回合的一两个席位时，SDK 模型只收到自己的词和带临时编号的原话，程序保管编号与席位的映射。模型按符合程度排列描述，程序再将最不符合的合法候选引文还原为席位。两种方式每份初稿各用一次请求，BCN 上只交形如「我投2号」的票面。
+- 普通投票在全部历轮没有可用发言时直接弃权。PK 必须选合法候选。引文或目标有误会触发重试。PK 第二稿仍不合规时，余下时间须超过前两稿较慢的一次才会再请求。Spark-X2.5-4B 在这最后一稿可直接选一个引文编号。候选表只列每个合法席位最近的一句公开发言，所选编号的作者就是票的目标。本地 `vote_evidence` 记录本次草稿的依据类型与引文编号，按同一 run 的 `final` 和裁判票面核对是否交付。在该工作流的 `run.input.history` 中，按顺序数有席位且含有效文字的公开发言，第一条为 `E1`。每个投票节点重新编号。
+- `chat.abort` 按完整会话 ID 和 run ID 取消，先锁定终态再取消模型任务。随后即使模型返回旧结果，也只记 `late_result_discarded`。同一次运行最多发出一个 final、error 或 aborted。此进程在 WebSocket 重连后保留最近 1024 个已结束 run 的会话关联。收到已记录的同会话任务时只确认原 run ID。
+- 新任务根据 BCN 消息时间戳扣除传输耗时。收件时已过期就返回 `TIMEOUT`，不启动模型。缺少时间戳的旧信封从收件时开始计时。普通投票从剩余时间里预留五分之一、最多一秒交付。模型超出前段预算、连续两稿违规或遭遇连接、限流、服务端故障时，小满明确回传「我弃权」，并以 `fallback_abstain` 记录原因。PK 禁止弃权。如果模型服务中断，且本轮所有合法候选的 PK 发言都已公开，小满在合法候选间抽签，按会话、轮次和自己的节点固定签位，重投得到同一结果。日志以 `fallback_pk_draw` 标明抽签，语义引文票另记。缺少本轮候选发言时保留错误，到期或取消继续按 BCN 的终态处理。
+- 每一稿遗言都要点名一个座位，带引号的片段须逐字出现在该座位的公开发言里。不加引号时可引用整句公开发言。有本人座位记录时也排除自引。错误归属、编造引文或只喊冤会触发重试。连续两稿不合规、模型明确报告输出额度用尽，或遇到上述连接及服务故障时，若本会话已收到本人的座位和牌词，小满会尝试从其他座位的发言中取一段，通过同样的引文、字数和牌词校验后回传，并记录 `fallback_eulogy`。
+- 日志记录运行 ID、节点、耗时与终态，供对照裁判的逐轮记录。牌词、模型原始输出和凭据留在运行时，不写进诊断日志。
+
+## 验证
+
+```bash
+cd singlebox/agents/6bots_undercover_game_profile/openai-agents-player
+python -B -m unittest -v
+```
+
+自动测试覆盖端口保留、发言与投票规则、错误会话取消、超时和观察消息。回环 WebSocket 测试走同一个玩家启动入口，验证原始任务选择、精确取消、迟到结果抑制、重连去重和普通投票的期限内弃权。使用 Responses 测试端点运行真实 Agents SDK，验证非法投票和违规遗言的处理。
+
+要复验玩家在换词、换席和 PK 时会把票投给谁，可从本目录运行以下命令。脚本使用当前环境的模型，逐项打印实际票面、预设答案、引文编号和耗时，每个案例使用新的玩家实例。加 `--compare-player-dir` 并指定 `3d682a3` 的玩家目录，可用相同输入交替运行旧版 Responses 玩家。
+
+```bash
+python evidence/replay_ballots.py
+```
+
+历史提交 `391a16b` 在 13 次开局中有 2 局使用 gpt-6-luna 打到终局，小满的 4/4 张票均有效。第三份完整实战日志来自前一提交的 DeepSeek 会话 `1e323633`。另一次早期 Spark-X2.5-4B 实验中，四组配置的 8 次开局均未走到终局，其中一次停在发牌后。启用本地阶段衔接后的六桌均已结算。PK 断线时的合法票面另通过真实 BCN 测试节点和原版裁判核对。[历史三局验收](VALIDATION.zh-CN.md#提交验收) · [本轮实桌和接入复验](VALIDATION.zh-CN.md#牌桌稳定性复验)
+
+### 30 分钟接入复现
+
+模拟新同学从六个已注册、已在线的原版 Bot 开始，使用原牌桌的模型配置、本地依赖缓存和新建的虚拟环境。从停原 Bot 到原版裁判接受 14 字发言和「我投2号」用时 **75.4 秒**。发言、投票经真实 BCN 的合成节点交付。计时从牌桌就绪后开始，首次搭建耗时另计。[本次接入回执](evidence/submission-games.json)
+
+2026-11-27 在 WSL 2 中按上面的 Singlebox 命令，从已运行的本地牌桌开始计时。采用新的运行目录、两份新生成的 profile 和新建的 Python 虚拟环境，沿用 BCS 中原已注册的身份。从停原版 Bot 到原版裁判函数接受新玩家的两份产物，累计 15 分 57 秒，包含首次 PyPI 下载超时和重试。独立联调使用模拟游戏输入，发言和投票通过真实 BCN 节点交付。裁判确认发言 17 字且无违规，票面「我投2号」有效。

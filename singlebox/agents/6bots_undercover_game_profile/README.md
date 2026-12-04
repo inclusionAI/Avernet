@@ -4,6 +4,8 @@
 
 一个协作群可以开多个会话，**每个会话就是独立的一局**。
 
+想自己投一票，可以下载[观众席](openai-agents-player/spectator.html)，在浏览器里试玩三桌历史对局。要把 Python 玩家带到实桌，先启动六个原版 Bot，再按[接入说明](openai-agents-player/README.md#启动)用 OpenAI Agents SDK 接替小满。
+
 ## 角色
 
 | Bot | 角色 | 人格 |
@@ -31,11 +33,13 @@
 具体规则与验收见 [平票 PK 方案](docs/tie-break-pk-spec.md)。
 卧底被投出 → 平民胜；场上只剩 2 人时卧底还在 → 卧底胜。
 
-在建群时的"协作目标"里写别的配置即可覆盖，例如：
+建群时可以把期望的人数、词语难度和轮数写入“协作目标”。
 
 ```text
 谁是卧底 · 6人局（5 Bot + 我）· 卧底1名 · 词语难度 hard · 最多5轮
 ```
+
+协作目标由主持人模型读取，实际轮数取决于主持人交给裁判的配置。一次实桌在协作目标里写了“最多1轮”，裁判仍收到了默认的 6 轮上限。[规则请求与裁判实收值](openai-agents-player/evidence/submission-games.json)
 
 ## 启动
 

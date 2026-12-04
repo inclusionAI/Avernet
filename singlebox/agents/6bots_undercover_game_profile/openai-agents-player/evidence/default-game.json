@@ -1,0 +1,207 @@
+{
+  "verified_on": "2026-12-02",
+  "player_commit": "975f994369d3278a14a78f20717396c6ae8b133b",
+  "upstream": "86252c1e98d812f18166f930d9f7c2ceafd06f46",
+  "environment": {
+    "table": "Singlebox source mode, disposable local BCS database copy with existing identities",
+    "openclaw": "2026.6.1",
+    "agents_sdk": "0.26.0",
+    "model": "gpt-6-luna",
+    "transport": "direct Responses",
+    "python_seat": "xiaoman",
+    "human_seat": "simulated through ordinary BCS HumanInput nodes",
+    "openclaw_profiles_using_default_source_path": 5,
+    "referee_source_sha256": {
+      "SKILL.md": "95760bb69cc6745929f610d6e38e86d78721bcf12b35a71de684bccc2024e1c4",
+      "scripts/undercover.py": "0a0369bff5ae26db5b2e75d712216ce25325cc7c320d69d317539779d0976897"
+    },
+    "channel_source_sha256": "7c746573a9a21ca9e18ed047478a8e8d4a577023a589be0d9a377236c064fc3c",
+    "channel_esm_sha256": "159007a3419630b347d32daae8ee72adf4bc377bf13c2cca9cae8b4cfa44ef41"
+  },
+  "regression": {
+    "stock_receipt_assertion": "failed: no formal recipient reached the model",
+    "channel_tests_passed": 85,
+    "player_tests_passed": 21,
+    "referee_tests_passed": 51
+  },
+  "controls": [
+    {
+      "session_suffix": "03f60195",
+      "variant": "unmodified upstream channel",
+      "result": "No workflow after start, no game task reached the Python player.",
+      "observed_seconds_after_start": 191
+    },
+    {
+      "session_suffix": "8a033cb5",
+      "variant": "diagnostic model context with a recipient value only",
+      "result": "The provider input contained the literal recipient. The referee still interpreted it as a display name.",
+      "workflow_count": 0
+    },
+    {
+      "session_suffix": "871f027c",
+      "variant": "diagnostic model-body projection",
+      "result": "Referee opened two rounds. Stock OpenClaw player received HTTP 429 at vote_2 in the second round.",
+      "workflow_count": 4
+    }
+  ],
+  "sessions": [
+    {
+      "session_suffix": "d4aecd82",
+      "human_start_messages": 1,
+      "normal_human_seat_actions": 1,
+      "recovery_messages": 0,
+      "session_status": "running",
+      "referee_phase": "AWAIT_VOTE_START",
+      "round": 1,
+      "verified_referee_model_prompts": 4,
+      "elapsed_seconds_after_start": 291.9,
+      "python_player": {
+        "seat": 3,
+        "tasks_received": 1,
+        "speeches": 1,
+        "speech_violations": 0,
+        "valid_votes": 0,
+        "abstentions": 0,
+        "invalid_votes": 0
+      },
+      "runs": [
+        {
+          "run_id": "sm-feefb3dc-c0de-4319-90db-9e2c7c622238",
+          "status": "completed",
+          "nodes_by_status": {
+            "completed": 7
+          },
+          "unfinished_nodes": {}
+        }
+      ],
+      "provider_errors_observed": {
+        "undercover-referee": {
+          "429": 1
+        }
+      }
+    },
+    {
+      "session_suffix": "f55b9dfa",
+      "human_start_messages": 1,
+      "normal_human_seat_actions": 0,
+      "recovery_messages": 0,
+      "session_status": "running",
+      "referee_phase": "SPEAK_RUNNING",
+      "round": 1,
+      "verified_referee_model_prompts": 2,
+      "elapsed_seconds_after_start": 241.5,
+      "python_player": {
+        "seat": 5,
+        "tasks_received": 0,
+        "speeches": 0,
+        "speech_violations": 0,
+        "valid_votes": 0,
+        "abstentions": 0,
+        "invalid_votes": 0
+      },
+      "runs": [
+        {
+          "run_id": "sm-10aa4a24-02b2-4b8f-9ccb-5f6e1112761e",
+          "status": "failed",
+          "nodes_by_status": {
+            "pending": 6,
+            "failed": 1
+          },
+          "unfinished_nodes": {
+            "collect": "pending",
+            "speak_1": "failed",
+            "speak_2": "pending",
+            "speak_3": "pending",
+            "speak_4": "pending",
+            "speak_5": "pending",
+            "speak_6": "pending"
+          }
+        }
+      ],
+      "provider_errors_observed": {
+        "undercover-player-hehe": {
+          "429": 1
+        }
+      }
+    },
+    {
+      "session_suffix": "a5a0dca7",
+      "human_start_messages": 1,
+      "normal_human_seat_actions": 2,
+      "recovery_messages": 0,
+      "session_status": "completed",
+      "referee_phase": "FINISHED",
+      "round": 1,
+      "verified_referee_model_prompts": 4,
+      "elapsed_seconds_after_start": 167.2,
+      "python_player": {
+        "seat": 5,
+        "tasks_received": 2,
+        "speeches": 1,
+        "speech_violations": 0,
+        "valid_votes": 1,
+        "abstentions": 0,
+        "invalid_votes": 0
+      },
+      "runs": [
+        {
+          "run_id": "sm-266bb21f-5e7d-4728-8595-49c18cc2055a",
+          "status": "completed",
+          "nodes_by_status": {
+            "completed": 7
+          },
+          "unfinished_nodes": {}
+        },
+        {
+          "run_id": "sm-ecec92fd-889b-4466-9118-af9e21be8262",
+          "status": "running",
+          "nodes_by_status": {
+            "running": 1,
+            "completed": 7
+          },
+          "unfinished_nodes": {
+            "tally": "running"
+          }
+        }
+      ],
+      "provider_errors_observed": {}
+    }
+  ],
+  "completion_observation": "The observer stopped when the BCS session closed and the referee recorded FINISHED. The last graph snapshot of a5a0dca7 still reported the tally callback as running.",
+  "newcomer_context": "Fresh runtime and Python virtual environment, cached dependencies and previously registered bot identities. Actual model connections were checked before play.",
+  "additional_model_check": {
+    "session_suffix": "ee865442",
+    "openclaw_model": "DeepSeek-V4-Flash-0731",
+    "openclaw_transport": "Chat Completions",
+    "python_model": "gpt-6-luna",
+    "python_transport": "Responses",
+    "referee_phase": "AWAIT_NEXT_ROUND",
+    "session_status": "running",
+    "round": 1,
+    "normal_human_seat_actions": 2,
+    "recovery_messages": 0,
+    "workflows": [
+      {
+        "run_id": "sm-6967c69b-2796-4adb-976d-015ae10f2afd",
+        "status": "completed",
+        "completed_nodes": 7
+      },
+      {
+        "run_id": "sm-6f48c3dc-3fc6-4af4-ad53-ac9cee2e0acc",
+        "status": "completed",
+        "completed_nodes": 8
+      }
+    ],
+    "python_tasks": [
+      {
+        "node": "speak_5",
+        "event": "final"
+      },
+      {
+        "node": "vote_5",
+        "event": "final"
+      }
+    ],
+    "observation": "The saved trace ends after the first-round tally. The WSL test runtime restarted. No end-of-game outcome was captured for this session."
+  }
+}

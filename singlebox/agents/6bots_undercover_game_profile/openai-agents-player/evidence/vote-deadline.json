@@ -1,0 +1,30 @@
+{
+  "tested_on": "2026-12-02",
+  "comparison_commit": "a8841d99bfc59061f922c1aad11e610cd6c01236",
+  "scope": "One ordinary vote node on an isolated copy of the installed BCS, with an actual Agents SDK request to a local synthetic Responses endpoint",
+  "node_timeout_ms": 3000,
+  "bcn_timeout_ms": 3000,
+  "model_reply_released_after_node_terminal": true,
+  "baseline": {
+    "player_terminal": "error",
+    "error_code": "TIMEOUT",
+    "player_elapsed_ms": 3004,
+    "bcs_node_status": "failed",
+    "model_requests": 1,
+    "late_vote_recorded": false
+  },
+  "current": {
+    "player_terminal": "final",
+    "reason": "model_deadline",
+    "player_elapsed_ms": 2403,
+    "bcs_node_status": "completed",
+    "abstention_recorded": true,
+    "model_requests": 1,
+    "late_vote_recorded": false
+  },
+  "loopback_referee_verdict": {
+    "ordinary_vote": "explicit_abstention",
+    "pk_timeout": "error_no_ballot",
+    "final_events_after_late_model_reply": 0
+  }
+}

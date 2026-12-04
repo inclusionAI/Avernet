@@ -1,0 +1,32 @@
+{
+  "tested_on": "2026-12-02",
+  "code_commit": "14bd2ba4720864d2de8fb85a1948bdb29780c04e",
+  "session_suffix": "d6befd5f",
+  "model": "gpt-6-luna",
+  "referee": "Original OpenClaw referee with the local BCN recipient compatibility configuration",
+  "other_seats": "Four original OpenClaw players and the test-operated HumanInput seat",
+  "completed_game": false,
+  "session_status_at_stop": "running",
+  "referee_phase_at_stop": "AWAIT_NEXT_ROUND",
+  "rounds_completed": 2,
+  "completed_workflows": 4,
+  "completed_workflow_nodes": 28,
+  "normal_human_actions": 2,
+  "recovery_messages": 0,
+  "elapsed_seconds_after_start": 891.0,
+  "replacement_player": {
+    "seat": 4,
+    "speech_count": 2,
+    "speech_violations": 0,
+    "valid_votes": 2,
+    "abstentions": 0,
+    "invalid_votes": 0
+  },
+  "referee_handoff": {
+    "pending": "eulogy",
+    "pending_target_is_replacement": false,
+    "gateway_policy_rejections": 1,
+    "assignment_call_fragments": 1,
+    "assignment_tool_results": 0
+  }
+}

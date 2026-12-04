@@ -1,9 +1,9 @@
 import { strict as assert } from 'node:assert';
-import { setBcsRuntime } from '../src/runtime.js';
 import { createBcsPlugin } from '../src/channel.js';
+import { registerBcsCore } from '../src/core.js';
+import { dispatchBcsChatSend } from '../src/delivery-context.js';
 import {
   abortAllStreams,
-  handleChatSend,
   resolveGroupIdFromSessionKey,
   resolveBcsSessionIdFromSessionKey,
   withBcsDirectSessionScope,
@@ -70,7 +70,10 @@ describe('BCS direct-chat sessions', () => {
     const recorded: any[] = [];
     const dispatched: any[] = [];
     const responses: any[] = [];
-    setBcsRuntime({
+    const prompts = new Map<string, string | undefined>();
+    let beforePrompt: (event: unknown, ctx: { sessionKey: string }) => { prependContext: string } | undefined =
+      () => undefined;
+    const runtime = {
       config: { async loadConfig() { return hostCfg; } },
       channel: {
         routing: {
@@ -91,50 +94,77 @@ describe('BCS direct-chat sessions', () => {
         },
         reply: {
           finalizeInboundContext(ctx: any) { contexts.push(ctx); return ctx; },
-          async dispatchReplyWithBufferedBlockDispatcher(input: any) { dispatched.push(input); },
+          async dispatchReplyWithBufferedBlockDispatcher(input: any) {
+            await Promise.resolve();
+            dispatched.push(input);
+            prompts.set(input.ctx.SessionKey, beforePrompt({}, { sessionKey: input.ctx.SessionKey })?.prependContext);
+            assert.equal(beforePrompt({}, { sessionKey: 'unrelated-session' }), undefined);
+          },
         },
         session: {
           resolveStorePath() { return '/tmp/bcn-direct-session-test.json'; },
           async recordInboundSession(input: any) { recorded.push(input); },
         },
       },
-    } as any);
+    };
+    registerBcsCore({
+      runtime,
+      registerChannel() {},
+      registerTool() {},
+      on(name: string, hook: typeof beforePrompt) {
+        if (name === 'before_prompt_build') beforePrompt = hook;
+      },
+    } as any, { warnWhenMissingBcsUrl: false });
     const client = {
+      botUuid: '谁是卧底主持人',
       sendResponse(...args: any[]) { responses.push(args); },
       sendEvent() {},
     };
     const body = '[GroupContext] participants: Alice, Worker\n[from:Alice] Please review this';
-    for (const [ accountId, groupId, sessionId ] of [
-      [ 'first', 'group-1', 'group-1:session-1' ],
-      [ 'first', 'group-1', 'group-1:session-2' ],
-      [ 'first', 'group-2', 'group-2:session-1' ],
-      [ 'second', 'group-1', 'group-1:session-1' ],
-    ]) {
-      await handleChatSend({
+    const turns = [
+      [ 'first', 'group-1', 'group-1:session-1', client.botUuid ],
+      [ 'first', 'group-1', 'group-1:session-2', client.botUuid ],
+      [ 'first', 'group-2', 'group-2:session-1', undefined ],
+      [ 'second', 'group-1', 'group-1:session-1', 'bot-1' ],
+    ] as const;
+    await Promise.all(turns.map(([ accountId, groupId, sessionId, recipient ]) =>
+      dispatchBcsChatSend({
         type: 'req', id: `${accountId}-${sessionId}`, method: 'chat.send',
         params: {
           bcs_group_id: groupId, bcs_session_id: sessionId, session_key: sessionId,
           message: { role: 'user', content: [{ type: 'text', text: body }] },
-          session_context: { from: 'Alice', participants: [ 'Alice', 'Worker' ] },
+          session_context: { from: 'Alice', recipient, participants: [ 'Alice', 'Worker' ] },
         },
-      } as any, client as any, { accountId, botId: 'bot-1' } as any);
-    }
+      } as any, client as any, { accountId, botId: 'bot-1' } as any)));
     assert.equal(responses.length, 4);
     assert.ok(responses.every(response => response[1] === true));
     assert.equal(dispatched.length, 4);
     assert.equal(new Set(contexts.map(ctx => ctx.SessionKey)).size, 4);
-    for (let index = 0; index < contexts.length; index++) {
-      const ctx = contexts[index];
+    for (const [ accountId, groupId, sessionId, recipient ] of turns) {
+      const sessionKey = `agent:editor:bcs:${accountId}:direct:${sessionId}`;
+      const ctx = contexts.find(context => context.SessionKey === sessionKey);
+      assert.ok(ctx);
+      assert.ok(routes.some(route => route.accountId === accountId && route.peer.id === sessionId));
       assert.equal(ctx.ChatType, 'direct');
       assert.equal(ctx.Body, body);
       assert.equal(ctx.RawBody, body);
+      assert.equal(ctx.CommandBody, body);
+      const prompt = prompts.get(sessionKey);
+      if (recipient === client.botUuid) {
+        assert.ok(prompt?.includes(`GroupContext.recipient: ${JSON.stringify(recipient)}`));
+        assert.ok(prompt?.includes(`GroupContext.session_id: ${JSON.stringify(sessionId)}`));
+        assert.ok(prompt?.includes('正式 Bot ID'));
+      } else {
+        assert.equal(prompt, undefined);
+      }
+      assert.equal(beforePrompt({}, { sessionKey }), undefined);
       assert.equal(ctx.SenderName, 'Alice');
-      assert.equal(ctx.To, index === 2 ? 'group-2' : 'group-1');
+      assert.equal(ctx.To, groupId);
       assert.equal(ctx.OriginatingTo, ctx.To);
-      assert.equal(recorded[index].updateLastRoute.to, ctx.To);
-      assert.equal(dispatched[index].ctx, ctx);
+      assert.equal(recorded.find(record => record.sessionKey === sessionKey)?.updateLastRoute.to, ctx.To);
+      assert.ok(dispatched.some(dispatch => dispatch.ctx === ctx));
       assert.equal(resolveGroupIdFromSessionKey(ctx.SessionKey), ctx.To);
-      assert.equal(resolveBcsSessionIdFromSessionKey(ctx.SessionKey), routes[index].peer.id);
+      assert.equal(resolveBcsSessionIdFromSessionKey(ctx.SessionKey), sessionId);
     }
     assert.equal(hostCfg.session.dmScope, 'main');
     assert.equal(hostCfg.bindings[0].session.dmScope, 'main');
