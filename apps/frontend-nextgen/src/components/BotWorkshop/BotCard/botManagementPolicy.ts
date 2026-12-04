@@ -1,5 +1,17 @@
 import type { BotDomain } from '@/services/botWorkshop';
 
+/** 部署中且正走发布流(草稿→试运行 VALIDATE_PUB / 试运行→正式运行 ONLINE_PUB)。
+ *  这类部署有 BaaS 发布单可查,不拦推进文案,加载完露出「查看发布单」。
+ *  升级草稿的部署(BUILDING/BUILT,草稿实例构建)不在此列——它没有发布单,
+ *  按原行为展示「Bot 部署中,暂不能推进发布阶段」。 */
+const PUBLISH_DEPLOY_STATUSES = new Set(['VALIDATE_PUB', 'ONLINE_PUB']);
+export function isPublishDeploying(bot: BotDomain): boolean {
+  return (
+    bot.lifecycle === 'deploying' &&
+    PUBLISH_DEPLOY_STATUSES.has((bot.rawPublishStatus ?? '').toUpperCase())
+  );
+}
+
 export function publicationManagementAvailability(bot: BotDomain) {
   if (bot.lifecycle === 'deploying') {
     return { visible: true, enabled: false, disabledReason: 'Bot 部署中，暂不能推进发布阶段' };

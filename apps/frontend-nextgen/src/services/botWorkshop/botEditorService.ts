@@ -7,6 +7,7 @@ import type {
   BotEditorSkill,
   BotEngineConfig,
   BotRenderScreenInput,
+  PublishProgress,
 } from '@/domain/botEditor';
 import type { ResourceRuntimeScope } from '@/domain/botWorkshop';
 import { botEditorController, type SkillDto, type SpaceSkillDto } from '@/services/backendApi/bots/botEditorController';
@@ -411,6 +412,10 @@ export const botEditorService = {
     }
   },
   deleteLifecycleDraft: (botId: string, ownerId?: string) => botEditorController.deleteLifecycleDraft(botId, ownerId),
+  async getPublishProgress(botId: string, publicationId: number, ownerId?: string): Promise<PublishProgress | undefined> {
+    const response = await botEditorController.getPublishProgress(botId, publicationId, ownerId);
+    return response.data as PublishProgress | undefined;
+  },
   createRoutine(botId: string, input: BotEditorRoutineInput, ownerId?: string) {
     const key = `${botId}\u0000${ownerId ?? ''}\u0000${input.name.trim()}\u0000${
       input.cron
