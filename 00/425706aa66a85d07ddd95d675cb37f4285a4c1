@@ -1,0 +1,14 @@
+apps/bcs-internal/specs/2026-12-04-cell-failover/verification.md
+  h_f4a73db4ad12be 67-107
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "00425706aa66a85d07ddd95d675cb37f4285a4c1",
+  "prompts": {},
+  "humans": {
+    "h_f4a73db4ad12be": {
+      "author": "元歌 <yuange.zjy@antgroup.com>"
+    }
+  }
+}
