@@ -23,6 +23,7 @@ import { DetailPanelContent } from './DetailPanelContent';
 import { moreTabs } from './detailTabs';
 import { useHostingTabs } from './useHostingTabs';
 import { Points } from '@/tracking/points';import { Tracert } from '@/utils/tracert';
+import { markElementReady } from '@/tracking/perf';
 const BotWorkshopDetailPage: React.FC = () => {
   const { id, ownerId, requestedEditable, runtimeStage, requestedTab } = useBotEditorAddress();
   const openDesktopFolder = useDesktopFolder(id);
@@ -82,6 +83,10 @@ const BotWorkshopDetailPage: React.FC = () => {
     setDebugOpen(true);
     setDebugFullscreen(false);
   }, [id]);
+  // page_ready 证据：Bot 详情编辑面板挂载（详情数据由 useBotWorkshopDetail 回执）。
+  useEffect(() => {
+    markElementReady('editor-panel-ready');
+  }, []);
   if (!id)
     return (
       <Empty

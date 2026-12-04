@@ -13,6 +13,7 @@ import { RoutineFormDialog } from './RoutineFormDialog';
 import { RoutineList } from './RoutineList';
 import { notifyRoutineResult } from './notifyRoutineResult';
 import { useScheduledTasks } from './useScheduledTasks';
+import { markElementReady } from '@/tracking/perf';
 
 const ScheduledTasksPage = () => {
   const location = useLocation();
@@ -27,6 +28,10 @@ const ScheduledTasksPage = () => {
     : undefined;
   const state = useScheduledTasks(botId, entityId, { runtime_stage: stage }, page, pageSize, ownerId);
   const { context, lock } = state;
+  // page_ready 证据：定时任务页挂载即列表容器就绪（任务数据由 useScheduledTasks 回执）。
+  useEffect(() => {
+    markElementReady('scheduled/list-ready');
+  }, []);
   useEffect(() => {
     if (context?.bot_type !== 'personal') return;
     const next = new URLSearchParams(location.search);

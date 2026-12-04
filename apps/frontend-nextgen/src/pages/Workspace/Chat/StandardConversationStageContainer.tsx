@@ -54,7 +54,7 @@ export function StandardConversationStageContainer({
   const userId = human?.userId ?? null;
   const panelRef = useRef<PanelHandle | null>(null);
   const inputRef = useRef<SenderRef | null>(null);
-  const botChat = useBotChat(bot, session, panelRef, undefined, userId);
+  const botChat = useBotChat(bot, session, panelRef, undefined, userId, { perfAction: 'send_msg' });
 
   const engineVersionNotice = useChatEngineVersionNotice({
     bot,

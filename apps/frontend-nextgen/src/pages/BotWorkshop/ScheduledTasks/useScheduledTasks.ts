@@ -1,5 +1,6 @@
 import { getCapabilities } from '@/capabilities';
 import { useBotWorkshopRequestIdentity } from '@/hooks/useBotWorkshopEditorIdentity';
+import { markRequestReady } from '@/tracking/perf';
 import { addReportedTargets } from '@/services/botScheduledTasks/metadata';
 import { createRoutineClient, type RoutineLock } from '@/services/botScheduledTasks/service';
 import type {
@@ -66,7 +67,10 @@ export function useScheduledTasks(
     } catch (reason) {
       if (id === requestId.current) setError(reason instanceof Error ? reason.message : '刷新失败');
     } finally {
-      if (id === requestId.current) setLoading(false);
+      if (id === requestId.current) {
+        setLoading(false);
+        markRequestReady('scheduled/task-list'); // 成败均回执：page_ready 终态可观测
+      }
     }
   }, [botId, botType, client, identity.ready, stage, device, operator, page, pageSize]);
   const refreshContext = useCallback(async () => {
