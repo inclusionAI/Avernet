@@ -11,6 +11,13 @@ function str(v: unknown): string | null {
   return typeof v === 'string' && v.length > 0 ? v : null;
 }
 
+/** content_version 允许 string/number;统一转成可比较的字符串。 */
+function versionValue(v: unknown): string | null {
+  if (typeof v === 'string' && v.length > 0) return v;
+  if (typeof v === 'number' && Number.isFinite(v)) return String(v);
+  return null;
+}
+
 function normalizeStorageType(value: unknown): 'bot_workspace' | 'session_file' | 'object_file' | null {
   const normalized = str(value)?.toLowerCase();
   return normalized === 'bot_workspace' || normalized === 'session_file' || normalized === 'object_file'
@@ -80,6 +87,10 @@ export function normalizeDescriptor(
   const isFinalArtifact = c.is_final_artifact === 'true';
   const storageType = normalizeStorageType(c.storage_type);
   const storageId = str(c.storage_id);
+  // 兼容后端把可选元信息挂在 descriptor 顶层或 content 内的两种演进形态。
+  const descriptor = d as TaskArtifactDescriptorDto & { content_version?: unknown; availability?: unknown };
+  const contentVersion = versionValue(descriptor.content_version ?? c.content_version);
+  const availability = str(descriptor.availability ?? c.availability);
   const linkUrl = d.kind === 'url_link' ? str(c.url) : null;
   const pullRequestUrl = d.kind === 'code' ? str(c.pr_link) : null;
   const codeDescription = d.kind === 'code' ? str(c.pr_desc) : null;
@@ -114,6 +125,8 @@ export function normalizeDescriptor(
     isFinalArtifact,
     owner: d.creator ?? null,
     updatedAt: msToIso(d.created_at),
+    contentVersion,
+    availability,
     fileRef,
   };
 }
@@ -169,4 +182,25 @@ export function artifactViewHref(a: TaskArtifactView): string | null {
   if (a.kind === 'file') return null;
   // legacy 口径:backend 已给现成 url 则直接用
   return a.url ?? null;
+}
+
+/**
+ * 产物内容/寻址的稳定版本标识：轮询重建对象时同内容 key 不变，
+ * 内容或存储寻址变化（content_version/updatedAt/summary/url/fileId 等）时才变化。
+ * 预览据此判断是否需要提示用户刷新，同时避免同内容对象重建触发重新加载。
+ */
+export function artifactVersionKey(a: TaskArtifactView): string {
+  const ref = a.fileRef;
+  return [
+    a.id,
+    a.kind ?? '',
+    a.contentVersion === null || a.contentVersion === undefined ? '' : String(a.contentVersion),
+    a.updatedAt,
+    a.url ?? '',
+    a.summary ?? '',
+    ref?.storageType ?? '',
+    ref?.storageId ?? '',
+    ref?.fileId ?? '',
+    ref?.fileType ?? '',
+  ].join('\u0000');
 }
