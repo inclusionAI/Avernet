@@ -1,0 +1,21 @@
+src/mobile/lib/pages/chat/base_chat_page.dart
+  s_7cfee6522dcaf8::t_040e4e2262746f 35,1286-1288,1466,1535-1541,1742,2469-2480,3101-3108,3716-3727,3729-3732,3750-3753
+src/mobile/test/pages/aicoding_remote_run_indicator_test.dart
+  s_7cfee6522dcaf8::t_4e201b77fe31d5 1-352
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "51d33af8bc6724f581c13315d75b239f5a439d8f",
+  "prompts": {},
+  "sessions": {
+    "s_7cfee6522dcaf8": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a175e8-21c0-7eb0-9580-ddf5e0452c91",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "小菀 <yuanxinying.yxy@antgroup.com>"
+    }
+  }
+}

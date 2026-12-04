@@ -1,0 +1,50 @@
+src/mobile/lib/pages/chat/chat_shared_widgets.dart
+  s_c3b05b5c1cdfa3::t_2cd58c1b11681f 1077-1084
+src/mobile/test/pages/cloud_chat_session_resolution_test.dart
+  s_c3b05b5c1cdfa3::t_5b7c6ad96c1e28 78-83
+  s_c3b05b5c1cdfa3::t_d6324e4906761f 11,142-143,149-150,154,161-173,177,190-194,199-201
+  s_c3b05b5c1cdfa3::t_5a292cc8956db1 111,144-148,151-153,155-160,174-176,178-189,195-198
+  s_c3b05b5c1cdfa3::t_e04fb963c72620 130-131
+  s_c3b05b5c1cdfa3::t_bd25794e7d788f 4,77,103-110,202
+src/mobile/lib/pages/my_bot_chat_page.dart
+  s_c3b05b5c1cdfa3::t_2cd58c1b11681f 919-920,923-926
+src/mobile/lib/pages/chat/base_chat_page.dart
+  s_c3b05b5c1cdfa3::t_5a292cc8956db1 9225-9228
+  s_c3b05b5c1cdfa3::t_d6324e4906761f 9208
+src/mobile/test/services/bot_chat_session_title_test.dart
+  s_c3b05b5c1cdfa3::t_d6324e4906761f 87,107,136-137
+  s_c3b05b5c1cdfa3::t_5a292cc8956db1 88-106,108-135
+src/mobile/lib/services/bot_service.dart
+  s_c3b05b5c1cdfa3::t_2cd58c1b11681f 9,488-492,641,645,701,706-712
+  s_c3b05b5c1cdfa3::t_5a292cc8956db1 659-665,702-705
+  s_c3b05b5c1cdfa3::t_71efebf0963f86 713
+src/mobile/test/services/personal_teclaw_preview_refresh_test.dart
+  s_c3b05b5c1cdfa3::t_5a292cc8956db1 55-58,66-68,87-96,109-112,192-195
+  s_c3b05b5c1cdfa3::t_9674c73351efea 1-54,59-65,69-86,97-108,113-141,191,196-198
+  s_c3b05b5c1cdfa3::t_d72ad7a5718cd0 142-145,159,163-182,186-190
+  s_c3b05b5c1cdfa3::t_e04fb963c72620 146-158,160-162,183-185
+src/mobile/test/pages/service_bot_chat_access_test.dart
+  s_c3b05b5c1cdfa3::t_2cd58c1b11681f 55
+src/mobile/lib/services/bot_chat_service.dart
+  s_c3b05b5c1cdfa3::t_5a292cc8956db1 1008-1010,1024-1027,2344-2348,2418-2422,3456-3460
+  s_c3b05b5c1cdfa3::t_2cd58c1b11681f 29,968-1001,1005,1007,1011-1013,3427
+src/mobile/lib/services/chat_inbox_service.dart
+  s_c3b05b5c1cdfa3::t_2cd58c1b11681f 145-155
+  s_c3b05b5c1cdfa3::t_875b1f8c96ebb0 34,156-158
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "6523310cf06d7dd34c481ca709d7a992a60406a6",
+  "prompts": {},
+  "sessions": {
+    "s_c3b05b5c1cdfa3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a1f1bd-3949-72f1-a8c9-e41e52d8f7b3",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "小菀 <yuanxinying.yxy@antgroup.com>"
+    }
+  }
+}
