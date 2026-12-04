@@ -385,7 +385,7 @@ _No dependents in the boundary-significant set._
 - `agentclaw.community.core.repository`
 - `agentclaw.community.core.service_bot`
 
-## `agentclaw.community.core.task.context_collab.harness`
+## `agentclaw.community.core.task.context_collab.g2_keep_reliable_live.harness`
 
 _No dependents in the boundary-significant set._
 
