@@ -156,7 +156,7 @@ def test_revocation_never_revives_deferred_messages(tmp_path, control):
     assert state.ingest("binding", message("waiting"), now_ms=15000) == "duplicate"
 
 
-def test_retention_does_not_erase_deferred_payload_or_unknown_evidence(tmp_path):
+def test_expired_deferral_allows_retention_but_preserves_unknown_evidence(tmp_path):
     runtime, state, ledger, first, directory, _, _, _, _ = bounded_case(tmp_path)
     ledger.reserve(first, invocation_for(first))
     ledger.mark_unknown("binding", first.turn_id, "uncertain")
@@ -164,7 +164,9 @@ def test_retention_does_not_erase_deferred_payload_or_unknown_evidence(tmp_path)
     runtime.operations.maintain(identity(), now_ms=40 * 86400000)
     assert query(
         directory, "SELECT message_json != '' FROM inbox WHERE message_id='waiting'"
-    ) == [(1,)]
+    ) == [(0,)]
+    assert query(directory, "SELECT count(*) FROM deferred_inbox") == [(0,)]
+    assert state.ingest("binding", message("waiting"), now_ms=40 * 86400000) == "duplicate"
     assert ledger.get("binding", first.turn_id).state == "unknown"
     assert state.claim_ready("binding", now_ms=40 * 86400000) is None
 

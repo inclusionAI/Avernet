@@ -373,3 +373,16 @@ backlog cases), with the CI-standard five corp-only deselections. One unchanged
 ACLI restart test failed on macOS because it reads Linux `/proc/<pid>/cmdline`;
 Linux acceptance remains unverified. Ruff and whitespace checks passed. No
 production calls, deployment, hosting changes or actual messages were performed.
+
+## 2026-12-04 Source-Time Expiry Follow-Up
+
+Supersedes unlimited backlog compensation: auto-replies and owner notices now
+expire five minutes after the original incoming message timestamp. Existing
+SQLite backlog is covered without changing consent, rules or ordinary chat.
+Recovery skips older gaps; recent history still requires complete verification.
+Unsent expired work is silently cancelled, while uncertain executions/sends
+retain their barriers and truthful receipt handling. Before freezing, mixed
+batches keep only fresh inputs; frozen batches cannot extend an older deadline.
+See the [current recovery contract](../src/engine/community/core/dws_hosting/README.md#backlog-and-restart-recovery).
+Offline tests exercise boundary times, old databases, slow phases, queued owner
+notices and receipt uncertainty. This follow-up does not authorize deployment.

@@ -71,7 +71,7 @@ def runtime_case(tmp_path, *, engine=None, policy=None):
         recovery,
         operations,
         intake,
-        HostingExecutor(state, ledger, engine, VerifiedContextFixture()),
+        HostingExecutor(state, ledger, engine, VerifiedContextFixture(), clock_ms=clock),
         HostingDeliveryWorker(outbox, sender, clock),
         outbox,
         clock_ms=clock,

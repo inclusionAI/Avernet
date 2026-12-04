@@ -68,7 +68,7 @@ chat, session, BCN or engine plugin behavior changes.
   most 20 messages or 16,000 characters per batch. Policy is constructor-injected
   and must remain fixed while batches are pending. Deadlines survive restart.
 - Messages from the account itself, outside the active interval, in the future,
-  or over the configured single-message character bound are persisted but not
+  at least five minutes old, or over the configured single-message character bound are persisted but not
   queued. The exact activation millisecond is excluded conservatively. A future
   coordinator must surface unsuitable input; this slice does not notify users.
 - Claiming freezes the latest confirmed rule and sorted messages in one
@@ -153,18 +153,35 @@ DWS runtime eligibility; management-command verification still fails closed.
   history can still advance the checkpoint. Only after recovery succeeds does
   the claim worker admit deferred messages in receipt order, at most 100 per
   transaction, preserving original batching times and the latest rule at claim.
-  Existing batches can fill without consuming another slot. No messages are
-  dropped and the unfinished-batch cap is not raised.
-- Disable/takeover invalidates deferred work; retention never erases its payload
-  while pending. Inbox/hint/database/disk limits remain hard, fail-closed bounds.
+  Existing batches can fill without consuming another slot. Inbox deduplication
+  records remain; the unfinished-batch cap is not raised.
+- Auto-replies and owner notices expire **five minutes after the original
+  DingTalk message timestamp**, including existing SQLite backlog. Intake,
+  deferred admission, claim, execution phases and the final send gate enforce
+  this limit. Local receipt, retries and restarts never reset it. Recovery scans
+  start no earlier than the last five minutes (rounded down to API seconds);
+  canonical message timestamps enforce the exact boundary. Completing the recent
+  scan is still required before intake becomes ready.
+- Before a batch is frozen, expired messages are excluded and recent messages
+  remain eligible. After freezing, the earliest message determines the deadline:
+  a newer message cannot revive an older request. Expired unsent work is cancelled
+  silently (`message_expired`), with no peer reply or owner notice. Snapshots,
+  results and deduplication records are retained under the existing retention
+  policy; expiry is not permission to delete normal conversation history.
+- Disable/takeover or expiry invalidates deferred work; retention never erases
+  an eligible pending payload. Inbox/hint/database/disk limits remain hard bounds.
   Unknown executions and sends still block their conversation and never replay.
   If all slots depend on unknown outcomes, operators must resolve those outcomes
   with evidence; a restart does not manufacture completion or delivery receipts.
+  Expiry cannot prove an execution ended or a started write failed: unknown work
+  stays fenced and an existing receipt may still be queried without resending.
 - Schema v8 adds only deferred-message metadata. It does not enable hosting or
   reclassify historical inbox rows. Stop workers and back up the private database
   before upgrading; older binaries reject v8, so downgrade requires restoring
   the pre-upgrade backup. `tests/test_backlog_recovery.py` covers these guarantees
   with SQLite and fake providers, not production delivery.
+  `tests/test_message_expiry.py` covers source-time boundaries, legacy backlog,
+  mixed batches, slow execution, owner notices and late receipt safety.
 
 ## Execution and Results
 
