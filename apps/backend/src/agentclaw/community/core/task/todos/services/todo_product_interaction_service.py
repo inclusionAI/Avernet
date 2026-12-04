@@ -51,6 +51,7 @@ from agentclaw.community.core.task.todos.product_creation_models import (
     resolve_todo_runtime_kind,
 )
 from agentclaw.community.core.task.todos.product_interaction_models import (
+    BLOCKING_PRODUCT_INTERACTION_STATES,
     MAX_PRODUCT_INTERACTION_CLIENT_REQUEST_ID_LENGTH,
     MAX_PRODUCT_INTERACTION_ID_LENGTH,
     MAX_PRODUCT_INTERACTION_MESSAGE_LENGTH,
@@ -68,6 +69,7 @@ from agentclaw.community.core.task.todos.product_interaction_protocol import (
     TodoProductInteractionServiceProtocol,
 )
 from agentclaw.community.core.task.todos.progress_projection_models import (
+    TodoProgressProjectionStepRecord,
     visible_projection_steps,
 )
 from agentclaw.community.core.task.todos.services.todo_product_interaction_timeline import (
@@ -153,15 +155,16 @@ class TodoProductInteractionService(TodoProductInteractionServiceProtocol):
             self._repository.list_all_interactions,
             todo_id=normalized_todo,
         )
-        items = await asyncio.to_thread(
-            self._repository.list_interactions,
-            todo_id=normalized_todo,
-            page=page,
-            page_size=page_size,
-        )
-        blocking = await asyncio.to_thread(
-            self._repository.get_blocking_interaction,
-            todo_id=normalized_todo,
+        offset = (page - 1) * page_size
+        items = history[offset : offset + page_size]
+        blocking = next(
+            (
+                interaction
+                for interaction in history
+                if interaction.kind is TodoProductInteractionKind.HUMAN_MESSAGE
+                and interaction.delivery_state in BLOCKING_PRODUCT_INTERACTION_STATES
+            ),
+            None,
         )
         timeline = await self._timeline(todo, todo_stages, normalized_actor, history)
         return TodoProductInteractionPage(
@@ -698,16 +701,35 @@ class TodoProductInteractionService(TodoProductInteractionServiceProtocol):
         runtime: object,
     ) -> list[TodoProductInteractionTimelineEvent]:
         stage_by_code = _visible_stage_by_code(todo_stages)
+        visible_stage_rollout_ids = tuple(
+            dict.fromkeys(
+                runtime_stage.stage_rollout_id
+                for rollout in tuple(runtime.rollouts)
+                for runtime_stage in rollout.stages
+                if runtime_stage.name in stage_by_code
+            )
+        )
+        projection_rows = (
+            await asyncio.to_thread(
+                self._projection.list_steps_for_stage_rollouts,
+                todo_id=todo.todo_id,
+                stage_rollout_ids=visible_stage_rollout_ids,
+            )
+            if visible_stage_rollout_ids
+            else ()
+        )
+        rows_by_stage_rollout: dict[int, list[TodoProgressProjectionStepRecord]] = {}
+        for row in projection_rows:
+            rows_by_stage_rollout.setdefault(row.stage_rollout_id, []).append(row)
+
         events: list[TodoProductInteractionTimelineEvent] = []
         for rollout in tuple(runtime.rollouts):
             for runtime_stage in rollout.stages:
                 visible_stage = stage_by_code.get(runtime_stage.name)
                 if visible_stage is None:
                     continue
-                rows = await asyncio.to_thread(
-                    self._projection.list_steps,
-                    todo_id=todo.todo_id,
-                    stage_rollout_id=runtime_stage.stage_rollout_id,
+                rows = tuple(
+                    rows_by_stage_rollout.get(runtime_stage.stage_rollout_id, ())
                 )
                 progress_rows = tuple(
                     row

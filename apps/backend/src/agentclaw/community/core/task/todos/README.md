@@ -85,8 +85,14 @@ facts remain authoritative. A runtime stage that cannot be matched to the Todo
 snapshot or read through the protocol remains explicitly unavailable/unknown
 rather than being guessed from source text.
 
+Workbench page reads bulk-load source bindings and completed-stage timestamps for
+the returned Todo IDs; page size must not cause one source or stage query per Todo.
+
 The Product interaction page includes a concise product `timeline` instead of a
-raw runtime session. The timeline is a Backend projection from Todo-local facts
+raw runtime session. Its local interaction history is read once per request and
+reused for pagination and blocking-state projection. Progress steps for all
+visible runtime stages are loaded in one batch rather than one query per stage.
+The timeline is a Backend projection from Todo-local facts
 (Todo start and visible stage starts), persisted incremental progress steps, and
 Product stage artifact names. It also returns display `sessions`: an initial
 `待办助手` card covers the first Product rollout, and each outer Human dialog

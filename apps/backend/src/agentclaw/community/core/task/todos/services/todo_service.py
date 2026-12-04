@@ -144,9 +144,24 @@ class TodoService(TodoServiceProtocol):
             page=page,
             page_size=page_size,
         )
+        todo_ids = tuple(item.todo_id for item in result.items)
+        sources = self._repository.get_source_bindings(todo_ids=todo_ids)
+        completed_todo_ids = tuple(
+            item.todo_id for item in result.items if item.status is TodoStatus.COMPLETED
+        )
+        completed_at = self._repository.get_completed_at_by_todo_ids(
+            todo_ids=completed_todo_ids
+        )
         return replace(
             result,
-            items=tuple(self._project_todo(item) for item in result.items),
+            items=tuple(
+                replace(
+                    item,
+                    source_type="dima" if item.todo_id in sources else "manual",
+                    completed_at=completed_at.get(item.todo_id),
+                )
+                for item in result.items
+            ),
         )
 
     def get_todo(

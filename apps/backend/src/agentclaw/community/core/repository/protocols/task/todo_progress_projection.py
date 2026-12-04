@@ -29,6 +29,11 @@ class TodoProgressProjectionRepositoryProtocol(Protocol):
     ) -> tuple[TodoProgressProjectionStepRecord, ...]: ...
 
     @abstractmethod
+    def list_steps_for_stage_rollouts(
+        self, *, todo_id: str, stage_rollout_ids: tuple[int, ...]
+    ) -> tuple[TodoProgressProjectionStepRecord, ...]: ...
+
+    @abstractmethod
     def upsert_step(
         self,
         *,
