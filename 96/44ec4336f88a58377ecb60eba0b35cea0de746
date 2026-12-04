@@ -1,0 +1,18 @@
+apps/bcsfuse/docs/architecture/alipay-retrieval-runtime.md
+  h_d4a0e6dd5fd9c5 26
+apps/bcsfuse/docs/deployment/zbcsfuse-platform-setup.md
+  h_d4a0e6dd5fd9c5 3,236,238
+apps/bcsfuse/docs/deployment/zbcsfuse-sre-tr-load-test.md
+  h_d4a0e6dd5fd9c5 242
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "9644ec4336f88a58377ecb60eba0b35cea0de746",
+  "prompts": {},
+  "humans": {
+    "h_d4a0e6dd5fd9c5": {
+      "author": "墨馠 <mohan.wy@antgroup.com>"
+    }
+  }
+}
