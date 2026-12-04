@@ -31,7 +31,7 @@ const FEATURES: LabFeature[] = [
   },
   {
     id: 'todos',
-    title: '待办',
+    title: '我的代办',
     description: '查看当前空间内由 Bot 执行的待办，跟踪事件、互动、产物并完成验收。',
     href: '/lab/todos',
   },
