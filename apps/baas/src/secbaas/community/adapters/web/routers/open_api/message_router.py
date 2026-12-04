@@ -24,6 +24,8 @@ from secbaas.community.adapters.web.routers.open_api.model import (
     InteractionResolveErrorEnvelope,
     InteractionResolveResponse,
     InteractionResolveSuccessEnvelope,
+    MessageAbortResponse,
+    MessageAbortResponseData,
     MessagePollResponse,
     MessagePollResponseData,
     MessageRequest,
@@ -514,4 +516,103 @@ async def get_message_result(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail={"code": 40401, "message": f"Message not found: {message_id}"},
+        )
+
+
+@router.post(
+    "/messages/{message_id}/abort",
+    response_model=MessageAbortResponse,
+    summary="Abort message delivery",
+    description="Best-effort abort a running message delivery by message_id",
+    responses={
+        200: {"description": "Abort request accepted"},
+        401: {"description": "Authentication failed"},
+        403: {"description": "Forbidden"},
+        404: {"description": "Message not found"},
+        500: {"description": "Internal server error"},
+    },
+)
+@inject
+async def abort_message(
+    message_id: str,
+    api_key_record: APIKeyRecord = Depends(validate_api_key),
+    bot_runner: BotRunner = Depends(Provide[ApplicationContainer.services.bot_runner]),
+) -> MessageAbortResponse:
+    """Abort message delivery endpoint
+
+    Args:
+        message_id: Message ID
+        api_key_record: Record obtained from API Key validation
+        bot_runner: BotRunner instance
+
+    Returns:
+        MessageAbortResponse: Abort response
+    """
+    try:
+        logger.info(
+            f"abort_message: message_id={message_id}, "
+            f"api_key_prefix={api_key_record.api_key_prefix}"
+        )
+
+        if api_key_record.app_type not in ("system", "app"):
+            logger.warning(
+                f"abort_message forbidden: app_type={api_key_record.app_type}"
+            )
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail={
+                    "code": OpenAPICode.FORBIDDEN,
+                    "message": get_code_message(OpenAPICode.FORBIDDEN),
+                },
+            )
+
+        message_info = bot_runner.get_result(message_id)
+
+        validate_policy(api_key_record, message_info.bot_id)
+
+        # Validate message ownership to prevent horizontal privilege escalation
+        if message_info.api_key_prefix != api_key_record.api_key_prefix:
+            logger.warning(
+                f"abort_message api_key mismatch: message_id={message_id}, "
+                f"expected={api_key_record.api_key_prefix}, "
+                f"actual={message_info.api_key_prefix}"
+            )
+            return MessageAbortResponse(
+                code=OpenAPICode.BUSINESS_ERROR,
+                message=f"Message not found: {message_id}",
+                data=None,
+            )
+
+        session_id = extract_response_session_id(
+            message_info.metadata, message_info.result_extra
+        )
+
+        await bot_runner.abort(session_id=session_id, run_id=message_info.run_id)
+
+        logger.info(
+            f"abort_message accepted: message_id={message_id}, session_id={session_id}"
+        )
+
+        return MessageAbortResponse(
+            code=0,
+            message="success",
+            data=MessageAbortResponseData(ok=True),
+        )
+
+    except KeyError:
+        logger.warning(f"abort_message not found: message_id={message_id}")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"code": 40401, "message": f"Message not found: {message_id}"},
+        )
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(
+            f"abort_message unexpected error: message_id={message_id}, error={e}",
+            exc_info=True,
+        )
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail={"code": 50001, "message": f"Internal server error: {str(e)}"},
         )

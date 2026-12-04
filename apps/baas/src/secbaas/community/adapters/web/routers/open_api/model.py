@@ -251,6 +251,23 @@ class MessagePollResponse(ApiResponse[MessagePollResponseData]):
     )
 
 
+class MessageAbortResponseData(BaseModel):
+    """Message abort response data"""
+
+    ok: bool = Field(
+        default=True,
+        description="Whether the abort request was accepted",
+    )
+
+
+class MessageAbortResponse(ApiResponse[MessageAbortResponseData]):
+    """Message abort response"""
+
+    data: MessageAbortResponseData | None = Field(
+        default=None, description="Response data"
+    )
+
+
 class SessionQueryResponseData(BaseModel):
     """Session query response data"""
 
