@@ -4,10 +4,12 @@ apps/frontend-nextgen/test/components/BotWorkshop/BotStatusPublicationMenu.test.
   s_4c0b65d025c790::t_3adb6cb95830c3 356-357
   s_4c0b65d025c790::t_83fd3cbd3575b6 372
   s_4c0b65d025c790::t_b7c7cf383c7ce7 373
+  s_dc10999cfe38e7::t_1f89f6850da8d9 360
 apps/frontend-nextgen/src/hooks/useBotTableColumns.tsx
   s_4c0b65d025c790::t_073708e1d63a38 39
 apps/frontend-nextgen/src/components/BotWorkshop/BotCard/BotStatusPublicationMenu.tsx
   s_4c0b65d025c790::t_6ce281b762776c 54
+  s_dc10999cfe38e7::t_ed11682f4d18b2 53
 ---
 {
   "schema_version": "authorship/3.0.0",
@@ -19,6 +21,14 @@ apps/frontend-nextgen/src/components/BotWorkshop/BotCard/BotStatusPublicationMen
       "agent_id": {
         "tool": "antcc",
         "id": "6698cc99-b725-4724-b0b9-d89b2c545c22",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": "拓界 <wangyuqiao.wyq@digital-engine.com>"
+    },
+    "s_dc10999cfe38e7": {
+      "agent_id": {
+        "tool": "antcc",
+        "id": "cf6f4c01-c265-47fc-8f82-b9772842c8d7",
         "model": "antchat/GLM-5.3"
       },
       "human_author": "拓界 <wangyuqiao.wyq@digital-engine.com>"
