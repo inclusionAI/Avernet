@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from datetime import datetime, timezone
 
 from sqlalchemy import (
     BigInteger,
@@ -32,6 +33,10 @@ from agentclaw.community.core.task.todos.auto_import_models import (
     TodoAutoImportTriggerStatus,
 )
 from agentclaw.community.core.task.todos.models import TodoRecord, TodoStatus
+from agentclaw.community.core.task.todos.completion_models import (
+    TodoStatusHistoryRecord,
+    todo_completion_source,
+)
 from agentclaw.community.core.task.todos.stage_models import (
     TodoPendingActionKind,
     TodoStageRecord,
@@ -56,6 +61,16 @@ from agentclaw.community.utils.avernet_tenant_guard import (
 from agentclaw.community.utils.env_utils import get_current_env
 
 AutoIncrementBigInteger = BigInteger().with_variant(Integer, "sqlite")
+
+
+def _utc(value: datetime | None) -> datetime | None:
+    """Normalize DB wall time to an explicit UTC instant for API consumers."""
+
+    if value is None:
+        return None
+    if value.tzinfo is None:
+        return value.replace(tzinfo=timezone.utc)
+    return value.astimezone(timezone.utc)
 
 
 class TodoModel(Base):
@@ -86,6 +101,10 @@ class TodoModel(Base):
     status = Column(String(32), nullable=False)
     collab_context_id = Column(String(256), nullable=True)
     product_collet_id = Column(AutoIncrementBigInteger, nullable=True)
+    completed_at = Column(DateTime, nullable=True)
+    completion_synced_at = Column(DateTime, nullable=True)
+    completion_source = Column(String(32), nullable=True)
+    completion_event_id = Column(String(256), nullable=True)
     created_by = Column(String(256), nullable=False)
     env = Column(String(20), nullable=False, default=get_current_env)
     avernet_tenant = Column(String(64), nullable=False, server_default="teamclaw")
@@ -162,6 +181,10 @@ class TodoModel(Base):
             updated_at=self.gmt_modified,
             owner_id=owner_id,
             owner_name=owner_name,
+            completed_at=_utc(self.completed_at),
+            completion_synced_at=_utc(self.completion_synced_at),
+            completion_source=todo_completion_source(self.completion_source),
+            completion_event_id=self.completion_event_id,
         )
 
     def _owner_projection(self) -> tuple[str, str]:
@@ -336,6 +359,73 @@ class TodoAcceptanceModel(Base):
             "id",
         ),
     )
+
+
+class TodoStatusHistoryModel(Base):
+    """Append-only history of Todo product-status changes."""
+
+    __tablename__ = "ac_todo_status_history"
+
+    id = Column(
+        AutoIncrementBigInteger,
+        primary_key=True,
+        autoincrement=True,
+        nullable=False,
+    )
+    history_id = Column(String(128), nullable=False)
+    todo_id = Column(String(64), nullable=False)
+    from_status = Column(String(32), nullable=True)
+    to_status = Column(String(32), nullable=False)
+    trigger_source = Column(String(64), nullable=False)
+    occurred_at = Column(DateTime, nullable=True)
+    synced_at = Column(DateTime, nullable=False)
+    completed_at = Column(DateTime, nullable=True)
+    completion_source = Column(String(32), nullable=True)
+    completion_event_id = Column(String(256), nullable=True)
+    reason = Column(Text, nullable=True)
+    actor_id = Column(String(256), nullable=True)
+    env = Column(String(20), nullable=False, default=get_current_env)
+    avernet_tenant = Column(String(64), nullable=False, server_default="teamclaw")
+    gmt_create = Column(DateTime, nullable=False, server_default=func.now())
+    gmt_modified = Column(
+        DateTime,
+        nullable=False,
+        server_default=func.now(),
+        onupdate=func.now(),
+    )
+
+    __table_args__ = (
+        UniqueConstraint(
+            "avernet_tenant",
+            "env",
+            "history_id",
+            name="uk_todo_status_history_id",
+        ),
+        Index(
+            "idx_todo_status_history_list",
+            "avernet_tenant",
+            "env",
+            "todo_id",
+            "id",
+        ),
+    )
+
+    def to_record(self) -> TodoStatusHistoryRecord:
+        return TodoStatusHistoryRecord(
+            history_id=self.history_id,
+            todo_id=self.todo_id,
+            from_status=TodoStatus(self.from_status) if self.from_status else None,
+            to_status=TodoStatus(self.to_status),
+            trigger_source=self.trigger_source,
+            occurred_at=_utc(self.occurred_at),
+            synced_at=_utc(self.synced_at),
+            completed_at=_utc(self.completed_at),
+            completion_source=todo_completion_source(self.completion_source),
+            completion_event_id=self.completion_event_id,
+            reason=self.reason,
+            actor_id=self.actor_id,
+            created_at=_utc(self.gmt_create),
+        )
 
 
 class TodoSourceBindingModel(Base):

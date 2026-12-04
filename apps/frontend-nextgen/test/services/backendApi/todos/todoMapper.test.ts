@@ -5,6 +5,7 @@ import {
   mapTodoProductInteractionDto,
   mapTodoProductInteractionPageDto,
   mapTodoProgressDto,
+  mapTodoStatusHistoryDto,
 } from '@/services/backendApi/todos/todoMapper';
 
 const supportedStatuses: TodoStatus[] = [
@@ -264,4 +265,62 @@ describe('mapTodoProductInteractionDto contract', () => {
     ).toThrow('Todo Product timeline identity fields are missing');
   });
 
+});
+
+describe('Todo completion time contract', () => {
+  it('maps list and detail completion facts without changing their values', () => {
+    const mapped = mapTodoDto({
+      todo_id: 'todo-1',
+      status: 'completed',
+      completed_at: '2026-12-04T09:30:00Z',
+      completion_synced_at: '2026-12-04T09:40:00Z',
+      completion_source: 'product_event',
+      completion_event_id: 'product-runtime:1001:ACCEPTANCE_SUCCEED',
+    });
+
+    expect(mapped.completedAt).toBe('2026-12-04T09:30:00Z');
+    expect(mapped.completionSyncedAt).toBe('2026-12-04T09:40:00Z');
+    expect(mapped.completionSource).toBe('product_event');
+    expect(mapped.completionEventId).toBe('product-runtime:1001:ACCEPTANCE_SUCCEED');
+  });
+
+  it('projects the same completion fact through progress', () => {
+    const progress = mapTodoProgressDto({
+      todo_id: 'todo-1',
+      status: 'completed',
+      runtime_kind: 'legacy_context',
+      runtime_unavailable: false,
+      completed_at: '2026-12-04T09:30:00Z',
+      completion_synced_at: '2026-12-04T09:40:00Z',
+      completion_source: 'product_event',
+      completion_event_id: 'product-runtime:1001:ACCEPTANCE_SUCCEED',
+      stages: [],
+    });
+
+    expect(progress.completedAt).toBe('2026-12-04T09:30:00Z');
+    expect(progress.completionSyncedAt).toBe('2026-12-04T09:40:00Z');
+    expect(progress.completionSource).toBe('product_event');
+  });
+
+  it('maps status history audit columns', () => {
+    const history = mapTodoStatusHistoryDto({
+      history_id: 'history-1',
+      todo_id: 'todo-1',
+      from_status: 'in_progress',
+      to_status: 'completed',
+      trigger_source: 'product_state_sync',
+      occurred_at: '2026-12-04T09:30:00Z',
+      synced_at: '2026-12-04T09:40:00Z',
+      completed_at: '2026-12-04T09:30:00Z',
+      completion_source: 'product_event',
+      completion_event_id: 'product-runtime:1001:ACCEPTANCE_SUCCEED',
+      created_at: '2026-12-04T09:40:00Z',
+    });
+
+    expect(history.fromStatus).toBe('in_progress');
+    expect(history.toStatus).toBe('completed');
+    expect(history.triggerSource).toBe('product_state_sync');
+    expect(history.occurredAt).toBe('2026-12-04T09:30:00Z');
+    expect(history.syncedAt).toBe('2026-12-04T09:40:00Z');
+  });
 });

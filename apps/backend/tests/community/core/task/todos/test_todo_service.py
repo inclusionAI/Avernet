@@ -1297,3 +1297,34 @@ def test_create_todo_with_owner_persists_todo_owner_binding():
             subject_name="Owner One",
         ),
     )
+
+
+def test_list_and_detail_share_the_persisted_completion_fact():
+    completed_at = datetime(2026, 12, 4, 9, 30, tzinfo=timezone.utc)
+    synced_at = datetime(2026, 12, 4, 9, 40, tzinfo=timezone.utc)
+    service, _, _, _, _, _ = _service(
+        todos=(
+            _todo(
+                status=TodoStatus.COMPLETED,
+                completed_at=completed_at,
+                completion_synced_at=synced_at,
+                completion_source="product_event",
+                completion_event_id="product-runtime:1001:ACCEPTANCE_SUCCEED",
+            ),
+        )
+    )
+
+    page = service.list_todos(
+        space_id=7,
+        actor_id="user_1",
+        keyword=None,
+        status=None,
+        page=1,
+        page_size=20,
+    )
+    detail = service.get_todo(todo_id="todo_1", actor_id="user_1")
+
+    assert page.items[0].completed_at == completed_at
+    assert detail.completed_at == completed_at
+    assert page.items[0].completion_source == detail.completion_source
+    assert page.items[0].completion_event_id == detail.completion_event_id

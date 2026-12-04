@@ -6,6 +6,11 @@ from abc import abstractmethod
 from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
 if TYPE_CHECKING:
+    from agentclaw.community.core.task.todos.completion_models import (
+        TodoCompletion,
+        TodoStatusHistoryRecord,
+        TodoStatusTransition,
+    )
     from agentclaw.community.core.task.todos.models import (
         AcceptanceVerdict,
         TodoPage,
@@ -136,8 +141,27 @@ class TodoRepositoryProtocol(Protocol):
         todo_id: str,
         expected_status: TodoStatus,
         new_status: TodoStatus,
+        transition: TodoStatusTransition | None = None,
     ) -> TodoRecord:
         """Compare and set the persisted product state under a row lock."""
+        ...
+
+    @abstractmethod
+    def complete_todo(
+        self,
+        *,
+        todo_id: str,
+        expected_status: TodoStatus,
+        completion: TodoCompletion,
+    ) -> TodoRecord:
+        """Atomically write the completed state, completion facts and history."""
+        ...
+
+    @abstractmethod
+    def list_status_history(
+        self, *, todo_id: str, limit: int = 100
+    ) -> tuple[TodoStatusHistoryRecord, ...]:
+        """Return the append-only status history in insertion order."""
         ...
 
     @abstractmethod

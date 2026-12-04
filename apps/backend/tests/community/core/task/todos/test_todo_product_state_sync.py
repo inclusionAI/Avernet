@@ -124,6 +124,21 @@ class _Repository:
         self.todo = replace(self.todo, status=kwargs["new_status"])
         return self.todo
 
+    def complete_todo(self, **kwargs: Any) -> TodoRecord:
+        self.transitions.append(kwargs)
+        if self.conflict:
+            raise TodoStateConflictError("todo advanced")
+        completion = kwargs["completion"]
+        self.todo = replace(
+            self.todo,
+            status=TodoStatus.COMPLETED,
+            completed_at=completion.completed_at,
+            completion_synced_at=completion.completion_synced_at,
+            completion_source=completion.completion_source,
+            completion_event_id=completion.completion_event_id,
+        )
+        return self.todo
+
     def get_todo(self, *, todo_id: str) -> TodoRecord:
         return self.todo
 
@@ -365,13 +380,21 @@ async def test_state_sync_persists_runtime_fact_and_notifies_owner(
         TodoStatus.PENDING_ACTION,
         TodoStatus.INTERRUPTED,
     )
-    assert repository.transitions == [
-        {
-            "todo_id": "todo_1",
-            "expected_status": TodoStatus.IN_PROGRESS,
-            "new_status": target,
-        }
-    ]
+    if target is TodoStatus.COMPLETED:
+        assert len(repository.transitions) == 1
+        completed = repository.transitions[0]
+        assert completed["todo_id"] == "todo_1"
+        assert completed["expected_status"] is TodoStatus.IN_PROGRESS
+        assert completed["completion"].completion_source == "platform_received"
+        assert completed["completion"].completed_at == NOW
+    else:
+        assert repository.transitions == [
+            {
+                "todo_id": "todo_1",
+                "expected_status": TodoStatus.IN_PROGRESS,
+                "new_status": target,
+            }
+        ]
     event = notifications.events[0]
     assert event.notification_type is notification_type
     assert event.recipient_id == "owner_1"
@@ -379,6 +402,64 @@ async def test_state_sync_persists_runtime_fact_and_notifies_owner(
         "timeout" if status is StatusEnum.RUN_FAILED else f"阶段状态：{status.value}"
     )
     assert products.calls == [{"collet_id": 22, "all_rollout": True}]
+
+
+@pytest.mark.asyncio
+async def test_completion_uses_low_code_event_time_not_sync_time() -> None:
+    repository = _Repository(_todo())
+    event_time = "2026-11-28T23:50:00+00:00"
+    stage = replace(
+        _runtime_stage(StatusEnum.ACCEPTANCE_SUCCEED),
+        completed_at=event_time,
+    )
+    service, _, _ = _service(repository, _rollouts(stage))
+
+    await service.execute_once(now=NOW, batch_size=50)
+
+    completion = repository.transitions[0]["completion"]
+    assert completion.completed_at == datetime(
+        2026, 11, 28, 23, 50, tzinfo=timezone.utc
+    )
+    assert completion.completion_source == "product_event"
+    assert completion.completion_synced_at == NOW
+
+
+@pytest.mark.asyncio
+async def test_completion_without_event_time_uses_platform_receive_time() -> None:
+    repository = _Repository(_todo())
+    stage = _runtime_stage(StatusEnum.ACCEPTANCE_SUCCEED)
+    service, _, _ = _service(repository, _rollouts(stage))
+
+    await service.execute_once(now=NOW, batch_size=50)
+
+    completion = repository.transitions[0]["completion"]
+    assert completion.completed_at == NOW
+    assert completion.completion_source == "platform_received"
+
+
+@pytest.mark.asyncio
+async def test_duplicate_completion_event_does_not_republish_or_rewrite() -> None:
+    repository = _Repository(_todo())
+    stage = replace(
+        _runtime_stage(StatusEnum.ACCEPTANCE_SUCCEED),
+        completed_at="2026-11-28T23:50:00+00:00",
+    )
+    service, _, notifications = _service(repository, _rollouts(stage))
+    await service.execute_once(now=NOW, batch_size=50)
+    assert len(repository.transitions) == 1
+    assert len(notifications.events) == 1
+
+    replay = await service.sync_todo(todo=repository.todo, now=NOW)
+    older = await service.sync_todo(todo=repository.todo, now=NOW)
+
+    assert replay.synced is False
+    assert replay.transitioned is False
+    assert older.synced is False
+    assert len(repository.transitions) == 1
+    assert len(notifications.events) == 1
+    assert repository.todo.completed_at == datetime(
+        2026, 11, 28, 23, 50, tzinfo=timezone.utc
+    )
 
 
 @pytest.mark.asyncio

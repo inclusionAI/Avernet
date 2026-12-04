@@ -23,6 +23,7 @@ import type {
   TodoSourceWorkItem,
   TodoSpace,
   TodoStatus,
+  TodoStatusHistory,
   UpdateTodoAutoImportRuleInput,
 } from '@/domain/todos/models';
 import { BackendRequestError } from '../httpClient';
@@ -41,6 +42,7 @@ import {
   getTodo,
   getBotTeam,
   getTodoProgress,
+  getTodoStatusHistory,
   getTodoSourceDraft,
   listTodoArtifacts,
   listTodoEvents,
@@ -70,6 +72,7 @@ import {
   type TodoSourceWorkItemDto,
   type TodoSpaceDto,
   type TodoSpacePageDto,
+  type TodoStatusHistoryDto,
 } from './todoController';
 import {
   mapBotTeamDetailDto,
@@ -81,6 +84,7 @@ import {
   mapTodoProductInteractionDto,
   mapTodoProductInteractionPageDto,
   mapTodoProgressDto,
+  mapTodoStatusHistoryDto,
 } from './todoMapper';
 
 export interface TodoPage {
@@ -219,6 +223,12 @@ export async function loadTodoProgress(
 ): Promise<TodoProgress> {
   const response = await getTodoProgress(todoId, options);
   return mapTodoProgressDto(unwrap(response, TODO_ENDPOINTS.progress(todoId)));
+}
+
+export async function loadTodoStatusHistory(todoId: string): Promise<TodoStatusHistory[]> {
+  const response = await getTodoStatusHistory(todoId);
+  const data = unwrap<TodoStatusHistoryDto[]>(response, TODO_ENDPOINTS.statusHistory(todoId));
+  return (Array.isArray(data) ? data : []).map(mapTodoStatusHistoryDto);
 }
 
 export async function addTodo(input: CreateTodoInput): Promise<TodoRecord> {

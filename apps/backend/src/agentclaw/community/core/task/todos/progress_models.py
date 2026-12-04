@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime
 from enum import StrEnum
 
 from agentclaw.community.core.task.todos.models import TodoStatus
@@ -97,3 +98,7 @@ class TodoProgress:
     current_stage_code: str | None = None
     rollout_revision: int | None = None
     stopped: bool | None = None
+    completed_at: datetime | None = None
+    completion_synced_at: datetime | None = None
+    completion_source: str | None = None
+    completion_event_id: str | None = None

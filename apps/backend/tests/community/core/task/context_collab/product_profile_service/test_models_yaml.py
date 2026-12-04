@@ -74,10 +74,13 @@ from agentclaw.community.core.task.context_collab.l6_products.product_profile_se
         (ArtifactContentLink, "link desc"),
         (ArtifactContentText, "text"),
         (AcceptanceResult, "condition passed reason"),
-        (ProgressEvent, "type stage_rollout_id artifacts acceptances error_msg"),
+        (
+            ProgressEvent,
+            "type stage_rollout_id artifacts acceptances error_msg occurred_at",
+        ),
         (
             StageRollout,
-            "name stage_rollout_id status assignee_type assignee_uuid input session_id artifacts acceptances error_msg",
+            "name stage_rollout_id status assignee_type assignee_uuid input session_id artifacts acceptances error_msg completed_at",
         ),
         (ColletRollout, "collet_id rollout_id stages content status"),
         (InteractiveResult, "type message"),

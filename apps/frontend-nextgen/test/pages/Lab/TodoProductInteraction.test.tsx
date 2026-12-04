@@ -45,6 +45,7 @@ jest.mock('@/services/todos/todoService', () => ({
   loadTodoBots: jest.fn(),
   acceptTodo: jest.fn(),
   loadTodoInteractions: jest.fn(),
+  loadTodoStatusHistory: jest.fn(),
   addTodoInteraction: jest.fn(),
   addTodoProductInteraction: jest.fn(),
   loadTodoProductInteractionPage: jest.fn(),
@@ -274,6 +275,7 @@ beforeEach(() => {
     { id: 'bot-1', ownerId: 'actual-owner-id' } as unknown as BotDomain,
   ]);
   mockedService.loadTodoInteractions.mockResolvedValue([]);
+  mockedService.loadTodoStatusHistory.mockResolvedValue([]);
   mockedService.loadTodoEvents.mockResolvedValue([]);
   mockedService.loadTodoArtifacts.mockResolvedValue([]);
   mockedService.loadTodoMentionBots.mockResolvedValue([]);

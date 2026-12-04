@@ -351,3 +351,27 @@ async def test_unknown_dispatch_reuses_legacy_frozen_json_input(created):
     assert (
         h.repository.get_collet(h.collet.id).current().stages[0].input == legacy_input
     )
+
+
+@pytest.mark.asyncio
+async def test_acceptance_event_time_is_persisted_on_the_stage(created):
+    h = created
+    await h.engine.advance(h.collet.id, h.owner)
+    saved = h.repository.get_collet(h.collet.id)
+    first = saved.current().stages[0]
+
+    apply_progress(
+        saved,
+        ProgressEvent(
+            E.ACCEPTANCE_SUCCEED,
+            first.stage_rollout_id,
+            [],
+            [],
+            "",
+            occurred_at="2026-12-04T09:30:00+00:00",
+        ),
+    )
+    h.repository.save(saved, saved.revision)
+
+    reloaded = h.repository.get_collet(h.collet.id)
+    assert reloaded.current().stages[0].completed_at == "2026-12-04T09:30:00+00:00"

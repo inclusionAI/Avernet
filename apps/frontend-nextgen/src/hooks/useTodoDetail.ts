@@ -1,5 +1,12 @@
-import type { TodoProductInteractionResponseType } from '@/domain/todos/models';
-import { loadTodo, loadTodoInteractions } from '@/services/todos/todoService';
+import type {
+  TodoProductInteractionResponseType,
+  TodoStatusHistory,
+} from '@/domain/todos/models';
+import {
+  loadTodo,
+  loadTodoInteractions,
+  loadTodoStatusHistory,
+} from '@/services/todos/todoService';
 import { useTodoStore } from '@/stores/todoStore';
 import { safeReportError } from '@/utils/errorToast';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -36,6 +43,7 @@ export function useTodoDetail(todoId: string | null, onListRefresh?: () => Promi
   const transitionSequenceRef = useRef(0);
   const settlingTransitionRef = useRef<number | null>(null);
   const [rolloutTransition, setRolloutTransition] = useState<RolloutTransition | null>(null);
+  const [statusHistory, setStatusHistory] = useState<TodoStatusHistory[]>([]);
 
   // Store 是全局详情缓存；换 ID 时先按当前 ID 派生空数据，避免路由先渲染上一个 Todo。
   const selectedTodo = storedSelectedTodo?.todoId === todoId ? storedSelectedTodo : null;
@@ -57,13 +65,15 @@ export function useTodoDetail(todoId: string | null, onListRefresh?: () => Promi
     setLoading(true);
     setError(null);
     try {
-      const [todo, todoInteractions] = await Promise.all([
+      const [todo, todoInteractions, statusHistoryRows] = await Promise.all([
         loadTodo(todoId),
         loadTodoInteractions(todoId),
+        loadTodoStatusHistory(todoId),
       ]);
       if (requestId !== requestRef.current) return;
       setSelectedTodo(todo);
       setInteractions(sortEvents(todoInteractions));
+      setStatusHistory(statusHistoryRows);
     } catch (cause) {
       if (requestId !== requestRef.current) return;
       setError(cause instanceof Error ? cause.message : '待办详情加载失败');
@@ -142,6 +152,7 @@ export function useTodoDetail(todoId: string | null, onListRefresh?: () => Promi
       settlingTransitionRef.current = null;
       setRolloutTransition(null);
       resetDetail();
+      setStatusHistory([]);
     }
     void refresh();
     return () => {
@@ -203,6 +214,7 @@ export function useTodoDetail(todoId: string | null, onListRefresh?: () => Promi
   return {
     selectedTodo,
     interactions,
+    statusHistory,
     events: resources.events,
     artifacts: rolloutTransitionPending ? [] : resources.artifacts,
     loading,
