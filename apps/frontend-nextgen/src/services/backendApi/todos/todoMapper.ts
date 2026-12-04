@@ -19,6 +19,7 @@ import type {
   TodoProgress,
   TodoProgressStageStatus,
   TodoRecord,
+  TodoRolloutSummary,
   TodoStageProgress,
   TodoStatus,
 } from '@/domain/todos/models';
@@ -424,6 +425,27 @@ function mapTodoProgressStageDto(dto: Record<string, unknown>): TodoStageProgres
   };
 }
 
+function mapTodoRolloutDto(dto: Record<string, unknown>): TodoRolloutSummary {
+  const rolloutId = numberValue(dto.rollout_id);
+  if (!rolloutId) throw new Error('Todo rollout identity is missing');
+  return {
+    rolloutId,
+    ordinal: numberValue(dto.ordinal),
+    title: stringValue(dto.title, '未命名方案'),
+    status: progressStatus(dto.status),
+    isFocus: Boolean(dto.is_focus),
+    isWinner: Boolean(dto.is_winner),
+    selected: Boolean(dto.selected),
+    planDigest: optionalString(dto.plan_digest),
+    outputs: (Array.isArray(dto.outputs) ? dto.outputs : []).map(recordValue).map((output) => ({
+      artifactId: optionalString(output.artifact_id),
+      kind: stringValue(output.kind, 'artifact'),
+      name: stringValue(output.name),
+      summary: stringValue(output.summary),
+    })),
+  };
+}
+
 export function mapTodoProgressDto(dto: TodoProgressDto): TodoProgress {
   const runtimeKind = stringValue(dto.runtime_kind);
   if (!TODO_PROGRESS_RUNTIME_KINDS.has(runtimeKind as TodoProgress['runtimeKind'])) {
@@ -440,6 +462,9 @@ export function mapTodoProgressDto(dto: TodoProgressDto): TodoProgress {
     currentStageCode: optionalString(dto.current_stage_code),
     rolloutRevision: dto.rollout_revision === null || dto.rollout_revision === undefined ? undefined : numberValue(dto.rollout_revision),
     stopped: optionalBoolean(dto.stopped),
+    rollouts: (Array.isArray(dto.rollouts) ? dto.rollouts : []).map(recordValue).map(mapTodoRolloutDto),
+    focusRolloutId: optionalNumber(dto.focus_rollout_id),
+    selectedRolloutId: optionalNumber(dto.selected_rollout_id),
     stages: (Array.isArray(dto.stages) ? dto.stages : []).map(recordValue).map(mapTodoProgressStageDto),
   };
 }

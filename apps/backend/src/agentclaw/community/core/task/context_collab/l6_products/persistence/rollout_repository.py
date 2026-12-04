@@ -80,6 +80,8 @@ from time import time
 
 
 class SqlProductRuntimeRepository(RuntimeOutbox):
+    supports_multi_rollout = True
+
     @inject
     def __init__(self, db: DatabasePlugin) -> None:
         self.db = db
@@ -204,8 +206,30 @@ class SqlProductRuntimeRepository(RuntimeOutbox):
             row.collet_id = row.id
         return row.id
 
-    def create_collet(self, profile, content, context, request_id, *, multi_setup=None):
-        payload = {"profile_id": profile.id, "content": content}
+    def create_collet(
+        self,
+        profile,
+        content,
+        context,
+        request_id,
+        *,
+        multi_setup=None,
+        plan_contents=None,
+    ):
+        if plan_contents is not None:
+            if (
+                type(plan_contents) is not tuple
+                or not plan_contents
+                or any(type(value) is not str for value in plan_contents)
+            ):
+                raise Invalid("plan contents must be a non-empty immutable text tuple")
+            for value in plan_contents:
+                text(value)
+        payload = {
+            "profile_id": profile.id,
+            "content": content,
+            "plan_contents": list(plan_contents) if plan_contents else None,
+        }
         try:
             with self.db.transactional_orm_session() as session:
                 replay = self._replay(
@@ -291,13 +315,24 @@ class SqlProductRuntimeRepository(RuntimeOutbox):
                         if isinstance(selected_multi.strategy, ParallelBestOf)
                         else 1
                     )
-                    for _ in range(count):
+                    if plan_contents is not None and len(plan_contents) != count:
+                        raise Invalid(
+                            "plan contents must match the configured rollout count"
+                        )
+                    candidates = (
+                        plan_contents
+                        if plan_contents is not None
+                        else (content,) * count
+                    )
+                    for candidate_content in candidates:
                         append_candidate(
                             snapshot,
                             lambda kind: self._identity(session, kind, cid),
-                            content,
+                            candidate_content,
                         )
                 else:
+                    if plan_contents is not None:
+                        raise Invalid("plan contents require a MultiRollout profile")
                     append_rollout(
                         snapshot,
                         lambda kind: self._identity(session, kind, cid),

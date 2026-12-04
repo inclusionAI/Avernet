@@ -19,5 +19,6 @@ class TodoProductProgressServiceProtocol(Protocol):
         todo_id: str,
         actor_id: str,
         expanded_stage_code: str | None = None,
+        rollout_id: int | None = None,
         limit: int = 50,
     ) -> TodoProgress: ...

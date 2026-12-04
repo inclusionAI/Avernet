@@ -53,6 +53,7 @@ from agentclaw.community.core.task.todos.progress_models import (
     TodoProgressOutput,
     TodoProgressStageStatus,
     TodoProgressStep,
+    TodoRolloutSummary,
     TodoStageProgress,
 )
 from agentclaw.community.core.task.todos.progress_projection_models import (
@@ -83,6 +84,7 @@ class ProductRolloutSnapshot:
     stopped: bool
     rollouts: tuple[ColletRollout, ...]
     current: ColletRollout
+    control: dict[str, Any] | None = None
 
 
 def parse_product_rollouts(value: Any) -> ProductRolloutSnapshot:
@@ -94,6 +96,9 @@ def parse_product_rollouts(value: Any) -> ProductRolloutSnapshot:
         raise ValueError("Product rollout metadata is unavailable")
     if type(stopped) is not bool or not isinstance(value, list):
         raise ValueError("Product rollout metadata is unavailable")
+    control = getattr(value, "multi_rollout_control", None)
+    if control is not None and type(control) is not dict:
+        raise ValueError("Product MultiRollout control metadata is invalid")
     rollouts = tuple(value)
     current = next(
         (rollout for rollout in rollouts if rollout.rollout_id == current_rollout_id),
@@ -107,6 +112,7 @@ def parse_product_rollouts(value: Any) -> ProductRolloutSnapshot:
         stopped=stopped,
         rollouts=rollouts,
         current=current,
+        control=control,
     )
 
 
@@ -194,6 +200,71 @@ def _stage_outputs(stage: StageRollout) -> tuple[TodoProgressOutput, ...]:
     return tuple(outputs)
 
 
+def _plan_title(content: str) -> str:
+    lines = (content or "").splitlines()
+    first = lines[0] if lines else ""
+    prefix = "方案标题："
+    title = first[len(prefix) :] if first.startswith(prefix) else first
+    return title.strip()[:200] or "未命名方案"
+
+
+def _rollout_summaries(
+    runtime: ProductRolloutSnapshot, selected_rollout_id: int
+) -> tuple[TodoRolloutSummary, ...]:
+    control = runtime.control or {}
+    if control.get("strategy") != "parallel_best_of":
+        # Serial adaptive iteration is one interactive execution, not a plan
+        # batch; never expose its internal replanning JSON as product plans.
+        return ()
+    candidates = control.get("candidates")
+    candidates = candidates if isinstance(candidates, list) else []
+    ordinal = {
+        item.get("rollout_id"): item.get("ordinal")
+        for item in candidates
+        if isinstance(item, dict) and type(item.get("rollout_id")) is int
+    }
+    digest = {
+        item.get("rollout_id"): item.get("plan_digest")
+        for item in candidates
+        if isinstance(item, dict) and type(item.get("rollout_id")) is int
+    }
+    winner = control.get("winner")
+    focus = control.get("focus")
+    focus = focus if type(focus) is int else runtime.current_rollout_id
+    summaries: list[TodoRolloutSummary] = []
+    for index, rollout in enumerate(
+        sorted(
+            runtime.rollouts,
+            key=lambda item: (ordinal.get(item.rollout_id, 10**9), item.rollout_id),
+        )
+    ):
+        outputs: list[TodoProgressOutput] = []
+        for stage in rollout.stages:
+            outputs.extend(_stage_outputs(stage))
+        try:
+            status = map_product_stage_status(rollout.status)
+        except ValueError:
+            status = TodoProgressStageStatus.UNKNOWN
+        summaries.append(
+            TodoRolloutSummary(
+                rollout_id=rollout.rollout_id,
+                ordinal=ordinal.get(rollout.rollout_id, index + 1),
+                title=_plan_title(rollout.content),
+                status=status,
+                is_focus=rollout.rollout_id == focus,
+                is_winner=rollout.rollout_id == winner,
+                selected=rollout.rollout_id == selected_rollout_id,
+                plan_digest=(
+                    digest.get(rollout.rollout_id)
+                    if isinstance(digest.get(rollout.rollout_id), str)
+                    else None
+                ),
+                outputs=tuple(outputs[:8]),
+            )
+        )
+    return tuple(summaries)
+
+
 class TodoProductProgressService(TodoProductProgressServiceProtocol):
     """Build the stage-first progress view while protecting the Product boundary."""
 
@@ -216,6 +287,7 @@ class TodoProductProgressService(TodoProductProgressServiceProtocol):
         todo_id: str,
         actor_id: str,
         expanded_stage_code: str | None = None,
+        rollout_id: int | None = None,
         limit: int = _DEFAULT_MESSAGE_LIMIT,
     ) -> TodoProgress:
         normalized_todo_id = self._required_text(todo_id, "todo_id", MAX_TODO_ID_LENGTH)
@@ -227,6 +299,8 @@ class TodoProductProgressService(TodoProductProgressServiceProtocol):
         )
         if type(limit) is not int or not 1 <= limit <= _MAX_MESSAGE_LIMIT:
             raise ValidationError("message limit must be an integer in 1..200")
+        if rollout_id is not None and (type(rollout_id) is not int or rollout_id <= 0):
+            raise ValidationError("rollout_id must be a positive integer")
 
         todo = await asyncio.to_thread(
             self._todos.get_todo,
@@ -292,7 +366,31 @@ class TodoProductProgressService(TodoProductProgressServiceProtocol):
                     True,
                 )
             runtime = parse_product_rollouts(raw_rollouts)
-            projected = self._project_stages(stages, runtime, review_stages)
+            selected_rollout = (
+                next(
+                    (
+                        rollout
+                        for rollout in runtime.rollouts
+                        if rollout.rollout_id == rollout_id
+                    ),
+                    None,
+                )
+                if rollout_id is not None
+                else runtime.current
+            )
+            if selected_rollout is None:
+                raise TodoNotFoundError(f"Todo rollout not found: {rollout_id}")
+            parallel = (runtime.control or {}).get("strategy") == "parallel_best_of"
+            projected = self._project_stages(
+                stages,
+                selected_rollout,
+                review_stages,
+                attempt_rollouts=(
+                    (selected_rollout,) if parallel else runtime.rollouts
+                ),
+            )
+        except TodoNotFoundError:
+            raise
         except Exception:
             return self._skeleton(
                 todo,
@@ -314,7 +412,7 @@ class TodoProductProgressService(TodoProductProgressServiceProtocol):
             selected = next(
                 (
                     stage
-                    for stage in runtime.current.stages
+                    for stage in selected_rollout.stages
                     if stage.name == selected_stage_code
                 ),
                 None,
@@ -360,6 +458,9 @@ class TodoProductProgressService(TodoProductProgressServiceProtocol):
             current_stage_code=actual_current_stage_code,
             rollout_revision=runtime.revision,
             stopped=runtime.stopped,
+            rollouts=_rollout_summaries(runtime, selected_rollout.rollout_id),
+            focus_rollout_id=runtime.current_rollout_id,
+            selected_rollout_id=selected_rollout.rollout_id,
             stages=projected,
         )
 
@@ -470,15 +571,17 @@ class TodoProductProgressService(TodoProductProgressServiceProtocol):
     @staticmethod
     def _project_stages(
         stages: tuple[TodoStageRecord, ...],
-        runtime: ProductRolloutSnapshot,
+        rollout: ColletRollout,
         review_stages: tuple[TodoStageRecord, ...] = (),
+        *,
+        attempt_rollouts: tuple[ColletRollout, ...] = (),
     ) -> tuple[TodoStageProgress, ...]:
         current_by_code: dict[str, StageRollout] = {
-            stage.name: stage for stage in runtime.current.stages
+            stage.name: stage for stage in rollout.stages
         }
         attempt_counts: dict[str, int] = {}
-        for rollout in runtime.rollouts:
-            for stage in rollout.stages:
+        for attempt_rollout in attempt_rollouts or (rollout,):
+            for stage in attempt_rollout.stages:
                 attempt_counts[stage.name] = attempt_counts.get(stage.name, 0) + 1
 
         review_stage_instances = {

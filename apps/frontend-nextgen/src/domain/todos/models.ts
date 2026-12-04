@@ -396,6 +396,18 @@ export interface TodoStageProgress {
   reviewStageInstanceId?: string;
 }
 
+export interface TodoRolloutSummary {
+  rolloutId: number;
+  ordinal: number;
+  title: string;
+  status: TodoProgressStageStatus;
+  isFocus: boolean;
+  isWinner: boolean;
+  selected: boolean;
+  planDigest?: string;
+  outputs: TodoProgressOutput[];
+}
+
 export interface TodoProgress {
   todoId: string;
   status: TodoStatus;
@@ -405,6 +417,9 @@ export interface TodoProgress {
   currentStageCode?: string;
   rolloutRevision?: number;
   stopped?: boolean;
+  rollouts?: TodoRolloutSummary[];
+  focusRolloutId?: number;
+  selectedRolloutId?: number;
   stages: TodoStageProgress[];
 }
 

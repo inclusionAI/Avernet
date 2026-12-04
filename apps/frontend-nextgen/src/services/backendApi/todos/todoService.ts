@@ -215,7 +215,7 @@ export async function importTodoDimaItems(input: ImportDimaTodosInput): Promise<
 
 export async function loadTodoProgress(
   todoId: string,
-  options?: { expandedStageCode?: string; messageLimit?: number }
+  options?: { expandedStageCode?: string; messageLimit?: number; rolloutId?: number }
 ): Promise<TodoProgress> {
   const response = await getTodoProgress(todoId, options);
   return mapTodoProgressDto(unwrap(response, TODO_ENDPOINTS.progress(todoId)));
