@@ -142,7 +142,7 @@ export function PublishProgressSection({
   const instanceLabel = (device: { device_uuid?: string; device_id?: string | number }): string => {
     const key = device.device_uuid ?? String(device.device_id ?? '');
     const instance = key ? instanceByName[key] : undefined;
-    return instance?.providerInstanceId || instance?.id || device.device_uuid || (device.device_id != null ? String(device.device_id) : '—');
+    return instance?.providerInstanceId || instance?.id || device.device_uuid || (device.device_id !== null && device.device_id !== undefined ? String(device.device_id) : '—');
   };
   if (loading && !progress) {
     return <p className="m-0 text-xs text-[var(--color-muted)]">加载分批进度…</p>;
