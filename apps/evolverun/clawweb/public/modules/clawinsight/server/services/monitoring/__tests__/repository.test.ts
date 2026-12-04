@@ -66,6 +66,18 @@ describe("monitoring real SQL persistence (no HTTP listener)", () => {
     const tables = await db.query<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name");
     expect(tables.map(row => row.name)).toEqual(["insight_monitoring_bot_check", "insight_monitoring_diagnose"]);
   });
+  it("adds the latest-effect column to existing local tables without inventing historical effects", async () => {
+    await insert();
+    await db.exec("ALTER TABLE insight_monitoring_diagnose DROP COLUMN latest_recovery_effect");
+    await initializeMonitoringSqlite(db);
+    await initializeMonitoringSqlite(db);
+    expect((await db.query("SELECT latest_recovery_effect FROM insight_monitoring_diagnose"))[0].latest_recovery_effect).toBeNull();
+    expect((await list()).total).toBe(1);
+  });
+  it("requires the latest-effect column before accepting results", async () => {
+    await db.exec("ALTER TABLE insight_monitoring_diagnose DROP COLUMN latest_recovery_effect");
+    await expect(insert()).rejects.toMatchObject({ code: "NOT_READY" });
+  });
   it("refuses local initialization on a managed database without executing DDL", async () => {
     const exec = vi.fn();
     await expect(initializeMonitoringSqlite({ dbType: "zdas", exec } as unknown as IDatabase)).rejects.toThrow("requires SQLite");
