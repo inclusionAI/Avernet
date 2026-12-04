@@ -1,0 +1,23 @@
+apps/backend/tests/corp/plugins/prod/test_mcp_server_permission.py
+  s_0629f465324d43::t_3d28379d3c179a 7,14
+apps/backend/src/agentclaw/corp/plugins/prod/bounded_mcp_transport.py
+  s_0629f465324d43::t_3d28379d3c179a 102-109
+submodules/avernet
+  s_0629f465324d43::t_dd151241338917 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "5df9e9141afcc952a4be769e719c2f9d245cbfd0",
+  "prompts": {},
+  "sessions": {
+    "s_0629f465324d43": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a20b92-28db-7ad1-ac92-b1d8c48c5ad9",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    }
+  }
+}

@@ -1,0 +1,36 @@
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/index.ts
+  h_7a798d84ef6599 1,627-628,633
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/simulator-oss.ts
+  h_7a798d84ef6599 1-21
+simulator/docs/rsi-clawevolve-v3/README.md
+  h_7a798d84ef6599 1-125
+simulator/docs/rsi-clawevolve-v3/SOUL.diff
+  h_7a798d84ef6599 1-12
+simulator/docs/rsi-clawevolve-v3/checklist.md
+  h_7a798d84ef6599 1-95
+simulator/docs/rsi-clawevolve-v3/plan.md
+  h_7a798d84ef6599 1-45
+simulator/modules/clawweb/config/application-dev.yaml
+  h_7a798d84ef6599 76
+simulator/modules/clawweb/config/rsi-oss.env.example
+  h_7a798d84ef6599 1-10
+simulator/modules/evolution/clawweb_tasks.py
+  h_7a798d84ef6599 121-136
+simulator/scripts/prepare-rsi-bot-skills.py
+  h_7a798d84ef6599 6,8-9,36,46,57-62
+simulator/scripts/rsi-runner-entry.sh
+  h_7a798d84ef6599 1-12
+simulator/tests/test_simulator_platform.py
+  h_7a798d84ef6599 305-336
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "7897b881c446759ffb4d9b22b18fa9395598f71f",
+  "prompts": {},
+  "humans": {
+    "h_7a798d84ef6599": {
+      "author": "chongwen.zcw <chongwen.zcw@antfin.com>"
+    }
+  }
+}

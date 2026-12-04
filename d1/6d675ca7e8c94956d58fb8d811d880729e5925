@@ -1,0 +1,16 @@
+simulator/docs/rsi-clawevolve-v3/README.md
+  h_7a798d84ef6599 126-127
+simulator/docs/rsi-clawevolve-v3/plan.md
+  h_7a798d84ef6599 9,15,36,43
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d16d675ca7e8c94956d58fb8d811d880729e5925",
+  "prompts": {},
+  "humans": {
+    "h_7a798d84ef6599": {
+      "author": "chongwen.zcw <chongwen.zcw@antfin.com>"
+    }
+  }
+}

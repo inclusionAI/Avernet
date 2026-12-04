@@ -1,0 +1,24 @@
+apps/evolverun/clawweb/docs/diagnostics/request-logging-and-health.md
+  h_5f06d4d8b4bdd5 76-100,114-117,140-146
+apps/evolverun/clawweb/scripts/ci/README.md
+  h_5f06d4d8b4bdd5 157-185,188,192-198
+apps/evolverun/clawweb/scripts/ci/fixtures/closeout-admission-template.mjs
+  h_5f06d4d8b4bdd5 1-26
+apps/evolverun/clawweb/scripts/ci/test_rollout_nginx.mjs
+  h_5f06d4d8b4bdd5 10,26,61,141-145,175-176,209,211-214,292,332,349,351-352
+apps/evolverun/clawweb/scripts/ci/tests/nginx-image-tempdir.test.mjs
+  h_5f06d4d8b4bdd5 5-28
+apps/evolverun/clawweb/scripts/ci/tests/prepare-static-assets.test.mjs
+  h_5f06d4d8b4bdd5 7,104-136,138-141,146-148,151-152,159-164,166-174,178-180,191-281
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "560f19e626a6495b7f56df3dea696fd02570cf41",
+  "prompts": {},
+  "humans": {
+    "h_5f06d4d8b4bdd5": {
+      "author": "fudp <dapeng.fdp@antgroup.com>"
+    }
+  }
+}

@@ -1,0 +1,26 @@
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/index.ts
+  h_7a798d84ef6599 745-746
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/simulator-rsi-auth.ts
+  h_7a798d84ef6599 28-31,33,37-41
+simulator/modules/clawweb/docs/plan.md
+  h_7a798d84ef6599 1,9,26-29,33,35
+simulator/modules/clawweb/docs/startup.md
+  h_7a798d84ef6599 7,10,12-13,18-19,41,51-52,55,58-59,131,146-147,149,155,157,159-160,164,168,174,199
+simulator/modules/evolution/clawweb_tasks.py
+  h_7a798d84ef6599 3-4,10-13,33-36,38-41,51,71-83,91-93,105-106,108,111-194,220-225
+simulator/modules/evolution/simulator_platform.py
+  h_7a798d84ef6599 406-408,413-414,553-554,642
+simulator/tests/test_simulator_platform.py
+  h_7a798d84ef6599 336-377,384,387,430,436-438,538-579
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b8ead226f3a6b6bff5353181231efc2e34be3f7e",
+  "prompts": {},
+  "humans": {
+    "h_7a798d84ef6599": {
+      "author": "chongwen.zcw <chongwen.zcw@antfin.com>"
+    }
+  }
+}

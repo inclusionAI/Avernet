@@ -1,0 +1,19 @@
+submodules/avernet
+  s_56d5a0353441e7::t_290aca10dfebb1 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "13684cbf2fb63bbdd7ab78990b2893a7b88b81db",
+  "prompts": {},
+  "sessions": {
+    "s_56d5a0353441e7": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22139-a717-7190-9f7b-b512bd9823f0",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "元歌 <yuange.zjy@antgroup.com>"
+    }
+  }
+}

@@ -1,0 +1,44 @@
+apps/evolverun/clawweb/README.md
+  h_5f06d4d8b4bdd5 1-18
+apps/evolverun/clawweb/docs/diagnostics/README.md
+  h_5f06d4d8b4bdd5 1-9
+apps/evolverun/clawweb/docs/diagnostics/request-logging-and-health.md
+  h_5f06d4d8b4bdd5 1-74
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/health.test.ts
+  h_5f06d4d8b4bdd5 1-197
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/pack-version-logging.test.ts
+  h_5f06d4d8b4bdd5 11-17,21,42,54,59,65,71,91,96,103,110,116,126,135
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/shutdown.test.ts
+  h_5f06d4d8b4bdd5 1,4,116-121,128-222
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/health.ts
+  h_5f06d4d8b4bdd5 1-46
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/index.ts
+  h_5f06d4d8b4bdd5 1-2,120-121,475,996-998
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/shutdown.ts
+  h_5f06d4d8b4bdd5 7-21
+apps/evolverun/clawweb/internal/docker/nginx.conf
+  h_5f06d4d8b4bdd5 195-203
+apps/evolverun/clawweb/internal/docker/scripts/admin/bin/health.sh
+  h_5f06d4d8b4bdd5 2,36-42,81
+apps/evolverun/clawweb/internal/modules/archive/server/middleware/__tests__/file-logging.test.ts
+  h_5f06d4d8b4bdd5 3,5-30,38-46,49,53-64,70-77,79,83,86,88-96,98-103,105,107-109,111,113-119
+apps/evolverun/clawweb/internal/modules/archive/server/middleware/__tests__/pack-scripts-logging.test.ts
+  h_5f06d4d8b4bdd5 10-16,87-88,99,107,109,115
+apps/evolverun/clawweb/internal/modules/archive/server/middleware/__tests__/request-logger.test.ts
+  h_5f06d4d8b4bdd5 1-248,251,253,257-258,262-330
+apps/evolverun/clawweb/internal/modules/archive/server/middleware/request-logger.ts
+  h_5f06d4d8b4bdd5 2-3,9-21,23,31-55,57-59,62-71,73,75,78-120,124,126-131,136-140,143,147,150-162,165-166,171-183,193,195-197,199-200,203-206,216,218-219,224,226,229,231,233
+apps/evolverun/clawweb/scripts/ci/tests/health.test.mjs
+  h_5f06d4d8b4bdd5 3,8,28-37,81,88,92,94,103-104,113-118,121-144
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "6b1d3d538b6153515972662c41b08f221abb9d37",
+  "prompts": {},
+  "humans": {
+    "h_5f06d4d8b4bdd5": {
+      "author": "fudp <dapeng.fdp@antgroup.com>"
+    }
+  }
+}
