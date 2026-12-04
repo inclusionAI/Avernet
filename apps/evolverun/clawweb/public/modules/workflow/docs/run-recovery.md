@@ -67,6 +67,8 @@ single and batch actions then use the same command and sender:
 
 - Rerun sends the validated launch (typically `/workflow run …`) without a
   session ID so the transport starts a fresh conversation on the original Bot.
+  A validated facade invocation is addressed by the exact workflow ID, not an
+  alias that could resolve to another workflow by delivery time.
 - Retry sends `/workflow retry --flowId <originalFlowId> --node <nodeId>`.
   The host must check the recorded original conversation through a read-only
   lookup and must not substitute another key or omit the session ID. If it
@@ -79,20 +81,41 @@ single and batch actions then use the same command and sender:
 
 A matched receipt gives single actions `outcome: "sent"` and batch items a
 terminal `sent` status (**已发送**). It means the transport accepted the command
-for delivery, not that the Bot has handled it or that a run succeeded. The new
-batch mode is one round; it does not poll for executions, schedule follow-up
-attempts, or turn older `succeeded` items into `sent`. Range progress reports
-previous-page sends separately as `range.previous.sent` when present. Rejected
+for delivery, not that the Bot has handled it or that a run succeeded. Rejected
 and uncertain delivery remain distinct, and neither is automatically resent.
 
-These hosts advertise `deliveryMode: "openclaw-message"` on executable batch
-capabilities. Give their workers a separate, non-overlapping environment
-prefix: previously confirmed execution-observing batches must not switch to
-the new protocol mid-flight. Drain or stop old batches before switching. Hosts
-that have not opted in keep the fenced retry contract below.
+#### Direct batches without storage
 
-Batch routes are under `/api/workflows/:workflowId/run-recoveries` and require a
-verified administrator. The API returns a machine-readable error `code` and a
+OpenClaw hosts can mount `createDirectRunRecoveryRouter` instead of the durable
+batch router. It advertises `directSend: true` together with `singleRoundOnly`
+and `deliveryMode`. A verified administrator previews the failed runs, checks
+the exact list, then explicitly confirms one round. The browser sends one POST
+per eligible run, sequentially. No batch table, migration, queue, worker, or
+stored receipt is used. The server reads the existing workflow records and
+revalidates the source, failed generation and, for retry, the failed node and
+original OpenClaw session immediately before sending through the existing adapter.
+
+- `POST /preview` takes the same scope body below with `maxRounds: 1` and no
+  `executionScope`. It returns `{items, snapshot, hasMore, expiresAt}`. `snapshot`
+  maps eligible run IDs to individually signed, ten-minute confirmation tickets
+  scoped to the verified administrator, workflow, action and source fingerprint.
+  More than 200 matches require narrowing the range; the response contains a
+  sample but no tickets. Nothing is sent by previewing.
+- `POST /send` takes `{flowId, snapshot}` where `snapshot` is that run's ticket.
+  The only successful delivery status is `sent`. This endpoint does not accept
+  a browser-supplied command, Bot or session.
+- Progress exists only on the current page. Stop, close or navigation prevents
+  scheduling more requests; a request already in flight can finish. The UI
+  does not automatically retry unconfirmed sends. This mode does not guarantee
+  cross-tab, cross-request or post-reload deduplication; verify uncertain sends
+  before confirming another preview.
+- The direct router does not mount persisted batch history, stop or activation
+  routes. Stop old workers before switching a host to direct delivery; old
+  persisted entries are left untouched. Other hosts may keep durable batches.
+
+Both modes use `/api/workflows/:workflowId/run-recoveries` and require a verified
+administrator. The table below describes the persisted mode (plus shared
+capabilities and read-only preview). The API returns a machine-readable error `code` and a
 safe display `message` for rejected requests.
 
 | Route | Meaning |
@@ -258,7 +281,16 @@ OpenClaw launches, uses the existing reserved event namespace, and does not
 change the engine request or response. Use a separate batch scope when adopting
 this policy; a host key change makes previous evidence unverifiable.
 
-Pass both v165 bindings to `RunRecoveryBatchService`. Use a distinct host-owned
+For a direct OpenClaw host, use `RunRecoveryBatchSource` with `exactIds: true`,
+`launchOrigin: 'legacy-no-column'` and the same `launchEvidenceKey` if using the
+existing journal. Pass the source and single-run actions to
+`createDirectRunRecoveryService`. In this assembly, initialize the managed
+schema with `runRecoveryBatchStorage: 'omit'` (and `runRecoveryLaunchOrigin:
+'omit'` for the journal-based host). Omitting these migrations does not drop
+existing schema. Authenticated launch evidence is still required; old runs
+lacking it are skipped, not backfilled.
+
+For a persisted host, pass both v165 bindings to `RunRecoveryBatchService`. Use a distinct host-owned
 `environment` value that is not nested under a default worker's scope prefix
 (for example `legacy-recovery-pre`, not `pre:legacy-recovery`). Do not switch
 bindings or evidence policies on an active queue. Batch execution still

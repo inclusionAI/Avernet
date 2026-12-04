@@ -79,3 +79,17 @@ it('adds v166 without deriving a historical origin from mutable columns', async 
     expect(script.split('\n').filter(line => !line.startsWith('--')).join('\n').trim()).toBe(`${runRecoveryLaunchOriginDdl};`);
   } finally { await db.close(); }
 });
+
+it.each([false, true])('omits batch storage without recording v165 or removing an existing table (pre-existing=%s)', async existing => {
+  vi.spyOn(console, 'log').mockImplementation(() => {});
+  const db = new SqliteDatabase(new Database(':memory:'));
+  try {
+    if (existing) await db.exec(runRecoveryBatchDdl(db));
+    await runMigrations(db, 'sqlite', undefined, { runRecoveryBatchStorage: 'omit', runRecoveryLaunchOrigin: 'omit' });
+    expect(await db.query('SELECT version FROM schema_version WHERE version IN (165, 166)')).toEqual([]);
+    expect(await hasRecoveryBatchActiveKey(db)).toBe(existing);
+    expect(await db.query(`SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?`, [recoveryBatchTable]))
+      .toEqual(existing ? [{ name: recoveryBatchTable }] : []);
+    expect(await db.query("SELECT name FROM pragma_table_info('flow_runs') WHERE name = 'launch_origin_json'")).toEqual([]);
+  } finally { await db.close(); }
+});

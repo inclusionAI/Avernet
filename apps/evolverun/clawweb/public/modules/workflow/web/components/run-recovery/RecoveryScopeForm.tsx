@@ -21,16 +21,16 @@ export function recoveryScope(form: RecoveryForm, singleRoundOnly = false): Reco
       from: new Date(from).toISOString(), to: new Date(to).toISOString() } : null
 }
 
-export function RecoveryScopeForm({ form, onChange, onPreview, preview, pending, previewOnly = false, singleRoundOnly = false, entireRange = false, messageDelivery = false }: {
+export function RecoveryScopeForm({ form, onChange, onPreview, preview, pending, previewOnly = false, singleRoundOnly = false, entireRange = false, messageDelivery = false, previewSample = false }: {
   form: RecoveryForm; onChange: (form: RecoveryForm) => void; onPreview: () => void
   preview: Pick<RecoveryPreview, 'items' | 'range'> | undefined
-  pending: boolean; previewOnly?: boolean; singleRoundOnly?: boolean; entireRange?: boolean; messageDelivery?: boolean
+  pending: boolean; previewOnly?: boolean; singleRoundOnly?: boolean; entireRange?: boolean; messageDelivery?: boolean; previewSample?: boolean
 }) {
   const showRoundSettings = !previewOnly && !singleRoundOnly
   const fieldClass = 'min-w-0 space-y-1 text-xs font-medium'
   const selectClass = 'h-9 w-full rounded-lg border border-input bg-background px-2 text-sm text-foreground'
   const ready = preview?.items.filter(item => item.status === 'ready').length ?? 0
-  const prefix = entireRange ? '首批' : ''
+  const prefix = entireRange ? '首批' : previewSample ? '样本' : ''
   return <div className="space-y-3">
     <fieldset disabled={pending} className="grid gap-2 sm:grid-cols-2">
       <legend className="mb-1 text-sm font-semibold">{previewOnly ? '预览方式' : '执行方式'}</legend>
@@ -63,7 +63,7 @@ export function RecoveryScopeForm({ form, onChange, onPreview, preview, pending,
       ? '先预览，再手工确认发送。仅对预览中的可发送项各发起一次，不安排后续轮次。'
       : '只有上一轮确认失败的运行才进入下一轮；运行中、发送结果不明或无法关联新 Run 的不会重复发送。'}</p>}
     <div className="flex items-center justify-between gap-2">
-      <h3 className="text-sm font-semibold">{entireRange ? '首批预览样本' : previewOnly ? '失败运行预览' : '待处理运行预览'}</h3>
+      <h3 className="text-sm font-semibold">{entireRange || previewSample ? '首批预览样本' : previewOnly ? '失败运行预览' : '待处理运行预览'}</h3>
       <Button size="sm" variant="outline" loading={pending} onClick={onPreview}>预览失败运行</Button>
     </div>
     {preview ? <>
@@ -73,7 +73,7 @@ export function RecoveryScopeForm({ form, onChange, onPreview, preview, pending,
           : '所选范围还有后续记录，即使首批没有可发送项，确认后也会继续扫描。')}
       </p>}
       <RecoveryCounts counts={previewOnly ? [[`${prefix}匹配失败运行`, preview.items.length]] : [
-        [`${prefix}匹配失败运行`, preview.items.length], [`${prefix}可发送`, ready, 'success'],
+        [`${prefix}匹配失败运行`, preview.items.length], [previewSample ? '样本符合发送条件' : `${prefix}可发送`, ready, 'success'],
         [`${prefix}跳过`, preview.items.filter(item => item.status === 'skipped').length, 'warning'],
       ]} />
       {preview.items.length ? <RecoveryItems items={preview.items} mode={form.mode} preview={previewOnly ? 'read-only' : 'executable'} /> :

@@ -123,6 +123,17 @@ describe("strict run replay command", () => {
     expect(result).toBe(command);
   });
 
+  it("pins OpenClaw facade launches to the verified workflow without changing the parsed arguments", async () => {
+    const command = '/workflow-alias run workflow-1 --tag release-2 --file "one path" --chat-inject-level=perf --debug';
+    expect(await resolve({ pinWorkflowId: true, inputJson: JSON.stringify({ command, fileCount: 1 }) }))
+      .toBe(command.replace('/workflow-alias', '/workflow'));
+    const implicit = '/workflow-alias run --account alpha "an input"';
+    expect(await resolve({ pinWorkflowId: true, inputJson: JSON.stringify({ command: implicit, message: 'an input' }) }))
+      .toBe('/workflow run workflow-1 --account alpha "an input"');
+    await expect(resolve({ pinWorkflowId: true, inputJson: JSON.stringify({ command }), lookupBoundCommands: async () => [] }))
+      .rejects.toThrow(InvalidRecoveryLaunchInput);
+  });
+
   it("replays an explicit launch when its parsed input agrees with the structured snapshots", async () => {
     const command = '/workflow run workflow-1 --account alpha "inspect  this fixture"';
     const params = { account: "alpha" };

@@ -152,6 +152,7 @@ export async function resolveRecoveryRerunCommand(input: {
   workflowId: string;
   triggeredBy?: string | null;
   lookupBoundCommands: () => Promise<readonly string[]>;
+  pinWorkflowId?: true;
   markers: { env?: string | null; tag?: string | null };
 }): Promise<string> {
   const workflowId = input.workflowId;
@@ -232,6 +233,12 @@ export async function resolveRecoveryRerunCommand(input: {
     if (messageRecorded && replay.message !== (message ?? "")) invalid();
     if ((recordedParams || embeddedParams) && (replay.params.size !== params.length
       || params.some(([key, value]) => replay.params.get(key) !== value))) invalid();
+    if (input.pinWorkflowId && slash !== "/workflow") {
+      // A facade alias can move between this read and delivery. The arguments
+      // above were decoded and validated as a launch of this exact workflow.
+      const named = ["/workflow", "run", workflowId, ...args.map(arg => arg.startsWith("--") ? arg : quoteArgument(arg))];
+      return mark(named.join(" "), input.markers);
+    }
     return mark(raw, input.markers);
   }
 

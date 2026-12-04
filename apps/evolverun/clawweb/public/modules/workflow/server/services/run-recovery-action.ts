@@ -149,6 +149,7 @@ export function createRunRecoveryActions(deps: RunRecoveryDependencies): RunReco
           message = await resolveRecoveryRerunCommand({
             workflowId: run.workflow_id, inputJson: run.input_json, paramsJson: run.params_json, triggeredBy: run.triggered_by,
             markers: { env: run.env, tag: run.tag },
+            ...(deliveryMode === "openclaw-message" && { pinWorkflowId: true as const }),
             lookupBoundCommands: async () => ((await deps.facadeRepo?.findByWorkflowId(run.workflow_id)) ?? []).map(row => row.command),
           });
         } catch (error) {
