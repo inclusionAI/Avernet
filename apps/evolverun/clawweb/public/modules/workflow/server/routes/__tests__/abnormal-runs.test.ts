@@ -1,9 +1,11 @@
 // @vitest-environment node
+import { createHash } from 'node:crypto';
 import { once } from 'node:events';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import express from 'express';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { AbnormalRunItem } from '../../../shared/abnormal-runs.js';
 import type { AbnormalRunPage, AbnormalRunReader } from '../../contracts/abnormal-runs.js';
 import { createAbnormalRunService } from '../../services/abnormal-run-service.js';
 import { createAbnormalRunsRouter } from '../abnormal-runs.js';
@@ -14,6 +16,10 @@ const sample = {
   runId: 'run-1', workflowVersion: 4, engine: null, matchCount: 2,
   node: { id: 'llm', title: '分析节点', attempt: 2, startedAt: baseTime - 1800, elapsedSeconds: 1800 },
 };
+const idleSample = {
+  kind: 'flow-no-running-node', runId: 'idle-1', workflowVersion: 4, engine: null,
+  flow: { startedAt: baseTime - 21_600, elapsedSeconds: 21_600, runningNodeCount: 0, hasNodeHistory: false, lastFinishedNode: null },
+} satisfies AbnormalRunItem;
 const empty: AbnormalRunPage = { items: [], nextCursor: null };
 
 describe('GET workflow abnormal runs', () => {
@@ -77,7 +83,7 @@ describe('GET workflow abnormal runs', () => {
   });
 
   it('keeps observation time, rechecks permission on page reads and rejects a cursor from another filter', async () => {
-    const key = { nodeStartedAt: sample.node.startedAt, runId: sample.runId };
+    const key = { sortStartedAt: sample.node.startedAt, runId: sample.runId };
     list.mockResolvedValueOnce({ items: [sample], nextCursor: key });
     const first = await request('?query=llm');
     const { nextCursor } = await first.json();
@@ -96,7 +102,7 @@ describe('GET workflow abnormal runs', () => {
   });
 
   it.each([['padded', 'legacy key '], ['255 supplementary characters', '𠮷'.repeat(255)]])('round-trips a stored Run ID (%s)', async (_label, runId) => {
-    const key = { nodeStartedAt: sample.node.startedAt, runId };
+    const key = { sortStartedAt: sample.node.startedAt, runId };
     list.mockResolvedValueOnce({ items: [{ ...sample, runId }], nextCursor: key });
     const first = await request();
     expect(first.status).toBe(200);
@@ -111,6 +117,65 @@ describe('GET workflow abnormal runs', () => {
       expect(list).not.toHaveBeenCalled();
     },
   );
+
+  it('continues a node-only cursor issued before typed detection was added', async () => {
+    const filter = createHash('sha256').update(JSON.stringify(['example', 'llm'])).digest('base64url');
+    const cursor = Buffer.from(JSON.stringify({
+      nodeStartedAt: sample.node.startedAt, runId: sample.runId, observedAt: baseTime, filter,
+    })).toString('base64url');
+    expect((await request(`?query=llm&cursor=${cursor}`)).status).toBe(200);
+    expect(list).toHaveBeenCalledWith(expect.objectContaining({ cursor: { sortStartedAt: sample.node.startedAt, runId: sample.runId } }));
+  });
+
+  it.each([['all', '', 21_600], ['flow-no-running-node', '', 21_600], ['all', '&flowThresholdSeconds=1800', 1800],
+    ['flow-no-running-node', '&flowThresholdSeconds=604800', 604_800]] as const)(
+    'applies %s flow threshold %s to the authorized request (%d seconds)', async (kind, extra, seconds) => {
+      const items = kind === 'all' ? [idleSample, { ...sample, kind: 'node-long-running' as const }] : [idleSample];
+      list.mockResolvedValueOnce({ items, nextCursor: null });
+      const response = await request(`?kind=${kind}${extra}`);
+      expect(response.status).toBe(200);
+      expect(response.headers.get('cache-control')).toBe('no-store');
+      expect(list).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ scope, kind, flowThresholdSeconds: seconds, thresholdSeconds: 1800 }));
+      expect(await response.json()).toEqual({ observedAt: baseTime, thresholdSeconds: 1800, flowThresholdSeconds: seconds, items, nextCursor: null });
+    },
+  );
+
+  it('binds new cursors to the kind and effective flow threshold, and still enforces permission', async () => {
+    const cursor = { sortStartedAt: idleSample.flow.startedAt, runId: idleSample.runId };
+    list.mockResolvedValueOnce({ items: [idleSample], nextCursor: cursor });
+    const first = await request('?kind=all');
+    const { nextCursor } = await first.json();
+    clock.mockReturnValue((baseTime + 300) * 1000);
+    const page = `&cursor=${nextCursor}`;
+    const next = await request(`?kind=all&flowThresholdSeconds=21600${page}`);
+    expect(next.status).toBe(200);
+    expect((await next.json()).observedAt).toBe(baseTime);
+    expect(list).toHaveBeenLastCalledWith(expect.objectContaining({ kind: 'all', cursor, observedAt: baseTime }));
+    expect((await request(`?kind=all&flowThresholdSeconds=21600${page}`, 'outsider-session')).status).toBe(403);
+    expect((await request(`?kind=flow-no-running-node${page}`)).status).toBe(400);
+    expect((await request(`?kind=all&flowThresholdSeconds=10800${page}`)).status).toBe(400);
+    expect((await request(`?cursor=${nextCursor}`)).status).toBe(400);
+    expect(list).toHaveBeenCalledTimes(2);
+    expect(resolveScope).toHaveBeenCalledTimes(3);
+  });
+
+  it('accepts explicit node-only mode without a flow threshold', async () => {
+    const response = await request('?kind=node-long-running');
+    expect(response.status).toBe(200);
+    expect(list).toHaveBeenCalledWith(expect.objectContaining({ kind: 'node-long-running', thresholdSeconds: 1800 }));
+    expect(await response.json()).not.toHaveProperty('flowThresholdSeconds');
+  });
+
+  it.each([
+    '?kind=unknown', '?kind=all&kind=all', '?kind=', '?kind[0]=all', '?flowThresholdSeconds=21600',
+    '?kind=node-long-running&flowThresholdSeconds=21600', '?kind=all&flowThresholdSeconds=',
+    '?kind=all&flowThresholdSeconds=1799', '?kind=all&flowThresholdSeconds=606600', '?kind=all&flowThresholdSeconds=21601',
+    '?kind=all&flowThresholdSeconds=1800.0', '?kind=all&flowThresholdSeconds=18e2',
+    '?kind=all&flowThresholdSeconds[]=21600', '?kind=all&flowThresholdSeconds=21600&flowThresholdSeconds=21600',
+  ])('rejects invalid detection filters: %s', async suffix => {
+    expect((await request(suffix)).status).toBe(400);
+    expect(list).not.toHaveBeenCalled();
+  });
 
   it('keeps unavailable separate from a healthy empty result without leaking storage errors', async () => {
     list.mockRejectedValueOnce(new Error('private error information'));

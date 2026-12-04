@@ -1,7 +1,10 @@
 import { createHash } from 'node:crypto';
 import { Router, type Request } from 'express';
 import type { RunViewScope } from '@avernet/clawweb-shared/server/services/run-view-permissions';
-import type { AbnormalRunCursor, AbnormalRunsResponse } from '../../shared/abnormal-runs.js';
+import {
+  FLOW_THRESHOLD_DEFAULT_SECONDS, isFlowThresholdSeconds,
+  type AbnormalRunCursor, type AbnormalRunKind, type AbnormalRunsResponse,
+} from '../../shared/abnormal-runs.js';
 import type { createAbnormalRunService } from '../services/abnormal-run-service.js';
 
 type Principal = { actorId: string; isAdmin: boolean };
@@ -17,25 +20,38 @@ type PageCursor = AbnormalRunCursor & { observedAt: number; filter: string };
 const validText = (value: unknown, max: number): value is string => typeof value === 'string'
   && value.length > 0 && value.length <= max && value.trim() === value && !/[\x00-\x1f\x7f]/.test(value);
 
-function decodeCursor(encoded: string, filter: string, now: number): PageCursor | null {
+const queryFields = new Set(['limit', 'query', 'cursor', 'kind', 'flowThresholdSeconds']);
+
+function isKind(value: unknown): value is AbnormalRunKind {
+  return value === 'all' || value === 'node-long-running' || value === 'flow-no-running-node';
+}
+
+function decodeCursor(encoded: string, filter: string, now: number, legacy: boolean): PageCursor | null {
   if (!/^[a-zA-Z0-9_-]{1,2500}$/.test(encoded)) return null;
   try {
-    const cursor = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8')) as Partial<PageCursor> | null;
+    const cursor = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8')) as (Partial<PageCursor> & { nodeStartedAt?: number }) | null;
     if (!cursor || cursor.filter !== filter) return null;
-    const { runId, observedAt, nodeStartedAt } = cursor;
+    const { runId, observedAt } = cursor;
+    const sortStartedAt = legacy ? cursor.nodeStartedAt : cursor.sortStartedAt;
     // This is a persisted VARCHAR(255) key, not user-entered filter text. Never trim it.
     if (typeof runId !== 'string' || [...runId].length > 255
-      || typeof observedAt !== 'number' || typeof nodeStartedAt !== 'number'
-      || !Number.isSafeInteger(observedAt) || !Number.isSafeInteger(nodeStartedAt)
-      || nodeStartedAt < 1 || observedAt < nodeStartedAt || observedAt > now) return null;
-    return { runId, nodeStartedAt, observedAt, filter };
+      || typeof observedAt !== 'number' || typeof sortStartedAt !== 'number'
+      || !Number.isSafeInteger(observedAt) || !Number.isSafeInteger(sortStartedAt)
+      || sortStartedAt < 1 || observedAt < sortStartedAt || observedAt > now) return null;
+    return { runId, sortStartedAt, observedAt, filter };
   } catch {
     return null;
   }
 }
 
-function filterKey(workflowId: string, query: string): string {
-  return createHash('sha256').update(JSON.stringify([workflowId, query])).digest('base64url');
+function filterKey(workflowId: string, query: string, kind?: AbnormalRunKind, flowThresholdSeconds?: number): string {
+  const filters = kind === undefined ? [workflowId, query] : [workflowId, query, kind, flowThresholdSeconds];
+  return createHash('sha256').update(JSON.stringify(filters)).digest('base64url');
+}
+
+function encodeCursor(cursor: AbnormalRunCursor, observedAt: number, filter: string, legacy: boolean): string {
+  const start = legacy ? { nodeStartedAt: cursor.sortStartedAt } : { sortStartedAt: cursor.sortStartedAt };
+  return Buffer.from(JSON.stringify({ ...start, runId: cursor.runId, observedAt, filter })).toString('base64url');
 }
 
 export function createAbnormalRunsRouter(deps: Dependencies): Router {
@@ -49,18 +65,25 @@ export function createAbnormalRunsRouter(deps: Dependencies): Router {
         return;
       }
       const workflowId = req.params.workflowId;
-      const { limit: rawLimit, query: rawQuery, cursor: rawCursor } = req.query;
+      const { limit: rawLimit, query: rawQuery, cursor: rawCursor, kind: rawKind, flowThresholdSeconds: rawFlowThreshold } = req.query;
+      const kind = isKind(rawKind) ? rawKind : undefined;
+      const includesFlow = kind === 'all' || kind === 'flow-no-running-node';
+      const flowThresholdSeconds = rawFlowThreshold === undefined ? FLOW_THRESHOLD_DEFAULT_SECONDS
+        : typeof rawFlowThreshold === 'string' && /^\d{1,6}$/.test(rawFlowThreshold) ? Number(rawFlowThreshold) : NaN;
       const limit = rawLimit === undefined ? 20 : typeof rawLimit === 'string' && /^\d{1,2}$/.test(rawLimit) ? Number(rawLimit) : NaN;
       const query = typeof rawQuery === 'string' ? rawQuery.trim() : '';
       if (!validText(workflowId, 255) || !(limit >= 1 && limit <= 50)
         || (rawQuery !== undefined && (typeof rawQuery !== 'string' || rawQuery.length > 120 || (query !== '' && !validText(query, 120))))
-        || Object.keys(req.query).some(key => key !== 'limit' && key !== 'query' && key !== 'cursor')) {
+        || (rawKind !== undefined && kind === undefined)
+        || (rawFlowThreshold !== undefined && (!includesFlow || !isFlowThresholdSeconds(flowThresholdSeconds)))
+        || Object.keys(req.query).some(key => !queryFields.has(key))) {
         res.status(400).json({ error: 'Invalid abnormal runs query' });
         return;
       }
       const now = Math.floor((deps.now ?? Date.now)() / 1000);
-      const filter = filterKey(workflowId, query);
-      const cursor = typeof rawCursor === 'string' ? decodeCursor(rawCursor, filter, now) : null;
+      const legacy = kind === undefined;
+      const filter = filterKey(workflowId, query, kind, includesFlow ? flowThresholdSeconds : undefined);
+      const cursor = typeof rawCursor === 'string' ? decodeCursor(rawCursor, filter, now, legacy) : null;
       if (rawCursor !== undefined && !cursor) {
         res.status(400).json({ error: 'Invalid abnormal runs cursor' });
         return;
@@ -71,13 +94,15 @@ export function createAbnormalRunsRouter(deps: Dependencies): Router {
         return;
       }
       const observedAt = cursor?.observedAt ?? now;
-      const { items, nextCursor, thresholdSeconds } = await deps.service.list({
+      const { nextCursor, ...page } = await deps.service.list({
         workflowId, scope, observedAt, limit, query,
-        cursor: cursor && { runId: cursor.runId, nodeStartedAt: cursor.nodeStartedAt },
+        ...(kind === undefined ? {} : { kind }),
+        ...(includesFlow ? { flowThresholdSeconds } : {}),
+        cursor: cursor && { runId: cursor.runId, sortStartedAt: cursor.sortStartedAt },
       });
       const response: AbnormalRunsResponse = {
-        observedAt, thresholdSeconds, items,
-        nextCursor: nextCursor ? Buffer.from(JSON.stringify({ ...nextCursor, observedAt, filter })).toString('base64url') : null,
+        observedAt, ...page,
+        nextCursor: nextCursor ? encodeCursor(nextCursor, observedAt, filter, legacy) : null,
       };
       res.json(response);
     } catch {
