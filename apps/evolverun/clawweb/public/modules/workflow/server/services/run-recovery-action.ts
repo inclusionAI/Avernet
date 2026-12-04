@@ -17,6 +17,7 @@ export type RunRecoveryInput = { flowId: string; requestId: string } & (
 );
 export type RunRecoverySource = RunOriginScope & { flowId: string };
 export type RunRecoveryPrincipal = { actorId: string; isAdmin?: boolean };
+export type RunRecoveryDeliveryMode = "openclaw-message";
 
 export type PreparedRunRecovery = Readonly<{
   flowId: string;
@@ -27,7 +28,7 @@ export type PreparedRunRecovery = Readonly<{
 } & ({ mode: "retry"; nodeId: string; sessionId: string } | { mode: "rerun"; nodeId: null; sessionId: null })>;
 
 export type RunRecoveryDispatchResult =
-  | { outcome: "accepted"; messageId: string; sessionId: string }
+  | { outcome: "accepted" | "sent"; messageId: string; sessionId: string }
   | { outcome: "failed"; code: "dispatch_rejected" }
   | { outcome: "uncertain"; code: "dispatch_uncertain" };
 
@@ -48,17 +49,20 @@ export type RunRecoveryDependencies = {
   nodeExecRepo: Pick<NodeExecutionRepository, "findExecutionRecordsByFlowIdStrict"> | null;
   facadeRepo?: Pick<FacadeBindingRepository, "findByWorkflowId"> | null;
 } & (
-  | { sendIntervention: RecoverySender; resolveSender?: never;
+  | { sendIntervention: RecoverySender; resolveSender?: never; deliveryMode?: never;
       supportsFencedRetry?: (botId: string, stage: RecoveryLifecycleStage | undefined) => boolean }
   | {
     sendIntervention?: never;
     supportsFencedRetry?: never;
-    /** Verify the host transport and fenced retry support for the exact target before returning a sender. */
+    /** Only a host that verifies OpenClaw and the exact session for retry may select message delivery. */
+    deliveryMode?: RunRecoveryDeliveryMode;
+    /** Verify the host transport and the selected retry protocol for the exact target. */
     resolveSender: (run: FlowRunRow, prepared: PreparedRunRecovery) => Promise<RecoverySender>;
   }
 );
 
 export interface RunRecoveryActions {
+  readonly deliveryMode?: RunRecoveryDeliveryMode;
   getSource(flowId: string): Promise<RunRecoverySource>;
   prepare(input: RunRecoveryInput, expectedScope?: RunOriginScope): Promise<PreparedRunRecovery>;
   dispatch(prepared: PreparedRunRecovery, authorizeSend?: () => Promise<boolean>): Promise<RunRecoveryDispatchResult>;
@@ -97,7 +101,9 @@ async function requireRetryNode(deps: RunRecoveryDependencies, run: FlowRunRow, 
 /** Prepare holds an in-process capability only. Queue consumers must durably
  * fence a dispatch before calling it, and must not reschedule uncertain sends. */
 export function createRunRecoveryActions(deps: RunRecoveryDependencies): RunRecoveryActions {
-  const preparedMessages = new WeakMap<PreparedRunRecovery, { message: string; send: RecoverySender; delivery?: Promise<RunRecoveryDispatchResult> }>();
+  const { deliveryMode } = deps;
+  const preparedMessages = new WeakMap<PreparedRunRecovery, { message: string; send: RecoverySender;
+    previousSessions: readonly (string | null)[]; delivery?: Promise<RunRecoveryDispatchResult> }>();
   async function load(flowId: string): Promise<FlowRunRow> {
     if (typeof flowId !== "string" || !RECOVERY_SAFE_ID.test(flowId)) throw new RunRecoveryError("bad_request");
     if (!deps.flowRunRepo) throw new RunRecoveryError("unavailable");
@@ -107,6 +113,7 @@ export function createRunRecoveryActions(deps: RunRecoveryDependencies): RunReco
   }
 
   return {
+    deliveryMode,
     async getSource(flowId) {
       const run = await load(flowId);
       return { flowId, workflowId: run.workflow_id, originBotId: run.origin_bot_id };
@@ -134,7 +141,9 @@ export function createRunRecoveryActions(deps: RunRecoveryDependencies): RunReco
         await requireRetryNode(deps, run, input.nodeId, snapshots);
         if (!deps.resolveSender && deps.supportsFencedRetry?.(botId, lifecycleStage) !== true) throw new RunRecoveryError("retry_protocol_unavailable");
         prepared = Object.freeze({ ...base, mode: "retry", nodeId: input.nodeId, sessionId });
-        message = `/workflow retry --node ${prepared.nodeId} --flowId ${prepared.flowId} --recovery-epoch ${epoch} --reason cortex-recovery:${prepared.requestId}`;
+        message = deliveryMode === "openclaw-message"
+          ? `/workflow retry --flowId ${prepared.flowId} --node ${prepared.nodeId}`
+          : `/workflow retry --node ${prepared.nodeId} --flowId ${prepared.flowId} --recovery-epoch ${epoch} --reason cortex-recovery:${prepared.requestId}`;
       } else if (input.mode === "rerun" && input.nodeId === undefined) {
         try {
           message = await resolveRecoveryRerunCommand({
@@ -151,7 +160,7 @@ export function createRunRecoveryActions(deps: RunRecoveryDependencies): RunReco
         throw new RunRecoveryError("bad_request");
       }
       const send = deps.resolveSender ? await deps.resolveSender(run, prepared) : deps.sendIntervention;
-      preparedMessages.set(prepared, { message, send });
+      preparedMessages.set(prepared, { message, send, previousSessions: [run.origin_session_id, run.origin_session_key] });
       return prepared;
     },
     async dispatch(prepared, authorizeSend) {
@@ -169,7 +178,8 @@ export function createRunRecoveryActions(deps: RunRecoveryDependencies): RunReco
           if (receipt.ok === false && receipt.failureKind === "rejected") return { outcome: "failed", code: "dispatch_rejected" };
           if (receipt.ok !== true || receipt.messageId !== prepared.requestId || !usableRecoverySessionId(receipt.sessionId)) return uncertain;
           if (prepared.mode === "retry" && receipt.sessionId !== prepared.sessionId) return uncertain;
-          return { outcome: "accepted", messageId: receipt.messageId, sessionId: receipt.sessionId };
+          if (deliveryMode === "openclaw-message" && prepared.mode === "rerun" && entry.previousSessions.includes(receipt.sessionId)) return uncertain;
+          return { outcome: deliveryMode === "openclaw-message" ? "sent" : "accepted", messageId: receipt.messageId, sessionId: receipt.sessionId };
         } catch { return uncertain; }
       })();
       return entry.delivery;

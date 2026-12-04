@@ -8,7 +8,9 @@ type Action = { mode: 'rerun' } | ({ mode: 'retry' } & RetryNodeRequest)
 type Impression = { status: RecoveryRun['status']; epoch: number | null; completedAt: string | null }
 type Attempt = { action: Action; viewId: string; impression: Impression }
 function readAttempt(mutation: Mutation) {
+  const receipt = mutation.state.data as Awaited<ReturnType<typeof runRecoveryApi.rerun>> | undefined
   return {
+    receiptOutcome: receipt?.outcome,
     id: mutation.mutationId,
     status: mutation.state.status,
     variables: mutation.state.variables as Attempt | undefined,
@@ -31,7 +33,8 @@ function inspectAttempt(last: AttemptState | undefined, impression: Impression) 
   const { action, viewId } = last.variables
   if (last.status !== 'pending' && isNewImpression(last.variables.impression, impression)) return null
   const { rejection } = last
-  const phase = last.status === 'pending' ? 'pending' : last.status === 'success' ? 'accepted' : rejection ? 'rejected' : 'uncertain'
+  const phase = last.status === 'pending' ? 'pending' : last.status === 'success' ? last.receiptOutcome ?? 'accepted'
+    : rejection ? 'rejected' : 'uncertain'
   return { id: last.id, mode: action.mode, viewId, phase, rejection } as const
 }
 
@@ -44,6 +47,7 @@ function holdsSend(outcome: Outcome | null, viewId: string, reviewed: number | n
 
 function feedback(outcome: Outcome | null) {
   if (!outcome || outcome.phase === 'pending') return null
+  if (outcome.phase === 'sent') return '已发送'
   const label = outcome.mode === 'rerun' ? '重跑' : '重试'
   if (outcome.phase === 'accepted') return outcome.mode === 'rerun'
     ? '重跑命令已受理，尚未确认新 Run。'
@@ -59,7 +63,8 @@ function feedback(outcome: Outcome | null) {
     case 'invalid_source': return outcome.mode === 'rerun' ? '缺少可安全重放的启动信息，无法重跑。' : '缺少可安全重试的原始运行信息。'
     case 'not_eligible':
     case 'not_found': return `此运行或节点已不可${label}，请刷新后核对状态。`
-    case 'target_unavailable': return '原 Bot 的投递通道不可用，未发送请求。';
+    case 'original_session_unavailable': return '无法确认原会话可用，未发送重试请求。'
+    case 'target_unavailable': return '原 Bot 的投递通道不可用，未发送请求。'
     case 'unavailable': return `${label}服务当前不可用，未发送请求。`
     default: return `${label}请求无效，未发送。`
   }
@@ -102,8 +107,8 @@ export function useSingleRunRecovery(run: RecoveryRun, enabled = true) {
     },
   })
 
-  // Terminal runs don't poll by default. Briefly observe the original Run with reads only;
-  // a timeout or unchanged Run is not proof of non-delivery and cannot release the lock.
+  // Keep the existing best-effort observation for legacy acceptance and uncertain sends only.
+  // An unchanged Run or a timeout is not proof of non-delivery and cannot release the lock.
   const observing = enabled && outcome?.viewId === viewId && outcome.mode === 'retry' && (outcome.phase === 'accepted' || outcome.phase === 'uncertain')
     ? outcome.id : null
   useEffect(() => {

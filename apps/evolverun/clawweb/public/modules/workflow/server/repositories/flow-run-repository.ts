@@ -473,8 +473,12 @@ export class FlowRunRepository {
       const markers = normalizeFlowRunMarkers(run);
       const lineage = normalizeFlowRunLineage(run);
       const columnMode = this.config?.captureLaunchOrigin !== false;
-      const launchOrigin = (columnMode || this.config?.recordLaunchOriginEvent === true) && options?.engineLaunch && lineage.parent_flow_id === null && lineage.root_flow_id === null
-        && run.status === 'running' && (run.triggeredBy === 'workflow' || /^facade:[a-z0-9_][a-z0-9_-]*$/.test(run.triggeredBy ?? ''))
+      const recordEvent = !columnMode && this.config?.recordLaunchOriginEvent === true;
+      // The OpenClaw mirror registers normal launches as pending before native
+      // promotion. Capture the routing tuple at the original insert, not on updates.
+      const initialLaunch = run.status === 'running' || (recordEvent && run.status === 'pending' && run.engine === 'openclaw');
+      const launchOrigin = (columnMode || recordEvent) && options?.engineLaunch && lineage.parent_flow_id === null && lineage.root_flow_id === null
+        && initialLaunch && (run.triggeredBy === 'workflow' || /^facade:[a-z0-9_][a-z0-9_-]*$/.test(run.triggeredBy ?? ''))
         ? captureRecoveryLaunchOrigin(run) : null;
       // The run must not survive a failed snapshot read/write. Transaction-bound
       // repositories reuse their caller's transaction for purpose registration.

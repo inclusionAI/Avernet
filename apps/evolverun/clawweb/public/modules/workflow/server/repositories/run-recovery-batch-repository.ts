@@ -64,8 +64,9 @@ function encode(batch: RecoveryStoredBatch): string {
   const snapshot: RecoveryStoredBatch = { batchId, workflowId, mode, from, to, maxRounds, intervalSeconds,
     currentRound, status, stopRequested, nextRoundAt, items: items.map(encodeItem) };
   if (range) {
-    const { page, to, beforeId, previous: { scanned, succeeded, failed, skipped, unknown } } = range;
-    snapshot.range = { page, to, beforeId, previous: { scanned, succeeded, failed, skipped, unknown } };
+    const { page, to, beforeId, previous: { scanned, sent, succeeded, failed, skipped, unknown } } = range;
+    snapshot.range = { page, to, beforeId, previous: { scanned, succeeded, failed, skipped, unknown,
+      ...(sent !== undefined && { sent }) } };
   }
   return JSON.stringify(snapshot);
 }

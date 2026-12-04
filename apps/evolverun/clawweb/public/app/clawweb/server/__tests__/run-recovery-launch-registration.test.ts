@@ -109,6 +109,50 @@ it('registers a normal signed engine run without a checkpoint and dispatches sin
     retryTransientErrors: false, message: `/workflow retry --node ${NODE} --flowId ${FLOW} --recovery-epoch 0 --reason cortex-recovery:manual-request` }));
 });
 
+it.each(['workflow', 'facade:monthly_review'])('captures the existing pending OpenClaw root registration (%s)', async triggered_by => {
+  const f = await fixture();
+  const state_json = JSON.stringify({ workflowId: WORKFLOW, recoveryEpoch: 0,
+    originBotId: BOT, originSessionId: SESSION_ID, originSessionKey: session(SESSION_ID) });
+  const message = 'review input';
+  const registration = { status: 'pending', engine: 'openclaw', triggered_by, state_json,
+    parent_flow_id: null, root_flow_id: null, params_json: JSON.stringify({ region: 'east' }),
+    input_json: JSON.stringify({ command: triggered_by === 'workflow' ? message : '/monthly_review east',
+      message, hasMessage: true, fileCount: 0 }) };
+  expect((await f.register(registration, false)).status).toBe(401);
+  expect(await f.evidence()).toEqual([]);
+  const response = await f.register(registration);
+  expect(response.status).toBe(201);
+  expect((await response.json()).data).toMatchObject({ status: 'pending', engine: 'openclaw', state_json });
+  expect(await f.evidence()).toHaveLength(1);
+  expect((await f.request('PUT', `/runs/${FLOW}/status`, { status: 'running', retry_epoch: 0 })).status).toBe(200);
+  expect((await f.failedNode()).status).toBe(201);
+  expect((await f.complete()).status).toBe(200);
+  const actions = createRunRecoveryActions({ flowRunRepo: f.reader, nodeExecRepo: new NodeExecutionRepository(f.db),
+    deliveryMode: 'openclaw-message', resolveSender: async () => f.sender });
+  expect(await actions.dispatch(await actions.prepare(retry))).toMatchObject({ outcome: 'sent' });
+  expect(f.sender).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ sessionId: session(SESSION_ID),
+    message: `/workflow retry --flowId ${FLOW} --node ${NODE}` }));
+  const rerun = await actions.prepare({ mode: 'rerun', flowId: FLOW, requestId: 'rerun-request' });
+  expect(await actions.dispatch(rerun)).toMatchObject({ outcome: 'sent', sessionId: session('rerun-request') });
+  expect(f.sender).toHaveBeenLastCalledWith(expect.objectContaining({ sessionId: null,
+    message: `/workflow run ${WORKFLOW} --region east "${message}"` }));
+});
+
+it.each([
+  { engine: 'teclaw' }, { engine: null }, { triggered_by: 'cli' }, { parent_flow_id: 'parent', root_flow_id: 'parent' },
+])('does not widen pending launch evidence to %j', async patch => {
+  const f = await fixture();
+  expect((await f.register({ status: 'pending', engine: 'openclaw', ...patch })).status).toBe(201);
+  expect(await f.evidence()).toEqual([]);
+});
+
+it.each(['legacy', 'public'] as const)('does not change pending registration for the %s writer', async mode => {
+  const f = await fixture(mode);
+  expect((await f.register({ status: 'pending', engine: 'openclaw' })).status).toBe(201);
+  expect(await f.evidence()).toEqual([]);
+  expect((await f.reader.findFullByFlowIdStrict(FLOW))?.launch_origin_json ?? null).toBeNull();
+});
+
 it('observes the actual new run registered without state_json after one manually confirmed rerun', async () => {
   const f = await fixture();
   expect((await f.register()).status).toBe(201);

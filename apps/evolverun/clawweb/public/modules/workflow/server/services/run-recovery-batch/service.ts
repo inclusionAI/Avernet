@@ -38,14 +38,17 @@ export class RunRecoveryBatchService implements RecoveryBatchServiceApi {
 
   async capabilities() {
     const allowed = this.deps.enabled && await this.deps.store.ensureAvailable();
-    return allowed && this.deps.entireRange
-      ? { allowed, singleRoundOnly: true, entireRange: true } as const
-      : { allowed };
+    const deliveryMode = this.deps.actions.deliveryMode;
+    return { allowed, ...(allowed && (this.deps.entireRange || deliveryMode) && { singleRoundOnly: true as const }),
+      ...(allowed && this.deps.entireRange && { entireRange: true as const }), ...(allowed && deliveryMode && { deliveryMode }) };
   }
 
   async preview(workflowId: string, actorId: string, input: unknown) {
     if (!(await this.capabilities()).allowed) throw new RecoveryBatchError(503, 'RECOVERY_UNAVAILABLE', '批量处理暂不可用。');
     const { executionScope, ...options } = parseRecoveryScope(input);
+    if (this.deps.actions.deliveryMode === 'openclaw-message' && options.maxRounds !== 1) {
+      throw new RecoveryBatchError(400, 'RECOVERY_MANUAL_ONLY', '每次确认仅发送一轮。');
+    }
     const from = Math.ceil(Date.parse(options.from) / 1000);
     const to = Math.floor(Date.parse(options.to) / 1000);
     let range: RecoveryStoredBatch['range'];
@@ -109,6 +112,7 @@ export class RunRecoveryBatchService implements RecoveryBatchServiceApi {
     const row = await this.deps.store.find(this.scope(workflowId), previewId);
     if (!row || row.ownerId !== actorId) throw missing();
     if (row.kind === 'batch') return publicBatch(row.batch);
+    if (this.deps.actions.deliveryMode === 'openclaw-message' && row.batch.maxRounds !== 1) throw conflict();
     if (row.expiresAt <= this.now) throw new RecoveryBatchError(410, 'RECOVERY_PREVIEW_EXPIRED', '预览已过期，请重新预览。');
     const hasMore = row.batch.range?.beforeId != null;
     if (!hasMore && !row.batch.items.some(item => item.status === 'ready')) {
@@ -186,6 +190,7 @@ export class RunRecoveryBatchService implements RecoveryBatchServiceApi {
     if (error instanceof RunRecoveryError) {
       if (error.code === 'unavailable') throw error;
       if (error.code === 'target_unavailable') return '原 Bot 的投递通道不可用，未发送。';
+      if (error.code === 'original_session_unavailable') return '无法确认原 OpenClaw 会话，未发送。';
       if (error.code === 'retry_protocol_unavailable') return '原 Bot 尚未启用代次保护的重试协议。';
       return error.code === 'invalid_source'
         ? (mode === 'rerun' ? '缺少可重放的启动信息或原 Bot。' : '缺少原 Bot 会话，或该运行不支持续跑。')
@@ -252,6 +257,7 @@ export class RunRecoveryBatchService implements RecoveryBatchServiceApi {
     const items = await this.prepareItems(batch.workflowId, batch, targets);
     const previous = { ...range.previous, scanned: range.previous.scanned + batch.items.length };
     for (const { status } of batch.items) {
+      if (status === 'sent') previous.sent = (previous.sent ?? 0) + 1;
       if (status === 'succeeded' || status === 'failed' || status === 'skipped' || status === 'unknown') previous[status]++;
     }
     // No sends during the scan. Stop and other workers can win the same revision;
@@ -321,10 +327,18 @@ export class RunRecoveryBatchService implements RecoveryBatchServiceApi {
       const latest = await this.deps.store.find(row.scope, row.id);
       const active = latest?.batch.items[index];
       if (!latest || active?.status !== 'dispatching' || active.attempt?.requestId !== attempt.requestId) return;
-      const patch: Partial<RecoveryStoredItem> = receipt.outcome === 'accepted'
-        ? { status: 'awaiting', detail: 'Bot 已受理，等待运行结果。', attempt: { ...attempt, sessionId: receipt.sessionId, messageId: receipt.messageId } }
-        : receipt.outcome === 'failed' ? { status: 'failed', detail: 'Bot 拒绝请求，不自动重发。' }
+      let patch: Partial<RecoveryStoredItem>;
+      if (receipt.outcome === 'accepted' || receipt.outcome === 'sent') {
+        patch = {
+          status: receipt.outcome === 'sent' ? 'sent' : 'awaiting',
+          detail: receipt.outcome === 'sent' ? '已发送' : 'Bot 已受理，等待运行结果。',
+          attempt: { ...attempt, sessionId: receipt.sessionId, messageId: receipt.messageId },
+        };
+      } else {
+        patch = receipt.outcome === 'failed' ? { status: 'failed', detail: this.deps.actions.deliveryMode === 'openclaw-message'
+          ? '发送失败，不自动重发。' : 'Bot 拒绝请求，不自动重发。' }
           : { status: 'unknown', detail: '发送结果未确认，不自动重发。' };
+      }
       if (await this.saveItem(latest, index, patch)) return;
     }
   }

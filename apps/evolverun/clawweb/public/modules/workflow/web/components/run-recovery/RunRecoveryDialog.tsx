@@ -14,8 +14,8 @@ function clearPendingPreview(storageKey: string, previewId: string | null) {
   } catch { /* Storage can be unavailable. */ }
 }
 
-export function RunRecoveryDialog({ workflowId, title, onClose, onDenied, singleRoundOnly = false, entireRange = false }: {
-  workflowId: string; title?: string; onClose: () => void; onDenied: () => void; singleRoundOnly?: boolean; entireRange?: boolean
+export function RunRecoveryDialog({ workflowId, title, onClose, onDenied, singleRoundOnly = false, entireRange = false, messageDelivery = false }: {
+  workflowId: string; title?: string; onClose: () => void; onDenied: () => void; singleRoundOnly?: boolean; entireRange?: boolean; messageDelivery?: boolean
 }) {
   const titleId = useId()
   const content = useRef<HTMLDivElement>(null)
@@ -126,7 +126,7 @@ export function RunRecoveryDialog({ workflowId, title, onClose, onDenied, single
       <RecoveryDialogHeader titleId={titleId} workflowId={workflowId} title={title} step={step} />
       <div ref={content} tabIndex={-1} className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4 outline-none sm:px-6">
         {alert && <p role="alert" className="rounded-lg border border-destructive/20 bg-destructive/5 p-2 text-xs text-destructive">{alert}</p>}
-        {batch ? <RecoveryBatchView batch={batch} singleRoundOnly={singleRoundBatch} range={rangeBatch} /> : reconciling ?
+        {batch ? <RecoveryBatchView batch={batch} singleRoundOnly={singleRoundBatch} range={rangeBatch} messageDelivery={messageDelivery} /> : reconciling ?
           <div className="space-y-2 text-sm">
             <h3 className="font-semibold">核对批次创建结果</h3>
             <p className="break-all text-xs text-muted-foreground">原预览编号：<code>{submittedPreviewId}</code></p>
@@ -151,7 +151,10 @@ export function RunRecoveryDialog({ workflowId, title, onClose, onDenied, single
                 : `最多 ${scope.maxRounds} 轮，轮次间隔 ${scope.intervalSeconds / 60} 分钟`}</dd>
             </dl>
             <p className="rounded-lg border border-warning/25 bg-warning/10 p-3 text-xs text-warning-foreground">
-              {form.mode === 'rerun' ? '重跑会重新发送启动命令，整条工作流可能重复业务操作。' : '重试会在原 Run 中从唯一失败节点继续。'}
+              {messageDelivery
+                ? (form.mode === 'rerun' ? '向新会话发送原启动命令，整条工作流可能重复业务操作。' : '向原会话发送重试命令，指定原 Run 中唯一失败的节点。')
+                : (form.mode === 'rerun' ? '重跑会重新发送启动命令，整条工作流可能重复业务操作。' : '重试会在原 Run 中从唯一失败节点继续。')}
+              {messageDelivery && '「已发送」仅表示命令已提交投递，不代表工作流执行成功。'}
             </p>
             <label className="flex items-start gap-2 text-xs text-muted-foreground">
               <input type="checkbox" className="accent-primary" checked={acknowledged} disabled={writing || expired}
@@ -159,7 +162,7 @@ export function RunRecoveryDialog({ workflowId, title, onClose, onDenied, single
               {entireRange ? '我确认处理整个所选范围内的可发送项，且结果不明时不会自动重发。'
                 : '我确认只处理预览中的可发送项，且结果不明时不会自动重发。'}
             </label>
-          </div> : <RecoveryScopeForm form={form} preview={preview.data} pending={preview.isPending} singleRoundOnly={singleRoundOnly} entireRange={entireRange}
+          </div> : <RecoveryScopeForm form={form} preview={preview.data} pending={preview.isPending} singleRoundOnly={singleRoundOnly} entireRange={entireRange} messageDelivery={messageDelivery}
             onChange={next => { setForm(next); preview.reset(); setError(null) }} onPreview={makePreview} />}
       </div>
       <footer className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-border bg-card px-4 py-3 sm:px-6">
@@ -169,7 +172,8 @@ export function RunRecoveryDialog({ workflowId, title, onClose, onDenied, single
           {detail.isError && <Button size="sm" variant="outline" loading={detail.isFetching} onClick={() => void detail.refetch()}>刷新状态</Button>}
           {terminal ? <Button size="sm" variant="outline" disabled={detail.isError} onClick={resetConfirmation}>配置新批次</Button> :
             <Button size="sm" variant="outline" loading={stop.isPending} disabled={batch.stopRequested || detail.isError}
-              onClick={() => stop.mutate(batch.batchId)}>{batch.stopRequested ? '等待已发送请求结束'
+              onClick={() => stop.mutate(batch.batchId)}>{batch.stopRequested
+                ? (messageDelivery && !batch.items.some(item => item.status === 'awaiting') ? '等待停止' : '等待已发送请求结束')
                 : rangeBatch ? '停止后续发送' : singleRoundBatch ? '停止未发送请求' : '停止后续轮次'}</Button>}
           <Button size="sm" disabled={writing} onClick={onClose}>关闭</Button>
         </> : reconciling ? <>

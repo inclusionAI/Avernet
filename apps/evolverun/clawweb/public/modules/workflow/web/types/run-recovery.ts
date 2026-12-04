@@ -4,6 +4,7 @@ export interface RecoveryCapabilities {
   previewOnlyReason?: string
   singleRoundOnly?: true
   entireRange?: true
+  deliveryMode?: 'openclaw-message'
 }
 
 export type RecoveryMode = 'rerun' | 'retry'
@@ -19,7 +20,7 @@ export interface RecoveryScope {
 export type RecoveryExecutableScope = RecoveryScope & { executionScope?: 'range' }
 
 export type RecoveryItemStatus = 'ready' | 'skipped' | 'queued' | 'dispatching' | 'awaiting' |
-  'succeeded' | 'failed' | 'unknown' | 'stopped'
+  'sent' | 'succeeded' | 'failed' | 'unknown' | 'stopped'
 
 export interface RecoveryItem {
   flowId: string
@@ -54,6 +55,6 @@ export interface RecoveryBatch extends RecoveryScope {
   range?: {
     page: number
     hasMore: boolean
-    previous: { scanned: number; succeeded: number; failed: number; skipped: number; unknown: number }
+    previous: { scanned: number; sent?: number; succeeded: number; failed: number; skipped: number; unknown: number }
   }
 }

@@ -19,21 +19,23 @@ export function RunRecoveryEntry({ workflowId, title }: Props) {
 
 function CapabilityEntry({ workflowId, title }: Props) {
   const instance = useId()
-  const [openMode, setOpenMode] = useState<RecoveryDialogMode | null>(null)
+  const [openKey, setOpenKey] = useState<string | null>(null)
   const [revoked, setRevoked] = useState(false)
   const capabilities = useQuery({
     queryKey: ['run-recovery-capabilities', instance, workflowId],
     queryFn: ({ signal }) => runRecoveryApi.capabilities(workflowId, signal),
     retry: false, gcTime: 0, refetchInterval: 5_000, refetchOnWindowFocus: 'always',
   })
-  const close = useCallback(() => setOpenMode(null), [])
+  const close = useCallback(() => setOpenKey(null), [])
   const deny = useCallback(() => { close(); setRevoked(true) }, [close])
   const authorized = !capabilities.isError && capabilities.data?.allowed === true
   const previewOnly = capabilities.data?.previewOnly === true
   const entireRange = capabilities.data?.entireRange === true
   const mode: RecoveryDialogMode = previewOnly ? (entireRange ? 'range-preview' : 'preview')
     : entireRange ? 'entire-range' : capabilities.data?.singleRoundOnly === true ? 'single-round' : 'execute'
-  useEffect(() => { if (!authorized || openMode !== mode) close() }, [authorized, close, mode, openMode])
+  const messageDelivery = !previewOnly && capabilities.data?.deliveryMode === 'openclaw-message'
+  const modeKey = `${mode}:${messageDelivery}`
+  useEffect(() => { if (!authorized || openKey !== modeKey) close() }, [authorized, close, modeKey, openKey])
   if (revoked || (capabilities.isError && !recoveryAccessDenied(capabilities.error))) {
     return <Button size="sm" variant="ghost" loading={capabilities.isFetching} onClick={async () => {
       const result = await capabilities.refetch()
@@ -43,11 +45,11 @@ function CapabilityEntry({ workflowId, title }: Props) {
   if (!authorized) return null
   return <>
     <Button aria-haspopup="dialog" size="sm" variant="outline" className="border-primary/30 bg-primary/5 text-primary hover:bg-primary/10"
-      onClick={() => setOpenMode(mode)}><RecoveryIcon className="size-3.5" />{recoveryDialogTitle}</Button>
-    {openMode === mode && (previewOnly
+      onClick={() => setOpenKey(modeKey)}><RecoveryIcon className="size-3.5" />{recoveryDialogTitle}</Button>
+    {openKey === modeKey && (previewOnly
       ? <RunRecoveryReadOnlyDialog workflowId={workflowId} title={title} onDenied={deny} onClose={close}
         previewOnlyReason={capabilities.data?.previewOnlyReason} entireRange={entireRange} />
       : <RunRecoveryDialog workflowId={workflowId} title={title} onDenied={deny} onClose={close}
-        singleRoundOnly={mode === 'single-round' || entireRange} entireRange={entireRange} />)}
+        singleRoundOnly={mode === 'single-round' || entireRange} entireRange={entireRange} messageDelivery={messageDelivery} />)}
   </>
 }

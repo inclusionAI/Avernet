@@ -29,6 +29,7 @@ const ERROR_MESSAGES = {
   forbidden: "Run origin no longer matches the authorized scope",
   unavailable: "Run recovery is unavailable",
   target_unavailable: "Original Bot transport is unavailable",
+  original_session_unavailable: "Original OpenClaw session could not be verified",
   retry_protocol_unavailable: "Original Bot does not support fenced retry",
   invalid_source: "Recorded run cannot be recovered",
   not_eligible: "Run or node is no longer eligible for retry",

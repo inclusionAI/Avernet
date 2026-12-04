@@ -1,6 +1,8 @@
+import type { RunRecoveryDeliveryMode } from '../run-recovery-action.js';
+
 export type RecoveryMode = 'retry' | 'rerun';
 export type RecoveryItemStatus = 'ready' | 'skipped' | 'queued' | 'dispatching' | 'awaiting'
-  | 'succeeded' | 'failed' | 'unknown' | 'stopped';
+  | 'sent' | 'succeeded' | 'failed' | 'unknown' | 'stopped';
 
 export type RecoveryScope = {
   mode: RecoveryMode;
@@ -22,7 +24,7 @@ export type RecoveryItem = {
   newFlowId: string | null;
 };
 
-export type RecoveryRangeSummary = { scanned: number; succeeded: number; failed: number; skipped: number; unknown: number };
+export type RecoveryRangeSummary = { scanned: number; sent?: number; succeeded: number; failed: number; skipped: number; unknown: number };
 export type RecoveryRangeProgress = { page: number; hasMore: boolean; previous: RecoveryRangeSummary };
 type RecoveryRangePreview = { range?: { hasMore: boolean } };
 
@@ -76,7 +78,8 @@ export class RecoveryBatchError extends Error {
 }
 
 export interface RecoveryBatchServiceApi {
-  capabilities(): Promise<{ allowed: boolean; previewOnly?: true; singleRoundOnly?: true; entireRange?: true; previewOnlyReason?: string }>;
+  capabilities(): Promise<{ allowed: boolean; previewOnly?: true; singleRoundOnly?: true; entireRange?: true;
+    previewOnlyReason?: string; deliveryMode?: RunRecoveryDeliveryMode }>;
   preview(workflowId: string, actorId: string, input: unknown): Promise<RecoveryPreview>;
   previewReadOnly?(workflowId: string, actorId: string, input: unknown): Promise<RecoveryReadOnlyPreview>;
   activate(workflowId: string, actorId: string, previewId: string): Promise<RecoveryBatch>;

@@ -151,11 +151,17 @@ describe('RunSummaryHeader recovery actions', () => {
     expect(screen.queryByRole('form', { name: '重试失败节点' })).not.toBeInTheDocument()
   })
 
-  it('shows rerun as sent, never uses a legacy message ID as a Run ID', async () => {
-    network.mockResolvedValue(Response.json({ ok: true, flowId: flow, newFlowId: 'legacy-message-id' }))
+  it.each([
+    { outcome: 'legacy', receipt: { newFlowId: 'legacy-message-id' }, notice: '重跑命令已受理，尚未确认新 Run' },
+    { outcome: 'accepted', receipt: { outcome: 'accepted', messageId: 'legacy-message-id' }, notice: '重跑命令已受理，尚未确认新 Run' },
+    { outcome: 'sent', receipt: { outcome: 'sent', messageId: 'legacy-message-id', newFlowId: null }, notice: '已发送' },
+  ])('displays the $outcome rerun receipt without linking a message ID as a Run ID', async ({ receipt, notice, outcome }) => {
+    network.mockResolvedValue(Response.json({ ok: true, flowId: flow, ...receipt }))
     const { user } = setup([node('review')])
     await user.click(screen.getByTitle('重跑：重新发送原始命令到 Bot'))
-    expect(await screen.findByText(/重跑命令已受理，尚未确认新 Run/)).toBeInTheDocument()
+    const feedback = await screen.findByRole('status')
+    expect(feedback).toHaveTextContent(notice)
+    if (outcome === 'sent') expect(feedback).toHaveTextContent(/^已发送$/)
     expect(screen.queryByText('legacy-message-id')).not.toBeInTheDocument()
     expect(screen.getByTitle('重跑：重新发送原始命令到 Bot')).toBeDisabled()
     await waitFor(() => expect(network).toHaveBeenCalledExactlyOnceWith('/api/runs/flow%2F1/rerun', expect.objectContaining({
@@ -211,6 +217,8 @@ describe('RunSummaryHeader recovery actions', () => {
     ['timeout', () => Promise.reject(new DOMException('timeout details', 'TimeoutError'))],
     ['uncertain dispatch', () => Promise.resolve(Response.json({ error: 'dispatch_uncertain' }, { status: 502 }))],
     ['malformed success', () => Promise.resolve(Response.json({ ok: true }))],
+    ['mismatching sent receipt', () => Promise.resolve(Response.json({ ok: true, outcome: 'sent', nodeId: 'other', messageId: 'message-1' }))],
+    ['unrecognized receipt outcome', () => Promise.resolve(Response.json({ ok: true, outcome: 'unknown', messageId: 'message-1' }))],
     ['unrecognized 409', () => Promise.resolve(new Response('private proxy diagnostics', { status: 409 }))],
   ])('holds retry after %s until a newer generation is observed', async (_name, response) => {
     network.mockImplementation(response)
@@ -238,6 +246,33 @@ describe('RunSummaryHeader recovery actions', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('原 Bot 不支持此重试协议，未发送重试请求')
     expect(submit()).toBeEnabled()
     for (const read of Object.values(records)) expect(read).toHaveBeenCalledTimes(1)
+  })
+
+  it('reports an unavailable original session without an ambiguous send warning', async () => {
+    network.mockResolvedValue(Response.json({ error: 'original_session_unavailable' }, { status: 409 }))
+    const { user, records } = setup([node('review')])
+    await user.click(retryAction())
+    await user.click(submit())
+    expect(await screen.findByRole('alert')).toHaveTextContent('无法确认原会话可用，未发送重试请求。')
+    expect(screen.queryByText('已发送')).not.toBeInTheDocument()
+    expect(network).toHaveBeenCalledTimes(1)
+    for (const read of Object.values(records)) expect(read).toHaveBeenCalledTimes(1)
+  })
+
+  it('ends message-only retry feedback at 已发送 without polling execution or repeating the POST', async () => {
+    vi.useFakeTimers()
+    network.mockResolvedValue(Response.json({ ok: true, outcome: 'sent', flowId: flow, nodeId: 'review', messageId: 'message-1' }))
+    const { records } = setup([node('review')])
+    await act(() => vi.advanceTimersByTimeAsync(1))
+    fireEvent.click(retryAction())
+    fireEvent.click(submit())
+    await act(() => vi.advanceTimersByTimeAsync(1))
+    expect(screen.getByRole('status')).toHaveTextContent(/^已发送$/)
+    expect(retryAction()).toBeDisabled()
+    await act(() => vi.advanceTimersByTimeAsync(30_000))
+    for (const read of Object.values(records)) expect(read).toHaveBeenCalledTimes(2)
+    expect(retryAction()).toBeDisabled()
+    expect(network).toHaveBeenCalledTimes(1)
   })
 
   it('observes a still-failed Run for a finite period without resending or unlocking', async () => {
