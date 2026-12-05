@@ -35,7 +35,8 @@ beforeEach(() => {
 
 it('presents the r2 capability loop and getting-started guide without fabricated data or sample actions', () => {
   const { container } = render(<WorkspaceIntroduction context={makeContext()} />);
-  expect(screen.getByRole('heading', { name: '任务护航', level: 1 })).toBeInTheDocument();
+  // The page shell owns the common h1; isolated product content must not duplicate it.
+  expect(screen.queryByRole('heading', { level: 1 })).not.toBeInTheDocument();
   expect(screen.getByRole('heading', { name: /让任务执行有迹可循/ })).toBeInTheDocument();
   expect(screen.getByText(/工作流编排/)).toBeInTheDocument();
   const loop = screen.getByRole('list', { name: '护航闭环' });

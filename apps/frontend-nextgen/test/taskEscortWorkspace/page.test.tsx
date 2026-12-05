@@ -4,8 +4,8 @@ import { useEditorAuthoringNavigation } from '@/hooks/taskEscortParity/useEditor
 import TaskEscortPage from '@/pages/TaskEscort';
 import { Dashboard } from '@/pages/TaskEscort/Dashboard';
 import { taskEscortService } from '@/services/taskEscort/taskEscortService';
-import { readTaskEscortWorkflows } from '@/services/taskEscortParity/workspaceService';
 import { workflowAuthoringService } from '@/services/taskEscortParity/workflowAuthoringService';
+import { readTaskEscortWorkflows } from '@/services/taskEscortParity/workspaceService';
 import { navigationItems } from '@/shell/navigation';
 import '@testing-library/jest-dom';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -95,6 +95,7 @@ jest.mock('@/services/taskEscortParity/workflowAuthoringService', () => ({
 }));
 const read = jest.mocked(readTaskEscortWorkflows);
 const rows = [{ id: 'real-a', title: '真实工作流 A', runCount: 0, lastStatus: 'succeeded', ownerId: 'owner-a' }];
+const workspaceLabels = ['运行概览', '问题与优化', '可复用经验', '工作台', '编辑器', '管理设置'];
 const items = [
   ['dashboard', '数据大盘'],
   ['runs', '运行概览'],
@@ -109,31 +110,60 @@ beforeEach(() => {
   mockEditorDirty = false;
   Object.assign(mockScope, { key: 'user-a:space-a', userId: 'user-a', ready: true, loading: false, error: undefined });
   read.mockResolvedValue(rows);
+  localStorage.clear();
   history.replace('/evolution-factory/task-escort');
 });
 
-it.each(items.flatMap(([id, label]) => [false, true].map((legacy) => ({ id, label, legacy }))))(
-  '$id legacy=$legacy renders six real destinations and product navigation without sample preload',
-  async ({ id, label, legacy }) => {
+function expectNoSecondarySidebar(container: HTMLElement) {
+  expect(container.querySelector('.guard-sidebar, .guard-brand, .guard-sidebar-resize')).toBeNull();
+  expect(screen.queryByRole('navigation', { name: '任务护航导航' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('separator')).not.toBeInTheDocument();
+  expect(container.querySelector('[style*="--guard-sidebar-width"]')).toBeNull();
+}
+
+function expectIntroductionShell(container: HTMLElement) {
+  expectNoSecondarySidebar(container);
+  expect(screen.getByRole('heading', { name: '任务护航', level: 1 })).toBeInTheDocument();
+  expect(screen.getByText(/围绕工作流的每一次执行，完成「观测 → 诊断 → 优化 → 验证」/)).toBeInTheDocument();
+  expect(screen.queryByRole('tablist')).not.toBeInTheDocument();
+  expect(screen.queryByRole('combobox', { name: /切换工作流/ })).not.toBeInTheDocument();
+  expect(container.querySelector('.workspace-context-header')).toBeNull();
+  expect(screen.queryByText('0 次运行')).not.toBeInTheDocument();
+  expect(screen.queryByText('owner-a')).not.toBeInTheDocument();
+}
+
+const navigationCases = [
+  { id: 'dashboard', heading: '数据大盘', selectedLabels: [] as string[] },
+  ...items.slice(1).map(([id, label]) => ({ id, heading: '任务护航', selectedLabels: [label] })),
+];
+it.each(navigationCases.flatMap((entry) => [false, true].map((legacy) => ({ ...entry, legacy }))))(
+  '$id legacy=$legacy has the shared header and horizontal workflow tabs, never a secondary sidebar',
+  async ({ id, heading, selectedLabels, legacy }) => {
     history.replace(`/evolution-factory/task-escort?view=${id}${legacy ? '&demo=1' : ''}`);
     const { container } = render(<TaskEscortPage />);
-    await waitFor(() => expect(read).toHaveBeenCalledTimes(1));
-    const nav = screen.getByRole('navigation', { name: '任务护航导航' });
-    expect(within(nav).getAllByRole('button')).toHaveLength(6);
-    expect(within(nav).getByRole('button', { name: label })).toHaveAttribute('aria-current', 'page');
-    expect(within(nav).queryByRole('button', { name: '工作台' })).not.toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: label })).toBeInTheDocument();
+    await screen.findByText('0 次运行');
+    expect(read).toHaveBeenCalledTimes(1);
+    expectNoSecondarySidebar(container);
+    expect(screen.getByRole('heading', { name: heading, level: 1 })).toBeInTheDocument();
+    expect(screen.getByText(/围绕工作流的每一次执行，完成「观测 → 诊断 → 优化 → 验证」/)).toBeInTheDocument();
+    const nav = screen.getByRole('tablist', { name: '任务护航导航' });
+    const tabs = within(nav).getAllByRole('tab');
+    expect(tabs).toHaveLength(6);
+    workspaceLabels.forEach((label, index) => expect(tabs[index]).toHaveAccessibleName(label));
+    expect(within(nav).queryByRole('tab', { name: '数据大盘' })).not.toBeInTheDocument();
+    expect(
+      within(nav)
+        .queryAllByRole('tab', { selected: true })
+        .map((tab) => tab.textContent?.trim()),
+    ).toEqual(selectedLabels);
+    expect(within(nav).getByRole('tab', { name: '工作台' })).toBeDisabled();
     expect(taskEscortService.listWorkflows).not.toHaveBeenCalled();
     expect(taskEscortService.listFlowRuns).not.toHaveBeenCalled();
     const root = container.querySelector('.task-escort-workspace-root')!;
-    expect(root.children).toHaveLength(1);
     expect(root.textContent).not.toMatch(/DEMO|无工作流|演示|合成|研发效能|真实只读|护航工作台/i);
     expect(screen.getByRole('button', { name: '产品导航' })).toHaveAttribute('aria-pressed', 'false');
     expect(screen.getByRole('button', { name: '工作区' })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.queryByRole('tab', { name: '进化任务' })).not.toBeInTheDocument();
-    expect(container.querySelector('.guard-sidebar')).toHaveClass(
-      id === 'editor' ? 'guard-sidebar-compact' : 'guard-sidebar',
-    );
   },
 );
 
@@ -166,16 +196,16 @@ it('reference aliases and old workbench deep links reach the new typed leaves an
   history.replace('/evolution-factory/task-escort?view=workbench&workflowId=real-a&runId=actual-run');
   render(<TaskEscortPage />);
   expect(await screen.findByTestId('parity-leaf')).toHaveTextContent('issues:real-a:actual-run');
-  fireEvent.click(screen.getByRole('button', { name: '可复用经验' }));
+  fireEvent.click(screen.getByRole('tab', { name: '可复用经验' }));
   expect(await screen.findByTestId('parity-leaf')).toHaveTextContent('experiences:real-a:actual-run');
 });
 
 it('navigation removes old demo but preserves host query/hash, and does not refetch generic samples', async () => {
-  history.replace('/evolution-factory/task-escort?demo=1&host=yes#detail');
+  history.replace('/evolution-factory/task-escort?view=runs&demo=1&host=yes#detail');
   render(<TaskEscortPage />);
   await waitFor(() => expect(read).toHaveBeenCalledTimes(1));
   for (const [id, label] of items.slice(1)) {
-    fireEvent.click(screen.getByRole('button', { name: label }));
+    fireEvent.click(screen.getByRole('tab', { name: label }));
     expect(new URLSearchParams(history.location.search).get('view')).toBe(id);
     expect(history.location.search).not.toContain('demo=');
     expect(history.location.search).toContain('host=yes');
@@ -192,6 +222,7 @@ it('dashboard keeps the actual legacy controller/scope, with sequential context 
     resolveWorkflows = resolve;
   });
   read.mockReturnValue(workflows);
+  history.replace('/evolution-factory/task-escort?view=dashboard');
   render(<TaskEscortPage />);
   await waitFor(() => expect(read).toHaveBeenCalledTimes(1));
   // Wait for metadata, not just request dispatch, before capturing workflow-selection callbacks.
@@ -234,8 +265,9 @@ it.each(items)(
     read.mockResolvedValue([]);
     history.replace(`/evolution-factory/task-escort?view=${id}&period=30d&demo=1&keep=yes#detail`);
     const before = history.location;
-    render(<TaskEscortPage />);
+    const { container } = render(<TaskEscortPage />);
     expect(await screen.findByRole('heading', { name: /让任务执行有迹可循/ })).toBeInTheDocument();
+    expectIntroductionShell(container);
     expect(screen.getByRole('button', { name: '创建第一个工作流' })).toBeEnabled();
     expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
     expect(screen.queryByTestId('parity-leaf')).not.toBeInTheDocument();
@@ -248,7 +280,7 @@ it.each(items)(
   },
 );
 
-it('the default Dashboard introduces empty collections and opens only the real creation dialog', async () => {
+it('the default introduction handles empty collections and opens only the real creation dialog', async () => {
   read.mockResolvedValue([]);
   render(<TaskEscortPage />);
   fireEvent.click(await screen.findByRole('button', { name: '创建第一个工作流' }));
@@ -261,7 +293,7 @@ it('the default Dashboard introduces empty collections and opens only the real c
   expect(history.location.search).toBe('');
 });
 
-it('Dashboard distinguishes pending, failed, successfully empty and revoked identity without empty flashes', async () => {
+it('default entry distinguishes pending, failed, successfully empty and revoked identity without empty flashes', async () => {
   let resolve!: (value: typeof rows) => void;
   read.mockImplementationOnce(
     () =>
@@ -299,7 +331,7 @@ it('Dashboard distinguishes pending, failed, successfully empty and revoked iden
 });
 
 it.each(['missing', ''])(
-  'Dashboard retains invalid explicit selection workflowId=%j even on an empty list',
+  'default entry retains invalid explicit selection workflowId=%j even on an empty list',
   async (id) => {
     read.mockResolvedValue([]);
     history.replace(`/evolution-factory/task-escort?workflowId=${id}&keep=yes#detail`);
@@ -369,8 +401,11 @@ it.each(items)(
     expect(history.location.hash).toBe('#detail');
     expect(container.textContent).not.toMatch(/DEMO|无工作流/i);
     expect(container.querySelector('.task-escort-workspace-root')).not.toHaveClass('task-escort-editor');
-    expect(container.querySelector('.guard-sidebar')).not.toHaveClass('guard-sidebar-compact');
-    expect(screen.getByRole('region', { name: '任务护航内容' })).toHaveClass('page-scroll', 'task-escort-introduction-page');
+    expectIntroductionShell(container);
+    expect(screen.getByRole('region', { name: '任务护航内容' })).toHaveClass(
+      'page-scroll',
+      'task-escort-introduction-page',
+    );
     expect(screen.queryByTestId('parity-leaf')).not.toBeInTheDocument();
     expect(mockLeafReads).toHaveBeenCalledTimes(readsBefore);
     expect(read).toHaveBeenCalledTimes(1);
@@ -380,9 +415,8 @@ it.each(items)(
     fireEvent.click(screen.getByRole('button', { name: '工作区' }));
     expect(history.location.search).toBe(search);
     expect(history.location.hash).toBe('#detail');
-    const destination = id === 'dashboard'
-      ? screen.getByRole('heading', { name: '数据大盘' })
-      : await screen.findByTestId('parity-leaf');
+    const destination =
+      id === 'dashboard' ? screen.getByRole('heading', { name: '数据大盘' }) : await screen.findByTestId('parity-leaf');
     expect(destination).toHaveTextContent(id === 'dashboard' ? '数据大盘' : `${id}:real-a:actual-run`);
     expect(screen.queryByRole('heading', { name: /让任务执行有迹可循/ })).not.toBeInTheDocument();
     expect(container.querySelector('.task-escort-workspace-root')).toHaveClass(
@@ -391,7 +425,7 @@ it.each(items)(
   },
 );
 
-it('the global Task Escort entry introduces nonempty workflows before returning to the default Dashboard', async () => {
+it('the global Task Escort entry introduces nonempty workflows and explicitly enters runs', async () => {
   const entry = navigationItems.find((item) => item.id === 'task-escort')!;
   expect(entry.path).toBe('/evolution-factory/task-escort?productNavigation=1');
   history.push(entry.path);
@@ -404,9 +438,10 @@ it('the global Task Escort entry introduces nonempty workflows before returning 
   expect(Dashboard).not.toHaveBeenCalled();
   expect(mockLeafReads).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: '工作区' }));
-  expect(await screen.findByRole('heading', { name: '数据大盘' })).toBeInTheDocument();
+  expect(await screen.findByTestId('parity-leaf')).toHaveTextContent('runs:real-a:');
   expect(history.location.pathname).toBe('/evolution-factory/task-escort');
-  expect(history.location.search).toBe('');
+  expect(new URLSearchParams(history.location.search).get('view')).toBe('runs');
+  expect(new URLSearchParams(history.location.search).has('productNavigation')).toBe(false);
   expect(screen.getByRole('button', { name: '工作区' })).toHaveAttribute('aria-pressed', 'true');
   expect(screen.queryByRole('heading', { name: /让任务执行有迹可循/ })).not.toBeInTheDocument();
   expect(read).toHaveBeenCalledTimes(1);
@@ -415,76 +450,106 @@ it('the global Task Escort entry introduces nonempty workflows before returning 
   expect(workflowAuthoringService.createBlank).not.toHaveBeenCalled();
 });
 
-it('product navigation preserves the implicit default Dashboard without adding a view or workflow selection', async () => {
-  history.replace('/evolution-factory/task-escort?host=yes#detail');
-  render(<TaskEscortPage />);
-  await screen.findByRole('heading', { name: '数据大盘' });
-  fireEvent.click(screen.getByRole('button', { name: '产品导航' }));
-  expect(new URLSearchParams(history.location.search).has('view')).toBe(false);
-  expect(new URLSearchParams(history.location.search).has('workflowId')).toBe(false);
-  fireEvent.click(screen.getByRole('button', { name: '工作区' }));
-  expect(history.location.search).toBe('?host=yes');
-  expect(history.location.hash).toBe('#detail');
-  expect(screen.getByRole('heading', { name: '数据大盘' })).toBeInTheDocument();
-});
+it.each([
+  ['', null],
+  ['?host=yes', 'yes'],
+  ['?demo=1', null],
+  ['?productNavigation=1&host=yes', 'yes'],
+])(
+  'a route without a functional target introduces nonempty workflows and enters runs explicitly: %s',
+  async (search, expectedHost) => {
+    history.replace(`/evolution-factory/task-escort${search}#detail`);
+    const before = history.location;
+    const { container } = render(<TaskEscortPage />);
+    expect(await screen.findByRole('heading', { name: /让任务执行有迹可循/ })).toBeInTheDocument();
+    expectIntroductionShell(container);
+    expect(history.location).toBe(before);
+    expect(Dashboard).not.toHaveBeenCalled();
+    expect(mockLeafReads).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: '工作区' }));
+    expect(await screen.findByTestId('parity-leaf')).toHaveTextContent('runs:real-a:');
+    const query = new URLSearchParams(history.location.search);
+    expect(query.get('view')).toBe('runs');
+    expect(query.has('productNavigation')).toBe(false);
+    expect(query.has('demo')).toBe(false);
+    expect(query.get('host')).toBe(expectedHost);
+    expect(history.location.hash).toBe('#detail');
+    expect(screen.getByRole('tab', { name: '运行概览' })).toHaveAttribute('aria-selected', 'true');
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(workflowAuthoringService.createBlank).not.toHaveBeenCalled();
+  },
+);
 
-it.each(items)('%s sidebar destination leaves product navigation and mounts the actual page', async (id, label) => {
-  history.replace('/evolution-factory/task-escort?view=runs&workflowId=real-a&runId=actual-run&productNavigation=1&host=yes#detail');
-  render(<TaskEscortPage />);
+it.each(items.slice(1))('%s tab is reached only after explicitly leaving product navigation', async (id, label) => {
+  history.replace(
+    '/evolution-factory/task-escort?view=runs&workflowId=real-a&runId=actual-run&productNavigation=1&host=yes#detail',
+  );
+  const { container } = render(<TaskEscortPage />);
   await screen.findByRole('heading', { name: /让任务执行有迹可循/ });
-  fireEvent.click(within(screen.getByRole('navigation', { name: '任务护航导航' })).getByRole('button', { name: label }));
+  expectIntroductionShell(container);
+  expect(screen.queryByRole('tab', { name: label })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: '工作区' }));
+  await screen.findByTestId('parity-leaf');
+  fireEvent.click(within(screen.getByRole('tablist', { name: '任务护航导航' })).getByRole('tab', { name: label }));
   expect(new URLSearchParams(history.location.search).has('productNavigation')).toBe(false);
   expect(new URLSearchParams(history.location.search).get('view')).toBe(id);
   expect(new URLSearchParams(history.location.search).get('workflowId')).toBe('real-a');
   expect(new URLSearchParams(history.location.search).get('runId')).toBe('actual-run');
   expect(history.location.search).toContain('host=yes');
   expect(history.location.hash).toBe('#detail');
-  const destination = id === 'dashboard'
-    ? screen.getByRole('heading', { name: '数据大盘' })
-    : await screen.findByTestId('parity-leaf');
-  expect(destination).toHaveTextContent(id === 'dashboard' ? '数据大盘' : `${id}:real-a:actual-run`);
+  expect(await screen.findByTestId('parity-leaf')).toHaveTextContent(`${id}:real-a:actual-run`);
   expect(screen.queryByRole('heading', { name: /让任务执行有迹可循/ })).not.toBeInTheDocument();
 });
 
-it.each([false, true])('confirmed creation exits product navigation and opens the actual new workflow; empty=%s', async (empty) => {
-  read.mockResolvedValueOnce(empty ? [] : rows);
-  history.replace(`/evolution-factory/task-escort?view=runs${empty ? '' : '&workflowId=real-a&runId=actual-run'}&productNavigation=1&host=yes#detail`);
-  const created = { id: 'created-flow', title: '新工作流', version: '1.0.0', nodes: [] };
-  jest.mocked(workflowAuthoringService.createBlank).mockResolvedValueOnce(created);
-  render(<TaskEscortPage />);
-  await screen.findByRole('heading', { name: /让任务执行有迹可循/ });
-  fireEvent.click(screen.getByRole('button', { name: empty ? '创建第一个工作流' : '新建工作流' }));
-  expect(workflowAuthoringService.createBlank).not.toHaveBeenCalled();
-  fireEvent.change(screen.getByRole('textbox', { name: '工作流 ID' }), { target: { value: created.id } });
-  fireEvent.change(screen.getByRole('textbox', { name: '工作流名称' }), { target: { value: created.title } });
-  read.mockResolvedValue([{ ...rows[0], ...created }]);
-  fireEvent.click(screen.getByRole('button', { name: '创建' }));
-  expect(await screen.findByTestId('parity-leaf')).toHaveTextContent('editor:created-flow:');
-  expect(workflowAuthoringService.createBlank).toHaveBeenCalledWith(
-    { workflowId: created.id, title: created.title },
-    { user_id: 'user-a' },
-    expect.any(AbortSignal),
-  );
-  expect(new URLSearchParams(history.location.search).has('productNavigation')).toBe(false);
-  expect(new URLSearchParams(history.location.search).has('runId')).toBe(false);
-  expect(history.location.search).toContain('host=yes');
-  expect(history.location.hash).toBe('#detail');
-  expect(read).toHaveBeenCalledTimes(2);
-  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-  expect(screen.queryByRole('heading', { name: /让任务执行有迹可循/ })).not.toBeInTheDocument();
-});
+it.each([false, true])(
+  'confirmed creation exits product navigation and opens the actual new workflow; empty=%s',
+  async (empty) => {
+    read.mockResolvedValueOnce(empty ? [] : rows);
+    history.replace(
+      `/evolution-factory/task-escort?view=runs${
+        empty ? '' : '&workflowId=real-a&runId=actual-run'
+      }&productNavigation=1&host=yes#detail`,
+    );
+    const created = { id: 'created-flow', title: '新工作流', version: '1.0.0', nodes: [] };
+    jest.mocked(workflowAuthoringService.createBlank).mockResolvedValueOnce(created);
+    render(<TaskEscortPage />);
+    await screen.findByRole('heading', { name: /让任务执行有迹可循/ });
+    fireEvent.click(screen.getByRole('button', { name: empty ? '创建第一个工作流' : '新建工作流' }));
+    expect(workflowAuthoringService.createBlank).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByRole('textbox', { name: '工作流 ID' }), { target: { value: created.id } });
+    fireEvent.change(screen.getByRole('textbox', { name: '工作流名称' }), { target: { value: created.title } });
+    read.mockResolvedValue([{ ...rows[0], ...created }]);
+    fireEvent.click(screen.getByRole('button', { name: '创建' }));
+    expect(await screen.findByTestId('parity-leaf')).toHaveTextContent('editor:created-flow:');
+    expect(workflowAuthoringService.createBlank).toHaveBeenCalledWith(
+      { workflowId: created.id, title: created.title },
+      { user_id: 'user-a' },
+      expect.any(AbortSignal),
+    );
+    expect(new URLSearchParams(history.location.search).has('productNavigation')).toBe(false);
+    expect(new URLSearchParams(history.location.search).has('runId')).toBe(false);
+    expect(history.location.search).toContain('host=yes');
+    expect(history.location.hash).toBe('#detail');
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: /让任务执行有迹可循/ })).not.toBeInTheDocument();
+  },
+);
 
-it.each(['403 forbidden', '工作流列表格式无效'])('manual guide marker never masks workflow read failure: %s', async (message) => {
-  read.mockRejectedValueOnce(new Error(message));
-  history.replace('/evolution-factory/task-escort?view=runs&productNavigation=1');
-  render(<TaskEscortPage />);
-  expect(await screen.findByText(message)).toBeInTheDocument();
-  expect(screen.queryByRole('heading', { name: /让任务执行有迹可循/ })).not.toBeInTheDocument();
-  expect(screen.queryByTestId('parity-leaf')).not.toBeInTheDocument();
-  expect(Dashboard).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole('button', { name: '重试读取' }));
-  expect(await screen.findByRole('heading', { name: /让任务执行有迹可循/ })).toBeInTheDocument();
-});
+it.each(['403 forbidden', '工作流列表格式无效'])(
+  'manual guide marker never masks workflow read failure: %s',
+  async (message) => {
+    read.mockRejectedValueOnce(new Error(message));
+    history.replace('/evolution-factory/task-escort?view=runs&productNavigation=1');
+    render(<TaskEscortPage />);
+    expect(await screen.findByText(message)).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: /让任务执行有迹可循/ })).not.toBeInTheDocument();
+    expect(screen.queryByTestId('parity-leaf')).not.toBeInTheDocument();
+    expect(Dashboard).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: '重试读取' }));
+    expect(await screen.findByRole('heading', { name: /让任务执行有迹可循/ })).toBeInTheDocument();
+  },
+);
 
 it.each(['missing', ''])('manual guide marker cannot hide inaccessible selection workflowId=%j', async (id) => {
   history.replace(`/evolution-factory/task-escort?productNavigation=1&workflowId=${id}`);
@@ -531,7 +596,7 @@ it('opening product navigation from the dirty editor uses the existing history g
   expect(history.location).toBe(before);
   expect(screen.getByRole('dialog', { name: '未保存编辑' })).toBeInTheDocument();
   expect(container.querySelector('.task-escort-workspace-root')).toHaveClass('task-escort-editor');
-  expect(container.querySelector('.guard-sidebar')).toHaveClass('guard-sidebar-compact');
+  expectNoSecondarySidebar(container);
   fireEvent.click(screen.getByRole('button', { name: '继续编辑' }));
   expect(history.location).toBe(before);
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
@@ -539,7 +604,7 @@ it('opening product navigation from the dirty editor uses the existing history g
   fireEvent.click(screen.getByRole('button', { name: '放弃并离开' }));
   expect(await screen.findByRole('heading', { name: /让任务执行有迹可循/ })).toBeInTheDocument();
   expect(container.querySelector('.task-escort-workspace-root')).not.toHaveClass('task-escort-editor');
-  expect(container.querySelector('.guard-sidebar')).not.toHaveClass('guard-sidebar-compact');
+  expectIntroductionShell(container);
   expect(history.location.hash).toBe('#detail');
   expect(new URLSearchParams(history.location.search).get('runId')).toBe('actual-run');
 });
@@ -549,4 +614,112 @@ it.each(['0', 'true', 'other'])('ignores unknown product-navigation marker value
   render(<TaskEscortPage />);
   expect(await screen.findByTestId('parity-leaf')).toHaveTextContent('runs:real-a:');
   expect(screen.queryByRole('heading', { name: /让任务执行有迹可循/ })).not.toBeInTheDocument();
+});
+
+it.each(items.slice(1))(
+  '%s has a real selected tab/panel association outside the workflow context bar',
+  async (id, label) => {
+    history.replace(`/evolution-factory/task-escort?view=${id}&workflowId=real-a`);
+    render(<TaskEscortPage />);
+    await screen.findByTestId('parity-leaf');
+    const selected = screen.getByRole('tab', { name: label, selected: true });
+    const panel = screen.getByRole('tabpanel', { name: label });
+    expect(selected.id).not.toBe('');
+    expect(panel.id).not.toBe('');
+    expect(selected).toHaveAttribute('aria-controls', panel.id);
+    expect(panel).toHaveAttribute('aria-labelledby', selected.id);
+    expect(document.getElementById(selected.getAttribute('aria-controls')!)).toBe(panel);
+    expect(within(panel).getByTestId('parity-leaf')).toHaveTextContent(`${id}:real-a:`);
+    expect(panel).not.toContainElement(screen.getByRole('tablist', { name: '任务护航导航' }));
+    expect(panel).not.toContainElement(screen.getByRole('combobox', { name: /切换工作流/ }));
+  },
+);
+
+it('disabled workbench cannot navigate to issues or present fabricated pending totals', async () => {
+  history.replace('/evolution-factory/task-escort?view=runs&workflowId=real-a&runId=actual-run#detail');
+  render(<TaskEscortPage />);
+  await screen.findByTestId('parity-leaf');
+  const workbench = screen.getByRole('tab', { name: '工作台' });
+  expect(workbench).toBeDisabled();
+  expect(workbench).toHaveAccessibleDescription(/读写/);
+  expect(workbench).toHaveAccessibleDescription(/未接入|尚未接入|暂未接入/);
+  expect(workbench.textContent?.trim()).toBe('工作台');
+  const before = history.location;
+  const readsBefore = mockLeafReads.mock.calls.length;
+  fireEvent.click(workbench);
+  expect(history.location).toBe(before);
+  expect(mockLeafReads).toHaveBeenCalledTimes(readsBefore);
+  expect(screen.getByTestId('parity-leaf')).toHaveTextContent('runs:real-a:actual-run');
+});
+
+it.each([
+  ['?tab=overview&workflowId=real-a&runId=actual-run', 'runs'],
+  ['?tab=evolution&evoTab=remedies&workflowId=real-a', 'experiences'],
+  ['?tab=editor&workflowId=real-a&nodeId=actual-node', 'editor'],
+  ['?tab=management&workflowId=real-a', 'settings'],
+  ['?workflowId=real-a&runId=actual-run', 'runs'],
+  ['?runId=actual-run', 'runs'],
+])(
+  'an explicit functional or workflow/run target bypasses default introduction and roundtrips intact: %s',
+  async (search, page) => {
+    history.replace(`/evolution-factory/task-escort${search}&host=yes&host=other#detail`);
+    const original = history.location.search;
+    const { container } = render(<TaskEscortPage />);
+    expect(await screen.findByTestId('parity-leaf')).toHaveTextContent(`${page}:real-a:`);
+    expect(screen.queryByRole('heading', { name: /让任务执行有迹可循/ })).not.toBeInTheDocument();
+    expectNoSecondarySidebar(container);
+    fireEvent.click(screen.getByRole('button', { name: '产品导航' }));
+    await screen.findByRole('heading', { name: /让任务执行有迹可循/ });
+    expectIntroductionShell(container);
+    fireEvent.click(screen.getByRole('button', { name: '工作区' }));
+    expect(await screen.findByTestId('parity-leaf')).toHaveTextContent(`${page}:real-a:`);
+    expect(history.location.search).toBe(original);
+    expect(history.location.hash).toBe('#detail');
+    expect(read).toHaveBeenCalledTimes(1);
+  },
+);
+
+it('switching workflow after leaving introduction preserves the tab but drops only the old workflow detail focus', async () => {
+  read.mockResolvedValue([...rows, { ...rows[0], id: 'real-b', title: '真实工作流 B' }]);
+  history.replace(
+    '/evolution-factory/task-escort?tab=editor&workflowId=real-a&runId=old-run&nodeId=old-node&productNavigation=1&host=yes#detail',
+  );
+  render(<TaskEscortPage />);
+  await screen.findByRole('heading', { name: /让任务执行有迹可循/ });
+  fireEvent.click(screen.getByRole('button', { name: '工作区' }));
+  await screen.findByTestId('parity-leaf');
+  fireEvent.click(screen.getByRole('combobox', { name: /切换工作流/ }));
+  fireEvent.click(await screen.findByRole('button', { name: /真实工作流 B/ }));
+  expect(await screen.findByTestId('parity-leaf')).toHaveTextContent('editor:real-b:');
+  const query = new URLSearchParams(history.location.search);
+  expect(query.get('tab')).toBe('editor');
+  expect(query.get('workflowId')).toBe('real-b');
+  expect(query.has('runId')).toBe(false);
+  expect(query.has('nodeId')).toBe(false);
+  expect(query.has('productNavigation')).toBe(false);
+  expect(query.get('host')).toBe('yes');
+  expect(history.location.hash).toBe('#detail');
+  expect(read).toHaveBeenCalledTimes(1);
+});
+
+it('dirty editor tab navigation remains blocked until the existing leave guard is confirmed', async () => {
+  mockEditorDirty = true;
+  history.replace('/evolution-factory/task-escort?view=editor&workflowId=real-a&runId=actual-run#detail');
+  const { container } = render(<TaskEscortPage />);
+  await screen.findByTestId('parity-leaf');
+  const before = history.location;
+  fireEvent.click(screen.getByRole('tab', { name: '问题与优化' }));
+  expect(history.location).toBe(before);
+  expect(screen.getByRole('tab', { name: '编辑器' })).toHaveAttribute('aria-selected', 'true');
+  expect(screen.getByRole('dialog', { name: '未保存编辑' })).toBeInTheDocument();
+  expect(container.querySelector('.task-escort-workspace-root')).toHaveClass('task-escort-editor');
+  fireEvent.click(screen.getByRole('button', { name: '继续编辑' }));
+  expect(history.location).toBe(before);
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('tab', { name: '问题与优化' }));
+  fireEvent.click(screen.getByRole('button', { name: '放弃并离开' }));
+  expect(await screen.findByTestId('parity-leaf')).toHaveTextContent('issues:real-a:actual-run');
+  expect(screen.getByRole('tab', { name: '问题与优化' })).toHaveAttribute('aria-selected', 'true');
+  expect(history.location.hash).toBe('#detail');
+  expectNoSecondarySidebar(container);
 });

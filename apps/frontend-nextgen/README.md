@@ -365,6 +365,13 @@ requests are GET-only; write actions stay unsupported, and read failures never
 fall back to demo data. Fixture modules are not reachable from the formal page.
 See the [approved feature scope and validation handoff](specs/2026-11-18-task-escort-readonly/spec.md)
 and its [file ownership manifest](specs/2026-11-18-task-escort-readonly/ownership-manifest.json).
+The [UI alignment contract](docs/task-escort-ui-alignment-20261126.md#demo-shell-correction--2026-12-05)
+defines the reference shell: one shared header, no second sidebar, introduction
+without workspace controls, and a real-workflow context bar plus horizontal tabs
+inside the workspace. The independent Workbench tab remains explicitly
+unavailable until its protocol is integrated; reference sample data never
+becomes production evidence.
+
 ## Conversation session origins
 
 The conversation sidebar sends `f_user_id=<current Human>` for the current

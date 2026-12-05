@@ -1,6 +1,26 @@
 import type { PageId } from '@/domain/taskEscortWorkspace/types';
 
 type FormalPage = Exclude<PageId, 'workbench'>;
+const detailKeys = [
+  'baseline',
+  'current',
+  'repairTaskId',
+  'runId',
+  'analysisId',
+  'issueSignature',
+  'issueId',
+  'nodeId',
+  'stepId',
+  'experienceId',
+  'suggestionId',
+];
+
+/** A requested destination or resource must not be replaced by the bare-route introduction. */
+export function hasWorkspaceTarget(search: string): boolean {
+  const query = new URLSearchParams(search);
+  return ['view', 'tab', 'evoTab', 'workflowId', ...detailKeys].some((key) => query.has(key));
+}
+
 const aliases: Record<string, FormalPage> = {
   dashboard: 'dashboard',
   runs: 'runs',
@@ -21,7 +41,8 @@ export function readWorkspacePage(search: string): FormalPage {
   if (view) return Object.prototype.hasOwnProperty.call(aliases, view) ? aliases[view] : 'dashboard';
   const tab = query.get('tab');
   if (tab === 'evolution') return query.get('evoTab') === 'remedies' ? 'experiences' : 'issues';
-  return tab && Object.prototype.hasOwnProperty.call(aliases, tab) ? aliases[tab] : 'dashboard';
+  if (!tab) return 'runs';
+  return Object.prototype.hasOwnProperty.call(aliases, tab) ? aliases[tab] : 'dashboard';
 }
 
 /** Product guidance is an overlay on the current real selection, not another workspace page. */
@@ -68,20 +89,7 @@ export function workspaceSelectionSearch(search: string, id: string, currentId: 
   query.delete('productNavigation');
   query.set('workflowId', id);
   if (id !== currentId) {
-    for (const key of [
-      'baseline',
-      'current',
-      'repairTaskId',
-      'runId',
-      'analysisId',
-      'issueSignature',
-      'issueId',
-      'nodeId',
-      'stepId',
-      'experienceId',
-      'suggestionId',
-    ])
-      query.delete(key);
+    for (const key of detailKeys) query.delete(key);
   }
   return `?${query.toString()}`;
 }

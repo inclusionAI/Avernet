@@ -6,7 +6,10 @@ import {
 } from '@/services/taskEscortParity/workspaceNavigation';
 
 it.each([
-  ['', 'dashboard'],
+  ['', 'runs'],
+  ['?host=yes', 'runs'],
+  ['?workflowId=wf-a&runId=run-a', 'runs'],
+  ['?runId=run-a', 'runs'],
   ['?view=workbench', 'issues'],
   ['?view=runs&tab=editor', 'runs'],
   ['?view=missing', 'dashboard'],

@@ -182,3 +182,75 @@ passed (33 tests).
 These are source and mocked-test results, not browser or live API evidence.
 Live visual alignment with the historical URL/DEMO, supported-runtime full CI,
 merge and deployment are not established by this verification.
+
+## Demo-shell correction — 2026-12-05
+
+The current user acceptance explicitly rejects the additional Task Guard
+sidebar. This amendment supersedes the earlier six-sidebar-navigation and
+implicit-Dashboard presentation requirements; historical validation above does
+not establish visual parity. The frozen r2 reference hash above is unchanged.
+The reference's sample data, simulated actions and DEMO controls are not live
+product contracts.
+
+### Presentation contract
+
+- Keep the existing application-wide navigation. Task Escort must not mount
+  another branded sidebar, grouped vertical navigation, compact editor sidebar,
+  resize handle, or persisted-width placeholder at any breakpoint.
+- Use one common page header: **任务护航**, its lifecycle description, and the
+  **产品导航 / 工作区** presentation switch on the right. The introduction is
+  directly below this header; it has no workflow context bar or feature tabs.
+- The workspace places a real workflow context bar below the common header,
+  followed by horizontally scrollable feature tabs and the current content.
+  The reference order is **运行概览、问题与优化、可复用经验、工作台、编辑器、管理设置**.
+  The independent Workbench protocol is not implemented: its tab is disabled
+  with an explicit reason, without invented approval counts or simulated writes.
+  Existing legacy `workbench` deep links retain their Issues compatibility alias;
+  this does not make that alias an independent Workbench implementation.
+- Explicit `view=dashboard` links retain the real Dashboard and authorization,
+  but Dashboard is not substituted for a reference feature tab. The editor keeps
+  its own palette, canvas and inspector; removing the outer sidebar must not
+  remove editor controls or its dirty-navigation guard.
+- With no explicit view/tab or resource selection, the bare route introduces the
+  product after the identity-bound workflow list has actually loaded. The guide
+  marker can still open the introduction over a valid explicit selection.
+  Entering the workspace without an explicit functional or resource target opens
+  **运行概览** and writes that destination. Explicit destinations, including
+  resource-only selections without a view/tab, retain their query, selection
+  and hash through a guide round trip. Loading, errors, invalid selections and
+  identity readiness remain authoritative, including on the bare route.
+- Tabs expose selected state and panel associations, support arrow/Home/End
+  keyboard navigation and skip unavailable destinations. Narrow screens scroll
+  the tab strip instead of restoring another sidebar. Intro layout spacing and
+  breakpoints follow the frozen reference, using shared semantic tokens.
+
+This is a presentation/navigation correction only. It does not change backend
+protocols, permission checks, real workflow creation confirmation, editor save
+or publication, or install a demo application. Visual verification must exercise
+the assembled application separately from unit tests and code/PR integration.
+
+### Verification boundary
+
+The regression baseline failed before the shell correction (75 failures /
+84 passes across six selected suites). After the correction and independent
+review's keyboard-focus fix, the public frontend's Open Core check and full
+`npm run ci` passed on Node v24.13.0: 995 suites / 9,116 tests, followed by the
+production build. This is local verification, not execution on the CI-pinned
+Node 22 runtime.
+
+The enterprise assembly passed its typecheck, lint, production build and
+mandatory guardrails. Both Task Escort test folders plus the three shared
+navigation suites passed there (70 suites / 951 tests). The 17 modified or
+removed source/test paths matched the assembly, including deletion of the resize
+hook. Public-owned test assembly checks passed; the added ownership paths had
+no same-path enterprise copies or enterprise-only assertions to overwrite.
+Independent read-only review found no remaining blocking source/test issues.
+
+The assembled PRE-connected development server compiled successfully, without
+mocking authenticated identity or workflow data. Browser navigation was blocked
+by an untrusted local HTTPS certificate (`ERR_CERT_AUTHORITY_INVALID`); no
+security interstitial was bypassed. Rendered layout, responsive behavior,
+keyboard-focus visibility and live API access remain unverified. These results
+do not establish visual parity, source integration, a new deployment PR, or a
+deployment. Human-assisted browser access and visual verification remain
+required before promoting this correction.
