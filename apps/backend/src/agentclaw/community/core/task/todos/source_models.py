@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Literal
+from urllib.parse import urlsplit
 
 TodoSourceWorkItemKind = Literal["req", "task", "bug"]
 TodoSourceContainerKind = Literal["workspace", "project"]
@@ -56,6 +58,65 @@ def normalize_todo_source_metadata(value: object) -> dict[str, str]:
     if len(encoded) > MAX_TODO_SOURCE_METADATA_JSON_BYTES:
         raise ValueError("source metadata exceeds the maximum JSON size")
     return normalized
+
+
+def normalize_todo_source_input(value: object) -> TodoSourceInput:
+    """Validate and normalize one source snapshot before persistence."""
+
+    if not isinstance(value, TodoSourceInput):
+        raise ValueError("source must be a TodoSourceInput")
+    if value.source_type != "dima":
+        raise ValueError("source type is invalid")
+    url = _optional_source_text(
+        value.url,
+        "source url",
+        MAX_TODO_SOURCE_URL_LENGTH,
+    )
+    if url is not None:
+        parsed = urlsplit(url)
+        if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+            raise ValueError("source url is invalid")
+    updated_at = _optional_source_text(
+        value.updated_at,
+        "source updated_at",
+        MAX_TODO_SOURCE_UPDATED_AT_LENGTH,
+    )
+    if updated_at is not None:
+        try:
+            datetime.fromisoformat(updated_at.replace("Z", "+00:00"))
+        except ValueError as exc:
+            raise ValueError("source updated_at is invalid") from exc
+    return TodoSourceInput(
+        source_type="dima",
+        container_id=_required_source_text(
+            value.container_id,
+            "source container_id",
+            MAX_TODO_SOURCE_CONTAINER_ID_LENGTH,
+        ),
+        item_id=_required_source_text(
+            value.item_id,
+            "source item_id",
+            MAX_TODO_SOURCE_ITEM_ID_LENGTH,
+        ),
+        url=url,
+        updated_at=updated_at,
+        metadata=normalize_todo_source_metadata(value.metadata),
+    )
+
+
+def _required_source_text(value: object, field: str, maximum: int) -> str:
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"{field} is required")
+    normalized = value.strip()
+    if len(normalized) > maximum:
+        raise ValueError(f"{field} exceeds the maximum length")
+    return normalized
+
+
+def _optional_source_text(value: object, field: str, maximum: int) -> str | None:
+    if value is None:
+        return None
+    return _required_source_text(value, field, maximum)
 
 
 @dataclass(frozen=True)

@@ -12,6 +12,7 @@ Use the [repository knowledge standard](../../../docs/agents/knowledge-standard.
 
 ## Existing change records
 
+- [2026-12-04-unified-dima-import](2026-12-04-unified-dima-import/spec.md): unified manual/automatic Dima import entry, shared snapshot mapping, idempotent refresh, transactional Todo+binding+audit writes, unique-constraint concurrency fallback, and queryable import audit.
 - [2026-12-04-context-collab-g2-harness](2026-12-04-context-collab-g2-harness/spec.md): G2 supervision ownership, shared pure timing/identity policy and L6 atomic SQL adaptation; see the record for verification and external-integration limits.
 
 - [2026-11-29-todo-product-status](2026-11-29-todo-product-status/status.md): **Status report, not a full spec — updated 2026-11-29.** Bot-team Todo creation, execution, six-state progress, interaction entry and Inbox/DingTalk notification main path are described as complete; remaining work is per-Bot dispatch inside a Bot team, in-stage progress summaries, real Bot dispatch for interactions and non-text artifact verification. Release and environment acceptance remain unverified.

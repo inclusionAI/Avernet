@@ -109,6 +109,9 @@ from agentclaw.community.core.task.todos.execution_protocol import (
 from agentclaw.community.core.task.todos.gate_failure_scheduler import (
     TodoGateFailureScheduler,
 )
+from agentclaw.community.core.task.todos.import_audit_query_protocol import (
+    TodoImportAuditQueryServiceProtocol,
+)
 from agentclaw.community.core.task.todos.notification_publisher_protocol import (
     TodoNotificationPublisherProtocol,
 )
@@ -182,6 +185,9 @@ from agentclaw.community.core.task.todos.services.todo_bot_team_service import (
 )
 from agentclaw.community.core.task.todos.services.todo_execution_service import (
     TodoExecutionService,
+)
+from agentclaw.community.core.task.todos.services.todo_import_audit_service import (
+    TodoImportAuditQueryService,
 )
 from agentclaw.community.core.task.todos.services.todo_product_creation_service import (
     TodoProductCreationService,
@@ -295,6 +301,11 @@ class TaskTodoBindings(Module):
         binder.bind(
             TodoAutoImportServiceProtocol,
             to=TodoAutoImportService,
+            scope=singleton,
+        )
+        binder.bind(
+            TodoImportAuditQueryServiceProtocol,
+            to=TodoImportAuditQueryService,
             scope=singleton,
         )
         binder.bind(

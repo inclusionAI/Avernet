@@ -13,6 +13,9 @@ from agentclaw.community.core.task.todos.models import (
 from agentclaw.community.core.task.todos.product_creation_models import (
     TodoDimaImportResult,
 )
+from agentclaw.community.core.task.todos.todo_import_models import (
+    TodoImportAuditRecord,
+)
 
 from .schemas import (
     CreateTodoExecutorRequest,
@@ -115,4 +118,38 @@ class ImportDimaTodosResponse(BaseModel):
             items=[
                 ImportDimaTodosResultResponse.from_record(record) for record in records
             ]
+        )
+
+
+class TodoImportAuditResponse(BaseModel):
+    """One queryable unified-import audit event."""
+
+    audit_id: str
+    todo_id: str
+    space_id: int
+    source_type: str
+    source_container_id: str
+    source_item_id: str
+    trigger_type: str
+    imported_by: str
+    trigger_rule_id: str | None = None
+    action: str
+    detail: str
+    created_at: str
+
+    @classmethod
+    def from_record(cls, record: TodoImportAuditRecord) -> "TodoImportAuditResponse":
+        return cls(
+            audit_id=record.audit_id,
+            todo_id=record.todo_id,
+            space_id=record.space_id,
+            source_type=record.source_type,
+            source_container_id=record.source_container_id,
+            source_item_id=record.source_item_id,
+            trigger_type=record.trigger_type,
+            imported_by=record.imported_by,
+            trigger_rule_id=record.trigger_rule_id,
+            action=record.action,
+            detail=record.detail,
+            created_at=record.created_at.isoformat(),
         )
