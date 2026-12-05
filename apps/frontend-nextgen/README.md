@@ -27,6 +27,13 @@ npm run check:open-core
 npm run ci
 ```
 
+## Template and live model catalogs
+
+Creation reads the selected template version's public `ext_config.model_providers[].models`.
+Existing sessions and routines read the addressed Bot's paginated model API, not the template snapshot.
+A provider-qualified Codex model keeps its full `codex/provider/<provider>/<native-id>` (the native ID may contain slashes) plus `runtime: "codex"` when selected.
+Search and truncation only change the display. A model appearing in the list does not certify vision, reasoning or tool support.
+
 ## Scheduled-task runtime targets
 
 Refreshing execution history sends `GET /routines/{id}/runs` with the task's

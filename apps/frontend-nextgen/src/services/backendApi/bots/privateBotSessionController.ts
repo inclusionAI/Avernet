@@ -40,6 +40,9 @@ export interface BotMessagePageDto {
 }
 
 export interface BotModelDto {
+  runtime?: string;
+  display_name?: string;
+  upstream_provider_name?: string;
   model_id: string;
   name: string;
   provider: string;
@@ -152,7 +155,7 @@ export function updateBotSession(
   botId: string,
   sessionId: string,
   params: BotRequestParams,
-  body: { model?: string; title?: string },
+  body: { model?: string; title?: string; runtime?: 'codex' },
 ) {
   return backendRequest<BackendApiEnvelope<BotSessionDto>>(`/openapi/v1/bots/${botId}/sessions/${sessionId}`, {
     method: 'PATCH',

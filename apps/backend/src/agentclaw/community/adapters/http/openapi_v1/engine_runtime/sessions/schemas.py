@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, SerializerFunctionWrapHandler, model_serializer
+from pydantic import BaseModel, ConfigDict, Field, SerializerFunctionWrapHandler, model_serializer, model_validator
 
 from agentclaw.community.adapters.http.openapi_v1.contracts import Page
 from agentclaw.community.adapters.http.openapi_v1.engine_runtime.enums import (
@@ -190,6 +191,13 @@ class SessionUpdate(BaseModel):
     # nothing on an engine modelling no working directory, so it stays a 422.
     title: str | None = Field(default=None, description="New session title.")
     model: str | None = Field(default=None, description="New model.")
+    runtime: Literal["codex"] | None = Field(default=None, description="Use with a template provider-qualified Codex model.")
+
+    @model_validator(mode="after")
+    def validate_provider_runtime(self) -> "SessionUpdate":
+        if self.runtime and not re.fullmatch(r"codex/provider/[a-z][a-z0-9_-]{0,63}/.+", self.model or ""):
+            raise ValueError("runtime requires a provider-qualified Codex model")
+        return self
 
 
 class SessionFileUpload(BaseModel):

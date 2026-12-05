@@ -1,5 +1,6 @@
 import { Button } from '@/components/ui/Button';
 import { cn } from '@/utils/cn';
+import { getProviderModelDisplayName } from '@/utils/templateModelProviders';
 import { Check, ChevronDown, ChevronRight, X } from 'lucide-react';
 import React from 'react';
 import type { ModelOption } from './CodingModelConfigField';
@@ -11,6 +12,7 @@ import {
   getModelRuntime,
   getRuntimeIcon,
 } from './compat/runtime';
+import { ProviderModelGroups } from './ProviderModelGroups';
 interface CodingModelSelectorProps {
   disabled: boolean;
   selectedModel: ModelOption | null;
@@ -50,6 +52,7 @@ export function CodingModelSelector({
     return (
       <Button
         key={`${runtime}:${model.id}`}
+        title={`${getProviderModelDisplayName(model)} · ${model.id}`}
         type="button"
         variant="ghost"
         onClick={() => onSelect(model)}
@@ -93,17 +96,10 @@ export function CodingModelSelector({
   );
   const providerOptions = (models: ModelOption[]) => (
     <>
-      {Object.entries(
-        models
-          .filter((model) => !isCodefuseAuthPlaceholder(model))
-          .reduce<Record<string, ModelOption[]>>((groups, model) => {
-            const provider = model.provider || 'Other';
-            (groups[provider] ||= []).push(model);
-            return groups;
-          }, {}),
-      ).map(([provider, providerModels]) => (
-        <div key={provider}>{providerModels.map(renderModelOption)}</div>
-      ))}
+      <ProviderModelGroups
+        models={models.filter((model) => !isCodefuseAuthPlaceholder(model))}
+        renderModel={renderModelOption}
+      />
       {models.some(isCodefuseAuthPlaceholder) ? authPanel : null}
     </>
   );
@@ -127,8 +123,8 @@ export function CodingModelSelector({
             className: selectedModel ? 'text-blue-500' : 'text-slate-400',
           })}
           {selectedModel ? (
-            <span className="truncate">
-              {selectedModel.displayName || selectedModel.display_name || selectedModel.name || selectedModel.id}
+            <span title={getProviderModelDisplayName(selectedModel)} className="truncate">
+              {getProviderModelDisplayName(selectedModel)}
             </span>
           ) : isResolvingInitialModel ? (
             <span className="text-slate-400">模型列表加载中...</span>
@@ -163,7 +159,7 @@ export function CodingModelSelector({
         <div className="absolute z-50 mt-1 max-h-80 w-full overflow-hidden rounded-lg border border-input bg-background shadow-lg">
           {groupedEntries.length > 0 ? (
             <div className="flex max-h-80 min-h-[120px] overflow-hidden">
-              <div className="min-h-0 w-44 shrink-0 max-h-80 overflow-y-auto overscroll-contain border-r border-divider bg-slate-50/70">
+              <div className="min-h-0 w-1/3 max-w-44 shrink-0 max-h-80 overflow-y-auto overscroll-contain border-r border-divider bg-slate-50/70">
                 {groupedEntries.map(([runtime, runtimeModels]) => {
                   const active = activeRuntimeGroup === runtime;
                   const count = runtimeModels.filter((model) => !!model.id).length;

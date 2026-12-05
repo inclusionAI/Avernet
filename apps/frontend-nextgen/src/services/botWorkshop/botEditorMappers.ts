@@ -1,3 +1,4 @@
+import { templateProviderRuntime } from '@/utils/templateModelProviders';
 import type {
   BotEditorResource,
   BotEditorRoutine,
@@ -77,6 +78,7 @@ export const mapRoutine = (item: RoutineDto): BotEditorRoutine => ({
   enabled: item.enabled,
   timezone: item.timezone,
   model: item.model ?? undefined,
+  ...(item.runtime ? { runtime: item.runtime } : {}),
   timeoutSecs: item.timeout_secs ?? undefined,
   modifiedAt: item.gmt_modified,
   nextRunAt: item.next_run_at,
@@ -89,6 +91,7 @@ export const toRoutineWrite = (input: BotEditorRoutineInput) => ({
   enabled: input.enabled,
   timezone: input.timezone,
   model: input.model || undefined,
+  ...(templateProviderRuntime(input.model) ? { runtime: templateProviderRuntime(input.model) } : {}),
   timeout_secs: input.timeoutSecs,
 });
 

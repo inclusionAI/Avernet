@@ -428,7 +428,7 @@ it('定时任务模型通过 Bot 模型 OpenAPI 按需加载', async () => {
   await expect(botEditorService.listRoutineModels('bot-1', 'owner-1')).resolves.toEqual([
     { id: 'qwen-max', name: 'Qwen Max', provider: 'qwen' },
   ]);
-  expect(controller.listModels).toHaveBeenCalledWith('bot-1', 'owner-1');
+  expect(controller.listModels).toHaveBeenCalledWith('bot-1', 'owner-1', { page: 1 });
 });
 
 it('超过 20 项时明确拒绝，不静默截断提交', async () => {
