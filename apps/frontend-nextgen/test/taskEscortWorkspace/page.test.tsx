@@ -6,6 +6,7 @@ import { Dashboard } from '@/pages/TaskEscort/Dashboard';
 import { taskEscortService } from '@/services/taskEscort/taskEscortService';
 import { readTaskEscortWorkflows } from '@/services/taskEscortParity/workspaceService';
 import { workflowAuthoringService } from '@/services/taskEscortParity/workflowAuthoringService';
+import { navigationItems } from '@/shell/navigation';
 import '@testing-library/jest-dom';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { history } from '@umijs/max';
@@ -389,6 +390,30 @@ it.each(items)(
     );
   },
 );
+
+it('the global Task Escort entry introduces nonempty workflows before returning to the default Dashboard', async () => {
+  const entry = navigationItems.find((item) => item.id === 'task-escort')!;
+  expect(entry.path).toBe('/evolution-factory/task-escort?productNavigation=1');
+  history.push(entry.path);
+  render(<TaskEscortPage />);
+  expect(await screen.findByRole('heading', { name: /让任务执行有迹可循/ })).toBeInTheDocument();
+  expect(read).toHaveBeenCalledTimes(1);
+  expect(screen.getByRole('button', { name: '产品导航' })).toHaveAttribute('aria-pressed', 'true');
+  expect(screen.getByRole('button', { name: '工作区' })).toBeEnabled();
+  expect(screen.getByRole('button', { name: '新建工作流' })).toBeEnabled();
+  expect(Dashboard).not.toHaveBeenCalled();
+  expect(mockLeafReads).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: '工作区' }));
+  expect(await screen.findByRole('heading', { name: '数据大盘' })).toBeInTheDocument();
+  expect(history.location.pathname).toBe('/evolution-factory/task-escort');
+  expect(history.location.search).toBe('');
+  expect(screen.getByRole('button', { name: '工作区' })).toHaveAttribute('aria-pressed', 'true');
+  expect(screen.queryByRole('heading', { name: /让任务执行有迹可循/ })).not.toBeInTheDocument();
+  expect(read).toHaveBeenCalledTimes(1);
+  expect(taskEscortService.listWorkflows).not.toHaveBeenCalled();
+  expect(taskEscortService.listFlowRuns).not.toHaveBeenCalled();
+  expect(workflowAuthoringService.createBlank).not.toHaveBeenCalled();
+});
 
 it('product navigation preserves the implicit default Dashboard without adding a view or workflow selection', async () => {
   history.replace('/evolution-factory/task-escort?host=yes#detail');

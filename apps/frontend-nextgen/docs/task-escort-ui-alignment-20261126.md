@@ -24,6 +24,9 @@ in `task-escort-authoring.md`.
 
 - A1: When the global sidebar is rendered, the existing Task Escort entry is
   visible immediately above Evolution, with independent active highlighting.
+  Both expanded and collapsed global entries navigate to
+  `/evolution-factory/task-escort?productNavigation=1`; pathname routes and
+  metadata remain `/evolution-factory/task-escort`.
 - A2: When an identity-ready workflow-list request succeeds with zero accessible
   workflows and no invalid explicit workflow target, the workspace shows a
   feature-introduction product page, including on its default Dashboard route.
@@ -151,3 +154,31 @@ source/test files matched the assembled copies. Browser appearance and live data
 were not revalidated because the local HTTPS certificate remained untrusted;
 compilation and unit tests do not prove live API access. These checks do not
 establish a merge or deployment.
+
+## Global-entry correction — 2026-12-05
+
+The global menu destination now includes `productNavigation=1`, reusing the
+existing introduction after an identity-ready, successful workflow-list read,
+including when accessible workflows exist. The unmarked deep link still defaults
+to Dashboard for a nonempty collection; a successfully empty collection retains
+its automatic introduction. Selecting **工作区** removes only the marker and
+returns to the underlying page (the implicit Dashboard for the global entry).
+Explicit selections, other query values and the hash retain their existing
+semantics. Loading, identity/read/permission failures, invalid selections,
+workspace toggles and the editor dirty-leave guard are unchanged. No layout,
+API, production fixture or badge changes are part of this correction.
+
+Source/test evidence: [global destination](../src/shell/navigation.tsx),
+[expanded/collapsed sidebar clicks](../test/shell/SidebarNavList.test.tsx),
+[navigation ownership](../test/shell/navigation.test.tsx) and
+[workspace page regressions](../test/taskEscortWorkspace/page.test.tsx).
+The page regression follows the actual menu URL with a mocked nonempty workflow
+list through introduction → **工作区** → Dashboard. The three focused suites
+first produced 4 expected failures and 107 passes against the unmarked destination;
+after the one-line destination change all 111 tests passed on Node v23.11.0.
+The adjacent [route metadata](../test/shell/routeMeta.test.ts) and
+[URL helper](../test/taskEscortParity/workspaceNavigation.test.ts) suites also
+passed (33 tests).
+These are source and mocked-test results, not browser or live API evidence.
+Live visual alignment with the historical URL/DEMO, supported-runtime full CI,
+merge and deployment are not established by this verification.
