@@ -417,3 +417,11 @@ reattachment and cache misses. Streaming events do not each resolve the registry
 These are source-derived costs, not measured production throughput. This change
 adds no second resolver cache; representative query-count/load measurements are
 required before claiming production capacity or selecting another cache policy.
+
+## Existing edge admission assembly
+
+The normal infrastructure constructor supplies the same edge store used by its
+admission service, and the resolved environment, to direct A2A chat. SQL and memory edge stores support
+AgentInvoke without an extra registration, capability or feature flag. The
+public API surface, default test construction and existing security hooks are
+unchanged; no AgentInvoke-specific host extension is exposed.
