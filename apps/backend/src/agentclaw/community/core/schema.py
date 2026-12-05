@@ -41,6 +41,9 @@ def import_all_models() -> None:
     import side effect matters.
     """
     import agentclaw.community.plugin_api.models  # noqa: F401  ac_bots / ac_resource / ac_channel_config
+    import agentclaw.community.core.evolution_bindings.orm  # noqa: F401
+    import agentclaw.community.core.evolution_catalog.orm  # noqa: F401
+    import agentclaw.community.core.evolution_runs.orm  # noqa: F401
     import agentclaw.community.core.models  # noqa: F401  ac_skill* / ac_skill_set_mcp / ac_user_mcp_config / propagation_log / center_sync_log
     import agentclaw.community.core.skill_center.orm  # noqa: F401  ac_default_skillset_*
     import agentclaw.community.core.access.sqlite_models  # noqa: F401  ac_access_control_policy / ac_user_info

@@ -25,6 +25,7 @@ from tests.community._flows.bot_public_risk.api_lifecycle import RISK_FLOWS
 from tests.community._flows.cron.api_lifecycle import CRON_FLOWS
 from tests.community._flows.devices.api_lifecycle import DEVICES_LIFECYCLE_FLOWS
 from tests.community._flows.digital_employee.api_lifecycle import DIGITAL_EMPLOYEE_FLOWS
+from tests.community._flows.evolution.api_lifecycle import EVOLUTION_SUBMIT_FLOW
 from tests.community._flows.expert_chat.api_lifecycle import EXPERT_CHAT_FLOWS
 from tests.community._flows.expert_market.api_lifecycle import EXPERT_MARKET_FLOWS
 from tests.community._flows.harness.api_lifecycle import HARNESS_LIFECYCLE_FLOWS
@@ -63,6 +64,7 @@ REGISTERED_FLOWS: list = [
     *HARNESS_LIFECYCLE_FLOWS,
     *BOT_COLLABORATOR_LIFECYCLE_FLOWS,
     *MCP_FLOWS,
+    EVOLUTION_SUBMIT_FLOW,
     *EXPERT_CHAT_FLOWS,
     *EXPERT_MARKET_FLOWS,
     *CRON_FLOWS,

@@ -31,15 +31,16 @@ from agentclaw.community.core.task.forum.models import (
     ForumTopicViewerRecord,
 )
 
+# Keep the historical schema import surface while sharing the actual models.
+from .topic_config_schemas import HelpConfig as HelpConfig
+from .topic_config_schemas import HelpConfigRequest as HelpConfigRequest
+from .topic_config_schemas import PollConfig as PollConfig
+from .topic_config_schemas import PollConfigRequest as PollConfigRequest
 from .topic_config_schemas import (
-    HelpConfig,
-    HelpConfigRequest,
-    PollConfig,
-    PollConfigRequest,
     TopicConfig,
     TopicConfigRequest,
-    domain_topic_config,
 )
+from .topic_config_schemas import domain_topic_config as domain_topic_config
 
 
 class PollSelectionRequest(BaseModel):
