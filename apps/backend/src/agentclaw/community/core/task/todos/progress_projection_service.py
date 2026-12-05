@@ -37,6 +37,7 @@ from agentclaw.community.core.task.todos.progress_projection_models import (
 )
 from agentclaw.community.core.task.todos.progress_summary import (
     TodoProgressLLMProtocol,
+    TodoProgressLLMUnavailableError,
     message_digest,
 )
 from agentclaw.community.core.task.context_collab.l5_methods.runtime_logging import (
@@ -197,16 +198,29 @@ class TodoProgressProjectionService:
         previous_ongoing = (
             cursor.previous_ongoing if cursor is not None else initial_ongoing
         )
-        increment = await self._llm.summarize_progress(
-            stage_name=stage.name,
-            stage_status=stage.status.value,
-            previous_phase=previous_phase,
-            previous_summary=previous_summary,
-            previous_ongoing=previous_ongoing,
-            milestones=milestones,
-            messages=details.messages,
-            now=now,
-        )
+        try:
+            increment = await self._llm.summarize_progress(
+                stage_name=stage.name,
+                stage_status=stage.status.value,
+                previous_phase=previous_phase,
+                previous_summary=previous_summary,
+                previous_ongoing=previous_ongoing,
+                milestones=milestones,
+                messages=details.messages,
+                now=now,
+            )
+        except TodoProgressLLMUnavailableError:
+            # The sentinel marks a deployment that has not opted into the BBS
+            # LLM endpoint. Skip this Todo for the tick instead of raising an
+            # error-rate alert; the cursor stays untouched so a later tick
+            # resumes automatically once the endpoint is configured.
+            logger.warning(
+                "[todo][progress-projection] skip summarize todo_id=%s "
+                "stage_rollout_id=%s reason=llm_disabled",
+                todo.todo_id,
+                stage.stage_rollout_id,
+            )
+            return False
         last_message_id = _last_message_id(details.messages)
         if not increment.summary:
             self._projection.touch_cursor(
