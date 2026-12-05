@@ -48,6 +48,22 @@ async fn hints_posted_before_the_group_existed_are_delivered() {
     assert!(again.receive(max(10), SHORT).await.unwrap().is_empty());
 }
 
+#[tokio::test]
+async fn a_missing_consumer_group_is_recreated_on_read() {
+    let store = Arc::new(Recorder::default());
+    let mut feed = feed(&store, "conn-03").await;
+    feed.assign(&[0]);
+    store.clear();
+    store.lose_group_on_next_read();
+    WorkerFixture::new(&store).notify().await;
+
+    let received = feed.receive(max(1), SHORT).await.unwrap();
+    assert_eq!(received.len(), 1);
+    assert_eq!(received[0].did, did());
+    assert_eq!(store.count("stream.create_group"), 1);
+    assert_eq!(store.count("stream.read_group"), 2);
+}
+
 async fn feed_for(store: &Arc<Recorder>, node: &str) -> Box<dyn CommandFeedPort> {
     feed(store, node).await
 }

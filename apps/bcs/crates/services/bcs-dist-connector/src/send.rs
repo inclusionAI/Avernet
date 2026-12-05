@@ -78,8 +78,7 @@ impl Call {
                 // cannot authorize this retry. Check the original target and ID.
                 let Ok(mut capabilities) = self.ports.agent.capabilities(&target).await else {
                     if capability_retries >= retries {
-                        self.mark_unresolved(UnresolvedKind::Uncertain, "agent_capabilities_unavailable").await;
-                        return Ok(());
+                        return self.leave_start_unresolved("agent_capabilities_unavailable").await;
                     }
                     capability_retries += 1;
                     backoff.wait().await;
@@ -90,19 +89,30 @@ impl Call {
                 match self.ports.rules.uncertain_start(&capabilities) {
                     UncertainSend::Resend if resends < retries => resends += 1,
                     UncertainSend::Resend => {
-                        self.mark_unresolved(UnresolvedKind::Uncertain, "resend_exhausted").await;
-                        return Ok(());
+                        return self.leave_start_unresolved("resend_exhausted").await;
                     }
                     UncertainSend::AskAgent => {
                         if !possibly_sent {
                             // Give the agent a moment to register the request.
                             backoff.wait().await;
                         }
+                        if self.held.view().execution.phase == DispatchPhase::Claimed {
+                            // A recovered Claimed dispatch has no local send
+                            // intent, which is required to persist acceptance.
+                            let permit = held_write!(self, "recovered start intent", async {
+                                match self.held.begin_send(operation.clone()).await {
+                                    Err(HolderError::InvalidTransition { code }) if code == START_DEADLINE_EXPIRED => Ok(None),
+                                    result => result.map(Some),
+                                }
+                            });
+                            if permit.is_none() {
+                                return self.leave_start_unresolved(START_DEADLINE_EXPIRED).await;
+                            }
+                        }
                         return self.ask_agent(operation, request_id).await;
                     }
                     UncertainSend::Unresolved => {
-                        self.mark_unresolved(UnresolvedKind::Uncertain, "start_outcome_unknown").await;
-                        return Ok(());
+                        return self.leave_start_unresolved("start_outcome_unknown").await;
                     }
                 }
             } else if !fresh {
@@ -118,8 +128,7 @@ impl Call {
             let Some(payload) = self.load(&request).await? else {
                 if uncertain {
                     // It may have been sent earlier and cannot be sent again.
-                    self.mark_unresolved(UnresolvedKind::Uncertain, "request_unavailable").await;
-                    return Ok(());
+                    return self.leave_start_unresolved("request_unavailable").await;
                 }
                 return self
                     .end_with_error("failed", "request_unavailable", FinalDispatchOutcome::Failed, "request_unavailable")
@@ -166,8 +175,7 @@ impl Call {
                 // that proves nothing about the earlier send, whose task may
                 // be running.
                 SendOutcome::Rejected { code } if uncertain => {
-                    self.mark_unresolved(UnresolvedKind::Uncertain, &code).await;
-                    return Ok(());
+                    return self.leave_start_unresolved(&code).await;
                 }
                 SendOutcome::Rejected { code } => {
                     let evidence = format!("rejected:{code}");
@@ -178,12 +186,10 @@ impl Call {
                 SendOutcome::NotSent { code } => {
                     not_sent += 1;
                     if not_sent > retries {
-                        let kind = if uncertain {
-                            UnresolvedKind::Uncertain
-                        } else {
-                            UnresolvedKind::NotSent
-                        };
-                        self.mark_unresolved(kind, &code).await;
+                        if uncertain {
+                            return self.leave_start_unresolved(&code).await;
+                        }
+                        self.mark_unresolved(UnresolvedKind::NotSent, &code).await;
                         return Ok(());
                     }
                     backoff.wait().await;
@@ -201,6 +207,23 @@ impl Call {
         }
     }
 
+    async fn leave_start_unresolved(&mut self, cause: &str) -> Flow {
+        let Some(reason) = self.conservative_recovery_reason() else {
+            self.mark_unresolved(UnresolvedKind::Uncertain, cause).await;
+            return Ok(());
+        };
+        tracing::warn!(did = %self.did().0, cause, "failed to resolve recovered start");
+        let payload = Payload::Inline(serde_json::json!({
+            "state": "failed",
+            "code": "start_outcome_unknown",
+            "message": reason,
+        }));
+        if self.report(AgentEventKind::Error, None, payload).await? == Admitted::Yes {
+            self.finish(FinalDispatchOutcome::Failed, "start_outcome_unknown").await?;
+        }
+        Ok(())
+    }
+
     fn start_expired(&self) -> bool {
         (self.ports.now)() >= self.spec().deadline
     }
@@ -210,6 +233,9 @@ impl Call {
     async fn resolve_expired_start(&mut self, operation: SendOperation, request_id: RequestId) -> Flow {
         let view = held_write!(self, "expired start read", self.held.refresh());
         match view.execution.phase {
+            DispatchPhase::Claimed if self.conservative_recovery_reason().is_some() => {
+                self.leave_start_unresolved(START_DEADLINE_EXPIRED).await
+            }
             DispatchPhase::Claimed if view.control.cancel.is_some() => self.end_canceled_unsent().await,
             DispatchPhase::Claimed => self.end_with_error(
                 "failed", START_DEADLINE_EXPIRED, FinalDispatchOutcome::Failed, START_DEADLINE_EXPIRED,
@@ -218,8 +244,7 @@ impl Call {
                 if self.capabilities().await.is_some_and(|caps| caps.query_by_request) {
                     return self.ask_agent(operation, request_id).await;
                 }
-                self.mark_unresolved(UnresolvedKind::Uncertain, START_DEADLINE_EXPIRED).await;
-                Ok(())
+                self.leave_start_unresolved(START_DEADLINE_EXPIRED).await
             }
             _ => Err(crate::call::Stop::Invalid),
         }
@@ -252,8 +277,7 @@ impl Call {
                     return Ok(());
                 }
                 QueryOutcome::Unsupported => {
-                    self.mark_unresolved(UnresolvedKind::Uncertain, "query_by_request_unsupported").await;
-                    return Ok(());
+                    return self.leave_start_unresolved("query_by_request_unsupported").await;
                 }
                 // "Not found" may only mean "not registered yet": ask a few
                 // times, and even then it is no proof, so the call is left
@@ -265,8 +289,7 @@ impl Call {
                             QueryOutcome::Unavailable { code } => code,
                             _ => "not_found_by_request".to_owned(),
                         };
-                        self.mark_unresolved(UnresolvedKind::Uncertain, &code).await;
-                        return Ok(());
+                        return self.leave_start_unresolved(&code).await;
                     }
                     backoff.wait().await;
                 }

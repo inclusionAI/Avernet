@@ -45,13 +45,28 @@ pub(crate) async fn subscribe(
     let sid = session_of_task(&request.tid)?;
     gateway.check_target(&scope, &sid, &request.target).await?;
     let core = gateway.core.clone();
+    let mut restore_at_tail = false;
     let resume = match request.mode {
         SubscribeMode::Snapshot => None,
         SubscribeMode::Resume(cursor) => {
             if cursor.tid != request.tid {
                 return Err(GatewayError::AccessDenied);
             }
-            match core.validate_resume(&scope, &cursor).await.map_err(core_error)? {
+            let first = core.validate_resume(&scope, &cursor).await;
+            let checked = match gateway.config.future_cursor_retry {
+                Some(delay) if is_future_cursor(&first) => {
+                    tokio::time::sleep(delay).await;
+                    let second = core.validate_resume(&scope, &cursor).await;
+                    if is_future_cursor(&second) {
+                        restore_at_tail = true;
+                        Ok(CoreResumeCheck::Gap)
+                    } else {
+                        second
+                    }
+                }
+                _ => first,
+            };
+            match checked.map_err(core_error)? {
                 CoreResumeCheck::Valid => Some(cursor),
                 // Not usable any more: answer snapshot first.
                 CoreResumeCheck::Gap => None,
@@ -66,7 +81,7 @@ pub(crate) async fn subscribe(
             },
             Some(core.follow_task(scope.clone(), cursor)),
         ),
-        None => snapshot(&core, &scope, &request.tid).await?,
+        None => snapshot(&core, &scope, &request.tid, restore_at_tail).await?,
     };
     let subscription = Subscription {
         core,
@@ -79,14 +94,26 @@ pub(crate) async fn subscribe(
     Ok(futures::stream::unfold(subscription, Subscription::step).boxed())
 }
 
+fn is_future_cursor(result: &Result<CoreResumeCheck, DistGatewayCoreError>) -> bool {
+    matches!(
+        result,
+        Err(DistGatewayCoreError::Unavailable { code }) if code == "output_cursor_future"
+    )
+}
+
 /// The stored view as the first item, and the follow stream after it unless
 /// the task is finished.
 async fn snapshot(
     core: &Arc<dyn DistGatewayCoreService>,
     scope: &TaskScope,
     tid: &Tid,
+    at_tail: bool,
 ) -> Result<(TaskStreamItem, Option<CoreFollow>), GatewayError> {
-    let cut = core.restore_task(scope, tid).await.map_err(core_error)?;
+    let cut = if at_tail {
+        core.restore_task_at_stream_tail(scope, tid).await
+    } else {
+        core.restore_task(scope, tid).await
+    }.map_err(core_error)?;
     let follow = cut
         .cursor
         .clone()
@@ -135,7 +162,7 @@ impl Subscription {
                 Some((Err(error), self))
             }
             // The position is gone: start over from the stored view.
-            Some(Ok(CoreFollowItem::Gap)) => match snapshot(&self.core, &self.scope, &self.tid).await {
+            Some(Ok(CoreFollowItem::Gap)) => match snapshot(&self.core, &self.scope, &self.tid, false).await {
                 Ok((item, follow)) => {
                     self.follow = follow;
                     self.fresh_snapshot = true;

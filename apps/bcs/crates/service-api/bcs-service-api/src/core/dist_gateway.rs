@@ -87,6 +87,14 @@ pub trait DistGatewayCoreService: Send + Sync {
         scope: &TaskScope,
         tid: &Tid,
     ) -> Result<RestoredTaskCut, DistGatewayCoreError>;
+    /// Get a fresh snapshot and continue after the observed stream tail.
+    async fn restore_task_at_stream_tail(
+        &self,
+        scope: &TaskScope,
+        tid: &Tid,
+    ) -> Result<RestoredTaskCut, DistGatewayCoreError> {
+        self.restore_task(scope, tid).await
+    }
     async fn validate_resume(
         &self,
         scope: &TaskScope,

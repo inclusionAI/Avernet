@@ -66,6 +66,10 @@ pub struct ConnectorConfig {
     /// send is left unresolved, and a finished task is reported from the
     /// cancel answer alone.
     pub not_sent_retries: u32,
+    /// Treat a previously held Claimed dispatch as a potentially sent start.
+    /// If recovery cannot resolve its outcome safely, report this reason and
+    /// end the dispatch as failed. Omit to keep the ordinary recovery policy.
+    pub conservative_recovery_reason: Option<String>,
     /// Lifetime of this process's membership record: without a renewal
     /// within it the record expires. A registration that
     /// is not confirmed within it fails the start-up.
@@ -110,6 +114,7 @@ impl ConnectorConfig {
             backoff_min: Duration::from_millis(200),
             backoff_max: Duration::from_secs(5),
             not_sent_retries: 3,
+            conservative_recovery_reason: None,
             membership_ttl: Duration::from_secs(3),
             membership_renew: Duration::from_secs(1),
             control_address: String::new(),
@@ -118,6 +123,11 @@ impl ConnectorConfig {
             peer_timeout: Duration::from_secs(2),
             handoff_reserve: Duration::from_secs(5),
         }
+    }
+
+    pub fn with_conservative_recovery(mut self, reason: impl Into<String>) -> Self {
+        self.conservative_recovery_reason = Some(reason.into());
+        self
     }
 
     /// The poll interval of one call, spread over ±20 % by its id so that

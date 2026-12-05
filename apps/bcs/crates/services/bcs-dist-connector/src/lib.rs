@@ -39,6 +39,20 @@
 //!   engine asking a live actor to tick now, because a hint for its call
 //!   arrived.
 //!
+//! When an entire runtime is retired, [`ConnectorEngine::quiesce_and_retire`]
+//! stops claims and actors and retires membership without a peer handoff. A
+//! host that loses store access can cancel a scoped drain and call
+//! [`ConnectorEngine::abort`] to stop local tasks without issuing store I/O.
+//! [`ConnectorConfig::with_conservative_recovery`] opts into resolving a
+//! previously held `Claimed` dispatch as potentially sent. It uses the same
+//! request identity and capability checks as `Sending`. A recovered start
+//! that cannot be safely resolved admits a terminal error with the configured
+//! reason before marking the dispatch failed.
+//!
+//! The command feed recreates a missing consumer group from the start of the
+//! retained stream. Earlier hints remain safe to replay because each claim
+//! checks the durable dispatch. Stream retention bounds replay.
+//!
 //! Renewal ticks skip missed intervals rather than bursting after slow IO.
 //! Controlled `membership_latency` tests cover slow reads, slow hint batches,
 //! transient renewal errors and an in-flight claim during drain. They measure

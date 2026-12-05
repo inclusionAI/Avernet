@@ -14,7 +14,8 @@ addresses.
 The composition root supplies headers for this exact instance and a bounded
 request timeout. The receiver authenticates them or accepts them only from a
 mutually trusted network of peers of the same role. The client connects
-directly to member addresses, bypassing proxies.
+directly to member addresses, bypassing proxies. If a member advertises a
+mount path, appended role routes are relative to that mount.
 
 The client rejects mismatched source/target instances and credential-bearing or
 ambiguous addresses, disables redirects, caps response bodies at 16 KiB,

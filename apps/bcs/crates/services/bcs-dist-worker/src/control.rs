@@ -13,7 +13,8 @@ use tokio::time::{Instant, sleep, timeout};
 #[async_trait]
 impl DistRuntimeControlPort for WorkerRuntime {
     async fn snapshot(&self) -> Result<RuntimeSnapshot, RuntimeError> {
-        let alive = self.self_alive().await?;
+        let quiescing = self.state()?.quiescing;
+        let alive = !quiescing && self.self_alive().await?;
         let state = self.state()?;
         Ok(RuntimeSnapshot {
             instance: self.instance.clone(),
@@ -39,7 +40,10 @@ impl DistRuntimeControlPort for WorkerRuntime {
         &self,
         request: HandoffRequest,
     ) -> Result<HandoffOutcome, RuntimeError> {
-        if request.target != self.instance || !self.config.shards.contains(&request.from.shard) {
+        if self.state()?.quiescing
+            || request.target != self.instance
+            || !self.config.shards.contains(&request.from.shard)
+        {
             return Ok(HandoffOutcome::Fenced);
         }
         let id = request.request_id.0.clone();
@@ -86,6 +90,9 @@ impl DistRuntimeControlPort for WorkerRuntime {
         target: ShardClaim,
         id: RequestId,
     ) -> Result<bool, RuntimeError> {
+        if self.state()?.quiescing {
+            return Ok(false);
+        }
         if target.owner.instance != self.instance {
             return Ok(false);
         }
@@ -204,6 +211,55 @@ impl DistRuntimeControlPort for WorkerRuntime {
     }
 }
 impl WorkerRuntime {
+    /// Stop admitting new rounds and retire this registration without a peer
+    /// handoff. Already issued checkpoints can settle within the grace budget.
+    /// Committed effects and any unresolved work remain durable for the next owner.
+    /// The caller owns the processor and any auxiliary tasks and must stop them
+    /// as part of shutting down this runtime.
+    pub async fn quiesce_and_retire(&self, grace: Duration) -> Result<DrainOutcome, RuntimeError> {
+        let deadline = Instant::now().checked_add(grace).ok_or_else(|| err("drain_budget"))?;
+        let work_until = deadline - self.config.exit_margin.min(grace / 2);
+        {
+            let mut state = self.state()?;
+            state.draining = true;
+            state.quiescing = true;
+        }
+        let scan = tokio::time::timeout_at(work_until, self.tick_guard.lock()).await;
+        let mut remaining = u64::from(scan.is_err());
+        loop {
+            let checkpoints = self.state()?.sessions.values()
+                .filter(|session| matches!(session.phase, Phase::Running | Phase::Unknown))
+                .count() as u64;
+            if checkpoints == 0 || Instant::now() >= work_until {
+                remaining += checkpoints;
+                break;
+            }
+            tokio::time::sleep_until((Instant::now() + self.config.check_interval).min(work_until)).await;
+        }
+        {
+            let mut state = self.state()?;
+            state.stopped = true;
+            state.sessions.clear();
+            state.acquisitions.clear();
+            state.claims.clear();
+            state.incoming.clear();
+            state.outgoing.clear();
+            state.shards.clear();
+        }
+        self.quiesced.notify_waiters();
+        self.close_unused_feeds()?;
+        let retired = tokio::time::timeout_at(deadline, self.membership.retire(&self.lease)).await;
+        if !matches!(retired, Ok(Ok(()))) {
+            tracing::warn!(node = %self.instance.node, "Worker retirement could not be confirmed");
+            remaining += 1;
+        }
+        Ok(if remaining == 0 {
+            DrainOutcome::Drained
+        } else {
+            DrainOutcome::DeadlineReached { remaining }
+        })
+    }
+
     async fn confirm_handoff(
         &self,
         request: &HandoffRequest,
