@@ -727,20 +727,24 @@ sessions (see `api-contracts/v1/authentication/contract.md` §4):
    entries (legacy `/auth/*` and V1 `/openapi/v1/auth/*`) share the one
    strict engine; the legacy entry keeps its response shapes, not its old
    safety weaknesses.
-4. **Enable the new configuration.** Add `[api.auth]` (chain + per-source
+4. **Enable the required configuration.** Add `[api.auth]` (chain + per-source
    tables, secrets as logical `[secret]`-backend references) and restart —
-   config switching is restart-only, no hot reload. MySQL deployments must
+   config switching is restart-only, no hot reload, and the server refuses to
+   start without this section. MySQL deployments must
    already be in strict mode before this step (see above).
 5. **New login.** Pre-upgrade sid-less sessions are rejected by design;
    re-login is the recovery path, so announce it before step 2.
 
 ### Rollback runbook
 
-- **Choose compatibility rollback or OAuth shutdown explicitly.** Removing
-  `[api.auth]` restores Gateway-only business authentication, but it does NOT
-  close OAuth: when `[auth.oauth]` still has usable providers, BOTH legacy
-  `/auth/*` and the compatibility `/openapi/v1/auth/*` lifecycle remain live.
-  Restore the legacy `[gateway_principal]` secret/config before this rollback.
+- **Removing `[api.auth]` is not a rollback.** This build and later ones reject
+  an absent section at startup (`InvalidConfig("api.auth is required for V1
+  server startup")`); the raw parser/offline admin path is the only place an
+  absent section remains representable. Prefer rolling back to a known-good
+  build that accepts the SAME explicit config and secrets. If a compat-capable
+  older build must be restored, it is version-bound: provide its own required
+  config and secrets, and never restore a pre-2026-11 binary that writes
+  sessions unconditionally or accepts sid-less JWTs.
 - **To close only the V1 OAuth lifecycle**, keep an explicit gateway-only
   `[api.auth]` with `chain = ["gateway"]` and the required
   `[api.auth.gateway].signing_key_secret`. Remove OAuth-only public fields
@@ -748,11 +752,14 @@ sessions (see `api-contracts/v1/authentication/contract.md` §4):
   `session_idle_timeout_minutes`) and `trusted_browser_origins` from the final
   merged section; gateway-only configuration rejects them. After restarting,
   V1 URL/callback/refresh/logout must return `auth_not_configured` 404, while
-  V1 `/user` still accepts a valid Gateway Human. Legacy OAuth is unaffected.
+  V1 `/user` still accepts a valid Gateway Human. Legacy OAuth is unaffected:
+  it is a separate chain and is not closed by this step.
 - **To close ALL OAuth lifecycle writers**, also remove `[auth.oauth]` and
   remove `oauth_session` from the legacy `[auth].chain` (retain the deployment's
   explicitly approved non-OAuth sources), or block and drain both route
-  families at ingress before any binary rollback. Account for base/overlay
+  families at ingress before any binary rollback. Closing legacy OAuth is a
+  separate action from gateway-only `[api.auth]`: the V1 section never controls
+  the legacy entry. Account for base/overlay
   merging: deleting an overlay key does not erase a base-file provider table.
   After restart, verify URL/callback/refresh/logout are unavailable on BOTH
   route families. Disabling routes alone does not revoke existing sessions

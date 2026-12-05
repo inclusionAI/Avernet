@@ -3,8 +3,13 @@
 set -euo pipefail
 
 root_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
-bcs_dir="${root_dir}/src/bcs"
+bcs_dir="${root_dir}/apps/bcs"
 gateway_dir="${root_dir}/apps/gateway"
+# The Gateway signer and the BCS verifier must agree; resolve both aliases before
+# creating any work dir or starting a child process, so a conflicting pair fails
+# without leaving state behind.
+source "$bcs_dir/scripts/local_principal_env.sh" || exit $?
+bcs_resolve_local_principal_env || exit $?
 work_dir="$(mktemp -d "${TMPDIR:-/tmp}/gateway-live-bcs.XXXXXX")"
 config_file="${work_dir}/bcs-config-local.toml"
 log_file="${work_dir}/bcs.log"
@@ -12,7 +17,6 @@ port="$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0))
 bcs_url="http://127.0.0.1:${port}"
 bcs_pid=""
 watchdog_pid=""
-development_signing_key="avernet-dev-signing-key-NOT-FOR-PROD"
 group_session_signing_key="gateway-live-group-session-key-at-least-32-bytes"
 
 unset HTTP_PROXY HTTPS_PROXY ALL_PROXY http_proxy https_proxy all_proxy
@@ -58,7 +62,8 @@ sed \
 (cd "${bcs_dir}" && CARGO_SHIM_SKIP_CLEAN=1 cargo build -p bcs --bin bcs)
 env -u SERVER_ENV -u REAL_SERVER_ENV -u ALIPAY_APP_ENV \
     SERVER_ENV=local \
-    AVERNET_SECRET_PRINCIPAL_SIGNING_KEY_VALUE="${development_signing_key}" \
+    AVERNET_SECRET_PRINCIPAL_SIGNING_KEY_VALUE="${AVERNET_SECRET_PRINCIPAL_SIGNING_KEY_VALUE}" \
+    BCS_SECRET_BCS_API_PRINCIPAL_SIGNING_KEY="${BCS_SECRET_BCS_API_PRINCIPAL_SIGNING_KEY}" \
     BCS_SECRET_BCN_GROUP_SESSION_WS_JWT="${group_session_signing_key}" \
     "${bcs_dir}/target/debug/bcs" --config-dir "${config_file}" > "${log_file}" 2>&1 &
 bcs_pid=$!
