@@ -223,7 +223,14 @@ export function ChatPanel({
             onQuoteSelected={quoteSelectedMessage}
             onExplainSelected={explainSelectedMessage}
             resolveSender={(message) =>
-              resolveSingleSender(message, target, viewer, userAvatarUrl, authenticatedUserId, authenticatedUserName)
+              resolveSingleSender(
+                message,
+                target,
+                viewer,
+                userAvatarUrl,
+                authenticatedUserId,
+                authenticatedUserName,
+              )
             }
             getMessageTime={getMessageTime}
             getMessageBlocks={getMessageBlocks}

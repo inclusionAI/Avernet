@@ -754,6 +754,50 @@ def test_list_interactions_returns_durable_human_events_before_completion_text()
     assert collaboration.get_calls == [("context_todo_1", "user_1")]
 
 
+def test_list_interactions_uses_persisted_owner_name_for_creator_events():
+    events = (
+        _event(1, "task.created", content="original request"),
+        _event(2, "user_interaction.posted", content="please revise"),
+        _event(3, "user_interaction.posted", actor_id="user_2", content="other human"),
+    )
+    todo = _todo(
+        status=TodoStatus.PENDING_ACCEPTANCE,
+        collab_context_id="context_todo_1",
+        owner_id="user_1",
+        owner_name="持续",
+    )
+    service, _, _, _, _, _ = _service(
+        todos=(todo,),
+        contexts=(_context(events=events),),
+    )
+
+    result = service.list_interactions(todo_id="todo_1", actor_id="user_1")
+
+    assert result[0].payload["author_name"] == "持续"
+    assert result[0].payload["author_id"] == "user_1"
+    assert result[1].payload["author_name"] == "持续"
+    assert "author_name" not in result[2].payload
+
+
+def test_list_interactions_does_not_label_creator_with_reassigned_owner_name():
+    events = (_event(1, "task.created", content="original request"),)
+    todo = _todo(
+        status=TodoStatus.PENDING_ACCEPTANCE,
+        collab_context_id="context_todo_1",
+        created_by="user_1",
+        owner_id="user_2",
+        owner_name="另一位负责人",
+    )
+    service, _, _, _, _, _ = _service(
+        todos=(todo,),
+        contexts=(_context(events=events),),
+    )
+
+    result = service.list_interactions(todo_id="todo_1", actor_id="user_1")
+
+    assert "author_name" not in result[0].payload
+
+
 @pytest.mark.asyncio
 async def test_create_interaction_persists_event_and_claim_without_execution():
     todo = _todo(
