@@ -6,13 +6,13 @@
 
 | App | Diff Trigger | Subsystem Feature Map | Counts (`ready / draft / retired`) |
 |---|---|---|---|
+| **baas** | `apps/baas/**` | [baas Feature Map](apps/baas/tests/e2e/FEATURE-MAP.md) | 7 / 1 / 0 |
 | **backend** | `apps/backend/**` | [backend Feature Map](apps/backend/tests/e2e/FEATURE-MAP.md) | 99 / 17 / 0 |
 
 ## Existing E2E Suites (Pending Code-First Indexing)
 
 | Module | Diff Trigger | Existing Entrypoint | Status |
 |---|---|---|---|
-| BaaS (`service-api`) | `apps/baas/**` | `apps/baas/tests/e2e/asgi/` | Existing ASGI baseline, pending `@e2e_case` indexing |
 | Gateway / Proxy (`service-api`) | `apps/gateway/**, apps/proxy/**` | `apps/gateway/tests/e2e/`, `apps/proxy/tests/e2e/` | Existing ASGI/live tests, pending indexing |
 | BCS (`service-api` / `simulator`) | `apps/bcs/**` | `apps/bcs/scripts/e2e-test`, `apps/bcs/scripts/test_provider_e2e.sh` | Existing scripts, pending Code-First migration |
 | BCSFuse (`service-api`) | `apps/bcsfuse/**` | `apps/bcsfuse/tests/e2e/` | Existing CLI/FUSE E2E, pending indexing |
@@ -27,7 +27,7 @@ python3 tests/e2e/cli.py sync-map
 python3 tests/e2e/cli.py check-map
 
 # Gate 1: Static AST quality & OpenAPI route lint
-python3 tests/e2e/cli.py lint --openapi-spec /tmp/head_openapi.json
+python3 tests/e2e/cli.py lint --openapi-spec /tmp/head_backend_openapi.json --openapi-spec /tmp/head_baas_openapi.json
 
 # Gate 2: Base-branch ground truth anti-tampering check
 python3 tests/e2e/cli.py check-base --base-ref origin/dev

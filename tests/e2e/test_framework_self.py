@@ -235,6 +235,58 @@ def test_gate1_lint_rules(tmp_path: Path) -> None:
     assert any("covers POST/PUT/PATCH without" in e for e in errs)
 
 
+def test_gate1_cli_unions_specs_and_checks_baas_http_routes(tmp_path, capsys):
+    backend = _write_openapi_spec(tmp_path / "backend.json", [
+        ("GET", "/openapi/v1/bots/{bot_id}"),
+    ])
+    baas = _write_openapi_spec(tmp_path / "baas.json", [
+        ("GET", "/openapi/v1/runs/{run_id}"),
+        ("GET", "/api/v1/tenants/{tenant}"),
+    ])
+    _write_e2e_file(
+        tmp_path, "apps/backend/tests/e2e/test_read.py",
+        """
+        @e2e_case(id="BACKEND-READ-001", layer="service-api", suite="read",
+                  covers=["GET /openapi/v1/bots/{id}"], state="ready", summary="read")
+        def test_read():
+            assert {"bot": "demo"}["bot"] == "demo"
+        """,
+    )
+    bounds = _write_e2e_file(
+        tmp_path, "apps/baas/tests/e2e/contracts/test_read.py",
+        """
+        @e2e_case(id="BAAS-READ-001", layer="service-api", suite="read",
+                  covers=["GET /api/v1/tenants/{name}", "GET /openapi/v1/runs/{id}"],
+                  state="ready", summary="read")
+        def test_read():
+            assert {"tenant": "demo"}["tenant"] == "demo"
+        """,
+    )
+    lint = ["lint", "--root", str(tmp_path)]
+    backend_flag = ["--openapi-spec", str(backend)]
+    baas_flag = ["--openapi-spec", str(baas)]
+    assert cli.main(lint + backend_flag) == 1
+    output = capsys.readouterr().err
+    assert "GET /api/v1/tenants/{name}" in output
+    assert "GET /openapi/v1/runs/{id}" in output
+    assert cli.main(lint + baas_flag + backend_flag) == 0
+    bounds.write_text(bounds.read_text().replace("/tenants/", "/tenant/"))
+    assert cli.main(lint + backend_flag + baas_flag) == 1
+    assert "GET /api/v1/tenant/{name}" in capsys.readouterr().err
+
+
+def test_gate1_baas_contract_boundary_ignores_legacy_files(tmp_path, capsys):
+    for path in ("conftest.py", "asgi/test_legacy.py"):
+        _write_e2e_file(tmp_path, f"apps/baas/tests/e2e/{path}", "from unittest.mock import MagicMock")
+    assert cli.cmd_lint(tmp_path) == 0
+    _write_e2e_file(
+        tmp_path, "apps/baas/tests/e2e/contracts/helpers/test_unmarked.py",
+        "from unittest.mock import MagicMock",
+    )
+    assert cli.cmd_lint(tmp_path) == 1
+    assert "contracts/helpers/test_unmarked.py" in capsys.readouterr().err
+
+
 def _git(repo: Path, *args: str) -> None:
     subprocess.run(["git", *args], cwd=str(repo), check=True, capture_output=True, text=True)
 

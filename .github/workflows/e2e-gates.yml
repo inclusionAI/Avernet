@@ -42,7 +42,9 @@ jobs:
         uses: astral-sh/setup-uv@v5
         with:
           enable-cache: true
-          cache-dependency-glob: apps/backend/uv.lock
+          cache-dependency-glob: |
+            apps/backend/uv.lock
+            apps/baas/uv.lock
 
       - name: Gate 1a - Verify FEATURE-MAP.md sync
         run: python3 tests/e2e/cli.py check-map
@@ -53,11 +55,16 @@ jobs:
       - name: Run Backend service-api E2E suite
         run: uv run --project apps/backend python -m pytest apps/backend/tests/e2e/ -v
 
-      - name: Dump head public OpenAPI schema
-        run: DEPLOY_PROFILE=test uv run --project apps/backend python apps/backend/scripts/dump_openapi.py /tmp/head_openapi.json
+      - name: Run BaaS service-api E2E suite
+        run: uv run --project apps/baas python -m pytest apps/baas/tests/e2e/contracts/ -v
+
+      - name: Dump head public OpenAPI schemas
+        run: |
+          DEPLOY_PROFILE=test uv run --project apps/backend python apps/backend/scripts/dump_openapi.py /tmp/head_backend_openapi.json
+          uv run --project apps/baas python apps/baas/scripts/dump_openapi.py /tmp/head_baas_openapi.json
 
       - name: Gate 1b - Run E2E static quality linter
-        run: python3 tests/e2e/cli.py lint --openapi-spec /tmp/head_openapi.json
+        run: python3 tests/e2e/cli.py lint --openapi-spec /tmp/head_backend_openapi.json --openapi-spec /tmp/head_baas_openapi.json
 
       - name: Gate 2 - Verify base-branch ready cases anti-tampering
         env:
@@ -95,5 +102,5 @@ jobs:
           PYTHONPATH="${tmp_wt}/apps/backend/src" DEPLOY_PROFILE=test uv run --no-sync --project apps/backend python "${tmp_wt}/apps/backend/scripts/dump_openapi.py" /tmp/base_openapi.json
           python3 tests/e2e/cli.py check-openapi-coverage \
             --base-openapi /tmp/base_openapi.json \
-            --head-openapi /tmp/head_openapi.json \
+            --head-openapi /tmp/head_backend_openapi.json \
             --exempt-file docs/verify/e2e-openapi-exempt.json

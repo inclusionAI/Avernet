@@ -304,10 +304,15 @@ def _iter_app_e2e_python_files(repo_root: Path) -> Iterable[tuple[str, Path]]:
             yield app_dir.name, py_file
 
 
-def lint_e2e_cases(repo_root: Path, openapi_spec: Path | None = None) -> list[str]:
+def lint_e2e_cases(
+    repo_root: Path, openapi_spec: Path | Iterable[Path] | None = None
+) -> list[str]:
     """Run Gate 1 static quality & anti-fluff checks over Code-First @e2e_case suites."""
     errors: list[str] = []
-    known_openapi_routes = load_openapi_routes(openapi_spec) if openapi_spec is not None else None
+    specs = (openapi_spec,) if isinstance(openapi_spec, Path) else tuple(openapi_spec or ())
+    known_openapi_routes = set().union(
+        *(load_openapi_routes(spec, prefix="") for spec in specs)
+    )
     seen_ids: dict[str, str] = {}
 
     apps_dir = repo_root / "apps"
@@ -382,7 +387,10 @@ def lint_e2e_cases(repo_root: Path, openapi_spec: Path | None = None) -> list[st
                             )
                             continue
                         path_part = m.group(2)
-                        if known_openapi_routes is not None and path_part.startswith("/openapi/v1"):
+                        checks_schema = path_part.startswith("/openapi/v1") or (
+                            case.app == "baas" and m.group(1) != "WS"
+                        )
+                        if specs and checks_schema:
                             norm = normalize_route(cov)
                             if norm not in known_openapi_routes:
                                 errors.append(

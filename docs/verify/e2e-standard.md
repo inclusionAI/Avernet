@@ -75,10 +75,10 @@ Each run writes a redacted `result.json` with independent business and cleanup v
 1. **Gate 1 — Feature Map Sync & Static Quality Linter (`check-map` + `lint`)**:
    - `python3 tests/e2e/cli.py check-map`: Zero drift between `@e2e_case` decorators and generated `FEATURE-MAP.md` files.
    - `python3 tests/e2e/cli.py lint --openapi-spec <spec.json>`: Static AST linter enforcing five hard rules:
-     - **Black-box red line**: Forbids `monkeypatch`, `unittest.mock`, `MagicMock`, `AsyncMock`, `DatabasePlugin`, raw `INSERT INTO`, or `/local/sql/execute` anywhere under `apps/*/tests/e2e/`.
+     - **Black-box red line**: Forbids `monkeypatch`, `unittest.mock`, `MagicMock`, `AsyncMock`, `DatabasePlugin`, raw `INSERT INTO`, or `/local/sql/execute` anywhere in Code-First suites, including `apps/baas/tests/e2e/contracts/`.
      - **Metadata hygiene**: Unique non-empty `id` across the repository and well-formed `covers` (`METHOD /path`).
      - **Assertion depth**: Rejects cases with zero assertions or status-code-only checks (`HTTP 200` without business payload/state assertions or semantic wait helpers).
-     - **OpenAPI route validity**: Every `covers` entry under `/openapi/v1` must exist in the dumped OpenAPI spec (`apps/backend/scripts/dump_openapi.py`).
+     - **OpenAPI route validity**: Every `covers` entry under `/openapi/v1` and every BaaS HTTP `covers` entry must exist in the schema. Repeat `--openapi-spec` to check the union of the Backend and BaaS dumps.
      - **Cleanup hook**: Cases covering mutating routes (`POST` / `PUT` / `PATCH`) must declare `sim_api` / `resource_registry` / `registry` or explicitly register/delete resources.
 2. **Gate 2 — Base-Branch Ground Truth (`check-base`)**:
    - `python3 tests/e2e/cli.py check-base --base-ref origin/dev`: Ordinary feature PRs cannot delete, downgrade (`ready` → `draft`/`retired`), add `@pytest.mark.skip`, remove `covers` routes, or reduce assertion count on existing `state="ready"` cases. Explicit breaking contract PRs require `--allow-contract-change` (CI `contract-change` label) and human review.

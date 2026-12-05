@@ -9,7 +9,7 @@ import json
 import sys
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterable
 
 from avernet_e2e.gates import (
     _ast_const_str,
@@ -25,7 +25,6 @@ DRAFT_START = "<!-- DRAFT_CANDIDATES:START -->"
 DRAFT_END = "<!-- DRAFT_CANDIDATES:END -->"
 
 LEGACY_E2E_ANCHORS = [
-    ("BaaS (`service-api`)", "apps/baas/**", "`apps/baas/tests/e2e/asgi/`", "Existing ASGI baseline, pending `@e2e_case` indexing"),
     ("Gateway / Proxy (`service-api`)", "apps/gateway/**, apps/proxy/**", "`apps/gateway/tests/e2e/`, `apps/proxy/tests/e2e/`", "Existing ASGI/live tests, pending indexing"),
     ("BCS (`service-api` / `simulator`)", "apps/bcs/**", "`apps/bcs/scripts/e2e-test`, `apps/bcs/scripts/test_provider_e2e.sh`", "Existing scripts, pending Code-First migration"),
     ("BCSFuse (`service-api`)", "apps/bcsfuse/**", "`apps/bcsfuse/tests/e2e/`", "Existing CLI/FUSE E2E, pending indexing"),
@@ -179,7 +178,7 @@ def render_root_feature_map(cases: list[DiscoveredCase]) -> str:
             "python3 tests/e2e/cli.py check-map",
             "",
             "# Gate 1: Static AST quality & OpenAPI route lint",
-            "python3 tests/e2e/cli.py lint --openapi-spec /tmp/head_openapi.json",
+            "python3 tests/e2e/cli.py lint --openapi-spec /tmp/head_backend_openapi.json --openapi-spec /tmp/head_baas_openapi.json",
             "",
             "# Gate 2: Base-branch ground truth anti-tampering check",
             "python3 tests/e2e/cli.py check-base --base-ref origin/dev",
@@ -303,15 +302,16 @@ def _report_gate_result(name: str, errors: list[str]) -> int:
     return 0
 
 
-def cmd_lint(repo_root: Path, openapi_spec: Path | None = None) -> int:
+def cmd_lint(
+    repo_root: Path, openapi_spec: Path | Iterable[Path] | None = None
+) -> int:
     errors = lint_e2e_cases(repo_root, openapi_spec=openapi_spec)
-    # Backend has completed migration. Its helpers and unmarked tests share
-    # the same black-box boundary, including directories without any cases.
-    backend_suite = repo_root / "apps/backend/tests/e2e"
-    for path in sorted(backend_suite.rglob("*.py")):
-        errors.extend(_check_blackbox_violations(
-            path.read_text(encoding="utf-8"), path.relative_to(repo_root).as_posix()
-        ))
+    # Helpers and unmarked files in these suites share the black-box boundary.
+    for suite in ("apps/backend/tests/e2e", "apps/baas/tests/e2e/contracts"):
+        for path in sorted((repo_root / suite).rglob("*.py")):
+            errors.extend(_check_blackbox_violations(
+                path.read_text(encoding="utf-8"), path.relative_to(repo_root).as_posix()
+            ))
     return _report_gate_result("lint", list(dict.fromkeys(errors)))
 
 
@@ -351,7 +351,7 @@ def main(argv: list[str] | None = None) -> int:
 
     p_lint = sub.add_parser("lint", help="Run Gate 1 static AST quality and OpenAPI route checks")
     p_lint.add_argument("--root", type=Path, default=Path.cwd())
-    p_lint.add_argument("--openapi-spec", type=Path, default=None)
+    p_lint.add_argument("--openapi-spec", type=Path, action="append", default=[])
 
     p_base = sub.add_parser("check-base", help="Run Gate 2 base-branch ready-case anti-tampering check")
     p_base.add_argument("--root", type=Path, default=Path.cwd())
@@ -376,8 +376,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "check-map":
         return cmd_check_map(args.root.resolve())
     if args.command == "lint":
-        spec = args.openapi_spec.resolve() if args.openapi_spec else None
-        return cmd_lint(args.root.resolve(), openapi_spec=spec)
+        specs = [spec.resolve() for spec in args.openapi_spec]
+        return cmd_lint(args.root.resolve(), openapi_spec=specs)
     if args.command == "check-base":
         return cmd_check_base(
             args.root.resolve(),
