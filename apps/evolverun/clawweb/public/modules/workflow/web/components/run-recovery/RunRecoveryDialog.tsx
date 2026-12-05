@@ -1,3 +1,4 @@
+import { rerunDescription } from './recovery-copy'
 import { useEffect, useId, useRef, useState } from 'react'
 import { recoveryAccessDenied, recoveryErrorCode, recoveryErrorStatus, recoveryRequestBlocked } from '../../api/run-recovery'
 import { useRunRecoveryBatch } from '../../hooks/useRunRecovery'
@@ -151,9 +152,8 @@ export function RunRecoveryDialog({ workflowId, title, onClose, onDenied, single
                 : `最多 ${scope.maxRounds} 轮，轮次间隔 ${scope.intervalSeconds / 60} 分钟`}</dd>
             </dl>
             <p className="rounded-lg border border-warning/25 bg-warning/10 p-3 text-xs text-warning-foreground">
-              {messageDelivery
-                ? (form.mode === 'rerun' ? '向新会话发送原启动命令，整条工作流可能重复业务操作。' : '向原会话发送重试命令，指定原 Run 中唯一失败的节点。')
-                : (form.mode === 'rerun' ? '重跑会重新发送启动命令，整条工作流可能重复业务操作。' : '重试会在原 Run 中从唯一失败节点继续。')}
+              {form.mode === 'rerun' ? `${rerunDescription} 整条工作流可能重复业务操作。`
+                : messageDelivery ? '向原会话发送重试命令，指定原 Run 中唯一失败的节点。' : '重试会在原 Run 中从唯一失败节点继续。'}
               {messageDelivery && '「已发送」仅表示命令已提交投递，不代表工作流执行成功。'}
             </p>
             <label className="flex items-start gap-2 text-xs text-muted-foreground">

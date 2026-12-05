@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react'
+import { freshRetryDescription, rerunDescription } from './recovery-copy'
 import { expiredDirectPreview, useDirectRunRecovery } from '../../hooks/useDirectRunRecovery'
 import type { RecoveryItemStatus } from '../../types/run-recovery'
 import { Button, Modal, ModalContent } from '../callback-compensation/primitives'
@@ -6,8 +7,8 @@ import { formatRecoveryTime, RecoveryCounts, RecoveryItems, recoveryModeName, re
 import { RecoveryDialogHeader } from './RecoveryDialogHeader'
 import { defaultRecoveryForm, recoveryScope, RecoveryScopeForm } from './RecoveryScopeForm'
 
-export function RunRecoveryDirectDialog({ workflowId, title, onClose, onDenied }: {
-  workflowId: string; title?: string; onClose: () => void; onDenied: () => void
+export function RunRecoveryDirectDialog({ workflowId, title, retryInNewSession, onClose, onDenied }: {
+  workflowId: string; title?: string; retryInNewSession: boolean; onClose: () => void; onDenied: () => void
 }) {
   const titleId = useId()
   const content = useRef<HTMLDivElement>(null)
@@ -16,7 +17,7 @@ export function RunRecoveryDirectDialog({ workflowId, title, onClose, onDenied }
   const [acknowledged, setAcknowledged] = useState(false)
   const [invalidRange, setInvalidRange] = useState(false)
   const [expiredDeadline, setExpiredDeadline] = useState<number>()
-  const { preview, pending, execution, error, clearPreview, loadPreview, send, stop, dispose } = useDirectRunRecovery(workflowId, onDenied)
+  const { preview, pending, execution, error, clearPreview, loadPreview, send, stop, dispose } = useDirectRunRecovery(workflowId, onDenied, retryInNewSession)
   const scope = recoveryScope(form, true)
   const sample = preview?.hasMore === true
   const expired = !!preview && (expiredDeadline === preview.expiresAt || Date.now() >= preview.expiresAt)
@@ -112,7 +113,8 @@ export function RunRecoveryDirectDialog({ workflowId, title, onClose, onDenied }
           {sample && <p className="text-muted-foreground">首批仅为样本，不代表整个范围。确认一次后，浏览器会在此窗口自动扫描后续批次，即使首批没有可发送项也会继续。</p>}
           <p className="text-muted-foreground">仅逐条发送所选范围内符合条件的运行，每项最多发起一次，不会自动重发。关闭窗口会停止后续发送，但不会撤回已发起的请求。</p>
           <p className="rounded-lg border border-warning/25 bg-warning/10 p-3 text-xs text-warning-foreground">
-            {form.mode === 'rerun' ? '向新会话发送原启动命令，整条工作流可能重复业务操作。' : '向原会话发送重试命令，指定原 Run 中唯一失败的节点。'}
+            {form.mode === 'rerun' ? `${rerunDescription} 整条工作流可能重复业务操作。`
+              : retryInNewSession ? freshRetryDescription : '向原会话发送重试命令，指定原 Run 中唯一失败的节点。'}
             「已发送」仅表示命令已提交投递，不代表工作流执行成功。
           </p>
           <label className="flex items-start gap-2 text-xs text-muted-foreground">
@@ -120,7 +122,7 @@ export function RunRecoveryDirectDialog({ workflowId, title, onClose, onDenied }
               onChange={event => setAcknowledged(event.target.checked)} />
             我确认处理整个所选时间范围内的可发送项，且结果不明时不会自动重发。
           </label>
-        </div> : <RecoveryScopeForm singleRoundOnly messageDelivery entireRange directRange form={form}
+        </div> : <RecoveryScopeForm retryInNewSession={retryInNewSession} singleRoundOnly messageDelivery entireRange directRange form={form}
           preview={preview && { items: preview.items, range: { hasMore: preview.hasMore } }} pending={pending}
           onChange={next => { setForm(next); clearPreview(); setInvalidRange(false) }} onPreview={makePreview} />}
       </div>

@@ -5,6 +5,7 @@ import RunMarkers from './RunMarkers'
 import { useDeleteFlowRun, useAbortFlowRun } from '@avernet/clawweb-shared/web/api/hooks'
 import type { RunRuntimeMetadata } from '../../shared/run-runtime-metadata'
 import type { RunLaunchMetadata } from '../../shared/run-launch-metadata'
+import { confirmRunRerun, freshRetryDescription, rerunDescription } from './run-recovery/recovery-copy'
 import RunLaunchDetails from './RunLaunchDetails'
 import { formatTime, formatDuration } from '@avernet/workflow/web/utils/time'
 import { useSingleRunRecovery, type RecoveryRun } from '../hooks/useSingleRunRecovery'
@@ -36,7 +37,14 @@ function startTime(value: string | number | null) {
   return Number.isFinite(parsed) ? parsed : -Infinity
 }
 
-function retrySourceReason(blocker: RetrySourceBlocker | undefined): string | undefined {
+function retrySourceReason(blocker: RetrySourceBlocker | undefined, delivery?: RetryDelivery): string | undefined {
+  if (blocker && delivery === 'new-session-message') {
+    switch (blocker) {
+      case 'not_eligible': return '此运行暂不能重试。'
+      case 'source_check_unavailable': return '暂时无法检查重试来源，未发送命令。'
+      default: return '无法核实原运行或发起 Bot，不能发送重试命令。'
+    }
+  }
   switch (blocker) {
     case undefined:
       return undefined
@@ -103,7 +111,7 @@ function RunScopedSummaryHeader({
   const environmentReason = recoveryExecutionEnabled ? undefined : '当前环境不支持重跑或重试失败节点。'
   // Explain an ineligible run before the host setting, which cannot make it eligible.
   const sourceReason = retryDelivery === 'run-id-mailbox' && retrySourceBlocker === 'not_eligible'
-    ? '此运行暂不能重试。' : retrySourceReason(retrySourceBlocker)
+    ? '此运行暂不能重试。' : retrySourceReason(retrySourceBlocker, retryDelivery)
   const retryUnavailableReason = sourceReason ?? (run.status !== 'failed' ? '仅失败的运行可重试节点。'
     : !run.origin_bot_id ? '运行记录缺少发起 Bot。'
     : failedNodes.length === 0 ? '没有可重试的失败节点。'
@@ -123,6 +131,7 @@ function RunScopedSummaryHeader({
   // Discard old confirmations even if eligibility or the previous impression later returns.
   if (retryChoice && !currentChoice) setRetryChoice(null)
   const choosingRetry = !!currentChoice && (!recovery.locked || recovery.pendingMode === 'retry')
+  const freshRetry = retryDelivery === 'new-session-message'
   const retryNodeId = failedNodes.some(node => node.node_id === currentChoice?.nodeId) ? currentChoice.nodeId : ''
   const [confirming, setConfirming] = useState(false)
   const [confirmingAbort, setConfirmingAbort] = useState(false)
@@ -144,8 +153,9 @@ function RunScopedSummaryHeader({
 
   const handleRerun = useCallback((e: React.MouseEvent) => {
     e.stopPropagation()
-    if (canExecuteRecovery && canRerun) recovery.send({ mode: 'rerun' })
-  }, [canExecuteRecovery, canRerun, recovery])
+    if (!canExecuteRecovery || rerunReason || recovery.locked || !confirmRunRerun(run)) return
+    recovery.send({ mode: 'rerun' })
+  }, [canExecuteRecovery, rerunReason, recovery, run])
 
   const handleAbort = useCallback((e: React.MouseEvent) => {
     e.stopPropagation()
@@ -202,7 +212,7 @@ function RunScopedSummaryHeader({
                 disabled={!!rerunReason || recovery.locked}
                 aria-describedby={rerunReason ? rerunReasonId : lockDescription}
                 className={`${actionClass} whitespace-nowrap border-success/25 bg-card text-success hover:border-success/50 hover:bg-success/10`}
-                title="重跑：重新发送原始命令到 Bot"
+                title={rerunDescription}
               >
                 {recovery.pendingMode === 'rerun' ? '发送重跑命令中…' : '🔄 重跑'}
               </button>
@@ -307,6 +317,7 @@ function RunScopedSummaryHeader({
               🗑 删除
             </button>
           ))}
+          {canRerun && <p className="w-full text-right text-xs text-muted-foreground">重跑：{rerunDescription}</p>}
           {(rerunReason || retryReason) && (
             <div className="w-full space-y-0.5 text-right text-xs leading-relaxed text-muted-foreground">
               {rerunReason && <p id={rerunReasonId}>{sharedReason ? rerunReason : `重跑：${rerunReason}`}</p>}
@@ -334,12 +345,14 @@ function RunScopedSummaryHeader({
             if (!canExecuteRecovery || !currentChoice || !retryNodeId || recovery.locked) return
             const byRun = currentChoice.retryDelivery === 'run-id-mailbox'
             recovery.send({ mode: 'retry', nodeId: retryNodeId, expectedEpoch: currentChoice.expectedEpoch,
-              ...(byRun && { requestId: `web-retry-${crypto.randomUUID()}` }) })
+              ...(byRun && { requestId: `web-retry-${crypto.randomUUID()}` }),
+              ...(freshRetry && { retryDelivery: 'new-session-message' as const }) })
             // After an expiry or denial, a fresh manual attempt must reopen confirmation.
             if (byRun) setRetryChoice(null)
           }}>
+          {freshRetry && <p className="w-full text-muted-foreground">{freshRetryDescription} 送达不代表已执行；结果不明时不会自动重发。</p>}
           {failedNodes.length === 1 && retryNodeId ? <p className="mr-auto self-center text-muted-foreground">
-            {retryDelivery === 'run-id-mailbox' ? '在原运行中重试：' : '向原会话发送重试命令：'}<code className="break-all text-foreground">{retryNodeId}</code>
+            {freshRetry ? '失败节点：' : retryDelivery === 'run-id-mailbox' ? '在原运行中重试：' : '向原会话发送重试命令：'}<code className="break-all text-foreground">{retryNodeId}</code>
           </p> : <label className="mr-auto flex min-w-0 flex-col gap-1 text-muted-foreground">
             选择失败节点
             <select className="max-w-full rounded-md border border-input bg-background p-1.5 text-foreground" value={retryNodeId}

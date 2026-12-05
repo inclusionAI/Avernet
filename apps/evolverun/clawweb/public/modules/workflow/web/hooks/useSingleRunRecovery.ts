@@ -1,6 +1,7 @@
 import { useEffect, useId, useState } from 'react'
 import { useMutation, useMutationState, useQuery, useQueryClient, type Mutation, type QueryClient } from '@tanstack/react-query'
 import type { FlowRun } from '@avernet/clawweb-shared/web/types'
+import { botRunUnverifiedMessage } from '../../shared/run-recovery-feedback.js'
 import { runRecoveryApi, singleActionRejection, type RetryNodeRequest, type RetryRequestStatus } from '../api/run-recovery'
 
 export type RecoveryRun = Pick<FlowRun, 'flow_id' | 'status' | 'completed_at'> & { retry_epoch?: number | null }
@@ -37,7 +38,7 @@ function inspectAttempt(last: AttemptState | undefined, impression: Impression) 
   const phase = last.status === 'pending' ? 'pending' : last.status === 'success' ? last.receiptOutcome ?? 'accepted'
     : rejection ? 'rejected' : 'uncertain'
   const requestId = action.mode === 'retry' ? action.requestId : undefined
-  return { id: last.id, mode: action.mode, byRun: requestId !== undefined, requestId, viewId, phase, rejection } as const
+  return { id: last.id, mode: action.mode, freshRetry: action.mode === 'retry' && action.retryDelivery === 'new-session-message', byRun: requestId !== undefined, requestId, viewId, phase, rejection } as const
 }
 
 type Outcome = NonNullable<ReturnType<typeof inspectAttempt>>
@@ -59,27 +60,33 @@ function feedback(outcome: Outcome | null, status?: RetryRequestStatus) {
   if (status === 'expired') return '重试请求已过期，原运行没有通过本次请求恢复。'
   if (status === 'not_admitted') return '引擎未通过本次请求恢复原运行。请核对原运行后再试。'
   if (status === 'admitted') return '服务端已记录受理，尚未确认原运行开始执行。'
-  if (outcome.phase === 'sent') return '已发送'
+  if (outcome.phase === 'sent' && outcome.mode === 'rerun') return '重跑命令已发送，尚未确认新 Run。请刷新运行列表核对。'
+  if (outcome.phase === 'sent') return outcome.freshRetry ? '已发送重试命令。是否已执行，请核对原 Run 的节点记录。' : '已发送'
   if (outcome.phase === 'queued') return '已提交重试请求，等待持有原运行进度的引擎处理。'
   const label = outcome.mode === 'rerun' ? '重跑' : '重试'
   if (outcome.phase === 'accepted') return outcome.mode === 'rerun'
     ? '重跑命令已受理，尚未确认新 Run。'
     : '重试请求已受理，尚未确认原 Run 已恢复执行。'
   if (outcome.phase === 'uncertain') return outcome.byRun
-    ? '未确认重试请求是否提交，请先查看原运行的进度。' : `${label}请求结果未确认，Bot 可能已收到请求。`
+    ? '未确认重试请求是否提交，请先查看原运行的进度。'
+    : outcome.freshRetry ? '重试请求结果未确认，Bot 可能已收到请求，不会自动重发。' : `${label}请求结果未确认，Bot 可能已收到请求。`
   switch (outcome.rejection) {
     case 'RECOVERY_CSRF_REJECTED':
     case 'RECOVERY_ORIGIN_REJECTED': return `${label}请求未通过来源校验。`
     case 'unauthorized':
     case 'forbidden': return `没有权限${label}此运行。`
     case 'dispatch_rejected': return `Bot 拒绝了${label}请求。`
-    case 'retry_protocol_unavailable': return outcome.byRun ? '按运行重试暂不可用，未提交请求。请刷新后重试。' : '原 Bot 不支持此重试协议，未发送重试请求。请确认 Bot 版本及重试配置。'
-    case 'invalid_source': return outcome.mode === 'rerun' ? '缺少可安全重放的启动信息，无法重跑。' : '缺少可安全重试的原始运行信息。'
+    case 'retry_protocol_unavailable': return outcome.byRun ? '按运行重试暂不可用，未提交请求。请刷新后重试。'
+      : outcome.freshRetry ? '新会话重试暂不可用，未发送请求。请刷新后核对投递方式。' : '原 Bot 不支持此重试协议，未发送重试请求。请确认 Bot 版本及重试配置。'
+    case 'bad_request': return outcome.freshRetry ? '服务端未接受新会话重试请求，未发送命令。请刷新后核对投递方式。' : `${label}请求无效，未发送。`
+    case 'bot_run_unverified': return botRunUnverifiedMessage[outcome.mode]
+    case 'invalid_source': return outcome.mode === 'rerun' ? '缺少可安全重放的启动信息，无法重跑。'
+      : outcome.freshRetry ? '无法核实原运行或发起 Bot，未发送重试命令。' : '缺少可安全重试的原始运行信息。'
     case 'not_eligible':
       if (outcome.byRun) return '运行状态已变化，或已有重试在处理。请刷新后查看原运行。'
       return `此运行或节点已不可${label}，请刷新后核对状态。`
     case 'not_found': return `此运行或节点已不可${label}，请刷新后核对状态。`
-    case 'original_session_unavailable': return '无法确认原会话可用，未发送重试请求。'
+    case 'original_session_unavailable': return outcome.freshRetry ? '服务端未能使用新的重试会话，未发送请求。请刷新后核对投递方式。' : '无法确认原会话可用，未发送重试请求。'
     case 'target_unavailable': return '原 Bot 的投递通道不可用，未发送请求。'
     case 'unavailable': return `${label}服务当前不可用，未发送请求。`
     default: return `${label}请求无效，未发送。`
@@ -121,15 +128,19 @@ export function useSingleRunRecovery(run: RecoveryRun, enabled = true, onRetrySo
 
   const mutation = useMutation({
     mutationKey, retry: false, networkMode: 'always',
-    mutationFn: ({ action }: Attempt) => action.mode === 'rerun'
-      ? runRecoveryApi.rerun(flowId) : runRecoveryApi.retryNode(flowId, { nodeId: action.nodeId, expectedEpoch: action.expectedEpoch,
-          ...(action.requestId !== undefined && { requestId: action.requestId }) }),
+    mutationFn: ({ action }: Attempt) => {
+      if (action.mode === 'rerun') return runRecoveryApi.rerun(flowId)
+      const { mode: _mode, ...body } = action
+      return runRecoveryApi.retryNode(flowId, body)
+    },
     onSettled: (_receipt, error, { action }) => {
       const rejection = singleActionRejection(error)
       if (rejection) {
         // This rejection invalidates the specific source the operator confirmed. Wait for
         // the caller's read-only refresh before allowing another strict retry.
-        if (action.mode === 'retry' && (rejection === 'invalid_source' || (action.requestId !== undefined
+        if (action.mode === 'retry' && (rejection === 'invalid_source'
+          || (action.retryDelivery === 'new-session-message' && (rejection === 'bad_request' || rejection === 'retry_protocol_unavailable'))
+          || (action.requestId !== undefined
           && (rejection === 'retry_protocol_unavailable' || rejection === 'not_eligible')))) return onRetrySourceRejected?.()
         return
       }

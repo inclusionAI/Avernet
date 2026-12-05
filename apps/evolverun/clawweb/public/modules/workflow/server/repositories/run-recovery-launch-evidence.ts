@@ -1,5 +1,6 @@
 import { createHash, createHmac, timingSafeEqual, type KeyObject } from 'node:crypto';
 import type { IDatabase } from '@avernet/clawweb-shared/server/db';
+import { RunRecoveryError } from '../services/run-recovery-provenance.js';
 import { exactRecoveryColumn } from './run-recovery-retry-admission.js';
 
 export const RECOVERY_LAUNCH_EVENT = 'run_recovery_launch_registered';
@@ -36,23 +37,32 @@ export async function insertRunRecoveryLaunchEvidence(tx: IDatabase, run: RunInc
   if (result.affectedRows !== 1) throw new Error('Run recovery launch evidence was not journaled');
 }
 
-export async function readRunRecoveryLaunchEvidence(db: IDatabase, run: RunIncarnation, key?: KeyObject): Promise<string | null> {
+export async function readRunRecoveryLaunchEvidence(db: IDatabase, run: RunIncarnation, key?: KeyObject,
+  { rejectInvalid = false } = {}): Promise<string | null> {
   const id = eventId(run, key);
   const exact = (column: string) => exactRecoveryColumn(db, column);
-  const rows = await db.query<{ data_json: unknown }>(`SELECT data_json FROM flow_events
-    WHERE flow_id = ? AND ${exact('flow_id')} AND ${exact('workflow_id')}
-      AND ${exact('event_id')} AND ${exact('event_type')} AND node_id IS NULL LIMIT 2`,
-  [run.flow_id, run.flow_id, run.workflow_id, id, RECOVERY_LAUNCH_EVENT]);
-  // Refuse duplicates, malformed data and pre-deploy/no-evidence runs.
-  const data = rows.length === 1 ? rows[0].data_json : null;
+  // Looking only for today's keyed locator would turn a key rotation into a historical
+  // "no journal" result. A fresh send must distinguish a missing row from a different
+  // signed record, duplicate, or damaged scope. Digest-only legacy rows are not signed.
+  const predicate = rejectInvalid
+    ? `(${exact('event_id')} OR (${exact('event_type')} AND event_id LIKE ?))`
+    : `${exact('workflow_id')} AND ${exact('event_id')} AND ${exact('event_type')} AND node_id IS NULL`;
+  const filters = rejectInvalid ? [id, RECOVERY_LAUNCH_EVENT, `${PREFIX}auth:%`] : [run.workflow_id, id, RECOVERY_LAUNCH_EVENT];
+  const rows = await db.query<{ workflow_id: string; event_id: string; event_type: string; node_id: unknown; data_json: unknown }>(
+    `SELECT workflow_id, event_id, event_type, node_id, data_json FROM flow_events
+     WHERE flow_id = ? AND ${exact('flow_id')} AND ${predicate} LIMIT 2`, [run.flow_id, run.flow_id, ...filters]);
+  if (!rows.length) return null;
+  const row = rows[0];
+  const data = rows.length === 1 && row.workflow_id === run.workflow_id && row.event_id === id
+    && row.event_type === RECOVERY_LAUNCH_EVENT && row.node_id === null ? row.data_json : null;
   try {
     const body: unknown = typeof data === 'string' ? JSON.parse(data) : data;
     if (body && typeof body === 'object' && Object.keys(body).length === (key ? 2 : 1) && Object.hasOwn(body, 'digest')) {
       const { digest, mac } = body as { digest: unknown; mac?: unknown };
-      if (typeof digest !== 'string' || !/^[0-9a-f]{64}$/.test(digest)) return null;
-      if (!key || (Object.hasOwn(body, 'mac') && typeof mac === 'string' && /^[0-9a-f]{64}$/.test(mac)
-        && timingSafeEqual(evidenceMac(key, id, digest), Buffer.from(mac, 'hex')))) return digest;
+      if (typeof digest === 'string' && /^[0-9a-f]{64}$/.test(digest) && (!key || (Object.hasOwn(body, 'mac') && typeof mac === 'string' && /^[0-9a-f]{64}$/.test(mac)
+        && timingSafeEqual(evidenceMac(key, id, digest), Buffer.from(mac, 'hex'))))) return digest;
     }
   } catch { /* Never disclose malformed storage contents. */ }
+  if (rejectInvalid) throw new RunRecoveryError('invalid_source');
   return null;
 }

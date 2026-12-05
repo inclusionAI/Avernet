@@ -2,7 +2,7 @@ import { fetchJson } from '@avernet/clawweb-shared/web/api/client'
 import type { RecoveryBatch, RecoveryCapabilities, RecoveryExecutableScope, RecoveryItem, RecoveryPreview, RecoveryReadOnlyPreview, RecoveryScope } from '../types/run-recovery'
 import { parseDirectPreview, parseDirectResult } from './run-recovery-direct-protocol'
 
-export type RetryNodeRequest = { nodeId: string; expectedEpoch: number; requestId?: string }
+export type RetryNodeRequest = { nodeId: string; expectedEpoch: number; requestId?: string; retryDelivery?: 'new-session-message' }
 export type RetryRequestStatus = 'queued' | 'admitted' | 'not_admitted' | 'expired'
 
 const path = (workflowId: string) => `/api/workflows/${encodeURIComponent(workflowId)}/run-recoveries`
@@ -26,13 +26,16 @@ export const directPagingUnavailable = '该服务版本暂不支持分批发送�
 export const runRecoveryApi = {
   capabilities: (workflowId: string, signal?: AbortSignal) => get<RecoveryCapabilities>(`${path(workflowId)}/capabilities`, signal),
   preview: (workflowId: string, scope: RecoveryExecutableScope) => post<RecoveryPreview>(`${path(workflowId)}/preview`, scope),
-  previewDirect: async (workflowId: string, { mode, from, to }: RecoveryScope, signal: AbortSignal) => {
-    const scope = { mode, from, to, maxRounds: 1, intervalSeconds: 60 }
+  previewDirect: async (workflowId: string, { mode, from, to }: RecoveryScope, signal: AbortSignal, retryInNewSession = false) => {
+    const freshRetry = mode === 'retry' && retryInNewSession
+    const scope = { mode, from, to, maxRounds: 1, intervalSeconds: 60,
+      ...(freshRetry && { retryDelivery: 'new-session-message' }),
+    }
     try {
       return parseDirectPreview(await post<unknown>(`${path(workflowId)}/preview`, { ...scope, paging: true }, { signal }))
     } catch (error) {
       // Old hosts reject the new field before doing anything. Retry only this read-only preview.
-      if (signal.aborted || recoveryErrorStatus(error) !== 400 || recoveryErrorCode(error) !== 'INVALID_RECOVERY_SCOPE') throw error
+      if (freshRetry || signal.aborted || recoveryErrorStatus(error) !== 400 || recoveryErrorCode(error) !== 'INVALID_RECOVERY_SCOPE') throw error
       const result = await post<unknown>(`${path(workflowId)}/preview`, scope, { signal })
       if (result && typeof result === 'object' && 'hasMore' in result && result.hasMore === true
         && 'snapshot' in result && result.snapshot === null) throw new Error(directPagingUnavailable)
@@ -90,7 +93,7 @@ export function recoveryAccessDenied(error: unknown) {
 async function postRecoveryAction(flowId: string, ...[action, body]: ['rerun'] | ['retry', RetryNodeRequest]) {
   const receipt = await post<{
     ok?: unknown; outcome?: unknown; flowId?: unknown; nodeId?: unknown; messageId?: unknown; newFlowId?: unknown; requestId?: unknown;
-  } | null>(`/api/runs/${encodeURIComponent(flowId)}/${action}`, body ?? {})
+  } | null>(`/api/runs/${encodeURIComponent(flowId)}/${action}`, body ?? {}, { redirect: 'error' })
   const outcome = receipt?.outcome
   if (body?.requestId !== undefined) {
     if (receipt?.ok !== true || outcome !== 'queued' || receipt.flowId !== flowId
@@ -100,6 +103,7 @@ async function postRecoveryAction(flowId: string, ...[action, body]: ['rerun'] |
   // Only older rerun endpoints put the message receipt in newFlowId. Neither field proves a Run exists.
   const messageId = receipt?.messageId ?? (action === 'rerun' && outcome !== 'sent' ? receipt?.newFlowId : undefined)
   if (receipt?.ok !== true || typeof messageId !== 'string' || !messageId.trim() ||
+    (body?.retryDelivery === 'new-session-message' && (outcome !== 'sent' || receipt.flowId !== flowId || receipt.nodeId !== body.nodeId)) ||
     (outcome !== undefined && outcome !== 'accepted' && outcome !== 'sent') ||
     (receipt.flowId !== undefined && receipt.flowId !== flowId) ||
     (body && receipt.nodeId !== undefined && receipt.nodeId !== body.nodeId)) {
@@ -113,7 +117,7 @@ async function postRecoveryAction(flowId: string, ...[action, body]: ['rerun'] |
 const singleActionRejectionStatuses = {
   RECOVERY_CSRF_REJECTED: 403, RECOVERY_ORIGIN_REJECTED: 403,
   unauthorized: 401, forbidden: 403, bad_request: 400, not_found: 404,
-  not_eligible: 409, original_session_unavailable: 409, invalid_source: 422, unavailable: 503, target_unavailable: 503,
+  not_eligible: 409, bot_run_unverified: 409, original_session_unavailable: 409, invalid_source: 422, unavailable: 503, target_unavailable: 503,
   retry_protocol_unavailable: 503, dispatch_rejected: 502,
 } as const
 

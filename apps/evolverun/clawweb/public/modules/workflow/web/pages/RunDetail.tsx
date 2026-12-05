@@ -285,7 +285,7 @@ function RunDetailContent({ flowId, searchParams, ancestors, readOnly = false, h
               flowId={flowId ?? ''}
               runStatus={run.status}
               nodes={nodes}
-              suppressRetry={runDetail?.retryDelivery === 'run-id-mailbox' || retrySourceBlocker !== undefined || checkingRetrySource}
+              suppressRetry={runDetail?.retryDelivery !== undefined || retrySourceBlocker !== undefined || checkingRetrySource}
             />
           </div>}
 

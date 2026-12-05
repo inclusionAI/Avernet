@@ -1,3 +1,4 @@
+import { freshRetryDescription, rerunDescription } from './recovery-copy'
 import { Button, Input } from '../callback-compensation/primitives'
 import type { RecoveryPreview, RecoveryScope } from '../../types/run-recovery'
 import { RecoveryCounts, RecoveryItems, recoveryModeName, recoveryTimeZone } from './RecoveryBatchView'
@@ -21,10 +22,10 @@ export function recoveryScope(form: RecoveryForm, singleRoundOnly = false): Reco
       from: new Date(from).toISOString(), to: new Date(to).toISOString() } : null
 }
 
-export function RecoveryScopeForm({ form, onChange, onPreview, preview, pending, previewOnly = false, singleRoundOnly = false, entireRange = false, messageDelivery = false, directRange = false }: {
+export function RecoveryScopeForm({ form, onChange, onPreview, preview, pending, previewOnly = false, singleRoundOnly = false, entireRange = false, messageDelivery = false, retryInNewSession = false, directRange = false }: {
   form: RecoveryForm; onChange: (form: RecoveryForm) => void; onPreview: () => void
   preview: Pick<RecoveryPreview, 'items' | 'range'> | undefined
-  pending: boolean; previewOnly?: boolean; singleRoundOnly?: boolean; entireRange?: boolean; messageDelivery?: boolean; directRange?: boolean
+  pending: boolean; previewOnly?: boolean; singleRoundOnly?: boolean; entireRange?: boolean; messageDelivery?: boolean; retryInNewSession?: boolean; directRange?: boolean
 }) {
   const showRoundSettings = !previewOnly && !singleRoundOnly
   const fieldClass = 'min-w-0 space-y-1 text-xs font-medium'
@@ -40,8 +41,10 @@ export function RecoveryScopeForm({ form, onChange, onPreview, preview, pending,
         <input type="radio" className="accent-primary" name="recovery-mode" checked={form.mode === mode} onChange={() => onChange({ ...form, mode })} />
         <span><b className="block">{recoveryModeName[mode]}</b><span className="text-muted-foreground">
           {previewOnly ? (mode === 'retry' ? '查看失败运行和记录的失败节点' : '查看失败运行及诊断说明')
-            : messageDelivery ? (mode === 'retry' ? '向原会话发送失败节点重试命令' : '向新会话发送原启动命令，可能重复业务操作')
-            : mode === 'retry' ? '在原 Run 继续，不重复执行已成功的上游节点' : '用原启动参数重新触发，可能重复业务操作'}
+            : mode === 'rerun' ? `${rerunDescription} 可能重复业务操作。`
+            : retryInNewSession ? freshRetryDescription
+            : messageDelivery ? '向原会话发送失败节点重试命令'
+            : '在原 Run 继续，不重复执行已成功的上游节点'}
         </span></span>
       </label>)}
     </fieldset>

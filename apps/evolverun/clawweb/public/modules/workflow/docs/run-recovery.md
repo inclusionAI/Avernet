@@ -44,7 +44,7 @@ verified principal resolver. A user header or a decoded, unverified IAM cookie
 is not a principal. Reads in these endpoints are not cacheable.
 
 Single-run operations allow a verified administrator, or the recorded Bot owner
-with execute permission for the workflow and that Bot. Run-ID retry additionally
+with execute permission for the workflow and that Bot. Run-ID retry and Bot-scoped chat delivery additionally
 checks the verified operator’s view permission on the specific Run. For chat
 delivery the service validates and uses the recorded Bot and lifecycle stage and
 generates the request ID. The browser never supplies a command, Bot, stage or
@@ -54,7 +54,8 @@ session.
 | --- | --- | --- |
 | `POST /api/runs/:flowId/rerun` | `{}` | Replay the original launch against the original Bot in a fresh session. Never overwrite the original run. |
 | `POST /api/runs/:flowId/retry` | `{ "nodeId": "content-analysis", "expectedEpoch": 0, "requestId": "web-retry-<UUID>" }` | On a Run-ID host, durably queue the exact node/epoch for the native owner. Returns `202` with `outcome: "queued"` and the same Run, node and request ID. |
-| `POST /api/runs/:flowId/retry` | `{ "nodeId": "content-analysis", "expectedEpoch": 0 }` | On a legacy chat-delivery host only, send a retry command to the original Bot/session. |
+| `POST /api/runs/:flowId/retry` | `{ "nodeId": "content-analysis", "expectedEpoch": 0 }` | Send to the original session on a legacy chat-delivery host. |
+| `POST /api/runs/:flowId/retry` | `{ "nodeId": "content-analysis", "expectedEpoch": 0, "retryDelivery": "new-session-message" }` | Ask the original Bot to retry this node in a fresh conversation. Requires the corresponding server capability. |
 | `GET /api/runs/:flowId/retry/:requestId` | — | Read the original submitter's exact request status (`queued`, `admitted`, `not_admitted`, or `expired`). Requires current view and execute access to the Run. |
 
 `expectedEpoch` is captured from the displayed Run Detail's `retry_epoch` when
@@ -72,7 +73,7 @@ command. Reload the run before deciding whether to retry the newer failure.
 
 Opt-in hosts expose `retryDelivery: "run-id-mailbox"` to authorized viewers on
 eligible standalone Run Details with an authorized worker for the recorded Bot.
-Unconfigured Bots keep the host’s existing legacy behavior. This selects the **single** failed-node action;
+Other Bots keep the host’s configured chat-delivery behavior. This selects the **single** failed-node action;
 rerun and batch behavior are unchanged. No signed chat-launch record, BaaS lookup,
 or remapped chat session is used for this action, including for BCS-origin runs
 if the compatible ClawMind worker still owns the recorded native state. The
@@ -122,8 +123,8 @@ run list for the new execution. A message ID is never a flow ID.
 Inputs that cannot be faithfully replayed (or unauthorized/non-launch recorded
 commands) fail closed. TaskGuard's facade display text is not replayed as an
 invocation; structured launch parameters take precedence when that is the only
-accurate record. Missing retry session, a stale node, or a Bot whose recovery
-protocol is not enabled also fail closed. The Web service uses the latest node
+accurate record. A stale node or an unverified target fails closed. Hosts that target the
+original session also refuse a missing session. The Web service uses the latest node
 execution for eligibility; a launch or retry-admission checkpoint may still
 show the node as pending. TaskGuard independently validates the failed node in
 its native state before reopening a run.
@@ -140,14 +141,31 @@ single and batch actions then use the same command and sender:
   A validated facade invocation is addressed by the exact workflow ID, not an
   alias that could resolve to another workflow by delivery time.
 - Retry sends `/workflow retry --flowId <originalFlowId> --node <nodeId>`.
-  The host must check the recorded original conversation through a read-only
-  lookup and must not substitute another key or omit the session ID. If it
-  cannot verify the conversation when preparing the command, the single-run
-  endpoint returns `409 original_session_unavailable`; batch preview skips it.
-  `expectedEpoch` is a ClawWeb stale-page check only. The existing manual command
-  is evaluated against the Bot's state when handled, not the failure generation
-  the operator saw. If another retry intervenes, it can run the selected node
-  again. The session lookup and send are also not atomic.
+  Legacy message hosts verify and address the original conversation. If the
+  lookup fails, the single endpoint returns `409 original_session_unavailable`;
+  batch preview skips it.
+
+With `retryInNewSession: true`, the host instead verifies the recorded OpenClaw
+Bot and owner against independently verified host-side device ownership,
+current device, stage and environment. Matching self-reported IDs alone do not
+establish that authority. The resolver supplies a private route fingerprint to
+bind each direct preview ticket to the same publication and binding at send. For both single and direct-batch actions, retry and rerun omit the
+session ID. An otherwise eligible historical Run without a launch journal or
+old conversation can be used; conflicting evidence cannot. Rerun still needs
+replayable original inputs and pins the workflow ID. Retry needs the selected
+failed node, not the original launch text. Authorized Run Details advertise
+`retryDelivery: "new-session-message"` for this retry path; explicitly configured
+Run-ID mailboxes still take precedence for their owners. The single retry POST
+and initial direct retry preview must echo this delivery mode. A mismatch
+requires a fresh confirmation; neither endpoint silently switches transports. `expectedEpoch` checks
+for stale pages; it is not an engine-side fence on the manual command.
+
+If the host confirms the Bot but cannot verify the original Run on it (including
+its failed node for retry or original launch inputs for rerun), it may raise
+`RunRecoveryError("bot_run_unverified")` during preparation or the final check
+**before sending**. The single endpoint returns `409` with only this code; direct
+batches skip the item. Do not use this code for an uncertain delivery or expose
+raw Bot responses or inputs.
 
 A matched receipt gives single actions `outcome: "sent"` and batch items a
 terminal `sent` status (**已发送**). It means the transport accepted the command
@@ -165,7 +183,7 @@ sequentially. A page is not a retry round: each candidate is visited at most
 once in a confirmation, and uncertain or rejected sends are not repeated.
 No new table, migration, queue, worker, or stored receipt is used. Before
 sending, the server revalidates the source, failed generation, and, for retry,
-the selected failed node and the original OpenClaw session.
+the selected failed node. Hosts targeting the old conversation also recheck the session.
 
 - The first `POST /preview` takes the same scope body below with `maxRounds: 1`,
   `paging: true`, and no `executionScope`. It evaluates up to 16 candidates, with fixed
@@ -359,9 +377,8 @@ of the Bot ID, session ID and session key, scoped to that run incarnation;
 no checkpoint, credentials or input is copied. The normal registration and
 completion payloads need no additional field. Ordinary session or state
 updates, generic event writes, repair trials, ordinary request association,
-and child registration cannot create this evidence. A missing or mismatching
-event is not backfilled or bypassed: pre-deploy runs without the event cannot
-use executable recovery in this mode, even if their mutable columns match.
+and child registration cannot create this evidence. The journal is never backfilled. Legacy journal-bound hosts reject missing
+or mismatching evidence even if their mutable columns match.
 
 Without relying on a clean cutover of the event table, hosts can supply the
 same server-only `launchEvidenceKey` to the registration repository, recovery
@@ -377,8 +394,9 @@ existing journal. Pass the source and single-run actions to
 `createDirectRunRecoveryService`. In this assembly, initialize the managed
 schema with `runRecoveryBatchStorage: 'omit'` (and `runRecoveryLaunchOrigin:
 'omit'` for the journal-based host). Omitting these migrations does not drop
-existing schema. Authenticated launch evidence is still required; old runs
-lacking it are skipped, not backfilled.
+existing schema. Direct hosts retain the journal requirement by default. The Bot-scoped
+`retryInNewSession` policy described above is the explicit alternative for
+both retry and rerun; it does not change persisted batch policy.
 
 For a persisted host, pass both v165 bindings to `RunRecoveryBatchService`. Use a distinct host-owned
 `environment` value that is not nested under a default worker's scope prefix

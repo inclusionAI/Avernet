@@ -4,6 +4,7 @@ export interface RecoveryCapabilities {
   previewOnlyReason?: string
   singleRoundOnly?: true
   directSend?: true
+  retryInNewSession?: true
   entireRange?: true
   deliveryMode?: 'openclaw-message'
 }

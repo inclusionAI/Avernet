@@ -16,7 +16,11 @@ const node = (nodeId: string, attempt = 1, status: NodeExecution['status'] = 'fa
 }) as NodeExecution & { id?: number }
 
 let network: ReturnType<typeof vi.fn>
-beforeEach(() => { network = vi.fn(); vi.stubGlobal('fetch', network) })
+beforeEach(() => {
+  network = vi.fn()
+  vi.stubGlobal('fetch', network)
+  vi.stubGlobal('confirm', vi.fn(() => true))
+})
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals() })
 
 function setup(nodes: NodeExecution[], props: Partial<Parameters<typeof RunSummaryHeader>[0]> = {}) {
@@ -53,7 +57,7 @@ describe('RunSummaryHeader recovery actions', () => {
     act(() => { fireEvent.click(confirmation); fireEvent.click(confirmation) })
     expect(await screen.findByRole('button', { name: '发送重试请求中…' })).toBeDisabled()
     expect(retryAction()).toHaveAccessibleDescription('正在发送恢复请求，请等待发送结果。')
-    expect(screen.getByTitle('重跑：重新发送原始命令到 Bot')).toBeDisabled()
+    expect(rerunAction()).toBeDisabled()
     // A complete legacy detail without retry_epoch uses generation zero.
     expect(network).toHaveBeenCalledExactlyOnceWith('/api/runs/flow%2F1/retry', expect.objectContaining({
       method: 'POST', body: '{"nodeId":"review","expectedEpoch":0}',
@@ -130,6 +134,19 @@ describe('RunSummaryHeader recovery actions', () => {
     const posts = network.mock.calls.filter(([, init]) => init?.method === 'POST')
     expect(posts).toHaveLength(2)
     expect(JSON.parse(posts[1][1].body).requestId).not.toBe(JSON.parse(posts[0][1].body).requestId)
+  })
+
+  it('shows the delivery choice when picking among failed nodes and never converts an uncertain send into another request', async () => {
+    network.mockRejectedValue(new TypeError('connection lost'))
+    const { user } = setup([node('review'), node('audit')], { retryDelivery: 'new-session-message' })
+    await user.click(retryAction())
+    expect(screen.getByRole('form')).toHaveTextContent('在原 Bot 的新会话中发送重试命令')
+    await user.selectOptions(screen.getByRole('combobox'), 'audit')
+    await user.click(submit())
+    expect(await screen.findByRole('status')).toHaveTextContent('重试请求结果未确认，Bot 可能已收到请求，不会自动重发。')
+    expect(retryAction()).toBeDisabled()
+    expect(network).toHaveBeenCalledTimes(1)
+    expect(JSON.parse(network.mock.calls[0][1].body)).toEqual({ nodeId: 'audit', expectedEpoch: 0, retryDelivery: 'new-session-message' })
   })
 
   it('requires new confirmation if the chosen transport changes', async () => {
@@ -222,6 +239,27 @@ describe('RunSummaryHeader recovery actions', () => {
     expect(network).not.toHaveBeenCalled()
   })
 
+  it('confirms the current run and origin Bot, sends nothing on cancel and only one protected rerun on approval', async () => {
+    const { user, update } = setup([])
+    vi.mocked(window.confirm).mockReturnValueOnce(false)
+    await user.click(rerunAction())
+    expect(window.confirm).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('确认重跑 flow/1？\n发起 Bot：bot:owner'))
+    expect(network).not.toHaveBeenCalled()
+
+    update({ run: { ...run, flow_id: 'flow/2', origin_bot_id: 'bot:other' } })
+    network.mockResolvedValue(Response.json({ ok: true, outcome: 'sent', messageId: 'receipt-2', newFlowId: null }))
+    await user.click(rerunAction())
+    expect(window.confirm).toHaveBeenNthCalledWith(2, expect.stringContaining('确认重跑 flow/2？\n发起 Bot：bot:other'))
+    expect(await screen.findByRole('status')).toHaveTextContent('重跑命令已发送，尚未确认新 Run。')
+    expect(rerunAction()).toBeDisabled()
+    await user.click(rerunAction())
+    expect(window.confirm).toHaveBeenCalledTimes(2)
+    expect(network).toHaveBeenCalledExactlyOnceWith('/api/runs/flow%2F2/rerun', expect.objectContaining({
+      method: 'POST', body: '{}', redirect: 'error', credentials: 'include',
+      headers: expect.objectContaining({ 'Content-Type': 'application/json', 'x-run-recovery-csrf': '1' }),
+    }))
+  })
+
   it('hides recovery actions in read-only detail even for an otherwise eligible run', () => {
     setup([node('review')], { readOnly: true })
     expect(screen.queryByRole('group', { name: '运行操作' })).not.toBeInTheDocument()
@@ -238,6 +276,7 @@ describe('RunSummaryHeader recovery actions', () => {
       expect(action).toHaveAccessibleDescription(reason)
       await user.click(action)
     }
+    expect(window.confirm).not.toHaveBeenCalled()
     expect(screen.getByText(reason)).toBeVisible()
     expect(screen.getByRole('button', { name: '🗑 删除' })).toBeEnabled()
     expect(screen.queryByRole('form', { name: '重试失败节点' })).not.toBeInTheDocument()
@@ -271,12 +310,12 @@ describe('RunSummaryHeader recovery actions', () => {
   ])('displays the $outcome rerun receipt without linking a message ID as a Run ID', async ({ receipt, notice, outcome }) => {
     network.mockResolvedValue(Response.json({ ok: true, flowId: flow, ...receipt }))
     const { user } = setup([node('review')])
-    await user.click(screen.getByTitle('重跑：重新发送原始命令到 Bot'))
+    await user.click(rerunAction())
     const feedback = await screen.findByRole('status')
     expect(feedback).toHaveTextContent(notice)
-    if (outcome === 'sent') expect(feedback).toHaveTextContent(/^已发送$/)
+    if (outcome === 'sent') expect(feedback).toHaveTextContent('重跑命令已发送，尚未确认新 Run。')
     expect(screen.queryByText('legacy-message-id')).not.toBeInTheDocument()
-    expect(screen.getByTitle('重跑：重新发送原始命令到 Bot')).toBeDisabled()
+    expect(rerunAction()).toBeDisabled()
     await waitFor(() => expect(network).toHaveBeenCalledExactlyOnceWith('/api/runs/flow%2F1/rerun', expect.objectContaining({
       method: 'POST', body: '{}', headers: expect.objectContaining({ 'Content-Type': 'application/json', 'x-run-recovery-csrf': '1' }),
     })))
@@ -332,6 +371,7 @@ describe('RunSummaryHeader recovery actions', () => {
     ['malformed success', () => Promise.resolve(Response.json({ ok: true }))],
     ['mismatching sent receipt', () => Promise.resolve(Response.json({ ok: true, outcome: 'sent', nodeId: 'other', messageId: 'message-1' }))],
     ['unrecognized receipt outcome', () => Promise.resolve(Response.json({ ok: true, outcome: 'unknown', messageId: 'message-1' }))],
+    ['native refusal with the wrong status', () => Promise.resolve(Response.json({ error: 'bot_run_unverified' }, { status: 502 }))],
     ['unrecognized 409', () => Promise.resolve(new Response('private proxy diagnostics', { status: 409 }))],
   ])('holds retry after %s until a newer generation is observed', async (_name, response) => {
     network.mockImplementation(response)
@@ -359,6 +399,21 @@ describe('RunSummaryHeader recovery actions', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('原 Bot 不支持此重试协议，未发送重试请求')
     expect(submit()).toBeEnabled()
     for (const read of Object.values(records)) expect(read).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    ['retry', '无法在已确认的 Bot 上核实原运行或失败节点，未发送重试命令。'],
+    ['rerun', '无法在已确认的 Bot 上核实原运行或原始启动输入，未发送重跑命令。'],
+  ] as const)('reports a native %s verification refusal without showing private diagnostics or sending again', async (mode, expected) => {
+    network.mockResolvedValue(Response.json({ error: 'bot_run_unverified', message: 'private Bot response' }, { status: 409 }))
+    const { user } = setup([node('review')], { retryDelivery: 'new-session-message' })
+    if (mode === 'retry') {
+      await user.click(retryAction())
+      await user.click(submit())
+    } else await user.click(rerunAction())
+    expect((await screen.findByRole('alert')).textContent.trim()).toBe(expected)
+    expect(screen.queryByText(/private Bot response/)).not.toBeInTheDocument()
+    expect(network).toHaveBeenCalledTimes(1)
   })
 
   it('reports an unavailable original session without an ambiguous send warning', async () => {
