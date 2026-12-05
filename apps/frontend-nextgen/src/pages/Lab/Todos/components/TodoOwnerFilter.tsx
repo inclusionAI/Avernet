@@ -4,6 +4,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/Popover
 import type { TodoOwner } from '@/domain/todos/models';
 import { ChevronDown, Search } from 'lucide-react';
 import { useMemo, useState } from 'react';
+import type { ChangeEvent } from 'react';
 
 interface TodoOwnerFilterProps {
   values: string[];
@@ -69,7 +70,9 @@ export function TodoOwnerFilter({ values, options, onChange }: TodoOwnerFilterPr
             />
             <Input
               value={keyword}
-              onChange={(event) => setKeyword(event.target.value)}
+              onChange={(event: ChangeEvent<HTMLInputElement>) =>
+                setKeyword(event.target.value)
+              }
               placeholder="搜索负责人"
               aria-label="搜索负责人"
               className="h-8 rounded-lg pl-8 text-xs"

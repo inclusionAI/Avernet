@@ -474,30 +474,21 @@ class TodoRepository(TodoRepositoryProtocol):
             if template_id is not None:
                 query = query.filter(TodoModel.template_id == template_id)
             if owner_ids:
-                # Rows written by an old instance during a rolling deploy keep
-                # owner_user_id='' until a post-rollout backfill. Keep them
-                # visible by resolving the same owner projection from the
-                # binding snapshot, and fall back to created_by for legacy rows.
-                legacy_owner_match = or_(
-                    TodoModel.created_by.in_(owner_ids),
-                    *(
-                        and_(
-                            TodoModel.participant_bindings_json.contains(
-                                '"key":"todo_owner"', autoescape=True
-                            ),
-                            TodoModel.participant_bindings_json.contains(
-                                f'"subject_id":"{owner_id}"', autoescape=True
-                            ),
-                        )
-                        for owner_id in owner_ids
-                    ),
+                # Binding rows written by an old instance during a rolling
+                # deploy keep owner_user_id='' until the post-rollout backfill;
+                # excluding them momentarily is safer than guessing a mismatch.
+                # Only genuine legacy rows without any owner binding may fall
+                # back to created_by, exactly like _owner_projection().
+                has_no_owner_binding = ~TodoModel.participant_bindings_json.contains(
+                    '"key":"todo_owner"', autoescape=True
                 )
                 query = query.filter(
                     or_(
                         TodoModel.owner_user_id.in_(owner_ids),
                         and_(
                             TodoModel.owner_user_id == "",
-                            legacy_owner_match,
+                            has_no_owner_binding,
+                            TodoModel.created_by.in_(owner_ids),
                         ),
                     )
                 )

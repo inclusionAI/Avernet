@@ -327,9 +327,9 @@ def test_list_todos_filters_by_materialized_owner_and_legacy_created_by(db):
     }
 
 
-def test_list_todos_falls_back_for_unbackfilled_owner_rows(db):
+def test_list_todos_only_falls_back_to_created_by_without_owner_binding(db):
     repo = TodoRepository(db)
-    alice_owned = _create(
+    alice_bound = _create(
         repo,
         title="alice owned before backfill",
         participant_bindings=(
@@ -342,9 +342,10 @@ def test_list_todos_falls_back_for_unbackfilled_owner_rows(db):
             ),
         ),
     )
-    bob_owned = _create(
+    bob_owned_by_alice = _create(
         repo,
-        title="bob owned before backfill",
+        title="bob owned created by alice before backfill",
+        created_by="alice",
         participant_bindings=(
             TodoParticipantBinding(
                 key="todo_owner",
@@ -355,12 +356,42 @@ def test_list_todos_falls_back_for_unbackfilled_owner_rows(db):
             ),
         ),
     )
+    bob_with_alice_participant = _create(
+        repo,
+        title="bob owned with alice reviewer before backfill",
+        participant_bindings=(
+            TodoParticipantBinding(
+                key="todo_owner",
+                label="负责人",
+                subject_type="human",
+                subject_id="bob",
+                subject_name="Bob",
+            ),
+            TodoParticipantBinding(
+                key="reviewer",
+                label="评审人",
+                subject_type="human",
+                subject_id="alice",
+                subject_name="Alice",
+            ),
+        ),
+    )
+    legacy_without_binding = _create(
+        repo, title="legacy without binding", created_by="carol"
+    )
     with db.orm_session() as session:
         session.query(TodoModel).filter(
-            TodoModel.todo_id.in_((alice_owned.todo_id, bob_owned.todo_id))
+            TodoModel.todo_id.in_(
+                (
+                    alice_bound.todo_id,
+                    bob_owned_by_alice.todo_id,
+                    bob_with_alice_participant.todo_id,
+                    legacy_without_binding.todo_id,
+                )
+            )
         ).update({TodoModel.owner_user_id: ""}, synchronize_session=False)
 
-    page = repo.list_todos(
+    alice_page = repo.list_todos(
         space_id=7,
         keyword=None,
         status=None,
@@ -369,8 +400,22 @@ def test_list_todos_falls_back_for_unbackfilled_owner_rows(db):
         page=1,
         page_size=10,
     )
+    carol_page = repo.list_todos(
+        space_id=7,
+        keyword=None,
+        status=None,
+        bot_id=None,
+        owner_ids=("carol",),
+        page=1,
+        page_size=10,
+    )
 
-    assert [todo.todo_id for todo in page.items] == [alice_owned.todo_id]
+    # Binding rows stay excluded until the post-rollout backfill; this avoids
+    # the creator≠owner and cross-binding false positives.
+    assert alice_page.items == ()
+    assert [todo.todo_id for todo in carol_page.items] == [
+        legacy_without_binding.todo_id
+    ]
 
 
 def test_list_todos_by_status_is_oldest_first_and_limited(db):
