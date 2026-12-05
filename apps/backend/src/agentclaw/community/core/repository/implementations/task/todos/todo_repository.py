@@ -7,7 +7,7 @@ import uuid
 from datetime import datetime, timezone
 
 from injector import inject
-from sqlalchemy import and_, asc, case, func, or_
+from sqlalchemy import asc, case, func
 from sqlalchemy.exc import IntegrityError
 
 from agentclaw.community.core.repository.implementations.task.todos.models import (
@@ -17,6 +17,10 @@ from agentclaw.community.core.repository.implementations.task.todos.models impor
     TodoModel,
     TodoSourceBindingModel,
     TodoStageInstanceModel,
+)
+from agentclaw.community.core.repository.implementations.task.todos.list_filters import (
+    keyword_filter,
+    owner_filter,
 )
 from agentclaw.community.core.repository.protocols.task.todos import (
     TodoRepositoryProtocol,
@@ -459,14 +463,7 @@ class TodoRepository(TodoRepositoryProtocol):
         with self._db.orm_session() as db:
             query = self._scoped_query(db).filter(TodoModel.space_id == space_id)
             if keyword is not None:
-                pattern = f"%{keyword}%"
-                query = query.filter(
-                    or_(
-                        TodoModel.title.ilike(pattern),
-                        TodoModel.description.ilike(pattern),
-                        TodoModel.bot_name.ilike(pattern),
-                    )
-                )
+                query = query.filter(keyword_filter(keyword))
             if status is not None:
                 query = query.filter(TodoModel.status == status.value)
             if bot_id is not None:
@@ -474,24 +471,7 @@ class TodoRepository(TodoRepositoryProtocol):
             if template_id is not None:
                 query = query.filter(TodoModel.template_id == template_id)
             if owner_ids:
-                # Binding rows written by an old instance during a rolling
-                # deploy keep owner_user_id='' until the post-rollout backfill;
-                # excluding them momentarily is safer than guessing a mismatch.
-                # Only genuine legacy rows without any owner binding may fall
-                # back to created_by, exactly like _owner_projection().
-                has_no_owner_binding = ~TodoModel.participant_bindings_json.contains(
-                    '"key":"todo_owner"', autoescape=True
-                )
-                query = query.filter(
-                    or_(
-                        TodoModel.owner_user_id.in_(owner_ids),
-                        and_(
-                            TodoModel.owner_user_id == "",
-                            has_no_owner_binding,
-                            TodoModel.created_by.in_(owner_ids),
-                        ),
-                    )
-                )
+                query = query.filter(owner_filter(owner_ids))
             total = query.count()
             order_by = [asc(TodoModel.gmt_create), asc(TodoModel.id)]
             if status is None and order_by_status:
