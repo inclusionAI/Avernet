@@ -34,7 +34,7 @@ export default function LabTodosPage() {
   const [createOpen, setCreateOpen] = useState(false);
   const [dimaImportOpen, setDimaImportOpen] = useState(false);
   const [executorFilter, setExecutorFilter] = useState<string>();
-  const [ownerFilter, setOwnerFilter] = useState<string>();
+  const [ownerFilters, setOwnerFilters] = useState<string[]>([]);
   const [bots, setBots] = useState<TodoBotOption[]>([]);
   const [botTeams, setBotTeams] = useState<BotTeamRecord[]>([]);
   const [owners, setOwners] = useState<TodoOwner[]>([]);
@@ -126,13 +126,27 @@ export default function LabTodosPage() {
   );
   const schedulerBots = bots;
 
+  const ownerOptions = useMemo<TodoOwner[]>(() => {
+    const merged = new Map<string, TodoOwner>();
+    owners.forEach((owner) => merged.set(owner.userId, owner));
+    todos.todos.forEach((todo) => {
+      if (todo.ownerId && !merged.has(todo.ownerId)) {
+        merged.set(todo.ownerId, {
+          userId: todo.ownerId,
+          userName: todo.ownerName || todo.ownerId,
+        });
+      }
+    });
+    return [...merged.values()];
+  }, [owners, todos.todos]);
+
   const ownerNameMap = useMemo(() => {
     const result = new Map<string, string>();
-    owners.forEach((owner) => {
+    ownerOptions.forEach((owner) => {
       if (owner.userName) result.set(owner.userId, owner.userName);
     });
     return result;
-  }, [owners]);
+  }, [ownerOptions]);
 
   useEffect(() => {
     if (!executorFilter) return;
@@ -144,12 +158,14 @@ export default function LabTodosPage() {
   }, [executorFilter, executorOptions, todos]);
 
   useEffect(() => {
-    if (!ownerFilter) return;
-    if (!owners.some((owner) => owner.userId === ownerFilter)) {
-      setOwnerFilter(undefined);
-      todos.setOwnerId(undefined);
+    if (!ownerFilters.length) return;
+    const available = new Set(ownerOptions.map((owner) => owner.userId));
+    const next = ownerFilters.filter((ownerId) => available.has(ownerId));
+    if (next.length !== ownerFilters.length) {
+      setOwnerFilters(next);
+      todos.setOwnerIds(next);
     }
-  }, [ownerFilter, owners, todos]);
+  }, [ownerFilters, ownerOptions, todos]);
 
   const visibleTodos = useMemo(() => {
     return todos.todos.map((todo) => {
@@ -183,9 +199,9 @@ export default function LabTodosPage() {
   );
 
   const changeOwnerFilter = useCallback(
-    (value: string | undefined) => {
-      setOwnerFilter(value);
-      todos.setOwnerId(value);
+    (values: string[]) => {
+      setOwnerFilters(values);
+      todos.setOwnerIds(values);
     },
     [todos],
   );
@@ -231,11 +247,11 @@ export default function LabTodosPage() {
 
         <TodoToolbar
           executors={executorOptions}
-          owners={owners}
+          owners={ownerOptions}
           keyword={todos.keyword}
           status={todos.status}
           executorFilter={executorFilter}
-          ownerFilter={ownerFilter}
+          ownerFilters={ownerFilters}
           total={todos.total}
           onKeywordChange={todos.setKeyword}
           onStatusChange={todos.setStatus}

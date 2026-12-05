@@ -120,7 +120,7 @@ class TodoService(TodoServiceProtocol):
         page_size: int,
         bot_id: str | None = None,
         template_id: str | None = None,
-        owner_id: str | None = None,
+        owner_ids: tuple[str, ...] = (),
         env: str | None = None,
     ) -> TodoPage:
         normalized_space_id = self._space_id(space_id)
@@ -129,6 +129,19 @@ class TodoService(TodoServiceProtocol):
         )
         normalized_status = self._status(status)
         self._pagination(page, page_size)
+        normalized_owner_ids = tuple(
+            dict.fromkeys(
+                normalized
+                for normalized in (
+                    self._optional_text(
+                        owner_id, "owner_id", MAX_ACTOR_ID_LENGTH
+                    )
+                    for owner_id in owner_ids
+                    if isinstance(owner_id, str) and owner_id.strip()
+                )
+                if normalized is not None
+            )
+        )
         self._space_access.require_space_member(
             space_id=normalized_space_id,
             user_id=normalized_actor_id,
@@ -142,7 +155,7 @@ class TodoService(TodoServiceProtocol):
             template_id=self._optional_text(
                 template_id, "template_id", MAX_BOT_ID_LENGTH
             ),
-            owner_id=self._optional_text(owner_id, "owner_id", MAX_ACTOR_ID_LENGTH),
+            owner_ids=normalized_owner_ids,
             page=page,
             page_size=page_size,
         )

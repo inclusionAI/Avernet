@@ -139,6 +139,21 @@ router = APIRouter(
 PrincipalDep = Annotated[Principal, Depends(require_principal)]
 
 
+def _owner_id_values(
+    owner_id: str | None, owner_ids: str | None
+) -> tuple[str, ...]:
+    """Accept both the legacy single id and the comma-separated multi-select form."""
+
+    raw_values: list[str] = []
+    if owner_id:
+        raw_values.append(owner_id)
+    if owner_ids:
+        raw_values.extend(owner_ids.split(","))
+    return tuple(
+        dict.fromkeys(value.strip() for value in raw_values if value.strip())
+    )
+
+
 @router.get("", response_model=Envelope[Page[TodoResponse]])
 @envelope_errors
 async def list_todos(
@@ -176,6 +191,11 @@ async def list_todos(
         max_length=MAX_ACTOR_ID_LENGTH,
         description="Only return Todos whose human owner is this user.",
     ),
+    owner_ids: str | None = Query(
+        default=None,
+        max_length=MAX_ACTOR_ID_LENGTH * 10,
+        description="Comma-separated human owner user ids; combines with owner_id.",
+    ),
     service: TodoServiceProtocol = Injected(TodoServiceProtocol),
 ) -> Envelope[Page[TodoResponse]]:
     """List the caller's Todos in the selected product Space."""
@@ -188,7 +208,7 @@ async def list_todos(
         status=status,
         bot_id=bot_id,
         template_id=template_id,
-        owner_id=owner_id,
+        owner_ids=_owner_id_values(owner_id, owner_ids),
         page=page_params.page,
         page_size=page_params.page_size,
     )

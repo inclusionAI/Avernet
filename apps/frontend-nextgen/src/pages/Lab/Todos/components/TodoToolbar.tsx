@@ -4,6 +4,7 @@ import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectVa
 import type { TodoExecutorOption, TodoOwner, TodoStatus } from '@/domain/todos/models';
 import { TODO_STATUS_LABEL } from '@/domain/todos/status';
 import { Bot, Download, Plus, Search, Workflow } from 'lucide-react';
+import { TodoOwnerFilter } from './TodoOwnerFilter';
 
 interface TodoToolbarProps {
   executors: TodoExecutorOption[];
@@ -11,12 +12,12 @@ interface TodoToolbarProps {
   keyword: string;
   status?: TodoStatus;
   executorFilter?: string;
-  ownerFilter?: string;
+  ownerFilters: string[];
   total: number;
   onKeywordChange: (value: string) => void;
   onStatusChange: (value: TodoStatus | undefined) => void;
   onExecutorFilterChange: (value: string | undefined) => void;
-  onOwnerFilterChange: (value: string | undefined) => void;
+  onOwnerFilterChange: (values: string[]) => void;
   onAutomation: () => void;
   onBotTeams: () => void;
   onImportDima: () => void;
@@ -42,7 +43,7 @@ export function TodoToolbar({
   keyword,
   status,
   executorFilter,
-  ownerFilter,
+  ownerFilters,
   total,
   onKeywordChange,
   onStatusChange,
@@ -108,22 +109,7 @@ export function TodoToolbar({
           </SelectContent>
         </Select>
 
-        <Select
-          value={ownerFilter ?? 'all'}
-          onValueChange={(value) => onOwnerFilterChange(value === 'all' ? undefined : value)}
-        >
-          <SelectTrigger aria-label="负责人" className="h-8 w-40 rounded-lg text-xs">
-            <SelectValue placeholder="全部负责人" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">全部负责人</SelectItem>
-            {owners.map((owner) => (
-              <SelectItem key={owner.userId} value={owner.userId}>
-                {owner.userName || owner.userId}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+        <TodoOwnerFilter values={ownerFilters} options={owners} onChange={onOwnerFilterChange} />
 
         <div className="relative w-48">
           <Search

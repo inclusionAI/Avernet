@@ -269,7 +269,7 @@ describe('LabTodosPage（产品待办工作台）', () => {
     expect(mockedService.loadTodos.mock.calls.at(-1)?.[0]).not.toHaveProperty('botId');
   });
 
-  it('负责人筛选使用空间成员并作为 ownerId 进入后端查询', async () => {
+  it('负责人筛选使用空间成员多选并作为 ownerIds 进入后端查询', async () => {
     mockedService.loadTodoOwners.mockResolvedValue([
       { userId: 'u-1', userName: '测试用户' },
       { userId: 'u-2', userName: '另一位负责人' },
@@ -277,16 +277,39 @@ describe('LabTodosPage（产品待办工作台）', () => {
     render(<LabTodosPage />);
     await screen.findByText('编写实施方案');
 
-    await chooseSelect('负责人', '另一位负责人');
+    fireEvent.click(screen.getByRole('combobox', { name: '负责人' }));
+    fireEvent.click(await screen.findByRole('checkbox', { name: '选择负责人 另一位负责人' }));
     expect(screen.getByRole('combobox', { name: '负责人' })).toHaveTextContent('另一位负责人');
     await waitFor(() => expect(mockedService.loadTodos).toHaveBeenLastCalledWith({
       spaceId: 10,
-      ownerId: 'u-2',
+      ownerIds: ['u-2'],
       page: 1,
       pageSize: 10,
     }));
     expect(mockedService.loadTodos.mock.calls.at(-1)?.[0]).not.toHaveProperty('botId');
     expect(mockedService.loadTodos.mock.calls.at(-1)?.[0]).not.toHaveProperty('templateId');
+  });
+
+  it('执行方与负责人组合筛选同时下发并回到第一页', async () => {
+    mockedService.loadTodoOwners.mockResolvedValue([
+      { userId: 'u-1', userName: '测试用户' },
+      { userId: 'u-2', userName: '另一位负责人' },
+    ]);
+    render(<LabTodosPage />);
+    await screen.findByText('编写实施方案');
+
+    await chooseSelect('执行方', 'Coding 小队');
+    fireEvent.click(screen.getByRole('combobox', { name: '负责人' }));
+    fireEvent.click(await screen.findByRole('checkbox', { name: '选择负责人 另一位负责人' }));
+
+    await waitFor(() => expect(mockedService.loadTodos).toHaveBeenLastCalledWith({
+      spaceId: 10,
+      templateId: 'todo_tpl_1',
+      ownerIds: ['u-2'],
+      page: 1,
+      pageSize: 10,
+    }));
+    expect(mockedService.loadTodos.mock.calls.at(-1)?.[0]).not.toHaveProperty('botId');
   });
 
   it('创建待办提交执行方和人工负责人，不在前端自动 Run', async () => {

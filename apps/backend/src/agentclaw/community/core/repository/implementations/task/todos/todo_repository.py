@@ -157,6 +157,9 @@ class TodoRepository(TodoRepositoryProtocol):
                     ),
                     bot_id=bot_id,
                     bot_name=bot_name,
+                    owner_user_id=self._owner_user_id(
+                        participant_bindings, fallback=created_by
+                    ),
                     status=TodoStatus.NOT_STARTED.value,
                     collab_context_id=None,
                     created_by=created_by,
@@ -234,6 +237,10 @@ class TodoRepository(TodoRepositoryProtocol):
                     ),
                     bot_id=record.bot_id,
                     bot_name=record.bot_name,
+                    owner_user_id=self._owner_user_id(
+                        participant_bindings,
+                        fallback=record.owner_id or record.created_by,
+                    ),
                     status=record.status.value,
                     collab_context_id=record.collab_context_id,
                     product_collet_id=record.product_collet_id,
@@ -397,6 +404,27 @@ class TodoRepository(TodoRepositoryProtocol):
             separators=(",", ":"),
         )
 
+    @staticmethod
+    def _owner_user_id(
+        participant_bindings: tuple[TodoParticipantBinding, ...],
+        *,
+        fallback: str,
+    ) -> str:
+        """Persist the same human owner the list projection resolves.
+
+        ``TodoModel._owner_projection`` prefers the ``todo_owner`` human binding
+        and falls back to ``created_by``. Materialising that value on write keeps
+        the owner filter exact and indexable instead of matching JSON substrings.
+        """
+
+        for binding in participant_bindings:
+            if binding.key != "todo_owner" or binding.subject_type != "human":
+                continue
+            subject_id = binding.subject_id.strip()
+            if subject_id:
+                return subject_id
+        return fallback
+
     @classmethod
     def _stage_model(cls, *, todo_id: str, stage: TodoStageRecord):
         return TodoStageInstanceModel(
@@ -441,7 +469,7 @@ class TodoRepository(TodoRepositoryProtocol):
         status: TodoStatus | None,
         bot_id: str | None,
         template_id: str | None = None,
-        owner_id: str | None = None,
+        owner_ids: tuple[str, ...] = (),
         page: int,
         page_size: int,
         order_by_status: bool = True,
@@ -463,27 +491,8 @@ class TodoRepository(TodoRepositoryProtocol):
                 query = query.filter(TodoModel.bot_id == bot_id)
             if template_id is not None:
                 query = query.filter(TodoModel.template_id == template_id)
-            if owner_id is not None:
-                # The owner snapshot is persisted as compact participant-binding
-                # JSON. Product Todos carry one human ``todo_owner`` binding, so a
-                # pair of escaped substring predicates keeps the filter portable
-                # across SQLite/MySQL without a schema migration. Legacy Todos
-                # without a binding project ``created_by`` as their owner.
-                has_owner_binding = TodoModel.participant_bindings_json.contains(
-                    '"key":"todo_owner"', autoescape=True
-                )
-                owner_matches = TodoModel.participant_bindings_json.contains(
-                    f'"subject_id":"{owner_id}"', autoescape=True
-                )
-                query = query.filter(
-                    or_(
-                        and_(has_owner_binding, owner_matches),
-                        and_(
-                            ~has_owner_binding,
-                            TodoModel.created_by == owner_id,
-                        ),
-                    )
-                )
+            if owner_ids:
+                query = query.filter(TodoModel.owner_user_id.in_(owner_ids))
             total = query.count()
             order_by = [asc(TodoModel.gmt_create), asc(TodoModel.id)]
             if status is None and order_by_status:
