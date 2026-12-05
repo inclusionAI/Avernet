@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from abc import abstractmethod
+from datetime import datetime
 from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
 if TYPE_CHECKING:
@@ -120,6 +121,20 @@ class TodoRepositoryProtocol(Protocol):
     @abstractmethod
     def get_source_binding(self, *, todo_id: str) -> TodoSourceInput | None:
         """Return one imported Todo's source snapshot."""
+        ...
+
+    @abstractmethod
+    def get_source_bindings(
+        self, *, todo_ids: tuple[str, ...]
+    ) -> dict[str, TodoSourceInput]:
+        """Return imported-source snapshots for the requested Todo IDs."""
+        ...
+
+    @abstractmethod
+    def get_completed_at_by_todo_ids(
+        self, *, todo_ids: tuple[str, ...]
+    ) -> dict[str, datetime]:
+        """Return the latest completed stage time for each requested Todo."""
         ...
 
     @abstractmethod

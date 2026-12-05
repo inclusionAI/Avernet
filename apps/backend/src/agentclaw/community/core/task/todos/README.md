@@ -85,8 +85,14 @@ facts remain authoritative. A runtime stage that cannot be matched to the Todo
 snapshot or read through the protocol remains explicitly unavailable/unknown
 rather than being guessed from source text.
 
+Workbench page reads bulk-load source bindings and completed-stage timestamps for
+the returned Todo IDs; page size must not cause one source or stage query per Todo.
+
 The Product interaction page includes a concise product `timeline` instead of a
-raw runtime session. The timeline is a Backend projection from Todo-local facts
+raw runtime session. Its local interaction history is read once per request and
+reused for pagination and blocking-state projection. Progress steps for all
+visible runtime stages are loaded in one batch rather than one query per stage.
+The timeline is a Backend projection from Todo-local facts
 (Todo start and visible stage starts), persisted incremental progress steps, and
 Product stage artifact names. It also returns display `sessions`: an initial
 `待办助手` card covers the first Product rollout, and each outer Human dialog
@@ -149,10 +155,13 @@ existing Product `interactive()` seam. Only a resulting successor rollout counts
 as success. Missing feedback, stale runtime state, invalid planner decisions, or
 other automation failures terminal-fail that deterministic row; the next state
 synchronization tick then falls closed to `pending_action` plus the existing
-Human notification. The interaction timeline renders the successful system
-interaction as one `待办助手` card that combines the gate feedback, adjusted plan,
-and exact successor rollout facts; it never presents the automation as a Human
-comment.
+Human notification. The interaction timeline renders the terminal system
+interaction as one `待办助手` card. A successful replan combines the gate feedback,
+adjusted plan, and exact successor rollout facts. A
+`gate_failure_not_replanned` decision keeps the planner response and combines the
+feedback with the no-replan decision, but does not attach execution facts because
+no successor rollout exists. Raw gate protocol interactions are never presented
+as Human comments.
 
 `TodoProductStateSyncServiceProtocol` and `TodoProductStateSyncService` own the
 single-Todo synchronous reconciliation seam behind the target-sync API. It loads
