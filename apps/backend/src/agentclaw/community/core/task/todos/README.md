@@ -8,10 +8,11 @@ recomputed during reads from B. The compatibility names `pending` and
 `pending_acceptance` map to `not_started` and `pending_action` respectively;
 they are not additional product states.
 
-The unfiltered workbench list follows the visible group order
-`not_started`, `in_progress`, `pending_action`, `interrupted`, `completed`, then
-`cancelled`, and remains oldest-first inside each group. A status-filtered list
-is oldest-first within that state. `TodoScheduler` scans active rows in
+Every workbench list view, including unfiltered, status-filtered, executor-
+filtered, keyword-searched and paginated reads, is ordered by `gmt_modified`
+newest first and then by database row ID descending. The row ID tie-breaker
+keeps pagination stable when several Todos share the same update timestamp.
+`TodoScheduler` scans active rows in
 `not_started`, `in_progress`, and `pending_action`, but its only write action is
 to call `start_product_todo()` and compensate a missing Product Collet. A
 not-started Todo is transitioned to `in_progress` only after that Collet is

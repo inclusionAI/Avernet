@@ -7,7 +7,7 @@ import uuid
 from datetime import datetime, timezone
 
 from injector import inject
-from sqlalchemy import asc, case, func, or_
+from sqlalchemy import asc, desc, func, or_
 from sqlalchemy.exc import IntegrityError
 
 from agentclaw.community.core.repository.implementations.task.todos.models import (
@@ -28,7 +28,6 @@ from agentclaw.community.core.task.todos.errors import (
 )
 from agentclaw.community.core.task.todos.models import (
     AcceptanceVerdict,
-    TODO_STATUS_ORDER,
     TodoPage,
     TodoRecord,
     TodoStatus,
@@ -443,7 +442,6 @@ class TodoRepository(TodoRepositoryProtocol):
         template_id: str | None = None,
         page: int,
         page_size: int,
-        order_by_status: bool = True,
     ) -> TodoPage:
         with self._db.orm_session() as db:
             query = self._scoped_query(db).filter(TodoModel.space_id == space_id)
@@ -463,18 +461,8 @@ class TodoRepository(TodoRepositoryProtocol):
             if template_id is not None:
                 query = query.filter(TodoModel.template_id == template_id)
             total = query.count()
-            order_by = [asc(TodoModel.gmt_create), asc(TodoModel.id)]
-            if status is None and order_by_status:
-                status_priority = case(
-                    *(
-                        (TodoModel.status == status_.value, index)
-                        for index, status_ in enumerate(TODO_STATUS_ORDER)
-                    ),
-                    else_=len(TODO_STATUS_ORDER),
-                )
-                order_by.insert(0, status_priority)
             rows = (
-                query.order_by(*order_by)
+                query.order_by(desc(TodoModel.gmt_modified), desc(TodoModel.id))
                 .offset((page - 1) * page_size)
                 .limit(page_size)
                 .all()
