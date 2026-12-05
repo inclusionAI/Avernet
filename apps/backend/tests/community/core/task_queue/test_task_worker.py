@@ -137,7 +137,31 @@ def test_noop_handler_completes_in_one_tick():
     assert w.status_of(rec.id) == TaskStatus.SUCCEEDED
 
 
-def test_missing_handler_marks_failed():
+def test_missing_handler_releases_within_attempt_budget():
+    """Rolling-deploy skew, not wiring rot: the claim is scoped by env and app
+    only, so a pod that predates a task type shares the queue table with pods
+    that carry it. Destroying the task here would delete work the fleet is
+    minutes from running, so the worker releases it for a pod that has the
+    handler instead."""
+    w = _world()
+    rec = w.enqueue("no_such_type")
+    asyncio.run(w.worker.run_once())
+    stored = w.repo.get_by_id(rec.id)
+    assert stored.status == TaskStatus.PENDING
+    # A release is not a failure — no error is recorded, and the claim that
+    # burned the attempt is visible on the row for the next worker.
+    assert stored.last_error is None
+    assert stored.attempts == 1
+
+
+def test_missing_handler_fails_after_release_budget_exhausted(monkeypatch):
+    """The release budget is bounded, so a *permanently* unknown type — a
+    misconfigured enqueue no pod can ever run — still ends as a loud FAILED
+    row, exactly as before the release path existed."""
+    from agentclaw.community.core.task_queue.services import worker as worker_module
+
+    monkeypatch.setattr(worker_module, "_UNKNOWN_TYPE_RELEASE_SECONDS", 0.0)
+    monkeypatch.setattr(worker_module, "_UNKNOWN_TYPE_RELEASE_ATTEMPTS", 0)
     w = _world()
     rec = w.enqueue("no_such_type")
     asyncio.run(w.worker.run_once())
@@ -146,12 +170,28 @@ def test_missing_handler_marks_failed():
     assert "no handler registered" in stored.last_error
 
 
+def test_released_task_runs_on_a_worker_that_registers_the_handler(monkeypatch):
+    """The point of the release: one worker without the handler re-pends the
+    task, a worker that has it (here: the same world, post-registration; in
+    production: a newer pod) claims and completes it."""
+    from agentclaw.community.core.task_queue.services import worker as worker_module
+
+    monkeypatch.setattr(worker_module, "_UNKNOWN_TYPE_RELEASE_SECONDS", 0.0)
+    w = _world()
+    rec = w.enqueue("later_registered")
+    asyncio.run(w.worker.run_once())
+    assert w.status_of(rec.id) == TaskStatus.PENDING
+    w.registry.register(NoopTaskHandler(task_type="later_registered"))
+    asyncio.run(w.worker.run_once())
+    assert w.status_of(rec.id) == TaskStatus.SUCCEEDED
+
+
 def test_worker_leaves_another_apps_task_alone():
     """End to end over the seam that matters once the table is shared: a second
     backend's row is enqueued with its own app, and this worker must not touch
     it — the two tests above show what would otherwise happen to it, since its
-    ``task_type`` is not in this process's registry and the worker would fail it
-    terminally."""
+    ``task_type`` is not in this process's registry and the worker would first
+    release and then, past the release budget, fail it."""
     w = _world()
     w.registry.register(NoopTaskHandler())
     theirs = w.repo.enqueue(
