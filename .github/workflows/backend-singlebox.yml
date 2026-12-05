@@ -1,0 +1,116 @@
+name: Backend Singlebox
+
+on:
+  workflow_dispatch:
+    inputs:
+      use_cn_mirror:
+        description: Use public China mirrors for dependency downloads
+        type: boolean
+        default: false
+  workflow_call:
+    inputs:
+      use_cn_mirror:
+        description: Use public China mirrors for dependency downloads
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backend-singlebox-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  coverage:
+    name: Backend coverage
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    services:
+      qdrant:
+        image: qdrant/qdrant:v1.20.0
+        ports:
+          - 6333:6333
+          - 6334:6334
+    env:
+      CI: "true"
+      OCB_SKIP_GIT_HOOKS: "1"
+      SINGLEBOX_MODEL_CONFIG_MODE: mock
+      USE_CN_MIRROR: ${{ inputs.use_cn_mirror && '1' || '' }}
+      BCN_PLUGIN_SOURCE: source
+      CARGO_TERM_COLOR: always
+      RUSTUP_TOOLCHAIN: 1.94.0
+      QDRANT_MODE: server
+      QDRANT_URL: http://127.0.0.1:6333
+      QDRANT_GRPC_PORT: "6334"
+
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Singlebox coverage
+        uses: ./.github/actions/setup-singlebox-coverage
+        with:
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Validate shell scripts
+        run: |
+          bash -n singlebox/singlebox.sh
+          bash -n singlebox/ci/singlebox_coverage.sh
+          find singlebox/modules -name "*.sh" -print0 | xargs -0 -n1 bash -n
+
+      - name: Verify parallel coverage orchestration
+        run: |
+          uv run --project apps/backend python -m pytest -q \
+            singlebox/ci/tests/test_singlebox_companion_coverage.py \
+            singlebox/ci/tests/test_singlebox_coverage_workflow.py \
+            singlebox/ci/tests/test_split_singlebox_coverage.py \
+            singlebox/ci/tests/test_verify_singlebox_coverage_artifacts.py \
+            singlebox/ci/tests/test_singlebox_e2e_phases.py \
+            singlebox/ci/tests/test_singlebox_parallel_pipeline.py \
+            singlebox/ci/tests/test_singlebox_acceptance_orchestration.py \
+            singlebox/ci/tests/test_merge_junit_reports.py \
+            singlebox/ci/tests/test_bcs_panel_asset.py
+
+      - name: Wait for Qdrant
+        run: curl --retry 20 --retry-connrefused --retry-delay 1 --fail http://127.0.0.1:6333/readyz
+
+      - name: Run Backend acceptance
+        run: bash singlebox/ci/singlebox_coverage.sh --backend-only
+
+      - name: Verify Backend coverage artifacts
+        run: python3 singlebox/ci/verify_singlebox_coverage_artifacts.py --suite backend
+
+      - name: Show singlebox diagnostics on failure
+        if: failure()
+        run: |
+          bash singlebox/singlebox.sh --standalone status all || true
+          find singlebox/.dependencies/logs -maxdepth 2 -type f -print -exec tail -n 160 {} \; || true
+          find .standalone-openclaw -type f -name "*.log" -print -exec tail -n 160 {} \; || true
+
+      - name: Stop singlebox
+        if: always()
+        run: |
+          bash singlebox/singlebox.sh --standalone stop all || true
+
+      - name: Upload singlebox artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-singlebox-artifacts-attempt-${{ github.run_attempt }}
+          path: |
+            singlebox/.dependencies/logs/**
+            singlebox/.dependencies/coverage/singlebox/**
+            !singlebox/.dependencies/coverage/**/collaboration-repair-provider.json
+            !singlebox/.dependencies/coverage/**/.repair-provider-*
+            singlebox/.dependencies/standalone/**
+            .standalone-openclaw/logs/**
+            singlebox/.dependencies/coverage/singlebox/reports/phase-timings.tsv
+            !**/node_modules/**
+          if-no-files-found: ignore
