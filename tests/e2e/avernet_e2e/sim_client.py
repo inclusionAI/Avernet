@@ -179,6 +179,7 @@ class SimApiClient:
         name_prefix: str = "sim-e2e-bot",
         engine: str = "openclaw",
         cluster_name: str = "ACRA",
+        space_id: str | None = None,
         config_manifest: str = DEFAULT_MANIFEST,
     ) -> tuple[int, dict[str, Any], str]:
         """Create personal bot via OpenAPI and register LIFO cleanup on acceptance."""
@@ -194,9 +195,10 @@ class SimApiClient:
                 "cluster_name": cluster_name,
                 "bot_type": "personal",
                 "config_manifest": config_manifest,
+                **({"space_id": space_id} if space_id is not None else {}),
             },
         )
-        data = body.get("data", {}) if isinstance(body, dict) else {}
+        data = (body.get("data") or {}) if isinstance(body, dict) else {}
         bot_id = str(data.get("bot_id") or "")
         if bot_id:
             self.registry.register(
@@ -217,9 +219,14 @@ class SimApiClient:
                 f"/openapi/v1/bots/{bot_id}/with-manifest/status",
                 query={"user_id": self.staff_id},
             )
-            data = body.get("data", {}) if isinstance(body, dict) else {}
+            data = (body.get("data") or {}) if isinstance(body, dict) else {}
             state = str(data.get("state") or "")
-            if state == "AWAITING_AUTHORIZATION":
+            # The status API also projects this state before the asynchronous
+            # job creates an already-authorized Bot. Only a consent handle
+            # tells the caller that human action is required.
+            if state == "AWAITING_AUTHORIZATION" and (
+                data.get("iframe_url") or data.get("redirect_url")
+            ):
                 raise BotAuthorizationRequired("Simulator requires interactive Passport consent")
             return state in TERMINAL_BOT_STATES, state
 

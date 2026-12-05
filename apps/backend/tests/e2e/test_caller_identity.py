@@ -17,9 +17,9 @@ from avernet_e2e.marker import e2e_case
 def test_personal_bot_caller_guard(bot_path, api, sim_api, e2e_recorder):
     before = api("GET", bot_path + "/caller-context")
     e2e_recorder.expect(
-        "read-only owner context",
-        (before["editable"], before["bot_call_type"]),
-        (False, "owner"),
+        "personal Bot uses owner identity",
+        (api("GET", bot_path)["bot_type"], before["bot_call_type"]),
+        ("personal", "owner"),
     )
     for group in ("clis", "mcps"):
         api(

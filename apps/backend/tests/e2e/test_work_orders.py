@@ -68,10 +68,18 @@ def test_orphan_review(signed_api, e2e_recorder, resource_registry):
         "GET /openapi/v1/bots/{bot_id}/editor-request-policy",
         "PATCH /openapi/v1/bots/{bot_id}/editor-request-policy",
         "POST /openapi/v1/bots/{bot_id}/editor-requests",
+        "GET /openapi/v1/bots/work-orders",
     ],
     summary="Toggle the request policy and reject a redundant owner request without creating a pending review",
 )
-def test_owner_request(bot_path, api, sim_api, e2e_recorder):
+def test_owner_request(simulator_space, api, sim_api, e2e_recorder):
+    space_id, _ = simulator_space
+    status, _, bot_id = sim_api.create_bot_with_manifest(
+        name_prefix="editor-policy", space_id=str(space_id)
+    )
+    e2e_recorder.expect("team space bot accepted", status, 202)
+    e2e_recorder.expect("team space bot ready", sim_api.wait_bot_terminal(bot_id), "READY")
+    bot_path = f"/openapi/v1/bots/{bot_id}"
     policy = bot_path + "/editor-request-policy"
     initial = api("GET", policy)["auto_approve"]
     api("PATCH", policy, body={"auto_approve": not initial})
@@ -88,7 +96,7 @@ def test_owner_request(bot_path, api, sim_api, e2e_recorder):
         "GET",
         "/openapi/v1/bots/work-orders",
         query_type="INITIATED_BY_ME",
-        biz_id=bot_path.rsplit("/", 1)[1],
+        biz_id=bot_id,
     )
     e2e_recorder.expect("no redundant review", orders["items"], [])
 

@@ -187,10 +187,19 @@ def test_attachment_materialization(
     ],
     summary="Resolve the same seeded trace across bot, group, business task and session indexes",
 )
-def test_trace_indexes(api, sim_api, baseline, e2e_recorder):
+def test_trace_indexes(binary_api, baseline, e2e_recorder):
     from urllib.parse import quote
 
     tid = baseline("SIM_TEST_TRACE_ID")
+    app_key = baseline("SIM_TEST_APP_API_KEY")
+
+    def api(method, path, **query):
+        response = binary_api.request(
+            method, path, params=query, headers={"Authorization": "Bearer " + app_key}
+        )
+        assert response.status_code == 200, f"{method} {path}: HTTP {response.status_code}"
+        return response.json()["data"]
+
     logs = "/openapi/v1/bots/logs"
     detail = api("GET", logs + "/traces/" + quote(tid, safe=""))
     bot = detail["bot_id"]

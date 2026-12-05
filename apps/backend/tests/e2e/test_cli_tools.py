@@ -1,4 +1,20 @@
+from pathlib import Path
+
+import pytest
+
 from avernet_e2e.marker import e2e_case
+
+
+@pytest.fixture
+def cli_tool_executable(sim_api, baseline, e2e_recorder):
+    # Check that this is a Simulator run before requiring its binary fixture.
+    path = Path(baseline("SIM_TEST_CLI_TOOL_ELF"))
+    try:
+        return path.read_bytes()
+    except OSError as exc:
+        reason = "SIM_TEST_CLI_TOOL_ELF must point to a readable x86-64 ELF fixture"
+        e2e_recorder.mark_blocked(reason)
+        raise RuntimeError(reason) from exc
 
 
 @e2e_case(
@@ -14,13 +30,18 @@ from avernet_e2e.marker import e2e_case
     summary="Install a pinned test executable, reject duplicate installation and verify deletion",
 )
 def test_tool_installation(
-    binary_api, api, baseline, sim_api, resource_registry, e2e_recorder
+    cli_tool_executable,
+    bot_path,
+    binary_api,
+    api,
+    sim_api,
+    resource_registry,
+    e2e_recorder,
 ):
     import hashlib
-    from pathlib import Path
 
-    root = "/openapi/v1/bots/" + baseline("SIM_TEST_CLI_TOOL_BOT_ID") + "/cli-tools"
-    content = Path(baseline("SIM_TEST_CLI_TOOL_ELF")).read_bytes()
+    root = bot_path + "/cli-tools"
+    content = cli_tool_executable
     digest = "sha256:" + hashlib.sha256(content).hexdigest()
     name = "tool-" + sim_api.run_id.lower()
 

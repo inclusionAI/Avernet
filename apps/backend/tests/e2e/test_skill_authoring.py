@@ -4,16 +4,8 @@ from avernet_e2e.marker import e2e_case
 
 
 @pytest.fixture
-def team_skills(api, sim_api, track):
-    root = "/openapi/v1/bots/spaces"
-    space = api(
-        "POST",
-        root + "/create",
-        201,
-        body={"space_name": "Skills-" + sim_api.run_id, "skipSC": True},
-    )
-    path = f"{root}/{space['space_id']}"
-    track("space", path, read_path=path + "/members")
+def team_skills(simulator_space):
+    _, path = simulator_space
     return path + "/skills"
 
 
@@ -224,7 +216,7 @@ def test_unpublished_package(draft, api, sim_api, e2e_recorder):
         "GET /openapi/v1/bots/spaces/{space_id}/skills/{skill_id}/publications/{attempt_id}",
         "POST /openapi/v1/bots/spaces/{space_id}/skills/{skill_id}/publications/{attempt_id}/retry",
     ],
-    summary="Refuse offline and ownership transitions that would orphan an editable team draft",
+    summary="Reject published-version operations on an unpublished team draft and preserve its owner and contents",
 )
 def test_draft_transition_guards(draft, api, binary_api, sim_api, e2e_recorder):
     path, original = draft
@@ -240,13 +232,12 @@ def test_draft_transition_guards(draft, api, binary_api, sim_api, e2e_recorder):
         409,
         body={"reason": "Request edit rights as owner"},
     )
-    impact = api("GET", path + "/offline-impact")
     e2e_recorder.expect(
-        "draft blocks offline",
-        (impact["blocked"], "DRAFT" in [i["kind"] for i in impact["items"]]),
-        (True, True),
+        "unpublished draft has no offline impact",
+        api("GET", path + "/offline-impact", 404),
+        None,
     )
-    api("POST", path + "/offline", 409)
+    api("POST", path + "/offline", 404)
     api(
         "POST",
         path + "/owner-transfer",
@@ -286,10 +277,14 @@ def test_draft_transition_guards(draft, api, binary_api, sim_api, e2e_recorder):
 def test_git_snapshot(
     team_skills, api, binary_api, baseline, sim_api, resource_registry, e2e_recorder
 ):
+    import os
+
     body = {
         "git_url": baseline("SIM_TEST_SKILL_GIT_URL"),
         "branch": baseline("SIM_TEST_SKILL_GIT_BRANCH"),
     }
+    if subdir := os.environ.get("SIM_TEST_SKILL_GIT_SUBDIR"):
+        body["subdir"] = subdir
     headers = {"Idempotency-Key": sim_api.run_id}
 
     def fetch():

@@ -1,5 +1,6 @@
 import io
 import zipfile
+from base64 import b64decode
 
 
 from avernet_e2e.marker import e2e_case
@@ -25,9 +26,12 @@ def test_directory_archive(bot_path, api, sim_api, track, binary_api, e2e_record
     api("POST", resources + "/mkdir", 201, path=parent)
     track("directory", resources, read_path=resources + "/stat", path=parent)
     api("POST", resources + "/mkdir", 201, path=parent + "/nested")
+    pixel = b64decode(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNoAAAAggCBd81ytgAAAABJRU5ErkJggg=="
+    )
     files = {
         parent + "/notes.txt": b"top level",
-        parent + "/nested/data.bin": bytes(range(256)),
+        parent + "/nested/pixel.png": pixel,
     }
     for path, content in files.items():
         response = binary_api.post(

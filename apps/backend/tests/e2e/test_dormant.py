@@ -30,12 +30,15 @@ def test_recycle_and_reactivate(bot_path, api, sim_api, e2e_recorder):
     activated = api("POST", bot_path + "/activate", 202)
     e2e_recorder.expect("reactivation admitted", activated["status"], "REACTIVATING")
 
-    def read_active():
+    def read_terminal():
         detail = api("GET", bot_path)
-        return detail["status"] == "ACTIVE", detail["bot_id"]
+        status = detail["status"]
+        return status in {"ACTIVE", "FAILED"}, (detail["bot_id"], status)
 
-    bot_id = sim_api.wait_until(read_active, desc="reactivated bot")
-    e2e_recorder.expect("same active bot", bot_id, bot_path.rsplit("/", 1)[1])
+    terminal = sim_api.wait_until(read_terminal, desc="reactivated Bot terminal state")
+    e2e_recorder.expect(
+        "same active bot", terminal, (bot_path.rsplit("/", 1)[1], "ACTIVE")
+    )
     repeat = api("POST", bot_path + "/activate")
     e2e_recorder.expect(
         "repeat activation", (repeat["status"], repeat["changed"]), ("ACTIVE", False)

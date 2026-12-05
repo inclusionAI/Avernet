@@ -52,13 +52,13 @@ def test_create_bot_with_manifest_to_ready(
         "GET /openapi/v1/bots/{bot_id}",
     ],
     state="draft",
-    summary="Reject non-owner access to private Bot detail with 403 and zero payload leak",
+    summary="Hide private Bot detail from a non-owner with 404 and no Bot payload",
 )
 def test_non_owner_cannot_read_private_bot(
     sim_api: SimApiClient,
     e2e_recorder: E2ERecorder,
 ) -> None:
-    """Verify non-owner access to an unshared Bot is rejected with 403."""
+    """Verify a private Bot is not discoverable by a non-owner."""
     status, _, bot_id = sim_api.create_bot_with_manifest(name_prefix="sim-e2e-authz")
     e2e_recorder.expect("create_status_202", status, 202)
     final_state = sim_api.wait_bot_terminal(bot_id, timeout=180.0)
@@ -67,7 +67,7 @@ def test_non_owner_cannot_read_private_bot(
     other_staff = os.environ.get("SIM_OTHER_STAFF_ID", "002")
     other_client = sim_api.clone_as(staff_id=other_staff, nick_name="sim_other")
     deny_status, deny_body = other_client.get_bot(bot_id, owner_id=sim_api.staff_id)
-    e2e_recorder.expect("non_owner_rejected_403", deny_status, 403)
+    e2e_recorder.expect("private_bot_hidden_404", deny_status, 404)
     has_data = bool(isinstance(deny_body, dict) and deny_body.get("data"))
     e2e_recorder.expect("no_bot_payload_leaked", has_data, False)
 

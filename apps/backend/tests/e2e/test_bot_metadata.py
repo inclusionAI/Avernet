@@ -116,18 +116,11 @@ def test_inventory_identity(bot_path, api, sim_api, e2e_recorder):
 )
 def test_resource_links(bot_path, api, sim_api, resource_registry, e2e_recorder):
     links = bot_path + "/links"
-    import os
-
-    url = os.environ.get("SIM_TEST_LINK_URL")
-    link_type = os.environ.get("SIM_TEST_LINK_TYPE")
-    if not url or not link_type:
-        reason = "Set SIM_TEST_LINK_URL and SIM_TEST_LINK_TYPE for a disposable knowledge source"
-        e2e_recorder.mark_blocked(reason)
-        raise RuntimeError(reason)
+    url = f"https://example.test/{sim_api.run_id}/notes"
     created = api(
         "POST",
         links,
-        body={"links": [{"url": url, "name": "Notes", "link_type": link_type}]},
+        body={"links": [{"url": url, "name": "Notes", "link_type": "dima"}]},
     )
     link_id = next(r["id"] for r in created if r["url"] == url)
     path = f"{links}/{link_id}"
@@ -159,30 +152,45 @@ def test_resource_links(bot_path, api, sim_api, resource_registry, e2e_recorder)
 )
 def test_copy_convergence(bot_path, api, sim_api, resource_registry, e2e_recorder):
     source = bot_path.rsplit("/", 1)[1]
+    name = "copy-" + sim_api.run_id
     result = api(
         "POST",
         "/openapi/v1/bots/copy",
         body={
             "source_bot_id": source,
             "source_owner_id": sim_api.staff_id,
-            "bot_name": "copy-" + sim_api.run_id,
+            "bot_name": name,
         },
     )
     dest = result["bot_id"]
-    e2e_recorder.expect("separate destination", dest != source, True)
     resource_registry.register(
         "copied bot", dest, lambda: sim_api.delete_bot_and_verify(dest)
     )
+    e2e_recorder.expect("separate destination", dest != source, True)
 
     def copied():
-        state = api("GET", "/openapi/v1/bots/" + dest)["copy_state"]
-        return state is not None and state["status"] in ("CONVERGED", "FAILED"), state
+        status, envelope = sim_api.request(
+            "GET", "/openapi/v1/bots/" + dest, query={"user_id": sim_api.staff_id}
+        )
+        if status == 404:  # The copy acknowledgement can precede the destination row.
+            return False, None
+        assert status == 200, f"read copied Bot {dest}: HTTP {status}"
+        bot = envelope["data"]
+        state = bot["copy_state"]
+        destination = (bot["bot_id"], bot["bot_name"], bot["status"])
+        if state is not None:
+            assert (state["source_bot_id"], state["operation_id"]) == (
+                source, result["operation_id"]
+            )
+            return state["status"] == "FAILED", (*destination, state["status"])
+        # The public projection drops copy_state after convergence.
+        return bot["status"] == "ACTIVE", (*destination, None)
 
-    state = sim_api.wait_until(copied, desc="copy convergence")
+    destination = sim_api.wait_until(copied, desc="copy convergence")
     e2e_recorder.expect(
-        "copy receipt",
-        (state["source_bot_id"], state["operation_id"], state["status"]),
-        (source, result["operation_id"], "CONVERGED"),
+        "converged destination",
+        destination,
+        (dest, name, "ACTIVE", None),
     )
     retry = api("POST", f"/openapi/v1/bots/copy/{dest}/retry")
     e2e_recorder.expect(

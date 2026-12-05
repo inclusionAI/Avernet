@@ -9,6 +9,7 @@ from pathlib import Path
 
 import jwt
 import pytest
+from tests.community.framework.fixtures import app_with_testing_modules  # noqa: F401
 
 _ROOT_E2E_DIR = str(Path(__file__).resolve().parents[4] / "tests" / "e2e")
 if _ROOT_E2E_DIR not in sys.path:
@@ -30,9 +31,15 @@ _CASE_RECORDER = pytest.StashKey()
 
 
 @pytest.fixture(autouse=True)
-def _attach_recorder(request, e2e_recorder):
-    # funcargs may still be incomplete when a dependent setup fixture raises.
-    request.node.stash[_CASE_RECORDER] = e2e_recorder
+def _attach_recorder(request):
+    mark = request.node.get_closest_marker("e2e_case")
+    try:
+        if mark and mark.kwargs["meta"].layer == "service-api":
+            # Keep each ASGI client and database alive until recorded cleanup runs.
+            request.getfixturevalue("backend_client")
+    finally:
+        # Also capture fixture failures before pytest has populated funcargs.
+        request.node.stash[_CASE_RECORDER] = request.getfixturevalue("e2e_recorder")
 
 
 @pytest.hookimpl(hookwrapper=True)
@@ -70,11 +77,13 @@ def bot_path(sim_api, e2e_recorder):
 
 @pytest.fixture
 def api(sim_api):
-    def call(method, route, status=200, *, body=None, **query):
+    def call(method, route, expected_status=200, *, body=None, **query):
         actual, envelope = sim_api.request(
             method, route, query={"user_id": sim_api.staff_id, **query}, body=body
         )
-        assert actual == status, f"{method} {route}: expected {status}, got {actual}"
+        assert actual == expected_status, (
+            f"{method} {route}: expected {expected_status}, got {actual}"
+        )
         return envelope.get("data")
 
     return call
@@ -112,6 +121,18 @@ def track(resource_registry, api):
     return register
 
 
+@pytest.fixture
+def simulator_space(api, sim_api, track):
+    root = "/openapi/v1/bots/spaces"
+    space = api(
+        "POST", root + "/create", 201,
+        body={"space_name": "E2E-" + sim_api.run_id, "skipSC": True},
+    )
+    path = f"{root}/{space['space_id']}"
+    track("space", path, read_path=path + "/members")
+    return space["space_id"], path
+
+
 @pytest.fixture(scope="session")
 def signing_key():
     import secrets
@@ -119,30 +140,44 @@ def signing_key():
     return secrets.token_urlsafe(48)
 
 
-@pytest.fixture(scope="session")
-def backend_client(signing_key):
+@pytest.fixture
+def asgi_environment(signing_key):
     import os
+
+    values = {
+        "AGENTCLAW_SECRET_GATEWAY_PRINCIPAL_SIGNING_KEY_VALUE": signing_key,
+        "DEPLOY_PROFILE": "test",
+    }
+    previous = {name: os.environ.get(name) for name in values}
+    os.environ.update(values)
+    try:
+        yield
+    finally:
+        for name, value in previous.items():
+            if value is None:
+                os.environ.pop(name, None)
+            else:
+                os.environ[name] = value
+
+
+@pytest.fixture
+def backend_client(request, asgi_environment):
+    from agentclaw.community.di.config import SecretNamesConfig
+    from agentclaw.community.plugin_api.secret_resolver import SecretResolver
+    from agentclaw.community.utils.gateway_principal_config import (
+        init_principal_verifier_config,
+    )
     from fastapi.testclient import TestClient
 
-    variable_name = "AGENTCLAW_SECRET_GATEWAY_PRINCIPAL_SIGNING_KEY_VALUE"
-    previous_key = os.environ.get(variable_name)
-    os.environ[variable_name] = signing_key
-    previous = os.environ.get("DEPLOY_PROFILE")
-    os.environ["DEPLOY_PROFILE"] = "test"
-    try:
-        from agentclaw.community.adapters.http.app import app
-
-        with TestClient(app) as client:
-            yield client
-    finally:
-        if previous_key is None:
-            os.environ.pop(variable_name, None)
-        else:
-            os.environ[variable_name] = previous_key
-        if previous is None:
-            os.environ.pop("DEPLOY_PROFILE", None)
-        else:
-            os.environ["DEPLOY_PROFILE"] = previous
+    app = request.getfixturevalue("app_with_testing_modules")
+    injector = app.state.injector
+    init_principal_verifier_config(
+        injector.get(SecretResolver),
+        injector.get(SecretNamesConfig).gateway_principal_signing_key,
+        strict=True,
+    )
+    with TestClient(app) as client:
+        yield client
 
 
 @pytest.fixture
@@ -156,6 +191,7 @@ def signed_api(backend_client, signing_key, e2e_recorder):
         *,
         actor=owner,
         body=None,
+        files=None,
         application=None,
         query=None,
         include_user_id=True,
@@ -198,6 +234,7 @@ def signed_api(backend_client, signing_key, e2e_recorder):
             headers={"X-Avernet-Principal": token},
             params={**({"user_id": actor} if include_user_id else {}), **(query or {})},
             json=body,
+            files=files,
         )
         assert response.status_code == status, (
             f"{method} {path}: expected {status}, got {response.status_code}"

@@ -22,12 +22,52 @@ from avernet_e2e.marker import e2e_case
     ],
     summary="Resolve a published template version against supported capabilities and preserve it across nonmember lifecycle requests",
 )
-def test_template_version_boundary(api, sim_api, baseline, listed_item, e2e_recorder):
+def test_template_version_boundary(
+    api, sim_api, simulator_space, resource_registry, listed_item, e2e_recorder
+):
     root = "/openapi/v1/collaboration/tasks"
     collection = root + "/todo-templates"
-    tid = baseline("SIM_TODO_TEMPLATE_ID")
-    outsider = sim_api.clone_as(staff_id=baseline("SIM_COLLAB_NONMEMBER_ID"))
+    space_id, _ = simulator_space
+    created = api(
+        "POST",
+        collection,
+        201,
+        body={
+            "space_id": space_id,
+            "definition": {
+                "schema_version": "1.0",
+                "name": "Review " + sim_api.run_id,
+                "description": "Review a disposable Todo",
+                "binding_schema": [],
+                "stages": [
+                    {
+                        "key": "review",
+                        "name": "Review",
+                        "purpose": "Review the Todo result",
+                        "stage_kind": "human",
+                        "executor_ref": {
+                            "source": "fixed",
+                            "subject_type": "human",
+                            "subject_id": sim_api.staff_id,
+                        },
+                    }
+                ],
+            },
+        },
+    )
+    tid = created["template"]["template_id"]
     path = collection + "/" + tid
+
+    def archive_template():
+        api("POST", path + "/archive")
+        assert api("GET", path)["template"]["status"] == "archived"
+        active = api("GET", collection, space_id=space_id, status="active")
+        assert active["total"] == 0
+
+    resource_registry.register("Todo template", tid, archive_template)
+    draft_id = created["versions"][0]["template_version_id"]
+    api("POST", f"{path}/versions/{draft_id}/publish")
+    outsider = sim_api.clone_as(staff_id="003" if sim_api.staff_id == "002" else "002")
     before = api("GET", path)
     template = before["template"]
     versions = path + "/versions"

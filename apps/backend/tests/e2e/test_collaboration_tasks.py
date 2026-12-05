@@ -114,11 +114,20 @@ def test_task_claim_grant(bot_path, api, sim_api, resource_registry, e2e_recorde
     identity = bot_path.rsplit("/", 1)[1] + ":" + sim_api.staff_id
     body = {"bcs_bot_id": identity}
     granted = api("POST", root + "/grant", body=body)
+    revoked = False
 
     def revoke():
-        return api("POST", root + "/revoke", body=body)
+        nonlocal revoked
+        result = api("POST", root + "/revoke", body=body)
+        assert result["grant_status"].lower() == "revoked"
+        revoked = True
+        return result
 
-    resource_registry.register("claim grant", identity, revoke)
+    def cleanup():
+        if not revoked:
+            revoke()
+
+    resource_registry.register("claim grant", identity, cleanup)
     e2e_recorder.expect(
         "grant owner",
         (granted["bcs_bot_id"], granted["operator"]),
@@ -258,8 +267,14 @@ def test_routing_match(api, sim_api, baseline, e2e_recorder):
     summary="Preserve the disposable bot grant across reconciliation requested by a different owner",
 )
 def test_single_bot_reconciliation(
-    bot_path, api, sim_api, e2e_recorder, resource_registry
+    bot_path, api, sim_api, binary_api, baseline, e2e_recorder, resource_registry
 ):
+    import os
+    from urllib.parse import quote
+
+    import httpx
+
+    baas_url = baseline("SIM_BAAS_URL").rstrip("/")
     root = "/openapi/v1/collaboration/tasks"
     bot = bot_path.rsplit("/", 1)[1]
     key = {"bcs_bot_id": bot + ":" + sim_api.staff_id}
@@ -270,21 +285,30 @@ def test_single_bot_reconciliation(
         assert result["grant_status"].lower() == "revoked"
 
     resource_registry.register("bot grant", bot, remove)
-    import os
+    prefix = quote(original["api_key_prefix"], safe="")
+    cookie = binary_api.build_request("GET", root).headers["cookie"]
+
+    def grants(client):
+        response = client.get(f"/api/v1/api-keys/{prefix}/allowed-bots")
+        assert response.status_code == 200, "BaaS grant policy is unreadable"
+        return sorted(response.json()["data"]["allowed_bots"])
 
     other = sim_api.clone_as(staff_id=os.environ.get("SIM_OTHER_STAFF_ID", "002"))
     assert other.staff_id != sim_api.staff_id
-    status, envelope = other.request(
-        "POST", root + "/bot-grants/reconcile", body={"bot_id": bot}
-    )
-    e2e_recorder.expect(
-        "request accepted under other owner",
-        (status, envelope["data"]),
-        (202, {"accepted": True}),
-    )
-    again = api("POST", root + "/grant", body=key)
-    e2e_recorder.expect(
-        "same operator and bot",
-        (again["bcs_bot_id"], again["operator"]),
-        (original["bcs_bot_id"], sim_api.staff_id),
-    )
+    with httpx.Client(
+        base_url=baas_url,
+        headers={"Cookie": cookie, "Referer": sim_api.referer_url},
+        timeout=15,
+        trust_env=False,
+    ) as client:
+        before = grants(client)
+        e2e_recorder.expect("grant present in BaaS", key["bcs_bot_id"] in before, True)
+        status, envelope = other.request(
+            "POST", root + "/bot-grants/reconcile", body={"bot_id": bot}
+        )
+        e2e_recorder.expect(
+            "request accepted under other owner",
+            (status, envelope["data"]),
+            (202, {"accepted": True}),
+        )
+        e2e_recorder.expect("same BaaS grant policy", grants(client), before)

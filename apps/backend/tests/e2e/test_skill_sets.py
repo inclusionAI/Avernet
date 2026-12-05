@@ -140,7 +140,11 @@ def test_local_skill_package(
     name = "notes-" + sim_api.run_id.lower()
 
     def document(note):
-        return f"---\nname: {name}\ndescription: Summarize notes\n---\n{note}\n"
+        return (
+            f"---\nname: {name}\ndescription: Summarize notes\n"
+            "config:\n  - name: format\n    required: true\n"
+            f"---\n{note}\n"
+        )
 
     def archive(note):
         buffer = io.BytesIO()

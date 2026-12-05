@@ -474,10 +474,24 @@ def test_simulator_interactive_consent_stops_without_poll_timeout(monkeypatch, f
             if field != "state":
                 data[field] = "https://example.test/consent"
             return 202, {"data": data}
-        return 200, {"data": {"state": "AWAITING_AUTHORIZATION"}}
+        return 200, {"data": {"state": "AWAITING_AUTHORIZATION", "iframe_url": "https://example.test/consent"}}
 
     monkeypatch.setattr(client, "request", request)
     with pytest.raises(BotAuthorizationRequired, match="interactive Passport consent"):
         _, _, bot_id = client.create_bot_with_manifest()
         client.wait_bot_terminal(bot_id)
     assert calls == (["POST", "GET"] if field == "state" else ["POST"])
+
+
+
+def test_simulator_waits_past_pending_state_without_consent_handle(monkeypatch):
+    from avernet_e2e.sim_client import SimApiClient
+
+    client = SimApiClient(gateway_url="http://example.test")
+    answers = iter([
+        (200, {"data": {"state": "AWAITING_AUTHORIZATION", "iframe_url": "", "redirect_url": ""}}),
+        (200, {"data": {"state": "READY"}}),
+    ])
+    monkeypatch.setattr(client, "request", lambda *args, **kwargs: next(answers))
+    monkeypatch.setattr("avernet_e2e.sim_client.time.sleep", lambda _: None)
+    assert client.wait_bot_terminal("sample") == "READY"
