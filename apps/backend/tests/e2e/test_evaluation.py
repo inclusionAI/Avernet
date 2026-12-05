@@ -306,3 +306,68 @@ def test_eval_deployment(api, sim_api, resource_registry, e2e_recorder):
         (live["bot_uuid"], live["tenant"]),
         (uuid, tenant["tenant"]),
     )
+
+
+@e2e_case(
+    id="BACKEND-EVAL-005",
+    suite="backend-evaluation-discovery",
+    layer="simulator",
+    state="draft",
+    covers=[
+        "PUT /openapi/v1/bots/{bot_id}/space",
+        "GET /openapi/v1/bots/all",
+        "GET /openapi/v1/bots/spaces/{space_id}/members",
+        "GET /openapi/v1/bots/{bot_id}/eval/versions/{bot_version}",
+    ],
+    summary="Reconcile one service Bot, its Space membership and its draft version from the inventory card",
+)
+def test_inventory_evaluation_version(
+    simulator_space, service_bot, api, binary_api, sim_api, e2e_recorder
+):
+    space_id, space_path = simulator_space
+    bot_id = service_bot.rsplit("/", 1)[1]
+    assigned = api("PUT", service_bot + "/space", body={"space_id": str(space_id)})
+    e2e_recorder.expect(
+        "Bot assigned to the test Space",
+        (assigned["bot_id"], str(assigned["space_id"]), assigned["changed"]),
+        (bot_id, str(space_id), True),
+    )
+    name = "publish-" + sim_api.run_id
+    root = "/openapi/v1/bots"
+
+    def bot_card():
+        response = binary_api.get(
+            root + "/all",
+            params={"keyword": name, "user_id": sim_api.staff_id},
+            headers={"X-Space-Id": str(space_id)},
+        )
+        e2e_recorder.expect("Space inventory available", response.status_code, 200)
+        cards = response.json()["data"]["items"]
+        matches = [item for item in cards if item["bot_id"] == bot_id]
+        e2e_recorder.expect("exact Bot inventory match", len(matches), 1)
+        return matches[0]
+
+    card = bot_card()
+    e2e_recorder.expect(
+        "inventory Bot identity and Space",
+        (card["bot_name"], card["bot_type"], card["space"]["space_id"]),
+        (name, "service", str(space_id)),
+    )
+    roster = api("GET", space_path + "/members")["items"]
+    e2e_recorder.expect(
+        "same Space owner",
+        [member["is_creator"] for member in roster if member["user_id"] == sim_api.staff_id],
+        [True],
+    )
+    version = card["publication_version"]
+    assert isinstance(version, int)
+    path = service_bot + f"/eval/versions/{version}"
+    evaluated = api("GET", path)
+    e2e_recorder.expect("inventory version resolves", str(evaluated["bot_version"]), str(version))
+    reread = bot_card()
+    e2e_recorder.expect(
+        "evaluation read preserves the inventory version",
+        (reread["card_id"], reread["publication_version"]),
+        (card["card_id"], version),
+    )
+    e2e_recorder.expect("evaluation readback", api("GET", path)["bot_version"], evaluated["bot_version"])

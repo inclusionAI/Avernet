@@ -56,3 +56,30 @@ def test_public_profile(api, sim_api, baseline, e2e_recorder):
         (profile["bot_id"], profile["bot_name"]),
         (target["bot_id"], name),
     )
+
+
+@e2e_case(
+    id="BACKEND-ORG-002",
+    suite="backend-organization-directory",
+    layer="service-api",
+    state="ready",
+    covers=["GET /openapi/v1/org/user"],
+    summary="Directory identity lookup requires a principal even when a target user is supplied",
+)
+def test_directory_principal_required(backend_client, signed_api, e2e_recorder):
+    call, owner = signed_api
+    path = "/openapi/v1/org/user"
+    query = {"user_id": "directory-" + owner}
+    denied = backend_client.get(path, params=query)
+    envelope = denied.json()
+    e2e_recorder.expect(
+        "unsigned identity lookup returns no directory payload",
+        (denied.status_code, envelope["code"], envelope["message"], envelope["data"]),
+        (401, 401000, "Unauthorized", None),
+    )
+    user = call("GET", path, query=query)
+    e2e_recorder.expect(
+        "signed identity lookup returns the requested identity",
+        (user["user_id"], user["dept_no"], user["dept_path"]),
+        (query["user_id"], None, None),
+    )

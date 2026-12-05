@@ -312,3 +312,31 @@ def test_single_bot_reconciliation(
             (202, {"accepted": True}),
         )
         e2e_recorder.expect("same BaaS grant policy", grants(client), before)
+
+
+@e2e_case(
+    id="BACKEND-COLLAB-009",
+    suite="backend-task-discovery",
+    layer="service-api",
+    state="ready",
+    covers=[
+        "GET /openapi/v1/collaboration/tasks/by_session",
+        "GET /openapi/v1/collaboration/tasks/list",
+    ],
+    summary="A fresh session and its owner's task list stay empty across discovery polling",
+)
+def test_empty_session_discovery(signed_api, e2e_recorder):
+    call, owner = signed_api
+    root = "/openapi/v1/collaboration/tasks"
+    session_id = "unlinked-" + e2e_recorder.case_run_id
+    for check in ("initial", "repeated"):
+        e2e_recorder.expect(
+            f"{check} unlinked session",
+            call("GET", root + "/by_session", query={"session_id": session_id}),
+            {"session_id": session_id, "items": [], "total": 0},
+        )
+        e2e_recorder.expect(
+            f"{check} owner task list",
+            call("GET", root + "/list", query={"user_id": owner, "page": 1, "page_size": 10}),
+            {"items": [], "total": 0},
+        )

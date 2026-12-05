@@ -495,3 +495,75 @@ def test_simulator_waits_past_pending_state_without_consent_handle(monkeypatch):
     monkeypatch.setattr(client, "request", lambda *args, **kwargs: next(answers))
     monkeypatch.setattr("avernet_e2e.sim_client.time.sleep", lambda _: None)
     assert client.wait_bot_terminal("sample") == "READY"
+
+
+def test_traffic_gap_matches_only_spec_paths_and_query_keys():
+    from avernet_e2e.traffic_gap import OUTSIDE_OPENAPI, UNMATCHED_OPENAPI, RouteMatcher
+
+    matcher = RouteMatcher(
+        {"paths": {
+            "/openapi/v1/items/{item_id}/recent": {"get": {}},
+            "/openapi/v1/items/owned/{view}": {"get": {}},
+            "/openapi/v1/items/{item_id}": {
+                "parameters": [{"in": "query", "name": "page"}],
+                "get": {"parameters": [{"in": "query", "name": "limit"}]},
+            },
+            "/openapi/v1/items/owned": {"get": {}},
+        }}
+    )
+    assert matcher.normalize("GET", "/openapi/v1/items/owned") == ("/openapi/v1/items/owned", [])
+    assert matcher.normalize("GET", "/openapi/v1/items/owned/recent") == (
+        "/openapi/v1/items/owned/{view}", []
+    )
+    target = "https://example.test/openapi/v1/items/private-id?page=hidden&limit=&secret=private"
+    assert matcher.normalize("GET", target) == (
+        "/openapi/v1/items/{item_id}", ["limit", "page"]
+    )
+    assert matcher.normalize("DELETE", target) == (UNMATCHED_OPENAPI, [])
+    assert matcher.normalize("GET", "/other/private-id") == (OUTSIDE_OPENAPI, [])
+
+
+def test_traffic_gap_mines_session_paths_and_checks_case_evidence():
+    from avernet_e2e.traffic_gap import Observation, RouteMatcher, UNMATCHED_OPENAPI, analyze
+
+    first = "/openapi/v1/items"
+    second = "/openapi/v1/items/{item_id}"
+    spec = RouteMatcher({"paths": {first: {"get": {}}, second: {"get": {}}}})
+    case = cli.DiscoveredCase(
+        "backend", "BACKEND-ITEM-001", "service-api", "inventory",
+        (f"GET {first}",), "ready", "", "", "",
+    )
+    rows = [
+        Observation(1, "GET", first, [], 200, 10, "a"),
+        Observation(2, "GET", first, [], 200, 25, "a"),
+        Observation(3, "GET", second, [], 404, 100, "a"),
+        Observation(4, "GET", UNMATCHED_OPENAPI, [], 200, 50, "a"),
+        Observation(6, "GET", second, [], 503, 120, "a"),
+        Observation(20, "GET", first, [], 200, 15, "a"),
+        Observation(21, "GET", second, [], 200, 30, "b"),
+    ]
+    report = analyze(rows, spec, [case], {case.id}, idle_seconds=5)
+    assert (report["parsed_requests"], report["backend_requests"], report["verified_backend_requests"]) == (7, 6, 3)
+    assert report["backend_routes"][0]["p95_ms"] == 25
+    detail = report["backend_routes"][1]
+    assert (detail["coverage"], detail["errors_4xx"], detail["errors_5xx"]) == ("uncovered", 1, 1)
+    assert report["golden_paths"] == [
+        {"steps": [f"GET {first}", f"GET {second}"], "sessions": 1,
+         "candidate_cases": [], "verified_candidates": []}
+    ]
+
+
+
+def test_traffic_gap_does_not_order_different_routes_in_the_same_second():
+    from avernet_e2e.traffic_gap import Observation, RouteMatcher, count_paths
+
+    first = "/openapi/v1/items"
+    second = "/openapi/v1/teams"
+    spec = RouteMatcher({"paths": {first: {"get": {}}, second: {"get": {}}}})
+    rows = [
+        Observation(1, "GET", first, [], 200, 25, "a"),
+        Observation(2, "GET", first, [], 200, 25, "a"),
+        Observation(2, "GET", second, [], 200, 25, "a"),
+        Observation(3, "GET", second, [], 200, 25, "a"),
+    ]
+    assert not count_paths(rows, spec, 300)

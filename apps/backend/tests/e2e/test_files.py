@@ -54,7 +54,7 @@ def test_directory_archive(bot_path, api, sim_api, track, binary_api, e2e_record
     id="BACKEND-FILES-002",
     suite="backend-workspace-files",
     layer="simulator",
-    state="draft",
+    state="ready",
     covers=[
         "POST /openapi/v1/bots/resources/mkdir",
         "POST /openapi/v1/bots/resources/upload",
@@ -67,7 +67,7 @@ def test_directory_archive(bot_path, api, sim_api, track, binary_api, e2e_record
         "GET /openapi/v1/bots/{bot_id}/resources/download",
         "GET /openapi/v1/bots/{bot_id}/resources/preview",
     ],
-    summary="Upload through the compatibility route, verify file metadata and bytes on both routes, then delete the tree",
+    summary="Upload through the compatibility route, verify file metadata and bytes on both routes plus a missing file, then delete the tree",
 )
 def test_workspace_compatibility(
     bot_path, api, sim_api, track, binary_api, e2e_recorder
@@ -111,6 +111,14 @@ def test_workspace_compatibility(
             (response.status_code, response.content == content.encode()),
             (200, True),
         )
+
+    missing = binary_api.get(modern + "/download", params={"path": directory + "/absent.txt"})
+    body = missing.json()
+    e2e_recorder.expect(
+        "missing workspace file envelope",
+        (missing.status_code, body["code"], body["message"], body["data"]),
+        (404, 404000, "Not Found", None),
+    )
 
 
 @e2e_case(

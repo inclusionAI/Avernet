@@ -137,3 +137,37 @@ def test_duplicate_space_membership(api, sim_api, track, e2e_recorder):
         [m["user_id"] for m in api("GET", path + "/members")["items"]],
         [sim_api.staff_id],
     )
+
+
+@e2e_case(
+    id="BACKEND-ORDER-006",
+    suite="backend-work-order-inbox",
+    layer="service-api",
+    state="ready",
+    covers=[
+        "GET /openapi/v1/bots/work-order-notifications/unread-count",
+        "GET /openapi/v1/bots/all",
+    ],
+    summary="Resolve the exact badge and Bot inventory for a newly signed-in user",
+)
+def test_empty_badge_and_inventory(backend_client, signed_api, e2e_recorder):
+    call, owner = signed_api
+    root = "/openapi/v1/bots"
+    badge = root + "/work-order-notifications/unread-count"
+    denied = backend_client.get(badge, params={"user_id": owner})
+    envelope = denied.json()
+    e2e_recorder.expect(
+        "unsigned badge request stays private",
+        (denied.status_code, envelope["code"], envelope["message"], envelope["data"]),
+        (401, 401000, "Unauthorized", None),
+    )
+    expected_badge = {
+        "unread_count": 0,
+        "pending_approval_count": 0,
+        "unread_notice_count": 0,
+        "badge_count": 0,
+    }
+    e2e_recorder.expect("initial badge", call("GET", badge), expected_badge)
+    inventory = call("GET", root + "/all")
+    e2e_recorder.expect("empty Bot inventory", (inventory["items"], inventory["total"]), ([], 0))
+    e2e_recorder.expect("badge after inventory read", call("GET", badge), expected_badge)

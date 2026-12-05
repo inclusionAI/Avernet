@@ -287,13 +287,13 @@ def track_service_bot(sim_api, resource_registry):
 
 
 @pytest.fixture
-def service_bot(api, sim_api, track_service_bot):
+def service_bot(sim_api, track_service_bot, e2e_recorder):
     import os
 
-    bot = api(
+    status, envelope = sim_api.request(
         "POST",
         "/openapi/v1/bots",
-        201,
+        query={"user_id": sim_api.staff_id},
         body={
             "bot_name": "publish-" + sim_api.run_id,
             "bot_desc": "Publication policy",
@@ -302,9 +302,15 @@ def service_bot(api, sim_api, track_service_bot):
             "cluster_name": os.environ.get("SIM_CLUSTER_NAME", "ACRA"),
         },
     )
-    path = f"/openapi/v1/bots/{bot['bot_id']}"
-    track_service_bot(path)
-    return path
+    data = envelope.get("data") if isinstance(envelope, dict) else None
+    bot_id = data.get("bot_id") if isinstance(data, dict) else None
+    # The create endpoint can return an owned retry handle with HTTP 500.
+    retained = status == 500 and isinstance(data, dict) and data.get("retryable") is True
+    if isinstance(bot_id, str) and bot_id and (status == 201 or retained):
+        track_service_bot(f"/openapi/v1/bots/{bot_id}")
+    e2e_recorder.expect("service Bot created", status, 201)
+    assert isinstance(bot_id, str) and bot_id, "service Bot creation did not return an identifier"
+    return f"/openapi/v1/bots/{bot_id}"
 
 
 @pytest.fixture
