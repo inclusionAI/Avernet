@@ -119,5 +119,8 @@ apps/bcs-internal/specs/README.md
       },
       "human_author": "元歌 <yuange.zjy@antgroup.com>"
     }
+  },
+  "trace_turns": {
+    "t_4a88d4fbd8e57c": 65
   }
 }
