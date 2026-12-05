@@ -225,6 +225,9 @@ export const defaultCapabilities: AppCapabilities = {
         ? 'ace-gateway'
         : 'oauth-provider',
   }),
+  // Open Core 无 ACE 网关：不提供 ACE SSO 登出地址，ace-gateway 形态下 canLogout 回退 false。
+  // internal overlay 注入真实地址（见 src/extensions/internal.ts），真实值不进开源产物。
+  getAceGatewayLogoutUrl: (): CapabilityResult<string | null> => ({ status: 'available', value: null }),
   // Open Core 默认按构建变量识别运行环境；变量缺失时沿用 PRE，不在公开源码写入部署域名。
   getRuntimeEnvironment: (): CapabilityResult<RuntimeEnvironment> => ({
     status: 'available',
