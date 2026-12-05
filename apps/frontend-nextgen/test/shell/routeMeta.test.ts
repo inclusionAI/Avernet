@@ -50,7 +50,7 @@ describe('routeMeta 路由归属契约', () => {
 
   it('实验室待办和任务使用独立路由元信息，并共同归属实验室导航', () => {
     expect(getRouteMeta('/lab/todos')).toEqual(
-      expect.objectContaining({ path: '/lab/todos', title: '待办', navKey: 'lab' }),
+      expect.objectContaining({ path: '/lab/todos', title: '我的代办', navKey: 'lab' }),
     );
     expect(getRouteMeta('/lab/tasks')).toEqual(
       expect.objectContaining({ path: '/lab/tasks', title: '任务', navKey: 'lab' }),
