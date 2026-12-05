@@ -1,0 +1,19 @@
+apps/bcs-internal/specs/2026-12-04-cell-failover/verification.md
+  s_15b4c797cc970c::t_fb110ecf07f96b 1-17
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "3c72c57796163933dba5e81e156edcba38b2ac91",
+  "prompts": {},
+  "sessions": {
+    "s_15b4c797cc970c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23cf3-1c8a-7493-8190-a030c87dee85",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "元歌 <yuange.zjy@antgroup.com>"
+    }
+  }
+}
