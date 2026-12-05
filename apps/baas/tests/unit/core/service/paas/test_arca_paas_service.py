@@ -471,3 +471,33 @@ async def test_get_device_info_separates_confirmed_physical_connect_failure(
     with pytest.raises(PaasError) as error:
         await service.get_device_info("physical")
     assert error.value.code.value == expected
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("sandbox_error", "expected"),
+    [
+        ("physical", "DEVICE_CONNECTION_FAILED"),
+        ("not-physical", "PLATFORM_UNAVAILABLE"),
+        ("opaque", "PLATFORM_UNAVAILABLE"),
+    ],
+)
+async def test_update_outbound_rule_separates_confirmed_physical_connect_failure(
+    arca_credentials, mock_plugin, sandbox_error, expected,
+):
+    from secbaas.community.spi.sandbox.arca import ArcaSandboxConnectionError
+
+    if sandbox_error == "opaque":
+        mock_plugin.connect_sync_sandbox.side_effect = ArcaSandboxError(
+            "shared connection failure"
+        )
+    else:
+        mock_plugin.connect_sync_sandbox.side_effect = ArcaSandboxConnectionError(
+            sandbox_error
+        )
+    service = ArcaPaasService(arca_credentials, mock_plugin)
+
+    with pytest.raises(PaasError) as error:
+        await service.update_outbound_operation_rule("physical", MagicMock())
+    assert error.value.code.value == expected
+    mock_plugin.connect_sync_sandbox.assert_called_once_with("physical")
