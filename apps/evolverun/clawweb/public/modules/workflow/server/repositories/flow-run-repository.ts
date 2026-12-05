@@ -9,7 +9,7 @@ import { writeRunStatus } from './flow-run-status.js';
 import { completeFlowRun } from './flow-run-completion.js';
 import { writeTimeoutFailure, type CompletionOutcome } from './flow-run-timeout-write.js';
 import { normalizeFlowRunLineage } from '../services/flow-run-lineage.js';
-import { captureRecoveryLaunchOrigin, recoveryLaunchOriginDigest } from '../services/run-recovery-provenance.js';
+import { captureRecoveryLaunchOrigin, recoveryLaunchOriginDigest, RunRecoveryError } from '../services/run-recovery-provenance.js';
 import { insertRunRecoveryLaunchEvidence, readRunRecoveryLaunchEvidence } from './run-recovery-launch-evidence.js';
 import { normalizeFlowRunMarkers } from '../services/flow-run-markers.js';
 import { OrdinaryRunRequestService } from '../services/ordinary-run-request.js';
@@ -303,12 +303,14 @@ export class FlowRunRepository {
   }
 
   /** Keep storage failures distinct from missing runs. Chat delivery also reads launch evidence. */
-  async findFullByFlowIdStrict(flowId: string, { includeRecoveryLaunchEvidence = true } = {}): Promise<FlowRunRow | null> {
+  async findFullByFlowIdStrict(flowId: string, { includeRecoveryLaunchEvidence = true, forBotRecovery = false } = {}): Promise<FlowRunRow | null> {
     const run = await this.readFullByFlowId(flowId);
+    if (run && forBotRecovery && await this.isTrialRun(flowId)) throw new RunRecoveryError("not_eligible");
     if (run && this.config?.captureLaunchOrigin === false) {
       delete run.launch_origin_json;
       if (includeRecoveryLaunchEvidence) {
-        run.recovery_launch_origin_digest = await readRunRecoveryLaunchEvidence(this.db, run, this.config.launchEvidenceKey);
+        run.recovery_launch_origin_digest = await readRunRecoveryLaunchEvidence(this.db, run, this.config.launchEvidenceKey,
+          { rejectInvalid: forBotRecovery });
       }
     }
     return run;

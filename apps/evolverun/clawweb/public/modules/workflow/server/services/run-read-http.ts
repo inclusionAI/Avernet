@@ -13,7 +13,7 @@ import { readVisibleRunLineage } from "./run-launch-lineage.js";
 import type { RunSubworkflowsReader, RunReadInspection } from "../contracts/run-subworkflows.js";
 import { installFanoutReadHandlers, projectRun, projectNodes, sendRunReadError } from "./run-subworkflows-http.js";
 import { selectsRunIdRetry, type RunRecoveryHttpOptions } from "../routes/run-baas-routes.js";
-import type { RetrySourceBlocker } from "@avernet/clawweb-shared/web/types";
+import type { FlowRunDetail } from "@avernet/clawweb-shared/web/types";
 import { canOperateRunRecovery } from "./run-recovery-action.js";
 import { readResultSaveFailure } from "../repositories/result-save-failure-marker.js";
 import { canReadRun } from "./run-subworkflows-service.js";
@@ -57,8 +57,8 @@ export function createRunReadRouter(
   const router = Router();
   async function readRetryCapability(req: Request, res: Response, run: {
     flow_id: string; workflow_id: string; origin_bot_id: string | null; result_json?: unknown;
-  }): Promise<{ retrySourceBlocker?: RetrySourceBlocker; retryDelivery?: "run-id-mailbox" } | undefined> {
-    if (!recovery || (!recovery.retryByRun && !recovery.actions.inspectRetrySource)) return;
+  }): Promise<Pick<FlowRunDetail, "retryDelivery" | "retrySourceBlocker"> | undefined> {
+    if (!recovery || (!recovery.retryByRun && !recovery.actions.inspectRetrySource && !recovery.actions.retryInNewSession)) return;
     res.setHeader("Cache-Control", "private, no-store");
     const source = { flowId: run.flow_id, workflowId: run.workflow_id, originBotId: run.origin_bot_id };
     try {
@@ -75,13 +75,14 @@ export function createRunReadRouter(
     if (selectsRunIdRetry(recovery, source.originBotId)) {
       return { retryDelivery: "run-id-mailbox", ...(readResultSaveFailure(run.result_json) && { retrySourceBlocker: "not_eligible" }) };
     }
-    if (!recovery.actions.inspectRetrySource) return;
+    const delivery = recovery.actions.retryInNewSession === true ? { retryDelivery: "new-session-message" as const } : undefined;
+    if (!recovery.actions.inspectRetrySource) return delivery;
     try {
-      return { retrySourceBlocker: await recovery.actions.inspectRetrySource(source.flowId, source) };
+      return { ...delivery, retrySourceBlocker: await recovery.actions.inspectRetrySource(source.flowId, source) };
     } catch {
       // Keep the run readable when the evidence store cannot be queried.
       console.warn("[run-read] retry source check unavailable");
-      return { retrySourceBlocker: "source_check_unavailable" };
+      return { ...delivery, retrySourceBlocker: "source_check_unavailable" };
     }
   }
 
@@ -321,7 +322,7 @@ export function createRunReadRouter(
         ? await nodeExecRepo.findLatestByFlowId(run.flow_id, "recovery-display")
         : await nodeExecRepo.findLatestByFlowId(run.flow_id);
       const availableInterventions = res.locals.runRead?.managed || res.locals.runRead?.sensitiveChild ? []
-        : computeAvailableInterventions(run).filter(action => !(selectsRunIdRetry(recovery, run.origin_bot_id) && run.status === "failed" && action === "retry"));
+        : computeAvailableInterventions(run).filter(action => !((recovery?.actions.retryInNewSession === true || selectsRunIdRetry(recovery, run.origin_bot_id)) && run.status === "failed" && action === "retry"));
       // Never expose credentials_json; add safe derived fields
       const safeRun = projectRun(toSafeRunFields(fixDurationMs(run) as Record<string, unknown>), inspection);
       const lineage = runSubviews && inspection ? await readVisibleRunLineage(runSubviews,
@@ -408,7 +409,8 @@ export function createRunReadRouter(
           originBotId: null, originSessionKey: null, originSessionId: null, hasCredentials: null });
         return;
       }
-      const availableInterventions = inspection?.managed ? [] : computeAvailableInterventions(run);
+      const availableInterventions = inspection?.managed ? [] : computeAvailableInterventions(run)
+        .filter(action => !(recovery?.actions.retryInNewSession === true && run.status === "failed" && action === "retry"));
       const canIntervene = availableInterventions.length > 0;
 
       res.json({

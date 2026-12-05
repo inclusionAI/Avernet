@@ -87,12 +87,55 @@ function holdResponse() {
 }
 
 describe('browser-only direct recovery', () => {
+  it.each([
+    { mode: 'retry', selected: /重试失败节点/, description: '在原 Bot 的新会话中发送重试命令，只针对原 Run 的失败节点。' },
+    { mode: 'rerun', selected: /从头重跑/, description: '在原 Bot 的新会话中，按原工作流和启动参数重新发起整条运行。无法还原启动输入时不会发送。' },
+  ])('explains and submits the fresh host’s $mode separately; an unknown item is not resent', async ({ mode, selected, description }) => {
+    capabilities.retryInNewSession = true
+    const item = { ...ready, nodeId: mode === 'retry' ? ready.nodeId : null }
+    preview = { ...preview, items: [item], snapshot: { 'run-1': 'ticket-one' } }
+    send = () => { throw new TypeError('connection lost') }
+    const { user } = setup()
+    const dialog = await open(user)
+    const radio = dialog.getByRole('radio', { name: selected })
+    expect(radio).toHaveAccessibleName(expect.stringContaining(description))
+    await user.click(radio)
+    await user.click(dialog.getByRole('button', { name: previewButton }))
+    await dialog.findByRole('region', { name: '预览运行清单' })
+    const body = JSON.parse(calls('/preview')[0][1].body)
+    expect(body).toMatchObject({ mode, maxRounds: 1, paging: true })
+    if (mode === 'retry') expect(body.retryDelivery).toBe('new-session-message')
+    else expect(body).not.toHaveProperty('retryDelivery')
+    await user.click(dialog.getByRole('button', { name: nextButton }))
+    expect(dialog.getByText(/「已发送」仅表示/)).toHaveTextContent(description)
+    expect(dialog.getByText(/「已发送」仅表示/)).not.toHaveTextContent('原会话')
+    expect(sends()).toEqual([])
+    await user.click(dialog.getByRole('checkbox'))
+    await user.click(dialog.getByRole('button', { name: '确认并发送' }))
+    expect(await dialog.findByText('「已发送」仅表示命令已提交投递，不代表工作流执行成功。发送结果不明时不会自动重发。')).toBeVisible()
+    expect(row(dialog, item.flowId).getByText('待人工确认')).toBeVisible()
+    expect(sends()).toEqual([{ flowId: 'run-1', snapshot: 'ticket-one' }])
+  })
+
+  it('never falls back to a legacy preview after a fresh-session capability read', async () => {
+    capabilities.retryInNewSession = true
+    legacyPreview = { ...preview }
+    const { user } = setup()
+    const dialog = await open(user)
+    await user.click(dialog.getByRole('button', { name: previewButton }))
+    expect(await dialog.findByRole('alert')).toBeVisible()
+    expect(dialog.getByRole('button', { name: nextButton })).toBeDisabled()
+    expect(calls('/preview')).toHaveLength(1)
+    expect(sends()).toEqual([])
+  })
+
   it('previews without sends, requires acknowledgment and final click, then uses one ticket per ready row sequentially', async () => {
     const first = holdResponse()
     send = ({ flowId }) => flowId === ready.flowId ? first.response : Response.json({ ...next, status: 'failed', round: 1 })
     const setItem = vi.spyOn(Storage.prototype, 'setItem')
     const { user } = setup()
     const dialog = await open(user)
+    expect(dialog.getByRole('radio', { name: /重试失败节点/ })).toHaveAccessibleName(expect.stringContaining('向原会话发送失败节点重试命令'))
     fireEvent.change(dialog.getByLabelText('开始时间'), { target: { value: '2026-12-02T14:00' } })
     fireEvent.change(dialog.getByLabelText('结束时间'), { target: { value: '2026-12-02T16:00' } })
     expect(dialog.queryByLabelText('最多轮次')).not.toBeInTheDocument()

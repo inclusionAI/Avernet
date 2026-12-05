@@ -64,13 +64,17 @@ describe("operator recovery routes", () => {
   beforeAll(async () => {
     raw.exec(`CREATE TABLE flow_runs (
       id INTEGER PRIMARY KEY, flow_id TEXT UNIQUE, workflow_id TEXT, workflow_title TEXT, status TEXT,
+      node_count INTEGER, succeeded_count INTEGER, failed_count INTEGER, total_duration_ms INTEGER, total_token_usage INTEGER,
+      started_at INTEGER, completed_at INTEGER, identity_key TEXT, current_phase TEXT, user_id TEXT, plugin_version TEXT,
+      engine TEXT, workflow_version TEXT, workflow_deploy_number INTEGER, gmt_create TEXT, gmt_modified TEXT, evolution_analysis_status TEXT,
       params_json TEXT, input_json TEXT, credentials_json TEXT, origin_session_key TEXT, origin_session_id TEXT,
       origin_bot_id TEXT, state_json TEXT, env TEXT, tag TEXT, triggered_by TEXT, parent_flow_id TEXT, root_flow_id TEXT, retry_epoch INTEGER NOT NULL DEFAULT 0
     ); CREATE TABLE flow_events (
       id INTEGER PRIMARY KEY AUTOINCREMENT, event_id TEXT, flow_id TEXT, workflow_id TEXT,
       node_id TEXT, event_type TEXT, attempt INTEGER, time INTEGER, data_json TEXT,
       error_text TEXT, gmt_create INTEGER, gmt_modified INTEGER
-    ); CREATE TABLE node_executions (
+    ); CREATE TABLE workflow_repair_release_records (record_id TEXT, record_kind TEXT);
+    CREATE TABLE node_executions (
       id INTEGER PRIMARY KEY AUTOINCREMENT, flow_id TEXT, workflow_id TEXT, node_id TEXT, executor_type TEXT,
       status TEXT, attempt INTEGER, input_json TEXT, error_text TEXT, duration_ms INTEGER, token_usage_json TEXT,
       node_title TEXT, triggered_by TEXT, branch_id TEXT, progress_message TEXT, session_key TEXT, session_id TEXT,
@@ -86,6 +90,8 @@ describe("operator recovery routes", () => {
     );
     app.use("/api/runs", runRecoverySecurity([TRUSTED_ORIGIN]), create(true));
     app.use("/openclaw", markSecured, create(true, openclaw));
+    app.use("/fresh", markSecured, create(true, createRunRecoveryActions({ flowRunRepo: journalRepo, nodeExecRepo: nodeRepo,
+      deliveryMode: "openclaw-message", retryInNewSession: true, resolveSender: resolveOpenClaw })));
     app.use("/journaled", markSecured, create(true, verifiedOpenClaw));
     app.use("/mailbox", markSecured, create(true, verifiedOpenClaw, { enqueue, supportsOwner }, readStatus));
     app.use("/unsecured", create(true));
@@ -110,7 +116,7 @@ describe("operator recovery routes", () => {
     supportsOwner.mockReturnValue(true);
     readStatus.mockResolvedValue("expired");
     journalRead.mockImplementation(FlowRunRepository.prototype.findFullByFlowIdStrict.bind(journalRepo));
-    raw.exec("DELETE FROM flow_runs; DELETE FROM flow_events; DELETE FROM node_executions;");
+    raw.exec("DELETE FROM flow_runs; DELETE FROM flow_events; DELETE FROM node_executions; DELETE FROM workflow_repair_release_records;");
   });
 
   function insertRun(fields: Partial<{
@@ -141,6 +147,32 @@ describe("operator recovery routes", () => {
     });
     return { status: res.status, body: await res.json() };
   }
+
+  it("requires run view for both fresh sends and keeps failed-node retry off the legacy intervention route", async () => {
+    insertRun();
+    insertNode();
+    permissions.resolveRunViewScope.mockResolvedValue("deny");
+    expect((await request("rerun", {}, "fresh")).status).toBe(403);
+    const body = { nodeId: "node-1", expectedEpoch: 0 };
+    const fresh = { ...body, retryDelivery: "new-session-message" };
+    expect((await request("retry", fresh, "fresh")).status).toBe(403);
+    expect((await request("retry", body, "fresh")).status).toBe(503);
+    expect((await request("retry", fresh, "openclaw")).status).toBe(503);
+    permissions.resolveRunViewScope.mockResolvedValue("all");
+    raw.exec("INSERT INTO workflow_repair_release_records VALUES ('flow-1', 'trial_run')");
+    expect(await request("retry", fresh, "fresh")).toEqual({ status: 409, body: { error: "not_eligible" } });
+    expect(await request("rerun", {}, "fresh")).toEqual({ status: 409, body: { error: "not_eligible" } });
+    const actions = async () => (await (await fetch(`${baseUrl}/fresh/flow-1/interventions`)).json()).availableInterventions;
+    expect(await actions()).not.toContain("retry");
+    const legacy = await fetch(`${baseUrl}/fresh/flow-1/intervene`, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "retry", nodeId: "node-1" }),
+    });
+    expect(legacy.status).toBe(409);
+    raw.exec("UPDATE flow_runs SET status = 'blocked'");
+    expect(await actions()).toContain("retry");
+    expect(resolveOpenClaw).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
+  });
 
   const webRequest = { requestId: `web-retry-${randomUUID()}`, expectedEpoch: 0, nodeId: "node-1" };
 
@@ -384,6 +416,28 @@ describe("operator recovery routes", () => {
       ...(mode === "retry" ? { nodeId: "node-1" } : { newFlowId: null }) });
     expect(send).toHaveBeenCalledExactlyOnceWith({ botId: "test-bot:owner", lifecycleStage: undefined,
       sessionId, message, messageId: body.requestId, retryTransientErrors: false, requireExplicitAcknowledgement: true });
+  });
+
+  it.each(["retry", "rerun"] as const)("returns a redacted 409 for fresh %s only on the host's explicit pre-send refusal", async mode => {
+    insertRun({ credentialsJson: JSON.stringify({ BOT_ID: "test-bot", OWNER_ID: "owner" }) }); insertNode();
+    raw.exec("UPDATE flow_runs SET engine = 'openclaw'");
+    const body = mode === "retry" ? { nodeId: "node-1", expectedEpoch: 0, retryDelivery: "new-session-message" } : {};
+    const error = Object.assign(new RunRecoveryError("bot_run_unverified"), { message: "private Bot response" });
+    const refusal = { status: 409, body: { error: "bot_run_unverified" } };
+    resolveOpenClaw.mockRejectedValueOnce(error);
+    expect(await request(mode, body, "fresh")).toEqual(refusal);
+    expect(send).not.toHaveBeenCalled();
+
+    // The resolver's final native check still precedes transport submission.
+    resolveOpenClaw.mockResolvedValueOnce(vi.fn().mockRejectedValue(error));
+    expect(await request(mode, body, "fresh")).toEqual(refusal);
+    expect(send).not.toHaveBeenCalled();
+    expect(raw.prepare("SELECT count(*) AS n FROM flow_events").get()).toEqual({ n: 0 });
+
+    // An untrusted transport exception with the same code cannot prove non-delivery.
+    send.mockRejectedValueOnce(Object.assign(new Error("private response"), { code: "bot_run_unverified" }));
+    expect(await request(mode, body, "fresh")).toEqual({ status: 502, body: { error: "dispatch_uncertain", requestId: expect.stringMatching(UUID) } });
+    expect(send).toHaveBeenCalledOnce();
   });
 
   it("does not send OpenClaw retry when the host cannot verify the original session", async () => {
