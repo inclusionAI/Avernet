@@ -205,6 +205,7 @@ describe('LabTodosPage（产品待办工作台）', () => {
     expect(within(table).getByRole('columnheader', { name: '负责人' })).toBeInTheDocument();
     expect(within(table).getAllByText('手动创建')).toHaveLength(2);
     expect(screen.getByRole('combobox', { name: '待办状态' })).toHaveTextContent('全部状态 (2)');
+    expect(screen.getByRole('combobox', { name: '执行方' })).toHaveTextContent('全部执行方');
     expect(screen.getByRole('combobox', { name: '负责人' })).toHaveTextContent('全部负责人');
     expect(screen.getByRole('button', { name: '自动化' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Bot 小队' })).toBeInTheDocument();
@@ -254,8 +255,8 @@ describe('LabTodosPage（产品待办工作台）', () => {
       pageSize: 10,
     }));
 
-    await chooseSelect('负责人', 'Coding 小队');
-    expect(screen.getByRole('combobox', { name: '负责人' })).toHaveTextContent('Coding 小队');
+    await chooseSelect('执行方', 'Coding 小队');
+    expect(screen.getByRole('combobox', { name: '执行方' })).toHaveTextContent('Coding 小队');
     await waitFor(() => expect(mockedService.loadTodos).toHaveBeenLastCalledWith({
       spaceId: 10,
       keyword: '会议',
@@ -266,6 +267,26 @@ describe('LabTodosPage（产品待办工作台）', () => {
     }));
     expect(await screen.findByText('编写实施方案')).toBeInTheDocument();
     expect(mockedService.loadTodos.mock.calls.at(-1)?.[0]).not.toHaveProperty('botId');
+  });
+
+  it('负责人筛选使用空间成员并作为 ownerId 进入后端查询', async () => {
+    mockedService.loadTodoOwners.mockResolvedValue([
+      { userId: 'u-1', userName: '测试用户' },
+      { userId: 'u-2', userName: '另一位负责人' },
+    ]);
+    render(<LabTodosPage />);
+    await screen.findByText('编写实施方案');
+
+    await chooseSelect('负责人', '另一位负责人');
+    expect(screen.getByRole('combobox', { name: '负责人' })).toHaveTextContent('另一位负责人');
+    await waitFor(() => expect(mockedService.loadTodos).toHaveBeenLastCalledWith({
+      spaceId: 10,
+      ownerId: 'u-2',
+      page: 1,
+      pageSize: 10,
+    }));
+    expect(mockedService.loadTodos.mock.calls.at(-1)?.[0]).not.toHaveProperty('botId');
+    expect(mockedService.loadTodos.mock.calls.at(-1)?.[0]).not.toHaveProperty('templateId');
   });
 
   it('创建待办提交执行方和人工负责人，不在前端自动 Run', async () => {

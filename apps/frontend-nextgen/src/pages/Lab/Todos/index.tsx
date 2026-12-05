@@ -34,6 +34,7 @@ export default function LabTodosPage() {
   const [createOpen, setCreateOpen] = useState(false);
   const [dimaImportOpen, setDimaImportOpen] = useState(false);
   const [executorFilter, setExecutorFilter] = useState<string>();
+  const [ownerFilter, setOwnerFilter] = useState<string>();
   const [bots, setBots] = useState<TodoBotOption[]>([]);
   const [botTeams, setBotTeams] = useState<BotTeamRecord[]>([]);
   const [owners, setOwners] = useState<TodoOwner[]>([]);
@@ -142,6 +143,14 @@ export default function LabTodosPage() {
     }
   }, [executorFilter, executorOptions, todos]);
 
+  useEffect(() => {
+    if (!ownerFilter) return;
+    if (!owners.some((owner) => owner.userId === ownerFilter)) {
+      setOwnerFilter(undefined);
+      todos.setOwnerId(undefined);
+    }
+  }, [ownerFilter, owners, todos]);
+
   const visibleTodos = useMemo(() => {
     return todos.todos.map((todo) => {
       const ownerName = todo.ownerName || (todo.ownerId ? ownerNameMap.get(todo.ownerId) : undefined);
@@ -169,6 +178,14 @@ export default function LabTodosPage() {
         todos.setBotId(undefined);
         todos.setTemplateId(id);
       }
+    },
+    [todos],
+  );
+
+  const changeOwnerFilter = useCallback(
+    (value: string | undefined) => {
+      setOwnerFilter(value);
+      todos.setOwnerId(value);
     },
     [todos],
   );
@@ -214,13 +231,16 @@ export default function LabTodosPage() {
 
         <TodoToolbar
           executors={executorOptions}
+          owners={owners}
           keyword={todos.keyword}
           status={todos.status}
           executorFilter={executorFilter}
+          ownerFilter={ownerFilter}
           total={todos.total}
           onKeywordChange={todos.setKeyword}
           onStatusChange={todos.setStatus}
           onExecutorFilterChange={changeExecutorFilter}
+          onOwnerFilterChange={changeOwnerFilter}
           onAutomation={() => setView('automation')}
           onBotTeams={() => setView('bot-teams')}
           onImportDima={() => setDimaImportOpen(true)}

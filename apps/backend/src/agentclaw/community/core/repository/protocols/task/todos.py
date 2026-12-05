@@ -62,6 +62,7 @@ class TodoRepositoryProtocol(Protocol):
         status: TodoStatus | None,
         bot_id: str | None,
         template_id: str | None = None,
+        owner_id: str | None = None,
         page: int,
         page_size: int,
         order_by_status: bool = True,

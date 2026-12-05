@@ -120,6 +120,7 @@ class TodoService(TodoServiceProtocol):
         page_size: int,
         bot_id: str | None = None,
         template_id: str | None = None,
+        owner_id: str | None = None,
         env: str | None = None,
     ) -> TodoPage:
         normalized_space_id = self._space_id(space_id)
@@ -141,6 +142,7 @@ class TodoService(TodoServiceProtocol):
             template_id=self._optional_text(
                 template_id, "template_id", MAX_BOT_ID_LENGTH
             ),
+            owner_id=self._optional_text(owner_id, "owner_id", MAX_ACTOR_ID_LENGTH),
             page=page,
             page_size=page_size,
         )

@@ -20,6 +20,7 @@ from agentclaw.community.core.task.todos.errors import (
 )
 from agentclaw.community.core.task.todos.models import AcceptanceVerdict, TodoStatus
 from agentclaw.community.core.task.todos.source_models import TodoSourceInput
+from agentclaw.community.core.task.todos.stage_models import TodoParticipantBinding
 from agentclaw.community.utils.avernet_tenant import avernet_tenant_scope
 
 
@@ -233,6 +234,60 @@ def test_list_todos_without_status_uses_workbench_group_order_before_paging(db):
         awaiting_acceptance.todo_id,
     ]
     assert [todo.todo_id for todo in second_page.items] == [completed.todo_id]
+
+
+def test_list_todos_filters_by_owner_binding_and_legacy_created_by(db):
+    repo = TodoRepository(db)
+    alice_owned = _create(
+        repo,
+        title="alice owned",
+        participant_bindings=(
+            TodoParticipantBinding(
+                key="todo_owner",
+                label="负责人",
+                subject_type="human",
+                subject_id="alice",
+                subject_name="Alice",
+            ),
+        ),
+    )
+    bob_owned = _create(
+        repo,
+        title="bob owned",
+        participant_bindings=(
+            TodoParticipantBinding(
+                key="todo_owner",
+                label="负责人",
+                subject_type="human",
+                subject_id="bob",
+                subject_name="Bob",
+            ),
+        ),
+    )
+    legacy = _create(repo, title="legacy owned by creator", created_by="carol")
+
+    alice_page = repo.list_todos(
+        space_id=7,
+        keyword=None,
+        status=None,
+        bot_id=None,
+        owner_id="alice",
+        page=1,
+        page_size=10,
+    )
+    carol_page = repo.list_todos(
+        space_id=7,
+        keyword=None,
+        status=None,
+        bot_id=None,
+        owner_id="carol",
+        page=1,
+        page_size=10,
+    )
+
+    assert [todo.todo_id for todo in alice_page.items] == [alice_owned.todo_id]
+    assert [todo.todo_id for todo in carol_page.items] == [legacy.todo_id]
+    assert bob_owned.todo_id not in {todo.todo_id for todo in alice_page.items}
 
 
 def test_list_todos_by_status_is_oldest_first_and_limited(db):

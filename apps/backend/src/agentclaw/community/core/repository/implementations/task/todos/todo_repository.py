@@ -7,7 +7,7 @@ import uuid
 from datetime import datetime, timezone
 
 from injector import inject
-from sqlalchemy import asc, case, func, or_
+from sqlalchemy import and_, asc, case, func, or_
 from sqlalchemy.exc import IntegrityError
 
 from agentclaw.community.core.repository.implementations.task.todos.models import (
@@ -441,6 +441,7 @@ class TodoRepository(TodoRepositoryProtocol):
         status: TodoStatus | None,
         bot_id: str | None,
         template_id: str | None = None,
+        owner_id: str | None = None,
         page: int,
         page_size: int,
         order_by_status: bool = True,
@@ -462,6 +463,27 @@ class TodoRepository(TodoRepositoryProtocol):
                 query = query.filter(TodoModel.bot_id == bot_id)
             if template_id is not None:
                 query = query.filter(TodoModel.template_id == template_id)
+            if owner_id is not None:
+                # The owner snapshot is persisted as compact participant-binding
+                # JSON. Product Todos carry one human ``todo_owner`` binding, so a
+                # pair of escaped substring predicates keeps the filter portable
+                # across SQLite/MySQL without a schema migration. Legacy Todos
+                # without a binding project ``created_by`` as their owner.
+                has_owner_binding = TodoModel.participant_bindings_json.contains(
+                    '"key":"todo_owner"', autoescape=True
+                )
+                owner_matches = TodoModel.participant_bindings_json.contains(
+                    f'"subject_id":"{owner_id}"', autoescape=True
+                )
+                query = query.filter(
+                    or_(
+                        and_(has_owner_binding, owner_matches),
+                        and_(
+                            ~has_owner_binding,
+                            TodoModel.created_by == owner_id,
+                        ),
+                    )
+                )
             total = query.count()
             order_by = [asc(TodoModel.gmt_create), asc(TodoModel.id)]
             if status is None and order_by_status:
