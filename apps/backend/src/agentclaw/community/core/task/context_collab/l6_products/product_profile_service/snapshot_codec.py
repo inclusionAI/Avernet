@@ -147,6 +147,8 @@ def decode_snapshot(value: str) -> RuntimeSnapshot:
         shape(raw, {f.name for f in fields(ColletRollout)})
         stages = []
         for item in raw["stages"]:
+            if type(item) is dict:
+                item = {"completed_at": None, **item}
             shape(item, {f.name for f in fields(StageRollout)})
             item = dict(item)
             positive_id(item["stage_rollout_id"])

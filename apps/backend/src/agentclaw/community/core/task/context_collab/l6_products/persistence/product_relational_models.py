@@ -99,6 +99,7 @@ class StageRolloutRow(Base):
     acceptances = Column(String(8192), nullable=False)
     error_msg = Column(Text, nullable=False)
     artifacts = Column(_medium_text(), nullable=False)
+    completed_at = Column(TIMESTAMP, nullable=True)
     env, avernet_tenant, gmt_create, gmt_modified = axes()
     __table_args__ = (
         Index(

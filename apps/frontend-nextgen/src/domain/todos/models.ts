@@ -237,6 +237,9 @@ export interface TodoRecord {
   collabContextId?: string;
   sourceType?: TodoSourceType;
   completedAt?: string;
+  completionSyncedAt?: string;
+  completionSource?: string;
+  completionEventId?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -405,7 +408,27 @@ export interface TodoProgress {
   currentStageCode?: string;
   rolloutRevision?: number;
   stopped?: boolean;
+  completedAt?: string;
+  completionSyncedAt?: string;
+  completionSource?: string;
+  completionEventId?: string;
   stages: TodoStageProgress[];
+}
+
+export interface TodoStatusHistory {
+  historyId: string;
+  todoId: string;
+  fromStatus?: TodoStatus;
+  toStatus: TodoStatus;
+  triggerSource: string;
+  occurredAt?: string;
+  syncedAt: string;
+  completedAt?: string;
+  completionSource?: string;
+  completionEventId?: string;
+  reason?: string;
+  actorId?: string;
+  createdAt: string;
 }
 
 export interface TodoBotOption {

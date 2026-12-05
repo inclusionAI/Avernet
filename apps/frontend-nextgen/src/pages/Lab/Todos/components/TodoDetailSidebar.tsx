@@ -1,5 +1,5 @@
 import { Badge } from '@/components/ui';
-import type { TodoRecord } from '@/domain/todos/models';
+import type { TodoRecord, TodoStatusHistory } from '@/domain/todos/models';
 import { TODO_STATUS_CLASS, TODO_STATUS_LABEL } from '@/domain/todos/status';
 import { cn } from '@/utils/cn';
 import { TodoDetailItem } from './TodoDetailPrimitives';
@@ -7,6 +7,7 @@ import { TodoDetailItem } from './TodoDetailPrimitives';
 interface TodoDetailSidebarProps {
   todo: TodoRecord;
   currentSpaceName?: string;
+  statusHistory?: TodoStatusHistory[];
 }
 
 function formatDateTime(value?: string): string {
@@ -19,7 +20,23 @@ function sourceName(todo: TodoRecord): string {
   return todo.sourceType === 'dima' ? 'Dima 导入' : '手动创建';
 }
 
-export function TodoDetailSidebar({ todo, currentSpaceName }: TodoDetailSidebarProps) {
+function completionSourceName(value?: string): string {
+  if (value === 'product_event') return '低码完成事件';
+  if (value === 'platform_received') return '平台接收时间兜底';
+  if (value === 'manual') return '人工验收';
+  return '—';
+}
+
+function triggerSourceName(value: string): string {
+  if (value === 'product_state_sync') return '产品状态同步';
+  if (value === 'manual_acceptance') return '人工验收';
+  if (value === 'stage_outcome') return '阶段完成';
+  if (value === 'resume') return '恢复执行';
+  if (value === 'cancel') return '取消';
+  return value;
+}
+
+export function TodoDetailSidebar({ todo, currentSpaceName, statusHistory = [] }: TodoDetailSidebarProps) {
   const executorName = todo.templateId
     ? todo.templateName || todo.templateId
     : todo.botName || todo.botId;
@@ -43,8 +60,36 @@ export function TodoDetailSidebar({ todo, currentSpaceName }: TodoDetailSidebarP
           <TodoDetailItem label="创建方式" value={sourceName(todo)} />
           <TodoDetailItem label="创建时间" value={formatDateTime(todo.createdAt)} />
           <TodoDetailItem label="完成时间" value={formatDateTime(todo.completedAt)} />
+          <TodoDetailItem label="完成同步时间" value={formatDateTime(todo.completionSyncedAt)} />
+          <TodoDetailItem label="完成时间来源" value={completionSourceName(todo.completionSource)} />
           <TodoDetailItem label="更新时间" value={formatDateTime(todo.updatedAt)} />
         </div>
+        {statusHistory.length > 0 ? (
+          <div className="mt-4 border-t border-border pt-3">
+            <h3 className="m-0 mb-2 text-xs font-semibold text-foreground">状态历史</h3>
+            <ol className="m-0 list-none space-y-2 p-0">
+              {statusHistory
+                .slice()
+                .reverse()
+                .slice(0, 6)
+                .map((entry) => (
+                  <li key={entry.historyId} className="text-[11px] leading-5 text-muted-foreground">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-medium text-foreground">
+                        {TODO_STATUS_LABEL[entry.toStatus]}
+                      </span>
+                      <span>{formatDateTime(entry.occurredAt || entry.syncedAt)}</span>
+                    </div>
+                    <div>
+                      {triggerSourceName(entry.triggerSource)}
+                      {entry.completionSource ? ` · ${completionSourceName(entry.completionSource)}` : ''}
+                    </div>
+                    {entry.completedAt ? <div>完成：{formatDateTime(entry.completedAt)}</div> : null}
+                  </li>
+                ))}
+            </ol>
+          </div>
+        ) : null}
       </div>
     </aside>
   );

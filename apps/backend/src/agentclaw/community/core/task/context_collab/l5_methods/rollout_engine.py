@@ -2,6 +2,7 @@
 
 import asyncio
 from dataclasses import asdict, replace
+from datetime import datetime, timezone
 from time import time
 from secrets import choice
 from agentclaw.community.core.errors import Forbidden
@@ -582,7 +583,16 @@ class RolloutEngine:
         if stage.status is not S.REVIEWING:
             raise Conflict("stage is not waiting for Product review")
         revision = snapshot.revision
-        replace_stage(snapshot, replace(stage, status=S.ACCEPTANCE_SUCCEED))
+        replace_stage(
+            snapshot,
+            replace(
+                stage,
+                status=S.ACCEPTANCE_SUCCEED,
+                completed_at=(
+                    stage.completed_at or datetime.now(timezone.utc).isoformat()
+                ),
+            ),
+        )
         intents: list[dict] = []
         if snapshot.multi:
             intents.extend(transitions(snapshot, int(time())))

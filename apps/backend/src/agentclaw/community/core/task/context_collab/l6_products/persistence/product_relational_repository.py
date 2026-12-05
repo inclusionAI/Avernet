@@ -7,6 +7,7 @@ Do not bind this repository to the old runtime Protocol or start its worker.
 """
 
 from contextlib import contextmanager
+from datetime import datetime, timezone
 from hashlib import sha256
 from time import time
 from dataclasses import asdict
@@ -39,6 +40,17 @@ from agentclaw.community.core.task.context_collab.l4_context_primitives.collet i
 from agentclaw.community.core.task.context_collab.l4_context_primitives.product_status import (
     StatusEnum as S,
 )
+
+
+def _utc_storage_time(value: str | None) -> datetime | None:
+    """Parse the low-code ISO completion time into an explicit UTC storage value."""
+
+    if not value:
+        return None
+    parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    if parsed.tzinfo is None:
+        raise Invalid("completion time must include a timezone")
+    return parsed.astimezone(timezone.utc).replace(tzinfo=None)
 from agentclaw.community.core.task.context_collab.l4_context_primitives.product_values import (
     positive_id,
     shape,
@@ -667,6 +679,7 @@ class SqlProductBusinessRepository:
                 row.acceptances = encoded_acceptances
                 row.artifacts = encoded_artifacts
                 row.error_msg = error_msg
+                row.completed_at = _utc_storage_time(stage.completed_at)
                 if route is not None and (
                     not old_session_id or old_status == S.CREATE.value
                 ):

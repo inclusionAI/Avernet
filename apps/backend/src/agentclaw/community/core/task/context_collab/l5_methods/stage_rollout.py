@@ -24,6 +24,10 @@ class StageRollout:
     artifacts: list[Artifact]
     acceptances: list[AcceptanceResult]
     error_msg: str
+    # Low-code business completion time (ISO-8601 UTC), set only when the
+    # completion report actually carried one. The Todo sync falls back to the
+    # platform receive time when this is absent.
+    completed_at: str | None = None
 
     def __post_init__(self) -> None:
         from agentclaw.community.core.task.context_collab.l4_context_primitives.product_values import (
@@ -56,3 +60,18 @@ class StageRollout:
             type(a) is not AcceptanceResult for a in self.acceptances
         ):
             raise ContextCollabValidationError("invalid stage evidence values")
+        if self.completed_at is not None:
+            from datetime import datetime
+
+            if type(self.completed_at) is not str:
+                raise ContextCollabValidationError("completed_at must be a string")
+            try:
+                parsed = datetime.fromisoformat(self.completed_at.replace("Z", "+00:00"))
+            except ValueError:
+                raise ContextCollabValidationError(
+                    "completed_at must be an ISO-8601 timestamp"
+                ) from None
+            if parsed.tzinfo is None:
+                raise ContextCollabValidationError(
+                    "completed_at must include a timezone"
+                )

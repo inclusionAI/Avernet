@@ -168,6 +168,9 @@ def apply_progress(
             if all(r.passed for r in event.acceptances):
                 raise Invalid("failed acceptance needs a failed condition and reason")
             status = S.ACCEPTANCE_FAILED
+    completed_at = stage.completed_at
+    if event.occurred_at is not None and completed_at is None:
+        completed_at = event.occurred_at
     replace_stage(
         snapshot,
         replace(
@@ -178,5 +181,6 @@ def apply_progress(
             artifacts=event.artifacts or stage.artifacts,
             acceptances=event.acceptances,
             error_msg=event.error_msg,
+            completed_at=completed_at,
         ),
     )

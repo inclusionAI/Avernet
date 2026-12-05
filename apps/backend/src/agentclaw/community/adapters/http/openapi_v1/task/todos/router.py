@@ -111,6 +111,7 @@ from .schemas import (
     TodoSourceProjectResponse,
     TodoSourceWorkItemResponse,
     TodoStageResponse,
+    TodoStatusHistoryResponse,
     TodoStatusSchema,
     UpdateTodoAutoImportRuleRequest,
 )
@@ -658,6 +659,30 @@ async def get_todo_progress(
         limit=message_limit,
     )
     return envelope(TodoProgressResponse.from_record(progress), request)
+
+
+@router.get(
+    "/{todo_id}/status-history",
+    response_model=Envelope[list[TodoStatusHistoryResponse]],
+)
+@envelope_errors
+async def list_todo_status_history(
+    todo_id: Annotated[str, Path(description="A-owned Todo identifier.")],
+    request: Request,
+    principal: PrincipalDep,
+    user_id: str = Query(min_length=1, description=USER_ID_DESCRIPTION),
+    service: TodoServiceProtocol = Injected(TodoServiceProtocol),
+) -> Envelope[list[TodoStatusHistoryResponse]]:
+    """Return the append-only product status history with completion facts."""
+    actor_id = call_user(user_id=user_id, principal=principal)
+    history = await run_in_threadpool(
+        service.list_status_history,
+        todo_id=todo_id,
+        actor_id=actor_id,
+    )
+    return envelope(
+        [TodoStatusHistoryResponse.from_record(item) for item in history], request
+    )
 
 
 @router.get(

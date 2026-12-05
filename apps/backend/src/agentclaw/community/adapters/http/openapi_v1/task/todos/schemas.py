@@ -11,6 +11,9 @@ from agentclaw.community.adapters.http.openapi_v1.enums import _DocumentedEnum
 from agentclaw.community.core.task.todos.auto_import_models import (
     TodoAutoImportProcessResult,
 )
+from agentclaw.community.core.task.todos.completion_models import (
+    TodoStatusHistoryRecord,
+)
 from agentclaw.community.core.task.todos.artifact_models import (
     TodoArtifactKind,
     TodoArtifactRecord,
@@ -878,7 +881,19 @@ class TodoResponse(BaseModel):
     )
     completed_at: str | None = Field(
         default=None,
-        description="ISO-8601 completion timestamp of the final completed stage.",
+        description="ISO-8601 UTC business completion timestamp.",
+    )
+    completion_synced_at: str | None = Field(
+        default=None,
+        description="ISO-8601 UTC timestamp when the platform persisted completion.",
+    )
+    completion_source: str | None = Field(
+        default=None,
+        description="Completion time source: product_event/platform_received/manual.",
+    )
+    completion_event_id: str | None = Field(
+        default=None,
+        description="Idempotency identity of the completion event.",
     )
     product_runtime_status: (
         Literal[
@@ -925,9 +940,71 @@ class TodoResponse(BaseModel):
             completed_at=record.completed_at.isoformat()
             if record.completed_at
             else None,
+            completion_synced_at=(
+                record.completion_synced_at.isoformat()
+                if record.completion_synced_at
+                else None
+            ),
+            completion_source=record.completion_source,
+            completion_event_id=record.completion_event_id,
             product_runtime_status=(
                 product_runtime_status.value
                 if product_runtime_status is not None
                 else None
             ),
+        )
+
+
+class TodoStatusHistoryResponse(BaseModel):
+    """One immutable Todo status change with completion audit fields."""
+
+    history_id: str = Field(description="Stable idempotent history identity.")
+    todo_id: str = Field(description="Todo that owns this status change.")
+    from_status: str | None = Field(
+        default=None, description="Status before the change, when known."
+    )
+    to_status: str = Field(description="Status after the change.")
+    trigger_source: str = Field(
+        description="Trigger such as product_state_sync/manual_acceptance/stage_outcome."
+    )
+    occurred_at: str | None = Field(
+        default=None,
+        description="ISO-8601 UTC business event time when the trigger carried one.",
+    )
+    synced_at: str = Field(description="ISO-8601 UTC platform persistence time.")
+    completed_at: str | None = Field(
+        default=None, description="ISO-8601 UTC completion time written by this change."
+    )
+    completion_source: str | None = Field(
+        default=None, description="Completion time source for this change."
+    )
+    completion_event_id: str | None = Field(
+        default=None, description="Completion event identity for this change."
+    )
+    reason: str | None = Field(default=None, description="Recorded transition reason.")
+    actor_id: str | None = Field(
+        default=None, description="Human actor identity; null for system sync."
+    )
+    created_at: str = Field(description="ISO-8601 UTC row creation time.")
+
+    @classmethod
+    def from_record(
+        cls, record: TodoStatusHistoryRecord
+    ) -> "TodoStatusHistoryResponse":
+        return cls(
+            history_id=record.history_id,
+            todo_id=record.todo_id,
+            from_status=record.from_status.value if record.from_status else None,
+            to_status=record.to_status.value,
+            trigger_source=record.trigger_source,
+            occurred_at=record.occurred_at.isoformat() if record.occurred_at else None,
+            synced_at=record.synced_at.isoformat(),
+            completed_at=record.completed_at.isoformat()
+            if record.completed_at
+            else None,
+            completion_source=record.completion_source,
+            completion_event_id=record.completion_event_id,
+            reason=record.reason,
+            actor_id=record.actor_id,
+            created_at=record.created_at.isoformat(),
         )
