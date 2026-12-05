@@ -19,6 +19,7 @@
 mod bot_authority;
 mod a2a_input;
 mod collaboration;
+mod group_publication;
 mod http;
 mod invite;
 mod loading;
@@ -66,6 +67,7 @@ pub use collaboration::{
     CollaborationConfig, CollaborationTemplateStorageKind, CollaborationTemplatesConfig,
     OpenApiV1Config,
 };
+pub use group_publication::GroupPublicationConfig;
 #[allow(unused_imports)]
 pub use http::{CorsConfig, ProviderHttpConfig};
 pub use invite::InviteConfig;

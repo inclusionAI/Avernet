@@ -187,6 +187,7 @@ pub(crate) fn legacy_create_group_spec(
         context: req.context.clone(),
         opening_message: req.opening_message.clone(),
         visibility,
+        support_a2a: req.support_a2a,
         driver_bot_uuid: driver_bot,
         participants,
         collaboration,

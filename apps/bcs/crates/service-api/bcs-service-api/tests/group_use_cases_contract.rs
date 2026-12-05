@@ -46,6 +46,7 @@ fn group_create_command_carries_caller_and_members() {
         group_kind: None,
         group_strategy: None,
         visibility: None,
+        support_a2a: false,
         provisioning: false,
     };
 
@@ -108,6 +109,7 @@ fn dm_create_command_and_result_carry_create_or_reuse_semantics() {
             initial_run: None,
             originator: None,
             visibility: "private".to_string(),
+            support_a2a: false,
             human_mention_notify_mode: bcs_service_api::HumanMentionNotifyMode::All,
         },
         created: false,
@@ -188,6 +190,7 @@ fn group_result_dtos_are_route_friendly_views() {
         initial_run: None,
         originator: None,
         visibility: "private".to_string(),
+        support_a2a: false,
         human_mention_notify_mode: bcs_service_api::HumanMentionNotifyMode::All,
     };
     let add_member = GroupAddMemberResult {
@@ -276,6 +279,7 @@ async fn noop_group_management_service_fails_closed() {
             group_kind: None,
             group_strategy: None,
             visibility: None,
+            support_a2a: false,
             provisioning: false,
         })
         .await;

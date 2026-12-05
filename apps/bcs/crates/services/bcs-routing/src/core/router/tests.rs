@@ -49,6 +49,7 @@ fn create_test_session() -> Group {
         version: 1,
         record_status: "active".to_string(),
         visibility: "private".to_string(),
+        support_a2a: false,
     }
 }
 
@@ -140,6 +141,7 @@ fn create_overlay_test_session() -> Group {
         version: 1,
         record_status: "active".to_string(),
         visibility: "private".to_string(),
+        support_a2a: false,
     }
 }
 

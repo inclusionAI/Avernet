@@ -35,6 +35,20 @@ pub struct CardSearchRequest {
     pub filters: BTreeMap<String, Vec<String>>,
 }
 
+/// The operator source-card GET answer (`GET /api/v2/agent-cards/{id}`),
+/// exactly the shape Fuse's read endpoint returns: the stored business
+/// card, the complete label map, the resource type and the saved revision.
+/// The card body is the writer's own card verbatim — Fuse deep-copies
+/// `source_card` back — so a publisher compares it against its own
+/// projection.
+#[derive(Debug, Clone, Deserialize)]
+pub struct CatalogSourceCard {
+    pub resource_type: String,
+    pub labels: BTreeMap<String, Vec<String>>,
+    pub card: Value,
+    pub card_version: u64,
+}
+
 #[derive(Debug, Deserialize)]
 pub struct CardSearchItem {
     pub id: String,
@@ -116,6 +130,39 @@ impl FuseClient {
             Err(error) => observation.failed(error),
         }
         result
+    }
+
+    /// Read one source card from the catalog (operator read endpoint
+    /// `GET /api/v2/agent-cards/{id}`). ONLY a resource-level 404 — HTTP 404
+    /// with Fuse's known `{"detail":"Card not found"}` body — is `Ok(None)`:
+    /// the verified target answered and the card is confirmed absent. A
+    /// missing route, an authorization/permission failure, a transport fault
+    /// or an undecodable body stays `Err`, because none of those proves a
+    /// card is (still) absent.
+    pub async fn get_card(
+        &self,
+        id: &str,
+    ) -> Result<Option<CatalogSourceCard>, FuseClientError> {
+        let url = self.card_url(id)?;
+        let response = self.sync_client.request(|http| http.get(url))
+            .send_traced().await?;
+        let status = response.status();
+        if status == reqwest::StatusCode::NOT_FOUND {
+            let body = response.text().await?;
+            let detail = serde_json::from_str::<Value>(&body)
+                .ok()
+                .and_then(|value| {
+                    value.get("detail").and_then(Value::as_str).map(str::to_string)
+                });
+            if detail.as_deref() == Some("Card not found") {
+                return Ok(None);
+            }
+            return Err(FuseClientError::HttpError(format!(
+                "HTTP status 404; body: {body}"
+            )));
+        }
+        let response = response.error_for_status()?;
+        Ok(Some(response.json::<CatalogSourceCard>().await?))
     }
 
     pub async fn search_cards(

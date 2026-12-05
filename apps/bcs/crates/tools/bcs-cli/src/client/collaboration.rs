@@ -215,6 +215,7 @@ impl BcsClient {
             auto_start_on_service_invocation: Some(options.auto_start_on_service_invocation),
             start_initial_run: None,
             visibility: None,
+            support_a2a: None,
             event_subscriptions: Vec::new(),
         };
         let response = self

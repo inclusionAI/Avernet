@@ -87,6 +87,9 @@ class Catalog:
                     mode = catalog.failures.get(path)
                     if self.headers.get("Authorization") != "Bearer " + catalog.credential:
                         status, response = 401, {"detail": "missing catalog credential"}
+                    elif path.startswith("/api/v2/agent-cards/") and self.command == "GET":
+                        card = catalog.cards.get(path.removeprefix("/api/v2/agent-cards/"))
+                        status, response = (200, {**card, "card_version": 1}) if card else (404, {"detail": "Card not found"})
                     elif mode == "unavailable":
                         status, response = 503, {"detail": "catalog unavailable"}
                     elif path == "/api/v2/search" and self.command == "POST":
@@ -114,7 +117,7 @@ class Catalog:
                 self.end_headers()
                 self.wfile.write(payload)
 
-            do_PUT = do_DELETE = do_POST = handle_request
+            do_GET = do_PUT = do_DELETE = do_POST = handle_request
 
         with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
             thread = threading.Thread(target=server.serve_forever, daemon=True)
@@ -247,26 +250,19 @@ class Story:
         assert fallback["context"]["recommend_response"] is None
         self.catalog.fail("/api/v2/search", None)
 
-        # Group publication follows resource visibility, not conversation status.
-        # The public Group API requires its member Bots to be public too.
+        # Groups now opt in separately from visibility. Leave the private
+        # group unpublished, then explicitly enable the HTTP card.
         self.request("PUT", f"/bots/{target}/visibility", {"visibility": "public"})
         group = self.request("POST", "/groups", {"driver_bot": target,
             "participants": [{"bot_uuid": target, "role": "manager"}], "group_strategy": "manager_worker",
             "label": "Private group", "visibility": "private"})["id"]
-        self.removed(group, 0)
-        assert not self.catalog.matching("PUT", "/api/v2/agent-cards/" + group)
-        self.request("PATCH", f"/groups/{group}", {"visibility": "public", "name": "Billing group", "context": "Invoices"})
+        self.request("PATCH", f"/groups/{group}", {"visibility": "public"})
+        assert self.catalog.card(group) is None
+        self.request("PATCH", f"/groups/{group}", {"supportA2A": True, "name": "Billing group", "context": "Invoices"})
         card = self.wait_card(group, lambda c: c["card"]["name"] == "Billing group")
         assert card["resource_type"] == "group" and card["labels"] == {"visibility": ["public"]}
-        assert card["card"]["groupId"] == group and card["card"]["description"] == "Invoices"
-        assert card["card"]["skills"] == [{"id": "group.execute", "name": "Billing group", "description": "Invoices", "tags": ["manager_worker"]}]
-        assert card["card"]["supportedInterfaces"][0]["url"] == f"local://groups/{group}"
-        assert card["card"]["capabilities"]["extensions"][0]["params"]["groupKind"] == "manager_worker"
-        self.request("PATCH", f"/groups/{group}", {"context": ""})
-        self.wait_card(group, lambda c: c["card"]["description"] == "" and c["card"]["skills"][0]["description"] == "")
-        start = self.catalog.count()
-        self.request("PATCH", f"/groups/{group}", {"visibility": "private"})
-        self.removed(group, start)
+        assert card["card"]["groupId"] == group and "Invoices" not in json.dumps(card)
+        assert card["card"]["supportedInterfaces"][0]["protocolBinding"] == "HTTP+JSON"
 
         # Negative acknowledgements and outages must retry, then stop at the budget.
         path = "/api/v2/agent-cards/" + target
@@ -286,7 +282,7 @@ class Story:
         path = "/api/v2/agent-cards/" + group
         self.catalog.fail(path, "unavailable")
         start = self.catalog.count()
-        self.request("PATCH", f"/groups/{group}", {"visibility": "public"})
+        self.request("PATCH", f"/groups/{group}", {"name": "retry group"})
         eventually(lambda: self.catalog.matching("PUT", path, start), "failed Group PUT")
         self.catalog.fail(path, "rejected")
         self.request("DELETE", f"/groups/{group}?bot_id={target}")
@@ -358,6 +354,8 @@ def main():
         config.update(bind="127.0.0.1", port=port, bcs_endpoint=f"http://127.0.0.1:{port}",
             strict_container_validation=False, auth={"chain": ["local"], "allow_mock_headers": True},
             database={"type": "sqlite", "sqlite": {"path": str(root / "bcs.db")}}, llm={"type": "none"},
+            group_publication={"enabled": True, "public_base_url": f"http://127.0.0.1:{port}",
+                               "documentation_url": "https://gateway.example.test/docs"},
             bcsfuse={"enabled": True, "api_version": "v2", "url": url, "authorization_ref": "fuse-catalog",
                      "sync_timeout_ms": 1000, "sync_retry_base_ms": 10})
         config["manifest"]["bundles"] = []

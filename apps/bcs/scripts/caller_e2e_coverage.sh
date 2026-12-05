@@ -17,6 +17,11 @@ for binary in bcs-caller-e2e bcs-a2a-grpc-peer; do
     exit 1
   fi
 done
+# Both the ordinary host and the SDK companion feed this run's profile pool.
+LLVM_PROFILE_FILE="$cov_runtime/group-publication-%m-%p.profraw" \
+  python3 "$bcs_dir/scripts/e2e-test/group_publication_story.py" \
+    --binary "$cov_runtime/debug/bcs"
+
 LLVM_PROFILE_FILE="$cov_runtime/caller-%m-%p.profraw" \
   python3 "$bcs_dir/scripts/e2e-test/caller_execution_story.py" \
     --binary "$cov_runtime/debug/bcs-caller-e2e"

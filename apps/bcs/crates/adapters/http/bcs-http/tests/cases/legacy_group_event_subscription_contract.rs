@@ -119,6 +119,7 @@ fn group_detail() -> GroupDetail {
                 bot_final_delivery: BotFinalDelivery::SendToDriver,
             },
         }),
+        support_a2a: false,
         human_mention_notify_mode: bcs_service_api::HumanMentionNotifyMode::All,
         created_at: 1,
         updated_at: 1,

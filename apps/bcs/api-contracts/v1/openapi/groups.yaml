@@ -377,16 +377,21 @@ GroupPath:
       "200":
         description: >-
           Updated group detail. Participant rows carry `avatar_url` under the
-          same semantics as the Group detail read.
+          same semantics as the Group detail read. For the standalone A2A
+          withdrawal request — a body of exactly `{"supportA2A": false}` —
+          the data payload is instead the withdrawal receipt of this commit.
         content:
           application/json:
             schema:
-              $ref: ../domain-models.yaml#/GroupDetailEnvelope
+              $ref: ../domain-models.yaml#/GroupUpdateEnvelope
       "400":
-        description: Invalid patch.
+        description: >-
+          Invalid patch, or an A2A enable whose Group id is not a routable
+          ASCII `[A-Za-z0-9_-]{1,64}` id.
         x-error-codes:
           - invalid_request
           - invalid_opening_message
+          - group_a2a_id_unsupported
         content:
           application/json:
             schema:
@@ -681,6 +686,13 @@ CreateCollaborationGroup:
       maxItems: 32
       items:
         $ref: "#/InlineGroupEventSubscription"
+    supportA2A:
+      type: boolean
+      description: >-
+        Whether the new Group is configured as an A2A Agent. Omission
+        resolves to false; `null` and non-boolean values are rejected. The
+        V1 normal create is fixed to `private` visibility, so an explicit
+        `true` rejects the whole request before any Group write.
 
 CreateDirectMessageGroup:
   type: object
@@ -739,6 +751,18 @@ UpdateGroup:
         messages. `null` is rejected; omitting the field leaves the stored
         value unchanged.
       $ref: ../domain-models.yaml#/HumanMentionNotifyMode
+    supportA2A:
+      type: boolean
+      description: >-
+        Whether this Group is configured as an A2A Agent. Omission
+        preserves the stored switch; `null` and non-boolean values are
+        rejected. An explicit `true` is accepted only while the final Group
+        of this PATCH stays a `normal` public collaboration Group with a
+        routable ASCII `[A-Za-z0-9_-]{1,64}` id — otherwise the whole
+        request is rejected without any Group write. A body carrying
+        exactly `{"supportA2A": false}` and nothing else is the standalone
+        withdrawal: it disables the switch and returns the withdrawal
+        receipt instead of the Group detail.
 
 UpdateGroupParticipantRequest:
   type: object

@@ -16,8 +16,8 @@ use bcs_service_api::application::v1::{
     AddGroupParticipant, ApplicationError, BotFinalDelivery, ChatConfiguration,
     CollaborationConfiguration, CollaborationGroupDetail, CreateGroup, DeleteGroup,
     DeleteGroupParticipant, DeleteResult, GetGroup, GroupDeliveryPolicy, GroupDetail, GroupService,
-    GroupStatus, GroupVisibility, ListGroups, Page, Participant, UpdateGroup,
-    UpdateGroupParticipant,
+    GroupStatus, GroupVisibility, ListGroups, Page, Participant,
+    DisableGroupA2a, GroupA2aSettingReceipt, UpdateGroup, UpdateGroupParticipant,
 };
 use bcs_services_container::Services;
 use serde_json::{Value, json};
@@ -26,6 +26,7 @@ use tower::ServiceExt;
 #[derive(Default)]
 struct RecordingGroupService {
     update: Mutex<Option<UpdateGroup>>,
+    disabled: Mutex<Option<DisableGroupA2a>>,
     update_error: Mutex<Option<ApplicationError>>,
 }
 
@@ -52,6 +53,19 @@ impl GroupService for RecordingGroupService {
             return Err(error);
         }
         Ok(group_detail())
+    }
+
+    async fn disable_a2a(
+        &self,
+        command: DisableGroupA2a,
+    ) -> Result<GroupA2aSettingReceipt, ApplicationError> {
+        *self.disabled.lock().expect("disable lock") = Some(command);
+        Ok(GroupA2aSettingReceipt {
+            group_id: "group-1".into(),
+            version: 2,
+            visibility: GroupVisibility::Public,
+            support_a2a: false,
+        })
     }
 
     async fn delete(&self, _command: DeleteGroup) -> Result<DeleteResult, ApplicationError> {
@@ -108,6 +122,7 @@ fn group_detail() -> GroupDetail {
                 bot_final_delivery: BotFinalDelivery::InjectObservers,
             },
         }),
+        support_a2a: true,
         human_mention_notify_mode: bcs_service_api::HumanMentionNotifyMode::All,
         created_at: 1,
         updated_at: 2,
@@ -148,6 +163,7 @@ fn bot_test_router(service: Arc<RecordingGroupService>) -> axum::Router {
 fn service_returning(error: ApplicationError) -> Arc<RecordingGroupService> {
     Arc::new(RecordingGroupService {
         update: Mutex::new(None),
+        disabled: Mutex::new(None),
         update_error: Mutex::new(Some(error)),
     })
 }
@@ -544,4 +560,187 @@ async fn legacy_patch_group_reports_unavailable_application_service() {
         .expect("response body");
     let response_json: Value = serde_json::from_slice(&response_body).expect("response JSON");
     assert_eq!(response_json["code"], "internal_error");
+}
+
+#[tokio::test]
+async fn legacy_patch_support_a2a_true_forwards_to_the_group_application() {
+    let service = Arc::new(RecordingGroupService::default());
+    let response = test_router(service.clone())
+        .oneshot(
+            Request::builder()
+                .method("PATCH")
+                .uri("/groups/group-1")
+                .header("content-type", "application/json")
+                .body(Body::from(json!({"supportA2A": true}).to_string()))
+                .expect("request"),
+        )
+        .await
+        .expect("response");
+
+    assert_eq!(response.status(), StatusCode::OK, "enable is a normal PATCH");
+    let response_body = to_bytes(response.into_body(), usize::MAX)
+        .await
+        .expect("response body");
+    let response_json: Value = serde_json::from_slice(&response_body).expect("response JSON");
+    assert_eq!(response_json["group_id"], "group-1");
+    assert_eq!(response_json["kind"], "normal");
+    assert_eq!(response_json["supportA2A"], true, "the legacy update projection carries the stored switch");
+    let updated = service
+        .update
+        .lock()
+        .expect("update lock")
+        .take()
+        .expect("enable goes through the ordinary update use case");
+    assert_eq!(updated.group_id, "group-1");
+    assert_eq!(updated.patch.support_a2a, Some(true));
+    assert!(
+        service.disabled.lock().expect("disable lock").is_none(),
+        "an enable is not a withdrawal"
+    );
+}
+
+#[tokio::test]
+async fn legacy_patch_support_a2a_false_alone_returns_the_bare_withdrawal_receipt() {
+    let service = Arc::new(RecordingGroupService::default());
+    let response = test_router(service.clone())
+        .oneshot(
+            Request::builder()
+                .method("PATCH")
+                .uri("/groups/group-1")
+                .header("content-type", "application/json")
+                .body(Body::from(json!({"supportA2A": false}).to_string()))
+                .expect("request"),
+        )
+        .await
+        .expect("response");
+
+    assert_eq!(response.status(), StatusCode::OK);
+    let response_body = to_bytes(response.into_body(), usize::MAX)
+        .await
+        .expect("response body");
+    let response_json: Value = serde_json::from_slice(&response_body).expect("response JSON");
+    assert_eq!(
+        response_json,
+        json!({
+            "group_id": "group-1",
+            "version": 2,
+            "visibility": "public",
+            "supportA2A": false,
+        }),
+        "the native withdrawal response is the bare receipt"
+    );
+    assert!(
+        service.update.lock().expect("update lock").is_none(),
+        "a pure withdrawal must not go through the ordinary update use case"
+    );
+    let disabled = service
+        .disabled
+        .lock()
+        .expect("disable lock")
+        .take()
+        .expect("the standalone withdrawal reaches the disable use case");
+    assert_eq!(disabled.group_id, "group-1");
+}
+
+#[tokio::test]
+async fn legacy_patch_support_a2a_mixed_with_other_fields_stays_on_the_update_path() {
+    let service = Arc::new(RecordingGroupService::default());
+    let response = test_router(service.clone())
+        .oneshot(
+            Request::builder()
+                .method("PATCH")
+                .uri("/groups/group-1")
+                .header("content-type", "application/json")
+                .body(
+                    Body::from(json!({"supportA2A": false, "name": "Renamed"}).to_string()),
+                )
+                .expect("request"),
+        )
+        .await
+        .expect("response");
+
+    assert_eq!(
+        response.status(),
+        StatusCode::OK,
+        "a mixed request is not a pure withdrawal"
+    );
+    let response_body = to_bytes(response.into_body(), usize::MAX)
+        .await
+        .expect("response body");
+    let response_json: Value = serde_json::from_slice(&response_body).expect("response JSON");
+    assert_eq!(response_json["group_id"], "group-1");
+    assert_eq!(response_json["name"], "Renamed");
+    let updated = service
+        .update
+        .lock()
+        .expect("update lock")
+        .take()
+        .expect("a mixed request stays on the ordinary update use case");
+    assert_eq!(updated.patch.support_a2a, Some(false));
+    assert_eq!(updated.patch.name.as_deref(), Some("Renamed"));
+    assert!(
+        service.disabled.lock().expect("disable lock").is_none(),
+        "other fields must not be swallowed by the withdrawal dispatch"
+    );
+}
+
+#[tokio::test]
+async fn legacy_patch_support_a2a_null_is_rejected() {
+    let service = Arc::new(RecordingGroupService::default());
+    let response = test_router(service.clone())
+        .oneshot(
+            Request::builder()
+                .method("PATCH")
+                .uri("/groups/group-1")
+                .header("content-type", "application/json")
+                .body(Body::from(json!({"supportA2A": null}).to_string()))
+                .expect("request"),
+        )
+        .await
+        .expect("response");
+
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    assert!(service.update.lock().expect("update lock").is_none());
+    assert!(service.disabled.lock().expect("disable lock").is_none());
+}
+
+#[tokio::test]
+async fn legacy_patch_support_a2a_non_boolean_values_are_rejected() {
+    for value in [json!("false"), json!(0), json!(1)] {
+        let service = Arc::new(RecordingGroupService::default());
+        let response = test_router(service.clone())
+            .oneshot(
+                Request::builder()
+                    .method("PATCH")
+                    .uri("/groups/group-1")
+                    .header("content-type", "application/json")
+                    .body(Body::from(json!({"supportA2A": value}).to_string()))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST, "{value}");
+        assert!(service.update.lock().expect("update lock").is_none(), "{value}");
+        assert!(service.disabled.lock().expect("disable lock").is_none(), "{value}");
+    }
+}
+
+#[tokio::test]
+async fn legacy_patch_rejects_the_wrong_case_support_a2_a_key() {
+    let service = Arc::new(RecordingGroupService::default());
+    let response = test_router(service.clone())
+        .oneshot(
+            Request::builder()
+                .method("PATCH")
+                .uri("/groups/group-1")
+                .header("content-type", "application/json")
+                .body(Body::from(json!({"supportA2a": true}).to_string()))
+                .expect("request"),
+        )
+        .await
+        .expect("response");
+
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    assert!(service.update.lock().expect("update lock").is_none());
 }

@@ -44,7 +44,9 @@ pub use bcs_service_api::port::repo::GroupRepoPort;
 pub use memory::{GroupBuilder, MemoryGroupRepo};
 mod card_template;
 mod card_snapshot;
+mod publication;
 mod store_dm;
+mod store_patch_mutable;
 mod store_eventful;
 mod store_finds;
 mod store_lists;
@@ -145,6 +147,20 @@ fn parse_stored_routing_policy_json(
     })
 }
 
+/// Compare a requested opening message against the stored one through the
+/// same wire form the column persists, so a round-trip-identical value is a
+/// no-op rather than an unnecessary rewrite.
+pub(crate) fn changed_opening_message(
+    current: Option<&OpeningMessage>,
+    requested: Option<&OpeningMessage>,
+) -> ServiceResult<bool> {
+    let current = serde_json::to_value(current)
+        .map_err(|error| ServiceError::InternalError(format!("serialize opening_message: {error}")))?;
+    let requested = serde_json::to_value(requested)
+        .map_err(|error| ServiceError::InternalError(format!("serialize opening_message: {error}")))?;
+    Ok(current != requested)
+}
+
 fn patch_stored_routing_policy_json(
     stored_json: Option<&str>,
     delivery: DefaultDelivery,
@@ -199,6 +215,34 @@ fn apply_db_group_mutation_candidate(
                 && group.visibility != *visibility
             {
                 group.visibility = visibility.clone();
+                changed = true;
+            }
+            // Spec §3: validate the explicit switch against the post-commit
+            // candidate BEFORE the private flip clears it, so a `private +
+            // true` combination is rejected as one unit instead of silently
+            // downgraded.
+            if let Some(supported) = patch.support_a2a {
+                if supported && !bcs_service_api::types::is_supported_a2a_group_id(&group.id) {
+                    return Err(ServiceError::InvalidOperation { message: "group_a2a_id_unsupported".into(), request_id: None });
+                }
+                if supported
+                    && (group.group_kind != bcs_service_api::GroupKind::Normal
+                        || group.visibility != "public")
+                {
+                    return Err(ServiceError::InvalidOperation {
+                        message: "support_a2a requires a public normal collaboration group"
+                            .to_string(),
+                        request_id: None,
+                    });
+                }
+                if group.support_a2a != supported {
+                    group.support_a2a = supported;
+                    changed = true;
+                }
+            }
+            // Turning private in the same PATCH clears the switch.
+            if patch.visibility.as_deref() == Some("private") && group.support_a2a {
+                group.support_a2a = false;
                 changed = true;
             }
             if let Some(delivery) = patch.default_bot_final_delivery {
@@ -466,6 +510,22 @@ fn validate_catalog_labels(group:&Group,labels:Option<&bcs_service_api::types::c
     if labels.is_some_and(|labels|!labels.is_empty()) && (group.group_kind!=bcs_service_api::GroupKind::Normal
         || !matches!(group.group_strategy,GroupStrategy::ManagerWorker|GroupStrategy::StateMachine)) {
         return Err(ServiceError::InvalidOperation {message:"catalog_labels unsupported for this Group".into(),request_id:None});
+    }
+    Ok(())
+}
+
+/// Invariant of the A2A switch (spec §3): `true` is only legal on a
+/// `Normal` + `public` group. Called with the POST-commit candidate state,
+/// so a write that turns the group private or DM in the same transaction is
+/// rejected as one unit.
+pub(crate) fn validate_support_a2a(group: &Group) -> ServiceResult<()> {
+    if group.support_a2a
+        && (group.group_kind != bcs_service_api::GroupKind::Normal || group.visibility != "public")
+    {
+        return Err(ServiceError::InvalidOperation {
+            message: "support_a2a requires a public normal collaboration group".to_string(),
+            request_id: None,
+        });
     }
     Ok(())
 }

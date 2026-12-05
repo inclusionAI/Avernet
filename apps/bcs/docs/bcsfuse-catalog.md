@@ -60,43 +60,61 @@ local context fusion service, since their API has no legacy Group-fusion route.
   Human actors and deleted Agents are removed. BCS still enforces collaboration
   permission checks on search results, including allowing a private Agent that is
   already a friend.
-- Group: the stored Group Card template, with `groupId` added to the Card and
-  `resource_type=group` / visibility labels supplied by the catalog adapter.
-  Names, descriptions, skills, supported interfaces and extensions come from
-  the Group store's template projection, not a second Fuse-specific builder.
-  Only normal Manager–Worker and State Machine Groups with a template,
-  `record_status=active` and `visibility=public` are published. Chat, DM,
-  private Groups and Groups without templates are removed. Publishing does not change
-  Group visibility or member visibility. Conversation completion does not
-  remove a still-public Group resource.
+- Group: the same HTTP Card as the public Gateway, including `documentationUrl`, plus
+  `groupId`, `resource_type=group` and catalog labels. With `[group_publication]`
+  enabled, normal public groups with `support_a2a=true`, an addressable ID and
+  active record / active or completed lifecycle are eligible, including Chat.
+  Disabling, privatizing or deleting a group withdraws it on the next notification.
 - Agent/Group updates explicitly send empty descriptions and arrays when
   cleared, because Fuse recursively merges objects and preserves omitted
   fields. Runtime credentials, local context files and chat history are not
   part of the discovery projection.
 
-### Group template ownership
+### Group rollout and failure handling
 
-`bcs-group-store` owns `bcs_group_agent_cards.card_template`. Creation/upsert,
-renaming and patches containing `label` or `context` maintain it in the same
-transaction as the Group. This includes eventful mutations. Both the Card
-description and the `group.execute` skill description use the Group's
-`context` (the collaboration goal/background), or `""` when absent/cleared.
-Names use `label`, falling back to the Group ID when absent/empty. Changes to
-these display fields preserve other template interfaces and extensions.
+Both resource types use the existing post-commit `CardChangeQueue`. The group
+switch is authoritative in BCS; success of a management PATCH or DELETE is not a
+Fuse acknowledgement. No startup scan, persistent queue, ownership ledger, admin
+release or replay command is installed. A group snapshot read failure retries; it
+never means DELETE. Even when `[group_publication].enabled=false`, a group notification still checks
+and withdraws a proven local source on its configured v2 target; it never creates a
+new card in this mode. Retain `public_base_url` until HTTP cards for that base have
+been removed. Without a base only the known legacy LOCAL address proves ownership.
+For Group cards the groupId and advertised interface must also match the local
+legacy address or the configured public base;
+object fields left over from a legacy group card require DELETE before PUT, since
+Fuse merges objects recursively. No DB lock spans the HTTP call.
 
-`GroupRepoPort::read_card_snapshot` and `GroupCoreService::read_card_snapshot`
-return one current Group/template snapshot. SQL uses one environment-scoped
-LEFT JOIN with at most one row and bypasses the ordinary Group cache; Memory
-holds the Group and template read locks together. Read/decode failures are
-errors, not absent Groups. An absent template remains explicit and is never
-generated as a side effect of reading or publication.
+**One-time initialization of historical public groups.** SQLite 053 and MySQL
+056 only add `bcs_groups.support_a2a` (`NOT NULL DEFAULT FALSE`). Neither
+`bcs-admin db migrate` nor SQLite startup enables any groups. For each environment
+upgrading from before the switch:
 
-For templates stored before the context-description rule, the read projection
-refreshes name/description from the same Group snapshot while preserving the
-stored template's remaining fields. It does not write back; the next upsert,
-name patch or context patch persists the new display values. There is no
-database migration or deployment-wide backfill. Existing remote Chat Cards
-are removed on their next change notification; no startup sweep is added.
+1. Pause group writes, including creation and administrator PATCHes. Apply the
+   schema migration and review the candidate count with `SELECT COUNT(*) FROM
+   bcs_groups WHERE env = ? AND group_kind = 'normal' AND visibility = 'public'
+   AND support_a2a = 0`, binding the target environment.
+2. Before reopening writes, run [the separate backfill SQL](../scripts/backfill_group_support_a2a.sql)
+   **once** with the same bound `env`. In a SQL console without parameter binding,
+   replace the single `?` with the reviewed, quoted environment name before executing.
+   Verify the affected rows against the reviewed count and record completion in
+   the rollout work order. Fresh databases need no
+   backfill. Skip environments that already ran the original inline backfill
+   (SQLite 052 or the earlier 053; MySQL 055 or the earlier 056). Their migration
+   records are accepted unchanged; the script excludes these databases too.
+3. Resume group writes. Do not repeat the blanket update afterward: a new group
+   or an administrator's explicit opt-out is also `false`. If the cutover was
+   missed, review individual historical IDs and use the management PATCH instead.
+
+Use an exclusive catalog namespace and non-overlapping Agent/Group IDs. Reading the
+source type can detect an existing conflict but is not a distributed CAS. Before
+cutover, stop old LOCAL writers and verify provenance of historical IDs. The
+manual backfill only sets local switches; it does not enqueue Fuse writes. To publish unchanged
+historical rows, reissue a real group change and read the source card by ID. When
+switching bases/targets, first disable and verify removal **on the old deployment**,
+then re-enable on the new deployment. A card from another base is not auto-adopted. After a crash, exhausted retries or an ambiguous response, check
+both BCS and Fuse; for a deleted group, an operator must remove the known leftover
+ID after confirming its type/ownership. A delayed write may need another repair.
 
 ### Labels contract
 
@@ -211,11 +229,12 @@ of replaying a stale PUT. Read failures are retried rather than treated as delet
 Each drain takes at most 100 identities and permits one HTTP request in flight.
 Each Agent attempt reads one control-plane row by bot ID and environment
 (`LIMIT 1`), including both visibility fields. Each Group attempt uses one
-indexed Group/template snapshot query (`LIMIT 1`), with no participant or
+indexed Group/labels snapshot query (`LIMIT 1`), with no participant or
 definition reads. There are no page/count
-queries or lease checks, and no database lock spans an HTTP request. A failing
-Agent or Group change therefore costs at most 10 single-row reads and 10 HTTP attempts;
-newly committed changes may legitimately start another budget.
+queries or lease checks, and no database lock spans an HTTP request. When the group entry is enabled,
+writers also read the source card before writing; the writer credential needs source
+GET permission. A legacy replacement adds a DELETE and a fresh group read before
+PUT. A newly committed change starts a new attempt budget.
 
 Pending identities are held in process memory. Failed or interrupted changes
 can be republished operationally using the same Card ID. Switching an existing
@@ -246,3 +265,8 @@ python3 apps/bcs/scripts/e2e-test/fuse_cards_story.py --binary apps/bcs/target/d
 See [configured catalog labels](catalog-labels.md) for the shared dictionary,
 operation-specific omission table, atomic persistence and complete custom-plus-system
 labels. Payload completeness does not prove downstream stale-key removal.
+
+The caller coverage companion also runs `scripts/e2e-test/group_publication_story.py`
+with the ordinary `bcs` and sibling `bcs-caller-e2e` binaries. It verifies the
+registered HTTP card, real Gateway negotiation and all six SDK calls against the
+same instrumented processes used for coverage (without a nested Cargo build).

@@ -167,14 +167,29 @@ impl MySqlGroupStore {
             }
             _ => "",
         };
+        // An explicit switch enable without a visibility of its own is
+        // guarded on the locked candidate row itself: a concurrent legacy
+        // visibility PUT does not bump Group.version, so only the row
+        // predicate can attest the locked group is still publishable.
+        // Combined patches validated the post-commit combination up front.
+        let support_enable_guard = matches!(
+            &command.mutation,
+            GroupEventfulMutation::PatchMutableFields(patch)
+                if patch.support_a2a == Some(true) && patch.visibility.is_none()
+        );
+        let support_enable_guard_sql = if support_enable_guard {
+            " AND visibility = 'public' AND group_kind = 'normal'"
+        } else {
+            ""
+        };
         let lock_sql = match self.flavor {
             DbSqlFlavor::Mysql => format!(
                 "SELECT group_id FROM bcs_groups WHERE env = ? AND group_id = ? \
-                 AND version = ? AND record_status = 'active'{routing_policy_guard} FOR UPDATE"
+                 AND version = ? AND record_status = 'active'{routing_policy_guard}{support_enable_guard_sql} FOR UPDATE"
             ),
             DbSqlFlavor::Sqlite => format!(
                 "SELECT group_id FROM bcs_groups WHERE env = ? AND group_id = ? \
-                 AND version = ? AND record_status = 'active'{routing_policy_guard}"
+                 AND version = ? AND record_status = 'active'{routing_policy_guard}{support_enable_guard_sql}"
             ),
         };
         let mut lock_params = vec![
@@ -229,6 +244,17 @@ impl MySqlGroupStore {
                 if let Some(visibility) = &patch.visibility {
                     assignments.push("visibility = ?".to_string());
                     params.push(DbTransactionParam::value(visibility.as_str()));
+                    if visibility == "private" && patch.support_a2a.is_none() {
+                        // Turning private in the same versioned PATCH clears
+                        // the switch.
+                        assignments.push("support_a2a = 0".to_string());
+                    }
+                }
+                if let Some(_supported) = patch.support_a2a {
+                    // The version-fenced candidate carries the validated
+                    // post-patch value; `private + true` never reaches here.
+                    assignments.push("support_a2a = ?".to_string());
+                    params.push(DbTransactionParam::value(terminal.support_a2a));
                 }
                 if let Some(delivery) = patch.default_bot_final_delivery {
                     let policy_json =

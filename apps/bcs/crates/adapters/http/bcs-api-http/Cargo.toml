@@ -11,11 +11,13 @@ rust-version.workspace = true
 workspace = true
 
 [dependencies]
+a2a = { package = "a2a-lf", version = "=0.4.2" }
 bcs-auth-api = { workspace = true }
 async-trait = { workspace = true }
 axum = { workspace = true }
 bcs-config-api = { workspace = true }
 bcs-domain = { workspace = true }
+bcs-group-a2a-card = { workspace = true }
 bcs-service-api = { workspace = true }
 bcs-network-tracing = { workspace = true }
 bcs-observability = { workspace = true }

@@ -18,6 +18,7 @@ dist-agent = ["dep:bcs-dist-model", "dep:serde_yaml"]
 bcs-app-identity-api.workspace = true
 bcs-dist-model = { workspace = true, optional = true }
 bcs-a2a-binding-api.workspace = true
+bcs-group-a2a-card = { workspace = true }
 bcs-observability = { workspace = true }
 bcs-tracing-api.workspace = true
 bcs-network-tracing = { workspace = true, features = ["reqwest13"] }

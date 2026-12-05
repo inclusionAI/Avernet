@@ -1,0 +1,18 @@
+[package]
+name         = "bcs-group-a2a-card"
+description = "Shared HTTP+JSON projection of published group A2A cards (spec §4)"
+version.workspace      = true
+edition.workspace      = true
+license.workspace      = true
+repository.workspace   = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+serde = { workspace = true }
+url   = { workspace = true }
+
+[dev-dependencies]
+serde_json = { workspace = true }
