@@ -207,7 +207,7 @@ class WorkOrderEventType(StrEnum):
     )
     TODO_HUMAN_ACTION_REQUIRED = (
         "TODO_HUMAN_ACTION_REQUIRED", NotificationCategory.NOTICE,
-        "待办需要人工处理", "有一个待办需要你介入。",
+        "待办需要人工介入", "有一个待办需要你介入。",
     )
     TODO_BOT_INFORMATION_REQUIRED = (
         "TODO_BOT_INFORMATION_REQUIRED", NotificationCategory.NOTICE,

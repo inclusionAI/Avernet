@@ -64,7 +64,7 @@ _EXTERNAL_ACTIONS: dict[TodoNotificationType, str] = {
 }
 
 _EXTERNAL_TITLES: dict[TodoNotificationType, str] = {
-    TodoNotificationType.HUMAN_ACTION_REQUIRED: "待办需要人工处理",
+    TodoNotificationType.HUMAN_ACTION_REQUIRED: "待办需要人工介入",
     TodoNotificationType.BOT_INFORMATION_REQUIRED: "待办需要补充信息",
     TodoNotificationType.EXECUTION_INTERRUPTED: "待办执行中断",
     TodoNotificationType.VERIFICATION_REQUIRED: "待办需要验收",
