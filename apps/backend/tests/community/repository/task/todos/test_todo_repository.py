@@ -250,6 +250,52 @@ def test_list_todos_status_filter_also_uses_updated_time_desc(db):
     ]
 
 
+def test_list_todos_bot_filter_keeps_updated_time_desc_order(db):
+    repo = TodoRepository(db)
+    older_bot = _create(repo, title="older bot", bot_id="bot_1")
+    other_bot = _create(repo, title="other bot", bot_id="bot_2")
+    newer_bot = _create(repo, title="newer bot", bot_id="bot_1")
+    _set_gmt_modified(db, older_bot.todo_id, datetime(2026, 11, 30, 9, 0, 0))
+    _set_gmt_modified(db, other_bot.todo_id, datetime(2026, 11, 30, 13, 0, 0))
+    _set_gmt_modified(db, newer_bot.todo_id, datetime(2026, 11, 30, 10, 0, 0))
+
+    page = repo.list_todos(
+        space_id=7,
+        keyword="bot",
+        status=None,
+        bot_id="bot_1",
+        page=1,
+        page_size=10,
+    )
+
+    assert page.total == 2
+    assert [todo.todo_id for todo in page.items] == [
+        newer_bot.todo_id,
+        older_bot.todo_id,
+    ]
+
+
+def test_business_transition_advances_updated_at_and_moves_todo_to_top(db):
+    repo = TodoRepository(db)
+    changing = _create(repo, title="changing")
+    other = _create(repo, title="other")
+    _set_gmt_modified(db, changing.todo_id, datetime(2026, 11, 30, 9, 0, 0))
+    _set_gmt_modified(db, other.todo_id, datetime(2026, 11, 30, 10, 0, 0))
+
+    _transition(repo, changing.todo_id, TodoStatus.PENDING, TodoStatus.IN_PROGRESS)
+    page = repo.list_todos(
+        space_id=7,
+        keyword=None,
+        status=None,
+        bot_id=None,
+        page=1,
+        page_size=10,
+    )
+
+    assert page.items[0].todo_id == changing.todo_id
+    assert page.items[0].updated_at > datetime(2026, 11, 30, 10, 0, 0)
+
+
 def test_list_todos_by_status_is_oldest_first_and_limited(db):
     repo = TodoRepository(db)
     first = _create(repo, title="first")
