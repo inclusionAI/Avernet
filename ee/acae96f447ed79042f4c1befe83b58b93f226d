@@ -1,0 +1,88 @@
+apps/backend/tests/e2e/test_collaboration_tasks.py
+  s_3ccccd82de1328::t_34d7650e690a18 270,272-277,288-294,298-314
+  s_3ccccd82de1328::t_cc133f5bd70fa9 117,120-128,130
+apps/backend/tests/e2e/conftest.py
+  s_3ccccd82de1328::t_2e47fc65590575 36-42
+  s_3ccccd82de1328::t_4e9f33045a288f 144,147-152,154,156-164
+  s_3ccccd82de1328::t_629376990df3e9 12,143,165-180
+  s_3ccccd82de1328::t_7656e35eeeb6f2 124-135
+  s_3ccccd82de1328::t_b10e84db3dd90f 80,84-85
+  s_3ccccd82de1328::t_f6bad8de217f2a 194,237
+  s_3ccccd82de1328::t_7df919313ca222 34-35
+  s_3ccccd82de1328::t_95d9596b56d844 86
+apps/backend/tests/e2e/test_dormant.py
+  s_3ccccd82de1328::t_30d51999c293e9 33,35-36,38-41
+apps/baas/src/secbaas/community/bootstrap/_configs.py
+  s_3ccccd82de1328::t_4a129763020bd2 217
+apps/backend/tests/e2e/test_files.py
+  s_3ccccd82de1328::t_063d373a98ab54 30
+  s_3ccccd82de1328::t_64023d5fbfd17e 3,29,31,34
+apps/backend/tests/e2e/test_collaboration_teams.py
+  s_3ccccd82de1328::t_377af42bb05b76 18-20,22-37,39,42
+  s_3ccccd82de1328::t_d21c07cecbc98d 46-47
+  s_3ccccd82de1328::t_20fd709a23539d 40-41,43-45,48-52,78,81-82
+apps/backend/tests/e2e/test_work_orders.py
+  s_3ccccd82de1328::t_4fd4c1f4ceec1e 71
+  s_3ccccd82de1328::t_22dffb6a6f1663 75-82,99
+tests/e2e/avernet_e2e/sim_client.py
+  s_3ccccd82de1328::t_377af42bb05b76 182,198
+  s_3ccccd82de1328::t_df74c69107d450 201,222,224-229
+apps/backend/tests/e2e/test_evaluation.py
+  s_3ccccd82de1328::t_f6bad8de217f2a 1-4,8,10-12,14-30,56,62,96-97,112,169-170
+  s_3ccccd82de1328::t_d767aad0a342d1 66,145
+  s_3ccccd82de1328::t_629376990df3e9 13,39-41
+  s_3ccccd82de1328::t_99c27d4a307126 9,31-37,42-55,57-60,79-80,154-155
+  s_3ccccd82de1328::t_8b02555db3bc21 38,61,171
+apps/backend/tests/e2e/test_bot_metadata.py
+  s_3ccccd82de1328::t_d3ccd088829ae6 189,192
+  s_3ccccd82de1328::t_37a2a503f07227 119,123
+  s_3ccccd82de1328::t_f6df613625021c 186
+  s_3ccccd82de1328::t_28ac188adf8365 180,185,187
+  s_3ccccd82de1328::t_8805e17cb536c1 155,162,178-179,181-184,191,193
+  s_3ccccd82de1328::t_613a8187f8f891 169,172-177
+  s_3ccccd82de1328::t_80f6d6ff8ee4cd 188
+apps/backend/tests/e2e/test_bot_lifecycle.py
+  s_3ccccd82de1328::t_688e71180ab015 55,61,70
+apps/backend/tests/e2e/test_skill_authoring.py
+  s_3ccccd82de1328::t_66a27e6b375e55 280-281,286-287
+  s_3ccccd82de1328::t_df5ada543ea443 219
+  s_3ccccd82de1328::t_a85ba6ea21e955 236-238,240
+  s_3ccccd82de1328::t_7656e35eeeb6f2 7-8
+apps/backend/tests/e2e/test_todo_templates.py
+  s_3ccccd82de1328::t_f98c5445f75e6d 70
+  s_3ccccd82de1328::t_7656e35eeeb6f2 25-27,30-58,60-63,66-69
+  s_3ccccd82de1328::t_8e5a3a7a12ba2e 64-65
+apps/backend/tests/e2e/test_cli_tools.py
+  s_3ccccd82de1328::t_df5ada543ea443 11-19,33-39
+  s_3ccccd82de1328::t_95c3e7a08748e0 1-4,8,43-44
+  s_3ccccd82de1328::t_4aba1e083a1f4e 9-10
+apps/backend/tests/e2e/test_sessions.py
+  s_3ccccd82de1328::t_ea042af4d1e053 190,194-202
+apps/backend/tests/e2e/test_skill_sets.py
+  s_3ccccd82de1328::t_5718415e005554 143-147
+apps/backend/tests/e2e/FEATURE-MAP.md
+  s_3ccccd82de1328::t_2d4967be9a67f3 31
+  s_3ccccd82de1328::t_82062d778cd5d1 26-27
+  s_3ccccd82de1328::t_688e71180ab015 13
+  s_3ccccd82de1328::t_7d6d5c687e69cc 84
+apps/backend/tests/e2e/test_caller_identity.py
+  s_3ccccd82de1328::t_a80e9febdf2cdf 20-22
+tests/e2e/test_framework_self.py
+  s_3ccccd82de1328::t_486e591be302e2 477,484-497
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "eeacae96f447ed79042f4c1befe83b58b93f226d",
+  "prompts": {},
+  "sessions": {
+    "s_3ccccd82de1328": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a241ba-03d9-7db0-b9bd-e6883b77073d",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  }
+}
