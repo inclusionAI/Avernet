@@ -327,6 +327,52 @@ def test_list_todos_filters_by_materialized_owner_and_legacy_created_by(db):
     }
 
 
+def test_list_todos_falls_back_for_unbackfilled_owner_rows(db):
+    repo = TodoRepository(db)
+    alice_owned = _create(
+        repo,
+        title="alice owned before backfill",
+        participant_bindings=(
+            TodoParticipantBinding(
+                key="todo_owner",
+                label="负责人",
+                subject_type="human",
+                subject_id="alice",
+                subject_name="Alice",
+            ),
+        ),
+    )
+    bob_owned = _create(
+        repo,
+        title="bob owned before backfill",
+        participant_bindings=(
+            TodoParticipantBinding(
+                key="todo_owner",
+                label="负责人",
+                subject_type="human",
+                subject_id="bob",
+                subject_name="Bob",
+            ),
+        ),
+    )
+    with db.orm_session() as session:
+        session.query(TodoModel).filter(
+            TodoModel.todo_id.in_((alice_owned.todo_id, bob_owned.todo_id))
+        ).update({TodoModel.owner_user_id: ""}, synchronize_session=False)
+
+    page = repo.list_todos(
+        space_id=7,
+        keyword=None,
+        status=None,
+        bot_id=None,
+        owner_ids=("alice",),
+        page=1,
+        page_size=10,
+    )
+
+    assert [todo.todo_id for todo in page.items] == [alice_owned.todo_id]
+
+
 def test_list_todos_by_status_is_oldest_first_and_limited(db):
     repo = TodoRepository(db)
     first = _create(repo, title="first")

@@ -22,6 +22,9 @@ from agentclaw.community.adapters.http.openapi_v1.task.todos.auto_import_agent_r
 from agentclaw.community.adapters.http.openapi_v1.task.todos.dima_import_schemas import (
     ImportDimaTodosRequest,
 )
+from agentclaw.community.adapters.http.openapi_v1.task.todos.owner_filter import (
+    OwnerFilterQuery,
+)
 from agentclaw.community.adapters.http.openapi_v1.task.todos.router import (
     create_dima_auto_import_rule,
     create_todo,
@@ -385,8 +388,9 @@ async def test_list_todos_maps_product_page_without_internal_fields():
         status=TodoStatus.IN_PROGRESS,
         bot_id="bot_2",
         template_id="todo_tpl_2",
-        owner_id="owner_2",
-        owner_ids=" owner_3 , owner_2 ",
+        owner_filter=OwnerFilterQuery(
+            owner_id="owner_2", owner_ids=" owner_3 , owner_2 "
+        ),
         service=service,
     )
 

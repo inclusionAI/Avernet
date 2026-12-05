@@ -278,16 +278,64 @@ describe('LabTodosPage（产品待办工作台）', () => {
     await screen.findByText('编写实施方案');
 
     fireEvent.click(screen.getByRole('combobox', { name: '负责人' }));
+    fireEvent.change(screen.getByRole('textbox', { name: '搜索负责人' }), { target: { value: '另一' } });
+    const options = screen.getByRole('group', { name: '负责人选项' });
+    expect(within(options).queryByText('测试用户')).not.toBeInTheDocument();
     fireEvent.click(await screen.findByRole('checkbox', { name: '选择负责人 另一位负责人' }));
-    expect(screen.getByRole('combobox', { name: '负责人' })).toHaveTextContent('另一位负责人');
+    fireEvent.change(screen.getByRole('textbox', { name: '搜索负责人' }), { target: { value: '' } });
+    fireEvent.click(await screen.findByRole('checkbox', { name: '选择负责人 测试用户' }));
+    expect(screen.getByRole('combobox', { name: '负责人' })).toHaveTextContent('已选 2 位负责人');
     await waitFor(() => expect(mockedService.loadTodos).toHaveBeenLastCalledWith({
       spaceId: 10,
-      ownerIds: ['u-2'],
+      ownerIds: ['u-2', 'u-1'],
       page: 1,
       pageSize: 10,
     }));
     expect(mockedService.loadTodos.mock.calls.at(-1)?.[0]).not.toHaveProperty('botId');
     expect(mockedService.loadTodos.mock.calls.at(-1)?.[0]).not.toHaveProperty('templateId');
+  });
+
+  it('结果为空时仍保留仅存在于待办快照中的负责人选项', async () => {
+    const snapshotTodo = {
+      ...awaitingAcceptanceTodo,
+      todoId: 'todo-snapshot-owner',
+      title: '快照负责人待办',
+      ownerId: 'snap-1',
+      ownerName: '快照负责人',
+    };
+    mockedService.loadTodos.mockResolvedValueOnce({
+      items: [snapshotTodo],
+      total: 1,
+      page: 1,
+      pageSize: 10,
+    });
+    render(<LabTodosPage />);
+    await screen.findByText('快照负责人待办');
+
+    fireEvent.click(screen.getByRole('combobox', { name: '负责人' }));
+    fireEvent.click(await screen.findByRole('checkbox', { name: '选择负责人 快照负责人' }));
+    await waitFor(() => expect(mockedService.loadTodos).toHaveBeenLastCalledWith({
+      spaceId: 10,
+      ownerIds: ['snap-1'],
+      page: 1,
+      pageSize: 10,
+    }));
+
+    mockedService.loadTodos.mockResolvedValue({
+      items: [],
+      total: 0,
+      page: 1,
+      pageSize: 10,
+    });
+    await chooseSelect('执行方', 'Coding 小队');
+    await waitFor(() => expect(mockedService.loadTodos).toHaveBeenLastCalledWith({
+      spaceId: 10,
+      templateId: 'todo_tpl_1',
+      ownerIds: ['snap-1'],
+      page: 1,
+      pageSize: 10,
+    }));
+    expect(screen.getByRole('combobox', { name: '负责人' })).toHaveTextContent('快照负责人');
   });
 
   it('执行方与负责人组合筛选同时下发并回到第一页', async () => {

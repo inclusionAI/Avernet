@@ -38,6 +38,7 @@ export default function LabTodosPage() {
   const [bots, setBots] = useState<TodoBotOption[]>([]);
   const [botTeams, setBotTeams] = useState<BotTeamRecord[]>([]);
   const [owners, setOwners] = useState<TodoOwner[]>([]);
+  const [ownerSnapshots, setOwnerSnapshots] = useState<TodoOwner[]>([]);
 
   const todos = useTodos({ currentSpaceId, initialized: spaceInitialized });
 
@@ -128,17 +129,33 @@ export default function LabTodosPage() {
 
   const ownerOptions = useMemo<TodoOwner[]>(() => {
     const merged = new Map<string, TodoOwner>();
+    ownerSnapshots.forEach((owner) => merged.set(owner.userId, owner));
+    // Space-member names stay authoritative; snapshot-only owners still remain
+    // selectable when they are no longer members or arrived from an import.
     owners.forEach((owner) => merged.set(owner.userId, owner));
-    todos.todos.forEach((todo) => {
-      if (todo.ownerId && !merged.has(todo.ownerId)) {
-        merged.set(todo.ownerId, {
-          userId: todo.ownerId,
-          userName: todo.ownerName || todo.ownerId,
-        });
-      }
-    });
     return [...merged.values()];
-  }, [owners, todos.todos]);
+  }, [ownerSnapshots, owners]);
+
+  useEffect(() => {
+    setOwnerSnapshots([]);
+  }, [currentSpaceId]);
+
+  useEffect(() => {
+    setOwnerSnapshots((previous) => {
+      const merged = new Map(previous.map((owner) => [owner.userId, owner]));
+      let changed = false;
+      todos.todos.forEach((todo) => {
+        if (todo.ownerId && !merged.has(todo.ownerId)) {
+          merged.set(todo.ownerId, {
+            userId: todo.ownerId,
+            userName: todo.ownerName || todo.ownerId,
+          });
+          changed = true;
+        }
+      });
+      return changed ? [...merged.values()] : previous;
+    });
+  }, [todos.todos]);
 
   const ownerNameMap = useMemo(() => {
     const result = new Map<string, string>();

@@ -33,6 +33,9 @@ from agentclaw.community.core.task.todos.models import (
     TodoRecord,
     TodoStatus,
 )
+from agentclaw.community.core.task.todos.owner_projection import (
+    resolve_owner_user_id,
+)
 from agentclaw.community.core.task.todos.source_models import TodoSourceInput
 from agentclaw.community.core.task.todos.stage_outcome_models import (
     TodoStageOutcome,
@@ -157,7 +160,7 @@ class TodoRepository(TodoRepositoryProtocol):
                     ),
                     bot_id=bot_id,
                     bot_name=bot_name,
-                    owner_user_id=self._owner_user_id(
+                    owner_user_id=resolve_owner_user_id(
                         participant_bindings, fallback=created_by
                     ),
                     status=TodoStatus.NOT_STARTED.value,
@@ -237,7 +240,7 @@ class TodoRepository(TodoRepositoryProtocol):
                     ),
                     bot_id=record.bot_id,
                     bot_name=record.bot_name,
-                    owner_user_id=self._owner_user_id(
+                    owner_user_id=resolve_owner_user_id(
                         participant_bindings,
                         fallback=record.owner_id or record.created_by,
                     ),
@@ -404,27 +407,6 @@ class TodoRepository(TodoRepositoryProtocol):
             separators=(",", ":"),
         )
 
-    @staticmethod
-    def _owner_user_id(
-        participant_bindings: tuple[TodoParticipantBinding, ...],
-        *,
-        fallback: str,
-    ) -> str:
-        """Persist the same human owner the list projection resolves.
-
-        ``TodoModel._owner_projection`` prefers the ``todo_owner`` human binding
-        and falls back to ``created_by``. Materialising that value on write keeps
-        the owner filter exact and indexable instead of matching JSON substrings.
-        """
-
-        for binding in participant_bindings:
-            if binding.key != "todo_owner" or binding.subject_type != "human":
-                continue
-            subject_id = binding.subject_id.strip()
-            if subject_id:
-                return subject_id
-        return fallback
-
     @classmethod
     def _stage_model(cls, *, todo_id: str, stage: TodoStageRecord):
         return TodoStageInstanceModel(
@@ -492,7 +474,33 @@ class TodoRepository(TodoRepositoryProtocol):
             if template_id is not None:
                 query = query.filter(TodoModel.template_id == template_id)
             if owner_ids:
-                query = query.filter(TodoModel.owner_user_id.in_(owner_ids))
+                # Rows written by an old instance during a rolling deploy keep
+                # owner_user_id='' until a post-rollout backfill. Keep them
+                # visible by resolving the same owner projection from the
+                # binding snapshot, and fall back to created_by for legacy rows.
+                legacy_owner_match = or_(
+                    TodoModel.created_by.in_(owner_ids),
+                    *(
+                        and_(
+                            TodoModel.participant_bindings_json.contains(
+                                '"key":"todo_owner"', autoescape=True
+                            ),
+                            TodoModel.participant_bindings_json.contains(
+                                f'"subject_id":"{owner_id}"', autoescape=True
+                            ),
+                        )
+                        for owner_id in owner_ids
+                    ),
+                )
+                query = query.filter(
+                    or_(
+                        TodoModel.owner_user_id.in_(owner_ids),
+                        and_(
+                            TodoModel.owner_user_id == "",
+                            legacy_owner_match,
+                        ),
+                    )
+                )
             total = query.count()
             order_by = [asc(TodoModel.gmt_create), asc(TodoModel.id)]
             if status is None and order_by_status:

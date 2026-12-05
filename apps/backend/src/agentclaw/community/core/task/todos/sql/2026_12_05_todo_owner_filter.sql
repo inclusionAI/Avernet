@@ -1,7 +1,12 @@
 -- Materialize the Todo owner projection used by the list column so the owner
 -- filter can use an indexed equality/IN predicate instead of JSON substring
--- matching. The projection prefers the human `todo_owner` binding and falls
--- back to `created_by`, matching TodoModel._owner_projection().
+-- matching. The projection prefers the first human `todo_owner` binding and
+-- falls back to `created_by`, mirroring TodoModel._owner_projection().
+--
+-- Rolling-deploy note: old writers keep inserting owner_user_id='' until every
+-- instance runs the new code. Re-run 2026_12_05_todo_owner_filter_backfill.sql
+-- after rollout to close that window; the list filter also has a transitional
+-- fallback for empty values.
 
 ALTER TABLE `ac_todo`
     ADD COLUMN `owner_user_id` varchar(256) NOT NULL DEFAULT ''
@@ -12,42 +17,72 @@ ALTER TABLE `ac_todo`
 UPDATE `ac_todo`
 SET `owner_user_id` = COALESCE(
     NULLIF(
-        JSON_UNQUOTE(
-            JSON_EXTRACT(
-                `participant_bindings_json`,
-                CONCAT(
-                    '$[',
-                    CAST(
-                        SUBSTRING_INDEX(
+        CASE
+            WHEN JSON_UNQUOTE(
+                JSON_EXTRACT(
+                    `participant_bindings_json`,
+                    CONCAT(
+                        '$[',
+                        CAST(
                             SUBSTRING_INDEX(
-                                JSON_UNQUOTE(
-                                    JSON_SEARCH(
-                                        `participant_bindings_json`,
-                                        'one',
-                                        'todo_owner',
-                                        NULL,
-                                        '$[*].key'
-                                    )
+                                SUBSTRING_INDEX(
+                                    JSON_UNQUOTE(
+                                        JSON_SEARCH(
+                                            `participant_bindings_json`,
+                                            'one',
+                                            'todo_owner',
+                                            NULL,
+                                            '$[*].key'
+                                        )
+                                    ),
+                                    '[',
+                                    -1
                                 ),
-                                '[',
-                                -1
+                                ']',
+                                1
                             ),
-                            ']',
-                            1
+                            UNSIGNED
                         ),
-                        UNSIGNED
-                    ),
-                    '].subject_id'
+                        '].subject_type'
+                    )
+                )
+            ) = 'human'
+            THEN TRIM(
+                JSON_UNQUOTE(
+                    JSON_EXTRACT(
+                        `participant_bindings_json`,
+                        CONCAT(
+                            '$[',
+                            CAST(
+                                SUBSTRING_INDEX(
+                                    SUBSTRING_INDEX(
+                                        JSON_UNQUOTE(
+                                            JSON_SEARCH(
+                                                `participant_bindings_json`,
+                                                'one',
+                                                'todo_owner',
+                                                NULL,
+                                                '$[*].key'
+                                            )
+                                        ),
+                                        '[',
+                                        -1
+                                    ),
+                                    ']',
+                                    1
+                                ),
+                                UNSIGNED
+                            ),
+                            '].subject_id'
+                        )
+                    )
                 )
             )
-        ),
+        END,
         ''
     ),
     `created_by`
-)
-WHERE JSON_SEARCH(
-    `participant_bindings_json`, 'one', 'todo_owner', NULL, '$[*].key'
-) IS NOT NULL;
+);
 
 UPDATE `ac_todo`
 SET `owner_user_id` = `created_by`
