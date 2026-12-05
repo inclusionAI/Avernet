@@ -256,3 +256,57 @@ it('never introduces a failed list or an unready identity', async () => {
   await waitFor(() => expect(result.current.context.error).toBe('403 forbidden'));
   expect(result.current.showIntroduction).toBe(false);
 });
+
+it.each([
+  ['', null],
+  ['?host=yes', 'yes'],
+  ['?demo=1', null],
+  ['?productNavigation=1', null],
+])(
+  'introduces a nonempty ready collection without downgrading its actual readiness when there is no functional target: %s',
+  async (search, expectedHost) => {
+    history.replace(`/evolution-factory/task-escort${search}#keep`);
+    const before = history.location;
+    const { result } = renderHook(() => useTaskEscortWorkspaceContext(scope));
+    expect(result.current.showIntroduction).toBe(false);
+    expect(result.current.context.loading).toBe(true);
+    await waitFor(() => expect(result.current.context.ready).toBe(true));
+    expect(result.current.showIntroduction).toBe(true);
+    expect(result.current.context).toMatchObject({ workflowId: 'a', workflow: rows[0], error: undefined });
+    expect(history.location).toBe(before);
+    act(() => result.current.setProductNavigation(false));
+    expect(result.current.page).toBe('runs');
+    expect(result.current.showIntroduction).toBe(false);
+    expect(result.current.context.ready).toBe(true);
+    const query = new URLSearchParams(history.location.search);
+    expect(query.get('view')).toBe('runs');
+    expect(query.has('productNavigation')).toBe(false);
+    expect(query.has('demo')).toBe(false);
+    expect(query.get('host')).toBe(expectedHost);
+    expect(history.location.hash).toBe('#keep');
+    expect(read).toHaveBeenCalledTimes(1);
+  },
+);
+
+it.each([
+  ['?workflowId=b&runId=real', 'runs'],
+  ['?runId=real', 'runs'],
+  ['?tab=evolution&evoTab=remedies&workflowId=b', 'experiences'],
+  ['?view=dashboard', 'dashboard'],
+])('explicit target %s is not replaced by introduction and survives a guide roundtrip', async (search, page) => {
+  history.replace(`/evolution-factory/task-escort${search}&host=yes&host=other#keep`);
+  const original = history.location.search;
+  const { result } = renderHook(() => useTaskEscortWorkspaceContext(scope));
+  await waitFor(() => expect(result.current.context.ready).toBe(true));
+  expect(result.current.page).toBe(page);
+  expect(result.current.showIntroduction).toBe(false);
+  act(() => result.current.setProductNavigation(true));
+  expect(result.current.showIntroduction).toBe(true);
+  expect(result.current.context.ready).toBe(true);
+  act(() => result.current.setProductNavigation(false));
+  expect(result.current.showIntroduction).toBe(false);
+  expect(result.current.page).toBe(page);
+  expect(history.location.search).toBe(original);
+  expect(history.location.hash).toBe('#keep');
+  expect(read).toHaveBeenCalledTimes(1);
+});

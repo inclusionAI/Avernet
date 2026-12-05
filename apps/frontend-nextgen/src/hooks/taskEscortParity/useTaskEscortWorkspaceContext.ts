@@ -1,6 +1,7 @@
 import type { TaskEscortParityContext } from '@/domain/taskEscortParity/types';
 import type { PageId } from '@/domain/taskEscortWorkspace/types';
 import {
+  hasWorkspaceTarget,
   readWorkspacePage,
   workspaceNavigationSearch,
   workspaceProductNavigationSearch,
@@ -72,7 +73,11 @@ export function useTaskEscortWorkspaceContext(scope: WorkspaceScope) {
   const setProductNavigation = useCallback((open: boolean) => {
     const current = history.location;
     // Use the normal router transition so dirty editors retain their existing leave guard.
-    history.push(`${current.pathname}${workspaceProductNavigationSearch(current.search, open)}${current.hash}`);
+    const search =
+      !open && !hasWorkspaceTarget(current.search)
+        ? workspaceNavigationSearch(current.search, 'runs')
+        : workspaceProductNavigationSearch(current.search, open);
+    history.push(`${current.pathname}${search}${current.hash}`);
   }, []);
   const pendingCreated = useRef<{ scopeKey: string; userId: string | undefined; id: string } | null>(null);
   const openCreatedWorkflow = useCallback(
@@ -125,6 +130,6 @@ export function useTaskEscortWorkspaceContext(scope: WorkspaceScope) {
     !context.loading &&
     !context.error &&
     !!resource.data &&
-    (query.productNavigation === '1' || emptyWorkspace);
+    (query.productNavigation === '1' || emptyWorkspace || !hasWorkspaceTarget(location.search));
   return { context, page, workflows, selectWorkflow, showIntroduction, setProductNavigation };
 }
