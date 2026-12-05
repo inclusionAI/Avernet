@@ -20,6 +20,7 @@ export function useTodos({ currentSpaceId, initialized }: UseTodosOptions) {
   const [status, setStatusState] = useState<TodoStatus | undefined>();
   const [botId, setBotIdState] = useState<string | undefined>();
   const [templateId, setTemplateIdState] = useState<string | undefined>();
+  const [ownerIds, setOwnerIdsState] = useState<string[]>([]);
   const requestId = useRef(0);
 
   const todos = useTodoStore((state) => state.todos);
@@ -48,6 +49,7 @@ export function useTodos({ currentSpaceId, initialized }: UseTodosOptions) {
         ...(status ? { status } : {}),
         ...(botId ? { botId } : {}),
         ...(templateId ? { templateId } : {}),
+        ...(ownerIds.length ? { ownerIds } : {}),
         page,
         pageSize,
       });
@@ -66,6 +68,7 @@ export function useTodos({ currentSpaceId, initialized }: UseTodosOptions) {
     keyword,
     page,
     pageSize,
+    ownerIds,
     setError,
     setLoading,
     setTodos,
@@ -106,6 +109,11 @@ export function useTodos({ currentSpaceId, initialized }: UseTodosOptions) {
     setPage(DEFAULT_PAGE);
   }, []);
 
+  const setOwnerIds = useCallback((value: string[]) => {
+    setOwnerIdsState(value);
+    setPage(DEFAULT_PAGE);
+  }, []);
+
   const create = useCallback(
     async (input: Omit<CreateTodoInput, 'spaceId'>) => {
       if (currentSpaceId === undefined) {
@@ -138,6 +146,7 @@ export function useTodos({ currentSpaceId, initialized }: UseTodosOptions) {
     status,
     botId,
     templateId,
+    ownerIds,
     loading,
     mutationLoading,
     error,
@@ -150,6 +159,7 @@ export function useTodos({ currentSpaceId, initialized }: UseTodosOptions) {
     setStatus,
     setBotId,
     setTemplateId,
+    setOwnerIds,
     refresh,
     create,
   };

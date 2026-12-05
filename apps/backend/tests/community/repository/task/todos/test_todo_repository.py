@@ -20,6 +20,7 @@ from agentclaw.community.core.task.todos.errors import (
 )
 from agentclaw.community.core.task.todos.models import AcceptanceVerdict, TodoStatus
 from agentclaw.community.core.task.todos.source_models import TodoSourceInput
+from agentclaw.community.core.task.todos.stage_models import TodoParticipantBinding
 from agentclaw.community.utils.avernet_tenant import avernet_tenant_scope
 
 
@@ -233,6 +234,188 @@ def test_list_todos_without_status_uses_workbench_group_order_before_paging(db):
         awaiting_acceptance.todo_id,
     ]
     assert [todo.todo_id for todo in second_page.items] == [completed.todo_id]
+
+
+def test_list_todos_filters_by_materialized_owner_and_legacy_created_by(db):
+    repo = TodoRepository(db)
+    alice_owned = _create(
+        repo,
+        title="alice owned",
+        participant_bindings=(
+            TodoParticipantBinding(
+                key="todo_owner",
+                label="负责人",
+                subject_type="human",
+                subject_id="alice",
+                subject_name="Alice",
+            ),
+        ),
+    )
+    bob_owned = _create(
+        repo,
+        title="bob owned",
+        participant_bindings=(
+            TodoParticipantBinding(
+                key="todo_owner",
+                label="负责人",
+                subject_type="human",
+                subject_id="bob",
+                subject_name="Bob",
+            ),
+        ),
+    )
+    bob_owned_with_alice_participant = _create(
+        repo,
+        title="bob owned with alice in another binding",
+        participant_bindings=(
+            TodoParticipantBinding(
+                key="todo_owner",
+                label="负责人",
+                subject_type="human",
+                subject_id="bob",
+                subject_name="Bob",
+            ),
+            TodoParticipantBinding(
+                key="reviewer",
+                label="评审人",
+                subject_type="human",
+                subject_id="alice",
+                subject_name="Alice",
+            ),
+        ),
+    )
+    legacy = _create(repo, title="legacy owned by creator", created_by="carol")
+
+    alice_page = repo.list_todos(
+        space_id=7,
+        keyword=None,
+        status=None,
+        bot_id=None,
+        owner_ids=("alice",),
+        page=1,
+        page_size=10,
+    )
+    carol_page = repo.list_todos(
+        space_id=7,
+        keyword=None,
+        status=None,
+        bot_id=None,
+        owner_ids=("carol",),
+        page=1,
+        page_size=10,
+    )
+    multi_page = repo.list_todos(
+        space_id=7,
+        keyword=None,
+        status=None,
+        bot_id=None,
+        owner_ids=("alice", "bob"),
+        page=1,
+        page_size=10,
+    )
+
+    assert [todo.todo_id for todo in alice_page.items] == [alice_owned.todo_id]
+    assert [todo.todo_id for todo in carol_page.items] == [legacy.todo_id]
+    assert {todo.todo_id for todo in multi_page.items} == {
+        alice_owned.todo_id,
+        bob_owned.todo_id,
+        bob_owned_with_alice_participant.todo_id,
+    }
+    assert bob_owned.todo_id not in {todo.todo_id for todo in alice_page.items}
+    assert bob_owned_with_alice_participant.todo_id not in {
+        todo.todo_id for todo in alice_page.items
+    }
+
+
+def test_list_todos_only_falls_back_to_created_by_without_owner_binding(db):
+    repo = TodoRepository(db)
+    alice_bound = _create(
+        repo,
+        title="alice owned before backfill",
+        participant_bindings=(
+            TodoParticipantBinding(
+                key="todo_owner",
+                label="负责人",
+                subject_type="human",
+                subject_id="alice",
+                subject_name="Alice",
+            ),
+        ),
+    )
+    bob_owned_by_alice = _create(
+        repo,
+        title="bob owned created by alice before backfill",
+        created_by="alice",
+        participant_bindings=(
+            TodoParticipantBinding(
+                key="todo_owner",
+                label="负责人",
+                subject_type="human",
+                subject_id="bob",
+                subject_name="Bob",
+            ),
+        ),
+    )
+    bob_with_alice_participant = _create(
+        repo,
+        title="bob owned with alice reviewer before backfill",
+        participant_bindings=(
+            TodoParticipantBinding(
+                key="todo_owner",
+                label="负责人",
+                subject_type="human",
+                subject_id="bob",
+                subject_name="Bob",
+            ),
+            TodoParticipantBinding(
+                key="reviewer",
+                label="评审人",
+                subject_type="human",
+                subject_id="alice",
+                subject_name="Alice",
+            ),
+        ),
+    )
+    legacy_without_binding = _create(
+        repo, title="legacy without binding", created_by="carol"
+    )
+    with db.orm_session() as session:
+        session.query(TodoModel).filter(
+            TodoModel.todo_id.in_(
+                (
+                    alice_bound.todo_id,
+                    bob_owned_by_alice.todo_id,
+                    bob_with_alice_participant.todo_id,
+                    legacy_without_binding.todo_id,
+                )
+            )
+        ).update({TodoModel.owner_user_id: ""}, synchronize_session=False)
+
+    alice_page = repo.list_todos(
+        space_id=7,
+        keyword=None,
+        status=None,
+        bot_id=None,
+        owner_ids=("alice",),
+        page=1,
+        page_size=10,
+    )
+    carol_page = repo.list_todos(
+        space_id=7,
+        keyword=None,
+        status=None,
+        bot_id=None,
+        owner_ids=("carol",),
+        page=1,
+        page_size=10,
+    )
+
+    # Binding rows stay excluded until the post-rollout backfill; this avoids
+    # the creator≠owner and cross-binding false positives.
+    assert alice_page.items == ()
+    assert [todo.todo_id for todo in carol_page.items] == [
+        legacy_without_binding.todo_id
+    ]
 
 
 def test_list_todos_by_status_is_oldest_first_and_limited(db):

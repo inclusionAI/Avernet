@@ -359,6 +359,7 @@ export function listTodos(query: TodoListQuery) {
   if (query.status) listingParams.status = query.status;
   if (query.botId) listingParams.bot_id = query.botId;
   if (query.templateId) listingParams.template_id = query.templateId;
+  if (query.ownerIds?.length) listingParams.owner_ids = query.ownerIds.join(',');
 
   return backendRequest<BackendApiEnvelope<BackendApiPage<TodoDto> | TodoDto[]>>(TODO_ENDPOINTS.list, {
     method: 'GET',

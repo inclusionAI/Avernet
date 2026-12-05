@@ -1,19 +1,23 @@
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/Select';
-import type { TodoExecutorOption, TodoStatus } from '@/domain/todos/models';
+import type { TodoExecutorOption, TodoOwner, TodoStatus } from '@/domain/todos/models';
 import { TODO_STATUS_LABEL } from '@/domain/todos/status';
 import { Bot, Download, Plus, Search, Workflow } from 'lucide-react';
+import { TodoOwnerFilter } from './TodoOwnerFilter';
 
 interface TodoToolbarProps {
   executors: TodoExecutorOption[];
+  owners: TodoOwner[];
   keyword: string;
   status?: TodoStatus;
   executorFilter?: string;
+  ownerFilters: string[];
   total: number;
   onKeywordChange: (value: string) => void;
   onStatusChange: (value: TodoStatus | undefined) => void;
   onExecutorFilterChange: (value: string | undefined) => void;
+  onOwnerFilterChange: (values: string[]) => void;
   onAutomation: () => void;
   onBotTeams: () => void;
   onImportDima: () => void;
@@ -35,13 +39,16 @@ export function todoExecutorFilterValue(executor: Pick<TodoExecutorOption, 'type
 
 export function TodoToolbar({
   executors,
+  owners,
   keyword,
   status,
   executorFilter,
+  ownerFilters,
   total,
   onKeywordChange,
   onStatusChange,
   onExecutorFilterChange,
+  onOwnerFilterChange,
   onAutomation,
   onBotTeams,
   onImportDima,
@@ -74,11 +81,11 @@ export function TodoToolbar({
           value={executorFilter ?? 'all'}
           onValueChange={(value) => onExecutorFilterChange(value === 'all' ? undefined : value)}
         >
-          <SelectTrigger aria-label="负责人" className="h-8 w-40 rounded-lg text-xs">
-            <SelectValue placeholder="全部负责人" />
+          <SelectTrigger aria-label="执行方" className="h-8 w-40 rounded-lg text-xs">
+            <SelectValue placeholder="全部执行方" />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="all">全部负责人</SelectItem>
+            <SelectItem value="all">全部执行方</SelectItem>
             {bots.length ? (
               <SelectGroup>
                 <div className="px-2 pb-1 pt-2 text-[11px] font-medium text-muted-foreground">Bot</div>
@@ -101,6 +108,8 @@ export function TodoToolbar({
             ) : null}
           </SelectContent>
         </Select>
+
+        <TodoOwnerFilter values={ownerFilters} options={owners} onChange={onOwnerFilterChange} />
 
         <div className="relative w-48">
           <Search

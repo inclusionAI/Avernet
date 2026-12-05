@@ -264,6 +264,7 @@ export interface TodoListQuery {
   status?: TodoStatus;
   botId?: string;
   templateId?: string;
+  ownerIds?: string[];
   page: number;
   pageSize: number;
 }

@@ -93,6 +93,7 @@ from .dima_import_schemas import (
     ImportDimaTodosRequest,
     ImportDimaTodosResponse,
 )
+from .owner_filter import OwnerFilterDep
 
 from .schemas import (
     CancelTodoRequest,
@@ -144,6 +145,7 @@ async def list_todos(
     request: Request,
     page_params: PageParamsDep,
     principal: PrincipalDep,
+    owner_filter: OwnerFilterDep,
     user_id: str = Query(min_length=1, description=USER_ID_DESCRIPTION),
     space_id: int = Query(
         gt=0,
@@ -182,6 +184,7 @@ async def list_todos(
         status=status,
         bot_id=bot_id,
         template_id=template_id,
+        owner_ids=owner_filter.owner_ids,
         page=page_params.page,
         page_size=page_params.page_size,
     )

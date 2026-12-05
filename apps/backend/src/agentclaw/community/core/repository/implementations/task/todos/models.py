@@ -83,6 +83,7 @@ class TodoModel(Base):
     participant_bindings_json = Column(Text, nullable=False, default="[]")
     bot_id = Column(String(256), nullable=True)
     bot_name = Column(String(256), nullable=True)
+    owner_user_id = Column(String(256), nullable=False, default="")
     status = Column(String(32), nullable=False)
     collab_context_id = Column(String(256), nullable=True)
     product_collet_id = Column(AutoIncrementBigInteger, nullable=True)
@@ -118,6 +119,15 @@ class TodoModel(Base):
             "avernet_tenant",
             "env",
             "space_id",
+            "gmt_create",
+            "id",
+        ),
+        Index(
+            "idx_todo_space_owner",
+            "avernet_tenant",
+            "env",
+            "space_id",
+            "owner_user_id",
             "gmt_create",
             "id",
         ),
@@ -189,6 +199,8 @@ class TodoModel(Base):
                     else owner_id
                 )
                 return owner_id, owner_name
+        if self.owner_user_id:
+            return self.owner_user_id, self.owner_user_id
         return self.created_by, self.created_by
 
 
