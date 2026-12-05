@@ -5,7 +5,7 @@ from avernet_e2e.marker import e2e_case
     id="BACKEND-EMPLOYEE-001",
     layer="service-api",
     suite="backend-employee",
-    state="draft",
+    state="ready",
     covers=[
         "GET /api/digital-employee/settings",
         "GET /openapi/v1/bots/metadata/digital-employees",

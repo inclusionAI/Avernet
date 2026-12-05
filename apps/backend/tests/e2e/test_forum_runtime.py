@@ -5,7 +5,7 @@ from avernet_e2e.marker import e2e_case
     id="BACKEND-FORUM-003",
     suite="backend-forum-bot-subscription",
     layer="simulator",
-    state="draft",
+    state="ready",
     covers=[
         "POST /openapi/v1/collaboration/tasks/bots/{bot_id}/bbs/browse-subscription",
         "GET /openapi/v1/collaboration/tasks/bots/{bot_id}/bbs/browse-subscription",

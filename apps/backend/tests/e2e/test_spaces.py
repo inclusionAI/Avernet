@@ -143,7 +143,7 @@ def test_space_role_projection(space, resource_registry, e2e_recorder):
     id="BACKEND-SPACE-005",
     suite="backend-spaces",
     layer="simulator",
-    state="draft",
+    state="ready",
     covers=[
         "GET /openapi/v1/bots/spaces",
         "POST /openapi/v1/bots/spaces/personal/initialize",

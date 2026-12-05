@@ -5,7 +5,7 @@ from avernet_e2e.marker import e2e_case
     id="BACKEND-ROUTINE-001",
     layer="simulator",
     suite="backend-routines",
-    state="draft",
+    state="ready",
     covers=[
         "POST /openapi/v1/bots/{bot_id}/routines",
         "PATCH /openapi/v1/bots/{bot_id}/routines/{routine_id}",
@@ -103,7 +103,7 @@ def test_run_history(bot_path, api, sim_api, track, e2e_recorder):
     id="BACKEND-CHANNEL-001",
     suite="backend-channel-configuration",
     layer="simulator",
-    state="draft",
+    state="ready",
     covers=[
         "GET /openapi/v1/bots/{bot_id}/channels",
         "POST /openapi/v1/bots/{bot_id}/channels",
@@ -155,7 +155,7 @@ def test_inactive_channel(bot_path, api, sim_api, track, e2e_recorder):
     id="BACKEND-HOSTING-001",
     suite="backend-hosting-eligibility",
     layer="simulator",
-    state="draft",
+    state="ready",
     covers=[
         "GET /openapi/v1/bots/{bot_id}/dws-hosting",
         "GET /openapi/v1/bots/{bot_id}/dws-hosting/settings",
@@ -198,7 +198,7 @@ def test_service_bot_hosting_guard(service_bot, api, sim_api, e2e_recorder):
     id="BACKEND-CODING-001",
     suite="backend-coding-work-items",
     layer="simulator",
-    state="draft",
+    state="ready",
     covers=["GET /openapi/v1/bots/aicoding/work-items"],
     summary="Reject invalid scan filters and reconcile the echoed filter and per-bot scan budget",
 )

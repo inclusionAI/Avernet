@@ -5,7 +5,7 @@ from avernet_e2e.marker import e2e_case
     id="BACKEND-METADATA-001",
     suite="backend-bot-metadata",
     layer="simulator",
-    state="draft",
+    state="ready",
     covers=[
         "POST /openapi/v1/bots/{bot_id}/render-screens",
         "PATCH /openapi/v1/bots/{bot_id}/render-screens/{render_screen_id}",
@@ -47,7 +47,7 @@ def test_screen_bundle_replacement(
     id="BACKEND-METADATA-002",
     suite="backend-bot-metadata",
     layer="simulator",
-    state="draft",
+    state="ready",
     covers=[
         "PUT /openapi/v1/bots/{bot_id}/avatar",
         "GET /openapi/v1/bots/{bot_id}/avatar",
@@ -68,7 +68,7 @@ def test_avatar_projection(bot_path, api, sim_api, e2e_recorder):
     id="BACKEND-METADATA-003",
     suite="backend-bot-metadata",
     layer="simulator",
-    state="draft",
+    state="ready",
     covers=[
         "GET /openapi/v1/bots",
         "GET /openapi/v1/bots/all",
@@ -105,7 +105,7 @@ def test_inventory_identity(bot_path, api, sim_api, e2e_recorder):
     id="BACKEND-METADATA-004",
     suite="backend-bot-metadata",
     layer="simulator",
-    state="draft",
+    state="ready",
     covers=[
         "POST /openapi/v1/bots/{bot_id}/links",
         "GET /openapi/v1/bots/{bot_id}/links",
@@ -142,7 +142,7 @@ def test_resource_links(bot_path, api, sim_api, resource_registry, e2e_recorder)
     id="BACKEND-COPY-001",
     suite="backend-bot-copy",
     layer="simulator",
-    state="draft",
+    state="ready",
     covers=[
         "POST /openapi/v1/bots/copy",
         "GET /openapi/v1/bots/{bot_id}",
@@ -232,7 +232,7 @@ def test_bot_initialization(bot_path, api, sim_api, e2e_recorder):
     id="BACKEND-MANAGED-001",
     suite="backend-managed-bots",
     layer="simulator",
-    state="draft",
+    state="ready",
     covers=[
         "POST /openapi/v1/bots/template-queries",
         "POST /openapi/v1/bots/template-config-for-others",

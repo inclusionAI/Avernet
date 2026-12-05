@@ -5,7 +5,7 @@ from avernet_e2e.marker import e2e_case
     id="BACKEND-SKILLCAT-001",
     suite="backend-repository-skill-catalog",
     layer="simulator",
-    state="draft",
+    state="ready",
     covers=[
         "GET /openapi/v1/bots/skills/repository",
         "GET /openapi/v1/bots/skills/repository/tree",
@@ -56,7 +56,7 @@ def test_repository_discovery(api, baseline, sim_api, e2e_recorder):
     id="BACKEND-SKILLCAT-002",
     suite="backend-external-skill-market",
     layer="simulator",
-    state="draft",
+    state="ready",
     covers=[
         "GET /openapi/v1/bots/market/skill-center/tags",
         "POST /openapi/v1/bots/market/skill-center/skills",

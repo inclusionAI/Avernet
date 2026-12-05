@@ -5,7 +5,7 @@ from avernet_e2e.marker import e2e_case
     id="BACKEND-MCP-001",
     suite="backend-mcp-catalog",
     layer="simulator",
-    state="draft",
+    state="ready",
     covers=[
         "GET /openapi/v1/bots/mcp/tenants",
         "GET /openapi/v1/bots/mcp/servers",
@@ -49,7 +49,7 @@ def test_catalog_identity(api, baseline, sim_api, e2e_recorder):
     id="BACKEND-MCP-002",
     suite="backend-mcp-activation",
     layer="simulator",
-    state="draft",
+    state="ready",
     covers=[
         "GET /openapi/v1/bots/{bot_id}/mcps",
         "POST /openapi/v1/bots/{bot_id}/mcps/{server_code}/activate",
@@ -94,7 +94,7 @@ def test_activation_and_config(bot_path, api, baseline, sim_api, e2e_recorder):
     id="BACKEND-MCP-003",
     suite="backend-mcp-user-settings",
     layer="simulator",
-    state="draft",
+    state="ready",
     covers=[
         "GET /openapi/v1/bots/mcp/servers/{server_code}/config",
         "PUT /openapi/v1/bots/mcp/servers/{server_code}/config",

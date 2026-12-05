@@ -120,7 +120,7 @@ def test_issued_identity(bot_path, api, sim_api, e2e_recorder):
     id="BACKEND-GRANT-002",
     suite="backend-app-grants",
     layer="simulator",
-    state="draft",
+    state="ready",
     covers=[
         "POST /openapi/v1/bots/{bot_id}/authorized-apps",
         "GET /openapi/v1/bots/{bot_id}/authorized-apps",

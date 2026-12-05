@@ -46,7 +46,7 @@ def register_draft(path, api, resource_registry):
     id="BACKEND-AUTHOR-001",
     suite="backend-space-skill-authoring",
     layer="simulator",
-    state="draft",
+    state="ready",
     covers=[
         "POST /openapi/v1/bots/spaces/{space_id}/skills",
         "GET /openapi/v1/bots/spaces/{space_id}/skills",
@@ -99,7 +99,7 @@ def test_revision_conflict(draft, api, sim_api, e2e_recorder):
     id="BACKEND-AUTHOR-002",
     suite="backend-space-skill-grants",
     layer="simulator",
-    state="draft",
+    state="ready",
     covers=[
         "POST /openapi/v1/bots/spaces/{space_id}/skills/{skill_id}/draft/lease/takeover",
         "GET /openapi/v1/bots/spaces/{space_id}/skills/{skill_id}/grants",
@@ -165,7 +165,7 @@ def test_manager_lifecycle(draft, api, sim_api, resource_registry, e2e_recorder)
     id="BACKEND-AUTHOR-003",
     suite="backend-skill-publication",
     layer="simulator",
-    state="draft",
+    state="ready",
     covers=[
         "GET /openapi/v1/bots/spaces/{space_id}/skills/consumable",
         "GET /openapi/v1/bots/spaces/{space_id}/skills/{skill_id}/versions",
@@ -204,7 +204,7 @@ def test_unpublished_package(draft, api, sim_api, e2e_recorder):
     id="BACKEND-AUTHOR-004",
     suite="backend-skill-lifecycle-guards",
     layer="simulator",
-    state="draft",
+    state="ready",
     covers=[
         "POST /openapi/v1/bots/spaces/{space_id}/skills/{skill_id}/draft/upgrade",
         "POST /openapi/v1/bots/spaces/{space_id}/skills/{skill_id}/versions/{version}/copy",
@@ -267,7 +267,7 @@ def test_draft_transition_guards(draft, api, binary_api, sim_api, e2e_recorder):
     id="BACKEND-AUTHOR-005",
     suite="backend-skill-git-source",
     layer="simulator",
-    state="draft",
+    state="ready",
     covers=[
         "POST /openapi/v1/bots/spaces/{space_id}/skills/import-from-git",
         "POST /openapi/v1/bots/spaces/{space_id}/skills/{skill_id}/draft/refresh-from-git",

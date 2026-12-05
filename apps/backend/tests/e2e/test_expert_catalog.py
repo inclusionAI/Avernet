@@ -9,7 +9,7 @@ from avernet_e2e.marker import e2e_case
     id="BACKEND-EXPERT-001",
     layer="simulator",
     suite="backend-expert-catalog",
-    state="draft",
+    state="ready",
     covers=[
         "GET /openapi/v1/experts",
         "GET /openapi/v1/experts/categories",

@@ -40,7 +40,7 @@ def test_task_projections(api, baseline, sim_api, e2e_recorder):
     id="BACKEND-COLLAB-002",
     suite="backend-task-intake",
     layer="service-api",
-    state="draft",
+    state="ready",
     covers=[
         "POST /openapi/v1/collaboration/tasks/execute",
         "GET /openapi/v1/collaboration/tasks/list",
@@ -74,7 +74,7 @@ def test_rejected_intake(signed_api, resource_registry, e2e_recorder):
     id="BACKEND-COLLAB-003",
     suite="backend-task-feedback",
     layer="service-api",
-    state="draft",
+    state="ready",
     covers=[
         "POST /openapi/v1/collaboration/tasks/feedback",
         "GET /openapi/v1/collaboration/tasks/feedback",
@@ -102,7 +102,7 @@ def test_invalid_feedback(signed_api, resource_registry, e2e_recorder):
     id="BACKEND-COLLAB-004",
     suite="backend-task-grants",
     layer="simulator",
-    state="draft",
+    state="ready",
     covers=[
         "POST /openapi/v1/collaboration/tasks/grant",
         "POST /openapi/v1/collaboration/tasks/revoke",
@@ -146,7 +146,7 @@ def test_task_claim_grant(bot_path, api, sim_api, resource_registry, e2e_recorde
     id="BACKEND-COLLAB-005",
     suite="backend-risk-admission",
     layer="simulator",
-    state="draft",
+    state="ready",
     covers=[
         "POST /openapi/v1/collaboration/bots/{bot_id}/public/risk-checks",
         "GET /openapi/v1/collaboration/bots/{bot_id}/public/risk-checks/current",
@@ -185,7 +185,7 @@ def test_risk_admission(bot_path, api, sim_api, e2e_recorder):
     id="BACKEND-COLLAB-006",
     suite="backend-collaboration-context",
     layer="simulator",
-    state="draft",
+    state="ready",
     covers=[
         "POST /openapi/v1/collaboration/task/context_collab",
         "GET /openapi/v1/collaboration/task/context_collab/{collab_context_id}",
@@ -241,7 +241,7 @@ def test_context_version(api, baseline, sim_api, e2e_recorder):
     id="BACKEND-COLLAB-007",
     suite="backend-task-configuration",
     layer="simulator",
-    state="draft",
+    state="ready",
     covers=["POST /openapi/v1/collaboration/tasks/config/match"],
     summary="Match a known routing value and refuse a different candidate without exposing the stored rule",
 )
@@ -258,7 +258,7 @@ def test_routing_match(api, sim_api, baseline, e2e_recorder):
     id="BACKEND-COLLAB-008",
     suite="backend-task-grant-reconciliation",
     layer="simulator",
-    state="draft",
+    state="ready",
     covers=[
         "POST /openapi/v1/collaboration/tasks/bot-grants/reconcile",
         "POST /openapi/v1/collaboration/tasks/grant",

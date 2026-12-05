@@ -22,7 +22,7 @@ def skill_set(bot_path, api, sim_api, track):
     id="BACKEND-SKILLS-001",
     layer="simulator",
     suite="backend-skill-sets",
-    state="draft",
+    state="ready",
     covers=[
         "POST /openapi/v1/bots/{bot_id}/skill-sets",
         "GET /openapi/v1/bots/{bot_id}/skill-sets",
@@ -44,7 +44,7 @@ def test_duplicate_and_rename(skill_set, api, sim_api, e2e_recorder):
     id="BACKEND-SKILLS-002",
     layer="simulator",
     suite="backend-skill-sets",
-    state="draft",
+    state="ready",
     covers=[
         "DELETE /openapi/v1/bots/{bot_id}/skill-sets/{set_id}",
         "POST /openapi/v1/bots/{bot_id}/skill-sets/{set_id}/deactivate",
@@ -64,7 +64,7 @@ def test_active_deletion_guard(skill_set, api, sim_api, e2e_recorder):
     id="BACKEND-SKILLS-003",
     suite="backend-skill-set-membership",
     layer="simulator",
-    state="draft",
+    state="ready",
     covers=[
         "POST /openapi/v1/bots/{bot_id}/skill-sets/{set_id}/activate",
         "GET /openapi/v1/bots/{bot_id}/skill-sets/resources",
@@ -103,7 +103,7 @@ def test_empty_set_permissions(skill_set, api, sim_api, e2e_recorder):
     id="BACKEND-SKILLS-004",
     suite="backend-local-skill-distribution",
     layer="simulator",
-    state="draft",
+    state="ready",
     covers=[
         "POST /openapi/v1/bots/skills/upload",
         "POST /openapi/v1/bots/{bot_id}/skills",
@@ -243,7 +243,7 @@ def test_local_skill_package(
     id="BACKEND-SKILLS-005",
     suite="backend-skill-set-mcp",
     layer="simulator",
-    state="draft",
+    state="ready",
     covers=[
         "PUT /openapi/v1/bots/{bot_id}/skill-sets/{set_id}/mcps/{server_code}",
         "DELETE /openapi/v1/bots/{bot_id}/skill-sets/{set_id}/mcps/{server_code}",
@@ -279,7 +279,7 @@ def test_mcp_membership(skill_set, api, baseline, sim_api, e2e_recorder):
     id="BACKEND-SKILLS-006",
     suite="backend-skill-center-reference-admission",
     layer="simulator",
-    state="draft",
+    state="ready",
     covers=[
         "POST /openapi/v1/bots/{bot_id}/skill-sets/{set_id}/skill-center-references",
         "GET /openapi/v1/bots/{bot_id}/skill-sets/{set_id}/skill-center-references",

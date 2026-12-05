@@ -37,7 +37,7 @@ def promote(bot_path, api, sim_api, e2e_recorder):
     id="BACKEND-GENOME-001",
     layer="simulator",
     suite="backend-genome",
-    state="draft",
+    state="ready",
     covers=[
         "POST /openapi/v1/bots/{bot_id}/genome/revisions:capture",
         "GET /openapi/v1/bots/{bot_id}/genome/revisions/{rev}",
@@ -59,7 +59,7 @@ def test_capture_is_idempotent(bot_path, api, sim_api, e2e_recorder):
     id="BACKEND-GENOME-002",
     layer="simulator",
     suite="backend-genome",
-    state="draft",
+    state="ready",
     covers=[
         "PUT /openapi/v1/bots/{bot_id}/genome/refs/draft",
         "GET /openapi/v1/bots/{bot_id}/genome/refs",
@@ -85,7 +85,7 @@ def test_draft_compare_and_swap(bot_path, sim_api, api, e2e_recorder):
     id="BACKEND-GENOME-003",
     suite="backend-genome",
     layer="simulator",
-    state="draft",
+    state="ready",
     covers=[
         "POST /openapi/v1/bots/{bot_id}/genome/revisions",
         "GET /openapi/v1/bots/{bot_id}/genome/revisions",
@@ -152,7 +152,7 @@ def test_promote_persona(bot_path, api, sim_api, e2e_recorder, promote):
     id="BACKEND-GENOME-004",
     suite="backend-genome",
     layer="simulator",
-    state="draft",
+    state="ready",
     covers=[
         "PUT /openapi/v1/bots/{bot_id}/genome/content",
         "GET /openapi/v1/bots/{bot_id}/genome/content/{digest}",
@@ -185,7 +185,7 @@ def test_genome_content_digest(bot_path, sim_api, binary_api, e2e_recorder):
     id="BACKEND-GENOME-005",
     suite="backend-genome",
     layer="simulator",
-    state="draft",
+    state="ready",
     covers=[
         "PUT /openapi/v1/bots/{bot_id}/genome/policy",
         "GET /openapi/v1/bots/{bot_id}/genome/revisions/{rev}",

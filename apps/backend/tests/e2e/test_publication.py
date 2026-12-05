@@ -5,7 +5,7 @@ from avernet_e2e.marker import e2e_case
     id="BACKEND-PUBLISH-001",
     suite="backend-publication",
     layer="simulator",
-    state="draft",
+    state="ready",
     covers=[
         "POST /openapi/v1/bots",
         "GET /openapi/v1/bots/{bot_id}/lifecycle/approval",
@@ -39,7 +39,7 @@ def test_publication_approval_policy(service_bot, api, sim_api, e2e_recorder):
     id="BACKEND-PUBLISH-002",
     suite="backend-publication",
     layer="simulator",
-    state="draft",
+    state="ready",
     covers=[
         "POST /openapi/v1/bots/{bot_id}/lifecycle/restart",
         "POST /openapi/v1/bots/{bot_id}/lifecycle/retry",
@@ -75,7 +75,7 @@ def test_unpublished_transition_guards(service_bot, api, sim_api, e2e_recorder):
     id="BACKEND-LOCK-001",
     suite="backend-service-editors",
     layer="simulator",
-    state="draft",
+    state="ready",
     covers=[
         "POST /openapi/v1/bots/{bot_id}/edit-lock",
         "GET /openapi/v1/bots/{bot_id}/edit-lock",
@@ -159,7 +159,7 @@ def test_editor_lock_transfer(
     id="BACKEND-PUBLISH-003",
     suite="backend-publication",
     layer="simulator",
-    state="draft",
+    state="ready",
     covers=[
         "POST /openapi/v1/bots/{bot_id}/lifecycle/{publication_id}/upgrade",
         "POST /openapi/v1/bots/{bot_id}/lifecycle/reset-to-draft",
@@ -196,7 +196,7 @@ def test_initial_publication_guard(service_bot, api, sim_api, e2e_recorder):
     id="BACKEND-PUBLISH-004",
     suite="backend-publication",
     layer="simulator",
-    state="draft",
+    state="ready",
     covers=[
         "POST /openapi/v1/bots/{bot_id}/lifecycle/upgrade",
         "GET /openapi/v1/bots/{bot_id}/classification",

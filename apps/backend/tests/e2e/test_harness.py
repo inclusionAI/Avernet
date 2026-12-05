@@ -5,7 +5,7 @@ from avernet_e2e.marker import e2e_case
     id="BACKEND-HARNESS-001",
     suite="backend-harness",
     layer="simulator",
-    state="draft",
+    state="ready",
     covers=[
         "GET /openapi/v1/bots/{bot_id}/harness/dim-history",
         "GET /openapi/v1/bots/{bot_id}/harness/dim-report",
@@ -40,7 +40,7 @@ def test_missing_patch_preserves_reports(bot_path, api, sim_api, e2e_recorder):
     id="BACKEND-HARNESS-002",
     suite="backend-harness",
     layer="simulator",
-    state="draft",
+    state="ready",
     covers=[
         "POST /openapi/v1/bots/{bot_id}/harness/diagnose",
         "GET /openapi/v1/bots/{bot_id}/harness/dim-history",

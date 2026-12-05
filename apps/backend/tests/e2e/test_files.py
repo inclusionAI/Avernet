@@ -10,7 +10,7 @@ from avernet_e2e.marker import e2e_case
     id="BACKEND-FILES-001",
     layer="simulator",
     suite="backend-files",
-    state="draft",
+    state="ready",
     covers=[
         "POST /openapi/v1/bots/{bot_id}/resources/mkdir",
         "POST /openapi/v1/bots/{bot_id}/resources/upload",
@@ -125,7 +125,7 @@ def test_workspace_compatibility(
     id="BACKEND-IDENTITY-001",
     suite="backend-workspace-identity",
     layer="simulator",
-    state="draft",
+    state="ready",
     covers=[
         "GET /openapi/v1/bots/identity/{bot_id}",
         "GET /openapi/v1/bots/identity/{bot_id}/{file_type}",

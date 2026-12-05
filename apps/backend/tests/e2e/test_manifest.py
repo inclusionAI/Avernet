@@ -5,7 +5,7 @@ from avernet_e2e.marker import e2e_case
     id="BACKEND-MANIFEST-001",
     suite="backend-manifest",
     layer="simulator",
-    state="draft",
+    state="ready",
     covers=[
         "GET /openapi/v1/bots/{bot_id}/config-manifest",
         "GET /openapi/v1/bots/{bot_id}/config-manifest/capabilities",
@@ -45,7 +45,7 @@ def test_manifest_preview_preserves_history(bot_path, api, sim_api, e2e_recorder
     id="BACKEND-MANIFEST-002",
     suite="backend-manifest",
     layer="simulator",
-    state="draft",
+    state="ready",
     covers=[
         "PUT /openapi/v1/bots/{bot_id}/config-manifest",
         "GET /openapi/v1/bots/{bot_id}/config-manifest",

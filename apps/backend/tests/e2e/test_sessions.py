@@ -16,7 +16,7 @@ def session(bot_path, api, track):
     id="BACKEND-SESSION-001",
     layer="simulator",
     suite="backend-sessions",
-    state="draft",
+    state="ready",
     covers=[
         "POST /openapi/v1/bots/{bot_id}/sessions",
         "PATCH /openapi/v1/bots/{bot_id}/sessions/{session_id}",
@@ -38,7 +38,7 @@ def test_session_rename(session, api, sim_api, e2e_recorder):
     id="BACKEND-SESSION-002",
     layer="simulator",
     suite="backend-sessions",
-    state="draft",
+    state="ready",
     covers=[
         "PUT /openapi/v1/bots/{bot_id}/sessions/{session_id}/favorite",
         "GET /openapi/v1/bots/{bot_id}/sessions/favorites",
@@ -65,7 +65,7 @@ def test_session_favorites(session, api, sim_api, e2e_recorder):
     id="BACKEND-SESSION-003",
     suite="backend-sessions",
     layer="simulator",
-    state="draft",
+    state="ready",
     covers=[
         "GET /openapi/v1/bots/sessions/{bot_id}",
         "POST /openapi/v1/bots/sessions/{bot_id}",
@@ -175,7 +175,7 @@ def test_attachment_materialization(
     id="BACKEND-TRACE-001",
     suite="backend-trace-discovery",
     layer="simulator",
-    state="draft",
+    state="ready",
     covers=[
         "GET /openapi/v1/bots/logs/groups/{group_id}/traces",
         "GET /openapi/v1/bots/logs/tasks/{biz_scene}/{biz_task_id}/traces",

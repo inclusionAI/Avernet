@@ -5,7 +5,7 @@ from avernet_e2e.marker import e2e_case
     id="BACKEND-CALLER-001",
     suite="backend-caller-identity",
     layer="simulator",
-    state="draft",
+    state="ready",
     covers=[
         "GET /openapi/v1/bots/{bot_id}/caller-context",
         "PATCH /openapi/v1/bots/{bot_id}/clis/{cli_code}/call-type",
@@ -38,7 +38,7 @@ def test_personal_bot_caller_guard(bot_path, api, sim_api, e2e_recorder):
     id="BACKEND-CALLER-002",
     suite="backend-caller-identity",
     layer="simulator",
-    state="draft",
+    state="ready",
     covers=[
         "PATCH /openapi/v1/bots/{bot_id}/caller-instances/{caller_user_id}/token-expiry",
         "GET /openapi/v1/bots/{bot_id}/caller-instance/status",

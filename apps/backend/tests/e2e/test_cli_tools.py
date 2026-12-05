@@ -21,7 +21,7 @@ def cli_tool_executable(sim_api, baseline, e2e_recorder):
     id="BACKEND-CLI-001",
     suite="backend-cli-tool-delivery",
     layer="simulator",
-    state="draft",
+    state="ready",
     covers=[
         "POST /openapi/v1/bots/{bot_id}/cli-tools",
         "GET /openapi/v1/bots/{bot_id}/cli-tools",

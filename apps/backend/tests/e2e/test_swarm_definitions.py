@@ -71,7 +71,7 @@ def test_definition_history(backend_client, resource_registry, e2e_recorder):
     id="BACKEND-SWARM-003",
     suite="backend-swarm-run-admission",
     layer="service-api",
-    state="draft",
+    state="ready",
     covers=["POST /openapi/v1/agentswarm/runs", "GET /openapi/v1/agentswarm/runs"],
     summary="Refuse a Bot-agent run without its passport source before allocating a run",
 )

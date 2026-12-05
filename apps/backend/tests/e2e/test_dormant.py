@@ -5,7 +5,7 @@ from avernet_e2e.marker import e2e_case
     id="BACKEND-DORMANT-001",
     layer="simulator",
     suite="backend-dormant",
-    state="draft",
+    state="ready",
     covers=[
         "POST /openapi/v1/bots/{bot_id}/recycle",
         "POST /openapi/v1/bots/{bot_id}/activate",

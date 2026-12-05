@@ -7,7 +7,7 @@ from avernet_e2e.marker import e2e_case
     id="BACKEND-EDITOR-001",
     layer="simulator",
     suite="backend-editors",
-    state="draft",
+    state="ready",
     covers=[
         "PUT /openapi/v1/bots/{bot_id}/space",
         "POST /openapi/v1/bots/{bot_id}/skill-sets",

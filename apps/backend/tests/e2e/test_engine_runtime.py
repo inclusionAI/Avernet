@@ -5,7 +5,7 @@ from avernet_e2e.marker import e2e_case
     id="BACKEND-ENGINE-001",
     suite="backend-engine",
     layer="simulator",
-    state="draft",
+    state="ready",
     covers=[
         "GET /openapi/v1/bots/{bot_id}/engine/available",
         "GET /openapi/v1/bots/engine/{bot_id}/available",
@@ -58,7 +58,7 @@ def test_engine_restart(bot_path, api, sim_api, e2e_recorder):
     id="BACKEND-ENGINE-002",
     suite="backend-engine",
     layer="simulator",
-    state="draft",
+    state="ready",
     covers=[
         "PUT /openapi/v1/bots/{bot_id}/startup-script",
         "GET /openapi/v1/bots/{bot_id}/startup-script",
@@ -85,7 +85,7 @@ def test_startup_script(bot_path, api, sim_api, e2e_recorder):
     id="BACKEND-ENGINE-003",
     suite="backend-engine",
     layer="simulator",
-    state="draft",
+    state="ready",
     covers=[
         "POST /openapi/v1/bots/{bot_id}/diagnostics/health-check",
         "GET /openapi/v1/bots/{bot_id}/diagnostics/health",
@@ -115,7 +115,7 @@ def test_diagnostic_scan(bot_path, api, sim_api, e2e_recorder):
     id="BACKEND-ENGINE-004",
     suite="backend-engine",
     layer="simulator",
-    state="draft",
+    state="ready",
     covers=[
         "GET /openapi/v1/bots/{bot_id}/engine/default-model",
         "GET /openapi/v1/bots/{bot_id}/models",
@@ -155,7 +155,7 @@ def test_runtime_model_catalog(bot_path, api, sim_api, e2e_recorder):
     id="BACKEND-ENGINE-005",
     suite="backend-engine",
     layer="simulator",
-    state="draft",
+    state="ready",
     covers=[
         "GET /openapi/v1/bots/{bot_id}/connection",
         "GET /openapi/v1/bots/connection/{bot_id}",
@@ -188,7 +188,7 @@ def test_runtime_views(bot_path, api, sim_api, e2e_recorder):
     id="BACKEND-ENGINE-006",
     suite="backend-engine",
     layer="simulator",
-    state="draft",
+    state="ready",
     covers=[
         "GET /openapi/v1/bots/{bot_id}/engine/config",
         "GET /openapi/v1/bots/{bot_id}/engine-config",

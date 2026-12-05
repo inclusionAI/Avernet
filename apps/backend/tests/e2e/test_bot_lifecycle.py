@@ -19,7 +19,7 @@ from avernet_e2e.sim_client import SimApiClient
         "GET /openapi/v1/bots/{bot_id}",
         "DELETE /openapi/v1/bots/{bot_id}",
     ],
-    state="draft",
+    state="ready",
     summary="Create Bot via OpenAPI manifest to READY and verify exact public readback",
 )
 def test_create_bot_with_manifest_to_ready(
@@ -51,7 +51,7 @@ def test_create_bot_with_manifest_to_ready(
     covers=[
         "GET /openapi/v1/bots/{bot_id}",
     ],
-    state="draft",
+    state="ready",
     summary="Hide private Bot detail from a non-owner with 404 and no Bot payload",
 )
 def test_non_owner_cannot_read_private_bot(
@@ -76,7 +76,7 @@ def test_non_owner_cannot_read_private_bot(
     id="BACKEND-BOT-003",
     layer="simulator",
     suite="backend-bot-lifecycle",
-    state="draft",
+    state="ready",
     covers=["PUT /openapi/v1/bots/{bot_id}", "GET /openapi/v1/bots/{bot_id}"],
     summary="Update bot metadata and verify ownership and identity survive",
 )

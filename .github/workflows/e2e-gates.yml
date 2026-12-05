@@ -7,13 +7,6 @@ on:
       - dev_refactory_collaboration
       - main
       - 'REL*'
-    paths:
-      - 'tests/e2e/**'
-      - 'apps/*/tests/e2e/**'
-      - 'apps/backend/**'
-      - 'FEATURE-MAP.md'
-      - 'docs/verify/**'
-      - '.github/workflows/e2e-gates.yml'
   push:
     branches:
       - dev
@@ -56,6 +49,9 @@ jobs:
 
       - name: Run E2E harness & gate self-tests
         run: uv run --project apps/backend python -m pytest tests/e2e/test_framework_self.py -v
+
+      - name: Run Backend service-api E2E suite
+        run: uv run --project apps/backend python -m pytest apps/backend/tests/e2e/ -v
 
       - name: Dump head public OpenAPI schema
         run: DEPLOY_PROFILE=test uv run --project apps/backend python apps/backend/scripts/dump_openapi.py /tmp/head_openapi.json

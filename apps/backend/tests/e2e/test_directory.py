@@ -5,7 +5,7 @@ from avernet_e2e.marker import e2e_case
     id="BACKEND-ORG-001",
     suite="backend-organization-directory",
     layer="service-api",
-    state="draft",
+    state="ready",
     covers=["GET /openapi/v1/org/user", "GET /openapi/v1/org/dept"],
     summary="Resolve a missing staff identifier and reconcile its absent department against directory search",
 )

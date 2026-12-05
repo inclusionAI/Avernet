@@ -64,7 +64,7 @@ def local_evaluation(backend_client, signed_api, e2e_recorder):
     id="BACKEND-EVAL-001",
     suite="backend-community-evaluation",
     layer="service-api",
-    state="draft",
+    state="ready",
     covers=[
         "GET /openapi/v1/bots/{bot_id}/eval/versions/{bot_version}",
         "POST /openapi/v1/bots/{bot_id}/eval/versions/{bot_version}/simple-cert/precheck",
@@ -143,7 +143,7 @@ def test_community_certification(local_evaluation, resource_registry, e2e_record
     id="BACKEND-EVAL-002",
     suite="backend-community-evaluation",
     layer="service-api",
-    state="draft",
+    state="ready",
     covers=[
         "POST /openapi/v1/bots/{bot_id}/eval/versions/{bot_version}/environments",
         "GET /openapi/v1/bots/{bot_id}/eval/versions/{bot_version}/environments/current",
@@ -180,7 +180,7 @@ def test_community_eval_environment(local_evaluation, resource_registry, e2e_rec
     id="BACKEND-EVAL-003",
     suite="backend-community-evaluation",
     layer="simulator",
-    state="draft",
+    state="ready",
     covers=[
         "GET /openapi/v1/bots/{bot_id}/eval/versions/{bot_version}/sample-sets",
         "GET /openapi/v1/bots/{bot_id}/eval/versions/{bot_version}/tasks/current",

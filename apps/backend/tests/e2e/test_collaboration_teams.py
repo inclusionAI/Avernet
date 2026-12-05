@@ -5,7 +5,7 @@ from avernet_e2e.marker import e2e_case
     id="BACKEND-TEAM-001",
     suite="backend-bot-team-revisions",
     layer="simulator",
-    state="draft",
+    state="ready",
     covers=[
         "GET /openapi/v1/collaboration/tasks/bot-teams",
         "POST /openapi/v1/collaboration/tasks/bot-teams",

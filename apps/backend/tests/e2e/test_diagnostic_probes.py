@@ -5,7 +5,7 @@ from avernet_e2e.marker import e2e_case
     id="BACKEND-PROBE-001",
     suite="backend-probe-admission",
     layer="service-api",
-    state="draft",
+    state="ready",
     covers=["GET /openapi/v1/bots/loadtest/hello"],
     summary="Compare the signed user response with missing and invalid principal admission at the load probe",
 )

@@ -52,7 +52,7 @@ def test_source_preview(api, baseline, sim_api, e2e_recorder):
     id="BACKEND-IMPORT-002",
     suite="backend-todo-auto-import-rules",
     layer="simulator",
-    state="draft",
+    state="ready",
     covers=[
         "GET /openapi/v1/collaboration/tasks/todos/sources/dima/auto-import-rules",
         "POST /openapi/v1/collaboration/tasks/todos/sources/dima/auto-import-rules",

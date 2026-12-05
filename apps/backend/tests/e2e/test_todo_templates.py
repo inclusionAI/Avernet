@@ -5,7 +5,7 @@ from avernet_e2e.marker import e2e_case
     id="BACKEND-TEMPLATE-001",
     suite="backend-todo-template-versions",
     layer="simulator",
-    state="draft",
+    state="ready",
     covers=[
         "GET /openapi/v1/collaboration/tasks/todo-template-capabilities",
         "POST /openapi/v1/collaboration/tasks/todos/from-template",

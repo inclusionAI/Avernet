@@ -5,7 +5,7 @@ from avernet_e2e.marker import e2e_case
     id="BACKEND-ORDER-001",
     suite="backend-work-order-inbox",
     layer="service-api",
-    state="draft",
+    state="ready",
     covers=[
         "GET /openapi/v1/bots/work-orders",
         "GET /openapi/v1/bots/work-orders/{work_order_id}",
@@ -63,7 +63,7 @@ def test_orphan_review(signed_api, e2e_recorder, resource_registry):
     id="BACKEND-ORDER-002",
     suite="backend-editor-requests",
     layer="simulator",
-    state="draft",
+    state="ready",
     covers=[
         "GET /openapi/v1/bots/{bot_id}/editor-request-policy",
         "PATCH /openapi/v1/bots/{bot_id}/editor-request-policy",
@@ -105,7 +105,7 @@ def test_owner_request(simulator_space, api, sim_api, e2e_recorder):
     id="BACKEND-ORDER-003",
     suite="backend-space-requests",
     layer="simulator",
-    state="draft",
+    state="ready",
     covers=[
         "POST /openapi/v1/bots/spaces/{space_id}/join-requests",
         "GET /openapi/v1/bots/work-orders",
