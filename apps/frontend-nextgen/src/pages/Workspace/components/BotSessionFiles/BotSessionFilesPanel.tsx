@@ -1,7 +1,9 @@
 import type { BotRuntimeStage } from '@/domain/botWorkshop';
-import { Button, Empty, IconButton, Skeleton } from '@/components/ui';
+import { Empty, IconButton, Skeleton } from '@/components/ui';
+import { Segmented } from '@/components/ui/Segmented';
 import { TooltipProvider } from '@/components/ui/Tooltip';
 import type { UseBotSessionBotResourcesResult } from '@/pages/Workspace/hooks/useBotSessionBotResources';
+import { useBotResourceDirectoryPreview } from '@/pages/Workspace/hooks/useBotResourceDirectoryPreview';
 import { useBotSessionFilePreview } from '@/pages/Workspace/hooks/useBotSessionFilePreview';
 import type { BotSessionFileView } from '@/services/workspace/botSessionFileService';
 import { cn } from '@/utils/cn';
@@ -35,6 +37,8 @@ export interface BotSessionFilesPanelProps {
   onDelete: (file: BotSessionFileView) => void;
   onDownload: (file: BotSessionFileView) => void;
   onReference: (file: BotSessionFileView) => void;
+  /** 「Bot 资源目录」Tab 文件行「引用到输入框」：路径文本直插输入框；缺省不渲染该按钮。 */
+  onReferenceResource?: (path: string) => void;
   /** 跳转 Bot 完整资源目录入口；不传则不渲染（好友 Bot 等场景）。 */
   resourceJump?: BotResourceJump;
   /** 「Bot 资源目录」只读 Tab 数据源（add-chat-drawer-bot-resource-tab）；缺省/false 时无 Tab 栏、单视图原样。 */
@@ -52,7 +56,7 @@ export interface BotResourceJump {
 
 /**
  * 单聊「资源管理」右侧副屏（dmore artboard-008 对齐）：
- * 48px 标题行 + 32px 筛选条（下划线 Tabs + 上传图标钮）+ 61px 紧排文件行。
+ * 48px 标题行 + 32px 筛选条（Segmented 分段控件 + 上传图标钮）+ 61px 紧排文件行。
  * 容器由父级提供（ResizableWorkspaceSidebar 语义）；内部为下钻式两视图：
  * 列表视图为主，点击文件行本体或行内「预览」按钮切到预览视图（带「返回文件列表」）；
  * 预览视图头部支持「引用到输入框」与「下载」。
@@ -75,6 +79,7 @@ export function BotSessionFilesPanel({
   onDelete,
   onDownload,
   onReference,
+  onReferenceResource,
   resourceJump,
   botResources,
   botResourceTabEnabled,
@@ -82,6 +87,9 @@ export function BotSessionFilesPanel({
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [category, setCategory] = useState<SessionFileCategory | 'all'>('all');
   const [resourceTab, setResourceTab] = useState<'session' | 'directory'>('session');
+  // 「Bot 资源目录」Tab 下钻预览目标（工作区相对路径；2026-12-04 验收：与「会话资源」预览统一为
+  // 同一下钻 PreviewPane，替代原悬浮抽屉）。null = 停留在目录树。
+  const [directoryPreviewPath, setDirectoryPreviewPath] = useState<string | null>(null);
   const showResourceTabs = Boolean(botResources && botResourceTabEnabled);
   const activeResourceTab = showResourceTabs && resourceTab === 'directory' ? 'directory' : 'session';
   // 面板挂载即触发一次列表刷新（对齐旧 Modal 的 open 转变 effect 语义；
@@ -137,6 +145,21 @@ export function BotSessionFilesPanel({
     ? { name: selectedFile.displayName, size: selectedFile.sizeBytes ?? 0 }
     : null;
 
+  // 目录下钻目标行：按工作区相对路径从数据源解析；换 Bot/换实例后数据源整体复位、
+  // 找不到同路径行时自动退回目录树（无需显式清理）。
+  const directoryPreviewItem = useMemo(
+    () =>
+      directoryPreviewPath
+        ? botResources?.resources.find((r) => r.path === directoryPreviewPath && r.type === 'file') ?? null
+        : null,
+    [directoryPreviewPath, botResources],
+  );
+  const directoryPreview = useBotResourceDirectoryPreview(
+    directoryPreviewItem?.path ?? null,
+    directoryPreviewItem?.name ?? '',
+    botResources?.preview ?? null,
+  );
+
   return (
     <aside className="flex h-full flex-col bg-background">
       {/* 标题行（设计稿：48px，标题 14px 左起 20px，16px 关闭 X 右起 20px）。 */}
@@ -173,11 +196,35 @@ export function BotSessionFilesPanel({
         />
       </div>
 
-      {/* 来源 Tab（openspec add-chat-drawer-bot-resource-tab）：非好友 Bot 露出，形态在 ResourceSourceTabs。 */}
-      {showResourceTabs ? <ResourceSourceTabs value={activeResourceTab} onChange={setResourceTab} /> : null}
+      {/* 来源 Tab（openspec add-chat-drawer-bot-resource-tab）：非好友 Bot 露出，形态在 ResourceSourceTabs。
+          下钻预览视图（selectedFile 非空，或目录 Tab 的 directoryPreviewItem 非空）不渲染——预览头部已有
+          「返回文件列表」导航，Tab 留在列表层露出即可（2026-12-04 验收拍板）。 */}
+      {showResourceTabs && !selectedFile && !directoryPreviewItem ? (
+        <ResourceSourceTabs value={activeResourceTab} onChange={setResourceTab} />
+      ) : null}
 
       {activeResourceTab === 'directory' && botResources ? (
-        <BotResourceDirectoryPane source={botResources} />
+        directoryPreviewItem ? (
+          /* 目录文件下钻预览（2026-12-04 验收）：与「会话资源」预览统一为同款 PreviewPane——
+             头部 返回目录树 + 引用 + 下载，正文富渲染（md 渲染/json 美化）由共享 PreviewBody
+             承担；数据源 useBotResourceDirectoryPreview（门禁：目录 API 仅图片/文本内容链路）。 */
+          <div data-testid="directory-files-preview" className="flex min-h-0 flex-1 flex-col">
+            <PreviewPane
+              file={{ name: directoryPreviewItem.name, size: directoryPreviewItem.size ?? 0 }}
+              filesStateEmpty={false}
+              preview={directoryPreview}
+              onBack={() => setDirectoryPreviewPath(null)}
+              onDownload={() => void botResources.download(directoryPreviewItem.path, 'file')}
+              onReference={onReferenceResource ? () => onReferenceResource(directoryPreviewItem.path) : undefined}
+            />
+          </div>
+        ) : (
+          <BotResourceDirectoryPane
+            source={botResources}
+            onReferenceFile={onReferenceResource}
+            onOpenPreview={setDirectoryPreviewPath}
+          />
+        )
       ) : selectedFile ? (
         /* 预览视图（下钻）：返回导航合并进 PreviewPane 头部，预览独享全部可用高度（无独立导航层）。 */
         <div data-testid="session-files-preview" className="flex min-h-0 flex-1 flex-col">
@@ -196,36 +243,24 @@ export function BotSessionFilesPanel({
         </div>
       ) : (
         <>
-          {/* 筛选条（设计稿：32px 高、发丝线下边、左起下划线 Tabs、右端 24px 边框上传钮）。 */}
-          <div className="flex h-[33px] shrink-0 items-center justify-between border-b-[0.5px] border-zinc-300/40 pl-5 pr-5">
+          {/* 筛选条（右端 24px 边框上传钮）。类型筛选改用 Segmented 分段控件
+              （2026-12-04 验收）：与来源 Tab 同为下划线形态时双层层级混淆，下层换分段控件
+              （bg-muted 容器 + 选中白底）与上层视觉区分；分段控件自带容器边界，原发丝线下边
+              同日验收去除——分割线职责留给上方来源 Tab 一条即可。
+              条高 40px（同日验收二轮）：28px 控件上下各留 6px 对称呼吸空间，
+              文件列表顶距由本条下缘 6px 统一承担（原 33px 条 + 列表 8px 顶距上下失衡）。 */}
+          <div className="flex h-10 shrink-0 items-center justify-between pl-5 pr-5">
             {readyFiles.length > 0 ? (
-              /* 间距修正：原 w-6 恰好等于二字标签宽度，标签之间零间距；
-                  改按设计稿 40px tab 节奏（8px 左右内距，紧排无额外 gap），
-                  下划线随文字收敛为 inset-x-2。 */
-              <div role="tablist" aria-label="资源类型筛选" className="flex h-8 self-end">
-                {categoryOptions.map((option) => {
-                  const active = option.value === effectiveCategory;
-                  return (
-                    <Button
-                      key={option.value}
-                      type="button"
-                      variant="ghost"
-                      role="tab"
-                      aria-selected={active}
-                      onClick={() => setCategory(option.value)}
-                      className={cn(
-                        'relative h-8 shrink-0 justify-center rounded-none border-0 px-2 text-xs leading-[18px]',
-                        active ? 'font-medium text-zinc-800' : 'font-normal text-muted-foreground hover:bg-transparent',
-                      )}
-                    >
-                      {option.label}
-                      {active && (
-                        <span aria-hidden className="absolute inset-x-2 bottom-0 h-0.5 rounded-full bg-zinc-800" />
-                      )}
-                    </Button>
-                  );
-                })}
-              </div>
+              <Segmented
+                aria-label="资源类型筛选"
+                value={effectiveCategory}
+                options={categoryOptions.map((option) => ({ value: option.value, label: option.label }))}
+                onChange={setCategory}
+                /* 尺寸收敛（2026-12-04 验收修复）：Segmented 默认按钮 h-8 + 容器内边距整体 36px，
+                   塞进 33px 筛选条垂直溢出、贴边错位；经组件扩展点压到 h-6（整体 28px）居中收进。 */
+                activeOptionClassName="h-6 px-2.5"
+                inactiveOptionClassName="h-6 px-2.5"
+              />
             ) : (
               <span />
             )}
@@ -239,8 +274,10 @@ export function BotSessionFilesPanel({
           </div>
 
           <div className="app-scrollbar flex min-h-0 flex-1 flex-col overflow-y-auto">
-            {/* 文件列表（设计稿：61px 紧排行，图标 20px + 文件名 13px + 元数据 11px；首行顶距 8px）。 */}
-            <div className="min-h-0 flex-1 pt-2">
+            {/* 文件列表（设计稿：61px 紧排行，图标 20px + 文件名 13px + 元数据 11px）。
+                首行顶距不再单设（原 pt-2 8px）：上下留白对称由筛选条 40px 高的 6px 统一承担
+                （2026-12-04 验收二轮，原 2.5px/10.5px 上下失衡）。 */}
+            <div className="min-h-0 flex-1">
               {isLoadingList && readyFiles.length === 0 ? (
                 /* 加载骨架与真实文件行同构：61px 行高 + 20px 图标位 + 文件名/元数据
                     双条描线，宽度按行错落模拟不同文件名；避免整版灰色实心块，
