@@ -42,17 +42,6 @@ class TodoStatus(StrEnum):
     PENDING_ACCEPTANCE = PENDING_ACTION
 
 
-# Public response schemas and workbench filters use this explicit order.
-TODO_STATUS_ORDER: tuple[TodoStatus, ...] = (
-    TodoStatus.NOT_STARTED,
-    TodoStatus.IN_PROGRESS,
-    TodoStatus.PENDING_ACTION,
-    TodoStatus.INTERRUPTED,
-    TodoStatus.COMPLETED,
-    TodoStatus.CANCELLED,
-)
-
-
 class AcceptanceVerdict(StrEnum):
     APPROVED = "approved"
     REJECTED = "rejected"

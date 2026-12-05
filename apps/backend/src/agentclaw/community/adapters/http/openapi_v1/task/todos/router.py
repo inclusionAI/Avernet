@@ -172,7 +172,11 @@ async def list_todos(
     ),
     service: TodoServiceProtocol = Injected(TodoServiceProtocol),
 ) -> Envelope[Page[TodoResponse]]:
-    """List the caller's Todos in the selected product Space."""
+    """List the caller's Todos in the selected product Space.
+
+    Results are ordered by business update time descending, with the Todo row
+    identity as a stable tie-breaker for pagination.
+    """
     actor_id = call_user(user_id=user_id, principal=principal)
     result = await run_in_threadpool(  # allow-run-in-threadpool
         service.list_todos,
