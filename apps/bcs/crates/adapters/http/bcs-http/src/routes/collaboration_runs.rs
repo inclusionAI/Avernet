@@ -14,9 +14,9 @@ use super::caller::authenticated_bot_from_headers;
 use super::{reject_judge_definition_value_when_unavailable, reject_judge_yaml_when_unavailable};
 use crate::state::HttpAppState;
 use bcs_service_api::{
-    AuthenticatedHumanCaller, CollaborationDefinitionRef, CollaborationRuntimeError,
-    HumanResponseSource, ListPendingHumanNodesCommand, RespondHumanNodeCommand,
-    RerunStateMachineCommand,
+    AuthenticatedHumanCaller, CancelStateMachineRunCommand, CollaborationDefinitionRef,
+    CollaborationRuntimeError, HumanResponseSource, ListPendingHumanNodesCommand,
+    RespondHumanNodeCommand, RerunStateMachineCommand,
     RuntimeParticipantBinding, SessionStateMachinePermissionCommand,
     StartSessionStateMachineRunCommand, StartStateMachineRunCommand,
     StateMachineRunAccessCommand, StateMachineRunView,
@@ -330,18 +330,45 @@ pub async fn cancel_state_machine_run(
     Json(body): Json<CancelStateMachineRunRequest>,
 ) -> Response {
     let authenticated_human = optional_authenticated_human(&state, &headers, &uri).await;
-    match state
-        .services
-        .collaboration_runtime
-        .cancel_state_machine_run_with_access(
-            StateMachineRunAccessCommand {
+    // A driver Bot can cancel a Run it created even when that Run contains
+    // HumanInput (and therefore the human-access check would reject a Bot
+    // token). The creator check is the server-side authority for this path;
+    // every other caller still goes through `..._with_access`.
+    let authenticated_bot = authenticated_bot_from_headers(&state, &headers).await.ok();
+    let bot_owns_run = match authenticated_bot.as_deref() {
+        Some(bot_id) => state
+            .services
+            .collaboration_runtime
+            .get_state_machine_run(&run_id)
+            .await
+            .ok()
+            .flatten()
+            .is_some_and(|view| view.run.created_by.as_deref() == Some(bot_id)),
+        None => false,
+    };
+    let cancelled = if bot_owns_run {
+        state
+            .services
+            .collaboration_runtime
+            .cancel_state_machine_run(CancelStateMachineRunCommand {
                 run_id,
-                authenticated_human,
-            },
-            body.reason,
-        )
-        .await
-    {
+                reason: body.reason,
+            })
+            .await
+    } else {
+        state
+            .services
+            .collaboration_runtime
+            .cancel_state_machine_run_with_access(
+                StateMachineRunAccessCommand {
+                    run_id,
+                    authenticated_human,
+                },
+                body.reason,
+            )
+            .await
+    };
+    match cancelled {
         Ok(view) => Json(view).into_response(),
         Err(error) => collaboration_error_to_response(error),
     }

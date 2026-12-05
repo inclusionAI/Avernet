@@ -10,10 +10,10 @@ use axum::routing::{get, post};
 use axum::Router;
 use bcs_service_api::application::v1::{ApplicationError, AuthenticatedCaller, AuthenticatedUserIdentity};
 use bcs_service_api::application::{
-    AuthenticatedHumanCaller, CollaborationRuntimeError, CollaborationRuntimeService,
-    HumanResponseSource, ListPendingHumanNodesCommand, PendingHumanNodeView,
-    RespondHumanNodeCommand, RerunStateMachineCommand, StateMachineRunAccessCommand,
-    StateMachineRunView,
+    AuthenticatedHumanCaller, CancelStateMachineRunCommand, CollaborationRuntimeError,
+    CollaborationRuntimeService, HumanResponseSource, ListPendingHumanNodesCommand,
+    PendingHumanNodeView, RespondHumanNodeCommand, RerunStateMachineCommand,
+    StateMachineRunAccessCommand, StateMachineRunView,
 };
 use serde::{Deserialize, Serialize};
 
@@ -279,16 +279,37 @@ async fn cancel_state_machine_run(
 ) -> Result<Response, ErrorResponse> {
     let Path(run_id) = path.map_err(|e| invalid_request(&request_id, e.body_text()))?;
     let Json(body) = body.map_err(|e| invalid_request(&request_id, e.body_text()))?;
-    let view = service(&state, &request_id)?
-        .cancel_state_machine_run_with_access(
-            StateMachineRunAccessCommand {
+    let runtime = service(&state, &request_id)?;
+    // A driver Bot may cancel a Run it created even when the Run contains
+    // HumanInput (where Bot tokens cannot satisfy `authorize_run_access`).
+    let bot_owns_run = match caller.bot.as_ref().map(|bot| bot.bot_uuid.as_str()) {
+        Some(bot_id) => runtime
+            .get_state_machine_run(&run_id)
+            .await
+            .ok()
+            .flatten()
+            .is_some_and(|view| view.run.created_by.as_deref() == Some(bot_id)),
+        None => false,
+    };
+    let view = if bot_owns_run {
+        runtime
+            .cancel_state_machine_run(CancelStateMachineRunCommand {
                 run_id,
-                authenticated_human: authenticated_human(&caller),
-            },
-            body.reason,
-        )
-        .await
-        .map_err(|e| runtime_error(&request_id, e))?;
+                reason: body.reason,
+            })
+            .await
+    } else {
+        runtime
+            .cancel_state_machine_run_with_access(
+                StateMachineRunAccessCommand {
+                    run_id,
+                    authenticated_human: authenticated_human(&caller),
+                },
+                body.reason,
+            )
+            .await
+    }
+    .map_err(|e| runtime_error(&request_id, e))?;
     Ok((
         StatusCode::OK,
         Json(Envelope::success(20_000, "OK", view, request_id.0)),
