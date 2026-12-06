@@ -74,16 +74,6 @@
 列表只覆盖 `card-web` 审批卡，不是全渠道审批总账；无匹配结果不能证明不存在其他投递方式、
 无权查看或尚未接入的数据。
 
-## 当前认证身份（路由工厂合同）
-
-`GET /api/approval/principal` 仅在浏览器 GET 路由启用时提供，复用工作台列表、详情及
-会话审批的宿主 `resolvePrincipal`，并在身份解析前执行相同的同源读取检查。成功响应仅为
-`{ userId: string, isAdmin: boolean }`；不读取审批卡、不从请求工号、自报角色或 UI 登录信息
-推断身份。缺少身份或用户 ID 为空白时返回 `401 UNAUTHENTICATED`；身份或角色解析抛错时
-返回 `503 UNAVAILABLE`，不能降级为普通用户或伪造未登录。上述身份响应均设置
-`Cache-Control: no-store`。`allowGet: false` 时不暴露此端点；`allowPost` 不启用其 POST 版本。
-返回角色仅供 UI 展示，查询和写入仍逐次执行既有服务端授权，不授予管理员代他人审批权限。
-
 ## 查询接口（路由工厂合同）
 
 前端请求 `GET /api/approval/search`。宿主必须挂载工作台路由到 `/api/approval`，并提供
@@ -96,21 +86,11 @@ origin（空列表不信任任何来源）；省略列表则仅信任 `publicBas
 `publicBaseUrl` 生成。GET 列表和详情允许省略 `Origin`，但若提供则必须在名单中；若提供
 `Sec-Fetch-Site`，仅允许 `same-origin` 或 `none`。两个会话审批 POST 必须提供名单中的
 `Origin`，且 `Sec-Fetch-Site` 若提供则必须是 `same-origin`。来源检查失败返回 403。
-两个会话审批 POST 还必须使用 `Content-Type: application/json`，否则返回 415。
-
-公开路由默认不接受跨源浏览器请求。需要经过可信网关的宿主可显式配置
-`allowGatewayCrossOrigin(req)` 这个 host policy 回调；仅在 exact trusted `Origin` 已匹配、
-`Sec-Fetch-Site` 明确为 `same-site` 或 `cross-site`，且回调严格返回 `true` 时开启窄例外。
-回调缺省、抛错或非布尔真值均 fail closed。宿主必须基于当前请求经过密码学校验的
-human principal 作出判断，不能将客户端自报身份、普通 cookie 登录、宽 CORS 或管理员标记
-当作该例外的依据；实际列表、详情和写入仍各自执行身份与授权检查。
-此例外不改变通用读取 origin helper，也不用于 internal signed search 路由。
-
 
 | 参数 | 说明 |
 | --- | --- |
 | `role` | `approver`（默认）或 `notifier`，决定按哪种名单匹配工号；响应顶层回显有效 `role`。不授予新权限。 |
-| `inputKeyword` | 可选，最多 256 字符；仅匹配当前认证用户有权读取、脱敏后的卡片 `params_json` **或** `input_json` 文本，大小写不敏感的字面子串，其他条件取 AND。不解析 JSON 路径；`%`、`_`、反斜杠没有通配语法。API 保留首尾空格，空字符串不限制结果；调用方不得假定 API 会修剪关键字。隐藏或不可用输入不能匹配非空关键字。 |
+| `inputKeyword` | 可选，最多 256 字符；仅匹配当前认证用户有权读取、脱敏后的卡片 `params_json` **或** `input_json` 文本，大小写不敏感的字面子串，其他条件取 AND。不解析 JSON 路径；`%`、`_`、反斜杠没有通配语法。API 保留首尾空格，空字符串不限制结果；UI 提交时另行 trim。隐藏或不可用输入不能匹配非空关键字。 |
 | `empId` | 所选角色的目标工号；缺省且未传 `scope=all` 时使用认证用户。非管理员查询他人返回 403。 |
 | `scope` | 显式 `all` 查询所选角色的全部人员；仅已验证管理员可用，不得同时传 `empId`。缺省仍为本人或指定工号。 |
 | `workflowId`、`flowId` | 精确工作流 ID、运行 ID；UI 只提供工作流 ID。 |

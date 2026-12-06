@@ -26,17 +26,22 @@ const detail = (extra: Record<string, unknown> = {}) => ({
 const resolved = { ok: true, action: 'approve', status: 'pending', approvedBy: ['001'], rejectedBy: [], comment: null };
 beforeEach(() => request.mockReset());
 
-describe('verified approval principal', () => {
-  it.each([false, true])('reads strict server identity (admin=%s) without user_id injection', async isAdmin => {
+describe('existing host auth/me observation (not an approval authorization grant)', () => {
+  it.each([false, true])('reads existing host identity (admin=%s) without user_id injection', async isAdmin => {
     const signal = new AbortController().signal;
-    request.mockResolvedValue({ userId: '00123', isAdmin });
+    request.mockResolvedValue({ userId: '00123', isAdmin, nickName: 'Reviewer', userName: 'account', avatarUrl: '', displayName: 'Reviewer', isSuperAdmin: true });
     await expect(controller.principal(signal)).resolves.toEqual({ userId: '00123', isAdmin });
-    expect(request).toHaveBeenCalledWith(`${BASE}/principal`, { method: 'GET', injectUserId: false, signal });
+    expect(request).toHaveBeenCalledWith('/openapi/v1/harnessflow/api/auth/me', { method: 'GET', injectUserId: false, signal });
+  });
+  it('ignores unrelated display roles instead of synthesizing approval administration', async () => {
+    request.mockResolvedValue({ userId: '00123', isAdmin: false, role: 'admin', isSuperAdmin: true, isBenchAdmin: true });
+    await expect(controller.principal()).resolves.toEqual({ userId: '00123', isAdmin: false });
+    expect(request).toHaveBeenCalledTimes(1);
   });
   it.each([null, [], {}, { userId: '', isAdmin: false }, { userId: '  ', isAdmin: true }, { userId: 123, isAdmin: false },
-    { userId: '1' }, { userId: '1', isAdmin: 'true' }, { userId: '1', isAdmin: 1 }, { userId: '1', isAdmin: false, role: 'admin' },
+    { userId: '1' }, { userId: '1', isAdmin: 'true' }, { userId: '1', isAdmin: 1 },
     { data: { userId: '1', isAdmin: true } },
-  ])('rejects invalid/widened principal %p', async payload => {
+  ])('rejects malformed host identity or missing/invalid isAdmin %p', async payload => {
     request.mockResolvedValue(payload);
     await expect(controller.principal()).rejects.toBeInstanceOf(ApprovalValidationError);
   });

@@ -8,7 +8,7 @@ import {
 } from '@/domain/approvalWorkbench';
 import { parseApprovalJsonValue } from '@/domain/approvalWorkbench/resolve';
 import {
-  approvalArray, approvalBoolean, approvalEnum, approvalExactKeys, approvalId,
+  approvalArray, approvalBoolean, approvalEnum, approvalId,
   approvalRecord, approvalString, invalidApproval,
 } from '@/domain/approvalWorkbench/validation';
 
@@ -58,12 +58,14 @@ function cursor(value: unknown, path: string): string | null {
   return text;
 }
 
-export function parseApprovalPrincipal(value: unknown): ApprovalPrincipal {
-  const record = approvalRecord(value, 'principal');
-  approvalExactKeys(record, ['userId', 'isAdmin'], 'principal');
+/** /auth/me includes display/profile fields; only its exact identity and admin flag are observed.
+ * It does not attest the separate approval resolver. Never derive rights from other role flags.
+ */
+export function parseApprovalAuthMe(value: unknown): ApprovalPrincipal {
+  const record = approvalRecord(value, 'authMe');
   return {
-    userId: approvalString(record.userId, 'principal.userId', true),
-    isAdmin: approvalBoolean(record.isAdmin, 'principal.isAdmin'),
+    userId: approvalString(record.userId, 'authMe.userId', true),
+    isAdmin: approvalBoolean(record.isAdmin, 'authMe.isAdmin'),
   };
 }
 

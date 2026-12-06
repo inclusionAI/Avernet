@@ -4,7 +4,7 @@ import type {
 import { normalizeApprovalFilters, normalizeApprovalResolvePayload } from '@/domain/approvalWorkbench';
 import { approvalId } from '@/domain/approvalWorkbench/validation';
 import { backendRequest } from '../httpClient';
-import { parseApprovalDetail, parseApprovalPage, parseApprovalPrincipal, parseApprovalResolveResult } from './validators';
+import { parseApprovalDetail, parseApprovalPage, parseApprovalAuthMe, parseApprovalResolveResult } from './validators';
 
 export interface ApprovalWorkbenchControllerApi {
   principal(signal?: AbortSignal): Promise<ApprovalPrincipal>;
@@ -15,10 +15,12 @@ export interface ApprovalWorkbenchControllerApi {
 
 const BASE = '/openapi/v1/harnessflow/api/approval';
 
-/** Session identity is owned by the server. No user_id/empId inference, fallback, or write retry. */
+/** Existing host auth is observed for UI consistency, not proof of approval authorization.
+ * Search/detail/resolve still authenticate independently. Never infer identity or retry writes.
+ */
 export const approvalWorkbenchController: ApprovalWorkbenchControllerApi = {
   async principal(signal) {
-    return parseApprovalPrincipal(await backendRequest<unknown>(`${BASE}/principal`, {
+    return parseApprovalAuthMe(await backendRequest<unknown>('/openapi/v1/harnessflow/api/auth/me', {
       method: 'GET', injectUserId: false, signal,
     }));
   },

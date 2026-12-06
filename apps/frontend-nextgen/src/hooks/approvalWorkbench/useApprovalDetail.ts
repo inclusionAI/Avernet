@@ -23,7 +23,7 @@ export function useApprovalDetail(
   const auth = useApprovalPrincipal(scope);
   const latestAuth = useRef(auth);
   latestAuth.current = auth;
-  // Principal verification rotates auth.base; only the original UI identity may finish its retry.
+  // Re-reading host identity rotates auth.base; only the original UI identity may finish its retry.
   const recoveryScope = useApprovalReadScope(
     JSON.stringify([scope.key, scope.userId, scope.ready, Boolean(scope.loading), Boolean(scope.error), id]),
   );
@@ -70,7 +70,7 @@ export function useApprovalDetail(
     if (!auth.principal || auth.principalError) {
       if (auth.isPrincipalLoading) return false;
       const verified = await auth.retryPrincipal();
-      // A matching principal enables the existing detail read effect; never bypass its permission gate.
+      // A matching identity enables the existing detail read; only its server canAct may allow action.
       return verified && recoveryScope.isCurrent() && latestAuth.current.isAllowed();
     }
     const success = await detailRead.reload();

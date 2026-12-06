@@ -3,33 +3,12 @@ import { publicApprovalDeliveryMode } from '../repositories/approval-card-reposi
 import { Router, type Request, type Response, type NextFunction } from 'express'
 import { invalidateResolvedCache } from './internal/approval-cards.js'
 import { approvalOrigins, isTrustedApprovalRead, type ApprovalOriginOptions } from './approval-read-origin.js'
-import { isTrustedApprovalGatewayOrigin } from './approval-workbench-gateway-origin.js'
 import { parseApprovalCardContent } from '../../shared/approval-display.js'
 import { ApprovalWorkbenchError, activeApprovalRun, normalizeApprovalEmployee, visibleApprovalInputs, searchApprovalWorkbench, type ApprovalPrincipal, type ApprovalWorkbenchFilters, type ApprovalWorkbenchStore } from '../services/approval-workbench.js'
 
 type ApprovalWorkbenchRouterOptions = ApprovalOriginOptions & {
   allowPost?: boolean
   allowGet?: boolean
-  /** Explicit host policy for the narrow gateway cross-origin browser exception. */
-  allowGatewayCrossOrigin?: (req: Request) => boolean
-}
-
-/** Workbench details must not turn corrupt persisted content into an actionable empty card. */
-function validateWorkbenchCardContent(json: string | null): void {
-  const content: unknown = JSON.parse(json ?? 'null')
-  if (content === null) return // Historical ordinary cards have no custom content.
-  if (typeof content !== 'object') throw new Error('Invalid workbench approval content')
-  const envelope = Array.isArray(content) ? undefined : content as Record<string, unknown>
-  // Only validate the container here; nested sections belong to the frontend contract.
-  if (envelope && 'sections' in envelope && !Array.isArray(envelope.sections)) {
-    throw new Error('Invalid workbench approval content')
-  }
-  const fields = Array.isArray(content) ? content : envelope && 'fields' in envelope ? envelope.fields : []
-  if (!Array.isArray(fields) || !fields.every((field: unknown) => {
-    if (!field || typeof field !== 'object' || Array.isArray(field)) return false
-    const entry = field as Record<string, unknown>
-    return typeof entry.label === 'string' && ['string', 'number', 'boolean'].includes(typeof entry.value)
-  })) throw new Error('Invalid workbench approval content')
 }
 
 /** The composition root must resolve identity and admin role from verified sources. */
@@ -37,22 +16,12 @@ export function createApprovalWorkbenchRouter(store: ApprovalWorkbenchStore, res
   const trustedOrigins = approvalOrigins(options, 'approval workbench')
   const router = Router()
   // Do not let a broader host CORS policy expose approval data cross-origin.
-  const isGatewayCrossOrigin = (req: Request) =>
-    isTrustedApprovalGatewayOrigin(req, trustedOrigins, options.allowGatewayCrossOrigin)
   const requireSameOriginRead = (req: Request, res: Response, next: NextFunction) => {
-    if (!isTrustedApprovalRead(req, trustedOrigins) && !isGatewayCrossOrigin(req)) {
+    if (!isTrustedApprovalRead(req, trustedOrigins)) {
       res.status(403).json({message:'审批请求来源不可信'}); return
     }
     next()
   }
-  if (options.allowGet !== false) router.get('/principal', requireSameOriginRead, async (req, res) => {
-    res.setHeader('Cache-Control', 'no-store')
-    try {
-      const principal = await resolvePrincipal(req)
-      if (!principal || !principal.userId.trim()) { res.status(401).json({code:'UNAUTHENTICATED',message:'请先登录'}); return }
-      res.json({userId:principal.userId,isAdmin:principal.isAdmin})
-    } catch { res.status(503).json({code:'UNAVAILABLE',message:'审批身份暂不可用'}) }
-  })
   const search = async (req: Request, res: Response) => {
     res.setHeader('Cache-Control', 'no-store')
     try {
@@ -128,7 +97,6 @@ export function createApprovalWorkbenchRouter(store: ApprovalWorkbenchStore, res
       if (!isApprover && !isNotifier && !principal.isAdmin) { res.status(403).json({message:'无权查看该审批'}); return }
       const runStatus = await store.findRunStatus?.(card.flow_id) ?? null
       const latestCardId = await store.findLatestCardId?.(card.flow_id, card.node_id) ?? null
-      validateWorkbenchCardContent(card.card_fields_json)
       const {fields:cardFields, sections, display} = parseApprovalCardContent(card.card_fields_json)
       let note: string | undefined, detail: unknown
       try { const parsed = card.comment ? JSON.parse(card.comment) : null; note = parsed?.note; detail = parsed?.detail } catch { /* ordinary text comment */ }
@@ -148,13 +116,8 @@ export function createApprovalWorkbenchRouter(store: ApprovalWorkbenchStore, res
   if (options.allowGet !== false) router.post(['/workbench/:id/resolve', '/:id/resolve/session'], async (req, res) => {
     res.setHeader('Cache-Control', 'no-store')
     const origin = req.get('origin'), fetchSite = req.get('sec-fetch-site')
-    const sameOriginWrite = origin !== undefined && trustedOrigins.has(origin)
-      && (fetchSite === undefined || fetchSite === 'same-origin')
-    if (!sameOriginWrite && !isGatewayCrossOrigin(req)) {
+    if (origin === undefined || !trustedOrigins.has(origin) || (fetchSite !== undefined && fetchSite !== 'same-origin')) {
       res.status(403).json({message:'审批请求来源不可信'}); return
-    }
-    if (!req.is('application/json')) {
-      res.status(415).json({message:'审批请求必须使用 JSON'}); return
     }
     try {
       const principal = await resolvePrincipal(req)

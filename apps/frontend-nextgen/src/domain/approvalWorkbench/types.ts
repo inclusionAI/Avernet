@@ -152,7 +152,9 @@ export interface ApprovalResolveResult {
   comment?: string | null;
 }
 
-/** Identity and admin status from the same verified server resolver as approval requests. */
+/** Existing /auth/me observation for UI identity consistency and query controls only.
+ * This is not an authorization attestation; approval APIs validate their own session/rights.
+ */
 export interface ApprovalPrincipal {
   userId: string;
   isAdmin: boolean;

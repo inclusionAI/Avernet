@@ -9,7 +9,7 @@ import { useApprovalDetail, useApprovalWorkbench } from '@/hooks/approvalWorkben
 import { approvalWorkbenchController } from '@/services/backendApi/approval/approvalWorkbenchController';
 import { act, renderHook, waitFor } from '@testing-library/react';
 
-// This is the only mocked boundary: hooks must consume verified domain values,
+// This is the only mocked boundary: hooks must consume validated domain values,
 // never a real request, a business-runtime fallback, or a mocked permission hook.
 jest.mock('@/services/backendApi/approval/approvalWorkbenchController', () => ({
   approvalWorkbenchController: {
@@ -129,7 +129,7 @@ describe('approval identity and read isolation', () => {
     expect(controller.resolve).not.toHaveBeenCalled();
   });
 
-  it('requires a verified principal before search, detail, or action', async () => {
+  it('requires a matching host identity observation before search, detail, or action', async () => {
     const identity = deferred<ApprovalPrincipal>();
     controller.principal.mockReturnValue(identity.promise);
     const { result } = renderHook(() => ({
@@ -216,6 +216,25 @@ describe('approval identity and read isolation', () => {
       expect(result.current.canAct).toBe(false);
       await act(async () => { expect((await result.current.submit(payload)).status).toBe('blocked'); });
     }
+    expect(controller.resolve).not.toHaveBeenCalled();
+  });
+
+  it.each([401, 403, 503])('keeps approval failures closed after successful auth/me (HTTP %s)', async (status) => {
+    // Display auth can succeed while the approval session/origin policy rejects the same browser.
+    controller.principal.mockResolvedValue({ ...principal, isAdmin: true });
+    const failure = Object.assign(new Error('Approval session/origin unavailable'), { status });
+    controller.search.mockRejectedValue(failure);
+    controller.detail.mockRejectedValue(failure);
+    const { result } = renderHook(() => ({
+      list: useApprovalWorkbench(scopeA), approval: useApprovalDetail(scopeA, 1),
+    }));
+    await waitFor(() => expect(result.current.list.error).toBe(failure));
+    await waitFor(() => expect(result.current.approval.error).toBe(failure));
+    expect(result.current.list.principal).toEqual({ ...principal, isAdmin: true });
+    expect(result.current.list.page).toBeNull();
+    expect(result.current.approval.detail).toBeNull();
+    expect(result.current.approval.canAct).toBe(false);
+    await act(async () => { expect((await result.current.approval.submit(payload)).status).toBe('blocked'); });
     expect(controller.resolve).not.toHaveBeenCalled();
   });
 
