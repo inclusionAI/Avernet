@@ -208,15 +208,19 @@ test('面板轮询进行中的交付，直至读取到终态', async () => {
   expect(requests.filter(({ url }) => url.pathname === statusPath)).toHaveLength(3);
 });
 
-test('legacy_runtime 只读，无安装、移除、重试或身份写入', async () => {
+test('legacy_runtime 不显示在工坊或其他 CLI 交付中', async () => {
   const requests = setup({
-    states: [managedState({ legacy_runtime: true, desired: false })],
+    states: [
+      managedState({ legacy_runtime: true, desired: false, delivery_status: 'succeeded' }),
+      managedState({ cli_code: 'managed-cli', cli_name: 'Managed CLI', delivery_status: 'succeeded' }),
+    ],
     props: { cliOptions: { serviceBot: true }, callerContextEditable: true },
   });
-  const region = await screen.findByRole('region', { name: '未纳管的运行时 CLI' });
-  expect(within(region).getByText('Example CLI')).toBeInTheDocument();
-  expect(within(region).getByText(/legacy_runtime/)).toBeInTheDocument();
-  expect(within(region).queryByRole('button')).not.toBeInTheDocument();
+  const region = await screen.findByRole('region', { name: '其他 CLI 交付' });
+  expect(within(region).getByText('Managed CLI')).toBeInTheDocument();
+  expect(within(region).queryByText('Example CLI')).not.toBeInTheDocument();
+  expect(screen.queryByRole('region', { name: '未纳管的运行时 CLI' })).not.toBeInTheDocument();
+  expect(screen.queryByText('Example CLI')).not.toBeInTheDocument();
   expect(requests.every(({ method }) => method === 'GET')).toBe(true);
 });
 

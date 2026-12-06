@@ -30,7 +30,6 @@ export function CapabilitySetManager(props: CapabilitySetManagerProps) {
   );
   const cliStates = useMemo(() => new Map(cli.states.map((item) => [item.code, item])), [cli.states]);
   const listedClis = new Set(sets.flatMap((set) => (cli.members[set.id] ?? set.clis).map((item) => item.code)));
-  const legacyClis = cli.states.filter((item) => item.legacyRuntime);
   const ungroupedDeliveries = cli.states.filter(
     (item) => !item.legacyRuntime && item.status && !listedClis.has(item.code),
   );
@@ -251,19 +250,6 @@ export function CapabilitySetManager(props: CapabilitySetManagerProps) {
               cliStates={cliStates}
               onRetryCli={canUseCliState ? retryCli : undefined}
             />
-          </section>
-        )}
-        {legacyClis.length > 0 && (
-          <section aria-label="未纳管的运行时 CLI" className="space-y-2 px-8 py-4 lg:px-10">
-            <CapabilityMembers
-              kind="cli"
-              title="未纳管的运行时 CLI"
-              items={legacyClis}
-              compact={compact}
-              editable={false}
-              cliStates={cliStates}
-            />
-            <p className="text-xs text-muted-foreground">此处仅展示运行时状态。如需纳管，请从能力集添加对应 CLI。</p>
           </section>
         )}
       </div>

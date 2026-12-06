@@ -128,7 +128,7 @@ Caller 汇总按各自有效集合合并 MCP 和 CLI。`PATCH /call-type` 校验
 
 ## 产品交互
 
-市场和工坊共用技能集归属规则。OCB Nextgen 市场 `/market/cli` 提供列表、分类和详情，添加操作依次选择 Bot 和技能集。Direct 或跨集已占用时显示对应冲突。Avernet Bot 工坊展示 CLI 成员、装机状态和重试，标出只读的 `legacy_runtime`，并允许在服务 Bot 中切换有效 CLI 的 Owner／Caller。产品 UI 只提供技能集添加流程。
+市场和工坊共用技能集归属规则。OCB Nextgen 市场 `/market/cli` 提供列表、分类和详情，添加操作依次选择 Bot 和技能集。Direct 或跨集已占用时显示对应冲突。Avernet Bot 工坊展示 CLI 成员、装机状态和重试，过滤 `legacy_runtime`，并允许在服务 Bot 中切换有效 CLI 的 Owner／Caller。产品 UI 只提供技能集添加流程。
 
 ## T1–T6 与验收
 
