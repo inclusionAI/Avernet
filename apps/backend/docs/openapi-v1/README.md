@@ -1964,7 +1964,7 @@ Market paths are relative to `/openapi/v1/bots`.
 | GET | `/clis?stage=` | MEMBER | Read the CLI's `desired`, `default`, `installed`, `legacy_runtime`, `delivery_status`, `last_error` and `last_operation_id`. |
 | POST | `/clis?stage=&async=` | OWNER + edit lock | Request a Direct install by bare package code, such as `{"cli_code":"deepinsight-cli"}`. |
 | DELETE | `/clis/{cli_code}?stage=&async=` | OWNER + edit lock | Remove a Direct CLI or explicitly uninstall an observed legacy package. |
-| POST | `/clis/{cli_code}/retry?stage=` | OWNER + edit lock | Requeue a failed or cancelled managed delivery. Returns `202` with a new operation ID. |
+| POST | `/clis/{cli_code}/retry?stage=` | OWNER + edit lock | Requeue a failed or cancelled managed delivery that still matches desired state. Returns `202` with a new operation ID or `409213` for a superseded delivery. |
 | POST | `/clis/{cli_code}/{install\|uninstall}/cancel?stage=&async=` | OWNER + edit lock | Cancel the active delivery and keep desired state, SkillSet membership and Passport grants. |
 | GET | `/cli-operations?stage=`, `/cli-operations/{operation_id}` | MEMBER | Read the active runtime operation or poll an individual operation by ID. |
 | PATCH | `/clis/{cli_code}/call-type` | OWNER + edit lock | Switch the service Bot's CLI identity between `owner` and `caller`. |

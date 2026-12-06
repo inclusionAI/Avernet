@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from sqlalchemy.orm import Session
+
 from agentclaw.community.core.bot_collaborator.models import BotCollabLockModel
 from agentclaw.community.core.caller_identity.contracts import (
     CallerIdentityPermissionError,
@@ -15,7 +17,7 @@ from agentclaw.community.core.repository.implementations.skill_center.bot_mutati
     _begin_sqlite_write,
     require_locked_capability_bot,
 )
-from .default_skillset_projection import global_default_scope
+from agentclaw.community.core.service_bot.types import PublishStage
 
 from agentclaw.community.core.skill_center.cli_models import (
     BotCliInstallation,
@@ -33,6 +35,9 @@ from agentclaw.community.core.skill_center.policies.capability_ownership import 
 )
 from agentclaw.community.utils.avernet_tenant import get_current_avernet_tenant
 from agentclaw.community.utils.env_utils import get_current_env
+
+from .cli_delivery_model import BotCliDelivery
+from .default_skillset_projection import global_default_scope
 
 
 def cli_installations(session, *, bot_id: str, owner_id: str, env: str | None = None):
@@ -88,6 +93,19 @@ def set_cli_installed(session, *, bot_id: str, owner_id: str, cli_code: str, ins
         session.delete(existing)
         return True
     return False
+
+
+def supersede_cli_deliveries(
+    session: Session, bot_pk: int, changed_codes: set[str],
+) -> None:
+    """Retire unfinished intents for CLI supply that changed under the Bot fence."""
+    if not changed_codes:
+        return
+    rows = session.query(BotCliDelivery).filter_by(
+        env=get_current_env(), bot_pk=bot_pk, stage=PublishStage.DRAFT,
+    ).filter(BotCliDelivery.cli_code.in_(changed_codes), BotCliDelivery.status != "succeeded")
+    for row in rows:
+        row.mark_superseded()
 
 
 class CliControlPlaneCommands:
@@ -149,19 +167,29 @@ class CliControlPlaneCommands:
             target = self._set(session, set_id=set_id, locked=True, **scope.set_arguments())
             before = self._snapshot(session, scope.bot_id, scope.owner_id, engine_type=scope.engine_type)
             defaults = default_cli_items(bot.to_dict())
+            supply_changed = False
             if target.is_default:
+                installed = self._cli_installed(session, scope, cli_code)
+                was_desired = installed or (
+                    cli_code in defaults and cli_code not in self._excluded_cli_codes(session, scope)
+                )
                 changed = self._mutate_default_cli(session, scope, int(target.id), cli_code, present, defaults)
                 active_changed = changed
+                if changed:
+                    still_desired = installed or cli_code not in self._excluded_cli_codes(session, scope)
+                    supply_changed = was_desired != still_desired
             else:
                 changed = self._mutate_ordinary_cli(
                     session, scope, int(target.id), cli_code, present, user_id, metadata, defaults,
                 )
                 active_changed = bool(target.is_active and changed)
                 if active_changed:
-                    set_cli_installed(
+                    supply_changed = set_cli_installed(
                         session, bot_id=scope.bot_id, owner_id=scope.owner_id,
                         cli_code=cli_code, installed=present,
                     )
+            if supply_changed:
+                supersede_cli_deliveries(session, int(bot.id), {cli_code})
             return DesiredStateMutation(
                 {"cli_code": cli_code}, changed, before,
                 cli_actions=((cli_code, "install" if present else "uninstall"),) if active_changed else (),
@@ -254,6 +282,9 @@ class CliControlPlaneCommands:
                 platform_default=cli_code in default_cli_items(locked.to_dict()) and not already_direct,
                 set_managed=bool(set_claims),
             )
-            return set_cli_installed(
+            changed = set_cli_installed(
                 session, bot_id=bot_id, owner_id=owner_id, cli_code=cli_code, installed=installed,
             )
+            if changed:
+                supersede_cli_deliveries(session, int(locked.id), {cli_code})
+            return changed

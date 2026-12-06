@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from sqlalchemy import BigInteger, Column, DateTime, Index, Integer, String, Text, UniqueConstraint
+from sqlalchemy import BigInteger, Column, DateTime, Index, Integer, String, UniqueConstraint
 from sqlalchemy.sql import func
 
 from agentclaw.community.core.acli_clis.operations import AcliAction, OperationKind
@@ -83,26 +83,4 @@ class AcliOperationModel(Base):
         )
 
 
-class BotCliDelivery(Base):
-    """Latest managed delivery intent for one package in a Bot runtime."""
-
-    __tablename__ = "ac_bot_cli_delivery"
-    __table_args__ = (
-        UniqueConstraint("env", "bot_pk", "stage", "cli_code", name="uk_bot_cli_delivery"),
-        Index("idx_bot_cli_delivery_pending", "env", "bot_pk", "stage", "status", "id"),
-    )
-
-    id = Column(AutoIncrementBigInteger, primary_key=True, autoincrement=True)
-    env = Column(String(50), nullable=False)
-    bot_pk = Column(BigInteger, nullable=False)
-    stage = Column(String(16), nullable=False)
-    cli_code = Column(String(256), nullable=False)
-    desired_action = Column(String(16), nullable=False)
-    status = Column(String(16), nullable=False)
-    last_operation_id = Column(String(32))
-    last_error = Column(Text)
-    gmt_create = Column(DateTime, nullable=False, server_default=func.now())
-    gmt_modified = Column(DateTime, nullable=False, server_default=func.now(), onupdate=func.now())
-
-
-__all__ = ["AcliOperationModel", "AcliOperationRecord", "BotCliDelivery"]
+__all__ = ["AcliOperationModel", "AcliOperationRecord"]

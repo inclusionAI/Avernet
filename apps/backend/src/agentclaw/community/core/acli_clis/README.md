@@ -12,8 +12,12 @@ Spec: `apps/backend/specs/2026-10-21-acli-cli-operations/spec.md` (builds on
   projection succeeds. Deliveries and their keyed task wake commit together.
 - **One package runs per Bot and stage.** The managed worker drains persisted
   intents, using the existing runtime operation and cancel tasks. Individual
-  failures preserve desired state and the operation history. The retry route
-  starts a new attempt for a failed or cancelled package.
+  failures preserve desired state and the operation history. When CLI supply
+  changes, the same transaction retires its unfinished intents so they cannot
+  resume when a later Skill/MCP projection is still pending. The
+  worker and retry route also check committed supply before submitting or
+  retrying an action. A successful projection can queue a fresh attempt after
+  supersession.
 - **Operation IDs can be polled as soon as a package is queued.**
   `ac_acli_operation` links the public operation ID to the queue task once it
   is dispatched. A Direct request waits up to 30 s for the operation. An

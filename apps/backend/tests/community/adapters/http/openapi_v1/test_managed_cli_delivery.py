@@ -344,6 +344,90 @@ def test_projection_failure_does_not_authorize_cli_delivery(world):
     assert app.listed()["example-cli"]["installed"] is True
 
 
+@pytest.mark.parametrize("initial_status", ["pending", "running", "failed"])
+@pytest.mark.parametrize("reactivate_before_drain", [False, True])
+def test_pending_deactivation_supersedes_old_cli_install(world, initial_status, reactivate_before_drain):
+    app = world()
+    set_path = f"{SETS}/{app.create_set('Project')}"
+    _data(app.client.put(f"{set_path}/clis/example-cli"))
+    _data(app.client.post(f"{set_path}/activate"))
+    if initial_status == "failed":
+        app.engine.errors["submit"] = [AcliPortError("install_failed", "bad package")]
+        app.drain()
+    elif initial_status == "running":
+        app.drain(rounds=1)
+    old = app.listed()["example-cli"]
+    assert old["delivery_status"] == initial_status
+
+    app.projection.failing = True
+    result = _data(app.client.post(f"{set_path}/deactivate"))
+    assert result["runtime_projection"]["status"] == "PENDING"
+    assert app.listed()["example-cli"]["desired"] is False
+    if reactivate_before_drain:
+        result = _data(app.client.post(f"{set_path}/activate"))
+        assert result["runtime_projection"]["status"] == "PENDING"
+        assert app.listed()["example-cli"]["desired"] is True
+    retry = app.client.post(f"{CLIS}/example-cli/retry")
+    assert retry.status_code == 409
+    assert retry.json()["code"] == 409213
+    app.drain()
+    assert app.listed()["example-cli"]["installed"] is False
+    assert len(app.submitted()) == int(initial_status == "failed")
+    if initial_status != "failed":
+        assert _data(app.client.get(f"{BOT}/cli-operations/{old['last_operation_id']}"))["status"] == "cancelled"
+
+    app.projection.failing = False
+    _data(app.client.post(f"{set_path}/activate"))
+    app.drain()
+    assert app.listed()["example-cli"]["installed"] is True
+
+
+def test_pending_activation_supersedes_old_cli_uninstall(world):
+    app = world()
+    set_path = f"{SETS}/{app.create_set('Project')}"
+    _data(app.client.put(f"{set_path}/clis/example-cli"))
+    _data(app.client.post(f"{set_path}/activate"))
+    app.drain()
+    _data(app.client.post(f"{set_path}/deactivate"))
+
+    app.projection.failing = True
+    result = _data(app.client.post(f"{set_path}/activate"))
+    assert result["runtime_projection"]["status"] == "PENDING"
+    assert app.listed()["example-cli"]["desired"] is True
+    app.drain()
+    assert app.listed()["example-cli"]["installed"] is True
+    assert app.submitted() == [("install", "example-cli")]
+
+
+@pytest.mark.parametrize("failed_attempt", [False, True])
+def test_pending_activation_does_not_resume_legacy_stale_install(world, monkeypatch, failed_attempt):
+    app = world()
+    set_path = f"{SETS}/{app.create_set('Project')}"
+    _data(app.client.put(f"{set_path}/clis/example-cli"))
+    _data(app.client.post(f"{set_path}/activate"))
+    if failed_attempt:
+        app.engine.errors["submit"] = [AcliPortError("install_failed", "bad package")]
+        app.drain()
+    app.projection.failing = True
+    with monkeypatch.context() as legacy:
+        # The earlier implementation left the delivery row intact at commit.
+        legacy.setattr(
+            "agentclaw.community.core.repository.implementations.skill_center."
+            "capability_desired_state.supersede_cli_deliveries",
+            lambda *_: None,
+        )
+        result = _data(app.client.post(f"{set_path}/deactivate"))
+        assert result["runtime_projection"]["status"] == "PENDING"
+
+    result = _data(app.client.post(f"{set_path}/activate"))
+    assert result["runtime_projection"]["status"] == "PENDING"
+    retry = app.client.post(f"{CLIS}/example-cli/retry")
+    assert retry.json()["code"] == 409213
+    app.drain()
+    assert len(app.submitted()) == int(failed_attempt)
+    assert app.listed()["example-cli"]["installed"] is False
+
+
 def test_batch_grants_once_and_serial_delivery_isolates_failure_and_retry(world):
     app = world()
     set_id = app.create_set("Project")

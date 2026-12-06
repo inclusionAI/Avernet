@@ -20,7 +20,7 @@ import httpx
 import jwt
 
 from agentclaw.community.adapters.http.openapi_v1.dependencies import PRINCIPAL_HEADER
-from agentclaw.community.core.acli_clis.repository.models import BotCliDelivery
+from agentclaw.community.core.repository.implementations.skill_center.cli_delivery_model import BotCliDelivery
 from agentclaw.community.di import config as cfg
 from agentclaw.community.plugin_api.database import DatabasePlugin
 from agentclaw.community.plugin_api.http_client import QUALIFIER_GENERAL, HttpClient

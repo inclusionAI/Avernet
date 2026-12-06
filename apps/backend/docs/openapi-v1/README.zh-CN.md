@@ -982,7 +982,7 @@ _已定案的决策（PR #610）：路径保持嵌套（`/openapi/v1/bots/mcp/..
 | GET | `/clis?stage=` | MEMBER | 读取 CLI 的 `desired`、`default`、`installed`、`legacy_runtime`，以及 `delivery_status`、`last_error`、`last_operation_id`。 |
 | POST | `/clis?stage=&async=` | OWNER + 编辑锁 | 按裸包名申明 Direct 安装，例如 `{"cli_code":"deepinsight-cli"}`。 |
 | DELETE | `/clis/{cli_code}?stage=&async=` | OWNER + 编辑锁 | 删除 Direct 期望态并卸载，或显式卸载遗留包。 |
-| POST | `/clis/{cli_code}/retry?stage=` | OWNER + 编辑锁 | 重新投递失败或已取消的受管包，返回 `202` 与新操作 ID。 |
+| POST | `/clis/{cli_code}/retry?stage=` | OWNER + 编辑锁 | 重投仍符合期望态的失败或已取消交付，返回 `202` 与新操作 ID。已被后续变更取代的交付返回 `409213`。 |
 | POST | `/clis/{cli_code}/{install\|uninstall}/cancel?stage=&async=` | OWNER + 编辑锁 | 取消当前运行中的装卸操作，保留期望态、技能集成员和 Passport grant。 |
 | GET | `/cli-operations?stage=`、`/cli-operations/{operation_id}` | MEMBER | 读取当前运行操作或按 ID 查询队列中的操作及其结果。 |
 | PATCH | `/clis/{cli_code}/call-type` | OWNER + 编辑锁 | 切换服务 Bot 的 `owner` 或 `caller` 调用身份。 |

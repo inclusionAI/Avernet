@@ -19,7 +19,7 @@ from .apply_cli_commands import (
     replace_cli_members,
     validate_cli_targets,
 )
-from .cli_control_plane import cli_members
+from .cli_control_plane import cli_members, supersede_cli_deliveries
 from agentclaw.community.core.models.mcp import SkillSetMCPServer
 from agentclaw.community.core.mcp.services.cli_defaults import default_cli_items
 from agentclaw.community.core.models.skill_installation_source import (
@@ -574,6 +574,7 @@ class ApplySkillSetCommands:
             cli_actions = cli_delivery_delta(
                 installed_clis | before_default_clis, final_clis | after_default_clis,
             )
+            supersede_cli_deliveries(session, int(locked_bot.id), {code for code, _ in cli_actions})
             active_skills, active_mcps = self._apply_supply(
                 session,
                 scope,

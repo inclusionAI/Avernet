@@ -41,6 +41,9 @@ from agentclaw.community.core.mcp.services.cli_passport_scope import (
     CliPassportScopeReconciler,
 )
 from agentclaw.community.core.repository.protocols.bot import BotRepository
+from agentclaw.community.core.repository.implementations.skill_center.cli_delivery_model import (
+    SUPERSEDED_DELIVERY_ERROR,
+)
 from agentclaw.community.core.repository.protocols.platform import (
     TaskQueueRepositoryProtocol,
 )
@@ -127,14 +130,14 @@ class AcliOperationTaskHandler:
         if record.engine_operation_id is not None:
             return await self._poll(payload, record.engine_operation_id)
         if not await asyncio.to_thread(self._current, payload):
-            return Fail(task_error("cancelled", "superseded CLI delivery"))
+            return Fail(SUPERSEDED_DELIVERY_ERROR)
 
         if payload.action == AcliAction.INSTALL:
             refused = await asyncio.to_thread(self._ensure_granted, payload)
             if refused is not None:
                 return refused
             if not await asyncio.to_thread(self._current, payload):
-                return Fail(task_error("cancelled", "superseded CLI delivery"))
+                return Fail(SUPERSEDED_DELIVERY_ERROR)
         if payload.managed and payload.action == AcliAction.UNINSTALL:
             # Acli also resolves command aliases. Only remove the exact managed
             # package, even if this code matches an unrelated legacy command.
@@ -147,7 +150,7 @@ class AcliOperationTaskHandler:
             if not any(tool.name == payload.cli_code for tool in tools):
                 return Complete()
             if not await asyncio.to_thread(self._current, payload):
-                return Fail(task_error("cancelled", "superseded CLI delivery"))
+                return Fail(SUPERSEDED_DELIVERY_ERROR)
         try:
             op = await self._port.submit(
                 payload.runtime, action=payload.action, name=payload.cli_code
@@ -220,8 +223,10 @@ class AcliOperationTaskHandler:
         bot = load_bot(self._bots, bot_id=payload.bot_id, entity_id=payload.entity_id)
         if int(bot["id"]) != payload.bot_pk or bot["active_engine"] != payload.engine:
             return False
-        row = self._delivery.get(bot_pk=payload.bot_pk, stage=payload.stage, code=payload.cli_code)
-        return row is not None and row.operation_id == payload.operation_id and row.status == "running"
+        return self._delivery.validate_submission(
+            scope=cli_set_scope(bot), bot_pk=payload.bot_pk, stage=payload.stage,
+            code=payload.cli_code, operation_id=payload.operation_id,
+        )
 
     def _ensure_granted(
         self, payload: OperationPayload, cli_code: str | None = None

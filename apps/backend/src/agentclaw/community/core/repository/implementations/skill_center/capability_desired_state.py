@@ -88,6 +88,7 @@ from agentclaw.community.core.skill_center.policies.capability_ownership import 
 
 from .apply_skill_set_commands import ApplySkillSetCommands
 from .cli_control_plane import CliControlPlaneCommands, cli_installations, cli_members, set_cli_installed
+from .cli_control_plane import supersede_cli_deliveries
 
 
 class CapabilityDesiredStateRepository(
@@ -616,7 +617,7 @@ class CapabilityDesiredStateRepository(
         default_engine_types: tuple[str, ...] | None = None,
     ) -> DesiredStateMutation:
         with self._skill_mutation_session() as session:
-            require_locked_capability_bot(session, bot_id=bot_id, entity_id=owner_id)
+            bot = require_locked_capability_bot(session, bot_id=bot_id, entity_id=owner_id)
             row = self._set(
                 session,
                 bot_id=bot_id,
@@ -706,12 +707,15 @@ class CapabilityDesiredStateRepository(
                     server_codes=direct_mcp_codes,
                 )
             cli_actions = []
+            changed_cli_codes = set()
             for member in cli_members(session, int(row.id)).order_by("id"):
-                set_cli_installed(
+                if set_cli_installed(
                     session, bot_id=bot_id, owner_id=owner_id, cli_code=member.cli_code,
                     installed=active,
-                )
+                ):
+                    changed_cli_codes.add(str(member.cli_code))
                 cli_actions.append((str(member.cli_code), "install" if active else "uninstall"))
+            supersede_cli_deliveries(session, int(bot.id), changed_cli_codes)
             session.flush()
             # The projection needs the Set's direct and Skill-derived MCP
             # candidates. Resolve them under this transaction's row locks so
