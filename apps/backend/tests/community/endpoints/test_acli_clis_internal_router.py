@@ -185,12 +185,12 @@ def internal_list_bot_clis_refuses_a_non_member():
         path_params={"bot_id": _BOT_ID},
         query_params=_ENTITY | {"async": "true"},
         headers=_HEADERS,
-        json_body={"cli_code": "deepinsight-cli"},
+        json_body={"cli_code": "example-cli"},
     ),
     seed=_seed_personal_bot,
     expect=ExpectSuccess(
         status=202,
-        json_contains={"cli_code": "deepinsight-cli", "action": "install",
+        json_contains={"cli_code": "example-cli", "action": "install",
                        "stage": "draft", "status": "running"},
     ),
 )
@@ -284,7 +284,7 @@ def internal_get_cli_operation_unknown():
         headers=_HEADERS,
     ),
     seed=_seed_bot,
-    expect=ExpectError(status=409),
+    expect=ExpectError(status=400, json_contains={"detail": "RESOURCE_MANAGED_BY_PLATFORM_POLICY"}),
 )
 def internal_remove_default_bot_cli():
     """A default CLI is re-granted at every start, so removing it is refused."""

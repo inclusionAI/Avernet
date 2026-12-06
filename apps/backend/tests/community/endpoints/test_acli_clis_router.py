@@ -20,9 +20,12 @@ import httpx
 import jwt
 
 from agentclaw.community.adapters.http.openapi_v1.dependencies import PRINCIPAL_HEADER
+from agentclaw.community.core.acli_clis.repository.models import BotCliDelivery
 from agentclaw.community.di import config as cfg
+from agentclaw.community.plugin_api.database import DatabasePlugin
 from agentclaw.community.plugin_api.http_client import QUALIFIER_GENERAL, HttpClient
 from agentclaw.community.plugin_api.passport import PassportPlugin
+from agentclaw.community.utils.env_utils import get_current_env
 from agentclaw.community.utils.gateway_principal_config import (
     init_principal_verifier_config,
 )
@@ -146,8 +149,11 @@ def list_bot_clis_happy():
 
 def _assert_default_listed(response, code: str) -> None:
     items = {item["cli_code"]: item for item in response.json()["data"]}
-    assert items[code] == {"cli_code": code, "cli_name": code, "cli_desc": "",
-                           "identity_mode": "owner", "default": True}, response.json()
+    assert items[code] == {
+        "cli_code": code, "cli_name": code, "cli_desc": "", "identity_mode": "owner",
+        "default": True, "desired": True, "installed": False, "legacy_runtime": False,
+        "delivery_status": None, "last_error": None, "last_operation_id": None,
+    }, response.json()
 
 
 def _seed_personal_bot(world) -> None:
@@ -256,13 +262,13 @@ def search_acli_market_empty():
         path_params={"bot_id": _BOT_ID},
         query_params=_QUERY | {"async": "true"},
         headers=_HEADERS,
-        json_body={"cli_code": "deepinsight-cli"},
+        json_body={"cli_code": "example-cli"},
     ),
     seed=_seed_bot_with_stateful_passport,
     expect=ExpectSuccess(
         status=202,
         json_contains={
-            "data": {"kind": "operation", "action": "install", "cli_code": "deepinsight-cli",
+            "data": {"kind": "operation", "action": "install", "cli_code": "example-cli",
                      "stage": "draft", "status": "running", "step": "granting"},
         },
     ),
@@ -366,7 +372,7 @@ def remove_bot_cli_happy():
     ),
     seed=_seed_bot,
     expect=ExpectError(
-        status=409, json_contains={"message": "Default CLIs cannot be removed", "data": None}
+        status=409, json_contains={"code": 409210, "data": None}
     ),
 )
 def remove_default_bot_cli():
@@ -626,3 +632,46 @@ def get_cli_catalog_unavailable():
 )
 def get_cli_catalog_requires_authentication():
     """The tenant-wide catalog still requires a verified principal."""
+
+
+_RETRY = "/openapi/v1/bots/{bot_id}/clis/{cli_code}/retry"
+_RETRY_INPUT = CaseInput(
+    path_params={"bot_id": _BOT_ID, "cli_code": "retry-cli"},
+    query_params=_QUERY,
+    headers=_HEADERS,
+)
+_FAILED_OPERATION_ID = "f" * 32
+
+
+def _seed_failed_cli_delivery(world) -> None:
+    bot = _seed_bot(world)
+    with world.get(DatabasePlugin).transactional_orm_session() as session:
+        session.add(BotCliDelivery(
+            env=get_current_env(), bot_pk=bot["id"], stage="draft", cli_code="retry-cli",
+            desired_action="install", status="failed", last_operation_id=_FAILED_OPERATION_ID,
+            last_error="The install failed",
+        ))
+
+
+def _assert_fresh_retry(response, _world):
+    assert response.json()["data"]["operation_id"] != _FAILED_OPERATION_ID
+
+
+@endpoint_test(
+    method="POST", path=_RETRY, scenario="happy", input=_RETRY_INPUT,
+    seed=_seed_failed_cli_delivery,
+    expect=ExpectSuccess(status=202, json_contains={"data": {
+        "cli_code": "retry-cli", "stage": "draft", "action": "install", "status": "running",
+    }}),
+    extra_assertions=(_assert_fresh_retry,),
+)
+def retry_failed_cli_delivery():
+    """A failed managed install is accepted as a new operation."""
+
+
+@endpoint_test(
+    method="POST", path=_RETRY, scenario="error", input=_RETRY_INPUT, seed=_seed_bot,
+    expect=ExpectError(status=409, json_contains={"code": 409212}),
+)
+def retry_cli_without_failed_delivery():
+    """Retry requires a failed or cancelled delivery."""

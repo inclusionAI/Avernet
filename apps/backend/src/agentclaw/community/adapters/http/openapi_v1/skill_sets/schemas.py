@@ -65,11 +65,13 @@ class SkillSetSkillItem(BaseModel):
 
 
 class SkillSetCliItem(BaseModel):
-    cli_code: str
-    name: str | None = None
-    command: str | None = None
-    description: str | None = None
-    icon: str | None = None
+    """A CLI supplied by a SkillSet, with catalog metadata when available."""
+
+    cli_code: str = Field(description="Bare CLI package code.")
+    name: str | None = Field(default=None, description="Catalog display name.")
+    command: str | None = Field(default=None, description="Command exposed by the CLI.")
+    description: str | None = Field(default=None, description="Catalog description of the CLI.")
+    icon: str | None = Field(default=None, description="Catalog icon URL.")
 
 
 class SkillSetMcpItem(BaseModel):
@@ -105,9 +107,13 @@ class SkillSetMcpPermissionRequest(BaseModel):
 
 
 class SkillSetCliResourceItem(SkillSetCliItem):
-    cli_name: str | None = None
-    cli_desc: str | None = None
-    identity_mode: Literal["owner", "caller"] | None = None
+    """A SkillSet CLI resource enriched with display and Caller identity information."""
+
+    cli_name: str | None = Field(default=None, description="Display name from the catalog or Passport, falling back to the CLI code.")
+    cli_desc: str | None = Field(default=None, description="Description from the catalog or Passport.")
+    identity_mode: Literal["owner", "caller"] | None = Field(
+        default=None, description="Identity mode from the Passport grant, defaulting to owner."
+    )
 
 
 class SkillSetResourceItem(SkillSetItem):

@@ -74,7 +74,7 @@ class CliOperationStep(_DocumentedEnum):
 
 
 class BotCliItem(BaseModel):
-    """One CLI the bot is granted."""
+    """A CLI grant or runtime installation visible for this Bot."""
 
     cli_code: str = Field(description="CLI code; for acli tools, the acli market name.")
     cli_name: str = Field(description="Display name.")
@@ -87,12 +87,14 @@ class BotCliItem(BaseModel):
         "A default is re-granted at every start and cannot be removed."
     )
 
-    desired: bool = False
-    installed: bool = False
-    legacy_runtime: bool = False
-    delivery_status: Literal["pending", "running", "succeeded", "failed", "cancelled"] | None = None
-    last_error: str | None = None
-    last_operation_id: str | None = None
+    desired: bool = Field(default=False, description="Whether the Bot configuration requests this CLI.")
+    installed: bool = Field(default=False, description="Whether the addressed Runtime reports this CLI installed.")
+    legacy_runtime: bool = Field(default=False, description="Whether this Runtime installation is unmanaged.")
+    delivery_status: Literal["pending", "running", "succeeded", "failed", "cancelled"] | None = Field(
+        default=None, description="Latest managed delivery status, if a delivery exists."
+    )
+    last_error: str | None = Field(default=None, description="Error reported by the latest managed delivery, if any.")
+    last_operation_id: str | None = Field(default=None, description="Identifier of the latest managed delivery operation.")
 
 
 class AcliMarketItem(BaseModel):

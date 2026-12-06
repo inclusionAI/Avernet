@@ -333,7 +333,13 @@ async def remove_skill(
     )
 
 
-CliCodePath = Annotated[str, Path(min_length=1, max_length=CLI_CODE_MAX_LENGTH, pattern=CLI_CODE_PATTERN)]
+CliCodePath = Annotated[
+    str,
+    Path(
+        min_length=1, max_length=CLI_CODE_MAX_LENGTH, pattern=CLI_CODE_PATTERN,
+        description="Bare CLI package code of the SkillSet member.",
+    ),
+]
 
 
 @router.get("/{set_id}/clis", response_model=Envelope[list[SkillSetCliItem]])
