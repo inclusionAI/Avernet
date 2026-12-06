@@ -1,9 +1,9 @@
 # 用 default profile 边承载 Bot 单向授权：风险与改造方案（设计 Spec，草案）
 
-> 状态：草案，待产品确认 §8。只有设计，不含业务代码。
-> 代码基线：`dev=04de135aa`（本分支 HEAD `05edd3b79` 只改了文档）。
-> 本文是 [`../2026-12-02-agent-invoke-edge/spec.md`](../2026-12-02-agent-invoke-edge/spec.md)（新增 `GrantKind::AgentInvoke`）的**备选方案**，两者只能二选一（Q-1）。
-> 配套文件：[`research.md`](research.md)（逐个列出调用点，带 file:line）、[`data-audit.sql`](data-audit.sql)（只读审计 SQL）。
+> 状态：讨论稿修订 2（2026-12-06），已合入反馈中明确的结论；其余产品选项见 §8，REST 独立讨论见 §9。只有设计，不含业务代码或数据修复执行。
+> 原调研基线：`dev=04de135aa`。2026-12-06 在 `dev=bfe4c494292d1d19bfd8c89a01e2174606eb4728` 复核了主要关系 store、Connect、好友、A2A、群和 Session 模块，相关路径未变；不是全仓或生产验收。
+> 本文是 [`../2026-12-02-agent-invoke-edge/spec.md`](../2026-12-02-agent-invoke-edge/spec.md) 的当前备选讨论方向；内部承载仍待定（Q-1），不得将两份互斥方案同时交给实现。外部接口中已确认的鉴权、环境、revoke 和不暴露 edge_id 等要求继续保留（§9）。
+> 配套文件：[`research.md`](research.md)（调用点）、[`data-audit.sql`](data-audit.sql)（待修正的只读审计 SQL）、[`feedback.md`](feedback.md)（反馈及本轮合入状态）。SQL 已知缺口见 §5.1，本轮未修改或执行脚本。
 
 ## 0. 结论
 
@@ -33,17 +33,17 @@
 
 | ID | 风险 | 触发与证据 | 后果 | 对策 |
 |---|---|---|---|---|
-| R-1 | 单向授权和"好友的一半"是同一行（`edge_grants` 唯一键 `(from,to,env,grant_kind,grant_ref_id)`），没有来源字段 | 先授权 A→B，再加好友，再删好友：`revoke_friend` 两个方向都撤（lifecycle.rs:563/583），原来的单向授权也没了。反过来，单独撤销好友对里的一个方向，好友关系就被拆散 | 撤销范围不符合预期 | §3.3 状态机，加守卫 |
+| R-1 | 单向授权与好友共用关系事实，没有独立来源生命周期 | 先授权 A→B、再加好友、再删好友，两方向均被撤销；L1 撤销任一方向也会使 Both 变成单向 | 必须明确这是模型语义，不承诺恢复加好友前的单向授权 | §3.3 允许 L1 组成/拆开 Both，不设置好友对 409 守卫 |
 | R-2 | 旧表 `bcs_friendships` 没有方向（`normalize_pair`，friend-store lib.rs:745），而 A2A、建群、v1 群和 Session 仍通过 `FriendCore::are_friends` 读它（组合根 server_infrastructure.rs:324-332 注明 friend_svc 读旧表） | 单向边如果不镜像，这些入口看不到它；如果镜像，就变成了双向 | 单向授权要么不生效，要么被放大成双向 | §4：门禁全部改读 `edge_grants`；单向边不写镜像 |
 | R-3 | 现有谓词按任一方向判定：`has_friend_edge`（edge_grants.rs:134）、`list_friends`（:155，两个方向取并集）、`list_friends_paginated`（UNION，mapping.rs:427-438）| 一条单向边 A→B 就会让双方互相显示为好友；Connect 判为"已是好友"直接返回（lifecycle.rs:56）；协作候选池也会放入对方（control_plane.rs:194/200）| 显示、幂等判断和候选池都出错 | §4.2，L-1 到 L-4 |
 | R-4 | 两条边不是原子写入：Connect 分两次调用 `insert_grant`（connect.rs:683/707）；旧 `FriendCore::add_friendship` 先写旧表，同步 edge 失败只打 warn（friend_core.rs:108 起）；`revoke_friend` 逐条撤（lifecycle.rs:563/583）| 中途失败就留下半边 | 门禁严格化之后，半边会表现为单方向不通 | §3.2 事务；用 DA-1 审计 |
 | R-5 | 门禁换读源会在两个方向上改变结果 | 只在 `bcs_friendships` 里有的对：原来通，之后不通（收紧）。只在 `edge_grants` 里双向都有的对：原来 A2A 不通，之后通了（放宽）| 静默改变行为 | §5 审计，§6 影子比对 |
 | R-6 | `/admission` 用的 `is_authorized`（edge_grants.rs:126）会放行任意 approved 的 profile 或 rules 边，包括引用旧 default 的、非 default profile 的边；而且无论命中哪条边，都返回 B 的 default 引用（admission.rs:154）| 改成严格的有向 default 边之后 | admission 会收紧 | DA-4 审计后决定（Q-10）|
-| R-7 | default profile 是 wildcard 全量放行，并且跟随 default 的后续修订 | 单向授权的内容与好友完全相同，没法单独收窄 | 与 12-02 的 R2 相反 | 需产品确认（Q-4）|
+| R-7 | 单向授权引用与好友相同的 default，初始模板为 wildcard allow | 单向能力没有独立模板；内容修订及 default 换 ID 的影响尚需明确 | 不再承诺 12-02 的固定独立模板语义 | 区分关系准入与规则消费后确认（Q-4）|
 | R-8 | 回滚不对称 | 低层 API 开放后，再切回宽松读法，单向边会被"任一方向"谓词当成好友 | 放宽授权 | §6.3 |
 | R-9 | 新建群约束不追溯存量群；群内派发只看成员资格（native_task 和 coordination 没有关系判断）| 已有群可能不满足新规则 | 存量群里的旧关系继续生效 | 只约束新建群和加人；存量群用 DA-12 报告 |
-| R-10 | 撤销单边不影响已建群的成员和进行中的 run（现状如此）| 撤销 manager→worker 之后，群内照样能派发任务 | 撤销效果比预期小 | 待确认（Q-9）|
-| R-11 | 低层 API 走不走审批（`permission_requests`），由谁授予、谁撤销，都还没定义 | — | — | 待确认（Q-2、Q-12）|
+| R-10 | 撤销单边不追溯既有群成员和进行中的 run | 撤销 manager→worker 后，既有群仍可能派发任务 | 必须明示 revoke 不是终止所有既有协作 | 不追溯已确认；旧群新建会话是否复检仍待定（Q-9）|
+| R-11 | 低层 API 是否直接生效仍待确认 | 不应隐式复用高层 Connect 审批，也不能擅自新增审批类型 | 外部成功语义需明确 | 同 Provider 鉴权沿用；是否审批见 Q-12 |
 | R-12 | 现有谓词出错时吞掉错误：`FriendCore::are_friends` 出错返回 false（friend_core.rs:75），`has_friend_edge` 和 `list_friends` 出错时返回 false 或空 | DB 故障会被当成"没有关系" | 拒绝了请求，但看不出是 DB 故障 | 新谓词返回 `ServiceResult`，DB 错误报 5xx |
 | R-13 | Human→Bot 本来就只有一条边（D12），Human"加好友"其实就是单向授权 | — | — | 高层 API 对 Human 保持一条边，不新增 Bot→Human |
 
@@ -57,7 +57,9 @@
   - `status='approved'`，`originator_policy_type='any'`。
 - **好友**：Bot↔Bot 为 `E(A→B) ∧ E(B→A)`；Human h 与 Bot b 为 `E(h→b)`。
 - **可达**：`can_reach(x→y)`，定义见 §4.1。
-- 引用旧 default、非 default profile 的边和 rules 边，都不算 `E`。是否保留其他放行语义，按 DA-4 的审计结果决定（Q-10）。
+- 引用旧 default、非 default profile 的边和 rules 边，都不算 `E`；但“不算 E”不等于脏数据。是否保留其既有放行语义，结合 DA-4 的数据与消费者盘点作产品决定（Q-10）。
+- 同一 default ID 的内容/revision 修订，与替换成新 default ID 是两个问题：前者的能力消费范围需明确，不能声称所有入口已求值 rules；后者会使旧引用不再满足 E，不得由普通 grant 自动重指修复（Q-4）。
+- 规范边的完整形状（包括 rules/policy_data 的 NULL 约束）需在技术定稿时与审计、读取、条件写入保持一致；非法旧记录显式失败，普通管理操作不负责修复。
 
 ### 3.2 API 分层
 
@@ -69,60 +71,64 @@
 | `directed_targets(from, to_ids, env)` / `directed_sources(from_ids, to, env)` | 批量判断 | 每批最多 100 个，建群时避免 N+1 |
 | `pair_state(a,b,env) -> ServiceResult<PairState>` | `None / AtoB / BtoA / Both` | 一条 SQL 返回两个方向 |
 | `grant_directed(from,to,env) -> EdgeOutcome` | 新建或恢复单边 | 条件写入，结果为 `Created / Reactivated / Unchanged` |
-| `revoke_directed(from,to,env) -> EdgeOutcome` | 撤销单边 | `UPDATE … SET status='revoked' WHERE … AND status='approved'`，结果为 `Revoked / Absent` |
-| `establish_pair(a,b,env)` | 建立双向（事务） | 双方的 default 在事务前确保存在并读出 id；事务内是两条固定的 upsert，满足 DbPlugin `transaction(steps)` 固定步骤的限制 |
-| `dissolve_pair(a,b,env)` | 解除双向（事务） | 事务内两条条件 `UPDATE` |
-| `list_outbound / list_inbound / list_friends`（分页）| 我能调用谁 / 谁能调用我 / 双向 | 只读 `edge_grants` 与 `permission_profiles` |
+| `revoke_directed(from,to,env) -> EdgeOutcome` | 撤销单边 | `UPDATE … SET status='revoked' WHERE … AND status='approved'`，结果为 `Revoked / Unchanged / Absent` |
+| `establish_pair(a,b,env)` | 原子补齐双向，失败保留原关系状态 | 事务内完成必要关系写入；default 引用有效性、非法旧记录保护与请求状态的一致性须在技术方案中落实，不能仅以两条 upsert 宣称完成 |
+| `dissolve_pair(a,b,env)` | 只对 Both 原子解除双向 | Both 前提与两方向条件变更处于同一事务一致性边界，不用事务外读取作为唯一守卫 |
+| `list_outbound / list_inbound / list_friends`（分页）| 授权出度 / 授权入度 / 双向（不等于最终可调用） | 只读 `edge_grants` 与 `permission_profiles` |
 
 **L1：低层应用 API**（新增，最后开放，见 §6）
 
 - `grant / revoke / get` 单向关系 A→B。
-- 由谁授权、谁可撤销待确认（Q-2）。两个候选：B 的 owner 或 manager；或者沿用 12-02 R3 的同 Provider 规则。
-- 不写 `bcs_friendships`，也不写 relation 镜像。
-- 遇到好友对时的守卫，见 §3.3。
+- grant/revoke/get 沿用既有确认：请求 Provider == provider(A) == provider(B)，在实际操作环境内检查有效性。不新增 owner/manager 或“任意环境管理者”代替 Provider 的例外（Q-2）。
+- 关系真相写入 edge_grants；L1 可能改变派生好友状态，旧镜像是否同步或退出需按 §6 处理，不能以“不写镜像”为由容忍仍被使用的授权/列表结论过期。
+- 允许组成或拆开 Both，不加好友对 409 守卫（§3.3）。
 
 **L2：高层应用 API**（改造现有 Connect）
 
 - 加好友：沿用现有 Connect 请求和审批（包括 auto-accept）。审批通过后改为一次 `establish_pair` 写入：Bot↔Bot 写两条，Human→Bot 写一条。如果已有一个方向，就补齐另一个方向。
 - 幂等判断改为"`pair_state == Both` 时直接返回 Approved"（Human 为 `E(h→b)`）；不再用 `has_friend_edge`（lifecycle.rs:56）。
 - 删好友：只在 `Both` 时执行 `dissolve_pair`。处于单向状态时返回 `not_friends`，不动单向边。
-- 镜像：事务提交后才写 `bcs_friendships` 和 relation，而且只写 `Both` 的对；失败时的处理沿用现状。因为门禁已经不读镜像，镜像失败不影响授权。
+- 镜像：在所有授权/可见性消费者退出旧读源后，镜像可作为提交后的派生投影；Bot 好友投影对应 Both，Human 保持单方向例外。L1/L2 都可能改变投影，写回乱序与失败需有复核方式，不能让旧投影重新决定授权。
 - 旧 `/friends` 写路径（W-3 到 W-5）：要么改为委托 L2，要么冻结写入（Q-11）。两套写入并存，是产生半边的主要来源之一。
 
-### 3.3 Pair 状态机（建议：L1 不改变好友对）
+### 3.3 Pair 状态机（已确认：L1 真正管理单边）
 
 | 当前状态 | L1 grant A→B | L1 revoke A→B | L2 加好友（审批通过）| L2 删好友 |
 |---|---|---|---|---|
-| None | → AtoB | Absent（无变化）| → Both | `not_friends`（无变化）|
-| AtoB | Unchanged | → None | → Both（补 B→A）| `not_friends`（无变化）|
-| BtoA | **409 `would_form_friendship`** | Absent | → Both（补 A→B）| `not_friends`（无变化）|
-| Both | Unchanged | **409 `relation_is_friendship`** | Unchanged | → None |
+| None | AtoB | Absent，无变化 | Both | not_friends，无变化 |
+| AtoB | Unchanged | None | Both，补 B→A | not_friends，无变化 |
+| BtoA | Both | Absent，无变化 | Both，补 A→B | not_friends，无变化 |
+| Both | Unchanged | BtoA | Unchanged | None |
 
-另一种做法（Q-3）：L1 可以把单向升级为 Both，也可以把 Both 降为单向，响应和日志里标注 `friendship_changed`。代价是好友关系可能绕过审批产生，或被单边操作无声拆散。
+- 不使用 `would_form_friendship` 或 `relation_is_friendship` 阻止 L1；派生好友发生变化不是操作错误。
+- L2 失败回滚本次操作的写入，不丢失操作前已有关系。无并发时 None/AtoB/BtoA 分别保持原状态；有并发时不回滚其它请求的合法变更。
+- 合法单向是正常状态。L2 提交后再执行 L1 revoke 得到单向，并不违反 L2 的事务原子性；不得再要求开放 L1 后“所有半边增量为零”。
+- L1/L2 并发必须能解释为合法的先后执行顺序。不得用定期修复掩盖一次高层事务的部分提交；锁顺序、隔离级别和重试策略交由内部方案定稿。
+- 用户可获知派生好友状态变化的语义，但精确的 `friendship_changed`/PairState 返回尚需定义一致性与成本（§9）。不可用两次普通读的差值冒充“本请求造成的变化”，也不为返回内部 ID 补查。
 
-并发：
+### 3.4 业务事务边界（本轮补充，待内部方案落实）
 
-- `establish_pair` 和 `dissolve_pair` 都是单事务，不会产生半边。
-- L1 守卫是先读后写：
-  - 与反向的 L1 grant 并发，可能得到 Both。两个方向都是各自授权的，可以接受。
-  - 与 L2 删好友并发，结果是 None，可以接受。
-  - 与 L2 加好友并发的 L1 revoke，可能留下单向。这种情况用 DA-1 定期检测并打告警日志，不引入锁表。
+现有 `approve` 在建边后分别回填请求、决定正向请求及反向请求（`connect/lifecycle.rs:318-362`）；请求 store 的 `decide` 只按 request_id/env 更新（`requests.rs:337-366`）。只把两条边包入事务还不能保证整个批准操作一致。
+
+- 审批请求合法终态迁移、两方向授权变更及必须一致的请求关联，须有明确的原子边界。补齐自动审批与手动审批两个路径；批准与拒绝/取消并发时不能重复获胜。
+- 历史 approved 请求不是当前有效授权凭据，重试不能恢复之后主动撤销的边；投影重试也不能越过当前关系状态。
+- `dissolve_pair` 的 Both 前提必须在同一事务一致性边界内成立；失败不撤掉原本合法的单向授权。
+- Profile 的前置准备不等于授权提交；如创建空闲 default 可独立发生，要显式说明，不能混称整个业务“完全无写入”。
+- 日志、通知、外部同步放在提交后，失败不回滚已成功的授权事务。内部仍需在现有 DbPlugin 能力下论证实现，不新增通用事件平台。
 
 ## 4. 运行时门禁规则
 
-### 4.1 统一谓词 `can_reach(x→y)`
+### 4.1 分层谓词与拒绝优先
 
-按顺序判断，任一条成立即放行：
+- `has_directed_edge(x,y,env)`：只判断 E(x→y)。
+- `has_mutual_edges(a,b,env)`：Bot 要求 E(a→b) 与 E(b→a)；Human 好友例外单独处理，不制造 Bot→Human 边。
+- `can_reach(x,y,env,scope)`：某个入口的完整协作政策，不等同于“有边”或“好友”。
 
-1. `x == y`；
-2. `collaboration_owner(x,y)` 同主（已有，hidden 规则不变）；
-3. y 为 public（只在现状已有此放行的入口保留）；
-4. Human x 通过 `can_manage` 管控 y（已有，只在群和 Session 入口）；
-5. `E(x→y)`。
+每个入口先执行原有必要条件和禁止条件（目标存在、该入口的 hidden 规则、Provider 协作上界等），然后才判断明确保留的 public/同主/Human 管控例外，或要求的有向关系。`collaboration_owner` 可能返回拒绝或依赖错误，不可当作 false 后继续尝试其它放行条件；不以自调用/public 提前返回绕过既有上界。
 
-都不满足就拒绝，错误形态与各入口现状一致（protected 返回 403，private 返回 404）。
+方向性是确定要求：关系分支不能用反向边代替正向边；双向好友不能用两方向并集。各入口是否保留免边例外应列成矩阵确认（Q-5），不能从 `can_reach` 的名字隐含推出。错误继续传播，不降级为 false；入口拒绝形态保持其契约。
 
-第 5 条取代 `are_friends`、`try_are_friends`、`has_friend_edge`、`is_authorized`、"在 `list_friends` 里"以及 relation 双向判断。谓词出错时返回错误，不再当作 false。
+下表中的 `can_reach` 必须按此处定义解释，不能实现成无条件 OR。关系/可见性列表改用相应方向或 mutual 谓词；原有 Human 特例、组织边界仍逐入口核对。
 
 ### 4.2 逐入口改造
 
@@ -159,6 +165,8 @@
 
 ### 4.3 建群约束（按策略）
 
+下表保留原稿的候选政策，不能因使用 can_reach 就视为已接受免边例外。Chat/MW 的方向要求按 I-3；public/同主例外、状态机、DM 等分别按 §8 确认后落定。
+
 人类参与者不适用边规则，沿用现有的人类规则（`validate_human_constraints`、`can_manage`、G-5）。以下各项都在现有通用条件之上叠加。现有通用条件包括：originator→每个 bot（G-4/G-5）、hidden、数量上限、public 群只能放 public bot。
 
 | 策略 | 约束 | 依据 |
@@ -172,13 +180,13 @@
 - **S-B**：按 transition 两端 assignee 建边。节点并不互相调用；definition 和 binding 会分版本切换（`bcs_group_runtime_bindings`），每次切换都要重新校验，复杂度高。
 - **S-C**：与 Chat 相同，要求双向。
 
-无论选哪个，binding 版本切换时都要对新的 assignee 集合重新校验。
+无论选哪个，binding 版本切换时都要对新的 assignee 集合重新校验。更换 driver/manager、observer→worker、群策略切换等是否属于需要重检的关系扩张入口，应由内部方案列明并确认；不能只按“成员数有无增加”判断。
 
 "双向关系"是否包含 public 或同主放行（Q-5）：建议包含（即 `can_reach` 双向）。如果要求两个方向都必须有边，现有"任何人都能邀请 public bot"和"同主 bot 免申请"的建群流程都会失效，这是很大的产品改动。
 
 实现：在 `bcs-group` management guards 中写一个 `ensure_strategy_relations(strategy, lead, participants)`。建群（create.rs）、加成员（operations.rs:104）和 v1 Session 加参与者（G-10）都调用它，各自传入新成员对应的角色。用批量读控制查询次数：Chat 2 次，MW 1 次，SM 1 次。
 
-存量群不追溯（R-9），用 DA-12 报告。
+既有群成员和正在进行中的 run/会话不追溯撤销，用 DA-12 报告。旧群新建会话是否复检仍待确认；不得将 S-A 的“启动前校验”建议默认为已批准规则。
 
 ## 5. 存量数据审计（SQL 见 data-audit.sql，全部是只读 SELECT）
 
@@ -186,12 +194,12 @@
 
 | ID | 类别 | 现在被什么掩盖 | 严格化后的影响 | 建议处置（Q-10）|
 |---|---|---|---|---|
-| DA-1 | Bot↔Bot 半边：只剩一个方向的有效 default 边 | `has_friend_edge` 和 `list_friends` 取并集；A2A 和群读 `bcs_friendships` | 反方向不通 | 有旧表 pair 或 approved connect 请求时补齐反向；否则保留为单向（需确认）|
+| DA-1 | Bot↔Bot 仅一个方向有效 | 宽松谓词和旧镜像掩盖了来源差异 | 反方向可能不通 | 区分合法单向、确认部分失败和有意撤销；历史 approved/镜像仅为线索，不自动补授权 |
 | DA-2 | `bcs_friendships` 有这一对，但 `edge_grants` 的两条边不全 | `FriendCore::are_friends`（G-1/G-4/G-9/G-10/G-14）只读旧表 | **收紧**：原来通的不通了 | 确认是有效好友后补边；否则删除镜像 |
 | DA-3 | `edge_grants` 两条边都在，但 `bcs_friendships` 没有（Bot↔Bot 的 writeback 失败只打 warn，connect.rs:132-150）| 不是被掩盖，而是 A2A 和群一直拒绝，admission 和列表却放行 | **放宽**：原来 A2A 不通的变通 | 逐一确认后接受（补镜像），或撤边 |
-| DA-4 | approved 的 profile 或 rules 边，不引用目标当前 active default（引用旧 default、非 default profile，或 rules）| `is_authorized` 放行；好友谓词忽略 | admission **收紧** | 生产代码只会写 default 边（connect.rs:683/707 是唯一调用方），这类边来自 ETL 或人工；逐条决定 |
-| DA-5 | 目标有入边，但没有 active default | 无（好友谓词把它视为无关系）；`is_authorized` 放行 | admission 收紧 | 补 seed default 并重新指向，或撤边 |
-| DA-6 | 同一 (from,to,env) 有多条 approved 的 profile 边 | `list_active_grants` 能读到其中任意一条 | 计数和撤销不完整（只撤 default 那条）| 只保留 default 那条 |
+| DA-4 | approved 的 profile 或 rules 边，不引用目标当前 active default（引用旧 default、非 default profile，或 rules）| `is_authorized` 放行；好友谓词忽略 | admission **收紧** | 当前仓库 writer 只发现 default，不足以证明历史来源或这些行非法；区分合法旧授权与损坏引用，逐条决定 |
+| DA-5 | 目标有入边，但没有 active default | 好友谓词与 admission 可能分歧 | admission 收紧 | 先判明退役/替换/损坏原因，专门修复需明确批准；不自动 seed 后重指授权 |
+| DA-6 | 同一 (from,to,env) 有多条 approved 的 profile 边 | `list_active_grants` 能读到其中任意一条 | 与只认 default 的新口径可能不同 | 多 profile 不必然非法，不自动只留 default；先核实各引用用途与消费者 |
 | DA-7 | 端点异常：自环、to 是 Human、端点 bot 已删除或不存在 | 列表里出现"幽灵好友" | 只影响列表 | 撤边 |
 | DA-8 | Human 关系镜像不一致：有 `E(h→b)`，但 relation 或旧表缺失，或反过来 | G-7 读 relation 或旧表，G-5 读边，不同入口结论不一致 | G-7 结论变化 | 以边为准，重建镜像 |
 | DA-9 | `bcs_actor_relations` 中订阅边和好友边混存（`add_relation_edge` 同样是 `is_creator=0`，relation-store lib.rs:342）| `list_friends_via_relation` 会把互相订阅的一对当成好友。目前只有 G-7 以 Human 身份调用，没有发现实际影响 | 迁移后不再读 | 只记录，不处置 |
@@ -201,48 +209,84 @@
 
 SQL 不能完整计算同主（`collaboration_owner`）放行，所以 DA-12 的结果只是上界，最终以应用侧影子比对（§6 P1）为准。
 
+### 5.1 修复与审计前置约束
+
+- 分类命中不等于修复授权。分为“确认损坏”“确认仍有效可补齐”“确认已撤销不可恢复”“证据不足待确认”。不得仅依据历史 approved 请求或旧镜像恢复权限。
+- 修复计划必须包含 env、dry-run 明细、修改前快照、批准依据、条件更新、幂等重跑和复核结果。线上状态已变化时跳过，不覆盖新操作。
+- DA-4 中合法非 default/rules、DA-6 中合法多 profile 不要求清零。需清零的是确认损坏/非预期不一致；合法单向不计入故障指标。
+- `data-audit.sql` 尚未随本轮修订：DA-4 的 LEFT JOIN + NOT 会漏悬空引用；不只是 DA-12，多个 dflt CTE 都缺 `originator_policy_type='any'`。必须先统一 E 口径再验证。其 MariaDB 构造数据说明不是 MySQL/OceanBase 或生产数据验收。
+- 在目标数据库只读快照或可解释的观察窗口审计，处理从库延迟、并发写入与实际 env/NULL 语义；未验证的审计结果不能直接驱动批量修复。
+
 ## 6. 分阶段上线
 
 | 阶段 | 内容 | 退出条件 |
 |---|---|---|
-| P0 | 运行 data-audit.sql，按类别决定处置；修复走一次性、可审计的数据修复，不改已提交的 migration | DA-1 到 DA-8 都已决定处置 |
-| P1 | 新增 L0 读原语。在组合根注入 `RelationGateMode {Lax, Shadow, Strict}`，不在各处散写 `if`。Shadow 模式下每个 G 和 L 入口并行计算严格结果，输出结构化日志 `relation_gate_shadow{gate, from, to, env, lax, strict}`，行为不变 | 不一致都已解释或已修复 |
-| P2 | 写侧改造：`establish_pair` / `dissolve_pair`；Connect 审批和 auto-accept 改用它们；旧 `/friends` 写路径委托或冻结；镜像只写 Both | 不再新增半边（DA-1 增量为 0）|
-| P3 | 切到 Strict，分批进行：admission 和 A2A，然后群和 Session，最后列表 | 拒绝率与影子预测一致 |
-| P4 | 开放 L1 | — |
-| P5 | 门禁和列表不再读 `bcs_friendships` 和 relation，表保留一段时间 | — |
+| P0 | 只读盘点、修正审计口径，制定分类修复及回滚计划；不开放 L1 | 数据类别、证据、处置与保留清单明确，审计脚本已在目标方言验证 |
+| P1 | 新读原语与无副作用 Shadow 比对；原入口行为不变 | 差异可解释，完整性/DB 错误不混入“无关系”；不通过影子判定执行建 profile 或写回 |
+| P2 | 统一高层写入口、业务事务，旧写入口委托或受控停用；防止继续产生非预期不一致 | 事务及并发验收通过，写入口清单闭环；期间的数据变化纳入修复复核 |
+| P3 | 执行已批准修复并复核，增量核查后切 Strict；所有授权、可见性及好友列表退出旧宽松读源 | 确认损坏/非预期不一致清零或有明确阻断处置；差异已解释；必要消费者全部切换 |
+| P4 | 开放 L1 单向写入 | P2/P3 均通过；此后合法单向为正常业务状态 |
+| P5 | 清理已退出使用的旧投影/代码，表保留或退场单独决策 | 不再将旧镜像用于授权；残留消费者和运维依赖已登记 |
+
+首次盘点可以先于写侧改造，但最终修复清零需要先止住旧的不一致写入，或提供明确维护窗口/增量复核机制。P3 的修复和严格读切换是 P4 的硬性前置条件。
 
 ### 6.3 回滚
 
-- P1 到 P3：随时可以切回 Lax，因为此时还不存在单向边。
-- P4 之后：**不能切回 Lax**。回滚方式是关闭 L1 写入，保持 Strict。如果必须回到 Lax，先撤销全部单向边（DA-1 的查询可以列出），再切换。
+- 先盘点 bcs_friendships、bcs_actor_relations 的全部读写消费者，包括 Connect/writeback、可见性、候选池、运维报表和下游；不能仅检查主调用链。
+- 功能回滚：关闭 L1 管理写入口，保留已有合法数据和严格读能力。
+- 读路径回滚：即使开放 L1 前，也不能假设不存在历史单向；必须先用实际数据和消费者分析证明不会扩大权限，才考虑 Lax。
+- 开放 L1 后默认不退回宽松读法；不得把“撤销全部单向授权”作为常规自动回滚，因为它们可能是合法业务授权。必要的数据变更必须有范围、证据和独立批准。
+- 旧镜像不得因重试/重建被提升为授权真相；低层或高层写入引起的投影变更、乱序和失败应在退场/重建方案中明确。
 
 ## 7. 验收要点
 
-- 只有 `E(A→B)`：
-  - A 能 A2A 到 B，B 不能 A2A 到 A；
-  - 双方好友列表都没有对方；outbound 和 inbound 各显示一次；
-  - Connect A→B 不会直接返回"已是好友"，而是进入审批，审批通过后补齐 B→A。
-- 加好友事务中途失败（任一 upsert 失败），两条边都不存在。
-- 状态为 Both 时：L1 revoke 返回 409；删好友后两条边都是 revoked。删好友不会撤销状态为 AtoB 的边。
-- Chat 建群：driver→P 有边、P→driver 无边，且 P 不是 public、不同主时，建群被拒绝；
-  MW 建群：manager→W 有边即可。
-- 谓词遇到 DB 错误时返回 5xx，不返回 403 或 404。
-- Shadow 模式下行为与现状完全一致，只多出日志。
+- 只有 E(A→B)，且其它放行例外不适用时：A→B 通过关系门禁，B→A 不通过；双方不显示为 Bot 好友，inbound/outbound 方向正确。
+- Connect 在单向状态不直接返回“已是好友”；审批通过后补齐另一方向。
+- 加好友任一步失败，无并发时 None/AtoB/BtoA 保持原状态；有并发时仅回滚本次写入，不丢失别人的合法操作。
+- Both 时 L1 revoke A→B 成功成为 BtoA；BtoA 时 L1 grant A→B 成为 Both。单向状态执行 L2 删好友返回 not_friends，不改变该单向。
+- approve 与 reject/cancel、L1 与 L2、相反参数顺序的 L2 并发结果符合定义；请求状态与授权结果一致；历史批准重试不恢复已撤销边。
+- Chat/MW/SM 按最终确认的边规则及例外分别测试；区分真实双向边与 public/同主免边。
+- 既有群成员与进行中 run 不因 revoke 自动删除/中断；成员扩张按规则验证；旧群新会话按 Q-9 的最终决定测试。
+- 读取失败返回错误，不伪装为无关系；非法旧记录不被管理写入默默恢复或修复。
+- 审计覆盖悬空引用、policy 不符、有意撤销、合法多 profile、合法单向；修复遇到在线变更不覆盖；不能只验证脚本能运行。
+- Shadow 不改变现有判定、也不触发新的写入；严格读上线与回滚均通过入口矩阵验证。
 
-## 8. 待确认
+## 8. 决策状态与待确认
 
-| # | 问题 | 建议 |
+| # | 问题 | 状态/倾向 |
 |---|---|---|
-| Q-1 | 采纳本方案，就放弃 12-02 的 AgentInvoke 方案及其 R1、R2、R8？| 二选一，不并存 |
-| Q-2 | L1 由谁授予、谁可撤销？| B 的 owner 或 manager 授予；grantor 和 A 都可以撤销 |
-| Q-3 | L1 遇到好友对时：拒绝（§3.3），还是允许升级或降级？| 拒绝 |
-| Q-4 | 单向授权等于 default 的全量 wildcard，并且跟随 default 修订，可以接受吗？| 采纳本方案就必须接受 |
-| Q-5 | 自由聊天群的"双向关系"是否包含 public 或同主放行？| 包含（`can_reach` 双向）|
-| Q-6 | MW 的方向是 manager→worker？observer 需要边吗？| 是；observer 不需要 |
-| Q-7 | 状态机群选 S-A、S-B 还是 S-C？| S-A |
-| Q-8 | Bot↔Bot DM 按自由聊天要求双向吗？| 是 |
-| Q-9 | 撤销单边后，是否影响存量群成员和进行中的 run？| 不追溯（与现状一致）|
-| Q-10 | DA-1 到 DA-8 各类数据怎么处置？DA-4 的非 default 边是否仍在 admission 放行？| 见 §5 |
-| Q-11 | 旧 `/friends` 接口是委托 L2，还是冻结？| 委托 |
-| Q-12 | L1 需要审批请求（新的 `request_kind`），还是直接生效？| 由授权方直接生效，不走审批 |
+| Q-1 | default 方案是否最终替代独立 AgentInvoke kind？ | 内部继续讨论；本文不意味着代码选型已批准，外部 REST 尽量不绑定承载细节 |
+| Q-2 | L1 鉴权？ | 沿用同 Provider：请求 P == provider(A) == provider(B)，不新增 owner/manager 例外 |
+| Q-3 | L1 可以组成/拆开 Both？ | 已确认允许，不返回好友对 409；是否精确返回 friendship_changed/PairState 见 §9 |
+| Q-4 | default 内容修订及替换 ID 的处理？ | 待明确；区分关系准入与能力规则消费，不自动重指旧边 |
+| Q-5 | 自由聊天双向要求是否接受 public/同主免边？ | 待产品确认；纯边与完整准入谓词分别表达，不能混称 |
+| Q-6 | MW 的方向与 observer 规则？ | manager→worker 为当前方向；observer 是否有额外约束仍需确认 |
+| Q-7 | 状态机群的规则？ | 倾向 S-A，但尚未定稿；明确与 binding/启动/存量会话边界的关系 |
+| Q-8 | Bot↔Bot DM 要求双向吗？ | 独立产品选择，不因策略名 Chat 自动决定 |
+| Q-9 | revoke 对既有群/run 的影响？ | 不追溯成员/进行中运行已确认；旧群新建会话是否复检仍待定 |
+| Q-10 | 历史数据处置与非 default/rules 兼容？ | 按 §5 分类后确认；不一概清零或自动补边 |
+| Q-11 | 旧 /friends 写路径？ | 倾向委托统一 L2；冻结须有明确兼容计划 |
+| Q-12 | L1 直接生效还是审批？ | 倾向授权 Provider 直接生效；对外契约讨论确认后再定，不隐式增加审批平台 |
+
+## 9. 单边管理 REST：与内部承载解耦讨论
+
+### 9.1 继承的确定边界
+
+- 本次低层授权限 Bot→Bot，方向明确；只授予当前方向，不承诺最终调用一定成功。
+- grant/revoke/get 均由合法 Provider-admin 凭据识别请求 Provider，并满足同环境内三方 Provider 一致；不接受客户端自报身份替代认证。
+- 撤销用显式 POST `…/{from_bot_id}/{to_bot_id}/revoke`，无 body，业务幂等。只撤销目标方向，不物理删除；revoked/absent 的重复操作不新增授权。
+- 不对外暴露 edge_id，不要求客户端理解 profile/kind/ref/rules；不为外部响应或日志额外补查内部 ID。
+- 新管理接口使用服务端环境，请求 env 如提供仅比对；既有 /admission 保持请求 env 优先，不改其输入/输出封装。
+- 全类型对端列表维持既有确认：对应环境任一合法未禁用 Provider 可查，去重分页，只返回对端 Bot ID。不得因承载变化扩大为 grantKind/grantRef 等明细；内部运维明细另行授权设计。
+- 两层日志、traceId、DB 成功优先、MQ/CDC 后置维持原有要求；不恢复通用事件平台。
+
+### 9.2 需要继续确认的外部选择（不是已批准实现）
+
+1. **资源命名与 Bot 标识**：建议使用不包含 profile/kind 的名称，例如 `/api/v1/collaboration/directed-authorizations/{from_bot_id}/{to_bot_id}`，只接受 BCS bot_id；PUT 建立/恢复、POST `/revoke` 撤销、GET 查询。名称与是否支持 provider_bot_ref 尚未定稿。
+2. **生效方式**：建议鉴权通过后直接生效，不经好友审批、不生成 pending；若有审批需求须明确响应和生命周期。
+3. **返回范围**：建议 grant/revoke 返回本次方向的 status/outcome，GET 返回 approved/revoked/absent；不要自动加入最终可调用 allowed。是否返回 PairState/friendship_changed、GET 时间字段，仍待定；不得把并发下后来读到的状态归因于本次写入。
+4. **生命周期下的管理权限**：Bot 退役或绑定禁用时是否仍允许原 Provider 查询/撤销历史授权？目前沿用拒绝的旧草案，若要求清理能力需显式改变，不以新模型默许放宽。
+5. **错误契约**：沿用 v1 Envelope，成功 code=20000；HTTP 分类与 data.error_code 分开。统一凭据失效/Provider 禁用的401/403口径；区分非法输入、无权、记录完整性错误、依赖失败和提交结果不确定。具体 code/message 表需定稿。
+6. **列表产品范围**：全类型对端列表不变；是否同时新增仅描述本类单边授权的出/入度列表需确认，不能用一个接口悄悄替换另一语义。
+
+Header、JSON 字段命名、时间格式、分页 cursor 约束等技术细节应遵守既有 HTTP 契约，不因本讨论引入新的内部设计。/admission 多授权同时命中的返回规则另行定稿，不阻塞先讨论低层管理接口。
