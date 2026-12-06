@@ -1,0 +1,79 @@
+apps/frontend-nextgen/src/internal/market/policy.ts
+  s_f9297f2e1ee762::t_20c3e4a4821724 107-111
+  s_f9297f2e1ee762::t_00806de2063f57 1,89-94,96-100,103,105,112-121
+apps/frontend-nextgen/test/internal/market/components/CliMarket.test.tsx
+  s_f9297f2e1ee762::t_f4a2fc42be9b2a 214-215,217-221,224,227
+  s_f9297f2e1ee762::t_20c3e4a4821724 85
+  s_f9297f2e1ee762::t_767a9f46db9df3 1-2,5,7-30,40-44,46,50-56,58-84,86-135,143-146,157,164-173,181-183,186,190-193,195-201,207-213,216,222-223,225-226,228-237
+  s_f9297f2e1ee762::t_46dcb49c01bb4f 3-4,6,31-39,45,47-49,57,136-142,147-156,158-163,174-180,184-185,187-189,194,202-206
+apps/frontend-nextgen/src/internal/market/hooks/useMarketClis.ts
+  s_f9297f2e1ee762::t_234c5bfa990941 1-62
+apps/frontend-nextgen/src/internal/market/controllers/MarketCliController.ts
+  s_f9297f2e1ee762::t_46dcb49c01bb4f 8-12,16-19
+  s_f9297f2e1ee762::t_4359a31eaf4e95 1-7,13-15,20
+apps/frontend-nextgen/src/internal/market/components/MarketTargetPicker.tsx
+  s_f9297f2e1ee762::t_00806de2063f57 174,182
+apps/frontend-nextgen/src/internal/market/components/AddToCapabilitySetModal.tsx
+  s_f9297f2e1ee762::t_00806de2063f57 46,64,81,127,158,239-243,283-286,424
+apps/frontend-nextgen/src/internal/market/hooks/useAddToCapabilitySet.ts
+  s_f9297f2e1ee762::t_00806de2063f57 83,115-118,121-125,127,129,133,140,157,160-162,165-177,187
+apps/frontend-nextgen/src/internal/market/controllers/index.ts
+  s_f9297f2e1ee762::t_4359a31eaf4e95 4
+apps/frontend-nextgen/README.md
+  s_f9297f2e1ee762::t_f4a2fc42be9b2a 31-32
+  s_f9297f2e1ee762::t_20c3e4a4821724 30,33
+apps/frontend-nextgen/config/routes.internal.ts
+  s_f9297f2e1ee762::t_4359a31eaf4e95 37-38
+apps/frontend-nextgen/src/internal/market/service.ts
+  s_f9297f2e1ee762::t_7b1982b3c7dfe8 364-369
+  s_f9297f2e1ee762::t_00806de2063f57 336-341,344-351
+  s_f9297f2e1ee762::t_4359a31eaf4e95 6,11,34,352-354,356-363,388-397,703-704
+  s_f9297f2e1ee762::t_20c3e4a4821724 317-330,355
+apps/frontend-nextgen/src/internal/market/components/MarketPage.tsx
+  s_f9297f2e1ee762::t_234c5bfa990941 8,12,18,20,27-30,88,90,92-96,158,161-172,180,269,295-296
+apps/frontend-nextgen/src/internal/market/components/CliDetailPage.tsx
+  s_f9297f2e1ee762::t_46dcb49c01bb4f 32-37,39-41,45-47,99-102,141-143,149-152,154-155,157-159,162-170
+  s_f9297f2e1ee762::t_7b1982b3c7dfe8 1-31,38,42-44,48-87,89-98,103-140,144-148,156,160-161,171-174
+  s_f9297f2e1ee762::t_f4a2fc42be9b2a 153
+  s_f9297f2e1ee762::t_8379e69e9ec067 88
+apps/frontend-nextgen/src/internal/market/components/CliMarketPanel.tsx
+  s_f9297f2e1ee762::t_234c5bfa990941 1-46,50,55-71,73-76,78,81-83,85-87,90-100,107-109,116-122
+  s_f9297f2e1ee762::t_46dcb49c01bb4f 47-49,51-54,101-106,110-115
+  s_f9297f2e1ee762::t_e57784f3a0f192 72,77,79-80,84,88-89
+apps/frontend-nextgen/src/internal/market/types.ts
+  s_f9297f2e1ee762::t_4359a31eaf4e95 7-43,215-216
+apps/frontend-nextgen/src/internal/market/components/MarketHero.tsx
+  s_f9297f2e1ee762::t_234c5bfa990941 8-14,32,38,50,62-63,82,84,88
+  s_f9297f2e1ee762::t_7b1982b3c7dfe8 64
+apps/frontend-nextgen/src/internal/market/controllers/CapabilitySetController.ts
+  s_f9297f2e1ee762::t_4359a31eaf4e95 12-15,73-84,86
+  s_f9297f2e1ee762::t_dd6e728d2bbb4d 85,87
+apps/frontend-nextgen/src/extensions/internal.ts
+  s_f9297f2e1ee762::t_7521bf766bd0e6 251-257
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "9319698c24f246111ace7da345431610a2a33dce",
+  "prompts": {},
+  "sessions": {
+    "s_f9297f2e1ee762": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24ba6-e743-7960-b5cc-769f30a8aea2",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_00806de2063f57": 1,
+    "t_20c3e4a4821724": 1,
+    "t_234c5bfa990941": 1,
+    "t_4359a31eaf4e95": 1,
+    "t_46dcb49c01bb4f": 1,
+    "t_767a9f46db9df3": 1,
+    "t_7b1982b3c7dfe8": 1,
+    "t_f4a2fc42be9b2a": 1
+  }
+}
