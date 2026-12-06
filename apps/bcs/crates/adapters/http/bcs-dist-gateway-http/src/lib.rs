@@ -48,6 +48,8 @@ pub use bcs_service_api::application::dist_gateway::GatewayCaller;
 pub use cell::{CellGatewayConfig, HomeCellResolver, TrustedHomeCell, cell_router};
 pub use cell_proxy::{ForwardingConfig, validate_forward_origins};
 
+const DEFAULT_MAX_MESSAGE_BYTES: usize = 256 * 1024;
+
 #[derive(Debug, Clone)]
 pub struct GatewayHttpConfig {
     /// Public base URL of this Gateway, advertised in agent cards.
@@ -71,7 +73,7 @@ impl GatewayHttpConfig {
             blocking_send_wait: Duration::from_secs(60),
             cancel_wait: Duration::from_secs(4),
             keep_alive: Duration::from_secs(15),
-            max_message_bytes: 256 * 1024,
+            max_message_bytes: DEFAULT_MAX_MESSAGE_BYTES,
             default_page_size: 20,
         }
     }
