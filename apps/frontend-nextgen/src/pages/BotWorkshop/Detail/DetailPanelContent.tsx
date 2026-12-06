@@ -114,6 +114,8 @@ export function DetailPanelContent({
     <DwsHostingPanel key={`${bot.id}:${bot.ownerId}`} botId={bot.id} />
   ) : tab === 'capability' ? (
     <CapabilityPanel
+      key={JSON.stringify([bot.id, ownerId ?? bot.ownerId, authenticatedUserId])}
+      cliOptions={{ serviceBot: bot.serviceMode === 'service' }}
       authenticatedUserId={authenticatedUserId}
       compact={compact}
       desktop={bot.deployment === 'local'}
@@ -121,7 +123,7 @@ export function DetailPanelContent({
       onLocalDelete={editor.deleteSkill}
       onLocalUpload={editor.uploadSkill}
       botId={bot.id}
-      ownerId={bot.ownerId}
+      ownerId={ownerId ?? bot.ownerId}
       skillSets={editor.skillSets}
       mySkills={editor.skills.filter((skill) => skill.source === 'local')}
       availableMcps={editor.availableMcps}

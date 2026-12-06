@@ -6,42 +6,53 @@ import { Empty } from '@/components/ui/Empty';
 import { Switch } from '@/components/ui/Switch';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/Tooltip';
 import type { BotCapabilitySet, BotEditorSkill } from '@/domain/botEditor';
-import type { CapabilityDetailTarget } from '@/services/botWorkshop/botCapabilityDetailService';
-import { ChevronDown, ChevronRight, Loader2, Plus, Trash2 } from 'lucide-react';
-import { useState } from 'react';
+import { useBotWorkshopClis } from '@/hooks/useBotWorkshopClis';
 import { useCapabilitySetExpansion } from '@/hooks/useCapabilitySetExpansion';
+import type { CapabilityDetailTarget } from '@/services/botWorkshop/botCapabilityDetailService';
+import { safeReportError } from '@/utils/errorToast';
+import { ChevronDown, ChevronRight, Loader2, Plus, Trash2 } from 'lucide-react';
+import { useMemo, useState } from 'react';
 import { CapabilityDetailDrawer } from './CapabilityDetailDrawer';
 import { CapabilityMembers } from './CapabilityMembers';
-import { CapabilityPickerModal } from './CapabilityPickerModal';
+import { CapabilitySetPicker } from './CapabilitySetPicker';
 import { CreateCapabilitySetModal } from './CreateCapabilitySetModal';
 import type { CapabilityPicker, CapabilitySetManagerProps } from './capabilitySetManagerTypes';
 export type { CapabilitySetManagerProps } from './capabilitySetManagerTypes';
 
 export function CapabilitySetManager(props: CapabilitySetManagerProps) {
-  const {
-    sets,
-    mySkills,
-    marketSkills,
-    skillCenterSkills,
-    workshopSkills,
-    marketMcps,
-    editable,
-    compact,
-    onCreate,
-    onDelete,
-    onActive,
-    onSkill,
-    onSkillCenterReferences,
-    onMcp,
-    onUploadSkillFolder,
-    onLoadCandidates,
-  } = props;
+  const { sets, editable, compact, onCreate, onDelete, onActive, onSkill, onMcp, onLoadCandidates } = props;
   const expansion = useCapabilitySetExpansion(sets, props.botId, props.authenticatedUserId, props.ownerId);
+  const cli = useBotWorkshopClis(
+    props.cliOptions ? props.botId : undefined,
+    props.ownerId,
+    sets,
+    Boolean(props.cliOptions?.serviceBot),
+  );
+  const cliStates = useMemo(() => new Map(cli.states.map((item) => [item.code, item])), [cli.states]);
+  const listedClis = new Set(sets.flatMap((set) => (cli.members[set.id] ?? set.clis).map((item) => item.code)));
+  const legacyClis = cli.states.filter((item) => item.legacyRuntime);
+  const ungroupedDeliveries = cli.states.filter(
+    (item) => !item.legacyRuntime && item.status && !listedClis.has(item.code),
+  );
+  const [updatingCliIdentity, setUpdatingCliIdentity] = useState<string>();
+  const retryCli = (code: string) => void cli.retry(code).catch(safeReportError);
+  const updateCliIdentity = async (code: string, identity: 'owner' | 'caller') => {
+    setUpdatingCliIdentity(code);
+    try {
+      await cli.updateCallType(code, identity);
+    } catch (error) {
+      safeReportError(error);
+    } finally {
+      setUpdatingCliIdentity(undefined);
+    }
+  };
   const [createOpen, setCreateOpen] = useState(false);
   const [picker, setPicker] = useState<CapabilityPicker>();
   const [pickerSuspendedForDetail, setPickerSuspendedForDetail] = useState(false);
   const [detailTarget, setDetailTarget] = useState<CapabilityDetailTarget>();
   const canAddMcp = getCapabilities().getBotMcpPickerEnabled().value;
+  const cliEditable = Boolean(props.cliOptions && props.botId && editable && !cli.busy);
+  const canUseCliState = !cli.stateError;
   const openPicker = (set: BotCapabilitySet, kind: CapabilityPicker['kind']) => {
     setPickerSuspendedForDetail(false);
     setPicker({ set, kind });
@@ -62,7 +73,9 @@ export function CapabilitySetManager(props: CapabilitySetManagerProps) {
       <div className="flex h-14 shrink-0 items-center justify-between gap-4 border-b border-divider bg-card px-8 lg:px-10">
         <div className="min-w-0">
           <h2 className="m-0 truncate text-sm font-semibold">能力集管理</h2>
-          <p className="m-0 mt-0.5 truncate text-xs text-muted-foreground">按能力集组织 Bot 引用的 Skill、MCP 与 CLI。</p>
+          <p className="m-0 mt-0.5 truncate text-xs text-muted-foreground">
+            按能力集组织 Bot 引用的 Skill、MCP 与 CLI。
+          </p>
         </div>
         <Button
           variant="outline"
@@ -75,12 +88,24 @@ export function CapabilitySetManager(props: CapabilitySetManagerProps) {
         </Button>
       </div>
       <div className="app-scrollbar flex-1 overflow-y-auto">
+        {(cli.memberError || cli.stateError) && (
+          <div className="flex items-center gap-2 px-8 pt-4 lg:px-10">
+            <p role="alert" className="text-sm text-destructive">
+              {cli.memberError && '部分能力集 CLI 加载失败。'}
+              {cli.stateError && 'CLI 装机状态加载失败。'}
+            </p>
+            <Button size="sm" variant="outline" onClick={cli.reload}>
+              重新加载 CLI
+            </Button>
+          </div>
+        )}
         {sets.length ? (
           // 稿面(artboard-047/061/062):能力集容器不带边框底色、与 header 同列对齐(px-8 lg:px-10)，
           // 仅靠组间距分组；标题行左侧零内边距，使能力集标题与「能力集管理」文字严格左对齐。
           <div className="w-full space-y-4 px-8 py-5 lg:px-10">
             {sets.map((set) => {
               const open = expansion.isExpanded(set);
+              const members = cli.members[set.id] ?? set.clis;
               const displayName = set.isDefault ? '默认能力集' : set.name;
               return (
                 <section key={set.id}>
@@ -104,7 +129,7 @@ export function CapabilitySetManager(props: CapabilitySetManagerProps) {
                           )}
                         </span>
                         <span className="mt-1 block text-xs font-normal text-muted-foreground">
-                          {set.skills.length} Skill · {set.mcps.length} MCP · {set.clis.length} CLI
+                          {set.skills.length} Skill · {set.mcps.length} MCP · {members.length} CLI
                         </span>
                       </span>
                     </Button>
@@ -141,7 +166,7 @@ export function CapabilitySetManager(props: CapabilitySetManagerProps) {
                     {!set.isDefault ? (
                       <ConfirmDialog
                         title="确认删除该能力集？"
-                        description={`删除「${displayName}」会移除其中 Skill 与 MCP 的引用，且无法恢复。`}
+                        description={`删除「${displayName}」会移除其中 Skill、MCP 与 CLI 的引用，且无法恢复。`}
                         confirmVariant="destructive"
                         disabled={!editable || set.active}
                         onConfirm={() => onDelete(set.id)}
@@ -180,8 +205,31 @@ export function CapabilitySetManager(props: CapabilitySetManagerProps) {
                         onAdd={set.isDefault || !canAddMcp ? undefined : () => openPicker(set, 'mcp')}
                         onRemove={(id) => onMcp(set.id, id, false)}
                       />
-                      {set.clis.length ? (
-                        <CapabilityMembers kind="cli" items={set.clis} compact={compact} editable={false} />
+                      {props.cliOptions || members.length ? (
+                        <CapabilityMembers
+                          kind="cli"
+                          items={members}
+                          compact={compact}
+                          editable={cliEditable}
+                          cliStates={cliStates}
+                          showCliIdentity={set.active && props.cliOptions?.serviceBot}
+                          identityEditable={props.callerContextEditable && canUseCliState}
+                          identityDisabledReason="需要当前草稿的编辑权限和编辑锁才能切换 CLI 调用身份"
+                          updatingIdentityId={updatingCliIdentity}
+                          onIdentity={updateCliIdentity}
+                          onAdd={props.cliOptions ? () => openPicker(set, 'cli') : undefined}
+                          onRemove={
+                            props.cliOptions
+                              ? (code) =>
+                                  cli.setMembership(set.id, code, false).catch((error) => {
+                                    safeReportError(error);
+                                    throw error;
+                                  })
+                              : undefined
+                          }
+                          excludeCli={set.isDefault}
+                          onRetryCli={canUseCliState ? retryCli : undefined}
+                        />
                       ) : null}
                     </div>
                   ) : null}
@@ -190,7 +238,33 @@ export function CapabilitySetManager(props: CapabilitySetManagerProps) {
             })}
           </div>
         ) : (
-          <Empty title="暂无能力集" description="新建能力集后，可从市场或能力工坊引用 Skill 与 MCP。" />
+          <Empty title="暂无能力集" description="新建能力集后，可从市场或能力工坊引用 Skill、MCP 与 CLI。" />
+        )}
+        {ungroupedDeliveries.length > 0 && (
+          <section aria-label="其他 CLI 交付" className="px-8 py-4 lg:px-10">
+            <CapabilityMembers
+              kind="cli"
+              title="其他 CLI 交付"
+              items={ungroupedDeliveries}
+              compact={compact}
+              editable={cliEditable}
+              cliStates={cliStates}
+              onRetryCli={canUseCliState ? retryCli : undefined}
+            />
+          </section>
+        )}
+        {legacyClis.length > 0 && (
+          <section aria-label="未纳管的运行时 CLI" className="space-y-2 px-8 py-4 lg:px-10">
+            <CapabilityMembers
+              kind="cli"
+              title="未纳管的运行时 CLI"
+              items={legacyClis}
+              compact={compact}
+              editable={false}
+              cliStates={cliStates}
+            />
+            <p className="text-xs text-muted-foreground">此处仅展示运行时状态。如需纳管，请从能力集添加对应 CLI。</p>
+          </section>
         )}
       </div>
       <CapabilityDetailDrawer
@@ -204,46 +278,22 @@ export function CapabilitySetManager(props: CapabilitySetManagerProps) {
         }}
       />
       <CreateCapabilitySetModal open={createOpen} onOpenChange={setCreateOpen} onCreate={onCreate} />
-      {picker ? (
-        <CapabilityPickerModal
-          kind={picker.kind}
-          open={!pickerSuspendedForDetail}
-          marketItems={picker.kind === 'skill' ? marketSkills : marketMcps}
-          skillCenterItems={picker.kind === 'skill' ? skillCenterSkills : []}
-          workshopItems={picker.kind === 'skill' ? workshopSkills : []}
-          myItems={picker.kind === 'skill' ? mySkills : []}
-          existingIds={
-            picker.kind === 'skill'
-              ? picker.set.skills.map((item) => item.id)
-              : picker.set.mcps.map((item) => item.serverCode)
-          }
-          loading={props.candidatesLoading}
-          onSearchMcp={(source, keyword) => onLoadCandidates('mcp', { source, keyword })}
-          onOpenChange={(open) => {
-            if (!open) {
-              setPicker(undefined);
-              setPickerSuspendedForDetail(false);
-            }
-          }}
+      {picker && (
+        <CapabilitySetPicker
+          manager={props}
+          picker={picker}
+          cli={cli}
+          cliEditable={cliEditable}
+          canAddMcp={canAddMcp}
+          suspended={pickerSuspendedForDetail}
+          onChangeKind={openPicker}
           onViewSkill={viewPickerSkill}
-          onConfirm={async (ids, source) => {
-            if (picker.kind === 'skill' && source === 'skillcenter-market') {
-              await onSkillCenterReferences(picker.set.id, ids);
-              return;
-            }
-            await Promise.all(
-              ids.map((id) =>
-                picker.kind === 'skill' ? onSkill(picker.set.id, id, true) : onMcp(picker.set.id, id, true),
-              ),
-            );
+          onClose={() => {
+            setPicker(undefined);
+            setPickerSuspendedForDetail(false);
           }}
-          onUploadFolder={picker.kind === 'skill' ? onUploadSkillFolder : undefined}
-          onLocalToggle={picker.kind === 'skill' ? props.onLocalToggle : undefined}
-          onLocalDelete={picker.kind === 'skill' ? props.onLocalDelete : undefined}
-          onLocalUpload={picker.kind === 'skill' ? props.onLocalUpload : undefined}
-          editable={editable}
         />
-      ) : null}
+      )}
     </div>
   );
 }

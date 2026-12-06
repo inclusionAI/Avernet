@@ -103,6 +103,21 @@ so refresh does not restore the departed target. Failed DELETEs preserve selecti
 Regression coverage: [leave and refresh](test/pages/Workspace/hooks/useGroupSessions.leaveRefresh.test.tsx)
 and [Session service](test/services/workspace/sessionService.test.ts).
 
+## CLI delivery in Bot Workshop
+
+The capability panel adds market CLI packages through SkillSets. Member rows
+show the package name, command, and delivery state. The panel polls while a
+package is pending or running and offers a per-package retry for failed and
+cancelled deliveries, including removals that are still being delivered.
+Removing a Default member excludes it from the Default source.
+
+Runtime packages marked `legacy_runtime` appear in a read-only section. An
+effective service Bot CLI can switch between Owner and Caller when the draft
+editor and caller-context both permit editing.
+
+[Phase 1 API contract](../../docs/specs/2026-12-06-teamclaw-cli-phase1/spec.md) ·
+[Workshop contract tests](test/components/BotWorkshop/CapabilitySetManager.cli.test.tsx)
+
 ## Group and Session invitation links
 
 The Group header and Group management panel enable **分享协作群** only when

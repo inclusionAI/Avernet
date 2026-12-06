@@ -1,0 +1,254 @@
+/** @jest-environment jsdom */
+
+import {
+  CapabilitySetManager,
+  type CapabilitySetManagerProps,
+} from '@/components/BotWorkshop/Editor/CapabilitySetManager';
+import type { BotCliStateDto, SetCliDto } from '@/services/backendApi/bots/botWorkshopCliController';
+import '@testing-library/jest-dom';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+
+const marketPath = '/openapi/v1/bots/market/clis';
+const botPath = '/openapi/v1/bots/bot-1';
+const memberPath = `${botPath}/skill-sets/tools/clis`;
+const defaultPath = `${botPath}/skill-sets/default/clis`;
+const statusPath = `${botPath}/clis`;
+const member: SetCliDto = { cli_code: 'example-cli', name: 'Example CLI', command: 'example' };
+const originalFetch = globalThis.fetch;
+
+function response(data: unknown, status = 200, code = status * 1000): Response {
+  return {
+    ok: status < 400,
+    status,
+    headers: new Headers({ 'content-type': 'application/json' }),
+    json: async () => ({ code, message: status >= 400 ? 'Conflict' : 'OK', data }),
+  } as Response;
+}
+
+function setup(
+  options: {
+    members?: SetCliDto[];
+    defaults?: SetCliDto[];
+    states?: BotCliStateDto[];
+    conflict?: number;
+    deliveryReads?: BotCliStateDto[][];
+    props?: Partial<CapabilitySetManagerProps>;
+  } = {},
+) {
+  let members = options.members ?? [];
+  let defaults = options.defaults ?? [];
+  let states = options.states ?? [];
+  const deliveryReads = [...(options.deliveryReads ?? [])];
+  const requests: Array<{ url: URL; method: string; body?: BodyInit | null }> = [];
+  globalThis.fetch = jest.fn(async (input, init) => {
+    const url = new URL(String(input), window.location.origin);
+    const method = init?.method ?? 'GET';
+    requests.push({ url, method, body: init?.body });
+    if (url.pathname === marketPath && method === 'GET') {
+      return response({ items: [member], total: 1, has_more: false });
+    }
+    if (url.pathname === memberPath && method === 'GET') return response(members);
+    if (url.pathname === defaultPath && method === 'GET') return response(defaults);
+    if (url.pathname === statusPath && method === 'GET') {
+      states = deliveryReads.shift() ?? states;
+      return response(states);
+    }
+    if (url.pathname === `${memberPath}/${member.cli_code}` && method === 'PUT') {
+      if (options.conflict) return response(null, 409, options.conflict);
+      members = [member];
+      return response({ changed: true });
+    }
+    if (url.pathname === `${memberPath}/${member.cli_code}` && method === 'DELETE') {
+      members = [];
+      return response({ changed: true });
+    }
+    if (url.pathname === `${defaultPath}/${member.cli_code}` && method === 'DELETE') {
+      defaults = [];
+      return response({ changed: true });
+    }
+    if (url.pathname === `${statusPath}/${member.cli_code}/retry` && method === 'POST') {
+      states = states.map((state) =>
+        state.cli_code === member.cli_code ? { ...state, delivery_status: 'pending', last_error: undefined } : state,
+      );
+      return response({}, 202);
+    }
+    if (url.pathname === `${statusPath}/${member.cli_code}/call-type` && method === 'PATCH') {
+      const body = JSON.parse(String(init?.body));
+      states = states.map((state) =>
+        state.cli_code === member.cli_code ? { ...state, identity_mode: body.call_type } : state,
+      );
+      return response({ call_type: body.call_type });
+    }
+    throw new Error(`Unexpected request: ${method} ${url.pathname}`);
+  });
+  render(
+    <CapabilitySetManager
+      botId="bot-1"
+      ownerId="owner-1"
+      cliOptions={{ serviceBot: false }}
+      sets={[
+        { id: 'tools', name: '工具能力集', active: true, isDefault: false, skills: [], mcps: [], clis: [] },
+        { id: 'default', name: '默认能力集', active: true, isDefault: true, skills: [], mcps: [], clis: [] },
+      ]}
+      mySkills={[]}
+      marketSkills={[]}
+      skillCenterSkills={[]}
+      workshopSkills={[]}
+      marketMcps={[]}
+      editable
+      onCreate={jest.fn()}
+      onDelete={jest.fn()}
+      onActive={jest.fn()}
+      onSkill={jest.fn()}
+      onSkillCenterReferences={jest.fn()}
+      onMcp={jest.fn()}
+      onUploadSkillFolder={jest.fn()}
+      onLoadCandidates={jest.fn()}
+      {...options.props}
+    />,
+  );
+  return requests;
+}
+
+function managedState(fields: Partial<BotCliStateDto> = {}): BotCliStateDto {
+  return {
+    cli_code: member.cli_code,
+    cli_name: member.name ?? '',
+    cli_desc: '',
+    default: false,
+    desired: true,
+    installed: true,
+    identity_mode: 'owner',
+    ...fields,
+  };
+}
+
+afterEach(() => {
+  globalThis.fetch = originalFetch;
+});
+
+test('CLI Tab 搜索市场，添加和移除都使用当前能力集路径', async () => {
+  const requests = setup();
+  fireEvent.click(screen.getAllByRole('button', { name: '添加' })[0]);
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'CLI' }));
+  const dialog = screen.getByRole('dialog');
+  fireEvent.change(within(dialog).getByRole('textbox', { name: '搜索市场 CLI' }), { target: { value: 'example' } });
+  fireEvent.click(await within(dialog).findByRole('button', { name: '添加Example CLI' }));
+
+  await screen.findByRole('button', { name: '移除Example CLI' });
+  expect(screen.getByText('example')).toBeInTheDocument();
+  const marketRequest = requests.find(({ url }) => url.pathname === marketPath);
+  expect(marketRequest?.url.searchParams.get('keyword')).toBe('example');
+  expect(marketRequest?.url.searchParams.get('page_no')).toBe('1');
+
+  fireEvent.click(screen.getByRole('button', { name: '移除Example CLI' }));
+  fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: '确认移除' }));
+  await waitFor(() => expect(screen.queryByText('Example CLI')).not.toBeInTheDocument());
+
+  const writes = requests.filter(({ method }) => method !== 'GET');
+  expect(writes.map(({ url, method }) => [method, url.pathname])).toEqual([
+    ['PUT', `${memberPath}/example-cli`],
+    ['DELETE', `${memberPath}/example-cli`],
+  ]);
+  expect(writes.every(({ url }) => url.searchParams.get('owner_id') === 'owner-1')).toBe(true);
+  expect(screen.queryByRole('button', { name: /直接安装/ })).not.toBeInTheDocument();
+});
+
+test.each([
+  [409203, /已属于其他能力集/],
+  [409201, /已单独安装并占用（Direct）/],
+])('能力集 CLI 冲突 %s 在选择器内显示并保留弹窗', async (conflict, message) => {
+  setup({ conflict });
+  fireEvent.click(screen.getByRole('button', { name: '添加 CLI' }));
+  const dialog = screen.getByRole('dialog');
+  fireEvent.click(await within(dialog).findByRole('button', { name: '添加Example CLI' }));
+  expect(await within(dialog).findByRole('alert')).toHaveTextContent(message);
+  expect(within(dialog).getByRole('button', { name: '添加Example CLI' })).toBeEnabled();
+});
+
+test('默认能力集使用成员 DELETE 执行排除', async () => {
+  const requests = setup({ defaults: [member], states: [managedState({ default: true })] });
+  fireEvent.click(screen.getByRole('button', { name: /默认能力集/ }));
+  fireEvent.click(await screen.findByRole('button', { name: '排除Example CLI' }));
+  fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: '确认排除' }));
+  await waitFor(() => expect(screen.queryByText('Example CLI')).not.toBeInTheDocument());
+  expect(requests.find(({ method }) => method === 'DELETE')?.url.pathname).toBe(`${defaultPath}/example-cli`);
+});
+
+test.each([
+  ['failed', '失败'],
+  ['cancelled', '已取消'],
+] as const)('交付 %s 时重试单包并刷新状态', async (status, label) => {
+  const requests = setup({
+    members: [member],
+    states: [managedState({ delivery_status: status, last_error: '运行时连接超时', last_operation_id: 'op-1' })],
+  });
+  await userEvent.hover(await screen.findByText(label));
+  expect(await screen.findByRole('tooltip')).toHaveTextContent('操作 ID：op-1');
+  expect(screen.getByText('运行时连接超时')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: '重试Example CLI' }));
+  expect(await screen.findByText('待安装')).toBeInTheDocument();
+  expect(screen.queryByText('运行时连接超时')).not.toBeInTheDocument();
+  expect(requests.find(({ method }) => method === 'POST')?.url.pathname).toBe(`${statusPath}/example-cli/retry`);
+});
+
+test('面板轮询进行中的交付，直至读取到终态', async () => {
+  const requests = setup({
+    members: [member],
+    deliveryReads: [
+      [managedState({ installed: false, delivery_status: 'pending' })],
+      [managedState({ installed: false, delivery_status: 'running' })],
+      [managedState({ delivery_status: 'succeeded' })],
+    ],
+  });
+  expect(await screen.findByText('待安装')).toBeInTheDocument();
+  expect(await screen.findByText('安装中', {}, { timeout: 4_000 })).toBeInTheDocument();
+  expect(await screen.findByText('已安装', {}, { timeout: 4_000 })).toBeInTheDocument();
+  expect(requests.filter(({ url }) => url.pathname === statusPath)).toHaveLength(3);
+});
+
+test('legacy_runtime 只读，无安装、移除、重试或身份写入', async () => {
+  const requests = setup({
+    states: [managedState({ legacy_runtime: true, desired: false })],
+    props: { cliOptions: { serviceBot: true }, callerContextEditable: true },
+  });
+  const region = await screen.findByRole('region', { name: '未纳管的运行时 CLI' });
+  expect(within(region).getByText('Example CLI')).toBeInTheDocument();
+  expect(within(region).getByText(/legacy_runtime/)).toBeInTheDocument();
+  expect(within(region).queryByRole('button')).not.toBeInTheDocument();
+  expect(requests.every(({ method }) => method === 'GET')).toBe(true);
+});
+
+test('服务 Bot 有效 CLI 可通过草稿接口切换身份，Owner 与 Caller 都可读回', async () => {
+  const requests = setup({
+    members: [member],
+    states: [managedState({ installed: false, delivery_status: 'pending' })],
+    props: { cliOptions: { serviceBot: true }, callerContextEditable: true },
+  });
+  expect(await screen.findByText('Owner')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: '修改Example CLI调用身份' }));
+  fireEvent.click(screen.getByRole('button', { name: /Caller 模式/ }));
+  expect(await screen.findByText('Caller')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: '修改Example CLI调用身份' }));
+  fireEvent.click(screen.getByRole('button', { name: /Owner 模式/ }));
+  expect(await screen.findByText('Owner')).toBeInTheDocument();
+  const patch = requests.filter(({ method }) => method === 'PATCH');
+  expect(patch.map(({ url, body }) => [url.pathname, JSON.parse(String(body))])).toEqual([
+    [`${statusPath}/example-cli/call-type`, { call_type: 'caller' }],
+    [`${statusPath}/example-cli/call-type`, { call_type: 'owner' }],
+  ]);
+  expect(requests.find(({ url }) => url.pathname === statusPath)?.url.searchParams.get('stage')).toBe('draft');
+});
+
+test.each([
+  { editable: false, callerContextEditable: true },
+  { editable: true, callerContextEditable: false },
+])('编辑区或 caller-context 禁止编辑时禁用有效 CLI 身份切换', async (permissions) => {
+  setup({
+    members: [member],
+    states: [managedState()],
+    props: { ...permissions, cliOptions: { serviceBot: true } },
+  });
+  expect(await screen.findByRole('button', { name: 'Example CLI访问方式不可切换' })).toBeDisabled();
+});

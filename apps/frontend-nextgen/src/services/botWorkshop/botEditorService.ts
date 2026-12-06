@@ -144,7 +144,13 @@ export const botEditorService = {
             })),
             clis: (set.clis ?? []).flatMap((item) => {
               const code = item.cli_code ?? item.resource_code ?? item.code;
-              return code ? [{ code, name: item.name || code, description: item.description }] : [];
+              if (!code) return [];
+              return [{
+                code,
+                name: item.name || code,
+                description: item.description,
+                ...(item.command ? { command: item.command } : {}),
+              }];
             }),
           } satisfies BotCapabilitySet;
         }),
