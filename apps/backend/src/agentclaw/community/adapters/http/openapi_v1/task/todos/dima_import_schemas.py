@@ -124,18 +124,29 @@ class ImportDimaTodosResponse(BaseModel):
 class TodoImportAuditResponse(BaseModel):
     """One queryable unified-import audit event."""
 
-    audit_id: str
-    todo_id: str
-    space_id: int
-    source_type: str
-    source_container_id: str
-    source_item_id: str
-    trigger_type: str
-    imported_by: str
-    trigger_rule_id: str | None = None
-    action: str
-    detail: str
-    created_at: str
+    audit_id: str = Field(description="Stable import-audit identifier.")
+    todo_id: str = Field(
+        description="Bound Todo identifier; empty for a failed attempt before binding."
+    )
+    space_id: int = Field(description="Product Space that owns this import.")
+    source_type: str = Field(description="External source type, for example dima.")
+    source_container_id: str = Field(
+        description="External workspace or project identifier."
+    )
+    source_item_id: str = Field(description="External work-item identifier.")
+    trigger_type: str = Field(description="Import trigger: manual or auto.")
+    imported_by: str = Field(
+        description="Actual trigger identity; automatic imports use a system identity."
+    )
+    trigger_rule_id: str | None = Field(
+        default=None,
+        description="Automatic import rule identifier when trigger_type is auto.",
+    )
+    action: str = Field(
+        description="Import outcome: created, updated, unchanged, or failed."
+    )
+    detail: str = Field(description="Action summary or failure reason.")
+    created_at: str = Field(description="ISO-8601 time when the audit row was written.")
 
     @classmethod
     def from_record(cls, record: TodoImportAuditRecord) -> "TodoImportAuditResponse":

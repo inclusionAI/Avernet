@@ -50,7 +50,8 @@
 
 ## 7. 验证
 
-- `uv run pytest tests/community/core/task/todos tests/community/repository/task/todos tests/community/adapters/http/openapi_v1/task/todos tests/community/endpoints/test_todo_auto_import_endpoints.py tests/community/di/test_task_todo_bindings.py -q` → **548 passed**（2026-12-05，本地 SQLite；已 rebase 到 GitHub dev `acc37babc`）。
+- `uv run pytest tests/community/core/task/todos tests/community/repository/task/todos tests/community/adapters/http/openapi_v1/task/todos tests/community/endpoints/test_todo_auto_import_endpoints.py tests/community/di/test_task_todo_bindings.py -q` → **549 passed**（2026-12-06，本地 SQLite；已 rebase 到 GitHub dev `acc37babc`）。
+- `uv run pytest tests/community/adapters/http/openapi_v1 tests/community/endpoints/test_todo_auto_import_endpoints.py tests/community/framework/test_coverage_gate.py tests/community/core/task/todos tests/community/repository/task/todos tests/community/di/test_task_todo_bindings.py -q` → **3515 passed, 2 skipped**（2026-12-06），覆盖 operation 计数、schema 文档描述约束与新增 import-audits 端点的 happy/error endpoint coverage。
 - 新增覆盖：手动/自动映射一致且仅审计不同、重复导入刷新并审计、重复快照返回 unchanged、审计事务失败回滚主体与绑定、按来源/触发方式/操作人查询审计、审计接口参数映射。
 
 ## 8. 边界

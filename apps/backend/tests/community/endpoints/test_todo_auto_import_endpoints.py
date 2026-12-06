@@ -24,7 +24,13 @@ from agentclaw.community.core.task.todos.errors import (
     TodoAutoImportRuleNotFoundError,
     TodoSourceAlreadyImportedError,
 )
+from agentclaw.community.core.task.todos.import_audit_query_protocol import (
+    TodoImportAuditQueryServiceProtocol,
+)
 from agentclaw.community.core.task.todos.models import TodoRecord, TodoStatus
+from agentclaw.community.core.task.todos.todo_import_models import (
+    TodoImportAuditRecord,
+)
 from tests.community.endpoints.todo_endpoint_support import (
     BOT_ID,
     NOW,
@@ -41,8 +47,26 @@ from tests.community.framework import (
 )
 
 _BASE = "/openapi/v1/collaboration/tasks/todos/sources/dima/auto-import-rules"
+_AUDIT_BASE = "/openapi/v1/collaboration/tasks/todos/sources/dima/import-audits"
 _QUERY = {"user_id": USER_ID}
 _RULE_ID = "todo_auto_import_rule_1"
+
+
+def _audit() -> TodoImportAuditRecord:
+    return TodoImportAuditRecord(
+        audit_id="todo_import_audit_1",
+        todo_id="todo-imported-1",
+        space_id=SPACE_ID,
+        source_type="dima",
+        source_container_id="dima-project-1",
+        source_item_id="dima-task-1",
+        trigger_type="auto",
+        imported_by="system:auto_import",
+        trigger_rule_id=_RULE_ID,
+        action="updated",
+        detail="updated",
+        created_at=NOW,
+    )
 
 
 def _rule(
@@ -206,11 +230,25 @@ class _FixedTodoAutoImports:
         )
 
 
+class _FixedImportAudits:
+    def list_audits(self, **kwargs: Any) -> tuple[TodoImportAuditRecord, ...]:
+        return (_audit(),)
+
+
 def _bind_auto_import_world(world) -> None:
     enable_public_auth(world)
     world.injector.binder.bind(
         TodoAutoImportServiceProtocol,
         to=_FixedTodoAutoImports(),
+        scope=singleton,
+    )
+
+
+def _bind_import_audit_world(world) -> None:
+    enable_public_auth(world)
+    world.injector.binder.bind(
+        TodoImportAuditQueryServiceProtocol,
+        to=_FixedImportAudits(),
         scope=singleton,
     )
 
@@ -623,3 +661,58 @@ def complete_dima_auto_import_scan_ok():
 )
 def complete_dima_auto_import_scan_rejects_disabled_rule():
     """A disabled rule cannot report a new scan watermark."""
+
+
+@endpoint_test(
+    method="GET",
+    path=_AUDIT_BASE,
+    scenario="list_import_audits",
+    input=CaseInput(
+        query_params={
+            "user_id": USER_ID,
+            "space_id": SPACE_ID,
+            "source_item_id": "dima-task-1",
+            "trigger_type": "auto",
+            "imported_by": "system:auto_import",
+        },
+        headers=principal_headers(),
+    ),
+    seed=_bind_import_audit_world,
+    expect=ExpectSuccess(
+        status=200,
+        json_contains={
+            "code": 200000,
+            "data": [
+                {
+                    "audit_id": "todo_import_audit_1",
+                    "todo_id": "todo-imported-1",
+                    "source_item_id": "dima-task-1",
+                    "trigger_type": "auto",
+                    "imported_by": "system:auto_import",
+                    "action": "updated",
+                }
+            ],
+        },
+    ),
+)
+def list_dima_import_audits_ok():
+    """A Space member can locate import attempts by source, trigger and operator."""
+
+
+@endpoint_test(
+    method="GET",
+    path=_AUDIT_BASE,
+    scenario="invalid_trigger_type",
+    input=CaseInput(
+        query_params={
+            "user_id": USER_ID,
+            "space_id": SPACE_ID,
+            "trigger_type": "scheduled",
+        },
+        headers=principal_headers(),
+    ),
+    seed=_bind_import_audit_world,
+    expect=ExpectError(status=422),
+)
+def list_dima_import_audits_rejects_invalid_trigger_type():
+    """The audit filter only accepts manual or auto triggers."""

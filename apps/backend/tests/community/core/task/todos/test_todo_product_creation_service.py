@@ -677,6 +677,32 @@ def test_import_requires_space_membership_before_lookup_or_write() -> None:
     assert repository.updated_calls == []
 
 
+@pytest.mark.asyncio
+async def test_non_member_batch_import_writes_no_audit_rows() -> None:
+    repository = _Repository()
+    service = TodoProductCreationService(
+        todos=_Todos(),
+        bot_teams=_BotTeams(),
+        template_creation=_TemplateCreation(),
+        product_profiles=_ProductProfiles(),
+        repository=repository,
+        space_access=_DeniedSpaceAccess(),
+    )
+
+    with pytest.raises(ValidationError, match="not a space member"):
+        await service.import_dima_todos(
+            space_id=7,
+            actor_id="outsider",
+            executor=TodoExecutorSelection(type=TodoExecutorKind.BOT, id="bot_1"),
+            owner=TodoOwnerInput(user_id="owner_1", user_name="Owner"),
+            items=(_import_item("DIM-DENIED"),),
+        )
+
+    assert repository.failure_calls == []
+    assert repository.calls == []
+    assert repository.updated_calls == []
+
+
 def test_import_normalizes_source_identity_before_lookup() -> None:
     repository = _Repository()
     todos = _Todos()

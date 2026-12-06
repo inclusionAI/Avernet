@@ -396,6 +396,14 @@ class TodoProductCreationService(TodoProductCreationServiceProtocol):
         env: str | None = None,
     ) -> tuple[TodoDimaImportResult, ...]:
         normalized_items = self._dima_import_items(items)
+        # Authorize the batch once before any per-item failure audit can run.
+        # Otherwise a non-member could reach _import_one_dima_item and pollute
+        # ac_todo_import_audit through the best-effort failure path.
+        self._space_access.require_space_member(
+            space_id=space_id,
+            user_id=actor_id,
+            env=env,
+        )
         results: list[TodoDimaImportResult] = []
         for item in normalized_items:
             results.append(
