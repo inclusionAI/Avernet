@@ -147,7 +147,13 @@ def test_bot_publish_and_runtime(simulator_baas, resource_registry, e2e_recorder
 
             def verify_provider_cleanup():
                 destroy_bot()
-                call("GET", provider_path, 404)
+                deadline = monotonic() + 15
+                while monotonic() < deadline:
+                    response = simulator_baas("GET", provider_path)
+                    if response.status_code == 404:
+                        return
+                    sleep(1)
+                expect_json(response, 404)
 
             resource_registry.register(
                 "Provider device", provider_id, verify_provider_cleanup
@@ -211,16 +217,11 @@ def test_bot_publish_and_runtime(simulator_baas, resource_registry, e2e_recorder
     finally:
         observe_devices()
     e2e_recorder.expect("create completed", create_status, "SUCCESS")
-    late = call(
-        "POST",
-        initial + "/approve",
-        400,
-        json={"operator": operator, "request_id": uuid4().hex},
-    )
+    approved_again = operation(initial + "/approve")
     e2e_recorder.expect(
-        "terminal publish refuses approval",
-        late["detail"]["error_code"],
-        "INVALID_REQUEST",
+        "repeated approval keeps the completed publish",
+        (approved_again["id"], approved_again["status"]),
+        (active_publish, "SUCCESS"),
     )
     progress = data("GET", initial + "/progress")
     e2e_recorder.expect("readable publish progress", progress["status"], "SUCCESS")

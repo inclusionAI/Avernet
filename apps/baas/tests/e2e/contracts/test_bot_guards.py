@@ -100,27 +100,8 @@ def test_missing_bot_transport_guards(baas_api, resource_registry, e2e_recorder)
         )
 
 
-@e2e_case(
-    id="BAAS-BOT-002",
-    layer="service-api",
-    suite="baas-lifecycle",
-    state="ready",
-    covers=[
-        "GET /api/v1/tenants",
-        "GET /api/v1/device-templates/online",
-        "GET /api/v1/bots/{bot_uuid}/devices",
-        "GET /api/v1/devices/{device_uuid}",
-        "POST /api/v1/bots",
-        "GET /api/v1/bots/{bot_uuid}",
-        "POST /api/v1/bots/{bot_uuid}/scale",
-        "POST /api/v1/bots/{bot_uuid}/destroy",
-        "GET /api/v1/publishes/{publish_id}",
-        "GET /api/v1/publishes/{publish_id}/progress",
-        "POST /api/v1/publishes/{publish_id}/reject",
-    ],
-    summary="Reject a competing scale while creation awaits approval, then reject the publish and remove the Bot",
-)
-def test_pending_publish_blocks_scale(baas_api, resource_registry, e2e_recorder):
+@pytest.fixture
+def pending_bot(baas_api, resource_registry, e2e_recorder):
     # The shipped SQLite overlay provides a read-only baseline tenant and templates.
     tenants = expect_json(baas_api.get("/api/v1/tenants"))["data"]["items"]
     tenant = next(
@@ -194,6 +175,36 @@ def test_pending_publish_blocks_scale(baas_api, resource_registry, e2e_recorder)
     for batch in device_lists:
         for device in batch["items"]:
             register_device(device["device_uuid"])
+    return bot, post, reject
+
+
+@e2e_case(
+    id="BAAS-BOT-002",
+    layer="service-api",
+    suite="baas-lifecycle",
+    state="ready",
+    covers=[
+        "GET /api/v1/tenants",
+        "GET /api/v1/device-templates/online",
+        "GET /api/v1/bots/{bot_uuid}/devices",
+        "GET /api/v1/devices/{device_uuid}",
+        "POST /api/v1/bots",
+        "GET /api/v1/bots/{bot_uuid}",
+        "POST /api/v1/bots/{bot_uuid}/scale",
+        "POST /api/v1/bots/{bot_uuid}/destroy",
+        "GET /api/v1/publishes/{publish_id}",
+        "GET /api/v1/publishes/{publish_id}/progress",
+        "POST /api/v1/publishes/{publish_id}/reject",
+    ],
+    summary="Reject a competing scale while creation awaits approval, then reject the publish and remove the Bot",
+)
+def test_pending_publish_blocks_scale(
+    baas_api, pending_bot, resource_registry, e2e_recorder
+):
+    bot, post, reject = pending_bot
+    params = {"tenant": bot["tenant"]}
+    bot_path = f"/api/v1/bots/{bot['bot_uuid']}"
+    publish_path = f"/api/v1/publishes/{bot['publish_id']}"
     pending = expect_json(baas_api.get(publish_path, params=params))["data"]
     e2e_recorder.expect("create publish gate", pending["status"], "PENDING")
     conflict = post(bot_path + "/scale", 409, target_count=2)
@@ -212,4 +223,85 @@ def test_pending_publish_blocks_scale(baas_api, resource_registry, e2e_recorder)
     detail = expect_json(baas_api.get(bot_path, params=params))["data"]
     e2e_recorder.expect(
         "competing scale did not change desired count", detail["replica_desired"], 1
+    )
+
+
+@e2e_case(
+    id="BAAS-BOT-003",
+    layer="service-api",
+    suite="baas-lifecycle",
+    state="ready",
+    covers=[
+        "GET /api/v1/tenants",
+        "POST /api/v1/tenants",
+        "GET /api/v1/tenants/{name}",
+        "DELETE /api/v1/tenants/{name}",
+        "GET /api/v1/device-templates/online",
+        "GET /api/v1/bots/{bot_uuid}/devices",
+        "GET /api/v1/devices/{device_uuid}",
+        "GET /api/v1/bots",
+        "POST /api/v1/bots",
+        "GET /api/v1/bots/{bot_uuid}",
+        "POST /api/v1/bots/{bot_uuid}/destroy",
+        "GET /api/v1/publishes/{publish_id}",
+        "GET /api/v1/publishes/{publish_id}/progress",
+        "POST /api/v1/publishes/{publish_id}/reject",
+    ],
+    summary="Hide an existing Bot and publish from a second tenant while preserving the owner's readback",
+)
+def test_bot_and_publish_tenant_isolation(
+    baas_api, pending_bot, resource_registry, e2e_recorder
+):
+    bot, _, _ = pending_bot
+    other = "e2e-other-" + e2e_recorder.case_run_id
+    tenant_path = f"/api/v1/tenants/{other}"
+    expect_json(baas_api.post("/api/v1/tenants", json={"name": other}), 201)
+
+    def remove_tenant():
+        expect_json(baas_api.delete(tenant_path))
+        assert (
+            expect_json(baas_api.get(tenant_path), 404)["detail"]["error_code"]
+            == "TENANT_NOT_FOUND"
+        )
+
+    resource_registry.register("tenant", other, remove_tenant)
+    bot_id = bot["bot_uuid"]
+    bot_path = f"/api/v1/bots/{bot_id}"
+    progress_path = f"/api/v1/publishes/{bot['publish_id']}/progress"
+    owner = {"tenant": bot["tenant"]}
+    outsider = {"tenant": other}
+
+    def inventory(params):
+        return expect_json(
+            baas_api.get("/api/v1/bots", params={**params, "page_size": 100})
+        )["data"]["items"]
+
+    e2e_recorder.expect(
+        "owner inventory includes Bot",
+        any(row["bot_uuid"] == bot_id for row in inventory(owner)),
+        True,
+    )
+    e2e_recorder.expect("second tenant inventory is empty", inventory(outsider), [])
+    missing_bot = expect_json(baas_api.get(bot_path, params=outsider), 404)
+    e2e_recorder.expect(
+        "cross-tenant Bot detail", missing_bot["detail"]["error_code"], "BOT_NOT_FOUND"
+    )
+    missing_progress = expect_json(baas_api.get(progress_path, params=outsider), 404)
+    e2e_recorder.expect(
+        "cross-tenant publish progress",
+        missing_progress["detail"]["error_code"],
+        "PUBLISH_NOT_FOUND",
+    )
+
+    detail = expect_json(baas_api.get(bot_path, params=owner))["data"]
+    progress = expect_json(baas_api.get(progress_path, params=owner))["data"]
+    e2e_recorder.expect(
+        "owner Bot stays visible",
+        (detail["bot_uuid"], detail["tenant"]),
+        (bot_id, bot["tenant"]),
+    )
+    e2e_recorder.expect(
+        "owner still sees the same pending publish",
+        (progress["publish_id"], progress["status"]),
+        (bot["publish_id"], "PENDING"),
     )
