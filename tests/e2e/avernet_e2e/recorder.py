@@ -37,6 +37,8 @@ def redact_value(value: Any) -> Any:
         return cleaned
     if isinstance(value, list):
         return [redact_value(item) for item in value]
+    if isinstance(value, tuple):
+        return tuple(redact_value(item) for item in value)
     return value
 
 

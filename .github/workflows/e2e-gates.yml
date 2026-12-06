@@ -112,11 +112,7 @@ jobs:
 
           cp /tmp/head_baas_openapi.json /tmp/base_baas_openapi.json
           if [ "${{ steps.api_src.outputs.baas_changed }}" = "true" ]; then
-            baas_dump="${tmp_wt}/apps/baas/scripts/dump_openapi.py"
-            if [ ! -f "${baas_dump}" ]; then
-              baas_dump="apps/baas/scripts/dump_openapi.py"
-            fi
-            PYTHONPATH="${tmp_wt}/apps/baas/src" uv run --no-sync --project apps/baas python "${baas_dump}" /tmp/base_baas_openapi.json
+            PYTHONPATH="${tmp_wt}/apps/baas/src" uv run --no-sync --project apps/baas python apps/baas/scripts/dump_openapi.py /tmp/base_baas_openapi.json
           fi
 
           python3 tests/e2e/cli.py check-openapi-coverage \

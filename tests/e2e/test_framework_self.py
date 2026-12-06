@@ -88,6 +88,20 @@ def test_recorder_redaction_and_residual_warning(tmp_path: Path) -> None:
     assert "secret-xyz" not in str(exc_info.value)
     assert "<REDACTED>" in str(exc_info.value)
 
+    tuple_redacted = redact_value(({"token": "tuple-xyz"}, [{"secret": "top-secret"}]))
+    assert isinstance(tuple_redacted, tuple)
+    assert tuple_redacted == ({"token": "<REDACTED>"}, [{"secret": "<REDACTED>"}])
+
+    with pytest.raises(AssertionError) as tuple_exc_info:
+        rec.expect(
+            "secret_tuple_payload",
+            ({"token": "tuple-xyz"}, 1),
+            ({"token": "tuple-xyz"}, 2),
+        )
+    assert "tuple-xyz" not in str(tuple_exc_info.value)
+    assert "<REDACTED>" in str(tuple_exc_info.value)
+    assert "tuple-xyz" not in json.dumps(rec.build_result())
+
 
 def test_cli_sync_check_and_render_evidence(tmp_path: Path) -> None:
     test_file = tmp_path / "apps" / "backend" / "tests" / "e2e" / "test_demo.py"
