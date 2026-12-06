@@ -80,9 +80,9 @@ curl -sS -X POST \
 树中，通过 `protocol: bot` 的引用在 apply 时由 file-sync 搬运。
 
 市场 CLI 来自源 Bot 的受管声明，包括停用普通集的成员。目标 Bot Apply
-时会重新校验引擎和归属。完整 Default 排除可通过省略 `default` 表达，
-Direct 声明可表达对同名 Default CLI 的排除。其他逐包 Default 排除无法
-单独写入 Schema v1。容器遗留包和 Caller 身份覆盖在各自入口管理。
+时会重新校验引擎和归属。完整 Default 排除可通过省略 `default` 表达。
+保留 Default 时，`exclude_clis` 按包记录排除，普通集接管单个 CLI 后仍可
+保留其余默认供给。容器遗留包和 Caller 身份覆盖在各自入口管理。
 
 ## 文档里刻意没有什么
 

@@ -82,7 +82,11 @@ def validate_capabilities(ctx: Context, manifest: dict[str, Any]) -> None:
         else:
             names.append(name)
         if name == "default":
-            _keys(ctx, at, entry, {"name"})
+            allowed = {"name"}
+            if "capabilities" in manifest:
+                allowed.add("exclude_clis")
+                clis += _cli_members(ctx, f"{at}.exclude_clis", entry.get("exclude_clis", []))
+            _keys(ctx, at, entry, allowed)
             continue
         ordinary += 1
         _keys(ctx, at, entry, {"name", "description", "is_active", "skills", "mcp", "clis"})

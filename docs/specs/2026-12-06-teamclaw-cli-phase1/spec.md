@@ -96,6 +96,9 @@ capabilities:
   clis:
     - cli_code: example-cli
   skill_sets:
+    - name: default
+      exclude_clis:
+        - cli_code: my-cli
     - name: 研发工具
       clis:
         - cli_code: my-cli
@@ -103,7 +106,7 @@ capabilities:
 
 - `capabilities.clis` 是 Direct 期望清单，每个 `skill_sets[].clis` 是对应普通集的完整 CLI 清单。两者均缺省为 `[]`。缺席的普通集继续按名删除。该缺省规则专用于 CLI 字段，ADR 0018 记录的旧版顶层 `skills`／`mcp` 缺失语义沿用各自契约。
 - 按 ADR 0026 的 `capabilities` 聚合规则校验当前归属和目标声明。若 CLI 当前由普通技能集持有（含停用集），同一份 Manifest 将其声明为 Direct 时，Resolve 报 `APPLY_SET_SUPPLIED` 并中止整个能力组的写入。即使该 Manifest 同时移除成员或删除原集，也须先通过独立操作解除原有归属，再声明 Direct。对适用 Default 供给的显式 Direct 声明按 exclusion delta 规则计算排除变更。目标同时声明同一 CLI 的互斥来源时报告冲突。
-- `manifest_document.py` 的 Export/Copy 序列化同批输出 Direct 与普通集 CLI 清单，使新文档 Apply 回环保留声明。Copy 在目标 Bot 重新执行归属、准入和授权检查。运行时遗留项和调用身份覆盖不进入市场 CLI 声明；自带二进制 `cli_tools` 沿用独立交付合同。实现时以目标分支实际 Export/Copy 入口为准。
+- `manifest_document.py` 的 Export/Copy 同批输出 Direct 与普通集 CLI 清单，并用 Default 引用的可选 `exclude_clis` 记录逐项排除。Apply 只排除目标平台策略中匹配的 CLI，保留其余 Default 供给。Copy 在目标 Bot 重新执行归属、准入和授权检查。运行时遗留项和调用身份覆盖不进入市场 CLI 声明；自带二进制 `cli_tools` 沿用独立交付合同。实现时以目标分支实际 Export/Copy 入口为准。
 - Apply 成功写入后异步投递受管差量。省略 CLI 或删组只移除对应的受管期望态，旧动态包继续作为运行时观察。阶段一保持 Genome 的既有能力范围。 [自带二进制合同](../../../apps/backend/src/agentclaw/community/core/apply_engine/cli_tools/README.md)
 
 ## 串行收敛、补偿时序与遗留 CLI

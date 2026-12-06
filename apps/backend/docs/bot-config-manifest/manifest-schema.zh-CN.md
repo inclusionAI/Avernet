@@ -726,8 +726,11 @@ manifest:
 配置只由 Direct MCP 条目的 `config` 管理。inactive 集保留成员但停止供应。
 普通集按 Bot scope 与名称收敛，重复 Apply 复用 ID，省略的普通集被删除。
 
-精确小写 `default` 是保留名，每份声明最多一次，该条目只允许 `name`。
-包含 Default 引用时清除当前适用成员排除；省略引用时排除当前适用成员。
+精确小写 `default` 是保留名，每份声明最多一次。聚合格式下该条目还可声明
+`exclude_clis`，列表条目形如 `{cli_code: example-cli}`。仅目标平台策略
+当前供应的 CLI 会应用该排除，省略列表等同于空列表。Direct CLI 声明仍会
+排除同名 Default 来源。旧平铺格式的 Default 条目继续只接收 `name`。
+包含 Default 引用时清除当前适用的 Skill 和 MCP 排除；省略引用时排除当前适用成员。
 Default 成员及适用的平台默认 MCP 即使操作者没有个人调用权限，也作为有效供应安装和投影；
 这不授予调用权限，运行时调用仍由既有鉴权链判定。普通集显式 MCP 和 Direct MCP
 仍须通过操作者权限校验。Default 的目录、配置、投递资格和权限服务异常仍会阻断。

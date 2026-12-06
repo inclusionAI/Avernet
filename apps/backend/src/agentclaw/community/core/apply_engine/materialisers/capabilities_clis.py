@@ -43,14 +43,19 @@ def resolve_clis(engine_type, target, snapshot, groups):
         for code in defaults
     }
     exclusions = snapshot.cli_exclusions
-    enabled = target.skill_sets is None or any(
-        isinstance(item, DefaultSkillSetRef) for item in target.skill_sets.entries
-    )
+    excluded_codes = frozenset()
     if target.skill_sets is not None:
-        exclusions = frozenset() if enabled else frozenset(default_keys)
+        default_ref = next(
+            (item for item in target.skill_sets.entries if isinstance(item, DefaultSkillSetRef)),
+            None,
+        )
+        excluded_codes = (
+            defaults if default_ref is None else defaults.intersection(default_ref.excluded_clis)
+        )
+        exclusions = frozenset(key for key in default_keys if key[1] in excluded_codes)
     claimed_defaults = direct & defaults
     exclusions |= {key for key in default_keys if key[1] in claimed_defaults}
-    if defaults and not default_keys and (not enabled or claimed_defaults):
+    if not default_keys and (excluded_codes or claimed_defaults):
         fail(
             "skill_sets/default",
             "Default scope is missing; platform policy CLI cannot be excluded",

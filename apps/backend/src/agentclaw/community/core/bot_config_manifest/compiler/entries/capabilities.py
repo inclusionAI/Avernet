@@ -39,7 +39,13 @@ async def compile_capabilities(
     for entry in target.get("skill_sets", []):
         name = entry["name"]
         if name == "default":
-            sets.append(DefaultSkillSetRef())
+            sets.append(
+                DefaultSkillSetRef(
+                    excluded_clis=tuple(
+                        member["cli_code"] for member in entry.get("exclude_clis", [])
+                    ),
+                )
+            )
             continue
         members = await compile_skills(session, entry["skills"], **kwargs)
         if members.failures:

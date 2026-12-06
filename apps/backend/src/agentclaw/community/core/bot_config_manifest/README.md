@@ -242,7 +242,11 @@ Schema v1 accepts `manifest.capabilities.clis` for Direct market CLIs and
 `clis` on each ordinary `skill_sets` entry. Each member is a mapping with a
 bare `cli_code`. An ordinary Set, including an inactive Set, must release
 its CLI in a separate operation before a Manifest can claim it as Direct.
-The `default` reference uses the platform policy and the Bot’s exclusions.
+The `default` reference uses the platform policy. In the aggregate declaration,
+its optional `exclude_clis` list uses the same `{cli_code}` entries to suppress
+individual policy CLIs. An omitted list means no explicit CLI exclusions.
+Export and Copy carry those exclusions alongside the Default reference so a
+CLI moved into an ordinary Set leaves the other Default capabilities enabled.
 Export and Copy emit this reference alongside ordinary sets when the platform
 policy supplies Default capabilities before a Default row has been created.
 A Direct declaration of a Default CLI keeps an exclusion for that source.

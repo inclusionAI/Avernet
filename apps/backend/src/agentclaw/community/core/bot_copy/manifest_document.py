@@ -187,25 +187,22 @@ def derive_skill_sets_from_snapshot(
     # Before a Default row exists, the resolver still supplies policy CLIs
     # and MCPs. Omitting Default from an explicit list asks it to exclude them.
     default_present = bool(defaults or default_clis or snapshot.platform_default_codes)
+    excluded_clis = default_clis & {code for _, code in snapshot.cli_exclusions}
     if default_clis:
-        # A declaration that re-enables Default would collide with a regular
-        # Set holding a code the source has excluded from the platform policy.
-        set_clis = {code for item in snapshot.sets if not item.is_default for code in item.cli_codes}
-        exclude_codes = {code for _, code in snapshot.cli_exclusions}
         has_skill_or_mcp = any(
             any((item.id, sid) not in snapshot.skill_exclusions for sid in item.skill_ids)
             or any((item.id, code) not in snapshot.mcp_exclusions
                    for code in set(item.mcp_codes) | snapshot.platform_default_codes)
             for item in defaults
         )
-        if default_clis & set_clis or (default_clis <= exclude_codes and not has_skill_or_mcp):
+        if excluded_clis == default_clis and not has_skill_or_mcp:
             default_present = False
     result: list[dict[str, Any]] = []
     if default_present:
-        # The default entry carries only ``{name}``. Its presence is the
-        # destination's default switch; listing its members would be rejected by
-        # ``validate_capabilities`` (``unknown_field``).
-        result.append({"name": "default"})
+        default_entry: dict[str, Any] = {"name": "default"}
+        if excluded_clis:
+            default_entry["exclude_clis"] = [{"cli_code": code} for code in sorted(excluded_clis)]
+        result.append(default_entry)
     for group in snapshot.sets:
         if group.is_default:
             continue

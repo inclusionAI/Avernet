@@ -533,6 +533,7 @@ class DesiredSkillSet:
 @dataclass(frozen=True)
 class DefaultSkillSetRef:
     identity: ClassVar[str] = "default"
+    excluded_clis: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
