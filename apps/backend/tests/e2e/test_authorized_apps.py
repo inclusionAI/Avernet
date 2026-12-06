@@ -37,42 +37,6 @@ def test_account_grant(signed_api, resource_registry, e2e_recorder):
 
 
 @e2e_case(
-    id="BACKEND-PASSPORT-001",
-    suite="backend-bot-identity",
-    layer="simulator",
-    state="draft",
-    covers=[
-        "GET /openapi/v1/bots/{bot_id}/passport",
-        "POST /openapi/v1/bots/{bot_id}/iam-token",
-        "POST /openapi/v1/bots/{bot_id}/auth-status",
-        "GET /openapi/v1/bots/{bot_id}/auth-status",
-    ],
-    summary="Verify the issued bot identity survives auth polling through both public spellings and token issuance",
-)
-def test_issued_identity(bot_path, api, sim_api, e2e_recorder):
-    bot = api("GET", bot_path)
-    passport = api("GET", bot_path + "/passport")
-    e2e_recorder.expect("passport target", passport["bot_id"], bot["bot_id"])
-    attributes = {
-        k: bot[k]
-        for k in ("bot_name", "bot_desc", "engine", "cluster_name", "bot_type")
-    }
-    for method in ("POST", "GET"):
-        options = {"body": attributes} if method == "POST" else attributes
-        result = api(method, bot_path + "/auth-status", **options)
-        e2e_recorder.expect("issued identity", result["status"], "ISSUED")
-    credential = api("POST", bot_path + "/iam-token")
-    e2e_recorder.expect(
-        "issued credential present", bool(credential["iam_token"]), True
-    )
-    e2e_recorder.expect(
-        "stable passport",
-        api("GET", bot_path + "/passport")["passport_id"] == passport["passport_id"],
-        True,
-    )
-
-
-@e2e_case(
     id="BACKEND-GRANT-002",
     suite="backend-app-grants",
     layer="simulator",

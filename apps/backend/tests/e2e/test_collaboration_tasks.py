@@ -4,8 +4,8 @@ from avernet_e2e.marker import e2e_case
 @e2e_case(
     id="BACKEND-COLLAB-001",
     suite="backend-task-discovery",
-    layer="simulator",
-    state="draft",
+    layer="service-api",
+    state="ready",
     covers=[
         "GET /openapi/v1/collaboration/tasks/list",
         "GET /openapi/v1/collaboration/tasks/by_session",
@@ -14,23 +14,25 @@ from avernet_e2e.marker import e2e_case
     ],
     summary="Resolve a completed collaboration by its session, dashboard, trajectory and persisted task identifier",
 )
-def test_task_projections(api, baseline, sim_api, e2e_recorder):
+def test_task_projections(signed_api, completed_collaboration, e2e_recorder):
+    call, _owner = signed_api
     root = "/openapi/v1/collaboration/tasks"
-    tid = baseline("SIM_COLLAB_TASK_ID")
-    sid = baseline("SIM_COLLAB_SESSION_ID")
-    listed = api("GET", root + "/list", task_ids=tid)
+    tid, sid = completed_collaboration
+    listed = call("GET", root + "/list", query={"task_ids": tid})
     e2e_recorder.expect("exact persisted task", [r["task_id"] for r in listed], [tid])
-    related = api("GET", root + "/by_session", session_id=sid)
+    related = call("GET", root + "/by_session", query={"session_id": sid})
     e2e_recorder.expect(
         "session task", tid in [r["task_id"] for r in related["items"]], True
     )
-    trajectory = api("GET", root + "/trajectory", task_id=tid, do_analysis=False)
+    trajectory = call(
+        "GET", root + "/trajectory", query={"task_id": tid, "do_analysis": False}
+    )
     e2e_recorder.expect(
         "recorded trajectory",
         (trajectory["task_id"], bool(trajectory["timeline"])),
         (tid, True),
     )
-    graph = api("GET", root + "/dashboard", task_id=tid)
+    graph = call("GET", root + "/dashboard", query={"task_id": tid})
     e2e_recorder.expect(
         "same execution", tid in [node["task_id"] for node in graph["tasks"]], True
     )
@@ -337,6 +339,10 @@ def test_empty_session_discovery(signed_api, e2e_recorder):
         )
         e2e_recorder.expect(
             f"{check} owner task list",
-            call("GET", root + "/list", query={"user_id": owner, "page": 1, "page_size": 10}),
+            call(
+                "GET",
+                root + "/list",
+                query={"user_id": owner, "page": 1, "page_size": 10},
+            ),
             {"items": [], "total": 0},
         )

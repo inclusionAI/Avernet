@@ -9,7 +9,7 @@ from pathlib import Path
 
 import jwt
 import pytest
-from tests.community.framework.fixtures import app_with_testing_modules  # noqa: F401
+from tests.community.framework.fixtures import app_with_testing_modules, world  # noqa: F401
 
 _ROOT_E2E_DIR = str(Path(__file__).resolve().parents[4] / "tests" / "e2e")
 if _ROOT_E2E_DIR not in sys.path:
@@ -22,6 +22,12 @@ from avernet_e2e.plugin import (  # noqa: E402, F401
     pytest_configure,
     resource_registry,
     sim_api,
+)
+
+from tests.e2e.task_projection_fixtures import (  # noqa: E402, F401
+    completed_collaboration,
+    completed_todo,
+    projection_snapshot,
 )
 
 __all__ = ["e2e_recorder", "pytest_configure", "resource_registry", "sim_api"]
@@ -196,6 +202,7 @@ def signed_api(backend_client, signing_key, e2e_recorder):
         query=None,
         include_user_id=True,
         expected_code=None,
+        raw=False,
     ):
         now = int(time.time())
         principals = [
@@ -239,6 +246,8 @@ def signed_api(backend_client, signing_key, e2e_recorder):
         assert response.status_code == status, (
             f"{method} {path}: expected {status}, got {response.status_code}"
         )
+        if raw:
+            return response
         envelope = response.json()
         if expected_code is not None:
             e2e_recorder.expect("public response code", envelope["code"], expected_code)

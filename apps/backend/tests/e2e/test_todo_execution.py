@@ -4,8 +4,8 @@ from avernet_e2e.marker import e2e_case
 @e2e_case(
     id="BACKEND-TODO-001",
     suite="backend-todo-execution-history",
-    layer="simulator",
-    state="draft",
+    layer="service-api",
+    state="ready",
     covers=[
         "GET /openapi/v1/collaboration/tasks/todos",
         "GET /openapi/v1/collaboration/tasks/todos/{todo_id}",
@@ -17,23 +17,25 @@ from avernet_e2e.marker import e2e_case
     ],
     summary="Resolve a completed Todo across its space, stages, progress, events and downloadable artifact",
 )
-def test_completed_todo(api, binary_api, baseline, sim_api, listed_item, e2e_recorder):
+def test_completed_todo(signed_api, completed_todo, resource_registry, e2e_recorder):
     import hashlib
 
     root = "/openapi/v1/collaboration/tasks/todos"
-    tid = baseline("SIM_COMPLETED_TODO_ID")
-    aid = baseline("SIM_TODO_ARTIFACT_ID")
-    digest = baseline("SIM_TODO_ARTIFACT_SHA256")
+    call, _owner = signed_api
+    tid, aid, digest = completed_todo(resource_registry)
     path = root + "/" + tid
-    todo = api("GET", path)
+    todo = call("GET", path)
     e2e_recorder.expect(
-        "completed Todo", (todo["todo_id"], bool(todo["completed_at"])), (tid, True)
+        "completed Todo",
+        (todo["todo_id"], todo["status"], bool(todo["completed_at"])),
+        (tid, "completed", True),
     )
-    listed = listed_item(
-        root, "todo_id", tid, space_id=todo["space_id"], keyword=todo["title"]
+    page = call(
+        "GET", root, query={"space_id": todo["space_id"], "keyword": todo["title"]}
     )
+    (listed,) = [row for row in page["items"] if row["todo_id"] == tid]
     e2e_recorder.expect("space status", listed["status"], todo["status"])
-    stages = api("GET", path + "/stages")
+    stages = call("GET", path + "/stages")
     e2e_recorder.expect(
         "stages for the same version",
         bool(stages)
@@ -44,24 +46,26 @@ def test_completed_todo(api, binary_api, baseline, sim_api, listed_item, e2e_rec
         ),
         True,
     )
-    progress = api("GET", path + "/progress")
+    progress = call("GET", path + "/progress")
     e2e_recorder.expect(
         "execution projection",
         (progress["todo_id"], progress["status"]),
         (tid, todo["status"]),
     )
-    events = api("GET", path + "/events")
+    events = call("GET", path + "/events")
     seq = [r["event_seq"] for r in events]
     e2e_recorder.expect(
         "ordered unique events", bool(seq) and seq == sorted(set(seq)), True
     )
     artifacts = path + "/artifacts"
-    record = next(r for r in api("GET", artifacts) if r["artifact_id"] == aid)
+    record = next(r for r in call("GET", artifacts) if r["artifact_id"] == aid)
     e2e_recorder.expect("owned output", record["todo_id"], tid)
-    response = binary_api.get(
-        artifacts + "/" + aid + "/content", params={"disposition": "attachment"}
+    response = call(
+        "GET",
+        artifacts + "/" + aid + "/content",
+        query={"disposition": "attachment"},
+        raw=True,
     )
-    response.raise_for_status()
     e2e_recorder.expect(
         "artifact bytes and disposition",
         (
@@ -123,8 +127,8 @@ def test_missing_todo_commands(signed_api, resource_registry, e2e_recorder):
 @e2e_case(
     id="BACKEND-TODO-003",
     suite="backend-todo-product-interactions",
-    layer="simulator",
-    state="draft",
+    layer="service-api",
+    state="ready",
     covers=[
         "GET /openapi/v1/collaboration/tasks/todos/{todo_id}/interactions",
         "POST /openapi/v1/collaboration/tasks/todos/{todo_id}/interactions",
@@ -135,25 +139,57 @@ def test_missing_todo_commands(signed_api, resource_registry, e2e_recorder):
     ],
     summary="Keep interaction history and blocking state unchanged when a completed product Todo receives a late message",
 )
-def test_terminal_interaction_guard(api, baseline, sim_api, e2e_recorder):
-    path = "/openapi/v1/collaboration/tasks/todos/" + baseline("SIM_COMPLETED_TODO_ID")
-    todo = api("GET", path)
-    e2e_recorder.expect("completed baseline", bool(todo["completed_at"]), True)
+def test_terminal_interaction_guard(
+    signed_api, completed_todo, resource_registry, e2e_recorder
+):
+    call, _owner = signed_api
+    tid, _artifact_id, _digest = completed_todo(resource_registry, product=True)
+    path = "/openapi/v1/collaboration/tasks/todos/" + tid
+    todo = call("GET", path)
+    e2e_recorder.expect(
+        "completed baseline",
+        (todo["status"], bool(todo["completed_at"])),
+        ("completed", True),
+    )
     product = path + "/product-interactions"
-    before = api("GET", product)
+    before = call("GET", product)
+    e2e_recorder.expect(
+        "Product Runtime history available", before["timeline"].get("error_code"), None
+    )
     legacy = path + "/interactions"
-    messages = api("GET", legacy)
-    api("POST", legacy, 409, body={"message": "Late review"})
-    api(
+    messages = call("GET", legacy)
+    legacy_conflict = call(
+        "POST", legacy, 409, body={"message": "Late review"}, raw=True
+    )
+    e2e_recorder.expect(
+        "legacy terminal conflict",
+        legacy_conflict.json()["message"],
+        "Todo state conflict",
+    )
+    product_conflict = call(
         "POST",
         product,
         409,
-        body={"client_request_id": sim_api.run_id, "message": "Late revision"},
+        body={
+            "client_request_id": e2e_recorder.case_run_id,
+            "message": "Late revision",
+        },
+        raw=True,
     )
-    missing = path.rsplit("/", 1)[0] + "/absent-" + sim_api.run_id
-    api("POST", missing + "/product-interactions/missing/cancel", 404)
-    api("POST", missing + "/product-state/sync", 404)
-    after = api("GET", product)
+    e2e_recorder.expect(
+        "product terminal conflict",
+        product_conflict.json()["message"],
+        "Todo is terminal",
+    )
+    missing = path.rsplit("/", 1)[0] + "/absent-" + e2e_recorder.case_run_id
+    call("POST", missing + "/product-interactions/missing/cancel", 404)
+    call("POST", missing + "/product-state/sync", 404)
+    after = call("GET", product)
+    e2e_recorder.expect(
+        "Product Runtime history still available",
+        after["timeline"].get("error_code"),
+        None,
+    )
     e2e_recorder.expect(
         "no additional interaction",
         [r["interaction_id"] for r in after["items"]],
@@ -166,6 +202,6 @@ def test_terminal_interaction_guard(api, baseline, sim_api, e2e_recorder):
     )
     e2e_recorder.expect(
         "legacy history preserved",
-        [r["event_id"] for r in api("GET", legacy)],
+        [r["event_id"] for r in call("GET", legacy)],
         [r["event_id"] for r in messages],
     )
