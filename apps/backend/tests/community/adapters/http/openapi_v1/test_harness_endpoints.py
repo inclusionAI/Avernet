@@ -478,3 +478,11 @@ def test_dim_history_tolerates_patch_fetch_failure(client, scan_repo, patch_repo
     resp = client.get("/openapi/v1/bots/b1/harness/dim-history?entity_id=u1")
     assert resp.status_code == 200
     assert resp.json()["data"]["items"][0]["patches"] == []
+
+
+def test_legacy_public_response_imports_keep_their_identity():
+    from agentclaw.community.adapters.http.harness import schemas as internal
+    from agentclaw.community.adapters.http.openapi_v1.harness import schemas as public
+
+    for name in ("ApplyResponse", "DiagnoseStartResponse", "DimHistoryResponse", "DimReportResponse", "PreviewResponse"):
+        assert getattr(public, name) is getattr(internal, name)

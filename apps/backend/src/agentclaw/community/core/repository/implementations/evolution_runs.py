@@ -1,0 +1,116 @@
+"""Durable single-flight stages. Never reassign an unconfirmed ARCA attempt."""
+
+from time import time
+from uuid import uuid4
+
+from agentclaw.community.core.evolution_runs.orm import EvolutionRunModel as Run
+from agentclaw.community.core.evolution_runs.protocols import RunConflict, RunJournal
+from agentclaw.community.plugin_api.database import DatabasePlugin
+from injector import inject
+from sqlalchemy.exc import IntegrityError
+
+
+def _row(r):
+    return {
+        k: getattr(r, k)
+        for k in ("id", "scope", "state", "created", "deadline", "fence", "payload")
+    }
+
+
+class SqlRunJournal(RunJournal):
+    @inject
+    def __init__(self, db: DatabasePlugin):
+        self.db = db
+
+    def replay(self, submission, fingerprint):
+        with self.db.orm_session() as s:
+            r = s.query(Run).filter_by(submission=submission).one_or_none()
+            if r is not None and r.fingerprint != fingerprint:
+                raise RunConflict
+            return r.id if r is not None else None
+
+    def submit(self, scope, submission, fingerprint, payload, seconds):
+        rid, now = uuid4().hex, int(time())
+        try:
+            with self.db.transactional_orm_session() as s:
+                s.add(
+                    Run(
+                        id=rid,
+                        scope=scope,
+                        submission=submission,
+                        fingerprint=fingerprint,
+                        created=now,
+                        deadline=now + seconds,
+                        state="queued",
+                        fence=uuid4().hex,
+                        payload=payload,
+                    )
+                )
+                s.flush()
+        except IntegrityError:
+            prior = self.replay(submission, fingerprint)
+            if prior is None:
+                raise
+            return prior
+        return rid
+
+    def _expire(self, s, scope):
+        s.query(Run).filter(
+            Run.scope == scope,
+            Run.deadline <= int(time()),
+            Run.state.in_(["queued", "running", "committing"]),
+        ).update(
+            {Run.state: "expired", Run.fence: uuid4().hex}, synchronize_session=False
+        )
+
+    def get(self, scope, run):
+        with self.db.transactional_orm_session() as s:
+            self._expire(s, scope)
+            r = s.query(Run).filter_by(scope=scope, id=run).one_or_none()
+            return _row(r) if r is not None else None
+
+    def page(self, scope, page, size):
+        with self.db.transactional_orm_session() as s:
+            self._expire(s, scope)
+            q = s.query(Run).filter_by(scope=scope)
+            return q.count(), [
+                _row(r)
+                for r in q.order_by(Run.created.desc(), Run.id.desc())
+                .offset((page - 1) * size)
+                .limit(size)
+            ]
+
+    def claim(self, scope):
+        with self.db.transactional_orm_session() as s:
+            self._expire(s, scope)
+            r = (
+                s.query(Run)
+                .filter_by(scope=scope, state="queued")
+                .order_by(Run.created, Run.id)
+                .first()
+            )
+            if r is None:
+                return None
+            row = _row(r)
+        try:
+            return self.move(row, "running", row["payload"])
+        except RunConflict:
+            return None
+
+    def move(self, row, state, payload):
+        change = dict(state=state, fence=uuid4().hex, payload=payload)
+        with self.db.transactional_orm_session() as s:
+            if (
+                s.query(Run)
+                .filter_by(
+                    scope=row["scope"],
+                    id=row["id"],
+                    state=row["state"],
+                    fence=row["fence"],
+                )
+                .filter(Run.deadline > int(time()))
+                .update(change, synchronize_session=False)
+                != 1
+            ):
+                raise RunConflict
+        return row | change

@@ -472,10 +472,20 @@ from agentclaw.community.core.task.context_collab.l6_products.artifact_object_fi
 
 from agentclaw.community.api.bot_retirement import BotRetirementProtocol
 from agentclaw.community.core.service_bot.services.bot_retirement import BotRetirementService
+from agentclaw.community.api.evolution_binding_service import EvolutionBindingServiceProtocol
+from agentclaw.community.core.evolution_bindings.service import EvolutionBindingService
+from agentclaw.community.api.evolution_catalog_service import EvolutionCatalogServiceProtocol
+from agentclaw.community.core.evolution_catalog.service import EvolutionCatalogService
 
+
+from agentclaw.community.api.evolution_run_service import EvolutionRunServiceProtocol
+from agentclaw.community.core.evolution_runs.service import OfflineRuns
 
 _PAIRS = [
     (BotRetirementProtocol, BotRetirementService),
+    (EvolutionRunServiceProtocol, OfflineRuns),
+    (EvolutionBindingServiceProtocol, EvolutionBindingService),
+    (EvolutionCatalogServiceProtocol, EvolutionCatalogService),
     (ContextCollabArtifactObjectFileServiceProtocol, ContextCollabArtifactObjectFileService),
     (RolloutProgressServiceProtocol, RolloutEngine),
     (TodoArtifactQueryServiceProtocol, TodoArtifactQueryService),
