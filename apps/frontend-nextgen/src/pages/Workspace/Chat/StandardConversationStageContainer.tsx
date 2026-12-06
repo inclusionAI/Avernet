@@ -2,6 +2,7 @@ import type { HumanIdentity } from '@/capabilities';
 import { TaskEscortPanel } from '@/components/Workspace/TaskEscortPanel';
 import { useTaskEscortPanelNavigation } from '@/components/Workspace/TaskEscortPanel/useTaskEscortPanelNavigation';
 import type { ConversationBotSection } from '@/domain/conversation/types';
+import type { WorkflowRunReference } from '@/domain/workflowRunCard';
 import { buildSingleChatBridgeRequest } from '@/hooks/singleChatBridgeRequest';
 import { buildBotChatTarget } from '@/hooks/workspaceIdentityMapper';
 import type { BotChatSessionView, ChatBotView } from '@/services/workspace/botSessionService';
@@ -9,7 +10,7 @@ import { chatBridge } from '@/services/workspace/chatBridge';
 import { useChatBridge } from '@tc-chat/adapters';
 import type { BridgeInputRef, PanelHandle } from '@tc-chat/core';
 import type { SenderRef } from '@tc-chat/ui/es/Sender';
-import { useEffect, useMemo, useRef, type RefObject } from 'react';
+import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { useBotChat } from '../hooks/useBotChat';
 import { ChatHeaderActions } from './components/ChatHeaderActions';
 import { ConversationHeaderPanels } from './components/ConversationHeaderPanels';
@@ -106,8 +107,10 @@ export function StandardConversationStageContainer({
   // /file 等面板唤起后切会话:输入清空/失效 chip/Escape 收起子面板。
   useSessionSwitchReset(session?.sessionId ?? null, interactiveModel.fileFeature.senderRef);
 
-  const escortSessionKey = JSON.stringify([bot?.botId, session?.botId, session?.sessionId]);
+  const escortSessionKey = JSON.stringify([userId, bot?.botId, session?.botId, session?.sessionId]);
   const escortNavigation = useTaskEscortPanelNavigation(escortSessionKey);
+  const workflowRunTriggerRef = useMemo(() => ({ current: null as HTMLElement | null }), [escortNavigation.history]);
+  const [cardSessionKey, setCardSessionKey] = useState<string | null>(null);
 
   // 头部六图标域编排：收藏会话/会话管理/历史消息/资源管理/任务护航/副屏。
   const headerPanels = useChatHeaderPanels({
@@ -127,6 +130,17 @@ export function StandardConversationStageContainer({
     fileDrawerOpen: interactiveModel.fileFeature.fileDrawerOpen,
     sidePaneEnabled: presentation.sidePane,
   });
+  const openWorkflowRun = (reference: WorkflowRunReference) => {
+    const trigger = document.activeElement;
+    escortNavigation.openRun(reference, () => {
+      if (trigger instanceof HTMLElement && trigger.matches('[data-workflow-run-trigger]')) {
+        workflowRunTriggerRef.current = trigger;
+      }
+      setCardSessionKey(escortSessionKey);
+      headerPanels.showPanel('escort');
+    });
+  };
+  const cardLayout = cardSessionKey === escortSessionKey && headerPanels.openPanel === 'escort';
   const toggleFileDrawer = () => {
     if (!presentation.resourceManager) return;
     if (interactiveModel.fileFeature.fileDrawerOpen) interactiveModel.fileFeature.closeFileDrawer();
@@ -143,7 +157,13 @@ export function StandardConversationStageContainer({
     <ChatHeaderActions
       favorites={headerPanels.favorites}
       openPanel={headerPanels.openPanel}
-      onTogglePanel={headerPanels.togglePanel}
+      onTogglePanel={(kind) => {
+        if (kind === 'escort' && headerPanels.openPanel !== 'escort') {
+          setCardSessionKey(null);
+          workflowRunTriggerRef.current = null;
+        }
+        headerPanels.togglePanel(kind);
+      }}
       fileDrawerOpen={interactiveModel.fileFeature.fileDrawerOpen}
       onToggleFileDrawer={toggleFileDrawer}
       showResourceManager={presentation.resourceManager}
@@ -159,10 +179,11 @@ export function StandardConversationStageContainer({
   );
 
   return (
-    <>
+    <div className="relative flex min-h-0 min-w-0 flex-1" data-workflow-run-layout={cardLayout}>
       <ConversationInteractiveStage
         model={interactiveModel}
         onOpenSessionList={onOpenSessionList}
+        onOpenWorkflowRun={openWorkflowRun}
         headerActions={headerActions}
         headerRightPanels={headerRightPanel}
         highlightMessageId={headerPanels.highlightMessageId}
@@ -176,8 +197,10 @@ export function StandardConversationStageContainer({
         history={escortNavigation.history}
         onClose={headerPanels.closePanel}
         botName={bot?.displayName}
+        returnFocusRef={workflowRunTriggerRef}
+        reserveChatSpace={cardLayout}
       />
       {engineVersionNotice.dialogs}
-    </>
+    </div>
   );
 }
