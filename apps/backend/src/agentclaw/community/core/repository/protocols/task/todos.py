@@ -64,13 +64,11 @@ class TodoRepositoryProtocol(Protocol):
         template_id: str | None = None,
         page: int,
         page_size: int,
-        order_by_status: bool = True,
     ) -> TodoPage:
         """Return a database-filtered page of persisted product Todos.
 
-        An unfiltered page follows the public six-state display order when
-        ``order_by_status`` is enabled. A status-filtered page remains
-        oldest-first within that state.
+        Every list view is ordered by last business update time, newest first,
+        with the database row ID as a stable tie-breaker for pagination.
         """
 
         ...

@@ -122,6 +122,23 @@ class TodoModel(Base):
             "id",
         ),
         Index(
+            "idx_todo_space_updated",
+            "avernet_tenant",
+            "env",
+            "space_id",
+            "gmt_modified",
+            "id",
+        ),
+        Index(
+            "idx_todo_space_status_updated",
+            "avernet_tenant",
+            "env",
+            "space_id",
+            "status",
+            "gmt_modified",
+            "id",
+        ),
+        Index(
             "idx_todo_status_scan",
             "avernet_tenant",
             "env",
