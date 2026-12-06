@@ -12,6 +12,7 @@ apps/backend/src/agentclaw/community/plugin_api/cli_center.py
   s_cba17d39409d68::t_f5a3d69913310f 1-39
 apps/backend/src/agentclaw/community/core/acli_clis/market.py
   s_cba17d39409d68::t_f5a3d69913310f 66-75,132
+  s_665e6ddcf8bdba::t_59b5285c407002 91
 apps/backend/src/agentclaw/community/di/modules/infrastructure/community/cli_center.py
   s_cba17d39409d68::t_f5a3d69913310f 1-37
 apps/backend/src/agentclaw/community/utils/cli_catalog.py
@@ -80,6 +81,14 @@ apps/backend/tests/community/endpoints/test_acli_clis_router.py
   "base_commit_sha": "83de2617cefc01e111a90ab56e59444c75a3d294",
   "prompts": {},
   "sessions": {
+    "s_665e6ddcf8bdba": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24c07-79e8-7910-902b-ae5b5a83e819",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    },
     "s_cba17d39409d68": {
       "agent_id": {
         "tool": "codex",
@@ -90,6 +99,7 @@ apps/backend/tests/community/endpoints/test_acli_clis_router.py
     }
   },
   "trace_turns": {
+    "t_59b5285c407002": 1,
     "t_8ef315b8a59051": 1,
     "t_f5a3d69913310f": 1,
     "t_fa43e604ca484a": 1
