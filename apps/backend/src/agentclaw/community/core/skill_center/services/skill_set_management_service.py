@@ -523,6 +523,7 @@ class SkillSetManagementService(
         on_committed: Callable[[DesiredStateMutation], None] | None = None,
         on_projection: Callable[[RuntimeProjectionResult], None] | None = None,
         record_projection_when_unchanged: bool = False,
+        deliver_clis_after_commit: bool = False,
     ) -> dict:
         """Apply one desired-state mutation and synchronously reconcile runtime.
 
@@ -552,7 +553,8 @@ class SkillSetManagementService(
             on_committed=on_committed,
             on_projection=on_projection,
             record_projection_when_unchanged=record_projection_when_unchanged,
-            after_projection=deliver_clis,
+            after_commit=deliver_clis if deliver_clis_after_commit else None,
+            after_projection=None if deliver_clis_after_commit else deliver_clis,
         )
         self._audit(
             bot_id=bot_id,

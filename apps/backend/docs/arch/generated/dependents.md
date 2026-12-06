@@ -26,6 +26,7 @@ modules that import it. Built from the actual import graph.
 ## `agentclaw.community.core.acli_clis`
 
 - `agentclaw.community.api`
+- `agentclaw.community.core.apply_engine`
 - `agentclaw.community.core.skill_center`
 
 ## `agentclaw.community.core.agentswarm`

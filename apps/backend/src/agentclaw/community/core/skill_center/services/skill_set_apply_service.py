@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from agentclaw.community.core.acli_clis.service import ACLI_ENGINES
+from agentclaw.community.core.mcp.services.cli_defaults import default_cli_items
 from agentclaw.community.core.repository.capability_desired_state_types import DesiredStateMutation
 from agentclaw.community.core.bot_management.addressing import stable_resource_owner_id
 from agentclaw.community.core.skill_center.errors import (
@@ -39,6 +41,7 @@ class SkillSetApplyService:
             self._default_engine_types(bot),
             get_current_avernet_tenant(),
             get_current_env(),
+            frozenset(default_cli_items(bot)) if self._engine(bot) in ACLI_ENGINES else frozenset(),
         )
 
     def read_apply_snapshot(
@@ -61,6 +64,7 @@ class SkillSetApplyService:
         platform_default_codes: frozenset[str],
         project: bool,
         retry_mcp_codes: frozenset[str] = frozenset(),
+        direct_clis: frozenset[str] | None = None,
     ) -> SkillSetApplyResult:
         bot = self._bot(bot_id=scope.bot_id, owner_id=scope.owner_id, user_id=actor_id)
         if self._apply_scope(bot, scope.bot_id) != scope:
@@ -123,6 +127,7 @@ class SkillSetApplyService:
                 default_change=default_change,
                 platform_default_codes=platform_default_codes,
                 mcp_catalog_entries=mcp_catalog_entries,
+                direct_clis=direct_clis,
             )
 
         def committed(result: DesiredStateMutation) -> None:
@@ -146,6 +151,7 @@ class SkillSetApplyService:
                 on_committed=committed,
                 on_projection=projected,
                 record_projection_when_unchanged=bool(retry_mcp_codes),
+                deliver_clis_after_commit=True,
             )
         except Exception:
             if mutation_result is not None and mutation_result.changed:
@@ -163,4 +169,6 @@ class SkillSetApplyService:
             result["default_changed"],
             result["default_removed"],
             delivered_mcp_codes,
+            result.get("added_clis", ()),
+            result.get("removed_clis", ()),
         )

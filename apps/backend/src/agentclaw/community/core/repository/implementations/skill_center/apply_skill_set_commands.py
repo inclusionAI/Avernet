@@ -7,8 +7,21 @@ from itertools import batched
 from typing import Any, Mapping
 
 from agentclaw.community.core.models.skill import Skill, SkillSet, SkillSetSkill
-from agentclaw.community.core.repository.implementations.skill_center.bot_mutation_fence import lock_bot_capabilities
+from agentclaw.community.core.repository.implementations.skill_center.bot_mutation_fence import (
+    require_locked_capability_bot,
+)
+from .apply_cli_commands import (
+    change_cli_exclusions,
+    cli_delivery_delta,
+    default_cli_supply,
+    read_apply_cli_facts,
+    reconcile_cli_installations,
+    replace_cli_members,
+    validate_cli_targets,
+)
+from .cli_control_plane import cli_members
 from agentclaw.community.core.models.mcp import SkillSetMCPServer
+from agentclaw.community.core.mcp.services.cli_defaults import default_cli_items
 from agentclaw.community.core.models.skill_installation_source import (
     SkillInstallationSourceKind,
 )
@@ -88,6 +101,9 @@ class ApplySkillSetCommands:
                             for member in skills
                         )
                     ),
+                    cli_codes=() if row.is_default else tuple(
+                        sorted(member.cli_code for member in cli_members(session, int(row.id)))
+                    ),
                 )
             )
         return tuple(result)
@@ -110,6 +126,12 @@ class ApplySkillSetCommands:
                 for skill_id, set_id in self._scope(by_uuid, SkillSetSkill):
                     references[skill_id].add(set_id)
         return {int(asset.id): frozenset(references[asset.id]) for asset in assets}
+
+    def _apply_cli_facts(self, session, scope, defaults):
+        return read_apply_cli_facts(
+            session, scope, defaults,
+            self._owned_set_scope(bot_id=scope.bot_id, owner_id=scope.owner_id, engine_type=None),
+        )
 
     def read_apply_snapshot(
         self, *, scope: BotCapabilityScope, platform_default_codes: frozenset[str]
@@ -178,6 +200,7 @@ class ApplySkillSetCommands:
                     for raw_id, reason in skipped.items():
                         logger.info("default_member_skipped set_id=%s raw_skill_id=%s reason=%s", item.id, raw_id, reason)
             references_by_id = self._apply_reference_sets(session, assets)
+            installed_clis, cli_exclusions, cli_claims = self._apply_cli_facts(session, scope, defaults)
             return SkillSetApplySnapshot(
                 scope,
                 sets,
@@ -213,6 +236,9 @@ class ApplySkillSetCommands:
                 skill_installations.sources(
                     session, bot_id=scope.bot_id, owner_id=scope.owner_id, env=scope.env
                 ),
+                installed_cli_codes=installed_clis,
+                cli_exclusions=cli_exclusions,
+                ordinary_cli_claims=cli_claims,
             )
 
     def replace_apply_skill_sets(
@@ -224,6 +250,7 @@ class ApplySkillSetCommands:
         default_change: DefaultExclusionChange,
         platform_default_codes: frozenset[str],
         mcp_catalog_entries: Mapping[str, Mapping[str, Any]],
+        direct_clis: frozenset[str] | None = None,
     ) -> DesiredStateMutation:
         require_apply_scope(scope)
         names = [target.name for target in sets]
@@ -232,7 +259,16 @@ class ApplySkillSetCommands:
         if len(names) != len(set(names)) or set(names) & set(remove_names):
             raise SkillSetControlPlaneConflictError("SKILL_SET_NAME_CONFLICT")
         with self._skill_mutation_session() as session:
-            lock_bot_capabilities(session, bot_id=scope.bot_id, entity_id=scope.owner_id, env=scope.env)
+            locked_bot = require_locked_capability_bot(
+                session, bot_id=scope.bot_id, entity_id=scope.owner_id,
+            )
+            has_cli_members = any(target.cli_codes for target in sets)
+            if direct_clis is not None or has_cli_members:
+                if locked_bot.active_engine != scope.engine_type:
+                    raise SkillSetControlPlaneConflictError("CAPABILITY_SCOPE_CHANGED")
+                if scope.platform_default_clis or direct_clis or has_cli_members:
+                    if frozenset(default_cli_items(locked_bot.to_dict())) != scope.platform_default_clis:
+                        raise SkillSetControlPlaneConflictError("DEFAULT_CLI_POLICY_CHANGED")
             rows = self._bot_sets(
                 session,
                 bot_id=scope.bot_id,
@@ -254,6 +290,8 @@ class ApplySkillSetCommands:
                     default_change.remove_skills,
                     default_change.add_mcps,
                     default_change.remove_mcps,
+                    default_change.add_clis,
+                    default_change.remove_clis,
                 )
                 for key in keys
             ):
@@ -266,6 +304,17 @@ class ApplySkillSetCommands:
             mcp_exclusions = (
                 old.mcp_exclusions | default_change.add_mcps
             ) - default_change.remove_mcps
+            installed_clis, old_cli_exclusions, cli_claims = self._apply_cli_facts(session, scope, defaults)
+            cli_exclusions = (old_cli_exclusions | default_change.add_clis) - default_change.remove_clis
+            current_direct_clis = installed_clis - {code for _, code in cli_claims}
+            target_direct_clis = current_direct_clis if direct_clis is None else direct_clis
+            before_default_clis = default_cli_supply(scope, old_cli_exclusions)
+            after_default_clis = default_cli_supply(scope, cli_exclusions)
+            self._require_apply_direct_cli_claims(direct_clis, cli_claims, sets)
+            validate_cli_targets(
+                sets, facts, cli_claims, current_direct_clis, target_direct_clis,
+                before_default_clis, after_default_clis,
+            )
             ordinary = {str(row.name): row for row in rows if not row.is_default}
             if len(ordinary) != len([row for row in rows if not row.is_default]):
                 raise SkillSetControlPlaneConflictError("SKILL_SET_NAME_CONFLICT")
@@ -443,6 +492,8 @@ class ApplySkillSetCommands:
             exclusion_changed, default_removed = self._apply_exclusion_changes(
                 session, scope, default_change
             )
+            change_cli_exclusions(session, scope, old_cli_exclusions, cli_exclusions)
+            cli_exclusions_changed = old_cli_exclusions != cli_exclusions
             created, updated, unchanged, removed = [], [], [], []
             for target in sets:
                 row = ordinary.get(target.name)
@@ -463,6 +514,7 @@ class ApplySkillSetCommands:
                     session.flush()
                     created.append(target.name)
                     member_changed = True
+                    cli_members_changed = bool(target.cli_codes)
                 else:
                     fact = next(item for item in facts if item.id == row.id)
                     # Historical raw keys can collide with a different current
@@ -472,8 +524,10 @@ class ApplySkillSetCommands:
                     } != {
                         desired_skill_identities[skill_id] for skill_id in target.skill_ids
                     } or set(fact.mcp_codes) != set(target.mcp_codes)
+                    cli_members_changed = set(fact.cli_codes) != set(target.cli_codes)
                     changed = (
                         member_changed
+                        or cli_members_changed
                         or row.description != target.description
                         or bool(row.is_active) != target.is_active
                     )
@@ -487,8 +541,11 @@ class ApplySkillSetCommands:
                     self._replace_apply_members(
                         session, scope, row, target, mcp_catalog_entries
                     )
+                if cli_members_changed:
+                    replace_cli_members(session, scope, int(row.id), target.cli_codes)
             for name in remove_names:
                 if name in ordinary:
+                    cli_members(session, int(ordinary[name].id)).delete(synchronize_session=False)
                     session.delete(ordinary[name])
                     removed.append(name)
             session.flush()
@@ -500,6 +557,19 @@ class ApplySkillSetCommands:
                 default_engine_types=scope.default_engine_types,
             )
             final = self._apply_facts(session, final_rows)
+            old_set_clis = {code for item in facts if not item.is_default for code in item.cli_codes}
+            active_set_clis = {
+                code for item in final if not item.is_default and item.is_active for code in item.cli_codes
+            }
+            final_clis = (
+                (installed_clis - old_set_clis - current_direct_clis)
+                | target_direct_clis
+                | active_set_clis
+            )
+            reconcile_cli_installations(session, scope, installed_clis, final_clis)
+            cli_actions = cli_delivery_delta(
+                installed_clis | before_default_clis, final_clis | after_default_clis,
+            )
             active_skills, active_mcps = self._apply_supply(
                 session,
                 scope,
@@ -565,6 +635,8 @@ class ApplySkillSetCommands:
                     or removed
                     or exclusion_changed
                     or install_changed
+                    or cli_exclusions_changed
+                    or installed_clis != final_clis
                 ),
                 old,
                 details=dict(
@@ -572,10 +644,13 @@ class ApplySkillSetCommands:
                     updated=tuple(updated),
                     unchanged=tuple(unchanged),
                     removed=tuple(removed),
-                    default_changed=exclusion_changed or default_install_changed,
-                    default_removed=default_removed,
+                    default_changed=exclusion_changed or default_install_changed or cli_exclusions_changed,
+                    default_removed=default_removed or bool(default_change.add_clis & (cli_exclusions - old_cli_exclusions)),
+                    added_clis=tuple(sorted(target_direct_clis - current_direct_clis)),
+                    removed_clis=tuple(sorted(current_direct_clis - target_direct_clis)),
                 ),
                 mcp_codes=frozenset(affected_mcps),
+                cli_actions=cli_actions,
             )
 
     @staticmethod

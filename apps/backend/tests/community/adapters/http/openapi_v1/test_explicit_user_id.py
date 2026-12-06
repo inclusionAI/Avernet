@@ -725,7 +725,8 @@ _LOGS_PREFIX = f"{PUBLIC_API_PREFIX}/bots/logs"
 # path 239 -> 240. The read-only batched publish progress route addresses its
 # Bot in the path too: path 240 -> 241.
 # CLI catalog detail adds a no-Bot operation: none 201 -> 202.
-_BOT_ID_PLACEMENT = {"path": 241, "query": 2, "none": 202}
+# Four managed SkillSet CLI routes address their Bot: path 241 -> 245.
+_BOT_ID_PLACEMENT = {"path": 245, "query": 2, "none": 202}
 
 
 def _schema() -> dict:
@@ -951,7 +952,8 @@ def test_the_pinned_number_of_operations_take_it():
     # 355 -> 356.
     # The read-only batched publish progress route (GET /lifecycle/{publication_id}/progress)
     # adds one Bot-addressed, user-scoped operation: 356 -> 357.
-    assert len(taking) == 357
+    # Four managed SkillSet CLI operations take the acting user: 357 -> 361.
+    assert len(taking) == 361
 
 
 def test_the_exempt_operations_take_none():

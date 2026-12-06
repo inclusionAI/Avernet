@@ -34,6 +34,7 @@ class CapabilityDesiredStateRepositoryProtocol(Protocol):
         self, *, bot_id: str, entity_id: str,
         mutation: Callable[[], DesiredStateMutation],
         require_bot: bool,
+        direct_clis: frozenset[str] | None = None,
     ) -> DesiredStateMutation:
         """Commit a capability command under the Bot mutation fence."""
         ...

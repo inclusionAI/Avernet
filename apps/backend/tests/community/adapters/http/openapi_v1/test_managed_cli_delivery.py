@@ -167,6 +167,8 @@ class _World:
             recovery=SimpleNamespace(ensure=lambda **kwargs: None), cli_delivery=delivery,
         )
 
+        self.skill_sets = skill_sets
+
         def bindings(binder):
             bind_bot_access_seam(binder, bots=bots, collaborators=collabs)
             binder.bind(AcliCliServiceProtocol, to=direct)
@@ -416,3 +418,82 @@ def test_explicit_uninstall_cannot_remove_a_different_package_by_command_alias(w
     app.drain()
     assert app.listed()["legacy-cli"]["legacy_runtime"]
     assert not app.submitted()
+
+def test_manifest_default_and_market_cli_deltas_go_through_the_managed_worker(world, monkeypatch):
+    from datetime import datetime
+
+    import yaml
+
+    from agentclaw.community.core.apply_engine.capabilities import Category, resolve_capabilities
+    from agentclaw.community.core.apply_engine.context import ApplyContext
+    from agentclaw.community.core.apply_engine.delivery import ArcaDelivery
+    from agentclaw.community.core.apply_engine.materialisers.capabilities import CapabilitiesMaterialiser
+    from agentclaw.community.core.apply_engine.orchestrator import ApplyOrchestrator
+    from agentclaw.community.core.apply_engine.outcomes import ApplyStatus
+    from agentclaw.community.core.apply_engine.skill_set_apply_delegates import PlatformSkillSetApply
+    from agentclaw.community.core.bot_config_manifest.schema.validator import validate_document
+    from agentclaw.community.core.bot_config_manifest.sources.source_resolver import DeclaredSourceResolver
+    from tests.community.core.apply_engine._fakes import (
+        EngineRig, FakeManifestContent, FakeObjectCredentials, manifest_compiler,
+        real_validator, seeded_object_store,
+    )
+
+    app = world(engine="claude_code", template="applicationCoding")
+    # Isolate the independent default MCP catalogue from this CLI scenario.
+    monkeypatch.setattr(app.skill_sets, "_platform_default_mcp_codes", lambda *_: frozenset())
+    caps = resolve_capabilities(active_engine="claude_code", bot_type="personal", is_teclaw=lambda _: False)
+    ctx = ApplyContext("bot", "owner", "owner", "owner", "dev", "teamclaw", "claude_code", "personal",
+                       app.bot, caps, "apply-cli")
+    content = FakeManifestContent()
+    compiler = manifest_compiler(
+        content=content,
+        resolver=DeclaredSourceResolver(content, FakeObjectCredentials(), seeded_object_store()),
+    )
+    materialiser = CapabilitiesMaterialiser(
+        None, None, real_validator(), content, None, None, PlatformSkillSetApply(app.skill_sets), None, None,
+    )
+    rig = EngineRig(
+        ApplyOrchestrator({Category.CAPABILITIES: materialiser}, steps=ArcaDelivery(lambda: None).steps_for),
+        compiler, only={Category.CAPABILITIES},
+    )
+
+    def apply(target, *, preview=False):
+        document = yaml.safe_dump({"schema_version": 1, "manifest": {"capabilities": target}})
+        report = app.runner.run(rig.apply(
+            ctx, validate_document(document, caps).parsed, apply_id=ctx.apply_id,
+            trigger="explicit", started_at=datetime.now(), dry_run=preview,
+        ))
+        assert report.status is ApplyStatus.SUCCEEDED, [e.reason for c in report.categories for e in c.entries]
+        return report
+
+    def default_codes():
+        return {item["cli_code"] for item in _data(app.client.get(f"{SETS}/{app.default_id}/clis"))}
+
+    baseline = default_codes()
+    assert {"dataphin", "adev-cli"} <= baseline  # YAML and engine/template defaults
+    target = {"clis": [{"cli_code": "example-cli"}]}
+    apply(target, preview=True)
+    assert default_codes() == baseline
+    assert app.submitted() == []
+
+    apply(target)
+    assert default_codes() == set()
+    app.drain()
+    assert app.listed()["example-cli"]["installed"]
+    assert app.listed()["legacy-cli"]["legacy_runtime"]
+    previous = list(app.submitted())
+    apply(target)
+    app.drain()
+    assert app.submitted() == previous
+
+    apply({"clis": [], "skill_sets": [{"name": "default"}]})
+    assert default_codes() == baseline
+    app.drain()
+    assert ("uninstall", "example-cli") in app.submitted()
+    assert ("uninstall", "legacy-cli") not in app.submitted()
+
+    apply({"clis": [{"cli_code": "dataphin"}], "skill_sets": [{"name": "default"}]})
+    assert default_codes() == baseline - {"dataphin"}
+    assert app.skill_sets.read_apply_snapshot(bot_id="bot", owner_id="owner", actor_id="owner").direct_cli_codes == {
+        "dataphin",
+    }

@@ -142,6 +142,7 @@ class MutationProjectionFlow:
         on_committed: Callable[[DesiredStateMutation], None] | None = None,
         on_projection: Callable[[RuntimeProjectionResult], None] | None = None,
         record_projection_when_unchanged: bool = False,
+        after_commit: Callable[[DesiredStateMutation], Awaitable[None]] | None = None,
         after_projection: Callable[[DesiredStateMutation], Awaitable[None]] | None = None,
     ) -> dict:
         """Run the command; return ``{**item, "changed": ..., **details}``.
@@ -186,7 +187,7 @@ class MutationProjectionFlow:
             assert selected is not None
             return selected
 
-        def commit() -> DesiredStateMutation:
+        async def commit() -> DesiredStateMutation:
             if entity_id is not None and (deferred is not None or runtime_required):
                 result = self._repository.commit_capability_mutation(
                     bot_id=bot_id, entity_id=entity_id, mutation=mutation,
@@ -198,10 +199,12 @@ class MutationProjectionFlow:
                 deferred.record(effective_scope(result))
             if on_committed is not None:
                 on_committed(result)
+            if after_commit is not None:
+                await after_commit(result)
             return result
 
         if deferred is not None:
-            result = commit()
+            result = await commit()
             return {
                 **result.item,
                 "changed": result.changed,
@@ -211,7 +214,7 @@ class MutationProjectionFlow:
                 ).to_dict(),
             }
         if not runtime_required:
-            result = commit()
+            result = await commit()
             if after_projection is not None:
                 await after_projection(result)
             return {
@@ -223,7 +226,7 @@ class MutationProjectionFlow:
                 ).to_dict(),
             }
         if not is_bot_ready(bot):
-            result = commit()
+            result = await commit()
             selected_scope = effective_scope(result)
             await self._remember_release_candidates(bot_id, entity_id, selected_scope)
             runtime_result = RuntimeProjectionResult.pending(
@@ -262,7 +265,7 @@ class MutationProjectionFlow:
                 mapping_count=len(previous_mappings),
             )
         mutation_started_at = time.perf_counter()
-        result = commit()
+        result = await commit()
         self._log_timing(
             stage="desired_state_mutation",
             bot_id=bot_id,

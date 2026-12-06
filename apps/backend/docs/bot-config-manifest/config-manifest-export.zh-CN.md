@@ -71,12 +71,18 @@ curl -sS -X POST \
 | --- | --- |
 | 启动脚本 | 内联 `script.body`，逐字节保留引号与尾随空白 |
 | 渲染屏 | 内联 `bot_config.render_screen` 行（name/cdn_url）；无则整个键省略 |
-| 技能集 | `manifest.skill_sets`，每个成员带 origin（center / repo / local） |
+| 技能集 | `skill_sets`，Skill 成员按 origin 序列化（center / repo / local） |
+| 市场 CLI | Direct 写入 `manifest.capabilities.clis`，普通集成员写入 `manifest.capabilities.skill_sets[].clis` |
 | 工作区 | `sources.from_bot`（`protocol: bot`）+ `resources: [{path: workspace/}]` |
 | 工作流权限 | **不写**（见下） |
 
 资源文件、identity 文件与 local 技能包的**字节**不在这份文档里：它们位于工作区
 树中，通过 `protocol: bot` 的引用在 apply 时由 file-sync 搬运。
+
+市场 CLI 来自源 Bot 的受管声明，包括停用普通集的成员。目标 Bot Apply
+时会重新校验引擎和归属。完整 Default 排除可通过省略 `default` 表达，
+Direct 声明可表达对同名 Default CLI 的排除。其他逐包 Default 排除无法
+单独写入 Schema v1。容器遗留包和 Caller 身份覆盖在各自入口管理。
 
 ## 文档里刻意没有什么
 

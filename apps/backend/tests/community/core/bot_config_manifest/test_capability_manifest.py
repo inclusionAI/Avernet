@@ -9,7 +9,15 @@ def test_wrapped_skill_sets_and_stable_references_are_accepted_without_rewriting
     document = {
         "schema_version": 1,
         "manifest": {
+            "cli_tools": [{
+                "name": "uploaded-binary",
+                "source": {
+                    "protocol": "oss", "bucket": "cdn", "key": "binary", "auth": "oss-cred",
+                },
+                "digest": "sha256:" + "a" * 64,
+            }],
             "capabilities": {
+                "clis": [{"cli_code": "direct-cli"}],
                 "skills": [
                     {
                         "name": "review",
@@ -30,6 +38,7 @@ def test_wrapped_skill_sets_and_stable_references_are_accepted_without_rewriting
                             }
                         ],
                         "mcp": [{"server_code": "mcp.docs"}],
+                        "clis": [{"cli_code": "set-cli"}],
                     },
                 ],
             }
@@ -52,6 +61,9 @@ def test_wrapped_skill_sets_and_stable_references_are_accepted_without_rewriting
     [
         {"capabilities": {}, "skills": []},
         {"capabilities": None},
+        {"clis": [{"cli_code": "flat-cli"}]},
+        {"capabilities": {"clis": [{"cli_code": "@scope/pkg"}]}},
+        {"capabilities": {"clis": [{"cli_code": "pkg@1"}]}},
         {"capabilities": {"skills": None}},
         {"skill_sets": [{"name": "default", "is_active": True}]},
         {"skill_sets": [{"name": "engineering", "is_active": True, "skills": []}]},
