@@ -9,8 +9,9 @@ import { mapOverviewDetailedRun, mapOverviewNode } from '@/services/taskEscortPa
 import type { Block, ChatMessage, TextBlock } from '@tc-chat/core';
 
 const reference = { workflowId: 'wf', runId: 'run' };
-const tag = (flowId = 'run') =>
+const tag = (flowId = 'run', metadata: { note?: string } = {}) =>
   `<AixUI component="workflow.WorkflowRunCard">${JSON.stringify({
+    ...metadata,
     schemaVersion: 1,
     kind: 'workflow-run',
     workflowId: 'wf',
@@ -73,10 +74,7 @@ test.each([
 });
 
 test('tag-like text in JSON metadata does not split a complete card', () => {
-  const real = tag().replace(
-    /(<AixUI component="workflow\.WorkflowRunCard">)\{/,
-    `$1{"note":"example: <AixUI component='other.Card'>",`,
-  );
+  const real = tag('run', { note: "example: <AixUI component='other.Card'>" });
   expect(parseWorkflowRunReferences(real)).toEqual([{ start: 0, end: real.length, reference }]);
 });
 
@@ -132,6 +130,28 @@ test('table inline tokens without line maps still protect code and do not pair a
   expect(parseWorkflowRunReferences(example)).toEqual([]);
   const independent = `| \`unmatched | ${tag()} | \`later |\n|---|---|---|`;
   expect(parseWorkflowRunReferences(independent).map((span) => span.reference)).toEqual([reference]);
+});
+
+test.each([2, 3])('uses the original table cell offsets with %i backslashes before a pipe', (count) => {
+  const real = tag();
+  const row = (slashes: number) => `| \`left${'\\'.repeat(slashes)}|${tag('example')}\`${real} | end |`;
+  // markdown-it removes one backslash, so the first cell's normalized text occurs verbatim in the next row.
+  const source = ['| cards | label |', '|---|---|', row(count), row(count - 1)].join('\r\n');
+  const first = source.indexOf(real);
+  const second = source.lastIndexOf(real);
+  expect(parseWorkflowRunReferences(source)).toEqual([
+    { start: first, end: first + real.length, reference },
+    { start: second, end: second + real.length, reference },
+  ]);
+});
+
+test('backticks in the last and first cells of successive rows do not hide a real run', () => {
+  const real = tag();
+  const prefix = 'first | last\n--- | ---\nleft | `open\n';
+  const source = `${prefix}${real}\` | right`;
+  expect(parseWorkflowRunReferences(source)).toEqual([
+    { start: prefix.length, end: prefix.length + real.length, reference },
+  ]);
 });
 
 test('projects only assistant text, preserves other blocks and original SDK messages, deduplicates across history', () => {

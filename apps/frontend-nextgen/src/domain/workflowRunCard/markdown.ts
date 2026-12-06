@@ -27,25 +27,22 @@ export function workflowRunTagSpans(source: string): Array<{ start: number; end:
   while (newline.exec(source)) offsets.push(newline.lastIndex);
   const tokens = markdown.parse(source, {});
   const inlineRanges: number[][] = [];
-  let rowStart = 0,
-    rowEnd = 0;
   for (const token of tokens) {
-    if (token.type === 'tr_open' && token.map) {
-      rowStart = offsets[token.map[0]];
-      rowEnd = offsets[token.map[1]] ?? source.length;
+    if (!token.map) continue;
+    const start = offsets[token.map[0]],
+      end = offsets[token.map[1]] ?? source.length;
+    if (token.type === 'inline') inlineRanges.push([start, end]);
+    if (token.type !== 'tr_open') continue;
+    // Table cell tokens have no source map. Read the original row boundaries rather than
+    // reconstructing Markdown from normalized cell text. markdown-it treats a pipe directly
+    // after a backslash as cell content, even after multiple consecutive backslashes.
+    let cellStart = start;
+    for (let i = start; i < end; i++) {
+      if (source[i] !== '|' || (i > start && source[i - 1] === '\\')) continue;
+      if (i > cellStart) inlineRanges.push([cellStart, i]);
+      cellStart = i + 1;
     }
-    if (token.type === 'tr_close') rowEnd = 0;
-    if (token.type !== 'inline') continue;
-    if (token.map) inlineRanges.push([offsets[token.map[0]], offsets[token.map[1]] ?? source.length]);
-    else if (rowEnd) {
-      // markdown-it table cells omit line maps. Locate each cell separately, not as a whole row.
-      const raw = source.includes(token.content, rowStart) ? token.content : token.content.replace(/\|/g, '\\|');
-      const start = source.indexOf(raw, rowStart);
-      if (start >= rowStart && start + raw.length <= rowEnd) {
-        inlineRanges.push([start, start + raw.length]);
-        rowStart = start + raw.length;
-      }
-    }
+    if (cellStart < end) inlineRanges.push([cellStart, end]);
   }
   const protectedRanges = tokens
     .filter((token) => (token.type === 'fence' || token.type === 'code_block') && token.map)
