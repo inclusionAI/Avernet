@@ -125,6 +125,7 @@ This catalog routes existing repository knowledge into the app framework without
 
 - [api-contracts/genome/v1/README.md](../../api-contracts/genome/v1/README.md)
 - [api-contracts/genome/v1/manifest-v1-compatibility.md](../../api-contracts/genome/v1/manifest-v1-compatibility.md)
+- [Backend test guide](../../tests/README.md)
 - [tests/community/_flows/README.md](../../tests/community/_flows/README.md)
 - [tests/community/acceptance/README.md](../../tests/community/acceptance/README.md)
 - [tests/community/acceptance/collaboration_repair/README.md](../../tests/community/acceptance/collaboration_repair/README.md)
