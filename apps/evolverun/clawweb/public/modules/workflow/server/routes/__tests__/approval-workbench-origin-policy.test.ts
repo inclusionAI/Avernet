@@ -136,6 +136,41 @@ it.each([
   expect(legacyReached).not.toHaveBeenCalled()
 })
 
+it.each(['Promise', 'thenable'] as const)('denies a rejected %s without an unhandledRejection or reaching identity/storage', async kind => {
+  const rejected = vi.fn(), unhandledRejection = vi.fn(), hookCalled = vi.fn()
+  // Do not wrap the returned Promise in vi.fn: spies may observe rejections themselves.
+  const allowTrustedCrossOrigin = ((_req: express.Request) => {
+    hookCalled()
+    const error = new Error('async host verification is unsupported')
+    if (kind === 'Promise') {
+      rejected()
+      return Promise.reject(error)
+    }
+    return {
+      then(_resolve: unknown, reject: (reason: Error) => void) {
+        queueMicrotask(() => { rejected(); reject(error) })
+      },
+    }
+  }) as unknown as NonNullable<Options['allowTrustedCrossOrigin']>
+  const { request, store, resolvePrincipal, legacyReached } = await fixture({ allowTrustedCrossOrigin })
+  process.on('unhandledRejection', unhandledRejection)
+  try {
+    for (const fetchSite of ['same-site', 'cross-site']) for (const [method, path] of browserRoutes) {
+      expect((await request(method, path, { origin: trustedOrigin, 'sec-fetch-site': fetchSite })).status, `${fetchSite} ${path}`).toBe(403)
+    }
+    // Let rejection events surface before removing the listener or ending the test.
+    await new Promise<void>(resolve => setImmediate(resolve))
+    expect(rejected).toHaveBeenCalledTimes(8)
+    expect(unhandledRejection).not.toHaveBeenCalled()
+    expect(hookCalled).toHaveBeenCalledTimes(8)
+    expect(resolvePrincipal).not.toHaveBeenCalled()
+    expectNoStoreCalls(store)
+    expect(legacyReached).not.toHaveBeenCalled()
+  } finally {
+    process.off('unhandledRejection', unhandledRejection)
+  }
+})
+
 it.each([
   'https://untrusted.example', 'null', '', 'not-an-origin', `${trustedOrigin}/`,
   `${trustedOrigin}:443`, 'https://APPROVALS.example', `${trustedOrigin}.untrusted.example`,

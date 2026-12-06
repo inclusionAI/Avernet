@@ -24,7 +24,13 @@ export function createApprovalWorkbenchRouter(store: ApprovalWorkbenchStore, res
     if (origin === undefined) return !write && isTrustedApprovalRead(req, trustedOrigins)
     if (!trustedOrigins.has(origin)) return false
     if (fetchSite === 'same-site' || fetchSite === 'cross-site') {
-      try { return options.allowTrustedCrossOrigin?.(req) === true } catch { return false }
+      try {
+        const allowed = options.allowTrustedCrossOrigin?.(req)
+        if (allowed === true) return true
+        // Drain accidental async results without ever using them to authorize.
+        void Promise.resolve(allowed).catch(() => {})
+        return false
+      } catch { return false }
     }
     return write ? fetchSite === undefined || fetchSite === 'same-origin' : isTrustedApprovalRead(req, trustedOrigins)
   }
