@@ -23,6 +23,7 @@ from agentclaw.community.core.skill_center.cli_models import (
     SkillSetCli,
 )
 from agentclaw.community.core.skill_center.errors import (
+    CliSkillSetOwner,
     SkillSetControlPlaneConflictError,
     SkillSetControlPlaneNotFoundError,
 )
@@ -90,11 +91,13 @@ def set_cli_installed(session, *, bot_id: str, owner_id: str, cli_code: str, ins
 
 
 class CliControlPlaneCommands:
-    def _ordinary_cli_claims(self, session, scope: CliSetScope, cli_code: str) -> dict[int, bool]:
+    def _ordinary_cli_claims(self, session, scope: CliSetScope, cli_code: str) -> list[CliSkillSetOwner]:
         # A dormant Set, including one left by an engine change, retains its claim.
-        return {
-            int(set_id): bool(active)
-            for set_id, active in self._scope(session.query(SkillSet.id, SkillSet.is_active), SkillSet)
+        return [
+            CliSkillSetOwner(id=int(set_id), name=name, is_active=bool(active))
+            for set_id, name, active in self._scope(
+                session.query(SkillSet.id, SkillSet.name, SkillSet.is_active), SkillSet,
+            )
             .join(SkillSetCli, SkillSet.id == SkillSetCli.skill_set_id)
             .filter(
                 self._owned_set_scope(bot_id=scope.bot_id, owner_id=scope.owner_id, engine_type=None),
@@ -103,8 +106,9 @@ class CliControlPlaneCommands:
                 SkillSetCli.env == get_current_env(),
                 SkillSetCli.cli_code == cli_code,
             )
+            .order_by(SkillSet.id)
             .all()
-        }
+        ]
 
     def excluded_default_cli_codes(self, *, scope: CliSetScope, set_id: int | None = None) -> set[str]:
         with self._db.orm_session() as session:
@@ -172,8 +176,12 @@ class CliControlPlaneCommands:
         if present and exclusion is not None:
             sets = self._ordinary_cli_claims(session, scope, cli_code)
             require_can_join_set(
-                is_directly_active=not any(sets.values()) and self._cli_installed(session, scope, cli_code),
+                is_directly_active=(
+                    not any(owner.is_active for owner in sets)
+                    and self._cli_installed(session, scope, cli_code)
+                ),
                 is_in_another_set=bool(sets),
+                cli_owner=next(iter(sets), None),
             )
             session.delete(exclusion)
             return True
@@ -190,10 +198,14 @@ class CliControlPlaneCommands:
         if present and member is None:
             sets = self._ordinary_cli_claims(session, scope, cli_code)
             require_can_join_set(
-                is_directly_active=not any(sets.values()) and self._cli_installed(session, scope, cli_code),
+                is_directly_active=(
+                    not any(owner.is_active for owner in sets)
+                    and self._cli_installed(session, scope, cli_code)
+                ),
                 is_in_another_set=bool(sets) or (
                     cli_code in defaults and cli_code not in self._excluded_cli_codes(session, scope)
                 ),
+                cli_owner=next(iter(sets), None),
             )
             session.add(SkillSetCli(
                 avernet_tenant=get_current_avernet_tenant(), env=get_current_env(),

@@ -988,6 +988,7 @@ _已定案的决策（PR #610）：路径保持嵌套（`/openapi/v1/bots/mcp/..
 | PATCH | `/clis/{cli_code}/call-type` | OWNER + 编辑锁 | 切换服务 Bot 的 `owner` 或 `caller` 调用身份。 |
 
 **技能集归属。** 同一 CLI 只能由 Direct、一个普通技能集或适用的 Default 提供。停用的普通集保留归属。排除 Default 后可加入普通集，普通集释放成员后才能恢复 Default。
+添加或恢复 CLI 时，若普通技能集已持有该 CLI，返回 HTTP `409`，业务码 `409203`。响应包含归属集的十进制字符串 ID `data.owning_skill_set_id`、名称 `data.skill_set_name` 和激活状态 `data.skill_set_is_active`。
 
 **运行时和轮询。** 服务 Bot 支持 `draft`、`verify`、`online`，省略默认 `draft`。个人 Bot 省略 `stage`。Direct 在个人 Bot 与草稿可排队等待，其他包正在交付时也能受理。同步请求最多等待操作 30 秒，`async=true` 或等待超时时返回 `202`，按响应的 `operation_id` 轮询。服务 Bot 的 `verify` 和 `online` 沿用底层操作，在已有运行操作时返回 `409`。
 

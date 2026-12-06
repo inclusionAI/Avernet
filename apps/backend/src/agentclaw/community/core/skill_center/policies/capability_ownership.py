@@ -21,6 +21,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from agentclaw.community.core.skill_center.errors import (
+    CliSkillSetOwner,
     SkillSetControlPlaneConflictError,
 )
 
@@ -54,7 +55,10 @@ def is_set_managed(
 
 
 def require_can_join_set(
-    *, is_directly_active: bool, is_in_another_set: bool
+    *,
+    is_directly_active: bool,
+    is_in_another_set: bool,
+    cli_owner: CliSkillSetOwner | None = None,
 ) -> None:
     """R2 + R3 for the add-to-Set commands, in today's error precedence.
 
@@ -67,7 +71,7 @@ def require_can_join_set(
         raise SkillSetControlPlaneConflictError("RESOURCE_DIRECT_ACTIVE")
     if is_in_another_set:
         raise SkillSetControlPlaneConflictError(
-            "RESOURCE_ALREADY_IN_ANOTHER_SKILL_SET"
+            "RESOURCE_ALREADY_IN_ANOTHER_SKILL_SET", cli_owner=cli_owner
         )
 
 

@@ -989,7 +989,7 @@ def mapped_error_response(exc: Exception, request: Request) -> JSONResponse | No
         code, message = _SKILL_SET_CONFLICT_CODES.get(
             str(exc), (409000, "SkillSet state conflicts with this operation")
         )
-        return error_response_for(409, message, request, code=code)
+        return error_response_for(409, message, request, code=code, data=error_data(exc))
     if isinstance(exc, CronRelayError) and exc.error_code in (400, 403, 409):
         # These are domain rejections (including a non-ACTIVE device), not
         # engine outages. Use the fixed HTTP phrase, never internal error text.

@@ -1,5 +1,7 @@
 """Domain errors raised by Skill Center operations."""
 
+from dataclasses import dataclass
+
 from agentclaw.community.core.errors import DomainError
 
 
@@ -283,6 +285,13 @@ class SkillSetAccessDeniedError(DomainError):
         super().__init__(detail)
 
 
+@dataclass(frozen=True)
+class CliSkillSetOwner:
+    id: int
+    name: str
+    is_active: bool
+
+
 class SkillSetControlPlaneConflictError(DomainError):
     """A canonical SkillSet command conflicts with desired state.
 
@@ -290,8 +299,14 @@ class SkillSetControlPlaneConflictError(DomainError):
     ``BOT_MUTATION_BUSY``, ...) that the published wire echoes verbatim.
     """
 
-    def __init__(self, detail: str = "Skill set operation conflict") -> None:
+    def __init__(
+        self,
+        detail: str = "Skill set operation conflict",
+        *,
+        cli_owner: CliSkillSetOwner | None = None,
+    ) -> None:
         super().__init__(detail)
+        self.cli_owner = cli_owner
 
 
 class SkillSetRuntimeReconcileError(DomainError):

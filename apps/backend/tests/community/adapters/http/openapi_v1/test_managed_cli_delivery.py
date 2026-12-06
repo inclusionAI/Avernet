@@ -277,14 +277,23 @@ def test_inactive_set_keeps_the_claim_until_membership_or_set_is_removed(world):
     member = f"{SETS}/{first}/clis/example-cli"
     assert _data(app.client.put(member))["changed"] is True
     assert _data(app.client.put(member))["changed"] is False
-    assert app.client.put(f"{SETS}/{second}/clis/example-cli").json()["code"] == 409203
+    conflict = app.client.put(f"{SETS}/{second}/clis/example-cli")
+    assert conflict.status_code == 409
+    assert conflict.json()["code"] == 409203
+    owner = {"owning_skill_set_id": first, "skill_set_name": "First", "skill_set_is_active": False}
+    assert conflict.json()["data"] == owner
     assert app.client.post(CLIS, json={"cli_code": "example-cli"}).json()["code"] == 409202
     _data(app.client.post(f"{SETS}/{first}/activate"))
     app.drain()
     assert app.listed()["example-cli"]["delivery_status"] == "succeeded"
+    conflict = app.client.put(f"{SETS}/{second}/clis/example-cli")
+    assert conflict.status_code == 409
+    assert conflict.json()["data"] == {**owner, "skill_set_is_active": True}
     _data(app.client.post(f"{SETS}/{first}/deactivate"))
     app.drain()
-    assert app.client.put(f"{SETS}/{second}/clis/example-cli").status_code == 409
+    conflict = app.client.put(f"{SETS}/{second}/clis/example-cli")
+    assert conflict.status_code == 409
+    assert conflict.json()["data"] == owner
     assert app.client.delete(f"{SETS}/{first}").status_code == 200
     assert _data(app.client.put(f"{SETS}/{second}/clis/example-cli"))["changed"] is True
     assert app.listed()["legacy-cli"]["legacy_runtime"] is True
