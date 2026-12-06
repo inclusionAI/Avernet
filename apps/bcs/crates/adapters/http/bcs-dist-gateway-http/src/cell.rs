@@ -31,7 +31,6 @@ use crate::{
     request::{self, CellRoute},
 };
 
-const MAX_REQUEST_BYTES: usize = 256 * 1024;
 const READINESS_WAIT: Duration = Duration::from_secs(8);
 
 /// The ingress adapter authenticates and removes its inbound routing metadata.
@@ -59,6 +58,8 @@ pub struct CellGatewayConfig {
     home_cell: String,
     remote_origins: BTreeMap<String, Url>,
     forwarding: ForwardingConfig,
+    /// Largest body buffered for local dispatch or forwarding. Use the inner HTTP router's limit.
+    pub max_message_bytes: usize,
     pub home_resolver: Option<Arc<dyn HomeCellResolver>>,
 }
 
@@ -74,6 +75,7 @@ impl CellGatewayConfig {
             home_cell: home_cell.into(),
             remote_origins,
             forwarding,
+            max_message_bytes: crate::DEFAULT_MAX_MESSAGE_BYTES,
             home_resolver: None,
         }
     }
@@ -87,6 +89,7 @@ struct Bundle {
 }
 
 struct CellGateway {
+    max_message_bytes: usize,
     zone: String,
     home_cell: String,
     routes: watch::Receiver<RoutingSnapshot>,
@@ -196,6 +199,7 @@ where
 {
     validate_forward_origins(&config.remote_origins)?;
     let app = Arc::new(CellGateway {
+        max_message_bytes: config.max_message_bytes,
         zone: config.local_zone,
         home_cell: config.home_cell,
         routes: routes.clone(),
@@ -254,7 +258,7 @@ async fn dispatch(State(app): State<Arc<CellGateway>>, request: Request) -> Resp
         .home_resolver
         .as_ref()
         .and_then(|resolver| resolver.take_trusted_origin(&mut parts.headers, forwarded));
-    let Ok(body) = to_bytes(body, MAX_REQUEST_BYTES).await else {
+    let Ok(body) = to_bytes(body, app.max_message_bytes).await else {
         return StatusCode::PAYLOAD_TOO_LARGE.into_response();
     };
     let (route, streaming) = request::classify_for_cell(&body);

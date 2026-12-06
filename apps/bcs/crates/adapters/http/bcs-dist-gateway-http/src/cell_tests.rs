@@ -18,13 +18,13 @@ use url::Url;
 
 const KEY: &str = "test-forward-secret";
 const FROM: &str = "x-test-forwarded-from";
-const TOKEN: &str = "x-test-forwarded-token";
+const FORWARDED_TOKEN_HEADER: HeaderName = HeaderName::from_static("x-test-forwarded-token");
 const ORIGIN: &str = "x-test-origin";
 
 fn forwarding() -> ForwardingConfig {
     ForwardingConfig::new(
         HeaderName::from_static(FROM),
-        HeaderName::from_static(TOKEN),
+        FORWARDED_TOKEN_HEADER,
         KEY,
     )
     .unwrap()
@@ -106,6 +106,27 @@ fn new_task() -> serde_json::Value {
 }
 
 #[tokio::test]
+async fn accepts_the_configured_body_limit_and_rejects_one_byte_more() {
+    let policy = RoutingPolicy::new(["cell-a"]).unwrap();
+    let (_route, read) = watch::channel(loaded(&policy, &RoutingState::initial()));
+    let mut http = crate::GatewayHttpConfig::new("http://localhost");
+    let mut config = config("cell-a", BTreeMap::new());
+    assert_eq!(config.max_message_bytes, http.max_message_bytes);
+    http.max_message_bytes *= 2;
+    config.max_message_bytes = http.max_message_bytes;
+    let gateway = cell_router(config, read, |_, _| async {
+        Ok(Router::new().route("/a2a/agents/{target}", post(|| async { StatusCode::OK })))
+    }).unwrap();
+    let mut message = new_task().to_string();
+    message.extend(std::iter::repeat_n(' ', http.max_message_bytes - message.len()));
+    for status in [StatusCode::OK, StatusCode::PAYLOAD_TOO_LARGE] {
+        let response = gateway.clone().oneshot(request().body(Body::from(message.clone())).unwrap()).await.unwrap();
+        assert_eq!(response.status(), status);
+        message.push(' ');
+    }
+}
+
+#[tokio::test]
 async fn applies_default_and_trusted_home_routing_across_one_hop() {
     let policy = RoutingPolicy::new(["cell-a", "cell-b"]).unwrap();
     let initial = RoutingState::initial();
@@ -135,7 +156,7 @@ async fn applies_default_and_trusted_home_routing_across_one_hop() {
                         assert_eq!(agent, "fixture");
                         assert!(!headers.contains_key(ORIGIN));
                         assert!(!headers.contains_key("x-test-ingress-auth"));
-                        assert!(!headers.contains_key(TOKEN));
+                        assert!(!headers.contains_key(FORWARDED_TOKEN_HEADER));
                         cell
                     },
                 ),
@@ -176,7 +197,7 @@ async fn applies_default_and_trusted_home_routing_across_one_hop() {
         .oneshot(
             request()
                 .header(FROM, "cell-b")
-                .header(TOKEN, KEY)
+                .header(FORWARDED_TOKEN_HEADER, KEY)
                 .body(Body::from(new_task.to_string()))
                 .unwrap(),
         )
