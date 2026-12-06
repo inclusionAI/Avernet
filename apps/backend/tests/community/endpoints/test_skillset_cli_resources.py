@@ -12,6 +12,7 @@ from agentclaw.community.core.repository.protocols.capability_desired_state impo
     CapabilityDesiredStateRepositoryProtocol,
 )
 from agentclaw.community.core.repository.protocols.skill_center import SkillSetRepository
+from agentclaw.community.core.repository.implementations.skill_center.cli_delivery_model import BotCliDelivery
 from agentclaw.community.core.models.mcp import SkillSetMCPServer
 from agentclaw.community.core.models.skill import SkillSet
 from agentclaw.community.plugin_api.database import DatabasePlugin
@@ -31,7 +32,7 @@ _QUERY = {
 _HEADERS = {"x-user-id": "u_skillset_cli"}
 
 
-def _bind_deps(world, *, default_set: bool = True) -> PassportPlugin:
+def _bind_deps(world, *, default_set: bool = True, engine: str = "openclaw") -> PassportPlugin:
     make_staff_user(world, user_id="u_skillset_cli")
     world.get(BotRepository).insert({
         "bot_id": "bot_skillset_cli",
@@ -43,7 +44,7 @@ def _bind_deps(world, *, default_set: bool = True) -> PassportPlugin:
         "entity_id": "u_skillset_cli",
         "entity_type": "staff",
         "creator_id": "u_skillset_cli",
-        "active_engine": "openclaw",
+        "active_engine": engine,
     })
     if default_set:
         # Production Default is platform-owned; user and Bot exclusions are
@@ -57,7 +58,7 @@ def _bind_deps(world, *, default_set: bool = True) -> PassportPlugin:
                 is_default=True,
                 is_builtin=False,
                 is_active=True,
-                engine_type="openclaw",
+                engine_type=engine,
                 env=get_current_env(),
             )
             session.add(skill_set)
@@ -81,7 +82,7 @@ def _bind_deps(world, *, default_set: bool = True) -> PassportPlugin:
             "is_default": False,
             "is_builtin": False,
             "is_active": 1,
-            "engine_type": "openclaw",
+            "engine_type": engine,
         })
         skill_set_id = skill_set["id"]
     assert skill_set_id == _SKILL_SET_ID
@@ -140,17 +141,23 @@ def _seed_delete_cli_query_failure(world) -> None:
     passport.set_override("query_agent_passport", _tcauth_down)
 
 
-def _assert_default_cli_excluded(_response, world) -> None:
+def _assert_default_cli_excluded(_response, world, cli_code: str = _DEFAULT_CLI) -> None:
     bot = world.get(BotRepository).get_by_id(_QUERY["bot_id"])
     repository = world.get(CapabilityDesiredStateRepositoryProtocol)
     assert repository.excluded_default_cli_codes(
         scope=cli_set_scope(bot), set_id=int(_SKILL_SET_ID)
-    ) == {_DEFAULT_CLI}
+    ) == {cli_code}
     calls = world.get(PassportPlugin).calls
     assert not any(
         call.method in {"update_passport", "update_cli_identity_to_agent_principal"}
         for call in calls
     )
+
+
+def _assert_legacy_cli_excluded_without_delivery(response, world) -> None:
+    _assert_default_cli_excluded(response, world, "adev-cli")
+    with world.get(DatabasePlugin).orm_session() as session:
+        assert session.query(BotCliDelivery).count() == 0
 
 
 def _assert_passport_grant_does_not_supply_default_cli(response, _world) -> None:
@@ -270,6 +277,23 @@ def list_skillset_resources_missing_auth():
 )
 def delete_skillset_cli_happy():
     """Deleting a Default CLI persists a Bot exclusion and retains its Passport grant."""
+
+
+@endpoint_test(
+    method="DELETE",
+    path="/api/skillsets/{skill_set_id}/clis/{resource_code}",
+    scenario="legacy_default_on_aicoding",
+    input=CaseInput(
+        path_params={"skill_set_id": _SKILL_SET_ID, "resource_code": "adev-cli"},
+        query_params=_QUERY,
+        headers=_HEADERS,
+    ),
+    seed=lambda world: _bind_deps(world, engine="aicoding"),
+    expect=ExpectSuccess(status=200, json_contains={"success": True}),
+    extra_assertions=(_assert_legacy_cli_excluded_without_delivery,),
+)
+def delete_legacy_default_cli_on_aicoding():
+    """The legacy endpoint can exclude a platform CLI from future bootstrap."""
 
 
 @endpoint_test(

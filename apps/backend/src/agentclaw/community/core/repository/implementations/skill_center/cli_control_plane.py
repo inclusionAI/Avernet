@@ -10,7 +10,7 @@ from agentclaw.community.core.caller_identity.contracts import (
     CallerLockEpochError,
 )
 from agentclaw.community.core.bot_management.addressing import stable_resource_owner_id
-from agentclaw.community.core.mcp.services.cli_defaults import default_cli_items
+from agentclaw.community.core.mcp.services.cli_defaults import ACLI_ENGINES, default_cli_items
 from agentclaw.community.core.models.skill import SkillSet
 from agentclaw.community.core.repository.capability_desired_state_types import CliSetScope, DesiredStateMutation
 from agentclaw.community.core.repository.implementations.skill_center.bot_mutation_fence import (
@@ -190,9 +190,10 @@ class CliControlPlaneCommands:
                     )
             if supply_changed:
                 supersede_cli_deliveries(session, int(bot.id), {cli_code})
+            deliver = active_changed and scope.engine_type in ACLI_ENGINES
             return DesiredStateMutation(
                 {"cli_code": cli_code}, changed, before,
-                cli_actions=((cli_code, "install" if present else "uninstall"),) if active_changed else (),
+                cli_actions=((cli_code, "install" if present else "uninstall"),) if deliver else (),
             )
 
     def _mutate_default_cli(self, session, scope, set_id, cli_code, present, defaults) -> bool:

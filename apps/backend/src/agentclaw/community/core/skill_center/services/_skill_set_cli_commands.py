@@ -1,10 +1,11 @@
 """SkillSet CLI member operations through the canonical capability flow."""
 
 from agentclaw.community.core.acli_clis.errors import (
+    AcliEngineUnsupportedError,
     AcliMarketUnavailableError,
     CliMarketEntryNotFoundError,
 )
-from agentclaw.community.core.mcp.services.cli_defaults import cli_set_scope, default_cli_items
+from agentclaw.community.core.mcp.services.cli_defaults import ACLI_ENGINES, cli_set_scope, default_cli_items
 from agentclaw.community.core.skill_center.errors import SkillSetControlPlaneConflictError
 from agentclaw.community.core.skill_center.runtime_projection_contract import ProjectionScope
 
@@ -22,14 +23,20 @@ class SkillSetCliCommands:
     async def put_cli(
         self, *, bot_id: str, owner_id: str, user_id: str, set_id: str, cli_code: str,
     ) -> dict:
-        bot = self._bot(bot_id=bot_id, owner_id=owner_id, user_id=user_id)
+        bot = self._bot_for_cli_write(bot_id=bot_id, owner_id=owner_id, user_id=user_id)
         return await self._change_cli(bot, user_id, set_id, cli_code, present=True)
 
     async def remove_cli(
         self, *, bot_id: str, owner_id: str, user_id: str, set_id: str, cli_code: str,
     ) -> dict:
-        bot = self._bot(bot_id=bot_id, owner_id=owner_id, user_id=user_id)
+        bot = self._bot_for_cli_write(bot_id=bot_id, owner_id=owner_id, user_id=user_id)
         return await self._change_cli(bot, user_id, set_id, cli_code, present=False)
+
+    def _bot_for_cli_write(self, *, bot_id: str, owner_id: str, user_id: str) -> dict:
+        bot = self._bot(bot_id=bot_id, owner_id=owner_id, user_id=user_id)
+        if bot.get("active_engine") not in ACLI_ENGINES:
+            raise AcliEngineUnsupportedError
+        return bot
 
     async def legacy_exclude_cli(
         self, *, bot_id: str, owner_id: str, actor_id: str, set_id: str, cli_code: str,

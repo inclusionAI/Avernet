@@ -300,6 +300,25 @@ def test_inactive_set_keeps_the_claim_until_membership_or_set_is_removed(world):
     assert app.submitted() == [("install", "example-cli"), ("uninstall", "example-cli")]
 
 
+def test_unsupported_engine_rejects_cli_membership_writes(world):
+    app = world(engine="aicoding")
+    set_id = app.create_set("Project")
+    _data(app.client.post(f"{SETS}/{set_id}/activate"))
+    member = f"{SETS}/{set_id}/clis/example-cli"
+    unsupported = app.client.get(CLIS)
+    assert unsupported.status_code == 501
+
+    for write in (app.client.put, app.client.delete):
+        response = write(member)
+        assert response.status_code == 501, response.text
+        assert response.json()["code"] == unsupported.json()["code"]
+
+    assert _data(app.client.get(f"{SETS}/{set_id}/clis")) == []
+    app.drain()
+    assert app.passport.writes == []
+    assert app.submitted() == []
+
+
 @pytest.mark.parametrize("default_code", ["dataphin", "adev-cli"])
 def test_default_exclusion_only_removes_the_default_source(world, default_code):
     app = world(engine="claude_code", template="applicationCoding")

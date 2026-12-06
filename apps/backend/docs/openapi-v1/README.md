@@ -1972,6 +1972,8 @@ Market paths are relative to `/openapi/v1/bots`.
 An inactive ordinary SkillSet retains ownership of its members. A Bot may
 exclude a package from Default before adding it to an ordinary SkillSet.
 Restoring Default requires releasing the ordinary member first.
+CLI membership writes return HTTP `501` if the Bot's active engine does not
+support market CLIs.
 An add or restore blocked by an ordinary SkillSet returns HTTP `409` with
 code `409203` and the owning set's decimal-string ID (`data.owning_skill_set_id`),
 name (`data.skill_set_name`) and activation state (`data.skill_set_is_active`).

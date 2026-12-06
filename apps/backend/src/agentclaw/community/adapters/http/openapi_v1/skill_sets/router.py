@@ -11,6 +11,8 @@ from agentclaw.community.adapters.http.openapi_v1.contracts import (
     BotIdPath,
     Deleted,
     Envelope,
+    ErrorEnvelope,
+    error_example,
 )
 from agentclaw.community.adapters.http.openapi_v1.engine_runtime.params import (
     OwnerIdDep,
@@ -340,6 +342,13 @@ CliCodePath = Annotated[
         description="Bare CLI package code of the SkillSet member.",
     ),
 ]
+_CLI_MEMBERSHIP_ERRORS = {
+    501: {
+        "model": ErrorEnvelope,
+        "description": "This Bot's active engine does not support market CLIs",
+        **error_example(501, "This bot's engine does not support acli CLIs"),
+    },
+}
 
 
 @router.get("/{set_id}/clis", response_model=Envelope[list[SkillSetCliItem]])
@@ -358,7 +367,11 @@ async def list_set_clis(
     return envelope([SkillSetCliItem.model_validate(item) for item in items], request)
 
 
-@router.put("/{set_id}/clis/{cli_code}", response_model=Envelope[SkillSetMembershipResult])
+@router.put(
+    "/{set_id}/clis/{cli_code}",
+    response_model=Envelope[SkillSetMembershipResult],
+    responses=_CLI_MEMBERSHIP_ERRORS,
+)
 @envelope_errors
 async def put_set_cli(
     bot_id: BotIdPath,
@@ -375,7 +388,11 @@ async def put_set_cli(
     return _cli_membership_response(result, request)
 
 
-@router.delete("/{set_id}/clis/{cli_code}", response_model=Envelope[SkillSetMembershipResult])
+@router.delete(
+    "/{set_id}/clis/{cli_code}",
+    response_model=Envelope[SkillSetMembershipResult],
+    responses=_CLI_MEMBERSHIP_ERRORS,
+)
 @envelope_errors
 async def delete_set_cli(
     bot_id: BotIdPath,

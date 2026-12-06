@@ -21,6 +21,7 @@ import jwt
 
 from agentclaw.community.adapters.http.openapi_v1.dependencies import PRINCIPAL_HEADER
 from agentclaw.community.core.repository.implementations.skill_center.cli_delivery_model import BotCliDelivery
+from agentclaw.community.core.skill_center.cli_models import BotCliInstallation
 from agentclaw.community.di import config as cfg
 from agentclaw.community.plugin_api.database import DatabasePlugin
 from agentclaw.community.plugin_api.http_client import QUALIFIER_GENERAL, HttpClient
@@ -646,6 +647,9 @@ _FAILED_OPERATION_ID = "f" * 32
 def _seed_failed_cli_delivery(world) -> None:
     bot = _seed_bot(world)
     with world.get(DatabasePlugin).transactional_orm_session() as session:
+        session.add(BotCliInstallation(
+            env=get_current_env(), owner_id=_OWNER_ID, bot_id=_BOT_ID, cli_code="retry-cli",
+        ))
         session.add(BotCliDelivery(
             env=get_current_env(), bot_pk=bot["id"], stage="draft", cli_code="retry-cli",
             desired_action="install", status="failed", last_operation_id=_FAILED_OPERATION_ID,
