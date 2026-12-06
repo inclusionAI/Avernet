@@ -263,7 +263,7 @@ if [[ "$aggregate_only" -eq 0 ]]; then
     # shared stack, merge profiles, or delete any evidence in this phase.
     exit "$e2e_status"
   fi
-  # Standalone invocation retains the complete historical test inventory.
+  # Standalone invocation runs the same companions as Singlebox.
   bash "$bcs_dir/scripts/caller_e2e_coverage.sh" || e2e_status=$?
   bash "$bcs_dir/scripts/oauth_e2e_coverage.sh" || e2e_status=$?
   bash "$bcs_dir/scripts/cell_e2e_coverage.sh" || e2e_status=$?

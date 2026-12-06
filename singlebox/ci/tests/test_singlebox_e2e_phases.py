@@ -23,6 +23,7 @@ def phase_repo(tmp_path):
         'e2e-test/e2e.sh': 'echo stories >> "$EVENTS"; echo hit >> "$BCS_LOG"; exit "${STORIES_RC:-0}"',
         'caller_e2e_coverage.sh': 'echo caller >> "$EVENTS"; exit "${CALLER_RC:-0}"',
         'oauth_e2e_coverage.sh': 'echo oauth >> "$EVENTS"; exit "${OAUTH_RC:-0}"',
+        'cell_e2e_coverage.sh': 'echo cell >> "$EVENTS"; exit "${CELL_RC:-0}"',
     }.items():
         (scripts / file).write_text(text + '\n')
     for file in ('e2e_cov_gate.py', 'adapters_endpoint_coverage.py', 'cli_command_coverage.py'):
@@ -77,7 +78,7 @@ def test_shared_phase_keeps_server_and_profiles_for_later_report(phase_repo):
 def test_aggregate_phase_preserves_evidence_runs_all_gates_and_cleans_profiles(phase_repo):
     result, events = run(phase_repo, '--skip-start', '--aggregate-only', GATE_RC='9')
     assert result.returncode == 9, result.stderr
-    assert 'stories' not in events and 'caller' not in events and 'oauth' not in events
+    assert not {'stories', 'caller', 'oauth', 'cell'}.intersection(events)
     assert events.count('report') == 3
     assert 'e2e_cov_gate.py' in events and 'adapters_endpoint_coverage.py' in events
     assert 'cli_command_coverage.py' in events
@@ -99,10 +100,11 @@ def test_aggregate_phase_fails_closed_when_all_reports_cannot_merge(phase_repo):
     assert summary.exists() is False
 
 
-def test_default_still_runs_all_tests_and_reports_after_failure(phase_repo):
-    result, events = run(phase_repo, '--skip-start', CALLER_RC='8')
+@pytest.mark.parametrize('failing_producer', ['CALLER_RC', 'CELL_RC'])
+def test_default_still_runs_all_tests_and_reports_after_failure(phase_repo, failing_producer):
+    result, events = run(phase_repo, '--skip-start', **{failing_producer: '8'})
     assert result.returncode == 8, result.stderr
-    assert events[:3] == ['stories', 'caller', 'oauth']
+    assert events[:4] == ['stories', 'caller', 'oauth', 'cell']
     assert events.count('report') == 3
 
 
