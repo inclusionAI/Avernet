@@ -1,4 +1,5 @@
 /** @jest-environment jsdom */
+import type { WorkflowRunReference } from '@/domain/workflowRunCard';
 import { TaskEscortDemoPage } from '@/pages/Demo/TaskEscort';
 import { ChatHeaderActions, type ChatHeaderActionsProps } from '@/pages/Workspace/Chat/components/ChatHeaderActions';
 import { ConversationHeaderPanels } from '@/pages/Workspace/Chat/components/ConversationHeaderPanels';
@@ -14,6 +15,7 @@ import { routes } from '../../../../config/routes';
 
 const mockFormalMount = jest.fn();
 const mockBrowserNavigate = jest.fn();
+let mockOpenWorkflowRun: ((reference: WorkflowRunReference) => void) | undefined;
 // Umi's CJS Jest transform leaves import() native. Keep real React.lazy/Suspense timing,
 // but resolve the explicitly mocked formal page without Node's VM-module loader.
 jest.mock('react', () => {
@@ -73,14 +75,31 @@ jest.mock('@/pages/Workspace/Chat/hooks/useConversationInteractiveChat', () => {
   };
 });
 jest.mock('@/pages/Workspace/Chat/ConversationInteractiveStage', () => ({
-  ConversationInteractiveStage: ({ headerActions, headerRightPanels, model }: any) => (
-    <>
-      {headerActions}
-      <input aria-label="聊天输入" />
-      {headerRightPanels}
-      {model.fileFeature.fileDrawerOpen && <aside aria-label="会话资源" />}
-    </>
-  ),
+  ConversationInteractiveStage: ({ headerActions, headerRightPanels, model, onOpenWorkflowRun }: any) => {
+    mockOpenWorkflowRun = onOpenWorkflowRun;
+    return (
+      <>
+        <button
+          type="button"
+          data-workflow-run-trigger
+          onClick={() => onOpenWorkflowRun?.({ workflowId: 'workflow-a', runId: 'run-a' })}
+        >
+          卡片 A 详情
+        </button>
+        <button
+          type="button"
+          data-workflow-run-trigger
+          onClick={() => onOpenWorkflowRun?.({ workflowId: 'workflow-b', runId: 'run-b' })}
+        >
+          卡片 B 详情
+        </button>
+        {headerActions}
+        <input aria-label="聊天输入" />
+        {headerRightPanels}
+        {model.fileFeature.fileDrawerOpen && <aside aria-label="会话资源" />}
+      </>
+    );
+  },
 }));
 jest.mock('@/pages/Workspace/Chat/components/SessionHistorySearchPanel', () => ({
   SessionHistorySearchPanel: () => <p>历史搜索</p>,
@@ -88,16 +107,29 @@ jest.mock('@/pages/Workspace/Chat/components/SessionHistorySearchPanel', () => (
 jest.mock('@/pages/TaskEscort', () => {
   const React = require('react') as typeof import('react');
   const { useTaskEscortHistory, useTaskEscortLocation } = require('@/contexts/TaskEscortNavigationContext');
+  const { useEditorAuthoringNavigation } = require('@/hooks/taskEscortParity/useEditorAuthoringNavigation');
+  const { ConfirmDialog } = require('@/components/ui');
   return {
     __esModule: true,
     default: function MockTaskEscortPage() {
       const history = useTaskEscortHistory();
       const location = useTaskEscortLocation();
+      const [draft, setDraft] = React.useState('');
+      const navigation = useEditorAuthoringNavigation(Boolean(draft));
       React.useEffect(() => {
         mockFormalMount();
       }, []);
       return (
         <section aria-label="正式工作流工作区">
+          <input aria-label="正式编辑草稿" value={draft} onChange={(event) => setDraft(event.target.value)} />
+          <ConfirmDialog
+            title="放弃未保存更改？"
+            open={Boolean(navigation.leave)}
+            onConfirm={navigation.discardAndLeave}
+            onCancel={navigation.cancelLeave}
+            confirmText="放弃并导航"
+            cancelText="继续编辑"
+          />
           <output aria-label="护航地址">
             {location.pathname}
             {location.search}
@@ -471,4 +503,121 @@ it('独立宿主支持品牌注入，复用同一入口并保留本地草稿与�
   fireEvent.click(screen.getByRole('button', { name: '资源管理' }));
   expect(trigger).toHaveAttribute('aria-expanded', 'false');
   expect(screen.getByRole('complementary', { name: '会话资源（示例）' })).toBeInTheDocument();
+});
+
+it('opens explicit card destinations idempotently, switches workflow/run, and restores the exact card trigger', async () => {
+  const user = userEvent.setup();
+  const chatUrl = window.location.href;
+  render(<StandardConversationStageContainer {...stageProps} />);
+  await user.click(screen.getByRole('button', { name: '资源管理' }));
+  const first = screen.getByRole('button', { name: '卡片 A 详情' });
+  await user.click(first);
+  await screen.findByRole('region', { name: '正式工作流工作区' });
+  const address = () => new URL(screen.getByLabelText('护航地址').textContent!, window.location.origin);
+  expect(address().searchParams.get('view')).toBe('runs');
+  expect(address().searchParams.get('workflowId')).toBe('workflow-a');
+  expect(address().searchParams.get('runId')).toBe('run-a');
+  expect(screen.queryByRole('complementary', { name: '会话资源' })).not.toBeInTheDocument();
+  await user.click(first);
+  expect(screen.getByRole('dialog', { name: '任务护航' })).toBeInTheDocument();
+  expect(mockFormalMount).toHaveBeenCalledTimes(1);
+  const second = screen.getByRole('button', { name: '卡片 B 详情' });
+  await user.click(second);
+  expect(address().searchParams.get('workflowId')).toBe('workflow-b');
+  expect(address().searchParams.get('runId')).toBe('run-b');
+  await user.keyboard('{Escape}');
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: '任务护航' })).not.toBeInTheDocument());
+  expect(second).toHaveFocus();
+  expect(window.location.href).toBe(chatUrl);
+  expect(mockBrowserNavigate).not.toHaveBeenCalled();
+});
+
+async function attemptCardNavigationFromDirtyEditor() {
+  const user = userEvent.setup();
+  render(<StandardConversationStageContainer {...stageProps} />);
+  const header = screen.getByRole('button', { name: '任务护航' });
+  const card = screen.getByRole('button', { name: '卡片 B 详情' });
+  const layout = card.closest('[data-workflow-run-layout]');
+  await user.click(header);
+  await user.click(await screen.findByRole('button', { name: '打开正式编辑器' }));
+  const address = screen.getByLabelText('护航地址');
+  const draft = screen.getByLabelText('正式编辑草稿');
+  fireEvent.change(draft, { target: { value: 'keep me' } });
+
+  await user.click(card);
+  await screen.findByRole('alertdialog');
+  expect(layout).toHaveAttribute('data-workflow-run-layout', 'false');
+  expect(address).toHaveTextContent('view=editor');
+  return { user, header, card, layout, address, draft };
+}
+
+it('keeps the draft, header layout and return focus when card navigation is cancelled', async () => {
+  const { user, header, layout, address, draft } = await attemptCardNavigationFromDirtyEditor();
+  await user.click(screen.getByRole('button', { name: '继续编辑' }));
+  expect(draft).toHaveValue('keep me');
+  expect(address).toHaveTextContent('view=editor');
+  expect(layout).toHaveAttribute('data-workflow-run-layout', 'false');
+
+  // Close the still-dirty editor separately to observe the original return-focus target.
+  await user.click(screen.getByRole('button', { name: '关闭任务护航' }));
+  await user.click(await screen.findByRole('button', { name: '放弃并导航' }));
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: '任务护航' })).not.toBeInTheDocument());
+  await waitFor(() => expect(header).toHaveFocus());
+});
+
+it('switches to the requested run, card layout and return focus only after confirmation', async () => {
+  const { user, card, layout, address } = await attemptCardNavigationFromDirtyEditor();
+  await user.click(screen.getByRole('button', { name: '放弃并导航' }));
+  expect(address).toHaveTextContent('workflowId=workflow-b');
+  expect(address).toHaveTextContent('runId=run-b');
+  expect(layout).toHaveAttribute('data-workflow-run-layout', 'true');
+
+  await user.click(screen.getByRole('button', { name: '关闭任务护航' }));
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: '任务护航' })).not.toBeInTheDocument());
+  await waitFor(() => expect(card).toHaveFocus());
+});
+
+it.each(['human', 'bot', 'session'] as const)(
+  'isolates card navigation on %s changes and rejects old card callbacks',
+  async (boundary) => {
+    const user = userEvent.setup();
+    const { rerender } = render(<StandardConversationStageContainer {...stageProps} />);
+    await user.click(screen.getByRole('button', { name: '卡片 A 详情' }));
+    await screen.findByRole('region', { name: '正式工作流工作区' });
+    const staleOpen = mockOpenWorkflowRun!;
+    const next = {
+      ...stageProps,
+      ...(boundary === 'human' ? { human: { userId: 'human-b', displayName: 'Human B' } as any } : {}),
+      ...(boundary === 'bot' ? { bot: { ...bot, botId: 'bot-b' } } : {}),
+      ...(boundary === 'session' ? { session: makeSession({ sessionId: 'session-b' }) } : {}),
+    };
+    rerender(<StandardConversationStageContainer {...next} />);
+    expect(screen.queryByRole('dialog', { name: '任务护航' })).not.toBeInTheDocument();
+    act(() => staleOpen({ workflowId: 'old-workflow', runId: 'old-run' }));
+    expect(screen.queryByRole('dialog', { name: '任务护航' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: '任务护航' }));
+    await screen.findByRole('region', { name: '正式工作流工作区' });
+    expect(screen.getByLabelText('护航地址')).toHaveTextContent(/^\/evolution-factory\/task-escort$/);
+  },
+);
+
+it('showPanel is idempotent and deferred editor actions cannot affect a replacement identity', () => {
+  const { options } = makeOptions();
+  const beforeEscortClose = jest.fn<void, [() => void]>();
+  const { result, rerender } = renderHook(
+    ({ userId }) => useChatHeaderPanels({ ...options, userId, beforeEscortClose }),
+    {
+      initialProps: { userId: 'human-a' },
+    },
+  );
+  act(() => result.current.showPanel('escort'));
+  act(() => result.current.showPanel('escort'));
+  expect(result.current.openPanel).toBe('escort');
+  expect(beforeEscortClose).not.toHaveBeenCalled();
+  act(() => result.current.showPanel('history'));
+  const staleShow = result.current.showPanel;
+  rerender({ userId: 'human-b' });
+  act(() => beforeEscortClose.mock.calls[0][0]());
+  act(() => staleShow('escort'));
+  expect(result.current.openPanel).toBeNull();
 });

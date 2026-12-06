@@ -29,6 +29,16 @@ Both hosts use the same identity-bound workflow reader and entry rules:
 - A chat Bot name is contextual presentation only. It does not authorize workflow
   access or select a workflow on behalf of the current user.
 
+## Open a specific run from a message
+
+A supported assistant [workflow-run reference](../src/components/Workspace/WorkflowRunCard/README.md)
+opens the same drawer at that exact workflow and run. The card shows the run's
+current status, node attempts and durations; unavailable evidence stays unknown.
+The detail view and the card read through the same authorized run reader. A
+second click on **查看详情** keeps the drawer open; closing returns to the chat
+without changing the browser location. Older text receipts and node-result
+cards do not identify a formal run and are not upgraded by guessing an ID.
+
 ## Product introduction and current page shell
 
 An explicit `productNavigation=1` opens the introduction even when the authorized

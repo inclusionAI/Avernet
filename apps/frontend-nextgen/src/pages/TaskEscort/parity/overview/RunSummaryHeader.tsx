@@ -1,5 +1,6 @@
 import { overviewDuration, overviewTime } from '@/domain/taskEscortParity/overview';
 import type { OverviewDetailedRun, OverviewNodeExecution } from '@/domain/taskEscortParity/overviewTypes';
+import { summarizeWorkflowRun } from '@/domain/taskEscortParity/runProgress';
 import { useMemo } from 'react';
 import { Button, OverviewStatus, UnavailableActions, writeUnavailable } from './OverviewShared';
 import { RunLaunchDetails } from './RunLaunchDetails';
@@ -26,16 +27,9 @@ export function RunSummaryHeader({
   nodes: OverviewNodeExecution[];
   onRefresh: () => void;
 }) {
-  const latest = useMemo(() => {
-    const byId = new Map<string, OverviewNodeExecution>();
-    for (const node of nodes)
-      if (!byId.has(node.nodeId) || (node.attempt ?? 0) > (byId.get(node.nodeId)?.attempt ?? 0))
-        byId.set(node.nodeId, node);
-    return [...byId.values()];
-  }, [nodes]);
-  const succeeded = latest.filter((node) => node.status === 'succeeded').length;
-  const failed = latest.filter((node) => node.status === 'failed').length;
-  const total = Math.max(run.nodeCount ?? 0, latest.length);
+  const { succeeded, failed, total } = useMemo(() => summarizeWorkflowRun({ run, nodes }), [run, nodes]);
+  const progressKnown = total !== null && succeeded !== null && failed !== null;
+  const progressText = `${succeeded ?? '未知'} 成功 / ${failed ?? '未知'} 失败 / ${total ?? '未知'} 总计`;
   return (
     <section aria-label="运行摘要" className="tcov-card p-4 sm:p-5">
       <header className="flex flex-wrap items-start justify-between gap-3">
@@ -110,21 +104,25 @@ export function RunSummaryHeader({
       <div className="mt-4 space-y-2">
         <div className="flex flex-wrap justify-between gap-2 text-xs text-muted-foreground">
           <span>节点进度</span>
-          <span>
-            {succeeded} 成功 / {failed} 失败 / {total} 总计
-          </span>
+          <span>{progressText}</span>
         </div>
         <div
           role="progressbar"
           aria-label="实际节点进度"
           aria-valuemin={0}
-          aria-valuemax={total || 1}
-          aria-valuenow={succeeded + failed}
-          aria-valuetext={`${succeeded} 成功 / ${failed} 失败 / ${total} 总计`}
+          aria-valuemax={total ?? undefined}
+          aria-valuenow={progressKnown ? succeeded + failed : undefined}
+          aria-valuetext={progressText}
           className="flex h-2 overflow-hidden rounded-full bg-muted"
         >
-          <div className="bg-success" style={{ width: total ? `${(succeeded / total) * 100}%` : 0 }} />
-          <div className="bg-destructive" style={{ width: total ? `${(failed / total) * 100}%` : 0 }} />
+          <div
+            className="bg-success"
+            style={{ width: progressKnown && total > 0 ? `${(succeeded / total) * 100}%` : 0 }}
+          />
+          <div
+            className="bg-destructive"
+            style={{ width: progressKnown && total > 0 ? `${(failed / total) * 100}%` : 0 }}
+          />
         </div>
         <p className="text-[11px] text-muted-foreground">
           仅计每个节点最新尝试的成功和失败；等待、运行中、阻塞不计完成。

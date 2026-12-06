@@ -1,4 +1,5 @@
 /** @jest-environment jsdom */
+import { Button, Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui';
 import { TaskEscortPanel } from '@/components/Workspace/TaskEscortPanel';
 import { useTaskEscortPanelNavigation } from '@/components/Workspace/TaskEscortPanel/useTaskEscortPanelNavigation';
 import '@testing-library/jest-dom';
@@ -90,7 +91,13 @@ jest.mock('@/pages/TaskEscort', () => {
   };
 });
 
-function Host({ sessionKey = 'bot-a:session-a' }: { sessionKey?: string }) {
+function Host({
+  sessionKey = 'bot-a:session-a',
+  reserveChatSpace = false,
+}: {
+  sessionKey?: string;
+  reserveChatSpace?: boolean;
+}) {
   const [open, setOpen] = useState(false);
   const navigation = useTaskEscortPanelNavigation(sessionKey);
   const requestClose = () => navigation.requestClose(() => setOpen(false));
@@ -99,8 +106,24 @@ function Host({ sessionKey = 'bot-a:session-a' }: { sessionKey?: string }) {
       <button type="button" data-task-escort-trigger onClick={() => (open ? requestClose() : setOpen(true))}>
         任务护航入口
       </button>
+      <TooltipProvider delayDuration={0}>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button data-workflow-run-trigger onClick={() => setOpen(true)}>
+              运行卡片详情
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent>查看此运行</TooltipContent>
+        </Tooltip>
+      </TooltipProvider>
       <input aria-label="聊天输入" />
-      <TaskEscortPanel key={sessionKey} open={open} history={navigation.history} onClose={requestClose} />
+      <TaskEscortPanel
+        key={sessionKey}
+        open={open}
+        history={navigation.history}
+        onClose={requestClose}
+        reserveChatSpace={reserveChatSpace}
+      />
     </>
   );
 }
@@ -207,4 +230,53 @@ it('lets portaled Select consume Escape before the drawer', async () => {
   expect(mockUnmount).not.toHaveBeenCalled();
   await user.keyboard('{Escape}');
   await waitFor(() => expect(screen.queryByRole('dialog', { name: '任务护航' })).not.toBeInTheDocument());
+});
+
+it('closes on Escape from a repeated outside card click even with its tooltip topmost; restores card, not header', async () => {
+  render(<Host />);
+  const user = userEvent.setup();
+  const card = screen.getByRole('button', { name: '运行卡片详情' });
+  await user.click(card);
+  await screen.findByRole('region', { name: '正式编辑器' });
+  await user.click(card);
+  expect(card).toHaveFocus();
+  await user.unhover(card);
+  await user.hover(card);
+  expect(await screen.findByRole('tooltip', { name: '查看此运行' })).toBeInTheDocument();
+  await user.keyboard('{Escape}');
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: '任务护航' })).not.toBeInTheDocument());
+  expect(card).toHaveFocus();
+});
+
+it('reserves measured stage width only for card-open desktop layout; maximize releases it without remounting', async () => {
+  const rect = jest.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({
+    left: 544,
+    top: 0,
+    width: 896,
+    height: 900,
+    right: 1440,
+    bottom: 900,
+    x: 544,
+    y: 0,
+    toJSON() {},
+  });
+  try {
+    const { rerender } = render(<Host reserveChatSpace />);
+    const user = await openPanel();
+    const drawer = screen.getByRole('dialog', { name: '任务护航' });
+    expect(drawer).toHaveAttribute('data-card-layout', 'true');
+    expect(parseFloat(drawer.style.getPropertyValue('--task-escort-card-width'))).toBeCloseTo(501.76);
+    expect(document.querySelector('[data-task-escort-reservation]')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: '展开抽屉' }));
+    expect(document.querySelector('[data-task-escort-reservation]')).not.toBeInTheDocument();
+    expect(drawer).toHaveAttribute('data-expanded', 'true');
+    await user.click(screen.getByRole('button', { name: '还原抽屉' }));
+    expect(document.querySelector('[data-task-escort-reservation]')).toBeInTheDocument();
+    rerender(<Host reserveChatSpace={false} />);
+    expect(drawer).toHaveAttribute('data-card-layout', 'false');
+    expect(document.querySelector('[data-task-escort-reservation]')).not.toBeInTheDocument();
+    expect(mockMount).toHaveBeenCalledTimes(1);
+  } finally {
+    rect.mockRestore();
+  }
 });

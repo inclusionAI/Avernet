@@ -15,3 +15,22 @@
     transition: none !important;
   }
 }
+
+/* The card host reserves this exact column; header entry remains the upstream overlay. */
+.task-escort-reservation {
+  display: none;
+  flex: none;
+}
+@media (min-width: 768px) {
+  .task-escort-reservation {
+    display: block;
+  }
+  .task-escort-panel[data-card-layout='true'][data-expanded='false'] {
+    width: var(--task-escort-card-width);
+  }
+
+  /* SDK assistant maxWidth is rendered as width:48rem; keep it inside the reserved chat column. */
+  [data-workflow-run-layout='true'] .message-bubble-compact > div {
+    max-width: 100%;
+  }
+}
