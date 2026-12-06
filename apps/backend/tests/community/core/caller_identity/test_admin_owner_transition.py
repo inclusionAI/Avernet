@@ -6,6 +6,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
+from agentclaw.community.core.skill_center.services.skill_set_clis import BotCliCollector
 from agentclaw.community.core.bot_collaborator.models import BotCollabLockModel
 from agentclaw.community.core.caller_identity.contracts import (
     CallerCliSyncError,
@@ -56,6 +57,13 @@ def world(monkeypatch):
         "clis": [{"cli_code": "custom-cli", "identity_mode": "caller"}],
         "mcps": [], "credentials": {"token": "synthetic-secret"},
     }
+    cli_capabilities = MagicMock()
+    cli_capabilities.list_installed_clis.return_value = {"custom-cli"}
+    cli_capabilities.excluded_default_cli_codes.return_value = set()
+    cli_collector = BotCliCollector(cli_capabilities)
+    passport.update_cli_identity_to_agent_principal.side_effect = (
+        lambda *, cli_items, **_: passport.query_agent_passport.return_value.update(clis=cli_items)
+    )
     mcp_provider = MagicMock()
     mcp_provider.collect_bot_active_mcps.return_value = [{"server_code": "mcp"}]
     mcp_sync = AsyncMock()
@@ -63,7 +71,7 @@ def world(monkeypatch):
     service = CallerIdentityService(
         bot_repository=bot_repository, collaborator_repository=MagicMock(),
         lock_repository=lock_repository, mcp_provider=mcp_provider,
-        repository=repository, mcp_sync_service=mcp_sync, passport_plugin=passport,
+        repository=repository, mcp_sync_service=mcp_sync, passport_plugin=passport, cli_collector=cli_collector,
         cli_scope_reconciler=CliPassportScopeReconciler(
             passport_plugin=passport, identity_repository=repository,
         ),
@@ -73,6 +81,7 @@ def world(monkeypatch):
     return SimpleNamespace(
         database=database, repository=repository, service=service, bot=bot,
         passport=passport, mcp_sync=mcp_sync, lock_repository=lock_repository,
+        cli_capabilities=cli_capabilities,
     )
 
 
@@ -124,10 +133,10 @@ async def test_configured_super_admin_can_remove_last_caller(world, resource, ca
         assert request["user_id"] == "owner"
         assert request["identity_modes"] == {}
     else:
-        scope = world.passport.update_passport.call_args.kwargs["resource_scope"]
+        scope = world.passport.update_cli_identity_to_agent_principal.call_args.kwargs
         target = next(item for item in scope["cli_items"] if item["cli_code"] == "custom-cli")
         assert target["identity_mode"] == "owner"
-        assert world.passport.update_passport.call_args.kwargs["user_id"] == "owner"
+        assert world.passport.update_cli_identity_to_agent_principal.call_args.kwargs["user_id"] == "owner"
 
 
 @pytest.mark.asyncio
@@ -142,7 +151,7 @@ async def test_ordinary_or_operator_owner_cannot_remove_last_caller(world, resou
     with pytest.raises(CallerIdentityIrreversibleError):
         await _update(world, resource)
     assert _persisted(world) == ("caller", 0)
-    world.passport.update_passport.assert_not_called()
+    world.passport.update_cli_identity_to_agent_principal.assert_not_called()
     world.mcp_sync.sync_mcp_identity_to_agent_principal.assert_not_called()
 
 
@@ -172,7 +181,7 @@ async def test_admin_owner_transition_sync_failure_restores_caller(world, resour
         world.mcp_sync.sync_mcp_identity_to_agent_principal.return_value = {"success": False}
         error = CallerMcpSyncError
     else:
-        world.passport.update_passport.side_effect = RuntimeError("synthetic-secret")
+        world.passport.update_cli_identity_to_agent_principal.side_effect = RuntimeError("synthetic-secret")
         error = CallerCliSyncError
     with caplog.at_level(logging.INFO), pytest.raises(error):
         await _update(world, resource)

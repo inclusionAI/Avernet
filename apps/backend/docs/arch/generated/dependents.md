@@ -393,7 +393,6 @@ _No dependents in the boundary-significant set._
 
 ## `agentclaw.community.core.workspace`
 
-- `agentclaw.community.core.acli_clis`
 - `agentclaw.community.core.aicoding`
 - `agentclaw.community.core.apply_engine`
 - `agentclaw.community.core.bot_config_manifest`
@@ -404,6 +403,7 @@ _No dependents in the boundary-significant set._
 - `agentclaw.community.core.desktop_bot`
 - `agentclaw.community.core.devices`
 - `agentclaw.community.core.harness`
+- `agentclaw.community.core.mcp`
 - `agentclaw.community.core.repository`
 - `agentclaw.community.core.resources`
 - `agentclaw.community.core.service_bot`

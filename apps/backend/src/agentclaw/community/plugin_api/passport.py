@@ -260,6 +260,16 @@ class PassportPlugin(Plugin, Protocol):
         """Replace the Agent Principal MCP scope while preserving other resources."""
         ...
 
+    def update_cli_identity_to_agent_principal(
+        self,
+        *,
+        bot_id: str,
+        user_id: str,
+        cli_items: list[CliItem],
+    ) -> None:
+        """Replace the Agent Principal CLI scope while preserving other resources (omitting mcps)."""
+        ...
+
     def apply_first_agent_passport(
         self,
         bot_id: str,

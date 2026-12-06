@@ -10,7 +10,6 @@ from injector import Binder, Module, inject, provider, singleton
 from agentclaw.community.core.bot_management.services.bot_service import BotService
 from agentclaw.community.core.bot_management.services.template_service import TemplateService
 from agentclaw.community.core.repository.protocols.bot import BotRepository
-from agentclaw.community.core.repository.protocols.identity import CallerIdentityRepositoryProtocol
 from agentclaw.community.core.bot_management.token_vault import TokenVault
 from agentclaw.community.core.devices.models import (
     DeviceConnectionInfo,
@@ -237,7 +236,7 @@ class SingleboxDevicesModule(Module):
         bot_publish_repo: BotPublishRepositoryProtocol,
         passport_plugin: PassportPlugin,
         sandbox_client: SandboxRuntimeClient,
-        caller_identity_repository: CallerIdentityRepositoryProtocol,
+        cli_scope_reconciler: CliPassportScopeReconciler,
     ) -> DeviceService:
         bot_query = cast(BotQueryProtocol, bot_repository)
         providers: dict[str, DeviceService] = {
@@ -253,10 +252,7 @@ class SingleboxDevicesModule(Module):
             sandbox_client=sandbox_client,
             publish_repo=bot_publish_repo,
             bot_repo=bot_repository,
-            cli_scope_reconciler=CliPassportScopeReconciler(
-                passport_plugin=passport_plugin,
-                identity_repository=caller_identity_repository,
-            ),
+            cli_scope_reconciler=cli_scope_reconciler,
         )
 
     @singleton

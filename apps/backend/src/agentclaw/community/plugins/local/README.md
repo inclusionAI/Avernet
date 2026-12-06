@@ -120,6 +120,7 @@ internal_dependencies:
   - agentclaw.community.plugins.community.agentswarm.bot_subagent  # the local DefaultSubagentFactory builds bot-kind subagents through the community impl
   - agentclaw.community.plugins.community.agentswarm.host  # bot_id_for: the deterministic swarm-persona bot identity the local factory shares with the platform adapter
   - agentclaw.community.utils.env_utils
+  - agentclaw.community.utils.avernet_tenant  # Tenant address for in-memory Passport CLI scope
   - agentclaw.community.utils.avernet_tenant_guard  # Shared tenant isolation for local SQLite ORM models
 ```
 

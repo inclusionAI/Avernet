@@ -22,7 +22,7 @@ import jwt
 from agentclaw.community.adapters.http.openapi_v1.dependencies import PRINCIPAL_HEADER
 from agentclaw.community.di import config as cfg
 from agentclaw.community.plugin_api.http_client import QUALIFIER_GENERAL, HttpClient
-from agentclaw.community.plugin_api.passport import PassportPlugin, unpack_resource_scope
+from agentclaw.community.plugin_api.passport import PassportPlugin
 from agentclaw.community.utils.gateway_principal_config import (
     init_principal_verifier_config,
 )
@@ -122,12 +122,10 @@ def _seed_bot_with_stateful_passport(world, codes: tuple[str, ...] = ("dataphin"
     clis = [{"cli_code": code, "cli_name": code, "cli_desc": "", "identity_mode": "owner"}
             for code in codes]
 
-    def update_passport(*_args, resource_scope=None, **_kwargs):
-        _mcps, written = unpack_resource_scope(resource_scope)
-        if written is not None:
-            clis[:] = [dict(item) for item in written]
+    def update_cli_identity(*, cli_items, **_kwargs):
+        clis[:] = [dict(item) for item in cli_items]
 
-    passport.set_override("update_passport", update_passport)
+    passport.set_override("update_cli_identity_to_agent_principal", update_cli_identity)
     passport.set_override(
         "query_agent_passport", lambda *_a, **_k: {"mcps": [], "clis": list(clis)}
     )

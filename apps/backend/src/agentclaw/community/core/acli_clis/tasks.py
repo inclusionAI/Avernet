@@ -21,10 +21,6 @@ import asyncio
 import time
 from typing import Any, Mapping
 
-from agentclaw.community.core.acli_clis.managed_delivery import cli_set_scope
-from agentclaw.community.core.acli_clis.repository.delivery import CliDeliveryRepository
-from agentclaw.community.utils.avernet_tenant import avernet_tenant_scope
-
 from agentclaw.community.core.acli_clis.operations import (
     CANCEL_TASK_TYPE,
     AcliAction,
@@ -36,8 +32,10 @@ from agentclaw.community.core.acli_clis.operations import (
     task_error,
 )
 from agentclaw.community.core.acli_clis.port import AcliPort, AcliPortError
+from agentclaw.community.core.acli_clis.repository.delivery import CliDeliveryRepository
 from agentclaw.community.core.acli_clis.repository.store import AcliOperationStore
 from agentclaw.community.core.caller_identity.guard import load_bot
+from agentclaw.community.core.mcp.services.cli_defaults import cli_set_scope
 from agentclaw.community.core.mcp.services.cli_passport_scope import (
     CliGrantBusyError,
     CliPassportScopeReconciler,
@@ -56,6 +54,8 @@ from agentclaw.community.core.task_queue.types import (
 )
 from agentclaw.community.kernel.lifecycle import LifecycleBase
 from agentclaw.community.log import get_logger
+from agentclaw.community.plugin_api.passport import CliItem
+from agentclaw.community.utils.avernet_tenant import avernet_tenant_scope
 
 logger = get_logger()
 
@@ -233,42 +233,20 @@ class AcliOperationTaskHandler:
         """
         cli_code = cli_code or payload.cli_code
         bot = load_bot(self._bots, bot_id=payload.bot_id, entity_id=payload.entity_id)
-        if payload.managed:
-            try:
-                self._reconciler.ensure_cli_grants(bot=bot, cli_codes={cli_code})
-            except CliGrantBusyError:
-                return Reschedule(POLL_SECONDS)
-            except Exception:
-                return Fail(task_error("grant_failed", "the CLI grant could not be verified"))
-            return None
-        if cli_code in self._granted(bot):
-            return None
-        write_error: Exception | None = None
+        item: CliItem = {"cli_code": cli_code, "cli_name": cli_code, "cli_desc": payload.cli_desc or ""}
+        if not payload.managed and payload.identity_mode is not None:
+            item["identity_mode"] = payload.identity_mode
         try:
-            self._reconciler.add_cli(
-                bot=bot,
-                item={
-                    "cli_code": cli_code,
-                    "cli_name": cli_code,
-                    "cli_desc": payload.cli_desc or "",
-                    "identity_mode": payload.identity_mode or "owner",
-                },
+            self._reconciler.ensure_cli_grants(bot=bot, items=[item])
+        except CliGrantBusyError:
+            return Reschedule(POLL_SECONDS)
+        except Exception as exc:
+            logger.error(
+                "acli_operation_grant_failed operation_id=%s cli_code=%s error_type=%s",
+                payload.operation_id, cli_code, type(exc).__name__,
             )
-        except Exception as error:  # noqa: BLE001 — judged by the read-back
-            write_error = error
-        if cli_code in self._granted(bot):
-            return None
-        logger.error(
-            "acli_operation_grant_failed operation_id=%s cli_code=%s error_type=%s",
-            payload.operation_id, cli_code,
-            type(write_error).__name__ if write_error else None,
-        )
-        return Fail(task_error("grant_failed", "the CLI grant could not be written"))
-
-    def _granted(self, bot: Mapping[str, Any]) -> set[str]:
-        return {
-            str(item["cli_code"]) for item in self._reconciler.current_passport_cli_items(bot=bot)
-        }
+            return Fail(task_error("grant_failed", "the CLI grant could not be verified"))
+        return None
 
 
 class AcliCancelTaskHandler:

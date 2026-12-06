@@ -29,9 +29,6 @@ from agentclaw.community.core.caller_identity.contracts import CallerBcsSyncErro
 from agentclaw.community.core.caller_identity.service import CallerIdentityService
 from agentclaw.community.core.bot_collaborator.models import PermissionLevel
 from agentclaw.community.core.bot_management.errors import BotLookupAmbiguousError
-from agentclaw.community.core.mcp.services.cli_passport_scope import (
-    CliPassportScopeReconciler,
-)
 
 
 def _bot(*, call_type: str = "owner") -> dict[str, object]:
@@ -68,6 +65,8 @@ def _service(
     lock_repository = MagicMock()
     lock_repository.get_by_key.return_value = None
     mcp_provider = MagicMock()
+    cli_collector = MagicMock()
+    cli_collector.collect_bot_active_clis.return_value = {"dataphin"}
     repository = repository or MagicMock()
     mcp_sync_service = AsyncMock()
     passport_plugin = None if without_cli_scope_reconciler else passport_plugin or MagicMock()
@@ -83,6 +82,7 @@ def _service(
         collaborator_repository=collaborator_repository,
         lock_repository=lock_repository,
         mcp_provider=mcp_provider,
+        cli_collector=cli_collector,
         repository=repository,
         mcp_sync_service=mcp_sync_service,
         passport_plugin=passport_plugin,
@@ -95,6 +95,7 @@ def _service(
         collaborator_repository=collaborator_repository,
         lock_repository=lock_repository,
         mcp_provider=mcp_provider,
+        cli_collector=cli_collector,
         repository=repository,
         mcp_sync_service=mcp_sync_service,
         passport_plugin=passport_plugin,
@@ -121,7 +122,7 @@ def test_iam_context_reads_only_bot_aggregate_call_type() -> None:
 
 
 @pytest.mark.asyncio
-async def test_cli_caller_updates_full_scope_and_returns_bot_aggregate() -> None:
+async def test_cli_caller_updates_cli_scope_and_returns_bot_aggregate() -> None:
     """A successful CLI caller update must expose the resulting Bot aggregate."""
     bot = _bot(call_type="owner")
     service, deps = _service(bot=bot)
@@ -131,10 +132,6 @@ async def test_cli_caller_updates_full_scope_and_returns_bot_aggregate() -> None
         bot_call_type=McpCallType.CALLER,
         caller_config_revision=7,
     )
-    deps.cli_scope_reconciler.current_passport_cli_items.return_value = [
-        {"cli_code": "dataphin", "identity_mode": "owner"},
-        {"cli_code": "deepinsight-cli", "identity_mode": "owner"},
-    ]
     deps.mcp_provider.collect_bot_active_mcps.return_value = []
 
     with patch(
@@ -152,8 +149,9 @@ async def test_cli_caller_updates_full_scope_and_returns_bot_aggregate() -> None
     assert result.call_type is McpCallType.CALLER
     assert result.bot_call_type is McpCallType.CALLER
     deps.repository.replace_draft_call_type.assert_not_called()
-    deps.cli_scope_reconciler.reconcile.assert_called_once_with(
-        bot=bot, force_update=True, requested_cli_identity_modes={"dataphin": "caller"},
+    deps.cli_scope_reconciler.ensure_cli_grants.assert_called_once_with(
+        bot=bot, items=[{"cli_code": "dataphin", "cli_name": "dataphin", "cli_desc": "", "identity_mode": "caller"}],
+        require_draft_identity=True,
     )
     logged = " ".join(str(call) for call in logger.method_calls)
     assert "cli_call_type_update_requested" in logged
@@ -170,56 +168,6 @@ async def test_cli_caller_updates_full_scope_and_returns_bot_aggregate() -> None
 
 
 @pytest.mark.asyncio
-async def test_cli_caller_preserves_agentpass_only_mcp_caller_identity() -> None:
-    """CLI mutation must use the same full AgentPass snapshot as Bootstrap."""
-    bot = _bot()
-    passport = MagicMock()
-    passport.query_agent_passport.return_value = {
-        "clis": [
-            {"cli_code": "dataphin", "identity_mode": "owner"},
-            {"cli_code": "deepinsight-cli", "identity_mode": "owner"},
-        ],
-        "mcps": [
-            {"mcp_code": "agentpass-only", "identity_mode": "caller"},
-            {"mcp_code": "local-mcp", "identity_mode": "owner"},
-        ],
-    }
-    repository = MagicMock()
-    repository.list_draft_call_types.return_value = {}
-    repository.list_draft_cli_call_types.return_value = {"dataphin": McpCallType.CALLER}
-    reconciler = CliPassportScopeReconciler(
-        passport_plugin=passport,  # type: ignore[arg-type]
-        identity_repository=repository,  # type: ignore[arg-type]
-    )
-    service, deps = _service(
-        bot=bot,
-        cli_scope_reconciler=reconciler,
-        repository=repository,
-        passport_plugin=passport,
-    )
-    repository.replace_draft_cli_call_type.return_value = CliCallTypeMutationResult(
-        previous_explicit_call_type=None,
-        revision=1,
-        bot_call_type=McpCallType.CALLER,
-        caller_config_revision=1,
-    )
-
-    await service.update_cli_call_type(
-        bot_id="bot-1",
-        cli_code="dataphin",
-        call_type=McpCallType.CALLER,
-        actor_id="owner-1",
-        entity_id="entity-1",
-    )
-
-    assert passport.update_passport.call_args.kwargs["resource_scope"]["mcp_items"] == [
-        {"mcp_code": "agentpass-only", "identity_mode": "caller"},
-        {"mcp_code": "local-mcp", "identity_mode": "owner"},
-    ]
-    deps.mcp_provider.collect_bot_active_mcps.assert_called_once()
-
-
-@pytest.mark.asyncio
 async def test_cli_scope_failure_compensates_the_sparse_override() -> None:
     bot = _bot()
     service, deps = _service(bot=bot)
@@ -229,10 +177,7 @@ async def test_cli_scope_failure_compensates_the_sparse_override() -> None:
         bot_call_type=McpCallType.CALLER,
         caller_config_revision=1,
     )
-    deps.cli_scope_reconciler.current_passport_cli_items.return_value = [
-        {"cli_code": "dataphin", "identity_mode": "owner"},
-    ]
-    deps.cli_scope_reconciler.reconcile.side_effect = RuntimeError(
+    deps.cli_scope_reconciler.ensure_cli_grants.side_effect = RuntimeError(
         "scope-token-secret"
     )
     deps.mcp_provider.collect_bot_active_mcps.return_value = []
@@ -262,6 +207,7 @@ async def test_cli_scope_failure_compensates_the_sparse_override() -> None:
         lock_epoch=None,
         effective_server_codes=set(),
         effective_cli_codes={"dataphin"},
+        collect_effective_cli_codes=deps.cli_collector.collect_bot_active_clis,
     )
     compensation_log = next(
         call
@@ -276,39 +222,10 @@ async def test_cli_scope_failure_compensates_the_sparse_override() -> None:
 
 
 @pytest.mark.asyncio
-async def test_cli_scope_query_failure_logs_requested_failed_without_secret() -> None:
-    """Passport failures must be diagnosable without logging its credentials."""
+async def test_cli_update_rejects_historical_passport_grant_outside_desired_state() -> None:
+    """Historical authorization does not make a CLI eligible for Caller."""
     service, deps = _service(bot=_bot())
-    deps.cli_scope_reconciler.current_passport_cli_items.side_effect = RuntimeError(
-        "passport-token-secret"
-    )
-
-    with patch(
-        "agentclaw.community.core.caller_identity.service.logger"
-    ) as logger:
-        with pytest.raises(CallerCliSyncError):
-            await service.update_cli_call_type(
-                bot_id="bot-1",
-                cli_code="dataphin",
-                call_type=McpCallType.CALLER,
-                actor_id="owner-1",
-                entity_id="entity-1",
-            )
-
-    logged = " ".join(str(call) for call in logger.method_calls)
-    assert "cli_call_type_update_requested" in logged
-    assert "cli_call_type_update_failed" in logged
-    assert "query_scope" in logged
-    assert "actor_id" in logged
-    assert "duration_ms" in logged
-    assert "passport-token-secret" not in logged
-
-
-@pytest.mark.asyncio
-async def test_cli_update_rejects_code_missing_from_agentpass_snapshot() -> None:
-    """A typo must not create an override that AgentPass has never authorized."""
-    service, deps = _service(bot=_bot())
-    deps.cli_scope_reconciler.current_passport_cli_items.return_value = []
+    deps.cli_collector.collect_bot_active_clis.return_value = set()
 
     with pytest.raises(CallerCliNotFoundError):
         await service.update_cli_call_type(
@@ -319,37 +236,6 @@ async def test_cli_update_rejects_code_missing_from_agentpass_snapshot() -> None
             entity_id="entity-1",
         )
 
-    deps.repository.replace_draft_cli_call_type.assert_not_called()
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize(
-    ("engine_type", "template_type"),
-    [
-        ("aicoding", None),
-        ("claude_code", "normalCC"),
-    ],
-)
-async def test_cli_update_rejects_profiles_outside_phase_one(
-    engine_type: str, template_type: str | None
-) -> None:
-    """CLI caller overrides are limited to the manifest's phase-one profiles."""
-    bot = _bot()
-    bot["active_engine"] = engine_type
-    bot["template_type"] = template_type
-    service, deps = _service(bot=bot)
-    deps.cli_scope_reconciler.supports_profile.return_value = False
-
-    with pytest.raises(CallerIdentityReadOnlyError):
-        await service.update_cli_call_type(
-            bot_id="bot-1",
-            cli_code="dataphin",
-            call_type=McpCallType.CALLER,
-            actor_id="owner-1",
-            entity_id="entity-1",
-        )
-
-    deps.cli_scope_reconciler.current_passport_cli_items.assert_not_called()
     deps.repository.replace_draft_cli_call_type.assert_not_called()
 
 
@@ -378,9 +264,6 @@ async def test_cli_update_rejects_when_scope_reconciler_is_unavailable() -> None
 async def test_cli_update_rejects_mismatched_collaboration_lock() -> None:
     """A concurrent editor's lock must fence an otherwise valid CLI mutation."""
     service, deps = _service(bot=_bot())
-    deps.cli_scope_reconciler.current_passport_cli_items.return_value = [
-        {"cli_code": "dataphin", "identity_mode": "owner"},
-    ]
     deps.lock_repository.get_by_key.return_value = SimpleNamespace(
         holder_user_id="another-owner", id=9
     )
@@ -411,9 +294,6 @@ async def test_cli_update_maps_persistence_fencing_errors(
 ) -> None:
     """The API keeps the established lock/engine error contract for CLI rows."""
     service, deps = _service(bot=_bot())
-    deps.cli_scope_reconciler.current_passport_cli_items.return_value = [
-        {"cli_code": "dataphin", "identity_mode": "owner"},
-    ]
     deps.repository.replace_draft_cli_call_type.side_effect = repository_error
 
     with pytest.raises(expected_error):
@@ -913,9 +793,6 @@ async def test_cli_update_bcs_sync_failure_raises_without_compensation() -> None
         bot_call_type=McpCallType.CALLER,
         caller_config_revision=7,
     )
-    deps.cli_scope_reconciler.current_passport_cli_items.return_value = [
-        {"cli_code": "dataphin", "identity_mode": "owner"},
-    ]
     deps.mcp_provider.collect_bot_active_mcps.return_value = []
     deps.bcs_caller_sync.sync_caller_config.side_effect = CallerBcsSyncError()
 
@@ -1022,7 +899,7 @@ def test_caller_context_returns_mcp_and_cli_sparse_caller_overrides() -> None:
     assert context.cli_call_types == {"dataphin": McpCallType.CALLER}
     deps.repository.list_draft_call_types.assert_called_once_with(1, "openclaw")
     deps.repository.list_draft_cli_call_types.assert_called_once_with(1, "openclaw")
-    deps.cli_scope_reconciler.current_passport_cli_items.assert_not_called()
+    deps.cli_collector.collect_bot_active_clis.assert_not_called()
 
 
 class _OperableCollaborators:

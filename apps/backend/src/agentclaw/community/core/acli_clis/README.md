@@ -23,9 +23,10 @@ Spec: `apps/backend/specs/2026-10-21-acli-cli-operations/spec.md` (builds on
   installed package without a managed or Default source is
   `legacy_runtime`. Explicit removal can uninstall it. SkillSet and
   background reconciliation process only recorded delivery intents.
-- **Passport grants are retained.** The managed path extends the CLI list
-  without rewriting the MCP list. It confirms the package grant before
-  submitting an install. Cancelling changes the operation and delivery status.
+- **Passport grants are retained.** Committed installs batch grants through
+  the independent CLI scope. The worker verifies the grant before submitting
+  an install. Capability removal and runtime uninstall retain the grant.
+  Cancelling changes the operation and delivery status.
 - Database schema for managed delivery and ownership is in
   [the incremental DDL](../skill_center/sql/2026_12_06_managed_cli.sql).
 - **The market is independent of Bot runtimes.** The OpenAPI list and detail
@@ -67,7 +68,6 @@ consumed_by:
   - "adapters/http/openapi_v1/market/acli_clis.py — catalog list and detail"
   - "adapters/http/acli_clis/router.py — the internal /api/bots routes for the same operations"
 internal_dependencies:
-  - agentclaw.community.core.workspace.skill_layout
   - agentclaw.community.core.acli_clis
   - agentclaw.community.core.base
   - agentclaw.community.core.bot_collaborator

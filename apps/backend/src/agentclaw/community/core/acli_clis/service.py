@@ -41,8 +41,8 @@ from agentclaw.community.core.acli_clis.errors import (
     CliDeliveryNotRetryableError,
     CliDeliverySupersededError,
 )
-from agentclaw.community.core.acli_clis.managed_delivery import ManagedCliDelivery, cli_set_scope
-from agentclaw.community.core.mcp.services.cli_defaults import default_cli_items
+from agentclaw.community.core.acli_clis.managed_delivery import ManagedCliDelivery
+from agentclaw.community.core.mcp.services.cli_defaults import ACLI_ENGINES, cli_set_scope, default_cli_items
 from agentclaw.community.core.repository.protocols.capability_desired_state import CapabilityDesiredStateRepositoryProtocol
 from agentclaw.community.core.acli_clis.market import AcliMarketSearch
 from agentclaw.community.core.acli_clis.operations import (
@@ -111,9 +111,6 @@ from agentclaw.community.utils.cli_catalog import catalog_cli_code
 
 logger = get_logger()
 
-#: Engines whose containers ship acli and its endpoints (``/api/cli/acli/*``;
-#: teclaw serves them under ``/api/v1/cli/acli/*``).
-ACLI_ENGINES = frozenset({"openclaw", "claude_code", "teclaw"})
 SERVICE_BOT_TYPE = "service"
 #: How long a sync call waits for its operation (D2), and how often it looks.
 SYNC_WAIT_SECONDS = 30.0
@@ -333,6 +330,7 @@ class AcliCliService(AcliCliServiceProtocol):
             bot=dict(bot), cli_code=cli_code, installed=action == AcliAction.INSTALL,
             actor_id=actor_id, lock_epoch=lock_epoch,
         )
+        await asyncio.to_thread(self._managed.recompute_caller, bot)
         items = await self._managed.queue(
             bot=dict(bot), actions=((cli_code, action.value),),
             actor_id=actor_id, explicit=True,

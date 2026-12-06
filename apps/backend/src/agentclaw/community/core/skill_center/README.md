@@ -10,7 +10,9 @@ codes while inactive, and activation writes the Bot's installation desired
 state. The Default SkillSet draws from the YAML manifest and engine static
 defaults. Per-Bot exclusions suppress that source, and an ordinary Set can
 claim an excluded code. Restoring Default requires releasing the ordinary
-claim first.
+claim first. Caller Identity uses the engine-filtered union of installations
+and Default supply. Committed CLI membership changes refresh the Bot's Caller
+aggregate while preserving its per-CLI overrides.
 
 CLI commands take the Bot mutation fence before locking their target Set.
 Runtime delivery for activation and deactivation begins after synchronous
@@ -27,6 +29,7 @@ endpoint exposes the eventual runtime result.
 purpose: "Skill Center domain — Bot capability desired state (Skills and MCPs), market sync, repository sync, skill auth, propagation logging."
 provides:
   - "SkillSetService"
+  - "BotCliCollector"
   - "MarketSyncService"
   - "RepositoryCatalogService"
   - "GitSyncService"

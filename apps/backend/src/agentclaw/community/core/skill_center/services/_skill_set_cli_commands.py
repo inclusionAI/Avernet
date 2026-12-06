@@ -4,8 +4,7 @@ from agentclaw.community.core.acli_clis.errors import (
     AcliMarketUnavailableError,
     CliMarketEntryNotFoundError,
 )
-from agentclaw.community.core.acli_clis.managed_delivery import cli_set_scope
-from agentclaw.community.core.mcp.services.cli_defaults import default_cli_items
+from agentclaw.community.core.mcp.services.cli_defaults import cli_set_scope, default_cli_items
 from agentclaw.community.core.skill_center.errors import SkillSetControlPlaneConflictError
 from agentclaw.community.core.skill_center.runtime_projection_contract import ProjectionScope
 

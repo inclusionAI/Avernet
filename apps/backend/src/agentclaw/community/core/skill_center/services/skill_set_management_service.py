@@ -537,6 +537,12 @@ class SkillSetManagementService(
         below passes exactly one. The flow enforces that; neither is a
         "forgot to say" default.
         """
+        def after_commit(result: DesiredStateMutation) -> None:
+            if on_committed is not None:
+                on_committed(result)
+            if self._cli_delivery is not None and result.cli_actions:
+                self._cli_delivery.recompute_caller(bot)
+
         async def deliver_clis(result: DesiredStateMutation) -> None:
             if self._cli_delivery is not None and result.cli_actions:
                 await self._cli_delivery.queue(bot=bot, actions=result.cli_actions, actor_id=actor_id)
@@ -550,7 +556,7 @@ class SkillSetManagementService(
             scope=scope,
             scope_from_result=scope_from_result,
             skip_projection_when_unchanged=skip_projection_when_unchanged,
-            on_committed=on_committed,
+            on_committed=after_commit,
             on_projection=on_projection,
             record_projection_when_unchanged=record_projection_when_unchanged,
             after_commit=deliver_clis if deliver_clis_after_commit else None,

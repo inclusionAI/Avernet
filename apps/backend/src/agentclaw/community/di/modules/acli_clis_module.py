@@ -23,6 +23,7 @@ from agentclaw.community.core.acli_clis.tasks import (
     AcliOperationTaskHandler,
     AcliTaskLifecycle,
 )
+from agentclaw.community.core.caller_identity.service import CallerIdentityService
 from agentclaw.community.core.bot_collaborator.protocols import (
     CollaboratorServiceProtocol,
 )
@@ -109,8 +110,12 @@ class AcliClisModule(Module):
         task_queue: TaskQueueService,
         reconciler: CliPassportScopeReconciler,
         bots: BotRepository,
+        caller_identity: CallerIdentityService,
     ) -> ManagedCliDelivery:
-        return ManagedCliDelivery(repository=repository, tasks=task_queue, reconciler=reconciler, bots=bots)
+        return ManagedCliDelivery(
+            repository=repository, tasks=task_queue, reconciler=reconciler, bots=bots,
+            recompute_caller=caller_identity.recompute_after_cli_change,
+        )
 
     @singleton
     @provider

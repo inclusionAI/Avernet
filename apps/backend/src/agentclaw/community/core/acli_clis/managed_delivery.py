@@ -22,12 +22,11 @@ from agentclaw.community.core.bot_management.addressing import stable_resource_o
 from agentclaw.community.core.caller_identity.contracts import CallerIdentityNotFoundError
 from agentclaw.community.core.caller_identity.guard import load_bot
 from agentclaw.community.core.mcp.services.cli_passport_scope import CliPassportScopeReconciler
-from agentclaw.community.core.repository.capability_desired_state_types import CliSetScope
 from agentclaw.community.core.repository.protocols.bot import BotRepository
 from agentclaw.community.core.service_bot.types import PublishStage
 from agentclaw.community.core.task_queue.services.task_queue_service import TaskQueueService
 from agentclaw.community.core.task_queue.types import Complete, Reschedule, TERMINAL_STATUSES, TaskOutcome
-from agentclaw.community.core.workspace.skill_layout import runtime_layout_engine_for_bot
+from agentclaw.community.core.mcp.services.cli_defaults import cli_set_scope
 from agentclaw.community.log import get_logger
 from agentclaw.community.utils.avernet_tenant import avernet_tenant_scope, get_current_avernet_tenant
 
@@ -40,21 +39,17 @@ _DRAIN_DEADLINE_SECONDS = 24 * 60 * 60
 _BATCH_GRANT_TIMEOUT_SECONDS = 5.0
 
 
-def cli_set_scope(bot: Mapping[str, Any]) -> CliSetScope:
-    engine = str(bot.get("active_engine") or "")
-    candidates = tuple(dict.fromkeys((runtime_layout_engine_for_bot(bot), engine)))
-    return CliSetScope(str(bot["bot_id"]), stable_resource_owner_id(bot), engine, candidates)
-
-
 class ManagedCliDelivery:
     def __init__(
         self, *, repository: CliDeliveryRepository, tasks: TaskQueueService,
         reconciler: CliPassportScopeReconciler, bots: BotRepository,
+        recompute_caller: Callable[[Mapping[str, Any]], None],
     ) -> None:
         self.repository = repository
         self._tasks = tasks
         self._reconciler = reconciler
         self._bots = bots
+        self.recompute_caller = recompute_caller
 
     @property
     def task_type(self) -> str:
@@ -70,7 +65,10 @@ class ManagedCliDelivery:
         if added:
             try:
                 await asyncio.wait_for(
-                    asyncio.to_thread(self._reconciler.ensure_cli_grants, bot=bot, cli_codes=added),
+                    asyncio.to_thread(
+                        self._reconciler.ensure_cli_grants, bot=bot,
+                        items=[{"cli_code": code, "cli_name": code, "cli_desc": ""} for code in sorted(added)],
+                    ),
                     timeout=_BATCH_GRANT_TIMEOUT_SECONDS,
                 )
             except Exception as error:

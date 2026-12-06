@@ -25,6 +25,15 @@ internal_dependencies:
 
 ### Change impact
 
+Draft Caller aggregation reads effective MCP and CLI membership. The CLI
+collector combines installation records with the two Default supply sources,
+applies exclusions, and filters by the Bot's current engine. Both call-type
+writes use this membership and CLI writes verify their target through the
+independent Passport CLI scope. After a committed CLI membership change the
+aggregate is recomputed under the Bot lock. Sparse Caller overrides survive
+removal and restore Caller on reactivation. The last-Caller guard applies to
+explicit call-type downgrades of effective resources.
+
 For IAM credentials, `TokenExchangeOrchestrator` runs Caller refresh and the
 independent outbound token plugin pipeline concurrently, awaiting both before
 returning the original Caller outcome or raising its original error. Plugin and

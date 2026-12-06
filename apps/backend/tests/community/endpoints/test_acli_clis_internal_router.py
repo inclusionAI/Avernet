@@ -15,7 +15,7 @@ import httpx
 
 from agentclaw.community.di import config as cfg
 from agentclaw.community.plugin_api.http_client import QUALIFIER_GENERAL, HttpClient
-from agentclaw.community.plugin_api.passport import PassportPlugin, unpack_resource_scope
+from agentclaw.community.plugin_api.passport import PassportPlugin
 from tests.community.factories.access import make_staff_user
 from tests.community.factories.bot_collaborator import make_bot
 from tests.community.framework import (
@@ -53,13 +53,11 @@ def _seed_bot(world, *, codes: tuple[str, ...] = ("dataphin",), bot_type: str = 
     clis = [{"cli_code": code, "cli_name": code, "cli_desc": "", "identity_mode": "owner"}
             for code in codes]
 
-    def update_passport(*_args, resource_scope=None, **_kwargs):
-        _mcps, written = unpack_resource_scope(resource_scope)
-        if written is not None:
-            clis[:] = [dict(item) for item in written]
+    def update_cli_identity(*, cli_items, **_kwargs):
+        clis[:] = [dict(item) for item in cli_items]
 
     passport = world.get(PassportPlugin)
-    passport.set_override("update_passport", update_passport)
+    passport.set_override("update_cli_identity_to_agent_principal", update_cli_identity)
     passport.set_override(
         "query_agent_passport", lambda *_a, **_k: {"mcps": [], "clis": list(clis)}
     )

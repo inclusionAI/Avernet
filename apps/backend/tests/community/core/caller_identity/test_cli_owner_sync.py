@@ -62,6 +62,11 @@ def _world(cli_code: str, *, explicit_caller: bool = True) -> SimpleNamespace:
     repository.compensate_draft_cli_call_type.side_effect = compensate
     passport = MagicMock()
     passport.query_agent_passport.side_effect = lambda *_: deepcopy(passport_state)
+    passport.update_cli_identity_to_agent_principal.side_effect = (
+        lambda *, cli_items, **_: passport_state.update(clis=cli_items)
+    )
+    cli_collector = MagicMock()
+    cli_collector.collect_bot_active_clis.return_value = {cli_code, "local-cli"}
     reconciler = CliPassportScopeReconciler(passport_plugin=passport, identity_repository=repository)
     bot_repository = MagicMock()
     bot_repository.get_by_id_and_entity.return_value = bot
@@ -74,7 +79,7 @@ def _world(cli_code: str, *, explicit_caller: bool = True) -> SimpleNamespace:
         bot_repository=bot_repository, collaborator_repository=MagicMock(),
         lock_repository=lock_repository, mcp_provider=mcp_provider,
         repository=repository, mcp_sync_service=MagicMock(),
-        passport_plugin=passport, cli_scope_reconciler=reconciler,
+        passport_plugin=passport, cli_scope_reconciler=reconciler, cli_collector=cli_collector,
         bcs_caller_sync=MagicMock(),
     )
     return SimpleNamespace(
@@ -93,7 +98,7 @@ async def _update(world, cli_code, mode):
 @pytest.mark.asyncio
 @pytest.mark.parametrize("cli_code", ["dataphin", "deepinsight-cli", "custom-cli"])
 @pytest.mark.parametrize("explicit_caller", [True, False])
-async def test_owner_intent_replaces_history_preserving_complete_scope(cli_code, explicit_caller, caplog):
+async def test_owner_intent_replaces_only_target_identity(cli_code, explicit_caller, caplog):
     world = _world(cli_code, explicit_caller=explicit_caller)
     with caplog.at_level(logging.INFO):
         result = await _update(world, cli_code, McpCallType.OWNER)
@@ -101,21 +106,16 @@ async def test_owner_intent_replaces_history_preserving_complete_scope(cli_code,
     assert result.call_type is McpCallType.OWNER
     assert result.bot_call_type is McpCallType.CALLER
     assert cli_code not in world.sparse
-    scope = world.passport.update_passport.call_args.kwargs["resource_scope"]
-    clis = {item["cli_code"]: item for item in scope["cli_items"]}
+    request = world.passport.update_cli_identity_to_agent_principal.call_args.kwargs
+    clis = {item["cli_code"]: item for item in request["cli_items"]}
     assert clis[cli_code] == {
         "cli_code": cli_code, "identity_mode": "owner", "cli_name": "Target", "cli_desc": "Description",
     }
     assert clis["historical-cli"]["identity_mode"] == "caller"
-    assert clis["local-cli"]["identity_mode"] == "caller"
+    assert clis["local-cli"]["identity_mode"] == "owner"
     assert clis["owner-cli"]["identity_mode"] == "owner"
-    assert scope["mcp_items"] == [
-        {"mcp_code": "historical-mcp", "identity_mode": "caller", "mcp_name": "Retained"},
-        {"mcp_code": "local-mcp", "identity_mode": "caller"},
-        {"mcp_code": "owner-mcp", "identity_mode": "owner"},
-    ]
-    assert scope["mcp_codes"] == ["historical-mcp", "local-mcp", "owner-mcp"]
-    assert "requested_cli_identity_modes=" in caplog.text
+    assert set(request) == {"bot_id", "user_id", "cli_items"}
+    world.passport.update_passport.assert_not_called()
     assert "cli_identity_modes=" in caplog.text
     assert f"'{cli_code}': 'owner'" in caplog.text
     assert "agentpass_cli_scope_update_succeeded" in caplog.text
@@ -130,27 +130,31 @@ async def test_owner_to_caller_still_updates_passport():
     result = await _update(world, "custom-cli", McpCallType.CALLER)
     assert result.call_type is McpCallType.CALLER
     assert world.sparse["custom-cli"] is McpCallType.CALLER
-    assert world.passport.update_passport.call_args.kwargs["resource_scope"]["cli_items"][0]["identity_mode"] == "caller"
+    assert world.passport.update_cli_identity_to_agent_principal.call_args.kwargs["cli_items"][0]["identity_mode"] == "caller"
 
 
 def test_bootstrap_without_intent_keeps_historical_caller():
     world = _world("custom-cli", explicit_caller=False)
     world.reconciler.reconcile(bot=world.bot)
-    assert world.passport.update_passport.call_args.kwargs["resource_scope"]["cli_items"][0]["identity_mode"] == "caller"
+    assert world.passport.update_cli_identity_to_agent_principal.call_args.kwargs["cli_items"][0]["identity_mode"] == "caller"
 
 
-def test_explicit_intent_wins_without_mutating_repository_mapping():
+def test_superseded_explicit_intent_leaves_current_passport_identity():
     world = _world("custom-cli")
-    before = dict(world.sparse)
-    world.reconciler.reconcile(bot=world.bot, requested_cli_identity_modes={"custom-cli": "owner"})
-    assert world.sparse == before
-    assert world.passport.update_passport.call_args.kwargs["resource_scope"]["cli_items"][0]["identity_mode"] == "owner"
+    with pytest.raises(ValueError, match="CLI identity changed"):
+        world.reconciler.ensure_cli_grants(
+            bot=world.bot,
+            items=[{"cli_code": "custom-cli", "identity_mode": "owner"}],
+            require_draft_identity=True,
+        )
+    world.passport.update_cli_identity_to_agent_principal.assert_not_called()
+    assert world.sparse["custom-cli"] is McpCallType.CALLER
 
 
 @pytest.mark.asyncio
 async def test_failed_owner_sync_restores_sparse_caller_and_logs_no_secret(caplog):
     world = _world("custom-cli")
-    world.passport.update_passport.side_effect = RuntimeError("synthetic-private-value")
+    world.passport.update_cli_identity_to_agent_principal.side_effect = RuntimeError("synthetic-private-value")
     with caplog.at_level(logging.INFO), pytest.raises(CallerCliSyncError):
         await _update(world, "custom-cli", McpCallType.OWNER)
     assert world.sparse["custom-cli"] is McpCallType.CALLER
@@ -159,7 +163,7 @@ async def test_failed_owner_sync_restores_sparse_caller_and_logs_no_secret(caplo
     assert compensation["previous_explicit_call_type"] is McpCallType.CALLER
     assert compensation["expected_revision"] == 2
     assert compensation["expected_caller_config_revision"] == 3
-    assert world.passport.update_passport.call_args.kwargs["resource_scope"]["cli_items"][0]["identity_mode"] == "owner"
+    assert world.passport.update_cli_identity_to_agent_principal.call_args.kwargs["cli_items"][0]["identity_mode"] == "owner"
     for event in ("agentpass_cli_scope_update_requested", "agentpass_cli_scope_update_failed", "cli_call_type_update_compensated", "cli_call_type_update_failed"):
         assert event in caplog.text
     assert "RuntimeError" in caplog.text
