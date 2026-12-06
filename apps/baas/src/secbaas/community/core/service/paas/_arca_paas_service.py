@@ -748,7 +748,7 @@ class ArcaPaasService(PaasService):
             self._logger.info(
                 f"Updating outbound operation rule for sandbox: {paas_device_id}"
             )
-            sandbox = self._arca_sandbox_plugin.connect_sync_sandbox(paas_device_id)
+            sandbox = self._connect_for_inspection(paas_device_id)
             update_mode = OutBoundOperationRuleUpdatedMode.REPLACE
             if mode and mode == OutBoundOperationRuleUpdatedMode.APPEND:
                 update_mode = OutBoundOperationRuleUpdatedMode.APPEND
@@ -761,6 +761,8 @@ class ArcaPaasService(PaasService):
                 f"Outbound operation rule updated successfully: {paas_device_id}, result={result}"
             )
             return bool(result)
+        except PaasError:
+            raise
         except ArcaSandboxNotFoundError:
             raise PaasError(
                 ErrorCode.DEVICE_NOT_FOUND,
