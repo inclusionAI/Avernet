@@ -1,0 +1,17 @@
+.task-escort-panel {
+  width: min(1280px, 82vw);
+}
+.task-escort-panel[data-expanded='true'] {
+  width: calc(100vw - 24px);
+}
+@media (max-width: 767px) {
+  .task-escort-panel {
+    width: calc(100vw - 12px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .task-escort-panel {
+    animation: none !important;
+    transition: none !important;
+  }
+}
