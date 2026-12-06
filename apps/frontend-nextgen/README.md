@@ -760,3 +760,9 @@ and derived `AGENT_CONFIG` are not user-owned overrides. See the
 [provenance tests](test/services/botWorkshop/configUserOverrides.test.ts).
 
 Defaults emitted by a fixed application form are inherited, not manual edits. Derived form environment data omits credential fields, including inside arrays.
+
+## TaskEscort run actions
+
+The run list and summary share verified analysis, rerun, diagnosis, approval and
+deletion flows. See [run action contracts and failure semantics](docs/task-escort-run-actions.md)
+and [editor save/publish boundaries](docs/task-escort-authoring.md).

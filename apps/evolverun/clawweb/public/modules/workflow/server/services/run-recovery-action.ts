@@ -75,6 +75,8 @@ type RetrySourceBlocker = "unverified_launch" | "invalid_original_route" | "not_
 export interface RunRecoveryActions {
   /** Inspect persisted retry provenance only; never resolve a sender or contact the Bot. */
   inspectRetrySource?(flowId: string, expectedScope: RunOriginScope): Promise<RetrySourceBlocker | undefined>;
+  /** Inspect persisted rerun provenance/command only, never resolve a sender. */
+  inspectRerunSource?(flowId: string, expectedScope: RunOriginScope): Promise<RetrySourceBlocker | undefined>;
   readonly deliveryMode?: RunRecoveryDeliveryMode;
   /** Host verifies the original Bot/device for retry and rerun; neither targets the old conversation. */
   readonly retryInNewSession?: true;
@@ -167,6 +169,28 @@ export function createRunRecoveryActions(deps: RunRecoveryDependencies): RunReco
           requireOriginalSession(run, provenance);
         }
       } catch (error) {
+        if (error instanceof RunRecoveryError) {
+          if (error.code === "not_eligible") return "not_eligible";
+          if (error.code === "invalid_source") return "invalid_original_route";
+        }
+        throw error;
+      }
+    },
+    async inspectRerunSource(flowId, expectedScope) {
+      try {
+        const run = await load(flowId);
+        assertScope(run, expectedScope);
+        if (readResultSaveFailure(run.result_json)) return "not_eligible";
+        const provenance = fresh ? readBotRecoveryProvenance(run) : readRecoveryProvenance(run);
+        requireOriginalBot(run, provenance);
+        await resolveRecoveryRerunCommand({
+          workflowId: run.workflow_id, inputJson: run.input_json, paramsJson: run.params_json, triggeredBy: run.triggered_by,
+          markers: { env: run.env, tag: run.tag },
+          ...(deliveryMode === "openclaw-message" && { pinWorkflowId: true as const }),
+          lookupBoundCommands: async () => ((await deps.facadeRepo?.findByWorkflowId(run.workflow_id)) ?? []).map(row => row.command),
+        });
+      } catch (error) {
+        if (error instanceof InvalidRecoveryLaunchInput) return "invalid_original_route";
         if (error instanceof RunRecoveryError) {
           if (error.code === "not_eligible") return "not_eligible";
           if (error.code === "invalid_source") return "invalid_original_route";

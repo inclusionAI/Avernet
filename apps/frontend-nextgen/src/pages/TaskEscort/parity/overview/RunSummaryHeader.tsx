@@ -2,7 +2,9 @@ import { overviewDuration, overviewTime } from '@/domain/taskEscortParity/overvi
 import type { OverviewDetailedRun, OverviewNodeExecution } from '@/domain/taskEscortParity/overviewTypes';
 import { summarizeWorkflowRun } from '@/domain/taskEscortParity/runProgress';
 import { useMemo } from 'react';
-import { Button, OverviewStatus, UnavailableActions, writeUnavailable } from './OverviewShared';
+import { Button, OverviewStatus } from './OverviewShared';
+import type { RunActionKind } from '@/hooks/taskEscortParity/useRunActions';
+import { RunActionsBar } from './RunActionsBar';
 import { RunLaunchDetails } from './RunLaunchDetails';
 
 function Facts({ values }: { values: Array<[string, string | number | null | undefined]> }) {
@@ -22,10 +24,12 @@ export function RunSummaryHeader({
   run,
   nodes,
   onRefresh,
+  onAction,
 }: {
   run: OverviewDetailedRun;
   nodes: OverviewNodeExecution[];
   onRefresh: () => void;
+  onAction?: (kind: RunActionKind, run: OverviewDetailedRun) => void;
 }) {
   const { succeeded, failed, total } = useMemo(() => summarizeWorkflowRun({ run, nodes }), [run, nodes]);
   const progressKnown = total !== null && succeeded !== null && failed !== null;
@@ -42,12 +46,12 @@ export function RunSummaryHeader({
       </header>
       <section aria-label="运行操作" className="mt-4 space-y-2 border-b border-border pb-4">
         <div className="flex flex-wrap justify-end gap-2">
-          <UnavailableActions runId={run.id} />
+          {onAction && <RunActionsBar run={run} onOpen={(kind) => onAction(kind, run)} />}
           <Button variant="outline" size="sm" onClick={onRefresh}>
             刷新详情
           </Button>
         </div>
-        <p className="text-[11px] text-muted-foreground">{writeUnavailable}</p>
+        <p className="text-[11px] text-muted-foreground">操作权限由当前登录会话核验；请求受理不代表执行完成。</p>
       </section>
       <section aria-label="运行身份" className="py-4">
         <h3 className="run-group-heading">
