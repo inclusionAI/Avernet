@@ -42,6 +42,7 @@ from agentclaw.community.core.repository.implementations.skill_center.tables imp
     mcp_installations,
     bot_mcp_configs,
 )
+from agentclaw.community.core.skill_center.cli_models import SkillSetCli
 from agentclaw.community.core.skill_center.errors import (
     SkillSetControlPlaneConflictError,
     SkillSetControlPlaneNotFoundError,
@@ -73,6 +74,7 @@ class ApplySkillSetCommands:
     def _apply_facts(self, session, rows):
         skills_by_set = defaultdict(list)
         mcps_by_set = defaultdict(list)
+        clis_by_set = defaultdict(list)
         for ids in batched((row.id for row in rows), 500):
             for member in self._scope(session.query(SkillSetSkill), SkillSetSkill).filter(
                 SkillSetSkill.skill_set_id.in_(ids)
@@ -82,6 +84,10 @@ class ApplySkillSetCommands:
                 SkillSetMCPServer.skill_set_id.in_(ids)
             ):
                 mcps_by_set[member.skill_set_id].append(member)
+            for set_id, cli_code in self._scope(
+                session.query(SkillSetCli.skill_set_id, SkillSetCli.cli_code), SkillSetCli
+            ).filter(SkillSetCli.skill_set_id.in_(ids)):
+                clis_by_set[set_id].append(cli_code)
         result = []
         for row in rows:
             skills = skills_by_set[row.id]
@@ -101,9 +107,7 @@ class ApplySkillSetCommands:
                             for member in skills
                         )
                     ),
-                    cli_codes=() if row.is_default else tuple(
-                        sorted(member.cli_code for member in cli_members(session, int(row.id)))
-                    ),
+                    cli_codes=() if row.is_default else tuple(sorted(clis_by_set[row.id])),
                 )
             )
         return tuple(result)

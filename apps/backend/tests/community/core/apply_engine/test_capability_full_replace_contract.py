@@ -590,9 +590,9 @@ async def test_combined_full_replace_dry_run_and_apply_use_real_persistence():
 @pytest.mark.asyncio
 @pytest.mark.parametrize("active", [False, True])
 async def test_manifest_market_cli_replace_checks_current_set_before_deleting_it(active):
-    from unittest.mock import AsyncMock
+    from unittest.mock import AsyncMock, Mock
 
-    delivery = AsyncMock()
+    delivery = SimpleNamespace(queue=AsyncMock(), recompute_caller=Mock())
     db, _, _, _, orchestrator, _, bot, _ = _rig(
         overlap=False, engine="openclaw", cli_delivery=delivery,
     )
