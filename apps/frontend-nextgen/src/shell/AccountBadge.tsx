@@ -2,8 +2,8 @@
 // Open Core：listMyBots human[0]；内部 overlay：staff_id + __TERN__.user。本组件零感知差异。
 // 用户状态由其他业务区域表达，侧栏只展示头像和名称。Open Core（无 internal import）。
 // 「个人信息」弹窗（collab-permission-entry-migration AC-12~15）：点击头像/用户名统一打开；
-// internal 含工号/部门与部门同步；Open Core 弹窗底部为唯一「退出登录」入口（原 Popover 退出菜单退役）。
-// 退出编排（POST /openapi/v1/auth/logout → 成功刷新；失败 toast）经 useAccountLogout 收口在 useExternalAuth 内。
+// internal 含工号/部门与部门同步；登录形态支持退出时弹窗底部为唯一「退出登录」入口
+// （原 Popover 退出菜单退役）。退出编排经 useAccountLogout 按登录策略分流。
 import { Button } from '@/components/ui';
 import { Avatar } from '@/components/ui/Avatar';
 import { useAccountLogout } from '@/hooks/useAccountLogout';
@@ -39,12 +39,14 @@ function ReadyAccountBadge({
   user,
   canLogout,
   isLoggingOut,
+  logoutError,
   logout,
   collapsed = false,
 }: {
   user: AccountUser;
   canLogout: boolean;
   isLoggingOut: boolean;
+  logoutError?: string | null;
   logout: () => Promise<void>;
   /** 折叠态侧栏（w-14 icon 列）：仅渲染头像，弹窗交互保持。 */
   collapsed?: boolean;
@@ -80,6 +82,7 @@ function ReadyAccountBadge({
           user={user}
           canLogout={canLogout}
           isLoggingOut={isLoggingOut}
+          logoutError={logoutError}
           onLogout={logout}
           onClose={() => setInfoOpen(false)}
         />
@@ -93,7 +96,7 @@ export function AccountBadge({
   collapsed = false,
 }: { currentUser?: AccountUser | null; collapsed?: boolean } = {}) {
   const { identity, status } = useHumanIdentity();
-  const { canLogout, isLoggingOut, logout } = useAccountLogout();
+  const { canLogout, isLoggingOut, logoutError, logout } = useAccountLogout();
 
   // 显式传入时用于壳层集成和测试；未传入时走真实身份 Hook。两条路径都提供弹窗与退出入口。
   if (currentUser !== undefined) {
@@ -102,6 +105,7 @@ export function AccountBadge({
         user={{ displayName: currentUser?.displayName ?? '当前用户', avatarUrl: currentUser?.avatarUrl }}
         canLogout={canLogout}
         isLoggingOut={isLoggingOut}
+        logoutError={logoutError}
         logout={logout}
         collapsed={collapsed}
       />
@@ -152,6 +156,7 @@ export function AccountBadge({
       user={{ displayName: identity.displayName, avatarUrl: identity.avatarUrl }}
       canLogout={canLogout}
       isLoggingOut={isLoggingOut}
+      logoutError={logoutError}
       logout={logout}
       collapsed={collapsed}
     />

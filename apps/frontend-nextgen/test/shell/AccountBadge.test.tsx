@@ -53,7 +53,12 @@ const READY_IDENTITY: UseHumanIdentityResult = {
 describe('AccountBadge', () => {
   beforeEach(() => {
     mockIdentity = { identity: null, status: 'error' };
-    mockAccountLogout = { canLogout: false, isLoggingOut: false, logout: jest.fn<() => Promise<void>>() };
+    mockAccountLogout = {
+      canLogout: false,
+      isLoggingOut: false,
+      logoutError: null,
+      logout: jest.fn<() => Promise<void>>(),
+    };
     mockPrivacy.loading = false;
     mockPrivacy.error = null;
   });
@@ -79,7 +84,12 @@ describe('AccountBadge', () => {
   });
 
   it('Open Core 形态：点头像打开「个人信息」弹窗，退出登录唯一入口在弹窗内（AC-12/14）', () => {
-    mockAccountLogout = { canLogout: true, isLoggingOut: false, logout: jest.fn<() => Promise<void>>() };
+    mockAccountLogout = {
+      canLogout: true,
+      isLoggingOut: false,
+      logoutError: null,
+      logout: jest.fn<() => Promise<void>>(),
+    };
     render(<AccountBadge currentUser={{ displayName: '验收用户' }} />);
 
     expect(screen.queryByText('退出登录')).not.toBeInTheDocument();
@@ -92,14 +102,19 @@ describe('AccountBadge', () => {
   });
 
   it('退出执行中（isLoggingOut）：弹窗内退出登录按钮 disabled', () => {
-    mockAccountLogout = { canLogout: true, isLoggingOut: true, logout: jest.fn<() => Promise<void>>() };
+    mockAccountLogout = {
+      canLogout: true,
+      isLoggingOut: true,
+      logoutError: null,
+      logout: jest.fn<() => Promise<void>>(),
+    };
     render(<AccountBadge currentUser={{ displayName: '验收用户' }} />);
 
     fireEvent.click(screen.getByText('验收用户'));
     expect(screen.getByText('退出登录').closest('button')).toBeDisabled();
   });
 
-  it('internal 形态（canLogout=false）：点头像同样打开弹窗，弹窗内无退出登录（AC-12/13）', () => {
+  it('canLogout=false 时：点头像同样打开弹窗，弹窗内无退出登录（AC-12/13）', () => {
     render(<AccountBadge currentUser={{ displayName: '验收用户' }} />);
 
     fireEvent.click(screen.getByText('验收用户'));
@@ -108,7 +123,12 @@ describe('AccountBadge', () => {
   });
 
   it('hook 路径（不传 currentUser）：ready 身份时同样打开个人信息弹窗', () => {
-    mockAccountLogout = { canLogout: true, isLoggingOut: false, logout: jest.fn<() => Promise<void>>() };
+    mockAccountLogout = {
+      canLogout: true,
+      isLoggingOut: false,
+      logoutError: null,
+      logout: jest.fn<() => Promise<void>>(),
+    };
     mockIdentity = READY_IDENTITY;
     render(<AccountBadge />);
 
@@ -118,7 +138,12 @@ describe('AccountBadge', () => {
   });
 
   it('hook 路径未登录（error）：维持「未登录」占位，点击不打开弹窗', () => {
-    mockAccountLogout = { canLogout: true, isLoggingOut: false, logout: jest.fn<() => Promise<void>>() };
+    mockAccountLogout = {
+      canLogout: true,
+      isLoggingOut: false,
+      logoutError: null,
+      logout: jest.fn<() => Promise<void>>(),
+    };
     render(<AccountBadge />);
 
     expect(screen.getByText('未登录')).toBeInTheDocument();

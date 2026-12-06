@@ -1,8 +1,9 @@
 /**
  * 左下角账号身份「个人信息」弹窗（collab-permission-entry-migration AC-12~15）：
  * 内外统一交互（点击头像/用户名打开）；internal 展示工号/部门路径与「同步用户部门信息」
- * icon 按钮（IconButton + RefreshCw 现状形态，D13）；Open Core 无工号/部门行（认证身份零 org 请求），
- * 并在弹窗底部提供唯一「退出登录」入口（原 Popover 退出菜单随本迁移退役，D12 方案 2）。
+ * icon 按钮（IconButton + RefreshCw 现状形态，D13）；Open Core 无工号/部门行（认证身份零 org 请求）。
+ * 登录形态支持退出时（`canLogout`，由 useAccountLogout 门控），在弹窗底部提供唯一「退出登录」入口
+ * （原 Popover 退出菜单随本迁移退役，D12 方案 2）。
  * 数据面复用协作权限域 currentUser 加载范围与部门刷新链路（不请求 Bot 列表）。
  */
 import { getCapabilities } from '@/capabilities';
@@ -22,14 +23,23 @@ export interface PersonalInfoUser {
 
 interface PersonalInfoDialogProps {
   user: PersonalInfoUser;
-  /** Open Core（oauth-provider）渲染退出按钮；internal（ace-gateway）无退出（useAccountLogout 口径）。 */
+  /** 是否渲染退出按钮；由 useAccountLogout 按登录策略与 ACE 登出地址可用性判定。 */
   canLogout: boolean;
   isLoggingOut: boolean;
+  /** 退出失败提示（ace-gateway 跳转异常/地址非法时由 hook 给出）；无错误时不传或传 null。 */
+  logoutError?: string | null;
   onLogout: () => Promise<void>;
   onClose: () => void;
 }
 
-export function PersonalInfoDialog({ user, canLogout, isLoggingOut, onLogout, onClose }: PersonalInfoDialogProps) {
+export function PersonalInfoDialog({
+  user,
+  canLogout,
+  isLoggingOut,
+  logoutError,
+  onLogout,
+  onClose,
+}: PersonalInfoDialogProps) {
   const privacy = useCollaborationPrivacy();
   const { identity: accountIdentity } = useHumanIdentity();
   const presentation = getCapabilities().getUserProfilePresentation().value;
@@ -76,14 +86,21 @@ export function PersonalInfoDialog({ user, canLogout, isLoggingOut, onLogout, on
         )}
         {canLogout ? (
           <ModalFooter>
-            <Button
-              variant="outline"
-              disabled={isLoggingOut}
-              leftIcon={<LogOut className="h-4 w-4" aria-hidden />}
-              onClick={() => void onLogout()}
-            >
-              退出登录
-            </Button>
+            <div className="flex w-full flex-col items-end gap-2">
+              {logoutError ? (
+                <p role="alert" className="text-sm text-destructive">
+                  {logoutError}
+                </p>
+              ) : null}
+              <Button
+                variant="outline"
+                disabled={isLoggingOut}
+                leftIcon={<LogOut className="h-4 w-4" aria-hidden />}
+                onClick={() => void onLogout()}
+              >
+                退出登录
+              </Button>
+            </div>
           </ModalFooter>
         ) : null}
       </ModalContent>
