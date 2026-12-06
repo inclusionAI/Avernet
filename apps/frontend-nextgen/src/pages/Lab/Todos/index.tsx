@@ -1,7 +1,7 @@
 import { PageHeader } from '@/components/Common/PageHeader';
 import type { BotTeamRecord, TodoBotOption, TodoExecutorOption, TodoOwner } from '@/domain/todos/models';
 import { useHumanIdentity } from '@/hooks/useHumanIdentity';
-import { useTodoSpaces } from '@/hooks/useTodoSpaces';
+import { initSpaceContext, useSpaceContext } from '@/hooks/useSpaceContext';
 import { useTodos } from '@/hooks/useTodos';
 import { loadBotTeams, loadTodoBots, loadTodoOwners } from '@/services/todos/todoService';
 import { safeReportError } from '@/utils/errorToast';
@@ -19,14 +19,11 @@ type TodoWorkbenchView = 'list' | 'bot-teams' | 'automation';
 
 /** 实验室待办工作台：待办列表、Bot 小队、Dima 导入与自动化入口。 */
 export default function LabTodosPage() {
-  const {
-    currentSpace,
-    currentSpaceId,
-    initialized: spaceInitialized,
-    loading: spaceLoading,
-    error: spaceError,
-    refresh: refreshSpaces,
-  } = useTodoSpaces();
+  const currentSpace = useSpaceContext((state) => state.currentSpace);
+  const currentSpaceId = useSpaceContext((state) => state.currentSpaceId);
+  const spaceInitialized = useSpaceContext((state) => state.initialized);
+  const spaceLoading = useSpaceContext((state) => state.loading);
+  const spaceError = useSpaceContext((state) => state.error);
   const { identity: humanIdentity } = useHumanIdentity();
   const currentUserId = humanIdentity?.userId.trim() || undefined;
   const currentUserName = humanIdentity?.displayName.trim() || currentUserId;
@@ -248,7 +245,7 @@ export default function LabTodosPage() {
           error={spaceInitialized ? todos.error : (spaceError ?? todos.error)}
           onRetry={() => {
             if (!spaceInitialized) {
-              void refreshSpaces();
+              void initSpaceContext();
               return;
             }
             void todos.refresh();
