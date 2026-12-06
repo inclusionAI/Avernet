@@ -5,8 +5,12 @@ The Skill Center context governs Skill assets, their references, and the capabil
 ## Language
 
 **Effective Capability**:
-A Skill or MCP that a Bot is intended to use. Its desired state is independent of whether Runtime delivery has converged.
+A Skill, MCP, or CLI that a Bot is intended to use. Its desired state is independent of whether Runtime delivery has converged.
 _Avoid_: Active file, mounted asset
+
+**Legacy Runtime CLI**:
+A dynamic CLI already present in a Bot's runtime outside platform management. It is observable as read-only runtime state and becomes effective only through explicit adoption.
+_Avoid_: Effective CLI, managed installation
 
 **Installation**:
 The fact that one capability is currently effective for one Bot. Absence is the inactive state.
