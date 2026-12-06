@@ -1,6 +1,5 @@
 import type { PageId } from '@/domain/taskEscortWorkspace/types';
 
-type FormalPage = Exclude<PageId, 'workbench'>;
 const detailKeys = [
   'baseline',
   'current',
@@ -21,11 +20,11 @@ export function hasWorkspaceTarget(search: string): boolean {
   return ['view', 'tab', 'evoTab', 'workflowId', ...detailKeys].some((key) => query.has(key));
 }
 
-const aliases: Record<string, FormalPage> = {
+const aliases: Record<string, PageId> = {
   dashboard: 'dashboard',
   runs: 'runs',
   overview: 'runs',
-  workbench: 'issues',
+  workbench: 'workbench',
   issues: 'issues',
   diagnosis: 'issues',
   suggestions: 'issues',
@@ -35,7 +34,7 @@ const aliases: Record<string, FormalPage> = {
   settings: 'settings',
   management: 'settings',
 };
-export function readWorkspacePage(search: string): FormalPage {
+export function readWorkspacePage(search: string): PageId {
   const query = new URLSearchParams(search);
   const view = query.get('view');
   if (view) return Object.prototype.hasOwnProperty.call(aliases, view) ? aliases[view] : 'dashboard';
@@ -64,13 +63,14 @@ export function workspaceNavigationSearch(
     if (value === undefined) query.delete(key);
     else query.set(key, value);
   }
-  const target = page === 'workbench' ? 'issues' : page;
+  const target = page;
   query.delete('demo');
   query.delete('productNavigation');
   query.set('view', target);
   const tab = {
     dashboard: 'dashboard',
     runs: 'overview',
+    workbench: 'workbench',
     issues: 'evolution',
     experiences: 'evolution',
     editor: 'editor',

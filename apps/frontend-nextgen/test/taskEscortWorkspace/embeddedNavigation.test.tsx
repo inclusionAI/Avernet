@@ -127,15 +127,16 @@ it('routes sequential workflow navigation and selection through memory without t
     navigate('workbench', { runId: 'old-run', analysisId: 'old-analysis' });
     selectWorkflow('b');
   });
-  expect(result.current.page).toBe('issues');
+  expect(result.current.page).toBe('workbench');
   expect(result.current.context.workflowId).toBe('b');
-  expect(Object.fromEntries(new URLSearchParams(memory.location.search))).toMatchObject({
-    view: 'issues',
+  const query = Object.fromEntries(new URLSearchParams(memory.location.search));
+  expect(query).toMatchObject({
+    view: 'workbench',
     workflowId: 'b',
     host: 'drawer',
-    tab: 'evolution',
-    evoTab: 'diagnosis',
+    tab: 'workbench',
   });
+  expect(query).not.toHaveProperty('evoTab');
   expect(memory.location.search).not.toMatch(/runId|analysisId/);
   expect(memory.location.hash).toBe('#detail');
   const beforeInvalidSelection = memory.location;

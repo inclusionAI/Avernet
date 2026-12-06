@@ -2,8 +2,10 @@
 import { TaskEscortNavigationProvider } from '@/contexts/TaskEscortNavigationContext';
 import type { TaskEscortParityContext } from '@/domain/taskEscortParity/types';
 import { TASK_ESCORT_PATH } from '@/domain/taskEscortWorkspace/routes';
+import type { ApprovalScope } from '@/hooks/approvalWorkbench';
 import { useEditorAuthoringNavigation } from '@/hooks/taskEscortParity/useEditorAuthoringNavigation';
 import TaskEscortPage from '@/pages/TaskEscort';
+import { ApprovalWorkbench } from '@/pages/TaskEscort/ApprovalWorkbench';
 import { Dashboard } from '@/pages/TaskEscort/Dashboard';
 import { taskEscortService } from '@/services/taskEscort/taskEscortService';
 import { workflowAuthoringService } from '@/services/taskEscortParity/workflowAuthoringService';
@@ -69,6 +71,11 @@ jest.mock(
   { virtual: true },
 );
 jest.mock('@/pages/TaskEscort/Dashboard', () => ({ Dashboard: jest.fn(() => <h1>数据大盘</h1>) }));
+jest.mock('@/pages/TaskEscort/ApprovalWorkbench', () => ({
+  ApprovalWorkbench: jest.fn(({ scope }: { scope: ApprovalScope }) => (
+    <div data-testid="approval-workbench">global-approvals:{scope.key}:{String(scope.ready)}</div>
+  )),
+}));
 jest.mock('@umijs/max', () => {
   const router = require('history').createMemoryHistory();
   const React = require('react');
@@ -159,13 +166,48 @@ it.each(navigationCases.flatMap((entry) => [false, true].map((legacy) => ({ ...e
         .queryAllByRole('tab', { selected: true })
         .map((tab) => tab.textContent?.trim()),
     ).toEqual(selectedLabels);
-    expect(within(nav).getByRole('tab', { name: '工作台' })).toBeDisabled();
+    expect(within(nav).getByRole('tab', { name: '工作台' })).toBeEnabled();
+    expect(within(nav).getByRole('tab', { name: '工作台' }).textContent?.trim()).toBe('工作台');
     expect(taskEscortService.listWorkflows).not.toHaveBeenCalled();
     expect(taskEscortService.listFlowRuns).not.toHaveBeenCalled();
     const root = container.querySelector('.task-escort-workspace-root')!;
     expect(root.textContent).not.toMatch(/DEMO|无工作流|演示|合成|研发效能|真实只读|护航工作台/i);
     expect(screen.getByRole('button', { name: '产品导航' })).toHaveAttribute('aria-pressed', 'false');
     expect(screen.getByRole('button', { name: '工作区' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.queryByRole('tab', { name: '进化任务' })).not.toBeInTheDocument();
+  },
+);
+
+it.each([false, true])(
+  'workbench legacy=%s has a global header and enabled tabs without workflow metadata or pending totals',
+  async (legacy) => {
+    history.replace(`/evolution-factory/task-escort?view=workbench${legacy ? '&demo=1' : ''}`);
+    const { container } = render(<TaskEscortPage />);
+    expect(await screen.findByTestId('approval-workbench')).toBeInTheDocument();
+    await waitFor(() => expect(read).toHaveBeenCalledTimes(1));
+    expectNoSecondarySidebar(container);
+    expect(screen.getByRole('heading', { name: '任务护航', level: 1 })).toBeInTheDocument();
+    expect(screen.getByText('全局审批 · 不受当前工作流选择影响')).toBeInTheDocument();
+    expect(screen.queryByRole('combobox', { name: /切换工作流/ })).not.toBeInTheDocument();
+    expect(screen.queryByText('0 次运行')).not.toBeInTheDocument();
+    const nav = screen.getByRole('tablist', { name: '任务护航导航' });
+    const tabs = within(nav).getAllByRole('tab');
+    expect(tabs).toHaveLength(6);
+    workspaceLabels.forEach((label, index) => expect(tabs[index]).toHaveAccessibleName(label));
+    expect(within(nav).queryByRole('tab', { name: '数据大盘' })).not.toBeInTheDocument();
+    expect(within(nav).getAllByRole('tab', { selected: true })).toEqual([
+      within(nav).getByRole('tab', { name: '工作台' }),
+    ]);
+    expect(within(nav).getByRole('tab', { name: '工作台' })).toBeEnabled();
+    expect(within(nav).getByRole('tab', { name: '工作台' }).textContent?.trim()).toBe('工作台');
+    expect(screen.queryByText(/待审批.*\d|\d.*待审批/)).not.toBeInTheDocument();
+    expect(taskEscortService.listWorkflows).not.toHaveBeenCalled();
+    expect(taskEscortService.listFlowRuns).not.toHaveBeenCalled();
+    expect(container.querySelector('.task-escort-workspace-root')!.textContent).not.toMatch(
+      /DEMO|无工作流|演示|合成|研发效能|真实只读|护航工作台/i,
+    );
+    expect(screen.getByRole('button', { name: '产品导航' })).toBeEnabled();
+    expect(screen.queryByRole('button', { name: '工作区' })).not.toBeInTheDocument();
     expect(screen.queryByRole('tab', { name: '进化任务' })).not.toBeInTheDocument();
   },
 );
@@ -195,25 +237,34 @@ it('missing metadata stays unknown instead of becoming fabricated totals, owners
   expect(screen.queryByText(/负责人/)).not.toBeInTheDocument();
 });
 
-it('reference aliases and old workbench deep links reach the new typed leaves and preserve actual focus', async () => {
-  history.replace('/evolution-factory/task-escort?view=workbench&workflowId=real-a&runId=actual-run');
+it.each(['view', 'tab'])('workbench deep links using %s open global approvals and preserve workflow focus when leaving', async (key) => {
+  history.replace(`/evolution-factory/task-escort?${key}=workbench&workflowId=real-a&runId=actual-run`);
   render(<TaskEscortPage />);
-  expect(await screen.findByTestId('parity-leaf')).toHaveTextContent('issues:real-a:actual-run');
+  expect(await screen.findByTestId('approval-workbench')).toHaveTextContent('global-approvals:user-a:space-a:true');
+  expect(jest.mocked(ApprovalWorkbench).mock.calls.at(-1)![0]).toEqual({ scope: mockScope });
+  expect(screen.queryByTestId('parity-leaf')).not.toBeInTheDocument();
+  expect(mockLeafReads).not.toHaveBeenCalled();
+  await waitFor(() => expect(read).toHaveBeenCalledTimes(1));
+  await act(async () => {
+    await read.mock.results.at(-1)!.value;
+  });
   fireEvent.click(screen.getByRole('tab', { name: '可复用经验' }));
   expect(await screen.findByTestId('parity-leaf')).toHaveTextContent('experiences:real-a:actual-run');
+  expect(screen.queryByTestId('approval-workbench')).not.toBeInTheDocument();
 });
 
 it('navigation removes old demo but preserves host query/hash, and does not refetch generic samples', async () => {
   history.replace('/evolution-factory/task-escort?view=runs&demo=1&host=yes#detail');
   render(<TaskEscortPage />);
   await waitFor(() => expect(read).toHaveBeenCalledTimes(1));
-  for (const [id, label] of items.slice(1)) {
+  for (const [id, label] of [...items.slice(1), ['workbench', '工作台']]) {
     fireEvent.click(screen.getByRole('tab', { name: label }));
     expect(new URLSearchParams(history.location.search).get('view')).toBe(id);
     expect(history.location.search).not.toContain('demo=');
     expect(history.location.search).toContain('host=yes');
     expect(history.location.hash).toBe('#detail');
-    await screen.findByTestId('parity-leaf');
+    if (id === 'workbench') await screen.findByTestId('approval-workbench');
+    else await screen.findByTestId('parity-leaf');
   }
   expect(read).toHaveBeenCalledTimes(1);
   expect(taskEscortService.listFlowRuns).not.toHaveBeenCalled();
@@ -243,10 +294,15 @@ it('dashboard keeps the actual legacy controller/scope, with sequential context 
     props.demo.setWorkflowId('real-b');
   });
   expect(Object.fromEntries(new URLSearchParams(history.location.search))).toMatchObject({
-    view: 'issues',
+    view: 'workbench',
     workflowId: 'real-b',
   });
-  expect(await screen.findByTestId('parity-leaf')).toHaveTextContent('issues:real-b:');
+  expect(await screen.findByTestId('approval-workbench')).toBeInTheDocument();
+  expect(jest.mocked(ApprovalWorkbench).mock.calls.at(-1)![0]).toEqual({ scope: mockScope });
+  expect(screen.queryByTestId('parity-leaf')).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('tab', { name: '运行概览' }));
+  expect(await screen.findByTestId('parity-leaf')).toHaveTextContent('runs:real-b:');
+  expect(read).toHaveBeenCalledTimes(1);
 });
 
 it.each(['403 forbidden', '工作流列表格式无效'])(
@@ -650,21 +706,67 @@ it.each(items.slice(1))(
   },
 );
 
-it('disabled workbench cannot navigate to issues or present fabricated pending totals', async () => {
-  history.replace('/evolution-factory/task-escort?view=runs&workflowId=real-a&runId=actual-run#detail');
+it('enabled workbench opens global approvals, not issues, without fabricating pending totals', async () => {
+  history.replace('/evolution-factory/task-escort?view=runs&workflowId=real-a&runId=actual-run&host=yes#detail');
   render(<TaskEscortPage />);
   await screen.findByTestId('parity-leaf');
   const workbench = screen.getByRole('tab', { name: '工作台' });
-  expect(workbench).toBeDisabled();
-  expect(workbench).toHaveAccessibleDescription(/读写/);
-  expect(workbench).toHaveAccessibleDescription(/未接入|尚未接入|暂未接入/);
+  expect(workbench).toBeEnabled();
+  expect(workbench).not.toHaveAttribute('aria-describedby');
   expect(workbench.textContent?.trim()).toBe('工作台');
-  const before = history.location;
   const readsBefore = mockLeafReads.mock.calls.length;
   fireEvent.click(workbench);
-  expect(history.location).toBe(before);
+  const panel = screen.getByRole('tabpanel', { name: '工作台' });
+  expect(await within(panel).findByTestId('approval-workbench')).toHaveTextContent('global-approvals:user-a:space-a:true');
+  expect(workbench).toHaveAttribute('aria-selected', 'true');
+  expect(workbench).toHaveAttribute('aria-controls', panel.id);
+  expect(panel).toHaveAttribute('aria-labelledby', workbench.id);
+  expect(workbench.textContent?.trim()).toBe('工作台');
+  expect(screen.queryByText(/待审批.*\d|\d.*待审批/)).not.toBeInTheDocument();
+  expect(Object.fromEntries(new URLSearchParams(history.location.search))).toMatchObject({
+    view: 'workbench', workflowId: 'real-a', runId: 'actual-run', host: 'yes',
+  });
+  expect(history.location.hash).toBe('#detail');
   expect(mockLeafReads).toHaveBeenCalledTimes(readsBefore);
-  expect(screen.getByTestId('parity-leaf')).toHaveTextContent('runs:real-a:actual-run');
+  expect(screen.queryByTestId('parity-leaf')).not.toBeInTheDocument();
+  expect(jest.mocked(ApprovalWorkbench).mock.calls.at(-1)![0]).toEqual({ scope: mockScope });
+  expect(screen.queryByRole('combobox', { name: /切换工作流/ })).not.toBeInTheDocument();
+  expect(read).toHaveBeenCalledTimes(1);
+});
+
+it.each(['loading', 'failed', 'empty', 'inaccessible'])('global workbench remains reachable when workflow metadata is %s', async (state) => {
+  let resolveWorkflows!: (value: typeof rows) => void;
+  let rejectWorkflows!: (reason: Error) => void;
+  const workflows = new Promise<typeof rows>((resolve, reject) => {
+    resolveWorkflows = resolve;
+    rejectWorkflows = reject;
+  });
+  read.mockReturnValueOnce(workflows);
+  const workflowQuery = state === 'empty' ? '' : '&workflowId=missing';
+  history.replace(`/evolution-factory/task-escort?view=workbench${workflowQuery}&runId=actual-run&host=yes#detail`);
+  const before = history.location;
+  const { container } = render(<TaskEscortPage />);
+  await waitFor(() => expect(read).toHaveBeenCalledTimes(1));
+  expect(screen.getByTestId('approval-workbench')).toBeInTheDocument();
+  if (state !== 'loading') {
+    await act(async () => {
+      if (state === 'failed') rejectWorkflows(new Error('workflow metadata unavailable'));
+      else resolveWorkflows(state === 'empty' ? [] : rows);
+    });
+  }
+  expect(screen.getByTestId('approval-workbench')).toHaveTextContent('global-approvals:user-a:space-a:true');
+  expect(jest.mocked(ApprovalWorkbench).mock.calls.at(-1)![0]).toEqual({ scope: mockScope });
+  expect(screen.getByRole('tab', { name: '工作台', selected: true })).toBeEnabled();
+  expect(screen.queryByRole('status')).not.toBeInTheDocument();
+  expect(screen.queryByText(/workflow metadata unavailable|所选工作流不存在/)).not.toBeInTheDocument();
+  expect(screen.queryByRole('heading', { name: /让任务执行有迹可循/ })).not.toBeInTheDocument();
+  expect(screen.queryByRole('combobox', { name: /切换工作流/ })).not.toBeInTheDocument();
+  expect(screen.queryByTestId('parity-leaf')).not.toBeInTheDocument();
+  expect(mockLeafReads).not.toHaveBeenCalled();
+  expect(Dashboard).not.toHaveBeenCalled();
+  expect(history.location).toBe(before);
+  expectNoSecondarySidebar(container);
+  if (state === 'loading') await act(async () => resolveWorkflows(rows));
 });
 
 it.each([
@@ -753,7 +855,13 @@ it('embeds the formal tab shell with real workflow selection without changing ch
   expect(screen.queryByRole('heading', { name: /让任务执行有迹可循/ })).not.toBeInTheDocument();
   expectNoSecondarySidebar(container);
   expect(screen.getByRole('tablist', { name: '任务护航导航' })).toBeInTheDocument();
-  expect(screen.getByRole('tab', { name: '工作台' })).toBeDisabled();
+  const workbench = screen.getByRole('tab', { name: '工作台' });
+  expect(workbench).toBeEnabled();
+  fireEvent.click(workbench);
+  expect(await screen.findByTestId('approval-workbench')).toHaveTextContent('global-approvals:user-a:space-a:true');
+  expect(workbench).toHaveAttribute('aria-selected', 'true');
+  expect(new URLSearchParams(memory.location.search).get('view')).toBe('workbench');
+  expect(history.location).toBe(chatLocation);
   fireEvent.click(screen.getByRole('tab', { name: '问题与优化' }));
   expect(await screen.findByTestId('parity-leaf')).toHaveTextContent('issues:real-a:');
   fireEvent.click(screen.getByRole('combobox', { name: /切换工作流/ }));

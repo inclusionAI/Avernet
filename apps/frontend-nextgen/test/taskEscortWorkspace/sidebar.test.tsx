@@ -34,7 +34,7 @@ afterEach(() => {
   jest.restoreAllMocks();
 });
 
-it('renders the six DEMO destinations as horizontal tabs, not a branded secondary sidebar', () => {
+it('renders the six workspace destinations as horizontal tabs, not a branded secondary sidebar', () => {
   const { container } = render(<Harness />);
   const list = screen.getByRole('tablist', { name: '任务护航导航' });
   expect(list).toHaveAttribute('aria-orientation', 'horizontal');
@@ -52,25 +52,34 @@ it('renders the six DEMO destinations as horizontal tabs, not a branded secondar
   expect(screen.queryByText('TASK GUARD')).not.toBeInTheDocument();
 });
 
-it('keeps unconnected workbench disabled with an accessible real-read/write explanation and no sample count', async () => {
+it('opens the enabled workbench destination with accessible selection and no sample count', async () => {
   const user = userEvent.setup();
   render(<Harness />);
   const workbench = tab('工作台');
-  expect(workbench).toBeDisabled();
+  expect(workbench).toBeEnabled();
   expect(workbench).toHaveAttribute('aria-selected', 'false');
   expect(workbench).toHaveAttribute('tabindex', '-1');
-  expect(workbench).toHaveAccessibleDescription(/未接入|尚未接入|暂未接入/);
-  expect(workbench).toHaveAccessibleDescription(/读写/);
+  expect(workbench).toHaveAccessibleName('工作台');
+  expect(workbench).toHaveAttribute('id', 'task-escort-tab-workbench');
+  expect(workbench).toHaveAttribute('aria-controls', 'task-escort-panel-workbench');
+  expect(workbench).not.toHaveAccessibleDescription(/未接入|尚未接入|暂未接入/);
   expect(workbench.textContent?.trim()).toBe('工作台');
   await user.click(workbench);
-  expect(navigate).not.toHaveBeenCalled();
-  expect(tab('运行概览')).toHaveAttribute('aria-selected', 'true');
+  expect(navigate).toHaveBeenCalledTimes(1);
+  expect(navigate).toHaveBeenLastCalledWith('workbench');
+  expect(navigate).not.toHaveBeenCalledWith('issues');
+  expect(workbench).toHaveAttribute('aria-selected', 'true');
+  expect(workbench).toHaveAttribute('tabindex', '0');
+  expect(tab('运行概览')).toHaveAttribute('aria-selected', 'false');
+  expect(tab('运行概览')).toHaveAttribute('tabindex', '-1');
+  expect(screen.getAllByRole('tab', { selected: true })).toEqual([workbench]);
 });
 
 it.each([
   ['运行概览', 'runs'],
   ['问题与优化', 'issues'],
   ['可复用经验', 'experiences'],
+  ['工作台', 'workbench'],
   ['编辑器', 'editor'],
   ['管理设置', 'settings'],
 ])('clicking %s navigates to its own real destination', async (label, page) => {
@@ -82,7 +91,7 @@ it.each([
   expect(screen.getAllByRole('tab', { selected: true })).toHaveLength(1);
 });
 
-it('arrows wrap, Home/End select boundaries and all keyboard paths skip the disabled workbench', async () => {
+it('arrows wrap, Home/End select boundaries and keyboard navigation includes the enabled workbench', async () => {
   const user = userEvent.setup();
   render(<Harness />);
   await user.tab();
@@ -94,7 +103,9 @@ it('arrows wrap, Home/End select boundaries and all keyboard paths skip the disa
     ['{Home}', '运行概览', 'runs'],
     ['{ArrowRight}', '问题与优化', 'issues'],
     ['{ArrowRight}', '可复用经验', 'experiences'],
+    ['{ArrowRight}', '工作台', 'workbench'],
     ['{ArrowRight}', '编辑器', 'editor'],
+    ['{ArrowLeft}', '工作台', 'workbench'],
     ['{ArrowLeft}', '可复用经验', 'experiences'],
   ];
   for (const [key, label, page] of moves) {
@@ -104,9 +115,10 @@ it('arrows wrap, Home/End select boundaries and all keyboard paths skip the disa
     expect(tab(label)).toHaveAttribute('tabindex', '0');
     expect(navigate).toHaveBeenLastCalledWith(page);
     expect(screen.getAllByRole('tab', { selected: true })).toHaveLength(1);
-    expect(tab('工作台')).toHaveAttribute('tabindex', '-1');
+    labels.forEach((other) => expect(tab(other)).toHaveAttribute('tabindex', other === label ? '0' : '-1'));
   }
-  expect(navigate).not.toHaveBeenCalledWith('workbench');
+  expect(navigate.mock.calls.map(([page]) => page)).toEqual(moves.map(([, , page]) => page));
+  expect(navigate).toHaveBeenCalledWith('workbench');
 });
 
 it.each(['220', '264', '320', '360', '9999', 'garbage'])(
