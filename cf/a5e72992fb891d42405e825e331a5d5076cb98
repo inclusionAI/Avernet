@@ -1,0 +1,58 @@
+apps/evolverun/clawweb/.aci/clawweb-pre-deploy.aci.yml
+  h_5f06d4d8b4bdd5 101-106,132-168,201
+apps/evolverun/clawweb/docs/diagnostics/request-logging-and-health.md
+  h_5f06d4d8b4bdd5 75-170
+apps/evolverun/clawweb/docs/task-guard-api-logging.md
+  h_5f06d4d8b4bdd5 26-29,41-51
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/runs-router.test.ts
+  h_5f06d4d8b4bdd5 25,27-36,96-97,99,124,129,311,315-316
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/task-guard-auto-analysis.test.ts
+  h_5f06d4d8b4bdd5 138-142
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/workflow-ai-draft-security.test.ts
+  h_5f06d4d8b4bdd5 8-17,19-20,51,58,64,73,98
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/routes/internal/reads-logging.test.ts
+  h_5f06d4d8b4bdd5 10,12-21,24-25,35,50,82
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/routes/internal/task-guard-public-routes-logging.test.ts
+  h_5f06d4d8b4bdd5 12-22,25-26,32,42,104,135,149
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/routes/internal/validate-bot-logging.test.ts
+  h_5f06d4d8b4bdd5 9,11-20,23-24,33,53,80
+apps/evolverun/clawweb/internal/bootstrap/clawweb/vitest.config.ts
+  h_5f06d4d8b4bdd5 2,7-9
+apps/evolverun/clawweb/internal/docker/Dockerfile
+  h_5f06d4d8b4bdd5 62-71
+apps/evolverun/clawweb/internal/docker/nginx.conf
+  h_5f06d4d8b4bdd5 12,188
+apps/evolverun/clawweb/internal/modules/archive/server/middleware/__tests__/request-logger.test.ts
+  h_5f06d4d8b4bdd5 255-297
+apps/evolverun/clawweb/internal/modules/archive/server/middleware/__tests__/task-guard-api-logging.test.ts
+  h_5f06d4d8b4bdd5 3,8,159-183,382-435
+apps/evolverun/clawweb/internal/modules/archive/server/middleware/error-logger.ts
+  h_5f06d4d8b4bdd5 2,7-8,16-28,45,65,68
+apps/evolverun/clawweb/internal/modules/archive/server/middleware/request-logger.ts
+  h_5f06d4d8b4bdd5 47-51,105-122,172-174,176-178,180,230-257,268-273,295,360
+apps/evolverun/clawweb/internal/modules/archive/server/routes/__tests__/smart-onboarding-logging.test.ts
+  h_5f06d4d8b4bdd5 10,20-29,32-33,40,53,64
+apps/evolverun/clawweb/internal/modules/archive/server/routes/__tests__/task-guard-internal-logging.test.ts
+  h_5f06d4d8b4bdd5 12-22,25-26,33,61,66,69,107,137
+apps/evolverun/clawweb/scripts/ci/README.md
+  h_5f06d4d8b4bdd5 104-156
+apps/evolverun/clawweb/scripts/ci/prepare_static_assets.mjs
+  h_5f06d4d8b4bdd5 65-103,105-106,153-155
+apps/evolverun/clawweb/scripts/ci/test_rollout_nginx.mjs
+  h_5f06d4d8b4bdd5 9,76-77,84-86,89-100,109,111,125-142,149-159,161-162,196-274,298,309-311,314-332,336
+apps/evolverun/clawweb/scripts/ci/tests/pre-smoke.test.mjs
+  h_5f06d4d8b4bdd5 11-13,15-21,26-27,29-37,45,49,51-72,79-143
+apps/evolverun/clawweb/scripts/ci/tests/prepare-static-assets.test.mjs
+  h_5f06d4d8b4bdd5 6,102-141
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "cfa5e72992fb891d42405e825e331a5d5076cb98",
+  "prompts": {},
+  "humans": {
+    "h_5f06d4d8b4bdd5": {
+      "author": "fudp <dapeng.fdp@antgroup.com>"
+    }
+  }
+}
