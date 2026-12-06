@@ -11,10 +11,8 @@ from unittest.mock import MagicMock
 
 from agentclaw.community.core.skill_center.factories import SkillSetServiceFactory
 from agentclaw.community.core.repository.protocols.bot import BotRepository
-from agentclaw.community.core.repository.protocols.identity import (
-    CallerIdentityRepositoryProtocol,
-)
 from agentclaw.community.plugin_api.passport import PassportPlugin
+from agentclaw.community.core.skill_center.errors import SkillSetControlPlaneNotFoundError
 from agentclaw.community.api.skill_set_management_service import (
     SkillSetManagementServiceProtocol,
 )
@@ -81,7 +79,6 @@ def _bind_skillset_deps(app):
     bind_mock_service(SkillSetServiceFactory, mock_factory, app)
 
     # BotRepository 由 _get_path_params 调用，mock 以避免数据库访问。
-    # 删 CLI 的分支还要用 bot 主键去查 MCP 调用身份，所以这里给出持久化行。
     mock_bot_repo = MagicMock(spec=BotRepository)
     support_legacy_locator(mock_bot_repo)
     mock_bot_repo.get_by_id_and_entity.side_effect = lambda bid, eid: mock_bot_repo.get_by_id_and_owner(bid, eid)
@@ -89,11 +86,6 @@ def _bind_skillset_deps(app):
         "id": 42, "bot_type": "personal",
     }
     bind_mock_service(BotRepository, mock_bot_repo, app)
-
-    # 覆盖式 resource_scope 必须带上每个 MCP 的执行身份。
-    mock_identity_repo = MagicMock(spec=CallerIdentityRepositoryProtocol)
-    mock_identity_repo.list_draft_call_types.return_value = {}
-    bind_mock_service(CallerIdentityRepositoryProtocol, mock_identity_repo, app)
 
     mock_passport = MagicMock(spec=PassportPlugin)
     mock_passport.query_passport_clis.return_value = [
@@ -105,20 +97,23 @@ def _bind_skillset_deps(app):
         "clis": mock_passport.query_passport_clis.return_value,
     }
     bind_mock_service(PassportPlugin, mock_passport, app)
-    control = MagicMock()
+    control = MagicMock(spec=SkillSetManagementServiceProtocol)
     control.list_sets.return_value = [MOCK_SKILLSET_ROW]
     control.get_set.return_value = MOCK_SKILLSET_ROW
     control.list_skills.return_value = [MOCK_SKILL_ROW]
     control.list_resources.return_value = [{
         **MOCK_SKILLSET_ROW,
         "mcps": [MOCK_MCP_ROW],
-        "clis": mock_passport.query_passport_clis.return_value,
+        "clis": [{
+            "cli_code": "cli.keep", "name": "Keep CLI", "description": "kept",
+            "cli_name": "Keep CLI", "cli_desc": "kept", "identity_mode": "caller",
+        }],
     }]
     control.delete_set.return_value = None
     control.create_set.return_value = {**MOCK_SKILLSET_ROW, "name": "NewSet"}
     control.update_set.return_value = {**MOCK_SKILLSET_ROW, "name": "Updated"}
     bind_mock_service(SkillSetManagementServiceProtocol, control, app)
-    return mock_factory, mock_passport
+    return control, mock_passport
 
 
 class TestListSkillsets:
@@ -199,80 +194,36 @@ class TestSkillsetResources:
         )
         assert data[0]["clis"] == [
             {"cli_code": "cli.keep", "cli_name": "Keep CLI", "cli_desc": "kept", "identity_mode": "caller"},
-            {"cli_code": "cli.delete", "cli_name": "Delete CLI", "cli_desc": "removed", "identity_mode": "owner"},
         ]
 
 
 class TestDeleteSkillsetCli:
-    """DELETE /api/skillsets/{id}/clis/{resource_code} — 删除默认能力集 CLI。"""
+    """Legacy Default removal uses the same exclusion command as OpenAPI."""
 
-    def test_delete_cli_updates_passport_with_remaining_latest_clis(self, gw_client, app_with_testing_modules, caplog):
-        _mock_factory, mock_passport = _bind_skillset_deps(app_with_testing_modules)
+    def test_delete_cli_excludes_without_overwriting_passport(self, gw_client, app_with_testing_modules):
+        control, passport = _bind_skillset_deps(app_with_testing_modules)
+        response = gw_client.delete("/api/skillsets/1/clis/cli.delete", params={
+            "entity_id": "448524",
+            "entity_type": "staff",
+            "bot_id": "bot_test_001",
+        })
 
-        with caplog.at_level("INFO", logger="start"):
-            resp = gw_client.delete("/api/skillsets/1/clis/cli.delete", params={
-                "entity_id": "448524",
-                "entity_type": "staff",
-                "bot_id": "bot_test_001",
-            })
-        body = resp.json()
-
-        assert_success(body, "DELETE /api/skillsets/{id}/clis/{resource_code}")
-        mock_passport.query_agent_passport.assert_called_with("bot_test_001", "448524")
-        mock_passport.update_passport.assert_called_once_with(
-            bot_id="bot_test_001",
-            user_id="448524",
-            resource_scope={
-                # 覆盖式更新连 identityMode 一起替换，所以 MCP 必须带身份。
-                "mcp_codes": ["test-mcp"],
-                "mcp_items": [{"mcp_code": "test-mcp", "identity_mode": "caller"}],
-                "cli_items": [{
-                    "cli_code": "cli.keep",
-                    "cli_name": "Keep CLI",
-                    "cli_desc": "kept",
-                    "identity_mode": "caller",
-                }],
-            },
+        assert_success(response.json(), "DELETE /api/skillsets/{id}/clis/{resource_code}")
+        control.legacy_exclude_cli.assert_awaited_once_with(
+            set_id="1", cli_code="cli.delete", bot_id="bot_test_001",
+            owner_id="448524", actor_id="448524",
         )
-        assert "agentpass_default_cli_scope_update_requested" in caplog.text
-        assert "agentpass_default_cli_scope_update_succeeded" in caplog.text
-        assert "status=succeeded" in caplog.text
-        assert "duration_ms=" in caplog.text
+        passport.update_passport.assert_not_called()
 
-    def test_delete_cli_snapshot_failure_logs_error_type_without_secret(self, gw_client, app_with_testing_modules, caplog):
-        _mock_factory, mock_passport = _bind_skillset_deps(app_with_testing_modules)
-        mock_passport.query_agent_passport.side_effect = RuntimeError("passport-token-secret")
+    def test_unknown_default_cli_returns_not_found(self, gw_client, app_with_testing_modules):
+        control, passport = _bind_skillset_deps(app_with_testing_modules)
+        control.legacy_exclude_cli.side_effect = SkillSetControlPlaneNotFoundError()
 
-        with caplog.at_level("INFO", logger="start"):
-            response = gw_client.delete("/api/skillsets/1/clis/cli.delete", params={
-                "entity_id": "448524",
-                "entity_type": "staff",
-                "bot_id": "bot_test_001",
-            })
+        response = gw_client.delete("/api/skillsets/1/clis/cli.missing", params={
+            "entity_id": "448524",
+            "entity_type": "staff",
+            "bot_id": "bot_test_001",
+        })
 
-        assert response.status_code == 500
-        assert "agentpass_default_cli_scope_update_requested" in caplog.text
-        assert "agentpass_default_cli_scope_update_failed" in caplog.text
-        assert "stage=snapshot" in caplog.text
-        assert "error_type=RuntimeError" in caplog.text
-        assert "duration_ms=" in caplog.text
-        assert "passport-token-secret" not in caplog.text
-
-    def test_delete_cli_update_failure_logs_error_type_without_secret(self, gw_client, app_with_testing_modules, caplog):
-        _mock_factory, mock_passport = _bind_skillset_deps(app_with_testing_modules)
-        mock_passport.update_passport.side_effect = RuntimeError("passport-token-secret")
-
-        with caplog.at_level("INFO", logger="start"):
-            response = gw_client.delete("/api/skillsets/1/clis/cli.delete", params={
-                "entity_id": "448524",
-                "entity_type": "staff",
-                "bot_id": "bot_test_001",
-            })
-
-        assert response.status_code == 500
-        assert "agentpass_default_cli_scope_update_requested" in caplog.text
-        assert "agentpass_default_cli_scope_update_failed" in caplog.text
-        assert "stage=update" in caplog.text
-        assert "error_type=RuntimeError" in caplog.text
-        assert "duration_ms=" in caplog.text
-        assert "passport-token-secret" not in caplog.text
+        assert response.status_code == 404
+        passport.update_passport.assert_not_called()

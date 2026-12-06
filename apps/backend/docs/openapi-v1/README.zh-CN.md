@@ -968,56 +968,31 @@ _已定案的决策（PR #610）：路径保持嵌套（`/openapi/v1/bots/mcp/..
 调用者"有权限"（该端点仅供参考，真正的强制点是 MCP 服务器本身）—— 已用测试钉住，使其读起来
 是一个决策而非 bug。_
 
-### ✅ Bot 运行时的 acli CLI（8 个端点）· `openapi_v1/bots/acli_clis.py` —— **已实现（2026-10-15，操作化 2026-10-21）**
-管理 bot 运行时从内部 acli 市场安装的命令行工具。**运行时的容器是已安装工具的记录**；
-**acli 市场是唯一的目录**（平台不维护清单，新发布的工具无需发版即可添加）。
-Spec：`apps/backend/specs/2026-10-15-openapi-v1-acli-clis/` 与 `apps/backend/specs/2026-10-21-acli-cli-operations/spec.md`。
+### CLI 目录、技能集成员与交付
+
+个人 Bot 与服务 Bot 草稿保存市场 CLI 的期望态，并按运行时串行装卸。读接口合并期望态、交付记录与容器观察，便于区分排队、交付失败和遗留装机。 [阶段一规格](../../../../docs/specs/2026-12-06-teamclaw-cli-phase1/spec.md)
+
+以下路径相对于 `/openapi/v1/bots/{bot_id}`，市场接口相对于 `/openapi/v1/bots`。
 
 | 方法 | 路径 | 权限 | 用途 |
 |---|---|---|---|
-| GET | `/openapi/v1/bots/{bot_id}/clis?stage=` | MEMBER | 运行时容器中已安装的 CLI，加上 bot 的默认 CLI：`cli_code`、`cli_name`、`cli_desc`、`identity_mode`、`default` |
-| GET | `/openapi/v1/bots/market/clis` | 任意调用方 | 搜索 acli 市场（`keyword`、`page_no`、`page_size`）。不绑定 bot：backend 直接调用配置项 `acli_market.search_url` 指向的市场 API；未配置时返回 `501`，市场不可达返回 `502`。 |
-| POST | `/openapi/v1/bots/{bot_id}/clis?stage=&async=` | OWNER + 编辑锁 | `{cli_code}`（**市场名**，如 `deepinsight-cli`，而不是 `di`）：先授权，再安装 |
-| DELETE | `/openapi/v1/bots/{bot_id}/clis/{cli_code}?stage=&async=` | OWNER + 编辑锁 | 卸载；授权保留 |
-| POST | `/openapi/v1/bots/{bot_id}/clis/{cli_code}/install/cancel?stage=&async=` | OWNER + 编辑锁 | 取消正在进行的添加，已装上的会被卸载 |
-| POST | `/openapi/v1/bots/{bot_id}/clis/{cli_code}/uninstall/cancel?stage=&async=` | OWNER + 编辑锁 | 取消正在进行的删除，已卸掉的会重新安装 |
-| GET | `/openapi/v1/bots/{bot_id}/cli-operations?stage=` | MEMBER | 运行时正在进行的添加或删除（最多一个），没有则为 `null`；取消进行中时其 `step` 为 `cancelling` |
-| GET | `/openapi/v1/bots/{bot_id}/cli-operations/{operation_id}` | MEMBER | 单个操作，进行中或已结束 |
-| PATCH | `/openapi/v1/bots/{bot_id}/clis/{cli_code}/call-type` | OWNER + 编辑锁 | 不变：切换 `owner`/`caller` |
+| GET | `/market/clis`、`/market/clis/{cli_code}` | 已认证调用方 | 查询公开且已发布的目录与详情。列表支持 `keyword`、`category`、`sort_by`、`page_no`、`page_size`。 |
+| GET | `/skill-sets/{set_id}/clis` | MEMBER | 读取技能集成员或该 Bot 适用的 Default CLI。 |
+| PUT / DELETE | `/skill-sets/{set_id}/clis/{cli_code}` | 显式 MEMBER + 编辑锁 | 添加或移除普通集成员，或恢复和排除 Default 供给。有效态变化后异步交付。 |
+| GET | `/clis?stage=` | MEMBER | 读取 CLI 的 `desired`、`default`、`installed`、`legacy_runtime`，以及 `delivery_status`、`last_error`、`last_operation_id`。 |
+| POST | `/clis?stage=&async=` | OWNER + 编辑锁 | 按裸包名申明 Direct 安装，例如 `{"cli_code":"deepinsight-cli"}`。 |
+| DELETE | `/clis/{cli_code}?stage=&async=` | OWNER + 编辑锁 | 删除 Direct 期望态并卸载，或显式卸载遗留包。 |
+| POST | `/clis/{cli_code}/retry?stage=` | OWNER + 编辑锁 | 重新投递失败或已取消的受管包，返回 `202` 与新操作 ID。 |
+| POST | `/clis/{cli_code}/{install\|uninstall}/cancel?stage=&async=` | OWNER + 编辑锁 | 取消当前运行中的装卸操作，保留期望态、技能集成员和 Passport grant。 |
+| GET | `/cli-operations?stage=`、`/cli-operations/{operation_id}` | MEMBER | 读取当前运行操作或按 ID 查询队列中的操作及其结果。 |
+| PATCH | `/clis/{cli_code}/call-type` | OWNER + 编辑锁 | 切换服务 Bot 的 `owner` 或 `caller` 调用身份。 |
 
-**运行时。** 服务型 bot 的 `stage` 为 `draft`（默认）、`verify` 或 `online`；其他 bot 只有一个运行时，
-不能传 `stage`（`422`）。该阶段没有运行中的容器时返回 `409`，`code` 为 `not_running`。
+**技能集归属。** 同一 CLI 只能由 Direct、一个普通技能集或适用的 Default 提供。停用的普通集保留归属。排除 Default 后可加入普通集，普通集释放成员后才能恢复 Default。
+添加或恢复 CLI 时，若普通技能集已持有该 CLI，返回 HTTP `409`，业务码 `409203`。响应包含归属集的十进制字符串 ID `data.owning_skill_set_id`、名称 `data.skill_set_name` 和激活状态 `data.skill_set_is_active`。
 
-**操作。** 每次添加、删除、取消都是一个操作，由 backend 的持久任务执行，与调用方是否等待无关。
-不带 `async` 时最多等待 30 秒：期间结束则照常返回（`200` 带 `{cli_code, command, version}` / `deleted`，
-或对应错误）；仍在进行则返回 `202` 和操作。`async=true` 时立即返回 `202`。结果请按
-`…/cli-operations/{operation_id}` 查询，不要靠重新提交来查结果——重新提交是一个新请求。
-操作为 `{operation_id, kind, action, cli_code, stage, status, step, error_code, error_message}`，
-`status` 为 `running` / `succeeded` / `failed` / `cancelled`，进行中时 `step` 为
-`granting` / `installing` / `uninstalling` / `cancelling`。
+**运行时和轮询。** 服务 Bot 支持 `draft`、`verify`、`online`，省略默认 `draft`。个人 Bot 省略 `stage`。Direct 在个人 Bot 与草稿可排队等待，其他包正在交付时也能受理。同步请求最多等待操作 30 秒，`async=true` 或等待超时时返回 `202`，按响应的 `operation_id` 轮询。服务 Bot 的 `verify` 和 `online` 沿用底层操作，在已有运行操作时返回 `409`。
 
-**同一运行时同时只有一个添加或删除。** 进行中再提交返回 `409`「Another CLI operation is in progress;
-try again later」，`data.operation` 为正在进行的操作。操作进行中可以取消；同一操作的第二次取消返回第一次的取消操作。
-
-**从不撤销授权。** 添加在安装前先授权（并回读确认）；删除只卸载。因此任一阶段已安装的工具都已授权。
-
-| 状态码 | 场景 | `data` |
-|---|---|---|
-| 202 | 仍在进行（`async`，或超过 30 秒等待） | 操作 |
-| 404 | 该 bot 没有这个操作 id | — |
-| 409 | 运行时有其他操作正在进行 | `{operation}` |
-| 409 | 删除默认 CLI；没有可取消的对应操作；操作已被取消（`cancelled`）；bot 不是 `ACTIVE` 或运行时没有运行中的容器（`not_running`）；引擎没有提供这些端点——版本较旧，或引擎未实现它们（`engine_outdated`；安装、卸载、取消或列表请求收到的任何 `404`，不重试） | 容器场景为 `{code, reason}` |
-| 422 | 传入别名（`di`） | `{market_name}` |
-| 422 | 非服务型 bot 传了 `stage` | — |
-| 422 | acli 拒绝请求（通常是名称不存在；`install_failed`、`name_mismatch`） | `{code, reason}` |
-| 423 | 未持有编辑锁 | — |
-| 501 | bot 的引擎类型不支持 acli（仅 openclaw 与 claude_code 支持），或引擎返回 `501` | — |
-| 502 | acli 或容器调用失败；Passport 授权未生效（`grant_failed`） | `{code, reason}` |
-
-安装目录由引擎决定（两种引擎均为 `/home/admin/.agentclaw/bin`），位于持久化存储且在引擎 `PATH` 上，
-因此重启后仍在、也无需重启即可使用；平台只给出工具名。删除 CLI 时保留其 caller/owner 选择，再次添加会恢复
-owner 上次设定的身份。默认 CLI 每次启动都会重新授权，不能删除。开源镜像不带 acli：添加或删除会以
-`code: acli_unavailable` 失败。
+**交付失败。** 安装前补写并回读 Passport grant。装卸失败会记录在目标包，队列继续处理其他包。卸载成功后清理交付记录并保留 grant。容器暂时不可达时，草稿读接口仍返回已持久化的期望态和交付状态。
 
 ### 🟩 lucas-xzp · P1 —— resources（7 个端点）· `openapi_v1/resources/router.py`
 Bot 工作区的文件与目录；存储位置从不暴露。所有操作都以工作区相对路径 `path`

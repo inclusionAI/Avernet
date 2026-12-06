@@ -12,6 +12,8 @@ from typing import Callable
 
 from injector import Binder, Injector, Module, inject, provider, singleton
 
+from agentclaw.community.core.acli_clis.managed_delivery import ManagedCliDelivery
+from agentclaw.community.api.cli_market_service import CliMarketServiceProtocol
 from agentclaw.community.api.local_skill_delete_service import (
     LocalSkillDeleteServiceProtocol,
 )
@@ -506,6 +508,8 @@ class SkillCenterModule(
         mcp_config: MCPConfigService,
         recovery: DesktopSkillRecoveryServiceProtocol,
         injector: Injector,
+        cli_delivery: ManagedCliDelivery,
+        cli_market: CliMarketServiceProtocol,
     ) -> SkillSetManagementServiceProtocol:
         """Bind the Set-scoped command service with the template ext seam.
 
@@ -526,6 +530,8 @@ class SkillCenterModule(
             mcp_config,
             ext_info_provider=_build__ext_info_provider(injector),
             recovery=recovery,
+            cli_delivery=cli_delivery,
+            cli_market=cli_market,
         )
 
     @singleton

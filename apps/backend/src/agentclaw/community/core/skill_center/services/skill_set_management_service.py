@@ -68,12 +68,16 @@ from agentclaw.community.core.skill_center.services.skill_set_resource_projectio
     list_skill_set_resources,
 )
 
+from agentclaw.community.core.acli_clis.managed_delivery import ManagedCliDelivery
+from agentclaw.community.core.acli_clis.protocols import CliMarketServiceProtocol
+
+from ._skill_set_cli_commands import SkillSetCliCommands
 from ._skill_set_membership_commands import _SkillSetMembershipCommands
 from .skill_set_apply_service import SkillSetApplyService
 
 
 class SkillSetManagementService(
-    SkillSetApplyService, _SkillSetMembershipCommands, SkillSetManagementServiceProtocol
+    SkillSetApplyService, _SkillSetMembershipCommands, SkillSetCliCommands, SkillSetManagementServiceProtocol
 ):
     @inject
     def __init__(
@@ -90,8 +94,12 @@ class SkillSetManagementService(
         mcp_config: MCPConfigServiceProtocol,
         ext_info_provider: Callable[[str], Mapping[str, Any] | None],
         recovery: DesktopSkillRecoveryServiceProtocol,
+        cli_delivery: ManagedCliDelivery | None = None,
+        cli_market: CliMarketServiceProtocol | None = None,
     ) -> None:
         self._repository = repository
+        self._cli_delivery = cli_delivery
+        self._cli_market = cli_market
         self._bot_repo = bot_repo
         self._bot_address_resolver = BotAddressResolver(bot_repo)
         self._runtime = runtime
@@ -515,6 +523,7 @@ class SkillSetManagementService(
         on_committed: Callable[[DesiredStateMutation], None] | None = None,
         on_projection: Callable[[RuntimeProjectionResult], None] | None = None,
         record_projection_when_unchanged: bool = False,
+        deliver_clis_after_commit: bool = False,
     ) -> dict:
         """Apply one desired-state mutation and synchronously reconcile runtime.
 
@@ -528,6 +537,16 @@ class SkillSetManagementService(
         below passes exactly one. The flow enforces that; neither is a
         "forgot to say" default.
         """
+        def after_commit(result: DesiredStateMutation) -> None:
+            if on_committed is not None:
+                on_committed(result)
+            if self._cli_delivery is not None and result.cli_actions:
+                self._cli_delivery.recompute_caller(bot)
+
+        async def deliver_clis(result: DesiredStateMutation) -> None:
+            if self._cli_delivery is not None and result.cli_actions:
+                await self._cli_delivery.queue(bot=bot, actions=result.cli_actions, actor_id=actor_id)
+
         result = await self._flow.apply(
             bot=bot,
             bot_id=bot_id,
@@ -537,9 +556,11 @@ class SkillSetManagementService(
             scope=scope,
             scope_from_result=scope_from_result,
             skip_projection_when_unchanged=skip_projection_when_unchanged,
-            on_committed=on_committed,
+            on_committed=after_commit,
             on_projection=on_projection,
             record_projection_when_unchanged=record_projection_when_unchanged,
+            after_commit=deliver_clis if deliver_clis_after_commit else None,
+            after_projection=None if deliver_clis_after_commit else deliver_clis,
         )
         self._audit(
             bot_id=bot_id,

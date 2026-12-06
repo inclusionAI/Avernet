@@ -6,15 +6,20 @@ import hashlib
 import json
 from contextlib import contextmanager
 from datetime import datetime
+from dataclasses import replace
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
+import yaml
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from agentclaw.community.core.base import Base
+from agentclaw.community.core.bot_copy.export import BotManifestExporter
+from agentclaw.community.core.mcp.services.cli_defaults import default_cli_items
+from agentclaw.community.core.skill_center.skill_set_apply import BotCapabilityScope
 from agentclaw.community.core.apply_engine.activation_delegates import (
     DeviceActivation,
 )
@@ -293,7 +298,7 @@ class _PersistedSkillQuery:
         return row
 
 
-def _seed(db: _Database, bots: BotRepository, skills: SkillRepository, *, overlap: bool) -> int:
+def _seed(db: _Database, bots: BotRepository, skills: SkillRepository, *, overlap: bool, engine: str) -> int:
     """A bot with a ``dependent`` local skill, Direct MCP servers and an active ordinary set.
 
     With ``overlap`` the set supplies ``dependent`` and ``mcp.explicit`` too — what the document declares — so
@@ -310,7 +315,7 @@ def _seed(db: _Database, bots: BotRepository, skills: SkillRepository, *, overla
             "entity_type": "staff",
             "creator_id": "owner",
             "status": "ACTIVE",
-            "active_engine": "moltis",
+            "active_engine": engine,
             "bot_type": "personal",
         }
     )
@@ -332,11 +337,16 @@ def _seed(db: _Database, bots: BotRepository, skills: SkillRepository, *, overla
             name="ordinary",
             user_id="entity-1",
             bolt_id="bot-1",
-            engine_type="moltis",
+            engine_type=engine,
             is_active=True,
             env="dev",
         )
         session.add(skill_set)
+        if engine == "openclaw":
+            session.add(SkillSet(
+                name="Default", user_id="", bolt_id="", engine_type=engine,
+                is_active=True, is_default=True, env="dev",
+            ))
         session.flush()
         supplied = ["mcp.explicit"] if overlap else ["mcp.set"]
         session.add_all(
@@ -388,13 +398,13 @@ def _context(bot: dict, *, apply_id: str | None) -> ApplyContext:
     )
 
 
-def _rig(*, overlap: bool):
+def _rig(*, overlap: bool, engine: str = "moltis", cli_delivery=None):
     """The real persistence, reader and activation service behind both materialisers, and the parsed document."""
     db = _Database(shared=True)
     bots = BotRepository(db)
     skills = SkillRepository(db)
     desired = CapabilityDesiredStateRepository(db)
-    original_skill_id = _seed(db, bots, skills, overlap=overlap)
+    original_skill_id = _seed(db, bots, skills, overlap=overlap, engine=engine)
     versions = SkillVersionResolver(SkillVersionRepository(db))
     reader = BotCapabilityStateReader(desired, bots, skills, versions)
     runtime = _Runtime()
@@ -423,7 +433,11 @@ def _rig(*, overlap: bool):
         repository=desired, bot_repo=bots, runtime=runtime, legacy_factory=object(), passport=object(),
         authorization=_Authorization(), audit_log_repo=_Audit(), mcp_center=center,
         mcp_auth=center, mcp_config=_McpConfig(), ext_info_provider=lambda _: {}, recovery=MagicMock(),
+        cli_delivery=cli_delivery,
     )
+    if engine != "moltis":
+        management._platform_default_mcp_policy = MagicMock()
+        management._platform_default_mcp_policy.server_codes_for.return_value = frozenset()
     orchestrator = EngineRig(
         ApplyOrchestrator(
             {Category.CAPABILITIES: CapabilitiesMaterialiser(
@@ -572,3 +586,95 @@ async def test_combined_full_replace_dry_run_and_apply_use_real_persistence():
     ) | derived == {"mcp.explicit", "mcp.set", "mcp.dep"}
     assert uploads.packages.keys() == {"dependent"}
     assert runtime.scopes
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("active", [False, True])
+async def test_manifest_market_cli_replace_checks_current_set_before_deleting_it(active):
+    from unittest.mock import AsyncMock, Mock
+
+    delivery = SimpleNamespace(queue=AsyncMock(), recompute_caller=Mock())
+    db, _, _, _, orchestrator, _, bot, _ = _rig(
+        overlap=False, engine="openclaw", cli_delivery=delivery,
+    )
+    repository = CapabilityDesiredStateRepository(db)
+    ctx = replace(_context(bot, apply_id="apply-cli"), engine_type="openclaw")
+    caps = resolve_capabilities(active_engine="openclaw", bot_type="personal", is_teclaw=lambda _: False)
+
+    async def apply(target, *, dry_run=False):
+        document = target if isinstance(target, str) else yaml.safe_dump({
+            "schema_version": 1, "manifest": {"capabilities": target},
+        })
+        parsed = validate_document(document, caps).parsed
+        return await orchestrator.apply(
+            ctx, parsed, apply_id=ctx.apply_id, trigger="explicit",
+            started_at=datetime.now(), dry_run=dry_run,
+        )
+
+    target = {
+        "clis": [{"cli_code": "direct-cli"}],
+        "skill_sets": [{
+            "name": "market-tools", "is_active": active, "skills": [], "mcp": [],
+            "clis": [{"cli_code": "set-cli"}],
+        }],
+    }
+    def installed():
+        return repository.list_installed_clis(bot_id="bot-1", owner_id="entity-1")
+
+    duplicate = await apply({
+        **target, "clis": [{"cli_code": "set-cli"}],
+    })
+    assert duplicate.status is ApplyStatus.FAILED
+    assert installed() == set()
+
+    preview = await apply(target, dry_run=True)
+    assert preview.status is ApplyStatus.SUCCEEDED, [(e.identity, e.reason) for c in preview.categories for e in c.entries]
+    assert installed() == set()
+    delivery.queue.assert_not_awaited()
+
+    assert (await apply(target)).status is ApplyStatus.SUCCEEDED
+    assert installed() == ({"direct-cli", "set-cli"} if active else {"direct-cli"})
+    delivery.queue.assert_awaited_once()
+    assert (await apply(target)).status is ApplyStatus.SUCCEEDED
+    delivery.queue.assert_awaited_once()
+
+    conflict = await apply({"clis": [{"cli_code": "set-cli"}]})
+    assert conflict.status is ApplyStatus.FAILED
+    assert any("APPLY_SET_SUPPLIED" in (entry.reason or "")
+               for category in conflict.categories for entry in category.entries)
+    assert "direct-cli" in installed()
+
+    def snapshot():
+        return repository.read_apply_snapshot(
+            scope=BotCapabilityScope(
+                "bot-1", "entity-1", "openclaw", ("openclaw",), "teamclaw", "dev",
+                frozenset(default_cli_items(bot)),
+            ),
+            platform_default_codes=frozenset(),
+        )
+
+    exported = BotManifestExporter().render(
+        source=bot, owner_id="owner", script_body="", render_screen_rows=(), skill_snapshot=snapshot(),
+    ).document
+
+    same_set_without_clis = {
+        "skill_sets": [{"name": "market-tools", "is_active": active, "skills": [], "mcp": []}],
+    }
+    cleared = await apply(same_set_without_clis)
+    assert cleared.status is ApplyStatus.SUCCEEDED
+    assert installed() == set()
+    assert [group.cli_codes for group in snapshot().sets if not group.is_default] == [()]
+    assert "clis/direct-cli" in cleared.categories[0].removals
+
+    assert (await apply(exported)).status is ApplyStatus.SUCCEEDED
+    assert snapshot().direct_cli_codes == {"direct-cli"}
+    assert [
+        (group.name, group.is_active, group.cli_codes)
+        for group in snapshot().sets if not group.is_default
+    ] == [
+        ("market-tools", active, ("set-cli",)),
+    ]
+
+    cleared = await apply({})
+    assert cleared.status is ApplyStatus.SUCCEEDED
+    assert installed() == set()
+    assert {"clis/direct-cli", "skill_sets/market-tools"} <= set(cleared.categories[0].removals)

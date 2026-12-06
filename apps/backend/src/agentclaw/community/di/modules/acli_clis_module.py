@@ -7,7 +7,12 @@ from injector import Injector, Module, inject, provider, singleton
 
 from agentclaw.community.api.acli_cli_service import AcliCliServiceProtocol
 from agentclaw.community.core.acli_clis.arca_port import ArcaAcliPort
+from agentclaw.community.api.cli_market_service import CliMarketServiceProtocol
+from agentclaw.community.core.acli_clis.managed_delivery import ManagedCliDelivery
+from agentclaw.community.core.acli_clis.repository.delivery import CliDeliveryRepository
+from agentclaw.community.core.repository.protocols.capability_desired_state import CapabilityDesiredStateRepositoryProtocol
 from agentclaw.community.core.acli_clis.market import AcliMarketSearch
+from agentclaw.community.core.acli_clis.market_service import CliMarketService
 from agentclaw.community.core.acli_clis.repository.store import (
     AcliOperationStore,
     SqlAcliOperationStore,
@@ -18,6 +23,7 @@ from agentclaw.community.core.acli_clis.tasks import (
     AcliOperationTaskHandler,
     AcliTaskLifecycle,
 )
+from agentclaw.community.core.caller_identity.service import CallerIdentityService
 from agentclaw.community.core.bot_collaborator.protocols import (
     CollaboratorServiceProtocol,
 )
@@ -43,6 +49,8 @@ from agentclaw.community.core.task_queue.services.registry import HandlerRegistr
 from agentclaw.community.core.task_queue.services.task_queue_service import TaskQueueService
 from agentclaw.community.di import config as cfg
 from agentclaw.community.di.modules.config_module import _block
+from agentclaw.community.plugin_api.cache import CachePlugin
+from agentclaw.community.plugin_api.cli_center import CLICenterPlugin
 from agentclaw.community.plugin_api.database import DatabasePlugin
 from agentclaw.community.plugin_api.device_adapter_transport import DeviceAdapterTransport
 from agentclaw.community.plugin_api.http_client import QUALIFIER_GENERAL, HttpClient
@@ -90,14 +98,38 @@ class AcliClisModule(Module):
     @singleton
     @provider
     @inject
+    def cli_delivery_repository(self, db: DatabasePlugin) -> CliDeliveryRepository:
+        return CliDeliveryRepository(db)
+
+    @singleton
+    @provider
+    @inject
+    def managed_cli_delivery(
+        self,
+        repository: CliDeliveryRepository,
+        task_queue: TaskQueueService,
+        reconciler: CliPassportScopeReconciler,
+        bots: BotRepository,
+        caller_identity: CallerIdentityService,
+    ) -> ManagedCliDelivery:
+        return ManagedCliDelivery(
+            repository=repository, tasks=task_queue, reconciler=reconciler, bots=bots,
+            recompute_caller=caller_identity.recompute_after_cli_change,
+        )
+
+    @singleton
+    @provider
+    @inject
     def acli_task_lifecycle(
         self,
         registry: HandlerRegistry,
         operation_handler: AcliOperationTaskHandler,
         cancel_handler: AcliCancelTaskHandler,
+        managed_delivery: ManagedCliDelivery,
     ) -> AcliTaskLifecycle:
         return AcliTaskLifecycle(
-            registry=registry, operation_handler=operation_handler, cancel_handler=cancel_handler
+            registry=registry, operation_handler=operation_handler, cancel_handler=cancel_handler,
+            delivery_handler=managed_delivery,
         )
 
     @singleton
@@ -109,6 +141,12 @@ class AcliClisModule(Module):
         return cfg.AcliMarketConfig(
             search_url=search_url.strip() if isinstance(search_url, str) else "",
         )
+
+    @singleton
+    @provider
+    @inject
+    def cli_market_service(self, cli_center: CLICenterPlugin) -> CliMarketServiceProtocol:
+        return CliMarketService(cli_center)
 
     @singleton
     @provider
@@ -141,11 +179,13 @@ class AcliClisModule(Module):
         self,
         passport_plugin: PassportPlugin,
         identity_repository: CallerIdentityRepositoryProtocol,
+        cache: CachePlugin,
     ) -> CliPassportScopeReconciler:
         return CliPassportScopeReconciler(
             passport_plugin=passport_plugin,
             identity_repository=identity_repository,
             manifest_resolver=CliCapabilityManifestResolver(),
+            grant_cache=cache,
         )
 
     @singleton
@@ -157,9 +197,10 @@ class AcliClisModule(Module):
         port: ArcaAcliPort,
         bot_repository: BotRepository,
         reconciler: CliPassportScopeReconciler,
+        delivery: CliDeliveryRepository,
     ) -> AcliOperationTaskHandler:
         return AcliOperationTaskHandler(
-            store=store, port=port, bots=bot_repository, reconciler=reconciler
+            store=store, port=port, bots=bot_repository, reconciler=reconciler, delivery=delivery
         )
 
     @singleton
@@ -170,8 +211,10 @@ class AcliClisModule(Module):
         store: AcliOperationStore,
         port: ArcaAcliPort,
         tasks: TaskQueueRepositoryProtocol,
+        delivery: CliDeliveryRepository,
+        bots: BotRepository,
     ) -> AcliCancelTaskHandler:
-        return AcliCancelTaskHandler(store=store, port=port, tasks=tasks)
+        return AcliCancelTaskHandler(store=store, port=port, tasks=tasks, delivery=delivery, bots=bots)
 
     @singleton
     @provider
@@ -189,6 +232,8 @@ class AcliClisModule(Module):
         task_queue: TaskQueueService,
         task_repository: TaskQueueRepositoryProtocol,
         store: AcliOperationStore,
+        managed_delivery: ManagedCliDelivery,
+        capabilities: CapabilityDesiredStateRepositoryProtocol,
     ) -> AcliCliServiceProtocol:
         return AcliCliService(
             bot_repository=bot_repository,
@@ -206,6 +251,8 @@ class AcliClisModule(Module):
             task_queue=task_queue,
             task_repository=task_repository,
             store=store,
+            managed_delivery=managed_delivery,
+            capabilities=capabilities,
         )
 
 

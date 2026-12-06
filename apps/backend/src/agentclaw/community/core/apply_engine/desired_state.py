@@ -518,6 +518,7 @@ class DesiredSkillSet:
     skills: tuple[DesiredSkill, ...]
     mcp: tuple[str, ...]
     description: str | None = None
+    clis: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         _require(bool(self.name) and self.name != "default", "a regular SkillSet needs a non-reserved name")
@@ -532,6 +533,16 @@ class DesiredSkillSet:
 @dataclass(frozen=True)
 class DefaultSkillSetRef:
     identity: ClassVar[str] = "default"
+    excluded_clis: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class DesiredMarketCli:
+    cli_code: str
+
+    @property
+    def identity(self) -> str:
+        return self.cli_code
 
 
 @dataclass(frozen=True)
@@ -539,10 +550,11 @@ class DesiredCapabilities:
     skills: Declaration[DesiredSkill] | None = None
     skill_sets: Declaration[DesiredSkillSet | DefaultSkillSetRef] | None = None
     mcp: Declaration[DesiredMcpServer] | None = None
+    clis: Declaration[DesiredMarketCli] | None = None
     identity: ClassVar[str] = "capabilities"
 
     def children(self) -> tuple[tuple[str, Declaration[Any] | None], ...]:
-        return (("skills", self.skills), ("skill_sets", self.skill_sets), ("mcp", self.mcp))
+        return (("skills", self.skills), ("skill_sets", self.skill_sets), ("mcp", self.mcp), ("clis", self.clis))
 
 
 @dataclass(frozen=True)

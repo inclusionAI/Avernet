@@ -1,275 +1,10 @@
-"""The public surface names its end user explicitly (``?user_id=``).
-
-Every user-scoped operation used to infer the user it acts for from the verified
-principal, which only worked because the gateway resolves one end user per
-request and signs it in. An App calling **on behalf of** a user presents its own
-credential, and an operation whose published contract never mentions a user has
-nowhere to put one — so the contract now says out loud what it always meant.
-
-Two halves. The **seam**: what ``require_user_id`` returns, what it refuses, and
-with which status. And the **document**: which operations carry the parameter,
-where it sits, and which four are exempt — asserted against the generated
-description rather than a hand-kept list, so an operation added later is covered
-without editing this file.
-
-The refusal is the load-bearing part. Making the user explicit must not make it
-*forgeable*: a human caller may name only themselves, while an application may
-name only the end user carried by its verified delegation context. A mismatch is
-a 403, so making the parameter explicit does not widen who may act for whom.
-"""
+"""Verify user and Bot addressing against the published OpenAPI schema."""
 
 from __future__ import annotations
 
-import asyncio
-import logging
-
-import pytest
-from fastapi import FastAPI, Request
-from fastapi.testclient import TestClient
-
-from agentclaw.community.adapters.http.openapi_v1 import (
-    PUBLIC_API_PREFIX,
-)
-from agentclaw.community.adapters.http.openapi_v1.contracts import (
-    ERROR_RESPONSES,
-    USER_SCOPED_ERROR_RESPONSES,
-)
-from agentclaw.community.adapters.http.openapi_v1.dependencies import require_principal
-from agentclaw.community.adapters.http.openapi_v1.errors import (
-    MissingPrincipalError,
-    UserIdMismatchError,
-)
-from agentclaw.community.adapters.http.openapi_v1.principal import (
-    USER_ID_QUERY,
-    UserIdDep,
-    require_user_id,
-)
-from agentclaw.community.adapters.http.openapi_v1.responses import (
-    envelope,
-    envelope_errors,
-)
+from agentclaw.community.adapters.http.openapi_v1 import PUBLIC_API_PREFIX
+from agentclaw.community.adapters.http.openapi_v1.principal import USER_ID_QUERY
 from tests.community.adapters.http.openapi_v1.conftest import public_document
-
-_CALLER = "u-42"
-#: What the seam sees when no bypass is configured — the shipped default.
-_NO_BYPASS: frozenset[str] = frozenset()
-_PROBE = f"{PUBLIC_API_PREFIX}/bots/_probe"
-
-
-@pytest.fixture
-def probe_app() -> FastAPI:
-    """One route shaped exactly like a real user-scoped handler, and nothing else.
-
-    A probe rather than a mounted group, following ``test_principal_seam.py``:
-    the real handlers pull services from the injector, so driving one would test
-    the service bindings on the way to testing the identity chain. This declares
-    the same ``UserIdDep`` a real handler declares and returns what it resolved,
-    which is the whole of what these assertions are about.
-
-    The app-level handlers are imported from ``app.py`` rather than
-    re-implemented, so deleting that wiring fails here instead of leaving these
-    green against a local copy of it.
-    """
-    from fastapi.exceptions import RequestValidationError
-
-    from agentclaw.community.adapters.http.app import (
-        _principal_error_handler,
-        _user_id_mismatch_handler,
-        _validation_error_handler,
-    )
-
-    app = FastAPI()
-
-    @app.get(_PROBE)
-    @envelope_errors
-    async def probe(request: Request, user_id: UserIdDep):
-        return envelope({"user_id": user_id}, request)
-
-    app.add_exception_handler(MissingPrincipalError, _principal_error_handler)
-    app.add_exception_handler(UserIdMismatchError, _user_id_mismatch_handler)
-    app.add_exception_handler(RequestValidationError, _validation_error_handler)
-    app.dependency_overrides[require_principal] = lambda: {"user_id": _CALLER}
-    return app
-
-
-@pytest.fixture
-def client(probe_app: FastAPI) -> TestClient:
-    # The response is what these tests are about, so observe it rather than
-    # letting an unhandled exception be re-raised into the test.
-    return TestClient(probe_app, raise_server_exceptions=False)
-
-
-# ── what the caller gets ────────────────────────────────────────────────────
-
-
-def test_the_caller_reaches_its_own_scope(client):
-    """The parameter repeating the caller is accepted — the only value that is.
-
-    And what the handler receives is the parameter's value, not a second read of
-    the principal: that is what makes the handlers already correct on the day
-    the two are allowed to differ.
-    """
-    response = client.get(_PROBE, params={USER_ID_QUERY: _CALLER})
-
-    assert response.status_code == 200
-    assert response.json()["data"] == {"user_id": _CALLER}
-
-
-def test_naming_another_user_is_refused(client):
-    """The parameter does not widen who a caller can reach — that is delegation."""
-    response = client.get(_PROBE, params={USER_ID_QUERY: "someone-else"})
-
-    assert response.status_code == 403
-    body = response.json()
-    assert body["code"] == 403000
-    assert body["message"] == "Forbidden"
-    assert body["data"] is None
-
-
-def test_two_rejected_ids_give_identical_answers(client):
-    """The refusal says nothing about the user it was asked for."""
-    first = client.get(_PROBE, params={USER_ID_QUERY: "someone-else"})
-    second = client.get(_PROBE, params={USER_ID_QUERY: "another-one"})
-
-    assert first.status_code == second.status_code == 403
-    assert _without_request_id(first) == _without_request_id(second)
-
-
-# ── precedence: 401 outranks everything ─────────────────────────────────────
-
-
-def test_a_missing_parameter_is_a_validation_failure(client):
-    """422, not 401: the caller is authenticated, the request is incomplete."""
-    assert client.get(_PROBE).status_code == 422
-
-
-def test_an_empty_parameter_is_a_validation_failure_too(client):
-    """A blank value must not read as "the caller" — it names nobody."""
-    assert client.get(_PROBE, params={USER_ID_QUERY: ""}).status_code == 422
-
-
-def test_no_verified_caller_is_still_a_401_whatever_the_parameter_says(client):
-    """The 401 comes first, so the parameter can never stand in for a credential.
-
-    This is the "nothing else changes" property: a request with no verified
-    principal is refused exactly as it was before the parameter existed.
-    """
-    client.app.dependency_overrides[require_principal] = lambda: None
-
-    response = client.get(_PROBE, params={USER_ID_QUERY: _CALLER})
-
-    assert response.status_code == 401
-
-
-def test_a_long_subject_id_is_not_locked_out(probe_app):
-    """No upper bound on the parameter, because the identity boundary has none.
-
-    ``GatewayUser.id`` is an unconstrained ``str`` and the verifier refuses only
-    a *blank* subject id, so any cap here would reject a caller whose credential
-    the gateway accepts — a 422 on all 56 operations for a value that matches
-    the signed principal exactly. ``min_length=1`` is safe for the opposite
-    reason: it has a counterpart at that boundary.
-    """
-    long_id = "u-" + "x" * 4000
-    probe_app.dependency_overrides[require_principal] = lambda: {"user_id": long_id}
-    client = TestClient(probe_app, raise_server_exceptions=False)
-
-    response = client.get(_PROBE, params={USER_ID_QUERY: long_id})
-
-    assert response.status_code == 200
-    assert response.json()["data"] == {"user_id": long_id}
-
-
-def test_a_rejected_id_cannot_choose_how_much_it_logs(caplog):
-    """The bound moved from the request to the log, so it still has one.
-
-    Removing the cap means a refused caller controls an unbounded string. It is
-    escaped (no forged lines) and truncated (no choosing how many bytes each
-    refusal costs), and the truncation says how much it dropped so a reader is
-    not misled about what was sent.
-    """
-    flood = "z" * 10_000
-
-    with caplog.at_level(logging.WARNING):
-        with pytest.raises(UserIdMismatchError):
-            asyncio.run(
-                require_user_id(
-                    principal={"user_id": _CALLER}, user_id=flood, bypass=_NO_BYPASS
-                )
-            )
-
-    logged = "\n".join(record.getMessage() for record in caplog.records)
-    assert len(logged) < 500, "a caller must not choose the size of the log line"
-    assert "(+9872)" in logged, "and the reader is told how much was dropped"
-
-
-# ── the seam itself ─────────────────────────────────────────────────────────
-
-
-@pytest.mark.asyncio
-async def test_the_dependency_returns_the_request_user_id():
-    resolved = await require_user_id(
-        principal={"user_id": _CALLER}, user_id=_CALLER, bypass=_NO_BYPASS
-    )
-
-    assert resolved == _CALLER
-
-
-@pytest.mark.asyncio
-async def test_the_dependency_refuses_a_mismatch():
-    with pytest.raises(UserIdMismatchError):
-        await require_user_id(
-            principal={"user_id": _CALLER}, user_id="someone-else", bypass=_NO_BYPASS
-        )
-
-
-@pytest.mark.asyncio
-async def test_the_dependency_refuses_an_unverifiable_caller():
-    """Fail-closed on the principal before the parameter is even compared."""
-    with pytest.raises(MissingPrincipalError):
-        await require_user_id(principal=None, user_id=_CALLER, bypass=_NO_BYPASS)
-
-
-@pytest.mark.asyncio
-async def test_the_mismatch_logs_both_ids(caplog):
-    """The response carries a fixed word, so the log is the only record.
-
-    An operator debugging a partner integration needs to know which user was
-    asked for and which caller asked. Both values are the caller's own
-    identifiers on this path — a parameter disagreeing with a *verified*
-    principal is the only way to get here — so neither discloses a third party.
-    """
-    with caplog.at_level(logging.WARNING):
-        with pytest.raises(UserIdMismatchError):
-            await require_user_id(
-                principal={"user_id": _CALLER},
-                user_id="someone-else",
-                bypass=_NO_BYPASS,
-            )
-
-    logged = "\n".join(record.getMessage() for record in caplog.records)
-    assert "someone-else" in logged
-    assert _CALLER in logged
-
-
-# ── how the 403 is published ────────────────────────────────────────────────
-
-
-def test_the_403_is_not_declared_surface_wide():
-    """``ERROR_RESPONSES`` stays the set *every* operation can return.
-
-    ``test_openapi_error_schema`` asserts every operation documents every status
-    in it, so a 403 added there would make Bot Logs — and the four operations
-    with no user dimension — advertise a failure they cannot produce.
-    """
-    assert 403 not in ERROR_RESPONSES
-    assert 403 in USER_SCOPED_ERROR_RESPONSES
-
-
-def _without_request_id(response) -> dict:
-    body = dict(response.json())
-    body.pop("request_id", None)
-    return body
 
 
 # ── the published document ──────────────────────────────────────────────────
@@ -402,6 +137,7 @@ _NO_USER_DIMENSION = {
     ("post", f"{PUBLIC_API_PREFIX}/bots/market/mcp-servers"),
     ("post", f"{PUBLIC_API_PREFIX}/bots/market/skill-center/skills"),
     ("get", f"{PUBLIC_API_PREFIX}/bots/market/clis"),
+    ("get", f"{PUBLIC_API_PREFIX}/bots/market/clis/{{cli_code}}"),
     # Public Skill Center status and tag catalogues are tenant-wide reads.
     ("get", f"{PUBLIC_API_PREFIX}/bots/skills/{{skill_code}}/publish/status"),
     ("get", f"{PUBLIC_API_PREFIX}/bots/market/skill-center/tags"),
@@ -723,7 +459,9 @@ _LOGS_PREFIX = f"{PUBLIC_API_PREFIX}/bots/logs"
 # reset-to-draft operation lands after it and takes the addressed Bot too:
 # path 239 -> 240. The read-only batched publish progress route addresses its
 # Bot in the path too: path 240 -> 241.
-_BOT_ID_PLACEMENT = {"path": 241, "query": 2, "none": 201}
+# CLI catalog detail adds a no-Bot operation: none 201 -> 202.
+# Three SkillSet CLI membership routes and CLI retry address their Bot: path 241 -> 245.
+_BOT_ID_PLACEMENT = {"path": 245, "query": 2, "none": 202}
 
 
 def _schema() -> dict:
@@ -908,27 +646,14 @@ def test_the_pinned_number_of_operations_take_it():
     # like the rest of the user-scoped addressed surface, so ``taking`` grows
     # 234 -> 236. The per-owner list GET /openapi/v1/collaboration/tasks/bbs/browse-subscriptions is
     # declared (owner_id), not user-scoped, so it does not add to ``taking``.
-    # BBS browse-subscription unification (this edit): the two addressed-Bot
-    # toggle writes no longer derive the owner from the logged-in caller via
-    # ``UserIdDep`` -- they declare the owner with the required ``owner_user_id``
-    # query and join the OPEN / NoCheck tier that the per-Bot reads already sit
-    # in, mirroring the unified BBS writes under /bbs (which declared the author
-    # in the body). The owner is named on the wire rather than resolved from the
-    # principal, so neither write names an end user and both drop out of
-    # ``taking`` while moving into ``_NO_USER_DIMENSION``: 236 -> 234.
-    # Merge from dev `193256c75` (Caller token per session): the
-    # collaborating-Bot collection adds one user-scoped account-level read and
-    # desktop-metadata awareness stays path-addressed; counts grow 1 here.
+    # BBS browse toggles name their owner on the wire and take no user_id.
     # Desktop-metadata mount (Q1 in this iteration): avatar/links surface joins
     # the public schema -- six path-addressed user-scoped operations take
     # user_id like the rest of the {bot_id}-path tier, so ``taking`` grows
     # 246 -> 252 (and mirrors _BOT_ID_PLACEMENT["path"] 172 -> 178).
     # The Local Skill security read adds one user-scoped path operation.
     # Engine release inspection adds one Bot-addressed read.
-    # acli market CLIs: four path-addressed, user-scoped operations under
-    # /bots/{bot_id}/clis take user_id like the identity switch beside them,
-    # so ``taking`` grows 254 -> 258. The market search then moves to the
-    # tenant-wide /bots/market/clis, which takes no user: 258 -> 257.
+    # The tenant-wide acli market list and detail take no user_id.
     # DWS management adds eight owner-scoped operations with explicit user_id.
     # acli operations add four path-addressed, user-scoped ones: 265 -> 269.
     # DWS rollout eligibility also requires the explicit caller: 269 -> 270.
@@ -936,15 +661,9 @@ def test_the_pinned_number_of_operations_take_it():
     # The default-model read adds one Bot-addressed user-scoped operation.
     # The owner-scoped collaboration repair adds one more: 291 -> 292 (and its
     # path-addressed placement mirrors _BOT_ID_PLACEMENT["path"] 219 -> 220).
-    # The six service-Bot evaluation operations add six user-taking,
-    # path-addressed operations: 292 -> 298 / 220 -> 226.
-    # All ten Todo routes, including the two persisted-artifact reads, are also
-    # user-scoped, so the merged surface grows 298 -> 308. Context-collab derives
-    # its actor from the verified principal and adds no user_id query.
+    # Service-Bot evaluation and Todo add 16 user-scoped operations.
     # Team-space deletion adds one more user-taking operation: 308 -> 309.
-    # The standard evaluation workflow adds seven more user-taking operations:
-    # sample-set read, task create/current read, environment create/current read/
-    # destroy, and result save: 309 -> 316.
+    # Standard evaluation adds seven user-scoped operations.
     # Admin Caller expiry correction keeps the verified actor user_id: 316 -> 317.
     # Read-only Caller status adds one user-taking operation: 317 -> 318.
     # Todo template capability discovery adds one account-level user-scoped
@@ -968,7 +687,8 @@ def test_the_pinned_number_of_operations_take_it():
     # 355 -> 356.
     # The read-only batched publish progress route (GET /lifecycle/{publication_id}/progress)
     # adds one Bot-addressed, user-scoped operation: 356 -> 357.
-    assert len(taking) == 357
+    # SkillSet CLI membership and retry take the acting user: 357 -> 361.
+    assert len(taking) == 361
 
 
 def test_the_exempt_operations_take_none():

@@ -32,10 +32,12 @@ from agentclaw.community.api.skill_set_management_service import (
     SkillSetManagementServiceProtocol,
 )
 from agentclaw.community.di import Injected
+from agentclaw.community.utils.cli_catalog import CLI_CODE_MAX_LENGTH, CLI_CODE_PATTERN
 
 from .schemas import (
     CreateSkillSetRequest,
     RequestMcpPermissions,
+    SkillSetCliItem,
     SkillSetItem,
     SkillSetMcpItem,
     SkillSetMcpPermission,
@@ -326,6 +328,76 @@ async def remove_skill(
             changed=result.changed,
             desired_state=desired_state_from(mutation),
             runtime_projection=runtime_projection_from(mutation),
+        ),
+        request,
+    )
+
+
+CliCodePath = Annotated[
+    str,
+    Path(
+        min_length=1, max_length=CLI_CODE_MAX_LENGTH, pattern=CLI_CODE_PATTERN,
+        description="Bare CLI package code of the SkillSet member.",
+    ),
+]
+
+
+@router.get("/{set_id}/clis", response_model=Envelope[list[SkillSetCliItem]])
+@envelope_errors
+async def list_set_clis(
+    bot_id: BotIdPath,
+    set_id: SetIdPath,
+    owner_id: OwnerIdDep,
+    user_id: UserIdDep,
+    request: Request,
+    service: SkillSetManagementServiceProtocol = Injected(SkillSetManagementServiceProtocol),
+) -> Envelope[list[SkillSetCliItem]]:
+    items = await run_in_threadpool(  # allow-run-in-threadpool
+        service.list_clis, bot_id=bot_id, owner_id=owner_id, user_id=user_id, set_id=set_id,
+    )
+    return envelope([SkillSetCliItem.model_validate(item) for item in items], request)
+
+
+@router.put("/{set_id}/clis/{cli_code}", response_model=Envelope[SkillSetMembershipResult])
+@envelope_errors
+async def put_set_cli(
+    bot_id: BotIdPath,
+    set_id: SetIdPath,
+    cli_code: CliCodePath,
+    owner_id: OwnerIdDep,
+    user_id: UserIdDep,
+    request: Request,
+    service: SkillSetManagementServiceProtocol = Injected(SkillSetManagementServiceProtocol),
+) -> Envelope[SkillSetMembershipResult]:
+    result = await service.put_cli(
+        bot_id=bot_id, owner_id=owner_id, user_id=user_id, set_id=set_id, cli_code=cli_code,
+    )
+    return _cli_membership_response(result, request)
+
+
+@router.delete("/{set_id}/clis/{cli_code}", response_model=Envelope[SkillSetMembershipResult])
+@envelope_errors
+async def delete_set_cli(
+    bot_id: BotIdPath,
+    set_id: SetIdPath,
+    cli_code: CliCodePath,
+    owner_id: OwnerIdDep,
+    user_id: UserIdDep,
+    request: Request,
+    service: SkillSetManagementServiceProtocol = Injected(SkillSetManagementServiceProtocol),
+) -> Envelope[SkillSetMembershipResult]:
+    result = await service.remove_cli(
+        bot_id=bot_id, owner_id=owner_id, user_id=user_id, set_id=set_id, cli_code=cli_code,
+    )
+    return _cli_membership_response(result, request)
+
+
+def _cli_membership_response(result: dict, request: Request) -> Envelope[SkillSetMembershipResult]:
+    return envelope(
+        SkillSetMembershipResult(
+            changed=bool(result["changed"]),
+            desired_state=desired_state_from(result),
+            runtime_projection=runtime_projection_from(result),
         ),
         request,
     )

@@ -37,6 +37,7 @@ from agentclaw.community.core.caller_identity.contracts import (
     CallerIdentityPermissionError,
     CallerLockEpochError,
 )
+from agentclaw.community.core.mcp.services.cli_passport_scope import CliPassportScopeReconciler
 from agentclaw.community.core.task_queue.types import TaskStatus
 
 from .fakes import (
@@ -76,11 +77,15 @@ class _World:
         self.queue = Queue()
         self.store = Store()
         self.market = Market()
+        identities = identities or Identities()
+        reconciler = CliPassportScopeReconciler(
+            passport_plugin=self.agentpass, identity_repository=identities,
+        )
         self.service = AcliCliService(
             bot_repository=self.bots,  # type: ignore[arg-type]
             lock_repository=Locks(lock),  # type: ignore[arg-type]
-            identity_repository=identities or Identities(),  # type: ignore[arg-type]
-            scope_reconciler=self.agentpass,  # type: ignore[arg-type]
+            identity_repository=identities,  # type: ignore[arg-type]
+            scope_reconciler=reconciler,
             manifest_resolver=Manifest(),  # type: ignore[arg-type]
             port=self.engine,  # type: ignore[arg-type]
             market=self.market,  # type: ignore[arg-type]
@@ -91,7 +96,7 @@ class _World:
         )
         self.worker = Worker(self.queue, *handlers(
             store=self.store, engine=self.engine, bots=self.bots,
-            agentpass=self.agentpass, queue=self.queue,
+            reconciler=reconciler, queue=self.queue,
         ))
 
     def call(self, method: str, **kwargs: Any):
@@ -330,8 +335,8 @@ async def test_a_grant_write_that_raises_but_lands_still_installs() -> None:
     world = _World()
 
     class _Flaky(AgentPass):
-        def add_cli(self, *, bot, item):
-            self.items.append(dict(item))
+        def update_cli_identity_to_agent_principal(self, *, bot_id, user_id, cli_items):
+            super().update_cli_identity_to_agent_principal(bot_id=bot_id, user_id=user_id, cli_items=cli_items)
             raise RuntimeError("timeout after write")
 
     world.agentpass.__class__ = _Flaky

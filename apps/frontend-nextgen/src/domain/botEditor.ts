@@ -27,7 +27,21 @@ export interface BotEditorMcp {
 export interface BotEditorCli {
   code: string;
   name: string;
+  command?: string;
   description?: string;
+}
+
+export type BotCliDeliveryStatus = 'pending' | 'running' | 'succeeded' | 'failed' | 'cancelled';
+
+export interface BotEditorCliState extends BotEditorCli {
+  identity: 'owner' | 'caller';
+  isDefault: boolean;
+  desired?: boolean;
+  installed?: boolean;
+  legacyRuntime: boolean;
+  status?: BotCliDeliveryStatus;
+  lastError?: string;
+  lastOperationId?: string;
 }
 
 export interface BotCapabilitySet {

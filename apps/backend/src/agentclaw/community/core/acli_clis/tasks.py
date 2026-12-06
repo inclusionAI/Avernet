@@ -32,9 +32,12 @@ from agentclaw.community.core.acli_clis.operations import (
     task_error,
 )
 from agentclaw.community.core.acli_clis.port import AcliPort, AcliPortError
+from agentclaw.community.core.acli_clis.repository.delivery import CliDeliveryRepository
 from agentclaw.community.core.acli_clis.repository.store import AcliOperationStore
 from agentclaw.community.core.caller_identity.guard import load_bot
+from agentclaw.community.core.mcp.services.cli_defaults import cli_set_scope
 from agentclaw.community.core.mcp.services.cli_passport_scope import (
+    CliGrantBusyError,
     CliPassportScopeReconciler,
 )
 from agentclaw.community.core.repository.protocols.bot import BotRepository
@@ -51,6 +54,8 @@ from agentclaw.community.core.task_queue.types import (
 )
 from agentclaw.community.kernel.lifecycle import LifecycleBase
 from agentclaw.community.log import get_logger
+from agentclaw.community.plugin_api.passport import CliItem
+from agentclaw.community.utils.avernet_tenant import avernet_tenant_scope
 
 logger = get_logger()
 
@@ -91,11 +96,13 @@ class AcliOperationTaskHandler:
         port: AcliPort,
         bots: BotRepository,
         reconciler: CliPassportScopeReconciler,
+        delivery: CliDeliveryRepository | None = None,
     ) -> None:
         self._store = store
         self._port = port
         self._bots = bots
         self._reconciler = reconciler
+        self._delivery = delivery
 
     @property
     def task_type(self) -> str:
@@ -105,6 +112,9 @@ class AcliOperationTaskHandler:
         if not payload:
             logger.error("acli_operation_task empty payload")
             return Complete()
+        if payload.get("tenant"):
+            with avernet_tenant_scope(payload["tenant"]):
+                return asyncio.run(self._step(payload))
         return asyncio.run(self._step(payload))
 
     async def _step(self, raw: Mapping[str, Any]) -> TaskOutcome:
@@ -112,13 +122,32 @@ class AcliOperationTaskHandler:
         record = await asyncio.to_thread(self._store.get, payload.operation_id)
         if record is None:
             return _unrecorded(payload)
+        if payload.managed and record.task_id == 0:
+            return _unrecorded(payload)
         if record.engine_operation_id is not None:
             return await self._poll(payload, record.engine_operation_id)
+        if not await asyncio.to_thread(self._current, payload):
+            return Fail(task_error("cancelled", "superseded CLI delivery"))
 
         if payload.action == AcliAction.INSTALL:
             refused = await asyncio.to_thread(self._ensure_granted, payload)
             if refused is not None:
                 return refused
+            if not await asyncio.to_thread(self._current, payload):
+                return Fail(task_error("cancelled", "superseded CLI delivery"))
+        if payload.managed and payload.action == AcliAction.UNINSTALL:
+            # Acli also resolves command aliases. Only remove the exact managed
+            # package, even if this code matches an unrelated legacy command.
+            try:
+                tools = await self._port.list_tools(payload.runtime)
+            except AcliPortError as error:
+                if error.code in _TRANSIENT_CODES:
+                    return Reschedule(POLL_SECONDS)
+                return Fail(task_error(error.code, error.message))
+            if not any(tool.name == payload.cli_code for tool in tools):
+                return Complete()
+            if not await asyncio.to_thread(self._current, payload):
+                return Fail(task_error("cancelled", "superseded CLI delivery"))
         try:
             op = await self._port.submit(
                 payload.runtime, action=payload.action, name=payload.cli_code
@@ -164,6 +193,8 @@ class AcliOperationTaskHandler:
         """The task's outcome once its engine operation is known."""
         if op.active:
             return Reschedule(POLL_SECONDS)
+        if op.state == EngineState.CANCELLED:
+            return Fail(task_error("cancelled", op.error_message))
         if op.state != EngineState.SUCCEEDED:
             return Fail(task_error(op.error_code, op.error_message))
         resolved = _resolved_name(op, payload)
@@ -183,6 +214,15 @@ class AcliOperationTaskHandler:
             "name_mismatch", f"{payload.cli_code!r} is a command; use {resolved!r}"
         ))
 
+    def _current(self, payload: OperationPayload) -> bool:
+        if not payload.managed or self._delivery is None:
+            return True
+        bot = load_bot(self._bots, bot_id=payload.bot_id, entity_id=payload.entity_id)
+        if int(bot["id"]) != payload.bot_pk or bot["active_engine"] != payload.engine:
+            return False
+        row = self._delivery.get(bot_pk=payload.bot_pk, stage=payload.stage, code=payload.cli_code)
+        return row is not None and row.operation_id == payload.operation_id and row.status == "running"
+
     def _ensure_granted(
         self, payload: OperationPayload, cli_code: str | None = None
     ) -> TaskOutcome | None:
@@ -193,34 +233,20 @@ class AcliOperationTaskHandler:
         """
         cli_code = cli_code or payload.cli_code
         bot = load_bot(self._bots, bot_id=payload.bot_id, entity_id=payload.entity_id)
-        if cli_code in self._granted(bot):
-            return None
-        write_error: Exception | None = None
+        item: CliItem = {"cli_code": cli_code, "cli_name": cli_code, "cli_desc": payload.cli_desc or ""}
+        if not payload.managed and payload.identity_mode is not None:
+            item["identity_mode"] = payload.identity_mode
         try:
-            self._reconciler.add_cli(
-                bot=bot,
-                item={
-                    "cli_code": cli_code,
-                    "cli_name": cli_code,
-                    "cli_desc": payload.cli_desc or "",
-                    "identity_mode": payload.identity_mode or "owner",
-                },
+            self._reconciler.ensure_cli_grants(bot=bot, items=[item])
+        except CliGrantBusyError:
+            return Reschedule(POLL_SECONDS)
+        except Exception as exc:
+            logger.error(
+                "acli_operation_grant_failed operation_id=%s cli_code=%s error_type=%s",
+                payload.operation_id, cli_code, type(exc).__name__,
             )
-        except Exception as error:  # noqa: BLE001 — judged by the read-back
-            write_error = error
-        if cli_code in self._granted(bot):
-            return None
-        logger.error(
-            "acli_operation_grant_failed operation_id=%s cli_code=%s error_type=%s",
-            payload.operation_id, cli_code,
-            type(write_error).__name__ if write_error else None,
-        )
-        return Fail(task_error("grant_failed", "the CLI grant could not be written"))
-
-    def _granted(self, bot: Mapping[str, Any]) -> set[str]:
-        return {
-            str(item["cli_code"]) for item in self._reconciler.current_passport_cli_items(bot=bot)
-        }
+            return Fail(task_error("grant_failed", "the CLI grant could not be verified"))
+        return None
 
 
 class AcliCancelTaskHandler:
@@ -232,10 +258,14 @@ class AcliCancelTaskHandler:
         store: AcliOperationStore,
         port: AcliPort,
         tasks: TaskQueueRepositoryProtocol,
+        delivery: CliDeliveryRepository | None = None,
+        bots: BotRepository | None = None,
     ) -> None:
         self._store = store
         self._port = port
         self._tasks = tasks
+        self._delivery = delivery
+        self._bots = bots
 
     @property
     def task_type(self) -> str:
@@ -245,6 +275,9 @@ class AcliCancelTaskHandler:
         if not payload:
             logger.error("acli_cancel_task empty payload")
             return Complete()
+        if payload.get("tenant"):
+            with avernet_tenant_scope(payload["tenant"]):
+                return asyncio.run(self._step(payload))
         return asyncio.run(self._step(payload))
 
     async def _step(self, raw: Mapping[str, Any]) -> TaskOutcome:
@@ -257,13 +290,11 @@ class AcliCancelTaskHandler:
             return Fail(task_error("not_active", "the operation to cancel was not found"))
 
         if record.engine_operation_id is None:
+            task = await asyncio.to_thread(self._tasks.get_by_id, target.task_id)
+            if task is None or task.status in TERMINAL_STATUSES:
+                return Fail(task_error("not_active", "the operation had already ended"))
             if target.engine_operation_id is None:
-                # Still granting: the operation has not reached the engine yet.
-                task = await asyncio.to_thread(self._tasks.get_by_id, target.task_id)
-                if task is None or task.status in TERMINAL_STATUSES:
-                    return Fail(task_error(
-                        "not_active", "the operation ended before it reached the engine"
-                    ))
+                # The operation has not reached the engine yet.
                 return Reschedule(POLL_SECONDS)
             try:
                 op = await self._port.cancel(
@@ -298,6 +329,14 @@ class AcliCancelTaskHandler:
         if op.active:
             return Reschedule(POLL_SECONDS)
         if op.state == EngineState.CANCELLED:
+            if payload.managed and self._delivery is not None and self._bots is not None:
+                bot = await asyncio.to_thread(
+                    load_bot, self._bots, bot_id=payload.bot_id, entity_id=payload.entity_id,
+                )
+                await asyncio.to_thread(
+                    self._delivery.cancel, scope=cli_set_scope(bot), bot_pk=payload.bot_pk,
+                    stage=payload.stage, operation_id=target.operation_id,
+                )
             return Complete()
         if op.state == EngineState.SUCCEEDED:
             return Fail(task_error("not_active", "the operation finished before it was cancelled"))
@@ -317,9 +356,10 @@ class AcliTaskLifecycle(LifecycleBase):
         registry: HandlerRegistry,
         operation_handler: AcliOperationTaskHandler,
         cancel_handler: AcliCancelTaskHandler,
+        delivery_handler=None,
     ) -> None:
         self._registry = registry
-        self._handlers = (operation_handler, cancel_handler)
+        self._handlers = tuple(handler for handler in (operation_handler, cancel_handler, delivery_handler) if handler is not None)
 
     async def bootstrap(self) -> None:
         for handler in self._handlers:

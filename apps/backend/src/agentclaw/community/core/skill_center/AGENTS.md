@@ -126,6 +126,7 @@ Bot 入口继续兼容 `owner_id + bot_id`，并保持 Repository 的 tenant/env
 - Reader 的 `InstallationReadConfig` 从 `ac_common_config` 按规范化环境读取 `business_code=skill_installation`、`param_code=default_sync_only`。每个环境有独立记录，缺失、禁用、读取失败或非布尔值均 fail-safe 为 `false`（完整同步）；该值在每次 Effective Read 动态读取，因此验收某环境完整 backfill 后可将其单独设为 `true`，也可仅通过 DB 立即回退。旧 YAML 和 `SC_INSTALLATION_DEFAULT_SYNC_ONLY` 环境变量均不生效。该模式仍同步 Default/exclusion，不等于完全取消 DB 补齐。运维 backfill 和新 Bot 的 `initialize_installations` 始终完整执行，不受此读侧配置影响。
 - 普通 Asset、Draft、Version 查询不应为方便而触发 Bot flush。需要回答“Bot 当前应有哪些有效能力”时才使用 Reader。
 - `policies/capability_ownership.py` 统一判定：普通 Set 成员（含 inactive Set）与未排除的适用 Default 成员由 Set 控制；Direct-active 能力加入 Set 前先停用；同一 Bot 下只能属于一个有效 Set 来源。已排除的 Default Skill/MCP 可按原有权限和资产归属显式 Direct 控制或加入同一 Bot 的普通 Set。`RESOURCE_DIRECT_ACTIVE` 优先于另一个 Set 冲突。
+- CLI 普通集归属冲突须使用事务内已按 Bot、Owner、租户和环境限定的归属快照。公开错误字段见 [OpenAPI CLI 合同](../../../../../docs/openapi-v1/README.md#cli-catalog-skillset-membership-and-runtime-delivery)。
 - Default 原始成员引用在 exclusion 后保留；恢复 Default 走 un-exclude，并检查当前 Direct/普通集占用。显式 Direct 安装保留 exclusion，Reader/flush 必须保留 Direct；移除 Direct Installation 也不恢复历史 Default 来源。
 - Apply 写前的 Set 供应守卫在 UUID 解析前按 Default 原始成员 ID 过滤 exclusion；不能从解析后的实际资产 ID 集合中减去历史 raw ID，否则会误拒绝已排除成员的 Direct 重试。
 - Apply 普通集加入及 Default 恢复的占用守卫也按成员稳定身份核对：先过滤 Default 的原始排除键，Center 引用比较 UUID，仅无 UUID 的成员比较 raw ID；不得把其他 Center 成员的历史 raw 别名算作目标资产占用。

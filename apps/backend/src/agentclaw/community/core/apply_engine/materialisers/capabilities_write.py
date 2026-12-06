@@ -189,6 +189,7 @@ async def write_capabilities(owner, ctx, plan):
                         group.is_active,
                         tuple(int(prepared[s.key]) for s in group.skills),
                         group.mcp,
+                        group.clis,
                     )
                     for group in resolved.sets
                 ),
@@ -199,10 +200,24 @@ async def write_capabilities(owner, ctx, plan):
                     codes for identity, codes in candidates.items()
                     if identity.startswith("skill_sets/")
                 )),
+                direct_clis=(
+                    frozenset(entry.cli_code for entry in resolved.target.clis.entries)
+                    if resolved.target.clis is not None else None
+                ),
             )
             confirmed = confirmed or result.changed
             ctx.capability_state.delivered_mcp_codes.update(result.delivered_mcp_codes)
             removals.update("skill_sets/" + n for n in result.removed)
+            removals.update("clis/" + code for code in result.removed_clis)
+            if resolved.target.clis is not None:
+                for cli in resolved.target.clis.entries:
+                    identity = "clis/" + cli.cli_code
+                    results[identity] = EntryResult(
+                        Category.CAPABILITIES,
+                        identity,
+                        EntryOutcome.CREATED if cli.cli_code in result.added_clis else EntryOutcome.UNCHANGED,
+                    )
+                    completed.add(identity)
             member_uploads = {
                 group.name: tuple(uploaded[s.key] for s in group.skills if s.key in uploaded)
                 for group in resolved.sets
@@ -223,7 +238,7 @@ async def write_capabilities(owner, ctx, plan):
                         ),
                     )
                     completed.add(identity)
-            if result.default_removed:
+            if result.default_removed and not resolved.default_enabled:
                 removals.add("skill_sets/default")
             if resolved.default_enabled and "skill_sets/default" in results:
                 results["skill_sets/default"] = EntryResult(

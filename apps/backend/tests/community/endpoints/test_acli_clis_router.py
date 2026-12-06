@@ -20,9 +20,12 @@ import httpx
 import jwt
 
 from agentclaw.community.adapters.http.openapi_v1.dependencies import PRINCIPAL_HEADER
+from agentclaw.community.core.acli_clis.repository.models import BotCliDelivery
 from agentclaw.community.di import config as cfg
+from agentclaw.community.plugin_api.database import DatabasePlugin
 from agentclaw.community.plugin_api.http_client import QUALIFIER_GENERAL, HttpClient
-from agentclaw.community.plugin_api.passport import PassportPlugin, unpack_resource_scope
+from agentclaw.community.plugin_api.passport import PassportPlugin
+from agentclaw.community.utils.env_utils import get_current_env
 from agentclaw.community.utils.gateway_principal_config import (
     init_principal_verifier_config,
 )
@@ -122,12 +125,10 @@ def _seed_bot_with_stateful_passport(world, codes: tuple[str, ...] = ("dataphin"
     clis = [{"cli_code": code, "cli_name": code, "cli_desc": "", "identity_mode": "owner"}
             for code in codes]
 
-    def update_passport(*_args, resource_scope=None, **_kwargs):
-        _mcps, written = unpack_resource_scope(resource_scope)
-        if written is not None:
-            clis[:] = [dict(item) for item in written]
+    def update_cli_identity(*, cli_items, **_kwargs):
+        clis[:] = [dict(item) for item in cli_items]
 
-    passport.set_override("update_passport", update_passport)
+    passport.set_override("update_cli_identity_to_agent_principal", update_cli_identity)
     passport.set_override(
         "query_agent_passport", lambda *_a, **_k: {"mcps": [], "clis": list(clis)}
     )
@@ -148,8 +149,11 @@ def list_bot_clis_happy():
 
 def _assert_default_listed(response, code: str) -> None:
     items = {item["cli_code"]: item for item in response.json()["data"]}
-    assert items[code] == {"cli_code": code, "cli_name": code, "cli_desc": "",
-                           "identity_mode": "owner", "default": True}, response.json()
+    assert items[code] == {
+        "cli_code": code, "cli_name": code, "cli_desc": "", "identity_mode": "owner",
+        "default": True, "desired": True, "installed": False, "legacy_runtime": False,
+        "delivery_status": None, "last_error": None, "last_operation_id": None,
+    }, response.json()
 
 
 def _seed_personal_bot(world) -> None:
@@ -239,15 +243,15 @@ def search_acli_market_happy():
 @endpoint_test(
     method="GET",
     path="/openapi/v1/bots/market/clis",
-    scenario="error",
+    scenario="empty_catalog",
     input=CaseInput(query_params={"keyword": "d"}, headers=_HEADERS),
     seed=_seed_owner,
-    expect=ExpectError(
-        status=501, json_contains={"message": "The acli market is not configured", "data": None}
+    expect=ExpectSuccess(
+        status=200, json_contains={"data": {"items": [], "total": 0, "has_more": False}},
     ),
 )
-def search_acli_market_not_configured():
-    """A deployment with no market URL refuses the search plainly."""
+def search_acli_market_empty():
+    """A deployment with no catalog source returns an empty page."""
 
 
 @endpoint_test(
@@ -258,13 +262,13 @@ def search_acli_market_not_configured():
         path_params={"bot_id": _BOT_ID},
         query_params=_QUERY | {"async": "true"},
         headers=_HEADERS,
-        json_body={"cli_code": "deepinsight-cli"},
+        json_body={"cli_code": "example-cli"},
     ),
     seed=_seed_bot_with_stateful_passport,
     expect=ExpectSuccess(
         status=202,
         json_contains={
-            "data": {"kind": "operation", "action": "install", "cli_code": "deepinsight-cli",
+            "data": {"kind": "operation", "action": "install", "cli_code": "example-cli",
                      "stage": "draft", "status": "running", "step": "granting"},
         },
     ),
@@ -368,7 +372,7 @@ def remove_bot_cli_happy():
     ),
     seed=_seed_bot,
     expect=ExpectError(
-        status=409, json_contains={"message": "Default CLIs cannot be removed", "data": None}
+        status=409, json_contains={"code": 409210, "data": None}
     ),
 )
 def remove_default_bot_cli():
@@ -469,3 +473,205 @@ def cancel_bot_cli_uninstall_happy():
 def cancel_bot_cli_uninstall_not_active():
     """The running operation is an install, so there is no uninstall to cancel."""
 
+
+
+def _seed_cli_catalog(world) -> None:
+    from agentclaw.community.plugin_api.cli_center import CLICenterPlugin
+    from agentclaw.community.plugins.community.cli_center import CommunityCLICenter
+
+    _seed_owner(world)
+    world.injector.binder.bind(
+        CLICenterPlugin,
+        to=CommunityCLICenter(registry=[
+            {"name": "scan-cli", "description": "Build scan", "category": "build"},
+            {"package_name": "@example/inspect-cli", "name": "Inspect", "command": "inspect",
+             "description": "Build inspector", "version": "1.0", "category": "build",
+             "author": "Example", "status": "published", "is_public": True,
+             "readme": "# Inspect", "released_at": "2026-12-01T00:00:00Z"},
+            {"name": "lint-cli", "description": "Checks style", "category": "build"},
+            {"name": "logs-cli", "description": "Build logs", "category": "ops"},
+            {"name": "draft-cli", "description": "Build draft", "category": "build",
+             "status": "draft"},
+            {"name": "private-cli", "description": "Build private", "category": "build",
+             "is_public": False},
+        ]),
+        scope=None,
+    )
+
+
+@endpoint_test(
+    method="GET",
+    path="/openapi/v1/bots/market/clis",
+    scenario="catalog_filters",
+    input=CaseInput(
+        query_params={"keyword": "build", "category": "build", "sort_by": "name",
+                      "page_no": 1, "page_size": 1},
+        headers=_HEADERS,
+    ),
+    seed=_seed_cli_catalog,
+    expect=ExpectSuccess(status=200, json_contains={"data": {
+        "items": [{"cli_code": "inspect-cli", "package_name": "@example/inspect-cli",
+                   "name": "Inspect", "command": "inspect", "description": "Build inspector",
+                   "version": "1.0", "category": "build", "author": "Example",
+                   "is_public": True}],
+        "total": 2,
+        "has_more": True,
+    }}),
+)
+def search_cli_catalog_filters():
+    """Search uses visible totals, preserves package metadata and returns a bare CLI code."""
+
+
+@endpoint_test(
+    method="GET",
+    path="/openapi/v1/bots/market/clis/{cli_code}",
+    scenario="happy",
+    input=CaseInput(path_params={"cli_code": "inspect-cli"}, headers=_HEADERS),
+    seed=_seed_cli_catalog,
+    expect=ExpectSuccess(status=200, json_contains={"data": {
+        "cli_code": "inspect-cli", "package_name": "@example/inspect-cli",
+        "name": "Inspect", "command": "inspect", "description": "Build inspector",
+        "version": "1.0", "category": "build", "author": "Example",
+        "is_public": True, "readme": "# Inspect", "released_at": "2026-12-01T00:00:00Z",
+    }}),
+)
+def get_cli_catalog_detail():
+    """A canonical code resolves details without a bot."""
+
+
+@endpoint_test(
+    method="GET",
+    path="/openapi/v1/bots/market/clis/{cli_code}",
+    scenario="error",
+    input=CaseInput(path_params={"cli_code": "missing-cli"}, headers=_HEADERS),
+    seed=_seed_cli_catalog,
+    expect=ExpectError(status=404, json_contains={"message": "Not found", "data": None}),
+)
+def get_cli_catalog_missing():
+    """An unknown code returns an enveloped 404."""
+
+
+@endpoint_test(
+    method="GET",
+    path="/openapi/v1/bots/market/clis/{cli_code}",
+    scenario="invalid_code",
+    input=CaseInput(path_params={"cli_code": "@inspect-cli"}, headers=_HEADERS),
+    seed=_seed_cli_catalog,
+    expect=ExpectError(status=422),
+)
+def get_cli_catalog_invalid_code():
+    """Reject invalid CLI identifiers at the HTTP boundary."""
+
+
+@endpoint_test(
+    method="GET",
+    path="/openapi/v1/bots/market/clis",
+    scenario="catalog_second_page",
+    input=CaseInput(
+        query_params={"keyword": "build", "category": "build", "sort_by": "name",
+                      "page_no": 2, "page_size": 1},
+        headers=_HEADERS,
+    ),
+    seed=_seed_cli_catalog,
+    expect=ExpectSuccess(status=200, json_contains={"data": {
+        "items": [{"cli_code": "scan-cli"}], "total": 2, "has_more": False,
+    }}),
+)
+def search_cli_catalog_second_page():
+    """Filters and ordering are applied before the second page is selected."""
+
+
+def _seed_unavailable_cli_catalog(world) -> None:
+    from agentclaw.community.plugin_api.cli_center import CLICenterPlugin
+
+    _seed_owner(world)
+
+    def fail(*_args, **_kwargs):
+        raise TimeoutError("upstream connection timed out")
+
+    center = world.get(CLICenterPlugin)
+    center.set_override("get_cli_list", fail)
+    center.set_override("get_cli_detail_by_code", fail)
+
+
+@endpoint_test(
+    method="GET",
+    path="/openapi/v1/bots/market/clis",
+    scenario="error",
+    input=CaseInput(headers=_HEADERS),
+    seed=_seed_unavailable_cli_catalog,
+    expect=ExpectError(
+        status=502, json_contains={"message": "The acli market is unavailable", "data": None},
+    ),
+)
+def search_cli_catalog_unavailable():
+    """A catalog outage returns a sanitized upstream error."""
+
+
+@endpoint_test(
+    method="GET",
+    path="/openapi/v1/bots/market/clis/{cli_code}",
+    scenario="catalog_unavailable",
+    input=CaseInput(path_params={"cli_code": "inspect-cli"}, headers=_HEADERS),
+    seed=_seed_unavailable_cli_catalog,
+    expect=ExpectError(
+        status=502, json_contains={"message": "The acli market is unavailable", "data": None},
+    ),
+)
+def get_cli_catalog_unavailable():
+    """A catalog outage is distinguishable from missing detail."""
+
+
+@endpoint_test(
+    method="GET",
+    path="/openapi/v1/bots/market/clis/{cli_code}",
+    scenario="catalog_unauthenticated",
+    input=CaseInput(path_params={"cli_code": "inspect-cli"}),
+    seed=_seed_cli_catalog,
+    expect=ExpectError(status=401),
+)
+def get_cli_catalog_requires_authentication():
+    """The tenant-wide catalog still requires a verified principal."""
+
+
+_RETRY = "/openapi/v1/bots/{bot_id}/clis/{cli_code}/retry"
+_RETRY_INPUT = CaseInput(
+    path_params={"bot_id": _BOT_ID, "cli_code": "retry-cli"},
+    query_params=_QUERY,
+    headers=_HEADERS,
+)
+_FAILED_OPERATION_ID = "f" * 32
+
+
+def _seed_failed_cli_delivery(world) -> None:
+    bot = _seed_bot(world)
+    with world.get(DatabasePlugin).transactional_orm_session() as session:
+        session.add(BotCliDelivery(
+            env=get_current_env(), bot_pk=bot["id"], stage="draft", cli_code="retry-cli",
+            desired_action="install", status="failed", last_operation_id=_FAILED_OPERATION_ID,
+            last_error="The install failed",
+        ))
+
+
+def _assert_fresh_retry(response, _world):
+    assert response.json()["data"]["operation_id"] != _FAILED_OPERATION_ID
+
+
+@endpoint_test(
+    method="POST", path=_RETRY, scenario="happy", input=_RETRY_INPUT,
+    seed=_seed_failed_cli_delivery,
+    expect=ExpectSuccess(status=202, json_contains={"data": {
+        "cli_code": "retry-cli", "stage": "draft", "action": "install", "status": "running",
+    }}),
+    extra_assertions=(_assert_fresh_retry,),
+)
+def retry_failed_cli_delivery():
+    """A failed managed install is accepted as a new operation."""
+
+
+@endpoint_test(
+    method="POST", path=_RETRY, scenario="error", input=_RETRY_INPUT, seed=_seed_bot,
+    expect=ExpectError(status=409, json_contains={"code": 409212}),
+)
+def retry_cli_without_failed_delivery():
+    """Retry requires a failed or cancelled delivery."""

@@ -6,6 +6,7 @@ from agentclaw.community.core.apply_engine.desired_state import (
     Declaration,
     DefaultSkillSetRef,
     DesiredCapabilities,
+    DesiredMarketCli,
     DesiredSkillSet,
     EntryFailure,
 )
@@ -38,7 +39,13 @@ async def compile_capabilities(
     for entry in target.get("skill_sets", []):
         name = entry["name"]
         if name == "default":
-            sets.append(DefaultSkillSetRef())
+            sets.append(
+                DefaultSkillSetRef(
+                    excluded_clis=tuple(
+                        member["cli_code"] for member in entry.get("exclude_clis", [])
+                    ),
+                )
+            )
             continue
         members = await compile_skills(session, entry["skills"], **kwargs)
         if members.failures:
@@ -59,6 +66,7 @@ async def compile_capabilities(
                 skills=members.entries,
                 mcp=tuple(member["server_code"] for member in entry["mcp"]),
                 description=entry.get("description"),
+                clis=tuple(member["cli_code"] for member in entry.get("clis", [])),
             )
         )
     declaration = CapabilityDeclaration.from_target(
@@ -66,9 +74,10 @@ async def compile_capabilities(
             skills=skills,
             skill_sets=Declaration(tuple(sets), tuple(failures)),
             mcp=compile_mcp(target.get("mcp", [])),
+            clis=Declaration(tuple(DesiredMarketCli(row["cli_code"]) for row in target.get("clis", []))),
         )
     )
     assert (
         declaration is not None
-    )  # all three Manifest scopes participate, including empty targets
+    )  # all Manifest scopes participate, including empty targets
     return declaration
