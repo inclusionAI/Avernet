@@ -467,6 +467,28 @@ def test_batch_grants_once_and_serial_delivery_isolates_failure_and_retry(world)
     assert app.listed()["bad-cli"]["installed"] is True
 
 
+def test_new_delivery_keeps_the_drain_alive_during_completion(world, monkeypatch):
+    app = world()
+    _data(app.client.post(f"{CLIS}?async=true", json={"cli_code": "first-cli"}), 202)
+    complete = TaskQueueRepository.complete_if_current
+    completion_results = []
+
+    def signal_before_completion(repository, **kwargs):
+        if not completion_results:
+            # The worker has observed an empty drain, but still holds its claim.
+            _data(app.client.post(f"{CLIS}?async=true", json={"cli_code": "second-cli"}), 202)
+        completed = complete(repository, **kwargs)
+        completion_results.append(completed)
+        return completed
+
+    monkeypatch.setattr(TaskQueueRepository, "complete_if_current", signal_before_completion)
+    app.drain()
+
+    assert completion_results == [False, True]
+    assert app.submitted() == [("install", "first-cli"), ("install", "second-cli")]
+    assert app.listed()["second-cli"]["delivery_status"] == "succeeded"
+
+
 def test_direct_queued_operation_can_be_polled_and_cancel_keeps_desired_state(world):
     app = world(bot_type="service")
     app.engine.autorun = None
