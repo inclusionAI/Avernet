@@ -1,7 +1,9 @@
 #![allow(clippy::unwrap_used, reason = "test assertions")]
 
-use crate::cell::{CellGatewayConfig, HomeCellResolver, TrustedHomeCell, cell_router};
-use crate::cell_proxy::ForwardingConfig;
+use bcs_dist_gateway_http::{
+    CellGatewayConfig, ForwardingConfig, GatewayHttpConfig, HomeCellResolver, TrustedHomeCell,
+    cell_router,
+};
 use axum::{
     Router,
     body::{Body, to_bytes},
@@ -109,7 +111,7 @@ fn new_task() -> serde_json::Value {
 async fn accepts_the_configured_body_limit_and_rejects_one_byte_more() {
     let policy = RoutingPolicy::new(["cell-a"]).unwrap();
     let (_route, read) = watch::channel(loaded(&policy, &RoutingState::initial()));
-    let mut http = crate::GatewayHttpConfig::new("http://localhost");
+    let mut http = GatewayHttpConfig::new("http://localhost");
     let mut config = config("cell-a", BTreeMap::new());
     assert_eq!(config.max_message_bytes, http.max_message_bytes);
     http.max_message_bytes *= 2;

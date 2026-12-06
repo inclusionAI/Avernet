@@ -24,5 +24,12 @@ the previous runtime before starting the new grant. Rolling process shutdown
 keeps its current grant and can hand off to a peer in the same Cell and site.
 
 `cargo test --locked -p bcs-cell-runtime` covers startup, drain, revocation,
-skipped transfers, same-site shutdown and peer scoping. Authoritative source
-consistency and replication isolation remain deployment responsibilities.
+skipped transfers, same-site shutdown and peer scoping.
+
+Singlebox coverage runs the [Cell failover integration tests](../../adapters/http/bcs-dist-gateway-http/tests/cell_failover.rs)
+as a companion. From the Avernet root, run `bash apps/bcs/scripts/cell_e2e_coverage.sh`
+to exercise Gateway forwarding and SSE, planned takeover, routing expiry,
+and Inbox write fencing against a shared store model. The test executable
+writes LLVM profiles for the same report as the Singlebox stack.
+Authoritative source consistency and replication isolation remain deployment
+responsibilities.

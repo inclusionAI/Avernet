@@ -27,8 +27,6 @@
 mod card;
 mod cell;
 mod cell_proxy;
-#[cfg(test)]
-mod cell_tests;
 mod content;
 pub mod cursor;
 mod error;
