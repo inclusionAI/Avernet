@@ -8,6 +8,8 @@ from unittest.mock import MagicMock, call
 import httpx
 import pytest
 
+from agentclaw.community.core.devices.services.device_filesystem import FileTooLargeError
+
 
 def _conn_info() -> dict:
     return {
@@ -423,3 +425,116 @@ async def test_exists_raises_on_401():
     fs = BaasDeviceFileSystem(transport=transport, conn_info=_conn_info(), path_mapper=lambda p: p)
     with pytest.raises(httpx.HTTPStatusError):
         await fs.exists("/foo")
+
+
+# ── download size guard & device-413 mapping (CDO 2026120600121261204) ─────────
+# Mirrors the TeclawDeviceFileSystem guard (Avernet PR #4802): a BaaS device
+# answers a whole-file read with a single HTTP payload and refuses oversized
+# ones with 413, so oversized downloads are rejected up front and a device 413
+# is mapped to the domain FileTooLargeError the endpoints already translate
+# (download → HTTP 413, directory walk → DirectoryTooLargeError) instead of
+# surfacing as a raw httpx error, a user-facing 500 and ERROR-level CDO noise.
+
+
+@pytest.mark.asyncio
+async def test_download_precheck_rejects_oversized_file_without_reading():
+    from agentclaw.community.core.devices.services.baas_device_filesystem import BaasDeviceFileSystem
+    from agentclaw.community.core.devices.services.baas_device_filesystem import _BAAS_DOWNLOAD_SIZE_LIMIT
+    listed = _ok_response(json_body={
+        "data": {"files": [
+            {"name": "foo.tar.gz", "is_dir": False,
+             "size": _BAAS_DOWNLOAD_SIZE_LIMIT + 1},
+        ]}
+    })
+    transport = _make_transport(response=listed)
+    fs = BaasDeviceFileSystem(transport=transport, conn_info=_conn_info(), path_mapper=lambda p: p)
+    with pytest.raises(FileTooLargeError, match="too large for download"):
+        await fs.read_file("/ws/foo.tar.gz", enforce_download_limit=True)
+    # only the listing happened — no read was attempted
+    transport.post.assert_called_once()
+    assert transport.post.call_args[0][0] == "/api/file/list"
+
+
+@pytest.mark.asyncio
+async def test_download_precheck_passes_files_within_the_cap():
+    from agentclaw.community.core.devices.services.baas_device_filesystem import BaasDeviceFileSystem
+    listed = _ok_response(json_body={
+        "data": {"files": [{"name": "foo.csv", "is_dir": False, "size": 3}]}
+    })
+    transport = _make_transport()
+    transport.post.side_effect = [listed, _ok_response(content=b"file-bytes")]
+    fs = BaasDeviceFileSystem(transport=transport, conn_info=_conn_info(), path_mapper=lambda p: p)
+    assert await fs.read_file("/ws/foo.csv", enforce_download_limit=True) == b"file-bytes"
+    assert [c[0][0] for c in transport.post.call_args_list] == [
+        "/api/file/list", "/api/file/read",
+    ]
+
+
+@pytest.mark.asyncio
+async def test_download_precheck_tolerates_a_listing_without_size():
+    from agentclaw.community.core.devices.services.baas_device_filesystem import BaasDeviceFileSystem
+    listed = _ok_response(json_body={
+        "data": {"files": [{"name": "foo.csv", "is_dir": False}]}
+    })
+    transport = _make_transport()
+    transport.post.side_effect = [listed, _ok_response(content=b"file-bytes")]
+    fs = BaasDeviceFileSystem(transport=transport, conn_info=_conn_info(), path_mapper=lambda p: p)
+    assert await fs.read_file("/ws/foo.csv", enforce_download_limit=True) == b"file-bytes"
+
+
+@pytest.mark.asyncio
+async def test_download_precheck_tolerates_a_failed_listing():
+    from agentclaw.community.core.devices.services.baas_device_filesystem import BaasDeviceFileSystem
+    transport = _make_transport()
+    transport.post.side_effect = [
+        httpx.ConnectError("listing down"),
+        _ok_response(content=b"file-bytes"),
+    ]
+    fs = BaasDeviceFileSystem(transport=transport, conn_info=_conn_info(), path_mapper=lambda p: p)
+    assert await fs.read_file("/ws/foo.csv", enforce_download_limit=True) == b"file-bytes"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("preserve_read_errors", [False, True])
+async def test_device_413_maps_to_file_too_large(preserve_read_errors):
+    """A device 413 is "too large", not a server failure — one domain answer."""
+    from agentclaw.community.core.devices.services.baas_device_filesystem import BaasDeviceFileSystem
+    err_resp = httpx.Response(
+        status_code=413, content=b"payload too large",
+        request=httpx.Request("POST", "http://fake/"),
+    )
+    transport = _make_transport(response=err_resp)
+    fs = BaasDeviceFileSystem(transport=transport, conn_info=_conn_info(), path_mapper=lambda p: p)
+    with pytest.raises(FileTooLargeError, match="HTTP 413"):
+        await fs.read_file(
+            "/ws/claude-traces-last24h.tar.gz",
+            preserve_read_errors=preserve_read_errors,
+        )
+
+
+@pytest.mark.asyncio
+async def test_checked_read_maps_device_413_to_file_too_large():
+    """The checked download flow gets the same domain answer, not a raw httpx error."""
+    from agentclaw.community.core.devices.services.baas_device_filesystem import BaasDeviceFileSystem
+    err_resp = httpx.Response(
+        status_code=413, content=b"payload too large",
+        request=httpx.Request("POST", "http://fake/"),
+    )
+    transport = _make_transport(response=err_resp)
+    fs = BaasDeviceFileSystem(transport=transport, conn_info=_conn_info(), path_mapper=lambda p: p)
+    with pytest.raises(FileTooLargeError, match="HTTP 413"):
+        # the listing pre-check also gets the 413 and is tolerated (best-effort)
+        await fs.read_file_checked("/ws/trajectories_last24h.zip", enforce_download_limit=True)
+
+
+@pytest.mark.asyncio
+async def test_exists_true_when_read_says_too_large():
+    """HTTP 413 proves the file is there — it is only too large to read whole."""
+    from agentclaw.community.core.devices.services.baas_device_filesystem import BaasDeviceFileSystem
+    err_resp = httpx.Response(
+        status_code=413, content=b"payload too large",
+        request=httpx.Request("POST", "http://fake/"),
+    )
+    transport = _make_transport(response=err_resp)
+    fs = BaasDeviceFileSystem(transport=transport, conn_info=_conn_info(), path_mapper=lambda p: p)
+    assert await fs.exists("/ws/claude-traces-last24h.tar.gz") is True
