@@ -205,3 +205,49 @@ fn provider_level_cli_endpoint_is_rejected() {
     ]);
     assert!(Document::parse(&toml::to_string(&root).unwrap()).is_err());
 }
+
+#[test]
+fn a2a_startup_reuses_runtime_credentials_in_legacy_and_multi_provider_documents() {
+    struct Credentials;
+    impl CredentialSource for Credentials {
+        fn webhook_token(&self, provider: &str) -> anyhow::Result<String> { Ok(format!("runtime-{provider}")) }
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("bridge.toml");
+    let gateway = "provider_id='a'\nlisten='127.0.0.1:21100'\nstate_path='a.db'\nbcs_to_provider_token='fake'\n[a2a]\npublic_url='https://agents.example/prefix'\n[[bot]]\nprovider_bot_ref='coder'\nengine='codex'\ncwd='/tmp'\n";
+    for text in [gateway.to_owned(), format!("schema_version=2\n[[provider]]\n{}", gateway.replace("[a2a]", "[provider.a2a]").replace("[[bot]]", "[[provider.bot]]"))] {
+        std::fs::write(&path, &text).unwrap();
+        let providers = load(&path, &Credentials).unwrap();
+        assert_eq!(providers[0].config.a2a.as_ref().unwrap().public_url, "https://agents.example/prefix");
+        assert_eq!(providers[0].config.bcs_to_provider_token.as_deref(), Some("runtime-a"));
+        assert!(providers[0].config.bots[0].bot_id.is_none(), "standalone A2A does not require BCS registration");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
+    }
+}
+
+#[test]
+fn only_explicit_anonymous_a2a_may_start_without_a_registry_entry() {
+    use crate::credentials::ProviderTokens;
+    struct Registry(&'static str);
+    impl CredentialSource for Registry {
+        fn webhook_token(&self, id: &str) -> anyhow::Result<String> {
+            Ok(ProviderTokens::from_sources(self.0, None, "TEST")?.token_for(id)?.into())
+        }
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("bridge.toml");
+    let gateway = "provider_id='a'\nlisten='127.0.0.1:21100'\nstate_path='a.db'\nbcs_to_provider_token='ignored'\n[a2a]\nauth='none'\npublic_url='http://localhost'\n[[bot]]\nprovider_bot_ref='coder'\nengine='codex'\ncwd='/tmp'\n";
+    let load = |src: &str, registry| load_document(&Document::parse(src).unwrap(), &path, &Registry(registry));
+    assert!(load(gateway, "{}").unwrap()[0].config.bcs_to_provider_token.is_none());
+    for mode in ["auth='bearer'", "", "auth='typo'"] {
+        assert!(load(&gateway.replace("auth='none'", mode), "{}").is_err());
+    }
+    assert!(load(gateway, "not JSON").is_err());
+    let group = gateway.replace("[a2a]", "[provider.a2a]").replace("[[bot]]", "[[provider.bot]]");
+    let secured = group.replace("'a'", "'b'").replace("'a.db'", "'b.db'").replace("auth='none'", "auth='bearer'");
+    let mixed = format!("schema_version=2\n[[provider]]\n{group}\n[[provider]]\n{secured}");
+    assert!(load(&mixed, "{}").is_err());
+    let loaded = load(&mixed, r#"{"b":"fixture"}"#).unwrap();
+    assert!(loaded[0].config.bcs_to_provider_token.is_none());
+    assert_eq!(loaded[1].config.bcs_to_provider_token.as_deref(), Some("fixture"));
+}
