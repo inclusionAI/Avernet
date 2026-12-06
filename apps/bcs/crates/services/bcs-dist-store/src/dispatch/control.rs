@@ -85,51 +85,10 @@ impl DispatchControlPort for StoreDispatch {
         Ok(control_result(result, new))
     }
     async fn notify(&self, pool: &PoolId, did: &Did) -> Result<(), StoreError> {
-        let confirmed_pool = self.last_create.try_lock().ok().and_then(|slot| {
-            slot.as_ref().filter(|last| &last.did == did).map(|last| last.pool.clone())
-        });
-        let actual_pool = match confirmed_pool {
-            Some(pool) => pool,
-            None => self.document(did).await?.ok_or_else(|| unavailable("dispatch_missing"))?.value.view.spec.pool,
-        };
-        if actual_pool != *pool {
-            return Err(invalid("dispatch_pool"));
-        }
-        let key = self
-            .layout
-            .command(pool, self.config.command_streams.partition_of(did))?;
-        let fields =
-            BTreeMap::from([(crate::command::DID_FIELD.into(), did.0.as_bytes().to_vec())]);
-        self.io(
-            async {
-                self.stores
-                    .streams
-                    .append(&key, AppendId::Auto, &fields)
-                    .await
-                    .map(|_| ())
-                    .map_err(|e| crate::error::from_write(&e, &key))
-            },
-            true,
-            &key,
-        )
-        .await?;
-        if !self.command_trims.after_append(&key) {
-            return Ok(());
-        }
-        // Dispatch discovery remains durable when old command hints are trimmed.
-        self.io(
-            async {
-                self.stores
-                    .streams
-                    .trim(&key, TrimPolicy::MaxLen(4096))
-                    .await
-                    .map(|_| ())
-                    .map_err(|e| after_write(crate::error::from_write(&e, &key), &key))
-            },
-            true,
-            &key,
-        )
-        .await
+        self.append_notification(pool, did, false).await
+    }
+    async fn notify_after_create(&self, pool: &PoolId, did: &Did) -> Result<(), StoreError> {
+        self.append_notification(pool, did, true).await
     }
     async fn get(&self, did: &Did) -> Result<Option<DispatchRecord>, StoreError> {
         Ok(self.document(did).await?.map(|mut d| {
@@ -188,6 +147,58 @@ impl DispatchControlPort for StoreDispatch {
         } else {
             RecheckOutcome::Applied
         })
+    }
+}
+impl StoreDispatch {
+    async fn append_notification(&self, pool: &PoolId, did: &Did, after_create: bool) -> Result<(), StoreError> {
+        let confirmed_pool = self.last_create.try_lock().ok().and_then(|slot| {
+            slot.as_ref().filter(|last| &last.did == did).map(|last| last.pool.clone())
+        });
+        let actual_pool = match confirmed_pool {
+            Some(pool) => pool,
+            None => self.document(did).await?.ok_or_else(|| unavailable("dispatch_missing"))?.value.view.spec.pool,
+        };
+        if actual_pool != *pool {
+            return Err(invalid("dispatch_pool"));
+        }
+        let partition = self.config.command_streams.partition_of(did);
+        let key = self.layout.command(pool, partition)?;
+        let fields =
+            BTreeMap::from([(crate::command::DID_FIELD.into(), did.0.as_bytes().to_vec())]);
+        let stream_id = self.io(
+            async {
+                self.stores
+                    .streams
+                    .append(&key, AppendId::Auto, &fields)
+                    .await
+                    .map_err(|e| crate::error::from_write(&e, &key))
+            },
+            true,
+            &key,
+        )
+        .await?;
+        if after_create {
+            tracing::info!(did = %did.0, pool = %pool.0, partition,
+                entry = %format_args!("p{partition}:{}-{}", stream_id.major, stream_id.minor),
+                scope = %self.layout.namespace_identity(), "Worker dispatch command appended");
+        }
+        if !self.command_trims.after_append(&key) {
+            return Ok(());
+        }
+        // Dispatch discovery remains durable when old command hints are trimmed.
+        self.io(
+            async {
+                self.stores
+                    .streams
+                    .trim(&key, TrimPolicy::MaxLen(4096))
+                    .await
+                    .map(|_| ())
+                    .map_err(|e| after_write(crate::error::from_write(&e, &key), &key))
+            },
+            true,
+            &key,
+        )
+        .await
     }
 }
 fn write_result(result: ReceiptResult, new: bool) -> IdempotentWrite {

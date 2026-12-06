@@ -62,12 +62,13 @@ use std::sync::Arc;
 use std::time::Duration;
 use tokio::time::Instant;
 
-type GroupRead = BoxFuture<'static, (usize, Result<Vec<StreamEntry>, PluginError>)>;
+type GroupRead = BoxFuture<'static, (usize, Duration, Result<Vec<StreamEntry>, PluginError>)>;
 
 /// The `CommandFeedPort` provider: one per Connector process run, opened by
 /// `StoreDispatchQueue::notifications`. Used by one task at a time (`&mut`).
 pub struct StoreCommandFeed {
     shared: Arc<Shared>,
+    pool: PoolId,
     /// `<node>:<incarnation>`: one consumer per process run,
     /// e.g. `conn-03:1794370950`.
     consumer: String,
@@ -81,8 +82,8 @@ pub struct StoreCommandFeed {
     /// under this consumer; dropping its future before the answer is read
     /// would lose those entries until idle takeover brings them back. So a
     /// `receive` that hits its deadline leaves the reads running, and the
-    /// next `receive` collects them. Each finished read yields
-    /// `(partition, entries)`, e.g. `(3, [entry 1794370950123-0])`.
+    /// next `receive` collects them. Each finished read yields its
+    /// partition, elapsed time, and entries or error.
     reads: FuturesUnordered<GroupRead>,
     /// `reading[p]` is true while partition `p` has a read in `reads`,
     /// e.g. `[true, true, false, true]` right after partition 2 answered.
@@ -123,6 +124,7 @@ impl StoreCommandFeed {
             keys.push(shared.layout.command(&pool, partition)?);
         }
         let feed = Self {
+            pool,
             consumer,
             reading: vec![false; keys.len()],
             assigned: vec![false; keys.len()],
@@ -155,8 +157,9 @@ impl StoreCommandFeed {
                 block: Some(shared.config.read_block),
             };
             self.reads.push(Box::pin(async move {
+                let started = Instant::now();
                 let entries = shared.stream.read_group(&key, GROUP, &consumer, options).await;
-                (partition, entries)
+                (partition, started.elapsed(), entries)
             }));
         }
     }
@@ -236,7 +239,7 @@ impl StoreCommandFeed {
                     }
                     self.accept(partition, page.entries).await;
                 }
-                Err(error) => tracing::debug!(?error, partition, "idle takeover failed"),
+                Err(error) => tracing::debug!(error = ?from_read(&error), partition, "idle takeover failed"),
             }
         }
         self.reclaim_from = (self.reclaim_from + 1) % partitions;
@@ -318,7 +321,7 @@ impl CommandFeedPort for StoreCommandFeed {
             }
             // Deadline passed (`Err`) or no read in flight (`None`): return
             // empty; the reads stay.
-            let Ok(Some((partition, result))) =
+            let Ok(Some((partition, elapsed, result))) =
                 tokio::time::timeout_at(deadline, self.reads.next()).await
             else {
                 return Ok(Vec::new());
@@ -329,11 +332,21 @@ impl CommandFeedPort for StoreCommandFeed {
                 Err(PluginError::GroupMissing) => {
                     // The stream was recreated: join again from the beginning.
                     let (shared, key) = (self.shared.clone(), self.keys[partition].clone());
-                    create_group(&shared, &key).await?;
+                    create_group(&shared, &key).await.inspect_err(|error| {
+                        tracing::warn!(partition, pool = %self.pool.0, consumer = %self.consumer,
+                            scope = %shared.layout.namespace_identity(), group = GROUP, ?error,
+                            "command feed group recreation failed");
+                    })?;
                 }
                 // A delivery may have been registered; it comes back through
                 // the idle takeover. Report the failure so the caller backs off.
-                Err(error) => return Err(from_read(&error)),
+                Err(error) => {
+                    let error = from_read(&error);
+                    tracing::warn!(partition, pool = %self.pool.0, consumer = %self.consumer,
+                        scope = %self.shared.layout.namespace_identity(), group = GROUP,
+                        elapsed_ms = elapsed.as_millis() as u64, ?error, "command feed read failed");
+                    return Err(error);
+                }
             }
         }
     }

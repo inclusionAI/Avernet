@@ -165,11 +165,18 @@ impl EffectPorts {
                 // hint cannot revoke success; independent supervision retries it.
                 // Use the remaining operation budget: a fixed 50ms cap can
                 // cancel native storage before even its first read completes.
-                let _ = tokio::time::timeout_at(
+                match tokio::time::timeout_at(
                     deadline,
-                    self.dispatch.notify(&spec.pool, &spec.did),
+                    self.dispatch.notify_after_create(&spec.pool, &spec.did),
                 )
-                .await;
+                .await
+                {
+                    Ok(Ok(())) => {}
+                    Ok(Err(error)) => tracing::warn!(did = %spec.did.0, pool = %spec.pool.0, ?error,
+                        "Worker dispatch notification did not complete"),
+                    Err(_) => tracing::warn!(did = %spec.did.0, pool = %spec.pool.0,
+                        code = "effect_deadline", "Worker dispatch notification did not complete"),
+                }
             }
         }
         Ok((progress.next == batch.effects.len()).then(|| progress.completion.clone()))
@@ -232,17 +239,24 @@ impl EffectPorts {
                 }
             }
             EffectKind::CreateDispatch { spec } => {
-                if self
+                let outcome = self
                     .dispatch
                     .create(CreateCommittedDispatch {
                         source,
                         spec: spec.clone(),
                     })
-                    .await?
-                    == IdempotentWrite::ContentConflict
-                {
+                    .await
+                    .inspect_err(|error| {
+                        tracing::warn!(did = %spec.did.0, tid = %spec.tid.0, pool = %spec.pool.0,
+                            ?error, "Worker dispatch creation failed");
+                    })?;
+                if outcome == IdempotentWrite::ContentConflict {
+                    tracing::warn!(did = %spec.did.0, tid = %spec.tid.0, pool = %spec.pool.0,
+                        "Worker dispatch creation conflict");
                     return Err(EffectFailure::Blocked("dispatch_creation_conflict"));
                 }
+                tracing::info!(did = %spec.did.0, tid = %spec.tid.0, sid = %spec.sid.0,
+                    pool = %spec.pool.0, attempt = spec.attempt, ?outcome, "Worker dispatch creation confirmed");
                 // Creation includes durable discovery. Notification is a hint;
                 // the independent Supervisor repairs its absence.
                 // Keep hint I/O out of this mandatory persistence completion.

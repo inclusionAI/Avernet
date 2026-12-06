@@ -344,7 +344,8 @@ impl ConnectorEngine {
                     }
                 }
                 Err(error) => {
-                    tracing::warn!(?error, "command feed read failed");
+                    tracing::debug!(pool = %config.pool.0, node = %config.me.node, ?error,
+                        "command feed read failed; retrying with backoff");
                     // The heartbeat keeps the registration alive meanwhile;
                     // a drain or a lost registration cuts the wait short.
                     // The backoff doubles (200 ms up to 5 s by default).
@@ -373,10 +374,12 @@ impl ConnectorEngine {
     /// and comes back through idle takeover, here or on another Connector.
     /// A hint that fails every time is therefore retried forever.
     async fn handle(&self, feed: &mut dyn CommandFeedPort, delivery: CommandDelivery) {
-        let did = delivery.did.clone();
-        if let Err(error) = self.claim_and_run(&did, "hint").await {
+        let did = &delivery.did;
+        if let Err(error) = self.claim_and_run(did, "hint", Some(&delivery)).await {
             // No decision, no ack: the hint stays pending and comes back.
-            tracing::warn!(did = %did.0, pool = %self.inner.config.pool.0, ?error, "claim failed; hint left pending");
+            tracing::warn!(did = %did.0, pool = %self.inner.config.pool.0,
+                partition = self.inner.ports.queue.partition_of(did), entry = %delivery.opaque,
+                consumer = %delivery.consumer_generation, ?error, "claim failed; hint left pending");
             return;
         }
         // A failed ack only means the hint comes back later; the claim
@@ -396,7 +399,12 @@ impl ConnectorEngine {
     /// `via` names what asked for the claim (`hint`, `partition_recovery`)
     /// in the logs. Each decision is one debug line; a partition lost
     /// mid-claim, a change of ownership, is one info line.
-    async fn claim_and_run(&self, did: &Did, via: &'static str) -> Result<(), StoreError> {
+    async fn claim_and_run(
+        &self,
+        did: &Did,
+        via: &'static str,
+        delivery: Option<&CommandDelivery>,
+    ) -> Result<(), StoreError> {
         let inner = &self.inner;
         let pool = &inner.config.pool.0;
         // Read after the gate, so a drain that handed the partition over
@@ -421,7 +429,7 @@ impl ConnectorEngine {
             partition: Some(proof),
         };
         match inner.ports.queue.claim_with_start(request, self).await? {
-            ClaimOutcome::Acquired(held) => self.spawn(held, via).await,
+            ClaimOutcome::Acquired(held) => self.spawn(held, via, delivery).await,
             ClaimOutcome::OwnedByMe(holder) => {
                 if self.poke(did) {
                     tracing::debug!(did = %did.0, pool = %pool, via, partition, "claim: held here; actor poked");
@@ -503,7 +511,7 @@ impl ConnectorEngine {
             request_id: self.claim_request_id(&did),
         };
         match self.inner.ports.queue.resume_owned(request.clone()).await {
-            Ok(ClaimOutcome::Acquired(held)) => self.spawn(held, "resume").await,
+            Ok(ClaimOutcome::Acquired(held)) => self.spawn(held, "resume", None).await,
             // Held by this process under a generation no actor runs: an
             // earlier resume landed but its answer was lost. Resume that one.
             Ok(ClaimOutcome::OwnedByMe(holder)) => lock(&self.inner.orphans).push((did, holder)),
@@ -522,7 +530,12 @@ impl ConnectorEngine {
 
     /// Starts the actor of a freshly claimed call (`held` proves the claim)
     /// and records it in `actors`.
-    async fn spawn(&self, held: Box<dyn HeldDispatchPort>, via: &'static str) {
+    async fn spawn(
+        &self,
+        held: Box<dyn HeldDispatchPort>,
+        via: &'static str,
+        delivery: Option<&CommandDelivery>,
+    ) {
         let inner = self.inner.clone();
         let did = held.view().spec.did.clone();
         // An older actor of this process for the same call is fenced in the
@@ -558,9 +571,12 @@ impl ConnectorEngine {
             tracing::info!(did = %did.0, pool = %pool.0, via, "draining; the call is left held for another Connector");
             return;
         }
-        // Once per held generation: the receipt side of "Worker dispatch created".
+        // Once per held generation. A periodic notification that just pokes
+        // the existing actor does not produce this event.
         tracing::info!(did = %did.0, pool = %pool.0, tid = %tid.0, sid = %sid.0, agent = %agent.0,
-            attempt, holder_epoch = holder.epoch.0, via, "Connector dispatch started");
+            attempt, holder_epoch = holder.epoch.0, via, partition = inner.ports.queue.partition_of(&did),
+            entry = delivery.map(|hint| hint.opaque.as_str()),
+            consumer = delivery.map(|hint| hint.consumer_generation.as_str()), "Connector dispatch started");
         // The `wake` is sent inside the task, after `run` returned: it tells a
         // main loop waiting at capacity, or a drain, that an actor ended. A
         // task that is aborted or panics never reaches it; those waiters time
