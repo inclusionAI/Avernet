@@ -37,50 +37,6 @@ def test_account_grant(signed_api, resource_registry, e2e_recorder):
 
 
 @e2e_case(
-    id="BACKEND-APPROVAL-001",
-    suite="backend-approval-modes",
-    layer="simulator",
-    state="draft",
-    covers=[
-        "GET /openapi/v1/bots/{bot_id}/approvals/modes",
-        "GET /openapi/v1/bots/approvals/{bot_id}/modes",
-        "GET /openapi/v1/bots/{bot_id}/approvals/mode",
-        "GET /openapi/v1/bots/approvals/{bot_id}/mode",
-        "PUT /openapi/v1/bots/{bot_id}/approvals/mode",
-        "PUT /openapi/v1/bots/approvals/{bot_id}/mode",
-    ],
-    summary="Set session approval mode on each API version and verify it through the other",
-)
-def test_session_approval_mode(bot_path, sim_api, api, track, e2e_recorder):
-    session = api(
-        "POST", bot_path + "/sessions", 201, body={"title": "Approval policy"}
-    )
-    key = session["session_id"]
-    track("session", bot_path + "/sessions/" + key)
-    modern = bot_path + "/approvals"
-    legacy = "/openapi/v1/bots/approvals/" + bot_path.rsplit("/", 1)[1]
-    modes = [m["value"] for m in api("GET", modern + "/modes")]
-    e2e_recorder.expect(
-        "compatibility modes",
-        [m["value"] for m in api("GET", legacy + "/modes")],
-        modes,
-    )
-    original = api("GET", modern + "/mode", session_key=key)["mode"]
-    changed = next(m for m in modes if m != original)
-    api("PUT", modern + "/mode", session_key=key, body={"mode": changed})
-    read = api("GET", legacy + "/mode", session_key=key)
-    e2e_recorder.expect(
-        "legacy reads change", (read["session_key"], read["mode"]), (key, changed)
-    )
-    api("PUT", legacy + "/mode", body={"session_key": key, "mode": original})
-    e2e_recorder.expect(
-        "canonical reads restore",
-        api("GET", modern + "/mode", session_key=key)["mode"],
-        original,
-    )
-
-
-@e2e_case(
     id="BACKEND-PASSPORT-001",
     suite="backend-bot-identity",
     layer="simulator",

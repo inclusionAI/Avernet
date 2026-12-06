@@ -204,7 +204,7 @@ def test_copy_convergence(bot_path, api, sim_api, resource_registry, e2e_recorde
     id="BACKEND-INIT-001",
     suite="backend-data-init",
     layer="simulator",
-    state="draft",
+    state="ready",
     covers=[
         "POST /openapi/v1/bots/{bot_id}/data-init",
         "GET /openapi/v1/bots/{bot_id}/data-init",

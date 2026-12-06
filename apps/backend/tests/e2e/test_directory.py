@@ -29,32 +29,99 @@ def test_missing_staff(signed_api, e2e_recorder):
     id="BACKEND-CATALOG-001",
     suite="backend-public-bot-catalog",
     layer="simulator",
-    state="draft",
+    state="ready",
     covers=[
         "GET /openapi/v1/bots/catalog/search",
         "GET /openapi/v1/bots/catalog/discover",
         "GET /openapi/v1/bots/catalog/profile/{bot_uuid}",
     ],
-    summary="Resolve a discoverable baseline bot through keyword search, discovery and public profile",
+    summary="Create a disposable public Bot and reconcile its search, discovery and profile from another user",
 )
-def test_public_profile(api, sim_api, baseline, e2e_recorder):
+def test_public_profile(sim_api, baseline, resource_registry, e2e_recorder):
+    import os
     from urllib.parse import quote
 
-    name = baseline("SIM_PUBLIC_BOT_NAME")
+    import httpx
+
+    bcs_url = baseline("SIM_BCS_URL")
+    provider = baseline("SIM_BCS_PROVIDER_ID")
+    provider_admin = baseline("SIM_BCS_PROVIDER_ADMIN_TOKEN")
+    reader = sim_api.clone_as(staff_id=os.environ.get("SIM_OTHER_STAFF_ID", "002"))
+    assert reader.staff_id != sim_api.staff_id
+    name = "catalog-" + sim_api.run_id
     catalog = "/openapi/v1/bots/catalog"
-    search = api("GET", catalog + "/search", search=name)["items"]
-    target = next(r for r in search if r["name"] == name and r["bot_uuid"])
-    found = api("GET", catalog + "/discover", keyword=name)["items"]
-    e2e_recorder.expect(
-        "same public identity",
-        target["bot_uuid"] in [r["bot_uuid"] for r in found],
-        True,
+
+    def read(path, expected=200, **query):
+        status, response = reader.request(
+            "GET", catalog + path, query={"user_id": reader.staff_id, **query}
+        )
+        assert status == expected, (
+            f"GET {catalog + path}: expected {expected}, got {status}"
+        )
+        return response.get("data")
+
+    status, response = sim_api.request(
+        "POST",
+        "/openapi/v1/bots",
+        query={"user_id": sim_api.staff_id},
+        body={
+            "bot_name": name,
+            "bot_desc": "Disposable local public catalog fixture",
+            "engine": "openclaw",
+            "cluster_name": "ACRA",
+            "bot_type": "personal",
+        },
     )
-    profile = api("GET", catalog + "/profile/" + quote(target["bot_uuid"], safe=""))
+    data = response.get("data") or {}
+    bot = data.get("bot_id")
+    address = quote(f"{bot}:{sim_api.staff_id}", safe="")
+    profile_path = "/profile/" + address
+
+    def cleanup():
+        sim_api.delete_bot_and_verify(bot)
+        read(profile_path, 404)
+        assert read("/search", search=name, visibility="public")["total"] == 0
+
+    if bot and (status == 201 or status == 500 and data.get("retryable")):
+        resource_registry.register("bot", bot, cleanup)
+    e2e_recorder.expect("catalog Bot created", (status, bool(bot)), (201, True))
+    with httpx.Client(base_url=bcs_url, timeout=15, trust_env=False) as bcs:
+        visibility = bcs.patch(
+            f"/providers/{quote(provider, safe='')}/bots/{address}/attributes",
+            headers={"Authorization": f"Bearer {provider_admin}"},
+            json={"visibility": "public", "user_visibility": "public"},
+        )
+        assert visibility.status_code == 200, "Fixture Bot visibility update failed"
+
+    def indexed():
+        search = read("/search", search=name, visibility="public")["items"]
+        matches = [
+            row for row in search if row["name"] == name and row["bot_id"] == bot
+        ]
+        return bool(matches), matches
+
+    matches = sim_api.wait_until(indexed, timeout=45, desc="public catalog search")
+    e2e_recorder.expect("one public fixture", len(matches), 1)
+    (target,) = matches
+    e2e_recorder.expect("public visibility", target["visibility"], "public")
+    e2e_recorder.expect(
+        "public Bot address", target["bot_uuid"], f"{bot}:{sim_api.staff_id}"
+    )
+
+    def recommended():
+        rows = read("/discover", keyword=name)["items"]
+        ids = [row["bot_uuid"] for row in rows]
+        return target["bot_uuid"] in ids, ids
+
+    found = sim_api.wait_until(
+        recommended, timeout=90, desc="public catalog recommendation"
+    )
+    e2e_recorder.expect("same public identity", target["bot_uuid"] in found, True)
+    profile = read(profile_path)
     e2e_recorder.expect(
         "matching profile",
-        (profile["bot_id"], profile["bot_name"]),
-        (target["bot_id"], name),
+        (profile["bot_id"], profile["bot_uuid"], profile["bot_name"]),
+        (target["bot_id"], target["bot_uuid"], name),
     )
 
 

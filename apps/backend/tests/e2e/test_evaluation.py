@@ -312,7 +312,7 @@ def test_eval_deployment(api, sim_api, resource_registry, e2e_recorder):
     id="BACKEND-EVAL-005",
     suite="backend-evaluation-discovery",
     layer="simulator",
-    state="draft",
+    state="ready",
     covers=[
         "PUT /openapi/v1/bots/{bot_id}/space",
         "GET /openapi/v1/bots/all",

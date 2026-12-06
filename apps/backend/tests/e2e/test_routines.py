@@ -37,7 +37,7 @@ def test_disable_schedule(bot_path, api, track, sim_api, e2e_recorder):
     id="BACKEND-ROUTINE-002",
     suite="backend-routine-execution",
     layer="simulator",
-    state="draft",
+    state="ready",
     covers=[
         "POST /openapi/v1/bots/routines",
         "GET /openapi/v1/bots/routines",
@@ -54,13 +54,20 @@ def test_disable_schedule(bot_path, api, track, sim_api, e2e_recorder):
     summary="Create a scheduled routine through the compatibility endpoint and correlate manual runs in its history",
 )
 def test_run_history(bot_path, api, sim_api, track, e2e_recorder):
+    from datetime import datetime, timedelta, timezone
+
     modern = bot_path + "/routines"
     legacy = "/openapi/v1/bots/routines"
     address = {"bot_id": bot_path.rsplit("/", 1)[1]}
+    scheduled = datetime.now(timezone.utc) + timedelta(hours=12)
     body = {
         **address,
         "name": "execution-" + sim_api.run_id,
-        "trigger": {"type": "schedule", "cron": "0 9 * * *"},
+        "trigger": {
+            "type": "schedule",
+            "cron": f"{scheduled.minute} {scheduled.hour} * * *",
+        },
+        "timezone": "UTC",
         "command": "Reply OK",
     }
     routine = api("POST", legacy, 201, body=body)
@@ -83,19 +90,39 @@ def test_run_history(bot_path, api, sim_api, track, e2e_recorder):
         (old, address, new, {}),
     ):
         history = reader + "/runs"
-        previous_total = api("GET", history, **params)["total"]
+        before = api("GET", history, **params)
+        previous_starts = {row["started_at"] for row in before["items"]}
         run = api("POST", actor + "/run", **query)
         e2e_recorder.expect(
             "trigger accepted", (run["routine_id"], run["status"]), (rid, "completed")
         )
 
         def observed():
-            page = api("GET", history, **params)
-            return page["total"] > previous_total, page["items"]
+            status, result = sim_api.request(
+                "GET", history, query={"user_id": sim_api.staff_id, **params}
+            )
+            # The trigger only enqueues work. OpenClaw can be busy when the
+            # first history request arrives, so continue polling on a 504.
+            if status == 504:
+                return False, "history returned HTTP 504"
+            assert status == 200, f"GET {history}: expected 200, got {status}"
+            page = result["data"]
+            finished = [
+                row
+                for row in page["items"]
+                if row["started_at"]
+                and row["started_at"] not in previous_starts
+                and row["finished_at"]
+            ]
+            return page["total"] > before["total"] and bool(finished), finished
 
-        rows = sim_api.wait_until(observed, desc="manual run in history")
+        rows = sim_api.wait_until(
+            observed, timeout=120, interval=5, desc="manual run in history"
+        )
         e2e_recorder.expect(
-            "owning routine", {r["routine_id"] for r in rows} == {rid}, True
+            "one successful new run",
+            [(row["routine_id"], row["status"]) for row in rows],
+            [(rid, "ok")],
         )
 
 
