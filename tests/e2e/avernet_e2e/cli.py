@@ -326,8 +326,8 @@ def cmd_check_base(repo_root: Path, base_ref: str, allow_contract_change: bool =
 
 def cmd_check_openapi_coverage(
     repo_root: Path,
-    base_openapi: Path,
-    head_openapi: Path,
+    base_openapi: list[Path],
+    head_openapi: list[Path],
     exempt_file: Path,
 ) -> int:
     errors = check_openapi_coverage(
@@ -363,8 +363,8 @@ def main(argv: list[str] | None = None) -> int:
         help="Run Gate 3 coverage check on newly added /openapi/v1/* routes",
     )
     p_cov.add_argument("--root", type=Path, default=Path.cwd())
-    p_cov.add_argument("--base-openapi", type=Path, required=True)
-    p_cov.add_argument("--head-openapi", type=Path, required=True)
+    p_cov.add_argument("--base-openapi", type=Path, action="append", required=True)
+    p_cov.add_argument("--head-openapi", type=Path, action="append", required=True)
     p_cov.add_argument("--exempt-file", type=Path, default=Path("docs/verify/e2e-openapi-exempt.json"))
 
     p_ev = sub.add_parser("render-pr-evidence", help="Render PR Verification Stamp from result.json files")
@@ -389,8 +389,8 @@ def main(argv: list[str] | None = None) -> int:
         exempt = args.exempt_file if args.exempt_file.is_absolute() else (root / args.exempt_file)
         return cmd_check_openapi_coverage(
             root,
-            base_openapi=args.base_openapi.resolve(),
-            head_openapi=args.head_openapi.resolve(),
+            base_openapi=[p.resolve() for p in args.base_openapi],
+            head_openapi=[p.resolve() for p in args.head_openapi],
             exempt_file=exempt.resolve(),
         )
     if args.command == "render-pr-evidence":

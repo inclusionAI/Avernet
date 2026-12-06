@@ -6,10 +6,10 @@ import ast
 import json
 import re
 import subprocess
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
-from typing import Iterable
 
 VALID_LAYERS = frozenset({"service-api", "simulator"})
 VALID_STATES = frozenset({"draft", "ready", "retired"})
@@ -48,6 +48,7 @@ class CaseLintSnapshot:
     has_semantic_wait: bool
     has_skip_marker: bool
     has_cleanup_hook: bool
+    is_pytest_discoverable: bool = True
 
 
 def normalize_route(route: str) -> str:
@@ -217,6 +218,15 @@ def _has_cleanup_hook(fn: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
     return False
 
 
+def _is_pytest_discoverable_class(cls: ast.ClassDef) -> bool:
+    if not cls.name.startswith("Test"):
+        return False
+    return not any(
+        isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef)) and stmt.name == "__init__"
+        for stmt in cls.body
+    )
+
+
 def _extract_case_snapshots_from_source(
     source: str,
     rel_file: str,
@@ -225,12 +235,13 @@ def _extract_case_snapshots_from_source(
     tree = ast.parse(source, filename=rel_file)
     snapshots: list[CaseLintSnapshot] = []
 
-    def _visit_block(stmts: list[ast.stmt], inherited_skip: bool) -> None:
+    def _visit_block(stmts: list[ast.stmt], inherited_skip: bool, enclosing_discoverable: bool) -> None:
         block_skip = inherited_skip or _body_has_skip_pytestmark(stmts)
         for node in stmts:
             if isinstance(node, ast.ClassDef):
                 class_skip = block_skip or any(_is_skip_expr(dec) for dec in node.decorator_list)
-                _visit_block(node.body, class_skip)
+                class_discoverable = enclosing_discoverable and _is_pytest_discoverable_class(node)
+                _visit_block(node.body, class_skip, class_discoverable)
                 continue
             if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 continue
@@ -282,10 +293,11 @@ def _extract_case_snapshots_from_source(
                         has_semantic_wait=has_semantic_wait,
                         has_skip_marker=block_skip or _has_skip_marker(node),
                         has_cleanup_hook=_has_cleanup_hook(node),
+                        is_pytest_discoverable=enclosing_discoverable and node.name.startswith("test_"),
                     )
                 )
 
-    _visit_block(tree.body, False)
+    _visit_block(tree.body, False, True)
     return snapshots
 
 
@@ -400,6 +412,11 @@ def lint_e2e_cases(
                 else:
                     seen_ids[case.id] = loc
 
+                if not case.is_pytest_discoverable:
+                    errors.append(
+                        f"[discoverable] {case.id} ({loc}) is not discoverable by pytest "
+                        "(function must start with 'test_' and any enclosing class must start with 'Test' without '__init__')"
+                    )
                 if case.layer not in VALID_LAYERS:
                     errors.append(f"[metadata] {case.id} ({loc}) invalid layer '{case.layer}'")
                 if case.state not in VALID_STATES:
@@ -529,6 +546,10 @@ def check_base_ground_truth(
             errors.append(
                 f"[base-truth] ready case '{case_id}' added skip marker without contract-change approval"
             )
+        if not head.is_pytest_discoverable and base.is_pytest_discoverable:
+            errors.append(
+                f"[base-truth] ready case '{case_id}' ({head.rel_file}::{head.func_name}) is no longer discoverable by pytest without contract-change approval"
+            )
         base_covers_norm = {normalize_route(c): c for c in base.covers}
         head_covers_norm = {normalize_route(c) for c in head.covers}
         for norm_cov, raw_cov in base_covers_norm.items():
@@ -544,10 +565,18 @@ def check_base_ground_truth(
     return errors
 
 
+def _load_union_openapi_routes(specs: Path | Sequence[Path]) -> set[str]:
+    spec_paths = [specs] if isinstance(specs, Path) else list(specs)
+    routes: set[str] = set()
+    for path in spec_paths:
+        routes.update(load_openapi_routes(path))
+    return routes
+
+
 def check_openapi_coverage(
     repo_root: Path,
-    base_openapi: Path,
-    head_openapi: Path,
+    base_openapi: Path | Sequence[Path],
+    head_openapi: Path | Sequence[Path],
     exempt_file: Path,
     today: date | None = None,
 ) -> list[str]:
@@ -555,8 +584,8 @@ def check_openapi_coverage(
     check_date = today or date.today()
     errors: list[str] = []
 
-    base_routes = load_openapi_routes(base_openapi)
-    head_routes = load_openapi_routes(head_openapi)
+    base_routes = _load_union_openapi_routes(base_openapi)
+    head_routes = _load_union_openapi_routes(head_openapi)
     added_routes = sorted(head_routes - base_routes)
 
     if not exempt_file.exists():

@@ -78,28 +78,50 @@ jobs:
           fi
           python3 tests/e2e/cli.py check-base --base-ref "${E2E_BASE_REF}" ${extra_flag}
 
-      - name: Detect backend source changes for Gate 3
-        id: backend_src
+      - name: Detect backend or BaaS source changes for Gate 3
+        id: api_src
         if: github.event_name == 'pull_request'
         shell: bash
         run: |
-          mapfile -t changed < <(git diff --name-only "${E2E_BASE_REF}" -- apps/backend/src/ || true)
-          if [ "${#changed[@]}" -gt 0 ]; then
-            echo "changed=true" >> "$GITHUB_OUTPUT"
+          mapfile -t backend_changed < <(git diff --name-only "${E2E_BASE_REF}" -- apps/backend/src/ || true)
+          mapfile -t baas_changed < <(git diff --name-only "${E2E_BASE_REF}" -- apps/baas/src/ || true)
+          if [ "${#backend_changed[@]}" -gt 0 ]; then
+            echo "backend_changed=true" >> "$GITHUB_OUTPUT"
           else
-            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "backend_changed=false" >> "$GITHUB_OUTPUT"
+          fi
+          if [ "${#baas_changed[@]}" -gt 0 ]; then
+            echo "baas_changed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "baas_changed=false" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Gate 3 - Verify new /openapi/v1/* routes have E2E coverage or valid exemption
-        if: github.event_name == 'pull_request' && steps.backend_src.outputs.changed == 'true'
+        if: github.event_name == 'pull_request' && (steps.api_src.outputs.backend_changed == 'true' || steps.api_src.outputs.baas_changed == 'true')
         shell: bash
         run: |
           tmp_wt="/tmp/avernet-base-openapi-wt"
           rm -rf "${tmp_wt}"
           git worktree add --detach "${tmp_wt}" "${E2E_BASE_REF}"
           trap 'git worktree remove --force "${tmp_wt}" >/dev/null 2>&1 || true' EXIT
-          PYTHONPATH="${tmp_wt}/apps/backend/src" DEPLOY_PROFILE=test uv run --no-sync --project apps/backend python "${tmp_wt}/apps/backend/scripts/dump_openapi.py" /tmp/base_openapi.json
+
+          cp /tmp/head_backend_openapi.json /tmp/base_backend_openapi.json
+          if [ "${{ steps.api_src.outputs.backend_changed }}" = "true" ]; then
+            PYTHONPATH="${tmp_wt}/apps/backend/src" DEPLOY_PROFILE=test uv run --no-sync --project apps/backend python "${tmp_wt}/apps/backend/scripts/dump_openapi.py" /tmp/base_backend_openapi.json
+          fi
+
+          cp /tmp/head_baas_openapi.json /tmp/base_baas_openapi.json
+          if [ "${{ steps.api_src.outputs.baas_changed }}" = "true" ]; then
+            baas_dump="${tmp_wt}/apps/baas/scripts/dump_openapi.py"
+            if [ ! -f "${baas_dump}" ]; then
+              baas_dump="apps/baas/scripts/dump_openapi.py"
+            fi
+            PYTHONPATH="${tmp_wt}/apps/baas/src" uv run --no-sync --project apps/baas python "${baas_dump}" /tmp/base_baas_openapi.json
+          fi
+
           python3 tests/e2e/cli.py check-openapi-coverage \
-            --base-openapi /tmp/base_openapi.json \
+            --base-openapi /tmp/base_backend_openapi.json \
+            --base-openapi /tmp/base_baas_openapi.json \
             --head-openapi /tmp/head_backend_openapi.json \
+            --head-openapi /tmp/head_baas_openapi.json \
             --exempt-file docs/verify/e2e-openapi-exempt.json

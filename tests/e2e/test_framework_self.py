@@ -689,3 +689,124 @@ def test_traffic_gap_does_not_order_different_routes_in_the_same_second():
         Observation(3, "GET", second, [], 200, 25, "a"),
     ]
     assert not count_paths(rows, spec, 300)
+
+
+def test_gate1_and_gate2_reject_non_discoverable_cases(tmp_path: Path) -> None:
+    _git(tmp_path, "init", "-b", "dev")
+    _git(tmp_path, "config", "user.name", "Test")
+    _git(tmp_path, "config", "user.email", "test@example.com")
+
+    test_rel = "apps/backend/tests/e2e/test_core.py"
+    _write_e2e_file(
+        tmp_path,
+        test_rel,
+        """
+        from avernet_e2e.marker import e2e_case
+
+        @e2e_case(
+            id="BACKEND-DISC-001",
+            layer="service-api",
+            suite="core",
+            covers=["GET /openapi/v1/bots/{bot_id}"],
+            state="ready",
+            summary="discoverable case",
+        )
+        def test_core(e2e_recorder):
+            e2e_recorder.expect("bot_id", "b1", "b1")
+        """,
+    )
+    _git(tmp_path, "add", ".")
+    _git(tmp_path, "commit", "-m", "base")
+
+    for bad_code in (
+        """
+        from avernet_e2e.marker import e2e_case
+
+        @e2e_case(
+            id="BACKEND-DISC-001",
+            layer="service-api",
+            suite="core",
+            covers=["GET /openapi/v1/bots/{bot_id}"],
+            state="ready",
+            summary="discoverable case",
+        )
+        def disabled_core(e2e_recorder):
+            e2e_recorder.expect("bot_id", "b1", "b1")
+        """,
+        """
+        from avernet_e2e.marker import e2e_case
+
+        class DisabledSuite:
+            @e2e_case(
+                id="BACKEND-DISC-001",
+                layer="service-api",
+                suite="core",
+                covers=["GET /openapi/v1/bots/{bot_id}"],
+                state="ready",
+                summary="discoverable case",
+            )
+            def test_core(self, e2e_recorder):
+                e2e_recorder.expect("bot_id", "b1", "b1")
+        """,
+        """
+        from avernet_e2e.marker import e2e_case
+
+        class TestWithInit:
+            def __init__(self):
+                pass
+
+            @e2e_case(
+                id="BACKEND-DISC-001",
+                layer="service-api",
+                suite="core",
+                covers=["GET /openapi/v1/bots/{bot_id}"],
+                state="ready",
+                summary="discoverable case",
+            )
+            def test_core(self, e2e_recorder):
+                e2e_recorder.expect("bot_id", "b1", "b1")
+        """,
+    ):
+        _write_e2e_file(tmp_path, test_rel, bad_code)
+        assert any("[discoverable]" in e for e in lint_e2e_cases(tmp_path))
+        assert any(
+            "no longer discoverable by pytest" in e
+            for e in check_base_ground_truth(tmp_path, base_ref="dev")
+        )
+
+
+def test_gate3_multi_spec_catches_baas_openapi_addition(tmp_path: Path) -> None:
+    base_backend = _write_openapi_spec(tmp_path / "base_backend.json", [("GET", "/openapi/v1/bots/{bot_id}")])
+    head_backend = _write_openapi_spec(
+        tmp_path / "head_backend.json",
+        [("GET", "/openapi/v1/bots/{bot_id}"), ("GET", "/openapi/v1/experts")],
+    )
+    base_baas = _write_openapi_spec(tmp_path / "base_baas.json", [("POST", "/openapi/v1/messages")])
+    head_baas = _write_openapi_spec(
+        tmp_path / "head_baas.json",
+        [("POST", "/openapi/v1/messages"), ("POST", "/openapi/v1/chat/new")],
+    )
+    exempt = tmp_path / "exempt.json"
+    exempt.write_text(
+        json.dumps(
+            {
+                "exemptions": [
+                    {
+                        "route": "GET /openapi/v1/experts",
+                        "reason": "Covered in follow-up",
+                        "expires_at": "2026-12-31",
+                    }
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    errs = check_openapi_coverage(
+        tmp_path,
+        base_openapi=[base_backend, base_baas],
+        head_openapi=[head_backend, head_baas],
+        exempt_file=exempt,
+        today=date(2026, 12, 4),
+    )
+    assert any("POST /openapi/v1/chat/new" in e for e in errs)
+    assert not any("stale exemption" in e for e in errs)
