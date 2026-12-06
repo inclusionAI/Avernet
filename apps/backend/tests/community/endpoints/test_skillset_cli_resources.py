@@ -1,11 +1,8 @@
 """Endpoint coverage for SkillSet resource and CLI scope APIs.
 
-AgentPass is the one system boundary here, and the injected
-``LocalPassportPlugin`` already is the test double for it: as a ``MockSeam``
-it answers ``set_response``/``set_override`` and records every call. Driving
-it through that seam keeps the plugin the injector hands the router the same
-object the assertions read back, so the CLI scope the endpoint pushed is
-observed rather than asserted against a stand-in of our own.
+The Default CLI list comes from the control plane. The injected
+``LocalPassportPlugin`` supplies display metadata, models read failures,
+and records calls so the test can check that exclusion retains the grant.
 """
 from __future__ import annotations
 
@@ -102,10 +99,7 @@ def _bind_deps(world, *, default_set: bool = True) -> PassportPlugin:
             "mcp_desc": "通过网页检索获取最新信息",
             "identity_mode": "caller",
         }],
-        "clis": [
-            {**item, "identity_mode": "owner"}
-            for item in cli_items
-        ],
+        "clis": [{**item, "identity_mode": "caller"} for item in cli_items],
     })
     return passport
 
@@ -159,6 +153,11 @@ def _assert_default_cli_excluded(_response, world) -> None:
     )
 
 
+def _assert_passport_grant_does_not_supply_default_cli(response, _world) -> None:
+    clis = response.json()["data"][0]["clis"]
+    assert "cli.keep" not in {cli["cli_code"] for cli in clis}
+
+
 @endpoint_test(
     method="GET",
     path="/api/skillsets/resources",
@@ -177,14 +176,15 @@ def _assert_default_cli_excluded(_response, world) -> None:
                         "name": "网页搜索",
                         "description": "通过网页检索获取最新信息",
                     }],
-                    "clis": [{"cli_code": "cli.keep"}],
+                    "clis": [{"cli_code": _DEFAULT_CLI, "identity_mode": "caller"}],
                 }
             ],
         },
     ),
+    extra_assertions=(_assert_passport_grant_does_not_supply_default_cli,),
 )
 def list_skillset_resources_happy():
-    """Default capability set includes AgentPass CLI resources."""
+    """Current Default CLI uses the identity mode from AgentPass."""
 
 
 @endpoint_test(
@@ -230,14 +230,14 @@ def list_skillsets_requires_authentication():
                 {
                     "id": _SKILL_SET_ID,
                     "mcps": [{"server_code": "web-search"}],
-                    "clis": [],
+                    "clis": [{"cli_code": _DEFAULT_CLI, "identity_mode": "owner"}],
                 }
             ],
         },
     ),
 )
 def list_skillset_resources_degrades_when_cli_query_fails():
-    """CLI query failures should not block Skill/MCP resource listing."""
+    """An AgentPass read failure retains Default CLI and MCP resources."""
 
 
 @endpoint_test(

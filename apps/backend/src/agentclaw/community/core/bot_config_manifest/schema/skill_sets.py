@@ -85,7 +85,14 @@ def validate_capabilities(ctx: Context, manifest: dict[str, Any]) -> None:
             allowed = {"name"}
             if "capabilities" in manifest:
                 allowed.add("exclude_clis")
-                clis += _cli_members(ctx, f"{at}.exclude_clis", entry.get("exclude_clis", []))
+                location = f"{at}.exclude_clis"
+                excluded = _cli_members(ctx, location, entry.get("exclude_clis", []))
+                if excluded > MAX_ENTRIES_PER_CATEGORY:
+                    ctx.add(
+                        location,
+                        "too_many_entries",
+                        f"{excluded} exclusions exceed the {MAX_ENTRIES_PER_CATEGORY}-entry limit",
+                    )
             _keys(ctx, at, entry, allowed)
             continue
         ordinary += 1

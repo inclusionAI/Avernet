@@ -727,7 +727,7 @@ manifest:
 普通集按 Bot scope 与名称收敛，重复 Apply 复用 ID，省略的普通集被删除。
 
 精确小写 `default` 是保留名，每份声明最多一次。聚合格式下该条目还可声明
-`exclude_clis`，列表条目形如 `{cli_code: example-cli}`。仅目标平台策略
+`exclude_clis`，列表条目形如 `{cli_code: example-cli}`，单独限 50 项。仅目标平台策略
 当前供应的 CLI 会应用该排除，省略列表等同于空列表。Direct CLI 声明仍会
 排除同名 Default 来源。旧平铺格式的 Default 条目继续只接收 `name`。
 包含 Default 引用时清除当前适用的 Skill 和 MCP 排除；省略引用时排除当前适用成员。

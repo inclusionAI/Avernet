@@ -104,6 +104,22 @@ def test_inactive_members_share_the_direct_declaration_budget():
     assert any(code == "too_many_entries" for _, code in violations)
 
 
+def test_default_cli_exclusions_have_a_separate_budget():
+    clis = [{"cli_code": f"cli-{index}"} for index in range(50)]
+    default = {"name": "default", "exclude_clis": list(clis)}
+    ordinary = {"name": "tools", "is_active": True, "skills": [], "mcp": [], "clis": clis}
+    document = {
+        "schema_version": 1,
+        "manifest": {"capabilities": {"skill_sets": [default, ordinary]}},
+    }
+    assert _accept(yaml.safe_dump(document)).parsed == document
+
+    default["exclude_clis"].append({"cli_code": "another-cli"})
+    assert _reject(yaml.safe_dump(document)) == [
+        ("manifest.capabilities.skill_sets[0].exclude_clis", "too_many_entries"),
+    ]
+
+
 def test_center_references_follow_the_runtime_engine_support():
     caps = _caps(engine="deepseek_harness")
     assert caps.skill_reference("package").supported
