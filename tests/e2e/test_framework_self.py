@@ -79,6 +79,15 @@ def test_recorder_redaction_and_residual_warning(tmp_path: Path) -> None:
     assert payload["cleanup"]["status"] == "FAIL"
     assert payload["residual_warning"] is True
 
+    with pytest.raises(AssertionError) as exc_info:
+        rec.expect(
+            "secret_payload",
+            {"token": "secret-xyz", "ok": False},
+            {"token": "secret-xyz", "ok": True},
+        )
+    assert "secret-xyz" not in str(exc_info.value)
+    assert "<REDACTED>" in str(exc_info.value)
+
 
 def test_cli_sync_check_and_render_evidence(tmp_path: Path) -> None:
     test_file = tmp_path / "apps" / "backend" / "tests" / "e2e" / "test_demo.py"
@@ -374,6 +383,67 @@ def test_gate2_check_base_ground_truth(tmp_path: Path) -> None:
     (tmp_path / test_rel).unlink()
     errs = check_base_ground_truth(tmp_path, base_ref="dev")
     assert any("was deleted" in e for e in errs)
+
+    # Module-level pytestmark (single and list) and class-level @pytest.mark.skip also fail
+    for disabled_code in (
+        """
+        import pytest
+        from avernet_e2e.marker import e2e_case
+
+        pytestmark = pytest.mark.skip(reason="module skip")
+
+        @e2e_case(
+            id="BACKEND-CORE-001",
+            layer="service-api",
+            suite="core",
+            covers=["GET /openapi/v1/bots/{bot_id}", "DELETE /openapi/v1/bots/{bot_id}"],
+            state="ready",
+            summary="core ready case",
+        )
+        def test_core(e2e_recorder):
+            e2e_recorder.expect("status", 200, 200)
+            e2e_recorder.expect("bot_id", "b1", "b1")
+        """,
+        """
+        import pytest
+        from avernet_e2e.marker import e2e_case
+
+        pytestmark = [pytest.mark.e2e, pytest.mark.skip(reason="module list skip")]
+
+        @e2e_case(
+            id="BACKEND-CORE-001",
+            layer="service-api",
+            suite="core",
+            covers=["GET /openapi/v1/bots/{bot_id}", "DELETE /openapi/v1/bots/{bot_id}"],
+            state="ready",
+            summary="core ready case",
+        )
+        def test_core(e2e_recorder):
+            e2e_recorder.expect("status", 200, 200)
+            e2e_recorder.expect("bot_id", "b1", "b1")
+        """,
+        """
+        import pytest
+        from avernet_e2e.marker import e2e_case
+
+        @pytest.mark.skip(reason="class skip")
+        class TestCore:
+            @e2e_case(
+                id="BACKEND-CORE-001",
+                layer="service-api",
+                suite="core",
+                covers=["GET /openapi/v1/bots/{bot_id}", "DELETE /openapi/v1/bots/{bot_id}"],
+                state="ready",
+                summary="core ready case",
+            )
+            def test_core(self, e2e_recorder):
+                e2e_recorder.expect("status", 200, 200)
+                e2e_recorder.expect("bot_id", "b1", "b1")
+        """,
+    ):
+        _write_e2e_file(tmp_path, test_rel, disabled_code)
+        errs = check_base_ground_truth(tmp_path, base_ref="dev")
+        assert any("added skip marker" in e for e in errs)
 
 
 def test_gate3_check_openapi_coverage(tmp_path: Path) -> None:

@@ -141,19 +141,21 @@ class E2ERecorder:
     def expect(self, assertion_id: str, actual: Any, expected: Any, *, note: str = "") -> bool:
         """Record an exact equality check and raise AssertionError if false."""
         passed = actual == expected
+        redacted_expected = redact_value(expected)
+        redacted_actual = redact_value(actual)
         self.assertions.append(
             AssertionRecord(
                 id=assertion_id,
                 passed=passed,
-                expected=redact_value(expected),
-                actual=redact_value(actual),
+                expected=redacted_expected,
+                actual=redacted_actual,
                 note=note,
             )
         )
         if not passed:
             raise AssertionError(
                 f"[{self.case_id}] assertion {assertion_id!r} failed: "
-                f"expected={expected!r}, actual={actual!r}" + (f" ({note})" if note else "")
+                f"expected={redacted_expected!r}, actual={redacted_actual!r}" + (f" ({note})" if note else "")
             )
         return True
 

@@ -165,12 +165,32 @@ def _is_status_only_expect(call: ast.Call) -> bool:
     return False
 
 
-def _has_skip_marker(fn: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
-    for dec in fn.decorator_list:
-        target = dec.func if isinstance(dec, ast.Call) else dec
-        dotted = _attr_dotted_name(target)
-        if dotted.endswith(".skip") or dotted.endswith(".skipif") or dotted in {"skip", "skipif"}:
+def _is_skip_expr(expr: ast.AST) -> bool:
+    if isinstance(expr, (ast.List, ast.Tuple, ast.Set)):
+        return any(_is_skip_expr(el) for el in expr.elts)
+    target = expr.func if isinstance(expr, ast.Call) else expr
+    dotted = _attr_dotted_name(target)
+    return dotted.endswith(".skip") or dotted.endswith(".skipif") or dotted in {"skip", "skipif"}
+
+
+def _body_has_skip_pytestmark(stmts: list[ast.stmt]) -> bool:
+    for stmt in stmts:
+        if isinstance(stmt, ast.Assign):
+            targets = stmt.targets
+            value = stmt.value
+        elif isinstance(stmt, ast.AnnAssign) and stmt.value is not None:
+            targets = [stmt.target]
+            value = stmt.value
+        else:
+            continue
+        if any(isinstance(t, ast.Name) and t.id == "pytestmark" for t in targets) and _is_skip_expr(value):
             return True
+    return False
+
+
+def _has_skip_marker(fn: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
+    if any(_is_skip_expr(dec) for dec in fn.decorator_list):
+        return True
     for node in ast.walk(fn):
         if isinstance(node, ast.Call):
             dotted = _attr_dotted_name(node.func)
@@ -204,59 +224,68 @@ def _extract_case_snapshots_from_source(
 ) -> list[CaseLintSnapshot]:
     tree = ast.parse(source, filename=rel_file)
     snapshots: list[CaseLintSnapshot] = []
-    for node in ast.walk(tree):
-        if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            continue
-        for dec in node.decorator_list:
-            if not _is_e2e_case_decorator(dec):
+
+    def _visit_block(stmts: list[ast.stmt], inherited_skip: bool) -> None:
+        block_skip = inherited_skip or _body_has_skip_pytestmark(stmts)
+        for node in stmts:
+            if isinstance(node, ast.ClassDef):
+                class_skip = block_skip or any(_is_skip_expr(dec) for dec in node.decorator_list)
+                _visit_block(node.body, class_skip)
                 continue
-            assert isinstance(dec, ast.Call)
-            kw = {k.arg: k.value for k in dec.keywords if k.arg}
-            case_id = _ast_const_str(kw.get("id"))
-            layer = _ast_const_str(kw.get("layer"), "service-api")
-            suite = _ast_const_str(kw.get("suite"))
-            covers = _ast_const_str_list(kw.get("covers"))
-            state = _ast_const_str(kw.get("state"), "draft")
-            summary = _ast_const_str(kw.get("summary"))
+            if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                continue
+            for dec in node.decorator_list:
+                if not _is_e2e_case_decorator(dec):
+                    continue
+                assert isinstance(dec, ast.Call)
+                kw = {k.arg: k.value for k in dec.keywords if k.arg}
+                case_id = _ast_const_str(kw.get("id"))
+                layer = _ast_const_str(kw.get("layer"), "service-api")
+                suite = _ast_const_str(kw.get("suite"))
+                covers = _ast_const_str_list(kw.get("covers"))
+                state = _ast_const_str(kw.get("state"), "draft")
+                summary = _ast_const_str(kw.get("summary"))
 
-            total_assertions = 0
-            non_status_assertions = 0
-            has_semantic_wait = False
+                total_assertions = 0
+                non_status_assertions = 0
+                has_semantic_wait = False
 
-            for child in ast.walk(node):
-                if isinstance(child, ast.Assert):
-                    total_assertions += 1
-                    if not _is_status_only_assert(child):
-                        non_status_assertions += 1
-                elif _is_expect_call(child):
-                    assert isinstance(child, ast.Call)
-                    total_assertions += 1
-                    if not _is_status_only_expect(child):
-                        non_status_assertions += 1
-                elif isinstance(child, ast.Call):
-                    dotted = _attr_dotted_name(child.func)
-                    leaf = dotted.rsplit(".", 1)[-1]
-                    if leaf.startswith("wait_"):
-                        has_semantic_wait = True
+                for child in ast.walk(node):
+                    if isinstance(child, ast.Assert):
+                        total_assertions += 1
+                        if not _is_status_only_assert(child):
+                            non_status_assertions += 1
+                    elif _is_expect_call(child):
+                        assert isinstance(child, ast.Call)
+                        total_assertions += 1
+                        if not _is_status_only_expect(child):
+                            non_status_assertions += 1
+                    elif isinstance(child, ast.Call):
+                        dotted = _attr_dotted_name(child.func)
+                        leaf = dotted.rsplit(".", 1)[-1]
+                        if leaf.startswith("wait_"):
+                            has_semantic_wait = True
 
-            snapshots.append(
-                CaseLintSnapshot(
-                    app=app,
-                    id=case_id,
-                    layer=layer,
-                    suite=suite,
-                    covers=covers,
-                    state=state,
-                    summary=summary,
-                    rel_file=rel_file,
-                    func_name=node.name,
-                    assertion_count=total_assertions,
-                    non_status_assertion_count=non_status_assertions,
-                    has_semantic_wait=has_semantic_wait,
-                    has_skip_marker=_has_skip_marker(node),
-                    has_cleanup_hook=_has_cleanup_hook(node),
+                snapshots.append(
+                    CaseLintSnapshot(
+                        app=app,
+                        id=case_id,
+                        layer=layer,
+                        suite=suite,
+                        covers=covers,
+                        state=state,
+                        summary=summary,
+                        rel_file=rel_file,
+                        func_name=node.name,
+                        assertion_count=total_assertions,
+                        non_status_assertion_count=non_status_assertions,
+                        has_semantic_wait=has_semantic_wait,
+                        has_skip_marker=block_skip or _has_skip_marker(node),
+                        has_cleanup_hook=_has_cleanup_hook(node),
+                    )
                 )
-            )
+
+    _visit_block(tree.body, False)
     return snapshots
 
 
