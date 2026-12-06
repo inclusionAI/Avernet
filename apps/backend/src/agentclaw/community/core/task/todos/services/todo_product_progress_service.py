@@ -81,6 +81,7 @@ class ProductRolloutSnapshot:
     revision: int
     current_rollout_id: int
     stopped: bool
+    rollouts: tuple[ColletRollout, ...]
     current: ColletRollout
 
 
@@ -104,6 +105,7 @@ def parse_product_rollouts(value: Any) -> ProductRolloutSnapshot:
         revision=revision,
         current_rollout_id=current_rollout_id,
         stopped=stopped,
+        rollouts=rollouts,
         current=current,
     )
 
