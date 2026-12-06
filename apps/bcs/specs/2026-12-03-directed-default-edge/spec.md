@@ -1,6 +1,6 @@
 # 用 default profile 边承载 Bot 单向授权：风险与改造方案（设计 Spec，草案）
 
-> 状态：讨论稿修订 2（2026-12-06），已合入反馈中明确的结论；其余产品选项见 §8，REST 独立讨论见 §9。只有设计，不含业务代码或数据修复执行。
+> 状态：讨论稿修订 3（2026-12-06），已合入反馈中明确的结论；其余产品选项见 §8，REST 独立讨论见 §9。只有设计，不含业务代码或数据修复执行。
 > 原调研基线：`dev=04de135aa`。2026-12-06 在 `dev=bfe4c494292d1d19bfd8c89a01e2174606eb4728` 复核了主要关系 store、Connect、好友、A2A、群和 Session 模块，相关路径未变；不是全仓或生产验收。
 > 本文是 [`../2026-12-02-agent-invoke-edge/spec.md`](../2026-12-02-agent-invoke-edge/spec.md) 的当前备选讨论方向；内部承载仍待定（Q-1），不得将两份互斥方案同时交给实现。外部接口中已确认的鉴权、环境、revoke 和不暴露 edge_id 等要求继续保留（§9）。
 > 配套文件：[`research.md`](research.md)（调用点）、[`data-audit.sql`](data-audit.sql)（待修正的只读审计 SQL）、[`feedback.md`](feedback.md)（反馈及本轮合入状态）。SQL 已知缺口见 §5.1，本轮未修改或执行脚本。
@@ -43,7 +43,7 @@
 | R-8 | 回滚不对称 | 低层 API 开放后，再切回宽松读法，单向边会被"任一方向"谓词当成好友 | 放宽授权 | §6.3 |
 | R-9 | 新建群约束不追溯存量群；群内派发只看成员资格（native_task 和 coordination 没有关系判断）| 已有群可能不满足新规则 | 存量群里的旧关系继续生效 | 只约束新建群和加人；存量群用 DA-12 报告 |
 | R-10 | 撤销单边不追溯既有群成员和进行中的 run | 撤销 manager→worker 后，既有群仍可能派发任务 | 必须明示 revoke 不是终止所有既有协作 | 不追溯已确认；旧群新建会话是否复检仍待定（Q-9）|
-| R-11 | 低层 API 是否直接生效仍待确认 | 不应隐式复用高层 Connect 审批，也不能擅自新增审批类型 | 外部成功语义需明确 | 同 Provider 鉴权沿用；是否审批见 Q-12 |
+| R-11 | L1 管理权限不得扩大到跨 Provider | 授权由同一 Provider 为其所属两个 Bot 直接建立，不走好友审批 | 跨 Provider 必须报错且无关系写入 | 直接生效已确认（Q-12），未来跨 Provider 另议 |
 | R-12 | 现有谓词出错时吞掉错误：`FriendCore::are_friends` 出错返回 false（friend_core.rs:75），`has_friend_edge` 和 `list_friends` 出错时返回 false 或空 | DB 故障会被当成"没有关系" | 拒绝了请求，但看不出是 DB 故障 | 新谓词返回 `ServiceResult`，DB 错误报 5xx |
 | R-13 | Human→Bot 本来就只有一条边（D12），Human"加好友"其实就是单向授权 | — | — | 高层 API 对 Human 保持一条边，不新增 Bot→Human |
 
@@ -104,7 +104,7 @@
 - L2 失败回滚本次操作的写入，不丢失操作前已有关系。无并发时 None/AtoB/BtoA 分别保持原状态；有并发时不回滚其它请求的合法变更。
 - 合法单向是正常状态。L2 提交后再执行 L1 revoke 得到单向，并不违反 L2 的事务原子性；不得再要求开放 L1 后“所有半边增量为零”。
 - L1/L2 并发必须能解释为合法的先后执行顺序。不得用定期修复掩盖一次高层事务的部分提交；锁顺序、隔离级别和重试策略交由内部方案定稿。
-- 用户可获知派生好友状态变化的语义，但精确的 `friendship_changed`/PairState 返回尚需定义一致性与成本（§9）。不可用两次普通读的差值冒充“本请求造成的变化”，也不为返回内部 ID 补查。
+- 已确认单边管理三个请求的响应均只描述路径指定的 from→to：PUT/POST revoke 返回该方向 status/outcome，GET 返回该方向状态。不附带反向边、is_friend、PairState 或 friendship_changed；派生好友变化仅在语义说明中解释。不得把后来查询到的并发变化归因于本请求，不为响应补查内部 ID。
 
 ### 3.4 业务事务边界（本轮补充，待内部方案落实）
 
@@ -247,6 +247,9 @@ SQL 不能完整计算同主（`collaboration_owner`）放行，所以 DA-12 的
 - approve 与 reject/cancel、L1 与 L2、相反参数顺序的 L2 并发结果符合定义；请求状态与授权结果一致；历史批准重试不恢复已撤销边。
 - Chat/MW/SM 按最终确认的边规则及例外分别测试；区分真实双向边与 public/同主免边。
 - 既有群成员与进行中 run 不因 revoke 自动删除/中断；成员扩张按规则验证；旧群新会话按 Q-9 的最终决定测试。
+- L1 建立成功立即生效，无审批/pending；跨 Provider 建立、恢复、撤销或精确查询均拒绝，不产生关系写入。
+- 单边管理 PUT/POST revoke/GET 响应只含目标方向业务结果，不包含反向边、PairState/friendship_changed 或内部 ID；不改变 /admission 响应。
+- 任一端退役：合法同 Provider 可查已有关系及 absent；grant/revoke（包括幂等请求）拒绝，数据不变；其它 Provider 或禁用凭据不能借退役读取。退役伴随绑定禁用的只读路径单独验证。
 - 读取失败返回错误，不伪装为无关系；非法旧记录不被管理写入默默恢复或修复。
 - 审计覆盖悬空引用、policy 不符、有意撤销、合法多 profile、合法单向；修复遇到在线变更不覆盖；不能只验证脚本能运行。
 - Shadow 不改变现有判定、也不触发新的写入；严格读上线与回滚均通过入口矩阵验证。
@@ -257,7 +260,7 @@ SQL 不能完整计算同主（`collaboration_owner`）放行，所以 DA-12 的
 |---|---|---|
 | Q-1 | default 方案是否最终替代独立 AgentInvoke kind？ | 内部继续讨论；本文不意味着代码选型已批准，外部 REST 尽量不绑定承载细节 |
 | Q-2 | L1 鉴权？ | 沿用同 Provider：请求 P == provider(A) == provider(B)，不新增 owner/manager 例外 |
-| Q-3 | L1 可以组成/拆开 Both？ | 已确认允许，不返回好友对 409；是否精确返回 friendship_changed/PairState 见 §9 |
+| Q-3 | L1 可以组成/拆开 Both？ | 已确认允许，不返回好友对 409；单边管理响应只描述本方向，不返回 PairState/friendship_changed（§9） |
 | Q-4 | default 内容修订及替换 ID 的处理？ | 待明确；区分关系准入与能力规则消费，不自动重指旧边 |
 | Q-5 | 自由聊天双向要求是否接受 public/同主免边？ | 待产品确认；纯边与完整准入谓词分别表达，不能混称 |
 | Q-6 | MW 的方向与 observer 规则？ | manager→worker 为当前方向；observer 是否有额外约束仍需确认 |
@@ -266,14 +269,17 @@ SQL 不能完整计算同主（`collaboration_owner`）放行，所以 DA-12 的
 | Q-9 | revoke 对既有群/run 的影响？ | 不追溯成员/进行中运行已确认；旧群新建会话是否复检仍待定 |
 | Q-10 | 历史数据处置与非 default/rules 兼容？ | 按 §5 分类后确认；不一概清零或自动补边 |
 | Q-11 | 旧 /friends 写路径？ | 倾向委托统一 L2；冻结须有明确兼容计划 |
-| Q-12 | L1 直接生效还是审批？ | 倾向授权 Provider 直接生效；对外契约讨论确认后再定，不隐式增加审批平台 |
+| Q-12 | L1 直接生效还是审批？ | 已确认：同 Provider 鉴权通过并成功建立授权后直接生效，不走审批、不生成 pending；跨 Provider 报错，未来另议 |
 
 ## 9. 单边管理 REST：与内部承载解耦讨论
 
 ### 9.1 继承的确定边界
 
 - 本次低层授权限 Bot→Bot，方向明确；只授予当前方向，不承诺最终调用一定成功。
-- grant/revoke/get 均由合法 Provider-admin 凭据识别请求 Provider，并满足同环境内三方 Provider 一致；不接受客户端自报身份替代认证。
+- grant/revoke/get 均由合法 Provider-admin 凭据识别请求 Provider，并满足同环境内三方 Provider 一致；不接受客户端自报身份替代认证。建立授权成功即生效，不走好友审批、不生成 pending。跨 Provider 报错且无关系写入，未来支持另议。
+- **返回范围已确认**：PUT 建立/恢复和 POST revoke 返回本次 from→to 的 status/outcome；GET 精确查询返回这一方向的 approved/revoked/absent。不包含反向状态、is_friend、PairState、friendship_changed 或最终可调用 allowed；不改变既有 /admission 的响应。
+- **Bot 退役后只读**：任一端 Bot 已退役时，相关授权仅允许查询，不允许建立、恢复或撤销；非法写请求即使本来会幂等无变化也应被拒绝。查询仍须合法请求 Provider 与两端可信所属 Provider 一致，退役不是跨 Provider 可见性例外。不能因退役附带的绑定禁用而将已明确允许的查询一律挡住；如何取得可信历史归属由内部实现讨论。
+- 退役不会由管理 GET 触发自动撤销、补边或状态修复；GET 的授权状态不等于 Bot 当前可调用。Provider/凭据自身禁用仍不授予查询权限；非退役原因的绑定禁用规则见 §9.2。
 - 撤销用显式 POST `…/{from_bot_id}/{to_bot_id}/revoke`，无 body，业务幂等。只撤销目标方向，不物理删除；revoked/absent 的重复操作不新增授权。
 - 不对外暴露 edge_id，不要求客户端理解 profile/kind/ref/rules；不为外部响应或日志额外补查内部 ID。
 - 新管理接口使用服务端环境，请求 env 如提供仅比对；既有 /admission 保持请求 env 优先，不改其输入/输出封装。
@@ -283,10 +289,9 @@ SQL 不能完整计算同主（`collaboration_owner`）放行，所以 DA-12 的
 ### 9.2 需要继续确认的外部选择（不是已批准实现）
 
 1. **资源命名与 Bot 标识**：建议使用不包含 profile/kind 的名称，例如 `/api/v1/collaboration/directed-authorizations/{from_bot_id}/{to_bot_id}`，只接受 BCS bot_id；PUT 建立/恢复、POST `/revoke` 撤销、GET 查询。名称与是否支持 provider_bot_ref 尚未定稿。
-2. **生效方式**：建议鉴权通过后直接生效，不经好友审批、不生成 pending；若有审批需求须明确响应和生命周期。
-3. **返回范围**：建议 grant/revoke 返回本次方向的 status/outcome，GET 返回 approved/revoked/absent；不要自动加入最终可调用 allowed。是否返回 PairState/friendship_changed、GET 时间字段，仍待定；不得把并发下后来读到的状态归因于本次写入。
-4. **生命周期下的管理权限**：Bot 退役或绑定禁用时是否仍允许原 Provider 查询/撤销历史授权？目前沿用拒绝的旧草案，若要求清理能力需显式改变，不以新模型默许放宽。
-5. **错误契约**：沿用 v1 Envelope，成功 code=20000；HTTP 分类与 data.error_code 分开。统一凭据失效/Provider 禁用的401/403口径；区分非法输入、无权、记录完整性错误、依赖失败和提交结果不确定。具体 code/message 表需定稿。
-6. **列表产品范围**：全类型对端列表不变；是否同时新增仅描述本类单边授权的出/入度列表需确认，不能用一个接口悄悄替换另一语义。
+2. **查询字段**：单边状态返回范围已定；GET 是否附带 created_at/updated_at、字段命名和格式待定，不为写接口补充这些字段而增加查询。
+3. **非退役原因的绑定禁用**：Bot 退役只查不改已确认；独立的绑定禁用是否采用相同只读规则仍需明确，不能与 Provider/凭据自身禁用混淆。
+4. **错误契约**：沿用 v1 Envelope，成功 code=20000；HTTP 分类与 data.error_code 分开。统一凭据失效/Provider 禁用的401/403口径；区分非法输入、无权、记录完整性错误、依赖失败和提交结果不确定。具体 code/message 表需定稿。
+5. **列表产品范围**：全类型对端列表不变；是否同时新增仅描述本类单边授权的出/入度列表需确认，不能用一个接口悄悄替换另一语义。
 
 Header、JSON 字段命名、时间格式、分页 cursor 约束等技术细节应遵守既有 HTTP 契约，不因本讨论引入新的内部设计。/admission 多授权同时命中的返回规则另行定稿，不阻塞先讨论低层管理接口。
