@@ -7,6 +7,7 @@ import { safeReportError } from '@/utils/errorToast';
 import { Archive, ArrowLeft, Pencil, Plus, Workflow } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { BotTeamEditor } from './bot-team/BotTeamEditor';
+import { BotTeamPersonName } from './bot-team/BotTeamPersonName';
 import { CreateBotTeamModal } from './bot-team/CreateBotTeamModal';
 import type { BotTeamEditorState } from './bot-team/botTeamEditorModel';
 import { botTeamEditorFromDetail, formatBotTeamDateTime } from './bot-team/botTeamEditorModel';
@@ -119,13 +120,13 @@ export function BotTeamPage({ spaceId, bots, onBack, onChanged }: BotTeamPagePro
       id: 'createdBy',
       header: '创建人',
       width: '8%',
-      cell: (team) => <span className="block truncate text-xs text-muted-foreground">{team.createdBy}</span>,
+      cell: (team) => <BotTeamPersonName workNo={team.createdBy} nickname={team.creatorNickname} />,
     },
     {
       id: 'updatedBy',
       header: '更新人',
       width: '8%',
-      cell: (team) => <span className="block truncate text-xs text-muted-foreground">{team.updatedBy}</span>,
+      cell: (team) => <BotTeamPersonName workNo={team.updatedBy} nickname={team.updaterNickname} />,
     },
     {
       id: 'actions',

@@ -27,6 +27,7 @@ class TodoBotTeamServiceProtocol(Protocol):
         actor_id: str,
         definition: BotTeamDefinition,
         env: str | None = None,
+        include_nicknames: bool = False,
     ) -> BotTeamDetail: ...
 
     @abstractmethod
@@ -39,6 +40,7 @@ class TodoBotTeamServiceProtocol(Protocol):
         page: int,
         page_size: int,
         env: str | None = None,
+        include_nicknames: bool = False,
     ) -> BotTeamPage: ...
 
     @abstractmethod
@@ -48,6 +50,7 @@ class TodoBotTeamServiceProtocol(Protocol):
         bot_team_id: str,
         actor_id: str,
         env: str | None = None,
+        include_nicknames: bool = False,
     ) -> BotTeamDetail: ...
 
     @abstractmethod
@@ -58,6 +61,7 @@ class TodoBotTeamServiceProtocol(Protocol):
         actor_id: str,
         definition: BotTeamDefinition,
         env: str | None = None,
+        include_nicknames: bool = False,
     ) -> BotTeamDetail: ...
 
     @abstractmethod
@@ -67,4 +71,5 @@ class TodoBotTeamServiceProtocol(Protocol):
         bot_team_id: str,
         actor_id: str,
         env: str | None = None,
+        include_nicknames: bool = False,
     ) -> BotTeamRecord: ...

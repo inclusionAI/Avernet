@@ -10,6 +10,8 @@ export interface BotTeamEditorState {
   nodes: BotTeamNode[];
   createdBy?: string;
   updatedBy?: string;
+  createdByNickname?: string;
+  updatedByNickname?: string;
   createdAt?: string;
   updatedAt?: string;
 }
@@ -54,6 +56,8 @@ export function botTeamEditorFromDetail(
     nodes: revision?.nodes ?? [],
     createdBy: detail.botTeam.createdBy,
     updatedBy: detail.botTeam.updatedBy,
+    createdByNickname: detail.botTeam.creatorNickname,
+    updatedByNickname: detail.botTeam.updaterNickname,
     createdAt: detail.botTeam.createdAt,
     updatedAt: detail.botTeam.updatedAt,
   };

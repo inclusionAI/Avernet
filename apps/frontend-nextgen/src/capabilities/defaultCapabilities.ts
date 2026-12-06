@@ -217,6 +217,9 @@ export const defaultCapabilities: AppCapabilities = {
   // Open Core 无内网 antwork 照片服务数据源 → 成员头像返回 null，成员行 UI 回退首字母占位。
   // 真实 URL 拼接只在 internal overlay（src/extensions/internal.ts，.internal-paths 剥离）。
   getMemberAvatarUrl: (): CapabilityResult<string | null> => ({ status: 'available', value: null }),
+  // Open Core 无公司员工信息页 → 花名/工号渲染为纯文本，不产生内网外链。
+  // 真实 URL 只在 internal overlay（src/extensions/internal.ts，.internal-paths 剥离）。
+  getUserProfileUrl: (): CapabilityResult<string | null> => ({ status: 'available', value: null }),
   // Open Core 默认走外部 OAuth provider 登录（开源部署 = 外部用户，无 ACE）；internal overlay 覆盖为 'ace-gateway'（员工）。
   getLoginStrategy: (): CapabilityResult<LoginStrategy> => ({
     status: 'available',
