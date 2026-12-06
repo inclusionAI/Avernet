@@ -1,10 +1,9 @@
 import { Button } from '@/components/ui/Button';
 import { Empty } from '@/components/ui/Empty';
 import { Spin } from '@/components/ui/Spin';
-import type { TaskEscortParityContext } from '@/domain/taskEscortParity/types';
+import type { TaskEscortParityContext, TaskEscortWorkflowSummary } from '@/domain/taskEscortParity/types';
 import type { PageId } from '@/domain/taskEscortWorkspace/types';
-import type { ApprovalScope } from '@/hooks/approvalWorkbench';
-import { ApprovalWorkbench } from '../ApprovalWorkbench';
+import { ApprovalWorkbenchRoute } from '../ApprovalWorkbenchRoute';
 import { WorkflowEditorPage } from './editor/WorkflowEditorPage';
 import { ExperiencePage } from './evolution/ExperiencePage';
 import { IssuePage } from './evolution/IssuePage';
@@ -22,13 +21,12 @@ function WorkspaceLoading() {
 export function WorkspaceViews({
   page,
   context,
-  scope,
+  workflows,
 }: {
   page: PageId;
   context: TaskEscortParityContext;
-  scope: ApprovalScope;
+  workflows: TaskEscortWorkflowSummary[];
 }) {
-  if (page === 'workbench') return <ApprovalWorkbench scope={scope} />;
   if (context.loading) return <WorkspaceLoading />;
   if (context.error)
     return (
@@ -52,6 +50,13 @@ export function WorkspaceViews({
             刷新工作流
           </Button>
         }
+      />
+    );
+  if (page === 'workbench')
+    return (
+      <ApprovalWorkbenchRoute
+        workflows={workflows}
+        scope={{ key: context.scopeKey, userId: context.userId, ready: context.ready, workflowId: context.workflowId }}
       />
     );
   const View = {

@@ -20,8 +20,8 @@ jest.mock('@/services/backendApi/approval/approvalWorkbenchController', () => ({
 const controller = jest.mocked(approvalWorkbenchController);
 type Scope = Parameters<typeof useApprovalWorkbench>[0];
 const principal: ApprovalPrincipal = { userId: '000123', isAdmin: false };
-const scopeA: Scope = { key: 'session-A', ready: true, userId: '000123' };
-const scopeB: Scope = { key: 'session-B', ready: true, userId: '000456' };
+const scopeA: Scope = { key: 'session-A', workflowId: 'workflow-1', ready: true, userId: '000123' };
+const scopeB: Scope = { key: 'session-B', workflowId: 'workflow-1', ready: true, userId: '000456' };
 const payload: ApprovalResolvePayload = {
   action: 'approve', comment: '  Keep this draft exactly  ',
   detail: { checks: { decision: 'customize', value: ' untouched ', expected: null } },
@@ -176,7 +176,7 @@ describe('approval identity and read isolation', () => {
     const sessionPrincipal: ApprovalPrincipal = { userId: 'session-user', isAdmin: false };
     controller.principal.mockResolvedValue(sessionPrincipal);
     controller.search.mockResolvedValue(page([item(2)]));
-    rerender({ currentScope: { key: 'session-only', ready: true } });
+    rerender({ currentScope: { key: 'session-only', workflowId: 'workflow-1', ready: true } });
     await waitFor(() => expect(result.current.items[0]?.cardId).toBe(2));
     expect(result.current.principal).toEqual(sessionPrincipal);
     for (const [params] of controller.search.mock.calls) {
@@ -411,7 +411,7 @@ describe('approval query and cursor isolation', () => {
       return list;
     });
     await waitFor(() => expect(result.current.items).toHaveLength(1));
-    act(() => result.current.setFilters({ workflowId: 'workflow-2', inputKeyword: ' literal ' }));
+    act(() => result.current.setFilters({ inputKeyword: ' literal ' }));
     await waitFor(() => expect(result.current.isLoading).toBe(false));
     const reads = [deferred<ApprovalPage>(), deferred<ApprovalPage>(), deferred<ApprovalPage>()];
     reads.forEach((read) => controller.search.mockReturnValueOnce(read.promise));
@@ -426,7 +426,7 @@ describe('approval query and cursor isolation', () => {
       expect(frames[start].page).toBeNull();
       expect(frames[start].index).toBe(1);
       await waitFor(() => expect(controller.search).toHaveBeenCalledTimes(index + 3));
-      expect(controller.search.mock.calls[index + 2][0]).toEqual(expect.objectContaining({ workflowId: 'workflow-2', inputKeyword: ' literal ' }));
+      expect(controller.search.mock.calls[index + 2][0]).toEqual(expect.objectContaining({ workflowId: scopeA.workflowId, inputKeyword: ' literal ' }));
     }
     expect(controller.search.mock.calls[4][0]).toEqual(expect.objectContaining({ role: 'notifier', personalStatus: 'handled', limit: 50 }));
     await flush(() => reads[2].resolve({ ...page([item(50)]), role: 'notifier' }));
@@ -770,7 +770,7 @@ describe('approval session transitions and committed-write evidence', () => {
   });
 
   it('invalidates cached pages and callbacks when principal is re-read without a scope userId', async () => {
-    const sessionScope: Scope = { key: 'session-only', ready: true };
+    const sessionScope: Scope = { key: 'session-only', workflowId: 'workflow-1', ready: true };
     controller.search.mockResolvedValueOnce(page([item(1)], 'old-page-2')).mockResolvedValueOnce(page([item(2)]));
     const { result } = renderList(sessionScope);
     await waitFor(() => expect(result.current.items[0]?.cardId).toBe(1));

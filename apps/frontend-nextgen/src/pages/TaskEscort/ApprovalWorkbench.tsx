@@ -2,30 +2,39 @@ import { Badge, Button, Empty, Segmented, Spin } from '@/components/ui';
 import { useTaskEscortHistory, useTaskEscortLocation } from '@/contexts/TaskEscortNavigationContext';
 import type { ApprovalPageSize, ApprovalRole, ApprovalTab } from '@/domain/approvalWorkbench';
 import { useApprovalWorkbench, type ApprovalScope } from '@/hooks/approvalWorkbench';
-import { extractErrorMessage, getErrorStatus } from '@/utils/requestErrorHandler';
+import { readApprovalLinkId, workspaceApprovalSearch } from '@/services/taskEscortParity/workspaceNavigation';
 import { ChevronLeft, ChevronRight, RefreshCw, ShieldCheck } from 'lucide-react';
 import './ApprovalWorkbench.css';
 import { ApprovalWorkbenchDetail } from './ApprovalWorkbenchDetail';
 import { ApprovalWorkbenchFilters, ApprovalWorkbenchSelect } from './ApprovalWorkbenchFilters';
+import { ApprovalWorkbenchReadError } from './ApprovalWorkbenchReadError';
 import { ApprovalWorkbenchTable } from './ApprovalWorkbenchTable';
+
+export function InvalidApprovalLink({ workflowId }: { workflowId: string }) {
+  const history = useTaskEscortHistory();
+  const close = () => {
+    const current = history.location;
+    history.push(`${current.pathname}${workspaceApprovalSearch(current.search, workflowId, null)}${current.hash}`);
+  };
+  return (
+    <p role="alert" className="text-sm text-destructive">
+      审批链接中的 ID 无效。
+      <Button variant="link" size="sm" onClick={close}>
+        关闭详情
+      </Button>
+    </p>
+  );
+}
 
 function ApprovalWorkbenchContent({ scope }: { scope: ApprovalScope }) {
   const state = useApprovalWorkbench(scope);
   const history = useTaskEscortHistory();
   const location = useTaskEscortLocation();
   const rawId = new URLSearchParams(location.search).get('approvalId');
-  const selectedId =
-    rawId !== null && /^[1-9]\d*$/.test(rawId) && Number.isSafeInteger(Number(rawId)) ? Number(rawId) : null;
+  const selectedId = readApprovalLinkId(rawId);
   const navigateDetail = (id: number | null) => {
     const current = history.location;
-    const query = new URLSearchParams(current.search);
-    query.set('view', 'workbench');
-    query.set('tab', 'workbench');
-    query.delete('productNavigation');
-    query.delete('demo');
-    if (id === null) query.delete('approvalId');
-    else query.set('approvalId', String(id));
-    history.push(`${current.pathname}?${query}${current.hash}`);
+    history.push(`${current.pathname}${workspaceApprovalSearch(current.search, scope.workflowId, id)}${current.hash}`);
   };
   const closeDetail = () => {
     if (rawId !== null) navigateDetail(null);
@@ -35,7 +44,6 @@ function ApprovalWorkbenchContent({ scope }: { scope: ApprovalScope }) {
     { value: 'notifier', label: '通知人是我' },
   ];
   const error = !scope.ready ? scope.error : state.principalError ?? state.error;
-  const status = getErrorStatus(error);
   const unavailable =
     !scope.ready ||
     !!scope.loading ||
@@ -119,17 +127,7 @@ function ApprovalWorkbenchContent({ scope }: { scope: ApprovalScope }) {
           onChange={closeDetail}
         />
         {error ? (
-          <div role="alert">
-            <Empty
-              title={status === 401 ? '请先登录后查看审批' : status === 403 ? '无权访问审批工作台' : '审批读取失败'}
-              description={extractErrorMessage(error, '审批服务暂不可用，请刷新重试。')}
-              action={
-                <Button variant="outline" onClick={retry}>
-                  重试读取
-                </Button>
-              }
-            />
-          </div>
+          <ApprovalWorkbenchReadError error={error} view="list" onRetry={retry} />
         ) : loading ? (
           <div role="status" aria-live="polite">
             <Spin tip="正在读取审批" />
@@ -196,17 +194,10 @@ function ApprovalWorkbenchContent({ scope }: { scope: ApprovalScope }) {
           </div>
         </footer>
       </section>
-      {rawId !== null && selectedId === null && (
-        <p role="alert" className="text-sm text-destructive">
-          审批链接中的 ID 无效。
-          <Button variant="link" size="sm" onClick={closeDetail}>
-            关闭详情
-          </Button>
-        </p>
-      )}
+      {rawId !== null && selectedId === null && <InvalidApprovalLink workflowId={scope.workflowId} />}
       {selectedId !== null && (
         <ApprovalWorkbenchDetail
-          key={`${scope.key}:${scope.userId ?? ''}:${selectedId}`}
+          key={selectedId}
           scope={scope}
           id={selectedId}
           onClose={closeDetail}
@@ -218,6 +209,6 @@ function ApprovalWorkbenchContent({ scope }: { scope: ApprovalScope }) {
 }
 
 export function ApprovalWorkbench({ scope }: { scope: ApprovalScope }) {
-  // Remount before a changed identity can retain a previous viewer's drafts or detail.
-  return <ApprovalWorkbenchContent key={`${scope.key}:${scope.userId ?? ''}`} scope={scope} />;
+  // Retire drafts, pagination and the open drawer before rendering a different workspace selection.
+  return <ApprovalWorkbenchContent key={JSON.stringify([scope.key, scope.userId, scope.workflowId])} scope={scope} />;
 }

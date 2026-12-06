@@ -25,10 +25,26 @@ export function useApprovalDetail(
   latestAuth.current = auth;
   // Re-reading host identity rotates auth.base; only the original UI identity may finish its retry.
   const recoveryScope = useApprovalReadScope(
-    JSON.stringify([scope.key, scope.userId, scope.ready, Boolean(scope.loading), Boolean(scope.error), id]),
+    JSON.stringify([
+      scope.key,
+      scope.userId,
+      scope.workflowId,
+      scope.ready,
+      Boolean(scope.loading),
+      Boolean(scope.error),
+      id,
+    ]),
   );
   const enabled = auth.allowed && typeof id === 'number' && Number.isSafeInteger(id) && id > 0;
-  const read = useCallback((signal: AbortSignal) => approvalWorkbenchService.detail(id!, signal), [id]);
+  const read = useCallback(
+    async (signal: AbortSignal) => {
+      const detail = await approvalWorkbenchService.detail(id!, signal);
+      // The detail endpoint is keyed by card ID, not workflow. Do not cache a foreign card or its canAct.
+      if (detail.workflowId !== scope.workflowId) throw new Error('该审批不属于当前工作流。');
+      return detail;
+    },
+    [id, scope.workflowId],
+  );
   const detailRead = useApprovalRead(auth.base, enabled, String(id), read);
   const token = useMemo(() => ({}), [auth.base.token, id]);
   const latest = useRef(token);

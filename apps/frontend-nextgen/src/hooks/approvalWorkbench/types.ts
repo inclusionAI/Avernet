@@ -3,6 +3,8 @@ import type { ApprovalResolvePayload } from '@/domain/approvalWorkbench';
 /** UI isolation only. Authentication and capabilities come from the session principal. */
 export interface ApprovalScope {
   key: string;
+  /** Selected from the accessible workspace collection, never from an approval link or filter draft. */
+  workflowId: string;
   ready: boolean;
   userId?: string;
   loading?: boolean;

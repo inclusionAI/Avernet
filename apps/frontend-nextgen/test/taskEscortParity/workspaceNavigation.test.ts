@@ -53,14 +53,15 @@ it('writes canonical plus reference aliases, strips demo and preserves arbitrary
 it('changing workflow resets every old workflow detail focus without dropping view or host data', () => {
   const next = new URLSearchParams(
     workspaceSelectionSearch(
-      '?host=yes&demo=1&productNavigation=1&view=runs&workflowId=wf-a&runId=r&analysisId=a&issueSignature=i&repairTaskId=p&baseline=b&current=c&nodeId=n',
+      '?host=yes&demo=1&productNavigation=1&view=workbench&approvalId=41&workflowId=wf-a&runId=r&analysisId=a&issueSignature=i&repairTaskId=p&baseline=b&current=c&nodeId=n',
       'wf-b',
       'wf-a',
     ),
   );
-  expect(Object.fromEntries(next)).toEqual({ host: 'yes', view: 'runs', workflowId: 'wf-b' });
-  const same = new URLSearchParams(workspaceSelectionSearch('?workflowId=wf-a&runId=r', 'wf-a', 'wf-a'));
+  expect(Object.fromEntries(next)).toEqual({ host: 'yes', view: 'workbench', workflowId: 'wf-b' });
+  const same = new URLSearchParams(workspaceSelectionSearch('?workflowId=wf-a&runId=r&approvalId=41', 'wf-a', 'wf-a'));
   expect(same.get('runId')).toBe('r');
+  expect(same.get('approvalId')).toBe('41');
 });
 
 it.each(['', '?view=editor&workflowId=wf-a&runId=real-run&analysisId=analysis-a&host=yes&host=other&period=30d'])(

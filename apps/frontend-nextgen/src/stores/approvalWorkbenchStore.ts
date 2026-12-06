@@ -7,8 +7,10 @@ import type {
 } from '@/domain/approvalWorkbench';
 import { createStore } from 'zustand/vanilla';
 
+export type WorkbenchFilters = Omit<ApprovalFilters, 'workflowId'>;
+
 interface ApprovalWorkbenchState {
-  filters: ApprovalFilters;
+  filters: WorkbenchFilters;
   role: ApprovalRole;
   tab: ApprovalTab;
   pageSize: ApprovalPageSize;
@@ -18,7 +20,7 @@ interface ApprovalWorkbenchState {
   page: ApprovalPage | null;
   isLoading: boolean;
   error: unknown;
-  setFilters: (patch: Partial<ApprovalFilters>) => void;
+  setFilters: (patch: Partial<WorkbenchFilters>) => void;
   setRole: (role: ApprovalRole) => void;
   setTab: (tab: ApprovalTab) => void;
   setPageSize: (size: ApprovalPageSize) => void;

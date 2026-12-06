@@ -41,7 +41,7 @@ jest.mock('@umijs/max', () => {
 
 const controller = jest.mocked(approvalWorkbenchController);
 const principal: ApprovalPrincipal = { userId: '000123', isAdmin: false };
-const scope: ApprovalScope = { key: 'approval-page-session', ready: true, userId: principal.userId };
+const scope: ApprovalScope = { key: 'approval-page-session', workflowId: 'release-workflow', ready: true, userId: principal.userId };
 const resolution: ApprovalResolveResult = {
   ok: true, action: 'approve', status: 'approved', approvedBy: [principal.userId], rejectedBy: [],
 };
@@ -143,13 +143,13 @@ async function openDetail(user: ReturnType<typeof userEvent.setup>, canAct = tru
   expect(controller.detail).toHaveBeenCalledWith(41, expect.any(AbortSignal));
   expect(new URLSearchParams(history.location.search).get('approvalId')).toBe('41');
   expect(new URLSearchParams(history.location.search).get('view')).toBe('workbench');
+  expect(new URLSearchParams(history.location.search).get('workflowId')).toBe(scope.workflowId);
   return within(drawer);
 }
 
 beforeEach(() => {
   jest.resetAllMocks();
-  // A workflow selected elsewhere must not scope the global approval inbox.
-  history.replace('/task-escort?view=workbench&tab=workbench&workflowId=previous-workflow');
+  history.replace(`/task-escort?view=workbench&tab=workbench&workflowId=${scope.workflowId}`);
   controller.principal.mockResolvedValue(principal);
   controller.search.mockResolvedValue(page());
   controller.detail.mockImplementation(async (id) => detail(id));
@@ -157,7 +157,7 @@ beforeEach(() => {
 });
 
 describe('approval workbench page through real hooks', () => {
-  it('defaults to global pending/approver and applies literal keyword drafts only on 查询', async () => {
+  it('starts in the selected workflow, applies literal keyword drafts only on 查询, and keeps the workflow on reset', async () => {
     const user = userEvent.setup();
     render(<ApprovalWorkbench scope={scope} />);
     await screen.findByRole('button', { name: '进行审批 #41' });
@@ -165,17 +165,15 @@ describe('approval workbench page through real hooks', () => {
     expect(controller.principal).toHaveBeenCalledWith(expect.any(AbortSignal));
     expect(controller.search).toHaveBeenCalledTimes(1);
     expect(controller.search).toHaveBeenLastCalledWith(
-      { role: 'approver', personalStatus: 'pending', limit: 20 }, expect.any(AbortSignal),
+      { role: 'approver', personalStatus: 'pending', workflowId: scope.workflowId, limit: 20 }, expect.any(AbortSignal),
     );
     expect(screen.getByRole('button', { name: '待审批', pressed: true })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '审批人是我', pressed: true })).toBeInTheDocument();
-    expect(screen.getByText('全局审批，不受当前工作流选择限制')).toBeInTheDocument();
+    expect(screen.queryByText(/全局审批/)).not.toBeInTheDocument();
     expect(screen.queryByRole('checkbox', { name: '管理员查询' })).not.toBeInTheDocument();
 
-    const workflow = screen.getByRole('textbox', { name: '工作流 ID' });
     const keyword = screen.getByRole('textbox', { name: '输入关键字' });
     const rawKeyword = '  deploy  ';
-    await user.type(workflow, 'release-workflow');
     await user.type(keyword, rawKeyword);
     expect(controller.search).toHaveBeenCalledTimes(1);
     expect(keyword).toHaveValue(rawKeyword);
@@ -199,6 +197,15 @@ describe('approval workbench page through real hooks', () => {
     await user.click(screen.getByRole('button', { name: /^查询$/ }));
     await waitFor(() => expect(controller.search).toHaveBeenCalledTimes(4));
     expect(controller.search.mock.calls[3][0].inputKeyword).toBeUndefined();
+
+    await user.type(keyword, 'restart');
+    await user.click(screen.getByRole('button', { name: /^查询$/ }));
+    await waitFor(() => expect(controller.search.mock.calls.at(-1)?.[0].inputKeyword).toBe('restart'));
+    await user.click(screen.getByRole('button', { name: '重置' }));
+    await waitFor(() => expect(controller.search).toHaveBeenCalledTimes(6));
+    expect(keyword).toHaveValue('');
+    expect(controller.search.mock.calls.at(-1)?.[0].inputKeyword).toBeUndefined();
+    for (const [params] of controller.search.mock.calls) expect(params.workflowId).toBe(scope.workflowId);
   });
 
   it('uses nextCursor for a short page and returns through the previous cursor chain', async () => {
@@ -218,7 +225,7 @@ describe('approval workbench page through real hooks', () => {
 
     await screen.findByRole('button', { name: '进行审批 #42' });
     expect(controller.search).toHaveBeenNthCalledWith(2, {
-      role: 'approver', personalStatus: 'pending', limit: 20, cursor: 'cursor-after-41',
+      role: 'approver', personalStatus: 'pending', workflowId: scope.workflowId, limit: 20, cursor: 'cursor-after-41',
     }, expect.any(AbortSignal));
     expect(screen.getByText('第 2 页')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '下一页' })).toBeDisabled();
@@ -227,6 +234,7 @@ describe('approval workbench page through real hooks', () => {
     await user.click(screen.getByRole('button', { name: '上一页' }));
     await screen.findByRole('button', { name: '进行审批 #41' });
     expect(controller.search.mock.calls[2][0].cursor).toBeUndefined();
+    expect(controller.search.mock.calls[2][0].workflowId).toBe(scope.workflowId);
     expect(screen.getByText('第 1 页')).toBeInTheDocument();
   });
 
@@ -250,8 +258,9 @@ describe('approval workbench page through real hooks', () => {
     await waitFor(() => expect(controller.search.mock.calls.at(-1)?.[0].scope).toBe(isAdmin ? 'all' : undefined));
     if (role === 'notifier') await user.click(screen.getByRole('button', { name: '通知人是我' }));
     await waitFor(() => expect(controller.search).toHaveBeenLastCalledWith(
-      expect.objectContaining({ role, ...(isAdmin ? { scope: 'all' } : {}) }), expect.any(AbortSignal),
+      expect.objectContaining({ role, workflowId: scope.workflowId, ...(isAdmin ? { scope: 'all' } : {}) }), expect.any(AbortSignal),
     ));
+    for (const [params] of controller.search.mock.calls) expect(params.workflowId).toBe(scope.workflowId);
     expect(screen.queryByRole('button', { name: /进行审批/ })).not.toBeInTheDocument();
 
     const drawer = await openDetail(user, false);
@@ -264,6 +273,39 @@ describe('approval workbench page through real hooks', () => {
     expect(drawer.queryByRole('button', { name: '驳回' })).not.toBeInTheDocument();
     expect(drawer.queryByRole('button', { name: '自定义' })).not.toBeInTheDocument();
     expect(drawer.queryByRole('textbox', { name: '本次审批意见（可选）' })).not.toBeInTheDocument();
+    expect(controller.resolve).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { read: 'list', message: '审批请求来源不可信', origin: true },
+    { read: 'list', message: '仅管理员可以查询所有人的审批', origin: false },
+    { read: 'detail', message: '审批请求来源不可信', origin: true },
+    { read: 'detail', message: '无权查看该审批', origin: false },
+  ])('distinguishes the reason for a $read 403: $message', async ({ read, message, origin }) => {
+    const user = userEvent.setup();
+    const rejection = Object.assign(new Error(message), { status: 403, data: { message } });
+    if (read === 'list') controller.search.mockRejectedValue(rejection);
+    else controller.detail.mockRejectedValue(rejection);
+    render(<ApprovalWorkbench scope={scope} />);
+    if (read === 'detail') await user.click(await screen.findByRole('button', { name: '进行审批 #41' }));
+    const alert = await screen.findByRole('alert');
+    const expected = origin ? /来源/ : /无权|权限不足/;
+    const unexpected = origin ? /无权|权限不足/ : /来源/;
+    expect(alert).toHaveTextContent(expected);
+    expect(alert).not.toHaveTextContent(unexpected);
+    expect(screen.queryByRole('button', { name: '确认执行' })).not.toBeInTheDocument();
+    expect(controller.resolve).not.toHaveBeenCalled();
+  });
+
+  it('does not show or act on a deep-linked card belonging to another workflow', async () => {
+    history.replace(`/task-escort?tab=workbench&workflowId=${scope.workflowId}&approvalId=99`);
+    controller.detail.mockResolvedValue(detail(99, { workflowId: 'audit-workflow', message: '其他流程的审批内容', canAct: true }));
+    render(<ApprovalWorkbench scope={scope} />);
+    const drawer = within(await screen.findByRole('dialog'));
+    expect(await drawer.findByRole('alert')).toHaveTextContent(/工作流/);
+    expect(drawer.queryByText('其他流程的审批内容')).not.toBeInTheDocument();
+    expect(drawer.queryByRole('button', { name: '确认执行' })).not.toBeInTheDocument();
+    expect(drawer.queryByRole('button', { name: '驳回' })).not.toBeInTheDocument();
     expect(controller.resolve).not.toHaveBeenCalled();
   });
 
@@ -354,6 +396,7 @@ describe('approval workbench page through real hooks', () => {
     expect(controller.detail).toHaveBeenCalledTimes(2);
     expect(controller.search).toHaveBeenCalledTimes(2);
     expect(controller.search.mock.calls[1][0].cursor).toBeUndefined();
+    expect(controller.search.mock.calls[1][0].workflowId).toBe(scope.workflowId);
     expect(drawer.getByText('复核审批人')).toBeInTheDocument();
     expect(drawer.getByText('发布窗口已核对')).toBeInTheDocument();
     expect(drawer.getByText('任一驳回即终止，全部同意通过')).toBeInTheDocument();

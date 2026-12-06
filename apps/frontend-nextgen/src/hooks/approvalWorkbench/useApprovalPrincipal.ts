@@ -9,9 +9,16 @@ const normalizeIdentity = (id: string) => normalizeEmployeeNumber(normalizeHuman
 
 export function useApprovalPrincipal(scope: ApprovalScope) {
   const scopeToken = useApprovalReadScope(
-    JSON.stringify([scope.key, scope.userId, scope.ready, Boolean(scope.loading), Boolean(scope.error)]),
+    JSON.stringify([
+      scope.key,
+      scope.userId,
+      scope.workflowId,
+      scope.ready,
+      Boolean(scope.loading),
+      Boolean(scope.error),
+    ]),
   );
-  const enabled = scope.ready && !scope.loading && !scope.error;
+  const enabled = !!scope.workflowId?.trim() && scope.ready && !scope.loading && !scope.error;
   const read = useCallback((signal: AbortSignal) => approvalWorkbenchService.principal(signal), []);
   const principalRead = useApprovalRead(scopeToken, enabled, 'principal', read);
   const verifiedKey = useMemo(() => ({}), [scopeToken.token, principalRead.generation]);

@@ -254,3 +254,8 @@ keyboard-focus visibility and live API access remain unverified. These results
 do not establish visual parity, source integration, a new deployment PR, or a
 deployment. Human-assisted browser access and visual verification remain
 required before promoting this correction.
+
+### Workflow-scoped approval Workbench
+
+The previously disabled Workbench tab now uses the shared workflow header. Its
+first search is scoped to the selected workflow. The [Workbench contract](../specs/2026-12-06-approval-workbench/spec.md#工作流工作台修订现行) supersedes the historical disabled-tab and Issues-alias behavior above.
