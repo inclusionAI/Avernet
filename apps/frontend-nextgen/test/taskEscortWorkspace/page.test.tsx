@@ -1,5 +1,7 @@
 /** @jest-environment jsdom */
+import { TaskEscortNavigationProvider } from '@/contexts/TaskEscortNavigationContext';
 import type { TaskEscortParityContext } from '@/domain/taskEscortParity/types';
+import { TASK_ESCORT_PATH } from '@/domain/taskEscortWorkspace/routes';
 import type { ApprovalScope } from '@/hooks/approvalWorkbench';
 import { useEditorAuthoringNavigation } from '@/hooks/taskEscortParity/useEditorAuthoringNavigation';
 import TaskEscortPage from '@/pages/TaskEscort';
@@ -12,6 +14,7 @@ import { navigationItems } from '@/shell/navigation';
 import '@testing-library/jest-dom';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { history } from '@umijs/max';
+import { createMemoryHistory } from 'history';
 
 const mockScope = {
   key: 'user-a:space-a',
@@ -506,18 +509,32 @@ it('the global Task Escort entry introduces nonempty workflows and explicitly en
   expect(workflowAuthoringService.createBlank).not.toHaveBeenCalled();
 });
 
-it.each([
-  ['', null],
-  ['?host=yes', 'yes'],
-  ['?demo=1', null],
-  ['?productNavigation=1&host=yes', 'yes'],
-])(
-  'a route without a functional target introduces nonempty workflows and enters runs explicitly: %s',
-  async (search, expectedHost) => {
-    history.replace(`/evolution-factory/task-escort${search}#detail`);
+it.each(['', '?host=yes', '?demo=1'])(
+  'a bare route with a successfully loaded nonempty collection enters the workspace directly: %s',
+  async (search) => {
+    history.replace(`${TASK_ESCORT_PATH}${search}#detail`);
     const before = history.location;
     const { container } = render(<TaskEscortPage />);
-    expect(await screen.findByRole('heading', { name: /让任务执行有迹可循/ })).toBeInTheDocument();
+    expect(await screen.findByTestId('parity-leaf')).toHaveTextContent('runs:real-a:');
+    expect(screen.queryByRole('heading', { name: /让任务执行有迹可循/ })).not.toBeInTheDocument();
+    expectNoSecondarySidebar(container);
+    expect(history.location).toBe(before);
+    expect(Dashboard).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: '产品导航' })).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByRole('button', { name: '工作区' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('tab', { name: '运行概览' })).toHaveAttribute('aria-selected', 'true');
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(workflowAuthoringService.createBlank).not.toHaveBeenCalled();
+  },
+);
+
+it.each(['?productNavigation=1', '?productNavigation=1&host=yes'])(
+  'an explicit guide on a route without a functional target still enters runs only on request: %s',
+  async (search) => {
+    history.replace(`${TASK_ESCORT_PATH}${search}#detail`);
+    const before = history.location;
+    const { container } = render(<TaskEscortPage />);
+    await screen.findByRole('heading', { name: /让任务执行有迹可循/ });
     expectIntroductionShell(container);
     expect(history.location).toBe(before);
     expect(Dashboard).not.toHaveBeenCalled();
@@ -527,10 +544,8 @@ it.each([
     const query = new URLSearchParams(history.location.search);
     expect(query.get('view')).toBe('runs');
     expect(query.has('productNavigation')).toBe(false);
-    expect(query.has('demo')).toBe(false);
-    expect(query.get('host')).toBe(expectedHost);
+    expect(query.get('host')).toBe(new URLSearchParams(search).get('host'));
     expect(history.location.hash).toBe('#detail');
-    expect(screen.getByRole('tab', { name: '运行概览' })).toHaveAttribute('aria-selected', 'true');
     expect(read).toHaveBeenCalledTimes(1);
     expect(workflowAuthoringService.createBlank).not.toHaveBeenCalled();
   },
@@ -824,4 +839,126 @@ it('dirty editor tab navigation remains blocked until the existing leave guard i
   expect(screen.getByRole('tab', { name: '问题与优化' })).toHaveAttribute('aria-selected', 'true');
   expect(history.location.hash).toBe('#detail');
   expectNoSecondarySidebar(container);
+});
+
+it('embeds the formal tab shell with real workflow selection without changing chat', async () => {
+  read.mockResolvedValue([...rows, { ...rows[0], id: 'real-b', title: '真实工作流 B' }]);
+  history.replace('/chat/session-a?botId=bot-a&view=messages#message-7');
+  const chatLocation = history.location;
+  const memory = createMemoryHistory({ initialEntries: [TASK_ESCORT_PATH] });
+  const { container } = render(
+    <TaskEscortNavigationProvider history={memory}>
+      <TaskEscortPage />
+    </TaskEscortNavigationProvider>,
+  );
+  expect(await screen.findByTestId('parity-leaf')).toHaveTextContent('runs:real-a:');
+  expect(screen.queryByRole('heading', { name: /让任务执行有迹可循/ })).not.toBeInTheDocument();
+  expectNoSecondarySidebar(container);
+  expect(screen.getByRole('tablist', { name: '任务护航导航' })).toBeInTheDocument();
+  const workbench = screen.getByRole('tab', { name: '工作台' });
+  expect(workbench).toBeEnabled();
+  fireEvent.click(workbench);
+  expect(await screen.findByTestId('approval-workbench')).toHaveTextContent('global-approvals:user-a:space-a:true');
+  expect(workbench).toHaveAttribute('aria-selected', 'true');
+  expect(new URLSearchParams(memory.location.search).get('view')).toBe('workbench');
+  expect(history.location).toBe(chatLocation);
+  fireEvent.click(screen.getByRole('tab', { name: '问题与优化' }));
+  expect(await screen.findByTestId('parity-leaf')).toHaveTextContent('issues:real-a:');
+  fireEvent.click(screen.getByRole('combobox', { name: /切换工作流/ }));
+  fireEvent.click(await screen.findByRole('button', { name: /真实工作流 B/ }));
+  expect(await screen.findByTestId('parity-leaf')).toHaveTextContent('issues:real-b:');
+  expect(new URLSearchParams(memory.location.search).get('workflowId')).toBe('real-b');
+  expect(history.location).toBe(chatLocation);
+  expect(read).toHaveBeenCalledTimes(1);
+});
+
+it('embeds the introduction only after a successful empty list without mounting readers or tabs', async () => {
+  let resolve!: (value: typeof rows) => void;
+  read.mockImplementationOnce(
+    () =>
+      new Promise((done) => {
+        resolve = done;
+      }),
+  );
+  history.replace('/chat/session-a?botId=bot-a#message-7');
+  const chatLocation = history.location;
+  const memory = createMemoryHistory({ initialEntries: [TASK_ESCORT_PATH] });
+  const { container } = render(
+    <TaskEscortNavigationProvider history={memory}>
+      <TaskEscortPage />
+    </TaskEscortNavigationProvider>,
+  );
+  expect(screen.getByRole('status')).toBeInTheDocument();
+  expect(screen.queryByRole('heading', { name: /让任务执行有迹可循/ })).not.toBeInTheDocument();
+  await act(async () => resolve([]));
+  expect(screen.getByRole('heading', { name: /让任务执行有迹可循/ })).toBeInTheDocument();
+  expectIntroductionShell(container);
+  expect(screen.queryByTestId('parity-leaf')).not.toBeInTheDocument();
+  expect(Dashboard).not.toHaveBeenCalled();
+  expect(taskEscortService.listWorkflows).not.toHaveBeenCalled();
+  expect(taskEscortService.listFlowRuns).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: '创建第一个工作流' }));
+  expect(screen.getByRole('dialog', { name: '新建工作流' })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: '取消' }));
+  expect(history.location).toBe(chatLocation);
+  expect(memory.location.pathname).toBe(TASK_ESCORT_PATH);
+  expect(memory.location.search).toBe('');
+});
+
+it('embeds explicit product navigation and returns to its real selection, query and hash', async () => {
+  history.replace('/chat/session-a?botId=bot-a#message-7');
+  const chatLocation = history.location;
+  const search = '?view=experiences&workflowId=real-a&runId=actual-run&host=yes&host=other';
+  const memory = createMemoryHistory({ initialEntries: [`${TASK_ESCORT_PATH}${search}&productNavigation=1#detail`] });
+  const { container } = render(
+    <TaskEscortNavigationProvider history={memory}>
+      <TaskEscortPage />
+    </TaskEscortNavigationProvider>,
+  );
+  await screen.findByRole('heading', { name: /让任务执行有迹可循/ });
+  expectIntroductionShell(container);
+  expect(mockLeafReads).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: '工作区' }));
+  expect(await screen.findByTestId('parity-leaf')).toHaveTextContent('experiences:real-a:actual-run');
+  expect(memory.location.search).toBe(search);
+  fireEvent.click(screen.getByRole('button', { name: '产品导航' }));
+  await screen.findByRole('heading', { name: /让任务执行有迹可循/ });
+  expectIntroductionShell(container);
+  expect(new URLSearchParams(memory.location.search).get('productNavigation')).toBe('1');
+  act(() => memory.back());
+  expect(await screen.findByTestId('parity-leaf')).toHaveTextContent('experiences:real-a:actual-run');
+  expect(memory.location.search).toBe(search);
+  expect(memory.location.hash).toBe('#detail');
+  expect(history.location).toBe(chatLocation);
+  expect(read).toHaveBeenCalledTimes(1);
+});
+
+it('guards embedded product navigation before replacing the dirty editor shell', async () => {
+  mockEditorDirty = true;
+  history.replace('/chat/session-a?botId=bot-a#message-7');
+  const chatLocation = history.location;
+  const memory = createMemoryHistory({
+    initialEntries: [`${TASK_ESCORT_PATH}?view=editor&workflowId=real-a&runId=actual-run#detail`],
+  });
+  const { container } = render(
+    <TaskEscortNavigationProvider history={memory}>
+      <TaskEscortPage />
+    </TaskEscortNavigationProvider>,
+  );
+  await screen.findByTestId('parity-leaf');
+  const editorLocation = memory.location;
+  fireEvent.click(screen.getByRole('button', { name: '产品导航' }));
+  expect(memory.location).toBe(editorLocation);
+  expect(screen.getByRole('dialog', { name: '未保存编辑' })).toBeInTheDocument();
+  expect(container.querySelector('.task-escort-workspace-root')).toHaveClass('task-escort-editor');
+  fireEvent.click(screen.getByRole('button', { name: '继续编辑' }));
+  expect(memory.location).toBe(editorLocation);
+  fireEvent.click(screen.getByRole('button', { name: '产品导航' }));
+  fireEvent.click(screen.getByRole('button', { name: '放弃并离开' }));
+  await screen.findByRole('heading', { name: /让任务执行有迹可循/ });
+  expectIntroductionShell(container);
+  expect(container.querySelector('.task-escort-workspace-root')).not.toHaveClass('task-escort-editor');
+  expect(new URLSearchParams(memory.location.search).get('runId')).toBe('actual-run');
+  expect(memory.location.hash).toBe('#detail');
+  expect(history.location).toBe(chatLocation);
 });

@@ -1,5 +1,6 @@
 import { Button } from '@/components/ui';
 import type { ApprovalItem } from '@/domain/approvalWorkbench';
+import { TASK_ESCORT_PATH } from '@/domain/taskEscortWorkspace/routes';
 import { ArrowRight, Copy } from 'lucide-react';
 import { useState } from 'react';
 import { ApprovalPeople, ApprovalSnapshot, ApprovalStatus, approvalTime } from './ApprovalWorkbenchFields';
@@ -19,7 +20,7 @@ export function ApprovalWorkbenchTable({
     setCopyError(null);
     setCopied(null);
     try {
-      const url = new URL(window.location.pathname, window.location.origin);
+      const url = new URL(TASK_ESCORT_PATH, window.location.origin);
       url.searchParams.set('view', 'workbench');
       url.searchParams.set('tab', 'workbench');
       url.searchParams.set('approvalId', String(item.cardId));

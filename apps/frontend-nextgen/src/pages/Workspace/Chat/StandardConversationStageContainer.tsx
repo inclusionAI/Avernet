@@ -1,25 +1,27 @@
+import type { HumanIdentity } from '@/capabilities';
+import { TaskEscortPanel } from '@/components/Workspace/TaskEscortPanel';
+import { useTaskEscortPanelNavigation } from '@/components/Workspace/TaskEscortPanel/useTaskEscortPanelNavigation';
 import type { ConversationBotSection } from '@/domain/conversation/types';
 import { buildSingleChatBridgeRequest } from '@/hooks/singleChatBridgeRequest';
 import { buildBotChatTarget } from '@/hooks/workspaceIdentityMapper';
-import type { HumanIdentity } from '@/capabilities';
-import { useConversationViewer } from './hooks/useConversationViewer';
-import { useBotChat } from '../hooks/useBotChat';
+import type { BotChatSessionView, ChatBotView } from '@/services/workspace/botSessionService';
+import { chatBridge } from '@/services/workspace/chatBridge';
 import { useChatBridge } from '@tc-chat/adapters';
 import type { BridgeInputRef, PanelHandle } from '@tc-chat/core';
 import type { SenderRef } from '@tc-chat/ui/es/Sender';
 import { useEffect, useMemo, useRef, type RefObject } from 'react';
-import { chatBridge } from '@/services/workspace/chatBridge';
-import type { BotChatSessionView, ChatBotView } from '@/services/workspace/botSessionService';
+import { useBotChat } from '../hooks/useBotChat';
 import { ChatHeaderActions } from './components/ChatHeaderActions';
 import { ConversationHeaderPanels } from './components/ConversationHeaderPanels';
 import { ConversationInteractiveStage } from './ConversationInteractiveStage';
+import { resolveConversationPresentation } from './conversationPresentation';
 import { useChatEngineVersionNotice } from './hooks/useChatEngineVersionNotice';
 import { useChatHeaderPanels } from './hooks/useChatHeaderPanels';
 import { useConversationInteractiveChat } from './hooks/useConversationInteractiveChat';
 import { useConversationSessionEdits } from './hooks/useConversationSessionEdits';
 import type { ConversationSessionsModel } from './hooks/useConversationSessions.types';
+import { useConversationViewer } from './hooks/useConversationViewer';
 import { useSessionSwitchReset } from './hooks/useSessionSwitchReset';
-import { resolveConversationPresentation } from './conversationPresentation';
 
 interface StandardConversationStageContainerProps {
   bot: ChatBotView | null;
@@ -104,9 +106,13 @@ export function StandardConversationStageContainer({
   // /file 等面板唤起后切会话:输入清空/失效 chip/Escape 收起子面板。
   useSessionSwitchReset(session?.sessionId ?? null, interactiveModel.fileFeature.senderRef);
 
-  // 头部六图标域编排：收藏会话/会话管理/历史消息/资源管理/任务护航 DEMO/副屏。
+  const escortSessionKey = JSON.stringify([bot?.botId, session?.botId, session?.sessionId]);
+  const escortNavigation = useTaskEscortPanelNavigation(escortSessionKey);
+
+  // 头部六图标域编排：收藏会话/会话管理/历史消息/资源管理/任务护航/副屏。
   const headerPanels = useChatHeaderPanels({
     bot,
+    beforeEscortClose: escortNavigation.requestClose,
     historyReady: botChat.historyReady,
     session: interactiveModel.selectedSession,
     userId,
@@ -124,13 +130,15 @@ export function StandardConversationStageContainer({
   const toggleFileDrawer = () => {
     if (!presentation.resourceManager) return;
     if (interactiveModel.fileFeature.fileDrawerOpen) interactiveModel.fileFeature.closeFileDrawer();
-    else {
-      headerPanels.closePanel();
-      // 副屏让位：副屏为 AppShell 悬浮层，展开时整条覆盖右缘面板让位区（chat-header-panels 互斥）。
-      headerPanels.dismissSidePaneForPanels();
-      interactiveModel.fileFeature.openFileDrawer();
-    }
+    else
+      headerPanels.runAfterEscortClose(() => {
+        headerPanels.resetAll();
+        // 副屏让位：副屏为 AppShell 悬浮层，展开时整条覆盖右缘面板让位区（chat-header-panels 互斥）。
+        headerPanels.dismissSidePaneForPanels();
+        interactiveModel.fileFeature.openFileDrawer();
+      });
   };
+  const toggleSidePane = () => headerPanels.runAfterEscortClose(headerPanels.toggleSidePane);
   const headerActions = (
     <ChatHeaderActions
       favorites={headerPanels.favorites}
@@ -142,16 +150,12 @@ export function StandardConversationStageContainer({
       sidePaneOpen={headerPanels.sidePaneOpen}
       showSidePane={presentation.sidePane}
       sidePaneDisabled={headerPanels.sidePaneDisabled}
-      onToggleSidePane={headerPanels.toggleSidePane}
+      onToggleSidePane={toggleSidePane}
       notice={engineVersionNotice.notice}
     />
   );
   const headerRightPanel = (
-    <ConversationHeaderPanels
-      headerPanels={headerPanels}
-      session={interactiveModel.selectedSession}
-      botName={bot?.displayName}
-    />
+    <ConversationHeaderPanels headerPanels={headerPanels} session={interactiveModel.selectedSession} />
   );
 
   return (
@@ -163,8 +167,15 @@ export function StandardConversationStageContainer({
         headerRightPanels={headerRightPanel}
         highlightMessageId={headerPanels.highlightMessageId}
         sidePaneOpen={headerPanels.sidePaneOpen}
-        onToggleSidePane={headerPanels.toggleSidePane}
+        onToggleSidePane={toggleSidePane}
         onSidePaneIsOpenChange={headerPanels.onSidePaneIsOpenChange}
+      />
+      <TaskEscortPanel
+        key={escortSessionKey}
+        open={headerPanels.openPanel === 'escort'}
+        history={escortNavigation.history}
+        onClose={headerPanels.closePanel}
+        botName={bot?.displayName}
       />
       {engineVersionNotice.dialogs}
     </>

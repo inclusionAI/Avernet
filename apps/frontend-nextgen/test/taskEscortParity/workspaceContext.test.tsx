@@ -260,9 +260,8 @@ it.each([
   ['', null],
   ['?host=yes', 'yes'],
   ['?demo=1', null],
-  ['?productNavigation=1', null],
 ])(
-  'introduces a nonempty ready collection without downgrading its actual readiness when there is no functional target: %s',
+  'enters the workspace directly for a bare route with a successful nonempty collection: %s',
   async (search, expectedHost) => {
     history.replace(`/evolution-factory/task-escort${search}#keep`);
     const before = history.location;
@@ -270,22 +269,41 @@ it.each([
     expect(result.current.showIntroduction).toBe(false);
     expect(result.current.context.loading).toBe(true);
     await waitFor(() => expect(result.current.context.ready).toBe(true));
-    expect(result.current.showIntroduction).toBe(true);
-    expect(result.current.context).toMatchObject({ workflowId: 'a', workflow: rows[0], error: undefined });
-    expect(history.location).toBe(before);
-    act(() => result.current.setProductNavigation(false));
-    expect(result.current.page).toBe('runs');
     expect(result.current.showIntroduction).toBe(false);
+    expect(result.current.context).toMatchObject({ workflowId: 'a', workflow: rows[0], error: undefined });
+    expect(result.current.page).toBe('runs');
+    expect(history.location).toBe(before);
     expect(result.current.context.ready).toBe(true);
     const query = new URLSearchParams(history.location.search);
-    expect(query.get('view')).toBe('runs');
     expect(query.has('productNavigation')).toBe(false);
-    expect(query.has('demo')).toBe(false);
     expect(query.get('host')).toBe(expectedHost);
     expect(history.location.hash).toBe('#keep');
     expect(read).toHaveBeenCalledTimes(1);
   },
 );
+
+it('preserves explicit productNavigation=1 guide access for a successful nonempty collection', async () => {
+  history.replace('/evolution-factory/task-escort?productNavigation=1#keep');
+  const before = history.location;
+  const { result } = renderHook(() => useTaskEscortWorkspaceContext(scope));
+  expect(result.current.showIntroduction).toBe(false);
+  expect(result.current.context.loading).toBe(true);
+  await waitFor(() => expect(result.current.context.ready).toBe(true));
+  expect(result.current.showIntroduction).toBe(true);
+  expect(result.current.context).toMatchObject({ workflowId: 'a', workflow: rows[0], error: undefined });
+  expect(history.location).toBe(before);
+  act(() => result.current.setProductNavigation(false));
+  expect(result.current.showIntroduction).toBe(false);
+  expect(result.current.page).toBe('runs');
+  expect(result.current.context.ready).toBe(true);
+  const query = new URLSearchParams(history.location.search);
+  expect(query.get('view')).toBe('runs');
+  expect(query.has('productNavigation')).toBe(false);
+  expect(query.has('demo')).toBe(false);
+  expect(query.get('host')).toBeNull();
+  expect(history.location.hash).toBe('#keep');
+  expect(read).toHaveBeenCalledTimes(1);
+});
 
 it.each([
   ['?workflowId=b&runId=real', 'runs'],

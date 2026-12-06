@@ -1,8 +1,8 @@
 import { Badge, Button, Empty, Segmented, Spin } from '@/components/ui';
+import { useTaskEscortHistory, useTaskEscortLocation } from '@/contexts/TaskEscortNavigationContext';
 import type { ApprovalPageSize, ApprovalRole, ApprovalTab } from '@/domain/approvalWorkbench';
 import { useApprovalWorkbench, type ApprovalScope } from '@/hooks/approvalWorkbench';
 import { extractErrorMessage, getErrorStatus } from '@/utils/requestErrorHandler';
-import { history, useLocation } from '@umijs/max';
 import { ChevronLeft, ChevronRight, RefreshCw, ShieldCheck } from 'lucide-react';
 import './ApprovalWorkbench.css';
 import { ApprovalWorkbenchDetail } from './ApprovalWorkbenchDetail';
@@ -11,7 +11,8 @@ import { ApprovalWorkbenchTable } from './ApprovalWorkbenchTable';
 
 function ApprovalWorkbenchContent({ scope }: { scope: ApprovalScope }) {
   const state = useApprovalWorkbench(scope);
-  const location = useLocation();
+  const history = useTaskEscortHistory();
+  const location = useTaskEscortLocation();
   const rawId = new URLSearchParams(location.search).get('approvalId');
   const selectedId =
     rawId !== null && /^[1-9]\d*$/.test(rawId) && Number.isSafeInteger(Number(rawId)) ? Number(rawId) : null;
