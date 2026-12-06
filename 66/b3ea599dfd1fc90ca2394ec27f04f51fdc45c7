@@ -1,0 +1,63 @@
+apps/agentclawscs/docker/bcnconn/Dockerfile
+  s_aa788effc1d904::t_29614c968fa665 19
+apps/bcs-internal/crates/bootstrap/bcs-connector-internal/src/config.rs
+  s_aa788effc1d904::t_29614c968fa665 19-20,25,109,111,117,163
+apps/bcs-internal/crates/bootstrap/bcs-connector-internal/src/main.rs
+  s_aa788effc1d904::t_29614c968fa665 3-5
+  s_aa788effc1d904::t_b86df2a82182e6 141-142
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/src/main.rs
+  s_aa788effc1d904::t_29614c968fa665 1-3
+apps/bcs-internal/crates/bootstrap/bcs-gateway-internal/tests/dev_process.rs
+  s_aa788effc1d904::t_6869ff660f7d36 174
+apps/bcs-internal/worker-configs/worker-config-pre.toml
+  s_aa788effc1d904::t_29614c968fa665 2
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/src/bin/dev_driver.rs
+  s_aa788effc1d904::t_29614c968fa665 2-4,52-53,240-244,253,255,285,309,312
+apps/agentclawscs/docker/ocbcn/Dockerfile
+  s_aa788effc1d904::t_29614c968fa665 18
+apps/bcs-internal/crates/bootstrap/bcs-gateway-internal/src/main.rs
+  s_aa788effc1d904::t_29614c968fa665 2-4,49-50,113,124,166
+apps/bcs-internal/crates/bootstrap/runtime_cluster.rs
+  s_aa788effc1d904::t_29614c968fa665 1-21
+apps/bcs-internal/crates/bootstrap/bcs-dist-archive-internal/README.md
+  s_aa788effc1d904::t_6869ff660f7d36 38
+apps/agentclawscs/docker/ocbcn/README.md
+  s_aa788effc1d904::t_6869ff660f7d36 49
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/tests/dev_process.rs
+  s_aa788effc1d904::t_6869ff660f7d36 220
+apps/bcs-internal/crates/bootstrap/bcs-connector-internal/README.md
+  s_aa788effc1d904::t_6869ff660f7d36 28,34,36,118-127,140,171-172
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/src/config.rs
+  s_aa788effc1d904::t_29614c968fa665 25-26,117,128,131,266
+apps/agentclawscs/docker/bcnconn/README.md
+  s_aa788effc1d904::t_6869ff660f7d36 33,40
+apps/bcs-internal/crates/bootstrap/bcs-connector-internal/tests/cli.rs
+  s_aa788effc1d904::t_29614c968fa665 323,336
+  s_aa788effc1d904::t_9643ec500244d0 342-345
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/README.md
+  s_aa788effc1d904::t_6869ff660f7d36 7,33,83,85,266-267
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/tests/cli.rs
+  s_aa788effc1d904::t_29614c968fa665 41,44
+apps/bcs-internal/crates/bootstrap/bcs-gateway-internal/README.md
+  s_aa788effc1d904::t_6869ff660f7d36 54,62-64,91-92
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "66b3ea599dfd1fc90ca2394ec27f04f51fdc45c7",
+  "prompts": {},
+  "sessions": {
+    "s_aa788effc1d904": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23af0-c448-79c0-b486-69e7ff18f5df",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "totalfrank <cencen.cc@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_29614c968fa665": 54,
+    "t_6869ff660f7d36": 54
+  }
+}
