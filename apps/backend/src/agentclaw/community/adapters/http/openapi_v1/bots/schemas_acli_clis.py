@@ -1,6 +1,8 @@
 """Published request and response models for a bot's acli market CLIs."""
 from __future__ import annotations
 
+from typing import Literal
+
 from pydantic import BaseModel, ConfigDict, Field
 
 from agentclaw.community.adapters.http.openapi_v1.caller_identity.schemas import (
@@ -84,6 +86,13 @@ class BotCliItem(BaseModel):
         description="True when the bot's default profile provides this CLI. "
         "A default is re-granted at every start and cannot be removed."
     )
+
+    desired: bool = False
+    installed: bool = False
+    legacy_runtime: bool = False
+    delivery_status: Literal["pending", "running", "succeeded", "failed", "cancelled"] | None = None
+    last_error: str | None = None
+    last_operation_id: str | None = None
 
 
 class AcliMarketItem(BaseModel):

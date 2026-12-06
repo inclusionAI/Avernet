@@ -418,6 +418,19 @@ class CallerIdentityRepository(
         )
         return True
 
+    def list_default_cli_exclusions(self, *, bot: dict) -> set[str]:
+        from agentclaw.community.core.repository.capability_desired_state_types import CliSetScope
+        from agentclaw.community.core.repository.implementations.skill_center.cli_control_plane import (
+            read_default_cli_exclusions,
+        )
+        from agentclaw.community.core.workspace.skill_layout import runtime_layout_engine_for_bot
+
+        engine = str(bot["active_engine"])
+        engines = tuple(dict.fromkeys((runtime_layout_engine_for_bot(bot), engine)))
+        scope = CliSetScope(str(bot["bot_id"]), str(bot["entity_id"]), engine, engines)
+        with self._db.orm_session() as session:
+            return read_default_cli_exclusions(session, scope)
+
     def list_draft_cli_call_types(
         self,
         bot_pk: int,

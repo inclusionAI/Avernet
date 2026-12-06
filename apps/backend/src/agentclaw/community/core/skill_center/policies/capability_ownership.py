@@ -142,6 +142,15 @@ def _set_belongs_to_bot(
 __all__ = [
     "is_set_managed",
     "require_can_join_set",
+    "require_direct_cli_control_allowed",
     "require_direct_mcp_control_allowed",
     "require_non_platform_mcp",
 ]
+
+
+def require_direct_cli_control_allowed(*, platform_default: bool, set_managed: bool) -> None:
+    """Ordinary Direct commands cannot claim platform CLI codes."""
+    if platform_default:
+        raise SkillSetControlPlaneConflictError("RESOURCE_MANAGED_BY_PLATFORM_POLICY")
+    if set_managed:
+        raise SkillSetControlPlaneConflictError("RESOURCE_MANAGED_BY_SKILL_SET")

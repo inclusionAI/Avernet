@@ -1,6 +1,8 @@
-"""Authorization declarations for tenant-visible Bot and marketplace catalogs."""
+"""Authorization for the catalogs and Bot-scoped CLI catalog consumption."""
 
-from .models_authorization import Authorization, NoCheck
+from agentclaw.community.core.bot_collaborator.models import PermissionLevel
+
+from .models_authorization import EDIT_LOCK, Authorization, Check, NoCheck
 
 
 CATALOG_AUTHORIZATION: dict[tuple[str, str], Authorization] = {
@@ -12,4 +14,16 @@ CATALOG_AUTHORIZATION: dict[tuple[str, str], Authorization] = {
     ("POST", "/openapi/v1/bots/market/skills"): NoCheck("tenant-identical marketplace"),
     ("GET", "/openapi/v1/bots/market/clis"): NoCheck("tenant-identical marketplace"),
     ("GET", "/openapi/v1/bots/market/clis/{cli_code}"): NoCheck("tenant-identical marketplace"),
+    ("GET", "/openapi/v1/bots/{bot_id}/skill-sets/{set_id}/clis"): Check(
+        PermissionLevel.MEMBER,
+    ),
+    ("PUT", "/openapi/v1/bots/{bot_id}/skill-sets/{set_id}/clis/{cli_code}"): Check(
+        PermissionLevel.MEMBER, EDIT_LOCK, explicit=True,
+    ),
+    ("DELETE", "/openapi/v1/bots/{bot_id}/skill-sets/{set_id}/clis/{cli_code}"): Check(
+        PermissionLevel.MEMBER, EDIT_LOCK, explicit=True,
+    ),
+    ("POST", "/openapi/v1/bots/{bot_id}/clis/{cli_code}/retry"): Check(
+        PermissionLevel.OWNER, EDIT_LOCK,
+    ),
 }

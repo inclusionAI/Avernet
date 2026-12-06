@@ -211,6 +211,8 @@ from agentclaw.community.api.acli_cli_service import (
     AcliOperationNotFoundError,
     AcliRequestRejectedError,
     AcliStageNotAllowedError,
+    CliDeliveryNotRetryableError,
+    CliDeliverySupersededError,
 )
 from agentclaw.community.core.caller_identity.contracts import (
     CallerCallTypeInvalidError,
@@ -979,6 +981,10 @@ def mapped_error_response(exc: Exception, request: Request) -> JSONResponse | No
             request,
             headers={"Retry-After": "10"},
         )
+    if isinstance(exc, CliDeliveryNotRetryableError):
+        return error_response_for(409, exc.detail, request, code=409212)
+    if isinstance(exc, CliDeliverySupersededError):
+        return error_response_for(409, exc.detail, request, code=409213)
     if isinstance(exc, SkillSetControlPlaneConflictError):
         code, message = _SKILL_SET_CONFLICT_CODES.get(
             str(exc), (409000, "SkillSet state conflicts with this operation")

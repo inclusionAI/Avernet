@@ -11,10 +11,17 @@ from agentclaw.community.core.mcp.services.cli_capabilities import (
     CliCapabilityManifestResolver,
     merge_cli_scope,
 )
+from agentclaw.community.core.mcp.services.cli_defaults import (
+    default_cli_items,
+    excluded_default_cli_codes,
+)
 from agentclaw.community.core.repository.protocols.identity import (
     CallerIdentityRepositoryProtocol,
 )
 from agentclaw.community.log import get_logger
+from agentclaw.community.plugin_api.cache import CachePlugin
+from agentclaw.community.utils.avernet_tenant import get_current_avernet_tenant
+from agentclaw.community.utils.env_utils import get_current_env
 from agentclaw.community.plugin_api.passport import (
     CliItem,
     McpScopeItem,
@@ -27,6 +34,10 @@ from agentclaw.community.plugin_api.passport import (
 logger = get_logger()
 
 
+class CliGrantBusyError(RuntimeError):
+    """Another worker is extending this Bot's CLI grants."""
+
+
 @dataclass(frozen=True, slots=True)
 class CliScopeReconcileResult:
     """Non-sensitive Bootstrap projection consumed by the managed installer."""
@@ -35,6 +46,7 @@ class CliScopeReconcileResult:
     manifest_version: str
     manifest_digest: str
     updated: bool
+    default_cli_codes: tuple[str, ...] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -64,14 +76,21 @@ class CliPassportScopeReconciler:
         passport_plugin: PassportPlugin,
         identity_repository: CallerIdentityRepositoryProtocol,
         manifest_resolver: CliCapabilityManifestResolver | None = None,
+        grant_cache: CachePlugin | None = None,
     ) -> None:
         self._passport_plugin = passport_plugin
         self._identity_repository = identity_repository
         self._manifest_resolver = manifest_resolver or CliCapabilityManifestResolver()
+        self._grant_cache = grant_cache
 
     def current_passport_cli_items(self, *, bot: Mapping[str, Any]) -> list[CliItem]:
         """Read the validated current CLI scope without mutating Passport."""
-        return list(self._build_snapshot(bot).historical_cli_items)
+        _required_text(bot, "active_engine")
+        if bot.get("template_type") is not None and not isinstance(bot["template_type"], str):
+            raise ValueError("Bot template_type is invalid")
+        return extract_cli_items(self._passport_plugin.query_agent_passport(
+            _required_text(bot, "bot_id"), _required_text(bot, "owner_id"),
+        ))
 
     def supports_profile(self, *, bot: Mapping[str, Any]) -> bool:
         """Return whether this Bot is in the phase-one Default CLI profile."""
@@ -100,7 +119,7 @@ class CliPassportScopeReconciler:
         template_type = bot.get("template_type")
         if template_type is not None and not isinstance(template_type, str):
             raise ValueError("Bot template_type is invalid")
-        profile_items = self._manifest_resolver.required_cli_items(engine_type, template_type)
+        profile_items = self._applicable_defaults(bot)
         logger.info(
             "cli_passport_reconcile_requested bot_id=%s engine_type=%s template_type=%s "
             "required_cli_codes=%s requested_cli_identity_modes=%s",
@@ -108,7 +127,7 @@ class CliPassportScopeReconciler:
             requested_cli_identity_modes or {},
         )
         try:
-            snapshot = self._build_snapshot(bot, requested_cli_identity_modes)
+            snapshot = self._build_snapshot(bot, requested_cli_identity_modes, default_items=profile_items)
             updated = snapshot.changed or force_update
             if updated:
                 self._write(bot_id=bot_id, owner_id=owner_id, engine_type=engine_type, snapshot=snapshot)
@@ -131,7 +150,56 @@ class CliPassportScopeReconciler:
             manifest_version=self._manifest_resolver.manifest_version,
             manifest_digest=self._manifest_resolver.manifest_digest,
             updated=updated,
+            default_cli_codes=tuple(str(item["cli_code"]) for item in profile_items),
         )
+
+    def _applicable_defaults(self, bot: Mapping[str, Any]) -> list[dict]:
+        items = default_cli_items(bot, self._manifest_resolver)
+        excluded = excluded_default_cli_codes(self._identity_repository, bot) if items else set()
+        return [item for code, item in items.items() if code not in excluded]
+
+    def ensure_cli_grants(self, *, bot: Mapping[str, Any], cli_codes: set[str]) -> None:
+        """Extend only the CLI grant list and require a successful read-back."""
+        if cli_codes <= {item["cli_code"] for item in self.current_passport_cli_items(bot=bot)}:
+            return
+        cache = self._grant_cache
+        if cache is None:
+            self._extend_cli_grants(bot, cli_codes)
+            return
+        key = f"cli-grant:{get_current_avernet_tenant()}:{get_current_env()}:{bot['id']}"
+        token = cache.acquire_lock_strict(key, ttl=60)
+        if token is None:
+            raise CliGrantBusyError()
+        try:
+            self._extend_cli_grants(bot, cli_codes)
+        finally:
+            cache.release_lock(key, token)
+
+    def _extend_cli_grants(self, bot: Mapping[str, Any], cli_codes: set[str]) -> None:
+        existing = self.current_passport_cli_items(bot=bot)
+        missing = cli_codes - {item["cli_code"] for item in existing}
+        if not missing:
+            return
+        bot_id = _required_text(bot, "bot_id")
+        owner_id = _required_text(bot, "owner_id")
+        engine = _required_text(bot, "active_engine")
+        overrides = self._identity_repository.list_draft_cli_call_types(int(bot["id"]), engine)
+        additions = [
+            {"cli_code": code, "cli_name": code, "cli_desc": "",
+             "identity_mode": str(overrides.get(code, "owner"))}
+            for code in sorted(missing)
+        ]
+        write_error = None
+        try:
+            self._passport_plugin.update_passport(
+                bot_id=bot_id, user_id=owner_id, engine_type=engine,
+                resource_scope={"cli_items": [*existing, *additions], "cli_only": True},
+            )
+        except Exception as exc:
+            # A lost RPC receipt does not resolve whether the grant was written.
+            write_error = exc
+        if cli_codes - {item["cli_code"] for item in self.current_passport_cli_items(bot=bot)}:
+            raise ValueError("CLI grants are missing from Passport after write") from write_error
 
     def add_cli(
         self, *, bot: Mapping[str, Any], item: Mapping[str, Any]
@@ -249,6 +317,7 @@ class CliPassportScopeReconciler:
         *,
         added_cli_items: list[Mapping[str, Any]] | None = None,
         removed_cli_codes: set[str] | None = None,
+        default_items: list[dict] | None = None,
     ) -> _CliScopeSnapshot:
         """Build the one full MCP+CLI snapshot shared by Bootstrap and CLI edits."""
         bot_id = _required_text(bot, "bot_id")
@@ -268,12 +337,13 @@ class CliPassportScopeReconciler:
         ))
         # An explicit owner intent must survive deletion of its sparse caller row.
         cli_identity_modes.update(requested_cli_identity_modes or {})
+        defaults = self._applicable_defaults(bot) if default_items is None else default_items
         resource_scope = build_passport_resource_scope(
             passport,
             desired_mcp_items=historical_mcp_items,
             mcp_identity_modes=mcp_identity_modes,
             additional_cli_items=_dedupe_by_code([
-                *self._manifest_resolver.required_cli_items(engine_type, template_type),
+                *defaults,
                 *(added_cli_items or []),
             ]),
             cli_identity_modes=cli_identity_modes,
@@ -433,6 +503,7 @@ def _optional_text(value: object) -> str | None:
 
 
 __all__ = [
+    "CliGrantBusyError",
     "CliPassportScopeReconciler",
     "CliScopeReconcileResult",
     "build_passport_resource_scope",

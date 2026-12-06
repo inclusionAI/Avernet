@@ -6,17 +6,28 @@ the same operations on the internal `/api/bots/...` routes for authenticated use
 Spec: `apps/backend/specs/2026-10-21-acli-cli-operations/spec.md` (builds on
 `apps/backend/specs/2026-10-15-openapi-v1-acli-clis/`).
 
-- **Every add, remove and cancel is a task-queue task** (`tasks.py`). The API
-  enqueues it and waits up to 30 s unless `async` is asked for; a task still
-  running is answered `202` with the operation, read back by its id.
-- **One add or remove per runtime.** A runtime is a bot's stage (`draft`, or a
-  service bot's `verify` / `online`); its add and remove share the idempotency
-  key `acli:op:{bot_pk}:{stage}`, its cancels `acli:cancel:{bot_pk}:{stage}`.
-- **`ac_acli_operation`** links the operation id the API returns to its task and
-  to the engine operation the task started. Status is the task's.
-- **The engine is the source of truth for what is installed**: a runtime's CLIs
-  are listed from its container. The Passport grant is written (and read back)
-  before an install and never revoked, so installed in any stage ⇒ granted.
+- **Personal Bots and service drafts use managed desired state.** A Direct
+  write commits CLI ownership, then creates or joins a delivery intent. An
+  active SkillSet publishes its CLI intents after synchronous Skill/MCP
+  projection succeeds. Deliveries and their keyed task wake commit together.
+- **One package runs per Bot and stage.** The managed worker drains persisted
+  intents, using the existing runtime operation and cancel tasks. Individual
+  failures preserve desired state and the operation history. The retry route
+  starts a new attempt for a failed or cancelled package.
+- **Operation IDs can be polled as soon as a package is queued.**
+  `ac_acli_operation` links the public operation ID to the queue task once it
+  is dispatched. A Direct request waits up to 30 s for the operation. An
+  unfinished operation returns `202`. Verify and online retain their
+  low-level operation semantics.
+- **Draft reads separate desired state, delivery and installation.** An
+  installed package without a managed or Default source is
+  `legacy_runtime`. Explicit removal can uninstall it. SkillSet and
+  background reconciliation process only recorded delivery intents.
+- **Passport grants are retained.** The managed path extends the CLI list
+  without rewriting the MCP list. It confirms the package grant before
+  submitting an install. Cancelling changes the operation and delivery status.
+- Database schema for managed delivery and ownership is in
+  [the incremental DDL](../skill_center/sql/2026_12_06_managed_cli.sql).
 - **The market is independent of Bot runtimes.** The OpenAPI list and detail
   use `CliMarketService` and `CLICenterPlugin`. The default catalog is empty.
   Community deployments can set `user_config.cli_center.registry_config_path`
@@ -31,6 +42,7 @@ purpose: Add, remove, cancel and list a bot runtime's acli market CLIs as task-q
 provides:
   - AcliCliService
   - AcliCliServiceProtocol
+  - ManagedCliDelivery
   - AcliMarketSearch
   - CliMarketService
   - CliMarketServiceProtocol
@@ -55,6 +67,7 @@ consumed_by:
   - "adapters/http/openapi_v1/market/acli_clis.py — catalog list and detail"
   - "adapters/http/acli_clis/router.py — the internal /api/bots routes for the same operations"
 internal_dependencies:
+  - agentclaw.community.core.workspace.skill_layout
   - agentclaw.community.core.acli_clis
   - agentclaw.community.core.base
   - agentclaw.community.core.bot_collaborator

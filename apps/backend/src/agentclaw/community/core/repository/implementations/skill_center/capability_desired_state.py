@@ -14,6 +14,7 @@ from agentclaw.community.core.repository.implementations.skill_center.bot_mutati
     SkillBatchTransactions,
     find_capability_bot,
     lock_bot_capabilities,
+    require_locked_capability_bot,
     verify_runtime_binding_for_write,
 )
 
@@ -86,10 +87,12 @@ from agentclaw.community.core.skill_center.policies.capability_ownership import 
 
 
 from .apply_skill_set_commands import ApplySkillSetCommands
+from .cli_control_plane import CliControlPlaneCommands, cli_installations, cli_members, set_cli_installed
 
 
 class CapabilityDesiredStateRepository(
     ApplySkillSetCommands,
+    CliControlPlaneCommands,
     SkillBatchTransactions,
     BotSkillSetInstallations,
     DefaultExclusionCommands,
@@ -148,6 +151,9 @@ class CapabilityDesiredStateRepository(
             )
             mcps = mcp_installations.uninstall_all(
                 session, bot_id=bot_id, owner_id=owner_id, env=env
+            )
+            cli_installations(session, bot_id=bot_id, owner_id=owner_id, env=env).delete(
+                synchronize_session=False,
             )
             bot_mcp_configs.delete_all(
                 session, bot_id=bot_id, owner_id=owner_id, env=env
@@ -292,6 +298,7 @@ class CapabilityDesiredStateRepository(
         default_engine_types: tuple[str, ...] | None = None,
     ) -> None:
         with self._db.transactional_orm_session() as session:
+            require_locked_capability_bot(session, bot_id=bot_id, entity_id=owner_id)
             row = self._set(
                 session,
                 bot_id=bot_id,
@@ -311,6 +318,7 @@ class CapabilityDesiredStateRepository(
             self._scope(session.query(SkillSetMCPServer), SkillSetMCPServer).filter(
                 SkillSetMCPServer.skill_set_id == row.id
             ).delete(synchronize_session=False)
+            cli_members(session, int(row.id)).delete(synchronize_session=False)
             session.delete(row)
 
     def list_skills(
@@ -608,7 +616,7 @@ class CapabilityDesiredStateRepository(
         default_engine_types: tuple[str, ...] | None = None,
     ) -> DesiredStateMutation:
         with self._skill_mutation_session() as session:
-            lock_bot_capabilities(session, bot_id=bot_id, entity_id=owner_id)
+            require_locked_capability_bot(session, bot_id=bot_id, entity_id=owner_id)
             row = self._set(
                 session,
                 bot_id=bot_id,
@@ -697,6 +705,13 @@ class CapabilityDesiredStateRepository(
                     env=get_current_env(),
                     server_codes=direct_mcp_codes,
                 )
+            cli_actions = []
+            for member in cli_members(session, int(row.id)).order_by("id"):
+                set_cli_installed(
+                    session, bot_id=bot_id, owner_id=owner_id, cli_code=member.cli_code,
+                    installed=active,
+                )
+                cli_actions.append((str(member.cli_code), "install" if active else "uninstall"))
             session.flush()
             # The projection needs the Set's direct and Skill-derived MCP
             # candidates. Resolve them under this transaction's row locks so
@@ -707,6 +722,7 @@ class CapabilityDesiredStateRepository(
                 old,
                 mcp_codes=frozenset(mcp_codes),
                 mcp_scope_unknown=mcp_scope_unknown,
+                cli_actions=tuple(cli_actions),
             )
 
     def restore_desired_state(

@@ -82,6 +82,8 @@ class PassportResourceScope(TypedDict, total=False):
     mcp_codes: list[str]
     mcp_items: list[McpScopeItem]
     cli_items: list[CliItem]
+    # A type-scoped write omits MCP scope entirely; empty MCP scope clears it.
+    cli_only: bool
     # Omitted preserves existing skills; an explicit empty list clears them.
     skill_items: list[SkillScopeItem]
 
@@ -205,6 +207,10 @@ def unpack_resource_scope(
         )
     except KeyError as e:
         raise ValueError("resource_scope must include mcp_codes and cli_items") from e
+    if resource_scope.get("cli_only") is True:
+        if "mcp_codes" in resource_scope or "mcp_items" in resource_scope:
+            raise ValueError("CLI-only resource updates must omit MCP scope")
+        return None, cli_items
     if "mcp_items" in resource_scope:
         return resource_scope["mcp_items"], cli_items
     try:

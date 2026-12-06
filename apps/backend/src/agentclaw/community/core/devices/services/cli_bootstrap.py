@@ -26,6 +26,9 @@ def reconcile_cli_bootstrap_scope(
         return {}
     try:
         scope = scope_reconciler.reconcile(bot=bot)
+        # The bootloader consumes Default supply; Passport also holds retained grants.
+        defaults = getattr(scope, "default_cli_codes", None)
+        cli_codes = scope.cli_codes if defaults is None else defaults
     except Exception as exc:
         logger.error(
             "cli_passport_reconcile_failed device_id=%s bot_id=%s error_type=%s",
@@ -37,7 +40,7 @@ def reconcile_cli_bootstrap_scope(
     return {
         "cli_manifest_version": scope.manifest_version,
         "cli_manifest_digest": scope.manifest_digest,
-        "cli_codes": list(scope.cli_codes),
+        "cli_codes": list(cli_codes),
     }
 
 

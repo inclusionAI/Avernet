@@ -8,7 +8,7 @@ and report a structured projection outcome instead of compensating it back.
 from __future__ import annotations
 
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Awaitable, Callable, Sequence
 
 from agentclaw.community.core.bot_management.addressing import stable_resource_owner_id
 from agentclaw.community.core.bot_management.readiness import is_bot_ready
@@ -142,6 +142,7 @@ class MutationProjectionFlow:
         on_committed: Callable[[DesiredStateMutation], None] | None = None,
         on_projection: Callable[[RuntimeProjectionResult], None] | None = None,
         record_projection_when_unchanged: bool = False,
+        after_projection: Callable[[DesiredStateMutation], Awaitable[None]] | None = None,
     ) -> dict:
         """Run the command; return ``{**item, "changed": ..., **details}``.
 
@@ -211,6 +212,8 @@ class MutationProjectionFlow:
             }
         if not runtime_required:
             result = commit()
+            if after_projection is not None:
+                await after_projection(result)
             return {
                 **result.item,
                 "changed": result.changed,
@@ -305,6 +308,10 @@ class MutationProjectionFlow:
             scope=selected_scope,
             result=runtime_result,
         )
+        if after_projection is not None and runtime_result.status in (
+            RuntimeProjectionStatus.CONVERGED, RuntimeProjectionStatus.SKIPPED,
+        ):
+            await after_projection(result)
         self._log_timing(
             stage="runtime_projection",
             bot_id=bot_id,

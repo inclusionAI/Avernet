@@ -26,6 +26,7 @@ modules that import it. Built from the actual import graph.
 ## `agentclaw.community.core.acli_clis`
 
 - `agentclaw.community.api`
+- `agentclaw.community.core.skill_center`
 
 ## `agentclaw.community.core.agentswarm`
 
@@ -391,6 +392,7 @@ _No dependents in the boundary-significant set._
 
 ## `agentclaw.community.core.workspace`
 
+- `agentclaw.community.core.acli_clis`
 - `agentclaw.community.core.aicoding`
 - `agentclaw.community.core.apply_engine`
 - `agentclaw.community.core.bot_config_manifest`

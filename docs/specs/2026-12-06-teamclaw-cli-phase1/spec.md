@@ -160,3 +160,9 @@ Caller 汇总按各自有效集合合并 MCP 和 CLI。`PATCH /call-type` 校验
 - **CLI Center／ACLI Owner**确认外部 CLI 目录开放接口的分页和详情契约、企业目录上游的数据来源，以及目录名称、`package_name` 与 `acli install <name>` 的映射。
 - **ACLI Owner**确认 Phase 2 是否能按固定版本或摘要装机，以及 `v1 → v2 → v1` 的降级与回滚行为。
 - **服务 Bot 发布 Owner**确认 Phase 2 用冻结有效 CLI 清单取代 `.agentclaw` 整目录 rsync 的接入点，包括 ARCA 阶段切换、原地重启和 Caller 独立实例的补装。单聊有效清单与运行时执行边界同期确认。
+
+## T2 Avernet 实现与验证
+
+四表和串行收敛接入了 Avernet 的个人 Bot、服务 Bot 草稿和 SkillSet OpenAPI。交付记录、排队操作 ID 与 worker 唤醒在同一事务中持久化。目标分支的 `MutationProjectionFlow` 会保留已提交的期望态并报告投影失败或待同步。CLI 投递由独立的成功回调启动，投影待同步时没有 CLI 交付记录，重新执行技能集操作可在投影恢复后触发交付。 [ACLI 运行时约定](../../../apps/backend/src/agentclaw/community/core/acli_clis/README.md) · [OpenAPI](../../../apps/backend/docs/openapi-v1/README.zh-CN.md)
+
+Seam 1 使用 SQLite、内存 ACLI 与 Passport，验证了并发归属、双来源排除、投影失败保护、逐包收敛、重试、两种取消、草稿轮询、阶段兼容与遗留包保护。Avernet 的路由合同、DI、架构和任务队列测试已执行。OCB Simulator 的增量迁移、Gateway schema、实际 gitlink 集成和 ARCA 运行仍需在对应验收任务中验证。

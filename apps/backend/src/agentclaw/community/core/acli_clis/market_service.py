@@ -85,4 +85,5 @@ def _entry(row: object) -> CliMarketEntry | None:
         is_public=True,
         readme=catalog_text(row, "readme"),
         released_at=catalog_text(row, "released_at"),
+        icon=catalog_text(row, "icon"),
     )

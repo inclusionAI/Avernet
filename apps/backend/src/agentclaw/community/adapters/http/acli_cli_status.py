@@ -24,12 +24,16 @@ from agentclaw.community.core.acli_clis.errors import (
     AcliOperationNotFoundError,
     AcliRequestRejectedError,
     AcliStageNotAllowedError,
+    CliDeliveryNotRetryableError,
+    CliDeliverySupersededError,
     CliMarketEntryNotFoundError,
 )
 from agentclaw.community.core.errors import DomainError
 
 ACLI_CLI_ERROR_STATUS: dict[type[DomainError], int] = {
     AcliDefaultCliError: 409,
+    CliDeliveryNotRetryableError: 409,
+    CliDeliverySupersededError: 409,
     AcliCliNameMismatchError: 422,
     AcliStageNotAllowedError: 422,
     AcliEngineUnsupportedError: 501,

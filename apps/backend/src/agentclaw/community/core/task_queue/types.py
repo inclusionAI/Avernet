@@ -149,6 +149,9 @@ class EnqueueResult(NamedTuple):
 class Complete:
     """The work is done. The worker marks the task ``SUCCEEDED`` (terminal)."""
 
+    # A coalescing producer may have signalled new work during this run.
+    if_payload_unchanged: bool = False
+
 
 @dataclass(frozen=True)
 class Reschedule:

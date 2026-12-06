@@ -71,6 +71,7 @@ internal_dependencies:
   - agentclaw.community.core.workspace
   - agentclaw.community.di.modules
   - agentclaw.community.log
+  - agentclaw.community.plugin_api.cache
   - agentclaw.community.plugin_api.device_mcp_sync
   - agentclaw.community.plugin_api.device_sync_dispatcher
   - agentclaw.community.plugin_api.devices
@@ -79,6 +80,7 @@ internal_dependencies:
   - agentclaw.community.plugin_api.passport
   - agentclaw.community.plugin_api.secret_resolver
   - agentclaw.community.di.config
+  - agentclaw.community.utils.avernet_tenant
   - agentclaw.community.utils.env_utils
 ```
 

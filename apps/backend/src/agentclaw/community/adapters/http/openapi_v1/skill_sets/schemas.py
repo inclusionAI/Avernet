@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Literal
+
 from pydantic import BaseModel, Field
 
 from agentclaw.community.adapters.http.openapi_v1.schemas_runtime_projection import (
@@ -62,6 +64,14 @@ class SkillSetSkillItem(BaseModel):
     description: str | None = Field(default=None, description="Optional Skill description.")
 
 
+class SkillSetCliItem(BaseModel):
+    cli_code: str
+    name: str | None = None
+    command: str | None = None
+    description: str | None = None
+    icon: str | None = None
+
+
 class SkillSetMcpItem(BaseModel):
     """An explicit MCP server member of a SkillSet."""
 
@@ -94,8 +104,14 @@ class SkillSetMcpPermissionRequest(BaseModel):
     error: str | None = Field(default=None, description="Failure reason when the request was rejected.")
 
 
+class SkillSetCliResourceItem(SkillSetCliItem):
+    cli_name: str | None = None
+    cli_desc: str | None = None
+    identity_mode: Literal["owner", "caller"] | None = None
+
+
 class SkillSetResourceItem(SkillSetItem):
     """Read-only resource projection for a SkillSet."""
 
     mcps: list[dict] = Field(default_factory=list, description="MCP resources associated with the set.")
-    clis: list[dict] = Field(default_factory=list, description="CLI resources projected only for System Default.")
+    clis: list[SkillSetCliResourceItem] = Field(default_factory=list, description="CLI members supplied by the SkillSet.")

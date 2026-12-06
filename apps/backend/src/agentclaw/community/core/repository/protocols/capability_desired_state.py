@@ -16,6 +16,7 @@ if TYPE_CHECKING:
     from agentclaw.community.core.repository.capability_desired_state_types import (
         InstallationFlushPlan,
         CapabilityDesiredState,
+        CliSetScope,
         DesiredStateMutation,
     )
 
@@ -169,6 +170,27 @@ class CapabilityDesiredStateRepositoryProtocol(Protocol):
         engine_type: str | None = None,
         default_engine_types: tuple[str, ...] | None = None,
     ) -> dict: ...
+
+    @abstractmethod
+    def list_set_clis(self, *, scope: CliSetScope, set_id: str, default_items: dict[str, dict]) -> list[dict]: ...
+
+    @abstractmethod
+    def list_installed_clis(self, *, bot_id: str, owner_id: str) -> set[str]: ...
+
+    @abstractmethod
+    def excluded_default_cli_codes(self, *, scope: CliSetScope, set_id: int | None = None) -> set[str]: ...
+
+    @abstractmethod
+    def mutate_set_cli(
+        self, *, scope: CliSetScope, set_id: str, cli_code: str, present: bool,
+        user_id: str, metadata: dict,
+    ) -> DesiredStateMutation: ...
+
+    @abstractmethod
+    def mutate_direct_cli(
+        self, *, bot: dict, cli_code: str, installed: bool, actor_id: str, lock_epoch: int | None,
+    ) -> bool: ...
+
     @abstractmethod
     def delete_set(
         self, *, bot_id: str, owner_id: str, set_id: str, engine_type: str | None = None,

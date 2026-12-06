@@ -12,6 +12,8 @@ from agentclaw.community.core.skill_center.legacy_skill_set_compatibility import
     LegacySkillSetCompatibilityFactoryProtocol,
     list_skill_set_mcp_projection,
 )
+from agentclaw.community.core.repository.capability_desired_state_types import CliSetScope
+from agentclaw.community.core.mcp.services.cli_defaults import default_cli_items
 from agentclaw.community.plugin_api.passport import PassportPlugin, extract_cli_items
 
 
@@ -27,21 +29,26 @@ def list_skill_set_resources(
     default_engine_types: tuple[str, ...],
 ) -> list[dict[str, Any]]:
     """Project existing SkillSet resources with current Passport display metadata."""
+    snapshot = None
     try:
         snapshot = passport.query_agent_passport(
             bot_id, str(bot.get("entity_id") or owner_id)
         )
-        default_clis = extract_cli_items(snapshot)
         default_mcp_metadata = _passport_mcp_display_metadata(snapshot)
     except Exception:
-        default_clis = []
         default_mcp_metadata = {}
+    try:
+        cli_grants = {item["cli_code"]: item for item in extract_cli_items(snapshot)}
+    except ValueError:
+        cli_grants = {}
     items = repository.list_sets(
         bot_id=bot_id,
         owner_id=owner_id,
         engine_type=engine_type,
         default_engine_types=default_engine_types,
     )
+    cli_scope = CliSetScope(bot_id, owner_id, engine_type, default_engine_types)
+    defaults = default_cli_items(bot)
     resources: list[dict[str, Any]] = []
     for item in items:
         mcps = list_skill_set_mcp_projection(
@@ -56,14 +63,30 @@ def list_skill_set_resources(
         )
         if item["is_default"]:
             mcps = _enrich_default_mcp_display(mcps, default_mcp_metadata)
+        clis = repository.list_set_clis(
+            scope=cli_scope, set_id=str(item["id"]), default_items=defaults,
+        )
         resources.append(
             {
                 **item,
                 "mcps": mcps,
-                "clis": default_clis if item["is_default"] else [],
+                "clis": [
+                    _with_cli_display(member, cli_grants.get(member["cli_code"], {}))
+                    for member in clis
+                ],
             }
         )
     return resources
+
+
+def _with_cli_display(member: dict, grant: Mapping[str, Any]) -> dict:
+    """Retain the aggregate view's existing display fields for current members."""
+    return {
+        **member,
+        "cli_name": member.get("name") or grant.get("cli_name") or member["cli_code"],
+        "cli_desc": member.get("description") or grant.get("cli_desc"),
+        "identity_mode": grant.get("identity_mode") or "owner",
+    }
 
 
 def _passport_mcp_display_metadata(

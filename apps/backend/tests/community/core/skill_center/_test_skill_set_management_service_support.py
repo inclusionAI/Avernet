@@ -370,6 +370,9 @@ class _DefaultResourceRepository(_ResourceRepository):
         self.list_set_calls.append(kwargs)
         return [{"id": "global-default", "is_default": True}]
 
+    def list_set_clis(self, **kwargs):
+        return []
+
     def get_set(self, **kwargs):
         return {
             "id": kwargs["set_id"],

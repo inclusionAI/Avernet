@@ -26,6 +26,8 @@ from agentclaw.community.core.acli_clis.errors import (
     AcliOperationNotFoundError,
     AcliRequestRejectedError,
     AcliStageNotAllowedError,
+    CliDeliveryNotRetryableError,
+    CliDeliverySupersededError,
     CliMarketEntryNotFoundError,
 )
 from agentclaw.community.core.acli_clis.operations import (
@@ -69,6 +71,12 @@ class BotCli:
     #: ``cli-capabilities.yaml``. Computed on read, never stored; a default
     #: tool is re-granted at every start and cannot be removed.
     default: bool
+    desired: bool = False
+    installed: bool = False
+    legacy_runtime: bool = False
+    delivery_status: str | None = None
+    last_error: str | None = None
+    last_operation_id: str | None = None
 
 
 @runtime_checkable
@@ -124,6 +132,12 @@ class AcliCliServiceProtocol(Protocol):
     ) -> AcliOutcome: ...
 
     @abstractmethod
+    async def retry(
+        self, *, bot_id: str, entity_id: str, actor_id: str, cli_code: str,
+        lock_epoch: int | None, stage: str | None = None,
+    ) -> AcliOutcome: ...
+
+    @abstractmethod
     async def cancel(
         self,
         *,
@@ -151,6 +165,7 @@ class CliMarketEntry:
     is_public: bool
     readme: str
     released_at: str
+    icon: str = ""
 
 
 @dataclass(frozen=True)
@@ -199,6 +214,8 @@ __all__ = [
     "AcliOutcome",
     "AcliRequestRejectedError",
     "AcliStageNotAllowedError",
+    "CliDeliveryNotRetryableError",
+    "CliDeliverySupersededError",
     "AcliTool",
     "BotCli",
     "CliMarketEntry",

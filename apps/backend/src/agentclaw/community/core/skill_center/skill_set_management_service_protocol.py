@@ -100,6 +100,20 @@ class SkillSetManagementServiceProtocol(Protocol):
         skill_ids: Sequence[str],
     ) -> list[SkillSetSkillOutcome]: ...
 
+    def list_clis(self, *, bot_id: str, owner_id: str, user_id: str, set_id: str) -> list[dict]: ...
+
+    async def put_cli(
+        self, *, bot_id: str, owner_id: str, user_id: str, set_id: str, cli_code: str,
+    ) -> dict: ...
+
+    async def remove_cli(
+        self, *, bot_id: str, owner_id: str, user_id: str, set_id: str, cli_code: str,
+    ) -> dict: ...
+
+    async def legacy_exclude_cli(
+        self, *, bot_id: str, owner_id: str, actor_id: str, set_id: str, cli_code: str,
+    ) -> dict: ...
+
     def list_mcps(
         self, *, bot_id: str, owner_id: str, user_id: str, set_id: str
     ) -> list[dict[str, Any]]: ...
