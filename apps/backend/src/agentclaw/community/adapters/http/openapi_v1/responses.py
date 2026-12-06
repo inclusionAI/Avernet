@@ -194,6 +194,7 @@ from agentclaw.community.core.cron.errors import (
     CronApiTimeoutError,
     CronRelayError,
 )
+from agentclaw.community.api.cli_market_service import CliMarketEntryNotFoundError
 from agentclaw.community.api.acli_cli_service import (
     AcliBotNotRunningError,
     AcliCliNameMismatchError,
@@ -425,6 +426,7 @@ ENVELOPE_ERRORS: dict[type[Exception], tuple[int, str]] = {
     AcliGrantSyncError: (502, "The CLI grant could not be synchronized"),
     AcliMarketNotConfiguredError: (501, "The acli market is not configured"),
     AcliMarketUnavailableError: (502, "The acli market is unavailable"),
+    CliMarketEntryNotFoundError: (404, "Not found"),
     MissingPrincipalError: (401, "Unauthorized"),
     # Byte-identical to the line above, deliberately. "You sent no principal" and
     # "your principal did not verify" must be indistinguishable, or the response

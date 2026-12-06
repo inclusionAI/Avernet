@@ -89,10 +89,22 @@ class BotCliItem(BaseModel):
 class AcliMarketItem(BaseModel):
     """One tool in the acli market."""
 
-    name: str = Field(description="Market name; pass it as `cli_code` to add the tool.")
+    name: str = Field(description="Market display name.")
     command: str = Field(description="The command the tool installs, e.g. `di`.")
     description: str = Field(description="Description from the market.")
     version: str = Field(description="Latest version in the market.")
+    cli_code: str = Field(description="Bare CLI code to use when adding the tool.")
+    package_name: str = Field(description="Package name, including its scope if present.")
+    category: str = Field(description="Market category.")
+    author: str = Field(description="Market author.")
+    is_public: bool = Field(description="Whether the tool is published in the public catalog.")
+
+
+class AcliMarketDetail(AcliMarketItem):
+    """Published metadata for a single catalog entry."""
+
+    readme: str = Field(description="The tool's README.")
+    released_at: str = Field(description="Release timestamp, if available.")
 
 
 class AcliMarketPageResult(BaseModel):
@@ -145,6 +157,7 @@ class AddedBotCli(BaseModel):
 
 
 __all__ = [
+    "AcliMarketDetail",
     "AcliMarketItem",
     "AcliMarketPageResult",
     "AcliCliOperation",

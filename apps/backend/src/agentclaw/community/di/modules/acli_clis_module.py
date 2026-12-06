@@ -7,7 +7,9 @@ from injector import Injector, Module, inject, provider, singleton
 
 from agentclaw.community.api.acli_cli_service import AcliCliServiceProtocol
 from agentclaw.community.core.acli_clis.arca_port import ArcaAcliPort
+from agentclaw.community.api.cli_market_service import CliMarketServiceProtocol
 from agentclaw.community.core.acli_clis.market import AcliMarketSearch
+from agentclaw.community.core.acli_clis.market_service import CliMarketService
 from agentclaw.community.core.acli_clis.repository.store import (
     AcliOperationStore,
     SqlAcliOperationStore,
@@ -43,6 +45,7 @@ from agentclaw.community.core.task_queue.services.registry import HandlerRegistr
 from agentclaw.community.core.task_queue.services.task_queue_service import TaskQueueService
 from agentclaw.community.di import config as cfg
 from agentclaw.community.di.modules.config_module import _block
+from agentclaw.community.plugin_api.cli_center import CLICenterPlugin
 from agentclaw.community.plugin_api.database import DatabasePlugin
 from agentclaw.community.plugin_api.device_adapter_transport import DeviceAdapterTransport
 from agentclaw.community.plugin_api.http_client import QUALIFIER_GENERAL, HttpClient
@@ -109,6 +112,12 @@ class AcliClisModule(Module):
         return cfg.AcliMarketConfig(
             search_url=search_url.strip() if isinstance(search_url, str) else "",
         )
+
+    @singleton
+    @provider
+    @inject
+    def cli_market_service(self, cli_center: CLICenterPlugin) -> CliMarketServiceProtocol:
+        return CliMarketService(cli_center)
 
     @singleton
     @provider

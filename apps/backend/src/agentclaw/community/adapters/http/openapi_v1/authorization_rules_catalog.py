@@ -11,4 +11,5 @@ CATALOG_AUTHORIZATION: dict[tuple[str, str], Authorization] = {
     ),
     ("POST", "/openapi/v1/bots/market/skills"): NoCheck("tenant-identical marketplace"),
     ("GET", "/openapi/v1/bots/market/clis"): NoCheck("tenant-identical marketplace"),
+    ("GET", "/openapi/v1/bots/market/clis/{cli_code}"): NoCheck("tenant-identical marketplace"),
 }

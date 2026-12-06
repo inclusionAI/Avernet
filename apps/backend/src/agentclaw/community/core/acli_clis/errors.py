@@ -120,6 +120,10 @@ class AcliMarketNotConfiguredError(DomainError):
         super().__init__("the acli market is not configured for this deployment")
 
 
+class CliMarketEntryNotFoundError(NotFound):
+    """The CLI code is absent from the public market."""
+
+
 class AcliMarketUnavailableError(DomainError):
     """The acli market did not answer, or answered something unusable."""
 
@@ -144,4 +148,5 @@ __all__ = [
     "AcliOperationNotFoundError",
     "AcliRequestRejectedError",
     "AcliStageNotAllowedError",
+    "CliMarketEntryNotFoundError",
 ]

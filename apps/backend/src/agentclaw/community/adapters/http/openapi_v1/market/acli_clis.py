@@ -1,28 +1,25 @@
-"""Search the acli CLI market — ``GET /openapi/v1/bots/market/clis``.
-
-The market's catalogue is identical for every caller, so the search is not
-tied to a bot: it calls the market's API from the backend. Add a result to a
-bot with ``POST /openapi/v1/bots/{bot_id}/clis`` using its ``name``.
-"""
+"""Read the tenant-wide CLI catalog without resolving a bot."""
 from __future__ import annotations
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, Path, Query, Request
 
 from agentclaw.community.adapters.http.openapi_v1.authorization import PublicAPIRoute
 from agentclaw.community.adapters.http.openapi_v1.bots.schemas_acli_clis import (
+    AcliMarketDetail,
     AcliMarketItem,
     AcliMarketPageResult,
 )
-from agentclaw.community.adapters.http.openapi_v1.contracts import Envelope
+from agentclaw.community.adapters.http.openapi_v1.contracts import Envelope, ErrorEnvelope
 from agentclaw.community.adapters.http.openapi_v1.dependencies import require_principal
 from agentclaw.community.adapters.http.openapi_v1.responses import (
     envelope,
     envelope_errors,
 )
-from agentclaw.community.api.acli_cli_service import AcliCliServiceProtocol
+from agentclaw.community.api.cli_market_service import CliMarketServiceProtocol
 from agentclaw.community.di import Injected
+from agentclaw.community.utils.cli_catalog import CLI_CODE_MAX_LENGTH, CLI_CODE_PATTERN
 
 router = APIRouter(
     prefix="/openapi/v1/bots/market",
@@ -34,6 +31,7 @@ router = APIRouter(
 @router.get(
     "/clis",
     response_model=Envelope[AcliMarketPageResult],
+    responses={502: {"model": ErrorEnvelope, "description": "CLI catalog unavailable."}},
     dependencies=[Depends(require_principal)],
 )
 @envelope_errors
@@ -44,23 +42,45 @@ async def search_acli_market(
     ] = "",
     page_no: Annotated[int, Query(ge=1, le=10_000, description="1-based page.")] = 1,
     page_size: Annotated[int, Query(ge=1, le=100, description="Page size.")] = 20,
-    service: AcliCliServiceProtocol = Injected(AcliCliServiceProtocol),
+    service: CliMarketServiceProtocol = Injected(CliMarketServiceProtocol),
+    category: Annotated[str | None, Query(max_length=100)] = None,
+    sort_by: Annotated[str | None, Query(max_length=100)] = None,
 ) -> Envelope[AcliMarketPageResult]:
     """One page of published acli market tools matching the keyword."""
-    page = await service.search_market(keyword=keyword, page_no=page_no, page_size=page_size)
+    page = await service.search_market(
+        keyword=keyword, category=category, sort_by=sort_by,
+        page_no=page_no, page_size=page_size,
+    )
     return envelope(
         AcliMarketPageResult(
-            items=[
-                AcliMarketItem(
-                    name=t.name, command=t.command, description=t.description, version=t.version
-                )
-                for t in page.items
-            ],
+            items=[AcliMarketItem.model_validate(item, from_attributes=True) for item in page.items],
             total=page.total,
             has_more=page.has_more,
         ),
         request,
     )
+
+
+@router.get(
+    "/clis/{cli_code}",
+    response_model=Envelope[AcliMarketDetail],
+    responses={
+        404: {"model": ErrorEnvelope, "description": "Published CLI not found."},
+        502: {"model": ErrorEnvelope, "description": "CLI catalog unavailable."},
+    },
+    dependencies=[Depends(require_principal)],
+)
+@envelope_errors
+async def get_acli_market_detail(
+    request: Request,
+    cli_code: Annotated[
+        str, Path(min_length=1, max_length=CLI_CODE_MAX_LENGTH, pattern=CLI_CODE_PATTERN)
+    ],
+    service: CliMarketServiceProtocol = Injected(CliMarketServiceProtocol),
+) -> Envelope[AcliMarketDetail]:
+    """Published metadata for one CLI, addressed by its bare CLI code."""
+    entry = await service.get_detail(cli_code)
+    return envelope(AcliMarketDetail.model_validate(entry, from_attributes=True), request)
 
 
 __all__ = ["router"]

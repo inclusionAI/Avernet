@@ -239,15 +239,15 @@ def search_acli_market_happy():
 @endpoint_test(
     method="GET",
     path="/openapi/v1/bots/market/clis",
-    scenario="error",
+    scenario="empty_catalog",
     input=CaseInput(query_params={"keyword": "d"}, headers=_HEADERS),
     seed=_seed_owner,
-    expect=ExpectError(
-        status=501, json_contains={"message": "The acli market is not configured", "data": None}
+    expect=ExpectSuccess(
+        status=200, json_contains={"data": {"items": [], "total": 0, "has_more": False}},
     ),
 )
-def search_acli_market_not_configured():
-    """A deployment with no market URL refuses the search plainly."""
+def search_acli_market_empty():
+    """A deployment with no catalog source returns an empty page."""
 
 
 @endpoint_test(
@@ -469,3 +469,162 @@ def cancel_bot_cli_uninstall_happy():
 def cancel_bot_cli_uninstall_not_active():
     """The running operation is an install, so there is no uninstall to cancel."""
 
+
+
+def _seed_cli_catalog(world) -> None:
+    from agentclaw.community.plugin_api.cli_center import CLICenterPlugin
+    from agentclaw.community.plugins.community.cli_center import CommunityCLICenter
+
+    _seed_owner(world)
+    world.injector.binder.bind(
+        CLICenterPlugin,
+        to=CommunityCLICenter(registry=[
+            {"name": "scan-cli", "description": "Build scan", "category": "build"},
+            {"package_name": "@example/inspect-cli", "name": "Inspect", "command": "inspect",
+             "description": "Build inspector", "version": "1.0", "category": "build",
+             "author": "Example", "status": "published", "is_public": True,
+             "readme": "# Inspect", "released_at": "2026-12-01T00:00:00Z"},
+            {"name": "lint-cli", "description": "Checks style", "category": "build"},
+            {"name": "logs-cli", "description": "Build logs", "category": "ops"},
+            {"name": "draft-cli", "description": "Build draft", "category": "build",
+             "status": "draft"},
+            {"name": "private-cli", "description": "Build private", "category": "build",
+             "is_public": False},
+        ]),
+        scope=None,
+    )
+
+
+@endpoint_test(
+    method="GET",
+    path="/openapi/v1/bots/market/clis",
+    scenario="catalog_filters",
+    input=CaseInput(
+        query_params={"keyword": "build", "category": "build", "sort_by": "name",
+                      "page_no": 1, "page_size": 1},
+        headers=_HEADERS,
+    ),
+    seed=_seed_cli_catalog,
+    expect=ExpectSuccess(status=200, json_contains={"data": {
+        "items": [{"cli_code": "inspect-cli", "package_name": "@example/inspect-cli",
+                   "name": "Inspect", "command": "inspect", "description": "Build inspector",
+                   "version": "1.0", "category": "build", "author": "Example",
+                   "is_public": True}],
+        "total": 2,
+        "has_more": True,
+    }}),
+)
+def search_cli_catalog_filters():
+    """Search uses visible totals, preserves package metadata and returns a bare CLI code."""
+
+
+@endpoint_test(
+    method="GET",
+    path="/openapi/v1/bots/market/clis/{cli_code}",
+    scenario="happy",
+    input=CaseInput(path_params={"cli_code": "inspect-cli"}, headers=_HEADERS),
+    seed=_seed_cli_catalog,
+    expect=ExpectSuccess(status=200, json_contains={"data": {
+        "cli_code": "inspect-cli", "package_name": "@example/inspect-cli",
+        "name": "Inspect", "command": "inspect", "description": "Build inspector",
+        "version": "1.0", "category": "build", "author": "Example",
+        "is_public": True, "readme": "# Inspect", "released_at": "2026-12-01T00:00:00Z",
+    }}),
+)
+def get_cli_catalog_detail():
+    """A canonical code resolves details without a bot."""
+
+
+@endpoint_test(
+    method="GET",
+    path="/openapi/v1/bots/market/clis/{cli_code}",
+    scenario="error",
+    input=CaseInput(path_params={"cli_code": "missing-cli"}, headers=_HEADERS),
+    seed=_seed_cli_catalog,
+    expect=ExpectError(status=404, json_contains={"message": "Not found", "data": None}),
+)
+def get_cli_catalog_missing():
+    """An unknown code returns an enveloped 404."""
+
+
+@endpoint_test(
+    method="GET",
+    path="/openapi/v1/bots/market/clis/{cli_code}",
+    scenario="invalid_code",
+    input=CaseInput(path_params={"cli_code": "@inspect-cli"}, headers=_HEADERS),
+    seed=_seed_cli_catalog,
+    expect=ExpectError(status=422),
+)
+def get_cli_catalog_invalid_code():
+    """Reject invalid CLI identifiers at the HTTP boundary."""
+
+
+@endpoint_test(
+    method="GET",
+    path="/openapi/v1/bots/market/clis",
+    scenario="catalog_second_page",
+    input=CaseInput(
+        query_params={"keyword": "build", "category": "build", "sort_by": "name",
+                      "page_no": 2, "page_size": 1},
+        headers=_HEADERS,
+    ),
+    seed=_seed_cli_catalog,
+    expect=ExpectSuccess(status=200, json_contains={"data": {
+        "items": [{"cli_code": "scan-cli"}], "total": 2, "has_more": False,
+    }}),
+)
+def search_cli_catalog_second_page():
+    """Filters and ordering are applied before the second page is selected."""
+
+
+def _seed_unavailable_cli_catalog(world) -> None:
+    from agentclaw.community.plugin_api.cli_center import CLICenterPlugin
+
+    _seed_owner(world)
+
+    def fail(*_args, **_kwargs):
+        raise TimeoutError("upstream connection timed out")
+
+    center = world.get(CLICenterPlugin)
+    center.set_override("get_cli_list", fail)
+    center.set_override("get_cli_detail_by_code", fail)
+
+
+@endpoint_test(
+    method="GET",
+    path="/openapi/v1/bots/market/clis",
+    scenario="error",
+    input=CaseInput(headers=_HEADERS),
+    seed=_seed_unavailable_cli_catalog,
+    expect=ExpectError(
+        status=502, json_contains={"message": "The acli market is unavailable", "data": None},
+    ),
+)
+def search_cli_catalog_unavailable():
+    """A catalog outage returns a sanitized upstream error."""
+
+
+@endpoint_test(
+    method="GET",
+    path="/openapi/v1/bots/market/clis/{cli_code}",
+    scenario="catalog_unavailable",
+    input=CaseInput(path_params={"cli_code": "inspect-cli"}, headers=_HEADERS),
+    seed=_seed_unavailable_cli_catalog,
+    expect=ExpectError(
+        status=502, json_contains={"message": "The acli market is unavailable", "data": None},
+    ),
+)
+def get_cli_catalog_unavailable():
+    """A catalog outage is distinguishable from missing detail."""
+
+
+@endpoint_test(
+    method="GET",
+    path="/openapi/v1/bots/market/clis/{cli_code}",
+    scenario="catalog_unauthenticated",
+    input=CaseInput(path_params={"cli_code": "inspect-cli"}),
+    seed=_seed_cli_catalog,
+    expect=ExpectError(status=401),
+)
+def get_cli_catalog_requires_authentication():
+    """The tenant-wide catalog still requires a verified principal."""

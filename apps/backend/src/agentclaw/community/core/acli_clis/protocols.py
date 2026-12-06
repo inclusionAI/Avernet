@@ -26,6 +26,7 @@ from agentclaw.community.core.acli_clis.errors import (
     AcliOperationNotFoundError,
     AcliRequestRejectedError,
     AcliStageNotAllowedError,
+    CliMarketEntryNotFoundError,
 )
 from agentclaw.community.core.acli_clis.operations import (
     AcliAction,
@@ -137,6 +138,45 @@ class AcliCliServiceProtocol(Protocol):
     ) -> AcliOutcome: ...
 
 
+@dataclass(frozen=True)
+class CliMarketEntry:
+    cli_code: str
+    package_name: str
+    name: str
+    command: str
+    description: str
+    version: str
+    category: str
+    author: str
+    is_public: bool
+    readme: str
+    released_at: str
+
+
+@dataclass(frozen=True)
+class CliMarketPage:
+    items: tuple[CliMarketEntry, ...]
+    total: int
+    has_more: bool
+
+
+@runtime_checkable
+class CliMarketServiceProtocol(Protocol):
+    """Read published CLI metadata without accessing any bot runtime."""
+
+    async def search_market(
+        self,
+        *,
+        keyword: str = "",
+        category: str | None = None,
+        sort_by: str | None = None,
+        page_no: int = 1,
+        page_size: int = 20,
+    ) -> CliMarketPage: ...
+
+    async def get_detail(self, cli_code: str) -> CliMarketEntry: ...
+
+
 __all__ = [
     "AcliBotNotRunningError",
     "AcliCliNameMismatchError",
@@ -161,6 +201,10 @@ __all__ = [
     "AcliStageNotAllowedError",
     "AcliTool",
     "BotCli",
+    "CliMarketEntry",
+    "CliMarketEntryNotFoundError",
+    "CliMarketPage",
+    "CliMarketServiceProtocol",
     "OperationKind",
     "OperationStatus",
     "OperationStep",

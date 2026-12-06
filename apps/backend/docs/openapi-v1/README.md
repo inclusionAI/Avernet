@@ -1947,7 +1947,7 @@ strict enums (`PROD`/`PRE`, `SSE`/`STREAMABLE_HTTP`). **Preserved fail-open:** a
 marketplace outage still reports the caller as permitted (advisory endpoint; the
 MCP server enforces) — pinned by a test so it reads as a decision, not a bug._
 
-### ✅ acli CLIs on a bot runtime (8 endpoints) · `openapi_v1/bots/acli_clis.py` — **IMPLEMENTED (2026-10-15, operations 2026-10-21)**
+### ✅ CLI catalog and Bot runtime operations · `openapi_v1/bots/acli_clis.py` — **IMPLEMENTED (2026-10-15, operations 2026-10-21)**
 Lets a caller manage the command-line tools a bot runtime runs from the internal
 acli market. **The runtime's container is the record** of what is installed;
 **the acli market is the only catalog** (no platform list, so a newly published
@@ -1957,7 +1957,8 @@ and `apps/backend/specs/2026-10-21-acli-cli-operations/spec.md`.
 | Method | Path | Bar | Purpose |
 |---|---|---|---|
 | GET | `/openapi/v1/bots/{bot_id}/clis?stage=` | MEMBER | The CLIs installed in the runtime, from its container, plus the bot's default CLIs: `cli_code`, `cli_name`, `cli_desc`, `identity_mode`, `default` |
-| GET | `/openapi/v1/bots/market/clis` | Any caller | Search the acli market (`keyword`, `page_no`, `page_size`). Not tied to a bot: the backend calls the market API at the configured `acli_market.search_url`; with none configured the answer is `501`, and an unreachable market is `502`. |
+| GET | `/openapi/v1/bots/market/clis` | Verified principal | List public, published CLI entries. Supports `keyword`, `page_no`, `page_size`, `category` and `sort_by`. Each row includes `cli_code`, `package_name`, `name`, `command`, `description`, `version`, `category`, `author` and `is_public`. |
+| GET | `/openapi/v1/bots/market/clis/{cli_code}` | Verified principal | Get a published CLI by its bare package code. Adds `readme` and `released_at` to the list fields. Unknown or unpublished entries return `404` and malformed codes return `422`. |
 | POST | `/openapi/v1/bots/{bot_id}/clis?stage=&async=` | OWNER + edit lock | `{cli_code}` (the **market name**, e.g. `deepinsight-cli`, not `di`): grant, then install |
 | DELETE | `/openapi/v1/bots/{bot_id}/clis/{cli_code}?stage=&async=` | OWNER + edit lock | Uninstall; the grant is kept |
 | POST | `/openapi/v1/bots/{bot_id}/clis/{cli_code}/install/cancel?stage=&async=` | OWNER + edit lock | Cancel the running add; whatever it installed is removed |
@@ -1965,6 +1966,13 @@ and `apps/backend/specs/2026-10-21-acli-cli-operations/spec.md`.
 | GET | `/openapi/v1/bots/{bot_id}/cli-operations?stage=` | MEMBER | The runtime's running add or remove (at most one), or `null`; a cancel in progress shows as its `cancelling` step |
 | GET | `/openapi/v1/bots/{bot_id}/cli-operations/{operation_id}` | MEMBER | One operation, running or ended |
 | PATCH | `/openapi/v1/bots/{bot_id}/clis/{cli_code}/call-type` | OWNER + edit lock | Unchanged: switch `owner`/`caller` |
+
+The CLI catalog reads require no Bot or runtime. An empty catalog returns an
+empty page with `total: 0` and `has_more: false`. An unavailable catalog returns
+`502`. Use `cli_code` for addressing and `package_name` for the full package
+name, including its scope when present. The Community registry supports
+`sort_by=name` (ascending) and `sort_by=released_at` (newest first for ISO 8601
+UTC timestamps). Unavailable optional metadata is returned as an empty string.
 
 **Runtimes.** `stage` is `draft` (default), `verify` or `online` for a service
 bot; any other bot has one runtime and must omit it (`422`). A stage without a

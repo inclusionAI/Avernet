@@ -24,6 +24,7 @@ from agentclaw.community.core.acli_clis.errors import (
     AcliOperationNotFoundError,
     AcliRequestRejectedError,
     AcliStageNotAllowedError,
+    CliMarketEntryNotFoundError,
 )
 from agentclaw.community.core.errors import DomainError
 
@@ -38,6 +39,7 @@ ACLI_CLI_ERROR_STATUS: dict[type[DomainError], int] = {
     AcliOperationNotActiveError: 409,
     AcliOperationCancelledError: 409,
     AcliOperationNotFoundError: 404,
+    CliMarketEntryNotFoundError: 404,
     AcliRequestRejectedError: 422,
     AcliGrantSyncError: 502,
     AcliOperationFailedError: 502,

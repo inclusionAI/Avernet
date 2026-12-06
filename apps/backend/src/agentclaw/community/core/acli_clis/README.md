@@ -17,9 +17,12 @@ Spec: `apps/backend/specs/2026-10-21-acli-cli-operations/spec.md` (builds on
 - **The engine is the source of truth for what is installed**: a runtime's CLIs
   are listed from its container. The Passport grant is written (and read back)
   before an install and never revoked, so installed in any stage ⇒ granted.
-- **The market search needs no container.** The catalogue is the same for every
-  bot, so `AcliMarketSearch` calls the market API at the configured
-  `acli_market.search_url`.
+- **The market is independent of Bot runtimes.** The OpenAPI list and detail
+  use `CliMarketService` and `CLICenterPlugin`. The default catalog is empty.
+  Community deployments can set `user_config.cli_center.registry_config_path`
+  to a JSON array of catalog entries, or use the existing
+  `user_config.acli_market.search_url` search when no file is configured.
+  `AcliMarketSearch` also serves the internal ACLI list and install metadata.
 
 ## Context Boundary
 
@@ -29,6 +32,8 @@ provides:
   - AcliCliService
   - AcliCliServiceProtocol
   - AcliMarketSearch
+  - CliMarketService
+  - CliMarketServiceProtocol
   - AcliPort
   - ArcaAcliPort
   - BotCli
@@ -43,10 +48,11 @@ consumes:
   - "DeviceAdapterTransport (plugin_api) — the hop to the engine's /api/cli/acli/* endpoints (teclaw: /api/v1/cli/acli/*)"
   - "TaskQueueService, HandlerRegistry, TaskQueueRepositoryProtocol (core.task_queue, core.repository) — the operations run as tasks"
   - "DatabasePlugin (plugin_api) — the ac_acli_operation rows"
+  - "CLICenterPlugin (plugin_api) — public and published CLI catalog list and detail"
   - "HttpClient (plugin_api) — the general client, for the market's search API"
 consumed_by:
   - "adapters/http/openapi_v1/bots/acli_clis.py — list, add and remove a bot's CLIs"
-  - "adapters/http/openapi_v1/market/acli_clis.py — the market search"
+  - "adapters/http/openapi_v1/market/acli_clis.py — catalog list and detail"
   - "adapters/http/acli_clis/router.py — the internal /api/bots routes for the same operations"
 internal_dependencies:
   - agentclaw.community.core.acli_clis

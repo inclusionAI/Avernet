@@ -402,6 +402,7 @@ _NO_USER_DIMENSION = {
     ("post", f"{PUBLIC_API_PREFIX}/bots/market/mcp-servers"),
     ("post", f"{PUBLIC_API_PREFIX}/bots/market/skill-center/skills"),
     ("get", f"{PUBLIC_API_PREFIX}/bots/market/clis"),
+    ("get", f"{PUBLIC_API_PREFIX}/bots/market/clis/{{cli_code}}"),
     # Public Skill Center status and tag catalogues are tenant-wide reads.
     ("get", f"{PUBLIC_API_PREFIX}/bots/skills/{{skill_code}}/publish/status"),
     ("get", f"{PUBLIC_API_PREFIX}/bots/market/skill-center/tags"),
@@ -723,7 +724,8 @@ _LOGS_PREFIX = f"{PUBLIC_API_PREFIX}/bots/logs"
 # reset-to-draft operation lands after it and takes the addressed Bot too:
 # path 239 -> 240. The read-only batched publish progress route addresses its
 # Bot in the path too: path 240 -> 241.
-_BOT_ID_PLACEMENT = {"path": 241, "query": 2, "none": 201}
+# CLI catalog detail adds a no-Bot operation: none 201 -> 202.
+_BOT_ID_PLACEMENT = {"path": 241, "query": 2, "none": 202}
 
 
 def _schema() -> dict:
@@ -908,27 +910,14 @@ def test_the_pinned_number_of_operations_take_it():
     # like the rest of the user-scoped addressed surface, so ``taking`` grows
     # 234 -> 236. The per-owner list GET /openapi/v1/collaboration/tasks/bbs/browse-subscriptions is
     # declared (owner_id), not user-scoped, so it does not add to ``taking``.
-    # BBS browse-subscription unification (this edit): the two addressed-Bot
-    # toggle writes no longer derive the owner from the logged-in caller via
-    # ``UserIdDep`` -- they declare the owner with the required ``owner_user_id``
-    # query and join the OPEN / NoCheck tier that the per-Bot reads already sit
-    # in, mirroring the unified BBS writes under /bbs (which declared the author
-    # in the body). The owner is named on the wire rather than resolved from the
-    # principal, so neither write names an end user and both drop out of
-    # ``taking`` while moving into ``_NO_USER_DIMENSION``: 236 -> 234.
-    # Merge from dev `193256c75` (Caller token per session): the
-    # collaborating-Bot collection adds one user-scoped account-level read and
-    # desktop-metadata awareness stays path-addressed; counts grow 1 here.
+    # BBS browse toggles name their owner on the wire and take no user_id.
     # Desktop-metadata mount (Q1 in this iteration): avatar/links surface joins
     # the public schema -- six path-addressed user-scoped operations take
     # user_id like the rest of the {bot_id}-path tier, so ``taking`` grows
     # 246 -> 252 (and mirrors _BOT_ID_PLACEMENT["path"] 172 -> 178).
     # The Local Skill security read adds one user-scoped path operation.
     # Engine release inspection adds one Bot-addressed read.
-    # acli market CLIs: four path-addressed, user-scoped operations under
-    # /bots/{bot_id}/clis take user_id like the identity switch beside them,
-    # so ``taking`` grows 254 -> 258. The market search then moves to the
-    # tenant-wide /bots/market/clis, which takes no user: 258 -> 257.
+    # The tenant-wide acli market list and detail take no user_id.
     # DWS management adds eight owner-scoped operations with explicit user_id.
     # acli operations add four path-addressed, user-scoped ones: 265 -> 269.
     # DWS rollout eligibility also requires the explicit caller: 269 -> 270.
@@ -936,15 +925,9 @@ def test_the_pinned_number_of_operations_take_it():
     # The default-model read adds one Bot-addressed user-scoped operation.
     # The owner-scoped collaboration repair adds one more: 291 -> 292 (and its
     # path-addressed placement mirrors _BOT_ID_PLACEMENT["path"] 219 -> 220).
-    # The six service-Bot evaluation operations add six user-taking,
-    # path-addressed operations: 292 -> 298 / 220 -> 226.
-    # All ten Todo routes, including the two persisted-artifact reads, are also
-    # user-scoped, so the merged surface grows 298 -> 308. Context-collab derives
-    # its actor from the verified principal and adds no user_id query.
+    # Service-Bot evaluation and Todo add 16 user-scoped operations.
     # Team-space deletion adds one more user-taking operation: 308 -> 309.
-    # The standard evaluation workflow adds seven more user-taking operations:
-    # sample-set read, task create/current read, environment create/current read/
-    # destroy, and result save: 309 -> 316.
+    # Standard evaluation adds seven user-scoped operations.
     # Admin Caller expiry correction keeps the verified actor user_id: 316 -> 317.
     # Read-only Caller status adds one user-taking operation: 317 -> 318.
     # Todo template capability discovery adds one account-level user-scoped

@@ -968,7 +968,7 @@ _已定案的决策（PR #610）：路径保持嵌套（`/openapi/v1/bots/mcp/..
 调用者"有权限"（该端点仅供参考，真正的强制点是 MCP 服务器本身）—— 已用测试钉住，使其读起来
 是一个决策而非 bug。_
 
-### ✅ Bot 运行时的 acli CLI（8 个端点）· `openapi_v1/bots/acli_clis.py` —— **已实现（2026-10-15，操作化 2026-10-21）**
+### ✅ CLI 目录与 Bot 运行时操作· `openapi_v1/bots/acli_clis.py` —— **已实现（2026-10-15，操作化 2026-10-21）**
 管理 bot 运行时从内部 acli 市场安装的命令行工具。**运行时的容器是已安装工具的记录**；
 **acli 市场是唯一的目录**（平台不维护清单，新发布的工具无需发版即可添加）。
 Spec：`apps/backend/specs/2026-10-15-openapi-v1-acli-clis/` 与 `apps/backend/specs/2026-10-21-acli-cli-operations/spec.md`。
@@ -976,7 +976,8 @@ Spec：`apps/backend/specs/2026-10-15-openapi-v1-acli-clis/` 与 `apps/backend/s
 | 方法 | 路径 | 权限 | 用途 |
 |---|---|---|---|
 | GET | `/openapi/v1/bots/{bot_id}/clis?stage=` | MEMBER | 运行时容器中已安装的 CLI，加上 bot 的默认 CLI：`cli_code`、`cli_name`、`cli_desc`、`identity_mode`、`default` |
-| GET | `/openapi/v1/bots/market/clis` | 任意调用方 | 搜索 acli 市场（`keyword`、`page_no`、`page_size`）。不绑定 bot：backend 直接调用配置项 `acli_market.search_url` 指向的市场 API；未配置时返回 `501`，市场不可达返回 `502`。 |
+| GET | `/openapi/v1/bots/market/clis` | 已认证调用方 | 列出公开且已发布的 CLI，支持 `keyword`、`page_no`、`page_size`、`category` 和 `sort_by`。列表项包含 `cli_code`、`package_name`、`name`、`command`、`description`、`version`、`category`、`author` 和 `is_public`。 |
+| GET | `/openapi/v1/bots/market/clis/{cli_code}` | 已认证调用方 | 用裸包名查询 CLI 详情，在列表字段之外返回 `readme` 和 `released_at`。条目不存在或未发布时返回 `404`，标识格式非法时返回 `422`。 |
 | POST | `/openapi/v1/bots/{bot_id}/clis?stage=&async=` | OWNER + 编辑锁 | `{cli_code}`（**市场名**，如 `deepinsight-cli`，而不是 `di`）：先授权，再安装 |
 | DELETE | `/openapi/v1/bots/{bot_id}/clis/{cli_code}?stage=&async=` | OWNER + 编辑锁 | 卸载；授权保留 |
 | POST | `/openapi/v1/bots/{bot_id}/clis/{cli_code}/install/cancel?stage=&async=` | OWNER + 编辑锁 | 取消正在进行的添加，已装上的会被卸载 |
@@ -984,6 +985,11 @@ Spec：`apps/backend/specs/2026-10-15-openapi-v1-acli-clis/` 与 `apps/backend/s
 | GET | `/openapi/v1/bots/{bot_id}/cli-operations?stage=` | MEMBER | 运行时正在进行的添加或删除（最多一个），没有则为 `null`；取消进行中时其 `step` 为 `cancelling` |
 | GET | `/openapi/v1/bots/{bot_id}/cli-operations/{operation_id}` | MEMBER | 单个操作，进行中或已结束 |
 | PATCH | `/openapi/v1/bots/{bot_id}/clis/{cli_code}/call-type` | OWNER + 编辑锁 | 不变：切换 `owner`/`caller` |
+
+目录查询无需 Bot 或容器。空目录返回空列表、`total: 0` 和 `has_more: false`，
+上游不可用返回 `502`。用 `cli_code` 定位条目，`package_name` 保留完整包名及其作用域。
+Community 目录支持 `sort_by=name`（按名称升序）和 `sort_by=released_at`
+（ISO 8601 UTC 时间由新到旧）。缺省的可选元数据返回空字符串。
 
 **运行时。** 服务型 bot 的 `stage` 为 `draft`（默认）、`verify` 或 `online`；其他 bot 只有一个运行时，
 不能传 `stage`（`422`）。该阶段没有运行中的容器时返回 `409`，`code` 为 `not_running`。
