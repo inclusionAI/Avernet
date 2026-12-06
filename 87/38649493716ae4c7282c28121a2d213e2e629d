@@ -53,5 +53,8 @@ apps/backend/tests/community/core/service_bot/services/test_service_publication_
       },
       "human_author": "拓界 <wangyuqiao.wyq@digital-engine.com>"
     }
+  },
+  "trace_turns": {
+    "t_3f28267028e3f5": 10
   }
 }
