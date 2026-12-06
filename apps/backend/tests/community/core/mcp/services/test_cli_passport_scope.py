@@ -415,7 +415,18 @@ def test_caller_grant_waits_for_an_in_progress_grant_write() -> None:
         require_draft_identity=True,
     )
 
-    assert result.cli_codes == ("dataphin", "deepinsight-cli")
+    assert passport.query_agent_passport("bot-1", "owner-1")["clis"][0]["identity_mode"] == "caller"
+    cache.release_lock.assert_called_once()
+
+
+def test_ensure_grants_requires_a_snapshot_before_replacing_scope() -> None:
+    passport = _Passport()
+    passport.query_agent_passport = Mock(return_value=None)
+
+    with pytest.raises(ValueError, match="Passport scope is unavailable"):
+        _reconciler(passport).ensure_cli_grants(bot=_BOT, items=[{"cli_code": "example-cli"}])
+
+    assert passport.updated is None
 
 
 @pytest.mark.parametrize("target_identity", ["caller", "owner"])
