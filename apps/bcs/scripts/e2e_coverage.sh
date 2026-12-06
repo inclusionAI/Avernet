@@ -266,6 +266,7 @@ if [[ "$aggregate_only" -eq 0 ]]; then
   # Standalone invocation retains the complete historical test inventory.
   bash "$bcs_dir/scripts/caller_e2e_coverage.sh" || e2e_status=$?
   bash "$bcs_dir/scripts/oauth_e2e_coverage.sh" || e2e_status=$?
+  bash "$bcs_dir/scripts/cell_e2e_coverage.sh" || e2e_status=$?
 else
   if [[ ! -f "$bcs_log" || ! -f "$cli_coverage_log" ]]; then
     echo "aggregate-only requires existing shared-story HTTP and CLI logs" >&2
@@ -339,7 +340,9 @@ if [[ "$no_stop" -eq 0 ]]; then
   # to ~40% by dead code.
   # `cargo llvm-cov report` does not accept --exclude (that's test/nextest only),
   # so filter by source path via --ignore-filename-regex, which report supports.
-  cov_ignore_regex='(test-support/bcs-test-support|tools/bcs-rule-bot|tools/bcs-admin|tools/bcs-bridge|plugins/bcs-db-mysql|plugins/bcs-llm-anthropic|auxiliary/ding-logger)/'
+  # The Cell companion contributes coverage of the public crates. Its own
+  # test harness should not contribute to runtime line or method coverage.
+  cov_ignore_regex='(test-support/bcs-test-support|tools/bcs-rule-bot|tools/bcs-admin|tools/bcs-bridge|plugins/bcs-db-mysql|plugins/bcs-llm-anthropic|auxiliary/ding-logger)/|bcs-dist-gateway-http/tests/cell_failover([./]|$)'
   set +e
   report_status=0
   (
