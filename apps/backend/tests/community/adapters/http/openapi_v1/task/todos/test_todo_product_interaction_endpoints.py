@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import inspect
+from dataclasses import replace
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -13,12 +15,15 @@ from agentclaw.community.adapters.http.openapi_v1.task.todos.router import (
     create_todo_product_interaction,
     list_todo_product_interactions,
 )
+from agentclaw.community.adapters.http.openapi_v1.principal import require_owner_name
 from agentclaw.community.core.task.todos.product_interaction_models import (
     TodoProductInteraction,
     TodoProductInteractionDeliveryState,
     TodoProductInteractionKind,
     TodoProductInteractionPage,
     TodoProductInteractionResponse,
+    TodoProductInteractionSession,
+    TodoProductInteractionSessionSpeaker,
     TodoProductInteractionTimeline,
     TodoProductInteractionTimelineEvent,
     TodoProductInteractionTimelineEventType,
@@ -158,6 +163,7 @@ async def test_send_route_does_not_accept_request_or_runtime_identity():
         request=_request(),
         response=_make_response(),
         principal={"user_id": "human_1"},
+        actor_name="human_1",
         user_id="human_1",
         service=service,
     )
@@ -196,6 +202,7 @@ async def test_send_route_passes_verified_user_display_name_snapshot():
         request=_request(),
         response=_make_response(),
         principal=principal,
+        actor_name="风太",
         user_id="human_1",
         service=service,
     )
@@ -212,6 +219,7 @@ async def test_cancel_route_addresses_one_local_stop_interaction():
         interaction_id="int_1",
         request=_request(),
         principal={"user_id": "human_1"},
+        actor_name="human_1",
         user_id="human_1",
         service=service,
     )
@@ -234,3 +242,95 @@ def _make_response():
     from fastapi import Response
 
     return Response()
+
+
+class _FakeStaff:
+    def __init__(self, names: dict[str, str]) -> None:
+        self._names = names
+        self.lookups: list[str] = []
+
+    def get_profile_by_work_no(self, *, work_no: str):
+        self.lookups.append(work_no)
+        return SimpleNamespace(work_no=work_no, nick_name=self._names.get(work_no))
+
+
+class _FakeInjector:
+    def __init__(self, staff: _FakeStaff) -> None:
+        self._staff = staff
+
+    def get(self, key):
+        return self._staff
+
+
+def _request_with_staff(staff: _FakeStaff):
+    request = _request()
+    request.scope["app"] = SimpleNamespace(
+        state=SimpleNamespace(injector=_FakeInjector(staff))
+    )
+    return request
+
+
+class _HistoricalNameService(_Service):
+    async def list_interactions(self, **kwargs):
+        self.calls.append({"op": "list", **kwargs})
+        return TodoProductInteractionPage(
+            (
+                replace(
+                    _interaction(),
+                    actor_id="149844",
+                    actor_name=None,
+                ),
+            ),
+            can_send=True,
+            blocking_interaction_id=None,
+            timeline=TodoProductInteractionTimeline(
+                sessions=(
+                    TodoProductInteractionSession(
+                        session_id="human-session",
+                        speaker=TodoProductInteractionSessionSpeaker.HUMAN,
+                        started_at="2026-11-27T08:00:00",
+                        actor_id="149844",
+                        actor_name=None,
+                        interaction_ids=("int_1",),
+                    ),
+                )
+            ),
+        )
+
+
+@pytest.mark.asyncio
+async def test_owner_name_dependency_resolves_staff_nickname_for_work_number():
+    staff = _FakeStaff({"149844": "持续"})
+    principal = VerifiedCaller(
+        principals=(
+            UserPrincipal(subject=GatewayUser(id="149844", username="149844")),
+        )
+    )
+
+    name = await require_owner_name(
+        request=_request_with_staff(staff),
+        user_id="149844",
+        principal=principal,
+    )
+
+    assert name == "持续"
+    assert staff.lookups == ["149844"]
+
+
+@pytest.mark.asyncio
+async def test_list_route_backfills_historical_actor_name_from_directory():
+    staff = _FakeStaff({"149844": "持续"})
+    service = _HistoricalNameService()
+
+    result = await list_todo_product_interactions(
+        todo_id="todo_1",
+        request=_request_with_staff(staff),
+        principal={"user_id": "human_1"},
+        user_id="human_1",
+        page=1,
+        page_size=20,
+        service=service,
+    )
+
+    assert result.data.items[0].actor_name == "持续"
+    assert result.data.timeline.sessions[0].actor_name == "持续"

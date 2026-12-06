@@ -520,7 +520,7 @@ describe('ChatPanel interactive', () => {
     expect(assistantAvatar.container.querySelector('img')?.getAttribute('style')).toContain('24');
   });
 
-  it('按 senderId 匹配认证用户名称，不把 Bot viewer 当作用户发起人', () => {
+  it('消息名称优先取发送人快照，其他发送人缺名回退稳定 senderId', () => {
     const current = resolveSingleSender(
       {
         id: 'u-current',
@@ -549,12 +549,27 @@ describe('ChatPanel interactive', () => {
       '900004',
       '示例用户',
     );
+    const otherWithoutSnapshot = resolveSingleSender(
+      {
+        id: 'u-other-2',
+        role: 'user',
+        content: '你好',
+        status: 'history',
+        extra: { senderId: 'human_447148' },
+      } as never,
+      botModeTarget as any,
+      { id: 'bot-1', kind: 'bot', displayName: '当前 Bot', online: true },
+      undefined,
+      '900004',
+      '示例用户',
+    );
 
     expect(current.name).toBe('示例用户');
     expect(other.name).toBe('其他成员');
+    expect(otherWithoutSnapshot.name).toBe('human_447148');
   });
 
-  it('消息列表渲染认证用户名，同时保留其他用户和 Bot 的名称', () => {
+  it('消息列表按快照渲染发送人，同时保留其他用户和 Bot 的名称', () => {
     const { container } = render(
       <ChatPanel
         {...baseProps}
@@ -591,15 +606,15 @@ describe('ChatPanel interactive', () => {
       />,
     );
 
-    expect(screen.getByText('认证用户')).toBeInTheDocument();
+    expect(screen.getByText('旧消息名称')).toBeInTheDocument();
     expect(screen.getByText('其他成员')).toBeInTheDocument();
-    expect(screen.queryByText('旧消息名称')).not.toBeInTheDocument();
+    expect(screen.queryByText('认证用户')).not.toBeInTheDocument();
     expect(
       within(container.querySelector('[data-message-id="bot"]') as HTMLElement).getByText(demoTarget.name),
     ).toBeInTheDocument();
   });
 
-  it('认证身份晚到时更新已有消息名称，而不依赖重新加载消息', () => {
+  it('认证身份晚到时保留历史消息快照，不按当前登录人改名', () => {
     const props = {
       ...baseProps,
       target: demoTarget,
@@ -627,8 +642,8 @@ describe('ChatPanel interactive', () => {
 
     rerender(<ChatPanel {...props} authenticatedUserId="user-101" authenticatedUserName="认证用户" />);
 
-    expect(screen.getByText('认证用户')).toBeInTheDocument();
-    expect(screen.queryByText('旧消息名称')).not.toBeInTheDocument();
+    expect(screen.getByText('旧消息名称')).toBeInTheDocument();
+    expect(screen.queryByText('认证用户')).not.toBeInTheDocument();
   });
 
   it('最近一条用户消息提供编辑入口，并回填输入区而不修改旧消息', () => {
@@ -686,7 +701,13 @@ describe('ChatPanel interactive', () => {
         connectionStatus="connected"
         messages={
           [
-            { id: 'u1', role: 'user', content: '你好', status: 'history', extra: { displayTime: '10:30' } },
+            {
+              id: 'u1',
+              role: 'user',
+              content: '你好',
+              status: 'history',
+              extra: { displayTime: '10:30', senderId: 'human-1', senderName: '章梧' },
+            },
             { id: 'a1', role: 'assistant', content: '你好，章梧', status: 'history', extra: { displayTime: '10:31' } },
           ] as never
         }

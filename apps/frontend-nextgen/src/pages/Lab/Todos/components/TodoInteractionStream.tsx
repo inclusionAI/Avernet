@@ -5,6 +5,7 @@ import { Bot, Pause, Reply } from 'lucide-react';
 import { TodoInteractionActorHeader } from './TodoInteractionActorHeader';
 import { TodoInteractionArtifactEntry } from './TodoInteractionArtifactEntry';
 import {
+  eventActorLabel,
   formatInteractionTime,
   interactionContent,
   replyToEventId,
@@ -20,18 +21,16 @@ function RejectionQuotes({
   targets,
   entryByTarget,
   botName,
-  humanName,
 }: {
   targets: TodoAcceptanceTarget[];
   entryByTarget: Map<string, TargetEntry>;
   botName: string;
-  humanName: string;
 }) {
   if (targets.length === 0) return null;
   return (
     <div className="mt-3 space-y-2" role="group" aria-label="问题引用">
       {targets.map((target) => {
-        const quote = rejectionQuote(target, entryByTarget, botName, humanName);
+        const quote = rejectionQuote(target, entryByTarget, botName);
         return (
           <blockquote
             key={targetKey(target)}
@@ -212,7 +211,7 @@ export function TodoInteractionStream({
                   createdAt={entry.event.createdAt}
                   botId={botId}
                   botName={botName}
-                  humanName={humanName}
+                  humanName={eventActorLabel(entry.event, botName)}
                   humanAvatarUrl={humanAvatarUrl}
                 />
                 <div className="pl-[52px]">
@@ -227,7 +226,6 @@ export function TodoInteractionStream({
                     targets={rejectionTargets(entry.event)}
                     entryByTarget={entryByTarget}
                     botName={botName}
-                    humanName={humanName}
                   />
                   {replyReference ? (
                     <ReplyAction

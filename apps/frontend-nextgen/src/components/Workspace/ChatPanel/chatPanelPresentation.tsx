@@ -41,9 +41,15 @@ export function resolveSingleSender(
   }
   const senderId = typeof message.extra?.senderId === 'string' ? message.extra.senderId : undefined;
   const senderName = typeof message.extra?.senderName === 'string' ? message.extra.senderName.trim() : '';
+  // 消息自带的发送人快照永远优先：同一条历史消息换人查看、发送人改名后都应
+  // 保留创建时名称。快照缺失时只允许对「当前查看者自己的消息」用当前身份降级；
+  // 其他发送人的消息回退到稳定 senderId，绝不借用当前登录人的名字。
   const isCurrentUser = !senderId || isSameHumanIdentity(senderId, authenticatedUserId, 'human');
-  const name = isCurrentUser
-    ? authenticatedUserName?.trim() || (viewer?.kind === 'user' ? viewer.displayName : '') || senderName || '未命名成员'
-    : senderName || senderId || '未命名成员';
+  const currentUserName =
+    authenticatedUserName?.trim() ||
+    (viewer?.kind === 'user' ? viewer.displayName : '') ||
+    '';
+  const name =
+    senderName || (isCurrentUser ? currentUserName : '') || senderId || '未命名成员';
   return { name, avatar: renderUserAvatar(name, userAvatarUrl ?? viewer?.avatarUrl) };
 }
