@@ -9,6 +9,7 @@ import pytest
 
 from agentclaw.community.core.task.todos.progress_summary import (
     TodoProgressLLMService,
+    TodoProgressLLMUnavailableError,
     TodoProgressPhase,
 )
 
@@ -107,5 +108,23 @@ def test_progress_summary_rejects_unknown_phase() -> None:
                 milestones=(),
                 messages=[{"text": "开始修改代码"}],
                 now=datetime(2026, 12, 1, 10, 0, tzinfo=timezone.utc),
+            )
+        )
+
+
+def test_progress_summary_raises_unavailable_error_for_disabled_sentinel() -> None:
+    service = TodoProgressLLMService(_Summarizer("[bbs llm disabled]"))
+
+    with pytest.raises(TodoProgressLLMUnavailableError, match="unavailable"):
+        asyncio.run(
+            service.summarize_progress(
+                stage_name="需求分析",
+                stage_status="RUNNING",
+                previous_phase=None,
+                previous_summary="",
+                previous_ongoing="正在分析",
+                milestones=(),
+                messages=[{"text": "新增运行消息"}],
+                now=datetime(2026, 12, 2, 12, 0, tzinfo=timezone.utc),
             )
         )
