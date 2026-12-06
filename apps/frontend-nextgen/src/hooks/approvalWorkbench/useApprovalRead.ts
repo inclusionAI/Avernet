@@ -6,17 +6,17 @@ export interface ApprovalReadScope {
 
 /** Ref replacement happens during render, not in an effect: A → B → A is three generations. */
 export function useApprovalReadScope(key: unknown) {
-  const token = useMemo<ApprovalReadScope>(() => ({ active: true }), [key]);
-  const current = useRef(token);
-  current.current = token;
+  const scopeLifetime = useMemo<ApprovalReadScope>(() => ({ active: true }), [key]);
+  const current = useRef(scopeLifetime);
+  current.current = scopeLifetime;
   useEffect(() => {
-    token.active = true;
+    scopeLifetime.active = true;
     return () => {
-      token.active = false;
+      scopeLifetime.active = false;
     };
-  }, [token]);
-  const isCurrent = useCallback(() => current.current === token && token.active, [token]);
-  return { token, isCurrent };
+  }, [scopeLifetime]);
+  const isCurrent = useCallback(() => current.current === scopeLifetime && scopeLifetime.active, [scopeLifetime]);
+  return { token: scopeLifetime, isCurrent };
 }
 
 interface ReadState<T> {
