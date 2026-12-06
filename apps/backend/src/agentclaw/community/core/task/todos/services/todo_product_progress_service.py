@@ -81,7 +81,6 @@ class ProductRolloutSnapshot:
     revision: int
     current_rollout_id: int
     stopped: bool
-    rollouts: tuple[ColletRollout, ...]
     current: ColletRollout
 
 
@@ -105,7 +104,6 @@ def parse_product_rollouts(value: Any) -> ProductRolloutSnapshot:
         revision=revision,
         current_rollout_id=current_rollout_id,
         stopped=stopped,
-        rollouts=rollouts,
         current=current,
     )
 
@@ -289,7 +287,7 @@ class TodoProductProgressService(TodoProductProgressServiceProtocol):
             with actor_context_scope(context):
                 raw_rollouts = await self._product_profiles.query_collet_rollout(
                     todo.product_collet_id,
-                    True,
+                    False,
                 )
             runtime = parse_product_rollouts(raw_rollouts)
             projected = self._project_stages(stages, runtime, review_stages)
@@ -476,10 +474,6 @@ class TodoProductProgressService(TodoProductProgressServiceProtocol):
         current_by_code: dict[str, StageRollout] = {
             stage.name: stage for stage in runtime.current.stages
         }
-        attempt_counts: dict[str, int] = {}
-        for rollout in runtime.rollouts:
-            for stage in rollout.stages:
-                attempt_counts[stage.name] = attempt_counts.get(stage.name, 0) + 1
 
         review_stage_instances = {
             stage.stage_key.removesuffix("__approval"): stage.stage_instance_id
@@ -543,7 +537,7 @@ class TodoProductProgressService(TodoProductProgressServiceProtocol):
                         }
                         else None
                     ),
-                    attempt_count=attempt_counts.get(stage.stage_key, 0),
+                    attempt_count=0,
                     updated_at=stage.updated_at.isoformat(),
                     stage_rollout_id=(
                         runtime_stage.stage_rollout_id
