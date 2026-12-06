@@ -29,7 +29,7 @@ def list_skill_set_resources(
     default_engine_types: tuple[str, ...],
 ) -> list[dict[str, Any]]:
     """Project existing SkillSet resources with current Passport display metadata."""
-    snapshot = None
+    cli_grants = None
     try:
         snapshot = passport.query_agent_passport(
             bot_id, str(bot.get("entity_id") or owner_id)
@@ -37,10 +37,12 @@ def list_skill_set_resources(
         default_mcp_metadata = _passport_mcp_display_metadata(snapshot)
     except Exception:
         default_mcp_metadata = {}
-    try:
-        cli_grants = {item["cli_code"]: item for item in extract_cli_items(snapshot)}
-    except ValueError:
-        cli_grants = {}
+    else:
+        if snapshot is not None:
+            try:
+                cli_grants = {item["cli_code"]: item for item in extract_cli_items(snapshot)}
+            except ValueError:
+                pass
     items = repository.list_sets(
         bot_id=bot_id,
         owner_id=owner_id,
@@ -63,17 +65,19 @@ def list_skill_set_resources(
         )
         if item["is_default"]:
             mcps = _enrich_default_mcp_display(mcps, default_mcp_metadata)
-        clis = repository.list_set_clis(
-            scope=cli_scope, set_id=str(item["id"]), default_items=defaults,
-        )
+        clis = []
+        if cli_grants is not None:
+            clis = [
+                _with_cli_display(member, cli_grants.get(member["cli_code"], {}))
+                for member in repository.list_set_clis(
+                    scope=cli_scope, set_id=str(item["id"]), default_items=defaults,
+                )
+            ]
         resources.append(
             {
                 **item,
                 "mcps": mcps,
-                "clis": [
-                    _with_cli_display(member, cli_grants.get(member["cli_code"], {}))
-                    for member in clis
-                ],
+                "clis": clis,
             }
         )
     return resources

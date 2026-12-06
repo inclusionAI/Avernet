@@ -30,7 +30,9 @@ collector combines installation records with the two Default supply sources,
 applies exclusions, and filters by the Bot's current engine. Both call-type
 writes use this membership and CLI writes verify their target through the
 independent Passport CLI scope. After a committed CLI membership change the
-aggregate is recomputed under the Bot lock. Sparse Caller overrides survive
+aggregate is recomputed under the Bot lock. Skill and MCP installation repair
+runs before acquiring the lock, and the locked read uses committed installations.
+Sparse Caller overrides survive
 removal and restore Caller on reactivation. The last-Caller guard applies to
 explicit call-type downgrades of effective resources.
 

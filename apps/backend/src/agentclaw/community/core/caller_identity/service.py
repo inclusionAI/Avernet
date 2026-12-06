@@ -415,13 +415,17 @@ class CallerIdentityService(CallerIdentityServiceProtocol):
             bot_call_type=mutation.bot_call_type,
         )
 
-    def _effective_mcps(self, bot: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
+    def _effective_mcps(
+        self, bot: Mapping[str, Any], *, committed: bool = False,
+    ) -> dict[str, dict[str, Any]]:
+        read_options = {"committed_bot": bot} if committed else {}
         active_mcps = self._mcp_provider.collect_bot_active_mcps(
             entity_id=str(bot["entity_id"]),
             bot_id=str(bot["bot_id"]),
             user_id=str(bot["owner_id"]),
             entity_type=str(bot.get("entity_type") or "staff"),
             engine_type=str(bot["active_engine"]),
+            **read_options,
         )
         return {
             str(item["server_code"]): dict(item)
@@ -434,8 +438,15 @@ class CallerIdentityService(CallerIdentityServiceProtocol):
         if bot.get("bot_type") != "service":
             return
 
+        self._mcp_provider.synchronize_bot_installations(
+            bot_id=str(bot["bot_id"]), entity_id=str(bot["entity_id"]),
+        )
+
         def collect(locked_bot: Mapping[str, Any]) -> tuple[set[str], set[str]]:
-            return set(self._effective_mcps(locked_bot)), self._cli_collector.collect_bot_active_clis(locked_bot)
+            return (
+                set(self._effective_mcps(locked_bot, committed=True)),
+                self._cli_collector.collect_bot_active_clis(locked_bot),
+            )
 
         result = self._repository.recompute_draft_call_type(
             bot_pk=int(bot["id"]), collect_effective_codes=collect,

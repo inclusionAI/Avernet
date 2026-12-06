@@ -151,6 +151,31 @@ def test_superseded_explicit_intent_leaves_current_passport_identity():
     assert world.sparse["custom-cli"] is McpCallType.CALLER
 
 
+def test_recompute_synchronizes_before_the_bot_fence_and_reads_locked_bot_scope():
+    world = _world("custom-cli")
+    provider = world.service._mcp_provider
+    locked_bot = {**world.bot, "owner_id": "current-owner"}
+
+    def recompute(*, bot_pk, collect_effective_codes):
+        assert bot_pk == world.bot["id"]
+        provider.synchronize_bot_installations.assert_called_once_with(
+            bot_id="bot-1", entity_id="entity-1",
+        )
+        assert collect_effective_codes(locked_bot) == ({"local-mcp"}, {"custom-cli", "local-cli"})
+        return McpCallType.OWNER, 4, "current-owner"
+
+    world.repository.recompute_draft_call_type.side_effect = recompute
+    world.service.recompute_after_cli_change(world.bot)
+
+    provider.collect_bot_active_mcps.assert_called_once_with(
+        entity_id="entity-1", bot_id="bot-1", user_id="current-owner",
+        entity_type="staff", engine_type="openclaw", committed_bot=locked_bot,
+    )
+    world.service._bcs_caller_sync.sync_caller_config.assert_called_once_with(
+        bot_id="bot-1", owner_id="current-owner", enabled=False, source_revision=4,
+    )
+
+
 @pytest.mark.asyncio
 async def test_failed_owner_sync_restores_sparse_caller_and_logs_no_secret(caplog):
     world = _world("custom-cli")

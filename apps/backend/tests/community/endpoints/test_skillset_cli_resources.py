@@ -158,6 +158,10 @@ def _assert_passport_grant_does_not_supply_default_cli(response, _world) -> None
     assert "cli.keep" not in {cli["cli_code"] for cli in clis}
 
 
+def _assert_cli_projection_is_empty(response, _world) -> None:
+    assert response.json()["data"][0]["clis"] == []
+
+
 @endpoint_test(
     method="GET",
     path="/api/skillsets/resources",
@@ -230,14 +234,14 @@ def list_skillsets_requires_authentication():
                 {
                     "id": _SKILL_SET_ID,
                     "mcps": [{"server_code": "web-search"}],
-                    "clis": [{"cli_code": _DEFAULT_CLI, "identity_mode": "owner"}],
                 }
             ],
         },
     ),
+    extra_assertions=(_assert_cli_projection_is_empty,),
 )
 def list_skillset_resources_degrades_when_cli_query_fails():
-    """An AgentPass read failure retains Default CLI and MCP resources."""
+    """An AgentPass read failure retains MCP resources and suppresses CLIs."""
 
 
 @endpoint_test(
