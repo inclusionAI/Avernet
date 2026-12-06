@@ -155,9 +155,9 @@ def derive_skill_sets_from_snapshot(
 
     The snapshot is the apply engine's source of truth and covers
     manifest-managed and legacy bots alike. Its ``sets`` tuple carries the
-    ordinary sets and (optionally) one default set row; the default switch is
-    that row's presence — present emits ``{name: default}``, absent means
-    disabled. Skill members are serialized by origin from the snapshot's
+    ordinary sets and (optionally) one default set row. A persisted Default
+    or applicable platform policy can supply the Default reference. Skill
+    members are serialized by origin from the snapshot's
     ``skills`` catalog: center → ``{name, origin: center, skill_uuid}``, repo →
     ``{name, origin: repo, repo_path}``, local → ``{name, origin: local, from:
     from_bot}``; MCP members become ``{server_code}`` rows.
@@ -183,8 +183,10 @@ def derive_skill_sets_from_snapshot(
         if item.get("skill_uuid")
     }
     defaults = [item for item in snapshot.sets if item.is_default]
-    default_present = bool(defaults)
     default_clis = snapshot.scope.platform_default_clis
+    # Before a Default row exists, the resolver still supplies policy CLIs
+    # and MCPs. Omitting Default from an explicit list asks it to exclude them.
+    default_present = bool(defaults or default_clis or snapshot.platform_default_codes)
     if default_clis:
         # A declaration that re-enables Default would collide with a regular
         # Set holding a code the source has excluded from the platform policy.
