@@ -2,6 +2,13 @@
 
 This directory contains BCS database schema migrations.
 
+Group A2A publication adds only `bcs_groups.support_a2a` (default false) in
+SQLite 053 / MySQL 056. The historical-data `UPDATE` is a separate operator
+step, not part of schema migration or startup. See the [group cutover
+procedure](../docs/bcsfuse-catalog.md#group-rollout-and-failure-handling).
+Databases that already recorded the inline-backfill revision from `459651e424`
+keep that exact checksum and must not rerun the backfill.
+
 Bot-owned Provider storage adds MySQL/OceanBase `029_bot_provider_storage.sql`
 and SQLite `030_bot_provider_storage.sql`. These extend `bcs_bots` with Provider
 identity, connection mode, webhook metadata and environment-scoped uniqueness;

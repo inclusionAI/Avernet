@@ -16,6 +16,7 @@ use sha2::{Digest, Sha256};
 use crate::bcs_root;
 
 mod history;
+mod group_support;
 mod index;
 use history::*;
 use index::*;
@@ -376,6 +377,9 @@ async fn apply_mysql_migration(
             migration.number,
             migration.name
         );
+    }
+    if plan.version == 56 && plan.name == "group_support_a2a" {
+        return group_support::apply_group_support(db, plan, &statements).await;
     }
     for (index, statement) in statements.into_iter().enumerate() {
         db.execute(DbStatement::new(statement))

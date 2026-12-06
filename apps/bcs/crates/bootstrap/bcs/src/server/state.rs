@@ -9,6 +9,12 @@ pub struct BcsServerState {
     /// Services bundle.
     pub services: Services,
 
+    /// The SAME in-memory Group repo the in-memory/dev host builds on, for
+    /// seeding committed group rows in embedded tests. Absent on durable and external-plugin
+    /// builds. Test-profile-only seam, never consulted by production code.
+    #[cfg(any(test, feature = "test-utils"))]
+    pub memory_group_repo: Option<Arc<bcs_group_store::MemoryGroupRepo>>,
+
     /// Run channel manager for routing events back to clients (legacy, fallback).
     pub run_channels: Arc<RunChannelManager>,
 
@@ -279,6 +285,10 @@ impl BcsServerState {
             store.bind_group_scope_source(group_repo.clone(), Arc::downgrade(&provider_repos.bot_providers));
         }
         let group_metrics_snapshot: Arc<dyn GroupMetricsSnapshotPort> = group_repo.clone();
+        // Retained for the in-memory test seam in `BcsServerState` (feature
+        // `test-utils` only); production paths never read it back.
+        #[cfg(any(test, feature = "test-utils"))]
+        let memory_group_repo = Some(group_repo.clone());
         let group_repo_for_session: Arc<dyn GroupRepoPort> = group_repo.clone();
         let sessions = Arc::new(
             GroupCore::with_repo(group_repo).with_catalog_changes(card_changes.clone().map(|queue| queue as Arc<dyn bcs_service_api::port::CatalogChangePort>)).with_collaboration_registry(bot_registry.clone()).with_policy_gate(provider_repos.memory_store.as_ref().expect("memory Provider store").policy_gate()).with_event_record_factory(group_event_factory.clone()),
@@ -697,6 +707,7 @@ impl BcsServerState {
             bot_authority.hook.clone(),
             bot_authority.core.clone(),
         );
+        let openapi_v1 = attach_group_publication(&config, openapi_v1, sessions.clone());
         let channel_runtime = build_channel_runtime(
             &config,
             channel_slot,
@@ -861,6 +872,8 @@ impl BcsServerState {
             admin_invocation_runs,
             connect_service: Arc::new(bcs_test_support::NoopConnectService),
             admission_service: Arc::new(bcs_test_support::NoopAdmissionService),
+            #[cfg(any(test, feature = "test-utils"))]
+            memory_group_repo,
         }
     }
 }

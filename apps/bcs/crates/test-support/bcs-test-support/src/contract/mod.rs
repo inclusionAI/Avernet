@@ -28,6 +28,7 @@ pub mod provider_slug;
 pub mod bot_self;
 pub mod agent_bots;
 pub mod group_human_notify;
+pub mod group_a2a;
 pub mod group_card;
 pub mod a2a_bot;
 pub mod a2a_catalog_stack;

@@ -135,3 +135,91 @@ async fn explicit_registration_accepts_cache_control_and_jsonrpc_interfaces() {
         assert_eq!(selected.raw,raw);request.await.unwrap();
     }
 }
+
+/// The public collaboration-group Card as the shared projection encoder
+/// builds it: the required caller extension U and optional progress
+/// extension P, the single HTTP+JSON binding at the trusted base plus `G`.
+fn group_card_json() -> String {
+    let card = bcs_group_a2a_card::http_group_card(
+        "https://gateway.example.test",
+        "orders",
+        "订单协作",
+    )
+    .expect("the shared encoder builds the group Card");
+    serde_json::to_string(&card).expect("serializable group Card")
+}
+
+#[tokio::test]
+async fn group_cards_required_extension_selects_only_for_supporting_clients() {
+    use bcs_a2a_http::card::select_card_with_bindings;
+    let group_card = group_card_json();
+    let raw: serde_json::Value = serde_json::from_str(&group_card).unwrap();
+
+    // The shared encoder's own projection facts survive round-trip through
+    // the pinned SDK shapes: one final-binding interface, streaming and
+    // the two extension declarations with their Schema $refs.
+    let (url, request) = server(
+        "200 OK",
+        "Content-Type: application/json\r\n",
+        group_card.clone(),
+    )
+    .await;
+    // A group client that DECLARES support for the required caller
+    // extension selects the interface without any Bearer credentials.
+    let fetcher = HttpA2aCardFetcher::new(
+        OutboundUrlGuard::allowing_private_networks_for_tests(),
+        vec![bcs_group_a2a_card::GROUP_CALLER_EXTENSION_URI.into()],
+    );
+    let selected = fetcher.fetch(&url, false).await.unwrap();
+    assert_eq!(
+        selected.interface.url,
+        "https://gateway.example.test/api/v1/collaboration/a2a/groups/orders"
+    );
+    assert_eq!(selected.interface.binding, bcs_service_api::types::a2a_bot::A2aBinding::HttpJson);
+    assert_eq!(selected.raw, raw);
+    request.await.unwrap();
+
+    // An empty extension support set still DOWNLOADS the raw Card — the
+    // capture proves the anonymous GET arrived without any negotiation or
+    // credentials — but selecting the interface refuses the unknown
+    // REQUIRED extension.
+    let (url, request) = server(
+        "200 OK",
+        "Content-Type: application/json\r\n",
+        group_card.clone(),
+    )
+    .await;
+    let unaware = HttpA2aCardFetcher::new(OutboundUrlGuard::allowing_private_networks_for_tests(), vec![]);
+    let rejected = unaware.fetch(&url, false).await.unwrap_err();
+    assert!(
+        rejected.to_string().contains("UNSUPPORTED_DECLARATION"),
+        "required extension must refuse selection: {rejected}"
+    );
+    let captured = request.await.unwrap();
+    assert!(captured.starts_with("GET /card "));
+    assert!(!captured.to_ascii_lowercase().contains("authorization:"));
+    assert!(!captured.to_ascii_lowercase().contains("a2a-extensions"));
+    // And the selection contract refuses the unknown required extension on
+    // the direct path with no allowlist fallback.
+    let selected = select_card_with_bindings(
+        serde_json::from_str::<serde_json::Value>(&group_card_json()).unwrap(),
+        &[],
+        false,
+        &["HTTP+JSON"],
+        |interface| OutboundUrlGuard::allowing_private_networks_for_tests()
+            .validate_configured_http_url(&interface.url).is_ok(),
+    );
+    assert_eq!(
+        selected.unwrap_err(),
+        bcs_a2a_http::card::CardError::RequiredExtensionUnsupported(
+            bcs_group_a2a_card::GROUP_CALLER_EXTENSION_URI.to_string()
+        ),
+        "an empty support set cannot select a Card that requires U"
+    );
+    // U must not be reachable through any generic global allowlist: only
+    // the explicit supported-extension list admits it.
+    let uri = bcs_group_a2a_card::GROUP_CALLER_EXTENSION_URI;
+    assert!(!bcs_a2a_http::tools::is_extension(uri));
+    assert_ne!(bcs_a2a_http::delivery::DEDUP_EXTENSION, uri);
+    assert_ne!(bcs_a2a_http::structured_exec::EXTENSION, uri);
+}

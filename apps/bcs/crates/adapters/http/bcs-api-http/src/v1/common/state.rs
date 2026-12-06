@@ -63,6 +63,29 @@ pub struct ApiState {
     /// `internal` if None) until the composition root
     /// mounts it.
     pub bot_authority_service: Option<Arc<dyn BotAuthorityService>>,
+    /// The anonymous public group A2A Card projection (group A2A publication
+    /// spec §4): judges effective publication on the committed read plane,
+    /// independent of the management envelope, call parameters and execution
+    /// configuration. Absent keeps the group A2A routes unmounted.
+    pub group_publication: Option<
+        Arc<dyn bcs_service_api::application::group_publication::GroupPublicationService>,
+    >,
+    /// Trusted public base of the deployment: `supportedInterfaces[0].url`
+    /// is this base plus `G`. Never derived from request Host or forwarded
+    /// headers.
+    pub group_publication_base: Option<String>,
+    /// `documentationUrl` bound from trusted deployment config, or omitted
+    /// when the deployment declared none.
+    pub group_publication_documentation_url: Option<String>,
+    /// The group A2A call use case: effective-publication read plane plus
+    /// the execution seam. The six operation routes mount under the SAME
+    /// presence gate as the Card read and stay independent of the
+    /// management envelope; the seam itself may stay unconfigured (then a
+    /// legal call on a published group answers the typed 503
+    /// GROUP_EXECUTION_NOT_CONFIGURED, never a fabricated 200).
+    pub group_call: Option<
+        Arc<dyn bcs_service_api::application::group_a2a::GroupCallService>,
+    >,
     pub manifest: ManifestConfig,
     pub manifest_env: String,
     pub principal_verifier: Arc<dyn PrincipalVerifier>,
@@ -111,6 +134,10 @@ impl ApiState {
             collaboration_runtime_service: None,
             collaboration_drafts: None,
             bot_authority_service: None,
+            group_publication: None,
+            group_publication_base: None,
+            group_publication_documentation_url: None,
+            group_call: None,
             manifest: ManifestConfig::default(),
             manifest_env: "local".to_string(),
             principal_verifier,
@@ -254,6 +281,35 @@ impl ApiState {
         service: Arc<dyn BotAuthorityService>,
     ) -> Self {
         self.bot_authority_service = Some(service);
+        self
+    }
+
+    /// Attach the anonymous public group A2A Card projection (group A2A
+    /// publication spec §4). The Card route mounts only when this is set;
+    /// the public base and the documentation URL come from trusted
+    /// deployment configuration, never from request data.
+    pub fn with_group_publication(
+        mut self,
+        service: Arc<
+            dyn bcs_service_api::application::group_publication::GroupPublicationService,
+        >,
+        public_base: String,
+        documentation_url: Option<String>,
+    ) -> Self {
+        self.group_publication = Some(service);
+        self.group_publication_base = Some(public_base);
+        self.group_publication_documentation_url = documentation_url;
+        self
+    }
+
+    /// Attach the group A2A call use case (publication read plane + the
+    /// execution seam, group A2A publication spec §5). The six operation
+    /// routes answer the typed unconfigured refusal while this stays unset.
+    pub fn with_group_call(
+        mut self,
+        service: Arc<dyn bcs_service_api::application::group_a2a::GroupCallService>,
+    ) -> Self {
+        self.group_call = Some(service);
         self
     }
 

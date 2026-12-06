@@ -57,13 +57,13 @@ fn mysql_v20_prefix_upgrade_reports_the_complete_pending_tail() -> Result<()> {
     let prefix = records.iter().filter(|record| record.version <= 20).cloned().collect();
     let before = build_mysql_migration_report("bcs".into(), plans.clone(), prefix, true)?;
     assert_eq!(before.current_version, Some(20));
-    assert_eq!(before.target_version, Some(49));
+    assert_eq!(before.target_version, Some(56));
     assert_eq!(before.pending_versions.iter().map(|plan| plan.version).collect::<Vec<_>>(),
-        (21..=49).collect::<Vec<_>>());
+        (21..=49).chain([56]).collect::<Vec<_>>());
 
     let after = build_mysql_migration_report("bcs".into(), plans, records, true)?;
     let report = format_mysql_apply_report(&after, &before.pending_versions);
-    assert!(report.contains("applied_versions=29\npending_versions=0"), "{report}");
+    assert!(report.contains("applied_versions=30\npending_versions=0"), "{report}");
     assert!(report.contains("- 044 actor_identity_no_pad checksum="), "{report}");
     assert!(report.contains("- 045 delivery_session_lookup checksum="), "{report}");
     assert!(report.contains("- 046 group_context_preset checksum="), "{report}");
@@ -190,9 +190,11 @@ async fn check_full_mysql_chain(db: Arc<dyn DbPlugin>, global: &MigrateGlobalArg
     let result: Result<()> = async {
         println!("[phase 1/3] applying the fresh MySQL migration chain");
         let report = apply_mysql_migrations(&args, global).await?;
-        assert!(report.contains("applied_versions=49\npending_versions=0"), "{report}");
+        assert!(report.contains("applied_versions=50\npending_versions=0"), "{report}");
         let versions = load_applied_mysql_migrations(db).await?.into_iter().map(|record| record.version).collect::<Vec<_>>();
-        assert_eq!(versions, (1..=49).collect::<Vec<_>>());
+        assert_eq!(versions, (1..=49).chain([56]).collect::<Vec<_>>());
+        let tables = chain_table_names(db).await?;
+        assert!(!tables.iter().any(|name| name.starts_with("bcs_fsm_") || name.starts_with("bcs_group_publication") || name == "bcs_catalog_id_owner"));
         assert_chain_columns(db).await?;
         assert_direct_queue_indexes(db).await?;
         assert_history_lookup_plans(db).await?;
@@ -261,6 +263,10 @@ async fn check_full_mysql_chain(db: Arc<dyn DbPlugin>, global: &MigrateGlobalArg
         apply_mysql_migrations(&prefix, global).await?;
         db.execute(DbStatement::new("INSERT INTO bcs_group_participants (group_id, bot_uuid, role, env, tags_json) VALUES ('chain-group', 'chain-bot', 'member', 'test', '[\"keep\"]')")).await?;
         db.execute(DbStatement::new("INSERT INTO bcs_groups (group_id, status, driver_bot, env) VALUES ('chain-group', 'active', 'chain-driver', 'test')")).await?;
+        db.execute(DbStatement::new("INSERT INTO bcs_groups (group_id, status, driver_bot, env, group_kind, group_strategy, visibility) VALUES ('legacy-public-chat', 'active', 'chain-driver', 'test', 'normal', 'chat', 'public')")).await?;
+        db.execute(DbStatement::new("INSERT INTO bcs_groups (group_id, status, driver_bot, env, group_kind, group_strategy, visibility) VALUES ('legacy-public-fsm', 'completed', 'chain-driver', 'test', 'normal', 'state_machine', 'public')")).await?;
+        db.execute(DbStatement::new("INSERT INTO bcs_groups (group_id, status, driver_bot, env, group_kind, group_strategy, visibility) VALUES ('legacy-private', 'active', 'chain-driver', 'test', 'normal', 'chat', 'private')")).await?;
+        db.execute(DbStatement::new("INSERT INTO bcs_groups (group_id, status, driver_bot, env, group_kind, group_strategy, visibility) VALUES ('legacy-dm', 'active', 'chain-driver', 'test', 'dm', 'chat', 'public')")).await?;
         db.execute(DbStatement::new("INSERT INTO bcs_state_machine_definition_snapshots (env, run_id, group_id, session_id, group_version, definition_id, definition_version, definition_content_hash, snapshot_json) VALUES ('test', 'legacy-run', 'chain-group', 'chain-session', 1, 'legacy', 1, REPEAT('a', 64), '{\"version\":1}')")).await?;
         db.execute(DbStatement::new("INSERT INTO bcs_group_sessions (env, session_id, group_id, participants, current_msg_seq) VALUES ('test', 'chain-session', 'chain-group', '[]', 7)")).await?;
         db.execute(DbStatement::new("UPDATE bcs_groups SET service_spec = '{\"max_concurrency\":1}' WHERE group_id = 'chain-group' AND env = 'test'")).await?;
@@ -303,6 +309,43 @@ async fn check_full_mysql_chain(db: Arc<dyn DbPlugin>, global: &MigrateGlobalArg
         assert!(report.contains("applied_versions=0\npending_versions=0"), "{report}");
         assert_eq!(chain_history(db).await?, records);
 
+        // DDL leaves even pre-existing public groups off. Only the operator's
+        // separate cutover statement, bound to the chosen env, turns them on.
+        let enabled = "SELECT group_id FROM bcs_groups WHERE group_id LIKE 'legacy-%' AND support_a2a = 1";
+        assert!(db.query(DbStatement::new(enabled)).await?.is_empty());
+        let manual_backfill = || DbStatement::with_params(
+            include_str!("../../../../scripts/backfill_group_support_a2a.sql"), vec![DbValue::from("test")]);
+        db.execute(manual_backfill()).await?;
+        let rows = db.query(DbStatement::new(
+            "SELECT group_id, support_a2a FROM bcs_groups WHERE group_id LIKE 'legacy-%' ORDER BY group_id",
+        )).await?;
+        let rows = rows.iter().map(|row| Ok((db_get_column::<String>(row, "group_id")?, db_get_column::<bool>(row, "support_a2a")?))).collect::<bcs_db_api::DbResult<Vec<_>>>()?;
+        assert_eq!(rows, vec![
+            ("legacy-dm".to_string(), false),
+            ("legacy-private".to_string(), false),
+            ("legacy-public-chat".to_string(), true),
+            ("legacy-public-fsm".to_string(), true),
+        ]);
+        // A retained pre-split 056 already performed the backfill. Its
+        // recorded identity and subsequent administrator choices must survive.
+        db.execute(DbStatement::new("UPDATE bcs_groups SET support_a2a=0 WHERE env='test'")).await?;
+        db.execute(DbStatement::new("UPDATE bcs_schema_migrations SET checksum='1446dd375a1212854cfd97e1788e8af5e4322ca8804c2f13e5d0592696ca72d5' WHERE version=56")).await?;
+        let previous_history = chain_history(db).await?;
+        let report = apply_mysql_migrations(&args, global).await?;
+        assert!(report.contains("applied_versions=0\npending_versions=0"), "{report}");
+        assert_eq!(chain_history(db).await?, previous_history);
+        assert_eq!(db.execute(manual_backfill()).await?.affected_rows, 0);
+        assert!(db.query(DbStatement::new(enabled)).await?.is_empty());
+        // A completed pre-simplification installation owns its earlier switch values.
+        // Remove only the new record in this disposable DB to model that upgrade.
+        db.execute(DbStatement::new("DELETE FROM bcs_schema_migrations WHERE version=56")).await?;
+        db.execute(DbStatement::new("UPDATE bcs_groups SET support_a2a=0 WHERE group_id='legacy-public-chat'")).await?;
+        db.execute(DbStatement::new("INSERT INTO bcs_schema_migrations(version,name,dialect,checksum) VALUES(55,'group_a2a_publication','mysql','bf5f861b5777741be170533d47a22f7a61f8b96ca785d73b08c2aee765e09924')")).await?;
+        let report = apply_mysql_migrations(&args, global).await?;
+        assert!(report.contains("applied_versions=1\npending_versions=0"), "{report}");
+        assert_eq!(db.execute(manual_backfill()).await?.affected_rows, 0);
+        let row = db.query(DbStatement::new("SELECT support_a2a FROM bcs_groups WHERE group_id='legacy-public-chat'")).await?;
+        assert!(!db_get_column::<bool>(&row[0], "support_a2a")?);
         db.execute(DbStatement::new("UPDATE bcs_schema_migrations SET checksum = REPEAT('0', 64) WHERE version = 2")).await?;
         let before = chain_history(db).await?;
         let error = apply_mysql_migrations(&args, global).await.expect_err("unknown historical checksum must fail");

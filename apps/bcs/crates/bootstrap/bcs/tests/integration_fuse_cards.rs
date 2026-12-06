@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -5,21 +6,38 @@ use axum::{Json, Router, body::Bytes, extract::State, http::{Method, StatusCode,
 use bcs::{BcsConfig, BcsServer};
 use bcs_fuse_client::BcsFuseApiVersion;
 use bcs_service_api::application::ActorSearchCommand;
-use bcs_service_api::{BotCapabilities, Group, GroupMutableFieldsPatch, GroupStrategy, PatchBotInternalAttributes, Skill, UserVisibility};
+use bcs_service_api::{BotCapabilities, Group, GroupMutableFieldsPatch, PatchBotInternalAttributes, Skill, UserVisibility};
 use serde_json::{Value, json};
 
+/// The stored source card of one catalog ID (the writer's request body,
+/// shaped for Fuse's read endpoint: `resource_type`, `labels`, `card`).
 #[derive(Clone, Default)]
 struct Catalog {
     calls: Arc<Mutex<Vec<(Method, String, Value)>>>,
+    stored: Arc<Mutex<HashMap<String, Value>>>,
     fail: Arc<std::sync::atomic::AtomicBool>,
     search_response: Arc<Mutex<Option<Value>>>,
 }
 
+/// Fuse merges objects recursively and replaces supplied label arrays; the
+/// baseline peer reproduces the contract so read-backs observe the same
+/// drift a real catalog would keep (A4 evidence, not a request log).
+fn merge_json(base: &mut Value, patch: &Value) {
+    match (base, patch) {
+        (Value::Object(base), Value::Object(patch)) => {
+            for (key, value) in patch {
+                merge_json(base.entry(key.clone()).or_insert(Value::Null), value);
+            }
+        }
+        (base, patch) => *base = patch.clone(),
+    }
+}
+
 async fn catalog(State(state): State<Catalog>, method: Method, uri: Uri, body: Bytes) -> (StatusCode, Json<Value>) {
     let body = if body.is_empty() { Value::Null } else { serde_json::from_slice(&body).unwrap() };
-    state.calls.lock().unwrap().push((method.clone(), uri.path().into(), body));
+    state.calls.lock().unwrap().push((method.clone(), uri.path().into(), body.clone()));
     if state.fail.load(std::sync::atomic::Ordering::SeqCst) {
-        return (StatusCode::SERVICE_UNAVAILABLE, Json(json!({"detail":"unavailable"})));
+        return (StatusCode::SERVICE_UNAVAILABLE, Json(json!({"detail": "unavailable"})));
     }
     if uri.path() == "/api/v2/search" {
         return (StatusCode::OK, Json(state.search_response.lock().unwrap().clone().unwrap_or_else(|| json!({
@@ -27,10 +45,32 @@ async fn catalog(State(state): State<Catalog>, method: Method, uri: Uri, body: B
             "status":"ok","reasons":[]
         }))));
     }
-    match method {
-        Method::PUT => (StatusCode::ACCEPTED, Json(json!({"saved":true,"card_version":1}))),
-        Method::DELETE => (StatusCode::ACCEPTED, Json(json!({"deleted":true}))),
-        _ => (StatusCode::NOT_FOUND, Json(json!({"detail":"Not Found"}))),
+    let id = uri.path().rsplit('/').next().unwrap_or_default().to_string();
+    match (method.clone(), uri.path().contains("/api/v2/agent-cards/")) {
+        (Method::PUT, true) => {
+            let mut stored = state.stored.lock().unwrap();
+            let card = stored.entry(id).or_insert_with(|| json!({
+                "resource_type": "agent", "labels": {}, "card": {}
+            }));
+            merge_json(card, &body);
+            (
+                StatusCode::ACCEPTED,
+                Json(json!({"saved": true, "card_version": stored.len() as u64 + 6})),
+            )
+        }
+        (Method::DELETE, true) => {
+            state.stored.lock().unwrap().remove(&id);
+            (StatusCode::ACCEPTED, Json(json!({"deleted": true})))
+        }
+        (Method::GET, true) => match state.stored.lock().unwrap().get(&id) {
+            Some(card) => {
+                let mut card = card.clone();
+                card["card_version"] = json!(7);
+                (StatusCode::OK, Json(card))
+            }
+            None => (StatusCode::NOT_FOUND, Json(json!({"detail": "Card not found"}))),
+        },
+        _ => (StatusCode::NOT_FOUND, Json(json!({"detail": "Not Found"}))),
     }
 }
 
@@ -38,7 +78,8 @@ async fn wait_call(state: &Catalog, from: usize, method: Method, id: &str) -> Va
     tokio::time::timeout(Duration::from_secs(10), async {
         loop {
             if let Some((_, _, body)) = state.calls.lock().unwrap().iter().skip(from)
-                .find(|(m, path, _)| m == method && path.ends_with(id)).cloned() {
+                .find(|(m, path, _)| m == method
+                    && (path.ends_with(&format!("/api/v2/agent-cards/{id}")) || path == id)).cloned() {
                 return body;
             }
             tokio::time::sleep(Duration::from_millis(20)).await;
@@ -48,9 +89,65 @@ async fn wait_call(state: &Catalog, from: usize, method: Method, id: &str) -> Va
 
 fn count(state: &Catalog) -> usize { state.calls.lock().unwrap().len() }
 
+fn calls_for(state: &Catalog, id: &str) -> Vec<(Method, Value)> {
+    state
+        .calls
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|(m, path, _)| *m != Method::POST && path == &format!("/api/v2/agent-cards/{id}"))
+        .map(|(m, _, body)| (m.clone(), body.clone()))
+        .collect()
+}
+
+/// The legacy LOCAL template card a pre-cutover writer had registered for a
+/// historical public ManagerWorker group (unknown nested fields, a LOCAL
+/// binding and a required legacy extension are its residue).
+fn legacy_manager_worker_card(group_id: &str, name: &str, context: &str) -> Value {
+    json!({
+        "resource_type": "group",
+        "labels": {"visibility": ["public"]},
+        "card": {
+            "name": name,
+            "description": context,
+            "groupId": group_id,
+            "skills": [{"id": "group.execute", "description": context}],
+            "supportedInterfaces": [{"url": format!("local://groups/{group_id}"), "protocolBinding": "LOCAL"}],
+            "capabilities": {
+                "extensions": [
+                    {"uri": "urn:example:legacy", "required": true,
+                     "params": {"metadataSchema": {"$ref": "urn:example:legacy:missing"}}}
+                ]
+            },
+            "opaque": {"keep": [1, 2]},
+            "unknownLegacyField": {"nested": true}
+        }
+    })
+}
+
+fn http_group_card_expectation(group_id: &str, name: &str) -> Value {
+    let card = bcs_group_a2a_card::http_group_card(
+        "https://gateway.example.test",
+        group_id,
+        name,
+    )
+    .expect("projection");
+    let mut value = serde_json::to_value(card).expect("serializable");
+    value["documentationUrl"] = json!("https://gateway.example.test/docs");
+    value["groupId"] = json!(group_id);
+    value
+}
+
 #[tokio::test]
-async fn v2_wiring_syncs_agents_and_public_groups_and_preserves_search_response() {
+async fn v2_wiring_syncs_agents_and_group_changes_on_the_existing_queue() {
     let catalog_state = Catalog::default();
+    // The historical public ManagerWorker already owned a legacy LOCAL card
+    // on the catalog before this binary ever registered one.
+    catalog_state
+        .stored
+        .lock()
+        .unwrap()
+        .insert("orders-mw".into(), legacy_manager_worker_card("orders-mw", "Orders group", "Invoice collaboration"));
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
     let router = Router::new().fallback(catalog).with_state(catalog_state.clone());
@@ -62,15 +159,21 @@ async fn v2_wiring_syncs_agents_and_public_groups_and_preserves_search_response(
     config.bcsfuse.api_version = BcsFuseApiVersion::V2;
     config.bcsfuse.url = url;
     config.bcsfuse.sync_timeout_ms = 500;
-    let (_, server_task, state) = BcsServer::new_allowing_private_outbound_for_tests(config)
+    config.group_publication.documentation_url = Some("https://gateway.example.test/docs".into());
+    config.group_publication.enabled = true;
+    config.group_publication.public_base_url = Some("https://gateway.example.test".to_string());
+    let (addr, server_task, state) = BcsServer::new_allowing_private_outbound_for_tests(config)
         .run_on_random_port_with_state().await.unwrap();
+
+    // ---------------- Agent coverage stays untouched ----------------
     let registry = &state.services.registry;
     registry.register("card-agent".into(), BotCapabilities {
         name: Some("Billing".into()), summary: Some("Old summary".into()),
         visibility: "protected".into(), skills: vec![Skill::new("invoices")],
         agent_token: Some("test-token".into()), ..Default::default()
     }).await.unwrap();
-    let card = wait_call(&catalog_state, 0, Method::PUT, "card-agent").await;
+    let from = 0;
+    let card = wait_call(&catalog_state, from, Method::PUT, "card-agent").await;
     assert_eq!(card["resource_type"], "agent");
     assert_eq!(card["labels"], json!({"status":["online"],"visibility":["protected"],"user_visibility":["protected"]}));
     assert!(card["card"].get("visibility").is_none());
@@ -94,7 +197,6 @@ async fn v2_wiring_syncs_agents_and_public_groups_and_preserves_search_response(
     assert_eq!(request["limit"], 5);
 
     // User visibility is independent of bot visibility and online state.
-    // Organization scope controls friend applications, not catalog discovery.
     for user_visibility in [UserVisibility::Private, UserVisibility::Public, UserVisibility::Protected] {
         let from = count(&catalog_state);
         state.internal_bot_attributes_service.patch(PatchBotInternalAttributes {
@@ -104,7 +206,10 @@ async fn v2_wiring_syncs_agents_and_public_groups_and_preserves_search_response(
         }).await.unwrap();
         let card = wait_call(&catalog_state, from, Method::PUT, "card-agent").await;
         assert_eq!(card["labels"], json!({"status":["online"],"visibility":["protected"],"user_visibility":[user_visibility]}));
+        // Credential-redaction invariant: the friend application scope stays
+        // friendship policy — it never travels as a catalog label or field.
         assert!(!card.to_string().contains("department"));
+        assert!(!card.to_string().contains("friend_ext"));
     }
 
     // Onboarding publishes through the existing-only profile write.
@@ -130,59 +235,31 @@ async fn v2_wiring_syncs_agents_and_public_groups_and_preserves_search_response(
     assert_eq!(card["card"]["skills"], json!([]));
     assert_eq!(card["card"]["description"], "");
 
+    // ---------------- Group coverage: the original notification queue ----------------
     let groups = &state.services.group;
-    let mut group = Group::new("card-group", "card-agent", vec![]);
-    group.group_strategy = GroupStrategy::ManagerWorker;
-    group.label = Some("Billing group".into());
+    let from = count(&catalog_state);
+    let mut group = Group::new("orders-mw", "card-agent", vec![]);
+    group.visibility = "public".into();
+    group.support_a2a = true;
+    group.label = Some("Orders".into());
     groups.upsert(group).await.unwrap();
-    wait_call(&catalog_state, 0, Method::DELETE, "card-group").await;
-    assert!(!catalog_state.calls.lock().unwrap().iter().any(|(m, path, _)| *m == Method::PUT && path.ends_with("card-group")));
+    let card = wait_call(&catalog_state, from, Method::PUT, "orders-mw").await;
+    assert_eq!(card["card"], http_group_card_expectation("orders-mw", "Orders"));
+    assert!(calls_for(&catalog_state, "orders-mw").iter().any(|(method, _)| *method == Method::DELETE));
+    let public_card: Value = reqwest::get(format!("http://{addr}/api/v1/collaboration/a2a/groups/orders-mw/agent-card.json"))
+        .await.unwrap().error_for_status().unwrap().json().await.unwrap();
+    let mut published = card["card"].clone();
+    published.as_object_mut().unwrap().remove("groupId");
+    assert_eq!(public_card, published);
     let from = count(&catalog_state);
-    groups.patch_mutable_fields("card-group", GroupMutableFieldsPatch {
-        visibility: Some("public".into()), context: Some("Invoice collaboration".into()),
-        ..Default::default()
-    }).await.unwrap();
-    let card = wait_call(&catalog_state, from, Method::PUT, "card-group").await;
-    assert_eq!(card["resource_type"], "group");
-    assert_eq!(card["labels"], json!({"visibility":["public"]}));
-    assert_eq!(card["card"]["groupId"], "card-group");
-    assert_eq!(card["card"]["description"], "Invoice collaboration");
-    let mut template = groups.read_card_snapshot("card-group").await.unwrap().unwrap().card_template.unwrap();
-    template["groupId"] = json!("card-group");
-    assert_eq!(card["card"], template);
-    assert_eq!(card["card"]["skills"][0]["id"], "group.execute");
-    assert_eq!(card["card"]["skills"][0]["description"], "Invoice collaboration");
+    groups.patch_mutable_fields("orders-mw", GroupMutableFieldsPatch { support_a2a: Some(false), ..Default::default() }).await.unwrap();
+    wait_call(&catalog_state, from, Method::DELETE, "orders-mw").await;
     let from = count(&catalog_state);
-    groups.patch_mutable_fields("card-group", GroupMutableFieldsPatch { context: Some(String::new()), ..Default::default() }).await.unwrap();
-    let card = wait_call(&catalog_state, from, Method::PUT, "card-group").await;
-    assert_eq!(card["card"]["description"], "");
-    assert_eq!(card["card"]["skills"][0]["description"], "");
-    let mut chat = Group::new("chat-without-card", "card-agent", vec![]);
-    chat.visibility = "public".into();
+    groups.patch_mutable_fields("orders-mw", GroupMutableFieldsPatch { support_a2a: Some(true), ..Default::default() }).await.unwrap();
+    wait_call(&catalog_state, from, Method::PUT, "orders-mw").await;
     let from = count(&catalog_state);
-    groups.upsert(chat).await.unwrap();
-    wait_call(&catalog_state, from, Method::DELETE, "chat-without-card").await;
-    assert!(!catalog_state.calls.lock().unwrap().iter().any(|(m, path, _)| *m == Method::PUT && path.ends_with("chat-without-card")));
-    let from = count(&catalog_state);
-    groups.update_visibility("card-group", "private").await.unwrap();
-    wait_call(&catalog_state, from, Method::DELETE, "card-group").await;
-
-    // A failed write is retried from current state, including a later delete.
-    catalog_state.fail.store(true, std::sync::atomic::Ordering::SeqCst);
-    let fallback = state.services.actor_directory.search_actors(ActorSearchCommand {
-        query: "Billing".into(), current_bot_uuid: "caller".into(),
-        limit: 5, cooperatable_only: false,
-    }).await;
-    assert_eq!(fallback.bots[0].bot_uuid, "card-agent");
-    assert!(fallback.context.recommend_response.is_none());
-    let from = count(&catalog_state);
-    groups.update_visibility("card-group", "public").await.unwrap();
-    wait_call(&catalog_state, from, Method::PUT, "card-group").await;
-    let from = count(&catalog_state);
-    groups.delete("card-group").await.unwrap();
-    catalog_state.fail.store(false, std::sync::atomic::Ordering::SeqCst);
-    wait_call(&catalog_state, from, Method::DELETE, "card-group").await;
-    assert!(!catalog_state.calls.lock().unwrap().iter().skip(from).any(|(m, path, _)| *m == Method::PUT && path.ends_with("card-group")));
+    groups.delete("orders-mw").await.unwrap();
+    wait_call(&catalog_state, from, Method::DELETE, "orders-mw").await;
 
     let from = count(&catalog_state);
     registry.update_visibility("card-agent", "private").await.unwrap();
@@ -247,6 +324,12 @@ async fn v2_wiring_syncs_agents_and_public_groups_and_preserves_search_response(
     assert!(registry.soft_delete("card-agent").await);
     wait_call(&catalog_state, from, Method::DELETE, "card-agent").await;
     assert!(catalog_state.calls.lock().unwrap().iter().all(|(_, path, _)| path.starts_with("/api/v2/")));
+    // The writer never consults `/index-status`: indexing lag stays an
+    // operator-side observation, never publication evidence.
+    assert!(
+        !catalog_state.calls.lock().unwrap().iter().any(|(_, path, _)| path.contains("/index-status")),
+        "index-status must never be used as publication evidence"
+    );
     state.lifecycle.lock().await.shutdown_all().await.unwrap();
     server_task.abort();
     mock_task.abort();

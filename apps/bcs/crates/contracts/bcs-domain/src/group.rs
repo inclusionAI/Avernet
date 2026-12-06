@@ -395,6 +395,13 @@ pub struct Group {
     /// Group visibility: "private" (default, friends-only) or "public" (open access).
     #[serde(default = "default_visibility_private")]
     pub visibility: String,
+    /// Whether this collaboration group is configured as an A2A Agent
+    /// (group A2A publication spec §3). Invariant: `true` is only legal on a
+    /// `Normal` + `public` group. New and legacy private/DM rows are false;
+    /// the one-time upgrade backfill initializes historical public normal
+    /// rows to true. Serialized rows without the field default to false.
+    #[serde(default)]
+    pub support_a2a: bool,
 }
 
 fn default_group_version() -> i32 {
@@ -495,6 +502,7 @@ impl Group {
             version: 1,
             record_status: "active".to_string(),
             visibility: "private".to_string(),
+            support_a2a: false,
         }
     }
 

@@ -104,6 +104,10 @@ pub(crate) fn group_from_row(
         .ok()
         .flatten()
         .unwrap_or_else(|| "private".to_string());
+    let support_a2a: bool = db_get_column_opt(row, "support_a2a")
+        .ok()
+        .flatten()
+        .unwrap_or(false);
 
     Group {
         id,
@@ -128,6 +132,7 @@ pub(crate) fn group_from_row(
         version,
         record_status,
         visibility,
+        support_a2a,
     }
 }
 

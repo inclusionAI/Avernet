@@ -8,8 +8,8 @@ use async_trait::async_trait;
 use bcs_fuse_client::{CardResourceType, CardWriteRequest, FuseClient};
 use bcs_service_api::lifecycle::{LifecycleError, ServiceLifecycle};
 use bcs_service_api::port::{BotCatalogCleanupPort, CatalogChangePort, repo::a2a_bot::A2aBotRepoPort};
-use bcs_service_api::{ActorKind, BotControlPlaneRecord, BotControlPlaneRepoPort, GroupCoreService, GroupKind, GroupStrategy, UserVisibility};
-use bcs_service_api::types::{GroupCardSnapshot, a2a_card_projection::{project_agent_card_capabilities, ProjectedAgentCardCapabilities}};
+use bcs_service_api::{ActorKind, BotControlPlaneRecord, BotControlPlaneRepoPort, UserVisibility};
+use bcs_service_api::types::a2a_card_projection::{project_agent_card_capabilities, ProjectedAgentCardCapabilities};
 use serde_json::{Value, json};
 use tokio::sync::Notify;
 use tokio::task::JoinHandle;
@@ -114,20 +114,63 @@ pub fn agent_card(bot: &BotControlPlaneRecord, agent_card: Option<&Value>) -> Re
     }))
 }
 
-pub fn group_card(group: GroupCardSnapshot) -> Result<Option<CardWriteRequest>, String> {
-    if group.group_kind != GroupKind::Normal || group.visibility != "public"
-        || group.record_status != "active"
-        || !matches!(group.group_strategy, GroupStrategy::ManagerWorker | GroupStrategy::StateMachine) {
-        return Ok(None);
+/// Group publication and source-ownership checks for a configured v2 catalog.
+#[derive(Clone)]
+pub struct GroupCatalogProjection {
+    pub service: Arc<dyn bcs_service_api::application::group_publication::GroupPublicationService>,
+    pub public_base: Option<String>,
+    pub enabled: bool,
+    pub documentation_url: Option<String>,
+}
+
+impl GroupCatalogProjection {
+    async fn card(&self, id: &str) -> Result<Option<CardWriteRequest>, String> {
+        use bcs_service_api::application::group_publication::PublicationError;
+        // A disabled HTTP entry cannot publish, but its notifications must
+        // still withdraw proven local source cards from the v2 catalog.
+        if !self.enabled { return Ok(None); }
+        let base = self.public_base.as_deref().ok_or("missing group publication base")?;
+        let group = match self.service.published(id).await {
+            Ok(group) => group,
+            Err(PublicationError::NotPublished) => return Ok(None),
+            Err(PublicationError::DependencyUnavailable(error)) => return Err(error),
+        };
+        let card = bcs_group_a2a_card::documented_group_card(base, &group.group_id,
+            &group.display_name, self.documentation_url.as_deref()).map_err(|e| e.to_string())?;
+        let mut card = serde_json::to_value(card).map_err(|e| e.to_string())?;
+        card["groupId"] = json!(group.group_id);
+        let mut labels = group.labels.as_map().clone();
+        labels.insert("visibility".into(), vec!["public".into()]);
+        Ok(Some(CardWriteRequest { resource_type: CardResourceType::Group, card, labels }))
     }
-    let Some(mut card) = group.card_template else { return Ok(None); };
-    card.as_object_mut().ok_or("Group Card template must be an object")?
-        .insert("groupId".into(), json!(group.group_id));
-    Ok(Some(CardWriteRequest {
-        resource_type: CardResourceType::Group,
-        labels: {let mut labels=group.catalog_labels.as_map().clone();labels.insert("visibility".into(),vec![group.visibility.clone()]);labels},
-        card,
-    }))
+}
+
+// Same class is not enough: do not adopt an unrelated group already using
+// this ID. Legacy BCS LOCAL cards in an operator-isolated namespace have
+// the same groupId and a single local://groups/{id} interface.
+fn matches_group_source(card: &Value, id: &str, public_base: Option<&str>) -> bool {
+    if card.get("groupId").and_then(Value::as_str) != Some(id) { return false; }
+    let Some([interface]) = card.get("supportedInterfaces").and_then(Value::as_array).map(Vec::as_slice) else { return false; };
+    let expected = match interface.get("protocolBinding").and_then(Value::as_str) {
+        Some("LOCAL") => format!("local://groups/{id}"),
+        Some("HTTP+JSON") => {
+            let Some(base) = public_base.filter(|b| !b.trim().is_empty()) else { return false; };
+            format!("{}{}/{id}", base.trim().trim_end_matches('/'), bcs_group_a2a_card::GROUP_A2A_GROUP_PATH)
+        }
+        _ => return false,
+    };
+    interface.get("url").and_then(Value::as_str) == Some(expected.as_str())
+}
+
+// Fuse merges objects recursively but replaces arrays and scalar values. Omitted
+// keys on an existing source object would survive an ordinary PUT.
+fn would_retain_fields(old: &Value, new: &Value) -> bool {
+    match (old.as_object(), new.as_object()) {
+        (Some(old), Some(new)) => old.iter().any(|(key, value)| {
+            new.get(key).is_none_or(|next| would_retain_fields(value, next))
+        }),
+        _ => false,
+    }
 }
 
 pub struct FuseCardSyncLifecycle {
@@ -135,7 +178,7 @@ pub struct FuseCardSyncLifecycle {
     client: Arc<FuseClient>,
     bots: Arc<dyn BotControlPlaneRepoPort>,
     cards: Option<Arc<dyn A2aBotRepoPort>>,
-    groups: Arc<dyn GroupCoreService>,
+    groups: Option<GroupCatalogProjection>,
     env: String,
     retry_delay: Duration,
     task: Mutex<Option<JoinHandle<()>>>,
@@ -145,7 +188,7 @@ impl FuseCardSyncLifecycle {
     pub fn new(
         queue: Arc<CardChangeQueue>, client: Arc<FuseClient>,
         bots: Arc<dyn BotControlPlaneRepoPort>, cards: Option<Arc<dyn A2aBotRepoPort>>,
-        groups: Arc<dyn GroupCoreService>, env: String, retry_base_ms: u64,
+        groups: Option<GroupCatalogProjection>, env: String, retry_base_ms: u64,
     ) -> Self {
         Self { queue, client, bots, cards, groups, env,
             retry_delay: Duration::from_millis(retry_base_ms).min(MAX_SYNC_BACKOFF),
@@ -155,7 +198,7 @@ impl FuseCardSyncLifecycle {
 
 async fn publish(
     client: &FuseClient, bots: &dyn BotControlPlaneRepoPort,
-    cards: Option<&dyn A2aBotRepoPort>, groups: &dyn GroupCoreService,
+    cards: Option<&dyn A2aBotRepoPort>, groups: Option<&GroupCatalogProjection>,
     env: &str, resource: &Resource,
 ) -> Result<(), String> {
     let (id, card) = match resource {
@@ -173,9 +216,34 @@ async fn publish(
             }
             (id, published)
         }
-        Resource::Group(id) => (id, groups.read_card_snapshot(id).await.map_err(|e| e.to_string())?
-            .map(group_card).transpose()?.flatten()),
+        Resource::Group(id) => {
+            if !bcs_service_api::types::is_supported_a2a_group_id(id) { return Ok(()) }
+            let Some(groups) = groups else { return Ok(()) };
+            (id, groups.card(id).await?)
+        }
     };
+    // Best effort on the same exclusive catalog namespace as dev. Never overwrite
+    // or withdraw an observed card of the other resource class. This check is not
+    // a distributed lock; deployments must still allocate non-overlapping IDs.
+    let mut card = card;
+    if let Some(groups) = groups.filter(|g| g.enabled || g.public_base.is_some() || matches!(resource, Resource::Group(_))) {
+        let source = client.get_card(id).await.map_err(|e| e.to_string())?;
+        if source.is_none() && card.is_none() { return Ok(()); }
+        if let Some(source) = source {
+            let kind = match resource { Resource::Agent(_) => "agent", Resource::Group(_) => "group" };
+            if source.resource_type != kind ||
+                (kind == "group" && !matches_group_source(&source.card, id, groups.public_base.as_deref())) {
+                tracing::warn!(id, expected = kind, actual = %source.resource_type, "catalog ID conflict: leaving source untouched");
+                return Ok(());
+            }
+            if kind == "group" && card.as_ref().is_some_and(|next| would_retain_fields(&source.card, &next.card)) {
+                client.delete_card(id).await.map_err(|e| e.to_string())?;
+                // The group may have been disabled or deleted while Fuse was responding.
+                card = groups.card(id).await?;
+                if card.is_none() { return Ok(()) }
+            }
+        }
+    }
     match card {
         Some(card) => client.put_card(id, &card).await.map(|_| ()),
         None => client.delete_card(id).await,
@@ -230,6 +298,19 @@ mod tests {
     use bcs_service_api::{ActorStatus, BotControlPlaneDescriptor};
 
     #[test]
+    fn same_type_is_not_proof_of_a_managed_group_card() {
+        let source = json!({"groupId":"g", "supportedInterfaces":[{"protocolBinding":"HTTP+JSON",
+            "url":"https://a.invalid/api/v1/collaboration/a2a/groups/g"}]});
+        assert!(matches_group_source(&source, "g", Some("https://a.invalid/")));
+        assert!(!matches_group_source(&source, "g", Some("https://b.invalid")));
+        assert!(!matches_group_source(&source, "other", Some("https://a.invalid")));
+        assert!(!matches_group_source(&source, "g", None));
+        let legacy = json!({"groupId":"g", "supportedInterfaces":[{"protocolBinding":"LOCAL", "url":"local://groups/g"}]});
+        assert!(matches_group_source(&legacy, "g", None));
+        assert!(!matches_group_source(&json!({"groupId":"g"}), "g", Some("https://a.invalid")));
+    }
+
+    #[test]
     fn projections_preserve_discovery_visibility_and_clearable_fields() {
         let mut bot = BotControlPlaneRecord {
             bot_id: "agent".into(), name: "Billing".into(), visibility: "protected".into(),
@@ -263,33 +344,6 @@ mod tests {
         bot.kind = ActorKind::Human;
         assert!(agent_card(&bot, None).unwrap().is_none());
 
-        let template = json!({"name": "Stored name", "description": "Stored goal", "skills": [{"id":"group.execute"}],
-            "supportedInterfaces": [{"url":"local://groups/group", "protocolBinding":"LOCAL"}],
-            "capabilities":{"extensions":[{"params":{"groupKind":"manager_worker"}}]}, "opaque":{"keep":[1,2]}});
-        let mut group = GroupCardSnapshot { version: 0, catalog_labels:Default::default(),
-            group_id: "group".into(), group_kind: GroupKind::Normal, group_strategy: GroupStrategy::ManagerWorker,
-            visibility: "private".into(), record_status: "active".into(), card_template: Some(template.clone()),
-        };
-        assert!(group_card(group.clone()).unwrap().is_none());
-        group.visibility = "public".into();
-        let card = group_card(group.clone()).unwrap().unwrap();
-        let mut expected = template;
-        expected["groupId"] = json!("group");
-        assert_eq!(card.card, expected);
-        assert_eq!(serde_json::to_value(card).unwrap()["labels"], json!({"visibility":["public"]}));
-        group.record_status = "provisioning".into();
-        assert!(group_card(group.clone()).unwrap().is_none());
-        group.record_status = "active".into();
-        group.group_kind = GroupKind::Dm;
-        assert!(group_card(group.clone()).unwrap().is_none());
-        group.group_kind = GroupKind::Normal;
-        group.group_strategy = GroupStrategy::Chat;
-        assert!(group_card(group.clone()).unwrap().is_none());
-        group.group_strategy = GroupStrategy::StateMachine;
-        group.card_template = None;
-        assert!(group_card(group.clone()).unwrap().is_none());
-        group.card_template = Some(json!("malformed template"));
-        assert!(group_card(group).is_err());
     }
 
     #[test]

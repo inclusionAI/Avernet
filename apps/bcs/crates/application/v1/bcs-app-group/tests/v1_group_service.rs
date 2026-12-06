@@ -920,3 +920,9 @@ mod catalog_labels;
 
 #[path = "v1_group_service/catalog_snapshot.rs"]
 mod catalog_snapshot;
+
+#[path = "v1_group_service/group_a2a.rs"]
+mod group_a2a;
+
+#[path = "v1_group_service/group_publication.rs"]
+mod group_publication;

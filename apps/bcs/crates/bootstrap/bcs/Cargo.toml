@@ -258,6 +258,7 @@ clap = { workspace = true }
 chrono = { workspace = true }
 
 [dev-dependencies]
+bcs-group-a2a-card = { workspace = true }
 log = "0.4"
 dirs = "5.0"
 futures-util = "0.3"
