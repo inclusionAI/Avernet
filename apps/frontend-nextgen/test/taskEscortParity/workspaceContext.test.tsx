@@ -58,11 +58,10 @@ it('uses latest committed history for sequential dashboard navigation + selectio
     selectWorkflow('b');
   });
   expect(Object.fromEntries(new URLSearchParams(history.location.search))).toMatchObject({
-    view: 'issues',
+    view: 'workbench',
     workflowId: 'b',
     host: 'yes',
-    tab: 'evolution',
-    evoTab: 'diagnosis',
+    tab: 'workbench',
   });
   expect(history.location.search).not.toMatch(/runId|analysisId|issueSignature/);
   expect(history.location.hash).toBe('#keep');

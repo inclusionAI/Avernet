@@ -3,6 +3,8 @@ import { Empty } from '@/components/ui/Empty';
 import { Spin } from '@/components/ui/Spin';
 import type { TaskEscortParityContext } from '@/domain/taskEscortParity/types';
 import type { PageId } from '@/domain/taskEscortWorkspace/types';
+import type { ApprovalScope } from '@/hooks/approvalWorkbench';
+import { ApprovalWorkbench } from '../ApprovalWorkbench';
 import { WorkflowEditorPage } from './editor/WorkflowEditorPage';
 import { ExperiencePage } from './evolution/ExperiencePage';
 import { IssuePage } from './evolution/IssuePage';
@@ -17,7 +19,16 @@ function WorkspaceLoading() {
   );
 }
 
-export function WorkspaceViews({ page, context }: { page: PageId; context: TaskEscortParityContext }) {
+export function WorkspaceViews({
+  page,
+  context,
+  scope,
+}: {
+  page: PageId;
+  context: TaskEscortParityContext;
+  scope: ApprovalScope;
+}) {
+  if (page === 'workbench') return <ApprovalWorkbench scope={scope} />;
   if (context.loading) return <WorkspaceLoading />;
   if (context.error)
     return (
@@ -46,7 +57,6 @@ export function WorkspaceViews({ page, context }: { page: PageId; context: TaskE
   const View = {
     runs: OverviewPage,
     issues: IssuePage,
-    workbench: IssuePage,
     experiences: ExperiencePage,
     editor: WorkflowEditorPage,
     settings: ManagementPage,
