@@ -214,7 +214,7 @@ class PluginConfig(ConfigSchema):
 
     config_section = "plugins"
     secret: str = Field(default="stub", pattern=r"^(real|stub|env)$")
-    auth: str = Field(default="stub", pattern=r"^(buservice|oauth|stub)$")
+    auth: str = Field(default="stub", pattern=r"^(buservice|oauth|simulator_stub|stub)$")
     cache: str = Field(default="stub", pattern=r"^(redis|stub)$")
     bot_service: str = Field(default="stub", pattern=r"^(real|local|stub)$")
 
