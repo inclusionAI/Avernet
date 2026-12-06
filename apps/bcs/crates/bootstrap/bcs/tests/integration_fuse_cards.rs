@@ -57,6 +57,7 @@ async fn v2_wiring_syncs_agents_and_public_groups_and_preserves_search_response(
     let mock_task = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
     let directory = tempfile::tempdir().unwrap();
     let mut config = BcsConfig::default();
+    config.api.auth = Some(bcs::api_auth_wiring::test_gateway_api_auth());
     config.bots_base_dir = directory.path().into();
     config.bcsfuse.enabled = true;
     config.bcsfuse.api_version = BcsFuseApiVersion::V2;
@@ -262,6 +263,7 @@ async fn v2_sync_has_bounded_retries_and_no_startup_scan() {
     let mock_task = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
     let directory = tempfile::tempdir().unwrap();
     let mut config = BcsConfig::default();
+    config.api.auth = Some(bcs::api_auth_wiring::test_gateway_api_auth());
     config.bots_base_dir = directory.path().into();
     config.bcsfuse.enabled = true;
     config.bcsfuse.api_version = BcsFuseApiVersion::V2;

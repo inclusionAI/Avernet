@@ -1,11 +1,12 @@
 //! Independent V1 API authentication configuration (`[api.*]` section).
 //!
 //! This schema is deliberately separate from the legacy `auth.rs` contract
-//! (`[auth]`): the legacy section keeps its frozen shape and compat semantics,
-//! while `[api.auth]` is the new V1 API auth chain with an explicit
-//! compatibility rule — an *absent* `auth` subsection is valid and keeps
-//! legacy behavior; once the subsection is present it must be complete
-//! (`chain` is required).
+//! (`[auth]`): the legacy section keeps its frozen shape, while `[api.auth]`
+//! is the new V1 API auth chain. An *absent* `auth` subsection remains
+//! representable for raw-input and offline purposes (e.g. `bcs-admin` reading
+//! a DB-only config); it is NOT a startable V1 deployment. Every server entry
+//! point requires the section and fails before side effects; once the
+//! subsection is present it must be complete (`chain` is required).
 //!
 //! Layering:
 //! - The common (host) layer parses reserved public fields strictly and
@@ -30,8 +31,11 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ApiConfig {
-    /// `[api.auth]`. Absent keeps compatibility semantics: the V1 API auth
-    /// chain is simply not configured and nothing consumes it.
+    /// `[api.auth]`. Absent is only a raw-input/offline representation: the
+    /// parser and `bcs-admin` can read a DB-only config, but no V1 server can
+    /// start without this section (bootstrap fails with
+    /// `api.auth is required for V1 server startup`). Absent never enables a
+    /// compatibility assembly or an implicit gateway chain.
     ///
     /// `skip_serializing_if` keeps the strict value-domain contract intact on
     /// the round trip: printing a default config must not emit an explicit

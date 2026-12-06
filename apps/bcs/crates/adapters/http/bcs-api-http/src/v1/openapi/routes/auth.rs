@@ -212,11 +212,10 @@ async fn current_user(
 ) -> Result<impl IntoResponse, ErrorResponse> {
     let request_id = RequestId::from_headers(&headers);
 
-    // Bootstrap selects the compat current-user chain or the explicit V1
-    // chain before this call. Exactly one verifier runs, with no fallback
-    // on failure; protected APIs always retain their own verifier.
-    let verifier = state.auth_user_verifier.as_ref().unwrap_or(&state.principal_verifier);
-    let verified = match verifier
+    // Exactly one verifier runs: the final V1 composite assembled from the
+    // explicit `[api.auth]` chain, with no fallback on failure.
+    let verified = match state
+        .principal_verifier
         .verify(&headers)
         .await
     {

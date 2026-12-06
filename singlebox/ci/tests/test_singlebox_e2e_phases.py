@@ -15,6 +15,7 @@ def phase_repo(tmp_path):
     scripts = tmp_path / 'apps/bcs/scripts'
     (scripts / 'e2e-test').mkdir(parents=True)
     shutil.copy(ROOT / 'apps/bcs/scripts/e2e_coverage.sh', scripts)
+    shutil.copy(ROOT / 'apps/bcs/scripts/local_principal_env.sh', scripts)
     (scripts / 'e2e-test/mock_services.sh').write_text('bcs_e2e_mock_stop() { :; }\n')
     tools = tmp_path / 'bin'
     tools.mkdir()
@@ -54,7 +55,9 @@ def phase_repo(tmp_path):
     bcs_log.write_text('previous-hit\n')
     env = {**os.environ, 'PATH': str(tools) + ':' + os.environ['PATH'],
            'EVENTS': str(events), 'BCS_LOG': str(bcs_log), 'PROFILE': str(profile)}
-    for key in ('BCS_E2E_MOCK_BASE_URL', 'BCS_E2E_CHANGED_BASE_REF', 'BCS_E2E_CHANGED_LINE_MIN'):
+    for key in ('BCS_E2E_MOCK_BASE_URL', 'BCS_E2E_CHANGED_BASE_REF', 'BCS_E2E_CHANGED_LINE_MIN',
+                'AVERNET_SECRET_PRINCIPAL_SIGNING_KEY_VALUE',
+                'BCS_SECRET_BCS_API_PRINCIPAL_SIGNING_KEY'):
         env.pop(key, None)
     return tmp_path, env, events, profile
 
@@ -115,3 +118,14 @@ def test_rejects_unsafe_phase_combinations_before_touching_services(phase_repo, 
     result, events = run(phase_repo, *args)
     assert result.returncode == 2
     assert events == []
+
+
+def test_conflicting_principal_aliases_fail_before_any_story_runs(phase_repo):
+    result, events = run(
+        phase_repo, '--skip-start', '--shared-tests-only',
+        AVERNET_SECRET_PRINCIPAL_SIGNING_KEY_VALUE='left-test-key',
+        BCS_SECRET_BCS_API_PRINCIPAL_SIGNING_KEY='right-test-key',
+    )
+    assert result.returncode == 1
+    assert events == []
+    assert 'local Principal signing keys must match' in result.stderr

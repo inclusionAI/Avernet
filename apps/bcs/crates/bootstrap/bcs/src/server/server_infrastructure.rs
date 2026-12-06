@@ -5,6 +5,7 @@ impl BcsServer {
     ///
     /// Public builds use local storage and standalone leader election.
     pub async fn new_with_storage(config: BcsConfig) -> crate::Result<Self> {
+        crate::api_auth_wiring::required_api_auth(&config)?;
         let infrastructure_plugins = InfrastructurePlugins::from_config(&config).await?;
         Self::new_with_infrastructure(
             config,
@@ -20,11 +21,11 @@ impl BcsServer {
         extensions: BcsServerExtensions,
     ) -> crate::Result<Self> {
         use bcs_service_api::BotRegistryCoreService;
+        crate::api_auth_wiring::required_api_auth(&config)?;
         let card_changes = super::catalog_wiring::select_card_changes(&config, extensions.card_changes.clone())?;
         let GatewayPrincipalAuthResources {
             group_session_secret_access,
             invite_token_secret,
-            gateway_principal_verifier,
         } = super::auth_resources::build_gateway_principal_auth_resources(&config).await?;
         let outbound_url_guard = outbound_url_guard_from_config(&config);
         let admin_invocation_runs = Arc::new(AdminInvocationStore::default());
@@ -757,16 +758,15 @@ impl BcsServer {
             eventing_runtime.lifecycle.as_ref(),
             eventing_runtime.provisioning_lifecycle.as_ref(),
         );
-        // The FULL V1 authentication selection (legacy chain + explicit
-        // `[api.auth]` assembly or the compat Gateway verifier), built
-        // before the OpenAPI state pins its principal verifier.
+        // The FULL V1 authentication selection (legacy chain + the explicit
+        // `[api.auth]` assembly), built before the OpenAPI state pins its
+        // principal verifier.
         let authentication = super::auth_resources::build_authentication_selection(
             &config,
             &infrastructure_plugins,
             &extensions,
             &bot_registry,
             group_session_secret_access.clone(),
-            gateway_principal_verifier.clone(),
         )
         .await?;
         let (openapi_v1, internal_bot_attributes_service) = build_openapi_v1_state(
