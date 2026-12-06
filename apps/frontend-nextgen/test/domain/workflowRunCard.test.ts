@@ -73,7 +73,10 @@ test.each([
 });
 
 test('tag-like text in JSON metadata does not split a complete card', () => {
-  const real = tag().replace('{', `{"note":"example: <AixUI component='other.Card'>",`);
+  const real = tag().replace(
+    /(<AixUI component="workflow\.WorkflowRunCard">)\{/,
+    `$1{"note":"example: <AixUI component='other.Card'>",`,
+  );
   expect(parseWorkflowRunReferences(real)).toEqual([{ start: 0, end: real.length, reference }]);
 });
 
