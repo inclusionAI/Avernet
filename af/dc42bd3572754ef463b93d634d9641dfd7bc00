@@ -1,0 +1,25 @@
+apps/frontend-nextgen/test/mocks/renderLoopTripwire.js
+  s_03cbb652e066a6::t_4855145c2dfde6 1-31
+.github/workflows/frontend-nextgen.yml
+  s_03cbb652e066a6::t_022afb82f77e20 40-42,84
+apps/frontend-nextgen/CLAUDE.md
+  s_03cbb652e066a6::t_589a9d3d2f738f 37-38
+apps/frontend-nextgen/jest.config.cjs
+  s_03cbb652e066a6::t_8796172e38445e 74-79
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "afdc42bd3572754ef463b93d634d9641dfd7bc00",
+  "prompts": {},
+  "sessions": {
+    "s_03cbb652e066a6": {
+      "agent_id": {
+        "tool": "antcc",
+        "id": "6c11fb0e-0f3b-4285-8d20-f615a516156d",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": "拓界 <wangyuqiao.wyq@digital-engine.com>"
+    }
+  }
+}
