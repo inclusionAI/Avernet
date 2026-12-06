@@ -1,67 +1,130 @@
-# Task Escort chat demo
+# Task Escort chat entry and standalone demo
 
-## Scope and entry points
+## Production chat entry
 
-This is a presentation-only chat demo, separate from the real Task Escort app at
-`/evolution-factory/task-escort`. It does not read real workflows, send chat
-messages, run tasks or deploy workflows. Its runs, permissions, metrics and node
-states are explicitly simulated. Demo edits and saves affect only local React
-state; refreshing or unmounting the demo clears them.
+The chat header has a **任务护航** action immediately after **资源管理** and before
+**副屏**. It opens a right-side, non-modal drawer: the conversation stays on
+screen and its URL is not replaced. The drawer retains close and expand/restore
+controls and participates in the existing header-panel/resource/SDK-side-pane
+exclusion rules.
 
-- `/demo/task-escort` is a public top-level route outside `AppLayout`. Its
-  [standalone host](../src/pages/Demo/TaskEscort/index.tsx) has read-only sample
-  chat content and a disabled sender; it does not initialize chat or auth services.
-- The standard conversation header puts **任务护航** after **资源管理** and before
-  **副屏**, when those existing controls are visible. Existing
-  `HISTORY_SEARCH_ENABLED`, `showResourceManager` and `showSidePane` flags still
-  govern their own controls.
-- The real Task Escort routes, services and fixtures are unchanged. The demo is
-  not a fallback for real API failures.
+The drawer renders the same [TaskEscortPage](../src/pages/TaskEscort/index.tsx)
+as the standalone `/evolution-factory/task-escort` route. It does not render the
+fixture-based `TaskEscortDemoPanel`, copy the product page, or mount a second
+global AppShell.
+Only the task-escort content area is shared; the outer product navigation stays
+with the host page.
 
-## State and integration boundaries
+Both hosts use the same identity-bound workflow reader and entry rules:
 
-[ChatHeaderActions](../src/pages/Workspace/Chat/components/ChatHeaderActions.tsx)
-forwards the `escort` panel selection to
-[useChatHeaderPanels](../src/pages/Workspace/Chat/hooks/useChatHeaderPanels.ts).
-Escort shares the current dev header-panel mutex: opening it closes resources
-and displaces an open SDK sidepane without clearing its tabs; closing all header
-panels restores the displaced sidepane. SDK open-state events close header
-panels, including Escort. Existing task-panel recovery and history-readiness
-wiring remain in place.
+- By default, a successfully loaded, nonempty authorized workflow list opens
+  the workspace directly, including on the drawer's bare route. Without an
+  explicit workflow selection, the first accessible workflow is used. The
+  explicit product-navigation override below is the exception.
+- A successfully loaded, empty list shows the product introduction and offers
+  the real workflow-creation dialog, not synthetic metrics or an example workflow.
+- Pending identity/list reads, denied or malformed responses, and invalid explicit
+  workflow selections retain their loading/error states. They are not treated as
+  evidence that the user has no workflows.
+- A chat Bot name is contextual presentation only. It does not authorize workflow
+  access or select a workflow on behalf of the current user.
 
-The current standard runtime is assembled in
-[StandardConversationStageContainer](../src/pages/Workspace/Chat/StandardConversationStageContainer.tsx),
-not `ConversationPage`. Its only integration change is to delegate header-panel
-rendering to
-[ConversationHeaderPanels](../src/pages/Workspace/Chat/components/ConversationHeaderPanels.tsx).
-That component preserves the always-mounted detail/history sidebar and its
-remembered closing-transition content. Escort does not open an empty inline
-sidebar. Its drawer remains mounted while closed, preserving local drafts when
-reopened in the same conversation. A Bot/session key change remounts the demo
-and resets header selection, so drafts cannot leak to another conversation.
-Within a drawer, each accessible simulated workflow owns its own draft.
+## Product introduction and current page shell
 
-## Verification and limits
+An explicit `productNavigation=1` opens the introduction even when the authorized
+workflow list is nonempty. The global Task Escort navigation entry supplies this
+marker; it is not the default for the chat drawer. Other marker values do not
+force the introduction. The override applies only after successful identity and
+workflow-list reads; it never suppresses loading, authorization, malformed-list
+or explicit-selection errors, and it never creates a synthetic empty state.
 
-From this app directory, using already available dependencies:
+Both hosts retain the current [WorkspaceHeader](../src/pages/TaskEscort/WorkspaceHeader.tsx)
+and its **产品导航 / 工作区** switch, rather than restoring an older shell. The
+introduction keeps the page title and description but does not mount the workflow
+picker/context metadata, workspace tabs, dashboard or leaf readers. The workspace
+retains its real-workflow context bar and horizontal tabs, with no second sidebar.
+See the [shell alignment contract](task-escort-ui-alignment-20261126.md).
+
+Opening product navigation preserves the underlying workspace target. Returning
+to **工作区** removes the marker and retains the selected view, workflow, remaining
+query parameters and hash; without an existing workspace target it enters runs.
+The **工作区** option is unavailable when no workflow exists. A successfully
+loaded empty list instead offers the real workflow-creation dialog; confirmed creation opens
+the actual new workflow in the editor, not a sample workflow or an automatic
+publish/deploy action.
+
+## Navigation boundary
+
+The standalone page uses the application history. The drawer provides an isolated
+in-memory history initialized at `/evolution-factory/task-escort`; both histories
+are consumed through the same
+[task-escort navigation context](../src/contexts/TaskEscortNavigationContext.tsx).
+Page switches, workflow selection, creation navigation, filters, and editor leave guards must
+use the selected history. Drawer navigation must not copy or mutate the chat's
+Bot/session query parameters or hash.
+
+Closing the drawer or switching to another header panel goes through the embedded
+editor's leave guard. Cancelling preserves the current draft; confirming discard
+permits the drawer content to unmount. Bot/session changes intentionally reset
+the drawer and its isolated navigation state. Switching from a dirty editor to
+product navigation also uses the selected history's existing leave guard.
+
+The shared context and drawer use `history` directly for its types and in-memory
+history factory. Declare the exact direct dependency `history: "5.3.0"` in both
+`package.json` and the lockfile root; the existing locked package version and
+resolution remain unchanged.
+
+## Isolated presentation demo
+
+The existing `/demo/task-escort` route remains an authentication-free sandbox for
+reviewing fixture interactions. Its `TaskEscortDemoPanel` is **not** the production
+chat drawer and is not a source of real workflow evidence.
+
+In that sandbox:
+
+- All Bots, messages, workflow metrics, runs, and nodes are fixtures.
+- Workflow selection, run filters, risk navigation, and editor changes affect
+  local demo state only.
+- Saving an **演示草稿** does not persist to a server or deploy a workflow.
+- The simulated `canView` filter is not production authorization.
+- The read-only composer does not send messages.
+
+Do not remove the demo labels or use its content as a fallback for failed live
+requests. Enterprise branding and deployment configuration belong to their host;
+no private endpoints are required by the shared production UI.
+
+## Validation scope
+
+After dependency installation and app setup, run from this app directory:
 
 ```bash
 npm run check:open-core
 npm run ci:guardrails
 npm test -- --runInBand \
-  test/components/Workspace/TaskEscortDemo.test.tsx \
-  test/components/Workspace/TaskEscortWorkflowSwitch.test.tsx \
-  test/pages/Workspace/Chat/TaskEscortEntry.test.tsx
+  test/pages/Workspace/Chat/TaskEscortEntry.test.tsx \
+  test/components/Workspace/TaskEscortPanel.test.tsx \
+  test/taskEscortParity/workspaceContext.test.tsx \
+  test/taskEscortWorkspace/page.test.tsx \
+  test/taskEscortWorkspace/introduction.test.tsx \
+  test/taskEscortWorkspace/embeddedNavigation.test.tsx \
+  test/taskEscortWorkspace/editorNavigation.test.tsx
 ```
 
-The three targeted suites cover the real demo drawer/editor/workflow switching,
-header order and accessibility state, display flags, panel mutual exclusion and
-SDK state callbacks, displaced-sidepane restoration, Bot/session resets, draft
-mounting lifetime, and separation of public demo and real Task Escort routes.
-The tests adapt the accepted demo's older panel assumptions to current dev:
-detail/history already participate in the SDK sidepane mutex, and Monitor's
-optimistic state is followed by the SDK's real open-state event.
+Keep fixture-only demo regressions separate:
 
-These checks do not establish full-app typecheck/build success, browser visual
-parity, OCB overlay/route composition, deployment or real-backend behavior.
-Host assembly and independent review remain separate integration evidence.
+```bash
+npm test -- --runInBand \
+  test/components/Workspace/TaskEscortDemo.test.tsx \
+  test/components/Workspace/TaskEscortWorkflowSwitch.test.tsx
+```
+
+The production entry/panel suites cover drawer wiring, keyboard close, expansion,
+focus restoration, and independence from the chat URL. The shared workspace/context
+and embedded-navigation suites cover empty/nonempty entry behavior, authorized
+selection, isolated routing, and editor leave guards. Keep the isolated demo
+component suites as separate regressions; passing those suites is not evidence of
+backend integration or production authorization.
+
+These are validation commands and coverage boundaries, not a claim that a run
+passed. Unit/component results do not establish full-app typecheck/build success,
+browser visual parity, host-overlay assembly, deployment or live-backend behavior.
