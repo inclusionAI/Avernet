@@ -9,12 +9,15 @@ Tests the following scenarios:
 from __future__ import annotations
 
 import json
+import logging
 
 import pytest
 from starlette.requests import Request
 
 from agentclaw.community.adapters.http.auth.models import AuthenticatedUser
+from agentclaw.community.api.cron_relay_service import CronRelayServiceProtocol
 from agentclaw.community.core.bot_collaborator.interceptor.extractors import PermissionParams
+from agentclaw.community.plugin_api.device_adapter_transport import DeviceAdapterHTTPStatusError
 from tests.community.factories.access import make_staff_user
 from tests.community.factories.bot_collaborator import make_bot, make_collaborator
 from tests.community.factories.devices import make_active_local_device
@@ -22,8 +25,29 @@ from tests.community.framework import (
     CaseInput,
     ExpectSuccess,
     ExpectError,
+    bind_failing_method,
     endpoint_test,
 )
+
+
+class _RootLogCollector(logging.Handler):
+    """Capture every record that reaches the root logger, whatever its name.
+
+    Used only by the adapter-rejection case to pin the log LEVEL: that is the
+    half of the fix that stops the CDO ONLINE_ERROR feed, and no framework
+    expectation models it.
+    """
+
+    def __init__(self):
+        super().__init__(level=logging.NOTSET)
+        self.records: list[logging.LogRecord] = []
+
+    def emit(self, record: logging.LogRecord) -> None:
+        self.records.append(record)
+
+
+_ROOT_LOG_COLLECTOR = _RootLogCollector()
+_ADAPTER_REJECTION_LOGS = _ROOT_LOG_COLLECTOR.records
 
 
 class _RecordingBotService:
@@ -1087,6 +1111,113 @@ def create_cron_error():
 )
 def update_cron_error():
     """update_cron handles service error."""
+
+
+def _make_update_cron_adapter_rejection_seed(status_code: int, detail: str):
+    """Build a seed standing ``update_cron`` up to raise the error the transport
+    really raises when the adapter answers that status — a 4xx client-input
+    rejection (e.g. an empty update answering ``No fields to update``) or an
+    engine-side 5xx fault."""
+
+    def _seed(world):
+        make_staff_user(world, user_id="u_owner")
+        binding_id = make_active_local_device(world, owner_id="u_owner")
+        make_bot(world, bot_id="bot_test", owner_id="u_owner", owner_name="Owner User", bot_type="service", status="ACTIVE", binding_id=binding_id)
+        bind_failing_method(
+            world,
+            CronRelayServiceProtocol,
+            "update_cron",
+            DeviceAdapterHTTPStatusError(status_code, detail),
+        )
+        _ADAPTER_REJECTION_LOGS.clear()
+        if _ROOT_LOG_COLLECTOR not in logging.root.handlers:
+            logging.root.addHandler(_ROOT_LOG_COLLECTOR)
+
+    return _seed
+
+
+def _seed_update_cron_adapter_rejection(world):
+    """Seed owner+bot+ACTIVE device, then stand ``update_cron`` up to raise the
+    error the transport really raises when the adapter rejects a request with a
+    4xx (e.g. an empty update answering ``No fields to update``)."""
+    _make_update_cron_adapter_rejection_seed(400, '{"detail":"No fields to update"}')(world)
+
+
+def _assert_adapter_rejection_logged_as_warning(_response, _world):
+    """An adapter 4xx is a client-input rejection: pinned to WARNING, never the
+    ERROR level that fed CDO ONLINE_ERROR 260×/day before the fix."""
+    update_cron_records = [
+        record
+        for record in _ROOT_LOG_COLLECTOR.records
+        if "[update_cron]" in (record.getMessage() or "")
+    ]
+    assert update_cron_records, "expected at least one [update_cron] log record"
+    noisy = [r for r in update_cron_records if r.levelno >= logging.ERROR]
+    assert not noisy, f"[update_cron] must not log ERROR for adapter rejections: {noisy}"
+    assert any(
+        record.levelno == logging.WARNING
+        and "Adapter rejected" in (record.getMessage() or "")
+        for record in update_cron_records
+    ), f"expected a WARNING 'Adapter rejected' record, got: {update_cron_records}"
+
+
+def _assert_adapter_5xx_stays_error(_response, _world):
+    """An adapter/engine 5xx is a server fault: it must keep the ERROR level
+    and 500 semantics, or real outages would silently leave the CDO feed."""
+    update_cron_records = [
+        record
+        for record in _ROOT_LOG_COLLECTOR.records
+        if "[update_cron]" in (record.getMessage() or "")
+    ]
+    assert any(
+        record.levelno == logging.ERROR for record in update_cron_records
+    ), f"expected an ERROR record for an adapter 5xx, got: {update_cron_records}"
+
+
+@endpoint_test(
+    method="PUT",
+    path="/api/cron/{task_id}",
+    scenario="update_cron_adapter_rejects",
+    input=CaseInput(
+        headers={"x-user-id": "u_owner"},
+        query_params={"bot_id": "bot_test"},
+        path_params={"task_id": "task_noop"},
+        json_body={},
+    ),
+    seed=_seed_update_cron_adapter_rejection,
+    expect=ExpectError(
+        status=200,
+        json_contains={"success": False, "error_code": 400},
+    ),
+    extra_assertions=(_assert_adapter_rejection_logged_as_warning,),
+)
+def update_cron_adapter_rejects():
+    """update_cron maps an adapter 4xx rejection to the adapter's status, not 500."""
+
+_seed_update_cron_adapter_5xx = _make_update_cron_adapter_rejection_seed(
+    500, '{"detail":"Internal error"}'
+)
+
+
+@endpoint_test(
+    method="PUT",
+    path="/api/cron/{task_id}",
+    scenario="update_cron_adapter_5xx",
+    input=CaseInput(
+        headers={"x-user-id": "u_owner"},
+        query_params={"bot_id": "bot_test"},
+        path_params={"task_id": "task_noop"},
+        json_body={},
+    ),
+    seed=_seed_update_cron_adapter_5xx,
+    expect=ExpectError(
+        status=200,
+        json_contains={"success": False, "error_code": 500},
+    ),
+    extra_assertions=(_assert_adapter_5xx_stays_error,),
+)
+def update_cron_adapter_5xx():
+    """update_cron keeps ERROR and error_code=500 for adapter/engine 5xx faults."""
 
 
 @endpoint_test(

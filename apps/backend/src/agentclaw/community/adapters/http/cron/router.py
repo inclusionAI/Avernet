@@ -39,6 +39,7 @@ from agentclaw.community.core.bot_collaborator.interceptor.extractors import Per
 from agentclaw.community.core.cron.errors import CronRelayError
 from agentclaw.community.di import Injected
 from agentclaw.community.log import get_logger
+from agentclaw.community.plugin_api.device_adapter_transport import DeviceAdapterHTTPStatusError
 
 
 logger = get_logger()
@@ -419,6 +420,15 @@ async def update_cron(
     except CronRelayError as e:
         logger.warning(f"[update_cron] Business error: {e}")
         return ApiResponse(success=False, message=str(e), error_code=e.error_code)
+    except DeviceAdapterHTTPStatusError as e:
+        if e.status_code >= 500:
+            # 引擎/适配侧内部故障（5xx）仍是服务端错误，维持 ERROR 与 500 语义。
+            logger.error(f"[update_cron] Error: {e}")
+            return ApiResponse(success=False, message=str(e), error_code=500)
+        # Adapter 的 4xx 校验拒绝（如空更新 "No fields to update"）是客户端
+        # 入参问题，不应按 5xx + ERROR 级上报（会持续喂养 CDO ONLINE_ERROR）。
+        logger.warning(f"[update_cron] Adapter rejected request: HTTP {e.status_code}: {e.response_text}")
+        return ApiResponse(success=False, message=str(e), error_code=e.status_code)
     except Exception as e:
         logger.error(f"[update_cron] Error: {e}")
         return ApiResponse(success=False, message=str(e), error_code=500)
