@@ -7,7 +7,7 @@ import uuid
 from datetime import datetime, timezone
 
 from injector import inject
-from sqlalchemy import asc, case, func, or_
+from sqlalchemy import asc, case, func
 from sqlalchemy.exc import IntegrityError
 
 from agentclaw.community.core.repository.implementations.task.todos.models import (
@@ -17,6 +17,10 @@ from agentclaw.community.core.repository.implementations.task.todos.models impor
     TodoModel,
     TodoSourceBindingModel,
     TodoStageInstanceModel,
+)
+from agentclaw.community.core.repository.implementations.task.todos.list_filters import (
+    keyword_filter,
+    owner_filter,
 )
 from agentclaw.community.core.repository.protocols.task.todos import (
     TodoRepositoryProtocol,
@@ -32,6 +36,9 @@ from agentclaw.community.core.task.todos.models import (
     TodoPage,
     TodoRecord,
     TodoStatus,
+)
+from agentclaw.community.core.task.todos.owner_projection import (
+    resolve_owner_user_id,
 )
 from agentclaw.community.core.task.todos.source_models import TodoSourceInput
 from agentclaw.community.core.task.todos.stage_outcome_models import (
@@ -157,6 +164,9 @@ class TodoRepository(TodoRepositoryProtocol):
                     ),
                     bot_id=bot_id,
                     bot_name=bot_name,
+                    owner_user_id=resolve_owner_user_id(
+                        participant_bindings, fallback=created_by
+                    ),
                     status=TodoStatus.NOT_STARTED.value,
                     collab_context_id=None,
                     created_by=created_by,
@@ -234,6 +244,10 @@ class TodoRepository(TodoRepositoryProtocol):
                     ),
                     bot_id=record.bot_id,
                     bot_name=record.bot_name,
+                    owner_user_id=resolve_owner_user_id(
+                        participant_bindings,
+                        fallback=record.owner_id or record.created_by,
+                    ),
                     status=record.status.value,
                     collab_context_id=record.collab_context_id,
                     product_collet_id=record.product_collet_id,
@@ -441,6 +455,7 @@ class TodoRepository(TodoRepositoryProtocol):
         status: TodoStatus | None,
         bot_id: str | None,
         template_id: str | None = None,
+        owner_ids: tuple[str, ...] = (),
         page: int,
         page_size: int,
         order_by_status: bool = True,
@@ -448,20 +463,15 @@ class TodoRepository(TodoRepositoryProtocol):
         with self._db.orm_session() as db:
             query = self._scoped_query(db).filter(TodoModel.space_id == space_id)
             if keyword is not None:
-                pattern = f"%{keyword}%"
-                query = query.filter(
-                    or_(
-                        TodoModel.title.ilike(pattern),
-                        TodoModel.description.ilike(pattern),
-                        TodoModel.bot_name.ilike(pattern),
-                    )
-                )
+                query = query.filter(keyword_filter(keyword))
             if status is not None:
                 query = query.filter(TodoModel.status == status.value)
             if bot_id is not None:
                 query = query.filter(TodoModel.bot_id == bot_id)
             if template_id is not None:
                 query = query.filter(TodoModel.template_id == template_id)
+            if owner_ids:
+                query = query.filter(owner_filter(owner_ids))
             total = query.count()
             order_by = [asc(TodoModel.gmt_create), asc(TodoModel.id)]
             if status is None and order_by_status:

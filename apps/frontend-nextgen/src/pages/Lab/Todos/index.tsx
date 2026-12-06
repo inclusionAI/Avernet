@@ -34,9 +34,14 @@ export default function LabTodosPage() {
   const [createOpen, setCreateOpen] = useState(false);
   const [dimaImportOpen, setDimaImportOpen] = useState(false);
   const [executorFilter, setExecutorFilter] = useState<string>();
+  const [ownerFilters, setOwnerFilters] = useState<string[]>([]);
   const [bots, setBots] = useState<TodoBotOption[]>([]);
   const [botTeams, setBotTeams] = useState<BotTeamRecord[]>([]);
   const [owners, setOwners] = useState<TodoOwner[]>([]);
+  const [ownerSnapshotState, setOwnerSnapshotState] = useState<{
+    spaceId?: number;
+    owners: TodoOwner[];
+  }>({ owners: [] });
 
   const todos = useTodos({ currentSpaceId, initialized: spaceInitialized });
 
@@ -125,13 +130,47 @@ export default function LabTodosPage() {
   );
   const schedulerBots = bots;
 
+  const ownerOptions = useMemo<TodoOwner[]>(() => {
+    const ownerSnapshots =
+      ownerSnapshotState.spaceId === currentSpaceId ? ownerSnapshotState.owners : [];
+    const merged = new Map<string, TodoOwner>();
+    ownerSnapshots.forEach((owner) => merged.set(owner.userId, owner));
+    // Space-member names stay authoritative; snapshot-only owners still remain
+    // selectable when they are no longer members or arrived from an import.
+    owners.forEach((owner) => merged.set(owner.userId, owner));
+    return [...merged.values()];
+  }, [currentSpaceId, ownerSnapshotState, owners]);
+
+  useEffect(() => {
+    if (currentSpaceId === undefined) return;
+    setOwnerSnapshotState((previous) => {
+      const sameSpace = previous.spaceId === currentSpaceId;
+      const merged = new Map(
+        (sameSpace ? previous.owners : []).map((owner) => [owner.userId, owner]),
+      );
+      let changed = !sameSpace;
+      todos.todos.forEach((todo) => {
+        if (todo.spaceId === currentSpaceId && todo.ownerId && !merged.has(todo.ownerId)) {
+          merged.set(todo.ownerId, {
+            userId: todo.ownerId,
+            userName: todo.ownerName || todo.ownerId,
+          });
+          changed = true;
+        }
+      });
+      return changed
+        ? { spaceId: currentSpaceId, owners: [...merged.values()] }
+        : previous;
+    });
+  }, [currentSpaceId, todos.todos]);
+
   const ownerNameMap = useMemo(() => {
     const result = new Map<string, string>();
-    owners.forEach((owner) => {
+    ownerOptions.forEach((owner) => {
       if (owner.userName) result.set(owner.userId, owner.userName);
     });
     return result;
-  }, [owners]);
+  }, [ownerOptions]);
 
   useEffect(() => {
     if (!executorFilter) return;
@@ -141,6 +180,16 @@ export default function LabTodosPage() {
       todos.setTemplateId(undefined);
     }
   }, [executorFilter, executorOptions, todos]);
+
+  useEffect(() => {
+    if (!ownerFilters.length) return;
+    const available = new Set(ownerOptions.map((owner) => owner.userId));
+    const next = ownerFilters.filter((ownerId) => available.has(ownerId));
+    if (next.length !== ownerFilters.length) {
+      setOwnerFilters(next);
+      todos.setOwnerIds(next);
+    }
+  }, [ownerFilters, ownerOptions, todos]);
 
   const visibleTodos = useMemo(() => {
     return todos.todos.map((todo) => {
@@ -169,6 +218,14 @@ export default function LabTodosPage() {
         todos.setBotId(undefined);
         todos.setTemplateId(id);
       }
+    },
+    [todos],
+  );
+
+  const changeOwnerFilter = useCallback(
+    (values: string[]) => {
+      setOwnerFilters(values);
+      todos.setOwnerIds(values);
     },
     [todos],
   );
@@ -214,13 +271,16 @@ export default function LabTodosPage() {
 
         <TodoToolbar
           executors={executorOptions}
+          owners={ownerOptions}
           keyword={todos.keyword}
           status={todos.status}
           executorFilter={executorFilter}
+          ownerFilters={ownerFilters}
           total={todos.total}
           onKeywordChange={todos.setKeyword}
           onStatusChange={todos.setStatus}
           onExecutorFilterChange={changeExecutorFilter}
+          onOwnerFilterChange={changeOwnerFilter}
           onAutomation={() => setView('automation')}
           onBotTeams={() => setView('bot-teams')}
           onImportDima={() => setDimaImportOpen(true)}
