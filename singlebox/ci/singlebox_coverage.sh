@@ -29,6 +29,7 @@ coverage_modules=()
 reporter_command=()
 phase_timing_file=""
 bcs_companion_pid=""
+backend_only=0
 backend_report_pid=""
 baas_report_pid=""
 source "$repo_root/apps/bcs/scripts/e2e-test/mock_services.sh"
@@ -130,6 +131,7 @@ The default mode is real: pre-push starts the local singlebox coverage stack.
 Options:
   --coverage-root DIR     Coverage output root, default: $coverage_root
   --mode real             Override SINGLEBOX_COVERAGE_MODE
+  --backend-only          Run Backend acceptance and Backend/BaaS reports only
   --acceptance-target PATH
                           Override manifest targets; may be repeated
   --module NAME           Run and gate one manifest module; may be repeated
@@ -154,6 +156,10 @@ while [[ "$#" -gt 0 ]]; do
       coverage_root="$2"
       report_dir="$coverage_root/reports"
       shift 2
+      ;;
+    --backend-only)
+      backend_only=1
+      shift
       ;;
     --mode)
       if [[ "$#" -lt 2 ]]; then
@@ -270,19 +276,21 @@ resolve_coverage_scope() {
 
 run_real_singlebox() {
   rm -rf "$coverage_root/raw" "$report_dir"
-  rm -f \
-    "$bcs_coverage_dir/cobertura.xml" \
-    "$bcs_coverage_dir/coverage.txt" \
-    "$bcs_coverage_dir/summary.json" \
-    "$bcs_coverage_dir/endpoint_coverage.xml" \
-    "$bcs_coverage_dir/endpoint_coverage.txt" \
-    "$bcs_coverage_dir/cli_command_coverage.txt" \
-    "$bcs_coverage_dir/cli_commands.log"
+  if (( !backend_only )); then
+    rm -f \
+      "$bcs_coverage_dir/cobertura.xml" \
+      "$bcs_coverage_dir/coverage.txt" \
+      "$bcs_coverage_dir/summary.json" \
+      "$bcs_coverage_dir/endpoint_coverage.xml" \
+      "$bcs_coverage_dir/endpoint_coverage.txt" \
+      "$bcs_coverage_dir/cli_command_coverage.txt" \
+      "$bcs_coverage_dir/cli_commands.log"
+    find "$bcs_coverage_dir" -name '*.profraw' -delete 2>/dev/null || true
+    find "$repo_root/apps/bcs/target/tmp" -name '*.profraw' -delete 2>/dev/null || true
+  fi
   mkdir -p "$coverage_root/raw" "$report_dir"
   phase_timing_file="$report_dir/phase-timings.tsv"
   printf 'phase\tstart_epoch\tend_epoch\tduration_seconds\tstatus\n' > "$phase_timing_file"
-  find "$bcs_coverage_dir" -name '*.profraw' -delete 2>/dev/null || true
-  find "$repo_root/apps/bcs/target/tmp" -name '*.profraw' -delete 2>/dev/null || true
   coverage_standalone_root="$coverage_root/standalone-openclaw"
   coverage_standalone_runtime="$coverage_root/standalone-runtime"
   repair_provider_fixture="$coverage_root/collaboration-repair-provider.json"
@@ -357,11 +365,15 @@ run_real_singlebox() {
   local summary_status=0
   local module_status=0
   local artifact_status=0
-  start_bcs_companions
-  timed_phase "backend_acceptance" run_acceptance_smoke || acceptance_status=$?
-  timed_phase "bcs_shared_stories" run_bcs_e2e --shared-tests-only || bcs_e2e_status=$?
   local companion_status=0 aggregate_status=0
-  timed_phase "bcs_companion_join" wait_bcs_companions || companion_status=$?
+  if (( !backend_only )); then
+    start_bcs_companions
+  fi
+  timed_phase "backend_acceptance" run_acceptance_smoke || acceptance_status=$?
+  if (( !backend_only )); then
+    timed_phase "bcs_shared_stories" run_bcs_e2e --shared-tests-only || bcs_e2e_status=$?
+    timed_phase "bcs_companion_join" wait_bcs_companions || companion_status=$?
+  fi
 
   # BaaS uses `coverage run --parallel-mode --save-signal=USR1` without
   # SIGTERM handling, so a direct stop can exit without writing any coverage.
@@ -392,7 +404,9 @@ run_real_singlebox() {
     > "$baas_report_log" 2>&1 &
   baas_report_pid=$!
 
-  timed_phase "bcs_coverage_report" run_bcs_e2e --aggregate-only || aggregate_status=$?
+  if (( !backend_only )); then
+    timed_phase "bcs_coverage_report" run_bcs_e2e --aggregate-only || aggregate_status=$?
+  fi
 
   wait "$backend_report_pid" || backend_coverage_status=$?
   backend_report_pid=""
@@ -667,6 +681,7 @@ write_summary_artifacts() {
     "$baas_router_hits" \
     "$acceptance_status" \
     "$bcs_e2e_status" \
+    "$backend_only" \
     "${acceptance_targets[@]}" <<'PY'
 import json
 import re
@@ -680,7 +695,8 @@ backend_router_hits = int(sys.argv[3])
 baas_router_hits = int(sys.argv[4])
 acceptance_status = int(sys.argv[5])
 bcs_e2e_status = int(sys.argv[6])
-acceptance_targets = sys.argv[7:]
+backend_only = sys.argv[7] == "1"
+acceptance_targets = sys.argv[8:]
 
 
 def metric(covered, total):
@@ -691,68 +707,72 @@ def metric(covered, total):
     }
 
 
-bcs_report_dir = report_dir / "bcs"
-bcs_artifact_errors = []
-line = {}
-method = {}
-endpoint_covered = 0
-endpoint_total = 0
-cli_covered = 0
-cli_total = 0
-
-try:
-    bcs_summary = json.loads((bcs_report_dir / "summary.json").read_text(encoding="utf-8"))
-    bcs_totals = bcs_summary["data"][0]["totals"]
-    if not isinstance(bcs_totals, dict):
-        raise TypeError("totals must be an object")
-    line = bcs_totals.get("lines") or {}
-    method = bcs_totals.get("functions") or {}
-    if not isinstance(line, dict) or not isinstance(method, dict):
-        raise TypeError("lines and functions must be objects")
-except (FileNotFoundError, json.JSONDecodeError, KeyError, IndexError, TypeError) as exc:
+def read_bcs_system():
+    bcs_report_dir = report_dir / "bcs"
+    bcs_artifact_errors = []
     line = {}
     method = {}
-    bcs_artifact_errors.append(f"summary: {exc}")
+    endpoint_covered = 0
+    endpoint_total = 0
+    cli_covered = 0
+    cli_total = 0
 
-try:
-    endpoint_root = ET.parse(bcs_report_dir / "endpoint_coverage.xml").getroot()
-    endpoint = endpoint_root.find("overall")
-    if endpoint is None:
-        raise ValueError("missing overall element")
-    endpoint_covered = int(endpoint.attrib.get("covered", "0"))
-    endpoint_total = int(endpoint.attrib.get("total", "0"))
-except (FileNotFoundError, ET.ParseError, ValueError) as exc:
-    bcs_artifact_errors.append(f"endpoint: {exc}")
+    try:
+        bcs_summary = json.loads((bcs_report_dir / "summary.json").read_text(encoding="utf-8"))
+        bcs_totals = bcs_summary["data"][0]["totals"]
+        if not isinstance(bcs_totals, dict):
+            raise TypeError("totals must be an object")
+        line = bcs_totals.get("lines") or {}
+        method = bcs_totals.get("functions") or {}
+        if not isinstance(line, dict) or not isinstance(method, dict):
+            raise TypeError("lines and functions must be objects")
+    except (FileNotFoundError, json.JSONDecodeError, KeyError, IndexError, TypeError) as exc:
+        line = {}
+        method = {}
+        bcs_artifact_errors.append(f"summary: {exc}")
 
-try:
-    cli_text = (bcs_report_dir / "cli_command_coverage.txt").read_text(encoding="utf-8")
-    cli_match = re.search(r"coverage:\s*(\d+)\s*/\s*(\d+)", cli_text)
-    if cli_match is None:
-        raise ValueError("missing covered/total summary")
-    cli_covered = int(cli_match.group(1))
-    cli_total = int(cli_match.group(2))
-except (FileNotFoundError, ValueError) as exc:
-    bcs_artifact_errors.append(f"cli: {exc}")
+    try:
+        endpoint_root = ET.parse(bcs_report_dir / "endpoint_coverage.xml").getroot()
+        endpoint = endpoint_root.find("overall")
+        if endpoint is None:
+            raise ValueError("missing overall element")
+        endpoint_covered = int(endpoint.attrib.get("covered", "0"))
+        endpoint_total = int(endpoint.attrib.get("total", "0"))
+    except (FileNotFoundError, ET.ParseError, ValueError) as exc:
+        bcs_artifact_errors.append(f"endpoint: {exc}")
 
-bcs_system = {
-    "name": "bcs",
-    "e2e_status": "passed" if bcs_e2e_status == 0 else "failed",
-    "runtime_line": metric(line.get("covered", 0), line.get("count", 0)),
-    "method": metric(method.get("covered", 0), method.get("count", 0)),
-    "router_api": metric(endpoint_covered, endpoint_total),
-    "cli_command": metric(cli_covered, cli_total),
-    "artifact_errors": bcs_artifact_errors,
-    "artifacts": {
-        "e2e_log": "bcs/e2e.log",
-        "oauth_e2e": "bcs/oauth_e2e.json",
-        "cobertura": "bcs/cobertura.xml",
-        "coverage_text": "bcs/coverage.txt",
-        "summary": "bcs/summary.json",
-        "endpoint_xml": "bcs/endpoint_coverage.xml",
-        "endpoint_text": "bcs/endpoint_coverage.txt",
-        "cli_text": "bcs/cli_command_coverage.txt",
-    },
-}
+    try:
+        cli_text = (bcs_report_dir / "cli_command_coverage.txt").read_text(encoding="utf-8")
+        cli_match = re.search(r"coverage:\s*(\d+)\s*/\s*(\d+)", cli_text)
+        if cli_match is None:
+            raise ValueError("missing covered/total summary")
+        cli_covered = int(cli_match.group(1))
+        cli_total = int(cli_match.group(2))
+    except (FileNotFoundError, ValueError) as exc:
+        bcs_artifact_errors.append(f"cli: {exc}")
+
+    return {
+        "name": "bcs",
+        "e2e_status": "passed" if bcs_e2e_status == 0 else "failed",
+        "runtime_line": metric(line.get("covered", 0), line.get("count", 0)),
+        "method": metric(method.get("covered", 0), method.get("count", 0)),
+        "router_api": metric(endpoint_covered, endpoint_total),
+        "cli_command": metric(cli_covered, cli_total),
+        "artifact_errors": bcs_artifact_errors,
+        "artifacts": {
+            "e2e_log": "bcs/e2e.log",
+            "oauth_e2e": "bcs/oauth_e2e.json",
+            "cobertura": "bcs/cobertura.xml",
+            "coverage_text": "bcs/coverage.txt",
+            "summary": "bcs/summary.json",
+            "endpoint_xml": "bcs/endpoint_coverage.xml",
+            "endpoint_text": "bcs/endpoint_coverage.txt",
+            "cli_text": "bcs/cli_command_coverage.txt",
+        },
+    }
+
+
+bcs_system = None if backend_only else read_bcs_system()
 
 summary = {
     "mode": "real",
@@ -764,7 +784,7 @@ summary = {
         "targets": acceptance_targets,
         "junit": "acceptance-junit.xml",
     },
-    "systems": {"bcs": bcs_system},
+    "systems": {} if backend_only else {"bcs": bcs_system},
     "coverage": {
         "backend": {
             "router_hits": backend_router_hits,
@@ -797,11 +817,13 @@ report_dir.mkdir(parents=True, exist_ok=True)
             f"- backend router hits: {backend_router_hits}",
             "- backend plugin evidence: backend-coverage.json",
             f"- baas router hits: {baas_router_hits}",
-            f"- bcs e2e: {bcs_system['e2e_status']}",
-            f"- bcs runtime line: {bcs_system['runtime_line']['percent']:.2f}%",
-            f"- bcs method: {bcs_system['method']['percent']:.2f}%",
-            f"- bcs router API: {bcs_system['router_api']['percent']:.2f}%",
-            f"- bcs CLI commands: {bcs_system['cli_command']['percent']:.2f}%",
+            *([
+                f"- bcs e2e: {bcs_system['e2e_status']}",
+                f"- bcs runtime line: {bcs_system['runtime_line']['percent']:.2f}%",
+                f"- bcs method: {bcs_system['method']['percent']:.2f}%",
+                f"- bcs router API: {bcs_system['router_api']['percent']:.2f}%",
+                f"- bcs CLI commands: {bcs_system['cli_command']['percent']:.2f}%",
+            ] if bcs_system else []),
             "",
         ]
     ),
@@ -814,10 +836,13 @@ report_dir.mkdir(parents=True, exist_ok=True)
     f"<p>Backend router hits: {backend_router_hits}</p>"
     "<p>Backend plugin evidence: backend-coverage.json</p>"
     f"<p>BaaS router hits: {baas_router_hits}</p>"
-    f"<p>BCS runtime line: {bcs_system['runtime_line']['percent']:.2f}%</p>"
-    f"<p>BCS method: {bcs_system['method']['percent']:.2f}%</p>"
-    f"<p>BCS Router API: {bcs_system['router_api']['percent']:.2f}%</p>"
-    f"<p>BCS CLI commands: {bcs_system['cli_command']['percent']:.2f}%</p>",
+    + (
+        f"<p>BCS runtime line: {bcs_system['runtime_line']['percent']:.2f}%</p>"
+        f"<p>BCS method: {bcs_system['method']['percent']:.2f}%</p>"
+        f"<p>BCS Router API: {bcs_system['router_api']['percent']:.2f}%</p>"
+        f"<p>BCS CLI commands: {bcs_system['cli_command']['percent']:.2f}%</p>"
+        if bcs_system else ""
+    ),
     encoding="utf-8",
 )
 PY
@@ -847,20 +872,24 @@ verify_required_artifacts() {
     "$report_dir/baas-coverage.json"
     "$report_dir/baas-coverage.txt"
     "$report_dir/html/baas/index.html"
-    "$report_dir/bcs/companion-timings.json"
-    "$report_dir/bcs/e2e.log"
-    "$report_dir/bcs/oauth_e2e.json"
-    "$report_dir/bcs/cobertura.xml"
-    "$report_dir/bcs/coverage.txt"
-    "$report_dir/bcs/summary.json"
-    "$report_dir/bcs/endpoint_coverage.xml"
-    "$report_dir/bcs/endpoint_coverage.txt"
-    "$report_dir/bcs/cli_command_coverage.txt"
     "$report_dir/summary.json"
     "$report_dir/summary.md"
     "$report_dir/dashboard.html"
     "$report_dir/phase-timings.tsv"
   )
+  if (( !backend_only )); then
+    required+=(
+      "$report_dir/bcs/companion-timings.json"
+      "$report_dir/bcs/e2e.log"
+      "$report_dir/bcs/oauth_e2e.json"
+      "$report_dir/bcs/cobertura.xml"
+      "$report_dir/bcs/coverage.txt"
+      "$report_dir/bcs/summary.json"
+      "$report_dir/bcs/endpoint_coverage.xml"
+      "$report_dir/bcs/endpoint_coverage.txt"
+      "$report_dir/bcs/cli_command_coverage.txt"
+    )
+  fi
   local file
   for file in "${required[@]}"; do
     if [ ! -s "$file" ]; then

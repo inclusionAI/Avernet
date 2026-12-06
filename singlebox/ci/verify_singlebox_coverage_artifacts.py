@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Any
 
 
-REQUIRED_FILES = (
+BACKEND_REQUIRED_FILES = (
     "summary.json",
     "summary.md",
     "dashboard.html",
@@ -30,14 +30,17 @@ REQUIRED_FILES = (
     "baas-coverage.json",
     "baas-coverage.txt",
     "html/baas/index.html",
-    "bcs/e2e.log",
-    "bcs/oauth_e2e.json",
-    "bcs/cobertura.xml",
-    "bcs/coverage.txt",
-    "bcs/summary.json",
-    "bcs/endpoint_coverage.xml",
-    "bcs/endpoint_coverage.txt",
-    "bcs/cli_command_coverage.txt",
+)
+
+BCS_REQUIRED_FILES = (
+    "e2e.log",
+    "oauth_e2e.json",
+    "cobertura.xml",
+    "coverage.txt",
+    "summary.json",
+    "endpoint_coverage.xml",
+    "endpoint_coverage.txt",
+    "cli_command_coverage.txt",
 )
 
 
@@ -50,6 +53,7 @@ def parse_args() -> argparse.Namespace:
         default="singlebox/.dependencies/coverage/singlebox/reports",
         help="Directory containing summary.json and coverage artifacts.",
     )
+    parser.add_argument("--suite", choices=("all", "backend", "bcs"), default="all")
     parser.add_argument("--backend-min", type=float, default=38.0)
     parser.add_argument("--baas-min", type=float, default=45.0)
     parser.add_argument("--backend-router-min", type=int, default=10)
@@ -95,8 +99,8 @@ def as_number(value: Any, label: str, errors: list[str]) -> float:
     return 0.0
 
 
-def validate_required_files(reports_dir: Path, errors: list[str]) -> None:
-    for relative in REQUIRED_FILES:
+def validate_required_files(reports_dir: Path, required: tuple[str, ...], errors: list[str]) -> None:
+    for relative in required:
         path = reports_dir / relative
         if not path.is_file():
             errors.append(f"missing required artifact: {path}")
@@ -139,9 +143,6 @@ def validate_summary(summary: dict[str, Any], args: argparse.Namespace, errors: 
         )
     if baas_router_hits < args.baas_router_min:
         errors.append(f"BaaS router hits {baas_router_hits:.0f} < {args.baas_router_min}")
-    bcs_e2e_status = get_nested(summary, ("systems", "bcs", "e2e_status"))
-    if bcs_e2e_status != "passed":
-        errors.append(f"summary.systems.bcs.e2e_status expected 'passed', got {bcs_e2e_status!r}")
 
 
 def validate_acceptance_junit(junit_path: Path, errors: list[str]) -> None:
@@ -184,8 +185,8 @@ def ratio_percent(covered: int, total: int) -> float:
     return covered * 100.0 / total if total else 0.0
 
 
-def validate_oauth_e2e(reports_dir: Path, errors: list[str]) -> None:
-    report = load_json(reports_dir / "bcs/oauth_e2e.json", errors)
+def validate_oauth_e2e(bcs_dir: Path, errors: list[str]) -> None:
+    report = load_json(bcs_dir / "oauth_e2e.json", errors)
     if report.get("status") != "passed":
         errors.append("BCS OAuth E2E did not pass")
     required = {
@@ -209,12 +210,11 @@ def validate_oauth_e2e(reports_dir: Path, errors: list[str]) -> None:
 
 
 def validate_bcs_artifacts(
-    reports_dir: Path,
+    bcs_dir: Path,
     args: argparse.Namespace,
     errors: list[str],
 ) -> tuple[float, float, float, float]:
-    validate_oauth_e2e(reports_dir, errors)
-    bcs_dir = reports_dir / "bcs"
+    validate_oauth_e2e(bcs_dir, errors)
     summary = load_json(bcs_dir / "summary.json", errors)
     totals = get_nested(summary, ("data",))
     if not isinstance(totals, list) or not totals or not isinstance(totals[0], dict):
@@ -293,12 +293,8 @@ def validate_bcs_artifacts(
     return line_percent, method_percent, endpoint_percent, cli_percent
 
 
-def main() -> int:
-    args = parse_args()
-    reports_dir = Path(args.reports_dir)
-    errors: list[str] = []
-
-    validate_required_files(reports_dir, errors)
+def verify_backend(reports_dir: Path, args: argparse.Namespace, errors: list[str]) -> None:
+    validate_required_files(reports_dir, BACKEND_REQUIRED_FILES, errors)
     summary = load_json(reports_dir / "summary.json", errors)
     if summary:
         validate_summary(summary, args, errors)
@@ -306,12 +302,31 @@ def main() -> int:
 
     backend_percent = coverage_percent(reports_dir / "backend-coverage.json", "backend", errors)
     baas_percent = coverage_percent(reports_dir / "baas-coverage.json", "BaaS", errors)
-    bcs_metrics = validate_bcs_artifacts(reports_dir, args, errors)
-
     if backend_percent < args.backend_min:
         errors.append(f"backend coverage {backend_percent:.2f}% < {args.backend_min:.2f}%")
     if baas_percent < args.baas_min:
         errors.append(f"BaaS coverage {baas_percent:.2f}% < {args.baas_min:.2f}%")
+    if args.suite == "all":
+        bcs_e2e_status = get_nested(summary, ("systems", "bcs", "e2e_status"))
+        if bcs_e2e_status != "passed":
+            errors.append(f"summary.systems.bcs.e2e_status expected 'passed', got {bcs_e2e_status!r}")
+
+    print(f"backend coverage: {backend_percent:.2f}%")
+    print(f"BaaS coverage: {baas_percent:.2f}%")
+
+
+def main() -> int:
+    args = parse_args()
+    reports_dir = Path(args.reports_dir)
+    errors: list[str] = []
+
+    if args.suite in ("all", "backend"):
+        verify_backend(reports_dir, args, errors)
+    if args.suite in ("all", "bcs"):
+        bcs_dir = reports_dir / "bcs" if args.suite == "all" else reports_dir
+        validate_required_files(bcs_dir, BCS_REQUIRED_FILES, errors)
+        line, method, router, cli = validate_bcs_artifacts(bcs_dir, args, errors)
+        print(f"BCS runtime line/method/router/cli coverage: {line:.2f}%/{method:.2f}%/{router:.2f}%/{cli:.2f}%")
 
     if errors:
         print("singlebox coverage artifact verification failed:", file=sys.stderr)
@@ -319,27 +334,7 @@ def main() -> int:
             print(f"- {error}", file=sys.stderr)
         return 1
 
-    backend_router_hits = int(get_nested(summary, ("coverage", "backend", "router_hits")) or 0)
-    backend_plugin_hits = sum(
-        int((module.get("plugin_api") or {}).get("covered") or 0)
-        for module in (summary.get("modules") or {}).values()
-        if isinstance(module, dict)
-    )
-    baas_router_hits = int(get_nested(summary, ("coverage", "baas", "router_hits")) or 0)
-
     print("singlebox coverage artifacts verified")
-    print(f"backend coverage: {backend_percent:.2f}%")
-    print(f"BaaS coverage: {baas_percent:.2f}%")
-    print(
-        "BCS runtime line/method/router/cli coverage: "
-        f"{bcs_metrics[0]:.2f}%/{bcs_metrics[1]:.2f}%/"
-        f"{bcs_metrics[2]:.2f}%/{bcs_metrics[3]:.2f}%"
-    )
-    print(
-        "backend router hits/plugin evidence: "
-        f"{backend_router_hits}/{backend_plugin_hits}"
-    )
-    print(f"BaaS router hits: {baas_router_hits}")
     return 0
 
 

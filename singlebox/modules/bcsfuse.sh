@@ -3,24 +3,23 @@
 [[ -n "${_BCSFUSE_SH_LOADED:-}" ]] && return 0
 _BCSFUSE_SH_LOADED=1
 
-# Service-specific constants — resolved lazily in bcsfuse_load_env()
-# so that standalone mode (apply_singlebox_mode_defaults) can override
-# BCSFUSE_RUNTIME_DIR before any function runs.
+# Resolve paths after the launcher applies its standalone runtime directory.
 BCSFUSE_LOG=""
-BCSFUSE_RUNTIME_DIR="${BCSFUSE_RUNTIME_DIR:-}"  # set in bcsfuse_load_env()
+BCSFUSE_RUNTIME_DIR="${BCSFUSE_RUNTIME_DIR:-}"
 BCSFUSE_ENV_FILE=""
 BCSFUSE_PID_FILE=""
 
 # ============ Environment ============
 
-bcsfuse_load_env() {
-    # Resolve paths lazily so standalone mode can override them
-    # via apply_singlebox_mode_defaults (called after source but before any
-    # bcsfuse_* function runs).
+bcsfuse_resolve_paths() {
     BCSFUSE_RUNTIME_DIR="${BCSFUSE_RUNTIME_DIR:-${BCSFUSE_DIR}/.runtime}"
     BCSFUSE_ENV_FILE="${BCSFUSE_RUNTIME_DIR}/env/.env.local"
     BCSFUSE_PID_FILE="${BCSFUSE_RUNTIME_DIR}/pids/open_core.pid"
     BCSFUSE_LOG="${BCSFUSE_RUNTIME_DIR}/logs/bcsfuse.log"
+}
+
+bcsfuse_load_env() {
+    bcsfuse_resolve_paths
 
     # Layer 1: Project-level .env.local (shared with other modules)
     load_repo_env_file "${PROJECT_ROOT}/.env.local"
@@ -153,6 +152,7 @@ bcsfuse_check_embedding() {
 
 bcsfuse_setup() {
     log_info "Setting up bcsfuse..."
+    bcsfuse_resolve_paths
 
     if ! check_directory_exists "${BCSFUSE_DIR}" "bcsfuse"; then
         return 1
@@ -180,7 +180,7 @@ bcsfuse_setup() {
 
     # Generate env file from template if it doesn't exist
     if [ ! -f "${BCSFUSE_ENV_FILE}" ] && [ -f "${BCSFUSE_DIR}/.env.example" ]; then
-        cp "${BCSFUSE_DIR}/.env.example" "${BCSFUSE_ENV_FILE}"
+        cp "${BCSFUSE_DIR}/.env.example" "${BCSFUSE_ENV_FILE}" || return 1
         log_warn "bcsfuse: Generated env from .env.example — edit LLM/Embedding config:"
         log_warn "  vi ${BCSFUSE_ENV_FILE}"
     fi
