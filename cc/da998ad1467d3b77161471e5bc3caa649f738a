@@ -45,6 +45,7 @@ apps/backend/tests/community/endpoints/test_skillset_cli_resources.py
     "t_06e023a3d26962": 1,
     "t_2eeee35f068ab5": 1,
     "t_ab619eb7a5e303": 1,
-    "t_b03e0ebf1f0f22": 1
+    "t_b03e0ebf1f0f22": 1,
+    "t_df53c14c7e96e4": 1
   }
 }
