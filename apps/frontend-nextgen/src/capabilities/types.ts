@@ -773,6 +773,14 @@ export interface AppCapabilities {
    */
   getMemberAvatarUrl: (userId: string) => CapabilityResult<string | null>;
   /**
+   * 按 userId（工号）生成员工信息页 URL。
+   * Open Core 默认返回 null（花名/工号降级为纯文本，不产生外链）；
+   * internal overlay 注入公司员工信息页地址。内网 URL 常量只在
+   * src/extensions/internal.ts（.internal-paths 剥离），不进 Open Core 产物。
+   * 返回 null = 当前形态没有员工信息页。
+   */
+  getUserProfileUrl: (userId: string) => CapabilityResult<string | null>;
+  /**
    * 平台指标大盘。Open Core 默认 url=null（「平台指标」抽屉回退静态占位 4 区）；
    * internal overlay 注入 AntMonitor 监控大盘 URL（iframe 嵌入，复刻旧 ocb 指标大盘）。
    * 同步签名：capability 不发请求，直接返回当前形态的大盘 URL（或 null 回退）。

@@ -52,6 +52,10 @@ export interface BotTeamRecord {
   publishedRevisionId?: string;
   createdBy: string;
   updatedBy: string;
+  /** 创建人花名；目录无花名时为空，展示层降级为 createdBy（工号）。 */
+  creatorNickname?: string;
+  /** 更新人花名；目录无花名时为空，展示层降级为 updatedBy（工号）。 */
+  updaterNickname?: string;
   createdAt: string;
   updatedAt: string;
 }

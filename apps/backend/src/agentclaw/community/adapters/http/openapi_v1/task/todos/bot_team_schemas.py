@@ -159,6 +159,20 @@ class BotTeamRecordResponse(BaseModel):
     )
     created_by: str = Field(description="Human who created the Bot team.")
     updated_by: str = Field(description="Human who last changed the Bot team.")
+    creator_nickname: str | None = Field(
+        default=None,
+        description=(
+            "Employee 花名 resolved from created_by. Null when the staff "
+            "directory has no nickname; clients then render created_by."
+        ),
+    )
+    updater_nickname: str | None = Field(
+        default=None,
+        description=(
+            "Employee 花名 resolved from updated_by. Null when the staff "
+            "directory has no nickname; clients then render updated_by."
+        ),
+    )
     created_at: datetime = Field(description="UTC creation timestamp.")
     updated_at: datetime = Field(description="UTC last-modified timestamp.")
 

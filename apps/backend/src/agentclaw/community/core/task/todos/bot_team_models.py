@@ -95,6 +95,12 @@ class BotTeamRecord:
     updated_by: str
     created_at: datetime
     updated_at: datetime
+    #: Employee 花名 resolved from ``created_by``; ``None`` when the directory
+    #: has no nickname (the API then degrades to the raw work number).
+    creator_nickname: str | None = None
+    #: Employee 花名 resolved from ``updated_by``; ``None`` degrades to the work
+    #: number exactly like :attr:`creator_nickname`.
+    updater_nickname: str | None = None
 
 
 @dataclass(frozen=True)

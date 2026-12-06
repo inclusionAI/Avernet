@@ -1,11 +1,46 @@
 import type { TodoStatus } from '@/domain/todos/models';
 import {
+  mapBotTeamRecordDto,
   mapBotTeamNodeDto,
   mapTodoDto,
   mapTodoProductInteractionDto,
   mapTodoProductInteractionPageDto,
   mapTodoProgressDto,
 } from '@/services/backendApi/todos/todoMapper';
+
+describe('mapBotTeamRecordDto operator nickname contract', () => {
+  const base = {
+    bot_team_id: 'team-1',
+    space_id: 7,
+    name: 'Coding 小队',
+    description: '需求分析、开发与验证',
+    status: 'active',
+    published_revision_id: 'rev-1',
+    created_by: '35983',
+    updated_by: '35983',
+    created_at: '2026-11-27T00:00:00Z',
+    updated_at: '2026-11-27T00:00:00Z',
+  };
+
+  it('maps backend creator/updater nicknames for 花名 display', () => {
+    const record = mapBotTeamRecordDto({
+      ...base,
+      creator_nickname: '蒋建',
+      updater_nickname: '蒋建',
+    });
+
+    expect(record.createdBy).toBe('35983');
+    expect(record.creatorNickname).toBe('蒋建');
+    expect(record.updaterNickname).toBe('蒋建');
+  });
+
+  it('leaves nicknames undefined when the directory has none (degrade to work number)', () => {
+    const record = mapBotTeamRecordDto({ ...base, creator_nickname: null, updater_nickname: null });
+
+    expect(record.creatorNickname).toBeUndefined();
+    expect(record.updaterNickname).toBeUndefined();
+  });
+});
 
 const supportedStatuses: TodoStatus[] = [
   'not_started',
