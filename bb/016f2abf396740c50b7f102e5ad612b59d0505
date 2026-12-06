@@ -1,0 +1,24 @@
+simulator/scripts/tests/test_bcs_tbase_secret.py
+  s_8bda6347bad12d::t_c437ee6a33b0b6 13,21-23,31-46
+  s_8bda6347bad12d::t_ff706a48bec40f 47-58
+simulator/modules/bcs-distributed/tbase_secret.py
+  s_8bda6347bad12d::t_662634a9ac0a89 11-15,25-26,28,30,42-45
+simulator/modules/bcs-distributed/README.md
+  s_8bda6347bad12d::t_662634a9ac0a89 48,51-58
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "bb016f2abf396740c50b7f102e5ad612b59d0505",
+  "prompts": {},
+  "sessions": {
+    "s_8bda6347bad12d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23270-fbb7-7f70-94da-d9b8c9dead14",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "元歌 <yuange.zjy@antgroup.com>"
+    }
+  }
+}

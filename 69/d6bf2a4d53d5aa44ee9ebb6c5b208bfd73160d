@@ -1,0 +1,34 @@
+apps/bcsfuse/docs/deployment/tc-production-release.md
+  s_369d72b275548c::t_731b2011815894 90-100
+apps/bcsfuse/tests/ci/test_public_openapi.py
+  s_369d72b275548c::t_67dbec2bcb0250 20-26
+  s_369d72b275548c::t_29587a813c08c4 1-19,27-37
+  s_369d72b275548c::t_c93c97db33c6c9 38-74
+apps/bcsfuse/conf/docker/Dockerfile.unified
+  s_369d72b275548c::t_731b2011815894 35
+  s_369d72b275548c::t_7b90b004581aa2 16
+.aci/bcsfuse/bcsfuse-pre-deploy.aci.yml
+  s_369d72b275548c::t_731b2011815894 23,212-231
+  s_369d72b275548c::t_8784c378f8d882 232
+apps/bcsfuse/scripts/dump_openapi.py
+  s_369d72b275548c::t_84954bcab6cb1a 1-48,51-57,63-72
+  s_369d72b275548c::t_731b2011815894 49-50,58-62
+apps/bcsfuse/scripts/publish_pre_openapi.py
+  s_369d72b275548c::t_f1360639d44d85 1-61
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "69d6bf2a4d53d5aa44ee9ebb6c5b208bfd73160d",
+  "prompts": {},
+  "sessions": {
+    "s_369d72b275548c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a20cd8-fbe1-78d3-b5c0-47fd76c46499",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "墨馠 <mohan.wy@antgroup.com>"
+    }
+  }
+}

@@ -1,0 +1,36 @@
+src/ecb/ecb/domain/task_benchmark/task_monitor/models.py
+  s_f766d4dcfd7b70::t_d8de9d2d5c6317 58
+src/ecb/ecb/infrastructure/task_benchmark/task_monitor/source.py
+  s_f766d4dcfd7b70::t_d8de9d2d5c6317 131,163-175,178-182
+src/ecb/tests/infrastructure/task_benchmark/task_monitor/test_task_monitor_source.py
+  s_f766d4dcfd7b70::t_d8de9d2d5c6317 52,114,185-204
+  s_f766d4dcfd7b70::t_0dd71d0f09d1f5 126-128
+src/ecb/tests/application/task_benchmark/task_monitor/test_task_monitor_service.py
+  s_f766d4dcfd7b70::t_4b6ab311ce39e4 283-292
+src/ecb/ecb/application/task_benchmark/online_service.py
+  s_f766d4dcfd7b70::t_877a31d6ed55b7 1981-1988
+src/ecb/ecb/application/task_benchmark/task_monitor/service.py
+  s_f766d4dcfd7b70::t_d8de9d2d5c6317 185
+src/ecb/docs/task_benchmark/TASK_MONITOR.md
+  s_f766d4dcfd7b70::t_d8de9d2d5c6317 10
+src/ecb/ecb/application/task_benchmark/benchmark_evaluation/service.py
+  s_f766d4dcfd7b70::t_877a31d6ed55b7 6,181-198,211-220
+src/ecb/tests/application/task_benchmark/benchmark_evaluation/test_service.py
+  s_f766d4dcfd7b70::t_14fa6f605f1c50 18-34
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "a1612416b82a4461b1d3f6dfe9031bb5861b1edb",
+  "prompts": {},
+  "sessions": {
+    "s_f766d4dcfd7b70": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a1f3cb-5be8-7a90-ab80-7dcde67d8db4",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "msjbear <shangjian.msj@antfin.com>"
+    }
+  }
+}
