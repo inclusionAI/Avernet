@@ -32,6 +32,7 @@ use bcs_service_api::port::dist_agent::{
     QueryOutcome, RemoteEventStream, RemoteQuery, SendOutcome, StableSendRequest,
 };
 use bcs_service_api::port::repo::distributed::dispatch::{AcceptanceEvidence, HolderError, SendOperation};
+use sha2::{Digest as _, Sha256};
 
 impl Call {
     /// Sends the call's request. `possibly_sent` = the dispatch was found in
@@ -263,8 +264,7 @@ impl Call {
                 // result: record the acceptance, then report that state
                 // before deciding whether the task must be followed at all.
                 QueryOutcome::Found { remote, status, snapshot } => {
-                    let evidence = AcceptanceEvidence { operation, remote };
-                    let cancel = held_write!(self, "acceptance", self.held.record_acceptance(evidence.clone()));
+                    let cancel = self.record_start_acceptance(operation, remote, "query", false).await?;
                     self.start_cause = None;
                     self.report_task_state(status, snapshot).await?;
                     if !self.ended && !self.awaiting_input {
@@ -310,8 +310,7 @@ impl Call {
         remote: RemoteTaskRef,
         events: Option<RemoteEventStream>,
     ) -> Flow {
-        let evidence = AcceptanceEvidence { operation, remote };
-        let cancel = held_write!(self, "acceptance", self.held.record_acceptance(evidence.clone()));
+        let cancel = self.record_start_acceptance(operation, remote, "send", events.is_some()).await?;
         self.start_cause = None;
         match events {
             Some(stream) => self.events = Some(stream),
@@ -322,6 +321,23 @@ impl Call {
             self.carry_out_cancel(&view).await?;
         }
         Ok(())
+    }
+
+    async fn record_start_acceptance(
+        &mut self,
+        operation: SendOperation,
+        remote: RemoteTaskRef,
+        via: &'static str,
+        has_stream: bool,
+    ) -> Flow<Option<CancelIntent>> {
+        let evidence = AcceptanceEvidence { operation, remote };
+        let cancel = held_write!(self, "acceptance", self.held.record_acceptance(evidence.clone()));
+        let spec = self.spec();
+        tracing::info!(did = %spec.did.0, pool = %spec.pool.0, tid = %spec.tid.0, sid = %spec.sid.0,
+            holder_epoch = self.held.holder().epoch.0, via, has_stream,
+            remote_task_sha256 = %hex::encode(Sha256::digest(evidence.remote.task_id.as_bytes())),
+            "Connector downstream acceptance recorded");
+        Ok(cancel)
     }
 
     /// Follows an accepted remote task again: after a takeover, a resume, or
