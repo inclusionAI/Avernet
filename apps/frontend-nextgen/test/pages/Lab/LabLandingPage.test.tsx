@@ -17,11 +17,11 @@ describe('LabLandingPage(实验室落地页)', () => {
     pushMock.mockClear();
   });
 
-  it('展示社区、待办、任务和计算任务，并为描述保留两行高度', () => {
+  it('展示社区、我的代办、任务和计算任务，并为描述保留两行高度', () => {
     render(<LabLandingPage />);
     const cards = screen.getAllByRole('article');
     expect(cards).toHaveLength(4);
-    expect(cards.map((card) => within(card).getByRole('heading').textContent)).toEqual(['社区', '待办', '任务', '计算任务']);
+    expect(cards.map((card) => within(card).getByRole('heading').textContent)).toEqual(['社区', '我的代办', '任务', '计算任务']);
     for (const card of cards) {
       const descriptions = within(card).getAllByText(/./, { selector: 'p' });
       expect(descriptions).toHaveLength(1);
@@ -29,9 +29,9 @@ describe('LabLandingPage(实验室落地页)', () => {
     }
   });
 
-  it('待办卡:展示执行信息并跳转待办工作台', () => {
+  it('我的代办卡:展示执行信息并跳转待办工作台', () => {
     render(<LabLandingPage />);
-    const todoCard = screen.getByRole('article', { name: '待办' });
+    const todoCard = screen.getByRole('article', { name: '我的代办' });
     const card = within(todoCard);
     expect(card.getByText(/查看当前空间内由 Bot 执行的待办/)).toBeTruthy();
 
