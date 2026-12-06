@@ -83,9 +83,44 @@
 精确序列化的 HTTP(S) origin（如 `https://approvals.example`），不允许通配符、路径（包括末尾
 `/`）、查询、片段或凭据；无效配置在创建路由时拒绝。显式列表完全替代 `publicBaseUrl` 的
 origin（空列表不信任任何来源）；省略列表则仅信任 `publicBaseUrl` 的 origin。审批链接仍用
-`publicBaseUrl` 生成。GET 列表和详情允许省略 `Origin`，但若提供则必须在名单中；若提供
-`Sec-Fetch-Site`，仅允许 `same-origin` 或 `none`。两个会话审批 POST 必须提供名单中的
-`Origin`，且 `Sec-Fetch-Site` 若提供则必须是 `same-origin`。来源检查失败返回 403。
+`publicBaseUrl` 生成。默认保持严格同源策略：GET 列表和详情允许省略 `Origin`，但若提供则
+必须在名单中；若提供 `Sec-Fetch-Site`，仅允许 `same-origin` 或 `none`。两个会话审批 POST
+必须提供名单中的 `Origin`，且 `Sec-Fetch-Site` 若提供则必须是 `same-origin`。
+来源检查失败返回 403，并在身份解析及 store 调用前终止。
+
+### 宿主验证的最小跨域扩展
+
+路由工厂选项可由 **host composition root** 注入可选的同步回调：
+
+```ts
+allowTrustedCrossOrigin?: (req: Request) => boolean
+```
+
+它仅控制工作台浏览器请求的来源例外，不解析或授予用户身份、管理员角色、查询或审批权限。
+只有同时满足以下条件才调用回调并放行跨域请求：
+
+1. 请求明确提供 `Origin`，且与既有 `trustedOrigins` 中的一项精确匹配；缺省名单仍只取
+   `publicBaseUrl` 的 origin，显式空名单仍不信任任何来源。先检查名单，不为未信任来源调用回调。
+2. `Sec-Fetch-Site` 严格为 `same-site` 或 `cross-site`。
+3. 回调同步返回 **`=== true`**。省略、返回 false、其他真值或 Promise、抛出异常均拒绝。
+
+宿主只能根据此前完成服务端验证的请求上下文确认例外，不能信任请求头自报身份、普通 cookie
+会话的存在或 CORS 配置来实现该回调。路由把原始 Express `Request` 交给回调及身份解析器，
+不删除或改写 `Origin`、`Sec-Fetch-Site`。未知 metadata、缺少 Origin 的跨域读取及所有缺少
+Origin 的会话写入均不能借回调放行。原有 same-origin、读取 `none` 和无 metadata 的本地行为
+不依赖回调；写入 `none` 仍拒绝。
+
+GET `/search`、GET `/workbench/:id`、POST `/workbench/:id/resolve` 和
+POST `/:id/resolve/session` 复用同一来源 policy。通过例外后仍须解析已验证的 principal/role；
+缺身份 401、越权 403、失活运行/旧卡/重复表决等事务冲突 409 均保持。`resolveActive` 的事务内
+锁定与实际审批人校验不变，管理员或通知人不因此获得代审批权限。
+
+此选项仅影响显式接线的工作台路由工厂，不改变全局 approval read guard、legacy approval
+路由或接收人字段；默认宿主无需迁移，也不默认开启跨域。opt-in POST `/search` 仍由宿主的
+服务间认证合同保护，不使用此浏览器例外。宿主接线、认证上下文验证和部署验收须另行完成。
+来源契约回归见
+[真实 Express 请求测试](../server/routes/__tests__/approval-workbench-origin-policy.test.ts)，
+并保留既有 [origin 名单回归](../server/routes/__tests__/approval-workbench-origins.test.ts)。
 
 | 参数 | 说明 |
 | --- | --- |
@@ -159,12 +194,12 @@ GET /api/approval/search?role=approver&personalStatus=pending&limit=20
 `POST /api/approval/:id/resolve/session` 的 JSON 体为 `action: "approve" | "reject"`，
 可附字符串 `comment` 和对象 `detail`。既有 session 审批端点不扩大通知人权限。
 工作台另保留 `POST /api/approval/workbench/:id/resolve`，`comment` 最多 UTF-8 10000 字节、
-`detail` 序列化后最多 64000 字节；要求同源浏览器请求，事务内先锁运行再锁卡片，重新验证活跃
+`detail` 序列化后最多 64000 字节；要求通过上述浏览器来源 policy，事务内先锁运行再锁卡片，重新验证活跃
 运行、最新卡片、本人实际审批人且未处理。锁定读使用不含大输入字段的旧字段显式投影。
 
 UI 与运行概览使用同一 session 解析端点，操作人来自认证上下文而非请求工号。
 缺身份、非审批人、卡不存在或冲突分别 401、403、404、409；服务不可用或结果未确认 503，
-应刷新确认，不能推断成功或失败。详情和动作响应同样禁止缓存，同源与认证约束不变。
+应刷新确认，不能推断成功或失败。详情和动作响应同样禁止缓存；来源例外不改变认证与授权约束。
 
 ### 审计重试（v2）卡的额外限制
 
@@ -251,7 +286,8 @@ MySQL 两个输入列为 nullable **MEDIUMTEXT**，`input_snapshot_at` 为 nulla
 
 ## 内部接口与后续 Skill 委托限制
 
-GET 列表与详情保留同源读取、认证与 `Cache-Control: no-store`。路由工厂仅在宿主显式
+GET 列表与详情默认同源读取，仅可按上述宿主验证合同显式扩展；认证与 `Cache-Control: no-store`
+保持。路由工厂仅在宿主显式
 `allowPost: true` 时提供同语义 `POST /search`（JSON 参数），`allowGet` 可关闭 GET；
 具体签名/委托认证由宿主负责，路由工厂不实现服务间身份委托。
 
