@@ -19,10 +19,11 @@ import {
   type ApprovalSelection,
 } from '@/domain/approvalWorkbench';
 import { useApprovalDetail, type ApprovalOnResolved, type ApprovalScope } from '@/hooks/approvalWorkbench';
-import { extractErrorMessage, getErrorStatus } from '@/utils/requestErrorHandler';
+import { extractErrorMessage } from '@/utils/requestErrorHandler';
 import { Check, RefreshCw, X } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { ApprovalWorkbenchDetailBody } from './ApprovalWorkbenchDetailBody';
+import { ApprovalWorkbenchReadError } from './ApprovalWorkbenchReadError';
 import { ApprovalWorkbenchSections } from './ApprovalWorkbenchSections';
 
 export function ApprovalWorkbenchDetail({
@@ -55,7 +56,6 @@ export function ApprovalWorkbenchDetail({
     canAct && state.canAct && !state.isSubmitting && !state.requiresReload && !state.isLoading && !state.error;
   const copy = detail ? getApprovalDisplay(detail.approvalType, detail.display) : null;
   const error = !scope.ready ? scope.error : state.error;
-  const status = getErrorStatus(error);
   const submit = async (action: ApprovalAction) => {
     if (!editable || !state.canAct) return;
     setValidationError(null);
@@ -109,31 +109,14 @@ export function ApprovalWorkbenchDetail({
         </DrawerHeader>
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-5">
           {error ? (
-            <div role="alert">
-              <Empty
-                title={
-                  status === 401
-                    ? '请先登录'
-                    : status === 403
-                    ? '无权查看此审批'
-                    : status === 404
-                    ? '审批记录不存在'
-                    : '审批详情读取失败'
-                }
-                description={extractErrorMessage(error, '审批详情暂不可用。')}
-                action={
-                  <Button
-                    variant="outline"
-                    onClick={() => {
-                      if (!scope.ready) scope.retry?.();
-                      else void state.reload();
-                    }}
-                  >
-                    重新读取详情
-                  </Button>
-                }
-              />
-            </div>
+            <ApprovalWorkbenchReadError
+              view="detail"
+              error={error}
+              onRetry={() => {
+                if (!scope.ready) scope.retry?.();
+                else void state.reload();
+              }}
+            />
           ) : state.isLoading || (!scope.ready && scope.loading) ? (
             <div role="status">
               <Spin tip="正在读取审批详情" />

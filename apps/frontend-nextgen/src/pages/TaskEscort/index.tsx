@@ -14,9 +14,7 @@ export default function TaskEscortPage() {
   const legacyWorkspace = useTaskEscortWorkspace(scope.key, { ...scope, loadWorkspace: false });
   const { context, page, workflows, selectWorkflow, showIntroduction, setProductNavigation } =
     useTaskEscortWorkspaceContext(scope);
-  // Global approvals use identity readiness only, never the selected workflow collection.
-  const showProductIntroduction = page === 'workbench' ? context.query.productNavigation === '1' : showIntroduction;
-  const editorWorkspace = page === 'editor' && !showProductIntroduction;
+  const editorWorkspace = page === 'editor' && !showIntroduction;
   // Keep the real legacy controller intact for the independently owned dashboard.
   const dashboardController = {
     ...legacyWorkspace,
@@ -29,31 +27,19 @@ export default function TaskEscortPage() {
         aria-label="任务护航内容"
         tabIndex={-1}
         data-detail-focus-fallback
-        className={`page-scroll${showProductIntroduction ? ' task-escort-introduction-page' : ''}`}
+        className={`page-scroll${showIntroduction ? ' task-escort-introduction-page' : ''}`}
       >
-        {page === 'workbench' ? (
-          <header className="workspace-page-header">
-            <div className="workspace-page-title">
-              <h1>任务护航</h1>
-              <p className="workspace-page-description">全局审批 · 不受当前工作流选择影响</p>
-            </div>
-            <Button variant="outline" size="sm" onClick={() => setProductNavigation(!showProductIntroduction)}>
-              {showProductIntroduction ? '工作区' : '产品导航'}
-            </Button>
-          </header>
-        ) : (
-          <WorkspaceHeader
-            page={page}
-            context={context}
-            workflows={workflows}
-            selectWorkflow={selectWorkflow}
-            showIntroduction={showProductIntroduction}
-            setProductNavigation={setProductNavigation}
-          />
-        )}
-        {!showProductIntroduction && <WorkspaceNavigation page={page} navigate={context.navigate} />}
+        <WorkspaceHeader
+          page={page}
+          context={context}
+          workflows={workflows}
+          selectWorkflow={selectWorkflow}
+          showIntroduction={showIntroduction}
+          setProductNavigation={setProductNavigation}
+        />
+        {!showIntroduction && <WorkspaceNavigation page={page} navigate={context.navigate} />}
         <div className="content-area">
-          {showProductIntroduction ? (
+          {showIntroduction ? (
             <WorkspaceIntroduction context={context} />
           ) : (
             <div
@@ -65,9 +51,7 @@ export default function TaskEscortPage() {
               tabIndex={0}
               className="workspace-panel"
             >
-              {page === 'workbench' ? (
-                <WorkspaceViews page={page} context={context} scope={scope} />
-              ) : page === 'dashboard' && context.ready ? (
+              {page === 'dashboard' && context.ready ? (
                 <Dashboard demo={dashboardController} scope={scope} />
               ) : !scope.ready && !context.loading && !context.error ? (
                 <Empty
@@ -80,7 +64,7 @@ export default function TaskEscortPage() {
                   }
                 />
               ) : (
-                <WorkspaceViews page={page} context={context} scope={scope} />
+                <WorkspaceViews page={page} context={context} workflows={workflows} />
               )}
             </div>
           )}

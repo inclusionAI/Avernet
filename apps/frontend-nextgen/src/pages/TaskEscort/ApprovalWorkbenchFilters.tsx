@@ -8,18 +8,17 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui';
-import type { ApprovalFilters } from '@/domain/approvalWorkbench';
+import type { WorkbenchFilters } from '@/stores/approvalWorkbenchStore';
 import { Search, SlidersHorizontal } from 'lucide-react';
 import { useState } from 'react';
 
 interface FilterDraft {
-  workflowId: string;
   inputKeyword: string;
   createdFrom: string;
   createdTo: string;
   empId: string;
 }
-const emptyDraft: FilterDraft = { workflowId: '', inputKeyword: '', createdFrom: '', createdTo: '', empId: '' };
+const emptyDraft: FilterDraft = { inputKeyword: '', createdFrom: '', createdTo: '', empId: '' };
 
 export function ApprovalWorkbenchFilters({
   filters,
@@ -28,8 +27,8 @@ export function ApprovalWorkbenchFilters({
   disabled,
   onChange,
 }: {
-  filters: ApprovalFilters;
-  setFilters: (patch: Partial<ApprovalFilters>) => void;
+  filters: WorkbenchFilters;
+  setFilters: (patch: Partial<WorkbenchFilters>) => void;
   isAdmin: boolean;
   disabled: boolean;
   onChange: () => void;
@@ -53,7 +52,6 @@ export function ApprovalWorkbenchFilters({
     }
     const empId = isAdmin && adminMode ? draft.empId.trim() : '';
     setFilters({
-      workflowId: draft.workflowId.trim() || undefined,
       inputKeyword: draft.inputKeyword || undefined,
       createdFrom: start ? start.getTime() / 1000 : undefined,
       createdTo: end ? end.getTime() / 1000 : undefined,
@@ -66,7 +64,6 @@ export function ApprovalWorkbenchFilters({
     setDraft(emptyDraft);
     setError(null);
     setFilters({
-      workflowId: undefined,
       inputKeyword: undefined,
       createdFrom: undefined,
       createdTo: undefined,
@@ -87,7 +84,7 @@ export function ApprovalWorkbenchFilters({
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
         <span className="inline-flex items-center gap-1.5">
           <SlidersHorizontal className="size-3.5" aria-hidden />
-          全局审批，不受当前工作流选择限制
+          当前工作流的审批
         </span>
         {isAdmin && (
           <label className="inline-flex cursor-pointer items-center gap-2 text-foreground">
@@ -106,15 +103,6 @@ export function ApprovalWorkbenchFilters({
         )}
       </div>
       <fieldset disabled={disabled} className="grid min-w-0 gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <label className="space-y-1.5 text-xs text-muted-foreground">
-          工作流 ID
-          <Input
-            value={draft.workflowId}
-            maxLength={256}
-            onChange={(event) => patchDraft({ workflowId: event.target.value })}
-            placeholder="精确工作流 ID"
-          />
-        </label>
         <label className="space-y-1.5 text-xs text-muted-foreground">
           输入关键字
           <Input

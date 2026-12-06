@@ -1,6 +1,7 @@
 import { Button } from '@/components/ui';
 import type { ApprovalItem } from '@/domain/approvalWorkbench';
 import { TASK_ESCORT_PATH } from '@/domain/taskEscortWorkspace/routes';
+import { workspaceApprovalSearch } from '@/services/taskEscortParity/workspaceNavigation';
 import { ArrowRight, Copy } from 'lucide-react';
 import { useState } from 'react';
 import { ApprovalPeople, ApprovalSnapshot, ApprovalStatus, approvalTime } from './ApprovalWorkbenchFields';
@@ -21,11 +22,7 @@ export function ApprovalWorkbenchTable({
     setCopied(null);
     try {
       const url = new URL(TASK_ESCORT_PATH, window.location.origin);
-      url.searchParams.set('view', 'workbench');
-      url.searchParams.set('tab', 'workbench');
-      url.searchParams.set('approvalId', String(item.cardId));
-      url.searchParams.delete('productNavigation');
-      url.searchParams.delete('demo');
+      url.search = workspaceApprovalSearch('', item.workflowId, item.cardId);
       await navigator.clipboard.writeText(url.toString());
       setCopied(item.cardId);
     } catch {

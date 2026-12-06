@@ -7,6 +7,7 @@ import type { ApprovalScope } from './types';
 import { useApprovalPrincipal } from './useApprovalPrincipal';
 
 export function useApprovalWorkbench(scope: ApprovalScope) {
+  const { workflowId } = scope;
   const auth = useApprovalPrincipal(scope);
   // A new render scope never observes even one frame of the old user's state.
   const store = useMemo(() => createApprovalWorkbenchStore(), [auth.base.token]);
@@ -24,6 +25,7 @@ export function useApprovalWorkbench(scope: ApprovalScope) {
       const version = snapshot.version;
       const params: ApprovalSearchParams = {
         ...snapshot.filters,
+        workflowId,
         role: snapshot.role,
         personalStatus: snapshot.tab,
         limit: snapshot.pageSize,
@@ -35,6 +37,9 @@ export function useApprovalWorkbench(scope: ApprovalScope) {
         try {
           const page = await approvalWorkbenchService.search(params, controller.signal);
           if (!valid()) return false;
+          if (page.items.some((row) => row.workflowId !== workflowId)) {
+            throw new Error('审批列表与当前工作流不匹配，请刷新后重试。');
+          }
           store.getState().setRead(version, { page, isLoading: false, error: null });
           return true;
         } catch (error) {
@@ -55,7 +60,7 @@ export function useApprovalWorkbench(scope: ApprovalScope) {
       pending.current?.controller.abort();
       reader.current = null;
     };
-  }, [auth.allowed, auth.isAllowed, store]);
+  }, [auth.allowed, auth.isAllowed, store, workflowId]);
 
   const refresh = useCallback((): Promise<boolean> => {
     if (!auth.isAllowed() || store.getState().version !== state.version || !reader.current)

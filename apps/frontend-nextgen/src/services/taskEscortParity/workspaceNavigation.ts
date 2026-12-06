@@ -4,6 +4,7 @@ const detailKeys = [
   'baseline',
   'current',
   'repairTaskId',
+  'approvalId',
   'runId',
   'analysisId',
   'issueSignature',
@@ -40,7 +41,7 @@ export function readWorkspacePage(search: string): PageId {
   if (view) return Object.prototype.hasOwnProperty.call(aliases, view) ? aliases[view] : 'dashboard';
   const tab = query.get('tab');
   if (tab === 'evolution') return query.get('evoTab') === 'remedies' ? 'experiences' : 'issues';
-  if (!tab) return 'runs';
+  if (!tab) return query.has('approvalId') ? 'workbench' : 'runs';
   return Object.prototype.hasOwnProperty.call(aliases, tab) ? aliases[tab] : 'dashboard';
 }
 
@@ -59,6 +60,15 @@ export function workspaceNavigationSearch(
   params: Record<string, string | undefined> = {},
 ): string {
   const query = new URLSearchParams(search);
+  // Leaving an ID-only link abandons the unconfirmed card before navigation fills in the default workflow.
+  if (
+    page !== 'workbench' &&
+    !query.has('workflowId') &&
+    query.has('approvalId') &&
+    readWorkspacePage(search) === 'workbench'
+  ) {
+    query.delete('approvalId');
+  }
   for (const [key, value] of Object.entries(params)) {
     if (value === undefined) query.delete(key);
     else query.set(key, value);
@@ -87,9 +97,27 @@ export function workspaceSelectionSearch(search: string, id: string, currentId: 
   const query = new URLSearchParams(search);
   query.delete('demo');
   query.delete('productNavigation');
+  if (query.has('approvalId') && readWorkspacePage(search) === 'workbench') {
+    // Preserve the page even when approvalId was the only routing marker.
+    if (!query.has('view') && !query.has('tab')) query.set('view', 'workbench');
+    // A deliberate pick abandons an unscoped link, even if it is the implicit first workflow.
+    if (!query.has('workflowId')) query.delete('approvalId');
+  }
   query.set('workflowId', id);
   if (id !== currentId) {
     for (const key of detailKeys) query.delete(key);
   }
   return `?${query.toString()}`;
+}
+
+export function readApprovalLinkId(value: string | null): number | null {
+  return value !== null && /^[1-9]\d*$/.test(value) && Number.isSafeInteger(Number(value)) ? Number(value) : null;
+}
+
+/** Both the embedded history entry and the standalone share link identify the resolved workflow. */
+export function workspaceApprovalSearch(search: string, workflowId: string, id: number | null): string {
+  return workspaceNavigationSearch(search, 'workbench', {
+    workflowId,
+    approvalId: id === null ? undefined : String(id),
+  });
 }
