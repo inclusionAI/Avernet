@@ -3052,6 +3052,17 @@ class BotService(BotServiceProtocol):
                     else:
                         bot["can_delete_bot"] = False
                         bot["can_upgrade_publish"] = False
+                    # 退回草稿守卫信号：failed 行附加「是否是可退回的最新版本」，
+                    # 老端 getAvailableActions FAILED 分支以该字段门控 resetToDraft
+                    # 动作（OpenSpec add-reset-draft-newer-version-guard，design D5）。
+                    if publish.get("status") == "failed" and publish.get("id"):
+                        try:
+                            bot["can_reset_to_draft"], _ = publish_service.can_reset_to_draft(
+                                publish_id
+                            )
+                        except Exception as e:
+                            logger.warning(f"[bot_service.search_bots] Failed to get can_reset_to_draft for publish {publish_id}: {e}")
+                            bot["can_reset_to_draft"] = False
                 else:
                     # 非服务型 bot 或无发布单，默认为 False
                     bot["can_delete_bot"] = False
