@@ -693,3 +693,59 @@ def test_caller_patch_rechecks_cli_membership_under_the_bot_lock(world, monkeypa
             patch.result(timeout=10)
     assert app.aggregate() == "owner"
     assert app.identities.list_draft_cli_call_types(app.bot["id"], "openclaw") == {}
+
+
+def test_direct_delete_allows_removing_manifest_direct_default_cli_preserving_exclusion(world):
+    from agentclaw.community.core.skill_center.cli_models import (
+        BotCliInstallation,
+        DefaultSkillSetCliExclusion,
+    )
+
+    app = world()
+    # Seed the ADR 0018 legal Direct state (exclusion + Installation) for a platform default CLI.
+    with app.db.transactional_orm_session() as session:
+        session.add(
+            DefaultSkillSetCliExclusion(
+                avernet_tenant="teamclaw", user_id="owner", bot_id="bot",
+                skill_set_id=int(app.default_id), cli_code="dataphin",
+            )
+        )
+        session.add(
+            BotCliInstallation(
+                avernet_tenant="teamclaw", env="dev", owner_id="owner",
+                bot_id="bot", cli_code="dataphin",
+            )
+        )
+    _data(app.client.delete(f"{CLIS}/dataphin?async=true"), 202)
+    app.drain()
+    # Exclusion stays intact; installation is removed, and fresh Direct POST still refuses platform default.
+    assert "dataphin" not in {
+        item["cli_code"] for item in _data(app.client.get(f"{SETS}/{app.default_id}/clis"))
+    }
+    assert app.client.post(CLIS, json={"cli_code": "dataphin"}).status_code == 409
+
+
+def test_direct_post_requeues_failed_delivery_and_pending_delivery_can_be_cancelled(world):
+    app = world()
+    app.engine.autorun = None
+    first = _data(app.client.post(f"{CLIS}?async=true", json={"cli_code": "first-cli"}), 202)
+    second = _data(app.client.post(f"{CLIS}?async=true", json={"cli_code": "second-cli"}), 202)
+    app.drain(rounds=2)
+    # second-cli is still pending behind running first-cli; cancelling it succeeds without touching desired state.
+    cancel_res = _data(app.client.post(f"{CLIS}/second-cli/install/cancel"), 200)
+    assert cancel_res["status"] == "succeeded"
+    assert app.listed()["second-cli"]["desired"] is True
+    assert app.listed()["second-cli"]["delivery_status"] == "cancelled"
+    assert _data(app.client.get(f"{BOT}/cli-operations/{second['operation_id']}"))["status"] == "cancelled"
+
+    # Re-posting Direct install on a cancelled/failed CLI re-queues a fresh delivery operation.
+    app.engine.autorun = "succeeded"
+    app.engine.finish(app.engine.active["draft"], "succeeded")
+    app.drain()
+    requeued = _data(app.client.post(f"{CLIS}?async=true", json={"cli_code": "second-cli"}), 202)
+    assert requeued["operation_id"] != second["operation_id"]
+    app.drain()
+    assert app.listed()["second-cli"]["installed"] is True
+    assert app.listed()["second-cli"]["delivery_status"] == "succeeded"
+    assert app.listed()["first-cli"]["installed"] is True
+    assert first["operation_id"] != requeued["operation_id"]

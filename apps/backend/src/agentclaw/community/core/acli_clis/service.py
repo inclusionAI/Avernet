@@ -383,6 +383,24 @@ class AcliCliService(AcliCliServiceProtocol):
         if target is None or target.action != action or target.cli_code != cli_code or not (
             await asyncio.to_thread(self._view, target)
         ).running:
+            if self._managed is not None and runtime.stage == PublishStage.DRAFT:
+                cancelled = await asyncio.to_thread(
+                    self._managed.repository.cancel_pending,
+                    scope=cli_set_scope(bot), bot_pk=int(bot["id"]),
+                    stage=runtime.stage.value, code=cli_code, action=action,
+                )
+                if cancelled is not None:
+                    return AcliOutcome(
+                        operation=AcliOperation(
+                            id=cancelled.operation_id,
+                            kind=OperationKind.CANCEL,
+                            action=action,
+                            cli_code=cli_code,
+                            stage=runtime.stage,
+                            status=OperationStatus.SUCCEEDED,
+                            step=None,
+                        )
+                    )
             raise AcliOperationNotActiveError(f"no {action} of {cli_code!r} is running")
         payload = self._payload(
             bot, runtime, entity_id=entity_id, actor_id=actor_id, kind=OperationKind.CANCEL,
@@ -497,6 +515,7 @@ class AcliCliService(AcliCliServiceProtocol):
             state = (
                 OperationStatus.RUNNING if delivery is not None
                 and delivery.operation_id == record.operation_id
+                and delivery.status in {"pending", "running"}
                 else OperationStatus.CANCELLED
             )
         elif status in (TaskStatus.PENDING, TaskStatus.RUNNING):

@@ -245,9 +245,14 @@ class CliControlPlaneCommands:
             if locked.id != bot["id"] or locked.active_engine != bot["active_engine"]:
                 raise SkillSetControlPlaneConflictError("SKILL_SET_STATE_CHANGED_RETRY")
             scope = CliSetScope(bot_id, owner_id, str(locked.active_engine), ())
+            set_claims = self._ordinary_cli_claims(session, scope, cli_code)
+            # ADR 0018: an existing Direct installation (e.g. exclusion + Installation
+            # created by Manifest) may be updated or removed via Direct API, while
+            # creating a Direct installation of a platform default from scratch stays blocked.
+            already_direct = not set_claims and self._cli_installed(session, scope, cli_code)
             require_direct_cli_control_allowed(
-                platform_default=cli_code in default_cli_items(locked.to_dict()),
-                set_managed=bool(self._ordinary_cli_claims(session, scope, cli_code)),
+                platform_default=cli_code in default_cli_items(locked.to_dict()) and not already_direct,
+                set_managed=bool(set_claims),
             )
             return set_cli_installed(
                 session, bot_id=bot_id, owner_id=owner_id, cli_code=cli_code, installed=installed,

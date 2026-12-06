@@ -88,7 +88,9 @@ class CliDeliveryRepository:
                 row = self._query(session, bot_pk, stage).filter_by(cli_code=code).one_or_none()
                 if row is None and action == AcliAction.UNINSTALL and not (explicit or code in defaults):
                     continue
-                if row is None or row.desired_action != action:
+                if row is None or row.desired_action != action or (
+                    explicit and row.status in {"failed", "cancelled"}
+                ):
                     row = self._queue(session, bot_pk, stage, code, action, row)
                 deliveries[code] = CliDelivery.from_row(row)
             if any(item.status in {"pending", "running"} for item in deliveries.values()):
@@ -169,3 +171,16 @@ class CliDeliveryRepository:
             if row is not None:
                 row.status = "cancelled"
                 row.last_error = None
+
+    def cancel_pending(
+        self, *, scope: CliSetScope, bot_pk: int, stage: str, code: str, action: AcliAction,
+    ) -> CliDelivery | None:
+        with self._locked(scope, bot_pk) as (session, _):
+            row = self._query(session, bot_pk, stage).filter_by(
+                cli_code=code, desired_action=action.value, status="pending",
+            ).one_or_none()
+            if row is None:
+                return None
+            row.status = "cancelled"
+            row.last_error = None
+            return CliDelivery.from_row(row)
