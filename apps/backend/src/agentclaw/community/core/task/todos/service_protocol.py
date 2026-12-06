@@ -17,6 +17,9 @@ from agentclaw.community.core.task.todos.models import (
 from agentclaw.community.core.task.todos.product_creation_models import TodoOwnerInput
 from agentclaw.community.core.task.todos.source_models import TodoSourceInput
 from agentclaw.community.core.task.todos.stage_models import TodoStageRecord
+from agentclaw.community.core.task.todos.todo_import_models import (
+    TodoImportAuditInput,
+)
 
 
 @runtime_checkable
@@ -53,6 +56,7 @@ class TodoServiceProtocol(Protocol):
         owner: TodoOwnerInput | None = None,
         source: TodoSourceInput | None = None,
         env: str | None = None,
+        import_audit: TodoImportAuditInput | None = None,
     ) -> TodoRecord: ...
 
     @abstractmethod

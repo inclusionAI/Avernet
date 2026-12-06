@@ -15,6 +15,10 @@ if TYPE_CHECKING:
         TodoOwnerInput,
     )
     from agentclaw.community.core.task.todos.source_models import TodoSourceInput
+    from agentclaw.community.core.task.todos.todo_import_models import (
+        TodoImportOutcome,
+        TodoImportTriggerContext,
+    )
 
 
 @runtime_checkable
@@ -34,6 +38,35 @@ class TodoProductCreationServiceProtocol(Protocol):
         source: TodoSourceInput | None = None,
         env: str | None = None,
     ) -> TodoRecord: ...
+
+    @abstractmethod
+    def import_todo(
+        self,
+        *,
+        space_id: int,
+        actor_id: str,
+        title: str,
+        description: str,
+        executor: TodoExecutorSelection,
+        owner: TodoOwnerInput,
+        source: TodoSourceInput,
+        trigger: TodoImportTriggerContext,
+        env: str | None = None,
+    ) -> TodoImportOutcome:
+        """Create or refresh one imported Todo through the single import path."""
+        ...
+
+    @abstractmethod
+    def record_import_failure(
+        self,
+        *,
+        space_id: int,
+        source: TodoSourceInput,
+        trigger: TodoImportTriggerContext,
+        detail: str,
+    ) -> None:
+        """Best-effort audit for a failed import attempt."""
+        ...
 
     @abstractmethod
     async def import_dima_todos(

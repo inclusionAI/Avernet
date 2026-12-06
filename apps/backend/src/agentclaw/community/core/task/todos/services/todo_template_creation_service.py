@@ -44,6 +44,9 @@ from agentclaw.community.core.task.todos.stage_models import (
 from agentclaw.community.core.task.todos.template_creation_protocol import (
     TodoTemplateCreationServiceProtocol,
 )
+from agentclaw.community.core.task.todos.todo_import_models import (
+    TodoImportAuditInput,
+)
 from agentclaw.community.core.task.todos.template_management_models import (
     TodoTemplateStatus,
     TodoTemplateVersionStatus,
@@ -83,6 +86,7 @@ class TodoTemplateCreationService(TodoTemplateCreationServiceProtocol):
         bindings: Mapping[str, object],
         source: TodoSourceInput | None = None,
         env: str | None = None,
+        import_audit: TodoImportAuditInput | None = None,
     ) -> TodoRecord:
         space_id = self._positive_int(space_id, "space_id")
         actor_id = self._text(actor_id, "actor_id", MAX_ACTOR_ID_LENGTH)
@@ -156,11 +160,16 @@ class TodoTemplateCreationService(TodoTemplateCreationServiceProtocol):
             state_reason=first.state_reason,
             requested_action=first.requested_action,
         )
+        create_args: dict[str, object] = {
+            "record": todo,
+            "participant_bindings": tuple(concrete.values()),
+            "stages": stages,
+            "source": source,
+        }
+        if import_audit is not None:
+            create_args["import_audit"] = import_audit
         return self._repository.create_todo_with_stages(
-            record=todo,
-            participant_bindings=tuple(concrete.values()),
-            stages=stages,
-            source=source,
+            **create_args,  # type: ignore[arg-type]
         )
 
     def _resolve_bindings(
