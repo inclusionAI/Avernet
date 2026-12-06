@@ -4,6 +4,7 @@ use super::config::A2aConfig;
 
 pub(super) fn card(config: &A2aConfig, provider: &str, bot: &str) -> AgentCard {
     let endpoint = config.endpoint(provider, bot);
+    let bearer = config.auth == super::config::Auth::Bearer;
     AgentCard {
         name: bot.into(),
         description: "Coding agent served by bcs-bridge".into(),
@@ -14,7 +15,10 @@ pub(super) fn card(config: &A2aConfig, provider: &str, bot: &str) -> AgentCard {
         ],
         capabilities: AgentCapabilities {
             streaming: Some(true), push_notifications: Some(false),
-            extended_agent_card: Some(false), extensions: None,
+            extended_agent_card: Some(false), extensions: Some(vec![a2a::AgentExtension {
+                uri: super::tools::URI.into(), description: Some("Observe tool calls and results".into()),
+                required: Some(false), params: None,
+            }]),
         },
         default_input_modes: vec!["text/plain".into()],
         default_output_modes: vec!["text/plain".into()],
@@ -24,10 +28,10 @@ pub(super) fn card(config: &A2aConfig, provider: &str, bot: &str) -> AgentCard {
             tags: vec!["coding".into()], examples: None, input_modes: None,
             output_modes: None, security_requirements: None,
         }],
-        security_schemes: Some(HashMap::from([("bearer".into(), SecurityScheme::HttpAuth(HttpAuthSecurityScheme {
+        security_schemes: bearer.then(|| HashMap::from([("bearer".into(), SecurityScheme::HttpAuth(HttpAuthSecurityScheme {
             scheme: "Bearer".into(), bearer_format: None, description: None,
         }))])),
-        security_requirements: Some(vec![HashMap::from([("bearer".into(), vec![])])]),
+        security_requirements: Some(if bearer { vec![HashMap::from([("bearer".into(), vec![])])] } else { vec![] }),
         provider: None, documentation_url: None, icon_url: None, signatures: None,
     }
 }

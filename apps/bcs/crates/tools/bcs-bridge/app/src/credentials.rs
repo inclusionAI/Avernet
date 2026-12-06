@@ -21,6 +21,16 @@ pub(crate) const MAX_TOKEN_BYTES: usize = 16 * 1024;
 /// only for gateway-mode configurations.
 pub trait CredentialSource: Send + Sync {
     fn webhook_token(&self, provider_id: &str) -> Result<String>;
+
+    /// A missing registry entry may disable the webhook on an explicitly anonymous A2A Provider.
+    /// Invalid registries and failures from other credential backends still fail startup.
+    fn optional_webhook_token(&self, provider_id: &str) -> Result<Option<String>> {
+        match self.webhook_token(provider_id) {
+            Ok(token) => Ok(Some(token)),
+            Err(error) if error.is::<MissingCredential>() => Ok(None),
+            Err(error) => Err(error),
+        }
+    }
 }
 
 /// Reads the `BCS_BRIDGE_PROVIDER_TOKENS` JSON object (Provider ID -> token).
@@ -43,6 +53,15 @@ pub fn read_env(name: &str) -> Result<Option<String>> {
     }
 }
 
+#[derive(Debug)]
+struct MissingCredential(&'static str);
+impl fmt::Display for MissingCredential {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "Provider has no webhook credential configured in {}", self.0)
+    }
+}
+impl std::error::Error for MissingCredential {}
+
 /// A validated Provider ID -> webhook token registry.
 pub struct ProviderTokens {
     credentials: BTreeMap<String, String>,
@@ -64,7 +83,7 @@ impl ProviderTokens {
 
     pub fn token_for(&self, provider_id: &str) -> Result<&str> {
         self.credentials.get(provider_id).map(String::as_str).ok_or_else(|| {
-            anyhow!("Provider has no webhook credential configured in {}", self.source)
+            MissingCredential(self.source).into()
         })
     }
 }

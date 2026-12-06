@@ -2,18 +2,36 @@
 use std::{sync::{Arc, Mutex}, time::{Duration, Instant}};
 use a2a::{A2AError, Artifact, Message, Part, Role, StreamResponse, Task, TaskState, TaskStatus,
     TaskArtifactUpdateEvent, TaskStatusUpdateEvent};
-use futures::stream::BoxStream;
+use futures::{StreamExt, stream::BoxStream};
 use tokio::sync::broadcast;
 use crate::run::RunHandle;
 
 pub(super) const MAX_TEXT_BYTES: usize = 1024 * 1024;
+// Even six-byte JSON escapes fit the consumer's 1 MiB SSE limit, including envelopes.
+pub(super) const CHUNK_BYTES: usize = 128 * 1024;
+pub(super) type TaskStream = BoxStream<'static, Result<Arc<StreamResponse>, A2AError>>;
+
+fn chunks(mut text: &str) -> impl Iterator<Item = &str> {
+    let mut first = true;
+    std::iter::from_fn(move || {
+        if !first && text.is_empty() { return None; }
+        first = false;
+        let end = text.floor_char_boundary(CHUNK_BYTES.min(text.len()));
+        let (chunk, tail) = text.split_at(end);
+        text = tail;
+        Some(chunk)
+    })
+}
+
 pub(super) const TASK_TTL: Duration = Duration::from_secs(300);
 
 pub(super) struct TaskEntry {
     pub bot: String,
     pub id: String,
     pub context: String,
+    admitted: TaskStatus,
     inner: Mutex<Projection>,
+    tools_events: broadcast::Sender<Arc<StreamResponse>>,
     events: broadcast::Sender<Arc<StreamResponse>>,
 }
 
@@ -22,6 +40,7 @@ struct Projection {
     handle: Option<RunHandle>,
     finished: Option<Instant>,
     progress_bytes: usize,
+    pending_answer: Option<String>,
 }
 
 fn status(state: TaskState, message: Option<&str>, id: &str, context: &str) -> TaskStatus {
@@ -47,8 +66,9 @@ impl TaskEntry {
             status: status(TaskState::Working, None, &id, &context),
             artifacts: None, history: Some(vec![input]), metadata: None,
         };
-        Self { bot, id, context, inner: Mutex::new(Projection { task, handle: Some(handle), finished: None, progress_bytes: 0 }),
-            events: broadcast::channel(64).0 }
+        Self { bot, id, context, admitted: task.status.clone(),
+            inner: Mutex::new(Projection { task, handle: Some(handle), finished: None, progress_bytes: 0, pending_answer: None }),
+            events: broadcast::channel(64).0, tools_events: broadcast::channel(64).0 }
     }
 
     pub fn expired(&self) -> bool {
@@ -70,43 +90,37 @@ impl TaskEntry {
         task
     }
 
-    pub fn matches_filter(&self, request: &a2a::ListTasksRequest) -> bool {
+    pub fn filtered_timestamp(&self, request: &a2a::ListTasksRequest) -> Option<chrono::DateTime<chrono::Utc>> {
         let projection = self.inner.lock().unwrap_or_else(|p| p.into_inner());
-        request.context_id.as_ref().is_none_or(|id| id == &self.context)
+        let matched = request.context_id.as_ref().is_none_or(|id| id == &self.context)
             && request.status.as_ref().is_none_or(|state| state == &projection.task.status.state)
-            && request.status_timestamp_after.is_none_or(|after| projection.task.status.timestamp.is_some_and(|at| at > after))
+            && request.status_timestamp_after.is_none_or(|after| projection.task.status.timestamp.is_some_and(|at| at > after));
+        projection.task.status.timestamp.filter(|_| matched)
     }
 
     /// Progress chunks are transient status messages, not append-only answers.
     /// Retain only the latest chunk for snapshots; bound total progress per Task.
     pub fn progress(&self, text: &str) -> Result<(), ()> {
         let mut projection = self.inner.lock().unwrap_or_else(|p| p.into_inner());
-        if projection.finished.is_some() || projection.task.artifacts.is_some() || text.is_empty() { return Ok(()); }
+        if projection.finished.is_some() || projection.pending_answer.is_some() || text.is_empty() { return Ok(()); }
         let size = projection.progress_bytes.saturating_add(text.len());
         if size > MAX_TEXT_BYTES { return Err(()); }
         projection.progress_bytes = size;
-        projection.task.status = status(TaskState::Working, Some(text), &self.id, &self.context);
-        let _ = self.events.send(Arc::new(StreamResponse::StatusUpdate(TaskStatusUpdateEvent {
-            task_id: self.id.clone(), context_id: self.context.clone(),
-            status: projection.task.status.clone(), metadata: None,
-        })));
+        for chunk in chunks(text) {
+            projection.task.status = status(TaskState::Working, Some(chunk), &self.id, &self.context);
+            self.publish(self.status_update(projection.task.status.clone()));
+        }
         Ok(())
     }
 
-    /// Publish the authoritative final text exactly as returned by the engine.
-    /// No provisional prefix exists for an append-only consumer to retract.
+    /// Stage the authoritative answer until cleanup. This keeps every live
+    /// subscription snapshot truthful without putting an oversized artifact in it.
     pub fn answer(&self, text: &str) -> Result<(), ()> {
         let mut projection = self.inner.lock().unwrap_or_else(|p| p.into_inner());
         if projection.finished.is_some() { return Ok(()); }
         if text.len() > MAX_TEXT_BYTES { return Err(()); }
-        let artifact = Artifact { artifact_id: "answer".into(), name: None, description: None,
-            parts: vec![Part::text(text)], metadata: None, extensions: None };
-        projection.task.artifacts = Some(vec![artifact.clone()]);
+        projection.pending_answer = Some(text.to_owned());
         projection.task.status.message = None;
-        let _ = self.events.send(Arc::new(StreamResponse::ArtifactUpdate(TaskArtifactUpdateEvent {
-            task_id: self.id.clone(), context_id: self.context.clone(), artifact,
-            append: Some(false), last_chunk: Some(true), metadata: None,
-        })));
         Ok(())
     }
 
@@ -114,13 +128,49 @@ impl TaskEntry {
     pub fn finish(&self, state: TaskState, message: Option<&str>) {
         let mut projection = self.inner.lock().unwrap_or_else(|p| p.into_inner());
         if projection.finished.is_some() { return; }
+        if let Some(answer) = projection.pending_answer.take().filter(|_| state == TaskState::Completed) {
+            for event in self.answer_chunks(&answer) { self.publish(event); }
+            projection.task.artifacts = Some(vec![answer_artifact(&answer)]);
+        }
         projection.task.status = status(state, message, &self.id, &self.context);
         projection.finished = Some(Instant::now());
         projection.handle = None;
-        let _ = self.events.send(Arc::new(StreamResponse::StatusUpdate(TaskStatusUpdateEvent {
-            task_id: self.id.clone(), context_id: self.context.clone(),
-            status: projection.task.status.clone(), metadata: None,
-        })));
+        self.publish(self.status_update(projection.task.status.clone()));
+    }
+
+    fn status_update(&self, status: TaskStatus) -> StreamResponse {
+        StreamResponse::StatusUpdate(TaskStatusUpdateEvent { task_id: self.id.clone(), context_id: self.context.clone(), status, metadata: None })
+    }
+
+    fn publish(&self, event: StreamResponse) {
+        let event = Arc::new(event);
+        let _ = self.tools_events.send(event.clone());
+        let _ = self.events.send(event);
+    }
+
+    // Live only. Never place tool payloads in Get/List/history or the plain stream.
+    pub fn tool(&self, data: serde_json::Value) {
+        if self.tools_events.receiver_count() == 0 { return; }
+        let projection = self.inner.lock().unwrap_or_else(|p| p.into_inner());
+        if projection.finished.is_some() || projection.pending_answer.is_some() { return; }
+        let mut message = Message::new(Role::Agent, vec![Part::data(data)]);
+        message.task_id = Some(self.id.clone()); message.context_id = Some(self.context.clone());
+        message.extensions = Some(vec![super::tools::URI.into()]);
+        let mut current = projection.task.status.clone();
+        current.message = Some(message); current.timestamp = Some(chrono::Utc::now());
+        let _ = self.tools_events.send(Arc::new(self.status_update(current)));
+    }
+
+    fn answer_chunks(&self, text: &str) -> Vec<StreamResponse> {
+        let mut chunks = chunks(text).peekable();
+        let mut events = Vec::new();
+        while let Some(chunk) = chunks.next() {
+            events.push(StreamResponse::ArtifactUpdate(TaskArtifactUpdateEvent {
+                task_id: self.id.clone(), context_id: self.context.clone(), artifact: answer_artifact(chunk),
+                append: Some(!events.is_empty()), last_chunk: Some(chunks.peek().is_none()), metadata: None,
+            }));
+        }
+        events
     }
 
     pub fn cancel(&self) -> Result<(), A2AError> {
@@ -142,29 +192,44 @@ impl TaskEntry {
         }
     }
 
-    pub fn stream(&self, history: Option<i32>) -> BoxStream<'static, Result<Arc<StreamResponse>, A2AError>> {
-        // Subscription and initial snapshot share the publisher lock: no lost or
-        // duplicated prefix when an engine event races this HTTP request.
+    pub fn stream(&self, history: Option<i32>, tools: bool, subscribe: bool) -> Result<TaskStream, A2AError> {
+        // The terminal check, first snapshot and receiver are one atomic observation.
         let projection = self.inner.lock().unwrap_or_else(|p| p.into_inner());
-        let receiver = self.events.subscribe();
-        let initial = Self::snapshot_locked(&projection, history);
-        let done = initial.status.state.is_terminal();
-        Box::pin(futures::stream::unfold((Some(initial), receiver, done), |(initial, mut receiver, done)| async move {
-            if let Some(task) = initial {
-                return Some((Ok(Arc::new(StreamResponse::Task(task))), (None, receiver, done)));
-            }
+        let done = projection.task.status.state.is_terminal();
+        if subscribe && done { return Err(A2AError::unsupported_operation("Task is terminal; use GetTask")); }
+        let receiver = if tools { self.tools_events.subscribe() } else { self.events.subscribe() };
+        let mut initial = Self::snapshot_locked(&projection, history);
+        let mut prefix = Vec::new();
+        // Re-deliver a large retained answer in artifact chunks on send retries, using
+        // the original admission status before replaying terminal (never after terminal).
+        if let Some(text) = initial.artifacts.as_ref().and_then(|a| a.first()).and_then(|a| a.parts[0].as_text()).filter(|t| t.len() > CHUNK_BYTES) {
+            prefix = self.answer_chunks(text);
+            initial.artifacts = None;
+            prefix.push(self.status_update(initial.status.clone()));
+            initial.status = self.admitted.clone();
+        }
+        // historyLength is a maximum; optional input history remains available via GetTask.
+        if initial.history.is_some() && serde_json::to_vec(&initial).is_ok_and(|v| v.len() > MAX_TEXT_BYTES - 16384) { initial.history = None; }
+        let prefix = std::iter::once(StreamResponse::Task(initial)).chain(prefix).map(|e| Ok(Arc::new(e)));
+        let live = futures::stream::unfold((receiver, done), |(mut receiver, done)| async move {
             if done { return None; }
             match receiver.recv().await {
                 Ok(event) => {
                     let done = matches!(event.as_ref(), StreamResponse::StatusUpdate(update) if update.status.state.is_terminal());
-                    Some((Ok(event), (None, receiver, done)))
+                    Some((Ok(event), (receiver, done)))
                 }
                 Err(broadcast::error::RecvError::Lagged(_)) => Some((Err(A2AError::internal(
-                    "Stream consumer fell behind; query or subscribe to the Task again")), (None, receiver, true))),
+                    "Stream consumer fell behind; query or subscribe to the Task again")), (receiver, true))),
                 Err(broadcast::error::RecvError::Closed) => None,
             }
-        }))
+        });
+        Ok(futures::stream::iter(prefix).chain(live).boxed())
     }
+}
+
+fn answer_artifact(text: &str) -> Artifact {
+    Artifact { artifact_id: "answer".into(), name: None, description: None,
+        parts: vec![Part::text(text)], metadata: None, extensions: None }
 }
 
 #[cfg(test)]
@@ -179,7 +244,7 @@ mod tests {
     async fn snapshots_keep_latest_progress_and_lag_fails_only_subscription() {
         let entry = entry();
         entry.progress("prefix").unwrap();
-        let mut stream = entry.stream(None);
+        let mut stream = entry.stream(None, false, true).unwrap();
         let first = stream.next().await.unwrap().unwrap();
         let StreamResponse::Task(task) = first.as_ref() else { panic!("snapshot expected") };
         assert!(task.artifacts.is_none());
@@ -199,6 +264,15 @@ mod tests {
         entry.finish(TaskState::Completed, None);
         assert_eq!(entry.wait(None).await.status.state, TaskState::Completed);
         assert_eq!(entry.snapshot(None).artifacts.unwrap()[0].parts[0].as_text(), Some("final"));
+    }
+    #[test]
+    fn subscribe_checks_all_terminal_states_but_a_retried_send_can_read_them() {
+        for state in [TaskState::Completed, TaskState::Failed, TaskState::Canceled, TaskState::Rejected] {
+            let entry = entry();
+            entry.finish(state, None);
+            assert_eq!(entry.stream(None, true, true).err().unwrap().code, a2a::error_code::UNSUPPORTED_OPERATION);
+            assert!(entry.stream(None, false, false).is_ok());
+        }
     }
     #[test]
     fn terminal_immutability_size_limits_history_and_expiry() {

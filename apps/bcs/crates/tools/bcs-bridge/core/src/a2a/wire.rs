@@ -6,17 +6,19 @@ use axum::{body::Bytes, extract::{Path, Query, State, rejection::QueryRejection}
 use futures::{StreamExt, stream::BoxStream};
 use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::{Value, json};
-use super::{Services, service::{Service, validate_common}, task::TaskEntry};
+use super::{Services, service::{Service, validate_common}, task::TaskStream};
 
 fn authorized(services: &Services, provider: &str, bot: &str, headers: &HeaderMap) -> Result<Arc<Service>, Response> {
     let unauthorized = || (StatusCode::UNAUTHORIZED, [("www-authenticate", "Bearer")],
         Json(json!({"code":16,"message":"Unauthorized"}))).into_response();
     let service = services.get(provider).ok_or_else(unauthorized)?;
-    let token = service.state.config.bcs_to_provider_token.as_deref().ok_or_else(unauthorized)?;
-    let value = headers.get("authorization").and_then(|value| value.to_str().ok()).unwrap_or("");
-    let valid = value.split_once(' ').is_some_and(|(scheme, credential)| scheme.eq_ignore_ascii_case("bearer")
-        && credential.as_bytes() == token.as_bytes());
-    if !valid { return Err(unauthorized()); }
+    if service.state.config.a2a.as_ref().is_none_or(|a| a.auth != super::config::Auth::None) {
+        let token = service.state.config.bcs_to_provider_token.as_deref().ok_or_else(unauthorized)?;
+        let value = headers.get("authorization").and_then(|value| value.to_str().ok()).unwrap_or("");
+        let valid = value.split_once(' ').is_some_and(|(scheme, credential)| scheme.eq_ignore_ascii_case("bearer")
+            && credential.as_bytes() == token.as_bytes());
+        if !valid { return Err(unauthorized()); }
+    }
     if service.state.config.bot(bot).is_none() { return Err(StatusCode::NOT_FOUND.into_response()); }
     Ok(service.clone())
 }
@@ -40,8 +42,9 @@ fn parse(headers: &HeaderMap, body: &[u8]) -> Result<Value, A2AError> {
 fn rest_error(error: A2AError) -> Response {
     let code = match error.code {
         a2a::error_code::TASK_NOT_FOUND => 5,
-        a2a::error_code::TASK_NOT_CANCELABLE | a2a::error_code::VERSION_NOT_SUPPORTED => 9,
-        a2a::error_code::UNSUPPORTED_OPERATION | a2a::error_code::METHOD_NOT_FOUND
+        a2a::error_code::TASK_NOT_CANCELABLE | a2a::error_code::VERSION_NOT_SUPPORTED
+            | a2a::error_code::UNSUPPORTED_OPERATION => 9,
+        a2a::error_code::METHOD_NOT_FOUND
             | a2a::error_code::PUSH_NOTIFICATION_NOT_SUPPORTED => 12,
         a2a::error_code::INTERNAL_ERROR => 13,
         _ => 3,
@@ -60,8 +63,13 @@ fn encode<T: serde::Serialize>(value: T) -> Result<Value, A2AError> {
     serde_json::to_value(value).map_err(|_| A2AError::internal("Response encoding failed"))
 }
 
-fn stream(task: &TaskEntry, history: Option<i32>, rpc: Option<Value>) -> Response {
-    let events: BoxStream<'static, Result<Event, Infallible>> = Box::pin(task.stream(history).map(move |event| {
+fn tools_requested(headers: &HeaderMap) -> bool {
+    headers.get_all("a2a-extensions").iter().filter_map(|h| h.to_str().ok())
+        .flat_map(|list| list.split(',')).any(|uri| uri.trim() == super::tools::URI)
+}
+
+fn stream(source: TaskStream, rpc: Option<Value>, tools: bool) -> Response {
+    let events: BoxStream<'static, Result<Event, Infallible>> = Box::pin(source.map(move |event| {
         let value = match event {
             Ok(event) => match &rpc {
                 Some(id) => json!({"jsonrpc":"2.0", "id":id, "result":event.as_ref()}),
@@ -74,7 +82,9 @@ fn stream(task: &TaskEntry, history: Option<i32>, rpc: Option<Value>) -> Respons
         };
         Ok(Event::default().data(value.to_string()))
     }));
-    Sse::new(events).keep_alive(KeepAlive::new().interval(Duration::from_secs(15))).into_response()
+    let mut response = Sse::new(events).keep_alive(KeepAlive::new().interval(Duration::from_secs(15))).into_response();
+    if tools { response.headers_mut().insert("a2a-extensions", super::tools::URI.parse().expect("static extension URI")); }
+    response
 }
 
 pub(super) async fn send(State(services): State<Services>, Path((provider, bot)): Path<(String, String)>, headers: HeaderMap, body: Bytes) -> Response {
@@ -88,14 +98,15 @@ async fn send_http(services: Services, provider: String, bot: String, headers: H
     let request: SendMessageRequest = match version(&headers).and_then(|_| parse(&headers, &body)).and_then(decode) {
         Ok(request) => request, Err(error) => return rest_error(error),
     };
-    match send_operation(service, &bot, request, streaming, None).await { Ok(response) => response, Err(error) => rest_error(error) }
+    match send_operation(service, &bot, request, streaming, None, tools_requested(&headers)).await { Ok(response) => response, Err(error) => rest_error(error) }
 }
 
-async fn send_operation(service: Arc<Service>, bot: &str, request: SendMessageRequest, streaming: bool, rpc: Option<Value>) -> Result<Response, A2AError> {
+async fn send_operation(service: Arc<Service>, bot: &str, request: SendMessageRequest, streaming: bool, rpc: Option<Value>, tools: bool) -> Result<Response, A2AError> {
     let history = request.configuration.as_ref().and_then(|config| config.history_length);
     let immediate = request.configuration.as_ref().is_some_and(|config| config.return_immediately == Some(true));
-    let task = service.send(bot, request).await?;
-    if streaming { return Ok(stream(&task, history, rpc)); }
+    let admission = service.send(bot, request, streaming.then_some(tools)).await?;
+    if let Some(events) = admission.events { return Ok(stream(events, rpc, tools)); }
+    let task = admission.task;
     let result = if immediate { task.snapshot(history) } else { task.wait(history).await };
     let value = encode(a2a::SendMessageResponse::Task(result))?;
     Ok(Json(match rpc { Some(id) => json!({"jsonrpc":"2.0","id":id,"result":value}), None => value }).into_response())
@@ -146,7 +157,8 @@ pub(super) async fn task_action(State(services): State<Services>, Path((provider
             "subscribe" => {
                 let request: a2a::SubscribeToTaskRequest = decode(value)?;
                 validate_common(request.tenant.as_deref(), None)?;
-                Ok(stream(service.get(&bot, id).await?.as_ref(), None, None))
+                let tools = tools_requested(&headers);
+                Ok(stream(service.get(&bot, id).await?.stream(None, tools, true)?, None, tools))
             }
             _ => Err(A2AError::unsupported_operation("Unknown Task operation")),
         }
@@ -165,11 +177,15 @@ pub(super) async fn rpc(State(services): State<Services>, Path((provider, bot)):
     }
     if let Err(error) = version(&headers) { return rpc_error(id, error); }
     let method = envelope["method"].as_str().unwrap_or_default();
+    // Reserve bounded space for the echoed ID in every encoded SSE frame.
+    if matches!(method, "SendStreamingMessage" | "SubscribeToTask") && id.is_string() && id.to_string().len() > 8192 {
+        return rpc_error(id, A2AError::invalid_request("Streaming request ID exceeds the size limit"));
+    }
     let params = envelope.get("params").cloned().unwrap_or_else(|| json!({}));
     let result = async {
         if !params.is_object() { return Err(A2AError::invalid_params("Named parameters are required")); }
         match method {
-            "SendMessage" | "SendStreamingMessage" => send_operation(service, &bot, decode(params)?, method == "SendStreamingMessage", Some(id.clone())).await,
+            "SendMessage" | "SendStreamingMessage" => send_operation(service, &bot, decode(params)?, method == "SendStreamingMessage", Some(id.clone()), tools_requested(&headers)).await,
             "GetTask" => {
                 let request: a2a::GetTaskRequest = decode(params)?;
                 validate_common(request.tenant.as_deref(), request.history_length)?;
@@ -185,7 +201,8 @@ pub(super) async fn rpc(State(services): State<Services>, Path((provider, bot)):
             "SubscribeToTask" => {
                 let request: a2a::SubscribeToTaskRequest = decode(params)?;
                 validate_common(request.tenant.as_deref(), None)?;
-                Ok(stream(service.get(&bot, &request.id).await?.as_ref(), None, Some(id.clone())))
+                let tools = tools_requested(&headers);
+                Ok(stream(service.get(&bot, &request.id).await?.stream(None, tools, true)?, Some(id.clone()), tools))
             }
             "ListTasks" => {
                 let tasks = service.list(&bot, decode(params)?).await?;

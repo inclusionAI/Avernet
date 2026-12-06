@@ -19,7 +19,9 @@ async fn cards_are_opt_in_scoped_sdk_compatible_and_do_not_trust_host_headers() 
     assert_eq!(card.name, "worker");
     assert_eq!(card.capabilities.streaming, Some(true));
     assert_eq!(card.capabilities.push_notifications, Some(false));
-    assert!(card.capabilities.extensions.is_none());
+    let extensions = card.capabilities.extensions.unwrap();
+    assert_eq!(extensions.len(), 1); assert!(extensions[0].uri.ends_with("/tools/v2.md"));
+    assert_eq!(extensions[0].required, Some(false));
     assert_eq!(card.supported_interfaces.len(), 2);
     assert_eq!(card.supported_interfaces[0].protocol_binding, "HTTP+JSON");
     assert_eq!(card.supported_interfaces[1].protocol_binding, "JSONRPC");
@@ -114,11 +116,11 @@ async fn disconnect_does_not_abort_and_subscription_can_recover_task_snapshot() 
     assert_eq!(frames.last().unwrap()["statusUpdate"]["status"]["state"], "TASK_STATE_COMPLETED");
     let task = server.terminal("p", "worker", &id).await;
     assert_eq!(task.artifacts.unwrap()[0].parts[0].as_text(), Some("答复: hold"));
-    // A terminal subscription is a single authoritative snapshot and closes.
+    // New subscriptions to a terminal Task fail before opening SSE (A2A 1.0 §3.1.6).
     let response = server.post("p", "worker", &format!("/tasks/{id}:subscribe")).send().await.unwrap();
-    let frames = events(&response.text().await.unwrap());
-    assert_eq!(frames.len(), 1);
-    assert_eq!(frames[0]["task"]["status"]["state"], "TASK_STATE_COMPLETED");
+    assert_eq!(response.status(), 400);
+    let error: Value = response.json().await.unwrap();
+    assert_eq!(error["code"], 9); assert_eq!(error["details"][0]["reason"], "UNSUPPORTED_OPERATION");
     server.close().await;
 }
 
@@ -260,5 +262,17 @@ async fn concurrent_retries_start_one_engine_and_opaque_bot_refs_remain_one_rout
     assert!(responses.iter().all(|response| response["task"]["id"] == id));
     let _ = server.post("p", "coder/中?#", &format!("/tasks/{id}:cancel")).send().await.unwrap();
     assert_eq!(server.mock.turns.lock().unwrap().len(), 1);
+    server.close().await;
+}
+
+#[tokio::test]
+async fn list_orders_by_last_status_change_not_creation_id() {
+    let server = Server::new(&[("p", &["worker"])], true).await;
+    let first: Value = server.post("p", "worker", "/message:send").json(&asynchronous("older", "wait")).send().await.unwrap().json().await.unwrap();
+    let id = first["task"]["id"].as_str().unwrap();
+    let second: Value = server.post("p", "worker", "/message:send").json(&request("newer", "done")).send().await.unwrap().json().await.unwrap();
+    server.post("p", "worker", &format!("/tasks/{id}:cancel")).send().await.unwrap().error_for_status().unwrap();
+    let list: Value = server.get("p", "worker", "/tasks").send().await.unwrap().json().await.unwrap();
+    assert_eq!(list["tasks"][0]["id"], id); assert_eq!(list["tasks"][1]["id"], second["task"]["id"]);
     server.close().await;
 }

@@ -168,7 +168,8 @@ impl ProviderConfig {
                 if self.listen.is_none() {
                     return Err(ConfigError::Invalid("gateway requires listen"));
                 }
-                if self.bcs_to_provider_token.as_deref().is_none_or(|token| token.trim().is_empty()) {
+                let anonymous_a2a = self.a2a.as_ref().is_some_and(|a| a.auth == crate::a2a::config::Auth::None);
+                if self.bcs_to_provider_token.as_deref().map_or(!anonymous_a2a, |token| token.trim().is_empty()) {
                     return Err(ConfigError::Invalid("gateway requires a nonempty bcs_to_provider_token"));
                 }
             }

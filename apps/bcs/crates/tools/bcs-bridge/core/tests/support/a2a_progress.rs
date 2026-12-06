@@ -108,3 +108,42 @@ async fn rest_and_jsonrpc_stream_progress_separately_from_codex_and_claude_answe
         }
     }
 }
+
+#[tokio::test]
+async fn optional_tool_observations_are_scoped_to_each_subscriber() {
+    let server = Server::new(&[("p", &["worker"])], true).await;
+    let mut plain = Events::new(server.post("p", "worker", "/message:stream").header("a2a-extensions", "unsupported")
+        .json(&request("m-tools", "tools")).send().await.unwrap(), false);
+    let Some(StreamResponse::Task(initial)) = plain.next().await else { panic!("initial task expected") };
+    let id = initial.id;
+    let card: a2a::AgentCard = server.get("p", "worker", "/.well-known/agent-card.json").send().await.unwrap().json().await.unwrap();
+    let extensions = card.capabilities.extensions.unwrap(); let uri = &extensions[0].uri;
+    let response = server.post("p", "worker", "").header("a2a-extensions", "unknown")
+        .header("a2a-extensions", format!("also-unknown, {uri}"))
+        .json(&json!({"jsonrpc":"2.0","id":11,"method":"SubscribeToTask","params":{"id":id}})).send().await.unwrap();
+    assert_eq!(response.headers()["a2a-extensions"].to_str().unwrap(), uri);
+    let mut observer = Events::new(response, true);
+    assert!(matches!(observer.next().await, Some(StreamResponse::Task(_))));
+    server.mock.progress_start.cancel();
+    for phase in ["start", "result"] {
+        let Some(StreamResponse::StatusUpdate(update)) = observer.next().await else { panic!("tool status expected") };
+        let message = update.status.message.unwrap(); assert_eq!(message.task_id.as_ref(), Some(&id));
+        assert_eq!(message.extensions.as_ref().unwrap(), std::slice::from_ref(uri));
+        assert_eq!(serde_json::to_value(message.parts).unwrap()[0]["data"]["phase"], phase);
+    }
+    for path in [format!("/tasks/{id}"), "/tasks".to_string()] {
+        let body = server.get("p", "worker", &path).send().await.unwrap().text().await.unwrap();
+        assert!(!body.contains("tool-only"));
+    }
+    let mut late = Events::new(server.post("p", "worker", &format!("/tasks/{id}:subscribe")).send().await.unwrap(), false);
+    server.mock.release.cancel();
+    for stream in [&mut plain, &mut late] {
+        let mut completed = false;
+        while let Some(frame) = stream.next().await {
+            assert!(!serde_json::to_string(&frame).unwrap().contains("tool-only"));
+            completed |= matches!(frame, StreamResponse::StatusUpdate(update) if update.status.state == TaskState::Completed);
+        }
+        assert!(completed);
+    }
+    drop(observer); server.close().await;
+}

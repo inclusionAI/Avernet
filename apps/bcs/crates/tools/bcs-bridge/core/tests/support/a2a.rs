@@ -32,6 +32,14 @@ impl Engine for Mock {
             abort.cancelled().await;
             return Err(TurnError::Aborted);
         }
+        if req.prompt == "tools" {
+            self.progress_start.cancelled().await;
+            for data in [json!({"phase":"start","toolCallId":"call","name":"read","args":{"path":"tool-only"}}),
+                json!({"phase":"result","toolCallId":"call","result":"tool-only"})] {
+                events.send(sse::agent_tool(&req.run_id, serde_json::from_value(data).unwrap())).await.map_err(|_| TurnError::Aborted)?;
+            }
+            self.release.cancelled().await;
+        }
         let progress_case = matches!(req.prompt.as_str(), "codex-progress" | "claude-progress" | "empty-progress");
         if progress_case {
             tokio::select! {

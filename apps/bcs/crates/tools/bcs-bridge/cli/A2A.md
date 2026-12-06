@@ -36,11 +36,35 @@ bcs-bridge --config ./bridge.toml start
 
 The public distribution resolves credentials from `BCS_BRIDGE_PROVIDER_TOKENS`;
 internal distributions retain their configured credential source. The A2A
-operations require `Authorization: Bearer <the target Provider's credential>`.
+operations default to `auth = "bearer"` and require `Authorization: Bearer <the target Provider's credential>`.
 This credential authorizes **all Bots in that Provider**; use separate Providers
-and credentials for distinct trust principals. There is no anonymous execution.
+and credentials for distinct trust principals.
 A handwritten local gateway configuration can serve A2A without registering a
 Bot with BCS first; BCS registration of the resulting Card is a separate step.
+
+For a **trusted-network** deployment without A2A authentication, explicitly set:
+
+```toml
+[a2a]
+public_url = "http://127.0.0.1:21100"
+auth = "none"
+```
+
+Anyone who can reach that Provider's A2A endpoints can run its engines, read its
+Tasks/tool outputs or cancel work. Bind to loopback or restrict access at the
+network/proxy; do not expose this configuration to the public Internet.
+A missing credential never enables anonymous mode. This switch does not change
+BCN registration/management authentication or `/webhook`: the latter still
+requires the Provider's token and rejects every request if none is configured.
+
+For the distributed Connector, put the discovered Card object in the registry
+entry's `agent_card`, with the Bot's stable `provider_bot_ref`. **Omit
+`bearer_env`** for anonymous A2A. In Bearer mode set `bearer_env` to the name of
+the environment variable containing the matching token, not the token itself.
+For BCN public registration use a `provider_bot_ref` that is also a valid Card
+display name (2–64 Unicode characters, no leading/trailing whitespace or control characters).
+The existing Connector reads these fields and negotiates declared extensions;
+no Connector runtime change is needed. Use a new/synchronized Card after changing auth.
 
 For schema-version 2 multi-Provider documents, use `[provider.a2a]` under the
 appropriate `[[provider]]` and `[[provider.bot]]` for its Bots. Each enabled
@@ -52,7 +76,7 @@ is configured in TOML, not a new registration mode.
 prefix, not the final Bot endpoint. HTTPS is required except for explicit
 loopback HTTP. Bridge does not terminate TLS; use a correctly configured reverse
 proxy for nonlocal access. The proxy must preserve/strip its configured prefix
-consistently, forward Authorization and stream SSE without buffering. Request
+consistently, forward Authorization and A2A-Extensions and stream SSE without buffering. Request
 Host/Forwarded headers never control the Agent Card URL. For BCS deployment,
 choose an address reachable and allowed by BCS's outbound policy; localhost is
 only suitable when BCS and Bridge share the relevant host/network namespace.
@@ -112,8 +136,9 @@ artifact/status updates. Engine text deltas are streamed immediately as transien
 progress commentary is not guaranteed to be a prefix of their final answer.
 Each status message contains one chunk, not an accumulated answer; snapshots
 retain only the latest progress message, and progress is not added to history.
-The authoritative final text is published once as `answer` (`append=false`,
-`lastChunk=true`), followed by the terminal status after runtime cleanup. No
+After runtime cleanup the final text is published as one logical `answer` artifact,
+split at UTF-8 boundaries if necessary: `append=false` on the first chunk,
+`append=true` thereafter, `lastChunk=true` only on the last. Terminal status follows. No
 provisional text enters answer artifacts in streams, queries or subscriptions.
 An empty final answer remains empty; progress is never used as a fallback answer.
 
@@ -125,6 +150,25 @@ BCS's answer UI. Native Bridge webhook/Plugin WebSocket output is unchanged.
 Internal tool observations, thinking and engine diagnostics are not exposed as
 text output.
 
+### Observing tools (optional)
+
+Bridge advertises the [BCN tools/v2 extension](https://github.com/inclusionAI/Avernet/blob/dev/docs/specs/a2a/extensions/tools/v2.md)
+as `required: false`. On **each** streaming send or subscription, opt in with:
+
+```http
+A2A-Extensions: https://github.com/inclusionAI/Avernet/blob/dev/docs/specs/a2a/extensions/tools/v2.md
+```
+
+Negotiated streams carry live tool `start`/`result` records in
+`statusUpdate.status.message`: an agent Message marked with this URI in
+`extensions`, with one structured DataPart. The task remains `working` even for
+a tool error. A client that does not opt in on its own request receives ordinary
+progress and answers only. Tool records are not replayed or copied to Task
+snapshots/history. Tool arguments and text results can contain workspace data;
+only allow trusted observers. Unsupported result shapes omit the optional
+result, not the entire observation. Missing identities, conflicting or oversized
+records are not emitted. This extension does not grant approval.
+
 For another turn, send a **new messageId** and the returned `contextId`, omitting
 `taskId`. This resumes the existing durable engine session while creating a new
 Task. Only one Task can run in a given Bot/context at a time. Concurrent sends to
@@ -135,7 +179,9 @@ of a Task is unsupported; this endpoint never advertises input-wait support.
 
 - HTTP disconnect does **not** cancel accepted work. Re-query or subscribe to
   the exact Task; a subscription starts with a current snapshot, not a token
-  cursor replay. `Last-Event-ID` recovery is not advertised.
+  cursor replay. A **new** subscription to a completed, failed, canceled or rejected
+  Task returns `UnsupportedOperationError` (A2A 1.0 §3.1.6); use `GetTask` instead.
+  An existing subscription receives terminal and closes. `Last-Event-ID` recovery is not advertised.
 - Cancellation addresses one Task, never whatever newer run happens to occupy
   the same context. A canceled response is returned only after runtime cleanup
   confirms cancellation. Completed/failed Tasks return `TASK_NOT_CANCELABLE`.
@@ -151,27 +197,30 @@ of a Task is unsupported; this endpoint never advertises input-wait support.
   and receipts. Engine session mappings remain in the existing SQLite store;
   durable A2A job recovery is not implemented.
 - Requests, cumulative progress text and final answers are limited to 1 MiB each.
+  Answer/progress chunks use at most 128 KiB of UTF-8 source text to leave room
+  for JSON escaping in a 1 MiB SSE frame. Streamed JSON-RPC IDs are limited to
+  8 KiB encoded; optional history too large for an initial frame is available via `GetTask`.
+  Atomic tool records have a 128 KiB encoded limit and at most 1024 call IDs per run.
   Progress retains only the latest chunk, not a growing transcript. Runtime's
   existing 32 MiB / 16,384-record event retention budget and execution deadline also apply. The
   completed A2A run's replay buffer is released; its bounded Task result remains.
 - Each subscriber buffers 64 events. A lagging subscriber receives an error and
   closes without canceling work; query/resubscribe for the current Task.
 - `historyLength` defaults to zero and limits returned input-message history.
-  `ListTasks` supports context/status/time filters, history/artifact inclusion,
+  `ListTasks` sorts by last status change (newest first) and supports context/status/time filters, history/artifact inclusion,
   and scoped pagination (default 50, maximum 100). Expired pagination cursors
   fail explicitly; listing is not a persistent cross-restart snapshot.
 
 ## Deliberate exclusions
 
-This version supports **text/plain** only. File/Data parts, output media types
+User input and answer artifacts support **text/plain** only. File/Data parts, output media types
 without a text match, push notification requests, nonempty tenant selection,
-message extensions/reference Tasks and in-place Task continuation fail
-explicitly. gRPC, SOFARPC, extended Cards, native tool events and Structured
+client-supplied Message extensions/reference Tasks and in-place Task continuation fail
+explicitly. gRPC, SOFARPC, extended Cards, tools/v1 and Structured
 Input/HITL extensions are not advertised. If an engine requests interactive
 approval, the Task fails with a safe explanation and the pending execution is
 denied/canceled; it cannot hang awaiting a reply this endpoint cannot accept.
 
 A source checkout/configuration change does not upgrade a running Bridge.
 Build/restart the appropriate public or internal distribution before testing
-with BCS, and register the externally reachable Card with a matching Bearer
-credential through BCS's existing A2A registration flow.
+with BCS. Configure the consumer's credential according to the published Card.

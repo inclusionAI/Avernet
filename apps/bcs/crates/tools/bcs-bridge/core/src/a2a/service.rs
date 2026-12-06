@@ -6,7 +6,15 @@ use futures::StreamExt;
 use serde_json::json;
 use tokio::sync::Mutex;
 use crate::{runtime::{self, AppState, DownstreamRequest, RuntimeReply, RunDelivery, ToBot}, run::RunHandle};
-use super::task::TaskEntry;
+use super::task::{TaskEntry, TaskStream};
+
+pub(super) struct Admission { pub task: Arc<TaskEntry>, pub events: Option<TaskStream> }
+impl Admission {
+    fn new(task: Arc<TaskEntry>, stream: Option<bool>, history: Option<i32>) -> Result<Self, A2AError> {
+        let events = stream.map(|tools| task.stream(history, tools, false)).transpose()?;
+        Ok(Self { task, events })
+    }
+}
 
 const MAX_TASKS: usize = 128;
 
@@ -29,25 +37,26 @@ pub(super) struct Service {
 impl Service {
     pub fn new(state: Arc<AppState>) -> Self { Self { state, tasks: Mutex::new(Tasks::default()) } }
 
-    pub async fn send(self: &Arc<Self>, bot: &str, request: SendMessageRequest) -> Result<Arc<TaskEntry>, A2AError> {
+    pub async fn send(self: &Arc<Self>, bot: &str, request: SendMessageRequest, stream_tools: Option<bool>) -> Result<Admission, A2AError> {
         validate_send(&request)?;
         // Admission and collector ownership outlive an HTTP disconnect, including
         // one occurring while runtime is acquiring the session slot.
         let service = self.clone();
         let bot = bot.to_owned();
-        tokio::spawn(async move { service.admit(bot, request).await }).await
+        tokio::spawn(async move { service.admit(bot, request, stream_tools).await }).await
             .map_err(|_| A2AError::internal("Task admission failed"))?
     }
 
-    async fn admit(self: Arc<Self>, bot: String, request: SendMessageRequest) -> Result<Arc<TaskEntry>, A2AError> {
+    async fn admit(self: Arc<Self>, bot: String, request: SendMessageRequest, stream_tools: Option<bool>) -> Result<Admission, A2AError> {
         let mut tasks = self.tasks.lock().await;
         tasks.sweep();
+        let history = request.configuration.as_ref().and_then(|c| c.history_length);
         let key = (bot.clone(), request.message.message_id.clone());
         let fingerprint = crate::idempotency::fingerprint(&[&serde_json::to_string(&(&request.message, &request.metadata))
             .map_err(|_| A2AError::invalid_params("Invalid message"))?]);
         if let Some((previous, id)) = tasks.messages.get(&key) {
             if previous != &fingerprint { return Err(A2AError::invalid_params("messageId already used with different content")); }
-            return Ok(tasks.entries[id].clone());
+            return Admission::new(tasks.entries[id].clone(), stream_tools, history);
         }
         if let Some(id) = &request.message.task_id {
             let entry = tasks.entries.get(id).filter(|task| task.bot == bot)
@@ -82,8 +91,10 @@ impl Service {
         let entry = Arc::new(TaskEntry::new(bot, context, request.message, handle.clone()));
         tasks.messages.insert(key, (fingerprint, run_id.clone()));
         tasks.entries.insert(run_id, entry.clone());
-        tokio::spawn(collect(self.state.clone(), entry.clone(), handle, stream));
-        Ok(entry)
+        // Attach the first SSE observer before the collector can publish a fast tool or answer.
+        let admission = Admission::new(entry.clone(), stream_tools, history)?;
+        tokio::spawn(collect(self.state.clone(), entry, handle, stream));
+        Ok(admission)
     }
 
     pub async fn get(&self, bot: &str, id: &str) -> Result<Arc<TaskEntry>, A2AError> {
@@ -109,8 +120,9 @@ impl Service {
         if !(1..=100).contains(&size) { return Err(A2AError::invalid_params("pageSize must be between 1 and 100")); }
         let mut tasks = self.tasks.lock().await;
         tasks.sweep();
-        let mut selected: Vec<_> = tasks.entries.values().filter(|entry| entry.bot == bot && entry.matches_filter(&request)).collect();
-        selected.sort_by(|a, b| b.id.cmp(&a.id));
+        let mut selected: Vec<_> = tasks.entries.values().filter(|entry| entry.bot == bot)
+            .filter_map(|entry| entry.filtered_timestamp(&request).map(|at| (at, entry))).collect();
+        selected.sort_by(|(a, left), (b, right)| b.cmp(a).then_with(|| right.id.cmp(&left.id)));
         let total_size = selected.len() as i32;
         let mut scope = request.clone(); scope.page_token = None; scope.page_size = None;
         let fingerprint = crate::idempotency::fingerprint(&[bot, &serde_json::to_string(&scope)
@@ -119,14 +131,14 @@ impl Service {
             Some(token) => {
                 let id = token.strip_prefix(&format!("{fingerprint}:"))
                     .ok_or_else(|| A2AError::invalid_params("Invalid pageToken"))?;
-                selected.iter().position(|entry| entry.id == id)
+                selected.iter().position(|(_, entry)| entry.id == id)
                     .ok_or_else(|| A2AError::invalid_params("Expired or invalid pageToken"))? + 1
             }
             None => 0,
         };
         let end = (start + size as usize).min(selected.len());
-        let next_page_token = if end < selected.len() { format!("{}:{}", fingerprint, selected[end - 1].id) } else { String::new() };
-        let result = selected[start..end].iter().map(|entry| {
+        let next_page_token = if end < selected.len() { format!("{}:{}", fingerprint, selected[end - 1].1.id) } else { String::new() };
+        let result = selected[start..end].iter().map(|(_, entry)| {
             let mut task = entry.snapshot(request.history_length);
             if request.include_artifacts != Some(true) { task.artifacts = None; }
             task
@@ -174,6 +186,7 @@ fn validate_send(request: &SendMessageRequest) -> Result<(), A2AError> {
 async fn collect(state: Arc<AppState>, task: Arc<TaskEntry>, handle: RunHandle, mut stream: runtime::RunStream) {
     let mut terminal = (TaskState::Failed, Some("Engine ended without a confirmed result"));
     let mut failed = false;
+    let mut tools = super::tools::Records::default();
     while let Some(record) = stream.next().await {
         if failed { continue; }
         let result = match record.event {
@@ -198,7 +211,16 @@ async fn collect(state: Arc<AppState>, task: Arc<TaskEntry>, handle: RunHandle, 
                 handle.request_abort("unsupported_interaction");
                 Ok(())
             }
-            _ => Ok(()), // No tools/thinking extension is advertised.
+            StreamEvent::Agent(agent) => {
+                if let bcs_protocol::stream::AgentData::Tool(tool) = agent.data {
+                    match tools.observe(tool) {
+                        Ok(Some(data)) => task.tool(data), Ok(None) => {},
+                        Err(reason) => tracing::warn!(reason, "Skipping invalid A2A tool observation"),
+                    }
+                }
+                Ok(())
+            }
+            _ => Ok(()),
         };
         if result.is_err() {
             terminal = (TaskState::Failed, Some("Task output exceeded the size limit"));
@@ -233,7 +255,7 @@ mod tests {
             let (handle, _) = state.runs.begin("task", "fp".into());
             let task = Arc::new(TaskEntry::new("bot".into(), "context".into(),
                 a2a::Message::new(a2a::Role::User, vec![a2a::Part::text("input")]), handle.clone()));
-            let mut live = task.stream(None);
+            let mut live = task.stream(None, false, true).unwrap();
             assert!(matches!(live.next().await.unwrap().unwrap().as_ref(), a2a::StreamResponse::Task(t) if t.artifacts.is_none()));
             let records: Vec<_> = deltas.iter().enumerate().map(|(i, text)| crate::run::RunEvent {
                 run_id: "task".into(), seq: i as u64 + 1, ts: 0,
@@ -262,7 +284,7 @@ mod tests {
                 assert_eq!(message.context_id.as_deref(), Some("context"));
                 assert_eq!(message.parts[0].as_text(), Some(expected));
             }
-            let mut resumed = task.stream(None);
+            let mut resumed = task.stream(None, false, true).unwrap();
             assert!(matches!(resumed.next().await.unwrap().unwrap().as_ref(), a2a::StreamResponse::Task(t) if t.artifacts.is_none()));
             release.send(()).unwrap();
             tokio::time::timeout(Duration::from_secs(5), owner).await.unwrap().unwrap();
@@ -299,7 +321,7 @@ mod tests {
             }
         }
         let request = serde_json::from_value(json!({"message":{"messageId":"new","role":"ROLE_USER","parts":[{"text":"input"}]}})).unwrap();
-        let error = service.send("bot", request).await.err().unwrap();
+        let error = service.send("bot", request, None).await.err().unwrap();
         assert!(error.message.contains("capacity"));
         assert_eq!(service.tasks.lock().await.entries.len(), MAX_TASKS);
         assert!(service.get("bot", "task-0").await.is_ok());

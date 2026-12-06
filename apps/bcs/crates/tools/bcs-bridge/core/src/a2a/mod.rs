@@ -4,6 +4,7 @@ pub mod config;
 mod card;
 mod service;
 mod task;
+mod tools;
 mod wire;
 
 use std::{collections::HashMap, sync::Arc};
@@ -13,8 +14,7 @@ use service::Service;
 
 type Services = Arc<HashMap<String, Arc<Service>>>;
 
-/// Public cards carry only configured public metadata. Operations require the
-/// target Provider's existing bearer credential, never a token from another group.
+/// Public cards carry only configured public metadata. Each Provider owns its A2A access policy.
 pub fn router(states: Vec<Arc<AppState>>) -> Router {
     let services: HashMap<_, _> = states.into_iter().filter(|state| state.config.a2a.is_some())
         .map(|state| (state.config.provider_id.clone(), Arc::new(Service::new(state)))).collect();

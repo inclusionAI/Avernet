@@ -1,12 +1,18 @@
 use serde::Deserialize;
 use crate::config::{ConfigError, ConnectionMode};
 
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum Auth { #[default] Bearer, None }
+
 /// Opt-in HTTP delivery adapter. The URL is configuration, never a Host header.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct A2aConfig {
     /// Externally reachable Bridge root, including any reverse-proxy prefix.
     pub public_url: String,
+    #[serde(default)]
+    pub auth: Auth,
 }
 
 impl A2aConfig {
@@ -51,15 +57,15 @@ mod tests {
     #[test]
     fn public_url_validation_and_opaque_path_segments() {
         for value in ["https://agents.example/bridge", "http://127.0.0.1:21100", "http://[::1]:21100", "http://localhost:21100/"] {
-            let config = A2aConfig { public_url: value.into() };
+            let config = A2aConfig { auth: Auth::Bearer, public_url: value.into() };
             config.validate(ConnectionMode::Gateway).unwrap();
             assert!(config.validate(ConnectionMode::Plugin).is_err());
         }
         for value in ["http://agents.example", "ftp://localhost/", "/relative", "https://user:secret@agents.example", "https://agents.example?key=secret", "https://agents.example/#fragment"] {
-            let error = A2aConfig { public_url: value.into() }.validate(ConnectionMode::Gateway).unwrap_err();
+            let error = A2aConfig { auth: Auth::Bearer, public_url: value.into() }.validate(ConnectionMode::Gateway).unwrap_err();
             assert!(!error.to_string().contains("secret"));
         }
-        let config = A2aConfig { public_url: "https://agents.example/prefix/".into() };
+        let config = A2aConfig { auth: Auth::Bearer, public_url: "https://agents.example/prefix/".into() };
         assert_eq!(config.endpoint("team/a", "worker?#中"), "https://agents.example/prefix/a2a/team%2Fa/worker%3F%23%E4%B8%AD");
     }
     #[test]
