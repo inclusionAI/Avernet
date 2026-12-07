@@ -316,8 +316,9 @@ class AvernetBotPlatform(ChatLegMixin, BotPlatform):
         max_platform_workers: int = _DEFAULT_MAX_PLATFORM_WORKERS,
         chat_timeout_seconds: float = _CHAT_TIMEOUT_SECONDS,
         chat_transport: ChatTransport | None = None,
-        eval_retry_chat_timeout_seconds: float | None = None,
-        max_eval_retries: int | None = None,
+        answer_judge_enabled: bool | None = None,
+        answer_judge_retry_timeout_seconds: float | None = None,
+        answer_judge_max_retries: int | None = None,
     ) -> None:
         self._manifest_seam = manifest_seam
         self._bot_service = bot_service
@@ -336,20 +337,25 @@ class AvernetBotPlatform(ChatLegMixin, BotPlatform):
         # Read by the subagent's retry loop: the deployment's eval budget. Kept
         # as public attributes so the loop resolves run options against the
         # configured defaults rather than a hard-coded copy.
-        if eval_retry_chat_timeout_seconds is None or max_eval_retries is None:
+        if (answer_judge_enabled is None
+                or answer_judge_retry_timeout_seconds is None
+                or answer_judge_max_retries is None):
             from agentclaw.community.core.agentswarm.config.settings import (
                 AgentSwarmExecutorConfig,
             )
 
             executor = AgentSwarmExecutorConfig()
-            if eval_retry_chat_timeout_seconds is None:
-                eval_retry_chat_timeout_seconds = (
-                    executor.eval_retry_chat_timeout_seconds)
-            if max_eval_retries is None:
-                max_eval_retries = executor.max_eval_retries
-        self.eval_retry_chat_timeout_seconds = float(
-            eval_retry_chat_timeout_seconds)
-        self.max_eval_retries = int(max_eval_retries)
+            if answer_judge_enabled is None:
+                answer_judge_enabled = executor.answer_judge_enabled
+            if answer_judge_retry_timeout_seconds is None:
+                answer_judge_retry_timeout_seconds = (
+                    executor.answer_judge_retry_timeout_seconds)
+            if answer_judge_max_retries is None:
+                answer_judge_max_retries = executor.answer_judge_max_retries
+        self.answer_judge_enabled = bool(answer_judge_enabled)
+        self.answer_judge_retry_timeout_seconds = float(
+            answer_judge_retry_timeout_seconds)
+        self.answer_judge_max_retries = int(answer_judge_max_retries)
         set_chat_bridge_max_workers(max_platform_workers)
 
     # ── chat ──────────────────────────────────────────────────────────────

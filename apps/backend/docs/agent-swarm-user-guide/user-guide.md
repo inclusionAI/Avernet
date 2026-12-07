@@ -221,16 +221,18 @@ override the deployment's orchestrator budgets.
 | `max_total_agents` | [1, 64] | Persisted only — deployment budget governs |
 | `max_width` | [1, 16] | Max in-flight agents at once (tighten-only) |
 | `max_attempts` | [1, 3] | Per-agent fresh-context retry cap (tighten-only) |
-| `max_eval_retries` | [0, 64] | How many times a rejected answer may be re-prompted (0 disables) |
-| `eval_retry_chat_timeout_seconds` | (0, 3600] | Deadline for one re-prompt leg (default 600, shorter than a first attempt) |
+| `answer_judge_enabled` | bool | Grade each bot answer at all (default true; false accepts the first answer with no judge call) |
+| `answer_judge_max_retries` | [0, 64] | How many times a rejected answer may be re-prompted (0 means no retry, not "no judge") |
+| `answer_judge_retry_timeout_seconds` | (0, 3600] | Deadline for one re-prompt leg (default 600, shorter than a first attempt) |
 | `bot_chat_timeout_seconds` | (0, 3600] | Deadline for one engine chat round trip |
 
-**The eval retry.** A bot agent's answer is graded before it is accepted: a
-judge call receives only the objective and the answer and replies usable or
-not, with a reason. An answer it rejects is re-prompted to the **same Bot in
+**The answer judge and its retry.** A bot agent's answer is graded before it is
+accepted, unless the run sets `answer_judge_enabled: false` — then the first
+answer ships with no judge call. The judge receives only the objective and the
+answer and replies usable or not, with a reason. An answer it rejects is re-prompted to the **same Bot in
 the same conversation**, with that reason stated as feedback, so the Bot
 revises rather than starts over — no second Bot is provisioned. The loop stops
-before a retry once `max_eval_retries` is spent *or* the attempt's deadline
+before a retry once `answer_judge_max_retries` is spent *or* the attempt's deadline
 (`per_attempt_timeout_seconds`) has passed; either ends the agent's turn as a
 failure whose recorded error carries the judge's reason. A retry is a message,
 not a spawn, so it consumes no agent or decision budget — only wall time.

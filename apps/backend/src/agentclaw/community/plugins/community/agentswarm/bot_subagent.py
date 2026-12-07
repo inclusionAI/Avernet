@@ -326,33 +326,20 @@ class AvernetSubagent:
             raise RuntimeError("setup not completed")
         objective = f"objective={envelope.objective!r} boundaries={envelope.boundaries!r}"
         deadline = self._attempt_deadline()
-        max_retries = self._resolved_max_eval_retries()
+        max_retries = self._resolved_answer_judge_max_retries()
         # The first leg starts a fresh conversation; a retry continues it. The
         # key names the conversation either way, so a retry addresses the one
         # the first answer came from rather than opening a new one.
         session_key = self._eval_session_key()
         text = await self._chat_leg(objective, session_key=session_key,
                                     continue_session=False)
-        retries = 0
-        while True:
-            verdict = await self._evaluate(envelope.objective, text)
-            if verdict.usable:
-                break
-            # Bounded two ways, both checked before the retry is sent. The cap
-            # is the semantic limit; the deadline is the attempt's own budget,
-            # which the outer wait_for cannot enforce from inside this call.
-            if retries >= max_retries:
-                raise EvalExhausted(verdict.reason)
-            if self._deadline_passed(deadline):
-                raise EvalTimedOut(verdict.reason)
-            previous = text
-            retries += 1
-            text = await self._chat_leg(
-                self._retry_prompt(envelope.objective, previous, verdict.reason),
-                session_key=session_key,
-                continue_session=True,
-                timeout=self._resolved_eval_retry_chat_timeout(),
-            )
+        # The judge is on by default but a run may turn it off. Disabled means
+        # the first answer is accepted as-is: one leg, no verdict, no cost.
+        # The retry options are ignored rather than refused, so a caller can
+        # toggle this without clearing them.
+        if self._resolved_answer_judge_enabled():
+            text = await self._apply_answer_judge(
+                envelope.objective, text, deadline, max_retries, session_key)
         try:
             output = json.loads(text)
         except Exception:
@@ -364,6 +351,31 @@ class AvernetSubagent:
         # session before sending, so a turn that reached the agent at all ran
         # on it.
         return SubagentResult(output=output, model=self._resolved_model())
+
+    async def _apply_answer_judge(self, objective: str, text: str,
+                                  deadline: float, max_retries: int,
+                                  session_key: str) -> str:
+        """Grade ``text`` and re-prompt until accepted or the budget runs out."""
+        retries = 0
+        while True:
+            verdict = await self._evaluate(objective, text)
+            if verdict.usable:
+                return text
+            # Bounded two ways, both checked before the retry is sent. The cap
+            # is the semantic limit; the deadline is the attempt's own budget,
+            # which the outer wait_for cannot enforce from inside this call.
+            if retries >= max_retries:
+                raise EvalExhausted(verdict.reason)
+            if self._deadline_passed(deadline):
+                raise EvalTimedOut(verdict.reason)
+            previous = text
+            retries += 1
+            text = await self._chat_leg(
+                self._retry_prompt(objective, previous, verdict.reason),
+                session_key=session_key,
+                continue_session=True,
+                timeout=self._resolved_answer_judge_retry_timeout(),
+            )
 
     async def _chat_leg(self, prompt: str, *, session_key: str,
                         continue_session: bool,
@@ -440,29 +452,41 @@ class AvernetSubagent:
     def _deadline_passed(deadline: float) -> bool:
         return time.monotonic() > deadline
 
-    def _resolved_max_eval_retries(self) -> int:
+    def _resolved_answer_judge_enabled(self) -> bool:
         options = getattr(self._run, "run_options", None)
-        config = getattr(self._platform, "max_eval_retries", None)
+        config = getattr(self._platform, "answer_judge_enabled", None)
         if config is None:
             from agentclaw.community.core.agentswarm.config.settings import (
                 AgentSwarmExecutorConfig,
             )
-            config = AgentSwarmExecutorConfig().max_eval_retries
+            config = AgentSwarmExecutorConfig().answer_judge_enabled
+        if options is None:
+            return bool(config)
+        return options.resolved_answer_judge_enabled(config)
+
+    def _resolved_answer_judge_max_retries(self) -> int:
+        options = getattr(self._run, "run_options", None)
+        config = getattr(self._platform, "answer_judge_max_retries", None)
+        if config is None:
+            from agentclaw.community.core.agentswarm.config.settings import (
+                AgentSwarmExecutorConfig,
+            )
+            config = AgentSwarmExecutorConfig().answer_judge_max_retries
         if options is None:
             return int(config)
-        return options.resolved_max_eval_retries(config)
+        return options.resolved_answer_judge_max_retries(config)
 
-    def _resolved_eval_retry_chat_timeout(self) -> float:
+    def _resolved_answer_judge_retry_timeout(self) -> float:
         options = getattr(self._run, "run_options", None)
-        config = getattr(self._platform, "eval_retry_chat_timeout_seconds", None)
+        config = getattr(self._platform, "answer_judge_retry_timeout_seconds", None)
         if config is None:
             from agentclaw.community.core.agentswarm.config.settings import (
                 AgentSwarmExecutorConfig,
             )
-            config = AgentSwarmExecutorConfig().eval_retry_chat_timeout_seconds
+            config = AgentSwarmExecutorConfig().answer_judge_retry_timeout_seconds
         if options is None:
             return float(config)
-        return options.resolved_eval_retry_chat_timeout(config)
+        return options.resolved_answer_judge_retry_timeout(config)
 
     def _eval_session_key(self) -> str:
         """The conversation key this attempt's legs share."""

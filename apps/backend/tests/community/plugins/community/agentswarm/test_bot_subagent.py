@@ -603,7 +603,7 @@ class TestRetryLoop:
     def _retrying(self, verdicts, retries=5, reply='{"result": "revised"}'):
         gw = FakePlatform(chat_reply=reply)
         judge = FakeLlm(*verdicts)
-        opts = dm.RunOptions(max_eval_retries=retries)
+        opts = dm.RunOptions(answer_judge_max_retries=retries)
         sub = AvernetSubagent(_mk_spec(), _mk_run_with(opts), gw, _AGENT_ID,
                               llm=judge)
         return gw, judge, sub
@@ -691,7 +691,7 @@ class TestRetryLoop:
             # An attempt budget of zero is already spent by the time the first
             # verdict comes back, so the retry must not be sent.
             opts = dm.RunOptions(
-                max_eval_retries=5, per_attempt_timeout_seconds=0.0)
+                answer_judge_max_retries=5, per_attempt_timeout_seconds=0.0)
             sub = AvernetSubagent(_mk_spec(), _mk_run_with(opts), gw,
                                   _AGENT_ID, llm=FakeLlm(
                                       '{"usable": false, "reason": "bad"}'))
@@ -720,7 +720,7 @@ class TestRetryAccounting:
             judge = FakeLlm('{"usable": false, "reason": "bad"}',
                             '{"usable": false, "reason": "bad"}',
                             '{"usable": true}')
-            opts = dm.RunOptions(max_eval_retries=5)
+            opts = dm.RunOptions(answer_judge_max_retries=5)
             sub = AvernetSubagent(_mk_spec(), _mk_run_with(opts), gw,
                                   _AGENT_ID, llm=judge)
             await sub.setup()
@@ -918,5 +918,85 @@ class TestJudgeFailuresAreFailOpen:
         # the deployment rather than crashing on the None.
         sub = AvernetSubagent(_mk_spec(), _mk_run(), FakePlatform(),
                               _AGENT_ID)
-        assert sub._resolved_eval_retry_chat_timeout() == 600.0
-        assert sub._resolved_max_eval_retries() == 5
+        assert sub._resolved_answer_judge_retry_timeout() == 600.0
+        assert sub._resolved_answer_judge_max_retries() == 5
+
+
+class TestTheJudgeIsOptional:
+    """A run may turn the answer judge off."""
+
+    def _run(self, *, enabled, judge_reply='{"usable": false, "reason": "bad"}'):
+        gw = FakePlatform(chat_reply='{"result": "done"}')
+        judge = FakeLlm(judge_reply)
+        opts = dm.RunOptions(answer_judge_enabled=enabled)
+        sub = AvernetSubagent(_mk_spec(), _mk_run_with(opts), gw, _AGENT_ID,
+                              llm=judge)
+        return gw, judge, sub
+
+    def test_disabled_accepts_the_first_answer_without_calling_the_judge(self):
+        async def main():
+            gw, judge, sub = self._run(enabled=False)
+            await sub.setup()
+            result = await sub.run_task(_mk_envelope())
+
+            assert result.output == {"result": "done"}
+            # One leg, and the judge was never consulted — no extra cost, and
+            # a rejecting judge cannot fail the turn.
+            assert len(gw.chats) == 1
+            assert judge.requests == []
+
+        asyncio.run(main())
+
+    def test_disabled_wins_even_with_retries_configured(self):
+        # Retries are ignored, not rejected, so a caller may toggle the flag
+        # without clearing the other options.
+        async def main():
+            gw = FakePlatform(chat_reply='{"result": "done"}')
+            judge = FakeLlm('{"usable": false, "reason": "bad"}')
+            opts = dm.RunOptions(answer_judge_enabled=False,
+                                 answer_judge_max_retries=5)
+            sub = AvernetSubagent(_mk_spec(), _mk_run_with(opts), gw,
+                                  _AGENT_ID, llm=judge)
+            await sub.setup()
+            result = await sub.run_task(_mk_envelope())
+
+            assert result.output == {"result": "done"}
+            assert len(gw.chats) == 1
+            assert judge.requests == []
+
+        asyncio.run(main())
+
+    def test_enabled_is_the_default(self):
+        async def main():
+            gw = FakePlatform(chat_reply='{"result": "done"}')
+            judge = FakeLlm('{"usable": true}')
+            # No options at all: the judge still runs.
+            sub = AvernetSubagent(_mk_spec(), _mk_run(), gw, _AGENT_ID,
+                                  llm=judge)
+            await sub.setup()
+            await sub.run_task(_mk_envelope())
+            assert len(judge.requests) == 1
+
+        asyncio.run(main())
+
+    def test_the_executor_default_is_enabled(self):
+        from agentclaw.community.core.agentswarm.config.settings import (
+            AgentSwarmExecutorConfig,
+        )
+        assert AgentSwarmExecutorConfig().answer_judge_enabled is True
+        # And an absent run value falls back to it.
+        assert dm.RunOptions().resolved_answer_judge_enabled(True) is True
+
+    def test_a_run_may_override_the_deployment_default(self):
+        assert dm.RunOptions(
+            answer_judge_enabled=False).resolved_answer_judge_enabled(True) is False
+
+    def test_the_flag_survives_the_metadata_round_trip(self):
+        class _Md:
+            def __init__(self) -> None:
+                self.extend: dict[str, str] = {}
+
+        opts = dm.RunOptions(answer_judge_enabled=False)
+        md = _Md()
+        opts.to_metadata(md)
+        assert dm.RunOptions.from_metadata(md) == opts

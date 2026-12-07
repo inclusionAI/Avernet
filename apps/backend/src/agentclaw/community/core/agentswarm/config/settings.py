@@ -289,11 +289,14 @@ class AgentSwarmExecutorConfig:
     # shorter deadline than a first attempt. The attempt budget (1800s) still
     # bounds the whole loop: two 900s legs plus the judge call would leave no
     # headroom, while 600 + 600 leaves room for the judge and overhead.
-    eval_retry_chat_timeout_seconds: float = 600.0
+    # Whether a bot run grades its answers at all. On by default: grading is
+    # part of what a bot run does since the answer judge was added.
+    answer_judge_enabled: bool = True
+    answer_judge_retry_timeout_seconds: float = 600.0
     # Retries allowed after the judge rejects an answer. A ceiling rather than
     # an expectation — at the default attempt budget the deadline usually binds
     # first; it protects deployments that widen the budget.
-    max_eval_retries: int = 5
+    answer_judge_max_retries: int = 5
 
     @classmethod
     def from_block(cls, block: dict) -> "AgentSwarmExecutorConfig":
@@ -306,11 +309,13 @@ class AgentSwarmExecutorConfig:
             bot_chat_timeout_seconds=_as_float(
                 block, "bot_chat_timeout_seconds",
                 d.bot_chat_timeout_seconds),
-            eval_retry_chat_timeout_seconds=_as_float(
-                block, "eval_retry_chat_timeout_seconds",
-                d.eval_retry_chat_timeout_seconds),
-            max_eval_retries=_as_int(
-                block, "max_eval_retries", d.max_eval_retries, minimum=0),
+            answer_judge_enabled=_as_bool(
+                block, "answer_judge_enabled", d.answer_judge_enabled),
+            answer_judge_retry_timeout_seconds=_as_float(
+                block, "answer_judge_retry_timeout_seconds",
+                d.answer_judge_retry_timeout_seconds),
+            answer_judge_max_retries=_as_int(
+                block, "answer_judge_max_retries", d.answer_judge_max_retries, minimum=0),
         )
 
 
