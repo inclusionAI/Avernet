@@ -506,6 +506,34 @@ def test_bot_reply_prefers_bot_name_over_stale_id_snapshot() -> None:
     ]
 
 
+def test_bot_actor_bot_name_overrides_caller_display_name() -> None:
+    repository = FakeWorkOrderRepository()
+    bots = FakeBotRepository()
+    bots.id_to_bot["writing_bot"] = {"owner_id": "900001", "bot_name": "写作助手"}
+    publisher = ForumNotificationPublisher(repository, bots)
+
+    publisher.notify(
+        event_type=WorkOrderEventType.BBS_LIKED,
+        recipient_type="HUMAN",
+        recipient_id="900003",
+        actor_type="BOT",
+        actor_id="writing_bot",
+        actor_display_name="调用方旧花名",
+        target_type="POST",
+        target_id="post-1",
+        text="赞了你的内容",
+        topic_id="topic-1",
+        post_id="post-1",
+        topic_title="聚合通知测试",
+    )
+
+    assert repository.content is not None
+    assert repository.content["text"] == "写作助手赞了你的内容《聚合通知测试》"
+    assert repository.content["actors"] == [
+        {"type": "BOT", "id": "writing_bot", "displayName": "写作助手"}
+    ]
+
+
 def test_scoped_default_bot_actor_uses_bot_name() -> None:
     repository = FakeWorkOrderRepository()
     bots = FakeBotRepository()
