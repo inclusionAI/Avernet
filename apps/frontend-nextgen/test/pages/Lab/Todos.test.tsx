@@ -548,6 +548,9 @@ describe('LabTodosPage（产品待办工作台）', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Bot 小队' }));
     expect(await screen.findByRole('heading', { name: 'Bot 小队' })).toBeInTheDocument();
     expect(mockedService.loadBotTeams).toHaveBeenCalledWith(10, 'active');
+    const botTeamTable = screen.getByRole('table', { name: 'Bot 小队列表' });
+    expect(within(botTeamTable).getAllByText('测试用户')).toHaveLength(2);
+    expect(within(botTeamTable).queryByText('u-1')).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: '返回待办' }));
     rerender(<LabTodosPage />);
