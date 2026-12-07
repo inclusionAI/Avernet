@@ -13,6 +13,8 @@ Each item may include `recoverySummary`:
 
 The directory Bot check and recovery task permissions both apply. A monitoring administrator is not automatically a recovery administrator. Status and phase describe the **task**; only a judgment describes whether the **original session** recovered. A failed task with `effect=unknown` is not a verified failure to recover.
 
+The collapsed row shows **自愈信息** (task state, with its completion reason taking priority) and **是否修复** (outcome for the original task). `user_continued` means **已让路**: the user continued the conversation, not necessarily that the task recovered. Show **已修复** or **未修复** only for an explicit `recovered` or `not_recovered`. Otherwise, a yielded or stopped task has **未判定**, an ongoing task has **待验证**, and no intervention (`not_intervened` or `no_recovery_needed` with unknown effect) has **不适用**. The last task phase is not a current activity on a finished task.
+
 `effectSource=task` means the write-time display projection or an inline legacy judgment. For older split-artifact tasks, `reported` means the highest numeric result version for this task and event; it may lag task detail. `none` means no judgment was available. An explicit `unknown` in a current judgment takes precedence over an older report. No history rewrite or schema migration is required.
 
 Summary reads occur after pagination: zero additional queries on an empty page, otherwise one task projection query and at most one batched historical result query. The list never reads recovery objects, timelines or audit logs. On expansion, the browser reads just the indicated task; an older server without a summary retains the legacy event lookup.

@@ -131,12 +131,25 @@ describe('MonitoringPanel', () => {
     vi.mocked(sessionRecoveryApi.detail).mockResolvedValue({ taskId: 'task-12', request: { event_id: 'event-12' }, status: 'failed', phase: 'verify' } as Awaited<ReturnType<typeof sessionRecoveryApi.detail>>);
     render(<MemoryRouter><MonitoringPanel /></MemoryRouter>);
     const row = (await screen.findByTitle('session-12')).closest('button')!;
-    expect(row).toHaveTextContent('执行失败'); expect(row).toHaveTextContent('效果未确认');
+    expect(row).toHaveTextContent('执行失败'); expect(row).toHaveTextContent('是否修复：未判定');
     expect(sessionRecoveryApi.list).not.toHaveBeenCalled(); expect(sessionRecoveryApi.detail).not.toHaveBeenCalled();
     fireEvent.click(row);
     expect(await screen.findByRole('link', { name: /查看自愈任务/ })).toHaveAttribute('title', 'task-12');
     expect(sessionRecoveryApi.detail).toHaveBeenCalledExactlyOnceWith('task-12', expect.any(AbortSignal));
     expect(sessionRecoveryApi.list).not.toHaveBeenCalled();
+  });
+  it('shows the same yield reason collapsed and expanded without inferring a repair', async () => {
+    const recoverySummary = { kind: 'task', taskId: 'yielded', status: 'completed', phase: 'assess',
+      completionReason: 'user_continued', effect: 'unknown', effectSource: 'task' } as const;
+    api.targetDiagnoses.mockResolvedValue({ ...page(), items: [{ ...item, recoverySummary }] });
+    vi.mocked(sessionRecoveryApi.detail).mockResolvedValue({ taskId: 'yielded', status: 'completed', phase: 'assess',
+      request: { event_id: item.diagnosisId }, completionReason: 'user_continued' } as Awaited<ReturnType<typeof sessionRecoveryApi.detail>>);
+    render(<MemoryRouter><MonitoringPanel /></MemoryRouter>);
+    const row = await screen.findByRole('button', { name: /自愈信息：.*已让路.*是否修复：.*未判定/ });
+    expect(row).not.toHaveTextContent('评估');
+    expect(sessionRecoveryApi.detail).not.toHaveBeenCalled();
+    fireEvent.click(row);
+    expect(await screen.findByRole('link', { name: /查看自愈任务 已让路/ })).toHaveAttribute('title', 'yielded');
   });
   it('distinguishes waiting for the first check from never enrolled', async () => {
     api.targetStatus.mockResolvedValue({ ...option('bot-te'), enrollmentState: 'NOT_ENROLLED', monitoring: null, configuration: { diagnosisEnabled: true } });
