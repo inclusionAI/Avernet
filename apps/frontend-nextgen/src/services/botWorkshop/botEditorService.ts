@@ -421,7 +421,10 @@ export const botEditorService = {
   },
   deleteLifecycleDraft: (botId: string, ownerId?: string) => botEditorController.deleteLifecycleDraft(botId, ownerId),
   async getPublishProgress(botId: string, publicationId: number, ownerId?: string): Promise<PublishProgress | undefined> {
-    const response = await botEditorController.getPublishProgress(botId, publicationId, ownerId);
+    // 发布单创建中(409)等错误由 PublishProgressSection 内联展示,抑制全局默认错误提示。
+    const response = await botEditorController.getPublishProgress(botId, publicationId, ownerId, {
+      suppressErrorNotification: true,
+    });
     return response.data as PublishProgress | undefined;
   },
   createRoutine(botId: string, input: BotEditorRoutineInput, ownerId?: string) {

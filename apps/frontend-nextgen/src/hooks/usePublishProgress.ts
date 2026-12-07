@@ -1,6 +1,10 @@
 import { botEditorService } from '@/services/botWorkshop/botEditorService';
+import { BackendRequestError } from '@/services/backendApi/httpClient';
 import type { PublishProgress } from '@/domain/botEditor';
 import { useEffect, useState } from 'react';
+
+/** 发布单创建中的时序提示:release runner 还没把 BaaS 工作流写入 ext,后端返 409。 */
+const PUBLISH_CREATING_HINT = '发布单创建中，请稍后重试';
 
 /**
  * Read-only BaaS batched publish progress reader for one publication. Fetches
@@ -34,7 +38,8 @@ export function usePublishProgress(
         setProgress(data);
         setError('');
       } catch (e) {
-        if (active) setError(e instanceof Error ? e.message : '发布进度查询失败');
+        if (!active) return;
+        setError(isPublishCreatingConflict(e) ? PUBLISH_CREATING_HINT : e instanceof Error ? e.message : '发布进度查询失败');
       } finally {
         if (active) setLoading(false);
       }
@@ -47,4 +52,12 @@ export function usePublishProgress(
   }, [botId, publicationId, ownerId, enabled, revision]);
 
   return { progress, loading, error, retry: () => setRevision((n) => n + 1) };
+}
+
+/** 发布单创建时序窗口:发布单已建但 release runner 尚未写入 BaaS 工作流引用。 */
+function isPublishCreatingConflict(e: unknown): boolean {
+  if (!(e instanceof BackendRequestError)) return false;
+  if (e.status === 409) return true;
+  const code = (e.data as { code?: number } | undefined)?.code;
+  return code === 409000;
 }
