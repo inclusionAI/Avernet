@@ -1,0 +1,32 @@
+apps/bcs-internal/crates/bootstrap/bcs-gateway-internal/README.md
+  s_3978e19b865e20::t_3b74c7345b5887 59
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/src/bin/dev_driver.rs
+  s_3978e19b865e20::t_3b74c7345b5887 369,400
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/tests/cli.rs
+  s_3978e19b865e20::t_3b74c7345b5887 187,189
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/README.md
+  s_3978e19b865e20::t_3b74c7345b5887 102
+apps/bcs-internal/crates/bootstrap/bcs-dist-archive-internal/README.md
+  s_3978e19b865e20::t_3b74c7345b5887 46
+apps/bcs-internal/crates/bootstrap/bcs-connector-internal/tests/cli.rs
+  s_3978e19b865e20::t_3b74c7345b5887 332,340-342
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "3e6fbb4a168f943a47f7383daf6ed47b9ee6223d",
+  "prompts": {},
+  "sessions": {
+    "s_3978e19b865e20": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a239f2-60d4-7902-a360-ba8697a1d863",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_3b74c7345b5887": 12
+  }
+}

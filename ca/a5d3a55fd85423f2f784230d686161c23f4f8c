@@ -1,0 +1,29 @@
+apps/bcs-internal/crates/test-support/bcs-worker-proxy-tests/tests/loopback/mod.rs
+  s_aeba762e83e16e::t_0df482658557d2 100-103
+  s_aeba762e83e16e::t_7fbce206a2d45a 43-45,112-123,147-158
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/README.md
+  s_aeba762e83e16e::t_d17ef5916784cc 235-244
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/tests/dev_process.rs
+  s_aeba762e83e16e::t_7fbce206a2d45a 6-7
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/tests/dev_process/explicit_inbox.rs
+  s_aeba762e83e16e::t_3bcc764f5b2593 60-61,84-86,90-91,100-104,109-120,129-138,156-162,168-171,177-180,196-210,217-223,230-234,236-240,243-245,249-252
+  s_aeba762e83e16e::t_0df482658557d2 1-26,28-59,62-83,87-89,92-99,105-108,121-128,139-155,163-167,172-176,181-185,187,189-195,211-216,224-229,241-242,246-248,253
+  s_aeba762e83e16e::t_f974538b06d6b3 27,186,188
+  s_aeba762e83e16e::t_5b877b4ca8c61a 235
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "caa5d3a55fd85423f2f784230d686161c23f4f8c",
+  "prompts": {},
+  "sessions": {
+    "s_aeba762e83e16e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23afe-005c-7e93-8e86-48ec07e6ab85",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "元歌 <yuange.zjy@antgroup.com>"
+    }
+  }
+}

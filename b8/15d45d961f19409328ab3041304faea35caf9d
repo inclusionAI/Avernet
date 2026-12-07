@@ -1,0 +1,36 @@
+apps/backend/src/agentclaw/community/di/modules/task_persistence_module.py
+  h_059e888e5e4e82 84-87,312-333
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/artifact_object_file_service.py
+  h_059e888e5e4e82 1-235
+apps/backend/tests/community/adapters/http/task/test_context_collab_artifact_object_files.py
+  h_059e888e5e4e82 1-230
+apps/backend/src/agentclaw/community/adapters/http/task/context_collab/README.md
+  h_059e888e5e4e82 5,10-71,347-356
+apps/backend/src/agentclaw/community/api/README.md
+  h_059e888e5e4e82 107,155
+apps/backend/tests/community/endpoints/test_task_artifact_object_file_endpoints.py
+  h_059e888e5e4e82 36,380-496
+apps/backend/tests/community/architecture/test_service_api_conformance.py
+  h_059e888e5e4e82 448-455,457
+apps/backend/src/agentclaw/community/adapters/http/task/context_collab/artifact_object_files.py
+  h_059e888e5e4e82 1-104
+apps/backend/src/agentclaw/community/adapters/http/task/context_collab/router.py
+  h_059e888e5e4e82 12-14,52
+apps/backend/src/agentclaw/community/api/task/context_collab_artifact_object_file_service.py
+  h_059e888e5e4e82 1-7
+apps/backend/src/agentclaw/community/core/task/context_collab/README.md
+  h_059e888e5e4e82 69-88
+apps/backend/tests/community/core/task/context_collab/test_artifact_object_file_service.py
+  h_059e888e5e4e82 1-276
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "b815d45d961f19409328ab3041304faea35caf9d",
+  "prompts": {},
+  "humans": {
+    "h_059e888e5e4e82": {
+      "author": "jian.jiangj <jian.jiangj@antfin.com>"
+    }
+  }
+}

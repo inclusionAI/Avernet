@@ -1,0 +1,25 @@
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/monitoring/__tests__/bot-config.test.ts
+  s_a6cf0b4901b3a8::t_ae273d70eb2a82 443-469
+apps/evolverun/clawweb/public/modules/clawevolve/server/services/evolve/teamclaw-scope.ts
+  s_a6cf0b4901b3a8::t_ae273d70eb2a82 19-20
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/monitoring/directory-contracts.ts
+  s_a6cf0b4901b3a8::t_ae273d70eb2a82 11,42-43
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/monitoring/monitoring-browser-service.ts
+  s_a6cf0b4901b3a8::t_ae273d70eb2a82 43-44,54
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "25488a25b84b0b272ed61a4d6a1904b35f141330",
+  "prompts": {},
+  "sessions": {
+    "s_a6cf0b4901b3a8": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a211d3-b312-7363-b8f8-a812788340a7",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "xieanyi.xay <xieanyi.xay@antgroup.com>"
+    }
+  }
+}

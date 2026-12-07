@@ -1,0 +1,31 @@
+apps/frontend-nextgen/test/internal/market/components/McpUrlRulesEditor.test.tsx
+  s_910451ff371334::t_e541251fee74ce 45-62
+apps/frontend-nextgen/test/internal/market/components/McpConfigPanel.test.tsx
+  s_910451ff371334::t_41ecbb3d98168c 109,111
+  s_910451ff371334::t_e541251fee74ce 92-93,97-98,102-106,108,110,112,164,173,177-178,344-345
+apps/frontend-nextgen/src/internal/market/components/McpHeaderRulesView.tsx
+  s_910451ff371334::t_dbf339f18c9a56 1-53
+apps/frontend-nextgen/src/internal/market/components/McpUrlRulesEditor.tsx
+  s_910451ff371334::t_41ecbb3d98168c 14,60-62
+  s_910451ff371334::t_dbf339f18c9a56 46-52,55-58,63
+apps/frontend-nextgen/src/internal/market/components/McpOverrideBots.tsx
+  s_910451ff371334::t_dbf339f18c9a56 1-26
+apps/frontend-nextgen/src/internal/market/components/McpConfigPanel.tsx
+  s_910451ff371334::t_dbf339f18c9a56 7,30,375
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ec8ba121206bd34629b275489609c48c531efc2a",
+  "prompts": {},
+  "sessions": {
+    "s_910451ff371334": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a235c8-b46d-7790-bdc2-7c57ceec128a",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    }
+  }
+}
