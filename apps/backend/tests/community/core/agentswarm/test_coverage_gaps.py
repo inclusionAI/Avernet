@@ -1111,7 +1111,13 @@ class TestSwarmHandlerEdges:
         stored = repos["run"].get(run.run_id, TENANT)
         assert stored.status is dm.RunStatus.RUNNING
 
-    def test_handoff_slice_applies_persona_then_finishes(self, db):
+    def test_handoff_slice_applies_persona_then_finishes(self, db, monkeypatch):
+        from agentclaw.community.core.agentswarm.runtime.handler import impl as handler_impl
+
+        # This test exercises the handoff, not slice expiry. Only freeze the
+        # handler's clock so CI scheduling does not spend its slice budget.
+        # Keep asyncio and the separate budget-exhaustion test on real time.
+        monkeypatch.setattr(handler_impl, "time", types.SimpleNamespace(monotonic=lambda: 0.0))
         script = [
             _handoff_decision("researcher"),
             _spawn_decision("a1", "objective-a1"),
@@ -1121,8 +1127,9 @@ class TestSwarmHandlerEdges:
         handler, repos, _ = _handler_env(db, script)
         run = _mk_run()
         claim = _enqueue_claim(repos, run)
-        outcome = asyncio.run(handler.handle_slice(
-            run.run_id, TENANT, claim["claim_epoch"], worker_id=WORKER,
+        outcome = asyncio.run(asyncio.wait_for(
+            handler.handle_slice(run.run_id, TENANT, claim["claim_epoch"], worker_id=WORKER),
+            timeout=30.0,
         ))
         assert outcome == "complete"
         stored = repos["run"].get(run.run_id, TENANT)
