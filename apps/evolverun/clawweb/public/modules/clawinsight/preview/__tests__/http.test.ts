@@ -43,9 +43,19 @@ describe('real local preview HTTP + directory + monitoring SQL', () => {
     const response = await request(`/monitoring/targets/${bot.botRef}/diagnoses?start=all&end=all&page=9&pageSize=20`);
     expect(await response.json()).toMatchObject({ page: 9, totalPages: 9, total: 163, items: expect.any(Array) });
   });
+  it('projects the persisted task and its real judgment on the authorized diagnosis page', async () => {
+    const { items: [bot] } = await (await options('&q=default&env=prod')).json();
+    const { items: [row] } = await (await request(`/monitoring/targets/${bot.botRef}/diagnoses?start=all&end=all&decision=ALERT`)).json();
+    expect(row.recoverySummary).toEqual({ kind: 'task', taskId: 'SR-preview-22', status: 'completed', phase: 'verify',
+      completionReason: null, effect: 'recovered', effectSource: 'task' });
+    const detail = await (await request(`/monitoring/session-recoveries/${row.recoverySummary.taskId}`)).json();
+    expect(detail.request.event_id).toBe(row.diagnosisId);
+    expect(detail.judgment.effect).toBe(row.recoverySummary.effect);
+  });
   it('returns the user-facing enrollment placeholder without database writes', async () => {
     const page = await (await options('&q=research-new')).json(); const bot = page.items[0];
     expect(bot).toMatchObject({ enrollmentState: 'NOT_ENROLLED', monitoring: null });
+    expect(await (await request(`/monitoring/targets/${bot.botRef}/status`)).json()).toMatchObject({ hasDiagnosisHistory: false });
     const exec = vi.spyOn(fixture.db, 'exec');
     const response = await request('/monitoring/enrollments', 'member', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ botRef: bot.botRef }) });
     expect(response.status).toBe(501);

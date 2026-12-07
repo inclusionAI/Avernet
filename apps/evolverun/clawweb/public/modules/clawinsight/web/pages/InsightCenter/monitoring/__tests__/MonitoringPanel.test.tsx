@@ -5,7 +5,7 @@ import MonitoringPanel from '../MonitoringPanel';
 import { beijingDateRange } from '../MonitoringControls';
 import type { BotOption, DiagnosisItem, DiagnosisPage } from '../../../../types/monitoring';
 import { sessionRecoveryApi } from '../../../../api/session-recovery';
-vi.mock('../../../../api/session-recovery', () => ({ sessionRecoveryApi: { list: vi.fn() } }));
+vi.mock('../../../../api/session-recovery', () => ({ sessionRecoveryApi: { list: vi.fn(), detail: vi.fn() } }));
 
 const api = vi.hoisted(() => ({ options: vi.fn(), targetStatus: vi.fn(), targetDiagnoses: vi.fn(), enroll: vi.fn() }));
 vi.mock('../../../../api/monitoring', async importOriginal => ({ ...await importOriginal<object>(), monitoringApi: api }));
@@ -37,14 +37,17 @@ describe('MonitoringPanel', () => {
   it('shows the approved heading and three filters while retaining PASS records in ALL', async () => {
     const items = Array.from({ length: 11 }, (_, i) => ({ ...item, diagnosisId: `diag-${i}`, traceId: `trace-${i}`,
       decision: (i < 3 ? 'ALERT' : i < 10 ? 'PASS' : 'UNRESOLVED') as DiagnosisItem['decision'] }));
-    api.targetDiagnoses.mockResolvedValue({ ...page(), total: 11, totalPages: 1,
-      counts: { all: 11, alert: 3, pass: 7, unresolved: 1 }, items });
+    api.targetDiagnoses.mockImplementation(async (_, query) => ({ ...page(), total: query.decision === 'ALL' ? 11 : 3, totalPages: 1,
+      counts: { all: 11, alert: 3, pass: 7, unresolved: 1 }, items: items.filter(i => query.decision === 'ALL' || i.decision === query.decision) }));
     const { container } = render(<MonitoringPanel />);
     expect(screen.getByRole('heading', { name: 'Agent 诊断' })).toBeInTheDocument();
     expect(screen.getByText('实时监测 Bot 任务执行状态，诊断会话异常，助力“罢工”的 Bot 恢复运行')).toBeInTheDocument();
     const filters = within(await screen.findByRole('group', { name: '诊断结果筛选' }));
     await filters.findByRole('button', { name: '全部 11' });
-    expect(filters.getAllByRole('button').map(button => button.textContent)).toEqual(['全部 11', '异常告警 3', '诊断失败 1']);
+    expect(filters.getAllByRole('button').map(button => button.textContent)).toEqual(['异常告警 3', '诊断失败 1', '全部 11']);
+    expect(container.querySelectorAll('.record')).toHaveLength(3);
+    fireEvent.click(filters.getByRole('button', { name: '全部 11' }));
+    await waitFor(() => expect(container.querySelectorAll('.record')).toHaveLength(11));
     expect(filters.getByRole('button', { name: '全部 11' })).toHaveAttribute('aria-pressed', 'true');
     expect(container.querySelectorAll('.record')).toHaveLength(11);
     expect(container.querySelectorAll('.decision-symbol.pass')).toHaveLength(7);
@@ -55,10 +58,6 @@ describe('MonitoringPanel', () => {
     await screen.findByText('1 / 2 页');
     fireEvent.change(screen.getByLabelText('搜索诊断记录'), { target: { value: 'trace' } });
     await waitFor(() => expect(api.targetDiagnoses.mock.lastCall?.[1].keyword).toBe('trace'));
-    fireEvent.click(screen.getByRole('button', { name: '筛选问题类型' }));
-    fireEvent.change(screen.getByLabelText('业务问题类型'), { target: { value: '外部服务异常' } });
-    fireEvent.change(screen.getByLabelText('业务问题子类型'), { target: { value: '数据获取失败' } });
-    fireEvent.click(screen.getByRole('button', { name: '应用筛选' }));
     await screen.findByText('1 / 2 页');
     fireEvent.click(screen.getByRole('button', { name: '下一页' }));
     await screen.findByText('2 / 2 页');
@@ -75,7 +74,8 @@ describe('MonitoringPanel', () => {
       configuration: { diagnosisEnabled: false, recoveryEnabled: false, version: 2 } });
     api.targetDiagnoses.mockClear();
     fireEvent.click(screen.getByRole('button', { name: '刷新' }));
-    await screen.findByText('诊断监控已关闭');
+    await waitFor(() => expect(api.targetDiagnoses).toHaveBeenCalled());
+    expect(screen.queryByText('诊断监控已关闭')).not.toBeInTheDocument();
     expect(api.targetDiagnoses).toHaveBeenCalled();
     expect(screen.getAllByText('trace-1').length).toBeGreaterThan(0);
   });
@@ -96,7 +96,7 @@ describe('MonitoringPanel', () => {
       schemaVersion: 'claw-monitoring/diagnosis-event/v4', decision: 'UNRESOLVED',
       handlerName: null, humanIntervention: false }] });
     render(<MemoryRouter><MonitoringPanel /></MemoryRouter>);
-    fireEvent.click(await screen.findByRole('button', { name: /诊断失败.*trace-1/ }));
+    fireEvent.click(await screen.findByRole('button', { name: /诊断失败.*session-1/ }));
     expect(screen.getByText('任务是否完成').nextElementSibling).toHaveTextContent('未判定');
     expect(screen.getByText('是否人工纠错').nextElementSibling).toHaveTextContent('未判定');
   });
@@ -124,6 +124,28 @@ describe('MonitoringPanel', () => {
     expect(first).toHaveAttribute('title', 'SR-first');
     expect(sessionRecoveryApi.list).toHaveBeenCalledWith('diag-1', expect.any(AbortSignal));
   });
+  it('shows 20 summaries without recovery requests, then reads only the selected task', async () => {
+    const summary = { kind: 'task', taskId: 'task-12', status: 'failed', phase: 'verify', effect: 'unknown', effectSource: 'task', completionReason: null } as const;
+    const items = Array.from({ length: 20 }, (_, i) => ({ ...item, diagnosisId: `event-${i}`, sessionId: `session-${i}`, recoverySummary: { ...summary, taskId: `task-${i}` } }));
+    api.targetDiagnoses.mockResolvedValue({ ...page(), items });
+    vi.mocked(sessionRecoveryApi.detail).mockResolvedValue({ taskId: 'task-12', request: { event_id: 'event-12' }, status: 'failed', phase: 'verify' } as Awaited<ReturnType<typeof sessionRecoveryApi.detail>>);
+    render(<MemoryRouter><MonitoringPanel /></MemoryRouter>);
+    const row = (await screen.findByTitle('session-12')).closest('button')!;
+    expect(row).toHaveTextContent('执行失败'); expect(row).toHaveTextContent('效果未确认');
+    expect(sessionRecoveryApi.list).not.toHaveBeenCalled(); expect(sessionRecoveryApi.detail).not.toHaveBeenCalled();
+    fireEvent.click(row);
+    expect(await screen.findByRole('link', { name: /查看自愈任务/ })).toHaveAttribute('title', 'task-12');
+    expect(sessionRecoveryApi.detail).toHaveBeenCalledExactlyOnceWith('task-12', expect.any(AbortSignal));
+    expect(sessionRecoveryApi.list).not.toHaveBeenCalled();
+  });
+  it('distinguishes waiting for the first check from never enrolled', async () => {
+    api.targetStatus.mockResolvedValue({ ...option('bot-te'), enrollmentState: 'NOT_ENROLLED', monitoring: null, configuration: { diagnosisEnabled: true } });
+    api.targetDiagnoses.mockResolvedValue({ ...page(), total: 0, items: [], counts: { all: 0, alert: 0, pass: 0, unresolved: 0 } });
+    render(<MonitoringPanel />);
+    await screen.findByRole('heading', { name: '等待首次诊断检查' });
+    expect(screen.queryByRole('region', { name: '未接入诊断' })).toBeNull();
+    expect(screen.getByRole('button', { name: '刷新' })).toBeEnabled();
+  });
   it('retries failed recovery-link reads instead of presenting the error as no task', async () => {
     vi.mocked(sessionRecoveryApi.list).mockRejectedValueOnce(new Error('offline')).mockResolvedValue({ items: [
       { task_id: 'SR-retried', status: 'running', phase: 'assess', effect: 'unknown' },
@@ -139,52 +161,39 @@ describe('MonitoringPanel', () => {
     const label = 'TC.TOOL.EXTERNAL_SERVICE.RESPONSE_TIMEOUT_WITH_EXTENDED_LABEL';
     api.targetDiagnoses.mockResolvedValue({ ...page(), items: [{ ...item, tcFaultLabel: label }] });
     render(<MonitoringPanel />);
-    const text = await screen.findByText(label);
+    fireEvent.click(await screen.findByRole('button', { name: /session-1/ }));
+    const text = screen.getByTitle(label);
     expect(text).toHaveClass('summary-tc');
     expect(text).toHaveAttribute('title', label);
-    expect(text.closest('button')).toHaveAttribute('aria-expanded', 'false');
+    expect(text.closest('button')).toHaveAttribute('aria-expanded', 'true');
     expect(text.parentElement?.querySelector('.record-time')).toHaveTextContent('2026-09-09');
   });
 
-  it('applies type filters atomically, resets page, cancels drafts and resets filters', async () => {
-    render(<MonitoringPanel />);
-    await screen.findByText('监控正常');
-    fireEvent.click(screen.getByRole('button', { name: '下一页' }));
-    await waitFor(() => expect(api.targetDiagnoses.mock.lastCall?.[1].page).toBe(2));
-    await screen.findByRole('button', { name: /外部服务异常/ });
-    fireEvent.click(screen.getByRole('button', { name: '筛选问题类型' }));
-    expect(screen.getByLabelText('业务问题子类型')).toBeDisabled();
-    const calls = api.targetDiagnoses.mock.calls.length;
-    fireEvent.change(screen.getByLabelText('业务问题类型'), { target: { value: '外部服务异常' } });
-    fireEvent.change(screen.getByLabelText('业务问题子类型'), { target: { value: '数据获取失败' } });
-    expect(api.targetDiagnoses).toHaveBeenCalledTimes(calls);
-    fireEvent.click(screen.getByRole('button', { name: '应用筛选' }));
-    await waitFor(() => expect(api.targetDiagnoses.mock.lastCall?.[1]).toMatchObject({ businessProblemCategory: '外部服务异常', businessProblemSubtype: '数据获取失败', page: 1 }));
-    const trigger = screen.getByRole('button', { name: /筛选问题类型/ });
-    expect(trigger).toHaveTextContent('2');
-    fireEvent.click(trigger);
-    fireEvent.change(screen.getByLabelText('业务问题类型'), { target: { value: '任务执行异常' } });
-    expect(screen.getByLabelText('业务问题子类型')).toHaveValue('');
-    fireEvent.keyDown(document, { key: 'Escape' });
-    expect(trigger).toHaveFocus();
-    fireEvent.click(trigger);
-    expect(screen.getByLabelText('业务问题类型')).toHaveValue('外部服务异常');
-    fireEvent.click(screen.getByRole('button', { name: '重置' }));
-    await waitFor(() => expect(api.targetDiagnoses.mock.lastCall?.[1]).toMatchObject({ businessProblemCategory: '', businessProblemSubtype: '', page: 1, ...beijingDateRange(1) }));
+  it('keeps the Bot picker separate from onboarding and does not load nonexistent records', async () => {
+    api.targetStatus.mockResolvedValue({ ...option('bot-te'), enrollmentState: 'NOT_ENROLLED', monitoring: null,
+      hasDiagnosisHistory: false, configuration: { diagnosisEnabled: false } });
+    const settings = vi.fn(); render(<MonitoringPanel isAdmin onOpenSettings={settings} />);
+    await screen.findByRole('heading', { name: '此 Bot 尚未开启诊断' });
+    expect(screen.queryByRole('region', { name: '诊断记录' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '刷新' })).toBeNull();
+    fireEvent.click(screen.getByText('前往诊断监控设置')); expect(settings).toHaveBeenCalledOnce();
+    fireEvent.click(screen.getByRole('button', { name: '监控 Bot bot-te' }));
+    expect(screen.getByRole('button', { name: '诊断 Bot' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '全部 Bot' })).toBeNull();
+    expect(api.targetDiagnoses).not.toHaveBeenCalled();
   });
-
-  it("initializes each mount with today's Beijing calendar day and 20 rows, including across midnight", async () => {
+  it('defaults to all dates and alerts across Beijing midnight', async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-08-31T15:59:59Z'));
     const first = render(<MonitoringPanel />);
     await act(async () => {});
-    expect(api.targetDiagnoses.mock.lastCall?.[1]).toMatchObject({ startDate: '2026-08-31', endDate: '2026-08-31', page: 1, pageSize: 20 });
+    expect(api.targetDiagnoses.mock.lastCall?.[1]).toMatchObject({ startDate: '', endDate: '', decision: 'ALERT', page: 1, pageSize: 20 });
     expect(screen.getByLabelText('每页条数')).toHaveValue('20');
     first.unmount();
     vi.setSystemTime(new Date('2026-08-31T16:00:01Z'));
     render(<MonitoringPanel />);
     await act(async () => {});
-    expect(api.targetDiagnoses.mock.lastCall?.[1]).toMatchObject({ startDate: '2026-09-01', endDate: '2026-09-01', pageSize: 20 });
+    expect(api.targetDiagnoses.mock.lastCall?.[1]).toMatchObject({ startDate: '', endDate: '', pageSize: 20 });
     fireEvent.click(screen.getByRole('button', { name: '选择会话时间范围' }));
     fireEvent.click(screen.getByRole('button', { name: '全部时间' }));
     await act(async () => {});
@@ -197,7 +206,7 @@ describe('MonitoringPanel', () => {
     expect(screen.getByText('诊断置信度').nextElementSibling).toHaveTextContent('86.0%');
     expect(screen.getByText('<script>alert(1)</script>')).toBeInTheDocument();
     expect(container.querySelector('script')).toBeNull();
-    expect(screen.getByText('监控正常')).toBeInTheDocument();
+    expect(screen.queryByText('监控正常')).not.toBeInTheDocument();
     expect(screen.queryByText(/通知状态|添加 Bot|数据源|已通知钉钉/)).not.toBeInTheDocument();
   });
   it('paginates and resets page on filter, size, or bot changes', async () => {
@@ -217,7 +226,7 @@ describe('MonitoringPanel', () => {
   });
   it('applies dates atomically, rejects reversed drafts and cancels without requests', async () => {
     render(<MonitoringPanel />);
-    await screen.findByText('监控正常');
+    await screen.findByRole('region', { name: '诊断记录' });
     fireEvent.click(screen.getByRole('button', { name: '选择会话时间范围' }));
     const calls = api.targetDiagnoses.mock.calls.length;
     fireEvent.input(screen.getByLabelText('开始日期'), { target: { value: '2026-09-10' } });
@@ -228,7 +237,7 @@ describe('MonitoringPanel', () => {
     fireEvent.click(screen.getByRole('button', { name: '取消' }));
     expect(api.targetDiagnoses).toHaveBeenCalledTimes(calls);
     fireEvent.click(screen.getByRole('button', { name: '选择会话时间范围' }));
-    expect(screen.getByLabelText('开始日期')).toHaveValue(beijingDateRange(1).startDate);
+    expect(screen.getByLabelText('开始日期')).toHaveValue('');
     fireEvent.input(screen.getByLabelText('开始日期'), { target: { value: '2026-09-01' } });
     fireEvent.input(screen.getByLabelText('结束日期'), { target: { value: '2026-09-10' } });
     fireEvent.click(screen.getByRole('button', { name: '应用' }));
@@ -237,22 +246,22 @@ describe('MonitoringPanel', () => {
   });
   it('ignores late responses for the previous bot even if transport ignores abort', async () => {
     const old = deferred<DiagnosisPage>();
-    api.targetDiagnoses.mockImplementation(botId => botId === 'bot-te' ? old.promise : Promise.resolve({ ...page(botId), items: [{ ...item, diagnosisId: 'oc', traceId: 'trace-new' }] }));
+    api.targetDiagnoses.mockImplementation(botId => botId === 'bot-te' ? old.promise : Promise.resolve({ ...page(botId), items: [{ ...item, diagnosisId: 'oc', sessionId: 'session-new' }] }));
     render(<MonitoringPanel />);
-    await screen.findByText('监控正常');
+    await screen.findByRole('region', { name: '诊断记录' });
     fireEvent.click(screen.getByRole('button', { name: '监控 Bot bot-te' }));
     fireEvent.click(await screen.findByRole('button', { name: /^bot-oc.*监控中/ }));
-    await screen.findByText('trace-new');
+    await screen.findByText('session-new');
     await act(async () => old.resolve(page()));
     expect(screen.queryByText('trace-1')).not.toBeInTheDocument();
-    expect(screen.getByText('trace-new')).toBeInTheDocument();
+    expect(screen.getByText('session-new')).toBeInTheDocument();
   });
   it('retains expanded records on refresh failure and marks status as not updated', async () => {
     render(<MonitoringPanel />);
     fireEvent.click(await screen.findByRole('button', { name: /外部服务异常/ }));
     api.targetStatus.mockRejectedValue({ status: 503 }); api.targetDiagnoses.mockRejectedValue({ status: 503 });
     fireEvent.click(screen.getByRole('button', { name: '刷新' }));
-    await screen.findByText('状态未更新');
+    await screen.findByRole('alert');
     expect(screen.queryByText('监控正常')).not.toBeInTheDocument();
     expect(screen.getByText(/当前保留上次结果/)).toBeInTheDocument();
     expect(screen.getByText('是否人工纠错')).toBeInTheDocument();
@@ -270,7 +279,7 @@ describe('MonitoringPanel', () => {
   });
   it('discovers bots when opening and on manual refresh without losing selection', async () => {
     render(<MonitoringPanel />);
-    await screen.findByText('监控正常');
+    await screen.findByRole('region', { name: '诊断记录' });
     api.options.mockResolvedValue({ items: [option('bot-new'), option('bot-te')], nextCursor: null });
     fireEvent.click(screen.getByRole('button', { name: '监控 Bot bot-te' }));
     fireEvent.click(await screen.findByRole('button', { name: /^bot-new.*监控中/ }));
@@ -323,11 +332,11 @@ describe('MonitoringPanel', () => {
     fireEvent.click(screen.getByRole('button', { name: '近 7 天' }));
     await waitFor(() => expect(api.targetDiagnoses.mock.lastCall?.[1]).toMatchObject(beijingDateRange(7)));
     fireEvent.click(await screen.findByRole('button', { name: '清空筛选条件' }));
-    await waitFor(() => expect(api.targetDiagnoses.mock.lastCall?.[1]).toMatchObject({ ...beijingDateRange(1), keyword: '', decision: 'ALL', page: 1 }));
+    await waitFor(() => expect(api.targetDiagnoses.mock.lastCall?.[1]).toMatchObject({ startDate: '', endDate: '', keyword: '', decision: 'ALL', page: 1 }));
   });
   it('closes menus with Escape and restores trigger focus', async () => {
     render(<MonitoringPanel />);
-    await screen.findByText('监控正常');
+    await screen.findByRole('region', { name: '诊断记录' });
     const button = screen.getByRole('button', { name: '监控 Bot bot-te' });
     fireEvent.click(button);
     expect(await screen.findByRole('button', { name: /^bot-oc.*监控中/ })).toBeInTheDocument();
@@ -339,7 +348,7 @@ describe('MonitoringPanel', () => {
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: vi.fn().mockRejectedValue(new Error('denied')) } });
     render(<MonitoringPanel />);
     const record = await screen.findByRole('button', { name: /外部服务异常/ });
-    expect(record).toHaveTextContent('TC.MCP.DATA');
+    expect(record).toHaveTextContent('未获取到结果');
     expect(record).toHaveTextContent('2026-09-09');
     expect(record).not.toHaveTextContent('人工纠错：是');
     expect(record).not.toHaveTextContent('告警');
@@ -451,13 +460,13 @@ describe('MonitoringPanel', () => {
     fireEvent.click(screen.getByRole('button', { name: /外部服务异常/ }));
     api.targetDiagnoses.mockRejectedValue({ status: 409, body: JSON.stringify({ error: { code: 'MONITORING_NOT_ENROLLED' } }) });
     await act(async () => { await vi.advanceTimersByTimeAsync(30000); });
-    expect(screen.getByRole('heading', { name: '此 Bot 尚未开启诊断监控。' })).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent('监控配置已变更');
     expect(screen.queryByText('是否人工纠错')).not.toBeInTheDocument();
     expect(screen.queryByText('trace-1')).not.toBeInTheDocument();
     expect(screen.getByLabelText('诊断记录分页')).toBeInTheDocument();
     expect(api.enroll).not.toHaveBeenCalled();
     expect(screen.queryByRole('button', { name: '加入监控' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: '未接入诊断' })).not.toBeInTheDocument();
   });
 
 });

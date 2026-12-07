@@ -1,0 +1,24 @@
+.insight-monitoring .diagnosis-enrollment { display: grid; align-content: center; justify-items: center; padding: 36px 24px; }
+.insight-monitoring .diagnosis-enrollment h2 { font-size: 19px; margin: 0; }
+.insight-monitoring .diagnosis-enrollment p { font-size: 13px; margin: 8px 0 20px; }
+.insight-monitoring .diagnosis-enrollment .settings-entry { background: #2463d9; color: white; border-radius: 7px; padding: 8px 16px; }
+.insight-monitoring :is(.diagnosis-summary, .diagnosis-columns) { grid-template-columns: minmax(0,1.55fr) minmax(0,1.1fr) minmax(85px,.7fr) minmax(70px,.5fr) 14px; gap: 16px; }
+.insight-monitoring .diagnosis-summary small { display: block; color: var(--sub); font-size: 12px; line-height: 1.6; margin-top: 4px; }
+.insight-monitoring .diagnosis-summary .diagnosis-impact { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; white-space: normal; }
+.insight-monitoring .diagnosis-session { min-width: 0; font-size: 12px; }
+.insight-monitoring .diagnosis-session .mono { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.insight-monitoring .diagnosis-columns > span:nth-child(2) { display: block; }
+@media (min-width: 1000px) {
+  .insight-monitoring .records-toolbar .diagnosis-search { width: 296px; }
+}
+@media (max-width: 760px) {
+  .insight-monitoring .diagnosis-columns { display: none; }
+  .insight-monitoring .diagnosis-summary { grid-template-columns: repeat(2, minmax(0,1fr)) 14px; gap: 8px; }
+  .insight-monitoring .diagnosis-summary > :is(.record-main, .diagnosis-session) { grid-column: 1 / 3; }
+  .insight-monitoring .diagnosis-summary > .diagnosis-progress { grid-row: 3; grid-column: 1; }
+  .insight-monitoring .diagnosis-summary > .diagnosis-effect { grid-row: 3; grid-column: 2; }
+  .insight-monitoring .diagnosis-summary > :is(.diagnosis-progress, .diagnosis-effect)::before { display: block; font-size: 11px; color: var(--sub); }
+  .insight-monitoring .diagnosis-progress::before { content: '自愈进展'; }
+  .insight-monitoring .diagnosis-effect::before { content: '修复结果'; }
+  .insight-monitoring .diagnosis-summary > .expand-icon { grid-column: 3; grid-row: 1; }
+}
