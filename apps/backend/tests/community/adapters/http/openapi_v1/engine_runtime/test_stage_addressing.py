@@ -119,6 +119,9 @@ _OWNER_ADDRESSED_ELSEWHERE = {
     ("delete", "/openapi/v1/bots/{bot_id}/channels/bcn-bindings/{binding_id}"),
     # Caller status names the source owner and has no stage-selection input.
     ("get", "/openapi/v1/bots/{bot_id}/caller-instance/status"),
+    # Service-Bot scaling addresses the Bot owner but selects no runtime stage:
+    # it freezes the live instance count inside the approval record.
+    ("post", "/openapi/v1/bots/{bot_id}/containers/scale"),
     # Service-Bot evaluation addresses a bot by (owner, bot_id), but takes no
     # runtime stage: its records, tasks, and Eval-zone environments are
     # bot/version scoped, not runtime scoped. Every evaluation route
