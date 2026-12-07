@@ -18,6 +18,24 @@ from agentclaw.community.log import get_logger
 logger = get_logger()
 
 
+def _validate_adapter_schedule(body: object) -> None:
+    """转发前校验 schedule 类型与设备 Adapter 契约一致。
+
+    Adapter 侧 cron 契约要求 ``schedule`` 为 cron 表达式字符串；读取任务时
+    引擎返回的是 ``{"kind", "expr", "tz"}`` 对象，客户端把该对象原样回传到
+    创建/更新请求时，设备端 Pydantic 以 422 拒绝并作为未处理异常变成 5xx
+    级错误日志。在此提前拦截对象/None/空白值，返回可操作的 400 业务错误。
+    """
+    if not isinstance(body, dict) or "schedule" not in body:
+        return
+    schedule = body["schedule"]
+    if not isinstance(schedule, str) or not schedule.strip():
+        raise CronRelayError(
+            "schedule must be a cron expression string, e.g. '0 8 * * *'",
+            error_code=400,
+        )
+
+
 class CronRuntimeOperationsMixin:
     """定时任务运行态接口的用例入口。
 
@@ -366,6 +384,7 @@ class CronRuntimeOperationsMixin:
         authenticated_user_id: str | None = None,
     ) -> dict:
         """在草稿态创建定时任务。"""
+        _validate_adapter_schedule(body)
         if runtime_stage is not None or device_uuid is not None or operator_id is not None:
             return await self._forward_targeted_cron_request(
                 bot_id=bot_id, user_id=user_id, runtime_stage=runtime_stage or "draft",
@@ -397,6 +416,7 @@ class CronRuntimeOperationsMixin:
         authenticated_user_id: str | None = None,
     ) -> dict:
         """更新定时任务；发布态仅支持启停同步。"""
+        _validate_adapter_schedule(body)
         if device_uuid is not None or operator_id is not None:
             return await self._forward_targeted_cron_request(
                 bot_id=bot_id, user_id=user_id, runtime_stage=runtime_stage or "draft",
