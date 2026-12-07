@@ -299,11 +299,14 @@ a duplicate Todo in the same TeamClaw Space. The same source item may be
 imported independently into another TeamClaw Space.
 
 `source_metadata_json` stores a bounded, whitelisted JSON snapshot of useful
-Dima fields such as `processor_id` and `processor_name`, plus the product-owned
+Dima fields such as `processor_id`, `processor_name`, and the optional
+`participants_json` participant snapshot, plus the product-owned
 manual/automatic import-mode snapshot. The internal import-mode key is removed
 when the source binding is projected back into domain metadata. Source metadata
 does not participate in duplicate identity and does not update automatically
-after import. A manual Dima batch import uses the Human-selected batch owner.
+after import. Manual Dima import keeps `description` constrained to the Dima
+work-item content and does not prepend source, project, or status lines.
+A manual Dima batch import uses the Human-selected batch owner.
 An automatic Dima import requires `processor_id` and `processor_name` and binds
 that source processor as the Todo owner, even when the processor is not yet a
 member of the target Space; missing processor identity fails that item instead
@@ -314,6 +317,16 @@ pre-check returns the existing Todo ID for ordinary retries, while the database
 unique constraint closes concurrent-import races; an import conflict returns
 `409` with `data.existing_todo_id`. This binding is an import snapshot only. It
 does not introduce Dima status write-back.
+
+Manual Dima source listing is also Space-aware. The browser request supplies the
+selected TeamClaw Space with `space_id`; the service validates that membership,
+then returns bounded selection facts from the authenticated Human's Dima list:
+priority, source URL, creation time, status, and an `already_imported` flag for
+that Space. The product UI disables already-imported rows instead of hiding
+them, so users can see why an item cannot be selected. Processor/owner/executor
+are intentionally not per-row fields in this picker: `queryUserWorkItemList`
+returns the logged-in Human's processing items, while executor and batch owner
+are selected once for the whole import dialog.
 
 Automatic Dima import is configuration and progress persistence, not an
 in-process scheduler. Backend stores rules with a recorded creator, one monotonic

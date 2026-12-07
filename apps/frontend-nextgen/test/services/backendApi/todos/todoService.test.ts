@@ -177,6 +177,10 @@ describe('todoService Dima source normalization', () => {
           title: '登录缺陷',
           status: '处理中',
           updated_at: '2026-11-20T12:00:00Z',
+          priority_name: '中',
+          source_url: 'https://dima.example/items/2026112000000000001',
+          created_at: '2026-11-20 08:00:00',
+          already_imported: false,
         },
       ],
     });
@@ -198,7 +202,7 @@ describe('todoService Dima source normalization', () => {
     });
 
     await expect(loadTodoSourceProjects()).resolves.toEqual([{ id: '1259', name: '支付项目', kind: 'project' }]);
-    await expect(loadTodoSourceWorkItems('1259')).resolves.toEqual([
+    await expect(loadTodoSourceWorkItems('1259', { spaceId: 10 })).resolves.toEqual([
       {
         id: '2026112000000000001',
         projectId: '1259',
@@ -206,6 +210,10 @@ describe('todoService Dima source normalization', () => {
         title: '登录缺陷',
         status: '处理中',
         updatedAt: '2026-11-20T12:00:00Z',
+        priorityName: '中',
+        sourceUrl: 'https://dima.example/items/2026112000000000001',
+        createdAt: '2026-11-20 08:00:00',
+        alreadyImported: false,
       },
     ]);
     await expect(loadTodoSourceDraft('1259', '2026112000000000001')).resolves.toEqual({

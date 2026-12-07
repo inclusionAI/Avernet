@@ -105,6 +105,10 @@ export interface TodoSourceWorkItem {
   title: string;
   status?: string;
   updatedAt?: string;
+  priorityName?: string;
+  sourceUrl?: string;
+  createdAt?: string;
+  alreadyImported?: boolean;
 }
 
 export interface TodoSourceDraft {
@@ -239,6 +243,7 @@ export interface TodoRecord {
   collabContextId?: string;
   sourceType?: TodoSourceType;
   sourceImportMode?: TodoSourceImportMode;
+  sourceMetadata?: TodoSourceMetadata;
   completedAt?: string;
   createdAt: string;
   updatedAt: string;

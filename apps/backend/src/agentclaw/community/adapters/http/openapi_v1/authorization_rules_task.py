@@ -296,7 +296,9 @@ TASK_TODO_AUTHORIZATION: dict[tuple[str, str], Authorization] = {
     (
         "GET",
         "/openapi/v1/collaboration/tasks/todos/sources/dima/projects/{project_id}/work-items",
-    ): NoCheck("Human self-service Dima project read; no addressed bot"),
+    ): NoCheck(
+        "Human self-service Dima item read validates Space membership in the service"
+    ),
     (
         "GET",
         "/openapi/v1/collaboration/tasks/todos/sources/dima/projects/{project_id}/work-items/{work_item_id}",

@@ -56,7 +56,7 @@ export function TodoDimaImportModal({
   const [error, setError] = useState('');
   const [results, setResults] = useState<DimaImportResult[]>([]);
   const generation = useRef(0);
-  const { drafts, draftLoadingIds, loadDraft, resetDrafts } = useTodoDimaDrafts(generation);
+  const { loadDraft, resetDrafts } = useTodoDimaDrafts(generation);
 
   // 负责人候选只用空间内有权限的成员；默认值优先当前登录操作人。
   const defaultOwnerId = currentOwner?.userId ?? owners[0]?.userId ?? '';
@@ -126,6 +126,10 @@ export function TodoDimaImportModal({
   }, [open, ownerTouched, defaultOwnerId]);
 
   const changeProject = async (nextProjectId: string) => {
+    if (!spaceId) {
+      setError('请先选择待办所在空间。');
+      return;
+    }
     const request = ++generation.current;
     setProjectId(nextProjectId);
     setWorkItems([]);
@@ -135,7 +139,7 @@ export function TodoDimaImportModal({
     setError('');
     setWorkItemsLoading(true);
     try {
-      const items = await loadTodoSourceWorkItems(nextProjectId);
+      const items = await loadTodoSourceWorkItems(nextProjectId, { spaceId });
       if (request !== generation.current) return;
       setWorkItems(items);
     } catch (cause) {
@@ -148,6 +152,7 @@ export function TodoDimaImportModal({
   };
 
   const toggleItem = (item: TodoSourceWorkItem, checked: boolean) => {
+    if (item.alreadyImported) return;
     if (checked && !selectedIds.includes(item.id)) {
       if (selectedIds.length >= MAX_IMPORT_COUNT) {
         notifyWarning(`单次最多导入 ${MAX_IMPORT_COUNT} 个 Dima 工作项`);
@@ -168,15 +173,16 @@ export function TodoDimaImportModal({
     );
   }, [query, workItems]);
 
-  const allVisibleSelected = visibleItems.length > 0 && visibleItems.every((item) => selectedIds.includes(item.id));
-  const someVisibleSelected = visibleItems.some((item) => selectedIds.includes(item.id));
+  const importableVisibleItems = visibleItems.filter((item) => !item.alreadyImported);
+  const allVisibleSelected = importableVisibleItems.length > 0 && importableVisibleItems.every((item) => selectedIds.includes(item.id));
+  const someVisibleSelected = importableVisibleItems.some((item) => selectedIds.includes(item.id));
   const toggleVisibleItems = (checked: boolean) => {
     if (!checked) {
-      const visibleIds = new Set(visibleItems.map((item) => item.id));
+      const visibleIds = new Set(importableVisibleItems.map((item) => item.id));
       setSelectedIds((current) => current.filter((id) => !visibleIds.has(id)));
       return;
     }
-    const additions = visibleItems.filter((item) => !selectedIds.includes(item.id));
+    const additions = importableVisibleItems.filter((item) => !selectedIds.includes(item.id));
     const remaining = Math.max(0, MAX_IMPORT_COUNT - selectedIds.length);
     const accepted = additions.slice(0, remaining);
     if (accepted.length < additions.length) notifyWarning(`单次最多导入 ${MAX_IMPORT_COUNT} 个 Dima 工作项`);
@@ -193,7 +199,7 @@ export function TodoDimaImportModal({
     try {
       const selectedItems = selectedIds
         .map((id) => workItems.find((item) => item.id === id))
-        .filter((item): item is TodoSourceWorkItem => Boolean(item));
+        .filter((item): item is TodoSourceWorkItem => item !== undefined && !item.alreadyImported);
       const resolvedDrafts = await Promise.all(selectedItems.map((item) => loadDraft(item)));
       if (resolvedDrafts.some((draft) => !draft)) {
         setError('部分 Dima 工作项详情加载失败，请重试后再导入。');
@@ -274,8 +280,6 @@ export function TodoDimaImportModal({
           <TodoDimaImportSelection
             items={visibleItems}
             selectedIds={selectedIds}
-            drafts={drafts}
-            draftLoadingIds={draftLoadingIds}
             loading={workItemsLoading}
             projectId={projectId}
             projectCount={projects.length}
@@ -284,9 +288,6 @@ export function TodoDimaImportModal({
             maxImportCount={MAX_IMPORT_COUNT}
             allSelected={allVisibleSelected}
             someSelected={someVisibleSelected}
-            executor={executor}
-            executorOptions={executorOptions}
-            owner={selectedOwner}
             onReloadProjects={() => void loadProjects()}
             onToggleAll={toggleVisibleItems}
             onToggleItem={toggleItem}

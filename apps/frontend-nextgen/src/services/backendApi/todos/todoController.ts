@@ -117,6 +117,7 @@ export interface TodoDto extends BackendUnknownRecord {
   collab_context_id?: string;
   source_type?: 'manual' | 'dima';
   source_import_mode?: 'manual' | 'automatic' | null;
+  source_metadata?: Record<string, string> | null;
   completed_at?: string | null;
   created_at?: string;
   updated_at?: string;
@@ -255,6 +256,10 @@ export interface TodoSourceWorkItemDto extends BackendUnknownRecord {
   title?: string;
   status?: string | null;
   updated_at?: string | null;
+  priority_name?: string | null;
+  source_url?: string | null;
+  created_at?: string | null;
+  already_imported?: boolean;
 }
 
 export interface TodoSourceDraftDto extends BackendUnknownRecord {
@@ -579,10 +584,16 @@ export function listTodoSourceProjects() {
   });
 }
 
-export function listTodoSourceWorkItems(projectId: string, query?: string) {
+export function listTodoSourceWorkItems(
+  projectId: string,
+  options: { spaceId: number; query?: string },
+) {
   return backendRequest<BackendApiEnvelope<TodoSourceWorkItemDto[]>>(TODO_ENDPOINTS.dimaWorkItems(projectId), {
     method: 'GET',
-    params: userScopedParams(query?.trim() ? { query: query.trim() } : {}),
+    params: userScopedParams({
+      space_id: options.spaceId,
+      ...(options.query?.trim() ? { query: options.query.trim() } : {}),
+    }),
     operation: 'list-todo-source-work-items',
     retryOnTransient: true,
   });

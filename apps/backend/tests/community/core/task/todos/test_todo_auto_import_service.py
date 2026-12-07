@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from dataclasses import replace
 from datetime import datetime, timezone
 from types import SimpleNamespace
@@ -644,6 +645,43 @@ def test_create_from_rule_keeps_non_member_dima_processor_as_owner() -> None:
         user_id="external_owner",
         user_name="空间外负责人",
     )
+
+
+def test_create_from_rule_preserves_skill_supplied_participants() -> None:
+    service, _, _, todos = _service()
+    rule = service.create_rule(
+        name="自动导入",
+        space_id=7,
+        actor_id="user_1",
+        source_container_ids=("W1",),
+        filter_text="all",
+        bot_id="team_1",
+        scheduler_bot_id="scheduler_bot",
+    )
+    participants_json = json.dumps(
+        [{"user_id": "149848", "user_name": "王五"}],
+        ensure_ascii=False,
+        separators=(",", ":"),
+    )
+
+    service.create_todo_from_rule(
+        rule_id=rule.rule_id,
+        title="Imported task",
+        description="Clean Dima work-item content",
+        source=_source(
+            metadata={
+                "processor_id": "user_2",
+                "processor_name": "Dima 负责人",
+                "participants_json": participants_json,
+            }
+        ),
+    )
+
+    assert todos.calls[-1]["source"].metadata == {
+        "processor_id": "user_2",
+        "processor_name": "Dima 负责人",
+        "participants_json": participants_json,
+    }
 
 
 def test_process_item_creates_todo_and_checkpoint_in_one_service_call() -> None:

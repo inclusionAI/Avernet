@@ -1,18 +1,10 @@
 import { Button } from '@/components/ui/Button';
-import type {
-  TodoExecutor,
-  TodoExecutorOption,
-  TodoOwner,
-  TodoSourceDraft,
-  TodoSourceWorkItem,
-} from '@/domain/todos/models';
+import type { TodoSourceWorkItem } from '@/domain/todos/models';
 import { TodoDimaWorkItemTable } from './TodoDimaWorkItemTable';
 
 interface TodoDimaImportSelectionProps {
   items: TodoSourceWorkItem[];
   selectedIds: string[];
-  drafts: Record<string, TodoSourceDraft>;
-  draftLoadingIds: string[];
   loading: boolean;
   projectId: string;
   projectCount: number;
@@ -21,9 +13,6 @@ interface TodoDimaImportSelectionProps {
   maxImportCount: number;
   allSelected: boolean;
   someSelected: boolean;
-  executor?: TodoExecutor;
-  executorOptions: TodoExecutorOption[];
-  owner?: TodoOwner;
   onReloadProjects: () => void;
   onToggleAll: (checked: boolean) => void;
   onToggleItem: (item: TodoSourceWorkItem, checked: boolean) => void;
@@ -32,8 +21,6 @@ interface TodoDimaImportSelectionProps {
 export function TodoDimaImportSelection({
   items,
   selectedIds,
-  drafts,
-  draftLoadingIds,
   loading,
   projectId,
   projectCount,
@@ -42,9 +29,6 @@ export function TodoDimaImportSelection({
   maxImportCount,
   allSelected,
   someSelected,
-  executor,
-  executorOptions,
-  owner,
   onReloadProjects,
   onToggleAll,
   onToggleItem,
@@ -70,15 +54,10 @@ export function TodoDimaImportSelection({
       <TodoDimaWorkItemTable
         items={items}
         selectedIds={selectedIds}
-        drafts={drafts}
-        draftLoadingIds={draftLoadingIds}
         loading={loading}
         projectId={projectId}
         allSelected={allSelected}
         someSelected={someSelected}
-        executor={executor}
-        executorOptions={executorOptions}
-        owner={owner}
         onToggleAll={onToggleAll}
         onToggleItem={onToggleItem}
       />

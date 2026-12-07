@@ -469,6 +469,39 @@ describe('LabTodosPage（产品待办工作台）', () => {
     expect(screen.getByText('新页面待办')).toBeInTheDocument();
   });
 
+  it('Dima 已导入的工作项仅作标识且不可选择', async () => {
+    mockedService.loadTodoOwners.mockResolvedValue([{ userId: 'u-1', userName: '测试用户' }]);
+    mockedService.loadTodoSourceProjects.mockResolvedValue([{ id: 'P1', name: '支付项目', kind: 'project' }]);
+    mockedService.loadTodoSourceWorkItems.mockResolvedValue([
+      {
+        id: '2026112000000000001',
+        projectId: 'P1',
+        category: 'req',
+        title: '新需求',
+        status: '处理中',
+      },
+      {
+        id: '2026112000000000002',
+        projectId: 'P1',
+        category: 'req',
+        title: '已导入需求',
+        status: '处理中',
+        alreadyImported: true,
+      },
+    ]);
+
+    render(<LabTodosPage />);
+    await screen.findByText('编写实施方案');
+    fireEvent.click(screen.getByRole('button', { name: '从 Dima 导入' }));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.click(within(dialog).getByRole('combobox', { name: '选择 Dima 空间或项目' }));
+    fireEvent.click(await screen.findByRole('option', { name: '支付项目' }));
+    await screen.findByText('已导入需求');
+
+    expect(within(dialog).getByRole('checkbox', { name: '已导入 已导入需求' })).toBeDisabled();
+    expect(within(dialog).getByRole('checkbox', { name: '选择 新需求' })).toBeEnabled();
+  });
+
   it('从 Dima 多选导入并携带稳定来源身份', async () => {
     mockedService.loadTodoOwners.mockResolvedValue([
       { userId: 'u-2', userName: '其他成员' },
@@ -481,6 +514,10 @@ describe('LabTodosPage（产品待办工作台）', () => {
       category: 'req',
       title: '优化支付体验',
       status: '处理中',
+      priorityName: '中',
+      sourceUrl: 'https://dima.example/items/2026112000000000001',
+      createdAt: '2026-11-20 08:00:00',
+      alreadyImported: false,
     }]);
     mockedService.loadTodoSourceDraft.mockResolvedValue({
       sourceType: 'dima',
@@ -512,7 +549,7 @@ describe('LabTodosPage（产品待办工作台）', () => {
 
     fireEvent.click(within(dialog).getByRole('combobox', { name: '选择 Dima 空间或项目' }));
     fireEvent.click(await screen.findByRole('option', { name: '支付项目' }));
-    await waitFor(() => expect(mockedService.loadTodoSourceWorkItems).toHaveBeenCalledWith('P1'));
+    await waitFor(() => expect(mockedService.loadTodoSourceWorkItems).toHaveBeenCalledWith('P1', { spaceId: 10 }));
     fireEvent.click(await within(dialog).findByRole('checkbox', { name: '选择 优化支付体验' }));
     await waitFor(() => expect(mockedService.loadTodoSourceDraft).toHaveBeenCalledWith('P1', '2026112000000000001'));
     fireEvent.click(within(dialog).getByRole('button', { name: '导入 1 个待办' }));
@@ -540,6 +577,52 @@ describe('LabTodosPage（产品待办工作台）', () => {
       page: 1,
       pageSize: 10,
     }));
+  });
+
+  it('Dima 导入时展示创建时间和优先级并禁选已导入项', async () => {
+    mockedService.loadTodoSourceProjects.mockResolvedValue([{ id: 'P1', name: '支付项目', kind: 'project' }]);
+    mockedService.loadTodoSourceWorkItems.mockResolvedValue([
+      {
+        id: '2026112000000000001',
+        projectId: 'P1',
+        category: 'req',
+        title: '已导入需求',
+        status: '处理中',
+        priorityName: '中',
+        sourceUrl: 'https://dima.example/items/2026112000000000001',
+        createdAt: '2026-11-20 08:00:00',
+        alreadyImported: true,
+      },
+      {
+        id: '2026112000000000002',
+        projectId: 'P1',
+        category: 'bug',
+        title: '未导入缺陷',
+        status: '待处理',
+        priorityName: '高',
+        sourceUrl: 'https://dima.example/items/2026112000000000002',
+        createdAt: '2026-11-20 09:00:00',
+        alreadyImported: false,
+      },
+    ]);
+
+    render(<LabTodosPage />);
+    await screen.findByText('编写实施方案');
+    fireEvent.click(screen.getByRole('button', { name: '从 Dima 导入' }));
+    const dialog = await screen.findByRole('dialog');
+    await waitFor(() => expect(mockedService.loadTodoSourceProjects).toHaveBeenCalledTimes(1));
+    fireEvent.click(within(dialog).getByRole('combobox', { name: '选择 Dima 空间或项目' }));
+    fireEvent.click(await screen.findByRole('option', { name: '支付项目' }));
+    await screen.findByRole('table', { name: 'Dima 工作项列表' });
+
+    expect(within(dialog).getByText('优先级')).toBeInTheDocument();
+    expect(within(dialog).getAllByText('中').length).toBeGreaterThan(0);
+    expect(within(dialog).getByText('未导入缺陷').closest('a')).toHaveAttribute(
+      'href',
+      'https://dima.example/items/2026112000000000002',
+    );
+    expect(within(dialog).getByRole('checkbox', { name: '已导入 已导入需求' })).toBeDisabled();
+    expect(within(dialog).getByRole('checkbox', { name: '选择 未导入缺陷' })).toBeEnabled();
   });
 
   it('Dima 导入每次打开都默认当前登录用户，不复用上次负责人选择', async () => {

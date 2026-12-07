@@ -1857,6 +1857,9 @@ preparation and notification semantics are in
 | GET | `/bot-teams/{bot_team_id}` | Bot-team metadata and published revisions | User; Space member |
 | PUT | `/bot-teams/{bot_team_id}` | Publish a new immutable revision | User; Space Admin |
 | POST | `/bot-teams/{bot_team_id}/archive` | Block new Todos from the team | User; Space Admin |
+| GET | `/todos/sources/dima/projects` | List Dima workspaces/projects visible to the signed-in Human | User; `user_id` required |
+| GET | `/todos/sources/dima/projects/{project_id}/work-items?space_id=` | List import candidates and mark items already imported in that Space | User; Space member |
+| GET | `/todos/sources/dima/projects/{project_id}/work-items/{work_item_id}` | Read one Dima item as an editable Todo draft | User; `user_id` required |
 | GET | `/todos/sources/dima/auto-import-rules/active` | List enabled Dima import rules (`space_id` optional) | Tenant caller, app-only allowed |
 | GET | `/todos/sources/dima/auto-import-rules/{rule_id}` | Read one rule | Tenant caller, app-only allowed |
 | GET | `/todos/sources/dima/auto-import-rules/{rule_id}/progress` | Read persisted import checkpoints | Tenant caller, app-only allowed |

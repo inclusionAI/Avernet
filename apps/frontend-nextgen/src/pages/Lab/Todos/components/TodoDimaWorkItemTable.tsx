@@ -1,36 +1,11 @@
 import { Checkbox } from '@/components/ui/Checkbox';
-import type {
-  TodoExecutor,
-  TodoExecutorOption,
-  TodoOwner,
-  TodoSourceDraft,
-  TodoSourceWorkItem,
-} from '@/domain/todos/models';
+import type { TodoSourceWorkItem } from '@/domain/todos/models';
 import { Loader2 } from 'lucide-react';
 
-function firstMetadataValue(metadata: Record<string, string> | undefined, keys: string[]): string {
-  if (!metadata) return '—';
-  for (const key of keys) {
-    const value = metadata[key]?.trim();
-    if (value) return value;
-  }
-  return '—';
-}
-
-function handlerName(draft?: TodoSourceDraft): string {
-  return firstMetadataValue(draft?.metadata, [
-    'processor_name',
-    'processor',
-    'assignee_name',
-    'assignee',
-    'handler_name',
-    'handler',
-    'owner_name',
-  ]);
-}
-
-function priorityName(draft?: TodoSourceDraft): string {
-  return firstMetadataValue(draft?.metadata, ['priority_name', 'priority']);
+function formatDateTime(value?: string): string {
+  if (!value) return '—';
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? value : date.toLocaleString('zh-CN', { hour12: false });
 }
 
 function workItemCategory(category: TodoSourceWorkItem['category']): string {
@@ -42,15 +17,10 @@ function workItemCategory(category: TodoSourceWorkItem['category']): string {
 interface TodoDimaWorkItemTableProps {
   items: TodoSourceWorkItem[];
   selectedIds: string[];
-  drafts: Record<string, TodoSourceDraft>;
-  draftLoadingIds: string[];
   loading: boolean;
   projectId: string;
   allSelected: boolean;
   someSelected: boolean;
-  executor?: TodoExecutor;
-  executorOptions: TodoExecutorOption[];
-  owner?: TodoOwner;
   onToggleAll: (checked: boolean) => void;
   onToggleItem: (item: TodoSourceWorkItem, checked: boolean) => void;
 }
@@ -58,66 +28,83 @@ interface TodoDimaWorkItemTableProps {
 export function TodoDimaWorkItemTable({
   items,
   selectedIds,
-  drafts,
-  draftLoadingIds,
   loading,
   projectId,
   allSelected,
   someSelected,
-  executor,
-  executorOptions,
-  owner,
   onToggleAll,
   onToggleItem,
 }: TodoDimaWorkItemTableProps) {
-  const selectedExecutor = executorOptions.find((option) => option.type === executor?.type && option.id === executor.id);
+  const importableCount = items.filter((item) => !item.alreadyImported).length;
 
   return (
     <section className="min-h-0 min-w-0 flex-1">
       <div className="h-full min-h-[300px] overflow-auto rounded-xl border border-border">
-        <table className="w-full min-w-[860px] border-collapse text-left text-xs">
+        <table
+          aria-label="Dima 工作项列表"
+          className="w-full min-w-[780px] border-collapse text-left text-xs"
+        >
           <thead className="sticky top-0 z-10 bg-muted/90 text-muted-foreground backdrop-blur">
             <tr>
               <th className="w-12 px-3 py-3">
                 <Checkbox
                   checked={allSelected}
                   indeterminate={!allSelected && someSelected}
-                  disabled={items.length === 0}
+                  disabled={importableCount === 0}
                   onCheckedChange={onToggleAll}
                   aria-label="选择当前结果"
                 />
               </th>
               <th className="px-3 py-3 font-medium">标题</th>
+              <th className="w-20 px-3 py-3 font-medium">优先级</th>
               <th className="w-24 px-3 py-3 font-medium">状态</th>
-              <th className="w-28 px-3 py-3 font-medium">处理人</th>
-              <th className="w-24 px-3 py-3 font-medium">优先级</th>
-              <th className="w-32 px-3 py-3 font-medium">执行方</th>
-              <th className="w-28 px-3 py-3 font-medium">负责人</th>
+              <th className="w-44 px-3 py-3 font-medium">创建时间</th>
+              <th className="w-24 px-3 py-3 font-medium">导入状态</th>
             </tr>
           </thead>
           <tbody>
             {items.map((item) => {
-              const draft = drafts[item.id];
+              const imported = item.alreadyImported === true;
               return (
-                <tr key={item.id} className="border-t border-divider hover:bg-muted/20">
+                <tr
+                  key={item.id}
+                  className={`border-t border-divider hover:bg-muted/20 ${imported ? 'opacity-60' : ''}`}
+                >
                   <td className="px-3 py-3 align-top">
                     <Checkbox
                       checked={selectedIds.includes(item.id)}
+                      disabled={imported}
                       onCheckedChange={(checked) => onToggleItem(item, checked)}
-                      aria-label={`选择 ${item.title}`}
+                      aria-label={imported ? `已导入 ${item.title}` : `选择 ${item.title}`}
                     />
                   </td>
                   <td className="px-3 py-3 align-top">
-                    <p className="m-0 max-w-[360px] truncate font-medium text-foreground">{item.title}</p>
-                    <p className="m-0 mt-1 text-[11px] text-muted-foreground">{workItemCategory(item.category)} · {item.id}</p>
+                    {item.sourceUrl ? (
+                      <a
+                        href={item.sourceUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="block max-w-[360px] truncate font-medium text-primary hover:underline"
+                      >
+                        {item.title}
+                      </a>
+                    ) : (
+                      <p className="m-0 max-w-[360px] truncate font-medium text-foreground">{item.title}</p>
+                    )}
+                    <p className="m-0 mt-1 text-[11px] text-muted-foreground">
+                      {workItemCategory(item.category)} · {item.id}
+                    </p>
                   </td>
-                  <td className="px-3 py-3 align-top text-muted-foreground">{item.status || '—'}</td>
+                  <td className="px-3 py-3 align-top text-muted-foreground">{item.priorityName || '—'}</td>
                   <td className="px-3 py-3 align-top text-muted-foreground">
-                    {draftLoadingIds.includes(item.id) ? <Loader2 className="size-3.5 animate-spin" /> : handlerName(draft)}
+                    {item.alreadyImported ? (
+                      <span className="inline-flex items-center rounded-md bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground">已导入</span>
+                    ) : (
+                      item.status || '—'
+                    )}
                   </td>
-                  <td className="px-3 py-3 align-top text-muted-foreground">{priorityName(draft)}</td>
-                  <td className="px-3 py-3 align-top text-muted-foreground">{selectedExecutor?.name || '—'}</td>
-                  <td className="px-3 py-3 align-top text-muted-foreground">{owner?.userName || '—'}</td>
+                  <td className="px-3 py-3 align-top text-muted-foreground">{formatDateTime(item.createdAt)}</td>
+                  <td className="px-3 py-3 align-top text-muted-foreground">{imported ? '已导入' : '未导入'}</td>
                 </tr>
               );
             })}
