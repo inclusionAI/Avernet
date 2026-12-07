@@ -167,6 +167,8 @@ export function mapBotTeamRecordDto(dto: BotTeamRecordDto): BotTeamRecord {
     publishedRevisionId: publishedRevisionId || undefined,
     createdBy: stringValue(dto.created_by),
     updatedBy: stringValue(dto.updated_by),
+    creatorNickname: stringValue(dto.creator_nickname) || undefined,
+    updaterNickname: stringValue(dto.updater_nickname) || undefined,
     createdAt: stringValue(dto.created_at),
     updatedAt: stringValue(dto.updated_at),
   };

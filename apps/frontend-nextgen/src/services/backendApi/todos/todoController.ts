@@ -62,6 +62,8 @@ export interface BotTeamRecordDto extends BackendUnknownRecord {
   published_revision_id?: string | null;
   created_by?: string;
   updated_by?: string;
+  creator_nickname?: string | null;
+  updater_nickname?: string | null;
   created_at?: string;
   updated_at?: string;
 }

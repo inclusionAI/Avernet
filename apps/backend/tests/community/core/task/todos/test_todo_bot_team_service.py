@@ -351,7 +351,22 @@ class _Profiles:
         return SimpleNamespace(id=profile_id)
 
 
-def _service(*, available_bots: bool = True):
+class _Nicknames:
+    """Deterministic work-number -> 花名 map for product-surface assertions."""
+
+    def __init__(self) -> None:
+        self.calls: list[list[str]] = []
+        self.names = {"admin_1": "管理员甲", "member_1": "成员乙"}
+
+    def resolve_many(self, work_nos):
+        self.calls.append(list(work_nos))
+        return {
+            str(work_no): self.names.get(str(work_no), str(work_no))
+            for work_no in work_nos
+        }
+
+
+def _service(*, available_bots: bool = True, nicknames=None):
     templates = _Templates()
     access = _Access()
     bots = _Bots(available=available_bots)
@@ -361,6 +376,7 @@ def _service(*, available_bots: bool = True):
         bots,
         _Profiles(),
         TodoBotTeamProductCompositionFactory(),
+        nicknames,
     )
     return service, templates, access, bots
 
@@ -468,6 +484,80 @@ async def test_list_and_archive_keep_product_names_while_reusing_template_ids() 
     assert archived.bot_team_id == "todo_tpl_1"
     assert archived.status is BotTeamStatus.ARCHIVED
     assert templates.calls[-1]["operation"] == "archive_template"
+
+
+@pytest.mark.asyncio
+async def test_list_and_detail_enrich_creator_and_updater_nicknames() -> None:
+    nicknames = _Nicknames()
+    service, _templates, _access, _bots = _service(nicknames=nicknames)
+    created = await service.create_bot_team(
+        space_id=7,
+        actor_id="admin_1",
+        definition=_bot_team_definition(),
+        include_nicknames=True,
+    )
+    updated = await service.update_bot_team(
+        bot_team_id="todo_tpl_1",
+        actor_id="admin_1",
+        definition=_bot_team_definition("Updated coding delivery"),
+        include_nicknames=True,
+    )
+    page = service.list_bot_teams(
+        space_id=7,
+        actor_id="member_1",
+        status=BotTeamStatus.ACTIVE,
+        page=1,
+        page_size=20,
+        include_nicknames=True,
+    )
+    detail = service.get_bot_team(
+        bot_team_id="todo_tpl_1",
+        actor_id="member_1",
+        include_nicknames=True,
+    )
+    archived = service.archive_bot_team(
+        bot_team_id="todo_tpl_1",
+        actor_id="admin_1",
+        include_nicknames=True,
+    )
+
+    assert page.items[0].created_by == "admin_1"
+    assert page.items[0].creator_nickname == "管理员甲"
+    assert page.items[0].updater_nickname == "管理员甲"
+    assert detail.bot_team.creator_nickname == "管理员甲"
+    assert detail.bot_team.updater_nickname == "管理员甲"
+    # Create / update / archive responses must be consistent with list/detail,
+    # otherwise the editor right after create renders work numbers until reload.
+    assert created.bot_team.creator_nickname == "管理员甲"
+    assert updated.bot_team.updater_nickname == "管理员甲"
+    assert archived.creator_nickname == "管理员甲"
+    assert archived.updater_nickname == "管理员甲"
+
+
+@pytest.mark.asyncio
+async def test_missing_nickname_keeps_none_so_ui_degrades_to_work_number() -> None:
+    nicknames = _Nicknames()
+    nicknames.names = {}
+    service, _templates, _access, _bots = _service(nicknames=nicknames)
+    await service.create_bot_team(
+        space_id=7,
+        actor_id="admin_1",
+        definition=_bot_team_definition(),
+        include_nicknames=True,
+    )
+
+    page = service.list_bot_teams(
+        space_id=7,
+        actor_id="member_1",
+        status=BotTeamStatus.ACTIVE,
+        page=1,
+        page_size=20,
+        include_nicknames=True,
+    )
+
+    assert page.items[0].created_by == "admin_1"
+    assert page.items[0].creator_nickname is None
+    assert page.items[0].updater_nickname is None
 
 
 def test_get_rejects_template_definition_that_is_not_a_bot_team_shape() -> None:

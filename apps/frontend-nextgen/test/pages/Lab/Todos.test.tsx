@@ -126,6 +126,8 @@ const publishedBotTeam = {
   publishedRevisionId: 'todo_tplv_1',
   createdBy: 'u-1',
   updatedBy: 'u-1',
+  creatorNickname: '蒋建',
+  updaterNickname: '蒋建',
   createdAt: '2026-11-27T00:00:00Z',
   updatedAt: '2026-11-27T00:00:00Z',
 };
@@ -531,6 +533,8 @@ describe('LabTodosPage（产品待办工作台）', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Bot 小队' }));
     expect(await screen.findByRole('heading', { name: 'Bot 小队' })).toBeInTheDocument();
     expect(mockedService.loadBotTeams).toHaveBeenCalledWith(10, 'active');
+    // 小队列表的创建人/更新人展示花名（AC-3/AC-5）。
+    expect((await screen.findAllByText('蒋建')).length).toBeGreaterThanOrEqual(2);
 
     fireEvent.click(screen.getByRole('button', { name: '返回待办' }));
     rerender(<LabTodosPage />);

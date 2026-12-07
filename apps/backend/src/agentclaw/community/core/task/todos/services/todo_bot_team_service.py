@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 import asyncio
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from injector import inject
 import yaml
@@ -78,6 +78,9 @@ from agentclaw.community.core.task.todos.template_models import (
     TodoStageDefinition,
     TodoStageKind,
     TodoTemplateDefinition,
+)
+from agentclaw.community.core.task.todos.services.staff_nickname_service import (
+    StaffNicknameService,
 )
 
 _OWNER_KEY = "todo_owner"
@@ -184,12 +187,14 @@ class TodoBotTeamService(TodoBotTeamServiceProtocol):
         bot_repository: BotRepository,
         product_profiles: ProductProfileServiceProtocol,
         composition_factory: TodoBotTeamProductCompositionFactory,
+        staff_nicknames: StaffNicknameService | None = None,
     ) -> None:
         self._templates = templates
         self._space_access = space_access
         self._bot_repository = bot_repository
         self._product_profiles = product_profiles
         self._composition_factory = composition_factory
+        self._staff_nicknames = staff_nicknames
 
     async def create_bot_team(
         self,
@@ -198,6 +203,7 @@ class TodoBotTeamService(TodoBotTeamServiceProtocol):
         actor_id: str,
         definition: BotTeamDefinition,
         env: str | None = None,
+        include_nicknames: bool = False,
     ) -> BotTeamDetail:
         template_definition = self._to_template_definition(definition)
         bot_owners = await asyncio.to_thread(
@@ -231,7 +237,7 @@ class TodoBotTeamService(TodoBotTeamServiceProtocol):
             env=env,
             bot_owners=bot_owners,
         )
-        return self._to_detail(
+        detail = self._to_detail(
             await asyncio.to_thread(
                 self._templates.get_template,
                 template_id=created.template.template_id,
@@ -239,6 +245,10 @@ class TodoBotTeamService(TodoBotTeamServiceProtocol):
                 env=env,
             )
         )
+        if not include_nicknames:
+            return detail
+        # Directory/cache lookups are blocking; keep them off the event loop.
+        return await asyncio.to_thread(self._with_detail_nicknames, detail)
 
     def list_bot_teams(
         self,
@@ -249,6 +259,7 @@ class TodoBotTeamService(TodoBotTeamServiceProtocol):
         page: int,
         page_size: int,
         env: str | None = None,
+        include_nicknames: bool = False,
     ) -> BotTeamPage:
         templates = self._templates.list_templates(
             space_id=space_id,
@@ -259,9 +270,10 @@ class TodoBotTeamService(TodoBotTeamServiceProtocol):
             env=env,
             published_only=True,
         )
+        items = tuple(self._to_record(item) for item in templates.items)
         return BotTeamPage(
             total=templates.total,
-            items=tuple(self._to_record(item) for item in templates.items),
+            items=self._with_record_nicknames(items) if include_nicknames else items,
         )
 
     def get_bot_team(
@@ -270,14 +282,16 @@ class TodoBotTeamService(TodoBotTeamServiceProtocol):
         bot_team_id: str,
         actor_id: str,
         env: str | None = None,
+        include_nicknames: bool = False,
     ) -> BotTeamDetail:
-        return self._to_detail(
+        detail = self._to_detail(
             self._templates.get_template(
                 template_id=bot_team_id,
                 actor_id=actor_id,
                 env=env,
             )
         )
+        return self._with_detail_nicknames(detail) if include_nicknames else detail
 
     async def update_bot_team(
         self,
@@ -286,6 +300,7 @@ class TodoBotTeamService(TodoBotTeamServiceProtocol):
         actor_id: str,
         definition: BotTeamDefinition,
         env: str | None = None,
+        include_nicknames: bool = False,
     ) -> BotTeamDetail:
         template_definition = self._to_template_definition(definition)
         current = await asyncio.to_thread(
@@ -336,7 +351,7 @@ class TodoBotTeamService(TodoBotTeamServiceProtocol):
             env=env,
             bot_owners=bot_owners,
         )
-        return self._to_detail(
+        detail = self._to_detail(
             await asyncio.to_thread(
                 self._templates.get_template,
                 template_id=bot_team_id,
@@ -344,6 +359,10 @@ class TodoBotTeamService(TodoBotTeamServiceProtocol):
                 env=env,
             )
         )
+        if not include_nicknames:
+            return detail
+        # Directory/cache lookups are blocking; keep them off the event loop.
+        return await asyncio.to_thread(self._with_detail_nicknames, detail)
 
     def archive_bot_team(
         self,
@@ -351,14 +370,18 @@ class TodoBotTeamService(TodoBotTeamServiceProtocol):
         bot_team_id: str,
         actor_id: str,
         env: str | None = None,
+        include_nicknames: bool = False,
     ) -> BotTeamRecord:
-        return self._to_record(
+        record = self._to_record(
             self._templates.archive_template_as_member(
                 template_id=bot_team_id,
                 actor_id=actor_id,
                 env=env,
             )
         )
+        if not include_nicknames:
+            return record
+        return self._with_record_nicknames((record,))[0]
 
     def _require_space_and_bots(
         self,
@@ -588,6 +611,48 @@ class TodoBotTeamService(TodoBotTeamServiceProtocol):
             bot_team=cls._to_record(detail.template),
             revisions=revisions,
         )
+
+    def _with_record_nicknames(
+        self,
+        records: tuple[BotTeamRecord, ...],
+    ) -> tuple[BotTeamRecord, ...]:
+        """Attach 花名 to product records in one directory pass.
+
+        The raw ``created_by`` / ``updated_by`` work numbers are preserved; the
+        nickname fields are additive, so a missing directory (community/local)
+        simply leaves them at the work-number fallback and the UI renders that.
+        """
+
+        if self._staff_nicknames is None or not records:
+            return records
+        work_nos: list[str] = []
+        for record in records:
+            work_nos.extend((record.created_by, record.updated_by))
+        names = self._staff_nicknames.resolve_many(work_nos)
+        return tuple(
+            replace(
+                record,
+                creator_nickname=self._display_nickname(names, record.created_by),
+                updater_nickname=self._display_nickname(names, record.updated_by),
+            )
+            for record in records
+        )
+
+    def _with_detail_nicknames(self, detail: BotTeamDetail) -> BotTeamDetail:
+        if self._staff_nicknames is None:
+            return detail
+        bot_team = self._with_record_nicknames((detail.bot_team,))[0]
+        return BotTeamDetail(bot_team=bot_team, revisions=detail.revisions)
+
+    @staticmethod
+    def _display_nickname(names: Mapping[str, str], work_no: str) -> str | None:
+        """Return a real 花名 only; ``None`` lets callers render the work number."""
+
+        normalized = work_no.strip()
+        nickname = names.get(normalized)
+        if nickname is None or nickname == normalized:
+            return None
+        return nickname
 
     @classmethod
     def _to_revision(

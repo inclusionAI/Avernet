@@ -180,6 +180,9 @@ from agentclaw.community.core.task.todos.services.todo_bot_team_service import (
     TodoBotTeamProductCompositionFactory,
     TodoBotTeamService,
 )
+from agentclaw.community.core.task.todos.services.staff_nickname_service import (
+    StaffNicknameService,
+)
 from agentclaw.community.core.task.todos.services.todo_execution_service import (
     TodoExecutionService,
 )
@@ -336,6 +339,11 @@ class TaskTodoBindings(Module):
         binder.bind(
             TodoBotTeamServiceProtocol,
             to=TodoBotTeamService,
+            scope=singleton,
+        )
+        binder.bind(
+            StaffNicknameService,
+            to=StaffNicknameService,
             scope=singleton,
         )
         binder.bind(

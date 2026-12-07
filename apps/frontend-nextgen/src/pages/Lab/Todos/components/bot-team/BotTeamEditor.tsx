@@ -2,7 +2,9 @@ import { Button, Input, Textarea } from '@/components/ui';
 import type { BotTeamNode, TodoBotOption } from '@/domain/todos/models';
 import { ArrowLeft, Pencil } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import type { ReactNode } from 'react';
 import { BotTeamNodeEditor } from './BotTeamNodeEditor';
+import { BotTeamPersonName } from './BotTeamPersonName';
 import { BotTeamWorkflow } from './BotTeamWorkflow';
 import type { BotTeamEditorState } from './botTeamEditorModel';
 import { emptyBotTeamNode, formatBotTeamDateTime } from './botTeamEditorModel';
@@ -17,11 +19,11 @@ interface BotTeamEditorProps {
   onSave: () => Promise<void>;
 }
 
-function BotTeamMetadata({ label, value }: { label: string; value: string }) {
+function BotTeamMetadata({ label, value, children }: { label: string; value?: string; children?: ReactNode }) {
   return (
     <div>
       <dt className="inline text-muted-foreground">{label}:</dt>{' '}
-      <dd className="m-0 inline text-foreground/85">{value}</dd>
+      <dd className="m-0 inline text-foreground/85">{children ?? value}</dd>
     </div>
   );
 }
@@ -66,8 +68,12 @@ function BotTeamBasics({
             <BotTeamMetadata label="类型" value="工作流" />
             <BotTeamMetadata label="创建时间" value={editor.createdAt ? formatBotTeamDateTime(editor.createdAt) : '—'} />
             <BotTeamMetadata label="更新时间" value={editor.updatedAt ? formatBotTeamDateTime(editor.updatedAt) : '—'} />
-            <BotTeamMetadata label="创建人" value={editor.createdBy || '—'} />
-            <BotTeamMetadata label="更新人" value={editor.updatedBy || '—'} />
+            <BotTeamMetadata label="创建人">
+              <BotTeamPersonName workNo={editor.createdBy} nickname={editor.createdByNickname} />
+            </BotTeamMetadata>
+            <BotTeamMetadata label="更新人">
+              <BotTeamPersonName workNo={editor.updatedBy} nickname={editor.updatedByNickname} />
+            </BotTeamMetadata>
           </dl>
         </div>
       )}

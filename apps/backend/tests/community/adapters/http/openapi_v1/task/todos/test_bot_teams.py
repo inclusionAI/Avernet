@@ -16,6 +16,7 @@ from agentclaw.community.adapters.http.openapi_v1.task.todos.bot_team_router imp
     update_bot_team,
 )
 from agentclaw.community.adapters.http.openapi_v1.task.todos.bot_team_schemas import (
+    BotTeamRecordResponse,
     CreateBotTeamRequest,
     UpdateBotTeamRequest,
 )
@@ -113,6 +114,30 @@ def _detail() -> BotTeamDetail:
     return BotTeamDetail(bot_team=_record(), revisions=(_revision(),))
 
 
+def test_bot_team_record_response_serializes_operator_nicknames() -> None:
+    response = BotTeamRecordResponse.from_record(
+        BotTeamRecord(
+            bot_team_id="todo_tpl_1",
+            space_id=7,
+            name="Coding team",
+            description="desc",
+            status=BotTeamStatus.ACTIVE,
+            published_revision_id="todo_tplv_1",
+            created_by="35983",
+            updated_by="35983",
+            created_at=_NOW,
+            updated_at=_NOW,
+            creator_nickname="蒋建",
+            updater_nickname="蒋建",
+        )
+    )
+
+    payload = response.model_dump()
+    assert payload["created_by"] == "35983"
+    assert payload["creator_nickname"] == "蒋建"
+    assert payload["updater_nickname"] == "蒋建"
+
+
 class _RecordedService:
     def __init__(self) -> None:
         self.calls: list[dict[str, Any]] = []
@@ -170,6 +195,7 @@ async def test_create_bot_team_returns_product_contract_and_delegates() -> None:
             "space_id": 7,
             "actor_id": "admin_1",
             "definition": _definition(),
+            "include_nicknames": True,
         }
     ]
 
@@ -225,22 +251,26 @@ async def test_list_get_update_and_archive_delegate_exact_product_inputs() -> No
             "status": BotTeamStatus.ACTIVE,
             "page": 2,
             "page_size": 25,
+            "include_nicknames": True,
         },
         {
             "operation": "get_bot_team",
             "bot_team_id": "todo_tpl_1",
             "actor_id": "member_1",
+            "include_nicknames": True,
         },
         {
             "operation": "update_bot_team",
             "bot_team_id": "todo_tpl_1",
             "actor_id": "admin_1",
             "definition": _definition("Updated coding team"),
+            "include_nicknames": True,
         },
         {
             "operation": "archive_bot_team",
             "bot_team_id": "todo_tpl_1",
             "actor_id": "admin_1",
+            "include_nicknames": True,
         },
     ]
 

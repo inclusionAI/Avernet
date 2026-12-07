@@ -72,6 +72,7 @@ async def create_bot_team(
         space_id=body.space_id,
         actor_id=user_id,
         definition=body.to_definition(),
+        include_nicknames=True,
     )
     response.status_code = 201
     return created(BotTeamDetailResponse.from_detail(detail), request)
@@ -105,6 +106,7 @@ async def list_bot_teams(
         status=status,
         page=page_params.page,
         page_size=page_params.page_size,
+        include_nicknames=True,
     )
     return page_envelope(
         result.total,
@@ -130,6 +132,7 @@ async def get_bot_team(
         service.get_bot_team,
         bot_team_id=bot_team_id,
         actor_id=user_id,
+        include_nicknames=True,
     )
     return envelope(BotTeamDetailResponse.from_detail(detail), request)
 
@@ -152,6 +155,7 @@ async def update_bot_team(
         bot_team_id=bot_team_id,
         actor_id=user_id,
         definition=body.to_definition(),
+        include_nicknames=True,
     )
     return envelope(BotTeamDetailResponse.from_detail(detail), request)
 
@@ -173,5 +177,6 @@ async def archive_bot_team(
         service.archive_bot_team,
         bot_team_id=bot_team_id,
         actor_id=user_id,
+        include_nicknames=True,
     )
     return envelope(BotTeamRecordResponse.from_record(record), request)
