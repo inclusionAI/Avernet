@@ -437,8 +437,8 @@ Backend 保留 Bot 权限入口、Genome/Promotion 和真正依赖平台内部�
 只保留 01–06 Registry/Engine 与 HTTP Worker 的显式接线，不是第二份生产 runtime。
 旧 Backend `core/evolution_*` 和 `di/evolution_acceptance/runtime.py` 已删除；全生命周期
 验收直接使用本包 `compose()`，涵盖候选、评测持久化和门禁，评审本身不执行 Apply。
-Backend `plugins/evolution` 中部分 Worker import 别名仍为显式验收兼容保留；新增领域
-实现和测试使用 canonical 包。旧 GenomeRegistry port、Worker router/旧 DI module
+Backend 的沙箱与会话验收适配器位于 `community/adapters/evolution`，不是系统插件。
+Worker 入口、Kubernetes 验收和脱敏工具直接从 `avernet_evolution.plugins` 导入。旧 GenomeRegistry port、Worker router/旧 DI module
 路径也已移除；外部显式验收调用者须更新导入，不应重新挂回 Backend 默认启动。
 Backend 的 Bot 权限入口、Genome/平台 Promotion、Apply Engine、人工授权及独立 Apply
 接口保留，既有 Run/Binding/候选持久化数据不因源码路径清理而删除或重建。

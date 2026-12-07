@@ -99,7 +99,7 @@ def main() -> None:
         from agentclaw.community.core.engine_runtime.session_key import (
             SessionKeyCodecRegistry,
         )
-        from agentclaw.community.plugins.evolution.session_experience import (
+        from agentclaw.community.adapters.evolution.session_experience import (
             SessionSnapshotExperience,
         )
 
@@ -134,7 +134,7 @@ def main() -> None:
         import ssl
         import httpx
         from agentclaw.community.di.evolution_smoke_sandbox import SmokeSandbox
-        from agentclaw.community.plugins.evolution.kubernetes_worker import (
+        from avernet_evolution.plugins.kubernetes_worker import (
             KubernetesJobWorker, SMOKE_COMMAND,
         )
         if not args.sandbox_kube_api.startswith("https://"):

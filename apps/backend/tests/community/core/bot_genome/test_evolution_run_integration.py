@@ -391,7 +391,7 @@ async def test_http_smoke_uses_ingested_episode_in_persisted_ledger(setup, tmp_p
         SessionKeyCodecRegistry,
     )
     from agentclaw.community.di.evolution_smoke import run_smoke
-    from agentclaw.community.plugins.evolution.session_experience import (
+    from agentclaw.community.adapters.evolution.session_experience import (
         SessionSnapshotExperience,
     )
 

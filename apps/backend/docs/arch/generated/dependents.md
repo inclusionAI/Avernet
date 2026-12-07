@@ -174,6 +174,7 @@ _No dependents in the boundary-significant set._
 - `agentclaw.community.core.apply_engine`
 - `agentclaw.community.core.bot_config_manifest`
 - `agentclaw.community.core.bot_genome`
+- `agentclaw.community.core.evolution_runs`
 - `agentclaw.community.core.repository`
 
 ## `agentclaw.community.core.cron`

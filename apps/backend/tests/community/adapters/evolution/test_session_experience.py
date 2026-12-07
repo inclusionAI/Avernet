@@ -13,11 +13,11 @@ from agentclaw.community.core.engine_runtime.session_key import (
     PassThroughSessionKeyCodec,
     SessionKeyCodecRegistry,
 )
-from agentclaw.community.plugins.evolution.session_experience import (
+from agentclaw.community.adapters.evolution.session_experience import (
     SessionSnapshotExperience,
     SOURCE_CONTRACT,
 )
-from agentclaw.community.plugins.evolution.experience_redaction import redact_text
+from avernet_evolution.plugins.experience_redaction import redact_text
 
 BOT = BotRef("entity", "bot", "owner", "openclaw", "personal")
 

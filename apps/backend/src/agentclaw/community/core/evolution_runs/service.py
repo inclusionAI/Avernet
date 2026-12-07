@@ -8,6 +8,7 @@ from datetime import UTC, datetime
 from agentclaw.community.core.bot_genome.genome_registry_protocol import (
     GenomeRegistryProtocol,
 )
+from agentclaw.community.core.content_store.tree import decode_tree_bytes
 from agentclaw.community.core.repository.protocols.evolution import (
     EvolutionBindingRepositoryProtocol,
     EvolutionReleaseRepositoryProtocol,
@@ -20,7 +21,6 @@ from avernet_evolution.smoke_profiles import (
     SOUL,
     parent_evidence,
 )
-from avernet_genome.tree import decode_tree_bytes
 from avernet_genome.gene_paths import persona_path
 from avernet_genome.models import (
     BotRef,

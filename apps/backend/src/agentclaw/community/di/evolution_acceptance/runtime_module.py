@@ -257,7 +257,7 @@ class EvolutionRuntimeModule(Module):
         if sandbox_runtime is None:
             sandbox: Any = _NoSandbox()
         else:
-            from agentclaw.community.plugins.evolution.sandbox_worker import (
+            from agentclaw.community.adapters.evolution.sandbox_worker import (
                 SandboxRuntimeJobWorker,
             )
 

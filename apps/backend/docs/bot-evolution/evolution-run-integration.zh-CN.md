@@ -382,7 +382,7 @@ class PersonaExample:
 02 接口通过 `ExperienceQueryFactory.for_bot(run.bot)` 绑定数据范围。生产共享 DI
 只在明确绑定 provider 时启用；没有自动把真实 Bot 全部历史接进来。当前 simulator
 最小快照桥接见
-[SessionSnapshotExperience](../../src/agentclaw/community/plugins/evolution/session_experience.py)：
+[SessionSnapshotExperience](../../src/agentclaw/community/adapters/evolution/session_experience.py)：
 
 - **仅显式 acceptance 组合启用，不是生产默认，也不是 session-export/v2 完整实现**。
 - 经 Engine relay 显式摄取指定会话，脱敏后存不可变私有 SQLite 快照；默认查询 service，

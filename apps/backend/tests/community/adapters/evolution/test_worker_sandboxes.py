@@ -5,7 +5,7 @@ from unittest.mock import Mock
 import pytest
 
 from avernet_evolution.core.evolution_run.sandbox import job_worker_spec, ALLOWED_ENV_KEYS
-from agentclaw.community.plugins.evolution.sandbox_worker import SandboxRuntimeJobWorker
+from agentclaw.community.adapters.evolution.sandbox_worker import SandboxRuntimeJobWorker
 
 IMAGE = "registry.example/worker@sha256:" + "a" * 64
 

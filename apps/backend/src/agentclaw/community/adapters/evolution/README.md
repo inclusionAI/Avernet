@@ -1,19 +1,21 @@
-# `plugins.evolution`
+# `adapters.evolution`
 
-Runtime adapters for isolated RSI strategy execution.
+Backend platform adapters for the explicit RSI acceptance path. The pre-release
+ARCA dispatcher uses its own executor; it does not install these adapters or
+start a separate application.
 
 - `sandbox_worker.py` adapts the platform sandbox runtime client to the
   evolution worker sandbox port.
-- `job_http.py`, `entrypoint.py`, `kubernetes_worker.py`, `smoke_entrypoint.py`
-  and `experience_redaction.py` are deprecated import aliases to canonical
-  Evolution implementations; no duplicate Worker/HTTP/security logic lives here.
+- These adapters consume Backend platform contracts. They are neither system
+  plugins nor independently registered RSI strategies or evaluators. Worker
+  commands and HTTP/Kubernetes helpers are imported directly from `avernet_evolution`.
 - `session_experience.py` is an **explicit acceptance-only** Engine-session
   snapshot provider for 02. It uses `EngineRuntimeRelayProtocol` and the
   engine-specific `SessionKeyCodecRegistry`; it never reads Engine filesystem
   paths. No production DI binding or new public API is installed.
 - Snapshot sanitization and Worker entrypoints are owned by `avernet_evolution.plugins`.
 
-The shared [Genome registry adapter](../../adapters/bot_genome/genome_registry.py)
+The shared [Genome registry adapter](../bot_genome/genome_registry.py)
 is outside the plugin layer; it snapshots and commits candidates but never moves active.
 
 Strategy execution belongs in the isolated worker, not the backend process.
@@ -65,7 +67,7 @@ This is deliberately **not** `session-export/v2` or the complete Episode schema:
   retention and production DI remain future work. Final ownership remains
   `apps/evolution` under ADR 0021, not this temporary Backend acceptance bridge.
 
-Tests: `tests/community/plugins/evolution/test_session_experience.py` covers
+Tests: `tests/community/adapters/evolution/test_session_experience.py` covers
 source failures, write failures, stages, scope, redaction, immutable snapshots
 and restart/idempotence. The real-provider HTTP Worker/Registry/Ledger integration
 is in `tests/community/core/bot_genome/test_evolution_run_integration.py`.

@@ -140,7 +140,7 @@ DEPLOY_PROFILE=local-k8s .venv/bin/python scripts/evolution_smoke.py \
 
 参考 identity-hardening 策略会读取经验并引用 episode，但变更是补入预定义 core truths，
 **不是从会话语义学习、模型质量提升或评测通过的证明**。provider 的已知限制见
-[平台适配说明](../../plugins/evolution/README.md)：快照不是完整的
+[平台适配说明](../../adapters/evolution/README.md)：快照不是完整的
 `session-export/v2`，未知历史 revision 保留 null，反馈未支持。仅显式 acceptance
 组合启用，不改变生产 DI 或 ADR 0021 的最终服务归属。
 
@@ -161,7 +161,7 @@ DEPLOY_PROFILE=local-k8s .venv/bin/python scripts/evolution_smoke.py \
 - 在独立 namespace 使用短期、namespace 限定的控制器凭据：仅 pods 的 create/get/list/delete
   与 networkpolicies 的 create/get/delete。不改 Backend 的 ServiceAccount，不给 Worker
   挂载控制器令牌；凭据文件必须 `0600`，验收后撤销并删除。不要传生产集群凭据。
-- 独立 Worker 构建入口见 [平台适配说明](../../plugins/evolution/README.md)；不继承 Backend 镜像或配置。
+- 独立 Worker 构建入口见 [平台适配说明](../../adapters/evolution/README.md)；不继承 Backend 镜像或配置。
   `KubernetesJobWorker.create` 安装策略后创建固定入口 Pod，`exec` **等待此 Pod 退出**，
   不是远程 shell。其职责仅为 acceptance，不替换生产 SandboxRuntimeClient。
 - Pod 非 root、只读 rootfs、禁提权、drop ALL、RuntimeDefault、无 SA token、仅限量

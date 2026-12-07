@@ -118,7 +118,7 @@ PYTHONPATH="$PWD/apps/evolution/src:$PWD/packages/genome-contracts/src:$PWD/apps
   apps/backend/tests/community/unit/evolution_run \
   apps/backend/tests/community/unit/evolution_strategy \
   apps/backend/tests/community/core/bot_genome \
-  apps/backend/tests/community/plugins/evolution \
+  apps/backend/tests/community/adapters/evolution \
   apps/backend/tests/community/contracts/test_bot_genome_schema.py \
   apps/backend/tests/community/endpoints/test_evolution_jobs_router.py \
   apps/backend/tests/community/architecture -q --disable-warnings --maxfail=5
@@ -625,7 +625,7 @@ Backend 四个旧 core 目录共44个模块别名、220行。别名指向 canoni
   [Ledger](../../../apps/evolution/src/avernet_evolution/core/evolution_ledger/README.md)、
   [已有 Verify](../../../apps/evolution/src/avernet_evolution/core/evolution_verify/README.md)
 - [Backend 显式验收组合及安全前置条件](../../../apps/backend/src/agentclaw/community/di/evolution_acceptance/README.md)
-- [平台适配器边界](../../../apps/backend/src/agentclaw/community/plugins/evolution/README.md)
+- [平台适配器边界](../../../apps/backend/src/agentclaw/community/adapters/evolution/README.md)
 - [Bot 控制入口](../../../apps/backend/docs/flows/bot-evolution-control.md)
 - [原对接说明的后继导航](../../../apps/backend/docs/bot-evolution/evolution-run-integration.zh-CN.md)
 

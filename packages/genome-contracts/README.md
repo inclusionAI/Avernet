@@ -2,7 +2,7 @@
 
 Python 3.12 package `avernet_genome` (`1.0.0`): shared Genome DTOs, patch types,
 canonicalization/content hashing, logical paths, tree codecs and strict text edits.
-Used by Backend and the independent Evolution service; no transport, environment,
+Used by Backend and the isolated Evolution worker; no transport, environment,
 registry storage, Engine filesystem, publication or promotion policy lives here.
 
 ## Context Boundary
@@ -27,8 +27,12 @@ internal_dependencies: []
 
 ### Change impact
 
-Backend keeps compatibility imports pointing to the same module/type objects.
-Changing these contracts affects both services, persisted patches and Worker
+Backend re-exports the shared Genome DTOs. Backend Content Store owns its own
+address validation, audit column width, and stored `acm-tree-v1` format. The
+standalone package implements the matching wire format so a worker can hash and
+decode trees without importing Backend. The Backend Genome contract tests check
+both implementations against the same bytes and bounds.
+Changing these contracts affects Backend, persisted patches and Worker
 payloads. Preserve canonical hashes and strict patch semantics; incompatible
 changes require explicit versioning and compatibility tests, not a silent DTO fork.
 Backend-specific diff policy remains in Backend; generic text diff helpers are

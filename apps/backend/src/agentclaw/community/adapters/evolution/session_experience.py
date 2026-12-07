@@ -21,7 +21,7 @@ from agentclaw.community.core.engine_runtime.engine_runtime_service_protocol imp
 from agentclaw.community.core.bot_genome.models import BotRef
 from agentclaw.community.core.engine_runtime.session_key import SessionKeyCodecRegistry
 
-from .experience_redaction import redact_text
+from avernet_evolution.plugins.experience_redaction import redact_text
 
 SOURCE_CONTRACT = "engine-session-api/snapshot@1"
 
