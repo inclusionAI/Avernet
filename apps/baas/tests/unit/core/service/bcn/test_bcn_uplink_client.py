@@ -2,6 +2,7 @@
 
 覆盖 ``_retry_request`` 的关键分支：
 - 上游 tracer 等把传输层异常包装成普通异常（如 ``RuntimeError``）时仍可重试；
+- ``TimeoutError`` / ``aiohttp.ClientError`` 传输异常走既有有界重试；
 - 重试耗尽后抛出最后一次异常；
 - ``asyncio.CancelledError`` 立即向上传播，不被吞掉或重试；
 - 4xx 不重试；5xx 重试耗尽后抛 ``ClientResponseError``。
@@ -100,6 +101,33 @@ async def test_wrapped_exception_retries_then_succeeds():
 
     assert resp.ok is True
     assert session.calls == 2
+
+
+async def test_timeout_error_retries_then_succeeds():
+    client, session = _make_client([TimeoutError("timed out"), _FakeResp(200)])
+
+    resp = await client.send_event(_event(), bot_id="bot-1", event_id="evt-1")
+
+    assert resp.ok is True
+    assert session.calls == 2
+
+
+async def test_client_error_retries_then_succeeds():
+    client, session = _make_client([aiohttp.ClientError("boom"), _FakeResp(200)])
+
+    resp = await client.send_event(_event(), bot_id="bot-1", event_id="evt-1")
+
+    assert resp.ok is True
+    assert session.calls == 2
+
+
+async def test_client_error_retried_then_raises():
+    client, session = _make_client([aiohttp.ClientError("boom")] * 3)
+
+    with pytest.raises(aiohttp.ClientError):
+        await client.send_event(_event(), bot_id="bot-1", event_id="evt-1")
+
+    assert session.calls == 3
 
 
 async def test_cancelled_error_propagates_without_retry():
