@@ -1,8 +1,11 @@
-# TeamClaw 市场 CLI 阶段一
+# TeamClaw 市场 CLI 规格说明（阶段一 + 阶段二修订）
 
-关联 GitHub Issue [#4870](https://github.com/inclusionAI/Avernet/issues/4870)。
+关联 GitHub Issue [#4870](https://github.com/inclusionAI/Avernet/issues/4870)，后续 Default CLI 统一迁移跟踪 [#4892](https://github.com/inclusionAI/Avernet/issues/4892)。
 
-2026-12-06 确认设计，待实现和联调。阶段一让个人 Bot 和服务 Bot 草稿通过技能集或程序化 Direct 入口管理市场 CLI。控制面统一判断归属和有效性，Passport 单独管理后端权限，运行时按目标阶段收敛装机结果。
+- **2026-12-06（阶段一）**：确认控制面 4 表、目录插件、Manifest 路线 B、串行交付与独立 `clis` Passport 通道设计，已落地 PR `#4874`（待与阶段二合并验收）。
+- **2026-12-07（阶段二修订）**：补齐市场 CLI 全阶段容器本地高速盘（`/opt/agentclaw`）、按 `bot_pk` 隔离的 OSS `.tar.gz` 归档与秒级恢复、个人 Bot 冷启动自愈、服务 Bot 非阻塞发布/冻结/回滚/Caller 独立实例交付，以及「预发开放、线上关闭」的统一可见性控制；**阶段一与阶段二合并进入同一批 PR 交付**。
+
+阶段一让个人 Bot 和服务 Bot 草稿通过技能集或程序化 Direct 入口管理市场 CLI。控制面统一判断归属和有效性，Passport 单独管理后端权限，运行时按目标阶段收敛装机结果。阶段二将所有受管市场 CLI 统一迁至容器本地高速盘并通过 OSS 归档与 Bootloader 恢复闭环全生命周期，同时保持镜像预装 CLI 与系统内置 Default CLI 既有链路 100% 不变。
 
 ```mermaid
 flowchart LR
@@ -169,3 +172,68 @@ Caller 汇总按各自有效集合合并 MCP 和 CLI。`PATCH /call-type` 校验
 四表和串行收敛接入了 Avernet 的个人 Bot、服务 Bot 草稿和 SkillSet OpenAPI。交付记录、排队操作 ID 与 worker 唤醒在同一事务中持久化。目标分支的 `MutationProjectionFlow` 会保留已提交的期望态并报告投影失败或待同步。CLI 投递由独立的成功回调启动，投影待同步时没有 CLI 交付记录，重新执行技能集操作可在投影恢复后触发交付。 [ACLI 运行时约定](../../../apps/backend/src/agentclaw/community/core/acli_clis/README.md) · [OpenAPI](../../../apps/backend/docs/openapi-v1/README.zh-CN.md)
 
 Seam 1 使用 SQLite、内存 ACLI 与 Passport，验证了并发归属、双来源排除、投影失败保护、逐包收敛、重试、两种取消、草稿轮询、阶段兼容与遗留包保护。Avernet 的路由合同、DI、架构和任务队列测试已执行。OCB Simulator 的增量迁移、Gateway schema、实际 gitlink 集成和 ARCA 运行仍需在对应验收任务中验证。
+
+---
+
+## 阶段二修订（2026-12-07）：市场 CLI 全阶段本地盘、OSS 归档与灰度可见性
+
+阶段一已完成控制面、目录插件（含企业 HTTP OpenAPI 适配）、Manifest、Caller/Passport 与工坊/市场 UI 的基础实现（PR `#4874`）。阶段二合并进同一批 PR 交付，补齐以下能力：
+
+1. **三层 CLI 严格隔离（选项 A 边界）**：
+   - **L1 · 市场 CLI（本次唯一覆盖范围）**：经 CLI 市场/技能集或程序化 Direct 添加的市场 CLI，统一安装至容器本地高速盘 **`/opt/agentclaw`**（`bin/` 排 `PATH` 第 1 顺位，`lib/node_modules/` 与 `acli-home/.acli/tools` 均在其下），运行态 `$HOME` 保持 `/home/admin`（NAS）不变。
+   - **L2 · 系统内置 Default CLI（100% 不变）**：`cli-capabilities.yaml`、`install_managed_clis.py`、`/home/admin/.agentclaw/bin`（`PATH` 第 2 顺位只读兜底，不做自动迁移或删除）及既有 `agentclaw_artifact.py` NAS `.agentclaw` 同步逻辑保持原封不动。后续统一迁入 `/opt/agentclaw` + 平台共享 Default OSS 基座包由独立 Issue [#4892](https://github.com/inclusionAI/Avernet/issues/4892) 跟踪。
+   - **L3 · 镜像预装与用户手工工具（100% 不变）**：`/home/admin/.local/bin`、`/usr/local/bin` 等维持既有 `PATH` 后置顺位。
+   - **零影响保证**：未安装市场 CLI 的 Bot 不写 `ac_bot_cli_bundle`、不上传 OSS、`bootstrap-auth` 下发 `market_cli_runtime = null`，Bootloader 直接跳过市场 CLI 恢复步骤。
+
+```mermaid
+flowchart LR
+    M_DEL["managed_delivery 串行装卸<br/>/opt/agentclaw (本地盘 + flock)"] --> M_PACK["队列清空后异步 CliBundlePacker<br/>tar.gz (<=500MB) -> 预签名 PUT(Content-MD5)"]
+    M_PACK --> OSS[("OSS Bucket<br/>cli-bundles/{env}/{bot_pk}/{sha256}.tar.gz")]
+    M_PACK --> PTR["ac_bot_cli_bundle<br/>(个人 / draft 最新指针)"]
+    PTR -.->|"draft->verify build 0 耗时复用<br/>(未命中不阻塞, verify VALIDATING 回填)"| PUB["ac_bot_publish.ext.managed_cli<br/>(frozen_cli_codes + oss_key + sha256)"]
+    PTR --> BOOT["bootstrap-auth<br/>透传 stage & publish_id<br/>下发 market_cli_runtime"]
+    PUB --> BOOT
+    BOOT --> STEP["Bootloader Step 4.6<br/>验 sha256 + 防穿越 + staging 原子替换<br/>-> 差集增量 / 方案 A 兜底"]
+    OSS -->|"容器可达预签名 GET"| STEP
+    STEP -->|"verify / online 失败"| FAIL["写 FAILED marker & exit 1<br/>阻断切流, 保留旧 online"]
+    STEP -->|"成功 (个人/draft 失败仅告警)"| RUN["PATH 置顶 /opt/agentclaw/bin<br/>拉起引擎服务"]
+```
+
+### 已确认的阶段二关键决策（Q11–Q19）
+
+| 编号 | 契约 |
+| --- | --- |
+| Q11 · 归档颗粒度与压缩格式 | 按 Bot 当前 `/opt/agentclaw` 整目录打 1 个 **`.tar.gz`** 单包（零基础镜像改动，不强依赖容器预装 `zstd`）；元数据保留 `compression: "gzip"` 字段供后续升级。 |
+| Q12 · 存储与安全上传编排 | 复用 `ObjectStoragePlugin` 底层 Bucket 与 `sha256` 内容寻址思路，但不走 `ContentStoreService` 内存读写和 `content-store/blobs/`。在 `ObjectStoragePlugin` 新增可选 `ObjectPresignPutCapability`；企业部署扩展层基于容器可达的 OSS endpoint 签发短效（300s）预签名 `PUT`/`GET`。OSS 路径按不可变 `bot_pk`（`ac_bots.id`）隔离为 **`cli-bundles/{env}/{bot_pk}/{sha256}.tar.gz`**（仅同 Bot 内去重，个人 Bot 与服务 Bot `draft`/`verify`/`online`/Caller 共享源 `bot_pk` 且不受 Owner 交接影响；本期不做 OSS 回收）。上传全程由 Backend 经现有 `execute-command` 编排，预签名 `PUT` 强绑定 `Content-MD5` + `x-oss-forbid-overwrite: true`，容器不持有 OSS AK/SK，不新增容器写库 HTTP 接口，上传后 Backend 校验对象存在再写表。 |
+| Q13 · 归档指针表与发布冻结 | 新增独立轻量表 **`ac_bot_cli_bundle`**（唯一键 `(avernet_tenant, env, bot_pk, stage, platform_key)`）存个人 Bot 与服务 Bot `draft` 的当前指针，**不写入 `ac_bots.ext`**（避免暴露在 `PATCH /api/bots/{bot_id}/ext` 用户可写面及多方无锁覆写风险）。服务 Bot 已发布版本冻结信息直接复用纯后端字段 **`ac_bot_publish.ext.managed_cli`**。 |
+| Q14 · 防抖封板与失败语义 | 个人 Bot / `draft` 仅在该 `(bot_pk, stage)` 于 `ac_bot_cli_delivery` 中无 `pending`/`running` 且期望市场 CLI 均 `succeeded` 后后台异步封板 1 次；上传失败仅告警重试，**不把已可用的 CLI 标为 `failed`**。空市场 CLI 集合不打空包，清空 `ac_bot_cli_bundle` 指针。 |
+| Q15 · 发布不阻塞与 `verify` 回填 | 合批防抖**不作为发布门禁、不阻塞 `draft → verify` 发布**（草稿离线沿用现有构建设备检查，不自动唤醒）。build 冻结 DB 当前期望市场 `frozen_cli_codes` 写入 `ac_bot_publish.ext.managed_cli`：若 `ac_bot_cli_bundle` 恰好匹配则 0 耗时复用；否则直接放行到 `verify` 按 `frozen_cli_codes` 增量/方案 A 装齐（fail-closed），进入 `VALIDATING` 后由 Backend 复用 `CliBundlePacker` 回填 `ac_bot_publish.ext.managed_cli` 供 `online`/扩容/Caller 复用。 |
+| Q16 · 冷启动恢复与安全护栏 | `bootstrap-auth` 补齐 `stage` + `publish_id` 透传，下发 `market_cli_runtime`（Day 1 采用 `desired_clis: [{code, acli_pkg}]` 结构，保证后续 [#4892](https://github.com/inclusionAI/Avernet/issues/4892) 迁入 Default CLI 零返工）。Bootloader 先秒级解压 OSS 包（校验 `sha256` + 拒绝 `..`/绝对路径/越界 symlink + 同盘 `/opt/agentclaw.staging.<pid>` 原子替换），再对差集增量 `acli install/uninstall`；包缺失或损坏清空退回全量方案 A。服务 Bot `verify`/`online`/Caller 为 **fail-closed**，个人/`draft` 保持告警降级。 |
+| Q17 · 并发锁、体积上限与权限 | 容器 `acli` 装卸与打包共用 `flock /tmp/agentclaw-cli.lock`；压缩包上限 **500 MB**（超限跳过上传并告警，启动退回方案 A）；AgentPass `clis` 沿用只增不减语义，`verify`/`online` 启动兜底确认冻结 `cli_codes` 均已授权。 |
+| Q18 · 回滚与既有 Caller 边界 | 回滚承诺 `cli_code` 集合级回滚（命中历史不可变 OSS 包自动逐字节还原）；Owner/Caller 认证配置保持 Bot 级实时态不冻结。既有 Caller 独立实例 `version <= instance_version` 复用边界不在本期改动。 |
+| Q19 · 极简预发/线上可见性控制 | 仅保留 1 套 `managed_cli` 配置（`enabled`: `dev`/`prepub` 为 `true`、`prod` 为 `false`；可选 `user_whitelist: []` 供线上指定工号自测），新增 `GET /openapi/v1/bots/market/clis/availability` 统一控制市场 CLI Tab、Bot 技能集 CLI 区块与市场 CLI API 放行；`enabled=false` 时 Default CLI 完全不受影响。 |
+
+### 新增数据表与扩展接口
+
+| 变更项 | 契约摘要 |
+| --- | --- |
+| `ac_bot_cli_bundle`（新增） | 唯一键 `(avernet_tenant, env, bot_pk, stage, platform_key)`，记录 `bundle_sha256`、`oss_key`、`compression`、`size_bytes`、`cli_codes_json`、`gmt_create`、`gmt_modified`。 |
+| `ac_bot_publish.ext.managed_cli`（复用扩展） | 记录 `schema_version`、`platform_key`、`frozen_cli_codes`、`bundle_sha256`、`oss_key`、`compression`、`size_bytes`、`bundle_cli_codes`、`bundled_from_stage`、`bundled_at`。 |
+| `ObjectPresignPutCapability`（新增可选插件协议） | `sign_put_url(key, expires, content_md5, content_type, forbid_overwrite)` + `object_exists(key)`；企业扩展层使用容器可达 OSS endpoint 签名。 |
+| `GET /openapi/v1/bots/market/clis/availability`（新增） | 返回 `{ visible: bool }`（`managed_cli.enabled \|\| staff_id in user_whitelist`），驱动前后端统一显隐与门禁（注册于 `/{cli_code}` 之前）。 |
+| `POST /api/v1/devices/callback/bootstrap-auth`（向后兼容扩展） | 保留既有 `cli_manifest_version`/`cli_manifest_digest`/`cli_codes` 服务 Default CLI；新增 `market_cli_runtime`（含 `install_root`、`strict`、`stage`、`publish_id`、`desired_clis: [{code, acli_pkg}]`、`bundle`），无市场 CLI 时为 `null`。 |
+
+### 阶段二任务切片（T7–T11）
+
+| 任务 | 交付与验收 |
+| --- | --- |
+| T7 · 可见性开关与入口门禁 | Avernet `managed_cli` 配置模型、`GET /openapi/v1/bots/market/clis/availability`、市场/技能集/交付 CLI 路由门禁、`CapabilitySetManager` 按 `visible` 显隐；企业扩展层 `prepub=true`/`prod=false` 配置与市场 CLI Tab/路由显隐。 |
+| T8 · 存储扩展、指针表与 `CliBundlePacker` | `ObjectPresignPutCapability`、企业容器可达 OSS 预签名 `PUT`/`GET` 签名器、`ac_bot_cli_bundle` ORM/DDL/Simulator 迁移、`CliBundlePacker`（`execute-command` + `flock` + 500MB 上限 + 同 `bot_pk` 去重 + `Content-MD5` + 校验落库）。 |
+| T9 · 本地盘装卸、发布冻结与 `verify` 回填 | `managed_delivery.py` 切 `/opt/agentclaw` 与队列清空异步封板（空集合清指针、失败告警重试）；`bot_build_service` 非阻塞冻结 `frozen_cli_codes`（快路径拷贝 `ac_bot_cli_bundle`）；`progress_sync_mixin` 在 `verify VALIDATING` 缺包时异步回填 `ac_bot_publish.ext.managed_cli`。 |
+| T10 · `bootstrap-auth` 与 Bootloader Step 4.6 | `device_service_router` + `cli_bootstrap` 透传 `stage` & `publish_id` 下发 `market_cli_runtime` 并兜底冻结集 Passport 授权；Bootloader `configure_managed_cli_path.py` 置顶 `/opt/agentclaw/bin`、`start_service.sh` Step 4.6 安全解包 + staging 原子替换 + 差集增量 / 方案 A 兜底 + `verify`/`online` fail-closed。 |
+| T11 · 跨仓回归与预发联调验收 | 覆盖线上关闭验证（市场隐藏 + API 403 + Default CLI 不受影响）、零市场 CLI 零影响、个人 Bot 批量合批封板与冷启动/差集恢复、服务 Bot 快路径与未封板自愈发布、回滚与 fail-closed 阻断、双仓单测/契约/架构门禁与独立 Review。 |
+
+### 待外部核实项（不阻塞编码）
+
+- 确认 ARCA Pod 的本地临时盘 `ephemeral-storage` 上限满足 `/opt/agentclaw` + 临时解压缓冲（建议 ≥ 2 GiB）。
+- 确认 BaaS 发布编排在 `start_service.sh` 写 `FAILED` marker 并 `exit 1` 时能立即失败并透出可读错误原因。
