@@ -111,14 +111,12 @@ class _FakeRelayRecovery:
     def __init__(self, error: Exception | None = None):
         self.error = error
         self.nodes = []
-        self.resume_steps = []
         self.abort_before_resume_run_ids = []
 
-    async def resume(self, node, *, resume_step=None, abort_before_resume_run_id=None):
+    async def resume(self, node, *, abort_before_resume_run_id=None):
         if self.error is not None:
             raise self.error
         self.nodes.append(node)
-        self.resume_steps.append(resume_step)
         self.abort_before_resume_run_ids.append(abort_before_resume_run_id)
         from agentclaw.community.core.task.task_harness.relay_session_recovery import (
             RelayResumeResult,
@@ -468,7 +466,6 @@ class TestHarnessOnlyPollsExecutionLeaves:
         assert node.status == Status.RUNNING
         assert node.run_info.extend_props["relay_token"] == "token-1"
         assert len(recovery.nodes) == 1
-        assert recovery.resume_steps == ["S1-S4a"]
         assert recovery.abort_before_resume_run_ids == ["old-run"]
         assert node.run_info.extend_props["relay_harness_resume_attempts"] == 1
         assert h._runtime_seen[("t1", "c1")]["no_progress"] == 0
@@ -566,7 +563,6 @@ class TestHarnessOnlyPollsExecutionLeaves:
         assert resets == []
         assert node.status == Status.RUNNING
         assert len(recovery.nodes) == 1
-        assert recovery.resume_steps == ["S1-S4a"]
         assert node.run_info.extend_props["relay_harness_resume_run_id"] == "r-resume"
         assert rec.patches == []
 
