@@ -97,6 +97,7 @@ _DEPLOYING = {
     PublishStatus.VALIDATE_PUB.value,
     PublishStatus.ONLINE_PUB.value,
 }
+
 @dataclass(frozen=True)
 class _ServiceEditLockInfo:
     """Public lock projection enriched with service-draft applicability."""
@@ -799,13 +800,17 @@ class ServicePublicationFacade:
         """Return BaaS batched publish progress for one publication.
 
         Read-only: queries the BaaS publish-workflow progress and never advances
-        the publication. Resolves the BaaS publish workflow id from the
-        publication's ``ext["publish"][stage]`` slot (written by
-        ``PublishExtMixin.record_release_ext``), preferring the online-stage
-        workflow then falling back to verify. This intentionally differs from
-        ``_determine_sync_stage`` (used by the progress poll task), which only
-        resolves a stage during the narrow ``*_PUB`` wait states — the detail
-        page must serve any non-terminal publication regardless of wait state.
+        the publication. Resolves the BaaS publish workflow id stage-by-stage,
+        preferring ``online`` then falling back to ``verify``, and within either
+        stage reading the **restart** layer first then the **publish** layer. A
+        restart (``restart_mixin``) writes its fresh workflow id to
+        ``ext["restart"][stage]`` while the original release's workflow stays in
+        ``ext["publish"][stage]`` (written by
+        ``PublishExtMixin.record_release_ext``), so a restart in flight is
+        tracked instead of the stale release. Resolution does not depend on the
+        publication's status — any record carrying a workflow id in either layer
+        is queryable, so a failed release still surfaces its failed-batch/device
+        details.
         """
         _, publication, _ = self._resolve_publication(
             bot_id,
@@ -813,10 +818,14 @@ class ServicePublicationFacade:
             actor_id=actor_id,
             owner_id=owner_id,
         )
-        publish_info = (publication.ext or {}).get("publish", {}) or {}
-        baas_publish_id = publish_info.get(PublishStage.ONLINE.value) or publish_info.get(
-            PublishStage.VERIFY.value
-        )
+        ext = publication.ext or {}
+        restart_info = ext.get("restart", {}) or {}
+        publish_info = ext.get("publish", {}) or {}
+        baas_publish_id = None
+        for stage in (PublishStage.ONLINE, PublishStage.VERIFY):
+            baas_publish_id = restart_info.get(stage.value) or publish_info.get(stage.value)
+            if baas_publish_id:
+                break
         if not baas_publish_id:
             raise ServicePublicationConflictError(
                 "no BaaS publish workflow for this publication"

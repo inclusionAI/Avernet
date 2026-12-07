@@ -465,19 +465,25 @@ def test_upgrade_publication_rejects_member_permission(deps):
     deps.publish_service.upgrade_publish.assert_not_called()
 
 
-def test_get_publish_progress_prefers_online_baas_workflow(deps, monkeypatch):
+def test_get_publish_progress_prefers_restart_workflow_for_online_stage(
+    deps, monkeypatch
+):
     monkeypatch.setattr(
         "agentclaw.community.core.service_bot.services.service_publication_facade.get_current_env",
         lambda: "dev",
     )
-    online = record(
+    # An online-stage publication mid-restart: the original release workflow
+    # (7701) still sits in ext["publish"]["online"] while the restart's fresh
+    # workflow (7702) is in ext["restart"]["online"]. Progress must follow the
+    # restart workflow, not the stale release one.
+    restarted = record(
         1,
-        PublishStatus.VALIDATING,
-        ext={"publish": {"online": 7701, "verify": 7700}},
+        PublishStatus.SUCCESS,
+        ext={"publish": {"online": 7701}, "restart": {"online": 7702}},
     )
-    deps.publish_repo.get_by_id.return_value = online
+    deps.publish_repo.get_by_id.return_value = restarted
     deps.flow_service.get_baas_publish_progress.return_value = {
-        "publish_id": 7701,
+        "publish_id": 7702,
         "status": "ACTIVE",
         "overall_progress": {"progress_percentage": 50},
     }
@@ -489,20 +495,26 @@ def test_get_publish_progress_prefers_online_baas_workflow(deps, monkeypatch):
         owner_id="owner",
     )
 
-    assert result["publish_id"] == 7701
+    assert result["publish_id"] == 7702
     deps.flow_service.get_baas_publish_progress.assert_called_once_with(
-        baas_publish_id=7701,
+        baas_publish_id=7702,
         include_devices=True,
     )
 
 
-def test_get_publish_progress_falls_back_to_verify_workflow(deps, monkeypatch):
+def test_get_publish_progress_prefers_online_over_verify(deps, monkeypatch):
     monkeypatch.setattr(
         "agentclaw.community.core.service_bot.services.service_publication_facade.get_current_env",
         lambda: "dev",
     )
-    verifying = record(1, PublishStatus.VALIDATING, ext={"publish": {"verify": 6600}})
-    deps.publish_repo.get_by_id.return_value = verifying
+    # Both stages carry a workflow id: online is preferred over verify, regardless
+    # of status (resolution no longer keys off status).
+    record_both = record(
+        1,
+        PublishStatus.VALIDATING,
+        ext={"publish": {"online": 7701, "verify": 6600}},
+    )
+    deps.publish_repo.get_by_id.return_value = record_both
 
     deps.facade.get_publish_progress(
         "bot-1",
@@ -512,7 +524,65 @@ def test_get_publish_progress_falls_back_to_verify_workflow(deps, monkeypatch):
     )
 
     deps.flow_service.get_baas_publish_progress.assert_called_once_with(
-        baas_publish_id=6600,
+        baas_publish_id=7701,
+        include_devices=True,
+    )
+
+
+def test_get_publish_progress_falls_back_to_publish_when_no_restart_workflow(
+    deps, monkeypatch
+):
+    monkeypatch.setattr(
+        "agentclaw.community.core.service_bot.services.service_publication_facade.get_current_env",
+        lambda: "dev",
+    )
+    # No in-flight restart: ext["restart"] missing/empty → read ext["publish"]
+    # for the resolved stage.
+    published = record(
+        1,
+        PublishStatus.SUCCESS,
+        ext={"publish": {"online": 7701}},
+    )
+    deps.publish_repo.get_by_id.return_value = published
+
+    deps.facade.get_publish_progress(
+        "bot-1",
+        1,
+        actor_id="member",
+        owner_id="owner",
+    )
+
+    deps.flow_service.get_baas_publish_progress.assert_called_once_with(
+        baas_publish_id=7701,
+        include_devices=True,
+    )
+
+
+def test_get_publish_progress_restarts_verify_stage_prefers_restart_workflow(
+    deps, monkeypatch
+):
+    monkeypatch.setattr(
+        "agentclaw.community.core.service_bot.services.service_publication_facade.get_current_env",
+        lambda: "dev",
+    )
+    # VALIDATING → verify stage; restart on verify must win over the original
+    # verify release workflow.
+    restarted = record(
+        1,
+        PublishStatus.VALIDATING,
+        ext={"publish": {"verify": 6600}, "restart": {"verify": 6601}},
+    )
+    deps.publish_repo.get_by_id.return_value = restarted
+
+    deps.facade.get_publish_progress(
+        "bot-1",
+        1,
+        actor_id="member",
+        owner_id="owner",
+    )
+
+    deps.flow_service.get_baas_publish_progress.assert_called_once_with(
+        baas_publish_id=6601,
         include_devices=True,
     )
 
@@ -526,6 +596,32 @@ def test_get_publish_progress_rejects_publication_without_baas_workflow(
     )
     deps.publish_repo.get_by_id.return_value = record(
         1, PublishStatus.DRAFT, ext={"publish": {}}
+    )
+
+    with pytest.raises(ServicePublicationConflictError):
+        deps.facade.get_publish_progress(
+            "bot-1",
+            1,
+            actor_id="member",
+            owner_id="owner",
+        )
+
+    deps.flow_service.get_baas_publish_progress.assert_not_called()
+
+
+def test_get_publish_progress_rejects_when_no_workflow_in_either_layer(
+    deps, monkeypatch
+):
+    monkeypatch.setattr(
+        "agentclaw.community.core.service_bot.services.service_publication_facade.get_current_env",
+        lambda: "dev",
+    )
+    # Neither the restart nor the publish layer carries an online or verify
+    # workflow id — 409, the BaaS query is never issued. (A status that does
+    # resolve a stage but lacks the workflow id, e.g. a pre-release FAILED,
+    # hits this same branch.)
+    deps.publish_repo.get_by_id.return_value = record(
+        1, PublishStatus.VALIDATING, ext={"publish": {}, "restart": {}}
     )
 
     with pytest.raises(ServicePublicationConflictError):
