@@ -64,6 +64,7 @@ def import_all_models() -> None:
     import agentclaw.community.core.bot_dormant.sqlite_models  # noqa: F401  ac_bot_dormant_*
     import agentclaw.community.core.task_queue.repository.models  # noqa: F401  ac_task_queue
     import agentclaw.community.core.acli_clis.repository.models  # noqa: F401  ac_acli_operation
+    import agentclaw.community.core.repository.implementations.skill_center.cli_bundle_model  # noqa: F401  ac_bot_cli_bundle
     import agentclaw.community.core.repository.implementations.skill_center.cli_delivery_model  # noqa: F401  ac_bot_cli_delivery
     import agentclaw.community.core.skill_center.cli_models  # noqa: F401  managed CLI state
     import agentclaw.community.core.task.repository.models  # noqa: F401  task_info / task_node / task_node_run_info / task_node_relation / task_callback

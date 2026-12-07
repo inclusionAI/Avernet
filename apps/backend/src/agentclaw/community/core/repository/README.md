@@ -185,6 +185,8 @@ provides:
   - OwnerHandoffRepository
   - BuildIgnoreRepository
   - BuildIgnoreRepositoryProtocol
+  - CliBundleRepository
+  - CliBundleRepositoryProtocol
   - BotCommonConfigRepository
   - BotCommonConfigRepositoryProtocol
   - DigitalEmployeeRepository

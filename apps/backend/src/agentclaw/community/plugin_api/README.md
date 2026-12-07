@@ -186,6 +186,14 @@ in `tests/community/contracts/test_bcs_managers.py`, exercising the real
 `BotManagerSyncService` through the `world` fixture and asserting plugin calls.
 
 
+
+`ObjectPresignPutCapability` adds optional write-once PUT signing and existence
+checks without changing the required storage interface. Managed CLI bundles use
+`CliBundleUrlSignerProtocol` to sign GET and PUT URLs reachable from the target
+container. Implementations must bind the requested content MD5, content type
+and overwrite protection to the signature. The default adapter can use
+`get_etag` for existence checks when the store provides only PUT signing.
+
 ## Token scope V2 and staff-directory errors
 
 TokenScopeMatcher.is_allowed now requires bot_type alongside entity_id,

@@ -170,3 +170,33 @@ class ObjectStoragePlugin(Plugin, Protocol):
         Return ``False`` on transport/SDK failure.
         """
         ...
+
+
+@runtime_checkable
+class ObjectPresignPutCapability(Protocol):
+    """Optional signed writes without extending the legacy storage contract."""
+
+    def sign_put_url(
+        self,
+        key: str,
+        *,
+        expires: int = 300,
+        content_md5: str | None = None,
+        content_type: str = "application/gzip",
+        forbid_overwrite: bool = True,
+    ) -> str:
+        """Sign a PUT with the supplied headers. Fail if they cannot be bound."""
+        ...
+
+    def object_exists(self, key: str) -> bool:
+        """Check for an object without reading its payload."""
+        ...
+
+
+@runtime_checkable
+class CliBundleUrlSignerProtocol(ObjectPresignPutCapability, Protocol):
+    """Sign CLI bundle transfers for an endpoint reachable by Bot containers."""
+
+    def sign_get_url(self, key: str, expires: int = 300) -> str:
+        """Sign a GET against the same store and container-reachable endpoint."""
+        ...
