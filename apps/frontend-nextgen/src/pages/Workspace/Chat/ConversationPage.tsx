@@ -5,6 +5,7 @@
 import { getCapabilities } from '@/capabilities';
 import { FriendRequestConfirmModal } from '@/components/CollaborationSquare/FriendRequestConfirmModal';
 import { ConversationTargetPlaceholder } from './components/ConversationTargetPlaceholder';
+import { readConversationPrompt } from '@/domain/conversation';
 import type { ConversationBotSection } from '@/domain/conversation/types';
 import { isManagedConversationSection } from '@/domain/conversation/types';
 import { sortSpacesBySidebarOrder } from '@/domain/spaceContext';
@@ -14,7 +15,7 @@ import type { ChatBotView } from '@/services/workspace/botSessionService';
 import { workspaceService } from '@/services/workspace/workspaceService';
 import { useSpaceContextStore } from '@/stores/spaceContextStore';
 import { useWorkspaceStore } from '@/stores/workspaceStore';
-import { history } from '@umijs/max';
+import { history, useLocation } from '@umijs/max';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import { ReadOnlyConversationPanel } from '../components/ReadOnlyConversationPanel';
@@ -39,6 +40,12 @@ import { useLegacyFriendOthers } from './hooks/useLegacyFriendOthers';
 export default function ConversationPage(): JSX.Element {
   const { identity: human } = useHumanIdentity();
   const userId = human?.userId ?? null;
+  const location = useLocation();
+
+  // 外部链接直达会话时携带的 ?prompt= 只在页面挂载时捕获一次:会话 URL 双向同步随后会把
+  // query 规范化并丢掉未知参数,不能再依赖之后读取 location。空值/纯空白在纯函数里归一为 null。
+  const [initialPrompt, setInitialPrompt] = useState<string | null>(() => readConversationPrompt(location.search));
+  const clearInitialPrompt = useCallback(() => setInitialPrompt(null), []);
 
   // 登录用户变化才整仓重置;identityChanged 供切换瞬间停用旧用户会话装配(详见 hook)。
   const { identityChanged } = useConversationIdentityReset(userId);
@@ -277,6 +284,8 @@ export default function ConversationPage(): JSX.Element {
               sessions={sessions}
               onOpenSessionList={() => setMobileListOpen(true)}
               onChatRequestingChange={handleStandardChatRequestingChange}
+              initialPrompt={initialPrompt}
+              onInitialPromptConsumed={clearInitialPrompt}
             />
           )}
         </div>

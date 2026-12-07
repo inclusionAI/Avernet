@@ -21,7 +21,7 @@ import { chatBridge } from '@/services/workspace/chatBridge';
 import type { ConversationTarget } from '@/services/workspace/workspaceModel';
 import type { ChatBridge, PanelAction, PanelHandle, ResourceReference } from '@tc-chat/core';
 import type { SenderRef, SubmitContext } from '@tc-chat/ui/es/Sender';
-import { useCallback, useEffect, useMemo, useState, type RefObject } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { Points } from '@/tracking/points';
 import { Tracert } from '@/utils/tracert';
 import type { ConversationPresentation } from '../conversationPresentation';
@@ -59,6 +59,10 @@ export interface UseConversationInteractiveChatOptions {
   presentation: ConversationPresentation;
   /** 副屏面板非填充动作的发送出口;缺省按旧页行为(单聊不处理)。 */
   onPanelSend?: (content: string) => void;
+  /** 会话入口 URL 带来的初始 prompt(外部链接 ?prompt=):仅首次目标就绪时写入草稿。 */
+  initialPrompt?: string | null;
+  /** 初始 prompt 已写入草稿后的回调,供页面清除一次性种子。 */
+  onInitialPromptConsumed?: () => void;
 }
 
 export interface ConversationInteractiveChatModel {
@@ -106,6 +110,19 @@ export function useConversationInteractiveChat(
   useEffect(() => {
     setDraft('');
   }, [target?.id]);
+
+  // 会话入口 URL 的 prompt 是一次性种子:等目标 Bot 就绪(深链目录解析完成)后写入草稿,
+  // 再通知页面清除,避免同一 prompt 在页内切换会话/重挂载时被重复注入。
+  const pendingPromptRef = useRef<string | null>(options.initialPrompt?.trim() ? options.initialPrompt : null);
+  const onInitialPromptConsumed = options.onInitialPromptConsumed;
+  const targetId = target?.id ?? null;
+  useEffect(() => {
+    const pending = pendingPromptRef.current;
+    if (!pending || !targetId) return;
+    pendingPromptRef.current = null;
+    setDraft(pending);
+    onInitialPromptConsumed?.();
+  }, [targetId, onInitialPromptConsumed]);
 
   const selectedChatBot = useMemo(
     () => (selectedSession ? options.chatBots.find((bot) => bot.botId === selectedSession.botId) ?? null : null),
