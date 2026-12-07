@@ -403,3 +403,24 @@ it.each(["capacity", "credentials"])("preserves the existing task config %s guar
   const [after] = await db.query<{ config_json: string }>("SELECT config_json FROM ce_tasks WHERE task_id = ?", [task.taskId]);
   expect(after.config_json).toBe(before.config_json);
 });
+
+it('keeps gray-rollout Owner continuations waiting for actual exit and launches the replacement only once', async () => {
+  await db.exec('INSERT INTO ce_app_config (config_key, config_json, enabled, version) VALUES (?, ?, 1, 1)',
+    ['session_recovery_schedule', '{"all":false,"bots":[{"entity_id":"owner","bot_id":"default","env":"prod"}]}']);
+  const ack = await service.create(request, actor);
+  await vi.waitFor(async () => expect((await tasks.find(ack.task_id))?.execution?.jobId).toBe('job-1'));
+  let task = (await tasks.find(ack.task_id))!;
+  task = (await tasks.update(task.taskId, task.version, value => ({ ...value, version: value.version + 1,
+    status: 'waiting_owner', execution: { ...value.execution!, state: 'ended' } })))!;
+  vi.mocked(ais.getJobStatusDetail).mockResolvedValue({ status: 'running', rawStatus: 'running' });
+  task = (await tasks.update(task.taskId, task.version, value => ({ ...value, version: value.version + 1, status: 'running' })))!;
+  await agent.start(task);
+  expect(ais.execute).toHaveBeenCalledTimes(1);
+  expect((await tasks.find(task.taskId))?.status).toBe('running');
+  vi.mocked(ais.getJobStatusDetail).mockResolvedValue({ status: 'succeeded', rawStatus: 'succeeded' });
+  await Promise.all([agent.start(task), agent.start(task)]);
+  expect(ais.execute).toHaveBeenCalledTimes(2);
+  const latest = (await tasks.find(task.taskId))!;
+  expect(latest.execution?.jobId).toBe('job-2');
+  expect(await tasks.schedule.row(task.taskId)).toMatchObject({ capacity_state: 'held', execution_id: latest.execution!.executionId });
+});

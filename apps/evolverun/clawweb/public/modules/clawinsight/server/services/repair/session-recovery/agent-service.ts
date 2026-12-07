@@ -135,6 +135,9 @@ export class SessionRecoveryAgentService implements RecoveryAgentExecutor, Sessi
     // Only the lifecycle monitor may retire an expired execution; never overlap live jobs.
     if (task.execution && task.execution.state !== "ended") return;
     if ((task.executionRetry?.retryAt ?? 0) > this.now()) return;
+    if (this.deps.tasks.reconcileExecution && !await this.deps.tasks.reconcileExecution(task.taskId, job => this.effectResumeJobEnded(job))) return;
+    // Exit reconciliation may refresh scheduling facts, but never replaces the current business snapshot.
+
     if (task.executionRetry?.retryAt) {
       if (task.executionRetry.executionId !== task.execution?.executionId) return;
       if (task.execution?.jobId) {
@@ -157,11 +160,14 @@ export class SessionRecoveryAgentService implements RecoveryAgentExecutor, Sessi
     const issued = this.executions.issue(`exec-${randomUUID()}`, task.current.stepId, this.deps.launchGraceSeconds);
     const identity = { taskId: task.taskId, executionId: issued.execution.executionId, executionNo, handler: "session_recovery" };
     const contract = agentExecutionContract(identity);
-    const reserved = await this.deps.tasks.update(task.taskId, task.version, value => ({ ...value, version: value.version + 1,
-      execution: { ...issued.execution, ...(recheck ? { effectRecheck: { requestId: recheck.requestId, phase: effectRecheckPhase(value) } } : {}) }, executionNo, aisExecution: contract,
+    const reserve = this.deps.tasks.reserveExecution
+      ? (change: (value: RecoveryStoredTask) => RecoveryStoredTask) => this.deps.tasks.reserveExecution!(task, change, issued.execution.executionId, recheck?.check)
+      : (change: (value: RecoveryStoredTask) => RecoveryStoredTask) => this.deps.tasks.update(task.taskId, task.version, change, recheck?.check);
+    const reserved = await reserve(value => ({ ...value, version: value.version + 1,
+      execution: { ...issued.execution, dispatchState: "not_sent", ...(recheck ? { effectRecheck: { requestId: recheck.requestId, phase: effectRecheckPhase(value) } } : {}) }, executionNo, aisExecution: contract,
       ...(value.executionRetry ? { executionRetry: { ...value.executionRetry, retryAt: 0 } } : {}),
       timeline: [...value.timeline, this.event("execution", recheck ? "启动只读效果补验" : "启动自愈 Agent", { execution_id: issued.execution.executionId,
-        ...(recheck ? { effect_recheck_request_id: recheck.requestId } : {}) })] }), recheck?.check);
+        ...(recheck ? { effect_recheck_request_id: recheck.requestId } : {}) })] }));
     if (!reserved) return; // Another dispatcher/decision owns the current state; never launch a second job.
     task = reserved;
     try { if (!recheck) await createAgentExecutionStep(this.deps.repo, identity); }
@@ -202,6 +208,12 @@ export class SessionRecoveryAgentService implements RecoveryAgentExecutor, Sessi
       stepId: contract.stepId, attempt: executionNo, phase: task.phase });
     try {
       Object.assign(envelope.input.credentials, await recoveryModelCredentials(task, this.deps.resolveModelApiKey));
+      const dispatch = await this.deps.tasks.updateExecution(task.taskId, current => {
+        if (!current.execution || current.execution.executionId !== issued.execution.executionId
+          || current.execution.state === "ended" || (!recheck && current.status !== "running")) return undefined;
+        return { ...current.execution, dispatchState: "unknown" };
+      });
+      if (dispatch?.execution?.executionId !== issued.execution.executionId || dispatch.execution.dispatchState !== "unknown") return;
       jobId = await this.deps.ais.execute(task.request.target.entity_id, { "${clawevolve_params}": JSON.stringify(envelope) }, this.deps.snapshotId); }
     catch (error) {
       const reason = task.modelApiKeyRef ? "模型凭据读取或 AIS 派发失败"
@@ -229,7 +241,7 @@ export class SessionRecoveryAgentService implements RecoveryAgentExecutor, Sessi
       } else if (!recheck) await this.deps.ais.stopExecution(jobId, task.request.target.entity_id);
       return recheck ? issued.execution.executionId : undefined;
     }
-    const saved = await this.save(latest, value => ({ ...value, execution: { ...value.execution!, jobId } }), issued.execution.executionId);
+    const saved = await this.save(latest, value => ({ ...value, execution: { ...value.execution!, jobId, dispatchState: "submitted" } }), issued.execution.executionId);
     if (!recheck && saved.status === "canceled") await this.stopTerminatedExecution(contract.stepId, jobId, task.request.target.entity_id);
     else if (recheck && saved.execution?.executionId !== issued.execution.executionId) await this.stopTerminatedExecution(contract.stepId, jobId, task.request.target.entity_id, true);
     else if (!recheck && (saved.execution?.executionId !== issued.execution.executionId || saved.execution.state === "ended")) await this.deps.ais.stopExecution(jobId, task.request.target.entity_id);

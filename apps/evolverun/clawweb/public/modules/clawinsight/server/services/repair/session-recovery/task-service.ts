@@ -1,4 +1,4 @@
-import { recoveryMaintenanceNeedsDetails } from "./task-maintenance.js";
+import { recoveryMaintenanceNeedsDetails, readRecoveryMaintenancePolicy } from "./task-maintenance.js";
 import { changeRecoveryTask } from "./task-mutation.js";
 import { resolveTaskControlPlaneEnvironment, type AgentControlPlaneEnvironment } from "../common/task-control-plane.js";
 import { logRepairEvent, repairLogError } from "../common/logging.js";
@@ -27,23 +27,8 @@ import type { RecoveryAssessment, RecoveryEffectRecheckAck, RecoveryEvidence, Re
 const EXECUTION_RETRY_DELAYS_MS = [20000, 60000] as const;
 const CRON_WAIT_MS = 5 * 60 * 1000;
 
-export interface RecoveryAgentExecutor {
-  start(task: RecoveryStoredTask): Promise<void>;
-  release(task: RecoveryStoredTask): Promise<void>;
-  startEffectRecheck?(task: RecoveryStoredTask, requestId: string): Promise<RecoveryEffectRecheckAck>;
-  terminate(task: RecoveryStoredTask): Promise<RecoveryTermination>;
-  cancelEffectRecheck?(task: RecoveryStoredTask): Promise<void>;
-  listExecutions(taskId: string): Promise<RecoveryExecutionView[]>;
-  effectResumeJobEnded?(jobId: string): Promise<boolean>;
-}
-export interface RecoveryTaskNotifier {
-  /** Same card instance across request revisions; false means disabled/unconfigured. */
-  notifyOwnerRequest?(input: { task: RecoveryStoredTask; updateOnly: boolean }): Promise<boolean>;
-  /** False means notification is disabled; do not record a delivery attempt. */
-  notify(input: { ownerId: string; botId: string; targetEnvironment: RecoveryRequest["target"]["env"];
-    taskId: string; sessionKey: string; kind: "plan" | "result"; summary: string; handoff?: RecoveryOwnerHandoffContent; effect?: RecoveryJudgment["effect"] }): Promise<boolean>;
-}
-export interface RecoveryTaskReporter { report(result: RecoveryTaskResult): Promise<void> }
+import type { RecoveryAgentExecutor, RecoveryTaskNotifier, RecoveryTaskReporter } from './task-ports.js';
+export type { RecoveryAgentExecutor, RecoveryTaskNotifier, RecoveryTaskReporter } from './task-ports.js';
 
 import { parseRecoveryTaskListQuery, type RecoveryTaskListTarget } from './task-list.js';
 
@@ -171,6 +156,7 @@ export class SessionRecoveryTaskService implements SessionRecoveryTaskApi {
     catch (error) {
       logRepairEvent("session-recovery", "session_recovery_task", "startup_failed", { environment: this.deps.controlPlaneEnvironment,
         taskId: task.taskId, phase: task.phase, executionId: task.execution?.executionId, ...repairLogError(error) });
+      if (error instanceof SessionRecoveryError && (error.code.startsWith('recovery_schedule_') || error.code.startsWith('recovery_quota_'))) return;
       const latest = await this.required(task.taskId);
       // A stale dispatcher must not fail a replacement that another worker already owns.
       if (latest.execution?.executionId !== task.execution?.executionId || latest.executionRetry?.retryAt) throw error;
@@ -656,20 +642,20 @@ export class SessionRecoveryTaskService implements SessionRecoveryTaskApi {
   async maintenance(assertLease: () => void = () => {}): Promise<void> {
     assertLease();
     const environment = this.deps.controlPlaneEnvironment;
-    const config = await this.deps.tasks.effectResumeConfig?.(environment).catch(error => {
-      logRepairEvent("session-recovery", "session_recovery_maintenance", "effect_resume_config_unavailable", { environment, ...repairLogError(error) });
-      return null;
-    });
+    const policy = await readRecoveryMaintenancePolicy(this.deps.tasks, environment);
+    const config = policy.available ? policy.config : null;
     const resume: Array<RecoveryStoredTask | RecoveryMaintenanceTask> = [];
     const close: Array<RecoveryStoredTask | RecoveryMaintenanceTask> = [];
     const slots: Array<RecoveryStoredTask | RecoveryMaintenanceTask> = [];
     const pendingStarts: RecoveryStoredTask[] = [];
+    const scan = await this.deps.tasks.openMaintenance?.(environment,
+      jobId => this.deps.agent.effectResumeJobEnded?.(jobId) ?? Promise.resolve(false), assertLease, policy);
     const batchSize = 200;
     let cursor = "";
     for (;;) {
       assertLease();
       let batch: Array<RecoveryStoredTask | RecoveryMaintenanceTask>;
-      try { batch = await this.deps.tasks.listForMaintenance?.(batchSize, cursor, environment) ?? []; }
+      try { batch = scan ? await scan.next() : await this.deps.tasks.listForMaintenance?.(batchSize, cursor, environment) ?? []; }
       catch (error) {
         logRepairEvent("session-recovery", "session_recovery_maintenance", "scan_failed", { environment: this.deps.controlPlaneEnvironment,
           ...repairLogError(error) });
@@ -682,6 +668,8 @@ export class SessionRecoveryTaskService implements SessionRecoveryTaskApi {
       cursor = task.taskId;
       try {
         if (!this.ownsTask(task)) continue;
+        await scan?.beforeAction(task.taskId);
+        assertLease();
         if (task.effectResumeSlot) slots.push(task);
         if (config && task.status === "waiting_effect" && !task.effectWait) {
           // Legacy waits may only have their first/since timestamps in the phase report.
@@ -727,20 +715,21 @@ export class SessionRecoveryTaskService implements SessionRecoveryTaskApi {
       } catch (error) {
         logRepairEvent("session-recovery", "session_recovery_maintenance", "task_failed", { environment: this.deps.controlPlaneEnvironment,
           taskId: task.taskId, phase: task.phase, executionId: "compact" in task ? undefined : task.execution?.executionId, ...repairLogError(error) });
+      } finally { await scan?.complete(task.taskId); }
       }
-      }
-      if (batch.length < batchSize) break;
+      if (!scan && batch.length < batchSize) break;
     }
     // Keep the scan and its existing startup/retry work ahead of effect resumption.
     for (const task of pendingStarts) { assertLease(); this.startEffectObservation(task); }
-    await this.maintainEffectWait(config ?? null, slots, close, resume, assertLease);
+    await this.maintainEffectWait(config ?? null, slots, close, resume, assertLease,
+      scan ? await scan.occupiedEffectSlots() : undefined);
   }
 
   private async maintainEffectWait(policy: RecoveryEffectResumeConfig | null,
     slots: Array<RecoveryStoredTask | RecoveryMaintenanceTask>,
     close: Array<RecoveryStoredTask | RecoveryMaintenanceTask>,
-    resume: Array<RecoveryStoredTask | RecoveryMaintenanceTask>, assertLease: () => void): Promise<void> {
-    let occupied = slots.length;
+    resume: Array<RecoveryStoredTask | RecoveryMaintenanceTask>, assertLease: () => void, occupiedCount?: number): Promise<void> {
+    let occupied = occupiedCount ?? slots.length;
     for (const { taskId, effectResumeSlot } of slots) {
       assertLease();
       if (effectResumeSlot?.lastExecutionNo === undefined) continue;
