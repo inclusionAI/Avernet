@@ -1,0 +1,18 @@
+apps/agentclawscs/docker/bcnconn/scripts/admin/bin/health.sh
+  h_45bbed694cc8b0 7-21
+apps/agentclawscs/docker/bcnworker/scripts/admin/bin/health.sh
+  h_45bbed694cc8b0 2-3
+apps/agentclawscs/docker/ocbcn/scripts/admin/bin/health.sh
+  h_45bbed694cc8b0 2-5
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "cd788c3a42e22abd56fc532a2dbc79aa7d741ca6",
+  "prompts": {},
+  "humans": {
+    "h_45bbed694cc8b0": {
+      "author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    }
+  }
+}
