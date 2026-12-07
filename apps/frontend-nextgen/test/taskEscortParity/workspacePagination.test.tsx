@@ -20,10 +20,10 @@ const firstPage = {
   pageSize: 100,
   revision: REVISION,
 };
+const router = createMemoryHistory();
 function wrapper({ children }: { children: ReactNode }) {
   return <TaskEscortNavigationProvider history={router}>{children}</TaskEscortNavigationProvider>;
 }
-const router = createMemoryHistory();
 beforeEach(() => {
   request.mockReset();
   router.replace('/evolution-factory/task-escort?view=runs&workflowId=last-page');
