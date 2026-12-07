@@ -5,6 +5,8 @@ use bcs_service_api::{
     types::dist_runtime::*,
 };
 use futures::{StreamExt, stream};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use tokio::sync::OnceCell;
 use tokio::time::{Instant, timeout};
 
 impl WorkerRuntime {
@@ -65,7 +67,6 @@ impl WorkerRuntime {
     }
 
     pub(crate) async fn drain_step(&self, deadline: Instant) -> Result<(), RuntimeError> {
-        let mut budget = self.config.max_acquires_per_tick;
         let shards = self.ready_drain_shards()?;
         let cursor = self.state()?.drain_cursor;
         let ordered = shards
@@ -79,29 +80,47 @@ impl WorkerRuntime {
             .copied()
             .take(self.config.max_shards_per_tick)
             .collect::<Vec<_>>();
-        let mut candidates = None;
-        for shard in ordered {
-            if budget == 0 || Instant::now() >= deadline { break; }
+        let concurrency = self.config.drain_shard_concurrency.min(ordered.len());
+        if concurrency == 0 {
+            return Ok(());
+        }
+        let budget = &AtomicUsize::new(self.config.max_acquires_per_tick.saturating_mul(concurrency));
+        let candidates = &OnceCell::new();
+        let mut shards = stream::iter(ordered).map(|shard| async move {
+            if budget.load(Ordering::Relaxed) == 0 || Instant::now() >= deadline {
+                return Ok(());
+            }
             let known = {
-                let state = self.state()?;
+                let mut state = self.state()?;
                 if state.drain_retries.get(&shard).is_some_and(|at| *at > Instant::now()) {
-                    continue;
+                    return Ok(());
                 }
+                state.drain_cursor = Some(shard);
                 state.outgoing.contains_key(&shard) || !state.shards.contains_key(&shard)
             };
-            // Preserve the rotation across both new and accepted handoffs.
-            // A busy accepted shard must not consume every new shard's budget.
-            // Discovery failure still leaves accepted transfers free to proceed.
-            if !known && candidates.is_none() {
-                candidates = Some(match self.candidates().await {
-                    Ok(candidates) => candidates,
-                    Err(error) => {
-                        tracing::warn!(code=%error.code, "Worker candidate discovery deferred");
-                        vec![]
+            // Only new handoffs need discovery. Share one candidate snapshot
+            // while letting already accepted transfers continue independently.
+            let candidates = if known {
+                &[][..]
+            } else {
+                candidates.get_or_init(|| async {
+                    match self.candidates().await {
+                        Ok(candidates) => candidates,
+                        Err(error) => {
+                            tracing::warn!(code=%error.code, "Worker candidate discovery deferred");
+                            vec![]
+                        }
                     }
-                });
-            }
-            self.progress_drain_shard(shard, candidates.as_deref().unwrap_or_default(), deadline, &mut budget).await?;
+                }).await.as_slice()
+            };
+            let _slot = match &self.config.shared_drain_shard_slots {
+                Some(slots) => Some(slots.acquire().await.map_err(|_| err("worker_drain_slots_closed"))?),
+                None => None,
+            };
+            self.progress_drain_shard(shard, candidates, deadline, budget).await
+        }).buffer_unordered(concurrency);
+        while let Some(result) = shards.next().await {
+            result?;
         }
         Ok(())
     }
@@ -110,12 +129,11 @@ impl WorkerRuntime {
         shard: ShardId,
         candidates: &[MemberRecord],
         deadline: Instant,
-        budget: &mut usize,
+        budget: &AtomicUsize,
     ) -> Result<(), RuntimeError> {
         if Instant::now() < deadline {
             {
                 let mut state = self.state()?;
-                state.drain_cursor = Some(shard);
                 if state.drain_retries.get(&shard).is_some_and(|at| *at > Instant::now()) {
                     return Ok(());
                 }
@@ -132,7 +150,7 @@ impl WorkerRuntime {
         shard: ShardId,
         candidates: &[MemberRecord],
         deadline: Instant,
-        budget: &mut usize,
+        budget: &AtomicUsize,
     ) -> Result<(), RuntimeError> {
         let Some(record) = self.bounded(self.owners.current(shard)).await? else {
             return Ok(());
@@ -279,10 +297,9 @@ impl WorkerRuntime {
     async fn release_quiescent_shard(
         &self,
         shard: ShardId,
-        budget: &mut usize,
+        budget: &AtomicUsize,
     ) -> Result<(), RuntimeError> {
-        let owners = self.quiescent_owners(shard, None, *budget)?;
-        *budget -= owners.len();
+        let owners = self.quiescent_owners(shard, None, budget)?;
         let mut releases = stream::iter(owners)
             .map(|owner| async move { self.release_session(&owner).await })
             .buffer_unordered(self.config.handoff_concurrency);
@@ -298,9 +315,10 @@ impl WorkerRuntime {
         &self,
         shard: ShardId,
         owner: Option<&ShardOwner>,
-        limit: usize,
+        budget: &AtomicUsize,
     ) -> Result<Vec<SessionOwnership>, RuntimeError> {
         let mut state = self.state()?;
+        let limit = budget.load(Ordering::Relaxed).min(self.config.max_acquires_per_tick);
         let after = state.transfer_cursors.get(&shard).cloned();
         let eligible = |s: &&Session| {
             s.acquired.ownership.shard == shard
@@ -324,6 +342,8 @@ impl WorkerRuntime {
             .take(limit)
             .map(|s| s.acquired.ownership.clone())
             .collect::<Vec<_>>();
+        // The state lock covers selection and reservation for concurrent shards.
+        budget.fetch_sub(owners.len(), Ordering::Relaxed);
         if let Some(last) = owners.last() {
             state.transfer_cursors.insert(shard, last.sid.clone());
         }
@@ -339,11 +359,9 @@ impl WorkerRuntime {
         request: &HandoffRequest,
         target: &ShardClaim,
         member: &MemberRecord,
-        budget: &mut usize,
+        budget: &AtomicUsize,
     ) -> Result<(), RuntimeError> {
-        let owners =
-            self.quiescent_owners(request.from.shard, Some(&request.from.owner), *budget)?;
-        *budget -= owners.len();
+        let owners = self.quiescent_owners(request.from.shard, Some(&request.from.owner), budget)?;
         let mut transfers = stream::iter(owners).map(|source| async move {
             let releasing = {
                 let mut state = self.state()?;

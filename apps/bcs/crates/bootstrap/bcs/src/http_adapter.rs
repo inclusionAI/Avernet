@@ -154,7 +154,6 @@ pub(crate) async fn build_http_app_state(state: Arc<BcsServerState>) -> HttpAppS
         .with_auth_chain(state.auth_chain.clone(), state.auth_config.clone())
         .with_outbound_url_guard(state.outbound_url_guard.clone())
         .with_admin_invocation_runs(state.admin_invocation_runs.clone())
-        .with_connect(state.connect_service.clone())
         .with_admission(state.admission_service.clone())
         .with_user_identity(Arc::new(
             ChainUserIdentityPort::new(state.auth_chain.clone()),
@@ -749,6 +748,7 @@ mod tests {
     fn test_server_state(port: u16) -> Arc<BcsServerState> {
         let mut config = crate::BcsConfig::default();
         config.port = port;
+        config.api.auth = Some(crate::api_auth_wiring::test_gateway_api_auth());
         let v1_state = BcsServerState::default_for_test();
         let credentials: Arc<dyn ProviderCredentialRepoPort> =
             Arc::new(MemoryProviderStore::new());
@@ -790,7 +790,7 @@ mod tests {
             auth_config: bcs_auth_api::AuthConfig::default(),
             explicit_api_auth: None,
             bot_ws_admission,
-            gateway_principal_verifier: crate::server::gateway_principal_verifier_for_tests(),
+            gateway_principal_verifier: v1_state.gateway_principal_verifier.clone(),
             invite_token_secret: v1_state.invite_token_secret.clone(),
             group_session_secret_access: v1_state.group_session_secret_access.clone(),
             internal_bot_attributes_service: v1_state.internal_bot_attributes_service.clone(),

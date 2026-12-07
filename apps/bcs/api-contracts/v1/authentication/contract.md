@@ -1,6 +1,7 @@
 # V1 API Authentication Contract
 
-Status: active (V1 API auth plugin chain, 2026-11). This document pins the
+Status: active (V1 API auth plugin chain, 2026-11; explicit `[api.auth]` is
+required for server startup). This document pins the
 wire-level contract of the configurable `/openapi/v1/auth/*` facade and the
 authentication sources behind the V1 protected routes. The YAML surface is
 in [openapi/auth.yaml](../openapi/auth.yaml) — the assertions that keep this
@@ -130,8 +131,9 @@ session against the configured OAuth allowlist before signing or writing. A
 valid session from a disabled provider returns 403 `session_forbidden`, without
 `Set-Cookie` or a rotation UPDATE. Verification still costs one session SELECT;
 an allowed refresh adds exactly one CAS UPDATE. A Gateway credential cannot
-substitute for this policy. Legacy/compat refresh keeps its own selection, and
-logout remains available for a disabled provider so its session can be revoked.
+substitute for this policy. The legacy `/auth/*` refresh keeps its own
+selection; logout remains available for a disabled provider so its session can
+be revoked.
 
 Cookies:
 
@@ -187,14 +189,17 @@ avatar keep returning null.
 - Multi-instance deployments: OAuth login requires either an atomically
   shared pending-login state store, or explicit single-instance/sticky
   routing. Without one of them the OAuth source must stay disabled.
-- Rollback: removing `[api.auth]` returns to the compatibility assembly,
-  including its OAuth lifecycle routes when `[auth.oauth]` still configures
-  providers. It does NOT close either OAuth entry. Use explicit gateway-only
-  `[api.auth]` to close V1 login-family routes, and disable legacy OAuth or
-  block both entries to close every writer (see the migration rollback runbook).
-  Compatibility never restores unconditional identity/session writes; the schema (sid/revision
-  columns) and the session JWT contract persist. Pre-upgrade sid-less
-  sessions are invalidated in either direction — re-login is the recovery.
+- Rollback does NOT mean removing `[api.auth]`: this and later builds reject
+  an absent section at startup. Prefer rolling back to a known-good build that
+  accepts the SAME explicit config and secrets. If compatibility behavior is
+  genuinely required, only an older compat-capable build may be restored, and
+  it must receive its own required config and secrets; never re-enable a build
+  that writes sessions unconditionally or restores sid-less JWTs. The schema
+  (sid/revision columns) and the session JWT contract persist, so pre-upgrade
+  sid-less sessions stay invalid in either direction — re-login is the
+  recovery. Use explicit gateway-only `[api.auth]` to close V1 login-family
+  routes; closing all OAuth also requires disabling legacy OAuth writers and
+  blocking/draining both route families (see the migration rollback runbook).
 - When explicit V1 OAuth and a legacy OAuth session reader or login writer
   are both configured, `api.auth.session_signing_key_secret` MUST resolve to
   exactly the same signing key as `auth.oauth.jwt_secret`. A mismatch is
@@ -208,18 +213,20 @@ avatar keep returning null.
 
 ## 5. Configuration contract
 
-`[api.auth]` is the V1 chain. Absent `[api.auth]` = compatibility assembly
-(current Gateway-protected surface; legacy login entry choices unchanged —
-but on the SAME hardened lifecycles). When the legacy OAuth facade is mounted,
-`GET /openapi/v1/auth/user` retains the legacy auth-chain selection, including
-strict OAuth Cookie verification and its provider/avatar projection. This is a
-separate composition-time choice for current-user lookup only: protected V1
-APIs remain Gateway-only, and failed authentication never triggers a fallback. In this compatibility mode, V1 OAuth
-refresh/logout use the finite exact `cors.allowed_origins` subset, just like
-the legacy entry: wildcard/null entries grant no trust, and no exact origins
-means cookie writes are denied. Malformed exact origins fail validation before
-routes are published. Explicit `[api.auth]` continues to use only
-its own `trusted_browser_origins`, never the CORS fallback. Present `[api.auth]`
+`[api.auth]` is the V1 chain and is REQUIRED for V1 server startup. A raw
+config may omit it for offline parsing (DB-only admin configs), but every
+server entry point fails with `InvalidConfig` naming `api.auth` before any
+secret/database/infrastructure/port side effect; omitting the section never
+enables a compatibility assembly. A direct Rust call to
+`select_v1_authentication` is rejected the same way.
+
+`GET /openapi/v1/auth/user` uses the same unified verifier as the protected V1
+routes; there is no separate current-user compatibility selection and no
+fallback on failure. The legacy `/auth/*` entry keeps its own legacy chain and
+response shapes on the shared hardened lifecycle, but it is independent of
+`[api.auth]` and never inherited by it.
+
+A present `[api.auth]`
 fully defines
 the chain: `chain` (required, ordered, unique, non-empty), plus
 `public_base_url` and `session_signing_key_secret` (required with any OAuth
@@ -255,34 +262,70 @@ never literal material. Two hard rules that operators keep tripping on:
    config.
 
 Full samples (gateway-only, OAuth-only, mixed) live in
-`configs/bcs-config-example.toml`; the local profile keeps its commented
-gateway-only shape in `configs/bcs-config-local.toml`.
+`configs/bcs-config-example.toml`; the local profile carries its active
+gateway-only block in `configs/bcs-config-local.toml`.
+
+### Public Rust API changes (breaking)
+
+This cutover changes exported bootstrap/HTTP types, so downstream crates that
+compose BCS must be recompiled against the new API; it is not an internal-only
+change:
+
+- `select_v1_authentication` now returns `Result<BuiltApiAuth>` and rejects an
+  absent `[api.auth]`; the `ApiAuthSelection` enum and its compat branch are
+  removed.
+- `ApiState.auth_user_verifier` is removed; V1 current-user uses the single
+  unified verifier built from the explicit chain.
+- test-utils `BcsServer::new_with_secret_access_for_tests` is the supported
+  constructor; paths that relied on an implicit default chain must supply the
+  explicit `[api.auth]` block and its matching secret. In-process
+  `BcsServerState::default()` and `memory_for_config` now compose through the
+  same explicit constructor: they inject the shared gateway test fixture and
+  the fixed test key in place of any process-environment secret (test-only
+  behavior, still not reachable on production paths).
+- Server construction preflights the required section (`InvalidConfig("api.auth
+  is required for V1 server startup")`) before secrets, infrastructure, DB,
+  migrations or listening.
 
 ## 6. Route coverage
 
-The composite verifier covers the V1 protected collaboration routes (public
-OpenAPI and internal API), the Bot Authority router, the connection-token
-route, and `/auth/user` in explicit `[api.auth]` mode. The legacy-configured
-compatibility facade selects its existing auth chain for `/auth/user` only.
-Manifest, public registration, invitation claim, and
-public draft reads keep their existing dedicated trusts. The legacy browser
-Human chain (`/collaboration/user/**`) stays on its own verifier and is NOT
-switched to this chain. With no OAuth source configured, the login family
-answers `auth_not_configured` 404 while `/user` still resolves Humans through
-the remaining sources.
+The one composite verifier, built from the explicit `[api.auth]` chain, covers
+the V1 protected collaboration routes (public OpenAPI and internal API), the
+Bot Authority router, the connection-token route, and `/auth/user`. Manifest,
+public registration, invitation claim, and public draft reads keep their
+existing dedicated trusts. The legacy browser Human chain
+(`/collaboration/user/**`) and `/auth/*` stay on their own legacy verifiers and
+are NOT switched to this chain.
 
-## 7. Compatibility notes (supersedes 2026-08-28 facade spec parts)
+Route coverage follows the explicit chain, not a config-presence fallback:
 
-The 2026-08-28 OpenAPI Auth Facade design documented (a) missing-gateway →
-cookie fallback, and (b) best-effort logout; both are removed by the
-2026-11 security upgrade: the cookie path was never implemented as
-described, and best-effort persistence violates the repository-wide rule
-that failed writes must surface as errors. Historical statements in that
-spec and in provider/migration notes that presumed unconditional
-`update_token` session writes are version-bound: they describe pre-upgrade
-binaries. See also
+- **gateway-only** (`chain = ["gateway"]`): `GET /openapi/v1/auth/user` returns
+  200 for a valid Gateway Human, while the V1 login family (URL discovery,
+  callback, refresh, logout) answers 404 `auth_not_configured`.
+  `POST /openapi/v1/auth/url` is not a registered method/route and returns
+  405, not `auth_not_configured`.
+- **OAuth-only / mixed**: URL discovery, callback, refresh, logout and `/user`
+  are all mounted; a provider outside the explicit chain answers
+  `provider_not_found` / `provider_not_enabled`.
+
+## 7. Supersession and version boundaries
+
+The 2026-08-28 OpenAPI Auth Facade design is superseded by this contract for
+current behavior. It documented (a) missing-gateway → cookie fallback and (b)
+best-effort logout; the 2026-11 security upgrade removed both intents (the
+cookie path was never implemented as described, and best-effort persistence
+violates the repository-wide rule that failed writes must surface as errors).
+
+The 2026-11 configuration cutover additionally removed the "absent `[api.auth]`
+= compatibility assembly" model: an explicit section is now required for server
+startup. Sections of the older design, provider notes and migration notes that
+presume absent-config compatibility, a compat current-user verifier, or
+unconditional `update_token` session writes are version-bound: they describe
+pre-upgrade binaries or superseded intent and are retained only as history.
+See also
 [../gateway-principal/contract.md](../gateway-principal/contract.md) for
-the typed gateway principal that remains the first-class production source.
+the typed gateway principal that remains a first-class explicit production
+source.
 
 ### Invite-code issuance authorization
 

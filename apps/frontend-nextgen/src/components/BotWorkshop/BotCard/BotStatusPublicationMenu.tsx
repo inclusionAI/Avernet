@@ -51,7 +51,8 @@ export function BotStatusPublicationMenu({
     (item) =>
       item.availableActions.some(isPublicationMenuAction) ||
       item.approval?.approvalUrl ||
-      // 失败版本即使后端未下发任何菜单动作，也要露出退回草稿入口与失败原因。
+      // 失败版本即使后端未下发任何动作（守卫拦截的旧失败行只有失败原因展示价值），
+      // 也要露出失败原因；「退回草稿」一律按 availableActions 渲染。
       (item.internalStatus === 'failed' && item.version >= 1),
   );
   // 发布流部署中(草稿→试运行 VALIDATE_PUB / 试运行→正式运行 ONLINE_PUB)、试运行(prestable)
@@ -168,22 +169,9 @@ export function BotStatusPublicationMenu({
                     {publicationActionLabel[action]}
                   </Button>
                 ))}
-                {/* 失败版本自渲染「退回草稿」：后端 available_actions 不含该动词（契约 §1），按 internalStatus 判定。 */}
-                {item.internalStatus === 'failed' && item.version >= 1 ? (
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    disabled={menu.pending}
-                    className="w-full justify-start"
-                    onClick={() => {
-                      cancelClose();
-                      setSelection({ item, action: 'reset_to_draft' });
-                      setOpen(false);
-                    }}
-                  >
-                    退回草稿
-                  </Button>
-                ) : null}
+                {/*「退回草稿」不再自渲染：后端对最新失败记录下发 reset_to_draft
+                    动作（OpenSpec add-reset-draft-newer-version-guard），旧失败
+                    版本卡因守卫不下发该动作，入口按 availableActions 统一渲染。 */}
                 {item.approval?.approvalUrl ? (
                   <Button
                     variant="ghost"

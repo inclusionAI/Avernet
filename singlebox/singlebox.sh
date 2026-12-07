@@ -320,6 +320,13 @@ restart_service() {
     if type -t "${svc}_restart" &>/dev/null; then
         "${svc}_restart"
     elif type -t "${svc}_stop" &>/dev/null && type -t "${svc}_start" &>/dev/null; then
+        # A conflicting Principal key pair is detected by each module's start
+        # only AFTER its stop has already dropped a healthy process; resolve
+        # here first so a bad pair aborts the restart without touching services
+        # (the resolver keeps both aliases consistent instead of inventing one).
+        if type -t singlebox_resolve_local_principal_env &>/dev/null; then
+            singlebox_resolve_local_principal_env || return $?
+        fi
         "${svc}_stop"
         sleep 2
         "${svc}_start"

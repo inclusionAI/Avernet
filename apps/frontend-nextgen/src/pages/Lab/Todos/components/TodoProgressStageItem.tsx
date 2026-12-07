@@ -8,9 +8,9 @@ import { AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, Circle, Loader2
 import { useState } from 'react';
 
 const STATUS_LABEL: Record<TodoProgressStageStatus, string> = {
-  not_started: '未开始',
+  not_started: '待自动处理',
   in_progress: '进行中',
-  pending_action: '等待处理',
+  pending_action: '待人工介入',
   reviewing: '完成待审核',
   interrupted: '已中断',
   completed: '已完成',
@@ -116,7 +116,6 @@ export function TodoProgressStageItem({
             <span className="text-xs text-muted-foreground">负责人 {stage.ownerUserName || stage.ownerUserId}</span>
           ) : null}
           {isCurrent ? <span className="rounded bg-primary/10 px-1.5 py-0.5 text-[10px] text-primary">当前阶段</span> : null}
-          {stage.attemptCount > 1 ? <span className="text-xs text-muted-foreground">第 {stage.attemptCount} 次尝试</span> : null}
           {formattedUpdatedAt ? (
             <span className="text-xs text-muted-foreground">
               {showsProbeFreshness ? `最近探测 ${formattedUpdatedAt}` : formattedUpdatedAt}

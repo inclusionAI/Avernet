@@ -1,11 +1,11 @@
 import { Button, ConfirmDialog, Empty, Spin } from '@/components/ui';
 import { notifySuccess } from '@/components/ui/notify';
 import { DataTable, type DataTableColumn } from '@/components/ui/DataTable';
-import type { BotTeamRecord, SaveBotTeamInput, TodoBotOption } from '@/domain/todos/models';
+import type { BotTeamRecord, SaveBotTeamInput, TodoBotOption, TodoOwner } from '@/domain/todos/models';
 import { addBotTeam, archiveTodoBotTeam, loadBotTeam, loadBotTeams, saveBotTeam } from '@/services/todos/todoService';
 import { safeReportError } from '@/utils/errorToast';
 import { Archive, ArrowLeft, Pencil, Plus, Workflow } from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { BotTeamEditor } from './bot-team/BotTeamEditor';
 import { CreateBotTeamModal } from './bot-team/CreateBotTeamModal';
 import type { BotTeamEditorState } from './bot-team/botTeamEditorModel';
@@ -14,17 +14,23 @@ import { botTeamEditorFromDetail, formatBotTeamDateTime } from './bot-team/botTe
 interface BotTeamPageProps {
   spaceId?: number;
   bots: TodoBotOption[];
+  owners: TodoOwner[];
   onBack: () => void;
   onChanged?: () => void;
 }
 
-export function BotTeamPage({ spaceId, bots, onBack, onChanged }: BotTeamPageProps) {
+export function BotTeamPage({ spaceId, bots, owners, onBack, onChanged }: BotTeamPageProps) {
   const [teams, setTeams] = useState<BotTeamRecord[]>([]);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [editor, setEditor] = useState<BotTeamEditorState | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
+  const ownerNameMap = useMemo(
+    () => new Map(owners.map((owner) => [owner.userId, owner.userName])),
+    [owners],
+  );
+  const displayOwner = (userId?: string) => (userId ? ownerNameMap.get(userId) || userId : '—');
 
   const refresh = useCallback(async () => {
     if (!spaceId) {
@@ -119,13 +125,13 @@ export function BotTeamPage({ spaceId, bots, onBack, onChanged }: BotTeamPagePro
       id: 'createdBy',
       header: '创建人',
       width: '8%',
-      cell: (team) => <span className="block truncate text-xs text-muted-foreground">{team.createdBy}</span>,
+      cell: (team) => <span className="block truncate text-xs text-muted-foreground">{displayOwner(team.createdBy)}</span>,
     },
     {
       id: 'updatedBy',
       header: '更新人',
       width: '8%',
-      cell: (team) => <span className="block truncate text-xs text-muted-foreground">{team.updatedBy}</span>,
+      cell: (team) => <span className="block truncate text-xs text-muted-foreground">{displayOwner(team.updatedBy)}</span>,
     },
     {
       id: 'actions',
@@ -159,6 +165,7 @@ export function BotTeamPage({ spaceId, bots, onBack, onChanged }: BotTeamPagePro
       <BotTeamEditor
         editor={editor}
         bots={bots}
+        resolveUserName={displayOwner}
         loading={saving}
         onChange={setEditor}
         onBack={() => setEditor(null)}

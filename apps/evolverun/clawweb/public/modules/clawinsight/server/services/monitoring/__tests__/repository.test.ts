@@ -144,6 +144,13 @@ describe("monitoring real SQL persistence (no HTTP listener)", () => {
     expect((await list()).items.at(-1)?.occurredAt).toBeNull();
     expect((await list({ startDate: "2026-09-09", endDate: "2026-09-09" })).total).toBe(2);
   });
+  it.each(['sessionId', 'sessionKey', 'traceId'])('searches literal %s across all dates without confusing history with filtered totals', async field => {
+    await insert({ ...alert, [field]: 'lookup_%_sample' }); await insert(pass);
+    expect((await list({ keyword: 'lookup_%_' })).items.map(row => row.diagnosisId)).toEqual([alert.eventId]);
+    expect((await list({ keyword: 'absent' })).total).toBe(0);
+    expect(await repo.hasDiagnosisHistory(testTarget(alert.botId))).toBe(true);
+    expect(await repo.hasDiagnosisHistory({ ...testTarget(alert.botId), entityId: 'other' })).toBe(false);
+  });
   it("escapes literal search metacharacters", async () => {
     await insert({ ...alert, sessionKey: "AbC%_\\!中文" }); await insert(pass);
     for (const keyword of ["abc", "%", "_", "\\", "!", "中文"]) expect((await list({ keyword })).total).toBe(1);

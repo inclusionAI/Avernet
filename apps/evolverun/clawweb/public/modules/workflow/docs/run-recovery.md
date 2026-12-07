@@ -4,6 +4,9 @@ Recovery can replay a launch in a new Run or resume a failed node in the same
 Run. It is separate from terminal callback compensation, which re-delivers a
 notification and never starts or resumes execution.
 
+See [verified browser Run actions](run-actions.md) for the metadata-only per-run
+capabilities endpoint and its separate analysis/diagnosis/delete browser guards.
+
 ## Single-run controls in Run Detail
 
 The actionable Run Detail shows **重试失败节点** beside **重跑** (when the

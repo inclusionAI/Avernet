@@ -33,6 +33,15 @@ def reject(env, config, root, expected, overrides=None, raw=None, suffix='json')
 
 
 def invalid_configs(env):
+    # The whole section is required for a V1 server: an absent `api` table and
+    # an empty `api` table are both startup errors, never a compat fallback.
+    config, root, _ = env.config()
+    config.pop('api')
+    reject(env, config, root, 'api.auth')
+    config, root, _ = env.config()
+    config['api'] = {}
+    reject(env, config, root, 'api.auth')
+
     config, data, base = env.config()
     del config['api']['auth']['success_redirect_path']
     with env.server(config, data, base):

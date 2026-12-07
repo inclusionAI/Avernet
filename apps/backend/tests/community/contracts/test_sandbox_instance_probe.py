@@ -187,6 +187,10 @@ def test_claude_second_hop_same_sdk_instance(
     ("execution", "reason", "status"),
     [
         (CommandResult(exit_code=28), "timeout", None),
+        (CommandResult(status="FAILED", error="synthetic-secret", exit_code=28), "timeout", None),
+        (CommandResult(status="TIMEOUT", error="synthetic-secret"), "timeout", None),
+        (CommandResult(status="TIMED_OUT"), "timeout", None),
+        (TimeoutError("synthetic-secret"), "timeout", None),
         (CommandResult(exit_code=7), "request_failed", None),
         (CommandResult(exit_code=127), "request_failed", None),
         (CommandResult(error="synthetic-secret"), "sdk_execution_failed", None),

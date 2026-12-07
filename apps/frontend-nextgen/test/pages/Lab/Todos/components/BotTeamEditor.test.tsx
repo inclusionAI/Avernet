@@ -32,6 +32,33 @@ function CreateEditorHarness() {
 }
 
 describe('BotTeamEditor（创建 Bot 小队）', () => {
+  it('查看小队时将创建人和更新人工号展示为花名', () => {
+    render(
+      <BotTeamEditor
+        editor={{
+          mode: 'view',
+          name: '测试小队',
+          description: '',
+          nodes: [],
+          createdBy: 'u-1',
+          updatedBy: 'u-2',
+        }}
+        bots={bots}
+        resolveUserName={(userId) => ({ 'u-1': '测试用户', 'u-2': '其他成员' })[userId || ''] || userId || '—'}
+        loading={false}
+        onChange={() => undefined}
+        onBack={() => undefined}
+        onEdit={() => undefined}
+        onSave={async () => undefined}
+      />,
+    );
+
+    expect(screen.getByText('测试用户')).toBeInTheDocument();
+    expect(screen.getByText('其他成员')).toBeInTheDocument();
+    expect(screen.queryByText('u-1')).not.toBeInTheDocument();
+    expect(screen.queryByText('u-2')).not.toBeInTheDocument();
+  });
+
   it('新增节点不默认选择 Bot，必须人工勾选后才可创建', () => {
     render(<CreateEditorHarness />);
 

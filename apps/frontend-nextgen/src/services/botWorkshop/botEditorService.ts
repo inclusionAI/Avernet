@@ -60,8 +60,16 @@ function mapResetToDraftError(cause: unknown): Error {
         return new Error('当前身份无操作权限，请刷新后确认登录态与协作权限。');
       case 404:
         return new Error('未找到该版本或无操作权限，请刷新后重试。');
-      case 409:
+      case 409: {
+        // 版本最新性守卫 409 携带具体版本号（「已有更新的版本 vN，不能退回草
+        // 稿」），优先透传服务端信封 message；CAS 冲突等其余 409 落回通用文
+        // 案（OpenSpec add-reset-draft-newer-version-guard，design D4）。
+        const envelope = cause.data as { message?: unknown } | undefined;
+        if (typeof envelope?.message === 'string' && envelope.message.trim()) {
+          return new Error(envelope.message);
+        }
         return new Error('发布状态已更新，请刷新后操作。');
+      }
       case 422:
         return new Error('退回请求参数异常，请刷新后重试。');
       case 423:

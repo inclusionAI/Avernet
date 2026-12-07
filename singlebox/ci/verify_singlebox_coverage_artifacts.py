@@ -55,8 +55,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--backend-router-min", type=int, default=10)
     parser.add_argument("--backend-plugin-min", type=int, default=0)
     parser.add_argument("--baas-router-min", type=int, default=10)
-    parser.add_argument("--bcs-line-min", type=float, default=54.0)
-    parser.add_argument("--bcs-method-min", type=float, default=48.0)
+    parser.add_argument("--bcs-line-min", type=float, default=60.0)
+    parser.add_argument("--bcs-method-min", type=float, default=56.0)
     parser.add_argument("--bcs-router-min", type=float, default=100.0)
     parser.add_argument("--bcs-cli-min", type=float, default=100.0)
     return parser.parse_args()
@@ -189,7 +189,7 @@ def validate_oauth_e2e(reports_dir: Path, errors: list[str]) -> None:
     if report.get("status") != "passed":
         errors.append("BCS OAuth E2E did not pass")
     required = {
-        "mixed-sqlite", "mixed-memory", "compatibility-and-chain-selection",
+        "mixed-sqlite", "mixed-memory", "explicit-chain-selection",
         "pending-capacity", "startup-validation",
     }
     scenarios = report.get("scenarios")

@@ -8,6 +8,9 @@ from typing import Literal
 
 TodoSourceWorkItemKind = Literal["req", "task", "bug"]
 TodoSourceContainerKind = Literal["workspace", "project"]
+TodoSourceImportMode = Literal["manual", "automatic"]
+
+TODO_SOURCE_IMPORT_MODE_METADATA_KEY = "_todo_import_mode"
 
 MAX_TODO_SOURCE_TYPE_LENGTH = 32
 MAX_TODO_SOURCE_CONTAINER_ID_LENGTH = 128
@@ -68,6 +71,7 @@ class TodoSourceInput:
     url: str | None = None
     updated_at: str | None = None
     metadata: dict[str, str] = field(default_factory=dict)
+    import_mode: TodoSourceImportMode = "manual"
 
 
 @dataclass(frozen=True)

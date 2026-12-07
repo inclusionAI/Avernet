@@ -14,7 +14,7 @@ import { createMemoryHistory } from 'history';
 // Deliberately no useLocation: embedded UI must subscribe to its provider history.
 jest.mock('@umijs/max', () => ({ history: require('history').createMemoryHistory() }));
 jest.mock('@/hooks/taskEscortWorkspace/useTaskEscortWorkspaceScope', () => ({
-  useTaskEscortWorkspaceScope: () => ({ key: 'embedded-session', ready: true, userId: '000123' }),
+  useTaskEscortWorkspaceScope: () => ({ key: 'embedded-session:97', spaceId: '97', ready: true, userId: '000123' }),
 }));
 jest.mock('@/hooks/useTaskEscortWorkspace', () => ({ useTaskEscortWorkspace: () => ({}) }));
 jest.mock('@/services/taskEscortParity/workspaceService', () => ({ readTaskEscortWorkflows: jest.fn() }));
@@ -384,7 +384,8 @@ describe('legacy approval links without a workflow', () => {
         await userEvent.setup().click(screen.getByRole('button', { name: '刷新数据' }));
       } else {
         scope.mockReturnValue({
-          key: 'other-session',
+          key: 'other-session:97',
+          spaceId: '97',
           ready: true,
           loading: false,
           userId: '000456',

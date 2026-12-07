@@ -63,6 +63,17 @@ beforeEach(async () => {
 });
 afterEach(async () => { await service?.dispose(); await db.close(); await rm(directory, { recursive: true, force: true }); });
 
+it("recomputes the public effect projection even when a previous judgment is cleared", async () => {
+  let task = await create();
+  const projection = async () => JSON.parse((await repo.findTask(task.taskId))!.config_json).displayProjection;
+  expect(await projection()).toEqual({ schema: 1, effect: "unknown" });
+  task = (await tasks.update(task.taskId, task.version, state => ({ ...state, version: state.version + 1,
+    judgment: { effect: "recovered", summary: "verified", evidence_ids: [], delivery: "confirmed", response: "acted" } })))!;
+  expect(await projection()).toEqual({ schema: 1, effect: "recovered" });
+  await tasks.update(task.taskId, task.version, state => ({ ...state, version: state.version + 1, judgment: null }));
+  expect(await projection()).toEqual({ schema: 1, effect: "unknown" });
+  expect(await current(task.taskId)).not.toHaveProperty("displayProjection");
+});
 it("reports none for investigation-only failures without adding a persisted task field", async () => {
   const task = await create();
   await inspect(task);

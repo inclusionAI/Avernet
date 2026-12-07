@@ -217,16 +217,22 @@ class TaskServiceRelayMixin:
         return self._report_fact("NODE_PATCH", {"patch": patch})
 
     def _temporary_duty_fallback(
-        self, candidates: list[BotCandidate]
+        self,
+        candidates: list[BotCandidate],
+        *,
+        retrieval_failed: bool = False,
     ) -> tuple[list[BotCandidate], str, int]:
-        """Apply the temporary duty fallback directly inside search.
+        """Apply the temporary duty fallback after successful semantic retrieval.
 
         This is intentionally one small, removable policy method in the search
         interface rather than a separate pluggable module.  Prod and pre use the
-        same semantic-search result first.  If semantic search already returns
-        duty bots, return only those matched duty bots; if it returns no duty
-        bot, return the environment duty list directly.
+        semantic-search result first.  If semantic search already returns duty
+        bots, return only those matched duty bots; if a non-empty search returns
+        no duty bot, return the environment duty list directly.  Any empty
+        semantic search, successful or failed, stays empty.
         """
+        if not candidates:
+            return candidates, "search_failed" if retrieval_failed else "search_empty", 0
         environment = get_current_env()
         if environment == "prod":
             duty_candidates = self._temporary_duty_candidates
@@ -288,8 +294,11 @@ class TaskServiceRelayMixin:
                 description=str(item.get("bot_desc") or item.get("description") or ""),
                 score=score,
             ))
+        retrieval_failed = not candidates and bool(raw.get("failed_keywords"))
         candidates, candidate_source, fallback_candidate_count = (
-            self._temporary_duty_fallback(candidates)
+            self._temporary_duty_fallback(
+                candidates, retrieval_failed=retrieval_failed
+            )
         )
         self._graph.append_action_event(
             task_id,

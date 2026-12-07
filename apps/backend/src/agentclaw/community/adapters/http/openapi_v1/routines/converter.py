@@ -118,6 +118,9 @@ def map_trigger(data: dict, routine_id: str, context: dict | None = None) -> Rou
         status = "completed"
     elif runtime_status in {"already_running", "not_due", "skipped", "failed", "error"}:
         status = "failed"
+    elif data.get("ok") is True and data.get("enqueued") is True:
+        # The trigger was accepted. Execution completion is reported in run history.
+        status = "completed"
     elif isinstance(ran, bool):
         status = "completed" if ran else ("failed" if reason else "unknown")
     elif ran:

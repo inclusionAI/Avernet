@@ -16,6 +16,8 @@ launching, and product boundaries.
 
 ## Workflow safety
 
+- [Verified browser Run actions](public/modules/workflow/docs/run-actions.md): exact-run capabilities, analysis, diagnosis adapter expectations, recovery/approval/delete authority and native CSRF compatibility.
+
 - [HTTP callback subscriptions](public/modules/workflow/docs/http-callback-notifications.md): configure workflow and platform lifecycle subscriptions, including opt-in workflow cancellation, without changing existing defaults.
 - [DingTalk notification evidence](public/modules/workflow/docs/dingtalk-notifications.md): run-level and approval-node send/response history, read queries, and confirmed idempotent resends; existing run-log archive and schema unchanged.
 

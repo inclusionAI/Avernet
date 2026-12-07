@@ -93,7 +93,10 @@ def test_process_item_route_delegates_to_service() -> None:
             "container_id": "W1",
             "item_id": "item_1",
             "updated_at": "2026-11-29T08:00:00+00:00",
-            "metadata": {"processor_id": "user_1"},
+            "metadata": {
+                "processor_id": "user_1",
+                "processor_name": "负责人",
+            },
         },
     )
 

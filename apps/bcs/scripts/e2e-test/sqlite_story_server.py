@@ -7,11 +7,16 @@ from pathlib import Path
 import signal
 import socket
 import subprocess
+import sys
 import tempfile
 import time
 import tomllib
 import urllib.request
 import uuid
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from local_principal_env import PRINCIPAL_ENV, isolated_principal_env  # noqa: E402
 
 
 @contextmanager
@@ -38,8 +43,9 @@ def sqlite_server(binary, *, extra_env=None):
         config_path = root / "bcs-config-local.json"
         (root / "catalog-labels.toml").write_bytes((Path(__file__).resolve().parents[2] / "configs/catalog-labels.toml").read_bytes())
         config_path.write_text(json.dumps(config))
-        env = dict(os.environ, SERVER_ENV="local", BCS_SECRET_BCN_GROUP_SESSION_WS_JWT=uuid.uuid4().hex,
-                   AVERNET_SECRET_PRINCIPAL_SIGNING_KEY_VALUE=uuid.uuid4().hex)
+        principal_key = uuid.uuid4().hex
+        env = dict(os.environ, SERVER_ENV="local", BCS_SECRET_BCN_GROUP_SESSION_WS_JWT=uuid.uuid4().hex)
+        env = isolated_principal_env(env, key=principal_key)
         if extra_env:
             env.update(extra_env)
         # Retain LLVM_PROFILE_FILE so this real process contributes to the same
@@ -60,7 +66,7 @@ def sqlite_server(binary, *, extra_env=None):
                         time.sleep(0.2)
                 else:
                     raise RuntimeError("BCS startup timed out")
-                yield base_url, root / "bcs.db", env["AVERNET_SECRET_PRINCIPAL_SIGNING_KEY_VALUE"]
+                yield base_url, root / "bcs.db", env[PRINCIPAL_ENV]
             finally:
                 if process.poll() is None:
                     process.send_signal(signal.SIGTERM)

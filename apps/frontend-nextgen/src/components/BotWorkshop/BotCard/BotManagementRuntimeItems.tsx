@@ -89,7 +89,7 @@ export function BotManagementRuntimeItems({
               )}
             </Button>
           ) : null}
-          {isServiceBot && bot.lifecycle === 'draft' && bot.evalGateVisible === true && onOpenEvaluation ? (
+          {bot.canOpenServiceBotEvaluation === true && onOpenEvaluation ? (
             <Button
               variant="ghost"
               size="sm"
@@ -103,7 +103,7 @@ export function BotManagementRuntimeItems({
               发起评测
             </Button>
           ) : null}
-          {isServiceBot && !isAgentCodingBot && bot.evalGateVisible === true && onOpenEvalHistory ? (
+          {isServiceBot && !isAgentCodingBot && bot.canOpenEvalHistory === true && onOpenEvalHistory ? (
             <Button
               variant="ghost"
               size="sm"

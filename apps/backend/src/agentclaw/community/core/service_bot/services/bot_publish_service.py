@@ -47,7 +47,7 @@ from agentclaw.community.core.task_queue.services.task_queue_service import Task
 from agentclaw.community.core.service_bot.services.deploy.provider_resolver import (
     TECLAW_DEVICE_PROVIDER,
 )
-from agentclaw.community.core.service_bot.types import PublishStage
+from agentclaw.community.core.service_bot.types import PublishStage, can_reset_to_draft_from_records
 from agentclaw.community.plugin_api.passport import PassportPlugin
 from agentclaw.community.utils.avernet_tenant import bind_current_avernet_tenant
 from agentclaw.community.utils.env_utils import get_current_env
@@ -1104,6 +1104,30 @@ class BotPublishService(PublishDraftRestoreMixin, PublishRollbackMixin):
 
         # 5. 存在记录，只有 failed 状态可以重新升级
         return next_publish.status == PublishStatus.FAILED
+
+    def can_reset_to_draft(self, publish_id: int) -> tuple[bool, str]:
+        """检查失败版本是否可以退回草稿（版本最新性守卫）。
+
+        守卫条件与 ``can_reset_to_draft_from_records`` 纯函数同源（宽口径
+        max(version, id) 最新记录才可退），供老接口失败分支与列表行
+        can_reset_to_draft 字段调用；facade 的 availableActions 下发与
+        reset-to-draft 接口兜底同样基于该纯函数
+        （OpenSpec add-reset-draft-newer-version-guard，design D1/D2）。
+
+        Args:
+            publish_id: 发布单 ID
+
+        Returns:
+            tuple[bool, str]: (是否可以退回草稿, 不可退原因文案)
+        """
+        record = self._repo.get_by_id(publish_id)
+        if not record:
+            return False, f"发布单不存在: publish_id={publish_id}"
+
+        records = self._repo.list_by_source_bot(
+            record.source_bot_pk, record.env or self._env
+        )
+        return can_reset_to_draft_from_records(record, records)
 
     def can_edit_bot(self, bot_id: str, owner_id: str) -> bool:
         """检查 bot 是否可以编辑。

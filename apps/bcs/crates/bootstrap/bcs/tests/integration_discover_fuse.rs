@@ -23,7 +23,7 @@ use bcs::{BcsConfig, BcsServer, LoggingConfig, MessageHistoryConfig};
 
 /// Create a test config with bcsfuse enabled but pointing to a non-existent service.
 fn create_config_bcsfuse_enabled(bots_dir: &PathBuf) -> BcsConfig {
-    BcsConfig {
+    let mut config = BcsConfig {
         bind: "127.0.0.1".to_string(),
         port: 0,
         bots_base_dir: bots_dir.clone(),
@@ -82,7 +82,9 @@ fn create_config_bcsfuse_enabled(bots_dir: &PathBuf) -> BcsConfig {
         metrics: Default::default(),
         invite: Default::default(),
         ..BcsConfig::default()
-    }
+    };
+    config.api.auth = Some(bcs::api_auth_wiring::test_gateway_api_auth());
+    config
 }
 
 // ============================================================================

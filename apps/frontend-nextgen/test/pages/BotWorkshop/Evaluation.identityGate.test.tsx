@@ -17,6 +17,10 @@ jest.mock('@umijs/max', () => ({
   history: { push: jest.fn() },
 }));
 
+jest.mock('@/components/BotWorkshop/ServiceBotEvaluation/RestartEvaluationPanel', () => ({
+  RestartEvaluationPanel: () => <div data-testid="restart-eval-panel" />,
+}));
+
 jest.mock('@/hooks/useBotWorkshopEditorIdentity', () => ({
   useBotWorkshopRequestIdentity: () => mockIdentity,
 }));
@@ -92,4 +96,31 @@ it('身份加载失败时展示错误并返回 Bot 管理', async () => {
   expect(screen.getByText('当前用户身份加载失败')).toBeInTheDocument();
   expect(detail).not.toHaveBeenCalled();
   expect(loadHistory).not.toHaveBeenCalled();
+});
+
+it('白名单外 detail 返回时保留重新发起评测和历史 Tab，隐藏上报认证 Tab', async () => {
+  mockIdentity = {
+    ready: true,
+    loading: false,
+    error: undefined,
+    userId: '133525',
+  };
+  detail.mockResolvedValue({
+    bot_id: 'bot-1',
+    bot_version: '8',
+    owner_permission: { operable: true },
+    eval_scope: { hit_gate_whitelist: false },
+    tabs: {
+      simple_cert_submit: { enabled: false, visible: false },
+      restart_eval: { enabled: true, visible: true, visible_reason: '' },
+      eval_history: { enabled: true, visible: true },
+    },
+  });
+
+  render(<EvaluationPage />);
+
+  await waitFor(() => expect(screen.getByTestId('restart-eval-panel')).toBeInTheDocument());
+  expect(screen.getByRole('button', { name: '重新发起评测' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: '历史评测记录' })).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: '评测数据上报认证' })).not.toBeInTheDocument();
 });

@@ -271,13 +271,21 @@ wait <= total <= one day. Execution continues to use its existing timeout.
 Test-only server constructors retain the legacy mux unless explicitly configured;
 the production infrastructure path enables the supported Structured Input profile.
 
-## OAuth entry compatibility
+## V1 API auth assembly and the legacy boundary
 
-When `[api.auth]` is absent and the legacy OAuth facade is mounted, bootstrap
-injects `CompatAuthPrincipalVerifier` only for V1 current-user lookup. Protected
-V1 APIs retain Gateway-only trust; explicit auth chains never use this override.
-The compat projection preserves the verified provider and avatar from one legacy
-chain pass, and propagates dependency failures rather than retrying another chain.
+Every server startup requires an explicit `[api.auth]`; an absent section is
+`InvalidConfig("api.auth is required for V1 server startup")`, raised before
+secret resolution, infrastructure/database construction, migrations or
+listening. The raw parser keeps the section optional for offline/admin use, and
+`select_v1_authentication` also enforces the requirement, so a direct Rust call
+cannot bypass it. `select_v1_authentication` returns `Result<BuiltApiAuth>`;
+the old `ApiAuthSelection` enum and its compat branch are removed.
+
+The V1 verifier is the ONE composite built from the explicit `chain`; there is
+no separate current-user compatibility verifier and no implicit gateway
+fallback. `GET /openapi/v1/auth/user` uses that same verifier. The legacy
+`/auth/*` entry and native `/collaboration/user/**` keep their independent
+legacy chain and writers; they are not inherited by `[api.auth]`.
 
 Explicit OAuth selection resolves its signing secret once and rejects a mismatch
 with a configured legacy OAuth session reader/writer's `auth.oauth.jwt_secret`.

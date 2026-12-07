@@ -24,6 +24,38 @@ def can_upgrade_publication_from_records(
     )
 
 
+def can_reset_to_draft_from_records(
+    record: BotPublishRecord,
+    all_records: Iterable[BotPublishRecord],
+) -> tuple[bool, str]:
+    """Return failed -> draft eligibility with the version-freshness guard.
+
+    Wide-criterion guard (OpenSpec add-reset-draft-newer-version-guard,
+    design D1): only the ``max(version, id)`` record of the same publication
+    chain may fall back to draft. Any newer record — whatever its status —
+    means the version chain has moved on and the older failed row is
+    historical: flipping it back would create a zombie draft that the
+    max-based action resolution silently ignores. The criterion mirrors
+    ``_resolve_action_record`` / ``_project.live_version`` so the reset action
+    and the "current record" semantics can never drift.
+    """
+    if record.status != PublishStatus.FAILED.value:
+        return (
+            False,
+            f"只有 failed 状态的发布单可以退回草稿，当前状态: {record.status}",
+        )
+    latest = max(
+        all_records,
+        key=lambda item: ((item.version or 0), (item.id or 0)),
+        default=None,
+    )
+    if latest is None:
+        return False, f"版本记录缺失: publish_id={record.id}"
+    if latest.id != record.id:
+        return False, f"已有更新的版本 v{latest.version}，不能退回草稿"
+    return True, ""
+
+
 class PublishStage(str, Enum):
     """发布推进阶段."""
     DRAFT = "draft"    # 初稿阶段

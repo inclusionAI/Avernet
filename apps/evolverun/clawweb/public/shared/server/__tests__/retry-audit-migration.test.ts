@@ -79,7 +79,7 @@ it('resumes partial SQLite DDL after failure without advancing the ledger premat
     spy.mockRestore();
     await runMigrations(db, 'sqlite');
     expect(await hasRetryAuditSchema(db)).toBe(true);
-    expect(raw.prepare('SELECT MAX(version) AS latest FROM schema_version').get()).toEqual({ latest: 166 });
+    expect(raw.prepare('SELECT MAX(version) AS latest FROM schema_version').get()).toEqual({ latest: Math.max(...registry.collectMigrations().map(item => item.version)) });
   });
 });
 

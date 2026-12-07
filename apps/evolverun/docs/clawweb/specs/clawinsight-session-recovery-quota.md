@@ -423,3 +423,7 @@ HTTP 指标统一筛选 `job=session_recovery_http`：调用量只对 `request_s
 | 日志采集 | 分钟创建／拒绝曲线与明细对账；容量关闭也有创建量；一个实际 HTTP 请求只计一次，且不泄露正文或凭据 |
 
 本地与隔离 MySQL 已覆盖队列顺序、满额提前拒绝、超时／取消、名额充足、允许超额和去重竞争。生产创建耗时、峰值容量、实际 AntMonitor 采集与部署后的真实链路仍待验证。耗时和容量目标根据实际基线确定，扩大额度或进程数时复验。
+
+## Execution-capacity migration
+
+The staged active-capacity replacement is defined in [Self-healing scheduling and capacity](clawinsight-session-recovery-schedule.md). Until the reader rollout is enabled for a target, the unfinished-Task quota described above remains authoritative.

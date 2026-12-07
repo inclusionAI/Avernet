@@ -10,7 +10,9 @@ import '@testing-library/jest-dom';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import React from 'react';
 
-jest.mock('@/services/taskEscortParity/overviewService', () => ({ overviewService: { runDetail: jest.fn() } }));
+jest.mock('@/services/taskEscortParity/overviewService', () => ({
+  overviewService: { runDetail: jest.fn(), runSnapshot: jest.fn().mockRejectedValue(new Error('快照不可用')) },
+}));
 jest.mock('@tc-chat/ui/es/ChatLayout', () => {
   const React = require('react');
   return {

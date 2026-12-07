@@ -7,6 +7,8 @@ from datetime import datetime
 from enum import StrEnum
 from typing import Literal
 
+from agentclaw.community.core.task.todos.source_models import TodoSourceImportMode
+
 MAX_TODO_ID_LENGTH = 64
 MAX_TITLE_LENGTH = 200
 MAX_DESCRIPTION_LENGTH = 4_000
@@ -102,6 +104,7 @@ class TodoRecord:
     owner_name: str = ""
     product_collet_id: int | None = None
     source_type: TodoSourceType = "manual"
+    source_import_mode: TodoSourceImportMode | None = None
     completed_at: datetime | None = None
 
 

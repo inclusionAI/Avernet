@@ -18,6 +18,9 @@ from agentclaw.community.core.repository.implementations.task.todos.models impor
     TodoSourceBindingModel,
     TodoStageInstanceModel,
 )
+from agentclaw.community.core.repository.implementations.task.todos.todo_owner_filter import (
+    todo_owner_filter,
+)
 from agentclaw.community.core.repository.protocols.task.todos import (
     TodoRepositoryProtocol,
 )
@@ -32,7 +35,11 @@ from agentclaw.community.core.task.todos.models import (
     TodoRecord,
     TodoStatus,
 )
-from agentclaw.community.core.task.todos.source_models import TodoSourceInput
+from agentclaw.community.core.task.todos.source_models import (
+    TODO_SOURCE_IMPORT_MODE_METADATA_KEY,
+    TodoSourceImportMode,
+    TodoSourceInput,
+)
 from agentclaw.community.core.task.todos.stage_outcome_models import (
     TodoStageOutcome,
     TodoStageOutcomeKind,
@@ -173,12 +180,7 @@ class TodoRepository(TodoRepositoryProtocol):
                             source_item_id=source.item_id,
                             source_url=source.url,
                             source_updated_at=source.updated_at,
-                            source_metadata_json=json.dumps(
-                                source.metadata,
-                                ensure_ascii=False,
-                                sort_keys=True,
-                                separators=(",", ":"),
-                            ),
+                            source_metadata_json=self._source_metadata_json(source),
                             imported_by=created_by,
                             env=get_current_env(),
                             avernet_tenant=get_current_avernet_tenant(),
@@ -283,12 +285,7 @@ class TodoRepository(TodoRepositoryProtocol):
             source_item_id=source.item_id,
             source_url=source.url,
             source_updated_at=source.updated_at,
-            source_metadata_json=json.dumps(
-                source.metadata,
-                ensure_ascii=False,
-                sort_keys=True,
-                separators=(",", ":"),
-            ),
+            source_metadata_json=TodoRepository._source_metadata_json(source),
             imported_by=imported_by,
             env=get_current_env(),
             avernet_tenant=get_current_avernet_tenant(),
@@ -296,13 +293,33 @@ class TodoRepository(TodoRepositoryProtocol):
 
     @staticmethod
     def _source_input(row: TodoSourceBindingModel) -> TodoSourceInput:
+        metadata = json.loads(row.source_metadata_json or "{}")
+        raw_import_mode = metadata.pop(
+            TODO_SOURCE_IMPORT_MODE_METADATA_KEY,
+            "manual",
+        )
+        import_mode: TodoSourceImportMode = (
+            "automatic" if raw_import_mode == "automatic" else "manual"
+        )
         return TodoSourceInput(
             source_type=row.source_type,
             container_id=row.source_container_id,
             item_id=row.source_item_id,
             url=row.source_url,
             updated_at=row.source_updated_at,
-            metadata=json.loads(row.source_metadata_json or "{}"),
+            metadata=metadata,
+            import_mode=import_mode,
+        )
+
+    @staticmethod
+    def _source_metadata_json(source: TodoSourceInput) -> str:
+        metadata = dict(source.metadata)
+        metadata[TODO_SOURCE_IMPORT_MODE_METADATA_KEY] = source.import_mode
+        return json.dumps(
+            metadata,
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
         )
 
     def get_source_binding(self, *, todo_id: str) -> TodoSourceInput | None:
@@ -440,6 +457,7 @@ class TodoRepository(TodoRepositoryProtocol):
         status: TodoStatus | None,
         bot_id: str | None,
         template_id: str | None = None,
+        owner_id: str | None = None,
         page: int,
         page_size: int,
     ) -> TodoPage:
@@ -460,6 +478,8 @@ class TodoRepository(TodoRepositoryProtocol):
                 query = query.filter(TodoModel.bot_id == bot_id)
             if template_id is not None:
                 query = query.filter(TodoModel.template_id == template_id)
+            if owner_id is not None:
+                query = query.filter(todo_owner_filter(db, owner_id=owner_id))
             total = query.count()
             rows = (
                 query.order_by(desc(TodoModel.gmt_modified), desc(TodoModel.id))

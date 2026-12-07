@@ -1,4 +1,5 @@
 import { RecoveryTaskLinks } from "./session-recovery/RecoveryTaskLinks";
+import { RecoveryCells } from './RecoveryCells';
 import { useId, useState } from 'react';
 import type { DiagnosisItem } from '../../../types/monitoring';
 import { MonitoringIcon as Icon } from './MonitoringIcon';
@@ -42,17 +43,25 @@ export function DiagnosisRecord({ item, open, toggle }: { item: DiagnosisItem; o
     catch { setCopyMessage('未能访问剪贴板，请选择并复制上方标识。'); }
   };
   return <article className={`record ${open ? 'expanded' : ''}`}>
-    <button type="button" onClick={toggle} aria-expanded={open} aria-controls={detailId} className="record-summary">
+    <button type="button" onClick={toggle} aria-expanded={open} aria-controls={detailId} className={`record-summary${open ? '' : ' diagnosis-summary'}`}>
+      {!open ? <>
+        <span className="record-main"><span className={`decision-symbol ${item.decision.toLowerCase()}`}><Icon name={symbol[item.decision]} /></span>
+          <span className="record-text"><strong className="record-title" title={title}>{title}</strong>
+            <small className="diagnosis-impact">{item.businessDiagnosis || item.systemDiagnosis || '—'}</small></span></span>
+        <span className="diagnosis-session"><span className="mono" title={item.sessionId ?? undefined}>{item.sessionId || '—'}</span>
+          <small title={displayTime(item.occurredAt)}>{displayTime(item.occurredAt).replace('（北京时间）', '')}</small></span>
+        <RecoveryCells summary={item.recoverySummary} />
+      </> : <>
       <span className="record-main">
         <span className={`decision-symbol ${item.decision.toLowerCase()}`}><Icon name={symbol[item.decision]} /></span>
         <span className="record-text"><span className="record-title-line"><span className="record-title" title={title}>{title}</span></span><span className="record-session mono" title={identifier}>{identifier}</span></span>
       </span>
       <span className="summary-tc mono" title={item.tcFaultLabel ?? '—'}>{item.tcFaultLabel ?? '—'}</span>
-      <RecordTime value={item.occurredAt} />
+      <RecordTime value={item.occurredAt} /></>}
       <Icon name="chevron" className="expand-icon" />
     </button>
     {open && <div id={detailId} className="record-detail">
-      <RecoveryTaskLinks eventId={item.diagnosisId} />
+      <RecoveryTaskLinks eventId={item.diagnosisId} summary={item.recoverySummary} />
       <div className="diagnosis-narratives">{[['业务诊断', item.businessDiagnosis, 'text'], ['系统诊断', item.systemDiagnosis, 'code']].map(([label, text, icon]) => <section key={label} className="narrative"><h3 className="narrative-label"><Icon name={icon as 'text' | 'code'} />{label}</h3><p>{text ?? '—'}</p></section>)}</div>
       <dl className="detail-grid">
         <Field label="TC 故障标签" value={item.tcFaultLabel} /><Field label="诊断置信度" value={item.confidence === null ? null : `${(item.confidence * 100).toFixed(1)}%`} emphasis />

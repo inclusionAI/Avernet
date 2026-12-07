@@ -5,7 +5,8 @@ from typing import Annotated, Any
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from agentclaw.community.core.agentswarm.domain.models import (
-    WIRE_BOT_CHAT_TIMEOUT_CAP, WIRE_MAX_TOTAL_AGENTS_CAP,
+    WIRE_BOT_CHAT_TIMEOUT_CAP, WIRE_ANSWER_JUDGE_RETRY_TIMEOUT_CAP,
+    WIRE_ANSWER_JUDGE_MAX_RETRIES_CAP, WIRE_MAX_TOTAL_AGENTS_CAP,
     WIRE_MAX_TURNS_CAP, AgentKind, ProviderKind,
 )
 
@@ -90,6 +91,26 @@ class RunOptionsDTO(BaseModel):
         "deployment's setup_timeout; a requested value wins up to the "
         "deployment's slice room (slice_max_seconds minus "
         "per_attempt_timeout).")
+    answer_judge_enabled: bool | None = Field(
+        default=None,
+        description="Whether this run grades each bot agent's answer. On by "
+        "default. Set false to accept the first answer with no judge call — "
+        "useful when the caller already validates the output, or to avoid the "
+        "extra model call. answer_judge_max_retries is ignored while this is "
+        "false, not rejected, so the two may be toggled independently.")
+    answer_judge_retry_timeout_seconds: float | None = Field(
+        default=None, gt=0, le=WIRE_ANSWER_JUDGE_RETRY_TIMEOUT_CAP,
+        description="Upper bound for one eval retry leg (seconds). A retry "
+        "revises an answer rather than producing one, so it defaults to "
+        "executor.answer_judge_retry_timeout_seconds (600) — shorter than a "
+        "first attempt. The attempt's own budget still bounds the loop.")
+    answer_judge_max_retries: int | None = Field(
+        default=None, ge=0, le=WIRE_ANSWER_JUDGE_MAX_RETRIES_CAP,
+        description="How many times a bot agent's rejected answer may be "
+        "re-prompted before the turn fails. Replaces the deployment's "
+        "executor.answer_judge_max_retries (5) within this cap; 0 disables the "
+        "retry. The attempt deadline is checked too, so the retries that "
+        "actually happen may be fewer.")
     max_turns: int | None = Field(
         default=None, ge=1, le=WIRE_MAX_TURNS_CAP,
         description="Orchestrator decision-turn budget. Replaces the "

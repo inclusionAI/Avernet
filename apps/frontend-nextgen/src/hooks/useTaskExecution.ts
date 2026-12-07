@@ -1,6 +1,6 @@
 /**
  * 任务发起：动态/工作流选择、校验及声明式 TaskLoopView 消息提交（spec Task 10）。
- * 工作流列表/command 经 taskService 动态解析；Hook 不直接 import controller（TC-G002）。
+ * 工作流可执行列表经 taskService 消费 executable API；command 随行返回并在选择时校验，不在 Hook 中回源详情。
  * 提交只登记显式 open intent；SDK 真正展示后的焦点由共享 controller 投影。
  */
 import { TASK_API_BASE } from '@/services/tasks/taskConfig';
@@ -9,12 +9,14 @@ import type {
   TaskComposerContext,
   TaskComposerForm,
   WorkflowSelection,
+  WorkflowMenuScope,
 } from '@/services/tasks/taskMapper';
 import { composerSelectionKey } from '@/services/tasks/taskMapper';
 import { buildTaskLaunchMessage, buildTaskPanelAixUI } from '@/services/tasks/taskPanelMessage';
-import { executeTaskService, resolveWorkflowCommand, type WorkflowListItem } from '@/services/tasks/taskService';
+import { executeTaskService, type ExecutableWorkflowPage } from '@/services/tasks/taskService';
 import { botSkillService } from '@/services/workspace/botSkillService';
 import { splitBotId } from '@/services/workspace/botSessionService';
+import { workflowSendToken } from '@/services/tasks/workflowCommand';
 import { useTaskStore } from '@/stores/taskStore';
 import { useTaskSidePanelStore } from '@/stores/taskSidePanelStore';
 import type { PanelHandle } from '@tc-chat/core';
@@ -44,10 +46,18 @@ export interface UseTaskExecutionResult {
   dynamicTaskEnabled: boolean;
   dynamicTaskChecking: boolean;
   lastTaskId: string | null;
-  workflows: WorkflowListItem[];
+  workflows: ExecutableWorkflowPage['data'];
   workflowsLoading: boolean;
-  /** 鼠标进入工作流菜单时按当前 Bot 懒加载工作流列表。 */
+  workflowsError: string | null;
+  workflowQuery: string;
+  workflowTotal: number;
+  workflowHasMore: boolean;
+  workflowCoversAll: boolean;
+  /** 打开/重新打开实际工作流子菜单时刷新服务端列表。 */
   loadWorkflows: () => Promise<void>;
+  searchWorkflows: (query: string) => void;
+  loadMoreWorkflows: () => Promise<void>;
+  workflowScope: WorkflowMenuScope | null;
   /** 受控选中态（可叠加胶囊）：workflow 按 workflowId 去重、动态任务全场至多一个（驱动输入区 chip 与发送拦截）。 */
   selections: ComposerSelection[];
   selectWorkflow: (w: WorkflowSelection) => void;
@@ -68,9 +78,22 @@ export function useTaskExecution({
   submitTaskExecutionMessage,
 }: UseTaskExecutionOptions): UseTaskExecutionResult {
   const [submitting, setSubmitting] = useState(false);
+  const [selections, setSelections] = useState<ComposerSelection[]>([]);
   const [error, setError] = useState<string | null>(null);
   const lastTaskId = useTaskStore((s) => s.lastTaskId);
-  const { workflows, workflowsLoading, loadWorkflows } = useWorkflowList(context);
+  const {
+    workflows,
+    workflowsLoading,
+    workflowsError,
+    workflowQuery,
+    workflowTotal,
+    workflowHasMore,
+    workflowCoversAll,
+    loadWorkflows,
+    searchWorkflows,
+    loadMoreWorkflows,
+    workflowScope,
+  } = useWorkflowList(context);
   const [dynamicTaskEnabled, setDynamicTaskEnabled] = useState(false);
   const [dynamicTaskChecking, setDynamicTaskChecking] = useState(Boolean(context));
   const taskSkillCacheRef = useRef(new Map<string, boolean>());
@@ -143,11 +166,19 @@ export function useTaskExecution({
       setSubmitting(true);
       setError(null);
       try {
-        // 工作流任务：先取 facade.command 作为 workflow_id（后端按 command 触发该 workflow）。
+        // 菜单选择时已携带服务端 command；不再回源 GET 详情。身份字段仍保留 canonical workflowId。
         let effectiveWorkflowId = form.workflowId;
         if (form.taskType === 'workflow' && form.workflowId) {
-          const resolved = await resolveWorkflowCommand(form.workflowId);
-          effectiveWorkflowId = resolved.command;
+          const selectedSelection = selections.find(
+            (selection) => selection.kind === 'workflow' && selection.workflow.workflowId === form.workflowId,
+          );
+          const selectedWorkflow =
+            selectedSelection?.kind === 'workflow'
+              ? selectedSelection.workflow
+              : form.workflowCommand !== undefined
+                ? { workflowId: form.workflowId ?? '', command: form.workflowCommand }
+                : { workflowId: form.workflowId ?? '' };
+          effectiveWorkflowId = workflowSendToken(selectedWorkflow);
         }
         const record = await executeTaskService({
           form: { ...form, workflowId: effectiveWorkflowId },
@@ -192,31 +223,19 @@ export function useTaskExecution({
         setSubmitting(false);
       }
     },
-    [context, panelRef, submitPanelMessage, submitTaskExecutionMessage, submitting, validate],
+    [context, panelRef, selections, submitPanelMessage, submitTaskExecutionMessage, submitting, validate],
   );
 
   // ── 受控选中态（可叠加 chip / 发送拦截）──
-  const [selections, setSelections] = useState<ComposerSelection[]>([]);
   const selectWorkflow = useCallback((w: WorkflowSelection) => {
+    // 服务端 command 在选择时完成一次校验；canonical workflowId 继续作为 chip/选择态主键。
+    const command = workflowSendToken(w);
     // 同一工作流去重：已有该 workflowId 的胶囊时不重复添加。
     setSelections((prev) =>
       prev.some((s) => s.kind === 'workflow' && s.workflow.workflowId === w.workflowId)
         ? prev
-        : [...prev, { kind: 'workflow', workflow: w }],
+        : [...prev, { kind: 'workflow', workflow: { ...w, command } }],
     );
-    // 异步取 facade.command 回填，发送指令 workflow_id 用 command（未就绪兜底 workflowId）。
-    void resolveWorkflowCommand(w.workflowId).then((res) => {
-      setSelections((prev) =>
-        prev.map((s) =>
-          s.kind === 'workflow' && s.workflow.workflowId === w.workflowId
-            ? {
-                kind: 'workflow',
-                workflow: { ...s.workflow, command: res.command, title: res.title ?? s.workflow.title },
-              }
-            : s,
-        ),
-      );
-    });
   }, []);
   const selectDynamic = useCallback(() => {
     if (!dynamicTaskEnabled) return;
@@ -230,13 +249,41 @@ export function useTaskExecution({
     setSelections([]);
   }, []);
 
+  // Scope changes remove only unsent workflow chips; dynamic chips, text, and attachments remain.
+  useEffect(() => {
+    setSelections((previous) => previous.filter((selection) => selection.kind !== 'workflow'));
+  }, [
+    context?.workflowScope?.userId,
+    context?.workflowScope?.authEpoch,
+    context?.workflowScope?.botRef,
+    context?.workflowScope?.sessionKey,
+  ]);
+
+  // Only an empty-query page 1 that covers every result may reconcile stale chips.
+  // Partial pages and server searches are not evidence of revocation.
+  useEffect(() => {
+    if (!workflowCoversAll) return;
+    const visibleIds = new Set(workflows.map((workflow) => workflow.workflowId));
+    setSelections((previous) =>
+      previous.filter((selection) => selection.kind !== 'workflow' || visibleIds.has(selection.workflow.workflowId)),
+    );
+  }, [workflowCoversAll, workflows]);
+
   return {
     submitting,
     error,
     lastTaskId,
     workflows,
     workflowsLoading,
+    workflowsError,
+    workflowQuery,
+    workflowTotal,
+    workflowHasMore,
+    workflowCoversAll,
     loadWorkflows,
+    searchWorkflows,
+    loadMoreWorkflows,
+    workflowScope,
     selections,
     selectWorkflow,
     selectDynamic,

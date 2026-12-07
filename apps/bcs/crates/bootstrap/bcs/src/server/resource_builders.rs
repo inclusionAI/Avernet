@@ -213,31 +213,6 @@ fn gateway_principal_signing_key(material: Option<&str>) -> crate::Result<&str> 
         })
 }
 
-fn build_gateway_principal_verifier(
-    config: &GatewayPrincipalConfig,
-    material: Option<&str>,
-) -> crate::Result<Arc<dyn PrincipalVerifier>> {
-    config.validate().map_err(crate::BcsError::InvalidConfig)?;
-    let signing_key = gateway_principal_signing_key(material)?;
-    let trust = GatewayPrincipalTrust::new(
-        config.issuers.clone(),
-        config.audience.clone(),
-        config.key_id.clone(),
-    )
-    .map_err(|error| crate::BcsError::InvalidConfig(error.to_string()))?;
-    let verifier = GatewayPrincipalTokenVerifier::new(signing_key.as_bytes(), trust)
-        .map_err(|error| crate::BcsError::InvalidConfig(error.to_string()))?;
-    Ok(Arc::new(verifier))
-}
-
-#[cfg(any(test, feature = "test-utils"))]
-pub(super) fn build_gateway_principal_verifier_from_process(
-    config: &GatewayPrincipalConfig,
-) -> crate::Result<Arc<dyn PrincipalVerifier>> {
-    let material = std::env::var(&config.signing_key_env).ok();
-    build_gateway_principal_verifier(config, material.as_deref())
-}
-
 async fn resolve_gateway_principal_material(
     config: &GatewayPrincipalConfig,
     secret_access: Arc<dyn SecretAccessPort>,
@@ -258,15 +233,6 @@ async fn resolve_gateway_principal_material(
     }
 
     Ok(std::env::var(&config.signing_key_env).ok())
-}
-
-pub(super) async fn build_gateway_principal_verifier_from_secret_access(
-    config: &GatewayPrincipalConfig,
-    secret_access: Arc<dyn SecretAccessPort>,
-) -> crate::Result<Arc<dyn PrincipalVerifier>> {
-    config.validate().map_err(crate::BcsError::InvalidConfig)?;
-    let material = resolve_gateway_principal_material(config, secret_access).await?;
-    build_gateway_principal_verifier(config, material.as_deref())
 }
 
 /// Build the principal re-signer that friend-auth-sync hands the backend a
@@ -295,15 +261,22 @@ const GROUP_SESSION_WS_TEST_SIGNING_KEY: &str = "test-only-group-session-key-at-
 
 #[cfg(any(test, feature = "test-utils"))]
 pub(super) fn group_session_test_secret_access(config: &BcsConfig) -> Arc<dyn SecretAccessPort> {
-    Arc::new(InMemorySecretAccess::with_entries([(
-        config
-            .group_session_ws
-            .signing_key_secret
-            .trim()
-            .to_string(),
-        String::new(),
-        GROUP_SESSION_WS_TEST_SIGNING_KEY.to_string(),
-    )]))
+    Arc::new(InMemorySecretAccess::with_entries([
+        (
+            config
+                .group_session_ws
+                .signing_key_secret
+                .trim()
+                .to_string(),
+            String::new(),
+            GROUP_SESSION_WS_TEST_SIGNING_KEY.to_string(),
+        ),
+        (
+            crate::api_auth_wiring::TEST_GATEWAY_PRINCIPAL_SIGNING_KEY_SECRET.to_string(),
+            String::new(),
+            crate::api_auth_wiring::TEST_GATEWAY_PRINCIPAL_SIGNING_KEY.to_string(),
+        ),
+    ]))
 }
 
 #[cfg(any(test, feature = "test-utils"))]
@@ -706,15 +679,6 @@ pub(super) fn build_openapi_v1_state(
         ),
         internal_bot_attributes_service,
     )
-}
-
-#[cfg(any(test, feature = "test-utils"))]
-pub(crate) fn gateway_principal_verifier_for_tests() -> Arc<dyn PrincipalVerifier> {
-    build_gateway_principal_verifier(
-        &GatewayPrincipalConfig::default(),
-        Some("test-only-gateway-principal-signing-key"),
-    )
-    .expect("default Gateway Principal test verifier")
 }
 
 #[cfg(test)]

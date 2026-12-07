@@ -69,12 +69,21 @@ export type RecoveryTimelineEvent = {
 export type RecoveryEffectWait = { firstAt: number; sinceAt: number; resumes: number };
 export type RecoveryEffectResumeSlot = { firstExecutionNo: number; lastExecutionNo?: number };
 export type RecoveryEffectResumeConfig = { id: number; version: number; concurrency: number } & import("./effect-resume.js").EffectResumePolicy;
-export type RecoveryExecution = AgentExecution & { effectRecheck?: { requestId: string; phase: "observe" | "verify" } };
+export type RecoveryExecution = AgentExecution & {
+  /** Persisted before the RPC boundary; unknown must never be inferred to mean not sent. */
+  dispatchState?: 'not_sent' | 'unknown' | 'submitted';
+  effectRecheck?: { requestId: string; phase: "observe" | "verify" } };
 export type RecoveryEffectRecheckAck = { task_id: string; status: "accepted"; execution_id: string }
   | { task_id: string; status: "result_queued"; result_version: number };
+/** Trusted context from Agent ticket verification; rechecked under the task lock. */
+export type RecoveryReportSource = { executionId: string; ticketDigest: string; phase: RecoveryPhase };
+
+export type RecoveryExecutionControl = Pick<RecoveryTaskState, "taskId" | "version" | "status" | "execution">;
+
 export type RecoveryMaintenanceTask = Pick<RecoveryTaskState,
-  "taskId" | "status" | "phase" | "controlPlaneEnvironment" | "observationDeadlineAt" | "effectWait" | "effectResumeSlot"> & {
+  "taskId" | "status" | "phase" | "controlPlaneEnvironment" | "observationDeadlineAt" | "effectWait" | "effectResumeSlot" | "execution" | "executionRetry" | "requiresFreshObservation"> & {
     compact: true;
+    target?: import("./schedule.js").RecoveryScheduleTarget;
     publicBaseUrl?: string;
   };
 
@@ -163,15 +172,31 @@ export type RecoveryEffectConfigCheck =
 
 export type RecoveryTaskDuplicate = Pick<RecoveryStoredTask, 'request' | 'simulation'>;
 
+export type RecoveryMaintenancePolicy = { available: true; config: RecoveryEffectResumeConfig | null } | { available: false };
+
+export interface RecoveryMaintenanceScan {
+  next(): Promise<RecoveryMaintenanceTask[]>;
+  beforeAction(taskId: string): Promise<void>;
+  complete(taskId: string): Promise<void>;
+  occupiedEffectSlots(): Promise<number>;
+}
+
 export interface RecoveryTaskStore {
+  openMaintenance?(environment: import("../common/task-control-plane.js").AgentControlPlaneEnvironment,
+    jobEnded: (jobId: string) => Promise<boolean>, assertLease: () => void, policy: RecoveryMaintenancePolicy): Promise<RecoveryMaintenanceScan>;
   /** Database-only identity read; old external stores can retain their full find implementation. */
   findForDedup?(taskId: string): Promise<RecoveryTaskDuplicate | null>;
   listTasks?(query: import('./task-list.js').RecoveryTaskListQuery, ownerId: string,
     targets?: readonly import('./task-list.js').RecoveryTaskListTarget[]): Promise<import('./task-list.js').RecoveryTaskListPage>;
+  reserveExecution?(task: RecoveryStoredTask, change: (current: RecoveryStoredTask) => RecoveryTaskChange,
+    executionId: string, check?: RecoveryEffectConfigCheck): Promise<RecoveryStoredTask | null>;
+  reconcileExecution?(taskId: string, jobEnded: (jobId: string) => Promise<boolean>): Promise<boolean>;
   create(value: RecoveryStoredTask, stepId: string): Promise<void>;
   /** Admission precedes preparation; returns false only for a matching existing task. */
   createPrepared?(value: RecoveryStoredTask, stepId: string, prepare: () => Promise<void>, signal?: AbortSignal): Promise<boolean>;
   find(taskId: string, options?: { forBootstrap?: boolean }): Promise<RecoveryStoredTask | null>;
+  /** Row-locked execution control only; no phase reports or artifact hydration. Undefined means no write. */
+  updateExecution(taskId: string, change: (current: RecoveryExecutionControl) => RecoveryExecution | undefined): Promise<RecoveryExecutionControl | null>;
   listForEvent(eventId: string, ownerId: string, isAdmin: boolean): Promise<RecoveryStoredTask[]>;
   update(taskId: string, expectedVersion: number, change: (current: RecoveryStoredTask) => RecoveryTaskChange,
     effectResumeClaim?: RecoveryEffectConfigCheck): Promise<RecoveryStoredTask | null>;
