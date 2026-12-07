@@ -334,3 +334,17 @@ it("reconstructs legacy effect waits with no compact deadline before automatic r
   await vi.waitFor(() => expect(start).toHaveBeenCalledOnce());
   expect(start.mock.calls[0][0]).toMatchObject({ taskId: "legacy-owner-wait", effectWait: { sinceAt: now - 2 * hour, resumes: 1 } });
 });
+
+it.each(["running", "legacy-wait"])("does not act after losing the maintenance lease while hydrating %s", async kind => {
+  if (kind === "legacy-wait") await enable();
+  await seed("lease-task", kind === "running" ? { status: "running", phase: "assess", effectWait: undefined } : {
+    effectWait: undefined, observationDeadlineAt: null,
+    timeline: [{ event_id: "old-wait", at_ms: now - 2 * hour, kind: "observation", actor: "agent", summary: "等待效果", payload: { judgment: unknown } }],
+  });
+  let held = true;
+  const find = tasks.find.bind(tasks);
+  vi.spyOn(tasks, "find").mockImplementation(async (...args) => { const task = await find(...args); held = false; return task; });
+  await expect(service.maintenance(() => { if (!held) throw new Error("lease lost"); })).rejects.toThrow("lease lost");
+  expect(start).not.toHaveBeenCalled();
+  expect((await find("lease-task"))!.status).toBe(kind === "running" ? "running" : "waiting_effect");
+});

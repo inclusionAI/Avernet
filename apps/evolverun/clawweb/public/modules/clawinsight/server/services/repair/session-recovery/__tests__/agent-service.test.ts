@@ -360,3 +360,46 @@ it.each(["ended", "canceled", "successor", "expired", "invalidated", "wrong-tick
   else await expect(result).rejects.toMatchObject({ status: 401 });
   expect((await tasks.find(task.taskId))!.version).toBe(updated.version);
 });
+
+it.each([
+  { kind: "blocked", summary: "Old assess report" },
+  { kind: "blocked", reason: "user_continued", summary: "Old user report", evidence_ids: [] },
+  { kind: "blocked", reason: "target_unavailable", summary: "Old target report", evidence_ids: [] },
+  { kind: "owner_handoff", summary: "Old handoff", evidence_ids: [] },
+  { kind: "owner_handoff", summary: "Old owner request", evidence_ids: [], owner_request: { reason: "permission", instructions: "Owner action" } },
+])("rejects an in-flight $kind / $reason from the previous phase of the same execution", async body => {
+  const { task, ticket } = await liveWorker();
+  const verified = await agent.verify(task.taskId, task.execution!.executionId, ticket);
+  const current = (await tasks.update(task.taskId, task.version, value => ({ ...value, phase: "observe", version: value.version + 1 })))!;
+  const release = vi.spyOn(agent, "release"), report = vi.spyOn(service, "reportResult");
+  await expect(agent.report(verified, { ...body, phase: "assess" })).rejects.toMatchObject({ status: 409, code: "recovery_execution_conflict" });
+  expect((await tasks.find(task.taskId))!.version).toBe(current.version);
+  expect((await tasks.find(task.taskId))!.status).toBe("running");
+  expect(release).not.toHaveBeenCalled(); expect(report).not.toHaveBeenCalled();
+});
+
+it("rejects a previously verified blocked report after its lease expires", async () => {
+  const { task, ticket } = await liveWorker();
+  const verified = await agent.verify(task.taskId, task.execution!.executionId, ticket);
+  await tasks.update(task.taskId, task.version, value => ({ ...value, version: value.version + 1,
+    execution: { ...value.execution!, leaseExpiresAt: 1 } }));
+  await expect(agent.report(verified, { kind: "blocked", phase: "assess", summary: "Old blocked report" }))
+    .rejects.toMatchObject({ status: 409, code: "recovery_execution_conflict" });
+  expect((await tasks.find(task.taskId))!.status).toBe("running");
+});
+
+it.each(["capacity", "credentials"])("preserves the existing task config %s guard in lightweight heartbeats", async guard => {
+  const { task, ticket } = await liveWorker();
+  if (guard === "capacity") {
+    const [row] = await db.query<{ config_json: string }>("SELECT config_json FROM ce_tasks WHERE task_id = ?", [task.taskId]);
+    const state = JSON.parse(row.config_json);
+    state.request.diagnosis += "x".repeat(59900 - Buffer.byteLength(row.config_json, "utf8"));
+    await db.exec("UPDATE ce_tasks SET config_json = ? WHERE task_id = ?", [JSON.stringify(state), task.taskId]);
+  }
+  const sessionId = guard === "capacity" ? "s".repeat(255) : `sk-${"a".repeat(48)}`;
+  const [before] = await db.query<{ config_json: string }>("SELECT config_json FROM ce_tasks WHERE task_id = ?", [task.taskId]);
+  await expect(agent.heartbeat(task.taskId, task.execution!.executionId, ticket, sessionId))
+    .rejects.toThrow(guard === "capacity" ? "capacity" : "credentials");
+  const [after] = await db.query<{ config_json: string }>("SELECT config_json FROM ce_tasks WHERE task_id = ?", [task.taskId]);
+  expect(after.config_json).toBe(before.config_json);
+});
