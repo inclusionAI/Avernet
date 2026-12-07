@@ -120,6 +120,7 @@ class TodoService(TodoServiceProtocol):
         page_size: int,
         bot_id: str | None = None,
         template_id: str | None = None,
+        owner_id: str | None = None,
         env: str | None = None,
     ) -> TodoPage:
         normalized_space_id = self._space_id(space_id)
@@ -141,12 +142,35 @@ class TodoService(TodoServiceProtocol):
             template_id=self._optional_text(
                 template_id, "template_id", MAX_BOT_ID_LENGTH
             ),
+            owner_id=self._optional_text(owner_id, "owner_id", MAX_ACTOR_ID_LENGTH),
             page=page,
             page_size=page_size,
         )
+        todo_ids = tuple(item.todo_id for item in result.items)
+        sources = self._repository.get_source_bindings(todo_ids=todo_ids)
+        completed_todo_ids = tuple(
+            item.todo_id for item in result.items if item.status is TodoStatus.COMPLETED
+        )
+        completed_at = self._repository.get_completed_at_by_todo_ids(
+            todo_ids=completed_todo_ids
+        )
         return replace(
             result,
-            items=tuple(self._project_todo(item) for item in result.items),
+            items=tuple(
+                replace(
+                    item,
+                    source_type=(
+                        "dima" if item.todo_id in sources else "manual"
+                    ),
+                    source_import_mode=(
+                        sources[item.todo_id].import_mode
+                        if item.todo_id in sources
+                        else None
+                    ),
+                    completed_at=completed_at.get(item.todo_id),
+                )
+                for item in result.items
+            ),
         )
 
     def get_todo(
@@ -233,6 +257,7 @@ class TodoService(TodoServiceProtocol):
         return replace(
             todo,
             source_type=source_type,
+            source_import_mode=source.import_mode if source is not None else None,
             completed_at=completed_at,
         )
 
@@ -871,6 +896,8 @@ class TodoService(TodoServiceProtocol):
             raise ValidationError("source must be a TodoSourceInput")
         if value.source_type != "dima":
             raise ValidationError("source type is invalid")
+        if value.import_mode not in {"manual", "automatic"}:
+            raise ValidationError("source import mode is invalid")
         url = cls._optional_text(value.url, "source url", MAX_TODO_SOURCE_URL_LENGTH)
         if url is not None:
             parsed = urlsplit(url)
@@ -905,4 +932,5 @@ class TodoService(TodoServiceProtocol):
             url=url,
             updated_at=updated_at,
             metadata=metadata,
+            import_mode=value.import_mode,
         )

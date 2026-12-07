@@ -22,7 +22,7 @@ describe.each([false, true])('SidebarNavList (collapsed=%s)', (collapsed) => {
       />,
     );
 
-  it('任务护航紧邻智能进化之前，保留独立点击目的地', () => {
+  it('任务护航紧邻智能进化之前，点击带产品导航标记的独立入口', () => {
     const onNavigate = jest.fn();
     renderNavigation('/workspace/chat', onNavigate);
     const escort = screen.getByRole('button', { name: '任务护航' });
@@ -31,7 +31,7 @@ describe.each([false, true])('SidebarNavList (collapsed=%s)', (collapsed) => {
     fireEvent.click(escort);
     const evolution = screen.getByRole('button', { name: '智能进化' });
     fireEvent.click(evolution);
-    expect(onNavigate.mock.calls).toEqual([['/evolution-factory/task-escort'], ['/evolution-factory']]);
+    expect(onNavigate.mock.calls).toEqual([['/evolution-factory/task-escort?productNavigation=1'], ['/evolution-factory']]);
     expect(screen.queryByRole('tablist')).not.toBeInTheDocument();
   });
 

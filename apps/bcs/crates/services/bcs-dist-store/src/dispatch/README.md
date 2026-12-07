@@ -84,6 +84,27 @@ of 4,096 on the first successful append and about every 128 appends per stream
 per producer thereafter. Every notification still appends; trim failure does
 not roll it back.
 
+## Dispatch log correlation
+
+In the Worker log, search `tid` (Task ID) for the `did` (Dispatch ID) in
+`Worker dispatch creation confirmed`. Follow that `did` on both services at
+INFO. A re-posted hint may have a different `entry` for the same `did`.
+
+| Event | Evidence |
+| --- | --- |
+| `Worker dispatch creation confirmed` (INFO) | Dispatch creation and durable recheck registration succeeded, or an earlier success was confirmed. |
+| `Worker dispatch command appended` (INFO) | The immediate append returned its `entry`, `scope`, `pool` and `partition`. Periodic re-posts omit this event. |
+| `Worker dispatch notification did not complete` (WARN) | The immediate notification returned an error or ran out of time. The append may have landed, for example if trim failed afterward. |
+| `command feed read failed` / `command feed group recreation failed` (WARN) | The feed operation failed for this `scope`, `pool`, `partition`, `consumer` and `group`. Correlate by partition and time because the read can fail before returning a Dispatch ID. |
+| `claim failed; hint left pending` (WARN) | Connector received the `entry` for this `did`, but could not finish the claim. The hint remains pending. |
+| `Connector dispatch started` (INFO) | Connector started the actor at this `holder_epoch`. For `via=hint`, `entry` and `consumer` identify the delivery that started it. |
+| `Connector downstream acceptance recorded` (INFO) | Connector persisted the downstream acceptance, obtained from `via=send` or `via=query`. The downstream Task ID is recorded as a SHA-256 digest. |
+| `Connector dispatch finished` (INFO) | The actor reached a terminal outcome with the listed evidence. |
+
+When the Worker records an append and the Connector has a feed failure for
+the same route, check partition ownership and the storage transport for that
+time window. A read failure alone does not show which entries were pending.
+
 ## Explicit initial capacities
 
 | Item | Default / maximum |

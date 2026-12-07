@@ -7,7 +7,7 @@ export type RecoveryProvenanceRow = Pick<FlowRunRow, "workflow_id" | "parent_flo
 
 type LaunchOrigin = Readonly<{ botId: string; sessionId: string; sessionKey: string }>;
 
-type RecoveryProvenance = Readonly<{
+export type RecoveryProvenance = Readonly<{
   credentials: Readonly<Record<string, unknown>>;
   launchOrigin: LaunchOrigin | null;
   snapshots: readonly Readonly<Record<string, unknown>>[];
@@ -15,12 +15,61 @@ type RecoveryProvenance = Readonly<{
 }>;
 
 export function readRecoveryProvenance(run: RecoveryProvenanceRow): RecoveryProvenance {
-  const credentials = run.credentials_json == null || run.credentials_json === "" ? {} : recordedObject(run.credentials_json);
   // No-column hosts require the immutable registration event. Checkpoints and
   // legacy routing updates cannot provide the initial launch authority.
   const launchOrigin = run.recovery_launch_origin_digest !== undefined ? verifyLaunchOriginDigest(run)
     : run.launch_origin_json == null ? null : readLaunchOrigin(run.launch_origin_json);
+  return provenanceFor(run, launchOrigin);
+}
+
+function provenanceFor(run: RecoveryProvenanceRow, launchOrigin: LaunchOrigin | null): RecoveryProvenance {
+  const credentials = run.credentials_json == null || run.credentials_json === "" ? {} : recordedObject(run.credentials_json);
   return { credentials, launchOrigin, lifecycleStage: sourceStage(credentials), snapshots: checkpoints(run) };
+}
+
+export function isSafeBotRecoveryId(id: unknown): id is string {
+  return typeof id === "string" && RECOVERY_SAFE_ID.test(id) && id !== "prototype" && !Object.hasOwn(Object.prototype, id);
+}
+
+/** Verify the Bot target for a host creating a new conversation (retry or rerun).
+ * Missing launch evidence is not routing authority. Present evidence must agree;
+ * an opaque journal digest cannot establish the Bot separately from its tuple. */
+export function readBotRecoveryProvenance(run: RecoveryProvenanceRow & Pick<FlowRunRow, "flow_id" | "engine" | "root_flow_id">): RecoveryProvenance {
+  if (run.engine !== "openclaw" || !isSafeBotRecoveryId(run.flow_id) || !isSafeBotRecoveryId(run.workflow_id)) {
+    throw new RunRecoveryError("invalid_source");
+  }
+  if (run.root_flow_id != null) throw new RunRecoveryError("not_eligible");
+  const launch = run.launch_origin_json == null ? null : readLaunchOrigin(run.launch_origin_json);
+  const journal = run.recovery_launch_origin_digest == null ? null : verifyLaunchOriginDigest(run);
+  // A missing old route is fine. An immutable registration contradicting a
+  // still-present origin field is not: it could indicate a changed run target.
+  if (launch && ((run.origin_session_id != null && launch.sessionId !== run.origin_session_id)
+    || (run.origin_session_key != null && launch.sessionKey !== run.origin_session_key))) {
+    throw new RunRecoveryError("invalid_source");
+  }
+  const provenance = provenanceFor(run, launch ?? journal);
+  const bot = typeof run.origin_bot_id === "string" && run.origin_bot_id.length <= 255 && RECOVERY_BOT_ID.exec(run.origin_bot_id);
+  if (!bot || provenance.credentials.BOT_ID !== bot[1] || provenance.credentials.OWNER_ID !== bot[2]) {
+    throw new RunRecoveryError("invalid_source");
+  }
+  requireOriginalBot(run, provenance);
+  for (const state of provenance.snapshots) {
+    if (Object.hasOwn(state, "subworkflowMeta") || Object.hasOwn(state, "subworkflowFanouts")) throw new RunRecoveryError("not_eligible");
+    if (state.flowId !== undefined && state.flowId !== run.flow_id) throw new RunRecoveryError("invalid_source");
+    if (state.workflowSnapshot != null) {
+      const definition = state.workflowSnapshot;
+      if (typeof definition !== "object" || Array.isArray(definition)
+        || ("id" in definition && definition.id !== run.workflow_id)) throw new RunRecoveryError("invalid_source");
+    }
+    if (state.originCredentials != null) {
+      if (typeof state.originCredentials !== "string") throw new RunRecoveryError("invalid_source");
+      const saved = recordedObject(state.originCredentials);
+      for (const key of ["BOT_ID", "OWNER_ID", "CLIENT_ID", "BOT_TYPE", "STAGE"]) {
+        if (Object.hasOwn(saved, key) && saved[key] !== provenance.credentials[key]) throw new RunRecoveryError("invalid_source");
+      }
+    }
+  }
+  return provenance;
 }
 
 const ERROR_MESSAGES = {
@@ -29,6 +78,7 @@ const ERROR_MESSAGES = {
   forbidden: "Run origin no longer matches the authorized scope",
   unavailable: "Run recovery is unavailable",
   target_unavailable: "Original Bot transport is unavailable",
+  bot_run_unverified: "Original run could not be verified on the confirmed Bot; no command was sent",
   original_session_unavailable: "Original OpenClaw session could not be verified",
   retry_protocol_unavailable: "Original Bot does not support fenced retry",
   invalid_source: "Recorded run cannot be recovered",
@@ -101,6 +151,13 @@ export function usableRecoverySessionId(value: unknown): value is string {
   // BaaS session IDs can be native prefixed keys or bare IDs. Dashboard/cron keys
   // are TaskGuard routing keys, not evidence of an existing BaaS session.
   return typeof value === "string" && RECOVERY_SAFE_ID.test(value) && !/^agent:[^:]+:(?:dashboard|cron|workflow-trial):/i.test(value);
+}
+
+/** Treat a corroborated managed key and its bare UUID as the same old session. */
+export function isFreshRecoverySession(session: string, previous: readonly unknown[]): boolean {
+  const identity = (id: string) => MANAGED_SESSION_KEY.exec(id)?.[1] ?? id;
+  const received = identity(session);
+  return !previous.some(id => typeof id === "string" && identity(id) === received);
 }
 
 function checkpoints(run: RecoveryProvenanceRow): Record<string, unknown>[] {

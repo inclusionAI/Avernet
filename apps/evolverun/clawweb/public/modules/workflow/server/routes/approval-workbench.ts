@@ -9,15 +9,33 @@ import { ApprovalWorkbenchError, activeApprovalRun, normalizeApprovalEmployee, v
 type ApprovalWorkbenchRouterOptions = ApprovalOriginOptions & {
   allowPost?: boolean
   allowGet?: boolean
+  /** Host-verified transport exception only; never infer identity from browser headers. */
+  allowTrustedCrossOrigin?: (req: Request) => boolean
 }
 
 /** The composition root must resolve identity and admin role from verified sources. */
 export function createApprovalWorkbenchRouter(store: ApprovalWorkbenchStore, resolvePrincipal: (req: Request) => Promise<ApprovalPrincipal | null>, options: ApprovalWorkbenchRouterOptions = {}): Router {
   const trustedOrigins = approvalOrigins(options, 'approval workbench')
   const router = Router()
-  // Do not let a broader host CORS policy expose approval data cross-origin.
-  const requireSameOriginRead = (req: Request, res: Response, next: NextFunction) => {
-    if (!isTrustedApprovalRead(req, trustedOrigins)) {
+  // CORS and ambient cookies cannot grant this host-verified transport exception.
+  // Validate Origin and Fetch Metadata before consulting the optional host hook.
+  const isTrustedWorkbenchRequest = (req: Request, write = false): boolean => {
+    const origin = req.get('origin'), fetchSite = req.get('sec-fetch-site')
+    if (origin === undefined) return !write && isTrustedApprovalRead(req, trustedOrigins)
+    if (!trustedOrigins.has(origin)) return false
+    if (fetchSite === 'same-site' || fetchSite === 'cross-site') {
+      try {
+        const allowed = options.allowTrustedCrossOrigin?.(req)
+        if (allowed === true) return true
+        // Drain accidental async results without ever using them to authorize.
+        void Promise.resolve(allowed).catch(() => {})
+        return false
+      } catch { return false }
+    }
+    return write ? fetchSite === undefined || fetchSite === 'same-origin' : isTrustedApprovalRead(req, trustedOrigins)
+  }
+  const requireTrustedRead = (req: Request, res: Response, next: NextFunction) => {
+    if (!isTrustedWorkbenchRequest(req)) {
       res.status(403).json({message:'审批请求来源不可信'}); return
     }
     next()
@@ -75,9 +93,9 @@ export function createApprovalWorkbenchRouter(store: ApprovalWorkbenchStore, res
       res.status(503).json({code:'UNAVAILABLE',message:'审批查询暂不可用'})
     }
   }
-  if (options.allowGet !== false) router.get('/search', requireSameOriginRead, search)
+  if (options.allowGet !== false) router.get('/search', requireTrustedRead, search)
   if (options.allowPost) router.post('/search', search)
-  if (options.allowGet !== false) router.get('/workbench/:id', requireSameOriginRead, async (req, res) => {
+  if (options.allowGet !== false) router.get('/workbench/:id', requireTrustedRead, async (req, res) => {
     res.setHeader('Cache-Control', 'no-store')
     try {
       const principal = await resolvePrincipal(req)
@@ -115,8 +133,7 @@ export function createApprovalWorkbenchRouter(store: ApprovalWorkbenchStore, res
   // trusted browser origins and the same transactional/current-card safeguards.
   if (options.allowGet !== false) router.post(['/workbench/:id/resolve', '/:id/resolve/session'], async (req, res) => {
     res.setHeader('Cache-Control', 'no-store')
-    const origin = req.get('origin'), fetchSite = req.get('sec-fetch-site')
-    if (origin === undefined || !trustedOrigins.has(origin) || (fetchSite !== undefined && fetchSite !== 'same-origin')) {
+    if (!isTrustedWorkbenchRequest(req, true)) {
       res.status(403).json({message:'审批请求来源不可信'}); return
     }
     try {

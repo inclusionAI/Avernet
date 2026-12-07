@@ -131,7 +131,7 @@ export function createSessionRecoveryRouter(supplied?: SessionRecoveryRouterOpti
     try { res.set("Cache-Control", "no-store").json(await worker().bootstrap(await verifyWorker(req, true, true))); } catch (error) { next(error); }
   });
   router.post(`${workerPath}/heartbeat`, json({ limit: "8kb", inflate: false }), async (req, res, next) => {
-    try { res.json(await worker().heartbeat(await verifyWorker(req, true), req.body?.ccSessionId)); } catch (error) { next(error); }
+    try { res.json(await worker().heartbeat(String(req.params.taskId), String(req.params.executionId), parseAgentExecutionTicket(req.header("authorization")), req.body?.ccSessionId)); } catch (error) { next(error); }
   });
   const toolRoutes = {
     "/tools/session/read": "sessionRead", "/tools/session/trajectories": "trajectoryRead", "/tools/runtime/inspect": "inspect", "/tools/logs/search": "logs",

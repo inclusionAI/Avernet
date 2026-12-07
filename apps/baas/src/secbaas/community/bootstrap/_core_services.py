@@ -37,6 +37,7 @@ from secbaas.community.core.service.bot_run import (
     BotServiceSelector,
     CallerBotService,
     ClawBotService,
+    DefaultBotRunAbortService,
     QueueTaskMessageDispatcher,
     ResultGuardExecutor,
     SerializingExecutor,
@@ -806,6 +807,11 @@ class CoreServiceContainer(containers.DeclarativeContainer):
         lock_service=distributed_lock_service,
         config=bot_request_worker_config,
         engine_abort_notifier=engine_abort_notifier,
+    )
+
+    bot_run_abort_service = providers.Singleton(
+        DefaultBotRunAbortService,
+        abort_surface=bot_request_worker,
     )
 
     # BCN 下行服务依赖 bot_request_worker 作为 chat.abort 的取消接入面

@@ -110,7 +110,7 @@ export function createRunsRouter(
     restrictFanoutPayloads: Boolean(effectiveRunSubviews),
   });
   router.use(createRunReadRouter(flowRunRepo, nodeExecRepo, eventRepo, botPermRepo, workflowSpecRepo,
-    executionStepLogRepo, effectiveRunSubviews, exposeRuntimeMetadata));
+    executionStepLogRepo, effectiveRunSubviews, exposeRuntimeMetadata, options.runRecovery));
   router.use(createRunBaasRouter(flowRunRepo, eventRepo, options.runRecovery ?? null, botPermRepo));
 
   /** GET / — list flow runs, filtered by view permission if botOwnerId provided */

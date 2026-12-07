@@ -28,6 +28,7 @@ members = [
     # services
     "crates/services/bcs-dist-store",
     "crates/services/bcs-dist-projection",
+    "crates/services/bcs-cell-runtime",
     "crates/services/bcs-dist-worker",
     "crates/services/bcs-direct-a2a-runner",
     "crates/application/bcs-app-dist-runtime",
@@ -165,6 +166,7 @@ version      = "0.1.4-beta.3"
 
 [workspace.dependencies]
 bcs-dist-model = { path = "crates/contracts/bcs-dist-model" }
+bcs-cell-runtime = { path = "crates/services/bcs-cell-runtime" }
 bcs-dist-encoding = { path = "crates/auxiliary/bcs-dist-encoding" }
 bcs-dist-store = { path = "crates/services/bcs-dist-store" }
 bcs-dist-projection = { path = "crates/services/bcs-dist-projection" }

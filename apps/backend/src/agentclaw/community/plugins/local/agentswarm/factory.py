@@ -85,7 +85,8 @@ class DefaultSubagentFactory:
             return AvernetSubagent(spec, run, self._platform,
                                    agent_id=agent_id, attempt=attempt,
                                    ready_poll_timeout=ready_poll,
-                                   setup_delay_seconds=self._subagent_setup_delay)
+                                   setup_delay_seconds=self._subagent_setup_delay,
+                                   llm=self._llm)
         return LLMBackedSubagent(spec, run, self._llm, agent_id,
                                  attempt=attempt,
                                  setup_delay_seconds=self._subagent_setup_delay)

@@ -295,6 +295,7 @@ internal_dependencies:
   - agentclaw.community.core.caller_identity.caller_iam_token_service_protocol  # Protocol defined in its owning core module, re-exported here
   - agentclaw.community.core.caller_identity.caller_identity_service_protocol  # Protocol defined in its owning core module, re-exported here
   - agentclaw.community.core.channel.channel_service_protocol  # Protocol defined in its owning core module, re-exported here
+  - agentclaw.community.core.channel.bcn_channel_service_protocol # User-authenticated historical BCN bindings
   - agentclaw.community.core.common_config.beta_quota_service_protocol  # Protocol defined in its owning core module, re-exported here
   - agentclaw.community.core.common_config.common_config_service_protocol  # Protocol defined in its owning core module, re-exported here
   - agentclaw.community.core.common_config.bot_config_protocol  # Protocol + BotCommonConfigEntry defined in their owning core module, re-exported here

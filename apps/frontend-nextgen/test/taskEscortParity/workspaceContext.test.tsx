@@ -58,11 +58,10 @@ it('uses latest committed history for sequential dashboard navigation + selectio
     selectWorkflow('b');
   });
   expect(Object.fromEntries(new URLSearchParams(history.location.search))).toMatchObject({
-    view: 'issues',
+    view: 'workbench',
     workflowId: 'b',
     host: 'yes',
-    tab: 'evolution',
-    evoTab: 'diagnosis',
+    tab: 'workbench',
   });
   expect(history.location.search).not.toMatch(/runId|analysisId|issueSignature/);
   expect(history.location.hash).toBe('#keep');
@@ -255,4 +254,76 @@ it('never introduces a failed list or an unready identity', async () => {
   rerender({ current: scope });
   await waitFor(() => expect(result.current.context.error).toBe('403 forbidden'));
   expect(result.current.showIntroduction).toBe(false);
+});
+
+it.each([
+  ['', null],
+  ['?host=yes', 'yes'],
+  ['?demo=1', null],
+])(
+  'enters the workspace directly for a bare route with a successful nonempty collection: %s',
+  async (search, expectedHost) => {
+    history.replace(`/evolution-factory/task-escort${search}#keep`);
+    const before = history.location;
+    const { result } = renderHook(() => useTaskEscortWorkspaceContext(scope));
+    expect(result.current.showIntroduction).toBe(false);
+    expect(result.current.context.loading).toBe(true);
+    await waitFor(() => expect(result.current.context.ready).toBe(true));
+    expect(result.current.showIntroduction).toBe(false);
+    expect(result.current.context).toMatchObject({ workflowId: 'a', workflow: rows[0], error: undefined });
+    expect(result.current.page).toBe('runs');
+    expect(history.location).toBe(before);
+    expect(result.current.context.ready).toBe(true);
+    const query = new URLSearchParams(history.location.search);
+    expect(query.has('productNavigation')).toBe(false);
+    expect(query.get('host')).toBe(expectedHost);
+    expect(history.location.hash).toBe('#keep');
+    expect(read).toHaveBeenCalledTimes(1);
+  },
+);
+
+it('preserves explicit productNavigation=1 guide access for a successful nonempty collection', async () => {
+  history.replace('/evolution-factory/task-escort?productNavigation=1#keep');
+  const before = history.location;
+  const { result } = renderHook(() => useTaskEscortWorkspaceContext(scope));
+  expect(result.current.showIntroduction).toBe(false);
+  expect(result.current.context.loading).toBe(true);
+  await waitFor(() => expect(result.current.context.ready).toBe(true));
+  expect(result.current.showIntroduction).toBe(true);
+  expect(result.current.context).toMatchObject({ workflowId: 'a', workflow: rows[0], error: undefined });
+  expect(history.location).toBe(before);
+  act(() => result.current.setProductNavigation(false));
+  expect(result.current.showIntroduction).toBe(false);
+  expect(result.current.page).toBe('runs');
+  expect(result.current.context.ready).toBe(true);
+  const query = new URLSearchParams(history.location.search);
+  expect(query.get('view')).toBe('runs');
+  expect(query.has('productNavigation')).toBe(false);
+  expect(query.has('demo')).toBe(false);
+  expect(query.get('host')).toBeNull();
+  expect(history.location.hash).toBe('#keep');
+  expect(read).toHaveBeenCalledTimes(1);
+});
+
+it.each([
+  ['?workflowId=b&runId=real', 'runs'],
+  ['?runId=real', 'runs'],
+  ['?tab=evolution&evoTab=remedies&workflowId=b', 'experiences'],
+  ['?view=dashboard', 'dashboard'],
+])('explicit target %s is not replaced by introduction and survives a guide roundtrip', async (search, page) => {
+  history.replace(`/evolution-factory/task-escort${search}&host=yes&host=other#keep`);
+  const original = history.location.search;
+  const { result } = renderHook(() => useTaskEscortWorkspaceContext(scope));
+  await waitFor(() => expect(result.current.context.ready).toBe(true));
+  expect(result.current.page).toBe(page);
+  expect(result.current.showIntroduction).toBe(false);
+  act(() => result.current.setProductNavigation(true));
+  expect(result.current.showIntroduction).toBe(true);
+  expect(result.current.context.ready).toBe(true);
+  act(() => result.current.setProductNavigation(false));
+  expect(result.current.showIntroduction).toBe(false);
+  expect(result.current.page).toBe(page);
+  expect(history.location.search).toBe(original);
+  expect(history.location.hash).toBe('#keep');
+  expect(read).toHaveBeenCalledTimes(1);
 });

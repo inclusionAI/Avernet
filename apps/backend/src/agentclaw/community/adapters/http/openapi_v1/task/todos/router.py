@@ -45,12 +45,6 @@ from agentclaw.community.core.task.todos.auto_import_models import (
 from agentclaw.community.api.task.todo_product_creation_service import (
     TodoProductCreationServiceProtocol,
 )
-from agentclaw.community.api.task.todo_auto_import_service import (
-    TodoAutoImportServiceProtocol,
-)
-from agentclaw.community.api.task.todo_product_creation_service import (
-    TodoProductCreationServiceProtocol,
-)
 from agentclaw.community.api.task.todo_service import TodoServiceProtocol
 from agentclaw.community.api.task.todo_product_progress_service import (
     TodoProductProgressServiceProtocol,
@@ -64,6 +58,7 @@ from agentclaw.community.api.task.todo_template_creation_service import (
     TodoTemplateCreationServiceProtocol,
 )
 from agentclaw.community.core.task.todos.models import (
+    MAX_ACTOR_ID_LENGTH,
     MAX_BOT_ID_LENGTH,
     MAX_TITLE_LENGTH,
     TodoAcceptanceTarget,
@@ -170,9 +165,18 @@ async def list_todos(
         max_length=MAX_BOT_ID_LENGTH,
         description="Only return Todos created from this Bot team template.",
     ),
+    owner_user_id: str | None = Query(
+        default=None,
+        max_length=MAX_ACTOR_ID_LENGTH,
+        description="Only return Todos assigned to this Human owner.",
+    ),
     service: TodoServiceProtocol = Injected(TodoServiceProtocol),
 ) -> Envelope[Page[TodoResponse]]:
-    """List the caller's Todos in the selected product Space."""
+    """List the caller's Todos in the selected product Space.
+
+    Results are ordered by business update time descending, with the Todo row
+    identity as a stable tie-breaker for pagination.
+    """
     actor_id = call_user(user_id=user_id, principal=principal)
     result = await run_in_threadpool(  # allow-run-in-threadpool
         service.list_todos,
@@ -182,6 +186,7 @@ async def list_todos(
         status=status,
         bot_id=bot_id,
         template_id=template_id,
+        owner_id=owner_user_id,
         page=page_params.page,
         page_size=page_params.page_size,
     )

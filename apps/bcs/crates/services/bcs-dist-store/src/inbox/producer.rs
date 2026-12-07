@@ -11,9 +11,10 @@ use bcs_store_api::{
     StoreCapability, document::DocumentStorePlugin, stream::*, zset::*,
 };
 use std::{
+    num::NonZeroU64,
     sync::{
         Arc,
-        atomic::{AtomicU64, AtomicUsize, Ordering},
+        atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
     },
     time::Duration,
 };
@@ -71,6 +72,13 @@ pub const LOG_GENERATION: &str = "1";
 pub struct StoreInboxProducer {
     pub(super) inner: Arc<Inner>,
     pub(super) sessions: Option<Arc<CoordinationStore>>,
+    pub(super) writer: Option<Arc<WriteGeneration>>,
+}
+pub(super) struct WriteGeneration {
+    pub major: NonZeroU64,
+    pub is_current: Box<dyn Fn() -> bool + Send + Sync>,
+    pub fenced: AtomicBool,
+    pub mutations: tokio::sync::RwLock<()>,
 }
 pub(super) struct Inner {
     pub projection: Arc<dyn bcs_service_api::core::dist_projection::OutputProjectionCoreService>,
@@ -115,6 +123,7 @@ impl StoreInboxProducer {
         crate::budget::validate_profile(&scan_budget.profile(), config.connection_pool_size)?;
         Ok(Self {
             sessions: None,
+            writer: None,
             inner: Arc::new(Inner {
                 projection,
                 documents,
@@ -143,6 +152,32 @@ impl StoreInboxProducer {
         }
         self.sessions = Some(sessions);
         Ok(self)
+    }
+
+    /// Binds this runtime to a fixed Inbox major and its local write grant.
+    /// The predicate may revoke this writer but must never authorize an older
+    /// grant again after a takeover. Read cursors keep their existing format.
+    pub fn with_write_generation(
+        mut self,
+        generation: NonZeroU64,
+        is_current: impl Fn() -> bool + Send + Sync + 'static,
+    ) -> Self {
+        self.writer = Some(Arc::new(WriteGeneration {
+            major: generation,
+            is_current: Box::new(is_current),
+            fenced: AtomicBool::new(false),
+            mutations: tokio::sync::RwLock::default(),
+        }));
+        self
+    }
+
+    /// Revokes the scoped writer and waits for admitted Inbox write calls to
+    /// leave the provider boundary. Clones and deferred wakes share closure.
+    pub async fn close_writer(&self) {
+        if let Some(writer) = &self.writer {
+            writer.fenced.store(true, Ordering::Release);
+            let _settled = writer.mutations.write().await;
+        }
     }
 
     pub async fn admission_decision(
@@ -190,13 +225,14 @@ impl StoreInboxProducer {
     }
     pub(super) async fn wake(&self, sid: &Sid) -> Result<(), StoreError> {
         let shard = KeyLayout::shard_of(sid)?;
-        let _permit = self.io_permit().await?;
+        let _permit = self.write_permit().await?;
         let action = async {
             self.inner.stream.append(
                 &self.inner.layout.wake(shard), AppendId::Auto, &encode_wake_entry(sid),
             ).await?;
             if self.inner.wake_appends.fetch_add(1, Ordering::Relaxed)
                 .is_multiple_of(self.inner.config.wake_trim_every)
+                && self.check_writer().is_ok()
             {
                 self.inner.stream.trim(
                     &self.inner.layout.wake(shard), TrimPolicy::MaxLen(self.inner.config.wake_max_len),

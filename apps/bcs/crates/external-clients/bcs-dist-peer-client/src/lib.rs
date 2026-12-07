@@ -36,6 +36,23 @@ struct DoneRequest {
 fn error(code: &str) -> RuntimeError {
     RuntimeError { code: code.into() }
 }
+/// Resolve a role route below the advertised control address, including any mount path.
+fn peer_url(address: &str, route: &str) -> Result<Url, RuntimeError> {
+    let mut address =
+        Url::parse(address).map_err(|_| error("peer_address"))?;
+    if !matches!(address.scheme(), "http" | "https")
+        || address.host_str().is_none()
+        || !address.username().is_empty()
+        || address.password().is_some()
+        || address.fragment().is_some()
+        || address.query().is_some()
+    {
+        return Err(error("peer_address"));
+    }
+    let path = format!("{}{}", address.path().trim_end_matches('/'), route);
+    address.set_path(&path);
+    Ok(address)
+}
 impl HttpPeer {
     /// A client of the Worker peer routes (`worker_router`). Use
     /// [`HttpWorkerPeer`] when the Worker's `source_done` step is needed.
@@ -83,20 +100,7 @@ impl HttpPeer {
         path: &str,
         body: &T,
     ) -> Result<R, RuntimeError> {
-        let address =
-            Url::parse(&target.control_address).map_err(|_| error("peer_address"))?;
-        if !matches!(address.scheme(), "http" | "https")
-            || address.host_str().is_none()
-            || !address.username().is_empty()
-            || address.password().is_some()
-            || address.fragment().is_some()
-            || address.query().is_some()
-        {
-            return Err(error("peer_address"));
-        }
-        let url = address
-            .join(path)
-            .map_err(|_| error("peer_address"))?;
+        let url = peer_url(&target.control_address, path)?;
         let mut response = self
             .client
             .post(url)
@@ -192,5 +196,23 @@ impl DistWorkerPeerPort for HttpWorkerPeer {
                 },
             )
             .await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::peer_url;
+
+    #[test]
+    #[allow(clippy::unwrap_used, reason = "valid test addresses")]
+    fn peer_routes_preserve_the_advertised_base_path() {
+        for (address, expected) in [
+            ("http://example.test", "http://example.test/internal/bcn/worker/handoff"),
+            ("http://example.test/runtime/one", "http://example.test/runtime/one/internal/bcn/worker/handoff"),
+            ("http://example.test/runtime/one/", "http://example.test/runtime/one/internal/bcn/worker/handoff"),
+            ("http://example.test/runtime/one%2Ftwo", "http://example.test/runtime/one%2Ftwo/internal/bcn/worker/handoff"),
+        ] {
+            assert_eq!(peer_url(address, "/internal/bcn/worker/handoff").unwrap().as_str(), expected);
+        }
     }
 }

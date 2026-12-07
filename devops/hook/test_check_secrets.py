@@ -20,6 +20,28 @@ def test_relay_test_generation_is_an_explicit_placeholder() -> None:
     assert _findings(_diff('"relay_token": "generation-1",')) == []
 
 
+def test_javascript_runtime_member_calls_are_not_plaintext_credentials() -> None:
+    for path in ["example.js", "example.jsx", "example.ts", "example.tsx"]:
+        line = "FIELD: input.clientSecret.trim(),".replace("FIELD", "client_secret")
+        assert _findings(_diff(line, path=path)) == []
+
+
+def test_javascript_member_call_exception_does_not_hide_literals() -> None:
+    secret = "a-real-looking-" + "secret-value-12345"
+    for expression in [
+        '"VALUE"',
+        'input.clientSecret.trim() || "VALUE"',
+        'input.clientSecret.trim() + "VALUE"',
+        'input.clientSecret.trim("VALUE")',
+    ]:
+        line = "client_" + "secret: " + expression.replace("VALUE", secret) + ","
+        assert _findings(_diff(line, path="example.ts")), expression
+    line = ('FIELD: input.clientSecret.trim(), other: "ghp_' + 'a' * 30 + '"').replace(
+        "FIELD", "client_secret",
+    )
+    assert _findings(_diff(line, path="example.ts"))
+
+
 def test_agentswarm_public_protocol_label_is_not_a_credential() -> None:
     field = "_ZERO_CHECK_OPEN_API_" + "TOKEN"
     label = "OPEN_API:app:agentswarm"

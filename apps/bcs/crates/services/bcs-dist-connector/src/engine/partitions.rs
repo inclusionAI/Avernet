@@ -297,7 +297,10 @@ impl ConnectorEngine {
                             return;
                         }
                         // A failure is left to the re-posted hints.
-                        let _ = self.claim_and_run(&did, "partition_recovery").await;
+                        if let Err(error) = self.claim_and_run(&did, "partition_recovery", None).await {
+                            tracing::warn!(did = %did.0, pool = %inner.config.pool.0, partition,
+                                ?error, "claim failed during partition recovery");
+                        }
                     }
                 }
                 Err(error) => tracing::warn!(partition, ?error, "held index of an acquired partition unreadable"),

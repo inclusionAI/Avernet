@@ -9,6 +9,7 @@ from secbaas.community.core.repository.bot_run_queue import (
 )
 from secbaas.community.spi.bot.engine_adapter import extract_session_key_from_planned_id
 
+from ._abort_service import DefaultBotRunAbortService
 from ._async_chat_client import (
     AsyncChatClient,
     BotSessionError,
@@ -59,6 +60,7 @@ __all__ = [
     "BaasBotServiceConfig",
     "BotBindingNotFoundError",
     "BotBindingResolver",
+    "DefaultBotRunAbortService",
     "BotServiceConfig",
     "BotWebSocketClient",
     "ChatRequestError",

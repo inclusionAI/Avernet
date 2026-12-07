@@ -318,7 +318,7 @@ bots_base_dir = "/tmp/bcs-api-auth-test"
 }
 
 #[test]
-fn absent_api_section_keeps_legacy_compatibility() {
+fn raw_parse_represents_absent_auth_but_startup_requires_it() {
     let config = parse_full(
         r#"
 bots_base_dir = "/tmp/bcs-api-auth-test"
@@ -328,9 +328,36 @@ chain = ["session"]
 "#,
     )
     .unwrap();
+    // The raw/offline representation keeps `None` so DB-only tooling can parse
+    // a config that never starts the V1 server.
     assert!(config.api.auth.is_none());
     // The legacy chain is untouched by the new section.
     assert_eq!(config.auth.chain, ["session"]);
+}
+
+#[tokio::test]
+async fn absent_api_section_is_rejected_by_server_selection() {
+    let config = parse_full(
+        r#"
+bots_base_dir = "/tmp/bcs-api-auth-test"
+
+[auth]
+chain = ["session"]
+"#,
+    )
+    .unwrap();
+    let error = bcs::api_auth_wiring::select_v1_authentication(
+        &config,
+        Some(bcs::identity_wiring::memory_identity_ports().auth_session_identity),
+        std::sync::Arc::new(bcs_secret_local::NoopSecretAccess),
+    )
+    .await
+    .err()
+    .expect("an absent [api.auth] must not select compatibility authentication");
+    assert!(
+        error.to_string().contains("api.auth"),
+        "server rejection names api.auth: {error}"
+    );
 }
 
 // ---------------------------------------------------------------------------

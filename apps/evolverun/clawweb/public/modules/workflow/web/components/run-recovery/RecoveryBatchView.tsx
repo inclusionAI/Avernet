@@ -35,13 +35,13 @@ export function RecoveryCounts({ counts }: { counts: RecoveryCount[] }) {
   </div>
 }
 
-export function RecoveryItems({ items, mode, preview, rangePage = false, messageDelivery = false, direct = false }: {
-  items: RecoveryItem[]; mode: RecoveryMode; preview?: 'executable' | 'read-only'; rangePage?: boolean; messageDelivery?: boolean; direct?: boolean
+export function RecoveryItems({ items, mode, preview, rangePage = false, messageDelivery = false, direct = false, regionLabel }: {
+  items: RecoveryItem[]; mode: RecoveryMode; preview?: 'executable' | 'read-only'; rangePage?: boolean; messageDelivery?: boolean; direct?: boolean; regionLabel?: string
 }) {
   const showTime = preview || direct
   const showTarget = mode === 'retry' || (!preview && !direct)
   const showRound = !preview && !rangePage && !direct
-  return <div role="region" tabIndex={0} aria-label={preview ? '预览运行清单' : direct ? '发送明细' : rangePage ? '当前批次运行明细' : '批次运行明细'}
+  return <div role="region" tabIndex={0} aria-label={regionLabel ?? (preview ? '预览运行清单' : direct ? '发送明细' : rangePage ? '当前批次运行明细' : '批次运行明细')}
     className="max-h-52 overflow-auto rounded-lg border border-border focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring">
     <table className="w-full text-left text-xs [&_td]:px-3 [&_td]:py-2 [&_th]:px-3 [&_th]:py-2">
       <thead className="sticky top-0 bg-muted text-muted-foreground"><tr>

@@ -86,7 +86,8 @@ export function createDirectRunRecoveryRouter({ principal, service, previewOnlyR
   const router = Router();
   const authorized = recoveryAdmin(principal, '批量请求未确认。若正在发送，请人工核对，勿直接重发。');
   router.get(`${base}/capabilities`, authorized(async (_req, res) => {
-    res.json(service ? { allowed: true, directSend: true, singleRoundOnly: true, deliveryMode: 'openclaw-message' }
+    res.json(service ? { allowed: true, directSend: true, singleRoundOnly: true, deliveryMode: 'openclaw-message',
+      ...(service.retryInNewSession === true && { retryInNewSession: true }) }
       : { allowed: true, previewOnly: true, previewOnlyReason, entireRange: true });
   }));
   router.get(`${base}/preview`, authorized(async (req, res, workflow, actor) => {

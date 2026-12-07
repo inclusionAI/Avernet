@@ -1,49 +1,40 @@
 //! Extracted verbatim from `server.rs`: BcsServer constructors.
 use super::*;
 
+/// Panic with the INNER required-auth text at a test-utils constructor
+/// boundary. `BcsError::InvalidConfig`'s Display prefixes "Invalid session
+/// configuration:", which would both duplicate the reason and misattribute
+/// a deployment/auth-chain error to session configuration.
+#[cfg(any(test, feature = "test-utils"))]
+fn expect_required_api_auth(config: &BcsConfig) {
+    match crate::api_auth_wiring::required_api_auth(config) {
+        Ok(_) => {}
+        Err(crate::BcsError::InvalidConfig(message)) => panic!("{message}"),
+        Err(other) => panic!("{other}"),
+    }
+}
+
 impl BcsServer {
     /// Create a new BCS server.
     #[cfg(any(test, feature = "test-utils"))]
     pub fn new(config: BcsConfig) -> Self {
+        expect_required_api_auth(&config);
         let outbound_url_guard = outbound_url_guard_from_config(&config);
         let group_session_secret_access = build_secret_access_blocking(&config)
             .expect("Secret provider configuration must be valid");
-        // N4: an explicit [api.auth] chain that does not select `gateway`
-        // must never read the legacy signing key, so the compat verifier is
-        // only requested (and its secret only resolved) outside that mode.
-        let gateway_principal_verifier = if config.api.auth.is_some() {
-            None
-        } else {
-            Some(
-                std::thread::scope(|scope| {
-                    scope
-                        .spawn(|| {
-                            tokio::runtime::Runtime::new()
-                                .expect("temp runtime for Gateway Principal verifier build")
-                                .block_on(build_gateway_principal_verifier_from_secret_access(
-                                    &config.gateway_principal,
-                                    group_session_secret_access.clone(),
-                                ))
-                        })
-                        .join()
-                        .expect("Gateway Principal verifier build thread panicked")
-                })
-                .expect("Gateway Principal verifier configuration must be valid"),
-            )
-        };
         Self::new_with_outbound_url_guards(
             config,
             outbound_url_guard.clone(),
             outbound_url_guard.clone(),
             outbound_url_guard,
             group_session_secret_access,
-            gateway_principal_verifier,
             local_eventing_endpoints_allowed(),
         )
     }
 
     #[cfg(any(test, feature = "test-utils"))]
     pub fn new_allowing_private_outbound_for_tests(config: BcsConfig) -> Self {
+        expect_required_api_auth(&config);
         let group_session_secret_access = group_session_test_secret_access(&config);
         Self::new_with_outbound_url_guards(
             config,
@@ -51,7 +42,31 @@ impl BcsServer {
             OutboundUrlGuard::allowing_private_networks_for_tests(),
             OutboundUrlGuard::allowing_private_networks_for_tests(),
             group_session_secret_access,
-            Some(gateway_principal_verifier_for_tests()),
+            true,
+        )
+    }
+
+    /// Build an in-memory test server whose secret material comes from an
+    /// explicit [`SecretAccessPort`] instead of the fixed test key map.
+    ///
+    /// OAuth fixtures install their own session/client secrets here (the
+    /// access port is shared by the legacy group-session token port and the
+    /// explicit `[api.auth]` assembly). The caller still owns `config.api.auth`:
+    /// this constructor never fills in or replaces the section.
+    #[cfg(any(test, feature = "test-utils"))]
+    pub fn new_with_secret_access_for_tests(
+        config: BcsConfig,
+        access: Arc<dyn SecretAccessPort>,
+    ) -> Self {
+        let _ = crate::api_auth_wiring::required_api_auth(&config).unwrap_or_else(|_| {
+            panic!("api.auth is required for test server startup")
+        });
+        Self::new_with_outbound_url_guards(
+            config,
+            OutboundUrlGuard::allowing_private_networks_for_tests(),
+            OutboundUrlGuard::allowing_private_networks_for_tests(),
+            OutboundUrlGuard::allowing_private_networks_for_tests(),
+            access,
             true,
         )
     }
@@ -63,9 +78,9 @@ impl BcsServer {
         provider_request_url_guard: OutboundUrlGuard,
         callback_url_guard: OutboundUrlGuard,
         group_session_secret_access: Arc<dyn SecretAccessPort>,
-        gateway_principal_verifier: Option<Arc<dyn PrincipalVerifier>>,
         allow_local_eventing_endpoints: bool,
     ) -> Self {
+        expect_required_api_auth(&config);
         let invite_token_secret = resolve_invite_token_secret(&config);
         let admin_invocation_runs = Arc::new(AdminInvocationStore::default());
         // Create service implementations (synchronous, in-memory mode)
@@ -541,10 +556,10 @@ impl BcsServer {
         )
         .expect("Eventing configuration must initialize");
         // Authentication selection (V1 API auth plan, Task 12): the legacy
-        // chain feeds the native Human router; an explicit [api.auth]
-        // replaces the V1 selection through the same assembly the durable
-        // path uses (N4 applies — the legacy gateway key is only consumed
-        // by the compat path that actually mounts it).
+        // chain feeds the native Human router; the explicit [api.auth] chain
+        // assembles the V1 selection through the same assembly the durable
+        // path uses. An absent section cannot reach this point (the
+        // required-auth check above already failed).
         let auth_config = crate::auth_wiring::resolve_auth_config(
             &config.auth,
             crate::config_loader::Environment::resolve().as_str(),
@@ -555,13 +570,9 @@ impl BcsServer {
             Some(identity_ports.auth_session_identity.clone()),
             group_session_secret_access.clone(),
         )
-        .expect("explicit [api.auth], when configured, must assemble at startup");
+        .expect("explicit [api.auth] must assemble at startup");
         let (principal_verifier, v1_origins, explicit_api_auth) =
-            super::auth_resources::resolve_v1_selection(
-                v1_selection,
-                gateway_principal_verifier.clone(),
-            )
-            .expect("in-memory server keeps a constructible authentication selection");
+            super::auth_resources::resolve_v1_selection(v1_selection);
         let user_identity_port = Some(identity_ports.user_identity.clone());
         let auth_session_identity = Some(identity_ports.auth_session_identity.clone());
         let auth_chain = Arc::new(crate::auth_wiring::build_auth_chain(

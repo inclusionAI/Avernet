@@ -367,6 +367,16 @@ class _InMemoryTodos:
     def get_source_binding(self, *, todo_id: str) -> TodoSourceInput | None:
         return None
 
+    def get_source_bindings(
+        self, *, todo_ids: tuple[str, ...]
+    ) -> dict[str, TodoSourceInput]:
+        return {}
+
+    def get_completed_at_by_todo_ids(
+        self, *, todo_ids: tuple[str, ...]
+    ) -> dict[str, datetime]:
+        return {}
+
     def list_stages(self, *, todo_id: str) -> tuple[TodoStageRecord, ...]:
         return ()
 

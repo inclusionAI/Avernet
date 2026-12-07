@@ -40,7 +40,7 @@ impl StoreInboxProducer {
             member: member(sid, schedule.activation)?, score: due.0 as f64,
         };
         let publish = async {
-            let _permit = self.io_permit().await?;
+            let _permit = self.write_permit().await?;
             self.inner.zset.add(&self.inner.layout.active(crate::layout::KeyLayout::shard_of(sid)?),
                 &[entry], ZAddMode::InsertOnly).await
                 .map_err(|e| crate::error::from_write(&e, "active_publication"))?;
@@ -111,7 +111,7 @@ impl StoreInboxProducer {
         let limit = std::num::NonZeroU32::new(members.len() as u32).ok_or_else(|| invalid("active_cleanup_batch"))?;
         let Some(granted) = self.inner.scan_budget.claim_log_page(ScanClass::Repair, limit)? else { return Ok(0) };
         members.truncate(granted.get() as usize);
-        let _permit = self.io_permit().await?;
+        let _permit = self.write_permit().await?;
         tokio::time::timeout(Duration::from_millis(500),
             self.inner.zset.remove(&self.inner.layout.active(shard), &members)).await
             .map_err(|_| unknown("active_cleanup"))?

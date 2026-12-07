@@ -122,7 +122,13 @@ impl LiveStory {
                     std::env::set_var(
                         "BCS_SECRET_LOOP_LIVE",
                         "test-only-gateway-principal-signing-key",
-                    )
+                    );
+                    // `create_test_config` carries the canonical explicit
+                    // gateway fixture, resolved through this env backend.
+                    std::env::set_var(
+                        "BCS_SECRET_BCS_API_PRINCIPAL_SIGNING_KEY",
+                        "test-only-gateway-principal-signing-key",
+                    );
                 };
             });
             config.database.sqlite.path = directory.path().join("nested-loop-live.db").to_string_lossy().into_owned();

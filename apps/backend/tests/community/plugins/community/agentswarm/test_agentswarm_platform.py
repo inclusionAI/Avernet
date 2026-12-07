@@ -1430,3 +1430,36 @@ class TestPersonaCollision:
         )
         assert second != first_id
         assert [w["bot_id"] for w in seen] == [second]
+
+
+class TestSessionModeOnTheEngineChannel:
+    """CONTINUE skips the reset; FRESH still resets."""
+
+    def test_a_continue_leg_does_not_reset_the_conversation(
+            self, monkeypatch):
+        # An eval retry must keep what the graded answer established, so it
+        # sends into the conversation as it stands instead of wiping it.
+        ws = _ScriptedEngineWs()
+        platform = _mk()
+        _patch_engine_routes(monkeypatch, ws)
+        from agentclaw.community.plugins.community.agentswarm.chat.base import (
+            SessionMode,
+        )
+        platform.chat("b1", "usage='retry'", owner_id="owner-1",
+                      session_key="agentswarm:r:a:1",
+                      continue_session=True)
+        # No reset frame: the conversation the key names continues.
+        assert [f["method"] for f in ws.sent_frames] == ["chat.send"]
+        assert ws.sent_frames[0]["params"]["sessionKey"] == "agentswarm:r:a:1"
+
+    def test_a_fresh_leg_still_resets_before_sending(self, monkeypatch):
+        # The default path is unchanged: a replay must not inherit history.
+        ws = _ScriptedEngineWs()
+        platform = _mk()
+        _patch_engine_routes(monkeypatch, ws)
+        platform.chat("b1", "objective='x'", owner_id="owner-1",
+                      session_key="agentswarm:r:a:1",
+                      continue_session=False)
+        assert [f["method"] for f in ws.sent_frames] == [
+            "sessions.reset", "chat.send",
+        ]

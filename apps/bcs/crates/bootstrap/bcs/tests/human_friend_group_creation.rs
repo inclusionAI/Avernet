@@ -130,6 +130,10 @@ async fn ordinary_group_admission_follows_live_human_friend_edges() {
             "BCS_SECRET_HUMAN_FRIEND_GROUP_TEST",
             "test-only-group-signing-value",
         );
+        std::env::set_var(
+            "BCS_SECRET_BCS_API_PRINCIPAL_SIGNING_KEY",
+            "test-only-gateway-principal-signing-key",
+        );
     }
     let dir = helpers::create_temp_bots_dir();
     let mut config = helpers::create_test_config(&dir.path().into());

@@ -1,3 +1,6 @@
+import { heartbeatRecoveryExecution, verifyRecoveryExecution } from "./execution-control.js";
+import { recoveryTargetFingerprint, recoveryTargetSnapshot, messageTargetChange } from "./runtime-target.js";
+export { recoveryTargetSnapshot } from "./runtime-target.js";
 import { recoveryModelCredentials } from "./bot-configuration.js";
 import { definitiveEffect, effectRecheckPhase, effectRecheckReadTools, recheckError, recheckUnavailable } from "./effect-recheck.js";
 import { effectResumeDispatchExpired } from "./effect-resume.js";
@@ -41,38 +44,6 @@ function recoveryToolRequest(body: Record<string, unknown>): Record<string, unkn
   return { ...redactEvidenceValue(body) as Record<string, unknown>,
     requestDigest: createHash("sha256").update(comparableRequestPayload(body)).digest("hex") };
 }
-function recoveryTargetFingerprint(target: ResolvedBotTarget, ignorePublishVersion = false): string {
-  const runtimeIdentity = ignorePublishVersion && target.runtimeIdentity
-    ? { ...target.runtimeIdentity, version: undefined }
-    : target.runtimeIdentity;
-  const identity = [target.environment, target.ownerId, target.botId, target.provider, target.bindingId, target.deviceId, target.sandboxId ?? null, target.activeEngine ?? null];
-  if (target.deviceUuid || runtimeIdentity) identity.push(target.deviceUuid ?? null, target.providerDeviceId ?? null, JSON.stringify(runtimeIdentity ?? null));
-  return createHash("sha256").update(JSON.stringify(identity)).digest("hex");
-}
-
-export function recoveryTargetSnapshot(target: ResolvedBotTarget): AgentRuntimeTargetSnapshot {
-  const fingerprint = recoveryTargetFingerprint(target);
-  return { version: 1, fingerprint, reason: "task_created", target: { ...target, environment: target.environment as "pre" | "prod",
-    botType: target.botType === "service" ? "service" : "personal", botStatus: null, bindingStatus: null, observedAt: new Date().toISOString(), source: "clawweb_runtime_catalog" } };
-}
-
-function messageTargetChange(previous: AgentRuntimeTargetSnapshot["target"], current: ResolvedBotTarget): string {
-  const changes = [
-    ["发布版本", previous.runtimeIdentity?.version, current.runtimeIdentity?.version],
-    ["运行阶段", previous.runtimeIdentity?.stage, current.runtimeIdentity?.stage],
-    ["运行绑定", previous.bindingId, current.bindingId],
-    ["运行设备", previous.deviceId, current.deviceId],
-    ["运行实例", previous.deviceUuid, current.deviceUuid],
-    ["实例路由", previous.providerDeviceId, current.providerDeviceId],
-    ["沙箱", previous.sandboxId, current.sandboxId],
-    ["运行引擎", previous.activeEngine, current.activeEngine],
-    ["运行通道", previous.provider, current.provider],
-    ["运行环境", previous.environment, current.environment],
-  ].filter(([, before, after]) => (before ?? null) !== (after ?? null))
-    .map(([label, before, after]) => `${label}：${before ?? "未记录"} → ${after ?? "未记录"}`);
-  return `Bot 运行目标已变化${changes.length ? `（${changes.join("；")}）` : ""}，本次恢复消息未发送。`;
-}
-
 /** Business adapter over existing AIS dispatch, workload tickets, tool ledger and Bot runtime. */
 export class SessionRecoveryAgentService implements RecoveryAgentExecutor, SessionRecoveryAgentApi {
   private readonly executions: AgentExecutionService;
@@ -390,14 +361,7 @@ export class SessionRecoveryAgentService implements RecoveryAgentExecutor, Sessi
   }
   async verify(taskId: string, executionId: string, ticket: string, control = false, forBootstrap = false): Promise<RecoveryStoredTask> {
     const task = await this.required(taskId, forBootstrap);
-    if (!control && task.status === "canceled" && !task.execution?.effectRecheck) fail(409, "任务已停止");
-    if (!task.execution || task.execution.executionId !== executionId) fail(401, "执行身份已失效");
-    try {
-      if (control && task.execution.state === "ended") {
-        // Control-only read permits graceful exit; no mutation/tool routes use it.
-        this.executions.assertActive({ ...task.execution, state: "running", invalidatedAt: null, leaseExpiresAt: Number.MAX_SAFE_INTEGER }, ticket);
-      } else this.executions.assertActive(task.execution, ticket);
-    } catch { fail(401, "执行票据已失效或作用域不匹配"); }
+    verifyRecoveryExecution(task, executionId, ticket, this.executions, control);
     return task;
   }
   async bootstrap(task: RecoveryStoredTask) {
@@ -425,11 +389,8 @@ export class SessionRecoveryAgentService implements RecoveryAgentExecutor, Sessi
       }, tools: { logs_search: !!this.deps.logs, knowledge_read: true,
         runtime_inspect: true, session_read: task.request.target.engine !== "TE", supportedActionTypes: recheck ? [] : task.request.target.engine === "TE" ? ["engine_operation"] : ["container_command", "engine_operation"], engine: BotEngineOperations.capabilities(engine), trajectory_read: !!this.deps.trajectory && (!task.simulation || this.deps.trajectory.supportsHistoricalBoundary === true), nasSessionRead: task.request.target.engine !== "TE", nasRoots: this.deps.nasRoots ?? [], ocb_operation: false, apply_action: !recheck && !task.simulation && task.plan?.approvedAt != null, retry_message: !recheck && !task.simulation, reconcile_write: !recheck && !task.simulation } };
   }
-  async heartbeat(task: RecoveryStoredTask, sessionId?: string) {
-    if ((task.status === "canceled" && !task.execution?.effectRecheck) || task.execution?.state === "ended") return { state: "ended" };
-    if (sessionId !== undefined && (typeof sessionId !== "string" || !/^[A-Za-z0-9_.:-]{1,255}$/.test(sessionId))) fail(422, "观察会话 ID 无效");
-    const saved = await this.save(task, value => { if (value.execution?.executionId !== task.execution!.executionId) fail(401, "旧执行不能更新新执行心跳"); return { ...value, execution: this.executions.heartbeat(value.execution!, sessionId) }; });
-    return { state: saved.execution!.state, leaseExpiresAt: saved.execution!.leaseExpiresAt };
+  async heartbeat(taskId: string, executionId: string, ticket: string, sessionId?: string) {
+    return heartbeatRecoveryExecution(this.deps.tasks, this.executions, taskId, executionId, ticket, sessionId);
   }
   async sessionRead(task: RecoveryStoredTask, body: Record<string, unknown>) {
     if (task.request.target.engine === "TE") throw new SessionRecoveryError(422, "unsupported_session_read", "TE 通过 trajectory_read 读取 AIVision，不提供会话 API 读取");
@@ -726,6 +687,7 @@ export class SessionRecoveryAgentService implements RecoveryAgentExecutor, Sessi
       await this.deps.business().finishEffectRecheck(task.taskId, task.execution.executionId, judgment, fresh);
       return { ok: true };
     }
+    const source = { executionId: task.execution!.executionId, ticketDigest: task.execution!.ticketDigest, phase: task.phase };
     // Compatibility for packages deployed before the generic handoff result.
     if (body.kind === "blocked" && body.reason === "mcp_permission_required") body = { ...body, kind: "owner_handoff", effect: "not_recovered" };
     if (body.phase !== task.phase) fail(409, "回报不对应当前阶段，请重新读取任务");
@@ -735,14 +697,14 @@ export class SessionRecoveryAgentService implements RecoveryAgentExecutor, Sessi
       await this.release(task, true);
     } else if (body.kind === "assessment") {
       if (task.simulation) await this.deps.business().assessSimulation(task.taskId, task.version,
-        { decision: body.decision, summary: body.summary, evidence_ids: body.evidence_ids, ...(body.knowledge === undefined ? {} : { knowledge: body.knowledge }), ...(body.message === undefined ? {} : { message: body.message }) } as RecoverySimulationAssessment, body.final_summary);
-      else await this.deps.business().assess(task.taskId, task.version, { decision: body.decision as RecoveryAssessment["decision"], summary: body.summary as string, evidence_ids: body.evidence_ids as string[] }, body.final_summary);
+        { decision: body.decision, summary: body.summary, evidence_ids: body.evidence_ids, ...(body.knowledge === undefined ? {} : { knowledge: body.knowledge }), ...(body.message === undefined ? {} : { message: body.message }) } as RecoverySimulationAssessment, body.final_summary, source);
+      else await this.deps.business().assess(task.taskId, task.version, { decision: body.decision as RecoveryAssessment["decision"], summary: body.summary as string, evidence_ids: body.evidence_ids as string[] }, body.final_summary, source);
     } else if (body.kind === "observation") {
       const judgment = body.judgment as RecoveryJudgment;
       if (!judgment || !["recovered", "not_recovered", "unknown"].includes(judgment.effect)
         || typeof judgment.summary !== "string" || !Array.isArray(judgment.evidence_ids)) fail(422, "效果回报格式无效");
       this.validateDeliveryResponse(task, judgment.delivery, judgment.response);
-      await this.deps.business().observe(task.taskId, task.version, judgment, [], body.final_summary);
+      await this.deps.business().observe(task.taskId, task.version, judgment, [], body.final_summary, source);
     } else if (body.kind === "plan") {
       const plan = body.plan as RecoveryPlan;
       if (Array.isArray(plan?.actions)) for (const action of plan.actions) {
@@ -751,11 +713,11 @@ export class SessionRecoveryAgentService implements RecoveryAgentExecutor, Sessi
         if (task.request.target.engine === "TE" && !action.engineOperation && !action.operationScope) fail(422, "TE 方案动作必须声明 operationScope 或参考 Engine 请求");
         if (action.engineOperation) BotEngineOperations.validate(task.runtimeTarget?.target.activeEngine ?? { OC: "openclaw", CC: "claude_code", TE: "teclaw" }[task.request.target.engine] as "openclaw" | "claude_code" | "teclaw", action.engineOperation, true);
       }
-      await this.deps.business().plan(task.taskId, task.version, plan, body.final_summary);
+      await this.deps.business().plan(task.taskId, task.version, plan, body.final_summary, source);
     }
     else if (body.kind === "apply") {
       if (typeof body.applicable !== "boolean" || typeof body.success !== "boolean" || typeof body.summary !== "string") fail(422, "执行回报格式无效");
-      await this.deps.business().finishApply(task.taskId, task.version, { applicable: body.applicable, success: body.success, summary: body.summary }, body.final_summary);
+      await this.deps.business().finishApply(task.taskId, task.version, { applicable: body.applicable, success: body.success, summary: body.summary }, body.final_summary, source);
     } else if (body.kind === "owner_handoff") {
       if (typeof body.summary !== "string" || !body.summary.trim()) fail(422, "Owner 转交需要保留完整调查说明");
       const handoff = body.handoff === undefined ? undefined : parseOwnerHandoffContent(body.handoff);
@@ -766,7 +728,7 @@ export class SessionRecoveryAgentService implements RecoveryAgentExecutor, Sessi
         if (!request || typeof request !== "object" || Array.isArray(request) || Object.keys(request).some(key => !["reason", "instructions"].includes(key))) fail(422, "Owner 续接事项格式无效");
         if (handoff && request.instructions !== undefined && request.instructions !== handoff.instructions) fail(422, "Owner 处理事项有冲突，请统一使用 handoff.instructions");
         await this.deps.business().requestOwner(task.taskId, task.version, { reason: request.reason as "permission", instructions: handoff?.instructions ?? request.instructions as string,
-          summary: handoff?.summary ?? body.summary as string, ...(handoff ? { reportSummary: body.summary as string } : {}), evidence_ids: body.evidence_ids as string[], executionId: task.execution!.executionId });
+          summary: handoff?.summary ?? body.summary as string, ...(handoff ? { reportSummary: body.summary as string } : {}), evidence_ids: body.evidence_ids as string[], executionId: task.execution!.executionId }, source);
         return { ok: true };
       }
       const hasJudgment = body.delivery !== undefined || body.response !== undefined;
@@ -774,14 +736,14 @@ export class SessionRecoveryAgentService implements RecoveryAgentExecutor, Sessi
       await this.deps.business().finishForOwnerHandoff(task.taskId, task.version,
         { summary: body.summary as string, ...(handoff ? { handoff } : {}), evidence_ids: body.evidence_ids as string[], executionId: task.execution!.executionId,
           ...(hasJudgment ? { delivery: body.delivery as RecoveryJudgment["delivery"], response: body.response as RecoveryJudgment["response"] } : {}),
-          effect: body.effect as Exclude<RecoveryJudgment["effect"], "not_intervened"> | undefined }, body.final_summary);
+          effect: body.effect as Exclude<RecoveryJudgment["effect"], "not_intervened"> | undefined }, body.final_summary, source);
     } else if (body.kind === "blocked" && typeof body.summary === "string") {
       if (task.simulation && body.reason === "user_continued") await this.deps.business().assessSimulation(task.taskId, task.version,
-        { decision: "user_continued", summary: body.summary, evidence_ids: body.evidence_ids as string[] }, body.final_summary);
+        { decision: "user_continued", summary: body.summary, evidence_ids: body.evidence_ids as string[] }, body.final_summary, source);
       else if (body.reason === "user_continued") await this.deps.business().finishForUserContinuation(task.taskId, task.version,
-        { summary: body.summary, evidence_ids: body.evidence_ids as string[], executionId: task.execution!.executionId }, body.final_summary);
+        { summary: body.summary, evidence_ids: body.evidence_ids as string[], executionId: task.execution!.executionId }, body.final_summary, source);
       else if (body.reason === "target_unavailable") await this.deps.business().finishForTargetUnavailable(task.taskId, task.version,
-        { summary: body.summary, evidence_ids: body.evidence_ids as string[], executionId: task.execution!.executionId }, body.final_summary);
+        { summary: body.summary, evidence_ids: body.evidence_ids as string[], executionId: task.execution!.executionId }, body.final_summary, source);
       else if (body.reason !== undefined && body.reason !== "insufficient_evidence") fail(422, "未知的结束原因。普通受阻请省略 reason；证据不足可使用 insufficient_evidence，保留当前阶段及证据缺口。user_continued 用于已核实的用户续聊，target_unavailable 需要 Provider 明确回执。按当前阶段回报，不改造业务判断以结束任务。");
       else {
         const insufficientEvidence = body.reason === "insufficient_evidence";
@@ -795,7 +757,7 @@ export class SessionRecoveryAgentService implements RecoveryAgentExecutor, Sessi
           if (task.phase === "observe" || task.phase === "verify") fail(422, "当前阶段需要 kind=observation，分别回报触达、响应及 recovered / not_recovered / unknown 效果；原任务未恢复不等于自愈执行失败，不能用普通 blocked 代替效果判断。证据不足用 unknown，不能补造恢复或未恢复。observe 中确认未恢复将进入完整方案；verify 中确认未恢复将结束处理。");
         }
         await this.deps.business().executionFailure(task.taskId, redactPersistableText(body.summary, 8000), task.execution!.executionId, false, body.final_summary,
-          insufficientEvidence ? "INSUFFICIENT_EVIDENCE" : undefined);
+          insufficientEvidence ? "INSUFFICIENT_EVIDENCE" : undefined, source);
       }
     }
     else fail(422, "未知业务回报类型");

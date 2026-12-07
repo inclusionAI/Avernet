@@ -73,6 +73,7 @@ pub(crate) struct Outgoing {
 }
 pub(crate) struct State {
     pub draining: bool,
+    pub quiescing: bool,
     pub stopped: bool,
     pub started: Instant,
     pub valid_until: Instant,
@@ -128,6 +129,7 @@ pub struct WorkerRuntime {
     pub(crate) timer_changed: tokio::sync::Notify,
     pub(crate) recovery_clock: std::sync::OnceLock<Arc<dyn Fn() -> TimestampMillis + Send + Sync>>,
     pub(crate) tick_guard: AsyncMutex<()>,
+    pub(crate) quiesced: tokio::sync::Notify,
     pub(crate) signals: Mutex<crate::wake::Signals>,
     pub(crate) processor_notify: tokio::sync::Notify,
     pub(crate) feeds: Mutex<BTreeMap<ShardId, SharedFeed>>,
@@ -268,6 +270,7 @@ impl WorkerRuntime {
             state: Mutex::new(State {
                 draining: false,
                 stopped: false,
+                quiescing: false,
                 started: Instant::now(),
                 valid_until,
                 last_heartbeat: started,
@@ -300,6 +303,7 @@ impl WorkerRuntime {
             timer_changed: Default::default(),
             recovery_clock: Default::default(),
             tick_guard: AsyncMutex::new(()),
+            quiesced: tokio::sync::Notify::new(),
             signals: Mutex::new(Default::default()),
             processor_notify: tokio::sync::Notify::new(),
             feeds: Mutex::new(BTreeMap::new()),
@@ -338,7 +342,8 @@ impl WorkerRuntime {
     /// detached tasks. The host calls drain from its shutdown hook, then signals
     /// stop. Stopping without drain deliberately falls back to lease expiration.
     pub async fn run(&self, stop: tokio::sync::watch::Receiver<bool>) -> Result<(), RuntimeError> {
-        if *stop.borrow() {
+        let quiesced = self.quiesced.notified();
+        if *stop.borrow() || self.state()?.stopped {
             return Ok(());
         }
         let mut heartbeat_stop = stop.clone();
@@ -374,7 +379,12 @@ impl WorkerRuntime {
                 }
             }
         };
-        tokio::select! {result=heartbeat=>result,result=scanning=>result,result=self.run_cold_timers(timer_stop)=>result}
+        tokio::select! {
+            _ = quiesced => Ok(()),
+            result = heartbeat => result,
+            result = scanning => result,
+            result = self.run_cold_timers(timer_stop) => result,
+        }
     }
     /// One bounded iteration. The caller may drive this from its existing task
     /// supervisor; this method never spawns an untracked detached loop.
@@ -694,7 +704,10 @@ impl WorkerRuntime {
             && state
                 .sessions
                 .get(&owner.sid)
-                .is_some_and(|s| s.acquired.ownership == *owner))
+                .is_some_and(|s| {
+                    s.acquired.ownership == *owner
+                        && (!state.quiescing || matches!(s.phase, Phase::Running | Phase::Unknown))
+                }))
     }
     pub fn begin_round(&self, sid: &Sid) -> Result<AcquiredSession, RuntimeError> {
         let mut state = self.state()?;

@@ -16,7 +16,8 @@ function formatDateTime(value?: string): string {
 }
 
 function sourceName(todo: TodoRecord): string {
-  return todo.sourceType === 'dima' ? 'Dima 导入' : '手动创建';
+  if (todo.sourceType !== 'dima') return '手动创建';
+  return todo.sourceImportMode === 'automatic' ? 'Dima 自动导入' : 'Dima 手动导入';
 }
 
 export function TodoDetailSidebar({ todo, currentSpaceName }: TodoDetailSidebarProps) {

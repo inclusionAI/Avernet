@@ -1,4 +1,3 @@
-import { PageHeader } from '@/components/Common/PageHeader';
 import { Button } from '@/components/ui';
 import type { TaskEscortParityContext } from '@/domain/taskEscortParity/types';
 import {
@@ -64,11 +63,10 @@ export function WorkspaceIntroduction({ context }: { context: TaskEscortParityCo
 
   return (
     <div className="task-escort-introduction">
-      <PageHeader title="任务护航" description="围绕工作流的每一次执行，完成「观测 → 诊断 → 优化 → 验证」。" />
       <section className="escort-intro-hero" aria-labelledby={titleId}>
         <div className="escort-intro-copy">
-          <div className="mb-5 flex items-center gap-2 text-xs text-primary">
-            <ShieldCheck className="size-4" aria-hidden />
+          <div className="escort-intro-eyebrow">
+            <ShieldCheck aria-hidden />
             工作流可靠性 · 从一次运行开始
           </div>
           <h2 id={titleId}>
@@ -76,12 +74,12 @@ export function WorkspaceIntroduction({ context }: { context: TaskEscortParityCo
             <br />
             让每次改进有据可依。
           </h2>
-          <p className="mt-4 max-w-lg text-[13px] leading-7 text-muted-foreground">
+          <p className="escort-intro-description">
             把分散的运行记录，变成可审阅的改进线索。
             <br />
             通过工作流编排串联观测、诊断、优化与验证，让你看清异常发生在哪里，也掌握下一步如何改进。
           </p>
-          <div className="mt-6 flex flex-wrap gap-3">
+          <div className="escort-intro-actions">
             <Button
               disabled={!creationReady}
               aria-describedby={!creationReady ? unavailableId : undefined}
@@ -96,7 +94,7 @@ export function WorkspaceIntroduction({ context }: { context: TaskEscortParityCo
               请先加载当前用户身份后再新建工作流。
             </p>
           )}
-          <p className="mt-4 flex items-start gap-1.5 text-[11px] leading-5 text-muted-foreground">
+          <p className="escort-intro-assurance">
             <Check className="mt-0.5 size-3.5 shrink-0" aria-hidden />
             先审阅，再应用；验证之后，才成为可复用经验。
           </p>
@@ -109,7 +107,7 @@ export function WorkspaceIntroduction({ context }: { context: TaskEscortParityCo
           <div className="escort-intro-loop">
             <ol className="escort-intro-loop-steps" aria-label="护航闭环">
               {loop.map(({ icon: Icon, code, title, description }, index) => (
-                <li key={code} className="min-w-0 rounded-lg border border-border bg-card p-3.5">
+                <li key={code} className="escort-intro-loop-step">
                   <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                     <Icon className="size-4 text-primary" aria-hidden />
                     <span className="font-mono text-[10px] text-muted-foreground">
@@ -125,14 +123,14 @@ export function WorkspaceIntroduction({ context }: { context: TaskEscortParityCo
             <ArrowDown className="escort-intro-arrow escort-intro-arrow-second" aria-hidden />
             <ArrowLeft className="escort-intro-arrow escort-intro-arrow-third" aria-hidden />
           </div>
-          <p className="mt-4 flex items-start gap-2 border-t border-dashed border-primary/20 pt-3 text-[10px] leading-5 text-muted-foreground">
+          <p className="escort-intro-loop-foot">
             <Undo2 className="mt-0.5 size-3.5 shrink-0 text-primary" aria-hidden />
             验证证据 → 可复用经验 → 为下一次运行提供参考
           </p>
         </figure>
       </section>
-      <section className="border-t border-border py-7" aria-labelledby={benefitId}>
-        <div className="mb-6 flex flex-wrap items-baseline justify-between gap-2">
+      <section className="escort-intro-section" aria-labelledby={benefitId}>
+        <div className="escort-intro-section-head">
           <h2 id={benefitId} className="text-base font-semibold">
             不止发现异常，更让改进形成闭环
           </h2>
@@ -151,7 +149,7 @@ export function WorkspaceIntroduction({ context }: { context: TaskEscortParityCo
           ))}
         </div>
       </section>
-      <section className="escort-intro-start rounded-xl border border-border bg-muted/30 p-6" aria-labelledby={startId}>
+      <section className="escort-intro-start" aria-labelledby={startId}>
         <div>
           <span className="text-[11px] text-primary">如何开始</span>
           <h2 id={startId} className="my-2 text-sm font-semibold">
@@ -159,7 +157,7 @@ export function WorkspaceIntroduction({ context }: { context: TaskEscortParityCo
           </h2>
           <p className="text-[11px] leading-6 text-muted-foreground">新建草稿从零配置，不会自动部署或执行。</p>
         </div>
-        <ol className="grid gap-5 sm:grid-cols-3">
+        <ol className="escort-intro-start-steps">
           {steps.map(({ title, description }, index) => (
             <li key={title}>
               <span className="mb-2 block font-mono text-[10px] text-primary">0{index + 1}</span>

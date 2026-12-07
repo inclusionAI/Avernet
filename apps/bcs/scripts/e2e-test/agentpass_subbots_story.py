@@ -12,11 +12,17 @@ import hashlib
 import hmac
 import json
 import os
+from pathlib import Path
+import sys
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from local_principal_env import PRINCIPAL_ENV, resolve_local_principal_env  # noqa: E402
 
 
 class Story:
@@ -98,10 +104,7 @@ class Story:
             )
 
     def signed_bot(self, bot, parent):
-        key = os.environ.get(
-            "AVERNET_SECRET_PRINCIPAL_SIGNING_KEY_VALUE",
-            "avernet-dev-signing-key-NOT-FOR-PROD",
-        )
+        key = resolve_local_principal_env(os.environ)[PRINCIPAL_ENV]
         now = int(time.time())
         claims = {
             "iss": "gateway",

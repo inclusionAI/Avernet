@@ -2,6 +2,7 @@
 import TaskEscortPage from '@/pages/TaskEscort';
 import { backendRequest } from '@/services/backendApi/httpClient';
 import { taskEscortService } from '@/services/taskEscort/taskEscortService';
+import '@testing-library/jest-dom';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { history } from '@umijs/max';
 
@@ -98,12 +99,38 @@ it('writes the shared period, preserves it away/back, and restores global reques
   expect(screen.getByRole('button', { name: '30天' }).getAttribute('aria-pressed')).toBe('true');
   act(() => history.forward());
   await expectDays(7);
-  fireEvent.click(screen.getByRole('button', { name: '运行概览' }));
+  fireEvent.click(screen.getByRole('tab', { name: '运行概览' }));
   await screen.findAllByText('real-a');
+  expect(new URLSearchParams(history.location.search).get('view')).toBe('runs');
   expect(new URLSearchParams(history.location.search).get('period')).toBe('7d');
-  fireEvent.click(screen.getByRole('button', { name: '数据大盘' }));
+  expect(new URLSearchParams(history.location.search).get('keep')).toBe('yes');
+  expect(history.location.hash).toBe('#detail');
+  expect(screen.queryByRole('tab', { name: '数据大盘' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: '数据大盘' })).not.toBeInTheDocument();
+  const runsSearch = history.location.search;
+  // Dashboard is intentionally deep-link-only, not one of the six workflow tabs.
+  const dashboardQuery = new URLSearchParams(runsSearch);
+  dashboardQuery.set('view', 'dashboard');
+  dashboardQuery.delete('tab');
+  dashboardQuery.delete('evoTab');
+  const overviewReads = () => request.mock.calls.filter(([url]) => url.endsWith('/dashboard/overview')).length;
+  const beforeReturn = overviewReads();
+  act(() => history.push(`${history.location.pathname}?${dashboardQuery}${history.location.hash}`));
   await screen.findByText('1,234');
+  await waitFor(() => expect(overviewReads()).toBeGreaterThan(beforeReturn));
   await expectDays(7);
+  expect(new URLSearchParams(history.location.search).get('view')).toBe('dashboard');
+  expect(new URLSearchParams(history.location.search).get('period')).toBe('7d');
+  act(() => history.back());
+  await screen.findAllByText('real-a');
+  expect(history.location.search).toBe(runsSearch);
+  expect(screen.getByRole('tab', { name: '运行概览', selected: true })).toBeInTheDocument();
+  const beforeForward = overviewReads();
+  act(() => history.forward());
+  await screen.findByText('1,234');
+  await waitFor(() => expect(overviewReads()).toBeGreaterThan(beforeForward));
+  await expectDays(7);
+  expect(screen.getByRole('button', { name: '7天' })).toHaveAttribute('aria-pressed', 'true');
   expect(new URLSearchParams(history.location.search).get('keep')).toBe('yes');
   expect(history.location.hash).toBe('#detail');
   expect(workspaceApi.listWorkflows).not.toHaveBeenCalled();

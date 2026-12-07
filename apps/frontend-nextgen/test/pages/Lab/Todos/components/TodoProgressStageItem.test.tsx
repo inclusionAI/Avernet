@@ -195,3 +195,15 @@ test('进度产物只展示名称和摘要，不提供预览下载入口', () =>
   expect(screen.queryByRole('button', { name: '预览' })).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: '下载' })).not.toBeInTheDocument();
 });
+
+test('阶段徽标使用待自动处理与待人工介入的新文案', () => {
+  const { rerenderStage } = renderStage(stage({ status: 'not_started' }));
+
+  expect(screen.getByText('待自动处理')).toBeInTheDocument();
+  expect(screen.queryByText('未开始')).not.toBeInTheDocument();
+
+  rerenderStage(stage({ status: 'pending_action' }));
+
+  expect(screen.getByText('待人工介入')).toBeInTheDocument();
+  expect(screen.queryByText('等待处理')).not.toBeInTheDocument();
+});

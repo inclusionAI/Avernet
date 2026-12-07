@@ -285,7 +285,10 @@ def _source(**overrides: Any) -> TodoSourceInput:
         "item_id": "item_1",
         "url": None,
         "updated_at": NOW.isoformat(),
-        "metadata": {"processor_id": "user_2"},
+        "metadata": {
+            "processor_id": "user_2",
+            "processor_name": "Dima 负责人",
+        },
     }
     values.update(overrides)
     return TodoSourceInput(**values)
@@ -531,12 +534,70 @@ def test_any_rule_reader_can_create_with_rule_owned_scope() -> None:
                 revision_id="team_rev_1",
             ),
             "owner": TodoOwnerInput(
-                user_id="user_1",
-                user_name="user_1",
+                user_id="user_2",
+                user_name="Dima 负责人",
             ),
-            "source": _source(),
+            "source": _source(import_mode="automatic"),
         }
     ]
+
+
+@pytest.mark.parametrize("missing_field", ["processor_id", "processor_name"])
+def test_create_from_rule_requires_dima_processor_identity(
+    missing_field: str,
+) -> None:
+    service, _, _, todos = _service()
+    rule = service.create_rule(
+        name="自动导入",
+        space_id=7,
+        actor_id="user_1",
+        source_container_ids=("W1",),
+        filter_text="all",
+        bot_id="team_1",
+        scheduler_bot_id="scheduler_bot",
+    )
+    metadata = dict(_source().metadata)
+    metadata.pop(missing_field)
+
+    with pytest.raises(ValidationError, match=missing_field):
+        service.create_todo_from_rule(
+            rule_id=rule.rule_id,
+            title="Imported task",
+            description="Created by an external Agent",
+            source=_source(metadata=metadata),
+        )
+
+    assert todos.calls == []
+
+
+def test_create_from_rule_keeps_non_member_dima_processor_as_owner() -> None:
+    service, _, _, todos = _service()
+    rule = service.create_rule(
+        name="自动导入",
+        space_id=7,
+        actor_id="user_1",
+        source_container_ids=("W1",),
+        filter_text="all",
+        bot_id="team_1",
+        scheduler_bot_id="scheduler_bot",
+    )
+
+    service.create_todo_from_rule(
+        rule_id=rule.rule_id,
+        title="Imported task",
+        description="Created by an external Agent",
+        source=_source(
+            metadata={
+                "processor_id": "external_owner",
+                "processor_name": "空间外负责人",
+            }
+        ),
+    )
+
+    assert todos.calls[-1]["owner"] == TodoOwnerInput(
+        user_id="external_owner",
+        user_name="空间外负责人",
+    )
 
 
 def test_process_item_creates_todo_and_checkpoint_in_one_service_call() -> None:
@@ -658,6 +719,31 @@ def test_process_item_failure_creates_failed_checkpoint() -> None:
     assert repository.checkpoint_calls[-1].detail.startswith(
         "RuntimeError: provider unavailable"
     )
+
+
+def test_process_item_missing_dima_processor_creates_failed_checkpoint() -> None:
+    service, repository, _, todos = _service()
+    rule = service.create_rule(
+        name="自动导入",
+        space_id=7,
+        actor_id="user_1",
+        source_container_ids=("W1",),
+        filter_text="all",
+        bot_id="team_1",
+        scheduler_bot_id="scheduler_bot",
+    )
+
+    result = service.process_item(
+        rule_id=rule.rule_id,
+        title="Imported task",
+        description="Prepared by the scheduler Bot",
+        source=_source(metadata={"processor_id": "user_2"}),
+    )
+
+    assert result.status is TodoAutoImportProgressStatus.FAILED
+    assert result.todo_id is None
+    assert "processor_name" in repository.checkpoint_calls[-1].detail
+    assert todos.calls == []
 
 
 def test_create_from_rule_rejects_disabled_or_unconfigured_source() -> None:

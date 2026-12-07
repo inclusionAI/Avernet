@@ -27,7 +27,7 @@ def _write_bcs_reports(reports_dir: Path, endpoint_overall: str) -> None:
     bcs_dir.mkdir(parents=True)
     (bcs_dir / "oauth_e2e.json").write_text(json.dumps({
         "status": "passed",
-        "scenarios": ["mixed-sqlite", "mixed-memory", "compatibility-and-chain-selection", "pending-capacity", "startup-validation"],
+        "scenarios": ["mixed-sqlite", "mixed-memory", "explicit-chain-selection", "pending-capacity", "startup-validation"],
         "checks": [{"path": "/auth/url", "status": 200}],
         "provider_calls": {"authorize": 1, "exchange": 1, "userinfo": 1},
     }))

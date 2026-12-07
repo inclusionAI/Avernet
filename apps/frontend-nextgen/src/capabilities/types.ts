@@ -68,8 +68,15 @@ export interface CapabilityResult<T> {
  * - 句柄对消费方不透明；一次动作生命周期内持有并回传即可。
  */
 export interface PerfTelemetry {
-  /** 交互动作开始（如 'send_msg'；action 为产品语义常量）。返回动作句柄或 null。 */
-  actionStart: (action: string, context?: { sessionKey?: string }) => string | null;
+  /**
+   * 交互动作开始（如 'send_msg'；action 为产品语义常量）。返回动作句柄或 null。
+   * dims：产品维度切分（入口/标注等，进 business_dims 只做看板切分）——与
+   * sessionKey 的推断语义分开（sessionKey 参与会话视角归因）。
+   */
+  actionStart: (
+    action: string,
+    context?: { sessionKey?: string; dims?: Record<string, string | number | boolean> },
+  ) => string | null;
   /** 声明该动作伴随流式响应（实现方据此观测流时延；无流动作不调）。 */
   markStreamExpected: (handle: string) => void;
   /**
@@ -83,6 +90,11 @@ export interface PerfTelemetry {
   markFirstFeedback: (handle: string) => void;
   /** 动作终结。failStage 为实现方约定的失败分段词表（如 'request' | 'render'）。 */
   actionEnd: (handle: string, terminal: 'success' | 'failed' | 'cancelled', failStage?: string) => void;
+  /**
+   * 最终正文渲染完成回执（Q0"完整回复"口径的 response_visible_end 端内侧）。
+   * 幂等：首个有效调用置值，后续 no-op；须在动作终结前调用（终结后传出 no-op）。
+   */
+  markBodyRenderComplete: (handle: string) => void;
   /** 核心数据接口成功回执：业务确认数据"真的可用"时调（空态也须确认过请求成功）。 */
   markRequestReady: (key: string) => void;
   /** 核心元素渲染就绪回执（键由消费方按页面语义命名，实现方按契约集匹配）。 */

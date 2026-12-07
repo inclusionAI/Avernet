@@ -7,7 +7,7 @@ import uuid
 from datetime import datetime, timezone
 
 from injector import inject
-from sqlalchemy import asc, case, or_
+from sqlalchemy import asc, desc, func, or_
 from sqlalchemy.exc import IntegrityError
 
 from agentclaw.community.core.repository.implementations.task.todos.models import (
@@ -17,6 +17,9 @@ from agentclaw.community.core.repository.implementations.task.todos.models impor
     TodoModel,
     TodoSourceBindingModel,
     TodoStageInstanceModel,
+)
+from agentclaw.community.core.repository.implementations.task.todos.todo_owner_filter import (
+    todo_owner_filter,
 )
 from agentclaw.community.core.repository.protocols.task.todos import (
     TodoRepositoryProtocol,
@@ -28,12 +31,15 @@ from agentclaw.community.core.task.todos.errors import (
 )
 from agentclaw.community.core.task.todos.models import (
     AcceptanceVerdict,
-    TODO_STATUS_ORDER,
     TodoPage,
     TodoRecord,
     TodoStatus,
 )
-from agentclaw.community.core.task.todos.source_models import TodoSourceInput
+from agentclaw.community.core.task.todos.source_models import (
+    TODO_SOURCE_IMPORT_MODE_METADATA_KEY,
+    TodoSourceImportMode,
+    TodoSourceInput,
+)
 from agentclaw.community.core.task.todos.stage_outcome_models import (
     TodoStageOutcome,
     TodoStageOutcomeKind,
@@ -174,12 +180,7 @@ class TodoRepository(TodoRepositoryProtocol):
                             source_item_id=source.item_id,
                             source_url=source.url,
                             source_updated_at=source.updated_at,
-                            source_metadata_json=json.dumps(
-                                source.metadata,
-                                ensure_ascii=False,
-                                sort_keys=True,
-                                separators=(",", ":"),
-                            ),
+                            source_metadata_json=self._source_metadata_json(source),
                             imported_by=created_by,
                             env=get_current_env(),
                             avernet_tenant=get_current_avernet_tenant(),
@@ -284,15 +285,41 @@ class TodoRepository(TodoRepositoryProtocol):
             source_item_id=source.item_id,
             source_url=source.url,
             source_updated_at=source.updated_at,
-            source_metadata_json=json.dumps(
-                source.metadata,
-                ensure_ascii=False,
-                sort_keys=True,
-                separators=(",", ":"),
-            ),
+            source_metadata_json=TodoRepository._source_metadata_json(source),
             imported_by=imported_by,
             env=get_current_env(),
             avernet_tenant=get_current_avernet_tenant(),
+        )
+
+    @staticmethod
+    def _source_input(row: TodoSourceBindingModel) -> TodoSourceInput:
+        metadata = json.loads(row.source_metadata_json or "{}")
+        raw_import_mode = metadata.pop(
+            TODO_SOURCE_IMPORT_MODE_METADATA_KEY,
+            "manual",
+        )
+        import_mode: TodoSourceImportMode = (
+            "automatic" if raw_import_mode == "automatic" else "manual"
+        )
+        return TodoSourceInput(
+            source_type=row.source_type,
+            container_id=row.source_container_id,
+            item_id=row.source_item_id,
+            url=row.source_url,
+            updated_at=row.source_updated_at,
+            metadata=metadata,
+            import_mode=import_mode,
+        )
+
+    @staticmethod
+    def _source_metadata_json(source: TodoSourceInput) -> str:
+        metadata = dict(source.metadata)
+        metadata[TODO_SOURCE_IMPORT_MODE_METADATA_KEY] = source.import_mode
+        return json.dumps(
+            metadata,
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
         )
 
     def get_source_binding(self, *, todo_id: str) -> TodoSourceInput | None:
@@ -307,16 +334,48 @@ class TodoRepository(TodoRepositoryProtocol):
                 )
                 .one_or_none()
             )
-            if row is None:
-                return None
-            return TodoSourceInput(
-                source_type=row.source_type,
-                container_id=row.source_container_id,
-                item_id=row.source_item_id,
-                url=row.source_url,
-                updated_at=row.source_updated_at,
-                metadata=json.loads(row.source_metadata_json or "{}"),
+            return None if row is None else self._source_input(row)
+
+    def get_source_bindings(
+        self, *, todo_ids: tuple[str, ...]
+    ) -> dict[str, TodoSourceInput]:
+        if not todo_ids:
+            return {}
+        with self._db.orm_session() as db:
+            rows = (
+                db.query(TodoSourceBindingModel)
+                .filter(
+                    TodoSourceBindingModel.todo_id.in_(todo_ids),
+                    TodoSourceBindingModel.env == get_current_env(),
+                    TodoSourceBindingModel.avernet_tenant
+                    == get_current_avernet_tenant(),
+                )
+                .all()
             )
+            return {row.todo_id: self._source_input(row) for row in rows}
+
+    def get_completed_at_by_todo_ids(
+        self, *, todo_ids: tuple[str, ...]
+    ) -> dict[str, datetime]:
+        if not todo_ids:
+            return {}
+        with self._db.orm_session() as db:
+            rows = (
+                db.query(
+                    TodoStageInstanceModel.todo_id,
+                    func.max(TodoStageInstanceModel.completed_at),
+                )
+                .filter(
+                    TodoStageInstanceModel.todo_id.in_(todo_ids),
+                    TodoStageInstanceModel.completed_at.isnot(None),
+                    TodoStageInstanceModel.env == get_current_env(),
+                    TodoStageInstanceModel.avernet_tenant
+                    == get_current_avernet_tenant(),
+                )
+                .group_by(TodoStageInstanceModel.todo_id)
+                .all()
+            )
+            return {todo_id: completed_at for todo_id, completed_at in rows}
 
     def bind_product_collet(
         self, *, todo_id: str, product_collet_id: int
@@ -398,9 +457,9 @@ class TodoRepository(TodoRepositoryProtocol):
         status: TodoStatus | None,
         bot_id: str | None,
         template_id: str | None = None,
+        owner_id: str | None = None,
         page: int,
         page_size: int,
-        order_by_status: bool = True,
     ) -> TodoPage:
         with self._db.orm_session() as db:
             query = self._scoped_query(db).filter(TodoModel.space_id == space_id)
@@ -419,19 +478,11 @@ class TodoRepository(TodoRepositoryProtocol):
                 query = query.filter(TodoModel.bot_id == bot_id)
             if template_id is not None:
                 query = query.filter(TodoModel.template_id == template_id)
+            if owner_id is not None:
+                query = query.filter(todo_owner_filter(db, owner_id=owner_id))
             total = query.count()
-            order_by = [asc(TodoModel.gmt_create), asc(TodoModel.id)]
-            if status is None and order_by_status:
-                status_priority = case(
-                    *(
-                        (TodoModel.status == status_.value, index)
-                        for index, status_ in enumerate(TODO_STATUS_ORDER)
-                    ),
-                    else_=len(TODO_STATUS_ORDER),
-                )
-                order_by.insert(0, status_priority)
             rows = (
-                query.order_by(*order_by)
+                query.order_by(desc(TodoModel.gmt_modified), desc(TodoModel.id))
                 .offset((page - 1) * page_size)
                 .limit(page_size)
                 .all()

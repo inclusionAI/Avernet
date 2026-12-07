@@ -131,7 +131,7 @@ it("authorizes a terminal stop, invalidates tools, retries only the remote stop 
   expect(stopped.timeline.find(event => event.kind === "termination")!.payload.actor_id).toBe("owner");
   const ticket = submissions[0].input.credentials.executionTicket;
   await expect(agent.verify(task.taskId, task.execution!.executionId, ticket)).rejects.toMatchObject({ status: 409 });
-  expect(await agent.heartbeat(stopped)).toEqual({ state: "ended" });
+  expect(await agent.heartbeat(stopped.taskId, stopped.execution!.executionId, ticket)).toEqual({ state: "ended" });
   await expect(agent.retryMessage(task, { clientRequestId: "stopped-send", purpose: "继续", message: "继续" })).rejects.toMatchObject({ reason: "task_state" });
   expect(await service.terminate(task.taskId, { userId: "admin", isAdmin: true })).toMatchObject({ status: "canceled", termination: { status: "remote_stopped" } });
   expect((await current(task.taskId)).version).toBe(version);
