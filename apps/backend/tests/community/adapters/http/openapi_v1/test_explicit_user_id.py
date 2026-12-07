@@ -136,8 +136,6 @@ _NO_USER_DIMENSION = {
     ("post", f"{PUBLIC_API_PREFIX}/bots/market/skills"),
     ("post", f"{PUBLIC_API_PREFIX}/bots/market/mcp-servers"),
     ("post", f"{PUBLIC_API_PREFIX}/bots/market/skill-center/skills"),
-    ("get", f"{PUBLIC_API_PREFIX}/bots/market/clis"),
-    ("get", f"{PUBLIC_API_PREFIX}/bots/market/clis/{{cli_code}}"),
     # Public Skill Center status and tag catalogues are tenant-wide reads.
     ("get", f"{PUBLIC_API_PREFIX}/bots/skills/{{skill_code}}/publish/status"),
     ("get", f"{PUBLIC_API_PREFIX}/bots/market/skill-center/tags"),
@@ -231,6 +229,10 @@ _DIRECTORY_USER_ID = {("get", f"{PUBLIC_API_PREFIX}/org/user")}
 # caller-selectable ``user_id``. They may still document a domain-specific 403
 # (the Join Request operation is mounted with the Space authorization errors).
 _AUTHENTICATED_SELF = {
+    # Market CLI visibility, including catalog access, uses the authenticated user.
+    ("get", f"{PUBLIC_API_PREFIX}/bots/market/clis"),
+    ("get", f"{PUBLIC_API_PREFIX}/bots/market/clis/availability"),
+    ("get", f"{PUBLIC_API_PREFIX}/bots/market/clis/{{cli_code}}"),
     (
         "post",
         f"{PUBLIC_API_PREFIX}/collaboration/tasks/bot-grants/reconcile",
@@ -255,6 +257,7 @@ _AUTHENTICATED_SELF = {
 #: base response table instead of ``USER_SCOPED_ERROR_RESPONSES``.
 _AUTHENTICATED_SELF_WITHOUT_403 = {
     ("get", f"{PUBLIC_API_PREFIX}/bots/aicoding/work-items"),
+    ("get", f"{PUBLIC_API_PREFIX}/bots/market/clis/availability"),
 }
 #: Bot Logs is excluded for a different reason and must stay that way — see the
 #: "Naming the end user" note in ``openapi_v1/__init__.py``. Its own ``user_id``
@@ -461,7 +464,8 @@ _LOGS_PREFIX = f"{PUBLIC_API_PREFIX}/bots/logs"
 # Bot in the path too: path 240 -> 241.
 # CLI catalog detail adds a no-Bot operation: none 201 -> 202.
 # Three SkillSet CLI membership routes and CLI retry address their Bot: path 241 -> 245.
-_BOT_ID_PLACEMENT = {"path": 245, "query": 2, "none": 202}
+# Market CLI availability reads the caller's visibility: none 202 -> 203.
+_BOT_ID_PLACEMENT = {"path": 245, "query": 2, "none": 203}
 
 
 def _schema() -> dict:

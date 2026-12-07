@@ -16,7 +16,7 @@ from __future__ import annotations
 import asyncio
 from typing import Annotated
 
-from fastapi import APIRouter, Path, Query, Request
+from fastapi import APIRouter, Depends, Path, Query, Request
 from fastapi.responses import JSONResponse
 
 from agentclaw.community.adapters.http.openapi_v1.authorization import PublicAPIRoute
@@ -29,6 +29,10 @@ from agentclaw.community.adapters.http.openapi_v1.contracts import (
 from agentclaw.community.adapters.http.openapi_v1.engine_runtime.enums import RuntimeStage
 from agentclaw.community.adapters.http.openapi_v1.engine_runtime.params import OwnerIdDep
 from agentclaw.community.adapters.http.openapi_v1.errors_payloads import acli_operation_payload
+from agentclaw.community.adapters.http.openapi_v1.managed_cli_visibility import (
+    MANAGED_CLI_FORBIDDEN,
+    require_bot_cli_visible,
+)
 from agentclaw.community.adapters.http.openapi_v1.principal import UserIdDep
 from agentclaw.community.adapters.http.openapi_v1.responses import (
     accepted,
@@ -80,6 +84,7 @@ AsyncParam = Annotated[
 ]
 _ACCEPTED = {202: {"model": Envelope[AcliCliOperation],
                    "description": "Still running; poll `…/cli-operations/{operation_id}`."}}
+_MARKET_CLI = [Depends(require_bot_cli_visible)]
 
 
 async def _lock_epoch(
@@ -114,7 +119,10 @@ def _stage(stage: RuntimeStage | None) -> str | None:
     return stage.value if stage is not None else None
 
 
-@router.get("", response_model=Envelope[list[BotCliItem]])
+@router.get(
+    "", response_model=Envelope[list[BotCliItem]],
+    dependencies=_MARKET_CLI, responses=MANAGED_CLI_FORBIDDEN,
+)
 @envelope_errors
 async def list_bot_clis(
     bot_id: BotIdPath,
@@ -150,7 +158,10 @@ async def list_bot_clis(
     )
 
 
-@router.post("", response_model=Envelope[AddedBotCli], responses=_ACCEPTED)
+@router.post(
+    "", response_model=Envelope[AddedBotCli],
+    dependencies=_MARKET_CLI, responses={**_ACCEPTED, **MANAGED_CLI_FORBIDDEN},
+)
 @envelope_errors
 async def add_bot_cli(
     bot_id: BotIdPath,
@@ -184,7 +195,10 @@ async def add_bot_cli(
     )
 
 
-@router.delete("/{cli_code}", response_model=Envelope[Deleted], responses=_ACCEPTED)
+@router.delete(
+    "/{cli_code}", response_model=Envelope[Deleted],
+    dependencies=_MARKET_CLI, responses={**_ACCEPTED, **MANAGED_CLI_FORBIDDEN},
+)
 @envelope_errors
 async def remove_bot_cli(
     bot_id: BotIdPath,
@@ -213,7 +227,10 @@ async def remove_bot_cli(
     return deleted(request)
 
 
-@router.post("/{cli_code}/retry", status_code=202, response_model=Envelope[AcliCliOperation])
+@router.post(
+    "/{cli_code}/retry", status_code=202, response_model=Envelope[AcliCliOperation],
+    dependencies=_MARKET_CLI, responses=MANAGED_CLI_FORBIDDEN,
+)
 @envelope_errors
 async def retry_bot_cli(
     bot_id: BotIdPath,

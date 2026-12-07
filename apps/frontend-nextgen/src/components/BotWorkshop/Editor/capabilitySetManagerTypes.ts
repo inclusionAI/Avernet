@@ -7,6 +7,7 @@ export interface CapabilitySetManagerProps {
   authenticatedUserId?: string;
   ownerId?: string;
   cliOptions?: { serviceBot: boolean };
+  cliVisible?: boolean;
   sets: BotCapabilitySet[];
   mySkills: BotEditorSkill[];
   marketSkills: BotEditorSkill[];

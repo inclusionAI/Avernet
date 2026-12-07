@@ -235,6 +235,11 @@ def _pool_policy(
 class ConfigModule(Module):
     """Bind every typed config dataclass."""
 
+    @singleton
+    @provider
+    def managed_cli(self) -> cfg.ManagedCliConfig:
+        return cfg.ManagedCliConfig.model_validate(_user_config().get("managed_cli", {}))
+
     # ── Workspace ───────────────────────────────────────────────────
 
     @singleton

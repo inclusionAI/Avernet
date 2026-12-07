@@ -18,6 +18,7 @@ from typing import Annotated
 import httpx
 
 import jwt
+import pytest
 
 from agentclaw.community.adapters.http.openapi_v1.dependencies import PRINCIPAL_HEADER
 from agentclaw.community.core.repository.implementations.skill_center.cli_delivery_model import BotCliDelivery
@@ -86,6 +87,92 @@ def _seed_owner(world) -> None:
     make_staff_user(world, user_id=_OWNER_ID)
 
 
+@endpoint_test(
+    method="GET",
+    path="/openapi/v1/bots/market/clis/availability",
+    scenario="happy",
+    input=CaseInput(headers=_HEADERS),
+    seed=_seed_owner,
+    expect=ExpectSuccess(status=200, json_contains={"code": 200000, "data": {"visible": True}}),
+)
+def market_cli_availability_happy():
+    """The literal availability path returns the community default."""
+
+
+@endpoint_test(
+    method="GET",
+    path="/openapi/v1/bots/market/clis/availability",
+    scenario="unauthenticated",
+    input=CaseInput(),
+    seed=_seed_owner,
+    expect=ExpectError(status=401, json_contains={"code": 401000}),
+)
+def market_cli_availability_unauthenticated():
+    """The availability probe requires a verified principal."""
+
+
+def _seed_market_cli_disabled(world) -> None:
+    _seed_owner(world)
+    world.injector.binder.bind(cfg.ManagedCliConfig, to=cfg.ManagedCliConfig(
+        enabled=False, user_whitelist=["another-user"],
+    ))
+
+
+def _seed_market_cli_whitelisted(world) -> None:
+    _seed_owner(world)
+    world.injector.binder.bind(cfg.ManagedCliConfig, to=cfg.ManagedCliConfig(
+        enabled=False, user_whitelist=[_OWNER_ID],
+    ))
+
+
+@endpoint_test(
+    method="GET",
+    path="/openapi/v1/bots/market/clis/availability",
+    scenario="disabled",
+    input=CaseInput(headers=_HEADERS, query_params={"user_id": "another-user"}),
+    seed=_seed_market_cli_disabled,
+    expect=ExpectSuccess(status=200, json_contains={"data": {"visible": False}}),
+)
+def market_cli_availability_disabled():
+    """A query parameter cannot impersonate a whitelisted user."""
+
+
+@endpoint_test(
+    method="GET",
+    path="/openapi/v1/bots/market/clis/availability",
+    scenario="whitelisted",
+    input=CaseInput(headers=_HEADERS),
+    seed=_seed_market_cli_whitelisted,
+    expect=ExpectSuccess(status=200, json_contains={"data": {"visible": True}}),
+)
+def market_cli_availability_whitelisted():
+    """The caller's verified identity can override the deployment default."""
+
+
+@endpoint_test(
+    method="GET",
+    path="/openapi/v1/bots/market/clis",
+    scenario="disabled",
+    input=CaseInput(headers=_HEADERS, query_params={"user_id": "another-user"}),
+    seed=_seed_market_cli_disabled,
+    expect=ExpectError(status=403, json_contains={"code": 403000, "message": "Forbidden", "data": None}),
+)
+def market_cli_list_disabled():
+    """The catalog uses the same verified identity as its availability probe."""
+
+
+@endpoint_test(
+    method="GET",
+    path="/openapi/v1/bots/market/clis/{cli_code}",
+    scenario="disabled",
+    input=CaseInput(headers=_HEADERS, path_params={"cli_code": "example-cli"}),
+    seed=_seed_market_cli_disabled,
+    expect=ExpectError(status=403, json_contains={"code": 403000}),
+)
+def market_cli_detail_disabled():
+    """Availability is checked before calling the catalog service."""
+
+
 def _seed_bot(world, *, clis: list[str] | None = None) -> dict:
     """An active openclaw service bot with a running container and these grants."""
     _seed_owner(world)
@@ -109,6 +196,37 @@ def _seed_bot(world, *, clis: list[str] | None = None) -> dict:
     )
     install_fake_resolver(world)
     return bot
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("method", "path", "body"), [
+    ("GET", "clis", None),
+    ("POST", "clis", {"cli_code": "example-cli"}),
+    ("DELETE", "clis/example-cli", None),
+    ("POST", "clis/example-cli/retry", None),
+    ("GET", "skill-sets/1/clis", None),
+    ("PUT", "skill-sets/1/clis/example-cli", None),
+    ("DELETE", "skill-sets/1/clis/example-cli", None),
+])
+async def test_bot_market_cli_routes_are_disabled(world, async_client, method, path, body):
+    _seed_bot(world)
+    world.injector.binder.bind(cfg.ManagedCliConfig, to=cfg.ManagedCliConfig(enabled=False))
+    response = await async_client.request(
+        method, f"/openapi/v1/bots/{_BOT_ID}/{path}", headers=_HEADERS,
+        params=_QUERY | {"async": "true"}, json=body,
+    )
+    assert response.status_code == 403, response.text
+    assert response.json()["code"] == 403000, response.text
+
+
+@pytest.mark.asyncio
+async def test_market_cli_disabled_does_not_disable_skill_set_reads(world, async_client):
+    _seed_bot(world)
+    world.injector.binder.bind(cfg.ManagedCliConfig, to=cfg.ManagedCliConfig(enabled=False))
+    response = await async_client.get(
+        f"/openapi/v1/bots/{_BOT_ID}/skill-sets", headers=_HEADERS, params=_QUERY,
+    )
+    assert response.status_code == 200, response.text
 
 
 def _seed_bot_with_added_cli(world) -> None:
@@ -538,6 +656,23 @@ def search_cli_catalog_filters():
 )
 def get_cli_catalog_detail():
     """A canonical code resolves details without a bot."""
+
+
+def _seed_whitelisted_cli_catalog(world) -> None:
+    _seed_cli_catalog(world)
+    _seed_market_cli_whitelisted(world)
+
+
+@endpoint_test(
+    method="GET",
+    path="/openapi/v1/bots/market/clis/{cli_code}",
+    scenario="whitelisted",
+    input=CaseInput(path_params={"cli_code": "inspect-cli"}, headers=_HEADERS),
+    seed=_seed_whitelisted_cli_catalog,
+    expect=ExpectSuccess(status=200, json_contains={"data": {"cli_code": "inspect-cli"}}),
+)
+def get_cli_catalog_whitelisted():
+    """A whitelisted user can use the actual catalog while the switch is off."""
 
 
 @endpoint_test(

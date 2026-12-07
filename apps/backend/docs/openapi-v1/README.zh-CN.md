@@ -974,8 +974,14 @@ _已定案的决策（PR #610）：路径保持嵌套（`/openapi/v1/bots/mcp/..
 
 以下路径相对于 `/openapi/v1/bots/{bot_id}`，市场接口相对于 `/openapi/v1/bots`。
 
+客户端可在加载市场或 Bot 的 CLI 区块前探测可见性。`managed_cli.enabled` 为
+`false` 时，仅 `managed_cli.user_whitelist` 中的用户可查询目录、读写 CLI 成员、
+读取 Bot CLI 状态、执行 Direct 装卸及重试交付。其他已认证用户访问这些接口会收到
+HTTP `403`，业务码为 `403000`。设备启动继续供给 Default CLI。
+
 | 方法 | 路径 | 权限 | 用途 |
 |---|---|---|---|
+| GET | `/market/clis/availability` | 已认证调用方 | 返回当前认证用户的 `data.visible`。 |
 | GET | `/market/clis`、`/market/clis/{cli_code}` | 已认证调用方 | 查询公开且已发布的目录与详情。列表支持 `keyword`、`category`、`sort_by`、`page_no`、`page_size`。 |
 | GET | `/skill-sets/{set_id}/clis` | MEMBER | 读取技能集成员或该 Bot 适用的 Default CLI。 |
 | PUT / DELETE | `/skill-sets/{set_id}/clis/{cli_code}` | 显式 MEMBER + 编辑锁 | 添加或移除普通集成员，或恢复和排除 Default 供给。有效态变化后异步交付。 |

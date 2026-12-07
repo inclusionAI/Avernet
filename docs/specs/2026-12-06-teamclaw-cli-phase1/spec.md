@@ -233,6 +233,11 @@ flowchart LR
 | T10 · `bootstrap-auth` 与 Bootloader Step 4.6 | `device_service_router` + `cli_bootstrap` 透传 `stage` & `publish_id` 下发 `market_cli_runtime` 并兜底冻结集 Passport 授权；Bootloader `configure_managed_cli_path.py` 置顶 `/opt/agentclaw/bin`、`start_service.sh` Step 4.6 安全解包 + staging 原子替换 + 差集增量 / 方案 A 兜底 + `verify`/`online` fail-closed。 |
 | T11 · 跨仓回归与预发联调验收 | 覆盖线上关闭验证（市场隐藏 + API 403 + Default CLI 不受影响）、零市场 CLI 零影响、个人 Bot 批量合批封板与冷启动/差集恢复、服务 Bot 快路径与未封板自愈发布、回滚与 fail-closed 阻断、双仓单测/契约/架构门禁与独立 Review。 |
 
+**T7 Avernet 实现。** 市场和工坊共用可见性探测，关闭时隐藏工坊 CLI，并用
+标准 OpenAPI 权限码 `403000` 拒绝受管入口。Avernet 端点测试覆盖默认开放、
+关闭、白名单放行及按认证身份判定。企业配置、市场 Tab、Gateway schema 和实际发布
+需随企业扩展层集成验收。 [OpenAPI 契约](../../../apps/backend/docs/openapi-v1/README.zh-CN.md#cli-目录技能集成员与交付)
+
 ### 待外部核实项（不阻塞编码）
 
 - 确认 ARCA Pod 的本地临时盘 `ephemeral-storage` 上限满足 `/opt/agentclaw` + 临时解压缓冲（建议 ≥ 2 GiB）。

@@ -40,6 +40,7 @@ function read<T>(response: BackendApiEnvelope<T>): T {
 }
 
 export const botWorkshopCliService = {
+  getAvailability: controller.getAvailability,
   async searchMarket(keyword: string, page: number) {
     const result = read(await controller.searchMarket(keyword, page));
     return { items: result.items.map(mapCli), hasMore: result.has_more };

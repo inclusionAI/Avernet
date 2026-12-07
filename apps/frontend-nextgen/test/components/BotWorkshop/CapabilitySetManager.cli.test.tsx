@@ -128,6 +128,23 @@ afterEach(() => {
   globalThis.fetch = originalFetch;
 });
 
+test('市场 CLI 不可见时隐藏已有成员和添加入口，并跳过 CLI 请求', async () => {
+  const requests = setup({
+    props: {
+      cliVisible: false,
+      sets: [{
+        id: 'tools', name: '工具能力集', active: true, isDefault: false, skills: [], mcps: [],
+        clis: [{ code: member.cli_code, name: 'Example CLI' }],
+      }],
+    },
+  });
+  expect(screen.queryByText('Example CLI')).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: '添加 CLI' })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: '添加' }));
+  expect(within(screen.getByRole('dialog')).queryByRole('button', { name: 'CLI' })).not.toBeInTheDocument();
+  expect(requests).toHaveLength(0);
+});
+
 test('CLI Tab 搜索市场，添加和移除都使用当前能力集路径', async () => {
   const requests = setup();
   fireEvent.click(screen.getAllByRole('button', { name: '添加' })[0]);

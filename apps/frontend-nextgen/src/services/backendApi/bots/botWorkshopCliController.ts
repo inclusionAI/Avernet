@@ -28,6 +28,26 @@ export interface BotCliStateDto {
 const botPath = (botId: string) => `/openapi/v1/bots/${encodeURIComponent(botId)}`;
 const setClis = (botId: string, setId: string) => `${botPath(botId)}/skill-sets/${encodeURIComponent(setId)}/clis`;
 const cliPath = (botId: string, code: string) => `${botPath(botId)}/clis/${encodeURIComponent(code)}`;
+const availabilityTtl = 30_000;
+let availabilityCache: { userId: string; expiresAt: number; result: Promise<boolean> } | undefined;
+
+function getAvailability(userId?: string): Promise<boolean> {
+  if (userId && availabilityCache?.userId === userId && availabilityCache.expiresAt > Date.now()) {
+    return availabilityCache.result;
+  }
+  const result = backendRequest<BackendApiEnvelope<{ visible: boolean }>>(
+    '/openapi/v1/bots/market/clis/availability',
+    { method: 'GET', injectUserId: false, suppressErrorNotification: true },
+  )
+    .then((response) => response.code === 200000 && response.data?.visible === true)
+    .catch(() => {
+      if (availabilityCache?.result === result) availabilityCache = undefined;
+      return false;
+    });
+  availabilityCache = userId ? { userId, expiresAt: Date.now() + availabilityTtl, result } : undefined;
+  return result;
+}
+
 const request = <T>(
   url: string,
   method: string,
@@ -43,6 +63,7 @@ const request = <T>(
   });
 
 export const botWorkshopCliController = {
+  getAvailability,
   searchMarket: (keyword: string, page: number) =>
     request<{ items: SetCliDto[]; total: number; has_more: boolean }>('/openapi/v1/bots/market/clis', 'GET', {
       keyword,

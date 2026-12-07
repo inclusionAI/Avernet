@@ -4,6 +4,24 @@ import { useEffect, useRef, useState } from 'react';
 
 const POLL_DELAY = 2_000;
 
+export function useBotWorkshopCliAvailability(enabled: boolean, userId?: string): boolean {
+  const [availability, setAvailability] = useState<{ userId?: string; visible: boolean }>();
+  useEffect(() => {
+    if (!enabled) {
+      setAvailability(undefined);
+      return;
+    }
+    let cancelled = false;
+    void service.getAvailability(userId).then((visible) => {
+      if (!cancelled) setAvailability({ userId, visible });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [enabled, userId]);
+  return enabled && availability?.userId === userId && availability?.visible === true;
+}
+
 export function useBotWorkshopClis(
   botId: string | undefined,
   ownerId: string | undefined,
