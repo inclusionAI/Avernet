@@ -14,9 +14,6 @@ from enum import StrEnum
 from agentclaw.community.core.task.todos.product_creation_models import TodoOwnerInput
 from agentclaw.community.core.task.todos.source_models import TodoSourceInput
 
-MAX_TODO_IMPORT_ACTOR_LENGTH = 256
-MAX_TODO_IMPORT_RULE_ID_LENGTH = 64
-MAX_TODO_IMPORT_ERROR_CODE_LENGTH = 64
 MAX_TODO_IMPORT_ERROR_DETAIL_LENGTH = 2_000
 
 
@@ -48,12 +45,15 @@ class TodoImportTriggerContext:
     trigger_type: TodoImportTriggerType
     imported_by: str
     rule_id: str | None = None
+    trace_id: str | None = None
+    triggered_at: datetime | None = None
 
 
 @dataclass(frozen=True)
 class TodoImportAuditInput:
     """Audit facts written in the same transaction as the Todo mutation."""
 
+    audit_id: str
     trigger_type: TodoImportTriggerType
     imported_by: str
     outcome: TodoImportOutcome
@@ -67,6 +67,8 @@ class TodoImportAuditInput:
     platform_status: str | None = None
     priority: str | None = None
     rule_id: str | None = None
+    trace_id: str | None = None
+    triggered_at: datetime | None = None
     error_code: str | None = None
     error_detail: str = ""
 
@@ -91,6 +93,7 @@ class TodoImportAuditRecord:
     platform_status: str | None
     priority: str | None
     rule_id: str | None
+    trace_id: str | None
     outcome: TodoImportOutcome
     error_code: str | None
     error_detail: str

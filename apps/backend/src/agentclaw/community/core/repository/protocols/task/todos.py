@@ -24,7 +24,9 @@ if TYPE_CHECKING:
         TodoStageRecord,
         TodoStageStatus,
     )
-    from agentclaw.community.core.task.todos.stage_outcome_models import TodoStageOutcome
+    from agentclaw.community.core.task.todos.stage_outcome_models import (
+        TodoStageOutcome,
+    )
 
 
 @runtime_checkable
@@ -174,6 +176,7 @@ class TodoRepositoryProtocol(Protocol):
         source_item_id: str | None = None,
         trigger_type: TodoImportTriggerType | None = None,
         imported_by: str | None = None,
+        trace_id: str | None = None,
         limit: int = 100,
     ) -> tuple[TodoImportAuditRecord, ...]:
         """Return append-only import attempts ordered newest first."""
@@ -224,16 +227,13 @@ class TodoRepositoryProtocol(Protocol):
         """Atomically store the Human decision and resulting A state."""
         ...
 
-
     @abstractmethod
     def list_stages(self, *, todo_id: str) -> tuple[TodoStageRecord, ...]:
         """Return the fixed ordered stage timeline for one Todo."""
         ...
 
     @abstractmethod
-    def apply_stage_outcome(
-        self, *, outcome: TodoStageOutcome
-    ) -> TodoRecord:
+    def apply_stage_outcome(self, *, outcome: TodoStageOutcome) -> TodoRecord:
         """Atomically apply one stage outcome to the stage and Todo projection."""
         ...
 

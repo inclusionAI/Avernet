@@ -226,15 +226,31 @@ class TodoService(TodoServiceProtocol):
         source_item_id: str | None = None,
         trigger_type: TodoImportTriggerType | str | None = None,
         imported_by: str | None = None,
+        trace_id: str | None = None,
         limit: int = 100,
         env: str | None = None,
     ) -> tuple[TodoImportAuditRecord, ...]:
         normalized_actor_id = self._required_text(
             actor_id, "actor_id", MAX_ACTOR_ID_LENGTH
         )
-        if space_id is not None:
+        normalized_todo_id = self._optional_text(todo_id, "todo_id", MAX_TODO_ID_LENGTH)
+        if normalized_todo_id is not None:
+            todo, _actor, space = self._load_todo_with_space(
+                todo_id=normalized_todo_id,
+                actor_id=normalized_actor_id,
+                env=env,
+            )
+            if space_id is not None and self._space_id(space_id) != todo.space_id:
+                raise ValidationError("todo_id does not belong to the requested space")
+            normalized_space_id: int | None = todo.space_id
+        else:
+            if space_id is None:
+                raise ValidationError(
+                    "space_id or todo_id is required to list import audits"
+                )
+            normalized_space_id = self._space_id(space_id)
             self._space_access.require_space_member(
-                space_id=self._space_id(space_id),
+                space_id=normalized_space_id,
                 user_id=normalized_actor_id,
                 env=env,
             )
@@ -244,11 +260,15 @@ class TodoService(TodoServiceProtocol):
                 normalized_trigger = TodoImportTriggerType(trigger_type)
             except ValueError as exc:
                 raise ValidationError("trigger_type is invalid") from exc
-        if not isinstance(limit, int) or isinstance(limit, bool) or not 1 <= limit <= 500:
+        if (
+            not isinstance(limit, int)
+            or isinstance(limit, bool)
+            or not 1 <= limit <= 500
+        ):
             raise ValidationError("limit must be between 1 and 500")
         return self._repository.list_import_audits(
-            space_id=space_id,
-            todo_id=self._optional_text(todo_id, "todo_id", MAX_TODO_ID_LENGTH),
+            space_id=normalized_space_id,
+            todo_id=normalized_todo_id,
             source_item_id=self._optional_text(
                 source_item_id, "source_item_id", MAX_TODO_SOURCE_ITEM_ID_LENGTH
             ),
@@ -256,6 +276,7 @@ class TodoService(TodoServiceProtocol):
             imported_by=self._optional_text(
                 imported_by, "imported_by", MAX_ACTOR_ID_LENGTH
             ),
+            trace_id=self._optional_text(trace_id, "trace_id", 128),
             limit=limit,
         )
 
@@ -323,9 +344,7 @@ class TodoService(TodoServiceProtocol):
         """Add display facts from the owning source and stage records."""
 
         source = self._repository.get_source_binding(todo_id=todo.todo_id)
-        source_type: TodoSourceType = (
-            "dima" if source is not None else "manual"
-        )
+        source_type: TodoSourceType = "dima" if source is not None else "manual"
         completed_at = None
         if todo.status is TodoStatus.COMPLETED:
             stage_times = tuple(
@@ -706,7 +725,9 @@ class TodoService(TodoServiceProtocol):
             and event.event_type in _REPLYABLE_INTERACTION_EVENT_TYPES
             for event in events
         ):
-            raise ValidationError("reply_to_event_id is not a visible interaction event")
+            raise ValidationError(
+                "reply_to_event_id is not a visible interaction event"
+            )
 
     @classmethod
     def _acceptance_message(

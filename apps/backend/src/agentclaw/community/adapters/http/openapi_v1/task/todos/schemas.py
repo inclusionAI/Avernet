@@ -1033,6 +1033,10 @@ class TodoImportAuditResponse(BaseModel):
         default=None,
         description="Automatic import rule id for auto-triggered attempts.",
     )
+    trace_id: str | None = Field(
+        default=None,
+        description="Caller trace id used to correlate one import process.",
+    )
     outcome: Literal["created", "updated", "unchanged", "failed"] = Field(
         description="Business outcome of this attempt.",
     )
@@ -1059,6 +1063,7 @@ class TodoImportAuditResponse(BaseModel):
             platform_status=record.platform_status,
             priority=record.priority,
             rule_id=record.rule_id,
+            trace_id=record.trace_id,
             outcome=record.outcome.value,
             error_code=record.error_code,
             error_detail=record.error_detail,

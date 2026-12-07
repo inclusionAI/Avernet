@@ -113,9 +113,7 @@ class TodoAutoImportService(TodoAutoImportServiceProtocol):
         actor = _required_text(actor_id, "actor_id", MAX_ACTOR_ID_LENGTH)
         normalized_space_id = _space_id(space_id)
         containers = _containers(source_container_ids)
-        rule_name = _required_text(
-            name, "name", MAX_TODO_AUTO_IMPORT_NAME_LENGTH
-        )
+        rule_name = _required_text(name, "name", MAX_TODO_AUTO_IMPORT_NAME_LENGTH)
         rule_filter = _required_text(
             filter_text, "filter_text", MAX_TODO_AUTO_IMPORT_FILTER_LENGTH
         )
@@ -418,6 +416,7 @@ class TodoAutoImportService(TodoAutoImportServiceProtocol):
         title: str,
         description: str,
         source: TodoSourceInput,
+        trace_id: str | None = None,
     ) -> tuple[TodoDimaImportItem, TodoExecutorSelection, TodoImportTriggerContext]:
         if not isinstance(source, TodoSourceInput) or source.source_type != "dima":
             raise ValidationError("source must be a Dima source")
@@ -453,6 +452,7 @@ class TodoAutoImportService(TodoAutoImportServiceProtocol):
                 trigger_type=TodoImportTriggerType.AUTO,
                 imported_by=rule.created_by,
                 rule_id=rule.rule_id,
+                trace_id=trace_id,
             ),
         )
 
@@ -463,6 +463,7 @@ class TodoAutoImportService(TodoAutoImportServiceProtocol):
         title: str,
         description: str,
         source: TodoSourceInput,
+        trace_id: str | None = None,
     ) -> TodoRecord:
         rule = self.get_rule(rule_id=rule_id)
         if rule.status is not TodoAutoImportRuleStatus.ENABLED:
@@ -472,6 +473,7 @@ class TodoAutoImportService(TodoAutoImportServiceProtocol):
             title=title,
             description=description,
             source=source,
+            trace_id=trace_id,
         )
         result = self._product_creation.import_dima_todo(
             space_id=rule.space_id,
@@ -485,9 +487,7 @@ class TodoAutoImportService(TodoAutoImportServiceProtocol):
             trigger=trigger,
         )
         if result.todo is None or result.status is TodoDimaImportStatus.FAILED:
-            raise TodoSourceImportError(
-                result.error_code or "dima_import_failed"
-            )
+            raise TodoSourceImportError(result.error_code or "dima_import_failed")
         return result.todo
 
     def process_item(
@@ -497,17 +497,21 @@ class TodoAutoImportService(TodoAutoImportServiceProtocol):
         title: str,
         description: str,
         source: TodoSourceInput,
+        trace_id: str | None = None,
     ) -> TodoAutoImportProcessResult:
         source_updated_at = _source_updated_at(source)
-        rule = self.get_rule(rule_id=rule_id)
-        if rule.status is not TodoAutoImportRuleStatus.ENABLED:
-            raise TodoAutoImportRuleDisabledError("Todo auto-import rule is disabled")
         try:
+            rule = self.get_rule(rule_id=rule_id)
+            if rule.status is not TodoAutoImportRuleStatus.ENABLED:
+                raise TodoAutoImportRuleDisabledError(
+                    "Todo auto-import rule is disabled"
+                )
             item, executor, trigger = self._rule_import_inputs(
                 rule=rule,
                 title=title,
                 description=description,
                 source=source,
+                trace_id=trace_id,
             )
             result = self._product_creation.import_dima_todo(
                 space_id=rule.space_id,

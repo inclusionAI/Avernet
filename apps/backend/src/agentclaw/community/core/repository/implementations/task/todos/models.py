@@ -421,6 +421,13 @@ class TodoSourceBindingModel(Base):
             "source_type",
             "source_item_id",
         ),
+        Index(
+            "idx_todo_source_binding_trigger",
+            "avernet_tenant",
+            "env",
+            "trigger_type",
+            "gmt_modified",
+        ),
     )
 
 
@@ -451,6 +458,8 @@ class TodoImportAuditModel(Base):
     platform_status = Column(String(32), nullable=True)
     priority = Column(String(32), nullable=True)
     rule_id = Column(String(64), nullable=True)
+    trace_id = Column(String(128), nullable=True)
+    triggered_at = Column(DateTime, nullable=True)
     outcome = Column(String(16), nullable=False)
     error_code = Column(String(64), nullable=True)
     error_detail = Column(Text, nullable=False, default="")
@@ -480,6 +489,13 @@ class TodoImportAuditModel(Base):
             "env",
             "trigger_type",
             "imported_by",
+            "gmt_create",
+        ),
+        Index(
+            "idx_todo_import_audit_trace",
+            "avernet_tenant",
+            "env",
+            "trace_id",
             "gmt_create",
         ),
         Index(
@@ -515,11 +531,13 @@ class TodoImportAuditModel(Base):
             platform_status=self.platform_status,
             priority=self.priority,
             rule_id=self.rule_id,
+            trace_id=self.trace_id,
             outcome=TodoImportOutcome(self.outcome),
             error_code=self.error_code,
             error_detail=self.error_detail or "",
             created_at=self.gmt_create,
         )
+
 
 class TodoAutoImportRuleModel(Base):
     """One user-owned configuration consumed by an external import Agent."""
@@ -541,7 +559,9 @@ class TodoAutoImportRuleModel(Base):
     bot_id = Column(String(256), nullable=False)
     scheduler_bot_id = Column(String(256), nullable=True)
     trigger_interval_seconds = Column(Integer, nullable=False, default=1800)
-    schedule_type = Column(String(16), nullable=False, default=TodoAutoImportScheduleType.INTERVAL.value)
+    schedule_type = Column(
+        String(16), nullable=False, default=TodoAutoImportScheduleType.INTERVAL.value
+    )
     cron_expression = Column(String(128), nullable=False, default="*/30 * * * *")
     timeout_secs = Column(Integer, nullable=False, default=1800)
     status = Column(String(32), nullable=False)
@@ -689,7 +709,9 @@ class TodoExecutionModel(Base):
 
     __tablename__ = "ac_todo_execution"
 
-    id = Column(AutoIncrementBigInteger, primary_key=True, autoincrement=True, nullable=False)
+    id = Column(
+        AutoIncrementBigInteger, primary_key=True, autoincrement=True, nullable=False
+    )
     execution_id = Column(String(64), nullable=False)
     todo_id = Column(String(64), nullable=False)
     collab_context_id = Column(String(256), nullable=False)
@@ -701,11 +723,26 @@ class TodoExecutionModel(Base):
     env = Column(String(20), nullable=False, default=get_current_env)
     avernet_tenant = Column(String(64), nullable=False, server_default="teamclaw")
     gmt_create = Column(DateTime, nullable=False, server_default=func.now())
-    gmt_modified = Column(DateTime, nullable=False, server_default=func.now(), onupdate=func.now())
+    gmt_modified = Column(
+        DateTime, nullable=False, server_default=func.now(), onupdate=func.now()
+    )
 
     __table_args__ = (
-        UniqueConstraint("avernet_tenant", "env", "execution_id", name="uk_todo_execution_tenant_env_id"),
-        Index("idx_todo_execution_active", "avernet_tenant", "env", "todo_id", "status", "gmt_create", "id"),
+        UniqueConstraint(
+            "avernet_tenant",
+            "env",
+            "execution_id",
+            name="uk_todo_execution_tenant_env_id",
+        ),
+        Index(
+            "idx_todo_execution_active",
+            "avernet_tenant",
+            "env",
+            "todo_id",
+            "status",
+            "gmt_create",
+            "id",
+        ),
     )
 
     def to_record(self) -> TodoExecutionRecord:
@@ -728,7 +765,9 @@ class TodoArtifactModel(Base):
 
     __tablename__ = "ac_todo_artifact"
 
-    id = Column(AutoIncrementBigInteger, primary_key=True, autoincrement=True, nullable=False)
+    id = Column(
+        AutoIncrementBigInteger, primary_key=True, autoincrement=True, nullable=False
+    )
     artifact_id = Column(String(64), nullable=False)
     todo_id = Column(String(64), nullable=False)
     collab_context_id = Column(String(256), nullable=False)
@@ -741,12 +780,33 @@ class TodoArtifactModel(Base):
     env = Column(String(20), nullable=False, default=get_current_env)
     avernet_tenant = Column(String(64), nullable=False, server_default="teamclaw")
     gmt_create = Column(DateTime, nullable=False, server_default=func.now())
-    gmt_modified = Column(DateTime, nullable=False, server_default=func.now(), onupdate=func.now())
+    gmt_modified = Column(
+        DateTime, nullable=False, server_default=func.now(), onupdate=func.now()
+    )
 
     __table_args__ = (
-        UniqueConstraint("avernet_tenant", "env", "artifact_id", name="uk_todo_artifact_tenant_env_id"),
-        UniqueConstraint("avernet_tenant", "env", "todo_id", "execution_id", "content_hash", name="uk_todo_artifact_content"),
-        Index("idx_todo_artifact_list", "avernet_tenant", "env", "todo_id", "gmt_create", "id"),
+        UniqueConstraint(
+            "avernet_tenant",
+            "env",
+            "artifact_id",
+            name="uk_todo_artifact_tenant_env_id",
+        ),
+        UniqueConstraint(
+            "avernet_tenant",
+            "env",
+            "todo_id",
+            "execution_id",
+            "content_hash",
+            name="uk_todo_artifact_content",
+        ),
+        Index(
+            "idx_todo_artifact_list",
+            "avernet_tenant",
+            "env",
+            "todo_id",
+            "gmt_create",
+            "id",
+        ),
     )
 
     def to_record(self) -> TodoArtifactRecord:
@@ -873,7 +933,9 @@ class TodoProductInteractionModel(Base):
             expected_revision=self.expected_revision,
             target_interaction_id=self.target_interaction_id,
             response=(
-                TodoProductInteractionResponse(self.response_type, self.response_message or "")
+                TodoProductInteractionResponse(
+                    self.response_type, self.response_message or ""
+                )
                 if self.response_type
                 else None
             ),

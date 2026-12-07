@@ -71,6 +71,7 @@ from agentclaw.community.core.task.todos.models import (
     TodoInteractionMention,
     TodoInteractionMentionActorType,
 )
+from agentclaw.community.core.task.todos.errors import TodoSourceImportError
 from agentclaw.community.core.task.todos.product_creation_models import (
     TodoExecutorKind,
     TodoExecutorSelection,
@@ -78,6 +79,7 @@ from agentclaw.community.core.task.todos.product_creation_models import (
 )
 from agentclaw.community.core.task.todos.product_creation_models import (
     TodoDimaImportItem,
+    TodoDimaImportStatus,
 )
 from agentclaw.community.core.task.todos.import_models import (
     TodoImportTriggerContext,
@@ -247,9 +249,7 @@ async def create_todo(
                 else body.bot_id or ""
             ),
             revision_id=(
-                request_executor.revision_id
-                if request_executor is not None
-                else None
+                request_executor.revision_id if request_executor is not None else None
             ),
         )
         owner = (
@@ -274,10 +274,19 @@ async def create_todo(
             trigger=TodoImportTriggerContext(
                 trigger_type=TodoImportTriggerType.MANUAL,
                 imported_by=actor_id,
+                trace_id=(
+                    getattr(request.state, "trace_id", None)
+                    or request.headers.get("x-trace-id")
+                ),
             ),
         )
-        if import_result.todo is None:
-            raise ValueError(import_result.error_code or "dima_import_failed")
+        if (
+            import_result.status is TodoDimaImportStatus.FAILED
+            or import_result.todo is None
+        ):
+            raise TodoSourceImportError(
+                import_result.error_code or "dima_import_failed"
+            )
         response_object = TodoResponse.from_record(import_result.todo)
     elif body.executor is None and body.owner is None:
         result = await run_in_threadpool(  # allow-run-in-threadpool
@@ -382,6 +391,10 @@ async def import_dima_todos(
         trigger=TodoImportTriggerContext(
             trigger_type=TodoImportTriggerType.MANUAL,
             imported_by=actor_id,
+            trace_id=(
+                getattr(request.state, "trace_id", None)
+                or request.headers.get("x-trace-id")
+            ),
         ),
     )
     response.status_code = 201
@@ -648,10 +661,9 @@ async def list_import_audits(
     request: Request,
     principal: PrincipalDep,
     user_id: str = Query(min_length=1, description=USER_ID_DESCRIPTION),
-    space_id: int | None = Query(
-        default=None,
+    space_id: int = Query(
         gt=0,
-        description="Optionally restrict audits to one Product Space.",
+        description="Product Space whose import audits are queried.",
     ),
     source_item_id: str | None = Query(
         default=None,
@@ -667,6 +679,11 @@ async def list_import_audits(
         max_length=256,
         description="Locate attempts by the actual operator or system identity.",
     ),
+    trace_id: str | None = Query(
+        default=None,
+        max_length=128,
+        description="Locate attempts by their trace id.",
+    ),
     limit: int = Query(default=100, ge=1, le=500),
     service: TodoServiceProtocol = Injected(TodoServiceProtocol),
 ) -> Envelope[list[TodoImportAuditResponse]]:
@@ -680,6 +697,7 @@ async def list_import_audits(
         source_item_id=source_item_id,
         trigger_type=trigger_type,
         imported_by=imported_by,
+        trace_id=trace_id,
         limit=limit,
     )
     return envelope(

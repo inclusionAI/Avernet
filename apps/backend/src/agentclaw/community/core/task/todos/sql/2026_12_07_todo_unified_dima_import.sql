@@ -39,6 +39,8 @@ CREATE TABLE IF NOT EXISTS `ac_todo_import_audit` (
     `platform_status` varchar(32) DEFAULT NULL COMMENT '本次尝试后的平台状态',
     `priority` varchar(32) DEFAULT NULL COMMENT '来源优先级快照',
     `rule_id` varchar(64) DEFAULT NULL COMMENT '自动导入规则 ID',
+    `trace_id` varchar(128) DEFAULT NULL COMMENT '调用链追踪 ID',
+    `triggered_at` datetime(6) DEFAULT NULL COMMENT '触发上下文携带的时间',
     `outcome` varchar(16) NOT NULL COMMENT 'created/updated/unchanged/failed',
     `error_code` varchar(64) DEFAULT NULL COMMENT '失败时的稳定错误码',
     `error_detail` text NOT NULL COMMENT '失败原因或空串',
@@ -51,6 +53,8 @@ CREATE TABLE IF NOT EXISTS `ac_todo_import_audit` (
         (`avernet_tenant`, `env`, `space_id`, `source_type`, `source_item_id`, `gmt_create`),
     KEY `idx_todo_import_audit_trigger`
         (`avernet_tenant`, `env`, `trigger_type`, `imported_by`, `gmt_create`),
+    KEY `idx_todo_import_audit_trace`
+        (`avernet_tenant`, `env`, `trace_id`, `gmt_create`),
     KEY `idx_todo_import_audit_todo`
         (`avernet_tenant`, `env`, `todo_id`, `gmt_create`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='待办统一导入审计表';

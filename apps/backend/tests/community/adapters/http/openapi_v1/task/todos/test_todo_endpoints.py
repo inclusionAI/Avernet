@@ -76,6 +76,9 @@ from agentclaw.community.core.task.todos.models import (
     TodoRecord,
     TodoStatus,
 )
+from agentclaw.community.core.task.todos.product_creation_models import (
+    TodoDimaImportStatus,
+)
 from agentclaw.community.core.task.todos.models import (
     TodoArtifactRecord as TodoEventArtifactRecord,
 )
@@ -647,7 +650,11 @@ async def test_create_todo_maps_dima_source_identity():
     class _Importer:
         def import_dima_todo(self, **kwargs):
             captured.update(kwargs)
-            return SimpleNamespace(todo=_todo(), error_code=None)
+            return SimpleNamespace(
+                todo=_todo(),
+                status=TodoDimaImportStatus.IMPORTED,
+                error_code=None,
+            )
 
     await create_todo(
         body=CreateTodoRequest(

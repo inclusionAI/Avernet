@@ -104,6 +104,7 @@ class TodoAutoImportServiceProtocol(Protocol):
         title: str,
         description: str,
         source: TodoSourceInput,
+        trace_id: str | None = None,
     ) -> TodoRecord: ...
 
     @abstractmethod
@@ -114,6 +115,7 @@ class TodoAutoImportServiceProtocol(Protocol):
         title: str,
         description: str,
         source: TodoSourceInput,
+        trace_id: str | None = None,
     ) -> TodoAutoImportProcessResult: ...
 
     @abstractmethod

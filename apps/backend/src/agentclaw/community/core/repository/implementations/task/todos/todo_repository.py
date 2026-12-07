@@ -193,6 +193,7 @@ class TodoRepository(TodoRepositoryProtocol):
                     todo_id=todo_id,
                     space_id=space_id,
                     audit=import_audit,
+                    platform_status=TodoStatus.NOT_STARTED.value,
                 )
                 if audit_model is not None:
                     db.add(audit_model)
@@ -277,6 +278,7 @@ class TodoRepository(TodoRepositoryProtocol):
                     todo_id=record.todo_id,
                     space_id=record.space_id,
                     audit=import_audit,
+                    platform_status=record.status.value,
                 )
                 if audit_model is not None:
                     db.add(audit_model)
@@ -328,9 +330,7 @@ class TodoRepository(TodoRepositoryProtocol):
                 separators=(",", ":"),
             ),
             imported_by=imported_by,
-            trigger_type=(
-                trigger_type.value if trigger_type is not None else None
-            ),
+            trigger_type=(trigger_type.value if trigger_type is not None else None),
             rule_id=rule_id,
             env=get_current_env(),
             avernet_tenant=get_current_avernet_tenant(),
@@ -361,11 +361,12 @@ class TodoRepository(TodoRepositoryProtocol):
         todo_id: str | None,
         space_id: int,
         audit: TodoImportAuditInput | None,
+        platform_status: str | None = None,
     ) -> TodoImportAuditModel | None:
         if audit is None:
             return None
         return TodoImportAuditModel(
-            audit_id=f"audit_{uuid.uuid4().hex}",
+            audit_id=audit.audit_id or f"audit_{uuid.uuid4().hex}",
             todo_id=todo_id,
             space_id=space_id,
             source_type="dima",
@@ -378,9 +379,11 @@ class TodoRepository(TodoRepositoryProtocol):
             todo_owner_id=audit.todo_owner_id,
             todo_owner_name=audit.todo_owner_name,
             source_status=audit.source_status,
-            platform_status=audit.platform_status,
+            platform_status=platform_status or audit.platform_status,
             priority=audit.priority,
             rule_id=audit.rule_id,
+            trace_id=audit.trace_id,
+            triggered_at=audit.triggered_at,
             outcome=audit.outcome.value,
             error_code=audit.error_code,
             error_detail=audit.error_detail,
@@ -539,13 +542,13 @@ class TodoRepository(TodoRepositoryProtocol):
         source_item_id: str | None = None,
         trigger_type: TodoImportTriggerType | None = None,
         imported_by: str | None = None,
+        trace_id: str | None = None,
         limit: int = 100,
     ) -> tuple[TodoImportAuditRecord, ...]:
         with self._db.orm_session() as db:
             query = db.query(TodoImportAuditModel).filter(
                 TodoImportAuditModel.env == get_current_env(),
-                TodoImportAuditModel.avernet_tenant
-                == get_current_avernet_tenant(),
+                TodoImportAuditModel.avernet_tenant == get_current_avernet_tenant(),
             )
             if space_id is not None:
                 query = query.filter(TodoImportAuditModel.space_id == space_id)
@@ -560,9 +563,9 @@ class TodoRepository(TodoRepositoryProtocol):
                     TodoImportAuditModel.trigger_type == trigger_type.value
                 )
             if imported_by is not None:
-                query = query.filter(
-                    TodoImportAuditModel.imported_by == imported_by
-                )
+                query = query.filter(TodoImportAuditModel.imported_by == imported_by)
+            if trace_id is not None:
+                query = query.filter(TodoImportAuditModel.trace_id == trace_id)
             rows = (
                 query.order_by(
                     TodoImportAuditModel.gmt_create.desc(),
@@ -631,7 +634,11 @@ class TodoRepository(TodoRepositoryProtocol):
     def bind_product_collet(
         self, *, todo_id: str, product_collet_id: int
     ) -> TodoRecord:
-        if isinstance(product_collet_id, bool) or not isinstance(product_collet_id, int) or product_collet_id <= 0:
+        if (
+            isinstance(product_collet_id, bool)
+            or not isinstance(product_collet_id, int)
+            or product_collet_id <= 0
+        ):
             raise TodoStateConflictError("product_collet_id must be positive")
         with self._transaction() as db:
             row = self._require_todo(db, todo_id=todo_id, lock=True)
@@ -748,7 +755,9 @@ class TodoRepository(TodoRepositoryProtocol):
         with self._db.orm_session() as db:
             query = self._scoped_query(db).filter(TodoModel.status == status.value)
             if excluded_template_ids:
-                query = query.filter(TodoModel.template_id.notin_(excluded_template_ids))
+                query = query.filter(
+                    TodoModel.template_id.notin_(excluded_template_ids)
+                )
             if excluded_todo_ids:
                 query = query.filter(TodoModel.todo_id.notin_(excluded_todo_ids))
             rows = (
@@ -760,12 +769,16 @@ class TodoRepository(TodoRepositoryProtocol):
 
     def count_active_todos_by_template(self, *, template_id: str) -> int:
         with self._db.orm_session() as db:
-            return self._scoped_query(db).filter(
-                TodoModel.template_id == template_id,
-                TodoModel.status.in_(
-                    (TodoStatus.IN_PROGRESS.value, TodoStatus.PENDING_ACTION.value)
-                ),
-            ).count()
+            return (
+                self._scoped_query(db)
+                .filter(
+                    TodoModel.template_id == template_id,
+                    TodoModel.status.in_(
+                        (TodoStatus.IN_PROGRESS.value, TodoStatus.PENDING_ACTION.value)
+                    ),
+                )
+                .count()
+            )
 
     def list_product_todos_by_statuses(
         self,
@@ -786,8 +799,7 @@ class TodoRepository(TodoRepositoryProtocol):
             if excluded_todo_ids:
                 query = query.filter(TodoModel.todo_id.notin_(excluded_todo_ids))
             rows = (
-                query
-                .order_by(asc(TodoModel.gmt_create), asc(TodoModel.id))
+                query.order_by(asc(TodoModel.gmt_create), asc(TodoModel.id))
                 .limit(limit)
                 .all()
             )
@@ -845,8 +857,7 @@ class TodoRepository(TodoRepositoryProtocol):
                 .filter(
                     TodoAcceptanceModel.acceptance_id == acceptance_id,
                     TodoAcceptanceModel.env == get_current_env(),
-                    TodoAcceptanceModel.avernet_tenant
-                    == get_current_avernet_tenant(),
+                    TodoAcceptanceModel.avernet_tenant == get_current_avernet_tenant(),
                 )
                 .with_for_update()
                 .one_or_none()
@@ -878,7 +889,9 @@ class TodoRepository(TodoRepositoryProtocol):
                 return todo.to_record()
 
             if todo.status != TodoStatus.PENDING_ACTION.value:
-                raise TodoStateConflictError("Todo is not pending_action (legacy pending acceptance)")
+                raise TodoStateConflictError(
+                    "Todo is not pending_action (legacy pending acceptance)"
+                )
             decision = TodoAcceptanceModel(
                 acceptance_id=acceptance_id,
                 todo_id=todo_id,
@@ -913,13 +926,24 @@ class TodoRepository(TodoRepositoryProtocol):
             if not collab_context_id:
                 raise TodoStateConflictError("collab_context_id is required")
             if todo.current_stage_instance_id != stage_instance_id:
-                raise TodoStateConflictError("Context can only bind to the current Todo stage")
-            if todo.status not in {TodoStatus.NOT_STARTED.value, TodoStatus.IN_PROGRESS.value}:
-                raise TodoStateConflictError("Context cannot bind after the Todo has stopped")
+                raise TodoStateConflictError(
+                    "Context can only bind to the current Todo stage"
+                )
+            if todo.status not in {
+                TodoStatus.NOT_STARTED.value,
+                TodoStatus.IN_PROGRESS.value,
+            }:
+                raise TodoStateConflictError(
+                    "Context cannot bind after the Todo has stopped"
+                )
             if todo.collab_context_id not in {None, collab_context_id}:
-                raise TodoStateConflictError("Todo already has a different collaboration Context")
+                raise TodoStateConflictError(
+                    "Todo already has a different collaboration Context"
+                )
             if stage.collab_context_id not in {None, collab_context_id}:
-                raise TodoStateConflictError("Stage already has a different collaboration Context")
+                raise TodoStateConflictError(
+                    "Stage already has a different collaboration Context"
+                )
             todo.collab_context_id = collab_context_id
             stage.collab_context_id = collab_context_id
             db.flush()
@@ -936,10 +960,14 @@ class TodoRepository(TodoRepositoryProtocol):
                 raise TodoStateConflictError(
                     "Only interrupted or pending_action Todos can be resumed"
                 )
-            if todo.status == TodoStatus.PENDING_ACTION.value and todo.pending_action_kind not in {
-                TodoPendingActionKind.BLOCKED.value,
-                None,
-            }:
+            if (
+                todo.status == TodoStatus.PENDING_ACTION.value
+                and todo.pending_action_kind
+                not in {
+                    TodoPendingActionKind.BLOCKED.value,
+                    None,
+                }
+            ):
                 raise TodoStateConflictError(
                     "A planned Human stage must be completed by its assigned Human"
                 )
@@ -997,7 +1025,9 @@ class TodoRepository(TodoRepositoryProtocol):
                 TodoStatus.COMPLETED.value,
                 TodoStatus.CANCELLED.value,
             }:
-                raise TodoStateConflictError("Completed or cancelled Todos cannot be cancelled")
+                raise TodoStateConflictError(
+                    "Completed or cancelled Todos cannot be cancelled"
+                )
             todo.status = TodoStatus.CANCELLED.value
             todo.pending_action_kind = None
             todo.state_reason = reason
@@ -1022,21 +1052,37 @@ class TodoRepository(TodoRepositoryProtocol):
         """Apply stage result and product projection in one transaction."""
         with self._transaction() as db:
             todo = self._require_todo(db, todo_id=outcome.todo_id, lock=True)
-            stage = self._stage_query(
-                db, todo_id=outcome.todo_id, stage_instance_id=outcome.stage_instance_id
-            ).with_for_update().one_or_none()
+            stage = (
+                self._stage_query(
+                    db,
+                    todo_id=outcome.todo_id,
+                    stage_instance_id=outcome.stage_instance_id,
+                )
+                .with_for_update()
+                .one_or_none()
+            )
             if stage is None:
                 raise TodoNotFoundError(
                     f"Todo stage {outcome.stage_instance_id} not found for Todo {outcome.todo_id}"
                 )
             if todo.status in {TodoStatus.COMPLETED.value, TodoStatus.CANCELLED.value}:
-                if outcome.idempotency_key and stage.last_outcome_key == outcome.idempotency_key:
+                if (
+                    outcome.idempotency_key
+                    and stage.last_outcome_key == outcome.idempotency_key
+                ):
                     return todo.to_record()
-                raise TodoStateConflictError("Terminal Todo cannot accept a stage outcome")
-            if outcome.idempotency_key and stage.last_outcome_key == outcome.idempotency_key:
+                raise TodoStateConflictError(
+                    "Terminal Todo cannot accept a stage outcome"
+                )
+            if (
+                outcome.idempotency_key
+                and stage.last_outcome_key == outcome.idempotency_key
+            ):
                 return todo.to_record()
             if todo.current_stage_instance_id != stage.stage_instance_id:
-                raise TodoStateConflictError("Stage outcome is not for the current Todo stage")
+                raise TodoStateConflictError(
+                    "Stage outcome is not for the current Todo stage"
+                )
             if stage.status == TodoStageStatus.COMPLETED.value:
                 raise TodoStateConflictError("Todo stage is already completed")
             if outcome.outcome is TodoStageOutcomeKind.COMPLETED:
@@ -1052,10 +1098,14 @@ class TodoRepository(TodoRepositoryProtocol):
                     .filter(
                         TodoStageInstanceModel.todo_id == outcome.todo_id,
                         TodoStageInstanceModel.env == get_current_env(),
-                        TodoStageInstanceModel.avernet_tenant == get_current_avernet_tenant(),
+                        TodoStageInstanceModel.avernet_tenant
+                        == get_current_avernet_tenant(),
                         TodoStageInstanceModel.stage_order > stage.stage_order,
                     )
-                    .order_by(asc(TodoStageInstanceModel.stage_order), asc(TodoStageInstanceModel.id))
+                    .order_by(
+                        asc(TodoStageInstanceModel.stage_order),
+                        asc(TodoStageInstanceModel.id),
+                    )
                     .with_for_update()
                     .first()
                 )
@@ -1113,7 +1163,9 @@ class TodoRepository(TodoRepositoryProtocol):
             elif outcome.outcome is TodoStageOutcomeKind.FAILED:
                 stage.status = TodoStageStatus.IN_PROGRESS.value
                 stage.pending_action_kind = None
-                stage.state_reason = outcome.summary or "stage attempt failed; recovery may retry"
+                stage.state_reason = (
+                    outcome.summary or "stage attempt failed; recovery may retry"
+                )
                 stage.requested_action = outcome.requested_action
                 stage.last_outcome_key = outcome.idempotency_key
                 todo.status = TodoStatus.IN_PROGRESS.value
@@ -1166,7 +1218,9 @@ class TodoRepository(TodoRepositoryProtocol):
                 content = json.loads(row.content or "{}")
             except json.JSONDecodeError:
                 content = {}
-            artifact_type = content.get("artifact_type") or content.get("type") or row.artifact_kind
+            artifact_type = (
+                content.get("artifact_type") or content.get("type") or row.artifact_kind
+            )
             artifact_state = content.get("artifact_state") or content.get("state")
             if artifact_state is None and content.get("is_final_artifact"):
                 artifact_state = "created"
@@ -1192,7 +1246,10 @@ class TodoRepository(TodoRepositoryProtocol):
                     TodoStageInstanceModel.avernet_tenant
                     == get_current_avernet_tenant(),
                 )
-                .order_by(asc(TodoStageInstanceModel.stage_order), asc(TodoStageInstanceModel.id))
+                .order_by(
+                    asc(TodoStageInstanceModel.stage_order),
+                    asc(TodoStageInstanceModel.id),
+                )
                 .all()
             )
             return tuple(row.to_record() for row in rows)

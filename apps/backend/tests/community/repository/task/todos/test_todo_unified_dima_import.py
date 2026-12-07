@@ -6,6 +6,7 @@ from typing import Any
 
 import pytest
 
+from agentclaw.community.core.errors import ValidationError
 from agentclaw.community.core.repository.implementations.task.todos.models import (
     TodoImportAuditModel,
     TodoModel,
@@ -55,7 +56,9 @@ def _space() -> SpaceRecord:
 
 
 class _SpaceAccess:
-    def require_space_member(self, *, space_id: int, user_id: str, env: str | None = None):
+    def require_space_member(
+        self, *, space_id: int, user_id: str, env: str | None = None
+    ):
         return _space(), SimpleNamespace(user_id=user_id)
 
 
@@ -182,7 +185,9 @@ def test_manual_then_auto_import_keeps_one_todo_and_same_business_fields(db):
         assert binding.imported_by == "rule_owner"
         assert session.query(TodoImportAuditModel).count() == 2
 
-    audits = repository.list_import_audits(space_id=7, source_item_id="2026120700000000001")
+    audits = repository.list_import_audits(
+        space_id=7, source_item_id="2026120700000000001"
+    )
     assert [record.trigger_type for record in audits] == [
         TodoImportTriggerType.AUTO,
         TodoImportTriggerType.MANUAL,
@@ -266,9 +271,7 @@ def test_audit_write_failure_rolls_back_todo_and_binding_then_retry_succeeds(
         assert session.query(TodoModel).count() == 0
         assert session.query(TodoSourceBindingModel).count() == 0
 
-    monkeypatch.setattr(
-        TodoRepository, "_import_audit_model", staticmethod(original)
-    )
+    monkeypatch.setattr(TodoRepository, "_import_audit_model", staticmethod(original))
     retried = _import(service, TodoImportTriggerType.MANUAL, "manual_user", _item())
     assert retried.status is TodoDimaImportStatus.IMPORTED
     assert retried.todo is not None
@@ -301,3 +304,69 @@ def test_refresh_updates_owner_and_preserves_platform_status(db):
     with db.orm_session() as session:
         row = session.query(TodoModel).one()
         assert row.status == TodoStatus.NOT_STARTED.value
+
+
+def test_partial_manual_resync_preserves_source_snapshot_and_owner(db):
+    service, repository = _service(db)
+    created = _import(service, TodoImportTriggerType.MANUAL, "manual_user", _item())
+    assert created.todo is not None
+
+    partial = TodoDimaImportItem(
+        title="统一 Dima 导入（局部刷新）",
+        description="partial snapshot",
+        source=TodoSourceInput(
+            source_type="dima",
+            container_id="P100",
+            item_id="2026120700000000001",
+        ),
+    )
+    updated = _import(service, TodoImportTriggerType.AUTO, "rule_owner", partial)
+    assert updated.status is TodoDimaImportStatus.UPDATED
+    assert updated.todo is not None
+    # Omitted source facts must not be cleared by a partial re-import, and the
+    # owner must not flip to the trigger fallback identity.
+    assert updated.todo.source_owner_id == "149844"
+    assert updated.todo.source_owner_name == "张三"
+    assert updated.todo.source_status == "处理中"
+    assert updated.todo.priority == "P1"
+    assert updated.todo.owner_id == "149844"
+    with db.orm_session() as session:
+        binding = session.query(TodoSourceBindingModel).one()
+        assert binding.source_owner_id == "149844"
+        assert binding.source_status == "处理中"
+        assert binding.source_priority == "P1"
+        assert binding.source_completed_at is None
+
+
+def test_trace_id_is_persisted_and_queryable(db):
+    service, repository = _service(db)
+    result = service.import_dima_todo(
+        space_id=7,
+        actor_id="manual_user",
+        executor=TodoExecutorSelection(type=TodoExecutorKind.BOT, id="bot_1"),
+        owner=TodoOwnerInput(user_id="fallback", user_name="fallback"),
+        item=_item(),
+        trigger=TodoImportTriggerContext(
+            trigger_type=TodoImportTriggerType.MANUAL,
+            imported_by="manual_user",
+            trace_id="trace-410-001",
+        ),
+    )
+    assert result.status is TodoDimaImportStatus.IMPORTED
+    audits = repository.list_import_audits(space_id=7, trace_id="trace-410-001")
+    assert len(audits) == 1
+    assert audits[0].trace_id == "trace-410-001"
+    assert audits[0].imported_by == "manual_user"
+
+
+def test_import_audit_query_requires_an_authorized_scope(db):
+    repository = TodoRepository(db)
+    todos = TodoService(
+        repository=repository,
+        space_access=_SpaceAccess(),
+        bot_repository=_Bots(),
+        collaboration=_Unused(),
+        execution=_Unused(),
+    )
+    with pytest.raises(ValidationError, match="space_id or todo_id"):
+        todos.list_import_audits(actor_id="manual_user")

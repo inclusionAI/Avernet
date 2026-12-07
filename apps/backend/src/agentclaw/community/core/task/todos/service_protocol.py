@@ -56,6 +56,7 @@ class TodoServiceProtocol(Protocol):
         source_item_id: str | None = None,
         trigger_type: TodoImportTriggerType | str | None = None,
         imported_by: str | None = None,
+        trace_id: str | None = None,
         limit: int = 100,
         env: str | None = None,
     ) -> tuple[TodoImportAuditRecord, ...]: ...

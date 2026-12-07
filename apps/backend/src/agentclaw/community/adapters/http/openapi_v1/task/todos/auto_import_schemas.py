@@ -156,15 +156,21 @@ class TodoAutoImportRuleResponse(BaseModel):
     filter_text: str = Field(
         description="Natural-language filter interpreted by the external Agent."
     )
-    bot_id: str = Field(description="Published Bot Team assigned to Todos created by this rule.")
+    bot_id: str = Field(
+        description="Published Bot Team assigned to Todos created by this rule."
+    )
     scheduler_bot_id: str | None = Field(
         description="Bot that executes this scheduled automation, or null for legacy rules."
     )
-    trigger_interval_seconds: int = Field(description="Legacy trigger interval in seconds.")
+    trigger_interval_seconds: int = Field(
+        description="Legacy trigger interval in seconds."
+    )
     schedule_type: Literal["interval", "cron"] = Field(
         description="Whether the rule is dispatched by a fixed interval or a Cron expression."
     )
-    cron_expression: str = Field(description="Five-field Cron expression used when schedule_type is cron.")
+    cron_expression: str = Field(
+        description="Five-field Cron expression used when schedule_type is cron."
+    )
     timeout_secs: int = Field(description="Maximum one-run wait time in seconds.")
     status: Literal["enabled", "disabled"] = Field(
         description="Whether the backend scheduler should dispatch this rule to its scheduler Bot."
@@ -175,9 +181,7 @@ class TodoAutoImportRuleResponse(BaseModel):
     last_triggered_at: str | None = Field(
         description="Latest scheduler dispatch time, for diagnostics only."
     )
-    last_trigger_status: Literal[
-        "dispatching", "dispatched", "failed"
-    ] | None = Field(
+    last_trigger_status: Literal["dispatching", "dispatched", "failed"] | None = Field(
         description="Outcome of the latest scheduler dispatch attempt."
     )
     created_at: str = Field(description="Rule creation time in ISO 8601 format.")
