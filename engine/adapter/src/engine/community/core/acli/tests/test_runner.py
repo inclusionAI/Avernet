@@ -417,3 +417,25 @@ async def test_legacy_ledger_is_visible_but_is_never_used_for_mutation(tmp_path)
         "local:['tool', 'list']", "legacy:['tool', 'list']",
         "local:['tool', 'list']", "local:['tool', 'uninstall']",
     ]
+
+
+async def test_change_lock_reports_open_failure(tmp_path, monkeypatch):
+    path = tmp_path / "missing" / "market.lock"
+    monkeypatch.setattr("engine.community.core.acli.runner.CLI_BUNDLE_LOCK", str(path))
+
+    with pytest.raises(AcliError, match="cannot open CLI bundle lock") as caught:
+        async with AcliRunner.change_lock("install_failed"):
+            pytest.fail("lock acquired without an existing parent")
+    assert caught.value.code == "install_failed"
+
+
+async def test_change_lock_times_out_when_held_by_another_writer(tmp_path, monkeypatch):
+    path = tmp_path / "market.lock"
+    monkeypatch.setattr("engine.community.core.acli.runner.CLI_BUNDLE_LOCK", str(path))
+    monkeypatch.setattr("engine.community.core.acli.runner.CHANGE_TIMEOUT_SECONDS", 0)
+    with path.open("wb") as guard:
+        fcntl.flock(guard, fcntl.LOCK_EX)
+        with pytest.raises(AcliError, match="timed out") as caught:
+            async with AcliRunner.change_lock("install_failed"):
+                pytest.fail("lock acquired while another writer held it")
+    assert caught.value.code == "timeout"

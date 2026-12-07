@@ -22,6 +22,8 @@ import pytest
 
 from agentclaw.community.adapters.http.openapi_v1.dependencies import PRINCIPAL_HEADER
 from agentclaw.community.core.repository.implementations.skill_center.cli_delivery_model import BotCliDelivery
+from agentclaw.community.core.repository.protocols.publishing import BotPublishRepositoryProtocol
+from agentclaw.community.core.service_bot.repository.models import PublishStatus
 from agentclaw.community.di import config as cfg
 from agentclaw.community.plugin_api.database import DatabasePlugin
 from agentclaw.community.plugin_api.http_client import QUALIFIER_GENERAL, HttpClient
@@ -232,13 +234,24 @@ def _seed_bot_with_added_cli(world) -> None:
     _seed_bot(world, clis=["dataphin", "yuque-cli"])
 
 
-def _seed_stateful_bot_with_added_cli(world) -> None:
-    _seed_bot_with_stateful_passport(world, ("dataphin", "yuque-cli"))
+def _seed_verify_bot_with_added_cli(world) -> None:
+    bot = _seed_bot_with_stateful_passport(world, ("dataphin", "yuque-cli"))
+    world.get(BotPublishRepositoryProtocol).insert({
+        "source_bot_pk": bot["id"],
+        "source_bot_id": _BOT_ID,
+        "publish_bot_id": _BOT_ID,
+        "name": bot["bot_name"],
+        "owner_id": _OWNER_ID,
+        "permission_owner": _OWNER_ID,
+        "env": get_current_env(),
+        "status": PublishStatus.VALIDATING.value,
+        "ext": {"binding": {"verify": 1000}},
+    })
 
 
-def _seed_bot_with_stateful_passport(world, codes: tuple[str, ...] = ("dataphin",)) -> None:
+def _seed_bot_with_stateful_passport(world, codes: tuple[str, ...] = ("dataphin",)) -> dict:
     """Passport keeps what is written, so a write's read-back sees its effect."""
-    _seed_bot(world)
+    bot = _seed_bot(world)
     passport = world.get(PassportPlugin)
     clis = [{"cli_code": code, "cli_name": code, "cli_desc": "", "identity_mode": "owner"}
             for code in codes]
@@ -250,6 +263,7 @@ def _seed_bot_with_stateful_passport(world, codes: tuple[str, ...] = ("dataphin"
     passport.set_override(
         "query_agent_passport", lambda *_a, **_k: {"mcps": [], "clis": list(clis)}
     )
+    return bot
 
 
 @endpoint_test(
@@ -468,7 +482,7 @@ def add_bot_cli_alias():
         query_params=_QUERY | {"async": "true", "stage": "verify"},
         headers=_HEADERS,
     ),
-    seed=_seed_stateful_bot_with_added_cli,
+    seed=_seed_verify_bot_with_added_cli,
     expect=ExpectSuccess(
         status=202,
         json_contains={"data": {"action": "uninstall", "cli_code": "yuque-cli",

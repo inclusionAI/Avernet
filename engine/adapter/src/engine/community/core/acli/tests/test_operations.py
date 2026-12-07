@@ -237,30 +237,26 @@ async def test_a_restart_marks_running_operations_interrupted_and_kills_acli(
     )
     try:
         await _until(calls)
-        if sys.platform != "linux":
-            # Exercise the real process-group kill on hosts without Linux procfs.
-            read_bytes = Path.read_bytes
-
-            def read_cmdline(path):
-                if path == Path(f"/proc/{leftover.pid}/cmdline"):
-                    return f"{sys.executable}\0{runner.executable}\0".encode()
-                return read_bytes(path)
-
-            monkeypatch.setattr(Path, "read_bytes", read_cmdline)
         store_dir.mkdir()
         (store_dir / ("a" * 32 + ".json")).write_text(json.dumps({
             "id": "a" * 32, "action": "install", "name": "dataphin", "state": "running",
             "started_at": "2026-10-21T00:00:00Z", "pgid": leftover.pid, "was_installed": False,
         }))
 
-        op = AcliOperations(runner, OperationStore(store_dir)).get("a" * 32)
+        # Model the procfs response consistently and keep the process-group kill real.
+        def read_cmdline(path):
+            assert path == Path(f"/proc/{leftover.pid}/cmdline")
+            return f"{sys.executable}\0{runner.executable}\0".encode()
+
+        with monkeypatch.context() as procfs:
+            procfs.setattr(Path, "read_bytes", read_cmdline)
+            op = AcliOperations(runner, OperationStore(store_dir)).get("a" * 32)
 
         assert (op.state, op.error["code"], op.pgid) == ("interrupted", "interrupted", None)
         assert leftover.wait(timeout=5) == -signal.SIGKILL
     finally:
-        if leftover.poll() is None:
-            leftover.kill()
-            leftover.wait(timeout=5)
+        leftover.kill()
+        leftover.wait(timeout=5)
     saved = json.loads((store_dir / ("a" * 32 + ".json")).read_text())
     assert saved["state"] == "interrupted"
 

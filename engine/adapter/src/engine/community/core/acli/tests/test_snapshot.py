@@ -352,3 +352,163 @@ async def test_ocb_bootloader_restores_published_archive_and_empty_pointer(draft
     await _change(ops, UNINSTALL, "alpha")
     restorer.restore(directory, root=restored)
     assert list(restored.iterdir()) == []
+
+
+@pytest.mark.parametrize(("change", "message"), [
+    ({"schema_version": True}, "schema"),
+    ({"updated_at": ""}, "snapshot metadata"),
+    ({"sha256": "a" * 64}, "empty"),
+    ({"archive": "cli-bundle." + "a" * 64 + ".tar.gz"}, "archive metadata"),
+])
+def test_invalid_pointer_does_not_count_as_committed(tmp_path, change, message):
+    snapshot.publish_snapshot(tmp_path / "root", tmp_path, [])
+    pointer = tmp_path / "cli-bundle.json"
+    pointer.write_text(json.dumps({**_pointer(tmp_path), **change}))
+
+    with pytest.raises(ValueError, match=message):
+        snapshot.has_committed_snapshot(tmp_path)
+
+
+def test_same_snapshot_reuses_archive_and_refuses_corrupt_destination(tmp_path):
+    root, directory = tmp_path / "root", tmp_path / "draft"
+    root.mkdir()
+    (root / "cli").write_text("tool contents")
+    snapshot.publish_snapshot(root, directory, ["cli"])
+    pointer = _pointer(directory)
+    archive = directory / pointer["archive"]
+    original_inode = archive.stat().st_ino
+
+    snapshot.publish_snapshot(root, directory, ["cli"])
+    assert archive.stat().st_ino == original_inode
+
+    archive.write_bytes(b"bad")
+    pointer = _pointer(directory)
+    with pytest.raises(ValueError, match="content address"):
+        snapshot.publish_snapshot(root, directory, ["cli"])
+    assert _pointer(directory) == pointer
+
+
+def test_unlink_failure_keeps_new_pointer_committed(tmp_path, monkeypatch, caplog):
+    root, directory = tmp_path / "root", tmp_path / "draft"
+    root.mkdir()
+    (root / "cli").write_text("tool contents")
+    snapshot.publish_snapshot(root, directory, ["cli"])
+    archive = directory / _pointer(directory)["archive"]
+    unlink = Path.unlink
+
+    def fail_old_archive(path, *args, **kwargs):
+        if path == archive:
+            raise PermissionError("archive cannot be deleted")
+        return unlink(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "unlink", fail_old_archive)
+    snapshot.publish_snapshot(root, directory, [])
+
+    assert snapshot.has_committed_snapshot(directory)
+    assert _pointer(directory)["cli_codes"] == []
+    assert archive.exists()
+    assert "market_cli_old_archive_cleanup_failed" in caplog.text
+
+
+@pytest.mark.parametrize("problem", ["checksum", "install_path", "record_shape", "record_symlink"])
+async def test_invalid_legacy_ledger_blocks_mutation_and_preserves_source(draft, problem):
+    ops, directory, root, legacy, calls = draft
+    binary = _legacy_binary(legacy)
+    record = legacy / LEDGER / "old.json"
+    if problem == "checksum":
+        binary.write_text("tampered")
+    elif problem == "install_path":
+        data = json.loads(record.read_text())
+        record.write_text(json.dumps({**data, "installPath": str(binary.with_name("other"))}))
+    elif problem == "record_shape":
+        record.write_text("[]")
+    else:
+        target = record.rename(record.with_suffix(".backup"))
+        record.symlink_to(target.name)
+
+    op = await _change(ops, INSTALL, "alpha", state="failed")
+
+    assert op.error["code"] == "install_failed"
+    assert "prepare the market CLI snapshot" in op.error["message"]
+    assert not calls()
+    assert not directory.exists()
+    assert not (root / "bin/old").exists()
+    assert binary.is_file() and record.exists()
+
+
+async def test_failed_legacy_record_write_rolls_back_new_local_files(draft, monkeypatch):
+    from engine.community.core.acli import legacy as legacy_module
+
+    ops, directory, root, legacy, _ = draft
+    binary = _legacy_binary(legacy)
+    record = legacy / LEDGER / "old.json"
+
+    def fail_record(*args):
+        raise OSError("cannot persist local record")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(legacy_module, "_write_ledger_json", fail_record)
+        op = await _change(ops, INSTALL, "alpha", state="failed")
+    assert op.error["code"] == "install_failed"
+    assert not (root / "bin/old").exists()
+    assert not directory.exists()
+    assert binary.exists() and record.exists()
+
+    await _change(ops, INSTALL, "alpha")
+    assert _pointer(directory)["cli_codes"] == ["alpha", "old-cli"]
+
+
+async def test_retired_legacy_record_survives_failed_cleanup_and_is_retried(draft, caplog):
+    ops, directory, root, legacy, _ = draft
+    binary = _legacy_binary(legacy)
+    index = (legacy / LEDGER).parent / "installed.json"
+    index.write_text("[]")
+
+    await _change(ops, INSTALL, "alpha")
+
+    assert _pointer(directory)["cli_codes"] == ["alpha", "old-cli"]
+    assert "market_cli_legacy_cleanup_failed" in caplog.text
+    assert not binary.exists()
+    retired = legacy / LEDGER / "old.retired"
+    assert retired.is_file()
+
+    index.write_text(json.dumps({
+        "tools": [{"name": "old-cli", "installSource": "market"}],
+    }))
+    await _change(ops, UNINSTALL, "old-cli", exact_name=True)
+
+    assert not retired.exists()
+    assert not (root / "bin/old").exists()
+    assert json.loads(index.read_text())["tools"] == []
+    assert _pointer(directory)["cli_codes"] == ["alpha"]
+
+
+async def test_cancel_waits_for_snapshot_writer_and_republishes_restored_state(draft, monkeypatch, tmp_path):
+    import threading
+
+    ops, directory, root, _, _ = draft
+    lock_path = tmp_path / "lock"
+    monkeypatch.setattr("engine.community.core.acli.runner.CLI_BUNDLE_LOCK", str(lock_path))
+    writing, release_writer = threading.Event(), threading.Event()
+    publish = operations.publish_snapshot
+
+    def pause_first_publish(install_root, output_dir, codes):
+        if codes == ["alpha"]:
+            writing.set()
+            assert release_writer.wait(5)
+        return publish(install_root, output_dir, codes)
+
+    monkeypatch.setattr(operations, "publish_snapshot", pause_first_publish)
+    op = ops.submit(INSTALL, "alpha")
+    try:
+        assert await asyncio.to_thread(writing.wait, 5)
+        ops.cancel(INSTALL, "alpha")
+        assert (await ops.wait(op, 0.1)).state == "cancelling"
+        with lock_path.open("rb") as lock:
+            with pytest.raises(BlockingIOError):
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    finally:
+        release_writer.set()
+    assert (await ops.wait(op, 10)).state == "cancelled", op.error
+    assert not (root / "bin/alpha").exists()
+    assert _pointer(directory)["cli_codes"] == []

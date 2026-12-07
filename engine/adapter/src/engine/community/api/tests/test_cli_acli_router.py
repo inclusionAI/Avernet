@@ -76,9 +76,9 @@ class _FakeOperations:
         return self.stored.get(op_id)
 
 
-def _engine_class(caps: set[Capability]):
+def _engine_class(caps: set[Capability], engine_name: str):
     class _AcliTestEngine(BaseEngine):
-        name = "acli-test"
+        name = engine_name
         version = "1.0.0"
         _CAPABILITIES = EngineCapabilities(supported=set(caps))
 
@@ -94,8 +94,8 @@ def _engine_class(caps: set[Capability]):
     return _AcliTestEngine
 
 
-def _client(caps: set[Capability]) -> TestClient:
-    engine_cls = _engine_class(caps)
+def _client(caps: set[Capability], *, engine_name: str = "acli-test") -> TestClient:
+    engine_cls = _engine_class(caps, engine_name)
     EngineManager.reset_instance()
     registry = EngineRegistry()
     registry.register(engine_cls)
@@ -278,6 +278,27 @@ def test_a_failed_listing_is_a_200_refusal(client, monkeypatch):
     assert (body["success"], body["error"], body["message"]) == (
         False, "list_failed", "registry busy",
     )
+
+
+def test_claude_code_uses_its_own_market_cli_ledger_and_operation_slot(ops, monkeypatch):
+    claude_ops = _FakeOperations()
+    monkeypatch.setattr(acli_module, "_CLAUDE_ACLI_OPERATIONS", claude_ops)
+    monkeypatch.setattr(acli_module, "_CLAUDE_ACLI_RUNNER", _ListingRunner())
+    monkeypatch.setattr(acli_module, "_ACLI_RUNNER", _ListingRunner(AcliError("list_failed", "wrong ledger")))
+
+    client = _client(ACLI_CAPS, engine_name="claude_code")
+    try:
+        listed = client.get("/api/cli/acli/tools")
+        installed = client.post("/api/cli/acli/install", json={"name": "deepinsight-cli"})
+
+        assert listed.status_code == 200
+        assert [tool["name"] for tool in listed.json()["data"]["tools"]] == ["deepinsight-cli"]
+        assert installed.status_code == 200
+        assert installed.json()["data"]["operation"]["id"] == OP_ID
+        assert claude_ops.calls == [("install", "deepinsight-cli")]
+        assert not ops.calls
+    finally:
+        EngineManager.reset_instance()
 
 
 def test_engine_without_the_capability_refuses_with_501(ops):

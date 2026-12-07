@@ -20,6 +20,7 @@ from agentclaw.community.plugin_api.passport import PassportPlugin
 from agentclaw.community.utils.env_utils import get_current_env
 from tests.community.factories.access import make_staff_user
 from tests.community.framework import CaseInput, ExpectError, ExpectSuccess, endpoint_test
+from tests.community.framework.device_seams import install_fake_resolver
 
 
 _SKILL_SET_ID = "1"
@@ -125,18 +126,16 @@ def _seed_resources_cli_query_failure(world) -> None:
 
 def _seed_delete_cli_happy(world) -> None:
     _bind_deps(world)
+    install_fake_resolver(world)
 
 
 def _seed_delete_cli_non_default(world) -> None:
     _bind_deps(world, default_set=False)
 
 
-def _seed_delete_cli_not_found(world) -> None:
-    _bind_deps(world)
-
-
 def _seed_delete_cli_query_failure(world) -> None:
-    passport = _bind_deps(world)
+    _seed_delete_cli_happy(world)
+    passport = world.get(PassportPlugin)
     passport.set_override("query_passport_clis", _tcauth_down)
     passport.set_override("query_agent_passport", _tcauth_down)
 
@@ -324,7 +323,7 @@ def delete_skillset_cli_rejects_non_default_set():
         query_params=_QUERY,
         headers=_HEADERS,
     ),
-    seed=_seed_delete_cli_not_found,
+    seed=_seed_delete_cli_happy,
     expect=ExpectError(
         status=404,
         json_contains={"detail": "Default CLI or SkillSet not found"},
