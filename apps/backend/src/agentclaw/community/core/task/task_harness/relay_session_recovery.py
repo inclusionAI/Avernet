@@ -2,7 +2,7 @@
 
 Distributed Relay retries do not own node preparation or dispatch.  This module
 only continues the already-created Bot conversation so the executor can finish
-its task-loop S1--S6 steps.  It intentionally keeps task id, node id, relay
+its current task-loop execution.  It intentionally keeps task id, node id, relay
 token, runtime mode, assignee and session identity unchanged.
 """
 
@@ -23,9 +23,10 @@ logger = logging.getLogger("task.harness.relay")
 
 
 RELAY_HARNESS_RESUME_PROMPT = (
-    "继续当前节点 task-loop。按 relay-execution-ledger.md 的统一 resume 入口"
-    "读取 S1 与本节点账本，遵守返回 decision，复用已完成成果直到协议收口。"
-    "不要新建任务、重新澄清或提交 execute；不要重放结果未知的业务操作。"
+    "继续当前节点 task-loop。这是同会话恢复消息，不是新任务；"
+    "按 [harness-resume] 身份块读取最新 task-loop Skill 并调用 context。"
+    "依据 accepted_execution_patch / accepted_plan_report 幂等继续；"
+    "不要新建任务、重新澄清，不要重放结果未知的业务操作。"
 )
 
 
