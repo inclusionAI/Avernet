@@ -595,6 +595,8 @@ def test_standard_evaluation_follows_the_publication_lifecycle_permission_model(
 def test_edit_lock_operations_exactly_match_the_migrated_check_surface():
     expected = {
         ("POST", "/openapi/v1/bots/{bot_id}/channels"),
+        ("POST", "/openapi/v1/bots/{bot_id}/channels/bcn-bindings"),
+        ("DELETE", "/openapi/v1/bots/{bot_id}/channels/bcn-bindings/{binding_id}"),
         ("DELETE", "/openapi/v1/bots/{bot_id}/channels/{channel_id}"),
         ("PATCH", "/openapi/v1/bots/{bot_id}/channels/{channel_id}"),
         ("PUT", "/openapi/v1/bots/{bot_id}/channels/{channel_id}/status"),

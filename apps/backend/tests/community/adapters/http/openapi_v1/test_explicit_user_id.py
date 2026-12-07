@@ -471,7 +471,8 @@ _LOGS_PREFIX = f"{PUBLIC_API_PREFIX}/bots/logs"
 # Both publication rollback operations address their Bot in the path: path 245 -> 247.
 # The expert manifest export adds an operation without a Bot: none 203 -> 204.
 # RSI and scoped Genome operations, including Owner review: path 247 -> 261.
-_BOT_ID_PLACEMENT = {"path": 261, "query": 2, "none": 204}
+# BCN channel bindings add three Bot-addressed operations: path 261 -> 264.
+_BOT_ID_PLACEMENT = {"path": 264, "query": 2, "none": 204}
 
 
 def _schema() -> dict:
