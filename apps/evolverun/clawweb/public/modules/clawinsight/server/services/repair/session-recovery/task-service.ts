@@ -1,3 +1,5 @@
+import { recoveryMaintenanceNeedsDetails } from "./task-maintenance.js";
+import { changeRecoveryTask } from "./task-mutation.js";
 import { resolveTaskControlPlaneEnvironment, type AgentControlPlaneEnvironment } from "../common/task-control-plane.js";
 import { logRepairEvent, repairLogError } from "../common/logging.js";
 import { BotRuntimeError } from "@avernet/clawweb-shared/server/services/bot-runtime";
@@ -20,7 +22,7 @@ import type { BotDiagnosisRecoveryConfigStore } from "../../monitoring/bot-confi
 import { parseRecoverySimulationBatch, simulationReadTools, validateSimulationKnowledge, type RecoverySimulation, type RecoverySimulationAssessment } from "./simulation.js";
 import { decideRecoveryPlan, validateRecoveryEvidenceReferences, observeRecovery, recoveryTaskResult, resumeRecoveryObservation, submitRecoveryPlan, terminateRecoveryTask } from "./task-state.js";
 import type { RecoveryActionNotifier, RecoveryActor, RecoveryAcknowledgment, RecoveryExecutionView, RecoveryRequest, RecoveryResult, RecoveryTaskView, RecoveryTermination, SessionRecoveryTaskApi } from "./contracts.js";
-import type { RecoveryAssessment, RecoveryEffectRecheckAck, RecoveryEvidence, RecoveryJudgment, RecoveryLevel, RecoveryPlan, RecoveryTaskResult, RecoveryTimelineEvent, RecoveryStoredTask, RecoveryTaskStore, RecoveryOwnerHandoffContent, RecoveryEffectResumeConfig, RecoveryMaintenanceTask } from "./task-contracts.js";
+import type { RecoveryAssessment, RecoveryEffectRecheckAck, RecoveryEvidence, RecoveryJudgment, RecoveryLevel, RecoveryPlan, RecoveryTaskResult, RecoveryTimelineEvent, RecoveryStoredTask, RecoveryTaskStore, RecoveryOwnerHandoffContent, RecoveryEffectResumeConfig, RecoveryMaintenanceTask, RecoveryReportSource } from "./task-contracts.js";
 
 const EXECUTION_RETRY_DELAYS_MS = [20000, 60000] as const;
 const CRON_WAIT_MS = 5 * 60 * 1000;
@@ -186,7 +188,7 @@ export class SessionRecoveryTaskService implements SessionRecoveryTaskApi {
       timeline: [...value.timeline, this.event("message", "service", "初始建议发送结果", { result })] }));
   }
 
-  async assess(taskId: string, version: number, input: RecoveryAssessment, finalSummary?: unknown): Promise<void> {
+  async assess(taskId: string, version: number, input: RecoveryAssessment, finalSummary?: unknown, source?: RecoveryReportSource): Promise<void> {
     const task = await this.mutate(taskId, version, value => {
       if (value.simulation) this.fail(409, "仿真必须提交拟议决策");
       if (value.status !== "running" || value.phase !== "assess") this.fail(409, "当前不能提交初始判断");
@@ -231,12 +233,12 @@ export class SessionRecoveryTaskService implements SessionRecoveryTaskApi {
         ...(debugFinished ? { status: "completed" as const, judgment: { delivery: "unconfirmed" as const, response: "unknown" as const, effect: "not_intervened" as const, summary: input.summary, evidence_ids: input.evidence_ids } } : {}),
         observationDeadlineAt: input.decision === "environment" ? null : value.observationDeadlineAt ?? this.now() + this.deps.observationMs,
         timeline: [...value.timeline, this.event("assessment", "agent", input.summary, input)] };
-    }, finalSummary);
+    }, finalSummary, source);
     if (task.status === "completed") await this.deps.agent.release(task);
     if (task.status === "completed") this.notifyGroup(task, "result");
   }
 
-  async assessSimulation(taskId: string, version: number, input: RecoverySimulationAssessment, finalSummary?: unknown): Promise<void> {
+  async assessSimulation(taskId: string, version: number, input: RecoverySimulationAssessment, finalSummary?: unknown, source?: RecoveryReportSource): Promise<void> {
     const task = await this.mutate(taskId, version, value => {
       if (!value.simulation || value.status !== "running" || !["assess", "plan"].includes(value.phase)) this.fail(409, "当前不能提交仿真判断");
       const reads = new Set(value.timeline.filter(event => event.kind === "operation" && event.payload.status === "succeeded")
@@ -255,11 +257,11 @@ export class SessionRecoveryTaskService implements SessionRecoveryTaskApi {
         observationDeadlineAt: null, ownerDeadlineAt: null,
         judgment: { delivery: "unconfirmed", response: "unknown", effect: "not_intervened", summary: input.summary, evidence_ids: input.evidence_ids },
         timeline: [...value.timeline, this.event("assessment", "agent", input.summary, { ...input, phase: value.phase, simulation: true })] };
-    }, finalSummary);
+    }, finalSummary, source);
     if (task.status === "completed") await this.deps.agent.release(task);
   }
 
-  async observe(taskId: string, version: number, judgment: RecoveryJudgment, evidence: RecoveryEvidence[], finalSummary?: unknown): Promise<void> {
+  async observe(taskId: string, version: number, judgment: RecoveryJudgment, evidence: RecoveryEvidence[], finalSummary?: unknown, source?: RecoveryReportSource): Promise<void> {
     const task = await this.mutate(taskId, version, value => {
       const stored = [...value.evidence];
       for (const item of evidence) {
@@ -278,14 +280,14 @@ export class SessionRecoveryTaskService implements SessionRecoveryTaskApi {
       }
       return { ...value, ...observeRecovery(observing, judgment, this.now()),
         timeline: [...value.timeline, this.event("observation", "agent", judgment.summary, { judgment, evidence })] };
-    }, finalSummary);
+    }, finalSummary, source);
     if (["completed", "failed", "waiting_effect"].includes(task.status)) await this.deps.agent.release(task);
     if (["completed", "failed"].includes(task.status)) this.notifyGroup(task, "result");
   }
 
-  async plan(taskId: string, version: number, plan: RecoveryPlan, finalSummary?: unknown): Promise<void> {
+  async plan(taskId: string, version: number, plan: RecoveryPlan, finalSummary?: unknown, source?: RecoveryReportSource): Promise<void> {
     const task = await this.mutate(taskId, version, value => ({ ...value, ...submitRecoveryPlan(value, plan, this.now()),
-      timeline: [...value.timeline, this.event("plan", "agent", plan.summary, { plan })] }), finalSummary);
+      timeline: [...value.timeline, this.event("plan", "agent", plan.summary, { plan })] }), finalSummary, source);
     this.notifyGroup(task, "plan");
     // Temporarily pause one-way Owner DMs while callback cards remain active.
     // if (task.status === "waiting_owner") await this.notify(task, "plan", plan.summary);
@@ -523,7 +525,7 @@ export class SessionRecoveryTaskService implements SessionRecoveryTaskApi {
     await this.mutate(taskId, task.version, value => ({ ...value, version: value.version + 1,
       timeline: [...value.timeline, this.event("annotation", "owner", "人工标注", { ...input, reviewer_id: actor.userId })] }));
   }
-  async finishApply(taskId: string, version: number, input: { applicable: boolean; success: boolean; summary: string }, finalSummary?: unknown): Promise<void> {
+  async finishApply(taskId: string, version: number, input: { applicable: boolean; success: boolean; summary: string }, finalSummary?: unknown, source?: RecoveryReportSource): Promise<void> {
     const task = await this.mutate(taskId, version, value => {
       if (value.status !== "running" || value.phase !== "apply" || !value.plan?.approvedAt) this.fail(409, "当前没有获批执行方案");
       const failed = !input.applicable || !input.success;
@@ -531,7 +533,7 @@ export class SessionRecoveryTaskService implements SessionRecoveryTaskApi {
         observationDeadlineAt: failed ? null : this.now() + this.deps.observationMs,
         judgment: failed ? this.failureJudgment(value, input.summary) : value.judgment,
         timeline: [...value.timeline, this.event("operation", "agent", input.summary, { applicable: input.applicable, success: input.success })] };
-    }, finalSummary);
+    }, finalSummary, source);
     if (task.status === "failed") await this.deps.agent.release(task);
     this.notifyGroup(task, "execution");
     if (task.status === "failed") this.notifyGroup(task, "result");
@@ -674,12 +676,18 @@ export class SessionRecoveryTaskService implements SessionRecoveryTaskApi {
       }
       assertLease();
       if (!batch.length) break;
-      for (const task of batch) {
+      for (let task of batch) {
       assertLease();
       cursor = task.taskId;
       try {
         if (!this.ownsTask(task)) continue;
         if (task.effectResumeSlot) slots.push(task);
+        if (config && task.status === "waiting_effect" && !task.effectWait) {
+          // Legacy waits may only have their first/since timestamps in the phase report.
+          const full = "compact" in task ? await this.required(task.taskId) : task;
+          task = { ...full, effectWait: recoveryEffectWait(full) };
+          if (!this.ownsTask(task)) continue;
+        }
         if (config) {
           const action = effectResumeAction(task, this.now(), config);
           if (action) {
@@ -690,7 +698,9 @@ export class SessionRecoveryTaskService implements SessionRecoveryTaskApi {
             if (candidates.length > config.concurrency * 2) candidates.pop();
           }
         }
-        if ("compact" in task) continue;
+        if (!recoveryMaintenanceNeedsDetails(task, this.now())) continue;
+        if ("compact" in task) task = await this.required(task.taskId);
+        if (!this.ownsTask(task)) continue;
         // Persisted retry scheduling also survives a process restart between state save and release.
         if (task.status === "running" && task.executionRetry?.retryAt && task.execution?.state !== "ended") {
           // A retained retry marker must never retire a successor launched by another worker.
@@ -922,30 +932,15 @@ export class SessionRecoveryTaskService implements SessionRecoveryTaskApi {
     }
   }
 
-  private async mutate(taskId: string, version: number, change: (value: RecoveryStoredTask) => RecoveryStoredTask, finalSummary?: unknown): Promise<RecoveryStoredTask> {
+  private async mutate(taskId: string, version: number, change: (value: RecoveryStoredTask) => RecoveryStoredTask, finalSummary?: unknown, source?: RecoveryReportSource): Promise<RecoveryStoredTask> {
     for (let attempt = 0; attempt < 5; attempt++) {
       let previous: Pick<RecoveryStoredTask, "status" | "phase"> | undefined;
       let result: RecoveryTaskResult | undefined;
       const updated = await this.deps.tasks.update(taskId, version, value => {
         previous = { status: value.status, phase: value.phase };
-        const changed = change(value);
-        if (changed.status === "waiting_effect" && value.status !== "waiting_effect") {
-          const sinceAt = this.now();
-          changed.effectWait = { firstAt: value.effectWait?.firstAt ?? sinceAt, sinceAt, resumes: value.effectWait?.resumes ?? 0 };
-        }
-        if (changed.effectResumeSlot && changed.effectResumeSlot.lastExecutionNo === undefined && changed.status !== "running") {
-          changed.effectResumeSlot = { ...changed.effectResumeSlot, lastExecutionNo: value.executionNo ?? 0 };
-        }
-        // Optional presentation metadata must never invalidate a valid business result.
-        if (changed.status !== value.status && ["completed", "failed", "waiting_effect"].includes(changed.status)) {
-          const text = typeof finalSummary === "string" ? finalSummary.trim() : "";
-          changed.final_summary = text && text.length <= 2000 && !containsSecret(text) ? text : undefined;
-        }
-        const reportable = !changed.simulation && changed.status !== value.status
-          && ["waiting_effect", "completed", "failed", "canceled"].includes(changed.status);
-        if (reportable) result = recoveryTaskResult(changed, changed.status === "canceled"
-          ? [...changed.timeline].reverse().find(event => event.kind === "termination")?.summary : undefined);
-        return { ...changed, resultToReport: result };
+        const changed = changeRecoveryTask(value, change, this.now(), finalSummary, source);
+        result = changed.resultToReport;
+        return changed;
       });
       if (updated) {
         if (result) this.reportResult(updated, result);

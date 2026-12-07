@@ -1,6 +1,6 @@
 import type { BotRuntimeIdentity } from "@avernet/clawweb-shared/server/services/bot-runtime";
 import type { AisStatusHandler } from "@avernet/clawevolve/server/services/ais/status-handler";
-import type { RecoveryStoredTask, RecoveryJudgment, RecoveryPlan, RecoveryEvidence, RecoveryOwnerHandoffContent } from "./task-contracts.js";
+import type { RecoveryStoredTask, RecoveryJudgment, RecoveryPlan, RecoveryEvidence, RecoveryOwnerHandoffContent, RecoveryReportSource } from "./task-contracts.js";
 import type { AgentToolCall } from "../../../repositories/repair/agent-tool-call-record.js";
 export type RecoveryRequest = {
   event_id: string;
@@ -36,7 +36,7 @@ export interface SessionRecoveryApi { create(body: unknown, actor: RecoveryActor
 export interface SessionRecoveryTaskApi extends SessionRecoveryApi {
   listTasks?(query: Record<string, unknown>, actor: RecoveryActor): Promise<import('./task-list.js').RecoveryTaskListPage>;
   createSimulations(body: unknown, actor: RecoveryActor, signal?: AbortSignal): Promise<{ batch_id: string; items: Array<RecoveryAcknowledgment & { task_id: string }> }>;
-  assessSimulation(taskId: string, version: number, input: import("./simulation.js").RecoverySimulationAssessment, finalSummary?: unknown): Promise<void>;
+  assessSimulation(taskId: string, version: number, input: import("./simulation.js").RecoverySimulationAssessment, finalSummary?: unknown, source?: RecoveryReportSource): Promise<void>;
   create(body: unknown, actor: RecoveryActor, signal?: AbortSignal): Promise<RecoveryAcknowledgment & { task_id: string }>;
   list(eventId: string, actor: RecoveryActor): Promise<Array<{ task_id: string; status: RecoveryStoredTask["status"]; phase: RecoveryStoredTask["phase"]; effect: RecoveryJudgment["effect"]; completion_reason?: RecoveryStoredTask["completionReason"] }>>;
   detail(taskId: string, actor: RecoveryActor): Promise<RecoveryTaskView>;
@@ -50,10 +50,10 @@ export interface SessionRecoveryTaskApi extends SessionRecoveryApi {
   resume(taskId: string): Promise<void>;
   startEffectRecheck(taskId: string, requestId: unknown, actor: RecoveryActor): Promise<import("./task-contracts.js").RecoveryEffectRecheckAck>;
   finishEffectRecheck(taskId: string, executionId: string, judgment: RecoveryJudgment, freshEvidence: ReadonlySet<string>): Promise<void>;
-  assess(taskId: string, version: number, input: import("./task-contracts.js").RecoveryAssessment, finalSummary?: unknown): Promise<void>;
-  observe(taskId: string, version: number, judgment: RecoveryJudgment, evidence: RecoveryEvidence[], finalSummary?: unknown): Promise<void>;
-  plan(taskId: string, version: number, plan: RecoveryPlan, finalSummary?: unknown): Promise<void>;
-  finishApply(taskId: string, version: number, input: { applicable: boolean; success: boolean; summary: string }, finalSummary?: unknown): Promise<void>;
+  assess(taskId: string, version: number, input: import("./task-contracts.js").RecoveryAssessment, finalSummary?: unknown, source?: RecoveryReportSource): Promise<void>;
+  observe(taskId: string, version: number, judgment: RecoveryJudgment, evidence: RecoveryEvidence[], finalSummary?: unknown, source?: RecoveryReportSource): Promise<void>;
+  plan(taskId: string, version: number, plan: RecoveryPlan, finalSummary?: unknown, source?: RecoveryReportSource): Promise<void>;
+  finishApply(taskId: string, version: number, input: { applicable: boolean; success: boolean; summary: string }, finalSummary?: unknown, source?: RecoveryReportSource): Promise<void>;
   finishForUserContinuation(taskId: string, version: number, input: { summary: string; evidence_ids: string[]; executionId: string }, finalSummary?: unknown): Promise<void>;
   finishForOwnerHandoff(taskId: string, version: number, input: { summary: string; handoff?: RecoveryOwnerHandoffContent; evidence_ids: string[]; executionId: string; effect?: Exclude<RecoveryJudgment["effect"], "not_intervened">; delivery?: RecoveryJudgment["delivery"]; response?: RecoveryJudgment["response"] }, finalSummary?: unknown): Promise<void>;
   finishForTargetUnavailable(taskId: string, version: number, input: { summary: string; evidence_ids: string[]; executionId: string }, finalSummary?: unknown): Promise<void>;
@@ -69,7 +69,7 @@ export interface SessionRecoveryAgentApi {
   readonly handleAisStatus: AisStatusHandler;
   verify(taskId: string, executionId: string, ticket: string, control?: boolean, forBootstrap?: boolean): Promise<RecoveryStoredTask>;
   bootstrap(task: RecoveryStoredTask): Promise<unknown>;
-  heartbeat(task: RecoveryStoredTask, sessionId?: string): Promise<unknown>;
+  heartbeat(taskId: string, executionId: string, ticket: string, sessionId?: string): Promise<unknown>;
   sessionRead(task: RecoveryStoredTask, body: Record<string, unknown>): Promise<unknown>;
   trajectoryRead(task: RecoveryStoredTask, body: Record<string, unknown>): Promise<unknown>;
   inspect(task: RecoveryStoredTask, body: Record<string, unknown>): Promise<unknown>;
