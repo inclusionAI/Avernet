@@ -2,6 +2,7 @@
 // 来源由后端筛选；列表首拉/游标续查与写操作互斥。
 // 缓存态拼装/写复用 ./conversationSessionCache;分页请求生命周期(代次/去重/写回校验)
 // 拆至 ./conversationSessionPageRequest(文件大小阈值,行为不变)。
+import { getCapabilities } from '@/capabilities';
 import { extractCodingSessionCreatorUserId } from '@/domain/conversation/codingSessionOwnership';
 import type {
   ConversationBotSection,
@@ -81,14 +82,18 @@ export function useConversationSessions(options: {
     },
     [requestCtx],
   );
-  const loadPage = useRef((view: ConversationBotView, more: boolean): void =>
-    loadSessionPage(requestCtx, actions.isPending, view, more),
+  const loadPage = useRef((view: ConversationBotView, more: boolean, perfOp?: string | null): void =>
+    loadSessionPage(requestCtx, actions.isPending, view, more, perfOp),
   ).current;
-  const ensureViewLoaded = useRef((view: ConversationBotView): void => {
+  const ensureViewLoaded = useRef((view: ConversationBotView, perfOp?: string | null): void => {
     if (isManagedConversationSection(view.section) &&
-        (useConversationStore.getState().effectiveScopeByManagedBotId[view.bot.botId] ?? 'all') === 'archived') return;
+        (useConversationStore.getState().effectiveScopeByManagedBotId[view.bot.botId] ?? 'all') === 'archived') {
+      // 已归档范围不载入；携带 op 时就地按取消收口（loadSessionPage 不触达）。
+      if (perfOp) getCapabilities().perfTelemetry.actionEnd(perfOp, 'cancelled');
+      return;
+    }
     // mine/others 均消费后端来源窗口；不再按好友目录逐组拉取。
-    loadPage(view, false);
+    loadPage(view, false, perfOp);
   }).current;
   const scopeSignature = useMemo(
     () =>
@@ -118,11 +123,23 @@ export function useConversationSessions(options: {
   const pendingActions = [...managedBots, ...friendBots]
     .map((view) => (actions.isPending(view.bot.botId, view.section) ? view.bot.botId : ''))
     .join('|');
+  const prevExpandedRef = useRef<Set<string>>(new Set());
   useEffect(() => {
     if (!userId) return;
+    const prev = prevExpandedRef.current;
+    prevExpandedRef.current = new Set(Object.keys(expandedBotIds));
+    const perf = getCapabilities().perfTelemetry;
     for (const botId of Object.keys(expandedBotIds)) {
       const view = botByBotId.get(botId);
-      if (view) ensureViewLoaded(view);
+      if (!view) continue;
+      // 展开打点只挂"未展开 → 展开"transition(真实用户交互语义;coding/不可聊 Bot 不计),
+      // 终态由 loadSessionPage 回报(去重/缓存命中=success,请求成败/漂移口径见该模块)。
+      // toggleBot 的同步首拉先落 in-flight,本 effect 随后的 ensure 会走去重命中即收口,
+      // 与旧 loadFirstPage 接线口径一致;scopeSignature/pendingActions 触发的补刷不带 op。
+      const perfOp = !prev.has(botId) && view.bot.chatable && !view.bot.isAgentCodingBot
+        ? perf.actionStart('expand_session_list', { dims: { bot_id: view.bot.botId } })
+        : null;
+      ensureViewLoaded(view, perfOp);
     }
   }, [botByBotId, ensureViewLoaded, expandedBotIds, scopeSignature, userId, pendingActions]);
   const toggleBot = useCallback(
