@@ -226,6 +226,7 @@ export default function TodoDetailPage() {
                   {view === 'artifacts' ? (
                     <TodoArtifactList
                       artifacts={detail.artifacts}
+                      stages={detail.progress?.stages ?? []}
                       loading={detail.artifactsLoading}
                       error={detail.artifactsError}
                       onRetry={detail.refreshArtifacts}

@@ -1,5 +1,5 @@
 /** @jest-environment jsdom */
-import type { TodoArtifact } from '@/domain/todos/models';
+import type { TodoArtifact, TodoProgressStep, TodoStageProgress } from '@/domain/todos/models';
 import { TodoArtifactList } from '@/pages/Lab/Todos/components/TodoArtifactList';
 import '@testing-library/jest-dom';
 import '@testing-library/jest-dom/jest-globals';
@@ -93,4 +93,91 @@ test('执行中轮询替换同一产物对象时不重复加载已打开的预�
 
   await waitFor(() => expect(onReadFile).toHaveBeenCalledTimes(1));
   expect(screen.getByRole('heading', { name: '执行中产物' })).toBeInTheDocument();
+});
+
+interface StageOptions {
+  code: string;
+  name: string;
+  order: number;
+  stageInstanceId: string;
+  stageRolloutId: number;
+}
+
+function stageProgress(options: StageOptions): TodoStageProgress {
+  const step: TodoProgressStep = {
+    stepId: `${options.code}-step`,
+    name: options.name,
+    status: 'completed',
+    detail: '执行完成',
+  };
+  return {
+    stageInstanceId: options.stageInstanceId,
+    code: options.code,
+    name: options.name,
+    order: options.order,
+    kind: 'stage',
+    status: 'completed',
+    ownerUserId: 'user-1',
+    ownerUserName: '风太',
+    executorSubjectId: 'bot-1',
+    executorSubjectName: 'Bot',
+    summary: '',
+    steps: [step],
+    outputs: [],
+    attemptCount: 1,
+    detailsLoaded: true,
+    ignoredMessageCount: 0,
+    stageRolloutId: options.stageRolloutId,
+    reviewRequired: false,
+  };
+}
+
+test('产物按阶段分组，并且每个阶段可以独立收起', () => {
+  const analysisArtifact = {
+    ...fileArtifact('需求分析.docx', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'),
+    artifactId: 'artifact-analysis',
+    artifactName: '需求分析报告',
+    executionId: 'product_stage_1001',
+  };
+  const designArtifact = {
+    artifactId: 'artifact-design',
+    todoId: 'todo-1',
+    executionId: 'product_stage_2002',
+    artifactName: '交互设计说明',
+    kind: 'text' as const,
+    content: { text: '设计产物内容', isFinalArtifact: true },
+    createdAt: '2026-12-07T01:00:00Z',
+  };
+
+  render(
+    <TodoArtifactList
+      artifacts={[analysisArtifact, designArtifact]}
+      stages={[
+        stageProgress({
+          code: 'design',
+          name: '交互设计',
+          order: 2,
+          stageInstanceId: 'stage-design',
+          stageRolloutId: 2002,
+        }),
+        stageProgress({
+          code: 'analysis',
+          name: '需求分析',
+          order: 1,
+          stageInstanceId: 'stage-analysis',
+          stageRolloutId: 1001,
+        }),
+      ]}
+      onReadFile={onReadFile}
+    />,
+  );
+
+  expect(screen.getByText('需求分析报告')).toBeInTheDocument();
+  expect(screen.getByText('交互设计说明')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: '收起需求分析' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: '收起交互设计' })).toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole('button', { name: '收起需求分析' }));
+  expect(screen.queryByText('需求分析报告')).not.toBeInTheDocument();
+  expect(screen.getByText('交互设计说明')).toBeInTheDocument();
 });
