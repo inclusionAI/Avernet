@@ -5,6 +5,8 @@ export interface ApprovalScope {
   key: string;
   /** Selected from the accessible workspace collection, never from an approval link or filter draft. */
   workflowId: string;
+  /** Optional exact Run/flow binding used by embedded run-action details. */
+  flowId?: string;
   ready: boolean;
   userId?: string;
   loading?: boolean;

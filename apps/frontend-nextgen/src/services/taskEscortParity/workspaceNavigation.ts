@@ -4,6 +4,8 @@ const detailKeys = [
   'baseline',
   'current',
   'repairTaskId',
+  'repairRunId',
+  'repairDiagnosisId',
   'approvalId',
   'runId',
   'analysisId',

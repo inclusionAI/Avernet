@@ -29,6 +29,7 @@ export function useApprovalDetail(
       scope.key,
       scope.userId,
       scope.workflowId,
+      scope.flowId,
       scope.ready,
       Boolean(scope.loading),
       Boolean(scope.error),
@@ -39,14 +40,15 @@ export function useApprovalDetail(
   const read = useCallback(
     async (signal: AbortSignal) => {
       const detail = await approvalWorkbenchService.detail(id!, signal);
-      // The detail endpoint is keyed by card ID, not workflow. Do not cache a foreign card or its canAct.
+      // The endpoint is keyed by card ID. Bind returned permissions to the selected workflow and optional Run.
       if (detail.workflowId !== scope.workflowId) throw new Error('该审批不属于当前工作流。');
+      if (scope.flowId !== undefined && detail.flowId !== scope.flowId) throw new Error('该审批不属于当前运行。');
       return detail;
     },
-    [id, scope.workflowId],
+    [id, scope.flowId, scope.workflowId],
   );
-  const detailRead = useApprovalRead(auth.base, enabled, String(id), read);
-  const token = useMemo(() => ({}), [auth.base.token, id]);
+  const detailRead = useApprovalRead(auth.base, enabled, JSON.stringify([id, scope.flowId]), read);
+  const token = useMemo(() => ({}), [auth.base.token, id, scope.flowId]);
   const latest = useRef(token);
   latest.current = token;
   const callback = useRef(onResolved);

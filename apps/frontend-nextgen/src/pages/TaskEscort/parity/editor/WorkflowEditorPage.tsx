@@ -16,6 +16,7 @@ import { EditorWorkspaceBody } from './EditorWorkspaceBody';
 import './editor-workspace.css';
 import { EditorDialog, EmptyState, LoadingState, StateView, Tabs } from './EditorPrimitives';
 import { EditorScripts } from './EditorScripts';
+import { EditorRunRepairCandidate } from './EditorRunRepairCandidate';
 
 type Workspace = 'workflow' | 'scripts';
 type Mode = 'visual' | 'split' | 'yaml';
@@ -85,6 +86,7 @@ function EditorAuthoringSession({
           />
         )}
       </div>
+      <EditorRunRepairCandidate context={context} original={original} authoring={authoring} canEdit={canEdit} blocked={busy || pendingFields} />
       <EditorAuthoringToolbar authoring={authoring} canEdit={canEdit} busy={busy || pendingFields}
         onSettings={() => setSettings(true)} onHistory={() => setHistoryOpen(true)}
         onRefresh={() => navigation.requestLeave(refresh)} onGenerate={() => setGenerationOpen(true)}

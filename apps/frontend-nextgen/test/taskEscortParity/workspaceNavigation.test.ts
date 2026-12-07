@@ -84,3 +84,14 @@ it('actual destinations cannot inherit the guide marker', () => {
   expect(same.has('productNavigation')).toBe(false);
   expect(same.get('runId')).toBe('r');
 });
+
+it('repair handoff IDs survive editor navigation but never transfer to a different workflow', () => {
+  const editor = workspaceNavigationSearch('?workflowId=wf-a&runId=run-a', 'editor', {
+    repairRunId: 'run-a', repairDiagnosisId: 'diagnosis-a',
+  });
+  expect(new URLSearchParams(editor).get('repairDiagnosisId')).toBe('diagnosis-a');
+  const other = new URLSearchParams(workspaceSelectionSearch(editor, 'wf-b', 'wf-a'));
+  expect(other.has('repairRunId')).toBe(false);
+  expect(other.has('repairDiagnosisId')).toBe(false);
+  expect(other.get('workflowId')).toBe('wf-b');
+});
