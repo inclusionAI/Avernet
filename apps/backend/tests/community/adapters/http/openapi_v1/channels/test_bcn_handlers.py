@@ -75,7 +75,7 @@ async def test_collaborator_operations_use_resolved_owner_and_current_headers():
     body = BcnBindingCreate(
         robot_code="robot",
         client_id="app",
-        client_secret="fixture-only",
+        client_secret="dummy",
         final_display="final_only",
     )
     await create_bcn_binding(body=body, **args)
@@ -93,7 +93,7 @@ def test_public_read_write_guards_are_explicit():
 
 
 def test_streaming_requires_card_and_rejects_caller_supplied_target_or_env():
-    values = dict(robot_code="robot", client_id="app", client_secret="fixture-only")
+    values = dict(robot_code="robot", client_id="app", client_secret="dummy")
     for extra in (
         {"enable_streaming_cards": True},
         {"env": "prod"},

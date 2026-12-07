@@ -25,7 +25,7 @@ def binding(binding_id="binding-1", target="bot:entity"):
         "config": {
             "robot_code": "robot",
             "client_id": "app",
-            "client_secret": "must-not-leak",
+            "client_secret": "dummy",
             "forward_sender_identity": True,
             "final_display": "final_only",
             "send_mode": {
@@ -162,7 +162,7 @@ def test_create_matches_legacy_account_target_and_options_without_env():
     config = {
         "robot_code": "robot",
         "client_id": "app",
-        "client_secret": "fixture-only",
+        "client_secret": "dummy",
         "forward_sender_identity": True,
         "final_display": "final_only",
         "send_mode": {
@@ -209,7 +209,7 @@ def test_unbound_backend_configuration_stays_visible_and_deletes_locally():
     channels.rows = [
         SimpleNamespace(
             id=8,
-            config={"binding_mode": "bcn_gateway", "client_secret": "must-not-leak"},
+            config={"binding_mode": "bcn_gateway", "client_secret": "dummy"},
             identity_id="entity",
             bind_bot_id="bot",
             deleted=0,

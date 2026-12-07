@@ -147,7 +147,7 @@ def bcn_list_legacy():
         json_body={
             "robot_code": "robot-code",
             "client_id": "app-key",
-            "client_secret": "fixture-only",
+            "client_secret": "dummy",
             "final_display": "final_only",
         },
     ),
@@ -221,7 +221,7 @@ def bcn_member_read():
         json_body={
             "robot_code": "robot-code",
             "client_id": "app-key",
-            "client_secret": "fixture-only",
+            "client_secret": "dummy",
         },
     ),
     expect=ExpectError(status=404),
