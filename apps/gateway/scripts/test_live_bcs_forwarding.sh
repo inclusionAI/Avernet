@@ -59,6 +59,9 @@ sed \
     -e "s#^share_base_url = \"http://127.0.0.1:21000\"#share_base_url = \"${bcs_url}\"#" \
     "${bcs_dir}/configs/bcs-config-local.toml" > "${config_file}"
 
+# The config loader now also requires catalog-labels.toml as a sibling file.
+cp "${bcs_dir}/configs/catalog-labels.toml" "${work_dir}/catalog-labels.toml"
+
 (cd "${bcs_dir}" && CARGO_SHIM_SKIP_CLEAN=1 cargo build -p bcs --bin bcs)
 env -u SERVER_ENV -u REAL_SERVER_ENV -u ALIPAY_APP_ENV \
     SERVER_ENV=local \

@@ -711,27 +711,29 @@ loudly.
 
 ### Rollout runbook (V1 API auth chain, 2026-11)
 
-Order is mandatory; jumping ahead of the drain step can resurrect revoked
-sessions (see `api-contracts/v1/authentication/contract.md` §4):
+Order is mandatory; jumping ahead of either the config preparation or the
+drain step leaves a window with no trusted writer (see
+`api-contracts/v1/authentication/contract.md` §4):
 
-1. **Block / drain old writers.** Stop or drain every instance that still
+1. **Prepare the required configuration OFFLINE first.** Add `[api.auth]`
+   (chain + per-source tables, secrets as logical `[secret]`-backend
+   references) and verify the logical secrets resolve in your secret backend
+   BEFORE touching any instance. Do this while the old writers are still
+   running: once they are drained, a missing or mis-typed section leaves the
+   deployment without any BCS at all.
+2. **Block / drain old writers.** Stop or drain every instance that still
    runs a pre-2026-11 binary writing sessions through the unconditional
    `update_token` path — the legacy `/auth/*` entry included. Mixed
    old/new writer binaries against one shared session store are NOT a
    supported upgrade path and not an allowed canary shape.
-2. **Schema upgrade.** Apply the migration chain through
+3. **Schema upgrade.** Apply the migration chain through
    `042_auth_session_version`. Only sessions are invalidated
    (`token`/`token_expire_at` cleared exactly once by the guarded body);
    identity rows and user assets are never deleted.
-3. **Deploy the fixed writers.** All instances now run binaries whose two
+4. **Deploy the fixed writers.** All instances now run binaries whose two
    entries (legacy `/auth/*` and V1 `/openapi/v1/auth/*`) share the one
    strict engine; the legacy entry keeps its response shapes, not its old
    safety weaknesses.
-4. **Enable the required configuration.** Add `[api.auth]` (chain + per-source
-   tables, secrets as logical `[secret]`-backend references) and restart —
-   config switching is restart-only, no hot reload, and the server refuses to
-   start without this section. MySQL deployments must
-   already be in strict mode before this step (see above).
 5. **New login.** Pre-upgrade sid-less sessions are rejected by design;
    re-login is the recovery path, so announce it before step 2.
 

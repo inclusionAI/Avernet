@@ -571,20 +571,20 @@ case "${1:-start}" in
             trap cleanup EXIT INT TERM
         fi
 
+        # Resolve the paired Principal signing keys BEFORE any persisted
+        # state is touched: a conflict detected after `assign_bot_ports` would
+        # still rewrite `ports.env` with this failed launch's assignment, and
+        # the plugin link / bot profiles are rewritten below. Non-local
+        # branches must not inject the dev placeholder, so gate the resolver
+        # on the local launcher path (start_bcs re-resolves defensively
+        # before its stop-port step).
+        if [ "$(effective_server_env)" = "local" ]; then
+            bcs_resolve_local_principal_env || exit $?
+        fi
+
         if [ "$BCS_BOT_PORT_AUTO" = "1" ]; then
             load_bot_ports
             assign_bot_ports
-        fi
-
-        # Check prerequisites first
-        check_prerequisites || exit 1
-
-        # Resolve the paired Principal signing keys BEFORE any writes to bot
-        # profiles or the plugin link. Non-local branches must not inject the
-        # dev placeholder, so gate the resolver on the local launcher path
-        # (start_bcs re-resolves defensively before its stop-port step).
-        if [ "$(effective_server_env)" = "local" ]; then
-            bcs_resolve_local_principal_env || exit $?
         fi
 
         info "Setting up environment..."

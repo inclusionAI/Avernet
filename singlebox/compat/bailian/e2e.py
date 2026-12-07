@@ -110,6 +110,8 @@ class Harness:
         config['store_messages'] = True
         path = directory / 'bcs-config-local.toml'
         path.write_text(tomli_w.dumps(config))
+        (directory / 'catalog-labels.toml').write_bytes(
+            (repo / 'apps/bcs/configs/catalog-labels.toml').read_bytes())
         principal_key = secrets.token_hex(32)
         self.env.update(SERVER_ENV='local', BCS_DATA_DIR=str(directory), BCS_CONFIG_DIR=str(directory),
                         MOLTIS_BCS_CONFIG=str(path), BCS_AUTH_MOCK='1', BCS_MOCK_USER_ID='001',

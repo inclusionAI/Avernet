@@ -246,13 +246,18 @@ and Backend's `AGENTCLAW_SECRET_GATEWAY_PRINCIPAL_SIGNING_KEY_VALUE` with the
 BCS aliases. Any one non-empty value is enough; conflicting values are rejected
 before the affected service is restarted.
 
-A direct `cargo run` bypasses the launcher, so export both aliases yourself:
+A direct `cargo run` bypasses the launcher, so resolve both aliases (and
+select the single BCS binary):
+source `scripts/local_principal_env.sh` and invoke `bcs_resolve_local_principal_env` first — a plain dual-export also works when both aliases carry the intended value:
 
 ```bash
-export AVERNET_SECRET_PRINCIPAL_SIGNING_KEY_VALUE="<local-dev-key>"
-export BCS_SECRET_BCS_API_PRINCIPAL_SIGNING_KEY="$AVERNET_SECRET_PRINCIPAL_SIGNING_KEY_VALUE"
-cargo run -- -c configs
+source scripts/local_principal_env.sh
+bcs_resolve_local_principal_env
+cargo run --bin bcs -- -c configs
 ```
+Note: the standalone local profile also needs a group-session secret
+(`BCS_SECRET_BCN_GROUP_SESSION_WS_JWT`, e.g. any non-production string) in a
+clean terminal, since the launcher normally prepares it for you.
 
 The gateway-only chain provides NO OAuth login: `GET /openapi/v1/auth/user`
 resolves a valid Gateway Human, while the V1 login family (URL discovery,
