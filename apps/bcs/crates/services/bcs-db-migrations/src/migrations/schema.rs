@@ -837,15 +837,6 @@ pub(super) async fn add_sqlite_bot_authority_schema(db: &dyn DbPlugin) -> DbResu
 }
 
 
-pub(super) async fn add_sqlite_task_handle_lookup(db: &dyn DbPlugin) -> DbResult<()> {
-    // One migration transaction owns both generated columns and indexes.
-    let steps = include_str!("../../../../../migrations/sqlite/038_task_handle_lookup.sql")
-        .split(';').map(str::trim).filter(|sql| !sql.is_empty())
-        .map(|sql| DbTransactionStep::Execute(DbStatement::new(sql))).collect();
-    db.transaction(steps).await?;
-    Ok(())
-}
-
 /// 042_auth_session_version: the versioned login-session columns on
 /// `bcs_user_identities` — nullable `session_id`, non-null
 /// `session_revision` (default 0), and the `session_expires_at`

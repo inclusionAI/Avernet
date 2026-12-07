@@ -153,7 +153,7 @@ def _submit_body(goal: str = "wire goal",
     body = {
         "tenant": TENANT,
         "goal": goal,
-        "agents": [{"name": "a1", "role": "work"}],
+        "agents": [{"name": "a1", "role": "work", "kind": "llm"}],
         # Required by the submit contract: every run's Bot agents inherit an
         # existing Bot's identity instead of waiting for approval.
         "identity_bot_id": IDENTITY_SOURCE,
@@ -286,8 +286,9 @@ class TestOverTheWire:
         assert status == 404
         # Under /openapi/v1 the app-level handler wraps routing and
         # handler-raised HTTPExceptions in the standard ErrorEnvelope
-        # ({code, message, data, request_id}); the raised detail survives
-        # only in the log. The public contract is the reason phrase.
+        # ({code, message, data, request_id}). The reason phrase is the public
+        # contract; a handler's detail is forwarded only on 409, where the
+        # phrase cannot separate the cases the caller must act on differently.
         assert body["code"] == 404000
         assert body["message"] == "Not Found"
 

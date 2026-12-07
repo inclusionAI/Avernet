@@ -60,7 +60,7 @@ it("sends a single permission notice to the configured Bot group from a confirme
   expect(delivery.text).toContain("Bot 无法读取评审文档。");
   expect(delivery.text).toContain("请申请评审文档的阅读权限。");
   expect(delivery.text).toContain("等待 Owner 处理");
-  expect(delivery.text).toContain("已获取权限，继续任务");
+  expect(delivery.text).toContain("已处理，继续任务");
   expect(delivery.text).toContain("recoveryTaskId=SR-notification");
 });
 
@@ -442,7 +442,7 @@ it("notifies the Owner of nonblocking suggestions after recovery without request
   await notifier.notify({ ownerId: "owner", botId: "bot", targetEnvironment: "prod", taskId: "SR-suggestion", sessionKey: "original", kind: "result", effect: "recovered", summary: "原任务已完成；建议在 Skill 中补充参数示例。" });
   expect(sender.sendCard).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ cardParamMap: expect.objectContaining({
     title: "会话自愈已恢复，有后续建议", summary: expect.stringContaining("原任务已完成"), instructions: "请查看下方任务详情，按完整处理事项继续。",
-    confirm_visible: "false", status: "本次自愈已结束，后续建议可按需处理",
+    confirm_visible: "false", status: "",
   }) }));
   expect(sender.sendNotification).not.toHaveBeenCalled();
 });
@@ -509,4 +509,37 @@ it('delivers legacy and migrated notifications through the same claim and audit 
   notifier.after({ ...message, eventId: 'call-3' });
   await new Promise(resolve => setImmediate(resolve));
   expect(sender.send).toHaveBeenCalledTimes(2); // No inheritance from the still-enabled legacy channel.
+});
+
+
+it("logs Owner notification gating and confirmed card delivery without logging its content", async () => {
+  const logs = vi.mocked(logRepairEvent).mockClear();
+  const sender = { sendNotification: vi.fn(), sendCard: vi.fn().mockResolvedValue(undefined) };
+  const bots = notificationBotConfig('{}');
+  const notifier = new SessionRecoveryNotifier(sender, "https://service.invalid", {
+    findByKey: async () => ({ enabled: 1, config_json: JSON.stringify({ pre: { template_id: "template" } }) }),
+  }, "pre", bots);
+  const input = { ownerId: "owner", botId: "bot", targetEnvironment: "prod" as const, taskId: "SR-log",
+    sessionKey: "original", kind: "result" as const, summary: "PRIVATE_MESSAGE" };
+  expect(await notifier.notify(input)).toBe(false);
+  expect(sender.sendCard).not.toHaveBeenCalled();
+  expect(logs).toHaveBeenCalledWith("session-recovery", "session_recovery_notification", "skipped", expect.objectContaining({
+    taskId: "SR-log", channel: "owner_card", reason: "owner_disabled_or_unavailable" }));
+  (await bots.findForOwner()).configJson = '{"notifications":{"owner":{"enabled":true}}}';
+  expect(await notifier.notify(input)).toBe(true);
+  expect(sender.sendCard).toHaveBeenCalledOnce();
+  expect(logs).toHaveBeenCalledWith("session-recovery", "session_recovery_notification", "request_succeeded", expect.objectContaining({
+    taskId: "SR-log", outTrackId: "sr-owner-handoff:pre:SR-log", operation: "create", status: "delivered", outcome: "succeeded" }));
+  expect(JSON.stringify(logs.mock.calls)).not.toContain("PRIVATE_MESSAGE");
+});
+
+it("explains a terminal group notice skipped for no intervention", async () => {
+  const logs = vi.mocked(logRepairEvent).mockClear();
+  const { notifier, task, sender } = setup();
+  task.interventionStatus = "none";
+  notifier.after({ ...message, kind: "result" });
+  await new Promise(resolve => setImmediate(resolve));
+  expect(sender.send).not.toHaveBeenCalled();
+  expect(logs).toHaveBeenCalledWith("session-recovery", "session_recovery_notification", "skipped", expect.objectContaining({
+    taskId: task.taskId, channel: "group_webhook", notificationKind: "result", reason: "no_intervention" }));
 });

@@ -18,7 +18,7 @@ from pydantic import BaseModel, Field
 from agentclaw.community.core.workspace.protected_entries import IDENTITY_FILE_NAMES
 from agentclaw.community.core.bot_config_surface.coords import BotConfigCoords
 from agentclaw.community.core.errors import InternalError
-from agentclaw.community.core.ports.identity_file_port import IdentityFilePort
+from agentclaw.community.core.ports.identity_file_port import IdentityFileSnapshotPort
 from agentclaw.community.core.workspace.path_factory import WorkspacePathFactory
 from agentclaw.community.core.workspace.constants import DEFAULT_ENGINE_TYPE
 from agentclaw.community.core.repository.protocols.bot import BotRepository
@@ -215,7 +215,7 @@ def identity_coords_from_spec(bot_id: str, owner_id: str) -> BotConfigCoords:
     return identity_coords_from_record(bot_id, owner_id)
 
 
-class IdentityService(IdentityFilePort):
+class IdentityService(IdentityFileSnapshotPort):
     """Business service for identity file management.
 
     Inherits :class:`~agentclaw.community.core.ports.identity_file_port.IdentityFilePort`
@@ -313,6 +313,7 @@ class IdentityService(IdentityFilePort):
         owner_id: str,
         engine_type: str,
         stage: str = STAGE_DRAFT,
+        operator_id: str | None = None,
     ):
         """Resolve the runtime ``stage`` names and build its identity-addressing
         DeviceFileSystem via the dispatcher.
@@ -321,7 +322,9 @@ class IdentityService(IdentityFilePort):
         was (raises if unbound). A service bot's published runtimes resolve
         through the shared stage rule, which raises ``EngineStageNotLiveError``
         when the named stage has none up. Both legs, and the reasons behind
-        them, live in :func:`resolve_stage_device_context`.
+        them, live in :func:`resolve_stage_device_context`. ``owner_id`` remains
+        the stable resource locator; ``operator_id`` is only the authenticated
+        identity used to connect after an Owner handoff.
         """
         ctx = resolve_stage_device_context(
             self._resolver,
@@ -331,6 +334,7 @@ class IdentityService(IdentityFilePort):
             bot_id=bot_id,
             owner_id=owner_id,
             stage=stage,
+            operator_id=operator_id or None,
         )
         return self._device_fs_dispatcher.dispatch_addressed(
             ctx,
@@ -351,6 +355,7 @@ class IdentityService(IdentityFilePort):
         owner_id: str,
         engine_type: str,
         stage: str = STAGE_DRAFT,
+        operator_id: str | None = None,
     ) -> str:
         device_fs = self._identity_device_fs(
             entity_type=entity_type,
@@ -359,6 +364,7 @@ class IdentityService(IdentityFilePort):
             owner_id=owner_id,
             engine_type=engine_type,
             stage=stage,
+            operator_id=operator_id,
         )
         # identity 域的契约是"缺省即空内容"。``DeviceFileSystem.read_file`` 的契约
         # 同样是"文件不存在 → None",baas/teclaw/local 都已按此实现,所以正常路径
@@ -397,6 +403,7 @@ class IdentityService(IdentityFilePort):
         content: str,
         owner_id: str,
         engine_type: str,
+        operator_id: str | None = None,
     ) -> None:
         device_fs = self._identity_device_fs(
             entity_type=entity_type,
@@ -404,6 +411,7 @@ class IdentityService(IdentityFilePort):
             bot_id=bot_id,
             owner_id=owner_id,
             engine_type=engine_type,
+            operator_id=operator_id,
         )
         await device_fs.write_file(
             f"{IDENTITY_NS}/{file_type}", content.encode("utf-8")
@@ -419,6 +427,7 @@ class IdentityService(IdentityFilePort):
         *,
         engine_type: str | None = None,
         stage: str = STAGE_DRAFT,
+        operator_id: str | None = None,
     ) -> str:
         """Read a bot-level **identity** file (provider-blind, coordinate-based).
 
@@ -440,6 +449,7 @@ class IdentityService(IdentityFilePort):
             owner_id=owner_id,
             engine_type=eng,
             stage=stage,
+            operator_id=operator_id,
         )
 
     async def write_identity_file(
@@ -452,6 +462,7 @@ class IdentityService(IdentityFilePort):
         owner_id: str,
         *,
         engine_type: str | None = None,
+        operator_id: str | None = None,
     ) -> None:
         """Write a bot-level **identity** file (provider-blind, coordinate-based)."""
         eng = resolve_runtime_engine_for_bot(
@@ -465,6 +476,7 @@ class IdentityService(IdentityFilePort):
             content=content,
             owner_id=owner_id,
             engine_type=eng,
+            operator_id=operator_id,
         )
 
     # ── generic device-or-local file I/O (by absolute path) ──────────────
@@ -571,6 +583,7 @@ class IdentityService(IdentityFilePort):
         engine_type: str = DEFAULT_ENGINE_TYPE,
         *,
         owner_id: str | None = None,
+        operator_id: str | None = None,
     ) -> None:
         """Sync AGENTS.md with reference files section using HTML comment markers.
 
@@ -586,6 +599,7 @@ class IdentityService(IdentityFilePort):
                 AGENTS_MD_FILE,
                 owner,
                 engine_type=engine_type,
+                operator_id=operator_id,
             )
             base_content = (
                 self._remove_reference_section(existing_content)
@@ -601,6 +615,7 @@ class IdentityService(IdentityFilePort):
                 new_content,
                 owner,
                 engine_type=engine_type,
+                operator_id=operator_id,
             )
             logger.info(
                 "[sync_agents_md] Updated AGENTS.md for %s/%s bot=%s",
@@ -760,6 +775,7 @@ class IdentityService(IdentityFilePort):
             owner_id,
             engine_type=eng,
             stage=stage,
+            operator_id=operator_id,
         )
         return BotIdentityFileResponse(
             success=True,
@@ -792,15 +808,25 @@ class IdentityService(IdentityFilePort):
         ``stage`` names which runtime is probed, and the whole list comes from
         that one runtime — a caller never sees a draft row beside a verify row.
         """
+        contents = await self.read_bot_file_contents(
+            entity_type, entity_id, bot_id, owner_id, engine_type=engine_type, stage=stage
+        )
+        return [(name, bool(body)) for name, body in contents.items()]
+
+    async def read_bot_file_contents(
+        self,
+        entity_type: str,
+        entity_id: str,
+        bot_id: str,
+        owner_id: str,
+        *,
+        engine_type: str | None = None,
+        stage: str = STAGE_DRAFT,
+    ) -> dict[str, str]:
+        """Read every whitelisted file from the same resolved device."""
         self.validate_entity_type(entity_type)
 
-        # The runtime is resolved **once**, not once per file. Every resolution
-        # step is synchronous — the engine lookup, and on a published stage a
-        # bot-row read, a publish-record scan, a binding read and a provider
-        # call with a 30-second timeout — and synchronous work in a coroutine
-        # runs before its first ``await``, so ``gather`` would execute sixteen
-        # of them back to back on the event loop rather than concurrently. One
-        # resolution, sixteen reads through it.
+        # Resolve once: the published-stage binding lookup is synchronous.
         eng = resolve_runtime_engine_for_bot(
             bot_id, entity_id, override=engine_type, bot_repo=self._bot_repo
         )
@@ -816,7 +842,6 @@ class IdentityService(IdentityFilePort):
         # Probe all 16 identity files concurrently: each read is a device
         # round-trip (baas/arca = a network hop), so gathering instead of a
         # serial loop cuts this list endpoint's tail latency from 16× to ~1×.
-        # Only bool(content) is needed; VALID_IDENTITY_FILES order is preserved.
         #
         # ⚠️ PUBLIC-READINESS GATE: openapi_v1 is NOT PUBLIC-READY today
         # (require_principal=None → 401, zero real traffic). This is a 16-way
@@ -829,7 +854,7 @@ class IdentityService(IdentityFilePort):
         contents = await asyncio.gather(
             *(self._read_through(device_fs, ft) for ft in ordered)
         )
-        return list(zip(ordered, [bool(c) for c in contents]))
+        return dict(zip(ordered, contents, strict=True))
 
     async def _read_from_publish_device(
         self,
@@ -946,11 +971,13 @@ class IdentityService(IdentityFilePort):
             content,
             entity_id,
             engine_type=eng,
+            operator_id=operator_id,
         )
         # AGENTS.md sync only applies to openclaw reference files (router parity).
         if file_type in REFERENCE_FILES and eng == "openclaw":
             await self.sync_agents_md(
-                entity_type, entity_id, bot_id, eng, owner_id=entity_id
+                entity_type, entity_id, bot_id, eng, owner_id=entity_id,
+                operator_id=operator_id,
             )
         return BotIdentityFileUpdateResponse(
             success=True,

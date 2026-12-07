@@ -6,6 +6,7 @@
 //! inject faults the harness must reject.
 #![allow(clippy::unwrap_used, clippy::expect_used, reason = "test-only fixture")]
 mod json;
+mod coordination;
 mod kv;
 mod stream;
 mod zset;
@@ -23,6 +24,9 @@ use std::{
 
 #[derive(Default)]
 pub struct Model {
+    pub measure_io: AtomicBool,
+    pub store_operations: Mutex<Vec<String>>,
+    pub probe_output_events: Mutex<Vec<Value>>,
     state: Mutex<State>,
     now: AtomicU64,
     lose_response: AtomicBool,
@@ -50,6 +54,7 @@ struct Record<T> {
 #[derive(Default)]
 struct State {
     kv: HashMap<String, Record<Vec<u8>>>,
+    leases: HashMap<String, coordination::LeaseRecord>,
     json: HashMap<String, Record<Value>>,
     zsets: HashMap<String, BTreeMap<String, f64>>,
     streams: HashMap<String, Log>,
@@ -73,6 +78,9 @@ struct Pending {
     delivered: Instant,
 }
 impl StorePlugin for Model {
+    fn pool_observation(&self) -> Option<StorePoolObservation> {
+        Some(StorePoolObservation::Unpooled)
+    }
     fn supports(&self, c: StoreCapability) -> bool {
         !(matches!(
             c,
@@ -201,5 +209,15 @@ impl State {
             WriteCondition::Newer(v) => v,
             _ => Version(old.0.checked_add(1).ok_or(StoreError::VersionExhausted)?),
         }))
+    }
+}
+
+tokio::task_local! { pub static MEASURE_OBLIGATION: &'static str; }
+tokio::task_local! { pub static IO_MEASUREMENT_STAGE: &'static str; }
+impl Model {
+    fn probe_call(&self, kind: &str, op: &str, key: &str) {
+        if !self.measure_io.load(Ordering::Relaxed) { return; }
+        let role = IO_MEASUREMENT_STAGE.try_with(|s| *s).unwrap_or("background-or-connector");
+        self.store_operations.lock().unwrap().push(format!("{role}|{kind}|{op}{}|{key}", MEASURE_OBLIGATION.try_with(|v| *v).unwrap_or("")));
     }
 }

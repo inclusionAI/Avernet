@@ -120,6 +120,53 @@ class TestBaasServiceHttpMethods:
         assert call.kwargs["params"]["tenant"] == "tnt"
         assert call.kwargs["params"]["include_devices"] == "true"
 
+    @staticmethod
+    def _http_status_error(status_code: int, text: str):
+        """Build a response stub whose raise_for_status raises, like a real error."""
+        import httpx
+
+        url = f"http://baas.test/api/v1/publishes/{status_code}/progress"
+        request = httpx.Request("GET", url)
+        response = MagicMock()
+        response.status_code = status_code
+        response.text = text
+        response.json.return_value = {
+            "code": 404 if status_code == 404 else 500,
+            "message": text,
+            "data": None,
+        }
+        response.raise_for_status.side_effect = httpx.HTTPStatusError(
+            f"{status_code} error", request=request, response=response
+        )
+        return response
+
+    def test_get_publish_progress_404_raises_publish_not_found(self):
+        """BaaS 404 PUBLISH_NOT_FOUND must surface as BaasPublishNotFoundError."""
+        from agentclaw.community.core.service_bot.services.baas_service import (
+            BaasPublishNotFoundError,
+        )
+
+        service, http = _make_service()
+        http.set_response("get", self._http_status_error(404, "Publish not found or access denied: 1"))
+
+        with pytest.raises(BaasPublishNotFoundError, match="BaaS publish not found: 1"):
+            service.get_publish_progress(1, include_devices=True)
+
+    def test_get_publish_progress_other_status_error_keeps_base_class(self):
+        """Non-404 HTTP failures keep the base BaasServiceError contract."""
+        from agentclaw.community.core.service_bot.services.baas_service import (
+            BaasPublishNotFoundError,
+            BaasServiceError,
+        )
+
+        service, http = _make_service()
+        http.set_response("get", self._http_status_error(500, "upstream exploded"))
+
+        with pytest.raises(BaasServiceError) as excinfo:
+            service.get_publish_progress(1, include_devices=True)
+        assert not isinstance(excinfo.value, BaasPublishNotFoundError)
+        assert "BaaS API error: 500 - upstream exploded" in str(excinfo.value)
+
     def test_get_bot(self):
         service, http = _make_service()
         http.set_response("get", _resp({"bot_uuid": "BOT-1", "status": "RUNNING"}))
@@ -354,3 +401,77 @@ class TestBaasServiceHttpMethods:
 
         with pytest.raises(BaasServiceError, match="device not found"):
             service.get_http_info(bind_id=1, port=20010)
+
+
+@pytest.mark.unit
+def test_arca_probe_requires_the_provider_to_attest_the_exact_missing_target():
+    service, http = _make_service()
+    routed = "physical@8"
+    response = MagicMock()
+    response.status_code = 404
+    response.json.return_value = {"detail": {"error_code": "DEVICE_NOT_FOUND", "context": {
+        "operation": "get_device_info", "platform_type": "ARCA",
+        "paas_device_id": "different@8",
+    }}}
+    http.set_response("get", response)
+
+    assert service.read_arca_probe_status(routed, timeout=3) == "unknown"
+    response.json.return_value["detail"]["context"]["paas_device_id"] = routed
+    assert service.read_arca_probe_status(routed, timeout=3) == "unreachable"
+    assert http.calls_to("get")[-1].args == ("/api/v1/paas/devices/physical@8/info",)
+
+    response.status_code = 401
+    assert service.read_arca_probe_status(routed, timeout=3) == "auth"
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(("command_result", "expected"), [
+    ({"exit_code": 0, "stdout": '{"state":"ready"}\n200'}, "ready"),
+    ({"exit_code": 0, "stdout": '{"state":"starting"}\n200'}, "starting"),
+    ({"exit_code": 0, "stdout": 'invalid-json\n200'}, "unreachable"),
+    ({"exit_code": 7, "stdout": "000"}, "unreachable"),
+    ({"exit_code": 28, "stdout": "000"}, "unreachable"),
+    ({"exit_code": 127, "stdout": ""}, "unknown"),
+])
+def test_present_arca_sandbox_uses_read_only_physical_readiness(command_result, expected):
+    service, http = _make_service()
+    info = _resp({"platform": "arca", "sandbox_id": "physical", "status": "RUNNING"})
+    info.status_code = 200
+    command = _resp(command_result)
+    command.status_code = 200
+    http.set_response("get", info)
+    http.set_response("post", command)
+    assert service.read_arca_probe_status("physical@8", timeout=3, info_only=True) == "unknown"
+    assert not http.calls_to("post")
+    assert service.read_arca_probe_status("physical@8", timeout=3) == expected
+    call = http.calls_to("post")[-1]
+    assert call.args == ("/api/v1/paas/devices/physical@8/commands",)
+    assert "--max-time 2" in call.kwargs["json"]["cmd"]
+    assert "http://127.0.0.1:20003/readiness" in call.kwargs["json"]["cmd"]
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(("status_code", "error_code", "operation", "platform", "route", "expected"), [
+    (502, "DEVICE_CONNECTION_FAILED", "execute_command", "ARCA", "physical@8", "unreachable"),
+    (404, "DEVICE_NOT_FOUND", "execute_command", "ARCA", "physical@8", "unknown"),
+    (502, "DEVICE_CONNECTION_FAILED", "execute_command", "ARCA", "different@8", "unknown"),
+    (502, "DEVICE_CONNECTION_FAILED", "get_device_info", "ARCA", "physical@8", "unknown"),
+    (502, "DEVICE_CONNECTION_FAILED", "execute_command", "OTHER", "physical@8", "unknown"),
+    (502, "PLATFORM_UNAVAILABLE", "execute_command", "ARCA", "physical@8", "unknown"),
+    (504, "COMMAND_TIMEOUT", "execute_command", "ARCA", "physical@8", "unknown"),
+    (401, "AUTH_FAILED", "execute_command", "ARCA", "physical@8", "auth"),
+])
+def test_arca_loopback_pre_exec_loss_requires_exact_physical_provider_evidence(
+    status_code, error_code, operation, platform, route, expected,
+):
+    service, http = _make_service()
+    info = _resp({"platform": "arca", "sandbox_id": "physical", "status": "RUNNING"})
+    info.status_code = 200
+    command = MagicMock()
+    command.status_code = status_code
+    command.json.return_value = {"detail": {"error_code": error_code, "context": {
+        "operation": operation, "platform_type": platform, "paas_device_id": route,
+    }}}
+    http.set_response("get", info)
+    http.set_response("post", command)
+    assert service.read_arca_probe_status("physical@8", timeout=3) == expected

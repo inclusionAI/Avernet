@@ -271,6 +271,49 @@ impl EdgeGrantRepoPort for DbEdgeGrantStore {
         Ok(FriendIdsPage { items, total })
     }
 
+    async fn find_human_friend_bots(
+        &self,
+        human_id: &str,
+        env: &str,
+        bot_ids: &[String],
+    ) -> ServiceResult<HashSet<String>> {
+        let mut seen = HashSet::new();
+        let ids: Vec<_> = bot_ids.iter().map(String::as_str)
+            .filter(|id| seen.insert(*id)).collect();
+        let mut friends = HashSet::new();
+        for batch in ids.chunks(100) {
+            let placeholders = vec!["?"; batch.len()].join(", ");
+            let mut params = vec![DbValue::from(human_id), DbValue::from(env)];
+            params.extend(batch.iter().map(|id| DbValue::from(*id)));
+            // Use indexed identity predicates plus an exact residual for
+            // retained MySQL collations (case and trailing spaces matter).
+            let (peer, exact) = match self.flavor {
+                EdgeGrantSqlFlavor::Sqlite => ("g.to_id COLLATE BINARY", String::new()),
+                EdgeGrantSqlFlavor::Mysql => {
+                    let binary_ids = vec!["CAST(? AS BINARY)"; batch.len()].join(", ");
+                    params.push(DbValue::from(human_id));
+                    params.extend(batch.iter().map(|id| DbValue::from(*id)));
+                    ("CAST(g.to_id AS BINARY)", format!(
+                        " AND CAST(g.from_id AS BINARY) = CAST(? AS BINARY) \
+                         AND CAST(g.to_id AS BINARY) IN ({binary_ids})"
+                    ))
+                }
+            };
+            let statement = DbStatement::with_params(format!(
+                "SELECT DISTINCT {peer} AS peer_id FROM edge_grants g \
+                 JOIN permission_profiles p ON p.id = g.grant_ref_id \
+                   AND p.bot_id = g.to_id AND p.env = g.env \
+                   AND p.is_default = 1 AND p.status = 'active' \
+                 WHERE g.from_id = ? AND g.env = ? AND g.to_id IN ({placeholders}) \
+                   AND g.status = 'approved' AND g.grant_kind = 'permission_profile'{exact}"
+            ), params);
+            for row in self.query("find_human_friend_bots", statement).await? {
+                friends.insert(required_string(&row, "peer_id")?);
+            }
+        }
+        Ok(friends)
+    }
+
     async fn insert_grant(&self, grant: EdgeGrant) -> ServiceResult<u64> {
         let EdgeGrant {
             edge_id: _,
@@ -350,6 +393,68 @@ impl EdgeGrantRepoPort for DbEdgeGrantStore {
             ),
         )
         .await
+    }
+
+    async fn revoke_grant_if_active(&self, edge_id: u64, env: &str) -> ServiceResult<bool> {
+        // Atomic conditional revoke: only the call that actually flips an
+        // approved edge reports the transition, so concurrent removals of
+        // the same friendship revoke (and notify) exactly once.
+        let result = self
+            .execute_result(
+                "revoke_grant_if_active",
+                DbStatement::with_params(
+                    "UPDATE edge_grants SET status = 'revoked', \
+                         gmt_modified = CURRENT_TIMESTAMP \
+                     WHERE id = ? AND env = ? AND status = 'approved'",
+                    vec![DbValue::from(edge_id), DbValue::from(env)],
+                ),
+            )
+            .await?;
+        Ok(result.affected_rows > 0)
+    }
+
+    async fn revoke_relation_if_active(
+        &self,
+        primary: u64,
+        others: &[u64],
+        env: &str,
+    ) -> ServiceResult<Vec<u64>> {
+        // Relation-level winner: `primary` runs with stop-on-no-rows inside a
+        // transaction, so a caller that loses the token commits an empty
+        // prefix and never touches the opposite direction. The winner then
+        // revokes the remaining edges in the same transaction.
+        let sql = "UPDATE edge_grants SET status = 'revoked', \
+                       gmt_modified = CURRENT_TIMESTAMP \
+                   WHERE id = ? AND env = ? AND status = 'approved'";
+        let mut steps = Vec::with_capacity(others.len() + 1);
+        steps.push(bcs_db_api::DbTransactionStep::Execute(
+            DbStatement::with_params(sql, vec![DbValue::from(primary), DbValue::from(env)])
+                .with_transaction_stop_on_no_rows(),
+        ));
+        for edge_id in others {
+            steps.push(bcs_db_api::DbTransactionStep::Execute(
+                DbStatement::with_params(sql, vec![DbValue::from(*edge_id), DbValue::from(env)]),
+            ));
+        }
+        let results = self.db.transaction(steps).await.map_err(|err| {
+            warn!(operation = "revoke_relation_if_active", error = %err, "db_edge_grant: transaction failed");
+            ServiceError::InternalError(format!("revoke friend relation failed: {err}"))
+        })?;
+        let mut revoked = Vec::new();
+        match results.first() {
+            Some(bcs_db_api::DbTransactionStepResult::Executed(first)) if first.affected_rows > 0 => {
+                revoked.push(primary);
+            }
+            _ => return Ok(revoked),
+        }
+        for (index, edge_id) in others.iter().enumerate() {
+            if let Some(bcs_db_api::DbTransactionStepResult::Executed(result)) = results.get(index + 1) {
+                if result.affected_rows > 0 {
+                    revoked.push(*edge_id);
+                }
+            }
+        }
+        Ok(revoked)
     }
 
     async fn get_default_profile_id(&self, bot_id: &str, env: &str) -> Option<u64> {

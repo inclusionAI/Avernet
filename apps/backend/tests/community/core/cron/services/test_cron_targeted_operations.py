@@ -8,6 +8,10 @@ import pytest
 from agentclaw.community.core.engine_runtime.errors import EngineStageNotLiveError
 from agentclaw.community.core.cron.errors import CronRelayError
 from agentclaw.community.core.cron.services.cron_relay import CronRelayService
+from agentclaw.community.core.devices.services.device_context import (
+    DeviceConnectionUnavailableError,
+    DeviceOfflineError,
+)
 from agentclaw.community.core.runtime_binding.models import (
     ResolvedRuntimeBinding,
     RuntimeBindingSource,
@@ -499,7 +503,7 @@ async def test_default_listing_uses_authenticated_users_caller_not_parent(bot_fi
     caller = dict(svc._bot_provider.get_bot.return_value)
     svc._bot_provider.list_bots_by_owner_or_collaborator.return_value = {"items": [caller]}
     svc._resolver.resolve_for_bot.return_value = SimpleNamespace(conn_info={"binding": 1})
-    svc._publish_repo.get_latest_by_source_bot_id_and_owner_and_status.return_value = None
+    svc._publish_repo.get_latest_by_source_bot_and_status.return_value = None
     svc._resolver.resolve_for_binding.side_effect = lambda binding, actor, **kw: SimpleNamespace(
         conn_info={"binding": binding, "actor": actor}
     )
@@ -520,7 +524,7 @@ async def test_default_listing_uses_authenticated_users_caller_not_parent(bot_fi
     request = svc._runtime_bindings.resolve.call_args.args[0]
     assert (request.owner_id, request.actor_user_id, request.stage) == ("owner", "viewer", "online")
     assert svc._resolver.resolve_for_binding.call_args.args == (99, "viewer")
-    svc._publish_repo.get_latest_by_source_bot_id_and_owner_and_status.assert_not_called()
+    svc._publish_repo.get_latest_by_source_bot_and_status.assert_not_called()
 
 
 @pytest.mark.asyncio
@@ -594,7 +598,7 @@ async def test_default_caller_online_filter_and_internal_user_fallback():
 @pytest.mark.parametrize("stage", ["draft", "verify"])
 async def test_explicit_non_online_listing_does_not_select_caller(stage):
     svc = service(caller=True, provider="local")
-    svc._publish_repo.get_latest_by_source_bot_id_and_owner_and_status.return_value = None
+    svc._publish_repo.get_latest_by_source_bot_and_status.return_value = None
     svc._publish_repo.get_retained_verify_by_source_bot_id_and_owner.return_value = None
     svc._transport.invoke.return_value = {"success": True, "data": []}
     result = await svc.list_all_crons(
@@ -616,7 +620,7 @@ async def test_caller_resolution_failures_return_failed_targets_without_parent_r
     assert result["data"] == []
     assert result["failed_targets"][0]["reason"] == "caller_unavailable"
     svc._transport.invoke.assert_not_called()
-    svc._publish_repo.get_latest_by_source_bot_id_and_owner_and_status.assert_not_called()
+    svc._publish_repo.get_latest_by_source_bot_and_status.assert_not_called()
 
 
 @pytest.mark.asyncio
@@ -656,6 +660,274 @@ async def test_implicit_caller_read_keeps_boundary_logs_and_credentials_private(
 
 
 @pytest.mark.asyncio
+async def test_caller_read_timeout_is_classified_and_keeps_other_bots(monkeypatch):
+    from agentclaw.community.core.cron.services import cron_relay
+    from agentclaw.community.plugin_api.device_adapter_transport import (
+        DeviceAdapterTimeoutError,
+    )
+
+    log = MagicMock()
+    monkeypatch.setattr(cron_relay, "logger", log)
+    svc = service(caller=True, provider="local")
+    caller = dict(svc._bot_provider.get_bot.return_value)
+    personal = dict(caller, bot_id="personal", bot_type="personal", call_type="owner", binding_id=2)
+    svc._bot_provider.list_bots_by_owner_or_collaborator.return_value = {"items": [personal, caller]}
+    svc._device_provider.get_device.side_effect = lambda *, binding_id: {
+        "status": "ACTIVE", "device_provider": "local", "device_id": "sandbox"
+    }
+    svc._resolver.resolve_for_bot.return_value = SimpleNamespace(conn_info={"binding": 2})
+    svc._resolver.resolve_for_binding.side_effect = lambda binding, *args, **kwargs: SimpleNamespace(
+        conn_info={"binding": binding}
+    )
+
+    async def invoke(conn, *args, **kwargs):
+        if conn.get("binding") == 99:
+            raise DeviceAdapterTimeoutError("Adapter request timed out: GET /api/cron")
+        return {"success": True, "data": [{"id": "personal-job"}]}
+
+    svc._transport.invoke = AsyncMock(side_effect=invoke)
+
+    result = await svc.list_all_crons(
+        user_id="owner", nick_name="Owner", bot_id="all", authenticated_user_id="viewer",
+    )
+
+    # 超时的 Caller 实例按 cron_api_timeout 分类，其他 Bot 的结果照常返回。
+    assert [row["id"] for row in result["data"]] == ["personal-job"]
+    assert [f["reason"] for f in result["failed_targets"]] == ["cron_api_timeout"]
+    assert "no response within" in result["failed_targets"][0]["message"]
+    output = "\n".join(call.args[0] % call.args[1:] for call in log.mock_calls if call.args)
+    assert "[list_all_crons] Adapter request timed out" in output
+    log.error.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_caller_read_device_offline_is_classified_and_keeps_other_bots(monkeypatch):
+    """BaaS BOT_NOT_FOUND 映射出的 DeviceOfflineError 是预期设备可用性失败:
+    按 device_unavailable 分类走 WARNING,不产生 ERROR 级告警,其他 Bot 照常返回。"""
+    from agentclaw.community.core.cron.services import cron_relay
+    from agentclaw.community.core.devices.services.device_context import (
+        DeviceOfflineError,
+    )
+
+    log = MagicMock()
+    monkeypatch.setattr(cron_relay, "logger", log)
+    svc = service(caller=True, provider="local")
+    caller = dict(svc._bot_provider.get_bot.return_value)
+    personal = dict(caller, bot_id="personal", bot_type="personal", call_type="owner", binding_id=2)
+    svc._bot_provider.list_bots_by_owner_or_collaborator.return_value = {"items": [personal, caller]}
+    svc._device_provider.get_device.side_effect = lambda *, binding_id: {
+        "status": "ACTIVE", "device_provider": "local", "device_id": "sandbox"
+    }
+    svc._resolver.resolve_for_bot.return_value = SimpleNamespace(conn_info={"binding": 2})
+
+    def resolve_for_binding(binding, *args, **kwargs):
+        if binding == 99:
+            raise DeviceOfflineError(
+                "Bot not found on BaaS for binding=99 "
+                "(bot released, expired or unpublished)"
+            )
+        return SimpleNamespace(conn_info={"binding": binding})
+
+    svc._resolver.resolve_for_binding = MagicMock(side_effect=resolve_for_binding)
+    svc._transport.invoke = AsyncMock(
+        side_effect=lambda conn, *args, **kwargs: {
+            "success": True, "data": [{"id": "personal-job"}]
+        }
+    )
+
+    result = await svc.list_all_crons(
+        user_id="owner", nick_name="Owner", bot_id="all", authenticated_user_id="viewer",
+    )
+
+    assert [row["id"] for row in result["data"]] == ["personal-job"]
+    assert [f["reason"] for f in result["failed_targets"]] == ["device_unavailable"]
+    assert "Bot not found on BaaS" in result["failed_targets"][0]["message"]
+    output = "\n".join(call.args[0] % call.args[1:] for call in log.mock_calls if call.args)
+    assert "[list_all_crons] Device unavailable" in output
+    log.error.assert_not_called()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("error", "reason"),
+    [
+        (DeviceOfflineError("Bot not found on BaaS for binding=99"), "device_unavailable"),
+        (DeviceConnectionUnavailableError("temporarily unavailable"), "cron_api_failed"),
+        (ValueError("boom"), "cron_api_failed"),
+    ],
+)
+async def test_list_running_crons_shares_fetch_failure_classification(error, reason):
+    """list_running_crons 聚合分支与 list_all_crons 共用异常分类:
+    预期设备可用性失败 (DeviceOfflineError) → device_unavailable,
+    暂时连接故障 (DeviceConnectionUnavailableError) 与其余异常 → cron_api_failed。"""
+    svc = service(provider="local", devices=("instance-a",))
+    bot = dict(
+        svc._bot_provider.get_bot.return_value,
+        bot_id="personal",
+        bot_type="personal",
+        call_type="owner",
+        binding_id=2,
+    )
+    svc._bot_provider.get_bot.return_value = bot
+    svc._device_provider.get_device.side_effect = lambda *, binding_id: {
+        "status": "ACTIVE", "device_provider": "local", "device_id": "sandbox"
+    }
+    svc._fetch_runtime_target_crons = AsyncMock(side_effect=error)
+
+    result = await svc.list_running_crons(
+        user_id="owner", nick_name="Owner", bot_id="personal"
+    )
+
+    assert result["data"] == []
+    assert [f["reason"] for f in result["failed_targets"]] == [reason]
+
+
+@pytest.mark.asyncio
+async def test_list_running_crons_device_offline_through_real_fetch_path(monkeypatch):
+    """经真实 _prepare_runtime_query/_fetch_runtime_target_crons 路径验证:
+    resolver 阶段映射出的 DeviceOfflineError (BaaS BOT_NOT_FOUND) 产出的
+    失败项 reason 为 device_unavailable,而不是通用 resolver_failed。"""
+    from agentclaw.community.core.cron.services import cron_runtime_targets
+
+    log = MagicMock()
+    monkeypatch.setattr(cron_runtime_targets, "logger", log)
+    svc = service(provider="local", devices=("instance-a",))
+    bot = dict(
+        svc._bot_provider.get_bot.return_value,
+        bot_id="personal",
+        bot_type="personal",
+        call_type="owner",
+        binding_id=2,
+    )
+    svc._bot_provider.get_bot.return_value = bot
+    svc._device_provider.get_device.side_effect = lambda *, binding_id: {
+        "status": "ACTIVE", "device_provider": "local", "device_id": "sandbox"
+    }
+    svc._resolver.resolve_for_bot.side_effect = DeviceOfflineError(
+        "Bot not found on BaaS for binding=2 (bot released, expired or unpublished)"
+    )
+
+    result = await svc.list_running_crons(
+        user_id="owner", nick_name="Owner", bot_id="personal"
+    )
+
+    assert result["data"] == []
+    failed = result["failed_targets"]
+    assert len(failed) == 1
+    assert failed[0]["reason"] == "device_unavailable"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("error", "reason"),
+    [
+        (DeviceOfflineError("Bot not found on BaaS for binding=2"), "device_unavailable"),
+        (DeviceConnectionUnavailableError("temporarily unavailable"), "cron_api_failed"),
+    ],
+)
+async def test_list_running_crons_transport_failures_classified_through_real_fetch_path(
+    monkeypatch, error, reason
+):
+    """经真实 _fetch_runtime_target_crons 验证 transport 层异常分类:
+    DeviceOfflineError → device_unavailable (WARNING),
+    暂时连接故障 DeviceConnectionUnavailableError → cron_api_failed (ERROR)。"""
+    from agentclaw.community.core.cron.services import cron_runtime_targets
+
+    log = MagicMock()
+    monkeypatch.setattr(cron_runtime_targets, "logger", log)
+    svc = service(provider="local", devices=("instance-a",))
+    bot = dict(
+        svc._bot_provider.get_bot.return_value,
+        bot_id="personal",
+        bot_type="personal",
+        call_type="owner",
+        binding_id=2,
+    )
+    svc._bot_provider.get_bot.return_value = bot
+    svc._device_provider.get_device.side_effect = lambda *, binding_id: {
+        "status": "ACTIVE", "device_provider": "local", "device_id": "sandbox"
+    }
+    svc._resolver.resolve_for_bot.return_value = SimpleNamespace(conn_info={"binding": 2})
+    svc._transport.invoke = AsyncMock(side_effect=error)
+
+    result = await svc.list_running_crons(
+        user_id="owner", nick_name="Owner", bot_id="personal"
+    )
+
+    assert result["data"] == []
+    failed = result["failed_targets"]
+    assert len(failed) == 1
+    assert failed[0]["reason"] == reason
+    output = "\n".join(call.args[0] % call.args[1:] for call in log.mock_calls if call.args)
+    if isinstance(error, DeviceOfflineError):
+        assert "[_fetch_runtime_target_crons] Device unavailable" in output
+        log.error.assert_not_called()
+    else:
+        assert "[_fetch_runtime_target_crons] Adapter request failed" in output
+        log.error.assert_called_once()
+
+
+@pytest.mark.asyncio
+async def test_caller_read_transient_unavailability_keeps_error_classification(monkeypatch):
+    """暂时连接故障 (timeout/5xx 映射的 DeviceConnectionUnavailableError) 不并入
+    预期设备降级:caller 聚合保持 ERROR 日志与 cron_api_failed 分类。"""
+    from agentclaw.community.core.cron.services import cron_relay
+
+    log = MagicMock()
+    monkeypatch.setattr(cron_relay, "logger", log)
+    svc = service(caller=True, provider="local")
+    caller = dict(svc._bot_provider.get_bot.return_value)
+    personal = dict(caller, bot_id="personal", bot_type="personal", call_type="owner", binding_id=2)
+    svc._bot_provider.list_bots_by_owner_or_collaborator.return_value = {"items": [personal, caller]}
+    svc._device_provider.get_device.side_effect = lambda *, binding_id: {
+        "status": "ACTIVE", "device_provider": "local", "device_id": "sandbox"
+    }
+    svc._resolver.resolve_for_bot.return_value = SimpleNamespace(conn_info={"binding": 2})
+
+    def resolve_for_binding(binding, *args, **kwargs):
+        if binding == 99:
+            raise DeviceConnectionUnavailableError(
+                "Device connection is temporarily unavailable for binding=99"
+            )
+        return SimpleNamespace(conn_info={"binding": binding})
+
+    svc._resolver.resolve_for_binding = MagicMock(side_effect=resolve_for_binding)
+    svc._transport.invoke = AsyncMock(
+        side_effect=lambda conn, *args, **kwargs: {
+            "success": True, "data": [{"id": "personal-job"}]
+        }
+    )
+
+    result = await svc.list_all_crons(
+        user_id="owner", nick_name="Owner", bot_id="all", authenticated_user_id="viewer",
+    )
+
+    assert [row["id"] for row in result["data"]] == ["personal-job"]
+    assert [f["reason"] for f in result["failed_targets"]] == ["cron_api_failed"]
+    output = "\n".join(call.args[0] % call.args[1:] for call in log.mock_calls if call.args)
+    assert "[list_all_crons] Failed to fetch crons" in output
+
+
+@pytest.mark.asyncio
+async def test_caller_read_generic_failure_keeps_error_classification(monkeypatch):
+    # 非超时异常仍保持 ERROR 日志和 cron_api_failed 分类，不与超时混同。
+    from agentclaw.community.core.cron.services import cron_relay
+
+    log = MagicMock()
+    monkeypatch.setattr(cron_relay, "logger", log)
+    svc = service(caller=True, provider="local")
+    svc._transport.invoke = AsyncMock(side_effect=ValueError("adapter offline"))
+
+    result = await svc.list_all_crons(
+        user_id="owner", nick_name="Owner", bot_id="bot", authenticated_user_id="viewer",
+    )
+
+    assert result["data"] == []
+    assert result["failed_targets"][0]["reason"] == "cron_api_failed"
+    log.error.assert_called_once()
+
+
+@pytest.mark.asyncio
 async def test_unsupported_caller_engine_is_not_resolved_or_queried():
     svc = service(caller=True)
     svc._bot_provider.get_bot.return_value["active_engine"] = "hermes"
@@ -673,7 +945,7 @@ async def test_teclaw_caller_lists_service_stage_bindings(bot_filter, stage_filt
     bot = svc._bot_provider.get_bot.return_value
     bot["active_engine"] = "teclaw"
     svc._bot_provider.list_bots_by_owner_or_collaborator.return_value = {"items": [bot]}
-    svc._publish_repo.get_latest_by_source_bot_id_and_owner_and_status.side_effect = (
+    svc._publish_repo.get_latest_by_source_bot_and_status.side_effect = (
         lambda **kwargs: SimpleNamespace(
             id=8, status=kwargs["status"], ext={"binding": {"verify": 2, "online": 3}}
         )
@@ -718,3 +990,29 @@ async def test_teclaw_caller_targeted_stage_reads_are_allowed(stage):
     svc._resolver.resolve_for_binding.assert_called_once_with(
         99, "owner", bot_id="bot", device_uuid="instance-a"
     )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("owner", ["owner", "new-owner"])
+@pytest.mark.parametrize("selected_device", ["instance-a", "foreign-instance"])
+async def test_draft_history_without_operator_keeps_instance_and_authorization(owner, selected_device):
+    svc = service()
+    svc._bot_provider.get_bot.return_value["owner_id"] = owner
+    svc._transport.invoke.return_value = {"success": True, "data": {"runs": [{"job_id": "job", "status": "ok"}]}}
+    kwargs = dict(bot_id="bot", user_id="owner", nick_name="Owner", task_id="job",
+                  runtime_stage="draft", device_uuid=selected_device, authenticated_user_id=owner)
+    if selected_device == "foreign-instance":
+        with pytest.raises(CronRelayError) as exc:
+            await svc.get_cron_runs(**kwargs)
+        assert exc.value.error_code == 404
+        svc._transport.invoke.assert_not_called()
+    else:
+        result = await svc.get_cron_runs(**kwargs)
+        assert result["data"]["runs"][0]["status"] == "ok"
+        assert svc._transport.invoke.await_count == 1
+        request = svc._runtime_bindings.resolve.call_args.args[0]
+        assert request.owner_id == owner
+        assert request.actor_user_id == owner
+        assert request.stage == "draft"
+        svc._resolver.resolve_for_binding.assert_called_once_with(99, owner, bot_id="bot", device_uuid=selected_device)
+    svc._resolver.resolve_for_bot.assert_not_called()

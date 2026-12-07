@@ -24,9 +24,11 @@ from ._file_transfer_models import (
 from ._http_connection_info import HttpConnectionInfo
 from ._models import (
     BotChatContext,
+    BotRunAbortResult,
     MessageInfo,
     SessionInfo,
 )
+from ._session_runtime_status import SessionRuntimeStatus
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
@@ -207,6 +209,26 @@ class BotHttpConnInfoDispatcher(Protocol):
 
 
 @runtime_checkable
+class BotRunAbortService(Protocol):
+    """Abort the running runs for a bot/session pair.
+
+    This is the transport-neutral run-cancellation surface. Callers resolve
+    their own message/run identity, then delegate cancellation by these two
+    domain dimensions.
+    """
+
+    async def abort_runs_by_session(
+        self, session_id: str, bot_id: str
+    ) -> BotRunAbortResult:
+        """Abort RUNNING runs and return the concrete run IDs affected.
+
+        Raises:
+            BotRunAlreadyTerminatedError: No run was aborted because the
+                target bot already has a terminal run in the session.
+        """
+        ...
+
+
 class BotRunner(Protocol):
     """Bot Runner 协议
 
@@ -253,7 +275,7 @@ class BotRunner(Protocol):
         context: "BotChatContext",
         metadata: dict[str, Any],
         message_id: str,
-    ) -> tuple[str, str]:
+    ) -> tuple[str, str | None]:
         """异步注入消息（不触发推理）
 
         创建会话后向其中注入消息，不等待 Bot 响应。
@@ -267,7 +289,9 @@ class BotRunner(Protocol):
             message_id: message_id，用于幂等
 
         Returns:
-            Tuple of (message_id, session_id)
+            Tuple of (message_id, session_id | None)。幂等命中既有 run 但该
+            记录无可用 session（例如创建 session 前已失败）时返回 None，
+            由调用方按"未建立会话"处理，不得当作成功应答。
         """
         ...
 
@@ -280,7 +304,7 @@ class BotRunner(Protocol):
         metadata: dict[str, Any],
         message_id: str | None = None,
         callback: Any = None,
-    ) -> tuple[str, str]:
+    ) -> tuple[str, str | None]:
         """异步投递消息
 
         先创建会话，然后返回 message_id 和 session_id，
@@ -296,7 +320,9 @@ class BotRunner(Protocol):
             callback: 可选的任务完成回调
 
         Returns:
-            Tuple of (message_id, session_id)
+            Tuple of (message_id, session_id | None)。幂等命中既有 run 但该
+            记录无可用 session（例如创建 session 前已失败）时返回 None，
+            由调用方按"未建立会话"处理，不得当作成功应答。
         """
         ...
 
@@ -352,6 +378,17 @@ class BotRunner(Protocol):
         Returns:
             消息信息列表
         """
+        ...
+
+    async def get_session_runtime_status(
+        self,
+        *,
+        bot_id: str,
+        session_id: str,
+        context: BotChatContext,
+        metadata: dict[str, Any],
+    ) -> SessionRuntimeStatus:
+        """Read current runtime activity through the selected Bot service."""
         ...
 
     async def get_session_info(

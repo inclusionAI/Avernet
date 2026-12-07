@@ -191,6 +191,7 @@ export type EvolveRouterDeps = {
   runAnalysisStarter?: RunAnalysisStarter | null;
   hostLocalSkills?: BotSkillGateway | null;
   hostSpaces?: SpaceDirectory;
+  localTaskVisibilityOnly?: boolean;
   hostExtensions?: readonly EvolveExtension[];
   stageSkillRepo?: StageSkillRepository | null;
   skillAssetRepo?: SkillAssetRepository | null;
@@ -869,6 +870,9 @@ function publicTask(task: Record<string, unknown>, steps?: EvolveStepRow[], incl
   const config = parseJson(String(task.config_json ?? "{}"));
   const rest = { ...task };
   delete rest.config_json;
+  const status = config && typeof config === "object" && "status" in config ? config.status : undefined;
+  if (task.task_type === "session_recovery" && task.status === "settling"
+    && ["completed", "failed", "canceled"].includes(String(status))) rest.status = status;
   return { ...rest, config, steps: steps?.map((item) => stepView(item, includeStepOutput)) };
 }
 function taskLogArchiveView(row: import("../repositories/evolve-repository.js").EvolveTaskLogArchiveRow) {
@@ -3636,10 +3640,11 @@ export function createEvolveRouter(repo: EvolveRepository | null, deps: EvolveRo
       res.status(400).json({ error: "targetType 参数不合法" }); return;
     }
     const status = String(req.query.status ?? "all");
+    const localVisibility = deps.localTaskVisibilityOnly === true && !teamclawScope(req) && scope === "mine";
     const result = await repo.listTasksPage({
       createdBy: teamclawScope(req) ? null : scope === "all" ? null : actor,
       skillTeamSpaceIds: !teamclawScope(req) && scope === "mine" && req.query.targetType !== "bot"
-        ? await teamSpaceIds(req) : undefined,
+        ? localVisibility ? [] : await teamSpaceIds(req) : undefined,
       authorizedBots: teamclawScope(req)?.bots,
       ownerUserId: scope === "all" ? String(req.query.ownerUserId ?? "").trim() || null : null,
       page,
@@ -3650,7 +3655,7 @@ export function createEvolveRouter(repo: EvolveRepository | null, deps: EvolveRo
       statuses: statusGroups[status],
       query: String(req.query.query ?? ""),
     });
-    res.json({ tasks: await Promise.all(result.rows.map(async (row) => withTaskSource(
+    res.json({ ...(localVisibility ? { spaceExpansion: "disabled-in-dev" } : {}), tasks: await Promise.all(result.rows.map(async (row) => withTaskSource(
       publicTask(row as unknown as Record<string, unknown>, await repo.listSteps(row.task_id)),
       row,
       taskSourceService,

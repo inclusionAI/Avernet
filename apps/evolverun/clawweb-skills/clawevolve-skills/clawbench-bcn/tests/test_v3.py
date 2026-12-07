@@ -85,7 +85,7 @@ class V3Tests(unittest.TestCase):
         self.assertIn('release', runtime.calls)
 
     def test_timeout_and_cancel_have_handoff_no_grade(self):
-        for error, status in [(TimeoutError(), 'failed'), (KeyboardInterrupt(), 'cancelled')]:
+        for error, status in [(TimeoutError(), 'environment_error'), (OSError(), 'environment_error'), (KeyboardInterrupt(), 'cancelled')]:
             runtime = RemoteLikeRuntime()
             with patch.object(runtime, 'poll', side_effect=error):
                 output, result = self.execute(runtime)
@@ -225,9 +225,42 @@ class V3Tests(unittest.TestCase):
         self.assertIsNone(result['total_tokens'])
         self.assertEqual(result['score'], 1)
 
-    def test_poll_timeout_at_execution_deadline(self):
-        runtime = RemoteLikeRuntime()
-        with patch.object(runtime, 'poll', side_effect=TimeoutError()), patch('core.runner.time.monotonic', side_effect=[0, 0, 0, 601, 601]):
-            _, result = self.execute(runtime)
-        self.assertEqual(result['execution_status'], 'timeout')
-        self.assertIsNone(result['score'])
+    def test_final_poll_classifies_by_delivery_time(self):
+        for finished_ms, expected in [(100500, 'completed'), (101000, 'completed'),
+                                      (101001, 'timeout'), (None, 'environment_error')]:
+            with self.subTest(finished_ms=finished_ms):
+                runtime = RemoteLikeRuntime()
+                case = self.case()
+                case['meta']['timeout_seconds'] = 1
+                clock = [0.0]
+                def advance(seconds):
+                    clock[0] += seconds
+                states = [{'status': 'running'}, {'status': 'completed', 'output': 'answer',
+                          'session': {'completed_at': finished_ms}}]
+                with patch('core.runner.time.monotonic', side_effect=lambda: clock[0]), \
+                     patch('core.runner.time.time', return_value=100), \
+                     patch('core.runner.time.sleep', side_effect=advance), \
+                     patch.object(runtime, 'poll', side_effect=states) as poll:
+                    with tempfile.TemporaryDirectory() as tmp:
+                        result = run(case, runtime, FileOutput(tmp), poll_interval=2)
+                self.assertEqual(poll.call_count, 2)
+                self.assertEqual(result['execution_status'], expected)
+                self.assertEqual(result['score'], 1 if expected == 'completed' else None)
+
+    def test_status_query_timeout_at_deadline_gets_one_final_check(self):
+        for last, expected in [({'status': 'running'}, 'timeout'), (TimeoutError(), 'environment_error')]:
+            runtime = RemoteLikeRuntime()
+            clock = [0]
+            def poll(timeout):
+                if not clock[0]:
+                    clock[0] = 601
+                    raise TimeoutError()
+                if isinstance(last, Exception):
+                    raise last
+                return last
+            with patch.object(runtime, 'poll', side_effect=poll) as query, \
+                 patch('core.runner.time.monotonic', side_effect=lambda: clock[0]):
+                _, result = self.execute(runtime)
+            self.assertEqual(query.call_count, 2)
+            self.assertEqual(result['execution_status'], expected)
+            self.assertIsNone(result['score'])

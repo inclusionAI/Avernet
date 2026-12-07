@@ -2,7 +2,7 @@
 
 由独立评测 Agent 执行的 BCN 群协作评测 Skill。
 
-- **当前能力**：本地 POC、成套 Case/Profile、隔离的 Manager/Worker、证据回收、代码检查及评估交接。
+- **当前能力**：本地 POC、成套 Case/Profile、Solo、Manager-worker（默认）和 Peer-to-peer 三种执行策略、证据回收、代码检查及评估交接。
 - **后续规划**：通过远程 API 管理被测团队生命周期并回收证据；当前版本尚未实现远程模式。
 - [本地使用说明](references/local.md)
 - [评测 Agent 操作说明](SKILL.md)
@@ -15,32 +15,32 @@
 
 ### 1. 准备环境
 
-需要 Python 3、Node.js >=22.19、可在 PATH 中调用的 OpenClaw，以及已构建的 BCN 插件。
+需要 Python 3、Node.js >=22.19、可在 PATH 中调用的 OpenClaw。群模式还需要已构建的 BCN 插件。
 本地 `~/.openclaw/openclaw.json` 需配置可用的主模型和凭据；Bench 默认从这里读取模型配置。
 
 ```bash
 python3 -m pip install -r apps/evolverun/clawweb-skills/clawevolve-skills/clawbench-bcn/requirements.txt
 ```
 
-首次准备基础服务，或更新代码涉及依赖/构建变化时，使用 Singlebox：
+群模式首次准备基础服务，或更新代码涉及依赖/构建变化时，使用 Singlebox：
 
 ```bash
-./singlebox/singlebox.sh setup backend bcsfuse bcs
+./singlebox/singlebox.sh setup baas backend bcs
 ```
 
-已准备好环境则不必每次 setup。**当前已知 `setup bcsfuse` 可能因目标配置路径未初始化而报 `.env.example` 自复制错误**，本 Skill 未修改 Singlebox。遇到该错误需先解决环境准备问题；如果依赖已经准备好，可以尝试下一步 start，但仍须确认服务启动成功。
+已准备好环境可直接启动服务。
 
-### 2. 启动基础服务
+### 2. 启动基础服务（仅群模式，已有健康服务可跳过）
 
 ```bash
-./singlebox/singlebox.sh start backend bcsfuse bcs
+./singlebox/singlebox.sh start baas backend bcs
 ```
 
-只指定 Backend、BCSFuse、BCS，**不要使用无参数命令或 `all`，避免启动默认 Demo Agent**。
+先启动 BAAS，供 Backend 获取本地 OpenAPI 凭据，再启动 Backend、BCS，**不要使用无参数命令或 `all`，避免启动默认 Demo Agent**。
 按 Singlebox 提示选择模型配置；如需复用个人 OpenClaw 的模型配置，选择 home。
 启动失败时先查看 Singlebox 输出，不继续评测。
 
-Bench 只检查以上服务是否健康：健康则复用，未启动则提示 setup/start 命令并退出；端口被占用但不健康时提示排查，不杀进程。Bench 不自动准备、启动或停止这些基础服务。
+Bench 检查 Backend、BCS 是否健康：健康则复用，未启动则提示 setup/start 命令并退出；端口被占用但不健康时提示排查，不杀进程。Bench 不自动准备、启动或停止这些基础服务。
 
 ### 3. 运行两成员连通性评测
 
@@ -62,6 +62,18 @@ python3 apps/evolverun/clawweb-skills/clawevolve-skills/clawbench-bcn/scripts/be
 结束后基础服务继续运行，不受 Bench 清理影响。
 
 可选参数：`--check` 仅校验 Case/Profile，不启动进程或检查服务；`--model-config <文件>` 指定模型配置；`--output-dir <目录>` 指定运行输出父目录。
+
+#### 同题比较三种模式
+
+报价选择案例共用同一个任务和代码评分规则。Solo 直接运行单个 OpenClaw Agent，可跳过基础服务准备和启动。两个群模式使用案例默认的双成员 Profile。
+
+```bash
+BENCH=apps/evolverun/clawweb-skills/clawevolve-skills/clawbench-bcn/scripts/bench.py
+CASE=apps/evolverun/bench-case/bcn-bench-case/task_03_quote_selection
+python3 "$BENCH" run --mode local --strategy manager-worker --bench-dir "$CASE"
+python3 "$BENCH" run --mode local --strategy solo --bench-dir "$CASE" --profile-dir "$CASE/profiles-solo"
+python3 "$BENCH" run --mode local --strategy peer-to-peer --bench-dir "$CASE"
+```
 
 ### 4. 查看结果
 
@@ -100,7 +112,7 @@ python3 apps/evolverun/clawweb-skills/clawevolve-skills/clawbench-bcn/scripts/be
 确认没有其他任务使用这些服务后执行：
 
 ```bash
-./singlebox/singlebox.sh stop bcs bcsfuse backend
+./singlebox/singlebox.sh stop bcs backend baas
 ```
 
 不要上传本次运行目录内的 OpenClaw 配置或私有日志，其中可能包含凭据。对外分享前需审查评测证据和报告。

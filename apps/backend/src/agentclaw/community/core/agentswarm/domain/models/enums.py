@@ -70,6 +70,10 @@ class TerminationReason(StrEnum):
     STUCK = "stuck"
     ERROR = "error"
     GUARD = "guard"
+    # A bot agent kept producing answers its eval rejected until the retry
+    # budget ran out. Distinct from ERROR/STUCK: nothing broke, the work was
+    # simply never accepted.
+    EVAL_EXHAUSTED = "eval_exhausted"
 
 
 class DecisionKind(StrEnum):
@@ -87,6 +91,10 @@ class WaitMode(StrEnum):
 class LlmCallKind(StrEnum):
     ORCHESTRATOR = "orchestrator"
     SUBAGENT = "subagent"
+    # The judge that grades a bot agent's answer before it is accepted. Kept
+    # distinct so its cost is attributable apart from the work it grades, and
+    # so a model may be chosen for judging independently of both.
+    EVAL = "eval"
 
 
 class WorkerOutcomeKind(StrEnum):
@@ -138,6 +146,32 @@ class ProviderKind(StrEnum):
 WIRE_MAX_TURNS_CAP = 999
 WIRE_MAX_TOTAL_AGENTS_CAP = 256
 WIRE_BOT_CHAT_TIMEOUT_CAP = 3600.0
+#: An eval retry revises an answer rather than producing one, so its own
+#: deadline may be shorter; it still cannot claim a whole slice.
+WIRE_ANSWER_JUDGE_RETRY_TIMEOUT_CAP = 3600.0
+#: A ceiling on retries, not an expectation: with the default attempt budget
+#: the deadline normally binds first. It exists so a deployment that widens
+#: the budget still cannot loop unbounded.
+WIRE_ANSWER_JUDGE_MAX_RETRIES_CAP = 64
+
+
+def _as_bool(value: object) -> bool | None:
+    """Read a boolean from run metadata, which stores everything as text.
+
+    Absent stays None so the resolver can fall back to the deployment value;
+    an unrecognised value is also None rather than a silent False, since
+    "could not read" and "turned off" must not be the same answer.
+    """
+    if value is None:
+        return None
+    if isinstance(value, bool):
+        return value
+    text = str(value).strip().lower()
+    if text in {"1", "true", "yes", "on"}:
+        return True
+    if text in {"0", "false", "no", "off"}:
+        return False
+    return None
 
 
 @dataclass(frozen=True)
@@ -153,6 +187,9 @@ class RunOptions:
     per_attempt_timeout_seconds: float | None = None
     setup_timeout_seconds: float | None = None
     bot_chat_timeout_seconds: float | None = None
+    answer_judge_enabled: bool | None = None
+    answer_judge_retry_timeout_seconds: float | None = None
+    answer_judge_max_retries: int | None = None
     max_turns: int | None = None
     max_total_agents: int | None = None
     max_width: int | None = None
@@ -168,6 +205,10 @@ class RunOptions:
             per_attempt_timeout_seconds=dto.per_attempt_timeout_seconds,
             setup_timeout_seconds=dto.setup_timeout_seconds,
             bot_chat_timeout_seconds=getattr(dto, "bot_chat_timeout_seconds", None),
+            answer_judge_enabled=getattr(dto, "answer_judge_enabled", None),
+            answer_judge_retry_timeout_seconds=getattr(
+                dto, "answer_judge_retry_timeout_seconds", None),
+            answer_judge_max_retries=getattr(dto, "answer_judge_max_retries", None),
             max_turns=dto.max_turns,
             max_total_agents=dto.max_total_agents,
             max_width=dto.max_width,
@@ -196,6 +237,10 @@ class RunOptions:
             per_attempt_timeout_seconds=val("per_attempt_timeout_seconds", float),
             setup_timeout_seconds=val("setup_timeout_seconds", float),
             bot_chat_timeout_seconds=val("bot_chat_timeout_seconds", float),
+            answer_judge_enabled=val("answer_judge_enabled", _as_bool),
+            answer_judge_retry_timeout_seconds=val(
+                "answer_judge_retry_timeout_seconds", float),
+            answer_judge_max_retries=val("answer_judge_max_retries", int),
             max_turns=val("max_turns", int),
             max_total_agents=val("max_total_agents", int),
             max_width=val("max_width", int),
@@ -209,6 +254,9 @@ class RunOptions:
             "per_attempt_timeout_seconds": self.per_attempt_timeout_seconds,
             "setup_timeout_seconds": self.setup_timeout_seconds,
             "bot_chat_timeout_seconds": self.bot_chat_timeout_seconds,
+            "answer_judge_enabled": self.answer_judge_enabled,
+            "answer_judge_retry_timeout_seconds": self.answer_judge_retry_timeout_seconds,
+            "answer_judge_max_retries": self.answer_judge_max_retries,
             "max_turns": self.max_turns,
             "max_total_agents": self.max_total_agents,
             "max_width": self.max_width,
@@ -278,3 +326,40 @@ class RunOptions:
             return float(config_value)
         return max(1.0, min(float(self.bot_chat_timeout_seconds),
                             WIRE_BOT_CHAT_TIMEOUT_CAP))
+
+    def resolved_answer_judge_enabled(self, config_value: bool) -> bool:
+        """Whether this run grades its bot answers at all.
+
+        The judge is on by default: the change that introduced it made grading
+        part of what a bot run does. A caller that does not want the extra model
+        call, or is running an eval that judges the output itself, turns it off;
+        the answer is then accepted as-is after one leg. ``max_retries`` is
+        meaningless while this is False and is ignored, not rejected, so a
+        caller can toggle the flag without clearing the other options.
+        """
+        if self.answer_judge_enabled is None:
+            return bool(config_value)
+        return bool(self.answer_judge_enabled)
+
+    def resolved_answer_judge_retry_timeout(self, config_value: float) -> float:
+        """Effective deadline for one eval retry leg.
+
+        A retry revises an answer it has already produced, so it needs less
+        time than a first attempt; the deployment default reflects that. A
+        request may override it, within the wire cap. The attempt's own
+        budget still bounds the whole loop, so this only decides how long one
+        retry leg may take before the deadline check stops it."""
+        if self.answer_judge_retry_timeout_seconds is None:
+            return float(config_value)
+        return max(1.0, min(float(self.answer_judge_retry_timeout_seconds),
+                            WIRE_ANSWER_JUDGE_RETRY_TIMEOUT_CAP))
+
+    def resolved_answer_judge_max_retries(self, config_value: int) -> int:
+        """Effective retry ceiling: the request replaces the deployment
+        default within the wire cap. Zero is meaningful — it disables the
+        retry — so this floors at 0, unlike the turn/agent budgets which
+        must stay at least 1."""
+        if self.answer_judge_max_retries is None:
+            return int(config_value)
+        return max(0, min(int(self.answer_judge_max_retries),
+                          WIRE_ANSWER_JUDGE_MAX_RETRIES_CAP))

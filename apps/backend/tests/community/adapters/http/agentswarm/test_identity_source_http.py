@@ -136,3 +136,54 @@ class TestTheRefusalsStillHold:
 
         assert resp.status_code == 422
         assert "pending authorization" in resp.json()["error"]
+
+
+class TestAPerAgentSourceIsRefusedByTheSameRules:
+    """A bot reference carries its own source; it is not exempt from validation."""
+
+    def _submit_bot_refs(self, client, *, owner: str, bot_id: str,
+                         identity_bot_id: str | None = None):
+        entry: dict[str, str] = {"bot_id": bot_id, "owner_id": owner}
+        if identity_bot_id is not None:
+            entry["identity_bot_id"] = identity_bot_id
+        return client.post(
+            "/openapi/v1/agentswarm/runs",
+            json={
+                "tenant": TENANT,
+                "goal": "analyze the build logs",
+                "bot_refs": [entry],
+            },
+            headers={"x-user-id": owner},
+        )
+
+    def _run_count(self, db) -> int:
+        from sqlalchemy import func, select
+        from agentclaw.community.core.agentswarm.repository import registry as om
+
+        with db.orm_session() as session:
+            return session.execute(
+                select(func.count()).select_from(om.AcAgentSwarmRunModel.__table__)
+            ).scalar_one()
+
+    def test_a_per_agent_source_the_caller_does_not_own_is_refused(
+            self, app_client):
+        # The source Bot is the caller's own, so the export succeeds; only the
+        # identity it names is someone else's. Without per-source validation
+        # this would have been accepted and the new Bot would inherit a
+        # stranger's passport.
+        client, db = app_client
+        _bot(db, bot_id=OLD_BOT, owner=OWNER, ext=None)
+        _bot(db, bot_id="someone-elses", owner=OTHER_OWNER, ext=None)
+        before = self._run_count(db)
+
+        resp = self._submit_bot_refs(
+            client, owner=OWNER, bot_id=OLD_BOT,
+            identity_bot_id="someone-elses",
+        )
+
+        assert resp.status_code == 422, resp.text
+        error = resp.json()["error"]
+        # Naming the Bot and the agent is what tells the caller which entry to fix.
+        assert "someone-elses" in error
+        assert OLD_BOT in error
+        assert self._run_count(db) == before

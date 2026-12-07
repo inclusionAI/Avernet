@@ -15,6 +15,7 @@ export const monitoringDdl = [
   session_id VARCHAR(255) DEFAULT NULL COMMENT '上游真实Session ID',
   session_nas_path TEXT CHARACTER SET utf8mb4 COLLATE utf8mb4_bin DEFAULT NULL COMMENT '实际诊断原会话NAS路径，仅内部存储和自愈使用，不返回页面',
   runtime_identity TEXT DEFAULT NULL COMMENT '完整运行身份JSON，仅内部存储和自愈使用，不返回页面',
+  diagnostic_ext_json TEXT DEFAULT NULL COMMENT '诊断扩展信息JSON，存单次诊断输入和输出Token',
   trace_id VARCHAR(255) DEFAULT NULL COMMENT 'AI Vision Trace ID，TE上报必填',
   occurred_at_ms BIGINT DEFAULT NULL COMMENT '会话时间，UTC Unix毫秒，无可靠值时为空',
   diagnosed_at_ms BIGINT NOT NULL COMMENT '最终诊断完成时间，UTC Unix毫秒',
@@ -27,6 +28,7 @@ export const monitoringDdl = [
   business_diagnosis TEXT COMMENT '脱敏业务诊断文本，接口最多8000码点',
   handler_name VARCHAR(128) DEFAULT NULL COMMENT '诊断时原任务是否完成：COMPLETED已完成，NOT_COMPLETED未完成，NULL未知',
   self_healing_results MEDIUMTEXT DEFAULT NULL COMMENT '自愈结果JSON数组，按task_id和result_version去重',
+  latest_recovery_effect VARCHAR(32) DEFAULT NULL COMMENT '诊断最新有效自愈回传效果，无结果时为空',
   human_intervention BIGINT NOT NULL COMMENT '当前输入是否人工追问重试纠正前序任务：0否1是',
   received_at_ms BIGINT NOT NULL COMMENT '服务端首次接收时间，UTC Unix毫秒',
   gmt_create INTEGER NOT NULL DEFAULT (unixepoch()) COMMENT '数据库行创建时间',
@@ -69,6 +71,16 @@ export function renderMonitoringDdl(dialect: Dialect): string[] {
 export async function initializeMonitoringSqlite(db: IDatabase): Promise<void> {
   if (db.dbType !== "sqlite") throw new Error("Monitoring local initialization requires SQLite");
   for (const ddl of renderMonitoringDdl(db.dialect)) await db.exec(ddl);
+  for (const [name, type] of [["diagnostic_ext_json", "TEXT"], ["latest_recovery_effect", "VARCHAR(32)"]]) {
+    const exists = async () => (await db.query("SELECT name FROM pragma_table_info('insight_monitoring_diagnose') WHERE name = ?", [name])).length > 0;
+    if (await exists()) continue;
+    try {
+      await db.exec(`ALTER TABLE insight_monitoring_diagnose ADD COLUMN ${name} ${type} DEFAULT NULL`);
+    } catch (error) {
+      // Another local initializer may have added the column while this one was waiting.
+      if (!(await exists())) throw error;
+    }
+  }
   for (const table of ["insight_monitoring_diagnose", "insight_monitoring_bot_check"]) {
     await db.exec(`CREATE TRIGGER IF NOT EXISTS trg_${table}_update AFTER UPDATE ON ${table}
       FOR EACH ROW BEGIN UPDATE ${table} SET gmt_modified = (unixepoch()) WHERE id = NEW.id; END`);

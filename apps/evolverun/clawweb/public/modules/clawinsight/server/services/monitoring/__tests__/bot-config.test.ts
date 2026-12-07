@@ -7,6 +7,8 @@ import { SqlMonitoringBotDirectory } from '../../../repositories/monitoring-bot-
 import { AppConfigRepository } from '@avernet/clawevolve/server/repositories/app-config-repository';
 import { initializeMonitoringSqlite } from '../schema.js';
 import { configureBots } from '../bot-config-service.js';
+import { createMonitoringBrowserService } from '../monitoring-browser-service.js';
+import { MonitoringRepository } from '../../../repositories/monitoring-repository.js';
 import { createMonitoringReferences } from '../target-ref.js';
 import { parseBotNotifications } from '../bot-config-contracts.js';
 import { migrateBotDiagnosisRecoveryConfigs } from '../bot-config-migration.js';
@@ -72,7 +74,17 @@ it('reads the Bot type in the existing directory query', async () => {
 });
 
 it('bulk updates all owner pages, excludes other owners and refuses admin write escalation', async () => {
-  for (let i = 0; i < 61; i++) await bot(`bot-${i}`);
+  for (let i = 0; i < 61; i++) {
+    await bot(`bot-${i}`);
+    await bot(`bot-${i}`, 'pre');
+  }
+  const preTarget = { ...target, botId: 'bot-0', env: 'pre' };
+  const missingPreTarget = { ...target, botId: 'bot-1', env: 'pre' };
+  await configs.setSwitches(preTarget, switches(0));
+  const preBefore = await configs.find(preTarget);
+  await expect(configureBots(configs, directory, refs, principal, {
+    botRef: refs.encode(preTarget, 'one'), enabled: false, version: 1,
+  })).rejects.toMatchObject({ code: 'FORBIDDEN' });
   await bot('other', 'prod', '002');
   await bot('service');
   await db.exec("UPDATE ac_bots SET bot_type = 'service' WHERE bot_id = 'service'");
@@ -81,17 +93,95 @@ it('bulk updates all owner pages, excludes other owners and refuses admin write 
   await expect(configureBots(configs, directory, refs, principal, { botRef: refs.encode(service, 'one'), enabled: false, version: 1 })).rejects.toMatchObject({ code: 'FORBIDDEN' });
   const result = await configureBots(configs, directory, refs, principal, { all: true, enabled: true });
   expect(result).toEqual({ updated: 61, failed: [] });
+  expect(await configs.find(preTarget)).toEqual(preBefore);
+  expect(await configs.find(missingPreTarget)).toBeNull();
   const created = await configs.findMany(Array.from({ length: 61 }, (_, i) => ({ ...target, botId: `bot-${i}` })));
   expect(created.every(row => row?.diagnosisEnabled && row.recoveryEnabled
     && JSON.parse(row.configJson).team_key === 'default'
     && parseBotNotifications(row.configJson).owner && parseBotNotifications(row.configJson).group)).toBe(true);
   const [count] = await db.query<{ count: number }>('SELECT COUNT(*) AS count FROM ce_bot_diagnosis_recovery_config');
-  expect(count.count).toBe(62);
+  expect(count.count).toBe(63);
   await expect(configureBots(configs, directory, refs, principal, { botRef: refs.encode({ ...target, botId: 'other' }, 'one'), enabled: true, version: 0 })).rejects.toMatchObject({ code: 'FORBIDDEN' });
   expect(await configureBots(configs, directory, refs, principal, { all: true, enabled: false })).toEqual({ updated: 61, failed: [] });
   expect(await configs.find({ ...target, botId: 'bot-60' })).toMatchObject({ recoveryEnabled: false,
     configJson: created[60]!.configJson });
   expect(await configs.find(service)).toMatchObject({ diagnosisEnabled: true, recoveryEnabled: true, version: 1 });
+  expect(await configs.find(preTarget)).toEqual(preBefore);
+  expect(await configs.find(missingPreTarget)).toBeNull();
+  const preOnly = { ...principal, allowedTargetEnvs: ['pre'] };
+  const search = vi.spyOn(directory, 'search');
+  expect(await configureBots(configs, directory, refs, preOnly, { all: true, enabled: true })).toEqual({ updated: 0, failed: [] });
+  expect(search).not.toHaveBeenCalled();
+  search.mockRestore();
+});
+
+it.each([
+  ['service', 'openclaw', '服务 Bot 请联系平台评估开启'],
+  ['service', 'teclaw', '服务 Bot 请联系平台评估开启'],
+  ['service', 'claude_code', '当前引擎暂不支持'],
+  ['desktop', 'openclaw', '桌面 Bot 暂不支持'],
+  ['desktop', 'teclaw', '桌面 Bot 暂不支持'],
+  ['personal', 'claude_code', '当前引擎暂不支持'],
+  ['personal', 'moltis', '当前引擎暂不支持'],
+  ['personal', '', '当前引擎暂不支持'],
+  ['personal', null, '当前引擎暂不支持'],
+  ['unknown', 'openclaw', '当前 Bot 类型暂不支持'],
+  [null, 'teclaw', '当前 Bot 类型暂不支持'],
+])('shows and enforces the same owner restriction for type=%s engine=%s', async (botType, engine, reason) => {
+  await bot('blocked-existing'); await bot('blocked-new');
+  await db.exec('UPDATE ac_bots SET bot_type = ?, active_engine = ?', [botType, engine]);
+  const existing = { ...target, botId: 'blocked-existing' }, missing = { ...target, botId: 'blocked-new' };
+  await configs.replaceConfiguration(existing, { ...switches(0), configJson: '{"future":{"keep":true}}' });
+  const before = await configs.find(existing);
+  const browser = createMonitoringBrowserService(new MonitoringRepository(db), directory, refs, scope, Date.now, configs);
+  const page = await browser.options(principal, { env: 'prod' });
+  expect(page.items).toHaveLength(2);
+  expect(page.items.every(item => item.configurationDisabledReason === reason)).toBe(true);
+  expect(await browser.status(principal, refs.encode(existing, 'one'), {})).toMatchObject({ configurationDisabledReason: reason });
+  for (const enabled of [true, false]) {
+    for (const [t, version] of [[existing, 1], [missing, 0]] as const) {
+      await expect(configureBots(configs, directory, refs, principal, {
+        botRef: refs.encode(t, 'one'), enabled, version,
+      })).rejects.toMatchObject({ code: 'FORBIDDEN', message: reason });
+    }
+  }
+  await bot('supported');
+  for (const enabled of [true, false]) {
+    expect(await configureBots(configs, directory, refs, principal, { all: true, enabled })).toEqual({ updated: 1, failed: [] });
+    expect(await configs.find(existing)).toEqual(before);
+    expect(await configs.find(missing)).toBeNull();
+    expect(await configs.find({ ...target, botId: 'supported' })).toMatchObject({ diagnosisEnabled: enabled, recoveryEnabled: enabled });
+  }
+});
+
+it.each(['openclaw', 'teclaw'])('allows personal %s Bots through single and bulk owner controls', async engine => {
+  await bot();
+  await db.exec('UPDATE ac_bots SET active_engine = ?', [engine]);
+  const browser = createMonitoringBrowserService(new MonitoringRepository(db), directory, refs, scope, Date.now, configs);
+  expect((await browser.options(principal, { env: 'prod' })).items[0]).toMatchObject({ activeEngine: engine, botType: 'personal' });
+  expect((await browser.options(principal, { env: 'prod' })).items[0].configurationDisabledReason).toBeUndefined();
+  for (const [version, enabled] of [[0, true], [1, false]] as const) {
+    expect(await configureBots(configs, directory, refs, principal, { botRef: refs.encode(target, 'one'), enabled, version }))
+      .toEqual({ updated: 1, failed: [] });
+    expect(await configs.find(target)).toMatchObject({ diagnosisEnabled: enabled, recoveryEnabled: enabled });
+  }
+  for (const enabled of [true, false]) {
+    expect(await configureBots(configs, directory, refs, principal, { all: true, enabled })).toEqual({ updated: 1, failed: [] });
+    expect(await configs.find(target)).toMatchObject({ diagnosisEnabled: enabled, recoveryEnabled: enabled });
+  }
+});
+
+it.each([
+  ['bot_type', 'desktop'], ['active_engine', 'claude_code'],
+])('rechecks changed %s before bulk writes', async (column, value) => {
+  await bot();
+  const get = directory.get.bind(directory);
+  vi.spyOn(directory, 'get').mockImplementation(async (...args) => {
+    await db.exec(`UPDATE ac_bots SET ${column} = ?`, [value]);
+    return get(...args);
+  });
+  expect(await configureBots(configs, directory, refs, principal, { all: true, enabled: true })).toEqual({ updated: 0, failed: [] });
+  expect(await configs.find(target)).toBeNull();
 });
 
 it.each(['', '{}', 'null', '[]', '{', '{"notifications":null}', '{"notifications":{"owner":{"enabled":"true"}}}',
@@ -293,4 +383,105 @@ it('does not retrofit enrollment defaults onto existing historical JSON', async 
   await configs.setSwitches(target, switches(0, false));
   await configureBots(configs, directory, refs, principal, { botRef: refs.encode(target, 'one'), enabled: true, version: 1 });
   expect(await configs.find(target)).toMatchObject({ diagnosisEnabled: true, recoveryEnabled: true, configJson: '{}', version: 2 });
+});
+
+it('scopes options, versions and writes to the space and the current Bot grant', async () => {
+  const member = { ...principal, isClawInsightAdmin: false };
+  await bot('own');
+  await bot('collaborating', 'prod', '002', 'collab-entity');
+  await bot('view-only', 'prod', '003');
+  await bot('outside');
+  await bot('service', 'prod', '002', 'service-directory-entity');
+  await bot('desktop', 'prod', '001', '001');
+  await db.exec("UPDATE ac_bots SET bot_type='desktop' WHERE bot_id='desktop'");
+  await db.exec("UPDATE ac_bots SET bot_type='service' WHERE bot_id='service'");
+  const roster = (await directory.search({ principal, scope: 'all', q: '', limit: 50, after: null })).items;
+  const listBots = vi.fn(async (_principal, spaceId: string) =>
+    roster.filter(row => spaceId === '123' ? row.botId !== 'outside' : row.botId === 'outside'));
+  let retainedGrant = true;
+  const configurableBot = vi.fn(async (_principal, _spaceId, row: typeof roster[number]) =>
+    row.ownerId === member.staffId || (row.botId === 'collaborating' && retainedGrant) ? row : null);
+  const browser = createMonitoringBrowserService(new MonitoringRepository(db), directory, refs, scope, Date.now,
+    configs, undefined, undefined, { listBots, configurableBot });
+  const get = (botId: string) => roster.find(row => row.botId === botId)!;
+  await configs.replaceConfiguration(get('collaborating'), { ...switches(0, false), configJson: '{"tag":"keep"}' });
+  await configs.setSwitches(get('service'), switches(0));
+
+  const options = await browser.options(member, { scope: 'mine', env: 'prod', spaceId: '123', limit: '10' });
+  expect(options.items.map(row => [row.botId, row.canConfigure])).toEqual([
+    ['desktop', false], ['service', false], ['view-only', false], ['collaborating', true], ['own', true],
+  ]);
+  expect(options.items[0]).toMatchObject({ botType: 'desktop', configurationDisabledReason: '桌面 Bot 暂不支持' });
+  expect(options.items[1]).toMatchObject({ configuration: { recoveryEnabled: true, version: 1 } });
+  expect(options.items[3]).toMatchObject({ configuration: { recoveryEnabled: false, version: 1 } });
+  const page = await browser.options(member, { env: 'prod', spaceId: '123', limit: '1' });
+  await expect(browser.options(member, { env: 'prod', spaceId: '456', limit: '1', cursor: page.nextCursor! }))
+    .rejects.toMatchObject({ code: 'INVALID_EVENT' });
+  expect((await browser.options(member, { env: 'prod', spaceId: '123', q: 'collaborating', limit: '1' })).items)
+    .toEqual([expect.objectContaining({ botId: 'collaborating' })]);
+
+  const set = (botId: string, version: number, spaceId?: string) =>
+    browser.configure!(member, { botRef: refs.encode(get(botId), 'one'), enabled: true, version, ...(spaceId && { spaceId }) });
+  await expect(set('outside', 0, '123')).rejects.toMatchObject({ code: 'BOT_NOT_FOUND' });
+  await expect(set('view-only', 0, '123')).rejects.toMatchObject({ code: 'FORBIDDEN' });
+  await expect(set('desktop', 0, '123')).rejects.toMatchObject({ code: 'FORBIDDEN', message: '桌面 Bot 暂不支持' });
+  await expect(set('collaborating', 1)).rejects.toMatchObject({ code: 'FORBIDDEN' });
+  await expect(set('collaborating', 0, '123')).rejects.toMatchObject({ code: 'EVENT_CONFLICT' });
+  await expect(set('collaborating', 1, '123')).resolves.toEqual({ updated: 1, failed: [] });
+  expect(await configs.find(get('collaborating'))).toMatchObject({
+    diagnosisEnabled: true, recoveryEnabled: true, version: 2, configJson: '{"tag":"keep"}',
+  });
+
+  retainedGrant = false;
+  await expect(browser.configure!(member, { all: true, enabled: false, spaceId: '123' })).resolves.toEqual({ updated: 1, failed: [] });
+  expect(await configs.find(get('own'))).toMatchObject({ recoveryEnabled: false });
+  expect(await configs.find(get('collaborating'))).toMatchObject({ recoveryEnabled: true, version: 2 });
+  expect(await configs.find(get('service'))).toMatchObject({ recoveryEnabled: true, version: 1 });
+  expect(await configs.find(get('outside'))).toBeNull();
+  expect(await configs.find(get('desktop'))).toBeNull();
+});
+
+
+it('preserves verified collaboration metadata without converting it to configuration authority', async () => {
+  await bot('cross-space', 'prod', '002', 'collaborator-entity');
+  const roster = (await directory.search({ principal, scope: 'all', q: '', limit: 50, after: null })).items
+    .map(row => ({ ...row, isCollaborator: true, ownerVerified: false }));
+  const browser = createMonitoringBrowserService(new MonitoringRepository(db), directory, refs, scope, Date.now,
+    configs, undefined, undefined, { listBots: async () => roster, configurableBot: async () => null });
+  const [option] = (await browser.options(principal, { spaceId: '123' })).items;
+  expect(option).toMatchObject({ isCollaborator: true, ownerVerified: false, canConfigure: false });
+  await expect(browser.configure!(principal, { spaceId: '123', botRef: option.botRef, enabled: true, version: 0 }))
+    .rejects.toMatchObject({ code: 'FORBIDDEN' });
+  expect(await configs.find(roster[0])).toBeNull();
+});
+
+it.each(['service', 'desktop'])('prioritizes unsupported environment over %s restrictions in space options', async (botType) => {
+  await bot('pre-bot', 'pre');
+  await db.exec('UPDATE ac_bots SET bot_type = ?', [botType]);
+  const roster = (await directory.search({ principal, scope: 'all', q: '', limit: 50, after: null })).items;
+  const configurableBot = vi.fn(async () => roster[0]);
+  const browser = createMonitoringBrowserService(new MonitoringRepository(db), directory, refs, scope, Date.now,
+    configs, undefined, undefined, { listBots: async () => roster, configurableBot });
+  expect((await browser.options(principal, { spaceId: '123' })).items[0]).toMatchObject({
+    canConfigure: false, configurationDisabledReason: '仅支持生产环境 Bot 的诊断自愈配置',
+  });
+  expect(configurableBot).toHaveBeenCalledWith(principal, '123', roster[0]);
+});
+
+
+it.each([
+  ['pre', 'personal'], ['pre', 'service'], ['pre', 'desktop'],
+  ['prod', 'personal'], ['prod', 'service'], ['prod', 'desktop'],
+])('reports missing configuration permission before %s / %s eligibility', async (env, botType) => {
+  await bot('view-only-bot', env, '002');
+  await db.exec('UPDATE ac_bots SET bot_type = ?', [botType]);
+  const roster = (await directory.search({ principal, scope: 'all', q: '', limit: 50, after: null })).items;
+  const configurableBot = vi.fn(async () => null);
+  const browser = createMonitoringBrowserService(new MonitoringRepository(db), directory, refs, scope, Date.now,
+    configs, undefined, undefined, { listBots: async () => roster, configurableBot });
+  const [option] = (await browser.options(principal, { spaceId: '123' })).items;
+  expect(option).toMatchObject({ canConfigure: false,
+    configurationDisabledReason: '仅 Bot 所有者和已获编辑权限的协作者可以修改配置' });
+  expect(configurableBot).toHaveBeenCalledWith(principal, '123', roster[0]);
+  expect(await configs.find(roster[0])).toBeNull();
 });

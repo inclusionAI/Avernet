@@ -14,8 +14,21 @@ Public BCS owns coordination contracts, services, adapters and reusable plugins;
 
 - [Local rules](AGENTS.md)
 - [API contracts](api-contracts/README.md)
-- [Distributed coordination contracts](crates/service-api/bcs-service-api/src/port/repo/distributed/README.md) — declarations; implementation pending
+- [Configured catalog labels](docs/catalog-labels.md): policy, Agent/Group omission, persistence, full publication and compatibility gates.
+- [Distributed coordination contracts](crates/service-api/bcs-service-api/src/port/repo/distributed/README.md) — portable contracts and provider status
+- [Retained membership amendment](specs/2026-11-20-retained-membership-lease/spec.md) — CAS termination, client clocks and 30-day storage retention
 - [Runtime store plugin API](crates/plugin-api/bcs-store-api/README.md) — capability contracts and provider harnesses
+- [Distributed Direct A2A](crates/services/bcs-direct-a2a-runner/CONTEXT.md) — Gateway admission, typed runner and [host composition](crates/bootstrap/bcs/src/dist_direct_a2a.rs)
+- [Distributed Gateway configuration](crates/application/bcs-app-dist-gateway/src/lib.rs) — stable session IDs and optional future-cursor recovery
+- [Distributed Connector engine](crates/services/bcs-dist-connector/src/lib.rs) — command processing, independent membership renewal and per-call actors
+- [Distributed Worker runtime](crates/services/bcs-dist-worker/README.md) — generic processor, ownership, isolation and bounded recovery
+- [Distributed Cell routing and supervision](crates/services/bcs-cell-runtime/README.md) — versioned routing, per-Cell write grants and scoped runtime lifecycle
+- [Dispatch supervision](crates/services/bcs-dist-worker/src/supervisor/README.md) — durable remote obligations independent of Task termination
+- [Reliable distributed Inbox](crates/services/bcs-dist-store/src/inbox/README.md) — durable admission, consumption, scheduling and takeover enumeration
+- [Distributed immutable archive](crates/services/bcs-dist-store/src/archive/README.md) — public Result/Blob persistence and committed-effect evidence
+- [Committed TaskFeed](crates/services/bcs-dist-store/src/task_feed/README.md) — output replay, snapshot publication and logical retention
+- [Distributed output projection](crates/services/bcs-dist-projection/README.md) — pure display transform, frozen quotas and replay accounting
+- [Distributed A2A output adapter](crates/adapters/output/bcs-dist-a2a-output/README.md) — Worker-side protocol formatting over neutral committed output
 - [Session deletion protocol](docs/session-delete-protocol.md)
 - [Flow navigation](docs/flows/README.md)
 - [Diagnostic navigation](docs/diagnostics/README.md)
@@ -86,6 +99,9 @@ reach into adapters.
 - **Delivery adapters** (`adapters/http`, `adapters/ws`, `tools/bcs-cli`) own
   their protocol definitions. They call service-api only — never reach into
   services or plugins directly.
+- **Output adapters** (`adapters/output`) implement the pure `port::dist_output`
+  formatter over neutral Worker data. The Worker-side read facade receives them
+  through injection; they do not call core services or repository ports.
 - **Service API** (`application` = inbound use cases, `core` = domain logic,
   `port` = outbound interfaces) is the contract boundary. Inter-component
   behavior is defined here.
@@ -138,7 +154,10 @@ crates/
 │   ├── bcs-config/         # Runtime configuration service
 │   ├── bcs-route-security/ # Routing security and access control
 │   ├── bcs-system-message/ # System notification messages
-│   └── bcs-leader-election/ # Leader election for distributed mode
+│   ├── bcs-leader-election/ # Leader election for distributed mode
+│   ├── bcs-dist-store/     # Distributed executor plane: shared key layout, versions, admission
+│   ├── bcs-dist-connector/ # Distributed Connector engine: rules, claim loop, per-call actors
+│   └── bcs-dist-connector-store/ # Connector store providers: dispatch claim, held dispatch, command feed
 ├── plugin-api/
 │   ├── bcs-auth-api/       # Authentication interface
 │   ├── bcs-store-api/      # Runtime state and ordered-log capabilities
@@ -200,6 +219,50 @@ cargo run -- -c configs
 ```
 
 BCS starts on `http://127.0.0.1:21000` with WebSocket at `ws://127.0.0.1:21000/ws`.
+
+### Local V1 auth secret
+
+The local config activates the required explicit `[api.auth]` gateway-only
+chain (`chain = ["gateway"]`). Two environment aliases name the same effective
+Principal signing key:
+
+- `AVERNET_SECRET_PRINCIPAL_SIGNING_KEY_VALUE` — the `[gateway_principal]`
+  signer input;
+- `BCS_SECRET_BCS_API_PRINCIPAL_SIGNING_KEY` — the `env` secret provider's
+  mapping for the logical `[api.auth.gateway].signing_key_secret`
+  `bcs-api-principal-signing-key`.
+
+Local launchers (Singlebox, the 5-bot/coverage scripts, `dev-gateway.sh`, and
+`test-master-slave/setup.sh`) source
+`scripts/local_principal_env.sh` and call `bcs_resolve_local_principal_env`.
+It fails before starting any service when both aliases are non-empty and
+different, fills the missing alias from the other, and only for local
+development falls back to the public placeholder
+`avernet-dev-signing-key-NOT-FOR-PROD`. That placeholder is not a server
+default; non-local startup paths must not inject it.
+
+When Singlebox starts a local stack, it also pairs Gateway's `principal_signing_key`
+and Backend's `AGENTCLAW_SECRET_GATEWAY_PRINCIPAL_SIGNING_KEY_VALUE` with the
+BCS aliases. Any one non-empty value is enough; conflicting values are rejected
+before the affected service is restarted.
+
+A direct `cargo run` bypasses the launcher, so resolve both aliases (and
+select the single BCS binary):
+source `scripts/local_principal_env.sh` and invoke `bcs_resolve_local_principal_env` first — a plain dual-export also works when both aliases carry the intended value:
+
+```bash
+source scripts/local_principal_env.sh
+bcs_resolve_local_principal_env
+cargo run --bin bcs -- -c configs
+```
+Note: the standalone local profile also needs a group-session secret
+(`BCS_SECRET_BCN_GROUP_SESSION_WS_JWT`, e.g. any non-production string) in a
+clean terminal, since the launcher normally prepares it for you.
+
+The gateway-only chain provides NO OAuth login: `GET /openapi/v1/auth/user`
+resolves a valid Gateway Human, while the V1 login family (URL discovery,
+callback, refresh, logout) answers 404 `auth_not_configured`. Configure an
+OAuth source (see `configs/bcs-config-example.toml`) to exercise login.
 
 ### Verify It Works
 

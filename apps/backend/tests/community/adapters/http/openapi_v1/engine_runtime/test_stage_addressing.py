@@ -137,8 +137,11 @@ _OWNER_ADDRESSED_ELSEWHERE = {
     ("get", "/openapi/v1/bots/{bot_id}/status"),
     ("post", "/openapi/v1/bots/{bot_id}/activate"),
     ("post", "/openapi/v1/bots/{bot_id}/recycle"),
+    ("get", "/openapi/v1/bots/{bot_id}/recycle-operations/{operation_id}"),
     ("get", "/openapi/v1/bots/{bot_id}/caller-context"),
     ("patch", "/openapi/v1/bots/{bot_id}/mcps/{server_code}/call-type"),
+    ("get", "/openapi/v1/bots/{bot_id}/mcps/{server_code}/config"),
+    ("put", "/openapi/v1/bots/{bot_id}/mcps/{server_code}/config"),
     ("patch", "/openapi/v1/bots/{bot_id}/clis/{cli_code}/call-type"),
     ("get", "/openapi/v1/bots/{bot_id}/clis"),
     ("post", "/openapi/v1/bots/{bot_id}/clis"),
@@ -224,6 +227,7 @@ _OWNER_ADDRESSED_ELSEWHERE = {
     ("post", "/openapi/v1/bots/{bot_id}/lifecycle/cancel-staging"),
     ("post", "/openapi/v1/bots/{bot_id}/lifecycle/offline"),
     ("post", "/openapi/v1/bots/{bot_id}/lifecycle/retry"),
+    ("post", "/openapi/v1/bots/{bot_id}/lifecycle/reset-to-draft"),
     ("get", "/openapi/v1/bots/{bot_id}/edit-lock"),
     ("post", "/openapi/v1/bots/{bot_id}/edit-lock"),
     ("delete", "/openapi/v1/bots/{bot_id}/edit-lock"),
@@ -301,6 +305,10 @@ _OWNER_ADDRESSED_ELSEWHERE = {
     ("get", "/openapi/v1/bots/{bot_id}/startup-script"),
     ("put", "/openapi/v1/bots/{bot_id}/startup-script"),
     ("delete", "/openapi/v1/bots/{bot_id}/startup-script"),
+    # Config-manifest export reads a shared bot's configuration on the
+    # manifest's own MEMBER bar, so it takes the addressed owner like the
+    # routes above rather than deriving one from the caller.
+    ("post", "/openapi/v1/bots/{bot_id}/config-manifest/export"),
     ("get", "/openapi/v1/bots/{bot_id}/data-init"),
     ("post", "/openapi/v1/bots/{bot_id}/data-init"),
     ("delete", "/openapi/v1/bots/{bot_id}/resources"),
@@ -325,6 +333,8 @@ _OWNER_ADDRESSED_ELSEWHERE = {
     # ``owner_id`` seam -- so they stop carrying ``owner_id`` and drop out of
     # this pin (they still carry no ``stage``, since the switch is per-bot, not
     # a runtime). See ``test_explicit_user_id._NO_USER_DIMENSION``.
+    # The read-only batched publish progress route addresses its Bot by owner.
+    ("get", "/openapi/v1/bots/{bot_id}/lifecycle/{publication_id}/progress"),
 }
 
 
@@ -408,6 +418,9 @@ def test_the_connection_build_receives_the_named_stage(relay):
     from agentclaw.community.api.engine_connection_service import (
         EngineConnectionServiceProtocol,
     )
+    from agentclaw.community.api.engine_runtime_service import (
+        EngineRuntimeRelayProtocol,
+    )
     from agentclaw.community.api.expert_chat_service import ExpertChatServiceProtocol
     from agentclaw.community.api.human_bot_friendship_service import (
         HumanBotFriendshipServiceProtocol,
@@ -423,6 +436,7 @@ def test_the_connection_build_receives_the_named_stage(relay):
     class _M(Module):
         def configure(self, binder):
             binder.bind(EngineConnectionServiceProtocol, to=connections)
+            binder.bind(EngineRuntimeRelayProtocol, to=relay)
             binder.bind(HumanBotFriendshipServiceProtocol, to=FakeFriendships())
             binder.bind(ExpertChatServiceProtocol, to=FakeExpertChat())
 
@@ -577,10 +591,13 @@ def test_friend_user_id_is_optional_and_only_on_human_chat_capable_operations():
         ("patch", "/openapi/v1/bots/{bot_id}/sessions/{session_id}"),
         ("delete", "/openapi/v1/bots/{bot_id}/sessions/{session_id}"),
         ("get", "/openapi/v1/bots/{bot_id}/sessions/{session_id}/messages"),
-        # Read-only file operations use the same owned friend-session guard.
+        # Session file operations use the same owned friend-session guard.
         ("get", "/openapi/v1/bots/{bot_id}/sessions/{session_id}/files"),
+        ("post", "/openapi/v1/bots/{bot_id}/sessions/{session_id}/files/upload-intents"),
+        ("post", "/openapi/v1/bots/{bot_id}/sessions/{session_id}/files/upload-complete"),
         ("get", "/openapi/v1/bots/{bot_id}/sessions/{session_id}/files/{resource_id}/content"),
         ("get", "/openapi/v1/bots/{bot_id}/sessions/{session_id}/files/{resource_id}/materialize-status"),
+        ("delete", "/openapi/v1/bots/{bot_id}/sessions/{session_id}/files/{resource_id}"),
         ("delete", "/openapi/v1/bots/{bot_id}/sessions/{session_id}/messages"),
         ("put", "/openapi/v1/bots/{bot_id}/sessions/{session_id}/favorite"),
         ("delete", "/openapi/v1/bots/{bot_id}/sessions/{session_id}/favorite"),

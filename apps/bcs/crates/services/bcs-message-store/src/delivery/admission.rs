@@ -197,6 +197,15 @@ pub(crate) fn plan_admission(
         let row = PersistedMessageDelivery {
             delivery_id: if command.flow_kind == bcs_domain::message_delivery::DeliveryFlowKind::DirectA2a {
                 command.message.run_id.clone()
+            } else if command.flow_kind == bcs_domain::message_delivery::DeliveryFlowKind::Task
+                && command.targets.len() == 1
+                && target.semantic_projection_json["task"]["leg"] == "dispatch"
+                && target.semantic_projection_json["task"]["assignment_intent_id"].is_null()
+            {
+                // Keep the delivery key separate from run IDs and historical random delivery IDs.
+                let task = target.semantic_projection_json["task"]["task_id"].as_str()
+                    .and_then(|id| uuid::Uuid::parse_str(id).ok());
+                task.map_or_else(|| uuid::Uuid::new_v4().to_string(), |id| format!("task:{id}"))
             } else { uuid::Uuid::new_v4().to_string() },
             env: env.into(),
             source_message_id: command.message_id.clone(),

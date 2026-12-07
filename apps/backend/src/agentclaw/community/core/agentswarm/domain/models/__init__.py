@@ -12,14 +12,15 @@ Base from core/base.py.
 from __future__ import annotations
 
 from agentclaw.community.core.agentswarm.domain.models.ids import (
-    AgentId, ArtifactKey, BotId, DispatchId, EpochMillis, EventId,
-    IdempotencyKey, MessageId, ModelId, RoundId, RunId, SecretRef,
+    AgentDefinitionId, AgentId, ArtifactKey, BotId, DispatchId, EpochMillis,
+    EventId, IdempotencyKey, MessageId, ModelId, RoundId, RunId, SecretRef,
     ResultId, TenantId, spawn_digest,
 )
 from agentclaw.community.core.agentswarm.domain.models.enums import (
     AgentKind, AgentStatus, BotState, DecisionKind, FinishReason, GuardKind,
     LlmCallKind, MessageRole, ProviderKind, RunOptions, RunStatus, StreamEventKind, DispatchStatus,
     TerminationReason, WaitMode, WorkerOutcomeKind,
+    WIRE_ANSWER_JUDGE_MAX_RETRIES_CAP, WIRE_ANSWER_JUDGE_RETRY_TIMEOUT_CAP,
     WIRE_BOT_CHAT_TIMEOUT_CAP, WIRE_MAX_TOTAL_AGENTS_CAP, WIRE_MAX_TURNS_CAP,
 )
 from agentclaw.community.core.agentswarm.domain.models.errors import (
@@ -37,13 +38,13 @@ from agentclaw.community.core.agentswarm.domain.models.specs import (
     WaitDecision,
 )
 from agentclaw.community.core.agentswarm.domain.models.entities import (
-    Agent, GuardEvent, Message, NameAliasMap, AgentResult, Round, Run,
-    RunPage,
+    Agent, AgentDefinition, AgentDefinitionPage, GuardEvent, Message,
+    NameAliasMap, AgentResult, Round, Run, RunPage, RunAgentRef, RunAgentBotRef,
 )
 
 __all__ = [
-    "RunId", "AgentId", "TenantId", "DispatchId", "MessageId", "ResultId",
-    "RoundId", "EventId", "ArtifactKey", "ProviderKind", "ModelId", "BotId",
+    "RunId", "AgentId", "AgentDefinitionId", "TenantId", "DispatchId",
+    "MessageId", "ResultId", "RoundId", "EventId", "ArtifactKey", "ProviderKind", "ModelId", "BotId",
     "IdempotencyKey", "SecretRef", "EpochMillis", "spawn_digest",
     "StructuredOutput", "FinalAnswer", "MessageContent", "GuardDetails",
     "RunStatus", "AgentStatus", "AgentKind", "BotState", "MessageRole",
@@ -57,5 +58,6 @@ __all__ = [
     "Decision",
     "RequestMetadata", "AgentSpec", "BotCreateSpec", "Run", "Agent", "Message",
     "AgentResult", "Round", "GuardEvent", "NameAliasMap",
+    "AgentDefinition", "AgentDefinitionPage", "RunAgentRef", "RunAgentBotRef",
     "NonRetryableProvisioningError",
 ]

@@ -1,4 +1,5 @@
 use crate::ids::*;
+use crate::{ArtifactUpdate, OutputLimits, OutputUsage};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -30,10 +31,21 @@ pub enum InteractionKind {
     Authorization,
 }
 
+/// Maximum serialized interaction list shared by the status event and snapshot.
+/// Both copies must fit alongside dispatch effects in an ordinary Worker commit.
+pub const MAX_INTERACTION_METADATA_BYTES: usize = 40 * 1024;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum InteractionOrigin {
+    Dispatch { did: Did },
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Interaction {
     pub id: InteractionId,
-    pub did: Did,
+    pub origin: InteractionOrigin,
+    pub prompt: Option<String>,
     pub kind: InteractionKind,
 }
 
@@ -54,9 +66,17 @@ pub struct TaskSnapshot {
     pub sid: Sid,
     pub tid: Tid,
     pub content: TaskContent,
+    pub output_limits: OutputLimits,
+    /// Usage at this published cut; readers fold later events without charging
+    /// this again. The checkpoint remains authoritative for admission of output.
+    pub output_usage: OutputUsage,
     pub snapshot_event_id: Option<EventId>,
     pub source_commit: CommitSeq,
+    /// First receipt of the canonical Start. Never refreshed on publication or retry.
     pub created_at: TimestampMillis,
+    /// Frozen at admission. Absent in legacy snapshots.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deadline: Option<TimestampMillis>,
     pub updated_at: TimestampMillis,
 }
 
@@ -86,9 +106,10 @@ pub enum OutputBody {
         interactions: Vec<Interaction>,
     },
     Artifact {
-        node: NodeId,
+        source: CorrelationKey,
+        artifact_id: ArtifactId,
         class: OutputClass,
-        content: Payload,
+        update: ArtifactUpdate,
     },
     Terminal {
         status: TerminalStatus,

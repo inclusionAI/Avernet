@@ -169,6 +169,11 @@ impl MessageFlowService for InstrumentedMessageFlowService {
         self.inner.register_task_run_alias(task_id, run_id, bot_id).await
     }
 
+    async fn dispatch_session_task(&self, cmd: bcs_service_api::DirectTaskDispatchCommand)
+        -> ServiceResult<bcs_service_api::DirectTaskDispatchOutcome> {
+        self.inner.dispatch_session_task(cmd).await
+    }
+
     async fn handle_task_dispatch(
         &self,
         cmd: TaskDispatchCommand,

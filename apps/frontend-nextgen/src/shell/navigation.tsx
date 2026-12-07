@@ -67,7 +67,7 @@ export const navigationItems: NavigationItem[] = [
     path: '/lab',
     icon: FlaskConical,
     section: 'collab',
-    description: '实验性能力空间，承载社区与任务',
+    description: '实验性能力空间，承载社区、待办与任务',
   },
   {
     id: 'bot-workshop',
@@ -80,7 +80,7 @@ export const navigationItems: NavigationItem[] = [
   {
     id: 'task-escort',
     label: '任务护航',
-    path: '/evolution-factory/task-escort',
+    path: '/evolution-factory/task-escort?productNavigation=1',
     icon: ShieldCheck,
     section: 'bot',
     description: '观察任务运行并处置护航问题',

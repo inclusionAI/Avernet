@@ -7,12 +7,6 @@ from typing import Any
 
 import pytest
 
-from agentclaw.community.core.bot_public.catalog_metadata import (
-    BotCatalogAddress,
-    BotCatalogMetadata,
-    BotCatalogMetadataPage,
-    BotCatalogMetadataUnavailableError,
-)
 from agentclaw.community.core.errors import ValidationError
 from agentclaw.community.core.spaces.models import SpaceType
 from agentclaw.community.core.task.todos.errors import (
@@ -24,11 +18,15 @@ from agentclaw.community.core.task.todos.models import (
     AcceptanceVerdict,
     TodoAcceptanceTarget,
     TodoAcceptanceTargetKind,
+    TodoInteractionMention,
+    TodoInteractionMentionActorType,
     TodoPage,
     TodoRecord,
     TodoStatus,
 )
 from agentclaw.community.core.task.todos.services.todo_service import TodoService
+from agentclaw.community.core.task.todos.source_models import TodoSourceInput
+from agentclaw.community.core.task.todos.stage_models import TodoStageRecord
 from agentclaw.community.core.task.todos.collaboration.protocol import (
     TodoCollaborationArtifact,
     TodoCollaborationContext,
@@ -37,6 +35,10 @@ from agentclaw.community.core.task.todos.collaboration.protocol import (
 )
 
 NOW = datetime(2026, 11, 10, tzinfo=timezone.utc)
+
+
+def _calls(repository: FakeTodos, operation: str) -> list[dict[str, Any]]:
+    return [call for call in repository.calls if call["operation"] == operation]
 
 
 def _space(
@@ -122,48 +124,14 @@ class FakeBots:
 
     def list_live_by_bot_id(self, bot_id: str):
         self.calls.append(bot_id)
-        return self.rows
-
-
-class FakeCatalog:
-    def __init__(
-        self,
-        public_bot_uuids: set[str] | None = None,
-        *,
-        unavailable: bool = False,
-    ) -> None:
-        self.public_bot_uuids = (
-            {"bot_1:another_user"}
-            if public_bot_uuids is None
-            else public_bot_uuids
-        )
-        self.unavailable = unavailable
-        self.calls: list[dict[str, Any]] = []
-
-    def search_public_bot_metadata(self, **kwargs):
-        self.calls.append(kwargs)
-        if self.unavailable:
-            raise BotCatalogMetadataUnavailableError()
-        items = []
-        for bot_uuid in kwargs["bot_uuids"]:
-            if bot_uuid not in self.public_bot_uuids:
-                continue
-            bot_id, owner_id = bot_uuid.rsplit(":", 1)
-            items.append(
-                BotCatalogMetadata(
-                    address=BotCatalogAddress(bot_id=bot_id, entity_id=owner_id),
-                    kind="bot",
-                    bot_uuid=bot_uuid,
-                    actor_kind="bot",
-                    visibility="public",
-                )
-            )
-        return BotCatalogMetadataPage(total=len(items), items=tuple(items))
+        return [row for row in self.rows if row.get("bot_id") == bot_id]
 
 
 class FakeTodos:
     def __init__(self, todos: tuple[TodoRecord, ...]) -> None:
         self.todos = {todo.todo_id: todo for todo in todos}
+        self.source_bindings: dict[str, TodoSourceInput] = {}
+        self.stage_records: dict[str, tuple[TodoStageRecord, ...]] = {}
         self.calls: list[dict[str, Any]] = []
 
     def _record(self, operation: str, **kwargs: Any) -> None:
@@ -182,6 +150,40 @@ class FakeTodos:
         )
         self.todos[todo.todo_id] = todo
         return todo
+
+    def get_source_binding(self, *, todo_id: str) -> TodoSourceInput | None:
+        self._record("get_source_binding", todo_id=todo_id)
+        return self.source_bindings.get(todo_id)
+
+    def get_source_bindings(
+        self, *, todo_ids: tuple[str, ...]
+    ) -> dict[str, TodoSourceInput]:
+        self._record("get_source_bindings", todo_ids=todo_ids)
+        return {
+            todo_id: self.source_bindings[todo_id]
+            for todo_id in todo_ids
+            if todo_id in self.source_bindings
+        }
+
+    def get_completed_at_by_todo_ids(
+        self, *, todo_ids: tuple[str, ...]
+    ) -> dict[str, datetime]:
+        self._record("get_completed_at_by_todo_ids", todo_ids=todo_ids)
+        return {
+            todo_id: max(completed)
+            for todo_id in todo_ids
+            if (
+                completed := tuple(
+                    stage.completed_at
+                    for stage in self.stage_records.get(todo_id, ())
+                    if stage.completed_at is not None
+                )
+            )
+        }
+
+    def list_stages(self, *, todo_id: str) -> tuple[TodoStageRecord, ...]:
+        self._record("list_stages", todo_id=todo_id)
+        return self.stage_records.get(todo_id, ())
 
     def get_todo(self, *, todo_id: str) -> TodoRecord:
         self._record("get_todo", todo_id=todo_id)
@@ -301,40 +303,38 @@ def _service(
     todos: tuple[TodoRecord, ...] | None = None,
     contexts: tuple[TodoCollaborationContext, ...] = (),
     execution_result: TodoRecord | None = None,
-    public_bot_uuids: set[str] | None = None,
-    catalog_unavailable: bool = False,
 ):
     repository = FakeTodos(todos or (_todo(),))
     access = FakeSpaceAccess(space)
     bots = FakeBots(rows or [])
-    catalog = FakeCatalog(
-        public_bot_uuids,
-        unavailable=catalog_unavailable,
-    )
     collaboration = FakeCollaboration(contexts)
     execution = FakeExecution(execution_result)
     service = TodoService(
         repository,
         access,
         bots,
-        catalog,
         collaboration,
         execution,
     )
-    return service, repository, access, bots, collaboration, catalog
+    return service, repository, access, bots, collaboration, None
 
 
-def _team_bot(name: str = "Team Bot") -> dict[str, Any]:
+def _team_bot(
+    name: str = "Team Bot",
+    *,
+    bot_id: str = "bot_1",
+    space_id: int = 7,
+) -> dict[str, Any]:
     return {
-        "bot_id": "bot_1",
+        "bot_id": bot_id,
         "bot_name": name,
-        "space_id": 7,
+        "space_id": space_id,
         "owner_id": "another_user",
     }
 
 
 def test_create_todo_persists_pending_without_creating_or_running_context():
-    service, repository, access, bots, collaboration, catalog = _service(rows=[_team_bot()])
+    service, repository, access, bots, collaboration, _ = _service(rows=[_team_bot()])
 
     created = service.create_todo(
         space_id=7,
@@ -347,15 +347,14 @@ def test_create_todo_persists_pending_without_creating_or_running_context():
 
     assert created.status is TodoStatus.PENDING
     assert created.collab_context_id is None
+    assert created.source_type == "manual"
+    assert created.source_import_mode is None
+    assert created.completed_at is None
     assert access.calls == [{"space_id": 7, "user_id": "user_1", "env": "pre"}]
     assert bots.calls == ["bot_1"]
-    assert catalog.calls[0]["bot_uuids"] == ("bot_1:another_user",)
-    assert catalog.calls[0]["filters"].visibility == ("public",)
-    assert catalog.calls[0]["filters"].viewer_actor_type == "bot"
-    assert catalog.calls[0]["filters"].viewer_actor_id == "bot_1:another_user"
     assert collaboration.create_calls == []
     assert collaboration.run_calls == []
-    assert repository.calls == [
+    assert _calls(repository, "create_todo") == [
         {
             "operation": "create_todo",
             "space_id": 7,
@@ -368,34 +367,122 @@ def test_create_todo_persists_pending_without_creating_or_running_context():
     ]
 
 
-@pytest.mark.parametrize(
-    "public_bot_uuids,catalog_unavailable,error",
-    [
-        (set(), False, "not public"),
-        (None, True, "visibility is unavailable"),
-    ],
-)
-def test_create_todo_fails_closed_when_bot_is_not_confirmed_public(
-    public_bot_uuids,
-    catalog_unavailable,
-    error,
-):
-    service, repository, _, _, collaboration, _ = _service(
-        rows=[_team_bot()],
-        public_bot_uuids=public_bot_uuids,
-        catalog_unavailable=catalog_unavailable,
+def test_create_todo_normalizes_and_forwards_dima_source():
+    service, repository, _, _, _, _ = _service(rows=[_team_bot()])
+
+    service.create_todo(
+        space_id=7,
+        actor_id="user_1",
+        title="title",
+        description="details",
+        bot_id="bot_1",
+        source=TodoSourceInput(
+            source_type="dima",
+            container_id="  P1  ",
+            item_id="  work_1  ",
+            url="  https://dima.example/items/work_1  ",
+            updated_at="  2026-11-20T12:00:00Z  ",
+            metadata={" processor_id ": " 149844 ", "empty": "  "},
+        ),
     )
 
-    with pytest.raises(TodoBotScopeError, match=error):
+    assert _calls(repository, "create_todo")[-1]["source"] == TodoSourceInput(
+        source_type="dima",
+        container_id="P1",
+        item_id="work_1",
+        url="https://dima.example/items/work_1",
+        updated_at="2026-11-20T12:00:00Z",
+        metadata={"processor_id": "149844"},
+        import_mode="manual",
+    )
+
+
+@pytest.mark.parametrize(
+    "source,match",
+    [
+        (
+            TodoSourceInput(
+                source_type="github",  # type: ignore[arg-type]
+                container_id="P1",
+                item_id="work_1",
+            ),
+            "source type",
+        ),
+        (
+            TodoSourceInput(
+                source_type="dima",
+                container_id=" ",
+                item_id="work_1",
+            ),
+            "container_id",
+        ),
+        (
+            TodoSourceInput(
+                source_type="dima",
+                container_id="P1",
+                item_id=" ",
+            ),
+            "item_id",
+        ),
+        (
+            TodoSourceInput(
+                source_type="dima",
+                container_id="P1",
+                item_id="work_1",
+                url="not-a-url",
+            ),
+            "source url",
+        ),
+        (
+            TodoSourceInput(
+                source_type="dima",
+                container_id="P1",
+                item_id="work_1",
+                updated_at="yesterday",
+            ),
+            "updated_at",
+        ),
+        (
+            TodoSourceInput(
+                source_type="dima",
+                container_id="P1",
+                item_id="work_1",
+                metadata={"processor_id": 149844},  # type: ignore[dict-item]
+            ),
+            "keys and values",
+        ),
+    ],
+)
+def test_create_todo_rejects_invalid_source(source, match):
+    service, repository, _, _, _, _ = _service(rows=[_team_bot()])
+
+    with pytest.raises(ValidationError, match=match):
         service.create_todo(
             space_id=7,
             actor_id="user_1",
             title="title",
             description="details",
             bot_id="bot_1",
+            source=source,
         )
 
     assert repository.calls == []
+
+
+def test_create_todo_does_not_require_public_catalog_visibility():
+    bot = {**_team_bot(), "visibility": "private", "user_visibility": "private"}
+    service, repository, _, _, collaboration, _ = _service(rows=[bot])
+
+    created = service.create_todo(
+        space_id=7,
+        actor_id="user_1",
+        title="title",
+        description="details",
+        bot_id="bot_1",
+    )
+
+    assert created.status is TodoStatus.PENDING
+    assert _calls(repository, "create_todo")[-1]["operation"] == "create_todo"
     assert collaboration.create_calls == []
 
 
@@ -491,24 +578,120 @@ def test_list_todos_uses_persisted_status_filter_and_database_pagination():
         keyword="  feature  ",
         status="pending_acceptance",
         bot_id="  bot_1  ",
+        template_id="  todo_tpl_1  ",
+        owner_id="  owner_1  ",
         page=2,
         page_size=1,
     )
 
     assert page == persisted
     assert access.calls == [{"space_id": 7, "user_id": "user_1", "env": None}]
-    assert repository.calls == [
+    assert _calls(repository, "list_todos") == [
         {
             "operation": "list_todos",
             "space_id": 7,
             "keyword": "feature",
             "status": TodoStatus.PENDING_ACCEPTANCE,
             "bot_id": "bot_1",
+            "template_id": "todo_tpl_1",
+            "owner_id": "owner_1",
             "page": 2,
             "page_size": 1,
         }
     ]
     assert collaboration.get_calls == []
+
+
+def test_list_todos_batches_display_fact_reads_for_the_page():
+    first = _todo(todo_id="todo_1", status=TodoStatus.COMPLETED)
+    second = _todo(todo_id="todo_2", status=TodoStatus.IN_PROGRESS)
+    service, repository, _, _, _, _ = _service(todos=(first, second))
+    repository.source_bindings["todo_1"] = TodoSourceInput(
+        source_type="dima",
+        container_id="P1",
+        item_id="work_1",
+        import_mode="automatic",
+    )
+    repository.stage_records["todo_1"] = (
+        SimpleNamespace(completed_at=NOW),
+    )
+
+    page = service.list_todos(
+        space_id=7,
+        actor_id="user_1",
+        keyword=None,
+        status=None,
+        bot_id=None,
+        page=1,
+        page_size=10,
+    )
+
+    assert [item.source_type for item in page.items] == ["dima", "manual"]
+    assert [item.source_import_mode for item in page.items] == [
+        "automatic",
+        None,
+    ]
+    assert [item.completed_at for item in page.items] == [NOW, None]
+    assert _calls(repository, "get_source_bindings") == [
+        {
+            "operation": "get_source_bindings",
+            "todo_ids": ("todo_1", "todo_2"),
+        }
+    ]
+    assert _calls(repository, "get_completed_at_by_todo_ids") == [
+        {
+            "operation": "get_completed_at_by_todo_ids",
+            "todo_ids": ("todo_1",),
+        }
+    ]
+    assert _calls(repository, "get_source_binding") == []
+    assert _calls(repository, "list_stages") == []
+
+
+def test_list_and_get_project_dima_source_and_completion_time():
+    todo = _todo(todo_id="todo_2", status=TodoStatus.COMPLETED)
+    service, repository, _, _, _, _ = _service(todos=(todo,))
+    repository.source_bindings["todo_2"] = TodoSourceInput(
+        source_type="dima",
+        container_id="P1",
+        item_id="work_1",
+        url=None,
+        updated_at=None,
+        metadata={},
+    )
+    repository.stage_records["todo_2"] = (
+        SimpleNamespace(completed_at=datetime(2026, 11, 20, 10, tzinfo=timezone.utc)),
+        SimpleNamespace(completed_at=datetime(2026, 11, 21, 11, tzinfo=timezone.utc)),
+    )
+
+    result = service.get_todo(todo_id="todo_2", actor_id="user_1")
+    page = service.list_todos(
+        space_id=7,
+        actor_id="user_1",
+        keyword=None,
+        status=None,
+        bot_id=None,
+        page=1,
+        page_size=10,
+    )
+
+    assert result.source_type == "dima"
+    assert result.source_import_mode == "manual"
+    assert result.completed_at == datetime(2026, 11, 21, 11, tzinfo=timezone.utc)
+    assert page.items == (result,)
+
+
+def test_list_keeps_completed_time_empty_while_a_todo_is_running():
+    todo = _todo(todo_id="todo_3", status=TodoStatus.IN_PROGRESS)
+    service, repository, _, _, _, _ = _service(todos=(todo,))
+    repository.stage_records["todo_3"] = (
+        SimpleNamespace(completed_at=datetime(2026, 11, 21, 11, tzinfo=timezone.utc)),
+    )
+
+    result = service.get_todo(todo_id="todo_3", actor_id="user_1")
+
+    assert result.status is TodoStatus.IN_PROGRESS
+    assert result.completed_at is None
 
 
 def test_get_todo_returns_persisted_status_without_reading_context():
@@ -520,7 +703,7 @@ def test_get_todo_returns_persisted_status_without_reading_context():
 
     result = service.get_todo(todo_id="todo_1", actor_id="user_1")
 
-    assert result is todo
+    assert result == todo
     assert collaboration.get_calls == []
 
 
@@ -676,6 +859,152 @@ async def test_create_interaction_persists_event_and_claim_without_execution():
     }
     assert repository.todos["todo_1"].status is TodoStatus.IN_PROGRESS
     assert execution.calls == []
+
+
+@pytest.mark.asyncio
+async def test_create_interaction_persists_reply_and_same_space_bot_mentions():
+    reply = _event(2, "artifact.reported", actor_type="bot")
+    todo = _todo(
+        status=TodoStatus.PENDING_ACCEPTANCE,
+        collab_context_id="context_todo_1",
+    )
+    service, repository, _, bots, collaboration, _ = _service(
+        rows=[_team_bot("Review Bot", bot_id="bot_2")],
+        todos=(todo,),
+        contexts=(_context(events=(reply,)),),
+    )
+
+    event = await service.create_interaction(
+        todo_id="todo_1",
+        actor_id="user_1",
+        author_name=None,
+        message="please verify this result",
+        reply_to_event_id="event_2",
+        mentions=(
+            TodoInteractionMention(
+                actor_type=TodoInteractionMentionActorType.BOT,
+                actor_id="bot_2",
+            ),
+        ),
+    )
+
+    assert event.payload == {
+        "content": "please verify this result",
+        "reply_to_event_id": "event_2",
+        "mentions": [{"actor_type": "bot", "actor_id": "bot_2"}],
+    }
+    assert bots.calls == ["bot_2"]
+    assert repository.todos["todo_1"].status is TodoStatus.IN_PROGRESS
+    assert collaboration.append_calls[0][1].parent_event == "event_2"
+
+
+@pytest.mark.asyncio
+async def test_create_interaction_rejects_unknown_reply_before_claiming_status():
+    todo = _todo(
+        status=TodoStatus.PENDING_ACCEPTANCE,
+        collab_context_id="context_todo_1",
+    )
+    service, repository, _, _, collaboration, _ = _service(
+        todos=(todo,),
+        contexts=(_context(events=(_event(1, "task.started"),)),),
+    )
+
+    with pytest.raises(ValidationError, match="visible interaction event"):
+        await service.create_interaction(
+            todo_id="todo_1",
+            actor_id="user_1",
+            author_name=None,
+            message="reply",
+            reply_to_event_id="event_1",
+        )
+
+    assert repository.todos["todo_1"].status is TodoStatus.PENDING_ACCEPTANCE
+    assert collaboration.append_calls == []
+
+
+@pytest.mark.asyncio
+async def test_create_interaction_rejects_completion_notice_as_reply_target():
+    todo = _todo(
+        status=TodoStatus.PENDING_ACCEPTANCE,
+        collab_context_id="context_todo_1",
+    )
+    service, repository, _, _, collaboration, _ = _service(
+        todos=(todo,),
+        contexts=(_context(events=(_event(1, "task.completed"),)),),
+    )
+
+    with pytest.raises(ValidationError, match="visible interaction event"):
+        await service.create_interaction(
+            todo_id="todo_1",
+            actor_id="user_1",
+            author_name=None,
+            message="reply",
+            reply_to_event_id="event_1",
+        )
+
+    assert repository.todos["todo_1"].status is TodoStatus.PENDING_ACCEPTANCE
+    assert collaboration.append_calls == []
+
+
+@pytest.mark.asyncio
+async def test_create_interaction_rejects_duplicate_mentions_before_claiming_status():
+    todo = _todo(
+        status=TodoStatus.PENDING_ACCEPTANCE,
+        collab_context_id="context_todo_1",
+    )
+    mention = TodoInteractionMention(
+        actor_type=TodoInteractionMentionActorType.BOT,
+        actor_id="bot_2",
+    )
+    service, repository, _, bots, collaboration, _ = _service(
+        rows=[_team_bot(bot_id="bot_2")],
+        todos=(todo,),
+        contexts=(_context(),),
+    )
+
+    with pytest.raises(ValidationError, match="unique"):
+        await service.create_interaction(
+            todo_id="todo_1",
+            actor_id="user_1",
+            author_name=None,
+            message="mention twice",
+            mentions=(mention, mention),
+        )
+
+    assert bots.calls == []
+    assert repository.todos["todo_1"].status is TodoStatus.PENDING_ACCEPTANCE
+    assert collaboration.append_calls == []
+
+
+@pytest.mark.asyncio
+async def test_create_interaction_rejects_mentioned_bot_outside_todo_space():
+    todo = _todo(
+        status=TodoStatus.PENDING_ACCEPTANCE,
+        collab_context_id="context_todo_1",
+    )
+    service, repository, _, bots, collaboration, _ = _service(
+        rows=[_team_bot(bot_id="bot_2", space_id=8)],
+        todos=(todo,),
+        contexts=(_context(),),
+    )
+
+    with pytest.raises(TodoBotScopeError):
+        await service.create_interaction(
+            todo_id="todo_1",
+            actor_id="user_1",
+            author_name=None,
+            message="mention outside space",
+            mentions=(
+                TodoInteractionMention(
+                    actor_type=TodoInteractionMentionActorType.BOT,
+                    actor_id="bot_2",
+                ),
+            ),
+        )
+
+    assert bots.calls == ["bot_2"]
+    assert repository.todos["todo_1"].status is TodoStatus.PENDING_ACCEPTANCE
+    assert collaboration.append_calls == []
 
 
 @pytest.mark.asyncio
@@ -1019,3 +1348,29 @@ async def test_start_todo_rejects_non_pending_before_execution_dispatch():
         await service.start_todo(todo_id="todo_1", actor_id="user_1")
 
     assert service._execution.calls == []
+
+
+def test_create_todo_with_owner_persists_todo_owner_binding():
+    from agentclaw.community.core.task.todos.product_creation_models import TodoOwnerInput
+    from agentclaw.community.core.task.todos.stage_models import TodoParticipantBinding
+
+    service, repository, _, _, _, _ = _service(rows=[_team_bot()])
+
+    service.create_todo(
+        space_id=7,
+        actor_id="user_1",
+        title="title",
+        description="details",
+        bot_id="bot_1",
+        owner=TodoOwnerInput(user_id=" owner_1 ", user_name=" Owner One "),
+    )
+
+    assert _calls(repository, "create_todo")[-1]["participant_bindings"] == (
+        TodoParticipantBinding(
+            key="todo_owner",
+            label="待办负责人",
+            subject_type="human",
+            subject_id="owner_1",
+            subject_name="Owner One",
+        ),
+    )

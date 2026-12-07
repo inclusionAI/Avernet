@@ -1,6 +1,7 @@
 // ChatPanel 宿主契约集中地：Props 接口承载会话接线 / 消息状态 / 头部插槽 / 副屏联动
 // 四组入参，行数远超主组件本体；独立成契约文件下沉至同目录分层，使主组件
 // 保持在工程红线（Component 300 行）之内。契约与装配逻辑同目录就近维护。
+import type { WorkflowRunReference } from '@/domain/workflowRunCard';
 import type { IdentityView } from '@/domain/collaboration';
 import type { ConversationTarget, SupportChatState } from '@/services/workspace/workspaceModel';
 import type { ProviderConnectionStatus } from '@tc-chat/adapters';
@@ -15,6 +16,8 @@ export interface ChatPanelProps {
   /** 当前认证 human，用于按 message senderId 决定用户消息名称。 */
   authenticatedUserId?: string | null;
   authenticatedUserName?: string | null;
+  /** Read-only workflow detail; identity always comes from authenticatedUserId, never the wire payload. */
+  onOpenWorkflowRun?: (reference: WorkflowRunReference) => void;
   /** 顶栏当前登录用户头像；用户消息优先复用此头像，与 Bot 消息保持区分。 */
   userAvatarUrl?: string;
   messages: ChatMessage[];

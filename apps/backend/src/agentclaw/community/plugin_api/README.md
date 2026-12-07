@@ -25,6 +25,7 @@ provides:
 consumes:
   []
 internal_dependencies:
+  - agentclaw.community.kernel.service_bot_release_audit
   - agentclaw.community.kernel.bot_ownership_sync
   - agentclaw.community.kernel.knowledge
   - agentclaw.community.kernel.file_count
@@ -52,6 +53,16 @@ local profiles bind deterministic skip implementations that allow the release
 trigger; an enterprise composition supplies the real evaluator instead of
 importing private providers or tables into community. Its Rule 25 conformance
 test drives an upper-layer consumer through the `world` fixture.
+
+`save_standard_result`, `create_standard_environment`,
+`get_standard_environment_status` and `destroy_standard_environment` extend the
+same seam for standard evaluation. `save_standard_result` accepts a finished
+orchestration result and persists or skips it; the environment methods return
+`build_status`/`destroy_status`/`supported` mappings. Community and local
+implementations return `SKIPPED`/`not_supported`; an enterprise composition can
+persist the result and manage the server-side environment. The service-eval
+router and service layer stay in community, while provider-specific tables and
+SecurityAC semantics remain enterprise-owned.
 
 Passport create, metadata-update, and credential-reissue operations may carry
 the optional TeamClaw `bot_type`. Enterprise adapters use it together with the
@@ -222,3 +233,26 @@ ownership.
 V2 removes caller configuration repair; the normal caller configuration APIs
 are unchanged. Empty/blank summaries retain BCS Keep semantics but a valid
 onboard acknowledgement is successful profile delivery, not an unknown result.
+
+For IAM-triggered outbound token plugins, the orchestrator authenticates the
+requester separately from the Bot owner and the rollout-list entity. The optional
+`f_user_id` is the caller's own friend-chat subject and pairs with an owned
+`session_key`; it selects the authenticated friend's existing ready Caller
+instance when the engine strategy requires an independent instance. Without it
+the resolver uses the service stage binding; shared engines keep that binding
+even with a friend selector. The optional `device_uuid` identifies one exact
+active replica within
+the resolved binding. The container locator resolves an already authorized
+Bot/entity to an existing binding and its ACTIVE devices; it does not
+authenticate the friend selector or authorize credential writes. Caller
+authentication, subject equality, current binding and session validation remain
+in their existing domains. OpenAPI supplies the verified gateway human
+principal, including for a friend session. The public principal takes precedence
+over a delegated query user ID. The legacy IAM route uses its authentication
+plugin. Device identifiers are opaque and compared verbatim; an explicitly
+empty selector is equivalent to omission, and multiple current replicas are
+rejected rather than broadcast. The Bot entity determines the existing rollout
+scope. The Caller refresh and plugin pipelines run concurrently and isolate
+failures; the Caller result is returned even when plugin preparation fails.
+`caller_runtime_target` is no longer part of the IAM/JIT contract; unrelated
+session-file APIs retain their explicit selector.

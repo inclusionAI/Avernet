@@ -169,6 +169,8 @@ impl BotProviderRepoPort for MemoryBotProviderStore {
         }) {
             return Err(conflict());
         }
+        // Restored legacy bindings may predate the local affiliation fence.
+        self.bots.persist_provider_affiliation(&record).await?;
         self.bots.restore_provider_registration(
             record.bot_uuid.clone(), capabilities, owner, token, &initialization, &record.provider_id,
         ).await?;
@@ -215,8 +217,7 @@ impl BotProviderRepoPort for MemoryBotProviderStore {
             || records.values().any(|existing| existing.provider_id == record.provider_id && existing.provider_bot_ref == record.provider_bot_ref)
         { return Err(conflict()); }
         let now = binding_now_ms()?;
-        self.bots.persist_provider_affiliation(&record).await?;
-        if !self.bots.create_registration_if_absent(record.bot_uuid.clone(), capabilities, owner, token).await? {
+        if !self.bots.create_registration_once(record.bot_uuid.clone(), capabilities, owner, token, Some(&record)).await? {
             return Err(conflict());
         }
         self.bots
@@ -413,10 +414,6 @@ impl MemoryBotProviderStore {
         if refs.get(&key).is_some_and(|id| *id != record.bot_uuid) {
             return Err(conflict());
         }
-        // Retain the credential-free affiliation marker across memory restarts,
-        // just as ordinary create_provider_bot does; a failed admission may leave
-        // a marker, but never a usable identity, credential or authority row.
-        if provider_admin { self.bots.persist_provider_affiliation(&record).await?; }
         if !self
             .bots
             .create_registration_with_authority(
@@ -426,6 +423,7 @@ impl MemoryBotProviderStore {
                 token,
                 &initialization,
                 provider_admin.then_some(record.provider_id.as_str()),
+                Some(&record),
             )
             .await?
         {

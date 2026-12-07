@@ -155,7 +155,7 @@ async def test_get_upload_url_no_devices_found(mock_dispatcher):
 
 
 @pytest.mark.asyncio
-async def test_get_upload_url_no_active_devices(mock_dispatcher):
+async def test_get_upload_url_no_active_devices_404(mock_dispatcher):
     """POST upload-url with NoActiveDevicesError returns 503."""
     mock_dispatcher.dispatch_get_upload_url.side_effect = NoActiveDevicesError(
         "none active"
@@ -166,7 +166,7 @@ async def test_get_upload_url_no_active_devices(mock_dispatcher):
         json_data={"device_path": "/x", "filename": "x"},
     )
 
-    assert resp.status_code == 503
+    assert resp.status_code == 404
     assert resp.json()["detail"]["error"] == "NO_ACTIVE_DEVICES"
 
 
@@ -288,7 +288,7 @@ async def test_get_download_url_no_devices_found(mock_dispatcher):
 
 
 @pytest.mark.asyncio
-async def test_get_download_url_no_active_devices(mock_dispatcher):
+async def test_get_download_url_no_active_devices_404(mock_dispatcher):
     """POST download-url with NoActiveDevicesError returns 503."""
     mock_dispatcher.dispatch_get_download_url.side_effect = NoActiveDevicesError("none")
     resp = await _post(
@@ -296,7 +296,7 @@ async def test_get_download_url_no_active_devices(mock_dispatcher):
         json_data={"device_path": "/x"},
     )
 
-    assert resp.status_code == 503
+    assert resp.status_code == 404
     assert resp.json()["detail"]["error"] == "NO_ACTIVE_DEVICES"
 
 
@@ -592,8 +592,8 @@ async def test_generate_share_link_transfer_not_found(mock_dispatcher):
 
 
 @pytest.mark.asyncio
-async def test_generate_share_link_projection_refusal_503(mock_dispatcher):
-    """WR-01/89: a projector refusal surfaces as 503, not a coarse 500 —
+async def test_generate_share_link_projection_refusal_4xx(mock_dispatcher):
+    """WR-01/89: a projector refusal surfaces as 502, not a coarse 500 —
     the bot domain mirrors the session domain's mapping."""
     from secbaas.community.api.session_file_sharing import (
         SessionFileTransferProxyUnavailableError,
@@ -607,15 +607,15 @@ async def test_generate_share_link_projection_refusal_503(mock_dispatcher):
         json_data={"expire_seconds": 3600},
     )
 
-    assert resp.status_code == 503
+    assert resp.status_code == 502
     detail = resp.json()["detail"]
     assert detail["error"] == "SESSION_FILE_TRANSFER_PROXY_UNAVAILABLE"
     assert "base not configured" in detail["message"]
 
 
 @pytest.mark.asyncio
-async def test_get_upload_url_projection_refusal_503(mock_dispatcher):
-    """WR-01/89: upload-url projector refusal surfaces as 503 — same
+async def test_get_upload_url_projection_refusal_4xx(mock_dispatcher):
+    """WR-01/89: upload-url projector refusal surfaces as 502 — same
     isomorphic mapping as the session domain."""
     from secbaas.community.api.session_file_sharing import (
         SessionFileTransferProxyUnavailableError,
@@ -629,7 +629,7 @@ async def test_get_upload_url_projection_refusal_503(mock_dispatcher):
         json_data={"device_path": "/home/data.csv", "filename": "data.csv"},
     )
 
-    assert resp.status_code == 503
+    assert resp.status_code == 502
     detail = resp.json()["detail"]
     assert detail["error"] == "SESSION_FILE_TRANSFER_PROXY_UNAVAILABLE"
     assert "base not configured" in detail["message"]

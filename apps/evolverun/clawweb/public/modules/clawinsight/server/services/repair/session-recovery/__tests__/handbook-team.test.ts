@@ -11,7 +11,8 @@ const compactConfig = () => ({
   bot_teams: { "97": ["prod|default|owner-a", "prod|bot-b|owner-a"] },
   team_routes: { "97": config().team_routes["team-a"] },
 });
-const store = (value: unknown, enabled = 1) => ({ findByKey: async () => ({ enabled, config_json: JSON.stringify(value) }) });
+const store = (value: unknown, enabled = 1) => ({ findByKey: async (key: string) => key === 'session_recovery_handbooks'
+  ? { enabled, config_json: JSON.stringify(value) } : null });
 
 describe("team handbook selection", () => {
   it("accepts compact membership grouped by team, including numeric team keys", async () => {

@@ -1,3 +1,4 @@
+import { CopyableBotId } from '@/components/Common/CopyableBotId';
 import { Avatar } from '@/components/ui/Avatar';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
@@ -90,7 +91,7 @@ export function FriendRequestDialog({ bot, profile, profileLoading, profileError
               <span aria-hidden className="h-4 w-px shrink-0 bg-foreground/15" />
               <span className="flex min-w-0 items-center gap-1">
                 <Hash aria-hidden className="h-3 w-3 shrink-0" />
-                <span className="truncate">{bot.id}</span>
+                <CopyableBotId text={bot.id} textClassName="min-w-0 truncate" noun="Bot UUID" />
               </span>
             </div>
           </div>

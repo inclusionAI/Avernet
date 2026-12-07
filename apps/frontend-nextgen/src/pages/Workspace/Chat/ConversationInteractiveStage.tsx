@@ -4,9 +4,9 @@
 // 的只读分支由页边界(Task 8 ConversationPage)裁决,本组件只渲染模型给的内容;
 // 未选中会话由 ConversationSessionPlaceholder 承接；Agent Coding 已由页边界互斥地
 // 交给 CodingBotStageBoundary，本组件只负责普通 OpenClaw Runtime。
+import type { WorkflowRunReference } from '@/domain/workflowRunCard';
 import { ConversationComposerHost } from '@/components/Workspace/ConversationComposerHost';
 import { AgentComputePanel } from '@/components/agentswarm/AgentComputePanel';
-import { useAgentComputePanelStore } from '@/stores/agentComputePanelStore';
 import { ChatPanel } from '@/components/Workspace/ChatPanel';
 import { BotModelSelectorContainer } from '@/components/Workspace/ChatPanel/BotModelSelector';
 import { ComposerCapabilitiesMenu } from '@/components/Workspace/TaskComposerMenu';
@@ -24,6 +24,7 @@ const asSenderRef = (ref: RefObject<SenderRef | null>): RefObject<SenderRef> => 
 export function ConversationInteractiveStage(props: {
   model: ConversationInteractiveChatModel;
   onOpenSessionList(): void;
+  onOpenWorkflowRun?: (reference: WorkflowRunReference) => void;
   /** 头部五图标列（chat-header-panels）：页面装配，取代原「会话文件」单图标位。 */
   headerActions?: ReactNode;
   /** 头部右缘面板（会话详情/历史消息）：由页面按开合态装配（chat-header-panels）。 */
@@ -38,6 +39,7 @@ export function ConversationInteractiveStage(props: {
   const {
     model,
     onOpenSessionList,
+    onOpenWorkflowRun,
     headerActions,
     headerRightPanels,
     highlightMessageId,
@@ -89,6 +91,7 @@ export function ConversationInteractiveStage(props: {
             sessionTitle={model.selectedSession?.title}
             sessionCode={model.selectedSession?.sessionId}
             authenticatedUserId={model.authenticatedUserId}
+            onOpenWorkflowRun={onOpenWorkflowRun}
             authenticatedUserName={model.authenticatedUserName}
             userAvatarUrl={model.userAvatarUrl}
             messages={botChat.chat.messages}
@@ -146,11 +149,6 @@ export function ConversationInteractiveStage(props: {
                   capabilitySets={fileFeature.capabilitySets}
                   /* 平台注入的额外菜单行（capability 覆盖式插槽），如知识库引用入口。 */
                   extraMenuRows={composer.extraMenuRows}
-                  onAgentCompute={
-                    composerSession?.sessionId
-                      ? () => useAgentComputePanelStore.getState().open(composerSession.sessionId)
-                      : undefined
-                  }
                 />
               ) : undefined
             }

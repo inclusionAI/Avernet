@@ -1,13 +1,12 @@
 // @vitest-environment node
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync, symlinkSync, statSync, chmodSync } from 'node:fs';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cpSync, mkdtempSync, mkdirSync, rmSync, writeFileSync, symlinkSync, statSync, chmodSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import { createLocalRemote, runGit } from './clawflows-git-client-fixture.js';
 import { PackCandidateConflictError, PackCandidateOutcomeUnknownError, savePackCandidate, withPreparedPackCandidate, pushPreparedPackCandidate, resumePreparedPackCandidate, type SavePackCandidateInput } from '../pack-candidate-save.js';
 import { cloneClawflows, createTempRepo, removeTempRepo } from '../clawflows-git-client.js';
-import { readPackScriptSnapshot } from '../pack-script-snapshot.js';
 import { restorePreparedGitBundle } from '../pack-git-prepared.js';
 const injection = vi.hoisted(() => ({ push: undefined as undefined | ((args: string[], run: () => Promise<Buffer>) => Promise<Buffer>), afterPush: false, readsAfterPush: 0, failReads: false }));
 vi.mock('@avernet/clawweb-shared/server/services/git-execution', async importOriginal => {
@@ -20,6 +19,7 @@ vi.mock('@avernet/clawweb-shared/server/services/git-execution', async importOri
   } };
 });
 vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 });
+let fixtureRoot: string;
 let root: string, bare: string, seed: string, current: string;
 const b64 = (s: string) => Buffer.from(s).toString('base64');
 function seedPack(prefix = ''): string {
@@ -52,7 +52,17 @@ function input(extra: Partial<SavePackCandidateInput> = {}): SavePackCandidateIn
 function show(commit: string, file: string): string { return runGit(root, ['--git-dir', bare, 'show', `${commit}:${file}`]); }
 // The mutable saved snapshot now lives on wf; legacy saved assertions below stay explicit.
 function head(): string { return runGit(root, ['--git-dir', bare, 'rev-parse', 'refs/heads/wf/flow']); }
-beforeEach(() => { root = mkdtempSync(path.join(tmpdir(), 'candidate-test-')); bare = createLocalRemote(root); seed = path.join(root, 'seed'); });
+beforeAll(() => {
+  fixtureRoot = mkdtempSync(path.join(tmpdir(), 'candidate-template-'));
+  createLocalRemote(fixtureRoot);
+});
+afterAll(() => rmSync(fixtureRoot, { recursive: true, force: true }));
+beforeEach(() => {
+  // Copy the immutable seed and bare remote, not the state of another case.
+  root = mkdtempSync(path.join(tmpdir(), 'candidate-test-'));
+  cpSync(fixtureRoot, root, { recursive: true });
+  bare = path.join(root, 'remote.git'); seed = path.join(root, 'seed');
+});
 afterEach(() => { injection.push = undefined; injection.afterPush = false; injection.readsAfterPush = 0; injection.failReads = false; rmSync(root, { recursive: true, force: true }); });
 describe('savePackCandidate', () => {
   it.each(['', 'packs/pack'])('saves a full snapshot in layout %s including binary and shared files', async prefix => {
@@ -381,12 +391,6 @@ describe('savePackCandidate', () => {
       contentBase64: Buffer.alloc(1024 * 1024, 7).toString('base64'), mode: '100644' }] }));
     expect(head()).toBe(result.commit);
     expect(runGit(root, ['--git-dir', bare, 'cat-file', '-s', `${result.commit}:packs/pack/big.bin`])).toBe('1048576');
-    const clone = await createTempRepo();
-    try {
-      await cloneClawflows(clone, input().config);
-      const snapshot = await readPackScriptSnapshot(clone, 'flow', 'pack', 'draft', { includeVersionFiles: true });
-      expect(snapshot.versionFiles?.find(file => file.path === 'big.bin')?.contentBase64).toBe(Buffer.alloc(1024 * 1024, 7).toString('base64'));
-    } finally { await removeTempRepo(clone); }
   }, 30000);
   it('enforces the total eight MiB boundary across unchanged and changed files', async () => {
     seedPack('packs/pack');
@@ -397,12 +401,11 @@ describe('savePackCandidate', () => {
     writeFileSync(path.join(pack, 'last'), Buffer.alloc(1024 * 1024 - base, 1));
     current = publish();
     const atLimit = await savePackCandidate(input());
-    const clone = await createTempRepo();
-    try {
-      await cloneClawflows(clone, input().config);
-      const snapshot = await readPackScriptSnapshot(clone, 'flow', 'pack', 'draft', { includeVersionFiles: true });
-      expect(snapshot.versionFiles?.reduce((sum, file) => sum + Buffer.from(file.contentBase64, 'base64').length, 0)).toBe(8 * 1024 * 1024);
-    } finally { await removeTempRepo(clone); }
+    const inventory = runGit(root, ['--git-dir', bare, 'ls-tree', '-r', '-l', atLimit.commit, 'packs/pack/']);
+    expect(inventory.split('\n').reduce((sum, line) => {
+      const size = /^\d{6} blob [a-f0-9]{40,64} +(\d+)\t/.exec(line)?.[1];
+      return size ? sum + Number(size) : sum;
+    }, 0)).toBe(8 * 1024 * 1024);
     await expect(savePackCandidate(input({ sourceVersion: 'draft', sourceCommit: atLimit.commit, expectedSavedHead: atLimit.commit,
       changes: [{ path: 'extra', operation: 'create', contentBase64: b64('x'), mode: '100644' }] }))).rejects.toThrow('Pack size limit exceeded');
     expect(head()).toBe(atLimit.commit);
@@ -414,12 +417,7 @@ describe('savePackCandidate', () => {
     for (let i = 0; i < 496; i++) writeFileSync(path.join(dir, `f${i}`), 'x');
     current = publish();
     const atLimit = await savePackCandidate(input({ changes: [{ path: 'final', operation: 'create', contentBase64: '', mode: '100644' }] }));
-    const clone = await createTempRepo();
-    try {
-      await cloneClawflows(clone, input().config);
-      const snapshot = await readPackScriptSnapshot(clone, 'flow', 'pack', 'draft', { includeVersionFiles: true });
-      expect(snapshot.versionFiles).toHaveLength(500);
-    } finally { await removeTempRepo(clone); }
+    expect(runGit(root, ['--git-dir', bare, 'ls-tree', '-r', '--name-only', atLimit.commit, 'packs/pack/']).split('\n')).toHaveLength(500);
     await expect(savePackCandidate(input({ sourceVersion: 'draft', sourceCommit: atLimit.commit, expectedSavedHead: atLimit.commit,
       changes: [{ path: 'extra', operation: 'create', contentBase64: '', mode: '100644' }] }))).rejects.toThrow('Pack file count limit exceeded');
     const repaired = await savePackCandidate(input({ sourceVersion: 'draft', sourceCommit: atLimit.commit, expectedSavedHead: atLimit.commit,

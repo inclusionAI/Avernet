@@ -121,6 +121,12 @@ run's bot agents inherit it, so none of them waits for approval.
 | 7 | GET | `/runs/{run_id}/report` | HTML report page |
 | 8 | GET | `/health` | Liveness probe (auth-free) |
 | 9 | GET | `/ready` | Readiness probe (auth-free) |
+| 10 | POST | `/agent/definitions/add` | Create an agent definition |
+| 11 | POST | `/agent/definitions/list` | List *your* definitions (paged, filterable) |
+| 12 | POST | `/agent/definitions/get` | Read your live definition |
+| 13 | POST | `/agent/definitions/versions` | Your definition's version history |
+| 14 | POST | `/agent/definitions/update` | Revise it (new version, same id) |
+| 15 | POST | `/agent/definitions/delete` | Retire it |
 
 ## 5. Endpoint reference
 
@@ -139,14 +145,21 @@ Request body (`SubmitRunDTO`, strict — unknown keys are `422`):
 | `identity_bot_id` | string | — | ≤ 64 chars. The Bot whose AgentPass identity the run's Bot agents run under — see below |
 | `options` | object | — | Operational overrides (table below) |
 
-**`identity_bot_id` — the identity a run's Bot agents inherit.** Any run that
-contains a `bot`-kind agent **must** name it: a bot agent cannot wait for its
-own approval, so it runs under an existing Bot's passport instead. An
-`llm`-only run needs none, and a value supplied there is ignored.
+**`identity_bot_id` — the identity a run's Bot agents inherit.** A run whose
+`bot`-kind agents come from inline `agents` or `agent_refs` **must** name it: a
+bot agent cannot wait for its own approval, so it runs under an existing Bot's
+passport instead. An `llm`-only run needs none, and a value supplied there is
+ignored.
+
+An agent taken from an existing Bot (a `bot_refs` entry) needs no run-level
+value: it runs as the Bot it was exported from. A `bot_refs` entry may carry
+its own `identity_bot_id` (≤ 64 chars) to point that agent at a different Bot;
+omitting it means "use the source Bot". Every distinct source a run would use is
+validated by the rules below, and a refusal names the agent it came from.
 
 | Situation | Answer |
 | --- | --- |
-| A bot-kind run omits it | `400` — the field is required |
+| A bot-kind run omits it and has no other source (inline or `agent_refs`) | `400` — the field is required |
 | It names a Bot the caller does not own (including one that does not exist) | `422` — refused, and the Bot's passport is not consulted |
 | It names a Bot with no issued passport | `422` — issue a passport for it, or name another Bot |
 | The Bot's passport could not be resolved | `422` — retry; this is never a verdict on the Bot |
@@ -208,6 +221,21 @@ override the deployment's orchestrator budgets.
 | `max_total_agents` | [1, 64] | Persisted only — deployment budget governs |
 | `max_width` | [1, 16] | Max in-flight agents at once (tighten-only) |
 | `max_attempts` | [1, 3] | Per-agent fresh-context retry cap (tighten-only) |
+| `answer_judge_enabled` | bool | Grade each bot answer at all (default true; false accepts the first answer with no judge call) |
+| `answer_judge_max_retries` | [0, 64] | How many times a rejected answer may be re-prompted (0 means no retry, not "no judge") |
+| `answer_judge_retry_timeout_seconds` | (0, 3600] | Deadline for one re-prompt leg (default 600, shorter than a first attempt) |
+| `bot_chat_timeout_seconds` | (0, 3600] | Deadline for one engine chat round trip |
+
+**The answer judge and its retry.** A bot agent's answer is graded before it is
+accepted, unless the run sets `answer_judge_enabled: false` — then the first
+answer ships with no judge call. The judge receives only the objective and the
+answer and replies usable or not, with a reason. An answer it rejects is re-prompted to the **same Bot in
+the same conversation**, with that reason stated as feedback, so the Bot
+revises rather than starts over — no second Bot is provisioned. The loop stops
+before a retry once `answer_judge_max_retries` is spent *or* the attempt's deadline
+(`per_attempt_timeout_seconds`) has passed; either ends the agent's turn as a
+failure whose recorded error carries the judge's reason. A retry is a message,
+not a spawn, so it consumes no agent or decision budget — only wall time.
 
 Responses:
 
@@ -285,6 +313,63 @@ row cursors) — a fresh connection replays the whole run to date, then tails.
 - `GET /health` — auth-free `{"status":"ok","version":"v1"}`; `version` is
   the machine-read keyword for fleet pinning.
 - `GET /ready` — auth-free `{"ready":true}`.
+
+### 5.8 Agent definitions — `/agent/definitions`
+
+A definition is a **named, user-owned agent** you write once and reference by id
+instead of re-sending its whole manifest on every submit.
+
+**Every route is POST.** The action is named in the path rather than carried by
+the HTTP verb, so the target id travels in the request body:
+
+| Path | Body | Behaviour |
+| --- | --- | --- |
+| `POST /agent/definitions/add` | `{name, role?, instructions?, kind?, model?, engine?, bot_type?, manifest_document?}` | Create. `409` when you already own a live definition with that name |
+| `POST /agent/definitions/list` | `{name?, page?, page_size?}` | Your own live definitions, paged |
+| `POST /agent/definitions/get` | `{definition_id}` | Your live version. `404` when absent, deleted, or someone else's |
+| `POST /agent/definitions/versions` | `{definition_id}` | Every version, newest first, including retired ones, plus `deleted` |
+| `POST /agent/definitions/update` | `{definition_id, definition_row_id, ...}` | Revise: writes a **new version** under the same `definition_id` |
+| `POST /agent/definitions/delete` | `{definition_id}` | Retire the live version; idempotent |
+
+**They are private.** Every definition belongs to exactly one user. Another
+user — even in the same tenant — cannot read, revise, delete, or reference it,
+and every such call answers `404` (never `403`, which would confirm the id
+exists).
+
+**A revision is a new row, not an edit.** `update` takes the version you read
+(`definition_row_id`) and writes a successor under the same `definition_id`
+while retiring the predecessor. Revisions are therefore all retrievable, and a
+run keeps the version it actually used.
+
+- Send a `definition_row_id` that is no longer live and you get `409`: someone
+  revised it first. Nothing is written and no version is created.
+- `creator_id` (who authored the definition) is copied forward; `modifier_id`
+  (who produced this version) is the caller. Both, and `owner_id`, come from
+  your session — never from the request body.
+- A manifest is **validated when you write it**, not on every run, and stored
+  byte for byte. A rejected document answers `422` with the platform's own
+  diagnostic and nothing is persisted.
+- `versions` returns retired versions too, because that history is the point.
+  It also states `deleted` explicitly: a deleted definition and a superseded
+  version retire a row identically, so "no live version" is otherwise the only
+  signal. A definition id with no row at all answers `404`.
+
+Submit a run by reference with `agent_refs`, or inline with `agents` — never
+both in one request:
+
+```json
+{
+  "tenant": "teamclaw",
+  "goal": "write a greeting",
+  "agent_refs": [{"definition_id": "7c1e4b9a…", "alias": "greeter"}]
+}
+```
+
+`alias` is optional and becomes the catalog name the orchestrator spawns under.
+A reference to a definition that is missing, deleted, or owned by someone else
+refuses the **whole** submission before any run is created.
+
+The inline `agents` form is unchanged, field for field.
 
 ## 6. Vocabulary
 

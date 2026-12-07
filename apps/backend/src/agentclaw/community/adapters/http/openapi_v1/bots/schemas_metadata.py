@@ -53,6 +53,14 @@ class BotMetadata(BaseModel):
     bcn_bot_id: str = Field(
         default="", description="Established BCN reference; unchanged by Owner handoff."
     )
+    entity_id: str = Field(
+        default="",
+        description=(
+            "Immutable creation anchor (ac_bots.entity_id), raw DB value; combined "
+            "with bot_id it forms the unique display id '{bot_id}:{entity_id}'. "
+            "Empty when the underlying row cannot supply it."
+        ),
+    )
     bot_name: str = Field(description="Display name.")
     bot_desc: str = Field(description="Display description; may be empty.")
     engine: str = Field(description="Engine that powers the Bot.")

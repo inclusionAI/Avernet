@@ -161,6 +161,7 @@ impl MemoryBotRepo {
         };
 
         let persisted = PersistedCapabilities {
+            registration_env: Some(resolve_env()),
             bot_id: bot_id.clone(),
             name: capabilities.name.clone(),
             summary: capabilities.summary.clone(),
@@ -283,6 +284,7 @@ impl MemoryBotRepo {
                     serde_json::from_str::<super::profile::StoredBotProfile>(&content)
                         .unwrap_or_else(|_| super::profile::StoredBotProfile {
                             record: PersistedCapabilities {
+                                registration_env: None,
                                 bot_id: bot_id.to_string(),
                                 name: None,
                                 summary: None,
@@ -306,6 +308,7 @@ impl MemoryBotRepo {
                 }
                 Err(_) => super::profile::StoredBotProfile {
                     record: PersistedCapabilities {
+                        registration_env: None,
                         bot_id: bot_id.to_string(),
                         name: None,
                         summary: None,
@@ -330,6 +333,7 @@ impl MemoryBotRepo {
         } else {
             super::profile::StoredBotProfile {
                 record: PersistedCapabilities {
+                    registration_env: None,
                     bot_id: bot_id.to_string(),
                     name: None,
                     summary: None,
@@ -352,6 +356,12 @@ impl MemoryBotRepo {
             }
         };
 
+        // A token-only file is not a registration. Certify this rewrite only
+        // when a live physical Bot is already registered in this process.
+        if let Some(bot) = self.bots.read().await.get(bot_id) {
+            stored.record.registration_env = (bot.actor_kind == bcs_service_api::ActorKind::Bot)
+                .then(|| bot.env.clone()).flatten();
+        }
         let previous_token = stored.record.token.clone();
 
         // Update token

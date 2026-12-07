@@ -255,7 +255,8 @@ async def sync_market(
     result = await asyncio.to_thread(repository_catalog.sync)
     if result["status"] == "in_progress":
         return SyncStatusResponse(
-            success=True, data={"synced": False, "message": "同步进行中，请稍后再试"}
+            success=True,
+            data={"synced": False, "status": "in_progress", "message": "同步进行中，请稍后再试"},
         )
     if result["status"] == "failed":
         sync_result = result.get("result") or {}
@@ -267,6 +268,7 @@ async def sync_market(
                 success=True,
                 data={
                     "synced": False,
+                    "status": "failed",
                     "last_sync": sync_result.get("last_sync"),
                     "next_sync_in": sync_result.get("next_sync_in", 0),
                     "db_sync": sync_result["database"],
@@ -279,6 +281,7 @@ async def sync_market(
         success=True,
         data={
             "synced": bool(sync_result.get("synced")),
+            "status": "completed",
             "last_sync": sync_result.get("last_sync"),
             "next_sync_in": sync_result.get("next_sync_in", 0),
             "db_sync": sync_result.get("database"),

@@ -89,14 +89,10 @@ pub fn agent_card(bot: &BotControlPlaneRecord, agent_card: Option<&Value>) -> Re
     if let Some(domains) = domains { caps.domains = domains; }
     if let Some(skills) = skills { caps.skills = skills; }
     if let Some(scopes) = scopes { caps.scopes = scopes; }
-    // Fuse's default converter indexes description and skill text, not root domains.
-    // Include domains here as well so domain-only Agents remain searchable.
-    let description = std::iter::once(caps.summary.as_str())
-        .chain(caps.domains.iter().map(String::as_str))
-        .filter(|part| !part.is_empty()).collect::<Vec<_>>().join("\n");
     Ok(Some(CardWriteRequest {
         resource_type: CardResourceType::Agent,
         labels: [
+            ("status".into(), vec![match bot.status { bcs_service_api::ActorStatus::Online=>"online", bcs_service_api::ActorStatus::Hidden=>"hidden" }.into()]),
             ("visibility".into(), vec![bot.visibility.clone()]),
             ("user_visibility".into(), vec![match bot.user_visibility {
                 UserVisibility::Public => "public",
@@ -106,11 +102,11 @@ pub fn agent_card(bot: &BotControlPlaneRecord, agent_card: Option<&Value>) -> Re
         ].into(),
         card: json!({
             "name": if bot.name.trim().is_empty() { &bot.bot_id } else { &bot.name },
-            "description": description,
+            "description": caps.summary,
             "skills": caps.skills.iter().map(|skill| json!({
                 "id": skill.name, "name": skill.name,
                 "description": skill.description.as_deref().unwrap_or_default(),
-                "tags": caps.domains,
+                "tags": skill.tags,
             })).collect::<Vec<_>>(),
             "domains": caps.domains,
             "scopes": caps.scopes,
@@ -129,7 +125,7 @@ pub fn group_card(group: GroupCardSnapshot) -> Result<Option<CardWriteRequest>, 
         .insert("groupId".into(), json!(group.group_id));
     Ok(Some(CardWriteRequest {
         resource_type: CardResourceType::Group,
-        labels: [("visibility".into(), vec![group.visibility.clone()])].into(),
+        labels: {let mut labels=group.catalog_labels.as_map().clone();labels.insert("visibility".into(),vec![group.visibility.clone()]);labels},
         card,
     }))
 }
@@ -166,10 +162,15 @@ async fn publish(
         Resource::Agent(id) => {
             let bot = bots.get_control_plane(id, env).await.map_err(|e| e.to_string())?;
             let card = match (bot.as_ref(), cards) {
-                (Some(_), Some(cards)) => cards.get(id).await.map_err(|e| e.to_string())?.map(|record| record.agent_card),
+                (Some(_), Some(cards)) => cards.get(id).await.map_err(|e| e.to_string())?,
                 (Some(_), None) | (None, _) => None,
             };
-            let published = bot.as_ref().map_or(Ok(None), |bot| agent_card(bot, card.as_ref()))?;
+            let mut published = bot.as_ref().map_or(Ok(None), |bot| agent_card(bot, card.as_ref().map(|record|&record.agent_card)))?;
+            if let (Some(payload),Some(record))=(&mut published,&card) {
+                let mut labels=record.catalog_labels.as_map().clone();
+                labels.extend(payload.labels.clone());
+                payload.labels=labels;
+            }
             (id, published)
         }
         Resource::Group(id) => (id, groups.read_card_snapshot(id).await.map_err(|e| e.to_string())?
@@ -243,16 +244,20 @@ mod tests {
         assert_eq!(card.card["description"], "");
         assert_eq!(card.card["skills"], json!([]));
         assert!(card.card.get("visibility").is_none());
+        bot.descriptor.summary = "Invoicing agent".into();
         bot.descriptor.domains = vec!["invoicing".into()];
-        assert_eq!(agent_card(&bot, None).unwrap().unwrap().card["description"], "invoicing");
+        let fuse_card = agent_card(&bot, None).unwrap().unwrap();
+        assert_eq!(fuse_card.card["description"], "Invoicing agent");
+        assert_eq!(fuse_card.card["domains"], json!(["invoicing"]));
         for visibility in ["public", "protected", "private"] {
             for user_visibility in [UserVisibility::Public, UserVisibility::Protected, UserVisibility::Private] {
                 bot.visibility = visibility.into();
                 bot.user_visibility = user_visibility;
                 let card = serde_json::to_value(agent_card(&bot, None).unwrap().unwrap()).unwrap();
                 assert_eq!(card["labels"]["visibility"], json!([visibility]));
+                assert_eq!(card["labels"]["status"], json!(["hidden"]));
                 assert_eq!(card["labels"]["user_visibility"], json!([user_visibility]));
-                assert_eq!(card["labels"].as_object().unwrap().len(), 2);
+                assert_eq!(card["labels"].as_object().unwrap().len(), 3);
             }
         }
         bot.kind = ActorKind::Human;
@@ -261,7 +266,7 @@ mod tests {
         let template = json!({"name": "Stored name", "description": "Stored goal", "skills": [{"id":"group.execute"}],
             "supportedInterfaces": [{"url":"local://groups/group", "protocolBinding":"LOCAL"}],
             "capabilities":{"extensions":[{"params":{"groupKind":"manager_worker"}}]}, "opaque":{"keep":[1,2]}});
-        let mut group = GroupCardSnapshot {
+        let mut group = GroupCardSnapshot { version: 0, catalog_labels:Default::default(),
             group_id: "group".into(), group_kind: GroupKind::Normal, group_strategy: GroupStrategy::ManagerWorker,
             visibility: "private".into(), record_status: "active".into(), card_template: Some(template.clone()),
         };
@@ -310,8 +315,9 @@ mod tests {
         let ids=projected["skills"].as_array().unwrap().iter()
             .map(|skill|skill["id"].as_str().unwrap()).collect::<Vec<_>>();
         assert_eq!(ids,["orders"]);
-        assert_eq!(projected["description"],"Card summary\nbilling");
+        assert_eq!(projected["description"],"Card summary");
         assert_eq!(projected["skills"][0]["description"],"Order queries");
+        assert_eq!(projected["skills"][0]["tags"],json!(["orders","billing"]));
         assert_eq!(projected["domains"],json!(["billing"]));
         assert_eq!(projected["scopes"],json!(["orders:read"]));
 

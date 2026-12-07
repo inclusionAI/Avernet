@@ -3,6 +3,7 @@ import type { MonitoringTargetResolver } from "./directory-contracts.js";
 import { id, parseCheck, parseDiagnosis, parseQuery } from "./validation.js";
 
 import { parseRecoveryResult } from "./recovery-result-validation.js";
+import { logRepairEvent } from "../repair/common/logging.js";
 
 export function createMonitoringService(
   store: MonitoringStore, resolver: MonitoringTargetResolver, now: () => number = Date.now,
@@ -26,11 +27,15 @@ export function createMonitoringService(
       }
       return { items };
     },
-    async reportDiagnosis(input, key) {
+    async reportDiagnosis(input, key, signal) {
       const event = parseDiagnosis(input, key);
       // Persist NAS metadata with the original credentials before triggering recovery.
       const inserted = await store.insertDiagnosis({ wire: event, target: await resolver.resolveReport(event, event.engine) }, now());
-      await recovery?.trigger(event);
+      logRepairEvent("session-recovery", "session_recovery_diagnosis", "stored", { eventId: event.eventId,
+        botId: event.botId, ownerId: event.entityId, targetEnvironment: event.env,
+        outcome: inserted ? "inserted" : "duplicate" });
+      if (signal) await recovery?.trigger(event, signal);
+      else await recovery?.trigger(event);
       return { accepted: true, stored: true, eventId: event.eventId, botId: event.botId, entityId: event.entityId, env: event.env, duplicate: !inserted };
     },
     async reportRecoveryResult(input) {

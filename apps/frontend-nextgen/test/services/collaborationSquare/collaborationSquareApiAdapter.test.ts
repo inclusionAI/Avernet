@@ -143,12 +143,24 @@ describe('CollaborationSquareApiAdapter 好友申请', () => {
       data: { request_ids: ['request-1'], edge_ids: [], status, auto_accepted: status === 'approved' },
     });
 
-    await expect(new CollaborationSquareApiAdapter().requestBotFriendship('bot-1', humanContext)).resolves.toEqual({
-      status: expected,
-    });
+    await expect(new CollaborationSquareApiAdapter().requestBotFriendship('bot-1', humanContext)).resolves.toEqual(
+      // pending 透传本次新建申请单号（重试链写回本地依赖）；非 pending 无单号字段。
+      status === 'pending' ? { status: expected, pendingRequestId: 'request-1' } : { status: expected },
+    );
     expect(mockedCreateFriendConnectionRequest).toHaveBeenCalledWith({
       to_actor: { type: 'bot', id: 'bot-1' },
       from_actor: { type: 'human', id: '900003' },
+    });
+  });
+
+  it('applying 且响应缺 request_ids 时不伪造单号（老后端兜底，调用方保留既有单号）', async () => {
+    mockedCreateFriendConnectionRequest.mockResolvedValue({
+      code: 20100,
+      data: { request_ids: [], edge_ids: [], status: 'pending', auto_accepted: false },
+    });
+
+    await expect(new CollaborationSquareApiAdapter().requestBotFriendship('bot-1', humanContext)).resolves.toEqual({
+      status: 'applying',
     });
   });
 
@@ -160,7 +172,7 @@ describe('CollaborationSquareApiAdapter 好友申请', () => {
 
     await expect(
       new CollaborationSquareApiAdapter().requestBotFriendship('default', humanContext, 'explicit-bot-uuid'),
-    ).resolves.toEqual({ status: 'applying' });
+    ).resolves.toEqual({ status: 'applying', pendingRequestId: 'request-1' });
     expect(mockedCreateFriendConnectionRequest).toHaveBeenCalledWith({
       to_actor: { type: 'bot', id: 'explicit-bot-uuid' },
       from_actor: { type: 'human', id: '900003' },
@@ -175,7 +187,7 @@ describe('CollaborationSquareApiAdapter 好友申请', () => {
 
     await expect(
       new CollaborationSquareApiAdapter().requestBotFriendship('20260410_kt9ermvn', humanContext, '20260410_kt9ermvn:431368'),
-    ).resolves.toEqual({ status: 'applying' });
+    ).resolves.toEqual({ status: 'applying', pendingRequestId: 'request-1' });
     expect(mockedCreateFriendConnectionRequest).toHaveBeenCalledWith({
       to_actor: { type: 'bot', id: '20260410_kt9ermvn:431368' },
       from_actor: { type: 'human', id: '900003' },
@@ -193,7 +205,7 @@ describe('CollaborationSquareApiAdapter 好友申请', () => {
         type: 'bot',
         id: 'bot-xyz',
       }),
-    ).resolves.toEqual({ status: 'applying' });
+    ).resolves.toEqual({ status: 'applying', pendingRequestId: 'request-1' });
     expect(mockedCreateFriendConnectionRequest).toHaveBeenCalledWith({
       to_actor: { type: 'bot', id: 'bot-1' },
       from_actor: { type: 'bot', id: 'bot-xyz' },
@@ -257,7 +269,7 @@ describe('CollaborationSquareApiAdapter 好友申请', () => {
     expect(mockedCreateBotSession).toHaveBeenCalledWith('bot-1', { user_id: '900003', owner_id: '2088', f_user_id: '900003' }, {});
   });
 
-  it('omits f_user_id when the target Bot is owned by the logged-in user', async () => {
+  it('uses the logged-in user as subject when the target Bot is owned by them', async () => {
     mockedCreateBotSession.mockResolvedValue({
       code: 200000,
       data: { session_id: 'session-owned' } as never,
@@ -268,7 +280,45 @@ describe('CollaborationSquareApiAdapter 好友申请', () => {
         isOwnedByLoggedInUser: true,
       }),
     ).resolves.toEqual({ sessionId: 'session-owned' });
-    expect(mockedCreateBotSession).toHaveBeenCalledWith('bot-1', { user_id: '900003', owner_id: '2088' }, {});
+    expect(mockedCreateBotSession).toHaveBeenCalledWith(
+      'bot-1', { user_id: '900003', owner_id: '2088', f_user_id: '900003' }, {},
+    );
+  });
+
+  it('creates an owned service Bot session with stage=online to match the chat page read scope', async () => {
+    mockedCreateBotSession.mockResolvedValue({
+      code: 200000,
+      data: { session_id: 'session-owned-service' } as never,
+    });
+
+    await expect(
+      new CollaborationSquareApiAdapter().openBotConversation('bot-1:2088', humanContext, {
+        isOwnedByLoggedInUser: true,
+        botType: 'service',
+      }),
+    ).resolves.toEqual({ sessionId: 'session-owned-service' });
+    expect(mockedCreateBotSession).toHaveBeenCalledWith(
+      'bot-1',
+      { user_id: '900003', stage: 'online', owner_id: '2088', f_user_id: '900003' },
+      {},
+    );
+  });
+
+  it('keeps the default stage for an owned personal Bot session (chat page reads without stage)', async () => {
+    mockedCreateBotSession.mockResolvedValue({
+      code: 200000,
+      data: { session_id: 'session-owned-personal' } as never,
+    });
+
+    await expect(
+      new CollaborationSquareApiAdapter().openBotConversation('bot-1:2088', humanContext, {
+        isOwnedByLoggedInUser: true,
+        botType: 'personal',
+      }),
+    ).resolves.toEqual({ sessionId: 'session-owned-personal' });
+    expect(mockedCreateBotSession).toHaveBeenCalledWith(
+      'bot-1', { user_id: '900003', owner_id: '2088', f_user_id: '900003' }, {},
+    );
   });
 
   it('rejects a session response without session_id as a protocol error', async () => {

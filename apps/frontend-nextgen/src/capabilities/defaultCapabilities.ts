@@ -393,4 +393,16 @@ export const defaultCapabilities: AppCapabilities = {
     expo: () => {},
     config: () => {},
   },
+  // 性能打点桥:Open Core 默认 no-op——actionStart 恒返回 null(消费方持 null 句柄
+  // 即可跳过全部后续标记),mark 系列全静默;internal overlay 注入真实采集实现。
+  perfTelemetry: {
+    actionStart: () => null,
+    markStreamExpected: () => {},
+    markFirstFeedback: () => {},
+    actionEnd: () => {},
+    markRequestReady: () => {},
+    markElementReady: () => {},
+    markStreamBodyRoot: () => {},
+    markStreamPhase: () => {},
+  },
 };

@@ -52,6 +52,12 @@ _kernel = A2aKernel()
 # collected mid-run and silently kill the event stream.
 _BRIDGE_TASKS: set[asyncio.Task] = set()
 
+
+def get_session_runtime_status(session_id: str) -> dict[str, Any]:
+    """Called only after the HTTP observer authorizes session history access."""
+    return _kernel.get_session_runtime_status(session_id)
+
+
 # Methods that can trigger engine execution or state mutation — gated
 # exactly like ws_server's handling of chat.send / chat.inject. CancelTask
 # 是写操作（改写 run 终态），与 ResolveInteraction 同级进 gate；
@@ -1026,7 +1032,8 @@ async def _subscribe_context(params: dict[str, Any], req_id: Any,
         finally:
             _kernel.unsubscribe_context(ctx, q)
 
-    return StreamingResponse(gen(), media_type="text/event-stream")
+    return StreamingResponse(gen(), media_type="text/event-stream",
+                             headers={"X-Accel-Buffering": "no"})
 
 _HANDLERS["SubscribeToContext"] = _subscribe_context
 
@@ -1054,4 +1061,5 @@ def _stream_response(req_id: Any, rid: str, backlog: list, q: Any) -> Response:
         finally:
             _kernel.unsubscribe(rid, q)
 
-    return StreamingResponse(gen(), media_type="text/event-stream")
+    return StreamingResponse(gen(), media_type="text/event-stream",
+                             headers={"X-Accel-Buffering": "no"})

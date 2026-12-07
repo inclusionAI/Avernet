@@ -1,15 +1,11 @@
 //! Extracted verbatim from `server.rs`: router building, lifecycle init, scanners, and run loops.
 use super::*;
 
-/// Both mounted OAuth entries (plan Task 11): the LEGACY `/auth/*`
-/// route state and the V1 `/openapi/v1/auth/*` application service.
-/// They share the same strict session identity port, provider chain,
-/// and pending-login store, and differ ONLY in the flow namespace and
-/// callback base the application service pins at construction.
+/// The mounted legacy `/auth/*` OAuth entry (plan Task 11). V1
+/// `/openapi/v1/auth/*` is mounted ONLY from the explicit `[api.auth]`
+/// facade; the legacy `[auth.oauth]` configuration never derives a V1 mount.
 struct SecureOAuthEntries {
     legacy_state: Arc<bcs_http::oauth::OAuthRouteState>,
-    v1_service: Arc<dyn bcs_service_api::application::v1::AuthService>,
-    v1_public_base_url: String,
 }
 
 impl BcsServer {
@@ -89,9 +85,10 @@ impl BcsServer {
                                 ),
                             );
 
-                            // Both entries share ONE strict identity port
-                            // (state lives there), differ only in the flow
-                            // namespace / callback base, which the routes pin.
+                            // The legacy entry keeps its own strict identity
+                            // port (session state lives there). The V1 login
+                            // family has no legacy-derived entry: it mounts
+                            // only from the explicit `[api.auth]` facade.
                             let legacy_bridge =
                                 crate::api_auth_ports::StrictSessionPortBridge::new(
                                     std::sync::Arc::new(bcs_auth_oauth::OAuthSessionEngine::new(
@@ -103,16 +100,6 @@ impl BcsServer {
                                     identities.clone(),
                                     resolved.env.clone(),
                                 );
-                            let v1_bridge = crate::api_auth_ports::StrictSessionPortBridge::new(
-                                std::sync::Arc::new(bcs_auth_oauth::OAuthSessionEngine::new(
-                                    bcs_jwt::OAuthSessionJwt::new(&resolved.jwt_secret),
-                                    identities.clone(),
-                                    resolved.env.clone(),
-                                    resolved.idle_timeout_secs(),
-                                )),
-                                identities,
-                                resolved.env.clone(),
-                            );
                             let pending =
                                 std::sync::Arc::new(crate::api_auth_ports::PendingLoginStoreBridge::new(pending));
 
@@ -127,14 +114,6 @@ impl BcsServer {
                                     "legacy".to_string(),
                                 ),
                             );
-                            let v1_service =
-                                std::sync::Arc::new(bcs_app_auth::AuthApplicationService::new(
-                                    provider_bridge,
-                                    std::sync::Arc::new(v1_bridge),
-                                    pending.clone(),
-                                    success_redirect,
-                                    "v1".to_string(),
-                                ));
 
                             let trusted_origins = Self::exact_cors_origins(&self.config);
                             if trusted_origins.len() != self.config.cors.allowed_origins.len() {
@@ -160,14 +139,7 @@ impl BcsServer {
                                 env = %resolved.env,
                                 "Mounting OAuth routes (legacy entry, secured shared services)"
                             );
-                            return Some(SecureOAuthEntries {
-                                legacy_state,
-                                v1_service,
-                                v1_public_base_url: format!(
-                                    "{}/openapi/v1/auth",
-                                    resolved.base_url.trim_end_matches('/')
-                                ),
-                            });
+                            return Some(SecureOAuthEntries { legacy_state });
                         }
                     } else {
                         warn!(
@@ -226,9 +198,21 @@ impl BcsServer {
         None
     }
 
-    /// Build the Axum router.
+    /// Use the host's exporting tracer and W3C Trace Context for V1 HTTP spans.
+    /// The host owns the tracer provider and its shutdown.
+    pub fn with_v1_tracer(mut self, tracer: opentelemetry_sdk::trace::SdkTracer) -> Self {
+        self.v1_tracer = Some((tracer, super::v1_http_tracing::Propagation::W3c));
+        self
+    }
+
+    /// Extract V1 HTTP parents with the process-global propagator configured by the host.
+    pub fn with_v1_tracer_and_global_propagator(mut self, tracer: opentelemetry_sdk::trace::SdkTracer) -> Self {
+        self.v1_tracer = Some((tracer, super::v1_http_tracing::Propagation::Global));
+        self
+    }
+
     pub(super) async fn build_router(&self) -> crate::Result<Router> {
-        let api_router = bcs_http::router::build_router(
+        let (api_router, message_deliveries) = bcs_http::router::split_router(
             crate::http_adapter::build_http_app_state(Arc::clone(&self.state)).await,
         );
         let group_session_connections = build_group_session_connection_service(
@@ -247,29 +231,6 @@ impl BcsServer {
         );
         let secure_oauth = self.build_secure_oauth_entries();
         let oauth_state = secure_oauth.as_ref().map(|entries| entries.legacy_state.clone());
-        // The V1 login family's mount: an EXPLICIT [api.auth] decides it
-        // outright (OAuth-less chains keep auth_service unset, so the login
-        // family answers auth_not_configured while /user still projects the
-        // verified Human — spec §4.3/§8.2); the [auth.oauth]-derived mount
-        // exists only for the compat selection. The legacy /auth/* router
-        // state mounts either way: the native Human chain keeps its own
-        // primitives.
-        let (oauth_v1_service, oauth_v1_base_url) = if self.state.config.api.auth.is_some() {
-            match &self.state.explicit_api_auth {
-                Some(explicit) => (
-                    Some(Arc::clone(&explicit.auth_service)),
-                    Some(explicit.public_base_url.clone()),
-                ),
-                None => (None, None),
-            }
-        } else {
-            (
-                secure_oauth.as_ref().map(|entries| entries.v1_service.clone()),
-                secure_oauth
-                    .as_ref()
-                    .map(|entries| entries.v1_public_base_url.clone()),
-            )
-        };
         let bot_self = Arc::new(bcs_app_bot::BotSelfServiceImpl::new(
             crate::agent_identity::build_agent_identity_port()?,
             self.state.services.registry.clone(),
@@ -289,23 +250,16 @@ impl BcsServer {
         browser_v1.principal_verifier = Arc::new(crate::browser_principal::BrowserPrincipalVerifier(
             self.state.auth_chain.clone(),
         ));
-        if let (Some(auth_service), Some(public_base_url)) =
-            (oauth_v1_service, oauth_v1_base_url)
-        {
-            openapi_v1 = openapi_v1.with_auth_service(auth_service, public_base_url);
-            if self.state.config.api.auth.is_none() {
-                openapi_v1.auth_user_verifier = Some(Arc::new(
-                    crate::compat_auth_principal::CompatAuthPrincipalVerifier(self.state.auth_chain.clone()),
-                ));
-                // The compat V1 facade uses the same exact CORS trust as
-                // legacy OAuth. Explicit chains retain their own origins.
-                let origins = Self::exact_cors_origins(&self.config);
-                if !origins.is_empty() {
-                    let origins = bcs_api_http::TrustedBrowserOrigins::new(origins)
-                        .map_err(crate::BcsError::InvalidConfig)?;
-                    openapi_v1 = openapi_v1.with_trusted_browser_origins(origins);
-                }
-            }
+        // The V1 login family mounts ONLY from the explicit `[api.auth]`
+        // facade. An OAuth-less chain keeps `auth_service` unset, so the
+        // login family answers `auth_not_configured` while `/user` still
+        // projects the verified Human — the legacy `[auth.oauth]` section
+        // never derives a V1 mount.
+        if let Some(explicit) = &self.state.explicit_api_auth {
+            openapi_v1 = openapi_v1.with_auth_service(
+                Arc::clone(&explicit.auth_service),
+                explicit.public_base_url.clone(),
+            );
         }
 
         let mut router = Router::new()
@@ -318,10 +272,8 @@ impl BcsServer {
             router = router.route(&metrics.endpoint_path, get(metrics_handler));
         }
 
-        let mut router = router
-            .with_state(Arc::clone(&self.state))
-            .merge(api_router)
-            .merge(bcs_api_http::router(openapi_v1))
+        let v1_rest = bcs_api_http::router(openapi_v1)
+            .merge(message_deliveries)
             .merge(bcs_api_http::v1::human::router(browser_v1))
             .merge(bcs_api_http::group_session_connection_router(
                 group_session_connections,
@@ -329,7 +281,10 @@ impl BcsServer {
                 // the per-actual-source CSRF origins travel with it.
                 self.state.gateway_principal_verifier.clone(),
                 self.state.openapi_v1.trusted_browser_origins.clone(),
-            ))
+            ));
+        let mut router = router
+            .with_state(Arc::clone(&self.state))
+            .merge(api_router)
             .merge(group_session_websocket_router);
 
         if let Some(oauth_router) = self.build_auth_router(oauth_state) {
@@ -362,22 +317,35 @@ impl BcsServer {
             untraced_routes.push(metrics.endpoint_path.clone());
         }
         let trace_filter = bcs_network_tracing::HttpServerFilter::new(untraced_routes);
+        let catch_panic = CatchPanicLayer::custom(|_: Box<dyn std::any::Any + Send>| {
+            (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({
+                "error": "Internal server error",
+                "status": 500
+            }))).into_response()
+        });
+        let v1_rest = if let Some((tracer, propagation)) = self.v1_tracer.clone() {
+            // Finish the V1 span with the same 500 that metrics and the client see.
+            v1_rest
+                .route_layer(catch_panic.clone())
+                .route_layer(middleware::from_fn_with_state(
+                    Arc::new(super::v1_http_tracing::V1HttpTracing {
+                        tracer,
+                        propagation,
+                        filter: trace_filter.clone(),
+                        trusted_proxy_ips: self.config.telemetry.trusted_proxy_ips.iter()
+                            .map(|ip| ip.to_canonical())
+                            .collect(),
+                    }),
+                    super::v1_http_tracing::trace_request,
+                ))
+        } else {
+            v1_rest
+        };
 
         Ok(router
+            .merge(v1_rest)
             .layer(middleware::from_fn(debug_middleware))
-            .layer(CatchPanicLayer::custom(
-                |_: Box<dyn std::any::Any + Send>| {
-                    let body = serde_json::json!({
-                        "error": "Internal server error",
-                        "status": 500
-                    });
-                    axum::response::Response::builder()
-                        .status(axum::http::StatusCode::INTERNAL_SERVER_ERROR)
-                        .header("content-type", "application/json")
-                        .body(axum::body::Body::from(body.to_string()))
-                        .unwrap()
-                },
-            ))
+            .layer(catch_panic)
             // Keep metrics outside panic handling so handler panics are
             // recorded as the generated 500 response, not as cancellations.
             .layer(middleware::from_fn_with_state(
@@ -443,7 +411,10 @@ impl BcsServer {
         self.run_with_listener(None).await
     }
 
-    pub(crate) async fn run_with_listener(self, listener: Option<tokio::net::TcpListener>) -> Result<()> {
+    pub(crate) async fn run_with_listener(
+        self,
+        listener: Option<tokio::net::TcpListener>,
+    ) -> Result<()> {
         // Also stop durable workers if address parsing, lifecycle setup or bind
         // fails before the normal graceful-shutdown path is installed.
         let _delivery_shutdown_guard = crate::message_delivery_wiring::StartupGuard(

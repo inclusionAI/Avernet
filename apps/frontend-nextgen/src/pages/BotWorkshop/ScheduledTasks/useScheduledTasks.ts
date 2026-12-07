@@ -1,7 +1,8 @@
+import { getCapabilities } from '@/capabilities';
 import { useBotWorkshopRequestIdentity } from '@/hooks/useBotWorkshopEditorIdentity';
-import { botEditorService } from '@/services/botWorkshop/botEditorService';
-import { createRoutineClient, type RoutineLock } from '@/services/botScheduledTasks/service';
+import { markRequestReady } from '@/tracking/perf';
 import { addReportedTargets } from '@/services/botScheduledTasks/metadata';
+import { createRoutineClient, type RoutineLock } from '@/services/botScheduledTasks/service';
 import type {
   FailedTarget,
   ManagedRoutine,
@@ -10,18 +11,20 @@ import type {
   RoutineForm,
   RoutineTarget,
 } from '@/services/botScheduledTasks/types';
+import { botEditorService } from '@/services/botWorkshop/botEditorService';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 export function useScheduledTasks(
   botId: string,
-  ownerId: string | undefined,
+  entityId: string | undefined,
   target: RoutineTarget,
   page: number,
   pageSize: number,
+  legacyOwnerId?: string,
 ) {
   const identity = useBotWorkshopRequestIdentity();
   const client = useMemo(
-    () => createRoutineClient(botId, ownerId, identity.userId || ''),
-    [botId, ownerId, identity.userId],
+    () => createRoutineClient(botId, entityId, identity.userId || '', target.runtime_stage || undefined, legacyOwnerId),
+    [botId, entityId, legacyOwnerId, identity.userId, target.runtime_stage],
   );
   const [context, setContext] = useState<RoutineContext>();
   const [tasks, setTasks] = useState<ManagedRoutine[]>([]);
@@ -64,7 +67,10 @@ export function useScheduledTasks(
     } catch (reason) {
       if (id === requestId.current) setError(reason instanceof Error ? reason.message : '刷新失败');
     } finally {
-      if (id === requestId.current) setLoading(false);
+      if (id === requestId.current) {
+        setLoading(false);
+        markRequestReady('scheduled/task-list'); // 成败均回执：page_ready 终态可观测
+      }
     }
   }, [botId, botType, client, identity.ready, stage, device, operator, page, pageSize]);
   const refreshContext = useCallback(async () => {
@@ -123,7 +129,8 @@ export function useScheduledTasks(
     }
   }, [client, lockBotType, lockOwner]);
   useEffect(() => {
-    if (!identity.ready || !botId || !context?.can_manage) return;
+    // 个人 Bot 与老前端一致不做编辑锁检查；锁轮询只针对可管理的服务 Bot。
+    if (!identity.ready || !botId || !context?.can_manage || context?.bot_type !== 'service') return;
     let active = true;
     const check = () => {
       if (active)
@@ -139,7 +146,7 @@ export function useScheduledTasks(
       clearInterval(timer);
       window.removeEventListener('focus', check);
     };
-  }, [botId, identity.ready, context?.can_manage, refreshLock]);
+  }, [botId, identity.ready, context?.can_manage, context?.bot_type, refreshLock]);
   const ownsLock = useCallback(
     (value?: RoutineLock) =>
       Boolean(
@@ -149,34 +156,46 @@ export function useScheduledTasks(
       ),
     [identity.userId],
   );
-  const editable = Boolean(context?.can_manage && ownsLock(lock));
+  // 个人 Bot 不检查编辑锁，可管理即可编辑；服务 Bot 必须持锁。
+  const editable = Boolean(context?.can_manage) && (botType !== 'service' || ownsLock(lock));
   async function mutate(work: (current: RoutineContext) => Promise<OperationResult>) {
     if (busyRef.current) throw new Error('操作处理中，请稍后');
     busyRef.current = true;
     setBusy(true);
     try {
-      const [next, currentLock] = await Promise.all([client.context(), refreshLock()]);
+      // 个人 Bot 不查锁（loadRoutineLock 会拒绝非服务 Bot）；服务 Bot 变更前须确认持锁。
+      const [next, currentLock] = await Promise.all([
+        client.context(),
+        botType === 'service' ? refreshLock() : Promise.resolve(undefined),
+      ]);
       if (currentClient.current !== client) throw new Error('Bot 或登录身份已切换，请重新操作');
       const current = addReportedTargets(next, rowsRef.current, identity.userId);
       setContext(current);
       if (!current.can_manage) throw new Error('当前账号没有定时任务管理权限');
-      if (!ownsLock(currentLock)) throw new Error('当前未持有 Bot 编辑锁，请到 Bot 列表获取后重试。输入已保留');
+      if (current.bot_type === 'service' && !ownsLock(currentLock))
+        throw new Error('当前未持有 Bot 编辑锁，请到 Bot 列表获取后重试。输入已保留');
       const result = await work(current);
       await load();
       return result;
     } catch (reason) {
-      void refreshLock().catch(() => setLock(undefined));
+      if (botType === 'service') void refreshLock().catch(() => setLock(undefined));
       throw reason;
     } finally {
       busyRef.current = false;
       setBusy(false);
     }
   }
-  const loadModels = useCallback(() => botEditorService.listRoutineModels(botId, ownerId), [botId, ownerId]);
+  const loadModels = useCallback(
+    () => botEditorService.listRoutineModels(botId, entityId ?? legacyOwnerId),
+    [botId, entityId, legacyOwnerId],
+  );
+  const extension = context ? getCapabilities().resolveRoutineExtension?.(context) : undefined;
+  const visibleTasks = tasks.filter((task) => extension?.isVisible?.(task) ?? true);
   return {
+    showTotal: !extension?.isVisible,
     identity,
     context,
-    tasks,
+    tasks: visibleTasks,
     total,
     failures,
     lock,
@@ -190,7 +209,7 @@ export function useScheduledTasks(
       await Promise.all([
         load(),
         refreshContext(),
-        context?.can_manage ? refreshLock().catch(() => undefined) : Promise.resolve(),
+        context?.can_manage && botType === 'service' ? refreshLock().catch(() => undefined) : Promise.resolve(),
       ]);
     },
     loadModels,

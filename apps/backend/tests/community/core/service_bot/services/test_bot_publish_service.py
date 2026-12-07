@@ -437,6 +437,7 @@ class TestUpgradePublish:
         assert insert_call_args is not None
         inserted_data = insert_call_args[0][0]
         assert inserted_data["ext"] is None
+        assert inserted_data["audit_operator_id"] == "user_001"
 
     def test_upgrade_publish_carries_config_artifact_only(self):
         """teclaw 形态：原 ext 有 config_artifact → 新草稿只带 config_artifact，
@@ -943,6 +944,65 @@ class TestCanUpgradePublish:
 
         result = service.can_upgrade_publish(publish_id=1)
         assert result is False
+
+
+class TestCanResetToDraft:
+    """can_reset_to_draft 方法测试（failed → draft 版本最新性守卫）。"""
+
+    def test_can_reset_to_draft_latest_failed_allowed(self):
+        """最新 failed 记录可以退回草稿。"""
+        mock_repo = Mock()
+        original_record = _create_mock_record(
+            record_id=2,
+            status=PublishStatus.FAILED,
+            version=2,
+        )
+        mock_repo.get_by_id.return_value = original_record
+        mock_repo.list_by_source_bot.return_value = [
+            _create_mock_record(record_id=1, status=PublishStatus.SUCCESS, version=1),
+            original_record,
+        ]
+
+        service = _make_service(bot_publish_repo=mock_repo)
+
+        allowed, reason = service.can_reset_to_draft(publish_id=2)
+        assert allowed is True
+        assert reason == ""
+
+    def test_can_reset_to_draft_older_failed_blocked(self):
+        """版本链已前移的旧 failed 记录不可退回草稿。"""
+        mock_repo = Mock()
+        original_record = _create_mock_record(
+            record_id=1,
+            status=PublishStatus.FAILED,
+            version=2,
+        )
+        newer_record = _create_mock_record(
+            record_id=2,
+            status=PublishStatus.DRAFT,
+            version=3,
+            last_pub_id=1,
+        )
+        mock_repo.get_by_id.return_value = original_record
+        mock_repo.list_by_source_bot.return_value = [original_record, newer_record]
+
+        service = _make_service(bot_publish_repo=mock_repo)
+
+        allowed, reason = service.can_reset_to_draft(publish_id=1)
+        assert allowed is False
+        assert "v3" in reason
+
+    def test_can_reset_to_draft_not_found(self):
+        """发布单不存在时直接拒绝，不触发版本链查询。"""
+        mock_repo = Mock()
+        mock_repo.get_by_id.return_value = None
+
+        service = _make_service(bot_publish_repo=mock_repo)
+
+        allowed, reason = service.can_reset_to_draft(publish_id=999)
+        assert allowed is False
+        assert "999" in reason
+        mock_repo.list_by_source_bot.assert_not_called()
 
 
 class TestCanDeleteBot:
@@ -4078,3 +4138,51 @@ class TestDraftRestore:
             await service.restore_draft(2, operator="u1")
 
         assert len(operation_repo._operations) == 1
+
+
+def test_status_updates_forward_explicit_audit_actor_without_changing_owner():
+    repo = Mock()
+    record = _create_mock_record(record_id=1, status=PublishStatus.ONLINE_PUB)
+    repo.update_status.return_value = record
+    repo.compare_and_set_status_with_ext.return_value = record
+    service = _make_service(repo)
+
+    assert service.update_publish_status(
+        1, "online_pub", "validating", audit_operator_id="admin-actor"
+    ) is record
+    repo.update_status.assert_called_once_with(
+        1, "online_pub", "validating", audit_operator_id="admin-actor"
+    )
+
+    assert service.update_publish_status_with_ext(
+        1, "online_pub", {"retry": True}, "failed", {},
+        audit_operator_id="admin-actor",
+    ) is record
+    repo.compare_and_set_status_with_ext.assert_called_once_with(
+        publish_id=1, source_status="failed", target_status="online_pub",
+        expected_ext={}, ext={"retry": True}, audit_operator_id="admin-actor",
+    )
+
+
+def test_first_publish_records_authenticated_actor():
+    repo = Mock()
+    repo.get_by_publish_bot_id_and_version.return_value = None
+    repo.list_by_source_bot.return_value = []
+    repo.get_by_source_bot_and_version.return_value = None
+    repo.insert.return_value = _create_mock_record(record_id=1, status=PublishStatus.DRAFT)
+    bot_repo = Mock()
+    bot = {
+        "id": 100, "bot_id": "bot_001", "entity_id": "stable-entity",
+        "owner_id": "current-owner", "creator_id": "original-creator",
+        "bot_type": "service", "env": "dev",
+    }
+    bot_repo.get_by_id_and_owner.return_value = bot
+    service = _make_service(repo, bot_repo=bot_repo)
+
+    service.create_first_publish_for_bot(
+        "bot_001", "current-owner", "Service Bot"
+    )
+
+    inserted = repo.insert.call_args.args[0]
+    assert inserted["owner_id"] == "stable-entity"
+    assert inserted["audit_operator_id"] == "current-owner"

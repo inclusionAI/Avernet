@@ -52,8 +52,10 @@ changed_base_ref="${BCS_E2E_CHANGED_BASE_REF:-}"
 changed_line_min="${BCS_E2E_CHANGED_LINE_MIN:-0}"
 changed_line_min_lines="${BCS_E2E_CHANGED_LINE_MIN_LINES:-20}"
 # The coverage runner is a local test launcher, so explicitly provide the same
-# non-production Principal key to both the BCS child and the E2E client.
-export AVERNET_SECRET_PRINCIPAL_SIGNING_KEY_VALUE="${AVERNET_SECRET_PRINCIPAL_SIGNING_KEY_VALUE:-avernet-dev-signing-key-NOT-FOR-PROD}"
+# non-production Principal key to both the BCS child and the E2E client. The
+# shared resolver keeps both aliases identical and rejects a conflicting pair.
+source "$bcs_dir/scripts/local_principal_env.sh" || exit $?
+bcs_resolve_local_principal_env || exit $?
 source "$bcs_dir/scripts/e2e-test/mock_services.sh"
 
 skip_start=0
@@ -257,15 +259,16 @@ if [[ "$aggregate_only" -eq 0 ]]; then
   mkdir -p "$cov_dir"
   : > "$cli_coverage_log"
   export BCS_CLI_COVERAGE_LOG="$cli_coverage_log"
-  bash "$bcs_dir/scripts/e2e-test/e2e.sh" || e2e_status=$?
+  BCS_E2E_WORKER_COVERAGE=1 bash "$bcs_dir/scripts/e2e-test/e2e.sh" || e2e_status=$?
   if [[ "$shared_tests_only" -eq 1 ]]; then
     # The parent still has independent producers running. Do not stop the
     # shared stack, merge profiles, or delete any evidence in this phase.
     exit "$e2e_status"
   fi
-  # Standalone invocation retains the complete historical test inventory.
+  # Standalone invocation runs the same companions as Singlebox.
   bash "$bcs_dir/scripts/caller_e2e_coverage.sh" || e2e_status=$?
   bash "$bcs_dir/scripts/oauth_e2e_coverage.sh" || e2e_status=$?
+  bash "$bcs_dir/scripts/cell_e2e_coverage.sh" || e2e_status=$?
 else
   if [[ ! -f "$bcs_log" || ! -f "$cli_coverage_log" ]]; then
     echo "aggregate-only requires existing shared-story HTTP and CLI logs" >&2
@@ -339,7 +342,9 @@ if [[ "$no_stop" -eq 0 ]]; then
   # to ~40% by dead code.
   # `cargo llvm-cov report` does not accept --exclude (that's test/nextest only),
   # so filter by source path via --ignore-filename-regex, which report supports.
-  cov_ignore_regex='(test-support/bcs-test-support|tools/bcs-rule-bot|tools/bcs-admin|tools/bcs-bridge|plugins/bcs-db-mysql|plugins/bcs-llm-anthropic|auxiliary/ding-logger)/'
+  # The Cell companion contributes coverage of the public crates. Its own
+  # test harness should not contribute to runtime line or method coverage.
+  cov_ignore_regex='(test-support/bcs-test-support|tools/bcs-rule-bot|tools/bcs-admin|tools/bcs-bridge|plugins/bcs-db-mysql|plugins/bcs-llm-anthropic|auxiliary/ding-logger)/|bcs-dist-gateway-http/tests/cell_failover([./]|$)'
   set +e
   report_status=0
   (
@@ -395,6 +400,10 @@ if [[ "$no_stop" -eq 0 ]]; then
   e2e_unreachable_memory_repos=(
     bcs-bot-store/src/memory.rs
     bcs-bot-store/src/memory_authority.rs
+    # Manager and transfer writes split out of the memory authority store. The
+    # shared-stack authority story exercises SQL; count these again on any E2E hit.
+    bcs-bot-store/src/memory_authority_managers.rs
+    bcs-bot-store/src/memory_authority_transfers.rs
     # Candidate-owner batch spine split from the memory authority facet;
     # 66 changed instrumentable lines had zero hits in the 2026-11 SQLite E2E measurement.
     bcs-bot-store/src/memory_ownerships_batch.rs
@@ -426,7 +435,16 @@ if [[ "$no_stop" -eq 0 ]]; then
     bcs-collaboration-store/src/memory_definition.rs
     bcs-collaboration-store/src/memory_runs.rs
     bcs-collaboration-store/src/memory_transition.rs
-    bcs-event-store/src/memory.rs
+# PR 4316 SQLite E2E: the split MemoryEventStore operations had zero hits;
+    # memory.rs itself runs initialization code and src/validation.rs is shared with SQL.
+    bcs-event-store/src/memory/delivery.rs
+    bcs-event-store/src/memory/fanout.rs
+    bcs-event-store/src/memory/repo.rs
+    bcs-event-store/src/memory/retention.rs
+    # The SQLite E2E stack wires DbEdgeGrantStore (server_infrastructure); the
+    # in-memory edge-grant store is only selected by server_construct for the
+    # DB-less dev path, so its owner-removal parity impl never runs here.
+    bcs-edge-permission-store/src/memory.rs
     bcs-friend-store/src/memory.rs
     bcs-group-store/src/memory.rs
     bcs-group-store/src/memory_builder.rs

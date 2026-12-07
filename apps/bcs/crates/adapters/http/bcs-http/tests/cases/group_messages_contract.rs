@@ -388,6 +388,7 @@ struct RecordingMessageFlow {
     persistent_sends: Mutex<Vec<PersistentGroupSendCommand>>,
     callbacks: Mutex<Vec<GroupCallbackCommand>>,
     system_notifications: Mutex<Vec<SystemMessageEvent>>,
+    next_delivery_error: Mutex<Option<ServiceError>>,
     next_group_chat_error: Mutex<Option<ServiceError>>,
     next_persistent_error: Mutex<Option<ServiceError>>,
 }
@@ -398,7 +399,19 @@ impl MessageFlowService for RecordingMessageFlow {
         &self,
         _query: bcs_service_api::application::message_delivery::DeliveryStatusQuery,
     ) -> ServiceResult<Vec<bcs_service_api::application::message_delivery::DeliveryStatusView>> {
-        Ok(Vec::new())
+        match self.next_delivery_error.lock().await.take() {
+            Some(error) => Err(error),
+            None => Ok(Vec::new()),
+        }
+    }
+    async fn cancel_message_deliveries(
+        &self,
+        _: bcs_service_api::application::message_delivery::CancelMessageDeliveryCommand,
+    ) -> ServiceResult<Vec<bcs_service_api::application::message_delivery::CancelMessageDeliveryResult>> {
+        match self.next_delivery_error.lock().await.take() {
+            Some(error) => Err(error),
+            None => Ok(Vec::new()),
+        }
     }
     async fn handle_web_send(&self, cmd: WebSendCommand) -> ServiceResult<WebSendOutcome> {
         self.web_sends.lock().await.push(cmd);

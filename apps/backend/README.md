@@ -88,8 +88,17 @@ architecture gates; this guide does not expand them.
 Follow `main.py` → `adapters/http/app.py` / `boot.py` → `di/container.py`.
 The worker runtime builds the injector and attaches it to the application.
 `di/modules/` binds services and Protocol aliases; `di/profile_modules.py`
-selects the infrastructure column. Prefer constructor injection for services
+selects the infrastructure column. Product Bot delivery and execution are
+assembled in the shared Avernet root, including on enterprise profiles; the
+[product runtime guide](src/agentclaw/community/core/task/context_collab/l6_products/product_profile_service/README.md)
+owns neutral `openapi_bot` configuration, literal versus named credentials and
+redacted assembly diagnostics. Prefer constructor injection for services
 and `Injected(Protocol)` at HTTP boundaries; do not add service-locator calls.
+The [product runtime v2 guide](src/agentclaw/community/core/task/context_collab/l6_products/product_profile_service/README.md) documents the seven-method ProductProfile API, review-gated rollouts, required host capabilities and legacy cutover.
+
+Task/context_collab composition fragments live in
+[`di/modules/task/`](src/agentclaw/community/di/modules/task/); the existing
+`TaskModule` and `TaskPersistenceModule` remain the aggregate entrypoints.
 
 `DEPLOY_PROFILE` is mandatory and selects assembly; `SERVER_ENV` selects runtime
 environment. Supported values and validation live in `di/profile.py`.
@@ -117,6 +126,7 @@ exact refs and any missing enterprise evidence in the private work ledger.
 | Trace a request to its runtime target | [Backend runtime targeting](../../docs/flows/backend-runtime-targeting.md) |
 | Missing runtime/resource, wrong-instance result or timeout | [Runtime target diagnostics](docs/diagnostics/runtime-targeting.md) |
 | Backend manager/Owner projection into BCS | [Manager sync](docs/flows/bot-manager-sync.md), [Owner sync](docs/bot-ownership-sync-operations.md) |
+| Product execution stalls or has no work messages | [G2 Collet harness](src/agentclaw/community/core/task/context_collab/g2_keep_reliable_live/harness/README.md): supervision policy, L6 storage adaptation and delivery uncertainty. |
 | Bot capability configuration and apply | [Manifest guide](docs/bot-config-manifest/README.zh-CN.md), [apply-engine boundary](src/agentclaw/community/core/apply_engine/README.md) |
 
 The [repository map](../../CONTEXT-MAP.md) selects the app; this README is its
@@ -128,6 +138,8 @@ remain the authoritative topic sources.
 | Need | Existing source |
 | --- | --- |
 | API behavior | [OpenAPI v1 guide](docs/openapi-v1/README.md), [session-lock errors](docs/session-lock-api.md), and the owning contract/schema. |
+| Trusted application Bot management | [Managed Bot operations](docs/openapi-v1/managed-bot-operations.md): template discovery, guarded snapshot writes, restart and progress. |
+| Administrator Bot retirement | [Admin retirement](docs/openapi-v1/admin-bot-retirement.md): super-admin-only offline/release/delete tasks and status. |
 | Subsystem knowledge | [Manifest](docs/bot-config-manifest/README.zh-CN.md), [Bot evolution](docs/bot-evolution/README.md), and the relevant core boundary. |
 | Operations and failure handling | The flow/diagnostic links above and their referenced runbooks. |
 | A change's intent, tradeoffs or verification history | The relevant topic under `specs/`, selected by issue or source history. |

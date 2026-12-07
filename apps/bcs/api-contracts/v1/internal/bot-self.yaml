@@ -162,5 +162,6 @@ BotSelfEnvelope:
       const: OK
     data:
       $ref: "#/BotSelfResult"
+    traceId: {$ref: '../shared.yaml#/TraceId'}
     request_id:
       $ref: ../shared.yaml#/RequestId

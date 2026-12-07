@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 from typing import Annotated, Any
+from time import monotonic
 
-from fastapi import APIRouter, Path, Request
+from fastapi import APIRouter, Path, Query, Request
+from starlette.concurrency import run_in_threadpool
 
 from agentclaw.community.adapters.http.openapi_v1.contracts import (
     BotIdPath,
@@ -29,6 +31,10 @@ from agentclaw.community.api.service_publication_facade import (
 from agentclaw.community.api.service_edit_lock_service import (
     ServiceEditLockServiceProtocol,
 )
+from agentclaw.community.log import get_logger
+from agentclaw.community.adapters.http.openapi_v1.response_envelope import trace_id
+from agentclaw.community.adapters.http.openapi_v1.responses import error_response_for, mapped_error_response
+from agentclaw.community.core.service_bot.errors import ServicePublicationStaleVersionError
 from agentclaw.community.di import Injected
 
 from .schemas import (
@@ -36,6 +42,7 @@ from .schemas import (
     EditLockRelease,
     LifecycleAdvanceRequest,
     LifecycleRestartRequest,
+    LifecycleResetToDraftRequest,
     ServiceBotConfig,
     ServiceBotConfigUpdate,
     ServicePublication,
@@ -107,6 +114,37 @@ async def upgrade_publication(
         owner_id=owner_id,
     )
     return envelope(ServicePublication.model_validate(result), request)
+
+
+@router.get(
+    "/{publication_id}/progress",
+    response_model=Envelope[dict[str, Any]],
+)
+@envelope_errors
+async def get_publish_progress(
+    bot_id: BotIdPath,
+    publication_id: PublicationIdPath,
+    request: Request,
+    actor_id: UserIdDep,
+    owner_id: OwnerIdDep,
+    facade: ServicePublicationFacadeProtocol = Injected(
+        ServicePublicationFacadeProtocol
+    ),
+) -> Envelope[dict[str, Any]]:
+    """Read-only batched publish progress for one service-Bot publication.
+
+    Returns the BaaS publish-workflow progress (overall progress, per-stage and
+    per-batch device breakdown, failed/skipped devices). Does not advance the
+    publication. Only publications with a BaaS publish workflow (the online
+    release, or the verify pre-publish) carry progress; others raise 409.
+    """
+    progress = facade.get_publish_progress(
+        bot_id,
+        publication_id,
+        actor_id=actor_id,
+        owner_id=owner_id,
+    )
+    return envelope(progress, request)
 
 
 @router.get("", response_model=Envelope[ServicePublicationList])
@@ -269,6 +307,58 @@ async def retry_lifecycle(
 ) -> Envelope[ServicePublicationOperation]:
     result = await facade.retry(bot_id, actor_id=actor_id, owner_id=owner_id)
     return accepted(ServicePublicationOperation.model_validate(result), request)
+
+
+@router.post("/reset-to-draft", response_model=Envelope[ServicePublication])
+@envelope_errors
+async def reset_failed_publication_to_draft(
+    bot_id: BotIdPath,
+    body: LifecycleResetToDraftRequest,
+    request: Request,
+    actor_id: UserIdDep,
+    owner_id: OwnerIdDep,
+    entity_id: Annotated[str, Query(min_length=1, description="Exact entity owning the service Bot.")],
+    facade: ServicePublicationFacadeProtocol = Injected(ServicePublicationFacadeProtocol),
+) -> Envelope[ServicePublication]:
+    """Return one failed service-Bot version to draft without starting a deployment."""
+    logger = get_logger()
+    started = monotonic()
+    fields = {
+        "system": "backend", "direction": "inbound", "operation": "reset_failed_to_draft",
+        "method": "POST", "route": "/openapi/v1/bots/{bot_id}/lifecycle/reset-to-draft",
+        "trace_id": trace_id(request), "actor_id": actor_id, "bot_id": bot_id,
+        "entity_id": entity_id, "version": body.version,
+        "source_status": "failed", "target_status": "draft",
+    }
+    logger.info("service_publication.reset.request fields=%s", fields)
+    try:
+        result = await run_in_threadpool(
+            facade.reset_failed_to_draft, bot_id, body.version,
+            actor_id=actor_id, entity_id=owner_id,
+        )
+        data = ServicePublication.model_validate(result)
+    except ServicePublicationStaleVersionError as exc:
+        # 版本最新性守卫拒绝：原因携带具体版本号（「已有更新的版本 vN，不能退回
+        # 草稿」），公共信封在域内直接透传，不落全局 conflict 族固定文案
+        # （OpenSpec add-reset-draft-newer-version-guard，design D2/D4）。
+        logger.warning(
+            "service_publication.reset.failed fields=%s error_type=%s status=409 elapsed_ms=%.3f",
+            fields, type(exc).__name__, (monotonic() - started) * 1000,
+        )
+        return error_response_for(409, str(exc), request)
+    except Exception as exc:
+        response = mapped_error_response(exc, request)
+        logger.warning(
+            "service_publication.reset.failed fields=%s error_type=%s status=%s elapsed_ms=%.3f",
+            fields, type(exc).__name__, response.status_code if response is not None else 500,
+            (monotonic() - started) * 1000,
+        )
+        raise
+    logger.info(
+        "service_publication.reset.succeeded fields=%s publication_id=%s status=200 response=%s elapsed_ms=%.3f",
+        fields, data.publication_id, data.model_dump(mode="json"), (monotonic() - started) * 1000,
+    )
+    return envelope(data, request)
 
 
 @router.delete("", response_model=Envelope[Deleted])

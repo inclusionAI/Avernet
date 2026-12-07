@@ -109,7 +109,8 @@ class BotPlatform(Protocol):
              session_key: str | None = None,
              cancel_event: threading.Event | None = None,
              timeout_seconds: float | None = None,
-             tenant: TenantId = TenantId("")) -> str:
+             tenant: TenantId = TenantId(""),
+             continue_session: bool = False) -> str:
         """Send one objective and return the bot's raw reply text; the
         caller owns parsing. Non-2xx-equivalent failures raise. The wait
         is finite: a hung engine transport surfaces as a raised error
@@ -145,5 +146,11 @@ class BotPlatform(Protocol):
         BaaS channel does, to choose the resource key row; the engine channel
         ignores it and behaves identically whether it is supplied or blank.
         Blank is allowed and falls back to the transport's configured default.
+
+        ``continue_session`` asks the leg to carry on the conversation named by
+        ``session_key`` instead of starting a fresh one. It is for a deliberate
+        follow-up to the same Bot (an eval retry), never for a replay: a
+        re-executed turn leaves it False so it cannot inherit the torn history
+        the fresh default exists to prevent.
         """
         ...

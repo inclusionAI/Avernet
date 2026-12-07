@@ -208,6 +208,23 @@ def test_untyped_history_requires_known_projection_contract():
         parse_history(history_payload([row()], contractVersion="im.message-list.v2"))
 
 
+@pytest.mark.parametrize("make_row", [row, untyped_row])
+@pytest.mark.parametrize("body", [{}, {"text": None}, {"text": " "}, {"text": ""}, {"text": {}}])
+def test_bodyless_activity_does_not_poison_mixed_history(make_row, body):
+    own = make_row(messageId="empty", senderId="open-self")
+    del own["text"]
+    result = parse_history(history_payload(
+        [row(messageId="before"), own | body, row(messageId="after")],
+        contractVersion="im.message-list.v1",
+    ))
+    assert result.observed_ids == ("before", "empty", "after")
+    assert result.activity_complete and result.unsupported_count == 1
+    assert [(a.message_id, a.sender_id) for a in result.activities] == [
+        ("before", "peer"), ("empty", "self"), ("after", "peer")
+    ]
+    assert [m.message_id for m in result.messages] == ["before", "after"]
+
+
 @pytest.mark.parametrize("flag", [None, False, ""])
 def test_v1_history_allows_absent_ai_marker(flag):
     result = parse_history(
@@ -244,7 +261,8 @@ def test_incomplete_history_never_becomes_success(changes):
         dict(senderId=None),
         dict(createTime=START - 1),
         dict(createTime=START + 60_000),
-        dict(text=None),
+        dict(text=None, senderId=None),
+        dict(text=None, conversationId="foreign"),
         dict(text="x" * 16001),
     ],
 )

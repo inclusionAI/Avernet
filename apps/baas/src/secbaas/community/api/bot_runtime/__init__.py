@@ -2,6 +2,7 @@ from ._exceptions import (
     BotBindingNotFoundError,
     BotNotAvailableError,
     BotNotFoundError,
+    BotRunAlreadyTerminatedError,
     BotServiceError,
     NoActiveDevicesError,
     NoDevicesFoundError,
@@ -31,6 +32,7 @@ from ._models import (
     BotBindingInfo,
     BotChatContext,
     BotResponse,
+    BotRunAbortResult,
     MessageContent,
     MessageDeliverRequest,
     MessageInfo,
@@ -43,9 +45,11 @@ from ._protocols import (
     BotHttpConnInfoDispatcher,
     BotHttpDispatcher,
     BotOpenFolderDispatcher,
+    BotRunAbortService,
     BotRunner,
     BotWssDispatcher,
 )
+from ._session_runtime_status import SessionRuntimeStatus
 from ._ws_connection_info import WsConnectionInfo
 
 __all__ = [
@@ -53,6 +57,7 @@ __all__ = [
     "BotBindingNotFoundError",
     "BotNotAvailableError",
     "BotNotFoundError",
+    "BotRunAlreadyTerminatedError",
     "BotServiceError",
     "NoActiveDevicesError",
     "NoDevicesFoundError",
@@ -70,7 +75,9 @@ __all__ = [
     "MessageContent",
     "MessageDeliverRequest",
     "MessageInfo",
+    "BotRunAbortResult",
     "SessionInfo",
+    "SessionRuntimeStatus",
     "WsConnectionInfo",
     "HttpConnectionInfo",
     # Protocols
@@ -82,6 +89,7 @@ __all__ = [
     "BotWssDispatcher",
     "BotOpenFolderDispatcher",
     "BotRunner",
+    "BotRunAbortService",
     # File Transfer Models
     "CancelUploadResponse",
     "CompleteUploadResponse",

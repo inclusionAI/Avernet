@@ -5,7 +5,7 @@ import { BOT_COPY_FEATURE_ENABLED } from '@/hooks/useBotWorkshopCopyHost';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import React from 'react';
 import { BotStatusPublicationMenu } from './BotStatusPublicationMenu';
-import { lifecycleLabel } from './config';
+import { botLifecycleLabel } from './config';
 
 export interface BotStatusCellProps {
   bot: BotDomain;
@@ -13,6 +13,7 @@ export interface BotStatusCellProps {
   onToggleProgress?: () => void;
   onPublicationChanged?: () => Promise<void>;
   onPublicationGateBlocked?: (bot: BotDomain) => void;
+  onViewPublishProgress?: (bot: BotDomain, publicationId: number) => void;
 }
 
 /**
@@ -50,6 +51,7 @@ const BotStatusCell: React.FC<BotStatusCellProps> = ({
   onToggleProgress,
   onPublicationChanged,
   onPublicationGateBlocked,
+  onViewPublishProgress,
 }) => {
   // 复制进行中(gated by 特性开关):copy_state 非空时,该 bot 仍是「复制中」态,
   // 状态列直接展示复制进度文案替代生命周期状态(部署/发布菜单在此态无意义),
@@ -80,7 +82,7 @@ const BotStatusCell: React.FC<BotStatusCellProps> = ({
       ? '已回收'
       : bot.serviceMode === 'service' && bot.lifecycle === 'failed'
       ? '部署失败'
-      : lifecycleLabel[bot.lifecycle]);
+      : botLifecycleLabel(bot));
   const statusDisplay = (
     <span className="inline-flex items-center gap-1.5">
       <span aria-hidden className={`size-2 shrink-0 rounded-full ${dotColor(bot.lifecycle)}`} />
@@ -93,6 +95,7 @@ const BotStatusCell: React.FC<BotStatusCellProps> = ({
       bot={bot}
       onPublicationChanged={onPublicationChanged}
       onPublicationGateBlocked={onPublicationGateBlocked}
+      onViewPublishProgress={onViewPublishProgress}
     >
       {statusDisplay}
     </BotStatusPublicationMenu>

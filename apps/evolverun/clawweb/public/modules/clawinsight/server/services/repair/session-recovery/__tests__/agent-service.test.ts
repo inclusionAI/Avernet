@@ -4,7 +4,7 @@ import { SqliteDatabase, runMigrations } from "@avernet/clawweb-shared/server/db
 import { EvolveRepository } from "@avernet/clawevolve/server/repositories/evolve-repository";
 import type { AisExecutor } from "@avernet/clawevolve/server/contracts/ais-executor";
 import type { BotRuntime, ResolvedBotTarget } from "@avernet/clawweb-shared/server/services/bot-runtime";
-import { SessionRecoveryTaskRepository } from "../../../../repositories/repair/session-recovery-task-repository.js";
+import { SessionRecoveryTaskRepository, type RecoveryArtifactStore } from "../../../../repositories/repair/session-recovery-task-repository.js";
 import { AgentToolCallRepository } from "../../../../repositories/repair/agent-tool-call-repository.js";
 import { SessionRecoveryTaskService } from "../task-service.js";
 import { SessionRecoveryAgentService, recoveryTargetSnapshot } from "../agent-service.js";
@@ -17,15 +17,17 @@ const actor = { userId: "owner", isAdmin: false };
 const request = { event_id: "dispatch-fixture", tc_fault_label: null, delivery_key: "initial-1", diagnosis: "原任务执行受阻",
   target: { entity_id: "owner", bot_id: "default", env: "prod", engine: "OC" }, session_key: "agent:main:session:original" };
 let db: SqliteDatabase, tasks: SessionRecoveryTaskRepository, service: SessionRecoveryTaskService, agent: SessionRecoveryAgentService;
+let artifacts: RecoveryArtifactStore;
 let ais: AisExecutor, runtime: BotRuntime, target: ResolvedBotTarget;
 
 beforeEach(async () => {
   db = new SqliteDatabase(new Database(":memory:")); await runMigrations(db, "sqlite");
   const repo = new EvolveRepository(db), objects = new Map<string, Buffer>();
-  tasks = new SessionRecoveryTaskRepository(db, repo, {
+  artifacts = {
     putObject: async (key, content) => { objects.set(key, Buffer.from(content)); return { etag: null }; },
     getObject: async key => ({ content: objects.get(key)!, etag: null, contentType: "application/json" }),
-  });
+  };
+  tasks = new SessionRecoveryTaskRepository(db, repo, artifacts);
   target = { provider: "arca", environment: "prod", ownerId: "owner", botId: "default",
     deviceId: "fixture", bindingId: "binding", sandboxId: "sandbox", activeEngine: "openclaw" };
   runtime = { sendMessage: vi.fn(), request: vi.fn(), executeShell: vi.fn() };
@@ -270,4 +272,134 @@ it.each([
   expect(events.filter(event => event.event === "EXECUTION_FAILED")).toHaveLength(1);
   expect(JSON.stringify(events)).not.toMatch(/PRIVATE_SESSION_BODY|PRIVATE_TICKET/);
   expect((await tasks.find(task_id))!.status).toBe("failed");
+});
+
+it("records unknown guidance delivery with its transport code without exposing message or raw error content", async () => {
+  const ack = await service.create(request, actor);
+  await vi.waitFor(async () => expect((await tasks.find(ack.task_id))?.execution?.jobId).toBe("job-1"));
+  const task = (await tasks.find(ack.task_id))!;
+  const logs = vi.mocked(logRepairEvent).mockClear();
+  vi.mocked(runtime.sendMessage).mockRejectedValue(new TypeError("PRIVATE_PROVIDER_RESPONSE", { cause: { code: "ECONNRESET" } }));
+  const result = await agent.retryMessage(task, { clientRequestId: "send-unknown", purpose: "继续原任务", message: "PRIVATE_GUIDANCE" });
+  expect(result).toMatchObject({ status: "unknown", result: { status: "unknown" } });
+  expect(logs).toHaveBeenCalledWith("session-recovery", "session_recovery_message", "send_failed", expect.objectContaining({
+    taskId: task.taskId, deliveryKey: task.request.delivery_key, dispatched: true, status: "unknown", transportCode: "ECONNRESET" }));
+  expect(JSON.stringify(logs.mock.calls)).not.toContain("PRIVATE_");
+});
+
+async function liveWorker() {
+  const ack = await service.create(request, actor);
+  await vi.waitFor(async () => expect((await tasks.find(ack.task_id))?.execution?.jobId).toBe("job-1"));
+  const task = (await tasks.find(ack.task_id))!;
+  const envelope = JSON.parse(vi.mocked(ais.execute).mock.calls[0][1]["${clawevolve_params}"]);
+  return { task, ticket: envelope.input.credentials.executionTicket as string };
+}
+
+it.each(["successor", "ended", "invalidated", "expired", "phase", "ticket"])("rejects an already verified report after %s changes without releasing or reporting", async change => {
+  const { task, ticket } = await liveWorker();
+  const observing = (await tasks.update(task.taskId, task.version, value => ({ ...value, phase: "observe", version: value.version + 1 })))!;
+  const verified = await agent.verify(task.taskId, observing.execution!.executionId, ticket);
+  const current = (await tasks.update(task.taskId, verified.version, value => ({ ...value, version: value.version + 1,
+    phase: change === "phase" ? "verify" : value.phase,
+    execution: { ...value.execution!,
+      ...(change === "successor" ? { executionId: "successor" } : {}),
+      ...(change === "ended" ? { state: "ended" as const } : {}),
+      ...(change === "invalidated" ? { invalidatedAt: 1 } : {}),
+      ...(change === "expired" ? { leaseExpiresAt: 1 } : {}),
+      ...(change === "ticket" ? { ticketDigest: "0".repeat(64) } : {}),
+    } })))!;
+  const release = vi.spyOn(agent, "release"), report = vi.spyOn(service, "reportResult");
+  await expect(agent.report(verified, { kind: "observation", phase: "observe", judgment: {
+    delivery: "unconfirmed", response: "unknown", effect: "unknown", summary: "旧结果", evidence_ids: [],
+  } })).rejects.toMatchObject({ status: 409, code: "recovery_execution_conflict" });
+  expect((await tasks.find(task.taskId))!.version).toBe(current.version);
+  expect((await tasks.find(task.taskId))!.execution).toEqual(current.execution);
+  expect(release).not.toHaveBeenCalled(); expect(report).not.toHaveBeenCalled();
+});
+
+it("retries the same execution's business report after a concurrent heartbeat version change", async () => {
+  const { task, ticket } = await liveWorker();
+  const observing = (await tasks.update(task.taskId, task.version, value => ({ ...value, phase: "observe", version: value.version + 1 })))!;
+  const verified = await agent.verify(task.taskId, observing.execution!.executionId, ticket);
+  await agent.heartbeat(task.taskId, verified.execution!.executionId, ticket, "observer");
+  await expect(agent.report(verified, { kind: "observation", phase: "observe", judgment: {
+    delivery: "unconfirmed", response: "unknown", effect: "unknown", summary: "同一执行的新观察", evidence_ids: [],
+  } })).resolves.toEqual({ ok: true });
+  expect((await tasks.find(task.taskId))!.execution).toMatchObject({ executionId: verified.execution!.executionId, ccSessionId: "observer" });
+  expect((await tasks.find(task.taskId))!.judgment?.summary).toBe("同一执行的新观察");
+});
+
+it("renews a heartbeat with one task update and no artifact or phase-report dependency", async () => {
+  const { task, ticket } = await liveWorker();
+  const [before] = await db.query<{ config_json: string }>("SELECT config_json FROM ce_tasks WHERE task_id = ?", [task.taskId]);
+  const get = vi.spyOn(artifacts, "getObject").mockRejectedValue(new Error("OSS unavailable"));
+  const put = vi.spyOn(artifacts, "putObject"), exec = vi.spyOn(SqliteDatabase.prototype, "exec");
+  expect(await agent.heartbeat(task.taskId, task.execution!.executionId, ticket, "observer")).toMatchObject({ state: "running" });
+  expect(get).not.toHaveBeenCalled(); expect(put).not.toHaveBeenCalled();
+  expect(exec.mock.calls.filter(([sql]) => /^UPDATE/.test(sql))).toEqual([
+    [expect.stringContaining("UPDATE ce_tasks SET config_json"), expect.any(Array)],
+  ]);
+  const [after] = await db.query<{ config_json: string }>("SELECT config_json FROM ce_tasks WHERE task_id = ?", [task.taskId]);
+  const { execution: oldExecution, version: oldVersion, ...oldFacts } = JSON.parse(before.config_json);
+  const { execution: renewed, version, ...facts } = JSON.parse(after.config_json);
+  expect(facts).toEqual(oldFacts); expect(version).toBe(oldVersion + 1);
+  expect(renewed).toMatchObject({ ...oldExecution, ccSessionId: "observer", state: "running", lastHeartbeatAt: expect.any(Number), leaseExpiresAt: expect.any(Number) });
+});
+
+it.each(["ended", "canceled", "successor", "expired", "invalidated", "wrong-ticket"])("does not renew a heartbeat for %s", async change => {
+  const { task, ticket } = await liveWorker();
+  const updated = (await tasks.update(task.taskId, task.version, value => ({ ...value, version: value.version + 1,
+    ...(change === "canceled" ? { status: "canceled" as const } : {}), execution: { ...value.execution!,
+      ...(change === "ended" ? { state: "ended" as const, invalidatedAt: 1 } : {}),
+      ...(change === "successor" ? { executionId: "successor" } : {}),
+      ...(change === "expired" ? { leaseExpiresAt: 1 } : {}),
+      ...(change === "invalidated" ? { invalidatedAt: 1 } : {}),
+    } })))!;
+  const result = agent.heartbeat(task.taskId, task.execution!.executionId, change === "wrong-ticket" ? "wrong" : ticket);
+  if (["ended", "canceled"].includes(change)) expect(await result).toEqual({ state: "ended" });
+  else await expect(result).rejects.toMatchObject({ status: 401 });
+  expect((await tasks.find(task.taskId))!.version).toBe(updated.version);
+});
+
+it.each([
+  { kind: "blocked", summary: "Old assess report" },
+  { kind: "blocked", reason: "user_continued", summary: "Old user report", evidence_ids: [] },
+  { kind: "blocked", reason: "target_unavailable", summary: "Old target report", evidence_ids: [] },
+  { kind: "owner_handoff", summary: "Old handoff", evidence_ids: [] },
+  { kind: "owner_handoff", summary: "Old owner request", evidence_ids: [], owner_request: { reason: "permission", instructions: "Owner action" } },
+])("rejects an in-flight $kind / $reason from the previous phase of the same execution", async body => {
+  const { task, ticket } = await liveWorker();
+  const verified = await agent.verify(task.taskId, task.execution!.executionId, ticket);
+  const current = (await tasks.update(task.taskId, task.version, value => ({ ...value, phase: "observe", version: value.version + 1 })))!;
+  const release = vi.spyOn(agent, "release"), report = vi.spyOn(service, "reportResult");
+  await expect(agent.report(verified, { ...body, phase: "assess" })).rejects.toMatchObject({ status: 409, code: "recovery_execution_conflict" });
+  expect((await tasks.find(task.taskId))!.version).toBe(current.version);
+  expect((await tasks.find(task.taskId))!.status).toBe("running");
+  expect(release).not.toHaveBeenCalled(); expect(report).not.toHaveBeenCalled();
+});
+
+it("rejects a previously verified blocked report after its lease expires", async () => {
+  const { task, ticket } = await liveWorker();
+  const verified = await agent.verify(task.taskId, task.execution!.executionId, ticket);
+  await tasks.update(task.taskId, task.version, value => ({ ...value, version: value.version + 1,
+    execution: { ...value.execution!, leaseExpiresAt: 1 } }));
+  await expect(agent.report(verified, { kind: "blocked", phase: "assess", summary: "Old blocked report" }))
+    .rejects.toMatchObject({ status: 409, code: "recovery_execution_conflict" });
+  expect((await tasks.find(task.taskId))!.status).toBe("running");
+});
+
+it.each(["capacity", "credentials"])("preserves the existing task config %s guard in lightweight heartbeats", async guard => {
+  const { task, ticket } = await liveWorker();
+  if (guard === "capacity") {
+    const [row] = await db.query<{ config_json: string }>("SELECT config_json FROM ce_tasks WHERE task_id = ?", [task.taskId]);
+    const state = JSON.parse(row.config_json);
+    state.request.diagnosis += "x".repeat(59900 - Buffer.byteLength(row.config_json, "utf8"));
+    await db.exec("UPDATE ce_tasks SET config_json = ? WHERE task_id = ?", [JSON.stringify(state), task.taskId]);
+  }
+  const sessionId = guard === "capacity" ? "s".repeat(255) : `sk-${"a".repeat(48)}`;
+  const [before] = await db.query<{ config_json: string }>("SELECT config_json FROM ce_tasks WHERE task_id = ?", [task.taskId]);
+  await expect(agent.heartbeat(task.taskId, task.execution!.executionId, ticket, sessionId))
+    .rejects.toThrow(guard === "capacity" ? "capacity" : "credentials");
+  const [after] = await db.query<{ config_json: string }>("SELECT config_json FROM ce_tasks WHERE task_id = ?", [task.taskId]);
+  expect(after.config_json).toBe(before.config_json);
 });

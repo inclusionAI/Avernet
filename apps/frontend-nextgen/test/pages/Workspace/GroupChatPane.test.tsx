@@ -331,19 +331,21 @@ describe('GroupChatPane', () => {
     renderPane();
 
     expect(screen.getByTestId('task-linked-session')).toHaveTextContent('bcs_grp_902:round:2');
-    expect(screen.queryByRole('group', { name: /主站协作群/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('group', { name: `会话 ${session.title}` })).not.toBeInTheDocument();
     expect(screen.getByTestId('panel-slot')).toBeInTheDocument();
     expect(mockPanelRenderCount).toBeGreaterThan(0);
     const linkedPanelRenderCount = mockPanelRenderCount;
 
     fireEvent.click(screen.getByRole('button', { name: 'close-linked' }));
     expect(screen.queryByTestId('task-linked-session')).not.toBeInTheDocument();
-    expect(screen.getByRole('group', { name: /主站协作群/ })).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: `会话 ${session.title}` })).toBeInTheDocument();
     expect(mockPanelRenderCount).toBeGreaterThan(linkedPanelRenderCount);
   });
-  it('header 呈现群身份 chip（群名），不显会话标题（artboard-010 口径，会话由 Key 胶囊表达）', () => {
+  it('header 在已选会话时显示会话标题与会话 ID', () => {
     renderPane();
-    expect(screen.getByRole('group', { name: /主站协作群/ })).toBeInTheDocument();
+    const chip = screen.getByRole('group', { name: `会话 ${session.title}` });
+    expect(within(chip).getByText(session.title)).toBeInTheDocument();
+    expect(within(chip).getByText(session.sessionId)).toBeInTheDocument();
   });
 
   it('shows Driver processing for a free-chat group independently from user request state', () => {
@@ -819,12 +821,13 @@ describe('GroupChatBubble avatar wiring', () => {
     mockBubbleRenders.length = 0;
     render(
       <GroupChatBubble
-        message={{ id: 'm-user', role: 'user', content: 'hi', status: 'history' } as never}
+        message={{ id: 'm-user', role: 'user', content: 'hi', status: 'history', extra: { senderId: 'human_123' } } as never}
         isLastMessage
         isRequesting={false}
         group={group}
         participants={[]}
         userAvatarUrl="https://example.test/current-user.png"
+        userIdentityId="123"
       />,
     );
 

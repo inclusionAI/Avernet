@@ -1,5 +1,6 @@
 import { botWorkshopService, type BotDomain } from '@/services/botWorkshop';
 import { history } from '@umijs/max';
+import { markRequestReady } from '@/tracking/perf';
 import { useCallback, useEffect, useState } from 'react';
 import { toast } from 'sonner';
 
@@ -24,6 +25,7 @@ export function useBotWorkshopDetail(
       setError(reason instanceof Error ? reason.message : 'Bot 详情加载失败');
     } finally {
       setLoading(false);
+      markRequestReady('workshop/bot-detail'); // 成败均回执：page_ready 终态可观测
     }
   }, [currentUserId, enabled, id, ownerId]);
   useEffect(() => {

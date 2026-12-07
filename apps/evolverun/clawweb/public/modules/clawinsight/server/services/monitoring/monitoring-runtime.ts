@@ -1,3 +1,5 @@
+import { MonitoringRecordsRepository } from '../../repositories/monitoring-records-repository.js';
+import { createMonitoringRecordsService, type MonitoringRecordsApi } from './records.js';
 /** Composition root. Host-owned connections/identity; lazy, fail-closed, no implicit DB fallback. */
 import { AppConfigRepository } from '@avernet/clawevolve/server/repositories/app-config-repository';
 import type { Request } from 'express';
@@ -5,11 +7,12 @@ import { getRepositories, type IDatabase } from '@avernet/clawweb-shared/server/
 import { MonitoringRepository } from '../../repositories/monitoring-repository.js';
 import { BotDiagnosisRecoveryConfigRepository } from '../../repositories/bot-diagnosis-recovery-config-repository.js';
 import { type MonitoringApi, type MonitoringRecoveryTrigger, MonitoringError } from './contracts.js';
-import type { DirectoryScope, LegacyReportBinding, MonitoringBotDirectory, MonitoringBrowserApi, MonitoringPrincipal } from './directory-contracts.js';
+import type { DirectoryScope, LegacyReportBinding, MonitoringBotDirectory, MonitoringBrowserApi, MonitoringPrincipal, MonitoringSpaceSettings } from './directory-contracts.js';
 import { createMonitoringService } from './monitoring-service.js';
 import { createMonitoringBrowserService } from './monitoring-browser-service.js';
 import { createTargetResolver } from './target-resolver.js';
 import { createMonitoringReferences } from './target-ref.js';
+import type { BotEnabledNotifier } from './bot-config-service.js';
 
 /** Trusted host integration, registered at bootstrap, not from request JSON/headers. */
 export type MonitoringIntegration = {
@@ -19,6 +22,8 @@ export type MonitoringIntegration = {
   isolatedStorageTenant: string;
   bindings?: readonly LegacyReportBinding[];
   recovery?: MonitoringRecoveryTrigger;
+  onBotEnabled?: BotEnabledNotifier;
+  spaceSettings?: MonitoringSpaceSettings;
   principal: (request: Request) => Promise<MonitoringPrincipal>;
 };
 let configuredIntegration: MonitoringIntegration | null = null;
@@ -31,6 +36,7 @@ export function configureMonitoringIntegration(integration: MonitoringIntegratio
 }
 export type MonitoringRuntime = {
   service: MonitoringApi | null;
+  records?: MonitoringRecordsApi;
   browser?: MonitoringBrowserApi;
   principal?: (request: Request) => Promise<MonitoringPrincipal>;
 };
@@ -39,7 +45,7 @@ export function createMonitoringRuntime(
   now: () => number = Date.now,
   supplied?: MonitoringIntegration,
 ): MonitoringRuntime {
-  let assembled: { service: MonitoringApi; browser: MonitoringBrowserApi; integration: MonitoringIntegration } | null = null;
+  let assembled: { service: MonitoringApi; browser: MonitoringBrowserApi; records: MonitoringRecordsApi; integration: MonitoringIntegration } | null = null;
   const services = () => {
     if (assembled) return assembled;
     try {
@@ -51,8 +57,8 @@ export function createMonitoringRuntime(
       const repository = new MonitoringRepository(getDb());
       const resolver = createTargetResolver(integration.directory, integration.scope, integration.bindings);
       const references = createMonitoringReferences(now);
-      assembled = { integration, service: createMonitoringService(repository, resolver, now, integration.recovery),
-        browser: createMonitoringBrowserService(repository, integration.directory, references, integration.scope, now, new BotDiagnosisRecoveryConfigRepository(getDb()), new AppConfigRepository(getDb())) };
+      assembled = { records: createMonitoringRecordsService(new MonitoringRecordsRepository(getDb()), integration.spaceSettings, integration.scope, now), integration, service: createMonitoringService(repository, resolver, now, integration.recovery),
+        browser: createMonitoringBrowserService(repository, integration.directory, references, integration.scope, now, new BotDiagnosisRecoveryConfigRepository(getDb()), new AppConfigRepository(getDb()), integration.onBotEnabled, integration.spaceSettings) };
       return assembled;
     } catch (error) {
       if (error instanceof MonitoringError) throw error;
@@ -60,6 +66,7 @@ export function createMonitoringRuntime(
     }
   };
   return {
+    records: { list: async (...args) => services().records.list(...args), detail: async (...args) => services().records.detail(...args) },
     service: {
       bots: async () => services().service.bots(),
       reportRecoveryResult: async (...args) => services().service.reportRecoveryResult(...args),

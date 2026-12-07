@@ -5,7 +5,12 @@ import { mapBotDto } from '@/services/botWorkshop/botMapper';
 import '@testing-library/jest-dom';
 import { fireEvent, render, screen } from '@testing-library/react';
 
-const createBot = (engine: string, botType: 'service' | 'personal', canOpenEvalHistory: boolean) => {
+const createBot = (
+  engine: string,
+  botType: 'service' | 'personal',
+  canOpenEvalHistory = false,
+  canOpenServiceBotEvaluation = false,
+) => {
   const bot = mapBotDto({
     bot_id: 'evaluation-bot',
     bot_name: 'Evaluation Bot',
@@ -16,6 +21,7 @@ const createBot = (engine: string, botType: 'service' | 'personal', canOpenEvalH
     actions: ['view', 'chat'],
   }).item;
   bot.canOpenEvalHistory = canOpenEvalHistory;
+  bot.canOpenServiceBotEvaluation = canOpenServiceBotEvaluation;
   return bot;
 };
 
@@ -35,7 +41,45 @@ const renderMenu = (bot: ReturnType<typeof createBot>) => {
 };
 
 describe('Bot management evaluation history', () => {
-  test('openclaw service bot shows its authorized evaluation history entry', () => {
+  test('service draft bot with edit permission can start evaluation', () => {
+    const bot = createBot('openclaw', 'service', true, true);
+    bot.lifecycle = 'draft';
+    const onClose = jest.fn();
+    const onOpenEvaluation = jest.fn();
+    render(
+      <BotManagementRuntimeItems
+        bot={bot}
+        lockedByOther={false}
+        onClose={onClose}
+        onConfirm={jest.fn()}
+        onOpenEvaluation={onOpenEvaluation}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: '发起评测' }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(onOpenEvaluation).toHaveBeenCalledWith(bot);
+  });
+
+  test('service draft bot without edit permission hides start evaluation', () => {
+    const bot = createBot('openclaw', 'service', false, false);
+    bot.lifecycle = 'draft';
+    const onOpenEvaluation = jest.fn();
+    render(
+      <BotManagementRuntimeItems
+        bot={bot}
+        lockedByOther={false}
+        onClose={jest.fn()}
+        onConfirm={jest.fn()}
+        onOpenEvaluation={onOpenEvaluation}
+      />,
+    );
+
+    expect(screen.queryByRole('button', { name: '发起评测' })).not.toBeInTheDocument();
+    expect(onOpenEvaluation).not.toHaveBeenCalled();
+  });
+
+  test('openclaw service bot with edit permission shows history entry', () => {
     const bot = createBot('openclaw', 'service', true);
     const { onClose, onOpenEvalHistory } = renderMenu(bot);
 
@@ -46,6 +90,15 @@ describe('Bot management evaluation history', () => {
     expect(onOpenEvalHistory).toHaveBeenCalledWith(bot);
   });
 
+  test('service bot without edit permission hides evaluation history', () => {
+    const { onOpenEvalHistory } = renderMenu(
+      createBot('openclaw', 'service', false, false),
+    );
+
+    expect(screen.queryByRole('button', { name: '历史评测记录' })).not.toBeInTheDocument();
+    expect(onOpenEvalHistory).not.toHaveBeenCalled();
+  });
+
   test.each([
     ['aicoding', 'service'],
     ['applicationcoding', 'service'],
@@ -53,7 +106,7 @@ describe('Bot management evaluation history', () => {
     ['claude_code', 'personal'],
     ['openclaw', 'personal'],
   ] as const)('%s %s bot hides evaluation history', (engine, botType) => {
-    const { onOpenEvalHistory } = renderMenu(createBot(engine, botType, false));
+    const { onOpenEvalHistory } = renderMenu(createBot(engine, botType, false, false));
 
     expect(screen.queryByRole('button', { name: '历史评测记录' })).not.toBeInTheDocument();
     expect(onOpenEvalHistory).not.toHaveBeenCalled();

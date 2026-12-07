@@ -428,6 +428,7 @@ impl BotControlPlaneRepoPort for MemoryBotRepo {
             token,
             created_by,
             record_env,
+            registration_env,
             mut user_visibility,
             mut friend_ext,
             mut friend_check_in_strategy,
@@ -444,7 +445,8 @@ impl BotControlPlaneRepoPort for MemoryBotRepo {
                 bot.capabilities.clone(),
                 bot.session_token.clone(),
                 bot.created_by.clone(),
-                record_env,
+                record_env.clone(),
+                (bot.actor_kind == ActorKind::Bot).then_some(record_env),
                 bot.user_visibility,
                 bot.friend_ext.clone(),
                 bot.friend_check_in_strategy,
@@ -509,6 +511,7 @@ impl BotControlPlaneRepoPort for MemoryBotRepo {
             .map(|audit| audit.0)
             .unwrap_or(now);
         let persisted = PersistedCapabilities {
+            registration_env,
             bot_id: bot_id.to_string(),
             name: capabilities.name.clone(),
             summary: capabilities.summary.clone(),

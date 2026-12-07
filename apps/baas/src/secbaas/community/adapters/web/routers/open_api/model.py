@@ -6,6 +6,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field
 
 from secbaas.community.api import ApiResponse
+from secbaas.community.api.bot_runtime import SessionRuntimeStatus
 
 
 class RunRequest(BaseModel):
@@ -234,6 +235,40 @@ class MessageResultResponse(ApiResponse[MessageResultResponseData]):
     )
 
 
+class MessagePollResponseData(MessageResultResponseData):
+    """Open API polling result; not used by Gateway."""
+
+    error_code: str | None = Field(
+        description="Original error code or DEFAULT for FAILED; null otherwise"
+    )
+
+
+class MessagePollResponse(ApiResponse[MessagePollResponseData]):
+    """Open API message polling response."""
+
+    data: MessagePollResponseData | None = Field(
+        default=None, description="Message result data"
+    )
+
+
+class MessageAbortResponseData(BaseModel):
+    """Message abort response data"""
+
+    aborted: bool = Field(description="Whether at least one running run was aborted")
+    aborted_run_ids: list[str] = Field(
+        default_factory=list,
+        description="IDs of runs actually aborted by this request",
+    )
+
+
+class MessageAbortResponse(ApiResponse[MessageAbortResponseData]):
+    """Message abort response"""
+
+    data: MessageAbortResponseData | None = Field(
+        default=None, description="Response data"
+    )
+
+
 class SessionQueryResponseData(BaseModel):
     """Session query response data"""
 
@@ -313,3 +348,9 @@ class SessionListResponse(ApiResponse[SessionListResponseData]):
     data: SessionListResponseData | None = Field(
         default=None, description="Response data"
     )
+
+
+class SessionRuntimeStatusResponse(ApiResponse[SessionRuntimeStatus]):
+    """Live observation, not a persisted message result."""
+
+    data: SessionRuntimeStatus | None = None

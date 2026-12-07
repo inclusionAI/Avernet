@@ -8,7 +8,7 @@ export type MonitoringPrincipal = {
   tenant: string; allowedTargetEnvs: readonly string[];
 };
 export type DirectoryScope = { tenant: string; allowedTargetEnvs: readonly string[] };
-export type DirectoryBot = MonitoringTarget & { directoryId: string; activeEngine: string; botName: string; ownerId: string; ownerName: string | null; botType?: string | null };
+export type DirectoryBot = MonitoringTarget & { directoryId: string; activeEngine: string; botName: string; ownerId: string; ownerName: string | null; botType?: string | null; ownerVerified?: boolean; isCollaborator?: boolean };
 export type BotScope = 'mine' | 'monitored' | 'all';
 export type DirectorySearch = {
   principal: MonitoringPrincipal; scope: BotScope; q: string; limit: number; after: string | null;
@@ -38,11 +38,30 @@ export interface MonitoringReferences {
 }
 export type BotOption = {
   botRef: string; botName: string; botId: string; ownerId: string; env: string;
+  activeEngine?: string; botType?: string | null;
+  /** Optional host-verified presentation metadata, never configuration authority. */
+  ownerVerified?: boolean; isCollaborator?: boolean;
   isServiceBot?: boolean;
+  configurationDisabledReason?: string;
+  canConfigure?: boolean;
   enrollmentState: 'ENROLLED' | 'NOT_ENROLLED'; monitoring: MonitoringSummary | null;
   configuration?: { diagnosisEnabled: boolean; recoveryEnabled: boolean; version: number };
   capabilities: { canView: true; canRequestEnrollment: boolean };
 };
+/** The host verifies current Space membership and exact Bot assignment and Editor standing. */
+export type MonitoringSpaceBotRead = {
+  bots: DirectoryBot[];
+  /** Display-only, request-scoped batch authorization; settings writes always reauthorize. */
+  configurableBots(bots: readonly DirectoryBot[]): Promise<DirectoryBot[]>;
+};
+export interface MonitoringSpaceSettings {
+  listBots(principal: MonitoringPrincipal, spaceId: string): Promise<DirectoryBot[]>;
+  configurableBot(principal: MonitoringPrincipal, spaceId: string, bot: DirectoryBot): Promise<DirectoryBot | null>;
+}
+/** New host read API can ship before consumers switch to it. */
+export interface MonitoringSpaceBrowserSettings extends MonitoringSpaceSettings {
+  readBots(principal: MonitoringPrincipal, spaceId: string): Promise<MonitoringSpaceBotRead>;
+}
 export type BotOptionsPage = { items: BotOption[]; nextCursor: string | null; window: MonitoringWindow };
 /** Service API: authenticated monitoring reads and Bot configuration writes. */
 export interface MonitoringBrowserApi {

@@ -20,6 +20,7 @@ modules that import it. Built from the actual import graph.
 - `agentclaw.community.core.cron`
 - `agentclaw.community.core.devices`
 - `agentclaw.community.core.repository`
+- `agentclaw.community.core.service_bot`
 - `agentclaw.community.core.skill_center`
 
 ## `agentclaw.community.core.acli_clis`
@@ -85,6 +86,12 @@ _No dependents in the boundary-significant set._
 - `agentclaw.community.core.mcp`
 - `agentclaw.community.core.skill_center`
 
+## `agentclaw.community.core.bot_dormant`
+
+- `agentclaw.community.api`
+- `agentclaw.community.core.bot_management`
+- `agentclaw.community.core.repository`
+
 ## `agentclaw.community.core.bot_genome`
 
 - `agentclaw.community.api`
@@ -104,6 +111,7 @@ _No dependents in the boundary-significant set._
 - `agentclaw.community.core.bot_app_grant`
 - `agentclaw.community.core.bot_collaborator.manager_sync`
 - `agentclaw.community.core.bot_config_manifest`
+- `agentclaw.community.core.bot_dormant`
 - `agentclaw.community.core.bot_management.ownership_sync`
 - `agentclaw.community.core.bot_overview`
 - `agentclaw.community.core.bot_public`
@@ -181,6 +189,7 @@ _No dependents in the boundary-significant set._
 
 - `agentclaw.community.api`
 - `agentclaw.community.core.aicoding`
+- `agentclaw.community.core.apply_engine`
 - `agentclaw.community.core.bot_management`
 - `agentclaw.community.core.bot_public`
 - `agentclaw.community.core.channel`
@@ -200,6 +209,7 @@ _No dependents in the boundary-significant set._
 ## `agentclaw.community.core.engine_runtime`
 
 - `agentclaw.community.api`
+- `agentclaw.community.core.aicoding`
 - `agentclaw.community.core.bot_management`
 - `agentclaw.community.core.bot_overview`
 - `agentclaw.community.core.cron`
@@ -259,6 +269,7 @@ _No dependents in the boundary-significant set._
 
 - `agentclaw.community.core.apply_engine`
 - `agentclaw.community.core.bot_genome`
+- `agentclaw.community.core.devices`
 - `agentclaw.community.core.repository`
 - `agentclaw.community.core.resources`
 - `agentclaw.community.core.skill_center`
@@ -274,6 +285,7 @@ _No dependents in the boundary-significant set._
 - `agentclaw.community.core.bot_chat`
 - `agentclaw.community.core.bot_collaborator.manager_sync`
 - `agentclaw.community.core.bot_config_manifest`
+- `agentclaw.community.core.bot_dormant`
 - `agentclaw.community.core.bot_genome`
 - `agentclaw.community.core.bot_knowledge`
 - `agentclaw.community.core.bot_management`
@@ -312,6 +324,7 @@ _No dependents in the boundary-significant set._
 - `agentclaw.community.api`
 - `agentclaw.community.core.acli_clis`
 - `agentclaw.community.core.aicoding`
+- `agentclaw.community.core.bot_dormant`
 - `agentclaw.community.core.bot_knowledge`
 - `agentclaw.community.core.bot_management`
 - `agentclaw.community.core.cron`
@@ -336,6 +349,7 @@ _No dependents in the boundary-significant set._
 - `agentclaw.community.core.desktop_bot`
 - `agentclaw.community.core.expert_market`
 - `agentclaw.community.core.harness`
+- `agentclaw.community.core.mcp`
 - `agentclaw.community.core.repository`
 - `agentclaw.community.core.service_bot`
 - `agentclaw.community.plugins.local`
@@ -351,11 +365,20 @@ _No dependents in the boundary-significant set._
 - `agentclaw.community.core.repository`
 - `agentclaw.community.core.service_bot`
 
+## `agentclaw.community.core.task.context_collab.g2_keep_reliable_live.harness`
+
+_No dependents in the boundary-significant set._
+
+## `agentclaw.community.core.task.context_collab.l6_products.product_profile_service`
+
+- `agentclaw.community.api`
+
 ## `agentclaw.community.core.task_queue`
 
 - `agentclaw.community.core.acli_clis`
 - `agentclaw.community.core.apply_engine`
 - `agentclaw.community.core.bot_config_manifest`
+- `agentclaw.community.core.bot_dormant`
 - `agentclaw.community.core.bot_management`
 - `agentclaw.community.core.devices`
 - `agentclaw.community.core.repository`
@@ -398,6 +421,7 @@ _No dependents in the boundary-significant set._
 - `agentclaw.community.core.bot_chat`
 - `agentclaw.community.core.bot_collaborator.manager_sync`
 - `agentclaw.community.core.bot_config_manifest`
+- `agentclaw.community.core.bot_dormant`
 - `agentclaw.community.core.bot_knowledge`
 - `agentclaw.community.core.bot_management`
 - `agentclaw.community.core.bot_management.ownership_sync`

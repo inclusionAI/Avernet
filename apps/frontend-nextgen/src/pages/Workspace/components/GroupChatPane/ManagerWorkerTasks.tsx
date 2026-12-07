@@ -27,7 +27,7 @@ export function ManagerWorkerTasks({ session, messages, connected = true }: { se
   const running = model.tasks.filter((t) => t.status === 'running');
   const queued = model.tasks.filter((t) => t.status === 'queued');
   const unknown = model.tasks.filter((t) => t.status === 'unknown' && t.source !== 'receipt');
-  const receipts = model.tasks.filter((t) => t.source === 'receipt');
+  const receipts = model.tasks.filter((t) => t.source === 'receipt' && t.status === 'unknown');
   const latestRequestIndex = messages.reduce((last, message, index) => (message.role === 'user' ? index : last), -1);
   const currentReceipts = receipts.filter(
     (task) =>

@@ -2,6 +2,7 @@
 import TaskEscortPage from '@/pages/TaskEscort';
 import { backendRequest } from '@/services/backendApi/httpClient';
 import { taskEscortService } from '@/services/taskEscort/taskEscortService';
+import '@testing-library/jest-dom';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { history } from '@umijs/max';
 
@@ -36,7 +37,7 @@ jest.mock('@umijs/max', () => {
   };
 });
 jest.mock('@/hooks/taskEscortWorkspace/useTaskEscortWorkspaceScope', () => ({
-  useTaskEscortWorkspaceScope: () => ({ key: 'real-user:real-space', ready: true }),
+  useTaskEscortWorkspaceScope: () => ({ key: 'real-user:real-space', userId: 'real-user', ready: true }),
 }));
 jest.mock('@/services/backendApi/httpClient', () => ({ backendRequest: jest.fn() }));
 jest.mock('@/services/taskEscort/taskEscortService', () => ({
@@ -51,13 +52,20 @@ const expectDays = async (days: number) =>
   waitFor(() => {
     const params = latestOverview();
     expect((params?.to as number) - (params?.from as number)).toBe(days * 86400);
+    expect(Object.keys(params ?? {}).sort()).toEqual(['from', 'to']);
   });
 beforeEach(() => {
   jest.clearAllMocks();
   workspaceApi.listWorkflows.mockResolvedValue([]);
   workspaceApi.listFlowRuns.mockResolvedValue([]);
   request.mockImplementation(async (url, options) => {
-    if (url.endsWith('/runs/workflow-types')) return { workflows: [], total: 0, limit: 500, offset: 0 } as any;
+    if (url.endsWith('/runs/workflow-types'))
+      return {
+        workflows: [{ workflow_id: 'real-a', workflow_title: '真实工作流 A' }],
+        total: 1,
+        limit: 500,
+        offset: 0,
+      } as any;
     if (url.endsWith('/overview')) return { totalRuns: 1234, statusDistribution: {}, successRate: 0.875 } as any;
     if (url.endsWith('/daily-trend')) return { ...options?.params, dates: [] } as any;
     if (url.endsWith('/failure-hotspots')) return { ...options?.params, hotspots: [] } as any;
@@ -65,11 +73,13 @@ beforeEach(() => {
   });
 });
 it('honors a deep-linked 30d period on initial entry and on a simulated reload', async () => {
-  history.replace('/evolution-factory/task-escort?view=dashboard&period=30d&demo=1');
+  history.replace('/evolution-factory/task-escort?view=dashboard&period=30d&workflowId=real-a&demo=1#keep');
   const first = render(<TaskEscortPage />);
   await screen.findByText('1,234');
   expect(screen.getByRole('button', { name: '30天' }).getAttribute('aria-pressed')).toBe('true');
   await expectDays(30);
+  expect(new URLSearchParams(history.location.search).get('workflowId')).toBe('real-a');
+  expect(history.location.hash).toBe('#keep');
   first.unmount();
   request.mockClear();
   render(<TaskEscortPage />);
@@ -89,12 +99,38 @@ it('writes the shared period, preserves it away/back, and restores global reques
   expect(screen.getByRole('button', { name: '30天' }).getAttribute('aria-pressed')).toBe('true');
   act(() => history.forward());
   await expectDays(7);
-  fireEvent.click(screen.getByRole('button', { name: '运行概览' }));
-  await screen.findByText('暂无可访问的工作流');
+  fireEvent.click(screen.getByRole('tab', { name: '运行概览' }));
+  await screen.findAllByText('real-a');
+  expect(new URLSearchParams(history.location.search).get('view')).toBe('runs');
   expect(new URLSearchParams(history.location.search).get('period')).toBe('7d');
-  fireEvent.click(screen.getByRole('button', { name: '数据大盘' }));
+  expect(new URLSearchParams(history.location.search).get('keep')).toBe('yes');
+  expect(history.location.hash).toBe('#detail');
+  expect(screen.queryByRole('tab', { name: '数据大盘' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: '数据大盘' })).not.toBeInTheDocument();
+  const runsSearch = history.location.search;
+  // Dashboard is intentionally deep-link-only, not one of the six workflow tabs.
+  const dashboardQuery = new URLSearchParams(runsSearch);
+  dashboardQuery.set('view', 'dashboard');
+  dashboardQuery.delete('tab');
+  dashboardQuery.delete('evoTab');
+  const overviewReads = () => request.mock.calls.filter(([url]) => url.endsWith('/dashboard/overview')).length;
+  const beforeReturn = overviewReads();
+  act(() => history.push(`${history.location.pathname}?${dashboardQuery}${history.location.hash}`));
   await screen.findByText('1,234');
+  await waitFor(() => expect(overviewReads()).toBeGreaterThan(beforeReturn));
   await expectDays(7);
+  expect(new URLSearchParams(history.location.search).get('view')).toBe('dashboard');
+  expect(new URLSearchParams(history.location.search).get('period')).toBe('7d');
+  act(() => history.back());
+  await screen.findAllByText('real-a');
+  expect(history.location.search).toBe(runsSearch);
+  expect(screen.getByRole('tab', { name: '运行概览', selected: true })).toBeInTheDocument();
+  const beforeForward = overviewReads();
+  act(() => history.forward());
+  await screen.findByText('1,234');
+  await waitFor(() => expect(overviewReads()).toBeGreaterThan(beforeForward));
+  await expectDays(7);
+  expect(screen.getByRole('button', { name: '7天' })).toHaveAttribute('aria-pressed', 'true');
   expect(new URLSearchParams(history.location.search).get('keep')).toBe('yes');
   expect(history.location.hash).toBe('#detail');
   expect(workspaceApi.listWorkflows).not.toHaveBeenCalled();

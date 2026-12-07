@@ -64,6 +64,16 @@ class RemoteKnowledgeContentService(KnowledgeContentServiceProtocol):
             headers=access.credentials,
         )
 
+    async def data_sources(
+        self, *, kb_id: str, access: ContentAccess, offset: int, limit: int
+    ):
+        return await self.client.call(
+            "GET",
+            self.path(kb_id, "/data-sources"),
+            headers=access.credentials,
+            params={"offset": offset, "limit": limit},
+        )
+
     async def sources(
         self,
         *,
@@ -173,6 +183,8 @@ class RemoteKnowledgeContentService(KnowledgeContentServiceProtocol):
         offset: int,
         limit: int,
         source: Literal["personal", "team"] | None = None,
+        pagination: Literal["cursor"] | None = None,
+        cursor: str | None = None,
     ):
         return await self.client.call(
             "GET",
@@ -183,6 +195,8 @@ class RemoteKnowledgeContentService(KnowledgeContentServiceProtocol):
                 "offset": offset,
                 "limit": limit,
                 **({"source": source} if source else {}),
+                **({"pagination": pagination} if pagination is not None else {}),
+                **({"cursor": cursor} if cursor is not None else {}),
             },
         )
 

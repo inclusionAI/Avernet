@@ -1,6 +1,14 @@
 #!/bin/bash
 # cli-stories.sh — Complete bcs-cli coverage organized as user journeys.
 
+E2E_TESTS_STORIES+=(story_session_group_page)
+story_session_group_page() {
+    local rc=0
+    get_bcs_cli_bin && python3 "$SCRIPT_DIR/session_group_page_story.py" \
+        --cli "$BCS_CLI_BIN_PATH" --binary "${BCS_BIN:-$SCRIPT_DIR/../../target/debug/bcs}" || rc=$?
+    assert_eq "Resumed CLI session pages its Groups; replay of a successful webhook delivery is rejected" "$rc" "0"
+}
+
 _cli_story_run() {
     local desc="$1" bot="$2"; shift 2
     info "CLI story: bcs-cli $*"
@@ -517,8 +525,10 @@ story_cli_operator_validates_channel_management() {
         TESTS_TOTAL=$((TESTS_TOTAL + 1))
         return
     fi
-    if [[ "$BCS_CLI_STDERR" == *"channel bridge is disabled"* && "$BCS_CLI_STDERR" != *"not-a-real-secret"* ]]; then
-        pass "CLI channel bind returns the redacted disabled-bridge contract"
+    # Accept both the fully-disabled bridge and the enabled-bridge-missing-provider
+    # contract: both are designed rejections with the same secret-redaction guarantee.
+    if [[ ( "$BCS_CLI_STDERR" == *"channel bridge is disabled"* || "$BCS_CLI_STDERR" == *"channel provider"*"is not available"* ) && "$BCS_CLI_STDERR" != *"not-a-real-secret"* ]]; then
+        pass "CLI channel bind returns the redacted disabled-bridge or missing-provider contract"
         TESTS_PASSED=$((TESTS_PASSED + 1))
     else
         fail "CLI channel bind error is unexpected or leaked its secret: $(printf '%s' "$BCS_CLI_STDERR" | head -c 240)"

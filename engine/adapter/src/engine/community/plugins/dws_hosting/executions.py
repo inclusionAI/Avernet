@@ -15,6 +15,7 @@ from engine.community.kernel.dws_hosting import Turn
 from engine.community.plugins.dws_hosting.database import HostingDatabase
 from engine.community.plugins.dws_hosting.state import SqliteHostingStateStore as State
 from engine.community.plugins.dws_hosting.dialogue import with_dialogue
+from engine.community.plugins.dws_hosting.expiry import expire_turn
 
 TERMINAL = {"resolved", "manual", "cancelled"}
 
@@ -22,6 +23,15 @@ TERMINAL = {"resolved", "manual", "cancelled"}
 class SqliteHostingExecutionStore:
     def __init__(self, state_dir: Path):
         self._database = HostingDatabase(state_dir)
+
+    def expire(
+        self, binding_id: str, turn_id: str, *, now_ms: int, before_dispatch: bool = False
+    ) -> bool:
+        State._check_time(now_ms)
+        with self._database.transaction() as db:
+            return expire_turn(
+                db, binding_id, turn_id, now_ms, before_dispatch=before_dispatch
+            )
 
     def record_scope(
         self, binding_id: str, turn_id: str, scope: HostingScope

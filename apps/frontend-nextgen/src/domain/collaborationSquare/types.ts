@@ -131,6 +131,8 @@ export interface PublicBot {
   id: string;
   /** 兼容缺少 bot_uuid 的历史数据时使用的好友申请 actor id。 */
   friendRequestBotId?: string;
+  /** 「申请中」对应的 pending 好友申请单号（sent pending 回填）；「重新申请」自救入口取消当前申请时使用。 */
+  pendingFriendRequestId?: string;
   name: string;
   ownerName: string;
   description: string;
@@ -161,6 +163,12 @@ export interface PublicBot {
    * 分享链接据此携带 audience 参数，深链落地时用于提前匹配浏览身份。
    */
   audience?: 'user' | 'bot';
+  /**
+   * Bot 运行类型（metadata/queries 记录的 bot_type；仅认识 'service' | 'personal'，
+   * 未知/无 metadata 记录保持 undefined）。自有 service Bot 建聊需带 stage=online
+   * 与聊天页读取口径对齐，见 openBotConversation。
+   */
+  botType?: 'service' | 'personal';
 }
 
 /** Return the stable identity used to isolate friend-request state for a public Bot card. */
@@ -282,6 +290,12 @@ export interface HumanBotActionContext {
 
 export interface FriendRequestResult {
   status: BotRelationshipStatus;
+  /**
+   * 本次申请新建的 pending 申请单号（申请响应 status=pending 时取 request_ids[0] 透传）。
+   * 「重新申请」重试链依赖它写回本地：不刷新单号时，第二次重试仍取消旧单（幂等空转），
+   * 新申请被后端 dedup 吸收，不再新建申请单/重发 owner 通知。
+   */
+  pendingRequestId?: string;
 }
 
 export interface OpenBotConversationResult {
@@ -291,6 +305,8 @@ export interface OpenBotConversationResult {
 /** 打开 Bot 单聊的附加选项：目标 Bot 归登录用户所有时不传 f_user_id（仅好友 Bot 传）。 */
 export interface OpenBotConversationOptions {
   isOwnedByLoggedInUser?: boolean;
+  /** 目标 Bot 运行类型（PublicBot.botType）：自有 service Bot 需以 stage=online 建聊。 */
+  botType?: 'service' | 'personal';
 }
 
 /** 创建公开协作群会话的表单入参（OpenAPI POST /groups/{group_id}/sessions body）。 */
@@ -344,6 +360,8 @@ export interface BotCatalogViewModel {
   reload: () => void;
   loadMore: () => void;
   primaryAction: (bot: PublicBot) => void;
+  /** 「申请中」重试入口（重新申请：取消当前 pending 申请并重新发起，触发 owner 通知重发）；缺省时卡片不提供该入口。 */
+  resubmitAction?: (bot: PublicBot) => void;
   share: (bot: PublicBot) => void;
   openProfile: (bot: PublicBot) => void;
   closeProfile: () => void;

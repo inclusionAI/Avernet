@@ -72,13 +72,13 @@ test('按需读取状态，直接选择操作并确认升级，刷新列表且�
   expect(load).not.toHaveBeenCalled();
   await openMenu();
   expect(screen.queryByText('发布与阶段推进')).not.toBeInTheDocument();
-  expect(screen.queryByText('V2 · 线上')).not.toBeInTheDocument();
+  expect(screen.queryByText('V2 · 正式运行')).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: '重启发布' })).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: '删除草稿' })).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: '创建升级草稿' }));
   expect(botEditorService.upgradeLifecycle).not.toHaveBeenCalled();
   const dialog = await screen.findByRole('alertdialog');
-  expect(within(dialog).getByText(/V2（线上）/)).toBeInTheDocument();
+  expect(within(dialog).getByText(/V2（正式运行）/)).toBeInTheDocument();
   fireEvent.click(within(dialog).getByRole('button', { name: '创建升级草稿' }));
   await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
   expect(botEditorService.upgradeLifecycle).toHaveBeenCalledWith(bot.id, 17, bot.ownerId);
@@ -140,9 +140,13 @@ test('锁定时不可执行发布操作', async () => {
   expect(screen.queryByRole('button', { name: '下线' })).not.toBeInTheDocument();
 });
 
-test('历史评测记录入口对无编辑权限用户置灰并展示说明', async () => {
+test('历史评测记录入口仅对有编辑权限用户可见', async () => {
   const openHistory = jest.fn();
-  const botWithoutPermission = { ...bot, canOpenEvalHistory: false, actions: ['view'] };
+  const botWithoutPermission = {
+    ...bot,
+    canOpenEvalHistory: false,
+    actions: ['view'],
+  };
 
   render(
     <BotManagementRuntimeItems
@@ -154,19 +158,7 @@ test('历史评测记录入口对无编辑权限用户置灰并展示说明', as
     />,
   );
 
-  const entry = screen.getByRole('button', { name: /历史评测记录/ });
-  expect(entry).toBeDisabled();
-  fireEvent.mouseMove(entry);
-  expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
-
-  const help = screen.getByLabelText('历史评测记录说明');
-  fireEvent.mouseMove(help);
-  fireEvent.pointerMove(help, { pointerType: 'mouse' });
-  expect(await screen.findByRole('tooltip')).toHaveTextContent(
-    '仅具有当前服务 Bot 编辑权限的人可查看历史评测记录',
-  );
-  fireEvent.click(entry);
-  expect(openHistory).not.toHaveBeenCalled();
+  expect(screen.queryByRole('button', { name: /历史评测记录/ })).not.toBeInTheDocument();
 
   const botWithPermission = {
     ...bot,
@@ -184,13 +176,12 @@ test('历史评测记录入口对无编辑权限用户置灰并展示说明', as
   );
 
   const historyEntries = screen.getAllByRole('button', { name: /历史评测记录/ });
-  expect(historyEntries).toHaveLength(2);
+  expect(historyEntries).toHaveLength(1);
   const enabledEntry = historyEntries.find((item) => !item.hasAttribute('disabled'));
   expect(enabledEntry).toBeDefined();
   fireEvent.click(enabledEntry!);
   expect(openHistory).toHaveBeenCalledTimes(1);
 });
-
 test('禁用删除支持整行悬停与键盘聚焦提示，不能触发删除', async () => {
   const confirm = jest.fn();
   render(
@@ -226,7 +217,7 @@ test('V2 行仅显示自身操作，不混入 V3 草稿操作', async () => {
   const { refresh } = setup();
   await openMenu();
   expect(screen.queryByText('V3 · 草稿')).not.toBeInTheDocument();
-  expect(screen.queryByRole('button', { name: '发布到预发' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: '提交试运行' })).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: '下线' }));
   fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: '下线' }));
   await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
@@ -267,12 +258,12 @@ test('V3 草稿行仅展示 V3 的预发操作', async () => {
   ]);
   const { refresh } = setup({ ...bot, cardId: 'bot-1:18', publicationVersion: 3, lifecycle: 'draft' });
   fireEvent.click(screen.getByRole('button', { name: '服务 Bot 发布状态' }));
-  await screen.findByRole('button', { name: '发布到预发' });
-  expect(screen.queryByText('V2 · 线上')).not.toBeInTheDocument();
+  await screen.findByRole('button', { name: '提交试运行' });
+  expect(screen.queryByText('V2 · 正式运行')).not.toBeInTheDocument();
   expect(screen.queryByText('V3 · 草稿')).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: '下线' })).not.toBeInTheDocument();
-  fireEvent.click(screen.getByRole('button', { name: '发布到预发' }));
-  fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: '发布到预发' }));
+  fireEvent.click(screen.getByRole('button', { name: '提交试运行' }));
+  fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: '提交试运行' }));
   await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
   expect(precheck).toHaveBeenCalledWith(bot.id, '3', bot.ownerId);
   expect(botEditorService.advanceLifecycle).toHaveBeenCalledWith(bot.id, 'prestable', bot.ownerId);
@@ -301,8 +292,8 @@ test('评测门禁未通过时拦截预发推进并引导评测', async () => {
     </BotStatusPublicationMenu>,
   );
   fireEvent.click(screen.getByRole('button', { name: '服务 Bot 发布状态' }));
-  fireEvent.click(await screen.findByRole('button', { name: '发布到预发' }));
-  fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: '发布到预发' }));
+  fireEvent.click(await screen.findByRole('button', { name: '提交试运行' }));
+  fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: '提交试运行' }));
   await waitFor(() => expect(precheck).toHaveBeenCalledWith(bot.id, '3', bot.ownerId));
   expect(blocked).toHaveBeenCalledWith(expect.objectContaining({ id: bot.id, publicationVersion: 3 }));
   expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
@@ -325,5 +316,48 @@ test('当前版本没有操作时，不展示其他版本的操作', async () =>
   setup();
   fireEvent.click(screen.getByRole('button', { name: '服务 Bot 发布状态' }));
   expect(await screen.findByText('当前暂无可执行操作')).toBeInTheDocument();
-  expect(screen.queryByRole('button', { name: '发布到预发' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: '提交试运行' })).not.toBeInTheDocument();
 });
+
+/** 失败行此前被 botManagementPolicy 整条隐藏（failed 且未声明动作 → visible:false），
+ *  导致 Popover 里的「查看发布详情」永远不可达（add-servicebot-failed-reset-draft 回归）。
+ *  「退回草稿」自 add-reset-draft-newer-version-guard 起按 availableActions 渲染：
+ *  最新失败记录（后端守卫下发 reset_to_draft）可见，旧失败记录不下发即不出现。 */
+const failedBot = () =>
+  mapBotDto({
+    bot_id: 'bot-1',
+    card_id: 'bot-1:17',
+    publication_version: 3,
+    bot_name: '服务 Bot',
+    bot_type: 'service',
+    kind: 'service',
+    engine: 'openclaw',
+    publish_status: 'FAILED',
+  }).item;
+
+test('最新失败行由 availableActions 下发退回草稿入口', async () => {
+  const bot = failedBot();
+  load.mockResolvedValue([
+    { ...item, version: 3, status: 'deploying', internalStatus: 'failed', availableActions: ['retry', 'reset_to_draft'] },
+  ]);
+  setup(bot);
+  fireEvent.click(screen.getByRole('button', { name: '服务 Bot 发布状态' }));
+  expect(await screen.findByRole('button', { name: '退回草稿' })).toBeInTheDocument();
+  // 「查看发布详情」入口与发布详情 Drawer 已整体下线，状态菜单不再出现该入口。
+  expect(screen.queryByRole('button', { name: '查看发布详情' })).not.toBeInTheDocument();
+});
+
+test('守卫未下发 reset_to_draft 的失败行不渲染退回草稿', async () => {
+  const bot = failedBot();
+  load.mockResolvedValue([
+    // 旧失败版本卡：版本链已前移，后端守卫只下发 retry。
+    { ...item, version: 3, status: 'deploying', internalStatus: 'failed', availableActions: ['retry'] },
+  ]);
+  setup(bot);
+  fireEvent.click(screen.getByRole('button', { name: '服务 Bot 发布状态' }));
+  expect(await screen.findByRole('button', { name: '重试' })).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: '退回草稿' })).not.toBeInTheDocument();
+});
+
+/**「查看发布详情」入口与发布详情 Drawer 已整体下线；失败行菜单保障见上条测试。 */
+

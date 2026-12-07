@@ -419,7 +419,7 @@ class TestArcaBindingErrorFlow:
             )
         assert resp.status_code == 404
 
-    def test_bot_not_available_returns_503(self, api_key_record_bot):
+    def test_bot_not_available_returns_4xx(self, api_key_record_bot):
         from secbaas.community.adapters.web.routers.open_api.run_router import router
 
         mock_claw = MagicMock()
@@ -453,7 +453,7 @@ class TestArcaBindingErrorFlow:
                 json={"message": "hello"},
                 headers={"Authorization": "Bearer test_key_12345678"},
             )
-        assert resp.status_code == 503
+        assert resp.status_code == 409
 
 
 class TestBaasBindingFlow:

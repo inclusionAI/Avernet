@@ -14,6 +14,7 @@ export type Engine = "OC" | "TE";
 export type Decision = "ALERT" | "PASS" | "UNRESOLVED";
 export type CheckStatus = "HEALTHY" | "ERROR" | "UNKNOWN" | "PAUSED";
 export type MonitoringBot = { botId: string; engine: Engine };
+export type DiagnosticExt = { usage: { input_tokens: number | null; output_tokens: number | null } };
 type DiagnosisFields = {
   eventId: string;
   diagnosisId: string;
@@ -25,6 +26,8 @@ type DiagnosisFields = {
   sessionId: string | null;
   /** Optional first-write-only NAS metadata; stored internally, never exposed in page DTOs. */
   sessionNasPath?: string;
+  /** Optional per-diagnosis usage, persisted only on the first successful write. */
+  diagnosticExt?: DiagnosticExt;
   traceId: string | null;
   occurredAt: string | null;
   diagnosedAt: string;
@@ -52,7 +55,7 @@ export type BotCheck = {
   lastSuccessfulCheckAt: string | null;
   status: CheckStatus;
 };
-export type DiagnosisItem = Omit<DiagnosisEvent, "eventId" | "engine" | "runtimeIdentity" | "sessionNasPath">;
+export type DiagnosisItem = Omit<DiagnosisEvent, "eventId" | "engine" | "runtimeIdentity" | "sessionNasPath" | "diagnosticExt">;
 export type DiagnosisQuery = {
   startMs: number | null;
   endMs: number | null;
@@ -75,7 +78,7 @@ export type DiagnosisAck = MonitoringTarget & { accepted: true; stored: true; ev
 export type CheckAck = MonitoringTarget & { accepted: true; applied: boolean };
 export type MonitoringTarget = { botId: string; entityId: string; env: string };
 export interface MonitoringRecoveryTrigger {
-  trigger(event: DiagnosisEvent): Promise<void>;
+  trigger(event: DiagnosisEvent, signal?: AbortSignal): Promise<void>;
 }
 export interface MonitoringRecoveryConfigStore {
   findByKey(key: string): Promise<{ enabled: number; config_json: string } | null>;
@@ -103,7 +106,7 @@ export interface MonitoringStore {
 }
 export interface MonitoringApi {
   bots(): Promise<{ items: MonitoringTarget[] }>;
-  reportDiagnosis(input: unknown, key: string | undefined): Promise<DiagnosisAck>;
+  reportDiagnosis(input: unknown, key: string | undefined, signal?: AbortSignal): Promise<DiagnosisAck>;
   reportRecoveryResult(input: unknown): Promise<RecoveryResultAck>;
   reportCheck(input: unknown): Promise<CheckAck>;
   status(botId: string): Promise<BotStatus>;
@@ -114,7 +117,8 @@ export type MonitoringErrorCode = "INVALID_EVENT" | "INVALID_IDENTITY"
   | "TARGET_UNRESOLVED" | "TARGET_AMBIGUOUS" | "TARGET_BINDING_CONFLICT"
   | "UNAUTHENTICATED" | "FORBIDDEN" | "NOT_ENROLLED" | "ALREADY_ENROLLED" | "ENROLLMENT_NOT_IMPLEMENTED"
   | "INVALID_RESULT" | "RESULT_TARGET_NOT_FOUND" | "RESULT_CONFLICT"
-  | "EVENT_CONFLICT" | "PAYLOAD_TOO_LARGE" | "NOT_READY" | "BOT_NOT_FOUND";
+  | "EVENT_CONFLICT" | "PAYLOAD_TOO_LARGE" | "NOT_READY" | "BOT_NOT_FOUND"
+  | "RECOVERY_QUOTA_EXCEEDED" | "RECOVERY_BUSY";
 export class MonitoringError extends Error {
   constructor(readonly code: MonitoringErrorCode, message: string) { super(message); }
 }
