@@ -20,7 +20,10 @@ from agentclaw.community.core.task.todos.errors import (
     TodoStateConflictError,
 )
 from agentclaw.community.core.task.todos.models import AcceptanceVerdict, TodoStatus
-from agentclaw.community.core.task.todos.source_models import TodoSourceInput
+from agentclaw.community.core.task.todos.source_models import (
+    TODO_SOURCE_IMPORT_MODE_METADATA_KEY,
+    TodoSourceInput,
+)
 from agentclaw.community.utils.avernet_tenant import avernet_tenant_scope
 
 
@@ -103,13 +106,32 @@ def test_create_todo_persists_dima_source_binding(db):
         assert binding.source_url == "https://dima.example/items/2026112000000000001"
         assert binding.source_updated_at == "2026-11-20T12:00:00Z"
         assert binding.source_metadata_json == (
-            '{"processor_id":"149844","processor_name":"张三"}'
+            '{"_todo_import_mode":"manual","processor_id":"149844",'
+            '"processor_name":"张三"}'
         )
         assert json.loads(binding.source_metadata_json) == {
+            TODO_SOURCE_IMPORT_MODE_METADATA_KEY: "manual",
             "processor_id": "149844",
             "processor_name": "张三",
         }
         assert binding.imported_by == "user_1"
+
+    assert repo.get_source_binding(todo_id=created.todo_id) == _source()
+
+
+def test_source_binding_round_trips_automatic_import_mode_without_leaking_key(db):
+    repo = TodoRepository(db)
+
+    created = _create(repo, source=_source(import_mode="automatic"))
+
+    assert repo.get_source_binding(todo_id=created.todo_id) == _source(
+        import_mode="automatic"
+    )
+    with db.orm_session() as session:
+        binding = session.query(TodoSourceBindingModel).one()
+        assert json.loads(binding.source_metadata_json)[
+            TODO_SOURCE_IMPORT_MODE_METADATA_KEY
+        ] == "automatic"
 
 
 def test_duplicate_dima_source_in_same_space_returns_existing_todo(db):
@@ -273,6 +295,61 @@ def test_list_todos_bot_filter_keeps_updated_time_desc_order(db):
         newer_bot.todo_id,
         older_bot.todo_id,
     ]
+
+
+def test_list_todos_filters_by_persisted_owner_and_legacy_creator(db):
+    from agentclaw.community.core.task.todos.stage_models import TodoParticipantBinding
+
+    repo = TodoRepository(db)
+    owned = _create(
+        repo,
+        title="owned",
+        created_by="importer",
+        participant_bindings=(
+            TodoParticipantBinding(
+                key="todo_owner",
+                label="待办负责人",
+                subject_type="human",
+                subject_id="owner_1",
+                subject_name="Owner One",
+            ),
+        ),
+    )
+    _create(
+        repo,
+        title="other owner",
+        created_by="owner_1",
+        participant_bindings=(
+            TodoParticipantBinding(
+                key="todo_owner",
+                label="待办负责人",
+                subject_type="human",
+                subject_id="owner_2",
+                subject_name="Owner Two",
+            ),
+            TodoParticipantBinding(
+                key="reviewer",
+                label="复核人",
+                subject_type="human",
+                subject_id="owner_1",
+                subject_name="Owner One",
+            ),
+        ),
+    )
+    legacy = _create(repo, title="legacy", created_by="owner_1")
+
+    page = repo.list_todos(
+        space_id=7,
+        keyword=None,
+        status=None,
+        bot_id=None,
+        owner_id="owner_1",
+        page=1,
+        page_size=10,
+    )
+
+    assert page.total == 2
+    assert {item.todo_id for item in page.items} == {owned.todo_id, legacy.todo_id}
 
 
 def test_business_transition_advances_updated_at_and_moves_todo_to_top(db):

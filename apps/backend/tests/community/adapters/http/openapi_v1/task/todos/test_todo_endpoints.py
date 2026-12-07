@@ -136,6 +136,7 @@ def _todo(
     owner_id: str = "human_1",
     owner_name: str = "Human One",
     source_type: str = "manual",
+    source_import_mode: str | None = None,
     completed_at: datetime | None = None,
 ) -> TodoRecord:
     return TodoRecord(
@@ -153,6 +154,7 @@ def _todo(
         owner_id=owner_id,
         owner_name=owner_name,
         source_type=source_type,  # type: ignore[arg-type]
+        source_import_mode=source_import_mode,  # type: ignore[arg-type]
         completed_at=completed_at,
     )
 
@@ -368,7 +370,12 @@ class _RecordedAutoImportService:
 
     def create_todo_from_rule(self, **kwargs: Any) -> TodoRecord:
         self._record("create_todo_from_rule", **kwargs)
-        return _todo(status=TodoStatus.PENDING, collab_context_id=None)
+        return _todo(
+            status=TodoStatus.PENDING,
+            collab_context_id=None,
+            source_type="dima",
+            source_import_mode="automatic",
+        )
 
 
 @pytest.mark.asyncio
@@ -385,6 +392,7 @@ async def test_list_todos_maps_product_page_without_internal_fields():
         status=TodoStatus.IN_PROGRESS,
         bot_id="bot_2",
         template_id="todo_tpl_2",
+        owner_user_id="owner_2",
         service=service,
     )
 
@@ -396,6 +404,7 @@ async def test_list_todos_maps_product_page_without_internal_fields():
     assert item.collab_context_id == "context_todo_1"
     assert item.status == TodoStatus.IN_PROGRESS
     assert item.source_type == "manual"
+    assert item.source_import_mode is None
     assert item.completed_at is None
     assert "created_by" not in item.model_dump()
     assert service.calls == [
@@ -407,6 +416,7 @@ async def test_list_todos_maps_product_page_without_internal_fields():
             "status": TodoStatus.IN_PROGRESS,
             "bot_id": "bot_2",
             "template_id": "todo_tpl_2",
+            "owner_id": "owner_2",
             "page": 2,
             "page_size": 25,
         }
@@ -858,7 +868,10 @@ async def test_auto_import_detail_update_progress_and_checkpoint_routes():
                 "container_id": "W1",
                 "item_id": "item_1",
                 "updated_at": AUTO_IMPORT_TIME.isoformat(),
-                "metadata": {"processor_id": "human_2"},
+                "metadata": {
+                    "processor_id": "human_2",
+                    "processor_name": "Human Two",
+                },
             },
         ),
         request=_request(
@@ -876,6 +889,7 @@ async def test_auto_import_detail_update_progress_and_checkpoint_routes():
     assert checkpoint.data.todo_id == "todo_1"
     assert created_response.status_code == 201
     assert created.data.todo_id == "todo_1"
+    assert created.data.source_import_mode == "automatic"
     assert service.calls[:3] == [
         {
             "operation": "get_rule",
@@ -925,7 +939,10 @@ async def test_auto_import_detail_update_progress_and_checkpoint_routes():
         item_id="item_1",
         url=None,
         updated_at=AUTO_IMPORT_TIME.isoformat(),
-        metadata={"processor_id": "human_2"},
+        metadata={
+            "processor_id": "human_2",
+            "processor_name": "Human Two",
+        },
     )
 
 

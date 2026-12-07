@@ -9,7 +9,8 @@ recomputed during reads from B. The compatibility names `pending` and
 they are not additional product states.
 
 Every workbench list view, including unfiltered, status-filtered, executor-
-filtered, keyword-searched and paginated reads, is ordered by `gmt_modified`
+filtered, owner-filtered, keyword-searched and paginated reads, is ordered by
+`gmt_modified`
 newest first and then by database row ID descending. The row ID tie-breaker
 keeps pagination stable when several Todos share the same update timestamp.
 `TodoScheduler` scans active rows in
@@ -298,10 +299,15 @@ a duplicate Todo in the same TeamClaw Space. The same source item may be
 imported independently into another TeamClaw Space.
 
 `source_metadata_json` stores a bounded, whitelisted JSON snapshot of useful
-Dima fields such as `processor_id` and `processor_name`. It is descriptive
-source metadata only: it does not participate in duplicate identity, bind the
-processor to a Todo template participant, select an Action notification target,
-or update automatically after import.
+Dima fields such as `processor_id` and `processor_name`, plus the product-owned
+manual/automatic import-mode snapshot. The internal import-mode key is removed
+when the source binding is projected back into domain metadata. Source metadata
+does not participate in duplicate identity and does not update automatically
+after import. A manual Dima batch import uses the Human-selected batch owner.
+An automatic Dima import requires `processor_id` and `processor_name` and binds
+that source processor as the Todo owner, even when the processor is not yet a
+member of the target Space; missing processor identity fails that item instead
+of falling back to the rule creator.
 
 Todo and source binding are inserted in one database transaction. A friendly
 pre-check returns the existing Todo ID for ordinary retries, while the database
@@ -316,7 +322,7 @@ in-process scheduler. Backend stores Human-owned rules, one monotonic
 listing, and updates remain Human owner-scoped. Execution is tenant-scoped: any
 authenticated caller, including an application-only Bot caller, may list enabled
 rules, read rule detail and progress, create a Todo through a rule, and write a
-checkpoint. `created_by` is audit and imported-Todo ownership, not an execution
+checkpoint. `created_by` is audit identity, not imported-Todo ownership or an execution
 permission. Each rule keeps two Bot roles separate: `bot_id` is the Space-eligible
 Bot assigned to imported Todos, while `scheduler_bot_id` is a Bot available in the
 current Space and selected to execute the scheduled automation. The service

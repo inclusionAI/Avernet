@@ -114,6 +114,7 @@ const dimaTodo: TodoRecord = {
   ownerId: '149844',
   ownerName: undefined,
   sourceType: 'dima',
+  sourceImportMode: 'automatic',
   completedAt: '2026-11-22T03:04:00Z',
 };
 
@@ -187,6 +188,7 @@ beforeEach(() => {
   ] as never);
   mockedService.loadTodoOwners.mockResolvedValue([
     { userId: 'u-1', userName: '测试用户' },
+    { userId: 'u-2', userName: '其他成员' },
   ]);
   mockedService.loadTodos.mockResolvedValue({
     items: [awaitingAcceptanceTodo, runningTodo],
@@ -247,6 +249,7 @@ describe('LabTodosPage（产品待办工作台）', () => {
     expect(within(table).getByRole('columnheader', { name: '负责人' })).toBeInTheDocument();
     expect(within(table).getAllByText('手动创建')).toHaveLength(2);
     expect(screen.getByRole('combobox', { name: '待办状态' })).toHaveTextContent('全部状态 (2)');
+    expect(screen.getByRole('combobox', { name: '执行方' })).toHaveTextContent('全部执行方');
     expect(screen.getByRole('combobox', { name: '负责人' })).toHaveTextContent('全部负责人');
     expect(screen.getByRole('button', { name: '自动化' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Bot 小队' })).toBeInTheDocument();
@@ -270,7 +273,7 @@ describe('LabTodosPage（产品待办工作台）', () => {
     render(<LabTodosPage />);
     expect(await screen.findByText('同步 Dima 需求')).toBeInTheDocument();
     const table = screen.getByRole('table', { name: '待办列表' });
-    expect(within(table).getByText('Dima 导入')).toBeInTheDocument();
+    expect(within(table).getByText('Dima 自动导入')).toBeInTheDocument();
     expect(within(table).getByText('测试用户')).toBeInTheDocument();
     expect(within(table).getByText(completedAt)).toBeInTheDocument();
   });
@@ -296,8 +299,8 @@ describe('LabTodosPage（产品待办工作台）', () => {
       pageSize: 10,
     }));
 
-    await chooseSelect('负责人', 'Coding 小队');
-    expect(screen.getByRole('combobox', { name: '负责人' })).toHaveTextContent('Coding 小队');
+    await chooseSelect('执行方', 'Coding 小队');
+    expect(screen.getByRole('combobox', { name: '执行方' })).toHaveTextContent('Coding 小队');
     await waitFor(() => expect(mockedService.loadTodos).toHaveBeenLastCalledWith({
       spaceId: 10,
       keyword: '会议',
@@ -308,6 +311,18 @@ describe('LabTodosPage（产品待办工作台）', () => {
     }));
     expect(await screen.findByText('编写实施方案')).toBeInTheDocument();
     expect(mockedService.loadTodos.mock.calls.at(-1)?.[0]).not.toHaveProperty('botId');
+
+    await chooseSelect('负责人', '其他成员');
+    expect(screen.getByRole('combobox', { name: '负责人' })).toHaveTextContent('其他成员');
+    await waitFor(() => expect(mockedService.loadTodos).toHaveBeenLastCalledWith({
+      spaceId: 10,
+      keyword: '会议',
+      status: 'in_progress',
+      templateId: 'todo_tpl_1',
+      ownerId: 'u-2',
+      page: 1,
+      pageSize: 10,
+    }));
   });
 
   it('创建待办提交执行方和人工负责人，不在前端自动 Run', async () => {
