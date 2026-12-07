@@ -1,0 +1,16 @@
+apps/evolverun/clawweb/public/app/clawweb/server/__tests__/run-recovery-launch-registration.test.ts
+  h_5f06d4d8b4bdd5 1,8-19,43,50-52,54-56,87-88,90-91
+apps/evolverun/clawweb/public/shared/server/__tests__/database-init.test.ts
+  h_5f06d4d8b4bdd5 41-44
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "c08e8f74f8966c6591085b6a4345b378b7529fae",
+  "prompts": {},
+  "humans": {
+    "h_5f06d4d8b4bdd5": {
+      "author": "fudp <dapeng.fdp@antgroup.com>"
+    }
+  }
+}

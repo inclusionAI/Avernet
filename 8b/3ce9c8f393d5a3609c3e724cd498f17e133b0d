@@ -1,0 +1,14 @@
+apps/backend/tests/community/di/test_task_todo_bindings.py
+  h_7d0b9a8bece088 12-14,22-33,302-325
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "8b3ce9c8f393d5a3609c3e724cd498f17e133b0d",
+  "prompts": {},
+  "humans": {
+    "h_7d0b9a8bece088": {
+      "author": "guoke.gk <guoke.gk@antgroup.com>"
+    }
+  }
+}
