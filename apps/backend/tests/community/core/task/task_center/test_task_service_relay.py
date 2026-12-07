@@ -184,6 +184,72 @@ async def test_search_bots_returns_only_matched_duty_candidates(monkeypatch) -> 
 
 
 @pytest.mark.asyncio
+async def test_search_bots_keeps_valid_empty_search_empty(
+    monkeypatch,
+) -> None:
+    monkeypatch.setenv("SERVER_ENV", "prod")
+    service = _Service()
+    service._temporary_duty_candidates = (
+        BotCandidate(bot_id="bot-2", name="Fallback", description="duty", score=None),
+    )
+
+    class _EmptySearch:
+        async def search_catalog(self, query, *, viewer_actor_type=None, viewer_actor_id=None, visibility=None):
+            return {
+                "candidates": [],
+                "raw_item_count": 0,
+                "failed_keywords": [],
+            }
+
+    service._relay_adapter = SimpleNamespace(search=_EmptySearch())
+
+    candidates = await service.search_bots(
+        query="payment risk",
+        task_id="task-1",
+        node_id="node-1",
+        relay_token="generation-1",
+    )
+
+    assert candidates == []
+    _, _, _, payload, _ = service._graph.events[-1]
+    assert payload["candidate_source"] == "search_empty"
+    assert payload["fallback_candidate_count"] == 0
+
+
+@pytest.mark.asyncio
+async def test_search_bots_keeps_failed_semantic_search_empty(
+    monkeypatch,
+) -> None:
+    monkeypatch.setenv("SERVER_ENV", "prod")
+    service = _Service()
+    service._temporary_duty_candidates = (
+        BotCandidate(bot_id="bot-2", name="Fallback", description="duty", score=None),
+    )
+
+    class _FailedSearch:
+        async def search_catalog(self, query, *, viewer_actor_type=None, viewer_actor_id=None, visibility=None):
+            return {
+                "candidates": [],
+                "raw_item_count": 0,
+                "failed_keywords": ["payment risk"],
+            }
+
+    service._relay_adapter = SimpleNamespace(search=_FailedSearch())
+
+    candidates = await service.search_bots(
+        query="payment risk",
+        task_id="task-1",
+        node_id="node-1",
+        relay_token="generation-1",
+    )
+
+    assert candidates == []
+    _, _, _, payload, _ = service._graph.events[-1]
+    assert payload["candidate_source"] == "search_failed"
+    assert payload["fallback_candidate_count"] == 0
+
+
+@pytest.mark.asyncio
 async def test_search_bots_uses_pre_temporary_duty_fallback(
     monkeypatch,
 ) -> None:
