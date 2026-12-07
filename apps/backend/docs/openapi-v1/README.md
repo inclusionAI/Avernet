@@ -1798,6 +1798,34 @@ manages the Bot's small configured set rather than a tenant-wide inventory.
 | DELETE | `/openapi/v1/bots/{bot_id}/channels/{channel_id}` | Deactivate and delete | `Envelope[Deleted]` |
 | PUT | `/openapi/v1/bots/{bot_id}/channels/{channel_id}/status` | Activate or deactivate | `Envelope[Channel]` |
 
+**Legacy BCN bindings:** the separate Bot-scoped
+`/channels/bcn-bindings` collection supports GET (list) and POST (create), with
+DELETE `/channels/bcn-bindings/{binding_id}`. These are Human-authenticated
+operations: application-only callers are refused. `user_id` names the caller;
+`entity_id` (or retiring `owner_id`) addresses the Bot. Reads retain MEMBER
+access; writes require ADMIN and the existing edit-lock policy. They forward
+only the current request's Cookie/Authorization and trace headers through the
+BCN-qualified client, not the unattended synchronization client's service token.
+
+The adapter reads both exact legacy `BotID:entity` targets (Owner fallback when
+the entity is absent) and bare Bot IDs linked by scoped Backend records,
+deduplicating by binding ID. Unattributable bare targets are not exposed. It does not
+rewrite targets. Creation uses the composite target and Robot Code account key,
+with app_key/app_secret, sender-identity forwarding, final-display mode and
+ordinary/streaming-card settings. Environment is server-owned. The response
+provides a deployment-configured callback address, the actual target, environment,
+read-only status and safe configuration; credentials are never returned. Missing
+provider creation timestamps remain null, not an invented date.
+
+Deletion verifies the binding belongs to the addressed Bot before contacting
+BCN. Linked Backend rows are removed after remote deletion; a failed local
+cleanup remains an error and is retryable. Unbound Backend configurations remain
+visible as `unbound`, and missing linked bindings as `binding_missing`, with local
+cleanup rather than a fabricated active status. Plugin CRUD/status and existing
+unattended synchronization are unchanged. Deploy the Backend routes before the
+frontend consuming them; publish the additive gateway schema and Human-only
+route-security rule with the deployment. No database migration is required.
+
 **Release gates:** deploy the Stage 3 DDL before Backend code and copy the
 regenerated `bots.openapi.json` plus matching route/security configuration to
 the independently managed OCB/Sofapy Gateway. Avernet's broad

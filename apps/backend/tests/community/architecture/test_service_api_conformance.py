@@ -474,7 +474,11 @@ from agentclaw.community.api.bot_retirement import BotRetirementProtocol
 from agentclaw.community.core.service_bot.services.bot_retirement import BotRetirementService
 
 
+from agentclaw.community.api.bcn_channel_service import BcnChannelServiceProtocol
+from agentclaw.community.core.channel.services.bcn_channel_service import BcnChannelService
+
 _PAIRS = [
+    (BcnChannelServiceProtocol, BcnChannelService),
     (BotRetirementProtocol, BotRetirementService),
     (ContextCollabArtifactObjectFileServiceProtocol, ContextCollabArtifactObjectFileService),
     (RolloutProgressServiceProtocol, RolloutEngine),
