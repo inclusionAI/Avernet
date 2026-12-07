@@ -989,22 +989,20 @@ def render_vote_yaml(state: dict[str, Any]) -> tuple[str, list[str]]:
 
     tally_instruction = (
         "【裁判节点 · 计票】\n"
-        "这是 NODE_TASK/tally，不是 ECHO；本次激活类型不会随 phase 改变。\n"
+        "这是 NODE_TASK/tally，不是 ECHO。\n"
         "1. 将 [Upstream Outputs] 中每个座位的票面原样整理成 JSON，执行 "
         f"undercover.py votes-set --session '<当前会话ID>' {submission_scope(state, 'vote')} --json '<JSON>'；"
         "座位号作键、票面字符串作值；human 的结构化票面保留完整 JSON 字符串（对象先 json.dumps）。"
         "保留 kind/target_actor_id/abstain，不提取 ID、不换号、不用 str(dict)。\n"
         "2. 按返回的 label/target_label 逐条报票向、票数和出局者；"
-        "不自行计票，不编造投票理由。verdict=pk 时宣布 pk_candidates 进入额外发言，结束节点后等回灌再 open-round。\n"
+        "不编造票因。verdict=pk 时宣布 pk_candidates，等回灌再 open-round。\n"
         "3. verdict=continue：身份不公布，报存活名单，输出开票稿后结束激活。"
         "PK 再平票或零有效票不再追加 PK；下一轮或遗言任务由开票稿回灌唤醒后安排。\n"
         "4. verdict=finished：刚判胜未揭晓，执行 "
         "undercover.py reveal --session '<当前会话ID>'，以 finale_header 开头，公布词对、"
         "全员身份词、胜负转折；执行 uc finish --session '<当前会话ID>'。"
-        "这是终局唯一允许公开全员词语和身份的分支；命令失败须如实报告。\n"
-        "本节点的上下文是 state_machine，不能使用 bcs_task_complete；"
-        "禁止 bcs_route（包括路由给自己）、查工具用法、派任务、open-round、open-vote 或提交运行。"
-        "终局在本节点收尾，不等 ECHO。\n"
+        "终局唯一允许公开全员词语和身份。命令失败须如实报告。已揭晓只重试 finish。\n"
+        "不能使用 bcs_task_complete；禁止 bcs_route、查工具、派任务或开新运行。终局不等 ECHO。\n"
         "只输出主持稿，不输出内部状态、节点名、命令或运行 ID。"
     )
     nodes.append(
@@ -1015,6 +1013,8 @@ def render_vote_yaml(state: dict[str, Any]) -> tuple[str, list[str]]:
         "          type: bot_binding\n"
         "          binding: referee\n"
         f"        node_timeout_ms: {CONTENDED_NODE_TIMEOUT_MS}\n"
+        # Allow one BCS retry. votes-set replays the saved receipt after a reply timeout.
+        "        max_attempts: 2\n"
         "        final_output: true\n"
         f"        instruction: |\n{block(tally_instruction, 10)}"
     )
@@ -1707,6 +1707,23 @@ def cmd_votes_set(args: argparse.Namespace) -> None:
     payload = json.loads(args.json)
     with locked(args.session):
         state = load_state(args.session)
+        submitted_round = getattr(args, "round", None)
+        submitted_attempt = getattr(args, "attempt", None)
+        if submitted_round == state["round"] and submitted_attempt is not None:
+            record = current_round(state)
+            if getattr(args, "stage", "regular") == "pk":
+                record = record.get("pk") or {}
+            receipt = record.get("tally_receipt")
+            if receipt and submitted_attempt == record.get("renders", {}).get("vote", 1):
+                submitted_votes = {seat: str(vote).strip() for seat, vote in payload.items()}
+                saved_votes = {seat: vote["raw"] for seat, vote in record["votes"].items()}
+                if submitted_votes != saved_votes:
+                    die("VOTE_REPLAY_MISMATCH", "本次投票已计票，重试必须提交相同票面。")
+                if receipt["verdict"] == "finished" and state.get("revealed_at"):
+                    receipt["next_action"] = "终局已揭晓。仅重试 finish；勿重复 reveal 或播报。"
+                    receipt["already_revealed"] = True
+                emit(receipt)
+                return
         require_phase(state, "VOTE_RUNNING", "PK_VOTE_RUNNING")
         require_submission(state, args, "vote")
         pk = is_pk(state)
@@ -1806,10 +1823,7 @@ def cmd_votes_set(args: argparse.Namespace) -> None:
         else:
             state["result"] = {"winner": winner, "reason": reason, "round": state["round"]}
             state["phase"] = "FINISHED"
-        save_state(state)
-
-    emit(
-        {
+        receipt = {
             "phase": state["phase"],
             "round": state["round"],
             "votes": results,
@@ -1861,7 +1875,10 @@ def cmd_votes_set(args: argparse.Namespace) -> None:
             "仅 verdict=continue 且 ping 为空、或 verdict=continue 且 kind 是 standby 时，**这一轮不派任何任务**："
             "开票稿会把你自己叫醒一次，那一拍直接 open-round。",
         }
-    )
+        rnd["tally_receipt"] = receipt
+        save_state(state)
+
+    emit(receipt)
 
 
 def history_block(state: dict[str, Any]) -> str:
