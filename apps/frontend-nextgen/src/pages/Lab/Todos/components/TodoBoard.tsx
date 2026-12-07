@@ -106,10 +106,10 @@ export function TodoBoard({
         cell: (todo) => <span className="text-xs text-muted-foreground">{formatDateTime(todo.createdAt)}</span>,
       },
       {
-        id: 'completedAt',
-        header: '完成时间',
+        id: 'updatedAt',
+        header: '更新时间',
         width: '10%',
-        cell: (todo) => <span className="text-xs text-muted-foreground">{formatDateTime(todo.completedAt)}</span>,
+        cell: (todo) => <span className="text-xs text-muted-foreground">{formatDateTime(todo.updatedAt)}</span>,
       },
     ],
     [],

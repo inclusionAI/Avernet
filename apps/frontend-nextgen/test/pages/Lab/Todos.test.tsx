@@ -247,6 +247,8 @@ describe('LabTodosPage（产品待办工作台）', () => {
     expect(within(table).getByText('整理会议纪要')).toBeInTheDocument();
     expect(within(table).getByRole('columnheader', { name: '执行方' })).toBeInTheDocument();
     expect(within(table).getByRole('columnheader', { name: '负责人' })).toBeInTheDocument();
+    expect(within(table).getByRole('columnheader', { name: '更新时间' })).toBeInTheDocument();
+    expect(within(table).queryByRole('columnheader', { name: '完成时间' })).not.toBeInTheDocument();
     expect(within(table).getAllByText('手动创建')).toHaveLength(2);
     expect(screen.getByRole('combobox', { name: '待办状态' })).toHaveTextContent('全部状态 (2)');
     expect(screen.getByRole('combobox', { name: '执行方' })).toHaveTextContent('全部执行方');
@@ -257,8 +259,8 @@ describe('LabTodosPage（产品待办工作台）', () => {
     expect(screen.getByRole('button', { name: '发起待办' })).toBeInTheDocument();
   });
 
-  it('Dima 待办展示来源、花名兜底和完成时间', async () => {
-    const completedAt = new Date('2026-11-22T03:04:00Z')
+  it('Dima 待办展示来源、花名兜底和更新时间', async () => {
+    const updatedAt = new Date(dimaTodo.updatedAt)
       .toLocaleString('zh-CN', { hour12: false });
     mockedService.loadTodos.mockResolvedValueOnce({
       items: [dimaTodo],
@@ -275,7 +277,7 @@ describe('LabTodosPage（产品待办工作台）', () => {
     const table = screen.getByRole('table', { name: '待办列表' });
     expect(within(table).getByText('Dima 自动导入')).toBeInTheDocument();
     expect(within(table).getByText('测试用户')).toBeInTheDocument();
-    expect(within(table).getByText(completedAt)).toBeInTheDocument();
+    expect(within(table).getByText(updatedAt)).toBeInTheDocument();
   });
 
   it('状态和搜索条件进入后端查询，执行方重置到第一页', async () => {
@@ -546,6 +548,9 @@ describe('LabTodosPage（产品待办工作台）', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Bot 小队' }));
     expect(await screen.findByRole('heading', { name: 'Bot 小队' })).toBeInTheDocument();
     expect(mockedService.loadBotTeams).toHaveBeenCalledWith(10, 'active');
+    const botTeamTable = screen.getByRole('table', { name: 'Bot 小队列表' });
+    expect(within(botTeamTable).getAllByText('测试用户')).toHaveLength(2);
+    expect(within(botTeamTable).queryByText('u-1')).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: '返回待办' }));
     rerender(<LabTodosPage />);
