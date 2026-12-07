@@ -92,6 +92,195 @@ try{
  globalThis.fetch=async(url)=>{const path=new URL(url,'http://local.test').pathname;if(path.endsWith('/graph'))return response({run:{run_id:'run-vote-detail',status:'running'},nodes:[{node_id:'node-b',status:'completed',attempt:1}]});if(path.endsWith('/pending-human-nodes'))return response([]);return response({node:{node_id:'node-b',run_id:'run-vote-detail',status:'completed',attempt:1,artifact_text:'{"kind":"vote","target_actor_id":"a"}'}})};
  let privateVote;await act(async()=>{privateVote=mount({...voteParams,runId:'run-vote-detail',autoRefresh:false});await settle(5)});assert.match(text(privateVote),/已投票/);assert.doesNotMatch(text(privateVote),/target_actor_id|run-vote-detail.*node-b/);await act(async()=>privateVote.unmount());
 
+ // The opt-in vote panel uses graph progress until this run's tally completes.
+ const tallyCalls=[];
+ const ballot='{"kind":"vote","target_actor_id":"a"}';
+ let tallyStatus='running';
+ let tallyRun='run-vote-gate';
+ const gatedParams={...pkParams,runId:tallyRun,voteTallyNodeId:'tally',nodeActorMap:{...base.nodeActorMap,tally:'host'}};
+ globalThis.fetch=async(url)=>{
+  const path=new URL(url,'http://local.test').pathname;
+  if(path.endsWith('/graph'))return response({run:{run_id:tallyRun,status:'running'},nodes:[
+   {node_id:'node-b',status:'completed'},{node_id:'node-host',status:'completed'},{node_id:'tally',status:tallyStatus},
+  ]});
+  if(path.endsWith('/pending-human-nodes'))return response([]);
+  const nodeId=path.split('/').at(-1);
+  tallyCalls.push(nodeId);
+  return response({node:{node_id:nodeId,run_id:tallyRun,status:'completed',artifact_text:nodeId==='node-b'?ballot:'主持人公开结果'}});
+ };
+ let gated;
+ await act(async()=>{gated=mount(gatedParams);await settle(5)});
+ assert.deepEqual(tallyCalls,[]);
+ assert.match(text(gated),/1\/2 已完成/);
+ assert.match(text(gated),/小甲：我投2号/,'the prior regular ballot remains public during PK');
+ assert.doesNotMatch(text(gated),/小乙：我投1号|主持人公开结果/);
+ await act(async()=>{button(gated,'2号 · 小乙').click();await settle()});
+ assert.ok(gated.container.querySelector('[role="dialog"]'));
+ assert.deepEqual(tallyCalls,[],'the detail dialog must not request an active ballot');
+ await act(async()=>{button(gated,'关闭').click();await settle()});
+ tallyStatus='completed';tallyRun='run-another-vote';
+ await act(async()=>{button(gated,'刷新').click();await settle(5)});
+ assert.deepEqual(tallyCalls,[],'a completed tally from another run cannot unlock votes');
+ tallyRun=gatedParams.runId;
+ await act(async()=>{button(gated,'刷新').click();await settle(5)});
+ assert.deepEqual([...tallyCalls].sort(),['node-b','node-host','tally']);
+ assert.match(text(gated),/小乙：我投1号|主持人公开结果/);
+ assert.doesNotMatch(text(gated),/target_actor_id/);
+ tallyStatus='running';tallyCalls.length=0;
+ await act(async()=>{gated.render({...gatedParams,attempt:2});await settle(5)});
+ assert.deepEqual(tallyCalls,[],'a new attempt clears the previous tally permission');
+ assert.doesNotMatch(text(gated),/小乙：我投1号|主持人公开结果/);
+ await act(async()=>gated.unmount());
+
+ // Exercise two player views of one run with independently scoped pending-node responses.
+ const sharedVoteRun = 'run-parallel-vote';
+ const players = [
+  {...base.players[0], isHuman: true},
+  {...base.players[1], isHuman: true},
+  {...base.players[2], alive: true, eliminated: false},
+  {actorId:'d', displayName:'小丁', seatNumber:4},
+ ];
+ const sharedVoteParams = {
+  ...base,
+  runId:sharedVoteRun,
+  phase:'voting',
+  players,
+  seatOrder:players.map(player=>player.actorId),
+  turnOrder:players.map(player=>player.actorId),
+  voteCandidates:players.map(player=>({...player, eligible:true})),
+  nodeActorMap:{'node-a':'a','node-b':'b','node-c':'c','node-d':'d',tally:'host'},
+  voteTallyNodeId:'tally',
+  display:{showVoteResults:true,showHostOutput:true},
+  publicHistory:[],
+ };
+ const voterNodes = {a:'node-a', b:'node-b'};
+ const submittedVotes = new Map();
+ const detailReads = [];
+ const publishedCount = '本轮公开计票：三号一票，四号一票';
+ let countPublished = false;
+ globalThis.fetch = async(url, init={})=>{
+  const [viewer, resource, run, endpoint, nodeId, action] = new URL(url,'http://local.test').pathname.split('/').slice(1);
+  assert.ok(Object.hasOwn(voterNodes,viewer));
+  assert.equal(resource,'state-machine-runs');
+  assert.equal(run,sharedVoteRun);
+  if(endpoint==='graph'){
+   return response({run:{run_id:run,status:'running'},nodes:[
+    ...Object.values(voterNodes).map(id=>({node_id:id,status:submittedVotes.has(id)?'completed':'ready'})),
+    {node_id:'tally',status:countPublished?'completed':'running'},
+   ]});
+  }
+  if(endpoint==='pending-human-nodes'){
+   const ownNode = voterNodes[viewer];
+   const context = {action:'vote',round:1,seatNumber:viewer==='a'?1:2,allowAbstain:true};
+   const instruction = ['投票','[UNDERCOVER_UI_CONTEXT_V1]',JSON.stringify(context),'[/UNDERCOVER_UI_CONTEXT_V1]'].join('\n');
+   return response(submittedVotes.has(ownNode)?[]:[{node_id:ownNode,instruction}]);
+  }
+  assert.equal(endpoint,'nodes');
+  if(init.method==='POST'){
+   assert.equal(action,'respond');
+   assert.equal(nodeId,voterNodes[viewer]);
+   assert.equal(submittedVotes.has(nodeId),false);
+   submittedVotes.set(nodeId,JSON.parse(JSON.parse(init.body).content));
+   return response({accepted:true});
+  }
+  detailReads.push({viewer,nodeId});
+  return response({node:{
+   node_id:nodeId,run_id:run,status:'completed',
+   artifact_text:nodeId==='tally'?publishedCount:JSON.stringify(submittedVotes.get(nodeId)),
+  }});
+ };
+ let firstVoter, secondVoter;
+ await act(async()=>{
+  firstVoter=mount({...sharedVoteParams,apiBaseUrl:'/a',currentViewerActorId:'a'});
+  secondVoter=mount({...sharedVoteParams,apiBaseUrl:'/b',currentViewerActorId:'b'});
+  await settle(5);
+ });
+ for(const [panel,self,target] of [[firstVoter,'a','c'],[secondVoter,'b','d']]){
+  assert.match(text(panel),/轮到你投票/);
+  assert.equal(panel.container.querySelector(`input[value="${self}"]`),null);
+  await act(async()=>{
+   panel.container.querySelector(`input[value="${target}"]`).click();
+   panel.container.querySelector('input[type="checkbox"]').click();
+  });
+ }
+ await act(async()=>{
+  button(firstVoter,'确认并投票').click();
+  button(secondVoter,'确认并投票').click();
+  await settle(5);
+ });
+ assert.deepEqual([...submittedVotes],[
+  ['node-a',{kind:'vote',target_actor_id:'c'}],
+  ['node-b',{kind:'vote',target_actor_id:'d'}],
+ ]);
+ for(const panel of [firstVoter,secondVoter]){
+  assert.match(text(panel),/2\/4 已完成/);
+  assert.doesNotMatch(text(panel),/公开计票|target_actor_id/);
+ }
+ assert.deepEqual(detailReads,[]);
+ countPublished=true;
+ await act(async()=>{
+  button(firstVoter,'刷新').click();
+  button(secondVoter,'刷新').click();
+  await settle(5);
+ });
+ for(const panel of [firstVoter,secondVoter]){
+  assert.ok(text(panel).includes(publishedCount));
+  assert.doesNotMatch(text(panel),/target_actor_id/);
+ }
+ await act(async()=>{firstVoter.unmount();secondVoter.unmount()});
+
+ const entries = {a:'undercover-word-'+'a'.repeat(32), b:'undercover-word-'+'b'.repeat(32)};
+ const privateWords = {a:'海棠测试词', b:'白桦测试词'};
+ const privateReads = [];
+ const privateResponseActors = {a:'a', b:'b'};
+ globalThis.fetch = async (url, init = {}) => {
+  const request = new URL(url,'http://local.test/');
+  const [actor] = request.pathname.split('/').slice(1);
+  if (request.pathname.endsWith('/groupcontext/me')) {
+   assert.equal(init.credentials,'include');
+   assert.equal(init.cache,'no-store');
+   return response({actor_id:actor});
+  }
+  if (request.pathname.endsWith('/groupcontext/session-entry')) {
+   assert.equal(init.redirect,'error');
+   privateReads.push({actor, session:request.searchParams.get('session_id'), name:request.searchParams.get('name')});
+   return response({actor_id:privateResponseActors[actor],content:privateWords[actor]});
+  }
+  if (request.pathname.endsWith('/graph')) return response({run:{run_id:base.runId,status:'running'},nodes:[]});
+  if (request.pathname.endsWith('/pending-human-nodes')) return response([]);
+  throw new Error(`Unexpected private word request: ${request.pathname}`);
+ };
+ const privateParams = {
+  ...base,
+  players:base.players.map(player=>({...player,isHuman:player.actorId!=='c'})),
+  privateWordEntries:entries,
+ };
+ let wordA, wordB;
+ await act(async()=>{
+  wordA=mount({...privateParams,apiBaseUrl:'/a',currentViewerActorId:'b'});
+  wordB=mount({...privateParams,apiBaseUrl:'/b',currentViewerActorId:'a'});
+  await settle(5);
+ });
+ await act(async()=>{
+  button(wordA,'显示').click();
+  button(wordB,'显示').click();
+ });
+ assert.deepEqual(privateReads,[
+  {actor:'a',session:base.sessionId,name:entries.a},
+  {actor:'b',session:base.sessionId,name:entries.b},
+ ]);
+ assert.ok(text(wordA).includes(privateWords.a) && !text(wordA).includes(privateWords.b));
+ assert.ok(text(wordB).includes(privateWords.b) && !text(wordB).includes(privateWords.a));
+ privateResponseActors.a='b';
+ await act(async()=>{
+  wordA.render({...privateParams,apiBaseUrl:'/a',sessionId:'next-session'});
+  await settle(5);
+ });
+ assert.equal(privateReads.at(-1).session,'next-session');
+ assert.match(text(wordA),/无法读取你的私有词/);
+ assert.doesNotMatch(text(wordA),/海棠测试词|白桦测试词/);
+ await act(async()=>{wordA.unmount();wordB.unmount()});
+
  // Labeled upstream rows exclude host/unknown/entry/collector artifacts and follow turnOrder.
  const orderedInstruction=`发言\n[UNDERCOVER_UI_CONTEXT_V1]\n{"action":"speech","round":1,"seatNumber":1,"word":"苹果","maxChars":20,"forbidOwnWord":true}\n[/UNDERCOVER_UI_CONTEXT_V1]`;
  globalThis.fetch=fetchFor([{graph:{run:{run_id:'run-upstream',status:'running'},nodes:[{node_id:'node-a',status:'ready'},{node_id:'node-b',status:'completed'}]},pending:[{node_id:'node-a',instruction:orderedInstruction,upstream_artifacts:[{node_id:'node-host',text:'不要显示主持人'},{node_id:'node-b',text:'二号线索'},{node_id:'unknown',text:'不要显示未知'},{node_id:'speak_open',text:'不要显示入口'},{node_id:'node-a',text:'一号线索'},{node_id:'collect',text:'不要显示汇总'}]}]}],[]);

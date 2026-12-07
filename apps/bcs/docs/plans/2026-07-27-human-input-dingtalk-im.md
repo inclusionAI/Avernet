@@ -29,15 +29,16 @@ pending HumanInput”的启发式判断，无法覆盖以下场景：
 8. 用户在钉钉中能通过明确标题、正文标签和交互提示区分 HumanInput 请求、
    普通机器人对话以及结构化协同完成/失败结果。
 
-本期的“并行”指多个 session 同时等待 HumanInput。现有 definition 对同一 DAG
-内可能并行进入 Running 的多个 HumanInput 节点的限制保持不变。
+同一个 DAG 内，绑定不同 `runtime_actor` 的前端 HumanInput 可以同时等待。
+涉及相同真人、未绑定节点或带 IM 通知的节点时，这两个节点之间必须有依赖路径。
 
 ## 2. 已锁定的产品决策
 
 ### 2.1 节点通知模式
 
-- 不配置 `notification` 时沿用现有 Workbench HumanInput，不要求
-  `assignee` 或 `human_input_channel`；
+- Workbench HumanInput 省略 `notification`，无需配置 `human_input_channel`，并可通过
+  `assignee: { type: runtime_actor, actor: <Human actor ID> }` 绑定真人。运行开始时校验
+  绑定成员处于当前会话的 Present 状态。待办查询只向该真人返回绑定节点，提交回复时按同一身份校验；
 - `fixed_group`：发送到当前 collaboration YAML 声明的唯一固定钉钉群；
 - `direct_assignee`：发送给节点 assignee 对应的钉钉用户；
 - 选择任一 IM notification mode 时，必须同时配置
@@ -178,7 +179,7 @@ assignee 的回复范围可以并行。
 - YAML raw validator 支持 `assignee.actor`；
 - HumanInput validator 要求 assignee 为 RuntimeActor；
 - 增加通知模式枚举 `fixed_group | direct_assignee`；
-- 缺少模式、同时配置多个模式或配置 BotBinding assignee 均验证失败；
+- 配置通知时必须指定一种模式。HumanInput 拒绝 BotBinding 和空的 RuntimeActor；
 - `StateMachineDefinition` 增加可选的 `human_input_channel`；
 - 任意节点选择 IM notification 时必须配置 `human_input_channel.channel_type`；
 - 一份 YAML 最多声明一个 `fixed_group`；

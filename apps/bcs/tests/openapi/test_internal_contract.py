@@ -17,6 +17,8 @@ EXPECTED_OPERATIONS = {
     ("post", "/api/v1/collaboration/drafts/{draftId}/revisions/{revision}/validate"),
     ("get", "/api/v1/collaboration/providers/by-slug/{slug}"),
     ("get", "/api/v1/collaboration/bots/me"),
+    ("get", "/api/v1/collaboration/groupcontext/me"),
+    ("get", "/api/v1/collaboration/groupcontext/session-entry"),
     ("get", "/api/v1/collaboration/bots/{bot_id}/candidates/search"),
     ("get", "/api/v1/collaboration/templates"),
     ("get", "/api/v1/collaboration/templates/{template_id}"),

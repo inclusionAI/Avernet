@@ -782,18 +782,12 @@ fn rejects_fixed_group_human_input_without_fixed_group_channel() {
 }
 
 #[test]
-fn rejects_frontend_human_input_with_assignee() {
+fn validates_frontend_human_input_with_runtime_actor() {
     let mut definition = human_review_definition();
     let review = human_node_mut(&mut definition);
     review.notification = None;
 
-    let error =
-        validate_definition(definition).expect_err("frontend HumanInput has no fixed assignee");
-    assert!(
-        error
-            .to_string()
-            .contains("frontend human_input node review must not define assignee")
-    );
+    validate_definition(definition).expect("frontend HumanInput can bind a Human");
 }
 
 #[test]
@@ -877,7 +871,7 @@ runtime:
 }
 
 #[test]
-fn rejects_human_inputs_that_may_wait_concurrently() {
+fn rejects_parallel_notified_human_inputs() {
     let definition: CollaborationDefinition = serde_yaml::from_str(
         r#"
 name: Parallel Human Review
@@ -920,7 +914,7 @@ runtime:
         display_name: B 评审
         assignee:
           type: runtime_actor
-          actor: human:reviewer
+          actor: human:reviewer_b
         notification:
           mode: fixed_group
         instruction: 完成 B 评审。
@@ -939,8 +933,7 @@ runtime:
     )
     .expect("fixture should parse");
 
-    let error = validate_definition(definition)
-        .expect_err("parallel HumanInput nodes must be rejected in MVP");
+    let error = validate_definition(definition).expect_err("notifications must stay ordered");
     assert!(error.to_string().contains("may wait concurrently"));
 }
 

@@ -8,10 +8,12 @@ import os
 import subprocess
 import tempfile
 import unittest
+import sys
 from pathlib import Path
 from unittest.mock import patch
 
 SCRIPT = Path(__file__).parents[1] / "scripts" / "undercover.py"
+sys.path.insert(0, str(SCRIPT.parent))
 spec = importlib.util.spec_from_file_location("undercover_finish", SCRIPT)
 assert spec and spec.loader
 uc = importlib.util.module_from_spec(spec)
