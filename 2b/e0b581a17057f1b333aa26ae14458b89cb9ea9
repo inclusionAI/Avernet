@@ -1,0 +1,51 @@
+apps/evolverun/clawweb/public/modules/clawinsight/server/repositories/repair/session-recovery-schedule-repository.ts
+  h_b601d8706f5d44 51-53
+  s_810cb4c705f267::t_93b9ddbae6713d 5-6,13
+  s_810cb4c705f267::t_e6e54722df9113 9
+  s_810cb4c705f267::t_31b15ddde4b28f 28,55-56
+  s_810cb4c705f267::t_9ab24f3e32fdfc 1-4,7-8,10-12,14-27,29-39,43-50,54,57-68
+  s_810cb4c705f267::t_49c43de0e2079c 40-42
+apps/evolverun/clawweb/public/modules/clawinsight/server/repositories/repair/session-recovery-task-repository.ts
+  s_810cb4c705f267::t_9ab24f3e32fdfc 2,30,33,50,87,160
+  s_810cb4c705f267::t_68425821e5fada 86
+  s_810cb4c705f267::t_93b9ddbae6713d 1,318-320
+apps/evolverun/clawweb/public/shared/server/schema.ts
+  s_810cb4c705f267::t_1dd74a27617cc4 36,125
+apps/evolverun/docs/clawweb/specs/clawinsight-session-recovery-schedule.md
+  s_810cb4c705f267::t_7cc0550501ec20 1-40
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/schedule.ts
+  s_810cb4c705f267::t_5078385795ac1a 1-42
+apps/evolverun/clawweb/scripts/sql/session-recovery-schedule-v168.mysql.sql
+  s_810cb4c705f267::t_df57738f69ed7d 1-22
+apps/evolverun/clawweb/public/shared/server/schema-session-recovery-schedule.ts
+  s_810cb4c705f267::t_5078385795ac1a 1-19,24-26,28-32,34-35
+  s_810cb4c705f267::t_671287fe23bb5e 27
+  s_810cb4c705f267::t_1dd74a27617cc4 20-23,33
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/__tests__/schedule.test.ts
+  s_810cb4c705f267::t_5c2e42580c42b8 1-5,7-25,27-54
+  s_810cb4c705f267::t_93b9ddbae6713d 6,26
+  h_b601d8706f5d44 55-69
+apps/evolverun/docs/clawweb/specs/clawinsight-session-recovery-quota.md
+  s_810cb4c705f267::t_e069eee1e6656c 426-429
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "2be0b581a17057f1b333aa26ae14458b89cb9ea9",
+  "prompts": {},
+  "humans": {
+    "h_b601d8706f5d44": {
+      "author": "xieanyi.xay <xieanyi.xay@antgroup.com>"
+    }
+  },
+  "sessions": {
+    "s_810cb4c705f267": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24ece-c602-7422-9f48-278153eb272f",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "xieanyi.xay <xieanyi.xay@antgroup.com>"
+    }
+  }
+}
