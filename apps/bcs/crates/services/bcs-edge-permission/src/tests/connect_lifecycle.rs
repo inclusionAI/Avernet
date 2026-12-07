@@ -684,3 +684,129 @@ use super::*;
             .expect("ok");
         assert_eq!(page2.items.len(), 1, "remainder on page 2");
     }
+
+    /// Approval and cancel share one conditional Pending-state transition.
+    /// Once approval wins, a later cancel must not overwrite the terminal
+    /// Approved row (which would leave the friend edge alive under a
+    /// Cancelled request).
+    #[tokio::test]
+    async fn cancel_after_approve_keeps_approved_and_edge() {
+        let (eg, pp, rq, bc, db) = assemble().await;
+        seed_bot(&db, "x:casA", "protected", "protected", "APPROVAL", "online", Some("85020")).await;
+        let svc = service(&eg, &pp, &rq, &bc);
+        let pending = svc
+            .create_connect("human_1", "x:casA", None, None)
+            .await
+            .expect("pending");
+        let rid = pending.request_ids[0].clone();
+        svc.approve(&rid, "85020", None).await.expect("approve wins");
+        assert!(eg.has_friend_edge("human_1", "x:casA", "dev").await);
+
+        let err = svc.cancel(&rid).await.expect_err("cancel must not overwrite approved");
+        assert!(
+            matches!(err, ServiceError::InvalidOperation { .. }),
+            "unexpected cancel error: {err:?}"
+        );
+
+        let after = rq.get(&rid, "dev").await.expect("request present");
+        assert_eq!(after.status, RequestStatus::Approved);
+        assert!(eg.has_friend_edge("human_1", "x:casA", "dev").await);
+    }
+
+    /// The reverse interleaving: once cancel wins, approval observes a
+    /// terminal Cancelled row and must not create a friend edge.
+    #[tokio::test]
+    async fn approve_after_cancel_does_not_build_edge() {
+        let (eg, pp, rq, bc, db) = assemble().await;
+        seed_bot(&db, "x:casB", "protected", "protected", "APPROVAL", "online", Some("85020")).await;
+        let svc = service(&eg, &pp, &rq, &bc);
+        let pending = svc
+            .create_connect("human_1", "x:casB", None, None)
+            .await
+            .expect("pending");
+        let rid = pending.request_ids[0].clone();
+        svc.cancel(&rid).await.expect("cancel wins");
+
+        let err = svc
+            .approve(&rid, "85020", None)
+            .await
+            .expect_err("approve must not accept a cancelled request");
+        assert!(
+            matches!(err, ServiceError::CannotAcceptRejected),
+            "unexpected approve error: {err:?}"
+        );
+
+        let after = rq.get(&rid, "dev").await.expect("request present");
+        assert_eq!(after.status, RequestStatus::Cancelled);
+        assert!(
+            !eg.has_friend_edge("human_1", "x:casB", "dev").await,
+            "cancelled request must not leave a friend edge"
+        );
+    }
+
+    /// Approval wins first, then removal revokes the relationship: the
+    /// decided row keeps its Approved state and approver, while the live friend
+    /// edge is gone. The later pending cleanup must never overwrite it.
+    #[tokio::test]
+    async fn approve_then_revoke_keeps_approved_and_removes_edge() {
+        let (eg, pp, rq, bc, db) = assemble().await;
+        seed_bot(&db, "x:casD", "protected", "protected", "APPROVAL", "online", Some("85020")).await;
+        let svc = service(&eg, &pp, &rq, &bc);
+        let pending = svc
+            .create_connect("human_1", "x:casD", None, None)
+            .await
+            .expect("pending");
+        let rid = pending.request_ids[0].clone();
+        svc.approve(&rid, "85020", None).await.expect("approve wins");
+        assert!(eg.has_friend_edge("human_1", "x:casD", "dev").await);
+
+        svc.revoke_friend("human_1", "x:casD", None)
+            .await
+            .expect("remove friend");
+        assert!(
+            !eg.has_friend_edge("human_1", "x:casD", "dev").await,
+            "removal must revoke the live edge"
+        );
+
+        let after = rq.get(&rid, "dev").await.expect("request present");
+        assert_eq!(after.status, RequestStatus::Approved);
+        assert_eq!(after.decided_by.as_deref(), Some("85020"));
+    }
+
+    /// Concurrent approve + cancel: whichever claim wins, the request terminal
+    /// state and the friendship edge must agree.
+    #[tokio::test]
+    async fn concurrent_approve_and_cancel_stay_consistent() {
+        let (eg, pp, rq, bc, db) = assemble().await;
+        seed_bot(&db, "x:casC", "protected", "protected", "APPROVAL", "online", Some("85020")).await;
+        let svc = service(&eg, &pp, &rq, &bc);
+        let pending = svc
+            .create_connect("human_1", "x:casC", None, None)
+            .await
+            .expect("pending");
+        let rid = pending.request_ids[0].clone();
+
+        let (approve_res, cancel_res) = tokio::join!(
+            svc.approve(&rid, "85020", None),
+            svc.cancel(&rid),
+        );
+
+        let after = rq.get(&rid, "dev").await.expect("request present");
+        let has_edge = eg.has_friend_edge("human_1", "x:casC", "dev").await;
+        match after.status {
+            RequestStatus::Approved => {
+                assert!(has_edge, "approved request must own its friend edge");
+                assert!(approve_res.is_ok(), "approve should report success");
+                assert!(cancel_res.is_err(), "losing cancel must be rejected");
+            }
+            RequestStatus::Cancelled => {
+                assert!(!has_edge, "cancelled request must have no friend edge");
+                assert!(cancel_res.is_ok(), "cancel should report success");
+                assert!(
+                    approve_res.is_err(),
+                    "losing approve must be rejected"
+                );
+            }
+            other => panic!("unexpected terminal state: {other:?}"),
+        }
+    }

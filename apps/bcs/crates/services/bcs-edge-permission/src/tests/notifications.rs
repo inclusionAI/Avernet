@@ -636,3 +636,46 @@ use super::*;
         assert_eq!(events.len(), 1);
         assert_eq!(events[0].recipient_user_ids, vec!["85020".to_string()]);
     }
+
+    /// Owner-initiated removal is a second unfriend entry point. It must clear
+    /// pending Connect rows exactly like caller-side self-removal, otherwise a
+    /// leftover pending row blocks a fresh re-apply.
+    #[tokio::test]
+    async fn revoke_friend_as_owner_clears_pending_human_to_bot_request() {
+        let (eg, pp, rq, bc, db) = assemble().await;
+        seed_bot(
+            &db,
+            "x:owner_pending",
+            "protected",
+            "protected",
+            "APPROVAL",
+            "online",
+            Some("85020"),
+        )
+        .await;
+        let svc = service_with_notification(
+            &eg,
+            &pp,
+            &rq,
+            &bc,
+            Arc::new(RecordingFriendConnectNotificationPort::default()),
+        );
+        let pending = svc
+            .create_connect("human_1", "x:owner_pending", None, None)
+            .await
+            .expect("pending connect");
+        assert_eq!(pending.status, ConnectStatus::Pending);
+
+        svc.revoke_friend_as_owner("human_1", "x:owner_pending", None)
+            .await
+            .expect("owner revoke clears pending");
+
+        let after = rq
+            .list_inbox("x:owner_pending", "dev", Some(RequestStatus::Pending))
+            .await
+            .expect("inbox after owner revoke");
+        assert!(
+            after.is_empty(),
+            "no residual pending request after owner removal: {after:?}"
+        );
+    }

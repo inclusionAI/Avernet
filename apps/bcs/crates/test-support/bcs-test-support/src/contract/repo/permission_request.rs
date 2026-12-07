@@ -76,15 +76,35 @@ pub async fn run_permission_request_repo_contract<T: PermissionRequestRepoPort +
     );
 
     // decide — status, decided_by, decided_at mutate.
-    repo.decide(
-        &request_id,
-        env,
-        RequestStatus::Approved,
-        "owner",
-        Some("ok"),
-    )
-    .await
-    .expect("decide");
+    assert!(
+        repo.decide(
+            &request_id,
+            env,
+            RequestStatus::Pending,
+            RequestStatus::Approved,
+            "owner",
+            Some("ok"),
+        )
+        .await
+        .expect("decide"),
+        "pending → approved transition must win"
+    );
+    // A second conditional transition from Pending must not overwrite the
+    // terminal state.
+    assert!(
+        !repo
+            .decide(
+                &request_id,
+                env,
+                RequestStatus::Pending,
+                RequestStatus::Cancelled,
+                "owner",
+                None,
+            )
+            .await
+            .expect("losing decide"),
+        "terminal request must reject a second transition"
+    );
     let got2 = repo.get(&request_id, env).await.expect("found after decide");
     assert_eq!(got2.status, RequestStatus::Approved, "status → approved");
     assert_eq!(got2.decided_by.as_deref(), Some("owner"), "decided_by set");

@@ -1,5 +1,6 @@
 //! Connect request lifecycle and listing.
 use super::*;
+use tracing::debug;
 
 /// Bot↔Bot creation stores a generated reverse row for the second directed
 /// edge. It is not an independent request from the peer and must not be exposed
@@ -71,6 +72,80 @@ impl DbConnectService {
         } else {
             normalize_policy_value(&cfg.visibility)
         })
+    }
+
+    /// Shared idempotent result for a request that is already Approved.
+    ///
+    /// A delayed Human approval retry must not resurrect a friendship that was
+    /// revoked in the meantime, so the legacy mirror is only written when the
+    /// live friend edge still exists.
+    async fn approved_connect_result(&self, req: &PermissionRequest) -> ServiceResult<Vec<u64>> {
+        if actor_kind_of(&req.from_id) == ActorKind::Human
+            && !self
+                .edge_grants
+                .has_friend_edge(&req.from_id, &req.to_id, &self.env)
+                .await
+        {
+            return Ok(vec![]);
+        }
+        self.writeback_add_friendship(&req.from_id, &req.to_id).await?;
+        Ok(req.edge_id.into_iter().collect())
+    }
+
+    /// Outcome when the conditional Pending → Approved claim lost a race to a
+    /// cancel/reject (or a concurrent approve).
+    async fn approval_lost_race(
+        &self,
+        request_id: &str,
+        decider: &str,
+    ) -> ServiceResult<Vec<u64>> {
+        let current = self
+            .requests
+            .get(request_id, &self.env)
+            .await
+            .ok_or_else(|| ServiceError::FriendRequestNotFound(request_id.to_string()))?;
+        match current.status {
+            RequestStatus::Approved => self.approved_connect_result(&current).await,
+            RequestStatus::Rejected | RequestStatus::Cancelled => {
+                Err(ServiceError::CannotAcceptRejected)
+            }
+            RequestStatus::Pending => Err(ServiceError::InternalError(format!(
+                "approve claim for '{request_id}' by '{decider}' matched no row"
+            ))),
+        }
+    }
+
+    /// Cancel every still-Pending Connect request between the pair (both
+    /// directions). Used by both self-removal and Owner-initiated removal so
+    /// an unfriend never leaves undecidable rows that block a fresh re-apply.
+    ///
+    /// Each row is transitioned with the same conditional Pending → Cancelled
+    /// CAS as `cancel`, so a concurrent approval that already won is preserved
+    /// and its friendship edge is never silently orphaned. A lost transition is
+    /// a no-op (the peer decision owns the terminal state).
+    async fn clear_pending_connects_between(&self, a: &str, b: &str) -> ServiceResult<()> {
+        for (from, to) in [(a, b), (b, a)] {
+            for req in self.find_pending_connect(from, to).await? {
+                let transitioned = self
+                    .requests
+                    .decide(
+                        req.request_id.as_str(),
+                        &self.env,
+                        RequestStatus::Pending,
+                        RequestStatus::Cancelled,
+                        "system",
+                        Some("cancelled by unfriend"),
+                    )
+                    .await?;
+                if !transitioned {
+                    debug!(
+                        request_id = %req.request_id,
+                        "pending connect already decided before unfriend cleanup"
+                    );
+                }
+            }
+        }
+        Ok(())
     }
 }
 
@@ -348,20 +423,11 @@ impl ConnectService for DbConnectService {
             registry.collaboration_owner(&[req.from_id.clone(), req.to_id.clone()]).await?;
         }
 
-        // Only pending requests can be approved.
+        // Only pending requests can be approved. Historical approval is not
+        // evidence of a current friendship (a delayed Human retry must not
+        // undo revoke), so the shared helper re-checks the live edge.
         if req.status == RequestStatus::Approved {
-            // Historical approval is not evidence of a current friendship.
-            // In particular, a delayed Human mirror retry must not undo revoke.
-            if actor_kind_of(&req.from_id) == ActorKind::Human
-                && !self.edge_grants.has_friend_edge(&req.from_id, &req.to_id, &self.env).await
-            {
-                return Ok(vec![]);
-            }
-            // Idempotent: return existing edge ids (if any). Also backfill the
-            // legacy friendship row — pairs approved before the reverse-sync
-            // shipped have no bcs_friendships mirror (INSERT is idempotent).
-            self.writeback_add_friendship(&req.from_id, &req.to_id).await?;
-            return Ok(req.edge_id.into_iter().collect());
+            return self.approved_connect_result(&req).await;
         }
         if req.status != RequestStatus::Pending {
             return Err(ServiceError::CannotAcceptRejected);
@@ -381,28 +447,63 @@ impl ConnectService for DbConnectService {
         let caller_kind = actor_kind_of(&caller);
         let target_kind = actor_kind_of(&to_bot);
 
-        // Build the edge(s) ONLY (no snapshot request rows — the pending row
-        // is decided in place below, avoiding duplicate request records).
-        let (edge_ids, _default_refs) = self
-            .build_connect_edges(&caller, &to_bot, caller_kind, target_kind)
+        // Serialization point with cancel/reject: claim the row with a
+        // conditional Pending → Approved transition BEFORE creating any edge.
+        // If a cancel won the race, `claimed` is false and no edge is built.
+        let claimed = self
+            .requests
+            .decide(
+                req.request_id.as_str(),
+                &self.env,
+                RequestStatus::Pending,
+                RequestStatus::Approved,
+                decider,
+                None,
+            )
             .await?;
+        if !claimed {
+            return self.approval_lost_race(&req.request_id, decider).await;
+        }
 
-        // Decide the original pending FORWARD row approved + backfill edge.
+        // Build the edge(s) ONLY (no snapshot request rows — the pending row
+        // is decided in place, avoiding duplicate request records).
+        let (edge_ids, _default_refs) = match self
+            .build_connect_edges(&caller, &to_bot, caller_kind, target_kind)
+            .await
+        {
+            Ok(built) => built,
+            Err(err) => {
+                // Restore the claim so a transient edge-creation failure does
+                // not leave an Approved request with no friend edge.
+                if let Err(rollback) = self
+                    .requests
+                    .decide(
+                        req.request_id.as_str(),
+                        &self.env,
+                        RequestStatus::Approved,
+                        RequestStatus::Pending,
+                        decider,
+                        Some("approval rolled back after edge build failure"),
+                    )
+                    .await
+                {
+                    warn!(
+                        error = %rollback,
+                        request_id = %req.request_id,
+                        "approval claim rollback failed"
+                    );
+                }
+                return Err(err);
+            }
+        };
+
+        // Backfill the forward edge id now that the claim owns the row.
         let forward_edge = edge_ids.first().cloned();
         if let Some(eid) = forward_edge.as_ref() {
             self.requests
                 .backfill_edge_id(req.request_id.as_str(), &self.env, *eid)
                 .await?;
         }
-        self.requests
-            .decide(
-                req.request_id.as_str(),
-                &self.env,
-                RequestStatus::Approved,
-                decider,
-                None,
-            )
-            .await?;
 
         // §4.1: a single accept on a Bot↔Bot connect approves BOTH requests
         // together. If this is a Bot↔Bot connect, find the reverse pending
@@ -411,20 +512,24 @@ impl ConnectService for DbConnectService {
             let reverse_edge = edge_ids.get(1).cloned();
             let reverse_pending = self.find_pending_connect(&to_bot, &caller).await?;
             for r in reverse_pending {
-                if let Some(eid) = reverse_edge.as_ref() {
-                    self.requests
-                        .backfill_edge_id(r.request_id.as_str(), &self.env, *eid)
-                        .await?;
-                }
-                self.requests
+                let transitioned = self
+                    .requests
                     .decide(
                         r.request_id.as_str(),
                         &self.env,
+                        RequestStatus::Pending,
                         RequestStatus::Approved,
                         decider,
                         None,
                     )
                     .await?;
+                if transitioned {
+                    if let Some(eid) = reverse_edge.as_ref() {
+                        self.requests
+                            .backfill_edge_id(r.request_id.as_str(), &self.env, *eid)
+                            .await?;
+                    }
+                }
             }
         }
 
@@ -494,15 +599,36 @@ impl ConnectService for DbConnectService {
             return Ok(());
         }
 
-        self.requests
+        let transitioned = self
+            .requests
             .decide(
                 req.request_id.as_str(),
                 &self.env,
+                RequestStatus::Pending,
                 RequestStatus::Rejected,
                 decider,
                 reason.as_deref(),
             )
             .await?;
+        if !transitioned {
+            // Approval won the race after our read: surface that instead of
+            // overwriting the Approved row with Rejected.
+            let current = self
+                .requests
+                .get(&req.request_id, &self.env)
+                .await
+                .ok_or_else(|| {
+                    ServiceError::FriendRequestNotFound(req.request_id.to_string())
+                })?;
+            return match current.status {
+                RequestStatus::Approved => Err(ServiceError::CannotRejectAccepted),
+                RequestStatus::Rejected | RequestStatus::Cancelled => Ok(()),
+                RequestStatus::Pending => Err(ServiceError::InternalError(format!(
+                    "reject claim for '{}' matched no row",
+                    req.request_id
+                ))),
+            };
+        }
 
         // §4.1: Bot↔Bot — reject the reverse pending request too.
         if actor_kind_of(&req.from_id) == ActorKind::Bot
@@ -513,10 +639,13 @@ impl ConnectService for DbConnectService {
                 .find_pending_connect(&req.to_id, &req.from_id)
                 .await?;
             for r in reverse_pending {
+                // Conditional too: a peer that already decided keeps its
+                // terminal state.
                 self.requests
                     .decide(
                         r.request_id.as_str(),
                         &self.env,
+                        RequestStatus::Pending,
                         RequestStatus::Rejected,
                         decider,
                         reason.as_deref(),
@@ -558,15 +687,43 @@ impl ConnectService for DbConnectService {
         // The trait passes only request_id; use the request's own `created_by`
         // as the decider (the original requester is the one withdrawing).
         let decider = req.created_by.as_str();
-        self.requests
+        let transitioned = self
+            .requests
             .decide(
                 req.request_id.as_str(),
                 &self.env,
+                RequestStatus::Pending,
                 RequestStatus::Cancelled,
                 decider,
                 Some("cancelled by caller"),
             )
             .await?;
+        if !transitioned {
+            // Approval/rejection won the race after our read. Never overwrite
+            // an Approved row with Cancelled (the edge would survive the
+            // request's terminal state).
+            let current = self
+                .requests
+                .get(&req.request_id, &self.env)
+                .await
+                .ok_or_else(|| {
+                    ServiceError::FriendRequestNotFound(req.request_id.to_string())
+                })?;
+            return match current.status {
+                RequestStatus::Cancelled | RequestStatus::Rejected => Ok(()),
+                RequestStatus::Approved => Err(ServiceError::InvalidOperation {
+                    message: format!(
+                        "cancel: request {} is approved (cancel not allowed; use revoke_friend)",
+                        req.request_id
+                    ),
+                    request_id: Some(req.request_id.to_string()),
+                }),
+                RequestStatus::Pending => Err(ServiceError::InternalError(format!(
+                    "cancel claim for '{}' matched no row",
+                    req.request_id
+                ))),
+            };
+        }
 
         // Bot↔Bot: cancel the reverse pending request as well.
         if actor_kind_of(&req.from_id) == ActorKind::Bot
@@ -577,10 +734,12 @@ impl ConnectService for DbConnectService {
                 .find_pending_connect(&req.to_id, &req.from_id)
                 .await?;
             for r in reverse_pending {
+                // Conditional: keep a peer decision that already landed.
                 self.requests
                     .decide(
                         r.request_id.as_str(),
                         &self.env,
+                        RequestStatus::Pending,
                         RequestStatus::Cancelled,
                         decider,
                         Some("cancelled by caller"),
@@ -687,24 +846,11 @@ impl ConnectService for DbConnectService {
         // request that the owner directly approves; this direct-revoke path is
         // sufficient for T13. The revoke-request flow can layer on later.
 
-        // Clear any residual pending Connect requests between the pair. An
+        // Clear residual pending Connect requests in both directions. An
         // unfriend leaves those rows undecidable — the friendship they were
         // waiting on is gone — and they block a fresh re-apply by letting the
-        // create dedup branch short-circuit. Clear both directions so a pair
-        // carries no lingering pending request after revoke.
-        for (from, to) in [(caller, target), (target, caller)] {
-            for req in self.find_pending_connect(from, to).await? {
-                self.requests
-                    .decide(
-                        req.request_id.as_str(),
-                        &self.env,
-                        RequestStatus::Cancelled,
-                        "system",
-                        Some("cancelled by unfriend"),
-                    )
-                    .await?;
-            }
-        }
+        // create dedup branch short-circuit.
+        self.clear_pending_connects_between(caller, target).await?;
 
         // Reverse-sync (coexistence): drop the legacy friendship mirror for
         // unfriends so stale rows cannot keep legacy readers open.
@@ -804,6 +950,13 @@ impl ConnectService for DbConnectService {
 
         // Reverse-sync (coexistence): drop the legacy friendship mirror.
         self.writeback_remove_friendship(first, second).await?;
+
+        // Owner-initiated removal is another unfriend entry point: clear any
+        // pending Connect requests between the pair exactly like
+        // `revoke_friend`, otherwise they survive the removal and block a
+        // fresh re-apply. Runs even when this call lost the edge race so a
+        // concurrent winner still leaves no undecidable rows behind.
+        self.clear_pending_connects_between(first, second).await?;
 
         // No real transition → silent no-op (idempotent re-remove / lost
         // race): a notice would lie about a removal that did not happen.

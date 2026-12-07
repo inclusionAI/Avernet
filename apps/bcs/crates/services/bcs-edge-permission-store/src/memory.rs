@@ -568,23 +568,40 @@ impl PermissionRequestRepoPort for MemoryPermissionRequestStore {
         &self,
         request_id: &str,
         env: &str,
+        expected: RequestStatus,
         status: RequestStatus,
         decided_by: &str,
         decision_reason: Option<&str>,
-    ) -> ServiceResult<()> {
+    ) -> ServiceResult<bool> {
         let timestamp = self.clock.next();
         let mut requests = self.requests.write().await;
         if let Some(request) = requests
             .iter_mut()
             .find(|request| request.request_id == request_id && request.env == env)
         {
+            if request.status != expected {
+                return Ok(false);
+            }
             request.status = status;
-            request.decided_by = Some(decided_by.to_string());
-            request.decision_reason = decision_reason.map(str::to_string);
-            request.decided_at = Some(timestamp);
+            let terminal = matches!(
+                status,
+                RequestStatus::Approved
+                    | RequestStatus::Rejected
+                    | RequestStatus::Cancelled
+            );
+            if terminal {
+                request.decided_by = Some(decided_by.to_string());
+                request.decision_reason = decision_reason.map(str::to_string);
+                request.decided_at = Some(timestamp);
+            } else {
+                request.decided_by = None;
+                request.decision_reason = None;
+                request.decided_at = None;
+            }
             request.updated_at = timestamp;
+            return Ok(true);
         }
-        Ok(())
+        Ok(false)
     }
 
     async fn backfill_edge_id(&self, request_id: &str, env: &str, edge_id: u64) -> ServiceResult<()> {

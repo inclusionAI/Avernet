@@ -47,14 +47,23 @@ pub trait PermissionRequestRepoPort: Send + Sync {
         status: Option<RequestStatus>,
     ) -> ServiceResult<Vec<PermissionRequest>>;
 
+    /// Compare-and-set the request status.
+    ///
+    /// Only transitions a row whose current status is `expected`, so an
+    /// approval that loses a race to a cancel (or vice versa) observes the
+    /// winner's terminal state instead of overwriting it. Returns `true` when
+    /// this call performed the transition, `false` when the row no longer
+    /// matched `expected`. Implementations MUST express this as a single
+    /// conditional UPDATE (`... WHERE request_id = ? AND env = ? AND status = ?`).
     async fn decide(
         &self,
         request_id: &str,
         env: &str,
+        expected: RequestStatus,
         status: RequestStatus,
         decided_by: &str,
         decision_reason: Option<&str>,
-    ) -> ServiceResult<()>;
+    ) -> ServiceResult<bool>;
 
     /// Back-fill `edge_id` after approval creates the edge.
     async fn backfill_edge_id(&self, request_id: &str, env: &str, edge_id: u64) -> ServiceResult<()>;

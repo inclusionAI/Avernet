@@ -338,32 +338,50 @@ impl PermissionRequestRepoPort for DbPermissionRequestStore {
         &self,
         request_id: &str,
         env: &str,
+        expected: RequestStatus,
         status: RequestStatus,
         decided_by: &str,
         decision_reason: Option<&str>,
-    ) -> ServiceResult<()> {
-        // decided_at is a DB-managed timestamp: set to CURRENT_TIMESTAMP at the
-        // moment the request is decided (gmt_modified advances too).
-        self.execute(
-            "decide_request",
-            DbStatement::with_params(
-                "UPDATE permission_requests SET status = ?, decided_by = ?, \
-                     decision_reason = ?, decided_at = CURRENT_TIMESTAMP, \
-                     gmt_modified = CURRENT_TIMESTAMP \
-                 WHERE request_id = ? AND env = ?",
-                vec![
-                    DbValue::from(request_status_str(status)),
-                    DbValue::from(decided_by),
-                    match decision_reason {
-                        Some(s) => DbValue::from(s),
-                        None => DbValue::Null,
-                    },
-                    DbValue::from(request_id),
-                    DbValue::from(env),
-                ],
-            ),
-        )
-        .await
+    ) -> ServiceResult<bool> {
+        // Conditional status transition (compare-and-set). The WHERE clause
+        // pins the current status so a concurrent decision cannot be
+        // overwritten: the loser observes zero affected rows and re-reads the
+        // winner's terminal state. decided_at is a DB-managed timestamp.
+        // `status` is bound several times so a transition back to Pending
+        // (the approval rollback path) clears the decision snapshot instead of
+        // leaving a stale decided_by/decided_at on a pending row.
+        let result = self
+            .execute_result(
+                "decide_request",
+                DbStatement::with_params(
+                    "UPDATE permission_requests SET \
+                         status = ?, \
+                         decided_by = CASE WHEN ? IN ('approved','rejected','cancelled') \
+                                           THEN ? ELSE NULL END, \
+                         decision_reason = CASE WHEN ? IN ('approved','rejected','cancelled') \
+                                                THEN ? ELSE NULL END, \
+                         decided_at = CASE WHEN ? IN ('approved','rejected','cancelled') \
+                                           THEN CURRENT_TIMESTAMP ELSE NULL END, \
+                         gmt_modified = CURRENT_TIMESTAMP \
+                     WHERE request_id = ? AND env = ? AND status = ?",
+                    vec![
+                        DbValue::from(request_status_str(status)),
+                        DbValue::from(request_status_str(status)),
+                        DbValue::from(decided_by),
+                        DbValue::from(request_status_str(status)),
+                        match decision_reason {
+                            Some(s) => DbValue::from(s),
+                            None => DbValue::Null,
+                        },
+                        DbValue::from(request_status_str(status)),
+                        DbValue::from(request_id),
+                        DbValue::from(env),
+                        DbValue::from(request_status_str(expected)),
+                    ],
+                ),
+            )
+            .await?;
+        Ok(result.affected_rows > 0)
     }
 
     async fn backfill_edge_id(
