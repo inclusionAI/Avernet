@@ -17,7 +17,7 @@ class TestActiveSandboxes:
             f"{SBOX_BASE}/active-sandboxes",
             params=api.params(table_type="baas", page=1, page_size=10),
         )
-        assert response.status_code in (200, 400, 401, 403, 404, 422, 500, 501), (
+        assert response.status_code in (200, 400, 401, 403, 404, 422, 400), (
             f"Unexpected status {response.status_code}: {response.text[:200]}"
         )
 
@@ -27,7 +27,7 @@ class TestActiveSandboxes:
             f"{SBOX_BASE}/active-sandboxes",
             params=api.params(table_type="ac_binding", page=1, page_size=10),
         )
-        assert response.status_code in (200, 400, 401, 403, 404, 422, 500, 501), (
+        assert response.status_code in (200, 400, 401, 403, 404, 422, 400), (
             f"Unexpected status {response.status_code}: {response.text[:200]}"
         )
 
@@ -39,7 +39,7 @@ class TestActiveSandboxes:
             f"{SBOX_BASE}/active-sandboxes",
             params=api.params(table_type="invalid_type", page=1, page_size=10),
         )
-        assert response.status_code in (200, 400, 401, 403, 404, 422, 500, 501), (
+        assert response.status_code in (200, 400, 401, 403, 404, 422, 400), (
             f"Unexpected status {response.status_code}: {response.text[:200]}"
         )
 
@@ -52,7 +52,7 @@ class TestProbeAndWarn:
             params=api.params(),
             json={"table_id": 1, "table_type": "baas"},
         )
-        assert response.status_code in (200, 400, 401, 403, 404, 422, 500, 501), (
+        assert response.status_code in (200, 400, 401, 403, 404, 422, 400), (
             f"Unexpected status {response.status_code}: {response.text[:200]}"
         )
 
@@ -65,7 +65,7 @@ class TestRenewTTL:
             params=api.params(),
             json={"table_id": 1, "table_type": "baas"},
         )
-        assert response.status_code in (200, 400, 401, 403, 404, 422, 500, 501), (
+        assert response.status_code in (200, 400, 401, 403, 404, 422, 400), (
             f"Unexpected status {response.status_code}: {response.text[:200]}"
         )
 
@@ -77,7 +77,7 @@ class TestSandboxReverseLookup:
             api.health_sandbox_url(),
             params=api.params(sandbox_id="sb-test-123"),
         )
-        assert response.status_code in (200, 400, 401, 403, 404, 422, 500, 501), (
+        assert response.status_code in (200, 400, 401, 403, 404, 422, 400), (
             f"Unexpected status {response.status_code}: {response.text[:200]}"
         )
 
@@ -89,7 +89,7 @@ class TestPagination:
             f"{SBOX_BASE}/active-sandboxes",
             params=api.params(table_type="baas", page=1, page_size=5),
         )
-        assert response.status_code in (200, 400, 401, 403, 404, 422, 500, 501), (
+        assert response.status_code in (200, 400, 401, 403, 404, 422, 400), (
             f"Unexpected status {response.status_code}: {response.text[:200]}"
         )
 

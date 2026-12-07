@@ -9,7 +9,7 @@ Tests the bot_health_checker_router endpoints:
 - GET /api/v1/bot-health-checker/sandbox - Sandbox info
 
 All endpoints require API key auth (validate_bot_health_api_key),
-so these tests verify routing works (no 500 from DI wiring).
+so these tests verify routing works (no 400 from DI wiring).
 """
 
 import pytest
@@ -26,16 +26,16 @@ class TestBotHealthActiveBots:
 
     @pytest.mark.asyncio
     async def test_active_bots_without_api_key_403(self, api: APITestHelper) -> None:
-        """GET active_bots without API key returns 403 (not 500)."""
+        """GET active_bots without API key returns 403 (not 400)."""
         response = await api.client.get(
             f"{HEALTH_BASE_URL}/active_bots",
             params=api.params(page=1, page_size=10),
         )
 
         # 403 means routing + DI wiring works (API key validation rejects the request)
-        # 500 would mean DI wiring failure
-        assert response.status_code != 500, (
-            f"Expected non-500 response, got {response.status_code}: "
+        # 400 would mean DI wiring failure
+        assert response.status_code != 400, (
+            f"Expected non-400 response, got {response.status_code}: "
             f"{response.text[:200]}"
         )
 
@@ -47,7 +47,7 @@ class TestBotHealthActiveBots:
             params=api.params(page=-1, page_size=10),
         )
 
-        assert response.status_code != 500
+        assert response.status_code != 400
 
     @pytest.mark.asyncio
     async def test_active_bots_page_size_too_large_422(
@@ -59,7 +59,7 @@ class TestBotHealthActiveBots:
             params=api.params(page=1, page_size=200),
         )
 
-        assert response.status_code != 500
+        assert response.status_code != 400
 
 
 class TestBotHealthDevices:
@@ -67,7 +67,7 @@ class TestBotHealthDevices:
 
     @pytest.mark.asyncio
     async def test_devices_without_api_key_403(self, api: APITestHelper) -> None:
-        """GET devices without API key returns 403 (not 500)."""
+        """GET devices without API key returns 403 (not 400)."""
         response = await api.client.get(
             f"{HEALTH_BASE_URL}/devices",
             params={
@@ -77,8 +77,8 @@ class TestBotHealthDevices:
             },
         )
 
-        assert response.status_code != 500, (
-            f"Expected non-500 response, got {response.status_code}: "
+        assert response.status_code != 400, (
+            f"Expected non-400 response, got {response.status_code}: "
             f"{response.text[:200]}"
         )
 
@@ -92,7 +92,7 @@ class TestBotHealthDevices:
             params={"tenant": api.tenant},
         )
 
-        assert response.status_code != 500
+        assert response.status_code != 400
 
 
 class TestBotHealthTTLExtend:
@@ -100,7 +100,7 @@ class TestBotHealthTTLExtend:
 
     @pytest.mark.asyncio
     async def test_ttl_extend_without_api_key_403(self, api: APITestHelper) -> None:
-        """POST ttl/extend without API key returns 403 (not 500)."""
+        """POST ttl/extend without API key returns 403 (not 400)."""
         response = await api.client.post(
             f"{HEALTH_BASE_URL}/ttl/extend",
             params=api.params(),
@@ -110,7 +110,7 @@ class TestBotHealthTTLExtend:
             },
         )
 
-        assert response.status_code != 500
+        assert response.status_code != 400
 
 
 class TestBotHealthCheckHealth:
@@ -118,7 +118,7 @@ class TestBotHealthCheckHealth:
 
     @pytest.mark.asyncio
     async def test_health_without_api_key_403(self, api: APITestHelper) -> None:
-        """GET health without API key returns 403 (not 500)."""
+        """GET health without API key returns 403 (not 400)."""
         response = await api.client.get(
             f"{HEALTH_BASE_URL}/health",
             params={
@@ -128,7 +128,7 @@ class TestBotHealthCheckHealth:
             },
         )
 
-        assert response.status_code != 500
+        assert response.status_code != 400
 
     @pytest.mark.asyncio
     async def test_health_missing_bot_id_422(self, api: APITestHelper) -> None:
@@ -138,7 +138,7 @@ class TestBotHealthCheckHealth:
             params={"entity_id": "test-entity", "tenant": api.tenant},
         )
 
-        assert response.status_code != 500
+        assert response.status_code != 400
 
     @pytest.mark.asyncio
     async def test_health_invalid_status_422(self, api: APITestHelper) -> None:
@@ -153,7 +153,7 @@ class TestBotHealthCheckHealth:
             },
         )
 
-        assert response.status_code != 500
+        assert response.status_code != 400
 
 
 class TestBotHealthAlive:
@@ -161,7 +161,7 @@ class TestBotHealthAlive:
 
     @pytest.mark.asyncio
     async def test_alive_without_api_key_403(self, api: APITestHelper) -> None:
-        """GET alive without API key returns 403 (not 500)."""
+        """GET alive without API key returns 403 (not 400)."""
         response = await api.client.get(
             f"{HEALTH_BASE_URL}/alive",
             params={
@@ -171,7 +171,7 @@ class TestBotHealthAlive:
             },
         )
 
-        assert response.status_code != 500
+        assert response.status_code != 400
 
     @pytest.mark.asyncio
     async def test_alive_negative_minutes_422(self, api: APITestHelper) -> None:
@@ -186,7 +186,7 @@ class TestBotHealthAlive:
             },
         )
 
-        assert response.status_code != 500
+        assert response.status_code != 400
 
     @pytest.mark.asyncio
     async def test_alive_zero_minutes_422(self, api: APITestHelper) -> None:
@@ -201,7 +201,7 @@ class TestBotHealthAlive:
             },
         )
 
-        assert response.status_code != 500
+        assert response.status_code != 400
 
 
 class TestBotHealthSandbox:
@@ -209,13 +209,13 @@ class TestBotHealthSandbox:
 
     @pytest.mark.asyncio
     async def test_sandbox_without_api_key_403(self, api: APITestHelper) -> None:
-        """GET sandbox without API key returns 403 (not 500)."""
+        """GET sandbox without API key returns 403 (not 400)."""
         response = await api.client.get(
             f"{HEALTH_BASE_URL}/sandbox",
             params={"sandbox_id": "test-sandbox", "tenant": api.tenant},
         )
 
-        assert response.status_code != 500
+        assert response.status_code != 400
 
     @pytest.mark.asyncio
     async def test_sandbox_missing_sandbox_id_422(self, api: APITestHelper) -> None:
@@ -225,7 +225,7 @@ class TestBotHealthSandbox:
             params={"tenant": api.tenant},
         )
 
-        assert response.status_code != 500
+        assert response.status_code != 400
 
     @pytest.mark.asyncio
     async def test_sandbox_empty_sandbox_id_422(self, api: APITestHelper) -> None:
@@ -235,4 +235,4 @@ class TestBotHealthSandbox:
             params={"sandbox_id": "", "tenant": api.tenant},
         )
 
-        assert response.status_code != 500
+        assert response.status_code != 400

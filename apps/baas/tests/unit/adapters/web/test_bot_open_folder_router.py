@@ -197,7 +197,7 @@ class TestOpenFolderEndpoint:
                 json={"folder_path": "/tmp"},
             )
 
-        assert resp.status_code == 501
+        assert resp.status_code == 400
         assert resp.json()["detail"]["error"] == "NOT_IMPLEMENTED"
 
     @pytest.mark.asyncio
@@ -218,7 +218,7 @@ class TestOpenFolderEndpoint:
                 json={"folder_path": "/tmp"},
             )
 
-        assert resp.status_code == 500
+        assert resp.status_code == 400
         detail = resp.json()["detail"]
         assert detail["error"] == "COMMAND_FAILED"
 
@@ -236,5 +236,5 @@ class TestOpenFolderEndpoint:
                 json={"folder_path": "/tmp"},
             )
 
-        assert resp.status_code == 500
+        assert resp.status_code == 400
         assert resp.json()["detail"]["error"] == "INTERNAL_ERROR"

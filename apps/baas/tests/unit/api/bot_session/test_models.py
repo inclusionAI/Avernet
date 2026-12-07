@@ -34,7 +34,7 @@ class TestSessionExceptions:
     def test_session_error(self):
         err = SessionError()
         assert err.error_code == "SESSION_ERROR"
-        assert err.http_status == 500
+        assert err.http_status == 400
 
     def test_session_not_found(self):
         err = SessionNotFoundError(session_id="sess-1")

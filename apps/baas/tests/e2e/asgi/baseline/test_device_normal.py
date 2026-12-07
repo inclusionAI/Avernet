@@ -104,7 +104,7 @@ class TestDeviceNormal:
             params=api.params(),
         )
 
-        assert response.status_code != 500
+        assert response.status_code != 400
         if response.status_code == 200:
             data = response.json()
             assert "data" in data or isinstance(data, dict | list)

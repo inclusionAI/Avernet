@@ -191,7 +191,7 @@ class TestGetUploadUrl:
             json_data={"filename": "data.csv"},
         )
 
-        assert resp.status_code == 500
+        assert resp.status_code == 400
         detail = resp.json()["detail"]
         assert detail["error_code"] == "INTERNAL_ERROR"
 
@@ -207,7 +207,7 @@ class TestGetUploadUrl:
             json_data={"filename": "data.csv"},
         )
 
-        assert resp.status_code == 501
+        assert resp.status_code == 400
         detail = resp.json()["detail"]
         assert detail["error_code"] == "NOT_IMPLEMENTED"
 
@@ -226,7 +226,7 @@ class TestGetUploadUrl:
             json_data={"filename": "data.csv"},
         )
 
-        assert resp.status_code == 502
+        assert resp.status_code == 400
         detail = resp.json()["detail"]
         assert detail["error_code"] == "SESSION_FILE_TRANSFER_PROXY_UNAVAILABLE"
         assert "proxy_base_url" in detail["reason"]
@@ -486,7 +486,7 @@ class TestCompleteUpload:
             "/api/v1/sessions/t1/sess-001/files/upload-url/tf-001/complete",
         )
 
-        assert resp.status_code == 500
+        assert resp.status_code == 400
         detail = resp.json()["detail"]
         assert detail["error_code"] == "INTERNAL_ERROR"
 
@@ -572,7 +572,7 @@ class TestCancelUpload:
             "/api/v1/sessions/t1/sess-001/files/upload-url/tf-001",
         )
 
-        assert resp.status_code == 500
+        assert resp.status_code == 400
         detail = resp.json()["detail"]
         assert detail["error_code"] == "INTERNAL_ERROR"
 
@@ -637,7 +637,7 @@ class TestGenerateShareLink:
             json_data={"expire_seconds": 3600, "show": False, "operator": "u1"},
         )
 
-        assert resp.status_code == 502
+        assert resp.status_code == 400
         detail = resp.json()["detail"]
         assert detail["error_code"] == "SESSION_FILE_TRANSFER_PROXY_UNAVAILABLE"
         assert "proxy_base_url" in detail["reason"]
@@ -703,7 +703,7 @@ class TestGenerateShareLink:
             json_data={"expire_seconds": 3600, "show": False, "operator": "test-user"},
         )
 
-        assert resp.status_code == 500
+        assert resp.status_code == 400
         detail = resp.json()["detail"]
         assert detail["error_code"] == "INTERNAL_ERROR"
 
@@ -803,7 +803,7 @@ class TestGetTransferStatus:
             "/api/v1/sessions/t1/sess-001/transfers/tf-001",
         )
 
-        assert resp.status_code == 500
+        assert resp.status_code == 400
         detail = resp.json()["detail"]
         assert detail["error_code"] == "INTERNAL_ERROR"
 
@@ -909,6 +909,6 @@ class TestDeleteTransfer:
             "/api/v1/sessions/t1/sess-001/transfers/tf-001",
         )
 
-        assert resp.status_code == 500
+        assert resp.status_code == 400
         detail = resp.json()["detail"]
         assert detail["error_code"] == "INTERNAL_ERROR"

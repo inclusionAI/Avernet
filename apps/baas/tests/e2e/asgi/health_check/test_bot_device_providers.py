@@ -29,8 +29,8 @@ class TestServiceDeviceProvider:
             403,
             404,
             422,
-            500,
-            501,
+            400,
+            400,
         ), f"Unexpected status {response.status_code}: {response.text[:200]}"
 
     @pytest.mark.asyncio
@@ -46,8 +46,8 @@ class TestServiceDeviceProvider:
             403,
             404,
             422,
-            500,
-            501,
+            400,
+            400,
         ), f"Unexpected status {response.status_code}: {response.text[:200]}"
 
 
@@ -65,8 +65,8 @@ class TestPersonalDeviceProvider:
             403,
             404,
             422,
-            500,
-            501,
+            400,
+            400,
         ), f"Unexpected status {response.status_code}: {response.text[:200]}"
 
 
@@ -86,8 +86,8 @@ class TestDeviceSourceAggregation:
             403,
             404,
             422,
-            500,
-            501,
+            400,
+            400,
         ), f"Unexpected status {response.status_code}: {response.text[:200]}"
 
 
@@ -111,8 +111,8 @@ class TestPaasDevices:
             403,
             404,
             422,
-            500,
-            501,
+            400,
+            400,
         ), f"Unexpected status {response.status_code}: {response.text[:200]}"
 
 
@@ -138,8 +138,8 @@ class TestTTLExtension:
             403,
             404,
             422,
-            500,
-            501,
+            400,
+            400,
         ), f"Unexpected status {response.status_code}: {response.text[:200]}"
 
 
@@ -157,6 +157,6 @@ class TestSandboxLookup:
             403,
             404,
             422,
-            500,
-            501,
+            400,
+            400,
         ), f"Unexpected status {response.status_code}: {response.text[:200]}"

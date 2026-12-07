@@ -237,7 +237,7 @@ async def test_get_http_info_facade_error_with_original_error_500(mock_dispatche
             "?port=8080&path=/api/health&tenant=test_tenant",
         )
 
-    assert resp.status_code == 500
+    assert resp.status_code == 400
     detail = resp.json()["detail"]
     assert detail["error"] == "DEVICE_NOT_FOUND"
     assert "Facade operation failed" in detail["message"]
@@ -266,7 +266,7 @@ async def test_get_http_info_facade_error_without_original_error_500(mock_dispat
             "?port=8080&path=/api/health&tenant=test_tenant",
         )
 
-    assert resp.status_code == 500
+    assert resp.status_code == 400
     detail = resp.json()["detail"]
     assert detail["error"] == "FACADE_ERROR"
 
@@ -284,7 +284,7 @@ async def test_get_http_info_generic_exception_500(mock_dispatcher):
             "?port=8080&path=/api/health&tenant=test_tenant",
         )
 
-    assert resp.status_code == 500
+    assert resp.status_code == 400
     detail = resp.json()["detail"]
     assert detail["error"] == "INTERNAL_ERROR"
     assert "Unexpected database connection failure" in detail["message"]

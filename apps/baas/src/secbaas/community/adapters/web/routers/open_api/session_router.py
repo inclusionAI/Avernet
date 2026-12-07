@@ -241,8 +241,11 @@ async def list_sessions(
             exc_info=True,
         )
         raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail={"code": 50001, "message": f"Internal server error: {str(e)}"},
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={
+                "code": OpenAPICode.INTERNAL_ERROR,
+                "message": f"Internal server error: {str(e)}",
+            },
         )
 
 
@@ -289,7 +292,7 @@ async def get_session_runtime_status(
         raise HTTPException(status_code=404, detail="Bot or session not found") from exc
     except BotServiceError as exc:
         raise HTTPException(
-            status_code=500, detail="Runtime observation unavailable"
+            status_code=400, detail="Runtime observation unavailable"
         ) from exc
 
 
@@ -424,8 +427,11 @@ async def get_session(
             exc_info=True,
         )
         raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail={"code": 50001, "message": f"Internal server error: {str(e)}"},
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={
+                "code": OpenAPICode.INTERNAL_ERROR,
+                "message": f"Internal server error: {str(e)}",
+            },
         )
 
 
@@ -587,8 +593,11 @@ async def get_session_messages(
             exc_info=True,
         )
         raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail={"code": 50001, "message": f"Internal server error: {str(e)}"},
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={
+                "code": OpenAPICode.INTERNAL_ERROR,
+                "message": f"Internal server error: {str(e)}",
+            },
         )
 
 

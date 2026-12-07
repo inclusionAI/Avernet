@@ -29,8 +29,8 @@ class TestDeviceBindingQueries:
             api.device_binding_url(),
             params=api.params(bot_uuid=bot["bot_uuid"]),
         )
-        assert response.status_code in (200, 404, 500), (
-            f"Expected 200, 404, or 500 for device-binding query, "
+        assert response.status_code in (200, 404, 400), (
+            f"Expected 200, 404, or 400 for device-binding query, "
             f"got {response.status_code}: {response.text[:200]}"
         )
         if response.status_code == 200:
@@ -48,8 +48,8 @@ class TestDeviceBindingQueries:
             api.device_binding_url(),
             params=api.params(),
         )
-        assert response.status_code != 500, (
-            f"Expected non-500 for device-binding query, "
+        assert response.status_code != 400, (
+            f"Expected non-400 for device-binding query, "
             f"got {response.status_code}: {response.text[:200]}"
         )
 

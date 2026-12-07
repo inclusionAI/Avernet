@@ -45,7 +45,7 @@ class TestMockDeviceWsInfo:
             api.paas_device_url(device_id, "ws-info"),
             params=api.params(port=9222, path="/devtools"),
         )
-        assert resp.status_code in (200, 500, 501)
+        assert resp.status_code in (200, 400, 400)
         await destroy_paas_device(api, device_id)
 
 
@@ -61,7 +61,7 @@ class TestMockCommandExecution:
             params=api.params(),
             json={"cmd": "echo hello"},
         )
-        assert resp.status_code in (200, 500, 501)
+        assert resp.status_code in (200, 400, 400)
         await destroy_paas_device(api, device_id)
 
 
@@ -74,7 +74,7 @@ class TestMockDeviceInfo:
             api.paas_device_url(device_id, "info"),
             params=api.params(),
         )
-        assert resp.status_code in (200, 500)
+        assert resp.status_code in (200, 400)
         await destroy_paas_device(api, device_id)
 
 
@@ -97,7 +97,7 @@ class TestMockOutboundRule:
                 ]
             },
         )
-        assert resp.status_code in (200, 500, 501)
+        assert resp.status_code in (200, 400, 400)
         await destroy_paas_device(api, device_id)
 
 
@@ -110,5 +110,5 @@ class TestMockInvokeHttp:
             api.paas_device_url(device_id) + "/invoke-http/8080/health",
             params=api.params(),
         )
-        assert resp.status_code in (200, 500, 501)
+        assert resp.status_code in (200, 400, 400)
         await destroy_paas_device(api, device_id)

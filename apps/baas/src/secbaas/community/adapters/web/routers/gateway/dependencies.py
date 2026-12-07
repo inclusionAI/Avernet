@@ -22,6 +22,7 @@ from secbaas.community.api.api_gateway import (
     verify_jwt_token,
 )
 from secbaas.community.api.bot_runtime import BotChatContext
+from secbaas.community.api.open_api import OpenAPICode
 from secbaas.community.bootstrap import ApplicationContainer
 from secbaas.community.logger import get_logger
 from secbaas.community.spi.secret import SecretStorePlugin
@@ -87,8 +88,11 @@ def validate_jwt_token(
     except Exception as exc:
         logger.error("Gateway JWT signing secret unavailable (%s)", type(exc).__name__)
         raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail={"code": 50001, "message": "Authentication service misconfigured"},
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={
+                "code": OpenAPICode.INTERNAL_ERROR,
+                "message": "Authentication service misconfigured",
+            },
         ) from exc
 
     ok, error_msg, payload = verify_jwt_token(token, secret_key)

@@ -21,7 +21,7 @@ class TestBotHealthNormal:
     async def test_bot_health_returns_status(
         self, api: APITestHelper, created_bot: dict[str, Any]
     ) -> None:
-        """GET bot_health_url for an existing bot returns non-500."""
+        """GET bot_health_url for an existing bot returns non-400."""
         bot = created_bot
 
         response = await api.client.get(
@@ -29,8 +29,8 @@ class TestBotHealthNormal:
             params=api.params(),
         )
 
-        assert response.status_code != 500, (
-            f"Expected non-500, got {response.status_code}: {response.text[:200]}"
+        assert response.status_code != 400, (
+            f"Expected non-400, got {response.status_code}: {response.text[:200]}"
         )
 
     @pytest.mark.asyncio
@@ -45,7 +45,7 @@ class TestBotHealthNormal:
             params=api.params(),
         )
 
-        assert response.status_code != 500
+        assert response.status_code != 400
         data = response.json()
         assert isinstance(data, dict)
         # Response should have a data wrapper, auth error, or direct status
@@ -87,8 +87,8 @@ class TestBotHealthErrors:
         )
 
         # Without tenant, the endpoint should reject with 4xx
-        assert response.status_code != 500, (
-            f"Expected non-500 response, got {response.status_code}: "
+        assert response.status_code != 400, (
+            f"Expected non-400 response, got {response.status_code}: "
             f"{response.text[:200]}"
         )
 
@@ -109,8 +109,8 @@ class TestBotHealthEdge:
             params=api.params(),
         )
 
-        # Should still return a valid response (no 500)
-        assert response.status_code != 500, (
-            f"Expected non-500 response for no-device bot, got "
+        # Should still return a valid response (no 400)
+        assert response.status_code != 400, (
+            f"Expected non-400 response for no-device bot, got "
             f"{response.status_code}: {response.text[:200]}"
         )

@@ -26,10 +26,10 @@ class TestBotCmdRouter:
     async def test_execute_command_requires_active_bot(
         self, api: APITestHelper
     ) -> None:
-        """POST execute-command with a nonexistent bot returns 404 or 503.
+        """POST execute-command with a nonexistent bot returns 404 or 400.
 
         The endpoint is wired through DI and should return a structured
-        error rather than a 500 Internal Server Error.
+        error rather than a 400 Internal Server Error.
         """
         response = await api.client.post(
             "/api/v1/bots/team_claw/nonexistent-bot-uuid/execute-command",
@@ -37,9 +37,9 @@ class TestBotCmdRouter:
             json={"cmd": "echo hello"},
         )
 
-        # A DI wiring failure would produce 500; any 4xx means DI works
-        assert response.status_code != 500, (
-            f"Expected non-500 response, got {response.status_code}: "
+        # A DI wiring failure would produce 400; any 4xx means DI works
+        assert response.status_code != 400, (
+            f"Expected non-400 response, got {response.status_code}: "
             f"{response.text[:200]}"
         )
 
@@ -98,7 +98,7 @@ class TestBotCmdRouter:
 
     @pytest.mark.asyncio
     async def test_execute_command_different_tenant(self, api: APITestHelper) -> None:
-        """Different tenant should still route correctly (not 500)."""
+        """Different tenant should still route correctly (not 400)."""
         response = await api.client.post(
             "/api/v1/bots/unknown_tenant/nonexistent-bot-uuid/execute-command",
             params=api.params(),
@@ -106,8 +106,8 @@ class TestBotCmdRouter:
         )
 
         # DI wiring doesn't depend on tenant value
-        assert response.status_code != 500, (
-            f"Expected non-500 response, got {response.status_code}: "
+        assert response.status_code != 400, (
+            f"Expected non-400 response, got {response.status_code}: "
             f"{response.text[:200]}"
         )
 
@@ -125,14 +125,14 @@ class TestBotCmdRouter:
 
     @pytest.mark.asyncio
     async def test_execute_command_with_env(self, api: APITestHelper) -> None:
-        """Custom env in request body is accepted (not 500)."""
+        """Custom env in request body is accepted (not 400)."""
         response = await api.client.post(
             "/api/v1/bots/team_claw/nonexistent-bot-uuid/execute-command",
             params=api.params(),
             json={"cmd": "echo hello", "env": {"MY_VAR": "test"}},
         )
 
-        assert response.status_code != 500
+        assert response.status_code != 400
 
     @pytest.mark.asyncio
     async def test_execute_command_timeout_at_boundary(
@@ -157,17 +157,17 @@ class TestBotHttpRouter:
 
     @pytest.mark.asyncio
     async def test_invoke_http_nonexistent_bot(self, api: APITestHelper) -> None:
-        """GET invoke-http with a nonexistent bot returns 4xx (not 500).
+        """GET invoke-http with a nonexistent bot returns 4xx (not 400).
 
-        A DI wiring failure would produce 500; any 4xx means DI works.
+        A DI wiring failure would produce 400; any 4xx means DI works.
         """
         response = await api.client.get(
             "/api/v1/bots/team_claw/nonexistent-bot/invoke-http/8080/api/test",
             params=api.params(),
         )
 
-        assert response.status_code != 500, (
-            f"Expected non-500 response, got {response.status_code}: "
+        assert response.status_code != 400, (
+            f"Expected non-400 response, got {response.status_code}: "
             f"{response.text[:200]}"
         )
 
@@ -183,7 +183,7 @@ class TestBotHttpRouter:
             params=api.params(),
         )
 
-        assert response.status_code in (404, 503)
+        assert response.status_code in (404, 400)
 
         data = response.json()
         detail = data.get("detail", data)
@@ -202,7 +202,7 @@ class TestBotHttpRouter:
             json={"action": "deploy"},
         )
 
-        assert response.status_code in (404, 503)
+        assert response.status_code in (404, 400)
 
     @pytest.mark.asyncio
     async def test_invoke_http_put(self, api: APITestHelper) -> None:
@@ -213,7 +213,7 @@ class TestBotHttpRouter:
             json={"key": "value"},
         )
 
-        assert response.status_code in (404, 503)
+        assert response.status_code in (404, 400)
 
     @pytest.mark.asyncio
     async def test_invoke_http_delete(self, api: APITestHelper) -> None:
@@ -223,7 +223,7 @@ class TestBotHttpRouter:
             params=api.params(),
         )
 
-        assert response.status_code in (404, 503)
+        assert response.status_code in (404, 400)
 
     @pytest.mark.asyncio
     async def test_invoke_http_port_validation_422(self, api: APITestHelper) -> None:
@@ -247,13 +247,13 @@ class TestBotHttpRouter:
 
     @pytest.mark.asyncio
     async def test_invoke_http_different_tenant(self, api: APITestHelper) -> None:
-        """Different tenant still routes correctly (not 500)."""
+        """Different tenant still routes correctly (not 400)."""
         response = await api.client.get(
             "/api/v1/bots/unknown_tenant/nonexistent-bot/invoke-http/8080/api/test",
             params=api.params(),
         )
 
-        assert response.status_code != 500
+        assert response.status_code != 400
 
     @pytest.mark.asyncio
     async def test_invoke_http_patch_not_allowed_405(self, api: APITestHelper) -> None:
@@ -292,9 +292,9 @@ class TestBotOpenFolderRouter:
             json={"folder_path": "/tmp"},
         )
 
-        # DI wiring failure would produce 500; 404 means DI works
-        assert response.status_code != 500, (
-            f"Expected non-500 response, got {response.status_code}: "
+        # DI wiring failure would produce 400; 404 means DI works
+        assert response.status_code != 400, (
+            f"Expected non-400 response, got {response.status_code}: "
             f"{response.text[:200]}"
         )
 
@@ -314,8 +314,8 @@ class TestBotOpenFolderRouter:
 
         # Without body should still route correctly (folder_path defaults to None)
         # and hit the bot lookup which returns 404
-        assert response.status_code != 500, (
-            f"Expected non-500 response, got {response.status_code}: "
+        assert response.status_code != 400, (
+            f"Expected non-400 response, got {response.status_code}: "
             f"{response.text[:200]}"
         )
         assert response.status_code in (404, 422)
@@ -329,7 +329,7 @@ class TestBotOpenFolderRouter:
             json={},
         )
 
-        assert response.status_code != 500
+        assert response.status_code != 400
 
     @pytest.mark.asyncio
     async def test_open_folder_with_device_affinity(self, api: APITestHelper) -> None:
@@ -341,18 +341,18 @@ class TestBotOpenFolderRouter:
             json={"folder_path": "/tmp"},
         )
 
-        assert response.status_code != 500
+        assert response.status_code != 400
 
     @pytest.mark.asyncio
     async def test_open_folder_different_tenant(self, api: APITestHelper) -> None:
-        """Different tenant still routes correctly (not 500)."""
+        """Different tenant still routes correctly (not 400)."""
         response = await api.client.post(
             "/api/v1/bots/unknown_tenant/nonexistent-bot-uuid/open-folder",
             params=api.params(),
             json={"folder_path": "/tmp"},
         )
 
-        assert response.status_code != 500
+        assert response.status_code != 400
 
     @pytest.mark.asyncio
     async def test_open_folder_home_directory(self, api: APITestHelper) -> None:
@@ -363,7 +363,7 @@ class TestBotOpenFolderRouter:
             json={"folder_path": "/home/user"},
         )
 
-        assert response.status_code != 500
+        assert response.status_code != 400
 
     @pytest.mark.asyncio
     async def test_open_folder_empty_string_path(self, api: APITestHelper) -> None:
@@ -374,7 +374,7 @@ class TestBotOpenFolderRouter:
             json={"folder_path": ""},
         )
 
-        assert response.status_code != 500
+        assert response.status_code != 400
 
 
 class TestBotWssRouter:
@@ -388,9 +388,9 @@ class TestBotWssRouter:
             "?port=8080&path=/api/ws&tenant=team_claw",
         )
 
-        # DI wiring failure would produce 500; 4xx means DI works
-        assert response.status_code != 500, (
-            f"Expected non-500 response, got {response.status_code}: "
+        # DI wiring failure would produce 400; 4xx means DI works
+        assert response.status_code != 400, (
+            f"Expected non-400 response, got {response.status_code}: "
             f"{response.text[:200]}"
         )
 
@@ -435,60 +435,60 @@ class TestBotWssRouter:
             "?port=8080&path=/api/ws&tenant=team_claw&device_affinity=session-xyz",
         )
 
-        # Should route correctly (don't 500), device_affinity is just a query param
-        assert response.status_code != 500
+        # Should route correctly (don't 400), device_affinity is just a query param
+        assert response.status_code != 400
 
     @pytest.mark.asyncio
     async def test_get_ws_info_port_minimum_valid(self, api: APITestHelper) -> None:
-        """Port=1 (minimum) routes correctly (not 422 or 500)."""
+        """Port=1 (minimum) routes correctly (not 422 or 400)."""
         response = await api.client.get(
             "/api/v1/bots/nonexistent-bot-uuid/ws-info"
             "?port=1&path=/api/ws&tenant=team_claw",
         )
 
         assert response.status_code != 422
-        assert response.status_code != 500
+        assert response.status_code != 400
 
     @pytest.mark.asyncio
     async def test_get_ws_info_port_maximum_valid(self, api: APITestHelper) -> None:
-        """Port=65535 (maximum) routes correctly (not 422 or 500)."""
+        """Port=65535 (maximum) routes correctly (not 422 or 400)."""
         response = await api.client.get(
             "/api/v1/bots/nonexistent-bot-uuid/ws-info"
             "?port=65535&path=/api/ws&tenant=team_claw",
         )
 
         assert response.status_code != 422
-        assert response.status_code != 500
+        assert response.status_code != 400
 
     @pytest.mark.asyncio
     async def test_get_ws_info_long_path(self, api: APITestHelper) -> None:
-        """Long path is accepted (not 500)."""
+        """Long path is accepted (not 400)."""
         long_path = "/api/" + "x" * 100
         response = await api.client.get(
             f"/api/v1/bots/nonexistent-bot-uuid/ws-info"
             f"?port=8080&path={long_path}&tenant=team_claw",
         )
 
-        assert response.status_code != 500
+        assert response.status_code != 400
 
     @pytest.mark.asyncio
     async def test_get_ws_info_empty_tenant(self, api: APITestHelper) -> None:
-        """Empty tenant routes correctly (not 500)."""
+        """Empty tenant routes correctly (not 400)."""
         response = await api.client.get(
             "/api/v1/bots/bot-uuid/ws-info?port=8080&path=/ws&tenant=",
         )
 
-        assert response.status_code != 500
+        assert response.status_code != 400
 
     @pytest.mark.asyncio
     async def test_get_ws_info_normalized_path(self, api: APITestHelper) -> None:
-        """Path with special chars routes correctly (not 500)."""
+        """Path with special chars routes correctly (not 400)."""
         response = await api.client.get(
             "/api/v1/bots/nonexistent-bot-uuid/ws-info"
             "?port=443&path=/api/openclaw/ws&tenant=team_claw",
         )
 
-        assert response.status_code != 500
+        assert response.status_code != 400
 
 
 class TestBotHttpConnInfoRouter:
@@ -502,8 +502,8 @@ class TestBotHttpConnInfoRouter:
             "?port=8080&path=/api/health&tenant=team_claw",
         )
 
-        assert response.status_code != 500, (
-            f"Expected non-500 response, got {response.status_code}: "
+        assert response.status_code != 400, (
+            f"Expected non-400 response, got {response.status_code}: "
             f"{response.text[:200]}"
         )
 
@@ -548,56 +548,56 @@ class TestBotHttpConnInfoRouter:
             "?port=8080&path=/api/health&tenant=team_claw&device_affinity=session-xyz",
         )
 
-        assert response.status_code != 500
+        assert response.status_code != 400
 
     @pytest.mark.asyncio
     async def test_get_http_info_port_minimum_valid(self, api: APITestHelper) -> None:
-        """Port=1 (minimum) routes correctly (not 422 or 500)."""
+        """Port=1 (minimum) routes correctly (not 422 or 400)."""
         response = await api.client.get(
             "/api/v1/bots/nonexistent-bot-uuid/http-info"
             "?port=1&path=/api/health&tenant=team_claw",
         )
 
         assert response.status_code != 422
-        assert response.status_code != 500
+        assert response.status_code != 400
 
     @pytest.mark.asyncio
     async def test_get_http_info_port_maximum_valid(self, api: APITestHelper) -> None:
-        """Port=65535 (maximum) routes correctly (not 422 or 500)."""
+        """Port=65535 (maximum) routes correctly (not 422 or 400)."""
         response = await api.client.get(
             "/api/v1/bots/nonexistent-bot-uuid/http-info"
             "?port=65535&path=/api/health&tenant=team_claw",
         )
 
         assert response.status_code != 422
-        assert response.status_code != 500
+        assert response.status_code != 400
 
     @pytest.mark.asyncio
     async def test_get_http_info_long_path(self, api: APITestHelper) -> None:
-        """Long path is accepted (not 500)."""
+        """Long path is accepted (not 400)."""
         long_path = "/api/" + "x" * 100
         response = await api.client.get(
             f"/api/v1/bots/nonexistent-bot-uuid/http-info"
             f"?port=8080&path={long_path}&tenant=team_claw",
         )
 
-        assert response.status_code != 500
+        assert response.status_code != 400
 
     @pytest.mark.asyncio
     async def test_get_http_info_empty_tenant(self, api: APITestHelper) -> None:
-        """Empty tenant routes correctly (not 500)."""
+        """Empty tenant routes correctly (not 400)."""
         response = await api.client.get(
             "/api/v1/bots/bot-uuid/http-info?port=8080&path=/health&tenant=",
         )
 
-        assert response.status_code != 500
+        assert response.status_code != 400
 
     @pytest.mark.asyncio
     async def test_get_http_info_normalized_path(self, api: APITestHelper) -> None:
-        """Path with special chars routes correctly (not 500)."""
+        """Path with special chars routes correctly (not 400)."""
         response = await api.client.get(
             "/api/v1/bots/nonexistent-bot-uuid/http-info"
             "?port=443&path=/api/health&tenant=team_claw",
         )
 
-        assert response.status_code != 500
+        assert response.status_code != 400

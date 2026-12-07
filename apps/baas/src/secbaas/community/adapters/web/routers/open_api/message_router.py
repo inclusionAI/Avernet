@@ -200,8 +200,11 @@ async def deliver_message(
             exc_info=True,
         )
         raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail={"code": 50001, "message": f"Internal server error: {str(e)}"},
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={
+                "code": OpenAPICode.INTERNAL_ERROR,
+                "message": f"Internal server error: {str(e)}",
+            },
         )
 
 
@@ -312,8 +315,11 @@ async def deliver_message_stream(
             exc_info=True,
         )
         raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail={"code": 50001, "message": f"Internal server error: {str(e)}"},
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={
+                "code": OpenAPICode.INTERNAL_ERROR,
+                "message": f"Internal server error: {str(e)}",
+            },
         )
 
     converter = converter_factory.create("default")
@@ -635,6 +641,9 @@ async def abort_message(
             exc_info=True,
         )
         raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail={"code": 50001, "message": f"Internal server error: {str(e)}"},
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={
+                "code": OpenAPICode.INTERNAL_ERROR,
+                "message": f"Internal server error: {str(e)}",
+            },
         )

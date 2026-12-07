@@ -51,7 +51,7 @@ class TestDeviceErrors:
             params={"tenant": "unknown_other_tenant"},
         )
 
-        assert response.status_code != 500
+        assert response.status_code != 400
         assert response.status_code != 200
 
     @pytest.mark.asyncio
@@ -73,5 +73,5 @@ class TestDeviceErrors:
             params=api.params(),
         )
 
-        assert response.status_code != 500
+        assert response.status_code != 400
         assert response.status_code in (404, 422)

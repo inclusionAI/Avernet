@@ -43,8 +43,8 @@ class TestOpenFolder:
             params=api.params(),
             json={"path": "/tmp"},
         )
-        assert response.status_code != 500, (
-            f"Expected non-500 for open-folder on valid bot, "
+        assert response.status_code != 400, (
+            f"Expected non-400 for open-folder on valid bot, "
             f"got {response.status_code}: {response.text[:200]}"
         )
 
@@ -56,7 +56,7 @@ class TestOpenFolder:
             params=api.params(),
             json={"path": "/tmp"},
         )
-        assert response.status_code in (404, 400, 422, 500), (
+        assert response.status_code in (404, 400, 422), (
             f"Expected error status for nonexistent bot open-folder, "
             f"got {response.status_code}: {response.text[:200]}"
         )
@@ -92,8 +92,8 @@ class TestCmd:
             params=api.params(),
             json={"cmd": "echo hello"},
         )
-        assert response.status_code != 500, (
-            f"Expected non-500 for cmd on valid bot, "
+        assert response.status_code != 400, (
+            f"Expected non-400 for cmd on valid bot, "
             f"got {response.status_code}: {response.text[:200]}"
         )
 
@@ -105,7 +105,7 @@ class TestCmd:
             params=api.params(),
             json={"cmd": "ls"},
         )
-        assert response.status_code in (404, 400, 422, 500), (
+        assert response.status_code in (404, 400, 422), (
             f"Expected error status for nonexistent bot cmd, "
             f"got {response.status_code}: {response.text[:200]}"
         )
@@ -137,8 +137,8 @@ class TestHttp:
             params=api.params(),
             json={"port": 8080, "path": "/api/health", "method": "GET"},
         )
-        assert response.status_code != 500, (
-            f"Expected non-500 for http on valid bot, "
+        assert response.status_code != 400, (
+            f"Expected non-400 for http on valid bot, "
             f"got {response.status_code}: {response.text[:200]}"
         )
 
@@ -150,7 +150,7 @@ class TestHttp:
             params=api.params(),
             json={"port": 8080, "path": "/"},
         )
-        assert response.status_code in (404, 400, 422, 500), (
+        assert response.status_code in (404, 400, 422), (
             f"Expected error status for nonexistent bot http, "
             f"got {response.status_code}: {response.text[:200]}"
         )
@@ -170,8 +170,8 @@ class TestWss:
             params=api.params(),
             json={"port": 9222, "path": "/devtools"},
         )
-        assert response.status_code != 500, (
-            f"Expected non-500 for wss on valid bot, "
+        assert response.status_code != 400, (
+            f"Expected non-400 for wss on valid bot, "
             f"got {response.status_code}: {response.text[:200]}"
         )
 
@@ -183,7 +183,7 @@ class TestWss:
             params=api.params(),
             json={"port": 9222, "path": "/ws"},
         )
-        assert response.status_code in (404, 400, 422, 500), (
+        assert response.status_code in (404, 400, 422), (
             f"Expected error status for nonexistent bot wss, "
             f"got {response.status_code}: {response.text[:200]}"
         )
@@ -203,8 +203,8 @@ class TestHttpConn:
             params=api.params(),
             json={"port": 8080, "path": "/api"},
         )
-        assert response.status_code != 500, (
-            f"Expected non-500 for http-conn on valid bot, "
+        assert response.status_code != 400, (
+            f"Expected non-400 for http-conn on valid bot, "
             f"got {response.status_code}: {response.text[:200]}"
         )
 
@@ -216,7 +216,7 @@ class TestHttpConn:
             params=api.params(),
             json={"port": 8080, "path": "/"},
         )
-        assert response.status_code in (404, 400, 422, 500), (
+        assert response.status_code in (404, 400, 422), (
             f"Expected error status for nonexistent bot http-conn, "
             f"got {response.status_code}: {response.text[:200]}"
         )
@@ -236,8 +236,8 @@ class TestPublish:
             params=api.params(),
             json={"operator": "e2e-test"},
         )
-        assert response.status_code != 500, (
-            f"Expected non-500 for publish on valid bot, "
+        assert response.status_code != 400, (
+            f"Expected non-400 for publish on valid bot, "
             f"got {response.status_code}: {response.text[:200]}"
         )
 
@@ -249,7 +249,7 @@ class TestPublish:
             params=api.params(),
             json={"operator": "e2e-test"},
         )
-        assert response.status_code in (404, 400, 422, 500), (
+        assert response.status_code in (404, 400, 422), (
             f"Expected error status for nonexistent bot publish, "
             f"got {response.status_code}: {response.text[:200]}"
         )

@@ -161,7 +161,7 @@ async def list_active_sandboxes(
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
         logger.error(f"[sandbox-device:active-sandboxes] Failed: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=400, detail=str(e))
 
     return ApiResponse(
         code=0,
@@ -205,7 +205,7 @@ async def probe_and_warn(
         raise HTTPException(status_code=404, detail=str(e))
     except Exception as e:
         logger.error(f"[sandbox-device:probe-and-warn] Failed: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=400, detail=str(e))
 
     return ApiResponse(
         code=0,
@@ -239,7 +239,7 @@ async def renew_ttl(
         raise HTTPException(status_code=404, detail=str(e))
     except Exception as e:
         logger.error(f"[sandbox-device:renew-ttl] Failed: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=400, detail=str(e))
 
     return ApiResponse(
         code=0,

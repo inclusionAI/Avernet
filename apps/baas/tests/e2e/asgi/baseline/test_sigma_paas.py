@@ -39,7 +39,7 @@ class TestSigmaCreateDestroy:
                 },
             },
         )
-        assert resp.status_code == 500
+        assert resp.status_code == 400
 
     @pytest.mark.asyncio
     async def test_destroy_sigma_returns_error(self, api: APITestHelper) -> None:
@@ -47,7 +47,7 @@ class TestSigmaCreateDestroy:
             api.paas_device_url(_SIGMA_DEVICE_ID_NS),
             params=api.params(),
         )
-        assert resp.status_code in (404, 500)
+        assert resp.status_code in (404, 400)
 
 
 class TestSigmaWsInfo:
@@ -57,7 +57,7 @@ class TestSigmaWsInfo:
             api.paas_device_url(_SIGMA_DEVICE_ID, "ws-info"),
             params=api.params(port=9222, path="/devtools"),
         )
-        assert resp.status_code in (404, 500, 501)
+        assert resp.status_code in (404, 400, 400)
 
 
 class TestSigmaCommands:
@@ -68,7 +68,7 @@ class TestSigmaCommands:
             params=api.params(),
             json={"cmd": "echo hello"},
         )
-        assert resp.status_code in (404, 500)
+        assert resp.status_code in (404, 400)
 
 
 class TestSigmaDeviceInfo:
@@ -78,7 +78,7 @@ class TestSigmaDeviceInfo:
             api.paas_device_url(_SIGMA_DEVICE_ID, "info"),
             params=api.params(),
         )
-        assert resp.status_code in (404, 500)
+        assert resp.status_code in (404, 400)
 
 
 class TestSigmaOutboundRule:
@@ -98,7 +98,7 @@ class TestSigmaOutboundRule:
                 ]
             },
         )
-        assert resp.status_code in (404, 500, 501, 502)
+        assert resp.status_code in (404, 400, 400)
 
 
 class TestSigmaInvokeHttp:
@@ -108,7 +108,7 @@ class TestSigmaInvokeHttp:
             api.paas_device_url(_SIGMA_DEVICE_ID) + "/invoke-http/8080/health",
             params=api.params(),
         )
-        assert resp.status_code in (404, 500, 501)
+        assert resp.status_code in (404, 400, 400)
 
 
 class TestSigmaTtlAndOpenFolder:
@@ -118,7 +118,7 @@ class TestSigmaTtlAndOpenFolder:
             api.paas_device_url(_SIGMA_DEVICE_ID, "ttl"),
             params=api.params(),
         )
-        assert resp.status_code in (404, 500, 501)
+        assert resp.status_code in (404, 400, 400)
 
     @pytest.mark.asyncio
     async def test_open_folder_not_implemented(self, api: APITestHelper) -> None:
@@ -127,4 +127,4 @@ class TestSigmaTtlAndOpenFolder:
             params=api.params(),
             json={"folder_path": "/tmp"},
         )
-        assert resp.status_code in (404, 500, 501)
+        assert resp.status_code in (404, 400, 400)

@@ -34,11 +34,11 @@ def _get_device_id(device: dict[str, object]) -> str:
 def _assert_not_di_error(response: Any) -> None:
     """Fail if the response contains a dependency-injection wiring error.
 
-    A healthy 500 response comes from a known PaaS/upstream failure.
+    A healthy 400 response comes from a known PaaS/upstream failure.
     A DI wiring error (Provide placeholder not resolved) is a code-level
     bug that must NOT be silently swallowed by a broad status-code assertion.
     """
-    if response.status_code != 500:
+    if response.status_code != 400:
         return
     try:
         body = response.json()
@@ -208,7 +208,7 @@ class TestOutboundRuleLifecycle:
                 },
             )
             _assert_not_di_error(response)
-            assert response.status_code in (200, 400, 422, 500, 503), (
+            assert response.status_code in (200, 400, 422, 400), (
                 f"Outbound rule returned {response.status_code}: {response.text}"
             )
         finally:
@@ -229,7 +229,7 @@ class TestInvokeHttpLifecycle:
                 params=api.params(),
             )
             _assert_not_di_error(response)
-            assert response.status_code in (200, 404, 500, 501, 502, 503), (
+            assert response.status_code in (200, 404, 400, 400, 400), (
                 f"invoke-http GET returned {response.status_code}: {response.text}"
             )
         finally:
@@ -247,7 +247,7 @@ class TestInvokeHttpLifecycle:
                 json={"key": "value"},
             )
             _assert_not_di_error(response)
-            assert response.status_code in (200, 404, 500, 501, 502, 503), (
+            assert response.status_code in (200, 404, 400, 400, 400), (
                 f"invoke-http POST returned {response.status_code}: {response.text}"
             )
         finally:
@@ -265,7 +265,7 @@ class TestInvokeHttpLifecycle:
                 json={"name": "updated"},
             )
             _assert_not_di_error(response)
-            assert response.status_code in (200, 404, 500, 501, 502, 503), (
+            assert response.status_code in (200, 404, 400, 400, 400), (
                 f"invoke-http PUT returned {response.status_code}: {response.text}"
             )
         finally:
@@ -282,7 +282,7 @@ class TestInvokeHttpLifecycle:
                 params=api.params(),
             )
             _assert_not_di_error(response)
-            assert response.status_code in (200, 404, 500, 501, 502, 503), (
+            assert response.status_code in (200, 404, 400, 400, 400), (
                 f"invoke-http DELETE returned {response.status_code}: {response.text}"
             )
         finally:
@@ -306,7 +306,7 @@ class TestOpenFolderLifecycle:
                 json={"folder_path": "/home/admin"},
             )
             _assert_not_di_error(response)
-            assert response.status_code in (200, 400, 404, 500, 501), (
+            assert response.status_code in (200, 400, 404, 400), (
                 f"Open folder returned {response.status_code}: {response.text}"
             )
         finally:
@@ -329,7 +329,7 @@ class TestUpdateTtlLifecycle:
                 params=api.params(),
             )
             _assert_not_di_error(response)
-            assert response.status_code in (200, 400, 404, 500, 501, 503), (
+            assert response.status_code in (200, 400, 404, 400, 400), (
                 f"TTL update returned {response.status_code}: {response.text}"
             )
             if response.status_code == 200:

@@ -240,7 +240,7 @@ async def test_http_invoke_facade_error_500(mock_dispatcher):
             "/api/v1/bots/test_tenant/bot-uuid-001/invoke-http/8080/api/test",
         )
 
-    assert resp.status_code == 500
+    assert resp.status_code == 400
     detail = resp.json()["detail"]
     assert detail["error"] == "DEVICE_NOT_FOUND"
 
@@ -325,7 +325,7 @@ async def test_http_invoke_generic_exception_500(mock_dispatcher):
             "/api/v1/bots/test_tenant/bot-uuid-001/invoke-http/8080/api/test",
         )
 
-    assert resp.status_code == 500
+    assert resp.status_code == 400
     detail = resp.json()["detail"]
     assert detail["error"] == "INTERNAL_ERROR"
     assert "Something completely unexpected happened" in detail["message"]
@@ -357,6 +357,6 @@ async def test_http_invoke_facade_error_no_original_error(mock_dispatcher):
             "/api/v1/bots/test_tenant/bot-uuid-001/invoke-http/8080/api/test",
         )
 
-    assert resp.status_code == 500
+    assert resp.status_code == 400
     detail = resp.json()["detail"]
     assert detail["error"] == "FACADE_ERROR"

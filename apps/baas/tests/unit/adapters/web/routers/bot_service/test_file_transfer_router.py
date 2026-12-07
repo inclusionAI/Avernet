@@ -94,7 +94,7 @@ async def test_get_upload_url_feature_disabled_501_message(mock_dispatcher):
         json_data={"device_path": "/x", "filename": "x"},
     )
 
-    assert resp.status_code == 501
+    assert resp.status_code == 400
     detail = resp.json()["detail"]
     assert detail["error"] == "NOT_IMPLEMENTED"
     assert detail["message"] == _DISABLED_MESSAGE
@@ -182,7 +182,7 @@ async def test_get_upload_url_not_implemented(mock_dispatcher):
         json_data={"device_path": "/x", "filename": "x"},
     )
 
-    assert resp.status_code == 501
+    assert resp.status_code == 400
     assert resp.json()["detail"]["error"] == "NOT_IMPLEMENTED"
 
 
@@ -202,7 +202,7 @@ async def test_get_upload_url_device_facade_exception(mock_dispatcher):
         json_data={"device_path": "/x", "filename": "x"},
     )
 
-    assert resp.status_code == 502
+    assert resp.status_code == 400
     assert resp.json()["detail"]["error"] == "PLATFORM_ERROR"
 
 
@@ -222,7 +222,7 @@ async def test_get_upload_url_device_facade_exception(mock_dispatcher):
 #         json_data={"device_path": "/x", "filename": "x"},
 #     )
 #
-#     assert resp.status_code == 502
+#     assert resp.status_code == 400
 #     assert resp.json()["detail"]["error"] == "FACADE_ERROR"
 
 
@@ -235,7 +235,7 @@ async def test_get_upload_url_generic_exception(mock_dispatcher):
         json_data={"device_path": "/x", "filename": "x"},
     )
 
-    assert resp.status_code == 500
+    assert resp.status_code == 400
     assert resp.json()["detail"]["error"] == "INTERNAL_ERROR"
 
 
@@ -309,7 +309,7 @@ async def test_get_download_url_not_implemented(mock_dispatcher):
         json_data={"device_path": "/x"},
     )
 
-    assert resp.status_code == 501
+    assert resp.status_code == 400
     assert resp.json()["detail"]["error"] == "NOT_IMPLEMENTED"
 
 
@@ -328,7 +328,7 @@ async def test_get_download_url_device_facade_exception(mock_dispatcher):
         json_data={"device_path": "/x"},
     )
 
-    assert resp.status_code == 502
+    assert resp.status_code == 400
     assert resp.json()["detail"]["error"] == "PLATFORM_ERROR"
 
 
@@ -341,7 +341,7 @@ async def test_get_download_url_generic_exception(mock_dispatcher):
         json_data={"device_path": "/x"},
     )
 
-    assert resp.status_code == 500
+    assert resp.status_code == 400
     assert resp.json()["detail"]["error"] == "INTERNAL_ERROR"
 
 
@@ -411,7 +411,7 @@ async def test_complete_upload_not_implemented(mock_dispatcher):
         "/api/v1/bots/t1/bot-001/files/upload-url/tf-001/complete",
     )
 
-    assert resp.status_code == 501
+    assert resp.status_code == 400
     assert resp.json()["detail"]["error"] == "NOT_IMPLEMENTED"
 
 
@@ -423,7 +423,7 @@ async def test_complete_upload_generic_exception(mock_dispatcher):
         "/api/v1/bots/t1/bot-001/files/upload-url/tf-001/complete",
     )
 
-    assert resp.status_code == 500
+    assert resp.status_code == 400
     assert resp.json()["detail"]["error"] == "INTERNAL_ERROR"
 
 
@@ -479,7 +479,7 @@ async def test_cancel_upload_not_implemented(mock_dispatcher):
         "/api/v1/bots/t1/bot-001/files/upload-url/tf-001",
     )
 
-    assert resp.status_code == 501
+    assert resp.status_code == 400
     assert resp.json()["detail"]["error"] == "NOT_IMPLEMENTED"
 
 
@@ -491,7 +491,7 @@ async def test_cancel_upload_generic_exception(mock_dispatcher):
         "/api/v1/bots/t1/bot-001/files/upload-url/tf-001",
     )
 
-    assert resp.status_code == 500
+    assert resp.status_code == 400
     assert resp.json()["detail"]["error"] == "INTERNAL_ERROR"
 
 
@@ -542,7 +542,7 @@ async def test_delete_transfer_not_implemented(mock_dispatcher):
     mock_dispatcher.dispatch_delete_transfer.side_effect = NotImplementedError("nope")
     resp = await _delete("/api/v1/bots/t1/bot-001/files/transfers/tf-001")
 
-    assert resp.status_code == 501
+    assert resp.status_code == 400
     assert resp.json()["detail"]["error"] == "NOT_IMPLEMENTED"
 
 
@@ -552,7 +552,7 @@ async def test_delete_transfer_generic_exception(mock_dispatcher):
     mock_dispatcher.dispatch_delete_transfer.side_effect = RuntimeError("boom")
     resp = await _delete("/api/v1/bots/t1/bot-001/files/transfers/tf-001")
 
-    assert resp.status_code == 500
+    assert resp.status_code == 400
     assert resp.json()["detail"]["error"] == "INTERNAL_ERROR"
 
 
@@ -607,7 +607,7 @@ async def test_generate_share_link_projection_refusal_4xx(mock_dispatcher):
         json_data={"expire_seconds": 3600},
     )
 
-    assert resp.status_code == 502
+    assert resp.status_code == 400
     detail = resp.json()["detail"]
     assert detail["error"] == "SESSION_FILE_TRANSFER_PROXY_UNAVAILABLE"
     assert "base not configured" in detail["message"]
@@ -629,7 +629,7 @@ async def test_get_upload_url_projection_refusal_4xx(mock_dispatcher):
         json_data={"device_path": "/home/data.csv", "filename": "data.csv"},
     )
 
-    assert resp.status_code == 502
+    assert resp.status_code == 400
     detail = resp.json()["detail"]
     assert detail["error"] == "SESSION_FILE_TRANSFER_PROXY_UNAVAILABLE"
     assert "base not configured" in detail["message"]
@@ -659,7 +659,7 @@ async def test_generate_share_link_not_implemented(mock_dispatcher):
         json_data={"expire_seconds": 3600},
     )
 
-    assert resp.status_code == 501
+    assert resp.status_code == 400
     assert resp.json()["detail"]["error"] == "NOT_IMPLEMENTED"
 
 
@@ -672,7 +672,7 @@ async def test_generate_share_link_generic_exception(mock_dispatcher):
         json_data={"expire_seconds": 3600},
     )
 
-    assert resp.status_code == 500
+    assert resp.status_code == 400
     assert resp.json()["detail"]["error"] == "INTERNAL_ERROR"
 
 

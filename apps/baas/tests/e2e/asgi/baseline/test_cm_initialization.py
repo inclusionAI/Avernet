@@ -43,7 +43,7 @@ class TestConnectionManagerInitialization:
 
         If ConnectionManager initialization had poisoned the DI container
         or repository registry, even a simple bot-list query would fail
-        with a 500.  This endpoint exercises the same data-access layer
+        with a 400.  This endpoint exercises the same data-access layer
         that ConnectionManager.initialize() configures.
         """
         response = await api.client.get(
@@ -52,7 +52,7 @@ class TestConnectionManagerInitialization:
         )
 
         # 200 is success; 401/404 are also acceptable if auth or no bots
-        # exist — the key signal is that we don't get a 500.
+        # exist — the key signal is that we don't get a 400.
         assert response.status_code in (200, 401, 404)
         if response.status_code == 200:
             data = response.json()

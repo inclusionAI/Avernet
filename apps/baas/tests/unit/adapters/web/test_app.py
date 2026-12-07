@@ -163,12 +163,12 @@ class TestDomainExceptionHandler:
         assert body["detail"]["error_code"] == "FORBIDDEN"
         assert body["detail"]["message"] == "access denied"
 
-    def test_default_http_status_is_500(self):
+    def test_default_http_status_is_400(self):
         app = _build_app_with_error("/hello", DomainError("something broke"))
         with TestClient(app) as client:
             resp = client.get("/hello")
 
-        assert resp.status_code == 500
+        assert resp.status_code == 400
         body = resp.json()
         assert body["detail"]["error_code"] == "DOMAIN_ERROR"
         assert body["detail"]["message"] == "something broke"
@@ -190,7 +190,7 @@ class TestDomainExceptionHandler:
         with TestClient(app) as client:
             resp = client.get("/health")
 
-        assert resp.status_code == 500
+        assert resp.status_code == 400
         body = resp.json()
         assert body["detail"]["error_code"] == "DOMAIN_ERROR"
         assert body["detail"]["message"] == "health check failed"
@@ -254,13 +254,13 @@ class TestUnhandledExceptionHandler:
     """
 
     @pytest.mark.asyncio
-    async def test_returns_500_for_unexpected_exception(self):
+    async def test_returns_400_for_unexpected_exception(self):
         exc = RuntimeError("unexpected failure")
         request = MagicMock()
 
         response = await unhandled_exception_handler(request, exc)
 
-        assert response.status_code == 500
+        assert response.status_code == 400
         parsed = json.loads(response.body.decode())
         assert parsed["detail"]["error_code"] == "INTERNAL_ERROR"
         assert parsed["detail"]["message"] == "Internal server error"
@@ -287,13 +287,13 @@ class TestUnhandledExceptionHandler:
         assert "application/json" in response.headers["content-type"]
 
     @pytest.mark.asyncio
-    async def test_runtime_error_on_health_returns_500(self):
+    async def test_runtime_error_on_health_returns_400(self):
         exc = RuntimeError("critical")
         request = MagicMock()
 
         response = await unhandled_exception_handler(request, exc)
 
-        assert response.status_code == 500
+        assert response.status_code == 400
         parsed = json.loads(response.body.decode())
         assert parsed["detail"]["error_code"] == "INTERNAL_ERROR"
 
@@ -526,18 +526,44 @@ class TestExceptionHandlersDirect:
     """Direct unit tests for exception handler functions without HTTP."""
 
     @pytest.mark.asyncio
-    async def test_domain_exception_handler_returns_500_default(self):
-        """DomainError handler returns 500 with error_code and message."""
+    async def test_domain_exception_handler_returns_400_default(self):
+        """DomainError handler returns 400 with error_code and message."""
         exc = DomainError("test error")
         request = MagicMock()
 
         response = await domain_exception_handler(request, exc)
 
-        assert response.status_code == 500
+        assert response.status_code == 400
         body = response.body.decode()
         parsed = json.loads(body)
         assert parsed["detail"]["error_code"] == "DOMAIN_ERROR"
         assert parsed["detail"]["message"] == "test error"
+
+    @pytest.mark.asyncio
+    async def test_domain_exception_handler_clamps_a_declared_5xx(self):
+        """Defence in depth: a 5xx-declaring subclass still yields 400 (ADR-0020)."""
+
+        class RogueServerError(DomainError):
+            http_status = 502
+            error_code = "ROGUE_SERVER"
+
+        response = await domain_exception_handler(MagicMock(), RogueServerError("x"))
+
+        assert response.status_code == 400
+        parsed = json.loads(response.body.decode())
+        assert parsed["detail"]["error_code"] == "ROGUE_SERVER"
+
+    @pytest.mark.asyncio
+    async def test_bcn_error_surfaces_as_400(self):
+        """A BCN error passes through the domain handler as 400."""
+        from secbaas.community.api.bcn import BcnUnsupportedMethodError
+
+        exc = BcnUnsupportedMethodError("PUT")
+        response = await domain_exception_handler(MagicMock(), exc)
+
+        assert response.status_code == 400
+        parsed = json.loads(response.body.decode())
+        assert parsed["detail"]["error_code"] == "unsupported_method"
 
     @pytest.mark.asyncio
     async def test_domain_exception_handler_custom_status(self):
@@ -572,14 +598,14 @@ class TestExceptionHandlersDirect:
         assert parsed["detail"]["message"] == "invalid data"
 
     @pytest.mark.asyncio
-    async def test_unhandled_exception_handler_returns_500(self):
+    async def test_unhandled_exception_handler_returns_400(self):
         """Generic exception handler always returns 500 with generic message."""
         exc = RuntimeError("secret info should be hidden")
         request = MagicMock()
 
         response = await unhandled_exception_handler(request, exc)
 
-        assert response.status_code == 500
+        assert response.status_code == 400
         body = response.body.decode()
         parsed = json.loads(body)
         assert parsed["detail"]["error_code"] == "INTERNAL_ERROR"

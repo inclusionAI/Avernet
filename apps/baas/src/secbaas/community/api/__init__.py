@@ -102,7 +102,9 @@ class ConfigError(Exception):
 
 class DomainError(Exception):
     error_code: str = "DOMAIN_ERROR"
-    http_status: int = 500
+    # BaaS never answers with a 5xx status (ADR-0020): a server-side domain
+    # failure is reported as a client-visible 400 carrying this error_code.
+    http_status: int = 400
 
     def __init__(self, message: str = ""):
         self.message = message

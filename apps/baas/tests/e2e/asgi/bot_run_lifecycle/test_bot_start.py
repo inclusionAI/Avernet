@@ -62,7 +62,7 @@ class TestBotStartFlow:
                 api.bot_url(bot_uuid),
                 params=api.params(engine_type=engine_type),
             )
-            assert response.status_code in (200, 400, 404, 500), (
+            assert response.status_code in (200, 400, 404), (
                 f"Bot detail with engine_type={engine_type} returned "
                 f"{response.status_code}: {response.text}"
             )
@@ -92,7 +92,7 @@ class TestBotStartInvalid:
     async def test_get_nonexistent_bot_returns_error(self, api: APITestHelper) -> None:
         fake_uuid = "nonexistent-bot-uuid-12345678"
         response = await api.client.get(api.bot_url(fake_uuid), params=api.params())
-        assert response.status_code in (200, 404, 500), (
+        assert response.status_code in (200, 404, 400), (
             f"Expected error for nonexistent bot, got {response.status_code}"
         )
 
@@ -189,7 +189,7 @@ class TestBotStopRestart:
                     "request_id": uuid.uuid4().hex,
                 },
             )
-            assert response.status_code in (200, 400, 404, 500), (
+            assert response.status_code in (200, 400, 404), (
                 f"Stop returned {response.status_code}: {response.text}"
             )
         finally:
@@ -205,7 +205,7 @@ class TestBotStopRestart:
                 "request_id": uuid.uuid4().hex,
             },
         )
-        assert response.status_code in (200, 400, 404, 500), (
+        assert response.status_code in (200, 400, 404), (
             f"Expected error for nonexistent bot, got {response.status_code}"
         )
 
@@ -225,7 +225,7 @@ class TestBotStartProgress:
                 api.bot_start_progress_url(bot_uuid),
                 params=api.params(),
             )
-            assert response.status_code in (200, 404, 500, 501), (
+            assert response.status_code in (200, 404, 400, 400), (
                 f"Start progress returned {response.status_code}: {response.text}"
             )
         finally:
@@ -240,6 +240,6 @@ class TestBotStartProgress:
             api.bot_start_progress_url(_get_bot_uuid(bot)),
             params=api.params(),
         )
-        assert response.status_code in (200, 404, 500, 501), (
+        assert response.status_code in (200, 404, 400, 400), (
             f"Start progress returned {response.status_code}: {response.text}"
         )

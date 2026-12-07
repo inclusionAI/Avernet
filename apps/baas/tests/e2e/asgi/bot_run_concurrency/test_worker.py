@@ -91,7 +91,7 @@ class TestWorkerTaskPickup:
             f"{api.bot_url(_bot_uuid(bot))}/device-status",
             params=api.params(),
         )
-        assert response.status_code in (200, 404, 500, 501), (
+        assert response.status_code in (200, 404, 400), (
             f"Device status returned {response.status_code}: {response.text}"
         )
 
@@ -115,7 +115,7 @@ class TestWorkerStop:
                     "request_id": _req_id("wstop", unique_id),
                 },
             )
-            assert response.status_code in (200, 400, 404, 500), (
+            assert response.status_code in (200, 400, 404), (
                 f"Stop returned {response.status_code}: {response.text}"
             )
             if response.status_code == 200:
@@ -139,7 +139,7 @@ class TestWorkerStop:
                 "request_id": uuid.uuid4().hex,
             },
         )
-        assert response.status_code in (200, 400, 404, 500), (
+        assert response.status_code in (200, 400, 404), (
             f"Stop nonexistent returned {response.status_code}: {response.text}"
         )
 
@@ -159,7 +159,7 @@ class TestWorkerStop:
                     "request_id": _req_id("dblstop-1", unique_id),
                 },
             )
-            assert response.status_code in (200, 400, 404, 500)
+            assert response.status_code in (200, 400, 404)
 
             response = await api.client.post(
                 f"{api.bot_url(bot_uuid)}/stop",
@@ -169,7 +169,7 @@ class TestWorkerStop:
                     "request_id": _req_id("dblstop-2", unique_id),
                 },
             )
-            assert response.status_code in (200, 400, 404, 409, 500), (
+            assert response.status_code in (200, 400, 404, 409), (
                 f"Double stop returned {response.status_code}: {response.text}"
             )
         finally:
@@ -195,7 +195,7 @@ class TestWorkerRestart:
                     "request_id": _req_id("wrestart", unique_id),
                 },
             )
-            assert response.status_code in (200, 400, 404, 409, 500), (
+            assert response.status_code in (200, 400, 404, 409), (
                 f"Restart returned {response.status_code}: {response.text}"
             )
             if response.status_code == 200:
@@ -217,7 +217,7 @@ class TestWorkerRestart:
                 "request_id": uuid.uuid4().hex,
             },
         )
-        assert response.status_code in (200, 400, 404, 500), (
+        assert response.status_code in (200, 400, 404), (
             f"Restart nonexistent returned {response.status_code}: {response.text}"
         )
 
@@ -246,7 +246,7 @@ class TestWorkerRestart:
                     "request_id": _req_id("rs-restart", unique_id),
                 },
             )
-            assert response.status_code in (200, 400, 404, 409, 500), (
+            assert response.status_code in (200, 400, 404, 409), (
                 f"Restart after stop returned {response.status_code}: {response.text}"
             )
         finally:
@@ -267,7 +267,7 @@ class TestExecutorCommand:
             params=api.params(),
             json={"cmd": "echo hello"},
         )
-        assert response.status_code in (200, 202, 404, 500, 501), (
+        assert response.status_code in (200, 202, 404, 400), (
             f"CMD returned {response.status_code}: {response.text}"
         )
 
@@ -278,7 +278,7 @@ class TestExecutorCommand:
             params=api.params(),
             json={"cmd": "echo hello"},
         )
-        assert response.status_code in (200, 400, 404, 500), (
+        assert response.status_code in (200, 400, 404), (
             f"CMD nonexistent returned {response.status_code}: {response.text}"
         )
 
@@ -299,8 +299,8 @@ class TestExecutorCommand:
             400,
             404,
             422,
-            500,
-            501,
+            400,
+            400,
         ), f"CMD empty returned {response.status_code}: {response.text}"
 
     @pytest.mark.asyncio
@@ -319,8 +319,8 @@ class TestExecutorCommand:
             400,
             404,
             422,
-            500,
-            501,
+            400,
+            400,
         ), f"CMD missing field returned {response.status_code}: {response.text}"
 
 
@@ -344,9 +344,9 @@ class TestExecutorTimeout:
             202,
             404,
             408,
-            500,
-            501,
-            504,
+            400,
+            400,
+            400,
         ), f"Long CMD returned {response.status_code}: {response.text}"
 
     @pytest.mark.asyncio
@@ -368,8 +368,8 @@ class TestExecutorTimeout:
             404,
             413,
             422,
-            500,
-            501,
+            400,
+            400,
         ), f"Long input CMD returned {response.status_code}: {response.text}"
 
     @pytest.mark.asyncio
@@ -391,9 +391,9 @@ class TestExecutorTimeout:
                 202,
                 404,
                 408,
-                500,
-                501,
-                504,
+                400,
+                400,
+                400,
             ), f"Timeout CMD returned {response.status_code}: {response.text}"
         finally:
             await cleanup_bot(api, bot_uuid)
@@ -422,7 +422,7 @@ class TestMultipleBotOperations:
                         "request_id": _req_id("multi-stop", unique_id),
                     },
                 )
-                assert stop_resp.status_code in (200, 400, 404, 500), (
+                assert stop_resp.status_code in (200, 400, 404), (
                     f"Stop returned {stop_resp.status_code}: {stop_resp.text}"
                 )
             except (httpx.ReadError, httpx.RemoteProtocolError):
@@ -437,7 +437,7 @@ class TestMultipleBotOperations:
                         "request_id": _req_id("multi-restart", unique_id),
                     },
                 )
-                assert restart_resp.status_code in (200, 400, 404, 409, 500), (
+                assert restart_resp.status_code in (200, 400, 404, 409), (
                     f"Restart returned {restart_resp.status_code}: {restart_resp.text}"
                 )
             except (httpx.ReadError, httpx.RemoteProtocolError):
@@ -516,7 +516,7 @@ class TestOpenApiReachability:
                 f"{api.bot_url(bot_uuid)}/device-status",
                 params=api.params(),
             )
-            assert response.status_code in (200, 404, 500, 501), (
+            assert response.status_code in (200, 404, 400), (
                 f"Device status returned {response.status_code}: {response.text}"
             )
         finally:

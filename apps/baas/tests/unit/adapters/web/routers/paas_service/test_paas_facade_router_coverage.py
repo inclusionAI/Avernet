@@ -97,7 +97,7 @@ class TestHandleFacadeException:
     def test_unknown_error_code_defaults_500(self):
         exc = _make_facade_exception(ErrorCode.TEMPLATE_NOT_FOUND)
         result = _handle_facade_exception(exc)
-        assert result.status_code == 500
+        assert result.status_code == 400
 
     def test_detail_structure(self):
         exc = _make_facade_exception(
@@ -135,7 +135,7 @@ class TestCreateDevice:
         req = CreateDeviceRequest(tenant_name="t1")
         with pytest.raises(HTTPException) as exc_info:
             await create_device(request=req, facade=facade)
-        assert exc_info.value.status_code == 500
+        assert exc_info.value.status_code == 400
 
     @pytest.mark.asyncio
     async def test_generic_exception(self):
@@ -144,7 +144,7 @@ class TestCreateDevice:
         req = CreateDeviceRequest(tenant_name="t1")
         with pytest.raises(HTTPException) as exc_info:
             await create_device(request=req, facade=facade)
-        assert exc_info.value.status_code == 500
+        assert exc_info.value.status_code == 400
         assert exc_info.value.detail["error_code"] == "INTERNAL_ERROR"
 
 
@@ -176,7 +176,7 @@ class TestDestroyDevice:
         facade.destroy_device.side_effect = RuntimeError("err")
         with pytest.raises(HTTPException) as exc_info:
             await destroy_device("dev-001", facade=facade)
-        assert exc_info.value.status_code == 500
+        assert exc_info.value.status_code == 400
         assert "destroy_device" in exc_info.value.detail["context"]["operation"]
 
 
@@ -209,7 +209,7 @@ class TestExecuteCommand:
         req = ExecuteCommandRequest(cmd="ls")
         with pytest.raises(HTTPException) as exc_info:
             await execute_command("dev-001", req, facade=facade)
-        assert exc_info.value.status_code == 504
+        assert exc_info.value.status_code == 400
 
     @pytest.mark.asyncio
     async def test_generic_exception(self):
@@ -218,7 +218,7 @@ class TestExecuteCommand:
         req = ExecuteCommandRequest(cmd="ls")
         with pytest.raises(HTTPException) as exc_info:
             await execute_command("dev-001", req, facade=facade)
-        assert exc_info.value.status_code == 500
+        assert exc_info.value.status_code == 400
 
 
 # ── get_ws_connection_info ──
@@ -268,7 +268,7 @@ class TestGetWsConnectionInfo:
         )
         with pytest.raises(HTTPException) as exc_info:
             await get_ws_connection_info("dev-001", 8080, "/ws", facade=facade)
-        assert exc_info.value.status_code == 501
+        assert exc_info.value.status_code == 400
 
     @pytest.mark.asyncio
     async def test_facade_exception(self):
@@ -278,7 +278,7 @@ class TestGetWsConnectionInfo:
         )
         with pytest.raises(HTTPException) as exc_info:
             await get_ws_connection_info("dev-001", 8080, "/ws", facade=facade)
-        assert exc_info.value.status_code == 500
+        assert exc_info.value.status_code == 400
 
 
 # ── get_device_info ──
@@ -318,7 +318,7 @@ class TestGetDeviceInfo:
         facade.get_device_info.side_effect = RuntimeError("err")
         with pytest.raises(HTTPException) as exc_info:
             await get_device_info("dev-001", facade=facade)
-        assert exc_info.value.status_code == 500
+        assert exc_info.value.status_code == 400
 
 
 # ── update_outbound_operation_rule ──
@@ -342,7 +342,7 @@ class TestUpdateOutboundRule:
         rule = OutBoundOperationRule()
         with pytest.raises(HTTPException) as exc_info:
             await update_outbound_operation_rule("dev-001", rule, facade=facade)
-        assert exc_info.value.status_code == 502
+        assert exc_info.value.status_code == 400
 
     @pytest.mark.asyncio
     async def test_generic_exception(self):
@@ -351,7 +351,7 @@ class TestUpdateOutboundRule:
         rule = OutBoundOperationRule()
         with pytest.raises(HTTPException) as exc_info:
             await update_outbound_operation_rule("dev-001", rule, facade=facade)
-        assert exc_info.value.status_code == 500
+        assert exc_info.value.status_code == 400
 
 
 # ── invoke_http_in_device ──
@@ -414,7 +414,7 @@ class TestInvokeHttpInDevice:
 
         with pytest.raises(HTTPException) as exc_info:
             await invoke_http_in_device("dev-001", 8080, "api", request, facade=facade)
-        assert exc_info.value.status_code == 500
+        assert exc_info.value.status_code == 400
 
     @pytest.mark.asyncio
     async def test_empty_body(self):
@@ -448,7 +448,7 @@ class TestInvokeHttpInDevice:
 
         with pytest.raises(HTTPException) as exc_info:
             await invoke_http_in_device("dev-001", 8080, "api", request, facade=facade)
-        assert exc_info.value.status_code == 501
+        assert exc_info.value.status_code == 400
 
     @pytest.mark.asyncio
     async def test_facade_exception(self):
@@ -478,7 +478,7 @@ class TestInvokeHttpInDevice:
 
         with pytest.raises(HTTPException) as exc_info:
             await invoke_http_in_device("dev-001", 8080, "api", request, facade=facade)
-        assert exc_info.value.status_code == 500
+        assert exc_info.value.status_code == 400
 
 
 # ── open_folder ──
@@ -506,7 +506,7 @@ class TestOpenFolder:
         facade.open_folder.side_effect = NotImplementedError("not supported")
         with pytest.raises(HTTPException) as exc_info:
             await open_folder("dev-001", None, facade=facade)
-        assert exc_info.value.status_code == 501
+        assert exc_info.value.status_code == 400
 
     @pytest.mark.asyncio
     async def test_facade_exception(self):
@@ -524,7 +524,7 @@ class TestOpenFolder:
         facade.open_folder.side_effect = RuntimeError("err")
         with pytest.raises(HTTPException) as exc_info:
             await open_folder("dev-001", None, facade=facade)
-        assert exc_info.value.status_code == 500
+        assert exc_info.value.status_code == 400
 
 
 # ── update_device_ttl ──
@@ -550,7 +550,7 @@ class TestUpdateDeviceTtl:
         facade.update_device_ttl.side_effect = NotImplementedError("not supported")
         with pytest.raises(HTTPException) as exc_info:
             await update_device_ttl("dev-001", facade=facade)
-        assert exc_info.value.status_code == 501
+        assert exc_info.value.status_code == 400
 
     @pytest.mark.asyncio
     async def test_facade_exception(self):
@@ -568,7 +568,7 @@ class TestUpdateDeviceTtl:
         facade.update_device_ttl.side_effect = RuntimeError("err")
         with pytest.raises(HTTPException) as exc_info:
             await update_device_ttl("dev-001", facade=facade)
-        assert exc_info.value.status_code == 500
+        assert exc_info.value.status_code == 400
 
 
 # ── ERROR_CODE_TO_HTTP_STATUS ──

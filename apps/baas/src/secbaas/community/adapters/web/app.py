@@ -8,6 +8,9 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
+from secbaas.community.adapters.web.errors import (
+    client_error_from_server_condition,
+)
 from secbaas.community.adapters.web.routers.admin import (
     admin_api_gateway_router,
     publish_admin_router,
@@ -143,8 +146,10 @@ async def domain_exception_handler(request: Request, exc: DomainError) -> JSONRe
         logger.warning(f"DomainError: {exc.error_code} - {exc.message}")
     else:
         logger.error(f"DomainError: {exc.error_code} - {exc.message}", exc_info=True)
+    # Defence in depth: a subclass declaring a 5xx still cannot leak one
+    # (ADR-0020). The invariant test keeps the hierarchy clean.
     return JSONResponse(
-        status_code=exc.http_status,
+        status_code=client_error_from_server_condition(exc.http_status),
         content={"detail": {"error_code": exc.error_code, "message": exc.message}},
     )
 
@@ -160,9 +165,11 @@ async def validation_exception_handler(
 
 
 async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:
+    # BaaS never answers with a 5xx (ADR-0020): the status is 400, the
+    # error_code keeps the diagnostic meaning, and the log stays critical.
     logger.critical(f"UnhandledException: {exc}", exc_info=True)
     return JSONResponse(
-        status_code=500,
+        status_code=400,
         content={
             "detail": {
                 "error_code": "INTERNAL_ERROR",
@@ -212,30 +219,31 @@ def create_app() -> FastAPI:
     async def device_creation_exception_handler(
         request: Request, exc: DeviceCreationError
     ) -> JSONResponse:
-        status_code = DEVICE_CREATION_ERROR_TO_HTTP_STATUS.get(str(exc.error_code), 500)
-        if (
-            status_code == 500
-            and str(exc.error_code) not in DEVICE_CREATION_ERROR_TO_HTTP_STATUS
-        ):
+        error_code_key = str(exc.error_code)
+        is_mapped = error_code_key in DEVICE_CREATION_ERROR_TO_HTTP_STATUS
+        status_code = client_error_from_server_condition(
+            DEVICE_CREATION_ERROR_TO_HTTP_STATUS.get(error_code_key, 500)
+        )
+        if not is_mapped:
             logger.warning(
-                "DeviceCreationError has unmapped error_code='%s' at %s, defaulting to 500",
+                "DeviceCreationError has unmapped error_code='%s' at %s, defaulting to 400",
                 exc.error_code,
                 request.url.path,
             )
-        if status_code < 500:
-            logger.warning(
-                "DeviceCreationError at %s: %s - %s",
-                request.url.path,
-                exc.error_code,
-                exc.message,
-            )
-        else:
+        if not is_mapped:
             logger.error(
                 "DeviceCreationError at %s: %s - %s",
                 request.url.path,
                 exc.error_code,
                 exc.message,
                 exc_info=True,
+            )
+        else:
+            logger.warning(
+                "DeviceCreationError at %s: %s - %s",
+                request.url.path,
+                exc.error_code,
+                exc.message,
             )
         detail: dict = {
             "error_code": str(exc.error_code),

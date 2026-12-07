@@ -437,7 +437,7 @@ class TestCreateBotKey:
         mock_service.create_key.side_effect = RuntimeError("db down")
         with pytest.raises(HTTPException) as exc_info:
             await create_bot_key(data, op_ctx=bot_ctx, service=mock_service)
-        assert exc_info.value.status_code == 500
+        assert exc_info.value.status_code == 400
         assert "创建 API Key 失败" in str(exc_info.value.detail)
         assert "db down" not in str(exc_info.value.detail)
 
@@ -558,7 +558,7 @@ class TestCreateAppKey:
         mock_service.create_key.side_effect = ValueError("db error")
         with pytest.raises(HTTPException) as exc_info:
             await create_app_key(data, op_ctx=op_ctx, service=mock_service)
-        assert exc_info.value.status_code == 500
+        assert exc_info.value.status_code == 400
         assert "创建 API Key 失败" in str(exc_info.value.detail)
         assert "db error" not in str(exc_info.value.detail)
 

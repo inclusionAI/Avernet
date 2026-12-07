@@ -119,7 +119,7 @@ async def get_upload_url(
         )
     except NotImplementedError as e:
         raise HTTPException(
-            status_code=status.HTTP_501_NOT_IMPLEMENTED,
+            status_code=status.HTTP_400_BAD_REQUEST,
             detail={
                 "error": "NOT_IMPLEMENTED",
                 "message": str(e),
@@ -128,7 +128,7 @@ async def get_upload_url(
         )
     except DeviceFacadeException as e:
         raise HTTPException(
-            status_code=status.HTTP_502_BAD_GATEWAY,
+            status_code=status.HTTP_400_BAD_REQUEST,
             detail={
                 "error": e.original_error.code.value
                 if e.original_error
@@ -148,7 +148,7 @@ async def get_upload_url(
         )
     except Exception as e:
         raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            status_code=status.HTTP_400_BAD_REQUEST,
             detail={"error": "INTERNAL_ERROR", "message": str(e), "bot_uuid": bot_uuid},
         )
 
@@ -227,7 +227,7 @@ async def get_download_url(
         )
     except NotImplementedError as e:
         raise HTTPException(
-            status_code=status.HTTP_501_NOT_IMPLEMENTED,
+            status_code=status.HTTP_400_BAD_REQUEST,
             detail={
                 "error": "NOT_IMPLEMENTED",
                 "message": str(e),
@@ -236,7 +236,7 @@ async def get_download_url(
         )
     except DeviceFacadeException as e:
         raise HTTPException(
-            status_code=status.HTTP_502_BAD_GATEWAY,
+            status_code=status.HTTP_400_BAD_REQUEST,
             detail={
                 "error": e.original_error.code.value
                 if e.original_error
@@ -251,7 +251,7 @@ async def get_download_url(
         )
     except Exception as e:
         raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            status_code=status.HTTP_400_BAD_REQUEST,
             detail={"error": "INTERNAL_ERROR", "message": str(e), "bot_uuid": bot_uuid},
         )
 
@@ -319,12 +319,12 @@ async def complete_upload(
         )
     except NotImplementedError as e:
         raise HTTPException(
-            status_code=status.HTTP_501_NOT_IMPLEMENTED,
+            status_code=status.HTTP_400_BAD_REQUEST,
             detail={"error": "NOT_IMPLEMENTED", "message": str(e)},
         )
     except Exception as e:
         raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            status_code=status.HTTP_400_BAD_REQUEST,
             detail={"error": "INTERNAL_ERROR", "message": str(e)},
         )
 
@@ -379,12 +379,12 @@ async def cancel_upload(
         )
     except NotImplementedError as e:
         raise HTTPException(
-            status_code=status.HTTP_501_NOT_IMPLEMENTED,
+            status_code=status.HTTP_400_BAD_REQUEST,
             detail={"error": "NOT_IMPLEMENTED", "message": str(e)},
         )
     except Exception as e:
         raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            status_code=status.HTTP_400_BAD_REQUEST,
             detail={"error": "INTERNAL_ERROR", "message": str(e)},
         )
 
@@ -446,12 +446,12 @@ async def delete_transfer(
         )
     except NotImplementedError as e:
         raise HTTPException(
-            status_code=status.HTTP_501_NOT_IMPLEMENTED,
+            status_code=status.HTTP_400_BAD_REQUEST,
             detail={"error": "NOT_IMPLEMENTED", "message": str(e)},
         )
     except Exception as e:
         raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            status_code=status.HTTP_400_BAD_REQUEST,
             detail={"error": "INTERNAL_ERROR", "message": str(e)},
         )
 
@@ -503,7 +503,7 @@ async def generate_share_link(
         )
     except NotImplementedError as e:
         raise HTTPException(
-            status_code=status.HTTP_501_NOT_IMPLEMENTED,
+            status_code=status.HTTP_400_BAD_REQUEST,
             detail={"error": "NOT_IMPLEMENTED", "message": str(e)},
         )
     except SessionFileTransferProxyUnavailableError as e:
@@ -513,6 +513,6 @@ async def generate_share_link(
         )
     except Exception as e:
         raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            status_code=status.HTTP_400_BAD_REQUEST,
             detail={"error": "INTERNAL_ERROR", "message": str(e)},
         )

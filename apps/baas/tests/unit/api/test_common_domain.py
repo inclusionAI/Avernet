@@ -203,7 +203,7 @@ class TestDomainError:
         """THEN default error_code and http_status are set."""
         err = DomainError()
         assert err.error_code == "DOMAIN_ERROR"
-        assert err.http_status == 500
+        assert err.http_status == 400
         assert err.message == ""
 
     def test_with_message(self):

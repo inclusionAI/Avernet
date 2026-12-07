@@ -20,6 +20,7 @@ import pytest
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
+from secbaas.community.adapters.web.errors import client_error_from_server_condition
 from secbaas.community.adapters.web.routers.paas_service.local_paas_router import (
     router,
 )
@@ -145,27 +146,27 @@ class TestDeviceCreationErrorMapping:
         "error_code, expected_status",
         [
             ("MACHINE_NOT_FOUND", 404),
-            ("MACHINE_OFFLINE", 502),
+            ("MACHINE_OFFLINE", 400),
             ("CONTAINER_NOT_FOUND", 404),
             ("CONTAINER_LIMIT_EXCEEDED", 429),
             ("IMAGE_NOT_FOUND", 404),
             ("RESOURCE_EXHAUSTED", 429),
-            ("CREATION_FAILED", 500),
-            ("DESTROY_FAILED", 500),
-            ("COMMAND_FAILED", 500),
-            ("QUERY_FAILED", 500),
-            ("INVALID_RESPONSE", 500),
-            ("TIMEOUT", 502),
-            ("BAD_GATEWAY", 502),
+            ("CREATION_FAILED", 400),
+            ("DESTROY_FAILED", 400),
+            ("COMMAND_FAILED", 400),
+            ("QUERY_FAILED", 400),
+            ("INVALID_RESPONSE", 400),
+            ("TIMEOUT", 400),
+            ("BAD_GATEWAY", 400),
             ("PATH_NOT_FOUND", 404),
             ("PERMISSION_DENIED", 403),
             ("INVALID_PARAMS", 400),
-            ("WORKER_OFFLINE", 502),
-            ("MACHINE_NOT_CONNECTED", 502),
+            ("WORKER_OFFLINE", 400),
+            ("MACHINE_NOT_CONNECTED", 400),
             ("INSTANCE_NOT_ASSIGNED", 409),
-            ("LOCAL_TEMPLATE_NOT_CONFIGURED", 500),
-            ("RELAY_SETUP_FAILED", 502),
-            ("RELAY_TIMEOUT", 502),
+            ("LOCAL_TEMPLATE_NOT_CONFIGURED", 400),
+            ("RELAY_SETUP_FAILED", 400),
+            ("RELAY_TIMEOUT", 400),
         ],
     )
     def test_known_error_code_maps_to_correct_http_status(
@@ -173,20 +174,24 @@ class TestDeviceCreationErrorMapping:
     ):
         assert DEVICE_CREATION_ERROR_TO_HTTP_STATUS[error_code] == expected_status
 
-    def test_all_statuses_are_valid_http(self):
-        for error_code, status in DEVICE_CREATION_ERROR_TO_HTTP_STATUS.items():
-            assert 400 <= status < 600, (
-                f"{error_code} maps to {status}, expected 4xx/5xx"
-            )
+    def test_no_row_is_a_5xx_status(self):
+        """BaaS never answers with a 5xx status (ADR-0020)."""
+        offenders = {
+            code: status
+            for code, status in DEVICE_CREATION_ERROR_TO_HTTP_STATUS.items()
+            if status >= 500
+        }
+        assert not offenders, f"5xx rows found: {offenders}"
 
     def test_mapping_has_all_entries(self):
         assert len(DEVICE_CREATION_ERROR_TO_HTTP_STATUS) == 33
 
-    def test_unknown_code_get_default(self):
-        """Handler uses .get() with default 500 for unmapped codes."""
+    def test_unknown_code_is_clamped_to_400(self):
+        """The handler's unmapped default is a 500 literal that gets clamped."""
         assert (
             DEVICE_CREATION_ERROR_TO_HTTP_STATUS.get("WEIRD_UNKNOWN_CODE", 500) == 500
         )
+        assert client_error_from_server_condition(500) == 400
 
 
 # ---------------------------------------------------------------------------
@@ -230,8 +235,8 @@ class TestGetMachineInfo:
         "error_code, expected_status",
         [
             ("MACHINE_NOT_FOUND", 404),
-            ("MACHINE_OFFLINE", 502),
-            ("QUERY_FAILED", 500),
+            ("MACHINE_OFFLINE", 400),
+            ("QUERY_FAILED", 400),
         ],
     )
     def test_device_creation_error_maps_to_http_status(
@@ -256,7 +261,7 @@ class TestGetMachineInfo:
 
         resp = client.get("/api/v1/local/machines/mac-pro-001/info")
 
-        assert resp.status_code == 502
+        assert resp.status_code == 400
         assert resp.json()["detail"]["diagnostic"] == diagnostic
 
     def test_unexpected_exception_returns_internal_error(self, mock_service, client):
@@ -266,7 +271,7 @@ class TestGetMachineInfo:
 
         resp = client.get("/api/v1/local/machines/mac-pro-001/info")
 
-        assert resp.status_code == 500
+        assert resp.status_code == 400
 
 
 # ---------------------------------------------------------------------------
@@ -343,12 +348,12 @@ class TestGetMachineResDirs:
 
         assert resp.status_code == 403
 
-    def test_unexpected_exception_returns_500(self, mock_service, client):
+    def test_unexpected_exception_returns_400(self, mock_service, client):
         mock_service.get_machine_res_dirs.side_effect = RuntimeError("out of memory")
 
         resp = client.get("/api/v1/local/machines/mac-pro-001/res-dirs?dir=/home")
 
-        assert resp.status_code == 500
+        assert resp.status_code == 400
 
 
 # ---------------------------------------------------------------------------
@@ -423,12 +428,12 @@ class TestListUserMachines:
 
         resp = client.get("/api/v1/local/users/user-001/machines")
 
-        assert resp.status_code == 500
+        assert resp.status_code == 400
         assert resp.json()["detail"]["error_code"] == "QUERY_FAILED"
 
-    def test_unexpected_exception_returns_500(self, mock_service, client):
+    def test_unexpected_exception_returns_400(self, mock_service, client):
         mock_service.list_machines_by_user.side_effect = RuntimeError("connection lost")
 
         resp = client.get("/api/v1/local/users/user-001/machines")
 
-        assert resp.status_code == 500
+        assert resp.status_code == 400

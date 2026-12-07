@@ -69,7 +69,7 @@ class TestBootstrapReadiness:
     async def test_root_endpoint(self, api: APITestHelper) -> None:
         """GET / (root) returns a response."""
         response = await api.client.get("/")
-        assert response.status_code != 500, (
-            f"Expected non-500 for root endpoint, "
+        assert response.status_code != 400, (
+            f"Expected non-400 for root endpoint, "
             f"got {response.status_code}: {response.text[:200]}"
         )

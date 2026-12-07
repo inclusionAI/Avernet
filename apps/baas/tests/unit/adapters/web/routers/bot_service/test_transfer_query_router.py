@@ -96,5 +96,5 @@ async def test_get_transfer_status_generic_exception(mock_dispatcher):
             "/api/v1/bots/t1/bot-001/files/transfers/tf-001",
         )
 
-    assert resp.status_code == 500
+    assert resp.status_code == 400
     assert resp.json()["detail"]["error"] == "INTERNAL_ERROR"

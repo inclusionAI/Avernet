@@ -231,7 +231,7 @@ async def test_execute_command_facade_error_500(mock_dispatcher):
             json={"cmd": "test"},
         )
 
-    assert resp.status_code == 500
+    assert resp.status_code == 400
     detail = resp.json()["detail"]
     assert detail["error"] == "COMMAND_FAILED"
 
@@ -250,7 +250,7 @@ async def test_execute_command_internal_error_500(mock_dispatcher):
             json={"cmd": "test"},
         )
 
-    assert resp.status_code == 500
+    assert resp.status_code == 400
     assert resp.json()["detail"]["error"] == "INTERNAL_ERROR"
 
 
@@ -272,7 +272,7 @@ async def test_execute_command_facade_timeout_error_500(mock_dispatcher):
             json={"cmd": "sleep 100", "timeout_seconds": 5},
         )
 
-    assert resp.status_code == 500
+    assert resp.status_code == 400
     assert resp.json()["detail"]["error"] == "COMMAND_TIMEOUT"
 
 
@@ -294,7 +294,7 @@ async def test_execute_command_facade_device_not_found_error(mock_dispatcher):
             json={"cmd": "test"},
         )
 
-    assert resp.status_code == 500
+    assert resp.status_code == 400
     assert resp.json()["detail"]["error"] == "DEVICE_NOT_FOUND"
 
 

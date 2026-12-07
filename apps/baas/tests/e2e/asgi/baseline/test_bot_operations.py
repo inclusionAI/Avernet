@@ -405,7 +405,7 @@ class TestGetBotWsInfo:
             params=api.params(),
         )
 
-        assert resp.status_code in [200, 422, 500]
+        assert resp.status_code in [200, 422, 400]
         if resp.status_code == 200:
             data = resp.json()
             assert data["code"] == 0
@@ -429,7 +429,7 @@ class TestGetBotHttpInfo:
                 params=api.params(port=8080, path="/api/health"),
             )
 
-            assert resp.status_code in [200, 404, 422, 500]
+            assert resp.status_code in [200, 404, 422, 400]
             if resp.status_code != 200:
                 return
 
@@ -492,7 +492,7 @@ class TestGetBotHttpInfo:
                 params=api.params(port=8080, path="/api/health"),
             )
 
-            assert resp.status_code in [200, 404, 422, 500]
+            assert resp.status_code in [200, 404, 422, 400]
             if resp.status_code == 200:
                 data = resp.json()
                 assert data["code"] == 0

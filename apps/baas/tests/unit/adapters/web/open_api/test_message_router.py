@@ -426,7 +426,7 @@ class TestDeliverMessage:
         assert exc.value.detail["code"] == OpenAPICode.BUSINESS_ERROR
 
     @pytest.mark.asyncio
-    async def test_generic_exception_returns_500(self):
+    async def test_generic_exception_returns_400(self):
         """Unexpected Exception → 500."""
         api_key = _make_api_key_record(app_type="system")
         ctx = _make_context()
@@ -449,8 +449,8 @@ class TestDeliverMessage:
                     bot_runner=mock_runner,
                     eval_session_log=_make_eval_session_log(),
                 )
-        assert exc.value.status_code == 500
-        assert exc.value.detail["code"] == 50001
+        assert exc.value.status_code == 400
+        assert exc.value.detail["code"] == 40009
 
 
 # ── deliver_message: callback_url ────────────────────────────

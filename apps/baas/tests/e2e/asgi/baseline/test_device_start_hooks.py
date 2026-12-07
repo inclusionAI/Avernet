@@ -6,7 +6,7 @@ Exercises the _start_hook_dispatcher.py flow through bot creation lifecycle:
 - Special character injection safety
 - Callback server resolution in non-prod environments
 
-Tests use broad status code assertions (200-500) per design decision
+Tests use broad status code assertions (200-400) per design decision
 and only interact with the system via HTTP endpoints — no internal imports.
 """
 
@@ -23,7 +23,7 @@ pytestmark = [pytest.mark.e2e_asgi]
 
 # ── Acceptable response codes (broad assertion design) ────────────────────────
 
-OKISH = (200, 400, 401, 403, 404, 422, 500)
+OKISH = (200, 400, 401, 403, 404, 422)
 
 
 class TestStartHookNullConfig:
@@ -173,7 +173,7 @@ class TestStartHookErrorPaths:
         )
         assert resp.status_code in OKISH
 
-        # List devices — should not 500
+        # List devices — should not 400
         devices_resp = await api.client.get(
             api.bot_devices_url(bot["bot_uuid"]),
             params=api.params(),

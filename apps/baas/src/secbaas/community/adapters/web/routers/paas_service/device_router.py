@@ -96,7 +96,7 @@ async def get_device_info(
     except Exception as e:
         logger.error(f"Unexpected error getting device info: {e}")
         raise HTTPException(
-            status_code=500,
+            status_code=400,
             detail={
                 "error": "INTERNAL_ERROR",
                 "message": str(e),
@@ -154,7 +154,7 @@ async def get_provider_device_props(
     except Exception as e:
         logger.error(f"Unexpected error getting provider device props: {e}")
         raise HTTPException(
-            status_code=500,
+            status_code=400,
             detail={
                 "error": "INTERNAL_ERROR",
                 "message": str(e),

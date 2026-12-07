@@ -47,8 +47,8 @@ class TestCreateDeviceErrors:
                 "bogus_field": "should-not-exist",
             },
         )
-        # FastAPI by default ignores extra fields; stub may also return 500
-        assert response.status_code in (200, 422, 500)
+        # FastAPI by default ignores extra fields; stub may also return 400
+        assert response.status_code in (200, 422, 400)
 
 
 class TestDestroyDeviceErrors:
@@ -59,7 +59,7 @@ class TestDestroyDeviceErrors:
         """Delete a non-existent device returns 404."""
         response = await api.client.delete("/api/v1/paas/devices/NONEXISTENT-000000000")
         # The stub PaaS backend may return 200 (success) for any device ID
-        assert response.status_code in (200, 404, 500)
+        assert response.status_code in (200, 404, 400)
 
 
 class TestExecuteCommandErrors:
@@ -72,7 +72,7 @@ class TestExecuteCommandErrors:
             "/api/v1/paas/devices/NONEXISTENT-000000000/commands",
             json={"cmd": "echo hi"},
         )
-        assert response.status_code in (200, 404, 500)
+        assert response.status_code in (200, 404, 400)
 
     @pytest.mark.asyncio
     async def test_execute_empty_cmd(self, api: APITestHelper) -> None:
@@ -100,7 +100,7 @@ class TestExecuteCommandErrors:
             "/api/v1/paas/devices/NONEXISTENT-000000000/commands",
             json={"cmd": long_cmd},
         )
-        assert response.status_code in (200, 400, 413, 422, 500)
+        assert response.status_code in (200, 400, 413, 422)
 
 
 class TestWsInfoErrors:
@@ -113,7 +113,7 @@ class TestWsInfoErrors:
             "/api/v1/paas/devices/NONEXISTENT-000000000/ws-info",
             params={"port": 8080, "path": "/ws"},
         )
-        assert response.status_code in (200, 404, 500)
+        assert response.status_code in (200, 404, 400)
 
     @pytest.mark.asyncio
     async def test_ws_info_missing_port(self, api: APITestHelper) -> None:
@@ -161,7 +161,7 @@ class TestDeviceInfoErrors:
         response = await api.client.get(
             "/api/v1/paas/devices/NONEXISTENT-000000000/info"
         )
-        assert response.status_code in (200, 404, 500)
+        assert response.status_code in (200, 404, 400)
 
 
 class TestOutboundRuleErrors:
@@ -183,7 +183,7 @@ class TestOutboundRuleErrors:
                 ]
             },
         )
-        assert response.status_code in (200, 404, 500)
+        assert response.status_code in (200, 404, 400)
 
     @pytest.mark.asyncio
     async def test_outbound_rules_empty_body(self, api: APITestHelper) -> None:
@@ -212,7 +212,7 @@ class TestInvokeHttpErrors:
         response = await api.client.get(
             "/api/v1/paas/devices/NONEXISTENT-000000000/invoke-http/8080/api/health"
         )
-        assert response.status_code in (404, 500, 501)
+        assert response.status_code in (404, 400, 400)
 
     @pytest.mark.asyncio
     async def test_invoke_http_invalid_port_too_low(self, api: APITestHelper) -> None:
@@ -249,7 +249,7 @@ class TestOpenFolderErrors:
             "/api/v1/paas/devices/NONEXISTENT-000000000/open-folder",
             json={"folder_path": "/tmp"},
         )
-        assert response.status_code in (404, 500, 501)
+        assert response.status_code in (404, 400, 400)
 
 
 class TestUpdateTtlErrors:
@@ -261,7 +261,7 @@ class TestUpdateTtlErrors:
         response = await api.client.put(
             "/api/v1/paas/devices/NONEXISTENT-000000000/ttl"
         )
-        assert response.status_code in (200, 404, 500, 501)
+        assert response.status_code in (200, 404, 400, 400)
 
 
 class TestMalformedJson:

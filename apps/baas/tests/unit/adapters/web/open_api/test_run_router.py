@@ -238,7 +238,7 @@ class TestRunChat:
         assert exc.value.detail["code"] == OpenAPICode.BUSINESS_ERROR
 
     @pytest.mark.asyncio
-    async def test_generic_exception_returns_500(self):
+    async def test_generic_exception_returns_400(self):
         """Unexpected Exception → 500."""
         api_key = _make_api_key_record()
         ctx = _make_context()
@@ -255,7 +255,7 @@ class TestRunChat:
                 bot_runner=mock_runner,
             )
 
-        assert exc.value.status_code == status.HTTP_500_INTERNAL_SERVER_ERROR
+        assert exc.value.status_code == status.HTTP_400_BAD_REQUEST
         assert "Internal server error" in exc.value.detail["message"]
 
 
@@ -647,7 +647,7 @@ class TestAbortRun:
         assert "run-404" in exc.value.detail["message"]
 
     @pytest.mark.asyncio
-    async def test_generic_exception_returns_500(self):
+    async def test_generic_exception_returns_400(self):
         """Unexpected Exception → 500 HTTPException."""
         api_key = _make_api_key_record()
         mock_runner = AsyncMock()
@@ -660,6 +660,6 @@ class TestAbortRun:
                 bot_runner=mock_runner,
             )
 
-        assert exc.value.status_code == status.HTTP_500_INTERNAL_SERVER_ERROR
-        assert exc.value.detail["code"] == 50001
+        assert exc.value.status_code == status.HTTP_400_BAD_REQUEST
+        assert exc.value.detail["code"] == 40009
         assert "Internal server error" in exc.value.detail["message"]

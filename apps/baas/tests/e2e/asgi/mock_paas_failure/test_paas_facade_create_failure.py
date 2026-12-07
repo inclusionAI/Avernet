@@ -14,7 +14,7 @@ def _set_mock_failure(monkeypatch: pytest.MonkeyPatch, env_var: str) -> None:
 
 class TestPaasFacadeCreateFailure:
     @pytest.mark.asyncio
-    async def test_create_device_returns_500_with_mock_create_failure(
+    async def test_create_device_returns_400_with_mock_create_failure(
         self, api: APITestHelper, monkeypatch: pytest.MonkeyPatch, unique_id: str
     ) -> None:
         _set_mock_failure(monkeypatch, "PAAS_MOCK_CREATE_FAILURE")
@@ -30,7 +30,7 @@ class TestPaasFacadeCreateFailure:
                 },
             },
         )
-        assert response.status_code == 500
+        assert response.status_code == 400
         data = response.json()
         assert "detail" in data or "message" in data
 
@@ -50,4 +50,4 @@ class TestPaasFacadeCreateFailure:
                 },
             },
         )
-        assert response.status_code == 500
+        assert response.status_code == 400

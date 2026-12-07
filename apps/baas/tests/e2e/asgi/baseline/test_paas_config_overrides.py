@@ -65,7 +65,7 @@ class TestConfigOverrideLocal:
     async def test_local_with_resource_dir(
         self, api: APITestHelper, unique_id: str
     ) -> None:
-        """Exercise LOCAL create — expects 500 (no real mng daemon in E2E)."""
+        """Exercise LOCAL create — expects 400 (no real mng daemon in E2E)."""
         detail_config = {
             "machine_id": f"e2e-machine-{unique_id}",
             "user_id": f"e2e-user-{unique_id}",
@@ -81,8 +81,8 @@ class TestConfigOverrideLocal:
                 "detail_config": detail_config,
             },
         )
-        # LOCAL requires a connected mng daemon; in E2E this returns 500
-        assert response.status_code in (200, 500), (
+        # LOCAL requires a connected mng daemon; in E2E this returns 400
+        assert response.status_code in (200, 400), (
             f"LOCAL create returned {response.status_code}: {response.text}"
         )
         if response.status_code == 200:
@@ -147,8 +147,8 @@ class TestConfigOverrideDisallowed:
                 "detail_config": detail_config,
             },
         )
-        assert response.status_code in (200, 422, 500), (
-            f"Expected 200, 422, or 500 for cross-platform fields, "
+        assert response.status_code in (200, 422, 400), (
+            f"Expected 200, 422, or 400 for cross-platform fields, "
             f"got {response.status_code}: {response.text}"
         )
         if response.status_code == 200:

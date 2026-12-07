@@ -7,7 +7,7 @@ from secbaas.community.api import DomainError
 
 class SessionError(DomainError):
     error_code = "SESSION_ERROR"
-    http_status = 500
+    http_status = 400
 
     def __init__(self, message: str = ""):
         self.message = message

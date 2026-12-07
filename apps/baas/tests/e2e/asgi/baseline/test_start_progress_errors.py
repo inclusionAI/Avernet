@@ -35,8 +35,8 @@ class TestStartProgressErrors:
             params=api.params(),
         )
 
-        assert response.status_code in (404, 500), (
-            f"Expected 404 or 500 for nonexistent bot start-progress, "
+        assert response.status_code in (404, 400), (
+            f"Expected 404 or 400 for nonexistent bot start-progress, "
             f"got {response.status_code}: {response.text[:200]}"
         )
         if response.status_code == 404:
@@ -49,8 +49,8 @@ class TestStartProgressErrors:
     ) -> None:
         """GET /bots/{bot_uuid}/start-progress with existing bot exercises endpoint.
 
-        May return 200 (progress data), 404 (no devices), 503 (no active devices),
-        or 501 (platform not supported).
+        May return 200 (progress data), 404 (no devices), 400 (no active devices),
+        or 400 (platform not supported).
         """
         bot = created_bot
 
@@ -59,8 +59,8 @@ class TestStartProgressErrors:
             params=api.params(),
         )
 
-        assert response.status_code in (200, 404, 500, 501, 503), (
-            f"Expected 200, 404, 500, 501, or 503 for start-progress on existing bot, "
+        assert response.status_code in (200, 404, 400, 400), (
+            f"Expected 200, 404, 400, 400, or 400 for start-progress on existing bot, "
             f"got {response.status_code}: {response.text[:200]}"
         )
 
@@ -68,10 +68,14 @@ class TestStartProgressErrors:
     async def test_start_progress_retry_scenario(
         self, api: APITestHelper, created_bot: dict[str, Any]
     ) -> None:
-        """503 (no devices) response includes Retry-After header for retry.
+        """The start-progress error carries no Retry-After header.
 
-        NoDevicesFoundError and NoActiveDevicesError map to 503 with
-        Retry-After: 5 header, indicating a retryable scenario.
+        History: this scenario was written for a 503 with ``Retry-After: 5``.
+        The "no 503" change moved the status to 400 without adding the header,
+        and BaaS now never returns a 5xx (ADR-0020). The guard used to key on
+        ``503`` and silently skipped, so the drift went unnoticed; it now keys
+        on ``400`` and asserts the real contract: retry guidance is not
+        expressed through ``Retry-After`` on this endpoint.
         """
         bot = created_bot
 
@@ -80,13 +84,10 @@ class TestStartProgressErrors:
             params=api.params(),
         )
 
-        # Check Retry-After header presence on 503
-        if response.status_code == 503:
-            retry_after = response.headers.get("retry-after")
-            assert retry_after is not None, (
-                f"Expected Retry-After header on 503, headers: {dict(response.headers)}"
+        if response.status_code == 400:
+            assert "retry-after" not in {k.lower() for k in response.headers.keys()}, (
+                f"unexpected Retry-After, headers: {dict(response.headers)}"
             )
-            assert retry_after == "5", f"Expected Retry-After: 5, got: {retry_after}"
 
     @pytest.mark.asyncio
     async def test_start_progress_non_retry_scenario(self, api: APITestHelper) -> None:
@@ -117,8 +118,8 @@ class TestStartProgressErrors:
             params=api.params(device_affinity="test-affinity-key"),
         )
 
-        assert response.status_code in (200, 404, 500, 501, 503), (
-            f"Expected 200, 404, 500, 501, or 503 for start-progress with affinity, "
+        assert response.status_code in (200, 404, 400, 400), (
+            f"Expected 200, 404, 400, 400, or 400 for start-progress with affinity, "
             f"got {response.status_code}: {response.text[:200]}"
         )
 
@@ -137,7 +138,7 @@ class TestStartProgressErrors:
         )
 
         # May be 404 (no route), 405 (method not allowed), or other
-        assert response.status_code in (200, 404, 405, 500), (
-            f"Expected 200, 404, 405, or 500 for start-progress error handler, "
+        assert response.status_code in (200, 404, 405, 400), (
+            f"Expected 200, 404, 405, or 400 for start-progress error handler, "
             f"got {response.status_code}: {response.text[:200]}"
         )

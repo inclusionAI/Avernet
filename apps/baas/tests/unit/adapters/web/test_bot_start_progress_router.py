@@ -263,7 +263,7 @@ class TestFetchStartProgressEndpoint:
                 "/api/v1/bots/bot-uuid-001/start-progress?tenant=test_tenant",
             )
 
-        assert resp.status_code == 501
+        assert resp.status_code == 400
         assert resp.json()["detail"]["error"] == "NOT_IMPLEMENTED"
 
     @pytest.mark.asyncio
@@ -285,7 +285,7 @@ class TestFetchStartProgressEndpoint:
                 "/api/v1/bots/bot-uuid-001/start-progress?tenant=test_tenant",
             )
 
-        assert resp.status_code == 500
+        assert resp.status_code == 400
         detail = resp.json()["detail"]
         assert detail["error"] == "COMMAND_FAILED"
 
@@ -302,7 +302,7 @@ class TestFetchStartProgressEndpoint:
                 "/api/v1/bots/bot-uuid-001/start-progress?tenant=test_tenant",
             )
 
-        assert resp.status_code == 500
+        assert resp.status_code == 400
         assert resp.json()["detail"]["error"] == "INTERNAL_ERROR"
 
     # ============ NEW TESTS: D-02 bot_status refinement ============
@@ -424,7 +424,7 @@ class TestFetchStartProgressEndpoint:
                 "/api/v1/bots/bot-uuid-001/start-progress?tenant=test_tenant",
             )
 
-        assert resp.status_code == 501
+        assert resp.status_code == 400
         detail = resp.json()["detail"]
         assert detail["error"] == "NOT_IMPLEMENTED"
         assert "context" in detail
@@ -486,7 +486,7 @@ class TestFetchStartProgressEndpoint:
                 "/api/v1/bots/bot-uuid-001/start-progress?tenant=test_tenant",
             )
 
-        assert resp.status_code == 504
+        assert resp.status_code == 400
         assert resp.json()["detail"]["error"] == "COMMAND_TIMEOUT"
 
     @pytest.mark.asyncio
@@ -516,5 +516,5 @@ class TestFetchStartProgressEndpoint:
                 "/api/v1/bots/bot-uuid-001/start-progress?tenant=test_tenant",
             )
 
-        assert resp.status_code == 500
+        assert resp.status_code == 400
         assert resp.json()["detail"]["error"] == "DEVICE_CREATION_FAILED"

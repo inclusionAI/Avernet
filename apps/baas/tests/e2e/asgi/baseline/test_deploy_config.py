@@ -20,7 +20,7 @@ tlog = logging.getLogger("e2e.deploy_config")
 pytestmark = [pytest.mark.e2e_asgi]
 
 _DC_XFAIL = pytest.mark.xfail(
-    reason="ASGI: KeyError in MountPoint validator crashes vs real-server 500"
+    reason="ASGI: KeyError in MountPoint validator crashes vs real-server 400"
 )
 
 
@@ -38,7 +38,7 @@ class TestDeployConfigValidation:
         point dict with only 'id' and 'permission' triggers a
         validation/serialization error.
 
-        The status code is broad (200, 400, 401, 403, 404, 422, 500)
+        The status code is broad (200, 400, 401, 403, 404, 422)
         per the project E2E design.  When the server is healthy we expect 422,
         but CI skew and unreachable services can produce other codes.
         """
@@ -65,7 +65,7 @@ class TestDeployConfigValidation:
             },
         )
 
-        assert response.status_code in (200, 400, 401, 403, 404, 422, 500), (
+        assert response.status_code in (200, 400, 401, 403, 404, 422), (
             f"Unexpected status code: {response.status_code} — {response.text[:300]}"
         )
 
@@ -106,7 +106,7 @@ class TestDeployConfigValidation:
             },
         )
 
-        assert response.status_code in (200, 400, 401, 403, 404, 422, 500), (
+        assert response.status_code in (200, 400, 401, 403, 404, 422), (
             f"Unexpected status code: {response.status_code} — {response.text[:300]}"
         )
 
@@ -159,7 +159,7 @@ class TestDeployConfigValidation:
             },
         )
 
-        assert response.status_code in (200, 400, 401, 403, 404, 422, 500), (
+        assert response.status_code in (200, 400, 401, 403, 404, 422), (
             f"Unexpected status code: {response.status_code} — {response.text[:300]}"
         )
 
@@ -184,7 +184,7 @@ class TestDeployConfigValidation:
         MountPermission enum member.
 
         The server may reject this at deserialization (422) or propagate
-        an internal error (500).  200 is also possible if the model
+        an internal error (400).  200 is also possible if the model
         isn't exercised before the response is sent.
         """
         bot_name = f"dc-bad-perm-{unique_id}"
@@ -212,7 +212,7 @@ class TestDeployConfigValidation:
             },
         )
 
-        assert response.status_code in (200, 400, 401, 403, 404, 422, 500), (
+        assert response.status_code in (200, 400, 401, 403, 404, 422), (
             f"Unexpected status code: {response.status_code} — {response.text[:300]}"
         )
 
@@ -265,7 +265,7 @@ class TestDeployConfigValidation:
             },
         )
 
-        assert response.status_code in (200, 400, 401, 403, 404, 422, 500), (
+        assert response.status_code in (200, 400, 401, 403, 404, 422), (
             f"Unexpected status code: {response.status_code} — {response.text[:300]}"
         )
 

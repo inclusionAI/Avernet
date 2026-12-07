@@ -53,7 +53,7 @@ class TestFacadeInvokeHttp:
             params=api.params(),
             json={"method": "GET", "headers": {}},
         )
-        assert resp.status_code in (200, 408, 500, 502, 503)
+        assert resp.status_code in (200, 408, 400, 400)
         await destroy_paas_device(api, device_id)
 
 
@@ -67,7 +67,7 @@ class TestFacadeOpenFolder:
             params=api.params(),
             json={"path": "/home"},
         )
-        assert resp.status_code in (200, 400, 500, 501)
+        assert resp.status_code in (200, 400, 400)
         await destroy_paas_device(api, device_id)
 
 
@@ -81,7 +81,7 @@ class TestFacadeUpdateTTL:
             params=api.params(),
             json={"ttl_in_minutes": 120},
         )
-        assert resp.status_code in (200, 400, 500, 501)
+        assert resp.status_code in (200, 400, 400)
         await destroy_paas_device(api, device_id)
 
 
@@ -94,7 +94,7 @@ class TestFacadeFetchStartProgress:
             api.paas_device_url(device_id, "restart"),
             params=api.params(),
         )
-        assert resp.status_code in (200, 400, 404, 500, 501)
+        assert resp.status_code in (200, 400, 404, 400)
         await destroy_paas_device(api, device_id)
 
 
@@ -110,5 +110,5 @@ class TestFacadeConfigFormat:
             api.paas_device_url(bad_id, "info"),
             params=api.params(),
         )
-        assert resp.status_code in (200, 400, 404, 500)
+        assert resp.status_code in (200, 400, 404)
         await destroy_paas_device(api, device_id)

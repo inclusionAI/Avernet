@@ -78,6 +78,18 @@
 
 ---
 
+## App-Local Rules (outside the 25-rule constitution)
+
+These are BaaS-specific invariants recorded in an ADR. They are not numbered
+against `docs/arch/arch.rules.md` and are not part of the coverage summary
+below.
+
+| ID | Rule | Classification | Testable | Covered | File / Reason | Notes |
+|---|------|----------------|----------|---------|---------------|-------|
+| BaaS-1 | BaaS never returns an outbound `5xx` status; former server conditions answer `400` with the same `error_code` | I | ✅ | ✅ `test_no_5xx_outbound_status.py` | AST scanner over `adapters/web/**` + `api/**` + `bot_session` exception modules; the two retained `.get(..., 500)` defaults must sit behind `client_error_from_server_condition` | Source: `docs/adr/0020-no-5xx-http-status.md`. The scanner itself is meta-tested by `tests/unit/adapters/web/test_no_5xx_scanner.py` (18 cases). Internal upstream mapping (`_k8s_paas_service.py`) is excluded: it never emits the status |
+
+---
+
 ## Coverage Summary
 
 | | Total | Automated (✅) | Partial (🔶) | Not Covered (❌) |
@@ -122,6 +134,7 @@
 | `test_protocol_exports.py` | 5 complement (Protocol `__all__` exports) | AST | ✅ **3** tests passing (NEW in Phase 2) |
 | `test_adapter_thinness.py` | 7 complement (domain-logic patterns in adapters) | AST + pytestarch | ✅ **4** tests passing (NEW in Phase 2) |
 | `test_bootstrap_wiring.py` | 14 complement (env-branching call-site scan) | AST | ✅ **2** tests passing (NEW in Phase 2) |
+| `test_no_5xx_outbound_status.py` | BaaS-1 (no outbound 5xx; ADR-0020) | AST scanner (`_no_5xx_scanner.py`) | ✅ **7** tests passing; scanner meta-tested by `tests/unit/adapters/web/test_no_5xx_scanner.py` (18 tests) |
 | `test_function_boundaries.py` | 9 (file-size + mixed-import heuristics) | AST | ✅ **3** tests passing (NEW in Phase 2) |
 
 ---

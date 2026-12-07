@@ -55,7 +55,7 @@ class TestDeviceServiceErrors:
             },
         )
 
-        assert response.status_code in (200, 400, 401, 403, 404, 422, 500)
+        assert response.status_code in (200, 400, 401, 403, 404, 422)
         # Should not succeed with a nonexistent template
         if response.status_code < 300:
             # If stub/dev mode creates anyway, clean up
@@ -106,7 +106,7 @@ class TestDeviceServiceErrors:
 
                 if response.status_code >= 400:
                     # Quota / limit was enforced — verify it is a 4xx
-                    assert response.status_code in (400, 401, 403, 404, 422, 500)
+                    assert response.status_code in (400, 401, 403, 404, 422, 400)
                     break
 
                 assert response.status_code == 200
@@ -120,7 +120,7 @@ class TestDeviceServiceErrors:
 
             # If no quota error was triggered, the test still passes —
             # stub mode may allow unlimited creation
-            assert response.status_code in (200, 400, 401, 403, 404, 422, 500)
+            assert response.status_code in (200, 400, 401, 403, 404, 422)
 
         finally:
             for did in created_ids:
@@ -132,7 +132,7 @@ class TestDeviceServiceErrors:
     async def test_device_destroy_already_destroyed(
         self, api: APITestHelper, unique_id: str
     ) -> None:
-        """DELETE /api/v1/paas/devices/{id} twice → idempotent (200 or 4xx, not 500)."""
+        """DELETE /api/v1/paas/devices/{id} twice → idempotent (200 or 4xx, not 400)."""
         device = await create_paas_device(api, unique_id)
         device_id = (
             device.get("sandbox_id")
@@ -146,12 +146,12 @@ class TestDeviceServiceErrors:
 
         # First destroy — should succeed
         resp1 = await destroy_paas_device(api, str(device_id))
-        assert resp1.status_code != 500
+        assert resp1.status_code != 400
 
-        # Second destroy — idempotent, should not 500
+        # Second destroy — idempotent, should not 400
         resp2 = await destroy_paas_device(api, str(device_id))
-        assert resp2.status_code != 500
-        assert resp2.status_code in (200, 400, 401, 403, 404, 422, 500)
+        assert resp2.status_code != 400
+        assert resp2.status_code in (200, 400, 401, 403, 404, 422)
 
     # ── 4.5: Destroy while "in use" / destroy non-existent ────────────────
 
@@ -163,15 +163,15 @@ class TestDeviceServiceErrors:
 
         Since we cannot reliably put a device into an "in-use" state from
         the HTTP level, this test validates that destroying a non-existent
-        device returns a non-500 response (graceful handling).
+        device returns a non-400 response (graceful handling).
         """
         response = await api.client.delete(
             api.paas_device_url(NONEXISTENT_DEVICE_ID),
             params=api.params(),
         )
 
-        assert response.status_code in (200, 400, 401, 403, 404, 422, 500)
-        assert response.status_code != 500
+        assert response.status_code in (200, 400, 401, 403, 404, 422)
+        assert response.status_code != 400
 
     # ── 4.6: TTL extend with zero minutes ─────────────────────────────────
 
@@ -202,7 +202,7 @@ class TestDeviceServiceErrors:
             json={"ttl_in_minutes": 0},
         )
 
-        assert response.status_code in (200, 400, 401, 403, 404, 422, 500)
+        assert response.status_code in (200, 400, 401, 403, 404, 422)
 
         # Cleanup
         await destroy_paas_device(api, str(device_id))
@@ -231,7 +231,7 @@ class TestDeviceServiceErrors:
             json={"ttl_in_minutes": -1},
         )
 
-        assert response.status_code in (200, 400, 401, 403, 404, 422, 500)
+        assert response.status_code in (200, 400, 401, 403, 404, 422)
 
         # Cleanup
         await destroy_paas_device(api, str(device_id))
@@ -252,13 +252,13 @@ class TestDeviceServiceErrors:
             params=api.params(status="ACTIVE,PENDING,FAILED"),
         )
 
-        assert response.status_code in (200, 400, 401, 403, 404, 405, 422, 500)
+        assert response.status_code in (200, 400, 401, 403, 404, 405, 422)
         response = await api.client.get(
             api.paas_device_url(),
             params=api.params(page=1, page_size=0),
         )
 
-        assert response.status_code in (200, 400, 401, 403, 404, 405, 422, 500)
+        assert response.status_code in (200, 400, 401, 403, 404, 405, 422)
         if response.status_code == 200:
             data = response.json()
             # May return empty items or clamp to minimum page size
@@ -300,7 +300,7 @@ class TestDeviceServiceErrors:
             json={"ttl_in_minutes": 120},
         )
 
-        assert response.status_code in (200, 400, 401, 403, 404, 422, 500)
+        assert response.status_code in (200, 400, 401, 403, 404, 422)
         # A destroyed device should not be updatable
         if response.status_code < 300:
             # If stub allows it, that's fine — but verify the response
@@ -339,7 +339,7 @@ class TestDeviceServiceErrors:
                     },
                 },
             )
-            assert resp.status_code in (200, 400, 401, 403, 404, 422, 500)
+            assert resp.status_code in (200, 400, 401, 403, 404, 422)
 
             # Scenario B: POST create with empty detail_config that has
             # missing required fields for a template-specified platform
@@ -352,7 +352,7 @@ class TestDeviceServiceErrors:
                     "detail_config": {},
                 },
             )
-            assert resp.status_code in (200, 400, 401, 403, 404, 422, 500)
+            assert resp.status_code in (200, 400, 401, 403, 404, 422)
 
             # Scenario C: POST create with an unknown platform type in
             # detail_config (pass an object with unexpected fields)
@@ -368,20 +368,20 @@ class TestDeviceServiceErrors:
                     },
                 },
             )
-            assert resp.status_code in (200, 400, 401, 403, 404, 422, 500)
+            assert resp.status_code in (200, 400, 401, 403, 404, 422)
 
             # Scenario D: TTL endpoint with empty body
             resp = await api.client.put(
                 api.paas_device_ttl_url(str(device_id)),
                 content=b"",
             )
-            assert resp.status_code in (200, 400, 401, 403, 404, 422, 500, 501)
+            assert resp.status_code in (200, 400, 401, 403, 404, 422, 400)
 
             # Scenario E: GET device info with non-existent device UUID
             resp = await api.client.get(
                 api.device_url("DEVICE-00000000000000000000000000000000"),
             )
-            assert resp.status_code in (200, 400, 401, 403, 404, 422, 500)
+            assert resp.status_code in (200, 400, 401, 403, 404, 422)
 
         finally:
             await destroy_paas_device(api, str(device_id))

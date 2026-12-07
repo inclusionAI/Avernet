@@ -87,7 +87,7 @@ async def get_upload_url(
         )
     except NotImplementedError as e:
         raise HTTPException(
-            status_code=status.HTTP_501_NOT_IMPLEMENTED,
+            status_code=status.HTTP_400_BAD_REQUEST,
             detail={"error_code": "NOT_IMPLEMENTED", "message": str(e)},
         )
     except SessionFileTransferProxyUnavailableError as e:
@@ -107,7 +107,7 @@ async def get_upload_url(
     except Exception as e:
         logger.exception(f"Unhandled error in get_upload_url: {e}")
         raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            status_code=status.HTTP_400_BAD_REQUEST,
             detail={"error_code": "INTERNAL_ERROR", "message": "Internal server error"},
         )
 
@@ -178,7 +178,7 @@ async def complete_upload(
         )
     except NotImplementedError as e:
         raise HTTPException(
-            status_code=status.HTTP_501_NOT_IMPLEMENTED,
+            status_code=status.HTTP_400_BAD_REQUEST,
             detail={"error_code": "NOT_IMPLEMENTED", "message": str(e)},
         )
     except DomainError as e:
@@ -189,7 +189,7 @@ async def complete_upload(
     except Exception as e:
         logger.exception(f"Unhandled error in complete_upload: {e}")
         raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            status_code=status.HTTP_400_BAD_REQUEST,
             detail={"error_code": "INTERNAL_ERROR", "message": "Internal server error"},
         )
 
@@ -245,7 +245,7 @@ async def cancel_upload(
         )
     except NotImplementedError as e:
         raise HTTPException(
-            status_code=status.HTTP_501_NOT_IMPLEMENTED,
+            status_code=status.HTTP_400_BAD_REQUEST,
             detail={"error_code": "NOT_IMPLEMENTED", "message": str(e)},
         )
     except DomainError as e:
@@ -256,7 +256,7 @@ async def cancel_upload(
     except Exception as e:
         logger.exception(f"Unhandled error in cancel_upload: {e}")
         raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            status_code=status.HTTP_400_BAD_REQUEST,
             detail={"error_code": "INTERNAL_ERROR", "message": "Internal server error"},
         )
 
@@ -331,7 +331,7 @@ async def generate_share_link(
         )
     except NotImplementedError as e:
         raise HTTPException(
-            status_code=status.HTTP_501_NOT_IMPLEMENTED,
+            status_code=status.HTTP_400_BAD_REQUEST,
             detail={"error_code": "NOT_IMPLEMENTED", "message": str(e)},
         )
     except SessionFileTransferProxyUnavailableError as e:
@@ -351,7 +351,7 @@ async def generate_share_link(
     except Exception as e:
         logger.exception(f"Unhandled error in generate_share_link: {e}")
         raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            status_code=status.HTTP_400_BAD_REQUEST,
             detail={"error_code": "INTERNAL_ERROR", "message": "Internal server error"},
         )
 
@@ -402,7 +402,7 @@ async def get_transfer_status(
     except Exception as e:
         logger.exception(f"Unhandled error in get_transfer_status: {e}")
         raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            status_code=status.HTTP_400_BAD_REQUEST,
             detail={"error_code": "INTERNAL_ERROR", "message": "Internal server error"},
         )
 
@@ -466,7 +466,7 @@ async def delete_transfer(
         )
     except NotImplementedError as e:
         raise HTTPException(
-            status_code=status.HTTP_501_NOT_IMPLEMENTED,
+            status_code=status.HTTP_400_BAD_REQUEST,
             detail={"error_code": "NOT_IMPLEMENTED", "message": str(e)},
         )
     except DomainError as e:
@@ -477,6 +477,6 @@ async def delete_transfer(
     except Exception as e:
         logger.exception(f"Unhandled error in delete_transfer: {e}")
         raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            status_code=status.HTTP_400_BAD_REQUEST,
             detail={"error_code": "INTERNAL_ERROR", "message": "Internal server error"},
         )

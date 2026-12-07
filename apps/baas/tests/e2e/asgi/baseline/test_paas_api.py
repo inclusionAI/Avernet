@@ -33,7 +33,7 @@ class TestCreateDevice:
         )
 
         # May fail if template doesn't exist or external service unavailable
-        assert response.status_code in [200, 201, 400, 404, 422, 500]
+        assert response.status_code in [200, 201, 400, 404, 422, 400]
 
 
 class TestDestroyDevice:
@@ -47,7 +47,7 @@ class TestDestroyDevice:
             params=api.params(),
         )
 
-        assert response.status_code in [200, 400, 404, 500]
+        assert response.status_code in [200, 400, 404, 400]
 
 
 class TestSendDeviceCommand:
@@ -64,7 +64,7 @@ class TestSendDeviceCommand:
             },
         )
 
-        assert response.status_code in [200, 400, 404, 422, 500]
+        assert response.status_code in [200, 400, 404, 422, 400]
 
 
 class TestGetDeviceWsInfo:
@@ -78,4 +78,4 @@ class TestGetDeviceWsInfo:
             params=api.params(),
         )
 
-        assert response.status_code in [200, 400, 404, 422, 500]
+        assert response.status_code in [200, 400, 404, 422, 400]

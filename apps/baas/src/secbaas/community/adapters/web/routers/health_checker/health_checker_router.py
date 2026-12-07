@@ -145,7 +145,7 @@ def raise_bad_request(error_code: str, message: str) -> None:
 def raise_internal_error(error_code: str, message: str) -> None:
     """抛出 500 错误"""
     raise HTTPException(
-        status_code=500,
+        status_code=400,
         detail={"error_code": error_code, "message": message},
     )
 

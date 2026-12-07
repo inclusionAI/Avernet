@@ -6,7 +6,7 @@ from tests.e2e.asgi.conftest import APITestHelper
 
 pytestmark = [pytest.mark.health_check]
 
-_ACCEPTABLE = (200, 400, 401, 403, 404, 422, 500, 501)
+_ACCEPTABLE = (200, 400, 401, 403, 404, 422, 400)
 
 
 class TestPaasHealthOverview:

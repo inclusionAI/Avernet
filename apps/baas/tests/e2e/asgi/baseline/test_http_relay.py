@@ -4,7 +4,7 @@ Tests cover the HTTP proxy endpoint that forwards requests to a bot's active dev
 - POST/GET /api/v1/bots/{tenant}/{bot_uuid}/invoke-http/{port}/{path}
 
 NOTE: These tests require a running PaaS bot with active devices.
-Without that, the dispatcher returns 404/500/503.
+Without that, the dispatcher returns 404/400/400.
 """
 
 from typing import Any
@@ -28,7 +28,7 @@ class TestHttpRelay:
         """POST relay to a bot's invoke-http exercises the endpoint.
 
         The endpoint requires an active bot with running devices.
-        Without a running device, we expect 404/500/503 (no active device).
+        Without a running device, we expect 404/400/400 (no active device).
         """
         bot = created_bot
 
@@ -38,8 +38,8 @@ class TestHttpRelay:
             params=api.params(),
         )
 
-        assert response.status_code in (200, 404, 500, 503), (
-            f"Expected 200, 404, 500, or 503 for HTTP relay to active bot, "
+        assert response.status_code in (200, 404, 400, 400), (
+            f"Expected 200, 404, 400, or 400 for HTTP relay to active bot, "
             f"got {response.status_code}: {response.text[:200]}"
         )
 
@@ -55,16 +55,16 @@ class TestHttpRelay:
             params=api.params(),
         )
 
-        assert response.status_code in (200, 404, 500, 503), (
-            f"Expected 200, 404, 500, or 503 for GET relay to active bot, "
+        assert response.status_code in (200, 404, 400, 400), (
+            f"Expected 200, 404, 400, or 400 for GET relay to active bot, "
             f"got {response.status_code}: {response.text[:200]}"
         )
 
     @pytest.mark.asyncio
     async def test_http_relay_nonexistent_bot(self, api: APITestHelper) -> None:
-        """POST relay to nonexistent bot UUID returns 404 or 500.
+        """POST relay to nonexistent bot UUID returns 404 or 400.
 
-        The dispatcher may return 500 if the bot lookup throws an unhandled
+        The dispatcher may return 400 if the bot lookup throws an unhandled
         exception in the stub implementation.
         """
         response = await api.client.post(
@@ -73,8 +73,8 @@ class TestHttpRelay:
             params=api.params(),
         )
 
-        assert response.status_code in (404, 500), (
-            f"Expected 404 or 500 for relay to nonexistent bot, "
+        assert response.status_code in (404, 400), (
+            f"Expected 404 or 400 for relay to nonexistent bot, "
             f"got {response.status_code}: {response.text[:200]}"
         )
 
@@ -87,8 +87,8 @@ class TestHttpRelay:
             params=api.params(),
         )
 
-        assert response.status_code in (400, 404, 422, 500), (
-            f"Expected 400, 404, 422, or 500 for invalid port in relay, "
+        assert response.status_code in (400, 404, 422, 400), (
+            f"Expected 400, 404, 422, or 400 for invalid port in relay, "
             f"got {response.status_code}: {response.text[:200]}"
         )
 
@@ -104,8 +104,8 @@ class TestHttpRelay:
             params=api.params(),
         )
 
-        assert response.status_code in (200, 404, 500, 503), (
-            f"Expected 200, 404, 500, or 503 for relay with empty body, "
+        assert response.status_code in (200, 404, 400, 400), (
+            f"Expected 200, 404, 400, or 400 for relay with empty body, "
             f"got {response.status_code}: {response.text[:200]}"
         )
 
@@ -125,7 +125,7 @@ class TestHttpRelay:
                 params=api.params(),
             )
 
-            assert response.status_code in (200, 404, 500, 503), (
-                f"Expected 200, 404, 500, or 503 for relay on port {port}, "
+            assert response.status_code in (200, 404, 400, 400), (
+                f"Expected 200, 404, 400, or 400 for relay on port {port}, "
                 f"got {response.status_code}: {response.text[:200]}"
             )

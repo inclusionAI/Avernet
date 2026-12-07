@@ -5,14 +5,14 @@
 
 异常继承体系::
 
-    DomainError
-      └─ BcnError           (retryable 由 http_status 推断: ≥500 → True)
+    DomainError               (400 — BaaS 不返回 5xx，见 ADR-0020)
+      └─ BcnError             (400, retryable 由子类显式声明)
            ├─ BcnProviderIdMismatchError   (403, retryable=False)
            ├─ BcnIdempotencyConflictError  (409, retryable=False)
            ├─ BcnSessionNotFoundError      (404, retryable=False)
            ├─ BcnBotNotFoundError          (404, retryable=False)
            ├─ BcnInvalidRequestError       (400, retryable=False)
-           └─ BcnUnsupportedMethodError    (501, retryable=False)
+           └─ BcnUnsupportedMethodError    (400, retryable=False)
 """
 
 from secbaas.community.api import DomainError
@@ -21,13 +21,14 @@ from secbaas.community.api import DomainError
 class BcnError(DomainError):
     """BCN 下行协议基础异常
 
-    ``retryable`` 默认规则：5xx → True，其余 → False。
+    ``retryable`` 是显式类属性，不随 ``http_status`` 推导：BaaS 不再返回
+    任何 5xx（ADR-0020），因此“是否可重试”必须由每个子类自行声明。
     子类可覆盖 ``retryable`` 类属性来自定义。
     """
 
     error_code = "BCN_ERROR"
-    http_status = 500
-    retryable: bool = True  # 5xx 默认可重试
+    http_status = 400
+    retryable: bool = True  # 瞬时不可用类失败，调用方可重试
 
     def __init__(self, message: str = ""):
         self.message = message
@@ -86,7 +87,7 @@ class BcnInvalidRequestError(BcnError):
 
 class BcnUnsupportedMethodError(BcnError):
     error_code = "unsupported_method"
-    http_status = 501
+    http_status = 400
     retryable = False
 
     def __init__(self, method: str = ""):

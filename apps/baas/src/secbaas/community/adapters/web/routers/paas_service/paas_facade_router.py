@@ -33,6 +33,9 @@ from fastapi import (
 )
 from pydantic import BaseModel, Field
 
+from secbaas.community.adapters.web.errors import (
+    client_error_from_server_condition,
+)
 from secbaas.community.api import ApiResponse, SuccessResponse
 from secbaas.community.api.device_manage import (
     ArcaCreationResult,
@@ -62,16 +65,18 @@ router = APIRouter(prefix="/api/v1/paas", tags=["PaaS设备管理(测试)"])
 # ============================================================================
 
 ERROR_CODE_TO_HTTP_STATUS: dict[ErrorCode, int] = {
+    # Former 5xx rows are 400: BaaS never answers with a 5xx status (ADR-0020).
+    # The error_code in the body keeps the diagnostic value.
     ErrorCode.DEVICE_NOT_FOUND: 404,
     ErrorCode.DEVICE_ALREADY_EXISTS: 409,
-    ErrorCode.DEVICE_CREATION_FAILED: 500,
-    ErrorCode.DEVICE_DESTROY_FAILED: 500,
+    ErrorCode.DEVICE_CREATION_FAILED: 400,
+    ErrorCode.DEVICE_DESTROY_FAILED: 400,
     ErrorCode.DEVICE_NOT_READY: 409,
-    ErrorCode.COMMAND_TIMEOUT: 504,
-    ErrorCode.COMMAND_FAILED: 500,
-    ErrorCode.DEVICE_UNAVAILABLE: 502,
-    ErrorCode.DEVICE_CONNECTION_FAILED: 502,
-    ErrorCode.PLATFORM_UNAVAILABLE: 502,
+    ErrorCode.COMMAND_TIMEOUT: 400,
+    ErrorCode.COMMAND_FAILED: 400,
+    ErrorCode.DEVICE_UNAVAILABLE: 400,
+    ErrorCode.DEVICE_CONNECTION_FAILED: 400,
+    ErrorCode.PLATFORM_UNAVAILABLE: 400,
     ErrorCode.AUTH_FAILED: 401,
     ErrorCode.RATE_LIMITED: 429,
     ErrorCode.CONFIG_INVALID: 400,
@@ -231,7 +236,9 @@ def _handle_facade_exception(exc: DeviceFacadeException) -> HTTPException:
         HTTPException with appropriate status code and error detail
     """
     error_code = exc.original_error.code
-    status_code = ERROR_CODE_TO_HTTP_STATUS.get(error_code, 500)
+    status_code = client_error_from_server_condition(
+        ERROR_CODE_TO_HTTP_STATUS.get(error_code, 500)
+    )
 
     detail = {
         "error_code": error_code.value,
@@ -300,7 +307,7 @@ async def create_device(
     except Exception as e:
         logger.error("Unexpected error during device creation: %s", e)
         raise HTTPException(
-            status_code=500,
+            status_code=400,
             detail={
                 "error_code": "INTERNAL_ERROR",
                 "message": str(e),
@@ -349,7 +356,7 @@ async def destroy_device(
     except Exception as e:
         logger.error("Unexpected error during device destruction: %s", e)
         raise HTTPException(
-            status_code=500,
+            status_code=400,
             detail={
                 "error_code": "INTERNAL_ERROR",
                 "message": str(e),
@@ -416,7 +423,7 @@ async def execute_command(
     except Exception as e:
         logger.error("Unexpected error during command execution: %s", e)
         raise HTTPException(
-            status_code=500,
+            status_code=400,
             detail={
                 "error_code": "INTERNAL_ERROR",
                 "message": str(e),
@@ -551,7 +558,7 @@ async def get_ws_connection_info(
             paas_device_id,
         )
         raise HTTPException(
-            status_code=status.HTTP_501_NOT_IMPLEMENTED,
+            status_code=status.HTTP_400_BAD_REQUEST,
             detail={
                 "error": "NOT_IMPLEMENTED",
                 "message": str(e),
@@ -564,7 +571,7 @@ async def get_ws_connection_info(
             e.message,
         )
         raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            status_code=status.HTTP_400_BAD_REQUEST,
             detail={
                 "error": e.original_error.code.value
                 if e.original_error
@@ -638,7 +645,7 @@ async def get_device_info(
     except Exception as e:
         logger.error("Unexpected error getting device info: %s", e)
         raise HTTPException(
-            status_code=500,
+            status_code=400,
             detail={
                 "error_code": "INTERNAL_ERROR",
                 "message": str(e),
@@ -734,7 +741,7 @@ async def update_outbound_operation_rule(
     except Exception as e:
         logger.error("Unexpected error updating outbound operation rule: %s", e)
         raise HTTPException(
-            status_code=500,
+            status_code=400,
             detail={
                 "error_code": "INTERNAL_ERROR",
                 "message": str(e),
@@ -837,7 +844,7 @@ async def invoke_http_in_device(
                 e,
             )
             raise HTTPException(
-                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                status_code=status.HTTP_400_BAD_REQUEST,
                 detail={
                     "error": "INVALID_RESPONSE",
                     "message": "Invalid response encoding from device",
@@ -870,7 +877,7 @@ async def invoke_http_in_device(
             e,
         )
         raise HTTPException(
-            status_code=status.HTTP_501_NOT_IMPLEMENTED,
+            status_code=status.HTTP_400_BAD_REQUEST,
             detail={
                 "error": "NOT_IMPLEMENTED",
                 "message": str(e),
@@ -894,7 +901,7 @@ async def invoke_http_in_device(
             e,
         )
         raise HTTPException(
-            status_code=500,
+            status_code=400,
             detail={
                 "error_code": "INTERNAL_ERROR",
                 "message": str(e),
@@ -983,7 +990,7 @@ async def open_folder(
             e,
         )
         raise HTTPException(
-            status_code=status.HTTP_501_NOT_IMPLEMENTED,
+            status_code=status.HTTP_400_BAD_REQUEST,
             detail={
                 "error": "NOT_IMPLEMENTED",
                 "message": str(e),
@@ -1005,7 +1012,7 @@ async def open_folder(
             e,
         )
         raise HTTPException(
-            status_code=500,
+            status_code=400,
             detail={
                 "error_code": "INTERNAL_ERROR",
                 "message": str(e),
@@ -1087,7 +1094,7 @@ async def update_device_ttl(
             "TTL update not implemented for device: %s, error=%s", paas_device_id, e
         )
         raise HTTPException(
-            status_code=status.HTTP_501_NOT_IMPLEMENTED,
+            status_code=status.HTTP_400_BAD_REQUEST,
             detail={
                 "error_code": "NOT_IMPLEMENTED",
                 "message": str(e),
@@ -1105,7 +1112,7 @@ async def update_device_ttl(
     except Exception as e:
         logger.error("Unexpected error updating device TTL: %s", e)
         raise HTTPException(
-            status_code=500,
+            status_code=400,
             detail={
                 "error_code": "INTERNAL_ERROR",
                 "message": str(e),

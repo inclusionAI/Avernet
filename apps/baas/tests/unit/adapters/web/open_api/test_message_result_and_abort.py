@@ -475,7 +475,7 @@ class TestAbortMessage:
         assert exc.value.detail["code"] == "run_terminated"
 
     @pytest.mark.asyncio
-    async def test_generic_exception_returns_500(self):
+    async def test_generic_exception_returns_400(self):
         """Unexpected errors map to HTTP 500."""
         api_key = _make_api_key_record()
         abort_service = self._make_abort_service(error=RuntimeError("boom"))
@@ -492,5 +492,5 @@ class TestAbortMessage:
                     bot_run_abort_service=abort_service,
                 )
 
-        assert exc.value.status_code == status.HTTP_500_INTERNAL_SERVER_ERROR
-        assert exc.value.detail["code"] == 50001
+        assert exc.value.status_code == status.HTTP_400_BAD_REQUEST
+        assert exc.value.detail["code"] == 40009

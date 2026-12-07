@@ -50,7 +50,7 @@ def _get_device_id(device: dict[str, Any]) -> str:
 
 def _assert_not_di_error(response: Any) -> None:
     """Fail fast if response contains a DI wiring error."""
-    if getattr(response, "status_code", 0) != 500:
+    if getattr(response, "status_code", 0) != 400:
         return
     try:
         body = response.json()
@@ -162,7 +162,7 @@ class TestFacadeConfigDesktop:
         )
         _assert_not_di_error(response)
         # Desktop may require a real agent/machine; broad status range accepted
-        assert response.status_code in (200, 201, 400, 404, 422, 500)
+        assert response.status_code in (200, 201, 400, 404, 422)
 
     @pytest.mark.asyncio
     async def test_facade_config_desktop_required_only(
@@ -189,7 +189,7 @@ class TestFacadeConfigDesktop:
             },
         )
         _assert_not_di_error(response)
-        assert response.status_code in (200, 201, 400, 404, 422, 500)
+        assert response.status_code in (200, 201, 400, 404, 422)
 
 
 # ---------------------------------------------------------------------------
@@ -232,7 +232,7 @@ class TestFacadeConfigK8s:
         )
         _assert_not_di_error(response)
         # K8s may succeed or reject extra fields; broad range is fine
-        assert response.status_code in (200, 201, 400, 422, 500)
+        assert response.status_code in (200, 201, 400, 422)
 
     @pytest.mark.asyncio
     async def test_facade_config_k8s_minimal(
@@ -251,7 +251,7 @@ class TestFacadeConfigK8s:
             },
         )
         _assert_not_di_error(response)
-        assert response.status_code in (200, 201, 400, 422, 500)
+        assert response.status_code in (200, 201, 400, 422)
 
 
 # ---------------------------------------------------------------------------
@@ -285,7 +285,7 @@ class TestFacadeConfigPoolab:
             },
         )
         _assert_not_di_error(response)
-        assert response.status_code in (200, 201, 400, 404, 422, 500)
+        assert response.status_code in (200, 201, 400, 404, 422)
 
     @pytest.mark.asyncio
     async def test_facade_config_poolab_with_optional_fields(
@@ -309,7 +309,7 @@ class TestFacadeConfigPoolab:
             },
         )
         _assert_not_di_error(response)
-        assert response.status_code in (200, 201, 400, 404, 422, 500)
+        assert response.status_code in (200, 201, 400, 404, 422)
 
 
 # ---------------------------------------------------------------------------
@@ -361,7 +361,7 @@ class TestFacadeConfigUnsupportedPlatform:
                 },
             },
         )
-        assert response.status_code in (200, 400, 401, 403, 404, 422, 500)
+        assert response.status_code in (200, 400, 401, 403, 404, 422)
 
     @pytest.mark.asyncio
     async def test_facade_config_empty_detail_config(
@@ -380,7 +380,7 @@ class TestFacadeConfigUnsupportedPlatform:
         )
         _assert_not_di_error(response)
         # Docker requires image, container_port, memory_limit — should fail
-        assert response.status_code in (200, 201, 400, 422, 500)
+        assert response.status_code in (200, 201, 400, 422)
 
 
 # ---------------------------------------------------------------------------

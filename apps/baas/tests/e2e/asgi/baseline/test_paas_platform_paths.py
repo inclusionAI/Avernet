@@ -58,8 +58,8 @@ class TestPlatformTemplateInvalid:
                 },
             },
         )
-        assert response.status_code in (400, 404, 422, 500), (
-            f"Expected 4xx or 500 for invalid template, got {response.status_code}: "
+        assert response.status_code in (400, 404, 422, 400), (
+            f"Expected 4xx or 400 for invalid template, got {response.status_code}: "
             f"{response.text}"
         )
 
@@ -79,8 +79,8 @@ class TestPlatformTemplateInvalid:
                 },
             },
         )
-        assert response.status_code in (200, 422, 500), (
-            f"Expected 200, 422, or 500 for omitted template_uuid, "
+        assert response.status_code in (200, 422, 400), (
+            f"Expected 200, 422, or 400 for omitted template_uuid, "
             f"got {response.status_code}: {response.text}"
         )
         if response.status_code == 200:

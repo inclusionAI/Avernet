@@ -10,6 +10,13 @@ community code with 8 environment variables, no nginx, no `FT_PROXY_HOST`.
 > 502 `SESSION_FILE_TRANSFER_PROXY_UNAVAILABLE` (`api/session_file_sharing/_errors.py`,
 > `http_status = 502`). BaaS no longer answers 503 from any endpoint. The error
 > ladder below records the phase-89 behavior and is kept as history.
+>
+> **Update (2026-12-07, ADR-0020):** BaaS no longer answers with any `5xx`.
+> Every status quoted below moves to `400`, with the same `error_code`:
+> `SESSION_FILE_TRANSFER_PROXY_UNAVAILABLE` and `FILE_PROXY_UPSTREAM_ERROR` are
+> now `400`, and an upstream OSS `4xx`/`5xx` reply is relayed with the status
+> clamped — upstream `4xx` passes through, upstream `5xx` becomes `400` — while
+> the body streams unchanged.
 
 # Scope and morphology split
 

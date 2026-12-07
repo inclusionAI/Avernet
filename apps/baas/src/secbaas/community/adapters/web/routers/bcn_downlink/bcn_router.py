@@ -31,6 +31,9 @@ from fastapi import APIRouter, Depends, Header, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, ValidationError
 
+from secbaas.community.adapters.web.errors import (
+    client_error_from_server_condition,
+)
 from secbaas.community.adapters.web.routers.bcn_downlink.bcn_model import (
     BcnErrorDetail,
     BcnErrorResponse,
@@ -90,11 +93,15 @@ async def bcn_exception_handler(request: Request, exc: BcnError) -> JSONResponse
     所有 BcnError 子类自带 http_status / error_code / retryable，
     无需 isinstance 分支，一张表搞定。
 
+    BaaS 不再返回任何 5xx（ADR-0020），因此日志级别按 ``retryable`` 判定
+    而不是按状态码：可重试的失败说明上游/依赖侧有问题，记 error；
+    其余为调用方错误，记 warning。
+
     此函数需在 app.py 中通过 ``app.add_exception_handler(BcnError, bcn_exception_handler)``
     注册到 FastAPI 应用实例。BcnError 是 DomainError 的子类，
     FastAPI 会优先匹配更具体的异常类型。
     """
-    if exc.http_status >= 500:
+    if exc.retryable:
         logger.error(f"BcnError: {exc.error_code} - {exc.message}", exc_info=True)
     else:
         logger.warning(f"BcnError: {exc.error_code} - {exc.message}")
@@ -106,7 +113,9 @@ async def bcn_exception_handler(request: Request, exc: BcnError) -> JSONResponse
             retryable=exc.retryable,
         )
     ).model_dump()
-    return JSONResponse(status_code=exc.http_status, content=body)
+    return JSONResponse(
+        status_code=client_error_from_server_condition(exc.http_status), content=body
+    )
 
 
 # ─────────────────────────── 认证依赖 ───────────────────────────

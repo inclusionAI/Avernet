@@ -18,6 +18,9 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from starlette.requests import ClientDisconnect
 from starlette.responses import StreamingResponse
 
+from secbaas.community.adapters.web.errors import (
+    client_error_from_server_condition,
+)
 from secbaas.community.api.session_file_sharing import (
     SessionFileTransferProxyUnavailableError,
 )
@@ -74,7 +77,7 @@ async def proxy_oss(
         )
     except SessionFileTransferProxyUnavailableError as e:
         raise HTTPException(
-            status_code=502,
+            status_code=400,
             detail={
                 "error_code": e.error_code,
                 "message": str(e),
@@ -97,14 +100,17 @@ async def proxy_oss(
     except httpx.HTTPError:
         logger.exception("file-transfer proxy: upstream OSS endpoint unreachable")
         raise HTTPException(
-            status_code=502,
+            status_code=400,
             detail={
                 "error_code": "FILE_PROXY_UPSTREAM_ERROR",
                 "message": "upstream OSS endpoint unreachable",
             },
         )
+    # BaaS never forwards an upstream 5xx status to the caller (ADR-0020):
+    # clamp before the response is constructed. The body and headers are
+    # streamed unchanged.
     return StreamingResponse(
         body,
-        status_code=status_code,
+        status_code=client_error_from_server_condition(status_code),
         headers={**resp_headers, "X-Accel-Buffering": "no"},
     )

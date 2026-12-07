@@ -68,8 +68,8 @@ class TestCrossTenantAPIKey:
             params=api.params(tenant="other-tenant-nonexistent"),
         )
 
-        assert response.status_code in (200, 403, 500), (
-            f"Expected 200, 403, or 500 for other tenant, got {response.status_code}: "
+        assert response.status_code in (200, 403, 400), (
+            f"Expected 200, 403, or 400 for other tenant, got {response.status_code}: "
             f"{response.text[:200]}"
         )
 
@@ -96,12 +96,12 @@ class TestMissingTenant:
         )
 
         # Without tenant, the endpoint may reject or crash
-        assert response.status_code in (200, 400, 422, 500), (
-            f"Expected 200, 400, 422, or 500 for missing tenant, "
+        assert response.status_code in (200, 400, 422), (
+            f"Expected 200, 400, 422, or 400 for missing tenant, "
             f"got {response.status_code}: {response.text[:200]}"
         )
 
-        if response.status_code not in (200, 500):
+        if response.status_code not in (200, 400):
             data = response.json()
             assert isinstance(data, dict), "Error response must be valid JSON"
 

@@ -83,14 +83,14 @@ class TestCreateValidation:
             f"{response1.text[:200]}"
         )
 
-        # Second POST with same key should fail with 409 (or 500 or 201 if server allows dupes)
+        # Second POST with same key should fail with 409 (or 400 or 201 if server allows dupes)
         response2 = await api.client.post(
             api.system_config_url(),
             params=api.params(),
             json=body,
         )
-        assert response2.status_code in (201, 409, 500), (
-            f"Expected 409 or 500 for duplicate key, got {response2.status_code}: "
+        assert response2.status_code in (201, 409, 400), (
+            f"Expected 409 or 400 for duplicate key, got {response2.status_code}: "
             f"{response2.text[:200]}"
         )
 

@@ -176,7 +176,7 @@ class TestGetDeviceInfo:
         with pytest.raises(HTTPException) as exc_info:
             await get_device_info(device_uuid="DEVICE-abc123", device_service=mock_svc)
 
-        assert exc_info.value.status_code == 500
+        assert exc_info.value.status_code == 400
         detail = exc_info.value.detail
         assert detail["error"] == "INTERNAL_ERROR"
         assert "Database connection lost" in detail["message"]
@@ -323,7 +323,7 @@ class TestGetDeviceInfo:
         with pytest.raises(HTTPException) as exc_info:
             await get_device_info(device_uuid="DEVICE-abc123", device_service=mock_svc)
 
-        assert exc_info.value.status_code == 500
+        assert exc_info.value.status_code == 400
         assert exc_info.value.detail["error"] == "INTERNAL_ERROR"
         assert exc_info.value.detail["device_uuid"] == "DEVICE-abc123"
 
@@ -415,7 +415,7 @@ class TestGetProviderDeviceProps:
                 device_service=mock_svc,
             )
 
-        assert exc_info.value.status_code == 500
+        assert exc_info.value.status_code == 400
         detail = exc_info.value.detail
         assert detail["error"] == "INTERNAL_ERROR"
         assert "Database connection lost" in detail["message"]

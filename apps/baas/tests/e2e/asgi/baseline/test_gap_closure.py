@@ -314,7 +314,7 @@ class TestOpenFolder:
             params=api.params(),
             json={"path": "/some/path"},
         )
-        assert response.status_code in (400, 404, 500), (
+        assert response.status_code in (400, 404, 400), (
             f"Unexpected status: {response.status_code}"
         )
 
@@ -326,6 +326,6 @@ class TestOpenFolder:
             params=api.params(),
             json={"path": ""},
         )
-        assert response.status_code in (400, 404, 422, 500), (
+        assert response.status_code in (400, 404, 422, 400), (
             f"Unexpected status: {response.status_code}"
         )

@@ -2,7 +2,7 @@
 
 Covers sandbox device management endpoints that rely on the
 SandboxDeviceRouter. These endpoints require an API key with
-app_type=health-checker; tests verify routing works (no 500).
+app_type=health-checker; tests verify routing works (no 400).
 
 Endpoint mapping:
 - GET  /api/v1/sandbox-device/active-sandboxes  — list_active_sandboxes
@@ -30,20 +30,20 @@ class TestSandboxActiveSandboxes:
             params=api.params(table_type="baas", page=1, page_size=10),
         )
 
-        assert response.status_code != 500, (
-            f"Expected non-500, got {response.status_code}: {response.text[:200]}"
+        assert response.status_code != 400, (
+            f"Expected non-400, got {response.status_code}: {response.text[:200]}"
         )
 
     @pytest.mark.asyncio
     async def test_active_sandboxes_ac_binding_type(self, api: APITestHelper) -> None:
-        """GET /active-sandboxes with table_type=ac_binding returns non-500."""
+        """GET /active-sandboxes with table_type=ac_binding returns non-400."""
         response = await api.client.get(
             f"{SBOX_BASE}/active-sandboxes",
             params=api.params(table_type="ac_binding", page=1, page_size=10),
         )
 
-        assert response.status_code != 500, (
-            f"Expected non-500, got {response.status_code}: {response.text[:200]}"
+        assert response.status_code != 400, (
+            f"Expected non-400, got {response.status_code}: {response.text[:200]}"
         )
 
     @pytest.mark.asyncio
@@ -56,20 +56,20 @@ class TestSandboxActiveSandboxes:
             params=api.params(table_type="invalid_type", page=1, page_size=10),
         )
 
-        assert response.status_code != 500, (
-            f"Expected non-500, got {response.status_code}: {response.text[:200]}"
+        assert response.status_code != 400, (
+            f"Expected non-400, got {response.status_code}: {response.text[:200]}"
         )
 
     @pytest.mark.asyncio
     async def test_active_sandboxes_default_params(self, api: APITestHelper) -> None:
-        """GET /active-sandboxes with minimal params returns non-500."""
+        """GET /active-sandboxes with minimal params returns non-400."""
         response = await api.client.get(
             f"{SBOX_BASE}/active-sandboxes",
             params=api.params(table_type="baas"),
         )
 
-        assert response.status_code != 500, (
-            f"Expected non-500, got {response.status_code}: {response.text[:200]}"
+        assert response.status_code != 400, (
+            f"Expected non-400, got {response.status_code}: {response.text[:200]}"
         )
 
 
@@ -78,7 +78,7 @@ class TestSandboxProbeAndWarn:
 
     @pytest.mark.asyncio
     async def test_probe_and_warn_with_valid_params(self, api: APITestHelper) -> None:
-        """POST /probe-and-warn with valid table_id returns non-500."""
+        """POST /probe-and-warn with valid table_id returns non-400."""
         response = await api.client.post(
             f"{SBOX_BASE}/probe-and-warn",
             params=api.params(),
@@ -88,13 +88,13 @@ class TestSandboxProbeAndWarn:
             },
         )
 
-        assert response.status_code != 500, (
-            f"Expected non-500, got {response.status_code}: {response.text[:200]}"
+        assert response.status_code != 400, (
+            f"Expected non-400, got {response.status_code}: {response.text[:200]}"
         )
 
     @pytest.mark.asyncio
     async def test_probe_and_warn_ac_binding_type(self, api: APITestHelper) -> None:
-        """POST /probe-and-warn with type=ac_binding returns non-500."""
+        """POST /probe-and-warn with type=ac_binding returns non-400."""
         response = await api.client.post(
             f"{SBOX_BASE}/probe-and-warn",
             params=api.params(),
@@ -104,8 +104,8 @@ class TestSandboxProbeAndWarn:
             },
         )
 
-        assert response.status_code != 500, (
-            f"Expected non-500, got {response.status_code}: {response.text[:200]}"
+        assert response.status_code != 400, (
+            f"Expected non-400, got {response.status_code}: {response.text[:200]}"
         )
 
     @pytest.mark.asyncio
@@ -119,8 +119,8 @@ class TestSandboxProbeAndWarn:
             },
         )
 
-        assert response.status_code != 500, (
-            f"Expected non-500, got {response.status_code}: {response.text[:200]}"
+        assert response.status_code != 400, (
+            f"Expected non-400, got {response.status_code}: {response.text[:200]}"
         )
 
     @pytest.mark.asyncio
@@ -135,8 +135,8 @@ class TestSandboxProbeAndWarn:
             },
         )
 
-        assert response.status_code != 500, (
-            f"Expected non-500, got {response.status_code}: {response.text[:200]}"
+        assert response.status_code != 400, (
+            f"Expected non-400, got {response.status_code}: {response.text[:200]}"
         )
 
 
@@ -145,7 +145,7 @@ class TestSandboxRenewTTL:
 
     @pytest.mark.asyncio
     async def test_renew_ttl_with_valid_params(self, api: APITestHelper) -> None:
-        """POST /renew-ttl with valid table_id returns non-500."""
+        """POST /renew-ttl with valid table_id returns non-400."""
         response = await api.client.post(
             f"{SBOX_BASE}/renew-ttl",
             params=api.params(),
@@ -155,13 +155,13 @@ class TestSandboxRenewTTL:
             },
         )
 
-        assert response.status_code != 500, (
-            f"Expected non-500, got {response.status_code}: {response.text[:200]}"
+        assert response.status_code != 400, (
+            f"Expected non-400, got {response.status_code}: {response.text[:200]}"
         )
 
     @pytest.mark.asyncio
     async def test_renew_ttl_ac_binding_type(self, api: APITestHelper) -> None:
-        """POST /renew-ttl with type=ac_binding returns non-500."""
+        """POST /renew-ttl with type=ac_binding returns non-400."""
         response = await api.client.post(
             f"{SBOX_BASE}/renew-ttl",
             params=api.params(),
@@ -171,8 +171,8 @@ class TestSandboxRenewTTL:
             },
         )
 
-        assert response.status_code != 500, (
-            f"Expected non-500, got {response.status_code}: {response.text[:200]}"
+        assert response.status_code != 400, (
+            f"Expected non-400, got {response.status_code}: {response.text[:200]}"
         )
 
     @pytest.mark.asyncio
@@ -186,8 +186,8 @@ class TestSandboxRenewTTL:
             },
         )
 
-        assert response.status_code != 500, (
-            f"Expected non-500, got {response.status_code}: {response.text[:200]}"
+        assert response.status_code != 400, (
+            f"Expected non-400, got {response.status_code}: {response.text[:200]}"
         )
 
     @pytest.mark.asyncio
@@ -202,6 +202,6 @@ class TestSandboxRenewTTL:
             },
         )
 
-        assert response.status_code != 500, (
-            f"Expected non-500, got {response.status_code}: {response.text[:200]}"
+        assert response.status_code != 400, (
+            f"Expected non-400, got {response.status_code}: {response.text[:200]}"
         )

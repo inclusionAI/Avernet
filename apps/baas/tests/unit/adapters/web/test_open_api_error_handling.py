@@ -210,7 +210,7 @@ class TestRunRouterErrorHandling:
             json={"message": "hello"},
             headers={"Authorization": "Bearer test-key"},
         )
-        assert response.status_code == 500
+        assert response.status_code == 400
 
 
 # ==================== TestMessageRouterErrorHandling ====================
@@ -290,4 +290,4 @@ class TestMessageRouterErrorHandling:
             json={"message": "hello", "bot_id": BOT_UUID},
             headers={"Authorization": "Bearer test-key"},
         )
-        assert response.status_code == 500
+        assert response.status_code == 400

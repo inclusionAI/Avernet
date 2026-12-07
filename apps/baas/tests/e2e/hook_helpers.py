@@ -224,7 +224,7 @@ async def send_callbacks_for_hook_devices(
             f"[SEND_CALLBACK] publish={publish_id} FAILED: "
             f"no CREATED devices after {timeout_seconds}s ({poll_count} polls). "
             f"progress_status={progress.get('status')}, "
-            f"device_details={json.dumps(progress.get('device_details', []), default=str)[:500]}"
+            f"device_details={json.dumps(progress.get('device_details', []), default=str)[:400]}"
         )
 
     assert created_devices, (
@@ -361,7 +361,7 @@ async def send_mixed_callbacks(
             f"[MIXED_CALLBACK] publish={publish_id} FAILED: "
             f"no CREATED devices after {timeout_seconds}s ({poll_count} polls). "
             f"progress_status={progress.get('status')}, "
-            f"device_details={json.dumps(progress.get('device_details', []), default=str)[:500]}"
+            f"device_details={json.dumps(progress.get('device_details', []), default=str)[:400]}"
         )
 
     assert created_devices, (

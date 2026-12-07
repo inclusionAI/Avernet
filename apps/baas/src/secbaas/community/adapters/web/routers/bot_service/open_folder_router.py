@@ -177,18 +177,15 @@ async def open_folder_on_bot(
             e.original_error is not None
             and e.original_error.code == ErrorCode.PLATFORM_ERROR
         )
-        http_status = (
-            status.HTTP_501_NOT_IMPLEMENTED
-            if is_not_implemented
-            else status.HTTP_500_INTERNAL_SERVER_ERROR
-        )
+        # Both former 501 and 500 branches are 400 now (ADR-0020); the
+        # distinction survives in error_code, not in the status.
         error_code = (
             "NOT_IMPLEMENTED"
             if is_not_implemented
             else (e.original_error.code.value if e.original_error else "FACADE_ERROR")
         )
         raise HTTPException(
-            status_code=http_status,
+            status_code=status.HTTP_400_BAD_REQUEST,
             detail={
                 "error": error_code,
                 "message": str(e),
@@ -203,7 +200,7 @@ async def open_folder_on_bot(
     except Exception as e:
         logger.error(f"Unexpected error opening folder on bot {bot_uuid}: {e}")
         raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            status_code=status.HTTP_400_BAD_REQUEST,
             detail={
                 "error": "INTERNAL_ERROR",
                 "message": str(e),

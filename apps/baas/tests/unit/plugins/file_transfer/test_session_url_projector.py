@@ -150,7 +150,7 @@ class TestProxyUnavailableGuard:
             projector.project(_ORIGINAL_UPLOAD_URL)
 
         assert exc_info.value.error_code == "SESSION_FILE_TRANSFER_PROXY_UNAVAILABLE"
-        assert exc_info.value.http_status == 502
+        assert exc_info.value.http_status == 400
         assert "proxy_base_url" in exc_info.value.reason
         assert "deploy_tenant=aliyun" in exc_info.value.reason
 
@@ -247,7 +247,7 @@ class TestNoopSessionFileUrlProjector:
             projector.project(_ORIGINAL_UPLOAD_URL)
 
         assert exc_info.value.error_code == "SESSION_FILE_TRANSFER_PROXY_UNAVAILABLE"
-        assert exc_info.value.http_status == 502
+        assert exc_info.value.http_status == 400
         assert "'stub'" in exc_info.value.reason
         assert "aliyun_ack" in exc_info.value.reason
 

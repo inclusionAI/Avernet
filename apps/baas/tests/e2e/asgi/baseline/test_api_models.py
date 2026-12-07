@@ -86,8 +86,8 @@ class TestEnumHandling:
                 },
             },
         )
-        assert response.status_code in (400, 404, 422, 500), (
-            f"Expected 400/404/422/500 for invalid platform_type, "
+        assert response.status_code in (400, 404, 422, 400), (
+            f"Expected 400/404/422/400 for invalid platform_type, "
             f"got {response.status_code}: {response.text[:200]}"
         )
 
@@ -146,7 +146,7 @@ class TestResponseSerialization:
             api.tenant_url(),
             params={"page": 1, "page_size": 10},
         )
-        assert response.status_code in (200, 500)
+        assert response.status_code in (200, 400)
         if response.status_code == 200:
             data = response.json()
             assert data["code"] == 0
@@ -169,7 +169,7 @@ class TestResponseSerialization:
                 },
             },
         )
-        assert response.status_code in (200, 201, 400, 404, 422, 500)
+        assert response.status_code in (200, 201, 400, 404, 422)
         if response.status_code in (200, 201):
             data = response.json()
             assert isinstance(data, dict)

@@ -24,7 +24,7 @@ class TestOpenAPIDependencies:
 
         The key may not be a real valid key, but we verify the dependency
         chain resolves: the header is parsed, validator is called, and
-        a response code is returned (not a 500 DI wiring error).
+        a response code is returned (not a 400 DI wiring error).
         """
         response = await api.client.post(
             api.open_api_run_url(),
@@ -32,7 +32,7 @@ class TestOpenAPIDependencies:
             headers={"Authorization": "Bearer sk-test-key"},
         )
 
-        # Dependency resolution works → 401 (invalid key), NOT 500 DI error
+        # Dependency resolution works → 401 (invalid key), NOT 400 DI error
         assert response.status_code in (200, 401)
         if response.status_code == 401:
             body = response.json()

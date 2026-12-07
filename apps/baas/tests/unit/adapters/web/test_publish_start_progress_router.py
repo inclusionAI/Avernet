@@ -204,7 +204,7 @@ class TestFetchStartProgressViaPublishId:
                 "/api/v1/publishes/42/start-progress?tenant=test_tenant",
             )
 
-        assert resp.status_code == 501
+        assert resp.status_code == 400
         assert resp.json()["detail"]["error"] == "NOT_IMPLEMENTED"
 
     @pytest.mark.asyncio
@@ -227,7 +227,7 @@ class TestFetchStartProgressViaPublishId:
                 "/api/v1/publishes/42/start-progress?tenant=test_tenant",
             )
 
-        assert resp.status_code == 500
+        assert resp.status_code == 400
         detail = resp.json()["detail"]
         assert detail["error"] == "COMMAND_FAILED"
 
@@ -245,7 +245,7 @@ class TestFetchStartProgressViaPublishId:
                 "/api/v1/publishes/42/start-progress?tenant=test_tenant",
             )
 
-        assert resp.status_code == 500
+        assert resp.status_code == 400
         assert resp.json()["detail"]["error"] == "INTERNAL_ERROR"
 
     @pytest.mark.asyncio
@@ -476,7 +476,7 @@ class TestFetchStartProgressViaPublishId:
                 "/api/v1/publishes/42/start-progress?tenant=test_tenant",
             )
 
-        assert resp.status_code == 504
+        assert resp.status_code == 400
         detail = resp.json()["detail"]
         assert detail["error"] == "COMMAND_TIMEOUT"
         assert detail["publish_id"] == 42
@@ -511,7 +511,7 @@ class TestFetchStartProgressViaPublishId:
                 "/api/v1/publishes/42/start-progress?tenant=test_tenant",
             )
 
-        assert resp.status_code == 500
+        assert resp.status_code == 400
         detail = resp.json()["detail"]
         assert detail["error"] == "DEVICE_CREATION_FAILED"
         assert detail["publish_id"] == 42
@@ -530,7 +530,7 @@ class TestFetchStartProgressViaPublishId:
                 "/api/v1/publishes/42/start-progress?tenant=test_tenant",
             )
 
-        assert resp.status_code == 500
+        assert resp.status_code == 400
         detail = resp.json()["detail"]
         assert detail["error"] == "INTERNAL_ERROR"
         assert detail["publish_id"] == 42
@@ -565,7 +565,7 @@ class TestFetchStartProgressViaPublishId:
                 "/api/v1/publishes/42/start-progress?tenant=test_tenant",
             )
 
-        assert resp.status_code == 501
+        assert resp.status_code == 400
         detail = resp.json()["detail"]
         assert detail["error"] == "NOT_IMPLEMENTED"
         assert detail["publish_id"] == 42

@@ -31,7 +31,7 @@ class TestBotHealth:
     async def test_health_with_real_bot(
         self, api: APITestHelper, created_bot: dict[str, Any]
     ) -> None:
-        """GET /health with a real bot returns non-500."""
+        """GET /health with a real bot returns non-400."""
         bot = created_bot
 
         response = await api.client.get(
@@ -42,15 +42,15 @@ class TestBotHealth:
             ),
         )
 
-        assert response.status_code != 500, (
-            f"Expected non-500, got {response.status_code}: {response.text[:200]}"
+        assert response.status_code != 400, (
+            f"Expected non-400, got {response.status_code}: {response.text[:200]}"
         )
 
     @pytest.mark.asyncio
     async def test_health_with_no_devices(
         self, api: APITestHelper, created_bot: dict[str, Any]
     ) -> None:
-        """GET /health for a bot with online statuses returns non-500."""
+        """GET /health for a bot with online statuses returns non-400."""
         bot = created_bot
 
         response = await api.client.get(
@@ -62,13 +62,13 @@ class TestBotHealth:
             ),
         )
 
-        assert response.status_code != 500, (
-            f"Expected non-500, got {response.status_code}: {response.text[:200]}"
+        assert response.status_code != 400, (
+            f"Expected non-400, got {response.status_code}: {response.text[:200]}"
         )
 
     @pytest.mark.asyncio
     async def test_health_with_invalid_uuid(self, api: APITestHelper) -> None:
-        """GET /health with a random UUID returns 4xx (not 500)."""
+        """GET /health with a random UUID returns 4xx (not 400)."""
         fake_uuid = str(uuid4())
 
         response = await api.client.get(
@@ -79,8 +79,8 @@ class TestBotHealth:
             ),
         )
 
-        assert response.status_code != 500, (
-            f"Expected non-500 for invalid UUID, got {response.status_code}: "
+        assert response.status_code != 400, (
+            f"Expected non-400 for invalid UUID, got {response.status_code}: "
             f"{response.text[:200]}"
         )
 
@@ -90,7 +90,7 @@ class TestBotHealth:
     async def test_devices_with_real_bot(
         self, api: APITestHelper, created_bot: dict[str, Any]
     ) -> None:
-        """GET /devices for a real bot returns non-500."""
+        """GET /devices for a real bot returns non-400."""
         bot = created_bot
 
         response = await api.client.get(
@@ -101,13 +101,13 @@ class TestBotHealth:
             ),
         )
 
-        assert response.status_code != 500, (
-            f"Expected non-500, got {response.status_code}: {response.text[:200]}"
+        assert response.status_code != 400, (
+            f"Expected non-400, got {response.status_code}: {response.text[:200]}"
         )
 
     @pytest.mark.asyncio
     async def test_devices_with_nonexistent_bot(self, api: APITestHelper) -> None:
-        """GET /devices for nonexistent bot returns 4xx (not 500)."""
+        """GET /devices for nonexistent bot returns 4xx (not 400)."""
         fake_uuid = str(uuid4())
 
         response = await api.client.get(
@@ -118,8 +118,8 @@ class TestBotHealth:
             ),
         )
 
-        assert response.status_code != 500, (
-            f"Expected non-500 for nonexistent bot, got {response.status_code}: "
+        assert response.status_code != 400, (
+            f"Expected non-400 for nonexistent bot, got {response.status_code}: "
             f"{response.text[:200]}"
         )
 
@@ -131,34 +131,34 @@ class TestBotHealth:
             params=api.params(),
         )
 
-        assert response.status_code != 500, (
-            f"Expected non-500, got {response.status_code}: {response.text[:200]}"
+        assert response.status_code != 400, (
+            f"Expected non-400, got {response.status_code}: {response.text[:200]}"
         )
 
     # ── GET /active_bots ────────────────────────────────────────────────────
 
     @pytest.mark.asyncio
     async def test_active_bots_paginated(self, api: APITestHelper) -> None:
-        """GET /active_bots with pagination returns non-500."""
+        """GET /active_bots with pagination returns non-400."""
         response = await api.client.get(
             api.health_active_bots_url(),
             params=api.params(page=1, page_size=5, statuses="online"),
         )
 
-        assert response.status_code != 500, (
-            f"Expected non-500, got {response.status_code}: {response.text[:200]}"
+        assert response.status_code != 400, (
+            f"Expected non-400, got {response.status_code}: {response.text[:200]}"
         )
 
     @pytest.mark.asyncio
     async def test_active_bots_with_bot_type_filter(self, api: APITestHelper) -> None:
-        """GET /active_bots with bot_type=personal returns non-500."""
+        """GET /active_bots with bot_type=personal returns non-400."""
         response = await api.client.get(
             api.health_active_bots_url(),
             params=api.params(page=1, page_size=10, bot_type="personal"),
         )
 
-        assert response.status_code != 500, (
-            f"Expected non-500, got {response.status_code}: {response.text[:200]}"
+        assert response.status_code != 400, (
+            f"Expected non-400, got {response.status_code}: {response.text[:200]}"
         )
 
     @pytest.mark.asyncio
@@ -169,6 +169,6 @@ class TestBotHealth:
             params=api.params(page=1, page_size=10, bot_type="invalid"),
         )
 
-        assert response.status_code != 500, (
-            f"Expected non-500, got {response.status_code}: {response.text[:200]}"
+        assert response.status_code != 400, (
+            f"Expected non-400, got {response.status_code}: {response.text[:200]}"
         )

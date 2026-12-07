@@ -41,8 +41,8 @@ class TestSandboxHealthNormal:
             params=api.params(),
         )
 
-        assert response.status_code != 500, (
-            f"Expected non-500, got {response.status_code}: {response.text[:200]}"
+        assert response.status_code != 400, (
+            f"Expected non-400, got {response.status_code}: {response.text[:200]}"
         )
 
     @pytest.mark.asyncio
@@ -53,7 +53,7 @@ class TestSandboxHealthNormal:
             params=api.params(),
         )
 
-        assert response.status_code != 500
+        assert response.status_code != 400
         if response.status_code != 200:
             return
         data = response.json()
@@ -76,7 +76,7 @@ class TestSandboxHealthErrors:
             params=api.params(foo="bar", invalid_param="true"),
         )
 
-        assert response.status_code != 500, (
-            f"Expected non-500 response, got {response.status_code}: "
+        assert response.status_code != 400, (
+            f"Expected non-400 response, got {response.status_code}: "
             f"{response.text[:200]}"
         )

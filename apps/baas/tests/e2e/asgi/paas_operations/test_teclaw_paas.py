@@ -21,7 +21,7 @@ from tests.e2e.asgi.conftest import (
 
 _NON_ARCA_XFAIL = pytest.mark.xfail(
     reason="CreateDeviceRequest.detail_config only accepts "
-    "ArcaDeviceConfig|SigmaDeviceConfig — non-ARCA/SIGMA gets 500",
+    "ArcaDeviceConfig|SigmaDeviceConfig — non-ARCA/SIGMA gets 400",
 )
 
 pytestmark = [pytest.mark.paas_operations]
@@ -87,7 +87,7 @@ class TestTeClawDeviceInfo:
                 api.paas_device_url(str(device_id), "info"),
                 params=api.params(),
             )
-            assert response.status_code in (200, 400, 404, 500), (
+            assert response.status_code in (200, 400, 404), (
                 f"TeClaw device info returned {response.status_code}: {response.text}"
             )
             if response.status_code == 200:
@@ -173,7 +173,7 @@ class TestTeClawUpdateConfig:
                     ]
                 },
             )
-            assert response.status_code in (200, 400, 500, 503), (
+            assert response.status_code in (200, 400, 400), (
                 f"TeClaw update config returned {response.status_code}: {response.text}"
             )
         finally:
@@ -200,6 +200,6 @@ class TestTeClawCreateErrors:
                 },
             },
         )
-        assert response.status_code in (400, 422, 500), (
+        assert response.status_code in (400, 422, 400), (
             f"Expected 4xx/5xx for invalid TeClaw config, got {response.status_code}: {response.text}"
         )

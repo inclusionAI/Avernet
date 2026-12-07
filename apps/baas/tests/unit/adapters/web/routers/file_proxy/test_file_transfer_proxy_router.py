@@ -167,7 +167,7 @@ async def test_unconfigured_endpoint_returns_structured_4xx(proxy_env):
 
     response = await _request(env, "GET", PROXIED_URI)
 
-    assert response.status_code == 502
+    assert response.status_code == 400
     detail = response.json()["detail"]
     assert detail["error_code"] == "SESSION_FILE_TRANSFER_PROXY_UNAVAILABLE"
     assert detail["reason"]
@@ -317,18 +317,29 @@ async def test_put_without_content_length_still_streams(proxy_env):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("status_code", "body"),
-    [(403, b"forbidden by oss"), (500, b"upstream exploded")],
-    ids=["403", "500"],
+    ("upstream_status", "expected_status", "body"),
+    [
+        (403, 403, b"forbidden by oss"),
+        # Upstream 5xx is clamped to 400 (ADR-0020); the body is not rewritten.
+        (500, 400, b"upstream exploded"),
+        (503, 400, b"upstream unavailable"),
+    ],
+    ids=["403-relayed", "500-clamped", "503-clamped"],
 )
-async def test_upstream_status_and_body_relay(proxy_env, status_code, body):
-    """Upstream 4xx/5xx status and body are relayed without any rewrite."""
+async def test_upstream_status_and_body_relay(
+    proxy_env, upstream_status, expected_status, body
+):
+    """Upstream 4xx is relayed; upstream 5xx is clamped to 400 (ADR-0020).
+
+    The body is streamed byte-for-byte in both cases, so the clamp changes only
+    the status the caller sees.
+    """
     env = proxy_env(ENDPOINT, BUCKET)
-    env.response = streamed_response(status_code, body)
+    env.response = streamed_response(upstream_status, body)
 
     response = await _request(env, "GET", PROXIED_URI)
 
-    assert response.status_code == status_code
+    assert response.status_code == expected_status
     assert response.content == body
 
 

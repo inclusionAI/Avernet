@@ -26,8 +26,8 @@ class TestListTenants:
             params={"page": 1, "page_size": 20},
         )
 
-        # May return 500 if tenant service unavailable
-        assert response.status_code in [200, 500]
+        # May return 400 if tenant service unavailable
+        assert response.status_code in [200, 400]
         if response.status_code == 200:
             data = response.json()
             assert data["code"] == 0
@@ -67,8 +67,8 @@ class TestCreateTenant:
             },
         )
 
-        # May return 201 success, 409 if exists, 422 if validation fails, or 500
-        assert response.status_code in [200, 201, 400, 409, 422, 500]
+        # May return 201 success, 409 if exists, 422 if validation fails, or 400
+        assert response.status_code in [200, 201, 400, 409, 422, 400]
 
 
 class TestUpdateTenant:
@@ -85,8 +85,8 @@ class TestUpdateTenant:
             },
         )
 
-        # May return 200, 404, or 500 if service unavailable
-        assert response.status_code in [200, 404, 500]
+        # May return 200, 404, or 400 if service unavailable
+        assert response.status_code in [200, 404, 400]
 
 
 class TestDeleteTenant:
@@ -100,5 +100,5 @@ class TestDeleteTenant:
             params={"operator": "e2e-test"},
         )
 
-        # May return 200, 404, or 500 if service unavailable
-        assert response.status_code in [200, 404, 500]
+        # May return 200, 404, or 400 if service unavailable
+        assert response.status_code in [200, 404, 400]

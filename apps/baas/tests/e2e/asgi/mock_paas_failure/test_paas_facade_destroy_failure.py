@@ -21,7 +21,7 @@ class TestPaasFacadeDestroyFailure:
         response = await api.client.delete(
             api.paas_device_url("test-device@1"), params=api.params()
         )
-        assert response.status_code in (400, 404, 500, 503)
+        assert response.status_code in (400, 404, 400, 400)
 
     @pytest.mark.asyncio
     async def test_destroy_device_with_suffix_fails(
@@ -31,7 +31,7 @@ class TestPaasFacadeDestroyFailure:
         response = await api.client.delete(
             api.paas_device_url("test-device@0"), params=api.params()
         )
-        assert response.status_code in (400, 404, 500, 503)
+        assert response.status_code in (400, 404, 400, 400)
 
     @pytest.mark.asyncio
     async def test_idempotent_destroy_still_reports_failure(
@@ -41,4 +41,4 @@ class TestPaasFacadeDestroyFailure:
         response = await api.client.delete(
             api.paas_device_url("already-destroyed@1"), params=api.params()
         )
-        assert response.status_code in (400, 404, 500, 503)
+        assert response.status_code in (400, 404, 400, 400)

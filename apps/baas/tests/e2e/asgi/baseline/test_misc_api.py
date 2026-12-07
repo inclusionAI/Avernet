@@ -28,7 +28,7 @@ class TestCreateCtoken:
             },
         )
 
-        assert response.status_code in [200, 400, 401, 404, 422, 500]
+        assert response.status_code in [200, 400, 401, 404, 422, 400]
 
 
 class TestHealthCheck:

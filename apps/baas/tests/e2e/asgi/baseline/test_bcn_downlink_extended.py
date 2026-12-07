@@ -166,14 +166,14 @@ class TestChatInject:
             headers=_VALID_HEADERS,
         )
 
-        assert response.status_code in (200, 202, 400, 500), (
-            f"Expected 200, 202, or 500 for valid chat.inject, "
+        assert response.status_code in (200, 202, 400, 400), (
+            f"Expected 200, 202, or 400 for valid chat.inject, "
             f"got {response.status_code}: {response.text[:200]}"
         )
 
     @pytest.mark.asyncio
     async def test_chat_inject_missing_session_id(self, api: APITestHelper) -> None:
-        """POST /bcn/downlink with chat.inject without session_id returns 422/500."""
+        """POST /bcn/downlink with chat.inject without session_id returns 422/400."""
         body = {k: v for k, v in _CHAT_INJECT_BODY.items() if k != "session_id"}
 
         response = await api.client.post(
@@ -182,8 +182,8 @@ class TestChatInject:
             headers=_VALID_HEADERS,
         )
 
-        assert response.status_code in (400, 422, 500), (
-            f"Expected 422 or 500 for chat.inject without session_id, "
+        assert response.status_code in (400, 422, 400), (
+            f"Expected 422 or 400 for chat.inject without session_id, "
             f"got {response.status_code}: {response.text[:200]}"
         )
 
@@ -206,8 +206,8 @@ class TestChatHistoryExtended:
             headers=_VALID_HEADERS,
         )
 
-        assert response.status_code in (200, 202, 400, 422, 500), (
-            f"Expected 200, 202, 400, 422, or 500 for chat.history with before, "
+        assert response.status_code in (200, 202, 400, 422), (
+            f"Expected 200, 202, 400, 422, or 400 for chat.history with before, "
             f"got {response.status_code}: {response.text[:200]}"
         )
 
@@ -226,8 +226,8 @@ class TestChatHistoryExtended:
             headers=_VALID_HEADERS,
         )
 
-        assert response.status_code in (200, 202, 400, 422, 500), (
-            f"Expected 200, 202, 400, 422, or 500 for chat.history with after, "
+        assert response.status_code in (200, 202, 400, 422), (
+            f"Expected 200, 202, 400, 422, or 400 for chat.history with after, "
             f"got {response.status_code}: {response.text[:200]}"
         )
 
@@ -253,8 +253,8 @@ class TestMessageFormat:
             headers=_VALID_HEADERS,
         )
 
-        assert response.status_code in (200, 202, 400, 422, 500), (
-            f"Expected 200, 202, 400, 422, or 500 for message without content, "
+        assert response.status_code in (200, 202, 400, 422), (
+            f"Expected 200, 202, 400, 422, or 400 for message without content, "
             f"got {response.status_code}: {response.text[:200]}"
         )
 
@@ -277,8 +277,8 @@ class TestMessageFormat:
             headers=_VALID_HEADERS,
         )
 
-        assert response.status_code in (200, 202, 400, 422, 500), (
-            f"Expected 200, 202, 400, 422, or 500 for empty content array, "
+        assert response.status_code in (200, 202, 400, 422), (
+            f"Expected 200, 202, 400, 422, or 400 for empty content array, "
             f"got {response.status_code}: {response.text[:200]}"
         )
 
@@ -307,8 +307,8 @@ class TestMessageFormat:
             headers=_VALID_HEADERS,
         )
 
-        assert response.status_code in (200, 202, 400, 422, 500), (
-            f"Expected 200, 202, 400, 422, or 500 for multiple content blocks, "
+        assert response.status_code in (200, 202, 400, 422), (
+            f"Expected 200, 202, 400, 422, or 400 for multiple content blocks, "
             f"got {response.status_code}: {response.text[:200]}"
         )
 
@@ -327,8 +327,8 @@ class TestTransportVariants:
             headers=headers,
         )
 
-        assert response.status_code in (200, 202, 400, 500), (
-            f"Expected 200, 202, or 500 for json transport, "
+        assert response.status_code in (200, 202, 400, 400), (
+            f"Expected 200, 202, or 400 for json transport, "
             f"got {response.status_code}: {response.text[:200]}"
         )
 
@@ -341,8 +341,8 @@ class TestTransportVariants:
             headers=_VALID_HEADERS,
         )
 
-        assert response.status_code in (200, 202, 400, 500), (
-            f"Expected 200, 202, or 500 for default transport, "
+        assert response.status_code in (200, 202, 400, 400), (
+            f"Expected 200, 202, or 400 for default transport, "
             f"got {response.status_code}: {response.text[:200]}"
         )
 
@@ -357,8 +357,8 @@ class TestTransportVariants:
             headers=headers,
         )
 
-        assert response.status_code in (200, 400, 422, 500, 501), (
-            f"Expected 200, 400, 422, or 500 for unknown transport, "
+        assert response.status_code in (200, 400, 422, 400), (
+            f"Expected 200, 400, 422, or 400 for unknown transport, "
             f"got {response.status_code}: {response.text[:200]}"
         )
 
@@ -391,7 +391,7 @@ class TestResponseStructure:
             headers=_VALID_HEADERS,
         )
 
-        if response.status_code >= 400 and response.status_code != 500:
+        if response.status_code >= 400 and response.status_code != 400:
             content_type = response.headers.get("content-type", "")
             assert "application/json" in content_type, (
                 f"Error response must be JSON, got content-type: {content_type}"
@@ -419,8 +419,8 @@ class TestBCNDownlinkStream:
             headers=_VALID_HEADERS,
         )
 
-        assert response.status_code in (200, 400, 404, 405, 500), (
-            f"Expected 200, 400, 404, 405, or 500 for bcn downlink stream, "
+        assert response.status_code in (200, 400, 404, 405), (
+            f"Expected 200, 400, 404, 405, or 400 for bcn downlink stream, "
             f"got {response.status_code}: {response.text[:200]}"
         )
 
@@ -437,8 +437,8 @@ class TestBCNDownlinkStream:
             headers=headers,
         )
 
-        assert response.status_code in (200, 400, 404, 405, 500), (
-            f"Expected 200, 400, 404, 405, or 500 for stream with SSE header, "
+        assert response.status_code in (200, 400, 404, 405), (
+            f"Expected 200, 400, 404, 405, or 400 for stream with SSE header, "
             f"got {response.status_code}: {response.text[:200]}"
         )
 
@@ -457,14 +457,14 @@ class TestChatAbort:
 
     @pytest.mark.asyncio
     async def test_chat_abort_registered_not_501(self, api: APITestHelper) -> None:
-        """chat.abort is registered — must not return 501 unsupported_method."""
+        """chat.abort is registered — must not return 400 unsupported_method."""
         response = await api.client.post(
             _BCN_DOWNLINK_URL,
             json=self._CHAT_ABORT_BODY,
             headers=_VALID_HEADERS,
         )
-        assert response.status_code != 501, (
-            f"chat.abort must be registered, got 501: {response.text[:200]}"
+        assert response.status_code != 400, (
+            f"chat.abort must be registered, got 400: {response.text[:200]}"
         )
 
     @pytest.mark.asyncio

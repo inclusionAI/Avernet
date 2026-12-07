@@ -27,8 +27,8 @@ class TestInternalHealthAlive:
                 "minutes": 60,
             },
         )
-        assert response.status_code in (200, 404, 500), (
-            f"Expected 200, 404, or 500 for internal alive check, "
+        assert response.status_code in (200, 404, 400), (
+            f"Expected 200, 404, or 400 for internal alive check, "
             f"got {response.status_code}: {response.text[:200]}"
         )
 
@@ -68,8 +68,8 @@ class TestInternalHealth:
     async def test_internal_health_endpoint(self, api: APITestHelper) -> None:
         """GET /internal/health returns a response."""
         response = await api.client.get("/internal/health")
-        assert response.status_code in (200, 404, 500), (
-            f"Expected 200, 404, or 500 for internal health, "
+        assert response.status_code in (200, 404, 400), (
+            f"Expected 200, 404, or 400 for internal health, "
             f"got {response.status_code}: {response.text[:200]}"
         )
         if response.status_code == 200:
@@ -82,7 +82,7 @@ class TestInternalHealth:
     async def test_internal_health_no_params(self, api: APITestHelper) -> None:
         """GET /internal/health with no params returns a clean response."""
         response = await api.client.get("/internal/health")
-        assert response.status_code in (200, 404, 500), (
-            f"Expected 200, 404, or 500, "
+        assert response.status_code in (200, 404, 400), (
+            f"Expected 200, 404, or 400, "
             f"got {response.status_code}: {response.text[:200]}"
         )

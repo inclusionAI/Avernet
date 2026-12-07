@@ -642,7 +642,7 @@ class TestGetSession:
         assert exc.value.detail["code"] == OpenAPICode.BUSINESS_ERROR
 
     @pytest.mark.asyncio
-    async def test_generic_exception_returns_500(self):
+    async def test_generic_exception_returns_400(self):
         mock_runner = AsyncMock(spec=BotRunner)
         mock_runner.get_session_info = AsyncMock(
             side_effect=RuntimeError("unexpected failure"),
@@ -658,8 +658,8 @@ class TestGetSession:
                     context=_make_context(),
                     bot_runner=mock_runner,
                 )
-        assert exc.value.status_code == status.HTTP_500_INTERNAL_SERVER_ERROR
-        assert exc.value.detail["code"] == 50001
+        assert exc.value.status_code == status.HTTP_400_BAD_REQUEST
+        assert exc.value.detail["code"] == 40009
         assert "Internal server error" in exc.value.detail["message"]
 
 
@@ -916,7 +916,7 @@ class TestGetSessionMessages:
         assert exc.value.status_code == status.HTTP_400_BAD_REQUEST
 
     @pytest.mark.asyncio
-    async def test_generic_exception_returns_500(self):
+    async def test_generic_exception_returns_400(self):
         mock_runner = AsyncMock(spec=BotRunner)
         mock_runner.get_session_messages = AsyncMock(
             side_effect=RuntimeError("unexpected failure"),
@@ -933,8 +933,8 @@ class TestGetSessionMessages:
                     context=_make_context(),
                     bot_runner=mock_runner,
                 )
-        assert exc.value.status_code == status.HTTP_500_INTERNAL_SERVER_ERROR
-        assert exc.value.detail["code"] == 50001
+        assert exc.value.status_code == status.HTTP_400_BAD_REQUEST
+        assert exc.value.detail["code"] == 40009
         assert "Internal server error" in exc.value.detail["message"]
 
 
@@ -1339,7 +1339,7 @@ class TestListSessions:
         assert exc.value.detail["code"] == OpenAPICode.BUSINESS_ERROR
 
     @pytest.mark.asyncio
-    async def test_generic_exception_returns_500(self):
+    async def test_generic_exception_returns_400(self):
         mock_runner = AsyncMock(spec=BotRunner)
         mock_runner.list_sessions = AsyncMock(
             side_effect=RuntimeError("unexpected failure"),
@@ -1356,8 +1356,8 @@ class TestListSessions:
                     context=_make_context(),
                     bot_runner=mock_runner,
                 )
-        assert exc.value.status_code == status.HTTP_500_INTERNAL_SERVER_ERROR
-        assert exc.value.detail["code"] == 50001
+        assert exc.value.status_code == status.HTTP_400_BAD_REQUEST
+        assert exc.value.detail["code"] == 40009
         assert "Internal server error" in exc.value.detail["message"]
 
 
@@ -1485,5 +1485,5 @@ async def test_runtime_status_failure_returns_unavailable_not_running():
                 context=_make_context(),
                 bot_runner=runner,
             )
-    assert error.value.status_code == 500
+    assert error.value.status_code == 400
     assert "private" not in error.value.detail

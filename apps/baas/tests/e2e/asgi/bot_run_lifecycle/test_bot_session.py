@@ -52,7 +52,7 @@ class TestBotSession:
                     "bot_id": bot_uuid,
                 },
             )
-            assert response.status_code in (200, 201, 400, 401, 403, 500), (
+            assert response.status_code in (200, 201, 400, 401, 403), (
                 f"POST /openapi/v1/messages returned {response.status_code}: "
                 f"{response.text}"
             )
@@ -87,7 +87,7 @@ class TestBotSession:
                     api.open_api_session_url(session_id),
                     params={"bot_id": bot_uuid, "lifecycle_stage": "active"},
                 )
-                assert response.status_code in (200, 400, 401, 403, 404, 500), (
+                assert response.status_code in (200, 400, 401, 403, 404), (
                     f"GET session returned {response.status_code}: {response.text}"
                 )
         finally:
@@ -101,7 +101,7 @@ class TestBotSession:
             api.open_api_session_url("nonexistent-session-key-12345678"),
             params={"bot_id": "fake-bot-id:99999"},
         )
-        assert response.status_code in (200, 400, 401, 403, 404, 500), (
+        assert response.status_code in (200, 400, 401, 403, 404), (
             f"Expected error for nonexistent session, got {response.status_code}: "
             f"{response.text}"
         )
@@ -133,7 +133,7 @@ class TestBotSession:
                     f"{api.open_api_session_url(session_id)}/messages",
                     params={"bot_id": bot_uuid, "limit": 10},
                 )
-                assert response.status_code in (200, 400, 401, 403, 404, 500), (
+                assert response.status_code in (200, 400, 401, 403, 404), (
                     f"GET session messages returned {response.status_code}: "
                     f"{response.text}"
                 )
@@ -142,7 +142,7 @@ class TestBotSession:
                     f"{api.open_api_session_url('fake-sid')}/messages",
                     params={"bot_id": bot_uuid, "limit": 10},
                 )
-                assert response.status_code in (200, 400, 401, 403, 404, 500), (
+                assert response.status_code in (200, 400, 401, 403, 404), (
                     f"GET session messages (fallback) returned "
                     f"{response.status_code}: {response.text}"
                 )
@@ -183,7 +183,7 @@ class TestBotSession:
                     api.bot_url(bot_uuid),
                     params=api.params(engine_type=engine_type),
                 )
-                assert response.status_code in (200, 400, 404, 500), (
+                assert response.status_code in (200, 400, 404), (
                     f"Bot detail with engine_type={engine_type} returned "
                     f"{response.status_code}: {response.text}"
                 )
@@ -208,7 +208,7 @@ class TestBotSessionExisting:
                 "bot_id": bot_uuid,
             },
         )
-        assert response.status_code in (200, 201, 400, 401, 403, 404, 500), (
+        assert response.status_code in (200, 201, 400, 401, 403, 404), (
             f"POST message with existing bot returned {response.status_code}: "
             f"{response.text}"
         )
@@ -239,6 +239,6 @@ class TestBotSessionExisting:
                 f"{api.open_api_session_url(session_id)}/messages",
                 params={"bot_id": bot_uuid, "limit": 10},
             )
-            assert response.status_code in (200, 400, 401, 403, 404, 500), (
+            assert response.status_code in (200, 400, 401, 403, 404), (
                 f"GET session messages returned {response.status_code}: {response.text}"
             )

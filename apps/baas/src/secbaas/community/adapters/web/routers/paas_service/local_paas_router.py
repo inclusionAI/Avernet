@@ -94,7 +94,7 @@ async def get_machine_info(
     except Exception as e:
         logger.error("Unexpected error getting machine info: %s", e, exc_info=True)
         raise HTTPException(
-            status_code=500,
+            status_code=400,
             detail={
                 "error_code": "INTERNAL_ERROR",
                 "message": "An internal error occurred",
@@ -170,7 +170,7 @@ async def get_machine_res_dirs(
             exc_info=True,
         )
         raise HTTPException(
-            status_code=500,
+            status_code=400,
             detail={
                 "error_code": "INTERNAL_ERROR",
                 "message": "An internal error occurred",
@@ -245,7 +245,7 @@ async def list_user_machines(
     except Exception as e:
         logger.error("Unexpected error listing user machines: %s", e, exc_info=True)
         raise HTTPException(
-            status_code=500,
+            status_code=400,
             detail={
                 "error_code": "INTERNAL_ERROR",
                 "message": "An internal error occurred",

@@ -31,7 +31,7 @@ class TestPaasFacadeDeviceNotFound:
         response = await api.client.get(
             api.paas_device_url("no-such-device@0", "info"), params=api.params()
         )
-        assert response.status_code == 500
+        assert response.status_code == 400
 
     @pytest.mark.asyncio
     async def test_execute_command_nonexistent_device(

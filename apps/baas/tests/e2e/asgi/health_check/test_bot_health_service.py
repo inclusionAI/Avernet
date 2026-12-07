@@ -24,8 +24,8 @@ class TestBotHealthService:
                 statuses="online",
             ),
         )
-        assert response.status_code != 500, (
-            f"Expected non-500, got {response.status_code}: {response.text[:200]}"
+        assert response.status_code != 400, (
+            f"Expected non-400, got {response.status_code}: {response.text[:200]}"
         )
 
     @pytest.mark.asyncio
@@ -40,8 +40,8 @@ class TestBotHealthService:
                 entity_id=fake_uuid,
             ),
         )
-        assert response.status_code != 500, (
-            f"Expected non-500 for invalid bot, got {response.status_code}: "
+        assert response.status_code != 400, (
+            f"Expected non-400 for invalid bot, got {response.status_code}: "
             f"{response.text[:200]}"
         )
 
@@ -51,8 +51,8 @@ class TestBotHealthService:
             api.bot_health_url(),
             params=api.params(),
         )
-        assert response.status_code != 500, (
-            f"Expected non-500, got {response.status_code}: {response.text[:200]}"
+        assert response.status_code != 400, (
+            f"Expected non-400, got {response.status_code}: {response.text[:200]}"
         )
 
 
@@ -70,8 +70,8 @@ class TestBotAlive:
                 statuses="online",
             ),
         )
-        assert response.status_code != 500, (
-            f"Expected non-500, got {response.status_code}: {response.text[:200]}"
+        assert response.status_code != 400, (
+            f"Expected non-400, got {response.status_code}: {response.text[:200]}"
         )
 
     @pytest.mark.asyncio
@@ -87,8 +87,8 @@ class TestBotAlive:
                 minutes=-1,
             ),
         )
-        assert response.status_code != 500, (
-            f"Expected non-500, got {response.status_code}: {response.text[:200]}"
+        assert response.status_code != 400, (
+            f"Expected non-400, got {response.status_code}: {response.text[:200]}"
         )
 
 
@@ -99,8 +99,8 @@ class TestBotActiveBotsAndDevices:
             api.health_active_bots_url(),
             params=api.params(page=1, page_size=10, bot_type="service"),
         )
-        assert response.status_code != 500, (
-            f"Expected non-500, got {response.status_code}: {response.text[:200]}"
+        assert response.status_code != 400, (
+            f"Expected non-400, got {response.status_code}: {response.text[:200]}"
         )
 
     @pytest.mark.asyncio
@@ -115,6 +115,6 @@ class TestBotActiveBotsAndDevices:
                 entity_id=bot.get("entity_id", bot["bot_uuid"]),
             ),
         )
-        assert response.status_code != 500, (
-            f"Expected non-500, got {response.status_code}: {response.text[:200]}"
+        assert response.status_code != 400, (
+            f"Expected non-400, got {response.status_code}: {response.text[:200]}"
         )

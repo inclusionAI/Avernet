@@ -43,7 +43,7 @@ class TestArcaDeviceOperations:
             params=api.params(),
             json={"cmd": "echo hello"},
         )
-        assert resp.status_code in (200, 400, 500, 501)
+        assert resp.status_code in (200, 400, 400)
         await destroy_paas_device(api, sandbox_id)
 
     @pytest.mark.asyncio
@@ -54,7 +54,7 @@ class TestArcaDeviceOperations:
             api.paas_device_url(sandbox_id, "info"),
             params=api.params(),
         )
-        assert resp.status_code in (200, 404, 500)
+        assert resp.status_code in (200, 404, 400)
         await destroy_paas_device(api, sandbox_id)
 
     @pytest.mark.asyncio
@@ -65,5 +65,5 @@ class TestArcaDeviceOperations:
             api.paas_device_url(sandbox_id, "ws-info"),
             params=api.params(port=9222, path="/devtools"),
         )
-        assert resp.status_code in (200, 500, 501)
+        assert resp.status_code in (200, 400, 400)
         await destroy_paas_device(api, sandbox_id)

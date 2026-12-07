@@ -58,7 +58,7 @@ class TestAutoApprovePublishUpdate:
                 "config": {"auto_approve_publish": True},
             },
         )
-        assert update_resp.status_code in (200, 500)
+        assert update_resp.status_code in (200, 400)
         update_publish_id = (
             update_resp.json()["data"].get("publish_id")
             if update_resp.status_code == 200
@@ -108,7 +108,7 @@ class TestAutoApprovePublishUpdate:
                 "config": {"auto_approve_publish": True},
             },
         )
-        assert update_resp.status_code in (200, 500)
+        assert update_resp.status_code in (200, 400)
         update_publish_id = (
             update_resp.json()["data"].get("publish_id")
             if update_resp.status_code == 200
@@ -158,7 +158,7 @@ class TestAutoApprovePublishUpdate:
                 "config": {"auto_approve_publish": True},
             },
         )
-        assert update_resp.status_code in (200, 500)
+        assert update_resp.status_code in (200, 400)
         update_publish_id = (
             update_resp.json()["data"].get("publish_id")
             if update_resp.status_code == 200
@@ -218,7 +218,7 @@ class TestAutoApprovePublishUpdateWithHook:
                 },
             },
         )
-        assert update_resp.status_code in (200, 500)
+        assert update_resp.status_code in (200, 400)
         update_publish_id = (
             update_resp.json()["data"].get("publish_id")
             if update_resp.status_code == 200

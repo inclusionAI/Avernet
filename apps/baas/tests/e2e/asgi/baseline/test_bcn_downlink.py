@@ -93,9 +93,9 @@ class TestAuthErrors:
             headers={},
         )
 
-        # Server may return 500 instead of 401 due to unhandled exception in stub BCN service
-        assert response.status_code in (401, 500), (
-            f"Expected 401 or 500 for missing Authorization header, "
+        # Server may return 400 instead of 401 due to unhandled exception in stub BCN service
+        assert response.status_code in (401, 400), (
+            f"Expected 401 or 400 for missing Authorization header, "
             f"got {response.status_code}: {response.text[:200]}"
         )
         if response.status_code == 401:
@@ -111,9 +111,9 @@ class TestAuthErrors:
             headers={"Authorization": "Basic abc123"},
         )
 
-        # Server may return 500 instead of 401 due to unhandled exception in stub BCN service
-        assert response.status_code in (401, 500), (
-            f"Expected 401 or 500 for invalid auth format, "
+        # Server may return 400 instead of 401 due to unhandled exception in stub BCN service
+        assert response.status_code in (401, 400), (
+            f"Expected 401 or 400 for invalid auth format, "
             f"got {response.status_code}: {response.text[:200]}"
         )
         if response.status_code == 401:
@@ -129,9 +129,9 @@ class TestAuthErrors:
             headers={"Authorization": "Bearer wrong-token"},
         )
 
-        # Server may return 500 instead of 401 due to unhandled exception in stub BCN service
-        assert response.status_code in (401, 500), (
-            f"Expected 401 or 500 for invalid token, "
+        # Server may return 400 instead of 401 due to unhandled exception in stub BCN service
+        assert response.status_code in (401, 400), (
+            f"Expected 401 or 400 for invalid token, "
             f"got {response.status_code}: {response.text[:200]}"
         )
         if response.status_code == 401:
@@ -147,7 +147,7 @@ class TestAuthErrors:
             headers={"Authorization": "Bearer wrong-token"},
         )
 
-        assert response.status_code in (401, 500)
+        assert response.status_code in (401, 400)
         if response.status_code == 401:
             data = response.json()
             _assert_bcn_error_format(data, 401)
@@ -175,9 +175,9 @@ class TestValidationErrors:
             headers=_VALID_HEADERS,
         )
 
-        # Server may return 500 when BCN service raises unhandled exception
-        assert response.status_code in (400, 500, 501), (
-            f"Expected 400, 500, or 501 for missing method, "
+        # Server may return 400 when BCN service raises unhandled exception
+        assert response.status_code in (400, 400, 400), (
+            f"Expected 400, 400, or 400 for missing method, "
             f"got {response.status_code}: {response.text[:200]}"
         )
         if response.status_code == 400:
@@ -186,7 +186,7 @@ class TestValidationErrors:
 
     @pytest.mark.asyncio
     async def test_unsupported_method(self, api: APITestHelper) -> None:
-        """POST /bcn/downlink with unsupported method returns 501."""
+        """POST /bcn/downlink with unsupported method returns 400."""
         body = {**_VALID_BODY, "method": "chat.unknown"}
 
         response = await api.client.post(
@@ -195,13 +195,13 @@ class TestValidationErrors:
             headers=_VALID_HEADERS,
         )
 
-        assert response.status_code in (501, 500), (
-            f"Expected 501 or 500 for unsupported method, "
+        assert response.status_code in (400, 400), (
+            f"Expected 400 or 400 for unsupported method, "
             f"got {response.status_code}: {response.text[:200]}"
         )
-        if response.status_code == 501:
+        if response.status_code == 400:
             data = response.json()
-            _assert_bcn_error_format(data, 501)
+            _assert_bcn_error_format(data, 400)
 
     @pytest.mark.asyncio
     async def test_missing_session_id_for_chat_send(self, api: APITestHelper) -> None:
@@ -214,9 +214,9 @@ class TestValidationErrors:
             headers=_VALID_HEADERS,
         )
 
-        # Server may return 500 when BCN service raises unhandled exception
-        assert response.status_code in (400, 422, 500), (
-            f"Expected 400, 422, or 500 for missing session_id in chat.send, "
+        # Server may return 400 when BCN service raises unhandled exception
+        assert response.status_code in (400, 422, 400), (
+            f"Expected 400, 422, or 400 for missing session_id in chat.send, "
             f"got {response.status_code}: {response.text[:200]}"
         )
         if response.status_code == 422:
@@ -235,9 +235,9 @@ class TestValidationErrors:
             headers=_VALID_HEADERS,
         )
 
-        # Server may return 500 when BCN service raises unhandled exception
-        assert response.status_code in (400, 422, 500), (
-            f"Expected 400, 422, or 500 for missing session_id in chat.inject, "
+        # Server may return 400 when BCN service raises unhandled exception
+        assert response.status_code in (400, 422, 400), (
+            f"Expected 400, 422, or 400 for missing session_id in chat.inject, "
             f"got {response.status_code}: {response.text[:200]}"
         )
         if response.status_code == 422:
@@ -256,8 +256,8 @@ class TestValidationErrors:
             headers=headers,
         )
 
-        assert response.status_code in (400, 500, 501), (
-            f"Expected 400, 500, or 501 for stream mode with non-chat.send method, "
+        assert response.status_code in (400, 400, 400), (
+            f"Expected 400, 400, or 400 for stream mode with non-chat.send method, "
             f"got {response.status_code}: {response.text[:200]}"
         )
         if response.status_code == 400:
@@ -283,9 +283,9 @@ class TestValidationErrors:
             headers=_VALID_HEADERS,
         )
 
-        # Server may return 500 when BCN service raises unhandled exception
-        assert response.status_code in (400, 422, 500), (
-            f"Expected 400, 422, or 500 for chat.history with both before and after, "
+        # Server may return 400 when BCN service raises unhandled exception
+        assert response.status_code in (400, 422, 400), (
+            f"Expected 400, 422, or 400 for chat.history with both before and after, "
             f"got {response.status_code}: {response.text[:200]}"
         )
         if response.status_code == 422:
@@ -310,14 +310,14 @@ class TestErrorFormat:
             headers={},
         )
 
-        assert response.status_code in (401, 500)
+        assert response.status_code in (401, 400)
         if response.status_code == 401:
             data = response.json()
             _assert_bcn_error_format(data, 401)
 
     @pytest.mark.asyncio
     async def test_unsupported_method_has_bcn_format(self, api: APITestHelper) -> None:
-        """501 error for unsupported method uses BcnErrorResponse format."""
+        """400 error for unsupported method uses BcnErrorResponse format."""
         body = {**_VALID_BODY, "method": "chat.unknown"}
 
         response = await api.client.post(
@@ -326,10 +326,10 @@ class TestErrorFormat:
             headers=_VALID_HEADERS,
         )
 
-        assert response.status_code in (501, 500)
-        if response.status_code == 501:
+        assert response.status_code in (400, 400)
+        if response.status_code == 400:
             data = response.json()
-            _assert_bcn_error_format(data, 501)
+            _assert_bcn_error_format(data, 400)
 
     @pytest.mark.asyncio
     async def test_missing_field_has_bcn_format(self, api: APITestHelper) -> None:
@@ -342,8 +342,8 @@ class TestErrorFormat:
             headers=_VALID_HEADERS,
         )
 
-        # Server may return 500 when BCN service raises unhandled exception
-        assert response.status_code in (400, 500, 501)
+        # Server may return 400 when BCN service raises unhandled exception
+        assert response.status_code in (400, 400, 400)
         if response.status_code == 400:
             data = response.json()
             _assert_bcn_error_format(data, 400)
@@ -359,7 +359,7 @@ class TestErrorFormat:
             headers=_VALID_HEADERS,
         )
 
-        assert response.status_code in (400, 422, 500)
+        assert response.status_code in (400, 422, 400)
         if response.status_code == 422:
             data = response.json()
             _assert_bcn_error_format(data, 422)
@@ -397,8 +397,8 @@ class TestInvalidMessageFormat:
             headers=_VALID_HEADERS,
         )
 
-        assert response.status_code in (200, 202, 400, 422, 500), (
-            f"Expected 200, 202, 400, 422, or 500 for string content, "
+        assert response.status_code in (200, 202, 400, 422), (
+            f"Expected 200, 202, 400, 422, or 400 for string content, "
             f"got {response.status_code}: {response.text[:200]}"
         )
 
@@ -420,8 +420,8 @@ class TestInvalidMessageFormat:
             headers=_VALID_HEADERS,
         )
 
-        assert response.status_code in (200, 202, 400, 422, 500), (
-            f"Expected 200, 202, 400, 422, or 500 for missing timestamp, "
+        assert response.status_code in (200, 202, 400, 422), (
+            f"Expected 200, 202, 400, 422, or 400 for missing timestamp, "
             f"got {response.status_code}: {response.text[:200]}"
         )
 
@@ -443,8 +443,8 @@ class TestInvalidMessageFormat:
             headers=_VALID_HEADERS,
         )
 
-        assert response.status_code in (200, 202, 400, 422, 500), (
-            f"Expected 200, 202, 400, 422, or 500 for missing message id, "
+        assert response.status_code in (200, 202, 400, 422), (
+            f"Expected 200, 202, 400, 422, or 400 for missing message id, "
             f"got {response.status_code}: {response.text[:200]}"
         )
 
@@ -467,8 +467,8 @@ class TestInvalidMessageFormat:
             headers=_VALID_HEADERS,
         )
 
-        assert response.status_code in (200, 202, 400, 422, 500), (
-            f"Expected 200, 202, 400, 422, or 500 for content without type, "
+        assert response.status_code in (200, 202, 400, 422), (
+            f"Expected 200, 202, 400, 422, or 400 for content without type, "
             f"got {response.status_code}: {response.text[:200]}"
         )
 
@@ -492,8 +492,8 @@ class TestMissingRequiredFields:
             headers=_VALID_HEADERS,
         )
 
-        assert response.status_code in (400, 422, 500, 501), (
-            f"Expected 400, 422, or 500 for missing id, "
+        assert response.status_code in (400, 422, 400, 400), (
+            f"Expected 400, 422, or 400 for missing id, "
             f"got {response.status_code}: {response.text[:200]}"
         )
         if response.status_code in (400, 422):
@@ -511,8 +511,8 @@ class TestMissingRequiredFields:
             headers=_VALID_HEADERS,
         )
 
-        assert response.status_code in (400, 422, 500, 501), (
-            f"Expected 400, 422, or 500 for missing bcn_group_id, "
+        assert response.status_code in (400, 422, 400, 400), (
+            f"Expected 400, 422, or 400 for missing bcn_group_id, "
             f"got {response.status_code}: {response.text[:200]}"
         )
         if response.status_code in (400, 422):
@@ -530,8 +530,8 @@ class TestMissingRequiredFields:
             headers=_VALID_HEADERS,
         )
 
-        assert response.status_code in (400, 422, 500, 501), (
-            f"Expected 400, 422, or 500 for missing to_bot, "
+        assert response.status_code in (400, 422, 400, 400), (
+            f"Expected 400, 422, or 400 for missing to_bot, "
             f"got {response.status_code}: {response.text[:200]}"
         )
         if response.status_code in (400, 422):
@@ -549,8 +549,8 @@ class TestMissingRequiredFields:
             headers=_VALID_HEADERS,
         )
 
-        assert response.status_code in (400, 422, 500, 501), (
-            f"Expected 400, 422, or 500 for missing message, "
+        assert response.status_code in (400, 422, 400, 400), (
+            f"Expected 400, 422, or 400 for missing message, "
             f"got {response.status_code}: {response.text[:200]}"
         )
         if response.status_code in (400, 422):
@@ -568,8 +568,8 @@ class TestMissingRequiredFields:
             headers=_VALID_HEADERS,
         )
 
-        assert response.status_code in (400, 422, 500, 501), (
-            f"Expected 400, 422, or 500 for missing from, "
+        assert response.status_code in (400, 422, 400, 400), (
+            f"Expected 400, 422, or 400 for missing from, "
             f"got {response.status_code}: {response.text[:200]}"
         )
         if response.status_code in (400, 422):
@@ -594,8 +594,8 @@ class TestValidationErrorResponse:
             headers=_VALID_HEADERS,
         )
 
-        assert response.status_code in (400, 422, 500, 501), (
-            f"Expected 400, 422, or 500 for empty body, "
+        assert response.status_code in (400, 422, 400, 400), (
+            f"Expected 400, 422, or 400 for empty body, "
             f"got {response.status_code}: {response.text[:200]}"
         )
         if response.status_code in (400, 422):
@@ -611,8 +611,8 @@ class TestValidationErrorResponse:
             headers=_VALID_HEADERS,
         )
 
-        assert response.status_code in (400, 422, 500, 501), (
-            f"Expected 400, 422, or 500 for null body, "
+        assert response.status_code in (400, 422, 400, 400), (
+            f"Expected 400, 422, or 400 for null body, "
             f"got {response.status_code}: {response.text[:200]}"
         )
 
@@ -625,8 +625,8 @@ class TestValidationErrorResponse:
             headers={**_VALID_HEADERS, "Content-Type": "text/plain"},
         )
 
-        assert response.status_code in (400, 415, 422, 500), (
-            f"Expected 400, 415, 422, or 500 for non-JSON body, "
+        assert response.status_code in (400, 415, 422, 400), (
+            f"Expected 400, 415, 422, or 400 for non-JSON body, "
             f"got {response.status_code}: {response.text[:200]}"
         )
 
@@ -641,7 +641,7 @@ class TestValidationErrorResponse:
             headers=_VALID_HEADERS,
         )
 
-        assert response.status_code in (400, 422, 500, 501)
+        assert response.status_code in (400, 422, 400, 400)
         if response.status_code in (400, 422):
             data = response.json()
             _assert_bcn_error_format(data, response.status_code)
@@ -679,8 +679,8 @@ class TestStreamMode:
             headers=headers,
         )
 
-        # Server may return 500 when stub BCN service crashes; also allow 200/202 for success
-        assert response.status_code in (200, 202, 400, 500), (
-            f"Expected 200, 202, or 500 for stream-mode chat.send, "
+        # Server may return 400 when stub BCN service crashes; also allow 200/202 for success
+        assert response.status_code in (200, 202, 400, 400), (
+            f"Expected 200, 202, or 400 for stream-mode chat.send, "
             f"got {response.status_code}: {response.text[:300]}"
         )

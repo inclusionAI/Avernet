@@ -29,7 +29,7 @@ class TestSystemConfig:
             "/api/v1/system-configs",
             params=api.params(),
         )
-        assert response.status_code in (200, 401, 500), (
+        assert response.status_code in (200, 401, 400), (
             f"Unexpected: {response.status_code}"
         )
 
@@ -39,7 +39,7 @@ class TestSystemConfig:
             "/api/v1/system-configs/nonexistent_key",
             params=api.params(),
         )
-        assert response.status_code in (404, 401, 500), (
+        assert response.status_code in (404, 401, 400), (
             f"Unexpected: {response.status_code}"
         )
 
@@ -50,7 +50,7 @@ class TestSystemConfig:
             params=api.params(),
             json={"invalid": True},
         )
-        assert response.status_code in (400, 422, 401, 500), (
+        assert response.status_code in (400, 422, 401, 400), (
             f"Unexpected: {response.status_code}"
         )
 
@@ -61,7 +61,7 @@ class TestSystemConfig:
             params=api.params(),
             json={"conf_value": "x"},
         )
-        assert response.status_code in (404, 401, 500), (
+        assert response.status_code in (404, 401, 400), (
             f"Unexpected: {response.status_code}"
         )
 
@@ -71,7 +71,7 @@ class TestSystemConfig:
             "/api/v1/system-configs/nonexistent",
             params=api.params(),
         )
-        assert response.status_code in (404, 401, 500), (
+        assert response.status_code in (404, 401, 400), (
             f"Unexpected: {response.status_code}"
         )
 
@@ -127,7 +127,7 @@ class TestTenantCRUD:
             params=api.params(),
             json={"description": "updated"},
         )
-        assert response.status_code in (404, 401, 500), (
+        assert response.status_code in (404, 401, 400), (
             f"Unexpected: {response.status_code}"
         )
 
@@ -137,7 +137,7 @@ class TestTenantCRUD:
             "/api/v1/tenants/nonexistent_tenant_xyz",
             params=api.params(),
         )
-        assert response.status_code in (404, 401, 500), (
+        assert response.status_code in (404, 401, 400), (
             f"Unexpected: {response.status_code}"
         )
 
@@ -156,7 +156,7 @@ class TestQPMConfig:
             "/api/v1/bot-qpm",
             params=api.params(),
         )
-        assert response.status_code in (200, 401, 500), (
+        assert response.status_code in (200, 401, 400), (
             f"Unexpected: {response.status_code}"
         )
 
@@ -166,7 +166,7 @@ class TestQPMConfig:
             "/api/v1/bot-qpm/nonexistent_bot",
             params=api.params(),
         )
-        assert response.status_code in (404, 401, 500), (
+        assert response.status_code in (404, 401, 400), (
             f"Unexpected: {response.status_code}"
         )
 
@@ -180,7 +180,7 @@ class TestQPMConfig:
             params=api.params(),
             json={"bot_id": bot_uuid, "qpm": 10},
         )
-        assert response.status_code in (201, 200, 401, 500), (
+        assert response.status_code in (201, 200, 401, 400), (
             f"Unexpected: {response.status_code}"
         )
 
@@ -191,7 +191,7 @@ class TestQPMConfig:
             params=api.params(),
             json={"qpm_limit": 50},
         )
-        assert response.status_code in (404, 401, 422, 500), (
+        assert response.status_code in (404, 401, 422, 400), (
             f"Unexpected: {response.status_code}"
         )
 
@@ -201,7 +201,7 @@ class TestQPMConfig:
             "/api/v1/bot-qpm/nonexistent_bot",
             params=api.params(),
         )
-        assert response.status_code in (404, 401, 500), (
+        assert response.status_code in (404, 401, 400), (
             f"Unexpected: {response.status_code}"
         )
 
@@ -221,7 +221,7 @@ class TestPublishAdmin:
             params=api.params(),
             json={},
         )
-        assert response.status_code in (400, 422, 401, 403, 500), (
+        assert response.status_code in (400, 422, 401, 403, 400), (
             f"Unexpected: {response.status_code}"
         )
 
@@ -232,7 +232,7 @@ class TestPublishAdmin:
             params=api.params(),
             json={"status": "ONLINE"},
         )
-        assert response.status_code in (404, 400, 401, 403, 422, 500), (
+        assert response.status_code in (404, 400, 401, 403, 422), (
             f"Unexpected: {response.status_code}"
         )
 
@@ -288,7 +288,7 @@ class TestBotManagement:
             "/api/v1/bots/99999/devices-by-id",
             params=api.params(),
         )
-        assert response.status_code in (200, 404, 400, 500), (
+        assert response.status_code in (200, 404, 400, 400), (
             f"Unexpected: {response.status_code}"
         )
 
@@ -298,7 +298,7 @@ class TestBotManagement:
             "/api/v1/bots/99999/detail-by-id",
             params=api.params(),
         )
-        assert response.status_code in (404, 400, 500), (
+        assert response.status_code in (404, 400, 400), (
             f"Unexpected: {response.status_code}"
         )
 
@@ -317,7 +317,7 @@ class TestPublishWorkflow:
             "/api/v1/publishes/99999",
             params=api.params(),
         )
-        assert response.status_code in (404, 401, 500), (
+        assert response.status_code in (404, 401, 400), (
             f"Unexpected: {response.status_code}"
         )
 
@@ -327,7 +327,7 @@ class TestPublishWorkflow:
             "/api/v1/publishes/99999/progress",
             params=api.params(),
         )
-        assert response.status_code in (404, 401, 500), (
+        assert response.status_code in (404, 401, 400), (
             f"Unexpected: {response.status_code}"
         )
 
@@ -338,7 +338,7 @@ class TestPublishWorkflow:
             params=api.params(),
             json={"request_id": "req-1", "operator": "test-user"},
         )
-        assert response.status_code in (404, 401, 422, 500), (
+        assert response.status_code in (404, 401, 422, 400), (
             f"Unexpected: {response.status_code}"
         )
 
@@ -349,7 +349,7 @@ class TestPublishWorkflow:
             params=api.params(),
             json={"request_id": "req-1", "operator": "test-user"},
         )
-        assert response.status_code in (404, 401, 422, 500), (
+        assert response.status_code in (404, 401, 422, 400), (
             f"Unexpected: {response.status_code}"
         )
 
@@ -360,7 +360,7 @@ class TestPublishWorkflow:
             params=api.params(),
             json={"request_id": "req-1", "operator": "test-user"},
         )
-        assert response.status_code in (404, 401, 422, 500), (
+        assert response.status_code in (404, 401, 422, 400), (
             f"Unexpected: {response.status_code}"
         )
 
@@ -371,7 +371,7 @@ class TestPublishWorkflow:
             params=api.params(),
             json={"request_id": "req-1", "operator": "test-user"},
         )
-        assert response.status_code in (404, 401, 422, 500), (
+        assert response.status_code in (404, 401, 422, 400), (
             f"Unexpected: {response.status_code}"
         )
 
@@ -382,7 +382,7 @@ class TestPublishWorkflow:
             params=api.params(),
             json={"request_id": "req-1", "operator": "test-user"},
         )
-        assert response.status_code in (404, 401, 422, 500), (
+        assert response.status_code in (404, 401, 422, 400), (
             f"Unexpected: {response.status_code}"
         )
 
@@ -393,7 +393,7 @@ class TestPublishWorkflow:
             params=api.params(),
             json={"request_id": "req-1", "operator": "test-user"},
         )
-        assert response.status_code in (404, 401, 422, 500), (
+        assert response.status_code in (404, 401, 422, 400), (
             f"Unexpected: {response.status_code}"
         )
 
@@ -403,7 +403,7 @@ class TestPublishWorkflow:
             "/api/v1/publishes/99999/start-progress",
             params=api.params(),
         )
-        assert response.status_code in (404, 401, 500), (
+        assert response.status_code in (404, 401, 400), (
             f"Unexpected: {response.status_code}"
         )
 
@@ -413,7 +413,7 @@ class TestPublishWorkflow:
             "/api/v1/publish/device-callback",
             json={},
         )
-        assert response.status_code in (400, 422, 401, 500), (
+        assert response.status_code in (400, 422, 401, 400), (
             f"Unexpected: {response.status_code}"
         )
 
@@ -447,7 +447,7 @@ class TestBotServiceDispatchers:
             f"/api/v1/bots/{bot_uuid}/http-conn-info",
             params=api.params(),
         )
-        assert response.status_code in (200, 404, 500), (
+        assert response.status_code in (200, 404, 400), (
             f"HTTP conn info: {response.status_code}"
         )
 
@@ -460,7 +460,7 @@ class TestBotServiceDispatchers:
             f"/api/v1/bots/{bot_uuid}/wss-conn-info",
             params=api.params(),
         )
-        assert response.status_code in (200, 404, 500), (
+        assert response.status_code in (200, 404, 400), (
             f"WSS conn info: {response.status_code}"
         )
 
@@ -474,7 +474,7 @@ class TestBotServiceDispatchers:
             params=api.params(),
             json={"cmd": "echo hello"},
         )
-        assert response.status_code in (200, 400, 404, 500, 503), (
+        assert response.status_code in (200, 400, 404, 400), (
             f"CMD dispatch: {response.status_code}"
         )
 
@@ -488,7 +488,7 @@ class TestBotServiceDispatchers:
             params=api.params(),
             json={"method": "GET", "path": "/health"},
         )
-        assert response.status_code in (200, 400, 404, 500, 503), (
+        assert response.status_code in (200, 400, 404, 400), (
             f"HTTP dispatch: {response.status_code}"
         )
 
@@ -502,7 +502,7 @@ class TestBotServiceDispatchers:
             params=api.params(),
             json={"message": "test"},
         )
-        assert response.status_code in (200, 400, 404, 500, 503), (
+        assert response.status_code in (200, 400, 404, 400), (
             f"WSS dispatch: {response.status_code}"
         )
 
@@ -521,7 +521,7 @@ class TestRelaySession:
             "/api/v1/relay-sessions",
             params=api.params(),
         )
-        assert response.status_code in (200, 404, 500), (
+        assert response.status_code in (200, 404, 400), (
             f"Relay sessions: {response.status_code}"
         )
 
@@ -531,7 +531,7 @@ class TestRelaySession:
             "/api/v1/relay-sessions/nonexistent",
             params=api.params(),
         )
-        assert response.status_code in (404, 400, 500), (
+        assert response.status_code in (404, 400, 400), (
             f"Unexpected: {response.status_code}"
         )
 
@@ -549,7 +549,7 @@ class TestInternalRouter:
         response = await api.client.get(
             "/api/v1/internal/health",
         )
-        assert response.status_code in (200, 404, 500), (
+        assert response.status_code in (200, 404, 400), (
             f"Internal health: {response.status_code}"
         )
 
@@ -558,7 +558,7 @@ class TestInternalRouter:
         response = await api.client.get(
             "/api/v1/internal/cache",
         )
-        assert response.status_code in (200, 404, 500), (
+        assert response.status_code in (200, 404, 400), (
             f"Internal cache: {response.status_code}"
         )
 
@@ -567,6 +567,6 @@ class TestInternalRouter:
         response = await api.client.delete(
             "/api/v1/internal/cache",
         )
-        assert response.status_code in (200, 404, 500), (
+        assert response.status_code in (200, 404, 400), (
             f"Cache clear: {response.status_code}"
         )

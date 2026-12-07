@@ -113,4 +113,4 @@ class TestLocalPaasErrors:
             api.paas_device_url(fake_id, "info"),
             params=api.params(),
         )
-        assert response.status_code in (200, 404, 500)
+        assert response.status_code in (200, 404, 400)

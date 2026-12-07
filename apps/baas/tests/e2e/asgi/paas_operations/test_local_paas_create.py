@@ -96,7 +96,7 @@ class TestLocalPaasInfo:
                 api.paas_device_url(paas_id, "info"),
                 params=api.params(),
             )
-            assert response.status_code in (200, 400, 404, 500), (
+            assert response.status_code in (200, 400, 404), (
                 f"Info returned {response.status_code}: {response.text}"
             )
             if response.status_code == 200:
@@ -150,7 +150,7 @@ class TestLocalPaasList:
             api.paas_device_url(),
             params=api.params(page=1, page_size=10),
         )
-        assert response.status_code in (200, 404, 405, 501), (
+        assert response.status_code in (200, 404, 405, 400), (
             f"List returned {response.status_code}: {response.text}"
         )
         if response.status_code == 200:

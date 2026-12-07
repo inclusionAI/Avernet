@@ -141,8 +141,11 @@ async def get_session(
             exc_info=True,
         )
         raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail={"code": 50001, "message": f"Internal server error: {str(e)}"},
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={
+                "code": OpenAPICode.INTERNAL_ERROR,
+                "message": f"Internal server error: {str(e)}",
+            },
         )
 
 
@@ -273,6 +276,9 @@ async def get_session_messages(
             exc_info=True,
         )
         raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail={"code": 50001, "message": f"Internal server error: {str(e)}"},
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={
+                "code": OpenAPICode.INTERNAL_ERROR,
+                "message": f"Internal server error: {str(e)}",
+            },
         )

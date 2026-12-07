@@ -74,8 +74,8 @@ class TestCallbackDispatch:
             "/api/v1/callback/invalid_type",
             json={"key": "value"},
         )
-        assert response.status_code != 500, (
-            f"Expected non-500 for invalid callback type, "
+        assert response.status_code != 400, (
+            f"Expected non-400 for invalid callback type, "
             f"got {response.status_code}: {response.text[:200]}"
         )
 
@@ -95,8 +95,8 @@ class TestBotSessions:
             params=api.params(),
             json={"name": "test-session"},
         )
-        assert response.status_code != 500, (
-            f"Expected non-500 for bot sessions, "
+        assert response.status_code != 400, (
+            f"Expected non-400 for bot sessions, "
             f"got {response.status_code}: {response.text[:200]}"
         )
 
@@ -108,7 +108,7 @@ class TestBotSessions:
             params=api.params(),
             json={"name": "test-session"},
         )
-        assert response.status_code in (200, 404, 401, 422, 500), (
-            f"Expected 200, 404, 401, 422, or 500 for nonexistent bot sessions, "
+        assert response.status_code in (200, 404, 401, 422, 400), (
+            f"Expected 200, 404, 401, 422, or 400 for nonexistent bot sessions, "
             f"got {response.status_code}: {response.text[:200]}"
         )

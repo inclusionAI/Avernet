@@ -154,7 +154,7 @@ async def create_bot_key(
         raise HTTPException(status_code=400, detail=e.message)
     except Exception:
         logger.exception("创建 Bot API Key 失败")
-        raise HTTPException(status_code=500, detail="创建 API Key 失败")
+        raise HTTPException(status_code=400, detail="创建 API Key 失败")
 
 
 @router.post(
@@ -195,7 +195,7 @@ async def create_app_key(
         raise HTTPException(status_code=400, detail=e.message)
     except Exception:
         logger.exception("创建 App API Key 失败")
-        raise HTTPException(status_code=500, detail="创建 API Key 失败")
+        raise HTTPException(status_code=400, detail="创建 API Key 失败")
 
 
 # ==================== 查询接口 ====================

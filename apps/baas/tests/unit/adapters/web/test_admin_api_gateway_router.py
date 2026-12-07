@@ -434,7 +434,7 @@ class TestCreateKeyAdmin:
             with pytest.raises(HTTPException) as exc_info:
                 await create_key_admin(data, _op_ctx=admin_ctx, service=mock_service)
 
-        assert exc_info.value.status_code == 500
+        assert exc_info.value.status_code == 400
         assert "创建 API Key 失败" in str(exc_info.value.detail)
         assert "db error" not in str(exc_info.value.detail)
 

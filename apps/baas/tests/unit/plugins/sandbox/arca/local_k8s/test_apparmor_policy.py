@@ -1,11 +1,16 @@
 """Explicit local-development AppArmor policy; no live Kubernetes required."""
+
 from unittest.mock import MagicMock, patch
 
 import pytest
 from kubernetes.client import ApiClient
 
-from secbaas.community.plugins.sandbox.arca.local_k8s._config import _apparmor_profile_name
-from secbaas.community.plugins.sandbox.arca.local_k8s._sandbox_plugin import LocalK8sArcaSandboxPlugin
+from secbaas.community.plugins.sandbox.arca.local_k8s._config import (
+    _apparmor_profile_name,
+)
+from secbaas.community.plugins.sandbox.arca.local_k8s._sandbox_plugin import (
+    LocalK8sArcaSandboxPlugin,
+)
 
 
 @pytest.fixture(autouse=True)
@@ -41,17 +46,27 @@ def test_serialized_bot_policy_and_sidecar_are_consistent(monkeypatch, mode):
     plugin = MagicMock(CONTAINER_NAME="bot-runtime")
     with patch("kubernetes.client.AppsV1Api") as apps:
         LocalK8sArcaSandboxPlugin._create_deployment(
-            plugin, deployment_name="test", template_id="test",
-            image="runtime:test", sidecar_image="sidecar:test",
-            container_port=8080, envs={}, resource_spec=None,
+            plugin,
+            deployment_name="test",
+            template_id="test",
+            image="runtime:test",
+            sidecar_image="sidecar:test",
+            container_port=8080,
+            envs={},
+            resource_spec=None,
             configmap_name="headers",
         )
         body = apps.return_value.create_namespaced_deployment.call_args.kwargs["body"]
-    containers = ApiClient().sanitize_for_serialization(body)["spec"]["template"]["spec"]["containers"]
+    containers = ApiClient().sanitize_for_serialization(body)["spec"]["template"][
+        "spec"
+    ]["containers"]
     security = containers[0]["securityContext"]
     assert security["privileged"] is True
     if mode == "required":
-        assert security["appArmorProfile"] == {"type": "Localhost", "localhostProfile": "arca-fuse"}
+        assert security["appArmorProfile"] == {
+            "type": "Localhost",
+            "localhostProfile": "arca-fuse",
+        }
     else:
         assert "appArmorProfile" not in security
         assert "Unconfined" not in str(containers)

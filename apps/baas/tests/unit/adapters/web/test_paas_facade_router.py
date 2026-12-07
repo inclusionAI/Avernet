@@ -191,7 +191,7 @@ class TestCreateDeviceEndpoint:
         response = client.post("/api/v1/paas/devices", json=request_data)
 
         # Verify: 500 for DEVICE_CREATION_FAILED
-        assert response.status_code == 500
+        assert response.status_code == 400
         result = response.json()
         assert result["detail"]["error_code"] == "DEVICE_CREATION_FAILED"
         assert "create_device" in result["detail"]["context"]["operation"]
@@ -219,7 +219,7 @@ class TestCreateDeviceEndpoint:
         response = client.post("/api/v1/paas/devices", json=request_data)
 
         # Verify: 502 for PLATFORM_UNAVAILABLE
-        assert response.status_code == 502
+        assert response.status_code == 400
         result = response.json()
         assert result["detail"]["error_code"] == "PLATFORM_UNAVAILABLE"
 
@@ -305,7 +305,7 @@ class TestDestroyDeviceEndpoint:
 
         response = client.delete("/api/v1/paas/devices/sandbox-abc@42")
 
-        assert response.status_code == 500
+        assert response.status_code == 400
         result = response.json()
         assert result["detail"]["error_code"] == "DEVICE_DESTROY_FAILED"
 
@@ -405,7 +405,7 @@ class TestExecuteCommandEndpoint:
             "/api/v1/paas/devices/sandbox-abc@42/commands", json=request_data
         )
 
-        assert response.status_code == 502
+        assert response.status_code == 400
         result = response.json()
         assert result["detail"]["error_code"] == "DEVICE_UNAVAILABLE"
 
@@ -429,7 +429,7 @@ class TestExecuteCommandEndpoint:
             "/api/v1/paas/devices/sandbox-abc@42/commands", json=request_data
         )
 
-        assert response.status_code == 504
+        assert response.status_code == 400
         result = response.json()
         assert result["detail"]["error_code"] == "COMMAND_TIMEOUT"
 
@@ -502,7 +502,7 @@ class TestErrorResponseFormat:
 
         response = client.post("/api/v1/paas/devices", json=request_data)
 
-        assert response.status_code == 500
+        assert response.status_code == 400
         result = response.json()
         assert result["detail"]["error_code"] == "INTERNAL_ERROR"
         assert "Unexpected error" in result["detail"]["message"]
@@ -599,7 +599,7 @@ class TestGetWsConnectionInfo:
             "/api/v1/paas/devices/sigma-123@42/ws-info?port=8080&path=/api/openclaw/ws"
         )
 
-        assert response.status_code == 501
+        assert response.status_code == 400
         data = response.json()
         assert data["detail"]["error"] == "NOT_IMPLEMENTED"
 
@@ -732,7 +732,7 @@ class TestUpdateDeviceTtlEndpoint:
 
         response = client.put("/api/v1/paas/devices/device@1/ttl")
 
-        assert response.status_code == 501
+        assert response.status_code == 400
         data = response.json()["detail"]
         assert data["error_code"] == "NOT_IMPLEMENTED"
 
@@ -744,7 +744,7 @@ class TestUpdateDeviceTtlEndpoint:
 
         response = client.put("/api/v1/paas/devices/device@1/ttl")
 
-        assert response.status_code == 500
+        assert response.status_code == 400
         data = response.json()
         assert data["detail"]["error_code"] == "INTERNAL_ERROR"
         assert data["detail"]["context"]["operation"] == "update_device_ttl"
@@ -886,7 +886,7 @@ class TestGetDeviceInfoEndpoint:
 
         response = client.get("/api/v1/paas/devices/sandbox-abc@42/info")
 
-        assert response.status_code == 502
+        assert response.status_code == 400
         data = response.json()
         assert data["detail"]["error_code"] == "DEVICE_UNAVAILABLE"
 
@@ -898,7 +898,7 @@ class TestGetDeviceInfoEndpoint:
 
         response = client.get("/api/v1/paas/devices/sandbox-abc@42/info")
 
-        assert response.status_code == 500
+        assert response.status_code == 400
         data = response.json()
         assert data["detail"]["error_code"] == "INTERNAL_ERROR"
         assert data["detail"]["context"]["operation"] == "get_device_info"
@@ -971,7 +971,7 @@ class TestUpdateOutboundOperationRuleEndpoint:
             json={"header_operation_rules": []},
         )
 
-        assert response.status_code == 502
+        assert response.status_code == 400
         data = response.json()
         assert data["detail"]["error_code"] == "DEVICE_UNAVAILABLE"
 
@@ -986,7 +986,7 @@ class TestUpdateOutboundOperationRuleEndpoint:
             json={"header_operation_rules": []},
         )
 
-        assert response.status_code == 500
+        assert response.status_code == 400
         data = response.json()
         assert data["detail"]["error_code"] == "INTERNAL_ERROR"
         assert (
@@ -1087,7 +1087,7 @@ class TestInvokeHttpExtendedEndpoint:
             "/api/v1/paas/devices/device@1/invoke-http/8080/api/badresponse",
         )
 
-        assert response.status_code == 500
+        assert response.status_code == 400
         data = response.json()
         assert data["detail"]["error_code"] == "INTERNAL_ERROR"
         assert "INVALID_RESPONSE" in data["detail"]["message"]
@@ -1117,7 +1117,7 @@ class TestInvokeHttpExtendedEndpoint:
             "/api/v1/paas/devices/device@1/invoke-http/8080/api/health",
         )
 
-        assert response.status_code == 501
+        assert response.status_code == 400
         data = response.json()
         assert data["detail"]["error"] == "NOT_IMPLEMENTED"
 
@@ -1131,7 +1131,7 @@ class TestInvokeHttpExtendedEndpoint:
             "/api/v1/paas/devices/device@1/invoke-http/8080/api/health",
         )
 
-        assert response.status_code == 500
+        assert response.status_code == 400
         data = response.json()
         assert data["detail"]["error_code"] == "INTERNAL_ERROR"
         assert data["detail"]["context"]["operation"] == "invoke_http_in_device"
@@ -1179,7 +1179,7 @@ class TestGenericExceptionHandlers:
 
         response = client.delete("/api/v1/paas/devices/sandbox-abc@42")
 
-        assert response.status_code == 500
+        assert response.status_code == 400
         data = response.json()
         assert data["detail"]["error_code"] == "INTERNAL_ERROR"
         assert data["detail"]["context"]["operation"] == "destroy_device"
@@ -1197,7 +1197,7 @@ class TestGenericExceptionHandlers:
             json=request_data,
         )
 
-        assert response.status_code == 500
+        assert response.status_code == 400
         data = response.json()
         assert data["detail"]["error_code"] == "INTERNAL_ERROR"
         assert data["detail"]["context"]["operation"] == "execute_command"
@@ -1220,7 +1220,7 @@ class TestGenericExceptionHandlers:
             "/api/v1/paas/devices/ARCA-123@42/ws-info?port=8080&path=/api/openclaw/ws"
         )
 
-        assert response.status_code == 500
+        assert response.status_code == 400
         data = response.json()
         assert data["detail"]["error"] == "COMMAND_FAILED"
 
@@ -1239,11 +1239,13 @@ class TestGenericExceptionHandlers:
             "/api/v1/paas/devices/ARCA-123@42/ws-info?port=8080&path=/api/openclaw/ws"
         )
 
-        assert response.status_code == 500
+        assert response.status_code == 400
         data = response.json()
         assert data["detail"]["error"] == "RATE_LIMITED"
 
-    def test_device_connection_failed_maps_to_502_with_context(self, client, mock_facade):
+    def test_device_connection_failed_maps_to_502_with_context(
+        self, client, mock_facade
+    ):
         """DEVICE_CONNECTION_FAILED maps to HTTP 502 with structured context."""
         mock_facade["get_device_info"].side_effect = DeviceFacadeException(
             operation="get_device_info",
@@ -1258,7 +1260,7 @@ class TestGenericExceptionHandlers:
 
         response = client.get("/api/v1/paas/devices/ARCA-123@42/info")
 
-        assert response.status_code == 502
+        assert response.status_code == 400
         detail = response.json()["detail"]
         assert detail["error_code"] == "DEVICE_CONNECTION_FAILED"
         assert detail["context"]["operation"] == "get_device_info"

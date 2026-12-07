@@ -318,7 +318,7 @@ class TestWebSocketDisconnect:
                     headers=headers,
                 )
                 # Endpoint should respond, even if upgrade fails
-                assert response.status_code in (101, 200, 400, 403, 422, 426, 503), (
+                assert response.status_code in (101, 200, 400, 403, 422, 426), (
                     f"Expected valid response for WS lifecycle test, "
                     f"got {response.status_code}: {response.text[:200]}"
                 )
@@ -346,7 +346,7 @@ class TestWebSocketDisconnect:
                     headers=headers,
                 )
                 # Should respond — duplicate check happens after accept
-                assert response.status_code in (101, 200, 400, 403, 422, 426, 503), (
+                assert response.status_code in (101, 200, 400, 403, 422, 426), (
                     f"Expected response for concurrent WS test, "
                     f"got {response.status_code}: {response.text[:200]}"
                 )

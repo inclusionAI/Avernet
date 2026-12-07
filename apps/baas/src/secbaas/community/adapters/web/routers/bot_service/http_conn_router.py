@@ -182,7 +182,7 @@ async def get_bot_http_connection_info(
             f"Facade error resolving HTTP conn info for bot {bot_uuid}: {e.message}"
         )
         raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            status_code=status.HTTP_400_BAD_REQUEST,
             detail={
                 "error": e.original_error.code.value
                 if e.original_error
@@ -201,7 +201,7 @@ async def get_bot_http_connection_info(
             f"Unexpected error resolving HTTP conn info for bot {bot_uuid}: {e}"
         )
         raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            status_code=status.HTTP_400_BAD_REQUEST,
             detail={
                 "error": "INTERNAL_ERROR",
                 "message": str(e),

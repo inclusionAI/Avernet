@@ -119,7 +119,7 @@ class TestAutoApprovePublish:
 
         After auto_approve_publish=True completes, POSTing /approve again should
         return 200 (idempotent — already approved) or 400 (cannot re-approve).
-        Either outcome is acceptable; the key is no 500.
+        Either outcome is acceptable; the key is no 400.
         """
         bot = await create_test_bot(
             api,

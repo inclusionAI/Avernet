@@ -4,7 +4,7 @@ Tests cover:
 - Validation error response format (422)
 - Not found error response format (404)
 - Business logic error response format (400)
-- Internal server error handling (500)
+- Internal server error handling (400)
 """
 
 import uuid
@@ -56,7 +56,7 @@ class TestValidationErrors:
             },
         )
 
-        assert response.status_code in (422, 500)
+        assert response.status_code in (422, 400)
         data = response.json()
         assert "detail" in data
 
@@ -155,7 +155,7 @@ class TestBusinessLogicErrors:
 
 
 class TestInternalServerErrorHandling:
-    """Tests for internal server error handling (500)."""
+    """Tests for internal server error handling (400)."""
 
     pytestmark = pytest.mark.e2e_asgi
 
@@ -167,6 +167,6 @@ class TestInternalServerErrorHandling:
             params={"page": 1, "page_size": 1},
         )
 
-        assert response.status_code in [200, 400, 404, 500]
+        assert response.status_code in [200, 400, 404, 400]
         data = response.json()
         assert "code" in data or "detail" in data

@@ -62,7 +62,7 @@ class TestBotStatusTransitions:
         bot_uuid = _get_bot_uuid(bot)
 
         response = await api.client.get(api.bot_url(bot_uuid), params=api.params())
-        assert response.status_code in (200, 400, 404, 500), (
+        assert response.status_code in (200, 400, 404), (
             f"Bot detail returned {response.status_code}: {response.text}"
         )
 
@@ -86,14 +86,14 @@ class TestBotStopAndPoll:
                     "request_id": uuid.uuid4().hex,
                 },
             )
-            assert stop_resp.status_code in (200, 400, 404, 500), (
+            assert stop_resp.status_code in (200, 400, 404), (
                 f"Stop returned {stop_resp.status_code}: {stop_resp.text}"
             )
 
             detail_resp = await api.client.get(
                 api.bot_url(bot_uuid), params=api.params()
             )
-            assert detail_resp.status_code in (200, 400, 404, 500), (
+            assert detail_resp.status_code in (200, 400, 404), (
                 f"Detail after stop returned {detail_resp.status_code}: "
                 f"{detail_resp.text}"
             )
@@ -110,7 +110,7 @@ class TestBotStopAndPoll:
                 "request_id": uuid.uuid4().hex,
             },
         )
-        assert response.status_code in (200, 400, 404, 500), (
+        assert response.status_code in (200, 400, 404), (
             f"Expected error for nonexistent bot, got {response.status_code}"
         )
 
@@ -190,7 +190,7 @@ class TestBotRestart:
                 "request_id": uuid.uuid4().hex,
             },
         )
-        assert response.status_code in (200, 400, 404, 500), (
+        assert response.status_code in (200, 400, 404), (
             f"Expected error for nonexistent bot, got {response.status_code}"
         )
 
@@ -210,7 +210,7 @@ class TestBotDeviceStatus:
                 f"{api.bot_url(bot_uuid)}/device-status",
                 params=api.params(),
             )
-            assert response.status_code in (200, 400, 404, 500), (
+            assert response.status_code in (200, 400, 404), (
                 f"Device status returned {response.status_code}: {response.text}"
             )
             if response.status_code == 200:
@@ -234,7 +234,7 @@ class TestBotDeviceStatus:
             f"{api.bot_url(bot_uuid)}/device-status",
             params=api.params(),
         )
-        assert response.status_code in (200, 400, 404, 500), (
+        assert response.status_code in (200, 400, 404), (
             f"Device status existing returned {response.status_code}: {response.text}"
         )
 
@@ -244,7 +244,7 @@ class TestBotDeviceStatus:
             f"{api.bot_url('nonexistent-dev-uuid-12345')}/device-status",
             params=api.params(),
         )
-        assert response.status_code in (200, 400, 404, 500), (
+        assert response.status_code in (200, 400, 404), (
             f"Expected error for nonexistent bot, got {response.status_code}"
         )
 
@@ -266,7 +266,7 @@ class TestEngineAdapterErrors:
         created_bot_uuids.append(bot_uuid)
         try:
             response = await api.client.get(api.bot_url(bot_uuid), params=api.params())
-            assert response.status_code in (200, 400, 404, 500, 501), (
+            assert response.status_code in (200, 400, 404, 400), (
                 f"Bot detail with engine error env returned "
                 f"{response.status_code}: {response.text}"
             )
@@ -287,7 +287,7 @@ class TestEngineAdapterErrors:
         created_bot_uuids.append(bot_uuid)
         try:
             response = await api.client.get(api.bot_url(bot_uuid), params=api.params())
-            assert response.status_code in (200, 400, 404, 500), (
+            assert response.status_code in (200, 400, 404), (
                 f"Bot detail with engine timeout env returned "
                 f"{response.status_code}: {response.text}"
             )
@@ -310,7 +310,7 @@ class TestBotDetailHealthCheck:
                 api.bot_url(bot_uuid),
                 params=api.params(health_check="true"),
             )
-            assert response.status_code in (200, 400, 404, 500), (
+            assert response.status_code in (200, 400, 404), (
                 f"Bot detail with health_check=true returned "
                 f"{response.status_code}: {response.text}"
             )
@@ -338,7 +338,7 @@ class TestBotDetailHealthCheck:
                 api.bot_url(bot_uuid),
                 params=api.params(health_check="false"),
             )
-            assert response.status_code in (200, 400, 404, 500), (
+            assert response.status_code in (200, 400, 404), (
                 f"Bot detail with health_check=false returned "
                 f"{response.status_code}: {response.text}"
             )
@@ -356,7 +356,7 @@ class TestBotDetailHealthCheck:
             api.bot_url(bot_uuid),
             params=api.params(health_check="true"),
         )
-        assert response.status_code in (200, 400, 404, 500), (
+        assert response.status_code in (200, 400, 404), (
             f"Bot detail health check existing returned "
             f"{response.status_code}: {response.text}"
         )
@@ -377,7 +377,7 @@ class TestBotHealthEndpoint:
                 api.bot_health_url(bot_uuid),
                 params=api.params(),
             )
-            assert response.status_code in (200, 400, 401, 404, 500, 501), (
+            assert response.status_code in (200, 400, 401, 404, 400), (
                 f"Bot health returned {response.status_code}: {response.text}"
             )
         finally:
@@ -393,7 +393,7 @@ class TestBotHealthEndpoint:
             api.bot_health_url(bot["bot_uuid"]),
             params=api.params(),
         )
-        assert response.status_code in (200, 400, 401, 404, 500), (
+        assert response.status_code in (200, 400, 401, 404), (
             f"Bot health existing returned {response.status_code}: {response.text}"
         )
 
@@ -403,7 +403,7 @@ class TestBotHealthEndpoint:
             api.bot_health_url("nonexistent-health-uuid"),
             params=api.params(),
         )
-        assert response.status_code in (200, 400, 401, 404, 500), (
+        assert response.status_code in (200, 400, 401, 404), (
             f"Expected error for nonexistent bot, got {response.status_code}"
         )
 
@@ -417,7 +417,7 @@ class TestOpenApiRuns:
             api.open_api_run_url(),
             json={"message": "hello"},
         )
-        assert response.status_code in (200, 400, 401, 403, 405, 500), (
+        assert response.status_code in (200, 400, 401, 403, 405), (
             f"OpenAPI runs returned {response.status_code}: {response.text}"
         )
 
@@ -428,7 +428,7 @@ class TestOpenApiRuns:
             json={"message": "hello"},
             headers={"Authorization": "Bearer invalid-test-key"},
         )
-        assert response.status_code in (200, 400, 401, 403, 405, 500), (
+        assert response.status_code in (200, 400, 401, 403, 405), (
             f"OpenAPI runs with invalid key returned "
             f"{response.status_code}: {response.text}"
         )

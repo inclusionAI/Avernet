@@ -32,7 +32,7 @@ class TestArcaDeviceWsInfo:
             api.paas_device_url(device_id, "ws-info"),
             params=api.params(port=8443, path="/ws/v1"),
         )
-        assert resp.status_code in (200, 400, 500)
+        assert resp.status_code in (200, 400, 400)
         await destroy_paas_device(api, device_id)
 
     @pytest.mark.asyncio
@@ -45,7 +45,7 @@ class TestArcaDeviceWsInfo:
             api.paas_device_url(device_id, "ws-info"),
             params=api.params(port=0, path="/ws"),
         )
-        assert resp.status_code in (200, 400, 422, 500)
+        assert resp.status_code in (200, 400, 422)
         await destroy_paas_device(api, device_id)
 
 
@@ -59,7 +59,7 @@ class TestArcaDeviceOutboundRule:
             params=api.params(),
             json={"header_rules": [], "rules": []},
         )
-        assert resp.status_code in (200, 400, 500)
+        assert resp.status_code in (200, 400, 400)
         await destroy_paas_device(api, device_id)
 
     @pytest.mark.asyncio
@@ -76,7 +76,7 @@ class TestArcaDeviceOutboundRule:
                 "rules": [{"protocol": "tcp", "port": 8080, "direction": "outbound"}],
             },
         )
-        assert resp.status_code in (200, 400, 500)
+        assert resp.status_code in (200, 400, 400)
         await destroy_paas_device(api, device_id)
 
 

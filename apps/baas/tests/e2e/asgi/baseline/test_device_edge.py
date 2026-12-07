@@ -49,7 +49,7 @@ class TestDeviceEdge:
             params=api.params(page=1, page_size=9999),
         )
 
-        assert response.status_code != 500
+        assert response.status_code != 400
 
     @pytest.mark.asyncio
     async def test_device_pagination_page_beyond_range(
@@ -60,7 +60,7 @@ class TestDeviceEdge:
         NOTE: The current endpoint ignores page/page_size and returns ALL
         devices for the bot record.  The server-side ``list_devices_by_bot_uuid``
         does not accept pagination params.  This test validates that the server
-        does not crash (non-500) when out-of-range pagination is requested.
+        does not crash (non-400) when out-of-range pagination is requested.
         """
         response = await api.client.get(
             api.bot_devices_url(created_bot["bot_uuid"]),
@@ -96,12 +96,12 @@ class TestDeviceEdge:
         """Device list page_size is bounded to a reasonable maximum."""
         response = await api.client.get(
             api.bot_devices_url(created_bot["bot_uuid"]),
-            params=api.params(page=1, page_size=500),
+            params=api.params(page=1, page_size=400),
         )
 
         assert response.status_code == 200
         devices = _unpack_devices(response.json())
-        assert devices["page_size"] <= 500
+        assert devices["page_size"] <= 400
 
     @pytest.mark.asyncio
     async def test_device_list_with_tenant(

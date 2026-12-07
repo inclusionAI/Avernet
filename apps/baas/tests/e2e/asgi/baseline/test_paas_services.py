@@ -76,7 +76,7 @@ class TestPaasFactoryAllTemplates:
     @pytest.mark.asyncio
     @pytest.mark.xfail(
         reason="CreateDeviceRequest.detail_config only accepts "
-        "ArcaDeviceConfig|SigmaDeviceConfig — non-ARCA/SIGMA gets 500",
+        "ArcaDeviceConfig|SigmaDeviceConfig — non-ARCA/SIGMA gets 400",
     )
     async def test_create_destroy_poolab(
         self, api: APITestHelper, unique_id: str
@@ -92,7 +92,7 @@ class TestPaasFactoryAllTemplates:
     @pytest.mark.asyncio
     @pytest.mark.xfail(
         reason="CreateDeviceRequest.detail_config only accepts "
-        "ArcaDeviceConfig|SigmaDeviceConfig — non-ARCA/SIGMA gets 500",
+        "ArcaDeviceConfig|SigmaDeviceConfig — non-ARCA/SIGMA gets 400",
     )
     async def test_create_destroy_teclaw(
         self, api: APITestHelper, unique_id: str
@@ -108,7 +108,7 @@ class TestPaasFactoryAllTemplates:
     @pytest.mark.asyncio
     @pytest.mark.xfail(
         reason="CreateDeviceRequest.detail_config only accepts "
-        "ArcaDeviceConfig|SigmaDeviceConfig — non-ARCA/SIGMA gets 500",
+        "ArcaDeviceConfig|SigmaDeviceConfig — non-ARCA/SIGMA gets 400",
     )
     async def test_create_destroy_k8s(self, api: APITestHelper, unique_id: str) -> None:
         """Create and destroy device using K8S template."""
@@ -122,7 +122,7 @@ class TestPaasFactoryAllTemplates:
     @pytest.mark.asyncio
     @pytest.mark.xfail(
         reason="CreateDeviceRequest.detail_config only accepts "
-        "ArcaDeviceConfig|SigmaDeviceConfig — non-ARCA/SIGMA gets 500",
+        "ArcaDeviceConfig|SigmaDeviceConfig — non-ARCA/SIGMA gets 400",
     )
     async def test_create_destroy_docker(
         self, api: APITestHelper, unique_id: str
@@ -167,8 +167,8 @@ class TestPaasHookExecutor:
                 api.paas_device_url(device_id, "info"),
                 params=api.params(),
             )
-            assert response.status_code in (200, 404, 500), (
-                f"Expected 200, 404, or 500 for device info, "
+            assert response.status_code in (200, 404, 400), (
+                f"Expected 200, 404, or 400 for device info, "
                 f"got {response.status_code}: {response.text[:200]}"
             )
 
@@ -177,8 +177,8 @@ class TestPaasHookExecutor:
                 params=api.params(),
                 json={"cmd": "echo 'hook-test'"},
             )
-            assert response.status_code in (200, 400, 500, 501), (
-                f"Expected 200, 400, 500, or 501 for post-create command, "
+            assert response.status_code in (200, 400, 400), (
+                f"Expected 200, 400, 400, or 400 for post-create command, "
                 f"got {response.status_code}: {response.text[:200]}"
             )
         finally:
@@ -211,8 +211,8 @@ class TestPaasHookExecutor:
                 api.paas_device_url(device_id, "info"),
                 params=api.params(),
             )
-            assert response.status_code in (200, 404, 500), (
-                f"Expected 200, 404, or 500 for device info with {cfg['name']}, "
+            assert response.status_code in (200, 404, 400), (
+                f"Expected 200, 404, or 400 for device info with {cfg['name']}, "
                 f"got {response.status_code}: {response.text[:200]}"
             )
 
@@ -236,7 +236,7 @@ class TestPaasDispatch:
                 params=api.params(),
                 json={"cmd": "echo dispatched"},
             )
-            assert response.status_code in (200, 400, 500, 501), (
+            assert response.status_code in (200, 400, 400), (
                 f"ARCA command dispatch returned {response.status_code}: "
                 f"{response.text[:200]}"
             )
@@ -263,7 +263,7 @@ class TestPaasDispatch:
                 params=api.params(),
                 json={"cmd": "echo dispatched"},
             )
-            assert response.status_code in (200, 400, 500, 501), (
+            assert response.status_code in (200, 400, 400), (
                 f"LOCAL command dispatch returned {response.status_code}: "
                 f"{response.text[:200]}"
             )

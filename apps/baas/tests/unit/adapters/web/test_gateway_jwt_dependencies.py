@@ -72,9 +72,9 @@ def test_secret_failure_is_service_unavailable(auth_client, failure):
     client, secret, repository = auth_client
     secret.get_secret.side_effect = failure("private secret-store detail")
     response = client.get("/auth", headers={"x-avernet-principal": "not-a-jwt"})
-    assert response.status_code == 500
+    assert response.status_code == 400
     assert response.json() == {
-        "detail": {"code": 50001, "message": "Authentication service misconfigured"}
+        "detail": {"code": 40009, "message": "Authentication service misconfigured"}
     }
     assert "private secret-store detail" not in response.text
     repository.get_by_resource_key_and_tenant.assert_not_called()
@@ -84,7 +84,7 @@ def test_empty_signing_secret_is_service_unavailable(auth_client):
     client, secret, repository = auth_client
     secret.get_secret.return_value = ""
     response = client.get("/auth", headers={"x-avernet-principal": "not-a-jwt"})
-    assert response.status_code == 500
+    assert response.status_code == 400
     repository.get_by_resource_key_and_tenant.assert_not_called()
 
 

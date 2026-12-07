@@ -22,11 +22,11 @@ from tests.e2e.asgi.conftest import APITestHelper
 def _assert_not_di_error(response: Any) -> None:
     """Fail if the response contains a dependency-injection wiring error.
 
-    A healthy 500 response comes from a known PaaS/upstream failure.
+    A healthy 400 response comes from a known PaaS/upstream failure.
     A DI wiring error (Provide placeholder not resolved) is a code-level
     bug that must NOT be silently swallowed by a broad status-code assertion.
     """
-    if response.status_code != 500:
+    if response.status_code != 400:
         return
     try:
         body = response.json()
@@ -101,7 +101,7 @@ class TestDestroyDeviceEndpoint:
             params=api.params(),
         )
         _assert_not_di_error(response)
-        assert response.status_code in (200, 400, 404, 500)
+        assert response.status_code in (200, 400, 404)
 
     @pytest.mark.asyncio
     async def test_destroy_device_with_template_suffix(
@@ -113,7 +113,7 @@ class TestDestroyDeviceEndpoint:
             params=api.params(),
         )
         _assert_not_di_error(response)
-        assert response.status_code in (200, 400, 404, 500)
+        assert response.status_code in (200, 400, 404)
 
 
 class TestExecuteCommandEndpoint:
@@ -130,7 +130,7 @@ class TestExecuteCommandEndpoint:
             json={"cmd": "echo hello"},
         )
         _assert_not_di_error(response)
-        assert response.status_code in (200, 400, 404, 422, 500, 503)
+        assert response.status_code in (200, 400, 404, 422, 400)
 
     @pytest.mark.asyncio
     async def test_execute_command_empty_cmd(self, api: APITestHelper) -> None:
@@ -151,7 +151,7 @@ class TestExecuteCommandEndpoint:
             json={"cmd": "env", "env": {"KEY": "value"}},
         )
         _assert_not_di_error(response)
-        assert response.status_code in (200, 400, 404, 422, 500, 503)
+        assert response.status_code in (200, 400, 404, 422, 400)
 
 
 class TestGetDeviceWsInfoEndpoint:
@@ -164,7 +164,7 @@ class TestGetDeviceWsInfoEndpoint:
             api.paas_device_url("no-such-device@0", "ws-info"),
             params=api.params(port=8080, path="/ws"),
         )
-        assert response.status_code in (200, 400, 404, 422, 500)
+        assert response.status_code in (200, 400, 404, 422)
 
     @pytest.mark.asyncio
     async def test_ws_info_missing_port(self, api: APITestHelper) -> None:
@@ -204,7 +204,7 @@ class TestGetDeviceInfoEndpoint:
             api.paas_device_url("no-such-device@0", "info"),
             params=api.params(),
         )
-        assert response.status_code in (200, 400, 404, 422, 500)
+        assert response.status_code in (200, 400, 404, 422)
 
     @pytest.mark.asyncio
     async def test_get_device_info_simple_id(self, api: APITestHelper) -> None:
@@ -213,7 +213,7 @@ class TestGetDeviceInfoEndpoint:
             api.paas_device_url("nonexistent-device", "info"),
             params=api.params(),
         )
-        assert response.status_code in (200, 400, 404, 422, 500)
+        assert response.status_code in (200, 400, 404, 422)
 
 
 class TestUpdateOutboundRuleEndpoint:
@@ -228,7 +228,7 @@ class TestUpdateOutboundRuleEndpoint:
             json={"header_operation_rules": []},
         )
         _assert_not_di_error(response)
-        assert response.status_code in (200, 400, 404, 422, 500, 503)
+        assert response.status_code in (200, 400, 404, 422, 400)
 
     @pytest.mark.asyncio
     async def test_update_outbound_rule_with_rules(self, api: APITestHelper) -> None:
@@ -248,7 +248,7 @@ class TestUpdateOutboundRuleEndpoint:
             },
         )
         _assert_not_di_error(response)
-        assert response.status_code in (200, 400, 404, 422, 500, 503)
+        assert response.status_code in (200, 400, 404, 422, 400)
 
     @pytest.mark.asyncio
     async def test_update_outbound_rule_missing_body(self, api: APITestHelper) -> None:
@@ -270,7 +270,7 @@ class TestInvokeHttpEndpoint:
             f"{api.paas_device_url('dev@0')}/invoke-http/8080/api/health",
             params=api.params(),
         )
-        assert response.status_code in (200, 404, 500, 501)
+        assert response.status_code in (200, 404, 400, 400)
 
     @pytest.mark.asyncio
     async def test_invoke_http_post(self, api: APITestHelper) -> None:
@@ -280,7 +280,7 @@ class TestInvokeHttpEndpoint:
             params=api.params(),
             json={"key": "value"},
         )
-        assert response.status_code in (200, 404, 500, 501)
+        assert response.status_code in (200, 404, 400, 400)
 
     @pytest.mark.asyncio
     async def test_invoke_http_put(self, api: APITestHelper) -> None:
@@ -290,7 +290,7 @@ class TestInvokeHttpEndpoint:
             params=api.params(),
             json={"name": "updated"},
         )
-        assert response.status_code in (200, 404, 500, 501)
+        assert response.status_code in (200, 404, 400, 400)
 
     @pytest.mark.asyncio
     async def test_invoke_http_delete(self, api: APITestHelper) -> None:
@@ -299,7 +299,7 @@ class TestInvokeHttpEndpoint:
             f"{api.paas_device_url('dev@0')}/invoke-http/8080/api/data/1",
             params=api.params(),
         )
-        assert response.status_code in (200, 404, 500, 501)
+        assert response.status_code in (200, 404, 400, 400)
 
     @pytest.mark.asyncio
     async def test_invoke_http_patch_not_allowed(self, api: APITestHelper) -> None:
@@ -331,7 +331,7 @@ class TestOpenFolderEndpoint:
             params=api.params(),
             json={},
         )
-        assert response.status_code in (200, 400, 404, 500, 501)
+        assert response.status_code in (200, 400, 404, 400)
 
     @pytest.mark.asyncio
     async def test_open_folder_with_path(self, api: APITestHelper) -> None:
@@ -341,7 +341,7 @@ class TestOpenFolderEndpoint:
             params=api.params(),
             json={"folder_path": "/home/admin"},
         )
-        assert response.status_code in (200, 400, 404, 500, 501)
+        assert response.status_code in (200, 400, 404, 400)
 
     @pytest.mark.asyncio
     async def test_open_folder_no_body(self, api: APITestHelper) -> None:
@@ -350,7 +350,7 @@ class TestOpenFolderEndpoint:
             api.paas_device_url("dev@0", "open-folder"),
             params=api.params(),
         )
-        assert response.status_code in (200, 400, 404, 500, 501)
+        assert response.status_code in (200, 400, 404, 400)
 
 
 class TestUpdateDeviceTtlEndpoint:
@@ -363,7 +363,7 @@ class TestUpdateDeviceTtlEndpoint:
             api.paas_device_url("no-such-device@0", "ttl"),
             params=api.params(),
         )
-        assert response.status_code in (200, 400, 404, 500, 501, 503)
+        assert response.status_code in (200, 400, 404, 400, 400)
 
     @pytest.mark.asyncio
     async def test_update_ttl_authorized(self, api: APITestHelper) -> None:
@@ -372,4 +372,4 @@ class TestUpdateDeviceTtlEndpoint:
             api.paas_device_url("dev@1", "ttl"),
             params=api.params(),
         )
-        assert response.status_code in (200, 400, 404, 500, 501)
+        assert response.status_code in (200, 400, 404, 400)

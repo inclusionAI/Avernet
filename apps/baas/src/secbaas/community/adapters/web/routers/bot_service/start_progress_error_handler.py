@@ -45,9 +45,9 @@ logger = get_logger("router")
 # ==============================================================================
 
 _FACADE_ERROR_STATUS_MAP: dict[ErrorCode, int] = {
-    ErrorCode.PLATFORM_ERROR: status.HTTP_501_NOT_IMPLEMENTED,
+    ErrorCode.PLATFORM_ERROR: status.HTTP_400_BAD_REQUEST,
     ErrorCode.TEMPLATE_NOT_FOUND: status.HTTP_404_NOT_FOUND,
-    ErrorCode.COMMAND_TIMEOUT: status.HTTP_504_GATEWAY_TIMEOUT,
+    ErrorCode.COMMAND_TIMEOUT: status.HTTP_400_BAD_REQUEST,
 }
 
 _FACADE_ERROR_CODE_MAP: dict[ErrorCode, str] = {
@@ -181,11 +181,11 @@ def _map_start_progress_error(
         if exc.original_error is not None:
             code = exc.original_error.code
             http_status_code = _FACADE_ERROR_STATUS_MAP.get(
-                code, status.HTTP_500_INTERNAL_SERVER_ERROR
+                code, status.HTTP_400_BAD_REQUEST
             )
             error_code = _FACADE_ERROR_CODE_MAP.get(code, code.value)
         else:
-            http_status_code = status.HTTP_500_INTERNAL_SERVER_ERROR
+            http_status_code = status.HTTP_400_BAD_REQUEST
             error_code = "FACADE_ERROR"
 
         detail = {
@@ -219,6 +219,6 @@ def _map_start_progress_error(
         detail["publish_id"] = publish_id
 
     return HTTPException(
-        status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+        status_code=status.HTTP_400_BAD_REQUEST,
         detail=detail,
     )

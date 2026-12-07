@@ -366,7 +366,7 @@ class TestActiveBotsEndpoint:
             params={"page": 1, "page_size": 20},
         )
 
-        assert response.status_code == 500
+        assert response.status_code == 400
         assert response.json()["detail"]["error_code"] == ErrorCode.INTERNAL_ERROR
 
     def test_unsupported_provider_error(self, client, mock_service):
@@ -436,7 +436,7 @@ class TestDevicesEndpoint:
             params={"bot_id": "bot-1", "entity_id": "entity-1"},
         )
 
-        assert response.status_code == 500
+        assert response.status_code == 400
         assert response.json()["detail"]["error_code"] == ErrorCode.INTERNAL_ERROR
 
     def test_invalid_status(self, client):
@@ -535,7 +535,7 @@ class TestExtendTTLEndpoint:
             json={"bot_id": "bot-1", "entity_id": "entity-1"},
         )
 
-        assert response.status_code == 500
+        assert response.status_code == 400
 
     def test_empty_env_rejected(self, client):
         response = client.post(
@@ -594,7 +594,7 @@ class TestHealthEndpoint:
             params={"bot_id": "bot-1", "entity_id": "entity-1"},
         )
 
-        assert response.status_code == 500
+        assert response.status_code == 400
 
     def test_empty_env(self, client):
         response = client.get(
@@ -668,7 +668,7 @@ class TestAliveEndpoint:
             params={"bot_id": "bot-1", "entity_id": "entity-1"},
         )
 
-        assert response.status_code == 500
+        assert response.status_code == 400
 
     def test_empty_env(self, client):
         response = client.get(
@@ -751,7 +751,7 @@ class TestSandboxEndpoint:
             params={"sandbox_id": "ARCA-SANDBOX-xxx@0"},
         )
 
-        assert response.status_code == 500
+        assert response.status_code == 400
 
     def test_empty_sandbox_id(self, client):
         response = client.get(

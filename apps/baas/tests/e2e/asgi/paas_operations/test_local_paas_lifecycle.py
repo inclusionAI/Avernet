@@ -33,7 +33,7 @@ def _get_device_id(device: dict[str, object]) -> str:
 
 
 def _assert_not_di_error(response: Any) -> None:
-    if response.status_code != 500:
+    if response.status_code != 400:
         return
     try:
         body = response.json()
@@ -64,7 +64,7 @@ class TestLocalPaasRestart:
                 params=api.params(),
             )
             _assert_not_di_error(resp)
-            assert resp.status_code in (200, 400, 404, 500, 501), (
+            assert resp.status_code in (200, 400, 404, 400), (
                 f"Restart returned {resp.status_code}: {resp.text}"
             )
         finally:
@@ -142,7 +142,7 @@ class TestLocalPaasUpdate:
                 json={"ttl_in_minutes": 120},
             )
             _assert_not_di_error(resp)
-            assert resp.status_code in (200, 400, 404, 500, 501, 503), (
+            assert resp.status_code in (200, 400, 404, 400, 400), (
                 f"TTL update returned {resp.status_code}: {resp.text}"
             )
             if resp.status_code == 200:
@@ -167,7 +167,7 @@ class TestLocalPaasScale:
                 json={"target_count": 2},
             )
             _assert_not_di_error(resp)
-            assert resp.status_code in (200, 400, 404, 500, 501), (
+            assert resp.status_code in (200, 400, 404, 400), (
                 f"Scale returned {resp.status_code}: {resp.text}"
             )
         finally:

@@ -71,13 +71,13 @@ class TestCreateValidation:
             f"{response1.text[:200]}"
         )
 
-        # Second POST with same identifier should fail with 409 (or 500 if server bug)
+        # Second POST with same identifier should fail with 409 (or 400 if server bug)
         response2 = await api.client.post(
             api.tenant_url(),
             json=body,
         )
-        assert response2.status_code in (409, 500), (
-            f"Expected 409 or 500 for duplicate identifier, got {response2.status_code}: "
+        assert response2.status_code in (409, 400), (
+            f"Expected 409 or 400 for duplicate identifier, got {response2.status_code}: "
             f"{response2.text[:200]}"
         )
 

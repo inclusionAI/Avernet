@@ -137,7 +137,7 @@ class TestBotConcurrency:
                 f"{api.bot_url(bot_uuid)}/device-status",
                 params=api.params(),
             )
-            assert resp.status_code in (200, 500), (
+            assert resp.status_code in (200, 400), (
                 f"device-status failed: {resp.status_code} {resp.text}"
             )
             if resp.status_code == 200:

@@ -255,8 +255,8 @@ class TestPublishRetry:
             },
         )
 
-        assert response.status_code in (200, 401, 403, 404, 422, 500), (
-            f"Expected 200, 401, 403, 404, 422, or 500 for retry nonexistent, "
+        assert response.status_code in (200, 401, 403, 404, 422, 400), (
+            f"Expected 200, 401, 403, 404, 422, or 400 for retry nonexistent, "
             f"got {response.status_code}: {response.text[:200]}"
         )
 
@@ -269,8 +269,8 @@ class TestPublishRetry:
             json={"request_id": "e2e-retry-002"},
         )
 
-        assert response.status_code in (200, 401, 403, 404, 422, 500), (
-            f"Expected 200, 401, 403, 404, 422, or 500 for retry missing operator, "
+        assert response.status_code in (200, 401, 403, 404, 422, 400), (
+            f"Expected 200, 401, 403, 404, 422, or 400 for retry missing operator, "
             f"got {response.status_code}: {response.text[:200]}"
         )
 
@@ -286,8 +286,8 @@ class TestPublishRetry:
             },
         )
 
-        assert response.status_code in (200, 401, 403, 404, 422, 500), (
-            f"Expected 200, 401, 403, 404, 422, or 500 for revoke nonexistent, "
+        assert response.status_code in (200, 401, 403, 404, 422, 400), (
+            f"Expected 200, 401, 403, 404, 422, or 400 for revoke nonexistent, "
             f"got {response.status_code}: {response.text[:200]}"
         )
 
@@ -303,8 +303,8 @@ class TestPublishRetry:
             },
         )
 
-        assert response.status_code in (200, 401, 403, 404, 422, 500), (
-            f"Expected 200, 401, 403, 404, 422, or 500 for reject nonexistent, "
+        assert response.status_code in (200, 401, 403, 404, 422, 400), (
+            f"Expected 200, 401, 403, 404, 422, or 400 for reject nonexistent, "
             f"got {response.status_code}: {response.text[:200]}"
         )
 

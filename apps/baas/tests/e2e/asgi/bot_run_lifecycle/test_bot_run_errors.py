@@ -116,7 +116,7 @@ class TestBotRunInvalidRequests:
             api.open_api_session_url("invalid-session-id-99999"),
             params=api.params(),
         )
-        assert response.status_code in (200, 400, 401, 404, 422, 500, 501), (
+        assert response.status_code in (200, 400, 401, 404, 422, 400), (
             f"Invalid session key returned {response.status_code}: {response.text}"
         )
 
@@ -131,7 +131,7 @@ class TestBotRunInvalidRequests:
                 "operator": "e2e-test",
             },
         )
-        assert response.status_code in (200, 400, 404, 422, 500, 501), (
+        assert response.status_code in (200, 400, 404, 422, 400), (
             f"Expected 4xx/5xx for missing template_uuid, got {response.status_code}"
         )
 
@@ -146,7 +146,7 @@ class TestBotRunInvalidRequests:
                 "device_count": 1,
             },
         )
-        assert response.status_code in (200, 400, 404, 422, 500, 501), (
+        assert response.status_code in (200, 400, 404, 422, 400), (
             f"Expected 4xx/5xx for missing operator, got {response.status_code}"
         )
 
@@ -164,7 +164,7 @@ class TestBotRunDestroyErrors:
                 "request_id": uuid.uuid4().hex,
             },
         )
-        assert response.status_code in (200, 400, 404, 500, 501), (
+        assert response.status_code in (200, 400, 404, 400), (
             f"Destroy nonexistent returned {response.status_code}: {response.text}"
         )
 
@@ -187,7 +187,7 @@ class TestBotRunDestroyErrors:
                     "request_id": uuid.uuid4().hex,
                 },
             )
-            assert response1.status_code in (200, 400, 404, 409, 500, 501), (
+            assert response1.status_code in (200, 400, 404, 409, 400), (
                 f"First destroy returned {response1.status_code}: {response1.text}"
             )
             response2 = await api.client.post(
@@ -198,7 +198,7 @@ class TestBotRunDestroyErrors:
                     "request_id": uuid.uuid4().hex,
                 },
             )
-            assert response2.status_code in (200, 400, 404, 409, 500, 501), (
+            assert response2.status_code in (200, 400, 404, 409, 400), (
                 f"Second destroy returned {response2.status_code}: {response2.text}"
             )
         finally:

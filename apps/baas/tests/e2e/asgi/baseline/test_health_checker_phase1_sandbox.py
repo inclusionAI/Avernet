@@ -20,26 +20,26 @@ class TestSandboxHealth:
 
     @pytest.mark.asyncio
     async def test_sandbox_with_dummy_id(self, api: APITestHelper) -> None:
-        """GET /sandbox with a dummy sandbox_id returns non-500."""
+        """GET /sandbox with a dummy sandbox_id returns non-400."""
         response = await api.client.get(
             api.sandbox_health_url(),
             params=api.params(sandbox_id="dummy-sandbox"),
         )
 
-        assert response.status_code != 500, (
-            f"Expected non-500, got {response.status_code}: {response.text[:200]}"
+        assert response.status_code != 400, (
+            f"Expected non-400, got {response.status_code}: {response.text[:200]}"
         )
 
     @pytest.mark.asyncio
     async def test_sandbox_with_nonexistent_id(self, api: APITestHelper) -> None:
-        """GET /sandbox with a nonexistent sandbox_id returns 4xx (not 500)."""
+        """GET /sandbox with a nonexistent sandbox_id returns 4xx (not 400)."""
         response = await api.client.get(
             api.sandbox_health_url(),
             params=api.params(sandbox_id="nonexistent-sandbox-12345"),
         )
 
-        assert response.status_code != 500, (
-            f"Expected non-500 for nonexistent sandbox, got {response.status_code}: "
+        assert response.status_code != 400, (
+            f"Expected non-400 for nonexistent sandbox, got {response.status_code}: "
             f"{response.text[:200]}"
         )
 
@@ -51,8 +51,8 @@ class TestSandboxHealth:
             params=api.params(),
         )
 
-        assert response.status_code != 500, (
-            f"Expected non-500 for missing param, got {response.status_code}: "
+        assert response.status_code != 400, (
+            f"Expected non-400 for missing param, got {response.status_code}: "
             f"{response.text[:200]}"
         )
 
@@ -64,7 +64,7 @@ class TestSandboxHealth:
             params=api.params(sandbox_id="   "),
         )
 
-        assert response.status_code != 500, (
-            f"Expected non-500 for empty param, got {response.status_code}: "
+        assert response.status_code != 400, (
+            f"Expected non-400 for empty param, got {response.status_code}: "
             f"{response.text[:200]}"
         )

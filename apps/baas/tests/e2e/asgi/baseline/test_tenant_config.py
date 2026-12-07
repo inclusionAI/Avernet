@@ -41,7 +41,7 @@ class TestTenantConfigNormal:
             params={"page": 1, "page_size": 20},
         )
 
-        assert response.status_code in (200, 500)
+        assert response.status_code in (200, 400)
         if response.status_code == 200:
             data = response.json()
             assert data["code"] == 0
@@ -69,7 +69,7 @@ class TestTenantConfigErrors:
             params={},
         )
 
-        assert response.status_code in (200, 500)
+        assert response.status_code in (200, 400)
         if response.status_code == 200:
             data = response.json()
             assert "data" in data

@@ -22,7 +22,7 @@ from tests.e2e.asgi.conftest import (
 
 _NON_ARCA_XFAIL = pytest.mark.xfail(
     reason="CreateDeviceRequest.detail_config only accepts "
-    "ArcaDeviceConfig|SigmaDeviceConfig — non-ARCA/SIGMA gets 500",
+    "ArcaDeviceConfig|SigmaDeviceConfig — non-ARCA/SIGMA gets 400",
 )
 
 pytestmark = [pytest.mark.paas_operations]
@@ -82,7 +82,7 @@ class TestDockerCreateDevice:
                 api.paas_device_url(str(device_id), "info"),
                 params=api.params(),
             )
-            assert resp.status_code in (200, 400, 404, 500), (
+            assert resp.status_code in (200, 400, 404), (
                 f"Docker device info returned {resp.status_code}: {resp.text}"
             )
             if resp.status_code == 200:
@@ -117,7 +117,7 @@ class TestDockerDeviceInfo:
                 api.paas_device_url(str(device_id), "info"),
                 params=api.params(),
             )
-            assert response.status_code in (200, 400, 404, 500), (
+            assert response.status_code in (200, 400, 404), (
                 f"Docker device info returned {response.status_code}: {response.text}"
             )
             if response.status_code == 200:
@@ -141,7 +141,7 @@ class TestDockerDeviceInfo:
             api.paas_device_url(fake_id, "info"),
             params=api.params(),
         )
-        assert response.status_code in (200, 404, 400, 500), (
+        assert response.status_code in (200, 404, 400, 400), (
             f"Expected error for non-existent Docker device, got {response.status_code}: {response.text}"
         )
 
@@ -172,7 +172,7 @@ class TestDockerExecuteCommand:
                     "timeout_seconds": 10,
                 },
             )
-            assert response.status_code in (200, 400, 404, 422, 500, 503), (
+            assert response.status_code in (200, 400, 404, 422, 400), (
                 f"Docker execute command returned {response.status_code}: {response.text}"
             )
             if response.status_code == 200:
@@ -208,7 +208,7 @@ class TestDockerExecuteCommand:
                     "timeout_seconds": 10,
                 },
             )
-            assert response.status_code in (200, 400, 404, 422, 500, 503), (
+            assert response.status_code in (200, 400, 404, 422, 400), (
                 f"Docker execute command with env returned {response.status_code}: {response.text}"
             )
         finally:
@@ -311,7 +311,7 @@ class TestDockerCreateErrors:
                 },
             },
         )
-        assert response.status_code in (400, 422, 500), (
+        assert response.status_code in (400, 422, 400), (
             f"Expected 4xx/5xx for invalid Docker config, got {response.status_code}: {response.text}"
         )
 
@@ -327,6 +327,6 @@ class TestDockerCreateErrors:
                 "device_template_uuid": TEMPLATE_DOCKER,
             },
         )
-        assert response.status_code in (200, 400, 422, 500), (
+        assert response.status_code in (200, 400, 422), (
             f"Expected 4xx/5xx for missing Docker config, got {response.status_code}: {response.text}"
         )

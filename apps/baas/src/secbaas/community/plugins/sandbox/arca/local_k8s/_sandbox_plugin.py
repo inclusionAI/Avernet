@@ -324,8 +324,11 @@ class LocalK8sArcaSandboxPlugin(ArcaSandboxPlugin):
             profile = _apparmor_profile_name()
             if profile is None:
                 return {}
-            return {"app_armor_profile": V1AppArmorProfile(
-                type="Localhost", localhost_profile=profile)}
+            return {
+                "app_armor_profile": V1AppArmorProfile(
+                    type="Localhost", localhost_profile=profile
+                )
+            }
 
         container = V1Container(
             name=self.CONTAINER_NAME,

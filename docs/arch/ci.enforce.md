@@ -20,6 +20,7 @@ At minimum, CI must enforce:
 5. **Conformance test execution**
 6. **Structural PR checklist completion**
 7. **Pull request title convention**
+8. **Outbound error-class check** (no `5xx` from BaaS, arch rule 26)
 
 ---
 
@@ -134,6 +135,27 @@ Every declared Service API, Plugin API, and replaceable capability contract must
 - end-to-end tests
 
 Conformance tests are mandatory for boundary contracts.
+
+---
+
+## F2. Outbound Error-Class Check
+
+A service whose ADR declares a status class it never emits (arch rule 26;
+BaaS: no `5xx`, ADR-0020) must have a static check that fails on any outbound
+emission of that class, including non-keyword forms.
+
+### CI requirements
+- the check runs whenever `apps/baas/**` changes
+- a failure blocks merge; there is no warning-only mode
+- the service's architecture manifest records the rule and its test
+
+### Command
+```
+cd apps/baas && uv run pytest tests/architecture/test_no_5xx_outbound_status.py -q
+```
+The scanner it uses is meta-tested by
+`tests/unit/adapters/web/test_no_5xx_scanner.py`, so the check cannot pass by
+finding nothing.
 
 ---
 

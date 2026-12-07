@@ -395,8 +395,8 @@ class TestRestartScope:
                 "scope": "unhealthy",
             },
         )
-        # No FAILED devices → should return error (400 or 500)
-        assert resp.status_code in (400, 500), (
+        # No FAILED devices → should return error (400 or 400)
+        assert resp.status_code in (400, 400), (
             f"Expected error for unhealthy scope with no failed devices, got {resp.status_code}"
         )
 
