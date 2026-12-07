@@ -1,0 +1,56 @@
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/agent-service.ts
+  s_52a84f6bc04f19::t_0e576e16b2a8af 2-3,690,700-701,707,716,720,742
+  s_52a84f6bc04f19::t_15ee5b719d651d 1,364,392-393
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/execution-control.ts
+  s_52a84f6bc04f19::t_15ee5b719d651d 1-30
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/__tests__/task-service.test.ts
+  s_52a84f6bc04f19::t_15ee5b719d651d 29
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/runtime-target.ts
+  s_52a84f6bc04f19::t_0e576e16b2a8af 1-36
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/__tests__/agent-service.test.ts
+  s_52a84f6bc04f19::t_e6d6c0c6d28c9c 7,20,26,29-30,289-335,337-362
+  s_52a84f6bc04f19::t_10818b35f8b569 336
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/__tests__/effect-resume.test.ts
+  s_52a84f6bc04f19::t_10818b35f8b569 312-336
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/task-maintenance.ts
+  s_52a84f6bc04f19::t_15ee5b719d651d 1-12
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/task-service.ts
+  s_52a84f6bc04f19::t_15ee5b719d651d 1,679,685-690,701-703
+  s_52a84f6bc04f19::t_0e576e16b2a8af 2,25,191,236,241,260,264,283,288,290,528,536,935,941-943
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/task-mutation.ts
+  s_52a84f6bc04f19::t_0e576e16b2a8af 1-31
+apps/evolverun/clawweb/public/modules/clawevolve/server/services/evolve/teamclaw-scope.ts
+  s_52a84f6bc04f19::t_7302469b0c21cf 26-27
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/task-contracts.ts
+  s_52a84f6bc04f19::t_0e576e16b2a8af 75-77
+  s_52a84f6bc04f19::t_15ee5b719d651d 78-79,81,180-181
+apps/evolverun/clawweb/public/modules/clawinsight/server/routes/session-recovery.ts
+  s_52a84f6bc04f19::t_15ee5b719d651d 134
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/monitoring/directory-contracts.ts
+  s_52a84f6bc04f19::t_10818b35f8b569 61-63
+  s_52a84f6bc04f19::t_7302469b0c21cf 52-56
+  s_52a84f6bc04f19::t_40bdc366b419c8 64
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/contracts.ts
+  s_52a84f6bc04f19::t_15ee5b719d651d 72
+  s_52a84f6bc04f19::t_0e576e16b2a8af 3,39,53-56
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/__tests__/closed-loop.test.ts
+  s_52a84f6bc04f19::t_e6d6c0c6d28c9c 134
+apps/evolverun/clawweb/public/modules/clawinsight/server/repositories/repair/session-recovery-task-repository.ts
+  s_52a84f6bc04f19::t_15ee5b719d651d 7,58-80
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "2302761ca8745700ee0b859772fcb32c9f15cd70",
+  "prompts": {},
+  "sessions": {
+    "s_52a84f6bc04f19": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24042-ceb6-7801-bb8e-cf51d7fd71ed",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "xieanyi.xay <xieanyi.xay@antgroup.com>"
+    }
+  }
+}
