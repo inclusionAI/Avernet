@@ -216,7 +216,7 @@ TASK_TODO_AUTHORIZATION: dict[tuple[str, str], Authorization] = {
         "PUT",
         "/openapi/v1/collaboration/tasks/bot-teams/{bot_team_id}",
     ): NoCheck(
-        "Bot team revision publication is Space Admin-enforced in the service; no addressed bot"
+        "Bot team revision publication is creator-enforced in the service; no addressed bot"
     ),
     (
         "POST",

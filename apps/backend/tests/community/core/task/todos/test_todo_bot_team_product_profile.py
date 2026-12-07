@@ -224,6 +224,11 @@ class _Templates:
         return TodoTemplateDetail(self.template, (self.version,))
 
 
+class _AutoImports:
+    def list_rules(self, **_kwargs):
+        return ()
+
+
 class _Access:
     def require_space_member(self, **kwargs):
         return (
@@ -258,6 +263,7 @@ async def test_create_publishes_profile_before_revision(monkeypatch) -> None:
         templates,
         _Access(),
         _Bots(),
+        _AutoImports(),
         profiles,
         _CompositionFactory(),
     )
@@ -304,6 +310,7 @@ async def test_profile_failure_keeps_revision_unpublished(monkeypatch) -> None:
         templates,
         _Access(),
         _Bots(),
+        _AutoImports(),
         profiles,
         _CompositionFactory(),
     )

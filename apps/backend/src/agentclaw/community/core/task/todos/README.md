@@ -63,6 +63,10 @@ remove the legacy Template API, add BotTeam-specific tables or columns, or
 backfill historical rows. Product-facing `bot_team_id` and `revision_id` map to
 the existing `template_id` and `template_version_id` fields; those physical names
 are intentionally retained and are not exposed by the BotTeam facade.
+Reads and use remain Space-member behavior; updating and archiving a BotTeam
+are creator-owned. Archive is rejected while any enabled automatic
+Dima import rule still selects that BotTeam; existing Todos and disabled rules are
+not affected.
 
 `TodoProductCreationServiceProtocol` and `TodoProductCreationService` provide the
 shared Bot/BotTeam creation and runtime start seam. A BotTeam Todo pins the selected

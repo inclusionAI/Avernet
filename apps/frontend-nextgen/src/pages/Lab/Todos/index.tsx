@@ -225,6 +225,7 @@ export default function LabTodosPage() {
         <div className="mx-auto flex w-full max-w-[1600px] flex-col gap-4 px-6 py-6">
           <BotTeamPage
             spaceId={currentSpaceId}
+            currentUserId={currentUserId}
             bots={bots}
             owners={owners}
             onBack={() => setView('list')}
