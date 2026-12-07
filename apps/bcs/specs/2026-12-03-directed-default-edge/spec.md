@@ -3,7 +3,7 @@
 > 状态：讨论稿修订 3（2026-12-06），已合入反馈中明确的结论；其余产品选项见 §8，REST 独立讨论见 §9。只有设计，不含业务代码或数据修复执行。
 > 原调研基线：`dev=04de135aa`。2026-12-06 在 `dev=bfe4c494292d1d19bfd8c89a01e2174606eb4728` 复核了主要关系 store、Connect、好友、A2A、群和 Session 模块，相关路径未变；不是全仓或生产验收。
 > 本文是 [`../2026-12-02-agent-invoke-edge/spec.md`](../2026-12-02-agent-invoke-edge/spec.md) 的当前备选讨论方向；内部承载仍待定（Q-1），不得将两份互斥方案同时交给实现。外部接口中已确认的鉴权、环境、revoke 和不暴露 edge_id 等要求继续保留（§9）。
-> 配套文件：[`research.md`](research.md)（调用点）、[`data-audit.sql`](data-audit.sql)（待修正的只读审计 SQL）、[`feedback.md`](feedback.md)（反馈及本轮合入状态）。SQL 已知缺口见 §5.1，本轮未修改或执行脚本。
+> 配套文件：[`research.md`](research.md)（调用点）、[`data-audit.sql`](data-audit.sql)（只读审计 SQL，2026-12-07 已按反馈修正，仅在 MariaDB 构造数据上重跑）、[`feedback.md`](feedback.md)（反馈、合入状态及原作者回复）。SQL 状态见 §5.1。
 
 ## 0. 结论
 
@@ -155,7 +155,7 @@
 | L-3 | 发现页 `collaborate_bot`（bot_query.rs:418）、Actor 目录（actor_directory.rs:67/157）| 读 `bcs_friendships` | 无方向 | `is_friend` 用 Both；如需展示方向，另加出边和入边字段 |
 | L-4 | 好友列表（lifecycle.rs:788/810、connect_friend_list.rs:23/67、bcs-app-bot candidate_friends.rs:36、bcs-app-invitation lib.rs:882、bcs-friend friends.rs:195）| 并集或旧表 | 把单向显示成好友 | 拆成 friends（Both）、outbound、inbound |
 | W-1 | Connect 建边（connect.rs:683/707）| 两次独立 upsert | 非原子 | `establish_pair` |
-| W-2 | 删好友（lifecycle.rs:538/563/583）| 逐条无条件撤 | 非原子；会撤掉原有的单向 | `dissolve_pair`，只在 Both 时执行 |
+| W-2 | 删好友（lifecycle.rs:538/563/583 `revoke_friend`；lifecycle.rs:639 `revoke_friend_as_owner`，由 v1 friend_roster 调用）| 前者逐条无条件撤；后者在一个事务内撤两个方向的有效 default 边 | 前者非原子；两者在单向时都会撤掉那条单边 | `dissolve_pair`，只在 Both 时执行；后者的事务可作为基础 |
 | W-3 到 W-5 | 旧 `FriendCore::add_friendship`（friend_core.rs:107，由 friend_request_core.rs:101/177 调用）、`remove_friendship`（:191）、writeback（friendship_writeback.rs:51/71）| 先写旧表，同步失败只打 warn | 产生半边和不一致 | 委托 L2 或冻结；writeback 只镜像 Both |
 
 不在改造范围内的判断：
@@ -200,7 +200,7 @@
 | DA-4 | approved 的 profile 或 rules 边，不引用目标当前 active default（引用旧 default、非 default profile，或 rules）| `is_authorized` 放行；好友谓词忽略 | admission **收紧** | 当前仓库 writer 只发现 default，不足以证明历史来源或这些行非法；区分合法旧授权与损坏引用，逐条决定 |
 | DA-5 | 目标有入边，但没有 active default | 好友谓词与 admission 可能分歧 | admission 收紧 | 先判明退役/替换/损坏原因，专门修复需明确批准；不自动 seed 后重指授权 |
 | DA-6 | 同一 (from,to,env) 有多条 approved 的 profile 边 | `list_active_grants` 能读到其中任意一条 | 与只认 default 的新口径可能不同 | 多 profile 不必然非法，不自动只留 default；先核实各引用用途与消费者 |
-| DA-7 | 端点异常：自环、to 是 Human、端点 bot 已删除或不存在 | 列表里出现"幽灵好友" | 只影响列表 | 撤边 |
+| DA-7 | 端点异常：自环、to 是 Human、端点 bot 已退役或不存在 | 列表里出现"幽灵好友" | 只影响列表 | 退役端点只报告、不撤边（§9 退役后只读；恢复后边会重新生效，见 feedback §8.3 第 3 点）；自环、Human 目标、不存在的端点按异常处置 |
 | DA-8 | Human 关系镜像不一致：有 `E(h→b)`，但 relation 或旧表缺失，或反过来 | G-7 读 relation 或旧表，G-5 读边，不同入口结论不一致 | G-7 结论变化 | 以边为准，重建镜像 |
 | DA-9 | `bcs_actor_relations` 中订阅边和好友边混存（`add_relation_edge` 同样是 `is_creator=0`，relation-store lib.rs:342）| `list_friends_via_relation` 会把互相订阅的一对当成好友。目前只有 G-7 以 Human 身份调用，没有发现实际影响 | 迁移后不再读 | 只记录，不处置 |
 | DA-10 | `bcs_friendships.uk_pair` 不含 env | 同一对在一个 env 写入后，另一个 env 写不进去，`are_friends(env)` 返回 false | 改读边后行为变化 | 以 `edge_grants` 为准 |
@@ -214,7 +214,7 @@ SQL 不能完整计算同主（`collaboration_owner`）放行，所以 DA-12 的
 - 分类命中不等于修复授权。分为“确认损坏”“确认仍有效可补齐”“确认已撤销不可恢复”“证据不足待确认”。不得仅依据历史 approved 请求或旧镜像恢复权限。
 - 修复计划必须包含 env、dry-run 明细、修改前快照、批准依据、条件更新、幂等重跑和复核结果。线上状态已变化时跳过，不覆盖新操作。
 - DA-4 中合法非 default/rules、DA-6 中合法多 profile 不要求清零。需清零的是确认损坏/非预期不一致；合法单向不计入故障指标。
-- `data-audit.sql` 尚未随本轮修订：DA-4 的 LEFT JOIN + NOT 会漏悬空引用；不只是 DA-12，多个 dflt CTE 都缺 `originator_policy_type='any'`。必须先统一 E 口径再验证。其 MariaDB 构造数据说明不是 MySQL/OceanBase 或生产数据验收。
+- `data-audit.sql` 已于 2026-12-07 修正：DA-4 改用 NOT EXISTS 并标出悬空引用；所有 dflt CTE 补上 `originator_policy_type='any'`，与 §3.1 的 E 口径一致；DA-7 区分退役与不存在的端点。目前只在 MariaDB 10.11 构造数据上重跑，不是 MySQL/OceanBase 或生产数据验收。
 - 在目标数据库只读快照或可解释的观察窗口审计，处理从库延迟、并发写入与实际 env/NULL 语义；未验证的审计结果不能直接驱动批量修复。
 
 ## 6. 分阶段上线

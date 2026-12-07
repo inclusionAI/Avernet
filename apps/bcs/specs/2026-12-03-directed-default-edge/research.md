@@ -66,6 +66,7 @@
 |---|---|---|---|
 | W-1 | connect.rs:667 `build_connect_edges`（:683 正向，:707 反向）| 两次独立 upsert，`ensure_default_profile` 夹在中间 | 非原子；反向写失败就留下半边 |
 | W-2 | lifecycle.rs:538 `revoke_friend`（:563 正向，:583 反向）| 逐条无条件 `revoke_grant` | 非原子；不分来源，两个方向都撤 |
+| W-2b | lifecycle.rs:639 `revoke_friend_as_owner`（由 `application/v1/bcs-app-invitation/src/friend_roster.rs:68` 调用）| 收集两个方向的有效 default 边，交给 `revoke_relation_if_active`（edge_grants.rs:416）：一个事务，带 stop-on-no-rows 赢家令牌 | 原子；但只有单向时也会把那一条撤掉，与"非 Both 时删好友返回 `not_friends`"冲突。可作为 `dissolve_pair` 的基础（2026-12-07 补充）|
 | W-3 | friend_core.rs:107 `add_friendship`（由 friend_request_core.rs:101/177 调用）| 依次写旧表 → relation（失败报错，但旧表已写入）→ edge 同步（失败只打 warn）| 三份数据可能不一致 |
 | W-4 | friend_core.rs:191 `remove_friendship`、:144 `remove_all_friendships` | 旧表优先；relation 失败只打 warn | 同上 |
 | W-5 | connect.rs:134 / :156（writeback add / remove）| Bot↔Bot 镜像失败只打 warn，Human 镜像失败返回错误 | 导致 DA-3 |
@@ -83,3 +84,17 @@
 - `validate_human_constraints`（mod.rs:597）：Chat 和 SM 中 Human 只能是 consultant 或 observer；MW 中 Human 只能是 worker 或 observer；driver 必须是 bot。
 - `ensure_manager_worker_accepts_participants`（guards.rs:196）目前是空实现，可以作为 §4.3 MW 约束的落点。
 - `GroupStrategy::lead_role`（`contracts/bcs-domain/src/group.rs:587`）：Chat 和 SM 为 Driver，MW 为 Manager。
+
+## 7. 2026-12-07 补充核对
+
+回应 [`feedback.md`](feedback.md) §6 后补查的代码事实，基线同上。
+
+- **`collaboration_owner` 也能拒绝**：`services/bcs-bot/src/core/collaboration_policy.rs:5` `enforce_owner_scope` 可以返回 Forbidden，因此它是拒绝门，不只是放行捷径。§2 G-1 的顺序描述照旧，但谓词改造要保留这一拒绝分支。
+- **批准流程不是原子的**：lifecycle.rs:318-362 依次建边 → `backfill_edge_id` → 正向 `decide` → 反向 `decide`。`decide`（`services/bcs-edge-permission-store/src/requests.rs:337`）的条件是 `WHERE request_id = ? AND env = ?`，没有 `status = 'pending'`。
+- **事务原语够用**：`DbTransactionStep::ExecuteChecked { statement, expected_affected_rows }`（`plugin-api/bcs-db-api/src/transaction.rs:297`）影响行数不符时整笔回滚；`with_transaction_stop_on_no_rows`（:174）在某步零行时停止并提交已执行的前缀。前者适合"补齐缺失方向、失败保持原状"，后者是 W-2b 的赢家令牌用法。
+- **退役与恢复**：
+  - 退役只撤 owner/manager 边：`revoke_authority_edges_statement`（`services/bcs-edge-permission-store/src/authority/lifecycle.rs:334`），调用方 `services/bcs-bot-store/src/persistent_repo/retirement.rs:250`、`bot_provider_storage.rs:334`。Provider 路径的 `delete_provider_bot`（bot_provider_storage.rs:682）只把 `is_deleted` 置 1（:691），保留 `provider_id` 和 `provider_bot_ref`，不动任何边。
+  - 恢复只删 owner/manager 边（`bot_provider_reactivation.rs:115-119`），所以 profile 边在退役期间保持 approved，恢复后会原样生效。
+- **读路径有写**：`admission.rs:101` 在准入判断里调用 `ensure_default_profile`，可能为没有 default 的 bot 新建一条。
+- **`upsert_revision` 没有生产调用方**：`services/bcs-edge-permission-store/src/profiles.rs:154` 只被 `test-support/bcs-test-support/src/contract/repo/permission_profile.rs:64` 的契约测试调用；生产中没有"default profile 换代"的路径。
+- **目前没有建 Bot→Bot 单向边的路径**：connect.rs:683/707 成对写；W-2、W-2b 两个方向一起撤；ETL（`apps/bcs/migrations/etl/full_etl_friend_migration.sql:172-206`）从 `bcs_friendships` 成对写 default permission_profile 边。因此 P4 上线前 DA-1 命中的每一行都是失败残留或人工写入。

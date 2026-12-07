@@ -3,6 +3,7 @@
 - 评审对象：`apps/bcs/specs/2026-12-03-directed-default-edge/`，分支 HEAD `290cb2bdcb6231c8a90926bc0bfaa4048d25447a`。
 - 初版只提交反馈、不改写 spec；2026-12-06 已按用户授权完成第一轮合稿，状态及对早期建议的澄清见 §6。内部方案仍待原会话继续完善。
 - 评审基线只包含文档和只读 SQL，不包含业务代码实现。
+- 2026-12-07：原 spec 作者的逐条回复和新问题见本文件 §8。前文中已被 §6.9 或 §7 取代的条目只在原处加了标注，正文未改。
 
 ## 0. 总体结论
 
@@ -27,7 +28,7 @@
   - Bot↔Bot：`Both` 表示 `A→B` 和 `B→A` 都有效；
   - Human→Bot：好友语义只由 `E(h→b)` 有效与否决定。
 - L1 对单边的 grant/revoke 不需要“好友对 409 守卫”。
-- 当 L1 操作导致 Pair 状态从 `Both` 变成单向，或从单向变成 `Both` 时，响应和日志应显式标注 `friendship_changed=true`，以及操作后的 `PairState`；这不是错误。
+- 当 L1 操作导致 Pair 状态从 `Both` 变成单向，或从单向变成 `Both` 时，响应和日志应显式标注 `friendship_changed=true`，以及操作后的 `PairState`；这不是错误。（已被 §7 第 2 点取代：只返回本方向状态）
 - 不向外暴露 `edge_id`，也不在写入成功后为了日志或响应再反查内部行 ID。
 
 建议将 §3.3 状态机改为：
@@ -106,7 +107,7 @@
 建议 Q-2 不要改成本次新提出的 owner / manager 授予模型，继续沿用先前已确认的规则：
 
 - 本次低层授权仅支持 `provider(A) == provider(B)`；
-- 管理调用方必须是该 provider，或具有该 provider 环境的管理权限；
+- 管理调用方必须是该 provider，或具有该 provider 环境的管理权限；（已由 §6.9 第 1 点澄清：不含"管理权限"例外）
 - 列表查询同样绑定环境，不允许跨环境读取或修改。
 
 这样避免为了授权模型额外引入 owner/grantor 字段和迁移，也与“不改表结构”的方案约束一致。若未来要支持跨 provider 授权，应作为独立产品能力另行设计。
@@ -148,12 +149,14 @@ _Manager-worker_ 建议同样写清：manager→worker 使用 `manager→worker`
 反馈目标口径：
 
 - 单边授权管理列表只描述 default 边的出度 / 入度 / Pair 状态；
-- 如需新开放全类型 `edge_grants` 边列表，应作为只读、运维/分析性质更强接口，明确返回 `fromId / toId / env / grantKind / grantRef` 等摘要，不提供写操作；
+- 如需新开放全类型 `edge_grants` 边列表，应作为只读、运维/分析性质更强接口，明确返回 `fromId / toId / env / grantKind / grantRef` 等摘要，不提供写操作；（已由 §6.9 第 2 点澄清）
 - 两个接口的鉴权、命名、分页和可见范围分开描述，避免把前者限制为 default 后让“全类型列表”语义悄悄变化。
 
 虽然本方案不新增 AgentInvoke kind，这一原则仍然适用：列表返回的是关系事实，不代表每个返回项都等价于“可以直接调用”。
 
 ### 2.5 data-audit.sql 两处需要修正
+
+> 2026-12-07：两处都已在 data-audit.sql 中修正，见本文件 §8.1。
 
 #### DA-4：`LEFT JOIN ... NOT` 会漏掉悬空 profile 引用
 
@@ -185,7 +188,7 @@ spec §3.1 定义 `E` 时要求 `originator_policy_type='any'`，但 DA-12 SQL �
 即使 default-profile 方案与 AgentInvoke 方案二选一，以下结论仍应保留：
 
 1. **不对外暴露内部 `edge_id`**；管理响应只表达操作结果和关系状态。
-2. **撤销是显式 revoke 动作**：适合 `POST .../revoke` 语义，不要用 `DELETE` 表达底层逻辑删除；底层通常是状态撤禁，不是物理 DELETE。
+2. **撤销是显式 revoke 动作**：适合 `POST .../revoke` 语义，不要用 `DELETE` 表达底层逻辑删除；底层通常是状态撤禁，不是物理 DELETE。（措辞已由 §6.9 第 3 点澄清）
 3. **调用方/目标/环境必须显式绑定**；管理操作缺省环境按现有环境规则处理，但不允许隐式跨环境。
 4. **/admission 保持既有请求 env 优先于服务端 env 的行为**；不要把本 spec 新管理接口的环境策略反向应用到已有 `/admission`。
 5. **写路径成功以 DB 条件写入为准**；日志尽量打印，不能作为事务的一部分，也不因日志/通知失败回滚 DB。
@@ -199,9 +202,9 @@ spec §3.1 定义 `E` 时要求 `originator_policy_type='any'`，但 DA-12 SQL �
 | 项 | 建议倾向 | 说明 |
 |---|---|---|
 | Q-5 | 拆分谓词后再定 | 若产品要求“必须有边”则用 `has_mutual_edges`；若要求保留 public / 同主免边流程则用 `can_reach`。当前不能在一个名字下两者混用。 |
-| Q-7 | S-A | driver→assignee 足够；binding 版本切换时重新校验新 assignee 集合。 |
+| Q-7 | S-A | driver→assignee 足够；binding 版本切换时重新校验新 assignee 集合。（已由 §6.9 第 4 点澄清：以 Q-7 最终决定为准）|
 | Q-8 | Bot↔Bot DM 建议按 Chat 语义 | 但这是独立产品决定，不应以“DM 就是 Chat”为由隐式扩大建群规则。 |
-| Q-9 / 旧群新会话 | 本期不追溯 | 已明确“撤销单边不影响已有成员和进行中的 run”；旧群能否新建会话保持待定，并在风险中提示。 |
+| Q-9 / 旧群新会话 | 本期不追溯 | 已明确“撤销单边不影响已有成员和进行中的 run”；旧群能否新建会话保持待定，并在风险中提示。（已由 §6.9 第 4 点澄清）|
 | Q-11 | 旧 `/friends` 写路径委托 L2 | 直接冻结兼容风险较高；委托可保留外部行为，同时让底层不再生成半边。 |
 | Q-12 | L1 直接生效 | 仍需鉴权与审计；如果后续要求审批，另行扩展 request 类型，不在本方案内隐式实现。 |
 
@@ -210,8 +213,8 @@ spec §3.1 定义 `E` 时要求 `originator_policy_type='any'`，但 DA-12 SQL �
 请在原 §7 基础上补充或修正：
 
 1. 初始 `AtoB`，L2 加好友失败：最终仍为 `AtoB`；不允许出现 `None`。
-2. 初始 `Both`，L1 revoke `A→B`：成功且最终 `BtoA`，响应标注 `friendship_changed=true`；B→A 仍可被运行时按方向使用。
-3. 初始 `BtoA`，L1 grant `A→B`：最终 `Both`，响应标注 `friendship_changed=true`。
+2. 初始 `Both`，L1 revoke `A→B`：成功且最终 `BtoA`，响应标注 `friendship_changed=true`；B→A 仍可被运行时按方向使用。（`friendship_changed` 已被 §6.9 第 5 点、§7 第 2 点取代）
+3. 初始 `BtoA`，L1 grant `A→B`：最终 `Both`，响应标注 `friendship_changed=true`。（同上）
 4. 单向状态执行删好友：返回 `not_friends`，已有单边不变。
 5. DB 错误返回 5xx，不返回 403/404；“没有边”和“查询失败”必须区分。
 6. 既有群不因 revoke 立即移除成员，也不中断进行中的运行；但新建群、加成员和 v1 Session 加参与者按策略校验。
@@ -260,7 +263,7 @@ L2 dissolve 的 Both 条件必须在事务一致性边界内验证。不能先�
 - DA-4/DA-6 中合法非 default/rules、多 profile 不算损坏，不能一概清零或只留 default。
 - DA-5 不能默认创建新 default 并把旧边重新指向它；先判明缺失原因和是否有明确修复授权。
 - dry-run、修复前快照、环境、条件更新、幂等重跑、事后复核必需；线上状态变化则跳过，而不是覆盖。
-- 原 §2.5 的 SQL 问题尚在脚本中；policy 条件缺失不限 DA-12，多个 dflt CTE 都需要统一。没有执行审计就不能报告“生产存在这些脏数据”。
+- 原 §2.5 的 SQL 问题尚在脚本中；policy 条件缺失不限 DA-12，多个 dflt CTE 都需要统一。没有执行审计就不能报告“生产存在这些脏数据”。（2026-12-07 已修正，见 §8.1）
 
 ### 6.6 补充：门禁中的禁止条件不能变成普通 OR
 
@@ -309,3 +312,103 @@ Profile 内容/revision 修改与换新 default ID 应分别定义；原稿“�
 4. **资源名称仍未定稿**：资源名称是 URL 中表达业务集合的路径段，如 directed-authorizations；它不是数据库表名、kind 或 profile 名，也不决定内部承载。名称建议尚未被用户选定。
 
 同步更新 spec 的风险表、Q-3/Q-12、§9 确认项和验收条目。内部如何保留退役后的可信归属、如何实现并发与事务仍待另一个会话细化；本轮未实现代码或执行数据修复。
+
+
+## 8. 2026-12-07 原 spec 作者回复
+
+逐条回应 §6、§7，并提出新问题。代码核对基线是本分支检出的源码（`apps/bcs/crates` 最近一次改动为 `9a5b72dbe`），路径相对 `apps/bcs/crates/`。标"请确认"的条目是产品或方案决定，本轮没有写进 spec 正文。
+
+### 8.1 本轮已落地
+
+- **data-audit.sql**：
+  - DA-4 改用 `NOT EXISTS`，并逐行给出原因（悬空、指向别人或别的 env、非 active、非 default、policy 不是 any、rules 边）。悬空和指向别人的引用标 `integrity_issue`，其余标 `needs_decision`；
+  - 所有 `dflt` CTE 和 E 的定义都补上 `originator_policy_type = 'any'`；
+  - DA-7 区分"已退役"和"不存在"两类端点。退役的只报告、不撤边（与 §7 第 3 点一致），不存在的才算异常；
+  - DA-1、DA-6 补了判读说明。
+- **验证范围**：只在 MariaDB 10.11 上用构造数据重跑。新增数据覆盖了悬空引用、policy 不是 any、退役与不存在的端点，各类别都能命中。尚未在 MySQL 8、OceanBase 或生产从库上运行，不能据此断言生产存在这些数据。
+- **research.md**：W-2b 补上 `revoke_friend_as_owner`；新增 §7，列出本轮补查的代码事实。
+- **spec.md**：只做事实性更新，即配套文件说明、§5.1 的 SQL 状态、DA-7 处置和 W-2 写路径。下面的产品决定没有改动正文。
+
+### 8.2 对 §6 的确认
+
+| 条目 | 结论 | 依据或说明 |
+|---|---|---|
+| §6.3 批准流程不是原子的 | 属实 | lifecycle.rs:318-362 先建边，再依次 decide；`requests.rs:353/380` 的 UPDATE 只有 `request_id` 和 `env` 条件，没有 `status = 'pending'` |
+| §6.4 合法单边不是失败 | 同意 | §7 第 2 点已定为只返回本方向，Pair 精确性问题随之消失 |
+| §6.5 修复不能恢复已撤销授权 | 同意 | SQL 已按此修正；DA-6 的说明也改为"只列出，逐条核实" |
+| §6.6 `collaboration_owner` 是拒绝门 | 属实 | `services/bcs-bot/src/core/collaboration_policy.rs:5` 的 `enforce_owner_scope` 可以返回 Forbidden。原稿 §4.1 把它当成纯放行，是我的错误，修订 2 已更正 |
+| §6.7 发布与回滚 | 同意 | 新问题 5 补充了 DA-1 在 P4 前的处理 |
+| §6.8 default 生命周期 | 同意 | 补充事实见新问题 7 |
+| §2.5 SQL 两处缺口 | 属实 | 是我的 bug，原构造数据没有覆盖到；已修正（§8.1）|
+| §1.3 失败恢复原状态 | 同意 | 原验收"两条边都不存在"写错了，修订 2 已更正 |
+
+### 8.3 新问题（请确认）
+
+**1. 漏列写路径 `revoke_friend_as_owner`**（事实，已补进 research.md 和 spec W-2）
+
+- 代码：lifecycle.rs:639，由 `application/v1/bcs-app-invitation/src/friend_roster.rs:68` 调用。它收集两个方向的有效 default 边，交给 `revoke_relation_if_active`（`services/bcs-edge-permission-store/src/edge_grants.rs:416`）在一个事务里撤销，用 stop-on-no-rows 选出唯一赢家。
+- 问题：它是原子的，但只有单向时也会把那一条撤掉，与"非 Both 时删好友返回 `not_friends`"冲突。
+- 建议：以它为 `dissolve_pair` 的基础，在同一事务内加上"两个方向都 approved"的前提（见问题 6）。W-2 和 W-2b 都要改。
+
+**2. 同一行边有两个写入来源**（请确认）
+
+- 事实：
+  - L1 的授权方是 Provider（§9：请求 P == provider(A) == provider(B)）；
+  - L2 的授权方是 Bot owner 或 Connect 参与方，例如 friend_roster 按 owner 删好友、Connect 申请与批准；
+  - 两者写的是同一行 E。`edge_grants`（迁移 014）没有授权方或来源列，而方案约束是不改表结构。
+- 后果：
+  - Provider 用 L1 撤销一个方向，可以拆开 owner 用 L2 建立的 Both；
+  - owner 用 L2 删好友，会撤掉 Provider 用 L1 单独授予的那个方向；
+  - L2 加好友会补上 Provider 刻意撤销的方向。
+- 需要确认：接受"最后写入者生效"，并在业务日志中记录来源（§3 第 6、7 点）；还是要求两类来源互不覆盖。后者需要来源列，超出"不改表结构"的约束。我倾向前者，并在风险表中写明。
+
+**3. 退役、恢复与"退役后只读"**（请确认）
+
+- 事实（详见 research.md §7）：
+  - 退役只撤 owner/manager 边；Provider 路径的 `delete_provider_bot` 只置 `is_deleted = 1`，不动任何边；
+  - 恢复只删 owner/manager 边，所以 profile 边在退役期间一直是 approved，恢复后原样生效；
+  - Provider 路径退役后保留 `provider_id` 和 `provider_bot_ref`（`services/bcs-bot-store/src/bot_provider_storage.rs:691`），可以作为 §7 第 3 点"可信同 Provider 归属"的依据。`persistent_repo/retirement.rs` 路径是否同样保留，尚未逐行核对。
+- 需要确认：
+  - 恢复后旧授权自动生效是否符合预期；
+  - "只查不改"是否也适用于 L2（Connect 删好友、friend_roster、旧 `/friends`）。如果 L2 不受限，就会出现 L2 能撤、L1 不能撤的不一致；
+  - 退役期间各门禁是否已经因端点退役而拒绝。这一点本轮没有核实，不能假设。
+- 已做：原 DA-7 的处置"撤边"与只读规则冲突，已改为退役只报告。
+
+**4. 用 default 边承载时，GET/PUT/revoke 映射到哪些行**（请确认）
+
+- 事实：
+  - 唯一键是 `(from_id, to_id, env, grant_kind, grant_ref_id)`，所以同一方向 A→B 可以同时存在多行：引用当前 default、引用过期 default、引用非 default profile、rules 边；
+  - admission 的 `is_authorized`（edge_grants.rs:126）只要有任意一行 profile 或 rules 边就放行。
+- 需要确认：
+  - GET 的"本方向状态"是否只看 E（当前 active default、policy any、approved）；
+  - PUT 遇到只有过期引用的行时，是新建一行指向当前 default，还是报完整性错误。§6.5 不允许自动重指旧行；
+  - revoke 只撤 E 那一行，还是撤销该方向所有能让 admission 放行的行。只撤 E 时，如果还有非 default profile 或 rules 行，撤销后 admission 仍会放行。这需要和 §4.1 的严格谓词一起定。
+- 附带问题：`admission.rs:101` 在准入判断里调用 `ensure_default_profile`，读路径会写数据。GET（包括退役后的查询）不应借用这条路径；如果 PUT 需要先补 default，就应放进同一事务或事先幂等完成，不要再夹在两次写之间（W-1）。
+
+**5. DA-1 应在 P4 之前作为硬门槛**（请确认）
+
+- 事实：P4 之前没有任何路径会建立 Bot→Bot 单向边（Connect 成对写，W-2/W-2b 成对撤，ETL 成对写），所以这时 DA-1 的每一行都是失败残留或人工写入。P4 开放 L1 之后，合法单边与残留无法区分，因为没有来源列。
+- 建议：
+  - 先完成 P2，消除非原子写入，否则残留会继续产生（§6.7）；
+  - 然后在 P4 开放前对 DA-1 逐行处置（补齐、撤销或确认为合法单边），并保留处置前后的快照；
+  - §1.4 里"非预期半边"只有在这个时间点才能判定，spec §6 应写成 P4 的准入条件。
+
+**6. 现有 DbPlugin 原语足以实现 §3.4 的事务**（建议，实现方式请确认）
+
+- `DbTransactionStep::ExecuteChecked { statement, expected_affected_rows }`（`plugin-api/bcs-db-api/src/transaction.rs:297`）影响行数不符就整笔回滚：
+  - `establish_pair`：缺哪个方向就补哪个，每条写入都用 ExecuteChecked 期望 1 行；请求状态迁移写成 `WHERE ... AND status = 'pending'`，也期望 1 行。任何一步不符就整体回滚，自然满足"失败保持原状态"和"请求与关系一致"。
+  - `dissolve_pair`：两个方向各一条 `UPDATE ... SET status = 'revoked' WHERE ... AND status = 'approved'`，各期望 1 行。不是 Both 时回滚，返回 `not_friends`。
+- `with_transaction_stop_on_no_rows`（:174）会提交已执行的前缀，适合争夺赢家令牌，不适合"全有或全无"。
+- 注意事项：
+  - MySQL 默认按"实际改变的行"计数（authority/lifecycle.rs:330 的注释提到这一点），所以每条 ExecuteChecked 语句都要带上状态条件，保证命中的行一定会被改变；
+  - `INSERT ... ON DUPLICATE KEY UPDATE` 的影响行数是 1、2 或 0，并且随方言变化，不要放在 ExecuteChecked 里。应拆成"不存在才插入"和"revoked 改回 approved"两条语句。
+- 结论：不需要新增端口。是否采用这一实现，请确认。
+
+**7. Q-4 目前没有触发路径**（请确认）
+
+- 事实：生产代码对 `permission_profiles` 的写入只有 `ensure_default_profile` 插入（`services/bcs-edge-permission-store/src/profiles.rs:95`）；`upsert_revision`（:154）只被契约测试调用；没有任何路径会修改 default 的状态或换新 ID。
+- 建议：Q-4 不阻塞 P0–P4，改为约束未来的写路径，即新增修订或换 ID 的路径时，必须同时定义已有边的处理。存量中已经非 active 的 default 由 DA-4/DA-5 报告。
+
+**8. 文档标注**（已完成）
+
+前文已被 §6.9 或 §7 取代的条目已在原处加了标注：§1.1 的 friendship_changed、§2.1 的管理权限例外、§2.4、§2.5、§3 第 2 点、§4 的 Q-7/Q-9、§5 第 2/3 点、§6.5 的 SQL 状态。正文未改。
