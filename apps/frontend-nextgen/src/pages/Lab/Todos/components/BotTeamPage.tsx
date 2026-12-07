@@ -150,7 +150,7 @@ export function BotTeamPage({ spaceId, currentUserId, bots, owners, onBack, onCh
           {currentUserId === team.createdBy ? (
           <ConfirmDialog
             title="归档 Bot 小队"
-            description={`归档「${team.name}」后不能再用于新待办，已有待办不受影响；若已关联启用中的自动化导入，会被拒绝。`}
+            description={`归档「${team.name}」后不能再用于新待办，已有待办不受影响；若已关联启用中的周期导入，会被拒绝。`}
             confirmText="归档"
             confirmVariant="destructive"
             onConfirm={() => archive(team)}

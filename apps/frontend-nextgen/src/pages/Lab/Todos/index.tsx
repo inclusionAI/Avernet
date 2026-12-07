@@ -18,7 +18,7 @@ import { readTodoListRouteState, todoListRouteSearch } from './todoListQuery';
 
 type TodoWorkbenchView = 'list' | 'bot-teams' | 'automation';
 
-/** 实验室待办工作台：待办列表、Bot 小队、Dima 导入与自动化入口。 */
+/** 实验室待办工作台：待办列表、Bot 小队、Dima 导入与周期导入入口。 */
 export default function LabTodosPage() {
   const location = useLocation();
   const [initialListState] = useState(() => readTodoListRouteState(location.search));

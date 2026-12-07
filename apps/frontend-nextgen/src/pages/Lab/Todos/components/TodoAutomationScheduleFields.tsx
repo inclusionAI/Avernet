@@ -59,7 +59,7 @@ export function TodoAutomationScheduleFields({
           <span className="block text-xs font-normal text-destructive">请输入 1 到 86400 之间的整数。</span>
         ) : (
           <span className="block text-xs font-normal text-muted-foreground">
-            单次自动化执行的最长等待时间为 {timeoutSeconds} 秒。
+            单次周期导入执行的最长等待时间为 {timeoutSeconds} 秒。
           </span>
         )}
       </label>
