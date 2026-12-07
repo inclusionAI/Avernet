@@ -39,6 +39,15 @@ def test_known_event_overrides_historical_title():
     )
 
 
+def test_todo_human_action_required_copy_uses_intervention_wording():
+    title = "待办需要人工介入"
+    assert WorkOrderEventType.TODO_HUMAN_ACTION_REQUIRED.title == title
+    assert (
+        notification_title_for(WorkOrderEventType.TODO_HUMAN_ACTION_REQUIRED.value)
+        == title
+    )
+
+
 def test_public_order_events_use_common_bot_display_copy():
     assert (
         WorkOrderEventType.HUMAN2BOT_PUBLIC_ORDER_CREATED.title

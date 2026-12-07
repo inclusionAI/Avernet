@@ -106,7 +106,7 @@ def test_publisher_uses_delivered_key_as_inbox_group() -> None:
     content = content_factory(None)
     assert content["text"] == (
         "待办标题：待办需要人工处理\n"
-        "通知类型：待办需要人工处理\n"
+        "通知类型：待办需要人工介入\n"
         "当前阶段：stage_1\n"
         "状态说明：请进入待办处理当前阶段\n"
         "处理动作：请进入待办确认并处理当前阶段。\n\n"
@@ -121,6 +121,7 @@ def test_publisher_uses_delivered_key_as_inbox_group() -> None:
     message, channel = sender.calls[0]
     assert channel == "tc_card"
     assert message.recipient == "owner_1"
+    assert message.title == "待办需要人工介入"
     assert (
         message.deep_link
         == "https://frontend.example/lab/todos/todo_1?focus=interaction"

@@ -42,7 +42,7 @@ export const WORK_ORDER_TYPE_META: Record<string, WorkOrderTypeMeta> = {
   BOT2BOT_PUBLIC_ORDER_COMPLETED: { label: '公开工单', tone: 'purple', category: 'NOTICE' },
   // bot-public-risk-check：Bot 公开风险前置检测结果通知（失败/需关注），携带检测工单外链。
   BOT_PUBLIC_RISK: { label: 'Bot公开风险检测', tone: 'purple', category: 'NOTICE' },
-  TODO_HUMAN_ACTION_REQUIRED: { label: '待办人工处理', tone: 'blue', category: 'NOTICE' },
+  TODO_HUMAN_ACTION_REQUIRED: { label: '待办人工介入', tone: 'blue', category: 'NOTICE' },
   TODO_BOT_INFORMATION_REQUIRED: { label: '待办补充信息', tone: 'blue', category: 'NOTICE' },
   TODO_EXECUTION_INTERRUPTED: { label: '待办执行中断', tone: 'orange', category: 'NOTICE' },
   TODO_VERIFICATION_REQUIRED: { label: '待办验收', tone: 'blue', category: 'NOTICE' },
