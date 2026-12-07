@@ -308,7 +308,7 @@ test_default_mode_runs_real_singlebox() {
     fail "default coverage mode should run every manifest acceptance target"
   [ "$(grep -Fc -- '--standalone --with-bcs-coverage start all' "$log")" -eq 1 ] || \
     fail "all modules should share one singlebox startup"
-  grep -Fx -- "--skip-start --shared-tests-only --bcs-line-min 54 --bcs-method-min 48" "$bcs_log" >/dev/null || \
+  grep -Fx -- "--skip-start --shared-tests-only --bcs-line-min 60 --bcs-method-min 56" "$bcs_log" >/dev/null || \
     fail "default coverage mode should run BCS E2E against the shared stack"
   grep -F "run coverage combine" "$uv_log" >/dev/null || \
     fail "default coverage mode should combine coverage"
