@@ -5,7 +5,7 @@
 // 未选中会话由 ConversationSessionPlaceholder 承接；Agent Coding 已由页边界互斥地
 // 交给 CodingBotStageBoundary，本组件只负责普通 OpenClaw Runtime。
 import { ConversationComposerHost } from '@/components/Workspace/ConversationComposerHost';
-import { getCapabilities } from '@/capabilities';
+import { isRsiEnabled } from '@/services/rsi/service';
 import { RsiPanel } from '@/components/rsi/RsiPanel';
 import { useRsiPanelStore } from '@/stores/rsiPanelStore';
 import { AgentComputePanel } from '@/components/agentswarm/AgentComputePanel';
@@ -53,7 +53,7 @@ export function ConversationInteractiveStage(props: {
     ? model.chatBots.find((bot) => bot.botId === model.selectedSession?.botId) ?? null
     : null;
   const composerSession = presentation.composerExtensions ? model.selectedSession : null;
-  const rsiEnabled = getCapabilities().getRsiEnabled().value;
+  const rsiEnabled = isRsiEnabled();
   const rsiScope = composerBot?.realBotId && composerBot.ownerId && !composerBot.isFriendBot
     ? {
         botId: composerBot.realBotId,

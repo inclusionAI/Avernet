@@ -24,7 +24,7 @@ from injector import ProviderOf
 from starlette.concurrency import run_in_threadpool as thread
 
 from .authorization_rules_evolution import BASE
-from .bot_access import resolve_bot_permission
+from .bot_access import _resolve_level
 from .bots.genome import bot_ref
 from .response_envelopes import accepted, envelope
 
@@ -49,6 +49,7 @@ def view(row):
         candidate_count=int("candidate" in p),
         scores=p["scores"],
         verdict=p.get("verdict"),
+        review=p.get("review"),
         end_reason="deadline_exceeded" if state == "expired" else p.get("reason"),
         created_at=datetime.fromtimestamp(row["created"], UTC).isoformat(),
         attempt=1,
@@ -66,7 +67,7 @@ def refusal(request, status, domain_code):
     return JSONResponse(data | {"error": {"code": domain_code}}, status_code=status)
 
 
-async def dispatch(request, bot, operator, caller, config, provider):
+async def admitted_scope(request, bot, operator, caller, config):
     env, tenant = get_current_env(), get_current_avernet_tenant()
     if not config.smoke_env or (env, tenant, bot.entity_id, bot.bot_id) != (
         config.smoke_env,
@@ -75,16 +76,12 @@ async def dispatch(request, bot, operator, caller, config, provider):
         config.smoke_bot,
     ):
         raise HTTPException(503, "Backend evolution execution is not enabled")
-    suffix = request.scope["route"].path.removeprefix(BASE)
-    if not suffix.startswith("/runs"):
-        raise HTTPException(503, "Offline profile does not allow promotion or review")
-    service = provider.get()
     scope = key(env, tenant, bot.entity_id, bot.bot_id)
     write = request.method == "POST"
     if write:
         if caller.is_application or not operator:
             raise HTTPException(403, "Built-in human operator required")
-        level = await resolve_bot_permission(
+        level = await _resolve_level(
             request,
             bot_id=bot.bot_id,
             caller_id=operator,
@@ -98,6 +95,14 @@ async def dispatch(request, bot, operator, caller, config, provider):
             assert_bot_mutable(bot.bot)
         except HandoffError as exc:
             raise HTTPException(409, str(exc)) from None
+    return env, tenant, scope
+
+
+async def dispatch(request, bot, operator, caller, config, provider):
+    env, tenant, scope = await admitted_scope(request, bot, operator, caller, config)
+    service = provider.get()
+    suffix = request.scope["route"].path.removeprefix(BASE)
+    write = request.method == "POST"
     try:
         if suffix == "/runs" and write:
             keys = request.headers.getlist("idempotency-key")

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Standalone Evolution + shared Genome contracts; never add Backend to PYTHONPATH.
+# Isolated RSI execution SDK + shared Genome contracts; never add Backend to PYTHONPATH.
 set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 mode="${1:---all}"

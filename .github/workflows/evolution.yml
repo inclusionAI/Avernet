@@ -1,4 +1,4 @@
-name: Evolution independent service
+name: RSI execution SDK
 on:
   pull_request:
     paths: ['apps/evolution/**', 'packages/genome-contracts/**', '.github/workflows/evolution.yml']

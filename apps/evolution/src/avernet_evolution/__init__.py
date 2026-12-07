@@ -1,1 +1,1 @@
-"""Independent Evolution control plane and strategy SDK."""
+"""RSI sandbox execution and plugin SDK."""

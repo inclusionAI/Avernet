@@ -15,10 +15,17 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import datetime, timezone
 
-from agentclaw.community.core.apply_engine.desired_state import DesiredState
+from agentclaw.community.core.content_store import (
+    DIGEST_RE,
+    ContentScope,
+    ContentStoreError,
+    ContentStoreProtocol,
+    decode_tree_bytes,
+)
 from agentclaw.community.core.bot_genome import contract
+from agentclaw.community.core.apply_engine.desired_state import DesiredState
 from agentclaw.community.core.bot_genome.canonical import canonicalize, loads_strict, revision_id, sha256_digest
 from agentclaw.community.core.bot_genome.capture import BotStateReader, capture_spec
 from agentclaw.community.core.bot_genome.compile import compile_spec
@@ -39,9 +46,9 @@ from agentclaw.community.core.bot_genome.limits import MAX_ENTRIES_PER_CATEGORY,
 from agentclaw.community.core.bot_genome.models import (
     FIXED_REFS,
     BotRef,
+    Drift,
     ContentReader,
     ContentReceipt,
-    Drift,
     GenomeDiff,
     GenomeRef,
     GenomeRevision,
@@ -72,13 +79,6 @@ from agentclaw.community.core.bot_genome.repository.models import (
 )
 from agentclaw.community.core.bot_genome.spec_checks import SpecCheckContext, SpecChecks, policy_path_reasons
 from agentclaw.community.core.bot_genome.spec_models import GenomePolicy, GenomeSpec, ResourceEntry
-from agentclaw.community.core.content_store import (
-    DIGEST_RE,
-    ContentScope,
-    ContentStoreError,
-    ContentStoreProtocol,
-    decode_tree_bytes,
-)
 from agentclaw.community.core.repository.protocols.bot.genome import (
     GenomePatchRepositoryProtocol,
     GenomePromotionRepositoryProtocol,
@@ -90,7 +90,7 @@ from agentclaw.community.log import get_logger
 from agentclaw.community.utils.env_utils import get_current_env
 from avernet_genome.mutation_scope import mutation_problems
 
-__all__ = ["DEFAULT_POLICY", "MOVERS", "GenomeRegistryService"]
+__all__ = ["DEFAULT_POLICY", "GenomeRegistryService", "MOVERS"]
 
 logger = get_logger()
 
@@ -112,7 +112,7 @@ _SEQ_REF = re.compile(r"^r([1-9][0-9]*)$")
 
 
 def _now() -> datetime:
-    return datetime.now(UTC).replace(tzinfo=None)
+    return datetime.now(timezone.utc).replace(tzinfo=None)
 
 
 #: The producer whose provenance rows make a digest the registry's: captured, patch-written or uploaded bytes.

@@ -12,9 +12,6 @@ from agentclaw.community.core.repository.implementations.evolution import (
 from agentclaw.community.core.repository.protocols.evolution import (
     EvolutionBindingRepositoryProtocol,
 )
-from agentclaw.community.di.evolution_control_config import (
-    EvolutionControlClientFactory,
-)
 from agentclaw.community.plugins.community.database import CommunityDatabase
 from agentclaw.community.utils.avernet_tenant import DEFAULT_AVERNET_TENANT
 from agentclaw.community.utils.env_utils import get_current_env
@@ -118,7 +115,6 @@ def test_choose_published_pair_with_optimistic_lock(world, app_with_testing_modu
         == 503
     )
     assert client.get(URL, headers=AUTH).status_code == 401
-    assert not world.get(EvolutionControlClientFactory).calls
 
 
 def test_concurrent_create_and_edit_persist_across_reopen(tmp_path):

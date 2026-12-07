@@ -53,7 +53,6 @@ def configure_publisher(world):
         EvolutionControlConfig,
         to=EvolutionControlConfig(
             catalog_source="backend",
-            upstream="http://legacy.test",
             evaluator_publisher_token_sha256=hashlib.sha256(
                 EVAL_TOKEN.encode()
             ).hexdigest(),

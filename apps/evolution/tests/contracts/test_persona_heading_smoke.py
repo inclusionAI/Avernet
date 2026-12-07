@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 from avernet_genome.canonical import sha256_digest
+from avernet_genome.models import BotRef
 from avernet_genome.mutation_scope import FrozenMutationScope, mutation_problems
 from avernet_genome.text_edits import apply_edits
 
@@ -16,7 +17,7 @@ from avernet_evolution.evaluation_wire import EvaluationInput, validated_score
 from avernet_evolution.plugins.entrypoint import image_strategy
 from avernet_evolution.strategy_release import descriptor
 
-from .worker_fixture import BOT
+BOT = BotRef("endpoint-entity", "endpoint-bot", "endpoint-owner", "openclaw", "personal")
 
 EXAMPLES = Path(__file__).resolve().parents[2] / "examples"
 STRATEGY = EXAMPLES / "image-strategies/persona-heading"

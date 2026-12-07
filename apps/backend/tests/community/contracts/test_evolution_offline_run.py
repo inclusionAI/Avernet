@@ -35,9 +35,9 @@ from avernet_evolution.smoke_profiles import CASES, MEETING, SKILL
 from avernet_evolution.plugins.meeting_probe import continuation
 from avernet_evolution.evaluation_wire import EvaluationInput
 from avernet_genome.patch_models import GenomePatch
-from avernet_genome.models import RevisionStatus
+from agentclaw.community.core.bot_genome.models import RevisionStatus
 from avernet_evolution.strategy_release import descriptor
-from avernet_genome.models import BotRef, Provenance, ProvenanceKind
+from agentclaw.community.core.bot_genome.models import BotRef, Provenance, ProvenanceKind
 from fastapi.testclient import TestClient
 
 from tests.community._flows.evolution.api_lifecycle import EVOLUTION_SUBMIT_FLOW
@@ -371,8 +371,50 @@ def test_image_run(world, app_with_testing_modules, tmp_path, monkeypatch, scena
     with avernet_tenant_scope(DEFAULT_AVERNET_TENANT):
         assert registry.get_revision(bot, "active").revision.id == parent
 
+    candidate = call("GET", f"/runs/{run}/candidates").json()["data"]["candidates"][0]
+    path = f"/runs/{run}/review"
+    decision = dict(decision="reject" if meeting else "approve", reason="inspected the diff",
+                    expected_parent=parent, revision=candidate["revision"])
+    assert call("POST", path, json=decision | {"expected_parent": "sha256:" + "0" * 64}).status_code == 409
+    assert call("POST", path, json=decision | {"user_id": OWNER}).status_code == 422
+    assert call("POST", path, headers=headers("other"), json=decision).status_code == 403
+    assert call("GET", f"/runs/{run}").json()["data"]["run"]["review"] is None
+    from agentclaw.community.core.bot_genome.promotion.applier import RevisionApplier
+    from unittest.mock import Mock
 
-def test_restart_and_competing_claims_never_duplicate_an_assignment(tmp_path):
+    # Mock only delivery to the physical Bot; the ingress, SQL and Genome promotion are real.
+    applier = world.get(RevisionApplier)
+    start = Mock(return_value="ap_review")
+    monkeypatch.setattr(applier, "start", start)
+    reviewed = call("POST", path, json=decision)
+    assert reviewed.status_code == 200, reviewed.text
+    data = reviewed.json()["data"]
+    assert call("POST", path, json=decision).json()["data"] == data
+    assert call("POST", path, json=decision | {"decision": "approve" if meeting else "reject"}).status_code == 409
+    assert call("GET", f"/runs/{run}").json()["data"]["run"]["review"] == data["review"]
+    with avernet_tenant_scope(DEFAULT_AVERNET_TENANT):
+        assert registry.get_revision(bot, "active").revision.id == parent
+        if meeting:
+            assert data["promotion"] is None
+            start.assert_not_called()
+        else:
+            from agentclaw.community.core.apply_engine.completion import ApplyOutcome, StateCompletionHandlers
+            from agentclaw.community.core.apply_engine.outcomes import ApplyStatus
+            from agentclaw.community.core.bot_genome.compile import genome_state, GENOME_STATE_KIND
+
+            start.assert_called_once()
+            pid = data["review"]["authorization_id"]
+            assert data["promotion"] == {"id": pid, "status": "applying", "apply_id": "ap_review"}
+            world.get(StateCompletionHandlers)[GENOME_STATE_KIND].on_finished(
+                env=env, entity_id=ENTITY, bot_id=BOT, state=genome_state(pid),
+                outcome=ApplyOutcome("ap_review", ApplyStatus.SUCCEEDED, "fixture delivered"),
+            )
+            assert registry.get_revision(bot, "active").revision.id == candidate["revision"]
+            assert call("POST", path, json=decision).json()["data"]["promotion"]["status"] == "applied"
+            start.assert_called_once()
+
+
+def test_restart_and_competing_claims_never_duplicate_an_assignment(tmp_path, monkeypatch):
     from concurrent.futures import ThreadPoolExecutor
     from threading import Barrier
 
@@ -413,3 +455,18 @@ def test_restart_and_competing_claims_never_duplicate_an_assignment(tmp_path):
         following["fence"] != winner["fence"]
         and following["payload"]["stage"] == "strategy"
     )
+    completed = journal().move(following, "completed", following["payload"])
+    monkeypatch.setattr(
+        "agentclaw.community.core.repository.implementations.evolution_runs.time",
+        lambda: completed["deadline"] + 1,
+    )
+    review_sync = Barrier(2)
+
+    def review(decision):
+        review_sync.wait(timeout=10)
+        return journal().record_review(completed, {"decision": decision})
+
+    with ThreadPoolExecutor(2) as pool:
+        first, second = pool.map(review, ("approve", "reject"))
+    assert first == second == journal().get("scope", completed["id"])["payload"]["review"]
+    assert journal().claim("scope") is None

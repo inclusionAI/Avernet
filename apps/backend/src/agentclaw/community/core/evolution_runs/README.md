@@ -4,6 +4,8 @@ A scoped SQL row owns a run and its single current stage. Submit freezes the act
 
 The shared Genome read checks Bot-scoped provenance, not receipt size. After reading the blob, these smoke profiles reject meeting trees over 128 KiB or selected SOUL.md / SKILL.md inputs over 16 KiB before dispatch. These limits apply to the smoke job, not to stored Bot content; Backend still holds the fetched bytes in memory.
 
+After completion the current human Bot owner can bind one irreversible approve/reject decision to the exact run, candidate, parent and reason. SQL CAS records it independently of the sandbox deadline. Approval requires improvement and the still-admitted image pair; it reuses the persisted authorization ID on retries. Only Genome starts and settles the Apply. A saved approval alone is not proof of delivery; rejection never starts delivery.
+
 ## Context Boundary
 
 ```yaml
@@ -14,6 +16,7 @@ provides:
   - RunJournal
 consumes:
   - "GenomeRegistryProtocol — frozen inputs and candidate-only commits"
+  - "GenomePromotionServiceProtocol — explicit human delivery only"
   - "Binding and release repositories — immutable pair lookup"
 consumed_by:
   - "Bot-facing RSI handler and Backend lifecycle dispatcher"

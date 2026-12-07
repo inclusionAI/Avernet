@@ -1,7 +1,5 @@
 import { backendRequest } from '@/services/backendApi/httpClient';
 import {
-  applyRsiCandidate,
-  authorizeRsiPromotion,
   cancelRsiRun,
   getRsiBindings,
   getRsiEvidence,
@@ -60,18 +58,4 @@ test('completed is terminal but pending is not; no verdict-as-promotion inferenc
   for (const state of ['completed', 'failed', 'cancelled', 'budget_exhausted']) expect(isRsiTerminal(state)).toBe(true);
   expect(isRsiTerminal('running')).toBe(false);
   expect(isRsiTerminal('pending')).toBe(false);
-});
-
-test('manual authorization and Apply are distinct authenticated operations with no hidden retries', async () => {
-  const body = { revision_id: 'sha256:target', parent_revision_id: 'sha256:base', reason: 'human reason' };
-  await authorizeRsiPromotion(scope, 'sha256:candidate', 'explicit-key', body);
-  expect(request.mock.calls[0][0]).toContain('/candidates/sha256%3Acandidate:authorize-promotion');
-  expect(request.mock.calls[0][1]).toMatchObject({ method: 'POST', retryOnTransient: false,
-    headers: { 'Idempotency-Key': 'explicit-key' }, data: body,
-    params: { entity_id: scope.ownerId, user_id: scope.actorId } });
-  expect(request).toHaveBeenCalledTimes(1);
-  await applyRsiCandidate(scope, 'sha256:candidate', 'a'.repeat(32));
-  expect(request.mock.calls[1][0]).toContain('/candidates/sha256%3Acandidate:apply');
-  expect(request.mock.calls[1][1]).toMatchObject({ method: 'POST', retryOnTransient: false,
-    data: { authorization_id: 'a'.repeat(32) } });
 });

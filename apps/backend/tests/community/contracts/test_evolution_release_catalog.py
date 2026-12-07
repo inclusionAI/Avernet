@@ -11,9 +11,6 @@ from agentclaw.community.api.evolution_catalog_service import (
 from agentclaw.community.core.repository.protocols.evolution import (
     EvolutionReleaseRepositoryProtocol,
 )
-from agentclaw.community.di.evolution_control_config import (
-    EvolutionControlClientFactory,
-)
 from agentclaw.community.utils.avernet_tenant import DEFAULT_AVERNET_TENANT
 from tests.community.factories.evolution_control import (
     BOT,
@@ -67,7 +64,6 @@ def test_publish_and_read_without_upstream(world, app_with_testing_modules):
             "conformance": "pending",
         }
     ]
-    assert not world.get(EvolutionControlClientFactory).calls
     assert (
         not world.get(EvolutionCatalogServiceProtocol)
         .list_strategy_releases("another-tenant")
@@ -198,7 +194,7 @@ def test_independent_plugin_selection_pins_only_scoped_exact_versions(
         svc.resolve_pair(tenant, ref, "examples/hello@1.1.0").evaluator.image
         != pin.evaluator.image
     )
-    # Even if old upstream is configured, this catalog cannot silently use its registry.
+    # Publishing alone cannot enable execution.
     assert (
         client.post(
             CATALOG.replace("/strategies?", "/runs?"),
@@ -207,4 +203,3 @@ def test_independent_plugin_selection_pins_only_scoped_exact_versions(
         ).status_code
         == 503
     )
-    assert not world.get(EvolutionControlClientFactory).calls

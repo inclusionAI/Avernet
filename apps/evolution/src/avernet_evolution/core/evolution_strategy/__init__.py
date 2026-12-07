@@ -72,7 +72,6 @@ from .registration import (
     registration_from_json,
     validate_registration,
 )
-from .registry import InMemoryStrategyRegistry
 
 __all__ = [
     "CAPABILITIES",
@@ -102,7 +101,6 @@ __all__ = [
     "EvolutionError",
     "EvolutionStrategy",
     "ExitStatus",
-    "InMemoryStrategyRegistry",
     "InvalidCapabilityArguments",
     "LocalContext",
     "LocalWorkspace",

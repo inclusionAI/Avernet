@@ -15,7 +15,6 @@ from datetime import datetime
 from enum import StrEnum
 from typing import Any
 
-from avernet_genome.canonical import tree_digest
 from avernet_genome.gene_paths import covers, op_gene_path, overlaps
 from avernet_genome.mutation_scope import Scope, parse_scope
 from avernet_genome.patch_models import GenomePatch
@@ -139,12 +138,6 @@ class RegisteredStrategy:
 
     def definition(self, name: str) -> AgentDefinition | None:
         return next((entry for entry in self.definitions if entry.name == name), None)
-
-
-def definition_digest(files: dict[str, bytes]) -> str:
-    """Content hash of a definition directory, as the registry stores it."""
-
-    return tree_digest(sorted(files.items()))
 
 
 def validate_agent_definition(engine: Engine, files: dict[str, bytes]) -> list[str]:

@@ -23,10 +23,6 @@ import hashlib
 import json
 from typing import Any
 
-from avernet_genome.tree import (
-    canonical_tree_bytes,
-)
-
 #: The integer range RFC 8785 can represent exactly (IEEE double safe integers).
 MAX_SAFE_INTEGER = 2**53 - 1
 
@@ -72,11 +68,6 @@ def revision_id(spec: Any, policy: Any) -> str:
     return sha256_digest(
         canonicalize({"spec": as_json(spec), "policy": as_json(policy)})
     )
-
-
-def tree_digest(files: list[tuple[str, bytes]]) -> str:
-    """Digest of a directory: its ``acm-tree-v1`` encoding (README §3.4)."""
-    return sha256_digest(canonical_tree_bytes(files))
 
 
 _SEGMENT_SAFE = frozenset(

@@ -7,12 +7,12 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 jest.mock('@/hooks/useMediaQuery', () => ({ useMediaQuery: () => true }));
 jest.mock('@/components/rsi/GenomeBaselinePanel', () => ({ GenomeBaselinePanel: () => null }));
 jest.mock('@/components/rsi/RsiRunNavigation', () => ({
-  RsiReviewQueue: () => null, RsiRunList: () => null,
+  RsiRunList: () => null,
 }));
 jest.mock('@/components/rsi/RsiRunDetails', () => ({ RsiRunDetails: () => null }));
 jest.mock('@/services/rsi/service', () => ({
   getRsiBindings: jest.fn(), listRsiStrategies: jest.fn(), listRsiEvaluators: jest.fn(), listRsiRuns: jest.fn(),
-  getRsiReviewQueue: jest.fn(), submitRsiRun: jest.fn(), initializeGenomeBaseline: jest.fn(),
+  submitRsiRun: jest.fn(), initializeGenomeBaseline: jest.fn(),
   getRsiEvidence: jest.fn(), getRsiCandidates: jest.fn(), putRsiBindings: jest.fn(),
 }));
 const scope = { botId: 'bot-a', ownerId: 'owner', actorId: 'actor' };
@@ -38,7 +38,7 @@ beforeEach(() => {
   jest.mocked(api.getRsiBindings).mockResolvedValue({ bindings: [binding], etag: 'etag' });
   jest.mocked(api.listRsiStrategies).mockResolvedValue({ strategies: [] });
   jest.mocked(api.listRsiRuns).mockResolvedValue({ runs: [], total: 0 });
-  jest.mocked(api.getRsiReviewQueue).mockResolvedValue({ items: [], total: 0 });
+  jest.mocked(api.listRsiEvaluators).mockResolvedValue({ evaluators: [] });
   jest.mocked(api.getRsiEvidence).mockResolvedValue({ jobs: [], events: [], next_cursor: 0 });
   jest.mocked(api.getRsiCandidates).mockResolvedValue({ candidates: [] });
 });
@@ -133,7 +133,7 @@ test('backend draft chooses both registered versions without offering promotion'
   fireEvent.click(screen.getByRole('button', { name: '新增手动绑定示例' }));
   const field = screen.getByLabelText('绑定配置（完整 JSON 数组）') as HTMLTextAreaElement;
   expect(JSON.parse(field.value)[1]).toMatchObject({ strategy: 'examples/s@1', evaluator: 'examples/e@1', verification_profile: 'persona-heading-smoke@1' });
-  expect(api.getRsiReviewQueue).not.toHaveBeenCalled();
+  expect(screen.queryByRole('button', { name: /晋升|应用候选|Apply/i })).toBeNull();
 });
 
 test('meeting template requires an explicit spend ceiling and scopes the candidate to one existing member', async () => {

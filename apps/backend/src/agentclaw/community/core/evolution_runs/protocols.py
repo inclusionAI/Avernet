@@ -1,9 +1,18 @@
 import hashlib
 import json
 from abc import abstractmethod
-from typing import Any, Protocol, runtime_checkable
+from typing import Any, Literal, Protocol, runtime_checkable
 
 from avernet_genome.models import BotRef
+from pydantic import BaseModel, ConfigDict, Field
+
+
+class RunReviewBody(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    decision: Literal["approve", "reject"]
+    reason: str = Field(min_length=1, max_length=1000)
+    revision: str = Field(pattern=r"^sha256:[0-9a-f]{64}$")
+    expected_parent: str = Field(pattern=r"^sha256:[0-9a-f]{64}$")
 
 
 class RunConflict(Exception):
@@ -17,6 +26,7 @@ class RunJournal(Protocol):
     ) -> str: ...
     def get(self, scope: str, run: str) -> dict | None: ...
     def page(self, scope: str, page: int, size: int) -> tuple[int, list[dict]]: ...
+    def record_review(self, row: dict, decision: dict) -> dict: ...
     def claim(self, scope: str) -> dict | None: ...
     def move(self, row: dict, state: str, payload: dict[str, Any]) -> dict: ...
 
@@ -45,6 +55,16 @@ class EvolutionRunServiceProtocol(Protocol):
         body: dict,
         profiles: dict[str, tuple[str, str, str]],
     ) -> str: ...
+
+    @abstractmethod
+    async def review(
+        self,
+        row: dict,
+        bot: BotRef,
+        operator: str,
+        body: RunReviewBody,
+        profiles: dict[str, tuple[str, str, str]],
+    ) -> dict: ...
 
     @abstractmethod
     def assignment(self, row: dict) -> dict: ...

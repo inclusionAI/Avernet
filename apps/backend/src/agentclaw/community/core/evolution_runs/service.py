@@ -4,15 +4,8 @@ import asyncio
 import json
 from dataclasses import asdict
 from datetime import UTC, datetime
+from uuid import uuid4
 
-from agentclaw.community.core.bot_genome.genome_registry_protocol import (
-    GenomeRegistryProtocol,
-)
-from agentclaw.community.core.content_store.tree import decode_tree_bytes
-from agentclaw.community.core.repository.protocols.evolution import (
-    EvolutionBindingRepositoryProtocol,
-    EvolutionReleaseRepositoryProtocol,
-)
 from avernet_evolution.evaluation_wire import EvaluationInput, validated_score
 from avernet_evolution.smoke_profiles import (
     CASES,
@@ -22,22 +15,35 @@ from avernet_evolution.smoke_profiles import (
     parent_evidence,
 )
 from avernet_genome.gene_paths import persona_path
-from avernet_genome.models import (
-    BotRef,
-    Provenance,
-    ProvenanceKind,
-    RevisionStatus,
-    RunScope,
-)
 from avernet_genome.mutation_scope import (
     FrozenMutationScope,
     mutation_problems,
     resolve_scope,
 )
 from avernet_genome.patch_models import GenomePatch
-from injector import inject
+from injector import ProviderOf, inject
 
-from .protocols import EvolutionRunServiceProtocol, RunJournal, key
+from agentclaw.community.core.bot_genome.genome_registry_protocol import (
+    GenomeRegistryProtocol,
+)
+from agentclaw.community.core.bot_genome.models import (
+    BotRef,
+    Provenance,
+    ProvenanceKind,
+    RevisionStatus,
+    RunScope,
+)
+from agentclaw.community.core.bot_genome.promotion.promotion_service_protocol import (
+    GenomePromotionServiceProtocol,
+    ManualPromotionAuthorization,
+)
+from agentclaw.community.core.content_store.tree import decode_tree_bytes
+from agentclaw.community.core.repository.protocols.evolution import (
+    EvolutionBindingRepositoryProtocol,
+    EvolutionReleaseRepositoryProtocol,
+)
+
+from .protocols import EvolutionRunServiceProtocol, RunConflict, RunJournal, key
 
 
 class OfflineRuns(EvolutionRunServiceProtocol):
@@ -48,7 +54,9 @@ class OfflineRuns(EvolutionRunServiceProtocol):
         bindings: EvolutionBindingRepositoryProtocol,
         releases: EvolutionReleaseRepositoryProtocol,
         registry: GenomeRegistryProtocol,
+        promotions: ProviderOf[GenomePromotionServiceProtocol],
     ):
+        self.promotions = promotions
         self.journal, self.bindings, self.releases, self.registry = (
             journal,
             bindings,
@@ -153,6 +161,61 @@ class OfflineRuns(EvolutionRunServiceProtocol):
         return self.journal.submit(
             scope, submission, fingerprint, payload, budget["max_wall_clock_s"]
         )
+
+    async def review(self, row, bot, operator, body, profiles):
+        p = row["payload"]
+        candidate = p.get("candidate", {})
+        if (
+            row["state"] != "completed"
+            or bot.owner_id != operator
+            or p["bot"] != asdict(bot)
+            or candidate.get("revision") != body.revision
+            or p["parent"] != body.expected_parent
+            or p.get("verdict") not in {"improved", "not_improved"}
+        ):
+            raise RunConflict
+        approve = body.decision == "approve"
+        if approve and (
+            p["verdict"] != "improved"
+            or profiles.get(p["profile"])
+            != (p["strategy"]["image"], p["evaluator"]["image"], p["model"])
+        ):
+            raise RunConflict
+        intent = body.model_dump() | {"user_id": operator}
+        review = await asyncio.to_thread(
+            self.journal.record_review,
+            row,
+            intent
+            | {
+                "at": datetime.now(UTC).isoformat(),
+                **({"authorization_id": uuid4().hex} if approve else {}),
+            },
+        )
+        if any(review[k] != v for k, v in intent.items()):
+            raise RunConflict
+        if not approve:
+            return {"review": review, "promotion": None}
+        # Reuse the persisted capability after response loss. Only Genome may claim delivery.
+        auth = ManualPromotionAuthorization(
+            id=review["authorization_id"],
+            authorized_at=review["at"],
+            user_id=operator,
+            reason=review["reason"],
+            revision_id=body.revision,
+            parent_revision_id=p["parent"],
+            candidate_id=candidate["candidate_id"],
+            run_id=row["id"],
+            strategy=p["strategy"]["ref"],
+        )
+        receipt = await self.promotions.get().promote_manual(bot, auth)
+        return {
+            "review": review,
+            "promotion": {
+                "id": receipt.id,
+                "status": receipt.status.value,
+                "apply_id": receipt.apply_id,
+            },
+        }
 
     def assignment(self, row):
         p = row["payload"]

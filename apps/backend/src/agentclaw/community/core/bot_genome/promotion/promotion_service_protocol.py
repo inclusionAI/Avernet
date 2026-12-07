@@ -18,7 +18,7 @@ class ManualPromotionAuthorization(BaseModel):
     """Trusted control-plane authorization, not a verification verdict.
 
     Backend rechecks exact provenance, active CAS and live drift. Only built-in
-    human ADMIN ingress can supply this capability; strategies cannot obtain it.
+    human Bot owner ingress can supply this capability; strategies cannot obtain it.
     The immutable JSON is retained on the promotion for settlement and auditing.
     """
 

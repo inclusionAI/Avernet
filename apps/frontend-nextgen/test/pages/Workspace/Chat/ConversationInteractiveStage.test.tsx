@@ -2,7 +2,6 @@
 // Task 7 抽取回归测试:交互式(ChatPanel)主舞台从旧混合 Workspace 页迁出后,
 // 既有能力仍齐备 —— 选中「我发起的」会话贯通 session ID、任务上下文用登录 Human ID、
 // 文件/模型/任务控件保持可用;页面分支契约固化 origin=others 不渲染交互舞台。
-import { getCapabilities } from '@/capabilities';
 import type { ComposerCapabilitiesMenuProps } from '@/components/Workspace/TaskComposerMenu';
 import { useAgentComputePanelStore } from '@/stores/agentComputePanelStore';
 import { useRsiPanelStore } from '@/stores/rsiPanelStore';
@@ -281,8 +280,11 @@ function PageBranchHarness(props: {
   );
 }
 
+const runtimeWindow = window as { AVERNET_RUNTIME_CONFIG?: { RSI_ENABLED?: boolean } };
+const originalConfig = runtimeWindow.AVERNET_RUNTIME_CONFIG;
+
 beforeEach(() => {
-  jest.spyOn(getCapabilities(), 'getRsiEnabled').mockReturnValue({ status: 'available', value: true });
+  runtimeWindow.AVERNET_RUNTIME_CONFIG = { ...originalConfig, RSI_ENABLED: true };
   useAgentComputePanelStore.getState().reset();
   useRsiPanelStore.setState({ scope: undefined, attempts: {} });
   mockUseTaskExecution.mockClear();
@@ -294,6 +296,8 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  if (originalConfig === undefined) delete runtimeWindow.AVERNET_RUNTIME_CONFIG;
+  else runtimeWindow.AVERNET_RUNTIME_CONFIG = originalConfig;
   jest.restoreAllMocks();
 });
 
@@ -313,8 +317,8 @@ describe('交互式主舞台(mine / 好友 Bot 单聊)', () => {
     });
   });
 
-  it('关闭 RSI capability 时不装配入口', () => {
-    jest.spyOn(getCapabilities(), 'getRsiEnabled').mockReturnValue({ status: 'available', value: false });
+  it('未启用 RSI 时不装配入口', () => {
+    runtimeWindow.AVERNET_RUNTIME_CONFIG = {};
     render(<InteractiveStageHarness options={buildOptions()} />);
     expect(mockComposerMenuProps?.onEvolution).toBeUndefined();
   });

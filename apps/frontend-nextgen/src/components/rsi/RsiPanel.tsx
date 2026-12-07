@@ -1,5 +1,5 @@
 import { GenomeBaselinePanel } from '@/components/rsi/GenomeBaselinePanel';
-import { RsiReviewQueue, RsiRunList } from '@/components/rsi/RsiRunNavigation';
+import { RsiRunList } from '@/components/rsi/RsiRunNavigation';
 import { RsiRunDetails } from '@/components/rsi/RsiRunDetails';
 import { Button } from '@/components/ui/Button';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
@@ -8,7 +8,6 @@ import {
   getRsiBindings,
   getRsiCandidates,
   getRsiEvidence,
-  getRsiReviewQueue,
   initializeGenomeBaseline,
   listRsiRuns,
   listRsiStrategies,
@@ -18,7 +17,6 @@ import {
   type BindingDocument,
   type RsiCandidate,
   type RsiEvidence,
-  type RsiReviewItem,
   type RsiRun,
   type RsiStrategy,
 } from '@/services/rsi/service';
@@ -41,14 +39,12 @@ function RsiPanelBody({ scope }: { scope: RsiScope }) {
   const [meetingBudget, setMeetingBudget] = useState('');
   const meeting = chosenEvaluator.startsWith('examples/meeting-ifeval@');
   const validMeeting = chosenStrategy.startsWith('examples/meeting-llm@') && Number.isFinite(Number(meetingBudget)) && Number(meetingBudget) > 0;
-  const offline = document?.state === 'draft';
   const [bindingId, setBindingId] = useState('');
   const [runs, setRuns] = useState<RsiRun[]>([]);
   const [total, setTotal] = useState(0);
   const [runId, setRunId] = useState('');
   const [evidence, setEvidence] = useState<RsiEvidence | null>(null);
   const [candidates, setCandidates] = useState<RsiCandidate[] | null>(null);
-  const [reviewQueue, setReviewQueue] = useState<{ total: number; items: RsiReviewItem[] } | null>(null);
   const [error, setError] = useState('');
   const [baselineNote, setBaselineNote] = useState('');
   const [busy, setBusy] = useState(false);
@@ -66,7 +62,7 @@ function RsiPanelBody({ scope }: { scope: RsiScope }) {
   const loadConfiguration = useCallback(async () => {
     setLoaded(false);
     const [config, catalog] = await Promise.all([getRsiBindings(scope), listRsiStrategies(scope)]);
-    const evaluators = config.state === 'draft' ? (await listRsiEvaluators(scope)).evaluators : [];
+    const evaluators = (await listRsiEvaluators(scope)).evaluators;
     if (!alive.current) return;
     setEvaluationRefs(evaluators.map((item) => `${item.id}@${item.version}`));
     setChosenEvaluator('');
@@ -80,7 +76,7 @@ function RsiPanelBody({ scope }: { scope: RsiScope }) {
   }, [scope]);
   useEffect(() => {
     void loadConfiguration().catch((cause: unknown) => {
-      if (alive.current) setError(rsiErrorMessage(cause, '配置读取失败，请检查权限和 Evolution 路由。'));
+      if (alive.current) setError(rsiErrorMessage(cause, '配置读取失败，请检查 Bot 权限和 Backend RSI 配置。'));
     });
   }, [loadConfiguration]);
 
@@ -93,12 +89,10 @@ function RsiPanelBody({ scope }: { scope: RsiScope }) {
     const poll = async () => {
       try {
         const list = await listRsiRuns(scope);
-        const queue = offline ? null : await getRsiReviewQueue(scope).catch(() => null);
         const detail = runId ? await Promise.all([getRsiEvidence(scope, runId), getRsiCandidates(scope, runId)]) : null;
         if (!active) return;
         setRuns(list.runs);
         setTotal(list.total);
-        setReviewQueue(queue);
         if (detail) {
           setEvidence(detail[0]);
           setCandidates(detail[1].candidates);
@@ -114,7 +108,7 @@ function RsiPanelBody({ scope }: { scope: RsiScope }) {
       active = false;
       clearTimeout(timer);
     };
-  }, [scope, runId, loaded, offline]);
+  }, [scope, runId, loaded]);
 
   async function act(action: () => Promise<void>) {
     setBusy(true);
@@ -213,7 +207,7 @@ function RsiPanelBody({ scope }: { scope: RsiScope }) {
           <p className="text-xs text-muted-foreground">
             已注册：{strategies.map((item) => `${item.id}@${item.version}（${item.conformance}）`).join('、') || '无'}
           </p>
-          {offline && <>
+          {loaded && <>
             <label htmlFor="rsi-strategy-release">策略版本</label>
             <select id="rsi-strategy-release" className={field} value={chosenStrategy} onChange={(event) => setChosenStrategy(event.target.value)}>
               <option value="">选择已登记策略</option>
@@ -250,36 +244,16 @@ function RsiPanelBody({ scope }: { scope: RsiScope }) {
             </Button>
             <Button
               variant="outline"
-              disabled={!loaded || busy || dirty || Boolean(pending) || (offline && (!chosenStrategy || !chosenEvaluator || (meeting && !validMeeting)))}
+              disabled={!loaded || busy || dirty || Boolean(pending) || !chosenStrategy || !chosenEvaluator || (meeting && !validMeeting)}
               onClick={() => {
-                if (offline && document) {
-                  setDraft(pretty([...document.bindings, {
-                    id: `manual-${Date.now()}`, strategy: chosenStrategy, evaluator: chosenEvaluator,
-                    allowed_genes: [meeting ? 'skills/meeting-actions-local/SKILL.md' : 'persona/SOUL.md'],
-                    verification_profile: meeting ? 'eval-only/meeting-ifeval-mini@1' : 'persona-heading-smoke@1',
-                    budget: meeting ? { max_wall_clock_s: 1800, max_rollouts: 16, max_usd: Number(meetingBudget) }
-                      : { max_wall_clock_s: 600, max_usd: 0 },
-                  }]));
-                  return;
-                }
-                const strategy = strategies.find((item) => item.enabled);
-                if (!strategy || !document) return;
-                setDraft(
-                  pretty([
-                    ...document.bindings,
-                    {
-                      id: `manual-${Date.now()}`,
-                      strategy: `${strategy.id}@${strategy.version}`,
-                      trigger: { manual: true },
-                      parent: 'active',
-                      allowed_genes: ['persona'],
-                      verification_profile: 'rules-file@1',
-                      budget: { max_usd: 0.1, max_wall_clock_s: 60 },
-                      params: {},
-                      auto_promote_ceiling: null,
-                    },
-                  ]),
-                );
+                if (!document) return;
+                setDraft(pretty([...document.bindings, {
+                  id: `manual-${Date.now()}`, strategy: chosenStrategy, evaluator: chosenEvaluator,
+                  allowed_genes: [meeting ? 'skills/meeting-actions-local/SKILL.md' : 'persona/SOUL.md'],
+                  verification_profile: meeting ? 'eval-only/meeting-ifeval-mini@1' : 'persona-heading-smoke@1',
+                  budget: meeting ? { max_wall_clock_s: 1800, max_rollouts: 16, max_usd: Number(meetingBudget) }
+                    : { max_wall_clock_s: 600, max_usd: 0 },
+                }]));
               }}
             >
               新增手动绑定示例
@@ -315,7 +289,6 @@ function RsiPanelBody({ scope }: { scope: RsiScope }) {
             </p>
           ) : null}
         </section>
-        {!offline && <RsiReviewQueue queue={reviewQueue} onSelect={setRunId} />}
         <section className="space-y-2" aria-label="RSI运行记录">
           <h3 className="font-medium">
             最近运行（{runs.length}/{total}）

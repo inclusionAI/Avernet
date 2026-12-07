@@ -17,17 +17,23 @@ def test_strategy_selection_and_execution_surface():
     domains = DomainMap.from_config(
         config["upstreams"], variables=config["upstream_vars"]
     )
-    for suffix, methods in {
+    expected_operations = {
         "evaluators": {"get"},
         "strategies": {"get"},
         "bindings": {"get", "put"},
         "runs": {"get", "post"},
         "runs/{run_id}": {"get"},
+        "runs/{run_id}/review": {"post"},
         "runs/{run_id}/candidates": {"get"},
         "runs/{run_id}/evidence": {"get"},
         "runs/{run_id}/strategy-output": {"get"},
         "runs/{run_id}:cancel": {"post"},
-    }.items():
+    }
+    # One scoped review operation; no standalone RSI queue, promotion or Apply API.
+    assert {p for p in paths if p.startswith(f"{BASE}/")} == {
+        f"{BASE}/{suffix}" for suffix in expected_operations
+    }
+    for suffix, methods in expected_operations.items():
         template = f"{BASE}/{suffix}"
         assert set(paths[template]) == methods
         path = template.format(bot_id="bot-1", run_id="run-1")

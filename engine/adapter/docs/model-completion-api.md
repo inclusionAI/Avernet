@@ -10,7 +10,8 @@ API `OpenClawCompletionPort` from `plugin_api/openclaw/completion.py`.
 `POST /api/engine/models:complete` requires the `models.complete` capability.
 Like other Engine APIs this is an internal runtime surface: deploy it behind
 runtime/network admission, not as a public credential-free inference endpoint.
-Backend's Evolution callback performs operator admission before relaying here.
+This endpoint is independent of RSI: the meeting evaluation profile uses its
+host-side model connection and does not require an Engine callback.
 
 Input (unknown fields are rejected):
 
@@ -45,8 +46,7 @@ Supported: standalone JSON, explicitly configured HTTPS OpenAI-compatible
 `openai-completions` models, literal API-key/Bearer authentication. JSON5,
 includes/duplicate keys, environment secret references, OAuth/auth profiles,
 custom provider/model headers and other API dialects are not supported and do
-not silently fall back. Unsupported Bot deployments can use an explicitly
-configured platform manual provider instead.
+not silently fall back. Unsupported Bot deployments do not expose a working completion for that configuration.
 
 The request performs one non-streaming `/chat/completions` inference; no chat
 history, filesystem/tool execution, configuration writes or Bot mutation. The

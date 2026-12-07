@@ -1,6 +1,5 @@
 """Shared selector/frozen authorization contract, including multi-member bypasses."""
 
-from dataclasses import replace
 from types import SimpleNamespace as NS
 
 import pytest
@@ -14,12 +13,6 @@ from avernet_genome.mutation_scope import (
 )
 from avernet_genome.patch_models import GenomePatch
 from pydantic import ValidationError
-
-from avernet_evolution.core.evolution_strategy import (
-    InMemoryStrategyRegistry,
-    VersionExists,
-    registration_from_json,
-)
 
 
 def selectors(gene="skills", include="all", **kwargs):
@@ -128,23 +121,6 @@ def test_backend_inventory_is_an_independent_ownership_ceiling():
     forged = FrozenMutationScope(targets=(skill_path("center"),))
     op = {"op": "skill.update", "name": "center", "files": {"SKILL.md": "overwrite"}}
     assert mutation_problems(patch([op]), forged, inventory())
-
-
-@pytest.mark.asyncio
-async def test_capability_is_part_of_immutable_strategy_version():
-    registry = InMemoryStrategyRegistry()
-    original = registration_from_json(
-        {
-            "id": "reference/behavior-refinement",
-            "version": "1.0.0",
-            "runtime": {"kind": "in_process", "package": "reference.behavior"},
-            "mutation_capability": scope_json(selectors("persona")),
-        }
-    )
-    first = await registry.register(original, {})
-    assert await registry.register(original, {}) == first
-    with pytest.raises(VersionExists):
-        await registry.register(replace(original, mutation_capability=selectors()), {})
 
 
 def test_raw_skill_name_is_encoded_once_and_member_diffs_cannot_escape():

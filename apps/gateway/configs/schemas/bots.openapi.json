@@ -34049,7 +34049,28 @@
         "title": "ConfigManifestLocalSkillPackage",
         "type": "object"
       },
-      "Envelope_StrategyCatalog_": {
+      "BindingsBody": {
+        "additionalProperties": false,
+        "description": "Replace this Bot's complete strategy bindings using an If-Match precondition.",
+        "properties": {
+          "bindings": {
+            "description": "Complete binding list; each record is validated by the Evolution binding contract.",
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "maxItems": 100,
+            "title": "Bindings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "bindings"
+        ],
+        "title": "BindingsBody",
+        "type": "object"
+      },
+      "Envelope_EvaluatorCatalog_": {
         "description": "Uniform response wrapper for every endpoint: `code`/`message` say how the call went, `data` carries the payload named in the wrapper's title, and `request_id` identifies the request for support.",
         "properties": {
           "code": {
@@ -34061,7 +34082,7 @@
           "data": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/StrategyCatalog"
+                "$ref": "#/components/schemas/EvaluatorCatalog"
               },
               {
                 "type": "null"
@@ -34088,120 +34109,64 @@
           "data",
           "request_id"
         ],
-        "title": "Envelope[StrategyCatalog]",
+        "title": "Envelope[EvaluatorCatalog]",
         "type": "object"
       },
-      "StrategyCatalog": {
+      "EvaluatorCatalog": {
+        "description": "Evaluator releases visible in the current catalog, including releases not yet enabled.",
         "properties": {
-          "strategies": {
+          "evaluators": {
+            "description": "Registered evaluator versions; empty when none are visible.",
             "items": {
-              "$ref": "#/components/schemas/StrategyCatalogItem"
+              "$ref": "#/components/schemas/EvaluatorCatalogItem"
             },
-            "title": "Strategies",
-            "type": "array",
-            "description": "Registered strategy versions; empty when none are visible."
+            "title": "Evaluators",
+            "type": "array"
           }
         },
         "required": [
-          "strategies"
+          "evaluators"
         ],
-        "title": "StrategyCatalog",
-        "type": "object",
-        "description": "Strategy releases visible in the current catalog, including releases not yet enabled."
+        "title": "EvaluatorCatalog",
+        "type": "object"
       },
-      "StrategyCatalogItem": {
-        "description": "Public selection metadata; never contains an image, source code or credentials.",
+      "EvaluatorCatalogItem": {
+        "description": "One registered evaluator version and the part of a Bot it assesses.",
         "properties": {
           "conformance": {
+            "description": "Conformance check status for this evaluator version, such as pending.",
             "title": "Conformance",
-            "type": "string",
-            "description": "Conformance check status for this strategy version, such as pending."
+            "type": "string"
           },
           "enabled": {
+            "description": "Whether this evaluator version is enabled; registration alone does not enable it.",
             "title": "Enabled",
-            "type": "boolean",
-            "description": "Whether this strategy version is enabled; registration alone does not enable it."
+            "type": "boolean"
+          },
+          "gene": {
+            "description": "Bot genome component assessed by the evaluator, such as persona or skills.",
+            "title": "Gene",
+            "type": "string"
           },
           "id": {
+            "description": "Namespaced evaluator identifier. Pair it with the version to select a release.",
             "title": "Id",
-            "type": "string",
-            "description": "Namespaced strategy identifier. Pair it with the version to select a release."
-          },
-          "mutation_capability": {
-            "anyOf": [
-              {
-                "items": {
-                  "additionalProperties": true,
-                  "type": "object"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Mutation Capability",
-            "description": "Declared mutation targets and operations, or null if unspecified. This declaration does not grant write permission."
-          },
-          "needs": {
-            "additionalProperties": {
-              "additionalProperties": true,
-              "type": "object"
-            },
-            "title": "Needs",
-            "type": "object",
-            "description": "Capabilities requested by the strategy, keyed by versioned capability name."
-          },
-          "params_schema": {
-            "anyOf": [
-              {
-                "additionalProperties": true,
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Params Schema",
-            "description": "JSON Schema for strategy parameters, or null if none was declared."
+            "type": "string"
           },
           "version": {
+            "description": "Registered version of this evaluator.",
             "title": "Version",
-            "type": "string",
-            "description": "Registered version of this strategy."
+            "type": "string"
           }
         },
         "required": [
           "id",
           "version",
+          "gene",
           "enabled",
-          "conformance",
-          "needs",
-          "params_schema",
-          "mutation_capability"
+          "conformance"
         ],
-        "title": "StrategyCatalogItem",
-        "type": "object"
-      },
-      "BindingsBody": {
-        "additionalProperties": false,
-        "description": "Replace this Bot's complete strategy bindings using an If-Match precondition.",
-        "properties": {
-          "bindings": {
-            "description": "Complete binding list; each record is validated by the Evolution binding contract.",
-            "items": {
-              "additionalProperties": true,
-              "type": "object"
-            },
-            "maxItems": 100,
-            "title": "Bindings",
-            "type": "array"
-          }
-        },
-        "required": [
-          "bindings"
-        ],
-        "title": "BindingsBody",
+        "title": "EvaluatorCatalogItem",
         "type": "object"
       },
       "RunBody": {
@@ -34248,7 +34213,22 @@
         "title": "RunBody",
         "type": "object"
       },
-      "Envelope_EvaluatorCatalog_": {
+      "CancelBody": {
+        "additionalProperties": false,
+        "description": "Request cancellation without deleting the run or its execution evidence.",
+        "properties": {
+          "reason": {
+            "default": "user requested cancellation",
+            "description": "Auditable cancellation reason; must not include credentials or private conversation text.",
+            "maxLength": 500,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "title": "CancelBody",
+        "type": "object"
+      },
+      "Envelope_StrategyCatalog_": {
         "description": "Uniform response wrapper for every endpoint: `code`/`message` say how the call went, `data` carries the payload named in the wrapper's title, and `request_id` identifies the request for support.",
         "properties": {
           "code": {
@@ -34260,7 +34240,7 @@
           "data": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/EvaluatorCatalog"
+                "$ref": "#/components/schemas/StrategyCatalog"
               },
               {
                 "type": "null"
@@ -34287,79 +34267,246 @@
           "data",
           "request_id"
         ],
-        "title": "Envelope[EvaluatorCatalog]",
+        "title": "Envelope[StrategyCatalog]",
         "type": "object"
       },
-      "EvaluatorCatalog": {
+      "StrategyCatalog": {
+        "description": "Strategy releases visible in the current catalog, including releases not yet enabled.",
         "properties": {
-          "evaluators": {
+          "strategies": {
+            "description": "Registered strategy versions; empty when none are visible.",
             "items": {
-              "$ref": "#/components/schemas/EvaluatorCatalogItem"
+              "$ref": "#/components/schemas/StrategyCatalogItem"
             },
-            "title": "Evaluators",
-            "type": "array",
-            "description": "Registered evaluator versions; empty when none are visible."
+            "title": "Strategies",
+            "type": "array"
           }
         },
         "required": [
-          "evaluators"
+          "strategies"
         ],
-        "title": "EvaluatorCatalog",
-        "type": "object",
-        "description": "Evaluator releases visible in the current catalog, including releases not yet enabled."
+        "title": "StrategyCatalog",
+        "type": "object"
       },
-      "EvaluatorCatalogItem": {
+      "StrategyCatalogItem": {
+        "description": "Public selection metadata; never contains an image, source code or credentials.",
         "properties": {
           "conformance": {
+            "description": "Conformance check status for this strategy version, such as pending.",
             "title": "Conformance",
-            "type": "string",
-            "description": "Conformance check status for this evaluator version, such as pending."
+            "type": "string"
           },
           "enabled": {
+            "description": "Whether this strategy version is enabled; registration alone does not enable it.",
             "title": "Enabled",
-            "type": "boolean",
-            "description": "Whether this evaluator version is enabled; registration alone does not enable it."
-          },
-          "gene": {
-            "title": "Gene",
-            "type": "string",
-            "description": "Bot genome component assessed by the evaluator, such as persona or skills."
+            "type": "boolean"
           },
           "id": {
+            "description": "Namespaced strategy identifier. Pair it with the version to select a release.",
             "title": "Id",
-            "type": "string",
-            "description": "Namespaced evaluator identifier. Pair it with the version to select a release."
+            "type": "string"
+          },
+          "mutation_capability": {
+            "anyOf": [
+              {
+                "items": {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Declared mutation targets and operations, or null if unspecified. This declaration does not grant write permission.",
+            "title": "Mutation Capability"
+          },
+          "needs": {
+            "additionalProperties": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "description": "Capabilities requested by the strategy, keyed by versioned capability name.",
+            "title": "Needs",
+            "type": "object"
+          },
+          "params_schema": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "JSON Schema for strategy parameters, or null if none was declared.",
+            "title": "Params Schema"
           },
           "version": {
+            "description": "Registered version of this strategy.",
             "title": "Version",
-            "type": "string",
-            "description": "Registered version of this evaluator."
+            "type": "string"
           }
         },
         "required": [
           "id",
           "version",
-          "gene",
           "enabled",
-          "conformance"
+          "conformance",
+          "needs",
+          "params_schema",
+          "mutation_capability"
         ],
-        "title": "EvaluatorCatalogItem",
-        "type": "object",
-        "description": "One registered evaluator version and the part of a Bot it assesses."
+        "title": "StrategyCatalogItem",
+        "type": "object"
       },
-      "CancelBody": {
-        "additionalProperties": false,
-        "description": "Request cancellation without deleting the run or its execution evidence.",
+      "Envelope_BaselineInitialized_": {
+        "description": "Uniform response wrapper for every endpoint: `code`/`message` say how the call went, `data` carries the payload named in the wrapper's title, and `request_id` identifies the request for support.",
         "properties": {
-          "reason": {
-            "default": "user requested cancellation",
-            "description": "Auditable cancellation reason; must not include credentials or private conversation text.",
-            "maxLength": 500,
-            "title": "Reason",
+          "code": {
+            "description": "6-digit code: HTTP status (3) + business subcode (3).",
+            "example": 200000,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BaselineInitialized"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Response payload; present but null on errors or empty results."
+          },
+          "message": {
+            "description": "Human-readable status; always English (e.g. \"OK\").",
+            "example": "OK",
+            "title": "Message",
+            "type": "string"
+          },
+          "request_id": {
+            "description": "Trace id; mirrors the X-Trace-Id response header.",
+            "example": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d",
+            "title": "Request Id",
             "type": "string"
           }
         },
-        "title": "CancelBody",
+        "required": [
+          "code",
+          "message",
+          "data",
+          "request_id"
+        ],
+        "title": "Envelope[BaselineInitialized]",
+        "type": "object"
+      },
+      "BaselineInitialized": {
+        "description": "The initial `active` baseline: where it points, and whether this call created it.",
+        "properties": {
+          "created": {
+            "description": "True when this call recorded and named the baseline; False when `active` already existed.",
+            "title": "Created",
+            "type": "boolean"
+          },
+          "revision": {
+            "description": "The revision `active` points at, `sha256:<hex64>`.",
+            "title": "Revision",
+            "type": "string"
+          }
+        },
+        "required": [
+          "revision",
+          "created"
+        ],
+        "title": "BaselineInitialized",
+        "type": "object"
+      },
+      "Envelope_GenomeDriftResult_": {
+        "description": "Uniform response wrapper for every endpoint: `code`/`message` say how the call went, `data` carries the payload named in the wrapper's title, and `request_id` identifies the request for support.",
+        "properties": {
+          "code": {
+            "description": "6-digit code: HTTP status (3) + business subcode (3).",
+            "example": 200000,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GenomeDriftResult"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Response payload; present but null on errors or empty results."
+          },
+          "message": {
+            "description": "Human-readable status; always English (e.g. \"OK\").",
+            "example": "OK",
+            "title": "Message",
+            "type": "string"
+          },
+          "request_id": {
+            "description": "Trace id; mirrors the X-Trace-Id response header.",
+            "example": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d",
+            "title": "Request Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message",
+          "data",
+          "request_id"
+        ],
+        "title": "Envelope[GenomeDriftResult]",
+        "type": "object"
+      },
+      "GenomeDriftResult": {
+        "description": "Read-only drift observation, without recording content or moving refs.",
+        "properties": {
+          "drift": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GenomeDriftPayload"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Observed mismatch, or null when no drift or no active baseline exists."
+          }
+        },
+        "required": [
+          "drift"
+        ],
+        "title": "GenomeDriftResult",
+        "type": "object"
+      },
+      "GenomeDriftPayload": {
+        "description": "Observed hashes only; this operation records no revision and moves no ref.",
+        "properties": {
+          "active": {
+            "description": "Active baseline revision digest used for the comparison.",
+            "title": "Active",
+            "type": "string"
+          },
+          "observed": {
+            "description": "Digest of the Bot's currently observed state; differs when drift exists.",
+            "title": "Observed",
+            "type": "string"
+          }
+        },
+        "required": [
+          "active",
+          "observed"
+        ],
+        "title": "GenomeDriftPayload",
         "type": "object"
       },
       "Envelope_GenomeRefsPayload_": {
@@ -34623,7 +34770,7 @@
                 "type": "null"
               }
             ],
-            "description": "A unified diff (hunks only) for a modified UTF-8 text file or an added/removed local Skill package member, within the size limit; null otherwise.",
+            "description": "A unified diff (hunks only) for a modified UTF-8 text file; null otherwise.",
             "title": "Diff"
           },
           "gene": {
@@ -34649,151 +34796,41 @@
         "title": "GeneChangePayload",
         "type": "object"
       },
-      "Envelope_GenomeDriftResult_": {
-        "description": "Uniform response wrapper for every endpoint: `code`/`message` say how the call went, `data` carries the payload named in the wrapper's title, and `request_id` identifies the request for support.",
+      "RunReviewBody": {
+        "additionalProperties": false,
         "properties": {
-          "code": {
-            "description": "6-digit code: HTTP status (3) + business subcode (3).",
-            "example": 200000,
-            "title": "Code",
-            "type": "integer"
-          },
-          "data": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/GenomeDriftResult"
-              },
-              {
-                "type": "null"
-              }
+          "decision": {
+            "enum": [
+              "approve",
+              "reject"
             ],
-            "description": "Response payload; present but null on errors or empty results."
-          },
-          "message": {
-            "description": "Human-readable status; always English (e.g. \"OK\").",
-            "example": "OK",
-            "title": "Message",
+            "title": "Decision",
             "type": "string"
           },
-          "request_id": {
-            "description": "Trace id; mirrors the X-Trace-Id response header.",
-            "example": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d",
-            "title": "Request Id",
-            "type": "string"
-          }
-        },
-        "required": [
-          "code",
-          "message",
-          "data",
-          "request_id"
-        ],
-        "title": "Envelope[GenomeDriftResult]",
-        "type": "object"
-      },
-      "GenomeDriftResult": {
-        "description": "Read-only drift observation, without recording content or moving refs.",
-        "properties": {
-          "drift": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/GenomeDriftPayload"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Observed mismatch, or null when no drift or no active baseline exists."
-          }
-        },
-        "required": [
-          "drift"
-        ],
-        "title": "GenomeDriftResult",
-        "type": "object"
-      },
-      "GenomeDriftPayload": {
-        "description": "Observed hashes only; this operation records no revision and moves no ref.",
-        "properties": {
-          "active": {
-            "description": "Active baseline revision digest used for the comparison.",
-            "title": "Active",
+          "expected_parent": {
+            "pattern": "^sha256:[0-9a-f]{64}$",
+            "title": "Expected Parent",
             "type": "string"
           },
-          "observed": {
-            "description": "Digest of the Bot's currently observed state; differs when drift exists.",
-            "title": "Observed",
+          "reason": {
+            "maxLength": 1000,
+            "minLength": 1,
+            "title": "Reason",
             "type": "string"
-          }
-        },
-        "required": [
-          "active",
-          "observed"
-        ],
-        "title": "GenomeDriftPayload",
-        "type": "object"
-      },
-      "Envelope_BaselineInitialized_": {
-        "description": "Uniform response wrapper for every endpoint: `code`/`message` say how the call went, `data` carries the payload named in the wrapper's title, and `request_id` identifies the request for support.",
-        "properties": {
-          "code": {
-            "description": "6-digit code: HTTP status (3) + business subcode (3).",
-            "example": 200000,
-            "title": "Code",
-            "type": "integer"
-          },
-          "data": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/BaselineInitialized"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Response payload; present but null on errors or empty results."
-          },
-          "message": {
-            "description": "Human-readable status; always English (e.g. \"OK\").",
-            "example": "OK",
-            "title": "Message",
-            "type": "string"
-          },
-          "request_id": {
-            "description": "Trace id; mirrors the X-Trace-Id response header.",
-            "example": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d",
-            "title": "Request Id",
-            "type": "string"
-          }
-        },
-        "required": [
-          "code",
-          "message",
-          "data",
-          "request_id"
-        ],
-        "title": "Envelope[BaselineInitialized]",
-        "type": "object"
-      },
-      "BaselineInitialized": {
-        "description": "The initial `active` baseline: where it points, and whether this call created it.",
-        "properties": {
-          "created": {
-            "description": "True when this call recorded and named the baseline; False when `active` already existed.",
-            "title": "Created",
-            "type": "boolean"
           },
           "revision": {
-            "description": "The revision `active` points at, `sha256:<hex64>`.",
+            "pattern": "^sha256:[0-9a-f]{64}$",
             "title": "Revision",
             "type": "string"
           }
         },
         "required": [
+          "decision",
+          "reason",
           "revision",
-          "created"
+          "expected_parent"
         ],
-        "title": "BaselineInitialized",
+        "title": "RunReviewBody",
         "type": "object"
       }
     }
@@ -121406,227 +121443,6 @@
         ]
       }
     },
-    "/openapi/v1/bots/{bot_id}/evolution/strategies": {
-      "get": {
-        "operationId": "strategies_openapi_v1_bots__bot_id__evolution_strategies_get",
-        "parameters": [
-          {
-            "description": "The bot this operation addresses — its `bot_id` as issued at creation and returned by the bots listing, e.g. `20260813_a7k2m9p1`.",
-            "in": "path",
-            "name": "bot_id",
-            "required": true,
-            "schema": {
-              "description": "The bot this operation addresses — its `bot_id` as issued at creation and returned by the bots listing, e.g. `20260813_a7k2m9p1`.",
-              "title": "Bot Id",
-              "type": "string"
-            }
-          },
-          {
-            "description": "The end user this request acts for. Every read and write is scoped to it. A caller authenticated as a person must name themselves; naming another user is refused (403). An application calling with its own credential and no end user names the user who authorized it, and reaches only what that user has authorized it for — anything else is answered exactly as if it did not exist (404).",
-            "in": "query",
-            "name": "user_id",
-            "required": true,
-            "schema": {
-              "description": "The end user this request acts for. Every read and write is scoped to it. A caller authenticated as a person must name themselves; naming another user is refused (403). An application calling with its own credential and no end user names the user who authorized it, and reaches only what that user has authorized it for — anything else is answered exactly as if it did not exist (404).",
-              "minLength": 1,
-              "title": "User Id",
-              "type": "string"
-            }
-          },
-          {
-            "description": "The owner of the bot this request addresses. Defaults to the caller — name it only to operate a bot shared with you. The caller must be the bot's owner or a collaborator on it; anyone else is answered exactly as if the bot did not exist (404).",
-            "in": "query",
-            "name": "entity_id",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "minLength": 1,
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "The owner of the bot this request addresses. Defaults to the caller — name it only to operate a bot shared with you. The caller must be the bot's owner or a collaborator on it; anyone else is answered exactly as if the bot did not exist (404).",
-              "title": "Entity Id"
-            }
-          },
-          {
-            "deprecated": true,
-            "description": "Deprecated: the former name of entity_id, read only while entity_id is absent, and refused (422) when both are sent with different values. Migrate to entity_id; this parameter will be removed.",
-            "in": "query",
-            "name": "owner_id",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "minLength": 1,
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "deprecated": true,
-              "description": "Deprecated: the former name of entity_id, read only while entity_id is absent, and refused (422) when both are sent with different values. Migrate to entity_id; this parameter will be removed.",
-              "title": "Owner Id"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Envelope_StrategyCatalog_"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "example": {
-                  "code": 400000,
-                  "message": "Bad Request",
-                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
-                },
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            },
-            "description": "Invalid request"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "example": {
-                  "code": 401000,
-                  "message": "Unauthorized",
-                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
-                },
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            },
-            "description": "Missing or invalid credentials"
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "example": {
-                  "code": 403000,
-                  "message": "Forbidden",
-                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
-                },
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            },
-            "description": "The user_id names a user the authenticated caller may not act for"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "example": {
-                  "code": 404000,
-                  "message": "Not found",
-                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
-                },
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            },
-            "description": "Not found — also returned when the resource exists but does not belong to the caller"
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "example": {
-                  "code": 409000,
-                  "message": "Conflict",
-                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
-                },
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            },
-            "description": "Conflicts with current state"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "example": {
-                  "code": 422000,
-                  "message": "Invalid request",
-                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
-                },
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            },
-            "description": "Request failed validation"
-          },
-          "500": {
-            "content": {
-              "application/json": {
-                "example": {
-                  "code": 500000,
-                  "message": "Internal Server Error",
-                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
-                },
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            },
-            "description": "Internal error"
-          },
-          "502": {
-            "content": {
-              "application/json": {
-                "example": {
-                  "code": 502000,
-                  "message": "Bad Gateway",
-                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
-                },
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            },
-            "description": "Upstream service error"
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "example": {
-                  "code": 503000,
-                  "message": "Service Unavailable",
-                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
-                },
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            },
-            "description": "Temporarily unavailable"
-          }
-        },
-        "summary": "List strategy versions for this Bot",
-        "tags": [
-          "evolution"
-        ]
-      }
-    },
     "/openapi/v1/bots/{bot_id}/evolution/bindings": {
       "get": {
         "operationId": "bindings_openapi_v1_bots__bot_id__evolution_bindings_get",
@@ -122097,6 +121913,227 @@
           }
         },
         "summary": "Put Bindings",
+        "tags": [
+          "evolution"
+        ]
+      }
+    },
+    "/openapi/v1/bots/{bot_id}/evolution/evaluators": {
+      "get": {
+        "operationId": "evaluators_openapi_v1_bots__bot_id__evolution_evaluators_get",
+        "parameters": [
+          {
+            "description": "The bot this operation addresses — its `bot_id` as issued at creation and returned by the bots listing, e.g. `20260813_a7k2m9p1`.",
+            "in": "path",
+            "name": "bot_id",
+            "required": true,
+            "schema": {
+              "description": "The bot this operation addresses — its `bot_id` as issued at creation and returned by the bots listing, e.g. `20260813_a7k2m9p1`.",
+              "title": "Bot Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The end user this request acts for. Every read and write is scoped to it. A caller authenticated as a person must name themselves; naming another user is refused (403). An application calling with its own credential and no end user names the user who authorized it, and reaches only what that user has authorized it for — anything else is answered exactly as if it did not exist (404).",
+            "in": "query",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "description": "The end user this request acts for. Every read and write is scoped to it. A caller authenticated as a person must name themselves; naming another user is refused (403). An application calling with its own credential and no end user names the user who authorized it, and reaches only what that user has authorized it for — anything else is answered exactly as if it did not exist (404).",
+              "minLength": 1,
+              "title": "User Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The owner of the bot this request addresses. Defaults to the caller — name it only to operate a bot shared with you. The caller must be the bot's owner or a collaborator on it; anyone else is answered exactly as if the bot did not exist (404).",
+            "in": "query",
+            "name": "entity_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The owner of the bot this request addresses. Defaults to the caller — name it only to operate a bot shared with you. The caller must be the bot's owner or a collaborator on it; anyone else is answered exactly as if the bot did not exist (404).",
+              "title": "Entity Id"
+            }
+          },
+          {
+            "deprecated": true,
+            "description": "Deprecated: the former name of entity_id, read only while entity_id is absent, and refused (422) when both are sent with different values. Migrate to entity_id; this parameter will be removed.",
+            "in": "query",
+            "name": "owner_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "deprecated": true,
+              "description": "Deprecated: the former name of entity_id, read only while entity_id is absent, and refused (422) when both are sent with different values. Migrate to entity_id; this parameter will be removed.",
+              "title": "Owner Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_EvaluatorCatalog_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 400000,
+                  "message": "Bad Request",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 401000,
+                  "message": "Unauthorized",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Missing or invalid credentials"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 403000,
+                  "message": "Forbidden",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The user_id names a user the authenticated caller may not act for"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 404000,
+                  "message": "Not found",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not found — also returned when the resource exists but does not belong to the caller"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 409000,
+                  "message": "Conflict",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Conflicts with current state"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 422000,
+                  "message": "Invalid request",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Request failed validation"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 500000,
+                  "message": "Internal Server Error",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Internal error"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 502000,
+                  "message": "Bad Gateway",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Upstream service error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 503000,
+                  "message": "Service Unavailable",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Temporarily unavailable"
+          }
+        },
+        "summary": "List evaluation method versions for this Bot",
         "tags": [
           "evolution"
         ]
@@ -122820,10 +122857,21 @@
         ]
       }
     },
-    "/openapi/v1/bots/{bot_id}/evolution/evaluators": {
+    "/openapi/v1/bots/{bot_id}/evolution/runs/{run_id}/candidates": {
       "get": {
-        "operationId": "evaluators_openapi_v1_bots__bot_id__evolution_evaluators_get",
+        "operationId": "candidates_openapi_v1_bots__bot_id__evolution_runs__run_id__candidates_get",
         "parameters": [
+          {
+            "description": "Evolution run ID scoped to the addressed Bot.",
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "description": "Evolution run ID scoped to the addressed Bot.",
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
           {
             "description": "The bot this operation addresses — its `bot_id` as issued at creation and returned by the bots listing, e.g. `20260813_a7k2m9p1`.",
             "in": "path",
@@ -122893,7 +122941,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Envelope_EvaluatorCatalog_"
+                  "$ref": "#/components/schemas/Envelope_dict_str__Any__"
                 }
               }
             },
@@ -123035,7 +123083,7 @@
             "description": "Temporarily unavailable"
           }
         },
-        "summary": "List evaluation method versions for this Bot",
+        "summary": "Candidates",
         "tags": [
           "evolution"
         ]
@@ -123281,238 +123329,6 @@
           }
         },
         "summary": "Evidence",
-        "tags": [
-          "evolution"
-        ]
-      }
-    },
-    "/openapi/v1/bots/{bot_id}/evolution/runs/{run_id}/candidates": {
-      "get": {
-        "operationId": "candidates_openapi_v1_bots__bot_id__evolution_runs__run_id__candidates_get",
-        "parameters": [
-          {
-            "description": "Evolution run ID scoped to the addressed Bot.",
-            "in": "path",
-            "name": "run_id",
-            "required": true,
-            "schema": {
-              "description": "Evolution run ID scoped to the addressed Bot.",
-              "title": "Run Id",
-              "type": "string"
-            }
-          },
-          {
-            "description": "The bot this operation addresses — its `bot_id` as issued at creation and returned by the bots listing, e.g. `20260813_a7k2m9p1`.",
-            "in": "path",
-            "name": "bot_id",
-            "required": true,
-            "schema": {
-              "description": "The bot this operation addresses — its `bot_id` as issued at creation and returned by the bots listing, e.g. `20260813_a7k2m9p1`.",
-              "title": "Bot Id",
-              "type": "string"
-            }
-          },
-          {
-            "description": "The end user this request acts for. Every read and write is scoped to it. A caller authenticated as a person must name themselves; naming another user is refused (403). An application calling with its own credential and no end user names the user who authorized it, and reaches only what that user has authorized it for — anything else is answered exactly as if it did not exist (404).",
-            "in": "query",
-            "name": "user_id",
-            "required": true,
-            "schema": {
-              "description": "The end user this request acts for. Every read and write is scoped to it. A caller authenticated as a person must name themselves; naming another user is refused (403). An application calling with its own credential and no end user names the user who authorized it, and reaches only what that user has authorized it for — anything else is answered exactly as if it did not exist (404).",
-              "minLength": 1,
-              "title": "User Id",
-              "type": "string"
-            }
-          },
-          {
-            "description": "The owner of the bot this request addresses. Defaults to the caller — name it only to operate a bot shared with you. The caller must be the bot's owner or a collaborator on it; anyone else is answered exactly as if the bot did not exist (404).",
-            "in": "query",
-            "name": "entity_id",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "minLength": 1,
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "The owner of the bot this request addresses. Defaults to the caller — name it only to operate a bot shared with you. The caller must be the bot's owner or a collaborator on it; anyone else is answered exactly as if the bot did not exist (404).",
-              "title": "Entity Id"
-            }
-          },
-          {
-            "deprecated": true,
-            "description": "Deprecated: the former name of entity_id, read only while entity_id is absent, and refused (422) when both are sent with different values. Migrate to entity_id; this parameter will be removed.",
-            "in": "query",
-            "name": "owner_id",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "minLength": 1,
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "deprecated": true,
-              "description": "Deprecated: the former name of entity_id, read only while entity_id is absent, and refused (422) when both are sent with different values. Migrate to entity_id; this parameter will be removed.",
-              "title": "Owner Id"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Envelope_dict_str__Any__"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "example": {
-                  "code": 400000,
-                  "message": "Bad Request",
-                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
-                },
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            },
-            "description": "Invalid request"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "example": {
-                  "code": 401000,
-                  "message": "Unauthorized",
-                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
-                },
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            },
-            "description": "Missing or invalid credentials"
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "example": {
-                  "code": 403000,
-                  "message": "Forbidden",
-                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
-                },
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            },
-            "description": "The user_id names a user the authenticated caller may not act for"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "example": {
-                  "code": 404000,
-                  "message": "Not found",
-                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
-                },
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            },
-            "description": "Not found — also returned when the resource exists but does not belong to the caller"
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "example": {
-                  "code": 409000,
-                  "message": "Conflict",
-                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
-                },
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            },
-            "description": "Conflicts with current state"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "example": {
-                  "code": 422000,
-                  "message": "Invalid request",
-                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
-                },
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            },
-            "description": "Request failed validation"
-          },
-          "500": {
-            "content": {
-              "application/json": {
-                "example": {
-                  "code": 500000,
-                  "message": "Internal Server Error",
-                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
-                },
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            },
-            "description": "Internal error"
-          },
-          "502": {
-            "content": {
-              "application/json": {
-                "example": {
-                  "code": 502000,
-                  "message": "Bad Gateway",
-                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
-                },
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            },
-            "description": "Upstream service error"
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "example": {
-                  "code": 503000,
-                  "message": "Service Unavailable",
-                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
-                },
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            },
-            "description": "Temporarily unavailable"
-          }
-        },
-        "summary": "Candidates",
         "tags": [
           "evolution"
         ]
@@ -123992,6 +123808,671 @@
         ]
       }
     },
+    "/openapi/v1/bots/{bot_id}/evolution/strategies": {
+      "get": {
+        "operationId": "strategies_openapi_v1_bots__bot_id__evolution_strategies_get",
+        "parameters": [
+          {
+            "description": "The bot this operation addresses — its `bot_id` as issued at creation and returned by the bots listing, e.g. `20260813_a7k2m9p1`.",
+            "in": "path",
+            "name": "bot_id",
+            "required": true,
+            "schema": {
+              "description": "The bot this operation addresses — its `bot_id` as issued at creation and returned by the bots listing, e.g. `20260813_a7k2m9p1`.",
+              "title": "Bot Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The end user this request acts for. Every read and write is scoped to it. A caller authenticated as a person must name themselves; naming another user is refused (403). An application calling with its own credential and no end user names the user who authorized it, and reaches only what that user has authorized it for — anything else is answered exactly as if it did not exist (404).",
+            "in": "query",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "description": "The end user this request acts for. Every read and write is scoped to it. A caller authenticated as a person must name themselves; naming another user is refused (403). An application calling with its own credential and no end user names the user who authorized it, and reaches only what that user has authorized it for — anything else is answered exactly as if it did not exist (404).",
+              "minLength": 1,
+              "title": "User Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The owner of the bot this request addresses. Defaults to the caller — name it only to operate a bot shared with you. The caller must be the bot's owner or a collaborator on it; anyone else is answered exactly as if the bot did not exist (404).",
+            "in": "query",
+            "name": "entity_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The owner of the bot this request addresses. Defaults to the caller — name it only to operate a bot shared with you. The caller must be the bot's owner or a collaborator on it; anyone else is answered exactly as if the bot did not exist (404).",
+              "title": "Entity Id"
+            }
+          },
+          {
+            "deprecated": true,
+            "description": "Deprecated: the former name of entity_id, read only while entity_id is absent, and refused (422) when both are sent with different values. Migrate to entity_id; this parameter will be removed.",
+            "in": "query",
+            "name": "owner_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "deprecated": true,
+              "description": "Deprecated: the former name of entity_id, read only while entity_id is absent, and refused (422) when both are sent with different values. Migrate to entity_id; this parameter will be removed.",
+              "title": "Owner Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_StrategyCatalog_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 400000,
+                  "message": "Bad Request",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 401000,
+                  "message": "Unauthorized",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Missing or invalid credentials"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 403000,
+                  "message": "Forbidden",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The user_id names a user the authenticated caller may not act for"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 404000,
+                  "message": "Not found",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not found — also returned when the resource exists but does not belong to the caller"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 409000,
+                  "message": "Conflict",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Conflicts with current state"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 422000,
+                  "message": "Invalid request",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Request failed validation"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 500000,
+                  "message": "Internal Server Error",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Internal error"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 502000,
+                  "message": "Bad Gateway",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Upstream service error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 503000,
+                  "message": "Service Unavailable",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Temporarily unavailable"
+          }
+        },
+        "summary": "List strategy versions for this Bot",
+        "tags": [
+          "evolution"
+        ]
+      }
+    },
+    "/openapi/v1/bots/{bot_id}/genome/baseline:initialize": {
+      "post": {
+        "description": "Name the bot's current state the `active` baseline when there is none (RSI cold start).\n\n`201` when this call recorded the baseline, `200` when one already\nexisted — retries and concurrent first saves are safe. Unlike a\npromotion nothing is applied: the recorded revision IS the bot's\ncurrent state. A `422` names what cannot be captured.",
+        "operationId": "initialize_bot_genome_baseline",
+        "parameters": [
+          {
+            "description": "The bot this operation addresses — its `bot_id` as issued at creation and returned by the bots listing, e.g. `20260813_a7k2m9p1`.",
+            "in": "path",
+            "name": "bot_id",
+            "required": true,
+            "schema": {
+              "description": "The bot this operation addresses — its `bot_id` as issued at creation and returned by the bots listing, e.g. `20260813_a7k2m9p1`.",
+              "title": "Bot Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The end user this request acts for. Every read and write is scoped to it. A caller authenticated as a person must name themselves; naming another user is refused (403). An application calling with its own credential and no end user names the user who authorized it, and reaches only what that user has authorized it for — anything else is answered exactly as if it did not exist (404).",
+            "in": "query",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "description": "The end user this request acts for. Every read and write is scoped to it. A caller authenticated as a person must name themselves; naming another user is refused (403). An application calling with its own credential and no end user names the user who authorized it, and reaches only what that user has authorized it for — anything else is answered exactly as if it did not exist (404).",
+              "minLength": 1,
+              "title": "User Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The owner of the bot this request addresses. Defaults to the caller — name it only to operate a bot shared with you. The caller must be the bot's owner or a collaborator on it; anyone else is answered exactly as if the bot did not exist (404).",
+            "in": "query",
+            "name": "entity_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The owner of the bot this request addresses. Defaults to the caller — name it only to operate a bot shared with you. The caller must be the bot's owner or a collaborator on it; anyone else is answered exactly as if the bot did not exist (404).",
+              "title": "Entity Id"
+            }
+          },
+          {
+            "deprecated": true,
+            "description": "Deprecated: the former name of entity_id, read only while entity_id is absent, and refused (422) when both are sent with different values. Migrate to entity_id; this parameter will be removed.",
+            "in": "query",
+            "name": "owner_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "deprecated": true,
+              "description": "Deprecated: the former name of entity_id, read only while entity_id is absent, and refused (422) when both are sent with different values. Migrate to entity_id; this parameter will be removed.",
+              "title": "Owner Id"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_BaselineInitialized_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 400000,
+                  "message": "Bad Request",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 401000,
+                  "message": "Unauthorized",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Missing or invalid credentials"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 403000,
+                  "message": "Forbidden",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The user_id names a user the authenticated caller may not act for"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 404000,
+                  "message": "Not found",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not found — also returned when the resource exists but does not belong to the caller"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 409000,
+                  "message": "Conflict",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Conflicts with current state"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 422000,
+                  "message": "Invalid request",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Request failed validation"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 500000,
+                  "message": "Internal Server Error",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Internal error"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 502000,
+                  "message": "Bad Gateway",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Upstream service error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 503000,
+                  "message": "Service Unavailable",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Temporarily unavailable"
+          }
+        },
+        "summary": "Initialize Bot Genome Baseline",
+        "tags": [
+          "bots"
+        ]
+      }
+    },
+    "/openapi/v1/bots/{bot_id}/genome/drift": {
+      "get": {
+        "description": "Read live drift without capturing, recording or reconciling the bot.\n\nNull means no observed drift (also when active is absent). Consumers that\nrequire a baseline must separately resolve active and reject its absence.",
+        "operationId": "get_bot_genome_drift",
+        "parameters": [
+          {
+            "description": "The bot this operation addresses — its `bot_id` as issued at creation and returned by the bots listing, e.g. `20260813_a7k2m9p1`.",
+            "in": "path",
+            "name": "bot_id",
+            "required": true,
+            "schema": {
+              "description": "The bot this operation addresses — its `bot_id` as issued at creation and returned by the bots listing, e.g. `20260813_a7k2m9p1`.",
+              "title": "Bot Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The end user this request acts for. Every read and write is scoped to it. A caller authenticated as a person must name themselves; naming another user is refused (403). An application calling with its own credential and no end user names the user who authorized it, and reaches only what that user has authorized it for — anything else is answered exactly as if it did not exist (404).",
+            "in": "query",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "description": "The end user this request acts for. Every read and write is scoped to it. A caller authenticated as a person must name themselves; naming another user is refused (403). An application calling with its own credential and no end user names the user who authorized it, and reaches only what that user has authorized it for — anything else is answered exactly as if it did not exist (404).",
+              "minLength": 1,
+              "title": "User Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The owner of the bot this request addresses. Defaults to the caller — name it only to operate a bot shared with you. The caller must be the bot's owner or a collaborator on it; anyone else is answered exactly as if the bot did not exist (404).",
+            "in": "query",
+            "name": "entity_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The owner of the bot this request addresses. Defaults to the caller — name it only to operate a bot shared with you. The caller must be the bot's owner or a collaborator on it; anyone else is answered exactly as if the bot did not exist (404).",
+              "title": "Entity Id"
+            }
+          },
+          {
+            "deprecated": true,
+            "description": "Deprecated: the former name of entity_id, read only while entity_id is absent, and refused (422) when both are sent with different values. Migrate to entity_id; this parameter will be removed.",
+            "in": "query",
+            "name": "owner_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "deprecated": true,
+              "description": "Deprecated: the former name of entity_id, read only while entity_id is absent, and refused (422) when both are sent with different values. Migrate to entity_id; this parameter will be removed.",
+              "title": "Owner Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_GenomeDriftResult_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 400000,
+                  "message": "Bad Request",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 401000,
+                  "message": "Unauthorized",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Missing or invalid credentials"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 403000,
+                  "message": "Forbidden",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The user_id names a user the authenticated caller may not act for"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 404000,
+                  "message": "Not found",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not found — also returned when the resource exists but does not belong to the caller"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 409000,
+                  "message": "Conflict",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Conflicts with current state"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 422000,
+                  "message": "Invalid request",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Request failed validation"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 500000,
+                  "message": "Internal Server Error",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Internal error"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 502000,
+                  "message": "Bad Gateway",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Upstream service error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 503000,
+                  "message": "Service Unavailable",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Temporarily unavailable"
+          }
+        },
+        "summary": "Get Genome Drift",
+        "tags": [
+          "bots"
+        ]
+      }
+    },
     "/openapi/v1/bots/{bot_id}/genome/refs": {
       "get": {
         "description": "Every ref of the bot (`active`, `previous`, `draft`, `candidate/<run>/<n>`, …) and where it points.",
@@ -124459,11 +124940,21 @@
         ]
       }
     },
-    "/openapi/v1/bots/{bot_id}/genome/drift": {
-      "get": {
-        "description": "Read live drift without capturing, recording or reconciling the bot.\n\nNull means no observed drift (also when active is absent). Consumers that\nrequire a baseline must separately resolve active and reject its absence.",
-        "operationId": "get_bot_genome_drift",
+    "/openapi/v1/bots/{bot_id}/evolution/runs/{run_id}/review": {
+      "post": {
+        "operationId": "review_openapi_v1_bots__bot_id__evolution_runs__run_id__review_post",
         "parameters": [
+          {
+            "description": "Evolution run ID scoped to the addressed Bot.",
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "description": "Evolution run ID scoped to the addressed Bot.",
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
           {
             "description": "The bot this operation addresses — its `bot_id` as issued at creation and returned by the bots listing, e.g. `20260813_a7k2m9p1`.",
             "in": "path",
@@ -124528,12 +125019,22 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RunReviewBody"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Envelope_GenomeDriftResult_"
+                  "$ref": "#/components/schemas/Envelope_dict_str__Any__"
                 }
               }
             },
@@ -124629,12 +125130,12 @@
             },
             "description": "Request failed validation"
           },
-          "500": {
+          "423": {
             "content": {
               "application/json": {
                 "example": {
-                  "code": 500000,
-                  "message": "Internal Server Error",
+                  "code": 423000,
+                  "message": "Edit lock required",
                   "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
                 },
                 "schema": {
@@ -124642,214 +125143,7 @@
                 }
               }
             },
-            "description": "Internal error"
-          },
-          "502": {
-            "content": {
-              "application/json": {
-                "example": {
-                  "code": 502000,
-                  "message": "Bad Gateway",
-                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
-                },
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            },
-            "description": "Upstream service error"
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "example": {
-                  "code": 503000,
-                  "message": "Service Unavailable",
-                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
-                },
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            },
-            "description": "Temporarily unavailable"
-          }
-        },
-        "summary": "Get Genome Drift",
-        "tags": [
-          "bots"
-        ]
-      }
-    },
-    "/openapi/v1/bots/{bot_id}/genome/baseline:initialize": {
-      "post": {
-        "description": "Name the bot's current state the `active` baseline when there is none (RSI cold start).\n\n`201` when this call recorded the baseline, `200` when one already\nexisted — retries and concurrent first saves are safe. Unlike a\npromotion nothing is applied: the recorded revision IS the bot's\ncurrent state. A `422` names what cannot be captured.",
-        "operationId": "initialize_bot_genome_baseline",
-        "parameters": [
-          {
-            "description": "The bot this operation addresses — its `bot_id` as issued at creation and returned by the bots listing, e.g. `20260813_a7k2m9p1`.",
-            "in": "path",
-            "name": "bot_id",
-            "required": true,
-            "schema": {
-              "description": "The bot this operation addresses — its `bot_id` as issued at creation and returned by the bots listing, e.g. `20260813_a7k2m9p1`.",
-              "title": "Bot Id",
-              "type": "string"
-            }
-          },
-          {
-            "description": "The end user this request acts for. Every read and write is scoped to it. A caller authenticated as a person must name themselves; naming another user is refused (403). An application calling with its own credential and no end user names the user who authorized it, and reaches only what that user has authorized it for — anything else is answered exactly as if it did not exist (404).",
-            "in": "query",
-            "name": "user_id",
-            "required": true,
-            "schema": {
-              "description": "The end user this request acts for. Every read and write is scoped to it. A caller authenticated as a person must name themselves; naming another user is refused (403). An application calling with its own credential and no end user names the user who authorized it, and reaches only what that user has authorized it for — anything else is answered exactly as if it did not exist (404).",
-              "minLength": 1,
-              "title": "User Id",
-              "type": "string"
-            }
-          },
-          {
-            "description": "The owner of the bot this request addresses. Defaults to the caller — name it only to operate a bot shared with you. The caller must be the bot's owner or a collaborator on it; anyone else is answered exactly as if the bot did not exist (404).",
-            "in": "query",
-            "name": "entity_id",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "minLength": 1,
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "The owner of the bot this request addresses. Defaults to the caller — name it only to operate a bot shared with you. The caller must be the bot's owner or a collaborator on it; anyone else is answered exactly as if the bot did not exist (404).",
-              "title": "Entity Id"
-            }
-          },
-          {
-            "deprecated": true,
-            "description": "Deprecated: the former name of entity_id, read only while entity_id is absent, and refused (422) when both are sent with different values. Migrate to entity_id; this parameter will be removed.",
-            "in": "query",
-            "name": "owner_id",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "minLength": 1,
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "deprecated": true,
-              "description": "Deprecated: the former name of entity_id, read only while entity_id is absent, and refused (422) when both are sent with different values. Migrate to entity_id; this parameter will be removed.",
-              "title": "Owner Id"
-            }
-          }
-        ],
-        "responses": {
-          "201": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Envelope_BaselineInitialized_"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "example": {
-                  "code": 400000,
-                  "message": "Bad Request",
-                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
-                },
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            },
-            "description": "Invalid request"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "example": {
-                  "code": 401000,
-                  "message": "Unauthorized",
-                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
-                },
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            },
-            "description": "Missing or invalid credentials"
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "example": {
-                  "code": 403000,
-                  "message": "Forbidden",
-                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
-                },
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            },
-            "description": "The user_id names a user the authenticated caller may not act for"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "example": {
-                  "code": 404000,
-                  "message": "Not found",
-                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
-                },
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            },
-            "description": "Not found — also returned when the resource exists but does not belong to the caller"
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "example": {
-                  "code": 409000,
-                  "message": "Conflict",
-                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
-                },
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            },
-            "description": "Conflicts with current state"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "example": {
-                  "code": 422000,
-                  "message": "Invalid request",
-                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
-                },
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            },
-            "description": "Request failed validation"
+            "description": "A Bot with collaborators requires the caller to hold its edit lock."
           },
           "500": {
             "content": {
@@ -124897,9 +125191,9 @@
             "description": "Temporarily unavailable"
           }
         },
-        "summary": "Initialize Bot Genome Baseline",
+        "summary": "Review",
         "tags": [
-          "bots"
+          "evolution"
         ]
       }
     }

@@ -3,4 +3,4 @@ ARG WORKER_BASE
 FROM ${WORKER_BASE}
 COPY hello_strategy.py strategy.json /opt/strategy/
 ENV PYTHONPATH=/opt/strategy EVOLUTION_STRATEGY_MANIFEST=/opt/strategy/strategy.json
-ENTRYPOINT ["python", "-m", "avernet_evolution.plugins.entrypoint"]
+ENTRYPOINT ["python", "-m", "avernet_evolution.plugins.offline_step"]

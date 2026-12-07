@@ -21,9 +21,4 @@ USER evolution
 
 # Build with --target worker-base; plugin images add their own locked dependencies and manifest.
 FROM installed AS worker-base
-ENTRYPOINT ["python", "-m", "avernet_evolution.plugins.entrypoint"]
-
-# Keep the default target unchanged until the control-plane cutover.
-FROM installed AS runtime
-EXPOSE 8091
-ENTRYPOINT ["evolution", "serve"]
+ENTRYPOINT ["python", "-m", "avernet_evolution.plugins.offline_step"]

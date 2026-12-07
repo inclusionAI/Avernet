@@ -1289,7 +1289,7 @@ class GeneChangeKind(StrEnum):
 class GeneChange:
     gene: str                        # gene path (§2.1), e.g. "persona/SOUL.md"
     kind: GeneChangeKind
-    diff: str | None = None          # unified diff for modified text files or added/removed local Skill package members; None for unavailable text
+    diff: str | None = None          # unified diff for modified text files; None otherwise
 
 @dataclass(frozen=True)
 class GenomeDiff:
@@ -1809,5 +1809,5 @@ RSI-02（模式与补丁格式）、RSI-03（Backend 中的注册表）和 RSI-0
 独立核对归属，并逐一校验 Skill 变更成员；原 policy、证据、schema 和结果校验不变。
 
 选择器、交集解析、冻结和兼容语义见
-[Evolution Run 契约](../../../evolution/src/avernet_evolution/core/evolution_run/README.md#frozen-mutation-scope)，
-回调信任见[控制链路](../flows/bot-evolution-control.md)。此扩展不授权 Apply，也不改变历史修订哈希。
+[Evolution Run 契约](../../src/agentclaw/community/core/evolution_runs/README.md)，
+调度和操作者授权见[控制链路](../flows/bot-evolution-control.md)。此扩展不授权 Apply，也不改变历史修订哈希。

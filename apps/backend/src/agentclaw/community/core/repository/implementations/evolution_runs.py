@@ -97,6 +97,26 @@ class SqlRunJournal(RunJournal):
         except RunConflict:
             return None
 
+    def record_review(self, row, decision):
+        # The worker deadline fences remote execution, not subsequent human review.
+        # A completed run has no more worker writes; exactly one decision can win.
+        with self.db.transactional_orm_session() as s:
+            q = s.query(Run).filter_by(
+                scope=row["scope"], id=row["id"], state="completed"
+            )
+            if "review" not in row["payload"]:
+                q.filter_by(fence=row["fence"]).update(
+                    {
+                        Run.payload: row["payload"] | {"review": decision},
+                        Run.fence: uuid4().hex,
+                    },
+                    synchronize_session=False,
+                )
+            saved = q.one_or_none()
+            if saved is None or "review" not in saved.payload:
+                raise RunConflict
+            return saved.payload["review"]
+
     def move(self, row, state, payload):
         change = dict(state=state, fence=uuid4().hex, payload=payload)
         with self.db.transactional_orm_session() as s:

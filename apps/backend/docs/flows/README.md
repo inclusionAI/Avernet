@@ -19,5 +19,5 @@ For runtime selection across components, see
 
 For the wider inventory of existing app documentation and domain context, see the [existing knowledge catalog](../agents/existing-knowledge.md). Check each entry's status and target version.
 
-- [Bot RSI 控制入口](bot-evolution-control.md)：复用系统登录与 Bot 权限、内部授权回执、独立 Evolution 执行和故障边界。
-- [新 Bot RSI 手把手验收](bot-rsi-acceptance.zh-CN.md)：Local Skill 上传协作、三种 Binding、会话证据、人工授权与独立 Apply。
+- [Bot RSI 控制入口](bot-evolution-control.md)：Backend 管理生命周期，ARCA 沙箱执行两类插件。
+- [测试 Bot 验收](bot-rsi-acceptance.zh-CN.md)：persona 与 meeting 候选、证据和 active 核对。

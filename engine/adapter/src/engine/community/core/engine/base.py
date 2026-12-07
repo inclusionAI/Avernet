@@ -28,10 +28,7 @@ from typing import TYPE_CHECKING, Any
 
 from engine.community.core.engine.capability import Capability, EngineCapabilities
 from engine.community.core.engine.context import AuthContext
-from engine.community.core.engine.exceptions import (
-    CapabilityNotSupportedError,
-    EngineError,
-)
+from engine.community.core.engine.exceptions import CapabilityNotSupportedError, EngineError
 from engine.community.core.engine.health import HealthStatus
 
 if TYPE_CHECKING:

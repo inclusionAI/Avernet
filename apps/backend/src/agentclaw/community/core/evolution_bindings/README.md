@@ -1,6 +1,6 @@
 # Bot binding drafts
 
-An authorized Bot editor selects two independently published `id@version` refs. Resolve both before writing: an absent release or an invalid draft leaves the previous revision intact. Store the refs and both image digests together; never accept a client-selected image. Only refs and editable settings are returned to the caller, not image coordinates. No sandbox, author code or dispatch runs in Backend.
+An authorized Bot editor selects two independently published `id@version` refs. Resolve both before writing: an absent release or an invalid draft leaves the previous revision intact. Store the refs and both image digests together; never accept a client-selected image. Only refs and editable settings are returned to the caller, not image coordinates. Saving a draft neither dispatches a sandbox nor loads author code.
 
 ## Context Boundary
 

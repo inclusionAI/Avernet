@@ -46,13 +46,11 @@ from .models import (
     VerificationProfile,
 )
 from .policy import assess_overfit, decide, needs_more_seeds
-from .service import CandidateRef, Evaluation, LocalVerificationService
 
 __all__ = [
     "MUST_PASS_SPLITS",
     "AggregateScores",
     "CallerView",
-    "CandidateRef",
     "Case",
     "CaseCategory",
     "CaseFormat",
@@ -60,7 +58,6 @@ __all__ = [
     "CaseOriginKind",
     "Cost",
     "CostComparison",
-    "Evaluation",
     "EvaluationPurpose",
     "EvaluationStatus",
     "ExecutorKind",
@@ -69,7 +66,6 @@ __all__ = [
     "GraderRef",
     "HoldoutAuditReason",
     "JudgingSpec",
-    "LocalVerificationService",
     "OverfitFlag",
     "OverfitRule",
     "RolloutRecord",

@@ -198,17 +198,12 @@ resolve active. Observation failures propagate; they are not "no drift".
 This operation records no content/revision, moves no refs and starts no apply.
 It is an additive Service API delivery operation for isolated Evolution providers.
 
-For an added or removed local Skill package, `diff` includes the package and its
-member paths, with bounded UTF-8 text hunks against an empty file; binary or
-oversized member diffs are null. This is a read-only review projection; the
-package operation retains its existing risk tier and policy checks.
-
 ## Frozen Run mutation authorization
 
 `RunScope.mutation_scope` optionally carries the shared `FrozenMutationScope`
 (`avernet_genome.mutation_scope`). This is Run authorization metadata, outside
 Genome/patch content hashes. `None` preserves legacy `allowed_genes` behavior;
-a present empty scope grants nothing. Scope is frozen by Evolution from strategy
+a present empty scope grants nothing. Scope is frozen by the Backend Run service from strategy
 capability, Binding, existing parent inventory/ownership and policy, not inferred
 by Registry from a strategy name.
 
@@ -216,34 +211,8 @@ Registry independently checks the patch's base spec: only existing Persona and
 local-origin Skill updates are permitted, with **every** `skill.update` member
 checked against allowed targets and pins. Whole-Skill add/remove and other gene
 operations refuse. The existing shape, evidence, policy and result-spec checks
-still apply before content/revision writes. Scope does not grant publication,
-activation, ref movement or Apply. The built-in callback verifies a signed scope
-digest as well as current operator access; a caller cannot drop/expand scope.
+still apply before content/revision writes. Scope does not grant publication, activation, ref movement or Apply.
 
-See the [Run contract](../../../../../../evolution/src/avernet_evolution/core/evolution_run/README.md#frozen-mutation-scope),
-[Registry rejection tests](../../../../../tests/community/core/bot_genome/test_mutation_scope.py)
-and [three-scope cross-service tests](../../../../../tests/community/adapters/http/openapi_v1/test_evolution_mutation_scope.py).
-The latter uses synthetic snapshots/model/file assertions and manual review,
-not real Bot quality or a deployed Worker.
+See the [Backend Run contract](../evolution_runs/README.md), [Registry rejection tests](../../../../../tests/community/core/bot_genome/test_mutation_scope.py) and [offline Run tests](../../../../../tests/community/contracts/test_evolution_offline_run.py).
 
-## Explicit human RSI promotion
-
-[ADR 0028](../../../../../../../docs/adr/0028-human-promotion-authorization-is-not-evaluation.md)
-adds `promote_manual` for an exact strategy-run candidate, not an evaluation pass.
-Backend validates the immutable authorization and candidate provenance, current
-ADMIN operator, live drift and frozen parent, then uses the existing DirectApplier.
-The authorization ID claims the delivery once; replay returns that promotion and
-never restarts Apply. `authorization` is immutable JSON, NULL for normal promotions.
-Fresh schema creation already includes this nullable column. Existing databases
-must back up and check column presence before applying
-[`sql/2026_11_26_manual_promotion.sql`](sql/2026_11_26_manual_promotion.sql) once;
-ORM `create_all` does not upgrade existing tables. The additive standard SQL is
-intended for MySQL/PostgreSQL/SQLite; the regression test executes it on an
-existing SQLite table and preserves old rows/NULL values. Actual MySQL and
-PostgreSQL migration execution remains deployment validation, not test evidence.
-Do not rerun the migration on a schema that already has the column.
-The settler permits this authorized candidate to become promoted only after Apply
-success/partial, retaining CAS and original verdict. `applied_partial` advances refs
-but retains incomplete-delivery evidence; `apply_failed` never advances refs.
-Tests: `tests/community/core/bot_genome/test_manual_promotion.py` and the signed
-HTTP test `tests/community/adapters/http/openapi_v1/test_evolution_manual_promotion.py`.
+A scoped RSI owner decision may authorize delivery of precisely one improved candidate. Its immutable authorization is retained in `ac_genome_promotion.authorization`; normal promotions retain NULL and still refuse a raw candidate. Delivery/settlement, partial labels, and the active CAS remain owned by Genome. See [migration and acceptance](../../../../../../../docs/specs/2026-12-03-evolution-backend-control/preflight.md).

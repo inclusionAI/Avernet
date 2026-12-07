@@ -1,11 +1,7 @@
-"""Internal service location, never browser login or user configuration."""
+"""Deployment-owned RSI publisher scopes and sandbox execution admission."""
 
 import re
 from dataclasses import dataclass
-from urllib.parse import urlsplit
-
-import httpx
-from injector import inject
 
 
 @dataclass(frozen=True)
@@ -32,11 +28,9 @@ class PublisherScope:
 
 @dataclass(frozen=True)
 class EvolutionControlConfig:
-    upstream: str = ""
-    timeout_s: float = 30
-    builtin_data_tenant: str = ""  # empty disables the built-in operator data channel
+    builtin_data_tenant: str = ""  # tenant admitted for sandbox runs
 
-    catalog_source: str = "legacy"
+    catalog_source: str = "disabled"
     publisher_token_sha256: str = ""
     publisher_tenant: str = ""
     publisher_namespace: str = ""
@@ -89,7 +83,7 @@ class EvolutionControlConfig:
         )
 
     def __post_init__(self):
-        if self.catalog_source not in {"backend", "legacy"}:
+        if self.catalog_source not in {"backend", "disabled"}:
             raise ValueError("invalid evolution_control.catalog_source")
         strategy, evaluator = self.strategy_publisher, self.evaluator_publisher
         if strategy.token_sha256 and strategy.token_sha256 == evaluator.token_sha256:
@@ -133,37 +127,3 @@ class EvolutionControlConfig:
                     r"[a-zA-Z0-9][a-zA-Z0-9._/-]{0,127}", self.meeting_model
                 ):
                     raise ValueError("pinned meeting model required")
-        if self.upstream:
-            url = urlsplit(self.upstream)
-            if (
-                url.scheme not in {"http", "https"}
-                or not url.hostname
-                or url.username
-                or url.password
-                or url.path not in {"", "/"}
-                or url.query
-                or url.fragment
-            ):
-                raise ValueError("evolution_control.upstream must be an HTTP(S) origin")
-        if not 0 < self.timeout_s <= 120:
-            raise ValueError("evolution_control.timeout_s must be in (0, 120]")
-
-
-class EvolutionControlClientFactory:
-    """Per-delivery HTTP client assembly; injectable only at the network edge.
-
-    Clients are closed by the relay's async context manager. Do not add a
-    shared cookie jar, ambient proxy, redirect or automatic request retry.
-    """
-
-    @inject
-    def __init__(self, config: EvolutionControlConfig):
-        self.config = config
-
-    def open(self) -> httpx.AsyncClient:
-        return httpx.AsyncClient(
-            base_url=self.config.upstream.rstrip("/"),
-            timeout=self.config.timeout_s,
-            trust_env=False,
-            follow_redirects=False,
-        )

@@ -1,4 +1,4 @@
-"""Version 1 control request DTOs shared by ingress and independent service.
+"""Version 1 control request DTOs for the Backend Bot API.
 
 These are protocol contracts, not scheduling, login or platform implementations.
 Identity fields are forbidden; the system principal and resolved Bot supply them.
@@ -41,47 +41,6 @@ class CancelBody(BaseModel):
         default="user requested cancellation",
         max_length=500,
         description="Auditable cancellation reason; must not include credentials or private conversation text.",
-    )
-
-
-class ReviewBody(BaseModel):
-    """Approve or reject one open review item; the decision is audited with its reason."""
-
-    model_config = ConfigDict(extra="forbid")
-    reason: str = Field(
-        min_length=1,
-        max_length=2000,
-        description="Why this decision was made; never include credentials or private conversation text.",
-    )
-    override_stale_parent: bool = Field(
-        default=False,
-        description="Promote even though `active` moved since verification; audited and not yet applied.",
-    )
-
-
-class AuthorizePromotionBody(BaseModel):
-    """Authorize the exact reviewed snapshot, without changing its verdict."""
-
-    model_config = ConfigDict(extra="forbid")
-    revision_id: str = Field(
-        pattern=r"^sha256:[0-9a-f]{64}$", description="Exact candidate revision confirmed by the operator."
-    )
-    parent_revision_id: str = Field(
-        pattern=r"^sha256:[0-9a-f]{64}$", description="Frozen parent; stale override is forbidden."
-    )
-    reason: str = Field(
-        min_length=1,
-        max_length=1000,
-        description="Human authorization reason; no secrets or private conversation text.",
-    )
-
-
-class ApplyCandidateBody(BaseModel):
-    """Apply only an existing immutable human authorization."""
-
-    model_config = ConfigDict(extra="forbid")
-    authorization_id: str = Field(
-        pattern=r"^[0-9a-f]{32}$", description="Existing authorization for this exact candidate."
     )
 
 

@@ -1447,7 +1447,7 @@ class GeneChangeKind(StrEnum):
 class GeneChange:
     gene: str                        # gene path (§2.1), e.g. "persona/SOUL.md"
     kind: GeneChangeKind
-    diff: str | None = None          # unified diff for modified text files or added/removed local Skill package members; None for unavailable text
+    diff: str | None = None          # unified diff for modified text files; None otherwise
 
 @dataclass(frozen=True)
 class GenomeDiff:
@@ -1991,6 +1991,6 @@ add/remove. Registry independently validates base ownership and every changed
 Skill member before writes, in addition to normal policy/evidence/spec checks.
 
 Selectors, intersection, freezing and compatibility are owned by the
-[Evolution Run contract](../../../evolution/src/avernet_evolution/core/evolution_run/README.md#frozen-mutation-scope).
-The [control flow](../flows/bot-evolution-control.md) describes callback trust;
+[Evolution Run contract](../../src/agentclaw/community/core/evolution_runs/README.md).
+The [control flow](../flows/bot-evolution-control.md) describes dispatch and operator authorization;
 this extension does not authorize Apply or change existing revision hashes.

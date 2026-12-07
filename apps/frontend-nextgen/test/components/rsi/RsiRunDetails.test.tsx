@@ -5,7 +5,8 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 jest.mock('@/services/rsi/service', () => ({
   ...jest.requireActual('@/services/rsi/service'),
-  getRsiStrategyOutput: jest.fn(), getRsiCandidateReport: jest.fn(), getGenomeDiff: jest.fn(), cancelRsiRun: jest.fn(),
+  getGenomeDiff: jest.fn(), cancelRsiRun: jest.fn(), reviewRsiCandidate: jest.fn(),
+  getGenomeRefs: jest.fn(), getGenomePromotion: jest.fn(), getGenomeDrift: jest.fn(),
 }));
 const scope = { botId: 'bot-a', ownerId: 'owner', actorId: 'actor' };
 const run: api.RsiRun = {
@@ -13,40 +14,12 @@ const run: api.RsiRun = {
   parent_revision: 'sha256:parent', candidate_count: 1, created_at: '', end_reason: 'done',
   summary: { proposed: 1 }, budget_used: {},
 };
-const report: api.RsiCandidateReport = {
-  candidate_id: 'candidate-a', revision_id: 'sha256:candidate', revision_seq: 2,
-  parent_revision_id: 'sha256:parent', parent_revision_seq: 1, run_id: run.id, strategy: 'behavior', strategy_version: '1',
-  patch_summary: [], diff_path: '', rationale: 'Improve clarity', evidence: [], verdict: 'inconclusive',
-  splits: [], cost: {}, flags: [], gate: null, review: null,
-};
 const evidence: api.RsiEvidence = {
   jobs: [{ job_id: 'job-a', attempt: 1, worker_id: 'worker-a', lease_expires_at: null, open: 0 }],
   events: [{ id: 1, at: '', kind: 'candidate.persisted', authority: 'registry', sandbox_id: null, details: {} }],
   next_cursor: 1,
 };
-beforeEach(() => {
-  jest.clearAllMocks();
-  jest.mocked(api.getRsiStrategyOutput).mockResolvedValue({ output: null });
-  jest.mocked(api.getRsiCandidateReport).mockResolvedValue(report);
-  jest.mocked(api.getGenomeDiff).mockResolvedValue({
-    revision: report.revision_id, against: report.parent_revision_id, risk_tier: 'T2', rewrite_flags: [],
-    changes: [{ gene: 'skills/editor/SKILL.md', kind: 'modified', diff: '-old\n+new' }],
-  });
-});
 const act = async (action: () => Promise<void>) => action();
-test('retains strategy summary, authority, jobs and candidate reports with exact immutable Diff', async () => {
-  render(<RsiRunDetails scope={scope} selected={run} evidence={evidence}
-    candidates={[{ candidate_id: report.candidate_id, revision: report.revision_id, verdict: report.verdict }]}
-    act={act} busy={false} />);
-  expect(screen.getByText(/"proposed": 1/)).toBeTruthy();
-  expect(screen.getByText('registry')).toBeTruthy();
-  expect(screen.getByText(/"job_id": "job-a"/)).toBeTruthy();
-  expect(screen.queryByText('取消运行')).toBeNull();
-  fireEvent.click(screen.getByText('候选报告'));
-  await screen.findByText('modified · skills/editor/SKILL.md');
-  expect(api.getGenomeDiff).toHaveBeenCalledWith(scope, report.revision_id, report.parent_revision_id);
-  expect(screen.getByText(/不是模型建议/)).toBeTruthy();
-});
 test('unread candidates are not empty, and a running Run can still be cancelled', async () => {
   const view = render(<RsiRunDetails scope={scope} selected={{ ...run, status: 'running' }} evidence={null}
     candidates={null} act={act} busy={false} />);
@@ -58,52 +31,41 @@ test('unread candidates are not empty, and a running Run can still be cancelled'
   expect(screen.getByText('该运行暂无候选。')).toBeTruthy();
 });
 
-test('shows only this candidate’s platform progress and refreshes an open pending report when it settles', async () => {
-  const progress = (id: number, candidate_id: string, completed: number, authority = 'platform') => ({
-    id, at: '', kind: 'verdict.progress', authority, sandbox_id: null, details: { candidate_id, completed, total: 9 },
-  });
-  const stream = { ...evidence, events: [progress(1, report.candidate_id, 0), progress(2, report.candidate_id, 3),
-    progress(3, 'other', 7), progress(4, report.candidate_id, 8, 'worker-reported')] };
-  const detail = (verdict: string) => <RsiRunDetails scope={scope} selected={run} evidence={stream}
-    candidates={[{ candidate_id: report.candidate_id, revision: report.revision_id, verdict }]} act={act} busy={false} />;
-  jest.mocked(api.getRsiCandidateReport).mockResolvedValueOnce({ ...report, verdict: 'pending', rationale: 'pending report' });
-  const view = render(detail('pending'));
-  expect(screen.getByText(/验证进度：已评分 3\/9/)).toBeTruthy();
-  fireEvent.click(screen.getByText('候选报告'));
-  await screen.findByText(/pending report/);
-  view.rerender(detail(report.verdict));
-  await screen.findByText(/Improve clarity/);
-  expect(api.getRsiCandidateReport).toHaveBeenLastCalledWith(scope, report.candidate_id);
-});
-
-test.each([true, false])('shows benchmark grades without treating missing pairs as failures (complete=%s)', async (complete) => {
-  jest.mocked(api.getRsiCandidateReport).mockResolvedValue({ ...report, benchmark_report: {
-    benchmark: 'ifeval-mini@1', grader: 'strict@1', completed: complete ? 1 : 0, total: 1,
-    candidate_points: complete ? 1 : null, parent_points: complete ? 0 : null,
-    items: [{ case_id: 'ifeval-mini@1/1162', split: 'validation', instruction: 'punctuation:no_comma',
-      candidate: complete ? 1 : null, parent: complete ? 0 : null }],
-  } });
-  render(<RsiRunDetails scope={scope} selected={run} evidence={evidence}
-    candidates={[{ candidate_id: report.candidate_id, revision: report.revision_id, verdict: report.verdict }]} act={act} busy={false} />);
-  fireEvent.click(screen.getByText('候选报告'));
-  await screen.findByRole('table', { name: '逐题评分' });
-  expect(screen.getByText('回答中不能有英文逗号')).toBeTruthy();
-  expect(screen.getByText(complete ? '候选总分：1/1（100%）；父版本总分：0/1（0%）' : '候选总分：暂无总分；父版本总分：暂无总分')).toBeTruthy();
-  expect(screen.queryByText('0 · 未通过') !== null).toBe(complete);
-});
-
 test('offline result compares the frozen revisions without legacy review or model-output calls', async () => {
   jest.mocked(api.getGenomeDiff).mockResolvedValue({
-    revision: report.revision_id, against: run.parent_revision, risk_tier: 'T1', rewrite_flags: [],
+    revision: 'sha256:candidate', against: run.parent_revision, risk_tier: 'T1', rewrite_flags: [],
     changes: [{ gene: 'persona/SOUL.md', kind: 'modified', diff: '+# Persona' }],
   });
   render(<RsiRunDetails scope={scope} selected={{ ...run, evaluator: 'examples/persona-heading@1.0.0',
     scores: { parent: 0, candidate: 1 }, summary: 'improved' }} evidence={evidence}
-    candidates={[{ candidate_id: report.candidate_id, revision: report.revision_id, verdict: 'improved' }]}
+    candidates={[{ candidate_id: 'candidate-a', revision: 'sha256:candidate', verdict: 'improved' }]}
     act={act} busy={false} />);
   await screen.findByText('+# Persona');
   expect(screen.getByText(/父版本评分：0；候选评分：1/)).toBeTruthy();
-  expect(api.getGenomeDiff).toHaveBeenCalledWith(scope, report.revision_id, run.parent_revision);
-  expect(api.getRsiCandidateReport).not.toHaveBeenCalled();
-  expect(api.getRsiStrategyOutput).not.toHaveBeenCalled();
+  expect(api.getGenomeDiff).toHaveBeenCalledWith(scope, 'sha256:candidate', run.parent_revision);
+  expect(screen.queryByText(/授权晋升|候选报告/)).toBeNull();
+});
+
+
+test('explicit review binds the parent and candidate; approval is not delivery confirmation', async () => {
+  const revision = 'sha256:candidate';
+  jest.mocked(api.getGenomeDiff).mockResolvedValue({ revision, against: run.parent_revision, changes: [], risk_tier: 'T1', rewrite_flags: [] });
+  const intent = { decision: 'approve' as const, reason: 'checked', revision, expected_parent: run.parent_revision };
+  jest.mocked(api.reviewRsiCandidate).mockResolvedValue({ review: { ...intent, user_id: 'owner', at: '', authorization_id: 'id' },
+    promotion: { id: 'id', status: 'applying', apply_id: 'apply' } });
+  jest.mocked(api.getGenomePromotion).mockResolvedValue({ id: 'id', status: 'applied_partial', apply_id: 'apply' } as api.GenomePromotion);
+  jest.mocked(api.getGenomeRefs).mockResolvedValue({ refs: [{ name: 'active', revision, labels: ['partial'] }] });
+  jest.mocked(api.getGenomeDrift).mockResolvedValue({ drift: { active: revision, observed: 'other' } });
+  render(<RsiRunDetails scope={scope} selected={run} evidence={evidence} candidates={[{ candidate_id: 'c', revision, verdict: 'improved' }]} act={act} busy={false} />);
+  await waitFor(() => expect(screen.getByText('批准并启动 Apply')).toBeTruthy());
+  const btn = screen.getByText('批准并启动 Apply') as HTMLButtonElement;
+  expect(btn.disabled).toBe(true);
+  fireEvent.change(screen.getByLabelText('Owner 审批理由（必填）'), { target: { value: ' checked ' } });
+  fireEvent.click(btn);
+  await screen.findByText(/晋升状态：applying/);
+  expect(api.reviewRsiCandidate).toHaveBeenCalledWith(scope, run.id, intent);
+  fireEvent.click(screen.getByText('核对晋升、active 和现场漂移'));
+  await screen.findByText(/applied_partial.*现场漂移：有/);
+  expect(api.getGenomePromotion).toHaveBeenCalledWith(scope, 'id');
+  expect(api.reviewRsiCandidate).toHaveBeenCalledTimes(1);
 });

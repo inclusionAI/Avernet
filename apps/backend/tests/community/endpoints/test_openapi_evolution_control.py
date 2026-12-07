@@ -1,13 +1,8 @@
-"""RSI controls exercise the shared login/Bot gates and real internal relay."""
-
-import json
+"""RSI controls exercise the shared login/Bot gates and fail-closed Backend configuration."""
 
 from agentclaw.community.adapters.http.openapi_v1.authorization_rules_evolution import (
     BASE,
     OPERATIONS,
-)
-from agentclaw.community.di.evolution_control_config import (
-    EvolutionControlClientFactory,
 )
 from tests.community.factories.evolution_control import (
     BOT,
@@ -19,7 +14,6 @@ from tests.community.factories.evolution_control import (
 from tests.community.framework import (
     CaseInput,
     ExpectError,
-    ExpectSuccess,
     endpoint_test,
 )
 
@@ -27,7 +21,6 @@ from tests.community.framework import (
 _PATH_PARAMS = {
     "bot_id": BOT,
     "run_id": "fixture-run",
-    "candidate_id": "sha256:" + "c" * 64,
 }
 
 
@@ -35,22 +28,8 @@ def _declare():
     """The framework owns invocation of each declared endpoint."""
 
 
-def _check(allowed, method, suffix, payload):
-    def check(response, world):
-        calls = world.get(EvolutionControlClientFactory).calls
-        if not allowed:
-            assert not calls
-            return
-        assert len(calls) == 1
-        assert calls[0].method == method
-        if payload is not None:
-            assert json.loads(calls[0].content) == payload
-        assert calls[0].url.path == f"/openapi/v1/bots/{BOT}/evolution{suffix}"
-        assert response.headers["etag"] == '"next-etag"'
-        assert "set-cookie" not in response.headers
-
-    return check
-
+_REVIEW = dict(decision="approve", reason="checked", revision="sha256:" + "a" * 64,
+               expected_parent="sha256:" + "b" * 64)
 
 for _method, _suffix in OPERATIONS:
     if _suffix == "/evaluators":  # Backend only; covered in test_evolution_publisher.
@@ -58,14 +37,8 @@ for _method, _suffix in OPERATIONS:
     _payload = None
     if _method == "PUT":
         _payload = {"bindings": []}
-    elif _suffix.endswith(":authorize-promotion"):
-        _payload = {
-            "revision_id": "sha256:" + "a" * 64,
-            "parent_revision_id": "sha256:" + "b" * 64,
-            "reason": "Human reviewed the exact fixture candidate",
-        }
-    elif _suffix.endswith(":apply"):
-        _payload = {"authorization_id": "d" * 32}
+    elif _suffix.endswith("/review"):
+        _payload = _REVIEW
     elif _method == "POST":
         _payload = (
             {"binding_id": "fixture-binding"}
@@ -76,7 +49,7 @@ for _method, _suffix in OPERATIONS:
         endpoint_test(
             method=_method,
             path=BASE + _suffix,
-            scenario="rsi_control_authorized_relay"
+            scenario="rsi_control_disabled_without_configuration"
             if _allowed
             else "rsi_control_requires_system_login",
             input=CaseInput(
@@ -86,13 +59,27 @@ for _method, _suffix in OPERATIONS:
                 json_body=_payload,
             ),
             seed=seed_control,
-            expect=ExpectSuccess(
-                status=202 if _method == "POST" and _suffix == "/runs" else 200,
-                json_contains={"data": {"relayed": True}},
-            )
-            if _allowed
-            else ExpectError(status=401),
-            extra_assertions=(
-                _check(_allowed, _method, _suffix.format(**_PATH_PARAMS), _payload),
-            ),
+            expect=ExpectError(status=503 if _allowed else 401),
         )(_declare)
+
+
+for _method, _suffix, _body in (
+    ("GET", "/bindings", None),
+    ("PUT", "/bindings", {"bindings": []}),
+    ("POST", "/runs", {"binding_id": "test"}),
+    ("POST", "/runs/{run_id}/review", _REVIEW),
+):
+    endpoint_test(
+        method=_method,
+        path=BASE + _suffix,
+        scenario="authenticated_nonmember_cannot_access_rsi",
+        input=CaseInput(
+            path_params=_PATH_PARAMS,
+            query_params={"entity_id": ENTITY, "user_id": "outsider"},
+            headers=headers("outsider"),
+            json_body=_body,
+        ),
+        seed=seed_control,
+        # The shared Bot gate conceals other users' Bots.
+        expect=ExpectError(status=404),
+    )(_declare)

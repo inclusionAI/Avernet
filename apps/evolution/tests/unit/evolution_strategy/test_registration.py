@@ -8,11 +8,9 @@ from avernet_genome.patch_models import GenomePatch
 from avernet_evolution.core.evolution_strategy import (
     DEFAULT_CATALOG,
     Engine,
-    InMemoryStrategyRegistry,
     Runtime,
     RuntimeKind,
     StrategyRegistration,
-    VersionExists,
     check_allowed_genes,
     check_engine,
     check_params,
@@ -118,36 +116,6 @@ def test_json_registration_round_trip() -> None:
     )
     assert record.runtime.kind is RuntimeKind.JOB_WORKER
     assert record.id == "acme/correction-fixer"
-
-
-@pytest.mark.asyncio
-async def test_registry_registers_immutable_definition_digest() -> None:
-    registry = InMemoryStrategyRegistry()
-    record = registration(
-        needs={"agents@1": {"definitions": {"tune": {"engine": "openclaw", "path": "agents/tune"}}}}
-    )
-    definitions = {"tune": {"SKILL.md": b"# tune\n"}}
-    stored = await registry.register(record, definitions)
-    assert stored.engines == (Engine.OPENCLAW,)
-    assert stored.definition("tune").digest.startswith("sha256:")
-    assert (await registry.get(record.id, record.version)).registration.needs["agents@1"]["definitions"][
-        "tune"
-    ]["digest"]
-
-    assert await registry.register(record, definitions) == stored
-    with pytest.raises(VersionExists):
-        await registry.register(record, {"tune": {"SKILL.md": b"# different\n"}})
-
-
-@pytest.mark.asyncio
-async def test_registry_lists_by_engine_and_can_disable() -> None:
-    registry = InMemoryStrategyRegistry()
-    record = registration()
-    await registry.register(record, {})
-    assert len(await registry.list(engine=Engine.OPENCLAW)) == 1
-    assert await registry.list(engine=Engine.HERMES) == []
-    await registry.set_enabled(record.id, False, reason="kill switch")
-    assert (await registry.get(record.id, record.version)).enabled is False
 
 
 @pytest.mark.parametrize(

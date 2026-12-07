@@ -8,7 +8,7 @@
 
 ## 2. 部署目录，不开放 Run
 
-在独立预发实例/流量范围内先应用三份增量 DDL：[插件版本](../../../apps/backend/sql/2026_12_03_evolution_plugin_release.sql)、[Binding](../../../apps/backend/sql/2026_12_03_evolution_binding.sql)、[Run/当前 Job](../../../apps/backend/sql/2026_12_04_evolution_run.sql)。各 Backend 副本用同一个数据库和 `user_config.evolution_control` 配置，正常发布 Gateway、Backend、Frontend（启用 `RSI_ENABLED`）。`catalog_source` 是**部署级开关**，非单 Bot 路由；切到 backend 后，未放行 Bot 不会回旧系统。不要直接拨动承载旧业务的共享部署。若此前试装过独立 execution-agent，先停止提交并排空或取消旧任务，核对实例回收，停掉该服务并删除旧的 `worker_token_sha256` 配置，再发布现有 Backend。
+在独立预发实例/流量范围内先应用三份增量 DDL：[插件版本](../../../apps/backend/sql/2026_12_03_evolution_plugin_release.sql)、[Binding](../../../apps/backend/sql/2026_12_03_evolution_binding.sql)、[Run/当前 Job](../../../apps/backend/sql/2026_12_04_evolution_run.sql)。已有 Genome 表另须在**滚动发布新 Backend 前**检查并执行一次[晋升授权列迁移](../../../apps/backend/src/agentclaw/community/core/bot_genome/sql/2026_11_26_manual_promotion.sql)：普通晋升也使用同一 ORM，即使 RSI 关闭也需要此列。新建库已包含该列，不重复执行；旧行保持 NULL，无需回填。等所有处理晋升/结算的副本更新后再开放审批。各 Backend 副本用同一个数据库和 `user_config.evolution_control` 配置，正常发布 Gateway、Backend、Frontend（启用 `RSI_ENABLED`）。`catalog_source` 默认 `disabled`，是**部署级开关**，不是单 Bot 路由；启用 `backend` 后也只对放行的 Bot 执行，不会回退旧系统。不要直接切换承载旧业务的共享部署。
 
 | 配置 | 值/来处 |
 | --- | --- |
@@ -48,6 +48,8 @@
 3. Owner 点击运行，或通过同源客户端 `POST /runs`，请求体 `{"binding_id":"smoke"}`（在 UI 生成 Binding 时用其实际 ID），新提交带唯一 `Idempotency-Key`。`user_id` 是当前登录者，`entity_id` 是稳定实体。`202` 的 `data.run` 是 Run ID；响应丢失只用原 key 和原请求体重试。没有第二套登录；不把 Cookie 传给执行面。显式 MEMBER 可配，显式 ADMIN 才可运行，后台在读数据与写候选前复核权限。
 4. 查 `GET /runs/{run_id}`、`/runs/{run_id}/evidence`、`/runs/{run_id}/candidates`。预期：父分 `0` → 有证据的 SOUL.md 补标题候选 → 同 case/seed 候选分 `1`，终态 `completed/improved`。在面板对照候选与冻结父版本的 Genome Diff（`GET /openapi/v1/bots/{bot_id}/genome/revisions/{candidate_revision}/diff?against={parent_revision}`），确认只有预期标题改动；active 前后相同。已有一级标题的输入应 `completed/no_candidate`，不是评测失败。另做取消或超时演练，迟到的 finish 无法采纳，核对 ARCA 最终销毁。保存两仓 SHA、三个阶段及实拉 digest、run/候选/父 ID、得分和 active、平台清理结果、Backend 与沙箱的 CPU/内存对照；不要保存凭据或 Bot 正文。
 
+**人工交付验收**：在两次独立的测试 Run 分别验证拒绝和批准。对已完成的 Run 调用 `POST /openapi/v1/bots/{bot_id}/evolution/runs/{run_id}/review`，提交 `decision`（`reject` 或 `approve`）、`reason`、`revision` 和 `expected_parent`。真实 Owner 才能操作，协作 Bot 遵守原编辑锁。拒绝不创建晋升；批准要求评测涨分，且 Genome 复查候选来源、父版本与现场漂移。重复同一决定不重复启动 Apply。请求结果不确定，先读 Run 的 `review`；有 `authorization_id` 时，用它读取 `GET /openapi/v1/bots/{bot_id}/genome/promotions/{id}`。授权存在但查不到晋升不等于已启动；处理前置拒绝后只按原决定重试。`pending/applying` 不是已生效。`applied` 核对 active=候选、previous=父版及现场无漂移；`applied_partial` 须核对 partial 标签和未交付项；`apply_failed` 不移动 refs。
+
 ## 6. 在同一个测试 Bot 验证会议 Skill + IFEval（可选，需模型授权）
 
 这条 Binding 与 §5 的零模型费用冒烟**并存**。不需要新建应用、另开 Gateway API 或为每个插件另起一种流水线。它验证「实际模型能产生局部候选，独立评测能对两个冻结版本打分」，不等同于在 OpenClaw 加载 Skill 或证明会议纪要质量提升。
@@ -82,6 +84,6 @@
 
 ## 停止条件与恢复
 
-- `401/403` 分别核对当前会话/服务 secret 和对应角色/命名空间；AgentPass 不代替当前 Bot 权限。`409 no_genome_baseline` 先查 active；`412` 重读 ETag，不盲写；`422 binding_check_failed` 查 profile、目标文件、策略契约和两项 digest。`503` 查放行配置及实际环境/租户/Bot，未实现的审核/晋升不会转发到旧服务。
+- `401/403` 分别核对当前会话/服务 secret 和对应角色/命名空间；AgentPass 不代替当前 Bot 权限。`409 no_genome_baseline` 先查 active；`412` 重读 ETag，不盲写；`422 binding_check_failed` 查 profile、目标文件、策略契约和两项 digest。`503` 查放行配置及实际环境/租户/Bot，只有完成且有候选的 Run 才能人工审批。
 - `execution_unconfirmed`、创建或销毁超时、digest/模板不匹配：停止提交，按 `rsi_run`、`rsi_stage`、创建前日志中的唯一 `rsi_assignment` 元数据和实例 ID 对账。终端最长 60 秒、实例 TTL 最多 3 分钟；取消会封住回报，**不是同步杀掉正在执行的终端**。不能确认销毁就不能验收成功；不能安全识别实例时由平台负责人核实归属再处理，不重派或误删。
-- 数据库/宿主重启不会重放不确定的 attempt。若在登记 Genome 候选与 SQL 完结之间崩溃，按 Run 的 provenance 核对是否留下孤立 candidate；不得改 active 或换 key 碰运气。恢复默认 `legacy` 前先停新提交、排空/取消并核对实例、备份状态；两库不双写也不自动迁历史。首跑通过不等于 meeting Skill、模型推理、人工晋升或 AI Coding 已验收。
+- 数据库/宿主重启不会重放不确定的 attempt。若在登记 Genome 候选与 SQL 完结之间崩溃，按 Run 的 provenance 核对是否留下孤立 candidate；不得改 active 或换 key 碰运气。恢复默认 `disabled` 前先停新提交、排空/取消并核对实例、备份状态；不自动迁移历史记录。首跑通过不等于 meeting Skill、模型推理、人工晋升或 AI Coding 已验收。
