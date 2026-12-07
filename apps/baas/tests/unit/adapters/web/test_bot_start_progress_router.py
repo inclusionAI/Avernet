@@ -240,10 +240,10 @@ class TestFetchStartProgressEndpoint:
         assert resp.json()["detail"]["error"] == "NO_ACTIVE_DEVICES"
 
     @pytest.mark.asyncio
-    async def test_fetch_start_progress_platform_not_supported_501(
+    async def test_fetch_start_progress_platform_not_supported_400(
         self, mock_dispatcher
     ):
-        """DeviceFacadeException with PLATFORM_ERROR returns 501."""
+        """DeviceFacadeException with PLATFORM_ERROR returns 400."""
         mock_dispatcher.dispatch_bot_fetch_start_progress.side_effect = (
             DeviceFacadeException(
                 operation="fetch_start_progress",
@@ -267,8 +267,8 @@ class TestFetchStartProgressEndpoint:
         assert resp.json()["detail"]["error"] == "NOT_IMPLEMENTED"
 
     @pytest.mark.asyncio
-    async def test_fetch_start_progress_facade_error_500(self, mock_dispatcher):
-        """DeviceFacadeException with non-PLATFORM_ERROR returns 500."""
+    async def test_fetch_start_progress_facade_error_400(self, mock_dispatcher):
+        """DeviceFacadeException with non-PLATFORM_ERROR returns 400."""
         mock_dispatcher.dispatch_bot_fetch_start_progress.side_effect = (
             DeviceFacadeException(
                 operation="fetch_start_progress",

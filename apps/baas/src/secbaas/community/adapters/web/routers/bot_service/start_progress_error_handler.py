@@ -184,7 +184,9 @@ def _map_start_progress_error(
                 code, status.HTTP_400_BAD_REQUEST
             )
             error_code = _FACADE_ERROR_CODE_MAP.get(code, code.value)
-        else:
+        else:  # pragma: no cover - unreachable: DeviceFacadeException requires original_error
+            # DeviceFacadeException.__init__ dereferences original_error.code, so
+            # original_error is never None. Kept as a defensive guard.
             http_status_code = status.HTTP_400_BAD_REQUEST
             error_code = "FACADE_ERROR"
 

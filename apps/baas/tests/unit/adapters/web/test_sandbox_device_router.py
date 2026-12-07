@@ -119,6 +119,16 @@ def client(mock_router, mock_api_key):
 class TestListActiveSandboxes:
     """GET /api/v1/sandbox-device/active-sandboxes"""
 
+    def test_unexpected_error_returns_400_not_500(self, client, mock_router):
+        """An unexpected failure is 400, not 5xx (ADR-0020)."""
+        mock_router.query_active_sandboxes = MagicMock(side_effect=RuntimeError("boom"))
+
+        resp = client.get(
+            "/api/v1/sandbox-device/active-sandboxes?table_type=ac_binding"
+        )
+
+        assert resp.status_code == 400
+
     def test_success_ac_binding(self, client, mock_router):
         """Test listing active sandboxes for ac_binding table."""
         mock_router.query_active_sandboxes = MagicMock(
@@ -315,6 +325,17 @@ class TestProbeAndWarn:
 
         assert resp.status_code == 404
 
+    def test_unexpected_error_returns_400_not_500(self, client, mock_router):
+        """An unexpected failure is 400, not 5xx (ADR-0020)."""
+        mock_router.warn_device = AsyncMock(side_effect=RuntimeError("boom"))
+
+        resp = client.post(
+            "/api/v1/sandbox-device/probe-and-warn",
+            json={"table_id": 1, "table_type": "ac_binding"},
+        )
+
+        assert resp.status_code == 400
+
 
 class TestRenewTtl:
     """POST /api/v1/sandbox-device/renew-ttl"""
@@ -409,6 +430,17 @@ class TestRenewTtl:
         )
 
         assert resp.status_code == 404
+
+    def test_renew_unexpected_error_returns_400_not_500(self, client, mock_router):
+        """An unexpected failure is 400, not 5xx (ADR-0020)."""
+        mock_router.renew_ttl = AsyncMock(side_effect=RuntimeError("boom"))
+
+        resp = client.post(
+            "/api/v1/sandbox-device/renew-ttl",
+            json={"table_id": 1, "table_type": "ac_binding"},
+        )
+
+        assert resp.status_code == 400
 
     def test_no_sandbox_id(self, client, mock_router):
         """Test renew when no sandbox_id in record."""
