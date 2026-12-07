@@ -85,38 +85,35 @@ afterEach(() => {
   jest.useRealTimers();
 });
 
-it('preserves only cancellation keys on the safe service error across the REAL controller/httpClient chain', async () => {
+it('suppresses raw upstream errors across the real controller and HTTP client', async () => {
   const failure = await managementService
     .notification('wf', 'actor', new AbortController().signal)
     .catch((error) => error as Error);
   const queued = useErrorNotifyStore.getState().queue;
   expect(fetchMock).toHaveBeenCalledWith(
-    expect.stringContaining('/workflows/wf/notification-config?user_id=actor'),
-    expect.objectContaining({ method: 'GET' }),
+    expect.stringContaining('/workflows/wf/notification-config?projection=management'),
+    expect.objectContaining({ method: 'GET', headers: expect.objectContaining({ 'X-User-Id': 'actor' }) }),
   );
-  expect(queued).toHaveLength(1);
-  expect(queued[0].message).toContain(sentinel); // Proves the actual transport enqueued the upstream body.
-  expect(queued[0].toastKey).not.toContain(sentinel);
-  expect(failure).toMatchObject({ message: '500：读取失败，请重试', toastKey: queued[0].toastKey });
+  expect(queued).toEqual([]);
+  expect(failure).toMatchObject({ message: '500：读取失败，请重试' });
   for (const field of ['data', 'cause', 'response', 'apiPath', 'alreadyHandled'])
     expect(failure).not.toHaveProperty(field);
   expect(JSON.stringify(failure)).not.toContain(sentinel);
   expect(String(failure)).not.toContain(sentinel);
 });
 
-it('cancels queued RAW upstream failure during microtasks, before the REAL observer can deliver a global notification', async () => {
+it('renders the safe inline error without enqueueing a global notification', async () => {
   render(<App />);
   await microtasks();
   const queue = useErrorNotifyStore.getState().queue;
-  expect(queue).toHaveLength(1);
-  expect(queue[0]).toMatchObject({ cancelled: true, message: sentinel });
+  expect(queue).toEqual([]);
   expect(screen.getByTestId('inline-error').textContent).toBe('500：读取失败，请重试');
   expect(document.body.textContent).not.toContain(sentinel);
   assertNoDeliveryAfterTimers();
 });
 
 it.each(['identity', 'disabled', 'unmounted'] as const)(
-  'still cancels late aborted rejection after the resource is %s',
+  'suppresses late upstream errors after the resource is %s',
   async (boundary) => {
     let resolve!: (value: Response) => void;
     fetchMock
@@ -136,9 +133,7 @@ it.each(['identity', 'disabled', 'unmounted'] as const)(
     // A late upstream error can still arrive when fetch/body processing ignored AbortSignal.
     resolve(response(false, { message: sentinel }));
     await microtasks();
-    expect(useErrorNotifyStore.getState().queue).toEqual([
-      expect.objectContaining({ cancelled: true, message: sentinel }),
-    ]);
+    expect(useErrorNotifyStore.getState().queue).toEqual([]);
     expect(document.body.textContent).not.toContain('500');
     assertNoDeliveryAfterTimers();
   },

@@ -61,7 +61,7 @@ export function notification(value: unknown, workflowId: string): ManagementNoti
   return {
     workflowId,
     robotCode: text(d.robotCode),
-    hasSecret: text(d.appSecret).length > 0,
+    hasSecret: bool(d.hasSecret),
     onFailureUsers: array(d.onFailureUsers).map((v) => {
       const u = object(v);
       return { userId: text(u.userId), name: nullableText(u.name) };
@@ -84,7 +84,7 @@ export function callback(value: unknown, workflowId: string): ManagementCallback
     workflowId,
     name: text(d.name),
     url: maskedUrl(text(d.url)),
-    hasSecret: text(d.secret).length > 0,
+    hasSecret: bool(d.hasSecret),
     enabled: bool(d.enabled),
     notifyOn: strings(d.notifyOn),
     timeoutMs: count(d.timeoutMs),
