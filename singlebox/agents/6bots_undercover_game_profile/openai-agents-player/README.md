@@ -133,6 +133,21 @@ export OPENAI_API_KEY=ollama-local OPENCLAW_OPENAI_API_KEY=ollama-local
 export OPENAI_SPEECH_REASONING=none OPENAI_VOTE_REASONING=none
 ```
 
+### 核对主持人实际收到和记下的原文
+主持进程的 OpenClaw 轨迹记录每次汇总或计票收到的直接父节点。原裁判的本局存档记录各席实际入账的原话。两份文件在主持机器上即可核对。下面从仓库根目录运行，把会话 ID 换成本局的值。
+
+```bash
+example=singlebox/agents/6bots_undercover_game_profile/openai-agents-player
+runtime=${STANDALONE_OPENCLAW_ROOT:-.standalone-openclaw}
+sid='bcs_grp_你的群ID:会话后缀'
+state="$runtime/profiles/undercover-referee/undercover-game/${sid//:/_}.json"
+python3 "$example/audit_referee.py" "$state"
+```
+
+输出按轮次、常规或 PK、派发次数列出结果，只显示席位号和计数。`matched` 表示各席原文均与裁判存档相符，比较时沿用原裁判去除首尾空白的规则。结构化真人票也逐字比较。`mismatch` 列出有差异的席位。`unrecorded` 表示已看到该节点投递，读取存档时还没有入账。`missing_trace` 表示指定轨迹中尚未找到该次投递。`precheck_observed` 表示 OpenClaw 对该次投递报告过上下文预检错误。工作流运行中可稍后复查。迁移过轨迹的安装可用 `--sessions <目录>` 指定原主持人的 `*.trajectory.jsonl`。整局终局仍需同时核对原裁判胜负、群里的终局播报和 BCS 会话状态。
+
+实桌上有一局三个 BCS 工作流均显示完成，但原裁判仍在等待 PK 发言。核验命令确认了六席常规发言和六张原始票，并指出两席 PK 发言尚未入账。运行该样本时退出码为 1。[脱敏实桌回执](evidence/native-input-audit.json)
+
 ### 免费小模型主持时自动衔接阶段
 
 在免费 Spark-X2.5-4B 牌桌上，主持人有时会在发牌后结束回复，真人一直等不到首轮发言节点。可选的本地阶段衔接会读取原版工具的回执，确认当前会话、轮次和阶段，再让 OpenClaw 主持人派发下一步。发牌、开投、平票后的 PK、遗言和结算都按原版裁判的结果推进。玩家各自发言和投票，主持人把当轮原话和原票交给裁判，只播报裁判检查后的内容。

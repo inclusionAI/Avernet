@@ -1,0 +1,63 @@
+{
+  "room_suffix": "97fe1c03",
+  "setup": "local Qwen3 8B, original referee scripts and BCS, OpenClaw native manager, four stock text workers and one OpenAI Agents SDK worker",
+  "human_start_messages": 1,
+  "normal_human_nodes": 2,
+  "recovery_messages": 0,
+  "bcs_session_status": "running",
+  "workflows": [
+    {
+      "status": "completed",
+      "nodes": {
+        "completed": 7
+      }
+    },
+    {
+      "status": "completed",
+      "nodes": {
+        "completed": 8
+      }
+    },
+    {
+      "status": "completed",
+      "nodes": {
+        "completed": 3
+      }
+    }
+  ],
+  "audit": {
+    "referee_phase": "PK_SPEAK_RUNNING",
+    "nodes": [
+      {
+        "round": 1,
+        "stage": "regular",
+        "node": "collect",
+        "attempt": 1,
+        "status": "matched",
+        "precheck_observed": false,
+        "matched_seats": 6,
+        "different_seats": []
+      },
+      {
+        "round": 1,
+        "stage": "regular",
+        "node": "tally",
+        "attempt": 1,
+        "status": "matched",
+        "precheck_observed": false,
+        "matched_seats": 6,
+        "different_seats": []
+      },
+      {
+        "round": 1,
+        "stage": "pk",
+        "node": "collect",
+        "attempt": 1,
+        "status": "unrecorded",
+        "precheck_observed": true
+      }
+    ],
+    "all_rendered_inputs_match": false
+  },
+  "audit_exit_code": 1
+}
