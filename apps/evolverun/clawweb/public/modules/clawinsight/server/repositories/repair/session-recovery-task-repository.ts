@@ -1,4 +1,6 @@
+import { openRecoveryMaintenance } from './session-recovery-maintenance-repository.js';
 import { recoveryTaskFinished } from '../../services/repair/session-recovery/schedule.js';
+import { readRecoveryScheduleRouting, assertRecoveryScheduleRouting, usesRecoverySchedule, type RecoveryScheduleRouting } from './session-recovery-schedule-migration.js';
 import { SessionRecoveryScheduleRepository } from './session-recovery-schedule-repository.js';
 import { resolveTaskControlPlaneEnvironment, type AgentControlPlaneEnvironment } from "../../services/repair/common/task-control-plane.js";
 import { createHash } from "node:crypto";
@@ -6,7 +8,7 @@ import type { IDatabase } from "@avernet/clawweb-shared/server/db";
 import { nowForDb } from "@avernet/clawweb-shared/server/db";
 import { EvolveRepository } from "@avernet/clawevolve/server/repositories/evolve-repository";
 import type { ObjectStore } from "../../services/object-storage/oss-object-store.js";
-import type { RecoveryEffect, RecoveryEffectConfigCheck, RecoveryEffectResumeConfig, RecoveryEffectResumeSlot, RecoveryMaintenanceTask, RecoveryExecutionControl, RecoveryExecution, RecoveryStoredTask, RecoveryTaskChange, RecoveryTaskResult, RecoveryTaskStore, RecoveryTimelineEvent } from "../../services/repair/session-recovery/task-contracts.js";
+import type { RecoveryEffect, RecoveryEffectConfigCheck, RecoveryEffectResumeConfig, RecoveryEffectResumeSlot, RecoveryMaintenanceTask, RecoveryMaintenancePolicy, RecoveryExecutionControl, RecoveryExecution, RecoveryStoredTask, RecoveryTaskChange, RecoveryTaskResult, RecoveryTaskStore, RecoveryTimelineEvent } from "../../services/repair/session-recovery/task-contracts.js";
 import { containsSecret } from "@avernet/clawweb-shared/server/services/redaction";
 import { AgentToolCallRepository, type AgentToolCall } from "./agent-tool-call-repository.js";
 import { recoveryInterventionStatus } from "../../services/repair/session-recovery/result.js";
@@ -54,16 +56,21 @@ export class SessionRecoveryTaskRepository implements RecoveryTaskStore {
       report = await this.put(value.taskId, { events: value.timeline, details });
     }, signal);
   }
-  async listForMaintenance(limit: number, afterTaskId = "", environment?: AgentControlPlaneEnvironment): Promise<Array<RecoveryStoredTask | RecoveryMaintenanceTask>> {
+  async openMaintenance(environment: AgentControlPlaneEnvironment, jobEnded: (jobId: string) => Promise<boolean>, assertLease: () => void, policy: RecoveryMaintenancePolicy) {
+    return openRecoveryMaintenance(this.db, this.schedule, environment, jobEnded, assertLease,
+      (limit, cursor) => this.listForMaintenance(limit, cursor, environment), policy);
+  }
+
+  async listForMaintenance(limit: number, afterTaskId = "", environment?: AgentControlPlaneEnvironment): Promise<RecoveryMaintenanceTask[]> {
     this.limit(limit);
     const rows = await this.db.query<{ task_id: string; config_json: string }>(
       `SELECT task_id, config_json FROM ce_tasks WHERE task_type = 'session_recovery' AND task_id > ?
        AND status IN ('pending','running','waiting_owner','waiting_effect','settling') ORDER BY task_id ASC LIMIT ?`,
       [afterTaskId, limit]);
     return rows.map(row => {
-      const { status, phase, controlPlaneEnvironment, publicBaseUrl, observationDeadlineAt, effectWait,
+      const { status, phase, request, controlPlaneEnvironment, publicBaseUrl, observationDeadlineAt, effectWait,
         effectResumeSlot, execution, executionRetry, requiresFreshObservation } = JSON.parse(row.config_json);
-      return { compact: true as const, taskId: row.task_id, status, phase, controlPlaneEnvironment, publicBaseUrl,
+      return { compact: true as const, taskId: row.task_id, target: request?.target, status, phase, controlPlaneEnvironment, publicBaseUrl,
         observationDeadlineAt, effectWait, effectResumeSlot, execution, executionRetry, requiresFreshObservation };
     });
   }
@@ -260,6 +267,36 @@ export class SessionRecoveryTaskRepository implements RecoveryTaskStore {
   }
   async update(taskId: string, expectedVersion: number, change: (current: RecoveryStoredTask) => RecoveryTaskChange,
     effectResumeClaim?: RecoveryEffectConfigCheck): Promise<RecoveryStoredTask | null> {
+    if (effectResumeClaim && !("recheck" in effectResumeClaim)) {
+      const task = await this.find(taskId);
+      if (!task || task.version !== expectedVersion) return null;
+      return this.admission.reserve(task, route => this.updateStored(taskId, expectedVersion, change, effectResumeClaim, route), async () => {
+        const current = await this.find(taskId);
+        return current && current.version === expectedVersion + 1 && current.effectResumeSlot ? current : null;
+      });
+    }
+    return this.updateStored(taskId, expectedVersion, change, effectResumeClaim);
+  }
+
+  async reconcileExecution(taskId: string, jobEnded: (jobId: string) => Promise<boolean>): Promise<boolean> {
+    const [raw] = await this.db.query<{ config_json: string }>('SELECT config_json FROM ce_tasks WHERE task_id = ?', [taskId]);
+    if (!raw) return false;
+    const task = JSON.parse(raw.config_json);
+    const route = await readRecoveryScheduleRouting(this.db);
+    if (!usesRecoverySchedule(route, task.request.target)) return true;
+    return this.schedule.reconcile(taskId, jobEnded);
+  }
+
+  async reserveExecution(task: RecoveryStoredTask, change: (current: RecoveryStoredTask) => RecoveryTaskChange,
+    executionId: string, check?: RecoveryEffectConfigCheck): Promise<RecoveryStoredTask | null> {
+    return this.admission.reserve(task, route => this.updateStored(task.taskId, task.version, change, check, route), async () => {
+      const current = await this.find(task.taskId);
+      return current?.execution?.executionId === executionId ? current : null;
+    }, Boolean(check && "recheck" in check));
+  }
+
+  private async updateStored(taskId: string, expectedVersion: number, change: (current: RecoveryStoredTask) => RecoveryTaskChange,
+    effectResumeClaim?: RecoveryEffectConfigCheck, route?: RecoveryScheduleRouting): Promise<RecoveryStoredTask | null> {
     return this.db.transaction(async tx => {
       if (effectResumeClaim) {
         const current = await this.effectResumeConfig(effectResumeClaim.environment, tx, true);
@@ -315,9 +352,9 @@ export class SessionRecoveryTaskRepository implements RecoveryTaskStore {
       }
       await this.savePhase(tx, updated, details, fresh, results);
       await tx.exec("UPDATE ce_tasks SET config_json = ?, status = ?, gmt_modified = ? WHERE task_id = ?", [this.config(updated, details), this.storageStatus(updated), nowForDb(tx.dbType), taskId]);
-      await this.schedule.sync(tx, updated, {
-        allowTerminalCreate: !recoveryTaskFinished(current) || current.execution?.executionId !== updated.execution?.executionId,
-      });
+      await this.schedule.sync(tx, updated, { created: Boolean(route && effectResumeClaim && !("recheck" in effectResumeClaim)),
+        allowTerminalCreate: !recoveryTaskFinished(current) || current.execution?.executionId !== updated.execution?.executionId });
+      if (route) await assertRecoveryScheduleRouting(route, tx, true);
       // Another dispatcher that scanned before this claim must discard its older slot count.
       if (effectResumeClaim && !("recheck" in effectResumeClaim)) await tx.exec("UPDATE ce_app_config SET version = version + 1 WHERE id = ?", [effectResumeClaim.config.id]);
       return updated;
