@@ -1,0 +1,21 @@
+apps/baas/tests/unit/plugins/sandbox/arca/test_arca_sdk.py
+  s_75f6c098b60728::t_c477ee74e476d8 1740-1744,1751-1753,1760-1761,1765-1770,1772-1775
+submodules/avernet
+  s_75f6c098b60728::t_f468be195ae94f 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "07173bdf33d0f687b77884e0fcc3129652e815eb",
+  "prompts": {},
+  "sessions": {
+    "s_75f6c098b60728": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a232c6-daf7-73f1-8a40-95fbb7546b64",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    }
+  }
+}

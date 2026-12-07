@@ -1,0 +1,77 @@
+apps/gateway-cli/src/api/operations.rs
+  s_fc1557df5d7924::t_6759b9893011bb 335-345
+apps/bcs-internal/README.md
+  s_fc1557df5d7924::t_c26dc440bb1395 53-54
+apps/backend/tests/corp/di/test_token_exchange_adapters.py
+  s_fc1557df5d7924::t_1c5248cbe8d7d9 1,3,7-8,10-14,16-19,22-24,27,31-35,37-42,44-57,59-64
+  s_fc1557df5d7924::t_c3598e0950c99f 25-26,43
+apps/gateway-cli/tests/bot_iam_token.rs
+  s_fc1557df5d7924::t_6759b9893011bb 12,14,19-24
+apps/gateway-cli/teamclawgw-apigw-verified.openapi.json
+  s_fc1557df5d7924::t_f14de878042fde 30264,30266,30277-30316
+apps/bcs-internal/crates/plugins/bcs-sofa-services/src/agent_card_management/provider_registration.rs
+  s_fc1557df5d7924::t_1135106a0d4428 167
+apps/bcs-internal/crates/plugins/bcs-sofa-services/tests/a2a.rs
+  s_fc1557df5d7924::t_1135106a0d4428 771,809-810
+apps/backend/tests/corp/di/test_jit_runtime_selection.py
+  s_fc1557df5d7924::t_f0d96915425325 127-128,130,137
+  s_fc1557df5d7924::t_eed808358e14b1 33-35
+  s_fc1557df5d7924::t_c9415d38ccaf6a 125
+  s_fc1557df5d7924::t_1c5248cbe8d7d9 1,6-9,14,17-18,24-27,29-32,38-45,51-54,56-59,62-67,70-74,77-84,86-91,95-97,99,103,105-106,109-115,118-123,140-146
+  s_fc1557df5d7924::t_f4f1457c7a9ed5 36,46-48
+  s_fc1557df5d7924::t_ecad4e20f459a7 37,85,126,129,131,134-136
+apps/backend/src/agentclaw/corp/di/modules/infrastructure/corp/identity.py
+  s_fc1557df5d7924::t_a5f1b4ebc707de 9
+  s_fc1557df5d7924::t_2e2c16d86c1a22 13,189,192
+tests/ci/test_singlebox_composition_phases.py
+  s_fc1557df5d7924::t_c244551847039f 1-65
+apps/bcs-internal/Cargo.lock
+  s_fc1557df5d7924::t_df53d1c61f4e42 1858
+apps/bcs-internal/crates/plugins/bcs-sofa-services/src/agent_card_management/mapping.rs
+  s_fc1557df5d7924::t_1135106a0d4428 623-624,1013
+apps/backend/tests/corp/di/test_jit_teclaw_eligibility.py
+  s_fc1557df5d7924::t_369f348dac9037 76-80,82-102,106-112,116-121
+  s_fc1557df5d7924::t_7efeadcbde9f52 1,8,17,20-33,35-39,41-42,44,55-63,65,67-75,125-143,147-158,161-167,171-179,183-187,191-198,200
+singlebox/ci/singlebox_composition_e2e.sh
+  s_fc1557df5d7924::t_461fdf0452b4c0 78-79,83
+apps/gateway/configs/schemas/bots.openapi.json
+  s_fc1557df5d7924::t_a2b10243a5e5eb 101042,101055
+apps/backend/src/agentclaw/corp/di/token_exchange.py
+  s_fc1557df5d7924::t_2e2c16d86c1a22 6,8-9,40,45,47,49,54-63,65-69,73-74,78,80,83,85-86,88,90-95,97-98,100-113
+  s_fc1557df5d7924::t_c3ddeca1d1127c 84,89
+apps/backend/src/agentclaw/corp/plugins/prod/README.md
+  s_fc1557df5d7924::t_ad0b8b3562be98 148-149
+  s_fc1557df5d7924::t_0ea0d2b1129d59 150-152
+  s_fc1557df5d7924::t_b933a9c7780fb3 146-147,153-157
+apps/bcs-internal/bcn-configs/catalog-labels.toml
+  s_fc1557df5d7924::t_eb1f27479a909a 1-3
+apps/bcs-internal/configs/catalog-labels.toml
+  s_fc1557df5d7924::t_eb95616d4eaac7 1-3
+apps/bcs-internal/crates/bootstrap/bcs-internal/tests/v1_cookie_config.rs
+  s_fc1557df5d7924::t_3cd7e466077ec3 239,241,245-252
+apps/bcs-internal/crates/bootstrap/bcs-internal/tests/v1_cookie_rollback.rs
+  s_fc1557df5d7924::t_3ac3b9672841b8 28-30
+apps/bcs-internal/scripts/run_dingtalk_openclaw_lab.sh
+  s_fc1557df5d7924::t_ab0d1677e69d2e 139-140
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "494d3c5bb9c6d554a3c696c8772dd929dfa3a901",
+  "prompts": {},
+  "humans": {
+    "h_3141242c39a938": {
+      "author": "运海 <zhangyunhai.zyh@antgroup.com>"
+    }
+  },
+  "sessions": {
+    "s_fc1557df5d7924": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a1dde0-66b5-7650-8147-9dd4121d1f49",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": null
+    }
+  }
+}
