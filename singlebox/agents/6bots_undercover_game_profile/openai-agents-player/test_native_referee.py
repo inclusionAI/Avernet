@@ -187,14 +187,20 @@ class NativeRefereeTest(unittest.TestCase):
 
     def test_manager_echo_starts_with_the_public_artifact_and_keeps_the_current_status(self):
         d = native_turn(MANAGER, "第一轮所有发言已经收齐。")
-        sent = self.forward(d)
+        def native(action):
+            fn = {"name": "exec", "arguments": {"command": shlex.join(["python3", SCRIPT, action, "--session", SID])}}
+            return json.dumps({"message": {"role": "assistant", "content": "", "tool_calls": [{"function": fn}]},
+                               "done": True}).encode()
+        self.responses.append(native("status"))
+        sent = self.forward(d, native("status"))
         self.assertEqual(len(sent), 2)
         self.assertEqual(sent[0], d["messages"][0])
         self.assertIn(d["messages"][-1]["content"], sent[-1]["content"])
         self.assertIn("status", sent[-1]["content"])
         self.assertNotIn("Earlier private hand", str(sent))
         result(d, ["status", "--session", SID], {"phase": "AWAIT_VOTE_START", "referee_uuid": MANAGER})
-        sent = self.forward(d)
+        self.responses.append(native("open-vote"))
+        sent = self.forward(d, native("open-vote"))
         self.assertEqual(sent[-2:], d["messages"][-2:])
         self.assertEqual(len(sent), 4)
         other = native_turn(HUMAN, "第一轮所有发言已经收齐。")
@@ -239,6 +245,31 @@ class NativeRefereeTest(unittest.TestCase):
             result(d, ["reveal", "--session", SID], {"ok": False})
             self.forward(d)
         self.assertEqual(len(self.seen), 4)
+
+    def test_broadcast_checks_current_state_then_opens_only_the_confirmed_stage(self):
+        d = native_turn(MANAGER, "投票汇总结束，一位玩家出局。")
+
+        def accept(data, action, source):
+            self.responses.extend([deal_answer(), typed_handoff({"tool": "exec", "action": action,
+                                  "session_id": SID, "source": source})])
+            status, wire, _ = request(self.port, "/referee-native/api/chat", json.dumps(data).encode())
+            self.assertEqual(status, 200)
+            frame = json.loads(wire.splitlines()[0])["message"]
+            self.assertEqual(frame["content"], "")
+            self.assertEqual(shlex.split(frame["tool_calls"][0]["function"]["arguments"]["command"]),
+                             ["python3", SCRIPT, action, "--session", SID])
+
+        accept(d, "status", "current_delivery")
+        for phase, action in (("AWAIT_VOTE_START", "open-vote"), ("AWAIT_PK_SPEAK_START", "open-round"),
+                              ("AWAIT_PK_VOTE_START", "open-vote"), ("AWAIT_NEXT_ROUND", "open-round")):
+            ready = result(copy.deepcopy(d), ["status", "--session", SID], {"referee_uuid": MANAGER,
+                           "phase": phase, "pending_ping": None})
+            accept(ready, action, "current_status")
+        for host, phase in ((HUMAN, "AWAIT_VOTE_START"), (MANAGER, "FINISHED")):
+            unchecked = result(copy.deepcopy(d), ["status", "--session", SID], {"referee_uuid": host,
+                               "phase": phase, "pending_ping": None})
+            self.forward(unchecked)
+        self.forward(native_turn(HUMAN, "投票汇总结束。"))
 
     def test_callback_uses_only_the_assigned_words_and_opens_after_the_public_mask(self):
         d = native_turn(MANAGER, "主持开票。")
@@ -306,8 +337,12 @@ class NativeRefereeTest(unittest.TestCase):
         self.assertNotIn("tools", self.seen[-1][1])
         self.assertNotIn("Earlier private hand", str(self.seen[-1][1]))
         self.assertNotIn("eulogy_handoff", active["messages"][-1]["content"])
-        for data in (echo("AWAIT_NEXT_ROUND", None), echo("VOTE_RUNNING", "出局玩家"),
-                     echo("AWAIT_NEXT_ROUND", "出局玩家", HUMAN)):
+        ready = echo("AWAIT_NEXT_ROUND", None)
+        open_next = answer(shlex.join(["python3", SCRIPT, "open-round", "--session", SID]))
+        self.responses.append(open_next)
+        sent = self.forward(ready, open_next)
+        self.assertNotIn("eulogy_handoff", json.loads(sent[-1]["content"]))
+        for data in (echo("VOTE_RUNNING", "出局玩家"), echo("AWAIT_NEXT_ROUND", "出局玩家", HUMAN)):
             sent = self.forward(data)
             self.assertNotIn("eulogy_handoff", json.loads(sent[-1]["content"]))
 

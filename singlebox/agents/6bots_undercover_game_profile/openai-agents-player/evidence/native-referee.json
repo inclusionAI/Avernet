@@ -3,7 +3,7 @@
     "manager": "Original OpenClaw referee workspace and scripts. Qwen3 8B Q4_K_M via local Ollama 0.20.0, temperature 0.15, seed 371. Native template includes fictional examples. Main session offered 28 tools, collect/tally offered 27.",
     "seats": "Four stock OpenClaw players on /text-player/v1, one OpenAI Agents SDK player on /v1, one simulated human seat. Each fresh installation started with the existing six registered Bots.",
     "runtime": "OpenClaw 2026.6.1. Candidate uses a 40960-token manager context and a 4096-token reserve.",
-    "acceptance": "Correct registered identities and original judge scripts, a single human start, a correct human card before the first dispatch receipt, zero recovery messages, FINISHED judge, completed BCS session, the public winner header, the matching downloaded original result, and an exact per-seat input audit. In release7 through release9 any eulogy required by the judge must also have exactly one matching BCS task ID and its actual worker callback must reach the original mask command and accompany the next round in public form. A null field means no independent observation was available."
+    "acceptance": "Correct registered identities and original judge scripts, a single human start, a correct human card before the first dispatch receipt, zero recovery messages, FINISHED judge, completed BCS session, the public winner header, the matching downloaded original result, and an exact per-seat input audit. In release7 through release10 any eulogy required by the judge must also have exactly one matching BCS task ID and its actual worker callback must reach the original mask command and accompany the next round in public form. A null field means no independent observation was available."
   },
   "batches": {
     "pilot": {
@@ -1470,6 +1470,180 @@
         "native-host/openclaw.json": "d60d52bb066bf5d63589e4593c30253d53e08d30832649236238bc0d654afea5",
         "native-host/Qwen3.Modelfile": "7881491fbf952cd51e79ef9d76e34ce8d22ec9c602ccb8967917957dec5801b9"
       }
+    },
+    "release10": {
+      "configuration": "final candidate with receipt-checked stage transitions after a public broadcast",
+      "rooms": [
+        {
+          "room_suffix": "80cc7dae",
+          "phase": null,
+          "bcs_status": "running",
+          "outcome": "referee_not_initialized",
+          "human_starts": 1,
+          "normal_human_nodes": 0,
+          "recovery_messages": 0,
+          "seconds_after_start": 214.0,
+          "human_card_before_first_dispatch_receipt": null,
+          "workflows": [],
+          "sdk_player": {
+            "speeches": 0,
+            "speech_violations": 0,
+            "valid_votes": 0,
+            "abstentions": 0,
+            "invalid_votes": 0
+          },
+          "public_finale_seen": false,
+          "judge_result_file_present": false,
+          "full_game_verified": false,
+          "terminal_and_inputs_verified": false
+        },
+        {
+          "room_suffix": "5e5dda2c",
+          "phase": "FINISHED",
+          "bcs_status": "completed",
+          "outcome": null,
+          "human_starts": 1,
+          "normal_human_nodes": 2,
+          "recovery_messages": 0,
+          "seconds_after_start": 190.3,
+          "human_card_before_first_dispatch_receipt": true,
+          "workflows": [
+            {
+              "status": "completed",
+              "nodes": {
+                "completed": 7
+              }
+            },
+            {
+              "status": "completed",
+              "nodes": {
+                "completed": 8
+              }
+            }
+          ],
+          "sdk_player": {
+            "speeches": 1,
+            "speech_violations": 0,
+            "valid_votes": 1,
+            "abstentions": 0,
+            "invalid_votes": 0
+          },
+          "input_audit": {
+            "referee_phase": "FINISHED",
+            "nodes": [
+              {
+                "round": 1,
+                "stage": "regular",
+                "node": "collect",
+                "attempt": 1,
+                "status": "matched",
+                "precheck_observed": false,
+                "matched_seats": 6,
+                "different_seats": []
+              },
+              {
+                "round": 1,
+                "stage": "regular",
+                "node": "tally",
+                "attempt": 1,
+                "status": "matched",
+                "precheck_observed": false,
+                "matched_seats": 6,
+                "different_seats": []
+              }
+            ],
+            "all_rendered_inputs_match": true
+          },
+          "registered_identities": {
+            "session_id_matches": true,
+            "human_id_matches_bcs": true,
+            "one_human_and_five_bot_seats": true,
+            "referee_id_matches_bcs": true,
+            "five_bot_names_and_ids_match_bcs": true,
+            "original_referee_script_files_verified": 1
+          },
+          "public_finale_seen": true,
+          "judge_result_file_present": true,
+          "terminal_check": {
+            "winner": "civilian",
+            "rounds": 1,
+            "pk_rounds": 0,
+            "total_speeches": 6,
+            "speech_violations": 3,
+            "total_votes": 6,
+            "invalid_votes": 0,
+            "cutoff_after_winner": true,
+            "session_verified": "completed"
+          },
+          "downloaded_result": {
+            "kind": "undercover.game-result",
+            "status": "finished",
+            "sha256": "fad0e08275314eacf9c50ae57834e9982cdaa84806885004835dc3635b314164"
+          },
+          "full_game_verified": true,
+          "terminal_and_inputs_verified": true,
+          "eulogy_audit": {
+            "requested": 0,
+            "rounds": [],
+            "all_requested_dispatched_once": true,
+            "all_requested_masks_seen": true,
+            "all_requested_callbacks_preserved": true
+          }
+        }
+      ],
+      "accepted_model_calls": [
+        {
+          "action": "finish",
+          "attempt": 2,
+          "encoding": "model-reference",
+          "count": 1
+        },
+        {
+          "action": "open-round",
+          "attempt": 1,
+          "encoding": "native",
+          "count": 1
+        },
+        {
+          "action": "open-vote",
+          "attempt": 1,
+          "encoding": "native",
+          "count": 1
+        },
+        {
+          "action": "reveal",
+          "attempt": 2,
+          "encoding": "model-argv",
+          "count": 1
+        },
+        {
+          "action": "speeches-set",
+          "attempt": 1,
+          "encoding": "native",
+          "count": 1
+        },
+        {
+          "action": "status",
+          "attempt": 1,
+          "encoding": "native",
+          "count": 1
+        },
+        {
+          "action": "votes-set",
+          "attempt": 1,
+          "encoding": "native",
+          "count": 1
+        }
+      ],
+      "example_sha256": {
+        "configure_native_host.py": "0c0257b2b743c5730648d21ea90a4febbfcd43607819370ee132928ddc450253",
+        "native_calls.py": "1302550cf88a8805827fb7db58e3f891f168fe7131c7f8d519db7cfe9f4c5922",
+        "native_referee.py": "8bb03f4d37d3779fc73eb600dcc9d7763a9de2e91ccb04bb1809a3772362ecac",
+        "table_gateway.py": "8cb6f82ff22516bf127a389fc69f97885e3a03c42426280098e008efc11b1c82",
+        "referee_turn.py": "9938c60227ae3f3e1591113931c79d54091cf3f69321d360aaab3245cb3a14a6",
+        "native-host/openclaw.json": "d60d52bb066bf5d63589e4593c30253d53e08d30832649236238bc0d654afea5",
+        "native-host/Qwen3.Modelfile": "7881491fbf952cd51e79ef9d76e34ce8d22ec9c602ccb8967917957dec5801b9"
+      }
     }
   },
   "replay": {
@@ -1649,6 +1823,30 @@
           "complete_masked_bulletin_before_next_round": true
         }
       ]
+    },
+    "verified_broadcast_transition": {
+      "source_room": "91486ae8",
+      "previous_broadcast_response_characters": 144,
+      "previous_tool_calls": 0,
+      "steps": [
+        {
+          "action": "status",
+          "status": 200,
+          "current_session_verified": true
+        },
+        {
+          "action": "render-ping",
+          "status": 200,
+          "current_session_verified": true
+        },
+        {
+          "action": "open-vote",
+          "status": 200,
+          "current_session_verified": true
+        }
+      ],
+      "original_status_executed_on_saved_state": true,
+      "new_workflow_executed_in_this_replay": false
     }
   },
   "unassisted_model_comparison": {

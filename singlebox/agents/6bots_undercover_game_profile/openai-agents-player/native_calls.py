@@ -17,7 +17,7 @@ class ExpectedCall:
     source: str = ""
     assignment: dict | None = None
     announcement: str = ""
-    callback: Move | None = None
+    verified_move: Move | None = None
 
 
 def matches_native_call(raw, streamed, required):
@@ -36,8 +36,8 @@ def matches_native_call(raw, streamed, required):
         if len(calls) != 1:
             return False
         fn = calls[0]["function"]
-        if required.callback is not None:
-            move = required.callback
+        if required.verified_move is not None:
+            move = required.verified_move
             before = next(i for i, message in enumerate(messages) if message.get("tool_calls"))
             visible = "".join(m.get("content", "") for m in messages)
             return (fn.get("name") == "exec" and fn.get("arguments") == {"command": move.command}
@@ -90,11 +90,11 @@ def matches_native_call(raw, streamed, required):
 
 def repair_request(data, required):
     """Ask the same model to write the checked payload in a simpler representation."""
-    if required.callback is not None:
+    if required.verified_move is not None:
         fields = ("tool", "action", "session_id", "source")
         schema = {"type": "object", "properties": {k: {"type": "string"} for k in fields},
                   "required": list(fields), "additionalProperties": False}
-        guide = ("这次遗言回传已与本局任务核对。选择工具 exec、本次动作、会话和输入来源。"
+        guide = ("选择工具 exec、本次动作、会话和已核对的来源。current_delivery 是本次主持投递，current_status 是本次裁判状态。"
                  "source 选 current_callback 表示本次回传原话，current_mask 表示原裁判刚返回的遮蔽稿。")
         source = json.dumps({"session_id": required.session, "action": required.action, "source": required.source})
     elif required.action == "await-eulogy":
@@ -154,10 +154,10 @@ def repaired_native_frame(raw, streamed, required):
                 or frame["message"].get("role") != "assistant" or frame["message"].get("tool_calls")):
             return
         plan = json.loads(frame["message"]["content"])
-        if required.callback is not None:
+        if required.verified_move is not None:
             if plan != {"tool": "exec", "action": required.action, "session_id": required.session, "source": required.source}:
                 return
-            move = required.callback
+            move = required.verified_move
             call = {"function": {"name": plan["tool"], "arguments": {"command": move.command}}}
             message = {"role": "assistant", "content": move.text, "tool_calls": [call]}
         elif required.action == "await-eulogy":

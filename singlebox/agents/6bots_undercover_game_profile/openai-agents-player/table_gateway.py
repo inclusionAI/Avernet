@@ -253,7 +253,7 @@ class ModelRequest(BaseHTTPRequestHandler):
                 content_type = response.getheader("Content-Type", "application/json")
             finally:
                 upstream.close()
-            typed = attempt == 2 and (required.action != "open-round" or required.callback is not None)
+            typed = attempt == 2 and (required.action != "open-round" or required.verified_move is not None)
             accepted = None
             if len(raw) <= MAX_NATIVE_REPLY_BYTES:
                 if typed:
@@ -273,7 +273,7 @@ class ModelRequest(BaseHTTPRequestHandler):
                     encoding = {"await-eulogy": "model-text", "dispatch-eulogy": "model-reference",
                                 "finish": "model-reference"}.get(
                         required.action, "model-argv")
-                if typed and required.callback is not None:
+                if typed and required.verified_move is not None:
                     encoding = "model-reference"
                 log_event("native_call_verified", request=request_id, action=required.action,
                           attempt=attempt, encoding=encoding)
@@ -282,7 +282,7 @@ class ModelRequest(BaseHTTPRequestHandler):
             if attempt == 1:
                 messages = data["messages"]
                 user = next(m for m in reversed(messages) if m["role"] == "user")
-                if required.action == "open-round" and required.callback is None:
+                if required.action == "open-round" and required.verified_move is None:
                     instructions = [m for m in messages if m["role"] in ("system", "developer")]
                     data["messages"] = [*instructions, user, *messages[-2:]]
                 else:

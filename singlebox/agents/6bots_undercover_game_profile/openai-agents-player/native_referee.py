@@ -4,7 +4,7 @@ import shlex
 
 from native_calls import ExpectedCall, matches_native_call
 from referee_nodes import submission
-from referee_turn import SCRIPT, delivery, eulogy_return, finale_announcement, init_arguments, offered_tools, verified_command, winning_tally
+from referee_turn import SCRIPT, after_receipt, command, delivery, eulogy_return, finale_announcement, init_arguments, offered_tools, verified_command, winning_tally
 
 
 DEAL_GUIDE = (
@@ -128,6 +128,18 @@ def terminal_action(current, origin, task):
         return ExpectedCall(origin.session, "finish", announcement=public)
 
 
+def echo_stage(current, origin):
+    if len(current) == 1:
+        move = command("status", origin.session)
+        return ExpectedCall(origin.session, "status", source="current_delivery", verified_move=move)
+    if len(current) >= 3:
+        checked = native_receipt(current[-2], current[-1], origin.session)
+        if checked and checked[0] == ["status", "--session", origin.session]:
+            move = after_receipt(origin, *checked)
+            if move and move.name in ("open-round", "open-vote"):
+                return ExpectedCall(origin.session, move.name, source="current_status", verified_move=move)
+
+
 def callback_exchange(call, result):
     name = result.get("tool_name")
     if name not in ("exec", "bcs_assign_task"):
@@ -153,7 +165,7 @@ def prepare_callback(data, messages, index):
     note = guides[move.name] + ("\n本次经核对的公开稿：" + move.text if move.text else "")
     instructions = [m for m in messages[:index] if m.get("role") in ("system", "developer")]
     data["messages"] = instructions + [{**user, "content": user["content"] + "\n\n" + note}, *messages[index+1:]]
-    return "eulogy-return-" + move.name, ExpectedCall(sid, move.name, source=source, callback=move)
+    return "eulogy-return-" + move.name, ExpectedCall(sid, move.name, source=source, verified_move=move)
 
 
 def prepare_native(data):
@@ -192,7 +204,9 @@ def prepare_native(data):
             current[0] = {**user, "content": user["content"] + "\n\n" + ECHO_GUIDE}
             expected = clarify_eulogy(current, origin)
             data["messages"] = instructions + current
-            return ("eulogy-render", expected) if expected else ("self-echo", None)
+            if expected:
+                return "eulogy-render", expected
+            return "self-echo", echo_stage(current, origin)
         task = submission(origin.body, origin.node)
         if not task:
             return
