@@ -147,3 +147,6 @@ export { summarizeWorkflowRun } from '@/domain/taskEscortParity/runProgress';
 
 export const isWorkflowRunActive = (status: string) =>
   ['pending', 'queued', 'running', 'waiting', 'blocked', 'postActionsRunning'].includes(status);
+
+export { projectWorkflowRunCard } from './workflowRunCard/projection';
+export type { WorkflowRunCardNode, WorkflowRunCardProjection } from './workflowRunCard/projection';
