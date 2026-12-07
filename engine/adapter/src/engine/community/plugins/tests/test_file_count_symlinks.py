@@ -188,14 +188,14 @@ async def test_scan_budget_and_bounded_skip_logs(tmp_path, monkeypatch, caplog):
     (root / 'private-target-must-not-be-logged').symlink_to('/secret-do-not-log')
     (root / 'dangling').symlink_to('missing')
     (root / 'cycle').symlink_to('cycle')
-    original_timeout = asyncio.timeout
+    original_timeout = asyncio.timeout_at
     budgets = []
 
     def timeout(delay):
-        budgets.append(delay)
+        budgets.append(delay - asyncio.get_running_loop().time())
         return original_timeout(delay)
 
-    monkeypatch.setattr(scanner.asyncio, 'timeout', timeout)
+    monkeypatch.setattr(scanner.asyncio, 'timeout_at', timeout)
     request_context = file_count_request_id.set('skip-test')
     try:
         with caplog.at_level(logging.INFO, logger='engine.file_count'):
@@ -203,7 +203,7 @@ async def test_scan_budget_and_bounded_skip_logs(tmp_path, monkeypatch, caplog):
     finally:
         file_count_request_id.reset(request_context)
     assert result['file_count'] == 0
-    assert 120 in budgets
+    assert len(budgets) == 1 and 0 < budgets[0] <= 2.0
     event = next(r for r in caplog.records if r.msg == 'engine.file_count.scan_completed')
     assert event.skipped_links == {'outside': 1, 'dangling': 1, 'cycle': 1}
     assert event.request_id == 'skip-test'

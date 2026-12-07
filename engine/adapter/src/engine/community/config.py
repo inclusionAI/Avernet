@@ -603,6 +603,28 @@ def load_file_count_roots(engine: str) -> tuple[Path, tuple[Path, ...]]:
     raise FileCountError("unsupported")
 
 
+def load_file_count_local_skill_roots(engine: str) -> tuple[Path, ...]:
+    """Resolve exact local content stores and their legacy bridge from the layout owner."""
+    from engine.community.core.skills.layout_planner import (
+        LAYOUT_CONTRACT_VERSION, LayoutIdentity, RuntimeLayoutContext,
+        resolve_filesystem_skill_layout,
+    )
+    from engine.community.kernel.file_count import FileCountError
+
+    if engine == "claude_code":
+        layout = _claude_code_file_layout(Path.home())
+    elif engine == "openclaw":
+        from engine.community.plugin_api.workspace_root import workspace_root
+
+        layout = resolve_filesystem_skill_layout(
+            LayoutIdentity(engine_type=engine, layout_contract_version=LAYOUT_CONTRACT_VERSION),
+            RuntimeLayoutContext(home=Path.home(), openclaw_root=workspace_root().parent),
+        )
+    else:
+        raise FileCountError("unsupported")
+    return tuple(dict.fromkeys((layout.legacy_local, layout.pool_local, layout.local_bridge)))
+
+
 def get_local_base_url() -> str:
     """Local base URL for A2A Agent Card generation (interface URL field).
 
