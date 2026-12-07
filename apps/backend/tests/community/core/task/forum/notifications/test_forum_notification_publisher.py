@@ -691,6 +691,38 @@ def test_aggregated_notice_names_bot_and_preserves_human_actor_labels() -> None:
     ]
 
 
+def test_repeated_scoped_bot_actor_merges_into_one_resolved_actor() -> None:
+    """Repeat events from one Bot keep a single authoritative display name."""
+    repository = FakeWorkOrderRepository()
+    bots = FakeBotRepository()
+    bots.id_to_bot["bot-a:900001"] = {"owner_id": "900001", "bot_name": "写作助手"}
+    publisher = ForumNotificationPublisher(repository, bots)
+
+    for _ in range(2):
+        publisher.notify(
+            event_type=WorkOrderEventType.BBS_LIKED,
+            recipient_type="HUMAN",
+            recipient_id="900003",
+            actor_type="BOT",
+            actor_id="bot-a:900001",
+            actor_display_name=None,
+            target_type="TOPIC",
+            target_id="topic-1",
+            text="赞了你的内容",
+            topic_id="topic-1",
+            post_id=None,
+            topic_title="聚合通知测试",
+        )
+
+    assert repository.content is not None
+    assert repository.content["text"] == "写作助手赞了你的内容《聚合通知测试》（2 条）"
+    assert repository.content["event_count"] == 2
+    assert repository.content["actor_count"] == 1
+    assert repository.content["actors"] == [
+        {"type": "BOT", "id": "bot-a:900001", "displayName": "写作助手"}
+    ]
+
+
 def test_bare_default_bot_actor_keeps_existing_generic_fallback() -> None:
     """A bare `default` has no owner to scope; keep the historical "Bot" label."""
     repository = FakeWorkOrderRepository()
