@@ -1,4 +1,6 @@
+import subprocess
 import sys
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 BCS_ROOT = Path(__file__).resolve().parents[1]
@@ -56,3 +58,45 @@ def test_router_inventory_ignores_unmounted_and_commented_modules(tmp_path):
     (tmp_path / "routes/mounted.rs").write_text('Router::new().route("/mounted", get(read))')
     (tmp_path / "routes/unused.rs").write_text('Router::new().route("/unused", get(read))')
     assert [e.key() for e in parse_router(str(router))] == [("GET", "/mounted")]
+
+
+def test_default_inventory_counts_the_five_versioned_delivery_routes_once():
+    from scripts.adapters_endpoint_coverage import DEFAULT_ROUTER_SOURCES
+
+    expected = {
+        ("GET", "/openapi/v1/collaboration/messages/{message_id}/deliveries"),
+        ("POST", "/openapi/v1/collaboration/sessions/{session_id}/message-deliveries/query"),
+        ("POST", "/openapi/v1/collaboration/messages/{message_id}/deliveries/{delivery_id}/cancel"),
+        ("POST", "/openapi/v1/collaboration/messages/{message_id}/deliveries/{delivery_id}/resolve"),
+        ("POST", "/openapi/v1/collaboration/messages/{message_id}/deliveries/cancel"),
+    }
+    found = [(source, endpoint.key()) for source in DEFAULT_ROUTER_SOURCES
+             for endpoint in parse_router(source) if endpoint.key() in expected]
+    assert len(found) == len(expected)
+    assert {key for _, key in found} == expected
+    assert all("bcs-api-http" in source.parts for source, _ in found)
+
+
+def test_overlapping_router_sources_count_method_path_once_in_gate_and_reports(tmp_path):
+    router = tmp_path / "router.rs"
+    router.write_text('Router::new().merge(routes::items::router())')
+    (tmp_path / "routes").mkdir()
+    items = tmp_path / "routes/items.rs"
+    items.write_text('Router::new().route("/items", get(list).post(create))')
+    log = tmp_path / "bcs.log"
+    report = tmp_path / "coverage.xml"
+    text = tmp_path / "coverage.txt"
+    cmd = [sys.executable, BCS_ROOT / "scripts/adapters_endpoint_coverage.py",
+           "--router", router, "--router", items, "--log", log, "--min", "100",
+           "--out-txt", text, "--out-xml", report]
+
+    for hits, covered, expected_exit in [("GET", 1, 1), ("GET POST", 2, 0)]:
+        log.write_text("".join(f"[→BCS] {method} /items\n" for method in hits.split()))
+        run = subprocess.run(cmd, capture_output=True, text=True)
+        assert run.returncode == expected_exit, run.stderr
+        percent = f"{covered / 2 * 100:.1f}"
+        summary = f"Endpoint coverage: {covered} / 2  ({percent}%)"
+        assert summary in run.stdout and summary in text.read_text()
+        assert ET.parse(report).find("overall").attrib == {
+            "covered": str(covered), "total": "2", "uncovered": str(2 - covered), "percent": percent,
+        }

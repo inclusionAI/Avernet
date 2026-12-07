@@ -198,7 +198,7 @@ if [[ "$skip_start" -eq 0 ]]; then
   export LLVM_PROFILE_FILE="$cov_runtime_dir/bcs-%m-%p.profraw"
   # Enable BCS_DEBUG so bcs's debug_middleware logs every request as
   # `[→BCS] METHOD PATH` to bcs.log (singlebox redirects bcs stderr there). The
-  # endpoint-coverage report below diffs those hits against router.rs's full
+  # endpoint-coverage report below diffs those hits against the tracked
   # registered endpoint set. Exported here so the bcs server singlebox launches
   # inherits it (bcs-cli spawns under e2e.sh inherit it too, but their requests
   # still hit the running bcs server and are logged server-side — what we want).
@@ -487,7 +487,7 @@ if [[ "$no_stop" -eq 0 ]]; then
   fi
 
   # Adapters endpoint coverage (hard 100% gate): of all HTTP routes
-  # registered in bcs-http's router.rs, which does this e2e run exercise? Diff
+  # in the tracked adapters (including v1 message deliveries), which does this run exercise? Diff
   # the BCS_DEBUG hit log (collected above) against the parsed endpoint set.
   # See scripts/adapters_endpoint_coverage.py for the over/under-count self-checks.
   endpoint_txt="$cov_dir/endpoint_coverage.txt"
@@ -495,7 +495,6 @@ if [[ "$no_stop" -eq 0 ]]; then
   # The script prints only a short summary to stdout (no per-endpoint detail);
   # the full covered/uncovered lists go to the .txt and structured .xml files.
   ( cd "$bcs_dir" && python3 scripts/adapters_endpoint_coverage.py \
-      --router crates/adapters/http/bcs-http/src/router.rs \
       --log "$bcs_log" \
       --out-txt "$endpoint_txt" \
       --out-xml "$endpoint_xml" \

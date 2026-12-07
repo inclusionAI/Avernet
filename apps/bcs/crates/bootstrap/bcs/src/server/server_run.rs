@@ -212,8 +212,10 @@ impl BcsServer {
     }
 
     pub(super) async fn build_router(&self) -> crate::Result<Router> {
-        let (api_router, message_deliveries) = bcs_http::router::split_router(
-            crate::http_adapter::build_http_app_state(Arc::clone(&self.state)).await,
+        let http_state = crate::http_adapter::build_http_app_state(Arc::clone(&self.state)).await;
+        let api_router = bcs_http::router::build_legacy_router(http_state.clone());
+        let message_deliveries = bcs_api_http::message_delivery_router(
+            http_state.services.message_flow.clone(), Arc::new(http_state),
         );
         let group_session_connections = build_group_session_connection_service(
             self.state.openapi_v1.session_service.clone(),
