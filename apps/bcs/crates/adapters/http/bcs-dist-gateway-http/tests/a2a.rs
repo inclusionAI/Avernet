@@ -222,6 +222,18 @@ async fn stream_len(p: &Ports, key: &str) -> usize {
     .len()
 }
 
+/// Writes the superseded version 2 wire form for compatibility tests.
+fn encode_v2(cursor: &TaskCursor) -> String {
+    let body = serde_json::to_vec(&json!({
+        "tid": &cursor.tid.0,
+        "backend": &cursor.token.backend.0,
+        "generation": &cursor.token.generation.0,
+        "value": &cursor.token.value,
+    }))
+    .unwrap();
+    format!("2.{}", URL_SAFE_NO_PAD.encode(body))
+}
+
 #[tokio::test]
 async fn send_get_and_list_return_the_stored_task() {
     let p = ports();
@@ -345,7 +357,7 @@ async fn a_streaming_send_sends_the_task_first_then_events_with_cursor_ids() {
         .iter()
         .map(|frame| {
             let id = frame.id.as_ref().expect("event frames carry an id");
-            assert!(id.starts_with("2."));
+            assert!(id.starts_with("3."));
             let decoded = cursor::decode(id).unwrap();
             assert_eq!(decoded.tid.0, tid);
             decoded.token.value
@@ -448,7 +460,7 @@ async fn the_task_feed_cursor_round_trips_through_sse_and_resumes_after_the_last
     append(artifact_event(tid, eid(1, 1), "first")).await;
     let frames = read_frames(response, 2).await;
     assert!(frames[0].data["result"]["task"].is_object());
-    assert!(frames[0].id.as_deref().is_some_and(|id| id.starts_with("2.")), "snapshot has a cursor");
+    assert!(frames[0].id.as_deref().is_some_and(|id| id.starts_with("3.")), "snapshot has a cursor");
     assert!(frames[1].data["result"]["artifactUpdate"].is_object());
     let last = frames[1].id.as_deref().expect("artifact has a cursor");
     let decoded = cursor::decode(last).unwrap();
@@ -462,6 +474,15 @@ async fn the_task_feed_cursor_round_trips_through_sse_and_resumes_after_the_last
     append(status_event(tid, eid(3, 1), TaskStatus::InputRequired)).await;
     let request = rpc_with("SubscribeToTask", json!({ "id": tid }), &[("last-event-id", last)]);
     let frames = read_frames(app.clone().oneshot(request).await.unwrap(), 3).await;
+    assert_eq!(frames.len(), 2);
+    assert_eq!(frames[0].data["result"]["artifactUpdate"]["artifact"]["parts"], json!([{ "text": "second" }]));
+    assert_eq!(frames[1].data["result"]["statusUpdate"]["status"]["state"], "TASK_STATE_INPUT_REQUIRED");
+
+    // A cursor minted by an older gateway (version 2) still resumes unchanged
+    // after a rolling upgrade.
+    let v2_last = encode_v2(&decoded);
+    let request = rpc_with("SubscribeToTask", json!({ "id": tid }), &[("last-event-id", v2_last.as_str())]);
+    let frames = read_frames(app.clone().oneshot(request).await.unwrap(), 2).await;
     assert_eq!(frames.len(), 2);
     assert_eq!(frames[0].data["result"]["artifactUpdate"]["artifact"]["parts"], json!([{ "text": "second" }]));
     assert_eq!(frames[1].data["result"]["statusUpdate"]["status"]["state"], "TASK_STATE_INPUT_REQUIRED");
@@ -686,8 +707,11 @@ fn a_cursor_round_trips_and_other_formats_are_rejected() {
         },
     };
     let id = cursor::encode(&at).unwrap();
-    assert!(id.starts_with("2."));
+    assert!(id.starts_with("3."));
     assert_eq!(cursor::decode(&id), Some(at.clone()));
+    let v2 = encode_v2(&at);
+    assert_eq!(cursor::decode(&v2), Some(at.clone()));
+    assert!(id.len() < v2.len(), "v3 {} v2 {}", id.len(), v2.len());
 
     for bad in [
         "",
@@ -707,7 +731,7 @@ fn a_cursor_round_trips_and_other_formats_are_rejected() {
     opaque.token.value = "opaque offset".into();
     for cursor in [other, rebuilt, opaque] {
         let wire = cursor::encode(&cursor).unwrap();
-        assert!(wire.starts_with("2."));
+        assert!(wire.starts_with("3."));
         assert_eq!(cursor::decode(&wire), Some(cursor));
     }
 }
@@ -719,7 +743,10 @@ fn version_two_requires_well_formed_fields_and_a_bounded_task_binding() {
     let wire = encode_wire(valid);
     let original = cursor::decode(&wire).unwrap();
     assert_eq!(original.sid.0, "s0001.test-a_a");
-    assert_eq!(cursor::encode(&original).as_deref(), Some(wire.as_str()));
+    let reencoded = cursor::encode(&original).unwrap();
+    assert!(reencoded.starts_with("3."));
+    assert!(reencoded.len() < wire.len());
+    assert_eq!(cursor::decode(&reencoded), Some(original.clone()));
     for invalid in [
         valid.replace("s0001.test-a_a.b", "s0001..b"),
         valid.replace("s0001.test-a_a.b", "s0001.test-a_a.b.c"),
@@ -740,6 +767,108 @@ fn version_two_requires_well_formed_fields_and_a_bounded_task_binding() {
     let mut oversized = original;
     oversized.token.value = "z".repeat(1024);
     assert!(cursor::encode(&oversized).is_none());
+}
+
+#[test]
+fn version_three_is_strictly_shorter_than_version_two() {
+    let generation = "0123456789abcdef".repeat(4);
+    let typical_tid = "s0042.7f3a9c.b21e".to_owned();
+    let long_tid = format!("s0042.{}.{}", "a".repeat(96), "b".repeat(64));
+    for (label, tid) in [("typical", typical_tid), ("long-task-id", long_tid)] {
+        let sid = Sid(tid.rsplit_once('.').unwrap().0.to_owned());
+        let value = format!(r#"{{"tid":"{tid}","after":{{"commit":12,"index":1}}}}"#);
+        let cursor = TaskCursor {
+            sid,
+            tid: Tid(tid),
+            token: ReplayToken {
+                backend: BackendId("bcs-task-feed-v1".into()),
+                generation: LogGeneration(generation.clone()),
+                value,
+            },
+        };
+        let v2 = encode_v2(&cursor);
+        let v3 = cursor::encode(&cursor).expect("version 3 encodes");
+        assert!(v3.starts_with("3."));
+        assert_eq!(cursor::decode(&v3), Some(cursor.clone()));
+        assert_eq!(cursor::decode(&v2), Some(cursor));
+        assert!(v3.len() < v2.len(), "{label}: v2={} v3={}", v2.len(), v3.len());
+        println!("{label}: v2={} bytes, v3={} bytes, saved={}", v2.len(), v3.len(), v2.len() - v3.len());
+    }
+}
+
+#[test]
+fn version_three_rejects_malformed_frames_and_invalid_encodes() {
+    let at = TaskCursor {
+        sid: Sid("s0042.7f3a9c".into()),
+        tid: Tid("s0042.7f3a9c.b21e".into()),
+        token: ReplayToken {
+            backend: BackendId("tbase".into()),
+            generation: LogGeneration("0123456789abcdef".repeat(4)),
+            value: "2-1".into(),
+        },
+    };
+    let wire = cursor::encode(&at).unwrap();
+    let body = URL_SAFE_NO_PAD.decode(wire.strip_prefix("3.").unwrap()).unwrap();
+    let with_body = |body: &[u8]| format!("3.{}", URL_SAFE_NO_PAD.encode(body));
+
+    let mut unknown_flags = body.clone();
+    unknown_flags[0] = 0x80;
+    assert_eq!(cursor::decode(&with_body(&unknown_flags)), None);
+
+    let mut trailing = body.clone();
+    trailing.push(0);
+    assert_eq!(cursor::decode(&with_body(&trailing)), None);
+    assert_eq!(cursor::decode(&with_body(&body[..body.len() - 1])), None);
+
+    let invalid_utf8 = [0, 1, 0xff];
+    assert_eq!(cursor::decode(&with_body(&invalid_utf8)), None);
+
+    let mut runaway_length = vec![0];
+    runaway_length.extend(std::iter::repeat(0x80).take(12));
+    assert_eq!(cursor::decode(&with_body(&runaway_length)), None);
+
+    assert_eq!(cursor::decode(&format!("3.{}", "A".repeat(2048))), None);
+    assert_eq!(cursor::decode("4.abc"), None);
+
+    let mut no_backend = at.clone();
+    no_backend.token.backend = BackendId(String::new());
+    assert_eq!(cursor::encode(&no_backend), None);
+    let mut no_generation = at.clone();
+    no_generation.token.generation = LogGeneration(" ".into());
+    assert_eq!(cursor::encode(&no_generation), None);
+    let mut bad_tid = at.clone();
+    bad_tid.tid = Tid("no-dot".into());
+    assert_eq!(cursor::encode(&bad_tid), None);
+    let mut oversized_body = at;
+    oversized_body.token.backend = BackendId("b".repeat(500));
+    oversized_body.token.value = "v".repeat(400);
+    assert_eq!(cursor::encode(&oversized_body), None);
+}
+
+#[tokio::test]
+async fn a_v3_cursor_from_one_gateway_resumes_on_another_without_replay_or_gap() {
+    let p = Arc::new(ports());
+    let first = app(&p);
+    let sent = json_of(&first, send("msg-1", "hello", None, None, true)).await;
+    let tid = sent["result"]["task"]["id"].as_str().unwrap().to_owned();
+    p.worker.append(&artifact_event(&tid, eid(1, 1), "one")).await;
+    p.worker.append(&artifact_event(&tid, eid(2, 1), "two")).await;
+    publish(&p, &tid, TaskStatus::Working, Some(eid(2, 1)), &[]).await;
+
+    let request = rpc("SubscribeToTask", json!({ "id": tid }));
+    let frames = read_frames(first.clone().oneshot(request).await.unwrap(), 1).await;
+    let cursor_at_two = frames[0].id.as_deref().expect("snapshot carries a cursor").to_owned();
+    assert!(cursor_at_two.starts_with("3."), "{cursor_at_two}");
+
+    p.worker.append(&artifact_event(&tid, eid(3, 1), "three")).await;
+    p.worker.append(&artifact_event(&tid, eid(4, 1), "four")).await;
+
+    let second = app(&p);
+    let request = rpc_with("SubscribeToTask", json!({ "id": tid }), &[("last-event-id", cursor_at_two.as_str())]);
+    let frames = read_frames(second.oneshot(request).await.unwrap(), 2).await;
+    assert_eq!(frames.len(), 2, "{frames:?}");
+    assert_eq!(frames[0].data["result"]["artifactUpdate"]["artifact"]["parts"], json!([{ "text": "three" }]));
+    assert_eq!(frames[1].data["result"]["artifactUpdate"]["artifact"]["parts"], json!([{ "text": "four" }]));
 }
 
 #[tokio::test]
