@@ -3,6 +3,7 @@ import { captureApiError } from "./error-log-format.js";
  * Facade Bindings API routes — CRUD for slash-command-to-workflow bindings.
  */
 import { Router, type Request, type Response } from "express";
+import { ipKeyGenerator, rateLimit } from "express-rate-limit";
 import type { FacadeBindingRepository } from "../repositories/facade-binding-repository.js";
 import type { BotWorkflowPermissionRepository } from "@avernet/clawweb-shared/server/repositories/bot-workflow-permission-repository";
 import { asyncHandler } from "@avernet/clawweb-shared/server/middleware/async-handler";
@@ -27,8 +28,29 @@ export function invalidateFacadesReadCache(): void { externalCacheGeneration++; 
 export function createFacadesRouter(
   facadeRepo: FacadeBindingRepository | null,
   botPermRepo: BotWorkflowPermissionRepository | null = null,
+  // Read identity already verified by the host; do not authenticate or query storage here.
+  resolveVerifiedActorId?: (req: Request) => string | undefined,
 ): Router {
   const router = Router();
+  const facadeWriteRateLimit = rateLimit({
+    windowMs: 60_000,
+    limit: 30,
+    keyGenerator: req => {
+      const actorId = resolveVerifiedActorId?.(req);
+      // Workflow access accepts asserted identities; only a host-verified actor
+      // gets a per-actor quota. Ignore forwarded IP headers in the fallback.
+      return actorId ? `actor:${actorId}` : `ip:${ipKeyGenerator(req.socket.remoteAddress ?? "unknown")}`;
+    },
+    standardHeaders: "draft-7",
+    legacyHeaders: false,
+    handler: (_req, res) => {
+      res.set("Cache-Control", "private, no-store");
+      res.status(429).json({
+        error: "Too Many Requests",
+        message: "Facade write limit exceeded. Retry after the indicated delay.",
+      });
+    },
+  });
   const facadesCache = new ApiCache<unknown[]>({ ttlMs: 5 * 60 * 1000, maxSize: 50, keyPrefix: "facades" });
   let facadesCacheGeneration = 0;
   let seenExternalGeneration = externalCacheGeneration;
@@ -108,7 +130,7 @@ export function createFacadesRouter(
   }));
 
   /** POST / — management: create only; native ClawWeb: legacy upsert */
-  router.post("/", asyncHandler(async (req: Request, res: Response) => {
+  router.post("/", facadeWriteRateLimit, asyncHandler(async (req: Request, res: Response) => {
     if (!facadeRepo) {
       res.status(503).json({ error: "Service Unavailable", message: "Database not configured" });
       return;
@@ -158,7 +180,7 @@ export function createFacadesRouter(
   }));
 
   /** PUT /:command — management: edit remark in explicit scope; native: legacy update */
-  router.put("/:command", asyncHandler(async (req: Request, res: Response) => {
+  router.put("/:command", facadeWriteRateLimit, asyncHandler(async (req: Request, res: Response) => {
     if (!facadeRepo) {
       res.status(503).json({ error: "Service Unavailable", message: "Database not configured" });
       return;
@@ -209,7 +231,7 @@ export function createFacadesRouter(
   }));
 
   /** DELETE /:command — management requires workflowId query scope; native: legacy delete */
-  router.delete("/:command", asyncHandler(async (req: Request, res: Response) => {
+  router.delete("/:command", facadeWriteRateLimit, asyncHandler(async (req: Request, res: Response) => {
     if (!facadeRepo) {
       res.status(503).json({ error: "Service Unavailable", message: "Database not configured" });
       return;

@@ -36,7 +36,8 @@ beforeEach(async () => {
   const permissions = { hasEditPermission } as unknown as BotWorkflowPermissionRepository;
   const app = express();
   app.use(express.json());
-  app.use("/api/facades", createFacadesRouter(repo, permissions));
+  // Test-only stand-in for the verified identity supplied by host middleware.
+  app.use("/api/facades", createFacadesRouter(repo, permissions, req => req.header("X-Test-Verified-Actor")));
   server = app.listen(0, "127.0.0.1");
   await once(server, "listening");
   const address = server.address();
@@ -57,10 +58,11 @@ function request(
   method: "GET" | "POST" | "PUT" | "DELETE",
   path = "",
   body?: unknown,
-  { actor = editor, marker = "1" }: { actor?: string; marker?: string | null } = {},
+  { actor = editor, marker = "1", verifiedActor }: { actor?: string; marker?: string | null; verifiedActor?: string } = {},
 ) {
   const headers = new Headers();
   if (actor) headers.set("X-User-Id", actor);
+  if (verifiedActor) headers.set("X-Test-Verified-Actor", verifiedActor);
   if (marker !== null) headers.set("X-Workflow-Management-CSRF", marker);
   if (body !== undefined) headers.set("Content-Type", "application/json");
   return fetch(`${baseUrl}${path}`, { method, headers, body: JSON.stringify(body) });
@@ -68,6 +70,50 @@ function request(
 
 const removePath = (workflowId: string) => `${resource}?workflowId=${encodeURIComponent(workflowId)}`;
 const seed = (workflowId = first) => repo.upsert({ command, workflowId, packId: "existing-pack", remark: "original" });
+
+describe("Facade write admission", () => {
+  it("shares a quota across methods and client claims, but not across verified actors or reads", async () => {
+    const cmd = await seed();
+    const create = vi.spyOn(repo, "createScoped");
+    const remove = vi.spyOn(repo, "deleteScoped");
+    const edit = vi.spyOn(repo, "updateScopedRemark");
+    const tryWrite = (method: "POST" | "PUT" | "DELETE", verifiedActor?: string) => request(
+      method, method === "POST" ? "" : method === "PUT" ? resource : removePath(first),
+      method === "DELETE" ? undefined : { command, workflowId: first, remark: "changed" },
+      { actor: editor, verifiedActor },
+    );
+    for (let i = 0; i < 30; i++) {
+      const response = await request("POST", "", { command, workflowId: first }, { actor: `claim-${i}` });
+      expect(response.status).toBe(403);
+      await response.text();
+    }
+    hasEditPermission.mockClear();
+    for (const method of ["POST", "PUT", "DELETE"] as const) {
+      const response = await tryWrite(method);
+      expect(response.status).toBe(429);
+      expect(Number(response.headers.get("Retry-After"))).toBeGreaterThan(0);
+      expect(response.headers.get("Cache-Control")).toContain("no-store");
+      expect(await response.json()).toMatchObject({ error: "Too Many Requests" });
+    }
+    expect(hasEditPermission).not.toHaveBeenCalled();
+    expect(create).not.toHaveBeenCalled();
+    expect(remove).not.toHaveBeenCalled();
+    expect(edit).not.toHaveBeenCalled();
+    expect(await repo.findByCommand(command)).toEqual(cmd);
+    expect((await request("GET")).status).toBe(200);
+
+    // Use a fresh actor on the same peer; verified users do not collide with the fallback bucket.
+    expect((await tryWrite("PUT", editor)).status).toBe(200);
+    expect(await repo.findByCommand(command)).toMatchObject({ remark: "changed" });
+    for (let i = 0; i < 29; i++) {
+      const response = await tryWrite("POST", editor);
+      expect(response.status).toBe(409);
+      await response.text();
+    }
+    expect((await tryWrite("DELETE", editor)).status).toBe(429);
+    expect((await tryWrite("DELETE", "second-verified-actor")).status).toBe(200);
+  });
+});
 
 describe("TeamClaw facade management writes", () => {
   it("creates a new binding and invalidates the cached collection, without using legacy upsert", async () => {
