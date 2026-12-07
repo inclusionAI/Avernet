@@ -51,6 +51,14 @@ REMINDER = (
     "注意：任务完成之后一定要使用 context-collab-report skill "
     "上报产物信息（包含上传文件产物）。"
 )
+REQUEST_ID_DISCIPLINE = (
+    "上报纪律：重试未成功的上报时，原样复用同一 request_id 与同一 payload；"
+    "request_id 是定位标识不是计数器，不要为同一 Stage 的同一事实自增序号或换新 ID 重发。"
+)
+CONFLICT_DISCIPLINE = (
+    "上报返回 HTTP 409（如 stage is stopped, historical or already terminal）表示本 Stage 已停止、"
+    "已历史或已终态，本次上报未被接受：不要重试，也不要再为本 Stage 上报新事件，如实记录后结束。"
+)
 
 
 def assert_report_stage_id(message, stage_id):
@@ -137,6 +145,9 @@ def test_predecessors_keep_all_artifact_content_shapes_and_dependency_order():
         "请记住本次任务的 stage_rollout_id="
     )
     assert result.endswith(REMINDER)
+    assert REQUEST_ID_DISCIPLINE in result
+    assert CONFLICT_DISCIPLINE in result
+    assert result.index(CONFLICT_DISCIPLINE) < result.index(REMINDER)
     assert "/api/v1/collaboration/task/context_collab/events" not in result
 
 
