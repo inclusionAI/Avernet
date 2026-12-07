@@ -142,6 +142,10 @@ export function createClawWebBootstrap(options: { sessionRecovery?: SessionRecov
         adminConfig = fallbackAdminConfig;
       }
       const app = express();
+      // Space/Bot ACLs require verified host directories, not the public dev identity.
+      app.get("/api/workflows/space-accessible", (_request, response) => {
+        response.set("Cache-Control", "no-store").status(401).json({ error: "Authentication required" });
+      });
       // This host has no verified principal for scoped run data (including loopback dev cookies).
       app.get("/api/workflows/:workflowId/abnormal-runs", (_request, response) => {
         response.set("Cache-Control", "no-store").status(401).json({ error: "Authentication required" });

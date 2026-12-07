@@ -29,7 +29,7 @@ type EditorNavigation =
   | ReturnType<typeof useTaskEscortWorkspaceEditorNavigation>;
 
 const read = jest.mocked(readTaskEscortWorkflows);
-const scope = { key: 'user:space', ready: true, userId: 'user' };
+const scope = { key: 'user:97', spaceId: '97', ready: true, userId: 'user' };
 const rows = [
   { id: 'a', title: 'Workflow A', runCount: 1, lastStatus: 'succeeded', ownerId: 'user' },
   { id: 'b', title: 'Workflow B', runCount: null, lastStatus: null, ownerId: null },
