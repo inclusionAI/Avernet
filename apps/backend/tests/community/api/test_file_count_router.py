@@ -32,3 +32,49 @@ def test_invalid_http_parameters(client, field, value):
     response = client.get("/api/service-bot/publish/ops/file-count", params=params,
                           headers={"x-user-id": "actor"})
     assert response.status_code == 422
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "apply_ignore,exclude_local,expected_apply,expected_exclude",
+    [
+        (False, None, False, False),
+        (True, None, True, True),
+        (True, False, True, False),
+        (True, True, True, True),
+        (False, True, False, True),
+        (False, False, False, False),
+    ],
+)
+async def test_filter_query_param_merging(
+    apply_ignore, exclude_local, expected_apply, expected_exclude
+):
+    service = AsyncMock()
+    service.query.return_value = {"success": True, "results": []}
+    result = await query_file_count(
+        "bot", "entity", "draft", ".",
+        AuthenticatedUser("id", "actor", "name"),
+        service,
+        apply_build_ignore=apply_ignore,
+        exclude_skills_local=exclude_local,
+    )
+    assert result.error_code == 200
+    query = service.query.call_args.args[0]
+    assert query.apply_build_ignore is expected_apply
+    assert query.exclude_skills_local is expected_exclude
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("code", ["unsupported_engine", "invalid_ignore_path", "build_ignore_unavailable"])
+async def test_build_ignore_domain_errors_map_to_409(code):
+    service = AsyncMock()
+    service.query.side_effect = FileCountError(code)
+    result = await query_file_count(
+        "bot", "entity", "draft", ".",
+        AuthenticatedUser("id", "actor", "name"),
+        service,
+        apply_build_ignore=True,
+    )
+    assert result.success is False
+    assert result.message == code
+    assert result.error_code == 409

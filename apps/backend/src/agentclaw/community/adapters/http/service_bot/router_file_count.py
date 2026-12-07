@@ -1,5 +1,5 @@
 """Read-only current-runtime file-count HTTP adaptation."""
-from typing import Literal
+from typing import Annotated, Literal
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, Query
@@ -25,8 +25,21 @@ async def query_file_count(
     path: str = Query(..., min_length=1, max_length=4096, pattern="^[^\\x00]+$"),
     user: AuthenticatedUser = Depends(get_current_user),
     service: FileCountServiceProtocol = Injected(FileCountServiceProtocol),
+    apply_build_ignore: Annotated[bool, Query()] = False,
+    exclude_skills_local: Annotated[bool | None, Query()] = None,
 ) -> ApiResponse:
-    query = FileCountQuery(bot_id, entity_id, stage, path, str(uuid4()))
+    effective_exclude_skills_local = (
+        apply_build_ignore if exclude_skills_local is None else exclude_skills_local
+    )
+    query = FileCountQuery(
+        bot_id,
+        entity_id,
+        stage,
+        path,
+        str(uuid4()),
+        apply_build_ignore=apply_build_ignore,
+        exclude_skills_local=effective_exclude_skills_local,
+    )
     try:
         result = await service.query(query, user.staffId, is_admin=user.staffId in super_admin())
         return ApiResponse(success=result["success"], data=result,

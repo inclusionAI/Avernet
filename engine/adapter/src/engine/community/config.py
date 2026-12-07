@@ -577,6 +577,18 @@ def load_file_count_roots(engine: str) -> tuple[Path, tuple[Path, ...]]:
     raise FileCountError("unsupported")
 
 
+def load_file_count_rule_roots(engine: str, root: Path) -> tuple[tuple[Path, str], ...]:
+    """Map runtime roots to build-ignore rule prefixes without widening allowed roots."""
+    from engine.community.kernel.file_count import FileCountError
+
+    if engine == "claude_code":
+        layout = _claude_code_file_layout(Path.home())
+        return ((root, ""), (layout.active_root.parent, "claude"))
+    if engine == "openclaw":
+        return ((root, ""),)
+    raise FileCountError("unsupported")
+
+
 def get_local_base_url() -> str:
     """Local base URL for A2A Agent Card generation (interface URL field).
 

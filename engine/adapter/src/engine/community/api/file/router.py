@@ -19,6 +19,7 @@ from fastapi.responses import Response, StreamingResponse
 
 from engine.community.api.caps import check_capability
 from engine.community.api.file.schemas import (
+    CountFilesRequest,
     ListDirRequest,
     ReadFileRequest,
     RemovePathRequest,
@@ -27,39 +28,78 @@ from engine.community.api.file.schemas import (
 from engine.community.api.response import ApiResponse
 from engine.community.core.engine.capability import Capability
 from engine.community.core.engine.exceptions import CapabilityNotSupportedError
-from engine.community.kernel.file_count import FileCountError, file_count_request_id, redact_fields
+from engine.community.kernel.file_count import (
+    FileCountError,
+    file_count_request_id,
+    normalize_ignore_paths,
+    redact_fields,
+)
 
 log = logging.getLogger("api-file")
 
 router = APIRouter(prefix="/api/file", tags=["file"])
 
 _COUNT_STATUS = {
-    "invalid_path": 400, "not_directory": 400, "path_not_found": 404,
-    "path_forbidden": 403, "permission_denied": 403, "scan_timeout": 408,
-    "directory_changed": 409, "busy": 503, "scan_failed": 500, "unsupported": 501,
+    "invalid_path": 400, "invalid_ignore_path": 400, "not_directory": 400,
+    "path_not_found": 404, "path_forbidden": 403, "permission_denied": 403,
+    "scan_timeout": 408, "directory_changed": 409, "busy": 503,
+    "scan_failed": 500, "unsupported": 501,
 }
 
 
-@router.get("/count", response_model=ApiResponse)
-async def count_files(
-    path: str = Query(..., max_length=4096),
-    request_id: str = Query(..., min_length=1, max_length=128),
+async def _execute_count(
+    *,
+    path: str,
+    request_id: str,
+    method: str,
+    filtered: bool,
+    ignore_paths: list[str] | tuple[str, ...] = (),
+    exclude_skills_local: bool = False,
 ) -> ApiResponse:
     from engine.community.manager import EngineManager
 
     started = time.monotonic()
     fields = {
-        "system": "engine", "operation": "file_count", "direction": "inbound",
-        "engine": EngineManager.get_instance().engine, "path": path,
-        "request_id": request_id, "elapsed_ms": 0, "status": "started",
+        "system": "engine",
+        "operation": "file_count",
+        "direction": "inbound",
+        "method": method,
+        "engine": EngineManager.get_instance().engine,
+        "path": path,
+        "request_id": request_id,
+        "ignore_rule_count": len(ignore_paths) if filtered else 0,
+        "exclude_skills_local": exclude_skills_local if filtered else False,
+        "elapsed_ms": 0,
+        "status": "started",
     }
     log.info("engine.file_count.request", extra={"fields": redact_fields(fields)})
     code = "scan_failed"
     correlation = file_count_request_id.set(request_id)
     try:
         warning = check_capability(Capability.FILE_LIST)
-        result = await EngineManager.get_instance().file_counter.count_files(path)
-        data = {"path": result.path, "file_count": result.file_count, "elapsed_ms": result.elapsed_ms}
+        if filtered:
+            normalized = normalize_ignore_paths(ignore_paths)
+            fields["ignore_rule_count"] = len(normalized)
+            result = await EngineManager.get_instance().file_counter.count_files(
+                path,
+                ignore_paths=normalized,
+                exclude_skills_local=exclude_skills_local,
+            )
+            data = {
+                "path": result.path,
+                "file_count": result.file_count,
+                "elapsed_ms": result.elapsed_ms,
+                "filters_applied": True,
+                "ignore_rule_count": len(normalized),
+                "exclude_skills_local": exclude_skills_local,
+            }
+        else:
+            result = await EngineManager.get_instance().file_counter.count_files(path)
+            data = {
+                "path": result.path,
+                "file_count": result.file_count,
+                "elapsed_ms": result.elapsed_ms,
+            }
     except asyncio.CancelledError:
         fields.update(status="cancelled", error_code="cancelled", elapsed_ms=int((time.monotonic() - started) * 1000))
         log.info("engine.file_count.failure", extra={"fields": redact_fields(fields)})
@@ -81,6 +121,31 @@ async def count_files(
     fields.update(status="failed", error_code=code, file_count=None, elapsed_ms=int((time.monotonic() - started) * 1000))
     log.info("engine.file_count.failure", extra={"fields": redact_fields(fields)})
     raise HTTPException(status_code=_COUNT_STATUS[code], detail=code)
+
+
+@router.get("/count", response_model=ApiResponse)
+async def count_files(
+    path: str = Query(..., max_length=4096),
+    request_id: str = Query(..., min_length=1, max_length=128),
+) -> ApiResponse:
+    return await _execute_count(
+        path=path,
+        request_id=request_id,
+        method="GET",
+        filtered=False,
+    )
+
+
+@router.post("/count", response_model=ApiResponse)
+async def count_files_filtered(body: CountFilesRequest) -> ApiResponse:
+    return await _execute_count(
+        path=body.path,
+        request_id=body.request_id,
+        method="POST",
+        filtered=True,
+        ignore_paths=body.ignore_paths,
+        exclude_skills_local=body.exclude_skills_local,
+    )
 
 
 def _file_plugin():

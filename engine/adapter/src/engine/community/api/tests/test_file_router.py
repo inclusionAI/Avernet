@@ -186,6 +186,92 @@ class TestCount:
         assert response.status_code == 501
         assert response.json()["detail"] == "unsupported"
 
+    def test_post_filtered_count_openclaw_and_boundary_logs(
+        self, rich_manager, client, tmp_path, monkeypatch, caplog
+    ):
+        work = tmp_path.resolve() / ".openclaw" / "workspace"
+        (work / "ignored").mkdir(parents=True)
+        (work / "skills" / "skills-local" / "s1").mkdir(parents=True)
+        (work / "keep.txt").write_text("keep")
+        (work / "ignored" / "drop.txt").write_text("drop")
+        (work / "skills" / "skills-local" / "s1" / "SKILL.md").write_text("local")
+        monkeypatch.setenv("OPENCLAW_WORKSPACE_DIR", str(work))
+        rich_manager._engine = "openclaw"
+
+        # Legacy GET remains unfiltered with the exact original 3 keys.
+        get_resp = client.get("/api/file/count", params={"path": "workspace", "request_id": "get-1"})
+        assert get_resp.status_code == 200
+        assert set(get_resp.json()["data"].keys()) == {"path", "file_count", "elapsed_ms"}
+        assert get_resp.json()["data"]["file_count"] == 3
+
+        with caplog.at_level("INFO", logger="api-file"):
+            post_resp = client.post(
+                "/api/file/count",
+                json={
+                    "path": "workspace",
+                    "request_id": "post-1",
+                    "ignore_paths": ["./workspace/ignored/", "workspace/ignored"],
+                    "exclude_skills_local": True,
+                },
+                headers={"Authorization": "Bearer secret-post-token"},
+            )
+        assert post_resp.status_code == 200, post_resp.text
+        data = post_resp.json()["data"]
+        assert data["path"] == "workspace"
+        assert data["file_count"] == 1
+        assert data["filters_applied"] is True
+        assert data["ignore_rule_count"] == 1
+        assert data["exclude_skills_local"] is True
+        events = [record for record in caplog.records if record.name == "api-file"]
+        assert [record.msg for record in events] == ["engine.file_count.request", "engine.file_count.response"]
+        assert events[0].fields["method"] == "POST"
+        assert events[-1].fields["ignore_rule_count"] == 1
+        assert events[-1].fields["exclude_skills_local"] is True
+        assert "secret-post-token" not in caplog.text + str([r.__dict__ for r in caplog.records])
+        assert "workspace/ignored" not in str([r.__dict__ for r in events])
+
+    @pytest.mark.parametrize("bad_rules", [["../escape"], ["workspace/*.log"]])
+    def test_post_invalid_ignore_paths_returns_400(self, rich_manager, client, tmp_path, monkeypatch, caplog, bad_rules):
+        work = tmp_path.resolve() / ".openclaw" / "workspace"
+        work.mkdir(parents=True)
+        monkeypatch.setenv("OPENCLAW_WORKSPACE_DIR", str(work))
+        rich_manager._engine = "openclaw"
+        with caplog.at_level("INFO", logger="api-file"):
+            response = client.post(
+                "/api/file/count",
+                json={"path": "workspace", "request_id": "bad-rule", "ignore_paths": bad_rules},
+                headers={"Cookie": "session=secret-cookie"},
+            )
+        assert response.status_code == 400
+        assert response.json()["detail"] == "invalid_ignore_path"
+        assert caplog.records[-1].fields["error_code"] == "invalid_ignore_path"
+        assert "secret-cookie" not in caplog.text + str([r.__dict__ for r in caplog.records])
+
+    def test_post_empty_rules_still_sets_filters_applied_true(self, rich_manager, client, tmp_path, monkeypatch):
+        work = tmp_path.resolve() / ".openclaw" / "workspace"
+        work.mkdir(parents=True)
+        (work / "a.txt").write_text("a")
+        monkeypatch.setenv("OPENCLAW_WORKSPACE_DIR", str(work))
+        rich_manager._engine = "openclaw"
+        response = client.post(
+            "/api/file/count",
+            json={"path": "workspace", "request_id": "empty-filter", "ignore_paths": [], "exclude_skills_local": False},
+        )
+        assert response.status_code == 200
+        data = response.json()["data"]
+        assert data["file_count"] == 1
+        assert data["filters_applied"] is True
+        assert data["ignore_rule_count"] == 0
+        assert data["exclude_skills_local"] is False
+
+    def test_post_unsupported_engine_returns_501(self, lean_manager, client):
+        response = client.post(
+            "/api/file/count",
+            json={"path": ".", "request_id": "unsupported-post", "ignore_paths": [], "exclude_skills_local": True},
+        )
+        assert response.status_code == 501
+        assert response.json()["detail"] == "unsupported"
+
 
 class TestUpload:
     def test_plugin_http_exception_keeps_original_mapping(self, rich_manager, client):

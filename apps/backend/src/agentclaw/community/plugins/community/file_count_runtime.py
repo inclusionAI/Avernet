@@ -4,7 +4,11 @@ import json
 from dataclasses import asdict
 from time import monotonic
 
-from agentclaw.community.kernel.file_count import FileCountError, safe_log_fields
+from agentclaw.community.kernel.file_count import (
+    FileCountError,
+    FileCountFilterSpec,
+    safe_log_fields,
+)
 from agentclaw.community.log import get_logger
 from agentclaw.community.plugin_api.device_adapter_transport import (
     DeviceAdapterHTTPStatusError, DeviceAdapterEndpointNotFoundError,
@@ -15,7 +19,7 @@ logger = get_logger()
 ENDPOINT = "/api/file/count"
 INSTANCE_TIMEOUT_SECONDS = 150
 ERROR_CODES = {
-    400: {"invalid_path", "not_directory"},
+    400: {"invalid_path", "invalid_ignore_path", "not_directory"},
     403: {"path_forbidden", "permission_denied"},
     404: {"path_not_found"},
     408: {"scan_timeout"},
@@ -35,7 +39,14 @@ def _error_code(status, payload):
         code = detail
     if isinstance(code, str) and code in ERROR_CODES.get(status, set()):
         return code
-    return "unsupported" if status in {404, 501} else "engine_call_failed"
+    return "unsupported" if status in {404, 405, 501} else "engine_call_failed"
+
+
+def _parse_http_json(raw):
+    try:
+        return raw.json()
+    except (ValueError, TypeError):
+        return {}
 
 
 class HttpFileCountRuntime:
@@ -55,14 +66,35 @@ class HttpFileCountRuntime:
             raise FileCountError("invalid_device_snapshot")
         return targets
 
-    async def query(self, binding, target, query, operator_id):
+    async def query(
+        self,
+        binding,
+        target,
+        query,
+        operator_id,
+        *,
+        filter_spec: FileCountFilterSpec | None = None,
+    ):
         started = monotonic()
+        filtered = bool(filter_spec and filter_spec.enabled)
+        method = "POST" if filtered else "GET"
         result = {"provider": binding.device_provider, "binding_id": binding.id,
                   "instance_id": target, "path": query.path, "file_count": None}
-        fields = {**asdict(query), **result, "engine_request_id": query.request_id,
-                  "operator_id": operator_id, "method": "GET", "route": ENDPOINT,
-                  "system": "engine", "direction": "outbound", "elapsed_ms": 0,
-                  "timeout_seconds": INSTANCE_TIMEOUT_SECONDS}
+        fields = {
+            **asdict(query),
+            **result,
+            "engine_request_id": query.request_id,
+            "operator_id": operator_id,
+            "method": method,
+            "route": ENDPOINT,
+            "system": "engine",
+            "direction": "outbound",
+            "elapsed_ms": 0,
+            "timeout_seconds": INSTANCE_TIMEOUT_SECONDS,
+            "ignore_engine_type": filter_spec.ignore_engine_type if filter_spec else None,
+            "ignore_revision": filter_spec.ignore_revision if filter_spec else 0,
+            "ignore_rule_count": len(filter_spec.ignore_paths) if filter_spec else 0,
+        }
         logger.info("backend.file_count.engine_request %s", safe_log_fields(fields))
         try:
             async with asyncio.timeout(INSTANCE_TIMEOUT_SECONDS):
@@ -72,30 +104,67 @@ class HttpFileCountRuntime:
                     binding.id, operator_id, bot_id=query.bot_id,
                     device_uuid=target if binding.device_provider == "baas" else None,
                 )
-                params = {"path": query.path, "request_id": query.request_id}
-                if binding.device_provider == "baas":
-                    response = await self.transport.invoke(
-                        ctx.conn_info, "GET", ENDPOINT, params=params,
-                        timeout=INSTANCE_TIMEOUT_SECONDS,
-                    )
+                if filtered:
+                    payload = {
+                        "path": query.path,
+                        "request_id": query.request_id,
+                        "ignore_paths": list(filter_spec.ignore_paths),
+                        "exclude_skills_local": filter_spec.exclude_skills_local,
+                    }
+                    if binding.device_provider == "baas":
+                        response = await self.transport.invoke(
+                            ctx.conn_info, "POST", ENDPOINT, body=payload,
+                            timeout=INSTANCE_TIMEOUT_SECONDS,
+                        )
+                    else:
+                        # COSEC: URL and headers originate only from the trusted resolver.
+                        raw = await asyncio.to_thread(
+                            self.http.post, ctx.conn_info["url"].rstrip("/") + ENDPOINT,
+                            json=payload, headers=ctx.conn_info.get("headers", {}),
+                            timeout=INSTANCE_TIMEOUT_SECONDS,
+                        )
+                        if raw.status_code >= 400:
+                            raise FileCountError(_error_code(raw.status_code, _parse_http_json(raw)))
+                        response = raw.json()
                 else:
-                    # COSEC: caller path is only a query value, never the destination URL.
-                    raw = await asyncio.to_thread(
-                        self.http.get, ctx.conn_info["url"].rstrip("/") + ENDPOINT,
-                        params=params, headers=ctx.conn_info.get("headers", {}),
-                        timeout=INSTANCE_TIMEOUT_SECONDS,
-                    )
-                    response = raw.json()
-                    if raw.status_code >= 400:
-                        raise FileCountError(_error_code(raw.status_code, response))
+                    params = {"path": query.path, "request_id": query.request_id}
+                    if binding.device_provider == "baas":
+                        response = await self.transport.invoke(
+                            ctx.conn_info, "GET", ENDPOINT, params=params,
+                            timeout=INSTANCE_TIMEOUT_SECONDS,
+                        )
+                    else:
+                        # COSEC: caller path is only a query value, never the destination URL.
+                        raw = await asyncio.to_thread(
+                            self.http.get, ctx.conn_info["url"].rstrip("/") + ENDPOINT,
+                            params=params, headers=ctx.conn_info.get("headers", {}),
+                            timeout=INSTANCE_TIMEOUT_SECONDS,
+                        )
+                        if raw.status_code >= 400:
+                            raise FileCountError(_error_code(raw.status_code, _parse_http_json(raw)))
+                        response = raw.json()
                 if not isinstance(response, dict) or response.get("success") is not True:
                     raise FileCountError("invalid_engine_response")
                 data = response.get("data")
-                if (not isinstance(data, dict) or not isinstance(data.get("path"), str)
-                    or not data["path"] or type(data.get("file_count")) is not int
-                    or data["file_count"] < 0 or type(data.get("elapsed_ms")) is not int
-                    or data["elapsed_ms"] < 0):
+                if (
+                    not isinstance(data, dict)
+                    or not isinstance(data.get("path"), str)
+                    or not data["path"]
+                    or type(data.get("file_count")) is not int
+                    or data["file_count"] < 0
+                    or type(data.get("elapsed_ms")) is not int
+                    or data["elapsed_ms"] < 0
+                ):
                     raise FileCountError("invalid_engine_response")
+                if filtered:
+                    if (
+                        data.get("filters_applied") is not True
+                        or type(data.get("ignore_rule_count")) is not int
+                        or data["ignore_rule_count"] != len(filter_spec.ignore_paths)
+                        or type(data.get("exclude_skills_local")) is not bool
+                        or data["exclude_skills_local"] != filter_spec.exclude_skills_local
+                    ):
+                        raise FileCountError("invalid_engine_response")
                 result.update(status="success", path=data["path"], file_count=data["file_count"])
         except (DeviceAdapterHTTPStatusError, DeviceAdapterEndpointNotFoundError) as exc:
             try:
@@ -110,6 +179,9 @@ class HttpFileCountRuntime:
             result.update(status="timeout" if timeout or code == "scan_timeout" else "failed", error_code=code)
         result["elapsed_ms"] = int((monotonic() - started) * 1000)
         # COSEC: log the validated result projection, never connection/headers/raw payload.
+        log_fields = {**fields, **result}
+        if filtered and result["status"] == "success":
+            log_fields["filters_applied"] = True
         event = "response" if result["status"] == "success" else "failure"
-        logger.info("backend.file_count.engine_%s %s", event, safe_log_fields({**fields, **result}))
+        logger.info("backend.file_count.engine_%s %s", event, safe_log_fields(log_fields))
         return result
