@@ -1,6 +1,6 @@
 import type { IDatabase } from '@avernet/clawweb-shared/server/db';
 import type { AgentControlPlaneEnvironment } from '../../services/repair/common/task-control-plane.js';
-import type { RecoveryScheduleRouting } from '../../services/repair/session-recovery/schedule.js';
+import type { RecoveryScheduleRouting } from './session-recovery-schedule-migration.js';
 import { SessionRecoveryScheduleRepository } from './session-recovery-schedule-repository.js';
 
 /** Resume an interrupted policy refresh using one private config record, under the existing maintenance lease. */

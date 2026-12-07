@@ -1,4 +1,4 @@
-import type { RecoveryScheduleRouting } from '../../services/repair/session-recovery/schedule.js';
+import { exactRecoveryIdentity, recoverySchedulePredicate, type RecoveryScheduleRouting } from './session-recovery-schedule-migration.js';
 import type { IDatabase } from '@avernet/clawweb-shared/server/db';
 import { AppConfigRepository } from '@avernet/clawevolve/server/repositories/app-config-repository';
 import { BotDiagnosisRecoveryConfigRepository } from '../bot-diagnosis-recovery-config-repository.js';
@@ -14,37 +14,33 @@ type Target = Pick<RecoveryRequest['target'], 'bot_id' | 'entity_id' | 'env'>;
 export async function readRecoveryQuotaUsage(db: IDatabase, target: Target, pool: RecoveryQuotaPool, route?: RecoveryScheduleRouting) {
   const extract = (path: string) => db.dbType === 'sqlite'
     ? `JSON_EXTRACT(config_json, '${path}')` : `JSON_UNQUOTE(JSON_EXTRACT(config_json, '${path}'))`;
-  const exact = (expression: string) => db.dbType === 'sqlite'
-    ? `(${expression}) COLLATE BINARY` : `CONVERT(${expression} USING utf8mb4) COLLATE utf8mb4_bin`;
+  const exact = (expression: string) => exactRecoveryIdentity(db, expression);
   const frozenPool = db.dbType === 'sqlite' ? extract('$.quotaPool')
     : `CASE WHEN JSON_TYPE(JSON_EXTRACT(config_json, '$.quotaPool')) = 'NULL' THEN NULL ELSE ${extract('$.quotaPool')} END`;
   const routeParams: unknown[] = [];
-  const match = (owner: string, bot: string, env: string) => {
-    if (route?.all) return '1 = 1';
-    if (!route?.bots.length) return '1 = 0';
-    return '(' + route.bots.map(target => {
-      routeParams.push(target.entity_id, target.bot_id, target.env);
-      return `(${exact(owner)} = ? AND ${exact(bot)} = ? AND ${exact(env)} = ?)`;
-    }).join(' OR ') + ')';
+  const match = (columns?: { owner: string; bot: string; env: string }) => {
+    const scope = recoverySchedulePredicate(db, route!, columns);
+    routeParams.push(...scope.params);
+    return scope.sql;
   };
   const sources: string[] = [];
   if (!route?.all) sources.push(`SELECT user_id, bot_id, ${frozenPool} AS pool, ${extract('$.request.target.env')} AS target_env
     FROM ce_tasks WHERE task_type = 'session_recovery' AND status IN ('pending','running','waiting_owner','waiting_effect')
-    ${route?.bots.length ? `AND NOT ${match('user_id', 'bot_id', extract('$.request.target.env'))}` : ''}`);
+    ${route?.bots.length ? `AND NOT ${match({ owner: 'user_id', bot: 'bot_id', env: extract('$.request.target.env') })}` : ''}`);
   if (route?.all || route?.bots.length) {
-    const selected = match('owner_id', 'bot_id', 'target_env');
+    const selected = match();
     // Disjoint index ranges: requested pool, this Bot in the other pool, and unclassified legacy pools.
     sources.push(`SELECT owner_id AS user_id, bot_id, quota_pool AS pool, target_env
       FROM insight_session_recovery_schedule WHERE capacity_state IN ('held','releasing')
       AND ${selected} AND quota_pool = ?`);
     routeParams.push(pool);
     const other = pool === 'normal' ? 'high' : 'normal';
-    const selectedBot = match('owner_id', 'bot_id', 'target_env');
+    const selectedBot = match();
     sources.push(`SELECT owner_id AS user_id, bot_id, quota_pool AS pool, target_env
       FROM insight_session_recovery_schedule WHERE capacity_state IN ('held','releasing') AND ${selectedBot}
       AND quota_pool = ? AND owner_id = ? AND bot_id = ? AND target_env = ?`);
     routeParams.push(other, target.entity_id, target.bot_id, target.env);
-    const legacyTargets = match('owner_id', 'bot_id', 'target_env');
+    const legacyTargets = match();
     sources.push(`SELECT owner_id AS user_id, bot_id, quota_pool AS pool, target_env
       FROM insight_session_recovery_schedule WHERE capacity_state IN ('held','releasing') AND ${legacyTargets}
       AND (quota_pool IS NULL OR quota_pool NOT IN ('normal','high'))`);

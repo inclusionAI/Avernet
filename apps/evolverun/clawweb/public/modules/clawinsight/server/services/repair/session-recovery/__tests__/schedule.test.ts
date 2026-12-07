@@ -4,7 +4,8 @@ import { SqliteDatabase, runMigrations } from '@avernet/clawweb-shared/server/db
 import { EvolveRepository } from '@avernet/clawevolve/server/repositories/evolve-repository';
 import { SessionRecoveryTaskRepository } from '../../../../repositories/repair/session-recovery-task-repository.js';
 import { readRecoveryQuotaUsage } from '../../../../repositories/repair/session-recovery-quota-usage.js';
-import { nextRecoveryCheck, RECOVERY_SCHEDULE_KEY, usesRecoverySchedule } from '../schedule.js';
+import { nextRecoveryCheck } from '../schedule.js';
+import { RECOVERY_SCHEDULE_KEY, usesRecoverySchedule, readRecoveryScheduleRouting, assertRecoveryScheduleRouting } from '../../../../repositories/repair/session-recovery-schedule-migration.js';
 import type { RecoveryStoredTask } from '../task-contracts.js';
 
 const databases: SqliteDatabase[] = [];
@@ -34,9 +35,9 @@ async function fixture() {
 
 it('uses exact owner/Bot/environment routing and leaves rollout disabled by default', async () => {
   const f = await fixture(); const target = task('x').request.target;
-  expect(usesRecoverySchedule(await f.tasks.schedule.routing(), target)).toBe(false);
+  expect(usesRecoverySchedule(await readRecoveryScheduleRouting(f.db), target)).toBe(false);
   await f.route(false, [{ entity_id: 'owner', bot_id: 'bot', env: 'prod' }]);
-  const route = await f.tasks.schedule.routing();
+  const route = await readRecoveryScheduleRouting(f.db);
   expect(usesRecoverySchedule(route, target)).toBe(true);
   for (const other of [{ ...target, bot_id: 'Bot' }, { ...target, entity_id: 'other' }, { ...target, env: 'pre' as const }])
     expect(usesRecoverySchedule(route, other)).toBe(false);
@@ -66,7 +67,7 @@ it('counts the disjoint old/new sets in one snapshot, sharing pools and Bot limi
   const otherPlane = task('other-plane'); otherPlane.controlPlaneEnvironment = 'prod'; otherPlane.quotaPool = 'high'; await f.create(otherPlane);
   await f.db.exec("UPDATE insight_session_recovery_schedule SET capacity_state = 'free' WHERE task_id = ?", [migrated.taskId]);
   await f.route(false, [{ entity_id: 'owner', bot_id: 'bot', env: 'prod' }]);
-  const route = await f.tasks.schedule.routing();
+  const route = await readRecoveryScheduleRouting(f.db);
   expect(await readRecoveryQuotaUsage(f.db, migrated.request.target, 'normal', route)).toEqual({ botUsed: 1, poolUsed: 1 });
   expect(await readRecoveryQuotaUsage(f.db, migrated.request.target, 'high', route)).toEqual({ botUsed: 1, poolUsed: 1 });
 });
@@ -176,9 +177,9 @@ it('uses the due index and never scans Task JSON after full cutover', async () =
 
 it('rejects a route switch between counting and the reservation commit', async () => {
   const f = await fixture(); const value = await f.create(task('switch'));
-  const stale = await f.tasks.schedule.routing();
+  const stale = await readRecoveryScheduleRouting(f.db);
   await f.route(true);
-  await expect(f.db.transaction(tx => f.tasks.schedule.assertRouting(stale, tx))).rejects.toMatchObject({ code: 'recovery_schedule_conflict' });
+  await expect(f.db.transaction(tx => assertRecoveryScheduleRouting(stale, tx, true))).rejects.toMatchObject({ code: 'recovery_schedule_conflict' });
   expect(await f.tasks.find(value.taskId)).toMatchObject({ version: 1 });
 });
 
@@ -213,6 +214,49 @@ it.each(['not_sent', 'unknown'] as const)('distinguishes a dispatch %s from a mi
   expect(ended).not.toHaveBeenCalled();
   if (dispatchState === 'not_sent') expect(await f.tasks.schedule.row(value.taskId)).toBeUndefined();
   else expect((await f.tasks.schedule.row(value.taskId))?.capacity_state).toBe('releasing');
+});
+
+it.each([true, false])('retains exit evidence across generations when the first Step exists=%s', async registered => {
+  const f = await fixture(); const value = task('generations');
+  value.execution = { executionId: 'e1', state: 'ended', jobId: null, dispatchState: 'not_sent' } as RecoveryStoredTask['execution'];
+  value.executionNo = 1;
+  value.executionRetry = { executionId: 'e1', retryAt: Date.now() - 1, failures: 1 };
+  await f.create(value);
+  if (registered) await f.db.exec("INSERT INTO ce_steps (task_id, step_id, step_no, step_type, command, status, error_code, ext_json) VALUES (?, ?, -1, 'agent_execution', 'recovery', 'failed', 'AIS_DISPATCH_FAILED', ?)",
+    [value.taskId, 'generations-AIS-1', JSON.stringify({ executionId: 'e1' })]);
+  const ended = vi.fn(async () => false);
+  expect(await f.tasks.schedule.reconcile(value.taskId, ended)).toBe(true);
+  await f.route(true);
+  const next = (await f.tasks.reserveExecution(value, current => ({ ...current, version: 2, executionNo: 2, executionRetry: undefined,
+    execution: { executionId: 'e2', state: 'running', jobId: 'job2', dispatchState: 'submitted' } as RecoveryStoredTask['execution'] }), 'e2'))!;
+  expect(next.execution?.executionId).toBe('e2');
+  await f.db.exec("INSERT INTO ce_steps (task_id, step_id, step_no, step_type, command, status, bot_run_id, ext_json) VALUES (?, ?, -2, 'agent_execution', 'recovery', 'failed', 'job2', ?)",
+    [value.taskId, 'generations-AIS-2', JSON.stringify({ executionId: 'e2' })]);
+  await f.tasks.update(value.taskId, 2, current => ({ ...current, version: 3, status: 'waiting_owner',
+    execution: { ...current.execution!, state: 'ended' } }));
+  ended.mockResolvedValue(true);
+  expect(await f.tasks.schedule.reconcile(value.taskId, ended)).toBe(true);
+  expect(ended.mock.calls).toEqual([['job2']]);
+  expect(await f.tasks.schedule.row(value.taskId)).toMatchObject({ capacity_state: 'free', next_check_at_ms: null });
+  // The provider can forget old jobs; the confirmed per-execution evidence remains authoritative.
+  ended.mockClear(); ended.mockResolvedValue(false);
+  const ready = (await f.tasks.update(value.taskId, 3, current => ({ ...current, version: 4, status: 'running' })))!;
+  expect(await f.tasks.schedule.reconcile(value.taskId, ended)).toBe(true);
+  expect(ended).not.toHaveBeenCalled();
+  expect(await f.tasks.reserveExecution(ready, current => ({ ...current, version: 5, executionNo: 3,
+    execution: { executionId: 'e3', state: 'dispatching', dispatchState: 'not_sent' } as RecoveryStoredTask['execution'] }), 'e3'))
+    .toMatchObject({ execution: { executionId: 'e3' } });
+});
+
+it('gives the gray due queue its own budget after a slow legacy pass', async () => {
+  const f = await fixture(); await f.create(task('gray')); await f.create(task('legacy', 'other'));
+  await f.route(false, [{ entity_id: 'owner', bot_id: 'bot', env: 'prod' }]);
+  const now = Date.now(); const clock = vi.spyOn(Date, 'now').mockReturnValue(now);
+  const scan = await f.tasks.openMaintenance('pre', async () => true, () => {});
+  expect((await scan.next()).map(value => value.taskId)).toEqual(['legacy']);
+  clock.mockReturnValue(now + 70_000);
+  expect((await scan.next()).map(value => value.taskId)).toEqual(['gray']);
+  expect(await scan.next()).toEqual([]);
 });
 
 it('allows terminal cleanup with an effect slot even when the effect policy is invalid', async () => {

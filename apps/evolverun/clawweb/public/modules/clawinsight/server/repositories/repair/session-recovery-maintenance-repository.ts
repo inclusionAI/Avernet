@@ -1,11 +1,13 @@
+import { readRecoveryScheduleRouting, assertRecoveryScheduleRouting, deferRecoverySchedule, recoverySchedulePredicate, usesRecoverySchedule } from './session-recovery-schedule-migration.js';
+import { scheduleConflict } from '../../services/repair/session-recovery/errors.js';
 import { readRecoveryQuotaUsage, resolveLegacyRecoveryPool } from './session-recovery-quota-usage.js';
 import { parseRecoveryQuota, SESSION_RECOVERY_QUOTA_KEY } from '../../services/repair/session-recovery/quota.js';
 import { refreshRecoverySchedulePolicy } from './session-recovery-schedule-policy.js';
 import type { IDatabase } from '@avernet/clawweb-shared/server/db';
 import { resolveTaskControlPlaneEnvironment, type AgentControlPlaneEnvironment } from '../../services/repair/common/task-control-plane.js';
 import type { RecoveryMaintenanceTask, RecoveryMaintenanceScan } from '../../services/repair/session-recovery/task-contracts.js';
-import { usesRecoverySchedule, type RecoveryScheduleState } from '../../services/repair/session-recovery/schedule.js';
-import { SessionRecoveryScheduleRepository, type RecoveryScheduleCursor, scheduleConflict } from './session-recovery-schedule-repository.js';
+import { type RecoveryScheduleState } from '../../services/repair/session-recovery/schedule.js';
+import { SessionRecoveryScheduleRepository, type RecoveryScheduleCursor } from './session-recovery-schedule-repository.js';
 
 const compact = (task: RecoveryScheduleState): RecoveryMaintenanceTask => ({ compact: true, taskId: task.taskId, target: task.request.target,
   status: task.status, phase: task.phase, controlPlaneEnvironment: task.controlPlaneEnvironment, publicBaseUrl: task.publicBaseUrl,
@@ -15,9 +17,10 @@ const compact = (task: RecoveryScheduleState): RecoveryMaintenanceTask => ({ com
 /** The temporary old/new read switch lives here. Business maintenance does not inspect the rollout flag. */
 export async function openRecoveryMaintenance(db: IDatabase, schedules: SessionRecoveryScheduleRepository,
   environment: AgentControlPlaneEnvironment, jobEnded: (jobId: string) => Promise<boolean>, assertLease: () => void, readLegacy: (limit: number, cursor: string) => Promise<RecoveryMaintenanceTask[]>): Promise<RecoveryMaintenanceScan> {
-  const route = await schedules.routing();
+  const route = await readRecoveryScheduleRouting(db);
   await refreshRecoverySchedulePolicy(db, schedules, environment, route, assertLease);
-  const cutoff = Date.now(), deadline = cutoff + 60_000;
+  const cutoff = Date.now();
+  let deadline: number | undefined;
   let oldCursor = '', oldDone = route.all, cursor: RecoveryScheduleCursor | undefined, remaining = 100;
   const selected = new Map<string, { version: number; scheduled: boolean }>();
   let legacySlots = 0;
@@ -31,17 +34,15 @@ export async function openRecoveryMaintenance(db: IDatabase, schedules: SessionR
     const row = await schedules.row(task.taskId);
     if (row?.capacity_state !== 'free') return;
     const pool = task.quotaPool ?? await resolveLegacyRecoveryPool(db, task.request.target);
-    const key = JSON.stringify([pool, task.request.target]);
+    const key = JSON.stringify([pool, task.request.target.entity_id, task.request.target.bot_id, task.request.target.env]);
     if (!fullPools.has(pool) && !fullBots.has(key)) {
       const usage = await readRecoveryQuotaUsage(db, task.request.target, pool, route);
       if (usage.poolUsed >= quota[pool].total) fullPools.add(pool);
       if (usage.botUsed >= quota[pool].bot) fullBots.add(key);
     }
-    if (fullPools.has(pool) || fullBots.has(key)) await schedules.deferred(task.taskId, task.version, route);
+    if (fullPools.has(pool) || fullBots.has(key)) await deferRecoverySchedule(db, schedules, task.taskId, task.version, route);
   };
-  const assertRoute = async () => {
-    if (JSON.stringify(await schedules.routing()) !== JSON.stringify(route)) throw scheduleConflict();
-  };
+  const assertRoute = () => assertRecoveryScheduleRouting(route, db);
   return {
     async next() {
       assertLease();
@@ -57,8 +58,9 @@ export async function openRecoveryMaintenance(db: IDatabase, schedules: SessionR
         if (tasks.length) return tasks;
       }
       if (!route.all && !route.bots.length) return [];
+      deadline ??= Date.now() + 60_000;
       while (remaining > 0 && Date.now() < deadline) {
-        const rows = await schedules.due(environment, cutoff, Math.min(20, remaining), cursor, route);
+        const rows = await schedules.due(environment, cutoff, Math.min(20, remaining), cursor, recoverySchedulePredicate(db, route));
         if (!rows.length) return [];
         remaining -= rows.length;
         const last = rows.at(-1)!; cursor = { at: Number(last.next_check_at_ms), taskId: last.task_id };

@@ -1,8 +1,9 @@
-import { SessionRecoveryScheduleRepository, scheduleUnavailable } from './session-recovery-schedule-repository.js';
-import { recoveryTaskFinished, usesRecoverySchedule, type RecoveryScheduleRouting } from '../../services/repair/session-recovery/schedule.js';
+import { SessionRecoveryScheduleRepository } from './session-recovery-schedule-repository.js';
+import { recoveryTaskFinished } from '../../services/repair/session-recovery/schedule.js';
+import { readRecoveryScheduleRouting, assertRecoveryScheduleRouting, deferRecoverySchedule, usesRecoverySchedule, type RecoveryScheduleRouting } from './session-recovery-schedule-migration.js';
 import type { IDatabase } from '@avernet/clawweb-shared/server/db';
 import type { RecoveryStoredTask, RecoveryTaskDuplicate } from '../../services/repair/session-recovery/task-contracts.js';
-import { SessionRecoveryError } from '../../services/repair/session-recovery/errors.js';
+import { SessionRecoveryError, scheduleUnavailable } from '../../services/repair/session-recovery/errors.js';
 import { SESSION_RECOVERY_QUOTA_KEY, invalidQuotaConfiguration, parseRecoveryQuota,
   RecoveryAdmissionError } from '../../services/repair/session-recovery/quota.js';
 import { recoveryCreationQueue, type RecoveryCreationQueue } from '../../services/repair/session-recovery/creation-queue.js';
@@ -35,11 +36,11 @@ export class SessionRecoveryAdmissionRepository {
   async reserve<T>(task: RecoveryStoredTask, save: (route: RecoveryScheduleRouting) => Promise<T | null>,
     verify: () => Promise<T | null>, rejectWhenFull = false): Promise<T | null> {
     const schedules = new SessionRecoveryScheduleRepository(this.db);
-    const initial = await schedules.routing();
+    const initial = await readRecoveryScheduleRouting(this.db);
     if (!usesRecoverySchedule(initial, task.request.target)) return save(initial);
     const config = await this.configuration();
     const work = async (): Promise<T | null> => {
-      const route = await schedules.routing();
+      const route = await readRecoveryScheduleRouting(this.db);
       if (!usesRecoverySchedule(route, task.request.target)) return save(route);
       const row = await schedules.row(task.taskId);
       if (!row && !recoveryTaskFinished(task)) throw scheduleUnavailable();
@@ -53,7 +54,7 @@ export class SessionRecoveryAdmissionRepository {
         const reason = usage.botUsed >= limits.bot ? 'bot_full' : usage.poolUsed >= limits.total ? 'pool_full' : undefined;
         if (reason) {
           if (rejectWhenFull) throw new RecoveryAdmissionError(reason);
-          await schedules.deferred(task.taskId, task.version, route);
+          await deferRecoverySchedule(this.db, schedules, task.taskId, task.version, route);
           return null;
         }
       }
@@ -64,7 +65,7 @@ export class SessionRecoveryAdmissionRepository {
     catch (error) {
       if (error instanceof SessionRecoveryError && error.code === 'recovery_schedule_conflict') return null;
       if (!rejectWhenFull && error instanceof RecoveryAdmissionError) {
-        await schedules.deferred(task.taskId, task.version, await schedules.routing());
+        await deferRecoverySchedule(this.db, schedules, task.taskId, task.version, await readRecoveryScheduleRouting(this.db));
         return null;
       }
       throw error;
@@ -97,7 +98,7 @@ export class SessionRecoveryAdmissionRepository {
           try {
             const current = await this.configuration();
             const schedules = new SessionRecoveryScheduleRepository(this.db);
-            const route = await schedules.routing();
+            const route = await readRecoveryScheduleRouting(this.db);
             if (current) {
               if (task.quotaPool !== 'high' && task.quotaPool !== 'normal') return invalidQuotaConfiguration();
               const queryStarted = performance.now();
@@ -110,7 +111,7 @@ export class SessionRecoveryAdmissionRepository {
             }
             await prepare();
             const transactionStarted = performance.now();
-            try { await this.db.transaction(async tx => { await schedules.assertRouting(route, tx); await save(tx); }, { onConnectionWait: ms => { connectionWaitMs = Math.round(ms); } }); }
+            try { await this.db.transaction(async tx => { await assertRecoveryScheduleRouting(route, tx, true); await save(tx); }, { onConnectionWait: ms => { connectionWaitMs = Math.round(ms); } }); }
             finally { transactionMs = Math.round(performance.now() - transactionStarted); }
             return true;
           } catch (error) {

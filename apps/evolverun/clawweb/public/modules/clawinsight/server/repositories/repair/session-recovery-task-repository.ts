@@ -1,5 +1,6 @@
 import { openRecoveryMaintenance } from './session-recovery-maintenance-repository.js';
-import { recoveryTaskFinished, usesRecoverySchedule, type RecoveryScheduleRouting } from '../../services/repair/session-recovery/schedule.js';
+import { recoveryTaskFinished } from '../../services/repair/session-recovery/schedule.js';
+import { readRecoveryScheduleRouting, assertRecoveryScheduleRouting, usesRecoverySchedule, type RecoveryScheduleRouting } from './session-recovery-schedule-migration.js';
 import { SessionRecoveryScheduleRepository } from './session-recovery-schedule-repository.js';
 import { resolveTaskControlPlaneEnvironment, type AgentControlPlaneEnvironment } from "../../services/repair/common/task-control-plane.js";
 import { createHash } from "node:crypto";
@@ -281,7 +282,7 @@ export class SessionRecoveryTaskRepository implements RecoveryTaskStore {
     const [raw] = await this.db.query<{ config_json: string }>('SELECT config_json FROM ce_tasks WHERE task_id = ?', [taskId]);
     if (!raw) return false;
     const task = JSON.parse(raw.config_json);
-    const route = await this.schedule.routing();
+    const route = await readRecoveryScheduleRouting(this.db);
     if (!usesRecoverySchedule(route, task.request.target)) return true;
     return this.schedule.reconcile(taskId, jobEnded);
   }
@@ -353,7 +354,7 @@ export class SessionRecoveryTaskRepository implements RecoveryTaskStore {
       await tx.exec("UPDATE ce_tasks SET config_json = ?, status = ?, gmt_modified = ? WHERE task_id = ?", [this.config(updated, details), this.storageStatus(updated), nowForDb(tx.dbType), taskId]);
       await this.schedule.sync(tx, updated, { created: Boolean(route && effectResumeClaim && !("recheck" in effectResumeClaim)),
         allowTerminalCreate: !recoveryTaskFinished(current) || current.execution?.executionId !== updated.execution?.executionId });
-      if (route) await this.schedule.assertRouting(route, tx);
+      if (route) await assertRecoveryScheduleRouting(route, tx, true);
       // Another dispatcher that scanned before this claim must discard its older slot count.
       if (effectResumeClaim && !("recheck" in effectResumeClaim)) await tx.exec("UPDATE ce_app_config SET version = version + 1 WHERE id = ?", [effectResumeClaim.config.id]);
       return updated;
