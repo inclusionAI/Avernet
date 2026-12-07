@@ -122,7 +122,14 @@ def test_stage_selects_frozen_release_and_its_bundle(
         )
 
 
-def test_new_replica_resolves_exact_release_before_binding_commit():
+@pytest.mark.parametrize("extra_config", [
+    {"metadata": {"market_cli_release": {"locator": "7:12:verify", "bot_id": "bot"}}},
+    {"deploy_config": {
+        "tc_bot_id": "bot",
+        "envs": {"AGENTCLAW_MARKET_CLI_RELEASE": "7:12:verify"},
+    }},
+])
+def test_new_replica_resolves_exact_release_before_binding_commit(extra_config):
     publishes, bindings, instances, signer, grants, desired, bundles = (
         Mock() for _ in range(7)
     )
@@ -137,14 +144,7 @@ def test_new_replica_resolves_exact_release_before_binding_commit():
         signer=signer,
         grants=grants,
         list_devices=Mock(),
-        get_device=lambda _: {
-            "extra_config": {
-                "deploy_config": {
-                    "tc_bot_id": "bot",
-                    "envs": {"AGENTCLAW_MARKET_CLI_RELEASE": "7:12:verify"},
-                }
-            }
-        },
+        get_device=lambda _: {"extra_config": extra_config},
     )
 
     metadata = bootstrap.resolve(bot=BOT, device_id="DEVICE-new", binding=None)

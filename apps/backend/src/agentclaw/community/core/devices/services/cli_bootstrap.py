@@ -271,15 +271,26 @@ class MarketCliBootstrap:
         if not re.fullmatch(r"DEVICE-[A-Za-z0-9_-]+", device_id):
             return None
         device = self._get_device(device_id)
-        deploy = (device.get("extra_config") or {}).get("deploy_config") or {}
-        locator = (deploy.get("envs") or {}).get(MARKET_CLI_RELEASE_ENV)
+        extra_config = device.get("extra_config") or {}
+        release = (extra_config.get("metadata") or {}).get("market_cli_release")
+        if isinstance(release, Mapping):
+            locator = release.get("locator")
+            release_bot_id = release.get("bot_id")
+        else:
+            deploy = extra_config.get("deploy_config") or {}
+            locator = (deploy.get("envs") or {}).get(MARKET_CLI_RELEASE_ENV)
+            release_bot_id = deploy.get("tc_bot_id")
         if not locator:
             return None
-        match = re.fullmatch(r"([0-9]+):([0-9]+):(verify|online)", locator)
+        match = (
+            re.fullmatch(r"([0-9]+):([0-9]+):(verify|online)", locator)
+            if isinstance(locator, str)
+            else None
+        )
         if (
             match is None
             or int(match[1]) != int(bot["id"])
-            or deploy.get("tc_bot_id") != bot["bot_id"]
+            or release_bot_id != bot["bot_id"]
         ):
             raise DeviceServiceError(
                 "Market CLI deployment does not belong to this Bot"

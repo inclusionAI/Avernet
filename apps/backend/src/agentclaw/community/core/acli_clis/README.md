@@ -56,6 +56,11 @@ Spec: `apps/backend/specs/2026-10-21-acli-cli-operations/spec.md` (builds on
   `CliBundleCommandPort` for a fixed device or other runtimes and
   `CliBundleUrlSignerProtocol` for a container-reachable object endpoint.
   A store without signed PUT support skips packing.
+- **Service replica startup uses the release attached to the device.** The
+  BaaS device query projects a validated release locator and source Bot ID in
+  `extra_config.metadata.market_cli_release`. Bootstrap checks both against
+  its Bot and publish records before resolving the frozen bundle. The device
+  query continues to mask deployment configuration and provider properties.
 - **The market is independent of Bot runtimes.** The OpenAPI list and detail
   use `CliMarketService` and `CLICenterPlugin`. The default catalog is empty.
   Community deployments can set `user_config.cli_center.registry_config_path`
