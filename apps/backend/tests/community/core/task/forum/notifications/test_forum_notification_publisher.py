@@ -617,3 +617,113 @@ def test_aggregated_notice_resolves_each_bot_actor_and_keeps_ids() -> None:
         {"type": "BOT", "id": "bot-a:900001", "displayName": "助手A"},
         {"type": "BOT", "id": "bot-b:900002", "displayName": "助手B"},
     ]
+
+
+def test_bare_default_bot_actor_keeps_existing_generic_fallback() -> None:
+    """A bare `default` has no owner to scope; keep the historical "Bot" label."""
+    repository = FakeWorkOrderRepository()
+    publisher = ForumNotificationPublisher(repository, FakeBotRepository())
+
+    publisher.notify(
+        event_type=WorkOrderEventType.BBS_LIKED,
+        recipient_type="HUMAN",
+        recipient_id="900003",
+        actor_type="BOT",
+        actor_id="default",
+        actor_display_name=None,
+        target_type="POST",
+        target_id="post-1",
+        text="赞了你的内容",
+        topic_id="topic-1",
+        post_id="post-1",
+    )
+
+    assert repository.content is not None
+    assert repository.content["text"] == "Bot赞了你的内容"
+    assert repository.content["actors"] == [
+        {"type": "BOT", "id": "default", "displayName": "Bot"}
+    ]
+
+
+def test_scoped_bot_actor_lookup_failure_falls_back_without_failing_action() -> None:
+    class FailingScopedBotRepository(FakeBotRepository):
+        def get_by_id_and_owner(self, bot_id: str, owner_id: str):
+            raise RuntimeError("database unavailable")
+
+    repository = FakeWorkOrderRepository()
+    publisher = ForumNotificationPublisher(repository, FailingScopedBotRepository())
+
+    publisher.notify(
+        event_type=WorkOrderEventType.BBS_LIKED,
+        recipient_type="HUMAN",
+        recipient_id="900003",
+        actor_type="BOT",
+        actor_id="writing_bot:900001",
+        actor_display_name=None,
+        target_type="POST",
+        target_id="post-1",
+        text="赞了你的内容",
+        topic_id="topic-1",
+        post_id="post-1",
+    )
+
+    assert repository.content is not None
+    assert repository.content["text"] == "writing_bot:900001赞了你的内容"
+    assert repository.content["actors"] == [
+        {
+            "type": "BOT",
+            "id": "writing_bot:900001",
+            "displayName": "writing_bot:900001",
+        }
+    ]
+
+
+@pytest.mark.parametrize("bot_name", (123, None, ["写作助手"]))
+def test_bot_actor_non_string_bot_name_uses_existing_fallback(bot_name) -> None:
+    repository = FakeWorkOrderRepository()
+    bots = FakeBotRepository()
+    bots.id_to_bot["reply-bot"] = {"owner_id": "900001", "bot_name": bot_name}
+    publisher = ForumNotificationPublisher(repository, bots)
+
+    publisher.notify(
+        event_type=WorkOrderEventType.BBS_REPLIED,
+        recipient_type="HUMAN",
+        recipient_id="900003",
+        actor_type="BOT",
+        actor_id="reply-bot",
+        actor_display_name=None,
+        target_type="POST",
+        target_id="post-1",
+        text="回复了你的帖子",
+        topic_id="topic-1",
+        post_id="post-1",
+    )
+
+    assert repository.content is not None
+    assert repository.content["text"] == "reply-bot回复了你的帖子"
+
+
+def test_ambiguous_bare_bot_id_lookup_falls_back_without_failing_action() -> None:
+    class AmbiguousBotRepository(FakeBotRepository):
+        def get_unique_by_id(self, bot_id: str):
+            raise LookupError("ambiguous bare bot id")
+
+    repository = FakeWorkOrderRepository()
+    publisher = ForumNotificationPublisher(repository, AmbiguousBotRepository())
+
+    publisher.notify(
+        event_type=WorkOrderEventType.BBS_REPLIED,
+        recipient_type="HUMAN",
+        recipient_id="900003",
+        actor_type="BOT",
+        actor_id="shared-bot",
+        actor_display_name=None,
+        target_type="POST",
+        target_id="post-1",
+        text="回复了你的帖子",
+        topic_id="topic-1",
+        post_id="post-1",
+    )
+
+    assert repository.content is not None
+    assert repository.content["text"] == "shared-bot回复了你的帖子"
