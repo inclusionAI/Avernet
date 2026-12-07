@@ -195,6 +195,8 @@ class RuntimeSandboxInstanceProbe(SandboxInstanceProbe):
                 cmd=command,
                 timeout_ms=_EXEC_TIMEOUT_MS,
             )
+        except TimeoutError as exc:
+            raise _ProbeFailure("timeout", stage="sdk_execute") from exc
         except SandboxRuntimeUnavailableError as exc:
             raise _ProbeFailure("runtime_not_supported", stage="sdk_execute") from exc
         except Exception as exc:
@@ -218,18 +220,15 @@ class RuntimeSandboxInstanceProbe(SandboxInstanceProbe):
             bool(result.stdout),
             bool(result.stderr),
         )
-        if result.error or result.status.upper() in {
-            "FAILED",
-            "ERROR",
-            "TIMEOUT",
-            "TIMED_OUT",
-        }:
+        status = result.status.upper()
+        if status in {"TIMEOUT", "TIMED_OUT"}:
+            raise _ProbeFailure("timeout", stage="sdk_execute")
+        if result.exit_code == 28:  # curl timeout, even when the SDK also reports FAILED
+            raise _ProbeFailure("timeout", stage="command_exit")
+        if result.error or status in {"FAILED", "ERROR"}:
             raise _ProbeFailure("sdk_execution_failed", stage="sdk_execute")
         if result.exit_code != 0:
-            raise _ProbeFailure(
-                "timeout" if result.exit_code == 28 else "request_failed",
-                stage="command_exit",
-            )
+            raise _ProbeFailure("request_failed", stage="command_exit")
         try:
             body, status_text = result.stdout.rsplit("\n", 1)
             if (
