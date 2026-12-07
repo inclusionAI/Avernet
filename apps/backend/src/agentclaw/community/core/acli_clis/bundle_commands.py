@@ -166,7 +166,22 @@ def pack():
         os.close(root_fd)
 
 
-with lock.open("a") as handle:
+def open_lock(path):
+    # BaaS exec and the CLI runner may use different UIDs. A read-only
+    # descriptor can hold flock; O_CREAT on an existing /tmp file cannot.
+    flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+    try:
+        return os.open(path, flags)
+    except FileNotFoundError:
+        try:
+            return os.open(path, flags | os.O_CREAT | os.O_EXCL, 0o644)
+        except FileExistsError:
+            return os.open(path, flags)
+
+
+with os.fdopen(open_lock(lock), "rb") as handle:
+    if not stat.S_ISREG(os.fstat(handle.fileno()).st_mode):
+        raise ValueError("invalid market CLI lock")
     fcntl.flock(handle, fcntl.LOCK_EX)
     print(json.dumps(pack()))
 """

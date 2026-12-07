@@ -29,6 +29,7 @@ import logging
 import os
 import re
 import signal
+import stat
 import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
@@ -65,6 +66,17 @@ _SECRET_RE = re.compile(
     r"(?i)((?:token|secret|password|passwd|api[_-]?key|access[_-]?key|authorization|"
     r"cookie|credential)[\"']?\s*[:=]\s*[\"']?(?:bearer\s+)?|bearer\s+)([^\s\"',;&]+)"
 )
+
+
+def _open_cli_bundle_lock(path: str) -> int:
+    flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+    try:
+        return os.open(path, flags)
+    except FileNotFoundError:
+        try:
+            return os.open(path, flags | os.O_CREAT | os.O_EXCL, 0o644)
+        except FileExistsError:
+            return os.open(path, flags)
 
 
 class AcliError(Exception):
@@ -327,7 +339,9 @@ class AcliRunner:
     ) -> dict[str, Any]:
         deadline = time.monotonic() + CHANGE_TIMEOUT_SECONDS
         try:
-            with open(CLI_BUNDLE_LOCK, "a") as lock:
+            with os.fdopen(_open_cli_bundle_lock(CLI_BUNDLE_LOCK), "rb") as lock:
+                if not stat.S_ISREG(os.fstat(lock.fileno()).st_mode):
+                    raise OSError("invalid market CLI lock")
                 while True:
                     try:
                         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
