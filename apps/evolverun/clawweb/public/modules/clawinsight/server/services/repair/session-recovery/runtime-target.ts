@@ -33,4 +33,3 @@ export function messageTargetChange(previous: AgentRuntimeTargetSnapshot["target
     .map(([label, before, after]) => `${label}：${before ?? "未记录"} → ${after ?? "未记录"}`);
   return `Bot 运行目标已变化${changes.length ? `（${changes.join("；")}）` : ""}，本次恢复消息未发送。`;
 }
-

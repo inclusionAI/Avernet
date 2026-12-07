@@ -74,8 +74,10 @@ export class SessionRecoveryTaskRepository implements RecoveryTaskStore {
       // Preserve the latest raw config, including artifact references and scheduler/notification facts.
       state.execution = execution;
       state.version++;
+      const json = JSON.stringify(state);
+      this.validateConfig(json);
       await tx.exec("UPDATE ce_tasks SET config_json = ?, gmt_modified = ? WHERE task_id = ?",
-        [JSON.stringify(state), nowForDb(tx.dbType), taskId]);
+        [json, nowForDb(tx.dbType), taskId]);
       return { ...control, version: state.version, execution };
     });
   }
