@@ -29,8 +29,6 @@ from agentclaw.community.adapters.http.openapi_v1.responses import (
     created,
     envelope,
     envelope_errors,
-)
-from agentclaw.community.adapters.http.openapi_v1.responses import (
     page as page_envelope,
 )
 from agentclaw.community.api.task.todo_artifact_query_service import (
@@ -66,12 +64,10 @@ from agentclaw.community.core.task.todos.models import (
     TodoInteractionMentionActorType,
 )
 from agentclaw.community.core.task.todos.product_creation_models import (
+    TodoDimaImportItem,
     TodoExecutorKind,
     TodoExecutorSelection,
     TodoOwnerInput,
-)
-from agentclaw.community.core.task.todos.product_creation_models import (
-    TodoDimaImportItem,
 )
 from agentclaw.community.core.task.todos.source_models import TodoSourceInput
 from agentclaw.community.core.task.todos.stage_models import TodoParticipantBindingInput
@@ -82,15 +78,8 @@ from .product_interaction_schemas import (
     TodoProductInteractionPageResponse,
     TodoProductInteractionResponseSchema,
 )
-from .dima_import_schemas import (
-    ImportDimaTodosRequest,
-    ImportDimaTodosResponse,
-)
-from .interaction_names import (
-    enrich_legacy_interaction_events as _enrich_legacy_interaction_events,
-    enrich_product_interaction_page as _enrich_product_interaction_page,
-    staff_dept_reader as _staff_dept_reader,
-)
+from .dima_import_schemas import ImportDimaTodosRequest, ImportDimaTodosResponse
+from . import interaction_names
 from .request_context import auth_request as _auth_request
 
 from .schemas import (
@@ -683,9 +672,9 @@ async def list_todo_product_interactions(
         page_size=page_size,
     )
     result = await asyncio.to_thread(
-        _enrich_product_interaction_page,
+        interaction_names.enrich_product_interaction_page,
         result,
-        _staff_dept_reader(request),
+        interaction_names.staff_dept_reader(request),
     )
     return envelope(TodoProductInteractionPageResponse.from_record(result), request)
 
@@ -851,9 +840,9 @@ async def list_todo_interactions(
         actor_id=actor_id,
     )
     events = await asyncio.to_thread(
-        _enrich_legacy_interaction_events,
+        interaction_names.enrich_legacy_interaction_events,
         events,
-        _staff_dept_reader(request),
+        interaction_names.staff_dept_reader(request),
     )
     return envelope(
         [TodoInteractionResponse.from_record(item) for item in events], request
