@@ -1,0 +1,24 @@
+apps/backend/src/agentclaw/corp/plugins/prod/bounded_mcp_transport.py
+  h_109ba21d0fda5e 1-211
+apps/backend/src/agentclaw/corp/plugins/prod/mcp_auth.py
+  h_109ba21d0fda5e 104,111-135,142,328-366
+apps/backend/tests/corp/plugins/prod/test_bounded_mcp_transport.py
+  h_109ba21d0fda5e 1-698
+apps/backend/tests/corp/plugins/prod/test_mcp_server_permission.py
+  h_109ba21d0fda5e 1-109
+simulator/modules/mock-services/mock_services/services/mcp_fixture.py
+  h_109ba21d0fda5e 69,184-185
+simulator/modules/mock-services/tests/unit/test_mcp.py
+  h_109ba21d0fda5e 50-54,57-60,63-65,92,108-109,111,141,148-154
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "cafe0de8df916481e02e919b06c66a448579d2cc",
+  "prompts": {},
+  "humans": {
+    "h_109ba21d0fda5e": {
+      "author": "卷瓜 <juangua.swj@antgroup.com>"
+    }
+  }
+}
