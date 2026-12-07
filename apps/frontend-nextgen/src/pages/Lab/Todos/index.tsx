@@ -259,6 +259,7 @@ export default function LabTodosPage() {
           title="待办"
           compact
           description="在同一空间内，让 Bot 与团队协作，与团队一起完成工作"
+          onBack={() => history.push('/lab')}
         />
 
         <TodoToolbar

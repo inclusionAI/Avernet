@@ -281,6 +281,15 @@ describe('LabTodosPage（产品待办工作台）', () => {
     expect(screen.getByRole('button', { name: '发起待办' })).toBeInTheDocument();
   });
 
+  it('待办列表头部提供返回实验室的回退箭头', async () => {
+    render(<LabTodosPage />);
+    expect(await screen.findByText('编写实施方案')).toBeInTheDocument();
+
+    const backToLab = screen.getByRole('button', { name: '返回' });
+    fireEvent.click(backToLab);
+    expect(mockedHistory.push).toHaveBeenCalledWith('/lab');
+  });
+
   it('Dima 待办展示来源、花名兜底和更新时间', async () => {
     const updatedAt = new Date(dimaTodo.updatedAt)
       .toLocaleString('zh-CN', { hour12: false });
