@@ -281,8 +281,9 @@ class RelaySessionRecoveryTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn("backend_url=http://localhost:8888", message)
         self.assertNotIn("后端恢复范围", message)
         self.assertNotIn("resume_step", message)
-        self.assertIn("复用已完成成果", RELAY_HARNESS_RESUME_PROMPT)
-        self.assertIn("直到协议收口", RELAY_HARNESS_RESUME_PROMPT)
+        self.assertIn("accepted_execution_patch", RELAY_HARNESS_RESUME_PROMPT)
+        self.assertIn("accepted_plan_report", RELAY_HARNESS_RESUME_PROMPT)
+        self.assertIn("幂等继续", RELAY_HARNESS_RESUME_PROMPT)
 
     async def test_resume_fails_closed_when_identity_is_missing(self):
         recovery = RelaySessionRecovery(
@@ -370,19 +371,26 @@ if __name__ == "__main__":
     unittest.main()
 
 
-def test_resume_instructions_use_runtime_local_ledger_not_backend_projection():
+def test_resume_instruction_uses_minimal_same_session_identity():
     prompt = relay_harness_resume_prompt(
         task_id="t1",
         node_id="n1",
         relay_token="relay-token",
         backend_url="http://localhost:8888",
     )
-    assert "统一 resume 入口" in prompt
-    assert "本节点账本" in prompt
-    assert "decision" in prompt
-    assert "不要重放结果未知" in prompt
+    assert "同会话恢复" in prompt
     assert "[harness-resume]" in prompt
-    assert "后端恢复范围" not in prompt
+    assert "task_id=t1" in prompt
+    assert "node_id=n1" in prompt
+    assert "relay_token=relay-token" in prompt
+    assert "backend_url=http://localhost:8888" in prompt
+    assert "accepted_execution_patch" in prompt
+    assert "accepted_plan_report" in prompt
+    assert "不要重放结果未知" in prompt
+    assert "[task-execute]" not in prompt
+    assert "relay-execution-ledger" not in prompt
+    assert "S1" not in prompt
+    assert "账本" not in prompt
 
 
 class GroupDeliveryRejectionTest(unittest.IsolatedAsyncioTestCase):
