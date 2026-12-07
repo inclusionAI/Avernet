@@ -305,10 +305,15 @@ it.each(items)(
   },
 );
 
-it('the default introduction handles empty collections and opens only the real creation dialog', async () => {
+it('the global Task Escort entry opens product navigation and offers real creation when the list is empty', async () => {
   read.mockResolvedValue([]);
+  history.push(navigationItems.find((item) => item.id === 'task-escort')!.path);
   render(<TaskEscortPage />);
-  fireEvent.click(await screen.findByRole('button', { name: '创建第一个工作流' }));
+  const create = await screen.findByRole('button', { name: '创建第一个工作流' });
+  expect(screen.getByRole('button', { name: '产品导航' })).toHaveAttribute('aria-pressed', 'true');
+  expect(screen.getByRole('button', { name: '工作区' })).toBeDisabled();
+  expect(mockLeafReads).not.toHaveBeenCalled();
+  fireEvent.click(create);
   expect(screen.getByRole('dialog', { name: '新建工作流' })).toBeInTheDocument();
   expect(screen.getByRole('button', { name: '空白工作流' })).toBeInTheDocument();
   expect(screen.getByRole('button', { name: '基于已有工作流' })).toBeInTheDocument();
@@ -450,29 +455,23 @@ it.each(items)(
   },
 );
 
-it('the global Task Escort entry introduces nonempty workflows and explicitly enters runs', async () => {
+it('the global Task Escort entry opens the workspace when a workflow exists even with zero runs', async () => {
   const entry = navigationItems.find((item) => item.id === 'task-escort')!;
-  expect(entry.path).toBe('/evolution-factory/task-escort?productNavigation=1');
   history.push(entry.path);
   render(<TaskEscortPage />);
-  expect(await screen.findByRole('heading', { name: /让任务执行有迹可循/ })).toBeInTheDocument();
-  expect(read).toHaveBeenCalledTimes(1);
-  expect(screen.getByRole('button', { name: '产品导航' })).toHaveAttribute('aria-pressed', 'true');
-  expect(screen.getByRole('button', { name: '工作区' })).toBeEnabled();
-  expect(screen.getByRole('button', { name: '新建工作流' })).toBeEnabled();
-  expect(Dashboard).not.toHaveBeenCalled();
-  expect(mockLeafReads).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole('button', { name: '工作区' }));
   expect(await screen.findByTestId('parity-leaf')).toHaveTextContent('runs:real-a:');
-  expect(history.location.pathname).toBe('/evolution-factory/task-escort');
-  expect(new URLSearchParams(history.location.search).get('view')).toBe('runs');
-  expect(new URLSearchParams(history.location.search).has('productNavigation')).toBe(false);
+  expect(screen.getByRole('combobox', { name: /切换工作流/ })).toHaveTextContent('真实工作流 A');
+  expect(screen.getByText('0 次运行')).toBeInTheDocument();
   expect(screen.getByRole('button', { name: '工作区' })).toHaveAttribute('aria-pressed', 'true');
+  expect(screen.getByRole('tab', { name: '运行概览' })).toHaveAttribute('aria-selected', 'true');
+
+  fireEvent.click(screen.getByRole('button', { name: '产品导航' }));
+  expect(await screen.findByRole('heading', { name: /让任务执行有迹可循/ })).toBeInTheDocument();
+  act(() => history.push(entry.path));
+  expect(await screen.findByTestId('parity-leaf')).toHaveTextContent('runs:real-a:');
   expect(screen.queryByRole('heading', { name: /让任务执行有迹可循/ })).not.toBeInTheDocument();
+  expect(history.location.search).toBe('');
   expect(read).toHaveBeenCalledTimes(1);
-  expect(taskEscortService.listWorkflows).not.toHaveBeenCalled();
-  expect(taskEscortService.listFlowRuns).not.toHaveBeenCalled();
-  expect(workflowAuthoringService.createBlank).not.toHaveBeenCalled();
 });
 
 it.each(['', '?host=yes', '?demo=1'])(
