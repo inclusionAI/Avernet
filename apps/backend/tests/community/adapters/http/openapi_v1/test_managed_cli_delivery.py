@@ -31,6 +31,8 @@ from agentclaw.community.api.acli_cli_service import AcliCliServiceProtocol
 from agentclaw.community.api.skill_set_management_service import SkillSetManagementServiceProtocol
 from agentclaw.community.core.acli_clis import managed_delivery, service, tasks
 from agentclaw.community.core.acli_clis.port import AcliPortError
+from agentclaw.community.core.acli_clis.bundle_state import CliBundleState
+from agentclaw.community.core.repository.implementations.skill_center.cli_bundle import CliBundleRepository
 from agentclaw.community.core.acli_clis.repository.delivery import CliDeliveryRepository
 from agentclaw.community.core.acli_clis.repository.store import SqlAcliOperationStore
 from agentclaw.community.core.devices.services.cli_bootstrap import reconcile_cli_bootstrap_scope
@@ -113,7 +115,7 @@ class _GrantCheckingEngine(Engine):
 
 
 class _World:
-    def __init__(self, path, *, engine="openclaw", template=None, bot_type="personal"):
+    def __init__(self, path, *, engine="openclaw", template=None, bot_type="personal", packer=None):
         db = _Database(f"sqlite:///{path}")
         self.passport = _Passport()
         self.engine = _GrantCheckingEngine(self.passport)
@@ -163,9 +165,15 @@ class _World:
         queue = TaskQueueService(queue_repo, registry, wake, config, tracer)
         store = SqlAcliOperationStore(db)
         delivery_repo = CliDeliveryRepository(db)
+        contexts = Mock()
+        contexts.resolve.return_value = SimpleNamespace(
+            conn_info={"bot_uuid": "draft-runtime", "device_affinity": "owner"},
+        )
         delivery = managed_delivery.ManagedCliDelivery(
             repository=delivery_repo, tasks=queue, reconciler=reconciler, bots=bots,
             recompute_caller=caller.recompute_after_cli_change,
+            bundle_state=CliBundleState(capability, CliBundleRepository(db)),
+            packer=packer, contexts=contexts,
         )
         for handler in (
             delivery,
@@ -874,3 +882,38 @@ def test_direct_post_requeues_failed_delivery_and_pending_delivery_can_be_cancel
     assert app.listed()["second-cli"]["delivery_status"] == "succeeded"
     assert app.listed()["first-cli"]["installed"] is True
     assert first["operation_id"] != requeued["operation_id"]
+
+
+@pytest.mark.parametrize("pack_status", ["packed", "failed"])
+def test_drained_market_batch_packs_once_without_changing_delivery(world, monkeypatch, pack_status):
+    from agentclaw.community.core.acli_clis.bundle_packer import CliBundlePackResult
+
+    packer = Mock()
+    results = [CliBundlePackResult(pack_status)]
+    if pack_status == "failed":
+        monkeypatch.setattr(managed_delivery, "_BUNDLE_RETRY_SECONDS", 0)
+        results.append(CliBundlePackResult("packed"))
+    packer.pack_and_record_for_bot.side_effect = results
+    app = world(packer=packer)
+    skill_set = app.create_set("Tools")
+    for code in ("one-cli", "two-cli"):
+        _data(app.client.put(f"{SETS}/{skill_set}/clis/{code}"))
+    _data(app.client.post(f"{SETS}/{skill_set}/activate"))
+    packer.pack_and_record_for_bot.assert_not_called()
+
+    app.drain()
+
+    assert {code: app.listed()[code]["delivery_status"] for code in ("one-cli", "two-cli")} == {
+        "one-cli": "succeeded", "two-cli": "succeeded",
+    }
+    assert packer.pack_and_record_for_bot.call_count == len(results)
+    for call in packer.pack_and_record_for_bot.call_args_list:
+        packed = call.kwargs
+        assert packed["cli_codes"] == ["one-cli", "two-cli"]
+        assert packed["bot_uuid"] == "draft-runtime"
+        assert packed["device_affinity"] == "owner"
+
+    _data(app.client.post(f"{SETS}/{skill_set}/deactivate"))
+    app.drain()
+    packer.clear_bot_bundle.assert_called_once()
+    assert packer.pack_and_record_for_bot.call_count == len(results)

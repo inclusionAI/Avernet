@@ -19,6 +19,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from collections.abc import Callable
+from agentclaw.community.core.acli_clis.bundle_state import CliBundleState
 from agentclaw.community.core.digital_employee.contracts import DigitalEmployeePublicationProtocol
 from agentclaw.community.core.digital_employee.snapshot import capability_digest, runtime_capability_digest
 from agentclaw.community.core.service_bot.repository.models import (
@@ -103,8 +104,10 @@ class BuildStageRunner:
         provider_behaviors: ProviderBehaviorRouter,
         runtime_projector: BotRuntimeProjectorProtocol,
         runtime_layout_probe: RuntimeLayoutProbeServiceProtocol,
+        cli_bundle_state: CliBundleState | None = None,
         employee_publication_provider: Callable[[], DigitalEmployeePublicationProtocol] | None = None,
     ) -> None:
+        self._cli_bundle_state = cli_bundle_state
         self._employee_publication_provider = employee_publication_provider
         self._ext_state = ext_state
         self._bot_service = bot_service
@@ -250,12 +253,18 @@ class BuildStageRunner:
             bool(migration_path),
         )
 
+        artifact_ext = dict(artifact.ext)
+        if self._cli_bundle_state is not None and (
+            frozen_cli := await asyncio.to_thread(self._cli_bundle_state.freeze, bot)
+        ):
+            artifact_ext["managed_cli"] = frozen_cli
+
         return BuildArtifactOnlyResult(
             migration_path=migration_path or "",
             config_artifact=config_artifact,
             docker_image=None,  # 由调用方通过 resolve_publish_image_pin 解析
             center_skill_uuids=center_skill_uuids,
-            artifact_ext=artifact.ext,
+            artifact_ext=artifact_ext,
             employee_snapshot=employee_snapshot,
         )
 
@@ -298,6 +307,8 @@ class BuildStageRunner:
             ext.pop("error_code", None)
             ext.pop("error_message", None)
             ext.pop("source_status", None)
+            if self._cli_bundle_state is not None:
+                ext.pop("managed_cli", None)
             ext.update(result.artifact_ext)
             center_skill_uuids = tuple(
                 sorted(

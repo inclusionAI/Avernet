@@ -44,6 +44,7 @@ from __future__ import annotations
 import asyncio
 from typing import TYPE_CHECKING, Callable, Optional
 
+from agentclaw.community.core.service_bot.services.publish_flow.verify_cli_bundle import VerifyCliBundleTask
 from agentclaw.community.core.service_bot.repository.models import PublishStatus
 from agentclaw.community.core.task_queue.services.registry import HandlerRegistry
 from agentclaw.community.core.task_queue.services.task_queue_service import (
@@ -800,14 +801,18 @@ class PublishTaskLifecycle(LifecycleBase):
         task_queue_service: TaskQueueService,
         approval_service_provider: Callable[[], "PublishApprovalService"],
         selection_provider: Callable[[], BotKnowledgePublicationSelectionProtocol],
+        verify_cli_bundle_task: VerifyCliBundleTask | None = None,
     ) -> None:
         self._registry = registry
         self._flow = flow
         self._task_queue_service = task_queue_service
         self._approval_service_provider = approval_service_provider
         self._selection_provider = selection_provider
+        self._verify_cli_bundle_task = verify_cli_bundle_task
 
     async def bootstrap(self) -> None:
+        if self._verify_cli_bundle_task is not None:
+            self._registry.register(self._verify_cli_bundle_task, wake_on_enqueue=True)
         self._registry.register(
             PublishVerifyFlowHandler(
                 flow=self._flow, task_queue_service=self._task_queue_service,

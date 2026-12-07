@@ -176,7 +176,7 @@ class ReleaseStageRunner:
         is no config_artifact."""
         publish_id = publish_record.id
         owner_id = self._ext_state.owner_id(publish_record)
-        skills_env = service_publish_extra_envs(publish_record.ext, bot)
+        skills_env = service_publish_extra_envs(publish_record.ext, bot, publish_id=publish_id, stage=spec.stage)
         image_pin = self._ops.resolve_publish_image_pin(
             publish_record, device_provider=self._device_provider(bot)
         )
@@ -282,7 +282,7 @@ class ReleaseStageRunner:
         publish_id = publish_record.id
         version = f"{publish_record.version}"
         owner_id = self._ext_state.owner_id(publish_record)
-        skills_env = service_publish_extra_envs(publish_record.ext, bot)
+        skills_env = service_publish_extra_envs(publish_record.ext, bot, publish_id=publish_id, stage=spec.stage)
         device_provider = self._device_provider(bot)
         image_pin = self._ops.resolve_publish_image_pin(
             publish_record, device_provider=device_provider

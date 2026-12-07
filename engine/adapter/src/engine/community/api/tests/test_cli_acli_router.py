@@ -292,10 +292,13 @@ def test_callers_cannot_choose_the_install_directory(client, ops):
     assert ops.calls == [("install", "dataphin")]
 
 
-def test_the_runner_installs_into_the_fixed_engine_directory():
+def test_the_runner_installs_into_the_fixed_engine_directory(client):
     """The one directory the agent image puts on ``PATH``; not configurable."""
     from engine.community.config import ACLI_INSTALL_DIR
 
-    assert ACLI_INSTALL_DIR == "/home/admin/.agentclaw/bin"
+    assert ACLI_INSTALL_DIR == "/opt/agentclaw/bin"
     assert str(acli_module._ACLI_RUNNER._install_dir) == ACLI_INSTALL_DIR
     assert acli_module._operations() is acli_module._ACLI_OPERATIONS
+    assert not acli_module._operations()._store._dir.is_relative_to(
+        acli_module._ACLI_RUNNER._install_dir.parent
+    )

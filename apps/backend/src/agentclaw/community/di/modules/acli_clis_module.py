@@ -9,6 +9,7 @@ from agentclaw.community.api.acli_cli_service import AcliCliServiceProtocol
 from agentclaw.community.core.acli_clis.arca_port import ArcaAcliPort
 from agentclaw.community.core.acli_clis.bundle_commands import CliBundleCommandPort
 from agentclaw.community.core.acli_clis.bundle_packer import CliBundlePacker
+from agentclaw.community.core.acli_clis.bundle_state import CliBundleState
 from agentclaw.community.api.cli_market_service import CliMarketServiceProtocol
 from agentclaw.community.core.acli_clis.managed_delivery import ManagedCliDelivery
 from agentclaw.community.core.acli_clis.repository.delivery import CliDeliveryRepository
@@ -53,6 +54,9 @@ from agentclaw.community.core.repository.protocols.publishing import (
 )
 from agentclaw.community.core.task_queue.services.registry import HandlerRegistry
 from agentclaw.community.core.task_queue.services.task_queue_service import TaskQueueService
+from agentclaw.community.core.devices.services.cli_bootstrap import MarketCliBootstrap
+from agentclaw.community.core.repository.protocols.chat import ExpertChatInstanceRepository
+from agentclaw.community.core.service_bot.services.baas_service import BaasService
 from agentclaw.community.di import config as cfg
 from agentclaw.community.di.modules.config_module import _block
 from agentclaw.community.plugin_api.cache import CachePlugin
@@ -142,6 +146,35 @@ class AcliClisModule(Module):
     @singleton
     @provider
     @inject
+    def market_cli_bootstrap(
+        self,
+        state: CliBundleState,
+        publishes: BotPublishRepositoryProtocol,
+        bindings: DeviceBindingRepository,
+        instances: ExpertChatInstanceRepository,
+        signer: CliBundleUrlSignerProtocol,
+        grants: CliPassportScopeReconciler,
+        baas: BaasService,
+    ) -> MarketCliBootstrap:
+        return MarketCliBootstrap(
+            state=state, publishes=publishes, bindings=bindings, instances=instances,
+            signer=signer, grants=grants, list_devices=baas.list_devices_by_bot_uuid,
+            get_device=baas.get_device_by_uuid,
+        )
+
+    @singleton
+    @provider
+    @inject
+    def cli_bundle_state(
+        self,
+        capabilities: CapabilityDesiredStateRepositoryProtocol,
+        repository: CliBundleRepositoryProtocol,
+    ) -> CliBundleState:
+        return CliBundleState(capabilities, repository)
+
+    @singleton
+    @provider
+    @inject
     def cli_delivery_repository(self, db: DatabasePlugin) -> CliDeliveryRepository:
         return CliDeliveryRepository(db)
 
@@ -150,6 +183,11 @@ class AcliClisModule(Module):
     @inject
     def managed_cli_delivery(
         self,
+        bundle_state: CliBundleState,
+        packer: CliBundlePacker,
+        injector: Injector,
+        publish_repo: BotPublishRepositoryProtocol,
+        binding_repo: DeviceBindingRepository,
         repository: CliDeliveryRepository,
         task_queue: TaskQueueService,
         reconciler: CliPassportScopeReconciler,
@@ -159,6 +197,10 @@ class AcliClisModule(Module):
         return ManagedCliDelivery(
             repository=repository, tasks=task_queue, reconciler=reconciler, bots=bots,
             recompute_caller=caller_identity.recompute_after_cli_change,
+            bundle_state=bundle_state, packer=packer,
+            contexts=_StageContexts(
+                injector=injector, publish_repo=publish_repo, binding_repo=binding_repo, bot_repo=bots,
+            ),
         )
 
     @singleton

@@ -166,6 +166,7 @@ consumes:
   - "DesktopSkillRecoveryConfig"
   - "ServiceArtifactLineageReaderProtocol"
 internal_dependencies:
+  - agentclaw.community.core.repository.protocols.publishing
   - agentclaw.community.core.acli_clis
   - agentclaw.community.core.apply_engine.fetch_budget # execution ledger shared by exact package acquisition; absent outside Apply
   - agentclaw.community.core.ports.mcp_config  # shared Direct MCP preserve / clear / replace command types

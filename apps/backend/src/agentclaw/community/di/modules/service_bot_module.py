@@ -26,6 +26,9 @@ bindings exist so production routes can use ``Injected(...)``.
 """
 from __future__ import annotations
 
+from agentclaw.community.core.acli_clis.bundle_packer import CliBundlePacker
+from agentclaw.community.core.acli_clis.bundle_state import CliBundleState
+from agentclaw.community.core.service_bot.services.publish_flow.verify_cli_bundle import VerifyCliBundleTask
 from agentclaw.community.core.bot_management.engines.artifact_transfer import ArtifactTransferRegistry
 from agentclaw.community.core.bot_management.engines.aicoding.artifact_transfer import AicodingArtifactTransferStrategy
 from agentclaw.community.core.bot_management.engines.aicoding.artifact_config import parse_fastdisk_publish_config
@@ -712,6 +715,7 @@ class ServiceBotModule(Module):
         publish_operation_repo: PublishOperationRepository,
         runtime_projector: ApiBotRuntimeProjectorProtocol,
         runtime_layout_probe: RuntimeLayoutProbeServiceProtocol,
+        cli_bundle_state: CliBundleState,
     ) -> PublishFlowService:
         """Construct ``PublishFlowService``.
 
@@ -749,6 +753,7 @@ class ServiceBotModule(Module):
             publish_operation_repo=publish_operation_repo,
             runtime_projector=runtime_projector,
             runtime_layout_probe=runtime_layout_probe,
+            cli_bundle_state=cli_bundle_state,
         )
 
     @singleton
@@ -760,6 +765,9 @@ class ServiceBotModule(Module):
         registry: HandlerRegistry,
         flow: PublishFlowService,
         task_queue_service: TaskQueueService,
+        publishes: BotPublishRepositoryProtocol,
+        bindings: DeviceBindingRepository,
+        packer: CliBundlePacker,
     ) -> PublishTaskLifecycle:
         """Register the durable publish task handlers into the shared
         ``HandlerRegistry``. A singleton ``Lifecycle`` so discovery runs its
@@ -775,6 +783,7 @@ class ServiceBotModule(Module):
             task_queue_service=task_queue_service,
             approval_service_provider=lambda: injector.get(PublishApprovalService),
             selection_provider=lambda: injector.get(BotKnowledgePublicationSelectionProtocol),
+            verify_cli_bundle_task=VerifyCliBundleTask(publishes, bindings, packer),
         )
 
     @singleton

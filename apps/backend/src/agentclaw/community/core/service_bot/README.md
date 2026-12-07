@@ -67,6 +67,15 @@ conflict; the operation starts no build, restart or provider task. The existing
 MEMBER and collaborative edit-lock requirements still apply. See the
 [public lifecycle contract](../../../../../docs/openapi-v1/service-bot-openapi-contract.zh-CN.md).
 
+## Market CLI publication
+
+Build records the current desired market CLI codes in `ext.managed_cli`.
+If a draft bundle exists, the release can reuse its metadata. Verify reconciles
+any difference against the frozen codes. The status transition to
+`VALIDATING` schedules a background pack when an exact bundle is missing.
+The worker updates the publish extension with a compare-and-set. Failed uploads
+leave the release available for validation and Online can install the frozen set.
+
 ## Context Boundary
 
 ```yaml
@@ -107,6 +116,8 @@ consumes:
   - "PassportPlugin"
   - "UserListRepositoryProtocol"
 internal_dependencies:
+  - agentclaw.community.core.acli_clis.bundle_packer
+  - agentclaw.community.core.acli_clis.bundle_state
   - agentclaw.community.core.access.admin_scopes  # administrator retirement admission
   - agentclaw.community.core.repository.protocols.platform  # durable retirement status
   - agentclaw.community.plugin_api.database

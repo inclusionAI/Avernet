@@ -7,6 +7,7 @@ from typing import cast  # noqa: UP035 - injector binding key matches provider s
 
 from injector import Binder, Module, inject, provider, singleton
 
+from agentclaw.community.core.devices.services.cli_bootstrap import MarketCliBootstrap
 from agentclaw.community.core.bot_management.services.bot_service import BotService
 from agentclaw.community.core.bot_management.services.template_service import TemplateService
 from agentclaw.community.core.repository.protocols.bot import BotRepository
@@ -237,6 +238,7 @@ class SingleboxDevicesModule(Module):
         passport_plugin: PassportPlugin,
         sandbox_client: SandboxRuntimeClient,
         cli_scope_reconciler: CliPassportScopeReconciler,
+        market_cli_bootstrap: MarketCliBootstrap,
     ) -> DeviceService:
         bot_query = cast(BotQueryProtocol, bot_repository)
         providers: dict[str, DeviceService] = {
@@ -253,6 +255,7 @@ class SingleboxDevicesModule(Module):
             publish_repo=bot_publish_repo,
             bot_repo=bot_repository,
             cli_scope_reconciler=cli_scope_reconciler,
+            market_cli_bootstrap=market_cli_bootstrap,
         )
 
     @singleton

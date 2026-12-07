@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from datetime import timezone
 
 from sqlalchemy import delete, func, select
 from sqlalchemy.dialects import mysql, postgresql, sqlite
@@ -54,6 +55,7 @@ class CliBundleRepository(CliBundleRepositoryProtocol):
                 compression=row.compression,
                 size_bytes=row.size_bytes,
                 cli_codes=tuple(json.loads(row.cli_codes_json)),
+                bundled_at=row.gmt_modified.replace(tzinfo=timezone.utc),
             )
 
     def upsert(self, record: CliBundleRecord) -> None:

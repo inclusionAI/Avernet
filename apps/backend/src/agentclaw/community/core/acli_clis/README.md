@@ -25,8 +25,9 @@ Spec: `apps/backend/specs/2026-10-21-acli-cli-operations/spec.md` (builds on
   low-level operation semantics.
 - **Draft reads separate desired state, delivery and installation.** An
   installed package without a managed or Default source is
-  `legacy_runtime`. Explicit removal can uninstall it. SkillSet and
-  background reconciliation process only recorded delivery intents.
+  `legacy_runtime`. OpenClaw exposes tools in the former NAS ledger for
+  observation. Its market installs and removals use the local runtime.
+  SkillSet and background reconciliation process recorded delivery intents.
 - **Passport grants are retained.** Committed installs batch grants through
   the independent CLI scope. The worker verifies the grant before submitting
   an install. Capability removal and runtime uninstall retain the grant.
@@ -44,8 +45,10 @@ Spec: `apps/backend/specs/2026-10-21-acli-cli-operations/spec.md` (builds on
 - **Callers supply a resolved stage runtime.** `pack_and_record_for_bot`
   maintains the personal Bot or draft pointer and clears it for an empty CLI
   set. `pack_for_publish` returns verified metadata for the publish workflow.
-  Callers own snapshot scheduling and expected CLI membership. Run these
-  synchronous methods off the event loop from an async worker. The default
+  The managed delivery worker seals once its draft queue drains and every
+  desired market CLI has a successful install. It clears the pointer for an
+  empty market set. Transfer failures are retried by the worker without
+  changing successful delivery rows. The default
   command adapter uses the stage's BaaS Bot UUID and the same device affinity
   as CLI delivery. BaaS can select a different device if the active device
   set changes during packing. Its command provider must forward the PUT
@@ -69,6 +72,7 @@ provides:
   - AcliCliServiceProtocol
   - ManagedCliDelivery
   - CliBundlePacker
+  - CliBundleState
   - CliBundlePackResult
   - CliBundleCommandPort
   - build_cli_bundle_oss_key

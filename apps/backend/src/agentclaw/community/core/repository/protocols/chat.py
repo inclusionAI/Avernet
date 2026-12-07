@@ -183,6 +183,11 @@ class ExpertChatInstanceRepository(Protocol):
         ...
 
     @abstractmethod
+    def list_runtime_instances(self, *, bot_id: str, owner_id: str) -> list[dict[str, Any]]:
+        """Read active and starting Caller runtimes for this Bot in the current environment."""
+        ...
+
+    @abstractmethod
     def upsert_instance(
         self,
         user_id: str,

@@ -103,7 +103,7 @@ def _probe_result(engine: str = "openclaw") -> RuntimeLayoutProbeResult:
     )
 
 
-def _runner(producer, *, ext=None, engine="openclaw"):
+def _runner(producer, *, ext=None, engine="openclaw", **kwargs):
     ext_state = Mock()
     ext_state.owner_id.return_value = "u1"
     ext_state.get_latest_ext_snapshot.return_value = (
@@ -112,6 +112,7 @@ def _runner(producer, *, ext=None, engine="openclaw"):
     )
     bot_service = Mock()
     bot_service.get_bot_by_address.return_value = {
+        "id": 1,
         "bot_id": "b1",
         "owner_id": "u1",
         "entity_id": "u1",
@@ -138,6 +139,7 @@ def _runner(producer, *, ext=None, engine="openclaw"):
         provider_behaviors=behaviors,
         runtime_projector=projector,
         runtime_layout_probe=probe,
+        **kwargs,
     )
     return runner, ext_state, projector, probe
 
@@ -207,3 +209,26 @@ async def test_successful_retry_clears_stale_build_error_fields() -> None:
     assert result.status == PublishStatus.BUILT
     built_ext = ext_state.commit_built_artifact.call_args.kwargs["ext"]
     assert built_ext == {"keep": "value", "migration_path": "/snapshot/1"}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("packed_codes", [("a-cli", "z-cli"), ("old-cli",), None])
+async def test_build_commits_frozen_market_set_with_or_without_matching_bundle(packed_codes):
+    from agentclaw.community.core.acli_clis.bundle_state import CliBundleState
+    from agentclaw.community.core.repository.cli_bundle_types import CliBundleRecord
+
+    capabilities, bundles = Mock(), Mock()
+    capabilities.list_installed_clis.return_value = {"z-cli", "a-cli"}
+    bundles.get.return_value = (
+        CliBundleRecord("default", "dev", 1, "draft", "linux-amd64-arca-openclaw",
+                        "a" * 64, "bundle-key", "gzip", 1024, packed_codes)
+        if packed_codes is not None else None
+    )
+    runner, ext_state, _, _ = _runner(
+        _Producer(filesystem=False), cli_bundle_state=CliBundleState(capabilities, bundles),
+    )
+    await runner.build(publish_record=_record(), operator="owner")
+    metadata = ext_state.commit_built_artifact.call_args.kwargs["ext"]["managed_cli"]
+    assert metadata["frozen_cli_codes"] == ["a-cli", "z-cli"]
+    assert metadata["bundle_cli_codes"] == list(packed_codes or ())
+    assert metadata["bundle_sha256"] == ("a" * 64 if packed_codes is not None else None)

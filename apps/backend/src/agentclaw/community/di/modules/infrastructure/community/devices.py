@@ -17,6 +17,7 @@ from typing import cast  # noqa: UP035 - injector binding key must match provide
 
 from injector import Binder, Module, inject, provider, singleton
 
+from agentclaw.community.core.devices.services.cli_bootstrap import MarketCliBootstrap
 from agentclaw.community.core.bot_management.token_vault import TokenVault
 from agentclaw.community.core.repository.protocols.bot import BotRepository
 from agentclaw.community.core.devices.protocols import BotQueryProtocol
@@ -91,6 +92,7 @@ class CommunityDevicesModule(Module):
         passport_plugin: PassportPlugin,
         sandbox_client: SandboxRuntimeClient,
         cli_scope_reconciler: CliPassportScopeReconciler,
+        market_cli_bootstrap: MarketCliBootstrap,
     ) -> DeviceService:
         """BaaS-only ``DeviceServiceRouter`` — no ARCA provider, no corp config.
 
@@ -123,4 +125,5 @@ class CommunityDevicesModule(Module):
             publish_repo=bot_publish_repo,
             bot_repo=bot_repository,
             cli_scope_reconciler=cli_scope_reconciler,
+            market_cli_bootstrap=market_cli_bootstrap,
         )

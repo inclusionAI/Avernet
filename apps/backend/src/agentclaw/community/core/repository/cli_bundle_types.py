@@ -1,6 +1,7 @@
 """Current managed CLI bundle pointer values."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from datetime import datetime
 
 
 @dataclass(frozen=True, slots=True)
@@ -15,6 +16,7 @@ class CliBundleRecord:
     compression: str
     size_bytes: int
     cli_codes: tuple[str, ...]
+    bundled_at: datetime | None = field(default=None, compare=False)
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "stage", self.stage.upper())
