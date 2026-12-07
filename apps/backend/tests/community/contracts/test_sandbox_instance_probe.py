@@ -162,8 +162,9 @@ def test_claude_short_circuits_on_unconfirmed_running(probe_client, running):
     ],
 )
 def test_claude_second_hop_same_sdk_instance(
-    probe_client, health, state, reason, status
+    probe_client, health, state, reason, status, caplog
 ):
+    caplog.set_level("INFO")
     client, execute = probe_client
     execute.side_effect = [
         result({"engine": "claude_code", "process": {"running": True}}),
@@ -181,6 +182,13 @@ def test_claude_second_hop_same_sdk_instance(
         assert item.kwargs["sandbox_id"] == RAW_ID
         assert item.kwargs["tenant_idx"] == 2
     assert "127.0.0.1:18900/health" in execute.call_args.kwargs["cmd"]
+    validations = [
+        r.getMessage()
+        for r in caplog.records
+        if "stage=target_validation outcome=passed" in r.getMessage()
+    ]
+    assert len(validations) == 2
+    assert all(f"probe_id={report['probe_id']}" in line for line in validations)
 
 
 @pytest.mark.parametrize(
@@ -326,6 +334,15 @@ def test_validation_log_identifies_failure_stage(
     ]
     assert len(lines) == 1
     assert f"sandbox_id={SANDBOX}" in lines[0]
+    assert f"probe_id={report['probe_id']}" in lines[0]
+    if isinstance(execution, Exception):
+        sdk_lines = [
+            r.getMessage()
+            for r in caplog.records
+            if "sandbox_probe.sdk_execution_failed" in r.getMessage()
+        ]
+        assert len(sdk_lines) == 1
+        assert f"probe_id={report['probe_id']}" in sdk_lines[0]
     assert f"stage={stage} outcome=failed reason={reason}" in lines[0]
     assert "synthetic-secret" not in caplog.text
 
@@ -333,7 +350,17 @@ def test_validation_log_identifies_failure_stage(
 def test_success_validation_logs_routing_and_execution(probe_client, caplog):
     caplog.set_level("INFO")
     client, _ = probe_client
-    assert probe(client).json()["engine"]["state"] == "ready"
+    report = probe(client).json()["engine"]
+    assert report["state"] == "ready"
+    lines = [
+        r.getMessage()
+        for r in caplog.records
+        if r.getMessage().startswith(
+            ("sandbox_probe.validation ", "sandbox_probe.execution_result ")
+        )
+    ]
+    assert len(lines) == 3
+    assert all(f"probe_id={report['probe_id']}" in line for line in lines)
     assert "tenant_idx=2" in caplog.text
     assert "stage=target_validation outcome=passed transport=sdk" in caplog.text
     assert (
