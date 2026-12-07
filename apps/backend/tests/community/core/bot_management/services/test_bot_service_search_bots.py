@@ -457,6 +457,93 @@ class TestSearchBotsCanDeleteAndUpgrade:
         assert result["items"][0].get("can_upgrade_publish", False) is False
 
 
+class TestSearchBotsCanResetToDraftSignal:
+    """BotService.search_bots() failed 行 can_reset_to_draft 守卫信号测试。
+
+    老端 getAvailableActions FAILED 分支以该字段门控 resetToDraft 动作
+    （OpenSpec add-reset-draft-newer-version-guard，design D5）。
+    """
+
+    def _make_service_bot_with_failed_publish(self, publish_id=100):
+        """创建带 failed 发布单的服务型 bot。"""
+        return {
+            "id": 1,
+            "bot_id": "bot-001",
+            "bot_name": "Service Bot",
+            "owner_id": "owner-1",
+            "status": "ACTIVE",
+            "bot_type": "service",
+            "publish": {
+                "id": publish_id,
+                "status": "failed",
+                "source_bot_pk": 1,
+                "source_bot_id": "bot-001",
+                "publish_bot_id": "bot-001_pub",
+                "name": "Service Bot Pub",
+                "owner_id": "owner-1",
+                "version": 2,
+                "last_pub_id": 1,
+                "env": "dev",
+                "permission_owner": "owner",
+            },
+        }
+
+    def _make_publish_service(self, reset_result=(True, "")):
+        """创建带 can_reset_to_draft 固定返回的 publish service mock。"""
+        mock_publish_svc = MagicMock()
+        mock_publish_svc.can_delete_bot.return_value = False
+        mock_publish_svc.can_upgrade_publish.return_value = False
+        if isinstance(reset_result, Exception):
+            mock_publish_svc.can_reset_to_draft.side_effect = reset_result
+        else:
+            mock_publish_svc.can_reset_to_draft.return_value = reset_result
+        return mock_publish_svc
+
+    def test_failed_publish_row_carries_can_reset_to_draft_signal(self):
+        """failed 行附加 can_reset_to_draft 守卫信号（最新失败版本为 True）。"""
+        svc = _make_service()
+        bot = self._make_service_bot_with_failed_publish()
+        svc._repository.search_bots.return_value = (1, [bot])
+        mock_publish_svc = self._make_publish_service(reset_result=(True, ""))
+        svc._bot_publish_provider = lambda: mock_publish_svc
+
+        result = svc.search_bots()
+
+        item = result["items"][0]
+        assert item["can_reset_to_draft"] is True
+        mock_publish_svc.can_reset_to_draft.assert_called_once_with(100)
+
+    def test_failed_publish_row_defaults_false_when_guard_raises(self):
+        """守卫查询异常时 can_reset_to_draft 降级为 False，不阻断列表。"""
+        svc = _make_service()
+        bot = self._make_service_bot_with_failed_publish()
+        svc._repository.search_bots.return_value = (1, [bot])
+        mock_publish_svc = self._make_publish_service(reset_result=Exception("Service error"))
+        svc._bot_publish_provider = lambda: mock_publish_svc
+
+        result = svc.search_bots()
+
+        assert result["items"][0]["can_reset_to_draft"] is False
+        # 降级只影响守卫信号，can_delete/can_upgrade 升级链路照常完成
+        assert result["items"][0]["can_delete_bot"] is False
+        assert result["items"][0]["can_upgrade_publish"] is False
+
+    def test_non_failed_publish_row_skips_reset_signal(self):
+        """非 failed 发布单不下发守卫信号，避免额外守卫查询。"""
+        svc = _make_service()
+        bot = self._make_service_bot_with_failed_publish()
+        bot["publish"] = {**bot["publish"], "id": 100, "status": "success"}
+        svc._repository.search_bots.return_value = (1, [bot])
+        mock_publish_svc = self._make_publish_service()
+        svc._bot_publish_provider = lambda: mock_publish_svc
+
+        result = svc.search_bots()
+
+        item = result["items"][0]
+        assert "can_reset_to_draft" not in item
+        mock_publish_svc.can_reset_to_draft.assert_not_called()
+
+
 class TestListBotsByOwnerCanEditBot:
     """BotService.list_bots_by_owner() can_edit_bot 字段测试。"""
 

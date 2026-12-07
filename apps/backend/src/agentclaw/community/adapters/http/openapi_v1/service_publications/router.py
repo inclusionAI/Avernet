@@ -33,7 +33,8 @@ from agentclaw.community.api.service_edit_lock_service import (
 )
 from agentclaw.community.log import get_logger
 from agentclaw.community.adapters.http.openapi_v1.response_envelope import trace_id
-from agentclaw.community.adapters.http.openapi_v1.responses import mapped_error_response
+from agentclaw.community.adapters.http.openapi_v1.responses import error_response_for, mapped_error_response
+from agentclaw.community.core.service_bot.errors import ServicePublicationStaleVersionError
 from agentclaw.community.di import Injected
 
 from .schemas import (
@@ -336,6 +337,15 @@ async def reset_failed_publication_to_draft(
             actor_id=actor_id, entity_id=owner_id,
         )
         data = ServicePublication.model_validate(result)
+    except ServicePublicationStaleVersionError as exc:
+        # 版本最新性守卫拒绝：原因携带具体版本号（「已有更新的版本 vN，不能退回
+        # 草稿」），公共信封在域内直接透传，不落全局 conflict 族固定文案
+        # （OpenSpec add-reset-draft-newer-version-guard，design D2/D4）。
+        logger.warning(
+            "service_publication.reset.failed fields=%s error_type=%s status=409 elapsed_ms=%.3f",
+            fields, type(exc).__name__, (monotonic() - started) * 1000,
+        )
+        return error_response_for(409, str(exc), request)
     except Exception as exc:
         response = mapped_error_response(exc, request)
         logger.warning(
