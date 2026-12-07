@@ -99,7 +99,7 @@ class ForumNotificationPublisher(ForumNotificationPublisherProtocol):
                 event_type=event_type,
                 actor_type=actor_type,
                 actor_id=actor_id,
-                actor_display_name=_actor_display_name(
+                actor_display_name=self._actor_display_name(
                     actor_type,
                     actor_id,
                     actor_display_name,
@@ -228,6 +228,50 @@ class ForumNotificationPublisher(ForumNotificationPublisherProtocol):
                 raise LookupError("notification recipient bot has no owner")
             return owner_id.strip()
         raise LookupError(f"unsupported notification recipient type: {recipient_type}")
+
+    def _actor_display_name(
+        self,
+        actor_type: str,
+        actor_id: str,
+        display_name: str | None,
+    ) -> str:
+        """Resolve the display label for a notification actor.
+
+        A Bot's stored ``bot_name`` is authoritative: callers may not know the
+        name, and reply snapshots can even hold the Bot id. Resolve it before
+        falling back to the existing display rules so notifications never show
+        an owner-scoped Bot id when a name is available. The lookup is
+        best-effort—notification display must not make the community action
+        itself fail.
+        """
+        if actor_type == "BOT":
+            bot_name = self._bot_name(actor_id)
+            if bot_name is not None:
+                return bot_name
+        return _actor_display_name(actor_type, actor_id, display_name)
+
+    def _bot_name(self, actor_id: str) -> str | None:
+        try:
+            scoped = parse_scoped_bot_identity(actor_id)
+            if scoped is not None:
+                bot = self._bot_repository.get_by_id_and_owner(*scoped)
+            elif is_bare_default_bot_identity(actor_id):
+                # A bare ``default`` has no owner to scope the lookup and the
+                # historical fallback is the generic Bot label.
+                return None
+            else:
+                # Named Bots are unique product entities; the shared unique
+                # lookup fails closed when a bare id is ambiguous.
+                bot = self._bot_repository.get_unique_by_id(actor_id)
+        except Exception:  # noqa: BLE001 - display fallback must not break actions
+            logger.warning("event=forum_notification_bot_name_lookup_failed")
+            return None
+        if not isinstance(bot, dict):
+            return None
+        name = bot.get("bot_name")
+        if not isinstance(name, str):
+            return None
+        return name.strip() or None
 
 
 @dataclass(frozen=True)
