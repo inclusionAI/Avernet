@@ -30,6 +30,7 @@ from agentclaw.community.adapters.http.openapi_v1.task.todos.router import (
     get_todo,
     get_todo_progress,
     import_dima_todos,
+    list_dima_import_audits,
     list_dima_auto_import_rules,
     list_dima_projects,
     list_dima_work_items,
@@ -92,6 +93,9 @@ from agentclaw.community.core.task.todos.source_models import (
     TodoSourceInput,
     TodoSourceProject,
     TodoSourceWorkItem,
+)
+from agentclaw.community.core.task.todos.todo_import_models import (
+    TodoImportAuditRecord,
 )
 
 NOW = datetime(2026, 11, 10, 8, 30, tzinfo=timezone.utc)
@@ -573,6 +577,63 @@ def test_import_dima_todos_rejects_batches_over_twenty_at_the_api_boundary():
             owner={"user_id": "owner_1", "user_name": "Owner One"},
             items=tuple(_dima_import_item(f"DIM-{index}") for index in range(21)),
         )
+
+
+class _RecordedImportAuditService:
+    def __init__(self) -> None:
+        self.calls: list[dict[str, Any]] = []
+
+    def list_audits(self, **kwargs: Any) -> tuple[TodoImportAuditRecord, ...]:
+        self.calls.append(kwargs)
+        return (
+            TodoImportAuditRecord(
+                audit_id="audit_1",
+                todo_id="todo_1",
+                space_id=42,
+                source_type="dima",
+                source_container_id="P1",
+                source_item_id="DIM-1",
+                trigger_type="auto",
+                imported_by="system:auto_import",
+                trigger_rule_id="rule_1",
+                action="updated",
+                detail="updated",
+                created_at=NOW,
+            ),
+        )
+
+
+@pytest.mark.asyncio
+async def test_list_dima_import_audits_passes_filters_and_maps_records():
+    service = _RecordedImportAuditService()
+    payload = await list_dima_import_audits(
+        request=_request(
+            "GET",
+            "/openapi/v1/collaboration/tasks/todos/sources/dima/import-audits",
+        ),
+        principal={"user_id": "human_1"},
+        user_id="human_1",
+        space_id=42,
+        source_item_id="DIM-1",
+        trigger_type="auto",
+        imported_by="system:auto_import",
+        limit=20,
+        service=service,
+    )
+
+    assert service.calls == [
+        {
+            "actor_id": "human_1",
+            "space_id": 42,
+            "source_item_id": "DIM-1",
+            "trigger_type": "auto",
+            "imported_by": "system:auto_import",
+            "limit": 20,
+        }
+    ]
+    assert payload.data[0].audit_id == "audit_1"
+    assert payload.data[0].trigger_type == "auto"
+    assert payload.data[0].imported_by == "system:auto_import"
 
 
 @pytest.mark.asyncio

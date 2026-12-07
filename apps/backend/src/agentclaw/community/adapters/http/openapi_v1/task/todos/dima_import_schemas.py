@@ -13,6 +13,9 @@ from agentclaw.community.core.task.todos.models import (
 from agentclaw.community.core.task.todos.product_creation_models import (
     TodoDimaImportResult,
 )
+from agentclaw.community.core.task.todos.todo_import_models import (
+    TodoImportAuditRecord,
+)
 
 from .schemas import (
     CreateTodoExecutorRequest,
@@ -115,4 +118,49 @@ class ImportDimaTodosResponse(BaseModel):
             items=[
                 ImportDimaTodosResultResponse.from_record(record) for record in records
             ]
+        )
+
+
+class TodoImportAuditResponse(BaseModel):
+    """One queryable unified-import audit event."""
+
+    audit_id: str = Field(description="Stable import-audit identifier.")
+    todo_id: str = Field(
+        description="Bound Todo identifier; empty for a failed attempt before binding."
+    )
+    space_id: int = Field(description="Product Space that owns this import.")
+    source_type: str = Field(description="External source type, for example dima.")
+    source_container_id: str = Field(
+        description="External workspace or project identifier."
+    )
+    source_item_id: str = Field(description="External work-item identifier.")
+    trigger_type: str = Field(description="Import trigger: manual or auto.")
+    imported_by: str = Field(
+        description="Actual trigger identity; automatic imports use a system identity."
+    )
+    trigger_rule_id: str | None = Field(
+        default=None,
+        description="Automatic import rule identifier when trigger_type is auto.",
+    )
+    action: str = Field(
+        description="Import outcome: created, updated, unchanged, or failed."
+    )
+    detail: str = Field(description="Action summary or failure reason.")
+    created_at: str = Field(description="ISO-8601 time when the audit row was written.")
+
+    @classmethod
+    def from_record(cls, record: TodoImportAuditRecord) -> "TodoImportAuditResponse":
+        return cls(
+            audit_id=record.audit_id,
+            todo_id=record.todo_id,
+            space_id=record.space_id,
+            source_type=record.source_type,
+            source_container_id=record.source_container_id,
+            source_item_id=record.source_item_id,
+            trigger_type=record.trigger_type,
+            imported_by=record.imported_by,
+            trigger_rule_id=record.trigger_rule_id,
+            action=record.action,
+            detail=record.detail,
+            created_at=record.created_at.isoformat(),
         )

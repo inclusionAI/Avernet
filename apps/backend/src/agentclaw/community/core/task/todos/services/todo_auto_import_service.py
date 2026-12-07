@@ -46,7 +46,6 @@ from agentclaw.community.core.task.todos.bot_team_service_protocol import (
 )
 from agentclaw.community.core.task.todos.errors import (
     TodoAutoImportRuleDisabledError,
-    TodoSourceAlreadyImportedError,
     TodoTemplateStateConflictError,
     TodoTemplateValidationError,
 )
@@ -68,6 +67,12 @@ from agentclaw.community.core.task.todos.source_models import (
     MAX_TODO_SOURCE_CONTAINER_ID_LENGTH,
     MAX_TODO_SOURCE_ITEM_ID_LENGTH,
     TodoSourceInput,
+)
+from agentclaw.community.core.task.todos.todo_import_models import (
+    SYSTEM_AUTO_IMPORT_ACTOR,
+    TodoImportAction,
+    TodoImportOutcome,
+    TodoImportTriggerContext,
 )
 
 
@@ -412,6 +417,21 @@ class TodoAutoImportService(TodoAutoImportServiceProtocol):
         description: str,
         source: TodoSourceInput,
     ) -> TodoRecord:
+        return self._import_from_rule(
+            rule_id=rule_id,
+            title=title,
+            description=description,
+            source=source,
+        ).todo
+
+    def _import_from_rule(
+        self,
+        *,
+        rule_id: str,
+        title: str,
+        description: str,
+        source: TodoSourceInput,
+    ) -> TodoImportOutcome:
         rule = self.get_rule(rule_id=rule_id)
         if rule.status is not TodoAutoImportRuleStatus.ENABLED:
             raise TodoAutoImportRuleDisabledError("Todo auto-import rule is disabled")
@@ -434,7 +454,7 @@ class TodoAutoImportService(TodoAutoImportServiceProtocol):
             raise TodoTemplateStateConflictError(
                 "Bot team must have a published revision"
             )
-        return self._product_creation.create_todo(
+        return self._product_creation.import_todo(
             space_id=rule.space_id,
             actor_id=rule.created_by,
             title=title,
@@ -449,6 +469,11 @@ class TodoAutoImportService(TodoAutoImportServiceProtocol):
                 user_name=rule.created_by,
             ),
             source=source,
+            trigger=TodoImportTriggerContext(
+                trigger_type="auto",
+                imported_by=SYSTEM_AUTO_IMPORT_ACTOR,
+                trigger_rule_id=rule.rule_id,
+            ),
         )
 
     def process_item(
@@ -461,23 +486,36 @@ class TodoAutoImportService(TodoAutoImportServiceProtocol):
     ) -> TodoAutoImportProcessResult:
         source_updated_at = _source_updated_at(source)
         try:
-            todo = self.create_todo_from_rule(
+            outcome = self._import_from_rule(
                 rule_id=rule_id,
                 title=title,
                 description=description,
                 source=source,
             )
-            todo_id = todo.todo_id
-            status = TodoAutoImportProgressStatus.IMPORTED
-            detail = "created"
-        except TodoSourceAlreadyImportedError as exc:
-            todo_id = exc.existing_todo_id
-            status = TodoAutoImportProgressStatus.DUPLICATE
-            detail = "Dima item already imported"
+            todo_id = outcome.todo.todo_id
+            if outcome.action is TodoImportAction.CREATED:
+                status = TodoAutoImportProgressStatus.IMPORTED
+                detail = "created"
+            else:
+                status = TodoAutoImportProgressStatus.DUPLICATE
+                detail = f"Dima item {outcome.action.value}"
         except Exception as exc:
             todo_id = None
             status = TodoAutoImportProgressStatus.FAILED
             detail = _process_error_detail(exc)
+            try:
+                self._product_creation.record_import_failure(
+                    space_id=self.get_rule(rule_id=rule_id).space_id,
+                    source=source,
+                    trigger=TodoImportTriggerContext(
+                        trigger_type="auto",
+                        imported_by=SYSTEM_AUTO_IMPORT_ACTOR,
+                        trigger_rule_id=rule_id,
+                    ),
+                    detail=detail,
+                )
+            except Exception:
+                pass
 
         progress = self.record_checkpoint(
             rule_id=rule_id,

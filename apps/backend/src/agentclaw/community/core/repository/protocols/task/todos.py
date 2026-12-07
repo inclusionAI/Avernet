@@ -14,6 +14,12 @@ if TYPE_CHECKING:
         TodoStatus,
     )
     from agentclaw.community.core.task.todos.source_models import TodoSourceInput
+    from agentclaw.community.core.task.todos.todo_import_models import (
+        TodoImportAuditInput,
+        TodoImportAuditRecord,
+        TodoImportOutcome,
+        TodoImportTriggerType,
+    )
     from agentclaw.community.core.task.todos.stage_models import (
         TodoParticipantBinding,
         TodoStageRecord,
@@ -36,6 +42,7 @@ class TodoRepositoryProtocol(Protocol):
         created_by: str,
         source: TodoSourceInput | None = None,
         participant_bindings: tuple[TodoParticipantBinding, ...] = (),
+        import_audit: TodoImportAuditInput | None = None,
     ) -> TodoRecord: ...
 
     @abstractmethod
@@ -46,6 +53,7 @@ class TodoRepositoryProtocol(Protocol):
         participant_bindings: tuple[TodoParticipantBinding, ...],
         stages: tuple[TodoStageRecord, ...],
         source: TodoSourceInput | None = None,
+        import_audit: TodoImportAuditInput | None = None,
     ) -> TodoRecord:
         """Atomically persist a Todo, source binding, participants, and stages."""
         ...
@@ -133,6 +141,55 @@ class TodoRepositoryProtocol(Protocol):
         self, *, todo_ids: tuple[str, ...]
     ) -> dict[str, datetime]:
         """Return the latest completed stage time for each requested Todo."""
+
+    def get_source_binding_todo_id(
+        self,
+        *,
+        space_id: int,
+        source_type: str,
+        source_item_id: str,
+    ) -> str | None:
+        """Return the Todo already bound to one stable source identity."""
+        ...
+
+    @abstractmethod
+    def update_imported_todo(
+        self,
+        *,
+        space_id: int,
+        todo_id: str,
+        title: str,
+        description: str,
+        owner_user_id: str,
+        owner_user_name: str,
+        source: TodoSourceInput,
+        import_audit: TodoImportAuditInput,
+    ) -> TodoImportOutcome:
+        """Refresh one existing imported Todo and append its audit atomically."""
+        ...
+
+    @abstractmethod
+    def record_import_failure(
+        self,
+        *,
+        space_id: int,
+        source: TodoSourceInput,
+        import_audit: TodoImportAuditInput,
+    ) -> None:
+        """Best-effort audit of an import attempt that failed before commit."""
+        ...
+
+    @abstractmethod
+    def list_import_audits(
+        self,
+        *,
+        space_id: int,
+        source_item_id: str | None = None,
+        trigger_type: TodoImportTriggerType | None = None,
+        imported_by: str | None = None,
+        limit: int = 100,
+    ) -> tuple[TodoImportAuditRecord, ...]:
+        """Return import audit rows filtered by source, trigger, and operator."""
         ...
 
     @abstractmethod

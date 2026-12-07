@@ -50,6 +50,9 @@ from agentclaw.community.core.task.todos.product_interaction_models import (
     TodoProductInteractionKind,
     TodoProductInteractionResponse,
 )
+from agentclaw.community.core.task.todos.todo_import_models import (
+    TodoImportAuditRecord,
+)
 from agentclaw.community.utils.avernet_tenant_guard import (
     register_avernet_tenant_guard,
 )
@@ -408,6 +411,76 @@ class TodoSourceBindingModel(Base):
             "source_item_id",
         ),
     )
+
+
+class TodoImportAuditModel(Base):
+    """Append-only audit trail for every unified Dima import attempt."""
+
+    __tablename__ = "ac_todo_import_audit"
+
+    id = Column(
+        AutoIncrementBigInteger,
+        primary_key=True,
+        autoincrement=True,
+        nullable=False,
+    )
+    audit_id = Column(String(64), nullable=False)
+    todo_id = Column(String(64), nullable=False, default="")
+    space_id = Column(AutoIncrementBigInteger, nullable=False)
+    source_type = Column(String(32), nullable=False)
+    source_container_id = Column(String(128), nullable=False, default="")
+    source_item_id = Column(String(128), nullable=False)
+    trigger_type = Column(String(16), nullable=False)
+    imported_by = Column(String(256), nullable=False)
+    trigger_rule_id = Column(String(64), nullable=True)
+    action = Column(String(16), nullable=False)
+    detail = Column(Text, nullable=False, default="")
+    env = Column(String(20), nullable=False, default=get_current_env)
+    avernet_tenant = Column(String(64), nullable=False, server_default="teamclaw")
+    gmt_create = Column(DateTime, nullable=False, server_default=func.now())
+
+    __table_args__ = (
+        UniqueConstraint(
+            "avernet_tenant",
+            "env",
+            "audit_id",
+            name="uk_todo_import_audit_id",
+        ),
+        Index(
+            "idx_todo_import_audit_source",
+            "avernet_tenant",
+            "env",
+            "source_type",
+            "source_item_id",
+            "gmt_create",
+            "id",
+        ),
+        Index(
+            "idx_todo_import_audit_trigger",
+            "avernet_tenant",
+            "env",
+            "trigger_type",
+            "imported_by",
+            "gmt_create",
+            "id",
+        ),
+    )
+
+    def to_record(self) -> TodoImportAuditRecord:
+        return TodoImportAuditRecord(
+            audit_id=self.audit_id,
+            todo_id=self.todo_id,
+            space_id=self.space_id,
+            source_type=self.source_type,
+            source_container_id=self.source_container_id,
+            source_item_id=self.source_item_id,
+            trigger_type=self.trigger_type,
+            imported_by=self.imported_by,
+            trigger_rule_id=self.trigger_rule_id,
+            action=self.action,
+            detail=self.detail,
+            created_at=self.gmt_create,
+        )
 
 
 class TodoAutoImportRuleModel(Base):

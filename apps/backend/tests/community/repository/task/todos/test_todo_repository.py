@@ -8,6 +8,7 @@ import pytest
 
 from agentclaw.community.core.repository.implementations.task.todos.models import (
     TodoAcceptanceModel,
+    TodoImportAuditModel,
     TodoModel,
     TodoSourceBindingModel,
 )
@@ -21,6 +22,11 @@ from agentclaw.community.core.task.todos.errors import (
 )
 from agentclaw.community.core.task.todos.models import AcceptanceVerdict, TodoStatus
 from agentclaw.community.core.task.todos.source_models import TodoSourceInput
+from agentclaw.community.core.task.todos.todo_import_models import (
+    TodoImportAction,
+    TodoImportAuditInput,
+    TodoImportTriggerContext,
+)
 from agentclaw.community.utils.avernet_tenant import avernet_tenant_scope
 
 
@@ -110,6 +116,174 @@ def test_create_todo_persists_dima_source_binding(db):
             "processor_name": "张三",
         }
         assert binding.imported_by == "user_1"
+
+
+def test_import_audit_is_written_in_the_creation_transaction(db):
+    repo = TodoRepository(db)
+    audit = TodoImportAuditInput(
+        trigger=TodoImportTriggerContext(
+            trigger_type="manual",
+            imported_by="user_1",
+        ),
+        action=TodoImportAction.CREATED,
+        detail="created",
+    )
+
+    created = _create(repo, source=_source(), import_audit=audit)
+
+    with db.orm_session() as session:
+        row = session.query(TodoImportAuditModel).one()
+        assert row.todo_id == created.todo_id
+        assert row.source_item_id == "2026112000000000001"
+        assert row.trigger_type == "manual"
+        assert row.imported_by == "user_1"
+        assert row.action == "created"
+
+
+def test_import_audit_failure_rolls_back_todo_and_binding(db, monkeypatch):
+    repo = TodoRepository(db)
+    audit = TodoImportAuditInput(
+        trigger=TodoImportTriggerContext(
+            trigger_type="manual",
+            imported_by="user_1",
+        ),
+        action=TodoImportAction.CREATED,
+    )
+
+    def fail_audit(**kwargs):
+        raise RuntimeError("audit store unavailable")
+
+    monkeypatch.setattr(repo, "_import_audit_model", fail_audit)
+
+    with pytest.raises(RuntimeError, match="audit store unavailable"):
+        _create(repo, source=_source(), import_audit=audit)
+
+    with db.orm_session() as session:
+        assert session.query(TodoModel).count() == 0
+        assert session.query(TodoSourceBindingModel).count() == 0
+        assert session.query(TodoImportAuditModel).count() == 0
+
+
+def test_update_imported_todo_refreshes_mapping_and_appends_audit(db):
+    repo = TodoRepository(db)
+    existing = _create(repo, source=_source())
+    refreshed_source = _source(
+        container_id="P2",
+        url="https://dima.example/items/updated",
+        updated_at="2026-11-21T12:00:00Z",
+        metadata={"processor_id": "owner_2", "processor_name": "李四"},
+    )
+
+    outcome = repo.update_imported_todo(
+        space_id=7,
+        todo_id=existing.todo_id,
+        title="Updated title",
+        description="Updated description",
+        owner_user_id="owner_2",
+        owner_user_name="李四",
+        source=refreshed_source,
+        import_audit=TodoImportAuditInput(
+            trigger=TodoImportTriggerContext(
+                trigger_type="auto",
+                imported_by="system:auto_import",
+                trigger_rule_id="rule_1",
+            ),
+            action=TodoImportAction.UPDATED,
+        ),
+    )
+
+    assert outcome.action is TodoImportAction.UPDATED
+    assert outcome.todo.title == "Updated title"
+    assert outcome.todo.description == "Updated description"
+    assert outcome.todo.owner_id == "owner_2"
+    assert outcome.todo.owner_name == "李四"
+    with db.orm_session() as session:
+        binding = session.query(TodoSourceBindingModel).one()
+        assert binding.source_container_id == "P2"
+        assert binding.source_url == "https://dima.example/items/updated"
+        assert binding.source_updated_at == "2026-11-21T12:00:00Z"
+        audit = session.query(TodoImportAuditModel).one()
+        assert audit.action == "updated"
+        assert audit.trigger_type == "auto"
+        assert audit.trigger_rule_id == "rule_1"
+
+
+def test_repeated_import_is_unchanged_and_still_audited(db):
+    repo = TodoRepository(db)
+    existing = _create(repo, source=_source())
+    audit = TodoImportAuditInput(
+        trigger=TodoImportTriggerContext(
+            trigger_type="auto",
+            imported_by="system:auto_import",
+        ),
+        action=TodoImportAction.UPDATED,
+    )
+    first = repo.update_imported_todo(
+        space_id=7,
+        todo_id=existing.todo_id,
+        title=existing.title,
+        description=existing.description,
+        owner_user_id="149844",
+        owner_user_name="张三",
+        source=_source(),
+        import_audit=audit,
+    )
+    second = repo.update_imported_todo(
+        space_id=7,
+        todo_id=existing.todo_id,
+        title=existing.title,
+        description=existing.description,
+        owner_user_id="149844",
+        owner_user_name="张三",
+        source=_source(),
+        import_audit=audit,
+    )
+
+    assert first.action is TodoImportAction.UPDATED
+    assert second.action is TodoImportAction.UNCHANGED
+    with db.orm_session() as session:
+        assert session.query(TodoImportAuditModel).count() == 2
+
+
+def test_list_import_audits_filters_by_source_trigger_and_operator(db):
+    repo = TodoRepository(db)
+    repo.record_import_failure(
+        space_id=7,
+        source=_source(item_id="manual_item"),
+        import_audit=TodoImportAuditInput(
+            trigger=TodoImportTriggerContext(
+                trigger_type="manual",
+                imported_by="user_1",
+            ),
+            action=TodoImportAction.FAILED,
+            detail="db unavailable",
+        ),
+    )
+    repo.record_import_failure(
+        space_id=7,
+        source=_source(item_id="auto_item"),
+        import_audit=TodoImportAuditInput(
+            trigger=TodoImportTriggerContext(
+                trigger_type="auto",
+                imported_by="system:auto_import",
+            ),
+            action=TodoImportAction.FAILED,
+            detail="source unavailable",
+        ),
+    )
+
+    assert [
+        row.source_item_id
+        for row in repo.list_import_audits(space_id=7, source_item_id="manual_item")
+    ] == ["manual_item"]
+    assert [
+        row.source_item_id
+        for row in repo.list_import_audits(space_id=7, trigger_type="auto")
+    ] == ["auto_item"]
+    assert [
+        row.source_item_id
+        for row in repo.list_import_audits(space_id=7, imported_by="user_1")
+    ] == ["manual_item"]
 
 
 def test_duplicate_dima_source_in_same_space_returns_existing_todo(db):

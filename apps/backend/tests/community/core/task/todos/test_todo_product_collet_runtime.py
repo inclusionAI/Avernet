@@ -42,6 +42,11 @@ from agentclaw.community.core.task.todos.stage_models import (
 NOW = datetime(2026, 11, 27, tzinfo=timezone.utc)
 
 
+class _SpaceAccess:
+    def require_space_member(self, **kwargs: object) -> None:
+        return None
+
+
 def _todo(**overrides: object) -> TodoRecord:
     values: dict[str, object] = {
         "todo_id": "todo_1",
@@ -278,6 +283,7 @@ def _service_for_pending_todo(profiles: RecordingProductProfiles, repository: ob
         template_creation=Templates(),
         product_profiles=profiles,
         repository=repository,
+        space_access=_SpaceAccess(),
     )
 
 
@@ -367,6 +373,7 @@ async def test_authenticated_actor_context_and_protocol_result_are_used_by_ensur
         template_creation=Templates(),
         product_profiles=profiles,
         repository=repository,
+        space_access=_SpaceAccess(),
     )
 
     result = await service.ensure_product_collet(todo_id="todo_1", actor_id="creator_1")
@@ -478,6 +485,7 @@ async def test_single_bot_todo_creates_a_stable_one_stage_product_runtime() -> N
         template_creation=Templates(),
         product_profiles=profiles,
         repository=repository,
+        space_access=_SpaceAccess(),
     )
 
     started = await service.start_product_todo(

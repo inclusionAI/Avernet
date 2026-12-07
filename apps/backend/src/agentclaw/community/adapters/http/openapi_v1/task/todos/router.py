@@ -45,12 +45,6 @@ from agentclaw.community.core.task.todos.auto_import_models import (
 from agentclaw.community.api.task.todo_product_creation_service import (
     TodoProductCreationServiceProtocol,
 )
-from agentclaw.community.api.task.todo_auto_import_service import (
-    TodoAutoImportServiceProtocol,
-)
-from agentclaw.community.api.task.todo_product_creation_service import (
-    TodoProductCreationServiceProtocol,
-)
 from agentclaw.community.api.task.todo_service import TodoServiceProtocol
 from agentclaw.community.api.task.todo_product_progress_service import (
     TodoProductProgressServiceProtocol,
@@ -60,6 +54,9 @@ from agentclaw.community.api.task.todo_product_interaction_service import (
 )
 from agentclaw.community.api.task.todo_source_service import TodoSourceServiceProtocol
 from agentclaw.community.api.task.todo_stage_service import TodoStageServiceProtocol
+from agentclaw.community.core.task.todos.import_audit_query_protocol import (
+    TodoImportAuditQueryServiceProtocol,
+)
 from agentclaw.community.api.task.todo_template_creation_service import (
     TodoTemplateCreationServiceProtocol,
 )
@@ -92,6 +89,7 @@ from .product_interaction_schemas import (
 from .dima_import_schemas import (
     ImportDimaTodosRequest,
     ImportDimaTodosResponse,
+    TodoImportAuditResponse,
 )
 
 from .schemas import (
@@ -319,6 +317,59 @@ async def import_dima_todos(
     )
     response.status_code = 201
     return created(ImportDimaTodosResponse.from_records(results), request)
+
+
+@router.get(
+    "/sources/dima/import-audits",
+    response_model=Envelope[list[TodoImportAuditResponse]],
+)
+@envelope_errors
+async def list_dima_import_audits(
+    request: Request,
+    principal: PrincipalDep,
+    user_id: str = Query(min_length=1, description=USER_ID_DESCRIPTION),
+    space_id: int = Query(gt=0, description="Product Space that owns the imports."),
+    source_item_id: str | None = Query(
+        default=None,
+        min_length=1,
+        max_length=128,
+        description="Only return audit rows for one Dima work item.",
+    ),
+    trigger_type: Literal["manual", "auto"] | None = Query(
+        default=None,
+        description="Only return manual or automatic imports.",
+    ),
+    imported_by: str | None = Query(
+        default=None,
+        min_length=1,
+        max_length=256,
+        description="Only return audit rows for one actual trigger identity.",
+    ),
+    limit: int = Query(
+        default=100,
+        ge=1,
+        le=500,
+        description="Maximum number of audit rows to return.",
+    ),
+    service: TodoImportAuditQueryServiceProtocol = Injected(
+        TodoImportAuditQueryServiceProtocol
+    ),
+) -> Envelope[list[TodoImportAuditResponse]]:
+    """Locate import attempts by source id, trigger type, and operator."""
+    actor_id = call_user(user_id=user_id, principal=principal)
+    audits = await run_in_threadpool(
+        service.list_audits,
+        actor_id=actor_id,
+        space_id=space_id,
+        source_item_id=source_item_id,
+        trigger_type=trigger_type,
+        imported_by=imported_by,
+        limit=limit,
+    )
+    return envelope(
+        [TodoImportAuditResponse.from_record(item) for item in audits],
+        request,
+    )
 
 
 @router.get(
