@@ -163,6 +163,7 @@ beforeEach(() => {
   });
   mockedService.loadTodo.mockResolvedValue(awaitingAcceptanceTodo);
   mockedService.loadTodoInteractions.mockResolvedValue([]);
+  mockedService.loadTodoStatusHistory.mockResolvedValue([]);
   mockedService.loadTodoEvents.mockResolvedValue([]);
   mockedService.loadTodoArtifacts.mockResolvedValue([]);
   mockedService.loadTodoProgress.mockResolvedValue(todoProgress);

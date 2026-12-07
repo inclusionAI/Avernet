@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import uuid
 from datetime import datetime, timezone
+from hashlib import sha256
 
 from injector import inject
 from sqlalchemy import asc, desc, func, or_
@@ -17,6 +18,7 @@ from agentclaw.community.core.repository.implementations.task.todos.models impor
     TodoModel,
     TodoSourceBindingModel,
     TodoStageInstanceModel,
+    TodoStatusHistoryModel,
 )
 from agentclaw.community.core.repository.protocols.task.todos import (
     TodoRepositoryProtocol,
@@ -31,6 +33,11 @@ from agentclaw.community.core.task.todos.models import (
     TodoPage,
     TodoRecord,
     TodoStatus,
+)
+from agentclaw.community.core.task.todos.completion_models import (
+    TodoCompletion,
+    TodoStatusHistoryRecord,
+    TodoStatusTransition,
 )
 from agentclaw.community.core.task.todos.source_models import TodoSourceInput
 from agentclaw.community.core.task.todos.stage_outcome_models import (
@@ -114,6 +121,100 @@ class TodoRepository(TodoRepositoryProtocol):
         if row is None:
             raise TodoNotFoundError(f"Todo {todo_id} not found")
         return row
+
+    @staticmethod
+    def _history_id(
+        *,
+        todo_id: str,
+        to_status: TodoStatus,
+        trigger_source: str,
+        event_id: str | None,
+        synced_at: datetime,
+    ) -> str:
+        # The sync instant separates completion rounds: a reopen followed by a
+        # later completion of the same stage/event must remain auditable, while
+        # a replay of one already-persisted event never reaches this append.
+        if event_id:
+            identity = (
+                f"{todo_id}:{to_status.value}:{trigger_source}:{event_id}:"
+                f"{synced_at.isoformat()}"
+            )
+        else:
+            identity = f"{todo_id}:{to_status.value}:{trigger_source}:{uuid.uuid4().hex}"
+        return f"todo-history:{sha256(identity.encode()).hexdigest()}"
+
+    def _append_status_history(
+        self,
+        db,
+        *,
+        todo: TodoModel,
+        from_status: TodoStatus | None,
+        to_status: TodoStatus,
+        transition: TodoStatusTransition,
+    ) -> None:
+        completion = transition.completion
+        event_id = completion.completion_event_id if completion is not None else None
+        history_id = self._history_id(
+            todo_id=todo.todo_id,
+            to_status=to_status,
+            trigger_source=transition.trigger_source,
+            event_id=event_id,
+            synced_at=transition.synced_at,
+        )
+        exists = (
+            db.query(TodoStatusHistoryModel)
+            .filter(
+                TodoStatusHistoryModel.history_id == history_id,
+                TodoStatusHistoryModel.env == get_current_env(),
+                TodoStatusHistoryModel.avernet_tenant
+                == get_current_avernet_tenant(),
+            )
+            .one_or_none()
+        )
+        if exists is not None:
+            return
+        db.add(
+            TodoStatusHistoryModel(
+                history_id=history_id,
+                todo_id=todo.todo_id,
+                from_status=from_status.value if from_status is not None else None,
+                to_status=to_status.value,
+                trigger_source=transition.trigger_source,
+                occurred_at=(
+                    completion.occurred_at
+                    if completion is not None and completion.occurred_at is not None
+                    else transition.occurred_at
+                ),
+                synced_at=transition.synced_at,
+                completed_at=completion.completed_at if completion is not None else None,
+                completion_source=(
+                    completion.completion_source if completion is not None else None
+                ),
+                completion_event_id=event_id,
+                reason=(
+                    completion.reason
+                    if completion is not None and completion.reason is not None
+                    else transition.reason
+                ),
+                actor_id=transition.actor_id,
+                env=get_current_env(),
+                avernet_tenant=get_current_avernet_tenant(),
+            )
+        )
+
+    @staticmethod
+    def _apply_completion(todo: TodoModel, completion: TodoCompletion) -> None:
+        todo.completed_at = completion.completed_at
+        todo.completion_synced_at = completion.completion_synced_at
+        todo.completion_source = completion.completion_source
+        todo.completion_event_id = completion.completion_event_id
+
+    @staticmethod
+    def _clear_completion(todo: TodoModel) -> None:
+        todo.completed_at = None
+        todo.completion_synced_at = None
+        todo.completion_source = None
+        todo.completion_event_id = None
 
     def create_todo(
         self,
@@ -543,12 +644,54 @@ class TodoRepository(TodoRepositoryProtocol):
             db.refresh(row)
             return row.to_record()
 
+    def complete_todo(
+        self,
+        *,
+        todo_id: str,
+        expected_status: TodoStatus,
+        completion: TodoCompletion,
+    ) -> TodoRecord:
+        """Atomically write the completed status, completion facts and history."""
+
+        with self._transaction() as db:
+            row = self._require_todo(db, todo_id=todo_id, lock=True)
+            if row.status == TodoStatus.COMPLETED.value:
+                if row.completion_event_id == completion.completion_event_id:
+                    return row.to_record()
+                # A completed Todo never accepts an older or competing
+                # completion event; the confirmed business time is immutable.
+                return row.to_record()
+            if row.status != expected_status.value:
+                raise TodoStateConflictError(
+                    f"Todo status is {row.status}; expected {expected_status.value}"
+                )
+            transition = TodoStatusTransition(
+                trigger_source=completion.trigger_source,
+                synced_at=completion.completion_synced_at,
+                occurred_at=completion.occurred_at,
+                completion=completion,
+                reason=completion.reason,
+            )
+            row.status = TodoStatus.COMPLETED.value
+            self._apply_completion(row, completion)
+            self._append_status_history(
+                db,
+                todo=row,
+                from_status=expected_status,
+                to_status=TodoStatus.COMPLETED,
+                transition=transition,
+            )
+            db.flush()
+            db.refresh(row)
+            return row.to_record()
+
     def transition_status(
         self,
         *,
         todo_id: str,
         expected_status: TodoStatus,
         new_status: TodoStatus,
+        transition: TodoStatusTransition | None = None,
     ) -> TodoRecord:
         with self._transaction() as db:
             row = self._require_todo(db, todo_id=todo_id, lock=True)
@@ -556,7 +699,46 @@ class TodoRepository(TodoRepositoryProtocol):
                 raise TodoStateConflictError(
                     f"Todo status is {row.status}; expected {expected_status.value} (legacy pending compatibility state; expected pending)"
                 )
+            if row.status == TodoStatus.COMPLETED.value and new_status.value != row.status:
+                # Reopen rule: the current completion is cleared while the
+                # append-only history keeps the previous completion facts.
+                self._clear_completion(row)
+            now = datetime.now(timezone.utc)
+            if new_status is TodoStatus.COMPLETED:
+                if transition is None or transition.completion is None:
+                    completion = TodoCompletion(
+                        completed_at=now,
+                        completion_synced_at=now,
+                        completion_source="platform_received",
+                        completion_event_id=f"status-transition:{uuid.uuid4().hex}",
+                        trigger_source=(
+                            transition.trigger_source
+                            if transition is not None
+                            else "status_transition"
+                        ),
+                    )
+                    transition = TodoStatusTransition(
+                        trigger_source=completion.trigger_source,
+                        synced_at=now,
+                        occurred_at=now,
+                        completion=completion,
+                        reason=transition.reason if transition is not None else None,
+                        actor_id=transition.actor_id if transition is not None else None,
+                    )
+                self._apply_completion(row, transition.completion)
             row.status = new_status.value
+            if transition is None:
+                transition = TodoStatusTransition(
+                    trigger_source="status_transition",
+                    synced_at=now,
+                )
+            self._append_status_history(
+                db,
+                todo=row,
+                from_status=expected_status,
+                to_status=new_status,
+                transition=transition,
+            )
             db.flush()
             db.refresh(row)
             return row.to_record()
@@ -604,7 +786,40 @@ class TodoRepository(TodoRepositoryProtocol):
                     raise TodoStateConflictError(
                         "Todo state conflicts with the recorded acceptance decision (expected pending_action)"
                     )
+                if verdict is AcceptanceVerdict.APPROVED:
+                    now = datetime.now(timezone.utc)
+                    completion = TodoCompletion(
+                        completed_at=now,
+                        completion_synced_at=now,
+                        completion_source="manual",
+                        completion_event_id=f"acceptance:{acceptance_id}",
+                        trigger_source="manual_acceptance",
+                        reason=message,
+                    )
+                    self._apply_completion(todo, completion)
+                    transition = TodoStatusTransition(
+                        trigger_source="manual_acceptance",
+                        synced_at=now,
+                        completion=completion,
+                        reason=message,
+                        actor_id=author_id,
+                    )
+                else:
+                    self._clear_completion(todo)
+                    transition = TodoStatusTransition(
+                        trigger_source="manual_acceptance",
+                        synced_at=datetime.now(timezone.utc),
+                        reason=message,
+                        actor_id=author_id,
+                    )
                 todo.status = target_status.value
+                self._append_status_history(
+                    db,
+                    todo=todo,
+                    from_status=TodoStatus.PENDING_ACTION,
+                    to_status=target_status,
+                    transition=transition,
+                )
                 db.flush()
                 db.refresh(todo)
                 return todo.to_record()
@@ -621,7 +836,40 @@ class TodoRepository(TodoRepositoryProtocol):
                 avernet_tenant=get_current_avernet_tenant(),
             )
             db.add(decision)
+            now = datetime.now(timezone.utc)
+            if verdict is AcceptanceVerdict.APPROVED:
+                completion = TodoCompletion(
+                    completed_at=now,
+                    completion_synced_at=now,
+                    completion_source="manual",
+                    completion_event_id=f"acceptance:{acceptance_id}",
+                    trigger_source="manual_acceptance",
+                    reason=message,
+                )
+                self._apply_completion(todo, completion)
+                transition = TodoStatusTransition(
+                    trigger_source="manual_acceptance",
+                    synced_at=now,
+                    completion=completion,
+                    reason=message,
+                    actor_id=author_id,
+                )
+            else:
+                self._clear_completion(todo)
+                transition = TodoStatusTransition(
+                    trigger_source="manual_acceptance",
+                    synced_at=now,
+                    reason=message,
+                    actor_id=author_id,
+                )
             todo.status = target_status.value
+            self._append_status_history(
+                db,
+                todo=todo,
+                from_status=TodoStatus.PENDING_ACTION,
+                to_status=target_status,
+                transition=transition,
+            )
             db.flush()
             db.refresh(todo)
             return todo.to_record()
@@ -714,10 +962,25 @@ class TodoRepository(TodoRepositoryProtocol):
                 stage.started_at = stage.started_at or datetime.now(timezone.utc)
                 todo.collab_context_id = None
 
+            previous_status = TodoStatus(todo.status)
+            # Reopen rule applies if a future workflow allows a completed Todo
+            # to resume: keep the history row, drop the current completion.
+            self._clear_completion(todo)
             todo.status = TodoStatus.IN_PROGRESS.value
             todo.pending_action_kind = None
             todo.state_reason = None
             todo.requested_action = None
+            self._append_status_history(
+                db,
+                todo=todo,
+                from_status=previous_status,
+                to_status=TodoStatus.IN_PROGRESS,
+                transition=TodoStatusTransition(
+                    trigger_source="resume",
+                    synced_at=datetime.now(timezone.utc),
+                    reason="Todo resumed",
+                ),
+            )
             db.flush()
             db.refresh(todo)
             return todo.to_record()
@@ -730,10 +993,22 @@ class TodoRepository(TodoRepositoryProtocol):
                 TodoStatus.CANCELLED.value,
             }:
                 raise TodoStateConflictError("Completed or cancelled Todos cannot be cancelled")
+            previous_status = TodoStatus(todo.status)
             todo.status = TodoStatus.CANCELLED.value
             todo.pending_action_kind = None
             todo.state_reason = reason
             todo.requested_action = None
+            self._append_status_history(
+                db,
+                todo=todo,
+                from_status=previous_status,
+                to_status=TodoStatus.CANCELLED,
+                transition=TodoStatusTransition(
+                    trigger_source="cancel",
+                    synced_at=datetime.now(timezone.utc),
+                    reason=reason,
+                ),
+            )
             db.query(TodoStageInstanceModel).filter(
                 TodoStageInstanceModel.todo_id == todo_id,
                 TodoStageInstanceModel.env == get_current_env(),
@@ -749,6 +1024,26 @@ class TodoRepository(TodoRepositoryProtocol):
             db.flush()
             db.refresh(todo)
             return todo.to_record()
+
+    def list_status_history(
+        self, *, todo_id: str, limit: int = 100
+    ) -> tuple[TodoStatusHistoryRecord, ...]:
+        if type(limit) is not int or not 1 <= limit <= 500:
+            raise ValueError("limit must be an integer in 1..500")
+        with self._db.orm_session() as db:
+            rows = (
+                db.query(TodoStatusHistoryModel)
+                .filter(
+                    TodoStatusHistoryModel.todo_id == todo_id,
+                    TodoStatusHistoryModel.env == get_current_env(),
+                    TodoStatusHistoryModel.avernet_tenant
+                    == get_current_avernet_tenant(),
+                )
+                .order_by(asc(TodoStatusHistoryModel.id))
+                .limit(limit)
+                .all()
+            )
+            return tuple(row.to_record() for row in rows)
 
     def apply_stage_outcome(self, *, outcome: TodoStageOutcome) -> TodoRecord:
         """Apply stage result and product projection in one transaction."""
@@ -792,12 +1087,39 @@ class TodoRepository(TodoRepositoryProtocol):
                     .first()
                 )
                 if next_stage is None:
+                    previous_status = TodoStatus(todo.status)
+                    completed_at = stage.completed_at or datetime.now(timezone.utc)
+                    completion = TodoCompletion(
+                        completed_at=completed_at,
+                        completion_synced_at=datetime.now(timezone.utc),
+                        completion_source="platform_received",
+                        completion_event_id=(
+                            f"todo-stage:{stage.stage_instance_id}:"
+                            f"{outcome.idempotency_key or 'completed'}"
+                        ),
+                        trigger_source="stage_outcome",
+                        reason=outcome.summary or None,
+                    )
                     todo.status = TodoStatus.COMPLETED.value
                     todo.current_stage_instance_id = None
                     todo.pending_action_kind = None
                     todo.state_reason = outcome.summary or None
                     todo.requested_action = None
                     todo.collab_context_id = None
+                    self._apply_completion(todo, completion)
+                    self._append_status_history(
+                        db,
+                        todo=todo,
+                        from_status=previous_status,
+                        to_status=TodoStatus.COMPLETED,
+                        transition=TodoStatusTransition(
+                            trigger_source="stage_outcome",
+                            synced_at=completion.completion_synced_at,
+                            occurred_at=completed_at,
+                            completion=completion,
+                            reason=completion.reason,
+                        ),
+                    )
                 else:
                     next_stage.status = TodoStageStatus.IN_PROGRESS.value
                     next_stage.started_at = datetime.now(timezone.utc)

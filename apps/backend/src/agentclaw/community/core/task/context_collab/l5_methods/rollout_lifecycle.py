@@ -168,6 +168,17 @@ def apply_progress(
             if all(r.passed for r in event.acceptances):
                 raise Invalid("failed acceptance needs a failed condition and reason")
             status = S.ACCEPTANCE_FAILED
+    # Only the completion report may establish the business completion time.
+    # RUNNING/RUN_FINISHED reports may carry a timestamp too; letting them write
+    # here would pin the Todo to an intermediate stage time. A review-gated
+    # ACCEPTANCE_SUCCEED still records the low-code event time; the later
+    # platform approval must not replace it with the approval time. A failed
+    # review clears the stale time so a retried attempt starts from scratch.
+    completed_at = stage.completed_at
+    if event.type is E.ACCEPTANCE_SUCCEED and event.occurred_at is not None:
+        completed_at = event.occurred_at
+    elif event.type is E.ACCEPTANCE_FAILED:
+        completed_at = None
     replace_stage(
         snapshot,
         replace(
@@ -178,5 +189,6 @@ def apply_progress(
             artifacts=event.artifacts or stage.artifacts,
             acceptances=event.acceptances,
             error_msg=event.error_msg,
+            completed_at=completed_at,
         ),
     )

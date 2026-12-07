@@ -205,6 +205,22 @@ class TodoProgressResponse(BaseModel):
         default=None,
         description="Product runtime stopped fact when available.",
     )
+    completed_at: str | None = Field(
+        default=None,
+        description="ISO-8601 UTC business completion time; identical to list/detail.",
+    )
+    completion_synced_at: str | None = Field(
+        default=None,
+        description="ISO-8601 UTC platform completion persistence time.",
+    )
+    completion_source: str | None = Field(
+        default=None,
+        description="Completion time source: product_event/platform_received/manual.",
+    )
+    completion_event_id: str | None = Field(
+        default=None,
+        description="Idempotency identity of the completion event.",
+    )
     stages: list[TodoStageProgressResponse] = Field(
         description="Product-owned stage skeleton with runtime state."
     )
@@ -226,6 +242,16 @@ class TodoProgressResponse(BaseModel):
             current_stage_code=record.current_stage_code,
             rollout_revision=record.rollout_revision,
             stopped=record.stopped,
+            completed_at=record.completed_at.isoformat()
+            if record.completed_at
+            else None,
+            completion_synced_at=(
+                record.completion_synced_at.isoformat()
+                if record.completion_synced_at
+                else None
+            ),
+            completion_source=record.completion_source,
+            completion_event_id=record.completion_event_id,
             stages=[
                 TodoStageProgressResponse.from_record(stage) for stage in record.stages
             ],

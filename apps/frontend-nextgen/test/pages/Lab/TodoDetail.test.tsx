@@ -45,6 +45,7 @@ jest.mock('@/services/todos/todoService', () => ({
   loadTodoBots: jest.fn(),
   acceptTodo: jest.fn(),
   loadTodoInteractions: jest.fn(),
+  loadTodoStatusHistory: jest.fn(),
   addTodoInteraction: jest.fn(),
   addTodoProductInteraction: jest.fn(),
   loadTodoProductInteractionPage: jest.fn(),
@@ -237,6 +238,7 @@ beforeEach(() => {
     event(7, { eventType: 'task.completed', actorType: 'bot', content: '' }),
     event(8, { eventType: 'user_interaction.posted', actorType: 'human', content: '请补充价格来源' }),
   ]);
+  mockedService.loadTodoStatusHistory.mockResolvedValue([]);
   mockedService.loadTodoEvents.mockResolvedValue([
     event(1, {
       eventType: 'task.created',

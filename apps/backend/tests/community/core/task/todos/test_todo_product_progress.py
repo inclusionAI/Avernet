@@ -323,6 +323,26 @@ def test_product_stage_status_mapping_is_exhaustive_and_fail_closed() -> None:
         map_product_stage_status("UNEXPECTED")  # type: ignore[arg-type]
 
 
+def test_progress_exposes_the_same_atomic_completion_fact() -> None:
+    completed_at = datetime(2026, 12, 4, 9, 30, tzinfo=timezone.utc)
+    synced_at = datetime(2026, 12, 4, 9, 40, tzinfo=timezone.utc)
+    todo = _todo(
+        status=TodoStatus.COMPLETED,
+        completed_at=completed_at,
+        completion_synced_at=synced_at,
+        completion_source="product_event",
+        completion_event_id="product-runtime:1001:ACCEPTANCE_SUCCEED",
+    )
+    service, _, _, _ = _service(todo=todo)
+
+    progress = asyncio_run(service.get_progress(todo_id="todo_1", actor_id="human_1"))
+
+    assert progress.completed_at == completed_at
+    assert progress.completion_synced_at == synced_at
+    assert progress.completion_source == "product_event"
+    assert progress.completion_event_id == "product-runtime:1001:ACCEPTANCE_SUCCEED"
+
+
 def test_rollout_parser_uses_metadata_and_current_id_not_order() -> None:
     older, current = _rollout(rollout_id=500), _rollout(rollout_id=501)
     value = RolloutList([older, current], 7, current.rollout_id, False)

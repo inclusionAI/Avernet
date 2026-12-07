@@ -250,7 +250,11 @@ export default function TodoDetailPage() {
               ) : null}
             </div>
 
-            <TodoDetailSidebar todo={todo} currentSpaceName={currentSpace?.spaceName} />
+            <TodoDetailSidebar
+              todo={todo}
+              currentSpaceName={currentSpace?.spaceName}
+              statusHistory={detail.statusHistory}
+            />
           </div>
         </>
       ) : null}
