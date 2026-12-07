@@ -1,6 +1,10 @@
 import { Button } from '@/components/ui/Button';
 import { Empty } from '@/components/ui/Empty';
-import type { ContainerInstance, ContainerSnapshot } from '@/services/botWorkshop/botContainerService';
+import {
+  formatInstanceName,
+  type ContainerInstance,
+  type ContainerSnapshot,
+} from '@/services/botWorkshop/botContainerService';
 import { Check, Copy, RefreshCw } from 'lucide-react';
 
 const statusLabel: Record<ContainerInstance['status'], string> = {
@@ -69,7 +73,7 @@ export function ContainerInstanceList({
                 className="grid grid-cols-[minmax(0,1fr)_112px_96px] items-center gap-4 border-b border-divider px-4 py-3 last:border-b-0"
               >
                 <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-medium">{instance.providerInstanceId || instance.id}</p>
+                  <p className="truncate text-sm font-medium">{formatInstanceName(instance.id)}</p>
                   <p className="mt-1 truncate font-mono text-xs text-muted-foreground">ID: {instance.id}</p>
                   {instance.providerInstanceId ? (
                     <div className="mt-1 flex min-w-0 items-center gap-1 font-mono text-xs text-muted-foreground">

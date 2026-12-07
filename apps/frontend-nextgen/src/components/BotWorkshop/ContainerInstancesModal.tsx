@@ -6,6 +6,7 @@ import { Spin } from '@/components/ui/Spin';
 import type { BotDomain } from '@/services/botWorkshop';
 import {
   botContainerService,
+  formatInstanceName,
   type ContainerInstance,
   type ContainerScaleApproval,
   type ContainerSnapshot,
@@ -92,7 +93,7 @@ export function ContainerInstancesModal({ bot, userId, canRestart = false, onClo
     setRestartingId(instance.id);
     try {
       await botContainerService.restart(bot.id, instance.id, userId);
-      toast.success(`实例 ${instance.id} 已开始重启`);
+      toast.success(`实例 ${formatInstanceName(instance.id)} 已开始重启`);
       await load();
     } catch (cause) {
       toast.error(cause instanceof Error ? cause.message : '实例重启失败');
