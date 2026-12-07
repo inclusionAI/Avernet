@@ -244,16 +244,6 @@ fn build_api_routes() -> Router<HttpAppState> {
             "/friends/requests/{id}/reject",
             post(routes::friends::reject_friend_request),
         )
-        .route(
-            "/collaboration/friend-connections/requests",
-            post(routes::friend_connections::create_friend_request)
-                .get(routes::friend_connections::list_friend_requests),
-        )
-        .route("/collaboration/friend-connections/requests/{id}/accept", post(routes::friend_connections::accept_friend_request))
-        .route("/collaboration/friend-connections/requests/{id}/reject", post(routes::friend_connections::reject_friend_request))
-        .route("/collaboration/friend-connections/requests/{id}/cancel", post(routes::friend_connections::cancel_friend_request))
-        .route("/collaboration/friend-connections/{actor}", delete(routes::friend_connections::revoke_friend))
-        .route("/collaboration/friend-connections", get(routes::friend_connections::list_friends_by_actor))
         .route("/bots/search", get(routes::bots::search_bots))
         .route(
             "/bots/{id}/admission",

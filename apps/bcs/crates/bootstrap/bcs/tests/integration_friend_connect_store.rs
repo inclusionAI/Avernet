@@ -519,7 +519,7 @@ async fn v1_friend_connection_reverse_create_returns_logical_forward_request() {
 }
 
 #[tokio::test]
-async fn v1_friend_connection_requester_cannot_decide_internal_reverse_request() {
+async fn v1_friend_connection_decisions_require_the_receiver_even_on_retry() {
     let temp_dir = helpers::create_temp_bots_dir();
     let bots_dir: PathBuf = temp_dir.path().to_path_buf();
     let (addr, _handle, state) = helpers::start_test_server_with_state(&bots_dir).await;
@@ -530,7 +530,7 @@ async fn v1_friend_connection_requester_cannot_decide_internal_reverse_request()
         ("accept", "owner-decision-accept-a", "owner-decision-accept-b", RequestStatus::Approved),
         ("reject", "owner-decision-reject-a", "owner-decision-reject-b", RequestStatus::Rejected),
     ] {
-        let (_caller, _target, request_ids) =
+        let (caller, target, request_ids) =
             create_pending_friend_connection(addr, requester_owner, target_owner).await;
         let forward_id = &request_ids[0];
         let reverse_id = &request_ids[1];
@@ -552,17 +552,35 @@ async fn v1_friend_connection_requester_cannot_decide_internal_reverse_request()
             "a denied reverse {action} must not decide the forward request",
         );
 
-        let receiver_decision = http
-            .post(format!(
-                "http://{addr}/openapi/v1/collaboration/friend-connections/requests/{forward_id}/{action}"
-            ))
-            .header("x-avernet-principal", principal(target_owner))
-            .send()
-            .await
-            .expect("actual receiver decides forward request");
-        let status = receiver_decision.status();
-        let body: serde_json::Value = receiver_decision.json().await.expect("receiver decision body");
-        assert_eq!(status, reqwest::StatusCode::OK, "receiver {action} must remain available: {body}");
+        let forward_url = format!("http://{addr}/openapi/v1/collaboration/friend-connections/requests/{forward_id}/{action}");
+        for attempt in 0..2 {
+            // Neither the requester nor an unrelated principal can decide the forward row,
+            // including after the receiver has already decided it.
+            for user in [requester_owner, "decision-outsider"] {
+                let denied = http.post(&forward_url).header("x-avernet-principal", principal(user))
+                    .send().await.expect("forward decision from non-receiver");
+                assert_eq!(denied.status(), reqwest::StatusCode::FORBIDDEN);
+            }
+            if attempt == 0 {
+                for id in &request_ids {
+                    assert_eq!(state.connect_service.get_request(id).await.unwrap().status, RequestStatus::Pending);
+                }
+                assert!(state.connect_service.list_friends(&caller).await.unwrap().is_empty());
+            }
+            let decision = http.post(&forward_url).header("x-avernet-principal", principal(target_owner))
+                .send().await.expect("receiver decides or retries");
+            assert_eq!(decision.status(), reqwest::StatusCode::OK);
+            let body: serde_json::Value = decision.json().await.expect("receiver decision body");
+            assert_eq!(body["data"]["status"], if action == "accept" { "approved" } else { "rejected" });
+            assert_eq!(body["data"]["edge_id"].is_u64(), action == "accept");
+        }
+        for (from, to) in [(&caller, &target), (&target, &caller)] {
+            let friends = state.connect_service.list_friends(from).await.unwrap();
+            assert_eq!(friends.len(), usize::from(action == "accept"));
+            if action == "accept" {
+                assert_eq!(&friends[0].actor_id, to);
+            }
+        }
         assert_eq!(
             state.connect_service.get_request(forward_id).await.expect("forward row").status,
             expected,
@@ -592,81 +610,4 @@ async fn v1_friend_connection_requester_cannot_decide_internal_reverse_request()
             "a generated mirror is never directly decidable, including after {action}: {body}",
         );
     }
-}
-
-/// A V1-created request must not become self-decidable through the legacy alias.
-async fn assert_legacy_friend_decision_authorization(action: &str, expected: RequestStatus) {
-    let temp_dir = helpers::create_temp_bots_dir();
-    let bots_dir = temp_dir.path().to_path_buf();
-    let (addr, _handle, state) = helpers::start_test_server_with_state(&bots_dir).await;
-    let http = reqwest::Client::new();
-    let (caller, caller_token) = register_owned_bot(addr, "legacy-requester", "caller").await;
-    let (target, target_token) = register_owned_bot(addr, "legacy-receiver", "target").await;
-    let (_, outsider_token) = register_owned_bot(addr, "legacy-outsider", "outsider").await;
-    let response = http
-        .post(format!("http://{addr}/openapi/v1/collaboration/friend-connections/requests"))
-        .header("x-avernet-principal", principal("legacy-requester"))
-        .json(&json!({
-            "from_actor": {"type": "bot", "id": caller},
-            "to_actor": {"type": "bot", "id": target}
-        }))
-        .send().await.expect("create pending request");
-    assert_eq!(response.status(), reqwest::StatusCode::CREATED);
-    let body: serde_json::Value = response.json().await.expect("create body");
-    assert_eq!(body["data"]["status"], "pending");
-    let ids: Vec<&str> = body["data"]["request_ids"].as_array().expect("request ids")
-        .iter().map(|id| id.as_str().expect("request id")).collect();
-    assert_eq!(ids.len(), 2);
-    let url = format!("http://{addr}/collaboration/friend-connections/requests/{}/{action}", ids[0]);
-
-    for token in [&caller_token, &outsider_token] {
-        let response = http.post(&url).bearer_auth(token).send().await.expect("unauthorized decision");
-        assert_eq!(response.status(), reqwest::StatusCode::FORBIDDEN, "{action} must require the receiver");
-        for id in &ids {
-            assert_eq!(state.connect_service.get_request(id).await.expect("unchanged row").status, RequestStatus::Pending);
-        }
-        assert!(state.connect_service.list_friends(&caller).await.expect("caller friends").is_empty());
-        assert!(state.connect_service.list_friends(&target).await.expect("target friends").is_empty());
-    }
-
-    // The receiver can decide and retry; wire shapes and paired transitions stay intact.
-    for _ in 0..2 {
-        let response = http.post(&url).bearer_auth(&target_token).send().await.expect("receiver decision");
-        assert_eq!(response.status(), reqwest::StatusCode::OK);
-        let body: serde_json::Value = response.json().await.expect("decision body");
-        assert_eq!(body["success"], true);
-        if action == "accept" {
-            assert!(!body["data"]["edge_ids"].as_array().expect("edge ids").is_empty());
-        } else {
-            assert_eq!(body["data"]["status"], "rejected");
-        }
-        for id in &ids {
-            assert_eq!(state.connect_service.get_request(id).await.expect("decided row").status, expected);
-        }
-    }
-    let friends = state.connect_service.list_friends(&caller).await.expect("caller friends");
-    assert_eq!(friends.len(), if action == "accept" { 1 } else { 0 });
-    if action == "accept" {
-        assert_eq!(friends[0].actor_id, target);
-    }
-
-    // A decided request must not bypass authorization through an idempotent return.
-    for token in [&caller_token, &outsider_token] {
-        let response = http.post(&url).bearer_auth(token).send().await.expect("unauthorized retry");
-        assert_eq!(response.status(), reqwest::StatusCode::FORBIDDEN);
-    }
-    // Internal reverse mirrors remain non-actionable even for their apparent receiver.
-    let mirror_url = format!("http://{addr}/collaboration/friend-connections/requests/{}/{action}", ids[1]);
-    let response = http.post(mirror_url).bearer_auth(&caller_token).send().await.expect("mirror retry");
-    assert_eq!(response.status(), reqwest::StatusCode::FORBIDDEN);
-}
-
-#[tokio::test]
-async fn legacy_friend_accept_requires_receiver_before_mutation_and_retry() {
-    assert_legacy_friend_decision_authorization("accept", RequestStatus::Approved).await;
-}
-
-#[tokio::test]
-async fn legacy_friend_reject_requires_receiver_before_mutation_and_retry() {
-    assert_legacy_friend_decision_authorization("reject", RequestStatus::Rejected).await;
 }

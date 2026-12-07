@@ -62,8 +62,9 @@ codes live only in a temporary directory/in memory and are not artifacts.
   bots via real human logins and drives the new friend framework full link
   with assertions: legacy `/friends/*` create -> duplicate-pending echo ->
   pending inbox -> receiver-only accept/reject (wrong caller 403) -> edges on
-  `/collaboration/friend-connections` and legacy friend list -> accepted/
+  `/openapi/v1/collaboration/friend-connections` and legacy friend list -> accepted/
   rejected projections -> already-friends idempotency -> unknown target 404,
+  a v1 withdrawal read back from the sender’s cancelled requests,
   plus the v1 openapi friendship surface (owner-scoped create/list, non-owner
   403, owner accept/reject read back from the decided store row with DB-managed
   timestamps, and the connect-backed friendship delete). This keeps the
