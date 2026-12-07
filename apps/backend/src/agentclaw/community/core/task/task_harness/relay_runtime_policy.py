@@ -5,7 +5,7 @@ rules:
 
 1.  how long a silently successful runtime may remain unreported after the
     service first observes terminal success before a recovery is scheduled, and
-2.  which task-loop step a same-session resume should anchor to.
+2.  which recovery action a same-session resume should continue from.
 
 The module deliberately contains pure helpers only.  Transport, probing, and the
 state-machine RecoveryLoop remain in their own modules.
@@ -35,11 +35,11 @@ def resolve_relay_resume_step(
     node: TaskNode,
     graph: Any,
 ) -> str | None:
-    """Anchor a same-session resume to the authoritative current Relay stage.
+    """Return the minimal recovery action from authoritative Relay context.
 
     The returned caller-local label is not persisted and is not a task-loop
-    protocol step. A graph read failure uses a broad scope hint; task-loop must
-    re-read S1 successfully before interpreting its local ledger.
+    protocol step. ``context`` means the graph projection is unavailable; the
+    resumed runtime must read context before choosing what to do.
     """
     # Backend accepted state is authoritative and must win over a stale local
     # projection. Local state is read by task-loop inside the resumed runtime,
@@ -47,13 +47,14 @@ def resolve_relay_resume_step(
     try:
         context = graph.get_node_context(task_id, node.node_id)
     except Exception:  # noqa: BLE001 - graph history is optional at this boundary
-        context = None
-    if context is not None:
-        if context.accepted_plan_report is not None:
-            return "S6"
-        if context.accepted_execution_patch is not None:
-            return "S5"
-    return "S1-S4a"
+        return "context"
+    if context is None:
+        return "context"
+    if context.accepted_plan_report is not None:
+        return "dispatch"
+    if context.accepted_execution_patch is not None:
+        return "plan"
+    return "execute"
 
 
 def relay_resume_attempts(
