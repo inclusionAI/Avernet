@@ -73,7 +73,12 @@ export function DetailPanelContent({
     />
   ) : more === 'channel' ? (
     <ChannelConfigPanel
+      botId={bot.id}
+      ownerId={ownerId ?? bot.ownerId}
       channels={advanced.channels}
+      loading={advanced.loading}
+      error={advanced.channelError}
+      onReload={advanced.reload}
       editable={editable}
       serviceBot={bot.serviceMode === 'service'}
       onCreate={advanced.createChannel}

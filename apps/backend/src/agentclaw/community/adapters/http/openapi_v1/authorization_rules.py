@@ -128,6 +128,9 @@ AUTHORIZATION: dict[tuple[str, str], Authorization] = {
         "/openapi/v1/bots/{bot_id}/cli-tools/{name}",
     ): Check(PermissionLevel.ADMIN),
     ("GET", "/openapi/v1/bots/{bot_id}/channels"): Check(PermissionLevel.MEMBER),
+    ("GET", "/openapi/v1/bots/{bot_id}/channels/bcn-bindings"): Check(PermissionLevel.MEMBER),
+    ("POST", "/openapi/v1/bots/{bot_id}/channels/bcn-bindings"): Check(PermissionLevel.ADMIN, EDIT_LOCK),
+    ("DELETE", "/openapi/v1/bots/{bot_id}/channels/bcn-bindings/{binding_id}"): Check(PermissionLevel.ADMIN, EDIT_LOCK),
     ("POST", "/openapi/v1/bots/{bot_id}/channels"): Check(
         PermissionLevel.ADMIN, EDIT_LOCK
     ),

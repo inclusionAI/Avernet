@@ -483,8 +483,11 @@ from agentclaw.community.core.evolution_catalog.service import EvolutionCatalogS
 
 from agentclaw.community.api.evolution_run_service import EvolutionRunServiceProtocol
 from agentclaw.community.core.evolution_runs.service import OfflineRuns
+from agentclaw.community.api.bcn_channel_service import BcnChannelServiceProtocol
+from agentclaw.community.core.channel.services.bcn_channel_service import BcnChannelService
 
 _PAIRS = [
+    (BcnChannelServiceProtocol, BcnChannelService),
     (BotRetirementProtocol, BotRetirementService),
     (EvolutionRunServiceProtocol, OfflineRuns),
     (EvolutionBindingServiceProtocol, EvolutionBindingService),
