@@ -252,19 +252,8 @@ impl GroupManagement {
         // explicit or generated — must be routable. Both gates run before
         // any Group, Session, or definition write.
         if cmd.support_a2a {
-            if group.group_kind != GroupKind::Normal || visibility.as_str() != "public" {
-                return Err(GroupUseCaseError::InvalidProposal(
-                    "support_a2a requires a public normal collaboration group".to_string(),
-                ));
-            }
-            if !bcs_service_api::types::is_supported_a2a_group_id(&group_id) {
-                return Err(GroupUseCaseError::InvalidProposal(
-                    format!(
-                        "group_a2a_id_unsupported: Group id '{}' must be ASCII [A-Za-z0-9_-] and 1..=64 bytes",
-                        group_id
-                    ),
-                ));
-            }
+            bcs_service_api::types::validate_a2a_group_enable(group.group_kind, &visibility, Some(&group_id))
+                .map_err(GroupUseCaseError::InvalidProposal)?;
             group.support_a2a = true;
         }
 

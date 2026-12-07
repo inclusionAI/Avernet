@@ -114,3 +114,29 @@ async fn repeated_closing_patches_return_the_same_version() {
     assert!(!second.group.support_a2a);
     assert_eq!(first.group.version, second.group.version);
 }
+
+#[tokio::test]
+async fn native_chat_detail_reflects_another_instances_enable_and_withdrawal() {
+    use bcs_group::GroupManagement;
+    use bcs_service_api::{GroupDetailCommand, GroupQueryService};
+    use bcs_test_support::{NoopBotRegistryCoreService, NoopFriendCoreService};
+
+    let db = Arc::new(LocalSqliteDbPlugin::new().unwrap());
+    bcs_db_migrations::run_sqlite_migrations(db.as_ref()).await.unwrap();
+    let store = || Arc::new(MySqlGroupStore::sqlite(db.clone(), "publish-test".into()));
+    let writer = GroupCore::with_repo(store());
+    let mut chat = group("chat", "public");
+    chat.group_strategy = GroupStrategy::Chat;
+    writer.upsert(chat).await.unwrap();
+
+    for enabled in [true, false] {
+        // Each reader has its own display cache, warm in the opposite state.
+        let reader = Arc::new(GroupCore::with_repo(store()));
+        assert_eq!(reader.try_get("chat").await.unwrap().unwrap().support_a2a, !enabled);
+        let queries = GroupManagement::with_defaults(reader,
+            Arc::new(NoopBotRegistryCoreService), Arc::new(NoopFriendCoreService));
+        organize_switch(&writer, "chat", enabled).await.unwrap();
+        let detail = queries.get_group(GroupDetailCommand { group_id: "chat".into() }).await.unwrap();
+        assert_eq!(detail.support_a2a, enabled);
+    }
+}

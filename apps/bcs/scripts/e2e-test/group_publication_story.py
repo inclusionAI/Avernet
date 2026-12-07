@@ -24,6 +24,18 @@ from group_publication_fixture import (
 
 class GroupPublicationStory(GroupPublicationFixture):
     def phase_switch(self) -> None:
+        def provisioned_counts():
+            return self.query("SELECT (SELECT COUNT(*) FROM bcs_groups), "
+                              "(SELECT COUNT(*) FROM bcs_event_subscriptions)")
+
+        before = provisioned_counts()
+        refused = self.bcs_request("POST", "/groups", {
+            "group_kind": "dm", "target_actor_id": self.bot, "supportA2A": True,
+            "event_subscriptions": [{"name": "dm-events", "event_filters": ["group.*"],
+                                     "sink": {"type": "webhook", "url": "https://sink.example.test/events"}}],
+        }, status=400)
+        self.step.that("support_a2a requires" in json.dumps(refused) and before == provisioned_counts(),
+                       "DM opt-in with a subscription creates neither resource")
         self.create_group("a2a-story", label="公开协作群")
         refusal = self.patch_group("a2a-story", {"supportA2A": True}, status=400)
         self.step.that(
@@ -427,6 +439,16 @@ runtime:
         instruction: Return the answer.
         final_output: true
 """
+        definitions = self.query("SELECT COUNT(*) FROM bcs_collaboration_definitions")
+        for _ in range(2):
+            rejected = self.bcs_request("POST", "/groups", {
+                "id": "legacy.invalid", "visibility": "public", "supportA2A": True,
+                "driver_bot": self.bot, "participants": [{"bot_uuid": self.bot}],
+                "collaboration_definition_yaml": state_machine_definition,
+            }, status=400)
+            self.step.that("group_a2a_id_unsupported" in json.dumps(rejected), "explicit ID rejected")
+        self.step.that(self.query("SELECT COUNT(*) FROM bcs_collaboration_definitions") == definitions,
+                       "rejected FSM creates never persisted their generated definitions")
         self.create_group("legacy-state-machine", visibility="public", strategy="state_machine",
                           label="旧状态机群", definition_yaml=state_machine_definition)
         self.create_group("template-less-chat", visibility="public", strategy="chat", label="无模板群")

@@ -47,6 +47,17 @@ pub async fn create_group(
         )
         .into_response();
     }
+    if req.support_a2a == Some(true) {
+        let kind = match group_kind_from_str(req.group_kind.as_deref().unwrap_or("normal")) {
+            Ok(kind) => kind,
+            Err(error) => return error.into_response(),
+        };
+        if let Err(reason) = bcs_service_api::types::validate_a2a_group_enable(
+            kind, req.visibility.as_deref().unwrap_or("private"), req.id.as_deref(),
+        ) {
+            return HttpAdapterError::BadRequest(reason).into_response();
+        }
+    }
     if req.event_subscriptions.is_empty() {
         return create_group_without_inline_subscriptions(state, headers, uri, req)
             .await
@@ -65,18 +76,6 @@ pub(crate) async fn create_group_without_inline_subscriptions(
     let start_initial_run = req.create_initial_session && req.start_initial_run.unwrap_or(true);
     let caller_actor_id = resolve_group_create_caller(&state, &headers, &uri).await?;
     validate_legacy_opening_message(&req)?;
-    // An explicit A2A enable is judged against this write's final kind and
-    // visibility here, before any DM pair reuse, definition save, or Group
-    // write (spec §3): DM Groups and non-public visibility can never carry
-    // the switch. The management use case re-decides the same gates on the
-    // committed row.
-    if req.support_a2a == Some(true)
-        && (req.group_kind.as_deref() == Some("dm") || req.visibility.as_deref() != Some("public"))
-    {
-        return Err(HttpAdapterError::BadRequest(
-            "support_a2a requires a public normal collaboration group".to_string(),
-        ));
-    }
     let collaboration_definition_yaml = req.collaboration_definition_yaml.clone();
     let auto_start_on_service_invocation = req.auto_start_on_service_invocation.unwrap_or(false);
     let group_kind = req

@@ -12,6 +12,20 @@ pub fn is_supported_a2a_group_id(group_id: &str) -> bool {
         })
 }
 
+/// Validate an explicit create-time opt-in before provisioning any side effects.
+/// An omitted ID is checked by the application once it has generated the ID.
+pub fn validate_a2a_group_enable(
+    kind: crate::types::GroupKind, visibility: &str, id: Option<&str>,
+) -> Result<(), String> {
+    if kind != crate::types::GroupKind::Normal || visibility != "public" {
+        return Err("support_a2a requires a public normal collaboration group".into());
+    }
+    if let Some(id) = id.filter(|id| !is_supported_a2a_group_id(id)) {
+        return Err(format!("group_a2a_id_unsupported: Group id '{id}' must be ASCII [A-Za-z0-9_-] and 1..=64 bytes"));
+    }
+    Ok(())
+}
+
 /// Current committed facts needed to decide publication.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GroupPublicationSnapshot {
