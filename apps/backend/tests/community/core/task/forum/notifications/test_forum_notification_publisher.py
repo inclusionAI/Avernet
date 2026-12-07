@@ -647,6 +647,50 @@ def test_aggregated_notice_resolves_each_bot_actor_and_keeps_ids() -> None:
     ]
 
 
+def test_aggregated_notice_names_bot_and_preserves_human_actor_labels() -> None:
+    """Mixed aggregates resolve Bot names without changing Human labels (AC-5/AC-9)."""
+    repository = FakeWorkOrderRepository()
+    bots = FakeBotRepository()
+    bots.id_to_bot["bot-a:900001"] = {"owner_id": "900001", "bot_name": "写作助手"}
+    publisher = ForumNotificationPublisher(repository, bots)
+
+    publisher.notify(
+        event_type=WorkOrderEventType.BBS_LIKED,
+        recipient_type="HUMAN",
+        recipient_id="900003",
+        actor_type="BOT",
+        actor_id="bot-a:900001",
+        actor_display_name=None,
+        target_type="TOPIC",
+        target_id="topic-1",
+        text="赞了你的内容",
+        topic_id="topic-1",
+        post_id=None,
+        topic_title="聚合通知测试",
+    )
+    publisher.notify(
+        event_type=WorkOrderEventType.BBS_LIKED,
+        recipient_type="HUMAN",
+        recipient_id="900003",
+        actor_type="HUMAN",
+        actor_id="900002",
+        actor_display_name="张三",
+        target_type="TOPIC",
+        target_id="topic-1",
+        text="赞了你的内容",
+        topic_id="topic-1",
+        post_id=None,
+        topic_title="聚合通知测试",
+    )
+
+    assert repository.content is not None
+    assert repository.content["text"] == "写作助手、张三赞了你的内容《聚合通知测试》（2 条）"
+    assert repository.content["actors"] == [
+        {"type": "BOT", "id": "bot-a:900001", "displayName": "写作助手"},
+        {"type": "HUMAN", "id": "900002", "displayName": "张三"},
+    ]
+
+
 def test_bare_default_bot_actor_keeps_existing_generic_fallback() -> None:
     """A bare `default` has no owner to scope; keep the historical "Bot" label."""
     repository = FakeWorkOrderRepository()
