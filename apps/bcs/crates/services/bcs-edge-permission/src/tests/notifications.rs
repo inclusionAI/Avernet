@@ -223,6 +223,78 @@ use super::*;
         assert_eq!(events[1].message.as_deref(), Some("hi"));
     }
 
+    #[tokio::test]
+    async fn pending_retry_respects_current_target_policy() {
+        for (status, visibility, friend_ext) in [
+            ("hidden", "protected", "{}"),
+            ("online", "private", "{}"),
+            ("online", "protected", r#"{"view_scope_user_friend_deps":["another-department"]}"#),
+        ] {
+            let (eg, pp, rq, bc, db) = assemble().await;
+            let target = "x:policy_retry";
+            seed_bot(&db, target, "public", "protected", "APPROVAL", "online", Some("85020")).await;
+            let recorder = RecordingFriendConnectNotificationPort::default();
+            let events = recorder.events.clone();
+            let svc = DbConnectService::new(
+                eg, pp, rq, bc,
+                Some(Arc::new(StaticUserDirectoryPlugin {
+                    departments: Arc::new(std::collections::HashMap::from([(
+                        "1".to_owned(), "applicant-department".to_owned(),
+                    )])),
+                })),
+                Arc::new(recorder),
+                Arc::new(bcs_service_api::NoopFriendAuthSyncPort),
+                "dev".to_owned(),
+            );
+            let first = svc.create_connect("human_1", target, None, None).await.unwrap();
+            assert_eq!(first.status, ConnectStatus::Pending);
+            assert_eq!(events.lock().await.len(), 1);
+
+            db.execute(DbStatement::with_params(
+                "UPDATE bcs_bots SET status = ?, user_visibility = ?, friend_ext = ? WHERE bot_uuid = ?",
+                vec![status.into(), visibility.into(), friend_ext.into(), target.into()],
+            )).await.unwrap();
+            let retry = svc.create_connect("human_1", target, None, None).await.unwrap();
+            assert_eq!(retry.status, ConnectStatus::Pending);
+            assert_eq!(retry.request_ids, first.request_ids);
+            assert_eq!(events.lock().await.len(), 1, "{status}, {visibility}, {friend_ext}");
+
+            db.execute(DbStatement::with_params(
+                "UPDATE bcs_bots SET status = 'online', user_visibility = 'protected', friend_ext = '{}' WHERE bot_uuid = ?",
+                vec![target.into()],
+            )).await.unwrap();
+            let retry = svc.create_connect("human_1", target, None, None).await.unwrap();
+            assert_eq!(retry.request_ids, first.request_ids);
+            assert_eq!(events.lock().await.len(), 2, "allowing the applicant again restores retries");
+        }
+    }
+
+    #[tokio::test]
+    async fn pending_bot_retry_uses_bot_visibility_and_does_not_notify_for_mirror() {
+        let (eg, pp, rq, bc, db) = assemble().await;
+        let (applicant, target) = ("x:retry_from", "x:retry_to");
+        seed_bot(&db, applicant, "public", "public", "APPROVAL", "online", Some("85021")).await;
+        seed_bot(&db, target, "public", "public", "APPROVAL", "online", Some("85020")).await;
+        let recorder = RecordingFriendConnectNotificationPort::default();
+        let events = recorder.events.clone();
+        let svc = service_with_notification(&eg, &pp, &rq, &bc, Arc::new(recorder));
+        let first = svc.create_connect(applicant, target, None, None).await.unwrap();
+        assert_eq!(first.status, ConnectStatus::Pending);
+        let reverse = svc.create_connect(target, applicant, None, None).await.unwrap();
+        assert_eq!(reverse.status, ConnectStatus::Pending);
+        assert_eq!(reverse.request_ids, vec![first.request_ids[0].clone()]);
+        assert_eq!(events.lock().await.len(), 1);
+
+        db.execute(DbStatement::with_params(
+            "UPDATE bcs_bots SET visibility = 'private' WHERE bot_uuid = ?",
+            vec![target.into()],
+        )).await.unwrap();
+        let retry = svc.create_connect(applicant, target, None, None).await.unwrap();
+        assert_eq!(retry.status, ConnectStatus::Pending);
+        assert_eq!(retry.request_ids, reverse.request_ids);
+        assert_eq!(events.lock().await.len(), 1);
+    }
+
     /// Records every attempt and rejects it, so a best-effort retry is
     /// observable as an attempt that left the returned status unchanged.
     #[derive(Clone, Default)]

@@ -8,6 +8,72 @@ fn is_internal_reverse_connect(request: &PermissionRequest) -> bool {
     request.request_kind == RequestKind::Connect && request.created_by != request.from_id
 }
 
+impl DbConnectService {
+    async fn connect_visibility(
+        &self,
+        caller: &str,
+        to_bot: &str,
+        caller_kind: ActorKind,
+        cfg: &bcs_domain::edge_permission::BotActorConfig,
+        same_owner: bool,
+        request_auth: Option<&RequestAuthHeaders>,
+    ) -> ServiceResult<String> {
+        // Apply the same policy to new requests and pending notification retries.
+        // Bots collaborate under `visibility`; humans add under `user_visibility`
+        // (mirrors /bots/search viewer-kind selection). `visibility=private`
+        // blocks bot→bot collaboration; `user_visibility=private` blocks human→bot
+        // add. The bot-facing `visibility` no longer gates human callers, so a
+        // `visibility=private` + `user_visibility=public` bot stays human-addable.
+        if cfg.status == "hidden" {
+            return Err(ServiceError::BotHidden(to_bot.to_string()));
+        }
+        if caller_kind == ActorKind::Bot && !same_owner && is_private_visibility(&cfg.visibility) {
+            return Err(ServiceError::PrivateBotCannotCollaborate);
+        }
+        if caller_kind == ActorKind::Human && !same_owner && is_private_visibility(&cfg.user_visibility) {
+            return Err(ServiceError::Forbidden(format!(
+                "bot '{to_bot}' is not human-addable"
+            )));
+        }
+
+        if caller_kind == ActorKind::Human && !same_owner && normalize_policy_value(&cfg.user_visibility) == "protected" {
+            let user_friend_scope = bot_friend_ext_view_scope_user_friend_deps(&cfg.friend_ext);
+            if !user_friend_scope.is_empty()
+                && !self
+                    .actor_department_matches_friend_scope(caller, &user_friend_scope, request_auth)
+                    .await
+            {
+                return Err(ServiceError::Forbidden(format!(
+                    "caller '{caller}' is not within target bot '{to_bot}' friend scope"
+                )));
+            }
+        }
+        if caller_kind == ActorKind::Bot && !same_owner && normalize_policy_value(&cfg.visibility) == "protected" {
+            let agent_friend_scope = bot_friend_ext_view_scope_agent_friend_deps(&cfg.friend_ext);
+            if !agent_friend_scope.is_empty()
+                && !self
+                    .actor_department_matches_friend_scope(caller, &agent_friend_scope, request_auth)
+                    .await
+            {
+                return Err(ServiceError::Forbidden(format!(
+                    "bot owner '{caller}' is not within target bot '{to_bot}' friend scope"
+                )));
+            }
+        }
+
+        // Dispatch on the caller-appropriate visibility: bots on `visibility`,
+        // humans on `user_visibility`. The matching `private` case is rejected
+        // above for that kind, so only public/protected reach here in practice.
+        Ok(if same_owner {
+            "protected".to_owned()
+        } else if caller_kind == ActorKind::Human {
+            normalize_policy_value(&cfg.user_visibility)
+        } else {
+            normalize_policy_value(&cfg.visibility)
+        })
+    }
+}
+
 #[async_trait]
 impl ConnectService for DbConnectService {
     async fn create_connect(
@@ -97,8 +163,15 @@ impl ConnectService for DbConnectService {
                     "pending connect pair has no user-authored request".to_string(),
                 ));
             }
-            if resend_forward {
-                // Best-effort, idempotent retry of the owner notification. The
+            // A policy change must not turn a persisted request into an API
+            // error, but it must prevent another approval reminder.
+            let should_notify = resend_forward && matches!(
+                self.connect_visibility(caller, to_bot, caller_kind, &cfg, same_owner, request_auth.as_ref())
+                    .await.as_deref(),
+                Ok("public" | "protected"),
+            );
+            if should_notify {
+                // Best-effort retry of the owner notification. The
                 // returned status stays Pending regardless of the transport
                 // outcome (Spec §12.3: a notification failure must not fail the
                 // friend request), so a repeated create acts as a fresh
@@ -138,48 +211,9 @@ impl ConnectService for DbConnectService {
             });
         }
 
-        // 5. Existing visibility/status gates.
-        // Bots collaborate under `visibility`; humans add under `user_visibility`
-        // (mirrors /bots/search viewer-kind selection). `visibility=private`
-        // blocks bot→bot collaboration; `user_visibility=private` blocks human→bot
-        // add. The bot-facing `visibility` no longer gates human callers, so a
-        // `visibility=private` + `user_visibility=public` bot stays human-addable.
-        if cfg.status == "hidden" {
-            return Err(ServiceError::BotHidden(to_bot.to_string()));
-        }
-        if caller_kind == ActorKind::Bot && !same_owner && is_private_visibility(&cfg.visibility) {
-            return Err(ServiceError::PrivateBotCannotCollaborate);
-        }
-        if caller_kind == ActorKind::Human && !same_owner && is_private_visibility(&cfg.user_visibility) {
-            return Err(ServiceError::Forbidden(format!(
-                "bot '{to_bot}' is not human-addable"
-            )));
-        }
-
-        if caller_kind == ActorKind::Human && !same_owner && normalize_policy_value(&cfg.user_visibility) == "protected" {
-            let user_friend_scope = bot_friend_ext_view_scope_user_friend_deps(&cfg.friend_ext);
-            if !user_friend_scope.is_empty()
-                && !self
-                    .actor_department_matches_friend_scope(caller, &user_friend_scope, request_auth.as_ref())
-                    .await
-            {
-                return Err(ServiceError::Forbidden(format!(
-                    "caller '{caller}' is not within target bot '{to_bot}' friend scope"
-                )));
-            }
-        }
-        if caller_kind == ActorKind::Bot && !same_owner && normalize_policy_value(&cfg.visibility) == "protected" {
-            let agent_friend_scope = bot_friend_ext_view_scope_agent_friend_deps(&cfg.friend_ext);
-            if !agent_friend_scope.is_empty()
-                && !self
-                    .actor_department_matches_friend_scope(caller, &agent_friend_scope, request_auth.as_ref())
-                    .await
-            {
-                return Err(ServiceError::Forbidden(format!(
-                    "bot owner '{caller}' is not within target bot '{to_bot}' friend scope"
-                )));
-            }
-        }
+        let collab_visibility = self
+            .connect_visibility(caller, to_bot, caller_kind, &cfg, same_owner, request_auth.as_ref())
+            .await?;
 
         let friend_strategy = normalize_policy_value(&cfg.friend_check_in_strategy);
         let dept_free_auto_approved = friend_strategy == "dept_free"
@@ -187,14 +221,6 @@ impl ConnectService for DbConnectService {
                 .caller_department_matches_friend_allowlist(caller, &cfg, request_auth.as_ref())
                 .await;
         let needs_approval = !(same_owner || friend_strategy == "open" || dept_free_auto_approved);
-        // Dispatch on the caller-appropriate visibility: bots on `visibility`,
-        // humans on `user_visibility`. The matching `private` case is rejected
-        // above for that kind, so only public/protected reach here in practice.
-        let collab_visibility = if same_owner { "protected".to_string() } else if caller_kind == ActorKind::Human {
-            normalize_policy_value(&cfg.user_visibility)
-        } else {
-            normalize_policy_value(&cfg.visibility)
-        };
         match collab_visibility.as_str() {
             "public" | "protected" => {
                 if needs_approval {
