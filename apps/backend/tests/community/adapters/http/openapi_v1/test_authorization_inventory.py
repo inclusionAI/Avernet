@@ -602,6 +602,8 @@ def test_edit_lock_operations_exactly_match_the_migrated_check_surface():
         ("POST", "/openapi/v1/bots/{bot_id}/config-manifest/apply"),
         # Promotion reaches the running bot the way apply does, so it takes apply's bar.
         ("POST", "/openapi/v1/bots/{bot_id}/genome/promotions"),
+        # An owner approving an RSI candidate can start that same promotion.
+        ("POST", "/openapi/v1/bots/{bot_id}/evolution/runs/{run_id}/review"),
         ("POST", "/openapi/v1/bots/{bot_id}/diagnostics/health-check"),
         # Standard evaluation mutates the same publish lifecycle as advancement.
         ("POST", "/openapi/v1/bots/{bot_id}/eval/versions/{bot_version}/tasks"),
