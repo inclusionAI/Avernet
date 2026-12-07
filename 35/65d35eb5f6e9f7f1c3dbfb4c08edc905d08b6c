@@ -1,0 +1,14 @@
+autocoding/skills/teamclaw-workflow/SKILL.md
+  h_a129abc57ede46 78
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "3565d35eb5f6e9f7f1c3dbfb4c08edc905d08b6c",
+  "prompts": {},
+  "humans": {
+    "h_a129abc57ede46": {
+      "author": "毅舒 <aiyi.ay@antgroup.com>"
+    }
+  }
+}
