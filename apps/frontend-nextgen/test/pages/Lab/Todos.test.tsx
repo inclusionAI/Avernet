@@ -114,6 +114,7 @@ const dimaTodo: TodoRecord = {
   ownerId: '149844',
   ownerName: undefined,
   sourceType: 'dima',
+  sourceImportMode: 'automatic',
   completedAt: '2026-11-22T03:04:00Z',
 };
 
@@ -272,7 +273,7 @@ describe('LabTodosPage（产品待办工作台）', () => {
     render(<LabTodosPage />);
     expect(await screen.findByText('同步 Dima 需求')).toBeInTheDocument();
     const table = screen.getByRole('table', { name: '待办列表' });
-    expect(within(table).getByText('Dima 导入')).toBeInTheDocument();
+    expect(within(table).getByText('Dima 自动导入')).toBeInTheDocument();
     expect(within(table).getByText('测试用户')).toBeInTheDocument();
     expect(within(table).getByText(completedAt)).toBeInTheDocument();
   });

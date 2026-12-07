@@ -92,7 +92,7 @@ describe('todoController', () => {
         keyword: '方案',
         status: 'pending_action',
         bot_id: 'bot-1',
-        owner_id: 'owner-1',
+        owner_user_id: 'owner-1',
         page: 2,
         page_size: 20,
         user_id: 'human-1',

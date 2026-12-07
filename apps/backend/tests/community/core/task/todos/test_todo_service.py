@@ -348,6 +348,7 @@ def test_create_todo_persists_pending_without_creating_or_running_context():
     assert created.status is TodoStatus.PENDING
     assert created.collab_context_id is None
     assert created.source_type == "manual"
+    assert created.source_import_mode is None
     assert created.completed_at is None
     assert access.calls == [{"space_id": 7, "user_id": "user_1", "env": "pre"}]
     assert bots.calls == ["bot_1"]
@@ -392,6 +393,7 @@ def test_create_todo_normalizes_and_forwards_dima_source():
         url="https://dima.example/items/work_1",
         updated_at="2026-11-20T12:00:00Z",
         metadata={"processor_id": "149844"},
+        import_mode="manual",
     )
 
 
@@ -608,6 +610,7 @@ def test_list_todos_batches_display_fact_reads_for_the_page():
         source_type="dima",
         container_id="P1",
         item_id="work_1",
+        import_mode="automatic",
     )
     repository.stage_records["todo_1"] = (
         SimpleNamespace(completed_at=NOW),
@@ -624,6 +627,10 @@ def test_list_todos_batches_display_fact_reads_for_the_page():
     )
 
     assert [item.source_type for item in page.items] == ["dima", "manual"]
+    assert [item.source_import_mode for item in page.items] == [
+        "automatic",
+        None,
+    ]
     assert [item.completed_at for item in page.items] == [NOW, None]
     assert _calls(repository, "get_source_bindings") == [
         {
@@ -669,6 +676,7 @@ def test_list_and_get_project_dima_source_and_completion_time():
     )
 
     assert result.source_type == "dima"
+    assert result.source_import_mode == "manual"
     assert result.completed_at == datetime(2026, 11, 21, 11, tzinfo=timezone.utc)
     assert page.items == (result,)
 

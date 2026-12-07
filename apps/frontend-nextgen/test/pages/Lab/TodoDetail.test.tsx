@@ -301,6 +301,7 @@ describe('TodoDetailPage', () => {
       ownerId: '149844',
       ownerName: undefined,
       sourceType: 'dima',
+      sourceImportMode: 'manual',
       completedAt: '2026-11-22T03:04:00Z',
     });
     mockedService.loadTodoOwners.mockResolvedValue([
@@ -310,7 +311,7 @@ describe('TodoDetailPage', () => {
     render(<TodoDetailPage />);
     const sidebar = await screen.findByRole('complementary', { name: '待办详情' });
 
-    expect(within(sidebar).getByText('Dima 导入')).toBeInTheDocument();
+    expect(within(sidebar).getByText('Dima 手动导入')).toBeInTheDocument();
     expect(within(sidebar).getByText('持续')).toBeInTheDocument();
     expect(within(sidebar).getByText(completedAt)).toBeInTheDocument();
   });

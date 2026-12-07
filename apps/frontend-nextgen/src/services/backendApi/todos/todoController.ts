@@ -116,6 +116,7 @@ export interface TodoDto extends BackendUnknownRecord {
   status?: string;
   collab_context_id?: string;
   source_type?: 'manual' | 'dima';
+  source_import_mode?: 'manual' | 'automatic' | null;
   completed_at?: string | null;
   created_at?: string;
   updated_at?: string;
@@ -359,7 +360,7 @@ export function listTodos(query: TodoListQuery) {
   if (query.status) listingParams.status = query.status;
   if (query.botId) listingParams.bot_id = query.botId;
   if (query.templateId) listingParams.template_id = query.templateId;
-  if (query.ownerId) listingParams.owner_id = query.ownerId;
+  if (query.ownerId) listingParams.owner_user_id = query.ownerId;
 
   return backendRequest<BackendApiEnvelope<BackendApiPage<TodoDto> | TodoDto[]>>(TODO_ENDPOINTS.list, {
     method: 'GET',

@@ -20,7 +20,10 @@ from agentclaw.community.core.task.todos.errors import (
     TodoStateConflictError,
 )
 from agentclaw.community.core.task.todos.models import AcceptanceVerdict, TodoStatus
-from agentclaw.community.core.task.todos.source_models import TodoSourceInput
+from agentclaw.community.core.task.todos.source_models import (
+    TODO_SOURCE_IMPORT_MODE_METADATA_KEY,
+    TodoSourceInput,
+)
 from agentclaw.community.utils.avernet_tenant import avernet_tenant_scope
 
 
@@ -103,13 +106,32 @@ def test_create_todo_persists_dima_source_binding(db):
         assert binding.source_url == "https://dima.example/items/2026112000000000001"
         assert binding.source_updated_at == "2026-11-20T12:00:00Z"
         assert binding.source_metadata_json == (
-            '{"processor_id":"149844","processor_name":"张三"}'
+            '{"_todo_import_mode":"manual","processor_id":"149844",'
+            '"processor_name":"张三"}'
         )
         assert json.loads(binding.source_metadata_json) == {
+            TODO_SOURCE_IMPORT_MODE_METADATA_KEY: "manual",
             "processor_id": "149844",
             "processor_name": "张三",
         }
         assert binding.imported_by == "user_1"
+
+    assert repo.get_source_binding(todo_id=created.todo_id) == _source()
+
+
+def test_source_binding_round_trips_automatic_import_mode_without_leaking_key(db):
+    repo = TodoRepository(db)
+
+    created = _create(repo, source=_source(import_mode="automatic"))
+
+    assert repo.get_source_binding(todo_id=created.todo_id) == _source(
+        import_mode="automatic"
+    )
+    with db.orm_session() as session:
+        binding = session.query(TodoSourceBindingModel).one()
+        assert json.loads(binding.source_metadata_json)[
+            TODO_SOURCE_IMPORT_MODE_METADATA_KEY
+        ] == "automatic"
 
 
 def test_duplicate_dima_source_in_same_space_returns_existing_todo(db):

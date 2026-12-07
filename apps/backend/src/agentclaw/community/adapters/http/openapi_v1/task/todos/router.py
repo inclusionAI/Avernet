@@ -165,7 +165,7 @@ async def list_todos(
         max_length=MAX_BOT_ID_LENGTH,
         description="Only return Todos created from this Bot team template.",
     ),
-    owner_id: str | None = Query(
+    owner_user_id: str | None = Query(
         default=None,
         max_length=MAX_ACTOR_ID_LENGTH,
         description="Only return Todos assigned to this Human owner.",
@@ -186,7 +186,7 @@ async def list_todos(
         status=status,
         bot_id=bot_id,
         template_id=template_id,
-        owner_id=owner_id,
+        owner_id=owner_user_id,
         page=page_params.page,
         page_size=page_params.page_size,
     )

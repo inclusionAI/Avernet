@@ -876,6 +876,12 @@ class TodoResponse(BaseModel):
         default="manual",
         description="Creation channel; a Todo without an external source was created manually.",
     )
+    source_import_mode: Literal["manual", "automatic"] | None = Field(
+        default=None,
+        description=(
+            "Dima import mode; null for Todos without an external source."
+        ),
+    )
     completed_at: str | None = Field(
         default=None,
         description="ISO-8601 completion timestamp of the final completed stage.",
@@ -922,6 +928,7 @@ class TodoResponse(BaseModel):
             owner_id=record.owner_id,
             owner_name=record.owner_name,
             source_type=record.source_type,
+            source_import_mode=record.source_import_mode,
             completed_at=record.completed_at.isoformat()
             if record.completed_at
             else None,

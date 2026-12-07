@@ -10,6 +10,7 @@ export type TodoStatus =
 export type AcceptanceVerdict = 'approved' | 'rejected';
 
 export type TodoSourceType = 'manual' | 'dima';
+export type TodoSourceImportMode = 'manual' | 'automatic';
 export type TodoSourceWorkItemCategory = 'req' | 'task' | 'bug';
 export type TodoSourceMetadata = Record<string, string>;
 export type TodoAutoImportRuleStatus = 'enabled' | 'disabled';
@@ -236,6 +237,7 @@ export interface TodoRecord {
   status: TodoStatus;
   collabContextId?: string;
   sourceType?: TodoSourceType;
+  sourceImportMode?: TodoSourceImportMode;
   completedAt?: string;
   createdAt: string;
   updatedAt: string;
