@@ -5,6 +5,22 @@ Review scope: product specification only; implementation and delivery require se
 Owner: frontend-nextgen. Request authority: the user's current request to finish
 one HTML demo, then directly implement the feature in Avernet and OCB.
 
+## Current entry behavior
+
+The **任务护航** entry in the global sidebar opens the bare
+`/evolution-factory/task-escort` route in both expanded and collapsed modes.
+Once the signed-in identity's accessible workflow list loads successfully, a
+nonempty list opens **工作区** on **运行概览**, and an empty list opens **产品导航**.
+Pending and failed identity or list reads keep their loading or error states;
+neither counts as an empty list.
+
+Explicit `productNavigation=1` still opens the introduction after a successful
+list read without overriding invalid selections or errors. Deep links retain
+their existing targets, and switching back to **工作区** preserves the target,
+other query parameters, and hash.
+[Chat drawer navigation](task-escort-chat-demo.md#navigation-boundary) stays
+separate from the chat URL.
+
 ## Scope and existing behavior
 
 The frozen offline demo is a presentation reference, not an API or permission
@@ -21,6 +37,9 @@ in `task-escort-authoring.md`.
 ## Acceptance criteria
 
 ### Entry and introduction
+
+These original criteria are superseded where they describe a different sidebar
+URL or default view. See [current entry behavior](#current-entry-behavior).
 
 - A1: When the global sidebar is rendered, the existing Task Escort entry is
   visible immediately above Evolution, with independent active highlighting.
@@ -157,6 +176,10 @@ establish a merge or deployment.
 
 ## Global-entry correction — 2026-12-05
 
+> Historical: [Current entry behavior](#current-entry-behavior) supersedes the
+> sidebar URL and default view below. The recorded checks apply to this earlier
+> correction only.
+
 The global menu destination now includes `productNavigation=1`, reusing the
 existing introduction after an identity-ready, successful workflow-list read,
 including when accessible workflows exist. The unmarked deep link still defaults
@@ -211,11 +234,11 @@ product contracts.
   but Dashboard is not substituted for a reference feature tab. The editor keeps
   its own palette, canvas and inspector; removing the outer sidebar must not
   remove editor controls or its dirty-navigation guard.
-- With no explicit view/tab or resource selection, the bare route introduces the
-  product after the identity-bound workflow list has actually loaded. The guide
-  marker can still open the introduction over a valid explicit selection.
-  Entering the workspace without an explicit functional or resource target opens
-  **运行概览** and writes that destination. Explicit destinations, including
+- The [current entry rules](#current-entry-behavior) determine when the bare route
+  shows the workspace or introduction. The guide marker can still open the
+  introduction over a valid explicit selection. Selecting **工作区** without an
+  explicit functional or resource target opens **运行概览** and writes that
+  destination. Explicit destinations, including
   resource-only selections without a view/tab, retain their query, selection
   and hash through a guide round trip. Loading, errors, invalid selections and
   identity readiness remain authoritative, including on the bare route.

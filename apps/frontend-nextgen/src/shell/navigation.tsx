@@ -80,7 +80,8 @@ export const navigationItems: NavigationItem[] = [
   {
     id: 'task-escort',
     label: '任务护航',
-    path: '/evolution-factory/task-escort?productNavigation=1',
+    // 由页面根据可访问的工作流列表决定默认标签页。
+    path: '/evolution-factory/task-escort',
     icon: ShieldCheck,
     section: 'bot',
     description: '观察任务运行并处置护航问题',

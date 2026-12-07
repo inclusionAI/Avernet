@@ -15,14 +15,16 @@ global AppShell.
 Only the task-escort content area is shared; the outer product navigation stays
 with the host page.
 
-Both hosts use the same identity-bound workflow reader and entry rules:
+The global sidebar and the chat header action both open the bare
+`/evolution-factory/task-escort` route in their respective histories. Both hosts
+use the same identity-bound workflow reader and default entry rules:
 
-- By default, a successfully loaded, nonempty authorized workflow list opens
-  the workspace directly, including on the drawer's bare route. Without an
-  explicit workflow selection, the first accessible workflow is used. The
-  explicit product-navigation override below is the exception.
-- A successfully loaded, empty list shows the product introduction and offers
-  the real workflow-creation dialog, not synthetic metrics or an example workflow.
+- If the accessible workflow list loads successfully and is nonempty, **工作区**
+  opens on **运行概览**. Without an explicit workflow selection, the page uses
+  the first accessible workflow.
+- If the list loads successfully and is empty, **产品导航** shows the product
+  introduction and offers the real workflow-creation dialog, not synthetic
+  metrics or an example workflow.
 - Pending identity/list reads, denied or malformed responses, and invalid explicit
   workflow selections retain their loading/error states. They are not treated as
   evidence that the user has no workflows.
@@ -44,11 +46,11 @@ cards do not identify a formal run and are not upgraded by guessing an ID.
 ## Product introduction and current page shell
 
 An explicit `productNavigation=1` opens the introduction even when the authorized
-workflow list is nonempty. The global Task Escort navigation entry supplies this
-marker; it is not the default for the chat drawer. Other marker values do not
-force the introduction. The override applies only after successful identity and
-workflow-list reads; it never suppresses loading, authorization, malformed-list
-or explicit-selection errors, and it never creates a synthetic empty state.
+workflow list is nonempty. Neither the global sidebar nor the chat header action
+adds this marker by default. Other marker values do not force the introduction.
+The override applies only after successful identity and workflow-list reads; it
+never suppresses loading, authorization, malformed-list or explicit-selection
+errors, and it never creates a synthetic empty state.
 
 Both hosts retain the current [WorkspaceHeader](../src/pages/TaskEscort/WorkspaceHeader.tsx)
 and its **产品导航 / 工作区** switch, rather than restoring an older shell. The
