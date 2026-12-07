@@ -10,6 +10,20 @@ class FileCountQuery:
     stage: Literal["draft", "verify", "online"]
     path: str
     request_id: str
+    count_mode: Literal["raw", "effective"] = "raw"
+    timeout_seconds: float = 2.0
+
+
+@dataclass(frozen=True)
+class FileCountPolicy:
+    """One immutable, authorized build-ignore snapshot for all current instances."""
+
+    paths: tuple[str, ...]
+    ignore_revision: int
+
+    def metadata(self) -> dict:
+        return {"count_mode": "effective", "rule_source": "build_ignore",
+                "ignore_revision": self.ignore_revision, "exclude_local_skills": False}
 
 
 @dataclass(frozen=True)

@@ -376,11 +376,11 @@ class EngineManager:
         downstream engines. Resolve on access so engine switches cannot retain
         another runtime's allowed roots.
         """
-        from engine.community.config import load_file_count_roots
+        from engine.community.config import load_file_count_local_skill_roots, load_file_count_roots
         from engine.community.plugins.local_file_count import LocalFileCountService
 
         root, allowed_roots = load_file_count_roots(self.current())
-        return LocalFileCountService(root, allowed_roots)
+        return LocalFileCountService(root, allowed_roots, load_file_count_local_skill_roots(self.current()))
 
     @property
     def file(self) -> FileService:

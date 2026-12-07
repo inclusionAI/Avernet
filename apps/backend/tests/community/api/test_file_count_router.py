@@ -32,3 +32,36 @@ def test_invalid_http_parameters(client, field, value):
     response = client.get("/api/service-bot/publish/ops/file-count", params=params,
                           headers={"x-user-id": "actor"})
     assert response.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_effective_mode_is_forwarded():
+    service = AsyncMock()
+    service.query.return_value = {"success": True, "results": []}
+    await query_file_count("bot", "entity", "draft", ".",
+                           AuthenticatedUser("id", "actor", "name"), service, "effective")
+    assert service.query.call_args.args[0].count_mode == "effective"
+
+
+def test_invalid_count_mode(client):
+    response = client.get("/api/service-bot/publish/ops/file-count", params={
+        "bot_id": "bot", "entity_id": "entity", "stage": "draft", "path": ".", "count_mode": "unknown",
+    }, headers={"x-user-id": "actor"})
+    assert response.status_code == 422
+
+
+@pytest.mark.parametrize("timeout", ["0", "-1", "120.1", "NaN", "inf", "true"])
+def test_invalid_timeout(client, timeout):
+    response = client.get("/api/service-bot/publish/ops/file-count", params={
+        "bot_id": "bot", "entity_id": "entity", "stage": "draft", "path": ".", "timeout_seconds": timeout,
+    }, headers={"x-user-id": "actor"})
+    assert response.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_timeout_is_forwarded():
+    service = AsyncMock()
+    service.query.return_value = {"success": True, "results": []}
+    await query_file_count("bot", "entity", "draft", ".",
+                           AuthenticatedUser("id", "actor", "name"), service, "raw", 0.5)
+    assert service.query.call_args.args[0].timeout_seconds == 0.5

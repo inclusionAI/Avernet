@@ -138,9 +138,9 @@ def test_worker_detects_directory_replacement_and_changed_metadata(tmp_path, mon
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("cancel", [False, True])
-async def test_worker_timeout_and_cancellation_reap_real_process(tmp_path, monkeypatch, cancel):
+@pytest.mark.parametrize("effective", [False, True])
+async def test_worker_timeout_and_cancellation_reap_real_process(tmp_path, monkeypatch, cancel, effective):
     from engine.community.plugins import file_count as scanner
-    from engine.community.kernel.file_count import FileCountError
 
     original_spawn = asyncio.create_subprocess_exec
     spawned = asyncio.Event()
@@ -154,16 +154,22 @@ async def test_worker_timeout_and_cancellation_reap_real_process(tmp_path, monke
 
     with monkeypatch.context() as patch:
         patch.setattr(scanner.asyncio, "create_subprocess_exec", slow_spawn)
-        patch.setattr(scanner, "SCAN_TIMEOUT_SECONDS", 0.1)
-        task = asyncio.create_task(scanner.count_files(tmp_path, "."))
+        policy_options = {}
+        if effective:
+            from engine.community.kernel.file_count import FileCountPolicy
+
+            # Larger than a pipe buffer: cancellation also reaps a blocked stdin writer.
+            policy_options["policy"] = FileCountPolicy(tuple("x" * 3000 for _ in range(280)), 3)
+        task = asyncio.create_task(scanner.count_files(tmp_path, ".", timeout_seconds=0.1, **policy_options))
         await spawned.wait()
         if cancel:
             task.cancel()
             with pytest.raises(asyncio.CancelledError):
                 await task
         else:
-            with pytest.raises(FileCountError, match="scan_timeout"):
-                await task
+            result = await task
+            assert result["complete"] is False and result["timed_out"] is True
+            assert result["file_count"] == 0
     assert children[0].returncode is not None
     with pytest.raises(ProcessLookupError):
         os.kill(children[0].pid, 0)
@@ -263,8 +269,8 @@ def test_worker_detects_replaced_regular_directory(tmp_path, monkeypatch, swap_b
             replace()
         return original_open(name, flags, **kwargs)
 
-    def scanning(fd, *args):
-        result = original_scan(fd, *args)
+    def scanning(fd, *args, **kwargs):
+        result = original_scan(fd, *args, **kwargs)
         if os.fstat(fd).st_ino == child.stat().st_ino:
             replace()
         return result
@@ -285,7 +291,7 @@ def test_worker_wire_output(tmp_path, monkeypatch, capsys, path):
     monkeypatch.setattr(sys, "argv", ["worker", str(tmp_path), path])
     worker.main()
     output = json.loads(capsys.readouterr().out)
-    assert output == ({"file_count": 0} if path == "." else {"error": "path_not_found"})
+    assert output == ({"file_count": 0, "skills_local_file_count": 0} if path == "." else {"error": "path_not_found"})
 
 
 def test_worker_unexpected_exception_is_sanitized(monkeypatch, capsys):
@@ -335,7 +341,6 @@ async def test_spawn_failure_releases_slot(tmp_path, monkeypatch):
 @pytest.mark.asyncio
 async def test_worker_ignoring_terminate_is_killed(tmp_path, monkeypatch):
     from engine.community.plugins import file_count as scanner
-    from engine.community.kernel.file_count import FileCountError
 
     original_spawn = asyncio.create_subprocess_exec
     children = []
@@ -348,9 +353,9 @@ async def test_worker_ignoring_terminate_is_killed(tmp_path, monkeypatch):
         return process
 
     monkeypatch.setattr(scanner.asyncio, "create_subprocess_exec", stubborn)
-    monkeypatch.setattr(scanner, "SCAN_TIMEOUT_SECONDS", 0.15)
-    with pytest.raises(FileCountError, match="scan_timeout"):
-        await scanner.count_files(tmp_path, ".")
+    result = await scanner.count_files(tmp_path, ".", timeout_seconds=0.15)
+    assert result["timed_out"] is True and result["complete"] is False
+    assert result["file_count"] == 0
     assert children[0].returncode == -9
 
 
@@ -380,6 +385,8 @@ async def test_cancel_during_spawn_and_repeated_cancel_waits_for_cleanup(tmp_pat
     deliver.set()
     with pytest.raises(asyncio.CancelledError):
         await task
+    if scanner._REAPERS:
+        await asyncio.gather(*scanner._REAPERS)
     assert children[0].returncode is not None
 
 
