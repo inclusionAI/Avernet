@@ -1,6 +1,7 @@
 /** @jest-environment jsdom */
 import TaskEscortPage from '@/pages/TaskEscort';
 import { backendRequest } from '@/services/backendApi/httpClient';
+import { readTaskEscortWorkflows } from '@/services/taskEscortParity/workspaceService';
 import { taskEscortService } from '@/services/taskEscort/taskEscortService';
 import '@testing-library/jest-dom';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
@@ -37,14 +38,16 @@ jest.mock('@umijs/max', () => {
   };
 });
 jest.mock('@/hooks/taskEscortWorkspace/useTaskEscortWorkspaceScope', () => ({
-  useTaskEscortWorkspaceScope: () => ({ key: 'real-user:real-space', userId: 'real-user', ready: true }),
+  useTaskEscortWorkspaceScope: () => ({ key: 'real-user:97', spaceId: '97', userId: 'real-user', ready: true }),
 }));
 jest.mock('@/services/backendApi/httpClient', () => ({ backendRequest: jest.fn() }));
 jest.mock('@/services/taskEscort/taskEscortService', () => ({
   taskEscortService: { listWorkflows: jest.fn(), listFlowRuns: jest.fn(), getFlowRun: jest.fn() },
 }));
+jest.mock('@/services/taskEscortParity/workspaceService', () => ({ readTaskEscortWorkflows: jest.fn() }));
 jest.mock('sonner', () => ({ toast: Object.assign(jest.fn(), { success: jest.fn(), error: jest.fn() }) }));
 const request = jest.mocked(backendRequest);
+const readWorkflows = jest.mocked(readTaskEscortWorkflows);
 const workspaceApi = jest.mocked(taskEscortService);
 const latestOverview = () =>
   request.mock.calls.filter(([url]) => url.endsWith('/dashboard/overview')).at(-1)?.[1]?.params;
@@ -56,6 +59,7 @@ const expectDays = async (days: number) =>
   });
 beforeEach(() => {
   jest.clearAllMocks();
+  readWorkflows.mockResolvedValue([{ id: 'real-a', title: '真实工作流 A', runCount: null, lastStatus: null, ownerId: null }]);
   workspaceApi.listWorkflows.mockResolvedValue([]);
   workspaceApi.listFlowRuns.mockResolvedValue([]);
   request.mockImplementation(async (url, options) => {

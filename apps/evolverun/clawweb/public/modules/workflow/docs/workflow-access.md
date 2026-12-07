@@ -87,3 +87,16 @@ runtime execution. Host-specific read-only compositions must authenticate before
 reading and confine any permissive policy to documented read endpoints. Secret
 configuration, permission administration, and runtime scopes are not implicitly
 part of workflow viewing.
+
+## Space-bound workflow discovery
+
+`GET /api/workflows/space-accessible?spaceId=...` is a separate, stricter list
+contract for the Task Escort workspace picker. The host verifies the current
+user and live space membership, supplies readable Bots in that space, and the
+workflow reader selects readable grants to those exact Bots before pagination.
+Personal/all-Bot grants alone do not establish a space association; platform
+administrators do not bypass the space boundary. This endpoint neither expands
+execution/edit permissions nor changes the legacy list behavior above. Each page
+returns a full live collection revision; callers repeat it on subsequent pages,
+and a changed collection returns `409 COLLECTION_CHANGED` rather than serving
+a stale authorization snapshot.

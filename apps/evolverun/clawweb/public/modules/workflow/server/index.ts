@@ -16,3 +16,8 @@ export { createWorkflowVersionSourceService } from './services/workflow-version-
 export type { WorkflowVersionSource, WorkflowVersionSourceService } from './contracts/workflow-version-source.js';
 export { createWorkflowVersionComparisonService } from './services/workflow-version-comparison-service.js';
 export type { WorkflowVersionComparison, VersionObservation } from './contracts/workflow-version-comparison.js';
+
+export * from "./contracts/space-workflows.js";
+export { createSpaceWorkflowService } from "./services/space-workflow-service.js";
+export { SpaceWorkflowRepository } from "./repositories/space-workflow-repository.js";
+export { createSpaceAccessibleWorkflowsRouter } from "./routes/workflows-space-accessible.js";

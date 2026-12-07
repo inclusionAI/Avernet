@@ -47,7 +47,7 @@ jest.mock('../../src/pages/TaskEscort/parity/overview/OverviewPage', () => ({ Ov
   virtual: true,
 });
 
-const scope = { key: 'human:personal', userId: '123', ready: true, loading: false, error: undefined, retry: jest.fn() };
+const scope = { key: 'human:97', spaceId: '97', userId: '123', ready: true, loading: false, error: undefined, retry: jest.fn() };
 const base = {
   page: 'workbench', workflows: [], selectWorkflow: jest.fn(), setProductNavigation: jest.fn(),
   showIntroduction: false,

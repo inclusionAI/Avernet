@@ -17,7 +17,8 @@ import { history } from '@umijs/max';
 import { createMemoryHistory } from 'history';
 
 const mockScope = {
-  key: 'user-a:space-a',
+  key: 'user-a:97',
+  spaceId: '97',
   userId: 'user-a',
   ready: true,
   loading: false,
@@ -118,7 +119,7 @@ const items = [
 beforeEach(() => {
   jest.clearAllMocks();
   mockEditorDirty = false;
-  Object.assign(mockScope, { key: 'user-a:space-a', userId: 'user-a', ready: true, loading: false, error: undefined });
+  Object.assign(mockScope, { key: 'user-a:97', spaceId: '97', userId: 'user-a', ready: true, loading: false, error: undefined });
   read.mockResolvedValue(rows);
   localStorage.clear();
   history.replace('/evolution-factory/task-escort');
@@ -207,7 +208,7 @@ it('missing metadata stays unknown instead of becoming fabricated totals, owners
 it.each(['view', 'tab'])('workbench deep links using %s open approvals for the selected workflow and preserve workflow focus when leaving', async (key) => {
   history.replace(`/evolution-factory/task-escort?${key}=workbench&workflowId=real-a&runId=actual-run`);
   render(<TaskEscortPage />);
-  expect(await screen.findByTestId('approval-workbench')).toHaveTextContent('approvals:real-a:user-a:space-a:true');
+  expect(await screen.findByTestId('approval-workbench')).toHaveTextContent('approvals:real-a:user-a:97:true');
   expect(screen.queryByTestId('parity-leaf')).not.toBeInTheDocument();
   expect(mockLeafReads).not.toHaveBeenCalled();
   await waitFor(() => expect(read).toHaveBeenCalledTimes(1));
@@ -263,7 +264,7 @@ it('dashboard keeps the actual legacy controller/scope, with sequential context 
     view: 'workbench',
     workflowId: 'real-b',
   });
-  expect(await screen.findByTestId('approval-workbench')).toHaveTextContent('approvals:real-b:user-a:space-a:true');
+  expect(await screen.findByTestId('approval-workbench')).toHaveTextContent('approvals:real-b:user-a:97:true');
   expect(screen.queryByTestId('parity-leaf')).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole('tab', { name: '运行概览' }));
   expect(await screen.findByTestId('parity-leaf')).toHaveTextContent('runs:real-b:');
@@ -682,7 +683,7 @@ it('enabled workbench opens the current workflow’s approvals, not issues, with
   const readsBefore = mockLeafReads.mock.calls.length;
   fireEvent.click(workbench);
   const panel = screen.getByRole('tabpanel', { name: '工作台' });
-  expect(await within(panel).findByTestId('approval-workbench')).toHaveTextContent('approvals:real-a:user-a:space-a:true');
+  expect(await within(panel).findByTestId('approval-workbench')).toHaveTextContent('approvals:real-a:user-a:97:true');
   expect(workbench).toHaveAttribute('aria-selected', 'true');
   expect(workbench).toHaveAttribute('aria-controls', panel.id);
   expect(panel).toHaveAttribute('aria-labelledby', workbench.id);
@@ -825,7 +826,7 @@ it('embeds the formal tab shell with real workflow selection without changing ch
   const workbench = screen.getByRole('tab', { name: '工作台' });
   expect(workbench).toBeEnabled();
   fireEvent.click(workbench);
-  expect(await screen.findByTestId('approval-workbench')).toHaveTextContent('approvals:real-a:user-a:space-a:true');
+  expect(await screen.findByTestId('approval-workbench')).toHaveTextContent('approvals:real-a:user-a:97:true');
   expect(workbench).toHaveAttribute('aria-selected', 'true');
   expect(new URLSearchParams(memory.location.search).get('view')).toBe('workbench');
   expect(history.location).toBe(chatLocation);
