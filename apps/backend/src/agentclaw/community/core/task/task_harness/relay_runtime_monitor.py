@@ -270,7 +270,6 @@ async def monitor_relay_runtime(
                         )
             resumed = await self._relay_recovery.resume(
                 node,
-                resume_step=resume_step,
                 abort_before_resume_run_id=abort_before_resume_run_id,
             )
             channel = resumed.channel
