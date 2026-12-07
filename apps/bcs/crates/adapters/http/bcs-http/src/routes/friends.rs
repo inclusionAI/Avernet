@@ -8,13 +8,40 @@ use bcs_protocol::http::friends::{CreateFriendRequestBody, ListRequestsQuery};
 use bcs_service_api::{
     BotDetailCommand, BotUseCaseError, CreateFriendRequestCommand, FriendRequest,
     FriendRequestDecisionCommand, FriendRequestDirection, FriendRequestStatus, FriendUseCaseError,
-    ListFriendRequestsCommand, ListFriendsCommand, ServiceError,
+    ListFriendRequestsCommand, ListFriendsCommand, RequestAuthHeaders, ServiceError,
 };
 use serde_json::Value;
 
 use crate::state::HttpAppState;
-use super::friend_connections::request_auth_headers;
+use crate::headers::extract_bearer_token;
 
+fn request_auth_headers(headers: &HeaderMap) -> RequestAuthHeaders {
+    let authorization = extract_bearer_token(headers).map(|token| format!("Bearer {token}"));
+    let cookie = headers
+        .get(axum::http::header::COOKIE)
+        .and_then(|value| value.to_str().ok())
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(ToOwned::to_owned);
+    let mut forwarded_headers = Vec::new();
+    if let Some(value) = &authorization {
+        forwarded_headers.push(("authorization".to_string(), value.clone()));
+    }
+    if let Some(value) = &cookie {
+        forwarded_headers.push(("cookie".to_string(), value.clone()));
+    }
+    for name in ["x-avernet-principal", "x-one-id", "x-request-id", "x-trace-id"] {
+        if let Some(value) = headers
+            .get(name)
+            .and_then(|value| value.to_str().ok())
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+        {
+            forwarded_headers.push((name.to_string(), value.to_string()));
+        }
+    }
+    RequestAuthHeaders { authorization, cookie, forwarded_headers }
+}
 
 pub async fn create_friend_request(
     State(state): State<HttpAppState>,
