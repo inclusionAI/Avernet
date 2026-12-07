@@ -157,9 +157,7 @@ impl FuseClient {
             if detail.as_deref() == Some("Card not found") {
                 return Ok(None);
             }
-            return Err(FuseClientError::HttpError(format!(
-                "HTTP status 404; body: {body}"
-            )));
+            return Err(FuseClientError::HttpError("HTTP status 404: unrecognized catalog response".into()));
         }
         let response = response.error_for_status()?;
         Ok(Some(response.json::<CatalogSourceCard>().await?))

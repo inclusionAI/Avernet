@@ -58,6 +58,16 @@ mod tests {
             Some("https://gateway.example.test/docs/group-a2a".to_string());
         assert!(validate_loaded_config_for_environment(&config, Environment::Local).is_ok());
 
+        for profile in [Environment::Local, Environment::Dev] {
+            for base in ["http://localhost", "http://[::1]", "http://127.1.2.3"] {
+                config.group_publication.public_base_url = Some(base.into());
+                assert!(validate_loaded_config_for_environment(&config, profile).is_ok(), "{base}");
+            }
+            for base in ["http://gateway.example.test", "http://localhost.example.test", "http://10.0.0.2", "http://[::]"] {
+                config.group_publication.public_base_url = Some(base.into());
+                assert!(validate_loaded_config_for_environment(&config, profile).is_err(), "{base}");
+            }
+        }
         // Production requires an external https without userinfo, query or
         // fragment, and a host-literal policy check that refuses loopback,
         // intranet IPs and `localhost` names.

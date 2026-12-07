@@ -193,13 +193,21 @@ pub(super) fn validate_group_publication_environment_policy(
             "group_publication.public_base_url must not contain query or fragment".to_string(),
         );
     }
-    if production {
-        if base_url.scheme() != "https" {
+    if base_url.scheme() == "http" {
+        let loopback = match base_url.host() {
+            Some(url::Host::Domain(host)) => host.eq_ignore_ascii_case("localhost"),
+            Some(url::Host::Ipv4(ip)) => ip.is_loopback(),
+            Some(url::Host::Ipv6(ip)) => ip.is_loopback(),
+            None => false,
+        };
+        if production || !loopback {
             return Err(
-                "group_publication.public_base_url must be https outside local/development"
+                "group_publication.public_base_url must be https except for loopback in local/development"
                     .to_string(),
             );
         }
+    }
+    if production {
         // Host-literal policy check only (DNS is resolved per outbound
         // attempt, never at startup): rejects loopback and intranet IP
         // bases and `localhost` names through the shared outbound guard.

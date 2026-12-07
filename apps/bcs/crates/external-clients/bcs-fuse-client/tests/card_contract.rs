@@ -4,6 +4,10 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 
 async fn endpoint(status: &str, body: Value) -> (FuseClient, tokio::task::JoinHandle<(String, Value)>) {
+    raw_endpoint(status, body.to_string()).await
+}
+
+async fn raw_endpoint(status: &str, body: String) -> (FuseClient, tokio::task::JoinHandle<(String, Value)>) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let mut config = bcs_fuse_client::BcsFuseConfig {
         url: format!("http://{}/", listener.local_addr().unwrap()), ..Default::default()
@@ -35,7 +39,6 @@ async fn endpoint(status: &str, body: Value) -> (FuseClient, tokio::task::JoinHa
             bytes.extend_from_slice(&chunk[..count]);
         }
         let request = if size == 0 { Value::Null } else { serde_json::from_slice(&bytes[end..end + size]).unwrap() };
-        let body = body.to_string();
         socket.write_all(format!("HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).as_bytes()).await.unwrap();
         (headers.lines().next().unwrap().to_owned(), request)
     });
@@ -110,8 +113,10 @@ async fn get_card_reads_the_source_card_and_only_known_resource_misses_mean_abse
     task.await.unwrap();
 
     // A route-level 404 (unknown endpoint) is an error, not an absent card.
-    let (client, task) = endpoint("404 Not Found", json!({"detail":"Not Found"})).await;
-    assert!(client.get_card("absent").await.is_err());
+    let (client, task) = raw_endpoint("404 Not Found", "<html>private upstream page</html>".into()).await;
+    let error = client.get_card("absent").await.unwrap_err();
+    assert!(matches!(error, bcs_fuse_client::FuseClientError::HttpError(ref message)
+        if message == "HTTP status 404: unrecognized catalog response"));
     task.await.unwrap();
 
     // A permission failure or undecodable body stays an error: neither
