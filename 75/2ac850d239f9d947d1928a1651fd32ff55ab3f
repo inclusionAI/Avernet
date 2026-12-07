@@ -1,0 +1,28 @@
+apps/backend/src/agentclaw/community/core/task/task_center/task_service_relay.py
+  s_885ffb973587a3::t_57f4add0ec75fd 234-235
+  s_885ffb973587a3::t_b1d8549da57f47 220-223,225,229,297,299-301
+  s_885ffb973587a3::t_61e24c83c1ba19 230-232
+apps/backend/tests/community/core/task/task_center/test_task_service_relay.py
+  s_885ffb973587a3::t_b1d8549da57f47 186,188-212,214,217-251
+  s_885ffb973587a3::t_57f4add0ec75fd 187,213,215-216
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "752ac850d239f9d947d1928a1651fd32ff55ab3f",
+  "prompts": {},
+  "sessions": {
+    "s_885ffb973587a3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a17742-1085-7833-94e1-041d70172b63",
+        "model": "GLM-5.3"
+      },
+      "human_author": "msjbear <shangjian.msj@antfin.com>"
+    }
+  },
+  "trace_turns": {
+    "t_57f4add0ec75fd": 49,
+    "t_b1d8549da57f47": 47
+  }
+}

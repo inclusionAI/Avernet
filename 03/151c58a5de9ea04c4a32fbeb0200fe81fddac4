@@ -1,0 +1,78 @@
+docs/verify/e2e-standard.md
+  s_3ccccd82de1328::t_6ce086c8cccd78 61
+apps/backend/tests/community/framework/world.py
+  s_3ccccd82de1328::t_1f525d51364a9b 15,19-21,45-46
+  s_3ccccd82de1328::t_f0baed75e40d60 47-51
+apps/backend/tests/e2e/test_todo_execution.py
+  s_3ccccd82de1328::t_c31723b5663f29 164,168-169,177-179,183,188
+  s_3ccccd82de1328::t_f0ca3fb962f65b 29-31,149,152-153,156-158
+  s_3ccccd82de1328::t_e3b649266f4816 7,24,27,33-34,36,38,49,55,61,63-67,130,145,147-148,155,160,173-176,184-187,205
+  s_a6d9567cac2a2c::t_271c602d8f1785 8,131,161-163,165-167,180-182,189-191
+  s_3ccccd82de1328::t_2976ba27a48f7f 20,25,142-144,146
+  s_3ccccd82de1328::t_5f9b5bd9cda7b7 150-151
+apps/backend/tests/e2e/FEATURE-MAP.md
+  s_3ccccd82de1328::t_496e1010ff4add 130-134
+  s_a6d9567cac2a2c::t_0ed6ce6fb7bbdd 101,109-110
+apps/backend/tests/e2e/conftest.py
+  s_3ccccd82de1328::t_e3b649266f4816 27-32,205,249-250
+  s_3ccccd82de1328::t_14cdcc0f40cb89 12
+apps/backend/tests/e2e/task_projection_fixtures.py
+  s_3ccccd82de1328::t_6b5674a4293ca5 1-18,20,22-28,32-37,41-66,68,75-78,104-107,109-120,122-126,136-148,162-165,167-169,174-178,216,238-242,250,260-262,264-274,278-279
+  s_3ccccd82de1328::t_db49f371e6d2a9 19,21,108,121,166,243,263
+  s_3ccccd82de1328::t_014dd4e4b75146 29-31,67
+  s_3ccccd82de1328::t_cc89a58050356b 38-40,69-74,79-103,127-135,149-159,161,170-173,179-215,217-237,244-249,251-259,275-277
+  s_3ccccd82de1328::t_63ce5994a93f49 160
+apps/backend/tests/e2e/test_collaboration_tasks.py
+  s_3ccccd82de1328::t_e3b649266f4816 7,17-18,20-21,23,27-29,35,342-346
+  s_a6d9567cac2a2c::t_271c602d8f1785 8
+FEATURE-MAP.md
+  s_a6d9567cac2a2c::t_e5d692353e446a 10
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "03151c58a5de9ea04c4a32fbeb0200fe81fddac4",
+  "prompts": {},
+  "sessions": {
+    "s_3ccccd82de1328": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a241ba-03d9-7db0-b9bd-e6883b77073d",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    },
+    "s_a6d9567cac2a2c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2472f-8147-7df2-a176-eb0d62a21860",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_014dd4e4b75146": 28,
+    "t_14cdcc0f40cb89": 28,
+    "t_1f525d51364a9b": 28,
+    "t_271c602d8f1785": 5,
+    "t_2976ba27a48f7f": 28,
+    "t_35b107789902ff": 5,
+    "t_496e1010ff4add": 28,
+    "t_4d23f643291ada": 5,
+    "t_5f9b5bd9cda7b7": 3,
+    "t_63ce5994a93f49": 28,
+    "t_6b5674a4293ca5": 28,
+    "t_6ce086c8cccd78": 28,
+    "t_ae8cae695284c5": 5,
+    "t_b964c7679973f5": 5,
+    "t_c31723b5663f29": 28,
+    "t_c3f39e4f85431b": 5,
+    "t_cc89a58050356b": 28,
+    "t_db49f371e6d2a9": 28,
+    "t_e3b649266f4816": 28,
+    "t_ef09971b32d4b5": 28,
+    "t_f0baed75e40d60": 28,
+    "t_f0ca3fb962f65b": 28
+  }
+}

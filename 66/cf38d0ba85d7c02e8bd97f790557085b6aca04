@@ -1,0 +1,26 @@
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/monitoring/records.ts
+  s_0d2d7f5762ab21::t_97d79f7cad6f26 17,31,39,44-45
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/monitoring/__tests__/records.test.ts
+  s_0d2d7f5762ab21::t_0cc51f3c47a191 19-20,22,32-64
+apps/evolverun/clawweb/public/modules/clawinsight/docs/monitoring-records-api.md
+  s_0d2d7f5762ab21::t_0cc51f3c47a191 9,17-23
+  s_0d2d7f5762ab21::t_b57b0ed722f8e0 24
+apps/evolverun/clawweb/public/modules/clawinsight/server/repositories/monitoring-records-repository.ts
+  s_0d2d7f5762ab21::t_97d79f7cad6f26 107
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "66cf38d0ba85d7c02e8bd97f790557085b6aca04",
+  "prompts": {},
+  "sessions": {
+    "s_0d2d7f5762ab21": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23aad-12ef-7c50-9383-8b1478552a17",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "xieanyi.xay <xieanyi.xay@antgroup.com>"
+    }
+  }
+}
