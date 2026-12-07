@@ -722,8 +722,10 @@ _LOGS_PREFIX = f"{PUBLIC_API_PREFIX}/bots/logs"
 # the path, like every manifest route: path 238 -> 239. The failed-publication
 # reset-to-draft operation lands after it and takes the addressed Bot too:
 # path 239 -> 240. The read-only batched publish progress route addresses its
-# Bot in the path too: path 240 -> 241.
-_BOT_ID_PLACEMENT = {"path": 241, "query": 2, "none": 201}
+# Bot in the path too: path 240 -> 241. The success-regret rollback routes
+# (GET .../can-rollback, POST .../rollback) each address their Bot in the path
+# and are user-scoped: path 241 -> 243.
+_BOT_ID_PLACEMENT = {"path": 243, "query": 2, "none": 201}
 
 
 def _schema() -> dict:
@@ -968,7 +970,9 @@ def test_the_pinned_number_of_operations_take_it():
     # 355 -> 356.
     # The read-only batched publish progress route (GET /lifecycle/{publication_id}/progress)
     # adds one Bot-addressed, user-scoped operation: 356 -> 357.
-    assert len(taking) == 357
+    # The success-regret rollback routes (GET .../can-rollback, POST .../rollback)
+    # each add one Bot-addressed, user-scoped operation: 357 -> 359.
+    assert len(taking) == 359
 
 
 def test_the_exempt_operations_take_none():

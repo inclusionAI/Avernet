@@ -428,6 +428,89 @@ def test_upgrade_publication_creates_and_projects_the_next_draft(deps, monkeypat
     )
 
 
+def test_can_rollback_projects_target_version_for_eligible_publication(deps, monkeypatch):
+    monkeypatch.setattr(
+        "agentclaw.community.core.service_bot.services.service_publication_facade.get_current_env",
+        lambda: "dev",
+    )
+    online = record(2, PublishStatus.SUCCESS, version=2, ext={"rollback_restored_from": None})
+    online.last_pub_id = 1
+    predecessor = record(1, PublishStatus.UPGRADED, version=1)
+    deps.collaborator_service.get_permission_level.return_value = PermissionLevel.ADMIN
+    deps.publish_repo.get_by_id.side_effect = lambda rid: {2: online, 1: predecessor}.get(rid)
+    deps.publish_service.can_rollback.return_value = (True, "可以回滚")
+
+    result = deps.facade.can_rollback("bot-1", 2, actor_id="admin", owner_id="owner")
+
+    assert result == {
+        "can_rollback": True,
+        "target_publish_id": 1,
+        "target_version": 1,
+    }
+    deps.publish_service.can_rollback.assert_called_once_with(2)
+
+
+def test_can_rollback_reports_reason_when_ineligible(deps, monkeypatch):
+    monkeypatch.setattr(
+        "agentclaw.community.core.service_bot.services.service_publication_facade.get_current_env",
+        lambda: "dev",
+    )
+    online = record(1, PublishStatus.SUCCESS, version=1)
+    deps.collaborator_service.get_permission_level.return_value = PermissionLevel.ADMIN
+    deps.publish_repo.get_by_id.return_value = online
+    deps.publish_service.can_rollback.return_value = (False, "没有可回滚的目标版本")
+
+    result = deps.facade.can_rollback("bot-1", 1, actor_id="admin", owner_id="owner")
+
+    assert result == {"can_rollback": False, "reason": "没有可回滚的目标版本"}
+
+
+@pytest.mark.asyncio
+async def test_rollback_publish_delegates_to_domain_service(deps, monkeypatch):
+    monkeypatch.setattr(
+        "agentclaw.community.core.service_bot.services.service_publication_facade.get_current_env",
+        lambda: "dev",
+    )
+    online = record(2, PublishStatus.SUCCESS, version=2)
+    deps.collaborator_service.get_permission_level.return_value = PermissionLevel.ADMIN
+    deps.publish_repo.get_by_id.return_value = online
+    deps.publish_service.rollback_publish = AsyncMock(
+        return_value={
+            "rolled_back_publish_id": 2,
+            "target_publish_id": 1,
+            "target_version": 1,
+            "target_status": "online_pub",
+        }
+    )
+
+    result = await deps.facade.rollback_publish(
+        "bot-1", 2, actor_id="admin", owner_id="owner"
+    )
+
+    assert result["target_publish_id"] == 1
+    deps.publish_service.rollback_publish.assert_awaited_once_with(
+        publish_id=2, operator="admin"
+    )
+
+
+@pytest.mark.asyncio
+async def test_rollback_publish_rejects_non_success_publication(deps, monkeypatch):
+    monkeypatch.setattr(
+        "agentclaw.community.core.service_bot.services.service_publication_facade.get_current_env",
+        lambda: "dev",
+    )
+    failed = record(2, PublishStatus.FAILED, version=2)
+    deps.collaborator_service.get_permission_level.return_value = PermissionLevel.ADMIN
+    deps.publish_repo.get_by_id.return_value = failed
+    deps.publish_service.rollback_publish = AsyncMock()
+
+    with pytest.raises(ServicePublicationConflictError):
+        await deps.facade.rollback_publish(
+            "bot-1", 2, actor_id="admin", owner_id="owner"
+        )
+    deps.publish_service.rollback_publish.assert_not_awaited()
+
+
 def test_upgrade_publication_rejects_a_publication_from_another_bot(deps, monkeypatch):
     monkeypatch.setattr(
         "agentclaw.community.core.service_bot.services.service_publication_facade.get_current_env",

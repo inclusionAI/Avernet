@@ -147,6 +147,72 @@ async def get_publish_progress(
     return envelope(progress, request)
 
 
+@router.get(
+    "/{publication_id}/can-rollback",
+    response_model=Envelope[dict[str, Any]],
+)
+@envelope_errors
+async def can_rollback_publication(
+    bot_id: BotIdPath,
+    publication_id: PublicationIdPath,
+    request: Request,
+    actor_id: UserIdDep,
+    owner_id: OwnerIdDep,
+    facade: ServicePublicationFacadeProtocol = Injected(
+        ServicePublicationFacadeProtocol
+    ),
+) -> Envelope[dict[str, Any]]:
+    """Read-only rollback eligibility for one service-Bot publication.
+
+    ADMIN-gated. Returns ``{can_rollback, target_publish_id?, target_version?,
+    reason?}``. Only a SUCCESS publication whose previous formal version is still
+    UPGRADED with a build artifact can roll back (the in-place sandbox is live).
+    FAILED / in-progress publications are not rollback-eligible and never surface
+    the rollback action.
+    """
+    result = facade.can_rollback(
+        bot_id,
+        publication_id,
+        actor_id=actor_id,
+        owner_id=owner_id,
+    )
+    return envelope(result, request)
+
+
+@router.post(
+    "/{publication_id}/rollback",
+    response_model=Envelope[dict[str, Any]],
+    status_code=202,
+)
+@envelope_errors
+async def rollback_publication(
+    bot_id: BotIdPath,
+    publication_id: PublicationIdPath,
+    request: Request,
+    actor_id: UserIdDep,
+    owner_id: OwnerIdDep,
+    facade: ServicePublicationFacadeProtocol = Injected(
+        ServicePublicationFacadeProtocol
+    ),
+) -> Envelope[dict[str, Any]]:
+    """Roll a SUCCESS publication back to the previous formal version.
+
+    ADMIN-gated. Atomically demotes the current version to DRAFT and restores the
+    previous UPGRADED version to SUCCESS, then re-deploys the target version's
+    artifact to the live in-place sandbox and drives ONLINE_PUB→SUCCESS via a
+    durable progress poll. Returns the rollback result (rolled_back/target publish
+    ids, deploy status). The progress of the target version can be tracked via
+    ``GET /{publication_id}/progress`` using ``target_publish_id``.
+    """
+    result = await facade.rollback_publish(
+        bot_id,
+        publication_id,
+        actor_id=actor_id,
+        owner_id=owner_id,
+    )
+    return accepted(result, request)
+
+
 @router.get("", response_model=Envelope[ServicePublicationList])
 @envelope_errors
 async def get_lifecycle(
