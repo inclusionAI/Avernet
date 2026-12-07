@@ -5,6 +5,15 @@ import { useEffect, useState } from 'react';
 /** 发布单创建中的时序提示:release runner 还没把 BaaS 工作流写入 ext,后端返 409。 */
 const PUBLISH_CREATING_HINT = '发布单创建中，请稍后重试';
 
+/** 发布单创建时序窗口:发布单已建但 release runner 尚未写入 BaaS 工作流引用。
+ *  按 HTTP status 或信封 code 识别 409(duck typing,不跨层 import controller)。 */
+function isPublishCreatingConflict(e: unknown): boolean {
+  if (typeof e !== 'object' || e === null) return false;
+  const err = e as { status?: number; data?: { code?: number } };
+  if (err.status === 409) return true;
+  return err.data?.code === 409000;
+}
+
 /**
  * Read-only BaaS batched publish progress reader for one publication. Fetches
  * once per enable/revision; poll is currently disabled to avoid stale display
@@ -51,13 +60,4 @@ export function usePublishProgress(
   }, [botId, publicationId, ownerId, enabled, revision]);
 
   return { progress, loading, error, retry: () => setRevision((n) => n + 1) };
-}
-
-/** 发布单创建时序窗口:发布单已建但 release runner 尚未写入 BaaS 工作流引用。
- *  按 HTTP status 或信封 code 识别 409(duck typing,不跨层 import controller)。 */
-function isPublishCreatingConflict(e: unknown): boolean {
-  if (typeof e !== 'object' || e === null) return false;
-  const err = e as { status?: number; data?: { code?: number } };
-  if (err.status === 409) return true;
-  return err.data?.code === 409000;
 }
