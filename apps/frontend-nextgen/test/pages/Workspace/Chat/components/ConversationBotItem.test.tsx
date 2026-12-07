@@ -7,6 +7,17 @@ import { firstPageOf } from '@/pages/Workspace/Chat/hooks/conversationSessionCac
 import '@testing-library/jest-dom';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { ReactElement } from 'react';
+import { useBotCallerMode } from '@/hooks/useBotCallerMode';
+
+// Caller 模式判定 mock（遗留问题徽标）：默认 undefined（探测中），测试内不触发真实 caller-context 请求。
+jest.mock('@/hooks/useBotCallerMode', () => {
+  const { jest: mockJest } = require('@jest/globals');
+  return { useBotCallerMode: mockJest.fn(() => undefined) };
+});
+
+beforeEach(() => {
+  jest.mocked(useBotCallerMode).mockReturnValue(undefined);
+});
 
 const bot: ChatBotView = {
   botId: 'bot-1',
@@ -97,6 +108,23 @@ describe('ConversationBotItem 归属增强（2026-10-22 体验精修二轮）', 
     const { container } = renderBotItem({ expanded: true });
     const area = container.querySelector('div[aria-label^="会话列表："]');
     expect(area).toHaveClass('conversation-area-in');
+  });
+});
+
+describe('ConversationBotItem Caller 模式徽标（遗留问题：caller Bot 需明确标识）', () => {
+  it('Caller 判定为 true 时，名称旁渲染 Caller 徽标', () => {
+    jest.mocked(useBotCallerMode).mockReturnValue(true);
+    renderBotItem({ bot: { engine: 'openclaw' } });
+    expect(screen.getByText('Caller')).toBeInTheDocument();
+  });
+
+  it('非 Caller（false）与探测中（undefined）均不渲染徽标', () => {
+    jest.mocked(useBotCallerMode).mockReturnValueOnce(false);
+    renderBotItem({});
+    expect(screen.queryByText('Caller')).not.toBeInTheDocument();
+    jest.mocked(useBotCallerMode).mockReturnValueOnce(undefined);
+    renderBotItem({});
+    expect(screen.queryByText('Caller')).not.toBeInTheDocument();
   });
 });
 

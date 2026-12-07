@@ -16,6 +16,7 @@ import { BotModelSelectorContainer } from '@/components/Workspace/ChatPanel/BotM
 import { ComposerCapabilitiesMenu } from '@/components/Workspace/TaskComposerMenu';
 import type { PanelHandle } from '@tc-chat/core';
 import type { SenderRef } from '@tc-chat/ui/es/Sender';
+import { Info } from 'lucide-react';
 import type { ReactNode, RefObject } from 'react';
 import type { ConversationInteractiveChatModel } from './hooks/useConversationInteractiveChat';
 import { Points } from '@/tracking/points';
@@ -39,6 +40,9 @@ export function ConversationInteractiveStage(props: {
   sidePaneOpen?: boolean;
   onToggleSidePane?: () => void;
   onSidePaneIsOpenChange?: (open: boolean) => void;
+  /** Caller 模式引导条（遗留问题：caller Bot 需明确告知+引导）：true 时对话区顶部渲染
+   *  模式说明与行为限制提示（仅返回当前用户实例、owner 无法查看/发起他人会话）。 */
+  callerMode?: boolean;
 }): JSX.Element {
   const {
     model,
@@ -50,6 +54,7 @@ export function ConversationInteractiveStage(props: {
     sidePaneOpen,
     onToggleSidePane,
     onSidePaneIsOpenChange,
+    callerMode,
   } = props;
   const { botChat, fileFeature, taskExecution, presentation } = model;
   const composerBot = presentation.composerExtensions
@@ -65,6 +70,14 @@ export function ConversationInteractiveStage(props: {
       }
     : undefined;
   return (
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+      {callerMode ? (
+        /* Caller 模式引导条（遗留问题）：明确告知行为限制，避免 owner 误以为会话缺失或可越权排查。 */
+        <div className="flex shrink-0 items-center gap-2 border-b border-border bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
+          <Info className="size-3.5 shrink-0" aria-hidden />
+          <span>Caller 模式：该 Bot 仅返回当前用户发起的会话实例；owner 无法查看或发起他人的会话。</span>
+        </div>
+      ) : null}
     <div
       className="relative isolate flex min-h-0 min-w-0 flex-1"
       data-workspace-conversation="true"
@@ -191,6 +204,7 @@ export function ConversationInteractiveStage(props: {
       <RsiPanel scope={rsiScope} enabled={rsiEnabled} />
       {presentation.fileFeatures ? fileFeature.featureNode : null}
       {headerRightPanels}
+    </div>
     </div>
   );
 }

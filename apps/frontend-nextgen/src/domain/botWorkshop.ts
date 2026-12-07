@@ -81,6 +81,9 @@ export interface BotDomain {
   ownership: BotOwnership;
   deployment: BotDeployment;
   serviceMode: BotServiceMode;
+  /** 库存 DTO call_type 透传：'caller' = Caller 模式（遗留问题：Bot 需明确标识与引导）。
+   *  值不区分大小写；后端不下发时缺省 undefined，标识不渲染。 */
+  callType?: string;
   /** 列表卡片是否允许将非服务 Bot 升级为服务 Bot。 */
   canUpgradeToService: boolean;
   lifecycle: BotLifecycle;

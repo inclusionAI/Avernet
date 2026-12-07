@@ -2,10 +2,11 @@
 // 展开区按 section/origin 分流:managed+mine/friend 交互式 Session 列表(选中/新建/加载更多);
 // managed+others 好友用户分组只读视图(分组渲染在 ConversationFriendGroup)。
 import { usesLocalCodingSessionSearch } from '@/domain/conversation/codingSessionSearch';
-import { Button } from '@/components/ui';
+import { Badge, Button } from '@/components/ui';
 import { supportsBotSessionFavorites } from '@/domain/botEngine';
 import { formatCodingOtherSessionTitle } from '@/domain/conversation/codingSessionOwnership';
 import { isManagedConversationSection } from '@/domain/conversation/types';
+import { useBotCallerMode } from '@/hooks/useBotCallerMode';
 import { cn } from '@/utils/cn';
 import React from 'react';
 import { AvatarTile } from '../../components/AvatarTile';
@@ -64,6 +65,9 @@ export const ConversationBotItem = React.memo(function ConversationBotItem({
   // Bot 状态异常或好友服务 Bot 无 online 发布时，整行禁用并悬停提示原因。
   const { reason: unavailableReason, unavailable } = resolveBotUnavailable(bot, section);
   const canFavorite = supportsBotSessionFavorites(bot.engine);
+  // Caller 模式标识（遗留问题：caller Bot 需明确标识+引导）：call_type 缺省时经
+  // caller-context 兜底探测（hook 内模块级缓存 + 单飞，多行共享同一次探测）。
+  const isCaller = useBotCallerMode(bot.realBotId ?? bot.botId, bot.ownerId, bot.callType) === true;
   const [searchInputOpen, setSearchInputOpen] = React.useState(false);
   const localSearchKey = usesLocalCodingSessionSearch({ bot, section }, scope) ? sessionKey.trim() : '';
   const visibleSessions = React.useMemo(() => {
@@ -198,6 +202,19 @@ export const ConversationBotItem = React.memo(function ConversationBotItem({
               stripVisible && unavailable && 'hidden',
             )}
           />
+          {/* Caller 模式徽标（遗留问题）：与引擎徽标同排，让位/隐藏口径一致；短文案定宽不收缩。 */}
+          {isCaller ? (
+            <Badge
+              className={cn(
+                'block shrink-0 rounded px-1.5 py-0.5 text-[10px] font-normal leading-3',
+                stripVisible &&
+                  'group-hover:hidden group-focus-within:hidden group-has-[[data-state=open]]:hidden [@media(hover:none)]:hidden',
+                stripVisible && unavailable && 'hidden',
+              )}
+            >
+              Caller
+            </Badge>
+          ) : null}
         </div>
       </Button>
       {stripVisible && (

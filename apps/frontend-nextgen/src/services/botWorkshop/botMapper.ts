@@ -176,6 +176,8 @@ export function mapBotDto(dto: BackendUnknownRecord, addressedBotId?: string, cu
     inventoryKind?.toLowerCase() === 'service' || botType?.toLowerCase() === 'service'
       ? ('service' as const)
       : ('non-service' as const);
+  // 库存 DTO call_type 透传（遗留问题：caller Bot 标识）：后端不下发时缺省 undefined，不猜测。
+  const callType = asString(dto.call_type);
   const codingTemplate = runtime.isAgentCodingBot
     ? ({
         templateType,
@@ -214,6 +216,7 @@ export function mapBotDto(dto: BackendUnknownRecord, addressedBotId?: string, cu
     ownership,
     deployment,
     serviceMode,
+    callType,
     canUpgradeToService,
     lifecycle: lifecycle(dto, warnings),
     rawStatus: asString(dto.status),

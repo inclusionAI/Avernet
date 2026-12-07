@@ -4,6 +4,7 @@ import { useTaskEscortPanelNavigation } from '@/components/Workspace/TaskEscortP
 import type { ConversationBotSection } from '@/domain/conversation/types';
 import type { WorkflowRunReference } from '@/domain/workflowRunCard';
 import { buildSingleChatBridgeRequest } from '@/hooks/singleChatBridgeRequest';
+import { useBotCallerMode } from '@/hooks/useBotCallerMode';
 import { buildBotChatTarget } from '@/hooks/workspaceIdentityMapper';
 import type { BotChatSessionView, ChatBotView } from '@/services/workspace/botSessionService';
 import { chatBridge } from '@/services/workspace/chatBridge';
@@ -58,6 +59,9 @@ export function StandardConversationStageContainer({
   const panelRef = useRef<PanelHandle | null>(null);
   const inputRef = useRef<SenderRef | null>(null);
   const botChat = useBotChat(bot, session, panelRef, undefined, userId, { perfAction: 'send_msg' });
+  // Caller 模式判定（遗留问题：caller Bot 需明确告知+引导）：call_type 缺省时经 caller-context
+  // 兜底探测；会话容器与侧边栏 Bot 行共享同一缓存探测（hook 内模块级单飞）。
+  const callerMode = useBotCallerMode(bot?.realBotId ?? bot?.botId ?? null, bot?.ownerId, bot?.callType) === true;
 
   const engineVersionNotice = useChatEngineVersionNotice({
     bot,
@@ -190,6 +194,7 @@ export function StandardConversationStageContainer({
         sidePaneOpen={headerPanels.sidePaneOpen}
         onToggleSidePane={toggleSidePane}
         onSidePaneIsOpenChange={headerPanels.onSidePaneIsOpenChange}
+        callerMode={callerMode}
       />
       <TaskEscortPanel
         key={escortSessionKey}

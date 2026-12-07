@@ -12,7 +12,7 @@ import type { BotChatSessionView, ChatBotView } from '@/services/workspace/botSe
 import type { ConversationTarget } from '@/services/workspace/workspaceModel';
 import type { ChatMessage } from '@tc-chat/core';
 import { ChatLayout } from '@tc-chat/ui/es/ChatLayout';
-import { History } from 'lucide-react';
+import { History, Info } from 'lucide-react';
 import { useSessionInitiators } from '../Chat/hooks/useSessionInitiators';
 
 export interface ReadOnlyConversationPanelProps {
@@ -81,19 +81,25 @@ export function ReadOnlyConversationPanel({
     );
   }
 
+  // 发起人身份未知（遗留问题：排查视角需明确告知）：会话 ID 无发起人证据段
+  // （sessionInitiatorId 返回 null）时，此前回退好友名/「用户」会让排查者误以为身份已知
+  // ——改为「身份未知」占位 + 头部提示条显性告知。与「profile 加载中」天然区分：
+  // userId 已识别时 useSessionInitiators 先回退 {userId} 对象，不会走到未知分支。
+  const initiatorUnknown = !initiator;
   const friendName = friend?.displayName?.trim();
   const friendMatches = !initiator || initiator.userId === friend?.userId;
-  const senderName =
-    initiator?.displayName ||
-    (friendMatches && friendName !== friend?.userId ? friendName : undefined) ||
-    '用户';
+  const senderName = initiatorUnknown
+    ? '身份未知'
+    : initiator?.displayName ||
+      (friendMatches && friendName !== friend?.userId ? friendName : undefined) ||
+      '用户';
   const target: ConversationTarget = {
     id: session.sessionId,
-    name: initiator ? bot.displayName : friend?.displayName ?? bot.displayName,
+    name: initiator || initiatorUnknown ? bot.displayName : friend?.displayName ?? bot.displayName,
     avatar: senderName.charAt(0) || '人',
     engine: 'OpenClaw',
     status: 'available',
-    summary: `与 ${senderName} 的历史对话`,
+    summary: initiatorUnknown ? '历史对话（发起人身份未知）' : `与 ${senderName} 的历史对话`,
     kind: 'single',
   };
 
@@ -118,6 +124,14 @@ export function ReadOnlyConversationPanel({
         sessionCode={session.sessionId}
         onOpenSessionList={onOpenSessionList}
       />
+        {initiatorUnknown ? (
+          /* 发起人身份不可识别提示条（遗留问题：排查视角需明确告知）：历史消息接口不带
+             发言者身份，用户侧消息一律按「发起人」归属，不代表实际发言者。 */
+          <div className="flex shrink-0 items-center gap-2 border-b border-border bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
+            <Info className="size-3.5 shrink-0" aria-hidden />
+            <span>无法识别该会话的发起人身份：历史消息仅按角色展示，用户侧消息不代表实际发言者。</span>
+          </div>
+        ) : null}
         {loadMoreError ? (
           <div className="flex items-center justify-center gap-2 border-b border-destructive/20 bg-destructive/5 px-3 py-2 text-xs text-destructive">
             <span>{loadMoreError}</span>

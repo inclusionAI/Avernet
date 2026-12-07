@@ -100,7 +100,9 @@ describe('ReadOnlyConversationPanel', () => {
 
     expect(screen.getByRole('heading', { name: '历史会话' })).toBeInTheDocument();
     expect(screen.getByText('皮皮虾')).toBeInTheDocument();
-    expect(screen.getByText('风太')).toBeInTheDocument();
+    // 发起人不可识别（默认 mock 返回 undefined）：不再回退好友名，改「身份未知」占位（遗留问题）。
+    expect(screen.getByText('身份未知')).toBeInTheDocument();
+    expect(screen.queryByText('风太')).not.toBeInTheDocument();
     expect(screen.getByText('Bot 回复')).toBeInTheDocument();
     expect(screen.getByText('用户消息')).toBeInTheDocument();
     expect(screen.queryByPlaceholderText(/发送消息/)).not.toBeInTheDocument();
@@ -123,8 +125,25 @@ describe('ReadOnlyConversationPanel', () => {
   it('renders flat operator history without requiring a friend profile', () => {
     render(<ReadOnlyConversationPanel {...baseProps} friend={null} />);
     expect(screen.getByText('Bot 回复')).toBeInTheDocument();
-    expect(screen.getByText('用户')).toBeInTheDocument();
+    // 发起人不可识别：占位从「用户」改为「身份未知」（遗留问题：需明确告知不可识别）。
+    expect(screen.getByText('身份未知')).toBeInTheDocument();
     expect(screen.queryByPlaceholderText(/发送消息/)).not.toBeInTheDocument();
+  });
+
+  it('shows an explicit notice when the initiator cannot be identified (遗留问题)', () => {
+    // 默认 mock：useSessionInitiators 恒返回 undefined（会话 ID 无发起人证据段）。
+    const unknown = render(<ReadOnlyConversationPanel {...baseProps} />);
+    // 头部提示条显性告知不可识别，且不再以好友名/「用户」冒充已知身份。
+    expect(
+      screen.getByText('无法识别该会话的发起人身份：历史消息仅按角色展示，用户侧消息不代表实际发言者。'),
+    ).toBeInTheDocument();
+    expect(screen.getByText('身份未知')).toBeInTheDocument();
+    expect(screen.queryByText('风太')).not.toBeInTheDocument();
+    unknown.unmount();
+    // 会话发起人已知时不渲染提示条。
+    jest.mocked(useSessionInitiators).mockReturnValue(() => ({ userId: '123', displayName: '张三' }));
+    render(<ReadOnlyConversationPanel {...baseProps} />);
+    expect(screen.queryByText('无法识别该会话的发起人身份：历史消息仅按角色展示，用户侧消息不代表实际发言者。')).not.toBeInTheDocument();
   });
 
   it('labels user messages with the matched initiator while preserving the Bot and read-only mode', () => {

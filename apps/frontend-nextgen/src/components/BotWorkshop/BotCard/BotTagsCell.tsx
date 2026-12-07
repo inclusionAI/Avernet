@@ -43,6 +43,9 @@ const BotTagsCell: React.FC<BotTagsCellProps> = ({ bot, engineVersionState, onOp
         {bot.deployment === 'local' ? '本地' : '云端'}
       </Badge>
       {bot.serviceMode === 'service' && <Badge tone="neutral">服务化</Badge>}
+      {/* Caller 模式标识（遗留问题：caller Bot 需明确标识+引导）：call_type 由库存 DTO 透传，
+          后端不下发时缺省不渲染、不猜测。 */}
+      {bot.callType?.toLowerCase() === 'caller' && <Badge tone="neutral">Caller</Badge>}
       {onOpenEngineInfo && engineVersionState?.kind === 'select_instance' ? (
         <Button
           variant="ghost"
