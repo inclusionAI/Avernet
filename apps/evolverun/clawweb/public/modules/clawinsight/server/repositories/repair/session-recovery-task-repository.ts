@@ -3,6 +3,7 @@ import { recoveryTaskFinished } from '../../services/repair/session-recovery/sch
 import { readRecoveryScheduleRouting, assertRecoveryScheduleRouting, usesRecoverySchedule, type RecoveryScheduleRouting } from './session-recovery-schedule-migration.js';
 import { SessionRecoveryScheduleRepository } from './session-recovery-schedule-repository.js';
 import { resolveTaskControlPlaneEnvironment, type AgentControlPlaneEnvironment } from "../../services/repair/common/task-control-plane.js";
+import { recoveryEventRemark } from "./recovery-event-remark.js";
 import { createHash } from "node:crypto";
 import type { IDatabase } from "@avernet/clawweb-shared/server/db";
 import { nowForDb } from "@avernet/clawweb-shared/server/db";
@@ -45,7 +46,7 @@ export class SessionRecoveryTaskRepository implements RecoveryTaskStore {
     return this.admission.create(value, async tx => {
       await new EvolveRepository(tx).createTaskWithStep({
         task: { taskId: value.taskId, taskType: "session_recovery", userId: value.request.target.entity_id,
-          botId: value.request.target.bot_id, taskName: "会话自愈", remark: this.eventRemark(value.request.event_id), createdBy: "session-recovery-service", configJson: this.config(value, details) },
+          botId: value.request.target.bot_id, taskName: "会话自愈", remark: recoveryEventRemark(value.request.event_id), createdBy: "session-recovery-service", configJson: this.config(value, details) },
         step: { stepId, stepType: "session_recovery_assess", stepNo: 1, command: "session_recovery" },
       });
       await tx.exec("UPDATE ce_steps SET output_json = ?, status = 'running' WHERE step_id = ?", [JSON.stringify(report), stepId]);
@@ -259,10 +260,9 @@ export class SessionRecoveryTaskRepository implements RecoveryTaskStore {
     }
     return events;
   }
-  private eventRemark(eventId: string): string { return `session-recovery-event:${createHash("sha256").update(eventId).digest("hex")}`; }
   async listForEvent(eventId: string, ownerId: string, isAdmin: boolean): Promise<RecoveryStoredTask[]> {
     const rows = await this.db.query<{ task_id: string }>(
-      "SELECT task_id FROM ce_tasks WHERE task_type = 'session_recovery' AND remark = ? AND (? = 1 OR user_id = ? OR JSON_EXTRACT(config_json, '$.shared') = true) ORDER BY id DESC LIMIT 100", [this.eventRemark(eventId), isAdmin ? 1 : 0, ownerId]);
+      "SELECT task_id FROM ce_tasks WHERE task_type = 'session_recovery' AND remark = ? AND (? = 1 OR user_id = ? OR JSON_EXTRACT(config_json, '$.shared') = true) ORDER BY id DESC LIMIT 100", [recoveryEventRemark(eventId), isAdmin ? 1 : 0, ownerId]);
     return (await Promise.all(rows.map(row => this.find(row.task_id)))).filter((task): task is RecoveryStoredTask => !!task);
   }
   async update(taskId: string, expectedVersion: number, change: (current: RecoveryStoredTask) => RecoveryTaskChange,
@@ -394,7 +394,7 @@ export class SessionRecoveryTaskRepository implements RecoveryTaskStore {
   }
   private config(value: RecoveryStoredTask, detailsRef: ArtifactRef): string {
     const { timeline: _timeline, evidence: _evidence, interventionStatus: _intervention, interventionAuditComplete: _auditCoverage, sessionReadCoverage: _readCoverage, trajectoryIndexReads: _indexReads, plan, delivery: _delivery, judgment: _judgment, ownerRequest, ...state } = value;
-    const json = JSON.stringify({ ...state, artifactStorage: 2, detailsRef,
+    const json = JSON.stringify({ ...state, artifactStorage: 2, detailsRef, displayProjection: { schema: 1, effect: value.judgment?.effect ?? "unknown" },
       ...(ownerRequest ? { ownerRequest: { requestId: ownerRequest.requestId, revision: ownerRequest.revision, status: ownerRequest.status, reason: ownerRequest.reason, resumePhase: ownerRequest.resumePhase, createdAtMs: ownerRequest.createdAtMs } } : {}),
       plan: plan ? { digest: plan.digest, approvedAt: plan.approvedAt, actions: plan.actions.map(action => ({ actionId: action.actionId })) } : null });
     this.validateConfig(json);
@@ -419,6 +419,7 @@ export class SessionRecoveryTaskRepository implements RecoveryTaskStore {
   private async hydrate(db: IDatabase, raw: string, forBootstrap = false): Promise<RecoveryStoredTask> {
     const value = JSON.parse(raw);
     delete value.ownerCardSyncPending;
+    delete value.displayProjection;
     const legacy = value.artifactStorage !== 2;
     const { artifactStorage: _storage, detailsRef, resultDelivery: _oldQueue, pending_results: _oldResults, stoppedResultDelivery, ...state } = value;
     const details = legacy ? { ...value, interventionAuditComplete: undefined } : await this.get(detailsRef) as Pick<RecoveryStoredTask, "plan" | "judgment" | "delivery" | "evidence" | "interventionAuditComplete">;

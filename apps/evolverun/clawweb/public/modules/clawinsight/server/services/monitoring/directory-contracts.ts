@@ -37,6 +37,7 @@ export interface MonitoringReferences {
   readCursor(cursor: string, context: string): string;
 }
 export type BotOption = {
+  hasDiagnosisHistory?: boolean;
   botRef: string; botName: string; botId: string; ownerId: string; env: string;
   activeEngine?: string; botType?: string | null;
   /** Optional host-verified presentation metadata, never configuration authority. */
