@@ -53,6 +53,7 @@ import custom_binding_story  # noqa: E402
 import delivery_fault_isolation_story  # noqa: E402
 import fuse_cards_story  # noqa: E402
 import group_card_story  # noqa: E402
+import group_publication_fixture  # noqa: E402
 import sqlite_story_server  # noqa: E402
 import task_cache_story  # noqa: E402
 
@@ -197,6 +198,19 @@ class PreLaunchSnapshot(unittest.TestCase):
 
 
 class LocalTemplateLaunchSnapshots(PreLaunchSnapshot):
+    def test_group_publication_gateway_and_bcs_use_one_instance_key(self):
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(group_publication_fixture.tempfile, "mkdtemp", return_value=tmp), \
+                mock.patch.object(group_publication_fixture, "reserve_port", return_value=21000):
+            story = group_publication_fixture.GroupPublicationFixture(Path("/nonexistent/bcs"), False)
+            config = story.write_bcs_config(story.gateway_url)
+            self.assertEqual(json.loads(config.read_text())["api"]["auth"], API_AUTH_BLOCK)
+            with mock.patch.object(story, "spawn", side_effect=lambda process: process):
+                gateway = story.start_gateway(Path(tmp) / "gateway.yaml", tls=False)
+            for env in (story.bcs_env(), gateway.env):
+                self.assert_paired_env(env, self.source)
+                self.assertEqual(env[PRINCIPAL_ENV], story.signing_key)
+
     def test_group_card_story(self):
         # group_card delegates its launch to the shared sqlite_story_server
         # helper, so the spawn seam is the helper's Popen.

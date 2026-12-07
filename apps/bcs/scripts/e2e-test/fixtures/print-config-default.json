@@ -387,5 +387,10 @@
     "allowed_profiles": []
   },
   "provider_stream_gray_enabled": false,
-  "provider_stream_gray_created_by": []
+  "provider_stream_gray_created_by": [],
+  "group_publication": {
+    "enabled": false,
+    "public_base_url": null,
+    "documentation_url": null
+  }
 }

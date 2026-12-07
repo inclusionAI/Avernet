@@ -15,6 +15,7 @@ import socket
 import sqlite3
 import ssl
 import subprocess
+import sys
 import tempfile
 import time
 import tomllib
@@ -28,6 +29,9 @@ REPO_ROOT = Path(__file__).resolve().parents[4]
 BCS_DIR = REPO_ROOT / "apps" / "bcs"
 GATEWAY_DIR = REPO_ROOT / "apps" / "gateway"
 BCSFUSE_DIR = REPO_ROOT / "apps" / "bcsfuse"
+
+sys.path.insert(0, str(BCS_DIR / "scripts"))
+from local_principal_env import isolated_principal_env  # noqa: E402
 
 U = (
     "https://github.com/inclusionAI/Avernet/blob/dev/apps/bcs/assets/group-a2a/"
@@ -273,7 +277,7 @@ class GroupPublicationFixture:
         return command
 
     def start_gateway(self, config_path: Path, *, tls: bool) -> Process:
-        env = free_env()
+        env = isolated_principal_env(free_env(), key=self.signing_key)
         env["GATEWAY_CONFIG_PATH"] = str(config_path)
         return self.spawn(
             Process(
@@ -324,12 +328,11 @@ class GroupPublicationFixture:
         return path
 
     def bcs_env(self) -> dict[str, str]:
-        env = free_env()
+        env = isolated_principal_env(free_env(), key=self.signing_key)
         env.update(
             {
                 "SERVER_ENV": "local",
                 "BCS_SECRET_BCSFUSE_WRITER": self.fuse_token,
-                "AVERNET_SECRET_PRINCIPAL_SIGNING_KEY_VALUE": self.signing_key,
                 "BCS_SECRET_BCN_GROUP_SESSION_WS_JWT": self.group_session_key,
             }
         )
