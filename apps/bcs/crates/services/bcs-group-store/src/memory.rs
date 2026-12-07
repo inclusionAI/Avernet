@@ -98,6 +98,17 @@ impl GroupRepoPort for MemoryGroupRepo {
         }))
     }
 
+    async fn read_publication_snapshot(
+        &self,
+        group_id: &str,
+    ) -> ServiceResult<Option<bcs_service_api::types::GroupPublicationSnapshot>> {
+        // Projects from CURRENT state under one read lock pair, matching the
+        // SQL stores' master-source single read; no display cache involved.
+        let groups = self.groups.read().await;
+        let Some(group) = groups.get(group_id) else { return Ok(None); };
+        self.memory_read_publication_snapshot(group).await
+    }
+
     async fn read_card_snapshot(&self, id: &str) -> ServiceResult<Option<bcs_service_api::types::GroupCardSnapshot>> {
         let groups = self.groups.read().await;
         let Some(group) = groups.get(id) else { return Ok(None); };
@@ -261,9 +272,16 @@ impl GroupRepoPort for MemoryGroupRepo {
     async fn upsert(&self, group: DomainGroup) -> ServiceResult<()> {
         self.upsert_with_catalog_labels(group,None).await
     }
-    async fn upsert_with_catalog_labels(&self,group:DomainGroup,labels:Option<bcs_service_api::types::catalog_labels::CatalogLabels>)->ServiceResult<()> {
+    async fn upsert_with_catalog_labels(&self, group:DomainGroup, labels:Option<bcs_service_api::types::catalog_labels::CatalogLabels>)->ServiceResult<()> {
         super::validate_catalog_labels(&group,labels.as_ref())?;
+        super::validate_support_a2a(&group)?;
         let mut groups = self.groups.write().await;
+        // Omitted legacy values preserve the stored switch while the row
+        // stays a publishable public normal group, exactly like the SQL
+        // conflict-clause CASE.
+        let mut group = group;
+        group.support_a2a =
+            publication_state::memory_preserve_support_on_replace(groups.get(&group.id), &group);
         let mut cards = self.card_templates.write().await;
         super::card_template::update_memory_template(&mut cards, &group);
         if let Some(labels)=labels { self.catalog_labels.write().await.insert(group.id.clone(),labels); }
@@ -274,6 +292,7 @@ impl GroupRepoPort for MemoryGroupRepo {
 
     async fn create_with_catalog_labels(&self,group:DomainGroup,labels:Option<bcs_service_api::types::catalog_labels::CatalogLabels>)->ServiceResult<()> {
         super::validate_catalog_labels(&group,labels.as_ref())?;
+        super::validate_support_a2a(&group)?;
         let mut groups=self.groups.write().await;
         if groups.contains_key(&group.id) {return Err(ServiceError::Conflict("Group identity already exists".into()));}
         let mut cards=self.card_templates.write().await;
@@ -294,6 +313,12 @@ impl GroupRepoPort for MemoryGroupRepo {
             .ok_or_else(|| ServiceError::GroupNotFound(id.to_string()))?;
         let mut cards = self.card_templates.write().await;
         super::validate_catalog_labels(group,patch.catalog_labels.as_ref())?;
+        if patch.support_a2a == Some(true) && (group.group_kind != GroupKind::Normal
+            || patch.visibility.as_deref().unwrap_or(&group.visibility) != "public") {
+            return Err(ServiceError::InvalidOperation { message: "support_a2a requires a public normal collaboration group".into(), request_id: None });
+        }
+        if let Some(value) = patch.support_a2a { group.support_a2a = value; }
+        if patch.visibility.as_deref() == Some("private") { group.support_a2a = false; }
         let updates_card = patch.label.is_some() || patch.context.is_some() || patch.catalog_labels.is_some();
         if let Some(labels)=patch.catalog_labels { self.catalog_labels.write().await.insert(id.into(),labels); }
         if let Some(label) = patch.label {
@@ -629,6 +654,7 @@ impl GroupRepoPort for MemoryGroupRepo {
             .get_mut(id)
             .ok_or_else(|| ServiceError::GroupNotFound(id.to_string()))?;
         group.visibility = visibility.to_string();
+        if visibility != "public" { group.support_a2a = false; }
         Ok(())
     }
 
@@ -783,3 +809,6 @@ mod tests;
 #[cfg(test)]
 #[path = "memory_card_tests.rs"]
 mod card_tests;
+
+#[path = "memory_publication.rs"]
+mod publication_state;

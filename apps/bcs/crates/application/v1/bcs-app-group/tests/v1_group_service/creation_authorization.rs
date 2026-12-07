@@ -20,6 +20,7 @@ async fn human_originator_can_create_with_owned_protected_participant() {
                 context: None,
                 opening_message: None,
                 visibility: GroupVisibility::Private,
+                support_a2a: None,
                 driver_bot_uuid: "driver".into(),
                 participants: vec![
                     CreateParticipant {
@@ -76,6 +77,7 @@ async fn human_originator_rejects_non_owned_protected_participant() {
                 context: None,
                 opening_message: None,
                 visibility: GroupVisibility::Private,
+                support_a2a: None,
                 driver_bot_uuid: "driver".into(),
                 participants: vec![CreateParticipant {
                     actor_id: "helper".into(),
@@ -223,6 +225,7 @@ async fn create_group_propagates_quota_lookup_database_failure() {
                 context: None,
                 opening_message: None,
                 visibility: GroupVisibility::Private,
+                support_a2a: None,
                 participants: Vec::new(),
                 collaboration: CollaborationConfiguration::Chat(ChatConfiguration {
                     delivery_policy: GroupDeliveryPolicy {
@@ -258,6 +261,7 @@ async fn create_group_propagates_non_driver_registry_database_failure() {
                 context: None,
                 opening_message: None,
                 visibility: GroupVisibility::Private,
+                support_a2a: None,
                 participants: vec![CreateParticipant {
                     actor_id: "helper".into(),
                     role: ParticipantRole::Consultant,
@@ -352,6 +356,7 @@ async fn create_rejects_non_bot_driver_and_dm_target_with_declared_code() {
                 context: None,
                 opening_message: None,
                 visibility: GroupVisibility::Private,
+                support_a2a: None,
                 driver_bot_uuid: "human_staff-1".into(),
                 participants: Vec::new(),
                 collaboration: CollaborationConfiguration::Chat(ChatConfiguration {

@@ -47,6 +47,17 @@ pub async fn create_group(
         )
         .into_response();
     }
+    if req.support_a2a == Some(true) {
+        let kind = match group_kind_from_str(req.group_kind.as_deref().unwrap_or("normal")) {
+            Ok(kind) => kind,
+            Err(error) => return error.into_response(),
+        };
+        if let Err(reason) = bcs_service_api::types::validate_a2a_group_enable(
+            kind, req.visibility.as_deref().unwrap_or("private"), req.id.as_deref(),
+        ) {
+            return HttpAdapterError::BadRequest(reason).into_response();
+        }
+    }
     if req.event_subscriptions.is_empty() {
         return create_group_without_inline_subscriptions(state, headers, uri, req)
             .await
@@ -182,6 +193,9 @@ pub(crate) async fn create_group_without_inline_subscriptions(
     };
     let cmd = GroupCreateCommand {
         catalog_labels:req.catalog_labels.map(|input|state.services.group_management.normalize_catalog_labels(input)).transpose().map_err(|e|group_use_case_error_to_http(e.into()))?,
+        // The create command resolves the omitted value to a concrete
+        // false here; only an explicit request can persist a true switch.
+        support_a2a: req.support_a2a.unwrap_or(false),
         human_mention_notify_mode: req.human_mention_notify_mode,
         create_initial_session: req.create_initial_session,
         group_id: req.id,

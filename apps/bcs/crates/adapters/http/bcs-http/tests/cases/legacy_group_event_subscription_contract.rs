@@ -97,7 +97,7 @@ fn group_detail() -> GroupDetail {
         version: 1,
         name: Some("Webhook group".into()),
         status: GroupStatus::Active,
-        visibility: GroupVisibility::Private,
+        visibility: GroupVisibility::Public,
         context: Some("diagnostic".into()),
         opening_message: None,
         originator_actor_id: "human_staff-1".into(),
@@ -119,6 +119,7 @@ fn group_detail() -> GroupDetail {
                 bot_final_delivery: BotFinalDelivery::SendToDriver,
             },
         }),
+        support_a2a: true,
         human_mention_notify_mode: bcs_service_api::HumanMentionNotifyMode::All,
         created_at: 1,
         updated_at: 1,
@@ -192,6 +193,8 @@ async fn legacy_create_group_delegates_inline_subscriptions_to_v1_application() 
                     json!({
                         "label": "Webhook group",
                         "human_mention_notify_mode": "driver_bot_only",
+                        "visibility": "public",
+                        "supportA2A": true,
                         "context": "diagnostic",
                         "driver_bot": "driver-bot",
                         "participants": [{
@@ -223,6 +226,7 @@ async fn legacy_create_group_delegates_inline_subscriptions_to_v1_application() 
         .expect("response body");
     let response_json: Value = serde_json::from_slice(&response_body).expect("response JSON");
     assert_eq!(response_json["id"], "group-with-webhook");
+    assert_eq!(response_json["supportA2A"], true);
     assert_eq!(response_json["human_mention_notify_mode"], "all");
 
     let (command, subscriptions) = service
@@ -247,6 +251,7 @@ async fn legacy_create_group_delegates_inline_subscriptions_to_v1_application() 
     match command.group {
         CreateGroupSpec::Collaboration(group) => {
             assert_eq!(group.human_mention_notify_mode, bcs_service_api::HumanMentionNotifyMode::DriverBotOnly);
+            assert_eq!(group.support_a2a, Some(true));
             assert_eq!(group.driver_bot_uuid, "driver-bot");
             assert_eq!(group.participants.len(), 1);
         }

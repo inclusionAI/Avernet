@@ -399,6 +399,7 @@ dependencies = [
  "bcs-fuse-client",
  "bcs-fusion",
  "bcs-group",
+ "bcs-group-a2a-card",
  "bcs-group-context-store",
  "bcs-group-store",
  "bcs-http",
@@ -522,6 +523,7 @@ dependencies = [
  "bcs-db-local",
  "bcs-dist-model",
  "bcs-domain",
+ "bcs-group-a2a-card",
  "bcs-interaction",
  "bcs-message-flow",
  "bcs-message-store",
@@ -586,6 +588,7 @@ dependencies = [
 name = "bcs-api-http"
 version = "0.1.4-beta.3"
 dependencies = [
+ "a2a-lf",
  "async-trait",
  "axum",
  "bcs-app-a2a-bot",
@@ -597,6 +600,7 @@ dependencies = [
  "bcs-config-api",
  "bcs-db-api",
  "bcs-domain",
+ "bcs-group-a2a-card",
  "bcs-network-tracing",
  "bcs-observability",
  "bcs-service-api",
@@ -1976,6 +1980,7 @@ dependencies = [
  "async-trait",
  "bcs-config-api",
  "bcs-fuse-client",
+ "bcs-group-a2a-card",
  "bcs-service-api",
  "bcs-test-support",
  "serde_json",
@@ -2015,6 +2020,15 @@ dependencies = [
  "tokio-test",
  "tracing",
  "uuid",
+]
+
+[[package]]
+name = "bcs-group-a2a-card"
+version = "0.1.4-beta.3"
+dependencies = [
+ "serde",
+ "serde_json",
+ "url",
 ]
 
 [[package]]
@@ -2460,6 +2474,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tracing",
+ "url",
 ]
 
 [[package]]
@@ -2617,7 +2632,7 @@ dependencies = [
 
 [[package]]
 name = "bcs-service-api"
-version = "9.0.0"
+version = "11.0.0"
 dependencies = [
  "async-trait",
  "bcs-config-api",
@@ -2843,6 +2858,7 @@ dependencies = [
  "bcs-edge-permission-store",
  "bcs-fuse-client",
  "bcs-fusion",
+ "bcs-group-a2a-card",
  "bcs-human-notify-api",
  "bcs-jwt",
  "bcs-llm-api",

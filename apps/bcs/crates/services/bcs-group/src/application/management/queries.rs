@@ -41,13 +41,14 @@ impl GroupQueryService for GroupManagement {
         &self,
         cmd: GroupDetailCommand,
     ) -> Result<GroupDetailResult, GroupUseCaseError> {
-        let mut group = self
-            .group
-            .get(&cmd.group_id)
-            .await
-            .ok_or_else(|| ServiceError::GroupNotFound(cmd.group_id.clone()))?;
-        backfill_bot_names(self.registry.as_ref(), &mut group).await;
-        self.with_detail_catalog_labels(group_to_detail(group)).await
+        // A peer may have enabled or withdrawn even a plain Chat group. Read
+        // the committed detail once, not a display cache followed by a refresh.
+        let mut snapshot = self.group.read_detail_snapshot(&cmd.group_id).await?
+            .ok_or_else(|| ServiceError::GroupNotFound(cmd.group_id))?;
+        backfill_bot_names(self.registry.as_ref(), &mut snapshot.group).await;
+        let mut detail = group_to_detail(snapshot.group);
+        detail.catalog_labels = snapshot.catalog_labels;
+        Ok(detail)
     }
 
     async fn list_bot_groups(

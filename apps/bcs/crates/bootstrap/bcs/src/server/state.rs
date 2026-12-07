@@ -9,6 +9,12 @@ pub struct BcsServerState {
     /// Services bundle.
     pub services: Services,
 
+    /// The SAME in-memory Group repo the in-memory/dev host builds on, for
+    /// seeding committed group rows in embedded tests. Absent on durable and external-plugin
+    /// builds. Test-profile-only seam, never consulted by production code.
+    #[cfg(any(test, feature = "test-utils"))]
+    pub memory_group_repo: Option<Arc<bcs_group_store::MemoryGroupRepo>>,
+
     /// Run channel manager for routing events back to clients (legacy, fallback).
     pub run_channels: Arc<RunChannelManager>,
 

@@ -285,6 +285,12 @@ pub struct CollaborationGroupDetail {
     #[serde(default)]
     pub driver_bot_owner_name: Option<String>,
     pub collaboration: CollaborationConfiguration,
+    /// Whether this normal collaboration Group is configured as an A2A
+    /// Agent (group A2A publication spec §3). The wire key is exactly
+    /// `supportA2A` on both HTTP management entries; every collaboration
+    /// detail reports the actual persisted value.
+    #[serde(rename = "supportA2A", default)]
+    pub support_a2a: bool,
     pub human_mention_notify_mode: HumanMentionNotifyMode,
     pub created_at: u64,
     pub updated_at: u64,
@@ -385,6 +391,12 @@ pub struct CreateCollaborationGroup {
     pub context: Option<String>,
     pub opening_message: Option<OpeningMessage>,
     pub visibility: GroupVisibility,
+    /// Whether the new Group is configured as an A2A Agent. `None` means
+    /// omitted (resolved to `false` at command assembly); `Some(true)` is
+    /// only legal on a `public` `normal` collaboration Group — the V1
+    /// normal create is fixed to `private`, so an explicit enable is
+    /// rejected there without any Group write.
+    pub support_a2a: Option<bool>,
     pub driver_bot_uuid: String,
     pub participants: Vec<CreateParticipant>,
     pub collaboration: CollaborationConfiguration,
@@ -537,11 +549,34 @@ pub struct GroupPatch {
     /// `None` leaves the stored Group value unchanged; `Some(mode)` overwrites it.
     /// `null` is rejected at the HTTP boundary; there is no "clear to null" state.
     pub human_mention_notify_mode: Option<HumanMentionNotifyMode>,
+    /// Whether the Group is configured as an A2A Agent (group A2A
+    /// publication spec §3). `None` preserves the stored switch — there is
+    /// deliberately no `unwrap_or(false)` on the PATCH path. `Some(true)` is
+    /// only legal while the final Group stays a `public` `normal`
+    /// collaboration Group; a PATCH that makes it private in the same
+    /// request rejects `true` and clears a stored `true` automatically.
+    pub support_a2a: Option<bool>,
 }
 
 impl GroupPatch {
     pub fn is_empty(&self) -> bool {
         self.catalog_labels.is_none()
+            && self.name.is_none()
+            && self.context.is_none()
+            && self.opening_message.is_none()
+            && self.visibility.is_none()
+            && self.delivery_policy.is_none()
+            && self.human_mention_notify_mode.is_none()
+            && self.support_a2a.is_none()
+    }
+
+    /// The standalone A2A withdrawal request: the body carried exactly
+    /// `{"supportA2A": false}` and nothing else (spec §3 switch constraint
+    /// 2). Mixed requests and any other field combination stay on the
+    /// ordinary update use case.
+    pub fn is_a2a_withdrawal_only(&self) -> bool {
+        self.support_a2a == Some(false)
+            && self.catalog_labels.is_none()
             && self.name.is_none()
             && self.context.is_none()
             && self.opening_message.is_none()
@@ -596,6 +631,31 @@ pub struct DeleteResult {
     pub deleted: bool,
 }
 
+/// Command for the standalone A2A withdrawal use case: a management PATCH
+/// whose body carried exactly `{"supportA2A": false}` (spec §3 switch
+/// constraint 2). It reuses the ordinary Group management authorization and
+/// never requires a default FSM definition, a Runner, or a post-commit
+/// detail re-read.
+#[derive(Debug, Clone)]
+pub struct DisableGroupA2a {
+    pub caller: AuthenticatedCaller,
+    pub group_id: String,
+}
+
+/// Receipt for the standalone A2A withdrawal commit. `version` is the
+/// Group version the commit locked (an already-closed Group reports its
+/// current version without advancing it), not any catalog revision.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GroupA2aSettingReceipt {
+    pub group_id: String,
+    pub version: i32,
+    pub visibility: GroupVisibility,
+    /// Wire key `supportA2A`: the switch value committed by this request —
+    /// `false` for the withdrawal, and still `false` on a repeated close.
+    #[serde(rename = "supportA2A")]
+    pub support_a2a: bool,
+}
+
 #[async_trait]
 pub trait GroupService: Send + Sync {
     async fn list_groups(
@@ -647,6 +707,21 @@ pub trait GroupService: Send + Sync {
     async fn get(&self, query: GetGroup) -> Result<GroupDetail, ApplicationError>;
 
     async fn update(&self, command: UpdateGroup) -> Result<GroupDetail, ApplicationError>;
+
+    /// Standalone A2A withdrawal (spec §3 switch constraint 2): disables the
+    /// switch on the row its commit locks and returns the committed receipt.
+    /// Implementations must reuse the ordinary Group management
+    /// authorization and must not require a default StateMachine
+    /// definition, a Runner, or a post-commit detail re-read.
+    async fn disable_a2a(
+        &self,
+        command: DisableGroupA2a,
+    ) -> Result<GroupA2aSettingReceipt, ApplicationError> {
+        let _ = command;
+        Err(ApplicationError::internal(
+            "group A2A withdrawal is not configured",
+        ))
+    }
 
     async fn delete(&self, command: DeleteGroup) -> Result<DeleteResult, ApplicationError>;
 

@@ -17,6 +17,7 @@ use bcs_service_api::application::v1::{
     ManagerWorkerConfiguration, Membership, MembershipFilter,
     NormalGroupSummary, Page, Participant as V1Participant, ParticipantSummary,
     PreparedGroupEventSubscriptions,
+    DisableGroupA2a, GroupA2aSettingReceipt,
     Principal,
     StateMachineConfiguration, StateMachineDefinition, StateMachineDefinitionReference,
     StateMachineParticipantBinding, UpdateGroup, UpdateGroupParticipant,
@@ -395,8 +396,13 @@ impl GroupProvisioningReconciler {
 mod authorization;
 mod avatar;
 mod create;
+mod group_a2a;
 mod projections;
+mod publication;
 mod service;
+
+pub use group_a2a::{GROUP_EXECUTION_NOT_CONFIGURED, GroupCallServiceImpl, UnconfiguredGroupExecution};
+pub use publication::GroupPublicationServiceImpl;
 
 #[cfg(test)]
 mod tests;

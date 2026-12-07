@@ -240,6 +240,7 @@ async fn list_groups_filters_by_visibility() {
         group_kind: None,
         group_strategy: None,
         visibility: Some("public".to_string()),
+        support_a2a: false,
         provisioning: false,
     };
     service.create_group(cmd2).await.unwrap();

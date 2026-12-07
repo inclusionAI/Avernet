@@ -154,6 +154,19 @@ pub struct CreateGroupRequest {
     /// any actor to create sessions.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub visibility: Option<String>,
+    /// Whether this Group is configured as an A2A Agent. The wire key is
+    /// exactly `supportA2A`. Omission resolves to `false` at command
+    /// assembly; an explicit `true` is only legal for a `public` `normal`
+    /// Group with a routable ASCII `[A-Za-z0-9_-]{1,64}` id and is rejected
+    /// before any DM pair reuse, definition save, or Group write.
+    /// `null` and non-boolean values are rejected.
+    #[serde(
+        rename = "supportA2A",
+        default,
+        deserialize_with = "deserialize_present_non_null",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub support_a2a: Option<bool>,
     /// Event Subscriptions provisioned atomically with this Group.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub event_subscriptions: Vec<InlineGroupEventSubscriptionInfo>,
@@ -161,6 +174,14 @@ pub struct CreateGroupRequest {
 
 fn default_create_initial_session() -> bool {
     true
+}
+
+fn deserialize_present_non_null<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    T::deserialize(deserializer).map(Some)
 }
 
 /// Response from group creation.
@@ -311,6 +332,47 @@ mod tests {
         .expect("create response session alias should deserialize");
         assert_eq!(created.session_id.as_deref(), Some("group_1:initial"));
 
+    }
+
+    #[test]
+    fn create_group_request_support_a2_a_defaults_none_and_keeps_present_values() {
+        let omitted: CreateGroupRequest = serde_json::from_value(serde_json::json!({
+            "driver_bot": "driver"
+        }))
+        .expect("omitted");
+        assert_eq!(omitted.support_a2a, None);
+
+        for value in [true, false] {
+            let request: CreateGroupRequest = serde_json::from_value(serde_json::json!({
+                "driver_bot": "driver",
+                "supportA2A": value
+            }))
+            .expect("explicit boolean");
+            assert_eq!(request.support_a2a, Some(value));
+        }
+
+        // The legacy create body does not reject unknown fields (historical
+        // clients send extra keys), so the snake_case spelling is simply
+        // ignored — it never reaches the switch.
+        let misspelled: CreateGroupRequest = serde_json::from_value(serde_json::json!({
+            "driver_bot": "driver",
+            "support_a2a": true
+        }))
+        .expect("unknown fields are tolerated on the legacy body");
+        assert_eq!(misspelled.support_a2a, None);
+    }
+
+    #[test]
+    fn create_group_request_rejects_null_and_non_boolean_support_a2_a() {
+        for value in [serde_json::Value::Null, serde_json::json!("true"), serde_json::json!(0)] {
+            assert!(
+                serde_json::from_value::<CreateGroupRequest>(serde_json::json!({
+                    "driver_bot": "driver",
+                    "supportA2A": value
+                }))
+                .is_err()
+            );
+        }
     }
 
     #[test]

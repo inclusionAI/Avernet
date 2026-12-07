@@ -24,7 +24,7 @@ impl MySqlGroupStore {
                 gs.service_group_uuid, gs.service_mode, gs.version, gs.record_status, \
                 {} AS created_ts, {} AS updated_ts, \
                 gp2.actor_kind AS p_actor_kind, gp2.mode AS p_mode, gp2.tags_json AS p_tags_json, gp2.message_view_scope AS p_message_view_scope, \
-                gs.group_kind AS g_group_kind, gs.dm_pair_key AS g_dm_pair_key, gs.group_strategy, gs.visibility, gs.human_mention_notify_mode \
+                gs.group_kind AS g_group_kind, gs.dm_pair_key AS g_dm_pair_key, gs.group_strategy, gs.visibility, gs.human_mention_notify_mode, gs.support_a2a \
              FROM bcs_group_participants gp \
              JOIN bcs_groups gs ON gp.group_id = gs.group_id AND gs.env = ? \
              JOIN bcs_group_participants gp2 ON gs.group_id = gp2.group_id AND gp2.env = ? \
@@ -154,7 +154,7 @@ impl MySqlGroupStore {
                 gs.service_group_uuid, gs.service_mode, gs.version, gs.record_status, \
                 {} AS created_ts, {} AS updated_ts, \
                 gp2.actor_kind AS p_actor_kind, gp2.mode AS p_mode, gp2.tags_json AS p_tags_json, gp2.message_view_scope AS p_message_view_scope, \
-                gs.group_kind AS g_group_kind, gs.dm_pair_key AS g_dm_pair_key, gs.group_strategy, gs.visibility, gs.human_mention_notify_mode \
+                gs.group_kind AS g_group_kind, gs.dm_pair_key AS g_dm_pair_key, gs.group_strategy, gs.visibility, gs.human_mention_notify_mode, gs.support_a2a \
              FROM bcs_group_participants gp \
              JOIN bcs_groups gs ON gp.group_id = gs.group_id AND gs.env = ? \
              JOIN bcs_group_participants gp2 ON gs.group_id = gp2.group_id AND gp2.env = ? \
@@ -250,11 +250,11 @@ impl MySqlGroupStore {
                     gp2.bot_uuid, gp2.role, gs.routing_policy_json, gs.context, gs.opening_message_json, \
                     gs.service_group_uuid, gs.service_mode, gs.version, gs.record_status, \
                     gs.created_ts, gs.updated_ts, \
-                    gp2.actor_kind, gp2.mode, gp2.tags_json, gs.group_kind, gs.dm_pair_key, gs.group_strategy, gs.visibility, gs.human_mention_notify_mode \
+                    gp2.actor_kind, gp2.mode, gp2.tags_json, gs.group_kind, gs.dm_pair_key, gs.group_strategy, gs.visibility, gs.human_mention_notify_mode, gs.support_a2a \
              FROM (SELECT DISTINCT g.group_id, g.label, g.status, g.driver_bot, g.originator, g.routing_policy_json, g.context, g.opening_message_json, \
                           g.service_group_uuid, g.service_mode, g.version, g.record_status, \
                           {} AS created_ts, {} AS updated_ts, \
-                          g.group_kind, g.dm_pair_key, g.group_strategy, g.visibility, g.human_mention_notify_mode \
+                          g.group_kind, g.dm_pair_key, g.group_strategy, g.visibility, g.human_mention_notify_mode, g.support_a2a \
                    FROM bcs_groups g \
                    JOIN bcs_group_participants gp ON g.group_id = gp.group_id AND gp.env = ? \
                    WHERE gp.bot_uuid = ? AND g.env = ? \

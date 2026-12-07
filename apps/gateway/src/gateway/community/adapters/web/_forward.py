@@ -59,6 +59,82 @@ def _error(
     return error_response(request, status, message, subcode=subcode, headers=headers)
 
 
+# The public group A2A binding (spec §5): the caller parameter travels in
+# ONE single-valued `BCS-Group-Caller-Params` header; the routed operation
+# paths live under this prefix and speak the A2A error contract, never the
+# management envelope.
+_GROUP_A2A_PREFIX = "/api/v1/collaboration/a2a/"
+_GROUP_CALLER_PARAMS_HEADER = "bcs-group-caller-params"
+_A2A_EXTENSIONS_HEADER = "a2a-extensions"
+
+
+def _a2a_error(
+    reason: str,
+    message: str,
+    *,
+    status: str = "INVALID_ARGUMENT",
+    domain: str = "bcs.avernet.com",
+) -> JSONResponse:
+    """The spec §5/§11.6 error body the group operation surface answers.
+
+    `error.code` mirrors the HTTP number, `status` the canonical A2A status
+    name; the `google.rpc.ErrorInfo` detail carries the typed reason and —
+    distinguishing standard from BCS reasons — its owning domain. Used by
+    the gateway only for conditions it must itself reject before any
+    upstream byte is sent.
+    """
+    body: dict[str, object] = {
+        "error": {
+            "code": 400,
+            "status": status,
+            "message": message,
+            "details": [
+                {
+                    "@type": "type.googleapis.com/google.rpc.ErrorInfo",
+                    "reason": reason,
+                    "domain": domain,
+                }
+            ],
+        }
+    }
+    return JSONResponse(body, status_code=400, headers={"cache-control": "no-store"})
+
+
+def _group_a2a_header_guard(request: Request) -> JSONResponse | None:
+    """Reject ambiguous single-valued headers before any dict conversion.
+
+    `BCS-Group-Caller-Params` is single-valued: the RAW ASGI header list is
+    checked here — before any dict construction could silently keep only
+    the last line — and two copies are rejected even when identical: an
+    injected `_bundle`-style 401 or a silent pick of one value would
+    misreport an ambiguous call. Returns the 400 to answer, or `None`.
+    """
+    if len(request.headers.getlist("a2a-version")) > 1:
+        # Discovery does not negotiate a wire version. A task whose opaque
+        # ID happens to be "agent-card.json" is still an operation.
+        match request.scope["path"].removeprefix(_GROUP_A2A_PREFIX).split("/"):
+            case ["groups", _, "agent-card.json"]:
+                pass
+            case _:
+                return _a2a_error(
+                    "VERSION_NOT_SUPPORTED",
+                    "A2A-Version 1.0 is required",
+                    status="FAILED_PRECONDITION",
+                    domain="a2a-protocol.org",
+                )
+    if len(request.headers.getlist(_GROUP_CALLER_PARAMS_HEADER)) > 1:
+        logger.warning(
+            "ambiguous %s header on %s; refusing before forwarding",
+            _GROUP_CALLER_PARAMS_HEADER,
+            request.url.path,
+        )
+        return _a2a_error(
+            "INVALID_CALL_PARAMETERS",
+            "The single BCS-Group-Caller-Params header must not be repeated",
+        )
+    return None
+
+
 def _bundle(connection: HTTPConnection) -> CredentialBundle:
     """Credentials as they arrived, for any connection kind.
 
@@ -82,11 +158,24 @@ def _bundle(connection: HTTPConnection) -> CredentialBundle:
     )
 
 
+def _forward_headers(request: Request) -> dict[str, str]:
+    """Strip inbound-only headers and preserve all group A2A list-header values."""
+    headers = {
+        k: v for k, v in request.headers.items() if k.lower() not in _INBOUND_STRIP
+    }
+    if request.url.path.startswith(_GROUP_A2A_PREFIX):
+        for name in (_A2A_EXTENSIONS_HEADER, "accept"):
+            lines = request.headers.getlist(name)
+            if len(lines) > 1:
+                headers[name] = ",".join(line.strip() for line in lines)
+    return headers
+
+
 def _target_url(base_url: str, path: str, request: Request) -> str:
     """The upstream URL for *path* — the domain's, already rewritten if it
     declares one; otherwise the caller's path verbatim."""
     base = base_url.rstrip("/")
-    query = request.url.query
+    query = request.scope.get("query_string", b"").decode("latin-1")
     return f"{base}{path}" + (f"?{query}" if query else "")
 
 
@@ -224,7 +313,23 @@ async def forward_request(request: Request) -> Response:
         logger.info("no route for %s %s", request.method, path)
         return _error(request, 404, 1, "no route for path")
     server = domain.server
-    upstream_path = domain.upstream_path(path)
+    forward_path = path
+    if path.startswith(_GROUP_A2A_PREFIX):
+        header_error = _group_a2a_header_guard(request)
+        if header_error is not None:
+            return header_error
+        # Route and authenticate on the decoded path, but preserve escaped
+        # delimiters in opaque task IDs when sending the request upstream.
+        raw = request.scope.get("raw_path")
+        if isinstance(raw, bytes):
+            forward_path = raw.split(b"?", 1)[0].decode("latin-1")
+        if (
+            not forward_path.startswith(_GROUP_A2A_PREFIX)
+            or not domain.raw_path_agrees(forward_path)
+            or any(part in (".", "..") for part in request.scope["path"].split("/"))
+        ):
+            return _a2a_error("INVALID_CALL_PARAMETERS", "Ambiguous group A2A path")
+    upstream_path = domain.upstream_path(forward_path)
 
     try:
         identities = await request.app.state.authenticator.authenticate(
@@ -270,13 +375,10 @@ async def forward_request(request: Request) -> Response:
             ForwardRequest(
                 method=request.method,
                 url=_target_url(server.http_base_url, upstream_path, request),
-                # Drop Host (httpx sets it from the upstream URL) and any
-                # caller-supplied X-Avernet-Principal (forgery guard).
-                headers={
-                    k: v
-                    for k, v in request.headers.items()
-                    if k.lower() not in _INBOUND_STRIP
-                },
+                # Drop Host (httpx sets it from the upstream URL), any forged
+                # X-Avernet-Principal, and merge the A2A-Extensions list
+                # lines (never collapse to the last line).
+                headers=_forward_headers(request),
             ),
             identities,
             signer=request.app.state.principal_signer,

@@ -392,6 +392,7 @@ async fn test_chinese_name_mentions() {
         version: 1,
         record_status: "active".to_string(),
         visibility: "private".to_string(),
+        support_a2a: false,
     };
 
     let decision = router

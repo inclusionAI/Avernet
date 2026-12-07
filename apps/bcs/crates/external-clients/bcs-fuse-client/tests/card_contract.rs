@@ -4,6 +4,10 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 
 async fn endpoint(status: &str, body: Value) -> (FuseClient, tokio::task::JoinHandle<(String, Value)>) {
+    raw_endpoint(status, body.to_string()).await
+}
+
+async fn raw_endpoint(status: &str, body: String) -> (FuseClient, tokio::task::JoinHandle<(String, Value)>) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let mut config = bcs_fuse_client::BcsFuseConfig {
         url: format!("http://{}/", listener.local_addr().unwrap()), ..Default::default()
@@ -35,7 +39,6 @@ async fn endpoint(status: &str, body: Value) -> (FuseClient, tokio::task::JoinHa
             bytes.extend_from_slice(&chunk[..count]);
         }
         let request = if size == 0 { Value::Null } else { serde_json::from_slice(&bytes[end..end + size]).unwrap() };
-        let body = body.to_string();
         socket.write_all(format!("HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).as_bytes()).await.unwrap();
         (headers.lines().next().unwrap().to_owned(), request)
     });
@@ -82,5 +85,47 @@ async fn delete_accepts_fuse_ack_but_not_missing_route() {
     assert!(body.is_null());
     let (client, task) = endpoint("404 Not Found", json!({"detail":"Not Found"})).await;
     assert!(client.delete_card("bot:1").await.is_err());
+    task.await.unwrap();
+}
+
+#[tokio::test]
+async fn get_card_reads_the_source_card_and_only_known_resource_misses_mean_absent() {
+    let (client, task) = endpoint("200 OK", json!({
+        "resource_type": "group",
+        "labels": {"visibility": ["public"]},
+        "card": {"name": "Billing", "groupId": "grp"},
+        "card_version": 3
+    })).await;
+    let source = client.get_card("group:billing").await.unwrap().unwrap();
+    assert_eq!(source.card["groupId"], "grp");
+    assert_eq!(source.resource_type, "group");
+    assert_eq!(
+        serde_json::to_value(&source.labels).unwrap()["visibility"],
+        json!(["public"])
+    );
+    assert_eq!(source.card_version, 3);
+    let (line, _) = task.await.unwrap();
+    assert_eq!(line, "GET /api/v2/agent-cards/group:billing HTTP/1.1");
+
+    // A resource-level 404 from the verified target is a confirmed absent.
+    let (client, task) = endpoint("404 Not Found", json!({"detail":"Card not found"})).await;
+    assert!(client.get_card("absent").await.unwrap().is_none());
+    task.await.unwrap();
+
+    // A route-level 404 (unknown endpoint) is an error, not an absent card.
+    let (client, task) = raw_endpoint("404 Not Found", "<html>private upstream page</html>".into()).await;
+    let error = client.get_card("absent").await.unwrap_err();
+    assert!(matches!(error, bcs_fuse_client::FuseClientError::HttpError(ref message)
+        if message == "HTTP status 404: unrecognized catalog response"));
+    task.await.unwrap();
+
+    // A permission failure or undecodable body stays an error: neither
+    // proves the card is absent, and a publisher must not DELETE on a read
+    // fault.
+    let (client, task) = endpoint("403 Forbidden", json!({"detail": "forbidden"})).await;
+    assert!(client.get_card("locked").await.is_err());
+    task.await.unwrap();
+    let (client, task) = endpoint("200 OK", json!({"detail": "Not Found"})).await;
+    assert!(client.get_card("undecodable").await.is_err());
     task.await.unwrap();
 }

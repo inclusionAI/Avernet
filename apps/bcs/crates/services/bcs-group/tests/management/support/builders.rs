@@ -22,6 +22,7 @@ pub(super) fn create_cmd(
         group_kind: None,
         group_strategy: None,
         visibility: None,
+        support_a2a: false,
         provisioning: false,
     }
 }

@@ -160,6 +160,10 @@ impl BcsServer {
             store.bind_group_scope_source(group_repo.clone(), Arc::downgrade(&provider_repos.bot_providers));
         }
         let group_metrics_snapshot: Arc<dyn GroupMetricsSnapshotPort> = group_repo.clone();
+        // Retained for the in-memory test seam in `BcsServerState` (feature
+        // `test-utils` only); production paths never read it back.
+        #[cfg(any(test, feature = "test-utils"))]
+        let memory_group_repo = Some(group_repo.clone());
         let group_repo_for_session: Arc<dyn GroupRepoPort> = group_repo.clone();
         let sessions = Arc::new(
             GroupCore::with_repo(group_repo).with_catalog_changes(card_changes.clone().map(|queue| queue as Arc<dyn bcs_service_api::port::CatalogChangePort>)).with_collaboration_registry(bot_registry.clone()).with_policy_gate(provider_repos.memory_store.as_ref().expect("memory Provider store").policy_gate()).with_event_record_factory(group_event_factory.clone()),
@@ -618,6 +622,7 @@ impl BcsServer {
             bot_authority.hook.clone(),
             bot_authority.core.clone(),
         );
+        let openapi_v1 = attach_group_publication(&config, openapi_v1, sessions.clone());
 
         // Build services bundle
         let message_flow = maybe_wrap_message_flow(&config, message_flow);
@@ -778,9 +783,36 @@ impl BcsServer {
             admin_invocation_runs,
             connect_service,
             admission_service: Arc::new(bcs_test_support::NoopAdmissionService),
+            #[cfg(any(test, feature = "test-utils"))]
+            memory_group_repo,
         });
 
         Self { config, state, v1_tracer: None }
     }
+}
 
+#[cfg(any(test, feature = "test-utils"))]
+impl BcsServer {
+    /// Test-profile-only recorder seam over the group A2A execution service
+    /// (group A2A publication spec §5, acceptance A6): substitute the
+    /// seam BEFORE the HTTP router is built. Production code never calls
+    /// this — the production composition root installs
+    /// `UnconfiguredGroupExecution` through `attach_group_publication`.
+    pub fn with_group_execution_for_tests(
+        mut self,
+        execution: std::sync::Arc<
+            dyn bcs_service_api::application::group_a2a::GroupExecutionService,
+        >,
+    ) -> Self {
+        let state = std::sync::Arc::get_mut(&mut self.state)
+            .expect("the constructor hands over the sole state reference");
+        let publication = state.openapi_v1.group_publication.clone();
+        let publication = publication
+            .expect("the publication entry must be configured before substituting the seam");
+        state.openapi_v1 =
+            state.openapi_v1.clone().with_group_call(Arc::new(
+                bcs_app_group::GroupCallServiceImpl::new(publication, execution),
+            ));
+        self
+    }
 }

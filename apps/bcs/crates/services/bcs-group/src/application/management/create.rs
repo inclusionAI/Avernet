@@ -241,10 +241,20 @@ impl GroupManagement {
             }
             self.ensure_all_bots_public(&group.participants).await?;
         }
-        group.visibility = visibility;
+        group.visibility = visibility.clone();
 
         if collaboration_owner.is_some() {
             if group.visibility != "private" { return Err(GroupUseCaseError::Forbidden("same_owner groups must remain private".into())); }
+        }
+
+        // Manual A2A enablement on create (spec §3): judged by this write's
+        // final kind/visibility, never by strategy, and the raw Group id —
+        // explicit or generated — must be routable. Both gates run before
+        // any Group, Session, or definition write.
+        if cmd.support_a2a {
+            bcs_service_api::types::validate_a2a_group_enable(group.group_kind, &visibility, Some(&group_id))
+                .map_err(GroupUseCaseError::InvalidProposal)?;
+            group.support_a2a = true;
         }
 
         self.group.create_with_catalog_labels(group.clone(),cmd.catalog_labels).await.map_err(|error|match error {

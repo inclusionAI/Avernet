@@ -21,7 +21,7 @@ use bcs_service_api::application::v1::{
     ListGroups, ListPublicGroups, MembershipFilter,
     GroupListSort,
     DirectMessageGroupSummary, Membership, NormalGroupSummary, Page, Participant,
-    UpdateGroup, UpdateGroupParticipant,
+    DisableGroupA2a, GroupA2aSettingReceipt, UpdateGroup, UpdateGroupParticipant,
 };
 use bcs_service_api::application::v1::{
     AddSessionParticipant, CompleteSession, CreateSession, CreateSessionOutcome, DeleteSession,
@@ -71,6 +71,7 @@ struct FakeGroupService {
     initial_run: Mutex<Option<InitialGroupRun>>,
     get: Mutex<Option<GetGroup>>,
     updated: Mutex<Option<UpdateGroup>>,
+    disabled: Mutex<Option<DisableGroupA2a>>,
     deleted: Mutex<Option<DeleteGroup>>,
     added_participant: Mutex<Option<AddGroupParticipant>>,
     updated_participant: Mutex<Option<UpdateGroupParticipant>>,
@@ -178,6 +179,19 @@ impl GroupService for FakeGroupService {
             .expect("detail lock")
             .clone()
             .unwrap_or_else(group_detail))
+    }
+
+    async fn disable_a2a(
+        &self,
+        command: DisableGroupA2a,
+    ) -> Result<GroupA2aSettingReceipt, ApplicationError> {
+        *self.disabled.lock().expect("disable lock") = Some(command);
+        Ok(GroupA2aSettingReceipt {
+            group_id: "group-1".into(),
+            version: 2,
+            visibility: GroupVisibility::Public,
+            support_a2a: false,
+        })
     }
 
     async fn delete(&self, command: DeleteGroup) -> Result<DeleteResult, ApplicationError> {
@@ -466,6 +480,7 @@ fn group_detail() -> GroupDetail {
                 bot_final_delivery: BotFinalDelivery::SendToDriver,
             },
         }),
+        support_a2a: false,
         human_mention_notify_mode: bcs_service_api::HumanMentionNotifyMode::All,
         created_at: 1,
         updated_at: 2,
@@ -557,6 +572,9 @@ mod driver_metadata;
 
 #[path = "group_routes/create_notify_mode.rs"]
 mod create_notify_mode;
+
+#[path = "group_routes/a2a_setting.rs"]
+mod a2a_setting;
 
 
 #[tokio::test]

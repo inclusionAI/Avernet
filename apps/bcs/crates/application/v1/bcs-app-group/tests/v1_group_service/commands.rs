@@ -10,6 +10,7 @@ pub(super) fn collaboration_create_command() -> CreateGroup {
             context: None,
             opening_message: None,
             visibility: GroupVisibility::Private,
+            support_a2a: None,
             driver_bot_uuid: "driver".to_string(),
             participants: Vec::new(),
             collaboration: CollaborationConfiguration::Chat(ChatConfiguration {

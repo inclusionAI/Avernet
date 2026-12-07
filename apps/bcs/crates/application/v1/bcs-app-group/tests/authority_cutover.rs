@@ -336,6 +336,7 @@ async fn create_sponsors_controlled_bot_without_friendship() {
                 context: None,
                 opening_message: None,
                 visibility: GroupVisibility::Private,
+                support_a2a: None,
                 driver_bot_uuid: "driver".into(),
                 participants: vec![application_v1::CreateParticipant {
                     actor_id: "sponsor".into(),
