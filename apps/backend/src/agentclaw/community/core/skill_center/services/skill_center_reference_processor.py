@@ -30,6 +30,9 @@ from agentclaw.community.core.skill_center.reference_contract import (
     SkillCenterReferenceStatus,
     TERMINAL_REFERENCE_STATUSES,
 )
+from agentclaw.community.core.skill_center.runtime_projection_contract import (
+    CENTER_RUNTIME_RESTART_REQUIRED,
+)
 from agentclaw.community.core.skill_center.skill_package import (
     SkillManifestMissingError,
     SkillManifestMultipleError,
@@ -377,6 +380,9 @@ class SkillCenterReferenceProcessor:
         skill_ids = tuple(
             sorted((str(item.resolved_skill_id) for item in ready), key=int)
         )
+        reconcile_existing = any(
+            item.status is SkillCenterReferenceStatus.PROJECTING_RUNTIME for item in ready
+        )
         try:
             target = self._skill_sets.get_set(
                 bot_id=batch.bot_id,
@@ -408,6 +414,7 @@ class SkillCenterReferenceProcessor:
                         user_id=batch.actor_id,
                         set_id=batch.skill_set_id,
                         skill_ids=skill_ids,
+                        reconcile_existing=reconcile_existing,
                     )
                     break
                 except SkillSetControlPlaneConflictError as exc:
@@ -452,10 +459,15 @@ class SkillCenterReferenceProcessor:
                     _final_add_error_code(error),
                 )
                 continue
+            needs_restart = any(
+                issue.get("code") == CENTER_RUNTIME_RESTART_REQUIRED
+                for issue in (outcome.runtime_projection or {}).get("issues", ())
+            )
             self._references.update_item(
                 env=batch.env,
                 reference_id=item.reference_id,
                 status=SkillCenterReferenceStatus.COMPLETED,
+                runtime_notice_code=CENTER_RUNTIME_RESTART_REQUIRED if needs_restart else None,
                 error_code=None,
                 error_message=None,
             )

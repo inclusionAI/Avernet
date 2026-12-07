@@ -62,6 +62,9 @@ from agentclaw.community.core.skill_center.factories import SkillServiceFactory
 from agentclaw.community.core.skill_center.services.skill_symlink_listener import (
     SkillSymlinkListener,
 )
+from agentclaw.community.core.skill_center.services.runtime_projections.legacy_center_restart import (
+    LegacyCenterRestartCheck,
+)
 from agentclaw.community.core.skill_center.services.runtime_projections.per_domain import (
     PerDomainRuntimeProjection,
 )
@@ -90,12 +93,14 @@ def test_skill_runtime_delivery_is_wired_only_into_per_domain_projection() -> No
     pool_layouts = MagicMock(spec=SkillsPoolLayoutRepositoryProtocol)
     device_contexts = MagicMock(spec=DeviceContextResolver)
     center_content = MagicMock(spec=CenterContentDistribution)
+    legacy_center_restart = MagicMock(spec=LegacyCenterRestartCheck)
 
     registry = SkillCenterModule().engine_runtime_projection_registry(
         pool_runtime=pool_runtime,
         pool_layouts=pool_layouts,
         device_contexts=device_contexts,
         center_content=center_content,
+        legacy_center_restart=legacy_center_restart,
     )
 
     per_domain = registry.for_engine("openclaw")
@@ -105,6 +110,7 @@ def test_skill_runtime_delivery_is_wired_only_into_per_domain_projection() -> No
     assert per_domain._skill_delivery._pool_layouts is pool_layouts
     assert per_domain._skill_delivery._device_contexts is device_contexts
     assert per_domain._skill_delivery._center_content is center_content
+    assert per_domain._skill_delivery._legacy_center_restart is legacy_center_restart
     assert isinstance(registry.for_engine("teclaw"), WholeArtifactRuntimeProjection)
 
 

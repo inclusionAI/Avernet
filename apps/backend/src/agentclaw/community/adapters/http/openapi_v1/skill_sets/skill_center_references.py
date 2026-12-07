@@ -14,6 +14,9 @@ from agentclaw.community.adapters.http.openapi_v1.engine_runtime.params import O
 from agentclaw.community.adapters.http.openapi_v1.enums import _DocumentedEnum
 from agentclaw.community.adapters.http.openapi_v1.principal import UserIdDep
 from agentclaw.community.adapters.http.openapi_v1.responses import envelope, envelope_errors, page
+from agentclaw.community.adapters.http.openapi_v1.schemas_runtime_projection import (
+    RuntimeProjectionResult,
+)
 from agentclaw.community.api.skill_center_reference_service import (
     SkillCenterReferenceItem,
     SkillCenterReferenceServiceProtocol,
@@ -103,6 +106,10 @@ class SkillCenterReferenceResponse(BaseModel):
     error_message: str | None = Field(
         description="Public failure guidance when the item failed."
     )
+    runtime_projection: RuntimeProjectionResult | None = Field(
+        default=None,
+        description="Runtime notice after the SkillSet member was saved, when available.",
+    )
     gmt_created: datetime = Field(description="UTC creation timestamp.")
     gmt_modified: datetime = Field(description="UTC last-update timestamp.")
 
@@ -114,6 +121,7 @@ class SkillCenterReferenceResponse(BaseModel):
 
 
 def _item(item: SkillCenterReferenceItem) -> SkillCenterReferenceResponse:
+    projection = item.runtime_projection
     return SkillCenterReferenceResponse(
         reference_id=item.reference_id,
         request_id=item.request_id,
@@ -124,6 +132,11 @@ def _item(item: SkillCenterReferenceItem) -> SkillCenterReferenceResponse:
         skill_id=item.skill_id,
         error_code=item.error_code,
         error_message=item.error_message,
+        runtime_projection=(
+            RuntimeProjectionResult.model_validate(projection.to_dict())
+            if projection is not None
+            else None
+        ),
         gmt_created=item.gmt_created,
         gmt_modified=item.gmt_modified,
     )

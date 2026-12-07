@@ -228,6 +228,7 @@ def test_successful_items_are_added_in_one_batch_after_materialization() -> None
             "user_id": "actor-a",
             "set_id": "42",
             "skill_ids": ("10", "11"),
+            "reconcile_existing": False,
         }
     ]
     assert {item.status for item in references.batch.items} == {
@@ -593,3 +594,69 @@ def test_name_conflict_is_a_terminal_per_item_result():
         if status == SkillCenterReferenceStatus.FAILED
     ]
     assert failures[0]["error_code"] == "SKILL_RUNTIME_NAME_CONFLICT"
+
+
+def test_reference_completed_with_restart_notice_after_installation():
+    class RestartPendingSets(_SkillSets):
+        async def add_skills(self, **kwargs):
+            return [
+                SkillSetSkillOutcome(
+                    skill_id=skill_id,
+                    changed=True,
+                    runtime_projection={
+                        "status": "PENDING",
+                        "issues": [{"code": "CENTER_RUNTIME_RESTART_REQUIRED"}],
+                    },
+                )
+                for skill_id in kwargs["skill_ids"]
+            ]
+
+    references = _References()
+    processor = _processor(
+        references=references, skill_sets=RestartPendingSets(), materializer=_Materializer()
+    )
+    assert isinstance(asyncio.run(processor.process("request-a")), Complete)
+    assert all(item.status is SkillCenterReferenceStatus.COMPLETED for item in references.batch.items)
+    assert all(item.error_code is None for item in references.batch.items)
+    assert all(item.runtime_notice_code == "CENTER_RUNTIME_RESTART_REQUIRED" for item in references.batch.items)
+
+
+def test_reference_retry_reconciles_membership_saved_before_terminal_receipt():
+    class InterruptedReferences(_References):
+        def update_item(self, *, status, **kwargs):
+            if self.interrupted and status is SkillCenterReferenceStatus.COMPLETED:
+                self.interrupted = False
+                raise RuntimeError("interrupted terminal receipt")
+            return super().update_item(status=status, **kwargs)
+
+    class RestartPendingSets(_SkillSets):
+        async def add_skills(self, **kwargs):
+            first = not self.membership_ids
+            outcomes = await super().add_skills(**kwargs)
+            if not first:
+                assert kwargs["reconcile_existing"] is True
+            return [
+                SkillSetSkillOutcome(
+                    skill_id=outcome.skill_id,
+                    changed=first,
+                    runtime_projection={
+                        "status": "PENDING",
+                        "issues": [{"code": "CENTER_RUNTIME_RESTART_REQUIRED"}],
+                    },
+                )
+                for outcome in outcomes
+            ]
+
+    references = InterruptedReferences()
+    references.interrupted = True
+    processor = _processor(
+        references=references, skill_sets=RestartPendingSets(), materializer=_Materializer()
+    )
+    with pytest.raises(RuntimeError, match="interrupted terminal receipt"):
+        asyncio.run(processor.process("request-a"))
+    assert isinstance(asyncio.run(processor.process("request-a")), Complete)
+    assert all(
+        item.status is SkillCenterReferenceStatus.COMPLETED
+        and item.runtime_notice_code == "CENTER_RUNTIME_RESTART_REQUIRED"
+        for item in references.batch.items
+    )

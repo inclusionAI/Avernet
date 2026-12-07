@@ -149,6 +149,7 @@ def test_collection_detail_survive_terminal_transition_without_live_set_lookup()
             sc_version_number="1.0.0",
             skill_version_id=101,
             resolved_skill_id=10,
+            runtime_notice_code="CENTER_RUNTIME_RESTART_REQUIRED",
         )
         # Terminal items are permanent even if a stale task is replayed.
         repo.update_item(
@@ -182,6 +183,8 @@ def test_collection_detail_survive_terminal_transition_without_live_set_lookup()
     assert detail.status is SkillCenterReferenceStatus.COMPLETED
     assert detail.skill_id == "10"
     assert detail.error_code is None
+    assert detail.runtime_projection is not None
+    assert detail.runtime_projection.issues[0].code == "CENTER_RUNTIME_RESTART_REQUIRED"
 
 
 def test_public_code_reuses_its_center_locator_without_reusing_same_name_local() -> (
