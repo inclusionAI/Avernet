@@ -1,0 +1,24 @@
+apps/evolverun/clawweb/public/modules/clawinsight/docs/diagnosis-page-recovery-summary.md
+  h_0cbcb3d8ebfa69 16-17
+apps/evolverun/clawweb/public/modules/clawinsight/web/pages/InsightCenter/monitoring/MonitoringPanel.tsx
+  h_0cbcb3d8ebfa69 145
+apps/evolverun/clawweb/public/modules/clawinsight/web/pages/InsightCenter/monitoring/RecoveryCells.tsx
+  h_0cbcb3d8ebfa69 3-48,51-52,54-55
+apps/evolverun/clawweb/public/modules/clawinsight/web/pages/InsightCenter/monitoring/__tests__/MonitoringPanel.test.tsx
+  h_0cbcb3d8ebfa69 134,141-153
+apps/evolverun/clawweb/public/modules/clawinsight/web/pages/InsightCenter/monitoring/__tests__/RecoveryCells.test.tsx
+  h_0cbcb3d8ebfa69 1-38
+apps/evolverun/clawweb/public/modules/clawinsight/web/pages/InsightCenter/monitoring/monitoring-diagnosis-summary.css
+  h_0cbcb3d8ebfa69 11-19,29
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "39d5a7a095455dcaf61119e2e352a5873732ef30",
+  "prompts": {},
+  "humans": {
+    "h_0cbcb3d8ebfa69": {
+      "author": "2001wjh <wangjianheng.wjh@antgroup.com>"
+    }
+  }
+}
