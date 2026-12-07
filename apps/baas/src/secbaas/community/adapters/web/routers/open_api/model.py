@@ -254,9 +254,10 @@ class MessagePollResponse(ApiResponse[MessagePollResponseData]):
 class MessageAbortResponseData(BaseModel):
     """Message abort response data"""
 
-    ok: bool = Field(
-        default=True,
-        description="Whether the abort request was accepted",
+    aborted: bool = Field(description="Whether at least one running run was aborted")
+    aborted_run_ids: list[str] = Field(
+        default_factory=list,
+        description="IDs of runs actually aborted by this request",
     )
 
 
