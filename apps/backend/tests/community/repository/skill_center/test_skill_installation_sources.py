@@ -55,16 +55,33 @@ def installed(db, owner="owner"):
 
 
 @pytest.mark.parametrize("method", ["flush_installations", "sync_default_installations"])
-def test_removed_default_member_is_uninstalled_on_next_effective_read(method):
+def test_withdrawal_removes_only_default_installations_in_a_mixed_scope(method):
     db = Database()
     skill_id, default_id = seed(db)
     repo = CapabilityDesiredStateRepository(db)
     repo.initialize_installations(env="dev", **SCOPE)
-    assert installed(db) == {skill_id}
     with db.orm_session() as session:
+        direct = Skill(name="direct", git_path="git://infra/direct", env="dev")
+        historical = Skill(name="historical", git_path="git://infra/historical", env="dev")
+        session.add_all([direct, historical])
+        session.flush()
+        direct_id, historical_id = direct.id, historical.id
+        session.add(
+            BotSkillInstallation(
+                bot_id="default", owner_id="owner", skill_id=historical_id, env="dev",
+            )
+        )
         session.query(SkillSetSkill).filter_by(skill_set_id=default_id).delete()
+    repo.install_skill(skill_id=str(direct_id), **SCOPE)
+    assert installed(db) == {skill_id, direct_id, historical_id}
+
     getattr(repo, method)(env="dev", **SCOPE)
-    assert installed(db) == set()
+
+    assert installed(db) == {direct_id, historical_id}
+    snapshot = repo.snapshot_desired_state(
+        bot_id="default", owner_id="owner", engine_type="openclaw",
+    )
+    assert snapshot.installation_sources == {direct_id: ("DIRECT", None)}
 
 
 def test_unknown_historical_installation_is_not_adopted_as_default():

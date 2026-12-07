@@ -203,6 +203,7 @@ class TestUploadSkillValidation:
                 data={"file_paths": json.dumps(["SKILL.md"])},
             )
 
+            assert response.status_code == 200
             body = response.json()
             assert body["success"] is False
             assert body["error_code"] == SkillUploadErrorCode.BOT_NOT_FOUND
@@ -234,6 +235,7 @@ class TestUploadSkillValidation:
                 data={"file_paths": json.dumps(["SKILL.md"])},
             )
 
+            assert response.status_code == 200
             body = response.json()
             assert body["success"] is False
             assert body["error_code"] == SkillUploadErrorCode.BOT_OWNER_MISSING

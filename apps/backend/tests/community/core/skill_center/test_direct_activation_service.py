@@ -491,13 +491,28 @@ async def test_skill_wire_masks_authorization_failure_as_not_found():
 @pytest.mark.asyncio
 async def test_skill_runtime_failure_keeps_committed_desired_state_and_reports_pending():
     repository = _Repository()
-    service = _service(repository=repository, runtime=_FailingRuntime())
+    events = []
+
+    def commit(*, mutation, **_kwargs):
+        result = mutation()
+        events.append("committed")
+        return result
+
+    class _FailingDelivery(_SuccessfulRuntime):
+        async def project(self, **_kwargs):
+            events.append("projection attempted")
+            raise RuntimeError("device unavailable")
+
+    repository.commit_capability_mutation = commit
+    service = _service(repository=repository, runtime=_FailingDelivery())
 
     result = await service.activate_skill(
         skill_id="7", bot_id="bot-1", owner_id="true-owner",
         actor_id="true-owner",
     )
 
+    assert events == ["committed", "projection attempted"]
+    assert len(repository.install_skill_calls) == 1
     assert repository.restore_calls == []
     assert result["active"] is True
     assert result["runtime_projection"]["status"] == "PENDING"
@@ -680,9 +695,7 @@ async def test_activating_a_dependency_free_skill_leaves_the_mcp_half_alone():
         skill_id="8", bot_id="bot-1", owner_id="true-owner", actor_id="true-owner",
     )
 
-    (scope,) = runtime.scopes
-    assert scope.skills is True
-    assert scope.mcp is False, "no dependencies, so no MCP projection"
+    assert runtime.scopes == [ProjectionScope(skills=True)]
 
 
 @pytest.mark.asyncio

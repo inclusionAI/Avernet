@@ -5,10 +5,6 @@ Derived from the Microkernel Architecture Constitution:
 - **Rule 22** — Context boundaries are explicit.  Each top-level
   module (api/, spi/, core/, infra/, adapters/, plugins/, domain/)
   must have a docstring declaring its architectural context.
-
-- **Rule 25** — Protocols have self-validating contracts.  Every
-  Protocol defined in secbaas.api and secbaas.spi should have a
-  corresponding test file.
 """
 
 import ast
@@ -51,83 +47,6 @@ def test_top_level_modules_have_context_docstrings():
             f"\n{len(missing)} top-level module(s) without context docstring "
             f"(pre-existing, see RULES-MANIFEST.md):\n"
             + "\n".join(f"  secbaas/{m}/__init__.py" for m in sorted(missing))
-        )
-
-
-# ═══════════════════════════════════════════════════════════════════════════
-# Rule 25: Protocols have self-validating contracts (conformance tests)
-#
-# For every Protocol class defined in secbaas.api.*._protocols and
-# secbaas.spi.*._protocols, check that there is a corresponding test
-# file that exercises it.
-#
-# NOTE: This is a soft check — some protocols may be tested implicitly
-# via integration tests.  The mapping is documented in RULES-MANIFEST.md.
-# ═══════════════════════════════════════════════════════════════════════════
-
-_PROTOCOL_TEST_DIRS = [
-    Path(__file__).resolve().parents[2] / "tests",
-]
-
-
-def _find_protocol_test_file(protocol_module: str) -> bool:
-    # protocol_module like src.secbaas.api.paas._protocols
-    # Use parts[2:] to skip leading src.secbaas since SECBAAS already includes it
-    parts = protocol_module.split(".")
-    proto_file = SECBAAS / f"{'/'.join(parts[2:])}.py"
-    if not proto_file.exists():
-        return False
-    text = proto_file.read_text()
-    tree = ast.parse(text)
-    protocol_classes = [
-        node.name
-        for node in ast.walk(tree)
-        if isinstance(node, ast.ClassDef)
-        and any(
-            isinstance(base, ast.Name) and base.id == "Protocol" for base in node.bases
-        )
-    ]
-
-    if not protocol_classes:
-        return True
-
-    for test_root in _PROTOCOL_TEST_DIRS:
-        if not test_root.exists():
-            continue
-        for test_file in test_root.rglob("*.py"):
-            if "__pycache__" in str(test_file):
-                continue
-            test_text = test_file.read_text()
-            for proto_class in protocol_classes:
-                if proto_class in test_text:
-                    return True
-
-    return False
-
-
-def test_api_protocols_have_conformance_tests():
-    """Rule 25: Every api Protocol should have a corresponding test.
-
-    Reports protocol files without obvious test coverage as warnings.
-    """
-    uncovered: list[str] = []
-
-    for proto_dir in [SECBAAS / "api", SECBAAS / "spi"]:
-        if not proto_dir.exists():
-            continue
-        for proto_file in proto_dir.rglob("_protocols.py"):
-            rel = proto_file.relative_to(SECBAAS.parent.parent)
-            module = ".".join(rel.with_suffix("").parts)
-            if not _find_protocol_test_file(module):
-                uncovered.append(str(rel))
-
-    if uncovered:
-        import warnings
-
-        warnings.warn(
-            f"\n{len(uncovered)} protocol file(s) without matching test:\n"
-            + "\n".join(f"  {f}" for f in sorted(uncovered))
-            + "\n\nSee RULES-MANIFEST.md for the full coverage mapping."
         )
 
 

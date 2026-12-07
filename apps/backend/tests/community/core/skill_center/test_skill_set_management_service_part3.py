@@ -440,7 +440,24 @@ async def test_runtime_projection_mcp_inputs_agree_when_the_union_overlaps():
 
 
 @pytest.mark.asyncio
-async def test_runtime_reconcile_projects_full_mcp_desired_state():
+@pytest.mark.parametrize(
+    ("scope", "delivered"),
+    [
+        pytest.param(
+            ProjectionScope.everything(),
+            frozenset({"mcp.weather", "mcp.template-preset", "hitl"}),
+            id="full-reconcile",
+        ),
+        pytest.param(
+            ProjectionScope(
+                skills=True, mcp=True, claimed_mcp=frozenset({"mcp.weather"}),
+            ),
+            frozenset({"mcp.weather"}),
+            id="partial-mutation",
+        ),
+    ],
+)
+async def test_runtime_projection_declares_all_mcps_but_delivers_only_claimed(scope, delivered):
     from agentclaw.community.core.skill_center.capability_state_contract import BotCapabilitySnapshot
     factory = _RuntimeFactory()
     passport = _RuntimePassport()
@@ -454,12 +471,13 @@ async def test_runtime_reconcile_projects_full_mcp_desired_state():
         caller_identity_repo=_RuntimeCallerIdentity(),
     )
 
-    await runtime.project(
+    result = await runtime.project(
         bot_id="bot-1",
         owner_id="true-owner",
-        scope=ProjectionScope.everything(),
+        scope=scope,
     )
 
+    assert result.delivered_mcp_codes == delivered
     assert factory.kwargs == {
         "user_id": "true-owner",
         "entity_id": "entity-1",

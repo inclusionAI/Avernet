@@ -3,7 +3,7 @@
 Module guidance for the BaaS app (`apps/baas/`). In the Avernet repo this is
 the community edition (`src/secbaas/community/`); the internal OCB monorepo
 carries an enterprise overlay (`src/secbaas/enterprise/`) against the same
-app root. Product usage lives in `README.md`; this file covers architecture
+app root. Product usage lives in [README.md](README.md); this file covers architecture
 orientation.
 
 ## Read the ADRs before architecture work
@@ -55,4 +55,7 @@ an ADR **before** implementation, following the README recipe: next number is
   (community tree; enterprise runtime code is under the same principle).
 - Contribute shared changes through the Avernet dev branch first; the
   internal monorepo consumes them and bumps its submodule pointer.
+
+For architecture gates and their existing exceptions, start with the [rules manifest](tests/architecture/RULES-MANIFEST.md).
+
 For knowledge or architecture changes, read the [app knowledge standard](docs/agents/knowledge-standard.md), [architecture index](docs/arch/README.md), and [decision index](docs/adr/README.md).
