@@ -16,7 +16,7 @@ use axum::{
     Router,
     body::Bytes,
     extract::{DefaultBodyLimit, Path, RawQuery, State},
-    http::{HeaderMap, StatusCode, header},
+    http::{HeaderMap, StatusCode, Uri, header},
     response::{IntoResponse, Response},
     routing::{get, post},
 };
@@ -187,7 +187,7 @@ fn parse_send_message_shape(body: &serde_json::Value) -> Result<(), GroupA2aErro
         let key = keys.next().ok_or(GroupA2aError::ContentTypeNotSupported)?;
         if keys.next().is_some() || (key != "data" && !part[key].is_string()) { return Err(Invalid); }
         if let Some(media) = part.get("mediaType") {
-            if media.as_str().ok_or(Invalid)? != "text/plain" { return Err(GroupA2aError::ContentTypeNotSupported); }
+            if !is_text_plain(media.as_str().ok_or(Invalid)?) { return Err(GroupA2aError::ContentTypeNotSupported); }
         } else if key != "text" { return Err(GroupA2aError::ContentTypeNotSupported); }
     }
     if let Some(value) = body.get("configuration") {
@@ -198,12 +198,16 @@ fn parse_send_message_shape(body: &serde_json::Value) -> Result<(), GroupA2aErro
         if let Some(value) = configuration.get("acceptedOutputModes") {
             let modes = value.as_array().ok_or(Invalid)?;
             if modes.iter().any(|mode| !mode.is_string()) { return Err(Invalid); }
-            if !modes.is_empty() && !modes.iter().any(|mode| mode.as_str() == Some("text/plain")) {
+            if !modes.is_empty() && !modes.iter().any(|mode| mode.as_str().is_some_and(is_text_plain)) {
                 return Err(GroupA2aError::ContentTypeNotSupported);
             }
         }
     }
     Ok(())
+}
+
+fn is_text_plain(media: &str) -> bool {
+    media.eq_ignore_ascii_case("text/plain")
 }
 
 /// Remove the group extension parameters from the request copy handed to
@@ -329,13 +333,14 @@ async fn list_tasks(
 
 async fn get_task(
     State(state): State<crate::v1::common::ApiState>,
-    Path((group_id, task_ref)): Path<(String, String)>,
+    Path(TaskPath { group_id }): Path<TaskPath>,
+    uri: Uri,
     headers: HeaderMap,
     RawQuery(query): RawQuery,
 ) -> Response {
     // The GET binding addresses exactly `/tasks/{id}`: an action suffix
     // never rides the GET verb, so it cannot alias subscribe.
-    let Some(task_id) = task_segment_without_action(&task_ref) else {
+    let Ok((task_id, None)) = task_address(&uri) else {
         return GroupA2aError::InvalidCallParameters.into_response();
     };
     let admitted = match admit(&state, &headers, false, false).await {
@@ -366,27 +371,25 @@ async fn get_task(
     )
 }
 
-/// Split the one captured task segment into its address and its action.
-/// `Ok(None)` answers a suffix-less segment (for GET), `Err` an unknown
-/// action: neither is a GET task read nor a task-addressed operation.
-fn task_action(task_ref: &str) -> Result<Option<(String, TaskAddress)>, GroupA2aError> {
-    match task_ref.rsplit_once(':') {
-        None => Ok(None),
-        Some((task_id, "cancel")) => {
-            Ok(Some((task_id.to_string(), TaskAddress::Cancel)))
-        }
-        Some((task_id, "subscribe")) => {
-            Ok(Some((task_id.to_string(), TaskAddress::Subscribe)))
-        }
-        Some(_) => Err(GroupA2aError::UnsupportedOperation),
-    }
+#[derive(serde::Deserialize)]
+struct TaskPath {
+    group_id: String,
 }
 
-/// A GET task read accepts only a plain task address.
-fn task_segment_without_action(task_ref: &str) -> Option<String> {
-    if task_ref.contains(':') { None } else { Some(task_ref.to_string()) }
+/// Only a literal colon introduces an action. Axum's `Path` decodes `%3A`,
+/// so split the raw segment first, then decode the opaque task ID exactly once.
+fn task_address(uri: &Uri) -> Result<(String, Option<TaskAddress>), GroupA2aError> {
+    let segment = uri.path().rsplit('/').next().unwrap_or_default();
+    let (id, action) = match segment.rsplit_once(':') {
+        None => (segment, None),
+        Some((id, "cancel")) => (id, Some(TaskAddress::Cancel)),
+        Some((id, "subscribe")) => (id, Some(TaskAddress::Subscribe)),
+        Some(_) => return Err(GroupA2aError::UnsupportedOperation),
+    };
+    if id.is_empty() { return Err(GroupA2aError::InvalidCallParameters); }
+    let id = urlencoding::decode(id).map_err(|_| GroupA2aError::InvalidCallParameters)?;
+    Ok((id.into_owned(), action))
 }
-
 
 async fn push_unsupported() -> Response {
     GroupA2aError::PushNotificationNotSupported.into_response()
@@ -405,13 +408,14 @@ async fn extended_card_unsupported() -> Response {
 /// dispatches on.
 async fn task_addressed_request(
     State(state): State<crate::v1::common::ApiState>,
-    Path((group_id, task_ref)): Path<(String, String)>,
+    Path(TaskPath { group_id }): Path<TaskPath>,
+    uri: Uri,
     headers: HeaderMap,
     bytes: Bytes,
 ) -> Response {
-    let addressed = match task_action(&task_ref) {
-        Ok(Some(addressed)) => addressed,
-        Ok(None) => {
+    let (task_id, address) = match task_address(&uri) {
+        Ok((id, Some(action))) => (id, action),
+        Ok((_, None)) => {
             // `POST /tasks/{id}` without an action is no binding
             // operation of this interface: the capability answer is more
             // honest than a bare 404 pretending the resource family is
@@ -420,7 +424,6 @@ async fn task_addressed_request(
         }
         Err(error) => return error.into_response(),
     };
-    let (task_id, address) = addressed;
     task_addressed(state, group_id, task_id, headers, bytes, address).await
 }
 

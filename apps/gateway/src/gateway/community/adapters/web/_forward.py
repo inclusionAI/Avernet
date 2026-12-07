@@ -68,7 +68,13 @@ _GROUP_CALLER_PARAMS_HEADER = "bcs-group-caller-params"
 _A2A_EXTENSIONS_HEADER = "a2a-extensions"
 
 
-def _a2a_error(request: Request, reason: str, message: str) -> JSONResponse:
+def _a2a_error(
+    reason: str,
+    message: str,
+    *,
+    status: str = "INVALID_ARGUMENT",
+    domain: str = "bcs.avernet.com",
+) -> JSONResponse:
     """The spec §5/§11.6 error body the group operation surface answers.
 
     `error.code` mirrors the HTTP number, `status` the canonical A2A status
@@ -80,13 +86,13 @@ def _a2a_error(request: Request, reason: str, message: str) -> JSONResponse:
     body: dict[str, object] = {
         "error": {
             "code": 400,
-            "status": "INVALID_ARGUMENT",
+            "status": status,
             "message": message,
             "details": [
                 {
                     "@type": "type.googleapis.com/google.rpc.ErrorInfo",
                     "reason": reason,
-                    "domain": "bcs.avernet.com",
+                    "domain": domain,
                 }
             ],
         }
@@ -94,8 +100,8 @@ def _a2a_error(request: Request, reason: str, message: str) -> JSONResponse:
     return JSONResponse(body, status_code=400, headers={"cache-control": "no-store"})
 
 
-def _group_a2a_caller_guard(request: Request) -> JSONResponse | None:
-    """Reject an ambiguous group caller header BEFORE anything downstream.
+def _group_a2a_header_guard(request: Request) -> JSONResponse | None:
+    """Reject ambiguous single-valued headers before any dict conversion.
 
     `BCS-Group-Caller-Params` is single-valued: the RAW ASGI header list is
     checked here — before any dict construction could silently keep only
@@ -103,8 +109,19 @@ def _group_a2a_caller_guard(request: Request) -> JSONResponse | None:
     injected `_bundle`-style 401 or a silent pick of one value would
     misreport an ambiguous call. Returns the 400 to answer, or `None`.
     """
-    if not request.url.path.startswith(_GROUP_A2A_PREFIX):
-        return None
+    if len(request.headers.getlist("a2a-version")) > 1:
+        # Discovery does not negotiate a wire version. A task whose opaque
+        # ID happens to be "agent-card.json" is still an operation.
+        match request.scope["path"].removeprefix(_GROUP_A2A_PREFIX).split("/"):
+            case ["groups", _, "agent-card.json"]:
+                pass
+            case _:
+                return _a2a_error(
+                    "VERSION_NOT_SUPPORTED",
+                    "A2A-Version 1.0 is required",
+                    status="FAILED_PRECONDITION",
+                    domain="a2a-protocol.org",
+                )
     if len(request.headers.getlist(_GROUP_CALLER_PARAMS_HEADER)) > 1:
         logger.warning(
             "ambiguous %s header on %s; refusing before forwarding",
@@ -112,7 +129,6 @@ def _group_a2a_caller_guard(request: Request) -> JSONResponse | None:
             request.url.path,
         )
         return _a2a_error(
-            request,
             "INVALID_CALL_PARAMETERS",
             "The single BCS-Group-Caller-Params header must not be repeated",
         )
@@ -159,7 +175,7 @@ def _target_url(base_url: str, path: str, request: Request) -> str:
     """The upstream URL for *path* — the domain's, already rewritten if it
     declares one; otherwise the caller's path verbatim."""
     base = base_url.rstrip("/")
-    query = request.url.query
+    query = request.scope.get("query_string", b"").decode("latin-1")
     return f"{base}{path}" + (f"?{query}" if query else "")
 
 
@@ -297,10 +313,23 @@ async def forward_request(request: Request) -> Response:
         logger.info("no route for %s %s", request.method, path)
         return _error(request, 404, 1, "no route for path")
     server = domain.server
-    upstream_path = domain.upstream_path(path)
-    ambiguous_caller = _group_a2a_caller_guard(request)
-    if ambiguous_caller is not None:
-        return ambiguous_caller
+    forward_path = path
+    if path.startswith(_GROUP_A2A_PREFIX):
+        header_error = _group_a2a_header_guard(request)
+        if header_error is not None:
+            return header_error
+        # Route and authenticate on the decoded path, but preserve escaped
+        # delimiters in opaque task IDs when sending the request upstream.
+        raw = request.scope.get("raw_path")
+        if isinstance(raw, bytes):
+            forward_path = raw.split(b"?", 1)[0].decode("latin-1")
+        if (
+            not forward_path.startswith(_GROUP_A2A_PREFIX)
+            or not domain.raw_path_agrees(forward_path)
+            or any(part in (".", "..") for part in request.scope["path"].split("/"))
+        ):
+            return _a2a_error("INVALID_CALL_PARAMETERS", "Ambiguous group A2A path")
+    upstream_path = domain.upstream_path(forward_path)
 
     try:
         identities = await request.app.state.authenticator.authenticate(

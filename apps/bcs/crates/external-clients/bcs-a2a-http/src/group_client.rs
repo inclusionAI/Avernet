@@ -217,7 +217,7 @@ impl GroupRestClient {
             query.push(("historyLength", length.to_string()));
         }
         if let Some(after) = &request.status_timestamp_after {
-            query.push(("statusTimestampAfter", after.to_rfc3339()));
+            query.push(("statusTimestampAfter", after.to_rfc3339_opts(chrono::SecondsFormat::AutoSi, true)));
         }
         if request.include_artifacts == Some(true) {
             query.push(("includeArtifacts", "true".to_string()));

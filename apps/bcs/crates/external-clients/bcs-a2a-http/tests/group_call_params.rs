@@ -281,7 +281,7 @@ async fn list_get_and_cancel_keep_their_binding_carriers_exactly() {
     assert!(query.contains("contextId=ctx-7"), "{query}");
     assert!(query.contains("pageToken=next"), "{query}");
     assert!(query.contains("historyLength=11"), "{query}");
-    assert!(query.contains("statusTimestampAfter=2026-12-01T01%3A02%3A03%2B00%3A00"), "{query}");
+    assert!(query.contains("statusTimestampAfter=2026-12-01T01%3A02%3A03Z"), "{query}");
     assert!(!query.contains("caller"), "no bare query caller");
     let header = captured[0].header("BCS-Group-Caller-Params").unwrap();
     assert!(

@@ -374,6 +374,58 @@ def test_group_a2a_duplicate_caller_params_headers_are_refused_with_zero_upstrea
             )
 
 
+@pytest.mark.parametrize("first", ["0.3", "1.0"])
+def test_group_a2a_duplicate_versions_are_refused_before_forwarding(first: str) -> None:
+    with _CountingUpstream() as upstream:
+        with TestClient(_group_a2a_gateway(upstream.url)) as client:
+            response = client.post(
+                GROUP_A2A_SEND_PATH,
+                headers=[("A2A-Version", first), ("a2a-version", "1.0")],
+                json={},
+            )
+        assert response.status_code == 400
+        error = response.json()["error"]
+        assert error["status"] == "FAILED_PRECONDITION"
+        assert error["details"][0]["reason"] == "VERSION_NOT_SUPPORTED"
+        assert error["details"][0]["domain"] == "a2a-protocol.org"
+        assert not upstream.requests()
+
+
+def test_discovery_does_not_apply_the_task_version_gate() -> None:
+    with _CountingUpstream() as upstream:
+        with TestClient(_group_a2a_gateway(upstream.url)) as client:
+            prefix = "/api/v1/collaboration/a2a/groups/orders"
+            headers = [("A2A-Version", "0.3"), ("a2a-version", "1.0")]
+            assert (
+                client.get(
+                    f"{prefix}/tasks/agent-card.json", headers=headers
+                ).status_code
+                == 400
+            )
+            assert (
+                client.get(f"{prefix}/agent-card.json", headers=headers).status_code
+                == 503
+            )
+        assert len(upstream.requests()) == 1
+
+
+def test_group_a2a_task_segments_reach_the_upstream_verbatim() -> None:
+    with _CountingUpstream() as upstream:
+        paths = [
+            f"/api/v1/collaboration/a2a/groups/orders/tasks/{segment}?historyLength=1"
+            for segment in ("task%3Asubscribe", "task:subscribe", "task%3F1%23x")
+        ]
+        with TestClient(_group_a2a_gateway(upstream.url)) as client:
+            for path in paths:
+                client.get(path)
+            for invalid in (
+                "/api/v1/collaboration/%612a/groups/orders",
+                "/api/v1/collaboration/a2a/groups/%2e%2e/orders",
+            ):
+                assert client.get(invalid).status_code == 400
+        assert [req.split(" ")[1] for req in upstream.requests()] == paths
+
+
 def test_group_a2a_list_headers_are_merged_before_forwarding() -> None:
     with _CountingUpstream() as upstream:
         with TestClient(_group_a2a_gateway(upstream.url)) as client:

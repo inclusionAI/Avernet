@@ -146,6 +146,7 @@ class GroupPublicationStory(GroupPublicationFixture):
             # carrier; the other three carry the caller in the single header.
             ("GET", "/tasks", "?pageSize=1", None, True),
             ("GET", "/tasks/story-task-1", "?historyLength=2", None, True),
+            ("GET", "/tasks/task%3Asubscribe", "", None, True),
             ("POST", "/tasks/story-task-1:cancel", "", {
                 "id": "story-task-1",
                 "metadata": {U: {"caller": {"id": "order-service"}}},
@@ -162,6 +163,9 @@ class GroupPublicationStory(GroupPublicationFixture):
                 f"{method} {operation}: HTTP {status}, expected 503: {raw[:400]!r}",
             )
             self.assert_error_contract(json.loads(raw), 503, "GROUP_EXECUTION_NOT_CONFIGURED")
+        status, _, raw = self.call_with_header_params("a2a-story", "/tasks/task:subscribe", "GET")
+        self.step.that(status == 400, "literal subscribe suffix is not part of a GetTask ID")
+        self.assert_error_contract(json.loads(raw), 400, "INVALID_CALL_PARAMETERS")
         # Missing negotiation: never reaches the group entry.
         status, _, raw = self.call_with_header_params(
             "a2a-story", "/message:send", "POST",

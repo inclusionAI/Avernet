@@ -29,6 +29,26 @@ async fn get_is_not_a_subscribe_alias() {
 }
 
 #[tokio::test]
+async fn encoded_task_delimiters_are_data_not_actions() {
+    let execution = RecordingGroupExecution::new();
+    let service = test_router(StubPublication::publishing("orders"), execution.clone());
+    let headers = [("a2a-version", "1.0"), ("a2a-extensions", GROUP_CALLER_URI),
+        ("BCS-Group-Caller-Params", r#"{"caller":{"id":"a"}}"#), ("content-type", "application/json")];
+    for (wire, id) in [("task%3A1", "task:1"), ("task%3asubscribe", "task:subscribe"), ("task%253A1", "task%3A1")] {
+        let url = format!("{GROUP}/tasks/{wire}");
+        let response = service.clone().oneshot(request("GET", &url, &headers, None)).await.unwrap();
+        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+        assert!(matches!(&execution.take_calls()[..], [call] if matches!(&call.operation, GroupOperation::Get(op) if op.task_id == id)));
+        let response = service.clone().oneshot(request("POST", &format!("{url}:subscribe"), &headers, Some(json!({"id":id})))).await.unwrap();
+        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+        assert!(matches!(&execution.take_calls()[..], [call] if matches!(&call.operation, GroupOperation::Subscribe(op) if op.task_id == id)));
+    }
+    let response = service.oneshot(request("POST", &format!("{GROUP}/tasks/task%3Asubscribe"), &headers, Some(json!({"id":"task"})))).await.unwrap();
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    assert!(execution.take_calls().is_empty());
+}
+
+#[tokio::test]
 async fn unpublished_groups_answer_404_after_the_parameter_gates_and_before_the_seam() {
     let execution = RecordingGroupExecution::new();
     let service = test_router(

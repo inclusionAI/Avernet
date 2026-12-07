@@ -178,6 +178,21 @@ async fn oversized_request_bodies_answer_413_without_consuming_a_message_id() {
 }
 
 #[tokio::test]
+async fn text_mime_matching_ignores_case_in_parts_and_output_modes() {
+    let execution = RecordingGroupExecution::new();
+    let service = test_router(StubPublication::publishing("orders"), execution.clone());
+    let body = json!({
+        "message": {"messageId": "m", "role": "ROLE_USER", "parts": [{"text": "hello", "mediaType": "Text/Plain"}]},
+        "configuration": {"acceptedOutputModes": ["TEXT/PLAIN"]},
+        "metadata": {GROUP_CALLER_URI: {"caller": {"id": "a"}}},
+    });
+    let headers = [("a2a-version", "1.0"), ("a2a-extensions", GROUP_CALLER_URI), ("content-type", "application/json")];
+    let response = service.oneshot(request("POST", &format!("{GROUP}/message:send"), &headers, Some(body))).await.unwrap();
+    assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(execution.take_calls().len(), 1);
+}
+
+#[tokio::test]
 async fn undeclared_push_output_modes_and_extended_cards_are_refused_not_faked() {
     let execution = RecordingGroupExecution::new();
     let service = test_router(StubPublication::publishing("orders"), execution.clone());

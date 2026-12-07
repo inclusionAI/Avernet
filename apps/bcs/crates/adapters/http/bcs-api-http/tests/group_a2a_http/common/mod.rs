@@ -333,4 +333,3 @@ pub fn activated(response: &axum::response::Response) -> Option<&str> {
 // ---------------------------------------------------------------------------
 // Send: negotiation, carriers, progress, errors and the seam.
 // ---------------------------------------------------------------------------
-
