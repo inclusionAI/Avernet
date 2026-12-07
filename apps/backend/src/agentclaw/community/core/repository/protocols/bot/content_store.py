@@ -73,7 +73,6 @@ class ContentStoreRepositoryProtocol(Protocol):
         bot_id: str,
         digest: str,
         source_url_prefix: Optional[str] = None,
-        max_bytes: int | None = None,
     ) -> bool:
         """Whether one bot holds at least one provenance row for ``digest``.
 

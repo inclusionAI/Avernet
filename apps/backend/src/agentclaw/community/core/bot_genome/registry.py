@@ -128,10 +128,8 @@ class _BotContent(ContentReader):
     def __init__(self, content: ContentStoreProtocol, scope: ContentScope) -> None:
         self._content, self._scope = content, scope
 
-    def read(self, digest: str, *, max_bytes: int | None = None) -> bytes:
-        if not DIGEST_RE.match(digest) or not self._content.is_reachable(
-            self._scope, digest, produced_by=_PRODUCER, max_bytes=max_bytes
-        ):
+    def read(self, digest: str) -> bytes:
+        if not DIGEST_RE.match(digest) or not self._content.is_reachable(self._scope, digest, produced_by=_PRODUCER):
             raise ContentNotReachable(digest)
         try:
             return self._content.read(digest)
@@ -619,8 +617,8 @@ class GenomeRegistryService(GenomeRegistryProtocol):
 
     # -- content ------------------------------------------------------------------------------
 
-    def read_content(self, bot: BotRef, digest: str, *, max_bytes: int | None = None) -> bytes:
-        return _BotContent(self._content, self._scope(bot)).read(digest, max_bytes=max_bytes)
+    def read_content(self, bot: BotRef, digest: str) -> bytes:
+        return self._reader(bot).read(digest)
 
     def put_content(self, bot: BotRef, data: bytes, *, provenance: Provenance) -> ContentReceipt:
         if len(data) > MAX_UPLOAD_BYTES:

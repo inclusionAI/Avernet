@@ -71,10 +71,9 @@ class _FakeRepository:
         ]
         return list(reversed(matched))[:max(0, limit)]
 
-    def has_digest(self, *, env, entity_id, bot_id, digest, source_url_prefix=None, max_bytes=None):
+    def has_digest(self, *, env, entity_id, bot_id, digest, source_url_prefix=None):
         return any(
             (r.env, r.entity_id, r.bot_id, r.digest) == (env, entity_id, bot_id, digest)
-            and (max_bytes is None or 0 <= r.size_bytes <= max_bytes)
             and (source_url_prefix is None or r.source_url.startswith(source_url_prefix))
             for r in self.rows
         )

@@ -121,7 +121,7 @@ class GenomeRegistryProtocol(Protocol):
         ...
 
     @abstractmethod
-    def read_content(self, bot: BotRef, digest: str, *, max_bytes: int | None = None) -> bytes:
+    def read_content(self, bot: BotRef, digest: str) -> bytes:
         """Bytes the bot can reach, hash-verified. Raises ``ContentNotReachable``."""
         ...
 

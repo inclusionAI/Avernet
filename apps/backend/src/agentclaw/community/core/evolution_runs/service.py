@@ -167,7 +167,7 @@ class OfflineRuns(EvolutionRunServiceProtocol):
                 for s in rev.spec.skills
                 if s.origin == "local" and s.name == "meeting-actions-local"
             )
-            blob = self.registry.read_content(bot, entry.digest, max_bytes=128 * 1024)
+            blob = self.registry.read_content(bot, entry.digest)
             if len(blob) > 128 * 1024:
                 raise ValueError("oversized meeting package")
             text = dict(decode_tree_bytes(blob) or ())["SKILL.md"]
@@ -175,7 +175,7 @@ class OfflineRuns(EvolutionRunServiceProtocol):
             digest = next(
                 f.digest for f in rev.spec.persona if persona_path(f.type) == SOUL
             )
-            text = self.registry.read_content(bot, digest, max_bytes=16 * 1024)
+            text = self.registry.read_content(bot, digest)
         if len(text) > 16 * 1024:
             raise ValueError("projection too large")
         plugin = p["strategy" if stage == "strategy" else "evaluator"]

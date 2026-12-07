@@ -339,16 +339,13 @@ class ContentStoreService(ContentStoreProtocol):
         self._blobs.write(digest, data)
         return digest
 
-    def is_reachable(
-        self, scope: ContentScope, digest: str, *, produced_by: Optional[str] = None, max_bytes: int | None = None
-    ) -> bool:
+    def is_reachable(self, scope: ContentScope, digest: str, *, produced_by: Optional[str] = None) -> bool:
         """A provenance row for this bot and digest exists (filed by ``produced_by`` when given)."""
         return self._repository.has_digest(
             env=scope.env,
             entity_id=scope.entity_id,
             bot_id=scope.bot_id,
             digest=_require_valid_digest(digest),
-            max_bytes=max_bytes,
             source_url_prefix=None if produced_by is None else f"produced://{produced_by}/",
         )
 

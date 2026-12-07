@@ -177,12 +177,11 @@ class FakeManifestContent:
         return record
 
     def is_reachable(
-        self, scope, digest: str, *, produced_by: str | None = None, max_bytes: int | None = None
+        self, scope, digest: str, *, produced_by: str | None = None
     ) -> bool:
         prefix = f"produced://{produced_by}/" if produced_by else None
         return any(
             r.digest == digest
-            and (max_bytes is None or 0 <= r.size_bytes <= max_bytes)
             and (prefix is None or str(r.source_url).startswith(prefix))
             for r in self.receipts
         )

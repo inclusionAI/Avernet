@@ -465,14 +465,14 @@ async def test_content_is_reachable_per_bot_and_uploads_are_bounded(world: World
         world.registry.put_content(BOT, b"x" * (200 * 1024 * 1024 + 1), provenance=OWNER)
 
 
-def test_read_content_checks_receipt_size_before_reading_blob(world: World) -> None:
-    receipt = world.registry.put_content(BOT, b"hello", provenance=OWNER)
+def test_genome_read_is_scoped_but_not_limited_by_smoke_profile_size(world: World) -> None:
+    data = b"x" * (128 * 1024 + 1)
+    receipt = world.registry.put_content(BOT, data, provenance=OWNER)
     with patch.object(world.content, "read", wraps=world.content.read) as read_blob:
         with pytest.raises(ContentNotReachable):
-            world.registry.read_content(BOT, receipt.digest, max_bytes=4)
+            world.registry.read_content(OTHER_BOT, receipt.digest)
         read_blob.assert_not_called()
-
-        assert world.registry.read_content(BOT, receipt.digest, max_bytes=5) == b"hello"
+        assert world.registry.read_content(BOT, receipt.digest) == data
         read_blob.assert_called_once_with(receipt.digest)
 
 
