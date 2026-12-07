@@ -185,14 +185,36 @@ class BcnUplinkClient:
                     # 4xx / 2xx: 不重试
                     return self._parse_response(resp.status, text)
 
+            except asyncio.CancelledError:
+                # 协程取消必须向上传播，不能被当作可重试错误吞掉。
+                raise
             except (TimeoutError, aiohttp.ClientError) as e:
                 last_exc = e
                 logger.warning(
                     "[uplink] Connection error, will retry: run_id=%s "
-                    "attempt=%d/%d error=%s",
+                    "attempt=%d/%d error_type=%s error=%r",
                     run_id,
                     attempt,
                     self._config.max_retries,
+                    type(e).__name__,
+                    e,
+                )
+                # 指数退避
+                if attempt < self._config.max_retries:
+                    await asyncio.sleep(_BASE_BACKOFF * (2 ** (attempt - 1)))
+                continue
+            except Exception as e:
+                # 传输层异常可能被上游 aiohttp tracer 等包装成普通异常
+                # （例如 str 为 "Error in aiohttp request"），这类请求同样
+                # 可重试；否则一次本可成功的投递会直接失败且丢失真实原因。
+                last_exc = e
+                logger.warning(
+                    "[uplink] Request error, will retry: run_id=%s "
+                    "attempt=%d/%d error_type=%s error=%r",
+                    run_id,
+                    attempt,
+                    self._config.max_retries,
+                    type(e).__name__,
                     e,
                 )
                 # 指数退避

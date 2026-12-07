@@ -114,6 +114,11 @@ class BcnUplinkCallback:
                 getattr(result, "deduplicated", None),
             )
         except Exception as e:
-            logger.error(
-                "[BcnUplinkCallback] uplink failed run_id=%s err=%s", run_id, e
+            # 保留异常类型与堆栈，避免上游把真实原因包装成不透明字符串后
+            # 无法定位（例如 tracer 的 "Error in aiohttp request"）。
+            logger.exception(
+                "[BcnUplinkCallback] uplink failed run_id=%s err_type=%s err=%r",
+                run_id,
+                type(e).__name__,
+                e,
             )
