@@ -4,20 +4,20 @@
 
 ## 1. 准备发布单元
 
-先在 Avernet 功能分支完成本地合同和可行的镜像验证；由负责人手动 PR 合入 `dev` 后，再在 OCB 更新 gitlink 并跑平台任务。完整的 [OCB 流水线步骤、参数表与脚本](../../../apps/evolution/deploy/arca/README.md) 是构建发布入口。只新增执行面发布、插件发布两条流水线；首次用前者准备 `base` 与 `agent`，用后者分别发布两个 persona 插件：只有 `agent` 常驻独立执行面，插件及 `base` 不部署为服务。Gateway、Backend、Frontend 走原应用发布。
+先在 Avernet 功能分支完成本地合同和可行的镜像验证；由负责人手动 PR 合入 `dev` 后，再在 OCB 更新 gitlink 并跑平台任务。完整的 [OCB 流水线步骤、参数表与脚本](../../../apps/evolution/deploy/arca/README.md) 是构建发布入口。只新增沙箱基座构建、插件发布两条流水线。前者只推 `base` 镜像，后者分别发布两个 persona 插件；都不创建应用。Gateway、Backend、Frontend 走原应用发布。
 
 ## 2. 部署目录，不开放 Run
 
-在独立预发实例/流量范围内先应用三份增量 DDL：[插件版本](../../../apps/backend/sql/2026_12_03_evolution_plugin_release.sql)、[Binding](../../../apps/backend/sql/2026_12_03_evolution_binding.sql)、[Run/当前 Job](../../../apps/backend/sql/2026_12_04_evolution_run.sql)。各 Backend 副本用同一个数据库和 `user_config.evolution_control` 配置，正常发布 Gateway、Backend、Frontend（启用 `RSI_ENABLED`）。`catalog_source` 是**部署级开关**，非单 Bot 路由；切到 backend 后，未放行 Bot 不会回旧系统。不要直接拨动承载旧业务的共享部署。
+在独立预发实例/流量范围内先应用三份增量 DDL：[插件版本](../../../apps/backend/sql/2026_12_03_evolution_plugin_release.sql)、[Binding](../../../apps/backend/sql/2026_12_03_evolution_binding.sql)、[Run/当前 Job](../../../apps/backend/sql/2026_12_04_evolution_run.sql)。各 Backend 副本用同一个数据库和 `user_config.evolution_control` 配置，正常发布 Gateway、Backend、Frontend（启用 `RSI_ENABLED`）。`catalog_source` 是**部署级开关**，非单 Bot 路由；切到 backend 后，未放行 Bot 不会回旧系统。不要直接拨动承载旧业务的共享部署。若此前试装过独立 execution-agent，先停止提交并排空或取消旧任务，核对实例回收，停掉该服务并删除旧的 `worker_token_sha256` 配置，再发布现有 Backend。
 
 | 配置 | 值/来处 |
 | --- | --- |
 | `catalog_source`, `builtin_data_tenant` | `backend`；后者填 **Bot 所在产品租户**，不是 ARCA 租户 |
 | `publisher_token_sha256`, `publisher_tenant`, `publisher_namespace`, `publisher_image_prefix` | 策略 CI 专用随机 token 的小写 SHA-256、产品租户、`examples`、最终执行仓的命名空间（含注册域，无结尾 `/`） |
 | `evaluator_publisher_token_sha256`, `evaluator_publisher_tenant`, `evaluator_publisher_namespace`, `evaluator_publisher_image_prefix` | 同上但使用独立评测 CI token 与对应镜像范围；两种凭据不可互用 |
-| `worker_token_sha256` 和全部 `smoke_*` | 本步全部留空。只登记、选配，不领单；待第 4 步通过后一次配齐 |
+| 全部 `smoke_*` | 本步全部留空。只登记、选配，不领单；待第 4 步通过后一次配齐 |
 
-发布器和 worker 内部 API 只允许受信部署网访问，不通过公共 Gateway。原始随机 token 至少 32 字符，以 secret 注入；只在 Backend 配置放 hash。
+发布器内部 API 只允许受信部署网访问，不通过公共 Gateway。原始随机 token 至少 32 字符，以 secret 注入；只在 Backend 配置放 hash。
 
 ## 3. 同一条插件发布线分两次发布策略和评测
 
@@ -27,14 +27,14 @@
 
 控制台的登录权限和页面 URL **不是**执行面 OpenAPI 身份或地址。部署负责人用平台分配的租户 ID、API origin、服务身份/key、已发布模板 ID 和锁定版本；确认同步/查询权限以及该身份的 create、info、terminal exec、destroy 权限和配额。确认目标镜像可用 digest 启动且 info 可回读精确 digest（只回显 tag 就停）。模板需限制 CPU、内存、并发和 TTL；拒绝插件出网，禁止注入凭据/工作负载身份/出站 header、宿主或 NAS 挂载；仅允许所需临时写区，运行时无凭据进入插件进程。创建时省略或传空 `egress_rules` 是继承模板，不表示禁网；需在固定模板版本配置并验证默认拒绝出网。用平台侧检查实际隔离，不以代码中的检查代替。预发**不**回退到 Kube。
 
-先在受信执行面镜像运行一次独立任务，覆盖默认 ENTRYPOINT 为 `/opt/venv/bin/python`，参数为 `-m avernet_evolution.plugins.persona_probe arca`。注入：
+先用重构后的现有 Backend 镜像与同一服务身份，在一次性命令中执行 `python -m avernet_evolution.plugins.persona_probe arca`（使用该镜像的 Backend Python）。这不是常驻部署。注入：
 
 - `ARCA_BASE_URL`（HTTPS origin，不带控制台路径）、`ARCA_TENANT_ID`、`ARCA_API_KEY`、`RSI_TEMPLATE_ID`、`RSI_TEMPLATE_VERSION`（正整数）。如需企业 CA，另挂载只读 CA 文件并设置 `RSI_CA_BUNDLE`，不关闭 TLS 校验。
 - `STRATEGY_IMAGE`、`EVALUATOR_IMAGE`：上一步两个**目标 digest 引用**。本任务不需要 Backend token，也不读取真实 Bot。
 
 依次看到 `parent`、`strategy`、`candidate` 三个 sandbox id、`cleanup=destroyed fixture=passed` 和退出码 0；宿主核对 info 回显的租户、实例 ID 和 `metadata.rsi_run/rsi_stage/rsi_assignment` 后才允许执行或删除；归属无法证明则停，交平台对账并核实 TTL 回收。平台侧核实 3 个实例均已销毁、使用约定资源与模板。这里验证的是合成数据，第三段输入是固定预期候选；真实 Run 的第三段必须从 Genome 候选修订读取。
 
-通过后，把 Backend 以下配置一次发到所有副本：`smoke_env: pre`、`smoke_entity`（稳定实体，不是发起人工号）、`smoke_bot`、`smoke_strategy_image`、`smoke_evaluator_image`（同一对 digest）、`worker_token_sha256`（独立随机凭据的 SHA-256）。Backend 数据环境实际应解析为 `pre`；ARCA 控制台查询参数不改变它。独立部署 execution-agent，**保留其默认入口**，一副本注入相同平台配置，加 `RSI_BACKEND_ORIGIN`（私有 Backend HTTPS origin）、`RSI_WORKER_TOKEN`；不注入 publisher token。宿主轮询 claim，空队列 `204`，执行后回报；Backend 不开 worker 线程、不拉镜像、不启动沙箱。
+通过后，把 Backend 以下配置一次发到所有副本：`smoke_env: pre`、`smoke_entity`（稳定实体，不是发起人工号）、`smoke_bot`、`smoke_strategy_image`、`smoke_evaluator_image`（同一对 digest）。Backend 的数据环境必须为 `pre`，服务身份需能访问 ARCA。将上述平台环境变量注入现有 Backend 后重启；无需独立应用、worker token 或内部领单 API。每个 Backend 进程最多调度一个进行中的阶段，多进程通过共享 SQL 条件更新认领；平台按所有进程的总并发预留配额。策略/评测只在远端运行；Backend 仅做授权、有界 I/O、状态和候选写入。
 
 ## 5. Owner 用同一浏览器验收
 
@@ -54,17 +54,17 @@
 
 ### CI：同一 gitlink，两个新制品
 
-按同一[参数表](../../../apps/evolution/deploy/arca/README.md)发布 `meeting-strategy`、`meeting-evaluator`；后者需要固定 revision 的 IFEval 题库。两者使用包含模型请求/恢复协议的 `base`，宿主需为支持模型代理的 `agent`。使用 meeting fixture 验证实际镜像后，分别登记 `examples/meeting-llm@1.0.0` 和 `examples/meeting-ifeval@1.0.0`。不可覆盖已登记版本。
+按同一[参数表](../../../apps/evolution/deploy/arca/README.md)发布 `meeting-strategy`、`meeting-evaluator`；后者需要固定 revision 的 IFEval 题库。两者使用包含模型请求/恢复协议的 `base`，现有 Backend 需启用模型代理。使用 meeting fixture 验证实际镜像后，分别登记 `examples/meeting-llm@1.0.0` 和 `examples/meeting-ifeval@1.0.0`。不可覆盖已登记版本。
 
 ### 放行：哪些配置放在哪一侧
 
 | 位置 | 配置与检查 |
 | --- | --- |
-| Backend（所有副本） | 保留 §4 的单 Bot 和 persona digest，**额外**配置 `meeting_strategy_image`、`meeting_evaluator_image`（分别是两个新插件的 ARCA **目标 digest 引用**）、`meeting_model`（固定模型 ID）。不配置模型 URL/key。三项留空则仅 persona 可跑。 |
-| 独立 execution-agent | 除 §4 平台配置，注入 `RSI_MODEL_ORIGIN`（独立 HTTPS origin，不含路径）、`RSI_MODEL_TOKEN`（测试 Bot/用途专用的服务凭据）、`RSI_MODEL_ID`（与 Backend 相同）、`RSI_MODEL_CALL_MAX_USD`（部署方核定的每次调用费用上限）。缺配置不降级到假回答。模型端需支持 `POST /v1/chat/completions`、固定模型名回显、评测 `seed`、`temperature=0`、`max_tokens`、非流式单条文本响应；长度截断、工具调用、拒答或超时不算评分。 |
+| Backend（所有副本） | 保留 §4 的单 Bot 和 persona digest，**额外**配置 `meeting_strategy_image`、`meeting_evaluator_image`（分别是两个新插件的 ARCA **目标 digest 引用**）、`meeting_model`（固定模型 ID）。服务身份和密钥通过下行的环境变量注入，不放在可展示的业务配置。三项留空则仅 persona 可跑。 |
+| Backend 进程环境 | 除 §4 平台配置，注入 `RSI_MODEL_ORIGIN`（独立 HTTPS origin，不含路径）、`RSI_MODEL_TOKEN`（测试 Bot/用途专用的服务凭据）、`RSI_MODEL_ID`（与 Backend 相同）、`RSI_MODEL_CALL_MAX_USD`（部署方核定的每次调用费用上限）。缺配置不降级到假回答。模型端需支持 `POST /v1/chat/completions`、固定模型名回显、评测 `seed`、`temperature=0`、`max_tokens`、非流式单条文本响应；长度截断、工具调用、拒答或超时不算评分。 |
 | 模型服务/平台负责人 | 授予宿主而非插件访问模型的权限，核准测试 Skill 可发送到该服务，设置测试专用配额、单次费用上界（包括输入及最多 512 个输出 token）和日志留存策略。`RSI_MODEL_CALL_MAX_USD` 是准入使用的保守上界，不是账单或对模型服务限额的替代。不能确认费用边界或数据授权就先只跑 persona。 |
 
-模型请求经受信宿主发送；一次 assignment 最多推理一次，宿主只把对应答复送回同一沙箱的第二次进程调用，不把模型密钥、ARCA key、Worker token 或 Cookie 传给插件。模型服务不是从真实 Bot 会话自动继承的，也不需要浏览器再登录。ARCA 模板本身仍须禁出网。
+模型请求经受信宿主发送；一次 assignment 最多推理一次，宿主只把对应答复送回同一沙箱的第二次进程调用，不把模型密钥、ARCA key 或 Cookie 传给插件。模型服务不是从真实 Bot 会话自动继承的，也不需要浏览器再登录。ARCA 模板本身仍须禁出网。
 
 ### 同源页面验收
 

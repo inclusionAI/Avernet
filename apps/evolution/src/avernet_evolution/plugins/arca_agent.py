@@ -8,7 +8,7 @@ import re
 import ssl
 import sys
 import time
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 from urllib.parse import urlsplit
 from uuid import uuid4
 
@@ -226,64 +226,27 @@ class Arca:
         return {"sandbox": sid, "result": record}
 
 
-def once(client, provider):
-    response = client.post("claim")
-    response.raise_for_status()
-    if response.status_code == 204:
-        return False
-    claim = response.json()
-    rid, attempt = claim["run"], claim["attempt"]
-    if not all(re.fullmatch("[0-9a-f]{32}", v) for v in (rid, attempt)):
-        raise ValueError("invalid claim")
-    try:
-        output = provider.execute(claim)
-    except (httpx.HTTPError, ValueError, TypeError, LookupError, AttributeError, RecursionError):
-        print(f"RSI execution unconfirmed run={rid}", file=sys.stderr, flush=True)
-        output = {"error": "execution_unconfirmed"}
-    client.post(f"runs/{rid}/{attempt}/finish", json=output).raise_for_status()
-    return True
-
-
-def main():
-    backend = origin(os.environ["RSI_BACKEND_ORIGIN"])
+@contextmanager
+def open_arca(*, meeting_model: str = ""):
+    """Trusted control-plane client. No control credentials are sent to a sandbox."""
     platform = origin(os.environ["ARCA_BASE_URL"])
-    if httpx.URL(backend) == httpx.URL(platform):
-        raise ValueError("separate Backend and ARCA origins required")
-    tenant = os.environ["ARCA_TENANT_ID"]
-    token = os.environ["RSI_WORKER_TOKEN"]
-    api_key = os.environ["ARCA_API_KEY"]
-    if len(token) < 32 or not api_key.strip() or token == api_key:
-        raise ValueError("distinct platform and worker credentials required")
-    with (
-        ExitStack() as stack,
-        httpx.Client(
-            base_url=platform,
-            verify=tls_verify(),
-            trust_env=False,
-            follow_redirects=False,
-            headers={"x-agent-sandbox-api-key": api_key, "x-agent-sandbox-tenant-id": tenant},
-        ) as arca,
-        httpx.Client(
-            base_url=backend + "/api/internal/evolution-worker/v1/",
-            verify=tls_verify(),
-            trust_env=False,
-            follow_redirects=False,
-            timeout=30,
-            headers={"Authorization": "Bearer " + token},
-        ) as client,
-    ):
-        relay = open_relay(stack, origin, tls_verify(), (backend, platform), (token, api_key))
-        provider = Arca(
-            arca, tenant, os.environ["RSI_TEMPLATE_ID"], int(os.environ["RSI_TEMPLATE_VERSION"]), relay
+    tenant, api_key = os.environ["ARCA_TENANT_ID"], os.environ["ARCA_API_KEY"]
+    if not api_key.strip():
+        raise ValueError("ARCA API credential required")
+    verify = tls_verify()
+    with ExitStack() as stack:
+        client = stack.enter_context(
+            httpx.Client(
+                base_url=platform,
+                verify=verify,
+                trust_env=False,
+                follow_redirects=False,
+                headers={"x-agent-sandbox-api-key": api_key, "x-agent-sandbox-tenant-id": tenant},
+            )
         )
-        while True:
-            try:
-                if once(client, provider):
-                    continue
-            except (httpx.HTTPError, ValueError):
-                print("RSI control exchange unconfirmed", file=sys.stderr, flush=True)
-            time.sleep(3)
-
-
-if __name__ == "__main__":
-    main()
+        relay = open_relay(stack, origin, verify, (platform,), (api_key,)) if meeting_model else None
+        if meeting_model and (not relay or relay.model != meeting_model):
+            raise ValueError("meeting profile requires a matching model relay")
+        yield Arca(
+            client, tenant, os.environ["RSI_TEMPLATE_ID"], int(os.environ["RSI_TEMPLATE_VERSION"]), relay
+        )

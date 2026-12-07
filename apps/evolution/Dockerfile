@@ -23,10 +23,6 @@ USER evolution
 FROM installed AS worker-base
 ENTRYPOINT ["python", "-m", "avernet_evolution.plugins.entrypoint"]
 
-# Deploy this target separately; only the host talks to the ARCA HTTP API.
-FROM installed AS execution-agent
-ENTRYPOINT ["python", "-m", "avernet_evolution.plugins.arca_agent"]
-
 # Keep the default target unchanged until the control-plane cutover.
 FROM installed AS runtime
 EXPOSE 8091

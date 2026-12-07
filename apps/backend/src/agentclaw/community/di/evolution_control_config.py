@@ -53,7 +53,6 @@ class EvolutionControlConfig:
     smoke_bot: str = ""
     smoke_strategy_image: str = ""
     smoke_evaluator_image: str = ""
-    worker_token_sha256: str = ""
 
     meeting_strategy_image: str = ""
     meeting_evaluator_image: str = ""
@@ -107,7 +106,6 @@ class EvolutionControlConfig:
                 self.meeting_strategy_image,
                 self.meeting_evaluator_image,
                 self.meeting_model,
-                self.worker_token_sha256,
             )
         ):
             from avernet_evolution.image_identity import pinned_image
@@ -118,9 +116,6 @@ class EvolutionControlConfig:
                 and self.smoke_env in {"dev", "pre"}
                 and self.smoke_bot
                 and self.smoke_entity
-                and re.fullmatch(r"[0-9a-f]{64}", self.worker_token_sha256)
-                and self.worker_token_sha256
-                not in {strategy.token_sha256, evaluator.token_sha256}
             ):
                 raise ValueError("incomplete or invalid offline RSI smoke lane")
             pinned_image(self.smoke_strategy_image)

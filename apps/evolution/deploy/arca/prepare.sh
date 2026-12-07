@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Run from a clean CI checkout of OCB. No workspace, credentials or .git in build context.
 set -euo pipefail
-unit=${1:?base|agent|persona-strategy|persona-evaluator|meeting-strategy|meeting-evaluator}
+unit=${1:?base|persona-strategy|persona-evaluator|meeting-strategy|meeting-evaluator}
 out=${2:?new context directory}
 repo=submodules/avernet
 sha=$(git rev-parse "HEAD:$repo")
@@ -15,18 +15,11 @@ pin() {
   printf 'ARG %s=%s\n' "$1" "$2"
 }
 case "$unit" in
-  base|agent)
+  base)
     export_paths packages/genome-contracts "$app/pyproject.toml" "$app/uv.lock" "$app/src"
     pin UV_BASE "${UV_BASE:?}" > "$out/Dockerfile"
-    if [[ $unit == base ]]; then
-      pin ARCA_TERMINAL_BASE "${ARCA_TERMINAL_BASE:?}" >> "$out/Dockerfile"
-      file=$app/deploy/arca/Dockerfile
-    else
-      pin PYTHON_BASE "${PYTHON_BASE:?}" >> "$out/Dockerfile"
-      file=$app/Dockerfile
-    fi
-    git -C "$repo" show "$sha:$file" | awk '!/^ARG (PYTHON_BASE|UV_BASE|ARCA_TERMINAL_BASE)(=|$)/' >> "$out/Dockerfile"
-    if [[ $unit == agent ]]; then printf '\nFROM execution-agent\n' >> "$out/Dockerfile"; fi
+    pin ARCA_TERMINAL_BASE "${ARCA_TERMINAL_BASE:?}" >> "$out/Dockerfile"
+    git -C "$repo" show "$sha:$app/deploy/arca/Dockerfile" | awk '!/^ARG (UV_BASE|ARCA_TERMINAL_BASE)(=|$)/' >> "$out/Dockerfile"
     ;;
   persona-strategy|persona-evaluator|meeting-strategy|meeting-evaluator)
     case "$unit" in

@@ -42,21 +42,19 @@ def test_prepares_only_committed_inputs_at_gitlink(tmp_path):
         git(folder, "init", "-q")
         git(folder, "add", ".")
         git(folder, "commit", "-qm", "fixture")
-    env = dict(os.environ, UV_BASE=PIN, PYTHON_BASE=PIN, ARCA_TERMINAL_BASE=PIN, RSI_ARCA_BASE=PIN)
+    env = dict(os.environ, UV_BASE=PIN, ARCA_TERMINAL_BASE=PIN, RSI_ARCA_BASE=PIN)
 
     def prepare(unit, dest, **overrides):
         return subprocess.run(
             ["bash", DEPLOY / "prepare.sh", unit, dest], check=False, cwd=outer, env=env | overrides
         ).returncode
 
-    for unit in ("agent", "base", "persona-strategy", "persona-evaluator", "meeting-strategy"):
+    for unit in ("base", "persona-strategy", "persona-evaluator", "meeting-strategy"):
         out = outer / unit
         assert prepare(unit, out) == 0
         dockerfile = (out / "Dockerfile").read_text()
         assert PIN in dockerfile and git(repo, "rev-parse", "HEAD") in dockerfile
-        if unit == "agent":
-            assert "FROM execution-agent\n" in dockerfile
-        elif unit == "base":
+        if unit == "base":
             assert "ENTRYPOINT " not in dockerfile and "CMD [" not in dockerfile
         else:
             assert (out / (unit.split("-")[1] + ".json")).is_file()
@@ -64,11 +62,12 @@ def test_prepares_only_committed_inputs_at_gitlink(tmp_path):
         assert not (out / ".git").exists()
     assert prepare("meeting-evaluator", outer / "bad-data", IFEVAL_INPUT=str(app / "uv.lock")) != 0
     assert prepare("persona-strategy", outer / "floating", RSI_ARCA_BASE="worker:latest") != 0
+    assert prepare("agent", outer / "forbidden-agent") != 0
     (app / "untracked").touch()
-    assert prepare("agent", outer / "dirty") != 0
+    assert prepare("base", outer / "dirty") != 0
     git(repo, "add", ".")
     git(repo, "commit", "-qm", "ahead")
-    assert prepare("agent", outer / "drifted") != 0
+    assert prepare("base", outer / "drifted") != 0
 
 
 @pytest.mark.parametrize("kind", ["strategy", "evaluator"])

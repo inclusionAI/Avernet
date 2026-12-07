@@ -1,12 +1,11 @@
-# Build job shared by the execution and plugin pipelines. Bind unit-specific protected presets in OCB.
+# Build job shared by the sandbox-base and plugin pipelines. Bind unit-specific protected presets in OCB.
 version: '2.0'
 parameters:
   UNIT: base
   TARGET_IMAGE: ''       # full repository, no tag; fixed for this unit
   BEFORE_SCRIPT_IMAGE: '' # approved build-tools image with bash, git, tar, sha256sum
   ARCA_TERMINAL_BASE: '' # base only: clean envd image @sha256
-  PYTHON_BASE: ''        # agent only: Python 3.12 slim @sha256
-  UV_BASE: ''            # base/agent only: uv binary image @sha256
+  UV_BASE: ''            # base only: uv binary image @sha256
   RSI_ARCA_BASE: ''      # plugins only: output of base job @sha256
   IFEVAL_INPUT: ''       # meeting-evaluator only: mounted/prefetched verified asset file
 stages:
@@ -31,6 +30,6 @@ jobs:
       beforeScriptImage: ${{parameters.BEFORE_SCRIPT_IMAGE}}
       beforeScript: |
         set -eu
-        export ARCA_TERMINAL_BASE='${{parameters.ARCA_TERMINAL_BASE}}' PYTHON_BASE='${{parameters.PYTHON_BASE}}' UV_BASE='${{parameters.UV_BASE}}'
+        export ARCA_TERMINAL_BASE='${{parameters.ARCA_TERMINAL_BASE}}' UV_BASE='${{parameters.UV_BASE}}'
         export RSI_ARCA_BASE='${{parameters.RSI_ARCA_BASE}}' IFEVAL_INPUT='${{parameters.IFEVAL_INPUT}}'
         bash ./submodules/avernet/apps/evolution/deploy/arca/prepare.sh '${{parameters.UNIT}}' ./rsi-context

@@ -227,7 +227,7 @@ class OfflineRuns(EvolutionRunServiceProtocol):
             id=idx,
             at=datetime.now(UTC).isoformat(),
             kind="sandbox_completed",
-            authority="execution-agent",
+            authority="arca-sandbox",
             sandbox_id=sandbox,
             details=dict(
                 stage=stage,

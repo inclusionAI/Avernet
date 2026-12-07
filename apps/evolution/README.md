@@ -5,7 +5,7 @@ Canonical Python 包为 `avernet_evolution`，不依赖 Backend 的 Python 包�
 历史规格仍在 [bot-evolution](../backend/docs/bot-evolution/README.zh-CN.md)；
 本次迁移记录和验收边界见 [migration report](../../docs/specs/2026-11-17-evolution-service-migration/report.md)。
 
-默认运行拓扑尚未切换；新预发通道从本目录构建独立执行宿主和两类插件，不部署控制服务。见[CI 发布与首跑步骤](../../docs/specs/2026-12-03-evolution-backend-control/preflight.md)。下一阶段的[控制面迁移范围与切流门槛](../../docs/specs/2026-12-03-evolution-backend-control/spec.md)区分已落地代码和待验证能力。
+默认运行拓扑尚未切换；新预发通道从本目录构建沙箱基座和两类插件，由现有 Backend 调用 ARCA，不部署控制服务。见[CI 发布与首跑步骤](../../docs/specs/2026-12-03-evolution-backend-control/preflight.md)。下一阶段的[控制面迁移范围与切流门槛](../../docs/specs/2026-12-03-evolution-backend-control/spec.md)区分已落地代码和待验证能力。
 
 ## 策略开发者入口
 

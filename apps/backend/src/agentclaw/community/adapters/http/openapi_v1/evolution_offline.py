@@ -68,7 +68,7 @@ def refusal(request, status, domain_code):
 
 async def dispatch(request, bot, operator, caller, config, provider):
     env, tenant = get_current_env(), get_current_avernet_tenant()
-    if not config.worker_token_sha256 or (env, tenant, bot.entity_id, bot.bot_id) != (
+    if not config.smoke_env or (env, tenant, bot.entity_id, bot.bot_id) != (
         config.smoke_env,
         config.builtin_data_tenant,
         config.smoke_entity,

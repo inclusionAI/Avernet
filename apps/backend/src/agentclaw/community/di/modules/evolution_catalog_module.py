@@ -22,11 +22,13 @@ from agentclaw.community.core.repository.protocols.evolution import (
     EvolutionBindingRepositoryProtocol,
     EvolutionReleaseRepositoryProtocol,
 )
+from agentclaw.community.di.evolution_dispatch import EvolutionDispatcher
 from injector import Binder, Module, singleton
 
 
 class EvolutionCatalogModule(Module):
     def configure(self, binder: Binder) -> None:
+        binder.bind(EvolutionDispatcher, scope=singleton)
         binder.bind(EvolutionRunServiceProtocol, to=OfflineRuns, scope=singleton)
         binder.bind(RunJournal, to=SqlRunJournal, scope=singleton)
         binder.bind(

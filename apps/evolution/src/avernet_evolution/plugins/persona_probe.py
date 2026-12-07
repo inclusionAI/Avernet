@@ -8,14 +8,13 @@ import os
 import time
 from uuid import uuid4
 
-import httpx
 from avernet_genome.models import BotRef
 from avernet_genome.patch_models import GenomePatch
 from avernet_genome.text_edits import apply_edits
 
 from avernet_evolution.evaluation_wire import EvaluationInput, validated_score
 
-from .arca_agent import Arca, origin, tls_verify, unique
+from .arca_agent import open_arca, unique
 
 TEXT = "## Notes\nKeep this text.\n"
 TITLE = "# Persona\n\n"
@@ -81,18 +80,8 @@ def main():
             json.loads(base64.b64decode(args.job, validate=True)), json.loads(raw, object_pairs_hook=unique)
         )
         return
-    tenant = os.environ["ARCA_TENANT_ID"]
     rid = uuid4().hex
-    with httpx.Client(
-        base_url=origin(os.environ["ARCA_BASE_URL"]),
-        verify=tls_verify(),
-        trust_env=False,
-        follow_redirects=False,
-        headers={"x-agent-sandbox-api-key": os.environ["ARCA_API_KEY"], "x-agent-sandbox-tenant-id": tenant},
-    ) as client:
-        provider = Arca(
-            client, tenant, os.environ["RSI_TEMPLATE_ID"], int(os.environ["RSI_TEMPLATE_VERSION"])
-        )
+    with open_arca() as provider:
         print(f"synthetic probe run={rid}", flush=True)
         for stage in ["parent", "strategy", "candidate"]:
             job = fixture(stage, rid)

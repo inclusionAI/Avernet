@@ -4,10 +4,10 @@
 
 | 新建流水线 | 触发与产物 | 不做什么 |
 |---|---|---|
-| `rsi-execution-release`（维护者） | `agent` job 构建、推送并独立部署 execution-agent。首次或沙箱运行时/SDK 升级时，另选同一条线的 `base` job，用干净的 ARCA terminal 基座生成插件共用的 RSI 运行时，记录不可变 digest。两个 job 独立，无需每次都跑。 | `base` 只是插件的 `FROM`，不部署；`agent` 本身不是插件的基座。 |
-| `rsi-plugin-publish`（协作者） | 从受保护的插件列表选择一个 `UNIT`。每次只构建该插件一张镜像，校验后按类型登记。策略和评测各自版本、digest、回执和发布权限独立。 | 不把两类插件打进同一镜像，不重发 Backend 或 agent。 |
+| `rsi-sandbox-base-build`（维护者） | 首次或 SDK/gitlink 更新时构建 ARCA terminal 基座并推仓；记录不可变 digest。 | 仅作为插件的 `FROM`，不需要 `appName`，没有应用部署阶段。 |
+| `rsi-plugin-publish`（协作者） | 从受保护的插件列表选择一个 `UNIT`。每次只构建该插件一张镜像，校验后按类型登记。策略和评测各自版本、digest、回执和发布权限独立。 | 不把两类插件打进同一镜像，不重发 Backend 或其他插件。 |
 
-**首次最短路径：** 发布新 Backend/Gateway 等既有应用 → 第一条线构建 `base` 和 `agent`，部署宿主但暂不开放领单 → 第二条线先后选 `persona-strategy`、`persona-evaluator` 各跑一次 → 用这两个 digest 探测 ARCA，成功后才给测试 Bot 放行。后续若只改一个插件，只触发第二条线一次。给出的 OpenClaw 镜像流水线仅作构建组件参考，不是新增的服务或必选基础镜像。
+**首次最短路径：** 发布新 Backend/Gateway 等既有应用 → 第一条线只构建 `base`，Backend 暂不开放 Run → 第二条线先后选 `persona-strategy`、`persona-evaluator` 各跑一次 → 用这两个 digest 探测 ARCA，成功后才给测试 Bot 放行。后续若只改一个插件，只触发第二条线一次。给出的 OpenClaw 镜像流水线仅作构建组件参考，不是新增的服务或必选基础镜像。
 
 ## 1. 构建（同一模板，独立产物）
 
@@ -16,13 +16,12 @@
 | UNIT | 必填输入（镜像均为 `registry/repository@sha256:…`） | 去向 |
 |---|---|---|
 | `base` | `ARCA_TERMINAL_BASE`：平台认可的干净 envd 镜像；`UV_BASE`：含 `/uv` 的固定 uv 镜像 | ARCA RSI 基础镜像；记下 digest 供以下四个插件使用，不作为服务部署 |
-| `agent` | `PYTHON_BASE`：可运行现有宿主 Dockerfile 的 Python 3.12 slim；`UV_BASE` | 部署到能访问 Backend 与 ARCA 的**独立预发服务**，不是 Backend 里的进程。保持镜像默认入口 |
 | `persona-strategy` / `persona-evaluator` | `RSI_ARCA_BASE`：第一条线 `base` 产物的目标 digest | 分别推入策略/评测授权仓，零模型冒烟 |
 | `meeting-strategy` / `meeting-evaluator` | 同上；后者额外固定 `IFEVAL_INPUT` 为 beforeScript 容器可读的原始数据文件路径 | 会议 Skill 修改 / IFEval，仍是两张镜像 |
 
-- checkout OCB 本次提交且初始化 `submodules/avernet`；[prepare.sh](prepare.sh) 核对实际 checkout 与 gitlink SHA，只从 Git 导出选中的源码到全新 `./rsi-context`。不修改 OCB、不 checkout 浮动 `dev`，不使用原 OpenClaw 准备脚本或其 `.external`。`agent` 的生成 Dockerfile 显式选择 `execution-agent`，不会误部署 `evolution serve`。
+- checkout OCB 本次提交且初始化 `submodules/avernet`；[prepare.sh](prepare.sh) 核对实际 checkout 与 gitlink SHA，只从 Git 导出选中的源码到全新 `./rsi-context`。不修改 OCB、不 checkout 浮动 `dev`，不使用原 OpenClaw 准备脚本或其 `.external`。两条线都不要部署 `evolution serve`。
 - ARCA 基础构建在**同一个 terminal 基础镜像**中安装固定 CPython 3.12.12、按 `uv.lock` 安装 SDK，再复制运行时到同一基础镜像的干净 final stage。需要该基础为 Linux/glibc、兼容 uv 管理的 CPython，构建网络可取得锁定依赖及解释器（或提供受信私有镜像代理）。继承基础镜像自己的 USER、CMD、ENTRYPOINT。不能用普通 Python 镜像代替 envd，也不默认复用含 Bot 运行环境、存储配置或凭据的成品。**镜像构建成功不证明 envd 能在平台响应**。
-- 新插件的 Python 源码、manifest 和锁定依赖属于自己的镜像；有依赖先在其 Dockerfile 安装并做 import 检查。这里的六个 `UNIT` 是已支持的示例，不从可变参数执行任意协作者目录。添加新协作者目录时，扩展受审的构建映射、fixture、发布命名空间和需要的运行 profile。
+- 新插件的 Python 源码、manifest 和锁定依赖属于自己的镜像；有依赖先在其 Dockerfile 安装并做 import 检查。这里的五个 `UNIT` 是已支持的示例，不从可变参数执行任意协作者目录。添加新协作者目录时，扩展受审的构建映射、fixture、发布命名空间和需要的运行 profile。
 - IFEval 数据不入 Git：在私有 runner 装载制品或从受信 google-research checkout 执行 `git show 26d8ccdab6fec61b5c83ad6327ea8bda9e580288:instruction_following_eval/data/input_data.jsonl > "$IFEVAL_INPUT"`。prepare 校验 SHA-256，数据缺失/不符阻断；不要用最新题库替代。确认部署允许分发该数据并保留许可证。
 - 模板使用无斜杠的时间戳 tag；仓库禁止覆盖。发布后从**目标仓回执**获取完整不可变引用，记录 OCB SHA、Avernet SHA、unit、tag、digest。你给的任务是直推目标 ARCA 仓：可跳过二次同步。若实际使用中转仓，等同步成功，再从目标仓取 digest。不可仅拿源 digest 或 tag 登记。
 
@@ -46,10 +45,10 @@
    # 评测登记 job 改为 evaluator；两者绝不共用 token。
    ```
 
-   `201` 新登记，`200` 原样重试，`409` 版本冲突须升版，不能覆盖。成功后刷新 Bot 的 Gateway 目录/RSI 面板即可选配，**无需重启 Backend 或宿主**。切换能执行的 digest 对是独立的预发准入变更。
+   `201` 新登记，`200` 原样重试，`409` 版本冲突须升版，不能覆盖。成功后刷新 Bot 的 Gateway 目录/RSI 面板即可选配，**无需重启 Backend**。切换能执行的 digest 对是独立的预发准入变更。
 
 ## 3. 验证顺序与边界
 
 1. **Avernet 功能分支**：跑 contracts、Backend SQL/权限/候选与 UI 测试；可直接在该 SHA 构建并执行镜像内 fixture。OCB 只认已合入 dev 的 gitlink 时，功能分支测试不宣称是 OCB 制品。不要为了测试改公共 dev 或 OCB gitlink。
-2. **真实合成探针**：具备目标策略/评测 digest、固定模板和执行面服务身份后，在 execution-agent 镜像里运行 `python -m avernet_evolution.plugins.persona_probe arca`；核对三次创建、精确镜像、终端输出及销毁。不需浏览器 Cookie 或真实 Bot。未通过前不开放领单。
-3. **真实预发 Bot**：按 [预发手册 §2、§4–6](../../../../docs/specs/2026-12-03-evolution-backend-control/preflight.md) 配置 DDL、身份、隔离和单 Bot 放行，走 Gateway → Backend 入队 → agent 领单 → ARCA → evidence/候选。先验 persona，再验有预算的 meeting（完整路径 17 次沙箱和最多 17 次模型调用）。核对 active 未改、沙箱均已销毁后才算通过。无需把此分支提 PR 的动作交给流水线。
+2. **真实合成探针**：具备目标策略/评测 digest、固定模板和Backend 的 ARCA 服务身份后，在现有 Backend 镜像里运行 `python -m avernet_evolution.plugins.persona_probe arca`；核对三次创建、精确镜像、终端输出及销毁。不需浏览器 Cookie 或真实 Bot。未通过前不开放领单。
+3. **真实预发 Bot**：按 [预发手册 §2、§4–6](../../../../docs/specs/2026-12-03-evolution-backend-control/preflight.md) 配置 DDL、身份、隔离和单 Bot 放行，走 Gateway → Backend 入队并认领阶段 → ARCA → evidence/候选。先验 persona，再验有预算的 meeting（完整路径 17 次沙箱和最多 17 次模型调用）。核对 active 未改、沙箱均已销毁后才算通过。无需把此分支提 PR 的动作交给流水线。

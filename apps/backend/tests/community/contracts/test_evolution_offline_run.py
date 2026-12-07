@@ -2,13 +2,15 @@
 
 import asyncio
 import base64
-import hashlib
 import json
 import subprocess
 import sys
 from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
+from types import SimpleNamespace
+
+from agentclaw.community.di.evolution_dispatch import EvolutionDispatcher
 
 import pytest
 from agentclaw.community.api.bot_genome_registry_service import GenomeRegistryProtocol
@@ -59,7 +61,7 @@ from tests.community.factories.evolution_release import (
 
 
 @pytest.mark.parametrize(
-    "scenario", ["complete", "cancel", "expire", "handoff", "meeting"]
+    "scenario", ["complete", "cancel", "expire", "handoff", "meeting", "remote_failure"]
 )
 def test_image_run(world, app_with_testing_modules, tmp_path, monkeypatch, scenario):
     monkeypatch.setenv("AIDESKTOP_ROOT", str(tmp_path))
@@ -91,7 +93,6 @@ def test_image_run(world, app_with_testing_modules, tmp_path, monkeypatch, scena
             "registry.test/evaluators/meeting@sha256:" + "d" * 64,
             "a" * 40,
         )
-    token = "w" * 32
     config = replace(
         world.get(EvolutionControlConfig),
         builtin_data_tenant=DEFAULT_AVERNET_TENANT,
@@ -107,7 +108,6 @@ def test_image_run(world, app_with_testing_modules, tmp_path, monkeypatch, scena
         if meeting
         else "",
         meeting_model="fixed" if meeting else "",
-        worker_token_sha256=hashlib.sha256(token.encode()).hexdigest(),
     )
     world.injector.binder.bind(EvolutionControlConfig, to=config)
     public = f"/openapi/v1/bots/{BOT}/evolution"
@@ -264,23 +264,19 @@ def test_image_run(world, app_with_testing_modules, tmp_path, monkeypatch, scena
     run = result["run_id"]
     assert submit().json()["data"]["run"] == run
     assert call("POST", "/runs", json={"binding_id": "different"}).status_code == 409
-    lane = "/api/internal/evolution-worker/v1"
-    worker = {"Authorization": "Bearer " + token}
-    assert client.post(lane + "/claim", headers=AUTH).status_code == 401
+    dispatcher = world.get(EvolutionDispatcher)
+    assert client.post("/api/internal/evolution-worker/v1/claim").status_code == 404
     stages = (
         ["parent"] * (8 if meeting else 1)
         + ["strategy"]
         + ["candidate"] * (8 if meeting else 1)
     )
-    for stage in stages:
-        claim = client.post(lane + "/claim", headers=worker)
-        assert claim.status_code == 200, claim.text
-        data = claim.json()
+
+    def execute(data):
         assert data["job"]["stage"] == stage
-        assert client.post(lane + "/claim", headers=worker).status_code == 204
+        assert not asyncio.run(dispatcher.dispatch_once(remote))
         if stage == "parent":
             assert data["attempt"] != data["job"]["evaluation"]["assignment_id"]
-        finish = lane + f"/runs/{run}/{data['attempt']}/finish"
         if stage == "parent" and scenario in {"cancel", "expire"}:
             if scenario == "cancel":
                 assert call("POST", f"/runs/{run}:cancel", json={}).status_code == 200
@@ -289,17 +285,9 @@ def test_image_run(world, app_with_testing_modules, tmp_path, monkeypatch, scena
                     "agentclaw.community.core.repository.implementations.evolution_runs.time",
                     lambda: data["deadline"] + 1,
                 )
-            assert (
-                client.post(
-                    finish, headers=worker, json={"error": "execution_unconfirmed"}
-                ).status_code
-                == 409
-            )
-            assert client.post(lane + "/claim", headers=worker).status_code == 204
-            assert call("GET", f"/runs/{run}").json()["data"]["run"]["end_reason"] == (
-                "operator_cancelled" if scenario == "cancel" else "deadline_exceeded"
-            )
-            return
+            return {"sandbox": "late", "result": {}}
+        if scenario == "remote_failure":
+            raise TimeoutError("unconfirmed create")
         path = strategy if stage == "strategy" else evaluator
 
         def plugin(job):
@@ -340,15 +328,30 @@ def test_image_run(world, app_with_testing_modules, tmp_path, monkeypatch, scena
                     OWNER,
                     {"ext": json.dumps({"owner_handoff": {"state": "pending"}})},
                 )
-            assert client.post(finish, headers=worker, json=out).status_code == 422
+        return out
+
+    remote = SimpleNamespace(execute=execute)
+    for stage in stages:
+        assert asyncio.run(dispatcher.dispatch_once(remote))
+        reason = call("GET", f"/runs/{run}").json()["data"]["run"]["end_reason"]
+        if scenario in {"cancel", "expire", "remote_failure"} or (
+            stage == "strategy" and scenario == "handoff"
+        ):
+            assert (
+                reason
+                == {
+                    "cancel": "operator_cancelled",
+                    "expire": "deadline_exceeded",
+                    "remote_failure": "execution_unconfirmed",
+                    "handoff": "result_refused",
+                }[scenario]
+            )
+            assert not asyncio.run(dispatcher.dispatch_once(remote))
             assert (
                 call("GET", f"/runs/{run}/candidates").json()["data"]["candidates"]
                 == []
             )
             return
-        result = client.post(finish, headers=worker, json=out)
-        assert result.status_code == 204, result.text
-        assert client.post(finish, headers=worker, json=out).status_code == 409
     row = call("GET", f"/runs/{run}").json()["data"]["run"]
     assert (row["scores"], row["verdict"]) == (
         {"parent": 0, "candidate": 7 / 8 if meeting else 1},

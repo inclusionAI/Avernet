@@ -8,7 +8,7 @@ from secrets import token_hex
 import httpx
 import pytest
 
-from avernet_evolution.plugins.arca_agent import COMMAND, INSTANCES, Arca, once, origin
+from avernet_evolution.plugins.arca_agent import COMMAND, INSTANCES, Arca, origin
 
 IMAGE = "registry.test/smoke@sha256:" + "a" * 64
 SID = "sandbox-unit"
@@ -40,7 +40,6 @@ def test_provider(fault, monkeypatch):
     platform_key = token_hex(32)
     assignment = []
     calls = []
-    completions = []
     monkeypatch.setattr("avernet_evolution.plugins.arca_agent.time.sleep", lambda _: None)
 
     def platform(req):
@@ -111,34 +110,24 @@ def test_provider(fault, monkeypatch):
                 }
         return httpx.Response(200, json={"success": True, "data": data})
 
-    def control(req):
-        assert "x-agent-sandbox-api-key" not in req.headers
-        if req.url.path == "/claim":
-            return httpx.Response(
-                200,
-                json={
-                    "run": RID,
-                    "attempt": "e" * 32,
-                    "image": IMAGE,
-                    "deadline": time.time() + (-1 if fault == "expired" else 300),
-                    "job": {"stage": "parent", "text": "untrusted $(text)"},
-                },
-            )
-        completions.append(json.loads(req.content))
-        return httpx.Response(204)
-
-    with (
-        httpx.Client(
-            transport=httpx.MockTransport(platform),
-            base_url="https://platform.test",
-            headers={"x-agent-sandbox-api-key": platform_key},
-        ) as arca,
-        httpx.Client(transport=httpx.MockTransport(control), base_url="https://control.test") as client,
-    ):
-        assert once(client, Arca(arca, "team", "tpl", 7))
-    assert completions == [
-        {"error": "execution_unconfirmed"} if fault else {"sandbox": SID, "result": {"score": 1}}
-    ]
+    claim = {
+        "run": RID,
+        "attempt": "e" * 32,
+        "image": IMAGE,
+        "deadline": time.time() + (-1 if fault == "expired" else 300),
+        "job": {"stage": "parent", "text": "untrusted $(text)"},
+    }
+    with httpx.Client(
+        transport=httpx.MockTransport(platform),
+        base_url="https://platform.test",
+        headers={"x-agent-sandbox-api-key": platform_key},
+    ) as client:
+        provider = Arca(client, "team", "tpl", 7)
+        if fault:
+            with pytest.raises((ValueError, TypeError, httpx.ReadTimeout, RecursionError)):
+                provider.execute(claim)
+        else:
+            assert provider.execute(claim) == {"sandbox": SID, "result": {"score": 1}}
     if fault == "expired":
         assert not calls
     elif fault == "create-timeout":
@@ -164,3 +153,33 @@ def test_provider(fault, monkeypatch):
 def test_no_console_or_insecure_origin(value):
     with pytest.raises(ValueError):
         origin(value)
+
+
+def test_backend_and_probe_use_a_scoped_client(monkeypatch):
+    from avernet_evolution.plugins.arca_agent import open_arca
+
+    key = token_hex(32)
+    for name, value in {
+        "ARCA_BASE_URL": "https://platform.test",
+        "ARCA_API_KEY": key,
+        "ARCA_TENANT_ID": "test",
+        "RSI_TEMPLATE_ID": "sandbox-template",
+        "RSI_TEMPLATE_VERSION": "7",
+    }.items():
+        monkeypatch.setenv(name, value)
+    for name in (
+        "RSI_CA_BUNDLE",
+        "RSI_MODEL_ORIGIN",
+        "RSI_MODEL_TOKEN",
+        "RSI_MODEL_ID",
+        "RSI_MODEL_CALL_MAX_USD",
+    ):
+        monkeypatch.delenv(name, raising=False)
+    with open_arca() as host:
+        assert host.version == 7 and host.relay is None
+        assert host.client.headers["x-agent-sandbox-tenant-id"] == host.tenant == "test"
+        assert host.client.headers["x-agent-sandbox-api-key"] == key
+        assert not host.client.is_closed
+    assert host.client.is_closed
+    with pytest.raises(ValueError, match="matching model relay"), open_arca(meeting_model="approved"):
+        pytest.fail("missing model must not reach the sandbox")
