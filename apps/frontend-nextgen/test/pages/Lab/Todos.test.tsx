@@ -625,6 +625,46 @@ describe('LabTodosPage（产品待办工作台）', () => {
     expect(within(dialog).getByRole('checkbox', { name: '选择 未导入缺陷' })).toBeEnabled();
   });
 
+  it('Dima 导入状态筛选支持切换未导入和已导入', async () => {
+    mockedService.loadTodoSourceProjects.mockResolvedValue([{ id: 'P1', name: '支付项目', kind: 'project' }]);
+    mockedService.loadTodoSourceWorkItems.mockResolvedValue([
+      {
+        id: '2026112000000000001',
+        projectId: 'P1',
+        category: 'req',
+        title: '已导入需求',
+        status: '处理中',
+        alreadyImported: true,
+      },
+      {
+        id: '2026112000000000002',
+        projectId: 'P1',
+        category: 'bug',
+        title: '未导入缺陷',
+        status: '待处理',
+        alreadyImported: false,
+      },
+    ]);
+
+    render(<LabTodosPage />);
+    await screen.findByText('编写实施方案');
+    fireEvent.click(screen.getByRole('button', { name: '从 Dima 导入' }));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.click(within(dialog).getByRole('combobox', { name: '选择 Dima 空间或项目' }));
+    fireEvent.click(await screen.findByRole('option', { name: '支付项目' }));
+    await within(dialog).findByRole('table', { name: 'Dima 工作项列表' });
+    const requestCount = mockedService.loadTodoSourceWorkItems.mock.calls.length;
+
+    fireEvent.click(within(dialog).getByRole('button', { name: '未导入 1' }));
+    expect(within(dialog).getByText('未导入缺陷')).toBeInTheDocument();
+    expect(within(dialog).queryByText('已导入需求')).not.toBeInTheDocument();
+
+    fireEvent.click(within(dialog).getByRole('button', { name: '已导入 1' }));
+    expect(within(dialog).getByText('已导入需求')).toBeInTheDocument();
+    expect(within(dialog).queryByText('未导入缺陷')).not.toBeInTheDocument();
+    expect(mockedService.loadTodoSourceWorkItems.mock.calls.length).toBe(requestCount);
+  });
+
   it('Dima 导入每次打开都默认当前登录用户，不复用上次负责人选择', async () => {
     mockedService.loadTodoOwners.mockResolvedValue([
       { userId: 'u-2', userName: '其他成员' },

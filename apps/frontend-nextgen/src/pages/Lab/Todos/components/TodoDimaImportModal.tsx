@@ -18,7 +18,11 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTodoDimaDrafts } from './useTodoDimaDrafts';
 import { TodoDimaImportFilters } from './TodoDimaImportFilters';
 import { TodoDimaImportActions } from './TodoDimaImportActions';
-import { TodoDimaImportSelection } from './TodoDimaImportSelection';
+import {
+  TodoDimaImportSelection,
+  type DimaImportStatusCounts,
+  type DimaImportStatusFilter,
+} from './TodoDimaImportSelection';
 
 interface TodoDimaImportModalProps {
   open: boolean;
@@ -47,6 +51,7 @@ export function TodoDimaImportModal({
   const [workItems, setWorkItems] = useState<TodoSourceWorkItem[]>([]);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [query, setQuery] = useState('');
+  const [statusFilter, setStatusFilter] = useState<DimaImportStatusFilter>('all');
   const [executor, setExecutor] = useState<TodoExecutor>();
   const [ownerId, setOwnerId] = useState('');
   const [ownerTouched, setOwnerTouched] = useState(false);
@@ -105,6 +110,7 @@ export function TodoDimaImportModal({
     setProjectId('');
     setWorkItems([]);
     setSelectedIds([]);
+    setStatusFilter('all');
     resetDrafts();
     setQuery('');
     setResults([]);
@@ -134,6 +140,7 @@ export function TodoDimaImportModal({
     setProjectId(nextProjectId);
     setWorkItems([]);
     setSelectedIds([]);
+    setStatusFilter('all');
     resetDrafts();
     setResults([]);
     setError('');
@@ -165,13 +172,32 @@ export function TodoDimaImportModal({
     if (!checked) setSelectedIds((current) => current.filter((id) => id !== item.id));
   };
 
-  const visibleItems = useMemo(() => {
+  const searchedItems = useMemo(() => {
     const keyword = query.trim().toLocaleLowerCase();
     if (!keyword) return workItems;
     return workItems.filter(
       (item) => item.title.toLocaleLowerCase().includes(keyword) || item.id.toLocaleLowerCase().includes(keyword),
     );
   }, [query, workItems]);
+
+  const statusCounts = useMemo<DimaImportStatusCounts>(() => {
+    const imported = searchedItems.filter((item) => item.alreadyImported).length;
+    return {
+      all: searchedItems.length,
+      unimported: searchedItems.length - imported,
+      imported,
+    };
+  }, [searchedItems]);
+
+  const visibleItems = useMemo(() => {
+    if (statusFilter === 'imported') {
+      return searchedItems.filter((item) => item.alreadyImported);
+    }
+    if (statusFilter === 'unimported') {
+      return searchedItems.filter((item) => !item.alreadyImported);
+    }
+    return searchedItems;
+  }, [searchedItems, statusFilter]);
 
   const importableVisibleItems = visibleItems.filter((item) => !item.alreadyImported);
   const allVisibleSelected = importableVisibleItems.length > 0 && importableVisibleItems.every((item) => selectedIds.includes(item.id));
@@ -284,11 +310,14 @@ export function TodoDimaImportModal({
             projectId={projectId}
             projectCount={projects.length}
             projectsLoading={projectsLoading}
+            statusFilter={statusFilter}
+            statusCounts={statusCounts}
             error={error}
             maxImportCount={MAX_IMPORT_COUNT}
             allSelected={allVisibleSelected}
             someSelected={someVisibleSelected}
             onReloadProjects={() => void loadProjects()}
+            onStatusFilterChange={setStatusFilter}
             onToggleAll={toggleVisibleItems}
             onToggleItem={toggleItem}
           />
