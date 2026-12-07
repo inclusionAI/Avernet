@@ -12,7 +12,8 @@ E2E_TESTS_EDGE_PERMISSION=(
     "test_ep_ensure_bot"
     "test_ep_bot_search"
     "test_ep_error_and_admission_branches"
-    "test_ep_connect_private_and_discover_branches"
+    "test_ep_private_bot_rejects_friend_request"
+    "test_ep_discover_branches"
     "test_ep_tc_friend_auth_sync_readdressed_principal"
     "test_ep_dept_scope_parses_object_friend_ext_entries"
 )
@@ -241,27 +242,42 @@ test_ep_error_and_admission_branches() {
     TESTS_TOTAL=$((TESTS_TOTAL + 1))
 }
 
-# Coverage push on this round's edge/bot code:
-#  - ConnectService `create_connect` private-target branch (PrivateBotCannotCollaborate).
-#  - BotDiscoveryService branches: collaborate_bot=private (collaborate_bot_is_private
-#    → empty result) vs collaborate_bot=public (friend-list-for-collaborate path),
-#    role-without-organization_code (role_requires_organization_code error), and
-#    the handler guard organization_code-without-requester_bot_id.
-test_ep_connect_private_and_discover_branches() {
-    info "EdgePermission: connect private-target + discover branches"
-    local ceo_token pm_token
-    ceo_token="$(get_bot_token CEO 2>/dev/null || echo '')"
-    pm_token="$(get_bot_token PM 2>/dev/null || echo '')"
-    if [[ -z "$ceo_token" ]]; then
-        skip_case "no CEO token for connect/discover branches"; return 77
-    fi
+# Use a new target on every run: an existing edge or pending request would
+# short-circuit create_connect before the private-visibility check.
+test_ep_private_bot_rejects_friend_request() {
+    local sender_owner=85021 target_owner=85022 sender=e2e-private-requester target run_id principal
+    run_id=$(python3 -c 'import uuid; print(uuid.uuid4().hex)') || return 1
+    target="e2e-private-${run_id}"
+    principal=$(_ep_principal "$sender_owner" --bot-id "$sender") || return 1
 
+    api_request_headers POST "/admin/bots/$sender/ensure" \
+        "{\"staff_no\":\"$sender_owner\",\"visibility\":\"protected\"}" "X-BCS-Service-Key: e2e-test-key"
+    require_status "ensure the separately owned requester" 200 || return 1
+    api_request_headers POST "/admin/bots/$target/ensure" \
+        "{\"staff_no\":\"$target_owner\",\"visibility\":\"private\"}" "X-BCS-Service-Key: e2e-test-key"
+    require_status "ensure a fresh private target" 200 || return 1
+    local failures_before=$TESTS_FAILED
+    assert_json_eq "private target was newly created" "$RESPONSE" created true
+    [[ "$TESTS_FAILED" -eq "$failures_before" ]] || return 1
+
+    api_request_headers POST "/openapi/v1/collaboration/friend-connections/requests" \
+        "{\"to_actor\":{\"type\":\"bot\",\"id\":\"$target\"}}" "X-Avernet-Principal: $principal"
+    assert_status "a different owner's Bot cannot befriend the private target" 403
+    assert_json_eq "private visibility is the reason for denial" "$RESPONSE" message \
+        "Bot is in private mode and cannot initiate collaboration"
+
+    BCS_MOCK_USER_ID="$target_owner" api_delete "/bots/$target"
+    assert_status "remove the temporary private Bot" 200
+}
+
+# Discover private/public collaborators and exercise invalid organization queries.
+test_ep_discover_branches() {
+    info "EdgePermission: discover branches"
+    local pm_token
+    pm_token="$(get_bot_token PM 2>/dev/null || echo '')"
     if [[ -n "$pm_token" ]]; then
-        # PM → private (owner write), then friend request → private-collab error branch.
         api_put "/bots/$BOT_PM_UUID/visibility" '{"visibility":"private"}'
         warn "set PM private (owner): status=$HTTP_STATUS"
-        _ep_bot_request "POST" "/openapi/v1/collaboration/friend-connections/requests" "{\"to_actor\":{\"type\":\"bot\",\"id\":\"$BOT_PM_UUID\"}}" "$BOT_CEO_UUID"
-        warn "friend request to private bot: status=$HTTP_STATUS (expect private-collab error)"
 
         # discover: collaborate_bot=private → collaborate_bot_is_private branch (empty result).
         api_get "/bots/discover?collaborate_bot=$BOT_PM_UUID"
@@ -282,7 +298,7 @@ test_ep_connect_private_and_discover_branches() {
     api_get "/bots/discover?organization_code=DEMO"
     warn "discover org_code w/o requester: status=$HTTP_STATUS (expect 400)"
 
-    pass "connect-private + discover branches exercised"
+    pass "discover branches exercised"
     TESTS_PASSED=$((TESTS_PASSED + 1))
     TESTS_TOTAL=$((TESTS_TOTAL + 1))
 }

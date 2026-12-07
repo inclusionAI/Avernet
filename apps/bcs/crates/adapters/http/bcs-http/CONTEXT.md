@@ -217,4 +217,7 @@ by this Provider-only fix.
 The unversioned `/collaboration/friend-connections` family is not mounted.
 Use the [OpenAPI v1 routes](../bcs-api-http/src/v1/openapi/routes/friend_connection.rs)
 under `/openapi/v1/collaboration`. The separate `/friends/*` compatibility
-facade remains available to existing clients.
+facade remains available to existing clients. Its [request DTOs](../../../contracts/bcs-protocol/src/http/friends.rs)
+still validate the optional string fields `from_actor`, `actor_kind`, `message`
+and the unsigned `page`/`page_size` query parameters; these fields do not
+select the legacy caller or enable pagination.
