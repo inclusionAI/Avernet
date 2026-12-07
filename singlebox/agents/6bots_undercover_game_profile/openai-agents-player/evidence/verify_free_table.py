@@ -30,75 +30,104 @@ def adjudicate(parse_vote, key, voter, alive, candidates, ballot, recorded_targe
     return speakers
 
 
+def stock_ballots(game, parse_vote):
+    """Re-adjudicate recorded votes. A live workflow can have a delivery awaiting tally."""
+    sid, voter = game["session_suffix"], game["seat"]
+    closed, graphs = game["fully_closed"], game["graphs"]
+    deliveries = {item["run"]: item for item in game["vote_evidence"]}
+    if len(deliveries) != len(game["vote_evidence"]) or len({g["run"] for g in graphs}) != len(graphs):
+        raise ValueError(f"{sid}: duplicate run or SDK delivery")
+    counts = Counter()
+    ballot_index = 0
+    for index, tally in enumerate(graphs):
+        names = tally["node_ids"]
+        if len(set(names)) != len(names) or sum(tally["nodes"].values()) != len(names):
+            raise ValueError(f"{sid}: inconsistent node inventory")
+        if closed and (tally["status"] != "completed" or tally["nodes"] != {"completed": len(names)}):
+            raise ValueError(f"{sid}: closed game has incomplete nodes")
+        if f"vote_{voter}" not in names:
+            continue
+        proof = deliveries.pop(tally["run"], None)
+        if proof is None:
+            if closed:
+                raise ValueError(f"{sid}: missing SDK delivery")
+            continue
+        if proof["node"] != f"vote_{voter}" or proof["sent_final"] is not True:
+            raise ValueError(f"{sid}: SDK did not finalize this vote node")
+        if not closed and proof["referee_display"] is None:
+            if proof["same_counted_ballot"]:
+                raise ValueError(f"{sid}: a pending delivery has no recorded referee decision")
+            continue
+        if index == 0 or ballot_index >= len(game["ballots"]):
+            raise ValueError(f"{sid}: missing speech workflow or recorded ballot")
+        ballot = game["ballots"][ballot_index]
+        ballot_index += 1
+        if proof["artifact"] != ballot["ballot"] or proof["seat"] != ballot["target"]:
+            raise ValueError(f"{sid}: SDK delivery differs from the recorded ballot")
+        if "round" in tally and (tally["round"] != ballot["round"] or proof["round"] != ballot["round"]
+                                 or proof["stage"] != ballot["stage"] or proof["referee_display"] != proof["artifact"]
+                                 or proof["same_counted_ballot"] is not True):
+            raise ValueError(f"{sid}: the live SDK ballot and recorded referee round or result disagree")
+        stage = ballot["stage"]
+        speakers = seats_in(graphs[index - 1]["node_ids"], "speak_", {"collect"})
+        alive = seats_in(names, "vote_", {"tally", "vote_start"})
+        if stage == "regular" and speakers != alive:
+            raise ValueError(f"{sid}: regular speakers differ from the active seats")
+        key = sid, ballot["round"], stage
+        adjudicate(parse_vote, key, voter, alive, speakers if stage == "pk" else None,
+                   ballot["ballot"], ballot["target"])
+        if ballot["target"] is not None and (not proof["sources"] or proof["sources"][0]["seat"] != ballot["target"]):
+            raise ValueError(f"{key}: missing public evidence for the selected seat")
+        counts["valid_votes" if ballot["target"] is not None else "abstentions"] += 1
+        counts["speeches"] += int(voter in speakers)
+    if deliveries or ballot_index != len(game["ballots"]):
+        raise ValueError(f"{sid}: unmatched SDK delivery or published ballot")
+    return counts
+
+
 def verify_stock(data, parse_vote):
-    """Reconcile each stock-table SDK ballot with its finished BCS vote and speech workflows."""
+    """Reconcile finished rooms, and all counted votes when the series includes unfinished-room node IDs."""
     completed = []
     sessions = data["sessions"]
     if len({game["session_suffix"] for game in sessions}) != len(sessions):
         raise ValueError("A stock session was counted more than once")
-    totals = Counter()
+    totals, all_actions = Counter(), Counter()
+    all_attempts = data.get("totals_all_attempts")
     for game in sessions:
-        sid, voter = game["session_suffix"], game["seat"]
+        sid = game["session_suffix"]
         closed = game["phase"] == "FINISHED" and game["status"] == "completed"
         if closed != game["fully_closed"]:
             raise ValueError(f"{sid}: inconsistent terminal states")
+        if not closed and all_attempts is None:
+            continue  # Earlier evidence only has the node roster for finished rooms.
+        counts = stock_ballots(game, parse_vote)
+        actions = Counter(game["actions"])
+        for field in ("valid_votes", "abstentions", "invalid_votes"):
+            if counts[field] != actions[field]:
+                raise ValueError(f"{sid}: counted ballots differ from the referee record")
+        all_actions.update(actions)
         if not closed:
             continue
-        completed.append(sid)
-        graphs = game["graphs"]
-        if not graphs or not game["all_graphs_completed"]:
+        if not game["graphs"] or not game["all_graphs_completed"]:
             raise ValueError(f"{sid}: closed game has no completed workflow inventory")
-        for graph in graphs:
-            names = graph["node_ids"]
-            if (graph["status"] != "completed" or len(set(names)) != len(names)
-                    or graph["nodes"] != {"completed": len(names)}):
-                raise ValueError(f"{sid}: inconsistent completed node inventory")
-        deliveries = {item["run"]: item for item in game["vote_evidence"]}
-        if (len(deliveries) != len(game["vote_evidence"])
-                or len({entry["run"] for entry in graphs}) != len(graphs)):
-            raise ValueError(f"{sid}: duplicate run or SDK delivery")
-        counts = Counter()
-        ballot_index = 0
-        for index, tally in enumerate(graphs):
-            names = tally["node_ids"]
-            if f"vote_{voter}" not in names:
-                continue
-            proof = deliveries.pop(tally["run"], None)
-            if not index or proof is None or ballot_index >= len(game["ballots"]):
-                raise ValueError(f"{sid}: missing speech workflow, ballot or SDK delivery")
-            ballot = game["ballots"][ballot_index]
-            ballot_index += 1
-            speakers = seats_in(graphs[index - 1]["node_ids"], "speak_", {"collect"})
-            alive = seats_in(names, "vote_", {"tally", "vote_start"})
-            if (proof["node"] != f"vote_{voter}" or proof["sent_final"] is not True
-                    or proof["artifact"] != ballot["ballot"] or proof["seat"] != ballot["target"]):
-                raise ValueError(f"{sid}: SDK delivery differs from the recorded ballot")
-            if "round" in tally and (tally["round"] != ballot["round"] or proof["round"] != ballot["round"]
-                                     or proof["stage"] != ballot["stage"] or proof["referee_display"] != proof["artifact"]):
-                raise ValueError(f"{sid}: the live SDK ballot and recorded referee round or result disagree")
-            stage = ballot["stage"]
-            if stage == "regular" and speakers != alive:
-                raise ValueError(f"{sid}: regular speakers differ from the active seats")
-            key = sid, ballot["round"], stage
-            adjudicate(parse_vote, key, voter, alive, speakers if stage == "pk" else None,
-                       ballot["ballot"], ballot["target"])
-            if ballot["target"] is not None and (not proof["sources"] or proof["sources"][0]["seat"] != ballot["target"]):
-                raise ValueError(f"{key}: missing public evidence for the selected seat")
-            counts["valid_votes" if ballot["target"] is not None else "abstentions"] += 1
-            counts["speeches"] += int(voter in speakers)
-        if deliveries or ballot_index != len(game["ballots"]):
-            raise ValueError(f"{sid}: unmatched SDK delivery or published ballot")
-        counts["speech_violations"] = game["actions"]["speech_violations"]
-        if counts != Counter(game["actions"]):
+        completed.append(sid)
+        counts["speech_violations"] = actions["speech_violations"]
+        if counts != actions:
             raise ValueError(f"{sid}: player totals differ from the live record")
         totals.update(counts)
-        totals["completed_nodes"] += sum(len(graph["node_ids"]) for graph in graphs)
+        totals["completed_nodes"] += sum(len(graph["node_ids"]) for graph in game["graphs"])
         totals["recovery_messages"] += game["recovery"]
     summary = data["totals_finished_only"]
     published = Counter(summary["worker"])
     published.update({name: summary[name] for name in ("completed_nodes", "recovery_messages")})
     if len(completed) != summary["games"] or totals != published:
         raise ValueError("Completed stock games differ from the published summary")
+    if all_attempts is not None:
+        if (all_attempts["sessions"] != len(sessions) or Counter(all_attempts["worker"]) != all_actions
+                or all_attempts["first_workflows"] != sum(bool(g["graphs"]) for g in sessions)
+                or all_attempts["recovery_messages"] != sum(g["recovery"] for g in sessions)
+                or all_attempts["normal_human_actions"] != sum(g["normal_human_actions"] for g in sessions)):
+            raise ValueError("Stock attempts differ from the published all-room summary")
     return completed, totals
 
 
@@ -152,23 +181,38 @@ def verify(games, turns, parse_vote):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
-    mode.add_argument("--stock-referee", action="store_true", help="replay both recorded stock-referee series separately")
+    mode.add_argument("--stock-referee", action="store_true", help="replay the recorded stock-referee settings separately")
     mode.add_argument("--model-referee", action="store_true", help="replay the local Qwen3 mixed tables")
     args = parser.parse_args()
     parse_vote = runpy.run_path(str(REFEREE))["parse_vote"]
     if args.stock_referee:
         history = json.loads((HERE / "grounded-games.json").read_text(encoding="utf-8"))
-        current = json.loads((HERE / "stock-acceptance.json").read_text(encoding="utf-8"))["ordinary_ollama_followup"]
-        for data, label in ((history, history["player_commit"][:8]),
-                            (current, "Qwen3.5 9B (" + current["worker_sha256"]["player.py"][:12] + ")")):
+        evidence = json.loads((HERE / "stock-acceptance.json").read_text(encoding="utf-8"))
+        current = evidence["ordinary_ollama_followup"]
+        series = [(history, history["player_commit"][:8]),
+                  (current, "Qwen3.5 9B direct (" + current["worker_sha256"]["player.py"][:12] + ")")]
+        if "manager_history_window" in evidence:
+            series.append((evidence["manager_history_window"], "Qwen3.5 9B with dmHistoryLimit=1 configured (ignored for these session keys)"))
+        if "effective_manager_window" in evidence:
+            series.append((evidence["effective_manager_window"], "Qwen3.5 9B with a one-turn referee input relay"))
+        for data, label in series:
             completed, counts = verify_stock(data, parse_vote)
             vote_unit = "vote" if counts["valid_votes"] == 1 else "votes"
             abstain_unit = "abstention" if counts["abstentions"] == 1 else "abstentions"
-            print(f"{len(completed)}/{len(data['sessions'])} stock-referee games completed on {label}. "
-                  f"{counts['valid_votes']} valid {vote_unit}, {counts['abstentions']} explicit {abstain_unit}, "
-                  f"{counts['speeches']} speech assignments, {counts['speech_violations']} recorded speech violations, "
-                  f"{counts['completed_nodes']} completed nodes, {counts['recovery_messages']} recovery messages.")
-            print("Completed rooms: " + ", ".join(completed))
+            print(f"{len(completed)}/{len(data['sessions'])} stock-referee games completed on {label}.")
+            if completed:
+                print(f"Finished rooms only: {counts['valid_votes']} valid {vote_unit}, "
+                      f"{counts['abstentions']} explicit {abstain_unit}, {counts['speeches']} speech assignments, "
+                      f"{counts['speech_violations']} recorded speech violations, {counts['completed_nodes']} completed nodes, "
+                      f"{counts['recovery_messages']} recovery messages.")
+            print("Completed rooms: " + (", ".join(completed) or "none"))
+            if "totals_all_attempts" in data:
+                all_rooms = data["totals_all_attempts"]
+                votes = all_rooms["worker"]
+                scope = "Across this room" if all_rooms["sessions"] == 1 else f"Across all {all_rooms['sessions']} rooms"
+                print(f"{scope}: counted SDK votes "
+                      f"(valid={votes.get('valid_votes', 0)}, explicit abstentions={votes.get('abstentions', 0)}). "
+                      f"First workflows: {all_rooms['first_workflows']}.")
         raise SystemExit(0)
     if args.model_referee:
         installations = json.loads((HERE / "model-referee.json").read_text(encoding="utf-8"))["final_installations"]

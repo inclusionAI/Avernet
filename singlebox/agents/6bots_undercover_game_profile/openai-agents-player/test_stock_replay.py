@@ -40,6 +40,47 @@ class StockReplayTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 verify_stock(series, self.parse_vote)
 
+    def test_unfinished_room_ballot_is_bound_to_its_bcs_vote_and_referee(self):
+        source = Path(__file__).parent / "evidence/stock-acceptance.json"
+        original = json.loads(source.read_text(encoding="utf-8"))["ordinary_ollama_followup"]
+        for change in ("decision", "counted", "seat roster", "delivery", "round", "all attempts"):
+            with self.subTest(change=change):
+                series = copy.deepcopy(original)
+                room = next(g for g in series["sessions"] if g["session_suffix"] == "5e10ff93")
+                vote = room["vote_evidence"][0]
+                if change == "decision":
+                    vote["referee_display"] = "我弃权"
+                elif change == "counted":
+                    vote["same_counted_ballot"] = False
+                elif change == "seat roster":
+                    room["graphs"][1]["node_ids"].remove("vote_2")
+                elif change == "delivery":
+                    room["vote_evidence"].clear()
+                elif change == "round":
+                    vote["round"] += 1
+                else:
+                    series["totals_all_attempts"]["worker"]["valid_votes"] += 1
+                with self.assertRaises(ValueError):
+                    verify_stock(series, self.parse_vote)
+
+    def test_delivered_vote_awaiting_tally_is_separate_from_counted_ballots(self):
+        source = Path(__file__).parent / "evidence/stock-acceptance.json"
+        series = json.loads(source.read_text(encoding="utf-8"))["ordinary_ollama_followup"]
+        room = next(g for g in series["sessions"] if g["session_suffix"] == "5e10ff93")
+        room["phase"] = "VOTE_RUNNING"
+        tally = room["graphs"][-1]
+        tally.update(status="running", nodes={"completed": len(tally["node_ids"]) - 1, "running": 1})
+        room["all_graphs_completed"] = False
+        proof = room["vote_evidence"][0]
+        proof.update(referee_display=None, same_counted_ballot=False)
+        room["ballots"].clear()
+        room["actions"]["valid_votes"] -= 1
+        series["totals_all_attempts"]["worker"]["valid_votes"] -= 1
+        verify_stock(series, self.parse_vote)
+        proof["same_counted_ballot"] = True
+        with self.assertRaises(ValueError):
+            verify_stock(series, self.parse_vote)
+
     def test_wrong_pk_seat_changed_artifact_and_duplicate_games_are_rejected(self):
         for change in ("pk", "artifact", "duplicate", "published_total"):
             with self.subTest(change=change):

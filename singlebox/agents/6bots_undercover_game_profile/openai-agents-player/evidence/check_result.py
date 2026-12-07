@@ -12,7 +12,39 @@ from tempfile import TemporaryDirectory
 REFEREE = Path(__file__).resolve().parents[2] / "referee/skills/undercover-game-referee/scripts/undercover.py"
 
 
-def check_result(session, profile, cli, *, include_summary=False):
+def workflow_progress(session, referee, run_id, cli):
+    graph = cli("collaboration", "query", "--run", run_id, "--graph")
+    run = graph["run"]
+    game = run.get("input") or {}
+    if ((run["run_id"], run["session_id"], run["created_by"]) != (run_id, session, referee)
+            or not isinstance(game, dict) or game.get("game") != "谁是卧底"):
+        raise ValueError("Use a game workflow created by this session's referee")
+
+    outstanding = []
+    for node in graph["nodes"]:
+        name, status = node["node_id"], node["status"]
+        if not re.fullmatch(r"(?:speak|vote)_[1-9][0-9]*|collect|vote_start|tally", name):
+            raise ValueError("Expected an original speech or voting workflow")
+        if status == "completed":
+            continue
+        row = {"node": name, "kind": node["kind"], "status": status}
+        if status == "failed":
+            detail = cli("collaboration", "query", "--run", run_id, "--node", name)["node"]
+            if (detail["run_id"], detail["node_id"]) != (run_id, name):
+                raise ValueError("BCS returned a failure from another node or workflow")
+            # Raw errors and task payloads can include words or private model output.
+            error = detail.get("error")
+            timeout = re.fullmatch(rf"state-machine node '{name}' timed out after ([0-9]+)ms",
+                                   error if isinstance(error, str) else "")
+            if timeout and detail["status"] == status and detail["attempt"] == node["attempt"]:
+                row["timeout_ms"] = int(timeout[1])
+        outstanding.append(row)
+    total = len(graph["nodes"])
+    return {"run": run_id, "round": game["round"], "status": run["status"],
+            "completed_nodes": total - len(outstanding), "total_nodes": total, "outstanding": outstanding}
+
+
+def check_result(session, profile, cli, *, include_summary=False, workflow=None):
     group, _, suffix = session.partition(":")
     if not group or not suffix:
         raise ValueError("Use the full BCS game session ID")
@@ -25,6 +57,8 @@ def check_result(session, profile, cli, *, include_summary=False):
         raise ValueError("The requested session and local referee must match the BCS manager")
     receipt = {"session_suffix": suffix, "bcs_status": details["status"],
                "referee_phase": None, "round": None, "result_verified": False}
+    if workflow:
+        receipt["workflow"] = workflow_progress(session, referee, workflow, cli)
     filename = re.sub(r"[^A-Za-z0-9_.-]", "_", session) + ".json"
     path = profile / "undercover-game" / filename
     if not path.is_file():
@@ -78,6 +112,7 @@ def main():
     parser.add_argument("--runtime", type=Path, default=os.getenv("STANDALONE_OPENCLAW_ROOT", ".standalone-openclaw"))
     parser.add_argument("--cli", default="bcs-cli", help="Path to the original bcs-cli")
     parser.add_argument("--show-summary", action="store_true", help="Print the verified public reveal and ballot history")
+    parser.add_argument("--workflow", metavar="RUN", help="Show live node status for a speech or vote workflow on this table")
     args = parser.parse_args()
     profile = args.runtime.resolve() / "profiles/undercover-referee"
     env = dict(os.environ, BOT_DATA_DIR=str(profile), OPENCLAW_DATA_DIR=str(profile))
@@ -90,7 +125,7 @@ def main():
         return json.loads(result.stdout)
 
     try:
-        receipt = check_result(args.session, profile, cli, include_summary=args.show_summary)
+        receipt = check_result(args.session, profile, cli, include_summary=args.show_summary, workflow=args.workflow)
     except (OSError, ValueError, TypeError, KeyError, IndexError, subprocess.TimeoutExpired) as error:
         parser.exit(2, f"Could not verify the game: {error}\n")
     summary = receipt.pop("public_summary", None)

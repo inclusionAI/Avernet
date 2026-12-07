@@ -68,6 +68,54 @@ class PublishedResultTest(unittest.TestCase):
         self.details["status"] = "running"
         self.assertNotIn("public_summary", self.check(show=True))
 
+    def test_workflow_receipt_names_unfinished_nodes_and_keeps_cards_private(self):
+        self.details["status"] = "running"
+        self.state.update(phase="AWAIT_PK_SPEAK_START", round=1)
+        self.save.write_text(json.dumps(self.state), encoding="utf-8")
+        run = {"run_id": "run", "session_id": self.sid, "created_by": "host", "status": "failed",
+               "input": {"game": "谁是卧底", "round": 1, "history": "PRIVATE"}}
+        nodes = [{"node_id": "speak_1", "status": "completed", "kind": "human_input", "final_output": "PRIVATE"},
+                 {"node_id": "collect", "status": "failed", "kind": "bot_task", "attempt": 0}]
+        detail = {"run_id": "run", "node_id": "collect", "status": "failed", "attempt": 0,
+                  "error": "state-machine node 'collect' timed out after 600000ms"}
+
+        def cli(*args):
+            if args == ("collaboration", "query", "--run", "run", "--graph"):
+                return {"run": run, "nodes": nodes}
+            if args == ("collaboration", "query", "--run", "run", "--node", "collect"):
+                return {"node": detail}
+            return self.cli(*args)
+
+        def check():
+            return check_result(self.sid, self.profile, cli, workflow="run")
+
+        receipt = check()
+        self.assertFalse(receipt["result_verified"])
+        self.assertEqual(receipt["workflow"], {"run": "run", "round": 1, "status": "failed",
+                         "completed_nodes": 1, "total_nodes": 2, "outstanding": [
+                             {"node": "collect", "kind": "bot_task", "status": "failed", "timeout_ms": 600000}]})
+        self.assertNotIn("PRIVATE", json.dumps(receipt))
+        detail["error"] = "upstream included PRIVATE"
+        self.assertNotIn("timeout_ms", check()["workflow"]["outstanding"][0])
+        self.assertNotIn("PRIVATE", json.dumps(check()))
+        detail["run_id"] = "other"
+        with self.assertRaises(ValueError):
+            check()
+
+    def test_workflow_must_belong_to_this_game_and_this_manager(self):
+        valid = {"run_id": "run", "session_id": self.sid, "created_by": "host", "status": "running",
+                 "input": {"game": "谁是卧底", "round": 1}}
+        for changed in ({"run_id": "other"}, {"session_id": "other:session"}, {"created_by": "other"},
+                        {"input": {"game": "private", "round": 1}}, {"input": ["other format"]}):
+            with self.subTest(changed=changed):
+                def cli(*args):
+                    if args == ("collaboration", "query", "--run", "run", "--graph"):
+                        return {"run": {**valid, **changed}, "nodes": []}
+                    return self.cli(*args)
+
+                with self.assertRaises(ValueError):
+                    check_result(self.sid, self.profile, cli, workflow="run")
+
     def test_other_sessions_and_uninitialized_tables_cannot_verify(self):
         receipt = check_result(self.sid, self.profile, self.cli)
         self.assertEqual(receipt["status"], "referee_state_not_found")
