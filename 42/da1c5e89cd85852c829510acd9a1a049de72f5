@@ -1,0 +1,18 @@
+simulator/AGENTS.md
+  h_a129abc57ede46 1194-1195,1197
+simulator/profiles/README.md
+  h_a129abc57ede46 14-15
+simulator/scripts/tests/test-cluster-scripts.sh
+  h_a129abc57ede46 954-956,1043,1057,2547,2554,2579-2580,2584-2585,2594,2604,2614,2628,2631,2788-2789,2824,2830,2952,2961,2966
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "42da1c5e89cd85852c829510acd9a1a049de72f5",
+  "prompts": {},
+  "humans": {
+    "h_a129abc57ede46": {
+      "author": "毅舒 <aiyi.ay@antgroup.com>"
+    }
+  }
+}

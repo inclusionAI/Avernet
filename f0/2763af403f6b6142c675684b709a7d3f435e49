@@ -1,0 +1,28 @@
+.github/workflows/e2e-gates.yml
+  h_9d7cfd405752f5 1-103
+FEATURE-MAP.md
+  h_9d7cfd405752f5 29-37
+docs/verify/e2e-openapi-exempt.json
+  h_9d7cfd405752f5 1-3
+docs/verify/e2e-standard.md
+  h_9d7cfd405752f5 71,73-96
+tests/e2e/avernet_e2e/cli.py
+  h_9d7cfd405752f5 14-22,180-188,286-324,335-352,361-378
+tests/e2e/avernet_e2e/gates.py
+  h_9d7cfd405752f5 1-584
+tests/e2e/avernet_e2e/marker.py
+  h_9d7cfd405752f5 10
+tests/e2e/test_framework_self.py
+  h_9d7cfd405752f5 6,8,14-19,134-402
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f02763af403f6b6142c675684b709a7d3f435e49",
+  "prompts": {},
+  "humans": {
+    "h_9d7cfd405752f5": {
+      "author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  }
+}
