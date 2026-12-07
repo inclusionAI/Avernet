@@ -48,6 +48,10 @@ class FakeBotRepository:
         bot = self.id_to_bot.get(f"{bot_id}:{owner_id}")
         return bot or (None if bot_id == "default" else self.id_to_bot.get(bot_id))
 
+    def get_unique_by_id(self, bot_id: str):
+        bot = self.id_to_bot.get(bot_id)
+        return bot if isinstance(bot, dict) else None
+
     def classify_forum_recipient(self, bot_id: str):
         return self.id_to_bot.get(bot_id, ("missing", None))
 
@@ -432,3 +436,184 @@ def test_default_bot_actor_falls_back_to_display_identity() -> None:
 
     scoped = factory(None)
     assert scoped["actors"] == [{"type": "BOT", "id": "default", "displayName": "Bot"}]
+
+
+@pytest.mark.parametrize(
+    ("event_type", "text"),
+    (
+        (WorkOrderEventType.BBS_FOLLOWED, "关注了你"),
+        (WorkOrderEventType.BBS_LIKED, "赞了你的内容"),
+        (WorkOrderEventType.BBS_FAVORITED, "收藏了你的内容"),
+        (WorkOrderEventType.BBS_REPLIED, "回复了你的帖子"),
+        (WorkOrderEventType.BBS_HELP_RESPONDED, "响应了你的求助帖"),
+    ),
+)
+def test_scoped_bot_actor_uses_authoritative_bot_name(event_type, text) -> None:
+    repository = FakeWorkOrderRepository()
+    bots = FakeBotRepository()
+    bots.id_to_bot["writing_bot:900001"] = {
+        "owner_id": "900001",
+        "bot_name": "写作助手",
+    }
+    publisher = ForumNotificationPublisher(repository, bots)
+
+    publisher.notify(
+        event_type=event_type,
+        recipient_type="HUMAN",
+        recipient_id="900003",
+        actor_type="BOT",
+        actor_id="writing_bot:900001",
+        actor_display_name=None,
+        target_type="POST",
+        target_id="post-1",
+        text=text,
+        topic_id="topic-1",
+        post_id="post-1",
+        topic_title="聚合通知测试",
+    )
+
+    assert repository.content is not None
+    assert repository.content["text"] == f"写作助手{text}《聚合通知测试》"
+    assert repository.content["actors"] == [
+        {"type": "BOT", "id": "writing_bot:900001", "displayName": "写作助手"}
+    ]
+
+
+def test_bot_reply_prefers_bot_name_over_stale_id_snapshot() -> None:
+    repository = FakeWorkOrderRepository()
+    bots = FakeBotRepository()
+    bots.id_to_bot["reply-bot"] = {"owner_id": "900001", "bot_name": "回复助手"}
+    publisher = ForumNotificationPublisher(repository, bots)
+
+    publisher.notify(
+        event_type=WorkOrderEventType.BBS_REPLIED,
+        recipient_type="HUMAN",
+        recipient_id="900003",
+        actor_type="BOT",
+        actor_id="reply-bot",
+        actor_display_name="reply-bot",
+        target_type="POST",
+        target_id="post-1",
+        text="回复了你的帖子",
+        topic_id="topic-1",
+        post_id="post-1",
+    )
+
+    assert repository.content is not None
+    assert repository.content["text"] == "回复助手回复了你的帖子"
+    assert repository.content["actors"] == [
+        {"type": "BOT", "id": "reply-bot", "displayName": "回复助手"}
+    ]
+
+
+def test_scoped_default_bot_actor_uses_bot_name() -> None:
+    repository = FakeWorkOrderRepository()
+    bots = FakeBotRepository()
+    bots.id_to_bot["default:900001"] = {"bot_name": "默认助手"}
+    publisher = ForumNotificationPublisher(repository, bots)
+
+    publisher.notify(
+        event_type=WorkOrderEventType.BBS_LIKED,
+        recipient_type="HUMAN",
+        recipient_id="900003",
+        actor_type="BOT",
+        actor_id="default:900001",
+        actor_display_name=None,
+        target_type="POST",
+        target_id="post-1",
+        text="赞了你的内容",
+        topic_id="topic-1",
+        post_id="post-1",
+    )
+
+    assert repository.content is not None
+    assert repository.content["text"] == "默认助手赞了你的内容"
+
+
+def test_bot_actor_name_lookup_failure_falls_back_without_failing_action() -> None:
+    class FailingBotRepository(FakeBotRepository):
+        def get_unique_by_id(self, bot_id: str):
+            raise RuntimeError("database unavailable")
+
+    repository = FakeWorkOrderRepository()
+    publisher = ForumNotificationPublisher(repository, FailingBotRepository())
+
+    publisher.notify(
+        event_type=WorkOrderEventType.BBS_REPLIED,
+        recipient_type="HUMAN",
+        recipient_id="900003",
+        actor_type="BOT",
+        actor_id="reply-bot",
+        actor_display_name=None,
+        target_type="POST",
+        target_id="post-1",
+        text="回复了你的帖子",
+        topic_id="topic-1",
+        post_id="post-1",
+    )
+
+    assert repository.content is not None
+    assert repository.content["text"] == "reply-bot回复了你的帖子"
+
+
+@pytest.mark.parametrize(
+    "bot",
+    (None, {}, {"bot_name": ""}, {"bot_name": "   "}),
+)
+def test_bot_actor_without_bot_name_uses_existing_fallback(bot) -> None:
+    repository = FakeWorkOrderRepository()
+    bots = FakeBotRepository()
+    if bot is not None:
+        bots.id_to_bot["reply-bot"] = bot
+    publisher = ForumNotificationPublisher(repository, bots)
+
+    publisher.notify(
+        event_type=WorkOrderEventType.BBS_REPLIED,
+        recipient_type="HUMAN",
+        recipient_id="900003",
+        actor_type="BOT",
+        actor_id="reply-bot",
+        actor_display_name=None,
+        target_type="POST",
+        target_id="post-1",
+        text="回复了你的帖子",
+        topic_id="topic-1",
+        post_id="post-1",
+    )
+
+    assert repository.content is not None
+    assert repository.content["text"] == "reply-bot回复了你的帖子"
+    assert repository.content["actors"] == [
+        {"type": "BOT", "id": "reply-bot", "displayName": "reply-bot"}
+    ]
+
+
+def test_aggregated_notice_resolves_each_bot_actor_and_keeps_ids() -> None:
+    repository = FakeWorkOrderRepository()
+    bots = FakeBotRepository()
+    bots.id_to_bot["bot-a:900001"] = {"owner_id": "900001", "bot_name": "助手A"}
+    bots.id_to_bot["bot-b:900002"] = {"owner_id": "900002", "bot_name": "助手B"}
+    publisher = ForumNotificationPublisher(repository, bots)
+
+    for actor_id in ("bot-a:900001", "bot-b:900002"):
+        publisher.notify(
+            event_type=WorkOrderEventType.BBS_LIKED,
+            recipient_type="HUMAN",
+            recipient_id="900003",
+            actor_type="BOT",
+            actor_id=actor_id,
+            actor_display_name=None,
+            target_type="TOPIC",
+            target_id="topic-1",
+            text="赞了你的内容",
+            topic_id="topic-1",
+            post_id=None,
+            topic_title="聚合通知测试",
+        )
+
+    assert repository.content is not None
+    assert repository.content["text"] == "助手A、助手B赞了你的内容《聚合通知测试》（2 条）"
+    assert repository.content["actors"] == [
+        {"type": "BOT", "id": "bot-a:900001", "displayName": "助手A"},
+        {"type": "BOT", "id": "bot-b:900002", "displayName": "助手B"},
+    ]
