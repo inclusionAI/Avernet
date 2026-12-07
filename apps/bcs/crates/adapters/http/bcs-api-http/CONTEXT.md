@@ -57,7 +57,10 @@
   return raw success JSON and traced v1 error envelopes. Bootstrap injects
   `MessageFlowService` and the existing group-chat Bot-token/Human caller resolver.
   These routes share v1 tracing but are not behind the generic Principal/invite-code gate;
-  Session and message access checks remain in the application service.
+  Session and message access checks remain in the application service. The
+  [V1 delivery operations](../../../service-api/bcs-service-api/src/application/v1/message_delivery.rs)
+  separate the public application error from its log-only reason; the adapter
+  serializes only the public error and logs the reason with the request ID.
 - Request/response DTO translation and the common response envelope.
 - Request-scoped `traceId` on standard V1 JSON envelopes. The host's HTTP
   tracing layer supplies the server ID before authentication. The separately

@@ -1,5 +1,13 @@
 # bcs-service-api Context
 
+## Version 9.1.0 — V1 message delivery operations
+
+[V1 delivery operations](src/application/v1/message_delivery.rs) call the existing
+`MessageFlowService` query, cancel and resolve methods without changing their
+resource checks. The V1 HTTP adapter receives a public application error and a
+separate log-only diagnostic. This is an additive Rust API; existing services,
+HTTP responses and persistence contracts are unchanged.
+
 ## Version 9.0.0 — distributed Direct A2A
 
 Distributed Gateway, Worker, Connector, and their host now consume session

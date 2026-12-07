@@ -77,6 +77,9 @@ async fn delivery_query_and_cancel_report_public_errors_and_ingress_ids() {
     let cancel = "/openapi/v1/collaboration/messages/m/deliveries/cancel";
     for (path, body, error, status, code) in [
         (query, "{", None, 400, "invalid_request"),
+        (query, r#"{"message_ids":["m"]}"#, Some(ServiceError::Unauthorized("private detail".into())), 401, "unauthenticated"),
+        (query, r#"{"message_ids":["m"]}"#, Some(ServiceError::InvalidOperation { message: "private detail".into(), request_id: None }), 400, "invalid_request"),
+        (query, r#"{"message_ids":["m"]}"#, Some(ServiceError::InternalError("private detail".into())), 503, "service_unavailable"),
         (query, r#"{"message_ids":["m"]}"#, Some(ServiceError::Forbidden("private detail".into())), 403, "forbidden"),
         (query, r#"{"message_ids":["m"]}"#, Some(ServiceError::SessionNotFound("s".into())), 404, "session_not_found"),
         (query, r#"{"message_ids":["m"]}"#, Some(ServiceError::GroupNotFound("g".into())), 404, "group_not_found"),

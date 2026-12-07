@@ -25,6 +25,7 @@ pub mod internal_bot_attributes;
 pub mod invitation;
 pub mod invite_code;
 pub mod message;
+pub mod message_delivery;
 pub mod principal;
 pub mod register;
 pub mod session;
