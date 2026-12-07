@@ -34,7 +34,7 @@ jest.mock('@/hooks/useSpaceContext', () => ({
 
 jest.mock('@/hooks/useHumanIdentity', () => ({
   useHumanIdentity: () => ({
-    identity: { userId: 'user-1', displayName: '风太', avatarUrl: undefined, online: true },
+    identity: { userId: 'user-1', displayName: '风太', avatarUrl: 'https://example.test/viewer.png', online: true },
     status: 'ready',
   }),
 }));
@@ -344,6 +344,9 @@ describe('TodoDetailPage', () => {
     expect(within(interactionView).getAllByText('数据分析助手').length).toBeGreaterThan(0);
     expect(within(interactionView).getAllByText('持续').length).toBeGreaterThan(0);
     expect(within(interactionView).queryByText('风太')).not.toBeInTheDocument();
+    expect(
+      interactionView.querySelector('img[src="https://example.test/viewer.png"]'),
+    ).toBeNull();
     expect(within(interactionView).getByText('数据分析助手 开始处理')).toBeInTheDocument();
     expect(within(interactionView).getByText('转为待处理，等待发起人验收')).toBeInTheDocument();
     expect(

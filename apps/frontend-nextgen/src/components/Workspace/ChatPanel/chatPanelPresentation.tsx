@@ -44,12 +44,27 @@ export function resolveSingleSender(
   // 消息自带的发送人快照永远优先：同一条历史消息换人查看、发送人改名后都应
   // 保留创建时名称。快照缺失时只允许对「当前查看者自己的消息」用当前身份降级；
   // 其他发送人的消息回退到稳定 senderId，绝不借用当前登录人的名字。
-  const isCurrentUser = !senderId || isSameHumanIdentity(senderId, authenticatedUserId, 'human');
+  // Boundary note: only a message without any sender marker is treated as the
+  // 1:1 chat's own message. Multi-party history always carries senderId and/or
+  // senderName, so the viewer's name (and avatar) is never borrowed for it.
+  const isCurrentUser = senderId
+    ? isSameHumanIdentity(senderId, authenticatedUserId, 'human')
+    : !senderName;
   const currentUserName =
     authenticatedUserName?.trim() ||
     (viewer?.kind === 'user' ? viewer.displayName : '') ||
     '';
   const name =
     senderName || (isCurrentUser ? currentUserName : '') || senderId || '未命名成员';
-  return { name, avatar: renderUserAvatar(name, userAvatarUrl ?? viewer?.avatarUrl) };
+  // The viewer avatar belongs to the current user only. When the authenticated
+  // id is available we require a real match; this panel is single-chat, so an
+  // unknown id still falls back to "user messages are mine". Another sender's
+  // message must render its own initials rather than impersonate the viewer.
+  const avatarBelongsToCurrentUser = senderId
+    ? !authenticatedUserId || isSameHumanIdentity(senderId, authenticatedUserId, 'human')
+    : !senderName;
+  const currentUserAvatar = avatarBelongsToCurrentUser
+    ? userAvatarUrl ?? (viewer?.kind === 'user' ? viewer.avatarUrl : undefined)
+    : undefined;
+  return { name, avatar: renderUserAvatar(name, currentUserAvatar) };
 }

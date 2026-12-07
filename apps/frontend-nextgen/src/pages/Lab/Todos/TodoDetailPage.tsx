@@ -203,6 +203,7 @@ export default function TodoDetailPage() {
                       botId={todo.botId}
                       botName={todo.templateId ? todo.templateName || todo.templateId : todo.botName || todo.botId}
                       humanName={humanIdentity?.displayName || '我'}
+                      humanUserId={humanIdentity?.userId}
                       humanAvatarUrl={humanIdentity?.avatarUrl}
                       enabled={canInteractWithTodo(todo.status)}
                       loading={detail.mutationLoading}

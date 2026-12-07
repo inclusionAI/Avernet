@@ -561,6 +561,46 @@ describe('ChatPanel interactive', () => {
     expect(otherWithoutSnapshot.name).toBe('human_447148');
   });
 
+  it('其他发送人的消息不使用当前查看者头像', () => {
+    const viewer = {
+      id: 'user-900004',
+      kind: 'user' as const,
+      displayName: '示例用户',
+      avatarUrl: 'https://example.test/viewer.png',
+      online: true,
+    };
+    const other = resolveSingleSender(
+      {
+        id: 'u-other',
+        role: 'user',
+        content: '你好',
+        status: 'history',
+        extra: { senderId: 'human_447148', senderName: '其他成员' },
+      } as never,
+      botModeTarget as any,
+      viewer,
+      'https://example.test/self.png',
+      '900004',
+      '示例用户',
+    );
+    const own = resolveSingleSender(
+      { id: 'u-own', role: 'user', content: '你好', status: 'history' } as never,
+      botModeTarget as any,
+      viewer,
+      'https://example.test/self.png',
+      '900004',
+      '示例用户',
+    );
+    const otherAvatar = render(<>{other.avatar}</>);
+    const ownAvatar = render(<>{own.avatar}</>);
+
+    expect(otherAvatar.container.querySelector('img')).toBeNull();
+    expect(ownAvatar.container.querySelector('img')).toHaveAttribute(
+      'src',
+      'https://example.test/self.png',
+    );
+  });
+
   it('消息列表按快照渲染发送人，同时保留其他用户和 Bot 的名称', () => {
     const { container } = render(
       <ChatPanel

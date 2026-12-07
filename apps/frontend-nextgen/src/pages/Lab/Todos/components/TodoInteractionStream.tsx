@@ -1,5 +1,6 @@
 import { Button } from '@/components/ui/Button';
 import type { TodoAcceptanceTarget, TodoArtifact } from '@/domain/todos/models';
+import { isSameHumanIdentity } from '@/domain/userIdentity';
 import { cn } from '@/utils/cn';
 import { Bot, Pause, Reply } from 'lucide-react';
 import { TodoInteractionActorHeader } from './TodoInteractionActorHeader';
@@ -136,6 +137,7 @@ interface TodoInteractionStreamProps {
   botId: string;
   botName: string;
   humanName: string;
+  humanUserId?: string;
   humanAvatarUrl?: string;
   busyArtifactId: string | null;
   replyReferences: Map<string, InteractionReplyReference>;
@@ -153,6 +155,7 @@ export function TodoInteractionStream({
   botId,
   botName,
   humanName,
+  humanUserId,
   humanAvatarUrl,
   busyArtifactId,
   replyReferences,
@@ -212,7 +215,12 @@ export function TodoInteractionStream({
                   botId={botId}
                   botName={botName}
                   humanName={eventActorLabel(entry.event, botName)}
-                  humanAvatarUrl={humanAvatarUrl}
+                  humanAvatarUrl={
+                    entry.event.actorType !== 'bot' &&
+                    isSameHumanIdentity(entry.event.actorId, humanUserId, 'human')
+                      ? humanAvatarUrl
+                      : undefined
+                  }
                 />
                 <div className="pl-[52px]">
                   {entry.event.eventType === 'task.rejected' ? (
