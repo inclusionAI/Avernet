@@ -747,36 +747,6 @@ Implementation-specific tests may extend coverage, but they do not replace confo
 
 ---
 
-## 26. Outbound Error Signals Match the Service's Contract
-**Classification:** Invariant
-
-**Rule**  
-A service's externally observable error contract is decided per service and
-enforced in code, not left to whichever status code a handler happened to
-raise. Where a service declares a status class it will never emit, no endpoint,
-exception handler, or passthrough proxy may emit it.
-
-BaaS declares that it never returns a `5xx` status: former server-side
-conditions answer `400` and keep their stable `error_code` (see
-`apps/baas/docs/adr/0020-no-5xx-http-status.md`). Clients branch on
-`error_code`, not on the status class.
-
-**Prevents**
-- clients unable to distinguish a client fault from a server fault
-- blind retries against a service that is answering correctly
-- error-rate alarms that fire on expected configuration failures
-- a cleanup that silently regresses when a new handler is added
-
-**Required checks**
-- a static check fails on any outbound status in the forbidden class,
-  including non-keyword forms (lookup defaults, computed response arguments)
-- the forbidden class is recorded in the service's ADR and its architecture
-  manifest
-- a passthrough that forwards an upstream status clamps it before the response
-  is constructed
-
----
-
 # Governance Addendum
 
 ## Waiver Requirement
@@ -811,7 +781,6 @@ The following are presumptive violations unless explicitly justified:
 - local mode still requires network access, VPN, or external binaries
 - auth/permission checks scattered across service methods instead of centralized hooks
 - Service API exists only as HTTP router, not as explicit Protocol
-- an endpoint, exception handler, or passthrough emits a status class the service's ADR forbids (e.g. BaaS returning a `5xx`)
 
 ---
 
@@ -844,4 +813,3 @@ The following are presumptive violations unless explicitly justified:
 | 23 | Repeated patterns should be cataloged | Improves consistency by giving LLMs standard templates for recurring architectural problems. |
 | 24 | Architecture supports incremental change | Encourages LLMs to make smaller, safer, independently verifiable changes with bounded blast radius. |
 | 25 | Every contract has conformance tests | Gives LLMs a reliable verification target to catch breakage across multiple implementations. |
-| 26 | Outbound error signals match the service contract | Stops a service from emitting a status class it promised never to return, and makes clients depend on `error_code` instead of a status class. |
