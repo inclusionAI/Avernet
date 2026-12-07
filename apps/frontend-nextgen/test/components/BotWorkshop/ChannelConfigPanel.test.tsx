@@ -4,6 +4,38 @@ import { ChannelConfigPanel } from '@/components/BotWorkshop/Editor/ChannelConfi
 import '@testing-library/jest-dom';
 import { fireEvent, render, screen } from '@testing-library/react';
 
+const mockBcnQuery = {
+  data: {
+    target_id: 'bot:owner',
+    callback_url: 'https://example.test/channels/dingtalk/callback',
+    items: [
+      {
+        id: 'binding-2',
+        target_id: 'bot:owner',
+        account_ref: 'robot-2',
+        env: 'pre',
+        status: 'active',
+        created_at: null,
+        managed_channel_id: null,
+        config: {
+          robot_code: 'robot-2',
+          client_id: 'ding-app-2',
+          forward_sender_identity: true,
+          final_display: 'final_only',
+          send_mode: { mode: 'normal' },
+        },
+      },
+    ],
+  },
+  loading: false,
+  pending: false,
+  error: '',
+  reload: jest.fn(),
+  create: jest.fn(),
+  remove: jest.fn(),
+};
+jest.mock('@/hooks/useBotBcnChannels', () => ({ useBotBcnChannels: () => mockBcnQuery }));
+
 beforeEach(() => {
   HTMLElement.prototype.hasPointerCapture = jest.fn(() => false);
   HTMLElement.prototype.setPointerCapture = jest.fn();
@@ -47,10 +79,12 @@ test('已有渠道可进入编辑并回显后端配置', () => {
   expect(screen.getByPlaceholderText('留空则保持原 app_secret')).toBeInTheDocument();
 });
 
-test('按绑定方式分栏展示渠道，并在 BCN 表单回显对应配置', () => {
+test('BCN 独立展示绑定、回调和只读详情，不复用插件启停和编辑', () => {
   render(
     <ChannelConfigPanel
       editable
+      botId="bot"
+      ownerId="owner"
       channels={[
         {
           id: 2,
@@ -80,9 +114,12 @@ test('按绑定方式分栏展示渠道，并在 BCN 表单回显对应配置', 
 
   expect(screen.getByRole('tab', { name: '基于开源插件' })).toBeInTheDocument();
   fireEvent.click(screen.getByRole('tab', { name: '基于BCN' }));
-  fireEvent.click(screen.getByRole('button', { name: '编辑协作群' }));
-  expect(screen.getByRole('dialog')).toHaveTextContent('基于 BCN');
-  expect(screen.getByDisplayValue('robot-2')).toBeInTheDocument();
+  expect(screen.getByText('https://example.test/channels/dingtalk/callback')).toBeInTheDocument();
+  expect(screen.getByText('pre')).toBeInTheDocument();
+  expect(screen.queryByRole('switch')).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: '编辑协作群' })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: '查看' }));
+  expect(screen.getByRole('dialog')).toHaveTextContent('查看钉钉机器人绑定');
   expect(screen.getByText('透传钉钉发送人身份')).toBeInTheDocument();
   expect(screen.queryByText('群聊会话模式')).not.toBeInTheDocument();
 });
@@ -115,6 +152,8 @@ test('新建 BCN 渠道使用旧版字段集', () => {
   render(
     <ChannelConfigPanel
       editable
+      botId="bot"
+      ownerId="owner"
       channels={[]}
       onCreate={jest.fn()}
       onUpdate={jest.fn()}
@@ -128,6 +167,7 @@ test('新建 BCN 渠道使用旧版字段集', () => {
 
   expect(screen.getByText('Robot Code')).toBeInTheDocument();
   expect(screen.getByText('透传钉钉发送人身份')).toBeInTheDocument();
+  expect(screen.getByText('仅输出最终消息')).toBeInTheDocument();
   expect(screen.getByText('app_key')).toBeInTheDocument();
   expect(screen.getByText('app_secret')).toBeInTheDocument();
   expect(screen.queryByText('群聊会话模式')).not.toBeInTheDocument();

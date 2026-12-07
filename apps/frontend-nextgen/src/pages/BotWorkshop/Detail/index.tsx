@@ -58,14 +58,6 @@ const BotWorkshopDetailPage: React.FC = () => {
     detail.bot?.runtime.engine,
   );
   const desktopPolicy = desktopCapabilityPolicy(detail.bot?.deployment ?? '', detail.bot?.runtime.engine ?? '');
-  const advanced = useBotAdvancedConfig(
-    id,
-    requestIdentity.ready && !!detail.bot,
-    addressedOwnerId,
-    desktopPolicy.markdown,
-    desktopPolicy.channels,
-    detail.bot?.serviceMode === 'service' ? runtimeStage ?? resolveBotRuntimeStage(detail.bot.lifecycle) : 'draft',
-  );
   const { panels, additionalTabs } = useBotEditorPanels();
   const { tab, setTab, more, setMore, hostingAllowed, visibleMainTabs } = useHostingTabs(
     id,
@@ -76,6 +68,14 @@ const BotWorkshopDetailPage: React.FC = () => {
     additionalTabs,
     JSON.stringify([addressedOwnerId, runtimeStage, currentSpaceId]),
     requestedTab,
+  );
+  const advanced = useBotAdvancedConfig(
+    id,
+    requestIdentity.ready && !!detail.bot,
+    addressedOwnerId,
+    desktopPolicy.markdown,
+    desktopPolicy.channels && more === 'channel',
+    detail.bot?.serviceMode === 'service' ? runtimeStage ?? resolveBotRuntimeStage(detail.bot.lifecycle) : 'draft',
   );
   const ExtensionPanel = panels.find((panel) => `extension:${panel.id}` === tab)?.Panel;
   const [debugOpen, setDebugOpen] = useState(true); const [debugFullscreen, setDebugFullscreen] = useState(false);
