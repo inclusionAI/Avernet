@@ -1,3 +1,5 @@
+import type { WorkflowSnapshotRef } from '@avernet/clawweb-shared/server/contracts/workflow-snapshot';
+import { itemSnapshot } from '../contracts/repair-version-scope.js';
 import { historicalReference } from './repair-historical-reference.js';
 import { digestRepairJson, RepairBatchError, type RepairItem, type RepairBaseline } from '../contracts/repair-batch.js';
 import type { RepairInboxItem, RepairSelectionRequest } from '../contracts/repair-workbench.js';
@@ -16,6 +18,23 @@ export function assertProposalBaseline(items: RepairItem[], baseline: RepairBase
   const missing = incompatible.some(item => typeof item.proposal?.baseSpecDigest !== 'string' || !/^[a-f0-9]{64}$/.test(item.proposal.baseSpecDigest));
   throw new RepairBatchError('SOURCE_CHANGED', missing ? '原建议缺少可核对的配置摘要，无法确认基线' : '原建议基线已变化，请核对配置差异',
     { reasonCode: missing ? 'BASELINE_IDENTITY_UNKNOWN' : 'PROPOSAL_BASELINE_CHANGED', itemIds: incompatible.map(item => item.itemId) });
+}
+export function assertReviewedTarget(request: RepairSelectionRequest, configDigest: string,
+  target: WorkflowSnapshotRef | undefined, baseline: RepairBaseline, items: RepairInboxItem[]): void {
+  if (target?.kind !== 'deployment' || target.workflowId !== request.workflowId ||
+    target.configDigest !== configDigest || baseline.proposalSpecDigest !== configDigest ||
+    baseline.releaseRevision !== target.workflowVersion) {
+    throw new RepairBatchError('SOURCE_CHANGED', '生成目标与当前生效版本不一致，请重新核对', { reasonCode: 'TARGET_VERSION_CHANGED' });
+  }
+  const selected = new Set(request.itemIds);
+  const mismatched = items.filter(item => {
+    if (!selected.has(item.itemId)) return false;
+    const source = itemSnapshot(item);
+    return source?.status !== 'resolved' || source.snapshot.configDigest !== configDigest;
+  });
+  if (mismatched.length) throw new RepairBatchError('SOURCE_CHANGED', '所选建议的配置版本已变化，请重新核对', {
+    reasonCode: 'BASELINE_IDENTITY_UNKNOWN', itemIds: mismatched.map(item => item.itemId),
+  });
 }
 export function reviewSelected(request: RepairSelectionRequest, items: RepairInboxItem[], inputDigest: string, taskId: string | null) {
   if (!request.selection) {

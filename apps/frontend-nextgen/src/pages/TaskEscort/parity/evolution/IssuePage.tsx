@@ -4,14 +4,16 @@ import { Modal, ModalContent, ModalDescription, ModalTitle } from '@/components/
 import { displayDate, snapshotLabel } from '@/domain/taskEscortParity/evolution';
 import type { IssueGroup, IssueQuery, VersionScope } from '@/domain/taskEscortParity/evolutionTypes';
 import type { TaskEscortParityContext } from '@/domain/taskEscortParity/types';
+import { useRepairGeneration } from '@/hooks/taskEscortParity/useRepairGeneration';
 import { useTaskEscortEvolutionRead } from '@/hooks/taskEscortParity/useTaskEscortEvolution';
 import { useTaskEscortRepairCandidates } from '@/hooks/taskEscortParity/useTaskEscortRepair';
 import { evolutionService } from '@/services/taskEscortParity/evolutionService';
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { EvolutionAccess } from './EvolutionAccess';
 import { HistoricalIssues } from './HistoricalIssues';
 import { IssueDrawer } from './IssueDrawer';
-import { NoData, ReadCapabilities, ReadPager, ReadSelect, ReadState, WriteUnavailable } from './ReadPrimitives';
+import { NoData, ReadCapabilities, ReadPager, ReadSelect, ReadState } from './ReadPrimitives';
+import { GenerationRecovery, generationBlocker, generationTarget } from './RepairGeneration';
 import { RepairSuggestions } from './RepairSuggestions';
 import { RepairTaskList } from './RepairTaskList';
 import { RepairTaskWorkspace } from './RepairTaskWorkspace';
@@ -63,7 +65,7 @@ function IssueRow({
 function IssueContents({ context, canEdit }: { context: TaskEscortParityContext; canEdit: boolean }) {
   const [query, setQuery] = useState<IssueQuery>({ versionScope: 'current', page: 1, pageSize: 10, sort: 'priority' });
   const [includeHistorical, setIncludeHistorical] = useState(false),
-    [allSuggestions, setAllSuggestions] = useState(false);
+    [suggestions, setSuggestions] = useState<'all' | 'pending' | null>(null);
   const [selection, setSelection] = useState<{
     signature: string;
     tab?: 'causes' | 'repairs' | 'evidence';
@@ -71,6 +73,7 @@ function IssueContents({ context, canEdit }: { context: TaskEscortParityContext;
     snapshotKey?: string;
   } | null>(null);
   const [closedLink, setClosedLink] = useState('');
+  const suggestionsTrigger = useRef<HTMLButtonElement | null>(null);
   const linkKey = [context.query.issueSignature, context.query.analysisId, context.query.runId].join(':');
   const linkActive =
     linkKey !== closedLink && !!(context.query.issueSignature || context.query.analysisId || context.query.runId);
@@ -115,6 +118,20 @@ function IssueContents({ context, canEdit }: { context: TaskEscortParityContext;
     includeHistorical,
     includeTasks: true,
   });
+  const generation = useRepairGeneration(context, canEdit, (taskId) => {
+    setSuggestions(null);
+    setSelection(null);
+    setClosedLink(linkKey);
+    repairs.refresh();
+    context.navigate('issues', {
+      repairTaskId: taskId,
+      issueSignature: undefined,
+      analysisId: undefined,
+      runId: undefined,
+    });
+  });
+  const blocker = generationBlocker(repairs.data, canEdit);
+  const target = generationTarget(repairs.data);
   const filter = (name: 'sort' | 'severity' | 'nodeId' | 'failureMode', value: string) =>
     setQuery((q) => ({ ...q, [name]: value === 'all' ? undefined : value, page: 1 }));
   const taskId = context.query.repairTaskId;
@@ -131,7 +148,14 @@ function IssueContents({ context, canEdit }: { context: TaskEscortParityContext;
               {snapshotLabel(repairs.data?.activeSnapshot)} · 不把观察次数当作失败率
             </p>
           </div>
-          <Button variant="outline" size="sm" onClick={() => setAllSuggestions(true)}>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={(event) => {
+              suggestionsTrigger.current = event.currentTarget;
+              setSuggestions('all');
+            }}
+          >
             查找全部建议
           </Button>
         </header>
@@ -211,7 +235,37 @@ function IssueContents({ context, canEdit }: { context: TaskEscortParityContext;
       {repairs.data && (
         <ReadCapabilities capabilities={repairs.data.capabilities} canEdit={canEdit && repairs.data.canEdit} />
       )}
-      <WriteUnavailable canEdit={canEdit && !!repairs.data?.canEdit} reason={repairs.data?.capabilities.reason} />
+      <section aria-label="优化任务入口" className="space-y-2 rounded-lg border border-border bg-card p-3">
+        <p className="text-xs text-muted-foreground">
+          {blocker || '从当前生效部署的待处理建议生成可审阅草稿，不会应用、发布或启动试运行。'}
+        </p>
+        <Button
+          size="sm"
+          disabled={!!blocker || !generation.canCreate(target)}
+          onClick={(event) => {
+            suggestionsTrigger.current = event.currentTarget;
+            generation.clearMessage();
+            setSuggestions('pending');
+          }}
+        >
+          生成优化任务
+        </Button>
+        {!suggestions && !selected && (
+          <>
+            <GenerationRecovery generation={generation} canEdit={canEdit} retryTarget={blocker ? null : target} />
+            {canEdit && generation.requests.length > 0 && (
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={repairs.loading || generation.busy}
+                onClick={repairs.refresh}
+              >
+                刷新当前部署
+              </Button>
+            )}
+          </>
+        )}
+      </section>
       <HistoricalIssues
         context={context}
         onOpen={(signature, snapshotKey) => setSelection({ signature, snapshotKey, scope: 'historical' })}
@@ -233,18 +287,44 @@ function IssueContents({ context, canEdit }: { context: TaskEscortParityContext;
           versionScope={selected.scope}
           snapshotKey={selected.snapshotKey}
           includeHistorical={includeHistorical}
+          generation={selected.scope === 'current' ? generation : undefined}
+          canEdit={canEdit}
           onClose={() => {
+            if (generation.busy) return;
             setSelection(null);
             setClosedLink(linkKey);
             context.navigate('issues', { issueSignature: undefined, analysisId: undefined, runId: undefined });
           }}
         />
       )}
-      <Modal open={allSuggestions} onOpenChange={setAllSuggestions}>
-        <ModalContent size="xl">
-          <ModalTitle>查找全部建议</ModalTitle>
-          <ModalDescription>状态与分页独立于问题列表。完整修改和依据由原始材料接口读取。</ModalDescription>
-          {allSuggestions && <RepairSuggestions context={context} includeHistorical={includeHistorical} />}
+      <Modal
+        open={!!suggestions}
+        onOpenChange={(open) => {
+          if (!open && !generation.busy) setSuggestions(null);
+        }}
+      >
+        <ModalContent
+          size="xl"
+          showClose={!generation.busy}
+          onCloseAutoFocus={(event) => {
+            const trigger = suggestionsTrigger.current;
+            if (trigger?.isConnected && !trigger.disabled) {
+              event.preventDefault();
+              trigger.focus();
+            }
+          }}
+        >
+          <ModalTitle>{suggestions === 'pending' ? '选择待处理建议' : '查找全部建议'}</ModalTitle>
+          <ModalDescription>选择要修复的建议，核对修改与依据后，再确认生成草稿。</ModalDescription>
+          {suggestions && (
+            <RepairSuggestions
+              context={context}
+              includeHistorical={includeHistorical}
+              generation={generation}
+              canEdit={canEdit}
+              initialState={suggestions}
+            />
+          )}
         </ModalContent>
       </Modal>
     </section>

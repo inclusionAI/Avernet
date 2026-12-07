@@ -60,9 +60,10 @@ export class RepairTaskRepository {
         || config.repairSelection?.workflowId === workflowId) throw new RepairBatchError('ACTIVE_TASK_CONFLICT', 'A legacy application is still active');
     }
   }
-  async append(revision: RepairRevision, actorId: string): Promise<void> {
+  async append(revision: RepairRevision, actorId: string, reviewed = false): Promise<void> {
     const config = { schemaVersion: 'workflow-repair/v2', workflowId: revision.workflowId,
-      latestAttemptRevision: revision.revision, latestSuccessfulRevision: null, approvedRevision: null };
+      latestAttemptRevision: revision.revision, latestSuccessfulRevision: null, approvedRevision: null,
+      ...(reviewed ? { reviewedGeneration: true } : {}) };
     const now = this.db.dialect.now();
     if (revision.revision === 1) {
       await this.db.exec(`INSERT INTO ce_tasks (task_id, task_name, remark, task_type, user_id, bot_id, status, config_json, created_by, gmt_create, gmt_modified)
@@ -77,10 +78,20 @@ export class RepairTaskRepository {
       VALUES (?, ?, 'workflow_repair_draft', ?, ?, '', 'created', ?, ?)`,
     [this.stepId(revision.taskId, revision.revision), revision.taskId, revision.revision, revision.revision, now, now]);
   }
+  async wasReviewed(taskId: string): Promise<boolean> {
+    return (await this.config(taskId)).reviewedGeneration === true;
+  }
   private async config(taskId: string): Promise<Record<string, unknown>> {
     const row = (await this.db.query<{ config_json: string }>("SELECT config_json FROM ce_tasks WHERE task_id = ? AND task_type = 'workflow_repair'", [taskId]))[0];
     if (!row) throw new RepairBatchError('TASK_NOT_FOUND', 'Repair task projection is missing');
     return JSON.parse(row.config_json);
+  }
+  /** Call within a transaction before claiming; a replay must not revive a failed dispatch. */
+  async lockUnclaimedDispatch(taskId: string, revision: number): Promise<boolean> {
+    const lock = this.db.dbType === 'mysql' || this.db.dbType === 'zdas' ? ' FOR UPDATE' : '';
+    const [step] = await this.db.query<{ status: string }>(`SELECT status FROM ce_steps WHERE task_id = ? AND step_id = ?
+      AND step_type = 'workflow_repair_draft'${lock}`, [taskId, this.stepId(taskId, revision)]);
+    return step?.status === 'created';
   }
   async claimDispatch(taskId: string, revision: number, executionId: string): Promise<(RepairExecutionIdentity & { actorId: string }) | null> {
     const stepId = this.stepId(taskId, revision);
