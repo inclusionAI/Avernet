@@ -1086,7 +1086,8 @@ async def test_update_rejects_invalid_schedule_before_any_forwarding(schedule):
 
 
 @pytest.mark.asyncio
-async def test_update_without_schedule_still_forwards_verbatim():
+@pytest.mark.parametrize("body", [{"command": "Edited task"}, {"schedule": None, "command": "Edited task"}])
+async def test_update_without_schedule_still_forwards_verbatim(body):
     svc = service()
     svc._transport.invoke.return_value = {"success": True, "data": {"task_id": "job"}}
     await svc.update_cron(
@@ -1094,9 +1095,27 @@ async def test_update_without_schedule_still_forwards_verbatim():
         user_id="owner",
         nick_name="Owner",
         task_id="job",
-        body={"command": "Edited task"},
+        body=body,
         runtime_stage="online",
         device_uuid="instance-a",
         authenticated_user_id="owner",
     )
     assert svc._transport.invoke.await_count == 1
+    assert svc._transport.invoke.call_args.args[3] == body
+
+
+@pytest.mark.asyncio
+async def test_update_forwards_valid_string_schedule_unchanged():
+    svc = service()
+    svc._transport.invoke.return_value = {"success": True, "data": {"task_id": "job"}}
+    await svc.update_cron(
+        bot_id="bot",
+        user_id="owner",
+        nick_name="Owner",
+        task_id="job",
+        body={"schedule": "*/5 * * * *"},
+        runtime_stage="online",
+        device_uuid="instance-a",
+        authenticated_user_id="owner",
+    )
+    assert svc._transport.invoke.call_args.args[3]["schedule"] == "*/5 * * * *"
