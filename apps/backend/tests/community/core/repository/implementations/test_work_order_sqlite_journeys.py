@@ -52,6 +52,7 @@ from agentclaw.community.core.work_orders.models import (
     WorkOrderApprovalMode,
     WorkOrderBizType,
     WorkOrderDecision,
+    WorkOrderEventStatus,
     WorkOrderEventType,
 )
 from agentclaw.community.core.work_orders.repository.models import (
@@ -197,6 +198,163 @@ def friend(w, auto):
         biz_data={"request_ids": ["request-local"]},
         actor_id="applicant-1",
     )
+
+
+def _friend_approval_event(w, *, biz_id: str, target_bot_id: str = "journey-bot"):
+    """Send the exact payload BCS replays on a lost-response retry."""
+    return w.service.create_work_order_event(
+        event_category=NotificationCategory.APPROVAL,
+        approval_mode=WorkOrderApprovalMode.MANUAL,
+        biz_type=WorkOrderBizType.BOT_FRIEND.value,
+        biz_id=biz_id,
+        event_type=WorkOrderEventType.HUMAN2BOT_FRIEND_APPLIED.value,
+        applicant_user_id="applicant-1",
+        approver_user_ids=["owner-1"],
+        recipient_user_ids=[],
+        title="Friend request",
+        content=None,
+        apply_reason="connect",
+        biz_data={"request_ids": [biz_id], "target_bot_id": target_bot_id},
+        actor_id="applicant-1",
+    )
+
+
+def test_friend_approval_retry_reuses_one_work_order(world):
+    """A lost HTTP response must not leave two owner approval items."""
+    w = world
+    first = _friend_approval_event(w, biz_id="friend-idem")
+    second = _friend_approval_event(w, biz_id="friend-idem")
+
+    assert first.work_order_id is not None
+    assert second.work_order_id == first.work_order_id
+    assert second.notification_ids == first.notification_ids
+    assert second.status is WorkOrderEventStatus.PENDING
+
+    with w.db.orm_session() as session:
+        assert (
+            session.query(WorkOrderModel).filter_by(biz_id="friend-idem").count()
+            == 1
+        ), "retry must not create a second work order"
+        assert (
+            session.query(WorkOrderApproverModel)
+            .filter_by(work_order_id=first.work_order_id)
+            .count()
+            == 1
+        ), "retry must not duplicate approvers"
+        assert (
+            session.query(WorkOrderNotificationModel)
+            .filter_by(work_order_id=first.work_order_id)
+            .count()
+            == 1
+        ), "retry must not duplicate the approval notification"
+
+
+def test_friend_approval_retry_reuses_legacy_row_without_dedup_key(world):
+    """Rollout compatibility: a pending row created before the migration must
+    be reused on the first retry instead of minting a second owner item."""
+    w = world
+    with w.db.orm_session() as session:
+        legacy = WorkOrderModel(
+            work_order_no="WOLEGACYFRIEND",
+            biz_type=WorkOrderBizType.BOT_FRIEND.value,
+            biz_id="friend-legacy",
+            biz_data='{"request_ids": ["friend-legacy"], "target_bot_id": "journey-bot"}',
+            applicant_user_id="applicant-1",
+            apply_reason="connect",
+            status="PENDING",
+            approval_mode=WorkOrderApprovalMode.MANUAL.value,
+            env="dev",
+        )
+        session.add(legacy)
+        session.flush()
+        session.add(
+            WorkOrderApproverModel(
+                work_order_id=legacy.id,
+                approver_user_id="owner-1",
+                status="PENDING",
+                env="dev",
+            )
+        )
+        session.add(
+            WorkOrderNotificationModel(
+                work_order_id=legacy.id,
+                recipient_user_id="owner-1",
+                notification_category=NotificationCategory.APPROVAL.value,
+                event_type=WorkOrderEventType.HUMAN2BOT_FRIEND_APPLIED.value,
+                biz_type=WorkOrderBizType.BOT_FRIEND.value,
+                biz_id="friend-legacy",
+                title="Friend request",
+                content=None,
+                env="dev",
+            )
+        )
+        legacy_id = legacy.id
+
+    retry = _friend_approval_event(w, biz_id="friend-legacy")
+    assert retry.work_order_id == legacy_id
+    assert retry.status is WorkOrderEventStatus.PENDING
+
+    with w.db.orm_session() as session:
+        assert (
+            session.query(WorkOrderModel).filter_by(biz_id="friend-legacy").count()
+            == 1
+        ), "legacy row must be reused instead of creating a deploy-window duplicate"
+
+
+def test_friend_approval_retry_does_not_reopen_decided_work_order(world):
+    """A retry after the owner decided must return the terminal row, not mint a
+    fresh pending approval item."""
+    w = world
+    first = _friend_approval_event(w, biz_id="friend-terminal")
+    with w.db.orm_session() as session:
+        order = (
+            session.query(WorkOrderModel)
+            .filter_by(id=first.work_order_id)
+            .one()
+        )
+        order.status = "APPROVED"
+        session.flush()
+
+    retry = _friend_approval_event(w, biz_id="friend-terminal")
+    assert retry.work_order_id == first.work_order_id
+    assert retry.status is WorkOrderEventStatus.APPROVED
+
+    with w.db.orm_session() as session:
+        assert (
+            session.query(WorkOrderModel)
+            .filter_by(biz_id="friend-terminal")
+            .count()
+            == 1
+        ), "terminal work order must never be reopened"
+
+
+def test_distinct_friend_requests_get_distinct_work_orders(world):
+    """Idempotency is scoped to one request id: a new friend application is a
+    new approval item."""
+    w = world
+    first = _friend_approval_event(w, biz_id="friend-new-a")
+    second = _friend_approval_event(w, biz_id="friend-new-b")
+    assert first.work_order_id != second.work_order_id
+
+
+def test_concurrent_friend_approval_replays_create_one_work_order(world):
+    """Concurrent notification replays still converge on one actionable item."""
+    import concurrent.futures
+
+    w = world
+
+    def replay(_: int):
+        return _friend_approval_event(w, biz_id="friend-race")
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(replay, range(2)))
+
+    assert results[0].work_order_id == results[1].work_order_id
+    with w.db.orm_session() as session:
+        assert (
+            session.query(WorkOrderModel).filter_by(biz_id="friend-race").count()
+            == 1
+        ), "concurrent replays must converge on one work order"
 
 
 @pytest.mark.parametrize("kind", ["skill", "bot", "friend"])

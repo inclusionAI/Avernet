@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 from datetime import datetime, timezone
 from uuid import uuid4
+
+from sqlalchemy.exc import IntegrityError
 
 from agentclaw.community.core.spaces.repository.models import (
     SpaceMemberModel,
@@ -63,6 +66,122 @@ class _WorkOrderCreationRepository:
         stamp = datetime.now(timezone.utc).strftime("%Y%m%d%H%M%S")
         return f"WO{stamp}{uuid4().hex[:10].upper()}"
 
+    @staticmethod
+    def _target_bot_id_from_biz_data(biz_data: str | None) -> str | None:
+        if not biz_data:
+            return None
+        try:
+            payload = json.loads(biz_data)
+        except (TypeError, ValueError):
+            return None
+        if not isinstance(payload, dict):
+            return None
+        value = payload.get("target_bot_id")
+        return value if isinstance(value, str) and value else None
+
+    @staticmethod
+    def _friend_approval_dedup_key(
+        *,
+        event_type: str,
+        biz_type: str,
+        biz_id: str,
+        approver_user_ids: list[str],
+    ) -> str | None:
+        """Stable digest for (event_type, biz_type, biz_id, recipient set).
+
+        Friend-connect retries after a lost HTTP response replay the exact same
+        event. Hashing (rather than storing the concatenation) keeps the key
+        inside the 128-char column for any approver list without truncation
+        collisions.
+        """
+        if biz_type != WorkOrderBizType.BOT_FRIEND.value:
+            return None
+        recipients = sorted(
+            {user.strip() for user in approver_user_ids if user and user.strip()}
+        )
+        if not recipients:
+            return None
+        material = "\x1f".join(
+            (event_type, biz_type, biz_id, ",".join(recipients))
+        )
+        return hashlib.sha256(material.encode("utf-8")).hexdigest()
+
+    @staticmethod
+    def _event_status_for_existing(status: str) -> WorkOrderEventStatus:
+        if status == WorkOrderStatus.PENDING.value:
+            return WorkOrderEventStatus.PENDING
+        if status == WorkOrderStatus.PROCESSING.value:
+            return WorkOrderEventStatus.PROCESSING
+        if status == WorkOrderStatus.APPROVED.value:
+            return WorkOrderEventStatus.APPROVED
+        # REJECTED (and FAILED) are terminal without an approval.
+        return WorkOrderEventStatus.FAILED
+
+    def _find_existing_friend_approval(
+        self,
+        db,
+        *,
+        dedup_key: str,
+        biz_id: str,
+        event_type: str,
+        approver_user_ids: list[str],
+        env: str,
+    ) -> WorkOrderEventCreatedResult | None:
+        row = (
+            db.query(self._WorkOrder)
+            .filter(
+                self._WorkOrder.dedup_key == dedup_key,
+                self._WorkOrder.env == env,
+            )
+            .with_for_update()
+            .one_or_none()
+        )
+        if row is None:
+            # Rollout compatibility: pending friend work orders created before
+            # the migration have no digest yet. Reuse the oldest matching row
+            # instead of minting a duplicate during the deploy window. The
+            # notification identifies the source event type; the overlapping
+            # approver keeps this scoped to the same owner-facing item.
+            row = (
+                db.query(self._WorkOrder)
+                .join(
+                    self._Notification,
+                    self._Notification.work_order_id == self._WorkOrder.id,
+                )
+                .filter(
+                    self._WorkOrder.biz_type == WorkOrderBizType.BOT_FRIEND.value,
+                    self._WorkOrder.biz_id == biz_id,
+                    self._WorkOrder.dedup_key.is_(None),
+                    self._WorkOrder.env == env,
+                    self._Notification.event_type == event_type,
+                    self._Notification.recipient_user_id.in_(approver_user_ids),
+                    self._Notification.env == env,
+                )
+                .order_by(self._WorkOrder.id.asc())
+                .with_for_update()
+                .first()
+            )
+        if row is None:
+            return None
+        notification_ids = [
+            notification_id
+            for (notification_id,) in db.query(self._Notification.id)
+            .filter(
+                self._Notification.work_order_id == row.id,
+                self._Notification.recipient_user_id.in_(approver_user_ids),
+                self._Notification.env == env,
+            )
+            .order_by(self._Notification.id)
+            .all()
+        ]
+        return WorkOrderEventCreatedResult(
+            event_category=NotificationCategory.APPROVAL,
+            work_order_id=row.id,
+            work_order_no=row.work_order_no,
+            notification_ids=notification_ids,
+            status=self._event_status_for_existing(row.status),
+        )
+
     def create_work_order_event(
         self,
         *,
@@ -107,11 +226,18 @@ class _WorkOrderCreationRepository:
                 if biz_type == "BOT_COLLABORATOR":
                     query = query.filter(BotModel.bot_id == biz_id)
                 else:
-                    query = query.filter(
-                        BotModel.owner_id.in_(
-                            set(approver_user_ids + recipient_user_ids)
+                    # The target Bot is the serialization token for friend
+                    # applications: concurrent replays of the same request
+                    # queue on this row before the dedup read below.
+                    target_bot_id = self._target_bot_id_from_biz_data(biz_data)
+                    if target_bot_id:
+                        query = query.filter(BotModel.bot_id == target_bot_id)
+                    else:
+                        query = query.filter(
+                            BotModel.owner_id.in_(
+                                set(approver_user_ids + recipient_user_ids)
+                            )
                         )
-                    )
                 for bot in query.with_for_update().all():
                     assert_bot_mutable({"ext": bot.ext})
             if (
@@ -130,6 +256,34 @@ class _WorkOrderCreationRepository:
                     applicant_user_id=applicant_user_id,
                     env=env,
                 )
+            dedup_key = None
+            if (
+                event_category is NotificationCategory.APPROVAL
+                and approval_mode is WorkOrderApprovalMode.MANUAL
+                and biz_type == WorkOrderBizType.BOT_FRIEND.value
+            ):
+                dedup_key = self._friend_approval_dedup_key(
+                    event_type=event_type,
+                    biz_type=biz_type,
+                    biz_id=biz_id,
+                    approver_user_ids=approver_user_ids,
+                )
+                if dedup_key is not None:
+                    existing = self._find_existing_friend_approval(
+                        db,
+                        dedup_key=dedup_key,
+                        biz_id=biz_id,
+                        event_type=event_type,
+                        approver_user_ids=approver_user_ids,
+                        env=env,
+                    )
+                    if existing is not None:
+                        # Retry of an event that already landed: reuse the same
+                        # work order and notification instead of creating a
+                        # second actionable item. Terminal rows are returned
+                        # too, so a decided request is never reopened.
+                        return existing
+
             work_order_id: int | None = None
             work_order_no: str | None = None
             result_status = WorkOrderEventStatus.CREATED
@@ -147,6 +301,7 @@ class _WorkOrderCreationRepository:
                     biz_type=biz_type,
                     biz_id=biz_id,
                     biz_data=biz_data,
+                    dedup_key=dedup_key,
                     applicant_user_id=applicant_user_id,
                     apply_reason=apply_reason,
                     status=(
@@ -159,8 +314,31 @@ class _WorkOrderCreationRepository:
                     reviewed_at=None,
                     env=env,
                 )
-                db.add(row)
-                db.flush()
+                # The unique (tenant, dedup_key, env) index is the final
+                # backstop: if two transactions raced past the locking read,
+                # the loser rolls back its own insert and returns the winner.
+                savepoint = db.begin_nested() if dedup_key is not None else None
+                try:
+                    db.add(row)
+                    db.flush()
+                except IntegrityError:
+                    if savepoint is None:
+                        raise
+                    savepoint.rollback()
+                    existing = self._find_existing_friend_approval(
+                        db,
+                        dedup_key=dedup_key,
+                        biz_id=biz_id,
+                        event_type=event_type,
+                        approver_user_ids=approver_user_ids,
+                        env=env,
+                    )
+                    if existing is None:
+                        raise
+                    return existing
+                else:
+                    if savepoint is not None:
+                        savepoint.commit()
                 work_order_id, work_order_no = row.id, row.work_order_no
                 if not is_auto:
                     for user_id in approver_user_ids:

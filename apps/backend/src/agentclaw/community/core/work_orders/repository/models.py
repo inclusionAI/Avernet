@@ -26,6 +26,11 @@ class WorkOrderModel(Base):
     biz_type = Column(String(64), nullable=False)
     biz_id = Column(String(128), nullable=False)
     biz_data = Column(Text, nullable=True)
+    # Stable idempotency digest for approval events that must never create a
+    # second actionable work order on retry (friend connect). NULL for every
+    # other event/work-order kind; MySQL and SQLite both allow multiple NULLs
+    # in a UNIQUE index.
+    dedup_key = Column(String(128), nullable=True)
     applicant_user_id = Column(String(256), nullable=False)
     apply_reason = Column(String(512), nullable=True)
     status = Column(String(32), nullable=False)
@@ -43,6 +48,9 @@ class WorkOrderModel(Base):
     __table_args__ = (
         UniqueConstraint(
             "avernet_tenant", "work_order_no", "env", name="uk_work_order_no_env"
+        ),
+        UniqueConstraint(
+            "avernet_tenant", "dedup_key", "env", name="uk_work_order_dedup_key"
         ),
         Index(
             "idx_work_order_applicant_status_env",
