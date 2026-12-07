@@ -1,0 +1,31 @@
+docs/aicoding/2026-12-03-related-bot-config-sync-spec.md
+  s_d23d2dd74fff18::t_c4d2ea2abe34f2 29-31,33-37,45-48,69-71,73,111,114,125,132
+apps/backend/tests/corp/core/test_related_config_sync.py
+  s_d23d2dd74fff18::t_c4d2ea2abe34f2 136-143,176-180,258,284,392,413,467,528,561,760,771-776,792-798,911,917-920,1030-1233
+  s_d23d2dd74fff18::t_98a37e3718a7e8 1234-1235
+apps/backend/src/agentclaw/corp/core/aicoding/related_bot/config_sync.py
+  s_d23d2dd74fff18::t_c4d2ea2abe34f2 87-92,98-127,166,168-173,176-177,194-199,217,253-254,271-276,310-311,321,498-500,506,616-617,619-620,630-638,640-649,651-660,665-667,679-687,703-704,757-759,770-772,787,801-803,810-816,840-848,861-906,940,958,970,993
+apps/frontend-nextgen/src/internal/conversationInstance/instanceScopeService.ts
+  s_d23d2dd74fff18::t_c4d2ea2abe34f2 63,73-75
+submodules/avernet
+  s_d23d2dd74fff18::t_399ae2a70392cd 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "9909c229c4b6bb0408df93fffbf0dff3045e3e9e",
+  "prompts": {},
+  "sessions": {
+    "s_d23d2dd74fff18": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a13a79-4a70-7a40-84da-33a34fa4f69f",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "msjbear <shangjian.msj@antfin.com>"
+    }
+  },
+  "trace_turns": {
+    "t_c4d2ea2abe34f2": 26
+  }
+}
