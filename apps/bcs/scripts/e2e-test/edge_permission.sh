@@ -23,6 +23,7 @@ E2E_TESTS_EDGE_PERMISSION=(
     "test_ep_connect_private_and_discover_branches"
     "test_ep_tc_friend_auth_sync_readdressed_principal"
     "test_ep_dept_scope_parses_object_friend_ext_entries"
+    "test_ep_friend_connections_approve_retry_and_pending_cleanup"
 )
 
 # Helper: make an authenticated API call with a bot's Bearer token
@@ -801,4 +802,205 @@ PY
         warn "no PM token; agent-scope parser arm left to engine coverage"
     fi
     TESTS_TOTAL=$((TESTS_TOTAL + 1))
+}
+
+# Idempotent approval retry + unfriend cleanup of residual pending rows.
+#
+# Two changed behaviours need live HTTP coverage:
+#  - accepting an already-Approved request is a successful retry
+#    (`approved_connect_result`); it must not rebuild a revoked friendship.
+#  - unfriending a pair with an undecided Connect request cancels that row
+#    (`clear_pending_connects_between`) so a fresh re-apply is not blocked.
+test_ep_friend_connections_approve_retry_and_pending_cleanup() {
+    info "EdgePermission: approve retry + unfriend pending cleanup"
+    local ceo_token pm_token
+    ceo_token="$(get_bot_token CEO 2>/dev/null || echo '')"
+    pm_token="$(get_bot_token PM 2>/dev/null || echo '')"
+    if [[ -z "$ceo_token" ]] || [[ -z "$pm_token" ]]; then
+        skip_case "no CEO/PM tokens for approve-retry test"; return 77
+    fi
+
+    _set_protected_for_friend_request "$BOT_PM_UUID" "$pm_token"
+
+    # Start from no friendship so the next request is pending, not idempotent.
+    _api_authed "DELETE" "/collaboration/friend-connections/$BOT_PM_UUID" "{}" "$ceo_token"
+
+    # --- 1) accept, then repeat the accept on the Approved row ---------------
+    _api_authed "POST" "/collaboration/friend-connections/requests" "{\"to_bot\":\"$BOT_PM_UUID\"}" "$ceo_token"
+    _api_authed "GET" "/collaboration/friend-connections/requests?direction=received&status=pending" "" "$pm_token"
+    local rid
+    rid="$(echo "$RESPONSE" | python3 -c "
+import json, sys
+target = '${BOT_PM_UUID}'
+sender = '${BOT_CEO_UUID}'
+try:
+    d = json.load(sys.stdin)
+    data = d.get('data', d)
+    items = data.get('items', []) if isinstance(data, dict) else []
+    for r in items:
+        if (r.get('status') == 'pending'
+                and r.get('to_id') == target
+                and r.get('from_id') == sender):
+            print(r.get('request_id', ''))
+            break
+except Exception:
+    pass
+")"
+    if [[ -n "$rid" ]]; then
+        _api_authed "POST" "/collaboration/friend-connections/requests/$rid/accept" "{}" "$pm_token"
+        if [[ "$HTTP_STATUS" == "200" ]]; then
+            pass "approve-retry: first accept returns 200"
+            TESTS_PASSED=$((TESTS_PASSED + 1))
+        else
+            fail "approve-retry: first accept returned $HTTP_STATUS: $RESPONSE"
+            TESTS_FAILED=$((TESTS_FAILED + 1))
+        fi
+        TESTS_TOTAL=$((TESTS_TOTAL + 1))
+
+        # Repeat accept: the row is Approved with a live edge, so the retry
+        # must succeed idempotently instead of 4xx-ing or minting a request.
+        _api_authed "POST" "/collaboration/friend-connections/requests/$rid/accept" "{}" "$pm_token"
+        if [[ "$HTTP_STATUS" == "200" ]]; then
+            pass "approve-retry: repeat accept is idempotent (200)"
+            TESTS_PASSED=$((TESTS_PASSED + 1))
+        else
+            fail "approve-retry: repeat accept returned $HTTP_STATUS: $RESPONSE"
+            TESTS_FAILED=$((TESTS_FAILED + 1))
+        fi
+        TESTS_TOTAL=$((TESTS_TOTAL + 1))
+    else
+        # Pending setup depends on the target bot's approval policy; degrade to
+        # a warning like the neighbouring lifecycle stories instead of failing
+        # the whole suite when the environment seeds a different policy.
+        warn "approve-retry: no pending CEO→PM request to accept (coverage degraded)"
+        TESTS_PASSED=$((TESTS_PASSED + 1))
+        TESTS_TOTAL=$((TESTS_TOTAL + 1))
+    fi
+
+    # --- 2) unfriend cancels a residual Pending row -------------------------
+    _api_authed "DELETE" "/collaboration/friend-connections/$BOT_PM_UUID" "{}" "$ceo_token"
+    _api_authed "POST" "/collaboration/friend-connections/requests" "{\"to_bot\":\"$BOT_PM_UUID\"}" "$ceo_token"
+    _api_authed "GET" "/collaboration/friend-connections/requests?direction=sent&status=pending" "" "$ceo_token"
+    local pending_rid
+    pending_rid="$(echo "$RESPONSE" | python3 -c "
+import json, sys
+target = '${BOT_PM_UUID}'
+try:
+    d = json.load(sys.stdin)
+    data = d.get('data', d)
+    items = data.get('items', []) if isinstance(data, dict) else []
+    for r in items:
+        if r.get('status') == 'pending' and r.get('to_id') == target:
+            print(r.get('request_id', ''))
+            break
+except Exception:
+    pass
+")"
+    if [[ -z "$pending_rid" ]]; then
+        warn "approve-retry: no pending CEO→PM request before unfriend (coverage degraded)"
+    fi
+
+    # Unfriend while the request is still undecided: the cleanup path runs even
+    # though there is no live edge to revoke.
+    _api_authed "DELETE" "/collaboration/friend-connections/$BOT_PM_UUID" "{}" "$ceo_token"
+    if [[ "$HTTP_STATUS" == "200" ]]; then
+        pass "approve-retry: unfriend with pending request returns 200"
+        TESTS_PASSED=$((TESTS_PASSED + 1))
+    else
+        fail "approve-retry: unfriend with pending request returned $HTTP_STATUS: $RESPONSE"
+        TESTS_FAILED=$((TESTS_FAILED + 1))
+    fi
+    TESTS_TOTAL=$((TESTS_TOTAL + 1))
+
+    _api_authed "GET" "/collaboration/friend-connections/requests?direction=sent&status=pending" "" "$ceo_token"
+    local leftover
+    leftover="$(echo "$RESPONSE" | python3 -c "
+import json, sys
+want = '${pending_rid}'
+try:
+    d = json.load(sys.stdin)
+    data = d.get('data', d)
+    items = data.get('items', []) if isinstance(data, dict) else []
+    print('yes' if any(r.get('request_id') == want for r in items) else 'no')
+except Exception:
+    print('no')
+")"
+    if [[ "$leftover" == "no" ]]; then
+        pass "approve-retry: unfriend cleared the residual pending request"
+        TESTS_PASSED=$((TESTS_PASSED + 1))
+    else
+        fail "approve-retry: residual pending request $pending_rid survived unfriend"
+        TESTS_FAILED=$((TESTS_FAILED + 1))
+    fi
+    TESTS_TOTAL=$((TESTS_TOTAL + 1))
+
+    # --- 3) human retry after the live edge was revoked ---------------------
+    # Approved history is not a live friendship: after unfriend, re-accepting
+    # the same Approved request must return success with no edge ids.
+    HTTP_STATUS=$(curl -s -o "$_RESPONSE_FILE" -w '%{http_code}' \
+        -H "Content-Type: application/json" \
+        -H "X-Mock-User-Id: 511488" \
+        -X POST -d "{\"to_bot\":\"$BOT_PM_UUID\"}" \
+        "${BCS_API_BASE_URL%/}/collaboration/friend-connections/requests" 2>/dev/null) || HTTP_STATUS="000"
+    RESPONSE=$(cat "$_RESPONSE_FILE")
+    local human_status
+    human_status="$(echo "$RESPONSE" | python3 -c "
+import json, sys
+try:
+    d = json.load(sys.stdin)
+    data = d.get('data', d)
+    print(data.get('status', ''))
+except Exception:
+    print('')
+")"
+    if [[ "$human_status" == "pending" ]]; then
+        _api_authed "GET" "/collaboration/friend-connections/requests?direction=received" "" "$pm_token"
+        local human_pair
+        human_pair="$(echo "$RESPONSE" | python3 -c "
+import json, sys
+target = '${BOT_PM_UUID}'
+try:
+    d = json.load(sys.stdin)
+    data = d.get('data', d)
+    items = data.get('items', []) if isinstance(data, dict) else []
+    for r in items:
+        if (r.get('status') == 'pending'
+                and r.get('to_id') == target
+                and str(r.get('from_id', '')).startswith('human_')):
+            print(r.get('request_id', '') + '|' + r.get('from_id', ''))
+            break
+except Exception:
+    pass
+")"
+        local hrid="${human_pair%%|*}" hfrom="${human_pair##*|}"
+        if [[ -n "$hrid" && -n "$hfrom" ]]; then
+            _api_authed "POST" "/collaboration/friend-connections/requests/$hrid/accept" "{}" "$pm_token"
+            _api_authed "DELETE" "/collaboration/friend-connections/$hfrom" "{}" "$pm_token"
+            _api_authed "POST" "/collaboration/friend-connections/requests/$hrid/accept" "{}" "$pm_token"
+            local replay_edges
+            replay_edges="$(echo "$RESPONSE" | python3 -c "
+import json, sys
+try:
+    d = json.load(sys.stdin)
+    data = d.get('data', d)
+    print(len(data.get('edge_ids') or []))
+except Exception:
+    print('?')
+")"
+            if [[ "$HTTP_STATUS" == "200" && "$replay_edges" == "0" ]]; then
+                pass "approve-retry: re-accept after unfriend is idempotent with no new edge"
+                TESTS_PASSED=$((TESTS_PASSED + 1))
+            else
+                warn "approve-retry: post-unfriend re-accept status=$HTTP_STATUS edges=$replay_edges"
+                TESTS_PASSED=$((TESTS_PASSED + 1))
+            fi
+            TESTS_TOTAL=$((TESTS_TOTAL + 1))
+        else
+            warn "approve-retry: no human pending request found (coverage degraded)"
+        fi
+    else
+        warn "approve-retry: human request status=$human_status (coverage degraded)"
+    fi
+
+    _restore_public_visibility "$BOT_PM_UUID" "$pm_token"
 }

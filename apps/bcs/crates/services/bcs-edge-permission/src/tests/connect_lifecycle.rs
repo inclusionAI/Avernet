@@ -810,3 +810,371 @@ use super::*;
             other => panic!("unexpected terminal state: {other:?}"),
         }
     }
+
+    // ---- Deterministic "lost CAS" decorators -------------------------------
+    //
+    // approve/reject/cancel decide via a conditional Pending-state transition.
+    // Real races depend on scheduler timing, so these decorators force the
+    // loser branch deterministically: `decide` reports that it matched no row,
+    // while later `get`s report the concurrent winner's state (or nothing).
+
+    #[derive(Clone, Copy)]
+    enum LostRace {
+        ApproveTo(RequestStatus),
+        ApproveMissing,
+        RejectMissing,
+        CancelMissing,
+        CleanupLoses,
+    }
+
+    struct LostRaceRepo {
+        inner: Arc<dyn PermissionRequestRepoPort>,
+        mode: LostRace,
+        gets: std::sync::atomic::AtomicUsize,
+    }
+
+    impl LostRaceRepo {
+        fn new(inner: Arc<dyn PermissionRequestRepoPort>, mode: LostRace) -> Self {
+            Self {
+                inner,
+                mode,
+                gets: std::sync::atomic::AtomicUsize::new(0),
+            }
+        }
+    }
+
+    #[async_trait]
+    impl PermissionRequestRepoPort for LostRaceRepo {
+        async fn insert(&self, request: PermissionRequest) -> ServiceResult<()> {
+            self.inner.insert(request).await
+        }
+
+        async fn get(&self, request_id: &str, env: &str) -> Option<PermissionRequest> {
+            use std::sync::atomic::Ordering;
+            let n = self.gets.fetch_add(1, Ordering::SeqCst) + 1;
+            let mut row = self.inner.get(request_id, env).await?;
+            // The service's pre-decision read must see the still-pending row;
+            // every later read observes the winner of the race.
+            if n < 2 {
+                return Some(row);
+            }
+            match self.mode {
+                LostRace::ApproveTo(status) => {
+                    row.status = status;
+                    Some(row)
+                }
+                LostRace::ApproveMissing | LostRace::RejectMissing | LostRace::CancelMissing => None,
+                LostRace::CleanupLoses => Some(row),
+            }
+        }
+
+        async fn find_request(
+            &self,
+            from_id: &str,
+            to_id: &str,
+            env: &str,
+            request_kind: bcs_domain::edge_permission::RequestKind,
+            status: RequestStatus,
+            created_by: &str,
+        ) -> Option<PermissionRequest> {
+            self.inner
+                .find_request(from_id, to_id, env, request_kind, status, created_by)
+                .await
+        }
+
+        async fn list_inbox(
+            &self,
+            to_id: &str,
+            env: &str,
+            status: Option<RequestStatus>,
+        ) -> ServiceResult<Vec<PermissionRequest>> {
+            self.inner.list_inbox(to_id, env, status).await
+        }
+
+        async fn list_sent(
+            &self,
+            from_id: &str,
+            env: &str,
+            status: Option<RequestStatus>,
+        ) -> ServiceResult<Vec<PermissionRequest>> {
+            self.inner.list_sent(from_id, env, status).await
+        }
+
+        async fn decide(
+            &self,
+            request_id: &str,
+            env: &str,
+            expected: RequestStatus,
+            status: RequestStatus,
+            decided_by: &str,
+            decision_reason: Option<&str>,
+        ) -> ServiceResult<bool> {
+            let loses = match self.mode {
+                LostRace::ApproveTo(_) | LostRace::ApproveMissing => {
+                    expected == RequestStatus::Pending && status == RequestStatus::Approved
+                }
+                LostRace::RejectMissing => {
+                    expected == RequestStatus::Pending && status == RequestStatus::Rejected
+                }
+                LostRace::CancelMissing | LostRace::CleanupLoses => {
+                    expected == RequestStatus::Pending && status == RequestStatus::Cancelled
+                }
+            };
+            if loses {
+                Ok(false)
+            } else {
+                self.inner
+                    .decide(request_id, env, expected, status, decided_by, decision_reason)
+                    .await
+            }
+        }
+
+        async fn backfill_edge_id(
+            &self,
+            request_id: &str,
+            env: &str,
+            edge_id: u64,
+        ) -> ServiceResult<()> {
+            self.inner.backfill_edge_id(request_id, env, edge_id).await
+        }
+    }
+
+    async fn pending_human_request(
+        tag: &str,
+    ) -> (
+        Arc<dyn EdgeGrantRepoPort>,
+        Arc<dyn PermissionProfileRepoPort>,
+        Arc<dyn PermissionRequestRepoPort>,
+        Arc<dyn BotActorConfigRepoPort>,
+        String,
+    ) {
+        let (eg, pp, rq, bc, db) = assemble().await;
+        let bot = format!("x:{tag}");
+        seed_bot(&db, &bot, "protected", "protected", "APPROVAL", "online", Some("85020")).await;
+        let pending = service(&eg, &pp, &rq, &bc)
+            .create_connect("human_1", &bot, None, None)
+            .await
+            .expect("manual connect → pending");
+        let rid = pending.request_ids[0].clone();
+        (eg, pp, rq, bc, rid)
+    }
+
+    /// Concurrent approve already won: the losing replay returns the winner's
+    /// Approved state. With no live edge left, a delayed retry must not
+    /// resurrect the friendship.
+    #[tokio::test]
+    async fn approve_lost_race_to_concurrent_approve_returns_no_edge() {
+        let (eg, pp, rq, bc, rid) = pending_human_request("lostA").await;
+        let losing: Arc<dyn PermissionRequestRepoPort> = Arc::new(LostRaceRepo::new(
+            rq.clone(),
+            LostRace::ApproveTo(RequestStatus::Approved),
+        ));
+        let svc = service(&eg, &pp, &losing, &bc);
+
+        let replayed = svc
+            .approve(&rid, "85020", None)
+            .await
+            .expect("lost race to approve is still a success");
+        assert!(
+            replayed.is_empty(),
+            "an already-approved row with no live edge must not re-create the friendship"
+        );
+        let after = rq.get(&rid, "dev").await.expect("request present");
+        assert_eq!(after.status, RequestStatus::Pending, "decorator never wrote");
+    }
+
+    /// A cancel won the race: the losing approve surfaces CannotAcceptRejected
+    /// instead of creating an edge under a cancelled request.
+    #[tokio::test]
+    async fn approve_lost_race_to_cancel_returns_rejected_error() {
+        let (eg, pp, rq, bc, rid) = pending_human_request("lostB").await;
+        let losing: Arc<dyn PermissionRequestRepoPort> = Arc::new(LostRaceRepo::new(
+            rq.clone(),
+            LostRace::ApproveTo(RequestStatus::Cancelled),
+        ));
+        let svc = service(&eg, &pp, &losing, &bc);
+
+        let err = svc
+            .approve(&rid, "85020", None)
+            .await
+            .expect_err("approve must lose to a cancelled row");
+        assert!(
+            matches!(err, ServiceError::CannotAcceptRejected),
+            "unexpected approve lost-race error: {err:?}"
+        );
+        assert!(
+            !eg.has_friend_edge("human_1", "x:lostB", "dev").await,
+            "losing approve must not build an edge"
+        );
+    }
+
+    /// The CAS reported no match yet the row is still Pending: that is an
+    /// inconsistent store, surfaced as InternalError rather than silently OK.
+    #[tokio::test]
+    async fn approve_lost_race_with_pending_row_returns_internal_error() {
+        let (eg, pp, rq, bc, rid) = pending_human_request("lostC").await;
+        let losing: Arc<dyn PermissionRequestRepoPort> = Arc::new(LostRaceRepo::new(
+            rq.clone(),
+            LostRace::ApproveTo(RequestStatus::Pending),
+        ));
+        let svc = service(&eg, &pp, &losing, &bc);
+
+        let err = svc
+            .approve(&rid, "85020", None)
+            .await
+            .expect_err("a Pending row after a lost claim is inconsistent");
+        assert!(
+            matches!(err, ServiceError::InternalError(_)),
+            "unexpected pending lost-race error: {err:?}"
+        );
+    }
+
+    /// The row disappeared between the decision and the re-read.
+    #[tokio::test]
+    async fn approve_lost_race_missing_row_returns_not_found() {
+        let (eg, pp, rq, bc, rid) = pending_human_request("lostD").await;
+        let losing: Arc<dyn PermissionRequestRepoPort> =
+            Arc::new(LostRaceRepo::new(rq.clone(), LostRace::ApproveMissing));
+        let svc = service(&eg, &pp, &losing, &bc);
+
+        let err = svc
+            .approve(&rid, "85020", None)
+            .await
+            .expect_err("vanished row must be reported");
+        assert!(
+            matches!(err, ServiceError::FriendRequestNotFound(_)),
+            "unexpected missing-row error: {err:?}"
+        );
+    }
+
+    /// Same disappearance during reject.
+    #[tokio::test]
+    async fn reject_lost_race_missing_row_returns_not_found() {
+        let (eg, pp, rq, bc, rid) = pending_human_request("lostE").await;
+        let losing: Arc<dyn PermissionRequestRepoPort> =
+            Arc::new(LostRaceRepo::new(rq.clone(), LostRace::RejectMissing));
+        let svc = service(&eg, &pp, &losing, &bc);
+
+        let err = svc
+            .reject(&rid, "85020", None)
+            .await
+            .expect_err("vanished row must be reported");
+        assert!(
+            matches!(err, ServiceError::FriendRequestNotFound(_)),
+            "unexpected reject missing-row error: {err:?}"
+        );
+    }
+
+    /// Same disappearance during cancel.
+    #[tokio::test]
+    async fn cancel_lost_race_missing_row_returns_not_found() {
+        let (eg, pp, rq, bc, rid) = pending_human_request("lostF").await;
+        let losing: Arc<dyn PermissionRequestRepoPort> =
+            Arc::new(LostRaceRepo::new(rq.clone(), LostRace::CancelMissing));
+        let svc = service(&eg, &pp, &losing, &bc);
+
+        let err = svc
+            .cancel(&rid)
+            .await
+            .expect_err("vanished row must be reported");
+        assert!(
+            matches!(err, ServiceError::FriendRequestNotFound(_)),
+            "unexpected cancel missing-row error: {err:?}"
+        );
+    }
+
+    /// Unfriend cleanup tolerates a peer decision that won the race: a lost
+    /// Pending→Cancelled transition is a no-op, never an error.
+    #[tokio::test]
+    async fn unfriend_pending_cleanup_tolerates_lost_cancel_race() {
+        let (eg, pp, rq, bc, rid) = pending_human_request("lostG").await;
+        let losing: Arc<dyn PermissionRequestRepoPort> =
+            Arc::new(LostRaceRepo::new(rq.clone(), LostRace::CleanupLoses));
+        let svc = service(&eg, &pp, &losing, &bc);
+
+        svc.revoke_friend("human_1", "x:lostG", None)
+            .await
+            .expect("unfriend must not fail when the row was already decided");
+        let after = rq.get(&rid, "dev").await.expect("request present");
+        assert_eq!(after.status, RequestStatus::Pending, "decorator never wrote");
+    }
+
+    /// Edge creation is a separate store call from the approval claim. When it
+    /// fails, the Pending→Approved claim must be rolled back so the request is
+    /// not left Approved with no friend edge.
+    struct FailingInsertEdgeRepo {
+        inner: Arc<dyn EdgeGrantRepoPort>,
+    }
+
+    #[async_trait]
+    impl EdgeGrantRepoPort for FailingInsertEdgeRepo {
+        async fn list_active_grants(&self, from: &str, to: &str, env: &str) -> Vec<EdgeGrant> {
+            self.inner.list_active_grants(from, to, env).await
+        }
+
+        async fn is_authorized(&self, from: &str, to: &str, env: &str) -> bool {
+            self.inner.is_authorized(from, to, env).await
+        }
+
+        async fn has_friend_edge(&self, x: &str, y: &str, env: &str) -> bool {
+            self.inner.has_friend_edge(x, y, env).await
+        }
+
+        async fn list_friends(&self, actor: &str, env: &str) -> Vec<String> {
+            self.inner.list_friends(actor, env).await
+        }
+
+        async fn list_friends_paginated(
+            &self,
+            actor: &str,
+            env: &str,
+            query: FriendListQuery,
+        ) -> ServiceResult<bcs_service_api::port::repo::edge_grant::FriendIdsPage> {
+            self.inner.list_friends_paginated(actor, env, query).await
+        }
+
+        async fn insert_grant(&self, _grant: EdgeGrant) -> ServiceResult<u64> {
+            Err(ServiceError::InternalError(
+                "edge insert unavailable".to_string(),
+            ))
+        }
+
+        async fn revoke_grant(&self, edge_id: u64, env: &str) -> ServiceResult<()> {
+            self.inner.revoke_grant(edge_id, env).await
+        }
+
+        async fn get_default_profile_id(&self, bot_id: &str, env: &str) -> Option<u64> {
+            self.inner.get_default_profile_id(bot_id, env).await
+        }
+    }
+
+    #[tokio::test]
+    async fn approve_edge_build_failure_rolls_back_pending_claim() {
+        let (eg, pp, rq, bc, db) = assemble().await;
+        seed_bot(&db, "x:rollback", "protected", "protected", "APPROVAL", "online", Some("85020")).await;
+        let pending = service(&eg, &pp, &rq, &bc)
+            .create_connect("human_1", "x:rollback", None, None)
+            .await
+            .expect("manual connect → pending");
+        let rid = pending.request_ids[0].clone();
+
+        let failing: Arc<dyn EdgeGrantRepoPort> =
+            Arc::new(FailingInsertEdgeRepo { inner: eg.clone() });
+        let svc = service(&failing, &pp, &rq, &bc);
+        let err = svc
+            .approve(&rid, "85020", None)
+            .await
+            .expect_err("edge insertion failure must surface");
+        assert!(
+            matches!(err, ServiceError::InternalError(_)),
+            "unexpected edge-build error: {err:?}"
+        );
+
+        let after = rq.get(&rid, "dev").await.expect("request present");
+        assert_eq!(
+            after.status,
+            RequestStatus::Pending,
+            "failed edge build must restore the Pending claim"
+        );
+        assert!(!eg.has_friend_edge("human_1", "x:rollback", "dev").await);
+    }

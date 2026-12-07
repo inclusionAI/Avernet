@@ -54,6 +54,7 @@ from agentclaw.community.core.work_orders.models import (
     WorkOrderDecision,
     WorkOrderEventStatus,
     WorkOrderEventType,
+    WorkOrderStatus,
 )
 from agentclaw.community.core.work_orders.repository.models import (
     WorkOrderModel,
@@ -326,6 +327,98 @@ def test_friend_approval_retry_does_not_reopen_decided_work_order(world):
             .count()
             == 1
         ), "terminal work order must never be reopened"
+
+
+def test_friend_approval_helpers_ignore_invalid_inputs():
+    """Pure helper branches used only for defensive parsing / status mapping.
+
+    These are cheap to exercise directly and keep the changed-line coverage of
+    the creation module honest instead of padding with point-free tests.
+    """
+    from agentclaw.community.core.repository.implementations.work_orders.creation import (
+        _WorkOrderCreationRepository,
+    )
+
+    target = _WorkOrderCreationRepository._target_bot_id_from_biz_data
+    assert target(None) is None
+    assert target("") is None
+    assert target("not-json") is None
+    assert target("[1, 2]") is None
+    assert target('{"target_bot_id": 7}') is None
+    assert target('{"target_bot_id": ""}') is None
+    assert target('{"target_bot_id": "journey-bot"}') == "journey-bot"
+
+    dedup = _WorkOrderCreationRepository._friend_approval_dedup_key
+    assert (
+        dedup(
+            event_type="x",
+            biz_type=WorkOrderBizType.BOT_COLLABORATOR.value,
+            biz_id="id",
+            approver_user_ids=["owner-1"],
+        )
+        is None
+    )
+    assert (
+        dedup(
+            event_type="x",
+            biz_type=WorkOrderBizType.BOT_FRIEND.value,
+            biz_id="id",
+            approver_user_ids=["", "   "],
+        )
+        is None
+    )
+    first = dedup(
+        event_type="x",
+        biz_type=WorkOrderBizType.BOT_FRIEND.value,
+        biz_id="id",
+        approver_user_ids=["owner-2", "owner-1"],
+    )
+    second = dedup(
+        event_type="x",
+        biz_type=WorkOrderBizType.BOT_FRIEND.value,
+        biz_id="id",
+        approver_user_ids=["owner-1", "owner-2", "owner-1"],
+    )
+    assert first is not None and first == second
+
+    status = _WorkOrderCreationRepository._event_status_for_existing
+    assert status(WorkOrderStatus.PENDING.value) is WorkOrderEventStatus.PENDING
+    assert status(WorkOrderStatus.PROCESSING.value) is WorkOrderEventStatus.PROCESSING
+    assert status(WorkOrderStatus.APPROVED.value) is WorkOrderEventStatus.APPROVED
+    assert status(WorkOrderStatus.REJECTED.value) is WorkOrderEventStatus.FAILED
+    assert status(WorkOrderStatus.FAILED.value) is WorkOrderEventStatus.FAILED
+
+
+def test_friend_approval_insert_race_reuses_winner(world, monkeypatch):
+    """The unique (tenant, dedup_key, env) index is the last line of defence.
+
+    Simulate a race that slipped past the locking read: the first lookup misses,
+    the INSERT violates the unique index, and the savepoint rollback returns the
+    winner row instead of failing the replay.
+    """
+    w = world
+    first = _friend_approval_event(w, biz_id="friend-insert-race")
+    creation = w.repo._creation
+    original = creation._find_existing_friend_approval
+    calls = {"count": 0}
+
+    def race_once(*args, **kwargs):
+        calls["count"] += 1
+        if calls["count"] == 1:
+            return None
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(creation, "_find_existing_friend_approval", race_once)
+    replay = _friend_approval_event(w, biz_id="friend-insert-race")
+
+    assert calls["count"] >= 2, "replay must re-read after the unique violation"
+    assert replay.work_order_id == first.work_order_id
+    assert replay.notification_ids == first.notification_ids
+    with w.db.orm_session() as session:
+        assert (
+            session.query(WorkOrderModel).filter_by(biz_id="friend-insert-race").count()
+            == 1
+        ), "unique-index loser must not leave a second work order behind"
 
 
 def test_distinct_friend_requests_get_distinct_work_orders(world):

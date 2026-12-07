@@ -443,8 +443,10 @@ if [[ "$no_stop" -eq 0 ]]; then
     bcs-event-store/src/memory/retention.rs
     # The SQLite E2E stack wires DbEdgeGrantStore (server_infrastructure); the
     # in-memory edge-grant store is only selected by server_construct for the
-    # DB-less dev path, so its owner-removal parity impl never runs here.
-    bcs-edge-permission-store/src/memory.rs
+    # DB-less dev path. Its permission-request store IS exercised by the live
+    # E2E flow (memory.rs showed hits in the 2026-12 singlebox measurement), so
+    # the file is deliberately NOT listed here — the warn-and-re-include rule
+    # would otherwise fire on every run.
     bcs-friend-store/src/memory.rs
     bcs-group-store/src/memory.rs
     bcs-group-store/src/memory_builder.rs
