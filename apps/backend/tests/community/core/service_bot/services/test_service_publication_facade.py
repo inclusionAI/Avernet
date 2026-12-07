@@ -1750,7 +1750,7 @@ def test_reset_failed_to_draft_refuses_stale_publication_without_write(deps):
 @pytest.mark.asyncio
 async def test_scale_containers_reads_live_count_and_freezes_target(deps, monkeypatch):
     monkeypatch.setattr(
-        "agentclaw.community.core.service_bot.services.service_publication_facade.get_current_env",
+        "agentclaw.community.core.service_bot.services.service_container_facade_mixin.get_current_env",
         lambda: "dev",
     )
     live = _live_record()
@@ -1796,7 +1796,7 @@ async def test_scale_containers_rejects_invalid_delta_before_approval(
     deps, monkeypatch, delta
 ):
     monkeypatch.setattr(
-        "agentclaw.community.core.service_bot.services.service_publication_facade.get_current_env",
+        "agentclaw.community.core.service_bot.services.service_container_facade_mixin.get_current_env",
         lambda: "dev",
     )
     deps.publish_repo.list_by_source_bot.return_value = [_live_record()]
@@ -1814,7 +1814,7 @@ async def test_scale_containers_rejects_invalid_delta_before_approval(
 
 def test_list_containers_projects_active_scale_approval(deps, monkeypatch):
     monkeypatch.setattr(
-        "agentclaw.community.core.service_bot.services.service_publication_facade.get_current_env",
+        "agentclaw.community.core.service_bot.services.service_container_facade_mixin.get_current_env",
         lambda: "dev",
     )
     live = _live_record(ext={"approval": {

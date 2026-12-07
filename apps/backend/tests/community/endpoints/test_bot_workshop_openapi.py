@@ -18,6 +18,11 @@ from agentclaw.community.api.health_diagnosis_service import (
     HealthDiagnosisServiceProtocol,
 )
 from agentclaw.community.core.repository.protocols.bot import BotRepository
+from agentclaw.community.core.repository.protocols.publishing import (
+    BotPublishRepositoryProtocol,
+)
+from agentclaw.community.core.service_bot.repository.models import PublishStatus
+from agentclaw.community.utils.env_utils import get_current_env
 from agentclaw.community.utils.gateway_principal_config import (
     init_principal_verifier_config,
 )
@@ -84,12 +89,28 @@ def _seed_no_bot(_world) -> None:
 
 def _seed_service_bot(world) -> None:
     _boot_verifier()
-    make_bot(
+    bot = make_bot(
         world,
         bot_id=_SERVICE_BOT,
         owner_id=_OWNER,
         bot_type="service",
         status="ACTIVE",
+    )
+    # ``list_containers`` resolves instances only through the live SUCCESS
+    # publication's ``binding.online``; a bare Bot row is not a running service.
+    world.get(BotPublishRepositoryProtocol).insert(
+        {
+            "source_bot_pk": bot["id"],
+            "source_bot_id": _SERVICE_BOT,
+            "publish_bot_id": _SERVICE_BOT,
+            "name": "Bot Workshop Service",
+            "owner_id": _OWNER,
+            "permission_owner": _OWNER,
+            "status": PublishStatus.SUCCESS,
+            "version": 1,
+            "env": get_current_env(),
+            "ext": {"binding": {"online": 9001}},
+        }
     )
 
     def _instances(_self, *args, **kwargs):
@@ -114,6 +135,7 @@ def _seed_service_bot(world) -> None:
         world,
         DeviceServiceProtocol,
         {
+            "get_instances": _instances,
             "get_instances_by_bot": _instances,
             "restart_device_by_bot": _restart,
         },
