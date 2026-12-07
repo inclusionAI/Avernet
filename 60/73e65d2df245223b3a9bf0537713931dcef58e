@@ -1,0 +1,19 @@
+apps/baas/tests/unit/core/repository/device/test_orm_device_repository.py
+  s_dba8d60578801d::t_2306a74a0239a5 1107-1159
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "6073e65d2df245223b3a9bf0537713931dcef58e",
+  "prompts": {},
+  "sessions": {
+    "s_dba8d60578801d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a232b4-5651-7a21-91d8-8c6500caf5b7",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,97 @@
+apps/frontend-nextgen/src/components/BotWorkshop/ServicePublicationDrawer.tsx
+  s_1bf739ca98fa59::t_aa4d9b6c1aabfd 135,138-146,148,152-162
+  s_1bf739ca98fa59::t_8c6ae7c5591b6d 184-199
+  s_1bf739ca98fa59::t_a8a2a93549fddd 16-24,87-92,96,101
+  s_1bf739ca98fa59::t_5e108c671ff077 13
+  s_1bf739ca98fa59::t_5664caadd855b0 93-95,97-100
+  s_1bf739ca98fa59::t_c367ba74cdbd96 25-63
+apps/frontend-nextgen/src/components/BotWorkshop/BotCard/botTableTypes.ts
+  s_1bf739ca98fa59::t_40e86fc99fec40 32-33
+  s_1bf739ca98fa59::t_c05b31d391d5c5 71
+apps/frontend-nextgen/src/components/BotWorkshop/BotCard/BotStatusCell.tsx
+  s_1bf739ca98fa59::t_12f55556476c1f 16
+  s_1bf739ca98fa59::t_f11d0aeae911c2 98
+  s_1bf739ca98fa59::t_8b201ab9983dd7 54
+apps/frontend-nextgen/test/services/backendApi/bots/botEditorController.test.ts
+  s_1bf739ca98fa59::t_58ff443fcef7f8 226-234
+apps/frontend-nextgen/src/hooks/useServicePublications.ts
+  s_1bf739ca98fa59::t_7644e0c9257163 39
+  s_1bf739ca98fa59::t_33d4f36b85ed2f 6-16
+  s_1bf739ca98fa59::t_485d79609c30d0 70-71
+apps/frontend-nextgen/src/components/BotWorkshop/BotCard/BotStatusPublicationMenu.tsx
+  s_1bf739ca98fa59::t_2f2080f403a699 22,31
+  s_1bf739ca98fa59::t_9196cbcd12ee9c 144-173
+  s_1bf739ca98fa59::t_e8af3efae110b1 51-56
+  s_1bf739ca98fa59::t_62c2613d3428ad 196-210
+apps/frontend-nextgen/test/hooks/useServicePublications.test.tsx
+  s_1bf739ca98fa59::t_5e70104e477bb2 45-62,64-65,69-82,86-93
+  s_1bf739ca98fa59::t_290955888d4d51 63,66-68,83-85
+  s_1bf739ca98fa59::t_cd3120a6482621 2
+apps/frontend-nextgen/src/services/backendApi/bots/botEditorController.ts
+  s_1bf739ca98fa59::t_7e81cb9c26fc6a 136-143,152
+  s_1bf739ca98fa59::t_5ce0349753f385 493-509
+apps/frontend-nextgen/src/services/botWorkshop/botEditorService.ts
+  s_1bf739ca98fa59::t_1f3b155441b007 392-398,401,403-412
+  s_1bf739ca98fa59::t_c67045d98edf6d 13
+  s_1bf739ca98fa59::t_a592ea1846fe71 399-400,402
+  s_1bf739ca98fa59::t_ad4997620699f6 54-72
+apps/frontend-nextgen/test/hooks/useBotPublicationMenu.resetToDraft.test.tsx
+  s_1bf739ca98fa59::t_5f036c45cf3970 1-120,126,129-131,133-134
+  s_1bf739ca98fa59::t_bf2a30944eb1ed 121-125,127-128,132
+apps/frontend-nextgen/src/domain/botEditor.ts
+  s_1bf739ca98fa59::t_5415d95206c45d 78-87
+  s_1bf739ca98fa59::t_95fe5a1ae14e77 67-68
+apps/frontend-nextgen/test/services/botWorkshop/botEditorMappers.test.ts
+  s_1bf739ca98fa59::t_eb996b8379a4a4 1-44
+apps/frontend-nextgen/src/services/botWorkshop/botEditorMappers.ts
+  s_1bf739ca98fa59::t_10ec4a388ea083 56-57
+apps/frontend-nextgen/test/components/BotWorkshop/ServicePublicationDrawer.test.tsx
+  s_1bf739ca98fa59::t_72faa895410dbd 45
+  s_1bf739ca98fa59::t_1ace812010b173 88
+  s_1bf739ca98fa59::t_51e46f35dfd2fb 135-136
+  s_1bf739ca98fa59::t_3de19cfd084040 98-134,137-142
+  s_1bf739ca98fa59::t_fd7eef3a59ade6 143
+apps/frontend-nextgen/test/components/BotWorkshop/BotStatusPublicationMenu.test.tsx
+  s_1bf739ca98fa59::t_406ed6a6375b9f 357-362,367-371,374-376
+  s_1bf739ca98fa59::t_5760464362c5a6 332-356,363-366,372-373,377-379
+  s_1bf739ca98fa59::t_a5a42532e6274b 3
+apps/frontend-nextgen/src/components/BotWorkshop/BotCard/botManagementPolicy.ts
+  s_1bf739ca98fa59::t_49c37f0f4022a1 7-8
+apps/frontend-nextgen/src/hooks/useBotTableColumns.tsx
+  s_1bf739ca98fa59::t_e4e0b7f1caa123 226
+  s_1bf739ca98fa59::t_8d30a1c5b15734 39
+  s_1bf739ca98fa59::t_27d6f42947df7b 85
+apps/frontend-nextgen/src/components/BotWorkshop/BotCard/BotTable.tsx
+  s_1bf739ca98fa59::t_cbc817f449acae 33
+  s_1bf739ca98fa59::t_b673333aa877d3 91
+apps/frontend-nextgen/test/components/BotWorkshop/BotTable.test.tsx
+  s_1bf739ca98fa59::t_41b930a26212db 1374
+  s_1bf739ca98fa59::t_be1f77012bf13b 1343-1373,1375-1387
+  s_1bf739ca98fa59::t_19e6ff90c36e0d 1342
+  s_1bf739ca98fa59::t_07bbc8d887351b 1388-1389
+apps/frontend-nextgen/src/pages/BotWorkshop/index.tsx
+  s_1bf739ca98fa59::t_7c329f2e166b95 263-270
+  s_1bf739ca98fa59::t_4621ae272285d3 182
+  s_1bf739ca98fa59::t_0aa8277c9b75c0 45
+  s_1bf739ca98fa59::t_2712882f9a8af3 13
+apps/frontend-nextgen/src/hooks/useBotPublicationMenu.ts
+  s_1bf739ca98fa59::t_4bcaa6cc665026 99-105
+  s_1bf739ca98fa59::t_d6f44828b8ea3d 130-133,143-144,151,155-159
+  s_1bf739ca98fa59::t_d4cc3a85ea8fe0 18
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "b75316f8053f26e853df75b350992aa58e8c2df9",
+  "prompts": {},
+  "sessions": {
+    "s_1bf739ca98fa59": {
+      "agent_id": {
+        "tool": "antcc",
+        "id": "f469ec4a-52e6-4fa1-975c-3ee49262e185",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": "拓界 <wangyuqiao.wyq@digital-engine.com>"
+    }
+  }
+}

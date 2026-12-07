@@ -1,0 +1,18 @@
+engine/bootloader/bootstrapping/install_agent_sec.sh
+  h_28d507ee1bd82a 6-7,11,26,32,102
+engine/bootloader/bootstrapping/start_agent_sec.sh
+  h_28d507ee1bd82a 4,6-7,17-18,20
+engine/bootloader/bootstrapping/start_service.sh
+  h_28d507ee1bd82a 83-87
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "adfd49351277d8b3b820638ee6b94c1ae674018e",
+  "prompts": {},
+  "humans": {
+    "h_28d507ee1bd82a": {
+      "author": "荔枝 <angzuo.za@digital-engine.com>"
+    }
+  }
+}

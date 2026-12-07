@@ -1,0 +1,26 @@
+apps/backend/tests/community/adapters/http/task/test_context_collab_products.py
+  s_4beb429b0d3b58::t_778b2a2ac10bed 29-30,55,66-67,70-72,131-150,405-408,431-434,550-608
+apps/backend/src/agentclaw/community/adapters/http/task/context_collab/README.md
+  s_4beb429b0d3b58::t_171be6532766ad 212
+  s_4beb429b0d3b58::t_41a52809ff8f86 101-125
+  s_4beb429b0d3b58::t_29bd3f884adf06 243-246,253
+  s_4beb429b0d3b58::t_2fd775600b4ea6 263-264,269-272
+apps/backend/src/agentclaw/community/adapters/http/task/context_collab/products.py
+  s_4beb429b0d3b58::t_778b2a2ac10bed 17-18,21-23,52-65
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "a860970920240142dcc3021d560b86828400aff6",
+  "prompts": {},
+  "sessions": {
+    "s_4beb429b0d3b58": {
+      "agent_id": {
+        "tool": "antcc",
+        "id": "911b607f-25d2-41ca-90fd-66e265d55fa3",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": "jian.jiangj <jian.jiangj@antfin.com>"
+    }
+  }
+}

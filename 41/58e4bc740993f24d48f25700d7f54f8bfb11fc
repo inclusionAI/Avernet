@@ -1,0 +1,21 @@
+apps/backend/tests/corp/plugins/prod/test_arca_checked_file_read.py
+  s_415e3c9e89448e::t_2b0ea6624a50d5 4,57-69
+apps/backend/src/agentclaw/corp/plugins/prod/arca_io.py
+  s_415e3c9e89448e::t_df3a2a421f09bb 362-365
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "4158e4bc740993f24d48f25700d7f54f8bfb11fc",
+  "prompts": {},
+  "sessions": {
+    "s_415e3c9e89448e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a20cce-7e0f-7113-90e5-442450306709",
+        "model": "gpt-6.1-terra"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    }
+  }
+}
