@@ -76,6 +76,9 @@ from agentclaw.community.core.service_bot.services.baas_service import BaasServi
 from agentclaw.community.core.service_bot.services.publish_approval_service import (
     PublishApprovalService,
 )
+from agentclaw.community.core.service_bot.services.publish_flow.stage_status_mixin import (
+    progress_stage_order,
+)
 from agentclaw.community.core.service_bot.services.publish_flow_service import (
     PublishFlowService,
 )
@@ -96,28 +99,6 @@ _DEPLOYING = {
     PublishStatus.BUILT.value,
     PublishStatus.VALIDATE_PUB.value,
     PublishStatus.ONLINE_PUB.value,
-}
-
-# Ordered candidate stages to probe for publish progress, keyed by publication
-# status. Each entry lists the stages whose ``ext["restart"][stage]`` /
-# ``ext["publish"][stage]`` slot may hold the BaaS workflow id for that status;
-# the facade probes them in order and reads the first present. BUILDING/BUILT
-# predate the verify release but ride the verify track (their eventual workflow
-# lands on verify); VALIDATING/VALIDATE_PUB are the verify track; SUCCESS/
-# UPGRADED/ONLINE_PUB are the online track. FAILED/RELEASED lost their stage
-# identity (the status no longer says verify-vs-online), so both stages are
-# probed online-first to still surface the last workflow's progress. DRAFT and
-# any unlisted status carry no BaaS publish workflow → 409.
-_PROGRESS_STAGE_ORDER: dict[str, tuple[PublishStage, ...]] = {
-    PublishStatus.BUILDING.value: (PublishStage.VERIFY,),
-    PublishStatus.BUILT.value: (PublishStage.VERIFY,),
-    PublishStatus.VALIDATE_PUB.value: (PublishStage.VERIFY,),
-    PublishStatus.VALIDATING.value: (PublishStage.VERIFY,),
-    PublishStatus.SUCCESS.value: (PublishStage.ONLINE,),
-    PublishStatus.UPGRADED.value: (PublishStage.ONLINE,),
-    PublishStatus.ONLINE_PUB.value: (PublishStage.ONLINE,),
-    PublishStatus.FAILED.value: (PublishStage.ONLINE, PublishStage.VERIFY),
-    PublishStatus.RELEASED.value: (PublishStage.ONLINE, PublishStage.VERIFY),
 }
 
 @dataclass(frozen=True)
@@ -819,21 +800,12 @@ class ServicePublicationFacade:
         actor_id: str,
         owner_id: str,
     ) -> dict[str, Any]:
-        """Return BaaS batched publish progress for one publication.
+        """Read-only BaaS publish progress for one publication.
 
-        Read-only: queries the BaaS publish-workflow progress and never advances
-        the publication. The stage to read is derived from the publication's
-        status (see ``_PROGRESS_STAGE_ORDER``) so a verify-track publication
-        never picks up an online workflow (or vice-versa) — the former
-        online-then-verify implicit pick would surface the wrong workflow while
-        the other stage's release was still being created. Within a stage the
-        **restart** layer is read first, then the **publish** layer: a restart
-        (``restart_mixin``) writes its fresh workflow id to
-        ``ext["restart"][stage]`` while the original release's workflow stays in
-        ``ext["publish"][stage]`` (written by ``PublishExtMixin.record_release_ext``),
-        so a restart in flight is tracked instead of the stale release. FAILED
-        and RELEASED lost their stage identity, so both stages are probed
-        online-first to still surface the last workflow's progress.
+        Stage is status-driven (``progress_stage_order``) so a verify-track
+        publication can't read an online workflow and vice-versa. Within a stage
+        ``ext["restart"][stage]`` wins over ``ext["publish"][stage]`` to track a
+        restart in flight. No matching workflow id → 409.
         """
         _, publication, _ = self._resolve_publication(
             bot_id,
@@ -841,12 +813,11 @@ class ServicePublicationFacade:
             actor_id=actor_id,
             owner_id=owner_id,
         )
-        stages = _PROGRESS_STAGE_ORDER.get(publication.status, ())
         ext = publication.ext or {}
         restart_info = ext.get("restart", {}) or {}
         publish_info = ext.get("publish", {}) or {}
         baas_publish_id = None
-        for stage in stages:
+        for stage in progress_stage_order(publication.status):
             baas_publish_id = restart_info.get(stage.value) or publish_info.get(stage.value)
             if baas_publish_id:
                 break
