@@ -70,27 +70,44 @@ def receipt(session, run_id, bot, graph, nodes, log):
     return {"run": run_id, "sdk_finals": 2, "speech_chars": len(speech), "speech_violations": 0, "vote": canonical}
 
 
+def onboarding_timing(session, details, run):
+    """Measure from creation of the dedicated session to the verified run's completion on BCS."""
+    session_id = details.get("session_id", details.get("id"))
+    if session_id != session or details.get("id", session) != session or run.get("session_id") != session:
+        raise ValueError("The onboarding clock and exercise must belong to the same BCS session")
+    started, submitted, finished = details.get("created_at"), run.get("created_at"), run.get("completed_at")
+    if (any(type(stamp) is not int for stamp in (started, submitted, finished))
+            or not 0 < started <= submitted <= finished or run.get("status") != "completed"):
+        raise ValueError("BCS did not supply ordered session creation and completed run timestamps")
+    elapsed_ms = finished - started
+    return {"session_created_at_ms": started, "run_created_at_ms": submitted, "run_completed_at_ms": finished,
+            "elapsed_seconds": elapsed_ms / 1000, "within_30_minutes": elapsed_ms <= 30 * 60 * 1000}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--session", required=True, help="Full ID of a dedicated test session in the game group")
-    parser.add_argument("--worker-log", required=True, type=Path, help="JSON log from the running Python player")
+    parser.add_argument("--worker-log", type=Path, help="SDK log (default: undercover-openai-agents/xiaoman.log under --runtime)")
     parser.add_argument("--runtime", type=Path, default=os.getenv("STANDALONE_OPENCLAW_ROOT", ".standalone-openclaw"))
     parser.add_argument("--cli", default="bcs-cli", help="Path to the original bcs-cli")
     parser.add_argument("--run", help="Check an existing exercise without submitting it again")
+    parser.add_argument("--time-from-session", action="store_true",
+                        help="Measure from BCS test session creation to completion of both exercise nodes")
     args = parser.parse_args()
-    if not args.worker_log.is_file():
-        parser.error("Start the SDK worker with its log redirected to --worker-log")
+    worker_log = args.worker_log or args.runtime / "undercover-openai-agents/xiaoman.log"
+    if not worker_log.is_file():
+        parser.error(f"No SDK log at {worker_log}. Check --runtime or supply --worker-log.")
     profiles = args.runtime.resolve() / "profiles"
     bot = json.loads((profiles / "undercover-player-xiaoman/.bcs/session.json").read_text(encoding="utf-8"))["bot_uuid"]
     manager = str(profiles / "undercover-referee")
     env = dict(os.environ, BOT_DATA_DIR=manager, OPENCLAW_DATA_DIR=manager)
 
-    def cli(*options):
+    def cli(group, *options):
         try:
-            result = subprocess.run([args.cli, "--json", "collaboration", *options], env=env, capture_output=True,
+            result = subprocess.run([args.cli, "--json", group, *options], env=env, capture_output=True,
                                     text=True, encoding="utf-8", timeout=20)
         except subprocess.TimeoutExpired:
-            hint = " Look up the run in this test session and resume with --run." if options[0] == "run" else ""
+            hint = " Look up the run in this test session and resume with --run." if group == "collaboration" and options[0] == "run" else ""
             raise ValueError(f"bcs-cli {options[0]} timed out.{hint}") from None
         if result.returncode:
             raise ValueError(f"bcs-cli {options[0]} failed (exit {result.returncode}). Check the session and manager profile.")
@@ -98,13 +115,13 @@ def main():
 
     run_id = args.run
     if not run_id:
-        result = cli("run", "--session", args.session, "--binding", f"xiaoman={bot}",
+        result = cli("collaboration", "run", "--session", args.session, "--binding", f"xiaoman={bot}",
                      "--input", json.dumps(INPUT, ensure_ascii=False), str(HERE / "live-bcn.yaml"))
         run_id = result["run"]["run_id"]
     print(f"Checking {run_id}. Resume with --run {run_id}.", file=sys.stderr, flush=True)
     deadline = time.monotonic() + 380  # Two sequential nodes, each with a 180-second native timeout.
     while True:
-        graph = cli("query", "--run", run_id, "--graph")
+        graph = cli("collaboration", "query", "--run", run_id, "--graph")
         run = graph["run"]
         if run["session_id"] != args.session or run["run_id"] != run_id or run.get("input") != INPUT:
             raise ValueError("Run does not match this session and exercise input")
@@ -115,8 +132,12 @@ def main():
         time.sleep(1)
     if sorted(n["node_id"] for n in graph["nodes"]) != list(NODES):
         raise ValueError("BCS graph does not contain exactly the exercise nodes")
-    nodes = [cli("query", "--run", run_id, "--node", n)["node"] for n in NODES]
-    print(json.dumps(receipt(args.session, run_id, bot, graph, nodes, args.worker_log), ensure_ascii=False))
+    nodes = [cli("collaboration", "query", "--run", run_id, "--node", n)["node"] for n in NODES]
+    result = receipt(args.session, run_id, bot, graph, nodes, worker_log)
+    if args.time_from_session:
+        details = cli("session", "get", args.session)
+        result["timing"] = onboarding_timing(args.session, details, graph["run"])
+    print(json.dumps(result, ensure_ascii=False))
 
 
 if __name__ == "__main__":

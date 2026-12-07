@@ -10,6 +10,102 @@ HERE = Path(__file__).resolve().parent
 REFEREE = HERE.parents[1] / "referee/skills/undercover-game-referee/scripts/undercover.py"
 
 
+def adjudicate(parse_vote, key, voter, alive, candidates, ballot, recorded_target):
+    if voter not in alive or len(alive) != len(set(alive)):
+        raise ValueError(f"{key}: inconsistent living seats")
+    if key[2] == "pk" and candidates and len(set(candidates)) == len(candidates) >= 2 and set(candidates).issubset(alive):
+        speakers = candidates
+    elif key[2] == "regular" and candidates is None:
+        speakers = alive
+    else:
+        raise ValueError(f"{key}: inconsistent stage or PK candidates")
+    state = {
+        "seats": [{"seat": seat, "alive": True, "kind": "bot", "bot_uuid": f"seat-{seat}"} for seat in alive],
+        "rounds": [{"pk": {"order": candidates}} if key[2] == "pk" else {}],
+    }
+    target, reason = parse_vote(state, voter, ballot)
+    expected = (None, "弃权") if recorded_target is None else (recorded_target, None)
+    if (target, reason) != expected:
+        raise ValueError(f"{key}: referee parsed {target!r}, {reason!r}")
+    return speakers
+
+
+def verify_stock(data, parse_vote):
+    """Reconcile each stock-table SDK ballot with its finished BCS vote and speech workflows."""
+    completed = []
+    sessions = data["sessions"]
+    if len({game["session_suffix"] for game in sessions}) != len(sessions):
+        raise ValueError("A stock session was counted more than once")
+    totals = Counter()
+    for game in sessions:
+        sid, voter = game["session_suffix"], game["seat"]
+        closed = game["phase"] == "FINISHED" and game["status"] == "completed"
+        if closed != game["fully_closed"]:
+            raise ValueError(f"{sid}: inconsistent terminal states")
+        if not closed:
+            continue
+        completed.append(sid)
+        graphs = game["graphs"]
+        if not graphs or not game["all_graphs_completed"]:
+            raise ValueError(f"{sid}: closed game has no completed workflow inventory")
+        for graph in graphs:
+            names = graph["node_ids"]
+            if (graph["status"] != "completed" or len(set(names)) != len(names)
+                    or graph["nodes"] != {"completed": len(names)}):
+                raise ValueError(f"{sid}: inconsistent completed node inventory")
+        deliveries = {item["run"]: item for item in game["vote_evidence"]}
+        if (len(deliveries) != len(game["vote_evidence"])
+                or len({entry["run"] for entry in graphs}) != len(graphs)):
+            raise ValueError(f"{sid}: duplicate run or SDK delivery")
+        counts = Counter()
+        ballot_index = 0
+        for index, tally in enumerate(graphs):
+            names = tally["node_ids"]
+            if f"vote_{voter}" not in names:
+                continue
+            proof = deliveries.pop(tally["run"], None)
+            if not index or proof is None or ballot_index >= len(game["ballots"]):
+                raise ValueError(f"{sid}: missing speech workflow, ballot or SDK delivery")
+            ballot = game["ballots"][ballot_index]
+            ballot_index += 1
+            speakers = seats_in(graphs[index - 1]["node_ids"], "speak_", {"collect"})
+            alive = seats_in(names, "vote_", {"tally", "vote_start"})
+            if (proof["node"] != f"vote_{voter}" or proof["sent_final"] is not True
+                    or proof["artifact"] != ballot["ballot"] or proof["seat"] != ballot["target"]):
+                raise ValueError(f"{sid}: SDK delivery differs from the recorded ballot")
+            stage = ballot["stage"]
+            if stage == "regular" and speakers != alive:
+                raise ValueError(f"{sid}: regular speakers differ from the active seats")
+            key = sid, ballot["round"], stage
+            adjudicate(parse_vote, key, voter, alive, speakers if stage == "pk" else None,
+                       ballot["ballot"], ballot["target"])
+            if ballot["target"] is not None and (not proof["sources"] or proof["sources"][0]["seat"] != ballot["target"]):
+                raise ValueError(f"{key}: missing public evidence for the selected seat")
+            counts["valid_votes" if ballot["target"] is not None else "abstentions"] += 1
+            counts["speeches"] += int(voter in speakers)
+        if deliveries or ballot_index != len(game["ballots"]):
+            raise ValueError(f"{sid}: unmatched SDK delivery or published ballot")
+        counts["speech_violations"] = game["actions"]["speech_violations"]
+        if counts != Counter(game["actions"]):
+            raise ValueError(f"{sid}: player totals differ from the live record")
+        totals.update(counts)
+        totals["completed_nodes"] += sum(len(graph["node_ids"]) for graph in graphs)
+        totals["recovery_messages"] += game["recovery"]
+    summary = data["totals_finished_only"]
+    published = Counter(summary["worker"])
+    published.update({name: summary[name] for name in ("completed_nodes", "recovery_messages")})
+    if len(completed) != summary["games"] or totals != published:
+        raise ValueError("Completed stock games differ from the published summary")
+    return completed, totals
+
+
+def seats_in(nodes, prefix, controls):
+    seats = [int(n[len(prefix):]) for n in nodes if n.startswith(prefix) and n[len(prefix):].isdigit()]
+    if not seats or {f"{prefix}{n}" for n in seats} | controls != set(nodes):
+        raise ValueError("Unexpected nodes in the recorded speech or vote workflow")
+    return sorted(seats)
+
+
 def verify(games, turns, parse_vote):
     by_turn = {(row["session"], row["round"], row["stage"]): row for row in turns}
     if len(by_turn) != len(turns):
@@ -28,23 +124,8 @@ def verify(games, turns, parse_vote):
                 raise ValueError(f"{key}: target differs from the live tally")
             voter, alive = row["voter"], row["alive"]
             candidates = row.get("pk_candidates")
-            if voter not in alive or len(alive) != len(set(alive)):
-                raise ValueError(f"{key}: inconsistent living seats")
-            if stage == "pk" and candidates and len(set(candidates)) >= 2 and set(candidates).issubset(alive):
-                speakers = candidates
-            elif stage == "regular" and candidates is None:
-                speakers = alive
-            else:
-                raise ValueError(f"{key}: inconsistent stage or PK candidates")
-            # Published ballots name seat numbers. Actor-ID aliases are unnecessary for these inputs.
-            state = {
-                "seats": [{"seat": seat, "alive": True, "kind": "bot", "bot_uuid": f"seat-{seat}"} for seat in alive],
-                "rounds": [{"pk": {"order": candidates}} if stage == "pk" else {}],
-            }
-            target, reason = parse_vote(state, voter, row["ballot"])
-            expected = (None, "弃权") if row["target"] is None else (row["target"], None)
-            if (target, reason) != expected:
-                raise ValueError(f"{key}: referee parsed {target!r}, {reason!r}")
+            target = row["target"]
+            speakers = adjudicate(parse_vote, key, voter, alive, candidates, row["ballot"], target)
             sources = row.get("sources", [])
             if (target is None and sources) or (target is not None and (not sources or sources[0]["seat"] != target)):
                 raise ValueError(f"{key}: lead citation and adjudicated target disagree")
@@ -67,8 +148,20 @@ def verify(games, turns, parse_vote):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--model-referee", action="store_true", help="replay the local Qwen3 mixed tables")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--stock-referee", action="store_true", help="replay the three completed stock-referee games")
+    mode.add_argument("--model-referee", action="store_true", help="replay the local Qwen3 mixed tables")
     args = parser.parse_args()
+    parse_vote = runpy.run_path(str(REFEREE))["parse_vote"]
+    if args.stock_referee:
+        data = json.loads((HERE / "grounded-games.json").read_text(encoding="utf-8"))
+        completed, counts = verify_stock(data, parse_vote)
+        print(f"{len(completed)}/{len(data['sessions'])} stock-referee games completed on {data['player_commit'][:8]}. "
+              f"{counts['valid_votes']} valid votes, {counts['abstentions']} explicit abstentions, "
+              f"{counts['speeches']} speech assignments, {counts['speech_violations']} recorded speech violations, "
+              f"{counts['completed_nodes']} completed nodes, {counts['recovery_messages']} recovery messages.")
+        print("Completed rooms: " + ", ".join(completed))
+        raise SystemExit(0)
     if args.model_referee:
         installations = json.loads((HERE / "model-referee.json").read_text(encoding="utf-8"))["final_installations"]
         games = [
@@ -80,7 +173,7 @@ if __name__ == "__main__":
         release = json.loads((HERE / "referee-continuation.json").read_text(encoding="utf-8"))["release"]
         games, turns_file = release["sessions"], "free-table-turns.jsonl"
     turns = [json.loads(line) for line in (HERE / turns_file).read_text(encoding="utf-8").splitlines()]
-    counts = verify(games, turns, runpy.run_path(str(REFEREE))["parse_vote"])
+    counts = verify(games, turns, parse_vote)
     violation_label = "violation" if counts["speech_violations"] == 1 else "violations"
     print(f"{len(games)} games, {len(turns)} ballots: {counts['valid_votes']} votes, "
           f"{counts['abstentions']} explicit abstentions, {counts['speeches']} public speeches, "

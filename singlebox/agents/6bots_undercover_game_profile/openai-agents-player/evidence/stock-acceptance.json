@@ -1,0 +1,197 @@
+{
+  "verified_on": "2026-12-07",
+  "player_commit": "cadabbc7a8640fb4a5f8c031af6b8f91f2cc72d9",
+  "stock_referee_base": "86252c1e98d812f18166f930d9f7c2ceafd06f46",
+  "worker_sha256": {
+    "main.py": "068d2924ac830e60d05da83fc2bb7928cfe0bd2f5cca40597402cd5d8f252642",
+    "bcn.py": "4ab0f4b2ac649fe6955ada997d623e639274073da9fa96db8c0e6715153f9d92",
+    "player.py": "64500016e9976e87e7941e4f745ed1fec757bc3bc6fc1fdf02ff85e895370a01",
+    "requirements.txt": "177ad92fc6adb24f18e02fea4d5beda58c69453f307e5e095285bb11bb321b22",
+    "constraints.txt": "ac8a616ea04ccdc3196f483500475220c7614334d760dacf22c3657fce203c92",
+    "ballot.py": "16b29f82748b65d5e28ddbb3a8e057634325e406dcd2dbd8c99a15dee8af845a"
+  },
+  "model": {
+    "name": "Qwen3.5 9B",
+    "quantization": "Q4_K_M",
+    "ollama": "0.20.0",
+    "manifest_sha256": "0116f84eb90b1591d159b76f4bba8caa0898e771d9365249d859a8eae01eec02",
+    "weights_sha256": "02d45dc1cf451ba2475ac33b301c2dd8f985abe4c182ce04a1f2f5bf0260278d",
+    "model_requests_local_only": true
+  },
+  "independent_onboarding": {
+    "operator": "Independent Codex reviewer, separate chat without the developer conversation. Previously reviewed the public frozen documentation. No implementation role or step-by-step coaching.",
+    "entry_conditions": "A registered, running six-Bot table, a configured local model and a dependency cache. Fresh example venv. The practice session was created on first entry to the terminal, before environment creation and installation.",
+    "source": "Two real BCS training nodes delivered to the SDK. Original referee checked the speech and ballot. Timing is from the server timestamps, and excludes initial table and model provisioning.",
+    "receipt": {
+      "run": "sm-25a741fa-ccc8-4846-9fd8-a0af335b58fa",
+      "sdk_finals": 2,
+      "speech_chars": 25,
+      "speech_violations": 0,
+      "vote": "我投2号",
+      "timing": {
+        "session_created_at_ms": 1796624059000,
+        "run_created_at_ms": 1796624153376,
+        "run_completed_at_ms": 1796624155137,
+        "elapsed_seconds": 96.137,
+        "within_30_minutes": true
+      }
+    },
+    "same_run_recheck_identical": true,
+    "second_reader_checked_original_bcs_and_sdk_log": true,
+    "six_original_seats_after_restore": 6,
+    "other_five_kept_processes": true
+  },
+  "unassisted_tables": {
+    "protocol": "Stock Singlebox referee, four stock OpenClaw players, SDK Xiaoman, one simulated human using original BCS. One start after the host opens, then assigned human nodes only. No game prompts added to the upstream model, game-specific gateway, stage controller or recovery input. Every attempted session is included under its own provider.",
+    "sdk_provider": "OpenAI-compatible Chat Completions on the same local weights, speech and vote reasoning disabled.",
+    "observer_control": {
+      "sessions_observed": 1,
+      "starts": 0,
+      "full_games_verified": 0,
+      "original_xiaoman_restored": true,
+      "other_five_kept_processes": true,
+      "rooms": [
+        {
+          "session_suffix": "37e16ea7",
+          "starts": 0,
+          "counted_as_game": false,
+          "workflows": [],
+          "original_referee_phase": null,
+          "bcs_status": "running"
+        }
+      ],
+      "exclusion": "The observer required an explicit start keyword in the original invitation and submitted no start. The stock tutorial accepts a normal opening from the host. A fresh room with the same model and interface is included below."
+    },
+    "ordinary_completions": {
+      "sessions_observed": 1,
+      "starts": 1,
+      "full_games_verified": 0,
+      "original_xiaoman_restored": true,
+      "other_five_kept_processes": true,
+      "rooms": [
+        {
+          "session_suffix": "7a753052",
+          "starts": 1,
+          "counted_as_game": true,
+          "normal_human_nodes": 0,
+          "recovery_messages": 0,
+          "observation_seconds_after_start": 307.1,
+          "original_referee_phase": null,
+          "bcs_status": "running",
+          "last_observed_outcome": "referee_not_initialized",
+          "workflows": [],
+          "sdk_player": {
+            "speeches": 0,
+            "speech_violations": 0,
+            "valid_votes": 0,
+            "abstentions": 0,
+            "invalid_votes": 0
+          },
+          "public_winner_seen": false,
+          "original_result_file_present": false,
+          "correct_card_before_first_dispatch": null,
+          "correct_card_seen_in_group": null,
+          "observed_host_replies": 2,
+          "observed_host_tool_calls": 0,
+          "both_terminal": false,
+          "full_game_verified": false
+        }
+      ],
+      "stock_openclaw_provider": "Ordinary OpenAI-compatible Chat Completions"
+    },
+    "native_thinking_on": {
+      "sessions_observed": 2,
+      "starts": 2,
+      "full_games_verified": 0,
+      "original_xiaoman_restored": true,
+      "other_five_kept_processes": true,
+      "rooms": [
+        {
+          "session_suffix": "3f0976bb",
+          "starts": 1,
+          "counted_as_game": true,
+          "normal_human_nodes": 0,
+          "recovery_messages": 0,
+          "observation_seconds_after_start": 322.9,
+          "original_referee_phase": null,
+          "bcs_status": "running",
+          "last_observed_outcome": "referee_not_initialized",
+          "workflows": [],
+          "sdk_player": {
+            "speeches": 0,
+            "speech_violations": 0,
+            "valid_votes": 0,
+            "abstentions": 0,
+            "invalid_votes": 0
+          },
+          "public_winner_seen": false,
+          "original_result_file_present": false,
+          "correct_card_before_first_dispatch": null,
+          "correct_card_seen_in_group": null,
+          "observed_host_replies": 19,
+          "observed_host_tool_calls": 16,
+          "judge_actions": {
+            "--help": 1,
+            "begin": 5,
+            "init": 3
+          },
+          "judge_errors": {
+            "BAD_ARGS": 2,
+            "NO_BOTS": 1,
+            "REFEREE_MISMATCH": 5
+          },
+          "both_terminal": false,
+          "full_game_verified": false
+        },
+        {
+          "session_suffix": "240ca09e",
+          "starts": 1,
+          "counted_as_game": true,
+          "normal_human_nodes": 0,
+          "recovery_messages": 0,
+          "observation_seconds_after_start": 274.7,
+          "original_referee_phase": "AWAIT_START",
+          "bcs_status": "running",
+          "last_observed_outcome": "referee_has_no_dispatched_run",
+          "workflows": [],
+          "sdk_player": {
+            "speeches": 0,
+            "speech_violations": 0,
+            "valid_votes": 0,
+            "abstentions": 0,
+            "invalid_votes": 0
+          },
+          "public_winner_seen": false,
+          "original_result_file_present": false,
+          "correct_card_before_first_dispatch": false,
+          "correct_card_seen_in_group": false,
+          "registered_identities": {
+            "session_id_matches": true,
+            "human_id_matches_bcs": true,
+            "one_human_and_five_bot_seats": true,
+            "referee_id_matches_bcs": true,
+            "five_bot_names_and_ids_match_bcs": true,
+            "original_referee_script_files_verified": 1
+          },
+          "input_audit": {
+            "referee_phase": "AWAIT_START",
+            "nodes": [],
+            "all_rendered_inputs_match": false
+          },
+          "observed_host_replies": 5,
+          "observed_host_tool_calls": 3,
+          "judge_actions": {
+            "begin": 2,
+            "init": 1
+          },
+          "judge_errors": {
+            "BAD_ARGS": 1
+          },
+          "both_terminal": false,
+          "full_game_verified": false
+        }
+      ],
+      "stock_openclaw_provider": "Ollama native, thinking enabled, 65536-token context"
+    }
+  }
+}

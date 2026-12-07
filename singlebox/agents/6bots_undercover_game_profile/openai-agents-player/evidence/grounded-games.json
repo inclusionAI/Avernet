@@ -57,28 +57,64 @@
           "status": "completed",
           "nodes": {
             "completed": 7
-          }
+          },
+          "node_ids": [
+            "collect",
+            "speak_1",
+            "speak_2",
+            "speak_3",
+            "speak_4",
+            "speak_5",
+            "speak_6"
+          ]
         },
         {
           "run": "sm-b857b540-2854-4ccf-9ce6-1903c8d26a8f",
           "status": "completed",
           "nodes": {
             "completed": 8
-          }
+          },
+          "node_ids": [
+            "tally",
+            "vote_1",
+            "vote_2",
+            "vote_3",
+            "vote_4",
+            "vote_5",
+            "vote_6",
+            "vote_start"
+          ]
         },
         {
           "run": "sm-e2e550cc-b056-4ade-be11-e221af6c447b",
           "status": "completed",
           "nodes": {
             "completed": 6
-          }
+          },
+          "node_ids": [
+            "collect",
+            "speak_1",
+            "speak_2",
+            "speak_3",
+            "speak_5",
+            "speak_6"
+          ]
         },
         {
           "run": "sm-71e93685-0c85-4838-a2f2-8c44e33ddd06",
           "status": "completed",
           "nodes": {
             "completed": 7
-          }
+          },
+          "node_ids": [
+            "tally",
+            "vote_1",
+            "vote_2",
+            "vote_3",
+            "vote_5",
+            "vote_6",
+            "vote_start"
+          ]
         }
       ],
       "vote_evidence": [
@@ -379,28 +415,62 @@
           "status": "completed",
           "nodes": {
             "completed": 7
-          }
+          },
+          "node_ids": [
+            "collect",
+            "speak_1",
+            "speak_2",
+            "speak_3",
+            "speak_4",
+            "speak_5",
+            "speak_6"
+          ]
         },
         {
           "run": "sm-22064d32-9c97-4924-ae60-6fcc2e54dc1f",
           "status": "completed",
           "nodes": {
             "completed": 8
-          }
+          },
+          "node_ids": [
+            "tally",
+            "vote_1",
+            "vote_2",
+            "vote_3",
+            "vote_4",
+            "vote_5",
+            "vote_6",
+            "vote_start"
+          ]
         },
         {
           "run": "sm-84426ad9-1f6c-4a85-9f6a-106b885895d4",
           "status": "completed",
           "nodes": {
             "completed": 3
-          }
+          },
+          "node_ids": [
+            "collect",
+            "speak_1",
+            "speak_6"
+          ]
         },
         {
           "run": "sm-67d274d5-2491-4ee6-982c-d9730f90f405",
           "status": "completed",
           "nodes": {
             "completed": 8
-          }
+          },
+          "node_ids": [
+            "tally",
+            "vote_1",
+            "vote_2",
+            "vote_3",
+            "vote_4",
+            "vote_5",
+            "vote_6",
+            "vote_start"
+          ]
         }
       ],
       "vote_evidence": [
@@ -486,14 +556,33 @@
           "status": "completed",
           "nodes": {
             "completed": 7
-          }
+          },
+          "node_ids": [
+            "collect",
+            "speak_1",
+            "speak_2",
+            "speak_3",
+            "speak_4",
+            "speak_5",
+            "speak_6"
+          ]
         },
         {
           "run": "sm-52fd4bbc-b92a-4c92-ad54-c2dff7aae877",
           "status": "completed",
           "nodes": {
             "completed": 8
-          }
+          },
+          "node_ids": [
+            "tally",
+            "vote_1",
+            "vote_2",
+            "vote_3",
+            "vote_4",
+            "vote_5",
+            "vote_6",
+            "vote_start"
+          ]
         }
       ],
       "vote_evidence": [
