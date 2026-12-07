@@ -1,5 +1,4 @@
 import { botEditorService } from '@/services/botWorkshop/botEditorService';
-import { BackendRequestError } from '@/services/backendApi/httpClient';
 import type { PublishProgress } from '@/domain/botEditor';
 import { useEffect, useState } from 'react';
 
@@ -54,10 +53,11 @@ export function usePublishProgress(
   return { progress, loading, error, retry: () => setRevision((n) => n + 1) };
 }
 
-/** 发布单创建时序窗口:发布单已建但 release runner 尚未写入 BaaS 工作流引用。 */
+/** 发布单创建时序窗口:发布单已建但 release runner 尚未写入 BaaS 工作流引用。
+ *  按 HTTP status 或信封 code 识别 409(duck typing,不跨层 import controller)。 */
 function isPublishCreatingConflict(e: unknown): boolean {
-  if (!(e instanceof BackendRequestError)) return false;
-  if (e.status === 409) return true;
-  const code = (e.data as { code?: number } | undefined)?.code;
-  return code === 409000;
+  if (typeof e !== 'object' || e === null) return false;
+  const err = e as { status?: number; data?: { code?: number } };
+  if (err.status === 409) return true;
+  return err.data?.code === 409000;
 }
