@@ -57,7 +57,13 @@ function MenuBody({
   disabled,
   workflows,
   workflowsLoading,
-  onWorkflowHover,
+  workflowsError,
+  workflowQuery,
+  workflowTotal,
+  workflowHasMore,
+  onWorkflowOpen,
+  onWorkflowSearch,
+  onWorkflowLoadMore,
   showTaskEntries = true,
   extraMenuRows,
 }: {
@@ -74,20 +80,30 @@ function MenuBody({
   disabled?: boolean;
   workflows: WorkflowPanelItem[];
   workflowsLoading: boolean;
-  onWorkflowHover?: () => void;
+  workflowsError: string | null;
+  workflowQuery: string;
+  workflowTotal: number;
+  workflowHasMore: boolean;
+  onWorkflowOpen: () => void;
+  onWorkflowSearch: (query: string) => void;
+  onWorkflowLoadMore: () => void;
   showTaskEntries?: boolean;
   /** 平台注入的额外菜单行（capability 覆盖式）：渲染在任务/工作流行之后，行样式由注入方负责。 */
   extraMenuRows?: ReactNode;
 }) {
   const [wfOpen, setWfOpen] = useState(false);
   const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  // 功能未开放或整体不可用时屏蔽：行禁用且 hover 不展开二级工作流列表。
+  // 功能未开放或整体不可用时屏蔽：行禁用且 hover/keyboard 不展开二级工作流列表。
   const workflowDisabled = disabled || !workflowEnabled;
-  const enter = () => {
+  const openWorkflowPanel = () => {
     if (closeTimer.current) clearTimeout(closeTimer.current);
-    if (!workflowDisabled) {
+    if (workflowDisabled) return;
+    // 每次「实际展开」都刷新；连续 hover/focus 已打开的同一面板不重复触发。
+    if (!wfOpen) {
       setWfOpen(true);
-      onWorkflowHover?.();
+      onWorkflowOpen();
+    } else {
+      setWfOpen(true);
     }
   };
   const leave = () => {
@@ -136,13 +152,20 @@ function MenuBody({
             onClick={onDynamic}
             disabled={disabled || !dynamicTaskEnabled}
           />
-          <Popover open={workflowDisabled ? false : wfOpen} onOpenChange={setWfOpen}>
+          <Popover
+            open={workflowDisabled ? false : wfOpen}
+            onOpenChange={(next) => {
+              setWfOpen(next);
+              if (next) onWorkflowOpen();
+            }}
+          >
             <PopoverTrigger asChild>
               <MenuRow
                 icon={<Workflow className="size-3.5" />}
                 label="工作流任务"
                 disabled={workflowDisabled}
-                onMouseEnter={enter}
+                onMouseEnter={openWorkflowPanel}
+                onFocus={openWorkflowPanel}
                 onMouseLeave={leave}
               />
             </PopoverTrigger>
@@ -151,16 +174,23 @@ function MenuBody({
               align="start"
               sideOffset={2}
               className="w-[240px] rounded-xl p-[10px]"
-              onMouseEnter={enter}
+              onMouseEnter={openWorkflowPanel}
               onMouseLeave={leave}
             >
               <WorkflowSubPanel
                 workflows={workflows}
                 loading={workflowsLoading}
-                onPick={(w) => {
+                error={workflowsError}
+                query={workflowQuery}
+                total={workflowTotal}
+                hasMore={workflowHasMore}
+                onSearch={onWorkflowSearch}
+                onLoadMore={onWorkflowLoadMore}
+                onPick={(workflow) => {
                   setWfOpen(false);
-                  onPickWorkflow?.(w);
+                  onPickWorkflow?.(workflow);
                 }}
+                onRetry={onWorkflowOpen}
               />
             </PopoverContent>
           </Popover>
@@ -250,7 +280,13 @@ export function ComposerCapabilitiesMenu({
               disabled={disabled}
               workflows={execution?.workflows ?? []}
               workflowsLoading={execution?.workflowsLoading ?? false}
-              onWorkflowHover={execution ? () => void execution.loadWorkflows() : undefined}
+              workflowsError={execution?.workflowsError ?? null}
+              workflowQuery={execution?.workflowQuery ?? ''}
+              workflowTotal={execution?.workflowTotal ?? 0}
+              workflowHasMore={execution?.workflowHasMore ?? false}
+              onWorkflowOpen={execution ? () => void execution.loadWorkflows() : () => {}}
+              onWorkflowSearch={execution?.searchWorkflows ?? (() => {})}
+              onWorkflowLoadMore={execution ? () => void execution.loadMoreWorkflows() : () => {}}
               showTaskEntries={showTaskEntries}
               extraMenuRows={extraMenuRows?.(close)}
             />
