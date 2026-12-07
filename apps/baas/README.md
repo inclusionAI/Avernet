@@ -186,6 +186,6 @@ test pipeline without the coverage gate.
 ## Project Conventions
 
 - **Python**: 3.12+, strict static typing (mypy + pyright)
-- **Imports**: Consult the [architecture rules and gates](tests/architecture/RULES-MANIFEST.md) for enforced import and export boundaries.
+- **Imports**: Consult the [architecture tests](tests/architecture/) for enforced import and export boundaries.
 - **Tests**: pytest with markers for `unit`, `integration`, `e2e`, `architecture`
 - **Config**: YAML-based with env-specific overlays

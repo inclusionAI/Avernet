@@ -57,7 +57,9 @@ def command_paths(line, directory, in_shell, check_bare_paths):
                 yield match[1], directory, False
     else:
         for code in INLINE_CODE.findall(line):
-            if check_bare_paths and (SCRIPT.fullmatch(code) or EXECUTABLE.fullmatch(code)):
+            if check_bare_paths and (
+                SCRIPT.fullmatch(code) or EXECUTABLE.fullmatch(code)
+            ):
                 yield code, directory, False
             for match in SHELL_SCRIPT.finditer(code):
                 yield match[1], directory, False
@@ -91,8 +93,13 @@ def check_doc(doc):
                 line, directory, shell, not doc.name.startswith("arch-diagnosis-")
             ):
                 candidates = (base / target, doc.parent / target, ROOT / target)
-                if not any(path.is_dir() if is_dir else path.is_file() for path in candidates):
-                    yield number, f"missing {'directory' if is_dir else 'script'}: {target}"
+                if not any(
+                    path.is_dir() if is_dir else path.is_file() for path in candidates
+                ):
+                    yield (
+                        number,
+                        f"missing {'directory' if is_dir else 'script'}: {target}",
+                    )
             if shell:
                 change_dir = CHANGE_DIR.search(line)
                 if change_dir and not line.lstrip().startswith("("):
@@ -109,12 +116,16 @@ def main():
             continue
         budget = ROOT_BUDGETS.get(name)
         if budget is not None and doc.stat().st_size > budget:
-            errors.append(f"{name}: {doc.stat().st_size} bytes exceeds {budget}-byte budget")
+            errors.append(
+                f"{name}: {doc.stat().st_size} bytes exceeds {budget}-byte budget"
+            )
         errors.extend(f"{name}:{line}: {message}" for line, message in check_doc(doc))
     if errors:
         print("\n".join(errors), file=sys.stderr)
         return 1
-    print(f"Checked {len(docs)} active agent docs (links, script paths, root byte budgets).")
+    print(
+        f"Checked {len(docs)} active agent docs (links, script paths, root byte budgets)."
+    )
     return 0
 
 

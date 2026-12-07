@@ -11,9 +11,7 @@ Derived from the Microkernel Architecture Constitution:
   This test statically checks that ``from community.bootstrap`` imports
   occur only within bootstrap/ and adapters/.
 
-KNOWN PRE-EXISTING VIOLATIONS (documented in RULES-MANIFEST.md):
-- (was) 25+ core files imported ``community.infra.utils.env_utils`` — resolved via move to ``core.utils``
-- 7 core files import ``aiohttp`` or ``fastapi``
+Known transport import exceptions are listed in ``_KNOWN_TRANSPORT_DEBT``.
 """
 
 import ast
@@ -26,7 +24,7 @@ SECBAAS = Path(__file__).resolve().parents[2] / "src" / "secbaas" / "community"
 # Transport frameworks that should never appear in core
 _TRANSPORT_FRAMEWORKS = {"fastapi", "aiohttp", "starlette", "flask", "django"}
 
-# Known pre-existing debt — excluded from warnings.  See RULES-MANIFEST.md.
+# Known pre-existing debt excluded from warnings.
 _KNOWN_TRANSPORT_DEBT: set[tuple[str, str]] = {
     ("core/service/bcn/uplink/_uplink_client.py", "import aiohttp"),
     ("core/service/bot_run/_async_session_client.py", "import aiohttp"),
@@ -110,7 +108,8 @@ def test_core_no_transport_framework_imports():
         warnings.warn(
             f"\n{len(new_violations)} new transport framework import(s) in core "
             f"(pre-existing debt in {len(violations) - len(new_violations)} known files "
-            f"excluded, see RULES-MANIFEST.md):\n" + "\n".join(sorted(new_violations))
+            f"excluded via _KNOWN_TRANSPORT_DEBT):\n"
+            + "\n".join(sorted(new_violations))
         )
 
 

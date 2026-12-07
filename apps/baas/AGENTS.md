@@ -56,6 +56,6 @@ an ADR **before** implementation, following the README recipe: next number is
 - Contribute shared changes through the Avernet dev branch first; the
   internal monorepo consumes them and bumps its submodule pointer.
 
-For architecture gates and their existing exceptions, start with the [rules manifest](tests/architecture/RULES-MANIFEST.md).
+For architecture changes, run `just test-arch` and read the affected [gate](tests/architecture/) and its [frozen baseline](tests/architecture/architecture-baseline.json). Remove resolved exceptions and lower recorded size limits when shrinking an oversized file or function.
 
 For knowledge or architecture changes, read the [app knowledge standard](docs/agents/knowledge-standard.md), [architecture index](docs/arch/README.md), and [decision index](docs/adr/README.md).

@@ -45,7 +45,7 @@ def test_top_level_modules_have_context_docstrings():
 
         warnings.warn(
             f"\n{len(missing)} top-level module(s) without context docstring "
-            f"(pre-existing, see RULES-MANIFEST.md):\n"
+            "(pre-existing):\n"
             + "\n".join(f"  secbaas/{m}/__init__.py" for m in sorted(missing))
         )
 
@@ -91,8 +91,7 @@ def test_import_linter_not_configured():
 
         warnings.warn(
             "\nimport-linter is NOT configured — lazy/function-body "
-            "imports are not caught by pytestarch tests. "
-            "See RULES-MANIFEST.md Issue #2."
+            "imports are not caught by pytestarch tests."
         )
 
 

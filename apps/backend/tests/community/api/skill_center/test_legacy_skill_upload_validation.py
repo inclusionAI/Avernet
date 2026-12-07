@@ -1,4 +1,3 @@
-
 import json
 import io
 from unittest.mock import patch
@@ -6,13 +5,7 @@ from unittest.mock import patch
 import zipfile
 
 
-
-
-
 import pytest
-
-
-
 
 
 from agentclaw.community.adapters.http.dependencies import (
@@ -33,8 +26,6 @@ from agentclaw.community.plugin_api.device_adapter_transport import (
 )
 
 
-
-
 from agentclaw.community.core.skill_center.errors import (
     LocalSkillInvalidPackageError,
     LocalSkillRuntimeUnavailableError,
@@ -43,29 +34,75 @@ from agentclaw.community.core.skill_center.errors import (
 )
 
 
-
 from agentclaw.community.core.skill_center.skill_metadata import SkillManifestError
-from agentclaw.community.core.skill_center.skill_package import SkillPackageInvalidError, SkillPackageValidator
+from agentclaw.community.core.skill_center.skill_package import (
+    SkillPackageInvalidError,
+    SkillPackageValidator,
+)
 from agentclaw.community.core.skill_center.services.skill_parser import SkillParser
 
 
-from tests.community.api.skill_center._skills_api_fixtures import mock_ctx as mock_ctx, _upload_skill_di_app
+from tests.community.api.skill_center._skills_api_fixtures import (
+    mock_ctx as mock_ctx,
+    _upload_skill_di_app,
+)
+
+
 class TestUploadSkillValidation:
     @pytest.mark.parametrize(
         ("error", "level", "code", "message"),
         [
-            (LocalSkillInvalidPackageError("missing_skill_file"), "warning", SkillUploadErrorCode.MANIFEST_MISSING, "SKILL.md is required."),
-            (LocalSkillTooLargeError(), "warning", SkillUploadErrorCode.PACKAGE_TOO_LARGE, "Skill package is too large."),
-            (ValueError("SKILL.md is required."), "warning", SkillUploadErrorCode.MANIFEST_MISSING, "SKILL.md is required."),
-            (SkillManifestError("INVALID_FRONTMATTER", "bad manifest"), "warning", SkillUploadErrorCode.MANIFEST_INVALID, "bad manifest"),
-            (SkillManifestError("SKILL_FILE_READ_ERROR", "read failed"), "error", SkillUploadErrorCode.UPLOAD_FAILED, "read failed"),
-            (ValueError("runtime unavailable: central directory service timed out"), "error", SkillUploadErrorCode.ZIP_INVALID, "runtime unavailable: central directory service timed out"),
+            (
+                LocalSkillInvalidPackageError("missing_skill_file"),
+                "warning",
+                SkillUploadErrorCode.MANIFEST_MISSING,
+                "SKILL.md is required.",
+            ),
+            (
+                LocalSkillTooLargeError(),
+                "warning",
+                SkillUploadErrorCode.PACKAGE_TOO_LARGE,
+                "Skill package is too large.",
+            ),
+            (
+                ValueError("SKILL.md is required."),
+                "warning",
+                SkillUploadErrorCode.MANIFEST_MISSING,
+                "SKILL.md is required.",
+            ),
+            (
+                SkillManifestError("INVALID_FRONTMATTER", "bad manifest"),
+                "warning",
+                SkillUploadErrorCode.MANIFEST_INVALID,
+                "bad manifest",
+            ),
+            (
+                SkillManifestError("SKILL_FILE_READ_ERROR", "read failed"),
+                "error",
+                SkillUploadErrorCode.UPLOAD_FAILED,
+                "read failed",
+            ),
+            (
+                ValueError("runtime unavailable: central directory service timed out"),
+                "error",
+                SkillUploadErrorCode.ZIP_INVALID,
+                "runtime unavailable: central directory service timed out",
+            ),
         ],
     )
-    def test_upload_log_severity_preserves_response(self, mock_ctx, error, level, code, message):
-        with _upload_skill_di_app(mock_ctx, bot_status="ACTIVE") as (client, service, _, _):
+    def test_upload_log_severity_preserves_response(
+        self, mock_ctx, error, level, code, message
+    ):
+        with _upload_skill_di_app(mock_ctx, bot_status="ACTIVE") as (
+            client,
+            service,
+            _,
+            _,
+        ):
             service.upload_local_skill_files.side_effect = error
-            with patch("agentclaw.community.adapters.http.skill_center.skills_upload_routes.logger") as logger:
+            with patch(
+                "agentclaw.community.adapters.http.skill_center.skills_upload_routes.logger"
+            ) as logger:
                 response = client.post(
                     "/api/skills/upload",
                     files=[("files", ("README.md", b"readme", "text/markdown"))],
@@ -76,26 +113,39 @@ class TestUploadSkillValidation:
             assert response.json()["error_code"] == code
             assert response.json()["message"] == message
             getattr(logger, level).assert_called_once()
-            getattr(logger, "error" if level == "warning" else "warning").assert_not_called()
+            getattr(
+                logger, "error" if level == "warning" else "warning"
+            ).assert_not_called()
 
     def test_upload_bad_file_paths_json_is_warning(self, mock_ctx):
         with _upload_skill_di_app(mock_ctx, bot_status="ACTIVE") as (client, _, _, _):
-            with patch("agentclaw.community.adapters.http.skill_center.skills_upload_routes.logger") as logger:
+            with patch(
+                "agentclaw.community.adapters.http.skill_center.skills_upload_routes.logger"
+            ) as logger:
                 response = client.post(
                     "/api/skills/upload",
                     files=[("files", ("README.md", b"readme", "text/markdown"))],
                     data={"file_paths": "["},
                 )
             assert response.status_code == 200
-            assert response.json()["error_code"] == SkillUploadErrorCode.FILE_PATHS_INVALID
+            assert (
+                response.json()["error_code"] == SkillUploadErrorCode.FILE_PATHS_INVALID
+            )
             assert response.json()["message"] == "file_paths must be a JSON array."
             logger.warning.assert_called_once()
             logger.error.assert_not_called()
 
     def test_upload_unexpected_error_keeps_traceback(self, mock_ctx):
-        with _upload_skill_di_app(mock_ctx, bot_status="ACTIVE") as (client, service, _, _):
+        with _upload_skill_di_app(mock_ctx, bot_status="ACTIVE") as (
+            client,
+            service,
+            _,
+            _,
+        ):
             service.upload_local_skill_files.side_effect = RuntimeError("unexpected")
-            with patch("agentclaw.community.adapters.http.skill_center.skills_upload_routes.logger") as logger:
+            with patch(
+                "agentclaw.community.adapters.http.skill_center.skills_upload_routes.logger"
+            ) as logger:
                 response = client.post(
                     "/api/skills/upload",
                     files=[("files", ("README.md", b"readme", "text/markdown"))],
@@ -112,16 +162,25 @@ class TestUploadSkillValidation:
         package_error = SkillPackageInvalidError("unreadable_archive")
         package_error.__cause__ = OSError("read failed")
         error.__cause__ = package_error
-        with _upload_skill_di_app(mock_ctx, bot_status="ACTIVE") as (client, service, _, _):
+        with _upload_skill_di_app(mock_ctx, bot_status="ACTIVE") as (
+            client,
+            service,
+            _,
+            _,
+        ):
             service.upload_local_skill_files.side_effect = error
-            with patch("agentclaw.community.adapters.http.skill_center.skills_upload_routes.logger") as logger:
+            with patch(
+                "agentclaw.community.adapters.http.skill_center.skills_upload_routes.logger"
+            ) as logger:
                 response = client.post(
                     "/api/skills/upload",
                     files=[("files", ("skill.zip", b"zip", "application/zip"))],
                 )
             assert response.status_code == 200
             assert response.json()["success"] is False
-            assert response.json()["error_code"] == SkillUploadErrorCode.MANIFEST_INVALID
+            assert (
+                response.json()["error_code"] == SkillUploadErrorCode.MANIFEST_INVALID
+            )
             assert response.json()["message"] == "Skill package could not be read"
             logger.error.assert_called_once()
             logger.warning.assert_not_called()
@@ -136,16 +195,25 @@ class TestUploadSkillValidation:
         assert raised.value.reason == "unreadable_archive"
         error = LocalSkillInvalidPackageError(raised.value.reason)
         error.__cause__ = raised.value
-        with _upload_skill_di_app(mock_ctx, bot_status="ACTIVE") as (client, service, _, _):
+        with _upload_skill_di_app(mock_ctx, bot_status="ACTIVE") as (
+            client,
+            service,
+            _,
+            _,
+        ):
             service.upload_local_skill_files.side_effect = error
-            with patch("agentclaw.community.adapters.http.skill_center.skills_upload_routes.logger") as logger:
+            with patch(
+                "agentclaw.community.adapters.http.skill_center.skills_upload_routes.logger"
+            ) as logger:
                 response = client.post(
                     "/api/skills/upload",
                     files=[("files", ("skill.zip", corrupt, "application/zip"))],
                 )
             assert response.status_code == 200
             assert response.json()["success"] is False
-            assert response.json()["error_code"] == SkillUploadErrorCode.MANIFEST_INVALID
+            assert (
+                response.json()["error_code"] == SkillUploadErrorCode.MANIFEST_INVALID
+            )
             assert response.json()["message"] == "Skill package could not be read"
             logger.warning.assert_called_once()
             logger.error.assert_not_called()
@@ -267,10 +335,7 @@ class TestUploadSkillValidation:
 
             body = response.json()
             assert body["success"] is False
-            assert (
-                body["error_code"]
-                == SkillUploadErrorCode.FILE_PATHS_COUNT_MISMATCH
-            )
+            assert body["error_code"] == SkillUploadErrorCode.FILE_PATHS_COUNT_MISMATCH
             assert body["message"] == "file_paths length must match files length."
             mock_svc.upload_skill.assert_not_called()
 
@@ -666,9 +731,7 @@ class TestUploadSkillValidation:
             ("database write failed", SkillUploadErrorCode.UPLOAD_FAILED),
         ],
     )
-    def test_upload_validation_messages_have_stable_codes(
-        self, message, expected_code
-    ):
+    def test_upload_validation_messages_have_stable_codes(self, message, expected_code):
         assert (
             _classify_upload_validation_error(message)
             or SkillUploadErrorCode.UPLOAD_FAILED
@@ -691,18 +754,20 @@ class TestUploadSkillValidation:
             ),
         ],
     )
-    def test_manifest_errors_use_their_stable_codes(
-        self, manifest_code, expected_code
-    ):
+    def test_manifest_errors_use_their_stable_codes(self, manifest_code, expected_code):
         error = SkillManifestError(manifest_code, "manifest error")
         assert _classify_upload_validation_error(error) == expected_code
 
-    def test_runtime_classification_uses_exception_types_and_explicit_transport_text(self):
+    def test_runtime_classification_uses_exception_types_and_explicit_transport_text(
+        self,
+    ):
         assert _is_runtime_upload_error(TimeoutError("timed out"))
         assert _is_runtime_upload_error(
             ValueError("Upload processing error: 502 Bad Gateway")
         )
-        assert _is_runtime_upload_error(DeviceAdapterHTTPStatusError(502, "bad gateway"))
+        assert _is_runtime_upload_error(
+            DeviceAdapterHTTPStatusError(502, "bad gateway")
+        )
         assert not _is_runtime_upload_error(
             DeviceAdapterHTTPStatusError(400, "bad request")
         )
@@ -718,11 +783,12 @@ class TestUploadSkillValidation:
         error = ValueError("Upload processing error: malformed archive")
         error.__cause__ = cause
         assert (
-            _classify_upload_validation_error(error)
-            == SkillUploadErrorCode.ZIP_INVALID
+            _classify_upload_validation_error(error) == SkillUploadErrorCode.ZIP_INVALID
         )
 
-    def test_upload_preserves_manifest_error_before_timeout_classification(self, mock_ctx):
+    def test_upload_preserves_manifest_error_before_timeout_classification(
+        self, mock_ctx
+    ):
         with _upload_skill_di_app(mock_ctx, bot_status="ACTIVE") as (
             client,
             mock_svc,
@@ -756,4 +822,3 @@ class TestUploadSkillValidation:
             assert body["message"] == (
                 "SKILL.md frontmatter is invalid: timeout in quoted value"
             )
-
