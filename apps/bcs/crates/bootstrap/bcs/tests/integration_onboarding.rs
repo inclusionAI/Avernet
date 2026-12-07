@@ -41,7 +41,7 @@ fn create_temp_bots_dir() -> tempfile::TempDir {
 fn create_test_config(bots_dir: &PathBuf) -> BcsConfig {
     use bcs::LoggingConfig;
 
-    BcsConfig {
+    let mut config = BcsConfig {
         bind: "127.0.0.1".to_string(),
         port: 0, // Will be assigned by OS
         bots_base_dir: bots_dir.clone(),
@@ -91,7 +91,9 @@ fn create_test_config(bots_dir: &PathBuf) -> BcsConfig {
         metrics: Default::default(),
         invite: Default::default(),
         ..BcsConfig::default()
-    }
+    };
+    config.api.auth = Some(bcs::api_auth_wiring::test_gateway_api_auth());
+    config
 }
 
 /// Start a BCS server on a random port.

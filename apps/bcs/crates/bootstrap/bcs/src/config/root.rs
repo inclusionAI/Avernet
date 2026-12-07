@@ -265,10 +265,13 @@ pub struct BcsConfig {
     pub auth: AuthChainConfig,
 
     /// Independent V1 API authentication configuration (`[api]` section).
-    /// Absent keeps compatibility semantics; a present `[api.auth]` is
-    /// structurally parsed (reserved public fields + plugin tables) and
-    /// validated against the registered sources at startup by the
-    /// api.auth registry.
+    /// The raw parser keeps this optional for offline/admin use, but every
+    /// server startup preflights it: an absent `[api.auth]` is rejected
+    /// (`InvalidConfig`) before secret, database, migration or listener side
+    /// effects. A present section is structurally parsed (reserved public
+    /// fields + plugin tables) and validated against the registered sources
+    /// at startup by the api.auth registry; there is no implicit gateway
+    /// fallback.
     #[serde(default)]
     pub api: ApiConfig,
 

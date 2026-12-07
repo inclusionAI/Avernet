@@ -3,6 +3,8 @@
 [[ -n "${_GATEWAY_SH_LOADED:-}" ]] && return 0
 _GATEWAY_SH_LOADED=1
 
+source "$(dirname "${BASH_SOURCE[0]}")/principal_env.sh" || return $?
+
 # Service-specific constants
 GATEWAY_LOG="${LOG_DIR}/gateway.log"
 GATEWAY_PID_FILE="${DEP_DIR}/gateway.pid"
@@ -28,6 +30,7 @@ gateway_setup() {
 
 
 gateway_start() {
+    singlebox_resolve_local_principal_env || return $?
     mkdir -p "${LOG_DIR}"
 
     if ! check_directory_exists "${GATEWAY_DIR}" "gateway"; then
@@ -46,13 +49,6 @@ gateway_start() {
 
     log_info "Starting Gateway service on port ${GATEWAY_PORT}..."
     log_info "Log: ${GATEWAY_LOG}"
-
-    # Principal signing key: same variable name and dev default as the BCS
-    # verifier side (scripts/modules/bcs.sh), so the two ends of the signed
-    # principal contract hold the same key without any coordination. The
-    # backend verifies under its own spelling, armed in backend.sh with the
-    # same default. An .env.local value overrides all three together.
-    export AVERNET_SECRET_PRINCIPAL_SIGNING_KEY_VALUE="${AVERNET_SECRET_PRINCIPAL_SIGNING_KEY_VALUE:-avernet-dev-signing-key-NOT-FOR-PROD}"
 
     # Local caller identity: the only community `user` strategy verifies real
     # Google tokens, which a dev box has none of. GATEWAY_AUTH_MOCK=1 appends
