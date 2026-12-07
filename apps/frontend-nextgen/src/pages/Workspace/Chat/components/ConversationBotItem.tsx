@@ -65,8 +65,8 @@ export const ConversationBotItem = React.memo(function ConversationBotItem({
   // Bot 状态异常或好友服务 Bot 无 online 发布时，整行禁用并悬停提示原因。
   const { reason: unavailableReason, unavailable } = resolveBotUnavailable(bot, section);
   const canFavorite = supportsBotSessionFavorites(bot.engine);
-  // Caller 模式标识（遗留问题：caller Bot 需明确标识+引导）：call_type 缺省时经
-  // caller-context 兜底探测（hook 内模块级缓存 + 单飞，多行共享同一次探测）。
+  // Caller 模式标识（遗留问题：caller Bot 需明确标识+引导）：判定只消费目录 call_type，
+  // 字段未下发时不显示不猜测（后端下发为前置依赖，Dima 2026120700121286865）。
   const isCaller = useBotCallerMode(bot.realBotId ?? bot.botId, bot.ownerId, bot.callType) === true;
   const [searchInputOpen, setSearchInputOpen] = React.useState(false);
   const localSearchKey = usesLocalCodingSessionSearch({ bot, section }, scope) ? sessionKey.trim() : '';
@@ -114,6 +114,7 @@ export const ConversationBotItem = React.memo(function ConversationBotItem({
     hasSessionControls,
     supportsArchives,
     searchMarked,
+    createSessionPending,
     hasManagement: Boolean(onOpenBotManagement && bot.spaceId),
     canRemoveFriend: !isManaged && Boolean(onRemoveFriend),
   });

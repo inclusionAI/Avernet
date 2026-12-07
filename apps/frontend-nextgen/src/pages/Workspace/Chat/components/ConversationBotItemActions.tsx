@@ -135,7 +135,13 @@ export function ConversationBotItemActions(props: ConversationBotItemActionsProp
           size="sm"
           loading={createSessionPending}
           icon={<Plus className="h-3.5 w-3.5" />}
-          className={cn('h-6 w-6 rounded-md text-muted-foreground hover:bg-muted hover:text-foreground', iconVisibility)}
+          className={cn(
+            'h-6 w-6 rounded-md text-muted-foreground hover:bg-muted hover:text-foreground',
+            iconVisibility,
+            // 在途 loading 常显（2026-12-07 重合修复）：caller Bot 首次会话要等容器部署，
+            // 鼠标移开渐隐会丢进度反馈；常显与布局层的静态让位配对，loading 不再与徽标重合。
+            createSessionPending && 'opacity-100',
+          )}
           onClick={(event) => {
             event.stopPropagation();
             Tracert.click(Points.workspaceChat.newSession, { bot_id: bot.botId });

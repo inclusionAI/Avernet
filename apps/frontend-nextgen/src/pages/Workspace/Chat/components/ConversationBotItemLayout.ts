@@ -20,6 +20,9 @@ export interface BotRowLayoutInputs {
   supportsArchives: boolean;
   /** 实例范围聚合行标记（🔍 检索/实例命中时计入常显让位）。 */
   searchMarked: boolean;
+  /** 新建会话请求在途：loading 图标常显并计入静态让位（caller Bot 首次会话要等容器部署，
+   *  鼠标移开不丢进度反馈，同时消除让位渐隐窗口与徽标的重合）。 */
+  createSessionPending: boolean;
   /** 「Bot 管理」菜单入口条件成立（回调存在且 bot.spaceId 有值）。 */
   hasManagement: boolean;
   /** 好友 Bot「移除好友」入口条件成立（好友分组 + 移除回调存在；不依赖 Bot 可用性）。 */
@@ -57,6 +60,7 @@ export function resolveBotRowLayout(inputs: BotRowLayoutInputs): BotRowLayout {
     hasSessionControls,
     supportsArchives,
     searchMarked,
+    createSessionPending,
     hasManagement,
     canRemoveFriend,
   } = inputs;
@@ -92,10 +96,13 @@ export function resolveBotRowLayout(inputs: BotRowLayoutInputs): BotRowLayout {
       : actionButtonCount >= 4
         ? 'group-hover:pr-[112px] group-focus-within:pr-[112px] group-has-[[data-state=open]]:pr-[112px] [@media(hover:none)]:pr-[112px]'
         : 'group-hover:pr-[86px] group-focus-within:pr-[86px] [@media(hover:none)]:pr-[86px]';
-  // 常显 icon 让位只保留真正常驻的激活标记(🔍 检索/实例、归属/范围筛选非默认项)。
+  // 常显 icon 让位保留真正常驻的标记:激活条件(🔍 检索/实例、归属/范围筛选非默认项)与
+  // 新建会话在途 loading(2026-12-07 重合修复:caller Bot 首次会话要等容器部署,等待期长,
+  // 进度反馈常显并静态让位,消除与行尾徽标的重合)。
   // 2026-11-05 回归修正:展开态收起按钮是 hover 操作,不再计入静态让位;若仍常驻会让
   // Bot 行静默态保留一块右侧空位,并连带隐藏徽章。
-  const pinnedMarkCount = (searchMarked && searchVisible ? 1 : 0) + (filterActive ? 1 : 0);
+  const pinnedMarkCount =
+    (searchMarked && searchVisible ? 1 : 0) + (filterActive ? 1 : 0) + (createSessionPending ? 1 : 0);
   const pinnedMarked = !unavailable && pinnedMarkCount > 0;
   const pinnedMarkPadding = pinnedMarkCount >= 3 ? 'pr-[86px]' : pinnedMarkCount >= 2 ? 'pr-[60px]' : 'pr-9';
   return {

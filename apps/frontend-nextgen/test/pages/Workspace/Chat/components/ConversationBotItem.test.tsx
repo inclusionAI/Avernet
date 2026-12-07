@@ -9,14 +9,14 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { ReactElement } from 'react';
 import { useBotCallerMode } from '@/hooks/useBotCallerMode';
 
-// Caller 模式判定 mock（遗留问题徽标）：默认 undefined（探测中），测试内不触发真实 caller-context 请求。
+// Caller 模式判定 mock（遗留问题徽标）：默认 false（未标识），判定只消费目录 call_type。
 jest.mock('@/hooks/useBotCallerMode', () => {
   const { jest: mockJest } = require('@jest/globals');
-  return { useBotCallerMode: mockJest.fn(() => undefined) };
+  return { useBotCallerMode: mockJest.fn(() => false) };
 });
 
 beforeEach(() => {
-  jest.mocked(useBotCallerMode).mockReturnValue(undefined);
+  jest.mocked(useBotCallerMode).mockReturnValue(false);
 });
 
 const bot: ChatBotView = {
@@ -118,11 +118,7 @@ describe('ConversationBotItem Caller 模式徽标（遗留问题：caller Bot �
     expect(screen.getByText('Caller')).toBeInTheDocument();
   });
 
-  it('非 Caller（false）与探测中（undefined）均不渲染徽标', () => {
-    jest.mocked(useBotCallerMode).mockReturnValueOnce(false);
-    renderBotItem({});
-    expect(screen.queryByText('Caller')).not.toBeInTheDocument();
-    jest.mocked(useBotCallerMode).mockReturnValueOnce(undefined);
+  it('非 Caller（false）不渲染徽标', () => {
     renderBotItem({});
     expect(screen.queryByText('Caller')).not.toBeInTheDocument();
   });
@@ -375,6 +371,15 @@ describe('ConversationBotItem 新建会话 pending', () => {
     const createButton = screen.getByRole('button', { name: '新建会话' });
     expect(createButton).toBeDisabled();
     expect(createButton.querySelector('.animate-spin')).not.toBeNull();
+  });
+
+  it('在途时 loading 图标常显并驱动行静态让位（渐隐窗口与徽标重合修复）', () => {
+    renderBotItem({ bot: { isAgentCodingBot: true }, createSessionPending: true });
+    // 常显：不依赖 hover/聚焦态，鼠标移开进度反馈不消失。
+    expect(screen.getByRole('button', { name: '新建会话' })).toHaveClass('opacity-100');
+    // 静态让位：静默态标题区即保留右侧空间，徽标不再侵入操作条。
+    const title = document.querySelector<HTMLElement>('[class*="conversation-bot-title"]');
+    expect(title).toHaveClass('pr-9');
   });
 });
 
