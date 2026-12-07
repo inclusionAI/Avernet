@@ -408,7 +408,7 @@ async def require_owner_name(
     optional and is frequently absent, which used to leave callers persisting a
     work number as the display name. Resolve the staff-directory nickname (the
     same source the org/user and work-order projections use) before falling back
-    to the account fields, so interaction history keeps a readable snapshot.
+    to the verified user id, so interaction history keeps a readable snapshot.
 
     The lookup is display enrichment only: any failure is logged and ignored so
     a directory outage cannot block a write. The request body never supplies the
@@ -436,10 +436,10 @@ async def require_owner_name(
                 for_log(user_id),
                 exc_info=True,
             )
-    if user is not None and user.id == user_id:
-        username = getattr(user, "username", None)
-        if isinstance(username, str) and username.strip():
-            return username.strip()
+    # Do not fall back to ``user.username``: the gateway username is an account
+    # identifier (login / work number), not a display name. Returning it would
+    # change the shared ``OwnerNameDep`` contract for every bot endpoint, whose
+    # owner_name must degrade to the stable user id instead of a login string.
     return user_id
 
 

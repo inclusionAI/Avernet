@@ -334,3 +334,106 @@ async def test_list_route_backfills_historical_actor_name_from_directory():
 
     assert result.data.items[0].actor_name == "持续"
     assert result.data.timeline.sessions[0].actor_name == "持续"
+
+
+class _WorkNumberNameService(_Service):
+    async def list_interactions(self, **kwargs):
+        self.calls.append({"op": "list", **kwargs})
+        return TodoProductInteractionPage(
+            (replace(_interaction(), actor_id="149844", actor_name="149844"),),
+            can_send=True,
+            blocking_interaction_id=None,
+            timeline=TodoProductInteractionTimeline(
+                sessions=(
+                    TodoProductInteractionSession(
+                        session_id="human-session",
+                        speaker=TodoProductInteractionSessionSpeaker.HUMAN,
+                        started_at="2026-11-27T08:00:00",
+                        actor_id="149844",
+                        actor_name="149844",
+                        interaction_ids=("int_1",),
+                    ),
+                )
+            ),
+        )
+
+
+@pytest.mark.asyncio
+async def test_list_route_replaces_work_number_actor_name_with_nickname():
+    staff = _FakeStaff({"149844": "持续"})
+    service = _WorkNumberNameService()
+
+    result = await list_todo_product_interactions(
+        todo_id="todo_1",
+        request=_request_with_staff(staff),
+        principal={"user_id": "human_1"},
+        user_id="human_1",
+        page=1,
+        page_size=20,
+        service=service,
+    )
+
+    assert result.data.items[0].actor_name == "持续"
+    assert result.data.timeline.sessions[0].actor_name == "持续"
+    assert staff.lookups == ["149844"]
+
+
+class _SnapshotNameService(_Service):
+    async def list_interactions(self, **kwargs):
+        self.calls.append({"op": "list", **kwargs})
+        return TodoProductInteractionPage(
+            (replace(_interaction(), actor_id="149844", actor_name="旧花名"),),
+            can_send=True,
+            blocking_interaction_id=None,
+            timeline=TodoProductInteractionTimeline(
+                sessions=(
+                    TodoProductInteractionSession(
+                        session_id="human-session",
+                        speaker=TodoProductInteractionSessionSpeaker.HUMAN,
+                        started_at="2026-11-27T08:00:00",
+                        actor_id="149844",
+                        actor_name="旧花名",
+                        interaction_ids=("int_1",),
+                    ),
+                )
+            ),
+        )
+
+
+@pytest.mark.asyncio
+async def test_list_route_preserves_existing_display_name_snapshot():
+    staff = _FakeStaff({"149844": "持续"})
+    service = _SnapshotNameService()
+
+    result = await list_todo_product_interactions(
+        todo_id="todo_1",
+        request=_request_with_staff(staff),
+        principal={"user_id": "human_1"},
+        user_id="human_1",
+        page=1,
+        page_size=20,
+        service=service,
+    )
+
+    assert result.data.items[0].actor_name == "旧花名"
+    assert result.data.timeline.sessions[0].actor_name == "旧花名"
+    assert staff.lookups == []
+
+
+@pytest.mark.asyncio
+async def test_owner_name_dependency_does_not_use_gateway_username_as_display_name():
+    principal = VerifiedCaller(
+        principals=(
+            UserPrincipal(
+                subject=GatewayUser(id="149844", username="auth@example.test")
+            ),
+        )
+    )
+
+    name = await require_owner_name(
+        request=_request(),
+        user_id="149844",
+        principal=principal,
+    )
+
+    assert name == "149844"

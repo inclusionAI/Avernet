@@ -157,11 +157,33 @@ def _resolve_nickname(reader: StaffDeptPlugin | None, user_id: str) -> str | Non
     return nickname or None
 
 
+def _is_identity_like_name(value: str | None, actor_id: str | None) -> bool:
+    """Whether a stored actor name is really a stable identity, not a display name.
+
+    Product interactions written by the previous sender-name change persisted
+    ``caller_user_display_name`` while the gateway only supplied ``username``,
+    so historical rows can carry a work number in ``actor_name``. Such a value
+    must be treated as "no readable snapshot" so the directory nickname can
+    replace it; a genuine stored display name never equals the stable actor id.
+    """
+    candidate = (value or "").strip()
+    identifier = (actor_id or "").strip()
+    if not candidate:
+        return True
+    if not identifier:
+        return False
+    if candidate == identifier:
+        return True
+    return normalize_work_no_for_lookup(candidate) == normalize_work_no_for_lookup(
+        identifier
+    )
+
+
 def _enrich_product_interaction_page(
     page: TodoProductInteractionPage,
     reader: StaffDeptPlugin | None,
 ) -> TodoProductInteractionPage:
-    """Fill missing historical actor names from the directory without overwriting snapshots."""
+    """Fill identity-like historical actor names without overwriting snapshots."""
     if reader is None:
         return page
     cache: dict[str, str | None] = {}
@@ -173,18 +195,14 @@ def _enrich_product_interaction_page(
             cache[user_id] = _resolve_nickname(reader, user_id)
         return cache[user_id]
 
-    items = tuple(
-        item
-        if item.actor_name or not nickname(item.actor_id)
-        else replace(item, actor_name=nickname(item.actor_id))
-        for item in page.items
-    )
-    sessions = tuple(
-        session
-        if session.actor_name or not nickname(session.actor_id)
-        else replace(session, actor_name=nickname(session.actor_id))
-        for session in page.timeline.sessions
-    )
+    def enrich(record):
+        if not _is_identity_like_name(record.actor_name, record.actor_id):
+            return record
+        resolved = nickname(record.actor_id)
+        return record if resolved is None else replace(record, actor_name=resolved)
+
+    items = tuple(enrich(item) for item in page.items)
+    sessions = tuple(enrich(session) for session in page.timeline.sessions)
     return replace(
         page,
         items=items,
@@ -193,7 +211,12 @@ def _enrich_product_interaction_page(
 
 
 def _enrich_legacy_interaction_events(events, reader: StaffDeptPlugin | None):
-    """Backfill ``payload.author_name`` for historical Human interactions."""
+    """Backfill ``payload.author_name`` for historical Human interactions.
+
+    Applies the same identity-like rule as Product interactions so a historical
+    work number is replaced by the directory nickname while a real snapshot is
+    left untouched. The request body never supplies this value.
+    """
     if reader is None:
         return tuple(events)
     cache: dict[str, str | None] = {}
@@ -201,7 +224,9 @@ def _enrich_legacy_interaction_events(events, reader: StaffDeptPlugin | None):
     for event in events:
         if event.actor_type == "human":
             payload = dict(event.payload)
-            if not str(payload.get("author_name") or "").strip():
+            if _is_identity_like_name(
+                str(payload.get("author_name") or ""), event.actor_id
+            ):
                 actor_id = event.actor_id
                 if actor_id not in cache:
                     cache[actor_id] = _resolve_nickname(reader, actor_id)
