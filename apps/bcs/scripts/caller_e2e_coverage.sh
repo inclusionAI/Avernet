@@ -3,6 +3,9 @@ set -euo pipefail
 # Companion live-process story using the same instrumented target/profile pool.
 # The synthetic channel is linked only into a required-features test executable;
 # the ordinary BCS binary and production configuration remain unchanged.
+# The loopback app-identity plugin belongs to the shared Singlebox server.
+# These companion fixtures start their own server with a different binding.
+unset BCS_E2E_APP_IDENTITY
 bcs_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cov_runtime="$bcs_dir/target/cov-e2e/llvm-cov-target"
 mkdir -p "$cov_runtime" "$bcs_dir/target/tmp"
