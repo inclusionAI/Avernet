@@ -35,6 +35,7 @@ import { createEditorDraftCasRouter } from "@avernet/workflow/server/routes/edit
 import { EditorDraftCasService } from "@avernet/workflow/server/services/editor-draft-cas-service";
 import { readActivePackVersionFromRemote, readPackOperationFromRemote, reconcilePackOperationFromRemote } from "@avernet/workflow/server/services/pack-version-remote";
 import { createPackScriptsRouter } from "@avernet/workflow/server/routes/pack-scripts";
+import { createExecutableWorkflowsRouter } from "@avernet/workflow/server/routes/workflows-executable";
 import { readPackScriptsFromRemote } from "@avernet/workflow/server/services/pack-script-read-service";
 import { createWorkflowNodeStatsRouter } from "@avernet/workflow/server/routes/workflow-node-stats";
 import { createWorkflowVersionComparisonService } from "@avernet/workflow/server/services/workflow-version-comparison-service";
@@ -356,6 +357,11 @@ export function createClawWebBootstrap(options: { sessionRecovery?: SessionRecov
       app.use('/api/internal/runs', internalEngineRateLimit, engineAuth, ...(auditedRetry ? [auditedRetry.capabilities] : []), runsRouter);
       app.use("/api/internal/bot-workflow-permissions", internalEngineRateLimit, engineAuth, createInternalBotWorkflowPermissionsRouter(botPermRepo));
       const facadeRepo = new FacadeBindingRepository(db);
+      // Public Host has no trusted user/directory adapter for this discovery service.
+      app.use("/api/workflows", createExecutableWorkflowsRouter({
+        service: null,
+        resolvePrincipal: null,
+      }));
       // The public development identity can come from an unverified cookie.
       // Do not expose scripts until a verified principal and Pack ACL exist.
       app.use("/api/workflows", createPackScriptsRouter({
