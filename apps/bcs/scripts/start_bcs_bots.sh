@@ -582,6 +582,11 @@ case "${1:-start}" in
             bcs_resolve_local_principal_env || exit $?
         fi
 
+        # Re-verify tools before any persisted state: missing prerequisites
+        # must not rewrite `ports.env` or overwrite bot workspace files with
+        # fresh templates even when preservation mode is requested.
+        check_prerequisites || exit 1
+
         if [ "$BCS_BOT_PORT_AUTO" = "1" ]; then
             load_bot_ports
             assign_bot_ports
