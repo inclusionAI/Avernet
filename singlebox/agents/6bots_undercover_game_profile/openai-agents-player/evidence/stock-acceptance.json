@@ -888,5 +888,37 @@
       "normal_human_actions": 5,
       "recovery_messages": 0
     }
+  },
+  "single_terminal_practice": {
+    "pilot": {
+      "receipt": {
+        "run": "sm-8e7f62b1-7cc3-409d-959e-96e78f64b6d8",
+        "sdk_finals": 2,
+        "speech_chars": 20,
+        "speech_violations": 0,
+        "vote": "我投2号",
+        "timing": {
+          "session_created_at_ms": 1796631671000,
+          "run_created_at_ms": 1796631770723,
+          "run_completed_at_ms": 1796631804342,
+          "elapsed_seconds": 133.342,
+          "within_30_minutes": true
+        }
+      },
+      "same_on_reread": true,
+      "other_five_same_pid": true,
+      "six_registered_seats_active_after_restore": true,
+      "fresh_venv": true,
+      "original_xiaoman_restarted": true,
+      "command_sha256": "d6780f7c1d88ded88562dbc9f329097d1c0a23e6fd116209081332d8f46a7f23",
+      "operator": "developer simulation",
+      "entry_conditions": {
+        "registered_seats": 6,
+        "installed_model": "local Qwen3.5 9B",
+        "dependency_cache": true,
+        "fresh_virtual_environment": true
+      }
+    },
+    "measurement": "BCS session creation to completion of both real SDK nodes. The original gateway is restored afterwards."
   }
 }
