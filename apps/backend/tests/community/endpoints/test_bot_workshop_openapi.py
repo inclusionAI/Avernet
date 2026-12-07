@@ -17,11 +17,18 @@ from agentclaw.community.api.device_service import DeviceServiceProtocol
 from agentclaw.community.api.health_diagnosis_service import (
     HealthDiagnosisServiceProtocol,
 )
+from agentclaw.community.api.publish_approval import (
+    ApprovalResult,
+    PublishApprovalServiceProtocol,
+)
 from agentclaw.community.core.repository.protocols.bot import BotRepository
 from agentclaw.community.core.repository.protocols.publishing import (
     BotPublishRepositoryProtocol,
 )
 from agentclaw.community.core.service_bot.repository.models import PublishStatus
+from agentclaw.community.core.service_bot.services.publish_approval_service import (
+    PublishApprovalService,
+)
 from agentclaw.community.utils.env_utils import get_current_env
 from agentclaw.community.utils.gateway_principal_config import (
     init_principal_verifier_config,
@@ -139,6 +146,42 @@ def _seed_service_bot(world) -> None:
             "get_instances_by_bot": _instances,
             "restart_device_by_bot": _restart,
         },
+    )
+
+
+def _seed_service_bot_with_scale_approval(world) -> None:
+    _seed_service_bot(world)
+
+    async def _request_scale_approval(
+        _self,
+        _publish_record,
+        *,
+        operator: str,
+        current_count: int,
+        delta: int,
+        target_count: int,
+    ):
+        return ApprovalResult(
+            should_approval=True,
+            status="PROCESSING",
+            approval={
+                "puid": "scale-puid-1",
+                "action": "scale",
+                "status": "PROCESSING",
+                "approval_url": "https://approval.example/scale-1",
+                "current_count": current_count,
+                "delta": delta,
+                "target_count": target_count,
+                "operator_id": operator,
+            },
+            message="审批中",
+        )
+
+    bind_overrides(
+        world,
+        PublishApprovalService,
+        {"request_scale_approval": _request_scale_approval},
+        also_bind=(PublishApprovalServiceProtocol,),
     )
 
 
@@ -261,6 +304,59 @@ def restart_container_ok():
 )
 def restart_container_unknown_bot():
     """The owner check runs before an instance id can be acted on."""
+
+
+@endpoint_test(
+    method="POST",
+    path="/openapi/v1/bots/{bot_id}/containers/scale",
+    scenario="requests_owner_scale_approval",
+    input=CaseInput(
+        path_params={"bot_id": _SERVICE_BOT},
+        query_params=_QUERY,
+        headers=_HEADERS,
+        json_body={"delta": 1},
+    ),
+    seed=_seed_service_bot_with_scale_approval,
+    expect=ExpectSuccess(
+        status=202,
+        json_contains={
+            "code": 202000,
+            "data": {
+                "bot_id": _SERVICE_BOT,
+                "accepted": True,
+                "current_count": 1,
+                "delta": 1,
+                "target_count": 2,
+                "approval": {
+                    "status": "PROCESSING",
+                    "approval_url": "https://approval.example/scale-1",
+                    "current_count": 1,
+                    "delta": 1,
+                    "target_count": 2,
+                },
+            },
+        },
+    ),
+)
+def scale_container_ok():
+    """The live count is frozen and the request waits for approval."""
+
+
+@endpoint_test(
+    method="POST",
+    path="/openapi/v1/bots/{bot_id}/containers/scale",
+    scenario="rejects_zero_delta",
+    input=CaseInput(
+        path_params={"bot_id": _SERVICE_BOT},
+        query_params=_QUERY,
+        headers=_HEADERS,
+        json_body={"delta": 0},
+    ),
+    seed=_seed_service_bot,
+    expect=ExpectError(status=422, json_contains={"data": None}),
+)
+def scale_container_rejects_zero_delta():
+    """A zero delta cannot be represented as an approval request."""
 
 
 # Health diagnostics
