@@ -1,0 +1,16 @@
+apps/backend/src/agentclaw/corp/core/devices/services/passport_recovery.py
+  h_109ba21d0fda5e 91-94,185,254
+apps/backend/tests/corp/core/devices/services/test_passport_recovery.py
+  h_109ba21d0fda5e 385-390
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "aec5a201e2afc5ee1c15d3257fe2ef33d4c0e677",
+  "prompts": {},
+  "humans": {
+    "h_109ba21d0fda5e": {
+      "author": "卷瓜 <juangua.swj@antgroup.com>"
+    }
+  }
+}

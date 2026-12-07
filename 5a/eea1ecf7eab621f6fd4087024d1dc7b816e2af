@@ -1,0 +1,33 @@
+apps/backend/tests/community/core/cron/services/test_cron_preparation_concurrency.py
+  s_ec603c6c283c9a::t_f55c177dded022 1-285,287-313,315-318
+  s_ec603c6c283c9a::t_fa4d470840be4d 286
+  s_ec603c6c283c9a::t_e4f5236a41a0c5 314
+apps/backend/src/agentclaw/community/core/cron/README.md
+  s_ec603c6c283c9a::t_229e09b8f9e8b9 87-96
+apps/backend/specs/2026-12-03-cron-query-concurrency/001-spec-output.md
+  s_ec603c6c283c9a::t_0eb2b6f91a4280 1-140
+apps/backend/specs/2026-12-03-cron-query-concurrency/003-review-report.md
+  s_ec603c6c283c9a::t_1816faf818aeed 1-93
+apps/backend/src/agentclaw/community/core/cron/services/cron_runtime_targets.py
+  s_ec603c6c283c9a::t_2b5c6ddefcd904 11,142,145-155,158-162,514-534
+apps/backend/specs/2026-12-03-cron-query-concurrency/003b-regression-report.md
+  s_ec603c6c283c9a::t_1113f0b1280c8c 1-90
+apps/backend/specs/2026-12-03-cron-query-concurrency/002-code-report.md
+  s_ec603c6c283c9a::t_5fe62dde7f7222 1-81
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "5aeea1ecf7eab621f6fd4087024d1dc7b816e2af",
+  "prompts": {},
+  "sessions": {
+    "s_ec603c6c283c9a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a239e1-4794-7dc3-9f4a-32c9d26164bc",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": null
+    }
+  }
+}
