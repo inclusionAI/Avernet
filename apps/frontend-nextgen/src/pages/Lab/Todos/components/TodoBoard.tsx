@@ -50,7 +50,7 @@ export function TodoBoard({
       {
         id: 'title',
         header: '标题',
-        width: '24%',
+        width: '28%',
         cell: (todo) => <p className="m-0 truncate text-sm font-medium text-foreground">{todo.title}</p>,
       },
       {
@@ -79,7 +79,7 @@ export function TodoBoard({
       {
         id: 'executor',
         header: '执行方',
-        width: '14%',
+        width: '16%',
         cell: (todo) => (
           <div className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
             {todo.templateId ? <Workflow className="size-3.5 shrink-0" aria-hidden /> : <Bot className="size-3.5 shrink-0" aria-hidden />}
@@ -90,32 +90,26 @@ export function TodoBoard({
       {
         id: 'owner',
         header: '负责人',
-        width: '11%',
+        width: '13%',
         cell: (todo) => <span className="truncate text-xs text-foreground">{todo.ownerName || todo.ownerId || '—'}</span>,
       },
       {
         id: 'source',
         header: '创建方式',
-        width: '9%',
+        width: '10%',
         cell: (todo) => <span className="text-xs text-muted-foreground">{sourceName(todo)}</span>,
       },
       {
         id: 'createdAt',
         header: '创建时间',
-        width: '11%',
+        width: '13%',
         cell: (todo) => <span className="text-xs text-muted-foreground">{formatDateTime(todo.createdAt)}</span>,
       },
       {
         id: 'updatedAt',
         header: '更新时间',
-        width: '11%',
-        cell: (todo) => <span className="text-xs text-muted-foreground">{formatDateTime(todo.updatedAt)}</span>,
-      },
-      {
-        id: 'completedAt',
-        header: '完成时间',
         width: '10%',
-        cell: (todo) => <span className="text-xs text-muted-foreground">{formatDateTime(todo.completedAt)}</span>,
+        cell: (todo) => <span className="text-xs text-muted-foreground">{formatDateTime(todo.updatedAt)}</span>,
       },
     ],
     [],
@@ -144,7 +138,7 @@ export function TodoBoard({
         rows={todos}
         getRowKey={(todo) => todo.todoId}
         onRowClick={(todo) => onSelect(todo.todoId)}
-        minWidth="min-w-[1280px]"
+        minWidth="min-w-[1120px]"
         rowHeight="h-14"
         empty={<div className="py-10 text-sm text-muted-foreground">没有符合条件的待办</div>}
       />
