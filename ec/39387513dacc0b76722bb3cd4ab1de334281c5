@@ -1,0 +1,20 @@
+simulator/docs/import-bot.md
+  h_a129abc57ede46 16,18
+simulator/scripts/import-bot.py
+  h_a129abc57ede46 35,870
+simulator/tests/test_conf_user_id.py
+  h_a129abc57ede46 49-51
+simulator/tests/test_import_bot.py
+  h_a129abc57ede46 508-509,532-533,564-567
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "ec39387513dacc0b76722bb3cd4ab1de334281c5",
+  "prompts": {},
+  "humans": {
+    "h_a129abc57ede46": {
+      "author": "毅舒 <aiyi.ay@antgroup.com>"
+    }
+  }
+}
