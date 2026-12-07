@@ -56,7 +56,7 @@ class RuntimeSandboxInstanceProbe(SandboxInstanceProbe):
             )
             trace_id = None
         try:
-            observation = self._observe(sandbox_id)
+            observation = self._observe(sandbox_id, probe_id=probe_id)
         except Exception as exc:
             logger.error(
                 "sandbox_probe.unexpected_error sandbox_id=%s trace_id=%s probe_id=%s exception_type=%s",
@@ -87,9 +87,9 @@ class RuntimeSandboxInstanceProbe(SandboxInstanceProbe):
             )
         return replace(observation, trace_id=trace_id, probe_id=probe_id)
 
-    def _observe(self, sandbox_id: str) -> SandboxEngineObservation:
+    def _observe(self, sandbox_id: str, *, probe_id: str) -> SandboxEngineObservation:
         try:
-            status = self._read(sandbox_id, _STATUS_PATH)
+            status = self._read(sandbox_id, _STATUS_PATH, probe_id=probe_id)
             engine = status.get("engine")
             if engine == "aicoding":
                 return _observe_aicoding(status)
@@ -113,7 +113,7 @@ class RuntimeSandboxInstanceProbe(SandboxInstanceProbe):
                     engine,
                     "adapter_engine_status",
                 )
-            return self._probe_claude_code_gateway(sandbox_id)
+            return self._probe_claude_code_gateway(sandbox_id, probe_id=probe_id)
         except _ProbeFailure as exc:
             if exc.reason == "runtime_not_supported":
                 return SandboxEngineObservation("unsupported", exc.reason)
@@ -121,9 +121,13 @@ class RuntimeSandboxInstanceProbe(SandboxInstanceProbe):
                 "unknown", exc.reason, upstream_http_status=exc.http_status
             )
 
-    def _probe_claude_code_gateway(self, sandbox_id: str) -> SandboxEngineObservation:
+    def _probe_claude_code_gateway(
+        self, sandbox_id: str, *, probe_id: str
+    ) -> SandboxEngineObservation:
         try:
-            health = self._read(sandbox_id, _CLAUDE_CODE_HEALTH_PATH, port=RELAY_PORT)
+            health = self._read(
+                sandbox_id, _CLAUDE_CODE_HEALTH_PATH, probe_id=probe_id, port=RELAY_PORT
+            )
         except _ProbeFailure as exc:
             return SandboxEngineObservation(
                 "unknown",
@@ -144,15 +148,16 @@ class RuntimeSandboxInstanceProbe(SandboxInstanceProbe):
         )
 
     def _read(
-        self, sandbox_id: str, path: str, *, port: int = BOLT_PORT
+        self, sandbox_id: str, path: str, *, probe_id: str, port: int = BOLT_PORT
     ) -> dict[str, Any]:
         try:
-            return self._read_checked(sandbox_id, path, port=port)
+            return self._read_checked(sandbox_id, path, probe_id=probe_id, port=port)
         except _ProbeFailure as exc:
             logger.warning(
-                "sandbox_probe.validation_failed sandbox_id=%s port=%s path=%s "
+                "sandbox_probe.validation_failed sandbox_id=%s probe_id=%s port=%s path=%s "
                 "stage=%s outcome=failed reason=%s http_status=%s",
                 sandbox_id,
+                probe_id,
                 port,
                 path,
                 exc.stage,
@@ -162,7 +167,7 @@ class RuntimeSandboxInstanceProbe(SandboxInstanceProbe):
             raise
 
     def _read_checked(
-        self, sandbox_id: str, path: str, *, port: int = BOLT_PORT
+        self, sandbox_id: str, path: str, *, probe_id: str, port: int = BOLT_PORT
     ) -> dict[str, Any]:
         # Validate internal callers too; no caller input is interpolated into shell.
         match = _SANDBOX_PATTERN.fullmatch(sandbox_id)
@@ -175,9 +180,10 @@ class RuntimeSandboxInstanceProbe(SandboxInstanceProbe):
             raise _ProbeFailure("invalid_probe_target", stage="target_validation")
         raw_id, tenant = match.groups()
         logger.info(
-            "sandbox_probe.validation sandbox_id=%s raw_sandbox_id=%s tenant_idx=%s "
+            "sandbox_probe.validation sandbox_id=%s probe_id=%s raw_sandbox_id=%s tenant_idx=%s "
             "port=%s path=%s stage=target_validation outcome=passed transport=sdk",
             sandbox_id,
+            probe_id,
             raw_id,
             int(tenant or 0),
             port,
@@ -202,17 +208,19 @@ class RuntimeSandboxInstanceProbe(SandboxInstanceProbe):
         except Exception as exc:
             # SDK exceptions may include credentials; log type, never raw text.
             logger.warning(
-                "sandbox_probe.sdk_execution_failed sandbox_id=%s port=%s path=%s exception_type=%s",
+                "sandbox_probe.sdk_execution_failed sandbox_id=%s probe_id=%s port=%s path=%s exception_type=%s",
                 sandbox_id,
+                probe_id,
                 port,
                 path,
                 type(exc).__name__,
             )
             raise _ProbeFailure("sdk_execution_failed", stage="sdk_execute") from exc
         logger.info(
-            "sandbox_probe.execution_result sandbox_id=%s port=%s path=%s "
+            "sandbox_probe.execution_result sandbox_id=%s probe_id=%s port=%s path=%s "
             "exit_code=%s sdk_error_present=%s stdout_present=%s stderr_present=%s",
             sandbox_id,
+            probe_id,
             port,
             path,
             result.exit_code,
@@ -253,9 +261,10 @@ class RuntimeSandboxInstanceProbe(SandboxInstanceProbe):
         if not isinstance(payload, dict):
             raise _ProbeFailure("invalid_response", http_status, stage="json_object")
         logger.info(
-            "sandbox_probe.validation sandbox_id=%s port=%s path=%s "
+            "sandbox_probe.validation sandbox_id=%s probe_id=%s port=%s path=%s "
             "stage=response_validation outcome=passed http_status=%s json_object=true",
             sandbox_id,
+            probe_id,
             port,
             path,
             http_status,
