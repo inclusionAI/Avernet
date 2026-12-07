@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 from datetime import datetime, timezone
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -641,6 +642,12 @@ def test_create_todo_validates_executor_compatibility(
 @pytest.mark.asyncio
 async def test_create_todo_maps_dima_source_identity():
     service = _RecordedService()
+    captured: dict[str, Any] = {}
+
+    class _Importer:
+        def import_dima_todo(self, **kwargs):
+            captured.update(kwargs)
+            return SimpleNamespace(todo=_todo(), error_code=None)
 
     await create_todo(
         body=CreateTodoRequest(
@@ -665,9 +672,10 @@ async def test_create_todo_maps_dima_source_identity():
         principal={"user_id": "human_1"},
         user_id="human_1",
         service=service,
+        product_service=_Importer(),
     )
 
-    assert service.calls[-1]["source"] == TodoSourceInput(
+    assert captured["item"].source == TodoSourceInput(
         source_type="dima",
         container_id="P1",
         item_id="work_1",
@@ -675,6 +683,8 @@ async def test_create_todo_maps_dima_source_identity():
         updated_at="2026-11-20T12:00:00Z",
         metadata={"processor_id": "149844", "processor_name": "张三"},
     )
+    assert captured["trigger"].trigger_type.value == "manual"
+    assert captured["trigger"].imported_by == "human_1"
 
 
 def test_create_todo_rejects_non_string_dima_source_metadata():

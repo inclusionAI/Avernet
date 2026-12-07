@@ -34,6 +34,7 @@ from agentclaw.community.core.task.todos.models import (
     TodoStatus,
 )
 from agentclaw.community.core.task.todos.source_models import TodoSourceInput
+from agentclaw.community.core.task.todos.import_models import TodoImportAuditInput
 from agentclaw.community.core.task.todos.stage_models import (
     TodoParticipantBinding,
     TodoParticipantBindingInput,
@@ -82,6 +83,7 @@ class TodoTemplateCreationService(TodoTemplateCreationServiceProtocol):
         description: str,
         bindings: Mapping[str, object],
         source: TodoSourceInput | None = None,
+        import_audit: TodoImportAuditInput | None = None,
         env: str | None = None,
     ) -> TodoRecord:
         space_id = self._positive_int(space_id, "space_id")
@@ -161,6 +163,7 @@ class TodoTemplateCreationService(TodoTemplateCreationServiceProtocol):
             participant_bindings=tuple(concrete.values()),
             stages=stages,
             source=source,
+            import_audit=import_audit,
         )
 
     def _resolve_bindings(

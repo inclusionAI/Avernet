@@ -7,6 +7,10 @@ from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
 if TYPE_CHECKING:
     from agentclaw.community.core.task.todos.models import TodoRecord
+    from agentclaw.community.core.task.todos.import_models import (
+        TodoImportAuditInput,
+        TodoImportTriggerContext,
+    )
     from agentclaw.community.core.task.todos.product_creation_models import (
         EnsureProductColletResult,
         TodoDimaImportItem,
@@ -32,8 +36,22 @@ class TodoProductCreationServiceProtocol(Protocol):
         executor: TodoExecutorSelection,
         owner: TodoOwnerInput,
         source: TodoSourceInput | None = None,
+        import_audit: TodoImportAuditInput | None = None,
         env: str | None = None,
     ) -> TodoRecord: ...
+
+    @abstractmethod
+    def import_dima_todo(
+        self,
+        *,
+        space_id: int,
+        actor_id: str,
+        executor: TodoExecutorSelection,
+        owner: TodoOwnerInput,
+        item: TodoDimaImportItem,
+        trigger: TodoImportTriggerContext | None = None,
+        env: str | None = None,
+    ) -> TodoDimaImportResult: ...
 
     @abstractmethod
     async def import_dima_todos(
@@ -44,6 +62,7 @@ class TodoProductCreationServiceProtocol(Protocol):
         executor: TodoExecutorSelection,
         owner: TodoOwnerInput,
         items: tuple[TodoDimaImportItem, ...],
+        trigger: TodoImportTriggerContext | None = None,
         env: str | None = None,
     ) -> tuple[TodoDimaImportResult, ...]: ...
 

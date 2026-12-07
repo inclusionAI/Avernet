@@ -103,6 +103,13 @@ class TodoRecord:
     product_collet_id: int | None = None
     source_type: TodoSourceType = "manual"
     completed_at: datetime | None = None
+    source_container_id: str | None = None
+    source_status: str | None = None
+    source_owner_id: str = ""
+    source_owner_name: str = ""
+    priority: str | None = None
+    import_trigger_type: str | None = None
+    imported_by: str = ""
 
 
 @dataclass(frozen=True)

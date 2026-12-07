@@ -236,7 +236,7 @@ class TodoAutoImportCheckpointRequest(BaseModel):
     source_updated_at: datetime = Field(
         description="Timezone-aware update time of the processed Dima work-item version."
     )
-    status: Literal["imported", "skipped", "failed", "duplicate"] = Field(
+    status: Literal["imported", "updated", "skipped", "failed", "duplicate"] = Field(
         description="Outcome recorded for this Dima work-item version."
     )
     todo_id: str | None = Field(
@@ -263,7 +263,7 @@ class TodoAutoImportProgressResponse(BaseModel):
     source_updated_at: str = Field(
         description="Processed source update time in ISO 8601 format."
     )
-    status: Literal["imported", "skipped", "failed", "duplicate"] = Field(
+    status: Literal["imported", "updated", "skipped", "failed", "duplicate"] = Field(
         description="Persisted processing outcome for this source version."
     )
     todo_id: str | None = Field(

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from typing import TYPE_CHECKING
 
 from sqlalchemy import (
     BigInteger,
@@ -23,6 +24,11 @@ from agentclaw.community.core.task.todos.artifact_models import (
     TodoExecutionRecord,
     TodoExecutionStatus,
 )
+
+if TYPE_CHECKING:
+    from agentclaw.community.core.task.todos.import_models import (
+        TodoImportAuditRecord,
+    )
 from agentclaw.community.core.task.todos.auto_import_models import (
     TodoAutoImportProgressRecord,
     TodoAutoImportProgressStatus,
@@ -373,8 +379,16 @@ class TodoSourceBindingModel(Base):
     source_item_id = Column(String(128), nullable=False)
     source_url = Column(String(2048), nullable=True)
     source_updated_at = Column(String(128), nullable=True)
+    source_owner_id = Column(String(256), nullable=True)
+    source_owner_name = Column(String(256), nullable=True)
+    source_status = Column(String(64), nullable=True)
+    source_priority = Column(String(32), nullable=True)
+    source_created_at = Column(String(128), nullable=True)
+    source_completed_at = Column(String(128), nullable=True)
     source_metadata_json = Column(Text, nullable=True, default="{}")
     imported_by = Column(String(256), nullable=False)
+    trigger_type = Column(String(16), nullable=True)
+    rule_id = Column(String(64), nullable=True)
     env = Column(String(20), nullable=False, default=get_current_env)
     avernet_tenant = Column(String(64), nullable=False, server_default="teamclaw")
     gmt_create = Column(DateTime, nullable=False, server_default=func.now())
@@ -409,6 +423,103 @@ class TodoSourceBindingModel(Base):
         ),
     )
 
+
+class TodoImportAuditModel(Base):
+    """Append-only audit trail for one unified Dima import attempt."""
+
+    __tablename__ = "ac_todo_import_audit"
+
+    id = Column(
+        AutoIncrementBigInteger,
+        primary_key=True,
+        autoincrement=True,
+        nullable=False,
+    )
+    audit_id = Column(String(64), nullable=False)
+    todo_id = Column(String(64), nullable=True)
+    space_id = Column(AutoIncrementBigInteger, nullable=False)
+    source_type = Column(String(32), nullable=False)
+    source_container_id = Column(String(128), nullable=False)
+    source_item_id = Column(String(128), nullable=False)
+    trigger_type = Column(String(16), nullable=False)
+    imported_by = Column(String(256), nullable=False)
+    source_owner_id = Column(String(256), nullable=False, default="")
+    source_owner_name = Column(String(256), nullable=False, default="")
+    todo_owner_id = Column(String(256), nullable=False, default="")
+    todo_owner_name = Column(String(256), nullable=False, default="")
+    source_status = Column(String(64), nullable=True)
+    platform_status = Column(String(32), nullable=True)
+    priority = Column(String(32), nullable=True)
+    rule_id = Column(String(64), nullable=True)
+    outcome = Column(String(16), nullable=False)
+    error_code = Column(String(64), nullable=True)
+    error_detail = Column(Text, nullable=False, default="")
+    env = Column(String(20), nullable=False, default=get_current_env)
+    avernet_tenant = Column(String(64), nullable=False, server_default="teamclaw")
+    gmt_create = Column(DateTime, nullable=False, server_default=func.now())
+
+    __table_args__ = (
+        UniqueConstraint(
+            "avernet_tenant",
+            "env",
+            "audit_id",
+            name="uk_todo_import_audit_id",
+        ),
+        Index(
+            "idx_todo_import_audit_identity",
+            "avernet_tenant",
+            "env",
+            "space_id",
+            "source_type",
+            "source_item_id",
+            "gmt_create",
+        ),
+        Index(
+            "idx_todo_import_audit_trigger",
+            "avernet_tenant",
+            "env",
+            "trigger_type",
+            "imported_by",
+            "gmt_create",
+        ),
+        Index(
+            "idx_todo_import_audit_todo",
+            "avernet_tenant",
+            "env",
+            "todo_id",
+            "gmt_create",
+        ),
+    )
+
+    def to_record(self) -> "TodoImportAuditRecord":
+        from agentclaw.community.core.task.todos.import_models import (
+            TodoImportAuditRecord,
+            TodoImportOutcome,
+            TodoImportTriggerType,
+        )
+
+        return TodoImportAuditRecord(
+            audit_id=self.audit_id,
+            todo_id=self.todo_id,
+            space_id=self.space_id,
+            source_type=self.source_type,
+            source_container_id=self.source_container_id,
+            source_item_id=self.source_item_id,
+            trigger_type=TodoImportTriggerType(self.trigger_type),
+            imported_by=self.imported_by,
+            source_owner_id=self.source_owner_id or "",
+            source_owner_name=self.source_owner_name or "",
+            todo_owner_id=self.todo_owner_id or "",
+            todo_owner_name=self.todo_owner_name or "",
+            source_status=self.source_status,
+            platform_status=self.platform_status,
+            priority=self.priority,
+            rule_id=self.rule_id,
+            outcome=TodoImportOutcome(self.outcome),
+            error_code=self.error_code,
+            error_detail=self.error_detail or "",
+            created_at=self.gmt_create,
+        )
 
 class TodoAutoImportRuleModel(Base):
     """One user-owned configuration consumed by an external import Agent."""

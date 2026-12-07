@@ -185,6 +185,7 @@ class TodoDimaImportStatus(StrEnum):
     """One independently committed result for a Dima batch item."""
 
     IMPORTED = "imported"
+    UPDATED = "updated"
     DUPLICATE = "duplicate"
     FAILED = "failed"
 
@@ -208,3 +209,5 @@ class TodoDimaImportResult:
     product_runtime_status: TodoProductColletStatus
     error_code: str | None = None
     retryable: bool = False
+    audit_id: str | None = None
+    todo: "TodoRecord | None" = None

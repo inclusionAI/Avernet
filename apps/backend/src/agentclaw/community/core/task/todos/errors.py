@@ -78,6 +78,14 @@ class TodoSourceAlreadyImportedError(Conflict):
         self.existing_todo_id = existing_todo_id
 
 
+class TodoSourceImportError(InternalError):
+    """The unified import path could not create or refresh a Todo."""
+
+    def __init__(self, error_code: str, detail: str = "") -> None:
+        super().__init__(detail or error_code)
+        self.error_code = error_code
+
+
 class TodoAutoImportRuleNotFoundError(NotFound):
     """The automatic Dima import rule is outside the caller's scope."""
 

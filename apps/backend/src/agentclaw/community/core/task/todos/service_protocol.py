@@ -15,6 +15,11 @@ from agentclaw.community.core.task.todos.models import (
     TodoStatus,
 )
 from agentclaw.community.core.task.todos.product_creation_models import TodoOwnerInput
+from agentclaw.community.core.task.todos.import_models import (
+    TodoImportAuditInput,
+    TodoImportAuditRecord,
+    TodoImportTriggerType,
+)
 from agentclaw.community.core.task.todos.source_models import TodoSourceInput
 from agentclaw.community.core.task.todos.stage_models import TodoStageRecord
 
@@ -42,6 +47,20 @@ class TodoServiceProtocol(Protocol):
     ) -> TodoRecord: ...
 
     @abstractmethod
+    def list_import_audits(
+        self,
+        *,
+        actor_id: str,
+        space_id: int | None = None,
+        todo_id: str | None = None,
+        source_item_id: str | None = None,
+        trigger_type: TodoImportTriggerType | str | None = None,
+        imported_by: str | None = None,
+        limit: int = 100,
+        env: str | None = None,
+    ) -> tuple[TodoImportAuditRecord, ...]: ...
+
+    @abstractmethod
     def create_todo(
         self,
         *,
@@ -52,6 +71,7 @@ class TodoServiceProtocol(Protocol):
         bot_id: str,
         owner: TodoOwnerInput | None = None,
         source: TodoSourceInput | None = None,
+        import_audit: TodoImportAuditInput | None = None,
         env: str | None = None,
     ) -> TodoRecord: ...
 
