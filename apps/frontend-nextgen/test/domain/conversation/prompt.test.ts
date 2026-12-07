@@ -31,4 +31,12 @@ describe('readConversationPrompt', () => {
     expect(result).toBe(`${'a'.repeat(CONVERSATION_PROMPT_MAX_LENGTH)}…`);
     expect(result).toHaveLength(CONVERSATION_PROMPT_MAX_LENGTH + 1);
   });
+
+  it('does not split surrogate pairs when truncating', () => {
+    const emoji = '😀';
+    const long = emoji.repeat(CONVERSATION_PROMPT_MAX_LENGTH + 1);
+    const result = readConversationPrompt(new URLSearchParams({ prompt: long }));
+    expect(result).toBe(`${emoji.repeat(CONVERSATION_PROMPT_MAX_LENGTH)}…`);
+    expect(result).not.toContain('\uFFFD');
+  });
 });

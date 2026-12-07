@@ -15,6 +15,11 @@ import type { ChatBotView } from '@/services/workspace/botSessionService';
 import { workspaceService } from '@/services/workspace/workspaceService';
 import { useSpaceContextStore } from '@/stores/spaceContextStore';
 import { useWorkspaceStore } from '@/stores/workspaceStore';
+import {
+  clearPersistedConversationPrompt,
+  persistConversationPrompt,
+  readPersistedConversationPrompt,
+} from '@/utils/conversationPromptStorage';
 import { history, useLocation } from '@umijs/max';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
@@ -42,10 +47,27 @@ export default function ConversationPage(): JSX.Element {
   const userId = human?.userId ?? null;
   const location = useLocation();
 
-  // 外部链接直达会话时携带的 ?prompt= 只在页面挂载时捕获一次:会话 URL 双向同步随后会把
-  // query 规范化并丢掉未知参数,不能再依赖之后读取 location。空值/纯空白在纯函数里归一为 null。
-  const [initialPrompt, setInitialPrompt] = useState<string | null>(() => readConversationPrompt(location.search));
-  const clearInitialPrompt = useCallback(() => setInitialPrompt(null), []);
+  // 外部链接直达会话时携带的 ?prompt= 只消费一次:优先读 URL,登录硬跳转后从 sessionStorage
+  // 恢复(同一标签页、10 分钟 TTL)。空值/纯空白在纯函数里归一为 null。
+  const [initialPrompt, setInitialPrompt] = useState<string | null>(
+    () => readConversationPrompt(location.search) ?? readPersistedConversationPrompt(),
+  );
+  useEffect(() => {
+    const fromUrl = readConversationPrompt(location.search);
+    if (!fromUrl) return;
+    persistConversationPrompt(fromUrl);
+    setInitialPrompt(fromUrl);
+  }, [location.search]);
+  const clearInitialPrompt = useCallback(() => {
+    setInitialPrompt(null);
+    clearPersistedConversationPrompt();
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    if (!params.has('prompt')) return;
+    params.delete('prompt');
+    const query = params.toString();
+    history.replace(`${window.location.pathname}${query ? `?${query}` : ''}${window.location.hash}`);
+  }, []);
 
   // 登录用户变化才整仓重置;identityChanged 供切换瞬间停用旧用户会话装配(详见 hook)。
   const { identityChanged } = useConversationIdentityReset(userId);

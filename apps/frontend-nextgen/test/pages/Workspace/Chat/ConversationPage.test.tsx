@@ -256,6 +256,7 @@ afterEach(() => {
 beforeEach(() => {
   // 会话 Store 是模块级单例,测试间复位,避免选择/缓存串号。
   useConversationStore.setState({ ...conversationInitialState });
+  window.sessionStorage.clear();
   mockLocationSearch = '';
   mockUseBotChat.mockClear();
   for (const fn of [
@@ -436,6 +437,50 @@ describe('ConversationPage(Task 8 组合页)', () => {
       expect(stage).toHaveAttribute('data-draft', '请分析以下报错日志：T5_xxx 进行反思'),
     );
     expect(mockBotChat.send).not.toHaveBeenCalled();
+  });
+
+  it('登录回跳后从 sessionStorage 恢复一次性 prompt', async () => {
+    window.sessionStorage.setItem(
+      'teamclaw:conversation-prompt',
+      JSON.stringify({ prompt: '登录后继续分析 T5_xxx', savedAt: Date.now() }),
+    );
+    useConversationStore.setState({
+      ...conversationInitialState,
+      expandedBotIds: { 'bot-a:1': true },
+      originByManagedBotId: { 'bot-a:1': 'mine' },
+      selectedBotId: 'bot-a:1',
+      selectedSection: 'managed',
+      selectedOrigin: 'mine',
+      selectedScope: 'all',
+      selectedSessionId: 's1',
+      sessionsByBotId: {
+        'bot-a:1': {
+          botId: 'bot-a:1',
+          origin: 'mine',
+          scope: 'all',
+          sessions: {
+            ...emptyList,
+            items: [
+              {
+                sessionId: 's1',
+                botId: 'bot-a:1',
+                title: '我的会话',
+                messageCount: 3,
+                gmtModified: '',
+                gmtCreate: '',
+              },
+            ],
+          },
+          friendDirectory: { items: [], loading: false, error: null },
+          friendGroups: {},
+        },
+      },
+    });
+
+    render(<ConversationPage />);
+
+    const stage = await screen.findByTestId('interactive-stage');
+    await waitFor(() => expect(stage).toHaveAttribute('data-draft', '登录后继续分析 T5_xxx'));
   });
 
   it('好友 Coding Bot 复用标准聊天舞台，但隐藏资源管理和副屏', async () => {

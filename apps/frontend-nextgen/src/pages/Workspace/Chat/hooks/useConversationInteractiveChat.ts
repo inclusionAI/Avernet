@@ -114,15 +114,50 @@ export function useConversationInteractiveChat(
   // 会话入口 URL 的 prompt 是一次性种子:等目标 Bot 就绪(深链目录解析完成)后写入草稿,
   // 再通知页面清除,避免同一 prompt 在页内切换会话/重挂载时被重复注入。
   const pendingPromptRef = useRef<string | null>(options.initialPrompt?.trim() ? options.initialPrompt : null);
+  const focusTimerRef = useRef<number | null>(null);
   const onInitialPromptConsumed = options.onInitialPromptConsumed;
   const targetId = target?.id ?? null;
+  // SPA 内导航可能更新入口 seed;同步到 ref,等目标就绪时消费。
+  useEffect(() => {
+    if (options.initialPrompt?.trim()) pendingPromptRef.current = options.initialPrompt;
+  }, [options.initialPrompt]);
   useEffect(() => {
     const pending = pendingPromptRef.current;
     if (!pending || !targetId) return;
     pendingPromptRef.current = null;
     setDraft(pending);
     onInitialPromptConsumed?.();
-  }, [targetId, onInitialPromptConsumed]);
+    // 预填后把焦点放回输入框并尽量把光标移到内容末尾(AC-1);DOM 编辑器就绪是异步的,
+    // 放到下一个宏任务里做,失败也不阻断发送。
+    if (typeof window === 'undefined') return;
+    focusTimerRef.current = window.setTimeout(() => {
+      const sender = inputRef.current;
+      if (!sender) return;
+      sender.focus();
+      const element = sender.nativeElement;
+      if (!element) return;
+      try {
+        const range = document.createRange();
+        range.selectNodeContents(element);
+        range.collapse(false);
+        const selection = window.getSelection();
+        selection?.removeAllRanges();
+        selection?.addRange(range);
+      } catch {
+        // 光标定位是增强项,失败时保留 focus 结果。
+      }
+    }, 0);
+  }, [targetId, onInitialPromptConsumed, inputRef, options.initialPrompt]);
+
+  useEffect(
+    () => () => {
+      if (focusTimerRef.current !== null && typeof window !== 'undefined') {
+        window.clearTimeout(focusTimerRef.current);
+        focusTimerRef.current = null;
+      }
+    },
+    [],
+  );
 
   const selectedChatBot = useMemo(
     () => (selectedSession ? options.chatBots.find((bot) => bot.botId === selectedSession.botId) ?? null : null),

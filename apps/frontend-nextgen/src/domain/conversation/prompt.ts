@@ -21,6 +21,8 @@ export function readConversationPrompt(input: URLSearchParams | string): string 
   const params = typeof input === 'string' ? new URLSearchParams(input) : input;
   const raw = params.get(CONVERSATION_PROMPT_PARAM);
   if (raw === null || raw.trim() === '') return null;
-  if (raw.length <= CONVERSATION_PROMPT_MAX_LENGTH) return raw;
-  return `${raw.slice(0, CONVERSATION_PROMPT_MAX_LENGTH)}…`;
+  // 按 Unicode code point 截断,避免把 emoji 等代理对切成孤立字符。
+  const chars = Array.from(raw);
+  if (chars.length <= CONVERSATION_PROMPT_MAX_LENGTH) return raw;
+  return `${chars.slice(0, CONVERSATION_PROMPT_MAX_LENGTH).join('')}…`;
 }
