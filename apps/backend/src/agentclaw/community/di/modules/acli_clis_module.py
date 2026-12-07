@@ -7,6 +7,8 @@ from injector import Injector, Module, inject, provider, singleton
 
 from agentclaw.community.api.acli_cli_service import AcliCliServiceProtocol
 from agentclaw.community.core.acli_clis.arca_port import ArcaAcliPort
+from agentclaw.community.core.acli_clis.bundle_commands import CliBundleCommandPort
+from agentclaw.community.core.acli_clis.bundle_packer import CliBundlePacker
 from agentclaw.community.api.cli_market_service import CliMarketServiceProtocol
 from agentclaw.community.core.acli_clis.managed_delivery import ManagedCliDelivery
 from agentclaw.community.core.acli_clis.repository.delivery import CliDeliveryRepository
@@ -37,6 +39,10 @@ from agentclaw.community.core.repository.protocols.bot import (
     BotCollabLockRepositoryProtocol,
     BotRepository,
 )
+from agentclaw.community.core.repository.implementations.skill_center.cli_bundle import (
+    CliBundleRepository,
+)
+from agentclaw.community.core.repository.protocols.cli_bundle import CliBundleRepositoryProtocol
 from agentclaw.community.core.repository.protocols.devices import DeviceBindingRepository
 from agentclaw.community.core.repository.protocols.identity import (
     CallerIdentityRepositoryProtocol,
@@ -53,8 +59,10 @@ from agentclaw.community.plugin_api.cache import CachePlugin
 from agentclaw.community.plugin_api.cli_center import CLICenterPlugin
 from agentclaw.community.plugin_api.database import DatabasePlugin
 from agentclaw.community.plugin_api.device_adapter_transport import DeviceAdapterTransport
-from agentclaw.community.plugin_api.http_client import QUALIFIER_GENERAL, HttpClient
+from agentclaw.community.plugin_api.http_client import QUALIFIER_BAAS, QUALIFIER_GENERAL, HttpClient
+from agentclaw.community.plugin_api.object_storage import CliBundleUrlSignerProtocol, ObjectStoragePlugin
 from agentclaw.community.plugin_api.passport import PassportPlugin
+from agentclaw.community.plugins.cli_bundle import BaasCliBundleCommands, StorageCliBundleSigner
 
 
 class _StageContexts:
@@ -94,6 +102,42 @@ class _StageContexts:
 
 class AcliClisModule(Module):
     """Compose ``AcliCliService``, its engine port and its task handlers."""
+
+    @singleton
+    @provider
+    @inject
+    def cli_bundle_repository(self, db: DatabasePlugin) -> CliBundleRepository:
+        return CliBundleRepository(db)
+
+    @provider
+    def cli_bundle_repository_protocol(
+        self, repository: CliBundleRepository
+    ) -> CliBundleRepositoryProtocol:
+        return repository
+
+    @singleton
+    @provider
+    def cli_bundle_signer(self, storage: ObjectStoragePlugin) -> CliBundleUrlSignerProtocol:
+        return StorageCliBundleSigner(storage)
+
+    @singleton
+    @provider
+    def cli_bundle_commands(
+        self, http: Annotated[HttpClient, QUALIFIER_BAAS], baas: cfg.BaasConfig,
+    ) -> CliBundleCommandPort:
+        return BaasCliBundleCommands(http, baas.tenant)
+
+    @singleton
+    @provider
+    def cli_bundle_packer(
+        self,
+        commands: CliBundleCommandPort,
+        signer: CliBundleUrlSignerProtocol,
+        repository: CliBundleRepositoryProtocol,
+    ) -> CliBundlePacker:
+        if isinstance(signer, StorageCliBundleSigner) and not signer.supports_put:
+            return CliBundlePacker(commands, None, repository)
+        return CliBundlePacker(commands, signer, repository)
 
     @singleton
     @provider

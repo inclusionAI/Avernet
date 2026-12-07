@@ -33,6 +33,26 @@ Spec: `apps/backend/specs/2026-10-21-acli-cli-operations/spec.md` (builds on
   Cancelling changes the operation and delivery status.
 - Database schema for managed delivery and ownership is in
   [the incremental DDL](../skill_center/sql/2026_12_06_managed_cli.sql).
+- **Managed CLI snapshots use Bot-scoped object keys.** `CliBundlePacker`
+  archives the stage runtime's `/opt/agentclaw` under the CLI install lock and
+  uploads bundles up to 500 MiB via a short-lived, write-once signed PUT.
+  The backend confirms the object exists before writing the current pointer
+  under tenant, environment, Bot, stage and platform. Apply the
+  [bundle DDL](../skill_center/sql/2026_12_07_managed_cli_bundle.sql) on existing
+  databases. The repository normalizes stage names to uppercase and stores
+  sorted, unique CLI codes.
+- **Callers supply a resolved stage runtime.** `pack_and_record_for_bot`
+  maintains the personal Bot or draft pointer and clears it for an empty CLI
+  set. `pack_for_publish` returns verified metadata for the publish workflow.
+  Callers own snapshot scheduling and expected CLI membership. Run these
+  synchronous methods off the event loop from an async worker. The default
+  command adapter uses the stage's BaaS Bot UUID and the same device affinity
+  as CLI delivery. BaaS can select a different device if the active device
+  set changes during packing. Its command provider must forward the PUT
+  credential through the command environment. Deployments can bind
+  `CliBundleCommandPort` for a fixed device or other runtimes and
+  `CliBundleUrlSignerProtocol` for a container-reachable object endpoint.
+  A store without signed PUT support skips packing.
 - **The market is independent of Bot runtimes.** The OpenAPI list and detail
   use `CliMarketService` and `CLICenterPlugin`. The default catalog is empty.
   Community deployments can set `user_config.cli_center.registry_config_path`
@@ -48,6 +68,10 @@ provides:
   - AcliCliService
   - AcliCliServiceProtocol
   - ManagedCliDelivery
+  - CliBundlePacker
+  - CliBundlePackResult
+  - CliBundleCommandPort
+  - build_cli_bundle_oss_key
   - AcliMarketSearch
   - CliMarketService
   - CliMarketServiceProtocol
@@ -65,6 +89,8 @@ consumes:
   - "DeviceAdapterTransport (plugin_api) — the hop to the engine's /api/cli/acli/* endpoints (teclaw: /api/v1/cli/acli/*)"
   - "TaskQueueService, HandlerRegistry, TaskQueueRepositoryProtocol (core.task_queue, core.repository) — the operations run as tasks"
   - "DatabasePlugin (plugin_api) — the ac_acli_operation rows"
+  - "CliBundleRepositoryProtocol (core.repository) — the current Bot bundle pointer"
+  - "CliBundleUrlSignerProtocol (plugin_api) — signed transfer and object confirmation"
   - "CLICenterPlugin (plugin_api) — public and published CLI catalog list and detail"
   - "HttpClient (plugin_api) — the general client, for the market's search API"
 consumed_by:
