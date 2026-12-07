@@ -1,0 +1,23 @@
+apps/evolverun/clawweb/public/modules/clawinsight/server/repositories/repair/session-recovery-quota-usage.ts
+  s_4e73bf4c8ae726::t_1987a340b58b48 16-17,21-23,25
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/__tests__/quota.mysql.test.ts
+  s_4e73bf4c8ae726::t_3d620465459408 8,92-112
+apps/evolverun/docs/clawweb/specs/clawinsight-session-recovery-quota.md
+  s_4e73bf4c8ae726::t_f13f72f59aa538 221-223,225-227,245
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "efa175092f4e54e910883c914c9d37b3f2dc504a",
+  "prompts": {},
+  "sessions": {
+    "s_4e73bf4c8ae726": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22fa0-a663-7f70-b031-ad45da927886",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "xieanyi.xay <xieanyi.xay@antgroup.com>"
+    }
+  }
+}

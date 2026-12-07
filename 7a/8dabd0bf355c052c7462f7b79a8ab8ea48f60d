@@ -1,0 +1,19 @@
+apps/bcs/specs/2026-12-02-agent-invoke-edge/spec.md
+  s_3b361afc842b5d::t_647c28e520bbb6 3,19,24,87-90,116,188-189,192,195,204-205,245-259,261-262,422,433-438,444,466,468-469,473-476
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "7a8dabd0bf355c052c7462f7b79a8ab8ea48f60d",
+  "prompts": {},
+  "sessions": {
+    "s_3b361afc842b5d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23058-049e-7b82-bcb2-dafb55d30e89",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "lifang-yangwang <lifang.shen@antgroup.com>"
+    }
+  }
+}

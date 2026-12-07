@@ -1,0 +1,52 @@
+apps/backend/docs/flows/README.md
+  h_8cf115709f234f 17
+apps/backend/docs/flows/default-eval-sandbox.md
+  h_8cf115709f234f 6,9,14-15,20,22,28-55
+apps/backend/src/agentclaw/corp/adapters/http/eval_connection/router.py
+  h_8cf115709f234f 121
+apps/backend/src/agentclaw/corp/core/default_env_bot/default_env_bot_service.py
+  h_8cf115709f234f 40,76-77,175-181,224-225,1017-1019,1022-1024,1030-1031,1357-1368,1375-1379,1489-1490
+apps/backend/src/agentclaw/corp/core/default_env_bot/eval_env_switch_config.py
+  h_8cf115709f234f 13-14,29-30,77-78,127-129,147-161
+apps/backend/src/agentclaw/corp/core/default_env_bot/eval_version_sync_service.py
+  h_8cf115709f234f 35,51,172-184,189-192,199-201,203,208,215,217-220,224-226,266-271,297,305
+apps/backend/src/agentclaw/corp/core/default_env_bot/readiness.py
+  h_8cf115709f234f 59,62-70
+apps/backend/src/agentclaw/corp/core/default_env_bot/repository/protocol.py
+  h_8cf115709f234f 79,208-211
+apps/backend/src/agentclaw/corp/di/modules/infrastructure/eval_connection.py
+  h_8cf115709f234f 3,9,12-13,15-19,21,29-79,81-90,100-119
+apps/backend/src/agentclaw/corp/plugins/eval_bot_version_repository.py
+  h_8cf115709f234f 138,142-143,477-479,481
+apps/backend/src/agentclaw/corp/plugins/eval_teardown_operation_runner.py
+  h_8cf115709f234f 1,3,5-9,12,15,17,20-53,55-57,61-75
+apps/backend/tests/corp/adapters/http/eval_connection/test_binding_id_access.py
+  h_8cf115709f234f 26-27,33-34,94-99,103,117-127,129,244-322
+apps/backend/tests/corp/core/default_env_bot/test_default_env_bot_di.py
+  h_8cf115709f234f 34-64,215
+apps/backend/tests/corp/core/default_env_bot/test_default_env_bot_service.py
+  h_8cf115709f234f 27-28,30,47,125,163-173,469,471,475-476,482,485,489,492,494,496-499,504,507-508,514,518,1009,1012,1776-1789,1791,1794-1810,2080,2429,2437,2439,2447,2450,2455,2458,2774-2775,2777-2780,3031-3041
+apps/backend/tests/corp/core/default_env_bot/test_default_publish_recovery.py
+  h_8cf115709f234f 16,186-187,194,203,206,320-321,329,793-794,807,812,995
+apps/backend/tests/corp/core/default_env_bot/test_eval_env_bot_service.py
+  h_8cf115709f234f 34-35,46,649-652,665-669,702-705,737-741,752
+apps/backend/tests/corp/core/default_env_bot/test_eval_env_switch_config.py
+  h_8cf115709f234f 5-6,10,424-464
+apps/backend/tests/corp/core/default_env_bot/test_eval_sandbox_tenant.py
+  h_8cf115709f234f 22,114,116,133,237,240,245,534-626
+apps/backend/tests/corp/core/default_env_bot/test_eval_version_sync_service.py
+  h_8cf115709f234f 46,304,317-320,326,342,447,469,472,490,506,543,605,948-979
+apps/backend/tests/corp/plugins/test_eval_teardown_ledger.py
+  h_8cf115709f234f 1,5,8,11,16-20,23,27,33,37,77,89-90,96,101-205,289,297-340
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "326a0566a34dcaaf24136b6c09300283e3d14bab",
+  "prompts": {},
+  "humans": {
+    "h_8cf115709f234f": {
+      "author": "david.zj <david.zj@antgroup.com>"
+    }
+  }
+}

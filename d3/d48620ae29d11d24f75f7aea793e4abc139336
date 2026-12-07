@@ -1,0 +1,22 @@
+apps/bcs-internal/crates/plugins/bcs-a2a-sofarpc/README.md
+  h_10f6235a5d078a 20,23-24,27-28
+apps/bcs-internal/crates/plugins/bcs-a2a-sofarpc/src/bcn.rs
+  h_10f6235a5d078a 23,50-69,115,131,153,158-169,174-177,182,187-191,214,220-234,242,283-300,324,349-362,375,396-397,408-414,426,436-437,445-456,461-462,471,474-475,508-510,522,533,549,552-565,571,579
+apps/bcs-internal/crates/plugins/bcs-a2a-sofarpc/src/triple.rs
+  h_10f6235a5d078a 15,33,64
+apps/bcs-internal/crates/plugins/bcs-a2a-sofarpc/tests/conformance.rs
+  h_10f6235a5d078a 283
+apps/bcs-internal/crates/plugins/bcs-a2a-sofarpc/tests/triple_wire.rs
+  h_10f6235a5d078a 92,111,173,215,233-253
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "d3d48620ae29d11d24f75f7aea793e4abc139336",
+  "prompts": {},
+  "humans": {
+    "h_10f6235a5d078a": {
+      "author": "卓人 <hx410025@antgroup.com>"
+    }
+  }
+}
