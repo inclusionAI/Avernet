@@ -502,19 +502,20 @@ def test_get_publish_progress_prefers_restart_workflow_for_online_stage(
     )
 
 
-def test_get_publish_progress_prefers_online_over_verify(deps, monkeypatch):
+def test_get_publish_progress_verify_track_reads_only_verify(deps, monkeypatch):
     monkeypatch.setattr(
         "agentclaw.community.core.service_bot.services.service_publication_facade.get_current_env",
         lambda: "dev",
     )
-    # Both stages carry a workflow id: online is preferred over verify, regardless
-    # of status (resolution no longer keys off status).
-    record_both = record(
+    # VALIDATING is on the verify track — only the verify workflow is read even
+    # when an online workflow also exists (e.g. a prior online release on the
+    # same record). Reading online here would surface the wrong stage.
+    verifying = record(
         1,
         PublishStatus.VALIDATING,
         ext={"publish": {"online": 7701, "verify": 6600}},
     )
-    deps.publish_repo.get_by_id.return_value = record_both
+    deps.publish_repo.get_by_id.return_value = verifying
 
     deps.facade.get_publish_progress(
         "bot-1",
@@ -524,7 +525,88 @@ def test_get_publish_progress_prefers_online_over_verify(deps, monkeypatch):
     )
 
     deps.flow_service.get_baas_publish_progress.assert_called_once_with(
+        baas_publish_id=6600,
+        include_devices=True,
+    )
+
+
+@pytest.mark.parametrize(
+    "status",
+    [PublishStatus.BUILDING, PublishStatus.BUILT, PublishStatus.VALIDATE_PUB],
+)
+def test_get_publish_progress_verify_track_statuses_read_verify(
+    deps, monkeypatch, status
+):
+    monkeypatch.setattr(
+        "agentclaw.community.core.service_bot.services.service_publication_facade.get_current_env",
+        lambda: "dev",
+    )
+    deps.publish_repo.get_by_id.return_value = record(
+        1, status, ext={"publish": {"verify": 6600}}
+    )
+
+    deps.facade.get_publish_progress("bot-1", 1, actor_id="member", owner_id="owner")
+
+    deps.flow_service.get_baas_publish_progress.assert_called_once_with(
+        baas_publish_id=6600,
+        include_devices=True,
+    )
+
+
+@pytest.mark.parametrize(
+    "status",
+    [PublishStatus.SUCCESS, PublishStatus.UPGRADED, PublishStatus.ONLINE_PUB],
+)
+def test_get_publish_progress_online_track_statuses_read_online(
+    deps, monkeypatch, status
+):
+    monkeypatch.setattr(
+        "agentclaw.community.core.service_bot.services.service_publication_facade.get_current_env",
+        lambda: "dev",
+    )
+    deps.publish_repo.get_by_id.return_value = record(
+        1, status, ext={"publish": {"online": 7701, "verify": 6600}}
+    )
+
+    deps.facade.get_publish_progress("bot-1", 1, actor_id="member", owner_id="owner")
+
+    deps.flow_service.get_baas_publish_progress.assert_called_once_with(
         baas_publish_id=7701,
+        include_devices=True,
+    )
+
+
+@pytest.mark.parametrize("status", [PublishStatus.FAILED, PublishStatus.RELEASED])
+def test_get_publish_progress_failed_or_released_prefers_online_then_verify(
+    deps, monkeypatch, status
+):
+    monkeypatch.setattr(
+        "agentclaw.community.core.service_bot.services.service_publication_facade.get_current_env",
+        lambda: "dev",
+    )
+    # FAILED/RELEASED lost stage identity: probe online first, fall back to verify.
+    with_online_and_verify = record(
+        1, status, ext={"publish": {"online": 7701, "verify": 6600}}
+    )
+    deps.publish_repo.get_by_id.return_value = with_online_and_verify
+
+    deps.facade.get_publish_progress("bot-1", 1, actor_id="member", owner_id="owner")
+
+    deps.flow_service.get_baas_publish_progress.assert_called_once_with(
+        baas_publish_id=7701,
+        include_devices=True,
+    )
+
+    # Same status, only verify present → fall back to verify.
+    deps.flow_service.get_baas_publish_progress.reset_mock()
+    deps.publish_repo.get_by_id.return_value = record(
+        1, status, ext={"publish": {"verify": 6600}}
+    )
+
+    deps.facade.get_publish_progress("bot-1", 1, actor_id="member", owner_id="owner")
+
+    deps.flow_service.get_baas_publish_progress.assert_called_once_with(
+        baas_publish_id=6600,
         include_devices=True,
     )
 

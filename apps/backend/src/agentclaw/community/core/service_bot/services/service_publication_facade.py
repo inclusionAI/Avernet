@@ -98,6 +98,28 @@ _DEPLOYING = {
     PublishStatus.ONLINE_PUB.value,
 }
 
+# Ordered candidate stages to probe for publish progress, keyed by publication
+# status. Each entry lists the stages whose ``ext["restart"][stage]`` /
+# ``ext["publish"][stage]`` slot may hold the BaaS workflow id for that status;
+# the facade probes them in order and reads the first present. BUILDING/BUILT
+# predate the verify release but ride the verify track (their eventual workflow
+# lands on verify); VALIDATING/VALIDATE_PUB are the verify track; SUCCESS/
+# UPGRADED/ONLINE_PUB are the online track. FAILED/RELEASED lost their stage
+# identity (the status no longer says verify-vs-online), so both stages are
+# probed online-first to still surface the last workflow's progress. DRAFT and
+# any unlisted status carry no BaaS publish workflow → 409.
+_PROGRESS_STAGE_ORDER: dict[str, tuple[PublishStage, ...]] = {
+    PublishStatus.BUILDING.value: (PublishStage.VERIFY,),
+    PublishStatus.BUILT.value: (PublishStage.VERIFY,),
+    PublishStatus.VALIDATE_PUB.value: (PublishStage.VERIFY,),
+    PublishStatus.VALIDATING.value: (PublishStage.VERIFY,),
+    PublishStatus.SUCCESS.value: (PublishStage.ONLINE,),
+    PublishStatus.UPGRADED.value: (PublishStage.ONLINE,),
+    PublishStatus.ONLINE_PUB.value: (PublishStage.ONLINE,),
+    PublishStatus.FAILED.value: (PublishStage.ONLINE, PublishStage.VERIFY),
+    PublishStatus.RELEASED.value: (PublishStage.ONLINE, PublishStage.VERIFY),
+}
+
 @dataclass(frozen=True)
 class _ServiceEditLockInfo:
     """Public lock projection enriched with service-draft applicability."""
@@ -800,17 +822,18 @@ class ServicePublicationFacade:
         """Return BaaS batched publish progress for one publication.
 
         Read-only: queries the BaaS publish-workflow progress and never advances
-        the publication. Resolves the BaaS publish workflow id stage-by-stage,
-        preferring ``online`` then falling back to ``verify``, and within either
-        stage reading the **restart** layer first then the **publish** layer. A
-        restart (``restart_mixin``) writes its fresh workflow id to
+        the publication. The stage to read is derived from the publication's
+        status (see ``_PROGRESS_STAGE_ORDER``) so a verify-track publication
+        never picks up an online workflow (or vice-versa) — the former
+        online-then-verify implicit pick would surface the wrong workflow while
+        the other stage's release was still being created. Within a stage the
+        **restart** layer is read first, then the **publish** layer: a restart
+        (``restart_mixin``) writes its fresh workflow id to
         ``ext["restart"][stage]`` while the original release's workflow stays in
-        ``ext["publish"][stage]`` (written by
-        ``PublishExtMixin.record_release_ext``), so a restart in flight is
-        tracked instead of the stale release. Resolution does not depend on the
-        publication's status — any record carrying a workflow id in either layer
-        is queryable, so a failed release still surfaces its failed-batch/device
-        details.
+        ``ext["publish"][stage]`` (written by ``PublishExtMixin.record_release_ext``),
+        so a restart in flight is tracked instead of the stale release. FAILED
+        and RELEASED lost their stage identity, so both stages are probed
+        online-first to still surface the last workflow's progress.
         """
         _, publication, _ = self._resolve_publication(
             bot_id,
@@ -818,11 +841,12 @@ class ServicePublicationFacade:
             actor_id=actor_id,
             owner_id=owner_id,
         )
+        stages = _PROGRESS_STAGE_ORDER.get(publication.status, ())
         ext = publication.ext or {}
         restart_info = ext.get("restart", {}) or {}
         publish_info = ext.get("publish", {}) or {}
         baas_publish_id = None
-        for stage in (PublishStage.ONLINE, PublishStage.VERIFY):
+        for stage in stages:
             baas_publish_id = restart_info.get(stage.value) or publish_info.get(stage.value)
             if baas_publish_id:
                 break
