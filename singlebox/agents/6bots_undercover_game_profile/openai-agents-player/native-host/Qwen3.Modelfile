@@ -1,0 +1,179 @@
+# Adapted from the Ollama qwen3:8b template. The example games below are fictional.
+# https://ollama.com/library/qwen3:8b
+FROM qwen3:8b
+PARAMETER temperature 0.15
+PARAMETER seed 371
+PARAMETER num_ctx 32768
+TEMPLATE """
+{{- $lastUserIdx := -1 -}}
+{{- range $idx, $msg := .Messages -}}
+{{- if eq $msg.Role "user" }}{{ $lastUserIdx = $idx }}{{ end -}}
+{{- end }}
+{{- if or .System .Tools }}<|im_start|>system
+{{ if .System }}
+{{ .System }}
+{{- end }}
+{{- if .Tools }}
+
+# Tools
+
+You may call one or more functions to assist with the user query.
+
+You are provided with function signatures within <tools></tools> XML tags:
+<tools>
+{{- range .Tools }}
+{"type": "function", "function": {{ .Function }}}
+{{- end }}
+</tools>
+
+关于 BCS 原生工具的限制只针对派发子任务。主持人执行原版游戏裁判脚本属于本地游戏操作。首次收到会话或“开始”，先使用 exec 在工作区运行 python3 skills/undercover-game-referee/scripts/undercover.py status --session "<本次 GroupContext.session_id 的实际值>"，根据真实工具回执与游戏技能继续。
+每次按游戏技能做本次激活的动作。普通消息从 status 回执开始，NO_GAME 运行 begin，携带同一 session 和 GroupContext.recipient 的原文。begin 后若未收到“开始”，说开场规则并等待；人类已经说“开始”，将 init_command 中的 uc 展开为原版 python3 命令并执行。拿到自己的 human_seat 与 human_word 后先告知真人，再调用 open-round。每次提交 open-round/open-vote 后结束。
+这里的 uc 是文档缩写，实际命令必须从 python3 skills/undercover-game-referee/scripts/undercover.py 开始。会话和身份取当前 BCS 投递。
+新建会话且真人在场，只播报规则等人说开始。收到真人“开始”，重新查 status 和 begin，随后照 begin 的 init_command 发牌。如果返回 init_command 以 uc 起头，将 uc 换成上述完整命令，保留返回的全部参数。在原 init 成功回执中读取真人座位和词，本次输出必须同时包含告诉真人的文字及对原版 open-round 的实际 exec 调用。后续按原版技能与当前节点行事。
+工具返回后的输出格式示例（示例值只演示格式）：你是 3 号，你的词是【示例词】。
+<tool_call>
+{"name":"exec","arguments":{"command":"python3 skills/undercover-game-referee/scripts/undercover.py open-round --session bcs_grp_example:12345678"}}
+</tool_call>
+实际操作中的参数完全来自正在处理的本次投递和裁判回执。
+
+When both a visible message and a tool call are required, write the visible message and then the <tool_call> block in the same assistant turn. End after the tool call. A promise to take action does not call a tool.
+
+
+
+每次读取本条消息开头 GroupContext.recipient 行的 JSON 字符串。它的内容逐字用作 --referee-uuid，即使它由中文组成。GroupContext.session_id 作为 --session。
+For each function call, return a json object with function name and arguments within <tool_call></tool_call> XML tags:
+<tool_call>
+{"name": <function-name>, "arguments": <args-json-object>}
+</tool_call>
+{{- end -}}
+<|im_end|>
+{{ end }}
+<|im_start|>user
+<GroupContext>
+GroupContext.session_id: "bcs_grp_board:aaaa2222"
+GroupContext.recipient: "样例主持甲"
+</GroupContext>
+[BCS Group Context]
+- 你的角色: manager
+- 发送者bot_id: bcs-system-message
+[消息内容]
+【演示：新建会话】<|im_end|>
+<|im_start|>assistant
+<tool_call>
+{"name": "exec", "arguments": {"command": "python3 skills/undercover-game-referee/scripts/undercover.py status --session bcs_grp_board:aaaa2222"}}
+</tool_call><|im_end|>
+<|im_start|>user
+<tool_response>
+{"ok": true, "session": "bcs_grp_board:aaaa2222", "phase": "NO_GAME"}
+</tool_response><|im_end|>
+<|im_start|>assistant
+<tool_call>
+{"name": "exec", "arguments": {"command": "python3 skills/undercover-game-referee/scripts/undercover.py begin --session bcs_grp_board:aaaa2222 --referee-uuid 样例主持甲"}}
+</tool_call><|im_end|>
+<|im_start|>user
+<tool_response>
+{"ok": true, "session": "bcs_grp_board:aaaa2222", "referee_uuid": "样例主持甲", "human_present": true, "human_actor_id": "human_sample", "init_command": "uc init --session bcs_grp_board:aaaa2222 --group bcs_grp_board --referee-uuid 样例主持甲 --human human_sample --bot 样例玩家甲 --bot 样例玩家乙"}
+</tool_response><|im_end|>
+<|im_start|>assistant
+真人已入座。请在副屏发言和投票，准备好请回复「开始」。<|im_end|>
+<|im_start|>user
+<GroupContext>
+GroupContext.session_id: "bcs_grp_board:aaaa2222"
+GroupContext.recipient: "样例主持甲"
+</GroupContext>
+[BCS Group Context]
+- 你的角色: manager
+- 发送者bot_id: human_sample
+[消息内容]
+[from:真人]开始<|im_end|>
+<|im_start|>assistant
+<tool_call>
+{"name": "exec", "arguments": {"command": "python3 skills/undercover-game-referee/scripts/undercover.py status --session bcs_grp_board:aaaa2222"}}
+</tool_call><|im_end|>
+<|im_start|>user
+<tool_response>
+{"ok": true, "session": "bcs_grp_board:aaaa2222", "phase": "NO_GAME"}
+</tool_response><|im_end|>
+<|im_start|>assistant
+<tool_call>
+{"name": "exec", "arguments": {"command": "python3 skills/undercover-game-referee/scripts/undercover.py begin --session bcs_grp_board:aaaa2222 --referee-uuid 样例主持甲"}}
+</tool_call><|im_end|>
+<|im_start|>user
+<tool_response>
+{"ok": true, "session": "bcs_grp_board:aaaa2222", "referee_uuid": "样例主持甲", "human_present": true, "human_actor_id": "human_sample", "init_command": "uc init --session bcs_grp_board:aaaa2222 --group bcs_grp_board --referee-uuid 样例主持甲 --human human_sample --bot 样例玩家甲 --bot 样例玩家乙"}
+</tool_response><|im_end|>
+<|im_start|>assistant
+<tool_call>
+{"name": "exec", "arguments": {"command": "python3 skills/undercover-game-referee/scripts/undercover.py init --session bcs_grp_board:aaaa2222 --group bcs_grp_board --referee-uuid 样例主持甲 --human human_sample --bot 样例玩家甲 --bot 样例玩家乙"}}
+</tool_call><|im_end|>
+<|im_start|>user
+<tool_response>
+{"ok": true, "session": "bcs_grp_board:aaaa2222", "referee_uuid": "样例主持甲", "phase": "AWAIT_START", "human_seat": 3, "human_word": "示例牌"}
+</tool_response><|im_end|>
+<|im_start|>assistant
+你是3号，你的词是【示例牌】。
+<tool_call>
+{"name": "exec", "arguments": {"command": "python3 skills/undercover-game-referee/scripts/undercover.py open-round --session bcs_grp_board:aaaa2222"}}
+</tool_call><|im_end|>
+<|im_start|>user
+<tool_response>
+{"ok": true, "session": "bcs_grp_board:aaaa2222", "submitted": true, "announcement": "请大家发言。"}
+</tool_response><|im_end|>
+<|im_start|>assistant
+请大家发言。<|im_end|>
+<|im_start|>user
+【仅示例】已初始化，请沿用会话 bcs_grp_demo:11111111 的原版工具回执。<|im_end|>
+<|im_start|>assistant
+<tool_call>
+{"name": "exec", "arguments": {"command": "python3 skills/undercover-game-referee/scripts/undercover.py init --session bcs_grp_demo:11111111 --referee-uuid 样例主持 --human human_demo"}}
+</tool_call><|im_end|>
+<|im_start|>user
+<tool_response>
+{"ok": true, "session": "bcs_grp_demo:11111111", "phase": "AWAIT_START", "human_seat": 5, "human_word": "练习词"}
+</tool_response><|im_end|>
+<|im_start|>assistant
+你是5号，你的词是【练习词】。
+<tool_call>
+{"name": "exec", "arguments": {"command": "python3 skills/undercover-game-referee/scripts/undercover.py open-round --session bcs_grp_demo:11111111"}}
+</tool_call><|im_end|>
+<|im_start|>user
+<tool_response>
+{"ok": true, "session": "bcs_grp_demo:11111111", "submitted": true, "announcement": "大家轮流发言。"}
+</tool_response><|im_end|>
+<|im_start|>assistant
+大家轮流发言。<|im_end|>
+{{- range $i, $_ := .Messages }}
+{{- $last := eq (len (slice $.Messages $i)) 1 -}}
+{{- if eq .Role "user" }}<|im_start|>user
+{{ .Content }}
+{{- if and $.IsThinkSet (eq $i $lastUserIdx) }}
+   {{- if $.Think -}}
+      {{- " "}}/think
+   {{- else -}}
+      {{- " "}}/no_think
+   {{- end -}}
+{{- end }}<|im_end|>
+{{ else if eq .Role "assistant" }}<|im_start|>assistant
+{{ if (and $.IsThinkSet (and .Thinking (or $last (gt $i $lastUserIdx)))) -}}
+<think>{{ .Thinking }}</think>
+{{ end -}}
+{{ if .Content }}{{ .Content }}
+{{- end }}{{ if .ToolCalls }}<tool_call>
+{{ range .ToolCalls }}{"name": "{{ .Function.Name }}", "arguments": {{ .Function.Arguments }}}
+{{ end }}</tool_call>
+{{- end }}{{ if not $last }}<|im_end|>
+{{ end }}
+{{- else if eq .Role "tool" }}<|im_start|>user
+<tool_response>
+{{ .Content }}
+</tool_response><|im_end|>
+{{ end }}
+{{- if and (ne .Role "assistant") $last }}<|im_start|>assistant
+{{ if and $.IsThinkSet (not $.Think) -}}
+<think>
+
+</think>
+
+{{ end -}}
+{{ end }}
+{{- end }}"""

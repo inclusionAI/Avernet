@@ -13,9 +13,12 @@ import threading
 import time
 from urllib.parse import urlsplit
 
+from native_calls import matches_native_call, repair_request, repaired_native_frame
+from native_referee import prepare_native
 from referee_model import ACTIONS, bind_decision, decision_request, observation
 from referee_turn import completion, next_move
 
+MAX_NATIVE_REPLY_BYTES = 2 * 1024 * 1024
 ROUTES = {"/v1/responses": "/responses", "/v1/chat/completions": "/chat/completions"}
 TEMPORARY = {429, 502, 503, 504}
 PERMANENT_ERRORS = {"insufficient_quota", "billing_hard_limit_reached", "billing_not_active",
@@ -85,6 +88,7 @@ class TableGateway(ThreadingHTTPServer):
         self.upstream_host = url.hostname
         self.upstream_port = url.port
         self.prefix = url.path.rstrip("/")
+        self.native_prefix = self.prefix.removesuffix("/v1") if loopback else None
         self.slots = threading.BoundedSemaphore(max_in_flight)
         self.sequence = count(1)
         super().__init__(("127.0.0.1", port), ModelRequest)
@@ -115,7 +119,7 @@ class ModelRequest(BaseHTTPRequestHandler):
         except ConnectionResetError:
             return True
 
-    def forward(self, body, route, replayable, request_id):
+    def forward(self, body, route, replayable, request_id, *, native=False):
         headers = {name: self.headers[name] for name in (
             "Authorization", "User-Agent", "OpenAI-Beta", "OpenAI-Organization", "OpenAI-Project",
             "Idempotency-Key", "X-Client-Request-Id", "Accept") if name in self.headers}
@@ -125,7 +129,8 @@ class ModelRequest(BaseHTTPRequestHandler):
                 return
             upstream = self.server.connection_class(self.server.upstream_host, self.server.upstream_port, timeout=120)
             try:
-                upstream.request("POST", self.server.prefix + route, body=body, headers=headers)
+                base = self.server.native_prefix if native else self.server.prefix
+                upstream.request(self.command, base + route, body=body, headers=headers)
                 response = upstream.getresponse()
                 prefix = b""
                 permanent = None
@@ -223,12 +228,89 @@ class ModelRequest(BaseHTTPRequestHandler):
                       action=choice, attempt=attempt)
             return self.send_move(data, move, model)
 
+    def request_native_call(self, data, required, request_id):
+        # No command reaches OpenClaw until the complete native model frame is checked.
+        streamed = data.get("stream", True)
+        payload = data
+        deadline = time.monotonic() + 120
+        for attempt in (1, 2):
+            if self.disconnected():
+                return
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return self.reply_error(504, "The native referee call timed out")
+            upstream = self.server.connection_class(self.server.upstream_host, self.server.upstream_port, timeout=remaining)
+            try:
+                headers = {"Content-Type": "application/json"}
+                if self.headers.get("Authorization"):
+                    headers["Authorization"] = self.headers["Authorization"]
+                upstream.request("POST", self.server.native_prefix + "/api/chat",
+                                 json.dumps(payload, ensure_ascii=False).encode(), headers)
+                response = upstream.getresponse()
+                if response.status != 200:
+                    return self.reply_error(response.status, "The local native model could not answer the referee")
+                raw = response.read(MAX_NATIVE_REPLY_BYTES + 1)
+                content_type = response.getheader("Content-Type", "application/json")
+            finally:
+                upstream.close()
+            typed = attempt == 2 and (required.action != "open-round" or required.callback is not None)
+            accepted = None
+            if len(raw) <= MAX_NATIVE_REPLY_BYTES:
+                if typed:
+                    accepted = repaired_native_frame(raw, streamed, required)
+                    content_type = "application/x-ndjson" if streamed else "application/json"
+                elif matches_native_call(raw, streamed, required):
+                    accepted = raw
+            if accepted is not None:
+                self.send_response(200)
+                self.send_header("Content-Type", content_type)
+                self.send_header("Content-Length", str(len(accepted)))
+                self.end_headers()
+                self.sent_headers = True
+                self.wfile.write(accepted)
+                encoding = "native"
+                if typed:
+                    encoding = {"await-eulogy": "model-text", "dispatch-eulogy": "model-reference",
+                                "finish": "model-reference"}.get(
+                        required.action, "model-argv")
+                if typed and required.callback is not None:
+                    encoding = "model-reference"
+                log_event("native_call_verified", request=request_id, action=required.action,
+                          attempt=attempt, encoding=encoding)
+                return
+            log_event("native_call_rejected", request=request_id, action=required.action, attempt=attempt)
+            if attempt == 1:
+                messages = data["messages"]
+                user = next(m for m in reversed(messages) if m["role"] == "user")
+                if required.action == "open-round" and required.callback is None:
+                    instructions = [m for m in messages if m["role"] in ("system", "developer")]
+                    data["messages"] = [*instructions, user, *messages[-2:]]
+                else:
+                    payload = repair_request(data, required)
+        self.reply_error(422, "The native model did not deliver the verified referee action")
+
+    def do_GET(self):
+        if self.path not in ("/referee-native/api/tags", "/referee-native/api/version") or self.server.native_prefix is None:
+            return self.send_error(501, "Unsupported method ('GET')")
+        if not self.server.local_no_auth and not self.headers.get("Authorization"):
+            return self.reply_error(401, "The client must supply its provider credential")
+        self.sent_headers = False
+        try:
+            self.forward(None, self.path.removeprefix("/referee-native"), False, next(self.server.sequence), native=True)
+        except (OSError, http.client.HTTPException):
+            if not self.sent_headers and not self.disconnected():
+                self.reply_error(502, "The table could not reach the local model server")
+
     def do_POST(self):
+        native = self.server.native_prefix is not None and self.path in (
+            "/referee-native/api/chat", "/referee-native/api/show")
         referee_route = self.path == "/referee/v1/chat/completions"
         model_route = self.path == "/referee-model/v1/chat/completions"
         text_player = self.path == "/text-player/v1/chat/completions"
         short_player_route = self.path == "/players/v1/chat/completions" or text_player
         route = "/chat/completions" if referee_route or model_route or short_player_route else ROUTES.get(self.path)
+        if native:
+            route = self.path.removeprefix("/referee-native")
         if route is None:
             return self.reply_error(404, "Unknown model endpoint")
         if not self.server.local_no_auth and not self.headers.get("Authorization"):
@@ -248,7 +330,13 @@ class ModelRequest(BaseHTTPRequestHandler):
             return self.reply_error(400, "Expected a complete JSON object")
         started = time.monotonic()
         request_id = next(self.server.sequence)
-        if referee_route:
+        required_call = None
+        if native and route == "/api/chat":
+            kind, required_call = prepare_native(data) or (None, None)
+            if kind:
+                log_event("native_referee_context", request=request_id, kind=kind)
+                body = json.dumps(data, ensure_ascii=False).encode()
+        elif referee_route:
             move = next_move(data)
             if move:
                 self.send_move(data, move, "local/referee-continuation")
@@ -276,8 +364,10 @@ class ModelRequest(BaseHTTPRequestHandler):
         self.sent_headers = False
         try:
             log_event("model_slot", request=request_id, route=route, wait_ms=round(1000 * (time.monotonic() - started)))
-            if facts is None:
-                self.forward(body, route, replayable_request(data), request_id)
+            if required_call:
+                self.request_native_call(data, required_call, request_id)
+            elif facts is None:
+                self.forward(body, route, replayable_request(data), request_id, native=native)
             else:
                 self.request_decision(data, facts, request_id)
         except (BrokenPipeError, ConnectionResetError):

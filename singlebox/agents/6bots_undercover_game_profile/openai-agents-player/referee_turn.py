@@ -88,11 +88,15 @@ def tool_exchange(call, result):
 
 def receipt_for(call, result, session):
     exchange = tool_exchange(call, result)
-    if not exchange or exchange[0] != "exec" or not isinstance(exchange[1].get("command"), str):
+    if exchange and exchange[0] == "exec":
+        return verified_command(exchange[1].get("command"), exchange[2], session)
+
+
+def verified_command(text, receipt, session):
+    if not isinstance(text, str) or not isinstance(receipt, dict) or receipt.get("ok") is not True:
         return
-    receipt = exchange[2]
     try:
-        argv = shlex.split(exchange[1]["command"])
+        argv = shlex.split(text)
     except ValueError:
         return
     if (len(argv) >= 3 and argv[0] == "cd" and argv[1].startswith("/")
@@ -187,12 +191,17 @@ def tally_move(origin, messages, result):
     if not winning_tally(tally):
         return
     # Only the current tally's successful reveal authorizes publication of the private cards.
+    text = finale_announcement(tally[1], receipt)
+    if text:
+        return command("finish", origin.session, text=text)
+
+
+def finale_announcement(final, receipt):
     header, reason, seats = receipt.get("finale_header"), receipt.get("win_reason"), receipt.get("seats")
     if not isinstance(header, str) or not isinstance(reason, str) or not isinstance(seats, list) or not seats:
         return
     roles = {"civilian": "平民", "undercover": "卧底"}
     lines = [header, reason]
-    final = tally[1]
     counts = final.get("counts")
     if type(final.get("round")) is int and isinstance(counts, list) and counts and all(
         isinstance(item, dict) and type(item.get("seat")) is int and type(item.get("votes")) is int
@@ -205,10 +214,10 @@ def tally_move(origin, messages, result):
                 or not isinstance(seat.get("word"), str) or not isinstance(seat.get("player"), str)):
             return
         lines.append(f'{seat["seat"]}号{seat["player"]}：{roles[seat["role"]]}，词是【{seat["word"]}】。')
-    return command("finish", origin.session, text="\n".join(lines))
+    return "\n".join(lines)
 
 
-def eulogy_return(messages, index):
+def eulogy_return(messages, index, *, exchange=tool_exchange, read_receipt=receipt_for):
     # BCN may send the worker's callback as a single [from:name] line. Bind it to the
     # immediately preceding, acknowledged native assignment in this OpenClaw conversation.
     content = message_text(messages[index].get("content")).strip()
@@ -222,8 +231,8 @@ def eulogy_return(messages, index):
     if end < 6:
         return
     status_call, status_result, ping_call, ping_result, assign_call, assign_result = messages[end-6:end]
-    assignment = tool_exchange(assign_call, assign_result)
-    prior = tool_exchange(status_call, status_result)
+    assignment = exchange(assign_call, assign_result)
+    prior = exchange(status_call, status_result)
     if not prior or not assignment or assignment[0] != "bcs_assign_task" or not assignment[2].get("task_id"):
         return
     sid, manager = prior[2].get("session"), prior[2].get("referee_uuid")
@@ -237,8 +246,8 @@ def eulogy_return(messages, index):
         except ValueError:
             return
     sender, raw = reply.groups()
-    status = receipt_for(status_call, status_result, sid)
-    ping = receipt_for(ping_call, ping_result, sid)
+    status = read_receipt(status_call, status_result, sid)
+    ping = read_receipt(ping_call, ping_result, sid)
     if (not status or status[0] != ["status", "--session", sid] or not ping or ping[0] != ["render-ping", "--session", sid]
             or status[1].get("phase") != "AWAIT_NEXT_ROUND" or status[1].get("pending_ping") != sender):
         return
@@ -252,7 +261,7 @@ def eulogy_return(messages, index):
     if not current:
         return command("status", sid)
     # A delayed or superseded callback cannot authorize a new round.
-    now = receipt_for(*current[:2], sid) if len(current) >= 2 else None
+    now = read_receipt(*current[:2], sid) if len(current) >= 2 else None
     if (not now or now[0] != ["status", "--session", sid] or now[1].get("referee_uuid") != manager
             or now[1].get("round") != status[1]["round"] or now[1].get("phase") != "AWAIT_NEXT_ROUND"
             or now[1].get("pending_ping") != sender):
@@ -260,13 +269,13 @@ def eulogy_return(messages, index):
     mask_args = ["--seat", str(data["seat"]), "--text="+raw]
     if len(current) == 2:
         return command("mask", sid, *mask_args)
-    masked = receipt_for(*current[2:4], sid) if len(current) >= 4 else None
+    masked = read_receipt(*current[2:4], sid) if len(current) >= 4 else None
     if (not masked or masked[0] != ["mask", "--session", sid, *mask_args] or masked[1].get("seat") != data["seat"]
             or not isinstance(masked[1].get("text"), str) or not isinstance(masked[1].get("label"), str)):
         return
     if len(current) == 4:
         return command("open-round", sid, text=f'{masked[1]["label"]}的遗言：「{masked[1]["text"]}」')
-    opened = receipt_for(*current[4:6], sid) if len(current) == 6 else None
+    opened = read_receipt(*current[4:6], sid) if len(current) == 6 else None
     if opened and opened[0] == ["open-round", "--session", sid]:
         return after_receipt(origin, *opened)
 

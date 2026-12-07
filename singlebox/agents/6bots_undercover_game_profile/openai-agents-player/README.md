@@ -123,7 +123,7 @@ python3 "$profile/openai-agents-player/table_gateway.py" \
   --upstream http://127.0.0.1:11434/v1 --local-no-auth
 ```
 
-终端二在仓库根目录设置下列变量，再执行下一节的整桌启动命令。若 `singlebox/.env.local` 直接赋值，可以把模型一行改为 `OPENCLAW_OPENAI_MODEL_ID="${UNDERCOVER_TABLE_MODEL:-原模型ID}"`，服务地址一行按「多席共用模型额度」读取 `TABLE_MODEL_BASE_URL`，两处默认值沿用本机原值。四名原版玩家的工作区要求每个节点只交一条文本，这里给它们使用只接收文本回答的端点。Python 小满沿用普通兼容接口。主持的每次成功选择都记录为 `referee_model_decision`。[逐局验证](VALIDATION.zh-CN.md#本地模型选择主持动作)
+终端二在仓库根目录设置下列变量，再执行「免费小模型主持时自动衔接阶段」中的整桌启动命令。若 `singlebox/.env.local` 直接赋值，可以把模型一行改为 `OPENCLAW_OPENAI_MODEL_ID="${UNDERCOVER_TABLE_MODEL:-原模型ID}"`，服务地址一行按「多席共用模型额度」读取 `TABLE_MODEL_BASE_URL`，两处默认值沿用本机原值。四名原版玩家的工作区要求每个节点只交一条文本，这里给它们使用只接收文本回答的端点。Python 小满沿用普通兼容接口。主持的每次成功选择都记录为 `referee_model_decision`。[逐局验证](VALIDATION.zh-CN.md#本地模型选择主持动作)
 
 ```bash
 export UNDERCOVER_TABLE_MODEL=avernet-2611-qwen3:referee1
@@ -134,6 +134,7 @@ export OPENAI_SPEECH_REASONING=none OPENAI_VOTE_REASONING=none
 ```
 
 ### 核对主持人实际收到和记下的原文
+
 主持进程的 OpenClaw 轨迹记录每次汇总或计票收到的直接父节点。原裁判的本局存档记录各席实际入账的原话。两份文件在主持机器上即可核对。下面从仓库根目录运行，把会话 ID 换成本局的值。
 
 ```bash
@@ -147,6 +148,30 @@ python3 "$example/audit_referee.py" "$state"
 输出按轮次、常规或 PK、派发次数列出结果，只显示席位号和计数。`matched` 表示各席原文均与裁判存档相符，比较时沿用原裁判去除首尾空白的规则。结构化真人票也逐字比较。`mismatch` 列出有差异的席位。`unrecorded` 表示已看到该节点投递，读取存档时还没有入账。`missing_trace` 表示指定轨迹中尚未找到该次投递。`precheck_observed` 表示 OpenClaw 对该次投递报告过上下文预检错误。工作流运行中可稍后复查。迁移过轨迹的安装可用 `--sessions <目录>` 指定原主持人的 `*.trajectory.jsonl`。整局终局仍需同时核对原裁判胜负、群里的终局播报和 BCS 会话状态。
 
 实桌上有一局三个 BCS 工作流均显示完成，但原裁判仍在等待 PK 发言。核验命令确认了六席常规发言和六张原始票，并指出两席 PK 发言尚未入账。运行该样本时退出码为 1。[脱敏实桌回执](evidence/native-input-audit.json)
+
+### 用 Ollama 原生工具调用主持
+
+这个实验配置让本地 Qwen3 8B 自己写主持命令、参数和播报。原版主持人通过 `/referee-native` 使用 OpenClaw 的原生工具。想从接入一直玩到结算，可使用上一节两次安装、各连续完成三局的模型选动作配置。[六局记录](VALIDATION.zh-CN.md#本地模型选择主持动作) · [原生工具实测](VALIDATION.zh-CN.md#原生主持人的发言和计票)
+
+网关在以下交接点核对模型产物。
+
+- **发牌。** 真人发「开始」后，将已核验的身份和裁判回执交给模型。模型须在同一条回复中写出真人的座位、词牌，并调用首轮派发命令。重写时只看本次请求和真实发牌回执。
+- **发言汇总与计票。** 首稿保留 OpenClaw 原有的系统指令、工具、当前节点和直接父产物。网关逐项核对会话、轮次、阶段、尝试次数和各席原文。需要重写时，同一模型分别给出工具名、12 个命令行参数及逐席原文。网关负责序列化、转义和核验，原版 OpenClaw 执行命令。
+- **遗言。** 原裁判确认有遗言待派时，模型先查询本局的原任务，再按原目标和正文派发。首稿改写长任务时，同一模型可选择工具、目标和本次回执的正文字段，网关据此转发原文。获得匹配的 BCS 派发回执后，本次激活只接受模型给出的静默确认。出局玩家回传后，用已派发的任务核对发送者，再查当前轮次，将收到的整句原话交给原裁判遮蔽。主持人在同一回复中先公布遮蔽稿，再开下一轮。必要时模型可以引用本次回传或遮蔽回执。
+- **结算。** 当本次计票的轮次、阶段、尝试、逐席原票和获胜回执均匹配时，网关开始核验终局交接。原裁判成功揭晓后，主持人公布胜方、票数和全员身份，再关闭本局。重写时，模型选择本局的关闭命令和当前揭晓回执作为播报来源，网关用原裁判数据生成完整终局稿。
+
+每个受核查的动作最多请同一模型重写一次。首稿通过时原样交付。第二稿仍有差异时返回 HTTP 422。
+
+先按上面的本地 Qwen 配置创建 `referee1` 并启动网关。在运行 Ollama 的机器上，从仓库根目录创建原生主持别名。
+
+```bash
+example=singlebox/agents/6bots_undercover_game_profile/openai-agents-player
+ollama create avernet-2611-qwen3:native-roster-start -f "$example/native-host/Qwen3.Modelfile"
+```
+
+在终端二保留上面的本地模型变量，执行 `export UNDERCOVER_NATIVE_REFEREE=1`，再运行下一节整段启动命令。命令会给原版主持人加载本地 18761 端口的 Ollama 配置，并写入本次运行的上下文预算。后续新开桌时可以用 `unset UNDERCOVER_NATIVE_REFEREE` 恢复上面的模型选动作配置。
+
+原生配置按该模型的实际长度分配 40,960 个上下文 token，并为回复预留 4,096 个。Singlebox 导入模型配置时会复制提供方和模型参数，示例会在启动前把压缩预算写进主持配置和本地 Ollama 主持专用的 agent 目录，并在启动后核对。该目录中的嵌入式设置同时指定保留最近 4,096 个 token。两个 Qwen 别名复用本地权重，主持别名额外带有虚构会话的开局示例。四个原版玩家仍用 `/text-player/v1`，Python 小满用普通 `/v1`。网关日志的 `native_referee_context` 记录投递类型，`native_call_verified` 和 `native_call_rejected` 记录核对结果与尝试次数。通过记录的 `encoding` 区分原生响应（`native`）、参数重写（`model-argv`）、回执引用（`model-reference`）和静默确认重写（`model-text`）。验收逐席原文时可以使用上一节的核验命令。
 
 ### 免费小模型主持时自动衔接阶段
 
@@ -171,9 +196,19 @@ referee_url=${UNDERCOVER_REFEREE_URL:-http://127.0.0.1:18761/referee/v1}
 player_url=${UNDERCOVER_PLAYER_URL:-http://127.0.0.1:18761/players/v1}
 export TABLE_MODEL_BASE_URL=http://127.0.0.1:18761/v1
 export OPENCLAW_OPENAI_BASE_URL="$TABLE_MODEL_BASE_URL"
-TABLE_MODEL_BASE_URL="$referee_url" \
-OPENCLAW_OPENAI_BASE_URL="$referee_url" \
-  ./singlebox/singlebox.sh start bots --profile-dir "$mixed/referee-only"
+if [[ ${UNDERCOVER_NATIVE_REFEREE:-0} == 1 ]]; then
+  host_profile="$runtime/profiles/undercover-referee"
+  python3 "$example/configure_native_host.py" "$host_profile" &&
+  SINGLEBOX_MODEL_CONFIG_MODE=home SINGLEBOX_MODEL_CONFIG_HOME_CONFIRMED=1 \
+  OPENCLAW_MODEL_CONFIG_SOURCE="$(realpath "$example/native-host/openclaw.json")" \
+  OPENCLAW_OPENAI_MODEL_ID=avernet-2611-qwen3:native-roster-start OLLAMA_API_KEY=ollama-local \
+    ./singlebox/singlebox.sh start bots --profile-dir "$mixed/referee-only" &&
+  python3 "$example/configure_native_host.py" "$host_profile" --check
+else
+  TABLE_MODEL_BASE_URL="$referee_url" \
+  OPENCLAW_OPENAI_BASE_URL="$referee_url" \
+    ./singlebox/singlebox.sh start bots --profile-dir "$mixed/referee-only"
+fi
 for side in before-xiaoman after-xiaoman; do
   TABLE_MODEL_BASE_URL="$player_url" \
   OPENCLAW_OPENAI_BASE_URL="$player_url" \

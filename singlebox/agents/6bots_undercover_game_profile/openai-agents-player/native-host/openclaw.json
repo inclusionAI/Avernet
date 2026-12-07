@@ -1,0 +1,48 @@
+{
+  "models": {
+    "mode": "merge",
+    "providers": {
+      "ollama": {
+        "baseUrl": "http://127.0.0.1:18761/referee-native",
+        "api": "ollama",
+        "apiKey": "ollama-local",
+        "models": [
+          {
+            "id": "avernet-2611-qwen3:native-roster-start",
+            "name": "avernet-2611-qwen3:native-roster-start",
+            "reasoning": false,
+            "input": [
+              "text"
+            ],
+            "contextWindow": 40960,
+            "maxTokens": 4096
+          }
+        ]
+      }
+    }
+  },
+  "agents": {
+    "defaults": {
+      "thinkingDefault": "off",
+      "model": {
+        "primary": "ollama/avernet-2611-qwen3:native-roster-start"
+      },
+      "models": {
+        "ollama/avernet-2611-qwen3:native-roster-start": {
+          "params": {
+            "num_ctx": 40960,
+            "thinking": false
+          }
+        }
+      },
+      "compaction": {
+        "reserveTokens": 4096,
+        "reserveTokensFloor": 4096,
+        "keepRecentTokens": 4096,
+        "memoryFlush": {
+          "enabled": false
+        }
+      }
+    }
+  }
+}
