@@ -11,10 +11,12 @@ from agentclaw.community.adapters.http.openapi_v1.task.todos.product_interaction
     CreateTodoProductInteractionRequest,
 )
 from agentclaw.community.adapters.http.openapi_v1.task.todos.router import (
-    _is_identity_like_name,
     cancel_todo_product_interaction,
     create_todo_product_interaction,
     list_todo_product_interactions,
+)
+from agentclaw.community.adapters.http.openapi_v1.task.todos.interaction_names import (
+    is_identity_like_name,
 )
 from agentclaw.community.adapters.http.openapi_v1.principal import require_owner_name
 from agentclaw.community.core.task.todos.product_interaction_models import (
@@ -51,10 +53,10 @@ def _request() -> Any:
 
 
 def test_identity_like_name_normalizes_short_work_numbers():
-    assert _is_identity_like_name("035983", "35983") is True
-    assert _is_identity_like_name("35983", "35983") is True
-    assert _is_identity_like_name("", "35983") is True
-    assert _is_identity_like_name("持续", "35983") is False
+    assert is_identity_like_name("035983", "35983") is True
+    assert is_identity_like_name("35983", "35983") is True
+    assert is_identity_like_name("", "35983") is True
+    assert is_identity_like_name("持续", "35983") is False
 
 
 def _interaction(
