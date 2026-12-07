@@ -107,7 +107,6 @@ function stageProgress(options: StageOptions): TodoStageProgress {
   const step: TodoProgressStep = {
     stepId: `${options.code}-step`,
     name: options.name,
-    status: 'completed',
     detail: '执行完成',
   };
   return {

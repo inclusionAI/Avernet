@@ -360,7 +360,6 @@ export type TodoProgressStageStatus =
 export interface TodoProgressStep {
   stepId: string;
   name: string;
-  status: TodoProgressStageStatus;
   detail: string;
   occurredAt?: string;
 }

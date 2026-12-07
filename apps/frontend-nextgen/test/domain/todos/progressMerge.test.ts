@@ -50,7 +50,6 @@ test('按需加载历史阶段时保留当前阶段已经加载的详情', () =>
         {
           stepId: 'step-current',
           name: '已完成编码',
-          status: 'completed',
           detail: '',
         },
       ],
@@ -67,7 +66,6 @@ test('按需加载历史阶段时保留当前阶段已经加载的详情', () =>
         {
           stepId: 'step-history',
           name: '历史阶段完成',
-          status: 'completed',
           detail: '',
         },
       ],
@@ -93,7 +91,6 @@ test('轮询当前阶段时保留已经加载的历史阶段详情', () => {
         {
           stepId: 'step-history',
           name: '历史阶段完成',
-          status: 'completed',
           detail: '',
         },
       ],
@@ -123,7 +120,6 @@ test('stage rollout 改变时不保留旧子步骤', () => {
         {
           stepId: 'old-step',
           name: '旧版本步骤',
-          status: 'completed',
           detail: '',
         },
       ],
@@ -142,7 +138,6 @@ test('接口明确返回已加载空详情时清除旧子步骤', () => {
         {
           stepId: 'old-step',
           name: '旧版本步骤',
-          status: 'completed',
           detail: '',
         },
       ],

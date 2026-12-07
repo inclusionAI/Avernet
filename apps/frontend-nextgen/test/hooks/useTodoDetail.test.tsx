@@ -60,7 +60,6 @@ const todoProgress: TodoProgress = {
         {
           stepId: 'message-1',
           name: '形成需求理解',
-          status: 'in_progress',
           detail: '形成需求理解',
         },
       ],
@@ -517,7 +516,6 @@ test('加载历史子步骤和自动刷新不会互相覆盖已加载详情', as
           {
             stepId: 'step-history',
             name: '完成需求分析',
-            status: 'completed',
             detail: '',
           },
         ],

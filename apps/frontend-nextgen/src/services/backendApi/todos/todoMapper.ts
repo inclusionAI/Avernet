@@ -405,7 +405,6 @@ function mapTodoProgressStageDto(dto: Record<string, unknown>): TodoStageProgres
     steps: (Array.isArray(dto.steps) ? dto.steps : []).map(recordValue).map((step) => ({
       stepId: stringValue(step.step_id),
       name: stringValue(step.name),
-      status: progressStatus(step.status),
       detail: stringValue(step.detail),
       occurredAt: optionalString(step.occurred_at),
     })),
