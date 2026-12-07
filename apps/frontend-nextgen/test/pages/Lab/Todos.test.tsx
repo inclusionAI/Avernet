@@ -123,7 +123,7 @@ const dimaTodo: TodoRecord = {
 const autoImportRuleOf = (createdBy: string) => ({
   ruleId: `rule-${createdBy}`,
   spaceId: 10,
-  name: createdBy === 'u-1' ? '我的自动化' : '同事的自动化',
+  name: createdBy === 'u-1' ? '我的周期导入' : '同事的周期导入',
   sourceContainerIds: ['W1'],
   filterText: '只导入高优任务',
   botId: 'todo_tpl_1',
@@ -275,7 +275,7 @@ describe('LabTodosPage（产品待办工作台）', () => {
     expect(screen.getByRole('combobox', { name: '待办状态' })).toHaveTextContent('全部状态 (2)');
     expect(screen.getByRole('combobox', { name: '执行方' })).toHaveTextContent('全部执行方');
     expect(screen.getByRole('combobox', { name: '负责人' })).toHaveTextContent('全部负责人');
-    expect(screen.getByRole('button', { name: '自动化' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '周期导入' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Bot 小队' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '从 Dima 导入' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '发起待办' })).toBeInTheDocument();
@@ -751,7 +751,7 @@ describe('LabTodosPage（产品待办工作台）', () => {
     expect(mockedService.importTodoDimaItems).not.toHaveBeenCalled();
   });
 
-  it('可进入 Bot 小队和自动化独立工作区', async () => {
+  it('可进入 Bot 小队和周期导入独立工作区', async () => {
     const { rerender } = render(<LabTodosPage />);
     await screen.findByText('编写实施方案');
     fireEvent.click(screen.getByRole('button', { name: 'Bot 小队' }));
@@ -763,18 +763,18 @@ describe('LabTodosPage（产品待办工作台）', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '返回待办' }));
     rerender(<LabTodosPage />);
-    fireEvent.click(await screen.findByRole('button', { name: '自动化' }));
-    expect(await screen.findByRole('heading', { name: '自动化' })).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole('button', { name: '周期导入' }));
+    expect(await screen.findByRole('heading', { name: '周期导入' })).toBeInTheDocument();
     expect(mockedService.loadTodoAutoImportRules).toHaveBeenCalledWith(10);
 
-    const createAutomation = await screen.findByRole('button', { name: '创建自动化' });
+    const createAutomation = await screen.findByRole('button', { name: '创建周期导入' });
     expect(createAutomation).toBeEnabled();
     fireEvent.click(createAutomation);
     const automationDialog = await screen.findByRole('dialog');
     await chooseSelect('选择待办执行方', 'Coding 小队');
-    await chooseSelect('选择自动化 Bot', '写作助手');
+    await chooseSelect('选择导入 Bot', '写作助手');
     expect(within(automationDialog).getByRole('combobox', { name: '选择待办执行方' })).toHaveTextContent('Coding 小队');
-    expect(within(automationDialog).getByRole('combobox', { name: '选择自动化 Bot' })).toHaveTextContent('写作助手');
+    expect(within(automationDialog).getByRole('combobox', { name: '选择导入 Bot' })).toHaveTextContent('写作助手');
     fireEvent.click(
       within(within(automationDialog).getByRole('group', { name: '执行频率输入方式' }))
         .getByRole('button', { name: '固定间隔' }),
@@ -783,7 +783,7 @@ describe('LabTodosPage（产品待办工作台）', () => {
     expect(within(automationDialog).getByText('每 1800 秒触发一次。')).toBeInTheDocument();
   });
 
-  it('空间成员可见他人自动化，但编辑和启停仅创建者可操作', async () => {
+  it('空间成员可见他人周期导入，但编辑和启停仅创建者可操作', async () => {
     mockedService.loadTodoAutoImportRules.mockResolvedValue([
       autoImportRuleOf('u-1'),
       autoImportRuleOf('u-2'),
@@ -791,42 +791,42 @@ describe('LabTodosPage（产品待办工作台）', () => {
 
     render(<LabTodosPage />);
     await screen.findByText('编写实施方案');
-    fireEvent.click(screen.getByRole('button', { name: '自动化' }));
+    fireEvent.click(screen.getByRole('button', { name: '周期导入' }));
 
-    const automationTable = await screen.findByRole('table', { name: 'Dima 自动化列表' });
-    expect(within(automationTable).getByText('我的自动化')).toBeInTheDocument();
-    expect(within(automationTable).getByText('同事的自动化')).toBeInTheDocument();
+    const automationTable = await screen.findByRole('table', { name: 'Dima 周期导入列表' });
+    expect(within(automationTable).getByText('我的周期导入')).toBeInTheDocument();
+    expect(within(automationTable).getByText('同事的周期导入')).toBeInTheDocument();
     // 创建者花名来自空间成员名单；未知创建者回退为工号。
     expect(within(automationTable).getAllByText('其他成员')).toHaveLength(1);
     expect(within(automationTable).getAllByText('测试用户')).toHaveLength(1);
 
-    const ownRow = await screen.findByRole('row', { name: /我的自动化/ });
-    const peerRow = await screen.findByRole('row', { name: /同事的自动化/ });
+    const ownRow = await screen.findByRole('row', { name: /我的周期导入/ });
+    const peerRow = await screen.findByRole('row', { name: /同事的周期导入/ });
     expect(within(ownRow).getByRole('button', { name: '编辑' })).toBeEnabled();
-    expect(within(ownRow).getByRole('switch', { name: '停用 我的自动化' })).toBeEnabled();
+    expect(within(ownRow).getByRole('switch', { name: '停用 我的周期导入' })).toBeEnabled();
     expect(within(peerRow).queryByRole('button', { name: '编辑' })).not.toBeInTheDocument();
     expect(within(peerRow).getByText('仅创建者可编辑')).toBeInTheDocument();
     expect(
-      within(peerRow).getByRole('switch', { name: '停用 同事的自动化' }),
+      within(peerRow).getByRole('switch', { name: '停用 同事的周期导入' }),
     ).toBeDisabled();
     expect(mockedService.updateTodoAutoImportRule).not.toHaveBeenCalled();
   });
 
-  it('当前空间没有可选 Bot 或小队时仍可进入自动化创建', async () => {
+  it('当前空间没有可选 Bot 或小队时仍可进入周期导入创建', async () => {
     mockedService.loadTodoBots.mockResolvedValue([]);
     mockedService.loadBotTeams.mockResolvedValue({ items: [], total: 0, page: 1, pageSize: 100 });
 
     render(<LabTodosPage />);
     await screen.findByText('编写实施方案');
-    fireEvent.click(screen.getByRole('button', { name: '自动化' }));
+    fireEvent.click(screen.getByRole('button', { name: '周期导入' }));
 
-    const createAutomation = await screen.findByRole('button', { name: '创建自动化' });
+    const createAutomation = await screen.findByRole('button', { name: '创建周期导入' });
     expect(createAutomation).toBeEnabled();
     fireEvent.click(createAutomation);
 
     const automationDialog = await screen.findByRole('dialog');
     expect(within(automationDialog).getByRole('combobox', { name: '选择待办执行方' })).toBeDisabled();
-    expect(within(automationDialog).getByRole('combobox', { name: '选择自动化 Bot' })).toBeDisabled();
+    expect(within(automationDialog).getByRole('combobox', { name: '选择导入 Bot' })).toBeDisabled();
     expect(within(automationDialog).getByRole('button', { name: '保存' })).toBeDisabled();
   });
 
