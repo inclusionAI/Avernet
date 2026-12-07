@@ -388,6 +388,7 @@ struct RecordingMessageFlow {
     persistent_sends: Mutex<Vec<PersistentGroupSendCommand>>,
     callbacks: Mutex<Vec<GroupCallbackCommand>>,
     system_notifications: Mutex<Vec<SystemMessageEvent>>,
+    delivery_callers: Mutex<Vec<CallerContext>>,
     next_delivery_error: Mutex<Option<ServiceError>>,
     next_group_chat_error: Mutex<Option<ServiceError>>,
     next_persistent_error: Mutex<Option<ServiceError>>,
@@ -397,8 +398,9 @@ struct RecordingMessageFlow {
 impl MessageFlowService for RecordingMessageFlow {
     async fn query_message_deliveries(
         &self,
-        _query: bcs_service_api::application::message_delivery::DeliveryStatusQuery,
+        query: bcs_service_api::application::message_delivery::DeliveryStatusQuery,
     ) -> ServiceResult<Vec<bcs_service_api::application::message_delivery::DeliveryStatusView>> {
+        self.delivery_callers.lock().await.push(query.caller);
         match self.next_delivery_error.lock().await.take() {
             Some(error) => Err(error),
             None => Ok(Vec::new()),

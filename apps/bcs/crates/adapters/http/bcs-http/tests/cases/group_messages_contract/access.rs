@@ -1,6 +1,25 @@
 use super::*;
 
 #[tokio::test]
+async fn delivery_query_preserves_bot_precedence_and_raw_success_for_both_callers() {
+    let (app, _, _, _, _, _, flow, _) = build_group_app().await;
+    for bearer in [None, Some("Bearer intruder-token")] {
+        let mut request = Request::post("/openapi/v1/collaboration/sessions/s/message-deliveries/query")
+            .header("content-type", "application/json");
+        if let Some(token) = bearer {
+            request = request.header("authorization", token);
+        }
+        let response = app.clone().oneshot(request.body(Body::from(r#"{"message_ids":["m"]}"#)).unwrap()).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = to_bytes(response.into_body(), 4096).await.unwrap();
+        assert_eq!(serde_json::from_slice::<Value>(&body).unwrap(), serde_json::json!([]));
+    }
+    let callers = flow.delivery_callers.lock().await;
+    assert!(matches!(&callers[..], [CallerContext::Human(human), CallerContext::Bot(bot)]
+        if human.actor_id == "human_123" && bot.bot_uuid == "intruder-bot"));
+}
+
+#[tokio::test]
 async fn collaboration_delivery_routes_require_authenticated_caller() {
     let (app, ..) = build_group_app_with_identity(Arc::new(NoUserIdentity)).await;
     for (method, path, body) in [

@@ -68,7 +68,7 @@ GET/PUT /admin/message-delivery/policy allow authenticated Human identities from
 
 - `service-api/*`
 - `adapters/auth/bcs-http-auth`
-- `adapters/http/bcs-api-http` for the V1 error envelope and response trace ID scoping used by message delivery routes
+- `adapters/http/bcs-api-http` owns the [v1 message delivery routes](../bcs-api-http/src/v1/openapi/routes/message_deliveries.rs); this adapter supplies the [group-chat caller resolver](src/routes/message_delivery_caller.rs) so Bot-token and Human credentials retain their existing precedence.
 - HTTP framework crates such as `axum`
 
 ## Forbidden dependencies

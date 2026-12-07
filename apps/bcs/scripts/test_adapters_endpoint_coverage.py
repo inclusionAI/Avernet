@@ -56,3 +56,20 @@ def test_router_inventory_ignores_unmounted_and_commented_modules(tmp_path):
     (tmp_path / "routes/mounted.rs").write_text('Router::new().route("/mounted", get(read))')
     (tmp_path / "routes/unused.rs").write_text('Router::new().route("/unused", get(read))')
     assert [e.key() for e in parse_router(str(router))] == [("GET", "/mounted")]
+
+
+def test_default_inventory_counts_the_five_versioned_delivery_routes_once():
+    from scripts.adapters_endpoint_coverage import DEFAULT_ROUTER_SOURCES
+
+    expected = {
+        ("GET", "/openapi/v1/collaboration/messages/{message_id}/deliveries"),
+        ("POST", "/openapi/v1/collaboration/sessions/{session_id}/message-deliveries/query"),
+        ("POST", "/openapi/v1/collaboration/messages/{message_id}/deliveries/{delivery_id}/cancel"),
+        ("POST", "/openapi/v1/collaboration/messages/{message_id}/deliveries/{delivery_id}/resolve"),
+        ("POST", "/openapi/v1/collaboration/messages/{message_id}/deliveries/cancel"),
+    }
+    found = [(source, endpoint.key()) for source in DEFAULT_ROUTER_SOURCES
+             for endpoint in parse_router(source) if endpoint.key() in expected]
+    assert len(found) == len(expected)
+    assert {key for _, key in found} == expected
+    assert all("bcs-api-http" in source.parts for source, _ in found)

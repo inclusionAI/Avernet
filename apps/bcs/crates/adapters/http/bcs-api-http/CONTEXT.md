@@ -53,6 +53,11 @@
 
 - Versioned `/openapi/v1/collaboration/**` and `/api/v1/collaboration/**` HTTP delivery
   boundaries.
+- [Message delivery queries, cancellation and resolution](src/v1/openapi/routes/message_deliveries.rs)
+  return raw success JSON and traced v1 error envelopes. Bootstrap injects
+  `MessageFlowService` and the existing group-chat Bot-token/Human caller resolver.
+  These routes share v1 tracing but are not behind the generic Principal/invite-code gate;
+  Session and message access checks remain in the application service.
 - Request/response DTO translation and the common response envelope.
 - Request-scoped `traceId` on standard V1 JSON envelopes. The host's HTTP
   tracing layer supplies the server ID before authentication. The separately
