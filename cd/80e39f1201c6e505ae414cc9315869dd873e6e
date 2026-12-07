@@ -1,0 +1,36 @@
+apps/baas/tests/e2e/contracts/test_openapi_runtime.py
+  s_a6d9567cac2a2c::t_c3f39e4f85431b 22-34,56,65,188
+  s_a6d9567cac2a2c::t_b964c7679973f5 90,149
+  s_a6d9567cac2a2c::t_373409ad97bc69 1-21,35-55,57-64,66-89,91-148,150-187,189-193
+apps/baas/tests/e2e/FEATURE-MAP.md
+  s_a6d9567cac2a2c::t_35b107789902ff 25-26
+  s_a6d9567cac2a2c::t_4d23f643291ada 13
+  s_a6d9567cac2a2c::t_ae8cae695284c5 15
+  s_a6d9567cac2a2c::t_cb789b22248267 16
+FEATURE-MAP.md
+  s_a6d9567cac2a2c::t_ae8cae695284c5 9
+apps/baas/tests/e2e/contracts/test_bot_guards.py
+  s_a6d9567cac2a2c::t_4d23f643291ada 185,233
+  s_a6d9567cac2a2c::t_5e8241895346be 103-104,178-184,186-207,227-232,234-307
+apps/baas/tests/e2e/contracts/test_simulator.py
+  s_a6d9567cac2a2c::t_1e91439731e484 150-156,220,222-224
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "cd80e39f1201c6e505ae414cc9315869dd873e6e",
+  "prompts": {},
+  "sessions": {
+    "s_a6d9567cac2a2c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2472f-8147-7df2-a176-eb0d62a21860",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_2371b7396069f1": 1
+  }
+}

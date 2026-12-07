@@ -1,0 +1,19 @@
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "91da7c67949f9c1b2c6e56a8f4a33f1b585cd203",
+  "prompts": {},
+  "trace_turns": {
+    "t_0ee8c46aeefbf7": 1,
+    "t_21e734e708b775": 2,
+    "t_48ac581ea1732e": 1,
+    "t_56b450cfcde646": 1,
+    "t_8b7591026f4fcc": 2,
+    "t_a7428771e6b7eb": 1,
+    "t_ce8c3efa5c2c5a": 2,
+    "t_e40d8454455379": 2,
+    "t_e881496ca195b0": 2,
+    "t_fabc4e69a0af87": 1
+  }
+}
