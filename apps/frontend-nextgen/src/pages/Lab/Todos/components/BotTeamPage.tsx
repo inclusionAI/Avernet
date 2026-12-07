@@ -14,11 +14,12 @@ import { botTeamEditorFromDetail, formatBotTeamDateTime } from './bot-team/botTe
 interface BotTeamPageProps {
   spaceId?: number;
   bots: TodoBotOption[];
+  userNameById: ReadonlyMap<string, string>;
   onBack: () => void;
   onChanged?: () => void;
 }
 
-export function BotTeamPage({ spaceId, bots, onBack, onChanged }: BotTeamPageProps) {
+export function BotTeamPage({ spaceId, bots, userNameById, onBack, onChanged }: BotTeamPageProps) {
   const [teams, setTeams] = useState<BotTeamRecord[]>([]);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -119,13 +120,21 @@ export function BotTeamPage({ spaceId, bots, onBack, onChanged }: BotTeamPagePro
       id: 'createdBy',
       header: '创建人',
       width: '8%',
-      cell: (team) => <span className="block truncate text-xs text-muted-foreground">{team.createdBy}</span>,
+      cell: (team) => (
+        <span className="block truncate text-xs text-muted-foreground">
+          {userNameById.get(team.createdBy) || team.createdBy || '—'}
+        </span>
+      ),
     },
     {
       id: 'updatedBy',
       header: '更新人',
       width: '8%',
-      cell: (team) => <span className="block truncate text-xs text-muted-foreground">{team.updatedBy}</span>,
+      cell: (team) => (
+        <span className="block truncate text-xs text-muted-foreground">
+          {userNameById.get(team.updatedBy) || team.updatedBy || '—'}
+        </span>
+      ),
     },
     {
       id: 'actions',
@@ -159,6 +168,7 @@ export function BotTeamPage({ spaceId, bots, onBack, onChanged }: BotTeamPagePro
       <BotTeamEditor
         editor={editor}
         bots={bots}
+        userNameById={userNameById}
         loading={saving}
         onChange={setEditor}
         onBack={() => setEditor(null)}

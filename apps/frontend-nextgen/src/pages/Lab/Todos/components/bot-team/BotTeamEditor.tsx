@@ -10,6 +10,7 @@ import { emptyBotTeamNode, formatBotTeamDateTime } from './botTeamEditorModel';
 interface BotTeamEditorProps {
   editor: BotTeamEditorState;
   bots: TodoBotOption[];
+  userNameById: ReadonlyMap<string, string>;
   loading: boolean;
   onChange: (next: BotTeamEditorState) => void;
   onBack: () => void;
@@ -29,10 +30,12 @@ function BotTeamMetadata({ label, value }: { label: string; value: string }) {
 function BotTeamBasics({
   editor,
   editable,
+  userNameById,
   onChange,
 }: {
   editor: BotTeamEditorState;
   editable: boolean;
+  userNameById: ReadonlyMap<string, string>;
   onChange: (next: BotTeamEditorState) => void;
 }) {
   return (
@@ -66,8 +69,14 @@ function BotTeamBasics({
             <BotTeamMetadata label="类型" value="工作流" />
             <BotTeamMetadata label="创建时间" value={editor.createdAt ? formatBotTeamDateTime(editor.createdAt) : '—'} />
             <BotTeamMetadata label="更新时间" value={editor.updatedAt ? formatBotTeamDateTime(editor.updatedAt) : '—'} />
-            <BotTeamMetadata label="创建人" value={editor.createdBy || '—'} />
-            <BotTeamMetadata label="更新人" value={editor.updatedBy || '—'} />
+            <BotTeamMetadata
+              label="创建人"
+              value={(editor.createdBy && userNameById.get(editor.createdBy)) || editor.createdBy || '—'}
+            />
+            <BotTeamMetadata
+              label="更新人"
+              value={(editor.updatedBy && userNameById.get(editor.updatedBy)) || editor.updatedBy || '—'}
+            />
           </dl>
         </div>
       )}
@@ -75,7 +84,16 @@ function BotTeamBasics({
   );
 }
 
-export function BotTeamEditor({ editor, bots, loading, onChange, onBack, onEdit, onSave }: BotTeamEditorProps) {
+export function BotTeamEditor({
+  editor,
+  bots,
+  userNameById,
+  loading,
+  onChange,
+  onBack,
+  onEdit,
+  onSave,
+}: BotTeamEditorProps) {
   const editable = editor.mode !== 'view';
   const [selectedNodeIndex, setSelectedNodeIndex] = useState(0);
   const selectedNode = editor.nodes[selectedNodeIndex];
@@ -140,7 +158,12 @@ export function BotTeamEditor({ editor, bots, loading, onChange, onBack, onEdit,
         )}
       </div>
 
-      <BotTeamBasics editor={editor} editable={editable} onChange={onChange} />
+      <BotTeamBasics
+        editor={editor}
+        editable={editable}
+        userNameById={userNameById}
+        onChange={onChange}
+      />
       <BotTeamWorkflow
         editor={editor}
         bots={bots}

@@ -22,6 +22,7 @@ function CreateEditorHarness() {
     <BotTeamEditor
       editor={editor}
       bots={bots}
+      userNameById={new Map()}
       loading={false}
       onChange={setEditor}
       onBack={() => undefined}
@@ -53,4 +54,40 @@ describe('BotTeamEditor（创建 Bot 小队）', () => {
     expect(screen.getByRole('checkbox', { name: '选择执行 Bot 研发助手' })).not.toBeChecked();
     expect(screen.getByText('已选择 0 个 Bot；该节点会把全部候选 Bot 写入小队协议。')).toBeInTheDocument();
   });
+
+  it('查看详情时将创建人和更新人工号展示为花名', () => {
+    const editor: BotTeamEditorState = {
+      mode: 'view',
+      botTeamId: 'todo_tpl_1',
+      name: 'Coding 小队',
+      description: '研发交付',
+      nodes: [],
+      createdBy: '149844',
+      updatedBy: '149845',
+      createdAt: '2026-11-27T00:00:00Z',
+      updatedAt: '2026-11-28T00:00:00Z',
+    };
+
+    render(
+      <BotTeamEditor
+        editor={editor}
+        bots={bots}
+        userNameById={new Map([
+          ['149844', '青山'],
+          ['149845', '白鹭'],
+        ])}
+        loading={false}
+        onChange={() => undefined}
+        onBack={() => undefined}
+        onEdit={() => undefined}
+        onSave={async () => undefined}
+      />,
+    );
+
+    expect(screen.getByText('青山')).toBeInTheDocument();
+    expect(screen.getByText('白鹭')).toBeInTheDocument();
+    expect(screen.queryByText('149844')).not.toBeInTheDocument();
+    expect(screen.queryByText('149845')).not.toBeInTheDocument();
+  });
+
 });

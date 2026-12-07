@@ -212,6 +212,16 @@ describe('LabTodosPage（产品待办工作台）', () => {
     expect(screen.getByRole('button', { name: '发起待办' })).toBeInTheDocument();
   });
 
+  it('Bot 小队列表将创建人和更新人工号展示为花名', async () => {
+    render(<LabTodosPage />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Bot 小队' }));
+
+    const table = await screen.findByRole('table', { name: 'Bot 小队列表' });
+    expect(within(table).getAllByText('测试用户')).toHaveLength(2);
+    expect(within(table).queryByText('u-1')).not.toBeInTheDocument();
+  });
+
   it('Dima 待办展示来源、花名兜底和完成时间', async () => {
     const completedAt = new Date('2026-11-22T03:04:00Z')
       .toLocaleString('zh-CN', { hour12: false });

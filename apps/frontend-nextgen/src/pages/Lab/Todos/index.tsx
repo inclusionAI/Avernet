@@ -180,6 +180,7 @@ export default function LabTodosPage() {
           <BotTeamPage
             spaceId={currentSpaceId}
             bots={bots}
+            userNameById={ownerNameMap}
             onBack={() => setView('list')}
             onChanged={() => void refreshBotTeams()}
           />
