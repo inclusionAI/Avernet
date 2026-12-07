@@ -4,7 +4,7 @@ import type { IDatabase } from "@avernet/clawweb-shared/server/db";
 import { nowForDb } from "@avernet/clawweb-shared/server/db";
 import { EvolveRepository } from "@avernet/clawevolve/server/repositories/evolve-repository";
 import type { ObjectStore } from "../../services/object-storage/oss-object-store.js";
-import type { RecoveryEffect, RecoveryEffectConfigCheck, RecoveryEffectResumeConfig, RecoveryEffectResumeSlot, RecoveryMaintenanceTask, RecoveryStoredTask, RecoveryTaskChange, RecoveryTaskResult, RecoveryTaskStore, RecoveryTimelineEvent } from "../../services/repair/session-recovery/task-contracts.js";
+import type { RecoveryEffect, RecoveryEffectConfigCheck, RecoveryEffectResumeConfig, RecoveryEffectResumeSlot, RecoveryMaintenanceTask, RecoveryExecutionControl, RecoveryExecution, RecoveryStoredTask, RecoveryTaskChange, RecoveryTaskResult, RecoveryTaskStore, RecoveryTimelineEvent } from "../../services/repair/session-recovery/task-contracts.js";
 import { containsSecret } from "@avernet/clawweb-shared/server/services/redaction";
 import { AgentToolCallRepository, type AgentToolCall } from "./agent-tool-call-repository.js";
 import { recoveryInterventionStatus } from "../../services/repair/session-recovery/result.js";
@@ -55,13 +55,29 @@ export class SessionRecoveryTaskRepository implements RecoveryTaskStore {
       `SELECT task_id, config_json FROM ce_tasks WHERE task_type = 'session_recovery' AND task_id > ?
        AND status IN ('pending','running','waiting_owner','waiting_effect','settling') ORDER BY task_id ASC LIMIT ?`,
       [afterTaskId, limit]);
-    return Promise.all(rows.map(row => {
-      const state = JSON.parse(row.config_json);
-      if (!environment || (resolveTaskControlPlaneEnvironment(state) === environment
-        && (state.status === "running" || state.ownerRequest))) return this.hydrate(this.db, row.config_json);
-      const { status, phase, controlPlaneEnvironment, publicBaseUrl, observationDeadlineAt, effectWait, effectResumeSlot } = state;
-      return { compact: true as const, taskId: row.task_id, status, phase, controlPlaneEnvironment, publicBaseUrl, observationDeadlineAt, effectWait, effectResumeSlot };
-    }));
+    return rows.map(row => {
+      const { status, phase, controlPlaneEnvironment, publicBaseUrl, observationDeadlineAt, effectWait,
+        effectResumeSlot, execution, executionRetry, requiresFreshObservation } = JSON.parse(row.config_json);
+      return { compact: true as const, taskId: row.task_id, status, phase, controlPlaneEnvironment, publicBaseUrl,
+        observationDeadlineAt, effectWait, effectResumeSlot, execution, executionRetry, requiresFreshObservation };
+    });
+  }
+
+  async updateExecution(taskId: string, change: (current: RecoveryExecutionControl) => RecoveryExecution | undefined): Promise<RecoveryExecutionControl | null> {
+    return this.db.transaction(async tx => {
+      const raw = await this.lock(tx, taskId);
+      if (!raw) return null;
+      const state = JSON.parse(raw);
+      const control: RecoveryExecutionControl = { taskId, version: state.version, status: state.status, execution: state.execution };
+      const execution = change(control);
+      if (!execution) return control;
+      // Preserve the latest raw config, including artifact references and scheduler/notification facts.
+      state.execution = execution;
+      state.version++;
+      await tx.exec("UPDATE ce_tasks SET config_json = ?, gmt_modified = ? WHERE task_id = ?",
+        [JSON.stringify(state), nowForDb(tx.dbType), taskId]);
+      return { ...control, version: state.version, execution };
+    });
   }
 
   async effectResumeConfig(environment: AgentControlPlaneEnvironment, db = this.db, lock = false): Promise<RecoveryEffectResumeConfig | null> {

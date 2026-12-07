@@ -72,8 +72,13 @@ export type RecoveryEffectResumeConfig = { id: number; version: number; concurre
 export type RecoveryExecution = AgentExecution & { effectRecheck?: { requestId: string; phase: "observe" | "verify" } };
 export type RecoveryEffectRecheckAck = { task_id: string; status: "accepted"; execution_id: string }
   | { task_id: string; status: "result_queued"; result_version: number };
+/** Trusted context from Agent ticket verification; rechecked under the task lock. */
+export type RecoveryReportSource = { executionId: string; ticketDigest: string; phase: RecoveryPhase };
+
+export type RecoveryExecutionControl = Pick<RecoveryTaskState, "taskId" | "version" | "status" | "execution">;
+
 export type RecoveryMaintenanceTask = Pick<RecoveryTaskState,
-  "taskId" | "status" | "phase" | "controlPlaneEnvironment" | "observationDeadlineAt" | "effectWait" | "effectResumeSlot"> & {
+  "taskId" | "status" | "phase" | "controlPlaneEnvironment" | "observationDeadlineAt" | "effectWait" | "effectResumeSlot" | "execution" | "executionRetry" | "requiresFreshObservation"> & {
     compact: true;
     publicBaseUrl?: string;
   };
@@ -172,6 +177,8 @@ export interface RecoveryTaskStore {
   /** Admission precedes preparation; returns false only for a matching existing task. */
   createPrepared?(value: RecoveryStoredTask, stepId: string, prepare: () => Promise<void>, signal?: AbortSignal): Promise<boolean>;
   find(taskId: string, options?: { forBootstrap?: boolean }): Promise<RecoveryStoredTask | null>;
+  /** Row-locked execution control only; no phase reports or artifact hydration. Undefined means no write. */
+  updateExecution(taskId: string, change: (current: RecoveryExecutionControl) => RecoveryExecution | undefined): Promise<RecoveryExecutionControl | null>;
   listForEvent(eventId: string, ownerId: string, isAdmin: boolean): Promise<RecoveryStoredTask[]>;
   update(taskId: string, expectedVersion: number, change: (current: RecoveryStoredTask) => RecoveryTaskChange,
     effectResumeClaim?: RecoveryEffectConfigCheck): Promise<RecoveryStoredTask | null>;
