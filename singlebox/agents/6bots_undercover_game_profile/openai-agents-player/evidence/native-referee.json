@@ -1920,5 +1920,56 @@
       "correct_session_argument": true,
       "code": "IN_COLLECT_NODE"
     }
+  },
+  "invited_human_start": {
+    "source_room": "80cc7dae",
+    "before": {
+      "start_messages": 1,
+      "model_response_characters": 17,
+      "tool_calls": 0,
+      "judge_initialized": false,
+      "observation_seconds": 214.0
+    },
+    "replay": {
+      "http_status": 200,
+      "matched_current_session": true,
+      "human_and_manager_matched_original_begin": true,
+      "exact_original_init_argv": true,
+      "force_option": false,
+      "bot_seats": 5,
+      "performed_in_replay": false
+    },
+    "fresh_first_round": {
+      "room_suffix": "73c5d352",
+      "full_game_tested": false,
+      "end_condition": "Observe the first workflow and a completed ordinary human response.",
+      "human_starts": 1,
+      "recovery_messages": 0,
+      "normal_human_nodes": 1,
+      "seconds_after_start": 54.4,
+      "phase": "SPEAK_RUNNING",
+      "bcs_status": "running",
+      "registered_identities": {
+        "session_id_matches": true,
+        "human_id_matches_bcs": true,
+        "one_human_and_five_bot_seats": true,
+        "referee_id_matches_bcs": true,
+        "five_bot_names_and_ids_match_bcs": true,
+        "original_referee_script_files_verified": 1
+      },
+      "card_before_first_dispatch_receipt": true,
+      "first_run_observed": true,
+      "invitation_roster_reference_used": false,
+      "opening_path": "The model independently queried the original status and begin after the human start, then dealt and dispatched the round. The stored invitation reference was exercised in the separate failure replay.",
+      "deployed_sha256": {
+        "configure_native_host.py": "0c0257b2b743c5730648d21ea90a4febbfcd43607819370ee132928ddc450253",
+        "native_calls.py": "635c15c650d7cc422db7d35f22ac24b23385f21c18694486fa2a538cff76b235",
+        "native_referee.py": "f0f731c37237ef0643b413fa9dfc5bc5809fc88d857e6e00dab26f41ff5369d4",
+        "table_gateway.py": "8cb6f82ff22516bf127a389fc69f97885e3a03c42426280098e008efc11b1c82",
+        "referee_turn.py": "9938c60227ae3f3e1591113931c79d54091cf3f69321d360aaab3245cb3a14a6",
+        "native-host/openclaw.json": "d60d52bb066bf5d63589e4593c30253d53e08d30832649236238bc0d654afea5",
+        "native-host/Qwen3.Modelfile": "7881491fbf952cd51e79ef9d76e34ce8d22ec9c602ccb8967917957dec5801b9"
+      }
+    }
   }
 }

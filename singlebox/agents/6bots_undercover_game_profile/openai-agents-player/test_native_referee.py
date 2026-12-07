@@ -153,6 +153,51 @@ class NativeRefereeTest(unittest.TestCase):
         fake = native_turn(HUMAN, node_text("collect"))
         self.assertEqual(self.forward(fake), fake["messages"])
 
+    def test_invited_human_start_requires_the_original_lobby_roster(self):
+        args = ["init", "--referee-uuid", MANAGER, "--session", SID, "--human", HUMAN, "--bot", "玩家=demo"]
+        lobby = result(native_turn("bcs-system-message", "新桌"),
+                       ["begin", "--session", SID, "--referee-uuid", MANAGER],
+                       {"human_actor_id": HUMAN, "referee_uuid": MANAGER, "human_present": True,
+                        "init_command": shlex.join(["uc", *args])})
+        lobby["messages"].extend([{"role": "assistant", "content": "六席已到，请回复开始。"},
+                                  turn(HUMAN, "开始")["messages"][-1]])
+        self.responses.extend([self.stream, typed_handoff({"tool": "exec", "action": "init",
+                              "session_id": SID, "source": "lobby_roster"})])
+        status, wire, _ = request(self.port, "/referee-native/api/chat", json.dumps(lobby).encode())
+        self.assertEqual(status, 200)
+        frame = json.loads(wire.splitlines()[0])["message"]
+        self.assertEqual(frame["content"], "")
+        self.assertEqual(shlex.split(frame["tool_calls"][0]["function"]["arguments"]["command"]),
+                         ["python3", SCRIPT, *args])
+
+    def test_unverified_start_or_an_intervening_turn_cannot_reuse_the_invitation(self):
+        from native_referee import prepare_native
+
+        args = ["init", "--session", SID, "--referee-uuid", MANAGER, "--human", HUMAN, "--bot", "玩家=demo"]
+        lobby = result(native_turn("bcs-system-message", "新桌"),
+                       ["begin", "--session", SID, "--referee-uuid", MANAGER],
+                       {"human_actor_id": HUMAN, "referee_uuid": MANAGER, "human_present": True,
+                        "init_command": shlex.join(["uc", *args])})
+        lobby["messages"].extend([{"role": "assistant", "content": "请回复开始。"},
+                                  turn(HUMAN, "开始")["messages"][-1]])
+        variants = []
+        for field, value in (("human_actor_id", "elsewhere"), ("session", "bcs_grp_other:87654321"),
+                             ("referee_uuid", "其他主持人"), ("human_present", False),
+                             ("init_command", shlex.join(["uc", *args, "--force"]))):
+            changed = copy.deepcopy(lobby)
+            receipt = changed["messages"][-3]
+            receipt["content"] = json.dumps({**json.loads(receipt["content"]), field: value})
+            variants.append(changed)
+        for sender, body in ((HUMAN, "先说明规则"), ("其他玩家", "开始")):
+            changed = copy.deepcopy(lobby)
+            changed["messages"][-1] = turn(sender, body)["messages"][-1]
+            variants.append(changed)
+        repeated = copy.deepcopy(lobby)
+        repeated["messages"].append(turn(HUMAN, "开始")["messages"][-1])
+        variants.append(repeated)
+        for data in variants:
+            self.assertIsNone(prepare_native(data))
+
     def test_only_verified_begin_and_deal_receive_start_context(self):
         args = ["init", "--session", SID, "--referee-uuid", MANAGER, "--human", HUMAN, "--bot", "样例玩家"]
         begin = result(native_turn(HUMAN, "开始"), ["begin", "--session", SID, "--referee-uuid", MANAGER],

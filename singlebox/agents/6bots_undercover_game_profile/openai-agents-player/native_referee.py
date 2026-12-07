@@ -128,6 +128,26 @@ def terminal_action(current, origin, task):
         return ExpectedCall(origin.session, "finish", announcement=public)
 
 
+def invited_start(messages, index, origin):
+    """Bind a human start to the original begin receipt immediately before the invitation."""
+    if index < 3:
+        return
+    call, result, invitation = messages[index - 3:index]
+    text = invitation.get("content")
+    if (invitation.get("role") != "assistant" or invitation.get("tool_calls")
+            or not isinstance(text, str) or "开始" not in text):
+        return
+    receipt = native_receipt(call, result, origin.session)
+    if not receipt:
+        return
+    args, roster = receipt
+    if (args[0] == "begin" and len(args) == 5 and dict(zip(args[1::2], args[2::2])) ==
+            {"--session": origin.session, "--referee-uuid": origin.recipient}):
+        move = after_receipt(origin, args, roster)
+        if move and move.name == "init":
+            return move
+
+
 def echo_stage(current, origin):
     if len(current) == 1:
         move = command("status", origin.session)
@@ -230,7 +250,15 @@ def prepare_native(data):
             return origin.node + "-inputs", ExpectedCall(origin.session, task[0], tuple(task[1]), source=user["content"])
         return origin.node + "-receipt", None
 
-    if not origin.start or len(messages) < index + 3:
+    if not origin.start:
+        return
+    if len(messages) == index + 1:
+        move = invited_start(messages, index, origin)
+        if move:
+            guide = "刚才收到开局邀请的真人已回复开始。请用 exec 按原裁判 begin 回执中的 init_command 建立本局。"
+            messages[index] = {**user, "content": user["content"] + "\n\n" + guide}
+            return "invited-start", ExpectedCall(origin.session, "init", source="lobby_roster", verified_move=move)
+    if len(messages) < index + 3:
         return
     matched = native_receipt(messages[-2], messages[-1], origin.session)
     if not matched:

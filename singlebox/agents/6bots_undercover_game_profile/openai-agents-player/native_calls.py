@@ -96,6 +96,8 @@ def repair_request(data, required):
                   "required": list(fields), "additionalProperties": False}
         guide = ("选择工具 exec、本次动作、会话和已核对的来源。current_delivery 是本次主持投递，current_status 是本次裁判状态。"
                  "source 选 current_callback 表示本次回传原话，current_mask 表示原裁判刚返回的遮蔽稿。")
+        if required.source == "lobby_roster":
+            guide = "选择 exec、开局动作和会话。lobby_roster 表示原裁判刚核验的本局开局名单。"
         source = json.dumps({"session_id": required.session, "action": required.action, "source": required.source})
     elif required.action == "await-eulogy":
         schema = {"type": "object", "properties": {"acknowledgement": {"type": "string"}},
