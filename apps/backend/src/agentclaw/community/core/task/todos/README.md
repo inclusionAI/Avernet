@@ -9,7 +9,8 @@ recomputed during reads from B. The compatibility names `pending` and
 they are not additional product states.
 
 Every workbench list view, including unfiltered, status-filtered, executor-
-filtered, keyword-searched and paginated reads, is ordered by `gmt_modified`
+filtered, owner-filtered, keyword-searched and paginated reads, is ordered by
+`gmt_modified`
 newest first and then by database row ID descending. The row ID tie-breaker
 keeps pagination stable when several Todos share the same update timestamp.
 `TodoScheduler` scans active rows in

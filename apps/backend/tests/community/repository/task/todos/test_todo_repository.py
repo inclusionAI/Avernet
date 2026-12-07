@@ -275,6 +275,61 @@ def test_list_todos_bot_filter_keeps_updated_time_desc_order(db):
     ]
 
 
+def test_list_todos_filters_by_persisted_owner_and_legacy_creator(db):
+    from agentclaw.community.core.task.todos.stage_models import TodoParticipantBinding
+
+    repo = TodoRepository(db)
+    owned = _create(
+        repo,
+        title="owned",
+        created_by="importer",
+        participant_bindings=(
+            TodoParticipantBinding(
+                key="todo_owner",
+                label="待办负责人",
+                subject_type="human",
+                subject_id="owner_1",
+                subject_name="Owner One",
+            ),
+        ),
+    )
+    _create(
+        repo,
+        title="other owner",
+        created_by="owner_1",
+        participant_bindings=(
+            TodoParticipantBinding(
+                key="todo_owner",
+                label="待办负责人",
+                subject_type="human",
+                subject_id="owner_2",
+                subject_name="Owner Two",
+            ),
+            TodoParticipantBinding(
+                key="reviewer",
+                label="复核人",
+                subject_type="human",
+                subject_id="owner_1",
+                subject_name="Owner One",
+            ),
+        ),
+    )
+    legacy = _create(repo, title="legacy", created_by="owner_1")
+
+    page = repo.list_todos(
+        space_id=7,
+        keyword=None,
+        status=None,
+        bot_id=None,
+        owner_id="owner_1",
+        page=1,
+        page_size=10,
+    )
+
+    assert page.total == 2
+    assert {item.todo_id for item in page.items} == {owned.todo_id, legacy.todo_id}
+
+
 def test_business_transition_advances_updated_at_and_moves_todo_to_top(db):
     repo = TodoRepository(db)
     changing = _create(repo, title="changing")

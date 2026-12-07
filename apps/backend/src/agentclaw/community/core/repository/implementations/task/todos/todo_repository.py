@@ -18,6 +18,9 @@ from agentclaw.community.core.repository.implementations.task.todos.models impor
     TodoSourceBindingModel,
     TodoStageInstanceModel,
 )
+from agentclaw.community.core.repository.implementations.task.todos.todo_owner_filter import (
+    todo_owner_filter,
+)
 from agentclaw.community.core.repository.protocols.task.todos import (
     TodoRepositoryProtocol,
 )
@@ -440,6 +443,7 @@ class TodoRepository(TodoRepositoryProtocol):
         status: TodoStatus | None,
         bot_id: str | None,
         template_id: str | None = None,
+        owner_id: str | None = None,
         page: int,
         page_size: int,
     ) -> TodoPage:
@@ -460,6 +464,8 @@ class TodoRepository(TodoRepositoryProtocol):
                 query = query.filter(TodoModel.bot_id == bot_id)
             if template_id is not None:
                 query = query.filter(TodoModel.template_id == template_id)
+            if owner_id is not None:
+                query = query.filter(todo_owner_filter(db, owner_id=owner_id))
             total = query.count()
             rows = (
                 query.order_by(desc(TodoModel.gmt_modified), desc(TodoModel.id))

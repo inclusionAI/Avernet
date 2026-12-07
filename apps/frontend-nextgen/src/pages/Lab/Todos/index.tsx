@@ -219,13 +219,16 @@ export default function LabTodosPage() {
 
         <TodoToolbar
           executors={executorOptions}
+          owners={owners}
           keyword={todos.keyword}
           status={todos.status}
           executorFilter={executorFilter}
+          ownerId={todos.ownerId}
           total={todos.total}
           onKeywordChange={todos.setKeyword}
           onStatusChange={todos.setStatus}
           onExecutorFilterChange={changeExecutorFilter}
+          onOwnerChange={todos.setOwnerId}
           onAutomation={() => setView('automation')}
           onBotTeams={() => setView('bot-teams')}
           onImportDima={() => setDimaImportOpen(true)}

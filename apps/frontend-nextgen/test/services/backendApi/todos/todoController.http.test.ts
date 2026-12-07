@@ -24,6 +24,7 @@ it('全量查询经过真实 userScopedParams 与 HTTP 序列化时不携带 sta
       spaceId: 10,
       keyword: '编写',
       botId: 'bot-owned:u-1',
+      ownerId: 'owner_1',
       page: 1,
       pageSize: 10,
     }),
@@ -39,6 +40,7 @@ it('全量查询经过真实 userScopedParams 与 HTTP 序列化时不携带 sta
   expect(requestUrl.searchParams.has('status')).toBe(false);
   expect(requestUrl.searchParams.get('keyword')).toBe('编写');
   expect(requestUrl.searchParams.get('bot_id')).toBe('bot-owned:u-1');
+  expect(requestUrl.searchParams.get('owner_id')).toBe('owner_1');
   expect(requestUrl.searchParams.get('space_id')).toBe('10');
   expect(requestUrl.searchParams.get('user_id')).toBe('149608');
   expect(requestUrl.searchParams.get('page')).toBe('1');
