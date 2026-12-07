@@ -447,3 +447,51 @@ async def test_owner_name_dependency_does_not_use_gateway_username_as_display_na
     )
 
     assert name == "149844"
+
+
+class _FailingInjector:
+    def get(self, key):
+        raise RuntimeError("not wired")
+
+
+class _FailingStaff:
+    def get_profile_by_work_no(self, *, work_no: str):
+        raise RuntimeError("directory down")
+
+
+@pytest.mark.asyncio
+async def test_owner_name_dependency_degrades_when_reader_resolution_fails():
+    request = _request()
+    request.scope["app"] = SimpleNamespace(
+        state=SimpleNamespace(injector=_FailingInjector())
+    )
+    principal = VerifiedCaller(
+        principals=(
+            UserPrincipal(subject=GatewayUser(id="149844", username="149844")),
+        )
+    )
+
+    name = await require_owner_name(
+        request=request,
+        user_id="149844",
+        principal=principal,
+    )
+
+    assert name == "149844"
+
+
+@pytest.mark.asyncio
+async def test_owner_name_dependency_degrades_when_directory_lookup_fails():
+    principal = VerifiedCaller(
+        principals=(
+            UserPrincipal(subject=GatewayUser(id="149844", username="149844")),
+        )
+    )
+
+    name = await require_owner_name(
+        request=_request_with_staff(_FailingStaff()),
+        user_id="149844",
+        principal=principal,
+    )
+
+    assert name == "149844"

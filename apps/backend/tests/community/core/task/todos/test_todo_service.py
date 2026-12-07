@@ -1062,6 +1062,30 @@ def test_submit_acceptance_appends_decision_event_before_projecting_todo(
     }
 
 
+def test_submit_acceptance_persists_author_name_snapshot():
+    todo = _todo(
+        status=TodoStatus.PENDING_ACCEPTANCE,
+        collab_context_id="context_todo_1",
+    )
+    service, _, _, _, collaboration, _ = _service(
+        todos=(todo,),
+        contexts=(_context(),),
+    )
+
+    service.submit_acceptance(
+        todo_id="todo_1",
+        actor_id="user_1",
+        author_name="持续",
+        verdict="approved",
+        decision_id="decision_1",
+        message="looks good",
+    )
+
+    _, request = collaboration.append_calls[0]
+    assert request.payload["author_name"] == "持续"
+    assert request.payload["author_id"] == "user_1"
+
+
 def test_submit_acceptance_same_decision_id_reuses_event_without_duplicate_append():
     todo = _todo(
         status=TodoStatus.PENDING_ACCEPTANCE,
