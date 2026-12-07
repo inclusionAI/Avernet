@@ -158,7 +158,11 @@ class TodoService(TodoServiceProtocol):
                 replace(
                     item,
                     source_type="dima" if item.todo_id in sources else "manual",
-                    completed_at=completed_at.get(item.todo_id),
+                    # AC6: list/detail/progress all project the persisted atomic
+                    # completion fact; the stage-derived value is only a legacy
+                    # fallback for rows completed before the migration.
+                    completed_at=item.completed_at
+                    or completed_at.get(item.todo_id),
                 )
                 for item in result.items
             ),
@@ -236,8 +240,10 @@ class TodoService(TodoServiceProtocol):
         source_type: TodoSourceType = (
             "dima" if source is not None else "manual"
         )
-        completed_at = None
-        if todo.status is TodoStatus.COMPLETED:
+        completed_at = todo.completed_at
+        if todo.status is TodoStatus.COMPLETED and completed_at is None:
+            # Legacy rows completed before completion facts were persisted keep
+            # the old stage-derived projection; all new rows use the atomic value.
             stage_times = tuple(
                 stage.completed_at
                 for stage in self._repository.list_stages(todo_id=todo.todo_id)
@@ -271,6 +277,14 @@ class TodoService(TodoServiceProtocol):
             todo_id=todo_id, actor_id=actor_id, env=env
         )
         return self._repository.list_stages(todo_id=todo.todo_id)
+
+    def list_status_history(
+        self, *, todo_id: str, actor_id: str, env: str | None = None
+    ):
+        todo, _normalized_actor_id = self._load_todo(
+            todo_id=todo_id, actor_id=actor_id, env=env
+        )
+        return self._repository.list_status_history(todo_id=todo.todo_id)
 
     def list_events(
         self, *, todo_id: str, actor_id: str, env: str | None = None

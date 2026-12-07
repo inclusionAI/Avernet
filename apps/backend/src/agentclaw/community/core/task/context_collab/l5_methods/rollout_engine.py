@@ -582,6 +582,9 @@ class RolloutEngine:
         if stage.status is not S.REVIEWING:
             raise Conflict("stage is not waiting for Product review")
         revision = snapshot.revision
+        # Product review approval is a platform action, not a low-code
+        # completion event: leave ``completed_at`` empty so the Todo sync
+        # records the platform receive time and its source explicitly.
         replace_stage(snapshot, replace(stage, status=S.ACCEPTANCE_SUCCEED))
         intents: list[dict] = []
         if snapshot.multi:

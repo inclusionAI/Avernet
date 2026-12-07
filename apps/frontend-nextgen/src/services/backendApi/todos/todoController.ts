@@ -117,6 +117,9 @@ export interface TodoDto extends BackendUnknownRecord {
   collab_context_id?: string;
   source_type?: 'manual' | 'dima';
   completed_at?: string | null;
+  completion_synced_at?: string | null;
+  completion_source?: string | null;
+  completion_event_id?: string | null;
   created_at?: string;
   updated_at?: string;
   gmt_create?: string;
@@ -223,7 +226,27 @@ export interface TodoProgressDto extends BackendUnknownRecord {
   current_stage_code?: string | null;
   rollout_revision?: number | null;
   stopped?: boolean | null;
+  completed_at?: string | null;
+  completion_synced_at?: string | null;
+  completion_source?: string | null;
+  completion_event_id?: string | null;
   stages?: Array<BackendUnknownRecord>;
+}
+
+export interface TodoStatusHistoryDto extends BackendUnknownRecord {
+  history_id?: string;
+  todo_id?: string;
+  from_status?: string | null;
+  to_status?: string;
+  trigger_source?: string;
+  occurred_at?: string | null;
+  synced_at?: string;
+  completed_at?: string | null;
+  completion_source?: string | null;
+  completion_event_id?: string | null;
+  reason?: string | null;
+  actor_id?: string | null;
+  created_at?: string;
 }
 
 export interface TodoSpaceDto extends BackendUnknownRecord {
@@ -293,6 +316,7 @@ export const TODO_ENDPOINTS = {
   list: TODO_API_BASE,
   detail: (todoId: string) => `${TODO_API_BASE}/${encodeURIComponent(todoId)}`,
   progress: (todoId: string) => `${TODO_API_BASE}/${encodeURIComponent(todoId)}/progress`,
+  statusHistory: (todoId: string) => `${TODO_API_BASE}/${encodeURIComponent(todoId)}/status-history`,
   productInteractions: (todoId: string) => `${TODO_API_BASE}/${encodeURIComponent(todoId)}/product-interactions`,
   productInteractionCancel: (todoId: string, interactionId: string) =>
     `${TODO_API_BASE}/${encodeURIComponent(todoId)}/product-interactions/${encodeURIComponent(interactionId)}/cancel`,
@@ -384,6 +408,15 @@ export function getTodoProgress(todoId: string, options?: { expandedStageCode?: 
     method: 'GET',
     params: userScopedParams(progressParams),
     operation: 'get-todo-progress',
+    retryOnTransient: true,
+  });
+}
+
+export function getTodoStatusHistory(todoId: string) {
+  return backendRequest<BackendApiEnvelope<TodoStatusHistoryDto[]>>(TODO_ENDPOINTS.statusHistory(todoId), {
+    method: 'GET',
+    params: userScopedParams(),
+    operation: 'list-todo-status-history',
     retryOnTransient: true,
   });
 }

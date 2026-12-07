@@ -14,6 +14,9 @@ from agentclaw.community.core.task.todos.models import (
     TodoRecord,
     TodoStatus,
 )
+from agentclaw.community.core.task.todos.completion_models import (
+    TodoStatusHistoryRecord,
+)
 from agentclaw.community.core.task.todos.product_creation_models import TodoOwnerInput
 from agentclaw.community.core.task.todos.source_models import TodoSourceInput
 from agentclaw.community.core.task.todos.stage_models import TodoStageRecord
@@ -64,6 +67,11 @@ class TodoServiceProtocol(Protocol):
     def list_stages(
         self, *, todo_id: str, actor_id: str, env: str | None = None
     ) -> tuple[TodoStageRecord, ...]: ...
+
+    @abstractmethod
+    def list_status_history(
+        self, *, todo_id: str, actor_id: str, env: str | None = None
+    ) -> tuple[TodoStatusHistoryRecord, ...]: ...
 
     @abstractmethod
     def list_events(

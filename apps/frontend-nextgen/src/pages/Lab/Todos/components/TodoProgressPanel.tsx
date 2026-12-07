@@ -3,6 +3,12 @@ import type { TodoProgress } from '@/domain/todos/models';
 import { AlertTriangle } from 'lucide-react';
 import { TodoProgressStageItem } from './TodoProgressStageItem';
 
+function formatDateTime(value?: string): string {
+  if (!value) return '—';
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? value : date.toLocaleString('zh-CN', { hour12: false });
+}
+
 export function TodoProgressPanel({
   progress,
   ownerBotUserIdMap,
@@ -40,6 +46,11 @@ export function TodoProgressPanel({
 
   return (
     <section aria-label="执行阶段进度" className="space-y-4">
+      {progress.completedAt ? (
+        <div className="rounded-lg border border-border bg-card px-3 py-2 text-xs text-muted-foreground">
+          完成时间：<span className="font-medium text-foreground">{formatDateTime(progress.completedAt)}</span>
+        </div>
+      ) : null}
       {progress.runtimeUnavailable ? (
         <div className="flex items-start gap-2 rounded-lg border border-warning/30 bg-warning/10 px-3 py-2 text-xs text-warning">
           <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden />

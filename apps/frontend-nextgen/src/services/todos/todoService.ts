@@ -30,6 +30,7 @@ export {
   loadBotTeams,
   loadTodo,
   loadTodoProgress,
+  loadTodoStatusHistory,
   loadTodoArtifacts,
   loadTodoAutoImportRules,
   loadTodoEvents,

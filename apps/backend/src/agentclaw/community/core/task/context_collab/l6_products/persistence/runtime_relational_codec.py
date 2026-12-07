@@ -1,6 +1,7 @@
 """Strict business codecs; no control JSON or synthetic execution records."""
 
 from dataclasses import asdict
+from datetime import datetime, timezone
 from agentclaw.community.core.task.context_collab.errors import (
     ContextCollabValidationError as Invalid,
 )
@@ -99,6 +100,12 @@ def stage_from_row(row) -> StageRollout:
     text(row.assignee_type, empty=True, maximum=64)
     text(row.assignee_uuid, empty=True, maximum=256)
     text(row.session_id, empty=True, maximum=512)
+    completed_at = None
+    if row.completed_at is not None:
+        value = row.completed_at
+        if value.tzinfo is None:
+            value = value.replace(tzinfo=timezone.utc)
+        completed_at = value.astimezone(timezone.utc).isoformat()
     return StageRollout(
         row.name,
         row.id,
@@ -110,4 +117,5 @@ def stage_from_row(row) -> StageRollout:
         artifacts,
         acceptances,
         row.error_msg,
+        completed_at,
     )

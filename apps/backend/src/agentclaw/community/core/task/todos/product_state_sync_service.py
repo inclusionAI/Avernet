@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any
 
 from agentclaw.community.core.repository.protocols.task.todos import (
@@ -33,6 +33,7 @@ from agentclaw.community.core.task.todos.bot_team_service_protocol import (
     TodoBotTeamServiceProtocol,
 )
 from agentclaw.community.core.task.todos.errors import TodoStateConflictError
+from agentclaw.community.core.task.todos.completion_models import TodoCompletion
 from agentclaw.community.core.task.todos.models import TodoRecord, TodoStatus
 from agentclaw.community.core.task.todos.notification_models import (
     TodoNotificationEvent,
@@ -173,6 +174,11 @@ class TodoProductStateSyncService:
     ) -> tuple[int, TodoNotificationPublishStatus | None]:
         if todo.product_collet_id is None:
             return 0, None
+        if todo.status is TodoStatus.COMPLETED:
+            # AC8: a confirmed completion is immutable. Product runtime drift
+            # (for example a newer rollout) must not reopen or rewrite it; only
+            # an explicit Human reopen may clear the completion fact.
+            return 0, None
         runtime = await self._query_runtime(todo)
         runtime_stage, target_status = _runtime_fact(runtime.current.stages)
         if runtime_stage is None or target_status is None:
@@ -210,7 +216,29 @@ class TodoProductStateSyncService:
                 target_status = TodoStatus.PENDING_ACTION
 
         transitioned = 0
-        if target_status is not todo.status:
+        if target_status is TodoStatus.COMPLETED:
+            if todo.status is TodoStatus.COMPLETED:
+                # AC8: a completed Todo never accepts an older or duplicate
+                # completion event, so the confirmed business time is immutable.
+                return 0, None
+            completion = _completion_fact(todo=todo, stage=runtime_stage, now=now)
+            try:
+                await asyncio.to_thread(
+                    self._todos.complete_todo,
+                    todo_id=todo.todo_id,
+                    expected_status=todo.status,
+                    completion=completion,
+                )
+                transitioned = 1
+            except TodoStateConflictError:
+                current = await asyncio.to_thread(
+                    self._todos.get_todo,
+                    todo_id=todo.todo_id,
+                )
+                if current.status is TodoStatus.COMPLETED:
+                    return 0, None
+                raise
+        elif target_status is not todo.status:
             try:
                 await asyncio.to_thread(
                     self._todos.transition_status,
@@ -410,7 +438,12 @@ def _runtime_fact(
         return pending, TodoStatus.PENDING_ACTION
 
     if all(stage.status is StatusEnum.ACCEPTANCE_SUCCEED for stage in values):
-        return values[0], TodoStatus.COMPLETED
+        # The last accepted stage is the event that completed the Todo.
+        latest = max(
+            values,
+            key=lambda stage: (stage.completed_at or "", stage.stage_rollout_id),
+        )
+        return latest, TodoStatus.COMPLETED
 
     running = next(
         (
@@ -423,6 +456,32 @@ def _runtime_fact(
     if running is not None:
         return running, TodoStatus.IN_PROGRESS
     return values[0], None
+
+
+def _completion_fact(
+    *, todo: TodoRecord, stage: StageRollout, now: datetime
+) -> TodoCompletion:
+    """Use the low-code event time; fall back to the platform receive time."""
+
+    raw = stage.completed_at
+    if raw:
+        completed_at = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+        if completed_at.tzinfo is None:
+            raise ValueError("stage completion time must include a timezone")
+        source = "product_event"
+    else:
+        completed_at = now
+        source = "platform_received"
+    return TodoCompletion(
+        completed_at=completed_at.astimezone(timezone.utc),
+        completion_synced_at=now.astimezone(timezone.utc),
+        completion_source=source,
+        completion_event_id=(
+            f"product-runtime:{stage.stage_rollout_id}:{stage.status.value}"
+        ),
+        occurred_at=completed_at.astimezone(timezone.utc),
+        trigger_source="product_state_sync",
+    )
 
 
 def _notification_type(stage: StageRollout) -> TodoNotificationType:

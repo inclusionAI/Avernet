@@ -21,6 +21,7 @@ import type {
   TodoRecord,
   TodoStageProgress,
   TodoStatus,
+  TodoStatusHistory,
 } from '@/domain/todos/models';
 import type {
   BotTeamDetailDto,
@@ -37,6 +38,7 @@ import type {
   TodoProductInteractionTimelineDto,
   TodoProductInteractionTimelineEventDto,
   TodoProgressDto,
+  TodoStatusHistoryDto,
 } from './todoController';
 
 function stringValue(value: unknown, fallback = ''): string {
@@ -90,6 +92,9 @@ export function mapTodoDto(dto: TodoDto): TodoRecord {
     collabContextId: collabContextId || undefined,
     sourceType: dto.source_type === 'dima' ? 'dima' : 'manual',
     completedAt: stringValue(dto.completed_at) || undefined,
+    completionSyncedAt: stringValue(dto.completion_synced_at) || undefined,
+    completionSource: stringValue(dto.completion_source) || undefined,
+    completionEventId: stringValue(dto.completion_event_id) || undefined,
     createdAt: stringValue(dto.created_at ?? dto.gmt_create),
     updatedAt: stringValue(dto.updated_at ?? dto.gmt_modified),
   };
@@ -440,7 +445,30 @@ export function mapTodoProgressDto(dto: TodoProgressDto): TodoProgress {
     currentStageCode: optionalString(dto.current_stage_code),
     rolloutRevision: dto.rollout_revision === null || dto.rollout_revision === undefined ? undefined : numberValue(dto.rollout_revision),
     stopped: optionalBoolean(dto.stopped),
+    completedAt: optionalString(dto.completed_at),
+    completionSyncedAt: optionalString(dto.completion_synced_at),
+    completionSource: optionalString(dto.completion_source),
+    completionEventId: optionalString(dto.completion_event_id),
     stages: (Array.isArray(dto.stages) ? dto.stages : []).map(recordValue).map(mapTodoProgressStageDto),
+  };
+}
+
+export function mapTodoStatusHistoryDto(dto: TodoStatusHistoryDto): TodoStatusHistory {
+  const fromStatus = optionalString(dto.from_status);
+  return {
+    historyId: stringValue(dto.history_id),
+    todoId: stringValue(dto.todo_id),
+    fromStatus: fromStatus ? statusValue(fromStatus) : undefined,
+    toStatus: statusValue(dto.to_status),
+    triggerSource: stringValue(dto.trigger_source),
+    occurredAt: optionalString(dto.occurred_at),
+    syncedAt: stringValue(dto.synced_at),
+    completedAt: optionalString(dto.completed_at),
+    completionSource: optionalString(dto.completion_source),
+    completionEventId: optionalString(dto.completion_event_id),
+    reason: optionalString(dto.reason),
+    actorId: optionalString(dto.actor_id),
+    createdAt: stringValue(dto.created_at),
   };
 }
 

@@ -361,6 +361,7 @@ class TodoProductProgressService(TodoProductProgressServiceProtocol):
             rollout_revision=runtime.revision,
             stopped=runtime.stopped,
             stages=projected,
+            **self._completion_kwargs(todo),
         )
 
     def _runtime_kind(self, todo: TodoRecord, actor_id: str) -> TodoRuntimeKind:
@@ -383,6 +384,17 @@ class TodoProductProgressService(TodoProductProgressServiceProtocol):
         return resolve_todo_runtime_kind(
             todo, product_profile_id=revision.product_profile_id
         )
+
+    @staticmethod
+    def _completion_kwargs(todo: TodoRecord) -> dict[str, Any]:
+        """Every progress branch exposes the Todo's single completion fact."""
+
+        return {
+            "completed_at": todo.completed_at,
+            "completion_synced_at": todo.completion_synced_at,
+            "completion_source": todo.completion_source,
+            "completion_event_id": todo.completion_event_id,
+        }
 
     def _legacy_progress(
         self, todo: TodoRecord, stages: tuple[TodoStageRecord, ...]
@@ -422,6 +434,7 @@ class TodoProductProgressService(TodoProductProgressServiceProtocol):
             runtime_error_code=None,
             current_stage_code=_current_stage_code(projected),
             stages=projected,
+            **self._completion_kwargs(todo),
         )
 
     def _skeleton(
@@ -443,6 +456,7 @@ class TodoProductProgressService(TodoProductProgressServiceProtocol):
             runtime_error_code=runtime_error_code,
             current_stage_code=_current_stage_code(projected) if current else None,
             stages=projected,
+            **self._completion_kwargs(todo),
         )
 
     @staticmethod

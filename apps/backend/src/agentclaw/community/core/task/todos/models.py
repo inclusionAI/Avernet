@@ -103,6 +103,9 @@ class TodoRecord:
     product_collet_id: int | None = None
     source_type: TodoSourceType = "manual"
     completed_at: datetime | None = None
+    completion_synced_at: datetime | None = None
+    completion_source: str | None = None
+    completion_event_id: str | None = None
 
 
 @dataclass(frozen=True)
