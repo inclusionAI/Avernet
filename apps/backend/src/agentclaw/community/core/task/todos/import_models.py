@@ -94,6 +94,7 @@ class TodoImportAuditRecord:
     priority: str | None
     rule_id: str | None
     trace_id: str | None
+    triggered_at: datetime | None
     outcome: TodoImportOutcome
     error_code: str | None
     error_detail: str

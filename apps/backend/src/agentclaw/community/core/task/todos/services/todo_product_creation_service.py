@@ -613,14 +613,32 @@ class TodoProductCreationService(TodoProductCreationServiceProtocol):
         def _pick(new: object, old: object):
             return old if new in (None, "") else new
 
+        incoming_owner_id = incoming.source_owner_id or incoming.metadata.get(
+            "processor_id"
+        )
+        incoming_owner_name = incoming.source_owner_name or incoming.metadata.get(
+            "processor_name"
+        )
+        if incoming_owner_id:
+            owner_id = incoming_owner_id
+            owner_name = incoming_owner_name or (
+                existing.source_owner_name
+                if incoming_owner_id == existing.source_owner_id
+                else incoming_owner_id
+            )
+        elif incoming_owner_name:
+            owner_id = existing.source_owner_id
+            owner_name = incoming_owner_name
+        else:
+            owner_id = existing.source_owner_id
+            owner_name = existing.source_owner_name
+
         return replace(
             incoming,
             url=_pick(incoming.url, existing.url),
             updated_at=_pick(incoming.updated_at, existing.updated_at),
-            source_owner_id=_pick(incoming.source_owner_id, existing.source_owner_id),
-            source_owner_name=_pick(
-                incoming.source_owner_name, existing.source_owner_name
-            ),
+            source_owner_id=owner_id,
+            source_owner_name=owner_name,
             source_status=_pick(incoming.source_status, existing.source_status),
             priority=_pick(incoming.priority, existing.priority),
             created_at=_pick(incoming.created_at, existing.created_at),

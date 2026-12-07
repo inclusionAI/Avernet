@@ -532,6 +532,7 @@ class TodoImportAuditModel(Base):
             priority=self.priority,
             rule_id=self.rule_id,
             trace_id=self.trace_id,
+            triggered_at=self.triggered_at,
             outcome=TodoImportOutcome(self.outcome),
             error_code=self.error_code,
             error_detail=self.error_detail or "",

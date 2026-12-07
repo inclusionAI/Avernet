@@ -1037,6 +1037,10 @@ class TodoImportAuditResponse(BaseModel):
         default=None,
         description="Caller trace id used to correlate one import process.",
     )
+    triggered_at: str | None = Field(
+        default=None,
+        description="ISO-8601 trigger time supplied by the caller.",
+    )
     outcome: Literal["created", "updated", "unchanged", "failed"] = Field(
         description="Business outcome of this attempt.",
     )
@@ -1064,6 +1068,11 @@ class TodoImportAuditResponse(BaseModel):
             priority=record.priority,
             rule_id=record.rule_id,
             trace_id=record.trace_id,
+            triggered_at=(
+                record.triggered_at.isoformat()
+                if record.triggered_at is not None
+                else None
+            ),
             outcome=record.outcome.value,
             error_code=record.error_code,
             error_detail=record.error_detail,

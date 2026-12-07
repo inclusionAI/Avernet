@@ -370,3 +370,30 @@ def test_import_audit_query_requires_an_authorized_scope(db):
     )
     with pytest.raises(ValidationError, match="space_id or todo_id"):
         todos.list_import_audits(actor_id="manual_user")
+
+
+def test_metadata_processor_owner_change_is_applied_on_resync(db):
+    service, repository = _service(db)
+    first = _import(service, TodoImportTriggerType.MANUAL, "manual_user", _item())
+    assert first.todo is not None
+    assert first.todo.owner_id == "149844"
+
+    metadata_only_owner_change = _item(
+        source=_source(
+            updated_at="2026-12-07T09:00:00Z",
+            source_owner_id=None,
+            source_owner_name=None,
+            metadata={"processor_id": "200001", "processor_name": "李四"},
+        )
+    )
+    updated = _import(
+        service, TodoImportTriggerType.AUTO, "rule_owner", metadata_only_owner_change
+    )
+    assert updated.status is TodoDimaImportStatus.UPDATED
+    assert updated.todo is not None
+    assert updated.todo.owner_id == "200001"
+    assert updated.todo.owner_name == "李四"
+    with db.orm_session() as session:
+        binding = session.query(TodoSourceBindingModel).one()
+        assert binding.source_owner_id == "200001"
+        assert binding.source_owner_name == "李四"
