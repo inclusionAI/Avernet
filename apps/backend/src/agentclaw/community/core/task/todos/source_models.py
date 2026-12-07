@@ -14,6 +14,11 @@ MAX_TODO_SOURCE_CONTAINER_ID_LENGTH = 128
 MAX_TODO_SOURCE_ITEM_ID_LENGTH = 128
 MAX_TODO_SOURCE_URL_LENGTH = 2_048
 MAX_TODO_SOURCE_UPDATED_AT_LENGTH = 128
+MAX_TODO_SOURCE_OWNER_ID_LENGTH = 256
+MAX_TODO_SOURCE_OWNER_NAME_LENGTH = 256
+MAX_TODO_SOURCE_STATUS_LENGTH = 64
+MAX_TODO_SOURCE_PRIORITY_LENGTH = 32
+MAX_TODO_SOURCE_TIMESTAMP_LENGTH = 128
 MAX_TODO_SOURCE_METADATA_ENTRIES = 20
 MAX_TODO_SOURCE_METADATA_KEY_LENGTH = 64
 MAX_TODO_SOURCE_METADATA_VALUE_LENGTH = 512
@@ -67,6 +72,14 @@ class TodoSourceInput:
     item_id: str
     url: str | None = None
     updated_at: str | None = None
+    source_owner_id: str | None = None
+    source_owner_name: str | None = None
+    source_status: str | None = None
+    priority: str | None = None
+    created_at: str | None = None
+    completed_at: str | None = None
+    last_imported_by: str | None = None
+    last_trigger_type: str | None = None
     metadata: dict[str, str] = field(default_factory=dict)
 
 

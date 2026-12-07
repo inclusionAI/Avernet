@@ -30,6 +30,9 @@ from agentclaw.community.core.task.todos.models import (
     TodoEventRecord,
     TodoRecord,
 )
+from agentclaw.community.core.task.todos.import_models import (
+    TodoImportAuditRecord,
+)
 from agentclaw.community.core.task.todos.product_creation_models import (
     TodoProductColletStatus,
 )
@@ -39,6 +42,11 @@ from agentclaw.community.core.task.todos.product_state_sync_models import (
 from agentclaw.community.core.task.todos.source_models import (
     MAX_TODO_SOURCE_CONTAINER_ID_LENGTH,
     MAX_TODO_SOURCE_ITEM_ID_LENGTH,
+    MAX_TODO_SOURCE_OWNER_ID_LENGTH,
+    MAX_TODO_SOURCE_OWNER_NAME_LENGTH,
+    MAX_TODO_SOURCE_PRIORITY_LENGTH,
+    MAX_TODO_SOURCE_STATUS_LENGTH,
+    MAX_TODO_SOURCE_TIMESTAMP_LENGTH,
     MAX_TODO_SOURCE_UPDATED_AT_LENGTH,
     MAX_TODO_SOURCE_URL_LENGTH,
     TodoSourceDraft,
@@ -203,6 +211,36 @@ class CreateTodoSourceRequest(BaseModel):
         default=None,
         max_length=MAX_TODO_SOURCE_UPDATED_AT_LENGTH,
         description="Optional Dima update timestamp snapshot.",
+    )
+    source_owner_id: str | None = Field(
+        default=None,
+        max_length=MAX_TODO_SOURCE_OWNER_ID_LENGTH,
+        description="Dima processor identity; never the import trigger actor.",
+    )
+    source_owner_name: str | None = Field(
+        default=None,
+        max_length=MAX_TODO_SOURCE_OWNER_NAME_LENGTH,
+        description="Dima processor display name snapshot.",
+    )
+    source_status: str | None = Field(
+        default=None,
+        max_length=MAX_TODO_SOURCE_STATUS_LENGTH,
+        description="Dima status label snapshot.",
+    )
+    priority: str | None = Field(
+        default=None,
+        max_length=MAX_TODO_SOURCE_PRIORITY_LENGTH,
+        description="Dima priority label snapshot.",
+    )
+    created_at: str | None = Field(
+        default=None,
+        max_length=MAX_TODO_SOURCE_TIMESTAMP_LENGTH,
+        description="Dima creation time snapshot (ISO-8601 with timezone).",
+    )
+    completed_at: str | None = Field(
+        default=None,
+        max_length=MAX_TODO_SOURCE_TIMESTAMP_LENGTH,
+        description="Dima completion time snapshot (ISO-8601 with timezone).",
     )
     metadata: dict[str, str] = Field(
         default_factory=dict,
@@ -372,7 +410,7 @@ class CompleteTodoAutoImportScanRequest(BaseModel):
 class TodoAutoImportProcessItemResponse(BaseModel):
     """Result of the one-request item processing facade."""
 
-    status: Literal["imported", "duplicate", "failed"] = Field(
+    status: Literal["imported", "updated", "duplicate", "failed"] = Field(
         description="Server-committed outcome for this Dima work-item version."
     )
     todo_id: str | None = Field(
@@ -880,6 +918,34 @@ class TodoResponse(BaseModel):
         default=None,
         description="ISO-8601 completion timestamp of the final completed stage.",
     )
+    source_container_id: str | None = Field(
+        default=None,
+        description="Dima workspace or project identifier snapshotted at import.",
+    )
+    source_status: str | None = Field(
+        default=None,
+        description="Latest Dima status label snapshot.",
+    )
+    source_owner_id: str = Field(
+        default="",
+        description="Dima processor identity mapped separately from the import actor.",
+    )
+    source_owner_name: str = Field(
+        default="",
+        description="Dima processor display name snapshot.",
+    )
+    priority: str | None = Field(
+        default=None,
+        description="Latest Dima priority label snapshot.",
+    )
+    import_trigger_type: Literal["manual", "auto"] | None = Field(
+        default=None,
+        description="Trigger of the latest import attempt.",
+    )
+    imported_by: str = Field(
+        default="",
+        description="Actual operator of the latest import attempt.",
+    )
     product_runtime_status: (
         Literal[
             "ready",
@@ -925,9 +991,90 @@ class TodoResponse(BaseModel):
             completed_at=record.completed_at.isoformat()
             if record.completed_at
             else None,
+            source_container_id=record.source_container_id,
+            source_status=record.source_status,
+            source_owner_id=record.source_owner_id,
+            source_owner_name=record.source_owner_name,
+            priority=record.priority,
+            import_trigger_type=record.import_trigger_type,
+            imported_by=record.imported_by,
             product_runtime_status=(
                 product_runtime_status.value
                 if product_runtime_status is not None
                 else None
             ),
+        )
+
+
+class TodoImportAuditResponse(BaseModel):
+    """One append-only unified Dima import attempt."""
+
+    audit_id: str = Field(description="Stable import-attempt identifier.")
+    todo_id: str | None = Field(
+        default=None,
+        description="Todo created or refreshed by this attempt, when it exists.",
+    )
+    space_id: int = Field(description="Product Space that owns the attempt.")
+    source_type: str = Field(description="External source adapter, e.g. dima.")
+    source_container_id: str = Field(description="Dima workspace or project id.")
+    source_item_id: str = Field(description="Stable Dima work-item id.")
+    trigger_type: Literal["manual", "auto"] = Field(
+        description="Whether this attempt was triggered manually or automatically.",
+    )
+    imported_by: str = Field(description="Actual operator or system identity.")
+    source_owner_id: str = Field(description="Dima processor identity snapshot.")
+    source_owner_name: str = Field(description="Dima processor display name.")
+    todo_owner_id: str = Field(description="Mapped platform Todo owner identity.")
+    todo_owner_name: str = Field(description="Mapped platform Todo owner name.")
+    source_status: str | None = Field(default=None)
+    platform_status: str | None = Field(default=None)
+    priority: str | None = Field(default=None)
+    rule_id: str | None = Field(
+        default=None,
+        description="Automatic import rule id for auto-triggered attempts.",
+    )
+    trace_id: str | None = Field(
+        default=None,
+        description="Caller trace id used to correlate one import process.",
+    )
+    triggered_at: str | None = Field(
+        default=None,
+        description="ISO-8601 trigger time supplied by the caller.",
+    )
+    outcome: Literal["created", "updated", "unchanged", "failed"] = Field(
+        description="Business outcome of this attempt.",
+    )
+    error_code: str | None = Field(default=None)
+    error_detail: str = Field(default="")
+    created_at: str = Field(description="ISO-8601 attempt timestamp.")
+
+    @classmethod
+    def from_record(cls, record: TodoImportAuditRecord) -> "TodoImportAuditResponse":
+        return cls(
+            audit_id=record.audit_id,
+            todo_id=record.todo_id,
+            space_id=record.space_id,
+            source_type=record.source_type,
+            source_container_id=record.source_container_id,
+            source_item_id=record.source_item_id,
+            trigger_type=record.trigger_type.value,
+            imported_by=record.imported_by,
+            source_owner_id=record.source_owner_id,
+            source_owner_name=record.source_owner_name,
+            todo_owner_id=record.todo_owner_id,
+            todo_owner_name=record.todo_owner_name,
+            source_status=record.source_status,
+            platform_status=record.platform_status,
+            priority=record.priority,
+            rule_id=record.rule_id,
+            trace_id=record.trace_id,
+            triggered_at=(
+                record.triggered_at.isoformat()
+                if record.triggered_at is not None
+                else None
+            ),
+            outcome=record.outcome.value,
+            error_code=record.error_code,
+            error_detail=record.error_detail,
+            created_at=record.created_at.isoformat(),
         )

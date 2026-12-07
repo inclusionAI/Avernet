@@ -28,9 +28,12 @@ from agentclaw.community.core.task.todos.errors import (
 )
 from agentclaw.community.core.task.todos.models import TodoRecord, TodoStatus
 from agentclaw.community.core.task.todos.product_creation_models import (
+    TodoDimaImportResult,
+    TodoDimaImportStatus,
     TodoExecutorKind,
     TodoExecutorSelection,
     TodoOwnerInput,
+    TodoProductColletStatus,
 )
 from agentclaw.community.core.task.todos.services.todo_auto_import_service import (
     TodoAutoImportService,
@@ -250,6 +253,41 @@ class _ProductCreation:
             updated_at=NOW,
             template_id=executor.id,
             template_version_id=executor.revision_id,
+        )
+
+    def import_dima_todo(self, **kwargs: Any) -> TodoDimaImportResult:
+        self.calls.append(kwargs)
+        if self.failure:
+            raise RuntimeError("provider unavailable")
+        if self.duplicate:
+            return TodoDimaImportResult(
+                source_work_item_id=kwargs["item"].source.item_id,
+                status=TodoDimaImportStatus.DUPLICATE,
+                todo_id="existing_todo",
+                product_runtime_status=TodoProductColletStatus.NOT_APPLICABLE,
+            )
+        executor = kwargs["executor"]
+        todo = TodoRecord(
+            todo_id="todo_1",
+            space_id=kwargs["space_id"],
+            title=kwargs["item"].title,
+            description=kwargs["item"].description,
+            bot_id="",
+            bot_name="",
+            status=TodoStatus.NOT_STARTED,
+            collab_context_id=None,
+            created_by=kwargs["actor_id"],
+            created_at=NOW,
+            updated_at=NOW,
+            template_id=executor.id,
+            template_version_id=executor.revision_id,
+        )
+        return TodoDimaImportResult(
+            source_work_item_id=kwargs["item"].source.item_id,
+            status=TodoDimaImportStatus.IMPORTED,
+            todo_id=todo.todo_id,
+            product_runtime_status=TodoProductColletStatus.NOT_APPLICABLE,
+            todo=todo,
         )
 
 
@@ -519,24 +557,19 @@ def test_any_rule_reader_can_create_with_rule_owned_scope() -> None:
     )
 
     assert result.todo_id == "todo_1"
-    assert todos.calls == [
-        {
-            "space_id": 7,
-            "actor_id": "user_1",
-            "title": "Imported task",
-            "description": "Created by an external Agent",
-            "executor": TodoExecutorSelection(
-                type=TodoExecutorKind.BOT_TEAM,
-                id="team_1",
-                revision_id="team_rev_1",
-            ),
-            "owner": TodoOwnerInput(
-                user_id="user_1",
-                user_name="user_1",
-            ),
-            "source": _source(),
-        }
-    ]
+    call = todos.calls[0]
+    assert call["space_id"] == 7
+    assert call["actor_id"] == "user_1"
+    assert call["item"].title == "Imported task"
+    assert call["item"].description == "Created by an external Agent"
+    assert call["executor"] == TodoExecutorSelection(
+        type=TodoExecutorKind.BOT_TEAM,
+        id="team_1",
+        revision_id="team_rev_1",
+    )
+    assert call["owner"] == TodoOwnerInput(user_id="user_1", user_name="user_1")
+    assert call["trigger"].trigger_type.value == "auto"
+    assert call["trigger"].imported_by == "user_1"
 
 
 def test_process_item_creates_todo_and_checkpoint_in_one_service_call() -> None:
@@ -628,7 +661,7 @@ def test_process_item_retry_after_duplicate_records_existing_todo() -> None:
         _checkpoint(
             status=TodoAutoImportProgressStatus.DUPLICATE,
             todo_id="existing_todo",
-            detail="Dima item already imported",
+            detail="source snapshot unchanged",
         )
     ]
 

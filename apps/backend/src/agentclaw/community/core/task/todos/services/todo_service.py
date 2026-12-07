@@ -62,10 +62,20 @@ from agentclaw.community.core.task.todos.service_protocol import TodoServiceProt
 from agentclaw.community.core.task.todos.source_models import (
     MAX_TODO_SOURCE_CONTAINER_ID_LENGTH,
     MAX_TODO_SOURCE_ITEM_ID_LENGTH,
+    MAX_TODO_SOURCE_OWNER_ID_LENGTH,
+    MAX_TODO_SOURCE_OWNER_NAME_LENGTH,
+    MAX_TODO_SOURCE_PRIORITY_LENGTH,
+    MAX_TODO_SOURCE_STATUS_LENGTH,
+    MAX_TODO_SOURCE_TIMESTAMP_LENGTH,
     MAX_TODO_SOURCE_UPDATED_AT_LENGTH,
     MAX_TODO_SOURCE_URL_LENGTH,
     TodoSourceInput,
     normalize_todo_source_metadata,
+)
+from agentclaw.community.core.task.todos.import_models import (
+    TodoImportAuditInput,
+    TodoImportAuditRecord,
+    TodoImportTriggerType,
 )
 from agentclaw.community.core.task.todos.collaboration.protocol import (
     TodoCollaborationEvent,
@@ -159,6 +169,41 @@ class TodoService(TodoServiceProtocol):
                     item,
                     source_type="dima" if item.todo_id in sources else "manual",
                     completed_at=completed_at.get(item.todo_id),
+                    source_container_id=(
+                        sources[item.todo_id].container_id
+                        if item.todo_id in sources
+                        else None
+                    ),
+                    source_status=(
+                        sources[item.todo_id].source_status
+                        if item.todo_id in sources
+                        else None
+                    ),
+                    source_owner_id=(
+                        sources[item.todo_id].source_owner_id or ""
+                        if item.todo_id in sources
+                        else ""
+                    ),
+                    source_owner_name=(
+                        sources[item.todo_id].source_owner_name or ""
+                        if item.todo_id in sources
+                        else ""
+                    ),
+                    priority=(
+                        sources[item.todo_id].priority
+                        if item.todo_id in sources
+                        else None
+                    ),
+                    import_trigger_type=(
+                        sources[item.todo_id].last_trigger_type
+                        if item.todo_id in sources
+                        else None
+                    ),
+                    imported_by=(
+                        sources[item.todo_id].last_imported_by or ""
+                        if item.todo_id in sources
+                        else ""
+                    ),
                 )
                 for item in result.items
             ),
@@ -172,6 +217,69 @@ class TodoService(TodoServiceProtocol):
         )
         return self._project_todo(todo)
 
+    def list_import_audits(
+        self,
+        *,
+        actor_id: str,
+        space_id: int | None = None,
+        todo_id: str | None = None,
+        source_item_id: str | None = None,
+        trigger_type: TodoImportTriggerType | str | None = None,
+        imported_by: str | None = None,
+        trace_id: str | None = None,
+        limit: int = 100,
+        env: str | None = None,
+    ) -> tuple[TodoImportAuditRecord, ...]:
+        normalized_actor_id = self._required_text(
+            actor_id, "actor_id", MAX_ACTOR_ID_LENGTH
+        )
+        normalized_todo_id = self._optional_text(todo_id, "todo_id", MAX_TODO_ID_LENGTH)
+        if normalized_todo_id is not None:
+            todo, _actor, space = self._load_todo_with_space(
+                todo_id=normalized_todo_id,
+                actor_id=normalized_actor_id,
+                env=env,
+            )
+            if space_id is not None and self._space_id(space_id) != todo.space_id:
+                raise ValidationError("todo_id does not belong to the requested space")
+            normalized_space_id: int | None = todo.space_id
+        else:
+            if space_id is None:
+                raise ValidationError(
+                    "space_id or todo_id is required to list import audits"
+                )
+            normalized_space_id = self._space_id(space_id)
+            self._space_access.require_space_member(
+                space_id=normalized_space_id,
+                user_id=normalized_actor_id,
+                env=env,
+            )
+        normalized_trigger = None
+        if trigger_type is not None:
+            try:
+                normalized_trigger = TodoImportTriggerType(trigger_type)
+            except ValueError as exc:
+                raise ValidationError("trigger_type is invalid") from exc
+        if (
+            not isinstance(limit, int)
+            or isinstance(limit, bool)
+            or not 1 <= limit <= 500
+        ):
+            raise ValidationError("limit must be between 1 and 500")
+        return self._repository.list_import_audits(
+            space_id=normalized_space_id,
+            todo_id=normalized_todo_id,
+            source_item_id=self._optional_text(
+                source_item_id, "source_item_id", MAX_TODO_SOURCE_ITEM_ID_LENGTH
+            ),
+            trigger_type=normalized_trigger,
+            imported_by=self._optional_text(
+                imported_by, "imported_by", MAX_ACTOR_ID_LENGTH
+            ),
+            trace_id=self._optional_text(trace_id, "trace_id", 128),
+            limit=limit,
+        )
+
     def create_todo(
         self,
         *,
@@ -182,6 +290,7 @@ class TodoService(TodoServiceProtocol):
         bot_id: str,
         owner: TodoOwnerInput | None = None,
         source: TodoSourceInput | None = None,
+        import_audit: TodoImportAuditInput | None = None,
         env: str | None = None,
     ) -> TodoRecord:
         normalized_space_id = self._space_id(space_id)
@@ -227,15 +336,15 @@ class TodoService(TodoServiceProtocol):
             )
         if normalized_source is not None:
             create_args["source"] = normalized_source
+        if import_audit is not None:
+            create_args["import_audit"] = import_audit
         return self._project_todo(self._repository.create_todo(**create_args))
 
     def _project_todo(self, todo: TodoRecord) -> TodoRecord:
         """Add display facts from the owning source and stage records."""
 
         source = self._repository.get_source_binding(todo_id=todo.todo_id)
-        source_type: TodoSourceType = (
-            "dima" if source is not None else "manual"
-        )
+        source_type: TodoSourceType = "dima" if source is not None else "manual"
         completed_at = None
         if todo.status is TodoStatus.COMPLETED:
             stage_times = tuple(
@@ -249,6 +358,19 @@ class TodoService(TodoServiceProtocol):
             todo,
             source_type=source_type,
             completed_at=completed_at,
+            source_container_id=(source.container_id if source is not None else None),
+            source_status=(source.source_status if source is not None else None),
+            source_owner_id=(
+                (source.source_owner_id or "") if source is not None else ""
+            ),
+            source_owner_name=(
+                (source.source_owner_name or "") if source is not None else ""
+            ),
+            priority=(source.priority if source is not None else None),
+            import_trigger_type=(
+                source.last_trigger_type if source is not None else None
+            ),
+            imported_by=(source.last_imported_by or "" if source is not None else ""),
         )
 
     async def start_todo(
@@ -603,7 +725,9 @@ class TodoService(TodoServiceProtocol):
             and event.event_type in _REPLYABLE_INTERACTION_EVENT_TYPES
             for event in events
         ):
-            raise ValidationError("reply_to_event_id is not a visible interaction event")
+            raise ValidationError(
+                "reply_to_event_id is not a visible interaction event"
+            )
 
     @classmethod
     def _acceptance_message(
@@ -880,6 +1004,45 @@ class TodoService(TodoServiceProtocol):
                 datetime.fromisoformat(updated_at.replace("Z", "+00:00"))
             except ValueError as exc:
                 raise ValidationError("source updated_at is invalid") from exc
+        source_owner_id = cls._optional_text(
+            value.source_owner_id,
+            "source owner id",
+            MAX_TODO_SOURCE_OWNER_ID_LENGTH,
+        )
+        source_owner_name = cls._optional_text(
+            value.source_owner_name,
+            "source owner name",
+            MAX_TODO_SOURCE_OWNER_NAME_LENGTH,
+        )
+        source_status = cls._optional_text(
+            value.source_status,
+            "source status",
+            MAX_TODO_SOURCE_STATUS_LENGTH,
+        )
+        priority = cls._optional_text(
+            value.priority,
+            "source priority",
+            MAX_TODO_SOURCE_PRIORITY_LENGTH,
+        )
+        created_at = cls._optional_text(
+            value.created_at,
+            "source created_at",
+            MAX_TODO_SOURCE_TIMESTAMP_LENGTH,
+        )
+        completed_at = cls._optional_text(
+            value.completed_at,
+            "source completed_at",
+            MAX_TODO_SOURCE_TIMESTAMP_LENGTH,
+        )
+        for field_name, timestamp in (
+            ("source created_at", created_at),
+            ("source completed_at", completed_at),
+        ):
+            if timestamp is not None:
+                try:
+                    datetime.fromisoformat(timestamp.replace("Z", "+00:00"))
+                except ValueError as exc:
+                    raise ValidationError(f"{field_name} is invalid") from exc
         try:
             metadata = normalize_todo_source_metadata(value.metadata)
         except ValueError as exc:
@@ -898,5 +1061,11 @@ class TodoService(TodoServiceProtocol):
             ),
             url=url,
             updated_at=updated_at,
+            source_owner_id=source_owner_id,
+            source_owner_name=source_owner_name,
+            source_status=source_status,
+            priority=priority,
+            created_at=created_at,
+            completed_at=completed_at,
             metadata=metadata,
         )

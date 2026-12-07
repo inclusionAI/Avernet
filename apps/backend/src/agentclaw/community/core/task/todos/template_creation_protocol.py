@@ -7,6 +7,7 @@ from collections.abc import Mapping
 from typing import Protocol, runtime_checkable
 
 from agentclaw.community.core.task.todos.models import TodoRecord
+from agentclaw.community.core.task.todos.import_models import TodoImportAuditInput
 from agentclaw.community.core.task.todos.source_models import TodoSourceInput
 
 
@@ -26,5 +27,6 @@ class TodoTemplateCreationServiceProtocol(Protocol):
         description: str,
         bindings: Mapping[str, object],
         source: TodoSourceInput | None = None,
+        import_audit: TodoImportAuditInput | None = None,
         env: str | None = None,
     ) -> TodoRecord: ...

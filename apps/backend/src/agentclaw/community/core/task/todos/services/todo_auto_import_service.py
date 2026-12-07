@@ -46,9 +46,13 @@ from agentclaw.community.core.task.todos.bot_team_service_protocol import (
 )
 from agentclaw.community.core.task.todos.errors import (
     TodoAutoImportRuleDisabledError,
-    TodoSourceAlreadyImportedError,
+    TodoSourceImportError,
     TodoTemplateStateConflictError,
     TodoTemplateValidationError,
+)
+from agentclaw.community.core.task.todos.import_models import (
+    TodoImportTriggerContext,
+    TodoImportTriggerType,
 )
 from agentclaw.community.core.task.todos.models import (
     MAX_ACTOR_ID_LENGTH,
@@ -57,6 +61,8 @@ from agentclaw.community.core.task.todos.models import (
     TodoRecord,
 )
 from agentclaw.community.core.task.todos.product_creation_models import (
+    TodoDimaImportItem,
+    TodoDimaImportStatus,
     TodoExecutorKind,
     TodoExecutorSelection,
     TodoOwnerInput,
@@ -107,9 +113,7 @@ class TodoAutoImportService(TodoAutoImportServiceProtocol):
         actor = _required_text(actor_id, "actor_id", MAX_ACTOR_ID_LENGTH)
         normalized_space_id = _space_id(space_id)
         containers = _containers(source_container_ids)
-        rule_name = _required_text(
-            name, "name", MAX_TODO_AUTO_IMPORT_NAME_LENGTH
-        )
+        rule_name = _required_text(name, "name", MAX_TODO_AUTO_IMPORT_NAME_LENGTH)
         rule_filter = _required_text(
             filter_text, "filter_text", MAX_TODO_AUTO_IMPORT_FILTER_LENGTH
         )
@@ -341,6 +345,7 @@ class TodoAutoImportService(TodoAutoImportServiceProtocol):
             progress_status
             in (
                 TodoAutoImportProgressStatus.IMPORTED,
+                TodoAutoImportProgressStatus.UPDATED,
                 TodoAutoImportProgressStatus.DUPLICATE,
             )
             and todo_id is None
@@ -404,17 +409,15 @@ class TodoAutoImportService(TodoAutoImportServiceProtocol):
             limit=limit,
         )
 
-    def create_todo_from_rule(
+    def _rule_import_inputs(
         self,
         *,
-        rule_id: str,
+        rule: TodoAutoImportRuleRecord,
         title: str,
         description: str,
         source: TodoSourceInput,
-    ) -> TodoRecord:
-        rule = self.get_rule(rule_id=rule_id)
-        if rule.status is not TodoAutoImportRuleStatus.ENABLED:
-            raise TodoAutoImportRuleDisabledError("Todo auto-import rule is disabled")
+        trace_id: str | None = None,
+    ) -> tuple[TodoDimaImportItem, TodoExecutorSelection, TodoImportTriggerContext]:
         if not isinstance(source, TodoSourceInput) or source.source_type != "dima":
             raise ValidationError("source must be a Dima source")
         container_id = _required_text(
@@ -434,22 +437,58 @@ class TodoAutoImportService(TodoAutoImportServiceProtocol):
             raise TodoTemplateStateConflictError(
                 "Bot team must have a published revision"
             )
-        return self._product_creation.create_todo(
-            space_id=rule.space_id,
-            actor_id=rule.created_by,
-            title=title,
-            description=description,
-            executor=TodoExecutorSelection(
+        return (
+            TodoDimaImportItem(
+                title=title,
+                description=description,
+                source=source,
+            ),
+            TodoExecutorSelection(
                 type=TodoExecutorKind.BOT_TEAM,
                 id=rule.bot_id,
                 revision_id=revision_id,
             ),
+            TodoImportTriggerContext(
+                trigger_type=TodoImportTriggerType.AUTO,
+                imported_by=rule.created_by,
+                rule_id=rule.rule_id,
+                trace_id=trace_id,
+            ),
+        )
+
+    def create_todo_from_rule(
+        self,
+        *,
+        rule_id: str,
+        title: str,
+        description: str,
+        source: TodoSourceInput,
+        trace_id: str | None = None,
+    ) -> TodoRecord:
+        rule = self.get_rule(rule_id=rule_id)
+        if rule.status is not TodoAutoImportRuleStatus.ENABLED:
+            raise TodoAutoImportRuleDisabledError("Todo auto-import rule is disabled")
+        item, executor, trigger = self._rule_import_inputs(
+            rule=rule,
+            title=title,
+            description=description,
+            source=source,
+            trace_id=trace_id,
+        )
+        result = self._product_creation.import_dima_todo(
+            space_id=rule.space_id,
+            actor_id=rule.created_by,
+            executor=executor,
             owner=TodoOwnerInput(
                 user_id=rule.created_by,
                 user_name=rule.created_by,
             ),
-            source=source,
+            item=item,
+            trigger=trigger,
         )
+        if result.todo is None or result.status is TodoDimaImportStatus.FAILED:
+            raise TodoSourceImportError(result.error_code or "dima_import_failed")
+        return result.todo
 
     def process_item(
         self,
@@ -458,22 +497,46 @@ class TodoAutoImportService(TodoAutoImportServiceProtocol):
         title: str,
         description: str,
         source: TodoSourceInput,
+        trace_id: str | None = None,
     ) -> TodoAutoImportProcessResult:
         source_updated_at = _source_updated_at(source)
         try:
-            todo = self.create_todo_from_rule(
-                rule_id=rule_id,
+            rule = self.get_rule(rule_id=rule_id)
+            if rule.status is not TodoAutoImportRuleStatus.ENABLED:
+                raise TodoAutoImportRuleDisabledError(
+                    "Todo auto-import rule is disabled"
+                )
+            item, executor, trigger = self._rule_import_inputs(
+                rule=rule,
                 title=title,
                 description=description,
                 source=source,
+                trace_id=trace_id,
             )
-            todo_id = todo.todo_id
-            status = TodoAutoImportProgressStatus.IMPORTED
-            detail = "created"
-        except TodoSourceAlreadyImportedError as exc:
-            todo_id = exc.existing_todo_id
-            status = TodoAutoImportProgressStatus.DUPLICATE
-            detail = "Dima item already imported"
+            result = self._product_creation.import_dima_todo(
+                space_id=rule.space_id,
+                actor_id=rule.created_by,
+                executor=executor,
+                owner=TodoOwnerInput(
+                    user_id=rule.created_by,
+                    user_name=rule.created_by,
+                ),
+                item=item,
+                trigger=trigger,
+            )
+            todo_id = result.todo_id
+            if result.status is TodoDimaImportStatus.IMPORTED:
+                status = TodoAutoImportProgressStatus.IMPORTED
+                detail = "created"
+            elif result.status is TodoDimaImportStatus.UPDATED:
+                status = TodoAutoImportProgressStatus.UPDATED
+                detail = "updated existing"
+            elif result.status is TodoDimaImportStatus.DUPLICATE:
+                status = TodoAutoImportProgressStatus.DUPLICATE
+                detail = "source snapshot unchanged"
+            else:
+                status = TodoAutoImportProgressStatus.FAILED
+                detail = result.error_code or "dima_import_failed"
         except Exception as exc:
             todo_id = None
             status = TodoAutoImportProgressStatus.FAILED

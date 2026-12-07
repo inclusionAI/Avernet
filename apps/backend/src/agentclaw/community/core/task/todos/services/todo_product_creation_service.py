@@ -3,10 +3,19 @@
 from __future__ import annotations
 
 import asyncio
+from dataclasses import replace
+from datetime import datetime, timezone
+from uuid import uuid4
 
 from injector import inject
 
-from agentclaw.community.core.errors import ValidationError
+from agentclaw.community.core.errors import (
+    Conflict,
+    Forbidden,
+    NotFound,
+    Unauthorized,
+    ValidationError,
+)
 from agentclaw.community.core.repository.protocols.task.todos import (
     TodoRepositoryProtocol,
 )
@@ -38,6 +47,14 @@ from agentclaw.community.core.task.todos.errors import (
     TodoStateConflictError,
     TodoTemplateStateConflictError,
     TodoTemplateValidationError,
+)
+from agentclaw.community.core.task.todos.import_models import (
+    MAX_TODO_IMPORT_ERROR_DETAIL_LENGTH,
+    TodoImportAuditInput,
+    TodoImportOutcome,
+    TodoImportResolution,
+    TodoImportTriggerContext,
+    TodoImportTriggerType,
 )
 from agentclaw.community.core.task.todos.models import (
     MAX_ACTOR_ID_LENGTH,
@@ -108,6 +125,7 @@ class TodoProductCreationService(TodoProductCreationServiceProtocol):
         executor: TodoExecutorSelection,
         owner: TodoOwnerInput,
         source: TodoSourceInput | None = None,
+        import_audit: TodoImportAuditInput | None = None,
         env: str | None = None,
     ) -> TodoRecord:
         normalized_title = self._required_text(title, "title", MAX_TITLE_LENGTH)
@@ -122,17 +140,22 @@ class TodoProductCreationService(TodoProductCreationServiceProtocol):
         if executor_kind is TodoExecutorKind.BOT:
             if executor.revision_id is not None:
                 raise ValidationError("revision_id is not allowed for a Bot executor")
-            return self._todos.create_todo(
-                space_id=space_id,
-                actor_id=actor_id,
-                title=normalized_title,
-                description=normalized_description,
-                bot_id=self._required_text(
+            bot_args: dict[str, object] = {
+                "space_id": space_id,
+                "actor_id": actor_id,
+                "title": normalized_title,
+                "description": normalized_description,
+                "bot_id": self._required_text(
                     executor.id, "executor id", MAX_BOT_ID_LENGTH
                 ),
-                owner=normalized_owner,
-                source=source,
-                env=env,
+                "owner": normalized_owner,
+                "source": source,
+                "env": env,
+            }
+            if import_audit is not None:
+                bot_args["import_audit"] = import_audit
+            return self._todos.create_todo(
+                **bot_args,
             )
 
         bot_team_id = self._required_text(
@@ -163,22 +186,140 @@ class TodoProductCreationService(TodoProductCreationServiceProtocol):
             raise TodoTemplateValidationError(
                 "revision does not belong to the selected Bot team"
             )
-        return self._template_creation.create_todo_from_template(
-            space_id=space_id,
-            actor_id=actor_id,
-            template_id=bot_team_id,
-            template_version_id=revision_id,
-            title=normalized_title,
-            description=normalized_description,
-            bindings={
+        template_args: dict[str, object] = {
+            "space_id": space_id,
+            "actor_id": actor_id,
+            "template_id": bot_team_id,
+            "template_version_id": revision_id,
+            "title": normalized_title,
+            "description": normalized_description,
+            "bindings": {
                 _OWNER_BINDING_KEY: TodoParticipantBindingInput(
                     subject_type="human",
                     subject_id=normalized_owner.user_id,
                     subject_name=normalized_owner.user_name,
                 )
             },
-            source=source,
-            env=env,
+            "source": source,
+            "env": env,
+        }
+        if import_audit is not None:
+            template_args["import_audit"] = import_audit
+        return self._template_creation.create_todo_from_template(
+            **template_args,
+        )
+
+    def import_dima_todo(
+        self,
+        *,
+        space_id: int,
+        actor_id: str,
+        executor: TodoExecutorSelection,
+        owner: TodoOwnerInput,
+        item: TodoDimaImportItem,
+        trigger: TodoImportTriggerContext | None = None,
+        env: str | None = None,
+    ) -> TodoDimaImportResult:
+        """Unified single-item import entry for manual and automatic callers.
+
+        The trigger context is the only branch: snapshot normalization, owner
+        mapping, idempotency, refresh rules and the audit write are identical.
+        """
+
+        normalized_item = self._dima_import_items((item,))[0]
+        trigger_context = self._import_trigger(trigger, actor_id=actor_id)
+        existing_todo_id = self._repository.find_imported_todo_id(
+            space_id=space_id,
+            source_type=normalized_item.source.source_type,
+            source_item_id=normalized_item.source.item_id,
+        )
+        existing_source = (
+            self._repository.get_source_binding(todo_id=existing_todo_id)
+            if existing_todo_id is not None
+            else None
+        )
+        resolved = self._resolve_import(
+            item=normalized_item,
+            fallback_owner=owner,
+            existing_source=existing_source,
+        )
+        if existing_todo_id is not None:
+            return self._refresh_imported_todo(
+                space_id=space_id,
+                todo_id=existing_todo_id,
+                item=normalized_item,
+                resolved=resolved,
+                trigger=trigger_context,
+            )
+        audit = self._import_audit(
+            trigger=trigger_context,
+            outcome=TodoImportOutcome.CREATED,
+            item=normalized_item,
+            resolved=resolved,
+            platform_status=TodoStatus.NOT_STARTED.value,
+        )
+        try:
+            todo = self.create_todo(
+                space_id=space_id,
+                actor_id=actor_id,
+                title=normalized_item.title,
+                description=normalized_item.description,
+                executor=executor,
+                owner=resolved.owner,
+                source=resolved.source,
+                import_audit=audit,
+                env=env,
+            )
+        except TodoSourceAlreadyImportedError as exc:
+            # Another caller won the unique-constraint race. Refresh the row it
+            # created instead of returning a duplicate Todo or a hard failure.
+            try:
+                existing_source = self._repository.get_source_binding(
+                    todo_id=exc.existing_todo_id
+                )
+                resolved = self._resolve_import(
+                    item=normalized_item,
+                    fallback_owner=owner,
+                    existing_source=existing_source,
+                )
+                return self._refresh_imported_todo(
+                    space_id=space_id,
+                    todo_id=exc.existing_todo_id,
+                    item=normalized_item,
+                    resolved=resolved,
+                    trigger=trigger_context,
+                )
+            except Exception as refresh_exc:  # noqa: BLE001
+                return self._failed_import_result(
+                    space_id=space_id,
+                    todo_id=exc.existing_todo_id,
+                    item=normalized_item,
+                    trigger=trigger_context,
+                    fallback_owner=owner,
+                    error_code="dima_refresh_failed",
+                    error_detail=f"{type(refresh_exc).__name__}: {refresh_exc}",
+                )
+        except (ValidationError, Forbidden, Conflict, NotFound, Unauthorized):
+            # Keep validation/authorization failures as their real 4xx domain
+            # errors for the single-item endpoint.
+            raise
+        except Exception as exc:  # noqa: BLE001 -- normalized to a retryable result
+            return self._failed_import_result(
+                space_id=space_id,
+                todo_id=None,
+                item=normalized_item,
+                trigger=trigger_context,
+                fallback_owner=owner,
+                error_code="dima_import_failed",
+                error_detail=f"{type(exc).__name__}: {exc}",
+            )
+        return TodoDimaImportResult(
+            source_work_item_id=resolved.source.item_id,
+            status=TodoDimaImportStatus.IMPORTED,
+            todo_id=todo.todo_id,
+            product_runtime_status=TodoProductColletStatus.NOT_APPLICABLE,
+            audit_id=audit.audit_id,
+            todo=self._project_imported_todo(todo),
         )
 
     async def import_dima_todos(
@@ -189,76 +330,384 @@ class TodoProductCreationService(TodoProductCreationServiceProtocol):
         executor: TodoExecutorSelection,
         owner: TodoOwnerInput,
         items: tuple[TodoDimaImportItem, ...],
+        trigger: TodoImportTriggerContext | None = None,
         env: str | None = None,
     ) -> tuple[TodoDimaImportResult, ...]:
         normalized_items = self._dima_import_items(items)
+        trigger_context = self._import_trigger(trigger, actor_id=actor_id)
         results: list[TodoDimaImportResult] = []
         for item in normalized_items:
-            results.append(
-                await self._import_one_dima_item(
-                    space_id=space_id,
-                    actor_id=actor_id,
-                    executor=executor,
-                    owner=owner,
-                    item=item,
-                    env=env,
+            try:
+                results.append(
+                    await asyncio.to_thread(
+                        self.import_dima_todo,
+                        space_id=space_id,
+                        actor_id=actor_id,
+                        executor=executor,
+                        owner=owner,
+                        item=item,
+                        trigger=trigger_context,
+                        env=env,
+                    )
                 )
-            )
+            except (
+                ValidationError,
+                Forbidden,
+                Conflict,
+                NotFound,
+                Unauthorized,
+            ) as exc:
+                results.append(
+                    self._failed_import_result(
+                        space_id=space_id,
+                        todo_id=None,
+                        item=item,
+                        trigger=trigger_context,
+                        fallback_owner=owner,
+                        error_code=type(exc).__name__,
+                        error_detail=f"{type(exc).__name__}: {exc}",
+                        retryable=False,
+                    )
+                )
+            except Exception as exc:  # noqa: BLE001 -- one item must not abort a batch
+                results.append(
+                    self._failed_import_result(
+                        space_id=space_id,
+                        todo_id=None,
+                        item=item,
+                        trigger=trigger_context,
+                        fallback_owner=owner,
+                        error_code="dima_import_failed",
+                        error_detail=f"{type(exc).__name__}: {exc}",
+                    )
+                )
         return tuple(results)
 
-    async def _import_one_dima_item(
+    def _failed_import_result(
         self,
         *,
         space_id: int,
-        actor_id: str,
-        executor: TodoExecutorSelection,
-        owner: TodoOwnerInput,
+        todo_id: str | None,
         item: TodoDimaImportItem,
-        env: str | None,
+        trigger: TodoImportTriggerContext,
+        fallback_owner: TodoOwnerInput,
+        error_code: str,
+        error_detail: str,
+        retryable: bool = True,
     ) -> TodoDimaImportResult:
-        status = TodoDimaImportStatus.IMPORTED
-        todo_id: str | None = None
         try:
-            todo = await asyncio.to_thread(
-                self.create_todo,
+            resolved = self._resolve_import(
+                item=item,
+                fallback_owner=fallback_owner,
+                existing_source=(
+                    self._repository.get_source_binding(todo_id=todo_id)
+                    if todo_id is not None
+                    else None
+                ),
+            )
+            audit = self._import_audit(
+                trigger=trigger,
+                outcome=TodoImportOutcome.FAILED,
+                item=item,
+                resolved=resolved,
+                platform_status=None,
+                error_code=error_code,
+                error_detail=error_detail,
+            )
+            self._record_import_audit_quietly(
                 space_id=space_id,
-                actor_id=actor_id,
-                title=item.title,
-                description=item.description,
-                executor=executor,
-                owner=owner,
-                source=item.source,
-                env=env,
+                todo_id=todo_id,
+                audit=audit,
             )
-            todo_id = todo.todo_id
-        except TodoSourceAlreadyImportedError as exc:
-            status = TodoDimaImportStatus.DUPLICATE
-            todo_id = exc.existing_todo_id
-        except Exception:
-            return TodoDimaImportResult(
-                source_work_item_id=item.source.item_id,
-                status=TodoDimaImportStatus.FAILED,
-                todo_id=None,
-                product_runtime_status=TodoProductColletStatus.RETRYABLE_FAILURE,
-                error_code="dima_import_failed",
-                retryable=True,
-            )
-
-        if todo_id is None:
-            return TodoDimaImportResult(
-                source_work_item_id=item.source.item_id,
-                status=TodoDimaImportStatus.FAILED,
-                todo_id=None,
-                product_runtime_status=TodoProductColletStatus.INVALID_BINDING,
-                error_code="todo_id_missing",
-                retryable=True,
-            )
+        except Exception:  # noqa: BLE001 -- failure reporting must not mask the failure
+            audit = None
         return TodoDimaImportResult(
             source_work_item_id=item.source.item_id,
-            status=status,
+            status=TodoDimaImportStatus.FAILED,
             todo_id=todo_id,
-            product_runtime_status=TodoProductColletStatus.NOT_APPLICABLE,
+            product_runtime_status=TodoProductColletStatus.RETRYABLE_FAILURE,
+            error_code=error_code,
+            retryable=retryable,
+            audit_id=(audit.audit_id if audit is not None else None),
         )
+
+    def _refresh_imported_todo(
+        self,
+        *,
+        space_id: int,
+        todo_id: str,
+        item: TodoDimaImportItem,
+        resolved: TodoImportResolution,
+        trigger: TodoImportTriggerContext,
+    ) -> TodoDimaImportResult:
+        existing = self._project_imported_todo(
+            self._repository.get_todo(todo_id=todo_id)
+        )
+        existing_source = self._repository.get_source_binding(todo_id=todo_id)
+        unchanged = (
+            self._same_source_snapshot(existing_source, resolved.source)
+            and existing.title == item.title
+            and existing.description == item.description
+            and existing.owner_id == resolved.owner.user_id
+            and existing.owner_name == resolved.owner.user_name
+        )
+        if unchanged:
+            audit = self._import_audit(
+                trigger=trigger,
+                outcome=TodoImportOutcome.UNCHANGED,
+                item=item,
+                resolved=resolved,
+                platform_status=existing.status.value,
+            )
+            record = self._repository.record_import_audit(
+                todo_id=todo_id,
+                space_id=space_id,
+                audit=audit,
+            )
+            return TodoDimaImportResult(
+                source_work_item_id=resolved.source.item_id,
+                status=TodoDimaImportStatus.DUPLICATE,
+                todo_id=todo_id,
+                product_runtime_status=TodoProductColletStatus.NOT_APPLICABLE,
+                audit_id=record.audit_id,
+                todo=existing,
+            )
+
+        audit = self._import_audit(
+            trigger=trigger,
+            outcome=TodoImportOutcome.UPDATED,
+            item=item,
+            resolved=resolved,
+            platform_status=existing.status.value,
+        )
+        try:
+            todo = self._repository.refresh_imported_todo(
+                todo_id=todo_id,
+                title=item.title,
+                description=item.description,
+                source=resolved.source,
+                todo_owner_id=resolved.owner.user_id,
+                todo_owner_name=resolved.owner.user_name,
+                import_audit=audit,
+            )
+        except Exception as exc:  # noqa: BLE001 -- normalized to a retryable result
+            failed = self._import_audit(
+                trigger=trigger,
+                outcome=TodoImportOutcome.FAILED,
+                item=item,
+                resolved=resolved,
+                platform_status=existing.status.value,
+                error_code="dima_refresh_failed",
+                error_detail=f"{type(exc).__name__}: {exc}",
+            )
+            self._record_import_audit_quietly(
+                space_id=space_id,
+                todo_id=todo_id,
+                audit=failed,
+            )
+            return TodoDimaImportResult(
+                source_work_item_id=resolved.source.item_id,
+                status=TodoDimaImportStatus.FAILED,
+                todo_id=todo_id,
+                product_runtime_status=TodoProductColletStatus.RETRYABLE_FAILURE,
+                error_code="dima_refresh_failed",
+                retryable=True,
+                audit_id=failed.audit_id,
+                todo=existing,
+            )
+        return TodoDimaImportResult(
+            source_work_item_id=resolved.source.item_id,
+            status=TodoDimaImportStatus.UPDATED,
+            todo_id=todo.todo_id,
+            product_runtime_status=TodoProductColletStatus.NOT_APPLICABLE,
+            audit_id=audit.audit_id,
+            todo=self._project_imported_todo(todo),
+        )
+
+    def _project_imported_todo(self, todo: TodoRecord) -> TodoRecord:
+        source = self._repository.get_source_binding(todo_id=todo.todo_id)
+        if source is None:
+            return todo
+        return replace(
+            todo,
+            source_type="dima",
+            source_container_id=source.container_id,
+            source_status=source.source_status,
+            source_owner_id=source.source_owner_id or "",
+            source_owner_name=source.source_owner_name or "",
+            priority=source.priority,
+            import_trigger_type=source.last_trigger_type,
+            imported_by=source.last_imported_by or "",
+        )
+
+    @staticmethod
+    def _same_source_snapshot(
+        left: TodoSourceInput | None,
+        right: TodoSourceInput,
+    ) -> bool:
+        if left is None:
+            return False
+        return (
+            left.source_type == right.source_type
+            and left.container_id == right.container_id
+            and left.item_id == right.item_id
+            and left.url == right.url
+            and left.updated_at == right.updated_at
+            and left.source_owner_id == right.source_owner_id
+            and left.source_owner_name == right.source_owner_name
+            and left.source_status == right.source_status
+            and left.priority == right.priority
+            and left.created_at == right.created_at
+            and left.completed_at == right.completed_at
+            and left.metadata == right.metadata
+        )
+
+    def _resolve_import(
+        self,
+        *,
+        item: TodoDimaImportItem,
+        fallback_owner: TodoOwnerInput,
+        existing_source: TodoSourceInput | None = None,
+    ) -> TodoImportResolution:
+        source = self._merge_source_snapshot(item.source, existing_source)
+        source_owner_id = source.source_owner_id or source.metadata.get("processor_id")
+        source_owner_name = (
+            source.source_owner_name
+            or source.metadata.get("processor_name")
+            or source_owner_id
+        )
+        if source_owner_id:
+            owner = TodoOwnerInput(
+                user_id=source_owner_id,
+                user_name=source_owner_name or source_owner_id,
+            )
+        else:
+            owner = self._owner(fallback_owner)
+        normalized_source = replace(
+            source,
+            source_owner_id=source_owner_id,
+            source_owner_name=source_owner_name if source_owner_id else None,
+        )
+        return TodoImportResolution(
+            owner=owner,
+            source=normalized_source,
+            source_owner_id=source_owner_id or "",
+            source_owner_name=source_owner_name or "",
+        )
+
+    @staticmethod
+    def _merge_source_snapshot(
+        incoming: TodoSourceInput,
+        existing: TodoSourceInput | None,
+    ) -> TodoSourceInput:
+        """Preserve omitted snapshot fields so a partial re-import cannot clobber.
+
+        Manual and automatic callers may omit optional Dima fields on a
+        re-sync. A missing value means "not provided by this trigger", not
+        "clear the previously captured source facts".
+        """
+
+        if existing is None:
+            return incoming
+
+        def _pick(new: object, old: object):
+            return old if new in (None, "") else new
+
+        incoming_owner_id = incoming.source_owner_id or incoming.metadata.get(
+            "processor_id"
+        )
+        incoming_owner_name = incoming.source_owner_name or incoming.metadata.get(
+            "processor_name"
+        )
+        if incoming_owner_id:
+            owner_id = incoming_owner_id
+            owner_name = incoming_owner_name or (
+                existing.source_owner_name
+                if incoming_owner_id == existing.source_owner_id
+                else incoming_owner_id
+            )
+        elif incoming_owner_name:
+            owner_id = existing.source_owner_id
+            owner_name = incoming_owner_name
+        else:
+            owner_id = existing.source_owner_id
+            owner_name = existing.source_owner_name
+
+        return replace(
+            incoming,
+            url=_pick(incoming.url, existing.url),
+            updated_at=_pick(incoming.updated_at, existing.updated_at),
+            source_owner_id=owner_id,
+            source_owner_name=owner_name,
+            source_status=_pick(incoming.source_status, existing.source_status),
+            priority=_pick(incoming.priority, existing.priority),
+            created_at=_pick(incoming.created_at, existing.created_at),
+            completed_at=_pick(incoming.completed_at, existing.completed_at),
+            metadata=(incoming.metadata or existing.metadata),
+        )
+
+    @staticmethod
+    def _import_trigger(
+        trigger: TodoImportTriggerContext | None,
+        *,
+        actor_id: str,
+    ) -> TodoImportTriggerContext:
+        if trigger is None:
+            return TodoImportTriggerContext(
+                trigger_type=TodoImportTriggerType.MANUAL,
+                imported_by=actor_id,
+            )
+        if not isinstance(trigger, TodoImportTriggerContext):
+            raise ValidationError("trigger must be a TodoImportTriggerContext")
+        return trigger
+
+    @staticmethod
+    def _import_audit(
+        *,
+        trigger: TodoImportTriggerContext,
+        outcome: TodoImportOutcome,
+        item: TodoDimaImportItem,
+        resolved: TodoImportResolution,
+        platform_status: str | None,
+        error_code: str | None = None,
+        error_detail: str = "",
+    ) -> TodoImportAuditInput:
+        return TodoImportAuditInput(
+            audit_id=f"audit_{uuid4().hex}",
+            trigger_type=trigger.trigger_type,
+            imported_by=trigger.imported_by,
+            outcome=outcome,
+            source_container_id=resolved.source.container_id,
+            source_item_id=resolved.source.item_id,
+            source_owner_id=resolved.source_owner_id,
+            source_owner_name=resolved.source_owner_name,
+            todo_owner_id=resolved.owner.user_id,
+            todo_owner_name=resolved.owner.user_name,
+            source_status=resolved.source.source_status,
+            platform_status=platform_status,
+            priority=resolved.source.priority,
+            rule_id=trigger.rule_id,
+            trace_id=trigger.trace_id,
+            triggered_at=trigger.triggered_at or datetime.now(timezone.utc),
+            error_code=error_code,
+            error_detail=error_detail[:MAX_TODO_IMPORT_ERROR_DETAIL_LENGTH],
+        )
+
+    def _record_import_audit_quietly(
+        self,
+        *,
+        space_id: int,
+        todo_id: str | None,
+        audit: TodoImportAuditInput,
+    ) -> None:
+        try:
+            self._repository.record_import_audit(
+                todo_id=todo_id,
+                space_id=space_id,
+                audit=audit,
+            )
+        except Exception:  # noqa: BLE001 -- failure audit must not mask the error
+            return
 
     @staticmethod
     def _dima_import_items(

@@ -54,12 +54,22 @@ async def process_dima_auto_import_item(
         rule_id=rule_id,
         title=body.title,
         description=body.description,
+        trace_id=(
+            getattr(request.state, "trace_id", None)
+            or request.headers.get("x-trace-id")
+        ),
         source=TodoSourceInput(
             source_type=body.source.type,
             container_id=body.source.container_id,
             item_id=body.source.item_id,
             url=body.source.url,
             updated_at=body.source.updated_at,
+            source_owner_id=body.source.source_owner_id,
+            source_owner_name=body.source.source_owner_name,
+            source_status=body.source.source_status,
+            priority=body.source.priority,
+            created_at=body.source.created_at,
+            completed_at=body.source.completed_at,
             metadata=body.source.metadata,
         ),
     )

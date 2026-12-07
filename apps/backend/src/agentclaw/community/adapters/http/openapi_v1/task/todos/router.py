@@ -71,6 +71,7 @@ from agentclaw.community.core.task.todos.models import (
     TodoInteractionMention,
     TodoInteractionMentionActorType,
 )
+from agentclaw.community.core.task.todos.errors import TodoSourceImportError
 from agentclaw.community.core.task.todos.product_creation_models import (
     TodoExecutorKind,
     TodoExecutorSelection,
@@ -78,6 +79,11 @@ from agentclaw.community.core.task.todos.product_creation_models import (
 )
 from agentclaw.community.core.task.todos.product_creation_models import (
     TodoDimaImportItem,
+    TodoDimaImportStatus,
+)
+from agentclaw.community.core.task.todos.import_models import (
+    TodoImportTriggerContext,
+    TodoImportTriggerType,
 )
 from agentclaw.community.core.task.todos.source_models import TodoSourceInput
 from agentclaw.community.core.task.todos.stage_models import TodoParticipantBindingInput
@@ -105,6 +111,7 @@ from .schemas import (
     TodoArtifactRecordResponse,
     TodoAutoImportRuleResponse,
     TodoEventResponse,
+    TodoImportAuditResponse,
     TodoInteractionResponse,
     TodoResponse,
     TodoSourceDraftResponse,
@@ -219,10 +226,69 @@ async def create_todo(
             item_id=body.source.item_id,
             url=body.source.url,
             updated_at=body.source.updated_at,
+            source_owner_id=body.source.source_owner_id,
+            source_owner_name=body.source.source_owner_name,
+            source_status=body.source.source_status,
+            priority=body.source.priority,
+            created_at=body.source.created_at,
+            completed_at=body.source.completed_at,
             metadata=body.source.metadata,
         )
 
-    if body.executor is None and body.owner is None:
+    if source is not None:
+        request_executor = body.executor
+        executor = TodoExecutorSelection(
+            type=(
+                TodoExecutorKind(request_executor.type)
+                if request_executor is not None
+                else TodoExecutorKind.BOT
+            ),
+            id=(
+                request_executor.id
+                if request_executor is not None
+                else body.bot_id or ""
+            ),
+            revision_id=(
+                request_executor.revision_id if request_executor is not None else None
+            ),
+        )
+        owner = (
+            TodoOwnerInput(
+                user_id=body.owner.user_id,
+                user_name=body.owner.user_name,
+            )
+            if body.owner is not None
+            else TodoOwnerInput(user_id=actor_id, user_name=actor_id)
+        )
+        import_result = await run_in_threadpool(  # allow-run-in-threadpool
+            product_service.import_dima_todo,
+            space_id=body.space_id,
+            actor_id=actor_id,
+            executor=executor,
+            owner=owner,
+            item=TodoDimaImportItem(
+                title=body.title,
+                description=body.description,
+                source=source,
+            ),
+            trigger=TodoImportTriggerContext(
+                trigger_type=TodoImportTriggerType.MANUAL,
+                imported_by=actor_id,
+                trace_id=(
+                    getattr(request.state, "trace_id", None)
+                    or request.headers.get("x-trace-id")
+                ),
+            ),
+        )
+        if (
+            import_result.status is TodoDimaImportStatus.FAILED
+            or import_result.todo is None
+        ):
+            raise TodoSourceImportError(
+                import_result.error_code or "dima_import_failed"
+            )
+        response_object = TodoResponse.from_record(import_result.todo)
+    elif body.executor is None and body.owner is None:
         result = await run_in_threadpool(  # allow-run-in-threadpool
             service.create_todo,
             space_id=body.space_id,
@@ -311,10 +377,24 @@ async def import_dima_todos(
                     item_id=item.source.item_id,
                     url=item.source.url,
                     updated_at=item.source.updated_at,
+                    source_owner_id=item.source.source_owner_id,
+                    source_owner_name=item.source.source_owner_name,
+                    source_status=item.source.source_status,
+                    priority=item.source.priority,
+                    created_at=item.source.created_at,
+                    completed_at=item.source.completed_at,
                     metadata=item.source.metadata,
                 ),
             )
             for item in body.items
+        ),
+        trigger=TodoImportTriggerContext(
+            trigger_type=TodoImportTriggerType.MANUAL,
+            imported_by=actor_id,
+            trace_id=(
+                getattr(request.state, "trace_id", None)
+                or request.headers.get("x-trace-id")
+            ),
         ),
     )
     response.status_code = 201
@@ -570,6 +650,95 @@ async def create_todo_from_template(
     )
     response.status_code = 201
     return created(TodoResponse.from_record(result), request)
+
+
+@router.get(
+    "/import-audits",
+    response_model=Envelope[list[TodoImportAuditResponse]],
+)
+@envelope_errors
+async def list_import_audits(
+    request: Request,
+    principal: PrincipalDep,
+    user_id: str = Query(min_length=1, description=USER_ID_DESCRIPTION),
+    space_id: int = Query(
+        gt=0,
+        description="Product Space whose import audits are queried.",
+    ),
+    source_item_id: str | None = Query(
+        default=None,
+        max_length=128,
+        description="Locate attempts by the stable Dima work-item id.",
+    ),
+    trigger_type: Literal["manual", "auto"] | None = Query(
+        default=None,
+        description="Locate attempts by their trigger type.",
+    ),
+    imported_by: str | None = Query(
+        default=None,
+        max_length=256,
+        description="Locate attempts by the actual operator or system identity.",
+    ),
+    trace_id: str | None = Query(
+        default=None,
+        max_length=128,
+        description="Locate attempts by their trace id.",
+    ),
+    limit: int = Query(default=100, ge=1, le=500),
+    service: TodoServiceProtocol = Injected(TodoServiceProtocol),
+) -> Envelope[list[TodoImportAuditResponse]]:
+    """Locate import attempts by source id, trigger type, and operator."""
+
+    actor_id = call_user(user_id=user_id, principal=principal)
+    records = await run_in_threadpool(  # allow-run-in-threadpool
+        service.list_import_audits,
+        actor_id=actor_id,
+        space_id=space_id,
+        source_item_id=source_item_id,
+        trigger_type=trigger_type,
+        imported_by=imported_by,
+        trace_id=trace_id,
+        limit=limit,
+    )
+    return envelope(
+        [TodoImportAuditResponse.from_record(record) for record in records],
+        request,
+    )
+
+
+@router.get(
+    "/{todo_id}/import-audits",
+    response_model=Envelope[list[TodoImportAuditResponse]],
+)
+@envelope_errors
+async def list_todo_import_audits(
+    todo_id: Annotated[
+        str,
+        Path(
+            min_length=1,
+            max_length=64,
+            description="Todo whose import audit trail is requested.",
+        ),
+    ],
+    request: Request,
+    principal: PrincipalDep,
+    user_id: str = Query(min_length=1, description=USER_ID_DESCRIPTION),
+    limit: int = Query(default=100, ge=1, le=500),
+    service: TodoServiceProtocol = Injected(TodoServiceProtocol),
+) -> Envelope[list[TodoImportAuditResponse]]:
+    """Return the append-only import history of one Todo."""
+
+    actor_id = call_user(user_id=user_id, principal=principal)
+    records = await run_in_threadpool(  # allow-run-in-threadpool
+        service.list_import_audits,
+        actor_id=actor_id,
+        todo_id=todo_id,
+        limit=limit,
+    )
+    return envelope(
+        [TodoImportAuditResponse.from_record(record) for record in records],
+        request,
+    )
 
 
 @router.get("/{todo_id}", response_model=Envelope[TodoResponse])

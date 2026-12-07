@@ -284,6 +284,13 @@ TASK_TODO_AUTHORIZATION: dict[tuple[str, str], Authorization] = {
     ("POST", "/openapi/v1/collaboration/tasks/todos"): NoCheck(
         "Todo creation validates Space membership and Bot eligibility in the service"
     ),
+    ("GET", "/openapi/v1/collaboration/tasks/todos/import-audits"): NoCheck(
+        "Import audit lookup is Space-scoped in the service; no addressed bot"
+    ),
+    (
+        "GET",
+        "/openapi/v1/collaboration/tasks/todos/{todo_id}/import-audits",
+    ): NoCheck("Todo import audit trail inherits the Todo Space membership check"),
     (
         "POST",
         "/openapi/v1/collaboration/tasks/todos/products/dima-imports",

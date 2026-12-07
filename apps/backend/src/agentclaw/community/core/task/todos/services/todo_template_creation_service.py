@@ -34,6 +34,7 @@ from agentclaw.community.core.task.todos.models import (
     TodoStatus,
 )
 from agentclaw.community.core.task.todos.source_models import TodoSourceInput
+from agentclaw.community.core.task.todos.import_models import TodoImportAuditInput
 from agentclaw.community.core.task.todos.stage_models import (
     TodoParticipantBinding,
     TodoParticipantBindingInput,
@@ -82,6 +83,7 @@ class TodoTemplateCreationService(TodoTemplateCreationServiceProtocol):
         description: str,
         bindings: Mapping[str, object],
         source: TodoSourceInput | None = None,
+        import_audit: TodoImportAuditInput | None = None,
         env: str | None = None,
     ) -> TodoRecord:
         space_id = self._positive_int(space_id, "space_id")
@@ -99,7 +101,9 @@ class TodoTemplateCreationService(TodoTemplateCreationServiceProtocol):
         if template.space_id != space_id:
             raise TodoTemplateValidationError("template does not belong to space")
         if template.status is not TodoTemplateStatus.ACTIVE:
-            raise TodoTemplateStateConflictError("archived Todo template cannot create Todos")
+            raise TodoTemplateStateConflictError(
+                "archived Todo template cannot create Todos"
+            )
         version = self._templates.get_version(
             template_id=template_id,
             template_version_id=template_version_id,
@@ -139,7 +143,9 @@ class TodoTemplateCreationService(TodoTemplateCreationServiceProtocol):
             description=description,
             bot_id=first.executor_subject_id if not first_is_human else "",
             bot_name=first.executor_subject_name if not first_is_human else "",
-            status=(TodoStatus.PENDING_ACTION if first_is_human else TodoStatus.NOT_STARTED),
+            status=(
+                TodoStatus.PENDING_ACTION if first_is_human else TodoStatus.NOT_STARTED
+            ),
             collab_context_id=None,
             created_by=actor_id,
             created_at=now,
@@ -161,6 +167,7 @@ class TodoTemplateCreationService(TodoTemplateCreationServiceProtocol):
             participant_bindings=tuple(concrete.values()),
             stages=stages,
             source=source,
+            import_audit=import_audit,
         )
 
     def _resolve_bindings(
@@ -203,18 +210,28 @@ class TodoTemplateCreationService(TodoTemplateCreationServiceProtocol):
         return result
 
     def _build_stages(
-        self, *, definition, template_version_id: str, todo_id: str,
-        concrete: dict[str, TodoParticipantBinding], actor_id: str, space
+        self,
+        *,
+        definition,
+        template_version_id: str,
+        todo_id: str,
+        concrete: dict[str, TodoParticipantBinding],
+        actor_id: str,
+        space,
     ) -> tuple[TodoStageRecord, ...]:
         stages: list[TodoStageRecord] = []
         now = datetime.now(timezone.utc)
         for index, stage in enumerate(definition.stages):
             executor_key, executor = self._resolve_reference(
-                stage.executor_ref, concrete=concrete, actor_id=actor_id,
+                stage.executor_ref,
+                concrete=concrete,
+                actor_id=actor_id,
                 space=space,
             )
             owner_key, owner = self._resolve_reference(
-                stage.owner_ref, concrete=concrete, actor_id=actor_id,
+                stage.owner_ref,
+                concrete=concrete,
+                actor_id=actor_id,
                 space=space,
             )
             if owner.subject_type != TodoParticipantSubjectType.HUMAN.value:

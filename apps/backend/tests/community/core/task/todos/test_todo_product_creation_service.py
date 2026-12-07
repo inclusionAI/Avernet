@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -183,6 +184,24 @@ class _Repository:
     def get_source_binding(self, **kwargs: Any) -> None:
         self.calls.append({"operation": "get_source_binding", **kwargs})
         return None
+
+    def find_imported_todo_id(self, **kwargs: Any) -> None:
+        self.calls.append({"operation": "find_imported_todo_id", **kwargs})
+        return None
+
+    def refresh_imported_todo(self, **kwargs: Any) -> TodoRecord:
+        self.calls.append({"operation": "refresh_imported_todo", **kwargs})
+        return _todo(
+            todo_id=kwargs["todo_id"],
+            title=kwargs["title"],
+            description=kwargs["description"],
+            owner_id=kwargs["todo_owner_id"],
+            owner_name=kwargs["todo_owner_name"],
+        )
+
+    def record_import_audit(self, **kwargs: Any) -> SimpleNamespace:
+        self.calls.append({"operation": "record_import_audit", **kwargs})
+        return SimpleNamespace(audit_id="audit_1")
 
     def bind_product_collet(self, **kwargs: Any) -> TodoRecord:
         self.calls.append({"operation": "bind_product_collet", **kwargs})
@@ -448,17 +467,13 @@ async def test_dima_import_returns_independent_results_for_each_item() -> None:
 
     assert [result.status.value for result in results] == [
         "imported",
-        "duplicate",
+        "updated",
         "failed",
     ]
     assert results[0].todo_id == "todo_1"
-    assert results[
-        0
-    ].product_runtime_status is TodoProductColletStatus.NOT_APPLICABLE
+    assert results[0].product_runtime_status is TodoProductColletStatus.NOT_APPLICABLE
     assert results[1].todo_id == "todo_existing"
-    assert results[
-        1
-    ].product_runtime_status is TodoProductColletStatus.NOT_APPLICABLE
+    assert results[1].product_runtime_status is TodoProductColletStatus.NOT_APPLICABLE
     assert results[2].todo_id is None
     assert (
         results[2].product_runtime_status is TodoProductColletStatus.RETRYABLE_FAILURE
@@ -469,9 +484,7 @@ async def test_dima_import_returns_independent_results_for_each_item() -> None:
 
 
 @pytest.mark.asyncio
-async def test_dima_import_returns_imported_without_staring_product_runtime() -> (
-    None
-):
+async def test_dima_import_returns_imported_without_staring_product_runtime() -> None:
     templates = _TemplateCreation()
     profiles = _ProductProfiles(failure=RuntimeError("protocol unavailable"))
     detail = _detail(product_profile_id=11)
@@ -496,9 +509,7 @@ async def test_dima_import_returns_imported_without_staring_product_runtime() ->
     assert len(results) == 1
     assert results[0].status is TodoDimaImportStatus.IMPORTED
     assert results[0].todo_id == "todo_1"
-    assert results[
-        0
-    ].product_runtime_status is TodoProductColletStatus.NOT_APPLICABLE
+    assert results[0].product_runtime_status is TodoProductColletStatus.NOT_APPLICABLE
     assert results[0].error_code is None
     assert results[0].retryable is False
     assert len(templates.calls) == 1

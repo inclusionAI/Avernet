@@ -13,13 +13,20 @@ if TYPE_CHECKING:
         TodoRecord,
         TodoStatus,
     )
+    from agentclaw.community.core.task.todos.import_models import (
+        TodoImportAuditInput,
+        TodoImportAuditRecord,
+        TodoImportTriggerType,
+    )
     from agentclaw.community.core.task.todos.source_models import TodoSourceInput
     from agentclaw.community.core.task.todos.stage_models import (
         TodoParticipantBinding,
         TodoStageRecord,
         TodoStageStatus,
     )
-    from agentclaw.community.core.task.todos.stage_outcome_models import TodoStageOutcome
+    from agentclaw.community.core.task.todos.stage_outcome_models import (
+        TodoStageOutcome,
+    )
 
 
 @runtime_checkable
@@ -36,6 +43,7 @@ class TodoRepositoryProtocol(Protocol):
         created_by: str,
         source: TodoSourceInput | None = None,
         participant_bindings: tuple[TodoParticipantBinding, ...] = (),
+        import_audit: TodoImportAuditInput | None = None,
     ) -> TodoRecord: ...
 
     @abstractmethod
@@ -46,6 +54,7 @@ class TodoRepositoryProtocol(Protocol):
         participant_bindings: tuple[TodoParticipantBinding, ...],
         stages: tuple[TodoStageRecord, ...],
         source: TodoSourceInput | None = None,
+        import_audit: TodoImportAuditInput | None = None,
     ) -> TodoRecord:
         """Atomically persist a Todo, source binding, participants, and stages."""
         ...
@@ -122,6 +131,58 @@ class TodoRepositoryProtocol(Protocol):
         ...
 
     @abstractmethod
+    def find_imported_todo_id(
+        self,
+        *,
+        space_id: int,
+        source_type: str,
+        source_item_id: str,
+    ) -> str | None:
+        """Return the Todo already bound to this source identity, if any."""
+        ...
+
+    @abstractmethod
+    def refresh_imported_todo(
+        self,
+        *,
+        todo_id: str,
+        title: str,
+        description: str,
+        source: TodoSourceInput,
+        todo_owner_id: str,
+        todo_owner_name: str,
+        import_audit: TodoImportAuditInput,
+    ) -> TodoRecord:
+        """Atomically refresh business fields, owner and source snapshot."""
+        ...
+
+    @abstractmethod
+    def record_import_audit(
+        self,
+        *,
+        todo_id: str | None,
+        space_id: int,
+        audit: TodoImportAuditInput,
+    ) -> TodoImportAuditRecord:
+        """Append an import attempt that did not mutate the Todo."""
+        ...
+
+    @abstractmethod
+    def list_import_audits(
+        self,
+        *,
+        space_id: int | None = None,
+        todo_id: str | None = None,
+        source_item_id: str | None = None,
+        trigger_type: TodoImportTriggerType | None = None,
+        imported_by: str | None = None,
+        trace_id: str | None = None,
+        limit: int = 100,
+    ) -> tuple[TodoImportAuditRecord, ...]:
+        """Return append-only import attempts ordered newest first."""
+        ...
+
+    @abstractmethod
     def get_source_bindings(
         self, *, todo_ids: tuple[str, ...]
     ) -> dict[str, TodoSourceInput]:
@@ -166,16 +227,13 @@ class TodoRepositoryProtocol(Protocol):
         """Atomically store the Human decision and resulting A state."""
         ...
 
-
     @abstractmethod
     def list_stages(self, *, todo_id: str) -> tuple[TodoStageRecord, ...]:
         """Return the fixed ordered stage timeline for one Todo."""
         ...
 
     @abstractmethod
-    def apply_stage_outcome(
-        self, *, outcome: TodoStageOutcome
-    ) -> TodoRecord:
+    def apply_stage_outcome(self, *, outcome: TodoStageOutcome) -> TodoRecord:
         """Atomically apply one stage outcome to the stage and Todo projection."""
         ...
 

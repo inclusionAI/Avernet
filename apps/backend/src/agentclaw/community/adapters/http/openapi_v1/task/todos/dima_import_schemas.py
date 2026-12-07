@@ -63,7 +63,7 @@ class ImportDimaTodosResultResponse(BaseModel):
     """One independently committed Dima import outcome."""
 
     source_work_item_id: str = Field(description="Stable Dima work-item identifier.")
-    status: Literal["imported", "duplicate", "failed"] = Field(
+    status: Literal["imported", "updated", "duplicate", "failed"] = Field(
         description="Per-item outcome; batch success never changes this field."
     )
     todo_id: str | None = Field(

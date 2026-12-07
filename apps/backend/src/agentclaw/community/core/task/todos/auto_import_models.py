@@ -28,6 +28,7 @@ class TodoAutoImportRuleStatus(str, Enum):
 
 class TodoAutoImportProgressStatus(str, Enum):
     IMPORTED = "imported"
+    UPDATED = "updated"
     SKIPPED = "skipped"
     FAILED = "failed"
     DUPLICATE = "duplicate"
