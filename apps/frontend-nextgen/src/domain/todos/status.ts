@@ -1,6 +1,6 @@
 import type { TodoStatus } from './models';
 
-const TODO_STATUS_VALUES: TodoStatus[] = [
+export const TODO_STATUS_VALUES: TodoStatus[] = [
   'not_started',
   'in_progress',
   'interrupted',

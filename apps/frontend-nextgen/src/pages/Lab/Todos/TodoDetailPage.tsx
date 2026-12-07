@@ -15,6 +15,7 @@ import { TodoInteractionPanel } from './components/TodoInteractionPanel';
 import { TodoProductInteractionComposer, TodoProductInteractionPanel } from './components/TodoProductInteractionPanel';
 import { TodoProgressPanel } from './components/TodoProgressPanel';
 import { useTodoDetailParticipants } from './components/useTodoDetailParticipants';
+import { readTodoListRouteState, todoListRouteSearch } from './todoListQuery';
 
 type DetailView = 'progress' | 'interactions' | 'artifacts';
 
@@ -38,6 +39,7 @@ export default function TodoDetailPage() {
   const approvalDecisionId = useRef<string | null>(null);
   const detail = useTodoDetail(todoId || null);
   const { owners, ownerBotUserIdMap } = useTodoDetailParticipants(detail.selectedTodo?.spaceId);
+  const returnSearch = todoListRouteSearch(readTodoListRouteState(location.search));
 
   const todo = useMemo(() => {
     const selectedTodo = detail.selectedTodo;
@@ -119,7 +121,7 @@ export default function TodoDetailPage() {
         </div>
       ) : todo ? (
         <>
-          <TodoDetailHeader todo={todo} />
+          <TodoDetailHeader todo={todo} returnSearch={returnSearch} />
 
           <div className="mx-auto flex w-full max-w-[1200px] flex-col items-start gap-6 px-4 py-6 sm:px-6 lg:flex-row lg:px-10">
             <div className="min-w-0 flex-1 space-y-5">

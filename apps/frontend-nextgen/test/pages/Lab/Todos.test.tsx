@@ -29,9 +29,11 @@ const mockTeamSpace = {
   gmtModified: '2026-11-11T00:00:00Z',
 };
 
+let mockTodoListSearch = '';
+
 jest.mock('@umijs/max', () => ({
   history: { push: jest.fn(), replace: jest.fn() },
-  useLocation: () => ({ pathname: '/lab/todos' }),
+  useLocation: () => ({ pathname: '/lab/todos', search: mockTodoListSearch }),
 }));
 
 jest.mock('@/hooks/useHumanIdentity', () => ({
@@ -167,6 +169,7 @@ async function chooseSelect(triggerName: string, optionName: string) {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockTodoListSearch = '';
   mockedUseHumanIdentity.mockReturnValue({
     identity: { userId: 'u-1', displayName: '测试用户', online: true },
     status: 'ready',
@@ -325,6 +328,45 @@ describe('LabTodosPage（产品待办工作台）', () => {
       page: 1,
       pageSize: 10,
     }));
+  });
+
+  it('从 URL 恢复列表筛选、分页，并在进入详情时保留', async () => {
+    mockTodoListSearch = '?keyword=meeting&status=in_progress&executor=bot_team%3Atodo_tpl_1&owner_id=u-2&page=2&page_size=20';
+
+    render(<LabTodosPage />);
+
+    await waitFor(() => expect(mockedService.loadTodos).toHaveBeenLastCalledWith({
+      spaceId: 10,
+      keyword: 'meeting',
+      status: 'in_progress',
+      templateId: 'todo_tpl_1',
+      ownerId: 'u-2',
+      page: 2,
+      pageSize: 20,
+    }));
+    expect(screen.getByRole('textbox', { name: '搜索待办' })).toHaveValue('meeting');
+    expect(screen.getByRole('combobox', { name: '待办状态' })).toHaveTextContent('进行中');
+    await waitFor(() => {
+      expect(screen.getByRole('combobox', { name: '执行方' })).toHaveTextContent('Coding 小队');
+      expect(screen.getByRole('combobox', { name: '负责人' })).toHaveTextContent('其他成员');
+    });
+
+    fireEvent.click(await screen.findByRole('row', { name: /编写实施方案/ }));
+    expect(mockedHistory.push).toHaveBeenCalledWith(
+      '/lab/todos/todo-1?keyword=meeting&status=in_progress&executor=bot_team%3Atodo_tpl_1&owner_id=u-2&page=2&page_size=20',
+    );
+  });
+
+  it('修改筛选时同步列表 URL', async () => {
+    render(<LabTodosPage />);
+    await screen.findByText('编写实施方案');
+
+    await chooseSelect('待办状态', '进行中');
+    await chooseSelect('负责人', '其他成员');
+
+    await waitFor(() => expect(mockedHistory.replace).toHaveBeenLastCalledWith(
+      '/lab/todos?status=in_progress&owner_id=u-2',
+    ));
   });
 
   it('创建待办提交执行方和人工负责人，不在前端自动 Run', async () => {
