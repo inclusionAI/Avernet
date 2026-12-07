@@ -7,7 +7,8 @@ the tracked HTTP router sources, which ones does the e2e suite actually exercise
 Two inputs:
   1. The registered endpoint set — parsed from bcs-http, the v1 message
      delivery module and explicit `.merge(routes::<module>::router())` mounts. Unmounted route modules are
-     not included. This covers build_api_routes; it is not a Rust AST parser.
+     not included. Overlapping sources count each (method, path) only once.
+     This covers build_api_routes; it is not a Rust AST parser.
   2. The set of endpoints actually hit — preferably read from the structured
      `bcs_http_access` request-start log. Older logs fall back to the
      `[→BCS] METHOD PATH` marker emitted by debug_middleware. Concrete paths and
@@ -494,12 +495,15 @@ def main():
         ap.error("--min must be between 0 and 100")
 
     sources = args.router_sources or DEFAULT_ROUTER_SOURCES
-    endpoints = []
+    by_key = {}
     for source in sources:
         parsed = parse_router(source)
         if not parsed:
             ap.error(f"parsed 0 endpoints from {source}")
-        endpoints.extend(parsed)
+        # A module can be both mounted by another source and listed explicitly.
+        for endpoint in parsed:
+            by_key.setdefault(endpoint.key(), endpoint)
+    endpoints = list(by_key.values())
     args.router = ", ".join(map(str, sources))  # Label in the text and XML reports.
 
     if args.probe:
