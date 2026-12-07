@@ -11,6 +11,7 @@ use axum::Router;
 use axum::body::Body;
 use axum::extract::Extension;
 use axum::http::{Request, StatusCode};
+use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use bcs_app_dist_gateway::{DistGateway, DistGatewayConfig};
 use bcs_dist_gateway::DistGatewayCore;
 use bcs_dist_gateway_http::{GatewayCaller, GatewayHttpConfig, cursor, router};
@@ -344,7 +345,7 @@ async fn a_streaming_send_sends_the_task_first_then_events_with_cursor_ids() {
         .iter()
         .map(|frame| {
             let id = frame.id.as_ref().expect("event frames carry an id");
-            assert!(id.starts_with("1."));
+            assert!(id.starts_with("2."));
             let decoded = cursor::decode(id).unwrap();
             assert_eq!(decoded.tid.0, tid);
             decoded.token.value
@@ -381,7 +382,8 @@ async fn last_event_id_resumes_without_a_snapshot_and_a_bad_one_gets_the_task_fi
     assert_eq!(frames[0].data["result"]["statusUpdate"]["status"]["state"], "TASK_STATE_INPUT_REQUIRED");
 
     // No usable id: the stored task first, then the events after its coverage.
-    for header in [None, Some("garbage")] {
+    let retired_id = format!("1.{}", URL_SAFE_NO_PAD.encode(format!("{tid}:2-1")));
+    for header in [None, Some("garbage"), Some(retired_id.as_str())] {
         let headers: Vec<(&str, &str)> = header.map(|h| ("last-event-id", h)).into_iter().collect();
         let request = rpc_with("SubscribeToTask", json!({ "id": tid }), &headers);
         let frames = read_frames(app.clone().oneshot(request).await.unwrap(), 10).await;
@@ -390,6 +392,85 @@ async fn last_event_id_resumes_without_a_snapshot_and_a_bad_one_gets_the_task_fi
         assert_eq!(cursor::decode(frames[0].id.as_ref().unwrap()).unwrap().token.value, "1-1");
         assert!(frames[1].data["result"]["artifactUpdate"].is_object());
     }
+}
+
+#[tokio::test]
+async fn the_task_feed_cursor_round_trips_through_sse_and_resumes_after_the_last_event() {
+    use bcs_dist_store::task_feed::{StoreTaskFeed, TaskFeedStores};
+    use bcs_store_api::stream::{AppendId, StreamId};
+    use std::collections::BTreeMap;
+
+    let p = ports();
+    let layout = common::layout();
+    let feed = Arc::new(StoreTaskFeed::new(
+        TaskFeedStores {
+            documents: p.model.clone(),
+            streams: p.stream.clone(),
+            index: p.model.clone(),
+            blobs: p.blobs.clone(),
+            results: p.results.clone(),
+        },
+        Arc::new(bcs_dist_projection::OutputProjectionService),
+        layout.clone(),
+        Default::default(),
+    ).unwrap());
+    let core = DistGatewayCore::new(
+        Arc::new(bcs_dist_worker::WorkerTaskAdmission::new(
+            p.inbox.clone(), Arc::new(|| TimestampMillis(common::NOW)),
+        )),
+        Arc::new(bcs_dist_worker::WorkerOutputReader::new(
+            feed, p.blobs.clone(), Arc::new(bcs_dist_a2a_output::A2aOutputAdapter),
+        )),
+        p.sessions.clone(),
+    );
+    let gateway = DistGateway::new(
+        Arc::new(core), Arc::new(Groups), DistGatewayConfig::new(64).with_session_id_prefix("test-a"),
+    ).unwrap();
+    let app = app_over(Arc::new(gateway));
+
+    let sent = json_of(&app, send("msg-1", "hello", None, None, true)).await;
+    let tid = sent["result"]["task"]["id"].as_str().unwrap();
+    let sid = Sid(sent["result"]["task"]["contextId"].as_str().unwrap().into());
+    let stream = layout.ev(&sid).unwrap();
+    let append = async |event: OutputEvent| {
+        let id = StreamId { major: event.id.commit.0, minor: event.id.index.get().into() };
+        let effect = EffectId { sid: sid.clone(), commit: event.id.commit, index: event.id.index };
+        let fields = BTreeMap::from([
+            ("event".into(), serde_json::to_vec(&event).unwrap()),
+            ("effect".into(), serde_json::to_vec(&effect).unwrap()),
+        ]);
+        p.model.append(&stream, AppendId::Explicit(id), &fields).await.unwrap();
+    };
+
+    let response = app.clone().oneshot(rpc(
+        "SendStreamingMessage", json!({ "message": user_message("msg-1", "hello", None, None) }),
+    )).await.unwrap();
+    append(artifact_event(tid, eid(1, 1), "first")).await;
+    let frames = read_frames(response, 2).await;
+    assert!(frames[0].data["result"]["task"].is_object());
+    assert!(frames[0].id.as_deref().is_some_and(|id| id.starts_with("2.")), "snapshot has a cursor");
+    assert!(frames[1].data["result"]["artifactUpdate"].is_object());
+    let last = frames[1].id.as_deref().expect("artifact has a cursor");
+    let decoded = cursor::decode(last).unwrap();
+    assert_eq!(decoded.sid, sid);
+    assert_eq!(decoded.tid.0, tid);
+    assert_eq!(decoded.token.backend.0, "bcs-task-feed-v1");
+    let token: Value = serde_json::from_str(&decoded.token.value).unwrap();
+    assert_eq!(token["after"], serde_json::to_value(eid(1, 1)).unwrap());
+
+    append(artifact_event(tid, eid(2, 1), "second")).await;
+    append(status_event(tid, eid(3, 1), TaskStatus::InputRequired)).await;
+    let request = rpc_with("SubscribeToTask", json!({ "id": tid }), &[("last-event-id", last)]);
+    let frames = read_frames(app.clone().oneshot(request).await.unwrap(), 3).await;
+    assert_eq!(frames.len(), 2);
+    assert_eq!(frames[0].data["result"]["artifactUpdate"]["artifact"]["parts"], json!([{ "text": "second" }]));
+    assert_eq!(frames[1].data["result"]["statusUpdate"]["status"]["state"], "TASK_STATE_INPUT_REQUIRED");
+
+    let other = json_of(&app, send("msg-2", "another task", None, None, true)).await;
+    let tid = &other["result"]["task"]["id"];
+    let request = rpc_with("SubscribeToTask", json!({ "id": tid }), &[("last-event-id", last)]);
+    let frames = read_frames(app.oneshot(request).await.unwrap(), 1).await;
+    assert_eq!(&frames[0].data["result"]["task"]["id"], tid);
 }
 
 #[tokio::test]
@@ -605,20 +686,60 @@ fn a_cursor_round_trips_and_other_formats_are_rejected() {
         },
     };
     let id = cursor::encode(&at).unwrap();
-    // The example of the decisions page: base64url of "s0042.7f3a9c.b21e:12-1".
-    assert_eq!(id, "1.czAwNDIuN2YzYTljLmIyMWU6MTItMQ");
+    assert!(id.starts_with("2."));
     assert_eq!(cursor::decode(&id), Some(at.clone()));
 
-    for bad in ["", "12-1", "2.czAwNDIuN2YzYTljLmIyMWU6MTItMQ", "1.!!!", "1.czAwNDI"] {
+    for bad in [
+        "",
+        "12-1",
+        "1.czAwNDIuN2YzYTljLmIyMWU6MTItMQ",
+        "2.czAwNDIuN2YzYTljLmIyMWU6MTItMQ",
+        "2.!!!",
+    ] {
         assert_eq!(cursor::decode(bad), None, "{bad}");
     }
-    // Another backend or generation has no format-1 id.
     let mut other = at.clone();
     other.token.backend = BackendId("other".into());
-    assert_eq!(cursor::encode(&other), None);
-    let mut rebuilt = at;
+    other.token.value = "opaque\nUTF-8: 你好".into();
+    let mut rebuilt = at.clone();
     rebuilt.token.generation = LogGeneration("2".into());
-    assert_eq!(cursor::encode(&rebuilt), None);
+    let mut opaque = at;
+    opaque.token.value = "opaque offset".into();
+    for cursor in [other, rebuilt, opaque] {
+        let wire = cursor::encode(&cursor).unwrap();
+        assert!(wire.starts_with("2."));
+        assert_eq!(cursor::decode(&wire), Some(cursor));
+    }
+}
+
+#[test]
+fn version_two_requires_well_formed_fields_and_a_bounded_task_binding() {
+    let encode_wire = |json: &str| format!("2.{}", URL_SAFE_NO_PAD.encode(json));
+    let valid = r#"{"tid":"s0001.test-a_a.b","backend":"provider","generation":"gen-1","value":"p"}"#;
+    let wire = encode_wire(valid);
+    let original = cursor::decode(&wire).unwrap();
+    assert_eq!(original.sid.0, "s0001.test-a_a");
+    assert_eq!(cursor::encode(&original).as_deref(), Some(wire.as_str()));
+    for invalid in [
+        valid.replace("s0001.test-a_a.b", "s0001..b"),
+        valid.replace("s0001.test-a_a.b", "s0001.test-a_a.b.c"),
+        valid.replace("provider", ""),
+        valid.replace("gen-1", ""),
+        valid.replace(r#""value":"p""#, r#""value":1"#),
+        valid.replace(r#""value":"p""#, r#""value":"p","value":"another""#),
+        valid.replace(r#""value":"p""#, r#""value":"p","extra":false"#),
+        valid.replace(r#","value":"p""#, ""),
+        valid.replace(r#""p""#, &format!(r#""{}""#, "z".repeat(1024))),
+    ] {
+        assert!(cursor::decode(&encode_wire(&invalid)).is_none(), "{invalid}");
+    }
+
+    let mut wrong_session = original.clone();
+    wrong_session.sid = Sid("s0001.other".into());
+    assert!(cursor::encode(&wrong_session).is_none());
+    let mut oversized = original;
+    oversized.token.value = "z".repeat(1024);
+    assert!(cursor::encode(&oversized).is_none());
 }
 
 #[tokio::test]

@@ -1,5 +1,5 @@
-//! Connector receipt and completion logs carry the same dispatch id and pool
-//! as the Worker's "Worker dispatch created" line, and no agent content.
+//! Connector claim, acceptance and completion logs carry dispatch identity
+//! and command position without downstream task content.
 #![allow(clippy::unwrap_used, clippy::expect_used, reason = "tests")]
 
 mod rig;
@@ -11,10 +11,10 @@ use bcs_service_api::port::repo::distributed::ownership::{MembershipPort, Runtim
 use rig::*;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use tracing::{Event, Metadata, Subscriber, field::{Field, Visit}, span::{Attributes, Id, Record}};
+use tracing::{Event, Level, Metadata, Subscriber, field::{Field, Visit}, span::{Attributes, Id, Record}};
 
 #[derive(Clone, Default)]
-struct Events(Arc<Mutex<Vec<String>>>);
+struct Events(Arc<Mutex<Vec<String>>>, Option<Level>);
 struct Fields(String);
 impl Visit for Fields {
     fn record_debug(&mut self, field: &Field, value: &dyn std::fmt::Debug) {
@@ -25,7 +25,9 @@ impl Visit for Fields {
     }
 }
 impl Subscriber for Events {
-    fn enabled(&self, _: &Metadata<'_>) -> bool { true }
+    fn enabled(&self, metadata: &Metadata<'_>) -> bool {
+        self.1.is_none_or(|level| *metadata.level() <= level)
+    }
     fn new_span(&self, _: &Attributes<'_>) -> Id { Id::from_u64(1) }
     fn record(&self, _: &Id, _: &Record<'_>) {}
     fn record_follows_from(&self, _: &Id, _: &Id) {}
@@ -60,15 +62,16 @@ fn has(line: &str, fields: &[&str]) {
 
 #[tokio::test]
 async fn a_call_is_traced_from_receipt_to_completion_by_dispatch_id_and_pool() {
-    let events = Events::default();
+    let events = Events(Arc::default(), Some(Level::INFO));
     // Current-thread runtime: the engine's spawned actors share this default.
     let _guard = tracing::subscriber::set_default(events.clone());
     let rig = Rig::new().await;
     let stream = rig.agent.start_stream();
     rig.worker.create().await;
-    rig.worker.notify().await;
+    let entry = rig.worker.notify().await;
     let running = rig.start();
     until("the call starts", || async { rig.agent.count("start") == 1 }).await;
+    until("acceptance is durable", || async { rig.phase().await == "accepted" }).await;
     stream.send(final_event()).unwrap();
     until("the call ends", || async { running.active().await == 0 }).await;
 
@@ -78,14 +81,22 @@ async fn a_call_is_traced_from_receipt_to_completion_by_dispatch_id_and_pool() {
     }
     let pool = &rig.config.pool.0;
     let started = lines.iter().find(|l| l.contains("Connector dispatch started")).expect("receipt log");
+    let accepted = lines.iter().find(|l| l.contains("Connector downstream acceptance recorded")).expect("acceptance log");
     let finished = lines.iter().find(|l| l.contains("Connector dispatch finished")).expect("completion log");
-    for line in [started, finished] {
+    for line in [started, accepted, finished] {
         assert!(line.starts_with("INFO"), "{line}");
         for field in [format!("did={}", did().0), format!("pool={pool}"), "tid=".into()] {
             assert!(line.contains(&field), "missing {field}: {line}");
         }
     }
+    has(started, &["via=hint", "partition=0", "consumer=conn-03:",
+        &format!("entry=p0:{}-{}", entry.major, entry.minor)]);
     assert!(started.contains("holder_epoch=") && started.contains("attempt="));
+    use sha2::{Digest, Sha256};
+    let expected = hex::encode(Sha256::digest(remote().task_id.as_bytes()));
+    assert!(accepted.contains(&format!("remote_task_sha256={expected}")));
+    has(accepted, &["holder_epoch=1", "via=send", "has_stream=true"]);
+    assert!(!accepted.contains(&remote().task_id), "raw downstream task ID leaked: {accepted}");
     assert!(finished.contains("outcome=Completed") && finished.contains("evidence=final_admitted"));
 }
 

@@ -30,6 +30,45 @@ fn dead_holders(rig: &mut Rig) {
 }
 
 #[tokio::test]
+async fn conservative_recovery_does_not_send_claimed_or_sending_without_deduplication() {
+    for phase in [DispatchPhase::Claimed, DispatchPhase::Sending] {
+        let mut rig = Rig::new().await;
+        rig.config = rig.config.with_conservative_recovery("prior execution could not be confirmed");
+        let _old = former_holder(&rig, dispatch_spec(&did()), phase).await;
+        dead_holders(&mut rig);
+        rig.agent.on_start(Reply::Completed(Payload::Inline(json!({}))));
+        rig.worker.notify().await;
+        let _running = rig.start();
+        until("terminal failure", || async { rig.phase().await == "ended" }).await;
+        assert_eq!(rig.agent.count("start"), 0);
+        assert_eq!(rig.doc().await["execution"]["outcome"], "failed");
+        let reported = rig.inbox_events().await;
+        assert_eq!(reported.len(), 1);
+        assert_eq!(reported[0].1.payload, Payload::Inline(json!({
+            "state": "failed",
+            "code": "start_outcome_unknown",
+            "message": "prior execution could not be confirmed",
+        })));
+    }
+}
+
+#[tokio::test]
+async fn conservative_recovery_resends_claimed_only_with_the_original_id_when_idempotent() {
+    let mut rig = Rig::new().await;
+    rig.config = rig.config.with_conservative_recovery("prior execution could not be confirmed");
+    let _old = former_holder(&rig, dispatch_spec(&did()), DispatchPhase::Claimed).await;
+    dead_holders(&mut rig);
+    rig.agent.change_capabilities(|caps| caps.idempotent_start = true);
+    rig.agent.on_start(Reply::Completed(Payload::Inline(json!({}))));
+    rig.worker.notify().await;
+    let _running = rig.start();
+    until("dispatch finished", || async { rig.phase().await == "ended" }).await;
+    assert_eq!(rig.doc().await["execution"]["outcome"], "completed");
+    assert_eq!(rig.agent.count("start"), 1);
+    assert!(rig.agent.calls()[0].starts_with(&format!("start {DID}:start ")));
+}
+
+#[tokio::test]
 async fn expired_start_before_send_reports_failure_without_calling_the_agent() {
     let rig = Rig::new().await;
     let mut spec = dispatch_spec(&did());

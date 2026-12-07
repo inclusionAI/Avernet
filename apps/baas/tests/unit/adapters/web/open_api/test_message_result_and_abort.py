@@ -9,6 +9,10 @@ from secbaas.community.adapters.web.routers.open_api.message_router import (
     abort_message,
     get_message_result,
 )
+from secbaas.community.api.bot_runtime import (
+    BotRunAbortResult,
+    BotRunAlreadyTerminatedError,
+)
 from secbaas.community.api.open_api import OpenAPICode
 
 from .test_message_router import _make_api_key_record, _make_run_record
@@ -314,47 +318,33 @@ class TestAbortMessage:
     """Tests for the abort_message endpoint."""
 
     @staticmethod
-    def _make_runner(record_or_side_effect, abort=None):
-        """Create a mock BotRunner with optional abort behavior."""
+    def _make_runner(record_or_side_effect):
+        """Create a mock BotRunner."""
         mock_runner = MagicMock()
         if isinstance(record_or_side_effect, BaseException):
             mock_runner.get_result = MagicMock(side_effect=record_or_side_effect)
         else:
             mock_runner.get_result = MagicMock(return_value=record_or_side_effect)
-        if abort is not None:
-            mock_runner.abort = AsyncMock(return_value=None)
         return mock_runner
+
+    @staticmethod
+    def _make_abort_service(result=None, error=None):
+        service = MagicMock(spec=["abort_runs_by_session"])
+        service.abort_runs_by_session = AsyncMock(
+            return_value=result, side_effect=None if error is None else error
+        )
+        return service
 
     @pytest.mark.asyncio
     async def test_success_with_session_id_in_metadata(self):
-        """Happy path: policy passes and BotRunner.abort is called."""
-        api_key = _make_api_key_record()
-        record = _make_run_record(metadata={"session_id": "sess-1"})
-
-        runner = self._make_runner(record, abort=True)
-
-        with patch(
-            "secbaas.community.adapters.web.routers.open_api.message_router.validate_policy",
-            return_value="bot-1:entity-1",
-        ):
-            result = await abort_message(
-                message_id="msg-001",
-                api_key_record=api_key,
-                bot_runner=runner,
-            )
-
-        assert result.code == 0
-        assert result.message == "success"
-        assert result.data.ok is True
-        runner.abort.assert_awaited_once_with(session_id="sess-1", run_id="msg-001")
-
-    @pytest.mark.asyncio
-    async def test_success_with_session_id_in_result_extra(self):
-        """Falls back to result_extra when metadata lacks a session."""
+        """happy path delegates bot/session cancellation to Bcn service."""
         api_key = _make_api_key_record()
         record = _make_run_record(
-            metadata=None,
-            result_extra={"session_id": "sess-extra"},
+            metadata={"session_id": "sess-1", "bcn_group_id": "group-1"}
+        )
+        runner = self._make_runner(record)
+        abort_service = self._make_abort_service(
+            BotRunAbortResult(aborted=True, aborted_run_ids=["msg-001"])
         )
 
         with patch(
@@ -364,33 +354,27 @@ class TestAbortMessage:
             result = await abort_message(
                 message_id="msg-001",
                 api_key_record=api_key,
-                bot_runner=self._make_runner(record, abort=True),
+                bot_runner=runner,
+                bot_run_abort_service=abort_service,
             )
 
         assert result.code == 0
-        assert result.data.ok is True
+        assert result.data.aborted is True
+        assert result.data.aborted_run_ids == ["msg-001"]
+        abort_service.abort_runs_by_session.assert_awaited_once_with(
+            "sess-1", "bot-1:entity-1"
+        )
 
     @pytest.mark.asyncio
-    async def test_non_system_app_type_returns_403(self):
-        """api_key_record.app_type outside system/app is forbidden."""
-        api_key = _make_api_key_record(app_type="user")
-        runner = MagicMock()
-
-        with pytest.raises(HTTPException) as exc:
-            await abort_message(
-                message_id="msg-001",
-                api_key_record=api_key,
-                bot_runner=runner,
-            )
-
-        assert exc.value.status_code == status.HTTP_403_FORBIDDEN
-        assert exc.value.detail["code"] == OpenAPICode.FORBIDDEN
-
-    @pytest.mark.asyncio
-    async def test_api_key_prefix_mismatch_returns_business_error(self):
-        """api_key_prefix mismatch returns business error and does not abort."""
+    async def test_success_with_session_id_in_result_extra(self):
+        """Falls back to result_extra when metadata lacks a session."""
         api_key = _make_api_key_record()
-        record = _make_run_record(api_key_prefix="kp-OTHER")
+        record = _make_run_record(
+            metadata=None, result_extra={"session_id": "sess-extra"}
+        )
+        abort_service = self._make_abort_service(
+            BotRunAbortResult(aborted=False, aborted_run_ids=[])
+        )
 
         with patch(
             "secbaas.community.adapters.web.routers.open_api.message_router.validate_policy",
@@ -399,40 +383,114 @@ class TestAbortMessage:
             result = await abort_message(
                 message_id="msg-001",
                 api_key_record=api_key,
-                bot_runner=self._make_runner(record, abort=True),
+                bot_runner=self._make_runner(record),
+                bot_run_abort_service=abort_service,
+            )
+
+        assert result.code == 0
+        assert result.data.aborted is False
+        assert result.data.aborted_run_ids == []
+        abort_service.abort_runs_by_session.assert_awaited_once_with(
+            "sess-extra", "bot-1:entity-1"
+        )
+
+    @pytest.mark.asyncio
+    async def test_non_system_app_type_returns_403(self):
+        """api_key_record.app_type outside system/app is forbidden."""
+        api_key = _make_api_key_record(app_type="user")
+        abort_service = self._make_abort_service()
+
+        with pytest.raises(HTTPException) as exc:
+            await abort_message(
+                message_id="msg-001",
+                api_key_record=api_key,
+                bot_runner=MagicMock(),
+                bot_run_abort_service=abort_service,
+            )
+
+        assert exc.value.status_code == status.HTTP_403_FORBIDDEN
+        assert exc.value.detail["code"] == OpenAPICode.FORBIDDEN
+        abort_service.abort_runs_by_session.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_api_key_prefix_mismatch_returns_business_error(self):
+        """api_key_prefix mismatch returns business error and does not abort."""
+        api_key = _make_api_key_record()
+        record = _make_run_record(api_key_prefix="kp-OTHER")
+        abort_service = self._make_abort_service()
+
+        with patch(
+            "secbaas.community.adapters.web.routers.open_api.message_router.validate_policy",
+            return_value="bot-1:entity-1",
+        ):
+            result = await abort_message(
+                message_id="msg-001",
+                api_key_record=api_key,
+                bot_runner=self._make_runner(record),
+                bot_run_abort_service=abort_service,
             )
 
         assert result.code == OpenAPICode.BUSINESS_ERROR
         assert result.data is None
+        abort_service.abort_runs_by_session.assert_not_awaited()
 
     @pytest.mark.asyncio
     async def test_key_error_returns_404(self):
         """Unknown message ids produce HTTP 404."""
         api_key = _make_api_key_record()
-        runner = self._make_runner(KeyError("msg-404"))
 
         with pytest.raises(HTTPException) as exc:
             await abort_message(
                 message_id="msg-404",
                 api_key_record=api_key,
-                bot_runner=runner,
+                bot_runner=self._make_runner(KeyError("msg-404")),
+                bot_run_abort_service=self._make_abort_service(),
             )
 
         assert exc.value.status_code == status.HTTP_404_NOT_FOUND
         assert exc.value.detail["code"] == 40401
 
     @pytest.mark.asyncio
+    async def test_terminal_run_returns_410(self):
+        """Already-terminal runs reuse chat.abort's stable terminal semantics."""
+        api_key = _make_api_key_record()
+        record = _make_run_record(metadata={"session_id": "sess-1"})
+        abort_service = self._make_abort_service(
+            error=BotRunAlreadyTerminatedError("sess-1")
+        )
+
+        with patch(
+            "secbaas.community.adapters.web.routers.open_api.message_router.validate_policy",
+            return_value="bot-1:entity-1",
+        ):
+            with pytest.raises(HTTPException) as exc:
+                await abort_message(
+                    message_id="msg-001",
+                    api_key_record=api_key,
+                    bot_runner=self._make_runner(record),
+                    bot_run_abort_service=abort_service,
+                )
+
+        assert exc.value.status_code == status.HTTP_410_GONE
+        assert exc.value.detail["code"] == "run_terminated"
+
+    @pytest.mark.asyncio
     async def test_generic_exception_returns_500(self):
         """Unexpected errors map to HTTP 500."""
         api_key = _make_api_key_record()
-        runner = self._make_runner(RuntimeError("boom"))
+        abort_service = self._make_abort_service(error=RuntimeError("boom"))
 
-        with pytest.raises(HTTPException) as exc:
-            await abort_message(
-                message_id="msg-001",
-                api_key_record=api_key,
-                bot_runner=runner,
-            )
+        with patch(
+            "secbaas.community.adapters.web.routers.open_api.message_router.validate_policy",
+            return_value="bot-1:entity-1",
+        ):
+            with pytest.raises(HTTPException) as exc:
+                await abort_message(
+                    message_id="msg-001",
+                    api_key_record=api_key,
+                    bot_runner=self._make_runner(_make_run_record()),
+                    bot_run_abort_service=abort_service,
+                )
 
         assert exc.value.status_code == status.HTTP_500_INTERNAL_SERVER_ERROR
         assert exc.value.detail["code"] == 50001

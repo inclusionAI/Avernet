@@ -356,15 +356,22 @@ Regression tests cover
 [group URL state](test/pages/Workspace/hooks/useSessionFilePreview.test.tsx), and
 [shared preview rendering](test/pages/Workspace/components/GroupChatPane/SessionFilesPreviewPane.test.tsx).
 
-## Task Escort read-only workspace
+## Task Escort workspace
 
 **任务护航** is a separate management entry immediately above **智能进化**.
 It reads real workflow, execution, issue, repair, experience and management
-resources without changing the existing Evolution pages. Task Escort domain
-requests are GET-only; write actions stay unsupported, and read failures never
-fall back to demo data. Fixture modules are not reachable from the formal page.
+resources without changing the existing Evolution pages. Reads use the existing
+APIs; a failed read is not an empty result and never falls back to synthetic data. Fixture modules are not reachable from the formal page.
 See the [approved feature scope and validation handoff](specs/2026-11-18-task-escort-readonly/spec.md)
 and its [file ownership manifest](specs/2026-11-18-task-escort-readonly/ownership-manifest.json).
+The [UI alignment contract](docs/task-escort-ui-alignment-20261126.md#demo-shell-correction--2026-12-05)
+defines the reference shell: one shared header, no second sidebar, introduction
+without workspace controls, and a real-workflow context bar plus horizontal tabs
+inside the workspace. The approval Workbench is a tab of the selected workflow,
+not a separate inbox. Search starts with that workflow and the current user’s
+pending approvals; choosing another workflow starts a fresh list. Approval
+decisions still require server authorization. See the [Workbench contract](specs/2026-12-06-approval-workbench/spec.md#工作流工作台修订现行).
+
 ## Conversation session origins
 
 The conversation sidebar sends `f_user_id=<current Human>` for the current
@@ -759,3 +766,9 @@ and derived `AGENT_CONFIG` are not user-owned overrides. See the
 [provenance tests](test/services/botWorkshop/configUserOverrides.test.ts).
 
 Defaults emitted by a fixed application form are inherited, not manual edits. Derived form environment data omits credential fields, including inside arrays.
+
+## TaskEscort run actions
+
+The run list and summary share verified analysis, rerun, diagnosis, approval and
+deletion flows. See [run action contracts and failure semantics](docs/task-escort-run-actions.md)
+and [editor save/publish boundaries](docs/task-escort-authoring.md).

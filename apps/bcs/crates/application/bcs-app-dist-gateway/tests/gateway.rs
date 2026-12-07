@@ -87,11 +87,20 @@ fn gateway_over(p: &Ports, inbox: Arc<dyn InboxProducerPort>) -> DistGateway {
 }
 
 fn gateway_with(p: &Ports, inbox: Arc<dyn InboxProducerPort>, groups: Arc<Groups>) -> DistGateway {
-    let core = DistGatewayCore::new(Arc::new(bcs_dist_worker::WorkerTaskAdmission::new(inbox, Arc::new(|| TimestampMillis(common::NOW)))), Arc::new(bcs_dist_worker::WorkerOutputReader::new(p.tasks.clone(), p.blobs.clone(), Arc::new(bcs_dist_a2a_output::A2aOutputAdapter))), p.sessions.clone());
     let mut config = DistGatewayConfig::new(64);
     config.snapshot_cover_retry = Duration::from_millis(10);
     config.snapshot_cover_limit = Duration::from_millis(300);
-    DistGateway::new(Arc::new(core), groups, config).unwrap()
+    configured_gateway(p, inbox, groups, config).unwrap()
+}
+
+fn configured_gateway(
+    p: &Ports,
+    inbox: Arc<dyn InboxProducerPort>,
+    groups: Arc<Groups>,
+    config: DistGatewayConfig,
+) -> Result<DistGateway, GatewayError> {
+    let core = DistGatewayCore::new(Arc::new(bcs_dist_worker::WorkerTaskAdmission::new(inbox, Arc::new(|| TimestampMillis(common::NOW)))), Arc::new(bcs_dist_worker::WorkerOutputReader::new(p.tasks.clone(), p.blobs.clone(), Arc::new(bcs_dist_a2a_output::A2aOutputAdapter))), p.sessions.clone());
+    DistGateway::new(Arc::new(core), groups, config)
 }
 
 fn gateway(p: &Ports) -> DistGateway {
@@ -146,6 +155,136 @@ async fn the_application_contract_harness_passes() {
     dist_gateway_service_contract_tests(&gateway(&p), &me(), &caller("pa-002"), message("msg-1", "hello"))
         .await
         .unwrap();
+}
+
+#[tokio::test]
+async fn opt_in_prefix_preserves_legacy_identity_and_stable_retries() {
+    let p = ports();
+    let legacy = gateway(&p).submit(&me(), message("msg-1", "hello")).await.unwrap();
+    let g = configured_gateway(
+        &p,
+        p.inbox.clone(),
+        Arc::new(Groups::default()),
+        DistGatewayConfig::new(64).with_session_id_prefix("test-a1"),
+    ).unwrap();
+    let request = message("msg-1", "hello");
+    let prefixed = g.submit(&me(), request.clone()).await.unwrap();
+    let (shard, suffix) = legacy.sid.0.split_once('.').unwrap();
+    assert_eq!(prefixed.sid.0, format!("{shard}.test-a1_{suffix}"));
+    assert_eq!(suffix.len(), 16);
+    assert!(suffix.bytes().all(|ch| ch.is_ascii_hexdigit()));
+    assert!(prefixed.tid.0.starts_with(&format!("{}.", prefixed.sid.0)));
+    assert_eq!(g.submit(&me(), request).await.unwrap(), prefixed);
+
+    let followup = |session| SubmitInput { session: Some(session), ..message("msg-2", "again") };
+    assert_eq!(g.submit(&me(), followup(legacy.sid.clone())).await.unwrap().sid, legacy.sid);
+    assert_eq!(g.submit(&me(), followup(prefixed.sid.clone())).await.unwrap().sid, prefixed.sid);
+}
+
+#[test]
+fn invalid_session_id_prefix_is_rejected_at_gateway_construction() {
+    let p = ports();
+    for prefix in ["", "UPPER", "a_b", "a.b", "{a}", "a:b", "é", &"a".repeat(33)] {
+        assert!(matches!(
+            configured_gateway(
+                &p,
+                p.inbox.clone(),
+                Arc::new(Groups::default()),
+                DistGatewayConfig::new(64).with_session_id_prefix(prefix),
+            ),
+            Err(GatewayError::Invalid { code }) if code == "session_id_prefix"
+        ), "{prefix:?}");
+    }
+}
+
+#[tokio::test]
+async fn a_future_cursor_restores_the_snapshot_and_follows_when_opted_in() {
+    use bcs_dist_store::task_feed::{StoreTaskFeed, TaskFeedStores};
+    use bcs_store_api::stream::{AppendId, StreamId, StreamStorePlugin};
+    use std::collections::BTreeMap;
+
+    let p = ports();
+    let task_feed = Arc::new(StoreTaskFeed::new(
+        TaskFeedStores {
+            documents: p.model.clone(),
+            streams: p.stream.clone(),
+            index: p.model.clone(),
+            blobs: p.blobs.clone(),
+            results: p.results.clone(),
+        },
+        Arc::new(bcs_dist_projection::OutputProjectionService),
+        common::layout(),
+        Default::default(),
+    ).unwrap());
+    let core = Arc::new(DistGatewayCore::new(
+        Arc::new(bcs_dist_worker::WorkerTaskAdmission::new(
+            p.inbox.clone(),
+            Arc::new(|| TimestampMillis(common::NOW)),
+        )),
+        Arc::new(bcs_dist_worker::WorkerOutputReader::new(
+            task_feed,
+            p.blobs.clone(),
+            Arc::new(bcs_dist_a2a_output::A2aOutputAdapter),
+        )),
+        p.sessions.clone(),
+    ));
+    let directory = Arc::new(Groups::default());
+    let legacy = DistGateway::new(core.clone(), directory.clone(), DistGatewayConfig::new(64)).unwrap();
+    let receipt = legacy.submit(&me(), message("msg-1", "hello")).await.unwrap();
+    let tid = receipt.tid;
+    let append_replica_row = |event: OutputEvent| {
+        let store = p.model.clone();
+        let sid = receipt.sid.clone();
+        async move {
+            let id = StreamId { major: event.id.commit.0, minor: event.id.index.get().into() };
+            let key = common::layout().ev(&sid).unwrap();
+            let effect = EffectId { sid, commit: event.id.commit, index: event.id.index };
+            let fields = BTreeMap::from([
+                ("event".into(), serde_json::to_vec(&event).unwrap()),
+                ("effect".into(), serde_json::to_vec(&effect).unwrap()),
+            ]);
+            store.append(&key, AppendId::Explicit(id), &fields).await.unwrap();
+        }
+    };
+    append_replica_row(status_event(&tid.0, eid(1, 1), TaskStatus::Working)).await;
+    let mut thinking = text_event(&tid.0, eid(2, 1), "already received before reconnect");
+    let OutputBody::Artifact { class, .. } = &mut thinking.body else { panic!("artifact") };
+    *class = OutputClass::Thinking;
+    append_replica_row(thinking).await;
+    let TaskStreamItem::Snapshot { cursor: Some(mut cursor), .. } =
+        next(&mut snapshot_stream(&legacy, &tid).await).await else {
+        panic!("expected snapshot cursor");
+    };
+    let mut token: serde_json::Value = serde_json::from_str(&cursor.token.value).unwrap();
+    token["after"] = serde_json::to_value(eid(3, 1)).unwrap();
+    cursor.token.value = serde_json::to_string(&token).unwrap();
+    let request = SubscribeTask { target: grp(), tid: tid.clone(), mode: SubscribeMode::Resume(cursor) };
+    assert!(matches!(
+        legacy.subscribe(&me(), request.clone()).await,
+        Err(GatewayError::Unavailable { code }) if code == "output_cursor_future"
+    ));
+    let g = DistGateway::new(
+        core,
+        directory,
+        DistGatewayConfig::new(64).with_future_cursor_retry(Duration::from_millis(5)),
+    ).unwrap();
+    let mut stream = g.subscribe(&me(), request.clone()).await.unwrap();
+    let TaskStreamItem::Snapshot { view, cursor: Some(_) } = next(&mut stream).await else {
+        panic!("expected recovered snapshot");
+    };
+    assert_eq!(view.covered_through, Some(eid(1, 1)));
+    assert_eq!(view.content.status, TaskStatus::Working);
+    let caller = me();
+    let mut catching_up = Box::pin(g.subscribe(&caller, request));
+    assert!(futures::poll!(&mut catching_up).is_pending());
+    append_replica_row(text_event(&tid.0, eid(3, 1), "next")).await;
+    let TaskStreamItem::Events { events, .. } = next(&mut stream).await else {
+        panic!("expected live events");
+    };
+    assert_eq!(events[0].id, eid(3, 1));
+
+    let mut exact = catching_up.await.unwrap();
+    assert!(matches!(next(&mut exact).await, TaskStreamItem::ResumeAccepted { .. }));
 }
 
 #[tokio::test]

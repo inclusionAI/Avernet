@@ -15,6 +15,7 @@ Public BaaS owns the community lifecycle services and provider contracts; the OC
 - [Architecture decisions](docs/adr/README.md)
 - [E2E architecture](docs/e2e/architecture.md)
 - [Tests](tests/README.md)
+- [Code-First E2E Feature Map](tests/e2e/FEATURE-MAP.md)
 - [Flow navigation](docs/flows/README.md)
 - [Diagnostic navigation](docs/diagnostics/README.md)
 

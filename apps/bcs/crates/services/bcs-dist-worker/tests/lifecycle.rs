@@ -127,6 +127,25 @@ async fn drain_hands_off_quiescent_session_and_retires_source() {
     );
 }
 #[tokio::test(start_paused = true)]
+async fn quiesce_retires_without_transferring_owned_work() {
+    let world = World::new();
+    let worker = world.worker("a").await;
+    let peer = world.worker("b").await;
+    let shard = world.claim("a").await;
+    world.pending(&sid()).await;
+    warm(&[worker.clone(), peer]).await;
+    let acquired = worker.acquired_sessions().unwrap().pop().unwrap();
+    worker.recovery_completed(&acquired.ownership).await.unwrap();
+
+    assert_eq!(worker.quiesce_and_retire(Duration::from_secs(1)).await.unwrap(), DrainOutcome::Drained);
+    assert!(worker.acquired_sessions().unwrap().is_empty());
+    assert!(worker.begin_round(&sid()).is_err());
+    assert_eq!(world.store.current(ShardId(42)).await.unwrap().unwrap().claim, shard);
+    assert_eq!(world.store.load(&sid()).await.unwrap().unwrap().owner, acquired.ownership.owner);
+    assert_eq!(world.store.liveness(worker.instance()).await.unwrap(), Liveness::Dead);
+}
+
+#[tokio::test(start_paused = true)]
 async fn busy_or_unknown_work_is_not_reported_drained() {
     let world = World::new();
     let a = world.worker("a").await;

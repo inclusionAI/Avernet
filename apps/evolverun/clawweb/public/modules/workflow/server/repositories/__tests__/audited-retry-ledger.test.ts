@@ -103,6 +103,43 @@ describe('readTargetAttempts', () => {
   });
 });
 
+function seedActiveWebRetry(status = 'web_claimed') {
+  f.raw.prepare(`INSERT INTO flow_retry_requests (request_id, flow_id, status, gmt_create)
+    VALUES ('web-retry-11111111-1111-4111-8111-111111111111', 'flow', ?, unixepoch())`).run(status);
+}
+
+it.each(['web_pending', 'web_claimed'])('records a competing audited registration as rejected while %s is fresh', async status => {
+  seedActiveWebRetry(status);
+  const rejection = { status: 'rejected', retryId: first.retryId, retryEpoch: null, claimGeneration: 0 };
+  expect(await ledger.register(first)).toEqual(rejection);
+  expect(terminalEvent()).toMatchObject({ event_details_json: expect.stringContaining('"errorCode":"retry_already_open"') });
+  f.raw.prepare('UPDATE flow_retry_requests SET gmt_create = unixepoch() - 600 WHERE status = ?').run(status);
+  expect(await ledger.register(first)).toEqual(rejection); // The original registration replay never changes.
+  expect(await ledger.register(second)).toMatchObject({ status: 'received' });
+});
+
+it('blocks only fresh audited lease/admission writes and preserves existing claim and admission receipts', async () => {
+  await ledger.register(first);
+  seedActiveWebRetry(); // Simulate overlap with a writer that registered before the Web fence existed.
+  const before = f.row();
+  await expect(ledger.claim(claim)).rejects.toMatchObject({ code: 'not_retryable' });
+  expect(events()).toEqual(['retry_received']);
+  f.raw.exec("UPDATE flow_retry_requests SET gmt_create = unixepoch() - 600 WHERE status = 'web_claimed'");
+  const claimReceipt = await ledger.claim(claim);
+  f.raw.exec("UPDATE flow_retry_requests SET gmt_create = unixepoch() WHERE status = 'web_claimed'");
+  expect(await ledger.claim(claim)).toEqual(claimReceipt);
+  await expect(ledger.admit(admit)).rejects.toMatchObject({ code: 'not_retryable' });
+  expect(f.row()).toEqual(before);
+  expect(events()).toEqual(['retry_received', 'retry_claimed']);
+  f.raw.exec("UPDATE flow_retry_requests SET gmt_create = unixepoch() - 600 WHERE status = 'web_claimed'");
+  expect(await ledger.admit(admit)).toMatchObject({ status: 'admitted', retryEpoch: 3 });
+  const admitted = f.row();
+  f.raw.exec("UPDATE flow_retry_requests SET gmt_create = unixepoch() WHERE status = 'web_claimed'");
+  expect(await ledger.admit(admit)).toMatchObject({ status: 'already_admitted', retryEpoch: 3 });
+  expect(f.row()).toEqual(admitted);
+  expect(events()).toEqual(['retry_received', 'retry_claimed', 'retry_preparation_confirmed', 'retry_admitted']);
+});
+
 it('registers once and hides the same v2 request from legacy mailbox callers', async () => {
   const receipt = { status: 'received', retryId: first.retryId, retryEpoch: null, claimGeneration: 0 };
   expect(await ledger.register(first)).toEqual(receipt);

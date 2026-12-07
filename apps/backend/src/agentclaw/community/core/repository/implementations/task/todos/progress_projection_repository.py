@@ -84,6 +84,32 @@ class TodoProgressProjectionRepository(TodoProgressProjectionRepositoryProtocol)
             )
             return tuple(row.to_record() for row in rows)
 
+    def list_steps_for_stage_rollouts(
+        self, *, todo_id: str, stage_rollout_ids: tuple[int, ...]
+    ) -> tuple[TodoProgressProjectionStepRecord, ...]:
+        if not stage_rollout_ids:
+            return ()
+        with self._db.orm_session() as db:
+            rows = (
+                self._scope(
+                    db.query(TodoProgressProjectionStepModel),
+                    TodoProgressProjectionStepModel,
+                )
+                .filter(
+                    TodoProgressProjectionStepModel.todo_id == todo_id,
+                    TodoProgressProjectionStepModel.stage_rollout_id.in_(
+                        stage_rollout_ids
+                    ),
+                )
+                .order_by(
+                    TodoProgressProjectionStepModel.stage_rollout_id,
+                    TodoProgressProjectionStepModel.gmt_create,
+                    TodoProgressProjectionStepModel.id,
+                )
+                .all()
+            )
+            return tuple(row.to_record() for row in rows)
+
     def upsert_step(
         self,
         *,

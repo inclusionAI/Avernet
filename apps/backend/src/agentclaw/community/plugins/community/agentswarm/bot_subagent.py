@@ -27,11 +27,14 @@ import functools
 import json
 import threading
 import time
+from dataclasses import dataclass
 
 from agentclaw.community.core.agentswarm.domain.models import (
-    AgentId, AgentSpec, BotCreateSpec, BotState, IdempotencyKey, Run,
+    AgentId, AgentSpec, BotCreateSpec, BotState, CompletionRequest,
+    IdempotencyKey, LlmCallKind, ModelId, Run,
     SubagentResult, TaskEnvelope, NonRetryableProvisioningError, spawn_digest,
 )
+from agentclaw.community.plugin_api.agentswarm.llm import LLMProvider
 from agentclaw.community.plugin_api.agentswarm.bot import BotPlatform
 from agentclaw.community.plugin_api.agentswarm.subagent import (
     ParkedAwaitingAuthorization,
@@ -77,6 +80,133 @@ _STATUS_CALL_TIMEOUT_SECONDS = 30.0
 _DELETE_CALL_TIMEOUT_SECONDS = 60.0
 
 
+@dataclass(frozen=True)
+class EvalVerdict:
+    """Whether a bot agent's answer is usable, and why not when it isn't.
+
+    ``reason`` is what the retry is built from: a bare "no" would only make the
+    Bot re-roll, while a reason lets it correct the specific fault.
+    """
+
+    usable: bool
+    reason: str = ""
+
+
+class EvalExhausted(RuntimeError):
+    """The judge never accepted the answer and no retry was left.
+
+    Terminal by intent: re-running the same persona re-asks the same question
+    against the same evidence, so the pool must not spend another attempt on
+    it. Distinct from ``NonRetryableProvisioningError``, which means the Bot
+    itself cannot be created.
+    """
+
+    # Read by the pool's non-retryable test (a duck-typed marker, so the pool
+    # need not import this plugin).
+    terminal = True
+
+    def __init__(self, reason: str) -> None:
+        self.reason = reason
+        super().__init__(
+            "eval rejected every answer and no retry remained: "
+            f"{reason or 'no reason given'}"
+        )
+
+
+class EvalTimedOut(RuntimeError):
+    """The attempt's deadline passed before the judge was satisfied."""
+
+    terminal = True
+
+    def __init__(self, reason: str) -> None:
+        self.reason = reason
+        super().__init__(
+            "eval rejected the answer and the attempt deadline passed before "
+            f"a retry could be sent: {reason or 'no reason given'}"
+        )
+
+
+# The judge sees the objective and the answer, never the conversation: it grades
+# the deliverable, and a transcript would let it accept a plausible-looking
+# narrative over the actual output.
+_EVAL_SYSTEM_PROMPT = (
+    "You are grading one agent's answer. Decide only whether it satisfies the "
+    "objective. Reply with a single JSON object and nothing else: "
+    '{"usable": true} when it does, or {"usable": false, "reason": "<what is '
+    'missing or wrong, in one sentence>"} when it does not. Judge the answer '
+    "against the objective; do not rewrite it."
+)
+
+
+def _parse_verdict(text: str) -> EvalVerdict:
+    """Read a judge reply, defaulting to accepted when it cannot be read.
+
+    An unparseable verdict is a judge fault, not an answer fault: failing the
+    turn would let a flaky judge discard good work, so an unreadable reply is
+    treated as usable and the answer ships.
+
+    The reply is not guaranteed to be bare JSON: the provider sends no
+    ``response_format``, so a model may fence the object in a code block or
+    wrap it in a sentence. A bare ``json.loads`` read those as "not a verdict"
+    and accepted an answer the judge had actually rejected, so the object is
+    located inside the text first.
+    """
+    payload = None
+    for candidate in (text, _first_json_object(text)):
+        if candidate is None:
+            continue
+        try:
+            parsed = json.loads(candidate)
+        except Exception:  # noqa: BLE001 — try the next candidate
+            continue
+        if isinstance(parsed, dict):
+            payload = parsed
+            break
+    if payload is None:
+        return EvalVerdict(usable=True)
+    usable = payload.get("usable")
+    if not isinstance(usable, bool):
+        return EvalVerdict(usable=True)
+    reason = payload.get("reason")
+    return EvalVerdict(
+        usable=usable,
+        reason=reason.strip() if isinstance(reason, str) else "",
+    )
+
+
+def _first_json_object(text: str) -> str | None:
+    """The first balanced ``{...}`` in ``text``, or None.
+
+    Brace-counting rather than a regex: a reason may itself contain braces or
+    quotes escaped inside the string, and a balanced scan respects them.
+    """
+    start = text.find("{")
+    while start != -1:
+        depth = 0
+        in_string = False
+        escaped = False
+        for index in range(start, len(text)):
+            char = text[index]
+            if in_string:
+                if escaped:
+                    escaped = False
+                elif char == "\\":
+                    escaped = True
+                elif char == '"':
+                    in_string = False
+                continue
+            if char == '"':
+                in_string = True
+            elif char == "{":
+                depth += 1
+            elif char == "}":
+                depth -= 1
+                if depth == 0:
+                    return text[start:index + 1]
+        start = text.find("{", start + 1)
+    return None
+
+
 class AvernetSubagent:
 
     def __init__(self, spec: AgentSpec, run: Run,
@@ -88,6 +218,7 @@ class AvernetSubagent:
                  delete_call_timeout: float = _DELETE_CALL_TIMEOUT_SECONDS,
                  ready_poll_timeout: float = 300.0,
                  setup_delay_seconds: float = 0.0,
+                 llm: "LLMProvider | None" = None,
                  ) -> None:
         self._spec = spec
         self._run = run
@@ -107,6 +238,10 @@ class AvernetSubagent:
         self._delete_call_timeout = delete_call_timeout
         self._ready_poll_timeout = ready_poll_timeout
         self._setup_delay_seconds = setup_delay_seconds
+        # The judge that grades this agent's answer. Optional so a composition
+        # (or a test) without an LLM still runs: an unjudged answer is
+        # accepted as-is rather than failing the turn for want of a judge.
+        self._llm = llm
         self._prov_delay_fired = False
         # Per-chat cancel registry: the in-flight chat's cooperative-unwind
         # event, reachable by ``halt()`` from off the awaiting coroutine.
@@ -189,16 +324,73 @@ class AvernetSubagent:
     async def run_task(self, envelope: TaskEnvelope) -> SubagentResult:
         if self._bot_id is None:
             raise RuntimeError("setup not completed")
-        prompt = f"objective={envelope.objective!r} boundaries={envelope.boundaries!r}"
-        # No session_key crosses the seam: the platform addresses the
-        # engine-served conversation and resets it per leg (host.py), so a
-        # retried or respawned turn opens a fresh conversation instead of
-        # continuing the orphaned turn's history.
+        objective = f"objective={envelope.objective!r} boundaries={envelope.boundaries!r}"
+        deadline = self._attempt_deadline()
+        max_retries = self._resolved_answer_judge_max_retries()
+        # The first leg starts a fresh conversation; a retry continues it. The
+        # key names the conversation either way, so a retry addresses the one
+        # the first answer came from rather than opening a new one.
+        session_key = self._eval_session_key()
+        text = await self._chat_leg(objective, session_key=session_key,
+                                    continue_session=False)
+        # The judge is on by default but a run may turn it off. Disabled means
+        # the first answer is accepted as-is: one leg, no verdict, no cost.
+        # The retry options are ignored rather than refused, so a caller can
+        # toggle this without clearing them.
+        if self._resolved_answer_judge_enabled():
+            text = await self._apply_answer_judge(
+                envelope.objective, text, deadline, max_retries, session_key)
+        try:
+            output = json.loads(text)
+        except Exception:
+            output = {"text": text}
+        # A Bot turn returns text, not the session's model, so the request's own
+        # value is the record. Resolved the same way the LLM agent resolves it —
+        # the definition's model, else the run-level one — because for this
+        # channel that value is authoritative: the transport binds it to the
+        # session before sending, so a turn that reached the agent at all ran
+        # on it.
+        return SubagentResult(output=output, model=self._resolved_model())
+
+    async def _apply_answer_judge(self, objective: str, text: str,
+                                  deadline: float, max_retries: int,
+                                  session_key: str) -> str:
+        """Grade ``text`` and re-prompt until accepted or the budget runs out."""
+        retries = 0
+        while True:
+            verdict = await self._evaluate(objective, text)
+            if verdict.usable:
+                return text
+            # Bounded two ways, both checked before the retry is sent. The cap
+            # is the semantic limit; the deadline is the attempt's own budget,
+            # which the outer wait_for cannot enforce from inside this call.
+            if retries >= max_retries:
+                raise EvalExhausted(verdict.reason)
+            if self._deadline_passed(deadline):
+                raise EvalTimedOut(verdict.reason)
+            previous = text
+            retries += 1
+            text = await self._chat_leg(
+                self._retry_prompt(objective, previous, verdict.reason),
+                session_key=session_key,
+                continue_session=True,
+                timeout=self._resolved_answer_judge_retry_timeout(),
+            )
+
+    async def _chat_leg(self, prompt: str, *, session_key: str,
+                        continue_session: bool,
+                        timeout: float | None = None) -> str:
+        """Send one message and return the raw reply text."""
         cancel = threading.Event()
         self._register_active_chat(cancel)
         chat_kwargs = dict(
             bot_id=self._bot_id, message=prompt,
             owner_id=self._run.owner_id,
+            # Neither leg starts a fresh conversation by accident: the first
+            # names its key and is FRESH; a retry names the same key and asks
+            # to continue it.
+            session_key=session_key,
+            continue_session=continue_session,
             # The tenant this leg acts under. Only a transport that selects
             # platform credentials per tenant reads it; the engine transport
             # ignores it, so passing it is safe on every channel.
@@ -211,7 +403,8 @@ class AvernetSubagent:
         # chat.send. Absent, the Bot's own configuration decides.
         if self._spec.model:
             chat_kwargs["model"] = self._spec.model
-        resolved_chat_timeout = self._resolved_chat_timeout()
+        resolved_chat_timeout = (
+            timeout if timeout is not None else self._resolved_chat_timeout())
         if resolved_chat_timeout is not None:
             chat_kwargs["timeout_seconds"] = resolved_chat_timeout
         leg = functools.partial(self._platform.chat, **chat_kwargs)
@@ -238,23 +431,152 @@ class AvernetSubagent:
             # aborted turn as a successful empty result (a D-I/D23
             # corruption shape), so unwind as an error instead.
             raise RuntimeError("engine chat leg unwound after cancellation")
-        try:
-            output = json.loads(text)
-        except Exception:
-            output = {"text": text}
-        # A Bot turn returns text, not the session's model, so the request's own
-        # value is the record. Resolved the same way the LLM agent resolves it —
-        # the definition's model, else the run-level one — because for this
-        # channel that value is authoritative: the transport binds it to the
-        # session before sending, so a turn that reached the agent at all ran
-        # on it.
-        return SubagentResult(output=output, model=self._resolved_model())
+        return text
+
+    def _attempt_deadline(self) -> float:
+        """When this attempt's loop must stop: now + the attempt budget.
+
+        Read from the run's resolved per-attempt timeout, not a constant, so
+        the loop's own bound can never drift from the outer wait_for that
+        wraps this call.
+        """
+        options = getattr(self._run, "run_options", None)
+        budget = None
+        if options is not None:
+            budget = options.per_attempt_timeout_seconds
+        if budget is None:
+            return float("inf")
+        return time.monotonic() + float(budget)
+
+    @staticmethod
+    def _deadline_passed(deadline: float) -> bool:
+        return time.monotonic() > deadline
+
+    def _resolved_answer_judge_enabled(self) -> bool:
+        options = getattr(self._run, "run_options", None)
+        config = getattr(self._platform, "answer_judge_enabled", None)
+        if config is None:
+            from agentclaw.community.core.agentswarm.config.settings import (
+                AgentSwarmExecutorConfig,
+            )
+            config = AgentSwarmExecutorConfig().answer_judge_enabled
+        if options is None:
+            return bool(config)
+        return options.resolved_answer_judge_enabled(config)
+
+    def _resolved_answer_judge_max_retries(self) -> int:
+        options = getattr(self._run, "run_options", None)
+        config = getattr(self._platform, "answer_judge_max_retries", None)
+        if config is None:
+            from agentclaw.community.core.agentswarm.config.settings import (
+                AgentSwarmExecutorConfig,
+            )
+            config = AgentSwarmExecutorConfig().answer_judge_max_retries
+        if options is None:
+            return int(config)
+        return options.resolved_answer_judge_max_retries(config)
+
+    def _resolved_answer_judge_retry_timeout(self) -> float:
+        options = getattr(self._run, "run_options", None)
+        config = getattr(self._platform, "answer_judge_retry_timeout_seconds", None)
+        if config is None:
+            from agentclaw.community.core.agentswarm.config.settings import (
+                AgentSwarmExecutorConfig,
+            )
+            config = AgentSwarmExecutorConfig().answer_judge_retry_timeout_seconds
+        if options is None:
+            return float(config)
+        return options.resolved_answer_judge_retry_timeout(config)
+
+    def _eval_session_key(self) -> str:
+        """The conversation key this attempt's legs share."""
+        return f"agentswarm:{self._run.run_id}:{self._agent_id}:{self._attempt}"
+
+    @staticmethod
+    def _retry_prompt(objective: str, answer: str, reason: str) -> str:
+        """Ask for a revision, carrying everything the Bot needs to give one.
+
+        The message restates the objective and quotes the rejected answer
+        alongside the judge's reason, so it is self-contained: a channel that
+        starts every leg fresh (the engine reset) would otherwise hand the Bot
+        a verdict about work it can no longer see. Phrased as feedback on that
+        answer rather than a new objective, so a channel that *does* continue
+        the conversation reads it as a correction rather than a second task.
+        """
+        detail = f"{reason}" if reason else "the answer did not meet the objective"
+        return (
+            f"objective={objective!r}\n"
+            f"rejected_answer={answer!r}\n"
+            f"rejection_reason={detail!r}\n"
+            "That answer was not accepted. Revise it to address the reason, "
+            "keeping what was already correct, and reply with the corrected answer."
+        )
 
     def _resolved_model(self) -> str | None:
         if self._spec.model:
             return self._spec.model
         options = getattr(self._run, "run_options", None)
         return getattr(options, "model_name", None) or None
+
+    def _eval_model(self) -> str | None:
+        """The model that judges this agent's answer.
+
+        The run-level orchestrator model, exactly as the orchestrator resolves
+        its own calls (``run_options.model_name``). Deliberately not
+        ``_resolved_model``: that prefers the agent's 独立模型, and the judge
+        must not inherit the model it is grading. ``None`` lets the provider
+        fall back to its kind-based default.
+        """
+        options = getattr(self._run, "run_options", None)
+        return getattr(options, "model_name", None) or None
+
+    async def _evaluate(self, objective: str, answer: str) -> EvalVerdict:
+        """Grade one answer against the objective.
+
+        With no judge bound the answer is accepted as-is: the eval is an
+        optional quality gate, so a composition that did not wire an LLM must
+        not fail every bot turn. A judge fault is likewise not an answer
+        fault — see ``_parse_verdict``.
+        """
+        if self._llm is None:
+            return EvalVerdict(usable=True)
+        # Judge with the run's orchestrator model, not the agent's: the eval is
+        # a run-level quality gate, and grading an agent with that agent's own
+        # model would let a weak agent's judge be as weak as the work it grades.
+        # ``None`` falls through to the provider's kind-based default.
+        model_name = self._eval_model()
+        request = CompletionRequest(
+            kind=LlmCallKind.EVAL,
+            model=ModelId(model_name) if model_name else None,
+            system_prompt=_EVAL_SYSTEM_PROMPT,
+            user_prompt=(
+                f"objective={objective!r}\n"
+                f"answer={answer!r}"
+            ),
+            temperature=0.0,
+        )
+        started = time.monotonic()
+        try:
+            response = await self._llm.complete(request)
+        except Exception as exc:  # noqa: BLE001 — see below
+            # A judge that cannot answer must not fail the work it grades;
+            # log it so a persistently broken judge is still visible.
+            logger.warning(
+                "[agentswarm][eval] agent=%s call failed after %.1fs: %s",
+                self.name, time.monotonic() - started, exc,
+            )
+            return EvalVerdict(usable=True)
+        verdict = _parse_verdict(response.text)
+        # One line per verdict, shaped like the chat leg's so the two read
+        # together in a run's log. Without it a rejection that led to a
+        # successful retry left no trace anywhere, which made "is the judge
+        # rejecting good answers?" unanswerable outside the code.
+        logger.info(
+            "[agentswarm][eval] agent=%s usable=%s reason=%r elapsed=%.1fs",
+            self.name, verdict.usable, verdict.reason,
+            time.monotonic() - started,
+        )
+        return verdict
 
     async def teardown(self) -> None:
         # Best-effort by contract: a failed delete never fails the slice,

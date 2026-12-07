@@ -1,8 +1,10 @@
 /** @jest-environment jsdom */
 import type { TodoRecord } from '@/domain/todos/models';
+import { useHumanIdentity } from '@/hooks/useHumanIdentity';
 import LabTodosPage from '@/pages/Lab/Todos';
 import * as todoService from '@/services/todos/todoService';
 import type { TodoPage } from '@/services/todos/todoService';
+import { useSpaceContextStore } from '@/stores/spaceContextStore';
 import { useTodoStore } from '@/stores/todoStore';
 import '@testing-library/jest-dom';
 import '@testing-library/jest-dom/jest-globals';
@@ -11,8 +13,20 @@ import { history } from '@umijs/max';
 
 const mockPersonalSpace = {
   spaceId: 10,
+  spaceCode: 'personal-u-1',
   spaceName: '测试用户的个人空间',
   spaceType: 'PERSONAL' as const,
+  memberCount: 1,
+  gmtModified: '2026-11-10T00:00:00Z',
+};
+
+const mockTeamSpace = {
+  spaceId: 11,
+  spaceCode: 'team-11',
+  spaceName: '协作空间',
+  spaceType: 'TEAM' as const,
+  memberCount: 2,
+  gmtModified: '2026-11-11T00:00:00Z',
 };
 
 jest.mock('@umijs/max', () => ({
@@ -22,7 +36,7 @@ jest.mock('@umijs/max', () => ({
 
 jest.mock('@/hooks/useHumanIdentity', () => ({
   useHumanIdentity: jest.fn(() => ({
-    identity: { userId: 'u-1', displayName: '测试用户' },
+    identity: { userId: 'u-1', displayName: '测试用户', online: true },
     status: 'ready',
   })),
 }));
@@ -69,6 +83,7 @@ Element.prototype.scrollIntoView ??= () => undefined;
 
 const mockedService = jest.mocked(todoService);
 const mockedHistory = jest.mocked(history);
+const mockedUseHumanIdentity = jest.mocked(useHumanIdentity);
 
 const awaitingAcceptanceTodo: TodoRecord = {
   todoId: 'todo-1',
@@ -99,6 +114,7 @@ const dimaTodo: TodoRecord = {
   ownerId: '149844',
   ownerName: undefined,
   sourceType: 'dima',
+  sourceImportMode: 'automatic',
   completedAt: '2026-11-22T03:04:00Z',
 };
 
@@ -151,15 +167,28 @@ async function chooseSelect(triggerName: string, optionName: string) {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockedUseHumanIdentity.mockReturnValue({
+    identity: { userId: 'u-1', displayName: '测试用户', online: true },
+    status: 'ready',
+  });
   localStorage.clear();
   resetTodoStore();
-  mockedService.loadTodoSpaces.mockResolvedValue([mockPersonalSpace]);
+  useSpaceContextStore.getState().reset();
+  useSpaceContextStore.setState({
+    spaces: [mockPersonalSpace],
+    currentSpaceId: mockPersonalSpace.spaceId,
+    currentSpace: mockPersonalSpace,
+    initialized: true,
+    loading: false,
+    error: undefined,
+  });
   mockedService.loadTodoBots.mockResolvedValue([
     { id: 'bot-foreign:u-2', name: '他人助手', ownerId: 'u-2' },
     { id: 'bot-owned:u-1', name: '写作助手', ownerId: 'u-1' },
   ] as never);
   mockedService.loadTodoOwners.mockResolvedValue([
     { userId: 'u-1', userName: '测试用户' },
+    { userId: 'u-2', userName: '其他成员' },
   ]);
   mockedService.loadTodos.mockResolvedValue({
     items: [awaitingAcceptanceTodo, runningTodo],
@@ -176,21 +205,36 @@ beforeEach(() => {
 });
 
 describe('LabTodosPage（产品待办工作台）', () => {
-  it('空间加载失败时可重试，空间就绪后再请求待办', async () => {
-    mockedService.loadTodoSpaces.mockRejectedValueOnce(new Error('加载空间列表失败'));
+  it('复用全局空间直接加载待办，不查询 Todo 自己的空间列表', async () => {
     render(<LabTodosPage />);
 
-    expect(await screen.findByText('加载空间列表失败')).toBeInTheDocument();
-    expect(mockedService.loadTodos).not.toHaveBeenCalled();
-
-    fireEvent.click(screen.getByRole('button', { name: '重试' }));
-    await waitFor(() => expect(mockedService.loadTodoSpaces).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(mockedService.loadTodos).toHaveBeenCalledWith({
       spaceId: 10,
       page: 1,
       pageSize: 10,
     }));
+    expect(mockedService.loadTodoSpaces).not.toHaveBeenCalled();
     expect(await screen.findByText('编写实施方案')).toBeInTheDocument();
+  });
+
+  it('全局空间切换后加载新空间的待办', async () => {
+    render(<LabTodosPage />);
+    expect(await screen.findByText('编写实施方案')).toBeInTheDocument();
+
+    act(() => {
+      useSpaceContextStore.setState({
+        spaces: [mockPersonalSpace, mockTeamSpace],
+        currentSpaceId: mockTeamSpace.spaceId,
+        currentSpace: mockTeamSpace,
+      });
+    });
+
+    await waitFor(() => expect(mockedService.loadTodos).toHaveBeenLastCalledWith({
+      spaceId: 11,
+      page: 1,
+      pageSize: 10,
+    }));
+    expect(mockedService.loadTodoSpaces).not.toHaveBeenCalled();
   });
 
   it('按原型展示待办列表、筛选和产品入口', async () => {
@@ -203,8 +247,11 @@ describe('LabTodosPage（产品待办工作台）', () => {
     expect(within(table).getByText('整理会议纪要')).toBeInTheDocument();
     expect(within(table).getByRole('columnheader', { name: '执行方' })).toBeInTheDocument();
     expect(within(table).getByRole('columnheader', { name: '负责人' })).toBeInTheDocument();
+    expect(within(table).getByRole('columnheader', { name: '更新时间' })).toBeInTheDocument();
+    expect(within(table).queryByRole('columnheader', { name: '完成时间' })).not.toBeInTheDocument();
     expect(within(table).getAllByText('手动创建')).toHaveLength(2);
     expect(screen.getByRole('combobox', { name: '待办状态' })).toHaveTextContent('全部状态 (2)');
+    expect(screen.getByRole('combobox', { name: '执行方' })).toHaveTextContent('全部执行方');
     expect(screen.getByRole('combobox', { name: '负责人' })).toHaveTextContent('全部负责人');
     expect(screen.getByRole('button', { name: '自动化' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Bot 小队' })).toBeInTheDocument();
@@ -212,8 +259,8 @@ describe('LabTodosPage（产品待办工作台）', () => {
     expect(screen.getByRole('button', { name: '发起待办' })).toBeInTheDocument();
   });
 
-  it('Dima 待办展示来源、花名兜底和完成时间', async () => {
-    const completedAt = new Date('2026-11-22T03:04:00Z')
+  it('Dima 待办展示来源、花名兜底和更新时间', async () => {
+    const updatedAt = new Date(dimaTodo.updatedAt)
       .toLocaleString('zh-CN', { hour12: false });
     mockedService.loadTodos.mockResolvedValueOnce({
       items: [dimaTodo],
@@ -228,9 +275,9 @@ describe('LabTodosPage（产品待办工作台）', () => {
     render(<LabTodosPage />);
     expect(await screen.findByText('同步 Dima 需求')).toBeInTheDocument();
     const table = screen.getByRole('table', { name: '待办列表' });
-    expect(within(table).getByText('Dima 导入')).toBeInTheDocument();
+    expect(within(table).getByText('Dima 自动导入')).toBeInTheDocument();
     expect(within(table).getByText('测试用户')).toBeInTheDocument();
-    expect(within(table).getByText(completedAt)).toBeInTheDocument();
+    expect(within(table).getByText(updatedAt)).toBeInTheDocument();
   });
 
   it('状态和搜索条件进入后端查询，执行方重置到第一页', async () => {
@@ -254,8 +301,8 @@ describe('LabTodosPage（产品待办工作台）', () => {
       pageSize: 10,
     }));
 
-    await chooseSelect('负责人', 'Coding 小队');
-    expect(screen.getByRole('combobox', { name: '负责人' })).toHaveTextContent('Coding 小队');
+    await chooseSelect('执行方', 'Coding 小队');
+    expect(screen.getByRole('combobox', { name: '执行方' })).toHaveTextContent('Coding 小队');
     await waitFor(() => expect(mockedService.loadTodos).toHaveBeenLastCalledWith({
       spaceId: 10,
       keyword: '会议',
@@ -266,6 +313,18 @@ describe('LabTodosPage（产品待办工作台）', () => {
     }));
     expect(await screen.findByText('编写实施方案')).toBeInTheDocument();
     expect(mockedService.loadTodos.mock.calls.at(-1)?.[0]).not.toHaveProperty('botId');
+
+    await chooseSelect('负责人', '其他成员');
+    expect(screen.getByRole('combobox', { name: '负责人' })).toHaveTextContent('其他成员');
+    await waitFor(() => expect(mockedService.loadTodos).toHaveBeenLastCalledWith({
+      spaceId: 10,
+      keyword: '会议',
+      status: 'in_progress',
+      templateId: 'todo_tpl_1',
+      ownerId: 'u-2',
+      page: 1,
+      pageSize: 10,
+    }));
   });
 
   it('创建待办提交执行方和人工负责人，不在前端自动 Run', async () => {
@@ -325,6 +384,10 @@ describe('LabTodosPage（产品待办工作台）', () => {
   });
 
   it('从 Dima 多选导入并携带稳定来源身份', async () => {
+    mockedService.loadTodoOwners.mockResolvedValue([
+      { userId: 'u-2', userName: '其他成员' },
+      { userId: 'u-1', userName: '测试用户' },
+    ]);
     mockedService.loadTodoSourceProjects.mockResolvedValue([{ id: 'P1', name: '支付项目', kind: 'project' }]);
     mockedService.loadTodoSourceWorkItems.mockResolvedValue([{
       id: '2026112000000000001',
@@ -357,6 +420,9 @@ describe('LabTodosPage（产品待办工作台）', () => {
     fireEvent.click(screen.getByRole('button', { name: '从 Dima 导入' }));
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByRole('heading', { name: '从 Dima 导入' })).toBeInTheDocument();
+    expect(within(dialog).getByRole('combobox', { name: '选择导入待办负责人' })).toHaveTextContent('测试用户');
+    await chooseSelect('选择导入待办负责人', '其他成员');
+    expect(within(dialog).getByRole('combobox', { name: '选择导入待办负责人' })).toHaveTextContent('其他成员');
 
     fireEvent.click(within(dialog).getByRole('combobox', { name: '选择 Dima 空间或项目' }));
     fireEvent.click(await screen.findByRole('option', { name: '支付项目' }));
@@ -368,7 +434,7 @@ describe('LabTodosPage（产品待办工作台）', () => {
     await waitFor(() => expect(mockedService.importTodoDimaItems).toHaveBeenCalledWith({
       spaceId: 10,
       executor: { type: 'bot_team', id: 'todo_tpl_1', revisionId: 'todo_tplv_1' },
-      owner: { userId: 'u-1', userName: '测试用户' },
+      owner: { userId: 'u-2', userName: '其他成员' },
       items: [{
         title: '优化支付体验',
         description: '原始需求描述',
@@ -390,6 +456,80 @@ describe('LabTodosPage（产品待办工作台）', () => {
     }));
   });
 
+  it('Dima 导入每次打开都默认当前登录用户，不复用上次负责人选择', async () => {
+    mockedService.loadTodoOwners.mockResolvedValue([
+      { userId: 'u-2', userName: '其他成员' },
+      { userId: 'u-1', userName: '测试用户' },
+    ]);
+
+    render(<LabTodosPage />);
+    await screen.findByText('编写实施方案');
+    fireEvent.click(screen.getByRole('button', { name: '从 Dima 导入' }));
+    let dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByRole('combobox', { name: '选择导入待办负责人' })).toHaveTextContent('测试用户');
+
+    await chooseSelect('选择导入待办负责人', '其他成员');
+    expect(within(dialog).getByRole('combobox', { name: '选择导入待办负责人' })).toHaveTextContent('其他成员');
+
+    fireEvent.click(within(dialog).getByRole('button', { name: '关闭' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+
+    fireEvent.click(screen.getByRole('button', { name: '从 Dima 导入' }));
+    dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByRole('combobox', { name: '选择导入待办负责人' })).toHaveTextContent('测试用户');
+  });
+
+  it('不同登录用户打开 Dima 导入弹窗时各自默认自身', async () => {
+    mockedService.loadTodoOwners.mockResolvedValue([
+      { userId: 'u-2', userName: '其他成员' },
+      { userId: 'u-1', userName: '测试用户' },
+      { userId: 'u-3', userName: '用户C' },
+    ]);
+
+    const view = render(<LabTodosPage />);
+    await screen.findByText('编写实施方案');
+    fireEvent.click(screen.getByRole('button', { name: '从 Dima 导入' }));
+    let dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByRole('combobox', { name: '选择导入待办负责人' })).toHaveTextContent('测试用户');
+    fireEvent.click(within(dialog).getByRole('button', { name: '关闭' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+
+    mockedUseHumanIdentity.mockReturnValue({
+      identity: { userId: 'u-3', displayName: '用户C', online: true },
+      status: 'ready',
+    });
+    view.rerender(<LabTodosPage />);
+    await waitFor(() => expect(mockedService.loadTodoOwners).toHaveBeenCalledTimes(2));
+
+    fireEvent.click(screen.getByRole('button', { name: '从 Dima 导入' }));
+    dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByRole('combobox', { name: '选择导入待办负责人' })).toHaveTextContent('用户C');
+  });
+
+  it('登录身份晚到时仍以当前登录用户为默认负责人', async () => {
+    mockedUseHumanIdentity.mockReturnValue({ identity: null, status: 'loading' });
+    mockedService.loadTodoOwners.mockResolvedValue([
+      { userId: 'u-2', userName: '其他成员' },
+      { userId: 'u-1', userName: '测试用户' },
+    ]);
+
+    const view = render(<LabTodosPage />);
+    await screen.findByText('编写实施方案');
+    fireEvent.click(screen.getByRole('button', { name: '从 Dima 导入' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByRole('combobox', { name: '选择导入待办负责人' })).toHaveTextContent('请选择负责人');
+
+    mockedUseHumanIdentity.mockReturnValue({
+      identity: { userId: 'u-1', displayName: '测试用户', online: true },
+      status: 'ready',
+    });
+    view.rerender(<LabTodosPage />);
+
+    await waitFor(() =>
+      expect(within(dialog).getByRole('combobox', { name: '选择导入待办负责人' })).toHaveTextContent('测试用户'),
+    );
+  });
+
   it('Dima 来源失败时展示可恢复错误且不执行导入', async () => {
     mockedService.loadTodoSourceProjects.mockRejectedValue(new Error('provider detail'));
     render(<LabTodosPage />);
@@ -408,6 +548,9 @@ describe('LabTodosPage（产品待办工作台）', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Bot 小队' }));
     expect(await screen.findByRole('heading', { name: 'Bot 小队' })).toBeInTheDocument();
     expect(mockedService.loadBotTeams).toHaveBeenCalledWith(10, 'active');
+    const botTeamTable = screen.getByRole('table', { name: 'Bot 小队列表' });
+    expect(within(botTeamTable).getAllByText('测试用户')).toHaveLength(2);
+    expect(within(botTeamTable).queryByText('u-1')).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: '返回待办' }));
     rerender(<LabTodosPage />);

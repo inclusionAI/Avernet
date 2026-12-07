@@ -72,12 +72,15 @@ impl DistGatewayCoreService for DistGatewayCore {
         scope: &TaskScope,
         tid: &Tid,
     ) -> Result<RestoredTaskCut, DistGatewayCoreError> {
-        let (view, cursor) = match self.tasks.restore(scope, tid).await.map_err(read_error)? {
-            None => return Err(DistGatewayCoreError::NotFound),
-            Some(RestoredTask::Final(view)) => (view, None),
-            Some(RestoredTask::Live { view, cursor }) => (view, Some(cursor)),
-        };
-        Ok(RestoredTaskCut { view, cursor })
+        restored_cut(self.tasks.restore(scope, tid).await.map_err(read_error)?)
+    }
+
+    async fn restore_task_at_stream_tail(
+        &self,
+        scope: &TaskScope,
+        tid: &Tid,
+    ) -> Result<RestoredTaskCut, DistGatewayCoreError> {
+        restored_cut(self.tasks.restore_at_stream_tail(scope, tid).await.map_err(read_error)?)
     }
 
     async fn validate_resume(
@@ -139,4 +142,13 @@ impl DistGatewayCoreService for DistGatewayCore {
             next: page.next,
         })
     }
+}
+
+fn restored_cut(restored: Option<RestoredTask>) -> Result<RestoredTaskCut, DistGatewayCoreError> {
+    let (view, cursor) = match restored {
+        None => return Err(DistGatewayCoreError::NotFound),
+        Some(RestoredTask::Final(view)) => (view, None),
+        Some(RestoredTask::Live { view, cursor }) => (view, Some(cursor)),
+    };
+    Ok(RestoredTaskCut { view, cursor })
 }

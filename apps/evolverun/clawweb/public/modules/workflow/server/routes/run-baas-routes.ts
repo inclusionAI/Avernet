@@ -7,6 +7,10 @@ import type { FlowEventRepository } from "../repositories/event-repository.js";
 import type { BotWorkflowPermissionRepository } from "@avernet/clawweb-shared/server/repositories/bot-workflow-permission-repository";
 import { sendIntervention } from "@avernet/clawevolve/server/services/baas-intervention";
 import { asyncHandler } from "@avernet/clawweb-shared/server/middleware/async-handler";
+import { MAX_WEB_RETRY_EPOCH, validWebRetryRequestId, type WebRetryEnqueueInput, type WebRetryEnqueueOutcome, type WebRetryStatusInput, type WebRetryRequestStatus } from "../repositories/run-id-retry-mailbox.js";
+import { allowsRetrySourceFromStoredState } from "../services/run-read-fields.js";
+import { canReadRun } from "../services/run-subworkflows-service.js";
+import { RECOVERY_SAFE_ID } from "../services/run-recovery-provenance.js";
 import { buildInterventionMessage, type InterventionAction } from "../services/intervention-message-builder.js";
 import {
   canOperateRunRecovery, RunRecoveryError,
@@ -43,21 +47,35 @@ export function computeAvailableInterventions(run: {
   return actions;
 }
 
+type ReadWebRetryStatus = (input: Omit<WebRetryStatusInput, "environment">) => Promise<WebRetryRequestStatus | undefined>;
+
 export type RunRecoveryHttpOptions = {
   actions: RunRecoveryActions;
+  retryByRun?: {
+    enqueue(input: Omit<WebRetryEnqueueInput, "environment">): Promise<WebRetryEnqueueOutcome>;
+    supportsOwner?(originBotId: string): boolean;
+  };
+  readRetryStatus?: ReadWebRetryStatus;
   principal: (request: Request, response: Response) => Promise<RunRecoveryPrincipal | null>;
 };
 
+export function selectsRunIdRetry(recovery: RunRecoveryHttpOptions | null | undefined, originBotId: string | null): boolean {
+  return !!recovery?.retryByRun && !!originBotId && recovery.retryByRun.supportsOwner?.(originBotId) !== false;
+}
+
+type RunRecoveryPermissions = Pick<BotWorkflowPermissionRepository, "hasExecutePermission">
+  & Partial<Pick<BotWorkflowPermissionRepository, "resolveRunViewScope">>;
+
 const RECOVERY_ERROR_STATUS = {
   bad_request: 400, not_found: 404, forbidden: 403, unavailable: 503, target_unavailable: 503,
-  invalid_source: 422, not_eligible: 409, original_session_unavailable: 409, retry_protocol_unavailable: 503,
+  invalid_source: 422, not_eligible: 409, bot_run_unverified: 409, original_session_unavailable: 409, retry_protocol_unavailable: 503,
 } as const;
 
 export function createRunBaasRouter(
   flowRunRepo: FlowRunRepository | null,
   eventRepo: FlowEventRepository | null,
   recovery: RunRecoveryHttpOptions | null,
-  permissions: Pick<BotWorkflowPermissionRepository, "hasExecutePermission"> | null = null,
+  permissions: RunRecoveryPermissions | null = null,
 ): Router {
   const router = Router();
   /** GET /:flowId/interventions — query available intervention actions for a flow */
@@ -74,7 +92,8 @@ export function createRunBaasRouter(
         return;
       }
 
-      const availableInterventions = computeAvailableInterventions(run);
+      const availableInterventions = computeAvailableInterventions(run)
+        .filter(action => !((recovery?.actions.retryInNewSession === true || selectsRunIdRetry(recovery, run.origin_bot_id)) && run.status === "failed" && action === "retry"));
       const canIntervene = availableInterventions.length > 0;
 
       res.json({
@@ -201,6 +220,11 @@ export function createRunBaasRouter(
         return;
       }
 
+      if ((recovery?.retryByRun || recovery?.actions.retryInNewSession === true) && typedAction === "retry" && run.status === "failed") {
+        res.status(409).json({ error: "not_eligible", message: "请在运行详情提交重试失败节点。" });
+        return;
+      }
+
       // Check if flow is in an intervenable status
       if (!INTERVENABLE_STATUSES.has(run.status)) {
         res.status(409).json({
@@ -315,6 +339,49 @@ export function createRunBaasRouter(
     }
   }));
 
+  async function authorizedRunSource(flowId: string, principal: RunRecoveryPrincipal) {
+    if (!RECOVERY_SAFE_ID.test(flowId)) throw new RunRecoveryError("bad_request");
+    if (!flowRunRepo) throw new RunRecoveryError("unavailable");
+    const run = await flowRunRepo.findFullByFlowIdStrict(flowId, { includeRecoveryLaunchEvidence: false });
+    if (run?.flow_id !== flowId) throw new RunRecoveryError("not_found");
+    const source = { flowId, workflowId: run.workflow_id, originBotId: run.origin_bot_id };
+    if (!await canOperateRunRecovery(principal, source, permissions)
+      || (principal.isAdmin !== true && (!permissions?.resolveRunViewScope
+        || !canReadRun(await permissions.resolveRunViewScope(source.workflowId, principal.actorId), run)))) {
+      throw new RunRecoveryError("forbidden");
+    }
+    return { run, source };
+  }
+
+  router.get("/:flowId/retry/:requestId", asyncHandler(async (req: Request, res: Response) => {
+    res.setHeader("Cache-Control", "private, no-store");
+    try {
+      if (res.locals.runRecoverySecured !== true) throw new RunRecoveryError("forbidden");
+      if (!recovery?.readRetryStatus) throw new RunRecoveryError("unavailable");
+      const principal = await recovery.principal(req, res);
+      if (!principal?.actorId?.trim()) {
+        res.status(401).json({ error: "unauthorized" });
+        return;
+      }
+      const { flowId, requestId } = req.params;
+      if (typeof flowId !== "string" || !RECOVERY_SAFE_ID.test(flowId) || !validWebRetryRequestId(requestId)) {
+        throw new RunRecoveryError("bad_request");
+      }
+      const { source } = await authorizedRunSource(flowId, principal);
+      const status = source.originBotId && await recovery.readRetryStatus({
+        ...source, originBotId: source.originBotId, requestId, actorId: principal.actorId,
+      });
+      if (!status) throw new RunRecoveryError("not_found");
+      res.json({ flowId, requestId, status });
+    } catch (error) {
+      if (error instanceof RunRecoveryError) res.status(RECOVERY_ERROR_STATUS[error.code]).json({ error: error.code });
+      else {
+        console.warn("[run-recovery] retry status unavailable");
+        res.status(503).json({ error: "unavailable" });
+      }
+    }
+  }));
+
   function recover(mode: RunRecoveryInput["mode"]) {
     return asyncHandler(async (req: Request, res: Response) => {
       if (!recovery) {
@@ -333,25 +400,47 @@ export function createRunBaasRouter(
           return;
         }
         const flowId = String(req.params.flowId);
-        const requestId = randomUUID();
+        let requestId = randomUUID();
         let input: RunRecoveryInput;
         if (mode === "retry") {
           const body = req.body;
           if (!body || typeof body !== "object" || Array.isArray(body)
-            || Object.keys(body).length !== 2 || !Object.hasOwn(body, "nodeId") || typeof body.nodeId !== "string"
+            || !Object.hasOwn(body, "nodeId") || typeof body.nodeId !== "string" || !RECOVERY_SAFE_ID.test(body.nodeId)
             || !Object.hasOwn(body, "expectedEpoch") || !Number.isSafeInteger(body.expectedEpoch)
-            || body.expectedEpoch < 0 || body.expectedEpoch >= Number.MAX_SAFE_INTEGER) {
+            || body.expectedEpoch < 0 || body.expectedEpoch >= Number.MAX_SAFE_INTEGER || !RECOVERY_SAFE_ID.test(flowId)) {
             throw new RunRecoveryError("bad_request");
           }
+          const hasRequestId = Object.hasOwn(body, "requestId");
+          const hasDelivery = Object.hasOwn(body, "retryDelivery");
+          if (Object.keys(body).length !== 2 + Number(hasRequestId) + Number(hasDelivery)
+            || (hasDelivery && (hasRequestId || body.retryDelivery !== "new-session-message"))
+            || (hasRequestId && (!validWebRetryRequestId(body.requestId) || body.expectedEpoch >= MAX_WEB_RETRY_EPOCH))) {
+            throw new RunRecoveryError("bad_request");
+          }
+          if (hasRequestId) {
+            if (!recovery.retryByRun) throw new RunRecoveryError("retry_protocol_unavailable");
+            requestId = body.requestId;
+            const { run, source } = await authorizedRunSource(flowId, principal);
+            if (!source.originBotId || !selectsRunIdRetry(recovery, source.originBotId)) throw new RunRecoveryError("retry_protocol_unavailable");
+            if (!allowsRetrySourceFromStoredState(run)) throw new RunRecoveryError("not_eligible");
+            const outcome = await recovery.retryByRun.enqueue({ flowId, nodeId: body.nodeId,
+              expectedEpoch: body.expectedEpoch, requestId, workflowId: source.workflowId,
+              originBotId: source.originBotId, actorId: principal.actorId });
+            if (outcome === "conflict") throw new RunRecoveryError("not_eligible");
+            res.status(202).json({ ok: true, outcome: "queued", flowId, nodeId: body.nodeId, requestId });
+            return;
+          }
+          // A confirmation for one conversation policy must never be reinterpreted by a different host.
+          if (hasDelivery !== (recovery.actions.retryInNewSession === true)) throw new RunRecoveryError("retry_protocol_unavailable");
           input = { mode, flowId, nodeId: body.nodeId, expectedEpoch: body.expectedEpoch, requestId };
         } else {
           input = { mode, flowId, requestId };
         }
-        const source = await recovery.actions.getSource(flowId);
-        if (!await canOperateRunRecovery(principal, source, permissions)) {
-          res.status(403).json({ error: "forbidden" });
-          return;
-        }
+        // Bot-scoped chat delivery requires the same verified view + execute authority as the mailbox.
+        const fresh = recovery.actions.retryInNewSession === true;
+        const source = fresh ? (await authorizedRunSource(flowId, principal)).source : await recovery.actions.getSource(flowId);
+        if (!fresh && !await canOperateRunRecovery(principal, source, permissions)) throw new RunRecoveryError("forbidden");
+        if (mode === "retry" && selectsRunIdRetry(recovery, source.originBotId)) throw new RunRecoveryError("retry_protocol_unavailable");
         const prepared = await recovery.actions.prepare(input, source);
         const result = await recovery.actions.dispatch(prepared);
         if (result.outcome === "failed" || result.outcome === "uncertain") {

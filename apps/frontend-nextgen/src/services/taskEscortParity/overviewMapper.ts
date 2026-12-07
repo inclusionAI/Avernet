@@ -59,12 +59,17 @@ export function mapOverviewRuns(value: unknown, workflowId: string): OverviewRun
   }
   return { runs, total, statusCounts };
 }
+/** SQL integer PK; accept its lossless decimal representation from bigint-capable drivers. */
+export function executionRowId(value: unknown): string | null {
+  if (typeof value === 'string' && /^[1-9]\d*$/.test(value)) return value;
+  return typeof value === 'number' && Number.isSafeInteger(value) && value > 0 ? String(value) : null;
+}
 export function mapOverviewNode(value: unknown): OverviewNodeExecution {
   const row = record(value),
     nodeId = requiredText(row.node_id, '节点 ID'),
     attempt = count(row.attempt);
   return {
-    id: `${nodeId}:${attempt ?? 'unknown'}`,
+    id: executionRowId(row.id) ?? `${nodeId}:${attempt ?? 'unknown'}`,
     runId: requiredText(row.flow_id, '运行 ID'),
     nodeId,
     title: text(row.node_title),

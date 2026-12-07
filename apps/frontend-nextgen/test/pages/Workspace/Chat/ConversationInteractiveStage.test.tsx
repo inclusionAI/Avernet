@@ -26,6 +26,7 @@ import type React from 'react';
 interface StubBaseProps {
   authenticatedUserId?: string | null;
   authenticatedUserName?: string | null;
+  onOpenWorkflowRun?: (reference: { workflowId: string; runId: string }) => void;
   userAvatarUrl?: string;
   sessionTitle?: string;
   viewer?: unknown;
@@ -250,11 +251,12 @@ const buildOptions = (
   };
 };
 
-function InteractiveStageHarness(props: { options: UseConversationInteractiveChatOptions }) {
+function InteractiveStageHarness(props: { options: UseConversationInteractiveChatOptions; onOpenWorkflowRun?: StubBaseProps['onOpenWorkflowRun'] }) {
   const model = useConversationInteractiveChat(props.options);
   return (
     <ConversationInteractiveStage
       model={model}
+      onOpenWorkflowRun={props.onOpenWorkflowRun}
       onOpenSessionList={() => {}}
       headerRightPanels={<div data-testid="header-right-panel" />}
     />
@@ -500,4 +502,13 @@ describe('页面分支契约(origin)', () => {
     expect(screen.getByTestId('chat-panel-stub')).toBeInTheDocument();
     expect(screen.queryByTestId('read-only-panel')).not.toBeInTheDocument();
   });
+});
+
+
+it('passes onOpenWorkflowRun from ConversationInteractiveStage to ChatPanel unchanged', () => {
+  const onOpenWorkflowRun = jest.fn();
+  render(<InteractiveStageHarness options={buildOptions()} onOpenWorkflowRun={onOpenWorkflowRun} />);
+  const reference = { workflowId: 'wf', runId: 'run' };
+  mockChatPanelProps?.onOpenWorkflowRun?.(reference);
+  expect(onOpenWorkflowRun).toHaveBeenCalledWith(reference);
 });

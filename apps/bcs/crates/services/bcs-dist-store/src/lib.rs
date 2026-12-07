@@ -15,6 +15,7 @@
 
 pub mod archive;
 pub mod capability;
+pub mod cell_generation;
 pub mod codec;
 pub mod command;
 pub mod dispatch;

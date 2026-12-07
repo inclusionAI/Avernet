@@ -17,6 +17,8 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+source "$SCRIPT_DIR/local_principal_env.sh" || exit $?
+bcs_resolve_standalone_local_secrets || exit $?
 PLUGIN_SOURCE="${PLUGIN_SOURCE:-$PROJECT_ROOT/crates/plugins/openclaw-channel-bcn}"
 OPENCLAW_EXT="/opt/homebrew/lib/node_modules/openclaw/dist/extensions"
 
@@ -130,11 +132,12 @@ group_chat_delay_min_ms = 0
 group_chat_delay_max_ms = 0
 strict_container_validation = false
 EOF
+bcs_write_gateway_api_auth >> "$CONFIG_DIR/bcs-config.toml"
 
 # ── Step 3: Start BCS ────────────────────────────────────────────────────
 
 info "Starting BCS on port $BCS_PORT..."
-SERVER_ENV="${SERVER_ENV:-local}" BCS_DATA_DIR="$WORK_DIR" RUST_LOG=info "$BCS_BIN" > "$BCS_LOG" 2>&1 &
+SERVER_ENV="${SERVER_ENV:-local}" BCS_CONFIG_DIR="$CONFIG_DIR" BCS_DATA_DIR="$WORK_DIR" RUST_LOG=info "$BCS_BIN" > "$BCS_LOG" 2>&1 &
 echo $! > "$BCS_PID_FILE"
 
 for i in $(seq 1 30); do

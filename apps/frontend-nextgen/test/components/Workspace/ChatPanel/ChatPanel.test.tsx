@@ -21,6 +21,14 @@ jest.mock('@/hooks/useWorkspacePanelDismiss', () => ({
 let mockPanelRenders: Array<Record<string, unknown>> = [];
 let mockBubbleRenders: Array<Record<string, unknown>> = [];
 let mockListRenders: Array<Record<string, unknown>> = [];
+let mockWorkflowScope: Record<string, unknown> | null = null;
+jest.mock('@/components/Workspace/WorkflowRunCard/messageRenderers', () => ({
+  ...require('@jest/globals').jest.requireActual('@/components/Workspace/WorkflowRunCard/messageRenderers'),
+  WorkflowRunMessageScope: (props: Record<string, unknown>) => {
+    mockWorkflowScope = props;
+    return <>{props.children as React.ReactNode}</>;
+  },
+}));
 
 // Stub SDK UI primitives: tests focus on ChatPanel header/connection copy + Sender presence,
 // not on SDK bubble/markdown rendering. Stubs avoid pulling ESM @tc-chat/ui into jsdom.
@@ -935,4 +943,18 @@ describe('ChatPanel interactive', () => {
     fireEvent.click(screen.getByRole('button', { name: /调用技能/ }));
     expect(insert).toHaveBeenCalledWith('/skill');
   });
+});
+
+
+it('passes authenticated identity, session boundary and detail callback into the message scope', () => {
+  const onOpenWorkflowRun = jest.fn();
+  render(<ChatPanel {...baseProps} target={botModeTarget as ConversationTarget} mode="bot" interactive
+    authenticatedUserId="verified-user" sessionCode="verified-session" onOpenWorkflowRun={onOpenWorkflowRun}
+    connectionStatus="connected" historyReady messages={[{ id: 'run-message', role: 'assistant', content: 'text', status: 'history' } as never]}
+    isRequesting={false} isLoadingMessages={false} retryCount={0} supportState={{ phase: 'ready', error: null }}
+    onSend={jest.fn()} onStop={jest.fn()} onReconnect={jest.fn()} />);
+  expect((mockBubbleRenders[mockBubbleRenders.length - 1].renderers as Record<string, unknown>)['workflow-run-card']).toBeDefined();
+  expect(mockWorkflowScope).toMatchObject({ authenticatedUserId: 'verified-user', conversationKey: 'verified-session', onOpenWorkflowRun });
+  (mockWorkflowScope?.onOpenWorkflowRun as (r: unknown) => void)({ workflowId: 'wf', runId: 'run' });
+  expect(onOpenWorkflowRun).toHaveBeenCalledWith({ workflowId: 'wf', runId: 'run' });
 });

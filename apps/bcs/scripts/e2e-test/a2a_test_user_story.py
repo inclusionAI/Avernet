@@ -9,6 +9,7 @@ from pathlib import Path
 import signal
 import ssl
 import subprocess
+import sys
 import tempfile
 import time
 from urllib.error import URLError
@@ -17,6 +18,10 @@ import uuid
 from a2a_story import Peer
 from caller_execution_story import free_port
 from provider_scope_story import Story
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from local_principal_env import isolated_principal_env  # noqa: E402
 
 
 HEADER = "x-e2e-agent-user"
@@ -114,9 +119,21 @@ def run_story(binary, root):
     config["logging"].setdefault("modules", {})["bcs_a2a_http::delivery"] = "info"
     config["session_files"]["backend"] = {"data_dir": str(root / "files")}
     config["collaboration"]["templates"]["base_dir"] = str(root / "templates")
+    # The printed default has no api.auth (raw default, never a startable V1
+    # server config); the live V1 chain must be explicit.
+    config["api"] = {"auth": {
+        "chain": ["gateway"],
+        "gateway": {
+            "issuers": ["gateway", "backend"], "audience": "bcs", "key_id": "bare",
+            "signing_key_secret": "bcs-api-principal-signing-key",
+        },
+    }}
+    principal_key = uuid.uuid4().hex
     env = dict(os.environ, SERVER_ENV="pre", BCS_DEBUG="false",
                SSL_CERT_FILE=str(root / "ca.pem"), SSL_CERT_DIR=str(empty_roots),
-               A2A_E2E_SIGNING_KEY=uuid.uuid4().hex, A2A_E2E_BCN_GROUP_SESSION_WS_JWT=uuid.uuid4().hex)
+               A2A_E2E_BCN_GROUP_SESSION_WS_JWT=uuid.uuid4().hex)
+    env = isolated_principal_env(env, key=principal_key, prefix="A2A_E2E_",
+                                 legacy_key_env="A2A_E2E_SIGNING_KEY")
     prefix = "/a2a/providers/coverage-provider/bots"
     chat_path = prefix + "/target/chat-async"
     body = {"message": "A2A question fixture", "user_id": user_value}

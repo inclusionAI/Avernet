@@ -95,7 +95,7 @@ tree changes are outside the natural boundary of a pre-push hook.
 The unified `singlebox/ci/singlebox_coverage.sh` starts one standalone product
 stack and reuses it for Backend acceptance and BCS user-story E2E. BCS runs as
 an LLVM-instrumented server; the gate requires all BCS E2E stories to pass,
-runtime line coverage of at least 54%, method coverage of at least 48%,
+runtime line coverage of at least 60%, method coverage of at least 56%,
 100% HTTP endpoint and bcs-cli leaf-command coverage, and E2E changed-line
 coverage above 65% for changes with at least 20 instrumentable changed lines in
 the BCS E2E scope (no exemption; smaller or out-of-scope changes are reported

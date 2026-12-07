@@ -34,11 +34,12 @@ function CapabilityEntry({ workflowId, title }: Props) {
   const singleRoundOnly = capabilities.data?.singleRoundOnly === true
   const entireRange = capabilities.data?.entireRange === true
   const messageDelivery = !previewOnly && capabilities.data?.deliveryMode === 'openclaw-message'
+  const retryInNewSession = direct && messageDelivery && capabilities.data?.retryInNewSession === true
   const authorized = !capabilities.isError && capabilities.data?.allowed === true
     && (previewOnly || !direct || (singleRoundOnly && messageDelivery))
   const mode: RecoveryDialogMode = previewOnly ? (entireRange ? 'range-preview' : 'preview')
     : direct ? 'direct' : entireRange ? 'entire-range' : singleRoundOnly ? 'single-round' : 'execute'
-  const modeKey = `${mode}:${messageDelivery}`
+  const modeKey = `${mode}:${messageDelivery}:${retryInNewSession}`
   useEffect(() => { if (!authorized || openKey !== modeKey) close() }, [authorized, close, modeKey, openKey])
   if (revoked || (capabilities.isError && !recoveryAccessDenied(capabilities.error))) {
     return <Button size="sm" variant="ghost" loading={capabilities.isFetching} onClick={async () => {
@@ -53,7 +54,7 @@ function CapabilityEntry({ workflowId, title }: Props) {
       onClick={() => setOpenKey(modeKey)}><RecoveryIcon className="size-3.5" />{recoveryDialogTitle}</Button>
     {openKey === modeKey && (previewOnly
       ? <RunRecoveryReadOnlyDialog {...dialogProps} previewOnlyReason={capabilities.data?.previewOnlyReason} entireRange={entireRange} />
-      : direct ? <RunRecoveryDirectDialog {...dialogProps} />
+      : direct ? <RunRecoveryDirectDialog {...dialogProps} retryInNewSession={retryInNewSession} />
       : <RunRecoveryDialog {...dialogProps}
         singleRoundOnly={mode === 'single-round' || entireRange} entireRange={entireRange} messageDelivery={messageDelivery} />)}
   </>

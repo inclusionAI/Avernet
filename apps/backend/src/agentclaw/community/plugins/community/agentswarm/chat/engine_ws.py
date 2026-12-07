@@ -161,10 +161,14 @@ class ChatLegMixin(ChatTransport):
     worker's own loop, deadline-bounded by ``_CHAT_TIMEOUT_SECONDS`` —
     or the per-call ``timeout_seconds`` the run options resolved.
 
-    ``session_mode`` and ``tenant`` are part of the seam's signature and are
-    ignored here: this channel always resets the conversation before sending,
-    which *is* ``SessionMode.FRESH``, and it selects no credential by tenant.
-    Accepting them keeps both implementations callable through one signature.
+    ``session_mode`` is honoured: ``FRESH`` (the default) resets the
+    conversation before sending, which is this channel's blessed way to start
+    over, while ``CONTINUE`` with a ``session_key`` skips that reset so the
+    leg carries on the conversation the key names. A replay always asks for
+    ``FRESH``, so the history-isolation guarantee is unchanged; only a
+    deliberate follow-up (an eval retry) opts out. ``tenant`` is part of the
+    seam's signature and is still ignored here: this channel selects no
+    credential by tenant.
     """
 
     def chat(self, bot_id: BotId, message: str, owner_id: str = "",
@@ -207,7 +211,8 @@ class ChatLegMixin(ChatTransport):
         try:
             reply = asyncio.run(self._chat_once(
                 bot_id, message, owner, session_key, cancel_event,
-                timeout_seconds=deadline, model=model))
+                timeout_seconds=deadline, model=model,
+                session_mode=session_mode))
         except TimeoutError as exc:
             logger.warning(
                 "[agentswarm][chat][leg] transport=%s timeout bot=%s "
@@ -286,7 +291,9 @@ class ChatLegMixin(ChatTransport):
                          session_key: str | None,
                          cancel_event: threading.Event | None,
                          timeout_seconds: float | None = None,
-                         model: str | None = None) -> str:
+                         model: str | None = None,
+                         session_mode: SessionMode = SessionMode.FRESH,
+                         ) -> str:
         ws_url, token = self._engine_endpoint(bot_id, owner)
         ws = await self._connect_engine(ws_url, token)
         try:
@@ -303,10 +310,15 @@ class ChatLegMixin(ChatTransport):
             # session key, and the engine's blessed fresh-conversation
             # mechanism is sessions.reset on that key — a retried or
             # respawned leg must not inherit the orphaned turn's history.
+            # A CONTINUE leg is the deliberate exception: an eval retry must
+            # keep what the graded answer established, so it sends into the
+            # conversation as it stands. Every replay asks for FRESH, so the
+            # isolation this protects is still guaranteed where it matters.
             # Fail-soft inside: a failed reset only warns and the chat
             # proceeds.
-            await self._reset_session(
-                ws, session_key or _DEFAULT_SESSION_KEY, cancel_event)
+            if session_mode is not SessionMode.CONTINUE:
+                await self._reset_session(
+                    ws, session_key or _DEFAULT_SESSION_KEY, cancel_event)
             return await self._chat_send(
                 ws, message, token, session_key, cancel_event,
                 timeout_seconds=timeout_seconds)

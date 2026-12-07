@@ -31,6 +31,7 @@ export async function createPreviewApp() {
     for (let i = 0; i < count; i++) {
       const eventId = `preview-${entityId}-${botId}-${env}-${i}`;
       const wire = parseDiagnosis({ ...fixture, ...target, engine: engine === 'openclaw' ? 'OC' : 'TE', eventId, diagnosisId: eventId,
+        ...(env === 'prod' && botId === 'default' && i === 0 ? { sessionKey: 'agent:main:session:preview-22' } : {}),
         sessionId: `session-${entityId}-${Math.floor(i / 2)}`, traceId: `trace-${eventId}`,
         decision: i % 3 === 0 ? 'ALERT' : 'PASS',
         confidence: i % 3 === 0 ? 0.86 : null,

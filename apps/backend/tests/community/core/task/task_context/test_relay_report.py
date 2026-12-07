@@ -125,6 +125,42 @@ def test_node_context_projects_current_graph_attempt() -> None:
     assert service.get_node_context("task-1", "task-1").attempt == 1
 
 
+def test_node_context_uses_assign_id_for_single_bot_group_transport() -> None:
+    service = _graph_service()
+    node = service.query_task_dashboard("task-1").tasks[0]
+    node.run_info.run_mode = "coop_group"
+    node.run_info.assignee = "bcs_grp_group"
+    node.run_info.extend_props.update(
+        {
+            "actual_run_mode": "single_bot",
+            "assign_id": "bot-1",
+            "assignee_owner_id": "owner-1",
+        }
+    )
+
+    context = service.get_node_context("task-1", "task-1")
+
+    assert context.used_executor_ids == ["bot-1:owner-1"]
+
+
+def test_node_context_skips_group_id_when_assign_id_is_missing() -> None:
+    service = _graph_service()
+    node = service.query_task_dashboard("task-1").tasks[0]
+    node.run_info.run_mode = "coop_group"
+    node.run_info.assignee = "bcs_grp_group"
+    node.run_info.extend_props.update(
+        {
+            "actual_run_mode": "single_bot",
+            "group_id": "bcs_grp_group",
+            "assignee_owner_id": "owner-1",
+        }
+    )
+
+    context = service.get_node_context("task-1", "task-1")
+
+    assert context.used_executor_ids == []
+
+
 def test_report_creates_one_successor_and_projects_replay_receipt() -> None:
     service = _graph_service()
     execution = _execution()

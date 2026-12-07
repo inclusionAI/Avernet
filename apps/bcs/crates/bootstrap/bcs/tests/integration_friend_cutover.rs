@@ -13,6 +13,12 @@ async fn durable_cutover_ignores_old_requests_and_uses_edge_friendships_after_re
     // This test binary has one case; install its test-only secret before startup.
     unsafe {
         std::env::set_var("BCS_SECRET_FRIEND_CUTOVER_TEST", "test-only-friend-cutover-signing-key");
+        // `create_test_config` carries the canonical explicit gateway fixture,
+        // whose logical secret resolves through the env backend here.
+        std::env::set_var(
+            "BCS_SECRET_BCS_API_PRINCIPAL_SIGNING_KEY",
+            "test-only-gateway-principal-signing-key",
+        );
     }
     let dir = helpers::create_temp_bots_dir();
     let mut config = helpers::create_test_config(&dir.path().into());

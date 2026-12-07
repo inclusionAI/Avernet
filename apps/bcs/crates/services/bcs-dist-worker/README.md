@@ -65,6 +65,13 @@ renewal. It creates no detached tasks. Manual `tick` is also available for tests
 and embedding, but its caller must independently drive `heartbeat` during long
 scans. All coordination I/O is bounded by the configured request timeout.
 
+A host retiring an entire runtime can call `quiesce_and_retire(grace)`. It
+closes new rounds and ownership scans, gives current checkpoint work a bounded
+window, clears local session and feed state, and retires the registration
+without offering shards to peers. Durable checkpoints and pending effects remain
+available for the next owner. The host owns shutdown of its processor and
+auxiliary tasks.
+
 ## Processor integration
 
 `WorkerProcessor` implements the generic phase-one execution loop and persisted
@@ -227,6 +234,12 @@ valid and returns `DeadlineReached` when a graceful drain cannot be confirmed.
 With no eligible recipient, drain keeps checking until the work budget approaches
 exhaustion (normally `grace - exit_margin`) and returns `DeadlineReached`; the
 shutdown hook must allow for this wait and use the lease/fencing fallback.
+`drain_shard_concurrency` bounds concurrent shard handoffs in one runtime and
+defaults to one. `handoff_concurrency` bounds concurrent session transfers per
+shard and defaults to eight. Hosts can share `shared_drain_shard_slots` across
+Cell runtimes to bound concurrent shard handoffs across the process. Drain
+shares one candidate lookup per scan and reserves a separate per-shard session
+batch. Normal acquisition keeps its existing `max_acquires_per_tick` limit.
 
 Tests exercise stable HRW, warmup, subscriptions after recovery, graceful transfer,
 unknown RPC outcomes, pending scheduling fences, delayed claim/shutdown races,

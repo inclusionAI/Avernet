@@ -5,6 +5,7 @@ import { readRunRecoveryLaunchEvidence } from '../../repositories/run-recovery-l
 import { exactRecoveryColumn, RECOVERY_RETRY_EVENT, recoveryRetryEventId } from '../../repositories/run-recovery-retry-admission.js';
 import { readRecoveryProvenance, requireOriginalBot, requireOriginalSession, RunRecoveryError,
   type RecoveryProvenanceRow } from '../run-recovery-provenance.js';
+import { freshMessageFingerprint, type FreshMessageRun } from './fresh-message-source.js';
 import { positiveEpoch } from './policy.js';
 import { recoveryBatchFingerprintColumns } from './source-schema.js';
 import type { RecoveryAttempt, RecoveryMode, RecoveryTarget } from './types.js';
@@ -105,6 +106,34 @@ export class RunRecoveryBatchSource {
       hash.update(this.options?.launchEvidenceKey ? 'authenticated-launch-event-v1\0' : 'legacy-launch-event-v1\0').update(evidence);
     }
     return hash.update(JSON.stringify(row)).digest('hex');
+  }
+
+  /** Direct, fresh-message policy only. Unlike a session replay, an absent journal is not a blocker. */
+  async freshMessageSource(workflowId: string, target: RecoveryTarget, mode: RecoveryMode, nodeId: string | null) {
+    const { flowId } = target;
+    const legacy = this.legacyLaunchOrigin;
+    const exact = (column: string) => exactRecoveryColumn(this.db, column);
+    // Bind the latest execution row, not just the node name: a subsequent failed attempt
+    // of the same node must not borrow its predecessor's ticket. Keep BIGINT lossless.
+    const idType = this.db.dbType === 'sqlite' ? 'TEXT' : 'CHAR';
+    // Check workflow on the latest row, not in WHERE: a newer conflicting workflow
+    // record must never fall through to an older eligible execution.
+    const execution = mode === 'retry' ? `(SELECT CASE WHEN n.status = 'failed' AND ${exact('n.workflow_id')} THEN CAST(n.id AS ${idType}) END
+      FROM node_executions n WHERE n.flow_id = ? AND ${exact('n.flow_id')} AND ${exact('n.node_id')}
+      ORDER BY n.started_at DESC, n.id DESC LIMIT 1)` : 'NULL';
+    const [row] = await this.db.query<FreshMessageRun & { retry_epoch: number | null; node_row_id: string | null }>(`SELECT ${execution} AS node_row_id,
+      r.id, r.workflow_id, r.root_flow_id, ${recoveryBatchFingerprintColumns(legacy)}, r.status, r.completed_at, r.retry_epoch,
+      r.result_json FROM flow_runs r WHERE r.workflow_id = ? AND r.flow_id = ? AND ${exact('r.workflow_id')} AND ${exact('r.flow_id')}
+      AND r.status = 'failed' AND r.parent_flow_id IS NULL AND NOT ${trialRunSql('r.flow_id')}`,
+    [...(mode === 'retry' ? [workflowId, flowId, flowId, nodeId] : []), workflowId, flowId, workflowId, flowId]);
+    if (!row || row.workflow_id !== workflowId || row.flow_id !== flowId || (mode === 'retry' && !row.node_row_id)) return null;
+    const current = failedTarget(row);
+    if (!current || current.completedAt !== target.completedAt || current.epoch !== target.epoch) return null;
+    if (legacy) row.recovery_launch_origin_digest = await readRunRecoveryLaunchEvidence(this.db, row,
+      this.options?.launchEvidenceKey, { rejectInvalid: true });
+    const runFingerprint = freshMessageFingerprint(row, mode);
+    return { originBotId: row.origin_bot_id, runFingerprint,
+      fingerprint: createHash('sha256').update(JSON.stringify([runFingerprint, nodeId, row.node_row_id])).digest('hex') };
   }
 
   async observe(mode: RecoveryMode, workflowId: string, attempt: RecoveryAttempt, nodeId: string | null): Promise<RecoveryObservation> {

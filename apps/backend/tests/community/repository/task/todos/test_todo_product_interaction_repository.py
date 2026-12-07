@@ -249,6 +249,33 @@ def test_system_gate_failure_is_idempotent_and_does_not_block_human(
     assert [row.interaction_id for row in stale] == [human.interaction_id]
 
 
+def test_failed_gate_interaction_keeps_planner_response(db, repository) -> None:
+    todo_id = _todo_id(db, "todo_gate_no_replan")
+    interaction_id = build_gate_failure_interaction_id(todo_id, 103)
+    repository.get_or_create_system_interaction(
+        todo_id=todo_id,
+        interaction_id=interaction_id,
+        kind=TodoProductInteractionKind.GATE_FAILURE,
+        actor_id="todo_assistant",
+        actor_name="待办助手",
+        message="门禁未通过",
+        product_collet_id=22,
+    )
+
+    failed = repository.fail_interaction(
+        interaction_id=interaction_id,
+        failure_code="gate_failure_not_replanned",
+        response_type="DO_NOTHING",
+        response_message="保持当前方案",
+    )
+
+    assert failed.delivery_state is TodoProductInteractionDeliveryState.FAILED
+    assert failed.failure_code == "gate_failure_not_replanned"
+    assert failed.response is not None
+    assert failed.response.type == "DO_NOTHING"
+    assert failed.response.message == "保持当前方案"
+
+
 def test_system_interaction_does_not_change_latest_human_reply_target(
     db, repository
 ) -> None:

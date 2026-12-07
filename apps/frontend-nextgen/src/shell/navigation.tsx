@@ -80,7 +80,7 @@ export const navigationItems: NavigationItem[] = [
   {
     id: 'task-escort',
     label: '任务护航',
-    path: '/evolution-factory/task-escort',
+    path: '/evolution-factory/task-escort?productNavigation=1',
     icon: ShieldCheck,
     section: 'bot',
     description: '观察任务运行并处置护航问题',

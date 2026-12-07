@@ -1,15 +1,17 @@
 #![allow(clippy::unwrap_used, reason = "real processor diagnostic assertions")]
+mod lifecycle_support;
 mod processor_support;
 mod support;
 use processor_support::{Fixture, FinishingRunner, spec};
-use bcs_dist_model::TaskStatus;
+use bcs_dist_model::{PoolId, TaskStatus};
+use bcs_service_api::port::repo::distributed::dispatch::DispatchControlPort;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
-use tracing::{Event, Metadata, Subscriber, field::{Field, Visit}, span::{Attributes, Id, Record}};
+use tracing::{Event, Level, Metadata, Subscriber, field::{Field, Visit}, span::{Attributes, Id, Record}};
 use tracing::instrument::WithSubscriber;
 
 #[derive(Clone, Default)]
-struct Events(Arc<Mutex<Vec<String>>>);
+struct Events(Arc<Mutex<Vec<String>>>, Option<Level>);
 struct Fields(String);
 impl Visit for Fields {
     fn record_debug(&mut self, field: &Field, value: &dyn std::fmt::Debug) {
@@ -17,7 +19,9 @@ impl Visit for Fields {
     }
 }
 impl Subscriber for Events {
-    fn enabled(&self, _: &Metadata<'_>) -> bool { true }
+    fn enabled(&self, metadata: &Metadata<'_>) -> bool {
+        self.1.is_none_or(|level| *metadata.level() <= level)
+    }
     fn new_span(&self, _: &Attributes<'_>) -> Id { Id::from_u64(1) }
     fn record(&self, _: &Id, _: &Record<'_>) {}
     fn record_follows_from(&self, _: &Id, _: &Id) {}
@@ -30,6 +34,33 @@ impl Subscriber for Events {
     }
 }
 
+#[tokio::test(start_paused = true)]
+async fn committed_dispatch_and_immediate_append_are_visible_at_info() {
+    use lifecycle_support::{Mode, Runner, dispatch_id, session};
+    let events = Events(Arc::default(), Some(Level::INFO));
+    let did = async {
+        let fixture = Fixture::new(Runner::new(Mode::Interaction)).await;
+        let tid = fixture.admit_for(session(), "dispatch-diagnostics").await;
+        fixture.warm().await;
+        lifecycle_support::until_status(&fixture, &fixture.processor, &tid, TaskStatus::InputRequired).await;
+        let did = dispatch_id(&tid);
+        // Periodic supervision uses this call and must not log every append.
+        fixture.dispatch.notify(&PoolId("pool".into()), &did).await.unwrap();
+        did
+    }.with_subscriber(events.clone()).await;
+    let did = format!("did={}", did.0);
+    let lines = events.0.lock().unwrap();
+    let created = lines.iter().position(|line| line.contains("Worker dispatch creation confirmed")
+        && line.contains(&did)).expect("durable creation is logged");
+    let appends: Vec<_> = lines.iter().enumerate()
+        .filter(|(_, line)| line.contains("Worker dispatch command appended")).collect();
+    assert_eq!(appends.len(), 1);
+    let (appended, line) = appends[0];
+    assert!(created < appended);
+    for field in [&did, "pool=pool", "scope=bcn:v1:", "partition=0", "entry=p0:"] {
+        assert!(line.contains(field), "missing {field}: {line}");
+    }
+}
 
 #[tokio::test(start_paused = true)]
 async fn processor_reports_input_failures_and_visit_progress_without_payloads() {

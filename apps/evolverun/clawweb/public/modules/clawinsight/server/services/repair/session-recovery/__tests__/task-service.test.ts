@@ -26,6 +26,7 @@ function setup(callbackFails = false, now = () => 100) {
       const value = records.get(id); if (!value || value.version !== version) return null;
       const { resultToReport: _snapshot, ...changed } = change(structuredClone(value)); records.set(id, structuredClone(changed)); return changed;
     },
+    updateExecution: async () => { throw new Error("not used by the task service"); },
     appendResultOutcome: async () => {},
     appendNotification: async (id, event) => { const value = records.get(id)!; if (value.timeline.some(item => item.event_id === event.event_id)) return false; value.timeline.push(event); return true; },
   };

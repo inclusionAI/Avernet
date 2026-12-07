@@ -28,6 +28,7 @@ export const monitoringDdl = [
   business_diagnosis TEXT COMMENT '脱敏业务诊断文本，接口最多8000码点',
   handler_name VARCHAR(128) DEFAULT NULL COMMENT '诊断时原任务是否完成：COMPLETED已完成，NOT_COMPLETED未完成，NULL未知',
   self_healing_results MEDIUMTEXT DEFAULT NULL COMMENT '自愈结果JSON数组，按task_id和result_version去重',
+  latest_recovery_effect VARCHAR(32) DEFAULT NULL COMMENT '诊断最新有效自愈回传效果，无结果时为空',
   human_intervention BIGINT NOT NULL COMMENT '当前输入是否人工追问重试纠正前序任务：0否1是',
   received_at_ms BIGINT NOT NULL COMMENT '服务端首次接收时间，UTC Unix毫秒',
   gmt_create INTEGER NOT NULL DEFAULT (unixepoch()) COMMENT '数据库行创建时间',
@@ -70,13 +71,14 @@ export function renderMonitoringDdl(dialect: Dialect): string[] {
 export async function initializeMonitoringSqlite(db: IDatabase): Promise<void> {
   if (db.dbType !== "sqlite") throw new Error("Monitoring local initialization requires SQLite");
   for (const ddl of renderMonitoringDdl(db.dialect)) await db.exec(ddl);
-  const usageColumn = () => db.query("SELECT name FROM pragma_table_info('insight_monitoring_diagnose') WHERE name = 'diagnostic_ext_json'");
-  if (!(await usageColumn()).length) {
+  for (const [name, type] of [["diagnostic_ext_json", "TEXT"], ["latest_recovery_effect", "VARCHAR(32)"]]) {
+    const exists = async () => (await db.query("SELECT name FROM pragma_table_info('insight_monitoring_diagnose') WHERE name = ?", [name])).length > 0;
+    if (await exists()) continue;
     try {
-      await db.exec("ALTER TABLE insight_monitoring_diagnose ADD COLUMN diagnostic_ext_json TEXT NULL");
+      await db.exec(`ALTER TABLE insight_monitoring_diagnose ADD COLUMN ${name} ${type} DEFAULT NULL`);
     } catch (error) {
       // Another local initializer may have added the column while this one was waiting.
-      if (!(await usageColumn()).length) throw error;
+      if (!(await exists())) throw error;
     }
   }
   for (const table of ["insight_monitoring_diagnose", "insight_monitoring_bot_check"]) {

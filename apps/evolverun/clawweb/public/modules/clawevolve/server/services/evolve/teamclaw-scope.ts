@@ -23,6 +23,8 @@ export type TeamclawBotDirectory = (input: {
   identity: RequestIdentity;
   space: AccessibleSpace;
   target?: Pick<SpaceBot, 'ownerId' | 'botId' | 'env'>;
+  /** Batch exact lookups retain the single-target ambiguity rejection for each logical Bot. */
+  targets?: readonly Pick<SpaceBot, 'ownerId' | 'botId' | 'env'>[];
   includeDirectoryIdentity?: boolean;
 }) => Promise<SpaceBot[]>;
 export type TeamclawScope = {

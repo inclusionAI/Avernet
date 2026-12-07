@@ -135,7 +135,7 @@ describe('botPolicy', () => {
 
     expect(canOpenServiceBotEvalHistory(serviceBot, 'owner')).toBe(true);
     expect(canOpenServiceBotEvalHistory({ ...serviceBot, actions: ['view', 'edit'] }, 'editor')).toBe(true);
-    expect(canOpenServiceBotEvalHistory({ ...serviceBot, actions: ['view', 'view_config'] }, 'editor')).toBe(true);
+    expect(canOpenServiceBotEvalHistory({ ...serviceBot, actions: ['view', 'view_config'] }, 'editor')).toBe(false);
     expect(canOpenServiceBotEvalHistory(serviceBot, 'space-member')).toBe(false);
     expect(canOpenServiceBotEvalHistory(serviceBot)).toBe(false);
     expect(canOpenServiceBotEvalHistory({ ...serviceBot, serviceMode: 'non-service' }, 'owner')).toBe(false);
