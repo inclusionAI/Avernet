@@ -104,7 +104,13 @@ and [SQL/DI regression evidence](../../../../../../../../tests/community/reposit
   the new `ProductProfileRepository`/`RolloutRepository` binding. Profile and
   Collet creation use the business repository; `get_collet`/`locate` reconstruct
   only facts represented by the five tables plus the deterministic business
-  execution key. Dispatch audits store the actual provider `run_id` and complete
+  execution key. `get_current_collet` is the focused query used by
+  `query_collet_rollout(..., all_rollout=False)`: in one transaction it selects
+  the persisted current rollout and only its stages, checks G1 read access, then returns the revision,
+  stop fact and `CurrentColletView`. It intentionally does not reconstruct
+  `RuntimeSnapshot` records or provider routes; those integrity paths remain
+  behind `get_collet`. Dispatch audits store the actual provider
+  `run_id` and complete
   `route` alongside the session in `product-runtime-stage-audit@2`. Missing or
   malformed new-format routes fail closed, rather than falling back to the Collet
   owner. The [route reader](runtime_provider_routes.py)

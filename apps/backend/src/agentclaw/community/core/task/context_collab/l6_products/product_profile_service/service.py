@@ -502,19 +502,28 @@ class ProductProfileService(ProductProfileServiceProtocol):
         positive_id(collet_id)
         if type(all_rollout) is not bool:
             raise Invalid("all_rollout must be a boolean")
-        snapshot = await asyncio.to_thread(self._repository.get_collet, collet_id)
-        self._authorization.check("read", context, snapshot.owner)
-        values = (
-            snapshot.rollouts
-            if all_rollout or not snapshot.rollouts
-            else [snapshot.current()]
+        if all_rollout:
+            snapshot = await asyncio.to_thread(self._repository.get_collet, collet_id)
+            self._authorization.check("read", context, snapshot.owner)
+            return RolloutList(
+                snapshot.rollouts,
+                snapshot.revision,
+                snapshot.current_rollout_id,
+                snapshot.stopped,
+                multi_rollout_control=control_metadata(snapshot),
+            )
+
+        current = await asyncio.to_thread(
+            self._repository.get_current_collet,
+            collet_id,
         )
+        self._authorization.check("read", context, current.owner)
         return RolloutList(
-            values,
-            snapshot.revision,
-            snapshot.current_rollout_id,
-            snapshot.stopped,
-            multi_rollout_control=control_metadata(snapshot),
+            [current.rollout],
+            current.revision,
+            current.current_rollout_id,
+            current.stopped,
+            multi_rollout_control=current.multi_rollout_control,
         )
 
     @runtime_logged
