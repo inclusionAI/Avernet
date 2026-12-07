@@ -7,9 +7,6 @@ from injector import Injector, Module, inject, provider, singleton
 
 from agentclaw.community.api.acli_cli_service import AcliCliServiceProtocol
 from agentclaw.community.core.acli_clis.arca_port import ArcaAcliPort
-from agentclaw.community.core.acli_clis.bundle_commands import CliBundleCommandPort
-from agentclaw.community.core.acli_clis.bundle_packer import CliBundlePacker
-from agentclaw.community.core.acli_clis.bundle_state import CliBundleState
 from agentclaw.community.api.cli_market_service import CliMarketServiceProtocol
 from agentclaw.community.core.acli_clis.managed_delivery import ManagedCliDelivery
 from agentclaw.community.core.acli_clis.repository.delivery import CliDeliveryRepository
@@ -40,10 +37,6 @@ from agentclaw.community.core.repository.protocols.bot import (
     BotCollabLockRepositoryProtocol,
     BotRepository,
 )
-from agentclaw.community.core.repository.implementations.skill_center.cli_bundle import (
-    CliBundleRepository,
-)
-from agentclaw.community.core.repository.protocols.cli_bundle import CliBundleRepositoryProtocol
 from agentclaw.community.core.repository.protocols.devices import DeviceBindingRepository
 from agentclaw.community.core.repository.protocols.identity import (
     CallerIdentityRepositoryProtocol,
@@ -54,19 +47,14 @@ from agentclaw.community.core.repository.protocols.publishing import (
 )
 from agentclaw.community.core.task_queue.services.registry import HandlerRegistry
 from agentclaw.community.core.task_queue.services.task_queue_service import TaskQueueService
-from agentclaw.community.core.devices.services.cli_bootstrap import MarketCliBootstrap
-from agentclaw.community.core.repository.protocols.chat import ExpertChatInstanceRepository
-from agentclaw.community.core.service_bot.services.baas_service import BaasService
 from agentclaw.community.di import config as cfg
 from agentclaw.community.di.modules.config_module import _block
 from agentclaw.community.plugin_api.cache import CachePlugin
 from agentclaw.community.plugin_api.cli_center import CLICenterPlugin
 from agentclaw.community.plugin_api.database import DatabasePlugin
 from agentclaw.community.plugin_api.device_adapter_transport import DeviceAdapterTransport
-from agentclaw.community.plugin_api.http_client import QUALIFIER_BAAS, QUALIFIER_GENERAL, HttpClient
-from agentclaw.community.plugin_api.object_storage import CliBundleUrlSignerProtocol, ObjectStoragePlugin
+from agentclaw.community.plugin_api.http_client import QUALIFIER_GENERAL, HttpClient
 from agentclaw.community.plugin_api.passport import PassportPlugin
-from agentclaw.community.plugins.cli_bundle import BaasCliBundleCommands, StorageCliBundleSigner
 
 
 class _StageContexts:
@@ -110,71 +98,6 @@ class AcliClisModule(Module):
     @singleton
     @provider
     @inject
-    def cli_bundle_repository(self, db: DatabasePlugin) -> CliBundleRepository:
-        return CliBundleRepository(db)
-
-    @provider
-    def cli_bundle_repository_protocol(
-        self, repository: CliBundleRepository
-    ) -> CliBundleRepositoryProtocol:
-        return repository
-
-    @singleton
-    @provider
-    def cli_bundle_signer(self, storage: ObjectStoragePlugin) -> CliBundleUrlSignerProtocol:
-        return StorageCliBundleSigner(storage)
-
-    @singleton
-    @provider
-    def cli_bundle_commands(
-        self, http: Annotated[HttpClient, QUALIFIER_BAAS], baas: cfg.BaasConfig,
-    ) -> CliBundleCommandPort:
-        return BaasCliBundleCommands(http, baas.tenant)
-
-    @singleton
-    @provider
-    def cli_bundle_packer(
-        self,
-        commands: CliBundleCommandPort,
-        signer: CliBundleUrlSignerProtocol,
-        repository: CliBundleRepositoryProtocol,
-    ) -> CliBundlePacker:
-        if isinstance(signer, StorageCliBundleSigner) and not signer.supports_put:
-            return CliBundlePacker(commands, None, repository)
-        return CliBundlePacker(commands, signer, repository)
-
-    @singleton
-    @provider
-    @inject
-    def market_cli_bootstrap(
-        self,
-        state: CliBundleState,
-        publishes: BotPublishRepositoryProtocol,
-        bindings: DeviceBindingRepository,
-        instances: ExpertChatInstanceRepository,
-        signer: CliBundleUrlSignerProtocol,
-        grants: CliPassportScopeReconciler,
-        baas: BaasService,
-    ) -> MarketCliBootstrap:
-        return MarketCliBootstrap(
-            state=state, publishes=publishes, bindings=bindings, instances=instances,
-            signer=signer, grants=grants, list_devices=baas.list_devices_by_bot_uuid,
-            get_device=baas.get_device_by_uuid,
-        )
-
-    @singleton
-    @provider
-    @inject
-    def cli_bundle_state(
-        self,
-        capabilities: CapabilityDesiredStateRepositoryProtocol,
-        repository: CliBundleRepositoryProtocol,
-    ) -> CliBundleState:
-        return CliBundleState(capabilities, repository)
-
-    @singleton
-    @provider
-    @inject
     def cli_delivery_repository(self, db: DatabasePlugin) -> CliDeliveryRepository:
         return CliDeliveryRepository(db)
 
@@ -183,24 +106,16 @@ class AcliClisModule(Module):
     @inject
     def managed_cli_delivery(
         self,
-        bundle_state: CliBundleState,
-        packer: CliBundlePacker,
-        injector: Injector,
-        publish_repo: BotPublishRepositoryProtocol,
-        binding_repo: DeviceBindingRepository,
         repository: CliDeliveryRepository,
         task_queue: TaskQueueService,
         reconciler: CliPassportScopeReconciler,
         bots: BotRepository,
         caller_identity: CallerIdentityService,
+        port: ArcaAcliPort,
     ) -> ManagedCliDelivery:
         return ManagedCliDelivery(
-            repository=repository, tasks=task_queue, reconciler=reconciler, bots=bots,
+            repository=repository, tasks=task_queue, reconciler=reconciler, bots=bots, port=port,
             recompute_caller=caller_identity.recompute_after_cli_change,
-            bundle_state=bundle_state, packer=packer,
-            contexts=_StageContexts(
-                injector=injector, publish_repo=publish_repo, binding_repo=binding_repo, bot_repo=bots,
-            ),
         )
 
     @singleton

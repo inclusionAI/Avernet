@@ -590,9 +590,9 @@ async def test_combined_full_replace_dry_run_and_apply_use_real_persistence():
 @pytest.mark.asyncio
 @pytest.mark.parametrize("active", [False, True])
 async def test_manifest_market_cli_replace_checks_current_set_before_deleting_it(active):
-    from unittest.mock import AsyncMock, Mock
+    from unittest.mock import AsyncMock
 
-    delivery = SimpleNamespace(queue=AsyncMock(), recompute_caller=Mock())
+    delivery = SimpleNamespace(committed=AsyncMock(), probe_draft=AsyncMock(), signal=lambda *_: None)
     db, _, _, _, orchestrator, _, bot, _ = _rig(
         overlap=False, engine="openclaw", cli_delivery=delivery,
     )
@@ -618,7 +618,9 @@ async def test_manifest_market_cli_replace_checks_current_set_before_deleting_it
         }],
     }
     def installed():
-        return repository.list_installed_clis(bot_id="bot-1", owner_id="entity-1")
+        from agentclaw.community.core.mcp.services.cli_defaults import cli_set_scope
+
+        return repository.list_managed_cli_codes(scope=cli_set_scope(bot), bot_pk=bot["id"])
 
     duplicate = await apply({
         **target, "clis": [{"cli_code": "set-cli"}],
@@ -629,13 +631,21 @@ async def test_manifest_market_cli_replace_checks_current_set_before_deleting_it
     preview = await apply(target, dry_run=True)
     assert preview.status is ApplyStatus.SUCCEEDED, [(e.identity, e.reason) for c in preview.categories for e in c.entries]
     assert installed() == set()
-    delivery.queue.assert_not_awaited()
+    delivery.committed.assert_not_awaited()
+
+    from agentclaw.community.core.acli_clis.errors import AcliBotNotRunningError
+
+    delivery.probe_draft.side_effect = AcliBotNotRunningError("not_running", "offline")
+    assert (await apply(target)).status is ApplyStatus.FAILED
+    assert installed() == set()
+    delivery.committed.assert_not_awaited()
+    delivery.probe_draft.side_effect = None
 
     assert (await apply(target)).status is ApplyStatus.SUCCEEDED
     assert installed() == ({"direct-cli", "set-cli"} if active else {"direct-cli"})
-    delivery.queue.assert_awaited_once()
+    delivery.committed.assert_awaited_once()
     assert (await apply(target)).status is ApplyStatus.SUCCEEDED
-    delivery.queue.assert_awaited_once()
+    delivery.committed.assert_awaited_once()
 
     conflict = await apply({"clis": [{"cli_code": "set-cli"}]})
     assert conflict.status is ApplyStatus.FAILED

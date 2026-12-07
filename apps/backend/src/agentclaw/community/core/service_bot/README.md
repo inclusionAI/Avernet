@@ -69,12 +69,15 @@ MEMBER and collaborative edit-lock requirements still apply. See the
 
 ## Market CLI publication
 
-Build records the current desired market CLI codes in `ext.managed_cli`.
-If a draft bundle exists, the release can reuse its metadata. Verify reconciles
-any difference against the frozen codes. The status transition to
-`VALIDATING` schedules a background pack when an exact bundle is missing.
-The worker updates the publish extension with a compare-and-set. Failed uploads
-leave the release available for validation and Online can install the frozen set.
+An in-flight CLI delivery can change the draft snapshot, so Build checks for
+`pending` and `running` deliveries before proceeding. The ARCA snapshot producer
+validates all six pointer fields and the archive metadata before copying the
+archive named by the draft `cli-bundle.json`. Build rejects incomplete or
+malformed pointers before Verify. The producer commits the pointer
+last under `<bot-data>/{version}/{engine}/cli/`. An empty pointer is copied as
+well, preserving the difference between a migrated empty set and a legacy
+Bot without a pointer. Verify, Online and Caller use the same versioned
+migration path for Engine-owned restoration.
 
 ## Context Boundary
 
@@ -116,8 +119,6 @@ consumes:
   - "PassportPlugin"
   - "UserListRepositoryProtocol"
 internal_dependencies:
-  - agentclaw.community.core.acli_clis.bundle_packer
-  - agentclaw.community.core.acli_clis.bundle_state
   - agentclaw.community.core.access.admin_scopes  # administrator retirement admission
   - agentclaw.community.core.repository.protocols.platform  # durable retirement status
   - agentclaw.community.plugin_api.database

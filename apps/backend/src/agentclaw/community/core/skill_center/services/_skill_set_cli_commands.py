@@ -46,8 +46,20 @@ class SkillSetCliCommands:
             raise SkillSetControlPlaneConflictError("RESOURCE_MANAGED_BY_PLATFORM_POLICY")
         return await self._change_cli(bot, actor_id, set_id, cli_code, present=False)
 
+    async def _cli_activation_options(self, bot: dict, set_id: str, actor_id: str) -> dict:
+        if self._cli_delivery is None:
+            return {}
+        online = bool(self._list_clis(bot=bot, set_id=set_id))
+        if online:
+            await self._cli_delivery.probe_draft(bot)
+        return {"cli_signal": self._cli_delivery.signal(bot, actor_id), "cli_online": online}
+
     async def _change_cli(self, bot: dict, actor_id: str, set_id: str, cli_code: str, *, present: bool) -> dict:
         scope = cli_set_scope(bot)
+        cli_options = {}
+        if self._cli_delivery is not None and scope.engine_type in ACLI_ENGINES:
+            await self._cli_delivery.probe_draft(bot)
+            cli_options["cli_signal"] = self._cli_delivery.signal(bot, actor_id)
         metadata = {}
         if present and self._cli_market is not None:
             try:
@@ -67,6 +79,6 @@ class SkillSetCliCommands:
             runtime_required=False, scope=ProjectionScope(),
             mutation=lambda: self._repository.mutate_set_cli(
                 scope=scope, set_id=set_id, cli_code=cli_code, present=present,
-                user_id=actor_id, metadata=metadata,
+                user_id=actor_id, metadata=metadata, **cli_options,
             ),
         )

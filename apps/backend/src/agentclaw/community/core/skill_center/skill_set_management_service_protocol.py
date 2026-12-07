@@ -72,7 +72,7 @@ class SkillSetManagementServiceProtocol(Protocol):
         description: str | None,
     ) -> dict[str, Any]: ...
 
-    def delete_set(
+    async def delete_set(
         self, *, bot_id: str, owner_id: str, user_id: str, set_id: str
     ) -> None: ...
 

@@ -7,17 +7,19 @@ import time
 from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING, Any
 
-from agentclaw.community.core.acli_clis.arca_port import RuntimeContextPort
-from agentclaw.community.core.acli_clis.bundle_packer import CliBundlePacker
-from agentclaw.community.core.acli_clis.bundle_state import (
-    MARKET_CLI_PLATFORM, CliBundleState, supports_market_bundle,
+from agentclaw.community.core.acli_clis.errors import (
+    AcliBotNotRunningError,
+    AcliEngineOutdatedError,
+    AcliEngineUnsupportedError,
+    AcliOperationFailedError,
 )
+from agentclaw.community.core.acli_clis.port import AcliPort, AcliPortError
 from agentclaw.community.core.acli_clis.operations import (
     CANCEL_TASK_TYPE,
     OPERATION_TASK_DEADLINE_SECONDS,
     OPERATION_TASK_TYPE,
     POLL_SECONDS,
-    AcliAction,
+    AcliRuntime,
     OperationKind,
     OperationPayload,
     cancel_key,
@@ -36,7 +38,6 @@ from agentclaw.community.core.mcp.services.cli_defaults import cli_set_scope
 from agentclaw.community.log import get_logger
 from agentclaw.community.utils.avernet_tenant import avernet_tenant_scope, get_current_avernet_tenant
 
-from agentclaw.community.utils.env_utils import get_current_env
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
@@ -45,37 +46,48 @@ logger = get_logger()
 CLI_DELIVERY_TASK_TYPE = "acli.managed_delivery"
 _DRAIN_DEADLINE_SECONDS = 24 * 60 * 60
 _BATCH_GRANT_TIMEOUT_SECONDS = 5.0
-_BUNDLE_RETRY_SECONDS = 60
 
 
 class ManagedCliDelivery:
     def __init__(
         self, *, repository: CliDeliveryRepository, tasks: TaskQueueService,
-        reconciler: CliPassportScopeReconciler, bots: BotRepository,
+        reconciler: CliPassportScopeReconciler, bots: BotRepository, port: AcliPort,
         recompute_caller: Callable[[Mapping[str, Any]], None],
-        bundle_state: CliBundleState | None = None,
-        packer: CliBundlePacker | None = None,
-        contexts: RuntimeContextPort | None = None,
     ) -> None:
         self.repository = repository
         self._tasks = tasks
         self._reconciler = reconciler
         self._bots = bots
+        self._port = port
         self.recompute_caller = recompute_caller
-        self._bundle_state = bundle_state
-        self._packer = packer
-        self._contexts = contexts
 
     @property
     def task_type(self) -> str:
         return CLI_DELIVERY_TASK_TYPE
 
-    async def queue(
-        self, *, bot: dict, actions: tuple[tuple[str, str], ...], actor_id: str,
-        explicit: bool = False,
-    ) -> dict[str, CliDelivery]:
+    async def probe_draft(self, bot: Mapping[str, Any]) -> set[str]:
+        return await self.probe(AcliRuntime(
+            bot_id=str(bot["bot_id"]), owner_id=str(bot["owner_id"]),
+            stage=PublishStage.DRAFT, engine=str(bot["active_engine"]),
+        ))
+
+    async def probe(self, runtime: AcliRuntime) -> set[str]:
+        try:
+            return {tool.name for tool in await self._port.list_tools(runtime)}
+        except AcliPortError as error:
+            if error.code in {"not_running", "engine_unreachable", "timeout"}:
+                raise AcliBotNotRunningError(error.code, "the bot has no reachable running container") from error
+            if error.code == "engine_outdated":
+                raise AcliEngineOutdatedError(error.code, error.message) from error
+            if error.code == "engine_unsupported":
+                raise AcliEngineUnsupportedError from error
+            raise AcliOperationFailedError(error.code, error.message) from error
+
+    async def committed(
+        self, *, bot: Mapping[str, Any], actions: tuple[tuple[str, str], ...],
+    ) -> None:
         if not actions:
-            return {}
+            return
         added = {code for code, action in actions if action == "install"}
         if added:
             try:
@@ -88,23 +100,18 @@ class ManagedCliDelivery:
                 )
             except Exception as error:
                 logger.warning("cli_batch_grant_failed bot_id=%s error_type=%s", bot["bot_id"], type(error).__name__)
-        items = await asyncio.to_thread(
-            self.repository.prepare, scope=cli_set_scope(bot), bot_pk=int(bot["id"]), stage=PublishStage.DRAFT,
-            actions=actions, explicit=explicit, signal=self._signal(bot, actor_id),
-        )
-        if any(item.status in {"pending", "running"} for item in items.values()):
-            self._tasks.notify_committed_work()
-        return items
+        self._tasks.notify_committed_work()
+        await asyncio.to_thread(self.recompute_caller, bot)
 
     def retry(self, *, bot: dict, code: str, actor_id: str) -> CliDelivery:
         item = self.repository.retry(
             scope=cli_set_scope(bot), bot_pk=int(bot["id"]), stage=PublishStage.DRAFT, code=code,
-            signal=self._signal(bot, actor_id),
+            signal=self.signal(bot, actor_id),
         )
         self._tasks.notify_committed_work()
         return item
 
-    def _signal(self, bot: dict, actor_id: str) -> Callable[[Session], None]:
+    def signal(self, bot: dict, actor_id: str) -> Callable[[Session], None]:
         return self._tasks.keyed_signal(
             self.task_type,
             {
@@ -148,7 +155,7 @@ class ManagedCliDelivery:
             return Reschedule(POLL_SECONDS)
         delivery = self.repository.next_pending(bot_pk=bot_pk, stage=stage)
         if delivery is None:
-            return self._seal_draft(bot, stage)
+            return Complete(if_payload_unchanged=True)
         operation = OperationPayload(
             operation_id=delivery.operation_id, kind=OperationKind.OPERATION,
             action=delivery.action, cli_code=delivery.cli_code, bot_pk=bot_pk,
@@ -163,51 +170,3 @@ class ManagedCliDelivery:
         if (started.record.payload or {}).get("operation_id") == operation.operation_id:
             self.repository.bind_task(scope=scope, bot_pk=bot_pk, stage=stage, task=started.record)
         return Reschedule(POLL_SECONDS)
-
-    def _seal_draft(self, bot: Mapping[str, Any], stage: PublishStage) -> TaskOutcome:
-        complete = Complete(if_payload_unchanged=True)
-        if (
-            stage != PublishStage.DRAFT or not supports_market_bundle(bot)
-            or self._bundle_state is None or self._packer is None or self._contexts is None
-        ):
-            return complete
-        bot_pk = int(bot["id"])
-        rows = self.repository.list(bot_pk=bot_pk, stage=stage)
-        if any(row.status in {"pending", "running"} for row in rows.values()):
-            return Reschedule(POLL_SECONDS)
-        codes = self._bundle_state.desired(bot)
-        if codes:
-            # The archive covers the whole runtime. A failed removal or an
-            # install whose removal has not yet been queued can leave extra tools.
-            installed = {
-                code for code, row in rows.items()
-                if (row.action == AcliAction.INSTALL and row.status == "succeeded")
-                or (row.action == AcliAction.UNINSTALL and row.status in {"failed", "cancelled"})
-            }
-            if installed != set(codes) or any(
-                rows[code].action != AcliAction.INSTALL for code in codes
-            ):
-                return complete
-        tenant, env = get_current_avernet_tenant(), get_current_env()
-        try:
-            if not codes:
-                self._packer.clear_bot_bundle(tenant, env, bot_pk, stage, MARKET_CLI_PLATFORM)
-                return complete
-            owner_id = str(bot["owner_id"])
-            context = self._contexts.resolve(
-                bot_id=str(bot["bot_id"]), owner_id=owner_id, stage=stage.value,
-            )
-            info = context.conn_info
-            if not (bot_uuid := info.get("bot_uuid")):
-                return complete
-            result = self._packer.pack_and_record_for_bot(
-                bot_uuid=bot_uuid, device_affinity=info.get("device_affinity") or owner_id,
-                tenant=tenant, env=env, bot_pk=bot_pk, stage=stage,
-                platform_key=MARKET_CLI_PLATFORM, cli_codes=codes,
-            )
-            if result.status != "failed":
-                return complete
-            logger.warning("cli_draft_bundle_failed bot_pk=%s", bot_pk)
-        except Exception as error:
-            logger.warning("cli_draft_bundle_failed bot_pk=%s error_type=%s", bot_pk, type(error).__name__)
-        return Reschedule(_BUNDLE_RETRY_SECONDS)

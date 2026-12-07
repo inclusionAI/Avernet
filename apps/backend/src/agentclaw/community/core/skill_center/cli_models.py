@@ -18,19 +18,6 @@ class _TenantRow(_AuditedRow):
     avernet_tenant = Column(String(64), nullable=False, server_default="teamclaw")
 
 
-class BotCliInstallation(_TenantRow, Base):
-    __tablename__ = "ac_bot_cli_installation"
-    __table_args__ = (
-        UniqueConstraint("avernet_tenant", "env", "owner_id", "bot_id", "cli_code",
-                         name="uk_bot_cli_installation"),
-    )
-
-    env = Column(String(50), nullable=False)
-    owner_id = Column(String(128), nullable=False)
-    bot_id = Column(String(100), nullable=False)
-    cli_code = Column(String(256), nullable=False)
-
-
 class SkillSetCli(_TenantRow, Base):
     __tablename__ = "ac_skill_set_cli"
     __table_args__ = (
@@ -61,5 +48,5 @@ class DefaultSkillSetCliExclusion(_TenantRow, Base):
     excluded_at = Column(DateTime, nullable=False, server_default=func.now())
 
 
-for _model in (BotCliInstallation, SkillSetCli, DefaultSkillSetCliExclusion):
+for _model in (SkillSetCli, DefaultSkillSetCliExclusion):
     register_avernet_tenant_guard(_model)

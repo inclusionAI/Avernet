@@ -138,9 +138,13 @@ class AcliOperationTaskHandler:
                 return refused
             if not await asyncio.to_thread(self._current, payload):
                 return Fail(SUPERSEDED_DELIVERY_ERROR)
-        if payload.managed and payload.action == AcliAction.UNINSTALL:
-            # Acli also resolves command aliases. Only remove the exact managed
-            # package, even if this code matches an unrelated legacy command.
+        exact_uninstall = (
+            payload.managed and payload.action == AcliAction.UNINSTALL
+            and payload.engine in {"", "openclaw"}
+        )
+        if payload.managed and payload.action == AcliAction.UNINSTALL and not exact_uninstall:
+            # These runtimes retain their existing uninstall protocol and have
+            # no OpenClaw Draft snapshot to reconcile for an absent tool.
             try:
                 tools = await self._port.list_tools(payload.runtime)
             except AcliPortError as error:
@@ -153,7 +157,8 @@ class AcliOperationTaskHandler:
                 return Fail(SUPERSEDED_DELIVERY_ERROR)
         try:
             op = await self._port.submit(
-                payload.runtime, action=payload.action, name=payload.cli_code
+                payload.runtime, action=payload.action, name=payload.cli_code,
+                exact_name=exact_uninstall,
             )
         except AcliPortError as error:
             mine = error.operation

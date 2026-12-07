@@ -30,12 +30,16 @@ import signal
 import time
 import uuid
 from collections import OrderedDict
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
+from tarfile import TarError
 from typing import Any
 
-from engine.community.core.acli.runner import AcliError, AcliRunner, validate_name
+from engine.community.core.acli.legacy import cleanup_legacy, merge_legacy
+from engine.community.core.acli.runner import AcliError, AcliRunner, SpawnHook, validate_name
+from engine.community.core.acli.snapshot import has_committed_snapshot, publish_snapshot
 
 log = logging.getLogger("engine.acli")
 
@@ -72,6 +76,7 @@ class AcliOperation:
     #: Whether the tool was installed when the operation started; what a
     #: cancel restores. ``None`` until the operation has looked.
     was_installed: bool | None = None
+    exact_name: bool = False
     _done: asyncio.Event = field(default_factory=asyncio.Event, repr=False, compare=False)
 
     @property
@@ -172,9 +177,13 @@ class OperationStore:
 class AcliOperations:
     """The container's single acli operation slot."""
 
-    def __init__(self, runner: AcliRunner, store: OperationStore | None = None) -> None:
+    def __init__(
+        self, runner: AcliRunner, store: OperationStore | None = None,
+        *, draft_dir: Callable[[], Path | None] | None = None,
+    ) -> None:
         self._runner = runner
         self._store = store or OperationStore(runner.home / OPERATIONS_DIR_NAME)
+        self._draft_dir = draft_dir
         self._active: AcliOperation | None = None
         self._inner: asyncio.Task | None = None
         self._driver: asyncio.Task | None = None
@@ -184,7 +193,7 @@ class AcliOperations:
 
     # ── public ───────────────────────────────────────────────────────────
 
-    def submit(self, action: str, name: str) -> AcliOperation:
+    def submit(self, action: str, name: str, *, exact_name: bool = False) -> AcliOperation:
         """Start a new operation, or refuse with the one that is active.
 
         Atomic, and it has to be: two submits racing must not both pass the
@@ -202,7 +211,8 @@ class AcliOperations:
         if self._active is not None and self._active.active:
             raise OperationBusyError(self._active)
         op = AcliOperation(
-            id=uuid.uuid4().hex, action=action, name=name, state="running", started_at=_now()
+            id=uuid.uuid4().hex, action=action, name=name, state="running", started_at=_now(),
+            exact_name=exact_name,
         )
         self._store.prune(keep=None)
         try:
@@ -291,9 +301,63 @@ class AcliOperations:
             raise error
 
     async def _perform(self, op: AcliOperation) -> dict[str, Any]:
+        if self._draft_dir is None:
+            return await self._mutate(op)
+        failure_code = f"{op.action}_failed"
+        async with self._runner.change_lock(failure_code) as lock_fd:
+            root = self._runner.install_root
+            legacy = self._runner.legacy_root
+            try:
+                directory = self._draft_dir()
+                # Without a writable Draft mount, leave the old NAS intact.
+                migrated = []
+                if directory is not None and legacy is not None:
+                    committed = await self._filesystem_step(has_committed_snapshot, directory)
+                    migrated = await self._filesystem_step(
+                        merge_legacy, root, legacy, snapshot_committed=committed,
+                    )
+            except (KeyError, OSError, ValueError, RuntimeError) as error:
+                log.warning("market_cli_legacy_merge_failed reason=%s", type(error).__name__)
+                raise AcliError(failure_code, "cannot prepare the market CLI snapshot") from error
+            result = await self._mutate(op, lock_fd=lock_fd)
+            if directory is not None:
+                # An earlier uninstall can have removed the local tool before its
+                # snapshot write failed. Publish even when this mutation did nothing.
+                await self._publish(op, directory, failure_code)
+                if legacy is not None and migrated:
+                    await self._filesystem_step(cleanup_legacy, legacy, migrated)
+            return result
+
+    @staticmethod
+    async def _filesystem_step[T](work: Callable[..., T], *args: Any, **kwargs: Any) -> T:
+        task = asyncio.create_task(asyncio.to_thread(work, *args, **kwargs))
+        try:
+            return await asyncio.shield(task)
+        except asyncio.CancelledError:
+            # A worker thread cannot be cancelled. Hold flock until it stops.
+            while not task.done():
+                try:
+                    await asyncio.shield(task)
+                except asyncio.CancelledError:
+                    continue
+                except Exception:
+                    break
+            if not task.cancelled():
+                task.exception()
+            raise
+
+    async def _publish(self, op: AcliOperation, directory: Path, failure_code: str) -> None:
+        codes = await self._runner.local_codes(failure_code=failure_code, on_spawn=self._spawn_hook(op))
+        try:
+            await self._filesystem_step(publish_snapshot, self._runner.install_root, directory, codes)
+        except (OSError, ValueError, RuntimeError, TarError) as error:
+            log.warning("market_cli_snapshot_write_failed reason=%s", type(error).__name__)
+            raise AcliError(failure_code, "cannot persist market CLI snapshot") from error
+
+    async def _mutate(self, op: AcliOperation, *, lock_fd: int | None = None) -> dict[str, Any]:
         spawn = self._spawn_hook(op)
         current = await self._runner.find_installed(
-            op.name, failure_code=f"{op.action}_failed", on_spawn=spawn
+            op.name, failure_code=f"{op.action}_failed", on_spawn=spawn, exact_name=op.exact_name,
         )
         op.was_installed = current is not None
         self._save(op)
@@ -304,14 +368,14 @@ class AcliOperations:
                     "description": current.description, "version": current.version,
                     "already_installed": True,
                 }
-            tool = await self._runner.install(op.name, on_spawn=spawn)
+            tool = await self._runner.install(op.name, on_spawn=spawn, lock_fd=lock_fd)
             return {
                 "name": tool.name, "command": tool.command, "description": tool.description,
                 "version": tool.version, "already_installed": False,
             }
         if current is None:
             return {"name": op.name, "uninstalled": False}
-        await self._runner.remove(current.name, on_spawn=spawn)
+        await self._runner.remove(current.name, on_spawn=spawn, lock_fd=lock_fd)
         return {"name": current.name, "uninstalled": True}
 
     async def _revert(self, op: AcliOperation) -> None:
@@ -323,24 +387,16 @@ class AcliOperations:
             return
         spawn = self._spawn_hook(op)
         try:
-            current = await asyncio.wait_for(
-                self._runner.find_installed(
-                    op.name, failure_code="revert_failed", on_spawn=spawn
-                ),
-                timeout=OPERATION_TIMEOUT_SECONDS,
-            )
-            if op.action == INSTALL and not op.was_installed and current is not None:
-                await asyncio.wait_for(
-                    self._runner.remove(current.name, on_spawn=spawn),
-                    timeout=OPERATION_TIMEOUT_SECONDS,
-                )
-            elif op.action == UNINSTALL and op.was_installed and current is None:
-                await asyncio.wait_for(
-                    self._runner.install(op.name, on_spawn=spawn),
-                    timeout=OPERATION_TIMEOUT_SECONDS,
-                )
-        except (AcliError, TimeoutError) as error:
-            reason = error.message if isinstance(error, AcliError) else "timed out"
+            if self._draft_dir is not None:
+                async with self._runner.change_lock("revert_failed") as lock_fd:
+                    await self._revert_tool(op, spawn, lock_fd=lock_fd)
+                    directory = self._draft_dir()
+                    if directory is not None:
+                        await self._publish(op, directory, "revert_failed")
+            else:
+                await self._revert_tool(op, spawn)
+        except (AcliError, TimeoutError, ValueError) as error:
+            reason = error.message if isinstance(error, AcliError) else "timed out or invalid snapshot configuration"
             expected = "installed" if op.was_installed else "not installed"
             self._fail(
                 op, "revert_failed",
@@ -348,6 +404,18 @@ class AcliOperations:
             )
             return
         op.state = "cancelled"
+
+    async def _revert_tool(
+        self, op: AcliOperation, spawn: SpawnHook, *, lock_fd: int | None = None,
+    ) -> None:
+        async with asyncio.timeout(OPERATION_TIMEOUT_SECONDS):
+            current = await self._runner.find_installed(
+                op.name, failure_code="revert_failed", on_spawn=spawn, exact_name=op.exact_name,
+            )
+            if op.action == INSTALL and not op.was_installed and current is not None:
+                await self._runner.remove(current.name, on_spawn=spawn, lock_fd=lock_fd)
+            elif op.action == UNINSTALL and op.was_installed and current is None:
+                await self._runner.install(op.name, on_spawn=spawn, lock_fd=lock_fd)
 
     def _fail(self, op: AcliOperation, code: str, message: str) -> None:
         op.state = "failed"

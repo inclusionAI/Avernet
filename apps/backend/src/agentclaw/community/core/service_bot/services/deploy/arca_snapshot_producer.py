@@ -13,13 +13,19 @@ Task 12; external bots take :class:`TeclawComposeProducer` instead.
 
 from __future__ import annotations
 
+import json
 import os
+import re
+import shutil
+from tempfile import TemporaryDirectory
 from collections.abc import Iterator
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Any
 
 from agentclaw.community.core.service_bot.services.deploy.artifact_build_request import (
     ArtifactBuildRequest,
+    ServiceArtifactBuildError,
+    ServiceArtifactBuildErrorCode,
 )
 from agentclaw.community.core.service_bot.services.deploy.producer import (
     DeployArtifact,
@@ -36,6 +42,9 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
     from agentclaw.community.core.service_bot.services.bot_build_service import (
         BotBuildService,
     )
+
+
+_MAX_CLI_BUNDLE_BYTES = 500 * 1024 * 1024
 
 
 class ArcaSnapshotProducer(DeployArtifactProducer):
@@ -84,6 +93,8 @@ class ArcaSnapshotProducer(DeployArtifactProducer):
             ext["migration_path"] = result.get("migration_path")
         if "build_target_path" in result:
             ext["build_target_path"] = result.get("build_target_path")
+        if success and result.get("build_target_path"):
+            _copy_cli_snapshot(Path(result["build_target_path"]))
         if success and "publish_ignore" in result:
             ext["publish_ignore"] = result["publish_ignore"]
         if success and result.get("active_skill_snapshot_path"):
@@ -280,3 +291,62 @@ def _snapshot_links(root: Path, *, strict: bool = True) -> Iterator[Path]:
 
 def _raise_walk_error(error: OSError) -> None:
     raise error
+
+
+def _copy_cli_snapshot(target: Path) -> None:
+    """Freeze the Engine-owned draft pointer and the exact archive it names."""
+    draft = target.parent.parent / "cli" / "draft" / target.name
+    pointer = draft / "cli-bundle.json"
+    try:
+        try:
+            payload = pointer.read_bytes()
+        except FileNotFoundError:
+            return
+        metadata = json.loads(payload)
+        if not isinstance(metadata, dict) or (
+            type(metadata.get("schema_version")) is not int or metadata["schema_version"] != 1
+        ):
+            raise ValueError("unsupported CLI snapshot schema")
+        archive, digest, size, codes, updated_at = (
+            metadata[key] for key in ("archive", "sha256", "size_bytes", "cli_codes", "updated_at")
+        )
+        if (
+            type(size) is not int or not 0 <= size <= _MAX_CLI_BUNDLE_BYTES
+            or not isinstance(codes, list) or any(not isinstance(code, str) or not code for code in codes)
+            or not isinstance(updated_at, str) or not updated_at.strip()
+        ):
+            raise ValueError("invalid CLI snapshot metadata")
+        if archive is None:
+            if digest is not None or size or codes:
+                raise ValueError("invalid empty CLI snapshot")
+        elif (
+            not isinstance(archive, str)
+            or not isinstance(digest, str)
+            or re.fullmatch(r"[a-f0-9]{64}", digest) is None
+            or archive != f"cli-bundle.{digest}.tar.gz"
+            or not size or not codes
+        ):
+            raise ValueError("invalid CLI snapshot archive metadata")
+        destination = target / "cli"
+        if destination.is_symlink():
+            raise ValueError("invalid CLI snapshot directory")
+        destination.mkdir(parents=True, exist_ok=True)
+        with TemporaryDirectory(dir=destination) as staging:
+            temporary = Path(staging)
+            if archive is not None:
+                source = draft / archive
+                if source.is_symlink() or not source.is_file():
+                    raise ValueError("CLI snapshot archive is unavailable")
+                staged_archive = temporary / archive
+                shutil.copyfile(source, staged_archive)
+                if staged_archive.stat().st_size != size:
+                    raise ValueError("CLI snapshot archive size changed")
+                os.replace(staged_archive, destination / archive)
+            staged_pointer = temporary / pointer.name
+            staged_pointer.write_bytes(payload)
+            os.replace(staged_pointer, destination / pointer.name)
+    except (KeyError, OSError, TypeError, ValueError) as error:
+        raise ServiceArtifactBuildError(
+            ServiceArtifactBuildErrorCode.SNAPSHOT_INVALID,
+            "无法复制草稿 CLI 快照，请检查引擎生成的快照后重试",
+        ) from error

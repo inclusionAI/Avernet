@@ -7,7 +7,6 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 from injector import inject
-from agentclaw.community.core.acli_clis.bundle_state import CliBundleState
 from agentclaw.community.core.service_bot.services.publish_flow.release_phase_mixin import ReleasePhaseMixin
 from agentclaw.community.core.digital_employee.contracts import DigitalEmployeePublicationProtocol
 
@@ -194,7 +193,7 @@ class PublishFlowService(
         publish_operation_repo: PublishOperationRepository,
         runtime_projector: BotRuntimeProjectorProtocol,
         runtime_layout_probe: RuntimeLayoutProbeServiceProtocol,
-        cli_bundle_state: CliBundleState | None = None,
+        cli_delivery_in_flight: Callable[[int], bool] | None = None,
         employee_publication_provider: Callable[[], DigitalEmployeePublicationProtocol] | None = None,
     ):
         """Initialize the flow processing service.
@@ -287,8 +286,8 @@ class PublishFlowService(
             provider_behaviors=self._provider_behaviors,
             runtime_projector=runtime_projector,
             runtime_layout_probe=runtime_layout_probe,
+            cli_delivery_in_flight=cli_delivery_in_flight,
             employee_publication_provider=employee_publication_provider,
-            cli_bundle_state=cli_bundle_state,
         )
 
         # Durable task queue: backend-driven advances (build+verify release, online

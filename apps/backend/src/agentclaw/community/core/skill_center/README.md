@@ -5,21 +5,18 @@ sync, repository sync, skill auth, propagation logging.
 
 ## Managed market CLI membership
 
-CLI packages have one source per Bot. An ordinary SkillSet reserves its member
-codes while inactive, and activation writes the Bot's installation desired
-state. The Default SkillSet draws from the YAML manifest and engine static
-defaults. Per-Bot exclusions suppress that source, and an ordinary Set can
+An ordinary SkillSet reserves its CLI member codes while inactive. Enabling
+the Set stages installs, and disabling it stages uninstalls while retaining
+membership. The Default Set draws from the YAML manifest and static engine
+defaults. Per-Bot exclusions suppress that source and let an ordinary Set
 claim an excluded code. Restoring Default requires releasing the ordinary
-claim first. Caller Identity uses the engine-filtered union of installations
-and Default supply. Committed CLI membership changes refresh the Bot's Caller
-aggregate while preserving its per-CLI overrides.
+claim first. The Caller aggregate uses the current engine's managed supply
+and Default codes, with per-CLI identity overrides preserved.
 
-CLI commands take the Bot mutation fence before locking their target Set.
-Runtime delivery for activation and deactivation begins after synchronous
-Skill/MCP projection succeeds. If that projection reports pending work, the
-desired state stays committed and repeating the Set command after the
-projection becomes available produces the CLI delivery. The CLI operations
-endpoint exposes the eventual runtime result.
+A CLI mutation first probes the target runtime, then takes the Bot mutation
+fence. Membership and per-package delivery intents commit together. CLI
+delivery can proceed when Skill/MCP projection is pending. The Engine reports
+actual installation, and failed deliveries can be retried individually.
 [Managed delivery](../acli_clis/README.md) ·
 [OpenAPI](../../../../../docs/openapi-v1/README.zh-CN.md)
 

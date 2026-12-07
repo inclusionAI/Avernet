@@ -40,14 +40,9 @@ This lookup does not broaden eligibility for ARCA-to-BaaS restart migration.
 
 ## Market CLI startup
 
-For OpenClaw, bootstrap resolves the device to the draft or to an exact release.
-New BaaS replicas carry their release locator in the stored deploy configuration
-so startup can resolve the frozen CLI set before the publish binding is committed.
-Earlier runtimes resolve through the draft, publish, or Caller binding.
-Draft uses the live market set and a reusable snapshot. Verify, Online and
-Caller use the frozen set and ensure its Passport grants before startup.
-A missing or unsigned snapshot leaves the desired set available for installation.
-An empty market set returns `market_cli_runtime: null`.
+Bootstrap reconciles Passport and returns the Default CLI manifest version,
+digest and CLI codes. Engine startup restores its market CLI snapshot from
+`<bot-data>` using the runtime stage or versioned migration path.
 
 ## Context Boundary
 
@@ -72,7 +67,6 @@ consumes:
   - "DeviceAccessor (models only)"
   - "Layout initialization confirmation implementation"
 internal_dependencies:
-  - agentclaw.community.core.acli_clis.bundle_state
   - agentclaw.community.core.mcp.services.cli_passport_scope
   - agentclaw.community.core.repository.protocols.chat
   - agentclaw.community.plugin_api.object_storage

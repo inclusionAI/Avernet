@@ -6,25 +6,21 @@ the same operations on the internal `/api/bots/...` routes for authenticated use
 Spec: `apps/backend/specs/2026-10-21-acli-cli-operations/spec.md` (builds on
 `apps/backend/specs/2026-10-15-openapi-v1-acli-clis/`).
 
-- **Personal Bots and service drafts use managed desired state.** A Direct
-  write commits CLI ownership, then creates or joins a delivery intent. An
-  active SkillSet publishes its CLI intents after synchronous Skill/MCP
-  projection succeeds. Deliveries and their keyed task wake commit together.
-- **One package runs per Bot and stage.** The managed worker drains persisted
-  intents, using the existing runtime operation and cancel tasks. Individual
-  failures preserve desired state and the operation history. When CLI supply
-  changes, the same transaction retires its unfinished intents so they cannot
-  resume when a later Skill/MCP projection is still pending. The
-  worker and retry route also check committed supply before submitting or
-  retrying an action. A successful projection can queue a fresh attempt after
-  supersession.
+- **CLI writes require a reachable runtime.** Personal Bots and service drafts
+  commit SkillSet ownership and delivery intents with the keyed worker wake
+  in the mutation transaction. The CLI batch can proceed independently of
+  Skill and MCP projection.
+- **One package runs per Bot and stage.** The worker drains persisted intents
+  using the existing runtime operation and cancel tasks. One failure leaves
+  successful packages in place and records the failed package for retry.
+  A later action for the same package supersedes the older intent.
 - **Operation IDs can be polled as soon as a package is queued.**
   `ac_acli_operation` links the public operation ID to the queue task once it
   is dispatched. A Direct request waits up to 30 s for the operation. An
   unfinished operation returns `202`. Verify and online retain their
   low-level operation semantics.
-- **Draft reads separate desired state, delivery and installation.** An
-  installed package without a managed or Default source is
+- **Draft reads separate desired state, delivery and installation.** Installation comes from
+  the Engine listing. An installed package without a managed or Default source is
   `legacy_runtime`. OpenClaw exposes tools in the former NAS ledger for
   observation. Its market installs and removals use the local runtime.
   SkillSet and background reconciliation process recorded delivery intents.
@@ -32,35 +28,17 @@ Spec: `apps/backend/specs/2026-10-21-acli-cli-operations/spec.md` (builds on
   the independent CLI scope. The worker verifies the grant before submitting
   an install. Capability removal and runtime uninstall retain the grant.
   Cancelling changes the operation and delivery status.
-- Database schema for managed delivery and ownership is in
+- Database schema for managed delivery and SkillSet membership is in
   [the incremental DDL](../skill_center/sql/2026_12_06_managed_cli.sql).
-- **Managed CLI snapshots use Bot-scoped object keys.** `CliBundlePacker`
-  archives the stage runtime's `/opt/agentclaw` under the CLI install lock and
-  uploads bundles up to 500 MiB via a short-lived, write-once signed PUT.
-  The backend confirms the object exists before writing the current pointer
-  under tenant, environment, Bot, stage and platform. Apply the
-  [bundle DDL](../skill_center/sql/2026_12_07_managed_cli_bundle.sql) on existing
-  databases. The repository normalizes stage names to uppercase and stores
-  sorted, unique CLI codes.
-- **Callers supply a resolved stage runtime.** `pack_and_record_for_bot`
-  maintains the personal Bot or draft pointer and clears it for an empty CLI
-  set. `pack_for_publish` returns verified metadata for the publish workflow.
-  The managed delivery worker seals once its draft queue drains and every
-  desired market CLI has a successful install. It clears the pointer for an
-  empty market set. Transfer failures are retried by the worker without
-  changing successful delivery rows. The default
-  command adapter uses the stage's BaaS Bot UUID and the same device affinity
-  as CLI delivery. BaaS can select a different device if the active device
-  set changes during packing. Its command provider must forward the PUT
-  credential through the command environment. Deployments can bind
-  `CliBundleCommandPort` for a fixed device or other runtimes and
-  `CliBundleUrlSignerProtocol` for a container-reachable object endpoint.
-  A store without signed PUT support skips packing.
-- **Service replica startup uses the release attached to the device.** The
-  BaaS device query projects a validated release locator and source Bot ID in
-  `extra_config.metadata.market_cli_release`. Bootstrap checks both against
-  its Bot and publish records before resolving the frozen bundle. The device
-  query continues to mask deployment configuration and provider properties.
+- **The Engine persists CLI snapshots.** Managed install and uninstall update
+  the Engine's draft under `<bot-data>/cli/draft/{engine}/`. Service Build
+  copies the Engine's pointer and the archive it references into the versioned
+  artifact. See the [publication boundary](../service_bot/README.md#market-cli-publication).
+- **Managed OpenClaw uninstall retries reconcile the snapshot.** The worker
+  submits the market name to the Adapter's exact uninstall endpoint even when
+  the local tool is already absent. The Adapter holds its change lock until
+  the snapshot is published. Deploy the Adapter route before enabling the
+  updated Backend worker for that runtime.
 - **The market is independent of Bot runtimes.** The OpenAPI list and detail
   use `CliMarketService` and `CLICenterPlugin`. The default catalog is empty.
   Community deployments can set `user_config.cli_center.registry_config_path`
@@ -76,11 +54,6 @@ provides:
   - AcliCliService
   - AcliCliServiceProtocol
   - ManagedCliDelivery
-  - CliBundlePacker
-  - CliBundleState
-  - CliBundlePackResult
-  - CliBundleCommandPort
-  - build_cli_bundle_oss_key
   - AcliMarketSearch
   - CliMarketService
   - CliMarketServiceProtocol
@@ -97,9 +70,7 @@ consumes:
   - "CollaboratorServiceProtocol (core.bot_collaborator) — who may read a bot's CLIs"
   - "DeviceAdapterTransport (plugin_api) — the hop to the engine's /api/cli/acli/* endpoints (teclaw: /api/v1/cli/acli/*)"
   - "TaskQueueService, HandlerRegistry, TaskQueueRepositoryProtocol (core.task_queue, core.repository) — the operations run as tasks"
-  - "DatabasePlugin (plugin_api) — the ac_acli_operation rows"
-  - "CliBundleRepositoryProtocol (core.repository) — the current Bot bundle pointer"
-  - "CliBundleUrlSignerProtocol (plugin_api) — signed transfer and object confirmation"
+  - "DatabasePlugin (plugin_api) — ac_acli_operation and ac_bot_cli_delivery"
   - "CLICenterPlugin (plugin_api) — public and published CLI catalog list and detail"
   - "HttpClient (plugin_api) — the general client, for the market's search API"
 consumed_by:

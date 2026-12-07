@@ -188,7 +188,8 @@ def test_existing_coding_bot_metadata_mutations_ignore_product_creation_matrix(
     assert updated["id"] == "set-1"
 
 
-def test_historical_bot_may_delete_an_inactive_skill_set_without_new_runtime_write():
+@pytest.mark.asyncio
+async def test_historical_bot_may_delete_an_inactive_skill_set_without_new_runtime_write():
     service = SkillSetManagementService(
         repository=_Repository(),
         bot_repo=_UnsupportedBots(),
@@ -204,7 +205,7 @@ def test_historical_bot_may_delete_an_inactive_skill_set_without_new_runtime_wri
         recovery=MagicMock(),
     )
 
-    service.delete_set(
+    await service.delete_set(
         bot_id="bot-1",
         owner_id="true-owner",
         user_id="true-owner",

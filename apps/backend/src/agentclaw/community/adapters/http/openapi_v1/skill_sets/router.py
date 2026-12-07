@@ -220,7 +220,7 @@ async def delete_skill_set(
         SkillSetManagementServiceProtocol
     ),
 ) -> Envelope[Deleted]:
-    service.delete_set(
+    await service.delete_set(
         bot_id=bot_id,
         owner_id=owner_id,
         user_id=user_id,

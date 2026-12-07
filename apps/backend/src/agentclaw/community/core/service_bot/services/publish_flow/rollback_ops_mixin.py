@@ -117,7 +117,7 @@ class RollbackOpsMixin:
         # longer silently ship the raw artifact (the single-config-slot hazard).
         version = f"{target_record.version}"
         delivery = self._ext_state.compose_stored(target_ext, PublishStage.ONLINE)
-        skills_env = service_publish_extra_envs(target_ext, bot, publish_id=target_publish_id, stage=PublishStage.ONLINE)
+        skills_env = service_publish_extra_envs(target_ext, bot)
         image_pin = self.resolve_publish_image_pin(
             target_record, device_provider=self.device_provider(bot)
         )

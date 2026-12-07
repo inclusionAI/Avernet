@@ -111,6 +111,27 @@ class SkillSetApplyService:
             )
         if not is_manifest_mcp_install():
             retry_mcp_codes = frozenset()
+        cli_options = {}
+        if self._cli_delivery is not None and scope.engine_type in ACLI_ENGINES:
+            current = self._repository.read_apply_snapshot(scope=scope, platform_default_codes=actual_policy)
+            current_sets = {item.name: (item.is_active, item.cli_codes) for item in current.sets if not item.is_default}
+            cli_changed = (
+                (direct_clis is not None and direct_clis != current.direct_cli_codes)
+                or bool(default_change.add_clis - current.cli_exclusions)
+                or bool(default_change.remove_clis & current.cli_exclusions)
+                or any(current_sets.get(name, (False, ()))[1] for name in remove_names)
+                or any(
+                    (target.cli_codes or current_sets.get(target.name, (False, ()))[1])
+                    and current_sets.get(target.name) != (target.is_active, target.cli_codes)
+                    for target in sets
+                )
+            )
+            if cli_changed:
+                await self._cli_delivery.probe_draft(bot)
+            cli_options = {
+                "cli_signal": self._cli_delivery.signal(bot, actor_id),
+                "cli_online": cli_changed,
+            }
         mutation_result = None
         delivered_mcp_codes = frozenset()
 
@@ -128,6 +149,7 @@ class SkillSetApplyService:
                 platform_default_codes=platform_default_codes,
                 mcp_catalog_entries=mcp_catalog_entries,
                 direct_clis=direct_clis,
+                **cli_options,
             )
 
         def committed(result: DesiredStateMutation) -> None:
@@ -151,7 +173,6 @@ class SkillSetApplyService:
                 on_committed=committed,
                 on_projection=projected,
                 record_projection_when_unchanged=bool(retry_mcp_codes),
-                deliver_clis_after_commit=True,
             )
         except Exception:
             if mutation_result is not None and mutation_result.changed:

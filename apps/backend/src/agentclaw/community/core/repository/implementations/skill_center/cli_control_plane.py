@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 from sqlalchemy.orm import Session
 
 from agentclaw.community.core.bot_collaborator.models import BotCollabLockModel
@@ -10,17 +12,15 @@ from agentclaw.community.core.caller_identity.contracts import (
     CallerLockEpochError,
 )
 from agentclaw.community.core.bot_management.addressing import stable_resource_owner_id
-from agentclaw.community.core.mcp.services.cli_defaults import ACLI_ENGINES, default_cli_items
+from agentclaw.community.core.mcp.services.cli_defaults import ACLI_ENGINES, cli_set_scope, default_cli_items
 from agentclaw.community.core.models.skill import SkillSet
 from agentclaw.community.core.repository.capability_desired_state_types import CliSetScope, DesiredStateMutation
 from agentclaw.community.core.repository.implementations.skill_center.bot_mutation_fence import (
     _begin_sqlite_write,
     require_locked_capability_bot,
 )
-from agentclaw.community.core.service_bot.types import PublishStage
 
 from agentclaw.community.core.skill_center.cli_models import (
-    BotCliInstallation,
     DefaultSkillSetCliExclusion,
     SkillSetCli,
 )
@@ -36,15 +36,12 @@ from agentclaw.community.core.skill_center.policies.capability_ownership import 
 from agentclaw.community.utils.avernet_tenant import get_current_avernet_tenant
 from agentclaw.community.utils.env_utils import get_current_env
 
-from .cli_delivery_model import BotCliDelivery
+from .cli_delivery_model import (
+    SUPERSEDED_DELIVERY_ERROR,
+    cli_delivery_rows,
+    stage_cli_deliveries,
+)
 from .default_skillset_projection import global_default_scope
-
-
-def cli_installations(session, *, bot_id: str, owner_id: str, env: str | None = None):
-    return session.query(BotCliInstallation).filter_by(
-        avernet_tenant=get_current_avernet_tenant(), env=env or get_current_env(),
-        bot_id=bot_id, owner_id=owner_id,
-    )
 
 
 def cli_members(session, set_id: int):
@@ -79,33 +76,12 @@ def read_default_cli_exclusions(session, scope: CliSetScope, *, set_id: int | No
     return {row.cli_code for row in query.filter(DefaultSkillSetCliExclusion.skill_set_id.in_(selected))}
 
 
-def set_cli_installed(session, *, bot_id: str, owner_id: str, cli_code: str, installed: bool) -> bool:
-    existing = cli_installations(session, bot_id=bot_id, owner_id=owner_id).filter_by(
-        cli_code=cli_code,
-    ).one_or_none()
-    if installed and existing is None:
-        session.add(BotCliInstallation(
-            avernet_tenant=get_current_avernet_tenant(), env=get_current_env(),
-            bot_id=bot_id, owner_id=owner_id, cli_code=cli_code,
-        ))
-        return True
-    if not installed and existing is not None:
-        session.delete(existing)
-        return True
-    return False
-
-
-def supersede_cli_deliveries(
-    session: Session, bot_pk: int, changed_codes: set[str],
-) -> None:
-    """Retire unfinished intents for CLI supply that changed under the Bot fence."""
-    if not changed_codes:
-        return
-    rows = session.query(BotCliDelivery).filter_by(
-        env=get_current_env(), bot_pk=bot_pk, stage=PublishStage.DRAFT,
-    ).filter(BotCliDelivery.cli_code.in_(changed_codes), BotCliDelivery.status != "succeeded")
-    for row in rows:
-        row.mark_superseded()
+def delivery_install_codes(session: Session, bot_pk: int) -> set[str]:
+    """Latest install intents, used for Direct ownership and Apply diffs."""
+    return {
+        row.cli_code for row in cli_delivery_rows(session, bot_pk).filter_by(desired_action="install")
+        if row.last_error != SUPERSEDED_DELIVERY_ERROR
+    }
 
 
 class CliControlPlaneCommands:
@@ -152,13 +128,24 @@ class CliControlPlaneCommands:
                 for member in cli_members(session, int(target.id)).order_by(SkillSetCli.cli_code)
             ]
 
-    def list_installed_clis(self, *, bot_id: str, owner_id: str) -> set[str]:
+    def list_managed_cli_codes(self, *, scope: CliSetScope, bot_pk: int) -> set[str]:
         with self._db.orm_session() as session:
-            return {str(row.cli_code) for row in cli_installations(session, bot_id=bot_id, owner_id=owner_id)}
+            claims = self._scope(
+                session.query(SkillSetCli.cli_code, SkillSet.engine_type, SkillSet.is_active), SkillSet,
+            ).join(SkillSetCli, SkillSet.id == SkillSetCli.skill_set_id).filter(
+                self._owned_set_scope(bot_id=scope.bot_id, owner_id=scope.owner_id, engine_type=None),
+                SkillSet.is_default == 0,
+                SkillSetCli.avernet_tenant == get_current_avernet_tenant(),
+                SkillSetCli.env == get_current_env(),
+            ).all()
+            direct = delivery_install_codes(session, bot_pk) - {code for code, _, _ in claims}
+            return direct | {
+                code for code, engine, active in claims if active and engine == scope.engine_type
+            }
 
     def mutate_set_cli(
         self, *, scope: CliSetScope, set_id: str, cli_code: str, present: bool,
-        user_id: str, metadata: dict,
+        user_id: str, metadata: dict, cli_signal: Callable[[Session], None] | None = None,
     ) -> DesiredStateMutation:
         with self._skill_mutation_session() as session:
             bot = require_locked_capability_bot(session, bot_id=scope.bot_id, entity_id=scope.owner_id)
@@ -167,36 +154,23 @@ class CliControlPlaneCommands:
             target = self._set(session, set_id=set_id, locked=True, **scope.set_arguments())
             before = self._snapshot(session, scope.bot_id, scope.owner_id, engine_type=scope.engine_type)
             defaults = default_cli_items(bot.to_dict())
-            supply_changed = False
+            direct = cli_code in delivery_install_codes(session, int(bot.id))
             if target.is_default:
-                installed = self._cli_installed(session, scope, cli_code)
-                was_desired = installed or (
-                    cli_code in defaults and cli_code not in self._excluded_cli_codes(session, scope)
-                )
-                changed = self._mutate_default_cli(session, scope, int(target.id), cli_code, present, defaults)
-                active_changed = changed
-                if changed:
-                    still_desired = installed or cli_code not in self._excluded_cli_codes(session, scope)
-                    supply_changed = was_desired != still_desired
+                before_excluded = self._excluded_cli_codes(session, scope)
+                changed = self._mutate_default_cli(session, scope, int(target.id), cli_code, present, defaults, direct)
+                supply_changed = cli_code in (before_excluded ^ self._excluded_cli_codes(session, scope))
             else:
                 changed = self._mutate_ordinary_cli(
-                    session, scope, int(target.id), cli_code, present, user_id, metadata, defaults,
+                    session, scope, int(target.id), cli_code, present, user_id, metadata, defaults, direct,
                 )
-                active_changed = bool(target.is_active and changed)
-                if active_changed:
-                    supply_changed = set_cli_installed(
-                        session, bot_id=scope.bot_id, owner_id=scope.owner_id,
-                        cli_code=cli_code, installed=present,
-                    )
-            if supply_changed:
-                supersede_cli_deliveries(session, int(bot.id), {cli_code})
-            deliver = active_changed and scope.engine_type in ACLI_ENGINES
-            return DesiredStateMutation(
-                {"cli_code": cli_code}, changed, before,
-                cli_actions=((cli_code, "install" if present else "uninstall"),) if deliver else (),
-            )
+                supply_changed = bool(target.is_active and changed)
+            actions = ((cli_code, "install" if present else "uninstall"),) if (
+                supply_changed and scope.engine_type in ACLI_ENGINES
+            ) else ()
+            stage_cli_deliveries(session, int(bot.id), actions, cli_signal)
+            return DesiredStateMutation({"cli_code": cli_code}, changed, before, cli_actions=actions)
 
-    def _mutate_default_cli(self, session, scope, set_id, cli_code, present, defaults) -> bool:
+    def _mutate_default_cli(self, session, scope, set_id, cli_code, present, defaults, direct) -> bool:
         if cli_code not in defaults:
             raise SkillSetControlPlaneNotFoundError()
         exclusion = cli_exclusions(session, bot_id=scope.bot_id, owner_id=scope.owner_id).filter_by(
@@ -207,7 +181,7 @@ class CliControlPlaneCommands:
             require_can_join_set(
                 is_directly_active=(
                     not any(owner.is_active for owner in sets)
-                    and self._cli_installed(session, scope, cli_code)
+                    and direct
                 ),
                 is_in_another_set=bool(sets),
                 cli_owner=next(iter(sets), None),
@@ -222,14 +196,14 @@ class CliControlPlaneCommands:
             return True
         return False
 
-    def _mutate_ordinary_cli(self, session, scope, set_id, cli_code, present, user_id, metadata, defaults) -> bool:
+    def _mutate_ordinary_cli(self, session, scope, set_id, cli_code, present, user_id, metadata, defaults, direct) -> bool:
         member = cli_members(session, set_id).filter_by(cli_code=cli_code).one_or_none()
         if present and member is None:
             sets = self._ordinary_cli_claims(session, scope, cli_code)
             require_can_join_set(
                 is_directly_active=(
                     not any(owner.is_active for owner in sets)
-                    and self._cli_installed(session, scope, cli_code)
+                    and direct
                 ),
                 is_in_another_set=bool(sets) or (
                     cli_code in defaults and cli_code not in self._excluded_cli_codes(session, scope)
@@ -246,15 +220,10 @@ class CliControlPlaneCommands:
             return True
         return False
 
-    @staticmethod
-    def _cli_installed(session, scope: CliSetScope, cli_code: str) -> bool:
-        return cli_installations(session, bot_id=scope.bot_id, owner_id=scope.owner_id).filter_by(
-            cli_code=cli_code,
-        ).count() > 0
-
     def mutate_direct_cli(
         self, *, bot: dict, cli_code: str, installed: bool, actor_id: str, lock_epoch: int | None,
-    ) -> bool:
+        runtime_installed: bool, cli_signal: Callable[[Session], None],
+    ) -> str:
         bot_id = str(bot["bot_id"])
         owner_id = stable_resource_owner_id(bot)
         with self._db.transactional_orm_session() as session:
@@ -273,19 +242,23 @@ class CliControlPlaneCommands:
                 raise CallerIdentityPermissionError
             if locked.id != bot["id"] or locked.active_engine != bot["active_engine"]:
                 raise SkillSetControlPlaneConflictError("SKILL_SET_STATE_CHANGED_RETRY")
-            scope = CliSetScope(bot_id, owner_id, str(locked.active_engine), ())
+            scope = cli_set_scope(locked.to_dict())
             set_claims = self._ordinary_cli_claims(session, scope, cli_code)
             # ADR 0018: an existing Direct installation (e.g. exclusion + Installation
             # created by Manifest) may be updated or removed via Direct API, while
             # creating a Direct installation of a platform default from scratch stays blocked.
-            already_direct = not set_claims and self._cli_installed(session, scope, cli_code)
+            already_direct = (
+                not set_claims
+                and cli_code in self._excluded_cli_codes(session, scope)
+                and cli_code in delivery_install_codes(session, int(locked.id))
+            )
             require_direct_cli_control_allowed(
                 platform_default=cli_code in default_cli_items(locked.to_dict()) and not already_direct,
                 set_managed=bool(set_claims),
             )
-            changed = set_cli_installed(
-                session, bot_id=bot_id, owner_id=owner_id, cli_code=cli_code, installed=installed,
+            action = "install" if installed else "uninstall"
+            result = stage_cli_deliveries(
+                session, int(locked.id), ((cli_code, action),), cli_signal,
+                refresh=runtime_installed != installed,
             )
-            if changed:
-                supersede_cli_deliveries(session, int(locked.id), {cli_code})
-            return changed
+            return result[cli_code].last_operation_id

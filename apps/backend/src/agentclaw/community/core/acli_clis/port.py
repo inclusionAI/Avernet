@@ -86,7 +86,7 @@ class AcliPort(Protocol):
 
     @abstractmethod
     async def submit(
-        self, runtime: AcliRuntime, *, action: AcliAction, name: str
+        self, runtime: AcliRuntime, *, action: AcliAction, name: str, exact_name: bool = False
     ) -> EngineOperation:
         """Start an ``install`` or ``uninstall`` of ``name`` without waiting for it."""
         ...

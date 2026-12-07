@@ -212,23 +212,15 @@ async def test_successful_retry_clears_stale_build_error_fields() -> None:
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("packed_codes", [("a-cli", "z-cli"), ("old-cli",), None])
-async def test_build_commits_frozen_market_set_with_or_without_matching_bundle(packed_codes):
-    from agentclaw.community.core.acli_clis.bundle_state import CliBundleState
-    from agentclaw.community.core.repository.cli_bundle_types import CliBundleRecord
+async def test_build_rejects_in_flight_cli_delivery_before_projection() -> None:
+    producer = _Producer(filesystem=False)
+    in_flight = Mock(return_value=True)
+    runner, ext_state, projector, _ = _runner(producer, cli_delivery_in_flight=in_flight)
 
-    capabilities, bundles = Mock(), Mock()
-    capabilities.list_installed_clis.return_value = {"z-cli", "a-cli"}
-    bundles.get.return_value = (
-        CliBundleRecord("default", "dev", 1, "draft", "linux-amd64-arca-openclaw",
-                        "a" * 64, "bundle-key", "gzip", 1024, packed_codes)
-        if packed_codes is not None else None
-    )
-    runner, ext_state, _, _ = _runner(
-        _Producer(filesystem=False), cli_bundle_state=CliBundleState(capabilities, bundles),
-    )
-    await runner.build(publish_record=_record(), operator="owner")
-    metadata = ext_state.commit_built_artifact.call_args.kwargs["ext"]["managed_cli"]
-    assert metadata["frozen_cli_codes"] == ["a-cli", "z-cli"]
-    assert metadata["bundle_cli_codes"] == list(packed_codes or ())
-    assert metadata["bundle_sha256"] == ("a" * 64 if packed_codes is not None else None)
+    result = await runner.build(_record(), "owner")
+
+    assert result.status == PublishStatus.FAILED
+    in_flight.assert_called_once_with(_record().source_bot_pk)
+    projector.project.assert_not_awaited()
+    assert not producer.requests
+    ext_state.commit_built_artifact.assert_not_called()

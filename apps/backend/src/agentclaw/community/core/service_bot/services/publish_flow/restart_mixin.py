@@ -350,7 +350,7 @@ class RestartMixin:
             # STORED overrides slot: reproduce what was promoted (not a live re-fetch),
             # so restarting a non-latest stage never delivers another stage's channels.
             delivery = self._ext_state.compose_stored(publish_record.ext or {}, stage_enum)
-            skills_env = service_publish_extra_envs(publish_record.ext, bot, publish_id=publish_id, stage=stage_enum)
+            skills_env = service_publish_extra_envs(publish_record.ext, bot)
             image_pin = self.resolve_publish_image_pin(
                 publish_record, device_provider=self.device_provider(bot)
             )

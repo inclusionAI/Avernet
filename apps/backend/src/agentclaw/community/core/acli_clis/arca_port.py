@@ -76,10 +76,13 @@ class ArcaAcliPort(AcliPort):
         self._transport = transport
 
     async def submit(
-        self, runtime: AcliRuntime, *, action: AcliAction, name: str
+        self, runtime: AcliRuntime, *, action: AcliAction, name: str, exact_name: bool = False
     ) -> EngineOperation:
+        path = _SUBMIT_PATHS[action]
+        if exact_name and action == AcliAction.UNINSTALL:
+            path += "/exact"
         envelope = await self._invoke(
-            runtime, "POST", _SUBMIT_PATHS[action],
+            runtime, "POST", path,
             body={"name": name, "async": True}, timeout=SUBMIT_TIMEOUT_SECONDS,
         )
         return _operation_of(envelope)

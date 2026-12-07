@@ -14,7 +14,7 @@ if TYPE_CHECKING:
     from agentclaw.community.plugin_api.sandbox_runtime import SandboxRuntimeClient
 
 from agentclaw.community.core.repository.protocols.bot import BotRepository
-from agentclaw.community.core.devices.services.cli_bootstrap import CliScopeReconcilerProtocol, MarketCliBootstrap, reconcile_cli_bootstrap_scope
+from agentclaw.community.core.devices.services.cli_bootstrap import CliScopeReconcilerProtocol, reconcile_cli_bootstrap_scope
 from agentclaw.community.core.devices.errors import (
     DeviceNotFoundError,
     DeviceServiceError,
@@ -130,7 +130,6 @@ class DeviceServiceRouter(DeviceProviderRouterMixin, DeviceService):
         publish_repo: BotPublishRepositoryProtocol | None = None,
         bot_repo: BotRepository | None = None,
         cli_scope_reconciler: CliScopeReconcilerProtocol | None = None,
-        market_cli_bootstrap: MarketCliBootstrap | None = None,
     ) -> None:
         """初始化设备服务路由器.
 
@@ -174,7 +173,6 @@ class DeviceServiceRouter(DeviceProviderRouterMixin, DeviceService):
         self._publish_repo = publish_repo
         self._bot_repo = bot_repo
         self._cli_scope_reconciler = cli_scope_reconciler
-        self._market_cli_bootstrap = market_cli_bootstrap
         # 惰性构造的多实例读取服务（§1）。
         self._instance_svc: DeviceInstanceService | None = None
 
@@ -706,11 +704,6 @@ class DeviceServiceRouter(DeviceProviderRouterMixin, DeviceService):
         cli_bootstrap = reconcile_cli_bootstrap_scope(
             self._cli_scope_reconciler, bot=bot, device_id=device_id, bot_id=bot_id, logger=logger
         )
-
-        if self._market_cli_bootstrap is not None:
-            cli_bootstrap["market_cli_runtime"] = self._market_cli_bootstrap.resolve(
-                bot=bot, device_id=device_id, binding=record,
-            )
 
         # ========== 步骤 3: 取 agent_code ==========
         from agentclaw.community.core.bot_management.utils import resolve_agent_code

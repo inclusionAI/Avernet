@@ -86,11 +86,12 @@ async def test_uninstall_and_cancel_paths() -> None:
     port = _port(transport)
 
     await port.submit(RUNTIME, action=AcliAction.UNINSTALL, name="x")
+    await port.submit(RUNTIME, action=AcliAction.UNINSTALL, name="x", exact_name=True)
     await port.cancel(RUNTIME, action=AcliAction.INSTALL, name="x")
     await port.cancel(RUNTIME, action=AcliAction.UNINSTALL, name="x")
 
     assert [c[2] for c in transport.calls] == [
-        UNINSTALL_PATH, f"{INSTALL_PATH}/cancel", f"{UNINSTALL_PATH}/cancel",
+        UNINSTALL_PATH, f"{UNINSTALL_PATH}/exact", f"{INSTALL_PATH}/cancel", f"{UNINSTALL_PATH}/cancel",
     ]
 
 

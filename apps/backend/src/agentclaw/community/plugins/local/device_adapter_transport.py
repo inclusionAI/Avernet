@@ -137,11 +137,12 @@ class InMemoryDeviceAdapterTransport(MockSeam, DeviceAdapterTransport):
                 "success": False, "error": "not_active", "message": "nothing is running",
                 "data": None,
             }))
-        if path not in ("/api/cli/acli/install", "/api/cli/acli/uninstall"):
+        if path not in ("/api/cli/acli/install", "/api/cli/acli/uninstall", "/api/cli/acli/uninstall/exact"):
             return {"success": False, "error": "unsupported_route"}
         self._seq += 1
         op: dict[str, Any] = {
-            "id": f"{self._seq:032x}", "action": path.rsplit("/", 1)[-1], "name": name,
+            "id": f"{self._seq:032x}", "action": "install" if path.endswith("/install") else "uninstall",
+            "name": name,
             "state": "succeeded", "result": None, "error": None,
         }
         if op["action"] == "install":

@@ -239,7 +239,7 @@ async def test_admin_cannot_edit_a_resource_not_in_target_bot(cross_world, resou
     from agentclaw.community.core.caller_identity.contracts import CallerCliNotFoundError, CallerMcpNotFoundError
 
     cross_world.service._mcp_provider.collect_bot_active_mcps.return_value = []
-    cross_world.cli_capabilities.list_installed_clis.return_value = set()
+    cross_world.cli_capabilities.list_managed_cli_codes.return_value = set()
     error = CallerMcpNotFoundError if resource == "mcp" else CallerCliNotFoundError
     with pytest.raises(error):
         await _update(cross_world, resource, actor_id="admin")

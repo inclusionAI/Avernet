@@ -14,22 +14,12 @@ from agentclaw.community.core.skill_center.policies.capability_ownership import 
 
 from .cli_control_plane import (
     cli_exclusions,
-    cli_installations,
+    delivery_install_codes,
     cli_members,
-    set_cli_installed,
 )
 
 
-def read_apply_cli_facts(session, scope, defaults, owned_scope):
-    installations = frozenset(
-        row.cli_code
-        for row in cli_installations(
-            session,
-            bot_id=scope.bot_id,
-            owner_id=scope.owner_id,
-            env=scope.env,
-        )
-    )
+def read_apply_cli_facts(session, scope, defaults, owned_scope, bot_pk):
     exclusions = frozenset(
         (int(row.skill_set_id), row.cli_code)
         for row in cli_exclusions(session, bot_id=scope.bot_id, owner_id=scope.owner_id)
@@ -37,7 +27,7 @@ def read_apply_cli_facts(session, scope, defaults, owned_scope):
     )
     # Ordinary ownership survives engine switches and deactivation.
     claims = (
-        session.query(SkillSetCli.skill_set_id, SkillSetCli.cli_code)
+        session.query(SkillSetCli.skill_set_id, SkillSetCli.cli_code, SkillSet.engine_type, SkillSet.is_active)
         .join(SkillSet, SkillSet.id == SkillSetCli.skill_set_id)
         .filter(
             owned_scope,
@@ -49,10 +39,13 @@ def read_apply_cli_facts(session, scope, defaults, owned_scope):
         )
         .all()
     )
+    installs = delivery_install_codes(session, bot_pk) if bot_pk is not None else set()
+    direct = installs - {code for _, code, _, _ in claims} - default_cli_supply(scope, exclusions)
+    active = {code for _, code, engine, enabled in claims if enabled and engine == scope.engine_type}
     return (
-        installations,
+        frozenset(direct | active),
         exclusions,
-        frozenset((int(set_id), str(code)) for set_id, code in claims),
+        frozenset((int(set_id), str(code)) for set_id, code, _, _ in claims),
     )
 
 
@@ -120,17 +113,6 @@ def change_cli_exclusions(session, scope, before, after):
                 skill_set_id=set_id,
                 cli_code=code,
             )
-        )
-
-
-def reconcile_cli_installations(session, scope, before, after):
-    for code in sorted(before ^ after):
-        set_cli_installed(
-            session,
-            bot_id=scope.bot_id,
-            owner_id=scope.owner_id,
-            cli_code=code,
-            installed=code in after,
         )
 
 

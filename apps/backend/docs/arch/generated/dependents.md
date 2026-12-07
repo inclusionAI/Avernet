@@ -27,8 +27,7 @@ modules that import it. Built from the actual import graph.
 
 - `agentclaw.community.api`
 - `agentclaw.community.core.apply_engine`
-- `agentclaw.community.core.devices`
-- `agentclaw.community.core.service_bot`
+- `agentclaw.community.core.repository`
 - `agentclaw.community.core.skill_center`
 
 ## `agentclaw.community.core.agentswarm`
@@ -266,7 +265,6 @@ _No dependents in the boundary-significant set._
 - `agentclaw.community.core.bot_management`
 - `agentclaw.community.core.bot_overview`
 - `agentclaw.community.core.desktop_bot`
-- `agentclaw.community.core.devices`
 - `agentclaw.community.core.repository`
 - `agentclaw.community.core.skill_center`
 

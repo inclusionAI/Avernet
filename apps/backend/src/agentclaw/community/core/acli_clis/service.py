@@ -39,7 +39,6 @@ from agentclaw.community.core.acli_clis.errors import (
     AcliRequestRejectedError,
     AcliStageNotAllowedError,
     CliDeliveryNotRetryableError,
-    CliDeliverySupersededError,
 )
 from agentclaw.community.core.acli_clis.managed_delivery import ManagedCliDelivery
 from agentclaw.community.core.mcp.services.cli_defaults import ACLI_ENGINES, cli_set_scope, default_cli_items
@@ -180,7 +179,7 @@ class AcliCliService(AcliCliServiceProtocol):
             excluded, desired, deliveries = await asyncio.gather(
                 asyncio.to_thread(self._capabilities.excluded_default_cli_codes, scope=scope),
                 asyncio.to_thread(
-                    self._capabilities.list_installed_clis, bot_id=scope.bot_id, owner_id=scope.owner_id,
+                    self._capabilities.list_managed_cli_codes, scope=scope, bot_pk=int(bot["id"]),
                 ),
                 asyncio.to_thread(self._managed.repository.list, bot_pk=int(bot["id"]), stage=runtime.stage),
             )
@@ -281,6 +280,8 @@ class AcliCliService(AcliCliServiceProtocol):
             return await self._change_managed(
                 bot, runtime, actor_id, cli_code, AcliAction.INSTALL, lock_epoch=lock_epoch, run_async=run_async,
             )
+        if self._managed is not None:
+            await self._managed.probe(runtime)
         identity_mode = await asyncio.to_thread(self._kept_identity, bot, cli_code)
         payload = self._payload(
             bot, runtime, entity_id=entity_id, actor_id=actor_id, kind=OperationKind.OPERATION,
@@ -311,6 +312,8 @@ class AcliCliService(AcliCliServiceProtocol):
             )
         if cli_code in self._default_codes(bot):
             raise AcliDefaultCliError(cli_code)
+        if self._managed is not None:
+            await self._managed.probe(runtime)
         payload = self._payload(
             bot, runtime, entity_id=entity_id, actor_id=actor_id, kind=OperationKind.OPERATION,
             action=AcliAction.UNINSTALL, cli_code=cli_code,
@@ -325,19 +328,15 @@ class AcliCliService(AcliCliServiceProtocol):
         if catalog_cli_code({"cli_code": cli_code}) != cli_code:
             raise AcliRequestRejectedError("invalid_input", "CLI code must be a bare package name")
         assert self._capabilities is not None and self._managed is not None
-        await asyncio.to_thread(
+        installed = await self._managed.probe(runtime)
+        operation_id = await asyncio.to_thread(
             self._capabilities.mutate_direct_cli,
             bot=dict(bot), cli_code=cli_code, installed=action == AcliAction.INSTALL,
-            actor_id=actor_id, lock_epoch=lock_epoch,
+            actor_id=actor_id, lock_epoch=lock_epoch, runtime_installed=cli_code in installed,
+            cli_signal=self._managed.signal(bot, actor_id),
         )
-        await asyncio.to_thread(self._managed.recompute_caller, bot)
-        items = await self._managed.queue(
-            bot=dict(bot), actions=((cli_code, action.value),),
-            actor_id=actor_id, explicit=True,
-        )
-        if cli_code not in items:
-            raise CliDeliverySupersededError
-        view = await asyncio.to_thread(self._view_of_id, items[cli_code].operation_id)
+        await self._managed.committed(bot=bot, actions=((cli_code, action.value),))
+        view = await asyncio.to_thread(self._view_of_id, operation_id)
         return await self._answer(view, runtime, run_async=run_async, deadline=deadline)
 
     async def retry(
@@ -348,6 +347,7 @@ class AcliCliService(AcliCliServiceProtocol):
         runtime = self._runtime(bot, stage)
         if self._managed is None or runtime.stage != PublishStage.DRAFT:
             raise CliDeliveryNotRetryableError
+        await self._managed.probe_draft(bot)
         delivery = await asyncio.to_thread(self._managed.retry, bot=dict(bot), code=cli_code, actor_id=actor_id)
         return AcliOutcome(operation=await asyncio.to_thread(self._view_of_id, delivery.operation_id))
 

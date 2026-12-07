@@ -145,6 +145,7 @@ class Engine:
         self.active: dict[str, str] = {}
         self.op_stage: dict[str, str] = {}
         self.calls: list[tuple] = []
+        self.exact_uninstalls: list[str] = []
         #: The ``AcliRuntime.engine`` of every call, in order.
         self.engines: list[str] = []
         #: When set, a submitted operation ends at once with this outcome.
@@ -157,9 +158,13 @@ class Engine:
         if queue:
             raise queue.pop(0)
 
-    async def submit(self, runtime: AcliRuntime, *, action: str, name: str) -> EngineOperation:
+    async def submit(
+        self, runtime: AcliRuntime, *, action: str, name: str, exact_name: bool = False,
+    ) -> EngineOperation:
         self.engines.append(runtime.engine)
         self.calls.append(("submit", runtime.stage, action, name))
+        if action == AcliAction.UNINSTALL and exact_name:
+            self.exact_uninstalls.append(name)
         self._raise("submit")
         active = self.active.get(runtime.stage)
         if active is not None:

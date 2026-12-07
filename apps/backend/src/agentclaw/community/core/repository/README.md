@@ -185,8 +185,6 @@ provides:
   - OwnerHandoffRepository
   - BuildIgnoreRepository
   - BuildIgnoreRepositoryProtocol
-  - CliBundleRepository
-  - CliBundleRepositoryProtocol
   - BotCommonConfigRepository
   - BotCommonConfigRepositoryProtocol
   - DigitalEmployeeRepository
@@ -415,6 +413,9 @@ consumes:
   - get_server_host               # ditto
   - get_current_avernet_tenant    # tenant scoping (utils.avernet_tenant)
 internal_dependencies:
+  - agentclaw.community.core.acli_clis.errors  # Reject CLI capability writes when the runtime probe was unavailable
+  - agentclaw.community.core.acli_clis.operations  # Operation kind recorded with the durable CLI delivery
+  - agentclaw.community.core.acli_clis.repository.models  # Allocate the CLI operation ID in the capability transaction
   - agentclaw.community.core.mcp.services.cli_defaults
   - agentclaw.community.core.base  # Declarative ORM base for Todo persistence models
   - agentclaw.community.utils.avernet_tenant_guard  # Tenant column guard for Todo ORM models

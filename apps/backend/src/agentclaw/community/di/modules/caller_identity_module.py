@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from injector import Binder, Injector, Module, inject, provider, singleton
-from agentclaw.community.core.repository.protocols.publishing import BotPublishRepositoryProtocol
 from agentclaw.community.core.caller_identity.expiry_correction import CallerExpiryCorrectionService
 from agentclaw.community.core.caller_identity.protocols import CallerExpiryCorrectionServiceProtocol
 
@@ -196,7 +195,7 @@ class CallerIdentityModule(Module):
             repository=repository,
             mcp_sync_service=mcp_sync_service,
             cli_scope_reconciler=cli_scope_reconciler,
-            cli_collector=BotCliCollector(capabilities, lambda: injector.get(BotPublishRepositoryProtocol)),
+            cli_collector=BotCliCollector(capabilities),
             collaborator_service=collaborator_service,
             session_validator=session_validator,
             bcs_caller_sync=bcs_caller_sync,

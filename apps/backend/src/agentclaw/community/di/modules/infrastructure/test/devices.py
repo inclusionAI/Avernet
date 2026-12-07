@@ -23,7 +23,6 @@ from typing import Callable, cast  # noqa: UP035 - injector binding key must mat
 
 from injector import Binder, Injector, Module, inject, provider, singleton
 
-from agentclaw.community.core.devices.services.cli_bootstrap import MarketCliBootstrap
 from agentclaw.community.api.baas_service import BaasServiceProtocol
 from agentclaw.community.core.bot_management.token_vault import TokenVault
 from agentclaw.community.core.repository.protocols.bot import BotRepository
@@ -127,7 +126,6 @@ class TestDevicesModule(Module):
         passport_plugin: PassportPlugin,
         sandbox_client: SandboxRuntimeClient,
         cli_scope_reconciler: CliPassportScopeReconciler,
-        market_cli_bootstrap: MarketCliBootstrap,
         layout_confirmation: LayoutInitializationConfirmationProtocol,
     ) -> DeviceService:
         """Local-only ``DeviceServiceRouter`` build (singlebox via BaaS)."""
@@ -170,7 +168,6 @@ class TestDevicesModule(Module):
             passport_plugin=passport_plugin,
             sandbox_client=sandbox_client,
             cli_scope_reconciler=cli_scope_reconciler,
-            market_cli_bootstrap=market_cli_bootstrap,
         )
 
     @singleton

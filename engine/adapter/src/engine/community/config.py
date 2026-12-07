@@ -8,7 +8,9 @@ Engine 通用配置
 """
 
 import json
+import logging
 import os
+import re
 import shlex
 from dataclasses import dataclass
 from enum import StrEnum
@@ -42,6 +44,33 @@ DEFAULT_MAX_CONNECTIONS = 0
 #: Engine-owned market CLI runtime. The bootloader adds this bin to PATH.
 ACLI_INSTALL_DIR = "/opt/agentclaw/bin"
 ACLI_LEGACY_INSTALL_DIR = "/home/admin/.agentclaw/bin"
+ACLI_BOT_DATA_ROOTS = (Path("/opt/nfs/bot-data"), Path("/home/admin/nfs/bot-data"))
+
+
+def find_acli_draft_dir() -> Path | None:
+    if os.getenv("MIGRATION_PATH") or os.getenv("SOURCE_DIR"):
+        return None
+    stage = os.getenv("STAGE", "").partition("-")[0].lower()
+    if os.getenv("BOT_TYPE") != "personal" and stage in {"verify", "online", "caller"}:
+        return None
+    override = os.getenv("AGENTCLAW_BOT_DATA_ROOT")
+    if override:
+        root = Path(override) if Path(override).is_dir() else None
+    else:
+        root = next((candidate for candidate in ACLI_BOT_DATA_ROOTS if os.path.ismount(candidate)), None)
+    if root is None:
+        logging.getLogger("engine.acli").warning(
+            "market_cli_bot_data_missing action=continue_local_installation"
+        )
+        return None
+    engine = _resolve_default_engine()
+    if not re.fullmatch(r"[A-Za-z0-9_-]+", engine):
+        raise ValueError("invalid market CLI engine")
+    root = root.resolve()
+    draft = root / "cli" / "draft" / engine
+    if draft.resolve() != draft:
+        raise ValueError("invalid market CLI Draft snapshot path")
+    return draft
 
 
 @dataclass(frozen=True)

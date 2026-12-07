@@ -4,8 +4,11 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import signal
 import subprocess
+import sys
 import time
+from pathlib import Path
 
 import pytest
 from engine.community.core.acli import operations as ops_module
@@ -225,23 +228,39 @@ async def test_wait_returns_the_running_operation_after_its_timeout(slot, monkey
 async def test_a_restart_marks_running_operations_interrupted_and_kills_acli(
     fake_acli, tmp_path, monkeypatch
 ):
-    runner, _ = fake_acli
+    runner, calls = fake_acli
     store_dir = tmp_path / "operations"
     monkeypatch.setenv("FAKE_ACLI_MODE", "sleep")
     leftover = subprocess.Popen(
         [runner.executable, "install", "dataphin"], start_new_session=True,
         stdout=subprocess.DEVNULL,
     )
-    store_dir.mkdir()
-    (store_dir / ("a" * 32 + ".json")).write_text(json.dumps({
-        "id": "a" * 32, "action": "install", "name": "dataphin", "state": "running",
-        "started_at": "2026-10-21T00:00:00Z", "pgid": leftover.pid, "was_installed": False,
-    }))
+    try:
+        await _until(calls)
+        if sys.platform != "linux":
+            # Exercise the real process-group kill on hosts without Linux procfs.
+            read_bytes = Path.read_bytes
 
-    op = AcliOperations(runner, OperationStore(store_dir)).get("a" * 32)
+            def read_cmdline(path):
+                if path == Path(f"/proc/{leftover.pid}/cmdline"):
+                    return f"{sys.executable}\0{runner.executable}\0".encode()
+                return read_bytes(path)
 
-    assert (op.state, op.error["code"], op.pgid) == ("interrupted", "interrupted", None)
-    assert leftover.wait(timeout=5) != 0
+            monkeypatch.setattr(Path, "read_bytes", read_cmdline)
+        store_dir.mkdir()
+        (store_dir / ("a" * 32 + ".json")).write_text(json.dumps({
+            "id": "a" * 32, "action": "install", "name": "dataphin", "state": "running",
+            "started_at": "2026-10-21T00:00:00Z", "pgid": leftover.pid, "was_installed": False,
+        }))
+
+        op = AcliOperations(runner, OperationStore(store_dir)).get("a" * 32)
+
+        assert (op.state, op.error["code"], op.pgid) == ("interrupted", "interrupted", None)
+        assert leftover.wait(timeout=5) == -signal.SIGKILL
+    finally:
+        if leftover.poll() is None:
+            leftover.kill()
+            leftover.wait(timeout=5)
     saved = json.loads((store_dir / ("a" * 32 + ".json")).read_text())
     assert saved["state"] == "interrupted"
 

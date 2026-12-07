@@ -481,7 +481,6 @@ class ExpertChatInstanceService(ExpertChatBotLookupMixin, ExpertChatInstanceServ
                     version=version,
                     docker_image=image_pin.docker_image,
                     publish_ext=(publish_record.ext or {}),
-                    source_publish_id=service_bot_publish_id,
                 )
                 bot_uuid = order["bot_uuid"]
                 baas_publish_id = order.get("publish_id")
@@ -505,7 +504,6 @@ class ExpertChatInstanceService(ExpertChatBotLookupMixin, ExpertChatInstanceServ
                     version=version,
                     docker_image=image_pin.docker_image,
                     publish_ext=(publish_record.ext or {}),
-                    source_publish_id=service_bot_publish_id,
                 )
                 bot_uuid = upgraded["bot_uuid"]
                 baas_publish_id = upgraded.get("publish_id")
@@ -649,7 +647,6 @@ class ExpertChatInstanceService(ExpertChatBotLookupMixin, ExpertChatInstanceServ
         version: int = 1,
         docker_image: str | None = None,
         publish_ext: Optional[Dict[str, Any]] = None,
-        source_publish_id: int | None = None,
     ) -> Dict[str, Any]:
         """Call ``release_async`` and return the publish order.
 
@@ -673,9 +670,7 @@ class ExpertChatInstanceService(ExpertChatBotLookupMixin, ExpertChatInstanceServ
         # ``AIX_DEVFLOW_INFO`` / ``RELAY_DEFAULT_*``.
         bot_info = self._load_service_bot(bot_id, owner_id)
         publish_ext = publish_ext or {}
-        skills_env = service_publish_extra_envs(
-            publish_ext, bot_info, publish_id=source_publish_id, stage=PublishStage.ONLINE,
-        )
+        skills_env = service_publish_extra_envs(publish_ext, bot_info)
         sandbox_template_config = service_publish_template_config(bot_info)
         ext_info = (
             {"skills_manifest": publish_ext["skills_manifest"]}
@@ -749,7 +744,6 @@ class ExpertChatInstanceService(ExpertChatBotLookupMixin, ExpertChatInstanceServ
         version: int = 1,
         docker_image: str | None = None,
         publish_ext: Optional[Dict[str, Any]] = None,
-        source_publish_id: int | None = None,
     ) -> Dict[str, Any]:
         """Upgrade a RELEASED container, preferring ``bot_uuid`` preservation.
 
@@ -768,9 +762,7 @@ class ExpertChatInstanceService(ExpertChatBotLookupMixin, ExpertChatInstanceServ
         # environment contract as a fresh one (and as the publish/restart path).
         bot_info = self._load_service_bot(bot_id, owner_id)
         publish_ext = publish_ext or {}
-        skills_env = service_publish_extra_envs(
-            publish_ext, bot_info, publish_id=source_publish_id, stage=PublishStage.ONLINE,
-        )
+        skills_env = service_publish_extra_envs(publish_ext, bot_info)
         sandbox_template_config = service_publish_template_config(bot_info)
         ext_info = (
             {"skills_manifest": publish_ext["skills_manifest"]}

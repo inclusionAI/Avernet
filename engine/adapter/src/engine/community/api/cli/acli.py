@@ -28,7 +28,7 @@ from pathlib import Path
 from engine.community.api.caps import check_capability
 from engine.community.api.cli.schemas import AcliOperationRequest
 from engine.community.api.response import ApiResponse
-from engine.community.config import ACLI_INSTALL_DIR, ACLI_LEGACY_INSTALL_DIR
+from engine.community.config import ACLI_INSTALL_DIR, ACLI_LEGACY_INSTALL_DIR, find_acli_draft_dir
 from engine.community.core.acli.operations import (
     INSTALL,
     UNINSTALL,
@@ -59,6 +59,7 @@ _ACLI_RUNNER = AcliRunner(
 # with a bundle onto a different container.
 _ACLI_OPERATIONS = AcliOperations(
     _ACLI_RUNNER, store=OperationStore(Path("/tmp/agentclaw-cli-operations")),
+    draft_dir=find_acli_draft_dir,
 )
 # Claude Code has no local-disk restore contract. Its existing ledger and
 # binaries stay together on the persistent runtime path.
@@ -110,9 +111,11 @@ def _answer(op: AcliOperation, warning: str | None) -> JSONResponse:
     )
 
 
-async def _start(action: str, request: AcliOperationRequest, warning: str | None) -> JSONResponse:
+async def _start(
+    action: str, request: AcliOperationRequest, warning: str | None, *, exact_name: bool = False,
+) -> JSONResponse:
     try:
-        op = _operations().submit(action, request.name)
+        op = _operations().submit(action, request.name, exact_name=exact_name)
     except AcliError as error:
         if error.code == "invalid_input":
             raise HTTPException(status_code=400, detail=error.message) from error
@@ -149,6 +152,13 @@ async def uninstall_acli_tool(request: AcliOperationRequest) -> JSONResponse:
     """Start uninstalling an acli tool. One acli never installed here is success."""
     warning = check_capability(Capability.CLI_ACLI_UNINSTALL)
     return await _start(UNINSTALL, request, warning)
+
+
+@router.post("/uninstall/exact", response_model=ApiResponse)
+async def uninstall_exact_acli_tool(request: AcliOperationRequest) -> JSONResponse:
+    """Uninstall by market name and reconcile the snapshot even if it is absent."""
+    warning = check_capability(Capability.CLI_ACLI_UNINSTALL)
+    return await _start(UNINSTALL, request, warning, exact_name=True)
 
 
 @router.post("/install/cancel", response_model=ApiResponse)

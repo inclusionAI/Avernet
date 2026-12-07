@@ -31,8 +31,6 @@ from agentclaw.community.api.acli_cli_service import AcliCliServiceProtocol
 from agentclaw.community.api.skill_set_management_service import SkillSetManagementServiceProtocol
 from agentclaw.community.core.acli_clis import managed_delivery, service, tasks
 from agentclaw.community.core.acli_clis.port import AcliPortError
-from agentclaw.community.core.acli_clis.bundle_state import CliBundleState
-from agentclaw.community.core.repository.implementations.skill_center.cli_bundle import CliBundleRepository
 from agentclaw.community.core.acli_clis.repository.delivery import CliDeliveryRepository
 from agentclaw.community.core.acli_clis.repository.store import SqlAcliOperationStore
 from agentclaw.community.core.devices.services.cli_bootstrap import reconcile_cli_bootstrap_scope
@@ -46,6 +44,7 @@ from agentclaw.community.core.repository.implementations.platform.task_queue imp
 from agentclaw.community.core.repository.implementations.skill_center.capability_desired_state import (
     CapabilityDesiredStateRepository,
 )
+from agentclaw.community.core.repository.implementations.skill_center.cli_delivery_model import BotCliDelivery
 from agentclaw.community.core.skill_center.authorization_hook import CollaboratorBotCapabilityAuthorizationHook
 from agentclaw.community.core.skill_center.runtime_projection_contract import RuntimeProjectionResult
 from agentclaw.community.core.skill_center.services.skill_set_management_service import SkillSetManagementService
@@ -108,14 +107,14 @@ class _GrantCheckingEngine(Engine):
         super().__init__({"legacy-cli"})
         self.passport = passport
 
-    async def submit(self, runtime, *, action, name):
+    async def submit(self, runtime, *, action, name, exact_name=False):
         if action == "install":
             assert self.passport.has(name)
-        return await super().submit(runtime, action=action, name=name)
+        return await super().submit(runtime, action=action, name=name, exact_name=exact_name)
 
 
 class _World:
-    def __init__(self, path, *, engine="openclaw", template=None, bot_type="personal", packer=None):
+    def __init__(self, path, *, engine="openclaw", template=None, bot_type="personal"):
         db = _Database(f"sqlite:///{path}")
         self.passport = _Passport()
         self.engine = _GrantCheckingEngine(self.passport)
@@ -165,15 +164,10 @@ class _World:
         queue = TaskQueueService(queue_repo, registry, wake, config, tracer)
         store = SqlAcliOperationStore(db)
         delivery_repo = CliDeliveryRepository(db)
-        contexts = Mock()
-        contexts.resolve.return_value = SimpleNamespace(
-            conn_info={"bot_uuid": "draft-runtime", "device_affinity": "owner"},
-        )
         delivery = managed_delivery.ManagedCliDelivery(
             repository=delivery_repo, tasks=queue, reconciler=reconciler, bots=bots,
             recompute_caller=caller.recompute_after_cli_change,
-            bundle_state=CliBundleState(capability, CliBundleRepository(db)),
-            packer=packer, contexts=contexts,
+            port=self.engine,
         )
         for handler in (
             delivery,
@@ -354,7 +348,7 @@ def test_default_exclusion_only_removes_the_default_source(world, default_code):
     assert app.passport.has(default_code)
 
 
-def test_projection_failure_does_not_authorize_cli_delivery(world):
+def test_cli_delivery_survives_unrelated_skill_projection_failure(world):
     app = world()
     set_id = app.create_set("Project")
     _data(app.client.put(f"{SETS}/{set_id}/clis/example-cli"))
@@ -362,13 +356,8 @@ def test_projection_failure_does_not_authorize_cli_delivery(world):
     result = _data(app.client.post(f"{SETS}/{set_id}/activate"))
     assert result["runtime_projection"]["status"] == "PENDING"
     app.drain()
-    assert app.listed()["example-cli"]["installed"] is False
-    assert app.listed()["example-cli"]["delivery_status"] is None
-    assert not app.passport.has("example-cli")
-    app.projection.failing = False
-    _data(app.client.post(f"{SETS}/{set_id}/activate"))
-    app.drain()
     assert app.listed()["example-cli"]["installed"] is True
+    assert app.listed()["example-cli"]["delivery_status"] == "succeeded"
 
 
 @pytest.mark.parametrize("initial_status", ["pending", "running", "failed"])
@@ -396,10 +385,12 @@ def test_pending_deactivation_supersedes_old_cli_install(world, initial_status, 
         assert app.listed()["example-cli"]["desired"] is True
     retry = app.client.post(f"{CLIS}/example-cli/retry")
     assert retry.status_code == 409
-    assert retry.json()["code"] == 409213
+    assert retry.json()["code"] == 409212
     app.drain()
-    assert app.listed()["example-cli"]["installed"] is False
-    assert len(app.submitted()) == int(initial_status == "failed")
+    assert app.listed().get("example-cli", {}).get("installed", False) is reactivate_before_drain
+    earlier = [("install", "example-cli")] if initial_status == "failed" else []
+    desired_action = "install" if reactivate_before_drain else "uninstall"
+    assert app.submitted() == [*earlier, (desired_action, "example-cli")]
     if initial_status != "failed":
         assert _data(app.client.get(f"{BOT}/cli-operations/{old['last_operation_id']}"))["status"] == "cancelled"
 
@@ -423,36 +414,32 @@ def test_pending_activation_supersedes_old_cli_uninstall(world):
     assert app.listed()["example-cli"]["desired"] is True
     app.drain()
     assert app.listed()["example-cli"]["installed"] is True
-    assert app.submitted() == [("install", "example-cli")]
+    assert app.submitted() == [("install", "example-cli"), ("install", "example-cli")]
 
 
-@pytest.mark.parametrize("failed_attempt", [False, True])
-def test_pending_activation_does_not_resume_legacy_stale_install(world, monkeypatch, failed_attempt):
+def test_offline_cli_mutations_leave_membership_and_delivery_unchanged(world):
     app = world()
     set_path = f"{SETS}/{app.create_set('Project')}"
     _data(app.client.put(f"{set_path}/clis/example-cli"))
     _data(app.client.post(f"{set_path}/activate"))
-    if failed_attempt:
-        app.engine.errors["submit"] = [AcliPortError("install_failed", "bad package")]
-        app.drain()
-    app.projection.failing = True
-    with monkeypatch.context() as legacy:
-        # The earlier implementation left the delivery row intact at commit.
-        legacy.setattr(
-            "agentclaw.community.core.repository.implementations.skill_center."
-            "capability_desired_state.supersede_cli_deliveries",
-            lambda *_: None,
-        )
-        result = _data(app.client.post(f"{set_path}/deactivate"))
-        assert result["runtime_projection"]["status"] == "PENDING"
-
-    result = _data(app.client.post(f"{set_path}/activate"))
-    assert result["runtime_projection"]["status"] == "PENDING"
-    retry = app.client.post(f"{CLIS}/example-cli/retry")
-    assert retry.json()["code"] == 409213
     app.drain()
-    assert len(app.submitted()) == int(failed_attempt)
-    assert app.listed()["example-cli"]["installed"] is False
+    before = app.listed()["example-cli"]
+
+    for method, path, kwargs in (
+        ("post", CLIS, {"json": {"cli_code": "direct-cli"}}),
+        ("delete", f"{CLIS}/legacy-cli?async=true", {}),
+        ("put", f"{set_path}/clis/another-cli", {}),
+        ("delete", f"{set_path}/clis/example-cli", {}),
+        ("post", f"{set_path}/deactivate", {}),
+    ):
+        app.engine.errors["list"] = [AcliPortError("not_running", "offline")]
+        response = getattr(app.client, method)(path, **kwargs)
+        assert response.status_code == 409, response.text
+
+    assert [item["cli_code"] for item in _data(app.client.get(f"{set_path}/clis"))] == ["example-cli"]
+    assert app.listed()["example-cli"] == before
+    assert "direct-cli" not in app.listed()
+    assert not app.passport.has("direct-cli")
 
 
 def test_batch_grants_once_and_serial_delivery_isolates_failure_and_retry(world):
@@ -597,7 +584,24 @@ def test_explicit_uninstall_cannot_remove_a_different_package_by_command_alias(w
     _data(app.client.delete(f"{CLIS}/le?async=true"), 202)
     app.drain()
     assert app.listed()["legacy-cli"]["legacy_runtime"]
-    assert not app.submitted()
+    assert app.engine.exact_uninstalls == ["le"]
+
+
+def test_retry_uninstall_reaches_adapter_after_local_removal(world):
+    app = world()
+    app.engine.autorun = None
+    _data(app.client.delete(f"{CLIS}/legacy-cli?async=true"), 202)
+    app.drain(rounds=3)
+    first = app.engine.active["draft"]
+    app.engine.installed["draft"].remove("legacy-cli")
+    app.engine.finish(first, "failed")
+    app.drain()
+
+    app.engine.autorun = "succeeded"
+    retry = _data(app.client.post(f"{CLIS}/legacy-cli/retry"), 202)
+    app.drain()
+    assert app.engine.exact_uninstalls == ["legacy-cli", "legacy-cli"]
+    assert _data(app.client.get(f"{BOT}/cli-operations/{retry['operation_id']}"))["status"] == "succeeded"
 
 def test_manifest_default_and_market_cli_deltas_go_through_the_managed_worker(world, monkeypatch):
     from datetime import datetime
@@ -830,7 +834,6 @@ def test_caller_patch_rechecks_cli_membership_under_the_bot_lock(world, monkeypa
 
 def test_direct_delete_allows_removing_manifest_direct_default_cli_preserving_exclusion(world):
     from agentclaw.community.core.skill_center.cli_models import (
-        BotCliInstallation,
         DefaultSkillSetCliExclusion,
     )
 
@@ -844,9 +847,9 @@ def test_direct_delete_allows_removing_manifest_direct_default_cli_preserving_ex
             )
         )
         session.add(
-            BotCliInstallation(
-                avernet_tenant="teamclaw", env="dev", owner_id="owner",
-                bot_id="bot", cli_code="dataphin",
+            BotCliDelivery(
+                env="dev", bot_pk=app.bot["id"], stage="draft", cli_code="dataphin",
+                desired_action="install", status="succeeded", last_operation_id="f" * 32,
             )
         )
     _data(app.client.delete(f"{CLIS}/dataphin?async=true"), 202)
@@ -882,38 +885,3 @@ def test_direct_post_requeues_failed_delivery_and_pending_delivery_can_be_cancel
     assert app.listed()["second-cli"]["delivery_status"] == "succeeded"
     assert app.listed()["first-cli"]["installed"] is True
     assert first["operation_id"] != requeued["operation_id"]
-
-
-@pytest.mark.parametrize("pack_status", ["packed", "failed"])
-def test_drained_market_batch_packs_once_without_changing_delivery(world, monkeypatch, pack_status):
-    from agentclaw.community.core.acli_clis.bundle_packer import CliBundlePackResult
-
-    packer = Mock()
-    results = [CliBundlePackResult(pack_status)]
-    if pack_status == "failed":
-        monkeypatch.setattr(managed_delivery, "_BUNDLE_RETRY_SECONDS", 0)
-        results.append(CliBundlePackResult("packed"))
-    packer.pack_and_record_for_bot.side_effect = results
-    app = world(packer=packer)
-    skill_set = app.create_set("Tools")
-    for code in ("one-cli", "two-cli"):
-        _data(app.client.put(f"{SETS}/{skill_set}/clis/{code}"))
-    _data(app.client.post(f"{SETS}/{skill_set}/activate"))
-    packer.pack_and_record_for_bot.assert_not_called()
-
-    app.drain()
-
-    assert {code: app.listed()[code]["delivery_status"] for code in ("one-cli", "two-cli")} == {
-        "one-cli": "succeeded", "two-cli": "succeeded",
-    }
-    assert packer.pack_and_record_for_bot.call_count == len(results)
-    for call in packer.pack_and_record_for_bot.call_args_list:
-        packed = call.kwargs
-        assert packed["cli_codes"] == ["one-cli", "two-cli"]
-        assert packed["bot_uuid"] == "draft-runtime"
-        assert packed["device_affinity"] == "owner"
-
-    _data(app.client.post(f"{SETS}/{skill_set}/deactivate"))
-    app.drain()
-    packer.clear_bot_bundle.assert_called_once()
-    assert packer.pack_and_record_for_bot.call_count == len(results)

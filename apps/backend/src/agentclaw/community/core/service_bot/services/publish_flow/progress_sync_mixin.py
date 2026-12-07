@@ -13,7 +13,6 @@ from __future__ import annotations
 import copy
 from typing import Dict, Literal
 
-from agentclaw.community.core.service_bot.services.publish_flow.verify_cli_bundle import schedule_verify_cli_bundle
 from agentclaw.community.core.bot_management.engines.registry import (
     resolve_published_status_ext, resolve_published_restart_result, observe_published_restart_status,
 )
@@ -194,8 +193,6 @@ class ProgressSyncMixin:
         # and upgrade successes is safe.
         self._refresh_provider_mcp_after_success(publish_record, ext, stage)
 
-        if stage == PublishStage.VERIFY and ext.get("managed_cli"):
-            schedule_verify_cli_bundle(self._task_queue_service, record=publish_record, ext=ext)
         if stage == PublishStage.ONLINE:
             self._destroy_verify_bot_after_online_success(publish_id, publish_record)
 

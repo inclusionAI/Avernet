@@ -9,8 +9,6 @@ from __future__ import annotations
 
 from typing import Any
 
-from agentclaw.community.core.acli_clis.bundle_state import MARKET_CLI_RELEASE_ENV
-from agentclaw.community.core.service_bot.types import PublishStage
 from agentclaw.community.core.bot_management.engines import resolve_provisioning
 from agentclaw.community.log import get_logger
 
@@ -76,18 +74,12 @@ def service_publish_template_config(bot: dict[str, Any]) -> dict[str, Any] | Non
     template_config = bot.get("template_config")
     if not isinstance(template_config, dict) or not template_config:
         return None
-    result = dict(template_config)
-    if isinstance(envs := result.get("envs"), dict) and MARKET_CLI_RELEASE_ENV in envs:
-        result["envs"] = {key: value for key, value in envs.items() if key != MARKET_CLI_RELEASE_ENV}
-    return result
+    return dict(template_config)
 
 
 def service_publish_extra_envs(
     ext: dict[str, Any] | None,
     bot: dict[str, Any],
-    *,
-    publish_id: int | None = None,
-    stage: PublishStage | None = None,
 ) -> dict[str, str]:
     """Compose service publish envs for create/upgrade/restart/rollback.
 
@@ -98,10 +90,6 @@ def service_publish_extra_envs(
     """
     envs = dict(service_skills_env_from_ext(ext, bot))
     envs.update(_engine_extra_envs_from_bot(bot))
-    if (ext or {}).get("managed_cli") and publish_id is not None and stage is not None:
-        # The BaaS device config is available before release binding and Caller
-        # ledger commits, and stays associated with the individual replica.
-        envs[MARKET_CLI_RELEASE_ENV] = f"{bot['id']}:{publish_id}:{stage.value}"
     return envs
 
 

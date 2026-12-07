@@ -3,11 +3,17 @@
 from __future__ import annotations
 
 from collections import defaultdict
+from collections.abc import Callable
 from itertools import batched
 from typing import Any, Mapping
 
+from sqlalchemy.orm import Session
+
+from agentclaw.community.core.acli_clis.errors import AcliBotNotRunningError
+
 from agentclaw.community.core.models.skill import Skill, SkillSet, SkillSetSkill
 from agentclaw.community.core.repository.implementations.skill_center.bot_mutation_fence import (
+    find_capability_bot,
     require_locked_capability_bot,
 )
 from .apply_cli_commands import (
@@ -15,11 +21,11 @@ from .apply_cli_commands import (
     cli_delivery_delta,
     default_cli_supply,
     read_apply_cli_facts,
-    reconcile_cli_installations,
     replace_cli_members,
     validate_cli_targets,
 )
-from .cli_control_plane import cli_members, supersede_cli_deliveries
+from .cli_control_plane import cli_members
+from .cli_delivery_model import stage_cli_deliveries
 from agentclaw.community.core.models.mcp import SkillSetMCPServer
 from agentclaw.community.core.mcp.services.cli_defaults import default_cli_items
 from agentclaw.community.core.models.skill_installation_source import (
@@ -131,10 +137,11 @@ class ApplySkillSetCommands:
                     references[skill_id].add(set_id)
         return {int(asset.id): frozenset(references[asset.id]) for asset in assets}
 
-    def _apply_cli_facts(self, session, scope, defaults):
+    def _apply_cli_facts(self, session, scope, defaults, bot_pk):
         return read_apply_cli_facts(
             session, scope, defaults,
             self._owned_set_scope(bot_id=scope.bot_id, owner_id=scope.owner_id, engine_type=None),
+            bot_pk,
         )
 
     def read_apply_snapshot(
@@ -204,7 +211,10 @@ class ApplySkillSetCommands:
                     for raw_id, reason in skipped.items():
                         logger.info("default_member_skipped set_id=%s raw_skill_id=%s reason=%s", item.id, raw_id, reason)
             references_by_id = self._apply_reference_sets(session, assets)
-            installed_clis, cli_exclusions, cli_claims = self._apply_cli_facts(session, scope, defaults)
+            bot = find_capability_bot(session, bot_id=scope.bot_id, entity_id=scope.owner_id)
+            installed_clis, cli_exclusions, cli_claims = self._apply_cli_facts(
+                session, scope, defaults, int(bot.id) if bot is not None else None,
+            )
             return SkillSetApplySnapshot(
                 scope,
                 sets,
@@ -255,6 +265,8 @@ class ApplySkillSetCommands:
         platform_default_codes: frozenset[str],
         mcp_catalog_entries: Mapping[str, Mapping[str, Any]],
         direct_clis: frozenset[str] | None = None,
+        cli_signal: Callable[[Session], None] | None = None,
+        cli_online: bool = True,
     ) -> DesiredStateMutation:
         require_apply_scope(scope)
         names = [target.name for target in sets]
@@ -308,7 +320,7 @@ class ApplySkillSetCommands:
             mcp_exclusions = (
                 old.mcp_exclusions | default_change.add_mcps
             ) - default_change.remove_mcps
-            installed_clis, old_cli_exclusions, cli_claims = self._apply_cli_facts(session, scope, defaults)
+            installed_clis, old_cli_exclusions, cli_claims = self._apply_cli_facts(session, scope, defaults, int(locked_bot.id))
             cli_exclusions = (old_cli_exclusions | default_change.add_clis) - default_change.remove_clis
             current_direct_clis = installed_clis - {code for _, code in cli_claims}
             target_direct_clis = current_direct_clis if direct_clis is None else direct_clis
@@ -570,11 +582,14 @@ class ApplySkillSetCommands:
                 | target_direct_clis
                 | active_set_clis
             )
-            reconcile_cli_installations(session, scope, installed_clis, final_clis)
             cli_actions = cli_delivery_delta(
                 installed_clis | before_default_clis, final_clis | after_default_clis,
             )
-            supersede_cli_deliveries(session, int(locked_bot.id), {code for code, _ in cli_actions})
+            before_sets = {item.name: (item.is_active, item.cli_codes) for item in facts if item.cli_codes and not item.is_default}
+            after_sets = {item.name: (item.is_active, item.cli_codes) for item in final if item.cli_codes and not item.is_default}
+            if not cli_online and (cli_actions or before_sets != after_sets or old_cli_exclusions != cli_exclusions):
+                raise AcliBotNotRunningError("not_running", "the bot has no running container")
+            stage_cli_deliveries(session, int(locked_bot.id), cli_actions, cli_signal)
             active_skills, active_mcps = self._apply_supply(
                 session,
                 scope,

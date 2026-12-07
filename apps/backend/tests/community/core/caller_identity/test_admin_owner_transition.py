@@ -58,7 +58,7 @@ def world(monkeypatch):
         "mcps": [], "credentials": {"token": "synthetic-secret"},
     }
     cli_capabilities = MagicMock()
-    cli_capabilities.list_installed_clis.return_value = {"custom-cli"}
+    cli_capabilities.list_managed_cli_codes.return_value = {"custom-cli"}
     cli_capabilities.excluded_default_cli_codes.return_value = set()
     cli_collector = BotCliCollector(cli_capabilities)
     passport.update_cli_identity_to_agent_principal.side_effect = (
