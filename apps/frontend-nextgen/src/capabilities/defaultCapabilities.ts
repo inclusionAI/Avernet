@@ -404,5 +404,6 @@ export const defaultCapabilities: AppCapabilities = {
     markElementReady: () => {},
     markStreamBodyRoot: () => {},
     markStreamPhase: () => {},
+    markBodyRenderComplete: () => {},
   },
 };
