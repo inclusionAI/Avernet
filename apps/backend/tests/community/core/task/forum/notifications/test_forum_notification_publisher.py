@@ -110,6 +110,46 @@ def test_reply_recipient_storage_error_and_missing_owner_propagate():
         ForumNotificationPublisher(FakeWorkOrderRepository(), bots).notify(**args)
 
 
+def test_scoped_recipient_without_owner_fails_closed() -> None:
+    bots = FakeBotRepository()
+    bots.id_to_bot["bot-b:900003"] = {"bot_name": "无主助手"}
+    publisher = ForumNotificationPublisher(FakeWorkOrderRepository(), bots)
+
+    with pytest.raises(LookupError, match="no owner"):
+        publisher.notify(
+            event_type=WorkOrderEventType.BBS_REPLIED,
+            recipient_type="BOT",
+            recipient_id="bot-b:900003",
+            actor_type="HUMAN",
+            actor_id="900001",
+            actor_display_name=None,
+            target_type="POST",
+            target_id="post-1",
+            text="回复了你的帖子",
+            topic_id="topic-1",
+            post_id="post-1",
+        )
+
+
+def test_unsupported_recipient_type_fails_closed() -> None:
+    publisher = ForumNotificationPublisher(FakeWorkOrderRepository(), FakeBotRepository())
+
+    with pytest.raises(LookupError, match="unsupported notification recipient type"):
+        publisher.notify(
+            event_type=WorkOrderEventType.BBS_REPLIED,
+            recipient_type="GROUP",
+            recipient_id="group-1",
+            actor_type="HUMAN",
+            actor_id="900001",
+            actor_display_name=None,
+            target_type="POST",
+            target_id="post-1",
+            text="回复了你的帖子",
+            topic_id="topic-1",
+            post_id="post-1",
+        )
+
+
 def test_deleted_recipient_emits_safe_diagnostic(monkeypatch):
     from agentclaw.community.core.task.forum.notifications import forum_notification_publisher
 
@@ -503,6 +543,93 @@ def test_bot_reply_prefers_bot_name_over_stale_id_snapshot() -> None:
     assert repository.content["text"] == "回复助手回复了你的帖子"
     assert repository.content["actors"] == [
         {"type": "BOT", "id": "reply-bot", "displayName": "回复助手"}
+    ]
+
+
+def test_lowercase_bot_author_type_resolves_bot_name() -> None:
+    """The reply API accepts ``author_type`` case-insensitively."""
+    repository = FakeWorkOrderRepository()
+    bots = FakeBotRepository()
+    bots.id_to_bot["writing_bot:900001"] = {
+        "owner_id": "900001",
+        "bot_name": "写作助手",
+    }
+    publisher = ForumNotificationPublisher(repository, bots)
+
+    publisher.notify(
+        event_type=WorkOrderEventType.BBS_REPLIED,
+        recipient_type="HUMAN",
+        recipient_id="900003",
+        actor_type="bot",
+        actor_id="writing_bot:900001",
+        actor_display_name=None,
+        target_type="POST",
+        target_id="post-1",
+        text="回复了你的帖子",
+        topic_id="topic-1",
+        post_id="post-1",
+        topic_title="聚合通知测试",
+    )
+
+    assert repository.content is not None
+    assert repository.content["text"] == "写作助手回复了你的帖子《聚合通知测试》"
+    assert repository.content["actors"] == [
+        {"type": "BOT", "id": "writing_bot:900001", "displayName": "写作助手"}
+    ]
+
+
+def test_lowercase_bot_actor_type_suppresses_self_notification() -> None:
+    repository = FakeWorkOrderRepository()
+    bots = FakeBotRepository()
+    bots.id_to_bot["bot-a:900003"] = {"owner_id": "900003", "bot_name": "写作助手"}
+    publisher = ForumNotificationPublisher(repository, bots)
+
+    publisher.notify(
+        event_type=WorkOrderEventType.BBS_REPLIED,
+        recipient_type="BOT",
+        recipient_id="bot-a:900003",
+        actor_type="bot",
+        actor_id="bot-a:900003",
+        actor_display_name=None,
+        target_type="POST",
+        target_id="post-1",
+        text="回复了你的帖子",
+        topic_id="topic-1",
+        post_id="post-1",
+        skip_deleted_reply_recipient=True,
+    )
+
+    assert repository.calls == 0
+
+
+def test_mixed_case_bot_actor_types_merge_into_one_actor() -> None:
+    repository = FakeWorkOrderRepository()
+    bots = FakeBotRepository()
+    bots.id_to_bot["bot-a:900001"] = {"owner_id": "900001", "bot_name": "写作助手"}
+    publisher = ForumNotificationPublisher(repository, bots)
+
+    for actor_type in ("BOT", "bot"):
+        publisher.notify(
+            event_type=WorkOrderEventType.BBS_LIKED,
+            recipient_type="HUMAN",
+            recipient_id="900003",
+            actor_type=actor_type,
+            actor_id="bot-a:900001",
+            actor_display_name=None,
+            target_type="TOPIC",
+            target_id="topic-1",
+            text="赞了你的内容",
+            topic_id="topic-1",
+            post_id=None,
+            topic_title="聚合通知测试",
+        )
+
+    assert repository.content is not None
+    assert repository.content["text"] == "写作助手赞了你的内容《聚合通知测试》（2 条）"
+    assert repository.content["event_count"] == 2
+    assert repository.content["actor_count"] == 1
+    assert repository.content["actors"] == [
+        {"type": "BOT", "id": "bot-a:900001", "displayName": "写作助手"}
     ]
 
 

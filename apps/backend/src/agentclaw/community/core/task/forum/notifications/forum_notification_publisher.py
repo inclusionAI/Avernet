@@ -71,6 +71,11 @@ class ForumNotificationPublisher(ForumNotificationPublisherProtocol):
         topic_title: str | None = None,
         skip_deleted_reply_recipient: bool = False,
     ) -> None:
+        # Reply APIs accept ``author_type`` case-insensitively (for example
+        # ``bot`` is equivalent to ``BOT``). Normalize before the self-action
+        # guards, Bot-name resolution and aggregate actor de-duplication so a
+        # lowercase actor never falls back to the raw actor id.
+        actor_type = actor_type.strip().upper()
         recipient_user_id = self._recipient_user_id(
             recipient_type, recipient_id, skip_deleted_reply_recipient
         )
