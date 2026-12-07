@@ -1,3 +1,5 @@
+import { recoveryTaskFinished } from '../../services/repair/session-recovery/schedule.js';
+import { SessionRecoveryScheduleRepository } from './session-recovery-schedule-repository.js';
 import { resolveTaskControlPlaneEnvironment, type AgentControlPlaneEnvironment } from "../../services/repair/common/task-control-plane.js";
 import { createHash } from "node:crypto";
 import type { IDatabase } from "@avernet/clawweb-shared/server/db";
@@ -25,8 +27,10 @@ const phases = ["assess", "observe", "plan", "apply", "verify"] as const;
 
 /** Same ownership as Repair: Task state, Step reports, object artifacts and tool audit. */
 export class SessionRecoveryTaskRepository implements RecoveryTaskStore {
+  readonly schedule: SessionRecoveryScheduleRepository;
   private readonly admission: SessionRecoveryAdmissionRepository;
   constructor(private readonly db: IDatabase, private readonly tasks: EvolveRepository, private readonly artifacts: RecoveryArtifactStore) {
+    this.schedule = new SessionRecoveryScheduleRepository(db);
     this.admission = new SessionRecoveryAdmissionRepository(db);
   }
 
@@ -43,6 +47,7 @@ export class SessionRecoveryTaskRepository implements RecoveryTaskStore {
         step: { stepId, stepType: "session_recovery_assess", stepNo: 1, command: "session_recovery" },
       });
       await tx.exec("UPDATE ce_steps SET output_json = ?, status = 'running' WHERE step_id = ?", [JSON.stringify(report), stepId]);
+      await this.schedule.sync(tx, value, { created: true });
     }, async () => {
       await prepare();
       details = await this.put(value.taskId, this.details({ ...value, interventionAuditComplete: true }));
@@ -78,6 +83,8 @@ export class SessionRecoveryTaskRepository implements RecoveryTaskStore {
       this.validateConfig(json);
       await tx.exec("UPDATE ce_tasks SET config_json = ?, gmt_modified = ? WHERE task_id = ?",
         [json, nowForDb(tx.dbType), taskId]);
+      if ((control.execution?.state === "ended") !== (execution.state === "ended") || control.execution?.executionId !== execution.executionId)
+        await this.schedule.sync(tx, state);
       return { ...control, version: state.version, execution };
     });
   }
@@ -150,6 +157,7 @@ export class SessionRecoveryTaskRepository implements RecoveryTaskStore {
       // Invalidate older business snapshots so they cannot restore the released slot.
       state.version++;
       await tx.exec("UPDATE ce_tasks SET config_json = ?, status = ? WHERE task_id = ?", [JSON.stringify(state), state.status, taskId]);
+      await this.schedule.sync(tx, state);
       return true;
     });
   }
@@ -307,6 +315,9 @@ export class SessionRecoveryTaskRepository implements RecoveryTaskStore {
       }
       await this.savePhase(tx, updated, details, fresh, results);
       await tx.exec("UPDATE ce_tasks SET config_json = ?, status = ?, gmt_modified = ? WHERE task_id = ?", [this.config(updated, details), this.storageStatus(updated), nowForDb(tx.dbType), taskId]);
+      await this.schedule.sync(tx, updated, {
+        allowTerminalCreate: !recoveryTaskFinished(current) || current.execution?.executionId !== updated.execution?.executionId,
+      });
       // Another dispatcher that scanned before this claim must discard its older slot count.
       if (effectResumeClaim && !("recheck" in effectResumeClaim)) await tx.exec("UPDATE ce_app_config SET version = version + 1 WHERE id = ?", [effectResumeClaim.config.id]);
       return updated;
