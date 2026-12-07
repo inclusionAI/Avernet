@@ -78,11 +78,14 @@ def world():
         extend_props_patch={"group_id": "g1", "session_id": "s1"},
     ))
     node = graph_service._get_node(graph, "n1")
+    node.run_info.extend_props["relay_token"] = "relay-token"
     bcs = Bcs()
     tokens = SimpleNamespace(get_token=lambda bot: "test")
     clock = SimpleNamespace(now=100.0)
     probe = TaskRuntimeLivenessProbe(bcs=bcs, bot_tokens=tokens)
-    recovery = RelaySessionRecovery(bcs=bcs, bot_tokens=tokens)
+    recovery = RelaySessionRecovery(
+        bcs=bcs, bot_tokens=tokens, backend_url="http://localhost:8888"
+    )
     harness = TaskHarness(graph_service, clock=lambda: clock.now, runtime_probe=probe, relay_recovery=recovery)
     return SimpleNamespace(graph=graph, service=graph_service, node=node, bcs=bcs,
                            clock=clock, probe=probe, harness=harness)
