@@ -4,6 +4,7 @@ import { useHumanIdentity } from '@/hooks/useHumanIdentity';
 import LabTodosPage from '@/pages/Lab/Todos';
 import * as todoService from '@/services/todos/todoService';
 import type { TodoPage } from '@/services/todos/todoService';
+import { useSpaceContextStore } from '@/stores/spaceContextStore';
 import { useTodoStore } from '@/stores/todoStore';
 import '@testing-library/jest-dom';
 import '@testing-library/jest-dom/jest-globals';
@@ -12,8 +13,20 @@ import { history } from '@umijs/max';
 
 const mockPersonalSpace = {
   spaceId: 10,
+  spaceCode: 'personal-u-1',
   spaceName: '测试用户的个人空间',
   spaceType: 'PERSONAL' as const,
+  memberCount: 1,
+  gmtModified: '2026-11-10T00:00:00Z',
+};
+
+const mockTeamSpace = {
+  spaceId: 11,
+  spaceCode: 'team-11',
+  spaceName: '协作空间',
+  spaceType: 'TEAM' as const,
+  memberCount: 2,
+  gmtModified: '2026-11-11T00:00:00Z',
 };
 
 jest.mock('@umijs/max', () => ({
@@ -159,7 +172,15 @@ beforeEach(() => {
   });
   localStorage.clear();
   resetTodoStore();
-  mockedService.loadTodoSpaces.mockResolvedValue([mockPersonalSpace]);
+  useSpaceContextStore.getState().reset();
+  useSpaceContextStore.setState({
+    spaces: [mockPersonalSpace],
+    currentSpaceId: mockPersonalSpace.spaceId,
+    currentSpace: mockPersonalSpace,
+    initialized: true,
+    loading: false,
+    error: undefined,
+  });
   mockedService.loadTodoBots.mockResolvedValue([
     { id: 'bot-foreign:u-2', name: '他人助手', ownerId: 'u-2' },
     { id: 'bot-owned:u-1', name: '写作助手', ownerId: 'u-1' },
@@ -182,21 +203,36 @@ beforeEach(() => {
 });
 
 describe('LabTodosPage（产品待办工作台）', () => {
-  it('空间加载失败时可重试，空间就绪后再请求待办', async () => {
-    mockedService.loadTodoSpaces.mockRejectedValueOnce(new Error('加载空间列表失败'));
+  it('复用全局空间直接加载待办，不查询 Todo 自己的空间列表', async () => {
     render(<LabTodosPage />);
 
-    expect(await screen.findByText('加载空间列表失败')).toBeInTheDocument();
-    expect(mockedService.loadTodos).not.toHaveBeenCalled();
-
-    fireEvent.click(screen.getByRole('button', { name: '重试' }));
-    await waitFor(() => expect(mockedService.loadTodoSpaces).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(mockedService.loadTodos).toHaveBeenCalledWith({
       spaceId: 10,
       page: 1,
       pageSize: 10,
     }));
+    expect(mockedService.loadTodoSpaces).not.toHaveBeenCalled();
     expect(await screen.findByText('编写实施方案')).toBeInTheDocument();
+  });
+
+  it('全局空间切换后加载新空间的待办', async () => {
+    render(<LabTodosPage />);
+    expect(await screen.findByText('编写实施方案')).toBeInTheDocument();
+
+    act(() => {
+      useSpaceContextStore.setState({
+        spaces: [mockPersonalSpace, mockTeamSpace],
+        currentSpaceId: mockTeamSpace.spaceId,
+        currentSpace: mockTeamSpace,
+      });
+    });
+
+    await waitFor(() => expect(mockedService.loadTodos).toHaveBeenLastCalledWith({
+      spaceId: 11,
+      page: 1,
+      pageSize: 10,
+    }));
+    expect(mockedService.loadTodoSpaces).not.toHaveBeenCalled();
   });
 
   it('按原型展示待办列表、筛选和产品入口', async () => {
