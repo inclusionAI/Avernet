@@ -1,0 +1,18 @@
+autocoding/AGENTS.md
+  h_059e888e5e4e82 19
+autocoding/README.md
+  h_059e888e5e4e82 15,69
+autocoding/skills/teamclaw-auto-cr/SKILL.md
+  h_059e888e5e4e82 3,14,19,100,102,104,106-127,129
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "5a3304d375445e765568f7da9dc1d5721e1e908a",
+  "prompts": {},
+  "humans": {
+    "h_059e888e5e4e82": {
+      "author": "jian.jiangj <jian.jiangj@antfin.com>"
+    }
+  }
+}
