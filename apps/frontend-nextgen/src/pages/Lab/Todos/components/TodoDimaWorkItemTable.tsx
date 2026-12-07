@@ -1,4 +1,5 @@
 import { Checkbox } from '@/components/ui/Checkbox';
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/Tooltip';
 import type { TodoSourceWorkItem } from '@/domain/todos/models';
 import { Loader2 } from 'lucide-react';
 
@@ -79,18 +80,29 @@ export function TodoDimaWorkItemTable({
                     />
                   </td>
                   <td className="px-3 py-3 align-top">
-                    {item.sourceUrl ? (
-                      <a
-                        href={item.sourceUrl}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="block max-w-[360px] truncate font-medium text-primary hover:underline"
-                      >
-                        {item.title}
-                      </a>
-                    ) : (
-                      <p className="m-0 max-w-[360px] truncate font-medium text-foreground">{item.title}</p>
-                    )}
+                    <TooltipProvider delayDuration={300}>
+                      <Tooltip>
+                        <TooltipTrigger asChild>
+                          {item.sourceUrl ? (
+                            <a
+                              href={item.sourceUrl}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="block max-w-[360px] truncate font-medium text-primary hover:underline"
+                            >
+                              {item.title}
+                            </a>
+                          ) : (
+                            <span className="block max-w-[360px] truncate font-medium text-foreground">
+                              {item.title}
+                            </span>
+                          )}
+                        </TooltipTrigger>
+                        <TooltipContent className="max-w-sm whitespace-normal break-words">
+                          {item.title}
+                        </TooltipContent>
+                      </Tooltip>
+                    </TooltipProvider>
                     <p className="m-0 mt-1 text-[11px] text-muted-foreground">
                       {workItemCategory(item.category)} · {item.id}
                     </p>
