@@ -1,6 +1,7 @@
 import type { RecoveryStoredTask } from './task-contracts.js';
 import type { EffectResumePolicy } from './effect-resume.js';
 
+export type RecoveryScheduleTarget = Pick<RecoveryStoredTask['request']['target'], 'entity_id' | 'bot_id' | 'env'>;
 export const RECOVERY_CAPACITY_RETRY_MS = 30_000;
 export type RecoveryCapacityState = 'free' | 'held' | 'releasing';
 export type RecoveryScheduleState = Pick<RecoveryStoredTask, 'taskId' | 'request' | 'status' | 'phase' | 'version'
