@@ -30,22 +30,31 @@ export function canEnterBotDetail(bot: BotDomain, currentUserId?: string): boole
   );
 }
 
-/**
- * 服务 Bot 历史评测记录入口只对具有编辑权限的当前用户开放。
- *
- * Draft 卡片由生命周期动作直接给出 EDIT；在线发布卡片出于权限最小化不一定
- * 暴露 EDIT，但显式协作者会持有 VIEW_CONFIG 站位。Owner 以 owner_id 判定。
- */
+function canEditServiceBot(
+  bot: BotDomain,
+  currentUserId?: string,
+): boolean {
+  return Boolean(
+    currentUserId &&
+      bot.serviceMode === 'service' &&
+      (bot.ownerId === currentUserId || bot.actions.includes('edit')),
+  );
+}
+
+/** 服务 Bot 评测菜单仅对 Owner 或显式编辑协作者可见。 */
 export function canOpenServiceBotEvalHistory(
   bot: BotDomain,
   currentUserId?: string,
 ): boolean {
-  if (!currentUserId || bot.serviceMode !== 'service') return false;
-  return (
-    bot.ownerId === currentUserId ||
-    bot.actions.includes('edit') ||
-    bot.actions.includes('view_config')
-  );
+  return canEditServiceBot(bot, currentUserId);
+}
+
+/** 草稿服务 Bot 的【发起评测】只对 Owner 或显式编辑协作者开放。 */
+export function canOpenServiceBotEvaluation(
+  bot: BotDomain,
+  currentUserId?: string,
+): boolean {
+  return bot.lifecycle === 'draft' && canEditServiceBot(bot, currentUserId);
 }
 
 /**

@@ -65,10 +65,14 @@ const BotWorkshopPage: React.FC = () => {
     if (workshop.canEnterDetail(bot)) workshop.openDetail(bot);
     else setBasicInfoBot(bot);
   };
-  const openEvaluation = (bot: BotDomain, tab?: 'simple_cert_submit' | 'eval_history') => {
+  const openEvaluation = (
+    bot: BotDomain,
+    tab?: 'simple_cert_submit' | 'restart_eval' | 'eval_history',
+  ) => {
     const version = bot.publicationVersion ?? bot.liveVersion ?? 'latest';
     const params = new URLSearchParams();
     if (bot.ownerId) params.set('owner_id', bot.ownerId);
+    // 评测详情页自身读取 detail.tabs，再决定认证或标准评测的可选视图。
     if (tab) params.set('tab', tab);
     const query = params.toString();
     history.push(
