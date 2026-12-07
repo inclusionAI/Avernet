@@ -612,9 +612,7 @@ def test_list_todos_batches_display_fact_reads_for_the_page():
         item_id="work_1",
         import_mode="automatic",
     )
-    repository.stage_records["todo_1"] = (
-        SimpleNamespace(completed_at=NOW),
-    )
+    repository.stage_records["todo_1"] = (SimpleNamespace(completed_at=NOW),)
 
     page = service.list_todos(
         space_id=7,
@@ -679,6 +677,30 @@ def test_list_and_get_project_dima_source_and_completion_time():
     assert result.source_import_mode == "manual"
     assert result.completed_at == datetime(2026, 11, 21, 11, tzinfo=timezone.utc)
     assert page.items == (result,)
+
+
+def test_completed_todo_uses_last_update_when_stage_completion_is_missing():
+    completed_at = datetime(2026, 11, 22, 12, tzinfo=timezone.utc)
+    todo = _todo(
+        todo_id="todo_completed",
+        status=TodoStatus.COMPLETED,
+        updated_at=completed_at,
+    )
+    service, _, _, _, _, _ = _service(todos=(todo,))
+
+    result = service.get_todo(todo_id=todo.todo_id, actor_id="user_1")
+    page = service.list_todos(
+        space_id=7,
+        actor_id="user_1",
+        keyword=None,
+        status=None,
+        bot_id=None,
+        page=1,
+        page_size=10,
+    )
+
+    assert result.completed_at == completed_at
+    assert page.items[0].completed_at == completed_at
 
 
 def test_list_keeps_completed_time_empty_while_a_todo_is_running():
@@ -1351,7 +1373,9 @@ async def test_start_todo_rejects_non_pending_before_execution_dispatch():
 
 
 def test_create_todo_with_owner_persists_todo_owner_binding():
-    from agentclaw.community.core.task.todos.product_creation_models import TodoOwnerInput
+    from agentclaw.community.core.task.todos.product_creation_models import (
+        TodoOwnerInput,
+    )
     from agentclaw.community.core.task.todos.stage_models import TodoParticipantBinding
 
     service, repository, _, _, _, _ = _service(rows=[_team_bot()])

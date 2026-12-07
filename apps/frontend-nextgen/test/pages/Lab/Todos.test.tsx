@@ -247,6 +247,10 @@ describe('LabTodosPage（产品待办工作台）', () => {
     expect(within(table).getByText('整理会议纪要')).toBeInTheDocument();
     expect(within(table).getByRole('columnheader', { name: '执行方' })).toBeInTheDocument();
     expect(within(table).getByRole('columnheader', { name: '负责人' })).toBeInTheDocument();
+    expect(within(table).getByRole('columnheader', { name: '更新时间' })).toBeInTheDocument();
+    const updatedAt = new Date(awaitingAcceptanceTodo.updatedAt)
+      .toLocaleString('zh-CN', { hour12: false });
+    expect(within(table).getAllByText(updatedAt)).toHaveLength(2);
     expect(within(table).getAllByText('手动创建')).toHaveLength(2);
     expect(screen.getByRole('combobox', { name: '待办状态' })).toHaveTextContent('全部状态 (2)');
     expect(screen.getByRole('combobox', { name: '执行方' })).toHaveTextContent('全部执行方');

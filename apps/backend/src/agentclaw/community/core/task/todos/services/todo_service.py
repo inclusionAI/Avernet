@@ -159,15 +159,17 @@ class TodoService(TodoServiceProtocol):
             items=tuple(
                 replace(
                     item,
-                    source_type=(
-                        "dima" if item.todo_id in sources else "manual"
-                    ),
+                    source_type=("dima" if item.todo_id in sources else "manual"),
                     source_import_mode=(
                         sources[item.todo_id].import_mode
                         if item.todo_id in sources
                         else None
                     ),
-                    completed_at=completed_at.get(item.todo_id),
+                    completed_at=(
+                        completed_at.get(item.todo_id) or item.updated_at
+                        if item.status is TodoStatus.COMPLETED
+                        else None
+                    ),
                 )
                 for item in result.items
             ),
@@ -242,10 +244,11 @@ class TodoService(TodoServiceProtocol):
         """Add display facts from the owning source and stage records."""
 
         source = self._repository.get_source_binding(todo_id=todo.todo_id)
-        source_type: TodoSourceType = (
-            "dima" if source is not None else "manual"
-        )
-        completed_at = None
+        source_type: TodoSourceType = "dima" if source is not None else "manual"
+        # Product-runtime completion historically persisted only the terminal
+        # Todo status. Its row update time is therefore the legacy receive-time
+        # fallback when no local stage completion timestamp exists.
+        completed_at = todo.updated_at if todo.status is TodoStatus.COMPLETED else None
         if todo.status is TodoStatus.COMPLETED:
             stage_times = tuple(
                 stage.completed_at
@@ -613,7 +616,9 @@ class TodoService(TodoServiceProtocol):
             and event.event_type in _REPLYABLE_INTERACTION_EVENT_TYPES
             for event in events
         ):
-            raise ValidationError("reply_to_event_id is not a visible interaction event")
+            raise ValidationError(
+                "reply_to_event_id is not a visible interaction event"
+            )
 
     @classmethod
     def _acceptance_message(
