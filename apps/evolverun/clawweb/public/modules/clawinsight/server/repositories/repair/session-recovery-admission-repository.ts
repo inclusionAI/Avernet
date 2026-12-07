@@ -1,3 +1,5 @@
+import { SessionRecoveryScheduleRepository, scheduleUnavailable } from './session-recovery-schedule-repository.js';
+import { recoveryTaskFinished, usesRecoverySchedule, type RecoveryScheduleRouting } from '../../services/repair/session-recovery/schedule.js';
 import type { IDatabase } from '@avernet/clawweb-shared/server/db';
 import type { RecoveryStoredTask, RecoveryTaskDuplicate } from '../../services/repair/session-recovery/task-contracts.js';
 import { SessionRecoveryError } from '../../services/repair/session-recovery/errors.js';
@@ -5,7 +7,7 @@ import { SESSION_RECOVERY_QUOTA_KEY, invalidQuotaConfiguration, parseRecoveryQuo
   RecoveryAdmissionError } from '../../services/repair/session-recovery/quota.js';
 import { recoveryCreationQueue, type RecoveryCreationQueue } from '../../services/repair/session-recovery/creation-queue.js';
 import { sameRecoveryCreation } from '../../services/repair/session-recovery/task-identity.js';
-import { readRecoveryQuotaUsage } from './session-recovery-quota-usage.js';
+import { readRecoveryQuotaUsage, resolveLegacyRecoveryPool } from './session-recovery-quota-usage.js';
 import { logRepairEvent } from '../../services/repair/common/logging.js';
 
 /** One process worker covers checking, preparation, persistence and uncertain-result verification. */
@@ -27,6 +29,46 @@ export class SessionRecoveryAdmissionRepository {
     if (!sameRecoveryCreation(JSON.parse(row.config_json) as RecoveryTaskDuplicate, task))
       throw new SessionRecoveryError(409, 'invalid_session_recovery', '同一投递标识的请求内容不一致');
     return true;
+  }
+
+  /** Re-entry uses the same process worker as creation, through durable reservation/uncertain commit checks. */
+  async reserve<T>(task: RecoveryStoredTask, save: (route: RecoveryScheduleRouting) => Promise<T | null>,
+    verify: () => Promise<T | null>, rejectWhenFull = false): Promise<T | null> {
+    const schedules = new SessionRecoveryScheduleRepository(this.db);
+    const initial = await schedules.routing();
+    if (!usesRecoverySchedule(initial, task.request.target)) return save(initial);
+    const config = await this.configuration();
+    const work = async (): Promise<T | null> => {
+      const route = await schedules.routing();
+      if (!usesRecoverySchedule(route, task.request.target)) return save(route);
+      const row = await schedules.row(task.taskId);
+      if (!row && !recoveryTaskFinished(task)) throw scheduleUnavailable();
+      if (row?.capacity_state === 'releasing' || (row?.capacity_retry_at_ms && Number(row.capacity_retry_at_ms) > Date.now())) return null;
+      const current = await this.configuration();
+      if ((!row || row.capacity_state === 'free') && current) {
+        const pool = task.quotaPool ?? await resolveLegacyRecoveryPool(this.db, task.request.target);
+        if (pool !== 'high' && pool !== 'normal') return invalidQuotaConfiguration();
+        const usage = await readRecoveryQuotaUsage(this.db, task.request.target, pool, route);
+        const limits = current[pool];
+        const reason = usage.botUsed >= limits.bot ? 'bot_full' : usage.poolUsed >= limits.total ? 'pool_full' : undefined;
+        if (reason) {
+          if (rejectWhenFull) throw new RecoveryAdmissionError(reason);
+          await schedules.deferred(task.taskId, task.version, route);
+          return null;
+        }
+      }
+      try { return await save(route); }
+      catch (error) { const committed = await verify(); if (committed) return committed; throw error; }
+    };
+    try { return config ? await this.queue.run(config.admission, work) : await work(); }
+    catch (error) {
+      if (error instanceof SessionRecoveryError && error.code === 'recovery_schedule_conflict') return null;
+      if (!rejectWhenFull && error instanceof RecoveryAdmissionError) {
+        await schedules.deferred(task.taskId, task.version, await schedules.routing());
+        return null;
+      }
+      throw error;
+    }
   }
 
   /** False means an existing, matching task; only true is a newly created Task. */
@@ -54,10 +96,12 @@ export class SessionRecoveryAdmissionRepository {
           if (await this.existing(task)) { existingTask = true; return false; }
           try {
             const current = await this.configuration();
+            const schedules = new SessionRecoveryScheduleRepository(this.db);
+            const route = await schedules.routing();
             if (current) {
               if (task.quotaPool !== 'high' && task.quotaPool !== 'normal') return invalidQuotaConfiguration();
               const queryStarted = performance.now();
-              const usage = await readRecoveryQuotaUsage(this.db, task.request.target, task.quotaPool);
+              const usage = await readRecoveryQuotaUsage(this.db, task.request.target, task.quotaPool, route);
               const limits = current[task.quotaPool];
               const reason = usage.botUsed >= limits.bot ? 'bot_full' : usage.poolUsed >= limits.total ? 'pool_full' : undefined;
               check = { ...usage, botLimit: limits.bot, poolLimit: limits.total, reason,
@@ -66,7 +110,7 @@ export class SessionRecoveryAdmissionRepository {
             }
             await prepare();
             const transactionStarted = performance.now();
-            try { await this.db.transaction(save, { onConnectionWait: ms => { connectionWaitMs = Math.round(ms); } }); }
+            try { await this.db.transaction(async tx => { await schedules.assertRouting(route, tx); await save(tx); }, { onConnectionWait: ms => { connectionWaitMs = Math.round(ms); } }); }
             finally { transactionMs = Math.round(performance.now() - transactionStarted); }
             return true;
           } catch (error) {

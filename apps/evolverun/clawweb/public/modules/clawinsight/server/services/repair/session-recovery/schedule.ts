@@ -1,11 +1,32 @@
 import type { RecoveryStoredTask } from './task-contracts.js';
 import type { EffectResumePolicy } from './effect-resume.js';
 
+export const RECOVERY_SCHEDULE_KEY = 'session_recovery_schedule';
 export const RECOVERY_CAPACITY_RETRY_MS = 30_000;
+export type RecoveryScheduleTarget = Pick<RecoveryStoredTask['request']['target'], 'entity_id' | 'bot_id' | 'env'>;
+export type RecoveryScheduleRouting = { version: number; all: boolean; bots: RecoveryScheduleTarget[] };
 export type RecoveryCapacityState = 'free' | 'held' | 'releasing';
 export type RecoveryScheduleState = Pick<RecoveryStoredTask, 'taskId' | 'request' | 'status' | 'phase' | 'version'
   | 'quotaPool' | 'controlPlaneEnvironment' | 'execution' | 'executionNo' | 'executionRetry'
   | 'effectWait' | 'effectResumeSlot' | 'observationDeadlineAt' | 'requiresFreshObservation'> & { publicBaseUrl?: string };
+
+export function parseRecoveryScheduleRouting(raw: string, version: number): RecoveryScheduleRouting {
+  const value = JSON.parse(raw);
+  if (!value || typeof value !== 'object' || Array.isArray(value) || typeof value.all !== 'boolean'
+    || !Array.isArray(value.bots) || value.bots.length > 100
+    || Object.keys(value).some(key => !['all', 'bots'].includes(key))) throw new Error('Invalid recovery schedule routing');
+  for (const bot of value.bots) {
+    if (!bot || typeof bot !== 'object' || Object.keys(bot).some(key => !['entity_id', 'bot_id', 'env'].includes(key))
+      || typeof bot.entity_id !== 'string' || !bot.entity_id || bot.entity_id.length > 128
+      || typeof bot.bot_id !== 'string' || !bot.bot_id || bot.bot_id.length > 128
+      || !['pre', 'prod'].includes(bot.env)) throw new Error('Invalid recovery schedule Bot identity');
+  }
+  return { version, all: value.all, bots: value.bots };
+}
+
+export function usesRecoverySchedule(route: RecoveryScheduleRouting, target: RecoveryScheduleTarget): boolean {
+  return route.all || route.bots.some(bot => bot.entity_id === target.entity_id && bot.bot_id === target.bot_id && bot.env === target.env);
+}
 
 export function recoveryTaskFinished(task: Pick<RecoveryScheduleState, 'status'>): boolean {
   return ['completed', 'failed', 'canceled'].includes(task.status);

@@ -691,7 +691,8 @@ it("old dispatch cannot attach its job to a replacement execution after a versio
     execution: { ...value.execution!, state: "ended" } }));
   task = await current(task.taskId);
   const update = tasks.update.bind(tasks);
-  vi.spyOn(tasks, "update").mockImplementationOnce(update).mockImplementationOnce(async (id, version) => {
+  // Execution reservation now has its own entry point; intercept the subsequent receipt save.
+  vi.spyOn(tasks, "update").mockImplementationOnce(async (id, version) => {
     await update(id, version, value => ({ ...value, version: value.version + 1,
       execution: { ...value.execution!, executionId: "replacement", jobId: "replacement-job" } }));
     return null;
