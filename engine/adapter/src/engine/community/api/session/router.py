@@ -262,9 +262,22 @@ async def delete_session(session_id: str, force: bool = False, engine: Optional[
             # already gone is an unambiguous 404 the backend treats as
             # idempotent success; a session that still exists means the
             # engine failed to delete it and that failure must surface as 5xx.
-            sessions = await api.list(
-                SessionListRequest(session_key=session_id, limit=100, offset=0)
-            )
+            # If the existence probe itself raises, absence is NOT confirmed —
+            # keep the legacy ambiguous 404 so the backend preserves the
+            # retryable ownership record instead of trusting an unverified
+            # empty answer.
+            try:
+                sessions = await api.list(
+                    SessionListRequest(session_key=session_id, limit=100, offset=0)
+                )
+            except Exception as probe_error:
+                log.error(
+                    f"[delete_session] 删除失败且存在性复核异常, 保留歧义语义: "
+                    f"session_id={session_id}, error={probe_error}"
+                )
+                raise HTTPException(
+                    status_code=404, detail="Session not found or delete failed"
+                )
             still_exists = any(
                 managed_session_keys_equal(s.id, session_id) for s in sessions
             )
