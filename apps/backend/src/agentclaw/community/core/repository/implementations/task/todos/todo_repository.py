@@ -7,7 +7,7 @@ import uuid
 from datetime import datetime, timezone
 
 from injector import inject
-from sqlalchemy import asc, desc, func, or_
+from sqlalchemy import asc, desc, func
 from sqlalchemy.exc import IntegrityError
 
 from agentclaw.community.core.repository.implementations.task.todos.models import (
@@ -354,6 +354,30 @@ class TodoRepository(TodoRepositoryProtocol):
             )
             return {row.todo_id: self._source_input(row) for row in rows}
 
+    def get_imported_source_item_ids(
+        self,
+        *,
+        space_id: int,
+        source_type: str,
+        source_item_ids: tuple[str, ...],
+    ) -> set[str]:
+        if not source_item_ids:
+            return set()
+        with self._db.orm_session() as db:
+            rows = (
+                db.query(TodoSourceBindingModel.source_item_id)
+                .filter(
+                    TodoSourceBindingModel.space_id == space_id,
+                    TodoSourceBindingModel.source_type == source_type,
+                    TodoSourceBindingModel.source_item_id.in_(source_item_ids),
+                    TodoSourceBindingModel.env == get_current_env(),
+                    TodoSourceBindingModel.avernet_tenant
+                    == get_current_avernet_tenant(),
+                )
+                .all()
+            )
+            return {str(item_id) for item_id, in rows}
+
     def get_completed_at_by_todo_ids(
         self, *, todo_ids: tuple[str, ...]
     ) -> dict[str, datetime]:
@@ -465,13 +489,7 @@ class TodoRepository(TodoRepositoryProtocol):
             query = self._scoped_query(db).filter(TodoModel.space_id == space_id)
             if keyword is not None:
                 pattern = f"%{keyword}%"
-                query = query.filter(
-                    or_(
-                        TodoModel.title.ilike(pattern),
-                        TodoModel.description.ilike(pattern),
-                        TodoModel.bot_name.ilike(pattern),
-                    )
-                )
+                query = query.filter(TodoModel.title.ilike(pattern))
             if status is not None:
                 query = query.filter(TodoModel.status == status.value)
             if bot_id is not None:

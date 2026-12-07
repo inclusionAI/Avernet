@@ -290,6 +290,22 @@ describe('LabTodosPage（产品待办工作台）', () => {
     expect(mockedHistory.push).toHaveBeenCalledWith('/lab');
   });
 
+  it('长标题截断后悬浮仍展示完整标题', async () => {
+    const longTitle =
+      '这是一个用于验证列表截断展示的超长待办标题，悬浮时必须能完整读取';
+    mockedService.loadTodos.mockResolvedValueOnce({
+      items: [{ ...awaitingAcceptanceTodo, title: longTitle }],
+      total: 1,
+      page: 1,
+      pageSize: 10,
+    });
+
+    render(<LabTodosPage />);
+    const title = await screen.findByTitle(longTitle);
+    expect(title).toHaveTextContent(longTitle);
+    expect(title).toHaveClass('truncate');
+  });
+
   it('Dima 待办展示来源、花名兜底和更新时间', async () => {
     const updatedAt = new Date(dimaTodo.updatedAt)
       .toLocaleString('zh-CN', { hour12: false });
