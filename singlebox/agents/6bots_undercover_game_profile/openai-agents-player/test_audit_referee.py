@@ -3,7 +3,7 @@ import copy
 import json
 import unittest
 
-from audit_referee import audit
+from audit_referee import audit, vote_outcomes
 from test_referee_turn import HUMAN, MANAGER, SID, turn
 
 
@@ -53,6 +53,33 @@ class RefereeAuditTest(unittest.TestCase):
         legacy = {"round": 1, "speeches": {"2": {"raw": "旧局发言"}}}
         self.state["rounds"].append(legacy)
         self.assertEqual(audit(self.state, [run])["nodes"][-1]["status"], "unknown_attempt")
+
+    def test_changed_speech_shows_whether_the_source_already_broke_the_rule(self):
+        record = {"renders": {"speak": 1}, "speeches": {"2": {"raw": "长" * 26, "violation": "超过 25 字"},
+                                                        "5": {"raw": '{"vote":"我投2号"}', "violation": None}}}
+        state = {**self.state, "words": {"civilian": "台灯", "undercover": "蜡烛"},
+                 "seats": [{"seat": i, "word": "台灯"} for i in (2, 5)], "rounds": [{"round": 3, **record}]}
+        answer = audit(state, [compiled(stage="regular", attempt=1, node="collect")])
+        self.assertEqual(answer["nodes"][0]["changed_speeches"],
+                         [{"seat": 2, "source_chars": 4, "saved_chars": 26,
+                           "source_violation": None, "saved_violation": "超过 25 字"}])
+        self.assertNotIn("台灯", json.dumps(answer, ensure_ascii=False))
+
+    def test_vote_semantics_keep_exact_mismatch_and_restore_historical_eligibility(self):
+        words = {"civilian": "手套", "undercover": "围巾"}
+        seats = [{"seat": n, "alive": False, "kind": "bot", "bot_uuid": f"bot-{n}", "word": "手套"}
+                 for n in (1, 2, 3)]
+        state = {"seats": seats, "words": words}
+        regular = {"order": [1, 2, 3], "votes": {"1": {"target": 2, "note": None},
+                   "2": {"target": 3, "note": None}, "3": {"target": None, "note": "弃权"}}}
+        parents = {"1": "我投 2 号", "2": "我投1号", "3": "我弃权"}
+        result = vote_outcomes(state, regular, regular, parents)
+        self.assertEqual(result, {"compared_seats": 3, "changed_seats": [2], "invalid_source_seats": []})
+        pk = {"order": [1, 2], "votes": regular["votes"]}
+        self.assertEqual(vote_outcomes(state, regular, pk, parents)["invalid_source_seats"], [3])
+        secret = {**parents, "1": "手套，我投2号"}
+        self.assertEqual(vote_outcomes(state, regular, regular, secret)["invalid_source_seats"], [1])
+        self.assertIsNone(vote_outcomes(state, regular, regular, {"1": "我投2号"}))
 
     def test_conflicting_inputs_do_not_pass_and_regular_stage_is_separate(self):
         one, other = compiled(), compiled()

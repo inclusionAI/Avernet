@@ -501,11 +501,11 @@ class AgentsPlayer:
                                      task.deadline - time.monotonic() <= max(1.0, longest_request)):
                     audit("retry_skipped", reason="insufficient_run_budget", attempt=3)
                     raise
-                if attempt == 2 and pk_vote and self.spark_chat and clues:
+                if attempt == 2 and pk_vote and clues and (self.spark_chat or str(error) == "vote_evidence_ranking"):
                     latest = {clue.seat: (ref, clue.text) for ref, clue in clues.items() if clue.seat in task.choices}
                     short_refs = dict(latest.values())
                     agent = without_chat_reasoning(self.speaker) if self.direct_votes else self.speaker
-                    prompt = (f"你的词是【{own_word}】。选择与它最不相符的一条候选发言。"
+                    prompt = (f"你的词是【{task.word or own_word}】。选择与它最不相符的一条候选发言。"
                               "只回复一个引文编号，须与表中编号完全一致。\n" + json.dumps(short_refs, ensure_ascii=False))
                     audit("pk_reference_retry", attempt=3)
                     continue

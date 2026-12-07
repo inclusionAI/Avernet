@@ -22,6 +22,24 @@ class StockReplayTest(unittest.TestCase):
         self.assertEqual(counts["valid_votes"], 5)
         self.assertEqual(counts["speeches"], 4)
 
+    def test_current_tables_bind_vote_delivery_to_its_referee_round_and_decision(self):
+        source = Path(__file__).parent / "evidence/stock-acceptance.json"
+        series = json.loads(source.read_text(encoding="utf-8"))["ordinary_ollama_followup"]
+        rooms, _ = verify_stock(series, self.parse_vote)
+        self.assertEqual(len(series["sessions"]), series["protocol"]["planned_rooms"])
+        self.assertIn("d27669f8", rooms)
+        room = next(g for g in series["sessions"] if g["session_suffix"] == "d27669f8")
+        abstention = next(v for v in room["vote_evidence"] if v["artifact"] == "我弃权")
+        with self.subTest(reason="another round"):
+            abstention["round"] += 1
+            with self.assertRaises(ValueError):
+                verify_stock(series, self.parse_vote)
+            abstention["round"] -= 1
+        with self.subTest(reason="changed vote"):
+            abstention["referee_display"] = "我投3号"
+            with self.assertRaises(ValueError):
+                verify_stock(series, self.parse_vote)
+
     def test_wrong_pk_seat_changed_artifact_and_duplicate_games_are_rejected(self):
         for change in ("pk", "artifact", "duplicate", "published_total"):
             with self.subTest(change=change):

@@ -22,6 +22,53 @@ python3 singlebox/agents/6bots_undercover_game_profile/openai-agents-player/evid
 
 普通 Chat Completions 直连的整局验收为 **0 / 1**。开启思考的 Ollama 原生直连为 **0 / 2**。两种配置分别保留各自的分母。真人席由程序模拟，每桌在原主持开场后只发送一次「开始」，随后只回答分配给自己的节点。另有一次探测 `37e16ea7` 因观察程序要求邀请必须包含“开始”二字而未发送开始，单列为 0 次开局。从新房间按原版教程接受主持开场后，普通接口的主持人回复了文本，未调用工具。`3f0976bb` 的原裁判返回过 `BAD_ARGS`、`NO_BOTS`、`REFEREE_MISMATCH`，建局时的主持人身份与会话登记不匹配。`240ca09e` 的原裁判返回过 `BAD_ARGS`，已核对身份并建局，直到观察期结束仍未派出首轮工作流。[逐桌实录摘要](evidence/stock-acceptance.json)
 
+### 免费直连的三桌复验
+
+在同一套免费本地 Qwen3.5 9B 配置下，更新后的 SDK 小满与原版主持连续开了三桌。3/3 桌收到首轮工作流，1/3 桌由原裁判和 BCS 同时结算。完局合计 28 个完成节点，小满 1 张有效票、1 张明确弃权，发言违规 0 次。计入两桌未完局，小满共 4 次发言、1 次入账超长，3 张票均可解析。三桌共发 3 次“开始”，救场消息 0 条。 模拟真人在主持开场后只发一次“开始”，之后应答分给自己的节点。开桌前固定三次，六个 Bot 使用同一套本机权重，原版主持和四个原版玩家使用完整工作区和标准工具。关闭思考，温度设为 0、种子为 371。每局从收到“开始”算起，连续 240 秒无进展或总时长 1,600 秒时截止。[模型与逐局回执](evidence/stock-acceptance.json)
+
+| 会话 | 开始至首轮工作流 | 观察时长 | 真人应答 / 救场 | 原裁判 / BCS | 小满有效票 / 弃权 / 发言违规 |
+| --- | ---: | ---: | --- | --- | --- |
+| `d27669f8` | 58.587 秒 | 993.8 秒 | 2 / 0 | FINISHED / completed | 1 / 1 / 0 |
+| `5e10ff93` | 138.315 秒 | 710.0 秒 | 2 / 0 | AWAIT_PK_SPEAK_START / running | 1 / 0 / 1 |
+| `7c70e6ab` | 362.080 秒 | 761.0 秒 | 1 / 0 | AWAIT_VOTE_START / running | 0 / 0 / 0 |
+
+`d27669f8` 进行了两轮。11 条发言的入账原文均与 BCN 父节点一致。11 张票中 10 张的入账文字多了空格，按当轮存活席交给原裁判复算，11 张的实际投向或弃权均一致。小满两张实收票为“我投3号”和“我弃权”。真人词牌在 BCS 创建首轮工作流后 0.300 秒可见，距真人的发言节点开始还有 126.530 秒。终局群消息公布了正确胜方、两张词和六席身份，主持在解释胜负时还说场上剩一名卧底，原裁判记录为零。赛后可加 `--show-summary` 阅读已核验的原裁判公开结算与逐轮票型。本桌的 4 个工作流全部完成。用新命令两次下载并复算主持人发布的结果，回执和文件指纹相同。
+
+`5e10ff93` 在平票后收到了正确的裁判状态，主持主会话实际查询了状态并回复文字，观察截止前没有派出 PK 发言工作流。这桌小满的 BCN 原句是 20 字，按原裁判复算合规。主持入账时扩写到 43 字，裁判记为一次超长。表中保留这次违规。 第三桌 `7c70e6ab` 截止时等待主持开投，共看到 1 个工作流。 六席发言已经入账，汇总节点在截止时仍为 running，尚未出现开票工作流。
+
+换席前两次旧 SDK 模型自检均在限时 PK 排序失败，原小满当时仍在线，未产生对局。旧模型答复会把引文正文放入无序对象。修订后，SDK 明确要求按编号排序，连续两稿无效且剩余时间充足时，第三稿只允许模型从真实候选引文中选一个编号。修订后的两次实桌安装均通过交接前自检。固定同一权重和种子复跑自检，旧版第三次才得到合规排序，新版首稿即通过。另有一桌开启思考的短诊断 `f0b14ea3` 在 102.7 秒内未发出工作流，当时与离线重放共用显卡。[逐项记录](evidence/stock-acceptance.json)
+
+### 复跑原版主持的直连牌桌
+
+本次模型为本机 Qwen3.5 9B Q4_K_M，文本权重 SHA-256 以 `02d45dc1cf45` 开头。主持人和四个 OpenClaw 玩家走 Ollama 原生接口，SDK 小满走同一服务的 Chat Completions。主持沿用原工作区和标准工具。下面从 BCS 已启动、原版六席尚未启动的专用牌桌开始。配置指定服务地址、模型与推理参数。[官方文本权重](https://ollama.com/library/qwen3.5:9b/blobs/02d45dc1cf45) · [本次 OpenClaw 模型配置](native-host/stock-ollama.json)
+
+```bash
+profile=singlebox/agents/6bots_undercover_game_profile
+example="$profile/openai-agents-player"
+model_file=$(mktemp)
+cat > "$model_file" <<'MODEL'
+FROM qwen3.5:9b
+PARAMETER temperature 0
+PARAMETER seed 371
+PARAMETER num_ctx 65536
+PARAMETER top_k 20
+PARAMETER top_p 0.95
+PARAMETER presence_penalty 1.5
+MODEL
+ollama create avernet-2611-qwen35:stock-greedy -f "$model_file" && rm "$model_file"
+export SINGLEBOX_MODEL_CONFIG_MODE=home SINGLEBOX_MODEL_CONFIG_HOME_CONFIRMED=1
+export OPENCLAW_MODEL_CONFIG_SOURCE="$PWD/$example/native-host/stock-ollama.json"
+export OPENCLAW_ENABLE_THINKING=false OLLAMA_API_KEY=ollama-local
+export OPENAI_BASE_URL=http://127.0.0.1:11434/v1 OPENAI_API_KEY=ollama-local
+export OPENAI_MODEL=avernet-2611-qwen35:stock-greedy OPENAI_MODEL_API=chat-completions
+export OPENAI_SPEECH_REASONING=none OPENAI_VOTE_REASONING=none
+./singlebox/singlebox.sh start bots --profile-dir "$profile"
+```
+
+实测机为 Ollama 0.20.0。它读取了同一份本地文本 GGUF，使用 `qwen3.5` 的 renderer 和 parser。旧版本若在下载标签时提示需要升级，可直接使用已有的同一 GGUF。把上方 `FROM` 改为该文件路径，并在其后加上 `RENDERER qwen3.5` 和 `PARSER qwen3.5` 两行。实测文本模型的完整指纹见逐桌记录。
+
+从仓库根目录运行，六席上线后按接入说明在原小满在线时做模型自检并换席。如果模型与牌桌分在两个环境，请在一份配置副本中把 `baseUrl` 改为牌桌可达的 Ollama 根地址，SDK 的 `OPENAI_BASE_URL` 使用该地址加 `/v1`。每桌新建会话，真人加入后等原主持开场，只发一次“开始”，再应答自己收到的节点。终局可用本桌完整会话 ID 生成校验回执，另行记下真人应答次数及是否发过救场消息。[接入与复核](README.md#核验自己牌桌的终局)
+
 ## 原生主持人的发言和计票
 
 在本地 Qwen3 8B 上，原版主持人主会话获得 28 个工具，汇总和计票节点获得 27 个。四个原版玩家使用文本端点，Python 小满使用普通 OpenAI 兼容端点。主持模型带有虚构牌桌的开局示例。网关会核对当前投递和模型提交的参数，命令由 OpenClaw 执行，胜负由原裁判计算。

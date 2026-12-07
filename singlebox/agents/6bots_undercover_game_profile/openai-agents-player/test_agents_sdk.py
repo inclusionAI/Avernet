@@ -35,6 +35,30 @@ class AgentsSDKTest(unittest.IsolatedAsyncioTestCase):
         multiline_quote = EULOGY.replace("提醒大家不超过8字。", "提醒大家：\n\n请说一句遗言，不超过8字。")
         self.assertEqual(parse_task(multiline_quote).max_chars, 35)
 
+    async def test_pk_model_can_name_one_public_clue_after_two_invalid_rankings(self):
+        public = {"round": 1, "history": [{"round": 1, "speeches": [
+            {"seat": 2, "text": "雨水落下时会洇开。"}, {"seat": 3, "text": "写错了可以擦掉。"}]}]}
+        task = parse_task("[State Machine Task]\nnode_id: vote_1\n\n[Input]\n" + json.dumps(public, ensure_ascii=False)
+                          + "\n\n[Instruction]\n第 1 轮 PK 投票。\n你是 1 号，词是【铅笔】。\n可以投：2号、3号；不能投自己。")
+        task = replace(task, deadline=time.monotonic() + 120)
+        wrong = '{"most_to_least":{"E2":"写错了可以擦掉。","E1":"雨水落下时会洇开。"}}'
+        events = []
+        async with AsyncOpenAI(api_key="fixture", base_url="http://127.0.0.1:1/v1") as client:
+            player = AgentsPlayer(client, "local-model", "chat-completions", vote_reasoning="none")
+            for final, expected in (("E1", "我投2号"), ("E9", None)):
+                with self.subTest(final=final):
+                    drafts = [SimpleNamespace(final_output_as=lambda _t, v=v: v) for v in (wrong, wrong, final)]
+                    with patch.object(Runner, "run", side_effect=drafts) as model:
+                        record = lambda event, **fields: events.append((event, fields))
+                        if expected:
+                            self.assertEqual(await player(task, SESSION, record), expected)
+                            self.assertEqual(events[-1][1]["refs"], ["E1"])
+                        else:
+                            with self.assertRaises(InvalidOutput):
+                                await player(task, SESSION, record)
+                        self.assertIn("铅笔", model.await_args.kwargs["input"])
+                        self.assertEqual(model.await_count, 3)
+
     async def test_eulogy_failed_drafts_quote_verified_other_seat(self):
         audits = []
         task = parse_task(EULOGY.replace("提醒大家不超过8字。", "我提醒大家常用。"))

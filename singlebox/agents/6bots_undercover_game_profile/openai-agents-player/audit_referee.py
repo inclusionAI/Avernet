@@ -1,8 +1,10 @@
 """Compare BCN parents in local OpenClaw traces with the original referee's saved game."""
 import argparse
 from collections import defaultdict
+from functools import lru_cache
 import json
 from pathlib import Path
+import runpy
 
 from referee_nodes import submission
 from referee_turn import SESSION, delivery
@@ -34,6 +36,54 @@ def observed_inputs(events, session, referee):
         if trace:
             traces[key].add(trace)
     return parents, conflicts, {key for key, ids in traces.items() if ids & prechecks}
+
+
+@lru_cache(maxsize=1)
+def original_judge():
+    script = Path(__file__).resolve().parent.parent / "referee/skills/undercover-game-referee/scripts/undercover.py"
+    return runpy.run_path(str(script))
+
+
+def changed_speeches(state, parents, saved, different):
+    rules = original_judge()
+    known = {s["seat"] for s in state["seats"]}
+    changes = []
+    for number in different:
+        seat = str(number)
+        if number not in known or seat not in parents or seat not in saved:
+            continue
+        source = parents[seat].strip()
+        _, violation = rules["check_text"](state, number, source, rules["SPEECH_MAX_CHARS"])
+        changes.append({"seat": number, "source_chars": len(source), "saved_chars": len(saved[seat]["raw"]),
+                        "source_violation": violation, "saved_violation": saved[seat]["violation"]})
+    return changes
+
+
+def vote_outcomes(state, rnd, stage, parents):
+    """Replay BCN's submitted ballots using the living seats and PK candidates at that vote."""
+    saved = stage["votes"]
+    living = set(rnd.get("order", []))
+    if (not living or not state.get("seats") or not state.get("words")
+            or {str(seat) for seat in living} != set(parents) or set(parents) != set(saved)
+            or not living <= {s["seat"] for s in state["seats"]}):
+        return None
+    at_vote = {**state, "seats": [{**s, "alive": s["seat"] in living} for s in state["seats"]],
+               "rounds": [{} if stage is rnd else {"pk": stage}]}
+    rules = original_judge()
+    limit = rules["VOTE_MAX_CHARS"]
+    changed, invalid = [], []
+    for number in sorted(living):
+        seat = str(number)
+        text = parents[seat].strip()
+        target, note = rules["parse_vote"](at_vote, number, text)
+        _, violation = rules["check_text"](at_vote, number, text, limit)
+        if violation and violation != f"超过 {limit} 字":
+            target, note = None, "投票内容违规，本票作废"
+        if target is None and note != "弃权":
+            invalid.append(number)
+        if (target, note == "弃权") != (saved[seat]["target"], saved[seat]["note"] == "弃权"):
+            changed.append(number)
+    return {"compared_seats": len(living), "changed_seats": changed, "invalid_source_seats": invalid}
 
 
 def audit(state, events):
@@ -73,6 +123,12 @@ def audit(state, events):
                        "status": status, "precheck_observed": key in prechecks}
                 if status in ("matched", "mismatch"):
                     row.update(matched_seats=len(seats) - len(different), different_seats=different)
+                    if node == "collect" and different and state.get("words") and state.get("seats"):
+                        row["changed_speeches"] = changed_speeches(state, expected, saved, different)
+                    if node == "tally":
+                        outcomes = vote_outcomes(state, rnd, stage, expected)
+                        if outcomes is not None:
+                            row["vote_outcomes"] = outcomes
                 rows.append(row)
     return {"referee_phase": state["phase"], "nodes": rows,
             "all_rendered_inputs_match": bool(rows) and all(r["status"] == "matched" for r in rows)}

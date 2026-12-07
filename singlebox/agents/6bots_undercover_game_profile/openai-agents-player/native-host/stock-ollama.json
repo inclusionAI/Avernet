@@ -1,0 +1,40 @@
+{
+  "models": {
+    "mode": "merge",
+    "providers": {
+      "ollama": {
+        "baseUrl": "http://127.0.0.1:11434",
+        "api": "ollama",
+        "apiKey": "ollama-local",
+        "models": [
+          {
+            "id": "avernet-2611-qwen35:stock-greedy",
+            "name": "avernet-2611-qwen35:stock-greedy",
+            "reasoning": false,
+            "input": [
+              "text"
+            ],
+            "contextWindow": 65536,
+            "maxTokens": 4096
+          }
+        ]
+      }
+    }
+  },
+  "agents": {
+    "defaults": {
+      "thinkingDefault": "off",
+      "model": {
+        "primary": "ollama/avernet-2611-qwen35:stock-greedy"
+      },
+      "models": {
+        "ollama/avernet-2611-qwen35:stock-greedy": {
+          "params": {
+            "num_ctx": 65536,
+            "thinking": false
+          }
+        }
+      }
+    }
+  }
+}

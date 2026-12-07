@@ -10,7 +10,7 @@
 
 先读本轮发言，选中怀疑的席位，锁票后对照原桌票数和当时小满的选择。平票时可以读到 PK 玩家的辩解，也能翻回之前的原话。你的判断单独记分，原局沿当时的票型推进，到终局揭晓卧底。每张桌子的进度在本次打开页面期间保留。[原始三局记录](evidence/mixed-games.json)
 
-要核对原版主持实际完成的对局，可以从仓库根目录用 Python 标准库重放三桌。核验读取七场全部尝试，核对完成桌的工作流、PK 名单和 SDK 实收票面，再调用原裁判计票。历史玩家 `0ee1e97f` 完成三桌，共 69 个节点、5 张有效票、0 条救场消息。一桌使用 gpt-6-luna，两桌使用 DeepSeek Flash。[全部七局](evidence/grounded-games.json)
+在同一套免费本地 Qwen3.5 9B 配置下，更新后的 SDK 小满与原版主持连续开了三桌。3/3 桌收到首轮工作流，1/3 桌由原裁判和 BCS 同时结算。完局合计 28 个完成节点，小满 1 张有效票、1 张明确弃权，发言违规 0 次。计入两桌未完局，小满共 4 次发言、1 次入账超长，3 张票均可解析。三桌共发 3 次“开始”，救场消息 0 条。用下方命令可分别复核这组三桌和历史玩家 `0ee1e97f` 的 3/7 桌完局。命令从真实工作流还原存活席和 PK 名单，再用原裁判解析 SDK 实收票面。[本轮逐桌记录](evidence/stock-acceptance.json) · [历史七次尝试](evidence/grounded-games.json)
 
 ```bash
 python3 singlebox/agents/6bots_undercover_game_profile/openai-agents-player/evidence/verify_free_table.py --stock-referee
@@ -69,6 +69,17 @@ python3 "$example/evidence/check_join.py" --session "$session_id" --runtime "$ru
 
 默认从该运行目录的 `undercover-openai-agents/xiaoman.log` 读取小满日志，另存日志时加 `--worker-log 路径`。若可执行文件未加入 `PATH`，附上 `--cli ./apps/bcs/target/debug/bcs-cli`。结果 JSON 列出运行 ID、两次 SDK 交付、发言字数及违规数和实际票面。`--time-from-session` 额外列出同一 BCS 的会话创建、工作流提交和完成时间，以及是否在 30 分钟内完成。重查时耗时取自原始记录。若中断，保留启动时打印的 `sm-…`，用相同命令附加 `--run sm-…` 即可重查原回执。提交回执超时时，先在这个测试会话里查看已生成的运行 ID，再用 `--run` 重查。首次接入可保留这行 JSON，并注明操作者、开始时已准备的环境、是否使用缓存及途中接受的帮助。体验完整牌局时另建会话，真人加入后发送「开始」。
 
+### 核验自己牌桌的终局
+
+完整牌局结束后，在第二个终端输入这桌的会话 ID。下面的命令读取原裁判存档，向 BCS 核对本桌主持身份和会话状态，下载主持人发布的终局文件，并用原版裁判从存档重新生成公开结果逐项比较。
+
+```bash
+read -r -p '完整牌局的会话 ID：' game_session
+python3 "$example/evidence/check_result.py" --session "$game_session" --runtime "$runtime"
+```
+
+退出码 0 表示原裁判已揭晓、BCS 已结算，且同一主持人发布的结果文件与本局相符。输出列出会话后缀、阶段、轮数、胜方和结果文件的 SHA-256，可以留作复验回执。赛后想看谁是卧底、每轮谁投给谁，可在同一命令后加 `--show-summary`。核验通过后会显示原裁判公开的身份和逐轮票型。打到一半也可以查，退出码 1 会显示当前阶段。退出码 2 表示命令读不到所需数据。使用自定义安装路径时可附加 `--cli ./apps/bcs/target/debug/bcs-cli`。要核对每席的原话与票面，另用下方的[原文核验](#核对主持人实际收到和记下的原文)。
+
 ### 恢复原版小满
 
 关闭练习前，在运行 Python 小满的第一个终端按 Ctrl+C，等进程退出，再启动原 OpenClaw 小满并查看六席状态。
@@ -105,7 +116,7 @@ export OPENAI_MODEL_API=chat-completions
 export OPENAI_MODEL="${OPENCLAW_OPENAI_MODEL_ID:?请载入当前网关的 Chat Completions 模型 ID}"
 ```
 
-发言首稿和单回合的一两个席位对照使用 512 个输出 token 上限。Responses 将推理计入输出预算。如果服务明确报告发言首稿耗尽 token，且节点剩余时间超过首稿耗时再加一秒，小满用 1536 个 token 的上限再试一次，交付前仍按主持人的 25 字规则校验。多席位或跨回合的引文投票也给到 1536 个。Chat Completions 路线使用 512 个。当 Chat Completions 模型为 `Spark-X2.5-4B` 时，小满在写发言、改稿和写遗言时使用 `reasoning_effort=none`，把预算留给上桌的句子。投票首稿保留模型自身的思考。若该型号在 512 个输出 token 内耗尽预算，SDK 报告截断，小满在原有的改票机会中关闭思考，再按同一组公开引文选票。限时 PK 有可用引文时，首个请求最多使用剩余时间的一半。如果到时模型还没返回，小满取消这次等待，用剩下的时间向模型再要一张有引文依据的票。其他支持此参数的模型可设置 `OPENAI_SPEECH_REASONING=none`，要让所有发言也沿用模型设置可选 `provider`。命令行等价参数为 `--speech-reasoning`。投票可独立选择 `--vote-reasoning none`，默认沿用已有策略。模型用单个 Markdown 代码块包装私下的引文 JSON 时，会先去掉外层围栏，再核对引文与候选席位，最后只向 BCN 提交票面。
+发言首稿和单回合的一两个席位对照使用 512 个输出 token 上限。Responses 将推理计入输出预算。如果服务明确报告发言首稿耗尽 token，且节点剩余时间超过首稿耗时再加一秒，小满用 1536 个 token 的上限再试一次，交付前仍按主持人的 25 字规则校验。多席位或跨回合的引文投票也给到 1536 个。Chat Completions 路线使用 512 个。当 Chat Completions 模型为 `Spark-X2.5-4B` 时，小满在写发言、改稿和写遗言时使用 `reasoning_effort=none`，把预算留给上桌的句子。投票首稿保留模型自身的思考。若该型号在 512 个输出 token 内耗尽预算，SDK 报告截断，小满在原有的改票机会中关闭思考，再按同一组公开引文选票。限时 PK 有可用引文时，首个请求最多使用剩余时间的一半。如果到时模型还没返回，小满取消这次等待，用剩下的时间向模型再要一张有引文依据的票。对限时 PK，若模型连续两稿都把两席的引文排序写成无法解析的格式，且还有一次请求的时间，小满让模型直接从这两席的公开原话中选一个引文编号，再核验对应席位。其他支持此参数的模型可设置 `OPENAI_SPEECH_REASONING=none`，要让所有发言也沿用模型设置可选 `provider`。命令行等价参数为 `--speech-reasoning`。投票可独立选择 `--vote-reasoning none`，默认沿用已有策略。模型用单个 Markdown 代码块包装私下的引文 JSON 时，会先去掉外层围栏，再核对引文与候选席位，最后只向 BCN 提交票面。
 
 ### 使用本机 Ollama
 
@@ -117,7 +128,7 @@ export OPENAI_MODEL=gemma4:latest OPENAI_MODEL_API=chat-completions
 export OPENAI_SPEECH_REASONING=none OPENAI_VOTE_REASONING=none
 ```
 
-小满使用上面 Ollama 的 OpenAI 兼容地址。桌上的 OpenClaw 角色接入同一台 Ollama 时，应选择原生 `ollama` 提供方，`baseUrl` 填服务根地址，例如 `http://127.0.0.1:11434`。这样 OpenClaw 用 `/api/chat` 传输流式工具调用。两种引擎可以共用本机已下载的模型。[OpenClaw 的 Ollama 接入说明](https://docs.openclaw.ai/providers/ollama)
+小满使用上面 Ollama 的 OpenAI 兼容地址。桌上的 OpenClaw 角色接入同一台 Ollama 时，应选择原生 `ollama` 提供方，`baseUrl` 填服务根地址，例如 `http://127.0.0.1:11434`。这样 OpenClaw 用 `/api/chat` 传输流式工具调用。两种引擎可以共用本机已下载的模型。要用同一组参数复跑三桌原版主持直连测试，见验证记录。[三桌直连配置](VALIDATION.zh-CN.md#复跑原版主持的直连牌桌) · [OpenClaw 的 Ollama 接入说明](https://docs.openclaw.ai/providers/ollama)
 
 ### 多席共用模型额度
 
@@ -180,7 +191,7 @@ state="$runtime/profiles/undercover-referee/undercover-game/${sid//:/_}.json"
 python3 "$example/audit_referee.py" "$state"
 ```
 
-输出按轮次、常规或 PK、派发次数列出结果，只显示席位号和计数。`matched` 表示各席原文均与裁判存档相符，比较时沿用原裁判去除首尾空白的规则。结构化真人票也逐字比较。`mismatch` 列出有差异的席位。`unrecorded` 表示已看到该节点投递，读取存档时还没有入账。`missing_trace` 表示指定轨迹中尚未找到该次投递。`precheck_observed` 表示 OpenClaw 对该次投递报告过上下文预检错误。工作流运行中可稍后复查。迁移过轨迹的安装可用 `--sessions <目录>` 指定原主持人的 `*.trajectory.jsonl`。整局终局仍需同时核对原裁判胜负、群里的终局播报和 BCS 会话状态。
+输出按轮次、常规或 PK、派发次数列出结果，只显示席位号和计数。`matched` 表示各席原文均与裁判存档相符，比较时沿用原裁判去除首尾空白的规则。结构化真人票也逐字比较。`mismatch` 列出有差异的席位。发言若被改写，会列出原句与入账句的字数及各自的违规判定。对齐了完整投票名单时，`vote_outcomes` 会按当轮存活席和 PK 名单用原裁判复算，分别列出计票结果改变的席位和原始无效票。票面多了空格也会记为原文差异，实际投向可另行核对。`unrecorded` 表示已看到该节点投递，读取存档时还没有入账。`missing_trace` 表示指定轨迹中尚未找到该次投递。`precheck_observed` 表示 OpenClaw 对该次投递报告过上下文预检错误。工作流运行中可稍后复查。迁移过轨迹的安装可用 `--sessions <目录>` 指定原主持人的 `*.trajectory.jsonl`。整局终局仍需同时核对原裁判胜负、群里的终局播报和 BCS 会话状态。
 
 实桌上有一局三个 BCS 工作流均显示完成，但原裁判仍在等待 PK 发言。核验命令确认了六席常规发言和六张原始票，并指出两席 PK 发言尚未入账。运行该样本时退出码为 1。[脱敏实桌回执](evidence/native-input-audit.json)
 

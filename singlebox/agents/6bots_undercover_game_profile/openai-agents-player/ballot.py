@@ -49,7 +49,8 @@ def ballot_instructions(clues: dict[str, Clue], choices: tuple[int, ...]) -> str
         return (
             "给描述排序，从最符合给定物品到最不符合排列所有引文。"
             "把贴切、典型的描述放在最前，把冲突最大的描述放在最后。"
-            "只返回 JSON 对象，在 most_to_least 数组里将这些键各写一次："
+            '只返回 {"most_to_least":[...]}。数组中的元素只能是引文编号字符串。'
+            "不要抄写描述正文。以下编号各写一次："
             + "、".join(statements) + "。\n" + json.dumps(statements, ensure_ascii=False)
         )
     by_seat: dict[int, list[dict[str, str]]] = {}

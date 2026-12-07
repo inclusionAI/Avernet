@@ -73,6 +73,9 @@ def verify_stock(data, parse_vote):
             if (proof["node"] != f"vote_{voter}" or proof["sent_final"] is not True
                     or proof["artifact"] != ballot["ballot"] or proof["seat"] != ballot["target"]):
                 raise ValueError(f"{sid}: SDK delivery differs from the recorded ballot")
+            if "round" in tally and (tally["round"] != ballot["round"] or proof["round"] != ballot["round"]
+                                     or proof["stage"] != ballot["stage"] or proof["referee_display"] != proof["artifact"]):
+                raise ValueError(f"{sid}: the live SDK ballot and recorded referee round or result disagree")
             stage = ballot["stage"]
             if stage == "regular" and speakers != alive:
                 raise ValueError(f"{sid}: regular speakers differ from the active seats")
@@ -149,18 +152,23 @@ def verify(games, turns, parse_vote):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
-    mode.add_argument("--stock-referee", action="store_true", help="replay the three completed stock-referee games")
+    mode.add_argument("--stock-referee", action="store_true", help="replay both recorded stock-referee series separately")
     mode.add_argument("--model-referee", action="store_true", help="replay the local Qwen3 mixed tables")
     args = parser.parse_args()
     parse_vote = runpy.run_path(str(REFEREE))["parse_vote"]
     if args.stock_referee:
-        data = json.loads((HERE / "grounded-games.json").read_text(encoding="utf-8"))
-        completed, counts = verify_stock(data, parse_vote)
-        print(f"{len(completed)}/{len(data['sessions'])} stock-referee games completed on {data['player_commit'][:8]}. "
-              f"{counts['valid_votes']} valid votes, {counts['abstentions']} explicit abstentions, "
-              f"{counts['speeches']} speech assignments, {counts['speech_violations']} recorded speech violations, "
-              f"{counts['completed_nodes']} completed nodes, {counts['recovery_messages']} recovery messages.")
-        print("Completed rooms: " + ", ".join(completed))
+        history = json.loads((HERE / "grounded-games.json").read_text(encoding="utf-8"))
+        current = json.loads((HERE / "stock-acceptance.json").read_text(encoding="utf-8"))["ordinary_ollama_followup"]
+        for data, label in ((history, history["player_commit"][:8]),
+                            (current, "Qwen3.5 9B (" + current["worker_sha256"]["player.py"][:12] + ")")):
+            completed, counts = verify_stock(data, parse_vote)
+            vote_unit = "vote" if counts["valid_votes"] == 1 else "votes"
+            abstain_unit = "abstention" if counts["abstentions"] == 1 else "abstentions"
+            print(f"{len(completed)}/{len(data['sessions'])} stock-referee games completed on {label}. "
+                  f"{counts['valid_votes']} valid {vote_unit}, {counts['abstentions']} explicit {abstain_unit}, "
+                  f"{counts['speeches']} speech assignments, {counts['speech_violations']} recorded speech violations, "
+                  f"{counts['completed_nodes']} completed nodes, {counts['recovery_messages']} recovery messages.")
+            print("Completed rooms: " + ", ".join(completed))
         raise SystemExit(0)
     if args.model_referee:
         installations = json.loads((HERE / "model-referee.json").read_text(encoding="utf-8"))["final_installations"]
