@@ -48,7 +48,9 @@ export class SessionRecoveryScheduleRepository {
     }
     const retryAt = options.retryAt !== undefined ? options.retryAt
       : executionChanged ? null : previous?.capacity_retry_at_ms ?? null;
-    const policy = task.status === 'waiting_effect' || task.effectResumeSlot ? environment ? await this.policy(environment, db) : null : null;
+    const needsPolicy = task.status === 'waiting_effect' || (task.status === 'running' && task.effectResumeSlot
+      && task.effectResumeSlot.lastExecutionNo === undefined && task.effectWait);
+    const policy = needsPolicy && environment ? await this.policy(environment, db) : null;
     const next = nextRecoveryCheck(task, capacity, retryAt, policy, now);
     const values = [task.request.target.entity_id, task.request.target.bot_id, task.request.target.env, environment ?? 'unknown',
       task.quotaPool ?? null, capacity, pendingReservation ? null : task.execution?.executionId ?? null, next, retryAt, task.effectResumeSlot ? 1 : 0];

@@ -52,3 +52,18 @@ it('does not let capacity backoff postpone an observation or effect window deadl
   value.status = 'waiting_owner'; value.observationDeadlineAt = null;
   expect(nextRecoveryCheck(value, 'free', null, null, 20_000)).toBeNull();
 });
+
+it('allows terminal cleanup with an effect slot even when the effect policy is invalid', async () => {
+  const f = await fixture(); const value = task('stop-invalid-policy');
+  value.effectResumeSlot = { firstExecutionNo: 1, lastExecutionNo: 1 };
+  value.executionNo = 1;
+  value.execution = { executionId: 'e1', state: 'running' } as RecoveryStoredTask['execution'];
+  await f.create(value);
+  await f.db.exec('INSERT INTO ce_app_config (config_key, config_json, enabled, version) VALUES (?, ?, 1, 1)',
+    ['session_recovery_effect_resume_pre', '{invalid']);
+  const stopped = await f.tasks.update(value.taskId, 1, current => ({ ...current, status: 'canceled', version: 2 }));
+  expect(stopped?.status).toBe('canceled');
+  expect((await f.tasks.find(value.taskId))?.status).toBe('canceled');
+  expect(await f.tasks.schedule.row(value.taskId)).toMatchObject({ effect_slot_held: 1 });
+  expect(Number((await f.tasks.schedule.row(value.taskId))?.next_check_at_ms)).toBeGreaterThan(0);
+});
