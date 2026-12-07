@@ -16,7 +16,7 @@ from agentclaw.community.api.bot_genome_registry_service import GenomeRegistryPr
 from avernet_evolution.core.evolution_ledger import LocalExperimentLedger
 from avernet_evolution.core.evolution_run.budget_service import BudgetService
 from avernet_evolution.core.evolution_run.operation_service import OperationService
-from agentclaw.community.plugins.evolution.genome_registry import RegistryGenomePort
+from agentclaw.community.adapters.bot_genome.genome_registry import RegistryGenomePort
 from avernet_evolution.core.evolution_run.job_protocol import JobChannel, JobTokenIssuer
 from avernet_evolution.core.evolution_run.job_service import JobService
 from avernet_evolution.core.evolution_run.store import EvolutionStore

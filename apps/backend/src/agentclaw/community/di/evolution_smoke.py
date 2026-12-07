@@ -39,7 +39,7 @@ from avernet_evolution.core.evolution_run import (
     RunStatus,
     TriggerRecord,
 )
-from agentclaw.community.plugins.evolution.genome_registry import (
+from agentclaw.community.adapters.bot_genome.genome_registry import (
     RegistryGenomePort,
 )
 from avernet_evolution.core.evolution_run.ports import (

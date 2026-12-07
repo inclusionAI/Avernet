@@ -23,7 +23,7 @@ from avernet_evolution.core.evolution_run.bindings_service import BindingsServic
 from avernet_evolution.core.evolution_run.budget import Budget
 from avernet_evolution.core.evolution_run.budget_service import BudgetService
 from avernet_evolution.core.evolution_run.container_host import ContainerHost
-from agentclaw.community.plugins.evolution.genome_registry import RegistryGenomePort
+from agentclaw.community.adapters.bot_genome.genome_registry import RegistryGenomePort
 from avernet_evolution.core.evolution_run.job_protocol import JobTokenIssuer
 from avernet_evolution.core.evolution_run.job_service import JobService
 from avernet_evolution.core.evolution_run.operation_service import OperationService

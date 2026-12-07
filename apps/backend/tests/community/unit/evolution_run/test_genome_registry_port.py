@@ -10,7 +10,7 @@ from agentclaw.community.core.content_store import canonical_tree_bytes
 from agentclaw.community.core.bot_genome.models import (
     ProvenanceKind, RevisionStatus, RunScope,
 )
-from agentclaw.community.plugins.evolution.genome_registry import RegistryGenomePort
+from agentclaw.community.adapters.bot_genome.genome_registry import RegistryGenomePort
 
 BOT = SimpleNamespace(owner_id="owner_1", bot_id="bot_1", to_dict=lambda: {})
 

@@ -6,6 +6,7 @@ Capture, patches, refs, content, compile.
 from __future__ import annotations
 
 import json
+from unittest.mock import patch
 
 import pytest
 from pydantic import ValidationError
@@ -458,13 +459,21 @@ async def test_content_is_reachable_per_bot_and_uploads_are_bounded(world: World
     receipt = world.registry.put_content(OTHER_BOT, b"hello", provenance=OWNER)
     assert (receipt.digest, receipt.size, receipt.created) == (sha256_digest(b"hello"), 5, True)
     assert world.registry.put_content(OTHER_BOT, b"hello", provenance=OWNER).created is False
-    assert world.registry.read_content(OTHER_BOT, receipt.digest, max_bytes=5) == b"hello"
-    with pytest.raises(ContentNotReachable):
-        world.registry.read_content(OTHER_BOT, receipt.digest, max_bytes=4)
     with pytest.raises(ContentNotReachable):
         world.registry.read_content(BOT, receipt.digest)
     with pytest.raises(LimitExceeded):
         world.registry.put_content(BOT, b"x" * (200 * 1024 * 1024 + 1), provenance=OWNER)
+
+
+def test_read_content_checks_receipt_size_before_reading_blob(world: World) -> None:
+    receipt = world.registry.put_content(BOT, b"hello", provenance=OWNER)
+    with patch.object(world.content, "read", wraps=world.content.read) as read_blob:
+        with pytest.raises(ContentNotReachable):
+            world.registry.read_content(BOT, receipt.digest, max_bytes=4)
+        read_blob.assert_not_called()
+
+        assert world.registry.read_content(BOT, receipt.digest, max_bytes=5) == b"hello"
+        read_blob.assert_called_once_with(receipt.digest)
 
 
 # -- diff, compile, applied revision ---------------------------------------------------------------

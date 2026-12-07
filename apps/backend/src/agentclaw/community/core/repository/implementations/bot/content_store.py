@@ -128,6 +128,7 @@ class ContentStoreRepository(ContentStoreRepositoryProtocol):
             )
             if source_url_prefix is not None:
                 query = query.filter(self._Manifest.source_url.startswith(source_url_prefix, autoescape=True))
+            # Reject oversized RSI inputs from the receipt before fetching the blob.
             if max_bytes is not None:
                 query = query.filter(self._Manifest.size_bytes.between(0, max_bytes))
             return query.first() is not None

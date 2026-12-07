@@ -4,8 +4,6 @@ Runtime adapters for isolated RSI strategy execution.
 
 - `sandbox_worker.py` adapts the platform sandbox runtime client to the
   evolution worker sandbox port.
-- `genome_registry.py` adapts the platform Genome Registry to the independent
-  `GenomePort` (snapshot/commit only; never moves active).
 - `job_http.py`, `entrypoint.py`, `kubernetes_worker.py`, `smoke_entrypoint.py`
   and `experience_redaction.py` are deprecated import aliases to canonical
   Evolution implementations; no duplicate Worker/HTTP/security logic lives here.
@@ -14,6 +12,9 @@ Runtime adapters for isolated RSI strategy execution.
   engine-specific `SessionKeyCodecRegistry`; it never reads Engine filesystem
   paths. No production DI binding or new public API is installed.
 - Snapshot sanitization and Worker entrypoints are owned by `avernet_evolution.plugins`.
+
+The shared [Genome registry adapter](../../adapters/bot_genome/genome_registry.py)
+is outside the plugin layer; it snapshots and commits candidates but never moves active.
 
 Strategy execution belongs in the isolated worker, not the backend process.
 Keep credentials out of the worker environment beyond the narrowly scoped job

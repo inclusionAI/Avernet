@@ -142,7 +142,7 @@ app 不挂载内部 Worker 路由。原 DI 模块移到显式 `di/evolution_acce
 脚本/测试主动装配；旧消费环境变量不能把它们重新接回生产默认启动。独立 Evolution
 拥有控制库、Runner 和 Worker 协议，避免 Backend rollout 影响执行进程。
 
-平台 GenomePort 适配在 `plugins/evolution/genome_registry.py`；纯领域/Worker 测试
+平台 GenomePort 适配在 `adapters/bot_genome/genome_registry.py`；纯领域/Worker 测试
 和只读 monitor 在 `apps/evolution`。这些目录变化不改变系统用户身份、Bot 权限或现有
 控制接口的对外路径。Backend 的 `core/evolution_{run,strategy,ledger,verify,promote}`
 及旧 `di/evolution_acceptance/runtime.py` 已删除，调用者直接导入 `avernet_evolution`，

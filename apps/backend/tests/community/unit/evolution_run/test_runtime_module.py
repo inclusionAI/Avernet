@@ -13,7 +13,7 @@ from avernet_evolution.core.evolution_run import (
     JobService,
     JobTokenIssuer,
 )
-from agentclaw.community.plugins.evolution.genome_registry import RegistryGenomePort
+from agentclaw.community.adapters.bot_genome.genome_registry import RegistryGenomePort
 from agentclaw.community.di.evolution_acceptance.runtime_module import (
     EvolutionRuntimeModule,
     _image_of,

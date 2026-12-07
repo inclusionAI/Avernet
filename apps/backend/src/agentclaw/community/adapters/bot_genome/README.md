@@ -6,7 +6,8 @@ Adapters between the production Bot Genome registry and the RSI runtime.
 
 - `real_bot_genome.py` captures and resolves real Bot Genome data through the
   platform-facing APIs.
-- [`plugins/evolution/genome_registry.py`](../../plugins/evolution/genome_registry.py) materializes persona files,
+- [`genome_registry.py`](genome_registry.py) adapts the registry to the RSI `GenomePort`.
+  It is shared across deployment profiles, not a selectable Backend plugin. It materializes persona files,
   local Skill trees, and file resources for a strategy workspace.
 - Local Skill content is stored as `acm-tree-v1` and must be expanded into all
   member files; it is not equivalent to reading the tree digest as `SKILL.md`.
