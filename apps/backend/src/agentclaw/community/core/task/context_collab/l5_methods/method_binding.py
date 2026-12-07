@@ -1,6 +1,6 @@
 """L5 四种基础方法与 MethodBinding 值对象。
 
-``MethodKind`` 包含四个核心方法及本地 MultiRollout 扩展。产品组合不是新的
+``MethodKind`` 包含四个核心方法及本地 MultiRollout / Relay 扩展。产品组合不是新的
 方法种类;产品选择及历史绑定中的组合 wire 字符串由 ``parse_method_kinds``
 单独校验、投影,新组合拓扑通过独立 MethodBinding 与组合边表达。
 
@@ -32,6 +32,7 @@ class MethodKind(str, Enum):
     SWARM = "Swarm"
     OPEN = "Open"
     MULTI_ROLLOUT = "MultiRollout"
+    RELAY = "Relay"
 
     @staticmethod
     def from_wire(value: str) -> "MethodKind":

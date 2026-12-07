@@ -96,6 +96,11 @@ COMPOSITION_MATRIX: dict[tuple[str, CompositionRelation], frozenset[str]] = {
     ("Group", CompositionRelation.ESCALATE): frozenset({"Swarm"}),
     # Swarm 已是最大参与规模:显式空行(不是省略),任何子方法都拒绝。
     ("Swarm", CompositionRelation.ESCALATE): frozenset(),
+    # Relay 的一棒可以把子任务委托给 Single/Group/Swarm;Relay 自身作为
+    # Swarm Stage 的嵌套由上面的通用 NEST 行覆盖。
+    ("Relay", CompositionRelation.DELEGATE_TO): frozenset(
+        {"Single", "Group", "Swarm"}
+    ),
 }
 
 

@@ -66,6 +66,14 @@ from agentclaw.community.core.task.context_collab.l6_products.product_profile_se
     default_composition,
     multi_policy,
 )
+from agentclaw.community.core.task.context_collab.l6_products.relay_product import (
+    RelayProductDefinition,
+    default_relay_composition,
+    is_relay_profile_yaml,
+)
+from agentclaw.community.core.task.context_collab.l5_methods.relay_profile import (
+    RelayConfig,
+)
 from agentclaw.community.core.task.context_collab.l6_products.product_profile_service.ports import (
     ProductProfileRepository,
     ProductInteractionActivity,
@@ -150,6 +158,8 @@ class ProductProfileService(ProductProfileServiceProtocol):
                 existing_profile is not None,
             )
             if existing_profile is not None:
+                if is_relay_profile_yaml(existing_profile.stages):
+                    raise Conflict("profile name is already used by a Relay Profile")
                 step = "candidate-skill-instructions"
                 await self._candidate_skills.notify(existing_profile, context)
                 logger.info(
@@ -205,6 +215,72 @@ class ProductProfileService(ProductProfileServiceProtocol):
             )
             raise
 
+    async def create_relay_product_profile(
+        self,
+        name: str,
+        goal: str | None,
+        relay_config: RelayConfig,
+    ) -> ProductProfile:
+        """Author a goal-only Relay Profile through the existing Profile store.
+
+        The Profile has no pre-authored stage graph.  Execution is owned by the
+        installed Relay runtime adapter; Profile authoring alone does not create
+        a Collet or dispatch a leg.
+        """
+        context = current_actor_context()
+        operation_id = uuid4().hex
+        logger.info(
+            "CONTEXT_COLLAB， product_profile.create_relay.start operation_id=%s name=%r goal_chars=%d actor=%r/%r",
+            operation_id,
+            name,
+            _payload_size(goal) if isinstance(goal, str) else 0,
+            context.actor.principal_type,
+            context.actor.principal_id,
+        )
+        step = "input-validation"
+        try:
+            text(name, maximum=256)
+            definition = RelayProductDefinition(goal=goal, config=relay_config)
+            step = "repository-profile-deduplication"
+            existing_profile = await asyncio.to_thread(
+                self._repository.get_profile_by_name, name
+            )
+            if existing_profile is not None:
+                if not is_relay_profile_yaml(existing_profile.stages):
+                    raise Conflict(
+                        "profile name is already used by a non-relay Profile"
+                    )
+                logger.info(
+                    "CONTEXT_COLLAB， product_profile.create_relay.complete operation_id=%s profile_id=%d existing=true",
+                    operation_id,
+                    existing_profile.id,
+                )
+                return existing_profile
+            composition = default_relay_composition(definition.config)
+            stages = definition.to_yaml()
+            step = "repository-persistence"
+            profile = await asyncio.to_thread(
+                self._repository.create_profile,
+                name,
+                composition,
+                stages,
+                context,
+                operation_id,
+            )
+            step = "candidate-skill-instructions"
+            await self._candidate_skills.notify(profile, context)
+            logger.info(
+                "CONTEXT_COLLAB， product_profile.create_relay.complete operation_id=%s profile_id=%d",
+                operation_id,
+                profile.id,
+            )
+            return profile
+        except Exception as exc:
+            self._log_operation_failure(
+                "product_profile.create_relay", operation_id, step, exc
+            )
+            raise
+
     async def update_product_profile(
         self,
         profile_id: int,
@@ -251,6 +327,10 @@ class ProductProfileService(ProductProfileServiceProtocol):
             profile, owner = await asyncio.to_thread(
                 self._repository.get_profile, profile_id
             )
+            if stages is not None and is_relay_profile_yaml(profile.stages):
+                raise Invalid(
+                    "Relay Profile configuration is immutable; create a new name/version"
+                )
             logger.info(
                 "CONTEXT_COLLAB， product_profile.update.step.complete operation_id=%s profile_id=%d step=%s owner=%r/%r status=%s",
                 operation_id,
@@ -282,8 +362,9 @@ class ProductProfileService(ProductProfileServiceProtocol):
                     profile.id,
                     step,
                 )
+                composition_for_update = default_composition()
                 specs, execution_policy = await asyncio.to_thread(
-                    compile_configuration, default_composition(), stages
+                    compile_configuration, composition_for_update, stages
                 )
                 logger.info(
                     "CONTEXT_COLLAB， product_profile.update.step.complete operation_id=%s profile_id=%d step=%s stage_count=%d execution_ref=%s acceptance_ref=%s",
@@ -301,10 +382,16 @@ class ProductProfileService(ProductProfileServiceProtocol):
                 profile.id,
                 step,
             )
+            if stages is None:
+                composition_for_update = (
+                    profile.composition
+                    if is_relay_profile_yaml(profile.stages)
+                    else default_composition()
+                )
             record = await asyncio.to_thread(
                 self._repository.update_profile,
                 profile.id,
-                default_composition(),
+                composition_for_update,
                 context,
                 name=name,
                 description=description,
@@ -358,6 +445,11 @@ class ProductProfileService(ProductProfileServiceProtocol):
                 owner.principal_id,
             )
             step = "runtime-authorization"
+            if is_relay_profile_yaml(profile.stages):
+                raise Invalid(
+                    "relay ProductProfiles require the relay execution adapter; "
+                    "profile authoring is available but Collet creation is not wired"
+                )
             logger.info(
                 "CONTEXT_COLLAB， product_collet.create.step.start operation_id=%s profile_id=%d step=%s",
                 operation_id,

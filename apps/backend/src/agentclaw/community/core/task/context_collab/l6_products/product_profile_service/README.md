@@ -23,6 +23,27 @@ Product/L5 services retain all execution transition authority.
 
 ## Context Boundary
 
+### Goal-only Relay Profiles
+
+Relay is a fifth L5 method extension (`Relay@0.1`, ACCS-306) with no authored
+stage graph. `ProductProfileServiceProtocol.create_relay_product_profile`
+persists a Profile whose YAML is `mode: relay` plus bounded relay options and an
+optional pinned goal. `default_relay_composition` selects exactly one Relay
+Method; `compile_configuration` returns no stages for it and rejects workflows
+that try to borrow the relay YAML. Storage uses the existing Profile table and a
+dedicated `context-collab/relay@1` config schema, so no SQL column or table is
+added.
+
+Relay execution is intentionally not wired into the staged Product runtime in
+this increment. `create_product_collet` fails closed for relay Profiles with an
+explicit "relay execution adapter" error rather than creating a zero-stage
+Collet. The transport-free `RelayRunnerService` (Initiate/Accept/Complete/
+Query/Handoff/Decline/Declare/Expire/Terminate, leases, idempotent operations
+and revision CAS) is implemented and tested; the host must install a durable
+`RelayBatonRepository`, an L2 `RelayNextAgentQueryPort` and a `RelayEventSink`
+before enabling Collet creation. The Collet content becomes the `initiate(goal)`
+input, so a reusable team Profile does not pin one task's goal.
+
 ```yaml
 purpose: Authorized product configuration, restricted Profile lifecycle edits, and durable rollout orchestration.
 provides:

@@ -1,8 +1,9 @@
 """L5 MethodProfile:代码内版本化声明式合同(ACCS-105 §3.1)。
 
 代码即合同来源,不建持久化注册表、不建外部注册中心;四个核心
-Profile 剧本与本地 MultiRollout@1.0 扩展(ACCS-301 Single / 302 Group / 303 Swarm / 304 Open)随包
-声明,供 inspection capabilities 与 Task 3 组合矩阵对齐自检消费。
+Profile 剧本与本地 MultiRollout@1.0 / Relay@0.1 扩展(ACCS-301 Single /
+302 Group / 303 Swarm / 304 Open / ACCS-306 Relay)随包声明,供
+inspection capabilities 与 Task 3 组合矩阵对齐自检消费。
 """
 
 from __future__ import annotations
@@ -86,6 +87,35 @@ METHOD_PROFILE_REGISTRY: dict[str, MethodProfile] = {
         ),
         participation_model="body",
         composable_relations=("nest",),
+    ),
+    # ACCS-306 Relay:去中心化串行接力。Query 只发现候选,Handoff 才产生
+    # 选择副作用;一棒可以委托给 Single/Group/Swarm,Relay 本身也可作为
+    # Swarm 的一个 Stage 被嵌套。
+    "Relay": MethodProfile(
+        method_kind="Relay",
+        profile_version="0.1",
+        capabilities=(
+            "relay.runner.initiate",
+            "relay.baton.accept",
+            "relay.leg.complete",
+            "relay.next.query",
+            "relay.baton.handoff",
+            "relay.baton.decline",
+            "relay.runner.complete",
+            "relay.runner.fail",
+            "relay.runner.terminate",
+            "relay.leg.recover",
+        ),
+        primitives_used=(
+            "Task",
+            "Activity",
+            "Query",
+            "Message",
+            "Artifact",
+            "Decision",
+        ),
+        participation_model="relay",
+        composable_relations=("delegate_to",),
     ),
     # ACCS-301 Single:选中者执行;escalate 至 Group/Swarm 纳入可组合关系。
     "Single": MethodProfile(

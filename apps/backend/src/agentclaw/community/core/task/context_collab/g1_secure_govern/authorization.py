@@ -46,6 +46,7 @@ TOP_LEVEL_METHOD_KINDS = frozenset(
         MethodKind.SINGLE.value,
         MethodKind.SWARM.value,
         MethodKind.OPEN.value,
+        MethodKind.RELAY.value,
     }
 ) | METHOD_COMPOSITION_WIRES
 

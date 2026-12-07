@@ -12,6 +12,9 @@ from agentclaw.community.core.task.context_collab.l4_context_primitives.product_
 from agentclaw.community.core.task.context_collab.l5_methods.collet_rollout import (
     ColletRollout,
 )
+from agentclaw.community.core.task.context_collab.l5_methods.relay_profile import (
+    RelayConfig,
+)
 from agentclaw.community.core.task.context_collab.l6_products.product_profile import (
     ProductProfile,
     ProductProfileStatus,
@@ -87,6 +90,15 @@ class ProductProfileServiceProtocol(Protocol):
         name: str,
         stages: YAML,
     ) -> ProductProfile: ...
+    @abstractmethod
+    async def create_relay_product_profile(
+        self,
+        name: str,
+        goal: str | None,
+        relay_config: RelayConfig,
+    ) -> ProductProfile:
+        """Author a goal-only Relay product; no workflow/stage graph is accepted."""
+        ...
     @abstractmethod
     async def update_product_profile(
         self,
