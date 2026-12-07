@@ -1,4 +1,4 @@
-"""Dump the public ``/openapi/v1/chat`` description as the gateway's pinned artifact.
+"""Dump public BaaS HTTP operations or the gateway chat artifact.
 
 Run in CI on release: it produces the BaaS *published description* (the public
 surface only), which the gateway consumes to generate its served doc.
@@ -7,28 +7,50 @@ Deterministic (sorted keys) so drift/compat diffs are stable.
 
 from __future__ import annotations
 
+import argparse
 import json
+import os
+import warnings
+from copy import deepcopy
 from pathlib import Path
 from typing import Any
 
 _PUBLIC_BASE = "/openapi/v1/chat"
 
 
-def build_public_openapi() -> dict[str, Any]:
-    """The BaaS OpenAPI narrowed to the public ``/openapi/v1`` surface.
-
-    Both ``paths`` and ``components`` are narrowed: paths to ``/openapi/v1`` and
-    components to only those transitively referenced by those paths.
-    """
+def build_public_openapi(*, gateway_chat: bool = True) -> dict[str, Any]:
+    """Describe public HTTP routes and their referenced schemas."""
     # Imported lazily: importing the app builds the whole DI container.
     from secbaas.community.adapters.web.app import app
 
-    spec = app.openapi()
+    with warnings.catch_warnings():
+        warnings.filterwarnings(
+            "ignore", message="Duplicate Operation ID .*", category=UserWarning
+        )
+        spec = app.openapi()
     public_paths = {
-        path: item
+        path: deepcopy(item)
         for path, item in spec.get("paths", {}).items()
-        if path.startswith(_PUBLIC_BASE)
+        if (
+            path.startswith(_PUBLIC_BASE)
+            if gateway_chat
+            else not path.startswith("/internal/")
+        )
     }
+    for methods in public_paths.values():
+        operations = {
+            method: item
+            for method, item in methods.items()
+            if isinstance(item, dict) and "operationId" in item
+        }
+        ids = [item["operationId"] for item in operations.values()]
+        # FastAPI chooses a method suffix from a set for multi-method routes.
+        # Stabilize each operation ID without changing the served app.
+        for method, item in operations.items():
+            if ids.count(item["operationId"]) > 1:
+                item["operationId"] = (
+                    item["operationId"].rsplit("_", 1)[0] + "_" + method
+                )
     out = {
         key: value for key, value in spec.items() if key not in ("paths", "components")
     }
@@ -94,9 +116,9 @@ def _resolve_ref(components: dict[str, Any], ref: str) -> Any:
     return section_map.get(name) if isinstance(section_map, dict) else None
 
 
-def dump_openapi(target: str | Path) -> dict[str, Any]:
+def dump_openapi(target: str | Path, *, gateway_chat: bool = True) -> dict[str, Any]:
     """Write the public description to *target* (deterministic JSON)."""
-    spec = build_public_openapi()
+    spec = build_public_openapi(gateway_chat=gateway_chat)
     Path(target).write_text(
         json.dumps(spec, indent=2, sort_keys=True, ensure_ascii=False),
         encoding="utf-8",
@@ -105,8 +127,26 @@ def dump_openapi(target: str | Path) -> dict[str, Any]:
 
 
 if __name__ == "__main__":  # pragma: no cover - CLI entry for CI
-    import sys
-
-    dest = sys.argv[1] if len(sys.argv) > 1 else "baas.openapi.json"
-    dump_openapi(dest)
-    print(f"wrote public OpenAPI to {dest}")
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "dest", nargs="?", default="baas.openapi.json", help="output file"
+    )
+    parser.add_argument(
+        "--gateway-chat",
+        action="store_true",
+        help="export only the gateway chat contract",
+    )
+    args = parser.parse_args()
+    # Use checked-in defaults regardless of the working directory or local overlays.
+    os.environ["SOFAPY_CONFIG_PATH"] = str(
+        Path(__file__).resolve().parents[1] / "configs"
+    )
+    for name in (
+        "SOFAPY_CONFIG_OVERLAY",
+        "COMMUNITY_DEPLOY",
+        "SERVER_ENV",
+        "BAAS_DEPLOY_TENANT",
+    ):
+        os.environ.pop(name, None)
+    dump_openapi(args.dest, gateway_chat=args.gateway_chat)
+    print(f"wrote public BaaS OpenAPI to {args.dest}")

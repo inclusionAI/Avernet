@@ -104,22 +104,43 @@ integration/
 **目录结构**:
 ```
 e2e/
-├── conftest.py              # http_client、APITestHelper、实体追踪与清理
-├── asgi/                    # 进程内 ASGI 链路测试
+├── FEATURE-MAP.md           # 自动生成：Code-First @e2e_case 契约地图（check-map 校验）
+├── conftest.py              # 既有 E2E Fixture（http_client、APITestHelper、实体清理）
+├── contracts/               # 统一 Code-First 对外黑盒契约套件（service-api + simulator）
+│   ├── pytest.ini           # 隔离根，避免加载历史 conftest 与全局 addopts
+│   ├── conftest.py          # avernet_e2e.plugin 注册 + 进程内 lifespan / Simulator 客户端
+│   ├── http_contract.py     # 通用 HTTP 契约断言辅助
+│   └── test_*.py            # @e2e_case 用例源码（唯一真相源）
+├── asgi/                    # 既有进程内 ASGI 链路测试（含精确故障注入与状态机矩阵）
 │   ├── baseline/            # 基线场景
 │   ├── bot_run_concurrency/ # Bot 运行并发
 │   ├── bot_run_lifecycle/   # Bot 运行生命周期（start → run → stop）
 │   ├── health_check/        # 健康检查 provider
 │   ├── mock_paas_failure/   # PaaS 失败场景
 │   └── paas_operations/     # PaaS 服务层操作
-├── boot/                    # 启动流程
-└── session_file_sharing/    # 会话文件共享
+├── boot/                    # 启动流程（真实服务 WebSocket / 握手）
+└── session_file_sharing/    # 会话文件共享（直接调用 Dispatcher + Stub 存储）
 ```
 
-**何时放这里**:
-- 验证完整的 HTTP 请求 → 应用 → 数据库 → 响应链路
-- 验证 API 端点的请求/响应格式
-- 验证 Hook 回调和异步生命周期流程
+#### `e2e/contracts/` 与既有 `e2e/`（`asgi/` / `boot/` / `session_file_sharing/`）的分工
+
+`tests/e2e/contracts/` 是全仓统一 Code-First E2E 规范（详见 [`docs/verify/e2e-standard.md`](../../../docs/verify/e2e-standard.md) 与 [`e2e/FEATURE-MAP.md`](e2e/FEATURE-MAP.md)）在 BaaS 中的落地点，**并非只跑 Simulator**，而是同时包含 `service-api` 与 `simulator` 两层，与既有 `e2e/asgi/` 各司其职、不强行搬迁存量用例：
+
+- **两层执行模型（`e2e/contracts/`）**:
+  - `layer="service-api"`：同进程启动真实 FastAPI lifespan + SQLite + 配置选中的 Stub Provider，纯黑盒调用公开 HTTP 接口（零 `monkeypatch`/mock、零直接插 SQL），`ResourceRegistry` 按 LIFO 逆序删除并回读 `404`。PR CI 自动秒级全量执行（如鉴权/API Key 吊销、跨租户隔离、模板/配置 CRUD、发布前置守卫、传输层 404/参数校验）。
+  - `layer="simulator"`：通过真实 HTTP 对接部署中的 Gateway / BaaS / K8s / OpenClaw 运行时，验证真容器发布、扩缩、停启、消息与 Run 执行，以及 Provider 资源彻底回收；未设置 Simulator 环境变量时安全跳过。
+- **注意命名区分**：顶层 `tests/contract/` 验证内部 Python **SPI 插件与 Protocol 签名一致性**；`tests/e2e/contracts/` 验证对外 **HTTP/OpenAPI 黑盒契约**。
+
+| 维度 | `e2e/contracts/`（Code-First 对外黑盒契约） | 既有 `e2e/`（`asgi/` / `boot/` / `session_file_sharing/`） |
+| --- | --- | --- |
+| **定位** | 跨仓统一的对外公开 HTTP / OpenAPI 承诺面回归基线 | BaaS 内部高覆盖状态机、并发排队与精确故障注入矩阵 |
+| **依赖与写法** | 纯黑盒公开 API、`@e2e_case`、LIFO + `404` 清理；严禁 `monkeypatch`/mock/SQL | 允许进程内 `ASGITransport` 注入 `AsyncMock` / Provider 故障 / Hook 补发回调 |
+| **准入测试范围** | 1. **所有新增公开 `/api/v1/*`、`/openapi/v1/*`、`/bcn/*` 路由默认入口**<br>2. 跨接口端到端主流程（建→查→改→删 404）<br>3. 多租户/多 Key 隔离与状态机守卫<br>4. 真机/真容器跨服务生命周期与清理验收 | 1. 第 N 次 Provider 调用失败/超时/跳过等精确故障矩阵（`mock_paas_failure/`、`async_device_hooks_*`）<br>2. Run 并发/排队调度与直接调用 Dispatcher（`bot_run_concurrency/`、`session_file_sharing/`）<br>3. 存量单接口细粒度边界枚举 |
+| **门禁与 CI** | 纳入 [`e2e/FEATURE-MAP.md`](e2e/FEATURE-MAP.md)，受 `check-map`、`lint`、`check-base`、`check-openapi-coverage` 硬门禁保护；`service-api` 随 `.github/workflows/e2e-gates.yml` 必跑 | 保留原 BaaS CI 流水线（`boot` + `asgi`）独立回归，不与新门禁互相阻断 |
+
+**何时放 `e2e/`**（按上述分工二选一）:
+- 验证公开 HTTP/OpenAPI 端到端业务契约或为新增公开路由补 E2E → 放 `e2e/contracts/`（加 `@e2e_case` 并执行 `python3 tests/e2e/cli.py sync-map`）
+- 需进程内注入 Provider 故障、模拟回调重放或扩展原有并发/边界矩阵 → 放 `e2e/asgi/` 对应子目录
 
 **可用 marker**（见 `pytest.ini`）:
 - `@pytest.mark.e2e` — 标记为 E2E 测试（必须）
@@ -285,6 +306,11 @@ uv run pytest tests/e2e/ -v -m e2e                        # E2E 测试（需启�
 uv run pytest tests/architecture/ -v                      # 架构测试
 uv run pytest tests/contract/ -v                          # 契约测试
 
+# Code-First 对外黑盒契约 E2E（在仓库根目录执行）
+uv run --project apps/baas python -m pytest apps/baas/tests/e2e/contracts/ -v           # 默认运行 service-api 层（simulator 自动跳过）
+SIM_BAAS_URL=... SIM_GATEWAY_URL=... uv run --project apps/baas python -m pytest apps/baas/tests/e2e/contracts/ -v  # 含 simulator 层
+python3 tests/e2e/cli.py sync-map && python3 tests/e2e/cli.py check-map                  # 同步与校验 FEATURE-MAP.md
+
 # 运行特定模块的单元测试
 uv run pytest tests/unit/core/service/bot_manage/ -v
 
@@ -306,7 +332,9 @@ uv run pytest tests/e2e/crud/test_bot_api.py -v -m e2e
 │
 ├─ 跨组件协作（service + repository），需真实数据库 → integration/
 │
-├─ 完整 HTTP 链路（请求 → 应用 → 响应） → e2e/
+├─ 完整 HTTP 链路与对外契约：
+│  ├─ 新增公开路由、端到端黑盒主链路、多租户隔离 / 真容器验收 → e2e/contracts/（service-api 或 simulator）
+│  └─ 需故障注入、Provider mock、并发排队或存量单接口矩阵 → e2e/asgi/
 │
 ├─ 模块层级/依赖方向/命名规范等结构约束 → architecture/
 │
