@@ -824,7 +824,7 @@ fn version_three_rejects_malformed_frames_and_invalid_encodes() {
     assert_eq!(cursor::decode(&with_body(&invalid_utf8)), None);
 
     let mut runaway_length = vec![0];
-    runaway_length.extend(std::iter::repeat(0x80).take(12));
+    runaway_length.extend(std::iter::repeat_n(0x80, 12));
     assert_eq!(cursor::decode(&with_body(&runaway_length)), None);
 
     assert_eq!(cursor::decode(&format!("3.{}", "A".repeat(2048))), None);
