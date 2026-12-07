@@ -141,6 +141,7 @@ export interface TodoAutoImportRule {
   cronExpression: string;
   timeoutSecs: number;
   status: TodoAutoImportRuleStatus;
+  createdBy: string;
   cursorUpdatedAt?: string;
   createdAt: string;
   updatedAt: string;

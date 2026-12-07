@@ -428,6 +428,7 @@ function mapAutoImportRule(dto: TodoAutoImportRuleDto, path: string): TodoAutoIm
     cronExpression: requiredText(dto.cron_expression, path, dto),
     timeoutSecs: positiveInteger(dto.timeout_secs, path, dto),
     status: dto.status,
+    createdBy: requiredText(dto.created_by, path, dto),
     cursorUpdatedAt:
       typeof dto.cursor_updated_at === 'string' && dto.cursor_updated_at.trim() ? dto.cursor_updated_at : undefined,
     createdAt: requiredText(dto.created_at, path, dto),

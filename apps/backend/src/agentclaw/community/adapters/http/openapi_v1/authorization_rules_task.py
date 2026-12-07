@@ -308,7 +308,7 @@ TASK_TODO_AUTHORIZATION: dict[tuple[str, str], Authorization] = {
     (
         "GET",
         "/openapi/v1/collaboration/tasks/todos/sources/dima/auto-import-rules",
-    ): NoCheck("Human-owned rule list is service-scoped; no addressed bot"),
+    ): NoCheck("Space-member rule list is service-scoped; no addressed bot"),
     (
         "GET",
         "/openapi/v1/collaboration/tasks/todos/sources/dima/auto-import-rules/active",
@@ -324,7 +324,7 @@ TASK_TODO_AUTHORIZATION: dict[tuple[str, str], Authorization] = {
     (
         "PATCH",
         "/openapi/v1/collaboration/tasks/todos/sources/dima/auto-import-rules/{rule_id}",
-    ): NoCheck("Human-owned rule update validates Space membership and Bot scope"),
+    ): NoCheck("Creator-owned rule update validates Space membership and Bot scope"),
     (
         "GET",
         "/openapi/v1/collaboration/tasks/todos/sources/dima/auto-import-rules/{rule_id}/progress",

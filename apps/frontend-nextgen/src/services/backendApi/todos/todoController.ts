@@ -282,6 +282,7 @@ export interface TodoAutoImportRuleDto extends BackendUnknownRecord {
   cron_expression?: string;
   timeout_secs?: number | string;
   status?: string;
+  created_by?: string;
   cursor_updated_at?: string | null;
   created_at?: string;
   updated_at?: string;

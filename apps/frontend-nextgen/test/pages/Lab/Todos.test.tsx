@@ -120,6 +120,25 @@ const dimaTodo: TodoRecord = {
   completedAt: '2026-11-22T03:04:00Z',
 };
 
+const autoImportRuleOf = (createdBy: string) => ({
+  ruleId: `rule-${createdBy}`,
+  spaceId: 10,
+  name: createdBy === 'u-1' ? '我的自动化' : '同事的自动化',
+  sourceContainerIds: ['W1'],
+  filterText: '只导入高优任务',
+  botId: 'todo_tpl_1',
+  schedulerBotId: 'bot-owned:u-1',
+  triggerIntervalSeconds: 1800,
+  scheduleType: 'cron' as const,
+  cronExpression: '*/30 * * * *',
+  timeoutSecs: 1800,
+  status: 'enabled' as const,
+  createdBy,
+  cursorUpdatedAt: '2026-12-07T03:00:00Z',
+  createdAt: '2026-11-25T07:00:00Z',
+  updatedAt: '2026-11-25T08:00:00Z',
+});
+
 const publishedBotTeam = {
   botTeamId: 'todo_tpl_1',
   spaceId: 10,
@@ -614,6 +633,35 @@ describe('LabTodosPage（产品待办工作台）', () => {
     );
     expect(within(automationDialog).getByRole('spinbutton', { name: '执行间隔（秒）' })).toHaveValue(1800);
     expect(within(automationDialog).getByText('每 1800 秒触发一次。')).toBeInTheDocument();
+  });
+
+  it('空间成员可见他人自动化，但编辑和启停仅创建者可操作', async () => {
+    mockedService.loadTodoAutoImportRules.mockResolvedValue([
+      autoImportRuleOf('u-1'),
+      autoImportRuleOf('u-2'),
+    ]);
+
+    render(<LabTodosPage />);
+    await screen.findByText('编写实施方案');
+    fireEvent.click(screen.getByRole('button', { name: '自动化' }));
+
+    const automationTable = await screen.findByRole('table', { name: 'Dima 自动化列表' });
+    expect(within(automationTable).getByText('我的自动化')).toBeInTheDocument();
+    expect(within(automationTable).getByText('同事的自动化')).toBeInTheDocument();
+    // 创建者花名来自空间成员名单；未知创建者回退为工号。
+    expect(within(automationTable).getAllByText('其他成员')).toHaveLength(1);
+    expect(within(automationTable).getAllByText('测试用户')).toHaveLength(1);
+
+    const ownRow = await screen.findByRole('row', { name: /我的自动化/ });
+    const peerRow = await screen.findByRole('row', { name: /同事的自动化/ });
+    expect(within(ownRow).getByRole('button', { name: '编辑' })).toBeEnabled();
+    expect(within(ownRow).getByRole('switch', { name: '停用 我的自动化' })).toBeEnabled();
+    expect(within(peerRow).queryByRole('button', { name: '编辑' })).not.toBeInTheDocument();
+    expect(within(peerRow).getByText('仅创建者可编辑')).toBeInTheDocument();
+    expect(
+      within(peerRow).getByRole('switch', { name: '停用 同事的自动化' }),
+    ).toBeDisabled();
+    expect(mockedService.updateTodoAutoImportRule).not.toHaveBeenCalled();
   });
 
   it('当前空间没有可选 Bot 或小队时仍可进入自动化创建', async () => {

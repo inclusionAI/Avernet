@@ -20,6 +20,7 @@ from agentclaw.community.core.task.todos.auto_import_models import (
 from agentclaw.community.core.task.todos.bot_team_models import BotTeamStatus
 from agentclaw.community.core.task.todos.errors import (
     TodoAutoImportRuleDisabledError,
+    TodoAutoImportRuleNotFoundError,
     TodoBotAmbiguousError,
     TodoBotScopeError,
     TodoTemplateStateConflictError,
@@ -150,15 +151,15 @@ class _Repository:
         self, *, rule_id: str, created_by: str
     ) -> TodoAutoImportRuleRecord:
         rule = self.rules[rule_id]
-        assert rule.created_by == created_by
+        if rule.created_by != created_by:
+            raise TodoAutoImportRuleNotFoundError("automatic import rule not found")
         return rule
 
     def list_rules(self, **kwargs: Any) -> tuple[TodoAutoImportRuleRecord, ...]:
         return tuple(
             rule
             for rule in self.rules.values()
-            if rule.created_by == kwargs["created_by"]
-            and (kwargs["space_id"] is None or rule.space_id == kwargs["space_id"])
+            if (kwargs["space_id"] is None or rule.space_id == kwargs["space_id"])
             and (kwargs["status"] is None or rule.status is kwargs["status"])
         )
 
@@ -396,7 +397,7 @@ def test_rule_scheduler_must_be_uniquely_available_in_space(
         )
 
 
-def test_cross_space_owner_list_hides_rules_after_membership_is_lost() -> None:
+def test_cross_space_member_list_hides_rules_after_membership_is_lost() -> None:
     service, repository, access, _ = _service()
     visible = service.create_rule(
         name="自动导入",
@@ -414,6 +415,51 @@ def test_cross_space_owner_list_hides_rules_after_membership_is_lost() -> None:
     assert service.list_rules(actor_id="user_1") == (visible,)
     access.roles[7] = None
     assert service.list_rules(actor_id="user_1") == ()
+
+
+def test_member_sees_all_space_rules_but_edits_stay_creator_owned() -> None:
+    service, repository, access, _ = _service()
+    own = service.create_rule(
+        name="我的自动导入",
+        space_id=7,
+        actor_id="user_1",
+        source_container_ids=("W1",),
+        filter_text="all",
+        bot_id="team_1",
+        scheduler_bot_id="scheduler_bot",
+    )
+    other = service.create_rule(
+        name="同事的自动导入",
+        space_id=7,
+        actor_id="user_2",
+        source_container_ids=("W2",),
+        filter_text="bugs",
+        bot_id="team_1",
+        scheduler_bot_id="scheduler_bot",
+    )
+    repository.rules["rule_other_space"] = replace(
+        other, rule_id="rule_other_space", space_id=8
+    )
+
+    assert service.list_rules(actor_id="user_3", space_id=7) == (own, other)
+    assert set(service.list_rules(actor_id="user_3")) == {own, other}
+
+    renamed = service.update_rule(
+        rule_id=own.rule_id,
+        actor_id="user_1",
+        name="更新后的自动导入",
+    )
+    assert renamed.name == "更新后的自动导入"
+    with pytest.raises(TodoAutoImportRuleNotFoundError):
+        service.update_rule(
+            rule_id=other.rule_id,
+            actor_id="user_3",
+            name="越权更新",
+        )
+
+    access.roles[7] = None
+    with pytest.raises(ValidationError):
+        service.list_rules(actor_id="user_3", space_id=7)
 
 
 def test_checkpoint_and_progress_do_not_require_rule_owner() -> None:

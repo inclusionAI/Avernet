@@ -14,6 +14,8 @@ import { useTodoAutoImportRules } from './useTodoAutoImportRules';
 
 interface TodoAutomationPageProps {
   spaceId?: number;
+  currentUserId?: string;
+  ownerNameMap: Map<string, string>;
   executorOptions: TodoExecutorOption[];
   schedulerBots: TodoBotOption[];
   onBack: () => void;
@@ -38,7 +40,14 @@ function frequencyText(rule: TodoAutoImportRule): string {
     : rule.cronExpression;
 }
 
-export function TodoAutomationPage({ spaceId, executorOptions, schedulerBots, onBack }: TodoAutomationPageProps) {
+export function TodoAutomationPage({
+  spaceId,
+  currentUserId,
+  ownerNameMap,
+  executorOptions,
+  schedulerBots,
+  onBack,
+}: TodoAutomationPageProps) {
   const rules = useTodoAutoImportRules({ active: true, spaceId });
   const [projects, setProjects] = useState<TodoSourceProject[]>([]);
   const [projectsLoading, setProjectsLoading] = useState(false);
@@ -64,12 +73,16 @@ export function TodoAutomationPage({ spaceId, executorOptions, schedulerBots, on
     };
   }, []);
 
+  const ruleCreatorName = (rule: TodoAutoImportRule) =>
+    ownerNameMap.get(rule.createdBy) || rule.createdBy;
+  const canManageRule = (rule: TodoAutoImportRule) => Boolean(currentUserId) && rule.createdBy === currentUserId;
+
   const columns = useMemo<DataTableColumn<TodoAutoImportRule>[]>(
     () => [
       {
         id: 'name',
         header: '自动化名称',
-        width: '18%',
+        width: '16%',
         cell: (rule) => (
           <div className="min-w-0">
             <span className="block truncate text-sm font-medium text-foreground">{rule.name}</span>
@@ -82,7 +95,7 @@ export function TodoAutomationPage({ spaceId, executorOptions, schedulerBots, on
       {
         id: 'instruction',
         header: '自动化指令',
-        width: '26%',
+        width: '22%',
         cell: (rule) => (
           <span className="block line-clamp-2 text-xs text-muted-foreground">{rule.filterText}</span>
         ),
@@ -90,7 +103,7 @@ export function TodoAutomationPage({ spaceId, executorOptions, schedulerBots, on
       {
         id: 'schedulerBot',
         header: '自动化 Bot',
-        width: '12%',
+        width: '10%',
         cell: (rule) => (
           <span className="block truncate text-xs text-muted-foreground">
             {schedulerBots.find((bot) => bot.botId === rule.schedulerBotId)?.botName ||
@@ -102,7 +115,7 @@ export function TodoAutomationPage({ spaceId, executorOptions, schedulerBots, on
       {
         id: 'executor',
         header: '待办执行方',
-        width: '12%',
+        width: '10%',
         cell: (rule) => (
           <span className="block truncate text-xs text-muted-foreground">
             {executorOptions.find((team) => team.id === rule.botId)?.name || rule.botId}
@@ -112,11 +125,19 @@ export function TodoAutomationPage({ spaceId, executorOptions, schedulerBots, on
       {
         id: 'schedule',
         header: '执行频率',
-        width: '14%',
+        width: '12%',
         cell: (rule) => (
           <span className="block truncate font-mono text-xs text-muted-foreground">
             {frequencyText(rule)}
           </span>
+        ),
+      },
+      {
+        id: 'creator',
+        header: '创建者',
+        width: '10%',
+        cell: (rule) => (
+          <span className="block truncate text-xs text-muted-foreground">{ruleCreatorName(rule)}</span>
         ),
       },
       {
@@ -128,12 +149,14 @@ export function TodoAutomationPage({ spaceId, executorOptions, schedulerBots, on
       {
         id: 'enabled',
         header: '启动',
-        width: '6%',
+        width: '5%',
         cell: (rule) => (
           <Switch
             size="sm"
             checked={rule.status === 'enabled'}
             loading={rules.updatingRuleId === rule.ruleId}
+            disabled={!canManageRule(rule)}
+            title={canManageRule(rule) ? undefined : '自动化的编辑和启停权限仅属于创建者'}
             onCheckedChange={(checked) => void rules.setRuleEnabled(rule, checked)}
             aria-label={`${rule.status === 'enabled' ? '停用' : '启用'} ${rule.name}`}
           />
@@ -145,19 +168,30 @@ export function TodoAutomationPage({ spaceId, executorOptions, schedulerBots, on
         width: '6%',
         align: 'end',
         headerAlign: 'end',
-        cell: (rule) => (
-          <Button
-            variant="ghost"
-            size="sm"
-            leftIcon={<Pencil className="size-3.5" aria-hidden />}
-            onClick={() => setEditing(rule)}
-          >
-            编辑
-          </Button>
-        ),
+        cell: (rule) =>
+          canManageRule(rule) ? (
+            <Button
+              variant="ghost"
+              size="sm"
+              leftIcon={<Pencil className="size-3.5" aria-hidden />}
+              onClick={() => setEditing(rule)}
+            >
+              编辑
+            </Button>
+          ) : (
+            <span className="text-xs text-muted-foreground">仅创建者可编辑</span>
+          ),
       },
     ],
-    [executorOptions, projects, rules.setRuleEnabled, rules.updatingRuleId, schedulerBots],
+    [
+      currentUserId,
+      executorOptions,
+      ownerNameMap,
+      projects,
+      rules.setRuleEnabled,
+      rules.updatingRuleId,
+      schedulerBots,
+    ],
   );
 
   return (

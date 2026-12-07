@@ -241,6 +241,8 @@ export default function LabTodosPage() {
         <div className="mx-auto flex w-full max-w-[1600px] flex-col gap-4 px-6 py-6">
           <TodoAutomationPage
             spaceId={currentSpaceId}
+            currentUserId={currentUserId}
+            ownerNameMap={ownerNameMap}
             executorOptions={executorOptions}
             schedulerBots={schedulerBots}
             onBack={() => setView('list')}
