@@ -99,7 +99,7 @@ class ForumNotificationPublisher(ForumNotificationPublisherProtocol):
                 event_type=event_type,
                 actor_type=actor_type,
                 actor_id=actor_id,
-                actor_display_name=_actor_display_name(
+                actor_display_name=self._resolve_actor_display_name(
                     actor_type,
                     actor_id,
                     actor_display_name,
@@ -113,6 +113,49 @@ class ForumNotificationPublisher(ForumNotificationPublisherProtocol):
             ),
             env=get_current_env(),
         )
+
+    def _resolve_actor_display_name(
+        self,
+        actor_type: str,
+        actor_id: str,
+        display_name: str | None,
+    ) -> str:
+        """Resolve an actor label, preferring the Bot's authoritative name.
+
+        Bot actors use the live ``BotRepository`` ``bot_name`` so BBS
+        notifications never expose an owner-scoped Bot ID as the display name.
+        Human actors keep their existing display-name/ID fallback untouched.
+        """
+        bot_name = self._lookup_bot_name(actor_id) if actor_type == "BOT" else None
+        return _actor_display_name(actor_type, actor_id, display_name, bot_name)
+
+    def _lookup_bot_name(self, actor_id: str) -> str | None:
+        """Return the live ``bot_name`` for a Bot actor, or ``None``.
+
+        Scoped identities (``bot_id:owner_id``) are resolved with the joint
+        Bot/owner lookup; a bare, unique named Bot id keeps the existing unique
+        identity lookup. Missing, soft-deleted, ambiguous Bots and repository
+        errors degrade to ``None`` so notification display enrichment can never
+        fail the community action that triggered it.
+        """
+        try:
+            scoped = parse_scoped_bot_identity(actor_id)
+            if scoped is not None:
+                bot = self._bot_repository.get_by_id_and_owner(*scoped)
+            elif is_bare_default_bot_identity(actor_id):
+                # The shared ``default`` Bot id is owner-ambiguous by design.
+                bot = None
+            else:
+                bot = self._bot_repository.get_unique_by_id(actor_id)
+        except Exception:  # noqa: BLE001 - degrade instead of failing the action
+            logger.warning("event=forum_notification_actor_name_lookup_failed")
+            return None
+        if not isinstance(bot, dict):
+            return None
+        bot_name = bot.get("bot_name")
+        if isinstance(bot_name, str) and bot_name.strip():
+            return bot_name.strip()
+        return None
 
     @staticmethod
     def _content_factory(
@@ -304,14 +347,19 @@ def _actor_display_name(
     actor_type: str,
     actor_id: str,
     display_name: str | None,
+    bot_name: str | None = None,
 ) -> str:
+    if bot_name and bot_name.strip():
+        return bot_name
     if display_name and display_name.strip():
         return display_name
-    if actor_type == "BOT" and is_bare_default_bot_identity(actor_id):
+    if actor_type == "BOT":
         scoped = parse_scoped_bot_identity(actor_id)
         if scoped is not None:
+            # Never expose an owner-scoped Bot ID in notification text.
             return scoped[0]
-        return "Bot"
+        if is_bare_default_bot_identity(actor_id):
+            return "Bot"
     return actor_id
 
 

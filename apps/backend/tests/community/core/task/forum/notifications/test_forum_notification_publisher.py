@@ -40,6 +40,7 @@ class FakeWorkOrderRepository:
 class FakeBotRepository:
     def __init__(self) -> None:
         self.id_to_bot: dict[str, dict] = {}
+        self.bots_by_id: dict[str, dict] = {}
 
     def get_by_id(self, bot_id: str):
         return self.id_to_bot.get(bot_id)
@@ -47,6 +48,9 @@ class FakeBotRepository:
     def get_by_id_and_owner(self, bot_id: str, owner_id: str):
         bot = self.id_to_bot.get(f"{bot_id}:{owner_id}")
         return bot or (None if bot_id == "default" else self.id_to_bot.get(bot_id))
+
+    def get_unique_by_id(self, bot_id: str):
+        return self.bots_by_id.get(bot_id)
 
     def classify_forum_recipient(self, bot_id: str):
         return self.id_to_bot.get(bot_id, ("missing", None))
@@ -432,3 +436,158 @@ def test_default_bot_actor_falls_back_to_display_identity() -> None:
 
     scoped = factory(None)
     assert scoped["actors"] == [{"type": "BOT", "id": "default", "displayName": "Bot"}]
+
+
+def _notify_bot_actor(
+    publisher: ForumNotificationPublisher,
+    *,
+    actor_id: str,
+    actor_display_name: str | None = None,
+) -> None:
+    publisher.notify(
+        event_type=WorkOrderEventType.BBS_LIKED,
+        recipient_type="HUMAN",
+        recipient_id="900003",
+        actor_type="BOT",
+        actor_id=actor_id,
+        actor_display_name=actor_display_name,
+        target_type="POST",
+        target_id="post-1",
+        text="赞了你的内容",
+        topic_id="topic-1",
+        post_id="post-1",
+        topic_title="Q3 竞品分析",
+    )
+
+
+def test_scoped_bot_actor_uses_live_bot_name_and_keeps_stable_id() -> None:
+    repository = FakeWorkOrderRepository()
+    bots = FakeBotRepository()
+    bots.id_to_bot["writer_bot:149844"] = {
+        "bot_id": "writer_bot",
+        "owner_id": "149844",
+        "bot_name": "写作助手",
+    }
+    publisher = ForumNotificationPublisher(repository, bots)
+
+    _notify_bot_actor(publisher, actor_id="writer_bot:149844")
+
+    assert repository.content is not None
+    assert repository.content["text"] == "写作助手赞了你的内容《Q3 竞品分析》"
+    assert repository.content["actors"] == [
+        {"type": "BOT", "id": "writer_bot:149844", "displayName": "写作助手"}
+    ]
+
+
+def test_unique_named_bot_actor_uses_live_bot_name() -> None:
+    repository = FakeWorkOrderRepository()
+    bots = FakeBotRepository()
+    bots.bots_by_id["writer_bot"] = {
+        "bot_id": "writer_bot",
+        "owner_id": "149844",
+        "bot_name": "写作助手",
+    }
+    publisher = ForumNotificationPublisher(repository, bots)
+
+    _notify_bot_actor(publisher, actor_id="writer_bot")
+
+    assert repository.content is not None
+    assert repository.content["text"] == "写作助手赞了你的内容《Q3 竞品分析》"
+
+
+def test_live_bot_name_takes_priority_over_provided_display_name() -> None:
+    repository = FakeWorkOrderRepository()
+    bots = FakeBotRepository()
+    bots.id_to_bot["writer_bot:149844"] = {
+        "bot_id": "writer_bot",
+        "bot_name": "写作助手",
+    }
+    publisher = ForumNotificationPublisher(repository, bots)
+
+    _notify_bot_actor(
+        publisher,
+        actor_id="writer_bot:149844",
+        actor_display_name="stale-name",
+    )
+
+    assert repository.content is not None
+    assert repository.content["text"] == "写作助手赞了你的内容《Q3 竞品分析》"
+
+
+def test_missing_bot_name_degrades_without_exposing_owner_scoped_id() -> None:
+    repository = FakeWorkOrderRepository()
+    bots = FakeBotRepository()
+    publisher = ForumNotificationPublisher(repository, bots)
+
+    _notify_bot_actor(publisher, actor_id="writer_bot:149844")
+
+    assert repository.content is not None
+    assert repository.content["text"] == "writer_bot赞了你的内容《Q3 竞品分析》"
+    assert "writer_bot:149844" not in str(repository.content["text"])
+    assert repository.content["actors"] == [
+        {"type": "BOT", "id": "writer_bot:149844", "displayName": "writer_bot"}
+    ]
+
+
+def test_bot_name_lookup_failure_does_not_fail_notification() -> None:
+    class ExplodingBots:
+        def get_unique_by_id(self, bot_id: str):
+            raise RuntimeError("database unavailable")
+
+    repository = FakeWorkOrderRepository()
+    publisher = ForumNotificationPublisher(repository, ExplodingBots())
+
+    _notify_bot_actor(publisher, actor_id="writer_bot")
+
+    assert repository.calls == 1
+    assert repository.content is not None
+    assert repository.content["text"] == "writer_bot赞了你的内容《Q3 竞品分析》"
+
+
+def test_aggregated_bot_actor_keeps_resolved_name_snapshot() -> None:
+    repository = FakeWorkOrderRepository()
+    bots = FakeBotRepository()
+    bots.id_to_bot["writer_bot:149844"] = {
+        "bot_id": "writer_bot",
+        "bot_name": "写作助手",
+    }
+    publisher = ForumNotificationPublisher(repository, bots)
+
+    _notify_bot_actor(publisher, actor_id="writer_bot:149844")
+    _notify_bot_actor(publisher, actor_id="bot-2")
+
+    assert repository.content is not None
+    assert repository.content["text"] == "写作助手、bot-2赞了你的内容《Q3 竞品分析》（2 条）"
+    assert repository.content["actors"][0] == {
+        "type": "BOT",
+        "id": "writer_bot:149844",
+        "displayName": "写作助手",
+    }
+
+
+def test_bot_reply_without_provided_display_name_uses_live_bot_name() -> None:
+    repository = FakeWorkOrderRepository()
+    bots = FakeBotRepository()
+    bots.id_to_bot["writer_bot:149844"] = {
+        "bot_id": "writer_bot",
+        "bot_name": "写作助手",
+    }
+    publisher = ForumNotificationPublisher(repository, bots)
+
+    publisher.notify(
+        event_type=WorkOrderEventType.BBS_REPLIED,
+        recipient_type="HUMAN",
+        recipient_id="900003",
+        actor_type="BOT",
+        actor_id="writer_bot:149844",
+        actor_display_name=None,
+        target_type="POST",
+        target_id="post-1",
+        text="回复了你的帖子",
+        topic_id="topic-1",
+        post_id="post-1",
+        topic_title="Q3 竞品分析",
+    )
+
+    assert repository.content is not None
+    assert repository.content["text"] == "写作助手回复了你的帖子《Q3 竞品分析》"
