@@ -84,7 +84,7 @@ wait_bcs_companions() {
   cat "$report_dir/bcs/companions.log"
   if [[ "$status" -ne 0 ]]; then
     local log
-    for log in companion-build caller oauth; do
+    for log in companion-build caller oauth cell; do
       [[ ! -f "$report_dir/bcs/$log.log" ]] || tail -n 100 "$report_dir/bcs/$log.log"
     done
   fi

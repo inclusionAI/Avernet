@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from abc import abstractmethod
+from datetime import datetime
 from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
 if TYPE_CHECKING:
@@ -63,13 +64,11 @@ class TodoRepositoryProtocol(Protocol):
         template_id: str | None = None,
         page: int,
         page_size: int,
-        order_by_status: bool = True,
     ) -> TodoPage:
         """Return a database-filtered page of persisted product Todos.
 
-        An unfiltered page follows the public six-state display order when
-        ``order_by_status`` is enabled. A status-filtered page remains
-        oldest-first within that state.
+        Every list view is ordered by last business update time, newest first,
+        with the database row ID as a stable tie-breaker for pagination.
         """
 
         ...
@@ -120,6 +119,20 @@ class TodoRepositoryProtocol(Protocol):
     @abstractmethod
     def get_source_binding(self, *, todo_id: str) -> TodoSourceInput | None:
         """Return one imported Todo's source snapshot."""
+        ...
+
+    @abstractmethod
+    def get_source_bindings(
+        self, *, todo_ids: tuple[str, ...]
+    ) -> dict[str, TodoSourceInput]:
+        """Return imported-source snapshots for the requested Todo IDs."""
+        ...
+
+    @abstractmethod
+    def get_completed_at_by_todo_ids(
+        self, *, todo_ids: tuple[str, ...]
+    ) -> dict[str, datetime]:
+        """Return the latest completed stage time for each requested Todo."""
         ...
 
     @abstractmethod

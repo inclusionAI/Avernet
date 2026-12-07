@@ -25,6 +25,8 @@ interface TodoDimaImportModalProps {
   spaceId?: number;
   executorOptions: TodoExecutorOption[];
   owners: TodoOwner[];
+  /** 当前登录操作人；每次打开弹窗都以此作为「本批次负责人」默认值，不复用上次选择。 */
+  currentOwner?: TodoOwner;
   onOpenChange: (open: boolean) => void;
   onImported: () => void | Promise<void>;
 }
@@ -36,6 +38,7 @@ export function TodoDimaImportModal({
   spaceId,
   executorOptions,
   owners,
+  currentOwner,
   onOpenChange,
   onImported,
 }: TodoDimaImportModalProps) {
@@ -46,6 +49,7 @@ export function TodoDimaImportModal({
   const [query, setQuery] = useState('');
   const [executor, setExecutor] = useState<TodoExecutor>();
   const [ownerId, setOwnerId] = useState('');
+  const [ownerTouched, setOwnerTouched] = useState(false);
   const [projectsLoading, setProjectsLoading] = useState(false);
   const [workItemsLoading, setWorkItemsLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -53,6 +57,9 @@ export function TodoDimaImportModal({
   const [results, setResults] = useState<DimaImportResult[]>([]);
   const generation = useRef(0);
   const { drafts, draftLoadingIds, loadDraft, resetDrafts } = useTodoDimaDrafts(generation);
+
+  // 负责人候选只用空间内有权限的成员；默认值优先当前登录操作人。
+  const defaultOwnerId = currentOwner?.userId ?? owners[0]?.userId ?? '';
 
   const resetExecutorAndOwner = () => {
     const firstExecutor = executorOptions[0];
@@ -65,7 +72,8 @@ export function TodoDimaImportModal({
           }
         : undefined,
     );
-    setOwnerId(owners[0]?.userId ?? '');
+    setOwnerTouched(false);
+    setOwnerId(defaultOwnerId);
   };
 
   const loadProjects = async () => {
@@ -88,7 +96,11 @@ export function TodoDimaImportModal({
 
   useEffect(() => {
     generation.current += 1;
-    if (!open) return;
+    if (!open) {
+      // 关闭时立即回到默认负责人，避免下次打开的首帧短暂显示上一次的手选结果。
+      setOwnerId(defaultOwnerId);
+      return;
+    }
     setProjects([]);
     setProjectId('');
     setWorkItems([]);
@@ -108,9 +120,10 @@ export function TodoDimaImportModal({
   }, [executor, executorOptions, open]);
 
   useEffect(() => {
-    if (!open || ownerId || !owners[0]) return;
-    setOwnerId(owners[0].userId);
-  }, [open, ownerId, owners]);
+    // 身份或成员列表晚到时，只要用户还没手动改过负责人，就跟随最新默认值。
+    if (!open || ownerTouched || !defaultOwnerId) return;
+    setOwnerId(defaultOwnerId);
+  }, [open, ownerTouched, defaultOwnerId]);
 
   const changeProject = async (nextProjectId: string) => {
     const request = ++generation.current;
@@ -252,7 +265,10 @@ export function TodoDimaImportModal({
             onProjectChange={(value) => void changeProject(value)}
             onQueryChange={setQuery}
             onExecutorChange={setExecutor}
-            onOwnerChange={setOwnerId}
+            onOwnerChange={(value) => {
+              setOwnerTouched(true);
+              setOwnerId(value);
+            }}
           />
 
           <TodoDimaImportSelection

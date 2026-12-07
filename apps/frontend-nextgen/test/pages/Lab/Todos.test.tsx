@@ -1,5 +1,6 @@
 /** @jest-environment jsdom */
 import type { TodoRecord } from '@/domain/todos/models';
+import { useHumanIdentity } from '@/hooks/useHumanIdentity';
 import LabTodosPage from '@/pages/Lab/Todos';
 import * as todoService from '@/services/todos/todoService';
 import type { TodoPage } from '@/services/todos/todoService';
@@ -22,7 +23,7 @@ jest.mock('@umijs/max', () => ({
 
 jest.mock('@/hooks/useHumanIdentity', () => ({
   useHumanIdentity: jest.fn(() => ({
-    identity: { userId: 'u-1', displayName: '测试用户' },
+    identity: { userId: 'u-1', displayName: '测试用户', online: true },
     status: 'ready',
   })),
 }));
@@ -69,6 +70,7 @@ Element.prototype.scrollIntoView ??= () => undefined;
 
 const mockedService = jest.mocked(todoService);
 const mockedHistory = jest.mocked(history);
+const mockedUseHumanIdentity = jest.mocked(useHumanIdentity);
 
 const awaitingAcceptanceTodo: TodoRecord = {
   todoId: 'todo-1',
@@ -151,6 +153,10 @@ async function chooseSelect(triggerName: string, optionName: string) {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockedUseHumanIdentity.mockReturnValue({
+    identity: { userId: 'u-1', displayName: '测试用户', online: true },
+    status: 'ready',
+  });
   localStorage.clear();
   resetTodoStore();
   mockedService.loadTodoSpaces.mockResolvedValue([mockPersonalSpace]);
@@ -325,6 +331,10 @@ describe('LabTodosPage（产品待办工作台）', () => {
   });
 
   it('从 Dima 多选导入并携带稳定来源身份', async () => {
+    mockedService.loadTodoOwners.mockResolvedValue([
+      { userId: 'u-2', userName: '其他成员' },
+      { userId: 'u-1', userName: '测试用户' },
+    ]);
     mockedService.loadTodoSourceProjects.mockResolvedValue([{ id: 'P1', name: '支付项目', kind: 'project' }]);
     mockedService.loadTodoSourceWorkItems.mockResolvedValue([{
       id: '2026112000000000001',
@@ -357,6 +367,9 @@ describe('LabTodosPage（产品待办工作台）', () => {
     fireEvent.click(screen.getByRole('button', { name: '从 Dima 导入' }));
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByRole('heading', { name: '从 Dima 导入' })).toBeInTheDocument();
+    expect(within(dialog).getByRole('combobox', { name: '选择导入待办负责人' })).toHaveTextContent('测试用户');
+    await chooseSelect('选择导入待办负责人', '其他成员');
+    expect(within(dialog).getByRole('combobox', { name: '选择导入待办负责人' })).toHaveTextContent('其他成员');
 
     fireEvent.click(within(dialog).getByRole('combobox', { name: '选择 Dima 空间或项目' }));
     fireEvent.click(await screen.findByRole('option', { name: '支付项目' }));
@@ -368,7 +381,7 @@ describe('LabTodosPage（产品待办工作台）', () => {
     await waitFor(() => expect(mockedService.importTodoDimaItems).toHaveBeenCalledWith({
       spaceId: 10,
       executor: { type: 'bot_team', id: 'todo_tpl_1', revisionId: 'todo_tplv_1' },
-      owner: { userId: 'u-1', userName: '测试用户' },
+      owner: { userId: 'u-2', userName: '其他成员' },
       items: [{
         title: '优化支付体验',
         description: '原始需求描述',
@@ -388,6 +401,80 @@ describe('LabTodosPage（产品待办工作台）', () => {
       page: 1,
       pageSize: 10,
     }));
+  });
+
+  it('Dima 导入每次打开都默认当前登录用户，不复用上次负责人选择', async () => {
+    mockedService.loadTodoOwners.mockResolvedValue([
+      { userId: 'u-2', userName: '其他成员' },
+      { userId: 'u-1', userName: '测试用户' },
+    ]);
+
+    render(<LabTodosPage />);
+    await screen.findByText('编写实施方案');
+    fireEvent.click(screen.getByRole('button', { name: '从 Dima 导入' }));
+    let dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByRole('combobox', { name: '选择导入待办负责人' })).toHaveTextContent('测试用户');
+
+    await chooseSelect('选择导入待办负责人', '其他成员');
+    expect(within(dialog).getByRole('combobox', { name: '选择导入待办负责人' })).toHaveTextContent('其他成员');
+
+    fireEvent.click(within(dialog).getByRole('button', { name: '关闭' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+
+    fireEvent.click(screen.getByRole('button', { name: '从 Dima 导入' }));
+    dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByRole('combobox', { name: '选择导入待办负责人' })).toHaveTextContent('测试用户');
+  });
+
+  it('不同登录用户打开 Dima 导入弹窗时各自默认自身', async () => {
+    mockedService.loadTodoOwners.mockResolvedValue([
+      { userId: 'u-2', userName: '其他成员' },
+      { userId: 'u-1', userName: '测试用户' },
+      { userId: 'u-3', userName: '用户C' },
+    ]);
+
+    const view = render(<LabTodosPage />);
+    await screen.findByText('编写实施方案');
+    fireEvent.click(screen.getByRole('button', { name: '从 Dima 导入' }));
+    let dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByRole('combobox', { name: '选择导入待办负责人' })).toHaveTextContent('测试用户');
+    fireEvent.click(within(dialog).getByRole('button', { name: '关闭' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+
+    mockedUseHumanIdentity.mockReturnValue({
+      identity: { userId: 'u-3', displayName: '用户C', online: true },
+      status: 'ready',
+    });
+    view.rerender(<LabTodosPage />);
+    await waitFor(() => expect(mockedService.loadTodoOwners).toHaveBeenCalledTimes(2));
+
+    fireEvent.click(screen.getByRole('button', { name: '从 Dima 导入' }));
+    dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByRole('combobox', { name: '选择导入待办负责人' })).toHaveTextContent('用户C');
+  });
+
+  it('登录身份晚到时仍以当前登录用户为默认负责人', async () => {
+    mockedUseHumanIdentity.mockReturnValue({ identity: null, status: 'loading' });
+    mockedService.loadTodoOwners.mockResolvedValue([
+      { userId: 'u-2', userName: '其他成员' },
+      { userId: 'u-1', userName: '测试用户' },
+    ]);
+
+    const view = render(<LabTodosPage />);
+    await screen.findByText('编写实施方案');
+    fireEvent.click(screen.getByRole('button', { name: '从 Dima 导入' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByRole('combobox', { name: '选择导入待办负责人' })).toHaveTextContent('请选择负责人');
+
+    mockedUseHumanIdentity.mockReturnValue({
+      identity: { userId: 'u-1', displayName: '测试用户', online: true },
+      status: 'ready',
+    });
+    view.rerender(<LabTodosPage />);
+
+    await waitFor(() =>
+      expect(within(dialog).getByRole('combobox', { name: '选择导入待办负责人' })).toHaveTextContent('测试用户'),
+    );
   });
 
   it('Dima 来源失败时展示可恢复错误且不执行导入', async () => {

@@ -65,6 +65,13 @@ renewal. It creates no detached tasks. Manual `tick` is also available for tests
 and embedding, but its caller must independently drive `heartbeat` during long
 scans. All coordination I/O is bounded by the configured request timeout.
 
+A host retiring an entire runtime can call `quiesce_and_retire(grace)`. It
+closes new rounds and ownership scans, gives current checkpoint work a bounded
+window, clears local session and feed state, and retires the registration
+without offering shards to peers. Durable checkpoints and pending effects remain
+available for the next owner. The host owns shutdown of its processor and
+auxiliary tasks.
+
 ## Processor integration
 
 `WorkerProcessor` implements the generic phase-one execution loop and persisted

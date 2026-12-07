@@ -7,7 +7,7 @@ import uuid
 from datetime import datetime, timezone
 
 from injector import inject
-from sqlalchemy import asc, case, or_
+from sqlalchemy import asc, desc, func, or_
 from sqlalchemy.exc import IntegrityError
 
 from agentclaw.community.core.repository.implementations.task.todos.models import (
@@ -28,7 +28,6 @@ from agentclaw.community.core.task.todos.errors import (
 )
 from agentclaw.community.core.task.todos.models import (
     AcceptanceVerdict,
-    TODO_STATUS_ORDER,
     TodoPage,
     TodoRecord,
     TodoStatus,
@@ -295,6 +294,17 @@ class TodoRepository(TodoRepositoryProtocol):
             avernet_tenant=get_current_avernet_tenant(),
         )
 
+    @staticmethod
+    def _source_input(row: TodoSourceBindingModel) -> TodoSourceInput:
+        return TodoSourceInput(
+            source_type=row.source_type,
+            container_id=row.source_container_id,
+            item_id=row.source_item_id,
+            url=row.source_url,
+            updated_at=row.source_updated_at,
+            metadata=json.loads(row.source_metadata_json or "{}"),
+        )
+
     def get_source_binding(self, *, todo_id: str) -> TodoSourceInput | None:
         with self._db.orm_session() as db:
             row = (
@@ -307,16 +317,48 @@ class TodoRepository(TodoRepositoryProtocol):
                 )
                 .one_or_none()
             )
-            if row is None:
-                return None
-            return TodoSourceInput(
-                source_type=row.source_type,
-                container_id=row.source_container_id,
-                item_id=row.source_item_id,
-                url=row.source_url,
-                updated_at=row.source_updated_at,
-                metadata=json.loads(row.source_metadata_json or "{}"),
+            return None if row is None else self._source_input(row)
+
+    def get_source_bindings(
+        self, *, todo_ids: tuple[str, ...]
+    ) -> dict[str, TodoSourceInput]:
+        if not todo_ids:
+            return {}
+        with self._db.orm_session() as db:
+            rows = (
+                db.query(TodoSourceBindingModel)
+                .filter(
+                    TodoSourceBindingModel.todo_id.in_(todo_ids),
+                    TodoSourceBindingModel.env == get_current_env(),
+                    TodoSourceBindingModel.avernet_tenant
+                    == get_current_avernet_tenant(),
+                )
+                .all()
             )
+            return {row.todo_id: self._source_input(row) for row in rows}
+
+    def get_completed_at_by_todo_ids(
+        self, *, todo_ids: tuple[str, ...]
+    ) -> dict[str, datetime]:
+        if not todo_ids:
+            return {}
+        with self._db.orm_session() as db:
+            rows = (
+                db.query(
+                    TodoStageInstanceModel.todo_id,
+                    func.max(TodoStageInstanceModel.completed_at),
+                )
+                .filter(
+                    TodoStageInstanceModel.todo_id.in_(todo_ids),
+                    TodoStageInstanceModel.completed_at.isnot(None),
+                    TodoStageInstanceModel.env == get_current_env(),
+                    TodoStageInstanceModel.avernet_tenant
+                    == get_current_avernet_tenant(),
+                )
+                .group_by(TodoStageInstanceModel.todo_id)
+                .all()
+            )
+            return {todo_id: completed_at for todo_id, completed_at in rows}
 
     def bind_product_collet(
         self, *, todo_id: str, product_collet_id: int
@@ -400,7 +442,6 @@ class TodoRepository(TodoRepositoryProtocol):
         template_id: str | None = None,
         page: int,
         page_size: int,
-        order_by_status: bool = True,
     ) -> TodoPage:
         with self._db.orm_session() as db:
             query = self._scoped_query(db).filter(TodoModel.space_id == space_id)
@@ -420,18 +461,8 @@ class TodoRepository(TodoRepositoryProtocol):
             if template_id is not None:
                 query = query.filter(TodoModel.template_id == template_id)
             total = query.count()
-            order_by = [asc(TodoModel.gmt_create), asc(TodoModel.id)]
-            if status is None and order_by_status:
-                status_priority = case(
-                    *(
-                        (TodoModel.status == status_.value, index)
-                        for index, status_ in enumerate(TODO_STATUS_ORDER)
-                    ),
-                    else_=len(TODO_STATUS_ORDER),
-                )
-                order_by.insert(0, status_priority)
             rows = (
-                query.order_by(*order_by)
+                query.order_by(desc(TodoModel.gmt_modified), desc(TodoModel.id))
                 .offset((page - 1) * page_size)
                 .limit(page_size)
                 .all()

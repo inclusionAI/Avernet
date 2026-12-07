@@ -1,5 +1,9 @@
-/* Empty-workspace introduction only; no global shell or shared theme overrides. */
+/* Product introduction only; geometry follows the reference without overriding the host shell. */
 .task-escort-workspace .task-escort-introduction-page {
+  background: hsl(var(--background));
+}
+.task-escort-workspace .task-escort-introduction-page .content-area {
+  padding-top: 0;
   background: hsl(var(--background));
 }
 .task-escort-introduction {
@@ -14,28 +18,92 @@
   gap: 38px;
   padding: 34px 0 38px;
 }
+.task-escort-introduction .escort-intro-eyebrow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 20px;
+  font-size: 11px;
+  color: hsl(var(--primary));
+}
+.task-escort-introduction .escort-intro-eyebrow svg {
+  width: 15px;
+  height: 15px;
+}
 .task-escort-introduction .escort-intro-copy h2 {
+  margin: 0;
   font-size: clamp(27px, 2.65vw, 38px);
   font-weight: 600;
   line-height: 1.45;
-  letter-spacing: -0.03em;
+  letter-spacing: -1.1px;
   overflow-wrap: anywhere;
+}
+.task-escort-introduction .escort-intro-description {
+  max-width: 460px;
+  margin: 17px 0 0;
+  font-size: 13px;
+  line-height: 1.95;
+  color: hsl(var(--muted-foreground));
+}
+.task-escort-introduction .escort-intro-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 26px;
+}
+.task-escort-introduction .escort-intro-actions button {
+  height: auto;
+  padding: 10px 14px;
+  font-size: 13px;
+}
+.task-escort-introduction .escort-intro-assurance {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 16px 0 0;
+  font-size: 10px;
+  color: hsl(var(--muted-foreground));
+}
+.task-escort-introduction .escort-intro-assurance svg {
+  width: 13px;
+  height: 13px;
+  margin-top: 0;
 }
 .task-escort-introduction .escort-intro-map {
   margin: 0;
   padding: 20px;
   border: 1px solid hsl(var(--border));
   border-radius: 12px;
-  background: linear-gradient(145deg, hsl(var(--muted) / 0.25), hsl(var(--primary) / 0.035));
+  background: linear-gradient(145deg, hsl(var(--page-canvas)), hsl(var(--primary) / 0.035));
   box-shadow: 0 8px 28px hsl(var(--foreground) / 0.025);
 }
 .task-escort-introduction .escort-intro-loop {
   position: relative;
 }
 .task-escort-introduction .escort-intro-loop-steps {
+  list-style: none;
+  padding: 0;
+  margin: 0;
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 28px 24px;
+}
+.task-escort-introduction .escort-intro-loop-step {
+  min-width: 0;
+  padding: 13px;
+  border: 1px solid hsl(var(--border));
+  border-radius: 8px;
+  background: hsl(var(--card));
+}
+.task-escort-introduction .escort-intro-loop-step > div {
+  margin-bottom: 9px;
+}
+.task-escort-introduction .escort-intro-loop-step svg {
+  width: 18px;
+  height: 18px;
+}
+.task-escort-introduction .escort-intro-loop-step p {
+  margin-top: 3px;
 }
 .task-escort-introduction .escort-intro-loop-steps > :nth-child(3) {
   grid-column: 2;
@@ -48,8 +116,8 @@
 }
 .task-escort-introduction .escort-intro-arrow {
   position: absolute;
-  width: 14px;
-  height: 14px;
+  width: 18px;
+  height: 18px;
   color: hsl(var(--primary) / 0.55);
   transform: translate(-50%, -50%);
 }
@@ -65,22 +133,92 @@
   left: 50%;
   top: calc(75% + 7px);
 }
+.task-escort-introduction .escort-intro-loop-foot {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 17px 0 0;
+  padding-top: 13px;
+  border-top: 1px dashed hsl(var(--primary) / 0.2);
+  font-size: 10px;
+  color: hsl(var(--muted-foreground));
+}
+.task-escort-introduction .escort-intro-loop-foot svg {
+  width: 14px;
+  height: 14px;
+  margin-top: 0;
+  color: hsl(var(--primary));
+}
+.task-escort-introduction .escort-intro-section {
+  padding: 28px 0;
+  border-top: 1px solid hsl(var(--border));
+}
+.task-escort-introduction .escort-intro-section-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 14px;
+  margin-bottom: 22px;
+}
+.task-escort-introduction .escort-intro-section-head h2 {
+  font-size: 17px;
+  letter-spacing: -0.3px;
+}
+.task-escort-introduction .escort-intro-section-head p {
+  font-size: 11px;
+  color: hsl(var(--muted-foreground));
+}
 .task-escort-introduction .escort-intro-benefits {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 24px;
 }
+.task-escort-introduction .escort-intro-benefits h3 {
+  margin-bottom: 7px;
+}
+.task-escort-introduction .escort-intro-benefits p {
+  line-height: 1.9;
+}
 .task-escort-introduction .escort-intro-start {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 2.2fr);
   gap: 28px;
-  margin-bottom: 20px;
+  margin: 2px 0 20px;
+  padding: 22px 24px;
+  border: 1px solid hsl(var(--border));
+  border-radius: 10px;
+  background: hsl(var(--page-canvas));
 }
-@media (max-width: 1400px) {
+.task-escort-introduction .escort-intro-start h2 {
+  margin: 6px 0;
+  font-size: 15px;
+}
+.task-escort-introduction .escort-intro-start p {
+  font-size: 11px;
+  line-height: 1.8;
+}
+.task-escort-introduction .escort-intro-start-steps {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 20px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.task-escort-introduction .escort-intro-start-steps li > span {
+  margin-bottom: 9px;
+}
+@media (max-width: 1100px) {
   .task-escort-introduction .escort-intro-hero {
     grid-template-columns: minmax(0, 1fr);
     gap: 26px;
     padding-top: 24px;
+  }
+  .task-escort-introduction .escort-intro-description {
+    max-width: 650px;
+  }
+  .task-escort-introduction .escort-intro-copy h2 {
+    font-size: 32px;
   }
   .task-escort-introduction .escort-intro-map {
     max-width: 620px;
@@ -92,8 +230,16 @@
   .task-escort-introduction .escort-intro-start {
     grid-template-columns: minmax(0, 1fr);
   }
+  .task-escort-introduction .escort-intro-section-head {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 6px;
+  }
 }
 @media (max-width: 650px) {
+  .task-escort-workspace .task-escort-introduction-page .content-area {
+    padding: 0 16px 20px;
+  }
   .task-escort-introduction .escort-intro-hero {
     padding: 18px 0 28px;
     gap: 25px;
@@ -101,23 +247,47 @@
   .task-escort-introduction .escort-intro-copy h2 {
     font-size: 28px;
   }
+  .task-escort-introduction .escort-intro-description {
+    font-size: 12px;
+  }
+  .task-escort-introduction .escort-intro-eyebrow {
+    margin-bottom: 14px;
+  }
+  .task-escort-introduction .escort-intro-actions {
+    gap: 8px;
+    margin-top: 20px;
+  }
+  .task-escort-introduction .escort-intro-actions button {
+    font-size: 12px;
+    padding: 9px 11px;
+  }
   .task-escort-introduction .escort-intro-map {
     padding: 16px;
   }
   .task-escort-introduction .escort-intro-benefits {
+    gap: 22px 18px;
+  }
+  .task-escort-introduction .escort-intro-section {
+    padding: 24px 0;
+  }
+  .task-escort-introduction .escort-intro-start {
+    padding: 18px;
+    gap: 20px;
+  }
+  .task-escort-introduction .escort-intro-start-steps {
     grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
   }
-}
-@media (max-width: 380px) {
-  .task-escort-introduction .escort-intro-loop-steps {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 12px;
+  .task-escort-introduction .escort-intro-start-steps li {
+    display: grid;
+    grid-template-columns: 22px minmax(0, 1fr);
+    gap: 0 8px;
   }
-  .task-escort-introduction .escort-intro-loop-steps > li {
-    grid-column: auto;
-    grid-row: auto;
+  .task-escort-introduction .escort-intro-start-steps li > span {
+    grid-row: 1 / 3;
+    margin-top: 3px;
   }
-  .task-escort-introduction .escort-intro-arrow {
-    display: none;
+  .task-escort-introduction .escort-intro-start-steps li p {
+    grid-column: 2;
   }
 }

@@ -1,7 +1,8 @@
 import { isDeepStrictEqual } from 'node:util';
 import type { IDatabase } from '@avernet/clawweb-shared/server/db';
 import { hasResultSaveFailure } from './result-save-failure-marker.js';
-import { hasAuditedRetryOwner } from './legacy-retry-write-fence.js';
+import { hasAuditedRetryOwner, isMissingLegacyTable } from './legacy-retry-write-fence.js';
+import { hasOpenWebRetry, hasWebRetryPrefix, readWebRetryAdmission, validWebRetryRequestId, webRetryFreshSql, type WebRetryClaim } from './run-id-retry-mailbox.js';
 import { exactRecoveryColumn, findRecoveryRetryReceipt, hasFencedRetryGeneration, insertRecoveryRetryReceipt,
   type RecoveryRetryAdmission } from './run-recovery-retry-admission.js';
 
@@ -83,7 +84,7 @@ export async function lockRetryRun(tx: IDatabase, flowId: string): Promise<Saved
 
 /** Update a locked run and its checkpoint, without treating a same-epoch write as a replay. */
 export async function updateRetryCheckpoint(tx: IDatabase, flowId: string, row: SavedRetryRun,
-  nextEpoch: number, stateJson: string, recovery?: RecoveryRetryAdmission): Promise<boolean> {
+  nextEpoch: number, stateJson: string, recovery?: RecoveryRetryAdmission, webRequestRowId?: number): Promise<boolean> {
   const next = validateRetryCheckpoint(stateJson, nextEpoch);
   if (next.workflowId !== undefined && next.workflowId !== row.workflow_id) {
     throw new RetryCheckpointInvalid('state_json checkpoint workflow identity does not match the run');
@@ -108,6 +109,10 @@ export async function updateRetryCheckpoint(tx: IDatabase, flowId: string, row: 
     conditions.push(exact(tx, latestStatus));
     params.push(flowId, row.workflow_id, recovery.nodeId, 'failed');
   }
+  if (webRequestRowId !== undefined) {
+    conditions.push(`EXISTS (SELECT 1 FROM flow_retry_requests WHERE id = ? AND status = 'web_claimed' AND ${webRetryFreshSql(tx)})`);
+    params.push(webRequestRowId);
+  }
   const result = await tx.exec(
     `UPDATE flow_runs SET status = 'running', retry_epoch = ?, state_json = ?, params_json = ?, completed_at = NULL, gmt_modified = ?
      WHERE ${conditions.join(' AND ')}`, [nextEpoch, checkpoint.stateJson, checkpoint.paramsJson, tx.dialect.now(), ...params]);
@@ -116,6 +121,15 @@ export async function updateRetryCheckpoint(tx: IDatabase, flowId: string, row: 
 }
 
 type ResumeOutcome = 'resumed' | 'not_found' | 'conflict';
+
+async function legacyResumeBlockedByWeb(tx: IDatabase, flowId: string): Promise<boolean> {
+  try { return await hasOpenWebRetry(tx, flowId); }
+  catch (error) {
+    // Older checkpoint-compatible schemas could not have persisted a Web request.
+    if (isMissingLegacyTable(tx, error, 'flow_retry_requests')) return false;
+    throw error;
+  }
+}
 
 /** Compatibility path for engines that do not send state_json. Never edit a checkpoint here. */
 export async function resumeWithoutCheckpoint(db: IDatabase, flowId: string, nextEpoch: number): Promise<ResumeOutcome> {
@@ -128,7 +142,7 @@ export async function resumeWithoutCheckpoint(db: IDatabase, flowId: string, nex
     if (row.status === 'running' && row.retry_epoch === nextEpoch) {
       return await hasFencedRetryGeneration(tx, row.flow_id, nextEpoch) ? 'conflict' : 'resumed';
     }
-    if ((row.retry_epoch ?? 0) !== nextEpoch - 1) return 'conflict';
+    if ((row.retry_epoch ?? 0) !== nextEpoch - 1 || await legacyResumeBlockedByWeb(tx, row.flow_id)) return 'conflict';
     const result = await tx.exec(`UPDATE flow_runs SET status = 'running', retry_epoch = ?, completed_at = NULL, gmt_modified = ?
       WHERE flow_id = ? AND LOWER(TRIM(status)) NOT IN ('cancelled', 'canceled') AND COALESCE(retry_epoch, 0) = ?`,
     [nextEpoch, tx.dialect.now(), row.flow_id, nextEpoch - 1]);
@@ -136,14 +150,35 @@ export async function resumeWithoutCheckpoint(db: IDatabase, flowId: string, nex
   });
 }
 
-/** Legacy v1 or the receipt-backed recovery path. Neither may reopen a v2-owned run. */
-export async function resumeWithCheckpoint(
+/** Retry admission from legacy v1, batch recovery, or the dedicated Web route. */
+export function resumeWithCheckpoint(
   db: IDatabase, flowId: string, nextEpoch: number, stateJson: string, recovery?: RecoveryRetryAdmission,
-): Promise<ResumeOutcome> {
+): Promise<ResumeOutcome>;
+export function resumeWithCheckpoint(
+  db: IDatabase, flowId: string, nextEpoch: number, stateJson: string, recovery: undefined, web: WebRetryClaim,
+): Promise<ResumeOutcome | 'web_retry_conflict'>;
+export async function resumeWithCheckpoint(
+  db: IDatabase, flowId: string, nextEpoch: number, stateJson: string, recovery?: RecoveryRetryAdmission, web?: WebRetryClaim,
+): Promise<ResumeOutcome | 'web_retry_conflict'> {
   const next = validateRetryCheckpoint(stateJson, nextEpoch);
+  if (web) {
+    if (recovery || !validWebRetryRequestId(web.requestId) || next.recoveryRetryRequestId !== web.requestId) return 'conflict';
+  } else if (hasWebRetryPrefix(next.recoveryRetryRequestId) || hasWebRetryPrefix(recovery?.requestId)) {
+    return 'conflict';
+  }
   return db.transaction(async tx => {
     const row = await lockRetryRun(tx, flowId);
     if (!row) return 'not_found';
+    if (web) {
+      const admission = await readWebRetryAdmission(tx, flowId, web, nextEpoch, next);
+      if (!admission) return 'conflict';
+      if (admission.kind === 'replay') return 'resumed';
+      if (admission.kind === 'not_admitted') return 'web_retry_conflict';
+      const correlated = { requestId: web.requestId, nodeId: admission.nodeId };
+      if (!await updateRetryCheckpoint(tx, flowId, row, nextEpoch, stateJson, correlated, admission.rowId)) return 'web_retry_conflict';
+      await insertRecoveryRetryReceipt(tx, { flowId, workflowId: row.workflow_id }, nextEpoch, correlated);
+      return 'resumed';
+    }
     if (next.workflowId !== undefined && next.workflowId !== row.workflow_id) {
       throw new RetryCheckpointInvalid('state_json checkpoint workflow identity does not match the run');
     }
@@ -157,6 +192,7 @@ export async function resumeWithCheckpoint(
         : !await hasFencedRetryGeneration(tx, flowId, nextEpoch);
       return replay ? 'resumed' : 'conflict';
     }
+    if (await legacyResumeBlockedByWeb(tx, flowId)) return 'conflict';
     if (!await updateRetryCheckpoint(tx, flowId, row, nextEpoch, stateJson, recovery)) return 'conflict';
     if (recovery) await insertRecoveryRetryReceipt(tx, identity, nextEpoch, recovery);
     return 'resumed';

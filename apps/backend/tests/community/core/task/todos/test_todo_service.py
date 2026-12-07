@@ -155,6 +155,32 @@ class FakeTodos:
         self._record("get_source_binding", todo_id=todo_id)
         return self.source_bindings.get(todo_id)
 
+    def get_source_bindings(
+        self, *, todo_ids: tuple[str, ...]
+    ) -> dict[str, TodoSourceInput]:
+        self._record("get_source_bindings", todo_ids=todo_ids)
+        return {
+            todo_id: self.source_bindings[todo_id]
+            for todo_id in todo_ids
+            if todo_id in self.source_bindings
+        }
+
+    def get_completed_at_by_todo_ids(
+        self, *, todo_ids: tuple[str, ...]
+    ) -> dict[str, datetime]:
+        self._record("get_completed_at_by_todo_ids", todo_ids=todo_ids)
+        return {
+            todo_id: max(completed)
+            for todo_id in todo_ids
+            if (
+                completed := tuple(
+                    stage.completed_at
+                    for stage in self.stage_records.get(todo_id, ())
+                    if stage.completed_at is not None
+                )
+            )
+        }
+
     def list_stages(self, *, todo_id: str) -> tuple[TodoStageRecord, ...]:
         self._record("list_stages", todo_id=todo_id)
         return self.stage_records.get(todo_id, ())
@@ -570,6 +596,47 @@ def test_list_todos_uses_persisted_status_filter_and_database_pagination():
         }
     ]
     assert collaboration.get_calls == []
+
+
+def test_list_todos_batches_display_fact_reads_for_the_page():
+    first = _todo(todo_id="todo_1", status=TodoStatus.COMPLETED)
+    second = _todo(todo_id="todo_2", status=TodoStatus.IN_PROGRESS)
+    service, repository, _, _, _, _ = _service(todos=(first, second))
+    repository.source_bindings["todo_1"] = TodoSourceInput(
+        source_type="dima",
+        container_id="P1",
+        item_id="work_1",
+    )
+    repository.stage_records["todo_1"] = (
+        SimpleNamespace(completed_at=NOW),
+    )
+
+    page = service.list_todos(
+        space_id=7,
+        actor_id="user_1",
+        keyword=None,
+        status=None,
+        bot_id=None,
+        page=1,
+        page_size=10,
+    )
+
+    assert [item.source_type for item in page.items] == ["dima", "manual"]
+    assert [item.completed_at for item in page.items] == [NOW, None]
+    assert _calls(repository, "get_source_bindings") == [
+        {
+            "operation": "get_source_bindings",
+            "todo_ids": ("todo_1", "todo_2"),
+        }
+    ]
+    assert _calls(repository, "get_completed_at_by_todo_ids") == [
+        {
+            "operation": "get_completed_at_by_todo_ids",
+            "todo_ids": ("todo_1",),
+        }
+    ]
+    assert _calls(repository, "get_source_binding") == []
+    assert _calls(repository, "list_stages") == []
 
 
 def test_list_and_get_project_dima_source_and_completion_time():

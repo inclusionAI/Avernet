@@ -20,12 +20,12 @@ describe('getMergedNavigationItems（Open Core 默认 capabilities）', () => {
     );
   });
 
-  it('任务护航独立于智能进化，保留各自名称、图标及点击目的地', () => {
+  it('任务护航独立于智能进化，全局入口带产品导航标记且保留名称和图标', () => {
     const items = getMergedNavigationItems();
     expect(items.filter((item) => item.id === 'task-escort')).toEqual([
       expect.objectContaining({
         label: '任务护航',
-        path: '/evolution-factory/task-escort',
+        path: '/evolution-factory/task-escort?productNavigation=1',
         icon: ShieldCheck,
         section: 'bot',
       }),

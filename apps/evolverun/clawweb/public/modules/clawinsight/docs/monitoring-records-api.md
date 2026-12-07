@@ -37,24 +37,18 @@ classification is never normal, and UNRESOLVED remains unclassified diagnosis
 (`未判定`). A normal diagnosis without a task is `not_needed`; another diagnosis
 without a task is `not_created`. Neither fabricates a Task ID or recovery effect.
 
-Recovery effect uses the highest reported result version for the exact task
-from the existing diagnosis result history; it may lag the task detail until
-report delivery succeeds. No result means unknown for an existing task, and
-null for a diagnosis-only record. The query never reads all task artifacts.
-No DDL, data backfill, reporting, notification or recovery execution changes
-are introduced. SQL narrows both source tables to current visible targets and
-Owner before association and JSON result expansion.
+Recovery effect reads `insight_monitoring_diagnose.latest_recovery_effect`.
+It represents the diagnosis's latest accepted, non-stale result, not an independent
+historical effect for each task. If a diagnosis has multiple linked task rows,
+they share this effect while keeping their own statuses and task IDs. It may lag
+the live task judgment until report delivery succeeds. A missing field value or
+unlinked task means unknown; a diagnosis-only row still has a null effect.
+The query never reads task artifacts or recovery result histories.
 
 The `not_created` status filter selects only abnormal or unresolved diagnoses
 without a task; `not_needed` selects normal diagnoses without a task. Detail queries additionally constrain the
 unique diagnosis/task ID before association. The unknown-effect filter excludes
 tasks explicitly closed as no-recovery-needed, matching their display label.
-
-The deployed OceanBase access parser rejects JSON_TABLE. The MySQL/ZDAS path
-therefore expands the already-scoped JSON history with a recursive CTE; SQLite
-uses json_each. A database recursion limit fails the read rather than silently
-truncating history or fabricating an outcome. No recursion configuration changes
-are introduced.
 
 Diagnosis detail links remain valid after a recovery task is created. The original
 diagnosis record ID resolves to the newest matching real task, if any; list rows
@@ -63,16 +57,18 @@ to both forms.
 
 ## Query execution
 
-Counting and paging use scoped record metadata, without diagnosis bodies or
-recovery histories. The selected page and its bodies are read in one SQL
-statement. Ordinary list and detail requests resolve the latest reported effect
-from only those returned histories; task IDs match case-sensitively and the
-highest result version wins, independent of array order.
+The scoped projection includes the stored latest effect together with record
+metadata. All filters, including effect and `succeeded`, use this single query
+path before counting and paging. The selected page and its bodies are read in
+one SQL statement. No array expansion, version ranking or read-side parsing is
+needed. Diagnosis conclusion options remain independent of status/effect filters.
 
-Effect filters (including `succeeded`) first apply the other record filters,
-then expand only candidate task histories and rank matching results once before
-counting and paging. MySQL-compatible connections use the supported recursive
-CTE, carrying each history through its expansion; SQLite uses `json_each`.
-Diagnosis conclusion options remain independent of status/effect filters and do
-not read bodies or result histories. Storage, callback writes and indexes are
-unchanged.
+The existing scope and unique indexes are retained. The field is maintained
+atomically with the original history by the result receiver; notification,
+recovery execution and task detail contracts are unchanged. Historical per-task
+reports remain in the array for consumers that need them.
+
+Before deploying this reader, provision the column, deploy the writer to every
+instance using the shared diagnosis table, and backfill/verify historical values.
+See [latest-effect rollout](session-recovery-api.md#最新恢复效果字段发布).
+There is no missing-column or history fallback in the reader.

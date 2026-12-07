@@ -1,13 +1,14 @@
+import { useTaskEscortHistory, useTaskEscortLocation } from '@/contexts/TaskEscortNavigationContext';
 import type { TaskEscortParityContext } from '@/domain/taskEscortParity/types';
 import type { PageId } from '@/domain/taskEscortWorkspace/types';
 import {
+  hasWorkspaceTarget,
   readWorkspacePage,
   workspaceNavigationSearch,
   workspaceProductNavigationSearch,
   workspaceSelectionSearch,
 } from '@/services/taskEscortParity/workspaceNavigation';
 import { readTaskEscortWorkflows } from '@/services/taskEscortParity/workspaceService';
-import { history, useLocation } from '@umijs/max';
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { useTaskEscortRead } from './useTaskEscortRead';
 
@@ -21,7 +22,8 @@ interface WorkspaceScope {
 }
 
 export function useTaskEscortWorkspaceContext(scope: WorkspaceScope) {
-  const location = useLocation();
+  const history = useTaskEscortHistory();
+  const location = useTaskEscortLocation();
   const page = readWorkspacePage(location.search);
   const query = useMemo(() => Object.fromEntries(new URLSearchParams(location.search)), [location.search]);
   // List readiness is identity-bound, not workflow-bound: selecting a workflow must not reload the list.
@@ -67,13 +69,20 @@ export function useTaskEscortWorkspaceContext(scope: WorkspaceScope) {
         `${current.pathname}${workspaceNavigationSearch(search, target, { ...selected, ...params })}${current.hash}`,
       );
     },
-    [workflows, workflow?.id],
+    [history, workflows, workflow?.id],
   );
-  const setProductNavigation = useCallback((open: boolean) => {
-    const current = history.location;
-    // Use the normal router transition so dirty editors retain their existing leave guard.
-    history.push(`${current.pathname}${workspaceProductNavigationSearch(current.search, open)}${current.hash}`);
-  }, []);
+  const setProductNavigation = useCallback(
+    (open: boolean) => {
+      const current = history.location;
+      // Use the normal router transition so dirty editors retain their existing leave guard.
+      const search =
+        !open && !hasWorkspaceTarget(current.search)
+          ? workspaceNavigationSearch(current.search, 'runs')
+          : workspaceProductNavigationSearch(current.search, open);
+      history.push(`${current.pathname}${search}${current.hash}`);
+    },
+    [history],
+  );
   const pendingCreated = useRef<{ scopeKey: string; userId: string | undefined; id: string } | null>(null);
   const openCreatedWorkflow = useCallback(
     (id: string) => {
@@ -101,7 +110,7 @@ export function useTaskEscortWorkspaceContext(scope: WorkspaceScope) {
       const selectedId = new URLSearchParams(current.search).get('workflowId') ?? workflow?.id ?? '';
       history.push(`${current.pathname}${workspaceSelectionSearch(current.search, id, selectedId)}${current.hash}`);
     },
-    [workflows, workflow?.id],
+    [history, workflows, workflow?.id],
   );
   const context: TaskEscortParityContext = {
     scopeKey: scope.key,

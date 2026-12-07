@@ -60,6 +60,10 @@ pub trait DistTaskOutputReaderPort: Send + Sync {
         Ok(self.restore(scope, tid).await?.map(RestoredTask::into_view))
     }
     async fn restore(&self, scope: &TaskScope, tid: &Tid) -> Result<Option<RestoredTask>, StoreError>;
+    /// Format a restore whose cursor starts at the observed stream tail.
+    async fn restore_at_stream_tail(&self, scope: &TaskScope, tid: &Tid) -> Result<Option<RestoredTask>, StoreError> {
+        self.restore(scope, tid).await
+    }
     async fn validate_resume(&self, scope: &TaskScope, cursor: &TaskCursor) -> Result<ResumeCheck, StoreError>;
     fn follow(&self, scope: TaskScope, after: TaskCursor) -> BoxStream<'static, Result<FormattedFollowItem, StoreError>>;
     /// Inline snapshots are formatted; unresolved list references remain opaque

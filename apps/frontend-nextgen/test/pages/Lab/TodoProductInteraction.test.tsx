@@ -529,6 +529,48 @@ describe('Todo Product interaction', () => {
     expect(mockedService.addTodoInteraction).not.toHaveBeenCalled();
   });
 
+  it('gate_failure 系统互动不会成为 Product 回复目标', async () => {
+    mockedService.loadTodoProductInteractionPage.mockResolvedValue({
+      items: [
+        productInteraction(),
+        productInteraction({
+          interactionId: 'gate_failure:todo_d057a95dc2a94cda90c5b1a3569af8df:305',
+          kind: 'gate_failure',
+          actorId: 'todo_assistant',
+          actorName: '待办助手',
+          requestMessage: 'gate_failure_not_replanned',
+          deliveryState: 'succeeded',
+          response: undefined,
+          targetInteractionId: undefined,
+          createdAt: '2026-11-27T10:01:00Z',
+          updatedAt: '2026-11-27T10:01:00Z',
+        }),
+      ],
+      canSend: true,
+      timeline: productTimeline,
+    });
+
+    render(<TodoDetailPage />);
+    await screen.findByRole('heading', { name: 'Q3 竞品分析' });
+    fireEvent.click(screen.getByRole('tab', { name: '互动' }));
+
+    const interactionView = await screen.findByRole('region', { name: 'Product 待办互动' });
+    fireEvent.change(within(interactionView).getByLabelText('继续当前互动'), {
+      target: { value: '回复人工消息' },
+    });
+    fireEvent.click(within(interactionView).getByRole('button', { name: '发送回复' }));
+
+    await waitFor(() =>
+      expect(mockedService.addTodoProductInteraction).toHaveBeenCalledWith(
+        'todo-1',
+        expect.objectContaining({
+          message: '回复人工消息',
+          replyToInteractionId: 'pi-1',
+        }),
+      ),
+    );
+  });
+
   it('还没有 human 介入时待办助手会话可以发起第一条评论', async () => {
     mockedService.loadTodoProductInteractionPage.mockResolvedValue({
       items: [],

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import asyncio
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
@@ -66,6 +66,7 @@ STEP_AT = "2026-11-28T01:02:03+00:00"
 @dataclass
 class _Repository:
     rows: dict[str, TodoProductInteraction]
+    read_calls: list[dict[str, Any]] = field(default_factory=list)
 
     def _row(self, interaction_id: str) -> TodoProductInteraction:
         if interaction_id not in self.rows:
@@ -185,11 +186,24 @@ class _Repository:
     def list_interactions(
         self, *, todo_id: str, page: int, page_size: int
     ) -> tuple[TodoProductInteraction, ...]:
-        return tuple(row for row in self.rows.values() if row.todo_id == todo_id)
+        self.read_calls.append(
+            {
+                "operation": "list_interactions",
+                "todo_id": todo_id,
+                "page": page,
+                "page_size": page_size,
+            }
+        )
+        rows = tuple(row for row in self.rows.values() if row.todo_id == todo_id)
+        offset = (page - 1) * page_size
+        return rows[offset : offset + page_size]
 
     def list_all_interactions(
         self, *, todo_id: str
     ) -> tuple[TodoProductInteraction, ...]:
+        self.read_calls.append(
+            {"operation": "list_all_interactions", "todo_id": todo_id}
+        )
         return tuple(
             self.rows[key]
             for key in sorted(self.rows, key=lambda value: self.rows[value].created_at)
@@ -209,6 +223,9 @@ class _Repository:
         return rows[:limit]
 
     def get_blocking_interaction(self, *, todo_id: str):
+        self.read_calls.append(
+            {"operation": "get_blocking_interaction", "todo_id": todo_id}
+        )
         return next(
             (
                 row
@@ -326,12 +343,22 @@ class _Repository:
         )
 
     def fail_interaction(
-        self, *, interaction_id: str, failure_code: str
+        self,
+        *,
+        interaction_id: str,
+        failure_code: str,
+        response_type: str | None = None,
+        response_message: str | None = None,
     ) -> TodoProductInteraction:
         return self._update(
             interaction_id,
             delivery_state=TodoProductInteractionDeliveryState.FAILED,
             failure_code=failure_code,
+            response=(
+                TodoProductInteractionResponse(response_type, response_message or "")
+                if response_type is not None
+                else None
+            ),
         )
 
     def mark_cancelled(
@@ -490,7 +517,13 @@ class _Projection:
         self.steps_by_stage = steps_by_stage
 
     def list_steps(self, *, todo_id: str, stage_rollout_id: int):
-        self.calls.append({"todo_id": todo_id, "stage_rollout_id": stage_rollout_id})
+        self.calls.append(
+            {
+                "operation": "list_steps",
+                "todo_id": todo_id,
+                "stage_rollout_id": stage_rollout_id,
+            }
+        )
         if self.steps_by_stage is not None:
             return self.steps_by_stage.get(stage_rollout_id, ())
         return (
@@ -507,6 +540,39 @@ class _Projection:
                 created_at=NOW,
                 updated_at=NOW,
             ),
+        )
+
+    def list_steps_for_stage_rollouts(
+        self, *, todo_id: str, stage_rollout_ids: tuple[int, ...]
+    ) -> tuple[TodoProgressProjectionStepRecord, ...]:
+        self.calls.append(
+            {
+                "operation": "list_steps_for_stage_rollouts",
+                "todo_id": todo_id,
+                "stage_rollout_ids": stage_rollout_ids,
+            }
+        )
+        if self.steps_by_stage is not None:
+            return tuple(
+                row
+                for stage_rollout_id in stage_rollout_ids
+                for row in self.steps_by_stage.get(stage_rollout_id, ())
+            )
+        return tuple(
+            TodoProgressProjectionStepRecord(
+                progress_step_id=f"step_{stage_rollout_id}",
+                todo_id=todo_id,
+                stage_rollout_id=stage_rollout_id,
+                stage_code="stage_1",
+                status=TodoProgressStageStatus.COMPLETED,
+                title="分析需求",
+                detail="已完成需求梳理",
+                occurred_at=STEP_AT,
+                model_version="test",
+                created_at=NOW,
+                updated_at=NOW,
+            )
+            for stage_rollout_id in stage_rollout_ids
         )
 
 
@@ -795,7 +861,54 @@ def test_list_interactions_returns_timeline_without_raw_runtime_session() -> Non
         "需求分析.md",
     ]
     assert products.calls == [{"op": "query", "collet_id": 22}]
-    assert projection.calls == [{"todo_id": "todo_1", "stage_rollout_id": 1001}]
+    assert projection.calls == [
+        {
+            "operation": "list_steps_for_stage_rollouts",
+            "todo_id": "todo_1",
+            "stage_rollout_ids": (1001,),
+        }
+    ]
+
+
+def test_list_interactions_reuses_history_for_page_and_blocking_state() -> None:
+    rows = {}
+    for index, state in enumerate(
+        (
+            TodoProductInteractionDeliveryState.SUCCEEDED,
+            TodoProductInteractionDeliveryState.SENDING,
+            TodoProductInteractionDeliveryState.FAILED,
+        ),
+        start=1,
+    ):
+        interaction_id = f"tpi_{index}"
+        rows[interaction_id] = TodoProductInteraction(
+            interaction_id=interaction_id,
+            client_request_id=interaction_id,
+            todo_id="todo_1",
+            kind=TodoProductInteractionKind.HUMAN_MESSAGE,
+            actor_id="human_1",
+            actor_name="Human One",
+            request_message=f"message {index}",
+            delivery_state=state,
+            product_collet_id=22,
+            created_at=f"2026-11-28T0{index}:00:00+00:00",
+            updated_at=f"2026-11-28T0{index}:00:01+00:00",
+        )
+    repository = _Repository(rows)
+    service, _, _, _, _ = _service(repository=repository)
+
+    result = asyncio.run(
+        service.list_interactions(
+            todo_id="todo_1", actor_id="human_1", page=2, page_size=1
+        )
+    )
+
+    assert [item.interaction_id for item in result.items] == ["tpi_2"]
+    assert result.can_send is False
+    assert result.blocking_interaction_id == "tpi_2"
+    assert repository.read_calls == [
+        {"operation": "list_all_interactions", "todo_id": "todo_1"}
+    ]
 
 
 def test_timeline_sessions_group_events_by_product_rollout_versions() -> None:
@@ -1430,4 +1543,7 @@ def test_gate_failure_requires_replan_and_new_rollout() -> None:
     assert summary["failed_interactions"] == ("gate_failure:todo_1:1001",)
     assert repository.rows["gate_failure:todo_1:1001"].failure_code == (
         "gate_failure_not_replanned"
+    )
+    assert repository.rows["gate_failure:todo_1:1001"].response == (
+        TodoProductInteractionResponse(type="DO_NOTHING", message="保持原方案")
     )

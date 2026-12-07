@@ -43,9 +43,9 @@ export class MonitoringRecordsRepository implements MonitoringRecordsStore {
       WHEN ${normal} THEN '正常' ELSE ${concat(["COALESCE(NULLIF(NULLIF(d.business_problem_category, ''), '正常'), '未分类')",
         "CASE WHEN d.business_problem_subtype IS NULL OR d.business_problem_subtype = '' THEN '' ELSE " + concat(["'／'", 'd.business_problem_subtype']) + ' END'])} END`;
     const columns = `${conclusion} AS conclusion, d.event_id AS diagnosisId, d.diagnosed_at_ms AS diagnosedAtMs`;
-    const sql = `WITH ${sqlite ? '' : 'RECURSIVE '}diagnoses AS (
+    const sql = `WITH diagnoses AS (
       SELECT d.event_id, d.bot_id, d.entity_id, d.env, d.session_key, d.diagnosed_at_ms,
-        d.decision, d.handler_name, d.tc_fault_label, d.business_problem_category, d.business_problem_subtype
+        d.decision, d.handler_name, d.tc_fault_label, d.business_problem_category, d.business_problem_subtype, d.latest_recovery_effect
       FROM insight_monitoring_diagnose d WHERE (${diagnosisScope})${diagnosisSelector}
     ), tasks AS (
       SELECT t.task_id, t.bot_id, t.user_id, t.gmt_create, t.config_json, ${task('$.request.event_id')} AS eventId, ${task('$.request.target.entity_id')} AS targetOwner,
@@ -56,82 +56,41 @@ export class MonitoringRecordsRepository implements MonitoringRecordsStore {
         t.targetOwner AS entityId, t.targetEnv AS env, ${task('$.request.session_key')} AS sessionKey,
         ${task('$.status')} AS status, ${task('$.phase')} AS phase,
         ${task('$.completionReason')} AS completionReason, ${created} AS createdAtMs,
-        COALESCE(d.diagnosed_at_ms, ${created}) AS timeMs,
+        COALESCE(d.diagnosed_at_ms, ${created}) AS timeMs, COALESCE(d.latest_recovery_effect, 'unknown') AS effect,
         ${columns}
       FROM tasks t LEFT JOIN diagnoses d ON d.event_id = t.eventId AND d.bot_id = t.bot_id AND d.env = t.targetEnv
         AND ${task('$.simulation')} IS NULL
       WHERE t.targetOwner = t.user_id 
       UNION ALL
       SELECT ${concat(["'diagnosis:'", 'd.event_id'])}, NULL, d.bot_id, d.entity_id, d.env, d.session_key,
-        CASE WHEN ${normal} THEN 'not_needed' ELSE 'not_created' END, NULL, NULL, NULL, d.diagnosed_at_ms, ${columns}
-      FROM diagnoses d WHERE NOT EXISTS (SELECT 1 FROM tasks t WHERE t.eventId = d.event_id
-        AND t.bot_id = d.bot_id AND t.targetEnv = d.env AND t.targetOwner = t.user_id AND ${task('$.simulation')} IS NULL)
+        CASE WHEN ${normal} THEN 'not_needed' ELSE 'not_created' END, NULL, NULL, NULL, d.diagnosed_at_ms, NULL, ${columns}
+      FROM diagnoses d
     )`;
-    const window: string[] = [];
-    if (query?.startMs != null) { window.push('timeMs >= ?'); params.push(query.startMs); }
-    if (query?.endMs != null) { window.push('timeMs < ?'); params.push(query.endMs); }
-    return { sql: sql + `, records AS (SELECT * FROM all_records${window.length ? ' WHERE ' + window.join(' AND ') : ''})`, params };
+    return { sql, params };
   }
-  /** Only effect-filtered requests resolve the whole candidate set, once, before counting. */
-  private effects() {
-    const sqlite = this.db.dbType === 'sqlite';
-    const binary = (value: string) => sqlite ? `${value} COLLATE BINARY` : `BINARY ${value}`;
-    const resultValue = (index: string, field: string) => `JSON_UNQUOTE(JSON_EXTRACT(history, CONCAT('$[', ${index}, '].${field}')))`;
-    // The database access parser rejects JSON_TABLE. Carry each history through its
-    // own recursive expansion instead of rejoining all diagnoses at every iteration.
-    const expanded = sqlite ? `candidate_results AS (
-      SELECT c.recordId, c.taskId, JSON_EXTRACT(r.value, '$.task_id') AS resultTaskId,
-        CAST(JSON_EXTRACT(r.value, '$.result_version') AS INTEGER) AS resultVersion,
-        JSON_EXTRACT(r.value, '$.effect') AS effect
-      FROM candidates c JOIN insight_monitoring_diagnose d ON d.event_id = c.diagnosisId
-        JOIN json_each(COALESCE(d.self_healing_results, '[]')) r
-      WHERE c.taskId IS NOT NULL
-    )` : `effect_inputs AS (
-      SELECT c.recordId, c.taskId, d.self_healing_results AS history
-      FROM candidates c JOIN insight_monitoring_diagnose d ON d.event_id = c.diagnosisId
-      WHERE c.taskId IS NOT NULL AND JSON_LENGTH(COALESCE(d.self_healing_results, '[]')) > 0
-    ), candidate_results(recordId, taskId, history, itemIndex, resultTaskId, resultVersion, effect) AS (
-      SELECT recordId, taskId, history, 0, CAST(${resultValue('0', 'task_id')} AS CHAR(128)),
-        CAST(${resultValue('0', 'result_version')} AS UNSIGNED), CAST(${resultValue('0', 'effect')} AS CHAR(32))
-      FROM effect_inputs
-      UNION ALL
-      SELECT recordId, taskId, history, itemIndex + 1, CAST(${resultValue('itemIndex + 1', 'task_id')} AS CHAR(128)),
-        CAST(${resultValue('itemIndex + 1', 'result_version')} AS UNSIGNED), CAST(${resultValue('itemIndex + 1', 'effect')} AS CHAR(32))
-      FROM candidate_results WHERE itemIndex + 1 < JSON_LENGTH(history)
-    )`;
-    return `${expanded}, ranked_results AS (
-      SELECT recordId, effect, ROW_NUMBER() OVER (PARTITION BY ${binary('recordId')} ORDER BY resultVersion DESC) AS rn
-      FROM candidate_results WHERE ${binary('resultTaskId')} = ${binary('taskId')}
-    ), resolved AS (
-      SELECT c.*, CASE WHEN c.taskId IS NULL THEN NULL ELSE COALESCE(r.effect, 'unknown') END AS effect
-      FROM candidates c LEFT JOIN ranked_results r ON ${binary('r.recordId')} = ${binary('c.recordId')} AND r.rn = 1
+  /** Resolve task/diagnosis membership once, before any date or status filters. */
+  private records(source: string) {
+    const diagnosisKey = this.db.dbType === 'sqlite' ? 'diagnosisId COLLATE BINARY' : 'BINARY diagnosisId';
+    return `${source}, matched_records AS (
+      SELECT all_records.*, MAX(CASE WHEN taskId IS NOT NULL THEN 1 ELSE 0 END)
+        OVER (PARTITION BY ${diagnosisKey}) AS hasTask FROM all_records
+    ), records AS (
+      SELECT recordId, taskId, botId, entityId, env, sessionKey, status, phase, completionReason,
+        createdAtMs, timeMs, effect, conclusion, diagnosisId, diagnosedAtMs
+      FROM matched_records WHERE taskId IS NOT NULL OR hasTask = 0
     )`;
   }
   /** Page rows and their bodies share a database statement/read snapshot. */
-  private pageContent(includeHistory: boolean) {
+  private pageContent() {
     const diagnosis = this.db.dbType === 'sqlite'
       ? "JSON_EXTRACT(taskBody.config_json, '$.request.diagnosis')"
       : "JSON_UNQUOTE(JSON_EXTRACT(taskBody.config_json, '$.request.diagnosis'))";
     return {
       columns: `SUBSTR(COALESCE(body.business_diagnosis, ${diagnosis}, ''), 1, 1200) AS overview,
-        body.business_diagnosis AS businessDiagnosis, body.system_diagnosis AS systemDiagnosis${includeHistory ? ', body.self_healing_results AS resultHistory' : ''}`,
+        body.business_diagnosis AS businessDiagnosis, body.system_diagnosis AS systemDiagnosis`,
       joins: `LEFT JOIN insight_monitoring_diagnose body ON body.event_id = page.diagnosisId
         LEFT JOIN ce_tasks taskBody ON taskBody.task_id = page.taskId AND taskBody.user_id = ? AND taskBody.task_type = 'session_recovery'`,
     };
-  }
-  private pageEffect(row: Row): MonitoringRecord['effect'] {
-    if (row.taskId == null) return null;
-    const history: unknown = JSON.parse(String(row.resultHistory ?? '[]'));
-    if (!Array.isArray(history)) throw new Error('Invalid recovery result history');
-    let version = 0;
-    let effect: MonitoringRecord['effect'] = 'unknown';
-    for (const result of history) {
-      if (result.task_id === row.taskId && result.result_version > version) {
-        version = result.result_version;
-        effect = result.effect ?? 'unknown';
-      }
-    }
-    return effect;
   }
   private item(row: Row): MonitoringRecord {
     const nullable = (value: unknown) => value == null || value === 'null' ? null : String(value);
@@ -146,32 +105,27 @@ export class MonitoringRecordsRepository implements MonitoringRecordsStore {
     return this.run(async () => {
       const source = this.source(targets, ownerId, query);
       if (!source) return { items: [], total: 0, page: query.page, pageSize: query.pageSize, conclusions: [] };
-      const conditions: string[] = [], filters: unknown[] = [];
+      const window: string[] = [], times: unknown[] = [];
+      if (query.startMs != null) { window.push('timeMs >= ?'); times.push(query.startMs); }
+      if (query.endMs != null) { window.push('timeMs < ?'); times.push(query.endMs); }
+      const conditions = [...window], filters: unknown[] = [];
       if (query.needsOwner) conditions.push("(status = 'waiting_owner' OR (status = 'completed' AND completionReason = 'owner_handoff'))");
-      if (query.succeeded) conditions.push("(status = 'completed' AND COALESCE(completionReason, '') <> 'user_continued')");
-      for (const key of ['status', 'conclusion'] as const) if (query[key]) {
+      if (query.succeeded) conditions.push("(status = 'completed' AND COALESCE(completionReason, '') <> 'user_continued' AND effect = 'recovered')");
+      for (const key of ['status', 'conclusion', 'effect'] as const) if (query[key]) {
         conditions.push(`${key} = ?`); filters.push(query[key]);
       }
       if (query.effect === 'unknown') conditions.push("COALESCE(completionReason, '') <> 'no_recovery_needed'");
-      let sql = `${source.sql}, candidates AS (SELECT * FROM records${conditions.length ? ' WHERE ' + conditions.join(' AND ') : ''})`;
-      const effectFiltered = Boolean(query.effect || query.succeeded);
-      if (effectFiltered) {
-        const effects: string[] = [];
-        if (query.effect) { effects.push('effect = ?'); filters.push(query.effect); }
-        if (query.succeeded) effects.push("effect = 'recovered'");
-        sql += `, ${this.effects()}, filtered AS (SELECT * FROM resolved WHERE ${effects.join(' AND ')})`;
-      }
-      const records = effectFiltered ? 'filtered' : 'candidates';
-      const body = this.pageContent(!effectFiltered);
+      const sql = `${this.records(source.sql)}, candidates AS (SELECT * FROM records${conditions.length ? ' WHERE ' + conditions.join(' AND ') : ''})`;
+      const body = this.pageContent();
       const rows = await this.db.query(`${sql}, page AS (
-        SELECT * FROM ${records} ORDER BY timeMs DESC, recordId DESC LIMIT ? OFFSET ?
+        SELECT * FROM candidates ORDER BY timeMs DESC, recordId DESC LIMIT ? OFFSET ?
       ) SELECT counts.total, page.*, ${body.columns}
-      FROM (SELECT COUNT(*) AS total FROM ${records}) counts LEFT JOIN page ON 1 = 1
+      FROM (SELECT COUNT(*) AS total FROM candidates) counts LEFT JOIN page ON 1 = 1
       ${body.joins} ORDER BY page.timeMs DESC, page.recordId DESC`,
-      [...source.params, ...filters, query.pageSize, (query.page - 1) * query.pageSize, ownerId]);
-      if (!effectFiltered) for (const row of rows) if (row.recordId != null) row.effect = this.pageEffect(row);
+      [...source.params, ...times, ...filters, query.pageSize, (query.page - 1) * query.pageSize, ownerId]);
+      // DISTINCT conclusions need no task/diagnosis suppression: linked rows share their diagnosis time and conclusion.
       // Facets intentionally ignore status/effect filters and never read bodies or histories.
-      const facets = await this.db.query<{ conclusion: string }>(`${source.sql} SELECT DISTINCT conclusion FROM records ORDER BY conclusion`, source.params);
+      const facets = await this.db.query<{ conclusion: string }>(`${source.sql} SELECT DISTINCT conclusion FROM all_records${window.length ? ' WHERE ' + window.join(' AND ') : ''} ORDER BY conclusion`, [...source.params, ...times]);
       return { items: rows.filter(row => row.recordId != null).map(row => this.item(row)), total: Number(rows[0]?.total ?? 0),
         page: query.page, pageSize: query.pageSize, conclusions: facets.map(row => row.conclusion) };
     });
@@ -182,12 +136,11 @@ export class MonitoringRecordsRepository implements MonitoringRecordsStore {
       const source = this.source(targets, ownerId, undefined, recordId);
       if (!source) return null;
       const diagnosisId = recordId.startsWith('diagnosis:') ? recordId.slice('diagnosis:'.length) : null;
-      const body = this.pageContent(true);
-      const [row] = await this.db.query(`${source.sql}, page AS (
+      const body = this.pageContent();
+      const [row] = await this.db.query(`${this.records(source.sql)}, page AS (
         SELECT * FROM records WHERE ${diagnosisId ? 'diagnosisId' : 'recordId'} = ?
         ORDER BY createdAtMs DESC, recordId DESC LIMIT 1
       ) SELECT page.*, ${body.columns} FROM page ${body.joins}`, [...source.params, diagnosisId ?? recordId, ownerId]);
-      if (row) row.effect = this.pageEffect(row);
       return row ? { ...this.item(row), recordId, businessDiagnosis: row.businessDiagnosis == null ? null : String(row.businessDiagnosis),
         systemDiagnosis: row.systemDiagnosis == null ? null : String(row.systemDiagnosis) } : null;
     });

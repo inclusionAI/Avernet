@@ -6,7 +6,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 
 const hooks = vi.hoisted(() => ({
   useFlowRuns: vi.fn(() => ({ data: { runs: [{ flow_id: 'visible-flow', workflow_title: 'Workflow', status: 'succeeded', started_at: 1,
-    origin_bot_id: 'bot:owner', node_count: 1, succeeded_count: 1, failed_count: 0, total_token_usage: 123 }], total: 1 }, isLoading: false, refetch: vi.fn() })),
+    origin_bot_id: 'bot:owner', origin_session_id: null, origin_session_key: null, node_count: 1, succeeded_count: 1, failed_count: 0, total_token_usage: 123 }], total: 1 }, isLoading: false, refetch: vi.fn() })),
   // Keep cached formal data present even when disabled, to catch accidental rendering.
   useWorkflowHealth: vi.fn(() => ({ data: { totalTokens: 999999 } })),
   useAnalyzeRun: () => ({ mutate: vi.fn() }), useDeleteFlowRun: () => ({ mutate: vi.fn() }), useRerunFlowRun: () => ({ mutate: vi.fn() }),
@@ -60,14 +60,23 @@ it('holds a row after ambiguous delivery and requires verification after revisit
     .mockImplementationOnce(() => new Promise<Response>((_resolve, reject) => { respond = reject }))
     .mockResolvedValueOnce(Response.json({ code: 'dispatch_rejected' }, { status: 502 }))
   vi.stubGlobal('fetch', network)
+  vi.stubGlobal('confirm', vi.fn(() => true))
   renderRuns()
   const user = userEvent.setup()
   const row = () => within(screen.getByRole('row', { name: /visible-flow/ }))
-  const rerun = () => row().getByTitle('重跑：重新发送原始命令到 Bot')
+  const rerun = () => row().getByRole('button', { name: '重跑' })
+  vi.mocked(window.confirm).mockReturnValueOnce(false)
+  expect(rerun()).toHaveAttribute('title', expect.stringContaining('在原 Bot 的新会话中，按原工作流和启动参数'))
+  await user.click(rerun())
+  expect(window.confirm).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('确认重跑 visible-flow？\n发起 Bot：bot:owner'))
+  expect(network).not.toHaveBeenCalled()
   await user.click(rerun())
   expect(rerun()).toBeDisabled()
   expect(rerun()).toHaveTextContent('发送中')
-  expect(network.mock.calls[0][0]).toBe('/api/runs/visible-flow/rerun')
+  expect(network).toHaveBeenCalledExactlyOnceWith('/api/runs/visible-flow/rerun', expect.objectContaining({
+    method: 'POST', body: '{}', redirect: 'error', credentials: 'include',
+    headers: expect.objectContaining({ 'Content-Type': 'application/json', 'x-run-recovery-csrf': '1' }),
+  }))
   respond(new TypeError('connection reset'))
   expect(await row().findByRole('status')).toHaveTextContent('重跑请求结果未确认，Bot 可能已收到请求')
   expect(rerun()).toBeDisabled()
@@ -92,9 +101,10 @@ it('keeps rerun pending across a row remount, then asks for verification after a
   let respond!: (response: Response) => void
   const network = vi.fn(() => new Promise<Response>(resolve => { respond = resolve }))
   vi.stubGlobal('fetch', network)
+  vi.stubGlobal('confirm', vi.fn(() => true))
   renderRuns()
   const user = userEvent.setup()
-  const rerun = () => screen.getByTitle('重跑：重新发送原始命令到 Bot')
+  const rerun = () => screen.getByRole('button', { name: '重跑' })
   await user.click(rerun())
   await user.click(screen.getByRole('button', { name: '节点分析', exact: true }))
   await user.click(screen.getByRole('button', { name: '运行列表', exact: true }))

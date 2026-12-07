@@ -125,6 +125,14 @@ export default function LabTodosPage() {
   );
   const schedulerBots = bots;
 
+  const currentOwner = useMemo<TodoOwner | undefined>(
+    () =>
+      currentUserId
+        ? { userId: currentUserId, userName: currentUserName || currentUserId }
+        : undefined,
+    [currentUserId, currentUserName],
+  );
+
   const ownerNameMap = useMemo(() => {
     const result = new Map<string, string>();
     owners.forEach((owner) => {
@@ -264,6 +272,7 @@ export default function LabTodosPage() {
         spaceId={currentSpaceId}
         executorOptions={executorOptions}
         owners={owners}
+        currentOwner={currentOwner}
         onOpenChange={setDimaImportOpen}
         onImported={todos.refresh}
       />

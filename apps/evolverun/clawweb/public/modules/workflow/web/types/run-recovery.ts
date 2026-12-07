@@ -4,6 +4,7 @@ export interface RecoveryCapabilities {
   previewOnlyReason?: string
   singleRoundOnly?: true
   directSend?: true
+  retryInNewSession?: true
   entireRange?: true
   deliveryMode?: 'openclaw-message'
 }
@@ -48,8 +49,9 @@ export interface RecoveryReadOnlyPreview {
 
 export interface RecoveryDirectPreview {
   items: RecoveryItem[]
-  snapshot: Record<string, string> | null // one opaque ticket per ready flow ID
+  snapshot: Record<string, string> // one opaque ticket per ready flow ID
   hasMore: boolean
+  continuation: string | null // opaque, scoped cursor to the next page
   expiresAt: number // epoch milliseconds
 }
 

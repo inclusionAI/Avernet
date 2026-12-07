@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 from contextlib import contextmanager
+from datetime import datetime
 
 import pytest
 
@@ -47,6 +48,13 @@ def _transition(
         expected_status=expected,
         new_status=target,
     )
+
+
+def _set_gmt_modified(db, todo_id: str, value: datetime) -> None:
+    with db.orm_session() as session:
+        session.query(TodoModel).filter(TodoModel.todo_id == todo_id).update(
+            {"gmt_modified": value}
+        )
 
 
 def _source(**overrides) -> TodoSourceInput:
@@ -160,8 +168,11 @@ def test_list_todos_filters_status_search_bot_and_paginates_in_database(db):
         bot_name="Writer",
     )
     _transition(repo, second.todo_id, TodoStatus.PENDING, TodoStatus.IN_PROGRESS)
-    _create(repo, title="Gamma", description="alpha", bot_id="bot_3")
+    gamma = _create(repo, title="Gamma", description="alpha", bot_id="bot_3")
     _create(repo, space_id=8, title="Alpha elsewhere")
+    _set_gmt_modified(db, first.todo_id, datetime(2026, 11, 30, 9, 0, 0))
+    _set_gmt_modified(db, second.todo_id, datetime(2026, 11, 30, 10, 0, 0))
+    _set_gmt_modified(db, gamma.todo_id, datetime(2026, 11, 30, 8, 0, 0))
 
     page = repo.list_todos(
         space_id=7,
@@ -176,38 +187,16 @@ def test_list_todos_filters_status_search_bot_and_paginates_in_database(db):
     assert page.items == (repo.get_todo(todo_id=first.todo_id),)
 
 
-def test_list_todos_without_status_uses_workbench_group_order_before_paging(db):
+def test_list_todos_orders_by_updated_time_desc_then_id_desc_before_paging(db):
     repo = TodoRepository(db)
-    completed = _create(repo, title="completed")
-    _transition(repo, completed.todo_id, TodoStatus.PENDING, TodoStatus.IN_PROGRESS)
-    _transition(
-        repo,
-        completed.todo_id,
-        TodoStatus.IN_PROGRESS,
-        TodoStatus.PENDING_ACCEPTANCE,
-    )
-    _transition(
-        repo,
-        completed.todo_id,
-        TodoStatus.PENDING_ACCEPTANCE,
-        TodoStatus.COMPLETED,
-    )
-    awaiting_acceptance = _create(repo, title="awaiting acceptance")
-    _transition(
-        repo,
-        awaiting_acceptance.todo_id,
-        TodoStatus.PENDING,
-        TodoStatus.IN_PROGRESS,
-    )
-    _transition(
-        repo,
-        awaiting_acceptance.todo_id,
-        TodoStatus.IN_PROGRESS,
-        TodoStatus.PENDING_ACCEPTANCE,
-    )
-    running = _create(repo, title="running")
-    _transition(repo, running.todo_id, TodoStatus.PENDING, TodoStatus.IN_PROGRESS)
-    pending = _create(repo, title="pending needs dispatch")
+    oldest = _create(repo, title="oldest")
+    newest = _create(repo, title="newest")
+    tie_older_id = _create(repo, title="tie older id")
+    tie_newer_id = _create(repo, title="tie newer id")
+    _set_gmt_modified(db, oldest.todo_id, datetime(2026, 11, 30, 10, 0, 0))
+    _set_gmt_modified(db, newest.todo_id, datetime(2026, 11, 30, 12, 0, 0))
+    _set_gmt_modified(db, tie_older_id.todo_id, datetime(2026, 11, 30, 11, 0, 0))
+    _set_gmt_modified(db, tie_newer_id.todo_id, datetime(2026, 11, 30, 11, 0, 0))
 
     first_page = repo.list_todos(
         space_id=7,
@@ -228,11 +217,83 @@ def test_list_todos_without_status_uses_workbench_group_order_before_paging(db):
 
     assert first_page.total == 4
     assert [todo.todo_id for todo in first_page.items] == [
-        pending.todo_id,
-        running.todo_id,
-        awaiting_acceptance.todo_id,
+        newest.todo_id,
+        tie_newer_id.todo_id,
+        tie_older_id.todo_id,
     ]
-    assert [todo.todo_id for todo in second_page.items] == [completed.todo_id]
+    assert [todo.todo_id for todo in second_page.items] == [oldest.todo_id]
+
+
+def test_list_todos_status_filter_also_uses_updated_time_desc(db):
+    repo = TodoRepository(db)
+    older_pending = _create(repo, title="older pending")
+    running = _create(repo, title="running ignored")
+    newer_pending = _create(repo, title="newer pending")
+    _transition(repo, running.todo_id, TodoStatus.PENDING, TodoStatus.IN_PROGRESS)
+    _set_gmt_modified(db, older_pending.todo_id, datetime(2026, 11, 30, 9, 0, 0))
+    _set_gmt_modified(db, running.todo_id, datetime(2026, 11, 30, 13, 0, 0))
+    _set_gmt_modified(db, newer_pending.todo_id, datetime(2026, 11, 30, 10, 0, 0))
+
+    page = repo.list_todos(
+        space_id=7,
+        keyword=None,
+        status=TodoStatus.PENDING,
+        bot_id=None,
+        page=1,
+        page_size=10,
+    )
+
+    assert page.total == 2
+    assert [todo.todo_id for todo in page.items] == [
+        newer_pending.todo_id,
+        older_pending.todo_id,
+    ]
+
+
+def test_list_todos_bot_filter_keeps_updated_time_desc_order(db):
+    repo = TodoRepository(db)
+    older_bot = _create(repo, title="older bot", bot_id="bot_1")
+    other_bot = _create(repo, title="other bot", bot_id="bot_2")
+    newer_bot = _create(repo, title="newer bot", bot_id="bot_1")
+    _set_gmt_modified(db, older_bot.todo_id, datetime(2026, 11, 30, 9, 0, 0))
+    _set_gmt_modified(db, other_bot.todo_id, datetime(2026, 11, 30, 13, 0, 0))
+    _set_gmt_modified(db, newer_bot.todo_id, datetime(2026, 11, 30, 10, 0, 0))
+
+    page = repo.list_todos(
+        space_id=7,
+        keyword="bot",
+        status=None,
+        bot_id="bot_1",
+        page=1,
+        page_size=10,
+    )
+
+    assert page.total == 2
+    assert [todo.todo_id for todo in page.items] == [
+        newer_bot.todo_id,
+        older_bot.todo_id,
+    ]
+
+
+def test_business_transition_advances_updated_at_and_moves_todo_to_top(db):
+    repo = TodoRepository(db)
+    changing = _create(repo, title="changing")
+    other = _create(repo, title="other")
+    _set_gmt_modified(db, changing.todo_id, datetime(2026, 11, 30, 9, 0, 0))
+    _set_gmt_modified(db, other.todo_id, datetime(2026, 11, 30, 10, 0, 0))
+
+    _transition(repo, changing.todo_id, TodoStatus.PENDING, TodoStatus.IN_PROGRESS)
+    page = repo.list_todos(
+        space_id=7,
+        keyword=None,
+        status=None,
+        bot_id=None,
+        page=1,
+        page_size=10,
+    )
+
+    assert page.items[0].todo_id == changing.todo_id
+    assert page.items[0].updated_at > datetime(2026, 11, 30, 10, 0, 0)
 
 
 def test_list_todos_by_status_is_oldest_first_and_limited(db):
