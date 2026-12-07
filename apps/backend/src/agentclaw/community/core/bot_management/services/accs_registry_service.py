@@ -146,6 +146,8 @@ class AccsBotRegistryService:
         # None → 空配置：与 BcnConfig 同口径，"未配置"是合法部署形态。
         self._config = config if config is not None else AccsRegistryConfig()
         self._timeout = timeout
+        # per-principal 已送出 revision 锁存：见 reserve_revision。
+        self._revision_latch: Dict[str, int] = {}
         logger.info(
             "[AccsBotRegistryService] Initialized (configured=%s)",
             self.is_configured,
@@ -157,6 +159,27 @@ class AccsBotRegistryService:
         return bool(self._config.base_url.strip())
 
     # ── 幂等键 / 来源版本（写操作公共头）────────────────────────────────
+
+    def reserve_revision(self, principals: Sequence[str], base_revision: int) -> int:
+        """保证相邻事实的 revision 对每个 principal 严格递增。
+
+        行派生的 base 在 DB 秒级时间戳下会让同一秒内的相邻事实同值（连绑
+        A→B→C、随后软删），accs 按 revision 判序会拒收后到的事实（409
+        STALE_CHANGE），终态留在旧值。锁存以 principal 为键收敛：
+        ``rev = max(base, max(latch)+1)`` 并把 rev 记入全部参与 principal。
+
+        **同 key 同 revision 重试仍成立**：同一事实重算得同一 base，且其
+        latched rev 已在锁存里（幂等回读 max 不变）。**进程内序**（DI 单
+        例、单写库、OCB 写路径共Injector 单实例）；跨工作进程/重启的亚秒
+        突发是 P0 已知边界，收敛交给对账与 P1 outbox 的持久序号。
+        """
+        if not principals:
+            return base_revision
+        peak = max(self._revision_latch.get(p, 0) for p in principals)
+        rev = max(base_revision, peak + 1)
+        for p in principals:
+            self._revision_latch[p] = rev
+        return rev
 
     @classmethod
     def build_idempotency_key(cls, fact: str, fact_key: str, revision: int) -> str:

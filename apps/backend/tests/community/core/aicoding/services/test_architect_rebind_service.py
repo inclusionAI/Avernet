@@ -30,6 +30,7 @@ from agentclaw.community.core.bot_management.services.accs_registry_service impo
     AccsBotRegistryService,
     AccsRegistryError,
 )
+from agentclaw.community.di.accs_registry_config import AccsRegistryConfig
 
 
 ARCH_ID = "arch1"
@@ -42,6 +43,10 @@ def _make_service() -> ArchitectRebindService:
     svc._repository = MagicMock()
     svc._template_service = MagicMock()
     svc._accs_registry = MagicMock()
+    # 锁存直通：挂载点断言仍按行派生值比较（同秒递增行为在 service 侧测试）
+    svc._accs_registry.reserve_revision = MagicMock(
+        side_effect=lambda principals, base: base
+    )
     return svc
 
 
@@ -582,6 +587,115 @@ class TestAccsRebindSync:
         svc = _make_service()
         svc._accs_registry.is_configured = False
         result = self._rebind_with_related_bots(svc)
+        assert result["changed"] is True
+        assert result["accs_synced"] is False
+        svc._accs_registry.move.assert_not_called()
+
+
+class _OrderAwareAccs:
+    """判序感知的 accs 假体：per-principal 严格递增才收，否则回 409
+    STALE_CHANGE（模拟 accs 判序面）；锁存委托真实服务实现——挂载点调用
+    的正是同一 ``reserve_revision`` 入口。记录最终成员归属供终态断言。"""
+
+    def __init__(self):
+        self._latch = AccsBotRegistryService(
+            http_client=MagicMock(),
+            config=AccsRegistryConfig(base_url="https://accs.example"),
+        )
+        self.is_configured = True
+        self.seen: dict = {}
+        self.membership: dict = {}
+
+    def reserve_revision(self, principals, base_revision):
+        return self._latch.reserve_revision(principals, base_revision)
+
+    def _admit(self, refs, revision):
+        for ref in refs:
+            if revision <= self.seen.get(ref, 0):
+                raise AccsRegistryError("move", 409, '{"code":"STALE_CHANGE"}')
+            self.seen[ref] = revision
+
+    def ensure_team_for_architect(self, architect):
+        return True
+
+    def move(self, *, from_ref, to_ref, members, idempotency_key="", revision=0):
+        refs = [m["principalRef"] for m in members]
+        self._admit(refs, revision)
+        for ref in refs:
+            self.membership[ref] = to_ref
+        return True
+
+    def retire_principal(self, *, principal_ref, idempotency_key="", revision=0):
+        self._admit([principal_ref], revision)
+        self.membership[principal_ref] = None
+        return True
+
+
+class TestRebindFinalMembership:
+    """评审要求的终态断言：不只看 key 差异/是否发出，而看 accs 最终接受什么。"""
+
+    def _rebind(self, svc, previous, target):
+        svc._repository.get_by_id.return_value = _coding_bot()
+        ext = {"architect_bot_id": previous}
+        svc._template_service.get_template.return_value = _template(ext=ext)
+        svc._template_service.update_template.return_value = {
+            "ext": ext, "gmt_modified": "2026-12-01T00:00:00Z",
+        }
+        return svc._rebind_coding_bot_to_architect(
+            "c1", target, OPERATOR,
+            target_architect={
+                "bot_id": target, "bot_name": "T",
+                "owner_id": OPERATOR, "gmt_modified": "2026-12-01T00:00:00Z",
+            },
+        )
+
+    def test_consecutive_same_second_rebinds_converge_to_last_target(self):
+        # DB 秒级时间戳：A→B、B→C 的行派生 revision 相同。不锁存时
+        # 第二次 move 被 accs 判 STALE_CHANGE，终态留在 B；锁存后终态为 C。
+        svc = _make_service()
+        accs = _OrderAwareAccs()
+        svc._accs_registry = accs
+        self._rebind(svc, "old", "B")
+        self._rebind(svc, "B", "C")
+        assert accs.membership["agent:c1"] == "agent:C"
+
+    def test_retire_after_same_second_move_wins_final_state(self):
+        # 同秒「移动后随即软删」：注销必须拿到比 move 更大的 revision——
+        # 否则被拒，已删 Bot 留在新队里。
+        svc = _make_service()
+        accs = _OrderAwareAccs()
+        svc._accs_registry = accs
+        self._rebind(svc, "old", "B")
+        # 挂载真实用法：retire 先锁存再送，软删行时间与 move 同秒
+        revision = accs.reserve_revision(
+            ["agent:c1"],
+            AccsBotRegistryService.revision_from_timestamp("2026-12-01T00:00:00Z"),
+        )
+        assert accs.retire_principal(
+            principal_ref="agent:c1", idempotency_key="k", revision=revision,
+        ) is True
+        assert accs.membership["agent:c1"] is None
+
+    def test_liveness_recheck_failure_keeps_committed_rebind_successful(self):
+        # 评审③：模板改写已提交、存活复查读超时——业务结果不得变成失败，
+        # 只显式标 accs 未确认（accs_synced=False）。
+        svc = _make_service()
+        svc._accs_registry.is_configured = True
+        svc._repository.get_by_id.side_effect = [
+            _coding_bot(), RuntimeError("db read timeout"),
+        ]
+        ext = {"architect_bot_id": "old"}
+        svc._template_service.get_template.return_value = _template(ext=ext)
+        svc._template_service.update_template.return_value = {
+            "ext": ext, "gmt_modified": "2026-12-01T00:00:00Z",
+        }
+        result = svc._rebind_coding_bot_to_architect(
+            "c1", TARGET_ID, OPERATOR,
+            target_architect={
+                "bot_id": TARGET_ID, "bot_name": "T",
+                "owner_id": OPERATOR, "gmt_modified": "2026-12-01T00:00:00Z",
+            },
+        )
         assert result["changed"] is True
         assert result["accs_synced"] is False
         svc._accs_registry.move.assert_not_called()

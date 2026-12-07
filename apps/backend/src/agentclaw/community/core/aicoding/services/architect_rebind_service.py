@@ -167,19 +167,23 @@ class ArchitectRebindService:
         accs_registry = getattr(self, "_accs_registry", None)
         if accs_registry is None or not accs_registry.is_configured:
             return False
-        # 交删竞态屏障：本地模板改写提交后复查 Bot 存活。若此刻已被软删：
-        # 跳过移动——其 retire revision（软删时刻）晚于本次 move 的一切版本，
-        # 注销必然胜出；不跳过则 move 可能以更大 revision 先达，retire 被
-        # 判 STALE_CHANGE，留下已删 Bot 的成员关系。删除发生在复检之后的
-        # 排序天然安全：其 revision 更大、且 accs 注销屏障拦住迟到写。
-        if not self._repository.get_by_id(coding_bot_id):
-            logger.info(
-                "[architect_rebind_service._sync_rebind_to_accs] bot %s deleted "
-                "after local rebind commit, skip accs move (retire wins)",
-                coding_bot_id,
-            )
-            return False
         try:
+            # 交删竞态屏障：本地模板改写提交后复查 Bot 存活。若此刻已被软删：
+            # 跳过移动——其 retire revision（软删时刻）晚于本次 move 的一切版本，
+            # 注销必然胜出；不跳过则 move 可能以更大 revision 先达，retire 被
+            # 判 STALE_CHANGE，留下已删 Bot 的成员关系。删除发生在复检之后的
+            # 排序天然安全：其 revision 更大、且 accs 注销屏障拦住迟到写。
+            # 复查刻意留在本方法的 best-effort try 里：模板改写**已提交**，
+            # 读取抛错只应把 accs 侧标记为「未确认」（accs_synced=False），
+            # 绝不能把已成功的业务换绑上报成失败。
+            if not self._repository.get_by_id(coding_bot_id):
+                logger.info(
+                    "[architect_rebind_service._sync_rebind_to_accs] bot %s "
+                    "deleted after local rebind commit, skip accs move "
+                    "(retire wins)",
+                    coding_bot_id,
+                )
+                return False
             child_bot_ids = [
                 str(item["bot_id"])
                 for item in (new_ext.get("related_bots") or [])
@@ -190,12 +194,19 @@ class ArchitectRebindService:
                 {"principalRef": f"agent:{child}", "role": "quality"}
                 for child in child_bot_ids
             ]
-            revision = max(
-                AccsBotRegistryService.revision_from_timestamp(
-                    (updated_template or {}).get("gmt_modified")
-                ),
-                AccsBotRegistryService.revision_from_timestamp(
-                    (coding_bot_row or {}).get("gmt_modified")
+            # 锁存收敛：同 DB 秒级时间戳下连绑 A→B→C 的第二次 move 若沿用
+            # 行派生 revision 会与第一次同值、被 accs 判 STALE_CHANGE 拒收，
+            # 终态留在 B。移动主体是全部成员——对参加本次 move 的所有
+            # principal 锁存后取 max(row 派生, latch+1)。
+            revision = accs_registry.reserve_revision(
+                [str(m["principalRef"]) for m in members],
+                max(
+                    AccsBotRegistryService.revision_from_timestamp(
+                        (updated_template or {}).get("gmt_modified")
+                    ),
+                    AccsBotRegistryService.revision_from_timestamp(
+                        (coding_bot_row or {}).get("gmt_modified")
+                    ),
                 ),
             )
             idempotency_key = AccsBotRegistryService.build_idempotency_key(

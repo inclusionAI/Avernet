@@ -409,6 +409,9 @@ DELETED_GMT = "2026-12-01T09:00:00Z"
 
 def _bot_service(accs: MagicMock | None = None) -> BotService:
     svc = BotService.__new__(BotService)
+    if accs is not None:
+        # 锁存直通：挂载点断言仍按行派生值比较（真实收敛行为另测）
+        accs.reserve_revision = MagicMock(side_effect=lambda principals, base: base)
     svc._accs_registry = accs
     svc._template_service = MagicMock()
     svc._repository = MagicMock()
@@ -580,6 +583,8 @@ def test_create_mount_joins_after_ensure_fallback_on_missing_target_team():
 # ── update_bot_ext：架构身份确认即建队（工作台延迟打标的开通时点）────────
 def _architect_identity_service(accs: MagicMock) -> BotService:
     svc = BotService.__new__(BotService)
+    # 锁存直通：挂载点断言仍按行派生值比较
+    accs.reserve_revision = MagicMock(side_effect=lambda principals, base: base)
     svc._accs_registry = accs
     svc._template_service = MagicMock()
     svc._repository = MagicMock()
@@ -591,9 +596,13 @@ def _architect_identity_service(accs: MagicMock) -> BotService:
             "gmt_modified": DELETED_GMT,
         }
     )
-    # 挂载点用 get_by_id_and_owner 复读行时间（update_by_owner 刚打过当前时刻）
+    # 挂载点用 get_by_id_and_owner 复读行时间，复读的是合并后的行
+    # （update_by_owner 落库 → 行里带着新打的 is_domain_bot 标记）
     svc._repository.get_by_id_and_owner.return_value = {
-        "bot_id": "arch-1", "owner_id": "u1", "gmt_modified": DELETED_GMT,
+        "bot_id": "arch-1",
+        "owner_id": "u1",
+        "ext": {"is_domain_bot": True},
+        "gmt_modified": DELETED_GMT,
     }
     return svc
 
@@ -626,3 +635,46 @@ def test_update_bot_ext_for_plain_bot_leaves_accs_untouched():
     accs.ensure_team.assert_not_called()
     accs.ensure_team_for_architect.assert_not_called()
     accs.join.assert_not_called()
+
+
+# ── 同秒相邻事实：锁存保证送出 revision 严格递增（终态不落旧值）────────────
+def test_consecutive_same_second_facts_send_strictly_increasing_revisions():
+    # DB 秒级时间戳让 A→B→C 两次 move 与随后的 retire 拿到同一行派生
+    # revision；不收敛的话 accs 会把后到的事实判 STALE_CHANGE，终态留在 B。
+    # 挂载真实用法 = 先按参与 principal 锁存再送：送出的 Source-Revision
+    # 必须严格递增，accs 的终态才能落在 C / 已注销。
+    svc, client = _service()
+    client.delete.return_value = _response(status=204)
+    same_second = AccsBotRegistryService.revision_from_timestamp("2026-12-01T09:00:00Z")
+    svc.move(from_ref="agent:A", to_ref="agent:B",
+             members=[{"principalRef": "agent:c1"}],
+             idempotency_key="k1",
+             revision=svc.reserve_revision(["agent:c1"], same_second))
+    svc.move(from_ref="agent:B", to_ref="agent:C",
+             members=[{"principalRef": "agent:c1"}],
+             idempotency_key="k2",
+             revision=svc.reserve_revision(["agent:c1"], same_second))
+    svc.retire_principal(principal_ref="agent:c1",
+                         idempotency_key="k3",
+                         revision=svc.reserve_revision(["agent:c1"], same_second))
+    move_revs = [
+        int(c.kwargs["headers"]["Source-Revision"])
+        for c in client.post.call_args_list
+    ]
+    retire_rev = int(client.delete.call_args.kwargs["headers"]["Source-Revision"])
+    assert move_revs[0] == same_second  # 首个事实按行派生值送出
+    assert move_revs[1] > move_revs[0]
+    assert retire_rev > move_revs[1]
+
+
+def test_reserve_revision_is_order_stable_and_latched_per_principal():
+    svc, _ = _service()
+    base = AccsBotRegistryService.revision_from_timestamp("2026-12-01T09:00:00Z")
+    # 首个事实按行派生值；同秒相邻事实 +1 递增；同事实重算（重试）同值
+    assert svc.reserve_revision(["agent:c1"], base) == base
+    assert svc.reserve_revision(["agent:c1"], base) == base + 1
+    # 组操作全组共享最大锁存
+    group = svc.reserve_revision(["agent:c1", "agent:qc1"], base)
+    assert group == base + 2
+    assert svc.reserve_revision(["agent:qc1"], base) == base + 3
+    assert svc.reserve_revision([], base) == base

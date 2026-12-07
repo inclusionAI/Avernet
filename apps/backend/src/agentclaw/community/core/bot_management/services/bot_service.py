@@ -4543,7 +4543,12 @@ class BotService(BotServiceProtocol):
             return
         ext_dict = self._accs_ext_dict(ext)
         try:
-            revision = AccsBotRegistryService.revision_from_timestamp(fact_modified)
+            # 锁存收敛：同 DB 秒级时间戳下相邻事实严格递增（发方责任，
+            # 否则 accs 判 STALE_CHANGE 时后到的事实被拒、终态留在旧值）。
+            revision = accs_registry.reserve_revision(
+                [f"agent:{bot_id}"],
+                AccsBotRegistryService.revision_from_timestamp(fact_modified),
+            )
             if ext_dict.get("is_domain_bot") is True:
                 # 建架构师队：初始成员携带该架构 Bot 的真实 owner 引用
                 # （仅 owner，非协作者集合）——accs 对已存在的队不补装初始
@@ -4644,8 +4649,14 @@ class BotService(BotServiceProtocol):
             return
         try:
             row = self._repository.get_by_id_including_soft_deleted(bot_id) or {}
-            revision = AccsBotRegistryService.revision_from_timestamp(
-                row.get("gmt_modified")
+            # 锁存收敛：同秒内「join/move 后随即软删」的注销也必须拿到比已
+            # 送出事实更大的 revision，否则 retire 被判 STALE_CHANGE、已删
+            # Bot 的关系残留。
+            revision = accs_registry.reserve_revision(
+                [f"agent:{bot_id}"],
+                AccsBotRegistryService.revision_from_timestamp(
+                    row.get("gmt_modified")
+                ),
             )
             accs_registry.retire_principal(
                 principal_ref=f"agent:{bot_id}",
@@ -6936,24 +6947,42 @@ class BotService(BotServiceProtocol):
         self._repository.update_by_owner(bot_id, user_id, {"ext": ext})
         logger.info(f"[bot_service.update_bot_ext] Updated ext for bot {bot_id}: {ext_update}")
         if isinstance(ext, dict) and ext.get("is_domain_bot") is True:
-            # 工作台把架构身份延迟到创建后的 updateBotExt 写入——创建回调
-            # 看不到标记，**架构身份确认（本方法落库成功）即是建队时点**。
-            # ensure 幂等：重复的 ext 更新重放同型请求，accs 原样返回 teamId、
-            # 不重装成员、不多建队；应用 Bot 的 join 另有 TARGET_TEAM_MISSING
-            # 兜底，两边夹住次序窗口。
-            #
-            # 行时间读取刻意用 get_by_id_and_owner（软删/竞态下返回 None 而非
-            # 抛错）：ext 更新**已落库**，accs 是 best-effort 挂载，读不到行
-            # 时间就在挂载内部被判欠账（revision 拒解析），绝不能把本地已
-            # 成功的更新报成失败。
+            self.ensure_accs_team_on_architect_identity(bot_id, user_id)
+
+    def ensure_accs_team_on_architect_identity(self, bot_id: str, user_id: str) -> None:
+        """可信「架构身份确认」入口：身份标记落库后幂等建队（best-effort）。
+
+        工作台把架构身份延迟到创建后的 updateBotExt 写入（service 层本方法，
+        或 public 路由的 ext PATCH 落库后回调本入口）——创建回调此时看不到
+        标记，**身份确认即建队时点**。ensure 幂等：重复确认重放同型请求，
+        accs 原样返回 teamId、不重装成员、不多建队；应用 Bot 的 join 另有
+        TARGET_TEAM_MISSING 兜底，两边夹住次序窗口。
+
+        行时间读取刻意用 get_by_id_and_owner（软删/竞态下返回 None 而非
+        抛错）：ext 更新**已落库**，accs 是 best-effort 挂载，读不到行时
+        间就在挂载内部被判欠账（revision 拒解析），绝不能把本地已成功的
+        更新报成失败。
+        """
+        accs_registry = self._accs_client()
+        if accs_registry is None:
+            return
+        try:
             row = self._repository.get_by_id_and_owner(bot_id, user_id) or {}
             self._sync_bot_to_accs_registry(
                 bot_id=bot_id,
                 owner_id=user_id,
-                ext=ext,
+                ext=row.get("ext"),
                 template_config=None,
-                log_context="update_bot_ext.architect_identity",
+                log_context="architect_identity_confirmed",
                 fact_modified=row.get("gmt_modified"),
+            )
+        except Exception as e:
+            # 与挂载点同档 best-effort：确认入口只欠账日志，绝不外抛——
+            # ext 写入已成功，路由/调用方不该见到失败。
+            logger.error(
+                "event=accs_ensure_failed bot_id=%s kind_context=architect_"
+                "identity_confirmed owner=%s error_type=%s error=%s",
+                bot_id, user_id, type(e).__name__, e,
             )
 
     def _require_workspace_hosting(self) -> "WorkspaceHostingService":
