@@ -15,7 +15,7 @@
 - [Profile config codec](../../src/agentclaw/community/core/task/context_collab/l6_products/product_profile_service/profile_config_yaml.py)：封闭的 `product-profile/config@2`；兼容读取 `@1`，不接受任意新键。
 - [当前行为契约](../../src/agentclaw/community/core/task/context_collab/l6_products/product_profile_service/README.md#multirollout-nest-swarm-default-creation)：静态 YAML DAG、每个 Stage 选一名 Bot；失败等待人类反馈；默认创建策略包含最多 500 个总 rollout 等预算，并非本需求的新默认值 5。
 
-设计影响：不能修改旧 `default_composition()`、让旧 codec 接受 DSL，或把新并行根 rollout 语义塞进旧策略。新增 config schema、Service API 和执行路径；旧 Profile 不自动升级。
+初稿设计影响（API 选择已由第 10 节修订）：不能修改旧 default_composition、让旧 codec 接受 DSL，或把新并行根 rollout 语义塞进旧策略。初稿选择新增 config schema、独立 Service API 和执行路径；当前方案改为既有创建方法增加可选参数，仅内部定义/执行隔离，旧 Profile 不自动升级。
 
 ## 2. 现行关系存储以单 current rollout 为读写中心
 
@@ -84,6 +84,17 @@
 
 - 用户要求将第 8 节的历史表名统一改为 `ac_context_collab_collaboration_template`，并增加字段区分系统定义与产品自定义；第 8 节的旧名称/仅系统模板范围不再作为当前方案，原始追加需求与搜索证据保留。
 - 当前方案采用必填 `origin: system | product_custom`，共表保存两类定义；配套非 NULL `owner_product_key`（system 为空字符串，product_custom 为有效产品键），以完整命名空间联合唯一键保障系统记录唯一性及同名产品模板隔离。
-- ProductProfile 当前源码仅有 id/name/composition/stages，不能假定已有可用的独立产品归属字段；因此新 API 显式引入经 G1 验证的 product_key 上下文并冻结到 config@3，旧模型不变。不新建产品注册表，不把可变展示名/单个 Profile ID 当产品键；宿主缺少可核验授权绑定时拒绝产品自定义模板操作。
+- ProductProfile 当前源码仅有 id/name/composition/stages，不能假定已有可用的独立产品归属字段；因此当时方案由新 API 显式引入经 G1 验证的 product_key 上下文并冻结到 config@3（API 入口现已由第 10 节改为现有方法的 collaboration.product_key），旧模型不变。不新建产品注册表，不把可变展示名/单个 Profile ID 当产品键；宿主缺少可核验授权绑定时拒绝产品自定义模板操作。
 - 同步修订模板值对象、Profile 选择/快照、权限/版本/初始化、索引、传播和验收；同名系统/产品模板必须显式选择来源，不互相覆盖或 fallback。inline DSL 不自动登记模板；skill 名称可配置与冻结规则不变。
 - 本次仍为文档提案，不代表已新增 origin/产品授权接口、数据库字段或完成源代码/目标数据库验证。
+
+## 10. 复用 ProductProfileService，不新增产品 API（2026-12-07）
+
+本次源码复核 checkout：`bc2009f2a12f48300aadb566b4a2c78d3cd31356`；保留文首首轮基线，不以本次阅读重写原始证据。
+
+- 用户明确要求在现有 create_product_profile 与 create_product_collet 各新增一个支持协作模板/DSL 的参数，而不是独立 Service API/DTO/路由。该要求替代初稿的独立入口选择，不撤销新执行实现、codec/存储隔离和旧调用兼容要求。
+- 本次复读 [现有 Protocol](../../src/agentclaw/community/core/task/context_collab/l6_products/product_profile_service/contracts.py)、[实现](../../src/agentclaw/community/core/task/context_collab/l6_products/product_profile_service/service.py)、[HTTP 请求/路由](../../src/agentclaw/community/adapters/http/task/product_profiles.py)和[当前创建/查询契约](../../src/agentclaw/community/core/task/context_collab/l6_products/product_profile_service/README.md#creation-queries-and-revision-metadata)：两个方法当前分别仅收 name/stages 与 profile_id/content；请求模型 extra=forbid，stages 非空；query_collet_rollout 默认 all_rollout=True，False 使用单 current 指针。Profile 当前是 scope/name 幂等；创建 Collet 没有调用者幂等键，日志中的服务端 operation_id 不能用于跨调用去重。
+- 当前 ProductProfile/Collet/ColletRollout 是严格的旧领域类型，不能把任意 DSL、新聚合状态或多根 current 投影直接塞给旧 decoder/asdict。当前方案在同一方法和 response codec 明确增加 DSL 判别分支，旧类型/旧响应不变；不把参数/结果类型演进误称为无需更新契约。
+- 新参数拟名 collaboration，keyword-only、默认 None；Profile 保存默认协作配置，Collet 可覆盖本实例而不回写 Profile。旧 Profile 的显式 DSL 覆盖也生成新引擎 Collet，所有后续操作必须依据实例持久化 engine 分流，不能仅用父 Profile 判定。
+- 创建幂等修订为可选 collaboration.request_id，仅 DSL Collet 使用；不为旧调用增加强制键。查询复用原方法：DSL False 为各根 heads、True 为历史，默认值及旧实例语义不变。不新增查询 API 或公开分页参数；内部有界完整读取。
+- 仅修改本专题 spec/plan/research 和 specs 索引；未改变上述 Protocol、HTTP、源码、SQL、配置或实际部署。本次静态阅读不构成新方法参数或结果分支已经实现的证据。

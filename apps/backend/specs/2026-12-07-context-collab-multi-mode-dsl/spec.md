@@ -21,7 +21,7 @@
 
 1. L6 新增 **CollaborationTemplate（协作模板）** 和 **CollaborationDSL（协作 DSL）**；系统定义/产品自定义模板都以同一 DSL 描述。
 2. 提供 `workflow`、`relay_central`、`relay_distributed`、`open_discuss` 四个内置模板；支持带参数模板或直接自定义 DSL。
-3. 新 ProductProfile 配置精确选择模板版本并绑定参数，或选择一份自定义 DSL；创建 Collet 时冻结完整执行定义。
+3. **不新增产品 API**；复用 `ProductProfileServiceProtocol`，在 `create_product_profile` 与 `create_product_collet` 各追加一个可选 `collaboration` 参数，支持协作模板或自定义 DSL。Profile 保存默认配置，Collet 可指定本实例配置，创建时冻结最终执行定义。
 4. 独立、可恢复的 DSL 执行路径支持方法间顺序、并行、映射、嵌套，而不只是四个模式的 switch。
 5. 保持 `Collet → ColletRollout → StageRollout` 三层；新增独立 Task 和持久化 TaskDispatch，分离目标与执行尝试。
 6. 多根 rollout 一开始生成不同 content；总体干预延伸对应根链，精确 Stage 干预替换 Task；查询返回每条根链各自最新 head。
@@ -36,7 +36,7 @@
 
 ### 1.3 红线与非目标
 
-- 不修改旧 `ProductProfile` 四字段模型、旧 API 签名、默认 composition、旧 YAML codec、旧状态机或 `all_rollout` 语义。
+- 不新增独立产品 Service API、HTTP 路由族或平行 DTO 体系；仅在既有两个创建方法及其请求体增加可选 `collaboration` 参数。保留旧调用的参数顺序、必填性和行为，旧 `ProductProfile` 四字段模型、默认 composition、config@1/@2 codec、状态机及旧实例的 `all_rollout` 语义不变。
 - 不把旧 Profile 自动解释为 DSL；不转换运行中的旧 rollout，不让新旧 worker 同时操作一个 Collet。
 - 不在旧执行器上加三个 planner 分支后宣称“新实现”；新增编译器、执行器、运行态模型和仓库。
 - 可复用类型一致的 L1/L2/L3、Artifact、G1 授权 hook 和数据库能力；不复用旧 RuntimeSnapshot 作为新写 authority。
@@ -47,9 +47,12 @@
 ## 2. 总体架构与领域分层
 
 ```text
-新 DSL 产品入口（独立 Service API / 独立 DTO）
-  │
-  ▼ L6
+现有 ProductProfileServiceProtocol / 现有产品 HTTP 路径
+  │ create_product_profile(name, stages, *, collaboration=None)
+  │ create_product_collet(profile_id, content, *, collaboration=None)
+  ▼ L6，ProductProfileService 统一门面
+  ├─ 最终为旧定义 → 原 codec / 原执行实现（行为不变）
+  └─ 最终为协作模板或 DSL → 新定义解析与内部执行实现
 CollaborationTemplate + CollaborationDSL + DslProductProfile
   │ 模板展开 / 参数校验 / DSL 编译 / 产品准入 / 冻结定义
   ▼
@@ -72,7 +75,8 @@ CollaborationTask + TaskDispatch + TaskHandoffPayload + Artifact/报告事实
 | 所在层/目录（拟新增） | 职责 | 不做什么 |
 | --- | --- | --- |
 | `l6_products/collaboration_dsl/` | Template/DSL 值对象、参数展开、编译到 L5 IR、Profile config@3 codec | 不执行 Bot、不向 L5 传 ProductProfile 或 L6 AST |
-| `l6_products/collaboration_product_service/` | 新产品 Service API、系统/产品模板管理与精确选择、Collet 准入与 skill 名称配置解析、交互入口和结果查询 | 不复制 L5 方法状态机 |
+| 现有 `l6_products/product_profile_service/` | 在现有 Service API 增量接收 collaboration；授权、定义选择/继承/实例覆盖及持久化 engine 分流，复用现有查询/交互方法 | 不新增对外 API，不复制 L5 状态机，不把 DSL 送入旧 codec/执行器 |
+| `l6_products/collaboration_runtime/` 内部适配（拟新增） | 模板仓库选择、准入/skill 解析、新引擎 UoW 与结果投影；由统一门面调用，管理工具复用内部仓库 | 不作为第二套产品 Service API/HTTP 路由，不反向调用 delivery |
 | `l5_methods/collaboration_runtime/` | IR、执行 journal、方法组合/规划策略、调度、预算、恢复和报告协调 | 不 import L6、HTTP、DI 或具体 provider |
 | `l4_context_primitives/` 新类型及窄仓库契约 | Task/dispatch 身份与生命周期、Handoff、报告和目标 revision 的基本不变量 | 不解析 DSL、不选择模板或 planner |
 | L6 persistence adapter / `core/repository/` 对应持久化边界 | 产品树、L5 journal 与 L4 Task/dispatch 的跨对象事务适配 | 不定义另一个编排循环、不通过旧 repository 写新状态 |
@@ -82,7 +86,7 @@ L4 的 trace 中可以携带 rollout/stage 的**标量关联 ID**，不 import L
 
 ### 2.2 契约分类
 
-- **Service API**：新产品创建/查询/交互、模板管理/读取、Task 上报、下一棒提案；调用方向为调用者 → core。
+- **Service API**：复用现有 `ProductProfileServiceProtocol` 的创建、查询、审核和交互方法；两个创建方法仅追加一个可选参数。调用方向仍为调用者 → core，不新增另一套产品 API。模板登记/发布采用受控内部管理命令；skill 上下文、报告和 next 通过既有 skill 接入承载版本化命令并校验，不因此另建产品路由。
 - **L5 内部执行契约**：typed IR、method executor、journal/预算仓库；只在真实替换/持久化边界声明 Protocol。
 - **Plugin API / 出站能力**：规划、候选 Bot 搜推/身份解析、公开招募、群会话、投递/观察/取消、可信产物校验。先复用语义一致的已声明端口；不一致才新增窄能力，并配 consumer↔Protocol 测试。
 - G1 授权和审计走现有 hook 扩展机制；不让模板、planner、worker 自行授权。
@@ -105,9 +109,9 @@ CollaborationTemplate
   digest: string                      # 模板定义规范化摘要
 ```
 
-**系统定义和产品自定义模板均存储于新增的 `ac_context_collab_collaboration_template` 表**，分别使用 `origin=system` 与 `origin=product_custom`。公共仓库中的四个版本化系统定义是显式初始化的数据包，不是运行时 fallback catalog；新入口通过注入的 L6 `CollaborationTemplateRepository` 按 tenant/env、来源、产品归属、逻辑模板 ID 和精确版本读取数据库行。缺表、缺版本、摘要不符或状态不允许时明确失败，不回退代码常量或静默选择 latest。
+**系统定义和产品自定义模板均存储于新增的 `ac_context_collab_collaboration_template` 表**，分别使用 `origin=system` 与 `origin=product_custom`。公共仓库中的四个版本化系统定义是显式初始化的数据包，不是运行时 fallback catalog；`ProductProfileService` 的 DSL 内部分支通过注入的 L6 `CollaborationTemplateRepository` 按 tenant/env、来源、产品归属、逻辑模板 ID 和精确版本读取数据库行。缺表、缺版本、摘要不符或状态不允许时明确失败，不回退代码常量或静默选择 latest。
 
-系统模板的四个初始逻辑 ID 为 `workflow/relay_central/relay_distributed/open_discuss`。产品自定义模板通过新管理入口登记、校验和发布，复用同一 DSL、值对象、编译器与精确版本规则；不能修改系统模板或以同名记录覆盖系统定义。用户 inline DSL 仍可直接保存在 ProductProfile 的自定义配置中，不自动登记成可复用模板；“选择产品自定义模板”和“使用 inline DSL”是两种不同入口。模板的持久化字段、归属、初始化、版本与下线规则见第 10.2 节。
+系统模板的四个初始逻辑 ID 为 `workflow/relay_central/relay_distributed/open_discuss`。产品自定义模板通过受控内部管理命令登记、校验和发布，复用同一 DSL、值对象、编译器与精确版本规则；不能修改系统模板或以同名记录覆盖系统定义。用户 inline DSL 仍可直接保存在 ProductProfile 的自定义配置中，不自动登记成可复用模板；“选择产品自定义模板”和“使用 inline DSL”是两种不同入口。模板的持久化字段、归属、初始化、版本与下线规则见第 10.2 节。
 
 参数有类型、必填性、默认值、有限上界与允许枚举；未知参数、重复参数、隐式类型转换都拒绝。模板参数只能绑定到 AST 参数位置，**不能做字符串替换或注入额外 DSL**。
 
@@ -144,7 +148,7 @@ InlineDslSelection:
   language + language_version + source
 ```
 
-新 L6 API 显式接收稳定的 `product_key` 产品命名空间，并通过 G1 hook 核验调用者的产品权限，保存到 config@3 与定义快照；它不是展示名、单个 Profile 版本 ID，也不引入新的产品实体或注册表。具体产品键由宿主授权绑定，缺少可验证的归属绑定时拒绝产品自定义模板操作，不能把请求字符串本身当权限证明。同一产品键下可有多个不可变 Profile，避免为了登记模板先依赖一个 Profile、再由该 Profile 反向引用模板的创建环。旧 Profile 不增加该字段或推断回填。
+新增参数 `collaboration.product_key` 显式承载稳定的产品命名空间（方法本身不另加 product_key 参数），并通过 G1 hook 核验调用者的产品权限，保存到 config@3 与定义快照；它不是展示名、单个 Profile 版本 ID，也不引入新的产品实体或注册表。具体产品键由宿主授权绑定，缺少可验证的归属绑定时拒绝产品自定义模板操作，不能把请求字符串本身当权限证明。同一产品键下可有多个不可变 Profile，避免为了登记模板先依赖一个 Profile、再由该 Profile 反向引用模板的创建环。旧 Profile 不增加该字段或推断回填。
 
 调用者用 `origin + template_id + template_version` 显式选择模板；服务端将 `owner_product_key` 解析为 `system` 对应的空字符串，或 `product_custom` 对应的当前已授权 `product_key`，再从当前 tenant/env 的模板表读取 `template_record_id/template_digest`。精确引用、来源/归属及完整定义快照写入 Profile；不接受请求体另指定其他产品的 owner 来越权。若调用者额外提供 record ID/digest，必须与解析结果一致，不能借物理 ID 跨 tenant/env/产品取模板；不存在时不从另一来源找同名替代。
 
@@ -201,14 +205,72 @@ bindings: {}
 
 同一招募结果在 `parallel` 两分支中只读共享，但执行使用独立 Stage/Task/session；不把一个回复当两个分支的执行事实。
 
-### 3.4 创建、冻结与兼容行为
+### 3.4 复用既有创建方法，仅增加一个可选参数
 
-- 新 Profile 管理入口验证结构，并在模板选择模式下读取当前 scope/产品可用的 ONLINE 精确模板行；新 Collet 创建时验证运行能力、身份、预算以及平台配置的 skill 名称/精确版本与操作协议，缺失则在业务写入前失败。
-- `config@3` 也遵循现有 `config TEXT` 的完整序列化 **65535 UTF-8 字节**上限；大定义首版拒绝，不静默截断或创建未设计的远程配置依赖。
-- 新 API 采用带 request UUID 的幂等创建；同 UUID 同规范请求返回原对象，变更请求冲突。同 scope/name 不跨引擎复用；占名的旧 Profile 返回 engine/name conflict，不能覆盖或伪装为新 Profile。
-- DSL Profile 内容不可原地改变已发布执行定义；变更创建新定义/新 Profile 身份。既有 lifecycle 管理对旧 Profile 不变；新 Profile 也仅 ONLINE 可创建 Collet。
-- Profile 冻结模板定义和逻辑操作协议，但不把实际 skill 名称写死在模板/DSL 中。Collet 创建时从同一版本的平台配置快照解析 skill 绑定，再冻结 `execution_snapshot`：resolved template/DSL/IR、输入/静态 DAG、版本、执行参数、实际 skill 名称/精确版本/来源引用及配置摘要、全部硬预算及绝对 deadline。执行和查询**不再回读可被管理入口修改的 Profile config、模板行或实时 skill 配置**。
-- config@1/@2 继续只走旧 codec/service；config@3 只走新 codec/service。未知 schema 或缺失能力明确报错，禁止 fallback 到旧 `multi_rollout(swarm)`。
+在现有 `ProductProfileServiceProtocol`、实现与 API re-export 上增量演进，**不新增独立产品服务或 URL**。拟定输入签名如下（仅展示输入增量，结果兼容见本节末尾）：
+
+```python
+async def create_product_profile(
+    self,
+    name: str,
+    stages: YAML,
+    *,
+    collaboration: CollaborationOptions | None = None,
+): ...
+
+async def create_product_collet(
+    self,
+    profile_id: int,
+    content: str,
+    *,
+    collaboration: CollaborationOptions | None = None,
+): ...
+```
+
+旧位置参数保持原样；新增参数 keyword-only、默认 None。既有 HTTP `ProfileCreate` / `ColletCreate` 各增加同名可选字段，继续使用 `/api/v1/collaboration/task/products/profiles` 和 `/api/v1/collaboration/task/products/collets`。参数值对象是现有契约的扩展，不是新增 API；不要求旧调用者补字段。除明确的 collaboration 字段外，未知键仍拒绝。
+
+```text
+CollaborationOptions
+  selection: CollaborationSelection | None  # 第 3.3 节的模板/inline DSL 联合类型
+  product_key: string | None                # 产品命名空间，受 G1 核验
+  bindings: TypedInputBindings | None       # 完整绑定文档，不做隐式深度 merge
+  request_id: string | None                 # 仅 DSL Collet 创建的可选幂等键
+```
+
+`selection` 内仍以 `kind=template|dsl` 区分，不能同时提供两种定义；模板包含精确版本与完整参数，DSL 包含语言/版本/source。非 None 的 collaboration 不能是空对象；selection 省略仅用于下述 config@3 Collet 的默认继承，Profile 创建仍须显式选择。`selection` 写入 config@3 的 `collaboration` 字段；product_key、bindings 写入对应顶层字段，request_id 只属于创建收据，不进入模板/定义语义摘要。请求体不能提交 resolved_definition、IR、skill 凭据或任意 engine 值。
+
+**Profile 创建：**
+
+- 新名称且 `collaboration=None`：完整保留现有 name/stages → 默认 MultiRollout NEST Swarm → config@2 的路径，既有候选 skill 预装通知行为也不变；不写 DSL Task/dispatch 状态。
+- `collaboration` 非空：selection 与经授权的 product_key 必填，校验模板/DSL 后保存 config@3，执行引擎固定为 collaboration_dsl_v1；不调用旧配置编译/解码器解释新定义，也不把新版 Handoff skill 绑定当旧预装通知已完成。Profile 创建不执行任务，所需真实能力在 Collet 准入检查。
+- `stages` 仍是既有必填参数，不另改为可选。DSL 模式如使用静态 workflow，可由非空 stages 解析为新定义的 workflow 绑定；若改由 bindings.workflow 提供，则 stages 必须为空，禁止两份可编辑 workflow authority。动态 DSL 不需要静态 DAG 时允许 stages 为 `""`，由现有请求模型按 collaboration 模式做条件校验；legacy 分支仍要求原有合法、非空 stages。两种情况都由 DSL 编译器验证缺失/多余绑定。
+- 保留当前 tenant/env/name 幂等身份，不额外增加 Profile 创建 UUID 参数。collaboration=None 命中旧 Profile 时仍按原契约返回已存对象、忽略替换 stages；命中 DSL Profile 时返回其冻结定义，不调用旧 decoder/候选通知。显式 collaboration 命中同名 DSL Profile，只在规范请求与已存创建定义一致时返回；不同定义报 definition-conflict，显式 DSL 命中同名旧 Profile 报 engine/name-conflict，不覆盖或自动升级。Profile 创建传 request_id 拒绝，不能伪装成另一套幂等协议。
+
+**Collet 创建：**
+
+| Profile 定义 | collaboration 参数 | 最终行为 |
+| --- | --- | --- |
+| config@1/@2 | None | 原创建/准入/单 current 运行路径，保持全部旧行为 |
+| config@3 | None | 继承 Profile 冻结的协作配置，进入新 DSL 实现 |
+| 任一受支持 Profile | 含有效 selection | 使用本次明确指定的完整模板/DSL，进入新 DSL 实现；仅覆盖本实例，不回写 Profile |
+| config@3 | selection=None，含 bindings 或 request_id 等有效选项 | 继承 Profile selection；应用明确的绑定文档/创建选项，进入 DSL 实现 |
+| config@1/@2 | 非空但没有 selection | 拒绝：旧 Profile 没有可继承的 DSL 默认值，不能由空对象/单个 request_id 猜测执行模式 |
+
+- 覆盖规则是**本次 selection 优先，否则继承 Profile 默认值**，不是把两份 DSL 或模板参数逐项拼接。bindings=None 时继承 Profile 中的完整绑定文档（旧 Profile 可提供经纯解析的 stages 默认绑定）；非 None 时视为完整替代文档，缺失/额外绑定在写入前拒绝。更换模板/DSL不能跳过对应参数与输入类型校验。
+- config@3 的 product_key 默认继承且不允许借实例覆盖改成其他产品；旧 Profile 的显式 DSL 覆盖需在 collaboration 中提供经授权的 product_key。所有路径仍校验基础 Profile 的 tenant/env、读取/创建权限和 ONLINE 状态，不能用覆盖参数复活 OFFLINE Profile、跨域引用模板或更改 owner/权限。
+- 继承配置使用 Profile 已冻结的模板定义，不因模板后续 OFFLINE 重新解释；显式选择本次模板则按新的 ONLINE 选择执行。新 Collet 记录 base_profile_id、基础配置 schema/digest、selection_source=profile|collet_override、有效 selection/绑定/IR，冻结后不回读实时配置。
+- 显式协作配置也可用于旧 Profile 下的**新** Collet；这不迁移旧 Profile 或旧 Collet。Collet.engine 由最终有效定义决定，后续查询/交互/worker 按该 Collet 的持久化标识分流，**不能仅凭父 Profile.engine 推断实例引擎**。已创建 Collet 的引擎不可改变。
+- 原方法没有调用者幂等键，不能宣称所有 create_product_collet 调用都具备跨请求幂等。仅在 DSL 路径提供 collaboration.request_id 时，按 tenant/env/可信 actor/profile_id/request_id 保存创建收据；同规范请求重放返回原 Collet/根，改变 content/选项冲突，优先检查收据、不因实时模板/skill 配置变化重新创建。不提供时每次独立调用可创建新 Collet，与既有调用方式一致；服务端 operation_id 不能冒充调用者重试键。
+
+**结果与后续操作：** 方法名、HTTP URL 与 Envelope 不变。旧定义继续返回原 ProductProfile/Collet/ColletRollout 及旧字段和值；DSL 定义使用带 schema/engine 判别的结果分支，在现有 Protocol 的返回类型和已有 response codec 中显式建模、测试。内部保留 DslProductProfile/DSL 状态投影，不为任意 DSL 伪造一个旧 MethodCompositionTemplate，也不把新状态塞进旧 StatusEnum。不能宣称任意 DSL 可不经契约演进直接通过旧 asdict/strict decoder；实施需在同一接口的 encoder/schema 中增加判别分支，而不是新增一套 DTO/路由。
+
+### 3.5 创建、冻结与兼容行为
+
+- 既有两个创建方法的 DSL 分支验证定义；新 Collet 再验证运行能力、身份、预算以及平台配置的 skill 名称/精确版本与操作协议，缺失则在业务写入前失败。
+- config@3 继续遵循现有 config TEXT 的完整序列化 **65535 UTF-8 字节**上限；大定义拒绝，不静默截断。
+- DSL Profile 的已发布定义不可原地修改；变更创建新 Profile 身份。既有 update_product_profile 对旧定义不变；同一方法处理 DSL 定义时只允许其声明过的生命周期/展示字段变更，不把 DSL config 重写成 config@2，不新增另一套更新 API。
+- Profile 冻结模板定义和逻辑操作协议，但不把实际 skill 名称写死在模板/DSL 中。Collet 从本次解析出的最终协作定义和同一版本的平台配置冻结 execution_snapshot：基础 Profile 来源、覆盖来源、resolved template/DSL/IR、输入/静态 DAG、方法版本、执行参数、实际 skill 名称/精确版本/来源引用及配置摘要、硬预算和绝对 deadline。后续执行与查询不再回读可变 Profile config、模板行或实时 skill 配置。
+- 同一门面按持久化 schema/engine 调用各自 codec 和内部实现；未知 schema 或缺少能力明确报错，不回退旧 MultiRollout。旧 worker/G2 必须排除 DSL Collet，包括挂在旧 Profile 下的显式覆盖实例。
 
 ## 4. DSL v1：语法、类型、组合与扩展
 
@@ -513,12 +575,12 @@ Payload 和对应渲染文本在 dispatch 预留事务中共同冻结并核验 d
 
 ### 8.1 初始多 rollout
 
-1. 新 API 接收 `profile_id/content/request_id`，载入并冻结已解析定义。
-2. 准入检查与纯确定性输入生成在事务外完成；规范请求 digest、全部结果及幂等收据在后续创建事务中一起提交。同请求重放先查收据，崩溃重试不重新随机生成候选。
+1. 既有 `create_product_collet(profile_id, content, *, collaboration=None)` 在同一门面中按第 3.4 节解析继承/本次覆盖，确定 DSL 实现并冻结最终定义；可选幂等键来自 collaboration.request_id，不额外新增 API 参数。
+2. 有 request_id 时先检查已提交创建收据；准入与纯确定性输入生成在事务外完成，规范请求 digest、结果与可选收据在后续创建事务中一起提交。一次服务端创建操作的崩溃恢复复用持久化 operation reservation，不重新随机生成候选；无调用者幂等键的独立新调用不保证去重。
 3. 首版确定性 `rollout_content_factory@1` 保留原目标，加入各自 candidate index 与独立探索要求，生成 **N 份字节不同且语义可追溯的 content**；不借机增加未声明的规划 Agent 调用。未来若引入外部多样化生成能力，必须另行定义创建前 operation reservation/恢复协议，不能在本设计中假设已经支持。
 4. 一次事务创建 Collet、N 条 `predecessor_id=NULL` 的根 ColletRollout、可确定的初始 Stage/Task 与执行 intent。每个根 `root_rollout_id=自身 id, generation=0`；动态模式/招募的 Stage 在提案/准入成立后创建，不预造执行者。
 5. 提交后按全局并发和能力预算执行。**一开始生成多条根，不意味着必须同一毫秒向所有 Bot 发送。** 任一根失败不取消或覆盖其他根。
-6. 同一 create request 重放返回同一 Collet/根 ID/输入；任一步持久化失败全部回滚，不留下部分根。
+6. 同一受支持创建 request_id 的重放返回同一 Collet/根 ID/输入；未提供时不声称跨调用去重。任一步持久化失败全部回滚，不留下部分根。
 
 ### 8.2 两个默认平台配置及边界
 
@@ -568,7 +630,7 @@ stage_max_attempt: 3
 
 每个 root head 有独立执行/验收结果；多根默认 collection policy 为 `all_settled`：收集每根成功/失败/取消，全部结束后形成结果集合，不隐式 best-of-N，也不返回一个 winner 隐藏其余链。若要比较选择，需新增已声明的 reducer/可信评分能力与预算，不能从旧 MultiRollout 借一个未冻结策略。
 
-Collet 聚合状态由所有 head 确定：有可执行工作为 RUNNING；无可执行工作而有审核/招募/干预等待则显式 WAITING/BLOCKED 并返回各根原因；全部成功才 SUCCEEDED；全部终止但存在失败则 COMPLETED_WITH_FAILURES；全体被明确停止为 CANCELLED。旧 StatusEnum 不扩枚举，新状态只在 DSL DTO 中发布。
+Collet 聚合状态由所有 head 确定：有可执行工作为 RUNNING；无可执行工作而有审核/招募/干预等待则显式 WAITING/BLOCKED 并返回各根原因；全部成功才 SUCCEEDED；全部终止但存在失败则 COMPLETED_WITH_FAILURES；全体被明确停止为 CANCELLED。旧 StatusEnum 不扩枚举，新状态只在既有返回协议的 DSL 判别分支中发布，不修改旧实例的响应。
 
 ## 9. 互动干预与 lineage
 
@@ -650,7 +712,7 @@ SHUTDOWN 必须来自明确授权的停止意图，保存 stop/cancel journal，
 1. 迁移显式创建本表；受信任的系统安装操作通过参数 schema/DSL 编译校验后，为目标 tenant/env 原子写入四个 ONLINE 初始模板，全部为 `origin=system, owner_product_key=""`。公共初始化包不携带环境凭据/私有端点；不初始化或改写任何产品自定义模板。
 2. 安装以完整唯一键 + digest 幂等：完全相同的已存在定义返回原记录、不改状态/审计；同命名空间/key/version 不同 digest 必须报冲突并回滚，要求新增版本。初始化不把人工下线的模板自动重新上线，同名 product_custom 行不算系统模板已经安装。
 3. 产品自定义模板通过独立管理命令在经 G1 验证的产品上下文中创建 DRAFT，再经校验显式发布 ONLINE；复用请求 UUID/规范请求摘要幂等和 revision CAS，不复用系统安装权限，不因保存 inline DSL 自动建模板。复制系统模板只复制定义并记录为该产品的 product_custom，不继承系统写权限。
-4. 不在应用启动或普通请求中自动 seed，不从代码 catalog 补齐缺行；新模板/Profile 写入口开放前，显式核验四个系统模板及精确摘要已就绪。持久化失败必须传播，不能把部分安装/发布当成功。
+4. 不在应用启动或普通请求中自动 seed，不从代码 catalog 补齐缺行；现有创建方法启用协作参数的写入分支前，显式核验四个系统模板及精确摘要已就绪。持久化失败必须传播，不能把部分安装/发布当成功。
 5. Profile 保存 record ID、origin/产品归属、逻辑 key/version、digest 和完整定义快照；数据库模板是**新定义选择**的来源，快照是**既有实例执行**的来源，不互相回写。inline 自定义 DSL 不依赖模板行。模板的含归属定义摘要与仅反映 DSL 执行语义的 semantic_digest 分开，系统/自定义模板展开后仍可编译为相同语义的 IR。
 
 ### 10.3 Task 表增量
@@ -699,32 +761,37 @@ SHUTDOWN 必须来自明确授权的停止意图，保存 stop/cancel journal，
 - `active_task_id` 必须指向同 scope、同 Stage 的 Task；dispatch 的 Task/Stage/rollout/Collet 必须属于同一条父链；predecessor Task 不能跨 Stage，predecessor rollout 不能跨 root/Collet。
 - root 只有一个 head、每 head 的 node_key 唯一、Task revision 与 Event 一致；损坏数据查询拒绝，不读修复、不选一条“最像”的记录。
 - 新事件用确定性逻辑 ID 与原 Event 唯一键做 journal/receipt；claim/fence、预算、Task/dispatch 状态与控制事实同事务，业务状态不能仅写一侧。
-- Profile/Collet 的 engine 列默认 NULL，不对旧数据猜测新引擎；新行必须同时具有 engine、schema 和 snapshot，三者不一致 fail closed。
-- 兼容发布顺序：只读核对真实 schema→增量建列及 template/dispatch 表→显式初始化并核验四个系统模板→部署 engine 隔离 readers/旧扫描过滤→部署新 worker、可配置 skill 绑定与能力→最后开放 config@3 写入口。
+- Profile/Collet 的 engine 列默认 NULL，不对旧数据猜测新引擎；DSL 行必须具有一致的 engine、schema 与冻结定义，缺失即 fail closed。显式实例覆盖允许 legacy Profile 下创建 DSL Collet；Collet 快照记录基础 Profile 身份/摘要和覆盖来源，不要求父子 engine 相等，也不据此自动升级父行。
+- 兼容发布顺序：只读核对真实 schema→增量建列及 template/dispatch 表→显式初始化并核验四个系统模板→部署 engine 隔离 readers/旧扫描过滤→部署新 worker、可配置 skill 绑定与能力→最后在现有两个创建方法开放 collaboration 参数的 DSL 写入分支。
 - 不修改/重建旧 Task 表，不清空旧 Event/历史 rollout，不启动时自动迁移，不把 migration 文件存在当作已执行。
-- 回滚先关闭新入口/新写入，drain/reconcile/cancel 活跃 dispatch；保留可读 config@3/新状态的 reader 与恢复能力，再回退旧产品版本。不能让完全不识别新 engine 的旧 worker/G2 连库接管，不能 drop 新表删除 UNKNOWN 外部运行。
+- 回滚先关闭现有创建方法的 DSL 新写入分支（包括覆盖/继承创建），drain/reconcile/cancel 活跃 dispatch；保留可读 config@3/新状态的 reader 与恢复能力，再回退旧产品版本。不能让完全不识别新 engine 的旧 worker/G2 连库接管，不能 drop 新表删除 UNKNOWN 外部运行。
 
 ## 11. 多 rollout 查询：每条根链各自最新结果
 
-### 11.1 新 Service API 的默认 view
+### 11.1 复用 query_collet_rollout，不新增查询 API
+
+保留既有签名、参数默认值与 URL：
 
 ```text
-query_collaboration_rollouts(collet_id, view="heads", cursor=...) ->
-  {revision, stopped, roots: [
-    {root_rollout_id, latest_rollout_id, generation, content, status,
-     stages, tasks/active_attempts, artifacts, waiting_reason}
-  ], next_cursor}
+query_collet_rollout(collet_id, all_rollout=True)
+GET /api/v1/collaboration/task/products/collets/{collet_id}/rollouts
 ```
 
-- 找出该 Collet 中所有 `predecessor_id IS NULL` 的根；每根沿 predecessor 链找到唯一无后继节点。
-- 按根 ordinal 稳定排序，返回**每条链一个最新 head**；最新失败/执行中/等待都必须返回，不能偷换为最后一次成功。
-- 初始 `A0/B0/C0`，干预为 `A0→A1→A2`、`B0`、`C0→C1` 时，返回 `[A2,B0,C1]`，不是 `[C1]` 或所有 6 条历史。
-- `view="history"` 另外分页返回明确的 root/generation/predecessor 历史；不复用旧 `all_rollout` 布尔参数，不改变旧接口默认返回历史的行为。
-- 新 engine 不把 `Collet.current_rollout_id` 当多根 authority；新行保持该旧投影指针 NULL。响应以 roots 列表表示，不编造一个 current/winner。
+统一门面先授权读取 Collet 元数据，再按其持久化 engine 调用隔离 reader，不根据父 Profile 或请求体猜测模式。
+
+| 实例引擎 | all_rollout=False | all_rollout=True（仍为默认值） |
+| --- | --- | --- |
+| legacy | 原 persisted current 指针对应结果；不变 | 原全部历史；不变 |
+| collaboration_dsl_v1 | 每条初始根链各自最新 head | 全部根及 successor 历史，包含 root/generation/predecessor 来源 |
+
+- DSL heads 查找所有 predecessor_id IS NULL 的根；每根沿前驱链找到唯一无后继节点，按根 ordinal 稳定排序。每链返回一个最新 head，最新失败/执行中/等待也必须返回，不能偷换成最后一次成功。
+- 初始 A0/B0/C0，干预为 A0→A1→A2、B0、C0→C1 时，显式 all_rollout=False 返回 [A2,B0,C1]；默认 True 返回全部 6 条历史。需要“当前各候选结果”的调用者明确传 False，不更改默认值。
+- 复用现有列表/Envelope 的 rollouts、revision、stopped；同一响应 codec 为 DSL 元素增加版本/engine 与 root_rollout_id/generation/predecessor_id、任务/attempt/产物/等待原因等明确字段，旧元素结构和值保持不变。DSL 的 current_rollout_id 明确为 null，不假造单个 current/winner；已有严格 response schema 的该字段需对 DSL 判别分支允许 null，旧分支仍为原整数约束。
+- 不新增 view/cursor 参数或平行 heads/history API。首版以冻结的总 rollout/Stage/产物上限确保完整返回有界；内部可在同一一致性事务分页读取，但不能截断返回后声称完整。超过响应上限明确报错，不返回不完整 heads；若未来需要公开分页，另行评审现有接口演进，不作为本次新增 API。
 
 ### 11.2 查询算法与 SQL 形状
 
-正确性基线：在一致性只读事务中，读取请求页的 roots 及其完整链；验证同域归属、无断链、无环、无分叉、generation 连续和 root 自指，然后取每条链的唯一 leaf。限制页大小和每链最大 revision，超界明确失败/分页，不截掉链后误称中间节点为 head。
+正确性基线：在一致性只读事务中，读取该 Collet 全部有界 roots 及其完整链；验证同域归属、无断链、无环、无分叉、generation 连续和 root 自指，再取每条链唯一 leaf。内部读取批次和每链 revision 有界，超界明确失败，不截掉链后误称中间节点为 head。
 
 有 `root_rollout_id` 索引后可采用以下 leaf anti-join 形状，但**不能省略完整性验证**：
 
@@ -746,31 +813,33 @@ ORDER BY r.ordinal;
 
 不能用 `GROUP BY ... MAX(id)`、最大 modified 时间、单个 current 指针或“最新成功节点”代替。SQL 前仍须通过 G1 read hook，并由新仓库确认 Collet.engine；跨 scope 的 predecessor 不是另一条有效链。
 
-分页 cursor 带 aggregate revision；读取下一页时 revision 改变返回 stale-cursor，要求重新开始，防止不同页面混合不一致的 heads。根页与链读取使用同一个一致性快照；查询不 dispatch、不追加 Event，也不为缺失 head 自动修复。
+全部根、链和任务投影使用同一个一致性快照，响应 revision 对应该快照；不因内部多批读取混合不同版本。查询不 dispatch、不追加 Event，也不为缺失 head 自动修复。本期不引入公共分页 cursor。
 
 ## 12. 新旧隔离、接口传播与可观测性
 
-### 12.1 并存入口与隔离护栏
+### 12.1 同一 API 门面、内部执行隔离
 
-- 旧 `ProductProfileServiceProtocol` 与现有 HTTP 路径保留；新建 `CollaborationProductServiceProtocol`、DSL DTO 和独立路由族（建议 `/api/v1/collaboration/dsl/...`），路径须在实施 API 评审时冻结。
-- 新入口不能隐式重定向旧 profile_id；旧入口收到 DSL 身份要返回 unsupported-engine，不用旧 decoder 尝试执行新定义。
-- 实例 engine 在创建后不可改。请求/worker 只能通过受信任存储标识路由，不能让请求体声称 `engine=legacy` 绕过检查。
-- 必要的兼容改动仅限**旧仓库/扫描入口的 engine 过滤/拒绝护栏**及 DI，不改变旧定义态/运行态算法。旧 Profile/Collet 的所有现有结果需用回归证明不变。
-- 旧 G2/intent worker/replanner 查询必须显式排除 DSL Collet；新增 supervisor 通过新 API 对每条 head 监督。纯 timing/identity 规则可复用，新模型适配不能借旧 current 指针蒙混运行。
-- 系统招募、群聊、规划和 skill 也要独立 operation key 与有界调用；任何能力不可用均暴露准确原因，不当作空成员/成功无操作。
+- 保留 ProductProfileServiceProtocol 的方法集合及现有 HTTP 路径，只给两个创建方法追加 collaboration 可选参数；既有请求模型和 response codec 增量演进，不建立第二套产品 API/DTO/路由。模板管理使用内部受控命令，不能把“模板可登记”扩大成未经要求的新 CRUD API。
+- 门面是定义解析/可信 engine 路由边界，不是第二个执行器；新 compiler/runtime/repository 仍独立，通过注入的内部端口调用，不让旧 default_composition/codec/RolloutEngine 解释 DSL。
+- 创建时按第 3.4 节选择旧定义、Profile 默认协作配置或本次覆盖。查询、交互、审核、Stage 明细和内部 worker 按已存 Collet/Stage 身份定位 engine。旧 Profile 下也可有 DSL Collet，不能用父 Profile 的 engine 代替实例事实；已存在实例的 engine 不可改。
+- interactive 保留原参数/UUID 幂等契约；对 DSL rollout 只延伸请求目标所在根链，不广播其他根。approve_stage_review 和 query_stage_rollout_details 复用既有方法并在内部按真实 Stage 归属分流。精确 Stage 干预由既有交互内容解析器生成 typed 内部命令并校验目标 Stage 属于所指 rollout；不为它另建产品 API。
+- 对旧执行算法的变更仅限门面前置分流、旧仓库/扫描入口 engine 排除及 DI 护栏，不重写旧定义态/运行态策略。旧 Profile 和旧 Collet 的现有结果、候选技能通知及不传参数的旧调用需回归证明不变。
+- 旧 G2/intent worker/replanner 显式排除 DSL Collet；新增 supervisor 通过同一门面的 engine-aware 查询/交互监督各 head。纯 timing/identity 规则可复用，不共享旧 current 指针解释。
+- 系统招募、群聊、规划和 skill 使用独立 operation key 和有界调用；任何能力不可用均暴露准确原因，不当作空成员/成功无操作。新 skill 命令的版本化接入是能力协议实施，不新增产品 API 家族。
 
 ### 12.2 传播矩阵
 
 | 消费者/实现 | 新增/变化 | 兼容与验证 |
 | --- | --- | --- |
-| L6 产品 API/HTTP/schema | 新模板管理/选择、product_key 产品上下文、DSL 入口与 heads/history 查询 | 新版本 DTO，不扩旧封闭请求；来源/产品权限、同名命名空间及 happy/failure 测试 |
+| 既有 L6 ProductProfileServiceProtocol / re-export | 两个创建方法追加同名可选参数；同门面继承/实例覆盖和 engine 分流 | 旧位置调用、默认行为、返回分支及无新方法/API 测试；所有实现和替身同步契约 |
+| 既有 HTTP/schema/encoder | 原 ProfileCreate/ColletCreate 增加 collaboration；原响应的 DSL 判别分支与 heads/history 投影 | URL/Envelope/旧响应不变，默认 all_rollout=True；未知字段和模式条件校验、授权及 round-trip 测试 |
 | L5 方法执行 | 新 IR/executor/journal 与 planner 策略 | 不 import L6；不改旧 RolloutEngine/MultiRollout 策略 |
-| L4 Task/report | 新 Task schema、dispatch、Handoff、next/report 协议 | 旧 Task/Work/Stage report decoder 保留，跨 engine 拒绝 |
-| persistence/installer | 增量列/新 collaboration_template 与 dispatch 表/系统模板幂等安装/产品模板管理/联合事务 | 旧列 NULL 兼容，来源/产品归属唯一性、精确版本与快照；真实 SQLite + 目标数据库迁移/锁验证 |
-| DI/config/worker/G2 | 新配置 schema、四类 skill 名称/版本绑定、能力与隔离过滤 | 无 raw env；缺少所需绑定/协议则 fail closed；配置冻结；旧扫描不认领新数据 |
+| L4 Task/report | 新 Task schema、dispatch、Handoff、skill next/report 命令 | 旧 Task/Work/Stage report decoder 保留，跨 engine 拒绝 |
+| persistence/installer | 增量列/新 collaboration_template 与 dispatch 表/系统模板幂等安装/产品模板内部管理/联合事务 | 旧列 NULL 兼容，来源/产品归属唯一性、精确版本与快照；真实 SQLite + 目标数据库迁移/锁验证 |
+| DI/config/worker/G2 | 向统一门面注入独立新实现；四类 skill 配置与能力/扫描隔离 | 无 raw env；缺少所需绑定/协议则 fail closed；旧 Profile 下的 DSL 覆盖实例也不能被旧扫描认领 |
 | skill/provider adapters | 受控上下文/报告/next、招募/群聊/Agent | 每个出站能力 consumer 契约测试，真实外部链路单列 |
-| Todo/Bot chat 等旧消费者 | 默认无迁移，继续旧 API | 显式接入新 API 才能创建 DSL Profile；旧回归不变 |
-| 企业宿主 | 显式注册真实能力、调度和配置 | 公共方案不包含企业端点/凭据；公共测试不证明企业集成 |
+| Todo/Bot chat 等消费者 | 默认继续原方法；需要时在同一方法传 collaboration | 不要求换 API；新配置调用者明确处理 DSL 返回及 all_rollout=False 多根投影 |
+| 企业宿主 | 显式注册真实能力、调度和配置，适配增量 Protocol | 公共方案不包含企业端点/凭据；公共测试不证明企业集成 |
 
 ### 12.3 日志、指标和诊断
 
@@ -786,24 +855,25 @@ ORDER BY r.ordinal;
 | --- | --- |
 | A1 | 四个系统模板、产品自定义模板与同语义 inline DSL 都编译到同一 L5 IR；参数边界、版本、二选一与未知键严格校验 |
 | A2 | 自定义 `open --> parallel(single,group)`、有界 map、swarm 嵌套 stage_body 可运行并恢复；错误类型/无界组合/注入在执行前拒绝 |
-| A3 | workflow/central 默认在初始事务创建 5 根、distributed 创建 1 根，content 各异且 predecessor 全 NULL；同请求重放不增根 |
+| A3 | workflow/central 默认在初始事务创建 5 根、distributed 创建 1 根，content 各异且 predecessor 全 NULL；有 collaboration.request_id 的同请求重放不增根，无键独立调用不伪称幂等 |
 | A4 | workflow 静态 DAG 单 Bot；central 下一棒来自平台 Agent；distributed 首棒 open 且后续只有当前有效 worker 能提交 next/finish |
 | A5 | open_discuss single 的独立结果和 group 的真实 roster/会话/完成策略可区分；招募超时/拒绝/部分成员失败有明确结果 |
 | A6 | TaskHandoffPayload 含真实 task/attempt、上下文/报告/异常 skill 与精确产物引用；只有分布式 worker 含 next 权限/指令 |
 | A7 | 同目标确认失败只增 dispatch；改目标或精确干预增 Task；attempt≠stage/provider ID；重复/过期回报不能完成新 Task |
 | A8 | stage=3 含首次、swarm=30 总失败重试的计数边界可测；并发/重启不双扣；嵌套/改目标不逃逸全局预算 |
 | A9 | 总体干预只延伸目标根；精确干预不生成新 rollout；下游依赖失效正确传播，无关分支不受影响；并发不会形成双 head/双 active Task |
-| A10 | `[A0→A1→A2,B0,C0→C1]` 查询得到 `[A2,B0,C1]`，包括失败/运行中 head；历史、分页、断链/环/分叉/跨租户均有测试 |
+| A10 | 既有 query_collet_rollout(...,False) 对 DSL 的 [A0→A1→A2,B0,C0→C1] 返回 [A2,B0,C1]（含失败/运行中），默认 True 返回全部历史；旧实例保留单 current 语义，DSL current_rollout_id=null；一致性、有界完整返回及断链/环/分叉/跨租户测试 |
 | A11 | reserve/send/route/report/next/feedback 各崩溃点可恢复；UNKNOWN 不自动重发；group 单成员不确定不导致整组重复发送 |
-| A12 | 旧 Profile config@1/@2、默认 composition、创建/查询/交互/报告及 G2 行为不变，不写新 Task/dispatch；新旧 worker 互斥消费 |
+| A12 | 同一 Service API/原 URL，仅给两个创建方法增加可选 collaboration；不传新参数且最终为旧定义时，config@1/@2、默认 composition、候选技能通知、创建/查询/交互/报告/G2 保持不变，不写新 Task/dispatch；新旧 worker 互斥消费 |
 | A13 | 老 Task 表历史可读；增量迁移不会 CREATE 同名表；数据库/审计故障回滚不返回成功，真实数据库校验替代不了契约测试 |
 | A14 | 缺少 planner、群聊、招募、技能或宿主调度能力准入失败；本地无需私有服务可跑契约；真实 E2E/企业集成证据单独提供 |
 | A15 | 更改四个配置槽位的 skill 名称后，新 Collet 的 Payload/派发文本使用配置值；同次重试、旧 Collet 的新 attempt/互动 successor 使用冻结旧值；同一 skill/分离上报 skill、缺配置/空值/名称冲突/不兼容协议及非接力无 next 权限均有测试 |
 | A16 | 系统/产品自定义模板从新表按 scope/origin/owner/key/version 读取；来源必填/无效组合拒绝、非 NULL owner 唯一性、同名不同来源/产品显式选择、跨产品 record ID/列表隔离、两类管理权限不可互换、系统安装不改自定义模板均有测试；原子幂等安装/发布、摘要冲突回滚、缺表/缺版本/跨域拒绝、无代码 fallback、ONLINE 后不可变、新版本和下线不影响既有冻结定义均有测试 |
+| A17 | 模板/DSL 两种参数都可用于 Profile 和 Collet 创建；Profile 默认继承、Collet 完整覆盖不回写、旧 Profile 下新 DSL Collet、空/冲突配置拒绝、stages 条件校验、产品归属及 ONLINE 校验、同名幂等/定义冲突、可选 request_id 收据均有测试；查询/交互/恢复按 Collet 引擎而非父 Profile 分流；不新增产品 API/路由 |
 
 ### 13.2 实施切片
 
-按 [plan.md](plan.md) 的 P0–P5：兼容契约 → 编译器/模板 → 增量存储/隔离 → 新 workflow 纵切 → 另外三模式 → 干预/恢复/灰度。每片保持旧执行路径可单独运行；新入口最后开放。迁移与恢复能力必须先于新写入上线。
+按 [plan.md](plan.md) 的 P0–P5：兼容契约 → 编译器/模板 → 增量存储/隔离 → 新 workflow 纵切 → 另外三模式 → 干预/恢复/灰度。每片保持旧执行路径可单独运行；现有创建方法的新参数写入分支最后开放。迁移与恢复能力必须先于新写入上线。
 
 关键设计取舍：使用非 eval 的 typed expression DSL，而不是固定四模式枚举；L6 定义/L5 执行/L4 交接，而不是 L4 反向解释模板；新增独立执行路径，而不是改造旧 MultiRollout；每 Task 多 attempt，而不是每次重试改目标；每根唯一 successor 链，而不是全 Collet 一个 current 指针。
 
@@ -815,5 +885,7 @@ ORDER BY r.ordinal;
 - 补充检查：4 个 Markdown 文件的 257 个本地链接/锚点、代码围栏、尾空白和 no-index diff 检查通过；4 个 YAML 示例经 Backend venv 的 PyYAML 语法解析通过；`git diff --check` 通过。未执行 DSL 编译、业务测试或迁移。
 - 本次表名/来源修订（2026-12-07）：统一改为 `ac_context_collab_collaboration_template`，`origin` 显式区分 system/product_custom；将首版范围扩展为两类模板共表，补齐产品归属、联合唯一性、管理权限与同名精确选择。上一条系统模板持久化/安装证据保留，其“只存系统模板”的范围选择由本次修订替代。
 - 表名/来源修订检查：4 个 Markdown 文件的 257 个本地链接/锚点、代码围栏、尾空白及 4 个 YAML 示例语法解析通过；新表名/来源字段一致性、旧表名仅保留在已标注历史记录中的检查通过；`git diff --check` 与 3 个新增文件的 no-index whitespace 检查通过。这些检查不验证 DSL 执行、数据库约束或产品授权实现。
+- 本次统一入口修订（2026-12-07）：按用户要求复用 ProductProfileService；两个创建方法各新增可选 collaboration 参数，不另建产品 API/URL。新增 Profile 默认/Collet 实例覆盖、旧 Profile 下新 DSL 实例、可选创建幂等键与原方法查询/交互的 engine 分流规则。本修订替代初稿“独立 Service API/DTO/路由”和强制创建 UUID 的选择；L5 执行/存储隔离不变。
+- 统一入口修订检查：4 个 Markdown 文件的 261 个本地链接/锚点、代码围栏、尾空白、4 个 YAML 示例及 1 个 Python 签名示例语法解析通过；两个创建方法的 keyword-only collaboration=None AST 检查、无独立 API/路由的设计文本检查、继承/覆盖及模板表名/来源一致性检查通过；`git diff --check` 通过。上述为文档结构/语法及文本一致性检查，不等于 Protocol 实现、HTTP 兼容、DSL 执行或数据库验证。
 - 未做：任何新引擎实现、pytest/完整 CI、目标数据库迁移与锁验证、真实规划/招募/群聊/skill/provider E2E、企业集成或部署。
 - 当前 durable knowledge 未改变：不把本提案写成已实现 README 或已接受 ADR。实施验收后再推广到 owning 领域/API/存储契约、Context Boundary 和诊断导航，保留本方案的历史与验证记录。
