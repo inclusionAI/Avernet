@@ -84,8 +84,8 @@ export interface BotDomain {
   healthyInstances?: number;
   totalInstances?: number;
   lock?: BotLock;
-  /** 服务 Bot 评测入口是否可见；随评测门禁白名单实时查询结果刷新，同时控制发起评测和历史评测记录入口。 */
-  evalGateVisible?: boolean;
+  /** 当前用户是否可操作草稿服务 Bot 的【发起评测】入口；由服务 Bot、生命周期和编辑权限推导。 */
+  canOpenServiceBotEvaluation?: boolean;
   /** 当前用户是否有该服务 Bot 的编辑权限；控制历史评测记录入口。 */
   canOpenEvalHistory?: boolean;
   /** 库存接口声明需要协作锁，未持锁时也保留获取入口。 */
