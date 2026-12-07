@@ -45,12 +45,25 @@ This component owns no URL, editor, panel mutex or workflow mutation.
 or message field. Missing/placeholder/Bot identity makes no request. The hook
 normalizes the existing Human encoding before using the formal
 `overviewService.runDetail(workflowId, runId, { user_id }, signal)` boundary.
-That service verifies workflow/run identity and reads all node attempts with
-`full=true`. Both card and formal RunSummaryHeader consume the same pure
-`domain/taskEscortParity/runProgress.ts` projection. Counts select the highest attempt per node, keeping the first on
-an equal attempt, exactly like the formal RunSummaryHeader. Run aggregates are
-fallback evidence only when no node executions were returned. Missing total,
-version or duration stays unavailable; no guessed timer or count is supplied.
+That service verifies workflow/run identity. The run detail identifies the
+current persisted execution for each node; `full=true` supplies historical
+attempts and full I/O (at most 500 rows). A historical attempt numbered 12
+must not hide the current attempt numbered 1 after a retry reset. The card,
+formal summary, DAG and node table use the same selection; missing latest-row
+evidence on older hosts falls back to the largest observed attempt. Run aggregates
+are fallback evidence only when no executions were returned. The card shows a
+horizontal, scrollable timeline, current node, completed/total and percentage
+(successful + failed latest attempts). Duration and token use come from the run,
+not from a timer or a sample. Unknown counts do not become 0% or 100%.
+
+Only after the caller-bound run read succeeds can the card request its immutable
+`/runs/:flowId/workflow-snapshot` topology. This optional session-authorized read
+uses no query identity and is not repeated on every progress poll. It supplies the
+order and names of nodes without a recorded attempt; it does not establish a
+node status. If the snapshot is denied or unavailable, show only actual node
+records and reported counts. Never substitute the current workflow definition.
+A command acknowledgment or an execution-permission denial is not evidence of
+a run: neither should manufacture a card, a progress percentage or a detail link.
 The formal progressbar omits its numeric current value when counts or total are
 unknown, rather than exposing fabricated zero/completion percentages.
 

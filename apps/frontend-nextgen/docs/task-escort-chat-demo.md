@@ -33,7 +33,9 @@ Both hosts use the same identity-bound workflow reader and entry rules:
 
 A supported assistant [workflow-run reference](../src/components/Workspace/WorkflowRunCard/README.md)
 opens the same drawer at that exact workflow and run. The card shows the run's
-current status, node attempts and durations; unavailable evidence stays unknown.
+current status, completed-node count and horizontal node timeline. The optional
+run-bound snapshot supplies names for nodes without an execution record; absent
+metrics stay unknown. A command echo or rejected launch is not a run receipt.
 The detail view and the card read through the same authorized run reader. A
 second click on **查看详情** keeps the drawer open; closing returns to the chat
 without changing the browser location. Older text receipts and node-result
