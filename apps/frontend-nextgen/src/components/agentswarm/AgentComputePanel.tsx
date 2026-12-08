@@ -194,7 +194,7 @@ export function AgentComputePanel({
             </h2>
             <p className="mt-1 text-xs leading-5 text-muted-foreground">
               {view === 'draft'
-                ? '根据工作目标定义执行 Agent，启动多个容器协同批量计算。'
+                ? '自动拆分任务、调度多个Agent 并行计算，并汇总结果。'
                 : '查看每次运行的状态、执行 Agent 与最终结果。'}
             </p>
           </div>
