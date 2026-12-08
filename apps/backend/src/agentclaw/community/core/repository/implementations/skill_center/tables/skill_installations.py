@@ -131,6 +131,29 @@ def uninstall(
     return rows.delete(synchronize_session=False)
 
 
+def uninstall_batch(
+    session, *, bot_id: str, owner_id: str, env: str, skill_ids: frozenset[int],
+) -> frozenset[int]:
+    """Return exact installed IDs, accepting historical rows without a source."""
+    if not skill_ids:
+        return frozenset()
+    rows = _rows(session, bot_id=bot_id, owner_id=owner_id, env=env).filter(
+        BotSkillInstallation.skill_id.in_(skill_ids),
+    )
+    installations = rows.with_entities(
+        BotSkillInstallation.id, BotSkillInstallation.skill_id,
+    ).all()
+    if not installations:
+        return frozenset()
+    installation_ids = [row.id for row in installations]
+    session.query(BotSkillInstallationSource).filter(
+        BotSkillInstallationSource.installation_id.in_(installation_ids),
+        BotSkillInstallationSource.avernet_tenant == get_current_avernet_tenant(),
+    ).delete(synchronize_session=False)
+    rows.filter(BotSkillInstallation.id.in_(installation_ids)).delete(synchronize_session=False)
+    return frozenset(int(row.skill_id) for row in installations)
+
+
 def uninstall_all(session, *, bot_id: str, owner_id: str, env: str) -> int:
     """Delete every row of the Bot; return how many existed."""
     rows = _rows(session, bot_id=bot_id, owner_id=owner_id, env=env)

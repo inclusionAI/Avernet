@@ -50,6 +50,12 @@ class SkillSetApplyService:
             platform_default_codes=self._platform_default_mcp_codes(bot, bot_id),
         )
 
+    def read_direct_skill_snapshot(
+        self, *, bot_id: str, owner_id: str, actor_id: str,
+    ) -> SkillSetApplySnapshot:
+        bot = self._bot(bot_id=bot_id, owner_id=owner_id, user_id=actor_id)
+        return self._repository.read_direct_skill_snapshot(scope=self._apply_scope(bot, bot_id))
+
     async def replace_apply_skill_sets(
         self,
         *,

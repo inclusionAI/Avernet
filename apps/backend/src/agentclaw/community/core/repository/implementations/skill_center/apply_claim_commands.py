@@ -20,8 +20,10 @@ from typing import Any
 
 from agentclaw.community.core.ports.mcp_config import McpConfigWriteIntent
 
+from .bot_mutation_fence import require_locked_capability_bot, verify_runtime_binding_for_write
 from agentclaw.community.core.models.mcp import SkillSetMCPServer
 from agentclaw.community.core.models.skill import Skill
+from agentclaw.community.core.ports.activation_port import DirectSkillRemoval
 from agentclaw.community.core.repository.capability_desired_state_types import (
     DesiredStateMutation,
 )
@@ -84,6 +86,7 @@ class ApplyClaimCommands:
         engine_type: str | None,
         default_engine_types: tuple[str, ...] | None,
         locked: bool = False,
+        include_mcp: bool = True,
     ) -> tuple[frozenset[str], frozenset[str]]:
         """What the Sets effectively supply: active ordinary Sets, the Default less its exclusions, and the
         platform's default MCP servers less the Default's MCP exclusions."""
@@ -108,14 +111,16 @@ class ApplyClaimCommands:
                 self._scope, session, skill_set_id=int(row.id),
                 excluded_raw_ids=frozenset(excluded_raw_ids),
             )
-            codes = set_member_mcp_codes(self._scope, session, skill_set_id=int(row.id))
-            if row.is_default:
-                excluded = default_exclusions.excluded_mcp_codes(
-                    session, bot_id=bot_id, owner_id=owner_id, set_id=int(row.id)
-                )
-                codes -= excluded
-                platform -= excluded
-            elif not row.is_active:
+            codes = set()
+            if include_mcp:
+                codes = set_member_mcp_codes(self._scope, session, skill_set_id=int(row.id))
+                if row.is_default:
+                    excluded = default_exclusions.excluded_mcp_codes(
+                        session, bot_id=bot_id, owner_id=owner_id, set_id=int(row.id)
+                    )
+                    codes -= excluded
+                    platform -= excluded
+            if not row.is_default and not row.is_active:
                 continue
             skill_ids |= members
             mcp_codes |= codes
@@ -474,6 +479,47 @@ class ApplyClaimCommands:
                 mcp_codes=dependencies if removed else frozenset(),
                 source_transitions=(("direct", "none"),) if removed else (),
             )
+
+
+    def remove_apply_skills_batch(
+        self, *, bot_id: str, owner_id: str, skills: dict[int, str],
+        engine_type: str | None, default_engine_types: tuple[str, ...],
+    ) -> dict[int, DirectSkillRemoval]:
+        """Revoke deferred Direct claims under one Bot fence and one commit."""
+        if not skills:
+            return {}
+        with self._db.transactional_orm_session() as session:
+            bot = require_locked_capability_bot(session, bot_id=bot_id, entity_id=owner_id)
+            verify_runtime_binding_for_write(
+                session, bot_id=bot_id, entity_id=owner_id, locked_bot=bot,
+            )
+            supplied, _ = self._set_supply(
+                session, bot_id=bot_id, owner_id=owner_id,
+                platform_default_codes=frozenset(), engine_type=engine_type,
+                default_engine_types=default_engine_types, locked=True, include_mcp=False,
+            )
+            rows = self._scope(session.query(Skill), Skill).filter(
+                Skill.id.in_(skills),
+            ).order_by(Skill.id).with_for_update().all()
+            eligible = {
+                int(row.id): row for row in rows
+                if row.name == skills[int(row.id)] and row.name not in supplied
+            }
+            refused = {int(row.id) for row in rows if int(row.id) not in eligible}
+            removed = skill_installations.uninstall_batch(
+                session, bot_id=bot_id, owner_id=owner_id, env=get_current_env(),
+                skill_ids=frozenset(eligible),
+            )
+            return {
+                skill_id: DirectSkillRemoval(
+                    changed=skill_id in removed,
+                    refused=skill_id in refused,
+                    mcp_codes=skill_projection_mcp_dependency_codes(
+                        session, eligible[skill_id], allow_unresolvable_center=True,
+                    ) if skill_id in removed else frozenset(),
+                )
+                for skill_id in skills
+            }
 
 
 __all__ = ["ApplyClaimCommands"]
