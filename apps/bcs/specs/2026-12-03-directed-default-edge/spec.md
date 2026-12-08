@@ -300,6 +300,20 @@ SQL 不能完整计算同主（`collaboration_owner`）放行，所以 DA-12 的
 - 两层日志均验证：业务身份与结果、DAL 实际变化、同一 traceId、成功/无变化/失败/回滚、日志失败不影响 DB 已提交结果、敏感凭据不落日志；附实际 writer 覆盖清单。
 - 跑对应接口契约、service/store 测试及支持数据库插件的事务/并发测试；目标生产数据库未验证时明确标记，不能以 mock 或 SQLite 通过替代。
 
+### 7.1.1 Singlebox 覆盖与测试资源回收（2026-12-08）
+
+- 在 singlebox 的真实 BCS 服务上执行三个新增 HTTP 接口的用户故事，纳入既有测试发现、HTTP route 覆盖清单和 LLVM 运行时/变更行覆盖统计；不能只增加未被 runner 调用的脚本或仅断言 HTTP 200。
+- 统一验收入口为仓库根目录 `bash singlebox/ci/singlebox_coverage.sh`，完成后执行 `python3 singlebox/ci/verify_singlebox_coverage_artifacts.py --reports-dir singlebox/.dependencies/coverage/singlebox/reports` 验证产物。具体参数以当前脚本为准；局部诊断不能代替最终完整 gate。
+- 合并的 dev 基线 `c49b5d46619f59dae1a1c559f442aee5a9a9fb85` 要求 BCS 故事全通过、运行时行覆盖至少 60%、方法覆盖至少 56%、HTTP/CLI 覆盖 100%；E2E 范围内变更达到 20 个可插桩行时变更行覆盖须高于 65%。后续以目标分支实际门禁为准，不降低阈值、不排除新增生产代码换取通过。
+- 必做正反向闭环：GET false → PUT 建立 → GET true → 重复 PUT 无变化 → revoke → GET false → 重复 revoke 无变化；再 PUT 恢复 → GET true → 最终 revoke → GET false。
+- 验证方向隔离：A→B 的建立/撤销不影响 B→A；若测试创建两方向，最终逐个撤销并查询 false。校验时不用好友谓词代替单向状态。
+- 退役闭环：为自建 Bot 建边 → 退役 → PUT 被拒绝且无新增权限 → revoke 仍成功 → GET false；与现有 Bot 生命周期接口衔接，不要求物理删除关系行。
+- 反例须断言没有意外写入：跨 Provider、无效凭据、非法记录、失败回滚不得遗留本次创建的 default/边。数据库回滚明细由可控的 store 集成测试验证，不新增生产调试接口供 E2E 读库。
+- 每个测试只操作本次明确登记的自建资源；使用独立命名/标识，资源创建成功即登记。正常结束和断言失败都执行 finally/teardown 或等价清理，重复执行安全；不能覆盖共享 runner 的 EXIT trap 或删除共享 fixture。
+- 清理顺序优先撤销测试授权、取消测试申请（如有），再按既有 API 退役/清理自建 Bot 和临时资源；清理结果也要验证。失败时保留原始测试失败，同时报告脱敏资源标识和清理失败，不能用忽略错误掩盖残留。
+- revoke 保留 revoked 行，default 也可能随 Bot 保留，这是业务语义而非完整物理回收。对一次性本地测试数据库由测试框架统一回收；共享/远端环境仅做授权的 API 清理，禁止为“测试零残留”直接 DELETE 生产表或改变生产生命周期。报告仍保留的必要记录，不承诺所有历史行归零。
+- 验收报告分别列出故事通过率、路由覆盖、运行时与变更行覆盖、清理成功/失败和实际残留；不得将文档检查、lint-only pre-push 或单测通过当作 singlebox 通过。
+
 ### 7.2 整体迁移与联合验收（含另一会话工作，不是本任务独占范围）
 
 - 只有 E(A→B)，且其它放行例外不适用时：A→B 通过关系门禁，B→A 不通过；双方不显示为 Bot 好友，inbound/outbound 方向正确。
