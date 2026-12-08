@@ -47,7 +47,7 @@ export function TodoProgressStageItem({
   ownerBotUserIdMap: Record<string, string>;
   isCurrent: boolean;
   isLast: boolean;
-  onExpandStage: (stageCode: string) => void;
+  onExpandStage: (stageCode: string) => void | Promise<void>;
 }) {
   const running = stage.status === 'in_progress';
   const completed = stage.status === 'completed';
@@ -57,6 +57,7 @@ export function TodoProgressStageItem({
     stage.status === 'interrupted';
   const hasSteps = stage.detailsLoaded && stage.steps.length > 0;
   const [stepsExpanded, setStepsExpanded] = useState(hasSteps && !completed);
+  const [detailsRequestPending, setDetailsRequestPending] = useState(false);
   const showSteps = hasSteps && (isCurrent || stepsExpanded);
   const formattedUpdatedAt = formatDateTime(stage.updatedAt);
   const showsProbeFreshness = isCurrent && running && Boolean(stage.currentStep);
@@ -214,16 +215,21 @@ export function TodoProgressStageItem({
           <p className="mt-2 m-0 text-xs text-muted-foreground">暂无子步骤记录</p>
         ) : null}
 
-        {!isCurrent && !stage.detailsLoaded ? (
+        {!isCurrent && !stage.detailsLoaded && sessionId ? (
           <Button
             type="button"
             variant="ghost"
             size="sm"
             className="mt-2 h-7 px-0 text-xs text-muted-foreground hover:bg-transparent hover:text-foreground"
             leftIcon={<RefreshCw className="size-3.5" aria-hidden />}
+            loading={detailsRequestPending}
             onClick={() => {
+              if (detailsRequestPending) return;
               setStepsExpanded(true);
-              onExpandStage(stage.code);
+              setDetailsRequestPending(true);
+              void Promise.resolve(onExpandStage(stage.code)).finally(() => {
+                setDetailsRequestPending(false);
+              });
             }}
           >
             查看子步骤
