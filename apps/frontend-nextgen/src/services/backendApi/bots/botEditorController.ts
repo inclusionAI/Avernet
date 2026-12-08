@@ -481,8 +481,11 @@ export const botEditorController = {
     request(path(botId, `render-screens/${id}`), 'DELETE', { owner_id: ownerId }),
   getLifecycle: (botId: string, ownerId?: string) =>
     request<{ bot_id: string; items: ServicePublicationDto[] }>(path(botId, 'lifecycle'), 'GET', { owner_id: ownerId }),
-  upgradeLifecycle: (botId: string, publicationId: number, ownerId?: string) =>
-    request<ServicePublicationDto>(path(botId, `lifecycle/${publicationId}/upgrade`), 'POST', { owner_id: ownerId }),
+  upgradeLifecycle: (botId: string, publicationId: number, ownerId?: string, userId?: string) =>
+    request<ServicePublicationDto>(path(botId, `lifecycle/${publicationId}/upgrade`), 'POST', {
+      owner_id: ownerId,
+      user_id: userId,
+    }),
   advanceLifecycle: (botId: string, stage: 'prestable' | 'online', ownerId?: string) =>
     request(path(botId, 'lifecycle/advance'), 'POST', { owner_id: ownerId }, { stage }),
   restartLifecycle: (botId: string, stage: 'prestable' | 'online', ownerId?: string) =>
