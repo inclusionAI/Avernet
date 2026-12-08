@@ -477,6 +477,12 @@ class TestHarnessWiring:
 
         assert result.extend_props["orchestration_mode"] == "relay"
         assert "root_execution_instruction" in result.extend_props
+        relay_context = result.extend_props["relay_execution_context"]
+        assert relay_context["task_id"] == "t1"
+        assert relay_context["node_id"] == "t1"
+        assert relay_context["relay_token"]
+        assert relay_context["backend_url"] == "http://example.invalid"
+        assert "relay_token=" in result.extend_props["root_execution_instruction"]
         assert "t1" in harness._registered
 
     def test_dashboard_cross_executor_app_owner_does_not_register_harness(self, monkeypatch):

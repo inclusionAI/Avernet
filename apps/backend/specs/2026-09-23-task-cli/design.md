@@ -889,7 +889,8 @@ async def start_confirmed_goal(
 ```text
 读取 TaskOpResult.extend_props.root_execution_instruction
 -> 正常任务由 Frontend、benchmark 评测任务由 Backend，不解析协议，原样附加到任务面板消息
--> 发送到完成澄清与确认的当前 Bot 会话
+-> 读取 TaskOpResult.extend_props.relay_execution_context{task_id,node_id,relay_token,backend_url}
+-> 发送到完成澄清与确认的当前 Bot 会话；创建侧 Skill 只使用该结构化字段生成交接文本，不解析指令原文
 -> 目标 Bot S1 调节点级 context API
 ```
 
