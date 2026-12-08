@@ -1,3 +1,4 @@
+import { ProviderCatalogHint } from '@/components/BotWorkshop/ProviderCatalogHint';
 import { useProviderCatalogSearch } from '@/components/BotWorkshop/ProviderCatalogSearch';
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/Select';
 import type { BotEditorModel } from '@/domain/botEditor';
@@ -44,11 +45,13 @@ export function RoutineModelSelect({
           if (item) onChange(item.id, item.runtime);
         }}
       >
-        <SelectTrigger className="mt-1" aria-label="执行模型" title={selected && getProviderModelDisplayName(selected)}>
-          <SelectValue placeholder="选择模型">
-            {selected ? getProviderModelDisplayName(selected) : undefined}
-          </SelectValue>
-        </SelectTrigger>
+        <ProviderCatalogHint label={selected ? getProviderModelDisplayName(selected) : '选择模型'}>
+          <SelectTrigger className="mt-1" aria-label="执行模型">
+            <SelectValue placeholder="选择模型">
+              {selected ? getProviderModelDisplayName(selected) : undefined}
+            </SelectValue>
+          </SelectTrigger>
+        </ProviderCatalogHint>
         <SelectContent className="w-[var(--radix-select-trigger-width)] min-w-0 max-w-[calc(100vw-1rem)]">
           {allowDefaultModel && <SelectItem value="__bot_default__">跟随 Bot 默认模型</SelectItem>}
           {model && !selected && (
@@ -63,15 +66,18 @@ export function RoutineModelSelect({
                 <SelectGroup key={group.key}>
                   <div className="px-2 py-1 text-xs text-muted-foreground">{group.label}</div>
                   {group.models.map((item) => (
-                    <SelectItem
+                    <ProviderCatalogHint
                       key={optionKey(item)}
-                      value={optionKey(item)}
-                      className="[&>span:last-child]:min-w-0 [&>span:last-child]:flex-1"
-                      disabled={requireRuntime && !item.runtime}
-                      title={`${getProviderModelDisplayName(item)} · ${item.id}`}
+                      label={`${getProviderModelDisplayName(item)} · ${item.id}`}
                     >
-                      <span className="block truncate">{getProviderModelDisplayName(item)}</span>
-                    </SelectItem>
+                      <SelectItem
+                        value={optionKey(item)}
+                        className="[&>span:last-child]:min-w-0 [&>span:last-child]:flex-1"
+                        disabled={requireRuntime && !item.runtime}
+                      >
+                        <span className="block truncate">{getProviderModelDisplayName(item)}</span>
+                      </SelectItem>
+                    </ProviderCatalogHint>
                   ))}
                 </SelectGroup>
               ))}

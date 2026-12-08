@@ -111,7 +111,7 @@ it('uses the live directory instead of the template snapshot for a running bot, 
   fireEvent.click(screen.getByText('请选择默认模型'));
   expect(screen.queryByText('Alpha')).toBeNull();
   fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'B/MODEL-250' } });
-  const option = screen.getByTitle(`B / ${options[250].display_name} · ${options[250].id}`);
+  const option = screen.getByRole('button', { name: options[250].display_name });
   fireEvent.click(option);
   expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ model: options[250].id, runtime: 'codex' }));
 });
@@ -121,4 +121,19 @@ it('does not use the template catalog while a running bot has no live directory'
   fireEvent.click(screen.getByText('请选择默认模型'));
   expect(screen.queryByText('Alpha')).toBeNull();
   expect(screen.queryByText('GLM-5.2')).toBeNull();
+});
+
+it('reveals full provider model details on focus without relying on native title', async () => {
+  render(
+    <CodingModelConfigField
+      initialConfig={{ support_engines: ['codex'] }}
+      modelOptions={providers}
+      onChange={jest.fn()}
+    />,
+  );
+  fireEvent.click(screen.getByText('请选择默认模型'));
+  const option = screen.getByRole('button', { name: /Provider Model/ });
+  expect(option.getAttribute('title')).toBeNull();
+  fireEvent.focus(option);
+  expect((await screen.findByRole('tooltip')).textContent).toContain(`Alpha / Provider Model · ${providers[0].id}`);
 });

@@ -1,3 +1,4 @@
+import { ProviderCatalogHint } from '@/components/BotWorkshop/ProviderCatalogHint';
 import { Button } from '@/components/ui/Button';
 import { cn } from '@/utils/cn';
 import { getProviderModelDisplayName } from '@/utils/templateModelProviders';
@@ -50,34 +51,34 @@ export function CodingModelSelector({
     const runtime = getModelRuntime(model);
     const RuntimeIcon = getRuntimeIcon(runtime);
     return (
-      <Button
-        key={`${runtime}:${model.id}`}
-        title={`${getProviderModelDisplayName(model)} · ${model.id}`}
-        type="button"
-        variant="ghost"
-        onClick={() => onSelect(model)}
-        disabled={disabled}
-        className={cn(
-          'h-auto min-h-0 w-full cursor-pointer justify-start rounded-none border-0 border-t border-divider bg-transparent px-3 py-2.5 text-left text-[13px] font-medium shadow-none transition-colors',
-          selected ? 'bg-blue-50 text-blue-700' : 'text-slate-700 hover:bg-slate-50',
-        )}
-      >
-        <RuntimeIcon size={14} className={selected ? 'text-blue-500' : 'text-slate-400'} />
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-1.5">
-            <span className="truncate text-[13px] !font-medium">
-              {model.displayName || model.display_name || model.name || model.id}
-            </span>
-            {getCodingRuntimeSourceLabel(runtime) ? (
-              <span className="rounded-full bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-500">
-                {getCodingRuntimeSourceLabel(runtime)}
+      <ProviderCatalogHint key={`${runtime}:${model.id}`} label={`${getProviderModelDisplayName(model)} · ${model.id}`}>
+        <Button
+          type="button"
+          variant="ghost"
+          onClick={() => onSelect(model)}
+          disabled={disabled}
+          className={cn(
+            'h-auto min-h-0 w-full cursor-pointer justify-start rounded-none border-0 border-t border-divider bg-transparent px-3 py-2.5 text-left text-[13px] font-medium shadow-none transition-colors',
+            selected ? 'bg-blue-50 text-blue-700' : 'text-slate-700 hover:bg-slate-50',
+          )}
+        >
+          <RuntimeIcon size={14} className={selected ? 'text-blue-500' : 'text-slate-400'} />
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-1.5">
+              <span className="truncate text-[13px] !font-medium">
+                {model.displayName || model.display_name || model.name || model.id}
               </span>
-            ) : null}
+              {getCodingRuntimeSourceLabel(runtime) ? (
+                <span className="rounded-full bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-500">
+                  {getCodingRuntimeSourceLabel(runtime)}
+                </span>
+              ) : null}
+            </div>
+            {model.description ? <p className="mt-0.5 truncate text-xs text-slate-400">{model.description}</p> : null}
           </div>
-          {model.description ? <p className="mt-0.5 truncate text-xs text-slate-400">{model.description}</p> : null}
-        </div>
-        {selected ? <Check size={14} className="shrink-0 text-blue-500" /> : null}
-      </Button>
+          {selected ? <Check size={14} className="shrink-0 text-blue-500" /> : null}
+        </Button>
+      </ProviderCatalogHint>
     );
   };
   const authPanel = (
@@ -123,9 +124,9 @@ export function CodingModelSelector({
             className: selectedModel ? 'text-blue-500' : 'text-slate-400',
           })}
           {selectedModel ? (
-            <span title={getProviderModelDisplayName(selectedModel)} className="truncate">
-              {getProviderModelDisplayName(selectedModel)}
-            </span>
+            <ProviderCatalogHint label={getProviderModelDisplayName(selectedModel)}>
+              <span className="truncate">{getProviderModelDisplayName(selectedModel)}</span>
+            </ProviderCatalogHint>
           ) : isResolvingInitialModel ? (
             <span className="text-slate-400">模型列表加载中...</span>
           ) : (
