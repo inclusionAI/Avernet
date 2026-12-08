@@ -96,7 +96,7 @@ describe('MonitoringPanel', () => {
       schemaVersion: 'claw-monitoring/diagnosis-event/v4', decision: 'UNRESOLVED',
       handlerName: null, humanIntervention: false }] });
     render(<MemoryRouter><MonitoringPanel /></MemoryRouter>);
-    fireEvent.click(await screen.findByRole('button', { name: /session-1.*诊断失败/ }));
+    fireEvent.click(await screen.findByRole('button', { name: /诊断失败.*session-1/ }));
     expect(screen.getByText('任务是否完成').nextElementSibling).toHaveTextContent('未判定');
     expect(screen.getByText('是否人工纠错').nextElementSibling).toHaveTextContent('未判定');
   });
@@ -158,12 +158,25 @@ describe('MonitoringPanel', () => {
     await screen.findByRole('link', { name: /查看自愈任务.*执行中.*SR-retried/ });
     expect(sessionRecoveryApi.list).toHaveBeenCalledTimes(2);
   });
+  it('updates the empty progress cell from the selected Bot configuration on refresh', async () => {
+    const configured = (recoveryEnabled: boolean) => ({ ...option('bot-te'), configuration: { diagnosisEnabled: true, recoveryEnabled, version: 1 } });
+    api.targetStatus.mockResolvedValue(configured(false));
+    api.targetDiagnoses.mockResolvedValue({ ...page(), items: [{ ...item, recoverySummary: { kind: 'none' } }] });
+    render(<MonitoringPanel />);
+    expect(await screen.findByText('未开启自愈')).toHaveClass('diagnosis-badge', 'neutral');
+    api.targetStatus.mockResolvedValue(configured(true));
+    fireEvent.click(screen.getByRole('button', { name: '刷新' }));
+    await waitFor(() => expect(screen.queryByText('未开启自愈')).toBeNull());
+    expect(screen.getByRole('button', { name: /session-1/ })).toHaveTextContent('—');
+    expect(sessionRecoveryApi.detail).not.toHaveBeenCalled();
+    expect(sessionRecoveryApi.list).not.toHaveBeenCalled();
+  });
   it('orders the collapsed columns and keeps identifiers, TC label and times in the detail rather than the expanded heading', async () => {
     render(<MonitoringPanel />);
     const row = await screen.findByRole('button', { name: /session-1/ });
     const columns = document.querySelectorAll('.diagnosis-columns > span');
-    expect(Array.from(columns, cell => cell.textContent).filter(Boolean)).toEqual(['Session ID', '诊断结论', '自愈进展']);
-    expect(Array.from(row.children).slice(0, 3).map(cell => cell.className)).toEqual(['diagnosis-session', 'record-main', 'diagnosis-progress']);
+    expect(Array.from(columns, cell => cell.textContent).filter(Boolean)).toEqual(['诊断结论', 'Session ID', '自愈进展']);
+    expect(Array.from(row.children).slice(0, 3).map(cell => cell.className)).toEqual(['record-main', 'diagnosis-session', 'diagnosis-progress']);
     fireEvent.click(row);
     expect(row).toHaveAccessibleName('外部服务异常 · 数据获取失败');
     expect(screen.getByText('TC 故障标签').nextElementSibling).toHaveTextContent('TC.MCP.DATA');
