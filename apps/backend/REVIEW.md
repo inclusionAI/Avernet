@@ -1,9 +1,10 @@
 # Backend review instructions
 
-These checks add to the root review rules. Apply only the sections implicated
-by the diff. Use the affected domain's Context Boundary and current contracts
-to find the real callers, persistence, and downstream consumers. The examples
-below are evidence to look for, not a mandatory test matrix for every PR.
+These checks add to or tighten the root rules. Apply only the sections
+implicated by the diff. Use the target branch's accepted Context Boundary
+and contracts to find the real callers, persistence, and downstream
+consumers. The examples below are evidence to look for, not a mandatory test
+matrix for every PR.
 
 ## Identity, access, and runtime selection
 
@@ -98,7 +99,9 @@ below are evidence to look for, not a mandatory test matrix for every PR.
 
 - For a Service API or outbound Protocol change, follow the affected adapter,
   domain implementation, and DI binding under the affected `DEPLOY_PROFILE`.
-  Check both the conformance behavior and how the implementation is selected.
-  A mock-only service test does not prove the profile binds the right provider.
+  The architecture gate checks Protocol-to-suite mapping; review whether the
+  suite actually exercises the changed behavior and whether the real adapter
+  resolves the right implementation. A mock-only service test does not prove
+  the profile binds the right provider.
   For bootstrap changes, check configuration is available before consumers
   load it and that unsupported or incomplete profiles fail as intended.
