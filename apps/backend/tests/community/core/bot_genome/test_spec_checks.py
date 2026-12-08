@@ -162,7 +162,11 @@ def test_order_and_canonical_paths() -> None:
 def test_persona_type_the_engine_does_not_accept() -> None:
     spec, _ = _record()
     reasons = persona_reasons(spec, BlobDir(), "claude_code")
-    assert {r.code for r in reasons} == {"persona_type"} and len(reasons) == 4
+    # Three of the fixture's four persona files are rejected for claude_code.
+    # It used to be four: ``AGENTS.md`` joined ``CLAUDE.md`` as a legal
+    # claude_code identity file (so an expert-referenced swarm agent can declare
+    # it), and this fixture carries one.
+    assert {r.code for r in reasons} == {"persona_type"} and len(reasons) == 3
     assert persona_reasons(spec, BlobDir(), "openclaw") == []
 
 

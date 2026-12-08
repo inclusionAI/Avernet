@@ -88,6 +88,14 @@ declarations remain no-ops. Set replacement tracks resolved prior supply and
 recorded Set-owned installations separately from historical raw membership keys,
 so cleanup cannot retire an unrelated Direct or unknown-source installation.
 
+Deferred manifests resolve current Direct Skill names from a fresh Skill-only
+snapshot, revoke them under one Bot/binding fence, and append the combined
+Skill/MCP release scope after commit. Collaborator audit rows share one insert
+and each actual revocation emits its source transition. Workspace clear uses
+one addressed device filesystem for its fresh listing and the deletes; known
+files go directly to the file-delete operation. Protected roots are excluded
+before any descendant is listed.
+
 An MCP entry carries a configuration action separately from its supply:
 Manifest treats an absent `config` and an explicit `{}` as clearing the
 saved Bot override. A nonempty object replaces it. Resolve validates the
@@ -205,6 +213,7 @@ internal_dependencies:
   - agentclaw.community.core.config_compose.protocols  # ManagedFilesReader + PlatformOwnershipReader, the compose seams the managed-files reader inherits
   - agentclaw.community.core.content_store
   - agentclaw.community.core.devices.services.device_context
+  - agentclaw.community.core.devices.services.device_filesystem
   - agentclaw.community.core.mcp
   - agentclaw.community.core.ports
   - agentclaw.community.core.repository

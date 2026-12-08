@@ -778,6 +778,7 @@ ADMISSION: dict[tuple[str, str], AdmissionMode] = {
     ("GET", "/openapi/v1/experts"): AdmissionMode.OPEN,
     ("GET", "/openapi/v1/experts/categories"): AdmissionMode.OPEN,
     ("GET", "/openapi/v1/experts/{expert_id}"): AdmissionMode.OPEN,
+    ("POST", "/openapi/v1/experts/{expert_id}/config-manifest/export"): AdmissionMode.OPEN,
     ("POST", "/openapi/v1/bots/market/skills"): AdmissionMode.OPEN,
     ("GET", "/openapi/v1/bots/market/clis"): AdmissionMode.OPEN,
     ("GET", "/openapi/v1/bots/market/clis/availability"): AdmissionMode.OPEN,

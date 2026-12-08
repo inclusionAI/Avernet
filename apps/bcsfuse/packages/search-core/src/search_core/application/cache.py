@@ -172,7 +172,7 @@ class CachedRetrieval:
                     self.namespace,
                     request.query,
                     request.limit,
-                    {k: sorted(v) for k, v in request.filters.items()},
+                    request.cache_scope(),
                 ]
             )
             hit = self.cache.get(key)

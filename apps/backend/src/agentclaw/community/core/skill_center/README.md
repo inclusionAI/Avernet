@@ -176,6 +176,7 @@ internal_dependencies:
   - agentclaw.community.core.repository.protocols.publishing
   - agentclaw.community.core.acli_clis
   - agentclaw.community.core.apply_engine.fetch_budget # execution ledger shared by exact package acquisition; absent outside Apply
+  - agentclaw.community.core.ports.activation_port # deferred Direct Skill removal facts
   - agentclaw.community.core.ports.mcp_config  # shared Direct MCP preserve / clear / replace command types
   - agentclaw.community.core.ports.skill_package_upload_port  # Local Skill publication receipts
   - agentclaw.community.core.expert_market
@@ -548,6 +549,16 @@ metadata transaction. A later metadata failure is returned as a storage error
 without restoring runtime files, so this flow is not a cross-storage atomic
 transaction. The exact trade-off and Teclaw adapter semantics are recorded in
 `docs/adr/0014-engine-owned-package-deletion.md`.
+
+Deferred Manifest Replace limits Local cleanup to old candidate IDs. One edit
+lease and device filesystem span a batch. The first reference check excludes
+installed assets and raw-ID or legacy-UUID Set members before device I/O.
+Deletion proceeds only after the device confirms removal or absence. The final
+Bot/binding and asset locks protect the metadata write, which rechecks every
+reference class before deletion. A new reference after device I/O retains the
+asset row and surfaces a cleanup failure. Security observation records
+tombstones only for committed metadata deletions and queues sync with the
+existing provider identity keys.
 
 ### Stable references for Apply
 

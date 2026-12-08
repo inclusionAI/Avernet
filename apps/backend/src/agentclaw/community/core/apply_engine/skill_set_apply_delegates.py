@@ -34,6 +34,13 @@ class _SkillSetApply(SkillSetApplyPort):
             actor_id=actor_id,
         )
 
+    def read_direct_skill_snapshot(
+        self, *, bot_id: str, owner_id: str, actor_id: str,
+    ) -> SkillSetApplySnapshot:
+        return self._inner.read_direct_skill_snapshot(
+            bot_id=bot_id, owner_id=owner_id, actor_id=actor_id,
+        )
+
     async def replace_apply_skill_sets(
         self,
         *,

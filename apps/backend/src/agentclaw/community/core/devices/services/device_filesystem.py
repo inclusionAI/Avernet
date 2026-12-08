@@ -52,6 +52,11 @@ async def checked_read_file(filesystem: object, path: str, *, enforce_download_l
     return await filesystem.read_file_checked(path, enforce_download_limit=enforce_download_limit)
 
 
+@runtime_checkable
+class CheckedDirectoryExistence(Protocol):
+    async def directory_exists_checked(self, dir_path: str) -> bool: ...
+
+
 class DeviceFileSystem(Protocol):
     """Read / write / delete files on a device filesystem."""
 

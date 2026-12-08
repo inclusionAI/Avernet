@@ -77,7 +77,7 @@ def require_apply_scope(scope: BotCapabilityScope) -> None:
 
 
 class ApplySkillSetCommands:
-    def _apply_facts(self, session, rows):
+    def _apply_facts(self, session, rows, *, direct_only: bool = False):
         skills_by_set = defaultdict(list)
         mcps_by_set = defaultdict(list)
         clis_by_set = defaultdict(list)
@@ -86,14 +86,15 @@ class ApplySkillSetCommands:
                 SkillSetSkill.skill_set_id.in_(ids)
             ):
                 skills_by_set[member.skill_set_id].append(member)
-            for member in self._scope(session.query(SkillSetMCPServer), SkillSetMCPServer).filter(
-                SkillSetMCPServer.skill_set_id.in_(ids)
-            ):
-                mcps_by_set[member.skill_set_id].append(member)
-            for set_id, cli_code in self._scope(
-                session.query(SkillSetCli.skill_set_id, SkillSetCli.cli_code), SkillSetCli
-            ).filter(SkillSetCli.skill_set_id.in_(ids)):
-                clis_by_set[set_id].append(cli_code)
+            if not direct_only:
+                for member in self._scope(session.query(SkillSetMCPServer), SkillSetMCPServer).filter(
+                    SkillSetMCPServer.skill_set_id.in_(ids)
+                ):
+                    mcps_by_set[member.skill_set_id].append(member)
+                for set_id, cli_code in self._scope(
+                    session.query(SkillSetCli.skill_set_id, SkillSetCli.cli_code), SkillSetCli
+                ).filter(SkillSetCli.skill_set_id.in_(ids)):
+                    clis_by_set[set_id].append(cli_code)
         result = []
         for row in rows:
             skills = skills_by_set[row.id]
@@ -147,6 +148,14 @@ class ApplySkillSetCommands:
     def read_apply_snapshot(
         self, *, scope: BotCapabilityScope, platform_default_codes: frozenset[str]
     ) -> SkillSetApplySnapshot:
+        return self._read_apply_snapshot(scope, platform_default_codes, direct_only=False)
+
+    def read_direct_skill_snapshot(self, *, scope: BotCapabilityScope) -> SkillSetApplySnapshot:
+        return self._read_apply_snapshot(scope, frozenset(), direct_only=True)
+
+    def _read_apply_snapshot(
+        self, scope: BotCapabilityScope, platform_default_codes: frozenset[str], *, direct_only: bool,
+    ) -> SkillSetApplySnapshot:
         require_apply_scope(scope)
         with self._db.orm_session() as session:
             rows = self._bot_sets(
@@ -156,22 +165,21 @@ class ApplySkillSetCommands:
                 engine_type=scope.engine_type,
                 default_engine_types=scope.default_engine_types,
             )
-            sets = self._apply_facts(session, rows)
+            sets = self._apply_facts(session, rows, direct_only=direct_only)
             defaults = {item.id for item in sets if item.is_default}
             installed = self._installations(session, scope.bot_id, scope.owner_id)
             ids = installed | {skill for item in sets for skill in item.skill_ids}
             uuids = {uuid for item in sets for _, uuid in item.skill_references if uuid}
+            asset_scope = Skill.id.in_(ids) | Skill.skill_uuid.in_(uuids)
+            if not direct_only:
+                asset_scope |= (
+                    (Skill.user_id == scope.owner_id)
+                    & (Skill.bolt_id == scope.bot_id)
+                    & Skill.git_path.like("local://%")
+                )
             assets = (
                 self._scope(session.query(Skill), Skill)
-                .filter(
-                    (Skill.id.in_(ids))
-                    | Skill.skill_uuid.in_(uuids)
-                    | (
-                        (Skill.user_id == scope.owner_id)
-                        & (Skill.bolt_id == scope.bot_id)
-                        & Skill.git_path.like("local://%")
-                    )
-                )
+                .filter(asset_scope)
                 .order_by(Skill.id)
                 .all()
             )
@@ -196,25 +204,30 @@ class ApplySkillSetCommands:
                 }
                 data["id"] = str(asset.id)
                 data["has_published_version"] = int(asset.id) in published_ids
-                try:
-                    data["mcp_codes"] = tuple(
-                        sorted(skill_projection_mcp_dependency_codes(session, asset))
-                    )
-                    data["resolution_error"] = None
-                except (TypeError, ValueError):
-                    data["mcp_codes"] = ()
-                    data["resolution_error"] = "SKILL_MCP_METADATA_UNAVAILABLE"
+                if not direct_only:
+                    try:
+                        data["mcp_codes"] = tuple(
+                            sorted(skill_projection_mcp_dependency_codes(session, asset))
+                        )
+                        data["resolution_error"] = None
+                    except (TypeError, ValueError):
+                        data["mcp_codes"] = ()
+                        data["resolution_error"] = "SKILL_MCP_METADATA_UNAVAILABLE"
                 skills.append(data)
             for item in sets:
                 if item.is_default:
                     _, skipped = effective_default_members(item.skill_references, skills)
                     for raw_id, reason in skipped.items():
                         logger.info("default_member_skipped set_id=%s raw_skill_id=%s reason=%s", item.id, raw_id, reason)
-            references_by_id = self._apply_reference_sets(session, assets)
-            bot = find_capability_bot(session, bot_id=scope.bot_id, entity_id=scope.owner_id)
-            installed_clis, cli_exclusions, cli_claims = self._apply_cli_facts(
-                session, scope, defaults, int(bot.id) if bot is not None else None,
-            )
+            references_by_id = {} if direct_only else self._apply_reference_sets(session, assets)
+            installed_clis: frozenset[str] = frozenset()
+            cli_exclusions: frozenset[tuple[int, str]] = frozenset()
+            cli_claims: frozenset[tuple[int, str]] = frozenset()
+            if not direct_only:
+                bot = find_capability_bot(session, bot_id=scope.bot_id, entity_id=scope.owner_id)
+                installed_clis, cli_exclusions, cli_claims = self._apply_cli_facts(
+                    session, scope, defaults, int(bot.id) if bot is not None else None,
+                )
             return SkillSetApplySnapshot(
                 scope,
                 sets,
@@ -231,22 +244,22 @@ class ApplySkillSetCommands:
                         session, bot_id=scope.bot_id, owner_id=scope.owner_id
                     )
                     if key[0] in defaults
-                ),
+                ) if not direct_only else frozenset(),
                 frozenset(installed),
                 frozenset(
                     self._mcp_installations(session, scope.bot_id, scope.owner_id)
-                ),
+                ) if not direct_only else frozenset(),
                 platform_default_codes,
                 tuple(skills),
                 bot_mcp_configs.get_all(
                     session, bot_id=scope.bot_id, owner_id=scope.owner_id, env=scope.env
-                ),
+                ) if not direct_only else {},
                 frozenset(sid for sid, refs in references_by_id.items() if refs),
                 {
                     int(asset.id): references_by_id[int(asset.id)]
                     for asset in assets
                     if str(asset.git_path or "").startswith("local://")
-                },
+                } if not direct_only else {},
                 skill_installations.sources(
                     session, bot_id=scope.bot_id, owner_id=scope.owner_id, env=scope.env
                 ),

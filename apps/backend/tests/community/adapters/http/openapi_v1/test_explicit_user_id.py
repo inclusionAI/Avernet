@@ -20,10 +20,13 @@ _NO_USER_DIMENSION = {
     ("post", "/openapi/v1/bots/{bot_id}/service-envs/{publication_id}/env-publish"),
     ("get", "/openapi/v1/bots/service-envs/env-publish/{baas_publish_id}/progress"),
     ("post", "/openapi/v1/bots/service-envs/{bot_uuid}/env-teardown"),
-    # Expert discovery is tenant-wide, selected by the verified principal.
+    # Expert discovery is tenant-wide, selected by the verified principal. The
+    # expert manifest export is the same read: it describes a catalogue row and
+    # acts as no user, so it has no user axis either.
     ("get", f"{PUBLIC_API_PREFIX}/experts"),
     ("get", f"{PUBLIC_API_PREFIX}/experts/categories"),
     ("get", f"{PUBLIC_API_PREFIX}/experts/{{expert_id}}"),
+    ("post", f"{PUBLIC_API_PREFIX}/experts/{{expert_id}}/config-manifest/export"),
     # The Bot overview carries only non-user data, identical for every caller.
     ("get", f"{PUBLIC_API_PREFIX}/bots/{{bot_id}}/overview"),
     # The minimal classification is tenant-wide, not owner-scoped.
@@ -466,7 +469,8 @@ _LOGS_PREFIX = f"{PUBLIC_API_PREFIX}/bots/logs"
 # Three SkillSet CLI membership routes and CLI retry address their Bot: path 241 -> 245.
 # Market CLI availability reads the caller's visibility: none 202 -> 203.
 # Both publication rollback operations address their Bot in the path: path 245 -> 247.
-_BOT_ID_PLACEMENT = {"path": 247, "query": 2, "none": 203}
+# The expert manifest export adds an operation without a Bot: none 203 -> 204.
+_BOT_ID_PLACEMENT = {"path": 247, "query": 2, "none": 204}
 
 
 def _schema() -> dict:

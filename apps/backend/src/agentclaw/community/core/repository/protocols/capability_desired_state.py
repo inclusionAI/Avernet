@@ -15,6 +15,7 @@ if TYPE_CHECKING:
     from agentclaw.community.core.skill_center.legacy_skill_set_compatibility import (
         LegacySkillSetScope,
     )
+    from agentclaw.community.core.ports.activation_port import DirectSkillRemoval
     from agentclaw.community.core.repository.capability_desired_state_types import (
         InstallationFlushPlan,
         CapabilityDesiredState,
@@ -40,6 +41,9 @@ class CapabilityDesiredStateRepositoryProtocol(Protocol):
     ) -> DesiredStateMutation:
         """Commit a capability command under the Bot mutation fence."""
         ...
+
+    @abstractmethod
+    def read_direct_skill_snapshot(self, *, scope: BotCapabilityScope) -> SkillSetApplySnapshot: ...
 
     @abstractmethod
     def read_apply_snapshot(self, *, scope: BotCapabilityScope, platform_default_codes: frozenset[str]) -> SkillSetApplySnapshot:
@@ -355,6 +359,12 @@ class CapabilityDesiredStateRepositoryProtocol(Protocol):
     ) -> DesiredStateMutation:
         """An apply's Direct Skill claim; refuses a runtime name a Set supplies."""
         ...
+    @abstractmethod
+    def remove_apply_skills_batch(
+        self, *, bot_id: str, owner_id: str, skills: dict[int, str],
+        engine_type: str | None, default_engine_types: tuple[str, ...],
+    ) -> dict[int, DirectSkillRemoval]: ...
+
     @abstractmethod
     def remove_apply_skill(
         self, *, bot_id: str, owner_id: str, skill_id: str,

@@ -212,17 +212,41 @@ class AgentSwarmService(AgentSwarmServiceProtocol):
     def _resolve_roster(self, req: SubmitRunRequest) -> ResolvedRoster:
         """Resolve a submit's roster to specs plus provenance.
 
-        Inline rosters pass through untouched. A reference roster is resolved in
-        **one batch read scoped to the caller**, so a definition owned by someone
-        else is never even loaded; an unknown, deleted or foreign reference
-        refuses the whole submit before any run or dispatch row exists.
+        Inline rosters pass through untouched apart from the run-level identity
+        source (below). A reference roster is resolved in **one batch read
+        scoped to the caller**, so a definition owned by someone else is never
+        even loaded; an unknown, deleted or foreign reference refuses the whole
+        submit before any run or dispatch row exists.
+
+        **The run-level identity source is stamped onto every bot-kind agent
+        that has none of its own**, here, for every roster form. A ``bot_refs``
+        agent arrives already carrying its source Bot; an inline agent, a
+        definition reference and an ``expert_refs`` agent have no source to
+        carry, so the run-level value is what they inherit. ``_require_identity_source``
+        validates that value but resolves each agent against its *own* field, so
+        without this stamp the fallback was checked and then discarded: the
+        agent reached the host with an empty ``identity_bot_id``, applied for
+        its own passport, and parked at the human authorization gate the
+        run-level source exists to skip.
         """
+        fallback = (req.identity_bot_id or "").strip()
         if not req.agent_refs:
             # The adapter resolves bot references into ordinary specs and hands
             # their provenance along; an inline roster passes both through
-            # untouched.
+            # otherwise untouched.
+            specs = tuple(req.agents)
+            if fallback:
+                # Only an agent with no source of its own inherits the run-level
+                # one: a bot reference's own Bot must not be overwritten.
+                specs = tuple(
+                    dataclasses.replace(spec, identity_bot_id=fallback)
+                    if spec.kind is AgentKind.BOT
+                    and not (spec.identity_bot_id or "").strip()
+                    else spec
+                    for spec in specs
+                )
             return ResolvedRoster(
-                specs=tuple(req.agents),
+                specs=specs,
                 refs=(),
                 bot_refs=tuple(req.bot_ref_provenance),
             )

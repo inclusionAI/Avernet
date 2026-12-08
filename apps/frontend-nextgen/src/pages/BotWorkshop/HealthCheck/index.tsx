@@ -151,6 +151,7 @@ const BotHealthCheckPage: React.FC = () => {
             checking={healthCheck.checking}
             onReDiagnose={healthCheck.runDiagnose}
             onApplyPatch={healthCheck.openPatchFix}
+            onViewPatchHistory={healthCheck.openPatchFix}
             applyingPatch={healthCheck.applying}
           />
         </div>
@@ -158,6 +159,7 @@ const BotHealthCheckPage: React.FC = () => {
 
       <PatchPreviewModal
         request={healthCheck.patchFix}
+        draftNotice={healthCheck.draftNotice}
         loading={healthCheck.previewLoading}
         applying={healthCheck.applying}
         onConfirm={healthCheck.confirmPatchFix}
