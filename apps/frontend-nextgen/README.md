@@ -613,6 +613,15 @@ Regression coverage: [sidebar filters](test/pages/Workspace/Chat/components/Conv
 [request lifecycle](test/pages/Workspace/Chat/hooks/useConversationSessionFilters.test.tsx)
 and [conversation service](test/services/workspace/conversationService.test.ts).
 
+## Conversation Bot type badges
+
+Conversation sidebar Bots identified by `isAgentCodingBot` always display
+`AgentCoding`, regardless of template name or type. Ordinary Bots retain their
+engine labels, including `OpenClaw` and `ClaudeCode`; runtime classification,
+neutral styling and responsive badge hiding are unchanged. Bot management keeps
+its separate template-name → template-type → `AgentCoding` fallback and does not
+add a second badge. Regression coverage: [conversation Bot rows](test/pages/Workspace/Chat/components/ConversationBotItem.test.tsx).
+
 ## AgentCoding creation presentation
 
 The [creation dialog](src/components/BotWorkshop/CreateBotModal/index.tsx) retains
