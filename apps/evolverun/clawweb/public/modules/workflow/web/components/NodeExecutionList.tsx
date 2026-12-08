@@ -11,6 +11,7 @@ import RenderedNodeHero from './RenderedNodeHero'
 import NodeStepTracePanel from './NodeStepTracePanel'
 import AnalysisModal from './AnalysisModal'
 import ApprovalNodeDetails from './ApprovalNodeDetails'
+import NotificationNodeDetails from './NotificationNodeDetails'
 import DingTalkNotificationPanel from './dingtalk-notifications/NotificationPanel'
 import AIStudioTrainWatchCard from './AIStudioTrainWatchCard'
 import type { SubworkflowGroupRef } from '../api/run-subworkflows'
@@ -524,6 +525,9 @@ function NodeDetailPanel({
           <ApprovalNodeDetails flowId={flowId} nodeId={node.node_id} readOnly={readOnly} />
           <DingTalkNotificationPanel flowId={flowId} nodeId={node.node_id} readOnly={readOnly} />
         </>
+      )}
+      {(node.executor_type === 'notification' || workflowSpec?.nodes.some((specNode) => specNode.id === node.node_id && specNode.executor.type === 'notification')) && (
+        <NotificationNodeDetails flowId={flowId} nodeId={node.node_id} />
       )}
       {node.executor_type === 'aistudio-train' ? (
         <AIStudioTrainWatchCard

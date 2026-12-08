@@ -34,6 +34,7 @@ export function harness(initial = [notification()], options: { nodeId?: string; 
   let action: (url: string, init: RequestInit) => Promise<Response> = async () => json({ error: 'not configured' }, 500)
   const fetchMock = vi.fn<typeof fetch>(async (input, init) => {
     const url = String(input)
+    if (url === `/api/runs/${FLOW}/notifications`) return json({ notifications: [] })
     if (!url.startsWith(BASE)) throw new Error(`Unexpected request: ${url}`)
     if (!init?.method || init.method === 'GET') return json({ items })
     return action(url, init)

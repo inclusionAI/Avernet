@@ -9,7 +9,7 @@ export type { ValidationError } from './graph'
 
 export const EXECUTOR_TYPES = [
   'embedded-agent', 'action', 'human', 'loop-group', 'collaboration', 'done',
-  'subagent', 'bcs-route', 'baas-call', 'mcp-call', 'cli-script', 'subworkflow', 'approval',
+  'subagent', 'bcs-route', 'baas-call', 'mcp-call', 'cli-script', 'subworkflow', 'approval', 'notification',
 ] as const
 export type ExecutorType = (typeof EXECUTOR_TYPES)[number]
 export interface EditorNode extends WorkflowNode { _x?: number; _y?: number }
