@@ -1,0 +1,39 @@
+src/ecb/docs/task_benchmark/2026-11-24-dataset-duration-metrics.md
+  s_a5b1c64091353d::t_e9e2613c094c09 14-18
+  s_a5b1c64091353d::t_4f5e6849cfb137 13
+src/ecb/ecb/infrastructure/task_benchmark/zdas_store.py
+  s_a5b1c64091353d::t_4f5e6849cfb137 923-936
+src/ecb/ecb/application/task_benchmark/online_service.py
+  s_a5b1c64091353d::t_4f5e6849cfb137 2618-2619,2621-2630,2634,2640,2855-2859,2863-2865
+  s_a5b1c64091353d::t_4186b9ac0fb354 2632-2633,2636-2639
+  s_a5b1c64091353d::t_bfd975aa8fb82c 2635
+src/ecb/tests/application/task_benchmark/test_task_diagnosis.py
+  s_a5b1c64091353d::t_f5b566ec9b1833 2417,2421-2426,2433,2437,2445-2446
+  s_a5b1c64091353d::t_e9e2613c094c09 2418,2438
+  s_a5b1c64091353d::t_4186b9ac0fb354 2444
+src/ecb/tests/infrastructure/task_benchmark/test_zdas_store.py
+  s_a5b1c64091353d::t_4186b9ac0fb354 803-805,807-819
+  s_a5b1c64091353d::t_e9e2613c094c09 806
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "a1f342bad78659736335d4fec8bd8b7ac8046538",
+  "prompts": {},
+  "sessions": {
+    "s_a5b1c64091353d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24e88-ab6d-72d2-b012-1475d61b6e6b",
+        "model": "GLM-5.3"
+      },
+      "human_author": "msjbear <shangjian.msj@antfin.com>"
+    }
+  },
+  "trace_turns": {
+    "t_4186b9ac0fb354": 4,
+    "t_4f5e6849cfb137": 4,
+    "t_e9e2613c094c09": 4,
+    "t_f5b566ec9b1833": 4
+  }
+}
