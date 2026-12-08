@@ -45,6 +45,13 @@ export const useConversationStore = create<ConversationState>((set) => ({
         ...revisionPatch(state, botId),
       };
     }),
+  setCodingSessionKeyFilter: (botId, sessionKey) =>
+    set((state) => {
+      const nextKey = sessionKey.trim();
+      if ((state.sessionKeyByBotId[botId] ?? '') === nextKey) return state;
+      // Loaded-row projection only: retain directory data and in-flight request revision.
+      return sessionKeyPatch(state, botId, nextKey);
+    }),
   // 外部建聊(协作广场「立即开始对话」等)在跳转前调用:会话在列表外新建,已展开 Bot
   // 的列表缓存若不失效,loadSessionPage 的缓存命中短路会让侧栏看不到新会话。与搜索/
   // 实例切换同语义:清缓存(managed/others 好友分组一并)+ 过滤代次 +1,在途旧响应经
