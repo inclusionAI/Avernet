@@ -115,7 +115,7 @@ class CollaborationStorage:
                 )
             if row is None:
                 raise Invalid("broken DSL entity parent chain")
-            if row.execution_engine not in {None, ENGINE}:
+            if row.execution_engine not in {None, ENGINE, "collaboration_pending_v1"}:
                 raise Invalid("unsupported collaboration execution engine")
             return row.execution_engine
 
@@ -566,9 +566,11 @@ class CollaborationStorage:
         session.flush()
         state.collet["revision"] = revision
 
-    def pending(self, limit):
+    def pending(self, limit, *, after_id=0):
         if type(limit) is not int or not 1 <= limit <= 100:
             raise Invalid("invalid DSL worker batch limit")
+        if type(after_id) is not int or after_id < 0:
+            raise Invalid("invalid DSL worker cursor")
         with self.transaction() as session:
             from sqlalchemy import or_
 
@@ -585,6 +587,7 @@ class CollaborationStorage:
                 for r in self.query(session, ColletRow)
                 .filter(
                     ColletRow.execution_engine == ENGINE,
+                    ColletRow.id > after_id,
                     or_(
                         ColletRow.status.in_(
                             ["CREATED", "RUNNING", "BLOCKED", "AWAITING_REVIEW"]

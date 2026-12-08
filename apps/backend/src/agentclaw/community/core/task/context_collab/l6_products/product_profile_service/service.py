@@ -119,8 +119,10 @@ class ProductProfileService(ProductProfileServiceProtocol):
         candidate_skills: ProductProfileCandidateSkills,
         activity: ProductInteractionActivity | None = None,
         collaboration_runtime: DslProductRuntime | None = None,
+        platform_auto=None,
     ) -> None:
         self._collaboration = collaboration_runtime
+        self._platform_auto = platform_auto
         self._repository = repository
         self._authorization = authorization
         self._execution = execution
@@ -364,7 +366,14 @@ class ProductProfileService(ProductProfileServiceProtocol):
         content: str,
         *,
         collaboration: CollaborationOptions | None = None,
+        mode: str = "manual",
     ) -> Collet | CollaborationCollet:
+        if type(mode) is not str or mode not in {"manual", "platform_auto"}:
+            raise Invalid("unsupported Collet mode")
+        if mode == "platform_auto":
+            if self._platform_auto is None:
+                raise Invalid("platform_auto runtime is not installed")
+            return await self._platform_auto.create(profile_id, content, collaboration)
         if collaboration is not None and self._collaboration is None:
             raise Invalid("DSL runtime is not installed")
         if self._collaboration is not None and (
@@ -547,6 +556,12 @@ class ProductProfileService(ProductProfileServiceProtocol):
     async def query_collet_rollout(
         self, collet_id: int, all_rollout: bool = True
     ) -> list[ColletRollout | CollaborationRollout]:
+        if type(all_rollout) is not bool:
+            raise Invalid("all_rollout must be a boolean")
+        if self._platform_auto is not None and await self._platform_auto.is_pending(
+            collet_id
+        ):
+            return RolloutList([], 1, None, False)
         if self._collaboration is not None and await self._collaboration.handles(
             "collet", collet_id
         ):

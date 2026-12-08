@@ -562,3 +562,32 @@ events and executor progress remain in B. Product Collet Todos do own the local
 `ac_todo_product_interaction` dialog facts because they are Product-boundary
 human actions and must remain readable when the external runtime changes; legacy
 product state and generic runtime attempt states remain in B.
+
+## Platform-auto Todo mode
+
+Creation accepts `mode=platform_auto` with a responsible Human and **without**
+`executor`/`bot_id`. Ordinary requests omit mode or use `manual` and retain the
+existing executor contract. Space membership is checked for both paths; an
+assistant's credentials never replace the caller's Space authority. The frontend
+checkbox is off by default, disables executor selection when checked and resets
+on reopening. List/detail executor labels show “平台代理”.
+
+`ac_todo.mode` is persisted independently of status. Existing installations must
+apply [the additive migration](sql/2026_12_08_platform_auto.sql) once before
+deploying these readers/writers; old rows default to `manual`. Fresh ORM schema
+creation includes the column. Inspect schema before applying DDL; no startup
+migration or automatic history rewrite is performed.
+
+TodoScheduler creates/binds a stable pending Product Collet and may then mark the
+Todo in progress; binding does not mean assistant decision or execution succeeded.
+The [DSL delegation boundary](../context_collab/l6_products/collaboration_runtime/README.md#todo-platform-auto-delegation)
+owns `todo_assistants`, the `context_collab_mode_predict` response, fallback,
+precise ONLINE template requirements and five-minute harness recovery. No BotTeam
+revision or legacy workflow is manufactured for a delegated task. Progress and
+state synchronization consume all actual DSL root heads, not an invented legacy
+current rollout. Pending decisions do not count as completed execution.
+The legacy single-rollout LLM summary scheduler skips these tasks; their progress
+comes from actual DSL Task facts and bounded Stage message details instead.
+This creation/execution integration does not adapt the old natural-language
+Product interaction timeline or legacy manual-stage review/cancel/resume flows
+into DSL commands.

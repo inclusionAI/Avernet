@@ -1,3 +1,4 @@
+import { Checkbox } from '@/components/ui/Checkbox';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { Modal, ModalContent, ModalDescription, ModalFooter, ModalHeader, ModalTitle } from '@/components/ui/Modal';
@@ -24,6 +25,7 @@ export function TodoCreateModal({
   onOpenChange,
   onSubmit,
 }: TodoCreateModalProps) {
+  const [platformAuto, setPlatformAuto] = useState(false);
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [executor, setExecutor] = useState<TodoExecutor | undefined>();
@@ -31,6 +33,7 @@ export function TodoCreateModal({
 
   useEffect(() => {
     if (!open) return;
+    setPlatformAuto(false);
     setTitle('');
     setDescription('');
     const firstExecutor = executorOptions[0];
@@ -59,11 +62,11 @@ export function TodoCreateModal({
 
   const submit = async () => {
     const owner = owners.find((item) => item.userId === ownerId);
-    if (!title.trim() || !executor || !owner) return;
+    if (!title.trim() || (!platformAuto && !executor) || !owner) return;
     const success = await onSubmit({
       title: title.trim(),
       description: description.trim(),
-      executor,
+      ...(platformAuto ? { mode: 'platform_auto' as const } : { executor }),
       owner,
     });
     if (success) onOpenChange(false);
@@ -74,7 +77,7 @@ export function TodoCreateModal({
       <ModalContent size="lg" aria-describedby={undefined}>
         <ModalHeader>
           <ModalTitle>发起待办</ModalTitle>
-          <ModalDescription>填写待办内容，选择负责执行的 Bot 小队，以及人工负责人。</ModalDescription>
+          <ModalDescription>填写待办内容，选择执行小队或平台代理，以及人工负责人。</ModalDescription>
         </ModalHeader>
         <div className="space-y-4">
           <label className="block space-y-1.5 text-sm font-medium text-foreground">
@@ -95,10 +98,17 @@ export function TodoCreateModal({
               rows={5}
             />
           </label>
-          <label className="block space-y-1.5 text-sm font-medium text-foreground">
-            <span>执行方</span>
-            <TodoExecutorSelect options={executorOptions} value={executor} onChange={setExecutor} />
-          </label>
+          <div className="space-y-1.5 text-sm font-medium text-foreground">
+            <div className="flex items-center gap-4">
+              <span>执行方</span>
+              <label className="inline-flex cursor-pointer items-center gap-2">
+                <Checkbox checked={platformAuto} onCheckedChange={setPlatformAuto} />
+                <span>平台代理</span>
+              </label>
+            </div>
+            <TodoExecutorSelect options={executorOptions} value={executor} onChange={setExecutor} disabled={platformAuto} />
+            {platformAuto && <p className="text-xs font-normal text-muted-foreground">由待办助手决策协作模式并安排执行，无需选择执行小队。</p>}
+          </div>
           <label className="block space-y-1.5 text-sm font-medium text-foreground">
             <span>负责人</span>
             <Select value={ownerId || undefined} onValueChange={setOwnerId} disabled={owners.length === 0}>
@@ -121,7 +131,7 @@ export function TodoCreateModal({
           </Button>
           <Button
             loading={loading}
-            disabled={!title.trim() || !executor || !ownerId}
+            disabled={!title.trim() || (!platformAuto && !executor) || !ownerId}
             onClick={() => void submit()}
           >
             创建待办

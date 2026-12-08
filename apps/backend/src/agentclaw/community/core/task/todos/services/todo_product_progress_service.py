@@ -40,6 +40,7 @@ from agentclaw.community.core.task.todos.models import (
     MAX_ACTOR_ID_LENGTH,
     MAX_TODO_ID_LENGTH,
     TodoRecord,
+    TodoMode,
 )
 from agentclaw.community.core.task.todos.product_creation_models import (
     build_single_bot_stage,
@@ -215,6 +216,39 @@ class TodoProductProgressService(TodoProductProgressServiceProtocol):
             todo_id=normalized_todo_id,
             actor_id=normalized_actor_id,
         )
+        if todo.mode is TodoMode.PLATFORM_AUTO:
+            from .todo_dsl_projection import dsl_progress
+
+            context = ActorContext(
+                PrincipalRef("human", normalized_actor_id), "todo_product"
+            )
+            with actor_context_scope(context):
+                try:
+                    raw = (
+                        await self._product_profiles.query_collet_rollout(
+                            todo.product_collet_id, False
+                        )
+                        if todo.product_collet_id
+                        else []
+                    )
+                    return await dsl_progress(
+                        todo,
+                        raw,
+                        normalized_expanded_stage,
+                        self._product_profiles,
+                        limit,
+                    )
+                except TodoNotFoundError:
+                    raise
+                except Exception:
+                    return TodoProgress(
+                        todo.todo_id,
+                        todo.status,
+                        TodoRuntimeKind.PRODUCT_COLLET,
+                        True,
+                        "product_progress_unavailable",
+                        (),
+                    )
         all_stages = await asyncio.to_thread(
             self._todos.list_stages,
             todo_id=normalized_todo_id,

@@ -273,7 +273,7 @@ class DslProductRuntime:
 
         return await asyncio.to_thread(write)
 
-    async def create_collet(self, profile_id, content, options):
+    async def create_collet(self, profile_id, content, options, *, _pending=None):
         actor = current_actor_context()
         positive_id(profile_id)
         text(content)
@@ -455,7 +455,37 @@ class DslProductRuntime:
                         if receipt["fingerprint"] != fingerprint:
                             raise Conflict("Collet creation request_id conflict")
                         return receipt["collet_id"]
-                row = ColletRow(
+                pending_row = None
+                if _pending is not None:
+                    from .pending_modes import PENDING_ENGINE
+
+                    pending_row = (
+                        self.storage.query(session, ColletRow)
+                        .filter_by(id=_pending[0])
+                        .with_for_update()
+                        .one_or_none()
+                    )
+                    if pending_row is None:
+                        raise Missing("pending Collet not found")
+                    if pending_row.execution_engine == ENGINE:
+                        return pending_row.id
+                    pending_data = json.loads(pending_row.execution_snapshot)
+                    if (
+                        pending_row.execution_engine != PENDING_ENGINE
+                        or pending_row.status != "PENDING_MODE"
+                        or pending_data["fence"] != _pending[1]
+                        or pending_row.product_profile_id != profile_id
+                        or pending_row.content != content
+                    ):
+                        raise Conflict("stale mode decision")
+                    snapshot["platform_auto"] = {
+                        "selection": pending_data["selection"],
+                        "created_at": pending_data["created_at"],
+                    }
+                    snapshot["snapshot_digest"] = digest(
+                        {k: v for k, v in snapshot.items() if k != "snapshot_digest"}
+                    )
+                row = pending_row or ColletRow(
                     **self.storage.axes(),
                     collab_context_id="collet_" + uuid4().hex,
                     content=content,
@@ -468,6 +498,10 @@ class DslProductRuntime:
                     execution_engine=ENGINE,
                     execution_snapshot=canonical(snapshot),
                 )
+                if pending_row is not None:
+                    row.execution_engine = ENGINE
+                    row.execution_snapshot = canonical(snapshot)
+                    row.status = "CREATED"
                 session.add(row)
                 session.flush()
                 for index in range(width):

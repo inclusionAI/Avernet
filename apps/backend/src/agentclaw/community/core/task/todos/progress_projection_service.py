@@ -25,7 +25,7 @@ from agentclaw.community.core.task.context_collab.l4_context_primitives.product_
 from agentclaw.community.core.task.context_collab.l6_products.product_profile_service.contracts import (
     ProductProfileServiceProtocol,
 )
-from agentclaw.community.core.task.todos.models import TodoRecord, TodoStatus
+from agentclaw.community.core.task.todos.models import TodoMode, TodoRecord, TodoStatus
 from agentclaw.community.core.task.todos.progress_models import (
     TodoProgressStageStatus,
 )
@@ -127,7 +127,9 @@ class TodoProgressProjectionService:
         now: datetime,
         message_limit: int,
     ) -> bool:
-        if todo.product_collet_id is None:
+        # DSL tasks expose their actual per-root Task facts through dsl_progress;
+        # this legacy single-current-rollout summarizer must not consume them.
+        if todo.product_collet_id is None or todo.mode is TodoMode.PLATFORM_AUTO:
             return False
         actor_id = todo.owner_id or todo.created_by
         context = ActorContext(

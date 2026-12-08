@@ -25,6 +25,7 @@ function formatDateTime(value?: string): string {
 }
 
 function executorName(todo: TodoRecord): string {
+  if (todo.mode === 'platform_auto') return '平台代理';
   if (todo.templateId) return todo.templateName || todo.templateId;
   return todo.botName || todo.botId || '—';
 }

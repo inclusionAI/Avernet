@@ -125,6 +125,9 @@ internal_dependencies:
   - agentclaw.community.plugin_api.database
   - agentclaw.community.plugin_api.task.collaboration
   - agentclaw.community.utils
+  - agentclaw.community.core.task.task_config.repository_protocol
+  - agentclaw.community.kernel.lifecycle
+  - agentclaw.community.log
 ```
 
 ### Change impact
@@ -134,3 +137,62 @@ not by parent Profile engine; a legacy Profile can have a DSL override instance.
 Template grants, platform configuration, host scheduling/skill activation and
 SQL schema must be rolled out together. Test doubles prove local contracts only;
 operators must separately validate target databases and real provider capabilities.
+
+## Todo platform-auto delegation
+
+`ProductProfileService.create_product_collet(..., mode="platform_auto")` accepts
+an ONLINE config@3 Profile in the `todo` namespace. It commits a
+`collaboration_pending_v1` Collet before scheduling Bot I/O; it returns
+`PENDING_MODE`, not proof of execution. The caller may supply only a stable
+`CollaborationOptions(request_id=...)`, not a selected template or bindings.
+An empty rollout query means the decision/admission is still pending. The Todo
+facade creates a name-idempotent namespace Profile; its base inline definition
+is never run before the assistant decision.
+
+The environment-scoped `task_config` row `todo_assistants` must have type `set`
+and contain Bot identifiers (optionally `bot_id:owner_id`) as a JSON array.
+Each attempt samples one distinct entry and resolves its current live owner via
+the existing identity port. There are no hardcoded assistant IDs or credentials.
+The L1 request instructs it to use `context_collab_mode_predict`; that skill
+must already be installed/activated on the assistant. Sending the instruction
+is not evidence of skill activation. Assistant waiting is bounded to 180 seconds.
+
+The exact JSON response is:
+
+```json
+{"schema":"context-collab/mode-prediction@1","template_id":"relay_central","parameters":{}}
+```
+
+Only `relay_central@2`, `relay_distributed@2` and `open_discuss@1` are accepted.
+Parameters use the existing system-template schema; public discussion requires
+explicit mode and participant bounds. Unknown keys, arbitrary DSL and malformed
+parameters are rejected. Invalid/failed/timed-out replies or absent/invalid
+assistant configuration select `relay_central@2` with default parameters. Only
+error **types**, the validated selection, claim fences and recovery trigger are
+audited; no private Bot reply or provider exception text is persisted.
+
+Mode selection and execution admission are separate. A selected mode is retained
+when ONLINE templates, authorization, platform skills or the host are unavailable;
+no legacy execution fallback or implicit template installation occurs. Once
+available, the **same** Collet is admitted and its roots/intents are atomically
+materialized by the DSL runtime. Exact template snapshots and budgets then follow
+the normal immutable DSL contract.
+
+The Todo facade checks the initiating caller's Space access, then uses the
+persisted creator's explicit `platform_auto` delegation for both Profile and
+Collet creation. Scheduler/manual calls by different members therefore share
+one creation receipt; the current Todo-product grant for that creator must still
+permit it. Pending snapshots retain the original trusted actor as an explicit continuation
+of the user's platform delegation (not request-supplied actor data). Background
+and harness recovery bind source `todo_platform_auto`, revalidate the current
+product grant and audit each recovery claim. SQL retains tenant/env throughout.
+A 240-second lease and random fence protect concurrent replicas/late replies;
+only the current fence can commit a decision/admission. Process cancellation
+leaves the pending state available for the next harness retry. The G2 harness
+schedules pending Collets strictly older than five minutes, independently of
+legacy twelve-hour idle rules, with keyset pagination. Already-decided admission
+failures retry without asking again. The same lifecycle tick pumps committed DSL
+intents in the background with a separate scoped keyset cursor and per-Collet
+error isolation, so long-running earlier rows cannot starve later pages. It never
+waits for assistant replies before running
+legacy supervision. Unknown dispatches keep the existing no-resend rule.

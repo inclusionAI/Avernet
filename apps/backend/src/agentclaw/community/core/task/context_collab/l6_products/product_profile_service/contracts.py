@@ -119,7 +119,16 @@ class ProductProfileServiceProtocol(Protocol):
         content: str,
         *,
         collaboration: CollaborationOptions | None = None,
-    ) -> Collet | CollaborationCollet: ...
+        mode: str = "manual",
+    ) -> Collet | CollaborationCollet:
+        """platform_auto persists a delegated pending Collet and returns before Bot IO.
+
+        Only Todo config@3 Profiles support this mode. Collaboration may carry a
+        stable request_id, but not caller-selected execution/bindings. Recovery
+        continues the persisted delegation and rechecks product grants at admission.
+        """
+        ...
+
     @abstractmethod
     async def query_collet_rollout(
         self, collet_id: int, all_rollout: bool = True

@@ -22,6 +22,7 @@ provides:
   - intervention_id
 consumes:
   - ProductProfileServiceProtocol
+  - PendingModeRecovery
   - OpenApiBotDeliveryPort
   - ColletHarnessRepository
 internal_dependencies:
@@ -238,3 +239,21 @@ state changes during queries, exact Stage feedback and lifecycle discovery.
 Activity-port failure and concurrent receipt replay are covered separately in
 `tests/community/core/task/context_collab/product_profile_service/test_interaction_activity.py`.
 The harness module is registered in the module-boundary architecture gate.
+
+## Deferred Todo collaboration-mode recovery
+
+The injected `PendingModeRecovery` port adds an independent strict **>5 minute**
+rule for `collaboration_pending_v1` Collets. Its L6 adapter selects scoped pending
+rows, schedules asynchronous assistant decisions, and resumes already-decided
+admissions without a second prediction. The pure `mode_decision_due` policy is
+shared with the locked claim. Keyset pagination, a bounded process queue and
+persisted 240-second leases/fences keep restarts and replicas safe. This rule
+uses the explicit pending creation instant, not GMT modification/human activity,
+and has no twelve-hour upper cutoff. Exactly five minutes is not yet due.
+
+This recovery is separate from the four legacy intervention kinds: it needs no
+Stage or existing rollout, never calls legacy `interactive`, and cannot dispatch
+before DSL capability admission. Its port only schedules work; slow Bot I/O does
+not block a harness tick. The adapter also pumps committed DSL execution intents.
+See the [owning delegation contract](../../l6_products/collaboration_runtime/README.md#todo-platform-auto-delegation)
+for response format, trusted actor continuation and fail-closed deployment rules.
