@@ -72,6 +72,34 @@ describe('WorkOrderDetailDrawer 审批类补充字段', () => {
     expect(screen.getByText('zhangsan.zs')).toBeInTheDocument();
   });
 
+  it('通知类驳回详情正文保留「拒绝原因」换行', () => {
+    const detail = buildWorkOrder({
+      item_type: 'NOTICE',
+      notification_category: 'NOTICE',
+      event_type: 'HUMAN2BOT_FRIEND_REVIEWED',
+      title: 'Bot 好友申请已驳回',
+      content: '审批人已驳回你添加 Bot「目标Bot」的好友申请。\n拒绝原因：不开放',
+      status: 'REJECTED',
+      apply_reason: null,
+      reviewer_user_id: null,
+      review_remark: '不开放',
+      is_read: true,
+    });
+    render(
+      <WorkOrderDetailDrawer
+        open
+        loading={false}
+        detail={detail}
+        onClose={noop}
+        onNextUnread={noop}
+      />,
+    );
+
+    const body = screen.getByText((_, element) => element?.tagName === 'DIV' && element.textContent === detail.content);
+    expect(body).toHaveClass('whitespace-pre-wrap');
+    expect(body.textContent).toContain('拒绝原因：不开放');
+  });
+
   it('详情(content 为对象)渲染 申请人 / 申请理由 / 合成 content；PENDING 不渲染审批人/审批意见', () => {
     // 真实详情 VO：无 item_type、无顶层 apply_reason/applicant_user_id，content 为结构化对象
     const detail = buildWorkOrder({

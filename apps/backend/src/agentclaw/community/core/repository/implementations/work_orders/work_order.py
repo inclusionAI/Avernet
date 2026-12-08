@@ -75,6 +75,62 @@ from agentclaw.community.plugin_api.database import DatabasePlugin
 _ADMINISTRATOR_ROLES = ("ADMIN", "ADMINISTRATOR")
 
 
+def _friend_result_text(
+    *,
+    is_human_friend: bool,
+    approved: bool,
+    reviewer_display_name: str | None,
+    applicant_identity: str | None,
+    target_bot_name: str,
+    review_remark: str | None,
+) -> str:
+    """Compose PRD v1.1 §3.2 result copy with optional-element fallbacks.
+
+    Human/Bot display names that cannot be resolved are omitted (never
+    rendered as raw ids).  Bot names are strong elements and the caller
+    supplies a Bot-id fallback for the target Bot.
+    """
+
+    approver = (reviewer_display_name or "").strip() or None
+    target = target_bot_name.strip()
+    if is_human_friend:
+        if approved:
+            result = (
+                WorkOrderMessageContent.HUMAN_FRIEND_APPROVED.value.format(
+                    approver_name=approver, target_bot_name=target
+                )
+                if approver
+                else f"你添加 Bot「{target}」的好友申请已通过。"
+            )
+        else:
+            result = (
+                WorkOrderMessageContent.HUMAN_FRIEND_REJECTED.value.format(
+                    approver_name=approver, target_bot_name=target
+                )
+                if approver
+                else f"你添加 Bot「{target}」的好友申请已驳回。"
+            )
+    else:
+        applicant_bot = (applicant_identity or "").strip() or None
+        subject = (
+            f"你的 Bot「{applicant_bot}」添加 Bot「{target}」为好友的申请"
+            if applicant_bot
+            else f"你添加 Bot「{target}」为好友的申请"
+        )
+        if approved:
+            result = (
+                f"{approver}已通过{subject}。" if approver else f"{subject}已通过。"
+            )
+        else:
+            result = (
+                f"{approver}已驳回{subject}。" if approver else f"{subject}已驳回。"
+            )
+    remark = (review_remark or "").strip()
+    if not approved and remark:
+        result = f"{result}\n拒绝原因：{remark}"
+    return result
+
+
 class WorkOrderRepository(
     _AutoApprovalWorkOrderRepository, WorkOrderRepositoryProtocol
 ):
@@ -170,6 +226,9 @@ class WorkOrderRepository(
         review_remark: str | None,
         env: str,
         source_event_type: str | None = None,
+        reviewer_display_name: str | None = None,
+        target_bot_name: str | None = None,
+        applicant_identity: str | None = None,
     ):
         with self._db.transactional_orm_session() as db:
             now = db.execute(select(func.now())).scalar_one()
@@ -346,30 +405,28 @@ class WorkOrderRepository(
                     reviewed_event_type
                     == WorkOrderEventType.HUMAN2BOT_FRIEND_REVIEWED.value
                 )
+                # Unified titles: "Bot 好友申请已通过 / Bot 好友申请已驳回"
                 if target is WorkOrderStatus.APPROVED:
-                    result_title = (
-                        WorkOrderMessageTitle.HUMAN_FRIEND_APPROVED.value
-                        if is_human_friend
-                        else WorkOrderMessageTitle.BOT_FRIEND_APPROVED.value
-                    )
-                    result_text = (
-                        WorkOrderMessageContent.HUMAN_FRIEND_APPROVED.value
-                        if is_human_friend
-                        else WorkOrderMessageContent.BOT_FRIEND_APPROVED.value
-                    )
+                    result_title = WorkOrderMessageTitle.BOT_FRIEND_APPROVED.value
                 else:
-                    result_title = (
-                        WorkOrderMessageTitle.HUMAN_FRIEND_REJECTED.value
-                        if is_human_friend
-                        else WorkOrderMessageTitle.BOT_FRIEND_REJECTED.value
-                    )
-                    result_text = (
-                        WorkOrderMessageContent.HUMAN_FRIEND_REJECTED.value
-                        if is_human_friend
-                        else WorkOrderMessageContent.BOT_FRIEND_REJECTED.value
-                    )
-                result_payload = {"text": result_text}
-                if review_remark is not None:
+                    result_title = WorkOrderMessageTitle.BOT_FRIEND_REJECTED.value
+                # Four-element content assembly per PRD v1.1 §3.2.  The
+                # target Bot name falls back to its id; a missing Human/Bot
+                # display name omits that element instead of leaking an id.
+                bot_name = (target_bot_name or order.biz_id).strip() or order.biz_id
+                result_text = _friend_result_text(
+                    is_human_friend=is_human_friend,
+                    approved=target is WorkOrderStatus.APPROVED,
+                    reviewer_display_name=reviewer_display_name,
+                    applicant_identity=applicant_identity,
+                    target_bot_name=bot_name,
+                    review_remark=review_remark,
+                )
+                result_payload: dict[str, object] = {"text": result_text}
+                if (
+                    target is not WorkOrderStatus.APPROVED
+                    and review_remark is not None
+                ):
                     result_payload["review_remark"] = review_remark
                 result_content = json.dumps(result_payload, ensure_ascii=False)
             db.add(

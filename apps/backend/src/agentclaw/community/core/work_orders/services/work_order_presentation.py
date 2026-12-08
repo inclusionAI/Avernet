@@ -32,6 +32,29 @@ from agentclaw.community.utils.work_no import normalize_work_no_for_lookup
 logger = get_logger()
 
 
+def parse_applicant_bot_id(biz_data: str | None) -> str | None:
+    """Extract the applicant Bot id from a Bot-Bot friend request biz_data."""
+
+    applicant = _business_data(biz_data).get("applicant_actor_id")
+    if isinstance(applicant, str) and applicant:
+        return applicant
+    return None
+
+
+def parse_target_bot_id(biz_data: str | None) -> str | None:
+    """Extract the target Bot id from a friend-request biz_data payload.
+
+    Friend work orders carry ``target_bot_id`` in ``biz_data``; their
+    ``biz_id`` is the permission-request id (and must not be rendered as a
+    Bot name).
+    """
+
+    target = _business_data(biz_data).get("target_bot_id")
+    if isinstance(target, str) and target:
+        return target
+    return None
+
+
 class WorkOrderPresentationRefresher:
     """Rebuild aged work-order display copy at read time; never persists."""
 

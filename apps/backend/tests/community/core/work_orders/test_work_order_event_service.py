@@ -48,6 +48,7 @@ def test_friend_approval_calls_callback_before_local_persistence() -> None:
     callbacks = MagicMock(spec=WorkOrderDecisionCallbackDispatcher)
     callbacks.requires_callback.return_value = True
     service, repository, _, _, _ = _service(decision_callbacks=callbacks)
+    service._bots.get_by_id.return_value = None
     context = _friend_context()
     repository.get_detail.return_value = _detail().model_copy(
         update={"work_order": context.work_order}
@@ -96,6 +97,9 @@ def test_friend_approval_calls_callback_before_local_persistence() -> None:
             decision=WorkOrderDecision.APPROVED,
             review_remark=None,
             env="dev",
+            reviewer_display_name=None,
+            target_bot_name=None,
+            applicant_identity=None,
         )
     )
 

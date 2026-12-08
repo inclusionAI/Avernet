@@ -41,4 +41,21 @@ describe('NotificationItem', () => {
     const content = screen.getByText((_, element) => element?.tagName === 'P' && element.textContent === item.content);
     expect(content).toHaveClass('whitespace-pre-wrap', 'break-words', 'line-clamp-2');
   });
+
+  it('好友申请驳回通知在预览中保留拒绝原因换行', () => {
+    const rejected: NotificationSummary = {
+      ...item,
+      title: 'Bot 好友申请已驳回',
+      content: '审批人已驳回你添加 Bot「目标Bot」的好友申请。\n拒绝原因：不开放',
+      eventType: 'HUMAN2BOT_FRIEND_REVIEWED',
+    };
+    render(<NotificationItem item={rejected} />);
+
+    const content = screen.getByText(
+      (_, element) =>
+        element?.tagName === 'P' && element.textContent === rejected.content,
+    );
+    expect(content).toHaveClass('whitespace-pre-wrap');
+    expect(content.textContent).toContain('拒绝原因：不开放');
+  });
 });

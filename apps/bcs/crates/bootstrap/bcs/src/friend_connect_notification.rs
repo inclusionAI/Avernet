@@ -196,33 +196,69 @@ fn title_for(kind: FriendConnectNotificationKind, applicant_actor_id: &str) -> &
     }
 }
 
+fn is_bot_applicant(actor_id: &str) -> bool {
+    !is_human_actor(actor_id)
+}
+
 fn content_for(command: &FriendConnectNotificationCommand) -> String {
-    // Prefer the resolved display names (a human nick name / a bot name); fall
-    // back to the raw actor ids when a name could not be resolved.
-    let applicant = command
-        .applicant_name
-        .as_deref()
-        .unwrap_or(&command.applicant_actor_id);
     let target = command
         .target_bot_name
         .as_deref()
         .unwrap_or(&command.target_bot_id);
+    let is_bot = is_bot_applicant(&command.applicant_actor_id);
     match command.kind {
-        FriendConnectNotificationKind::ApprovalRequested => format!(
-            "{}申请添加你的 Bot「{}」为好友，请及时处理。",
-            applicant, target
-        ),
-        FriendConnectNotificationKind::AutoApproved => format!(
-            "{}与 Bot「{}」的好友申请已自动通过。",
-            applicant, target
-        ),
-        FriendConnectNotificationKind::Reviewed => format!(
-            "{}与 Bot「{}」的好友申请已处理。",
-            applicant, target
-        ),
+        FriendConnectNotificationKind::ApprovalRequested => {
+            if is_bot {
+                // Bot-Bot: "{owner}的 Bot「{applicant_bot}」申请添加你的 Bot「{target}」为好友，请及时处理。"
+                let applicant_bot_name = command
+                    .applicant_name
+                    .as_deref()
+                    .unwrap_or(&command.applicant_actor_id);
+                if let Some(ref owner_name) = command.applicant_owner_name {
+                    format!(
+                        "{}的 Bot「{}」申请添加你的 Bot「{}」为好友，请及时处理。",
+                        owner_name, applicant_bot_name, target
+                    )
+                } else {
+                    format!(
+                        "Bot「{}」申请添加你的 Bot「{}」为好友，请及时处理。",
+                        applicant_bot_name, target
+                    )
+                }
+            } else {
+                // Human-Bot: "{applicant}申请添加你的 Bot「{target}」为好友，请及时处理。"
+                // Omit the applicant element when the display name could not be
+                // resolved (do NOT fall back to the raw id).
+                match command.applicant_name.as_deref() {
+                    Some(name) if !name.is_empty() => format!(
+                        "{}申请添加你的 Bot「{}」为好友，请及时处理。",
+                        name, target
+                    ),
+                    _ => format!("申请添加你的 Bot「{}」为好友，请及时处理。", target),
+                }
+            }
+        }
+        FriendConnectNotificationKind::AutoApproved => {
+            let applicant = command
+                .applicant_name
+                .as_deref()
+                .unwrap_or(&command.applicant_actor_id);
+            format!("{}与 Bot「{}」的好友申请已自动通过。", applicant, target)
+        }
+        FriendConnectNotificationKind::Reviewed => {
+            let applicant = command
+                .applicant_name
+                .as_deref()
+                .unwrap_or(&command.applicant_actor_id);
+            format!("{}与 Bot「{}」的好友申请已处理。", applicant, target)
+        }
         // `target` is the managed Bot whose Owner performed the removal;
         // `applicant` is the removed friend (human or friend Bot).
         FriendConnectNotificationKind::RemovedByOwner => {
+            let applicant = command
+                .applicant_name
+                .as_deref()
+                .unwrap_or(&command.applicant_actor_id);
             if is_human_actor(&command.applicant_actor_id) {
                 format!(
                     "Bot「{}」的管理者已将你移出其好友名单，好友关系已解除。",
@@ -420,6 +456,7 @@ mod tests {
                 applicant_name: None,
                 target_bot_name: None,
                 applicant_user_id: None,
+            applicant_owner_name: None,
             })
             .await
             .expect("empty recipients should short-circuit");
@@ -451,6 +488,7 @@ mod tests {
             applicant_name: None,
             target_bot_name: None,
             applicant_user_id: None,
+            applicant_owner_name: None,
         };
         let payload = FriendWorkOrderEventRequest::from_command(&command);
         let request = adapter
@@ -487,6 +525,7 @@ mod tests {
                 applicant_name: None,
                 target_bot_name: None,
                 applicant_user_id: None,
+            applicant_owner_name: None,
             })
             .await;
         assert!(matches!(result, Err(ServiceError::InternalError(message)) if message.contains("friend work-order create request failed")));
@@ -506,6 +545,7 @@ mod tests {
             applicant_name: None,
             target_bot_name: None,
             applicant_user_id: None,
+            applicant_owner_name: None,
         });
         let url = reqwest::Url::parse(
             "https://backend.example.com/api/v1/work-orders/events",
@@ -524,6 +564,7 @@ mod tests {
             applicant_name: None,
             target_bot_name: None,
             applicant_user_id: None,
+            applicant_owner_name: None,
         };
         let error = friend_work_order_non_success_error(
             reqwest::StatusCode::UNPROCESSABLE_ENTITY,
@@ -541,7 +582,7 @@ mod tests {
         assert_eq!(
             logged_payload["content"],
             serde_json::json!({
-                "text": "human_1001申请添加你的 Bot「bot_2001」为好友，请及时处理。"
+                "text": "申请添加你的 Bot「bot_2001」为好友，请及时处理。"
             })
         );
         assert_eq!(logged_payload["approver_user_ids"], serde_json::json!(["user_2001"]));
@@ -561,6 +602,7 @@ mod tests {
             applicant_name: None,
             target_bot_name: None,
             applicant_user_id: None,
+            applicant_owner_name: None,
         });
 
         assert_eq!(payload.event_category, "APPROVAL");
@@ -575,7 +617,7 @@ mod tests {
         assert_eq!(
             payload.content,
             Some(serde_json::json!({
-                "text": "human_1001申请添加你的 Bot「bot_2001」为好友，请及时处理。"
+                "text": "申请添加你的 Bot「bot_2001」为好友，请及时处理。"
             }))
         );
         assert_eq!(
@@ -604,6 +646,7 @@ mod tests {
             applicant_name: None,
             target_bot_name: None,
             applicant_user_id: None,
+            applicant_owner_name: None,
         });
 
         let serialized = serde_json::to_value(&payload).expect("serialize payload");
@@ -611,7 +654,7 @@ mod tests {
         assert_eq!(
             serialized["content"],
             serde_json::json!({
-                "text": "human_1001申请添加你的 Bot「bot_2001」为好友，请及时处理。"
+                "text": "申请添加你的 Bot「bot_2001」为好友，请及时处理。"
             })
         );
         assert_eq!(
@@ -635,6 +678,7 @@ mod tests {
             applicant_name: None,
             target_bot_name: None,
             applicant_user_id: None,
+            applicant_owner_name: None,
         });
 
         assert_eq!(payload.event_category, "NOTICE");
@@ -659,6 +703,7 @@ mod tests {
             applicant_name: None,
             target_bot_name: None,
             applicant_user_id: None,
+            applicant_owner_name: None,
         });
 
         assert_eq!(payload.event_category, "APPROVAL");
@@ -672,7 +717,7 @@ mod tests {
         assert_eq!(
             payload.content,
             Some(serde_json::json!({
-                "text": "bot_1001申请添加你的 Bot「bot_2001」为好友，请及时处理。"
+                "text": "Bot「bot_1001」申请添加你的 Bot「bot_2001」为好友，请及时处理。"
             }))
         );
         // The Bot applicant still travels as the Bot actor id.
@@ -700,6 +745,57 @@ mod tests {
     }
 
     #[test]
+    fn bot_to_bot_pending_payload_renders_owner_and_bot_display_names() {
+        let payload = FriendWorkOrderEventRequest::from_command(&FriendConnectNotificationCommand {
+            kind: FriendConnectNotificationKind::ApprovalRequested,
+            env: "dev".to_string(),
+            request_ids: vec!["4".to_string()],
+            applicant_actor_id: "bot_1001".to_string(),
+            target_bot_id: "bot_2001".to_string(),
+            recipient_user_ids: vec!["user_2001".to_string()],
+            message: Some("bot-to-bot".to_string()),
+            request_auth: None,
+            applicant_name: Some("申请Bot".to_string()),
+            target_bot_name: Some("目标Bot".to_string()),
+            applicant_user_id: None,
+            applicant_owner_name: Some("归属人".to_string()),
+        });
+
+        assert_eq!(payload.title, "好友申请待审批");
+        assert_eq!(
+            payload.content,
+            Some(serde_json::json!({
+                "text": "归属人的 Bot「申请Bot」申请添加你的 Bot「目标Bot」为好友，请及时处理。"
+            }))
+        );
+    }
+
+    #[test]
+    fn human_pending_payload_renders_resolved_applicant_name() {
+        let payload = FriendWorkOrderEventRequest::from_command(&FriendConnectNotificationCommand {
+            kind: FriendConnectNotificationKind::ApprovalRequested,
+            env: "dev".to_string(),
+            request_ids: vec!["1".to_string()],
+            applicant_actor_id: "human_1001".to_string(),
+            target_bot_id: "bot_2001".to_string(),
+            recipient_user_ids: vec!["user_2001".to_string()],
+            message: None,
+            request_auth: None,
+            applicant_name: Some("李四".to_string()),
+            target_bot_name: Some("目标Bot".to_string()),
+            applicant_user_id: None,
+            applicant_owner_name: None,
+        });
+
+        assert_eq!(
+            payload.content,
+            Some(serde_json::json!({
+                "text": "李四申请添加你的 Bot「目标Bot」为好友，请及时处理。"
+            }))
+        );
+    }
+
+    #[test]
     fn bot_pending_payload_ignores_residual_creator_values() {
         // Even when the command still carries a residual historical
         // creator value, a Bot applicant never maps it into the Human
@@ -716,6 +812,7 @@ mod tests {
             applicant_name: None,
             target_bot_name: None,
             applicant_user_id: Some("152819".to_string()),
+            applicant_owner_name: None,
         });
         assert_eq!(payload.applicant_user_id, None);
         let serialized = serde_json::to_value(&payload).expect("serialize payload");
@@ -736,6 +833,7 @@ mod tests {
             applicant_name: None,
             target_bot_name: None,
             applicant_user_id: None,
+            applicant_owner_name: None,
         });
 
         assert_eq!(payload.event_type, "HUMAN2BOT_FRIEND_APPLIED");
@@ -759,6 +857,7 @@ mod tests {
             applicant_name: None,
             target_bot_name: None,
             applicant_user_id: None,
+            applicant_owner_name: None,
         });
 
         assert_eq!(payload.event_category, "NOTICE");
@@ -792,6 +891,7 @@ mod tests {
             applicant_name: Some("李四".to_string()),
             target_bot_name: Some("本地代码专家".to_string()),
             applicant_user_id: None,
+            applicant_owner_name: None,
         });
 
         assert_eq!(payload.event_category, "NOTICE");
@@ -834,6 +934,7 @@ mod tests {
             applicant_name: Some("好友助手".to_string()),
             target_bot_name: Some("本地代码专家".to_string()),
             applicant_user_id: None,
+            applicant_owner_name: None,
         });
 
         assert_eq!(payload.event_category, "NOTICE");
@@ -862,6 +963,7 @@ mod tests {
             applicant_name: None,
             target_bot_name: Some("本地代码专家".to_string()),
             applicant_user_id: None,
+            applicant_owner_name: None,
         });
         assert_eq!(
             payload.content,
@@ -886,6 +988,7 @@ mod tests {
             applicant_name: None,
             target_bot_name: None,
             applicant_user_id: Some("447147".to_string()),
+            applicant_owner_name: None,
         });
         let serialized = serde_json::to_value(&payload).expect("serialize payload");
         assert!(
@@ -931,6 +1034,7 @@ mod tests {
             applicant_name: Some("李四".to_string()),
             target_bot_name: Some("本地代码专家".to_string()),
             applicant_user_id: None,
+            applicant_owner_name: None,
         });
         assert_eq!(payload.title, "好友申请待审批");
         assert_eq!(
@@ -955,6 +1059,7 @@ mod tests {
             applicant_name: Some("李四".to_string()),
             target_bot_name: None,
             applicant_user_id: None,
+            applicant_owner_name: None,
         });
         assert_eq!(
             payload.content,
@@ -978,6 +1083,7 @@ mod tests {
             applicant_name: Some("李四".to_string()),
             target_bot_name: Some("本地代码专家".to_string()),
             applicant_user_id: None,
+            applicant_owner_name: None,
         });
         assert_eq!(payload.title, "好友申请已自动通过");
         assert_eq!(
