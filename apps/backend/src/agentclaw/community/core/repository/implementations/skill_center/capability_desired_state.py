@@ -10,6 +10,10 @@ from __future__ import annotations
 from collections.abc import Callable
 from contextvars import ContextVar
 
+from agentclaw.community.core.skill_center.default_skill_allowlist import (
+    DefaultSkillAllowlistConfig,
+    DefaultSkillEligibility,
+)
 from agentclaw.community.core.repository.implementations.skill_center.bot_mutation_fence import (
     SkillBatchTransactions,
     find_capability_bot,
@@ -19,6 +23,7 @@ from agentclaw.community.core.repository.implementations.skill_center.bot_mutati
 )
 
 from injector import inject
+
 from sqlalchemy import and_, or_
 from sqlalchemy.orm import Session
 
@@ -93,6 +98,9 @@ from .cli_control_plane import CliControlPlaneCommands, cli_members
 from .cli_delivery_model import stage_cli_deliveries
 
 
+
+
+
 class CapabilityDesiredStateRepository(
     ApplySkillSetCommands,
     CliControlPlaneCommands,
@@ -108,9 +116,15 @@ class CapabilityDesiredStateRepository(
     """SkillSet Membership and Installation UoW; lifecycle edits preserve overrides."""
 
     @inject
-    def __init__(self, db: DatabasePlugin) -> None:
+    def __init__(
+        self, db: DatabasePlugin, allowlist: DefaultSkillAllowlistConfig | None = None
+    ) -> None:
         self._db = db
+        self._allowlist = allowlist
         self._batch_session = ContextVar("skill_batch_session", default=None)
+        self._batch_skill_eligibility: ContextVar[dict[tuple[str, str], DefaultSkillEligibility] | None] = (
+            ContextVar("batch_skill_eligibility", default=None)
+        )
 
     def commit_capability_mutation(
         self, *, bot_id: str, entity_id: str,
@@ -324,43 +338,6 @@ class CapabilityDesiredStateRepository(
             members.delete(synchronize_session=False)
             session.delete(row)
 
-    def list_skills(
-        self, *, bot_id: str, owner_id: str, set_id: str, engine_type: str | None = None,
-        default_engine_types: tuple[str, ...] | None = None,
-    ) -> list[dict]:
-        with self._db.orm_session() as session:
-            row = self._set(
-                session, bot_id=bot_id, owner_id=owner_id, set_id=set_id, engine_type=engine_type,
-                default_engine_types=default_engine_types,
-            )
-            rows = (
-                self._scope(session.query(Skill), Skill)
-                .join(SkillSetSkill, SkillSetSkill.skill_id == Skill.id)
-                .filter(SkillSetSkill.skill_set_id == row.id)
-                .order_by(Skill.id)
-                .all()
-            )
-            if row.is_default:
-                excluded = default_exclusions.excluded_skill_ids(
-                    session, bot_id=bot_id, owner_id=owner_id, set_id=int(row.id)
-                )
-                rows = [skill for skill in rows if int(skill.id) not in excluded]
-            return [
-                {
-                    "id": str(skill.id),
-                    "name": skill.name,
-                    "description": skill.description,
-                    "category": skill.category,
-                    "git_path": skill.git_path,
-                    "tags": skill.tags if isinstance(skill.tags, list) else [],
-                    "status": skill.status,
-                    "version": skill.version,
-                    "skill_uuid": skill.skill_uuid,
-                    "source_type": skill.source_type,
-                }
-                for skill in rows
-            ]
-
     def resolve_legacy_skill_id(self, *, bot_id: str, identifier: str) -> str:
         """Resolve the historical ID/name/git-path batch wire to a stable ID."""
         with self._db.orm_session() as session:
@@ -396,9 +373,11 @@ class CapabilityDesiredStateRepository(
     ) -> DesiredStateMutation:
         with self._skill_mutation_session() as session:
             lock_bot_capabilities(session, bot_id=bot_id, entity_id=owner_id)
-            excluded_default_ids = default_exclusions.lock_skill_exclusions(
-                session, bot_id=bot_id, owner_id=owner_id,
-                skill_id=int(skill_id),
+            eligibility = self._locked_default_skill_eligibility(
+                session, bot_id=bot_id, owner_id=owner_id, env=get_current_env(),
+            )
+            default_exclusions.lock_skill_exclusions(
+                session, bot_id=bot_id, owner_id=owner_id, skill_id=int(skill_id),
             )
             row = self._set(
                 session,
@@ -452,53 +431,35 @@ class CapabilityDesiredStateRepository(
                 engine_type=engine_type,
                 default_engine_types=default_engine_types,
             )
-            excluded_default_ids &= {
-                int(candidate.id) for candidate in bot_sets if candidate.is_default
-            }
-            reachable_ids = {int(candidate.id) for candidate in bot_sets} - {
-                int(row.id)
-            }
-            identity = [SkillSetSkill.skill_id == skill.id]
-            if skill.skill_uuid:
-                identity.append(SkillSetSkill.skill_uuid == skill.skill_uuid)
-            memberships = (
-                self._scope(session.query(SkillSetSkill), SkillSetSkill)
-                .filter(
-                    SkillSetSkill.skill_set_id.in_(reachable_ids),
-                    or_(*identity),
-                )
-                .all()
-                if reachable_ids
-                else []
+            reachable_ids = {int(candidate.id) for candidate in bot_sets} - {int(row.id)}
+            references = self._skill_referencing_set_ids(
+                session, skill_id=int(skill.id), skill_uuid=skill.skill_uuid
             )
-            conflicting_memberships = [
-                member for member in memberships
-                if int(member.skill_set_id) not in excluded_default_ids
+            conflicting_sets = [
+                candidate for candidate in bot_sets
+                if int(candidate.id) in references & reachable_ids
+                and (
+                    not candidate.is_default
+                    or self._default_set_claims_skill(
+                        session, candidate, skill, bot_id, owner_id, eligibility
+                    )
+                )
             ]
-            # Installation is the effective-capability SSOT, not its
-            # provenance.  An active Default/ordinary Set legitimately
-            # materializes an Installation row, so row existence alone must
-            # not turn a Set-managed Skill into a Direct-active Skill.
             active_set_claim = self._has_active_skill_set_claim(
-                session,
-                bot_sets=bot_sets,
-                membership_set_ids={int(item.skill_set_id) for item in memberships},
-                skill_id=int(skill.id),
-                bot_id=bot_id,
-                owner_id=owner_id,
+                session, bot_sets=conflicting_sets, skill_id=int(skill.id),
+                bot_id=bot_id, owner_id=owner_id, eligibility=eligibility,
+                source=old.installation_sources.get(int(skill.id)),
             )
             require_can_join_set(
-                is_directly_active=(
-                    skill.id in old.installations
-                    and not active_set_claim
-                ),
-                is_in_another_set=bool(conflicting_memberships),
+                is_directly_active=skill.id in old.installations and not active_set_claim,
+                is_in_another_set=bool(conflicting_sets),
             )
             self._require_unique_runtime_names(
                 session,
                 bot_id=bot_id,
                 owner_id=owner_id,
                 candidate_ids={int(skill.id)},
+                eligibility=eligibility,
                 extra_ids=self._member_ids(session, {int(row.id)}),
                 engine_type=engine_type,
                 default_engine_types=default_engine_types,
@@ -593,7 +554,9 @@ class CapabilityDesiredStateRepository(
                     bot_id=bot_id,
                     owner_id=owner_id,
                     env=get_current_env(),
-                    skill_ids=retired,
+                    skill_ids=retired - skill_installations.direct_ids(
+                        session, bot_id=bot_id, owner_id=owner_id, env=get_current_env(),
+                    ),
                 )
             session.flush()
             # Candidates for release, not a verdict: another Skill or the
@@ -622,6 +585,9 @@ class CapabilityDesiredStateRepository(
     ) -> DesiredStateMutation:
         with self._skill_mutation_session() as session:
             bot = require_locked_capability_bot(session, bot_id=bot_id, entity_id=owner_id)
+            eligibility = self._locked_default_skill_eligibility(
+                session, bot_id=bot_id, owner_id=owner_id, env=get_current_env(),
+            )
             row = self._set(
                 session,
                 bot_id=bot_id,
@@ -677,6 +643,7 @@ class CapabilityDesiredStateRepository(
                 self._require_unique_runtime_names(
                     session, bot_id=bot_id, owner_id=owner_id, candidate_ids=ids,
                     engine_type=engine_type, default_engine_types=default_engine_types,
+                    eligibility=eligibility,
                 )
                 for skill_id in sorted(ids):
                     skill_installations.install(
@@ -701,7 +668,9 @@ class CapabilityDesiredStateRepository(
                     bot_id=bot_id,
                     owner_id=owner_id,
                     env=get_current_env(),
-                    skill_ids=retired,
+                    skill_ids=retired - skill_installations.direct_ids(
+                        session, bot_id=bot_id, owner_id=owner_id, env=get_current_env(),
+                    ),
                 )
                 mcp_installations.uninstall(
                     session,

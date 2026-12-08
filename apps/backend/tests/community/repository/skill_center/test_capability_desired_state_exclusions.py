@@ -10,6 +10,8 @@ from agentclaw.community.core.models.skill import (
     SkillSetSkill,
 )
 from agentclaw.community.core.models.space_skill import SkillVersion
+from agentclaw.community.core.models.skill_installation_source import SkillInstallationSourceKind
+from agentclaw.community.core.repository.implementations.skill_center.tables import skill_installations
 from agentclaw.community.core.models.mcp import (
     BotMCPConfig,
     BotMCPInstallation,
@@ -441,11 +443,11 @@ def test_excluding_an_unresolvable_member_still_retires_its_installation():
                     skill_set_id=default.id, skill_id=offline.id,
                     skill_uuid="offline-uuid", env="dev",
                 ),
-                BotSkillInstallation(
-                    bot_id="bot", owner_id="owner", skill_id=offline.id,
-                    env="dev",
-                ),
             ]
+        )
+        skill_installations.install(
+            session, bot_id="bot", owner_id="owner", skill_id=int(offline.id), env="dev",
+            source_kind=SkillInstallationSourceKind.DEFAULT, source_set_id=int(default.id),
         )
 
     excluded = repository.exclude_default_skill(

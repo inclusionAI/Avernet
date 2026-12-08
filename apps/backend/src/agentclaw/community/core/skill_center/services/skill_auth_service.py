@@ -10,6 +10,13 @@ from typing import Any
 
 from injector import inject
 
+from agentclaw.community.core.repository.protocols.bot import BotRepository
+from agentclaw.community.core.skill_center.default_skill_allowlist import (
+    DefaultSkillAllowlistConfig,
+    DefaultSkillEligibility,
+    UNRESTRICTED,
+    is_platform_default,
+)
 from agentclaw.community.core.mcp.services.auth_service import MCPAuthService
 from agentclaw.community.core.repository.protocols.skill_center import (
     SkillRepository,
@@ -43,12 +50,16 @@ class SkillAuthService(SkillAuthServiceProtocol):
         skill_version_repo: SkillVersionRepositoryProtocol,
         mcp_center: MCPCenterPlugin,
         mcp_auth_service: MCPAuthService,
+        default_skill_allowlist: DefaultSkillAllowlistConfig = None,
+        bot_repo: BotRepository = None,
     ):
         self.skill_repo = skill_repo
         self.skill_set_repo = skill_set_repo
         self.skill_version_repo = skill_version_repo
         self.mcp_center = mcp_center
         self.mcp_auth_service = mcp_auth_service
+        self._default_skill_allowlist = default_skill_allowlist
+        self._bot_repo = bot_repo
 
     # ----------------------------------------------------------
     # 内部方法
@@ -264,7 +275,7 @@ class SkillAuthService(SkillAuthServiceProtocol):
     # ----------------------------------------------------------
 
     def _collect_bot_mcp_codes(
-        self, bot_id: str
+        self, bot_id: str, *, entity_id: str
     ) -> tuple[list[dict], list[str]]:
         """获取 bot 下所有 skill_set 并汇总去重的 MCP server_code。
 
@@ -287,6 +298,24 @@ class SkillAuthService(SkillAuthServiceProtocol):
         if not skill_sets:
             raise ValueError(f"No skill_set found for bot: {bot_id}")
 
+        def platform_default(item: dict) -> bool:
+            # SkillSetRepository projects an empty bolt_id as "default".
+            bolt_id = item.get("bolt_id")
+            return is_platform_default(
+                item.get("is_default"), item.get("user_id"),
+                None if bolt_id == "default" else bolt_id,
+            )
+
+        eligibility = UNRESTRICTED
+        if self._default_skill_allowlist is not None and any(map(platform_default, skill_sets)):
+            snapshot = self._default_skill_allowlist.load()
+            if snapshot.rules:
+                bot = (
+                    self._bot_repo.get_by_id_and_entity(bot_id, entity_id)
+                    if self._bot_repo is not None else None
+                )
+                eligibility = DefaultSkillEligibility(snapshot, (bot or {}).get("owner_id") or "")
+
         seen: set[str] = set()
         all_codes: list[str] = []
 
@@ -303,6 +332,8 @@ class SkillAuthService(SkillAuthServiceProtocol):
 
             # 路径 2: skill_set 内 skill 的 mcp_dependencies
             skills = self.skill_set_repo.get_skills_in_set(ss_id)
+            if eligibility.snapshot.rules and platform_default(ss):
+                skills = [skill for skill in (skills or []) if eligibility.is_allowed(int(skill["id"]))]
             for sk in (skills or []):
                 for code in self._effective_server_codes(sk):
                     if code not in seen:
@@ -331,7 +362,7 @@ class SkillAuthService(SkillAuthServiceProtocol):
                 }
             }
         """
-        _skill_sets, server_codes = self._collect_bot_mcp_codes(bot_id)
+        _skill_sets, server_codes = self._collect_bot_mcp_codes(bot_id, entity_id=user_id)
 
         if not server_codes:
             return {
@@ -395,7 +426,7 @@ class SkillAuthService(SkillAuthServiceProtocol):
             }
         """
 
-        _skill_sets, server_codes = self._collect_bot_mcp_codes(bot_id)
+        _skill_sets, server_codes = self._collect_bot_mcp_codes(bot_id, entity_id=user_id)
 
         if not server_codes:
             return {

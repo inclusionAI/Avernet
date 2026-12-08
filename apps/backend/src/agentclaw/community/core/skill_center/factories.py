@@ -39,6 +39,7 @@ from agentclaw.community.core.repository.protocols.skill_center import SkillRepo
 from agentclaw.community.core.repository.protocols.skill_center import (
     SkillSetRepository,
 )
+from agentclaw.community.core.skill_center.default_skill_allowlist import DefaultSkillAllowlistConfig
 from agentclaw.community.core.skill_center.capability_state_contract import (
     BotCapabilityStateReaderProtocol,
 )
@@ -707,6 +708,7 @@ class SkillSetServiceFactory(SkillSetServiceFactoryProtocol):
         ],
         ext_info_provider: Callable[[str], Mapping[str, Any] | None] | None = None,
         reader: BotCapabilityStateReaderProtocol | None = None,
+        default_skill_allowlist: DefaultSkillAllowlistConfig | None = None,
     ) -> None:
         self._skill_repo = skill_repo
         self._skill_set_repo = skill_set_repo
@@ -722,6 +724,7 @@ class SkillSetServiceFactory(SkillSetServiceFactoryProtocol):
         self._pool_layout_paths = pool_layout_paths
         self._ext_info_provider = ext_info_provider
         self._reader = reader
+        self._default_skill_allowlist = default_skill_allowlist
 
     def initialize_installations(
         self,
@@ -872,6 +875,7 @@ class SkillSetServiceFactory(SkillSetServiceFactoryProtocol):
             path_factory=self._path_factory,
             pool_layout_paths=self._pool_layout_paths,
             reader=self._reader,
+            default_skill_allowlist=self._default_skill_allowlist,
         )
 
 

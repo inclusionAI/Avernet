@@ -8,6 +8,8 @@ from agentclaw.community.core.models.skill import (
     SkillSet,
     SkillSetSkill,
 )
+from agentclaw.community.core.models.skill_installation_source import SkillInstallationSourceKind
+from agentclaw.community.core.repository.implementations.skill_center.tables import skill_installations
 from agentclaw.community.core.models.mcp import (
     BotMCPInstallation,
     SkillSetMCPServer,
@@ -61,19 +63,21 @@ def test_a_default_skill_member_requires_exclusion_to_join_an_ordinary_set(exclu
         session.add_all([
             SkillSetSkill(skill_set_id=default_set.id, skill_id=member.id, env="dev"),
             SkillSetSkill(skill_set_id=default_set.id, skill_id=excluded_skill.id, env="dev"),
-            BotSkillInstallation(
-                bot_id="bot", owner_id="owner", skill_id=member.id, env="dev"
-            ),
         ])
+        skill_installations.install(
+            session, bot_id="bot", owner_id="owner", skill_id=int(member.id), env="dev",
+            source_kind=SkillInstallationSourceKind.DEFAULT, source_set_id=int(default_set.id),
+        )
         if excluded:
             session.add(DefaultSkillsetSkillExclusion(
                 user_id="owner", bot_id="bot",
                 skill_set_id=int(default_set.id), skill_id=int(excluded_skill.id),
             ))
         else:
-            session.add(BotSkillInstallation(
-                bot_id="bot", owner_id="owner", skill_id=excluded_skill.id, env="dev"
-            ))
+            skill_installations.install(
+                session, bot_id="bot", owner_id="owner", skill_id=int(excluded_skill.id), env="dev",
+                source_kind=SkillInstallationSourceKind.DEFAULT, source_set_id=int(default_set.id),
+            )
 
     repository = CapabilityDesiredStateRepository(db)
 

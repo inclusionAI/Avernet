@@ -7,14 +7,16 @@ from typing import Any
 
 from injector import inject
 
-from agentclaw.community.core.common_config.models import CommonConfigRecord
+from agentclaw.community.core.common_config.models import (
+    CommonConfigRecord,
+    is_default_skill_allowlist_key,
+)
 from agentclaw.community.core.repository.protocols.config import CommonConfigRepositoryProtocol
 from agentclaw.community.log import get_logger
 from agentclaw.community.core.common_config.common_config_service_protocol import CommonConfigServiceProtocol
 
 
 logger = get_logger()
-_PROTECTED_CONFIG_KEYS = {("skills_pool", "layout_rollout")}
 
 
 class CommonConfigService(CommonConfigServiceProtocol):
@@ -64,7 +66,9 @@ class CommonConfigService(CommonConfigServiceProtocol):
         business_code: str,
         param_code: str,
     ) -> None:
-        if (business_code, param_code) in _PROTECTED_CONFIG_KEYS:
+        if is_default_skill_allowlist_key(business_code, param_code):
+            raise ValueError("Default Skill allowlist must use its operator API")
+        if (business_code.strip().casefold(), param_code.strip().casefold()) == ("skills_pool", "layout_rollout"):
             raise ValueError(
                 "skills_pool layout rollout must use its operator API"
             )
@@ -88,6 +92,34 @@ class CommonConfigService(CommonConfigServiceProtocol):
                 param_code=str(updates.get("param_code", record.param_code)),
             )
 
+    def _ensure_config_key_write_allowed(
+        self, *, business_code: str, param_code: str, env: str
+    ) -> None:
+        self._ensure_generic_write_allowed(
+            business_code=business_code, param_code=param_code
+        )
+        record = self._repo.get_by_biz_param(
+            business_code=business_code, param_code=param_code, env=env
+        )
+        if record is not None:
+            self._ensure_generic_write_allowed(
+                business_code=record.business_code, param_code=record.param_code
+            )
+
+    def _get_public_record(
+        self, *, business_code: str, param_code: str, env: str
+    ) -> CommonConfigRecord | None:
+        if is_default_skill_allowlist_key(business_code, param_code):
+            return None
+        record = self._repo.get_by_biz_param(
+            business_code=business_code, param_code=param_code, env=env
+        )
+        if record is not None and is_default_skill_allowlist_key(
+            record.business_code, record.param_code
+        ):
+            return None
+        return record
+
     @staticmethod
     def _normalize_enable(enable: str) -> str:
         if enable not in ("0", "1"):
@@ -110,7 +142,7 @@ class CommonConfigService(CommonConfigServiceProtocol):
         env: str,
         only_enabled: bool = False,
     ) -> dict[str, Any] | None:
-        record = self._repo.get_by_biz_param(
+        record = self._get_public_record(
             business_code=business_code, param_code=param_code, env=env
         )
         if record is None:
@@ -128,7 +160,7 @@ class CommonConfigService(CommonConfigServiceProtocol):
         default: Any = None,
         only_enabled: bool = True,
     ) -> Any:
-        record = self._repo.get_by_biz_param(
+        record = self._get_public_record(
             business_code=business_code, param_code=param_code, env=env
         )
         if record is None:
@@ -166,7 +198,13 @@ class CommonConfigService(CommonConfigServiceProtocol):
             "total": total,
             "page_num": page_num,
             "page_size": page_size,
-            "items": [self._to_dict(record) for record in records],
+            "items": [
+                self._to_dict(record)
+                for record in records
+                if not is_default_skill_allowlist_key(
+                    record.business_code, record.param_code
+                )
+            ],
         }
 
     def create_config(
@@ -181,9 +219,8 @@ class CommonConfigService(CommonConfigServiceProtocol):
         ext_info: Any = None,
         env: str,
     ) -> int:
-        self._ensure_generic_write_allowed(
-            business_code=business_code,
-            param_code=param_code,
+        self._ensure_config_key_write_allowed(
+            business_code=business_code, param_code=param_code, env=env
         )
         enable = self._normalize_enable(enable)
         config_id = self._repo.create_config(
@@ -229,9 +266,8 @@ class CommonConfigService(CommonConfigServiceProtocol):
         ext_info: Any = None,
         env: str,
     ) -> int:
-        self._ensure_generic_write_allowed(
-            business_code=business_code,
-            param_code=param_code,
+        self._ensure_config_key_write_allowed(
+            business_code=business_code, param_code=param_code, env=env
         )
         enable = self._normalize_enable(enable)
         config_id = self._repo.upsert_config(
@@ -265,9 +301,8 @@ class CommonConfigService(CommonConfigServiceProtocol):
             self._ensure_config_id_write_allowed(config_id)
             return self._repo.delete_config(config_id=config_id)
         if business_code and param_code and env:
-            self._ensure_generic_write_allowed(
-                business_code=business_code,
-                param_code=param_code,
+            self._ensure_config_key_write_allowed(
+                business_code=business_code, param_code=param_code, env=env
             )
             return self._repo.delete_by_biz_param(
                 business_code=business_code, param_code=param_code, env=env

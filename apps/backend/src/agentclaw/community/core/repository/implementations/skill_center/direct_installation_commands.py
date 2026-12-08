@@ -7,6 +7,7 @@ Sets holds — an unexcluded applicable Default included — refuses direct cont
 
 from __future__ import annotations
 
+from agentclaw.community.core.skill_center.default_skill_allowlist import DefaultSkillEligibility, UNRESTRICTED, is_platform_default
 from agentclaw.community.core.repository.implementations.skill_center.bot_mutation_fence import lock_bot_capabilities
 
 from sqlalchemy import or_
@@ -40,6 +41,9 @@ from agentclaw.community.core.models.skill_installation_source import (
 )
 
 
+from agentclaw.community.core.repository.implementations.skill_center.bot_skillset_installations import resolved_default_members
+
+
 class DirectInstallationCommands:
     """Mixed into the control-plane repository; uses its ``_db``, ``_scope``,
     ``_snapshot`` and ``_require_unique_runtime_names``."""
@@ -54,6 +58,7 @@ class DirectInstallationCommands:
         default_engine_types: tuple[str, ...] | None = None,
     ) -> DesiredStateMutation:
         """Write the direct Installation fact for one Skill (R1 under txn)."""
+        eligibility = self.default_skill_eligibility(bot_id=bot_id, owner_id=owner_id)
         with self._skill_mutation_session() as session:
             lock_bot_capabilities(session, bot_id=bot_id, entity_id=owner_id)
             skill = (
@@ -78,7 +83,7 @@ class DirectInstallationCommands:
                 bot_id=bot_id,
                 owner_id=owner_id,
                 engine_type=engine_type,
-                default_engine_types=default_engine_types,
+                default_engine_types=default_engine_types, eligibility=eligibility,
             )
             if int(skill.id) in old.installations:
                 changed = skill_installations.install(
@@ -95,7 +100,7 @@ class DirectInstallationCommands:
                 bot_id=bot_id,
                 owner_id=owner_id,
                 candidate_ids={int(skill.id)},
-                engine_type=engine_type, default_engine_types=default_engine_types,
+                engine_type=engine_type, default_engine_types=default_engine_types, eligibility=eligibility,
             )
             skill_installations.install(
                 session,
@@ -126,6 +131,7 @@ class DirectInstallationCommands:
         engine_type: str | None = None,
         default_engine_types: tuple[str, ...] | None = None,
     ) -> DesiredStateMutation:
+        eligibility = self.default_skill_eligibility(bot_id=bot_id, owner_id=owner_id)
         with self._skill_mutation_session() as session:
             lock_bot_capabilities(session, bot_id=bot_id, entity_id=owner_id)
             old = self._snapshot(session, bot_id, owner_id, engine_type=engine_type)
@@ -148,7 +154,7 @@ class DirectInstallationCommands:
                 bot_id=bot_id,
                 owner_id=owner_id,
                 engine_type=engine_type,
-                default_engine_types=default_engine_types,
+                default_engine_types=default_engine_types, eligibility=eligibility,
             )
             changed = (
                 skill_installations.uninstall(
@@ -239,6 +245,7 @@ class DirectInstallationCommands:
         owner_id: str,
         engine_type: str | None,
         default_engine_types: tuple[str, ...] | None,
+        eligibility: DefaultSkillEligibility = UNRESTRICTED,
     ) -> None:
         """R1 for the direct commands: a capability any of the Bot's Sets
         holds — unexcluded applicable Default included — refuses direct
@@ -263,6 +270,12 @@ class DirectInstallationCommands:
                 raw_ids = memberships.get(int(row.id), set())
                 if not raw_ids:
                     continue
+                if eligibility.snapshot.rules and is_platform_default(row.is_default, row.user_id, row.bolt_id):
+                    resolved, _ = resolved_default_members(self._scope, session, skill_set_id=int(row.id))
+                    raw_ids = {
+                        raw_id for raw_id in raw_ids
+                        if eligibility.allows_member(raw_id, resolved)
+                    }
                 if row.is_default and all(
                     int(row.id) in default_exclusions.lock_skill_exclusions(
                         session, bot_id=bot_id, owner_id=owner_id, skill_id=raw_id

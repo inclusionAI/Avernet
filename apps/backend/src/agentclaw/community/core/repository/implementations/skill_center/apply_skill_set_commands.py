@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from collections.abc import Callable
+from dataclasses import replace
 from itertools import batched
 from typing import Any, Mapping
 
@@ -11,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from agentclaw.community.core.acli_clis.errors import AcliBotNotRunningError
 
+from agentclaw.community.core.skill_center.default_skill_allowlist import DefaultSkillEligibility, UNRESTRICTED, is_platform_default
 from agentclaw.community.core.models.skill import Skill, SkillSet, SkillSetSkill
 from agentclaw.community.core.repository.implementations.skill_center.bot_mutation_fence import (
     find_capability_bot,
@@ -38,6 +40,7 @@ from agentclaw.community.core.repository.implementations.skill_center.bot_skills
     center_membership_skill_uuid,
     available_published_version_skill_ids,
     set_member_skill_ids,
+    resolved_default_members,
 )
 from agentclaw.community.core.repository.implementations.skill_center.skill_mcp_dependencies import (
     skill_projection_mcp_dependency_codes,
@@ -115,6 +118,7 @@ class ApplySkillSetCommands:
                         )
                     ),
                     cli_codes=() if row.is_default else tuple(sorted(clis_by_set[row.id])),
+                    is_platform_default=is_platform_default(row.is_default, row.user_id, row.bolt_id),
                 )
             )
         return tuple(result)
@@ -146,17 +150,27 @@ class ApplySkillSetCommands:
         )
 
     def read_apply_snapshot(
-        self, *, scope: BotCapabilityScope, platform_default_codes: frozenset[str]
+        self, *, scope: BotCapabilityScope, platform_default_codes: frozenset[str],
+        include_skill_policy: bool = True,
     ) -> SkillSetApplySnapshot:
-        return self._read_apply_snapshot(scope, platform_default_codes, direct_only=False)
+        return self._read_apply_snapshot(
+            scope, platform_default_codes, direct_only=False, include_skill_policy=include_skill_policy,
+        )
 
     def read_direct_skill_snapshot(self, *, scope: BotCapabilityScope) -> SkillSetApplySnapshot:
-        return self._read_apply_snapshot(scope, frozenset(), direct_only=True)
+        return self._read_apply_snapshot(
+            scope, frozenset(), direct_only=True, include_skill_policy=True,
+        )
 
     def _read_apply_snapshot(
-        self, scope: BotCapabilityScope, platform_default_codes: frozenset[str], *, direct_only: bool,
+        self, scope: BotCapabilityScope, platform_default_codes: frozenset[str], *,
+        direct_only: bool, include_skill_policy: bool,
     ) -> SkillSetApplySnapshot:
         require_apply_scope(scope)
+        eligibility = (
+            self.default_skill_eligibility(bot_id=scope.bot_id, owner_id=scope.owner_id, staff_id=scope.staff_id)
+            if include_skill_policy else UNRESTRICTED
+        )
         with self._db.orm_session() as session:
             rows = self._bot_sets(
                 session,
@@ -214,11 +228,25 @@ class ApplySkillSetCommands:
                         data["mcp_codes"] = ()
                         data["resolution_error"] = "SKILL_MCP_METADATA_UNAVAILABLE"
                 skills.append(data)
+            hidden: set[tuple[int, int]] = set()
+            visible_sets = []
             for item in sets:
                 if item.is_default:
-                    _, skipped = effective_default_members(item.skill_references, skills)
+                    resolved, skipped = effective_default_members(item.skill_references, skills)
+                    hidden_ids = {
+                        raw_id for raw_id in item.skill_ids
+                        if item.is_platform_default and not eligibility.allows_member(raw_id, resolved)
+                    }
+                    hidden.update((item.id, raw_id) for raw_id in hidden_ids)
+                    if hidden_ids:
+                        item = replace(
+                            item,
+                            skill_ids=tuple(raw_id for raw_id in item.skill_ids if raw_id not in hidden_ids),
+                            skill_references=tuple(ref for ref in item.skill_references if ref[0] not in hidden_ids),
+                        )
                     for raw_id, reason in skipped.items():
                         logger.info("default_member_skipped set_id=%s raw_skill_id=%s reason=%s", item.id, raw_id, reason)
+                visible_sets.append(item)
             references_by_id = {} if direct_only else self._apply_reference_sets(session, assets)
             installed_clis: frozenset[str] = frozenset()
             cli_exclusions: frozenset[tuple[int, str]] = frozenset()
@@ -230,7 +258,7 @@ class ApplySkillSetCommands:
                 )
             return SkillSetApplySnapshot(
                 scope,
-                sets,
+                tuple(visible_sets),
                 frozenset(
                     key
                     for key in default_exclusions.all_skill_exclusions(
@@ -266,6 +294,7 @@ class ApplySkillSetCommands:
                 installed_cli_codes=installed_clis,
                 cli_exclusions=cli_exclusions,
                 ordinary_cli_claims=cli_claims,
+                hidden_default_skills=frozenset(hidden),
             )
 
     def replace_apply_skill_sets(
@@ -298,6 +327,9 @@ class ApplySkillSetCommands:
                 if scope.platform_default_clis or direct_clis or has_cli_members:
                     if frozenset(default_cli_items(locked_bot.to_dict())) != scope.platform_default_clis:
                         raise SkillSetControlPlaneConflictError("DEFAULT_CLI_POLICY_CHANGED")
+            eligibility = self._locked_default_skill_eligibility(
+                session, bot_id=scope.bot_id, owner_id=scope.owner_id, env=scope.env,
+            )
             rows = self._bot_sets(
                 session,
                 bot_id=scope.bot_id,
@@ -327,6 +359,18 @@ class ApplySkillSetCommands:
                 raise SkillSetControlPlaneConflictError(
                     "DEFAULT_SKILL_SET_SCOPE_CHANGED"
                 )
+            if eligibility.snapshot.rules:
+                edits = default_change.add_skills | default_change.remove_skills
+                for item in facts:
+                    raw_ids = {raw_id for set_id, raw_id in edits if set_id == item.id}
+                    if not item.is_platform_default or not raw_ids:
+                        continue
+                    resolved, _ = resolved_default_members(self._scope, session, skill_set_id=item.id)
+                    if any(
+                        not eligibility.allows_member(raw_id, resolved)
+                        for raw_id in raw_ids
+                    ):
+                        raise SkillSetControlPlaneConflictError("DEFAULT_SKILL_OWNER_NOT_ALLOWED")
             skill_exclusions = (
                 old.skill_exclusions | default_change.add_skills
             ) - default_change.remove_skills
@@ -354,6 +398,7 @@ class ApplySkillSetCommands:
                 old.skill_exclusions,
                 old.mcp_exclusions,
                 platform_default_codes,
+                eligibility=eligibility,
                 allow_unavailable=True,
             )
             # A Default membership alone cannot claim an existing Direct or
@@ -381,6 +426,7 @@ class ApplySkillSetCommands:
                 before_skills,
                 before_mcps,
                 platform_default_codes,
+                eligibility,
             )
             desired_skill_identities: dict[int, str | int] = {}
             default_ids: set[int] = set()
@@ -389,6 +435,7 @@ class ApplySkillSetCommands:
                     default_ids.update(set_member_skill_ids(
                         self._scope, session, skill_set_id=item.id,
                         excluded_raw_ids=frozenset(raw for sid, raw in skill_exclusions if sid == item.id),
+                        eligibility=eligibility,
                     ))
             default_uuids = {row[0] for row in self._scope(session.query(Skill.skill_uuid), Skill).filter(
                 Skill.id.in_(default_ids), Skill.git_path.like("center://%"), Skill.skill_uuid.isnot(None)
@@ -610,12 +657,14 @@ class ApplySkillSetCommands:
                 skill_exclusions,
                 mcp_exclusions,
                 platform_default_codes,
+                eligibility=eligibility,
             )
             self._require_unique_runtime_names(
                 session,
                 bot_id=scope.bot_id,
                 owner_id=scope.owner_id,
                 candidate_ids=set(active_skills),
+                eligibility=eligibility,
                 retired_ids=set(before_skills) - set(active_skills),
                 engine_type=scope.engine_type,
                 default_engine_types=scope.default_engine_types,
@@ -713,6 +762,7 @@ class ApplySkillSetCommands:
         mcp_exclusions,
         policy,
         *,
+        eligibility: DefaultSkillEligibility,
         allow_unavailable=False,
     ):
         skills, mcps = {}, set()
@@ -734,6 +784,7 @@ class ApplySkillSetCommands:
                         session,
                         skill_set_id=item.id,
                         excluded_raw_ids=frozenset(excluded),
+                        eligibility=eligibility,
                     )
                 except SkillSetControlPlaneConflictError as error:
                     if (
@@ -858,7 +909,7 @@ class ApplySkillSetCommands:
             )
 
     def _validate_default_restore(
-        self, session, scope, facts, old, change, before_skills, before_mcps, policy
+        self, session, scope, facts, old, change, before_skills, before_mcps, policy, eligibility: DefaultSkillEligibility
     ):
         for set_id, raw_id in change.remove_skills & old.skill_exclusions:
             fact = next(item for item in facts if item.id == set_id)
@@ -882,6 +933,8 @@ class ApplySkillSetCommands:
                 excluded_raw_ids=excluded - {raw_id},
             )
             for skill_id in sorted(after - before):
+                if fact.is_platform_default and not eligibility.is_allowed(skill_id):
+                    raise SkillSetControlPlaneConflictError("DEFAULT_SKILL_OWNER_NOT_ALLOWED")
                 skill = (
                     self._scope(session.query(Skill), Skill)
                     .filter(Skill.id == skill_id)

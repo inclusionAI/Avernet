@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from unittest.mock import Mock
+
 import pytest
 
 from agentclaw.community.core.common_config.models import CommonConfigRecord
@@ -319,3 +321,23 @@ def test_storage_quota_is_backend_config_independent_of_rollout(value, expected)
     )
     common.get_config.side_effect = RuntimeError("unavailable")
     assert service.get_storage_quota("pre") == "1Gi"
+
+
+def test_generic_config_checks_the_row_returned_by_database_collation():
+    repository = Mock()
+    repository.get_by_biz_param.return_value = CommonConfigRecord(
+        id=1, business_code="SKILL_INSTALLATION", param_code="Default_Skill_Owner_Allowlist",
+        param_name="rollout", param_value='"private"', business_name=None, ext_info=None,
+        enable="1", env="dev", gmt_create=None, gmt_modified=None,
+    )
+    service = CommonConfigService(repository)
+    key = {"business_code": "skill_installation", "param_code": "collation_alias", "env": "dev"}
+
+    assert service.get_config(**key) is None
+    assert service.get_value(**key, default="missing") == "missing"
+    with pytest.raises(ValueError, match="operator API"):
+        service.upsert_config(**key, param_name="rollout", param_value="overwrite")
+    with pytest.raises(ValueError, match="operator API"):
+        service.delete_config(**key)
+    repository.upsert_config.assert_not_called()
+    repository.delete_by_biz_param.assert_not_called()

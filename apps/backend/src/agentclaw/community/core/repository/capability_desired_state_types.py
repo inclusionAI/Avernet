@@ -92,8 +92,7 @@ class InstallationFlushPlan:
     flush errs safe and keeps a row an active Set accounts for.
     ``mcps_to_install``/``mcps_to_uninstall`` are the identical split for the
     same Sets' MCP members. ``member_skill_ids`` is the reachability union
-    the public listing needs — Default-Set exclusions are already removed,
-    and are the only thing removed.
+    the public listing needs, after Default exclusions and owner eligibility.
     """
 
     member_skill_ids: frozenset[int]

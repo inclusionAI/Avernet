@@ -204,6 +204,8 @@ internal_dependencies:
   - agentclaw.community.core.work_orders
   - agentclaw.community.core.repository.protocols.skill_installation
   - agentclaw.community.core.repository.protocols.skills_pool    # Skills Pool repository contracts consumed by this module
+  - agentclaw.community.core.repository.protocols.config # environment-level Default Skill policy reads
+  - agentclaw.community.core.repository.protocols.default_skill_allowlist # operator rollout transactions
   - agentclaw.community.core.repository.protocols.capability_desired_state
   - agentclaw.community.core.repository.protocols.devices # current physical binding for capability delivery
   - agentclaw.community.core.repository.capability_desired_state_types
@@ -455,6 +457,27 @@ the tool a backfill invokes for each affected Bot; selecting the Bots and pacing
 the calls stays with whoever drives it. It is DB-side only, exactly like the
 flush it runs, so a Bot converged this way still needs a runtime projection
 before its engine sees the change.
+
+### Default Skill owner rollout
+
+Platform Default Skills can be rolled out by the current Bot owner's staff ID.
+Use the operator-only `/api/ops/default-skill-allowlist` API to prepare a rule
+before adding the Skill to the platform Default. An empty staff list withholds
+Default supply from every Bot. Patching an enabled rule changes supply on the
+next read or backfill. Deleting the rule restores normal Default supply.
+The revision is shared by all tenant rules in the environment and must match
+on every edit. The operator response includes `enabled`, which is false
+when the row is absent or disabled. PUT and PATCH return HTTP 409 for a
+disabled row. A revision-checked DELETE can still remove its stored rules.
+The generic Common Config API excludes the rules from its read and write surface.
+
+Reconciliation can plan from an initial policy read. Before writing
+Installations, it locks the Bot and re-reads the policy within the same
+transaction. Explicit Default exclusions and restores also use the locked
+policy and the persisted Bot owner. An invalid or unreadable enabled document
+stops reconciliation before it changes Installations. Narrowing a rule withdraws only Default provenance and records
+no opt-out. Runtime cleanup occurs on the next complete projection. An already
+published Service Bot needs a new release to receive the updated supply.
 
 MCP Direct activation and ordinary SkillSet MCP membership share the same
 active-only desired-state and best-effort projection boundary as Skills. The MCP

@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
 if TYPE_CHECKING:
+    from agentclaw.community.core.repository.capability_desired_state_types import InstallationFlushPlan
     # Deferred: skills_pool consumers import this contract while their own
     # package __init__ is still executing, so a module-level import of
     # skills_pool.models here would close an import cycle.
@@ -61,7 +62,7 @@ class BotCapabilityStateReaderProtocol(Protocol):
         bot_id: str,
         owner_id: str,
         bot: Mapping[str, Any] | None = None,
-    ) -> None:
+    ) -> InstallationFlushPlan:
         """Materialize the configured reader scope before an effective read."""
         ...
 

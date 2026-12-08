@@ -332,6 +332,7 @@ async def test_runtime_projection_flushes_installations_first():
         {
             "bot_id": "bot-1",
             "owner_id": "entity-1",
+            "staff_id": "true-owner",
             "env": "pre",
             "engine_type": "openclaw",
             "default_engine_types": ("openclaw",),
@@ -365,6 +366,7 @@ async def test_projection_flush_prefers_the_layout_engine_for_default_sets():
         {
             "bot_id": "bot-1",
             "owner_id": "entity-1",
+            "staff_id": "true-owner",
             "env": "pre",
             "engine_type": "claude_code",
             "default_engine_types": ("aicoding", "claude_code"),

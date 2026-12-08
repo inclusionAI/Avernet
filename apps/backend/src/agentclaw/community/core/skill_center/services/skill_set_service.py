@@ -20,6 +20,7 @@ from agentclaw.community.core.repository.protocols.skill_center import (
     SkillRepository,
     SkillSetRepository,
 )
+from agentclaw.community.core.skill_center.default_skill_allowlist import DefaultSkillAllowlistConfig
 from agentclaw.community.core.skill_center.capability_state_contract import (
     BotCapabilitySnapshot,
     BotCapabilityStateReaderProtocol,
@@ -117,6 +118,7 @@ class SkillSetService(
         ]
         | None = None,
         reader: BotCapabilityStateReaderProtocol | None = None,
+        default_skill_allowlist: DefaultSkillAllowlistConfig | None = None,
     ):
         """
         Args:
@@ -144,6 +146,7 @@ class SkillSetService(
         self.skill_service = skill_service
         self._bot_repo = bot_repo
         self._reader = reader
+        self._default_skill_allowlist = default_skill_allowlist
 
         self.bot_id = bot_id or "default"
         self.user_id = user_id

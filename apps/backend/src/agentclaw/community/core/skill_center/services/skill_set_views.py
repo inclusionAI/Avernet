@@ -2,6 +2,13 @@
 
 from typing import Any
 
+from agentclaw.community.core.bot_management.addressing import BotAddressResolver
+from agentclaw.community.core.bot_management.errors import BotAddressNotFoundError
+from agentclaw.community.core.skill_center.default_skill_allowlist import (
+    DefaultSkillEligibility,
+    UNRESTRICTED,
+    is_platform_default,
+)
 from agentclaw.community.core.skill_center.errors import (
     LocalSkillNotFoundError,
 )
@@ -67,10 +74,38 @@ class SkillSetRuntimeViews:
 
         logger.info(f"[get_all_skill_sets_with_skills] 找到 {len(skill_sets)} 个能力集")
 
+        eligibility = UNRESTRICTED
+        if effective_bolt_id and self._default_skill_allowlist is not None and any(
+            is_platform_default(row.get("is_default"), row.get("user_id"), row.get("bolt_id"))
+            for row in skill_sets
+        ):
+            snapshot = self._default_skill_allowlist.load()
+            if snapshot.rules:
+                try:
+                    entity_id = (
+                        self.entity_id
+                        if effective_bolt_id == self.bot_id and user_id in (None, self.user_id, self.entity_id)
+                        else None
+                    )
+                    address = BotAddressResolver(self._bot_repo).resolve(
+                        bot_id=effective_bolt_id,
+                        entity_id=entity_id,
+                        legacy_owner_id=effective_user_id,
+                        allow_unique_bot_id=not effective_user_id,
+                    )
+                    staff_id = address.bot.get("owner_id") or ""
+                except BotAddressNotFoundError:
+                    staff_id = ""
+                eligibility = DefaultSkillEligibility(snapshot, staff_id)
+
         # 2. 为每个能力集查询技能
         for skill_set in skill_sets:
             skill_set_id = skill_set.get("id")
             skills = self.skill_set_repo.get_skills_in_set(str(skill_set_id))
+            if eligibility.snapshot.rules and is_platform_default(
+                skill_set.get("is_default"), skill_set.get("user_id"), skill_set.get("bolt_id")
+            ):
+                skills = [skill for skill in skills if eligibility.is_allowed(int(skill["id"]))]
             skill_set["skills"] = skills
             skill_set["skill_count"] = len(skills)
             logger.debug(
