@@ -581,7 +581,7 @@ migration or automatic history rewrite is performed.
 TodoScheduler creates/binds a stable pending Product Collet and may then mark the
 Todo in progress; binding does not mean assistant decision or execution succeeded.
 The [DSL delegation boundary](../context_collab/l6_products/collaboration_runtime/README.md#todo-platform-auto-delegation)
-owns `todo_assistants`, the `context_collab_mode_predict` response, fallback,
+owns `context_collab_assistants`, the `context_collab_mode_predict` response, fallback,
 precise ONLINE template requirements and five-minute harness recovery. No BotTeam
 revision or legacy workflow is manufactured for a delegated task. Progress and
 state synchronization consume all actual DSL root heads, not an invented legacy

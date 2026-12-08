@@ -66,7 +66,10 @@ async def test_predictor_queries_config_resolves_random_bot_and_requests_skill(
         lambda values: values[-1],
     )
     assert await predictor.predict("task objective", Mock()) == raw
-    assert configs.get_by_name.call_args.kwargs["config_name"] == "todo_assistants"
+    assert (
+        configs.get_by_name.call_args.kwargs["config_name"]
+        == "context_collab_assistants"
+    )
     assert identities.resolve.call_args.args[0].agent_id == "bot-b"
     sent = delivery.send_and_wait_async.call_args.kwargs
     assert sent["bot_id"] == "assistant:actual-owner"

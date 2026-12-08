@@ -149,8 +149,10 @@ An empty rollout query means the decision/admission is still pending. The Todo
 facade creates a name-idempotent namespace Profile; its base inline definition
 is never run before the assistant decision.
 
-The environment-scoped `task_config` row `todo_assistants` must have type `set`
+The environment-scoped `task_config` row `context_collab_assistants` must have type `set`
 and contain Bot identifiers (optionally `bot_id:owner_id`) as a JSON array.
+Existing deployments must update the assistant configuration key to
+`context_collab_assistants`; the previous key is no longer read.
 Each attempt samples one distinct entry and resolves its current live owner via
 the existing identity port. There are no hardcoded assistant IDs or credentials.
 The L1 request instructs it to use `context_collab_mode_predict`; that skill

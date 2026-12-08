@@ -71,10 +71,10 @@ class TodoModePredictor:
         row = await asyncio.to_thread(
             self.configs.get_by_name,
             env=get_current_env(),
-            config_name="todo_assistants",
+            config_name="context_collab_assistants",
         )
         if row is None or row.config_type != "set":
-            raise ValueError("todo_assistants requires set configuration")
+            raise ValueError("context_collab_assistants requires set configuration")
         values = json.loads(row.config_value)
         if (
             type(values) is not list
@@ -82,7 +82,7 @@ class TodoModePredictor:
             or len(values) > 1000
             or any(type(v) is not str or not v.strip() or len(v) > 512 for v in values)
         ):
-            raise ValueError("todo_assistants requires a nonempty Bot set")
+            raise ValueError("context_collab_assistants requires a nonempty Bot set")
         if self.delivery is None or self.identities is None:
             raise ValueError("Todo assistant delivery is not installed")
         identity = await asyncio.to_thread(

@@ -18,7 +18,7 @@
 | Todo 领域/SQL | `TodoMode` 默认 manual，代理无 BotTeam；实际 `ac_todo.mode` 往返保存，原 Space 成员校验保留。现有库使用 [增量迁移](../../src/agentclaw/community/core/task/todos/sql/2026_12_08_platform_auto.sql)，新 ORM schema 包含该列 |
 | Product Service API | `create_product_collet(..., mode="platform_auto")` 先提交待决策 Collet 后返回，不等待助手；仅 Todo config@3 支持。既有调用默认 manual。见 [Product 门面](../../src/agentclaw/community/core/task/context_collab/l6_products/product_profile_service/README.md) |
 | 待决策记录 | 现有 Collet snapshot 保存原创建者的明确代理授权、UTC 创建时刻、选择、240 秒 lease 与 fence；Event 只记合法选择/错误类型。没有新任务表，也不让旧执行器接管 |
-| 决策与激活 | 环境级 `todo_assistants` set 随机选一个 Bot，解析真实当前 owner，用 L1 请求命名 skill。180 秒有界等待，坏输出/失败/超时回退 central。只允许三种精确 ONLINE 系统模板，同一个 Collet 原位准入，事务中写根和执行意图。见 [delegation 契约](../../src/agentclaw/community/core/task/context_collab/l6_products/collaboration_runtime/README.md#todo-platform-auto-delegation) |
+| 决策与激活 | 环境级 `context_collab_assistants` set 随机选一个 Bot，解析真实当前 owner，用 L1 请求命名 skill。180 秒有界等待，坏输出/失败/超时回退 central。只允许三种精确 ONLINE 系统模板，同一个 Collet 原位准入，事务中写根和执行意图。见 [delegation 契约](../../src/agentclaw/community/core/task/context_collab/l6_products/collaboration_runtime/README.md#todo-platform-auto-delegation) |
 | 幂等/权限 | 发起调用者仍须通过 Todo Space 校验；Profile/Collet 创建继续 persisted creator 的明确委托，并重新核验其当前产品 grant。不同成员/调度器并发启动共享 todo_id receipt，不会各建一个执行实例 |
 | G2 恢复 | 严格超过五分钟可恢复，没有旧规则的十二小时上限；独立 keyset 分页、持久化租约/fence、限流后台队列，不等待助手，不阻塞旧四条规则。已决策的准入失败仅重试准入，不重问助手。见 [harness 契约](../../src/agentclaw/community/core/task/context_collab/g2_keep_reliable_live/harness/README.md#deferred-todo-collaboration-mode-recovery) |
 | DSL 后续运行 | 创建后立即 drive；后续 harness tick 在后台泵送已提交意图。泵送也按 scope 分页、逐 Collet 隔离失败，早期长期运行的任务不阻塞后续页；UNKNOWN 不自动重发 |
@@ -97,7 +97,7 @@ node_modules 复现相同页面测试失败。`typecheck` 有 20 处 Dicebear/Ti
 
    ```json
    {
-     "config_name": "todo_assistants",
+     "config_name": "context_collab_assistants",
      "config_type": "set",
      "config_value": ["assistant-bot-a", "assistant-bot-b"]
    }
@@ -126,3 +126,14 @@ node_modules 复现相同页面测试失败。`typecheck` 有 20 处 Dicebear/Ti
 CI 在 typecheck 以 20 处错误退出，逐条与隔离 HEAD 基线一致，仍为既有 Dicebear/Tiptap
 依赖与派生类型问题。此次 CI 没有继续执行后续全量 lint、test 和 build，不将其标记为通过。
 此前相关测试及变更范围 lint 的通过证据仍如上文所列。未修改依赖或弱化检查。
+
+
+## 助手集合配置键更名（2026-12-08）
+
+按用户要求，读取键、校验错误、测试断言和配置示例统一使用
+`context_collab_assistants`；配置仍为环境级 `set`，随机选助手、预测契约及失败回退不变。
+不保留旧键回退，已配置的运行环境须同步更新 TaskConfig；本次未修改运行环境配置。
+
+本次定向回归：`test_mode_prediction.py` 和 `test_platform_auto.py` 共 **32 passed**，
+18 warnings；两个变更 Python 文件 Ruff check / format check 和 `git diff --check` 通过。
+未重跑完整 Backend CI 或真实助手 E2E。

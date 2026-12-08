@@ -21,7 +21,7 @@ Owner: Backend `core/task/todos` 与 `context_collab` L6 / G2，Frontend nextgen
 
 代理待办仍经 TodoScheduler 调用 ProductProfileService.create_product_collet。
 该方法的 platform_auto 分支先授权并持久化待决策 Collet，然后安排非阻塞后台任务。
-助手从当前 env 的 task_config `todo_assistants` (set / JSON 字符串数组) 随机选择，
+助手从当前 env 的 task_config `context_collab_assistants` (set / JSON 字符串数组) 随机选择，
 解析真实 Bot/Owner，通过 L1 delivery 使用 `context_collab_mode_predict` skill。
 助手仅提供模式和受限参数，不提供任意 DSL、凭据、Bot 身份或权限。
 
