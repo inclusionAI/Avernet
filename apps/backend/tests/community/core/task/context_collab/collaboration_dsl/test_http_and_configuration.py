@@ -1,0 +1,204 @@
+from dataclasses import asdict
+from types import SimpleNamespace
+import json
+
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from fastapi_injector import attach_injector
+from injector import Injector
+from pydantic import ValidationError
+import pytest
+
+from agentclaw.community.adapters.http.app import _domain_error_handler
+from agentclaw.community.adapters.http.auth.dependencies import get_current_user
+from agentclaw.community.adapters.http.auth.models import AuthenticatedUser
+from agentclaw.community.adapters.http.task.product_profiles import router
+from agentclaw.community.adapters.http.task.product_rollout_schemas import (
+    RolloutQueryResponse,
+)
+from agentclaw.community.api.task.product_profile_service import (
+    ProductProfileServiceProtocol,
+)
+from agentclaw.community.core.errors import DomainError
+from agentclaw.community.di.modules.task.collaboration_dsl import (
+    DslPlatformConfiguration,
+)
+from agentclaw.community.core.task.context_collab.errors import (
+    ContextCollabValidationError as Invalid,
+)
+from agentclaw.community.core.task.context_collab.l4_context_primitives.task_handoff import (
+    SkillBinding,
+    HandoffSkillBindings,
+)
+from .fixtures import inline
+
+
+@pytest.fixture
+def client(runtime):
+    app = FastAPI()
+    app.add_exception_handler(DomainError, _domain_error_handler)
+    app.include_router(router)
+    app.dependency_overrides[get_current_user] = lambda: AuthenticatedUser(
+        "test", "creator", "test"
+    )
+    injector = Injector(auto_bind=False)
+    injector.binder.bind(ProductProfileServiceProtocol, to=runtime.facade)
+    attach_injector(app, injector)
+    with TestClient(app) as client:
+        yield client
+
+
+BASE = "/api/v1/collaboration/task/products"
+
+
+def test_original_urls_support_dsl_defaults_overrides_and_null_heads(client, runtime):
+    response = client.post(
+        BASE + "/profiles",
+        json={
+            "name": "http-dsl",
+            "stages": "",
+            "collaboration": asdict(
+                inline('multi_rollout(single(candidates=["bot-a"]),max_rollout_num=2)')
+            ),
+        },
+    )
+    assert response.status_code == 200, response.text
+    profile = response.json()["data"]
+    assert profile["execution_engine"] == "collaboration_dsl_v1"
+    response = client.post(
+        BASE + "/collets", json={"profile_id": profile["id"], "content": "goal"}
+    )
+    assert response.status_code == 200, response.text
+    collet = response.json()["data"]
+    response = client.get(
+        f"{BASE}/collets/{collet['id']}/rollouts", params={"all_rollout": "false"}
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()["data"]
+    assert body["current_rollout_id"] is None and len(body["rollouts"]) == 2
+    assert "multi_rollout_control" not in body
+    root = body["rollouts"][0]["id"]
+    response = client.post(
+        f"{BASE}/rollouts/{root}/interactive",
+        json={
+            "interactive_uuid": "change",
+            "interactive_context": json.dumps(
+                {"kind": "rollout", "objective": "new goal"}
+            ),
+        },
+    )
+    assert response.status_code == 200, response.text
+    history = client.get(f"{BASE}/collets/{collet['id']}/rollouts").json()["data"]
+    assert len(history["rollouts"]) == 3
+
+
+@pytest.mark.parametrize(
+    "collaboration",
+    [{}, {"engine": "legacy"}, {"selection": {"kind": "dsl", "source": "single()"}}],
+)
+def test_invalid_collaboration_is_rejected_at_existing_http_boundary(
+    client, collaboration
+):
+    response = client.post(
+        BASE + "/profiles",
+        json={"name": "invalid", "stages": "", "collaboration": collaboration},
+    )
+    assert response.status_code == 422, response.text
+
+
+def test_response_schema_rejects_null_legacy_current_and_mixed_engines():
+    common = {"revision": 1, "stopped": False, "current_rollout_id": None}
+    with pytest.raises(ValidationError):
+        RolloutQueryResponse(rollouts=[{"id": 1}], **common)
+    with pytest.raises(ValidationError):
+        RolloutQueryResponse(
+            rollouts=[{"execution_engine": "collaboration_dsl_v1"}, {"id": 1}], **common
+        )
+    assert (
+        RolloutQueryResponse(
+            rollouts=[{"execution_engine": "collaboration_dsl_v1"}], **common
+        ).current_rollout_id
+        is None
+    )
+
+
+def test_platform_config_strict_lazy_document_and_required_skill_resolution(runtime):
+    calls = []
+    data = {
+        "handoff_skills": {
+            b.operation: {
+                k: v
+                for k, v in asdict(b).items()
+                if k in {"skill_name", "skill_version", "skill_ref"}
+            }
+            for b in runtime.settings.skills.bindings
+        },
+        "products": [
+            {"key": "todo", "members": [runtime.actor.actor.to_dict()], "managers": []}
+        ],
+        "system_installers": [],
+    }
+    row = SimpleNamespace(
+        config_type="single_string", config_value=json.dumps(json.dumps(data))
+    )
+
+    def get(**kwargs):
+        calls.append(kwargs)
+        return row
+
+    config = DslPlatformConfiguration(SimpleNamespace(get_by_name=get))
+    assert not calls
+    assert len(config.settings().skills.for_task(True)) == 4
+    config.check_product("todo", runtime.actor)
+    assert len(calls) == 2
+    row.config_type = "string_list"
+    with pytest.raises(Invalid):
+        config.settings()
+
+
+def test_skill_names_can_share_one_exact_skill_but_not_conflicting_versions(runtime):
+    bindings = tuple(
+        SkillBinding(b.operation, "shared-skill", "1", "center://test/shared")
+        for b in runtime.settings.skills.bindings
+    )
+    assert len(HandoffSkillBindings(bindings).for_task(False)) == 3
+    with pytest.raises(Invalid):
+        HandoffSkillBindings(
+            (
+                bindings[0],
+                SkillBinding(
+                    "report_final", "shared-skill", "2", "center://test/shared"
+                ),
+                bindings[2],
+            )
+        )
+
+
+def test_dsl_profile_metadata_lifecycle_uses_existing_patch_route(client):
+    selection = asdict(inline('single(candidates=["bot-a"])'))
+    response = client.post(
+        BASE + "/profiles",
+        json={"name": "editable-metadata", "stages": "", "collaboration": selection},
+    )
+    profile = response.json()["data"]
+    response = client.patch(
+        f"{BASE}/profiles/{profile['id']}",
+        json={"name": "renamed", "description": "metadata only", "status": "OFFLINE"},
+    )
+    assert response.status_code == 200, response.text
+    updated = response.json()["data"]
+    assert (
+        updated["name"] == "renamed"
+        and updated["description"] == "metadata only"
+        and updated["status"] == "OFFLINE"
+    )
+    assert updated["definition"] == profile["definition"]
+    response = client.post(
+        BASE + "/collets",
+        json={
+            "profile_id": profile["id"],
+            "content": "cannot revive offline profile",
+            "collaboration": selection,
+        },
+    )
+    assert response.status_code == 409, response.text

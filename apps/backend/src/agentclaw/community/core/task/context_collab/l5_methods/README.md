@@ -1,5 +1,14 @@
 # L5 Method contracts and operations
 
+## Independent opt-in DSL runtime
+
+The [collaboration interpreter](collaboration_runtime/README.md) consumes L5 IR
+compiled by L6. Its SQL-backed task/attempt/operation protocol is separate from
+legacy RolloutEngine, MethodStore and MultiRollout@1.0. Public deployment requires
+an explicit host capability adapter, scheduling and authenticated skill bridge;
+no legacy execution fallback is used.
+
+
 ## MultiRollout local extension
 
 [MultiRollout@1.0](MULTI-ROLLOUT.md) nests one durable Swarm body through explicit

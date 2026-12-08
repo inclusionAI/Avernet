@@ -4,7 +4,7 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 状态 | **Proposed / 待评审，未实施**；本次仅新增技术方案，不授权代码切换或数据库操作 |
+| 状态 | **公共可选引擎已实施 / 本地验证通过**；2026-12-08 用户授权开发测试；部署与真实宿主/目标数据库验收未执行，见 [实施记录](implementation.md) |
 | 日期 | 2026-12-07 |
 | 所属模块 | Backend `core/task/context_collab`；L6 定义产品协作配置，L5 执行方法组合，L4 提供 Task 与任务交接原语 |
 | 源码基线 | `68e0124da9b3cec41790e5522b9e72a7d0f2c93f` |
@@ -12,6 +12,8 @@
 | 架构约束 | [架构宪法](../../../../docs/arch/arch.rules.md)、[CI 约束](../../../../docs/arch/ci.enforce.md)、[Context Boundary](../../../../docs/arch/context-boundary-format.md)、[Protocol tests](../../../../docs/arch/protocol-contract-tests.md) |
 | 当前领域契约 | [context_collab](../../src/agentclaw/community/core/task/context_collab/README.md)、[L6](../../src/agentclaw/community/core/task/context_collab/l6_products/README.md)、[ProductProfileService](../../src/agentclaw/community/core/task/context_collab/l6_products/product_profile_service/README.md)、[L5](../../src/agentclaw/community/core/task/context_collab/l5_methods/README.md)、[关系存储](../../src/agentclaw/community/core/task/context_collab/l6_products/persistence/RELATIONAL-STORAGE.md) |
 | ADR 关系 | 已检查仓库/Backend ADR 索引，暂无直接约束协作 DSL 的已接受 ADR；本提案不替换已接受决策、不覆盖现行契约 |
+
+**实施状态补充（2026-12-08）**：设计正文保留决策语气，§14 为 2026-12-07 文档交付历史；当前实现、执行证据及范围限制以 [implementation.md](implementation.md) 为准，不把本地测试当成线上能力。
 
 **阅读约定**：第 1 节的“现状”有源码依据；后文全部是拟新增设计，不代表已有能力、已通过测试、已部署或 skill 已激活。拼写统一为 `swarm`、`current_worker`、`attempt`；需求中的 `swam/warm/worer/attemp` 按此解释。领域文档使用“协作模板”，对应用户所说“协作模版”。
 
@@ -889,3 +891,8 @@ ORDER BY r.ordinal;
 - 统一入口修订检查：4 个 Markdown 文件的 261 个本地链接/锚点、代码围栏、尾空白、4 个 YAML 示例及 1 个 Python 签名示例语法解析通过；两个创建方法的 keyword-only collaboration=None AST 检查、无独立 API/路由的设计文本检查、继承/覆盖及模板表名/来源一致性检查通过；`git diff --check` 通过。上述为文档结构/语法及文本一致性检查，不等于 Protocol 实现、HTTP 兼容、DSL 执行或数据库验证。
 - 未做：任何新引擎实现、pytest/完整 CI、目标数据库迁移与锁验证、真实规划/招募/群聊/skill/provider E2E、企业集成或部署。
 - 当前 durable knowledge 未改变：不把本提案写成已实现 README 或已接受 ADR。实施验收后再推广到 owning 领域/API/存储契约、Context Boundary 和诊断导航，保留本方案的历史与验证记录。
+
+
+## 15. 实施记录（2026-12-08）
+
+见 [implementation.md](implementation.md)：公共 opt-in 实现、实际测试/失败/恢复、owning 契约、迁移顺序及尚未关闭的外部验收。原 §14 的“未改源码”仅描述 2026-12-07 的设计交付，不描述本次工作区。

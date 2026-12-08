@@ -22,6 +22,15 @@ from agentclaw.community.core.task.context_collab.l6_products.profile_record imp
 )
 
 
+from ..collaboration_dsl.options import CollaborationOptions
+from ..collaboration_dsl.definition import DslProductProfile
+from ...l4_context_primitives.collaboration_collet import CollaborationCollet
+from ...l5_methods.collaboration_runtime.views import (
+    CollaborationRollout,
+    CollaborationStageDetails,
+)
+
+
 @dataclass(frozen=True)
 class InteractiveResult:
     type: AdjustTypeEnum
@@ -47,9 +56,13 @@ class StageRolloutDetails:
 
 @runtime_checkable
 class ProductProfileServiceProtocol(Protocol):
-    """No context/request_id parameters; trusted entrypoints bind the G1 actor scope.
+    """No top-level context/request_id parameters; trusted entrypoints bind the G1 actor scope.
 
-    Profile creation accepts only name/stages and installs interactive
+    Optional collaboration selects config@3/template/DSL on either create method.
+    Omission preserves legacy Profile creation; Collet omission inherits the
+    Profile. Explicit Collet selection overrides this instance only. DSL results
+    are versioned branches; query False returns one head per root, True history.
+    Legacy Profile creation accepts name/stages and installs interactive
     MultiRollout NEST Swarm over the static YAML workflow. Profile update is a
     lifecycle-guarded edit that never accepts a composition or runtime capability
     grant. Authenticated callers need not match the recorded owner for creation,
@@ -86,7 +99,9 @@ class ProductProfileServiceProtocol(Protocol):
         self,
         name: str,
         stages: YAML,
-    ) -> ProductProfile: ...
+        *,
+        collaboration: CollaborationOptions | None = None,
+    ) -> ProductProfile | DslProductProfile: ...
     @abstractmethod
     async def update_product_profile(
         self,
@@ -96,13 +111,19 @@ class ProductProfileServiceProtocol(Protocol):
         description: str | None = None,
         stages: YAML | None = None,
         status: ProductProfileStatus | None = None,
-    ) -> ProductProfileRecord: ...
+    ) -> ProductProfileRecord | DslProductProfile: ...
     @abstractmethod
-    async def create_product_collet(self, profile_id: int, content: str) -> Collet: ...
+    async def create_product_collet(
+        self,
+        profile_id: int,
+        content: str,
+        *,
+        collaboration: CollaborationOptions | None = None,
+    ) -> Collet | CollaborationCollet: ...
     @abstractmethod
     async def query_collet_rollout(
         self, collet_id: int, all_rollout: bool = True
-    ) -> list[ColletRollout]:
+    ) -> list[ColletRollout | CollaborationRollout]:
         """Read within a trusted actor scope and the authoritative tenant/env.
 
         A deployment-network query entrypoint may bind a fixed system reader,
@@ -127,7 +148,7 @@ class ProductProfileServiceProtocol(Protocol):
     @abstractmethod
     async def query_stage_rollout_details(
         self, stage_rollout_id: int, *, limit: int = 50
-    ) -> StageRolloutDetails: ...
+    ) -> StageRolloutDetails | CollaborationStageDetails: ...
 
 
 @runtime_checkable
@@ -137,7 +158,8 @@ class ProductProfileConfigAdminProtocol(Protocol):
     Requires a trusted authenticated human actor, without super-admin or owner
     authorization. The positive Profile primary key is resolved without
     env/avernet_tenant filtering in the connected DB. Every logged-in human may
-    replace any reachable Profile; library callers must bind trusted identity.
+    replace any reachable legacy Profile; library callers must bind trusted identity.
+    Non-legacy engine rows are rejected, never downgraded by config replacement.
     Validate the complete versioned YAML but persist it verbatim; ONLINE and
     OFFLINE Profiles are writable. Every other column, including audit and GMT
     metadata, remains unchanged. Ordinary APIs retain their isolation/lifecycle
@@ -150,14 +172,14 @@ class ProductProfileConfigAdminProtocol(Protocol):
         ...
 
 
-class RolloutList(list[ColletRollout]):
+class RolloutList(list[ColletRollout | CollaborationRollout]):
     """List result with transport/control metadata, not extra domain fields."""
 
     def __init__(
         self,
-        values: list[ColletRollout],
+        values: list[ColletRollout | CollaborationRollout],
         revision: int,
-        current_rollout_id: int,
+        current_rollout_id: int | None,
         stopped: bool,
         *,
         multi_rollout_control: dict | None = None,

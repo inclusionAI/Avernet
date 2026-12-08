@@ -1,6 +1,6 @@
 # 多协作模式 DSL：分阶段实施与验证计划
 
-状态：**待评审、未实施**。主方案：[spec.md](spec.md)；基线证据：[research.md](research.md)。
+状态：**公共可选引擎已实施，本地验证与部署边界见 [实施记录](implementation.md)**。主方案：[spec.md](spec.md)；基线证据：[research.md](research.md)。
 
 ## P0：锁定兼容基线与协议
 
@@ -65,9 +65,10 @@
 
 完成条件：验收矩阵完成，目标数据库验证、真实外部链路与未验证项分开记录；没有运行态迁移或旧默认值变化。
 
-## 建议的实施期验证命令（本次未执行）
+## 设计期建议的实施验证命令（2026-12-07 未执行）
 
-从 `apps/backend/` 执行；新增 DSL suite 的路径由实施时实际文件决定，不在这里伪造已存在的测试：
+以下保留设计期建议；2026-12-08 的实际命令、路径和结果见 [实施记录](implementation.md)。
+从 `apps/backend/` 执行；设计期尚未创建 DSL suite：
 
 ```bash
 DEPLOY_PROFILE=test uv run --no-sync pytest -q \
@@ -82,3 +83,12 @@ bash scripts/ci_test.sh
 ```
 
 新端口增加 consumer↔Protocol happy/failure 契约测试，断言真实调用 recording/local adapter；持久化断言使用真实隔离数据库。外部 E2E 单独记录所用 revision、provider 能力与验收事实。
+
+
+## 2026-12-08 进展（不是部署完成声明）
+
+- P0/P1：已落地统一门面/HTTP 的增量契约、旧类型隔离、纯 parser/compiler、模板/配置 codec 和技能冻结协议。
+- P2：已落地增量 schema、独立 SQL UoW/journal/receipt、四模板显式安装与产品模板管理、原子多根创建；SQLite/DDL 形状验证已执行，目标 MySQL/OceanBase schema/锁未验证。
+- P3/P4：已落地新执行/worker/报告与四模式、宿主 Protocol/recording consumer 契约；未发行或激活实际技能，未运行真实宿主链路。
+- P5：已落地 lineage/Task 干预、恢复/UNKNOWN 保护、engine-aware 读投影和 owning 文档；实际集成/灰度/部署尚未执行，全部验收矩阵不能一概勾选完成。
+- 逐项命令和真实通过/失败结果见 implementation.md；本计划原“完成条件”继续用于尚未验证的集成工作，不因文档或局部测试通过自动关闭。

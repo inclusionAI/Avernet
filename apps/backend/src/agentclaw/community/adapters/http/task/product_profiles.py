@@ -14,6 +14,8 @@ from agentclaw.community.adapters.http.openapi_v1.responses import (
 )
 from agentclaw.community.api.task.product_profile_service import (
     ProductProfileServiceProtocol,
+    CollaborationOptions,
+    DslProductProfile,
 )
 from agentclaw.community.core.task.context_collab.g1_secure_govern.actor_context import (
     ActorContext,
@@ -66,17 +68,43 @@ def _payload_size(value: str) -> int:
         return 0
 
 
+def collaboration_options(value):
+    if value is None:
+        return None
+    return CollaborationOptions.from_dict(value)
+
+
 class ProfileCreate(ProductRequest):
+    collaboration: dict | None = Field(
+        default=None, description="Optional template/DSL selection and typed bindings."
+    )
     name: str = Field(
         min_length=1,
         max_length=256,
         description="ProductProfile configuration name.",
     )
     stages: str = Field(
-        min_length=1,
+        min_length=0,
         max_length=262144,
         description="Static Swarm workflow YAML; creation installs human-feedback MultiRollout.",
     )
+
+    @model_validator(mode="after")
+    def validate_collaboration(self):
+        if self.collaboration is None and not self.stages:
+            raise ValueError("legacy stages cannot be empty")
+        if self.collaboration is not None:
+            try:
+                collaboration_options(self.collaboration)
+            except Exception as exc:
+                from agentclaw.community.core.task.context_collab.errors import (
+                    ContextCollabValidationError,
+                )
+
+                if isinstance(exc, ContextCollabValidationError):
+                    raise ValueError(str(exc)) from None
+                raise
+        return self
 
 
 class ProfileUpdate(ProductRequest):
@@ -113,6 +141,9 @@ class ProfileUpdate(ProductRequest):
 
 
 class ColletCreate(ProductRequest):
+    collaboration: dict | None = Field(
+        default=None, description="Optional per-instance template/DSL override."
+    )
     profile_id: int = Field(
         gt=0, description="Exact persisted ProductProfile identity."
     )
@@ -151,8 +182,18 @@ async def create_profile(
     result = await service.create_product_profile(
         private_body.name,
         private_body.stages,
+        **(
+            {"collaboration": collaboration_options(private_body.collaboration)}
+            if private_body.collaboration is not None
+            else {}
+        ),
     )
-    return envelope(encode_profile(result), request)
+    return envelope(
+        result.to_dict()
+        if isinstance(result, DslProductProfile)
+        else encode_profile(result),
+        request,
+    )
 
 
 @router.patch("/profiles/{profile_id}", response_model=Envelope[dict])
@@ -181,7 +222,12 @@ async def update_profile(
         if private_body.status is not None
         else None,
     )
-    return envelope(encode_profile_response(result), request)
+    return envelope(
+        result.to_dict()
+        if isinstance(result, DslProductProfile)
+        else encode_profile_response(result),
+        request,
+    )
 
 
 @router.post("/collets", response_model=Envelope[dict])
@@ -202,6 +248,11 @@ async def create_collet(
     result = await service.create_product_collet(
         private_body.profile_id,
         private_body.content,
+        **(
+            {"collaboration": collaboration_options(private_body.collaboration)}
+            if private_body.collaboration is not None
+            else {}
+        ),
     )
     return envelope(asdict(result), request)
 

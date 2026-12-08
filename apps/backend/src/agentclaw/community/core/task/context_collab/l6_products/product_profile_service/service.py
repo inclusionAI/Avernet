@@ -1,5 +1,8 @@
 """Authorized six-method product orchestration. All blocking SQL is offloaded."""
 
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
 import asyncio
 from dataclasses import asdict
 from copy import deepcopy
@@ -74,6 +77,16 @@ from agentclaw.community.core.task.context_collab.l6_products.product_profile_se
     canonical,
 )
 from .candidate_skills import ProductProfileCandidateSkills
+from ..collaboration_dsl.options import CollaborationOptions
+from ..collaboration_dsl.definition import DslProductProfile
+
+if TYPE_CHECKING:
+    from ..collaboration_runtime.service import DslProductRuntime
+from ...l4_context_primitives.collaboration_collet import CollaborationCollet
+from ...l5_methods.collaboration_runtime.views import (
+    CollaborationRollout,
+    CollaborationStageDetails,
+)
 
 from ...l5_methods.replanning_context import (
     SCHEMA as ITERATION_SCHEMA,
@@ -105,7 +118,9 @@ class ProductProfileService(ProductProfileServiceProtocol):
         *,
         candidate_skills: ProductProfileCandidateSkills,
         activity: ProductInteractionActivity | None = None,
+        collaboration_runtime: DslProductRuntime | None = None,
     ) -> None:
+        self._collaboration = collaboration_runtime
         self._repository = repository
         self._authorization = authorization
         self._execution = execution
@@ -120,7 +135,16 @@ class ProductProfileService(ProductProfileServiceProtocol):
         self,
         name: str,
         stages: YAML,
-    ) -> ProductProfile:
+        *,
+        collaboration: CollaborationOptions | None = None,
+    ) -> ProductProfile | DslProductProfile:
+        if collaboration is not None and self._collaboration is None:
+            raise Invalid("DSL runtime is not installed")
+        if self._collaboration is not None and (
+            collaboration is not None
+            or await self._collaboration.handles("profile", name=name)
+        ):
+            return await self._collaboration.create_profile(name, stages, collaboration)
         context = current_actor_context()
         operation_id = uuid4().hex
         logger.info(
@@ -213,7 +237,17 @@ class ProductProfileService(ProductProfileServiceProtocol):
         description: str | None = None,
         stages: YAML | None = None,
         status: ProductProfileStatus | None = None,
-    ) -> ProductProfileRecord:
+    ) -> ProductProfileRecord | DslProductProfile:
+        if self._collaboration is not None and await self._collaboration.handles(
+            "profile", profile_id
+        ):
+            return await self._collaboration.update_profile(
+                profile_id,
+                name=name,
+                description=description,
+                stages=stages,
+                status=status,
+            )
         context = current_actor_context()
         operation_id = uuid4().hex
         logger.info(
@@ -324,7 +358,22 @@ class ProductProfileService(ProductProfileServiceProtocol):
             )
             raise
 
-    async def create_product_collet(self, profile_id: int, content: str) -> Collet:
+    async def create_product_collet(
+        self,
+        profile_id: int,
+        content: str,
+        *,
+        collaboration: CollaborationOptions | None = None,
+    ) -> Collet | CollaborationCollet:
+        if collaboration is not None and self._collaboration is None:
+            raise Invalid("DSL runtime is not installed")
+        if self._collaboration is not None and (
+            collaboration is not None
+            or await self._collaboration.handles("profile", profile_id)
+        ):
+            return await self._collaboration.create_collet(
+                profile_id, content, collaboration
+            )
         context = current_actor_context()
         operation_id = uuid4().hex
         logger.info(
@@ -497,7 +546,11 @@ class ProductProfileService(ProductProfileServiceProtocol):
     @runtime_logged
     async def query_collet_rollout(
         self, collet_id: int, all_rollout: bool = True
-    ) -> list[ColletRollout]:
+    ) -> list[ColletRollout | CollaborationRollout]:
+        if self._collaboration is not None and await self._collaboration.handles(
+            "collet", collet_id
+        ):
+            return await self._collaboration.query(collet_id, all_rollout)
         context = current_actor_context()
         positive_id(collet_id)
         if type(all_rollout) is not bool:
@@ -532,6 +585,11 @@ class ProductProfileService(ProductProfileServiceProtocol):
         stage_rollout_id: int,
         review_id: str,
     ) -> ReviewApprovalResult:
+        if self._collaboration is not None and await self._collaboration.handles(
+            "stage", stage_rollout_id
+        ):
+            result = await self._collaboration.approve(stage_rollout_id, review_id)
+            return ReviewApprovalResult(**result)
         context = current_actor_context()
         positive_id(stage_rollout_id)
         text(review_id, maximum=128)
@@ -550,6 +608,13 @@ class ProductProfileService(ProductProfileServiceProtocol):
         interactive_uuid: str,
         interactive_context: str,
     ) -> InteractiveResult:
+        if self._collaboration is not None and await self._collaboration.handles(
+            "rollout", collet_rollout_id
+        ):
+            result = await self._collaboration.interactive(
+                collet_rollout_id, interactive_uuid, interactive_context
+            )
+            return InteractiveResult(A(result["type"]), result["message"])
         context = current_actor_context()
         positive_id(collet_rollout_id)
         text(interactive_uuid, maximum=128)
@@ -755,7 +820,11 @@ class ProductProfileService(ProductProfileServiceProtocol):
     @runtime_logged
     async def query_stage_rollout_details(
         self, stage_rollout_id: int, *, limit: int = 50
-    ) -> StageRolloutDetails:
+    ) -> StageRolloutDetails | CollaborationStageDetails:
+        if self._collaboration is not None and await self._collaboration.handles(
+            "stage", stage_rollout_id
+        ):
+            return await self._collaboration.stage_details(stage_rollout_id, limit)
         context = current_actor_context()
         positive_id(stage_rollout_id)
         if type(limit) is not int or not 1 <= limit <= 200:

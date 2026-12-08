@@ -1,5 +1,17 @@
 # Context collaboration: authority, telemetry and read projections
 
+## Opt-in collaboration DSL (2026-12-08)
+
+The same product facade now accepts optional template/DSL selections. See the
+[config@3 definition boundary](l6_products/collaboration_dsl/README.md),
+[admission/storage/host prerequisites](l6_products/collaboration_runtime/README.md)
+and [independent L5 interpreter](l5_methods/collaboration_runtime/README.md).
+It preserves legacy defaults and uses an explicit persisted engine discriminator,
+multiple root heads and L4 TaskHandoffPayload with configured skills. Public
+defaults reject execution without a capable host; local tests do not establish
+live planning/recruitment/group/skill or target-database readiness.
+
+
 ## Product runtime v2 (2026-11-26)
 
 The new [ProductProfileService](l6_products/product_profile_service/README.md)

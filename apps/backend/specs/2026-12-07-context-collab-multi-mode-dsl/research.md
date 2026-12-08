@@ -98,3 +98,8 @@
 - 新参数拟名 collaboration，keyword-only、默认 None；Profile 保存默认协作配置，Collet 可覆盖本实例而不回写 Profile。旧 Profile 的显式 DSL 覆盖也生成新引擎 Collet，所有后续操作必须依据实例持久化 engine 分流，不能仅用父 Profile 判定。
 - 创建幂等修订为可选 collaboration.request_id，仅 DSL Collet 使用；不为旧调用增加强制键。查询复用原方法：DSL False 为各根 heads、True 为历史，默认值及旧实例语义不变。不新增查询 API 或公开分页参数；内部有界完整读取。
 - 仅修改本专题 spec/plan/research 和 specs 索引；未改变上述 Protocol、HTTP、源码、SQL、配置或实际部署。本次静态阅读不构成新方法参数或结果分支已经实现的证据。
+
+
+## 11. 开发测试接续（2026-12-08）
+
+用户授权实施后，从 `6872617c01cd4836745021ff3ed2c7a84a214845` 工作区开发；本节不重写此前“设计未实施”的日期化证据。新定义、执行、SQL、同 API 分流与技能绑定已写入源码，实际测试、失败修复、宿主/目标数据库缺口和 durable knowledge 链接集中见 [implementation.md](implementation.md)。未创建合入/部署证据，也未访问任何线上数据库或私有宿主服务。

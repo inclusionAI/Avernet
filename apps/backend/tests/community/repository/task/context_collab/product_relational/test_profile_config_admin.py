@@ -117,7 +117,11 @@ def config_http(online, monkeypatch):
     attach_injector(app, injector)
     with TestClient(app) as client:
         yield SimpleNamespace(
-            business=online, injector=injector, service=service, client=client, auth=auth
+            business=online,
+            injector=injector,
+            service=service,
+            client=client,
+            auth=auth,
         )
 
 
@@ -307,7 +311,9 @@ async def test_library_and_repository_allow_non_admin_human(
     h = config_http
     if entrypoint == "service":
         with actor_context_scope(CALLER):
-            identity = await h.service.replace_config(h.business.profile.id, replacement)
+            identity = await h.service.replace_config(
+                h.business.profile.id, replacement
+            )
         assert identity == h.business.profile.id
     else:
         h.injector.get(ProductProfileConfigRepository).replace_config(
@@ -318,7 +324,9 @@ async def test_library_and_repository_allow_non_admin_human(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("kind", ["system", "bot", "org"])
-async def test_library_and_repository_require_human_actor(config_http, replacement, kind):
+async def test_library_and_repository_require_human_actor(
+    config_http, replacement, kind
+):
     h = config_http
     actor = ActorContext(PrincipalRef(kind, "config-editor"), "library")
     before = stored_rows(h.business)
@@ -451,3 +459,17 @@ def test_sql_has_only_id_filter_and_preserves_timestamp(config_http, replacement
     assert "gmt_modified=ac_context_collab_product_profile.gmt_modified" in writes[0]
     assert "avernet_tenant" not in writes[0] and "env" not in writes[0]
     assert "modifer=" not in writes[0]
+
+
+def test_config_replacement_cannot_downgrade_dsl_engine(config_http, replacement):
+    h = config_http
+    with h.business.db.orm_session() as session:
+        session.execute(
+            TABLE.update()
+            .where(TABLE.c.id == h.business.profile.id)
+            .values(execution_engine="collaboration_dsl_v1", config="broken DSL config")
+        )
+    before = stored_rows(h.business)
+    response = put_config(h, replacement)
+    assert response.status_code == 422, response.text
+    assert stored_rows(h.business) == before
