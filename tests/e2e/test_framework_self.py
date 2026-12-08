@@ -151,7 +151,7 @@ def test_cli_sync_check_and_render_evidence(tmp_path: Path) -> None:
             }
         ]
     )
-    assert "teamclaw-verification-stamp:v1" in md
+    assert "teamclaw-verification-stamp:v2" in md
     assert "BACKEND-DEMO-001" in md
     assert "`avernet@bbbb2222`" in md
 
@@ -548,7 +548,8 @@ def test_stamp_rejects_mixed_targets(tmp_path, capsys, sha, profile):
         }))
     assert cli.cmd_render_pr_evidence(tmp_path) == 1
     output = capsys.readouterr()
-    assert output.out == ""
+    assert output.out.startswith("<!-- e2e-verdict: BLOCKED_FOR_MERGE -->")
+    assert "multiple revisions or profiles" in output.out
     assert "multiple revisions or profiles" in output.err
 
 
@@ -824,3 +825,173 @@ def test_gate3_multi_spec_catches_baas_openapi_addition(tmp_path: Path) -> None:
     )
     assert any("POST /openapi/v1/chat/new" in e for e in errs)
     assert not any("stale exemption" in e for e in errs)
+
+
+@pytest.fixture
+def selection_repo(tmp_path):
+    for app, domain, case_id, layer, state in (
+        ("backend", "bots", "BOT-001", "simulator", "ready"),
+        ("backend", "spaces", "SPACE-001", "simulator", "ready"),
+        ("backend", "bots", "BOT-002", "simulator", "draft"),
+        ("backend", "bots", "BOT-003", "service-api", "ready"),
+        ("baas", "runs", "RUN-001", "simulator", "ready"),
+    ):
+        _write_e2e_file(tmp_path, f"apps/{app}/tests/e2e/test_{case_id}.py", f"""
+            class TestJourney:
+                @e2e_case(id="{case_id}", layer="{layer}", suite="{app}-{domain}",
+                          covers=["GET /openapi/v1/{domain}/{{id}}"], state="{state}")
+                def test_journey(self):
+                    pass
+        """)
+    return tmp_path
+
+
+@pytest.mark.parametrize("changed,required,ids", [
+    (["docs/runbook.py", "apps/baas/tests/unit/test_runtime.py", "README.md"], False, []),
+    (["apps/backend/src/openapi/bots/router.py", "apps/backend/src/openapi/bots/routes.py"],
+     True, ["BOT-001"]),
+    (["apps/backend/tests/e2e/test_BOT-003.py"], False, []),
+    (["apps/backend/tests/e2e/test_SPACE-001.py"], True, ["SPACE-001"]),
+    (["apps/backend/src/unknown.py"], True, ["BOT-001", "SPACE-001"]),
+    (["apps/gateway/src/app.py"], True, ["BOT-001", "RUN-001", "SPACE-001"]),
+    (["apps/proxy/src/app.py"], True, ["BOT-001", "RUN-001", "SPACE-001"]),
+    (["apps/baas/src/service.py"], True, ["BOT-001", "RUN-001", "SPACE-001"]),
+    (["apps/backend/src/adapters/http/auth.py"], True, ["BOT-001", "RUN-001", "SPACE-001"]),
+    (["submodules/avernet"], True, ["BOT-001", "RUN-001", "SPACE-001"]),
+])
+def test_select_cases_from_paths(selection_repo, capsys, changed, required, ids):
+    assert cli.main(["select-cases", "--root", str(selection_repo), "--paths", *changed]) == 0
+    output = json.loads(capsys.readouterr().out)
+    assert output["simulator_required"] is required
+    assert output["selected_cases"] == ids
+    assert sorted(output["reason_by_case"]) == ids
+    assert all(changed[0] in output["reason_by_case"][case][0] for case in ids)
+    assert output["decision_reason"]
+    assert output["service_api_policy"] == "full"
+    assert output["ready_service_api_cases"] == ["BOT-003"]
+    assert len(output["pytest_args"]) == len(ids)
+
+
+@pytest.mark.parametrize("output_format,expected", [
+    ("md", "**Simulator**: required"),
+    ("pytest", "apps/backend/tests/e2e/test_BOT-001.py::TestJourney::test_journey"),
+])
+def test_select_cases_output_format(selection_repo, capsys, output_format, expected):
+    output_path = selection_repo / "selection"
+    assert cli.main([
+        "select-cases", "--root", str(selection_repo),
+        "--paths", "apps/backend/src/bots/router.py", "--format", output_format, "--out", str(output_path),
+    ]) == 0
+    assert expected in output_path.read_text()
+    assert capsys.readouterr().out == ""
+
+
+def test_select_cases_from_git_diff(selection_repo, capsys):
+    root = selection_repo
+    _git(root, "init", "-b", "dev")
+    _git(root, "config", "user.name", "Test")
+    _git(root, "config", "user.email", "test@example.com")
+    path = "apps/backend/src/bots/router.py"
+    _write_e2e_file(root, path, "route = '/bots'")
+    _git(root, "add", ".")
+    _git(root, "commit", "-m", "base")
+    _git(root, "switch", "-c", "feature")
+    _write_e2e_file(root, path, "# pure comment\nroute = '/bots'")
+    _git(root, "commit", "-am", "comment only")
+    args = ["select-cases", "--root", str(root), "--base-ref", "dev"]
+    assert cli.main(args) == 0
+    assert json.loads(capsys.readouterr().out)["simulator_required"] is False
+    _write_e2e_file(root, path, "route = '/bots/{id}'")
+    _git(root, "commit", "-am", "route change")
+    assert cli.main(args) == 0
+    assert json.loads(capsys.readouterr().out)["selected_cases"] == ["BOT-001"]
+
+
+@pytest.mark.parametrize("image_env,image_ids", [
+    ("backend@sha256:aaa, baas@sha256:bbb", ["backend@sha256:aaa", "baas@sha256:bbb"]),
+    ('{"backend":"sha256:aaa"}', {"backend": "sha256:aaa"}),
+    ('["backend@sha256:aaa"]', ["backend@sha256:aaa"]),
+    ("", None),
+])
+def test_recorder_writes_two_repository_revisions(monkeypatch, tmp_path, image_env, image_ids):
+    for name, value in [
+        ("AVERNET_SHA", "a" * 40), ("OCB_SHA", "b" * 40), ("GITLINK_SHA", "c" * 40), ("IMAGE_IDS", image_env),
+    ]:
+        monkeypatch.setenv(f"E2E_{name}", value)
+    recorder = E2ERecorder(case_id="DEMO-CAP-001", layer="simulator")
+    result = json.loads(recorder.write_result(tmp_path).read_text())
+    assert result["schema_version"] == 1
+    assert result["source_revision"] == {"avernet": "a" * 12}
+    assert result["meta"] == {
+        "revision": {"avernet_sha": "a" * 40, "ocb_sha": "b" * 40, "gitlink_sha": "c" * 40},
+        "image_ids": image_ids,
+    }
+
+
+@pytest.mark.parametrize("status,cleanup,required,expected,blocker", [
+    ("PASS", "PASS", False, "a", ""),
+    ("PASS", "PASS", False, "b", ""),
+    ("PASS", "PASS", True, "a", "Missing mandatory Simulator cases: BOT-001"),
+    ("PASS", "PASS", False, "c", "Expected HEAD"),
+    ("FAIL", "PASS", False, "a", "reported `FAIL`"),
+    ("NOT_RUN", "PASS", False, "a", "reported `NOT_RUN`"),
+    ("BLOCKED", "PASS", False, "a", "reported `BLOCKED`"),
+    ("PASS", "FAIL", False, "a", "cleanup failed"),
+])
+def test_stamp_v2_verdict_and_strict(tmp_path, capsys, status, cleanup, required, expected, blocker):
+    (tmp_path / "result.json").write_text(json.dumps({
+        "status": status, "case_id": "API-001", "layer": "service-api", "profile": "local",
+        "meta": {"revision": {"avernet_sha": "a" * 40, "ocb_sha": "b" * 40, "gitlink_sha": "a" * 40}},
+        "cleanup": {"status": cleanup},
+    }))
+    selection_path = tmp_path / "selection.json"
+    selection_path.write_text(json.dumps({
+        "simulator_required": required, "decision_reason": "Fixture decision",
+        "selected_cases": ["BOT-001"] if required else [],
+    }))
+    args = ["render-pr-evidence", "--results-dir", str(tmp_path),
+            "--selection-file", str(selection_path), "--expected-head", expected * 40]
+    assert cli.main(args) == 0
+    capsys.readouterr()
+    assert cli.main([*args, "--strict"]) == bool(blocker)
+    stamp = capsys.readouterr().out
+    verdict = "BLOCKED_FOR_MERGE" if blocker else "PASS"
+    assert stamp.startswith(f"<!-- e2e-verdict: {verdict} -->")
+    if blocker:
+        assert blocker in stamp
+    if not required:
+        assert "Simulator**: 免跑（原因：Fixture decision）" in stamp
+
+
+def test_stamp_combines_matching_layers_and_checks_gitlink():
+    sha = "abc1234" * 5 + "abcde"
+    revision = {"avernet_sha": sha, "ocb_sha": "b" * 40, "gitlink_sha": sha}
+    first = {"case_id": "API-001", "layer": "service-api", "status": "PASS", "profile": "target",
+             "meta": {"revision": revision, "image_ids": ["backend@sha256:aaa"]}}
+    second = {**first, "case_id": "BOT-001", "layer": "simulator"}
+    selection = {"simulator_required": True, "selected_cases": ["BOT-001"], "decision_reason": "Gateway"}
+    stamp = cli.render_pr_evidence([first, second], selection=selection, expected_head=sha)
+    assert stamp.startswith("<!-- e2e-verdict: PASS -->")
+    assert "backend@sha256:aaa" in stamp
+    selection["ready_service_api_cases"] = ["API-001", "API-002"]
+    assert "Missing mandatory service-api cases: API-002" in cli.render_pr_evidence(
+        [first, second], selection=selection
+    )
+    second["meta"] = {"revision": {**revision, "gitlink_sha": "c" * 40}}
+    assert "Conflicting fields: gitlink_sha" in cli.render_pr_evidence([first, second])
+    legacy = {"source_revision": {"avernet": sha[:12]}, "status": "PASS"}
+    assert cli.render_pr_evidence([legacy], expected_head=sha).startswith("<!-- e2e-verdict: PASS -->")
+
+
+
+def test_stamp_blocks_when_required_simulator_has_no_ready_cases(tmp_path, capsys):
+    selection = tmp_path / "selection.json"
+    selection.write_text(json.dumps({
+        "simulator_required": True, "selected_cases": [], "decision_reason": "Changed Git submodule",
+    }))
+    assert cli.main([
+        "render-pr-evidence", "--results-dir", str(tmp_path), "--selection-file", str(selection), "--strict",
+    ]) == 1
+    stamp = capsys.readouterr().out
+    assert "no ready Simulator cases were selected" in stamp
+    assert "no result.json artifacts collected" in stamp
