@@ -25,6 +25,9 @@ RELAY_EXECUTION_KEY = "relay_execution_enabled"
 RELAY_GROUP_VIEWER_USER_IDS = "relay_group_viewer_user_ids"
 RELAY_GROUP_VIEWER_USER_IDS_KEY = "relay_group_viewer_user_ids"
 DEFAULT_RELAY_GROUP_VIEWER_USER_IDS = "146836"
+TASK_INTAKE_ROLLOUT_PERCENT = "task_intake_rollout_percent"
+TASK_INTAKE_ROLLOUT_PERCENT_KEY = "task_intake_rollout_percent"
+DEFAULT_TASK_INTAKE_ROLLOUT_PERCENT = "100"
 # TaskHarness 旁路巡检开关(默认关闭);through tasks/settings API (harness_poller).
 HARNESS_POLLER = "harness_poller"
 HARNESS_POLLER_KEY = "harness_poller_enabled"
@@ -34,8 +37,9 @@ _SETTING_KEYS = {
     RELAY_EXECUTION: RELAY_EXECUTION_KEY,
     HARNESS_POLLER: HARNESS_POLLER_KEY,
     RELAY_GROUP_VIEWER_USER_IDS: RELAY_GROUP_VIEWER_USER_IDS_KEY,
+    TASK_INTAKE_ROLLOUT_PERCENT: TASK_INTAKE_ROLLOUT_PERCENT_KEY,
 }
-_VALUE_SETTINGS = {RELAY_GROUP_VIEWER_USER_IDS}
+_VALUE_SETTINGS = {RELAY_GROUP_VIEWER_USER_IDS, TASK_INTAKE_ROLLOUT_PERCENT}
 _CACHE_TTL_S = 15.0
 _TRUE_LITERALS = ("true", "1", "yes", "on")
 
@@ -105,6 +109,7 @@ class TaskSettingsService(TaskSettingsServiceProtocol):
             # 事件驱动为主推进,此为旁路兜底。可经 tasks/settings harness_poller 跨副本热改关闭。
             HARNESS_POLLER: True,
             RELAY_GROUP_VIEWER_USER_IDS: DEFAULT_RELAY_GROUP_VIEWER_USER_IDS,
+            TASK_INTAKE_ROLLOUT_PERCENT: DEFAULT_TASK_INTAKE_ROLLOUT_PERCENT,
             **(defaults or {}),
         }
         self._lock = threading.Lock()
@@ -146,6 +151,27 @@ class TaskSettingsService(TaskSettingsServiceProtocol):
                 seen.add(candidate)
                 normalized.append(candidate)
         return ",".join(normalized)
+
+    @staticmethod
+    def _normalize_percent(value: Any) -> str:
+        if isinstance(value, bool):
+            raise ValueError(
+                "task setting value must be an integer: "
+                "task_intake_rollout_percent"
+            )
+        try:
+            percent = int(str(value).strip(), 10)
+        except ValueError as exc:
+            raise ValueError(
+                "task setting value must be an integer: "
+                "task_intake_rollout_percent"
+            ) from exc
+        if not 0 <= percent <= 100:
+            raise ValueError(
+                "task setting value must be between 0 and 100: "
+                "task_intake_rollout_percent"
+            )
+        return str(percent)
 
     @staticmethod
     def _coerce_bool(value: Any, default: bool = False) -> bool:
@@ -203,13 +229,18 @@ class TaskSettingsService(TaskSettingsServiceProtocol):
         raw = self._read(setting_type=setting_type, env=env)
         return self._coerce_bool(raw, bool(self._default(setting_type)))
 
+    def _normalize_value(self, *, setting_type: str, raw: Any) -> str:
+        if setting_type == TASK_INTAKE_ROLLOUT_PERCENT:
+            return self._normalize_percent(raw)
+        return self._normalize_user_ids(raw)
+
     def get_value(self, *, setting_type: str, env: str) -> str:
         if setting_type not in _VALUE_SETTINGS:
             raise ValueError(f"setting type is not a value setting: {setting_type}")
         raw = self._read(setting_type=setting_type, env=env)
-        return self._normalize_user_ids(raw) or str(
-            self._default(setting_type)
-        )
+        if raw is None:
+            return str(self._default(setting_type))
+        return self._normalize_value(setting_type=setting_type, raw=raw)
 
     def set_value(
         self,
@@ -221,7 +252,7 @@ class TaskSettingsService(TaskSettingsServiceProtocol):
     ) -> str:
         if setting_type not in _VALUE_SETTINGS:
             raise ValueError(f"setting type is not a value setting: {setting_type}")
-        normalized = self._normalize_user_ids(value)
+        normalized = self._normalize_value(setting_type=setting_type, raw=value)
         if not normalized:
             raise ValueError(f"task setting value is empty: {setting_type}")
         if self._config is None:
