@@ -162,7 +162,7 @@ export const conversationService = {
     cursor?: string | null,
   ): Promise<DomainResult<BotSessionPageView>> {
     if (bot.isAgentCodingBot) {
-      return listCodingSessionsByOrigin(bot, userId, scope, origin, page, pageSize, sessionKey, range);
+      return listCodingSessionsByOrigin(bot, userId, scope, origin, page, pageSize, scope === 'all' ? '' : sessionKey, range);
     }
     if (origin === 'collab') return { ok: true, data: { items: [], total: 0 } };
     const rangeArgs: [] | [ConversationSessionRequestRange] = range ? [range] : [];

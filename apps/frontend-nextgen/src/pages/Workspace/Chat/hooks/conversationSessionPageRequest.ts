@@ -1,6 +1,7 @@
 // 会话分页请求模块(从 useConversationSessions 拆出的请求生命周期,文件大小阈值):
 // 并发代次 + 请求去重 + 过滤身份校验 + 列表写回。与 conversationSessionCache 同为
 // 无状态纯函数模块,由 Hook 用 useRef 持有一份请求上下文装配(行内语义不变)。
+import { usesLocalCodingSessionSearch } from '@/domain/conversation/codingSessionSearch';
 import { getCapabilities } from '@/capabilities';
 import type {
   ConversationBotSection,
@@ -90,7 +91,7 @@ export function loadSessionPage(
   const scope = isManagedConversationSection(sectionOf)
     ? store.effectiveScopeByManagedBotId[botId] ?? 'all'
     : friendScopeOf(botId, store);
-  const sessionKey = sessionKeyOf(botId, store);
+  const sessionKey = usesLocalCodingSessionSearch(view, scope) ? '' : sessionKeyOf(botId, store);
   const revision = filterRevisionOf(botId, store);
   const managedCache = isManagedConversationSection(sectionOf) ? store.sessionsByBotId[botId] : undefined;
   const state = isManagedConversationSection(sectionOf)

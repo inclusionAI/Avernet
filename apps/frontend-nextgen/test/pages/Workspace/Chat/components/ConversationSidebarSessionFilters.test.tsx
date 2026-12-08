@@ -334,3 +334,85 @@ describe('协作 Bot 发起人筛选(装配)', () => {
     expect(screen.getByRole('button', { name: '新建会话' })).toBeInTheDocument();
   });
 });
+
+
+describe('AgentCoding ordinary-list local search assembly', () => {
+  it.each([
+    ['managed', 'mine'], ['managed', 'others'], ['managed', 'collab'],
+    ['team', 'mine'], ['team', 'others'], ['team', 'collab'],
+  ] as const)('filters only loaded %s/%s rows by substring and restores them on clear', (section, origin) => {
+    const view = botOf('coding:owner', 'Coding Search Bot', section);
+    view.bot.isAgentCodingBot = true;
+    const botId = view.bot.botId;
+    const store = useConversationStore.getState();
+    store.setExpandedBot(botId, true);
+    store.setManagedBotOrigin(botId, origin);
+    const revision = useConversationStore.getState().sessionFilterRevisionByBotId[botId];
+    store.setManagedBotCache(botId, {
+      botId, origin, scope: 'all',
+      sessions: { ...emptyList(), hasMore: true, total: 25, items: ['Key-A', 'Key-B'].map((sessionId) => ({
+        sessionId, botId, title: `Title ${sessionId}`, messageCount: 0, gmtCreate: '', gmtModified: '',
+      })) },
+      friendDirectory: { items: [], loading: false, error: null }, friendGroups: {},
+    });
+    const sessions = sessionsModel();
+    const { syncStore } = renderSidebar({
+      managedBots: section === 'managed' ? [view] : [],
+      teamBots: section === 'team' ? [view] : [],
+      sessions,
+    });
+    const cache = useConversationStore.getState().sessionsByBotId[botId];
+    fireEvent.click(searchEntryOf('Coding Search Bot'));
+    const submit = (value: string) => {
+      const input = screen.getByPlaceholderText('输入sessionID回车检索会话');
+      fireEvent.change(input, { target: { value } });
+      fireEvent.keyDown(input, { key: 'Enter' });
+      syncStore();
+    };
+    submit(' Key-A ');
+    expect(screen.getByText('Title Key-A')).toBeInTheDocument();
+    expect(screen.queryByText('Title Key-B')).not.toBeInTheDocument();
+    expect(searchEntryOf('Coding Search Bot')).toHaveClass('text-primary');
+    expect(useConversationStore.getState().sessionsByBotId[botId]).toBe(cache);
+    expect(useConversationStore.getState().sessionFilterRevisionByBotId[botId]).toBe(revision);
+    // A middle substring matches, and a shared substring shows all matching rows.
+    submit(' ey-A ');
+    expect(screen.getByText('Title Key-A')).toBeInTheDocument();
+    expect(screen.queryByText('Title Key-B')).not.toBeInTheDocument();
+    submit('Key');
+    expect(screen.getByText('Title Key-A')).toBeInTheDocument();
+    expect(screen.getByText('Title Key-B')).toBeInTheDocument();
+    submit('   ');
+    expect(screen.getByText('Title Key-A')).toBeInTheDocument();
+    expect(screen.getByText('Title Key-B')).toBeInTheDocument();
+    expect(searchEntryOf('Coding Search Bot')).not.toHaveClass('text-primary');
+    expect(useConversationStore.getState().sessionsByBotId[botId]).toBe(cache);
+    expect(useConversationStore.getState().sessionFilterRevisionByBotId[botId]).toBe(revision);
+    for (const value of ['key', 'key-a', 'Title Key-A', 'not-loaded']) {
+      submit(value);
+      expect(screen.getByText('未在已加载会话中找到匹配的 SessionKey')).toBeInTheDocument();
+      expect(screen.queryByText('Title Key-A')).not.toBeInTheDocument();
+    }
+    fireEvent.click(screen.getByRole('button', { name: /加载更多/ }));
+    expect(sessions.loadMoreSessions).toHaveBeenCalledWith(botId, section, 'all');
+    // A newly loaded matching row is projected immediately without losing previous rows.
+    store.setManagedBotCache(botId, {
+      ...cache,
+      sessions: { ...cache.sessions, hasMore: false, items: [...cache.sessions.items, {
+        sessionId: 'not-loaded', botId, title: 'Newly loaded', messageCount: 0, gmtCreate: '', gmtModified: '',
+      }] },
+    });
+    syncStore();
+    expect(screen.getByText('Newly loaded')).toBeInTheDocument();
+    expect(screen.queryByText('Title Key-A')).not.toBeInTheDocument();
+    submit('missing');
+    expect(screen.getByText('未在已加载会话中找到匹配的 SessionKey')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /加载更多/ })).not.toBeInTheDocument();
+    const loaded = useConversationStore.getState().sessionsByBotId[botId];
+    fireEvent.click(screen.getByRole('button', { name: '清空会话ID检索' }));
+    syncStore();
+    expect(screen.getByText('Title Key-A')).toBeInTheDocument();
+    expect(screen.getByText('Title Key-B')).toBeInTheDocument();
+    expect(useConversationStore.getState().sessionsByBotId[botId]).toBe(loaded);
+  });
+});
