@@ -118,6 +118,39 @@ def test_get_task_settings_lists_all_supported_switches():
 
 
 @pytest.mark.unit
+def test_get_intake_rollout_uses_runtime_endpoint_without_login_user():
+    service = _FakeTaskSettingsService(enabled=True)
+    test_client = _client(service)
+    test_client.app.dependency_overrides[get_current_user] = lambda: (_ for _ in ()).throw(
+        AssertionError("intake rollout endpoint must not read login user")
+    )
+
+    response = test_client.get("/api/v1/collaboration/tasks/intake-rollout")
+
+    assert response.status_code == 200, response.text
+    payload = response.json()
+    assert payload["code"] == 200000
+    assert set(payload["data"]) == {"percent", "env"}
+    assert payload["data"]["percent"] == 100
+    assert service.get_calls == [
+        (TASK_INTAKE_ROLLOUT_PERCENT, payload["data"]["env"])
+    ]
+    assert service.set_calls == []
+
+
+@pytest.mark.unit
+def test_intake_rollout_is_read_only():
+    service = _FakeTaskSettingsService(enabled=True)
+    response = _client(service).post(
+        "/api/v1/collaboration/tasks/intake-rollout"
+    )
+
+    assert response.status_code == 405, response.text
+    assert service.get_calls == []
+    assert service.set_calls == []
+
+
+@pytest.mark.unit
 def test_post_task_setting_sets_task_intake_rollout_percent():
     service = _FakeTaskSettingsService(enabled=True)
     response = _client(service).post(
