@@ -35,6 +35,12 @@ python3 tests/e2e/cli.py check-base --base-ref origin/dev
 # Gate 3: New /openapi/v1/* route coverage check
 python3 tests/e2e/cli.py check-openapi-coverage --base-openapi /tmp/base_openapi.json --head-openapi /tmp/head_openapi.json --exempt-file docs/verify/e2e-openapi-exempt.json
 
-# Render PR Verification Stamp from result.json artifacts
+# Select mandatory Simulator cases (service-api runs in full)
+python3 tests/e2e/cli.py select-cases --base-ref origin/dev --out /tmp/e2e-selection.json
+
+# Render and validate the PR Verification Stamp
+python3 tests/e2e/cli.py render-pr-evidence --results-dir /tmp/e2e-out --selection-file /tmp/e2e-selection.json --expected-head $(git rev-parse HEAD) --strict
+
+# Render with only legacy result.json inputs
 python3 tests/e2e/cli.py render-pr-evidence --results-dir /tmp/e2e-out
 ```

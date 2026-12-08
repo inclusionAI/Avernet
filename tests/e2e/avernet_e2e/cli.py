@@ -4,22 +4,21 @@
 from __future__ import annotations
 
 import argparse
-import ast
-import json
+import subprocess
 import sys
-from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Iterable
 
+from avernet_e2e.discovery import DiscoveredCase, scan_cases
+from avernet_e2e.evidence import cmd_render_pr_evidence
+from avernet_e2e.evidence import render_pr_evidence as render_pr_evidence
 from avernet_e2e.gates import (
-    _ast_const_str,
-    _ast_const_str_list,
     _check_blackbox_violations,
-    _is_e2e_case_decorator,
     check_base_ground_truth,
     check_openapi_coverage,
     lint_e2e_cases,
 )
+from avernet_e2e.selector import format_selection, select_cases
 
 DRAFT_START = "<!-- DRAFT_CANDIDATES:START -->"
 DRAFT_END = "<!-- DRAFT_CANDIDATES:END -->"
@@ -29,62 +28,6 @@ LEGACY_E2E_ANCHORS = [
     ("BCS (`service-api` / `simulator`)", "apps/bcs/**", "`apps/bcs/scripts/e2e-test`, `apps/bcs/scripts/test_provider_e2e.sh`", "Existing scripts, pending Code-First migration"),
     ("BCSFuse (`service-api`)", "apps/bcsfuse/**", "`apps/bcsfuse/tests/e2e/`", "Existing CLI/FUSE E2E, pending indexing"),
 ]
-
-
-@dataclass(frozen=True)
-class DiscoveredCase:
-    """AST-extracted metadata for one @e2e_case function."""
-
-    app: str
-    id: str
-    layer: str
-    suite: str
-    covers: tuple[str, ...]
-    state: str
-    summary: str
-    rel_file: str
-    func_name: str
-
-
-def scan_cases(repo_root: Path) -> list[DiscoveredCase]:
-    """Scan apps/*/tests/e2e/**/test_*.py for @e2e_case definitions using AST."""
-    discovered: list[DiscoveredCase] = []
-    apps_dir = repo_root / "apps"
-    if not apps_dir.is_dir():
-        return discovered
-
-    for app_dir in sorted(apps_dir.iterdir()):
-        e2e_dir = app_dir / "tests" / "e2e"
-        if not e2e_dir.is_dir():
-            continue
-        for py_file in sorted(e2e_dir.rglob("test_*.py")):
-            tree = ast.parse(py_file.read_text(encoding="utf-8"), filename=str(py_file))
-            rel_file = py_file.relative_to(repo_root).as_posix()
-            for node in ast.walk(tree):
-                if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                    continue
-                for dec in node.decorator_list:
-                    if not _is_e2e_case_decorator(dec):
-                        continue
-                    assert isinstance(dec, ast.Call)
-                    kw = {k.arg: k.value for k in dec.keywords if k.arg}
-                    case_id = _ast_const_str(kw.get("id"))
-                    if not case_id:
-                        continue
-                    discovered.append(
-                        DiscoveredCase(
-                            app=app_dir.name,
-                            id=case_id,
-                            layer=_ast_const_str(kw.get("layer"), "service-api"),
-                            suite=_ast_const_str(kw.get("suite")),
-                            covers=_ast_const_str_list(kw.get("covers")),
-                            state=_ast_const_str(kw.get("state"), "draft"),
-                            summary=_ast_const_str(kw.get("summary")),
-                            rel_file=rel_file,
-                            func_name=node.name,
-                        )
-                    )
-    return sorted(discovered, key=lambda c: (c.app, c.suite, c.id))
 
 
 def _extract_manual_draft_block(existing_path: Path) -> str:
@@ -186,7 +129,13 @@ def render_root_feature_map(cases: list[DiscoveredCase]) -> str:
             "# Gate 3: New /openapi/v1/* route coverage check",
             "python3 tests/e2e/cli.py check-openapi-coverage --base-openapi /tmp/base_openapi.json --head-openapi /tmp/head_openapi.json --exempt-file docs/verify/e2e-openapi-exempt.json",
             "",
-            "# Render PR Verification Stamp from result.json artifacts",
+            "# Select mandatory Simulator cases (service-api runs in full)",
+            "python3 tests/e2e/cli.py select-cases --base-ref origin/dev --out /tmp/e2e-selection.json",
+            "",
+            "# Render and validate the PR Verification Stamp",
+            "python3 tests/e2e/cli.py render-pr-evidence --results-dir /tmp/e2e-out --selection-file /tmp/e2e-selection.json --expected-head $(git rev-parse HEAD) --strict",
+            "",
+            "# Render with only legacy result.json inputs",
             "python3 tests/e2e/cli.py render-pr-evidence --results-dir /tmp/e2e-out",
             "```",
             "",
@@ -233,62 +182,6 @@ def cmd_check_map(repo_root: Path) -> int:
         )
         return 1
     print(f"OK: {len(expected)} FEATURE-MAP files are in sync.")
-    return 0
-
-
-def render_pr_evidence(results: list[dict[str, Any]]) -> str:
-    """Format aggregated result.json payloads into a PR Verification Stamp block."""
-    if not results:
-        return (
-            "<!-- teamclaw-verification-stamp:v1 -->\n"
-            "### Verification Evidence (PR Self-Prove)\n\n"
-            "- Status: `NOT_RUN` (no `result.json` artifacts collected)\n"
-        )
-
-    targets = {
-        ((r.get("source_revision") or {}).get("avernet", "unknown"), r.get("profile", "unknown"))
-        for r in results
-    }
-    if len(targets) != 1:
-        raise ValueError("Results contain multiple revisions or profiles; supply one target per stamp.")
-    avernet_sha, profile = targets.pop()
-    total = len(results)
-    passed = sum(1 for r in results if r.get("status") == "PASS")
-    residual_count = sum(1 for r in results if (r.get("cleanup") or {}).get("status") == "FAIL")
-
-    lines = [
-        "<!-- teamclaw-verification-stamp:v1 -->",
-        "### Verification Evidence (PR Self-Prove)",
-        "",
-        f"- **Head SHA**: `avernet@{avernet_sha}`",
-        f"- **Target Profile**: `{profile}`",
-        f"- **Summary**: `{passed}/{total} PASS`"
-        + (f" · **Residual warning**: `{residual_count}` cleanup failures" if residual_count else " · Cleanup clean"),
-        "",
-        "| Case ID | Layer | Business Status | Cleanup Status | Duration (s) | Assertions |",
-        "|---|---|---|---|---:|---|",
-    ]
-    for r in sorted(results, key=lambda x: str(x.get("case_id", ""))):
-        assertions = r.get("assertions") or []
-        ok_a = sum(1 for a in assertions if a.get("passed"))
-        cleanup_st = (r.get("cleanup") or {}).get("status", "NOT_NEEDED")
-        note = r.get("blocked_reason") or r.get("not_run_reason") or f"{ok_a}/{len(assertions)} passed"
-        lines.append(
-            f"| `{r.get('case_id')}` | `{r.get('layer')}` | `{r.get('status')}` | "
-            f"`{cleanup_st}` | {r.get('duration_seconds', 0)} | {note} |"
-        )
-    return "\n".join(lines) + "\n"
-
-
-def cmd_render_pr_evidence(results_dir: Path) -> int:
-    files = sorted(results_dir.rglob("result.json")) if results_dir.exists() else []
-    results = [json.loads(f.read_text(encoding="utf-8")) for f in files]
-    try:
-        stamp = render_pr_evidence(results)
-    except ValueError as exc:
-        print(str(exc), file=sys.stderr)
-        return 1
-    print(stamp, end="")
     return 0
 
 
@@ -367,8 +260,19 @@ def main(argv: list[str] | None = None) -> int:
     p_cov.add_argument("--head-openapi", type=Path, action="append", required=True)
     p_cov.add_argument("--exempt-file", type=Path, default=Path("docs/verify/e2e-openapi-exempt.json"))
 
+    p_select = sub.add_parser("select-cases", help="Select mandatory ready Simulator cases")
+    p_select.add_argument("--root", type=Path, default=Path.cwd())
+    p_select.add_argument("--base-ref", default="origin/dev")
+    p_select.add_argument("--paths", nargs="*")
+    p_select.add_argument("--format", choices=("json", "md", "pytest"), default="json")
+    p_select.add_argument("--out", type=Path)
+
     p_ev = sub.add_parser("render-pr-evidence", help="Render PR Verification Stamp from result.json files")
     p_ev.add_argument("--results-dir", type=Path, required=True)
+
+    p_ev.add_argument("--selection-file", type=Path)
+    p_ev.add_argument("--expected-head")
+    p_ev.add_argument("--strict", action="store_true")
 
     args = parser.parse_args(argv)
     if args.command == "sync-map":
@@ -393,8 +297,28 @@ def main(argv: list[str] | None = None) -> int:
             head_openapi=[p.resolve() for p in args.head_openapi],
             exempt_file=exempt.resolve(),
         )
+    if args.command == "select-cases":
+        try:
+            selection = select_cases(args.root.resolve(), base_ref=args.base_ref, paths=args.paths)
+            output = format_selection(selection, args.format)
+            if args.out is not None:
+                args.out.write_text(output, encoding="utf-8")
+            else:
+                print(output, end="")
+        except (OSError, SyntaxError, ValueError, subprocess.CalledProcessError) as exc:
+            detail = str(exc)
+            if isinstance(exc, subprocess.CalledProcessError) and exc.stderr.strip():
+                detail = exc.stderr.strip()
+            print(f"Cannot select Simulator cases: {detail}", file=sys.stderr)
+            return 1
+        return 0
     if args.command == "render-pr-evidence":
-        return cmd_render_pr_evidence(args.results_dir.resolve())
+        return cmd_render_pr_evidence(
+            args.results_dir.resolve(),
+            selection_file=args.selection_file,
+            expected_head=args.expected_head,
+            strict=args.strict,
+        )
     return 1
 
 
