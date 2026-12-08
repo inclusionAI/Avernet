@@ -132,18 +132,6 @@ impl RelationCoreService for FailingGetEdgeStore {
             .ensure_owner_edges_counted(human_id, bot_id, env)
             .await
     }
-    async fn add_friend_edges(&self, a: &str, b: &str, env: &str) -> ServiceResult<()> {
-        self.inner.add_friend_edges(a, b, env).await
-    }
-    async fn remove_friend_edges(&self, a: &str, b: &str, env: &str) -> ServiceResult<()> {
-        self.inner.remove_friend_edges(a, b, env).await
-    }
-    async fn list_friends_via_relation(&self, id: &str, env: &str) -> ServiceResult<Vec<String>> {
-        self.inner.list_friends_via_relation(id, env).await
-    }
-    async fn remove_all_friend_edges(&self, _id: &str, _env: &str) -> ServiceResult<()> {
-        Ok(())
-    }
     async fn add_relation_edge(&self, _from: &str, _to: &str, _env: &str) -> ServiceResult<()> {
         Ok(())
     }
@@ -194,9 +182,9 @@ async fn regress1_check_no_edge_forbidden() {
 async fn regress1_check_friend_edge_forbidden() {
     let relation = Arc::new(FailingGetEdgeStore::new());
     let env = bcs_config::resolve_env_str();
-    // add_friend_edges writes both directions with is_creator=FALSE
+    // add_relation_edge writes both directions with is_creator=FALSE
     relation
-        .add_friend_edges("bot_a", "bot_b", &env)
+        .add_relation_edge("bot_a", "bot_b", &env)
         .await
         .unwrap();
 

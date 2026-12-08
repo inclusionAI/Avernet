@@ -405,49 +405,26 @@ pub(super) fn friend_list_statement(
             message: "invalid friend pagination bounds".into(), request_id: None,
         });
     }
-    // Binary comparison preserves Rust String ordering and HashSet identity,
-    // independent of MySQL's default case-insensitive database collation.
-    let (outbound_id, inbound_id, prefix) = match flavor {
-        EdgeGrantSqlFlavor::Mysql => (
-            "CAST(g.to_id AS BINARY)", "CAST(g.from_id AS BINARY)",
-            "SUBSTR(peer_id, 1, 6) = CAST('human_' AS BINARY)",
-        ),
-        EdgeGrantSqlFlavor::Sqlite => (
-            "g.to_id COLLATE BINARY", "g.from_id COLLATE BINARY",
-            "SUBSTR(peer_id, 1, 6) COLLATE BINARY = 'human_'",
-        ),
+    let prefix = match flavor {
+        EdgeGrantSqlFlavor::Mysql => "SUBSTR(peer_id, 1, 6) = CAST('human_' AS BINARY)",
+        EdgeGrantSqlFlavor::Sqlite => "SUBSTR(peer_id, 1, 6) COLLATE BINARY = 'human_'",
     };
     let filter = match query.target_type {
         None => "1 = 1".to_string(),
         Some(ActorKind::Human) => prefix.to_string(),
         Some(ActorKind::Bot) => format!("NOT ({prefix})"),
     };
+    let (cte, mut params) = friend_peers_cte(flavor, actor, env, None);
     let sql = format!(
-        "WITH friend_ids AS (
-           SELECT {outbound_id} AS peer_id FROM edge_grants g
-           JOIN permission_profiles p ON p.id = g.grant_ref_id
-             AND p.bot_id = g.to_id AND p.env = g.env
-             AND p.is_default = 1 AND p.status = 'active'
-           WHERE g.from_id = ? AND g.env = ? AND g.status = 'approved'
-             AND g.grant_kind = 'permission_profile'
-           UNION
-           SELECT {inbound_id} AS peer_id FROM edge_grants g
-           JOIN permission_profiles p ON p.id = g.grant_ref_id
-             AND p.bot_id = g.to_id AND p.env = g.env
-             AND p.is_default = 1 AND p.status = 'active'
-           WHERE g.to_id = ? AND g.env = ? AND g.status = 'approved'
-             AND g.grant_kind = 'permission_profile'
-         ), filtered AS (SELECT peer_id FROM friend_ids WHERE {filter})
+        "{cte}, filtered AS (SELECT peer_id FROM friend_ids WHERE {filter})
          SELECT totals.total, page.peer_id
          FROM (SELECT COUNT(*) AS total FROM filtered) totals
          LEFT JOIN (SELECT peer_id FROM filtered ORDER BY peer_id LIMIT ? OFFSET ?) page
            ON 1 = 1 ORDER BY page.peer_id"
     );
-    Ok(DbStatement::with_params(sql, vec![
-        DbValue::from(actor), DbValue::from(env),
-        DbValue::from(actor), DbValue::from(env),
-        DbValue::from(u64::from(query.limit)), DbValue::from(query.offset),
-    ]))
+    params.push(DbValue::from(u64::from(query.limit)));
+    params.push(DbValue::from(query.offset));
+    Ok(DbStatement::with_params(sql, params))
 }
 
 pub(super) fn service_db_error(operation: &'static str, err: DbError) -> ServiceError {

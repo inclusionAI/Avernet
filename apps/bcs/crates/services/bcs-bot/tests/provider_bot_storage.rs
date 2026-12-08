@@ -60,7 +60,7 @@ async fn switching_upstream_preserves_membership_and_rejects_takeover_before_own
                 connection_mode: ProviderBotConnectionMode::Plugin, ..Default::default() }).await.unwrap();
         let token = registry.load_token(&upstream.bot_uuid).await;
         let relation = Arc::new(RelationCore::memory());
-        let bot = Bot::new(registry.clone()).with_bot_core(registry.clone()).with_relation(relation.clone());
+        let bot = Bot::new(registry.clone(), Arc::new(bcs_test_support::NoopEdgeGrantRepo)).with_bot_core(registry.clone()).with_relation(relation.clone());
         assert!(bot.switch_delivery_to_provider(SwitchDeliveryToProviderCommand {
             bot_id: upstream.bot_uuid.clone(), provider_id: other.provider.provider_id, provider_bot_ref: "external:bob".into(),
             name: None, summary: None,

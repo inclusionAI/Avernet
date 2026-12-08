@@ -1,4 +1,4 @@
-//! Shared fixtures for the friendship / friend-connection route tests.
+//! Shared fixtures for the friend-connection route tests.
 //! Split from the former 1_329-line top-level target (2026-11 V1 API auth
 //! plan, Task 7): fixtures here, behavioral read/write suites beside.
 
@@ -9,22 +9,22 @@ use axum::body::{Body, to_bytes};
 use axum::http::{HeaderMap, Request};
 use bcs_api_http::{ApiState, CredentialKind, PrincipalVerificationError, PrincipalVerifier, VerifiedRequestIdentity, router};
 use bcs_service_api::application::v1::{
-    AcceptFriendConnectionRequest, AcceptFriendRequest, AcceptInvitation,
+    AcceptFriendConnectionRequest, AcceptInvitation,
     AddGroupParticipant, AddSessionParticipant, ApplicationError, AuthenticatedCaller,
     AuthenticatedUserIdentity, BotRegistration, CancelFriendConnectionRequest,
-    CompleteSession, CreateBotFriendRequest, CreateFriendConnectionRequest, CreateGroup,
+    CompleteSession, CreateFriendConnectionRequest, CreateGroup,
     CreateGroupInvitation, CreateSession, CreateSessionInvitation, CreateSessionOutcome,
-    DeleteBotFriendship, DeleteFriendConnection, DeleteGroup, DeleteGroupParticipant,
-    DeleteResult, DeleteSession, DeleteSessionParticipant, Friendship, FriendshipService,
+    DeleteFriendConnection, DeleteGroup, DeleteGroupParticipant,
+    DeleteResult, DeleteSession, DeleteSessionParticipant,
     FriendConnectionActor, FriendConnectionActorType, FriendConnectionCreateResult,
     FriendConnectionCreateStatus, FriendConnectionPage, FriendConnectionRequestPage,
     FriendConnectionRequestStatus, FriendConnectionRequestView, FriendConnectionService,
-    FriendConnectionView, FriendRequest, FriendRequestStatus, GetGroup, GetSession,
+    FriendConnectionView, GetGroup, GetSession,
     GroupDetail, GroupService, GroupSummary, Invitation, InvitationAcceptResult,
-    InvitationService, IssueRegisterToken, ListBotFriendRequests, ListBotFriendships,
+    InvitationService, IssueRegisterToken,
     ListFriendConnectionRequests, ListFriendConnections, ListGroups, ListSessionMessages,
     ListSessions, Page, RegisterBot, RegisterService, RegisterTokenView,
-    RejectFriendConnectionRequest, RejectFriendRequest,
+    RejectFriendConnectionRequest,
     SessionCompletionResult, SessionDetail, SessionMessageService, SessionParticipant,
     SessionService, SessionSummary, UpdateGroup, UpdateGroupParticipant, UpdateSession,
     UpdateSessionParticipant,
@@ -71,10 +71,6 @@ pub(crate) fn caller() -> AuthenticatedCaller {
         app: None,
         access_key: None,
     }
-}
-
-pub(crate) fn caller_user_id(caller: &AuthenticatedCaller) -> &str {
-    caller.user.as_ref().expect("User identity").id.as_str()
 }
 
 pub(crate) fn authenticated_request(method: &str, uri: &str, body: Value) -> Request<Body> {
@@ -284,107 +280,6 @@ impl RegisterService for NoopRegisterService {
 }
 
 // ---------------------------------------------------------------------------
-// Fake friendship service.
-// ---------------------------------------------------------------------------
-
-#[derive(Default)]
-pub(crate) struct FakeFriendshipService {
-    pub(crate) listed_friendships: Mutex<Option<ListBotFriendships>>,
-    pub(crate) removed_friendship: Mutex<Option<DeleteBotFriendship>>,
-    pub(crate) created_friend_request: Mutex<Option<CreateBotFriendRequest>>,
-    pub(crate) listed_friend_requests: Mutex<Option<ListBotFriendRequests>>,
-    pub(crate) accepted_friend_request: Mutex<Option<AcceptFriendRequest>>,
-    pub(crate) rejected_friend_request: Mutex<Option<RejectFriendRequest>>,
-}
-
-#[async_trait]
-impl FriendshipService for FakeFriendshipService {
-    async fn list_bot_friendships(
-        &self,
-        command: ListBotFriendships,
-    ) -> Result<Page<Friendship>, ApplicationError> {
-        let offset = command.offset;
-        let limit = command.limit;
-        *self.listed_friendships.lock().expect("list friendships lock") = Some(command);
-        Ok(Page {
-            items: vec![friendship()],
-            total: 1,
-            offset,
-            limit,
-        })
-    }
-
-    async fn delete_bot_friendship(
-        &self,
-        command: DeleteBotFriendship,
-    ) -> Result<DeleteResult, ApplicationError> {
-        *self.removed_friendship.lock().expect("remove friendship lock") = Some(command);
-        Ok(DeleteResult { deleted: true })
-    }
-
-    async fn create_bot_friend_request(
-        &self,
-        command: CreateBotFriendRequest,
-    ) -> Result<FriendRequest, ApplicationError> {
-        *self
-            .created_friend_request
-            .lock()
-            .expect("create friend request lock") = Some(command.clone());
-        Ok(FriendRequest {
-            request_id: "req-1".into(),
-            from_bot_uuid: command.bot_uuid.clone(),
-            to_bot_uuid: command.to_bot_uuid.clone(),
-            status: FriendRequestStatus::Pending,
-            message: None,
-            created_at: 10,
-            updated_at: 10,
-        })
-    }
-
-    async fn list_bot_friend_requests(
-        &self,
-        command: ListBotFriendRequests,
-    ) -> Result<Page<FriendRequest>, ApplicationError> {
-        let offset = command.offset;
-        let limit = command.limit;
-        *self
-            .listed_friend_requests
-            .lock()
-            .expect("list friend requests lock") = Some(command);
-        Ok(Page {
-            items: vec![friend_request(FriendRequestStatus::Pending)],
-            total: 1,
-            offset,
-            limit,
-        })
-    }
-
-    async fn accept_friend_request(
-        &self,
-        command: AcceptFriendRequest,
-    ) -> Result<FriendRequest, ApplicationError> {
-        let request_id = command.request_id.clone();
-        *self
-            .accepted_friend_request
-            .lock()
-            .expect("accept friend request lock") = Some(command);
-        Ok(decision_result(request_id, FriendRequestStatus::Accepted))
-    }
-
-    async fn reject_friend_request(
-        &self,
-        command: RejectFriendRequest,
-    ) -> Result<FriendRequest, ApplicationError> {
-        let request_id = command.request_id.clone();
-        *self
-            .rejected_friend_request
-            .lock()
-            .expect("reject friend request lock") = Some(command);
-        Ok(decision_result(request_id, FriendRequestStatus::Rejected))
-    }
-}
-
-// ---------------------------------------------------------------------------
 // Fake friend-connection service.
 // ---------------------------------------------------------------------------
 
@@ -549,55 +444,6 @@ pub(crate) fn friend_connection_page() -> FriendConnectionPage {
     }
 }
 
-pub(crate) fn friendship() -> Friendship {
-    Friendship {
-        bot_uuid: "bot-1".into(),
-        friend_bot_uuid: "bot-2".into(),
-        created_at: 10,
-    }
-}
-
-pub(crate) fn friend_request(status: FriendRequestStatus) -> FriendRequest {
-    FriendRequest {
-        request_id: "req-1".into(),
-        from_bot_uuid: "bot-1".into(),
-        to_bot_uuid: "bot-2".into(),
-        status,
-        message: Some("hi".into()),
-        created_at: 10,
-        updated_at: 20,
-    }
-}
-
-pub(crate) fn decision_result(request_id: String, status: FriendRequestStatus) -> FriendRequest {
-    FriendRequest {
-        request_id,
-        from_bot_uuid: "bot-1".into(),
-        to_bot_uuid: "bot-2".into(),
-        status,
-        message: None,
-        created_at: 10,
-        updated_at: 20,
-    }
-}
-
-pub(crate) fn test_router(service: Arc<FakeFriendshipService>) -> axum::Router {
-    router(ApiState::new(
-        Arc::new(NoopGroupService),
-        Arc::new(NoopSessionService),
-        Arc::new(NoopSessionMessageService),
-        Arc::new(NoopInvitationService),
-        Arc::new(NoopRegisterService),
-        service,
-        Arc::new(HeaderVerifier {
-            caller: caller(),
-        }),
-    ))
-}
-
-// ---------------------------------------------------------------------------
-// ---------------------------------------------------------------------------
-
 pub(crate) fn openapi_test_router(service: Arc<FakeFriendConnectionService>) -> axum::Router {
     router(ApiState::new(
         Arc::new(NoopGroupService),
@@ -605,7 +451,6 @@ pub(crate) fn openapi_test_router(service: Arc<FakeFriendConnectionService>) -> 
         Arc::new(NoopSessionMessageService),
         Arc::new(NoopInvitationService),
         Arc::new(NoopRegisterService),
-        Arc::new(FakeFriendshipService::default()),
         Arc::new(HeaderVerifier {
             caller: caller(),
         }),

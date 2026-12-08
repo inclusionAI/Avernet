@@ -1,9 +1,9 @@
+use bcs_edge_permission_store::memory::{MemoryEdgeGrantStore, MemoryPermissionProfileStore};
 use std::sync::Arc;
 
 use bcs_app_group::GroupServiceImpl;
 use bcs_bot::BotCore;
 use bcs_bot_store::MemoryBotRepo;
-use bcs_friend::FriendCore;
 use bcs_group::{GroupCore, MemoryGroupRepo};
 use bcs_service_api::application::v1::{
     ApplicationError, AuthenticatedBotIdentity, AuthenticatedCaller, AuthenticatedUserIdentity,
@@ -75,7 +75,8 @@ async fn fixture() -> Fixture {
         group_version: Some(1), ..Default::default()
     }).await.unwrap();
     let service = GroupServiceImpl::new(
-        groups, bots, Arc::new(FriendCore::memory()),
+        groups, bots, Arc::new(MemoryEdgeGrantStore::new(Arc::new(MemoryPermissionProfileStore::new()))),
+        "dev".to_string(),
         Arc::new(SessionManagementWithRuntimeCleanup::new(
             Arc::new(SessionManagementServiceImpl::new(repo.clone(), group_repo)),
             Arc::new(NoopCollaborationRuntimeService),

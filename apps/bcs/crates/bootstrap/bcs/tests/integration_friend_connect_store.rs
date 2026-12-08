@@ -2,15 +2,16 @@
 //! edge-permission `ConnectService` on the in-memory server path too.
 //!
 //! Before this wiring, the in-memory server answered the legacy routes from
-//! `bcs_friend::Friend` (its own `bcs_friendships` / friend-request tables), so
+//! a separate legacy friend store, so
 //! `state.connect_service` saw nothing. The assertion below fails unless the
 //! legacy route persists its pending request into the store the connect
 //! service reads.
 //!
-//! Task 4 adds the mirror requirement on the OpenAPI v1 surface: the in-memory
-//! composition root must hand the V1 invitation/friendship facade the SAME
-//! connect service, otherwise v1 `DELETE .../friendships/{friend}` revokes
-//! nothing while v1 `GET .../friendships` still reports the edge.
+//! The retirement task adds the same-source requirement on the retained
+//! OpenAPI v1 surface: the in-memory composition root must hand the V1
+//! invitation/friend-connection facade the SAME connect service, otherwise
+//! `DELETE /friend-connections` revokes nothing while `GET /friend-connections`
+//! still reports the edge.
 
 mod helpers;
 
@@ -18,7 +19,8 @@ use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::time::Duration;
 
-use bcs_domain::edge_permission::{RequestKind, RequestStatus};
+use bcs_domain::edge_permission::{EdgeGrant, EdgeStatus, GrantKind, RequestKind, RequestStatus};
+use bcs_service_api::{ActorListCommand, DmCreateCommand, GroupUseCaseError};
 use serde_json::json;
 
 const TEST_GATEWAY_PRINCIPAL_SIGNING_KEY: &[u8] = b"test-only-gateway-principal-signing-key";
@@ -97,6 +99,140 @@ async fn register_owned_bot(addr: SocketAddr, owner: &str, name: &str) -> (Strin
 }
 
 #[tokio::test]
+async fn edge_only_memory_admission_and_discovery_flip_on_revoke() {
+    let temp_dir = helpers::create_temp_bots_dir();
+    let (addr, _handle, state) =
+        helpers::start_test_server_with_state(&temp_dir.path().to_path_buf()).await;
+    let (caller, _) = register_owned_bot(addr, "edge-discovery-owner-a", "edge-caller").await;
+    let (target, _) = register_owned_bot(addr, "edge-discovery-owner-b", "edge-target").await;
+    let env = bcs_config::resolve_env_str();
+    let actor_page = || ActorListCommand {
+        name: Some("edge-target".to_string()),
+        current_bot_uuid: caller.clone(),
+        cooperatable_only: true,
+        offset: 0,
+        limit: 10,
+    };
+    let dm = |group_id: &str| DmCreateCommand {
+        group_id: Some(group_id.to_string()),
+        caller_actor_id: Some(caller.clone()),
+        driver_bot: Some(caller.clone()),
+        target_actor_id: target.clone(),
+        label: None,
+        topic: None,
+        context: None,
+        provisioning: false,
+    };
+
+    assert_eq!(
+        state.services.actor_directory.list_actors(actor_page()).await.unwrap().total,
+        0,
+    );
+    assert!(matches!(
+        state.services.group_management.create_dm(dm("edge-before")).await,
+        Err(GroupUseCaseError::Forbidden(_))
+    ));
+
+    let default_profile = state
+        .permission_profiles
+        .get_active_default(&target, &env)
+        .await
+        .expect("registered target default profile");
+    let edge_id = state
+        .edge_grants
+        .insert_grant(EdgeGrant {
+            edge_id: 0,
+            env: env.clone(),
+            from_id: caller.clone(),
+            to_id: target.clone(),
+            grant_kind: GrantKind::PermissionProfile,
+            grant_ref_id: default_profile.permission_profile_id,
+            rules: None,
+            status: EdgeStatus::Approved,
+            originator_policy_type: Default::default(),
+            originator_policy_data: None,
+        })
+        .await
+        .expect("insert live edge without any legacy mirror write");
+    let discovered = state
+        .services
+        .actor_directory
+        .list_actors(actor_page())
+        .await
+        .expect("edge-only discovery");
+    assert_eq!(discovered.total, 1);
+    assert!(discovered.bots[0].is_friend);
+    state
+        .services
+        .group_management
+        .create_dm(dm("edge-live"))
+        .await
+        .expect("the same edge admits protected collaboration");
+
+    state
+        .edge_grants
+        .revoke_grant(edge_id, &env)
+        .await
+        .expect("revoke the shared live edge");
+    assert_eq!(
+        state.services.actor_directory.list_actors(actor_page()).await.unwrap().total,
+        0,
+    );
+    assert!(matches!(
+        state.services.group_management.create_dm(dm("edge-revoked")).await,
+        Err(GroupUseCaseError::Forbidden(_))
+    ));
+}
+
+#[tokio::test]
+async fn in_memory_connect_edges_reference_registration_default_profiles() {
+    let temp_dir = helpers::create_temp_bots_dir();
+    let bots_dir = temp_dir.path().to_path_buf();
+    let (addr, _handle, state) = helpers::start_test_server_with_state(&bots_dir).await;
+
+    // Creation deliberately walks registrations in reverse order so
+    // independently allocated profile IDs diverge.
+    let (first, _) = register_owned_bot(addr, "shared-profile-owner", "profile-a").await;
+    let (second, _) = register_owned_bot(addr, "shared-profile-owner", "profile-b").await;
+    let (third, _) = register_owned_bot(addr, "shared-profile-owner", "profile-c").await;
+    let mut created_pairs = Vec::new();
+    for (from, to) in [(third.as_str(), first.as_str()), (second.as_str(), third.as_str())] {
+        let result = state
+            .connect_service
+            .create_connect(from, to, None, None)
+            .await
+            .expect("create bot connect");
+        if result.status == bcs_service_api::application::ConnectStatus::Pending {
+            state
+                .connect_service
+                .approve(&result.request_ids[0], to, None)
+                .await
+                .expect("receiver approves connect");
+        }
+        created_pairs.push((from.to_string(), to.to_string()));
+        created_pairs.push((to.to_string(), from.to_string()));
+    }
+
+    let env = bcs_config::resolve_env_str();
+    for (from, to) in created_pairs {
+        let expected = state
+            .permission_profiles
+            .get_active_default(&to, &env)
+            .await
+            .unwrap_or_else(|| panic!("registration default profile missing for {to}"))
+            .permission_profile_id;
+        let grants = state.edge_grants.list_active_grants(&from, &to, &env).await;
+        let friend = grants.iter().find(|grant| {
+            grant.grant_kind == GrantKind::PermissionProfile
+        }).unwrap_or_else(|| panic!("Connect edge missing for {from} -> {to}"));
+        assert_eq!(
+            friend.grant_ref_id, expected,
+            "Connect edge {from} -> {to} must reference the registration-side active default",
+        );
+    }
+}
+
+#[tokio::test]
 async fn in_memory_server_friend_request_flow_reaches_connect_store() {
     let temp_dir = helpers::create_temp_bots_dir();
     let bots_dir: PathBuf = temp_dir.path().to_path_buf();
@@ -140,11 +276,12 @@ async fn in_memory_server_friend_request_flow_reaches_connect_store() {
     assert_eq!(request.from_id, caller.bot_id);
     assert_eq!(request.to_id, target.bot_id);
 }
-/// Task 4: the in-memory OpenAPI v1 friendship surface must run on the SAME
-/// connect store as the legacy routes. `DELETE .../friendships/{friend}` has to
-/// revoke the edge (and report it), and the v1 listing has to agree.
+/// The in-memory OpenAPI v1 friend-connection surface must run on the SAME
+/// connect store as the legacy routes: an Owner-initiated
+/// `DELETE /friend-connections` has to revoke the edge (and report it), and
+/// the friend-connection listing has to agree.
 #[tokio::test]
-async fn in_memory_v1_delete_friendship_revokes_the_connect_edge() {
+async fn in_memory_v1_owner_delete_revokes_the_connect_edge() {
     let temp_dir = helpers::create_temp_bots_dir();
     let bots_dir: PathBuf = temp_dir.path().to_path_buf();
     let (addr, _handle, state) = helpers::start_test_server_with_state(&bots_dir).await;
@@ -194,22 +331,24 @@ async fn in_memory_v1_delete_friendship_revokes_the_connect_edge() {
     );
 
     let list_url = format!(
-        "http://{addr}/openapi/v1/collaboration/bots/{caller_uuid}/friendships"
+        "http://{addr}/openapi/v1/collaboration/friend-connections?actor_type=bot&actor_id={caller_uuid}"
     );
     let listed: serde_json::Value = http
         .get(&list_url)
         .header("x-avernet-principal", principal("owner-delete-a"))
         .send()
         .await
-        .expect("v1 list friendships")
+        .expect("v1 list connections")
         .json()
         .await
         .expect("v1 list body");
     assert_eq!(listed["data"]["total"], 1, "body: {listed}");
 
+    // Owner-initiated removal: the caller is the CURRENT owner of the actor
+    // Bot, so the destructive direction is allowed.
     let deleted = http
         .delete(format!(
-            "http://{addr}/openapi/v1/collaboration/bots/{caller_uuid}/friendships/{target_uuid}"
+            "http://{addr}/openapi/v1/collaboration/friend-connections?actor_type=bot&actor_id={caller_uuid}&target_actor_type=bot&target_actor_id={target_uuid}"
         ))
         .header("x-avernet-principal", principal("owner-delete-a"))
         .send()
@@ -240,7 +379,7 @@ async fn in_memory_v1_delete_friendship_revokes_the_connect_edge() {
         .header("x-avernet-principal", principal("owner-delete-a"))
         .send()
         .await
-        .expect("v1 list friendships after delete")
+        .expect("v1 list connections after delete")
         .json()
         .await
         .expect("v1 list body after delete");
@@ -250,7 +389,7 @@ async fn in_memory_v1_delete_friendship_revokes_the_connect_edge() {
 /// F9: the OpenAPI v1 create path reaches the same connect store as the legacy
 /// route, and the created projection is the durable pending row.
 #[tokio::test]
-async fn v1_friend_request_pending_reaches_connect_store() {
+async fn v1_friend_connection_request_pending_reaches_connect_store() {
     let temp_dir = helpers::create_temp_bots_dir();
     let bots_dir: PathBuf = temp_dir.path().to_path_buf();
     let (addr, _handle, state) = helpers::start_test_server_with_state(&bots_dir).await;
@@ -265,20 +404,23 @@ async fn v1_friend_request_pending_reaches_connect_store() {
 
     let response = reqwest::Client::new()
         .post(format!(
-            "http://{addr}/openapi/v1/collaboration/bots/{caller_uuid}/friend-requests"
+            "http://{addr}/openapi/v1/collaboration/friend-connections/requests"
         ))
         .header("x-avernet-principal", principal("owner-v1-pending-a"))
-        .json(&json!({ "to_bot_uuid": target_uuid }))
+        .json(&json!({
+            "from_actor": {"type": "bot", "id": caller_uuid},
+            "to_actor": {"type": "bot", "id": target_uuid}
+        }))
         .send()
         .await
-        .expect("v1 create friend request");
+        .expect("v1 create friend connection");
     let status = response.status();
     let body: serde_json::Value = response.json().await.expect("v1 create body");
     assert_eq!(status, reqwest::StatusCode::CREATED, "body: {body}");
     assert_eq!(body["code"], 20_100, "body: {body}");
     assert_eq!(body["data"]["status"], "pending", "body: {body}");
 
-    let request_id = body["data"]["request_id"]
+    let request_id = body["data"]["request_ids"][0]
         .as_str()
         .expect("v1 created request carries an id")
         .to_string();
@@ -293,8 +435,9 @@ async fn v1_friend_request_pending_reaches_connect_store() {
     assert_eq!(request.to_id, target_uuid);
 }
 
-/// F9: accepting through v1 answers with the decided projection rebuilt from
-/// the connect store (F4), so timestamps and status are the durable row's.
+/// F9: accepting through the retained v1 operation answers with the decided
+/// projection rebuilt from the connect store (F4), so the decision actor and
+/// status are the durable row's.
 #[tokio::test]
 async fn v1_accept_returns_decided_request_projection() {
     let temp_dir = helpers::create_temp_bots_dir();
@@ -302,53 +445,29 @@ async fn v1_accept_returns_decided_request_projection() {
     let (addr, _handle, state) = helpers::start_test_server_with_state(&bots_dir).await;
     tokio::time::sleep(Duration::from_millis(50)).await;
 
-    let (caller_uuid, _caller_token) =
-        register_owned_bot(addr, "owner-v1-accept-a", "v1-accept-caller").await;
-    let (target_uuid, _target_token) =
-        register_owned_bot(addr, "owner-v1-accept-b", "v1-accept-target").await;
+    let (caller_uuid, target_uuid, request_ids) =
+        create_pending_friend_connection(addr, "owner-v1-accept-a", "owner-v1-accept-b").await;
+    let request_id = request_ids[0].clone();
 
     let http = reqwest::Client::new();
-    let created = http
-        .post(format!(
-            "http://{addr}/openapi/v1/collaboration/bots/{caller_uuid}/friend-requests"
-        ))
-        .header("x-avernet-principal", principal("owner-v1-accept-a"))
-        .json(&json!({ "to_bot_uuid": target_uuid }))
-        .send()
-        .await
-        .expect("v1 create friend request");
-    let status = created.status();
-    let body: serde_json::Value = created.json().await.expect("v1 create body");
-    assert_eq!(status, reqwest::StatusCode::CREATED, "body: {body}");
-    let request_id = body["data"]["request_id"]
-        .as_str()
-        .expect("v1 created request carries an id")
-        .to_string();
-
     let accepted = http
         .post(format!(
-            "http://{addr}/openapi/v1/collaboration/friend-requests/{request_id}/accept"
+            "http://{addr}/openapi/v1/collaboration/friend-connections/requests/{request_id}/accept"
         ))
         .header("x-avernet-principal", principal("owner-v1-accept-b"))
         .send()
         .await
-        .expect("v1 accept friend request");
+        .expect("v1 accept friend connection");
     let status = accepted.status();
     let body: serde_json::Value = accepted.json().await.expect("v1 accept body");
     assert_eq!(status, reqwest::StatusCode::OK, "body: {body}");
     assert_eq!(body["code"], 20_000, "body: {body}");
     assert_eq!(body["data"]["request_id"], request_id, "body: {body}");
-    assert_eq!(body["data"]["status"], "accepted", "body: {body}");
-    assert_eq!(body["data"]["from_bot_uuid"], caller_uuid, "body: {body}");
-    assert_eq!(body["data"]["to_bot_uuid"], target_uuid, "body: {body}");
-    let created_at = body["data"]["created_at"]
-        .as_u64()
-        .expect("created_at is a number");
-    let updated_at = body["data"]["updated_at"]
-        .as_u64()
-        .expect("updated_at is a number");
-    assert!(created_at > 0, "the decided projection carries real timestamps");
-    assert!(updated_at > 0, "the decided projection carries real timestamps");
+    assert_eq!(body["data"]["status"], "approved", "body: {body}");
+    assert_eq!(body["data"]["from_actor"]["id"], caller_uuid, "body: {body}");
+    assert_eq!(body["data"]["to_actor"]["id"], target_uuid, "body: {body}");
+    assert_eq!(body["data"]["decided_by"]["id"], target_uuid, "body: {body}");
+    assert!(body["data"]["decided_at"].as_u64().expect("decided_at is a number") > 0);
 
     // The mutation is durable and reflected in the connect store.
     let request = state
@@ -357,6 +476,180 @@ async fn v1_accept_returns_decided_request_projection() {
         .await
         .expect("the decided request stays readable");
     assert_eq!(request.status, RequestStatus::Approved);
+}
+
+/// 退役语义（retire-legacy-friendship spec §2.1）：保留的
+/// `DELETE /friend-connections` 上，“能管理任一端”不再足够 —— 显式 Bot
+/// `actor` 只允许该 Bot 的当前 Owner。仅 Manager 的调用方获 403 且关系不变。
+#[tokio::test]
+async fn retired_semantics_owner_delete_denies_a_manager_only_caller() {
+    let temp_dir = helpers::create_temp_bots_dir();
+    let bots_dir: PathBuf = temp_dir.path().to_path_buf();
+    let (addr, _handle, state) = helpers::start_test_server_with_state(&bots_dir).await;
+    tokio::time::sleep(Duration::from_millis(50)).await;
+
+    let (actor_uuid, actor_token) =
+        register_owned_bot(addr, "owner-roster-a", "roster-actor").await;
+    let (friend_uuid, friend_token) =
+        register_owned_bot(addr, "owner-roster-b", "roster-friend").await;
+
+    // Establish the Bot↔Bot friendship through the legacy flow.
+    let http = reqwest::Client::new();
+    let created = http
+        .post(format!("http://{addr}/friends/request"))
+        .bearer_auth(&actor_token)
+        .json(&json!({ "to_bot": friend_uuid }))
+        .send()
+        .await
+        .expect("send friend request");
+    assert_eq!(created.status(), reqwest::StatusCode::CREATED);
+    let body: serde_json::Value = created.json().await.expect("friend request body");
+    let request_id = body["data"]["id"].as_str().expect("request id").to_string();
+    let accepted = http
+        .post(format!("http://{addr}/friends/requests/{request_id}/accept"))
+        .bearer_auth(&friend_token)
+        .send()
+        .await
+        .expect("accept friend request");
+    assert_eq!(accepted.status(), reqwest::StatusCode::OK);
+
+    // Grant a MANAGER (never owner) edge on the actor Bot; the authority
+    // surface only grants edges to Humans the user directory already knows.
+    let ensured = http
+        .post(format!("http://{addr}/me/ensure-human"))
+        .header("X-Mock-User-Id", "rostermanager")
+        .json(&json!({}))
+        .send()
+        .await
+        .expect("ensure manager human");
+    assert_eq!(ensured.status(), reqwest::StatusCode::OK);
+    let granted = http
+        .put(format!(
+            "http://{addr}/api/v1/collaboration/bots/{actor_uuid}/managers/rostermanager"
+        ))
+        .header("x-avernet-principal", principal("owner-roster-a"))
+        .send()
+        .await
+        .expect("grant manager");
+    let status = granted.status();
+    let body: serde_json::Value = granted.json().await.expect("manager grant body");
+    assert_eq!(status, reqwest::StatusCode::OK, "body: {body}");
+
+    let delete_url = format!(
+        "http://{addr}/openapi/v1/collaboration/friend-connections?actor_type=bot&actor_id={actor_uuid}&target_actor_type=bot&target_actor_id={friend_uuid}"
+    );
+    let still_friends = || async {
+        state
+            .connect_service
+            .list_friends(&actor_uuid)
+            .await
+            .expect("read connect friends")
+            .iter()
+            .any(|entry| entry.actor_id == friend_uuid)
+    };
+    assert!(still_friends().await);
+
+    // A Manager-only caller ("能管理任一端") is denied and the edge survives.
+    let denied = http
+        .delete(&delete_url)
+        .header("x-avernet-principal", principal("rostermanager"))
+        .send()
+        .await
+        .expect("manager delete attempt");
+    let status = denied.status();
+    let body: serde_json::Value = denied.json().await.expect("manager delete body");
+    assert_eq!(status, reqwest::StatusCode::FORBIDDEN, "body: {body}");
+    assert_eq!(body["data"]["error_code"], "forbidden", "body: {body}");
+    assert!(
+        still_friends().await,
+        "a denied Owner-removal must leave the relationship unchanged"
+    );
+
+    // The CURRENT owner removes the Bot's friendship.
+    let removed = http
+        .delete(&delete_url)
+        .header("x-avernet-principal", principal("owner-roster-a"))
+        .send()
+        .await
+        .expect("owner delete");
+    let status = removed.status();
+    let body: serde_json::Value = removed.json().await.expect("owner delete body");
+    assert_eq!(status, reqwest::StatusCode::OK, "body: {body}");
+    assert_eq!(body["data"], json!({ "deleted": true }), "body: {body}");
+    assert!(!still_friends().await, "the owner removal revokes the edge");
+}
+
+/// 退役语义（spec §2.1）：不传 `actor` 的 DELETE 是调用者自己的解除（self）。
+#[tokio::test]
+async fn retired_semantics_delete_without_actor_is_caller_self_removal() {
+    let temp_dir = helpers::create_temp_bots_dir();
+    let bots_dir: PathBuf = temp_dir.path().to_path_buf();
+    let (addr, _handle, state) = helpers::start_test_server_with_state(&bots_dir).await;
+    tokio::time::sleep(Duration::from_millis(50)).await;
+
+    let (owned_uuid, _owned_token) =
+        register_owned_bot(addr, "owner-self-removal", "self-removal-target").await;
+    let http = reqwest::Client::new();
+
+    // The Human requests a friendship with their own Bot (no from_actor → the
+    // caller's own Human actor).
+    let created = http
+        .post(format!(
+            "http://{addr}/openapi/v1/collaboration/friend-connections/requests"
+        ))
+        .header("x-avernet-principal", principal("owner-self-removal"))
+        .json(&json!({ "to_actor": {"type": "bot", "id": owned_uuid} }))
+        .send()
+        .await
+        .expect("create human friend connection");
+    let status = created.status();
+    let body: serde_json::Value = created.json().await.expect("create body");
+    assert_eq!(status, reqwest::StatusCode::CREATED, "body: {body}");
+    if body["data"]["status"] == "pending" {
+        let request_id = body["data"]["request_ids"][0].as_str().expect("request id");
+        let accepted = http
+            .post(format!(
+                "http://{addr}/openapi/v1/collaboration/friend-connections/requests/{request_id}/accept"
+            ))
+            .header("x-avernet-principal", principal("owner-self-removal"))
+            .send()
+            .await
+            .expect("accept own request");
+        assert_eq!(accepted.status(), reqwest::StatusCode::OK);
+    }
+    let human_actor = format!("human_{}", "owner-self-removal");
+    let friends = state
+        .connect_service
+        .list_friends(&human_actor)
+        .await
+        .expect("read human friends");
+    assert!(
+        friends.iter().any(|entry| entry.actor_id == owned_uuid),
+        "the human→bot friendship exists: {friends:?}"
+    );
+
+    // No `actor` pair: the caller removes their own side of the relationship.
+    let removed = http
+        .delete(format!(
+            "http://{addr}/openapi/v1/collaboration/friend-connections?target_actor_type=bot&target_actor_id={owned_uuid}"
+        ))
+        .header("x-avernet-principal", principal("owner-self-removal"))
+        .send()
+        .await
+        .expect("self delete");
+    let status = removed.status();
+    let body: serde_json::Value = removed.json().await.expect("self delete body");
+    assert_eq!(status, reqwest::StatusCode::OK, "body: {body}");
+    assert_eq!(body["data"], json!({ "deleted": true }), "body: {body}");
+    let friends = state
+        .connect_service
+        .list_friends(&human_actor)
+        .await
+        .expect("read human friends after self delete");
+    assert!(
+        !friends.iter().any(|entry| entry.actor_id == owned_uuid),
+        "the self removal revokes the human→bot edge: {friends:?}"
+    );
 }
 
 async fn create_pending_friend_connection(

@@ -9,7 +9,7 @@ use bcs_service_api::{
     AsyncA2aChatCommand, BotActor, BotCapabilities, BotDeliveryCommand,
     BotDeliveryKind, BotDeliveryPort, BotDeliveryResult, BotDeliveryTarget,
     BotRegistryCoreService, CallerContext, ChatResponseMode, ChatRunCancelCommand, ChatRunCleanupPort, ChatRunEventPort, ChatRunQueryCommand,
-    AuthorizedOrganizationPair, DirectChatClientKind, DirectChatRunSnapshotPort, FriendCoreService, OrganizationCoreService, RegisteredBot,
+    AuthorizedOrganizationPair, DirectChatClientKind, DirectChatRunSnapshotPort, OrganizationCoreService, RegisteredBot,
     OrganizationCandidateBot, OrganizationCandidateQuery, ProviderTransportPreference,
     ServiceError, ServiceResult,
     interceptor::{
@@ -81,7 +81,7 @@ async fn build_organization_service(
     let bot_delivery = Arc::new(RecordingDelivery::new(true));
     let run_store = Arc::new(ChatRunStore::new());
     let registry = Arc::new(MemoryRegistry::default());
-    let friend = Arc::new(StaticFriendCoreService::new(friendships));
+    let edge_grants = friend_edge_store(friendships).await;
     let owned: Vec<(&str, &str)> = bots
         .iter()
         .filter_map(|(bot_id, _, created_by)| {
@@ -92,7 +92,7 @@ async fn build_organization_service(
         registry.insert(bot_id, visibility, created_by).await;
     }
     let organization = Arc::new(StaticOrganizationCoreService::new(members));
-    A2aChat::new(bot_delivery, run_store, 30_000, registry, friend)
+    A2aChat::new(bot_delivery, run_store, 30_000, registry, edge_grants, "dev".to_string())
         .with_organization(organization)
         .with_bot_authority_hook(Some(staff_authority(&owned)))
 }
@@ -104,7 +104,7 @@ async fn build_service(
     let bot_delivery = Arc::new(RecordingDelivery::new(true));
     let run_store = Arc::new(ChatRunStore::new());
     let registry = Arc::new(MemoryRegistry::default());
-    let friend = Arc::new(StaticFriendCoreService::new(friendships));
+    let edge_grants = friend_edge_store(friendships).await;
     let owned: Vec<(&str, &str)> = bots
         .iter()
         .filter_map(|(bot_id, _, created_by)| {
@@ -120,7 +120,8 @@ async fn build_service(
             run_store,
             30_000,
             registry.clone(),
-            friend,
+            edge_grants,
+            "dev".to_string(),
         )
         .with_bot_authority_hook(Some(staff_authority(&owned))),
         bot_delivery,
@@ -146,7 +147,8 @@ async fn build_run_service(
             run_store.clone(),
             30_000,
             registry,
-            Arc::new(StaticFriendCoreService::default()),
+            friend_edge_store(Vec::new()).await,
+            "dev".to_string(),
             run_port.clone(),
             run_port.clone(),
         )
@@ -598,76 +600,41 @@ impl OrganizationCoreService for StaticOrganizationCoreService {
     }
 }
 
-#[derive(Default)]
-struct StaticFriendCoreService {
-    friendships: HashSet<(String, String)>,
-}
+/// Friendship is ONE approved PermissionProfile edge onto `b`'s ACTIVE
+/// default profile (`dev` env) — the exact live-edge shape Connect writes,
+/// seeded straight into fresh in-memory stores (no legacy mirror).
+async fn friend_edge_store(
+    friendships: Vec<(&str, &str)>,
+) -> Arc<bcs_edge_permission_store::memory::MemoryEdgeGrantStore> {
+    use bcs_domain::edge_permission::{EdgeGrant, EdgeStatus, GrantKind};
+    use bcs_service_api::port::repo::{EdgeGrantRepoPort, PermissionProfileRepoPort};
 
-impl StaticFriendCoreService {
-    fn new(friendships: Vec<(&str, &str)>) -> Self {
-        Self {
-            friendships: friendships
-                .into_iter()
-                .map(|(a, b)| normalized_friendship(a, b))
-                .collect(),
-        }
-    }
-}
-
-#[async_trait::async_trait]
-impl FriendCoreService for StaticFriendCoreService {
-    async fn list_friends(&self, bot_id: &str) -> Vec<String> {
-        self.friendships
-            .iter()
-            .filter_map(|(a, b)| {
-                if a == bot_id {
-                    Some(b.clone())
-                } else if b == bot_id {
-                    Some(a.clone())
-                } else {
-                    None
-                }
+    let profiles = Arc::new(bcs_edge_permission_store::memory::MemoryPermissionProfileStore::new());
+    let grants = Arc::new(bcs_edge_permission_store::memory::MemoryEdgeGrantStore::new(
+        profiles.clone(),
+    ));
+    for (a, b) in friendships {
+        let profile = profiles
+            .ensure_default_profile(b, "dev")
+            .await
+            .expect("fixture default profile");
+        grants
+            .insert_grant(EdgeGrant {
+                edge_id: 0,
+                env: "dev".into(),
+                from_id: a.into(),
+                to_id: b.into(),
+                grant_kind: GrantKind::PermissionProfile,
+                grant_ref_id: profile,
+                rules: None,
+                status: EdgeStatus::Approved,
+                originator_policy_type: Default::default(),
+                originator_policy_data: None,
             })
-            .collect()
+            .await
+            .expect("fixture friend edge");
     }
-
-    async fn are_friends(&self, bot_a: &str, bot_b: &str) -> bool {
-        self.friendships
-            .contains(&normalized_friendship(bot_a, bot_b))
-    }
-
-    async fn are_all_friends(&self, bot_id: &str, others: &[String]) -> ServiceResult<()> {
-        let missing: Vec<String> = others
-            .iter()
-            .filter(|other| {
-                !self
-                    .friendships
-                    .contains(&normalized_friendship(bot_id, other))
-            })
-            .cloned()
-            .collect();
-        if missing.is_empty() {
-            Ok(())
-        } else {
-            Err(ServiceError::NotFriends(missing))
-        }
-    }
-
-    async fn add_friendship(&self, _bot_a: &str, _bot_b: &str) -> ServiceResult<()> {
-        Ok(())
-    }
-
-    async fn remove_all_friendships(&self, _bot_id: &str) -> ServiceResult<usize> {
-        Ok(0)
-    }
-}
-
-fn normalized_friendship(a: &str, b: &str) -> (String, String) {
-    if a <= b {
-        (a.to_string(), b.to_string())
-    } else {
-        (b.to_string(), a.to_string())
-    }
+    grants
 }
 
 struct RecordingDelivery {

@@ -1,6 +1,6 @@
 //! Actor directory use-case implementation.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
 use async_trait::async_trait;
@@ -14,15 +14,14 @@ use bcs_service_api::{
     ActorListResult, ActorSearchCommand, ActorSearchContext, ActorSearchResult,
     ActorStatusUpdateCommand, ActorStatusUpdateResult, BotCandidateSearchCoreService,
     BotCandidateSearchMode, BotCandidateSearchQuery, BotCandidateVisibility, BotDeliveryTarget,
-    BotRegistryCoreService, DynamicStatusResponse, FriendCoreService, RegisteredBot,
+    BotRegistryCoreService, DynamicStatusResponse, RegisteredBot,
     RelationCoreService, ServiceError, ServiceResult,
 };
 
-/// Actor directory service backed by registry, friend, relation, worker-profile,
+/// Actor directory service backed by registry, relation, worker-profile,
 /// and candidate-search Core services selected by the composition root.
 pub struct ActorDirectory {
     registry: Arc<dyn BotRegistryCoreService>,
-    friend: Arc<dyn FriendCoreService>,
     relation: Arc<dyn RelationCoreService>,
     worker_profiles: Arc<dyn WorkerProfileCoreService>,
     candidate_search: Arc<dyn BotCandidateSearchCoreService>,
@@ -39,14 +38,12 @@ pub struct ActorDirectory {
 impl ActorDirectory {
     pub fn new(
         registry: Arc<dyn BotRegistryCoreService>,
-        friend: Arc<dyn FriendCoreService>,
         relation: Arc<dyn RelationCoreService>,
         worker_profiles: Arc<dyn WorkerProfileCoreService>,
         candidate_search: Arc<dyn BotCandidateSearchCoreService>,
     ) -> Self {
         Self {
             registry,
-            friend,
             relation,
             worker_profiles,
             candidate_search,
@@ -64,13 +61,6 @@ impl ActorDirectory {
         self
     }
 
-    async fn friend_set_for(&self, actor_id: &str) -> HashSet<String> {
-        self.friend
-            .list_friends(actor_id)
-            .await
-            .into_iter()
-            .collect()
-    }
 
     async fn actor_entries_from_registry_rows(
         &self,
@@ -152,28 +142,26 @@ impl ActorDirectory {
 
 #[async_trait]
 impl ActorDirectoryService for ActorDirectory {
-    async fn list_actors(&self, command: ActorListCommand) -> ActorListResult {
+    async fn list_actors(&self, command: ActorListCommand) -> ServiceResult<ActorListResult> {
         let name_filter = command.name.as_deref().unwrap_or("").trim();
-        let friend_set = self.friend_set_for(&command.current_bot_uuid).await;
         let (bots, total) = self
             .registry
             .list_bots_by_name_and_cooperatable_with(
                 name_filter,
                 &command.current_bot_uuid,
                 command.cooperatable_only,
-                &friend_set,
                 command.offset,
                 command.limit,
             )
-            .await;
+            .await?;
 
-        ActorListResult {
+        Ok(ActorListResult {
             bots: self.actor_entries_from_registry_rows(bots).await,
             total,
-        }
+        })
     }
 
-    async fn search_actors(&self, command: ActorSearchCommand) -> ActorSearchResult {
+    async fn search_actors(&self, command: ActorSearchCommand) -> ServiceResult<ActorSearchResult> {
         let result = self
             .candidate_search
             .search_candidates_for_legacy(BotCandidateSearchQuery {
@@ -186,7 +174,7 @@ impl ActorDirectoryService for ActorDirectory {
                 },
                 limit: command.limit,
             })
-            .await;
+            .await?;
         let mode = result.result.mode;
         let mut entries = Vec::with_capacity(result.result.hits.len());
         for hit in result.result.hits {
@@ -214,12 +202,12 @@ impl ActorDirectoryService for ActorDirectory {
             );
         }
 
-        ActorSearchResult {
+        Ok(ActorSearchResult {
             bots: entries,
             context: ActorSearchContext {
                 recommend_response: result.recommend_response,
             },
-        }
+        })
     }
 
     async fn update_actor_status_for_caller(

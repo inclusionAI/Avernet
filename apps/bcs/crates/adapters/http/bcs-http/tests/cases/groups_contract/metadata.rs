@@ -6,7 +6,7 @@ async fn get_group_preserves_legacy_detail_payload_from_query_service() {
     let query = Arc::new(bcs_group::GroupManagement::with_defaults(
         group_store.clone(),
         Arc::new(NoopBotRegistryCoreService),
-        Arc::new(NoopFriendCoreService),
+        Arc::new(NoopEdgeGrantRepo),
     ));
 
     let mut group = Group::new(
@@ -278,7 +278,7 @@ async fn test_app_with_real_group_store() -> (
     let management = Arc::new(bcs_group::GroupManagement::with_defaults(
         group_store.clone(),
         registry.clone(),
-        Arc::new(NoopFriendCoreService),
+        Arc::new(NoopEdgeGrantRepo),
     ));
     let services = Services::builder()
         .registry(registry)

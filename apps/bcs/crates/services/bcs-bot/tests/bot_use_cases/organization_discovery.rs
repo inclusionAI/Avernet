@@ -12,9 +12,9 @@ async fn organization_scoped_discovery_filters_effective_members_and_attaches_me
         org_member("bot-e", "traffic_analyst"),
         org_member("bot-f", "traffic_analyst"),
     ]));
-    let service = Bot::new_with_friend(
+    let service = Bot::new(
         registry,
-        Arc::new(StaticFriendCoreService::new(vec![("bot-a", "bot-d")])),
+        Arc::new(StaticEdgeGrantRepo::new(vec![("bot-a", "bot-d")])),
     )
     .with_bot_core(fixture.registry.clone())
     .with_organization(organization);
@@ -122,7 +122,7 @@ async fn organization_scoped_discovery_filters_effective_members_and_attaches_me
 async fn organization_scoped_discovery_rejects_role_without_org_and_nonmember_requester() {
     let fixture = RegistryFixture::new();
     let registry: Arc<dyn BotRegistryCoreService> = fixture.registry.clone();
-    let service = Bot::new(registry).with_organization(Arc::new(StaticOrganizationCoreService::rejecting_requester()));
+    let service = Bot::new(registry, Arc::new(StaticEdgeGrantRepo::default())).with_organization(Arc::new(StaticOrganizationCoreService::rejecting_requester()));
 
     let role_without_org = service
         .discover_bots(BotDiscoveryCommand {
@@ -176,9 +176,9 @@ async fn organization_scoped_discovery_keeps_members_after_provider_state_change
         provider_core.clone(),
         organization_core.clone(),
     );
-    let service = Bot::new_with_friend(
+    let service = Bot::new(
         registry.clone(),
-        Arc::new(StaticFriendCoreService::default()),
+        Arc::new(StaticEdgeGrantRepo::default()),
     )
     .with_bot_core(registry.clone())
     .with_organization(organization_core);

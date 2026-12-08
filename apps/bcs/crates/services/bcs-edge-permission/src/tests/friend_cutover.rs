@@ -31,16 +31,13 @@ async fn non_connect_request_cannot_be_rejected_as_friend_request() {
 }
 
 #[tokio::test]
-async fn accepted_human_friend_must_remain_in_legacy_list() {
+async fn accepted_human_friend_uses_only_edges_and_approved_replay_cannot_revive_it() {
     for strategy in ["APPROVAL", "OPEN"] {
         let (eg, pp, rq, bc, db) = assemble().await;
         let registry = Arc::new(BotCore::memory());
         registry.register("botB".into(), BotCapabilities { visibility: "protected".into(), ..Default::default() }).await.unwrap();
         seed_bot(&db, "botB", "protected", "protected", strategy, "online", Some("owner1")).await;
-        let friend_repo = Arc::new(bcs_friend::MemoryFriendRepo::new());
-        let relation = Arc::new(bcs_relation::RelationCore::memory());
-        let writeback = Arc::new(bcs_friend::FriendshipWritebackService::new(friend_repo, relation));
-        let connect = Arc::new(service_with_writeback(&eg, &pp, &rq, &bc, writeback));
+        let connect = Arc::new(service(&eg, &pp, &rq, &bc));
         let facade = EdgeConnectFriendService::new(connect.clone(), registry);
         let pending = facade.create_friend_request(create("human_alice", "botB")).await.unwrap();
         facade.accept_friend_request(decision("botB", &pending.id)).await.unwrap();
@@ -48,11 +45,10 @@ async fn accepted_human_friend_must_remain_in_legacy_list() {
         let legacy = facade.list_friends(ListFriendsCommand {
             caller_actor_id: "human_alice".into(), target_actor_id: "human_alice".into(),
         }).await.unwrap();
-        assert_eq!(legacy.len(), 1, "accepted friendship disappeared from legacy list: {legacy:?}");
+        assert_eq!(legacy.len(), 1, "accepted friendship disappeared from edge list: {legacy:?}");
         connect.revoke_friend("human_alice", "botB", None).await.unwrap();
-        // A delayed retry of a previously approved request must not undo revoke.
         facade.accept_friend_request(decision("botB", &pending.id)).await.unwrap();
-        assert!(!eg.has_friend_edge("human_alice", "botB", "dev").await);
+        assert!(!eg.has_friend_edge("human_alice", "botB", "dev").await.unwrap());
         assert!(facade.list_friends(ListFriendsCommand {
             caller_actor_id: "human_alice".into(), target_actor_id: "human_alice".into(),
         }).await.unwrap().is_empty());
@@ -79,10 +75,12 @@ async fn all_non_connect_kinds_are_rejected_before_any_decision() {
                 assert!(matches!(fx.facade.reject_friend_request(command).await,
                     Err(FriendUseCaseError::Service(ServiceError::FriendRequestNotFound(_)))));
                 assert_eq!(fx.requests.get(&id, "dev").await.unwrap().status, status);
+                assert!(!fx.facade.list_friends(ListFriendsCommand {
+                    caller_actor_id: "botA".into(), target_actor_id: "botA".into(),
+                }).await.unwrap().iter().any(|friend| friend.bot_uuid == "botB"));
             }
         }
     }
-    assert!(fx.writeback.calls().is_empty(), "non-Connect decisions must not create friendships");
 }
 
 #[tokio::test]
@@ -97,44 +95,18 @@ async fn receiver_hint_cannot_override_actual_receiver() {
 }
 
 #[tokio::test]
-async fn human_mirror_failure_is_reported_and_idempotent_create_repairs_it() {
-    let (eg, pp, rq, bc, db) = assemble().await;
-    seed_bot(&db, "botB", "protected", "protected", "OPEN", "online", Some("owner1")).await;
-    let failing = service_with_writeback(&eg, &pp, &rq, &bc, Arc::new(FailingWriteback));
-    assert!(failing.create_connect("human_alice", "botB", None, None).await.is_err());
-    assert!(eg.has_friend_edge("human_alice", "botB", "dev").await);
-    let recorder = Arc::new(RecordingWriteback::default());
-    let recovered = service_with_writeback(&eg, &pp, &rq, &bc, recorder.clone());
-    let result = recovered.create_connect("human_alice", "botB", None, None).await.unwrap();
-    assert_eq!(result.status, ConnectStatus::Approved);
-    assert_eq!(recorder.calls(), vec!["add:human_alice:botB"]);
-    assert!(failing.revoke_friend("human_alice", "botB", None).await.is_err());
-    recovered.revoke_friend("human_alice", "botB", None).await.unwrap();
-    assert_eq!(recorder.calls(), vec!["add:human_alice:botB", "remove:human_alice:botB"]);
-}
-
-#[tokio::test]
-async fn legacy_request_ids_are_invalid_and_do_not_block_new_requests() {
+async fn unknown_request_ids_are_invalid_and_do_not_block_new_requests() {
     let (eg, pp, rq, bc, db) = assemble().await;
     let registry = Arc::new(BotCore::memory());
     for id in ["botA", "botB"] {
         registry.register(id.into(), BotCapabilities { visibility: "protected".into(), ..Default::default() }).await.unwrap();
         seed_bot(&db, id, "protected", "protected", "APPROVAL", "online", None).await;
     }
-    db.execute(DbStatement::new(
-        "CREATE TABLE bcs_friend_requests (request_id TEXT NOT NULL, env TEXT NOT NULL, \
-         from_bot TEXT NOT NULL, to_bot TEXT NOT NULL, status TEXT NOT NULL, \
-         gmt_create TEXT NOT NULL, gmt_modified TEXT NOT NULL)"
-    )).await.unwrap();
-    db.execute(DbStatement::new(
-        "INSERT INTO bcs_friend_requests VALUES ('legacy-external-id', 'dev', 'botA', 'botB', \
-         'pending', '2026-11-01 00:00:00', '2026-11-02 00:00:00')"
-    )).await.unwrap();
     let facade = EdgeConnectFriendService::new(Arc::new(service(&eg, &pp, &rq, &bc)), registry);
-    assert!(matches!(facade.friend_request_receiver("legacy-external-id").await,
+    assert!(matches!(facade.friend_request_receiver("external-unknown-id").await,
         Err(FriendUseCaseError::Service(ServiceError::FriendRequestNotFound(_)))));
     for hint in [None, Some("botB".to_string())] {
-        let mut command = decision("botB", "legacy-external-id");
+        let mut command = decision("botB", "external-unknown-id");
         command.request_to_bot = hint;
         assert!(matches!(facade.accept_friend_request(command.clone()).await,
             Err(FriendUseCaseError::Service(ServiceError::FriendRequestNotFound(_)))));
@@ -145,11 +117,9 @@ async fn legacy_request_ids_are_invalid_and_do_not_block_new_requests() {
         assert!(list(&facade, "botB", direction, None).await.is_empty());
     }
     let fresh = facade.create_friend_request(create("botA", "botB")).await.unwrap();
-    assert_ne!(fresh.id, "legacy-external-id");
+    assert_ne!(fresh.id, "external-unknown-id");
     facade.accept_friend_request(decision("botB", &fresh.id)).await.unwrap();
     assert_eq!(rq.get(&fresh.id, "dev").await.unwrap().status, RequestStatus::Approved);
-    assert!(rq.get("legacy-external-id", "dev").await.is_none());
-    assert!(eg.has_friend_edge("botA", "botB", "dev").await);
-    let old = db.query(DbStatement::new("SELECT status FROM bcs_friend_requests")).await.unwrap();
-    assert_eq!(old[0].get_string("status").unwrap().as_deref(), Some("pending"));
+    assert!(rq.get("external-unknown-id", "dev").await.is_none());
+    assert!(eg.has_friend_edge("botA", "botB", "dev").await.unwrap());
 }

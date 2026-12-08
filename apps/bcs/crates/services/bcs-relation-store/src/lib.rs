@@ -297,84 +297,13 @@ impl RelationRepoPort for DbRelationStore {
         Ok(result)
     }
 
-    async fn add_friend_edges(&self, a: &str, b: &str, env: &str) -> ServiceResult<()> {
-        self.exec_insert_friend(a, b, env).await?;
-        self.exec_insert_friend(b, a, env).await?;
-        Ok(())
-    }
 
-    async fn remove_friend_edges(&self, a: &str, b: &str, env: &str) -> ServiceResult<()> {
-        self.execute(
-            "remove_friend_edges",
-            DbStatement::with_params(
-                "DELETE FROM bcs_actor_relations \
-                 WHERE env = ? AND is_creator = 0 \
-                   AND ((from_id = ? AND to_id = ?) OR (from_id = ? AND to_id = ?))",
-                vec![
-                    DbValue::from(env),
-                    DbValue::from(a),
-                    DbValue::from(b),
-                    DbValue::from(b),
-                    DbValue::from(a),
-                ],
-            ),
-        )
-        .await
-    }
 
-    async fn remove_all_friend_edges(&self, actor_id: &str, env: &str) -> ServiceResult<()> {
-        self.execute(
-            "remove_all_friend_edges",
-            DbStatement::with_params(
-                "DELETE FROM bcs_actor_relations \
-                 WHERE env = ? AND is_creator = 0 \
-                   AND (from_id = ? OR to_id = ?)",
-                vec![
-                    DbValue::from(env),
-                    DbValue::from(actor_id),
-                    DbValue::from(actor_id),
-                ],
-            ),
-        )
-        .await
-    }
 
     async fn add_relation_edge(&self, caller: &str, target: &str, env: &str) -> ServiceResult<()> {
         self.exec_insert_friend(caller, target, env).await
     }
 
-    async fn list_friends_via_relation(
-        &self,
-        actor_id: &str,
-        env: &str,
-    ) -> ServiceResult<Vec<String>> {
-        let rows = self
-            .db
-            .query(DbStatement::with_params(
-                "SELECT a.to_id AS peer \
-                 FROM bcs_actor_relations a \
-                 JOIN bcs_actor_relations b \
-                   ON b.from_id = a.to_id \
-                  AND b.to_id = a.from_id \
-                  AND b.env = a.env \
-                  AND b.is_creator = 0 \
-                 WHERE a.from_id = ? AND a.env = ? AND a.is_creator = 0",
-                vec![DbValue::from(actor_id), DbValue::from(env)],
-            ))
-            .await
-            .map_err(|err| service_db_error("list_friends_via_relation", err))?;
-
-        let mut out = Vec::with_capacity(rows.len());
-        for row in rows {
-            if let Some(peer) = row
-                .get_string("peer")
-                .map_err(|err| service_db_error("list_friends_via_relation.peer", err))?
-            {
-                out.push(peer);
-            }
-        }
-        Ok(out)
-    }
 }
 
 fn count_mysql_owner_upsert(result: &mut EnsureOwnerEdgesResult, affected_rows: u64) {
@@ -577,34 +506,4 @@ mod tests {
         assert_eq!(second.upgraded, 1);
     }
 
-    #[tokio::test]
-    async fn sqlite_friend_listing_requires_two_non_creator_edges() {
-        let store = sqlite_store().await;
-
-        must_service(store.add_friend_edges("a", "b", "dev").await);
-        must_service(store.add_relation_edge("a", "c", "dev").await);
-        must_service(store.ensure_owner_edges("a", "owned-bot", "dev").await);
-
-        let mut friends = must_service(store.list_friends_via_relation("a", "dev").await);
-        friends.sort();
-        assert_eq!(friends, vec!["b".to_string()]);
-
-        let from_bot = must_service(store.list_friends_via_relation("owned-bot", "dev").await);
-        assert!(from_bot.is_empty());
-    }
-
-    #[tokio::test]
-    async fn sqlite_remove_friend_edges_keeps_owner_edges() {
-        let store = sqlite_store().await;
-
-        must_service(store.ensure_owner_edges("h", "b", "dev").await);
-        must_service(store.remove_friend_edges("h", "b", "dev").await);
-
-        let owner = must_service(store.get_edge("h", "b", "dev").await);
-        match owner {
-            Some(edge) => assert!(edge.is_creator),
-            None => panic!("owner edge must survive friend removal"),
-        }
-        assert!(must_service(store.get_edge("b", "h", "dev").await).is_none());
-    }
 }

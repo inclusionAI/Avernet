@@ -4,6 +4,7 @@ use std::time::Duration;
 use axum::{Json, Router, body::Bytes, extract::State, http::{Method, StatusCode, Uri}};
 use bcs::{BcsConfig, BcsServer};
 use bcs_fuse_client::BcsFuseApiVersion;
+use bcs_domain::edge_permission::{EdgeGrant, EdgeStatus, GrantKind};
 use bcs_service_api::application::ActorSearchCommand;
 use bcs_service_api::{BotCapabilities, Group, GroupMutableFieldsPatch, GroupStrategy, PatchBotInternalAttributes, Skill, UserVisibility};
 use serde_json::{Value, json};
@@ -81,7 +82,7 @@ async fn v2_wiring_syncs_agents_and_public_groups_and_preserves_search_response(
     let search = state.services.actor_directory.search_actors(ActorSearchCommand {
         query: "billing".into(), current_bot_uuid: "caller".into(),
         limit: 5, cooperatable_only: false,
-    }).await;
+    }).await.expect("actor search result");
     let search = serde_json::to_value(search).unwrap();
     assert_eq!(search["bots"][0]["bot_uuid"], "card-agent");
     assert_eq!(search["bots"][0]["capabilities"]["name"], "Billing");
@@ -173,7 +174,7 @@ async fn v2_wiring_syncs_agents_and_public_groups_and_preserves_search_response(
     let fallback = state.services.actor_directory.search_actors(ActorSearchCommand {
         query: "Billing".into(), current_bot_uuid: "caller".into(),
         limit: 5, cooperatable_only: false,
-    }).await;
+    }).await.expect("actor search result");
     assert_eq!(fallback.bots[0].bot_uuid, "card-agent");
     assert!(fallback.context.recommend_response.is_none());
     let from = count(&catalog_state);
@@ -200,7 +201,20 @@ async fn v2_wiring_syncs_agents_and_public_groups_and_preserves_search_response(
 
     // A private friend can collaborate. A non-friend and the caller itself are
     // filtered locally; the legacy context keeps the original candidates.
-    state.services.friend.add_friendship("caller", "card-agent").await.unwrap();
+    let env = bcs_config::resolve_env_str();
+    let profile = state.permission_profiles.ensure_default_profile("card-agent", &env).await.unwrap();
+    state.edge_grants.insert_grant(EdgeGrant {
+        edge_id: 0,
+        env,
+        from_id: "caller".into(),
+        to_id: "card-agent".into(),
+        grant_kind: GrantKind::PermissionProfile,
+        grant_ref_id: profile,
+        rules: None,
+        status: EdgeStatus::Approved,
+        originator_policy_type: Default::default(),
+        originator_policy_data: None,
+    }).await.unwrap();
     *catalog_state.search_response.lock().unwrap() = Some(json!({
         "items":[{"id":"card-agent","name":"Billing","summary":"RRF result","score":0.02,"score_source":"rrf","extensions":{}}],
         "status":"degraded","reasons":["reranker_unavailable"]
@@ -210,7 +224,7 @@ async fn v2_wiring_syncs_agents_and_public_groups_and_preserves_search_response(
         let result = state.services.actor_directory.search_actors(ActorSearchCommand {
             query: "semantic invoice query".into(), current_bot_uuid: caller.into(),
             limit: 5, cooperatable_only: true,
-        }).await;
+        }).await.expect("actor search result");
         assert_eq!(result.bots.len(), expected);
         let context = serde_json::to_value(&result.context).unwrap();
         assert_eq!(context["recommend_response"]["recommendations"][0]["worker_id"], "card-agent");
@@ -223,7 +237,7 @@ async fn v2_wiring_syncs_agents_and_public_groups_and_preserves_search_response(
     let result = state.services.actor_directory.search_actors(ActorSearchCommand {
         query: "semantic invoice query".into(), current_bot_uuid: "caller".into(),
         limit: 5, cooperatable_only: true,
-    }).await;
+    }).await.expect("actor search result");
     assert!(result.bots.is_empty());
 
     // Atomic trusted registration and retirement also publish after commit.

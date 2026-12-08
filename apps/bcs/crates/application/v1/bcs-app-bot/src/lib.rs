@@ -31,7 +31,7 @@ use bcs_service_api::{
     BotCandidateVisibility, BotControlPlaneCoreService, BotControlPlaneDescriptorPatch,
     BotControlPlanePatch, BotControlPlaneRecord, BotControlPlaneView,
     BotRegistryCoreService, ControllableCandidateQuery, ControlledBotCandidate,
-    FriendCoreService, RuntimeActivitySnapshot, ServiceError,
+    RuntimeActivitySnapshot, ServiceError,
 };
 
 #[derive(Debug, Clone)]
@@ -42,13 +42,6 @@ pub struct BotServiceConfig {
 pub struct BotServiceImpl {
     control_plane: Arc<dyn BotControlPlaneCoreService>,
     registry: Arc<dyn BotRegistryCoreService>,
-    /// Legacy friend store retained by the constructor contract; the v1
-    /// candidate lists read approved Connect/edge relationships only.
-    /// Remove together with the constructor parameter when the remaining v1
-    /// friend-connections flows move off the legacy store (edge-cutover plan,
-    /// candidate-search task).
-    #[allow(dead_code)]
-    friends: Arc<dyn FriendCoreService>,
     connect_service: Arc<dyn ConnectService>,
     candidate_search: Arc<dyn BotCandidateSearchCoreService>,
     /// The narrow authority hook (bot-authority plan Task 6.3):
@@ -181,7 +174,6 @@ impl BotServiceImpl {
     pub fn new(
         control_plane: Arc<dyn BotControlPlaneCoreService>,
         registry: Arc<dyn BotRegistryCoreService>,
-        friends: Arc<dyn FriendCoreService>,
         connect_service: Arc<dyn ConnectService>,
         candidate_search: Arc<dyn BotCandidateSearchCoreService>,
         config: BotServiceConfig,
@@ -189,7 +181,6 @@ impl BotServiceImpl {
         Self {
             control_plane,
             registry,
-            friends,
             connect_service,
             candidate_search,
             bot_authority: None,

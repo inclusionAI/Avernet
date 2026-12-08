@@ -718,9 +718,10 @@ async fn recording_repo_fixture(
         Arc::new(MemoryGroupRepo::new());
     let groups = Arc::new(GroupCore::with_repo(group_repo.clone()));
     let bots = Arc::new(BotCore::memory());
-    let relation = Arc::new(RelationCore::memory());
-    let friends = Arc::new(FriendCore::memory().with_relation(relation.clone()));
-    let friends_handle = friends.clone();
+    let profiles = Arc::new(bcs_edge_permission_store::memory::MemoryPermissionProfileStore::new());
+    let edge_grants = Arc::new(bcs_edge_permission_store::memory::MemoryEdgeGrantStore::new(
+        profiles.clone(),
+    ));
     let session_repo: Arc<dyn SessionRepoPort> = repo.clone();
     let runtime = Arc::new(RecordingRuntime::default());
     let system_messages = Arc::new(RecordingSystemMessageService::default());
@@ -745,7 +746,8 @@ async fn recording_repo_fixture(
         sessions,
         groups.clone(),
         bots.clone(),
-        friends,
+        edge_grants.clone(),
+        "dev".to_string(),
         session_repo.clone(),
         history.clone(),
         runtime.clone(),
@@ -759,7 +761,8 @@ async fn recording_repo_fixture(
         service,
         groups,
         bots,
-        friends: friends_handle,
+        profiles,
+        edge_grants,
         history: recording_history,
         runtime,
         system_messages,

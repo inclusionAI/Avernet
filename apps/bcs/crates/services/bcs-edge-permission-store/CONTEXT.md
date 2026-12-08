@@ -19,7 +19,7 @@
   writes stay ≤99 rows per statement. Owner normalization excludes the
   owner from every manager operand; no path fabricates rows.
 - `DbEdgeGrantStore` for the runtime edge-grant domain (grants,
-  revocation, friend dual-write reads), carrying the new
+  revocation, friend edge reads), carrying the new
   `(from_id, to_id, env, grant_kind, grant_ref_id)` unique key and the
   one-approved-owner-per-Bot uniqueness from migration 033/034.
 - A MySQL conformance surface for the authority contracts
@@ -91,16 +91,33 @@ chain, captures generated statements, checks identity index key parts on a
 20,000-Bot dataset and checks current/legacy collation behavior. No new cache,
 write, lock, transaction, schema, or migration is added to the read path.
 
+### Edge friendship candidate reads
+
+`find_friend_peers` deduplicates and sorts input IDs before issuing one
+`friend_ids(peer_id)` CTE read per 100 distinct candidates. Empty input and a
+pair lookup issue zero and one read respectively. The same CTE backs the
+unpaged compatibility list and the existing count/page projection. Returned
+rows are limited to requested peers per chunk, and any failed chunk errors the
+whole operation rather than returning partial results.
+
+MySQL retains plain actor/peer/environment predicates for index use, then adds
+binary actor, candidate, environment and profile-owner residuals so legacy
+non-exact collations cannot change case or trailing-space semantics. Memory and
+SQLite share the D12 either-direction default-profile predicate; Human→Bot's
+dedicated directed lookup remains separate. No cache, write, lock, transaction,
+or schema change is added. Query-count evidence is SQLite store-level evidence,
+not a MySQL execution-plan or concurrency measurement.
+
 ### Human friend Bot lookup
 
 Group creation queries only non-public requested Bots that did not pass the
 existing management check. For B distinct candidate IDs, SQL uses
 `ceil(B/100)` reads and returns at most B IDs using the current approved
 Human-to-Bot grants on active default profiles. Empty input adds no read;
-errors stop the operation. MySQL uses indexed identity prefilters and a
-byte-exact identity check (at most 203 bound values per batch). No full friend
-list scan, new cache, write, or lock is added to Group creation. This is not a
-MySQL query-plan or contention measurement.
+errors stop the operation. MySQL uses indexed identity prefilters and
+byte-exact actor, environment and profile-owner residuals (at most 204 bound
+values per batch). No full friend list scan, new cache, write, or lock is added
+to Group creation. This is not a MySQL query-plan or contention measurement.
 
 ## Runtime ownership
 
@@ -135,10 +152,12 @@ are unchanged. A Human row with created_by is never a legacy-owned physical Bot.
 
 ## Request reads and source layout
 
-`PermissionRequestRepoPort::list_inbox` and `list_sent` return `ServiceResult`.
-SQL errors and invalid persisted rows fail the complete list; implementations
-must not return empty/partial success. Connect listing and pending lookups
-propagate these errors, including through legacy/V1 friendship facades.
+`PermissionRequestRepoPort::list_inbox`, `list_sent`, `get_strict` and
+`find_request_strict` return `ServiceResult`. SQL errors and invalid persisted
+rows fail the complete read; implementations must not return empty/partial
+success. Initial Connect decision/get and duplicate-pending reads use the strict
+methods, and propagate errors through legacy/V1 friendship facades. Only an
+actually missing row produces `FriendRequestNotFound`.
 
 SQL implementations are separated into `edge_grants.rs`, `profiles.rs`,
 `requests.rs` and `bot_config.rs`; shared row/statement mapping is in
@@ -148,12 +167,50 @@ queries or change ordering: one SELECT per inbox/outbox, two for All. Pending
 connect checks still scan the target's pending inbox (existing behavior), so
 this change does not claim bounded pagination or improved high-fan-in cost.
 
-## Friendship cutover read authority
+## Friendship read authority
 
-Both legacy and V1 friend facades read edge-owned friendship membership and
-`permission_requests`. Legacy friend-request rows are not backfilled, read as
-a fallback or required for bootstrap readiness. The current schema/field widths
-are sufficient; no cutover migration is required. The legacy unpaged list
-reuses the existing fallible, Bot-filtered edge-page query in batches of 100,
-not the older unpaged N+1 profile reader. See [list access cost and semantics](../bcs-friend/CONTEXT.md#edge-owned-compatibility-list-access-cost)
-and [rollout](../../../migrations/README.md#legacy-friend-request-cutover).
+Friendship is decided exclusively by this crate's edge reads; there is no
+friendship table, mirror or fallback anywhere in the runtime. The friend
+predicate per environment is: an `approved` `edge_grants` row whose
+`grant_kind` is `permission_profile`, referencing the peer Bot's *current,
+still-valid* default profile. Bot↔Bot keeps the D12 either-direction rule
+(both orientations queried, peers deduplicated); Human→Bot uses the dedicated
+directed lookup and never fabricates Human default profiles. Revoked,
+non-default, rules-typed, other-environment and stale-inventory edges all
+fail the predicate, and a failed store read fails the call rather than
+reading as "no friends".
+
+The legacy `/friends/*` facade, `/collaboration/friend-connections*` and the
+V1 `/openapi/v1/collaboration/friend-connections*` surface, plus Group/Session/
+A2A admission and Actor/Bot discovery, all read through these ports. Legacy
+friend-request rows are not read or importable at all; only IDs that exist in
+`permission_requests` remain decidable. The legacy unpaged friend list reuses
+the fallible Bot-filtered edge-page query in batches of 100, not the older
+unpaged N+1 profile reader. See
+[rollout and retirement](../../../migrations/README.md#retiring-the-legacy-friendship-tables-sqlite-048--mysql-050).
+
+Measured access costs (SQLite-observed query counts; the MySQL column is the
+contract, not a local measurement — the `BCS_TEST_MYSQL_URL` gates arbitrate
+it):
+
+- **Candidate friend reads** (`find_friend_peers`, `tests/friend_read_cost.rs`):
+  dedup + sort first, then one `friend_ids(peer_id)` CTE read per 100 distinct
+  candidates. Measured: 0/1/100/101/257 distinct candidates → 0/1/1/2/3
+  queries with 0/1/100/(100+1)/(100+100+57) rows returned; duplicates never
+  multiply rows. A single `has_friend_edge` pair is one bounded existence read.
+  The unpaged compatibility list for 257 stored friends is one CTE scan
+  returning 257 rows. An injected real DB failure on chunk two returns `Err`
+  for the whole call — no partial friend set ever escapes.
+- **Discovery/search pages**: page and count share the same live friend CTE —
+  exactly 2 DB round trips per request (page first, count second), never
+  filtered-then-paginated. Group creation's friend leg batches per anchor at
+  the same ceil(candidates/100) bound: 3 protected candidates cost exactly 1
+  read; a Human DM through both facades costs 2 reads; Session add-member
+  costs 1–2 reads depending on which anchor hits.
+- **Creation and decisions**: pending forward/reverse rows commit in one
+  transaction; auto-approved creation commits both edge writes, edge-ID reads
+  and approved request snapshots in one transaction;
+  approval/rejection/revocation likewise commit the request decision, edge and
+  generated reverse row atomically. No legacy repo or relation-mirror round trips
+  remain. Notifications fire only after commit; MySQL revoke updates select the
+  locked exact edge IDs using the same binary residuals as candidate reads.

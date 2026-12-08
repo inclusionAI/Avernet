@@ -15,7 +15,6 @@ export * from './chat/chatMessageController';
 export * from './chat/chatSessionController';
 export * from './collaboration/collaborationBotController';
 export * from './collaboration/collaborationFriendConnectionController';
-export * from './collaboration/collaborationFriendRequestController';
 export * from './collaboration/collaborationGroupController';
 export * from './collaboration/collaborationInvitationController';
 export * from './collaboration/collaborationPublicationController';

@@ -32,7 +32,7 @@ use bcs_service_api::{
     TaskRunAliasRegistration, WebSendCommand, WebSendOutcome,
 };
 use bcs_services_container::Services;
-use bcs_test_support::NoopFriendCoreService;
+use bcs_test_support::NoopEdgeGrantRepo;
 use serde_json::Value;
 use std::sync::Arc;
 use tempfile::TempDir;
@@ -850,10 +850,10 @@ async fn build_group_app_with_identity_and_session_status(
     let group_use_cases = Arc::new(GroupManagement::with_defaults(
         group_store.clone(),
         registry.clone(),
-        Arc::new(NoopFriendCoreService),
+        Arc::new(NoopEdgeGrantRepo),
     ));
     let services = Services::builder()
-        .bot_query(Arc::new(bcs_bot::Bot::new(registry.clone())))
+        .bot_query(Arc::new(bcs_bot::Bot::new(registry.clone(), Arc::new(NoopEdgeGrantRepo))))
         .registry(registry)
         .group(group_store.clone())
         .routing(routing.clone())

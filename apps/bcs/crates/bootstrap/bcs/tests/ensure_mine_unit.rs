@@ -354,11 +354,15 @@ async fn edges_counted_upgrade_friend_to_owner() {
     let relation = MemoryRelationStore::new();
     let env = resolve_env();
 
-    // Pre-create a friend edge (is_creator=false) in the forward direction
+    // Pre-create a relation edge (is_creator=false) in the forward direction
     relation
-        .add_friend_edges("human_staff1", "bot_a", &env)
+        .add_relation_edge("human_staff1", "bot_a", &env)
         .await
-        .expect("add_friend_edges");
+        .expect("forward subscription");
+    relation
+        .add_relation_edge("bot_a", "human_staff1", &env)
+        .await
+        .expect("reverse subscription");
 
     // Verify the forward edge exists with is_creator=false
     let edge_before = relation
@@ -376,7 +380,7 @@ async fn edges_counted_upgrade_friend_to_owner() {
         .await
         .expect("ensure_owner_edges_counted");
 
-    // Forward edge: upgraded from false→true; reverse edge: already existed (from add_friend_edges)
+    // Forward edge: upgraded from false→true; reverse edge: already existed (from the seeded relation)
     assert_eq!(result.upgraded, 1, "forward edge should be upgraded");
     assert_eq!(result.created, 0, "no new edges should be created");
 

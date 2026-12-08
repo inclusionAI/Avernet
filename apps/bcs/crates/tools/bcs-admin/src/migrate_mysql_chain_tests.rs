@@ -30,6 +30,10 @@ mod open_check_in_contract;
 #[path = "../../../services/bcs-bot-store/tests/support/candidate_friend_set_contract.rs"]
 mod candidate_friend_set_contract;
 
+#[cfg(test)]
+#[path = "migrate_retire_chain_contract.rs"]
+mod retire_chain_contract;
+
 use super::*;
 use std::sync::Arc;
 use bcs_config_api::mysql::MysqlConnectionConfig;
@@ -57,19 +61,20 @@ fn mysql_v20_prefix_upgrade_reports_the_complete_pending_tail() -> Result<()> {
     let prefix = records.iter().filter(|record| record.version <= 20).cloned().collect();
     let before = build_mysql_migration_report("bcs".into(), plans.clone(), prefix, true)?;
     assert_eq!(before.current_version, Some(20));
-    assert_eq!(before.target_version, Some(49));
+    assert_eq!(before.target_version, Some(50));
     assert_eq!(before.pending_versions.iter().map(|plan| plan.version).collect::<Vec<_>>(),
-        (21..=49).collect::<Vec<_>>());
+        (21..=50).collect::<Vec<_>>());
 
     let after = build_mysql_migration_report("bcs".into(), plans, records, true)?;
     let report = format_mysql_apply_report(&after, &before.pending_versions);
-    assert!(report.contains("applied_versions=29\npending_versions=0"), "{report}");
+    assert!(report.contains("applied_versions=30\npending_versions=0"), "{report}");
     assert!(report.contains("- 044 actor_identity_no_pad checksum="), "{report}");
     assert!(report.contains("- 045 delivery_session_lookup checksum="), "{report}");
     assert!(report.contains("- 046 group_context_preset checksum="), "{report}");
     assert!(report.contains("- 047 message_activity_indexes checksum="), "{report}");
     assert!(report.contains("- 048 configured_catalog_labels checksum="), "{report}");
     assert!(report.contains("- 049 dist_immutable_objects checksum="), "{report}");
+    assert!(report.contains("- 050 retire_legacy_friendship checksum="), "{report}");
     let repeated = format_mysql_apply_report(&after, &[]);
     assert!(repeated.contains("applied_versions=0\npending_versions=0"), "{repeated}");
     Ok(())
@@ -188,11 +193,15 @@ async fn check_full_mysql_chain(db: Arc<dyn DbPlugin>, global: &MigrateGlobalArg
     anyhow::ensure!(chain_table_names(db).await?.is_empty(), "full-chain test requires an empty disposable database");
     let args = chain_args();
     let result: Result<()> = async {
-        println!("[phase 1/3] applying the fresh MySQL migration chain");
+        println!("[phase 1/4] applying the fresh MySQL migration chain");
         let report = apply_mysql_migrations(&args, global).await?;
-        assert!(report.contains("applied_versions=49\npending_versions=0"), "{report}");
+        assert!(report.contains("applied_versions=50\npending_versions=0"), "{report}");
         let versions = load_applied_mysql_migrations(db).await?.into_iter().map(|record| record.version).collect::<Vec<_>>();
-        assert_eq!(versions, (1..=49).collect::<Vec<_>>());
+        assert_eq!(versions, (1..=50).collect::<Vec<_>>());
+        // The 001 baseline replays the legacy friendship tables into
+        // existence on the full-chain path; the tail migration must retire
+        // them on a fresh deployment.
+        retire_chain_contract::verify_no_legacy_tables(db).await?;
         assert_chain_columns(db).await?;
         assert_direct_queue_indexes(db).await?;
         assert_history_lookup_plans(db).await?;
@@ -203,7 +212,7 @@ async fn check_full_mysql_chain(db: Arc<dyn DbPlugin>, global: &MigrateGlobalArg
         assert!(report.contains("applied_versions=0\npending_versions=0"), "{report}");
         assert_eq!(chain_history(db).await?, records);
 
-        println!("[phase 2/3] Group, Provider and A2A repository contracts on the migrated chain");
+        println!("[phase 2/4] Group, Provider and A2A repository contracts on the migrated chain");
         group_notify_contract::verify(migrated_db.clone(), |db, env| {
             bcs_group_store::MySqlGroupStore::new(Arc::clone(db), env.to_string())
         })
@@ -254,7 +263,7 @@ async fn check_full_mysql_chain(db: Arc<dyn DbPlugin>, global: &MigrateGlobalArg
         // A completed historical prefix upgrades normally without rewriting its
         // records. The old IF NOT EXISTS spelling has the same DDL result here;
         // old checksum/timestamp rows model a prior successful deployment.
-        println!("[phase 3/3] v20 prefix upgrade with a pre-existing Group row");
+        println!("[phase 3/4] v20 prefix upgrade with a pre-existing Group row");
         drop_chain_tables(db).await?;
         let mut prefix = chain_args();
         prefix.to = Some(20);
@@ -309,6 +318,11 @@ async fn check_full_mysql_chain(db: Arc<dyn DbPlugin>, global: &MigrateGlobalArg
         assert!(error.to_string().contains("checksum mismatch"), "{error}");
         assert_eq!(chain_history(db).await?, before);
         verify_original_043_history_upgrade(db, global).await?;
+
+        println!("[phase 4/4] legacy friendship retirement: predecessor upgrade, interrupted tail and Task-5 atomic rerun");
+        retire_chain_contract::verify_predecessor_upgrade_interrupt_and_mirroring_gap(migrated_db.clone(), global).await?;
+        retire_chain_contract::rerun_atomic_lifecycle_contracts(migrated_db.clone()).await?;
+        retire_chain_contract::verify_retained_collation_friend_exactness(migrated_db.clone()).await?;
         Ok(())
     }.await;
     let cleanup = drop_chain_tables(db).await;

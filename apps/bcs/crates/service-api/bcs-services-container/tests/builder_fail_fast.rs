@@ -6,7 +6,7 @@ use bcs_test_support::{
     NoopBotDiscoveryService, NoopBotManagementService, NoopBotOnboardingService,
     NoopBotQueryService, NoopBotRegistryCoreService, NoopBotRunContextPort,
     NoopBotRuntimeConnectionService, NoopChannelService, NoopCollaborationRuntimeService,
-    NoopCollaborationTemplateService, NoopFriendCoreService, NoopFriendService,
+    NoopCollaborationTemplateService, NoopFriendService,
     NoopFrontendDeliveryPort, NoopFusionCoreService, NoopGroupContextService, NoopGroupCoreService,
     NoopGroupFusionService, NoopGroupManagementService, NoopGroupMessageHistoryService,
     NoopGroupQueryService, NoopHumanActorService, NoopMessageFlowService,
@@ -43,7 +43,6 @@ fn build_succeeds_when_all_required_services_set() {
         .group(Arc::new(NoopGroupCoreService))
         .routing(Arc::new(NoopRoutingCoreService))
         .fusion(Arc::new(NoopFusionCoreService))
-        .friend(Arc::new(NoopFriendCoreService))
         .relation(Arc::new(NoopRelationCoreService))
         .message_flow(Arc::new(NoopMessageFlowService))
         .interactions(Arc::new(NoopInteractionService))
@@ -92,7 +91,6 @@ fn fully_wired_builder_without_organization_management() -> ServicesBuilder {
         .group(Arc::new(NoopGroupCoreService))
         .routing(Arc::new(NoopRoutingCoreService))
         .fusion(Arc::new(NoopFusionCoreService))
-        .friend(Arc::new(NoopFriendCoreService))
         .relation(Arc::new(NoopRelationCoreService))
         .message_flow(Arc::new(NoopMessageFlowService))
         .interactions(Arc::new(NoopInteractionService))

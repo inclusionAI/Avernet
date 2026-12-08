@@ -50,7 +50,7 @@ mod ownership_managers;
 pub(crate) mod retirement;
 
 pub use bcs_service_api::port::repo::BotRepoPort;
-pub use memory::MemoryBotRepo;
+pub use memory::{MemoryBotRepo, WeakMemoryPermissionProfileRepo};
 /// The memory projection's shared atomic authority state
 /// boundary (spec §7) plus its Task-1/Task-2 facets — a
 /// public facade so contract fixtures drive the same

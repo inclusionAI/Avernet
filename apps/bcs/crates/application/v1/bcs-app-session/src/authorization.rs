@@ -475,9 +475,12 @@ impl SessionServiceImpl {
         {
             return Ok(true);
         }
+        // Friendship is the live default-profile edge pair read ONLY —
+        // fallible; a storage failure is a `map_service_error` internal,
+        // never a swallow-as-false deny.
         if self
-            .friends
-            .try_are_friends(anchor_id, &bot.bot_uuid)
+            .edge_grants
+            .has_friend_edge(anchor_id, &bot.bot_uuid, &self.env)
             .await
             .map_err(map_service_error)?
         {

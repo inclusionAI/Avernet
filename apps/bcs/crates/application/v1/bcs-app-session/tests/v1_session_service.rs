@@ -17,9 +17,7 @@ use bcs_db_api::{
     DbTransactionStepResult,
 };
 use bcs_domain::{AttachmentType, MessageAttachment};
-use bcs_friend::FriendCore;
 use bcs_group::{GroupCore, MemoryGroupRepo};
-use bcs_relation::RelationCore;
 use bcs_service_api::application::system_message::SystemMessageService;
 use bcs_service_api::application::v1::{
     AddSessionParticipant, ApplicationError as V1ApplicationError, AuthenticatedAppIdentity,
@@ -36,7 +34,7 @@ use bcs_service_api::{
     ActorKind, ActorStatus, BotCapabilities, BotRegistryCoreService, CallerContext,
     CancelStateMachineRunCommand, CollaborationDefinition, CollaborationRuntimeError,
     CollaborationRuntimeService, ConfigureGroupRuntimeCommand, ConfigureGroupRuntimeOutcome,
-    FriendCoreService, Group, GroupCoreService, GroupHistoryCommand, GroupHistoryResult,
+    Group, GroupCoreService, GroupHistoryCommand, GroupHistoryResult,
     GroupMessage, GroupMessageHistoryService, GroupMessageType, GroupStrategy, GroupUseCaseError,
     HandleBotTerminalEventCommand, HandleBotTerminalEventOutcome, HumanActor,
     MessageHistoryOptions, MessageRole, Participant, ParticipantMode, ParticipantRole,
@@ -362,7 +360,8 @@ struct Fixture {
     service: SessionServiceImpl,
     groups: Arc<GroupCore>,
     bots: Arc<BotCore>,
-    friends: Arc<FriendCore>,
+    profiles: Arc<bcs_edge_permission_store::memory::MemoryPermissionProfileStore>,
+    edge_grants: Arc<bcs_edge_permission_store::memory::MemoryEdgeGrantStore>,
     history: Arc<RecordingHistoryService>,
     runtime: Arc<RecordingRuntime>,
     system_messages: Arc<RecordingSystemMessageService>,
@@ -402,9 +401,10 @@ impl Fixture {
         let group_repo: Arc<dyn bcs_service_api::port::repo::GroupRepoPort> =
             Arc::new(MemoryGroupRepo::new());
         let groups = Arc::new(GroupCore::with_repo(group_repo.clone()));
-        let relation = Arc::new(RelationCore::memory());
-        let friends = Arc::new(FriendCore::memory().with_relation(relation.clone()));
-        let friends_handle = friends.clone();
+        let profiles = Arc::new(bcs_edge_permission_store::memory::MemoryPermissionProfileStore::new());
+        let edge_grants = Arc::new(bcs_edge_permission_store::memory::MemoryEdgeGrantStore::new(
+            profiles.clone(),
+        ));
         let session_repo: Arc<dyn SessionRepoPort> = Arc::new(MemorySessionRepo::new());
         let runtime = Arc::new(RecordingRuntime::default());
         let system_messages = Arc::new(RecordingSystemMessageService::default());
@@ -437,7 +437,8 @@ impl Fixture {
             sessions,
             groups.clone(),
             bots.clone(),
-            friends,
+            edge_grants.clone(),
+            "dev".to_string(),
             session_repo.clone(),
             history_source,
             runtime.clone(),
@@ -455,7 +456,8 @@ impl Fixture {
             service,
             groups,
             bots,
-            friends: friends_handle,
+            profiles: profiles.clone(),
+            edge_grants,
             history,
             runtime,
             system_messages,
@@ -526,13 +528,33 @@ impl Fixture {
         }
     }
 
-    /// Establish a bidirectional friendship between two Bots in the fixture's
-    /// shared in-memory friend repo.
+    /// Establish a bot↔bot friendship as ONE approved PermissionProfile
+    /// edge on `bot_b`'s ACTIVE default profile (`dev` env): the exact
+    /// live-edge shape Connect writes, seeded straight into the stores.
     async fn befriend(&self, bot_a: &str, bot_b: &str) {
-        self.friends
-            .add_friendship(bot_a, bot_b)
+        use bcs_domain::edge_permission::{EdgeGrant, EdgeStatus, GrantKind};
+        use bcs_service_api::port::repo::{EdgeGrantRepoPort, PermissionProfileRepoPort};
+
+        let profile = self
+            .profiles
+            .ensure_default_profile(bot_b, "dev")
             .await
-            .expect("establish friendship");
+            .expect("befriend default profile");
+        self.edge_grants
+            .insert_grant(EdgeGrant {
+                edge_id: 0,
+                env: "dev".into(),
+                from_id: bot_a.into(),
+                to_id: bot_b.into(),
+                grant_kind: GrantKind::PermissionProfile,
+                grant_ref_id: profile,
+                rules: None,
+                status: EdgeStatus::Approved,
+                originator_policy_type: Default::default(),
+                originator_policy_data: None,
+            })
+            .await
+            .expect("befriend friend edge");
     }
 
     async fn store_group(&self, group_id: &str, driver: &str, context: Option<&str>) {

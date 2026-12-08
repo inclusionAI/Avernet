@@ -235,7 +235,7 @@ const BOT_TRANSFER: &str = "bot_transfer";
 #[allow(dead_code)]
 mod register_support;
 use register_support::{
-    NoopFriendshipService, NoopGroupService, NoopInvitationService,
+    NoopGroupService, NoopInvitationService,
     NoopSessionMessageService, NoopSessionService,
 };
 use bcs_test_support::bot_authority::{
@@ -332,7 +332,6 @@ async fn build_state(invite_allow: bool) -> (AuthFixture, Arc<MemoryBotRepo>) {
         Arc::new(NoopSessionMessageService),
         Arc::new(NoopInvitationService),
         Arc::new(NoopRegisterService),
-        Arc::new(NoopFriendshipService),
         gateway_verifier(),
     )
     .with_bot_authority_service(fixture.service)

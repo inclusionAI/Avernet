@@ -1,14 +1,59 @@
 //! `PermissionRequestRepoPort` — persistence port for `permission_requests`.
 use async_trait::async_trait;
-use bcs_domain::edge_permission::{PermissionRequest, RequestKind, RequestStatus};
+use bcs_domain::edge_permission::{EdgeGrant, PermissionRequest, RequestKind, RequestStatus};
 
-use crate::core::error::ServiceResult;
+use crate::core::error::{ServiceError, ServiceResult};
+
+/// One conditional Connect decision. Pending claim, optional edge writes and
+/// the generated reverse-row decision are one persistence operation.
+#[derive(Debug, Clone)]
+pub struct ConnectDecisionCommand {
+    pub request_id: String,
+    pub env: String,
+    pub status: RequestStatus,
+    pub decided_by: String,
+    pub decision_reason: Option<String>,
+    pub reverse_request_id: Option<String>,
+    /// Approved friend edges in forward-then-reverse order. Empty for
+    /// reject/cancel, one for Human→Bot approval and two for Bot↔Bot approval.
+    pub approval_edges: Vec<EdgeGrant>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ConnectDecisionOutcome {
+    Applied { edge_ids: Vec<u64> },
+    NotPending,
+}
 
 #[async_trait]
 pub trait PermissionRequestRepoPort: Send + Sync {
     async fn insert(&self, request: PermissionRequest) -> ServiceResult<()>;
 
+    /// Atomically create the one or two rows of a logical Connect request.
+    /// Pending rows have no `approval_edges`; approved snapshots have one edge
+    /// per row. The returned IDs correspond to `approval_edges` in order.
+    async fn create_connect_requests(
+        &self,
+        _requests: Vec<PermissionRequest>,
+        _approval_edges: Vec<EdgeGrant>,
+    ) -> ServiceResult<Vec<u64>> {
+        Err(ServiceError::InternalError("atomic Connect creation is unavailable".into()))
+    }
+
     async fn get(&self, request_id: &str, env: &str) -> Option<PermissionRequest>;
+
+    /// Strict committed-state read used after a conditional decision misses.
+    /// Unlike the compatibility `get`, query and row-decoding failures propagate.
+    async fn get_strict(&self, _request_id: &str, _env: &str) -> ServiceResult<Option<PermissionRequest>> {
+        Err(ServiceError::InternalError("strict permission request read is unavailable".into()))
+    }
+
+    /// Claim and complete a Connect decision atomically. A non-pending or
+    /// non-Connect request changes no edge and returns `NotPending`; the caller
+    /// then resolves idempotency/conflict semantics from `get_strict`.
+    async fn decide_connect(&self, _command: ConnectDecisionCommand) -> ServiceResult<ConnectDecisionOutcome> {
+        Err(ServiceError::InternalError("atomic Connect decision is unavailable".into()))
+    }
 
     /// Bounded existence read: the most recent request `from_id -> to_id`
     /// of `request_kind` and `status` authored by `created_by` in `env`,
@@ -27,6 +72,33 @@ pub trait PermissionRequestRepoPort: Send + Sync {
         status: RequestStatus,
         created_by: &str,
     ) -> Option<PermissionRequest>;
+
+    /// Strict form of [`Self::find_request`] for authoritative duplicate guards.
+    /// Storage and row-decoding failures propagate instead of becoming `None`.
+    async fn find_request_strict(
+        &self,
+        _from_id: &str,
+        _to_id: &str,
+        _env: &str,
+        _request_kind: RequestKind,
+        _status: RequestStatus,
+        _created_by: &str,
+    ) -> ServiceResult<Option<PermissionRequest>> {
+        Err(ServiceError::InternalError("strict permission request duplicate lookup is unavailable".into()))
+    }
+
+    /// Strict bounded lookup of the generated reverse Connect row regardless
+    /// of decision state. Late decisions need its identity even after the
+    /// winner has already decided the pair; the conditional update still
+    /// requires it to be pending before changing it.
+    async fn find_generated_reverse_connect(
+        &self,
+        _from_id: &str,
+        _to_id: &str,
+        _env: &str,
+    ) -> ServiceResult<Option<PermissionRequest>> {
+        Err(ServiceError::InternalError("generated reverse Connect lookup is unavailable".into()))
+    }
 
     /// Query and row-decoding failures propagate; never return partial/empty success.
     /// Owner inbox: requests whose `to_id == to_id` (optionally filtered by status).

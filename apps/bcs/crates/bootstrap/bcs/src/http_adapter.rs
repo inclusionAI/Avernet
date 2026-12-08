@@ -800,6 +800,8 @@ mod tests {
             outbound_url_guard: OutboundUrlGuard::allowing_private_networks_for_tests(),
             admin_invocation_runs: Arc::new(bcs_http::state::AdminInvocationStore::default()),
             connect_service: Arc::new(bcs_test_support::NoopConnectService),
+            permission_profiles: v1_state.permission_profiles.clone(),
+            edge_grants: v1_state.edge_grants.clone(),
             admission_service: Arc::new(bcs_test_support::NoopAdmissionService),
         })
     }

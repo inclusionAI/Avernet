@@ -1,6 +1,8 @@
 use super::*;
 use bcs_db_local::LocalSqliteDbPlugin;
 
+mod friend_peers;
+mod friend_mutation_exactness;
 mod human_friend_bots;
 mod mapping_branches;
 
@@ -207,8 +209,8 @@ async fn has_friend_edge_any_direction() {
     // a (human) → b : friend edge (ref = b's default).
     let g = default_grant("human_a", "bot_b", "dev", ref_id);
     store.insert_grant(g).await.expect("insert");
-    assert!(store.has_friend_edge("human_a", "bot_b", "dev").await);
-    assert!(store.has_friend_edge("bot_b", "human_a", "dev").await);
+    assert!(store.has_friend_edge("human_a", "bot_b", "dev").await.unwrap());
+    assert!(store.has_friend_edge("bot_b", "human_a", "dev").await.unwrap());
 }
 
 #[tokio::test]
@@ -230,7 +232,7 @@ async fn list_friends_outbound_human_actor() {
         .await
         .expect("insert wrong ref (different ref)");
 
-    let mut friends = store.list_friends("human_a", "dev").await;
+    let mut friends = store.list_friends("human_a", "dev").await.unwrap();
     friends.sort();
     assert_eq!(friends, vec!["bot_b".to_string(), "bot_c".to_string()]);
 }
@@ -333,6 +335,7 @@ async fn friend_page_rejects_invalid_bounds_and_propagates_database_errors() {
 
 #[test]
 fn friend_page_mysql_uses_binary_identity_and_bound_pagination() {
+    // The exact actor/env residuals add one bound copy per direction.
     let statement = friend_list_statement(EdgeGrantSqlFlavor::Mysql, "bot'quote", "dev", FriendListQuery {
         target_type: Some(ActorKind::Human), offset: 40, limit: 20,
     }).unwrap();
@@ -342,6 +345,8 @@ fn friend_page_mysql_uses_binary_identity_and_bound_pagination() {
     assert!(statement.sql().contains("LIMIT ? OFFSET ?"));
     assert!(!statement.sql().contains("bot'quote"));
     assert_eq!(statement.params(), vec![
+        DbValue::from("bot'quote"), DbValue::from("dev"),
+        DbValue::from("bot'quote"), DbValue::from("dev"),
         DbValue::from("bot'quote"), DbValue::from("dev"),
         DbValue::from("bot'quote"), DbValue::from("dev"),
         DbValue::from(20_u64), DbValue::from(40_u64),

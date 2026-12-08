@@ -678,6 +678,26 @@ mod tests {
     }
 
     #[test]
+    fn transaction_params_default_only_an_absent_optional_query_row() {
+        let statement = DbStatement::with_transaction_params(
+            "UPDATE target SET selected = ? WHERE id = ?",
+            vec![
+                DbTransactionParam::query_result_or_default(0, 0, "id", 0_u64),
+                DbTransactionParam::query_result_or_default(0, 1, "id", 0_u64),
+            ],
+        );
+        let completed = vec![DbTransactionStepResult::Rows(vec![DbRow::new(
+            BTreeMap::from([("id".to_string(), DbValue::from(17_u64))]),
+        )])];
+
+        assert_eq!(
+            must(statement.resolve_transaction_params(&completed, 1)),
+            vec![DbValue::from(17_u64), DbValue::from(0_u64)]
+        );
+        assert!(statement.standalone_params().is_err());
+    }
+
+    #[test]
     fn transaction_params_reject_execute_results() {
         let statement = DbStatement::with_transaction_params(
             "UPDATE target SET name = ?",

@@ -53,8 +53,22 @@ impl Bot {
                 (member_by_bot, self.registry.get_by_ids(&bot_ids).await)
             }
         };
-        let friend_ids = self.friend.list_friends(requester).await;
-        let friend_ids = friend_ids.into_iter().collect::<std::collections::HashSet<_>>();
+        let candidate_ids = bots
+            .iter()
+            .filter(|bot| bot.actor_kind == ActorKind::Bot && bot.capabilities.name.is_some())
+            .filter(|bot| bot.bot_uuid != requester)
+            .filter(|bot| {
+                command
+                    .visibility
+                    .as_deref()
+                    .is_none_or(|filter| bot.capabilities.visibility == filter)
+            })
+            .map(|bot| bot.bot_uuid.clone())
+            .collect::<Vec<_>>();
+        let friend_ids = self
+            .edge_grants
+            .find_friend_peers(requester, &bcs_config::resolve_env_str(), &candidate_ids)
+            .await?;
         let mut entries = Vec::new();
         for bot in bots {
             if bot.actor_kind != ActorKind::Bot || bot.capabilities.name.is_none() {
@@ -401,7 +415,7 @@ pub(super) struct DiscoveryCandidate {
 pub(super) fn discover_entry(
     candidate: DiscoveryCandidate,
     command: &BotDiscoveryCommand,
-    friend_uuids: Option<&Vec<String>>,
+    friend_uuids: Option<&std::collections::HashSet<String>>,
 ) -> Option<BotDiscoveryEntry> {
     let DiscoveryCandidate { bot, provider_info } = candidate;
     let visibility = bot.capabilities.visibility.clone();

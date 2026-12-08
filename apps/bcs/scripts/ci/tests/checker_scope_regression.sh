@@ -25,7 +25,7 @@ PROTOCOL_TEST_FILES=(
   provider_bot_connection_mode_dto
   provider_bot_webhook_dto
 )
-SERVICE_TARGETS=(bcs-bot bcs-group bcs-friend bcs-relation bcs-proposal)
+SERVICE_TARGETS=(bcs-bot bcs-group bcs-routing bcs-relation bcs-dist-connector)
 
 failures=0
 
@@ -107,7 +107,7 @@ VALID_R10_OUT=$(cd "$VALID" && bash "$VALID/scripts/ci/check-store-boundaries.sh
 MISSING="$WORK/missing_dir"
 build_tree "$MISSING"
 stage_fixture "$MISSING"
-rm -rf "$MISSING/crates/services/bcs-friend/src"
+rm -rf "$MISSING/crates/services/bcs-routing/src"
 for cwd in "$REPO_ROOT" "$MISSING"; do
   run_case "R10 missing target dir (cwd=$cwd)" fail "$cwd" "$MISSING/scripts/ci/check-store-boundaries.sh"
 done

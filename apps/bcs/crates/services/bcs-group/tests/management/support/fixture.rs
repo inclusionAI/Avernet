@@ -1,9 +1,13 @@
 use super::*;
 
+use bcs_edge_permission_store::memory::{MemoryEdgeGrantStore, MemoryPermissionProfileStore};
+use bcs_service_api::port::repo::{EdgeGrantRepoPort, PermissionProfileRepoPort};
+
 pub(super) struct Fixture {
     pub(super) group: Arc<GroupStore>,
     registry: Arc<FakeRegistry>,
-    friend: Arc<FakeFriendCoreService>,
+    profiles: Arc<MemoryPermissionProfileStore>,
+    grants: Arc<MemoryEdgeGrantStore>,
     pub(super) relation: Arc<FakeRelationCoreService>,
     provider_downlink_bots: Arc<RwLock<HashSet<String>>>,
     /// The authority chain backing the control
@@ -15,10 +19,12 @@ pub(super) struct Fixture {
 
 impl Fixture {
     pub(super) fn new() -> Self {
+        let profiles = Arc::new(MemoryPermissionProfileStore::new());
         Self {
             group: Arc::new(GroupStore::new()),
             registry: Arc::new(FakeRegistry::default()),
-            friend: Arc::new(FakeFriendCoreService::default()),
+            grants: Arc::new(MemoryEdgeGrantStore::new(profiles.clone())),
+            profiles,
             relation: Arc::new(FakeRelationCoreService::default()),
             provider_downlink_bots: Arc::new(RwLock::new(HashSet::new())),
             authority: bcs_test_support::lazy_authority_chain().hook,
@@ -53,7 +59,7 @@ impl Fixture {
         GroupManagement::new(
             self.group.clone(),
             self.registry.clone(),
-            self.friend.clone(),
+            self.grants.clone(),
             self.relation.clone(),
             GroupConfig {
                 max_group_members,
@@ -83,7 +89,7 @@ impl Fixture {
         GroupManagement::new(
             self.group.clone(),
             self.registry.clone(),
-            self.friend.clone(),
+            self.grants.clone(),
             self.relation.clone(),
             GroupConfig {
                 max_group_members: 5,
@@ -142,8 +148,30 @@ impl Fixture {
         self
     }
 
-    pub(super) fn with_friendship(self, a: &str, b: &str) -> Self {
-        self.friend.insert(a, b);
+    /// A bot→bot friendship is exactly one approved PermissionProfile edge on
+    /// the peer's ACTIVE default profile (`dev` env): the same shape Connect
+    /// writes, seeded straight into the shared stores (no legacy mirror).
+    pub(super) async fn with_friendship(self, a: &str, b: &str) -> Self {
+        let profile = self
+            .profiles
+            .ensure_default_profile(b, "dev")
+            .await
+            .expect("fixture default profile");
+        self.grants
+            .insert_grant(bcs_domain::edge_permission::EdgeGrant {
+                edge_id: 0,
+                env: "dev".into(),
+                from_id: a.into(),
+                to_id: b.into(),
+                grant_kind: bcs_domain::edge_permission::GrantKind::PermissionProfile,
+                grant_ref_id: profile,
+                rules: None,
+                status: bcs_domain::edge_permission::EdgeStatus::Approved,
+                originator_policy_type: Default::default(),
+                originator_policy_data: None,
+            })
+            .await
+            .expect("fixture friend edge");
         self
     }
 }

@@ -1,5 +1,27 @@
 # bcs-service-api Context
 
+## Version 10.0.0 — strict edge-owned friendship reads
+
+`EdgeGrantRepoPort::find_friend_peers(actor, env, peer_ids)` is the single
+candidate-bounded friendship predicate. It returns `ServiceResult<HashSet<String>>`;
+implementations deduplicate IDs and issue at most one read per 100 distinct
+candidates, with no read for empty input. `has_friend_edge` now returns
+`ServiceResult<bool>` and delegates to that batch predicate for one peer.
+`list_friends` now returns `ServiceResult<Vec<String>>`; the previous
+infallible bool/Vec signatures are removed rather than retained alongside
+strict duplicates. `find_human_friend_bots` remains the directed Human→Bot
+contract and does not become an either-direction authorization check.
+
+SQL and memory repositories, Connect's create/historical-approval/list checks,
+Bot query edge-injected reads, test Noops and repo contract mocks migrate
+together and propagate read errors. A failed storage read is not a missing
+friend or partial list; `is_authorized` retains its separate any-approved-edge
+admission semantics. This same 10.0.0 breaking release also removes the legacy
+friendship ports/services, the mirror writeback and both legacy tables, and
+makes request decisions and revocations atomic on the edge store; the staged
+retirement commits carry no additional major versions. Workspace/path consumers
+rebuild together; no Plugin API, HTTP wire or schema change is added.
+
 ## Version 9.1.0 — V1 message delivery operations
 
 [V1 delivery operations](src/application/v1/message_delivery.rs) call the existing

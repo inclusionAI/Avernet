@@ -1,4 +1,4 @@
-//! Friendship route behavioral tests: writes (POST/DELETE) and the
+//! Friend-connection route behavioral tests: writes (POST/DELETE) and the
 //! fail-closed / serialization boundaries. Split from the former top-level
 //! target (Task 7).
 
@@ -18,134 +18,16 @@ use tower::ServiceExt;
 use super::fixtures::*;
 
 #[tokio::test]
-async fn remove_friendship_returns_deleted_and_forwards_principal() {
-    let service = Arc::new(FakeFriendshipService::default());
-    let app = test_router(service.clone());
-
-    let response = app
-        .oneshot(authenticated_request(
-            "DELETE",
-            "/openapi/v1/collaboration/bots/bot-1/friendships/bot-2",
-            Value::Null,
-        ))
-        .await
-        .expect("remove friendship response");
-    assert_eq!(response.status(), StatusCode::OK);
-    let body = response_json(response).await;
-    assert_eq!(body["code"], 20_000);
-    assert_eq!(body["data"]["deleted"], true);
-    {
-        let removed = service.removed_friendship.lock().expect("remove friendship lock");
-        let removed = removed.as_ref().expect("remove friendship command");
-        assert_eq!(caller_user_id(&removed.caller), "staff-1");
-        assert_eq!(removed.bot_uuid, "bot-1");
-        assert_eq!(removed.friend_bot_uuid, "bot-2");
-    }
-}
-
-#[tokio::test]
-async fn create_friend_request_returns_created_and_forwards_principal() {
-    let service = Arc::new(FakeFriendshipService::default());
-    let app = test_router(service.clone());
-
-    let response = app
-        .oneshot(authenticated_request(
-            "POST",
-            "/openapi/v1/collaboration/bots/bot-1/friend-requests",
-            json!({"to_bot_uuid": "bot-2"}),
-        ))
-        .await
-        .expect("create friend request response");
-    assert_eq!(response.status(), StatusCode::CREATED);
-    let body = response_json(response).await;
-    assert_eq!(body["code"], 20_100);
-    assert_eq!(body["message"], "Created");
-    assert_eq!(body["data"]["request_id"], "req-1");
-    assert_eq!(body["data"]["from_bot_uuid"], "bot-1");
-    assert_eq!(body["data"]["to_bot_uuid"], "bot-2");
-    assert_eq!(body["data"]["status"], "pending");
-    {
-        let created = service
-            .created_friend_request
-            .lock()
-            .expect("create friend request lock");
-        let created = created.as_ref().expect("create friend request command");
-        assert_eq!(caller_user_id(&created.caller), "staff-1");
-        assert_eq!(created.bot_uuid, "bot-1");
-        assert_eq!(created.to_bot_uuid, "bot-2");
-    }
-}
-
-#[tokio::test]
-async fn accept_friend_request_returns_ok_and_forwards_principal() {
-    let service = Arc::new(FakeFriendshipService::default());
-    let app = test_router(service.clone());
-
-    let response = app
-        .oneshot(authenticated_request(
-            "POST",
-            "/openapi/v1/collaboration/friend-requests/req-1/accept",
-            Value::Null,
-        ))
-        .await
-        .expect("accept friend request response");
-    assert_eq!(response.status(), StatusCode::OK);
-    let body = response_json(response).await;
-    assert_eq!(body["code"], 20_000);
-    assert_eq!(body["message"], "OK");
-    assert_eq!(body["data"]["request_id"], "req-1");
-    assert_eq!(body["data"]["status"], "accepted");
-    {
-        let accepted = service
-            .accepted_friend_request
-            .lock()
-            .expect("accept friend request lock");
-        let accepted = accepted.as_ref().expect("accept friend request command");
-        assert_eq!(caller_user_id(&accepted.caller), "staff-1");
-        assert_eq!(accepted.request_id, "req-1");
-    }
-}
-
-#[tokio::test]
-async fn reject_friend_request_returns_ok_and_forwards_principal() {
-    let service = Arc::new(FakeFriendshipService::default());
-    let app = test_router(service.clone());
-
-    let response = app
-        .oneshot(authenticated_request(
-            "POST",
-            "/openapi/v1/collaboration/friend-requests/req-1/reject",
-            Value::Null,
-        ))
-        .await
-        .expect("reject friend request response");
-    assert_eq!(response.status(), StatusCode::OK);
-    let body = response_json(response).await;
-    assert_eq!(body["code"], 20_000);
-    assert_eq!(body["data"]["request_id"], "req-1");
-    assert_eq!(body["data"]["status"], "rejected");
-    {
-        let rejected = service
-            .rejected_friend_request
-            .lock()
-            .expect("reject friend request lock");
-        let rejected = rejected.as_ref().expect("reject friend request command");
-        assert_eq!(caller_user_id(&rejected.caller), "staff-1");
-        assert_eq!(rejected.request_id, "req-1");
-    }
-}
-
-#[tokio::test]
 async fn unknown_fields_rejected_with_invalid_request() {
-    let service = Arc::new(FakeFriendshipService::default());
-    let app = test_router(service.clone());
+    let service = Arc::new(FakeFriendConnectionService::default());
+    let app = openapi_test_router(service.clone());
 
     let response = app
         .clone()
         .oneshot(authenticated_request(
             "POST",
-            "/openapi/v1/collaboration/bots/bot-1/friend-requests",
-            json!({"to_bot_uuid": "bot-2", "extra": 1}),
+            "/openapi/v1/collaboration/friend-connections/requests",
+            json!({"to_actor": {"type": "bot", "id": "bot-2"}, "extra": 1}),
         ))
         .await
         .expect("unknown field response");
@@ -153,15 +35,15 @@ async fn unknown_fields_rejected_with_invalid_request() {
     let body = response_json(response).await;
     assert_eq!(body["data"]["error_code"], "invalid_request");
     assert!(service
-        .created_friend_request
+        .created_request
         .lock()
-        .expect("create friend request lock")
+        .expect("create request lock")
         .is_none());
 
     let unknown_query = app
         .oneshot(authenticated_request(
             "GET",
-            "/openapi/v1/collaboration/bots/bot-1/friendships?bogus=1",
+            "/openapi/v1/collaboration/friend-connections?actor_type=bot&actor_id=bot-1&bogus=1",
             Value::Null,
         ))
         .await
@@ -533,7 +415,6 @@ async fn openapi_friend_connection_routes_fail_closed_when_service_missing_or_pa
         Arc::new(NoopSessionMessageService),
         Arc::new(NoopInvitationService),
         Arc::new(NoopRegisterService),
-        Arc::new(FakeFriendshipService::default()),
         Arc::new(HeaderVerifier { caller: caller() }),
     ));
 

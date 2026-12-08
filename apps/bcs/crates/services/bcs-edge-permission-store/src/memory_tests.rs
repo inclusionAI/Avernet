@@ -142,6 +142,36 @@ async fn memory_permission_request_store_insert_get_decide() {
 }
 
 #[tokio::test]
+async fn memory_atomic_approved_creation_links_requests_to_edges() {
+    let profiles = Arc::new(MemoryPermissionProfileStore::new());
+    let edges = Arc::new(MemoryEdgeGrantStore::new(profiles.clone()));
+    let requests = MemoryPermissionRequestStore::for_connect(edges.clone());
+    let target_default = profiles.ensure_default_profile("target", ENV).await.unwrap();
+    let caller_default = profiles.ensure_default_profile("caller", ENV).await.unwrap();
+    let mut forward = request("approved-forward", "caller", "target");
+    forward.status = RequestStatus::Approved;
+    forward.decided_by = Some("auto".into());
+    forward.requested_ref_id = Some(target_default);
+    let mut reverse = request("approved-reverse", "target", "caller");
+    reverse.status = RequestStatus::Approved;
+    reverse.created_by = "caller".into();
+    reverse.decided_by = Some("auto".into());
+    reverse.requested_ref_id = Some(caller_default);
+
+    let edge_ids = requests.create_connect_requests(
+        vec![forward, reverse],
+        vec![
+            grant("caller", "target", GrantKind::PermissionProfile, target_default),
+            grant("target", "caller", GrantKind::PermissionProfile, caller_default),
+        ],
+    ).await.unwrap();
+    assert_eq!(edge_ids.len(), 2);
+    assert_eq!(requests.get_strict("approved-forward", ENV).await.unwrap().unwrap().edge_id, Some(edge_ids[0]));
+    assert_eq!(requests.get_strict("approved-reverse", ENV).await.unwrap().unwrap().edge_id, Some(edge_ids[1]));
+    assert!(edges.has_friend_edge("caller", "target", ENV).await.unwrap());
+}
+
+#[tokio::test]
 async fn memory_permission_request_find_request_matches_all_predicates() {
     let store = MemoryPermissionRequestStore::new();
     store.insert(request("r1", "a", "b")).await.unwrap();
@@ -206,10 +236,10 @@ async fn memory_edge_grant_store_friend_edges() {
     let reverse = grant("target", "caller", GrantKind::PermissionProfile, caller_default);
     let reverse_id = store.insert_grant(reverse.clone()).await.unwrap();
 
-    assert!(store.has_friend_edge("caller", "target", ENV).await);
-    assert!(store.has_friend_edge("target", "caller", ENV).await);
-    assert_eq!(store.list_friends("caller", ENV).await, vec!["target".to_string()]);
-    assert_eq!(store.list_friends("target", ENV).await, vec!["caller".to_string()]);
+    assert!(store.has_friend_edge("caller", "target", ENV).await.unwrap());
+    assert!(store.has_friend_edge("target", "caller", ENV).await.unwrap());
+    assert_eq!(store.list_friends("caller", ENV).await.unwrap(), vec!["target".to_string()]);
+    assert_eq!(store.list_friends("target", ENV).await.unwrap(), vec!["caller".to_string()]);
     assert_eq!(store.list_active_grants("caller", "target", ENV).await.len(), 1);
     assert!(store.is_authorized("caller", "target", ENV).await);
 
@@ -218,7 +248,7 @@ async fn memory_edge_grant_store_friend_edges() {
     assert_eq!(duplicate, forward_id, "duplicate insert returns the existing id");
     assert_eq!(store.list_active_grants("caller", "target", ENV).await.len(), 1);
     assert_eq!(
-        store.list_friends("caller", ENV).await,
+        store.list_friends("caller", ENV).await.unwrap(),
         vec!["target".to_string()],
         "duplicate edges do not duplicate friends"
     );
@@ -238,7 +268,7 @@ async fn memory_edge_grant_store_friend_edges() {
         2
     );
     assert_eq!(
-        store.list_friends("caller", ENV).await,
+        store.list_friends("caller", ENV).await.unwrap(),
         vec!["target".to_string()],
         "wrong-ref edge is not a friend edge"
     );
@@ -249,7 +279,7 @@ async fn memory_edge_grant_store_friend_edges() {
         .await
         .unwrap();
     assert!(store.is_authorized("caller", "rules-bot", ENV).await);
-    assert!(!store.has_friend_edge("caller", "rules-bot", ENV).await);
+    assert!(!store.has_friend_edge("caller", "rules-bot", ENV).await.unwrap());
 
     // Paginated friend list: dedupe, actor-kind filter, byte-order sort,
     // and total across the whole filtered set.
@@ -321,18 +351,18 @@ async fn memory_edge_grant_store_friend_edges() {
     // alive (D12 is symmetric); the wrong-ref edge cannot substitute for it.
     store.revoke_grant(forward_id, ENV).await.unwrap();
     assert!(
-        store.has_friend_edge("caller", "target", ENV).await,
+        store.has_friend_edge("caller", "target", ENV).await.unwrap(),
         "the reverse friend edge still holds the friendship"
     );
     assert_eq!(
-        store.list_friends("caller", ENV).await,
+        store.list_friends("caller", ENV).await.unwrap(),
         vec!["human_1".to_string(), "target".to_string()],
         "the reverse edge still lists target as a friend"
     );
     store.revoke_grant(reverse_id, ENV).await.unwrap();
-    assert!(!store.has_friend_edge("caller", "target", ENV).await);
+    assert!(!store.has_friend_edge("caller", "target", ENV).await.unwrap());
     assert_eq!(
-        store.list_friends("caller", ENV).await,
+        store.list_friends("caller", ENV).await.unwrap(),
         vec!["human_1".to_string()]
     );
     assert_eq!(
@@ -356,14 +386,14 @@ async fn memory_edge_grant_reinsert_after_revoke_reactivates_the_same_edge() {
         .await
         .unwrap();
     store.revoke_grant(edge_id, ENV).await.unwrap();
-    assert!(!store.has_friend_edge("caller", "target", ENV).await);
+    assert!(!store.has_friend_edge("caller", "target", ENV).await.unwrap());
 
     let again = store
         .insert_grant(grant("caller", "target", GrantKind::PermissionProfile, target_default))
         .await
         .unwrap();
     assert_eq!(again, edge_id, "the conflicting insert reuses the same in-memory row");
-    assert!(store.has_friend_edge("caller", "target", ENV).await);
+    assert!(store.has_friend_edge("caller", "target", ENV).await.unwrap());
     let active = store.list_active_grants("caller", "target", ENV).await;
     assert_eq!(active.len(), 1);
     assert_eq!(active[0].edge_id, edge_id);

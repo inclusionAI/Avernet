@@ -10,8 +10,7 @@ use bcs_domain::edge_permission::EdgeGrant;
 use bcs_bot_store::{MemoryBotRepo, MemoryProviderStore, PersistentBotRepo};
 use bcs_db_api::{DbPlugin, DbSqlFlavor, DbStatement, DbValue as Value};
 use bcs_db_local::LocalSqliteDbPlugin;
-use bcs_service_api::{BotCapabilities, BotControlPlaneCoreService, BotQueryService, BotRegistryCoreService, BotRepoPort, BotSearchFriendshipFilter, BotUseCaseError, SearchBotsCommand, ServiceResult};
-use bcs_service_api::FriendCoreService;
+use bcs_service_api::{BotCapabilities, BotControlPlaneCoreService, BotQueryService, BotRegistryCoreService, BotRepoPort, BotSearchFriendshipFilter, BotUseCaseError, SearchBotsCommand, ServiceError, ServiceResult};
 use bcs_service_api::port::repo::EdgeGrantRepoPort;
 use tempfile::TempDir;
 
@@ -64,7 +63,7 @@ async fn build_bot() -> (Bot, Arc<BotCore>, TempDir) {
     let core = Arc::new(BotCore::with_repo(repo.clone()));
     let providers = Arc::new(MemoryProviderStore::new());
     let control_plane = Arc::new(BotControlPlaneCore::new(repo.clone(), providers.clone(), providers));
-    let bot = Bot::new(core.clone() as Arc<dyn BotRegistryCoreService>)
+    let bot = Bot::new(core.clone() as Arc<dyn BotRegistryCoreService>, Arc::new(bcs_test_support::NoopEdgeGrantRepo))
         .with_control_plane(control_plane as Arc<dyn BotControlPlaneCoreService>);
     (bot, core, data_dir)
 }
@@ -112,6 +111,7 @@ async fn insert_bot_row(
 struct RecordingEdgeGrantRepo {
     friends: HashMap<String, Vec<String>>,
     calls: tokio::sync::Mutex<Vec<(String, String)>>,
+    fail_list: bool,
 }
 
 #[async_trait]
@@ -124,8 +124,14 @@ impl EdgeGrantRepoPort for RecordingEdgeGrantRepo {
         false
     }
 
-    async fn has_friend_edge(&self, _: &str, _: &str, _: &str) -> bool {
-        false
+    async fn find_friend_peers(
+        &self,
+        actor: &str,
+        _: &str,
+        peer_ids: &[String],
+    ) -> ServiceResult<std::collections::HashSet<String>> {
+        let friends = self.friends.get(actor).cloned().unwrap_or_default();
+        Ok(peer_ids.iter().filter(|peer| friends.contains(peer)).cloned().collect())
     }
 
     async fn list_friends_paginated(
@@ -137,12 +143,15 @@ impl EdgeGrantRepoPort for RecordingEdgeGrantRepo {
         unreachable!("legacy search must retain the unpaginated query")
     }
 
-    async fn list_friends(&self, actor: &str, env: &str) -> Vec<String> {
+    async fn list_friends(&self, actor: &str, env: &str) -> ServiceResult<Vec<String>> {
         self.calls
             .lock()
             .await
             .push((actor.to_string(), env.to_string()));
-        self.friends.get(actor).cloned().unwrap_or_default()
+        if self.fail_list {
+            return Err(ServiceError::InternalError("friend list read failed".into()));
+        }
+        Ok(self.friends.get(actor).cloned().unwrap_or_default())
     }
 
     async fn insert_grant(&self, _: EdgeGrant) -> ServiceResult<u64> {
@@ -155,36 +164,6 @@ impl EdgeGrantRepoPort for RecordingEdgeGrantRepo {
 
     async fn get_default_profile_id(&self, _: &str, _: &str) -> Option<u64> {
         None
-    }
-}
-
-#[derive(Default)]
-struct RecordingFriendCoreService {
-    friends: Vec<String>,
-    calls: tokio::sync::Mutex<Vec<String>>,
-}
-
-#[async_trait]
-impl FriendCoreService for RecordingFriendCoreService {
-    async fn list_friends(&self, bot_id: &str) -> Vec<String> {
-        self.calls.lock().await.push(bot_id.to_string());
-        self.friends.clone()
-    }
-
-    async fn are_friends(&self, _: &str, _: &str) -> bool {
-        false
-    }
-
-    async fn are_all_friends(&self, _: &str, _: &[String]) -> ServiceResult<()> {
-        Ok(())
-    }
-
-    async fn add_friendship(&self, _: &str, _: &str) -> ServiceResult<()> {
-        Ok(())
-    }
-
-    async fn remove_all_friendships(&self, _: &str) -> ServiceResult<usize> {
-        Ok(0)
     }
 }
 
@@ -228,7 +207,7 @@ async fn search_bots_tc_bot_filter_keeps_only_owner_suffixed_bots() {
     let core = Arc::new(BotCore::with_repo(repo.clone()));
     let providers = Arc::new(MemoryProviderStore::new());
     let control_plane = Arc::new(BotControlPlaneCore::new(repo.clone(), providers.clone(), providers));
-    let bot = Bot::new(core.clone() as Arc<dyn BotRegistryCoreService>)
+    let bot = Bot::new(core.clone() as Arc<dyn BotRegistryCoreService>, Arc::new(bcs_test_support::NoopEdgeGrantRepo))
         .with_control_plane(control_plane as Arc<dyn BotControlPlaneCoreService>);
 
     insert_bot_row(&db, "ws-native-bot", "Native", "public", None).await;
@@ -325,7 +304,7 @@ async fn search_bots_excludes_soft_deleted_persistent_rows_even_if_memory_has_bo
     let core = Arc::new(BotCore::with_repo(repo.clone()));
     let providers = Arc::new(MemoryProviderStore::new());
     let control_plane = Arc::new(BotControlPlaneCore::new(repo.clone(), providers.clone(), providers));
-    let bot = Bot::new(core.clone() as Arc<dyn BotRegistryCoreService>)
+    let bot = Bot::new(core.clone() as Arc<dyn BotRegistryCoreService>, Arc::new(bcs_test_support::NoopEdgeGrantRepo))
         .with_control_plane(control_plane as Arc<dyn BotControlPlaneCoreService>);
 
     repo.register_with_owner_and_token(
@@ -365,21 +344,16 @@ async fn search_bots_uses_edge_grants_for_viewer_friends_and_dynamic_status() {
     let core = Arc::new(BotCore::with_repo(repo.clone()));
     let providers = Arc::new(MemoryProviderStore::new());
     let control_plane = Arc::new(BotControlPlaneCore::new(repo.clone(), providers.clone(), providers));
-    let friend = Arc::new(RecordingFriendCoreService {
-        friends: vec!["legacy-friend-bot".to_string()],
-        ..Default::default()
-    });
     let mut edge_grants = RecordingEdgeGrantRepo::default();
     edge_grants
         .friends
         .insert("viewer-bot".to_string(), vec!["friend-bot".to_string()]);
     let edge_grants = Arc::new(edge_grants);
-    let bot = Bot::new_with_friend(
+    let bot = Bot::new(
         core.clone() as Arc<dyn BotRegistryCoreService>,
-        friend.clone() as Arc<dyn FriendCoreService>,
+        edge_grants.clone() as Arc<dyn EdgeGrantRepoPort>,
     )
-    .with_control_plane(control_plane as Arc<dyn BotControlPlaneCoreService>)
-    .with_edge_grants(edge_grants.clone() as Arc<dyn EdgeGrantRepoPort>);
+    .with_control_plane(control_plane as Arc<dyn BotControlPlaneCoreService>);
 
     seed_search_bot(&core, "viewer-bot", "Viewer", "public", None, false).await;
     seed_search_bot(&core, "friend-bot", "Friend", "protected", None, true).await;
@@ -420,23 +394,49 @@ async fn search_bots_uses_edge_grants_for_viewer_friends_and_dynamic_status() {
 
     let edge_calls = edge_grants.calls.lock().await.clone();
     assert_eq!(edge_calls, vec![("viewer-bot".to_string(), resolve_env_str())]);
-    assert!(friend.calls.lock().await.is_empty(), "legacy friend service must not be used when edge_grants are wired");
 }
 
 #[tokio::test]
-async fn search_bots_falls_back_to_legacy_friend_service_when_edge_grants_are_missing() {
+async fn search_bots_propagates_edge_friend_read_failure_without_legacy_fallback() {
     let data_dir = tempfile::tempdir().expect("temp data dir");
     let repo = Arc::new(MemoryBotRepo::with_base_dir(data_dir.path().to_path_buf()));
     let core = Arc::new(BotCore::with_repo(repo.clone()));
     let providers = Arc::new(MemoryProviderStore::new());
     let control_plane = Arc::new(BotControlPlaneCore::new(repo.clone(), providers.clone(), providers));
-    let friend = Arc::new(RecordingFriendCoreService {
-        friends: vec!["legacy-friend-bot".to_string()],
+    let edge_grants = Arc::new(RecordingEdgeGrantRepo {
+        fail_list: true,
         ..Default::default()
     });
-    let bot = Bot::new_with_friend(
+    let bot = Bot::new(
+        core as Arc<dyn BotRegistryCoreService>,
+        edge_grants.clone() as Arc<dyn EdgeGrantRepoPort>,
+    )
+    .with_control_plane(control_plane as Arc<dyn BotControlPlaneCoreService>);
+
+    let result = bot
+        .search_bots(SearchBotsCommand {
+            viewer_actor_id: Some("viewer-bot".to_string()),
+            ..Default::default()
+        })
+        .await;
+    assert!(matches!(
+        result,
+        Err(BotUseCaseError::Service(ServiceError::InternalError(message)))
+            if message == "friend list read failed"
+    ));
+}
+
+#[tokio::test]
+async fn edge_only_search_ignores_the_legacy_friend_service() {
+    let data_dir = tempfile::tempdir().expect("temp data dir");
+    let repo = Arc::new(MemoryBotRepo::with_base_dir(data_dir.path().to_path_buf()));
+    let core = Arc::new(BotCore::with_repo(repo.clone()));
+    let providers = Arc::new(MemoryProviderStore::new());
+    let control_plane = Arc::new(BotControlPlaneCore::new(repo.clone(), providers.clone(), providers));
+    let edge_grants = Arc::new(RecordingEdgeGrantRepo::default());
+    let bot = Bot::new(
         core.clone() as Arc<dyn BotRegistryCoreService>,
-        friend.clone() as Arc<dyn FriendCoreService>,
+        edge_grants.clone() as Arc<dyn EdgeGrantRepoPort>,
     )
     .with_control_plane(control_plane as Arc<dyn BotControlPlaneCoreService>);
 
@@ -450,14 +450,11 @@ async fn search_bots_falls_back_to_legacy_friend_service_when_edge_grants_are_mi
             friendship: Some(BotSearchFriendshipFilter::Friends),
             ..Default::default()
         })
-        .await
-        .expect("search with legacy friend service");
+        .await;
 
-    let ids = result.items.iter().map(|item| item.bot_uuid.as_str()).collect::<Vec<_>>();
-    assert_eq!(result.total, 1);
-    assert_eq!(ids, vec!["legacy-friend-bot"]);
-    assert_eq!(result.items[0].is_friend, Some(true));
-    assert_eq!(friend.calls.lock().await.clone(), vec!["viewer-bot".to_string()]);
+    let result = result.expect("required empty edge repo returns a valid empty friend page");
+    assert_eq!(result.total, 0);
+    assert!(result.items.is_empty());
 }
 
 #[tokio::test]

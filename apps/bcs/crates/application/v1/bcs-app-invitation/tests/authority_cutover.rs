@@ -2,18 +2,16 @@
 //! the mounted-entry table; bot-authority plan
 //! Task 6.2/6.3, spec §3.3).
 //!
-//! `authorize_bot_resource` (the Human→Bot control leg of
-//! the friendship/invitation entries) runs at the REAL
-//! entry with a REAL authority chain. The friend-request
-//! ASSET leg (`request.created_by`, row 12) is asserted
-//! to stay intact.
+//! The Human→Bot control leg of the retained
+//! friend-connection/invitation entries runs at the REAL
+//! entry with a REAL authority chain: acting as a Bot
+//! goes through the CURRENT `can_manage` edge, never the
+//! historical `created_by`.
 
 #![allow(
     clippy::expect_used,
     reason = "test assertions intentionally fail fast"
 )]
-
-mod support;
 
 use std::sync::Arc;
 
@@ -22,12 +20,8 @@ use bcs_bot_store::MemoryBotRepo;
 use bcs_app_invitation::{
     InvitationFriendshipServiceConfig, InvitationFriendshipServiceImpl,
 };
-use bcs_friend::FriendCore;
 use bcs_group::application::invite::InviteServiceImpl;
-use bcs_group::{GroupCore, MemoryGroupRepo};use bcs_service_api::application::v1::{
-    CreateBotFriendRequest, FriendRequestDirection, FriendshipService,
-    ListBotFriendRequests,
-};
+use bcs_group::{GroupCore, MemoryGroupRepo};
 use bcs_service_api::application::v1::friend_connection::{
     CreateFriendConnectionRequest, FriendConnectionActor,
     FriendConnectionActorType, FriendConnectionService,
@@ -46,7 +40,6 @@ use bcs_test_support::{
 const SECRET: &[u8] = b"test-secret";
 
 struct Fixture {
-    service: InvitationFriendshipServiceImpl,
     connect: InvitationFriendshipServiceImpl,
     bots: Arc<BotCore>,
     authority_repo: Arc<MemoryBotRepo>,
@@ -58,9 +51,6 @@ impl Fixture {
             Arc::new(MemoryGroupRepo::new());
         let groups = Arc::new(GroupCore::with_repo(group_repo.clone()));
         let bots = Arc::new(BotCore::memory());
-        let relation = Arc::new(bcs_relation::RelationCore::memory());
-        let friends =
-            Arc::new(FriendCore::memory().with_relation(relation));
         let session_repo: Arc<dyn SessionRepoPort> =
             Arc::new(MemorySessionRepo::new());
         let sessions = Arc::new(SessionManagementServiceImpl::new(
@@ -84,23 +74,7 @@ impl Fixture {
             // they share the fixture's REAL chain.
             bot_authority: Some(hook.clone()),
         });
-        let legacy_friend = Arc::new(support::FakeFriendService::new());
-        let service = InvitationFriendshipServiceImpl::new(
-            friends.clone(),
-            legacy_friend.clone(),
-            groups.clone(),
-            sessions.clone(),
-            bots.clone(),
-            invite.clone(),
-            SECRET.to_vec(),
-            InvitationFriendshipServiceConfig {
-                default_ttl_seconds: 3600,
-            },
-        )
-        .with_bot_authority_hook(hook.clone());
         let connect = InvitationFriendshipServiceImpl::new(
-            friends,
-            legacy_friend,
             groups,
             sessions as Arc<dyn SessionManagementService>,
             bots.clone(),
@@ -115,7 +89,6 @@ impl Fixture {
         ))
         .with_bot_authority_hook(hook);
         Self {
-            service,
             connect,
             bots,
             authority_repo,
@@ -158,73 +131,6 @@ fn human_caller(id: &str) -> bcs_service_api::application::v1::AuthenticatedCall
 }
 
 // ── Row 11: the Bot-resource control leg ─────────────────
-
-#[tokio::test]
-async fn friend_request_resource_leg_follows_the_current_edge() {
-    let fx = Fixture::new().await;
-    fx.add_bot("bot-a", "alice").await;
-
-    // A (current owner) sends a request via its Bot.
-    fx.service
-        .create_bot_friend_request(CreateBotFriendRequest {
-            caller: human_caller("alice"),
-            bot_uuid: "bot-a".into(),
-            to_bot_uuid: "bot-a".into(),
-            request_auth: None,
-        })
-        .await
-        .err(); // self-add may be rejected by the core; the
-                // control leg already passed.
-
-    // X (no edge) is denied AT THE CONTROL LEG.
-    let x = fx
-        .service
-        .create_bot_friend_request(CreateBotFriendRequest {
-            caller: human_caller("stranger"),
-            bot_uuid: "bot-a".into(),
-            to_bot_uuid: "bot-a".into(),
-            request_auth: None,
-        })
-        .await
-        .expect_err("X is denied");
-    assert!(
-        matches!(
-            x,
-            bcs_service_api::application::v1::ApplicationError::Forbidden(_)
-        ),
-        "expected 403, got {x:?}"
-    );
-
-    // A→B handover: A is fallback-free denied;
-    // B runs the same entry.
-    grant_owner_edge(&fx.authority_repo, "bot-a", "bob").await;
-    let a = fx
-        .service
-        .create_bot_friend_request(CreateBotFriendRequest {
-            caller: human_caller("alice"),
-            bot_uuid: "bot-a".into(),
-            to_bot_uuid: "bot-a".into(),
-            request_auth: None,
-        })
-        .await;
-    assert!(
-        matches!(
-            a,
-            Err(bcs_service_api::application::v1::ApplicationError::Forbidden(_))
-        ),
-        "A without edges is denied: {a:?}"
-    );
-    let b = fx
-        .service
-        .create_bot_friend_request(CreateBotFriendRequest {
-            caller: human_caller("bob"),
-            bot_uuid: "bot-a".into(),
-            to_bot_uuid: "bot-a".into(),
-            request_auth: None,
-        })
-        .await;
-    let _ = b; // the entry's own core rules now decide for B
-}
 
 // ── Row 11: friend-connection (act-as-Bot) leg ───────────
 
@@ -361,39 +267,4 @@ async fn connect_request_acting_actor_accepts_the_current_manager() {
         ),
         "stranger is rejected: {stranger:?}"
     );
-}
-
-// ── Row 12: the friend-request ASSET leg is preserved ────
-
-#[tokio::test]
-async fn friend_request_asset_creator_leg_is_preserved() {
-    let fx = Fixture::new().await;
-    fx.add_bot("bot-a", "alice").await;
-    fx.add_bot("bot-b", "bob").await;
-
-    fx.service
-        .create_bot_friend_request(CreateBotFriendRequest {
-            caller: human_caller("alice"),
-            bot_uuid: "bot-a".into(),
-            to_bot_uuid: "bot-b".into(),
-            request_auth: None,
-        })
-        .await
-        .expect("alice's Bot requests bob's Bot");
-
-    // bob reads the INBOUND request (the request asset's
-    // `created_by`/direction — NOT a Bot authority fact).
-    let requests = fx
-        .service
-        .list_bot_friend_requests(ListBotFriendRequests {
-            caller: human_caller("bob"),
-            bot_uuid: "bot-b".into(),
-            direction: FriendRequestDirection::Received,
-            status: None,
-            offset: 0,
-            limit: 100,
-        })
-        .await
-        .expect("the target owner reads its inbound requests");
-    assert_eq!(requests.items.len(), 1);
 }

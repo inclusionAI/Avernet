@@ -1,0 +1,35 @@
+{
+  "baseline_branch": "cleanup/bcs-retire-legacy-friendship (pre-Task-4 deletions)",
+  "baseline_git_sha": "68e82f66e12588dce318926f57f2d3ec8e1242b7",
+  "schema_migrations_max_version": 47,
+  "database": "legacy_friendship_upgrade.db",
+  "env": "dev",
+  "generated_at": "2026-12-08",
+  "pairs": {
+    "a": {
+      "forward_pending_request_id": "4708943ccde741eeac828409a6a09522",
+      "from_bot": "bot_790147ab",
+      "from_owner": "fixture-owner-a1",
+      "to_bot": "bot_830b625b",
+      "to_owner": "fixture-owner-a2"
+    },
+    "b": {
+      "forward_pending_request_id": "f25f6f1684d246a8a48c7210406bd05b",
+      "from_bot": "bot_49ec490c",
+      "from_owner": "fixture-owner-b1",
+      "to_bot": "bot_bd323419",
+      "to_owner": "fixture-owner-b2"
+    },
+    "c": {
+      "from_bot": "bot_c85ff37b",
+      "from_owner": "fixture-owner-c1",
+      "legacy_only_pending_request_id": "fixture-legacy-only-request-c1-c2",
+      "to_bot": "bot_9846cd3a",
+      "to_owner": "fixture-owner-c2"
+    }
+  },
+  "row_dumps": {
+    "bcs_friend_requests": "fixture-legacy-only-request-c1-c2|bot_c85ff37b|bot_9846cd3a|pending|dev\n",
+    "permission_requests": "4708943ccde741eeac828409a6a09522|bot_790147ab|bot_830b625b|connect|pending|dev\n37c49a34a38d4fa88edc3df5a09b636c|bot_830b625b|bot_790147ab|connect|pending|dev\nf25f6f1684d246a8a48c7210406bd05b|bot_49ec490c|bot_bd323419|connect|pending|dev\n3b41199276d84321ad2ef329ccbb7abd|bot_bd323419|bot_49ec490c|connect|pending|dev\n"
+  }
+}

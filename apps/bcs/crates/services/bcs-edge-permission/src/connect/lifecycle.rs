@@ -53,10 +53,7 @@ impl ConnectService for DbConnectService {
             None => false,
         };
         // 4. Idempotency: already friends → Approved (no new ids).
-        if self.edge_grants.has_friend_edge(caller, to_bot, &self.env).await {
-            if caller_kind == ActorKind::Human {
-                self.writeback_add_friendship(caller, to_bot).await?;
-            }
+        if self.edge_grants.has_friend_edge(caller, to_bot, &self.env).await? {
             return Ok(ConnectResult {
                 request_ids: vec![],
                 edge_ids: vec![],
@@ -191,18 +188,17 @@ impl ConnectService for DbConnectService {
                         auto_accepted: false,
                     })
                 } else {
-                    let (edge_ids, default_refs) = self
-                        .build_connect_edges(caller, to_bot, caller_kind, target_kind)
+                    let approval_edges = self
+                        .connect_approval_edges(caller, to_bot, caller_kind, target_kind)
                         .await?;
-                    let request_ids = self
+                    let (request_ids, edge_ids) = self
                         .insert_approved_connect_requests(
                             caller,
                             to_bot,
                             caller_kind,
                             target_kind,
                             "auto",
-                            &edge_ids,
-                            &default_refs,
+                            approval_edges,
                             message.as_deref(),
                         )
                         .await?;
@@ -237,10 +233,6 @@ impl ConnectService for DbConnectService {
                         }
                     }
 
-                    // Reverse-sync (coexistence): mirror the friendship
-                    // into the legacy store the group gate still reads.
-                    self.writeback_add_friendship(caller, to_bot).await?;
-
                     Ok(ConnectResult {
                         request_ids,
                         edge_ids,
@@ -264,8 +256,8 @@ impl ConnectService for DbConnectService {
     ) -> ServiceResult<Vec<u64>> {
         let req = self
             .requests
-            .get(request_id, &self.env)
-            .await
+            .get_strict(request_id, &self.env)
+            .await?
             .ok_or_else(|| {
                 self.log_request_lookup_miss("approve", request_id, Some(decider));
                 ServiceError::FriendRequestNotFound(request_id.to_string())
@@ -284,17 +276,11 @@ impl ConnectService for DbConnectService {
 
         // Only pending requests can be approved.
         if req.status == RequestStatus::Approved {
-            // Historical approval is not evidence of a current friendship.
-            // In particular, a delayed Human mirror retry must not undo revoke.
-            if actor_kind_of(&req.from_id) == ActorKind::Human
-                && !self.edge_grants.has_friend_edge(&req.from_id, &req.to_id, &self.env).await
-            {
+            // Historical approval is not evidence of a current friendship for
+            // either actor direction; an approved replay never recreates edges.
+            if !self.edge_grants.has_friend_edge(&req.from_id, &req.to_id, &self.env).await? {
                 return Ok(vec![]);
             }
-            // Idempotent: return existing edge ids (if any). Also backfill the
-            // legacy friendship row — pairs approved before the reverse-sync
-            // shipped have no bcs_friendships mirror (INSERT is idempotent).
-            self.writeback_add_friendship(&req.from_id, &req.to_id).await?;
             return Ok(req.edge_id.into_iter().collect());
         }
         if req.status != RequestStatus::Pending {
@@ -315,52 +301,56 @@ impl ConnectService for DbConnectService {
         let caller_kind = actor_kind_of(&caller);
         let target_kind = actor_kind_of(&to_bot);
 
-        // Build the edge(s) ONLY (no snapshot request rows — the pending row
-        // is decided in place below, avoiding duplicate request records).
-        let (edge_ids, _default_refs) = self
-            .build_connect_edges(&caller, &to_bot, caller_kind, target_kind)
+        let reverse_request_id = if caller_kind == ActorKind::Bot && target_kind == ActorKind::Bot {
+            let generated = self
+                .requests
+                .find_generated_reverse_connect(&to_bot, &caller, &self.env)
+                .await?
+                .filter(|request| is_internal_reverse_connect(request))
+                .ok_or_else(|| ServiceError::InternalError(format!(
+                    "approve: Bot↔Bot request {} has no generated reverse row",
+                    req.request_id
+                )))?;
+            Some(generated.request_id)
+        } else {
+            None
+        };
+        let approval_edges = self
+            .connect_approval_edges(&caller, &to_bot, caller_kind, target_kind)
             .await?;
-
-        // Decide the original pending FORWARD row approved + backfill edge.
-        let forward_edge = edge_ids.first().cloned();
-        if let Some(eid) = forward_edge.as_ref() {
-            self.requests
-                .backfill_edge_id(req.request_id.as_str(), &self.env, *eid)
-                .await?;
-        }
-        self.requests
-            .decide(
-                req.request_id.as_str(),
-                &self.env,
-                RequestStatus::Approved,
-                decider,
-                None,
-            )
-            .await?;
-
-        // §4.1: a single accept on a Bot↔Bot connect approves BOTH requests
-        // together. If this is a Bot↔Bot connect, find the reverse pending
-        // request (to_bot→caller) and approve it + backfill the reverse edge.
-        if caller_kind == ActorKind::Bot && target_kind == ActorKind::Bot {
-            let reverse_edge = edge_ids.get(1).cloned();
-            let reverse_pending = self.find_pending_connect(&to_bot, &caller).await?;
-            for r in reverse_pending {
-                if let Some(eid) = reverse_edge.as_ref() {
-                    self.requests
-                        .backfill_edge_id(r.request_id.as_str(), &self.env, *eid)
-                        .await?;
+        let decision = self.requests.decide_connect(ConnectDecisionCommand {
+            request_id: req.request_id.clone(),
+            env: self.env.clone(),
+            status: RequestStatus::Approved,
+            decided_by: decider.to_string(),
+            decision_reason: None,
+            reverse_request_id,
+            approval_edges,
+        }).await?;
+        let edge_ids = match decision {
+            ConnectDecisionOutcome::Applied { edge_ids } => edge_ids,
+            ConnectDecisionOutcome::NotPending => {
+                let committed = self.requests.get_strict(request_id, &self.env).await?.ok_or_else(|| {
+                    ServiceError::FriendRequestNotFound(request_id.to_string())
+                })?;
+                match committed.status {
+                    RequestStatus::Approved => {
+                        if self.edge_grants.has_friend_edge(&committed.from_id, &committed.to_id, &self.env).await? {
+                            return Ok(committed.edge_id.into_iter().collect());
+                        }
+                        return Ok(vec![]);
+                    }
+                    RequestStatus::Rejected | RequestStatus::Cancelled => {
+                        return Err(ServiceError::CannotAcceptRejected);
+                    }
+                    RequestStatus::Pending => {
+                        return Err(ServiceError::InternalError(format!(
+                            "approve: request {request_id} remained pending after decision contention"
+                        )));
+                    }
                 }
-                self.requests
-                    .decide(
-                        r.request_id.as_str(),
-                        &self.env,
-                        RequestStatus::Approved,
-                        decider,
-                        None,
-                    )
-                    .await?;
             }
-        }
+        };
 
         // 11b: best-effort friend-auth-sync grant trigger (manual approve,
         // human→bot). The inbound principal (owner doing the approving) is
@@ -391,10 +381,6 @@ impl ConnectService for DbConnectService {
             }
         }
 
-        // Reverse-sync (coexistence): mirror the friendship into the
-        // legacy store the group gate still reads.
-        self.writeback_add_friendship(&caller, &to_bot).await?;
-
         Ok(edge_ids)
     }
 
@@ -406,8 +392,8 @@ impl ConnectService for DbConnectService {
     ) -> ServiceResult<()> {
         let req = self
             .requests
-            .get(request_id, &self.env)
-            .await
+            .get_strict(request_id, &self.env)
+            .await?
             .ok_or_else(|| {
                 self.log_request_lookup_miss("reject", request_id, Some(decider));
                 ServiceError::FriendRequestNotFound(request_id.to_string())
@@ -428,35 +414,38 @@ impl ConnectService for DbConnectService {
             return Ok(());
         }
 
-        self.requests
-            .decide(
-                req.request_id.as_str(),
-                &self.env,
-                RequestStatus::Rejected,
-                decider,
-                reason.as_deref(),
-            )
-            .await?;
-
-        // §4.1: Bot↔Bot — reject the reverse pending request too.
-        if actor_kind_of(&req.from_id) == ActorKind::Bot
+        let reverse_request_id = if actor_kind_of(&req.from_id) == ActorKind::Bot
             && actor_kind_of(&req.to_id) == ActorKind::Bot
             && req.request_kind == RequestKind::Connect
         {
-            let reverse_pending = self
-                .find_pending_connect(&req.to_id, &req.from_id)
-                .await?;
-            for r in reverse_pending {
-                self.requests
-                    .decide(
-                        r.request_id.as_str(),
-                        &self.env,
-                        RequestStatus::Rejected,
-                        decider,
-                        reason.as_deref(),
-                    )
-                    .await?;
-            }
+            self.requests
+                .find_generated_reverse_connect(&req.to_id, &req.from_id, &self.env)
+                .await?
+                .filter(|reverse| is_internal_reverse_connect(reverse))
+                .map(|reverse| reverse.request_id)
+        } else {
+            None
+        };
+        let outcome = self.requests.decide_connect(ConnectDecisionCommand {
+            request_id: req.request_id,
+            env: self.env.clone(),
+            status: RequestStatus::Rejected,
+            decided_by: decider.to_string(),
+            decision_reason: reason,
+            reverse_request_id,
+            approval_edges: vec![],
+        }).await?;
+        if outcome == ConnectDecisionOutcome::NotPending {
+            let committed = self.requests.get_strict(request_id, &self.env).await?.ok_or_else(|| {
+                ServiceError::FriendRequestNotFound(request_id.to_string())
+            })?;
+            return match committed.status {
+                RequestStatus::Approved => Err(ServiceError::CannotRejectAccepted),
+                RequestStatus::Rejected | RequestStatus::Cancelled => Ok(()),
+                RequestStatus::Pending => Err(ServiceError::InternalError(format!(
+                    "reject: request {request_id} remained pending after decision contention"
+                ))),
+            };
         }
         Ok(())
     }
@@ -464,8 +453,8 @@ impl ConnectService for DbConnectService {
     async fn cancel(&self, request_id: &str) -> ServiceResult<()> {
         let req = self
             .requests
-            .get(request_id, &self.env)
-            .await
+            .get_strict(request_id, &self.env)
+            .await?
             .ok_or_else(|| {
                 self.log_request_lookup_miss("cancel", request_id, None);
                 ServiceError::FriendRequestNotFound(request_id.to_string())
@@ -491,44 +480,50 @@ impl ConnectService for DbConnectService {
 
         // The trait passes only request_id; use the request's own `created_by`
         // as the decider (the original requester is the one withdrawing).
-        let decider = req.created_by.as_str();
-        self.requests
-            .decide(
-                req.request_id.as_str(),
-                &self.env,
-                RequestStatus::Cancelled,
-                decider,
-                Some("cancelled by caller"),
-            )
-            .await?;
-
-        // Bot↔Bot: cancel the reverse pending request as well.
-        if actor_kind_of(&req.from_id) == ActorKind::Bot
+        let decider = req.created_by.clone();
+        let reverse_request_id = if actor_kind_of(&req.from_id) == ActorKind::Bot
             && actor_kind_of(&req.to_id) == ActorKind::Bot
             && req.request_kind == RequestKind::Connect
         {
-            let reverse_pending = self
-                .find_pending_connect(&req.to_id, &req.from_id)
-                .await?;
-            for r in reverse_pending {
-                self.requests
-                    .decide(
-                        r.request_id.as_str(),
-                        &self.env,
-                        RequestStatus::Cancelled,
-                        decider,
-                        Some("cancelled by caller"),
-                    )
-                    .await?;
-            }
+            self.requests
+                .find_generated_reverse_connect(&req.to_id, &req.from_id, &self.env)
+                .await?
+                .filter(|reverse| is_internal_reverse_connect(reverse))
+                .map(|reverse| reverse.request_id)
+        } else {
+            None
+        };
+        let outcome = self.requests.decide_connect(ConnectDecisionCommand {
+            request_id: req.request_id,
+            env: self.env.clone(),
+            status: RequestStatus::Cancelled,
+            decided_by: decider,
+            decision_reason: Some("cancelled by caller".into()),
+            reverse_request_id,
+            approval_edges: vec![],
+        }).await?;
+        if outcome == ConnectDecisionOutcome::NotPending {
+            let committed = self.requests.get_strict(request_id, &self.env).await?.ok_or_else(|| {
+                ServiceError::FriendRequestNotFound(request_id.to_string())
+            })?;
+            return match committed.status {
+                RequestStatus::Cancelled | RequestStatus::Rejected => Ok(()),
+                RequestStatus::Approved => Err(ServiceError::InvalidOperation {
+                    message: format!("cancel: request {request_id} is approved (cancel not allowed; use revoke_friend)"),
+                    request_id: Some(request_id.to_string()),
+                }),
+                RequestStatus::Pending => Err(ServiceError::InternalError(format!(
+                    "cancel: request {request_id} remained pending after decision contention"
+                ))),
+            };
         }
         Ok(())
     }
 
     async fn get_request(&self, request_id: &str) -> ServiceResult<PermissionRequest> {
         self.requests
-            .get(request_id, &self.env)
-            .await
+            .get_strict(request_id, &self.env)
+            .await?
             .ok_or_else(|| {
                 self.log_request_lookup_miss("get_request", request_id, None);
                 ServiceError::FriendRequestNotFound(request_id.to_string())
@@ -541,57 +536,19 @@ impl ConnectService for DbConnectService {
         target: &str,
         request_auth: Option<RequestAuthHeaders>,
     ) -> ServiceResult<Vec<u64>> {
-        // D12 friend edges are `grant_ref_id == target.default` (caller→target)
-        // or `grant_ref_id == caller.default` (target→caller, Bot↔Bot). Revoke
-        // exactly those friend edges; leave other (profile/rules) edges alone.
-        // Returns the revoked edge_ids (B4c fix — previously a count).
-        let mut revoked: Vec<u64> = Vec::new();
-
-        // Forward: caller → target, ref == target's default profile id.
-        if let Some(target_default) = self
+        // The store owns strict default-profile selection and relation-wide
+        // atomicity; no optional profile reads or per-edge partial writes here.
+        let revoked = self
             .edge_grants
-            .get_default_profile_id(target, &self.env)
-            .await
-        {
-            let forward = self
-                .edge_grants
-                .list_active_grants(caller, target, &self.env)
-                .await;
-            for g in forward {
-                if g.grant_ref_id == target_default && g.grant_kind == GrantKind::PermissionProfile
-                {
-                    self.edge_grants.revoke_grant(g.edge_id, &self.env).await?;
-                    revoked.push(g.edge_id);
-                }
-            }
-        }
-
-        // Reverse: target → caller, ref == caller's default profile id
-        // (only meaningful for bot↔bot, where caller is itself a bot).
-        if let Some(caller_default) = self
-            .edge_grants
-            .get_default_profile_id(caller, &self.env)
-            .await
-        {
-            let reverse = self
-                .edge_grants
-                .list_active_grants(target, caller, &self.env)
-                .await;
-            for g in reverse {
-                if g.grant_ref_id == caller_default && g.grant_kind == GrantKind::PermissionProfile
-                {
-                    self.edge_grants.revoke_grant(g.edge_id, &self.env).await?;
-                    revoked.push(g.edge_id);
-                }
-            }
-        }
+            .revoke_friend_relation(caller, target, &self.env)
+            .await?;
 
         // 11d: best-effort friend-auth-sync revoke trigger (human→bot). The
         // inbound principal (the user doing the unfriend) is forwarded so the
         // backend can authenticate the work-order teardown call.
         let caller_kind = actor_kind_of(caller);
         let target_kind = actor_kind_of(target);
-        if caller_kind == ActorKind::Human && target_kind == ActorKind::Bot {
+        if !revoked.is_empty() && caller_kind == ActorKind::Human && target_kind == ActorKind::Bot {
             let owner_work_no = self
                 .owner_work_no_from_bot_config(target, &self.env)
                 .await
@@ -621,10 +578,6 @@ impl ConnectService for DbConnectService {
         // request that the owner directly approves; this direct-revoke path is
         // sufficient for T13. The revoke-request flow can layer on later.
 
-        // Reverse-sync (coexistence): drop the legacy friendship mirror for
-        // unfriends so stale rows cannot keep legacy readers open.
-        self.writeback_remove_friendship(caller, target).await?;
-
         Ok(revoked)
     }
 
@@ -633,8 +586,8 @@ impl ConnectService for DbConnectService {
     /// the atomic conditional revoke — only edges THIS call transitioned
     /// count, so concurrent removals transition exactly once. A non-empty
     /// transition set then emits one `RemovedByOwner` notice (best-effort).
-    /// The auth-sync teardown and legacy mirror cleanup run exactly like
-    /// `revoke_friend`: the owner-removal orientation keeps the human first
+    /// The auth-sync teardown runs exactly like `revoke_friend`: the
+    /// owner-removal orientation keeps the human first
     /// so the human→bot trigger still fires.
     async fn revoke_friend_as_owner(
         &self,
@@ -642,56 +595,17 @@ impl ConnectService for DbConnectService {
         second: &str,
         request_auth: Option<RequestAuthHeaders>,
     ) -> ServiceResult<Vec<u64>> {
-        // Collect both directions first, then let the storage layer pick the
-        // relation-level winner: the forward edge (first -> second) is the
-        // token when present, otherwise the reverse edge. A caller that loses
-        // the token transitions nothing and returns an empty set, so two
-        // interleaved removals cannot each revoke one direction and both
-        // notify (review 4693070938).
-        let mut candidates: Vec<u64> = Vec::new();
-        if let Some(second_default) = self
+        let revoked = self
             .edge_grants
-            .get_default_profile_id(second, &self.env)
-            .await
-        {
-            for g in self
-                .edge_grants
-                .list_active_grants(first, second, &self.env)
-                .await
-            {
-                if g.grant_ref_id == second_default && g.grant_kind == GrantKind::PermissionProfile
-                {
-                    candidates.push(g.edge_id);
-                }
-            }
-        }
-        if let Some(first_default) = self
-            .edge_grants
-            .get_default_profile_id(first, &self.env)
-            .await
-        {
-            for g in self
-                .edge_grants
-                .list_active_grants(second, first, &self.env)
-                .await
-            {
-                if g.grant_ref_id == first_default && g.grant_kind == GrantKind::PermissionProfile
-                {
-                    candidates.push(g.edge_id);
-                }
-            }
-        }
-        let mut revoked: Vec<u64> = Vec::new();
-        if let Some((primary, others)) = candidates.split_first() {
-            revoked = self
-                .edge_grants
-                .revoke_relation_if_active(*primary, others, &self.env)
-                .await?;
-        }
+            .revoke_friend_relation(first, second, &self.env)
+            .await?;
 
         // 11d: best-effort friend-auth-sync revoke trigger (human→bot), same
         // as `revoke_friend`.
-        if actor_kind_of(first) == ActorKind::Human && actor_kind_of(second) == ActorKind::Bot {
+        if !revoked.is_empty()
+            && actor_kind_of(first) == ActorKind::Human
+            && actor_kind_of(second) == ActorKind::Bot
+        {
             let owner_work_no = self
                 .owner_work_no_from_bot_config(second, &self.env)
                 .await
@@ -716,9 +630,6 @@ impl ConnectService for DbConnectService {
                 );
             }
         }
-
-        // Reverse-sync (coexistence): drop the legacy friendship mirror.
-        self.writeback_remove_friendship(first, second).await?;
 
         // No real transition → silent no-op (idempotent re-remove / lost
         // race): a notice would lie about a removal that did not happen.
@@ -785,7 +696,7 @@ impl ConnectService for DbConnectService {
     }
 
     async fn list_friends(&self, actor: &str) -> ServiceResult<Vec<FriendListEntry>> {
-        let ids = self.edge_grants.list_friends(actor, &self.env).await;
+        let ids = self.edge_grants.list_friends(actor, &self.env).await?;
         let entries = ids
             .into_iter()
             .map(|id| FriendListEntry {
@@ -905,9 +816,8 @@ impl ConnectService for DbConnectService {
     ) -> ServiceResult<Option<PermissionRequest>> {
         // Bounded existence read (LIMIT 1 at the store): the legacy
         // duplicate-pending guard must not page the caller's whole history.
-        Ok(self
-            .requests
-            .find_request(
+        self.requests
+            .find_request_strict(
                 caller,
                 to,
                 &self.env,
@@ -915,6 +825,6 @@ impl ConnectService for DbConnectService {
                 RequestStatus::Pending,
                 caller,
             )
-            .await)
+            .await
     }
 }

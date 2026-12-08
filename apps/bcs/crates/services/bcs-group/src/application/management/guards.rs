@@ -2,6 +2,18 @@
 
 use super::*;
 
+/// The friendship leg of target reachability after every independent
+/// admission check has already run (identity, hidden status, same-owner
+/// scope, public visibility).
+pub(crate) enum FriendCheck {
+    /// An independent leg already admits the target; no friend read at all.
+    NotNeeded,
+    /// Only friendship can admit the target; holds the exact rejection to
+    /// emit when the live-edge read says no (protected → Forbidden,
+    /// private/other → BotNotFound, per policy).
+    DeniedWithoutFriend(GroupUseCaseError),
+}
+
 impl GroupManagement {
     pub(crate) async fn authorize_originator(
         &self,
@@ -96,27 +108,15 @@ impl GroupManagement {
             .get(target_bot_id)
             .await
             .ok_or_else(|| ServiceError::BotNotFound(target_bot_id.to_string()))?;
-
-        if target.status == ActorStatus::Hidden {
-            return Err(GroupUseCaseError::Forbidden(format!(
-                "Bot '{}' is hidden (offline) and cannot be invited into a group",
-                target_bot_id
-            )));
-        }
-
-        let is_friend = self.friend.are_friends(driver_bot_id, target_bot_id).await;
-        if self.registry.collaboration_owner(&[driver_bot_id.into(), target.bot_uuid.clone()]).await?.is_some() {
-            return Ok(());
-        }
-
-        match target.capabilities.visibility.as_str() {
-            "public" => Ok(()),
-            _ if is_friend => Ok(()),
-            "protected" => Err(GroupUseCaseError::Forbidden(format!(
-                "Bot '{}' is not friends with '{}'",
-                driver_bot_id, target_bot_id
-            ))),
-            _ => Err(ServiceError::BotNotFound(target_bot_id.to_string()).into()),
+        match self.assess_reachability(driver_bot_id, &target).await? {
+            FriendCheck::NotNeeded => Ok(()),
+            FriendCheck::DeniedWithoutFriend(error) => {
+                if self.has_friend_edge(driver_bot_id, target_bot_id).await? {
+                    Ok(())
+                } else {
+                    Err(error)
+                }
+            }
         }
     }
 
@@ -125,6 +125,31 @@ impl GroupManagement {
         driver_bot_id: &str,
         target: &RegisteredBot,
     ) -> Result<(), GroupUseCaseError> {
+        match self.assess_reachability(driver_bot_id, target).await? {
+            FriendCheck::NotNeeded => Ok(()),
+            FriendCheck::DeniedWithoutFriend(error) => {
+                if self.has_friend_edge(driver_bot_id, &target.bot_uuid).await? {
+                    Ok(())
+                } else {
+                    Err(error)
+                }
+            }
+        }
+    }
+
+    /// Every admission leg EXCEPT friendship, in the original order: hidden
+    /// status, the same-owner collaboration scope, then public visibility.
+    /// When only friendship remains, the outcome is [`FriendCheck`]:
+    /// `NotNeeded` for admitted Bots, `DeniedWithoutFriend(error)` carrying
+    /// the exact rejection to emit if the live-edge pair read says no.
+    /// Legacy policy admits ANY visibility via friendship
+    /// (`_ if is_friend`); the V1 policy friend-gates only `protected` and
+    /// hides the rest outright — that difference is preserved.
+    pub(crate) async fn assess_reachability(
+        &self,
+        anchor_bot_id: &str,
+        target: &RegisteredBot,
+    ) -> Result<FriendCheck, GroupUseCaseError> {
         if target.status == ActorStatus::Hidden {
             return Err(GroupUseCaseError::Forbidden(format!(
                 "Bot '{}' is hidden (offline) and cannot be invited into a group",
@@ -132,26 +157,34 @@ impl GroupManagement {
             )));
         }
 
-        if self.registry.collaboration_owner(&[driver_bot_id.into(), target.bot_uuid.clone()]).await?.is_some() {
-            return Ok(());
+        if self.registry.collaboration_owner(&[anchor_bot_id.into(), target.bot_uuid.clone()]).await?.is_some() {
+            return Ok(FriendCheck::NotNeeded);
         }
 
-        match target.capabilities.visibility.as_str() {
-            "public" => Ok(()),
-            "protected"
-                if self
-                    .friend
-                    .try_are_friends(driver_bot_id, &target.bot_uuid)
-                    .await? =>
-            {
-                Ok(())
-            }
-            "protected" => Err(GroupUseCaseError::Forbidden(format!(
+        Ok(match target.capabilities.visibility.as_str() {
+            "public" => FriendCheck::NotNeeded,
+            "protected" => FriendCheck::DeniedWithoutFriend(GroupUseCaseError::Forbidden(format!(
                 "Bot '{}' is not friends with '{}'",
-                driver_bot_id, target.bot_uuid
+                anchor_bot_id, target.bot_uuid
             ))),
-            _ => Err(ServiceError::BotNotFound(target.bot_uuid.clone()).into()),
-        }
+            _ if self.v1_openapi_create_policy => {
+                return Err(ServiceError::BotNotFound(target.bot_uuid.clone()).into());
+            }
+            _ => FriendCheck::DeniedWithoutFriend(ServiceError::BotNotFound(target.bot_uuid.clone()).into()),
+        })
+    }
+
+    /// The friendship branch is the live default-profile edge pair read,
+    /// fallible by contract: a failed read is an error, never `false`.
+    pub(crate) async fn has_friend_edge(
+        &self,
+        anchor_bot_id: &str,
+        target_bot_id: &str,
+    ) -> Result<bool, GroupUseCaseError> {
+        Ok(self
+            .edge_grants
+            .has_friend_edge(anchor_bot_id, target_bot_id, &self.config.relation_env)
+            .await?)
     }
 
     pub(crate) async fn try_write_subscription_edge(&self, requester_bot_id: &str, target: &RegisteredBot) {
@@ -227,31 +260,6 @@ impl GroupManagement {
         }
     }
 
-    pub(crate) async fn has_bidirectional_relation_or_friendship(
-        &self,
-        actor_id: &str,
-        bot_id: &str,
-    ) -> Result<bool, GroupUseCaseError> {
-        let relation_friends = self
-            .relation
-            .list_friends_via_relation(actor_id, &self.config.relation_env)
-            .await
-            .map_err(|error| {
-                ServiceError::InternalError(format!(
-                    "Failed to verify relation friendship: {}",
-                    error
-                ))
-            })?;
-        if relation_friends.iter().any(|friend| friend == bot_id) {
-            return Ok(true);
-        }
-
-        if self.v1_openapi_create_policy {
-            return Ok(self.friend.try_are_friends(actor_id, bot_id).await?);
-        }
-        Ok(self.friend.are_friends(actor_id, bot_id).await)
-    }
-
     pub(crate) async fn ensure_human_can_dm_bot(
         &self,
         human_actor_id: &str,
@@ -269,17 +277,26 @@ impl GroupManagement {
             return Ok(());
         }
 
-        let has_relation = self
-            .has_bidirectional_relation_or_friendship(human_actor_id, &target.bot_uuid)
-            .await?;
+        // Friendship, when it remains the only leg, is the live Human→Bot
+        // default-profile edge ONLY. Bidirectional `bcs_actor_relations`,
+        // Rules edges and legacy table rows never authorize; a failed read
+        // propagates, never swallows into a denial.
+        if target.capabilities.visibility == "public" {
+            return Ok(());
+        }
+        let candidates = vec![target.bot_uuid.clone()];
+        let friend = self
+            .edge_grants
+            .find_human_friend_bots(human_actor_id, &self.config.relation_env, &candidates)
+            .await?
+            .contains(&target.bot_uuid);
         match target.capabilities.visibility.as_str() {
-            "public" => Ok(()),
-            "protected" if has_relation => Ok(()),
+            "protected" if friend => Ok(()),
             "protected" => Err(GroupUseCaseError::Forbidden(format!(
                 "Human '{}' is not related to protected bot '{}'",
                 human_actor_id, target.bot_uuid
             ))),
-            "private" if has_relation => Ok(()),
+            "private" if friend => Ok(()),
             _ => Err(ServiceError::BotNotFound(target.bot_uuid.clone()).into()),
         }
     }

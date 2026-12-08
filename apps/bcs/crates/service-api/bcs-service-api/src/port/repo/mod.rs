@@ -26,7 +26,6 @@ pub use collaboration_dispatch::{
 pub mod collaboration_template;
 pub mod edge_grant;
 pub mod event;
-pub mod friend;
 pub mod group;
 pub mod invite_code;
 pub mod message;
@@ -72,7 +71,6 @@ pub use collaboration::{
 pub use collaboration_template::{CollaborationTemplateEntry, CollaborationTemplateRepoPort};
 pub use edge_grant::EdgeGrantRepoPort;
 pub use event::*;
-pub use friend::{FriendRepoPort, FriendRequestRepoPort};
 pub use group::{
     CommitGroupEventfulMutation, FinalizeGroupProvisioning, GroupEventfulMutation, GroupRepoPort,
 };
@@ -94,7 +92,7 @@ pub use provider::{
 };
 pub use relation::RelationRepoPort;
 pub use permission_profile::PermissionProfileRepoPort;
-pub use permission_request::PermissionRequestRepoPort;
+pub use permission_request::{ConnectDecisionCommand, ConnectDecisionOutcome, PermissionRequestRepoPort};
 pub use session_speaking_lease::*;
 pub use session::{
     AddSessionParticipantWithEvent, CompleteSessionWithEvent, CreateSessionWithEvent, NewSessionParams,
