@@ -51,6 +51,7 @@ function MenuBody({
   onAddImage,
   onManageFiles,
   onDynamic,
+  onEvolution,
   onPickWorkflow,
   dynamicTaskEnabled,
   workflowEnabled,
@@ -72,6 +73,7 @@ function MenuBody({
   onAddImage?: () => void;
   onManageFiles?: () => void;
   onDynamic?: () => void;
+  onEvolution?: () => void;
   onPickWorkflow?: (w: WorkflowPanelItem) => void;
   /** 是否安装了 task-intake；未安装时「任务」仅可见、不可选择。 */
   dynamicTaskEnabled: boolean;
@@ -196,6 +198,14 @@ function MenuBody({
           </Popover>
         </>
       ) : null}
+      {onEvolution ? (
+        <MenuRow
+          icon={<Sparkles className="size-3.5" />}
+          label="RSI任务"
+          onClick={onEvolution}
+          disabled={disabled || !showTaskEntries}
+        />
+      ) : null}
       {/* 平台注入的额外菜单行（capability 覆盖式，2026-11-04）：渲染在任务/工作流之后，
           行样式与视觉一致性由注入方负责（复用 MenuRow）。 */}
       {extraMenuRows}
@@ -213,6 +223,7 @@ export function ComposerCapabilitiesMenu({
   selections,
   onWorkflowSelected,
   onDynamicSelected,
+  onEvolution,
   onRemoveSelection,
   capabilitySets,
   showTaskEntries = true,
@@ -275,6 +286,7 @@ export function ComposerCapabilitiesMenu({
                 close();
               } : undefined}
               onPickWorkflow={execution && enableWorkflow && WORKFLOW_TASK_ENABLED ? pickWorkflow : undefined}
+              onEvolution={withClose(onEvolution)}
               dynamicTaskEnabled={execution?.dynamicTaskEnabled ?? true}
               workflowEnabled={enableWorkflow && WORKFLOW_TASK_ENABLED}
               disabled={disabled}
