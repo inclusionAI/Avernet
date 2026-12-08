@@ -1,0 +1,58 @@
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/src/lib.rs
+  s_05e170128f2170::t_94a43cee976ebf 72
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/src/config.rs
+  s_05e170128f2170::t_94a43cee976ebf 31-33,195-196,200-204
+  s_47cc345b25eb4a::t_c31b372ae12cf2 194,197-199
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/src/config/profile.rs
+  s_05e170128f2170::t_94a43cee976ebf 16
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/src/main.rs
+  s_05e170128f2170::t_94a43cee976ebf 25,27
+apps/bcs-internal/crates/plugins/bcs-tbase-store/src/lib.rs
+  s_05e170128f2170::t_94a43cee976ebf 66-69
+apps/bcs-internal/crates/test-support/bcs-worker-proxy-tests/tests/support/mod.rs
+  s_05e170128f2170::t_94a43cee976ebf 419
+apps/bcs-internal/crates/plugins/bcs-tbase-store/src/config.rs
+  s_05e170128f2170::t_94a43cee976ebf 86-88
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/README.md
+  s_47cc345b25eb4a::t_0188c5ef3bedfb 77,94-95,100-112
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/src/bin/dev_driver.rs
+  s_47cc345b25eb4a::t_4e5718173339d5 5,11-12,15-16,19,112,114,129,135,145,154-158,168,173,341-342
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/tests/cli.rs
+  s_47cc345b25eb4a::t_ea0783dd6cf32e 304-336
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/tests/dev_process.rs
+  s_47cc345b25eb4a::t_09ea6957cb996d 85-86,88,101-102
+apps/bcs-internal/crates/plugins/bcs-tbase-store/README.md
+  s_47cc345b25eb4a::t_5dd566977f7b39 232-235
+apps/bcs-internal/crates/plugins/bcs-tbase-store/src/transport/proxy/tests.rs
+  s_05e170128f2170::t_b0ef23101f6d4e 602-642
+apps/bcs-internal/crates/plugins/bcs-tbase-store/tests/config.rs
+  s_05e170128f2170::t_e4cb40035d56ef 106,134-142
+apps/bcs-internal/crates/test-support/bcs-worker-proxy-tests/tests/support/lifecycle.rs
+  s_47cc345b25eb4a::t_42d8d2225b3a2d 101,114
+apps/bcs-internal/worker-configs/worker-config.toml
+  s_47cc345b25eb4a::t_2745e1fd2bb3fe 5
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "8401e80bdb7945aa6b15de3a57843749617689b4",
+  "prompts": {},
+  "sessions": {
+    "s_05e170128f2170": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22778-4727-7621-97af-0569bab82951",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "元歌 <yuange.zjy@antgroup.com>"
+    },
+    "s_47cc345b25eb4a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22d47-36ab-7df1-9a53-d6edba3e375c",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "元歌 <yuange.zjy@antgroup.com>"
+    }
+  }
+}

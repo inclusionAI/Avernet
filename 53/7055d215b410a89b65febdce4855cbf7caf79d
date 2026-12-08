@@ -1,0 +1,19 @@
+devops/pipeline/PRChecker.aci.yml
+  s_61d2678836f57f::t_70eb86d130384c 628
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "537055d215b410a89b65febdce4855cbf7caf79d",
+  "prompts": {},
+  "sessions": {
+    "s_61d2678836f57f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2548f-1542-72c0-a50c-41066a52e171",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    }
+  }
+}
