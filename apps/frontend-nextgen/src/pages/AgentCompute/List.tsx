@@ -122,7 +122,7 @@ export default function AgentComputeListPage() {
         <div className="flex w-full flex-col gap-5 px-5 py-6">
           <PageHeader
             title="计算任务"
-            description="定义一个或多个执行 Agent，协同完成批量计算。"
+            description="自动拆分任务、调度多个Agent 并行计算，并汇总结果。"
             actions={
               <div className="flex items-center gap-2">
                 <Button variant="outline" onClick={() => history.push(`${BASE}/definitions`)}>

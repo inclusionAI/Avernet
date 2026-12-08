@@ -41,13 +41,16 @@ function artifactStageRolloutId(artifact: TodoArtifact): number | null {
 function buildArtifactGroups(artifacts: TodoArtifact[], stages: TodoStageProgress[]): TodoArtifactGroup[] {
   const sortedStages = [...stages].sort((left, right) => left.order - right.order);
   const stageById = new Map<number, TodoStageProgress>();
+  const stageByCode = new Map<string, TodoStageProgress>();
   const groups = new Map<string, TodoArtifactGroup>();
   const assigned = new Set<string>();
 
   sortedStages.forEach((stage) => {
-    if (stage.stageRolloutId === undefined) return;
-    stageById.set(stage.stageRolloutId, stage);
-    groups.set(`stage-${stage.stageRolloutId}`, {
+    if (stage.stageRolloutId !== undefined) {
+      stageById.set(stage.stageRolloutId, stage);
+    }
+    stageByCode.set(stage.code, stage);
+    groups.set(`stage-${stage.stageInstanceId}`, {
       id: `stage-${stage.stageInstanceId}`,
       title: stage.name,
       artifacts: [],
@@ -55,10 +58,16 @@ function buildArtifactGroups(artifacts: TodoArtifact[], stages: TodoStageProgres
   });
 
   artifacts.forEach((artifact) => {
-    const stageRolloutId = artifactStageRolloutId(artifact);
-    const stage = stageRolloutId === null ? undefined : stageById.get(stageRolloutId);
-    if (stage?.stageRolloutId === undefined) return;
-    const group = groups.get(`stage-${stage.stageRolloutId}`);
+    const stageByArtifactCode = artifact.stageCode
+      ? stageByCode.get(artifact.stageCode)
+      : undefined;
+    const stage = stageByArtifactCode
+      ?? (() => {
+          const stageRolloutId = artifactStageRolloutId(artifact);
+          return stageRolloutId === null ? undefined : stageById.get(stageRolloutId);
+        })();
+    if (!stage) return;
+    const group = groups.get(`stage-${stage.stageInstanceId}`);
     if (!group) return;
     group.artifacts.push(artifact);
     assigned.add(artifact.artifactId);
@@ -114,7 +123,7 @@ function triggerBlobDownload(blob: Blob, fileName: string) {
   URL.revokeObjectURL(objectUrl);
 }
 
-function TodoArtifactItem({
+export function TodoArtifactItem({
   artifact,
   previewArtifactId,
   busyAction,

@@ -2,6 +2,7 @@ import type { TodoStatus } from '@/domain/todos/models';
 import {
   mapBotTeamNodeDto,
   mapTodoDto,
+  mapTodoArtifactDto,
   mapTodoProductInteractionDto,
   mapTodoProductInteractionPageDto,
   mapTodoProgressDto,
@@ -29,6 +30,30 @@ describe('mapTodoDto status contract', () => {
       );
     },
   );
+});
+
+describe('mapTodoArtifactDto stage ownership contract', () => {
+  const fileArtifact = {
+    artifact_id: 'artifact-1',
+    todo_id: 'todo-1',
+    todo_execution_id: 'execution-1',
+    artifact_name: '需求分析报告',
+    kind: 'file',
+    content: {
+      file_name: 'analysis.md',
+      file_type: 'text/markdown',
+      size: 1024,
+    },
+  } as const;
+
+  it('保留产物 stage_code，旧产物缺失时保持 undefined', () => {
+    expect(mapTodoArtifactDto({ ...fileArtifact, stage_code: 'analysis' })).toMatchObject({
+      artifactId: 'artifact-1',
+      stageCode: 'analysis',
+      kind: 'file',
+    });
+    expect(mapTodoArtifactDto(fileArtifact)?.stageCode).toBeUndefined();
+  });
 });
 
 describe('mapTodoDto Dima import mode contract', () => {
@@ -244,6 +269,7 @@ describe('mapTodoProductInteractionDto contract', () => {
         },
       }),
     ).toEqual({
+      artifacts: [],
       items: [],
       canSend: false,
       blockingInteractionId: undefined,

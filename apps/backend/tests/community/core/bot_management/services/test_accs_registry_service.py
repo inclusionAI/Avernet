@@ -26,7 +26,7 @@ from agentclaw.community.core.bot_management.services.bot_service import BotServ
 from agentclaw.community.di.accs_registry_config import AccsRegistryConfig
 
 CONFIGURED = AccsRegistryConfig(
-    base_url="https://accs.example", token="s2s-token", cleanup_token="cleanup-token"
+    base_url="https://accs.example", token="test-token", cleanup_token="sample"
 )
 PATH_ENSURE = "/internal/v1/teams:ensure"
 PATH_CHANGE = "/internal/v1/memberships:change"
@@ -105,7 +105,7 @@ def test_ensure_team_posts_coordinator_with_owner_member_and_write_headers():
         "coordinatorRef": "agent:arch-1",
         "memberRefs": ["human:u001"],
     }
-    assert kwargs["headers"]["Authorization"] == "Bearer s2s-token"
+    assert kwargs["headers"]["Authorization"] == "Bearer test-token"
     assert kwargs["headers"]["Idempotency-Key"] == "ocb-ensure-arch-1-1999"
     assert kwargs["headers"]["Source-Revision"] == "1999"
     # 禁发字段
@@ -215,7 +215,7 @@ def test_retire_principal_uses_cleanup_token_and_single_segment_encoding():
     path, kwargs = client.delete.call_args.args, client.delete.call_args.kwargs
     # 单段单次编码：agent:B → agent%3AB，绝不双重编码
     assert path[0] == "/internal/v1/principals/agent%3AB/memberships"
-    assert kwargs["headers"]["Authorization"] == "Bearer cleanup-token"
+    assert kwargs["headers"]["Authorization"] == "Bearer sample"
     assert kwargs["headers"]["Idempotency-Key"] == "ocb-retire-B-1"
     assert kwargs["headers"]["Source-Revision"] == "1"
 
@@ -241,7 +241,7 @@ def test_list_team_bindings_returns_full_page_with_cursor():
     assert "coordinatorRef=agent%3Aarch-1" in path[0]
     assert "cursor=t0" in path[0]
     assert "Idempotency-Key" not in kwargs["headers"]
-    assert kwargs["headers"]["Authorization"] == "Bearer s2s-token"
+    assert kwargs["headers"]["Authorization"] == "Bearer test-token"
     # 整页返回：丢 nextCursor 对账就翻不了页
     assert page == {"items": [{"teamId": "t1"}], "nextCursor": "t1"}
 

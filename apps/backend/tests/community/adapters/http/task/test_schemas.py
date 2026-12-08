@@ -573,7 +573,7 @@ def test_task_settings_dtos_reject_wrong_setting_payload() -> None:
 
 
 def test_task_settings_dtos_reject_invalid_rollout_percent() -> None:
-    for percent in ("", "abc", "-1", "101", "10.0"):
+    for percent in ("", "  ", "abc", "-1", "101", "10.0"):
         with pytest.raises(ValidationError):
             TaskSettingRequestDTO(
                 setting_type="task_intake_rollout_percent", value=percent

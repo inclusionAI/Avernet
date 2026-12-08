@@ -103,6 +103,7 @@ def test_get_task_settings_lists_all_supported_switches():
         RELAY_GROUP_VIEWER_USER_IDS, TASK_INTAKE_ROLLOUT_PERCENT,
     }
     assert all(state["enabled"] is True for state in states if state["setting_type"] not in {RELAY_GROUP_VIEWER_USER_IDS, TASK_INTAKE_ROLLOUT_PERCENT})
+    assert by_type[TASK_INTAKE_ROLLOUT_PERCENT]["value"] == "100"
     assert {state["env"] for state in states} == {env for _setting, env in service.get_calls}
     assert service.get_calls
     assert service.set_calls == []

@@ -647,13 +647,13 @@ async def get_todo_progress(
         default=None,
         min_length=1,
         max_length=256,
-        description="Optional persisted stage code whose session details should load.",
+        description="Optional persisted stage code whose sub-step projection loads.",
     ),
     message_limit: int = Query(
         default=50,
         ge=1,
         le=200,
-        description="Bounded number of session messages loaded for the selected stage.",
+        description="Compatibility bound; persisted sub-step projection read.",
     ),
     service: TodoProductProgressServiceProtocol = Injected(
         TodoProductProgressServiceProtocol
@@ -943,6 +943,7 @@ async def list_todo_artifacts(
     request: Request,
     principal: PrincipalDep,
     user_id: str = Query(min_length=1, description=USER_ID_DESCRIPTION),
+    include_history: bool = Query(default=False, description="Include history."),
     service: TodoArtifactQueryServiceProtocol = Injected(
         TodoArtifactQueryServiceProtocol
     ),
@@ -952,6 +953,7 @@ async def list_todo_artifacts(
     records = await service.list_artifacts(
         todo_id=todo_id,
         actor_id=actor_id,
+        include_history=include_history,
     )
     return envelope(
         [TodoArtifactRecordResponse.from_record(record) for record in records],

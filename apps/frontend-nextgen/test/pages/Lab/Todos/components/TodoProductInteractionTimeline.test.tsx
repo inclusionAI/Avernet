@@ -215,7 +215,7 @@ describe('TodoProductInteractionTimelineView', () => {
 
     render(renderTimeline(timelineWithArtifactId, { artifacts: [fileArtifact], onReadArtifact }));
 
-    fireEvent.click(screen.getByRole('button', { name: '打开产物 事件分析报告' }));
+    fireEvent.click(screen.getByRole('button', { name: '预览' }));
 
     await waitFor(() =>
       expect(onReadArtifact).toHaveBeenCalledWith(fileArtifact.artifactId, 'inline'),

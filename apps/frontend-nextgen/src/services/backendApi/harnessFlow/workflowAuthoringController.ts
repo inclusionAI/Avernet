@@ -40,7 +40,6 @@ export const workflowAuthoringController = {
     identity: WorkflowAuthoringIdentityParams, signal?: AbortSignal) => send('/auto-heal/editor-deploy/snapshot-v2', 'POST', identity, signal, input),
   validate: (input: { spec: Record<string, unknown> }, identity: WorkflowAuthoringIdentityParams, signal?: AbortSignal) =>
     send('/workflows/validate', 'POST', identity, signal, input),
-  cloneCandidates: (identity: WorkflowAuthoringIdentityParams, signal?: AbortSignal) => send('/workflows/clone-candidates', 'GET', identity, signal),
   clonePreview: (sourceWorkflowId: string, identity: WorkflowAuthoringIdentityParams, signal?: AbortSignal) =>
     send('/workflows/clone/preview', 'POST', identity, signal, { sourceWorkflowId }),
   clone: (input: { sourceWorkflowId: string; targetWorkflowId: string; targetTitle: string; facade?: { command?: string; remark?: string } },

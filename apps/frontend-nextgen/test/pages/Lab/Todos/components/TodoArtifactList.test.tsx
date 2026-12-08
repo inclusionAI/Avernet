@@ -100,7 +100,7 @@ interface StageOptions {
   name: string;
   order: number;
   stageInstanceId: string;
-  stageRolloutId: number;
+  stageRolloutId?: number;
 }
 
 function stageProgress(options: StageOptions): TodoStageProgress {
@@ -179,4 +179,93 @@ test('产物按阶段分组，并且每个阶段可以独立收起', () => {
   fireEvent.click(screen.getByRole('button', { name: '收起需求分析' }));
   expect(screen.queryByText('需求分析报告')).not.toBeInTheDocument();
   expect(screen.getByText('交互设计说明')).toBeInTheDocument();
+});
+
+test('产物按 stage_code 分组，优先于临时 execution_id 反推', () => {
+  const analysisArtifact = {
+    ...fileArtifact('需求分析.docx', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'),
+    artifactId: 'artifact-analysis-code',
+    artifactName: '需求分析报告',
+    executionId: 'legacy-execution-id',
+    stageCode: 'analysis',
+  };
+  const designArtifact = {
+    ...fileArtifact('交互设计说明.pdf', 'application/pdf'),
+    artifactId: 'artifact-design-code',
+    artifactName: '交互设计说明',
+    executionId: 'legacy-execution-id',
+    stageCode: 'design',
+  };
+
+  render(
+    <TodoArtifactList
+      artifacts={[analysisArtifact, designArtifact]}
+      stages={[
+        stageProgress({
+          code: 'analysis',
+          name: '需求分析',
+          order: 1,
+          stageInstanceId: 'stage-analysis',
+          stageRolloutId: 3001,
+        }),
+        stageProgress({
+          code: 'design',
+          name: '交互设计',
+          order: 2,
+          stageInstanceId: 'stage-design',
+          stageRolloutId: 3002,
+        }),
+      ]}
+      onReadFile={onReadFile}
+    />,
+  );
+
+  expect(screen.getByRole('button', { name: '收起需求分析' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: '收起交互设计' })).toBeInTheDocument();
+  expect(screen.queryByText('执行产物')).not.toBeInTheDocument();
+
+});
+test('stage_code 分组不依赖 stage_rollout_id', () => {
+  const analysisArtifact = {
+    ...fileArtifact('需求分析.docx', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'),
+    artifactId: 'artifact-analysis-without-rollout',
+    artifactName: '需求分析报告',
+    executionId: 'product_stage_1001',
+    stageCode: 'analysis',
+  };
+  const designArtifact = {
+    artifactId: 'artifact-design-without-rollout',
+    todoId: 'todo-1',
+    executionId: 'product_stage_2002',
+    artifactName: '交互设计说明',
+    kind: 'text' as const,
+    content: { text: '设计产物内容', isFinalArtifact: true },
+    createdAt: '2026-12-08T01:00:00Z',
+    stageCode: 'design',
+  };
+
+  render(
+    <TodoArtifactList
+      artifacts={[analysisArtifact, designArtifact]}
+      stages={[
+        stageProgress({
+          code: 'analysis',
+          name: '需求分析',
+          order: 1,
+          stageInstanceId: 'stage-analysis',
+        }),
+        stageProgress({
+          code: 'design',
+          name: '交互设计',
+          order: 2,
+          stageInstanceId: 'stage-design',
+        }),
+      ]}
+      onReadFile={onReadFile}
+    />,
+  );
+
+  expect(screen.getByRole('button', { name: '收起需求分析' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: '收起交互设计' })).toBeInTheDocument();
+  expect(screen.queryByText('执行产物')).not.toBeInTheDocument();
 });

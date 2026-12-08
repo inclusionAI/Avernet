@@ -78,6 +78,7 @@ export function TodoProductInteractionTimelineView({
     Record<string, boolean>
   >({});
   const [previewArtifact, setPreviewArtifact] = useState<TodoFileArtifact | null>(null);
+  const [downloadingArtifactId, setDownloadingArtifactId] = useState<string | null>(null);
   const artifactById = useMemo(
     () => new Map(artifacts.map((artifact) => [artifact.artifactId, artifact])),
     [artifacts],
@@ -85,15 +86,20 @@ export function TodoProductInteractionTimelineView({
 
   const downloadArtifact = async (artifact: TodoFileArtifact) => {
     if (!onReadArtifact) return;
-    const blob = await onReadArtifact(artifact.artifactId, 'attachment');
-    const objectUrl = URL.createObjectURL(blob);
-    const anchor = document.createElement('a');
-    anchor.href = objectUrl;
-    anchor.download = artifact.content.fileName || artifact.artifactName;
-    document.body.appendChild(anchor);
-    anchor.click();
-    anchor.remove();
-    URL.revokeObjectURL(objectUrl);
+    setDownloadingArtifactId(artifact.artifactId);
+    try {
+      const blob = await onReadArtifact(artifact.artifactId, 'attachment');
+      const objectUrl = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = objectUrl;
+      anchor.download = artifact.content.fileName || artifact.artifactName;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      URL.revokeObjectURL(objectUrl);
+    } finally {
+      setDownloadingArtifactId(null);
+    }
   };
 
   useEffect(() => {
@@ -186,7 +192,12 @@ export function TodoProductInteractionTimelineView({
                           key={block.execution.id}
                           execution={block.execution}
                           artifactById={artifactById}
-                          onOpenFile={onReadArtifact ? setPreviewArtifact : undefined}
+                          onPreviewFile={setPreviewArtifact}
+                          onDownloadFile={(artifact) => void downloadArtifact(artifact)}
+                          previewArtifactId={previewArtifact?.artifactId ?? null}
+                          busyAction={
+                            downloadingArtifactId ? `${downloadingArtifactId}:attachment` : null
+                          }
                           expanded={isExpanded}
                           onToggle={() => {
                             manuallyToggled.current.add(block.execution.id);

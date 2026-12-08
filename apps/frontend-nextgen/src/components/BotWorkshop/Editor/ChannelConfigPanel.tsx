@@ -14,6 +14,7 @@ export function ChannelConfigPanel({
   channels,
   editable,
   serviceBot = false,
+  engine,
   onCreate,
   onUpdate,
   onToggle,
@@ -27,6 +28,7 @@ export function ChannelConfigPanel({
   channels: BotChannel[];
   editable: boolean;
   serviceBot?: boolean;
+  engine?: string;
   onCreate: (input: BotChannelInput) => Promise<void>;
   onUpdate: (id: number, input: BotChannelInput) => Promise<void>;
   onToggle: (channel: BotChannel) => Promise<void>;
@@ -39,7 +41,9 @@ export function ChannelConfigPanel({
 }) {
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<BotChannel>();
-  const [bindingMode, setBindingMode] = useState<ChannelBindingMode>('plugin');
+  const [selectedBindingMode, setBindingMode] = useState<ChannelBindingMode>('plugin');
+  const supportsBcn = engine?.trim().toLowerCase() !== 'teclaw';
+  const bindingMode = supportsBcn ? selectedBindingMode : 'plugin';
   const visibleChannels = channels.filter((channel) => channel.bindingMode === bindingMode);
   const modeLabel = bindingMode === 'plugin' ? '基于开源插件' : '基于BCN';
   const showPluginStage = serviceBot && bindingMode === 'plugin';
@@ -49,7 +53,7 @@ export function ChannelConfigPanel({
         <div className="min-w-0">
           <h2 className="m-0 truncate text-sm font-semibold">渠道管理</h2>
           <p className="m-0 mt-0.5 truncate text-xs text-muted-foreground">
-            分别查看和管理基于开源插件或 BCN 的钉钉机器人。
+            {supportsBcn ? '分别查看和管理基于开源插件或 BCN 的钉钉机器人。' : '查看和管理当前 Bot 的钉钉机器人渠道。'}
           </p>
         </div>
         {bindingMode === 'plugin' ? (
@@ -59,36 +63,38 @@ export function ChannelConfigPanel({
         ) : null}
       </div>
       <div className="space-y-5 px-7 py-5">
-        <section className="rounded-xl border border-border bg-background p-4">
-          <div className="mb-3 flex items-start justify-between gap-4">
-            <div>
-              <p className="m-0 text-sm font-semibold">绑定方式</p>
-              <p className="m-0 mt-1 text-xs text-muted-foreground">两种方式的凭证和消息策略互相独立。</p>
+        {supportsBcn ? (
+          <section className="rounded-xl border border-border bg-background p-4">
+            <div className="mb-3 flex items-start justify-between gap-4">
+              <div>
+                <p className="m-0 text-sm font-semibold">绑定方式</p>
+                <p className="m-0 mt-1 text-xs text-muted-foreground">两种方式的凭证和消息策略互相独立。</p>
+              </div>
+              <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
+                <CircleHelp className="size-3.5" /> 创建后不可切换
+              </span>
             </div>
-            <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
-              <CircleHelp className="size-3.5" /> 创建后不可切换
-            </span>
-          </div>
-          <div className="grid grid-cols-2 gap-1 rounded-lg bg-muted p-1" role="tablist" aria-label="渠道绑定方式">
-            {(
-              [
-                ['plugin', '基于开源插件'],
-                ['bcn_gateway', '基于BCN'],
-              ] as const
-            ).map(([mode, label]) => (
-              <Button
-                key={mode}
-                role="tab"
-                aria-selected={bindingMode === mode}
-                variant={bindingMode === mode ? 'secondary' : 'ghost'}
-                className={bindingMode === mode ? 'bg-background shadow-sm hover:bg-background' : ''}
-                onClick={() => setBindingMode(mode)}
-              >
-                {label}
-              </Button>
-            ))}
-          </div>
-        </section>
+            <div className="grid grid-cols-2 gap-1 rounded-lg bg-muted p-1" role="tablist" aria-label="渠道绑定方式">
+              {(
+                [
+                  ['plugin', '基于开源插件'],
+                  ['bcn_gateway', '基于BCN'],
+                ] as const
+              ).map(([mode, label]) => (
+                <Button
+                  key={mode}
+                  role="tab"
+                  aria-selected={bindingMode === mode}
+                  variant={bindingMode === mode ? 'secondary' : 'ghost'}
+                  className={bindingMode === mode ? 'bg-background shadow-sm hover:bg-background' : ''}
+                  onClick={() => setBindingMode(mode)}
+                >
+                  {label}
+                </Button>
+              ))}
+            </div>
+          </section>
+        ) : null}
         {bindingMode === 'bcn_gateway' ? (
           botId && ownerId ? (
             <BcnChannelPanel key={`${botId}:${ownerId}`} botId={botId} ownerId={ownerId} editable={editable} />

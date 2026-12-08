@@ -31,6 +31,9 @@ from agentclaw.community.core.task.context_collab.l4_context_primitives.product_
 from agentclaw.community.core.task.context_collab.l6_products.product_profile_service.contracts import (
     ProductProfileServiceProtocol,
 )
+from agentclaw.community.core.task.todos.artifact_query_protocol import (
+    TodoArtifactQueryServiceProtocol,
+)
 from agentclaw.community.core.task.todos.bot_team_service_protocol import (
     TodoBotTeamServiceProtocol,
 )
@@ -119,6 +122,7 @@ class TodoProductInteractionService(TodoProductInteractionServiceProtocol):
         repository: TodoProductInteractionRepositoryProtocol,
         stages: TodoStageServiceProtocol,
         projection: TodoProgressProjectionRepositoryProtocol,
+        artifact_queries: TodoArtifactQueryServiceProtocol,
     ) -> None:
         self._todos = todos
         self._bot_teams = bot_teams
@@ -126,6 +130,7 @@ class TodoProductInteractionService(TodoProductInteractionServiceProtocol):
         self._repository = repository
         self._stages = stages
         self._projection = projection
+        self._artifact_queries = artifact_queries
         self._logger = get_logger()
         self._delivery_tasks: set[asyncio.Task[None]] = set()
 
@@ -167,11 +172,17 @@ class TodoProductInteractionService(TodoProductInteractionServiceProtocol):
             None,
         )
         timeline = await self._timeline(todo, todo_stages, normalized_actor, history)
+        all_artifacts = await self._artifact_queries.list_artifacts(
+            todo_id=normalized_todo,
+            actor_id=normalized_actor,
+            include_history=True,
+        )
         return TodoProductInteractionPage(
             items=items,
             can_send=blocking is None,
             blocking_interaction_id=blocking.interaction_id if blocking else None,
             timeline=timeline,
+            artifacts=all_artifacts,
         )
 
     async def send_interaction(

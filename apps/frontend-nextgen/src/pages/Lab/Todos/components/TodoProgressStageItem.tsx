@@ -3,7 +3,6 @@ import type { TodoProgressStageStatus, TodoStageProgress } from '@/domain/todos/
 import { resolveSingleConversationBotTarget } from '@/pages/internal/taskTodoSessionNavigation';
 import { getCollaborationBotConversationUrl } from '@/utils/collaborationSquare';
 import { cn } from '@/utils/cn';
-import { history } from '@umijs/max';
 import { AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, Circle, MessageCircle, RefreshCw, UserRound } from 'lucide-react';
 import { useState } from 'react';
 
@@ -48,7 +47,7 @@ export function TodoProgressStageItem({
   ownerBotUserIdMap: Record<string, string>;
   isCurrent: boolean;
   isLast: boolean;
-  onExpandStage: (stageCode: string) => void;
+  onExpandStage: (stageCode: string) => void | Promise<void>;
 }) {
   const running = stage.status === 'in_progress';
   const completed = stage.status === 'completed';
@@ -58,6 +57,7 @@ export function TodoProgressStageItem({
     stage.status === 'interrupted';
   const hasSteps = stage.detailsLoaded && stage.steps.length > 0;
   const [stepsExpanded, setStepsExpanded] = useState(hasSteps && !completed);
+  const [detailsRequestPending, setDetailsRequestPending] = useState(false);
   const showSteps = hasSteps && (isCurrent || stepsExpanded);
   const formattedUpdatedAt = formatDateTime(stage.updatedAt);
   const showsProbeFreshness = isCurrent && running && Boolean(stage.currentStep);
@@ -123,14 +123,15 @@ export function TodoProgressStageItem({
           ) : null}
           {conversationUrl ? (
             <Button
-              type="button"
+              asChild
               variant="ghost"
               size="sm"
               className="h-auto gap-1 rounded-md px-1.5 text-xs text-primary hover:bg-primary/10"
-              leftIcon={<MessageCircle className="size-3.5" aria-hidden />}
-              onClick={() => history.push(conversationUrl)}
             >
-              查看会话
+              <a href={conversationUrl} target="_blank" rel="noopener noreferrer">
+                <MessageCircle className="size-3.5" aria-hidden />
+                <span>查看会话</span>
+              </a>
             </Button>
           ) : null}
           {completed && hasSteps && !isCurrent ? (
@@ -214,27 +215,30 @@ export function TodoProgressStageItem({
           <p className="mt-2 m-0 text-xs text-muted-foreground">暂无子步骤记录</p>
         ) : null}
 
-        {!isCurrent && !stage.detailsLoaded ? (
+        {!isCurrent && !stage.detailsLoaded && sessionId ? (
           <Button
             type="button"
             variant="ghost"
             size="sm"
             className="mt-2 h-7 px-0 text-xs text-muted-foreground hover:bg-transparent hover:text-foreground"
             leftIcon={<RefreshCw className="size-3.5" aria-hidden />}
+            aria-busy={detailsRequestPending}
+            loading={detailsRequestPending}
             onClick={() => {
+              if (detailsRequestPending) return;
               setStepsExpanded(true);
-              onExpandStage(stage.code);
+              setDetailsRequestPending(true);
+              void Promise.resolve(onExpandStage(stage.code)).finally(() => {
+                setDetailsRequestPending(false);
+              });
             }}
           >
-            查看子步骤
+            {detailsRequestPending ? '子步骤加载中…' : '查看子步骤'}
           </Button>
         ) : null}
 
-        {stage.detailsLoaded && (stage.messagesComplete === false || stage.ignoredMessageCount > 0) ? (
-          <p className="mt-2 m-0 text-[11px] text-muted-foreground">
-            {stage.messagesComplete === false ? '消息可能不完整。' : ''}
-            {stage.ignoredMessageCount ? ` 已忽略 ${stage.ignoredMessageCount} 条不可识别消息。` : ''}
-          </p>
+        {stage.detailsLoaded && stage.messagesComplete === false ? (
+          <p className="mt-2 m-0 text-[11px] text-muted-foreground">消息可能不完整。</p>
         ) : null}
       </div>
     </li>
