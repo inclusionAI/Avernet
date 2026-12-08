@@ -3,10 +3,9 @@ from __future__ import annotations
 
 import pytest
 
-from agentclaw.community.adapters.http.auth.dependencies import require_operator
-from agentclaw.community.adapters.http.auth.models import AuthenticatedUser
 from agentclaw.community.core.common_config import CommonConfigService
 from agentclaw.community.core.repository.protocols.config import CommonConfigRepositoryProtocol
+from agentclaw.community.utils.env_utils import get_current_env
 from tests.community.framework import CaseInput, ExpectError, ExpectSuccess, endpoint_test
 
 
@@ -418,6 +417,7 @@ def disable_common_config_happy():
 def disable_common_config_error():
     """Disabling a missing row returns not-found envelope."""
 
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("business_code", "param_code"),
@@ -427,17 +427,13 @@ def disable_common_config_error():
     ],
 )
 async def test_generic_endpoints_protect_case_and_space_variants(
-    async_client, world, app_with_testing_modules, monkeypatch, business_code, param_code
+    async_client, world, business_code, param_code
 ):
     configs = world.get(CommonConfigRepositoryProtocol)
     row_id = configs.create_config(
         business_code=business_code, param_code=param_code,
         param_name="rollout", param_value='"private"', business_name=None,
-        ext_info=None, enable="1", env="dev",
-    )
-    monkeypatch.setitem(
-        app_with_testing_modules.dependency_overrides, require_operator,
-        lambda: AuthenticatedUser(id="operator", staffId="1234", operatorName="Operator"),
+        ext_info=None, enable="1", env=get_current_env(),
     )
     key = {"business_code": business_code, "param_code": param_code}
     root = "/api/v1/common-config"
