@@ -166,7 +166,7 @@ export function TodoAutomationPage({ spaceId, executorOptions, schedulerBots, on
         <Button variant="ghost" size="icon" aria-label="返回待办" onClick={onBack}>
           <ArrowLeft className="size-4" aria-hidden />
         </Button>
-        <h2 className="m-0 text-xl font-semibold leading-[30px] text-foreground">自动化</h2>
+        <h2 className="m-0 text-xl font-semibold leading-[30px] text-foreground">自动导入</h2>
         <span className="text-xs text-muted-foreground">· 按 Dima 范围、自动化指令和自定义频率自动创建待办</span>
       </div>
       <div className="flex items-center justify-end">
