@@ -305,25 +305,34 @@ flowchart LR
 
 ---
 
-### 5. Engine 侧托管 CLI 接入标准（AICoding 适配规范）
+### 5. Engine 侧托管 CLI 接入标准（面向 AICoding 等独立演进引擎）
 
-> 本节为面向 AICoding 等外部/独立演进引擎的接入契约。引擎侧按以下 5 项标准完成适配后，即可直接复用平台控制面、技能集、Manifest 与服务 Bot 发布链路，无需 Backend 感知引擎内部实现。
+> 本节严格区分**平台必达契约（WHAT）**与**参考实现（HOW）**。Backend 仅验收以下 4 条外部契约目标，**不关心也不约束引擎内部的安装路径、存储介质、打包格式或恢复机制**。
 
-1. **快盘根目录与 `PATH` 优先级**：
-   - 托管市场 CLI 统一安装于容器本地快盘 **`/opt/agentclaw`**（可执行入口 `/opt/agentclaw/bin`，npm/库文件 `/opt/agentclaw/lib`，`acli` 账本 `/opt/agentclaw/acli-home/.acli/tools`）。
-   - 容器内所有登录 shell、守护进程及 **Agent/Relay 拉起的执行子进程** 必须保证 `PATH` 顺位为：`/opt/agentclaw/bin`（市场 CLI） > `/home/admin/.agentclaw/bin`（Default CLI） > 镜像预装与系统路径。
-2. **Engine Adapter HTTP 端点契约**：
-   - 暴露标准端点 `POST /api/cli/acli/install`、`POST /api/cli/acli/uninstall`、`POST /api/cli/acli/{install,uninstall}/cancel`、`GET /api/cli/acli/operations/{id}`、`GET /api/cli/acli/tools`（请求体仅含裸包名 `{"name": "<cli_code>", "async": true}`），并在引擎能力表中声明 `CLI_ACLI_*`。
-   - 镜像未预装 `acli` 时允许按需下载校验，但须在执行 `install`/`uninstall` 前就绪。
-3. **`<bot-data>` 快照路径与文件格式规范**：
-   - 复用平台挂载的读写 OSS 根目录 `<bot-data>`（自动探测 `/opt/nfs/bot-data` 或 `/home/admin/nfs/bot-data`）：
-     - Draft / 个人 Bot 可写目录：`<bot-data>/cli/draft/{engine}/`
-     - 服务 Bot 发布只读目录：`<bot-data>/{version}/{engine}/cli/`（即 `<MIGRATION_PATH>/cli/`）
-   - 目录内成对存放内容寻址归档 **`cli-bundle.<sha256>.tar.gz`**（≤ 500 MiB，禁止目录外符号链接逃逸）与指针文件 **`cli-bundle.json`**（`schema_version: 1`, `archive`, `sha256`, `size_bytes`, `cli_codes`, `updated_at`）。清空全部 CLI 时保留 `{"schema_version": 1, "archive": null, "sha256": null, "size_bytes": 0, "cli_codes": [], "updated_at": "..."}`。
-   - 装卸与打包共用文件锁 `/tmp/agentclaw-cli.lock`；写完新归档并原子替换 `cli-bundle.json` 后清理不再被引用的旧归档。
-4. **冷启动恢复与失败策略**：
-   - 启动时先判断运行模式：若传入 `MIGRATION_PATH`（Verify / Online / Caller），读取 `<MIGRATION_PATH>/cli/cli-bundle.json`；否则读取 `<bot-data>/cli/draft/{engine}/cli-bundle.json`。
-   - 若存在非空 `archive`，校验 `sha256` 并在同盘 staging 目录解压后原子替换 `/opt/agentclaw`；Verify / Online / Caller 恢复失败须阻断启动（`exit 1`），个人 Bot / Draft 允许告警降级启动。
-   - 若存在空 `cli-bundle.json`（`archive: null`），跳过恢复且不 fallback 旧 NAS；若无 `cli-bundle.json`，在旧 NAS fallback 下线前允许兼容读取 `/home/admin/.agentclaw`。
-5. **增量合并与清理旧 NAS 规则**：
-   - 收到 `install`/`uninstall` 时，若检测到旧 NAS 存在历史市场 CLI，须严格按 **「合并旧 NAS 市场 CLI 到 `/opt/agentclaw` → 执行本次装卸 → 写新归档 → 原子更新 `cli-bundle.json` → 清理旧 NAS 市场目录（保留 Default CLI）」** 顺序执行。
+#### 5.1 必达契约（Contract · 所有接入引擎必须满足）
+
+1. **控制面 HTTP 接口契约**：
+   - 暴露标准 ACLI 异步操作端点（路径前缀可按引擎注册，如 `/api/cli/acli/*` 或 `/api/v1/cli/acli/*`）：
+     - `POST .../install`（入参仅裸包名 `{"name": "<cli_code>", "async": true}`）
+     - `POST .../uninstall`（及幂等精确卸载）
+     - `POST .../{install,uninstall}/cancel`
+     - `GET .../operations/{id}`（返回标准异步操作状态信封）
+     - `GET .../tools`（返回当前容器**实际已装**的市场 CLI 清单——作为 Backend 查询装机事实的唯一数据源）
+   - 引擎能力表中声明 `CLI_ACLI_*`；镜像未预装 `acli` 时允许按需下载就绪。
+2. **运行时可执行性与隔离目标**：
+   - `install` 成功后，Agent 及其拉起的执行子进程（如 Relay）能直接按命令名从 `PATH` 调用，且出站请求可正常走通容器代理的 `AgentPass` / `x-caller-token` 凭证注入；
+   - `uninstall` 成功后该命令不可再调用，且**不得破坏系统 Default CLI**。
+3. **单容器持久化目标（个人 Bot / 服务 Bot Draft）**：
+   - 已安装的 CLI 在容器重启、迁移或重建后**必须保留**；已卸载的 CLI 在重启后**不得复活**。
+4. **服务 Bot 发布、多实例与回滚目标**：
+   - **发布冻结**：服务 Bot 从 Draft 发布版本 `V{N}` 至 Verify / Online（含多实例扩容、Caller 独立实例）时，目标容器必须带入发布时刻的 CLI 集合，且此后 Draft 继续增删 CLI **不得污染已发布的 `V{N}`**；
+   - **多版本灰度共存与回滚**：`V2` 与 `V3` 多实例共存时，各实例按各自发布版本独立运行互不干扰；回滚至 `V2` 时能还原 `V2` 对应的 CLI 集合；
+   - **发布态失败保护**：Verify / Online / Caller 启动恢复 CLI 失败时须阻断启动（不带病上线）。
+
+#### 5.2 参考实现（Optional Reference · OpenClaw 做法，不强制）
+
+若引擎同样挂载了平台读写 OSS 目录 `<bot-data>`（`/opt/nfs/bot-data` 或 `/home/admin/nfs/bot-data`），可直接参考 OpenClaw 的实现以降低接入成本；若引擎有独立存储/Fastdisk 方案，自行实现满足 §5.1 即可：
+
+- **本地快盘运行**：安装于 `/opt/agentclaw`（`bin/` 排 `PATH` 第 1 顺位、`/home/admin/.agentclaw/bin` 排第 2 顺位，`lib/` 与 `acli-home/.acli/tools` 均在其下），单机操作回执放 `/tmp/agentclaw-cli-operations` 避免混入归档。
+- **单文件快照持久化**：通过 `ismount` 确认 `<bot-data>` 为真实挂载点后，持 `/tmp/agentclaw-cli.lock` 打包 `cli-bundle.<sha256>.tar.gz`（≤ 500 MiB、拒绝越界 symlink）并原子更新 6 字段 `cli-bundle.json`（`schema_version: 1`、`archive`、`sha256`、`size_bytes`、`cli_codes`、`updated_at`）；Draft 落 `<bot-data>/cli/draft/{engine}/`，发布版本由 Build 复制至 `<bot-data>/{version}/{engine}/cli/`；卸光最后一个 CLI 时保留空 `cli-bundle.json`（`archive: null`）。
+- **冷启动恢复与旧 NAS 迁移**：启动按 `MIGRATION_PATH` 或 Draft 路径校验 `sha256` 原子解压至 `/opt/agentclaw`；增量装卸时若尚无合法 `cli-bundle.json` 则先合并旧 NAS 市场 CLI、确认新指针落盘后再清理旧 NAS 市场目录（保留 Default CLI）。
