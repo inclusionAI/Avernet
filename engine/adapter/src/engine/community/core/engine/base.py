@@ -97,7 +97,6 @@ _PLUGIN_CAPABILITY_DOMAINS: tuple[tuple[str, tuple[Capability, ...]], ...] = (
         (
             Capability.MODEL_LIST,
             Capability.MODEL_DEFAULT_GET,
-            Capability.MODEL_COMPLETE,
             Capability.MODEL_SWITCH,
         ),
     ),
@@ -385,12 +384,6 @@ class BaseEngine(ABC):
 
             if not isinstance(self._models, DefaultModelService):
                 problems.append("  - default model capability requires DefaultModelService")
-
-        if Capability.MODEL_COMPLETE in declared:
-            from engine.community.core.models.completion import ModelCompletionService
-
-            if not isinstance(self._models, ModelCompletionService):
-                problems.append("  - model completion capability requires ModelCompletionService")
 
         if problems:
             raise EngineError(

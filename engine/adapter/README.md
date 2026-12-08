@@ -11,9 +11,6 @@ This README is staged to the distribution root by
 `scripts/build_community_dist.py` so the assembled community tree `uv sync`s and
 builds standalone (the `pyproject.toml` here declares `readme = "README.md"`).
 
-See the [stateless model completion contract](docs/model-completion-api.md) for
-Bot-owned inference, supported authentication and deployment limits.
-
 ## Run it
 
 See the full getting-started guide (both engines, config, troubleshooting):
