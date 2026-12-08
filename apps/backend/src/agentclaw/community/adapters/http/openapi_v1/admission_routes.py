@@ -14,18 +14,11 @@ _BOT_PUBLICATION = "/openapi/v1/bots/{bot_id}/lifecycle/{publication_id}"
 #: Every public operation, keyed by ``(method, path)`` exactly as FastAPI
 #: reports it. Grouped by mode, with the reason each group has the mode it has.
 #:
-#: **This table has a counterpart at the edge.** The gateway's
-#: ``route_security`` (``apps/gateway/configs/application.yaml``) decides which
-#: identities are *resolvable* for a path; this decides which operations admit a
-#: machine caller once they arrive. Both must agree that a ``REFUSED`` operation
-#: still requires a human — an operation left open at both hops because someone
-#: edited only one is the hole the pair exists to prevent.
-#:
-#: The agreement is pinned on the gateway side
-#: (``tests/unit/core/authn/test_route_security.py``), because that is where the
-#: path matcher lives and a second implementation of "most specific" is exactly
-#: what ``gateway/core/paths/_pattern.py`` exists to prevent. Change ``REFUSED``
-#: here and that test is the one that will fail.
+#: The gateway's route_security in apps/gateway/configs/application.yaml controls
+#: which identities can reach this table. Both layers must require a human for
+#: REFUSED operations, so changing one layer cannot leave an operation open.
+#: The gateway's tests/unit/core/authn/test_route_security.py pins that agreement
+#: using the real matcher in gateway/core/paths/_pattern.py.
 ADMISSION: dict[tuple[str, str], AdmissionMode] = {
     # These user-driven operations forward the current Human's BCN identity.
     ("GET", "/openapi/v1/bots/{bot_id}/channels/bcn-bindings"): AdmissionMode.REFUSED,
