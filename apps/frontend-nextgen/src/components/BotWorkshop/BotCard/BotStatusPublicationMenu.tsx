@@ -19,7 +19,7 @@ interface Props {
   children: ReactNode;
   onPublicationChanged?: () => Promise<void>;
   onPublicationGateBlocked?: (bot: BotDomain) => void;
-  onViewPublishProgress?: (bot: BotDomain, publicationId: number) => void;
+  onViewPublishProgress?: (bot: BotDomain, publicationId: number, internalStatus?: string) => void;
 }
 
 /** 状态下拉直接提供当前版本可执行的操作，确认后调用原生命周期接口。 */
@@ -64,6 +64,7 @@ export function BotStatusPublicationMenu({
     Boolean(onViewPublishProgress) &&
     !menu.loading;
   const targetPublicationId = menu.items[0]?.publicationId;
+  const targetInternalStatus = menu.items[0]?.internalStatus;
   return (
     <div className="inline-flex" onClick={(event) => event.stopPropagation()}>
       <Popover open={open} onOpenChange={setOpen}>
@@ -112,7 +113,7 @@ export function BotStatusPublicationMenu({
               onClick={() => {
                 cancelClose();
                 setOpen(false);
-                onViewPublishProgress?.(bot, targetPublicationId);
+                onViewPublishProgress?.(bot, targetPublicationId, targetInternalStatus);
               }}
             >
               查看发布单

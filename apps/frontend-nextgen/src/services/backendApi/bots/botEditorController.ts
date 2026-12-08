@@ -510,6 +510,25 @@ export const botEditorController = {
   deleteLifecycleDraft: (botId: string, ownerId?: string) => request(path(botId, 'lifecycle'), 'DELETE', { owner_id: ownerId }),
   getPublishProgress: (botId: string, publicationId: number, ownerId?: string) =>
     request<BackendUnknownRecord>(path(botId, `lifecycle/${publicationId}/progress`), 'GET', { owner_id: ownerId }),
+  /**
+   * 成功时版本回滚资格查询(只读,ADMIN 门控):仅 SUCCESS 且六条件满足时
+   * can_rollback=true,带 target_publish_id/target_version 给确认弹窗命名目标版本。
+   */
+  canRollbackPublication: (botId: string, publicationId: number, ownerId?: string) =>
+    request<{ can_rollback: boolean; target_publish_id?: number; target_version?: number; reason?: string }>(
+      path(botId, `lifecycle/${publicationId}/can-rollback`),
+      'GET',
+      { owner_id: ownerId },
+    ),
+  /** 成功时回滚到上一正式版本(ADMIN,带 EDIT_LOCK);202 接受,返回 target_publish_id 供前端切进度轮询。 */
+  rollbackPublication: (botId: string, publicationId: number, ownerId?: string, options?: EditLockRequestOptions) =>
+    request<{ rolled_back_publish_id: number; target_publish_id: number; target_version?: number; target_status?: string }>(
+      path(botId, `lifecycle/${publicationId}/rollback`),
+      'POST',
+      { owner_id: ownerId },
+      undefined,
+      options,
+    ),
   getEditLock: (botId: string, ownerId?: string, requestOptions?: EditLockRequestOptions) =>
     request<EditLockDto>(path(botId, 'edit-lock'), 'GET', { owner_id: ownerId }, undefined, requestOptions),
   /** 成功响应也可能 acquired=false；抢占必须另经用户确认。 */

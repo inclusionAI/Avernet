@@ -4,7 +4,7 @@ import { Skeleton } from '@/components/ui/Skeleton';
 import { usePublishProgress } from '@/hooks/usePublishProgress';
 import { botContainerService, type ContainerInstance } from '@/services/botWorkshop/botContainerService';
 import { Check, ChevronRight, Copy, RefreshCw } from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 
 /** 分批进度仅对 online 发布且正在部署/运行的发布单展示。 */
 export function isOnlineDeploying(item: {
@@ -82,12 +82,16 @@ export function PublishProgressSection({
   userId,
   publicationId,
   onProgress,
+  rollbackSlot,
 }: {
   botId?: string;
   ownerId?: string;
   userId?: string;
   publicationId: number;
   onProgress?: (progress: { timeline?: { gmt_create?: string; gmt_modified?: string }; status?: string } | undefined) => void;
+  /** Optional rollback action rendered right after the publish-status badge.
+   * Only shown when the publication has reached a SUCCESS terminal state. */
+  rollbackSlot?: ReactNode;
 }) {
   const { progress, loading, error, retry } = usePublishProgress(botId, publicationId, ownerId, Boolean(botId));
   const [refreshing, setRefreshing] = useState(false);
@@ -180,11 +184,17 @@ export function PublishProgressSection({
               }}
             />
           </span>
-          <Badge tone={PUBLISH_STATUS_TONE[progress.status] ?? 'neutral'}>
-            {customPct >= 100 && !['SUCCESS', 'COMPLETED', 'FAILED', 'REJECTED', 'REVOKED'].includes(progress.status)
-              ? '即将完成'
-              : PUBLISH_STATUS_LABEL[progress.status] ?? progress.status}
-          </Badge>
+          <span className="flex items-center gap-2">
+            <Badge
+              tone={PUBLISH_STATUS_TONE[progress.status] ?? 'neutral'}
+              className="min-w-[64px] justify-center"
+            >
+              {customPct >= 100 && !['SUCCESS', 'COMPLETED', 'FAILED', 'REJECTED', 'REVOKED'].includes(progress.status)
+                ? '即将完成'
+                : PUBLISH_STATUS_LABEL[progress.status] ?? progress.status}
+            </Badge>
+            {progress.status === 'SUCCESS' && rollbackSlot ? rollbackSlot : null}
+          </span>
         </div>
         <div className="flex justify-between text-xs text-[var(--color-muted)]">
           <span>
