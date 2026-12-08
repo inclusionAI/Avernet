@@ -102,15 +102,15 @@ export function TodoAutomationEditor({
     <Modal open={open} onOpenChange={onOpenChange}>
       <ModalContent size="lg" aria-describedby={undefined}>
         <ModalHeader>
-          <ModalTitle>{rule ? '编辑自动化' : '新建自动化'}</ModalTitle>
-          <ModalDescription>配置自动化 Bot、执行方、周期和超时，由外部 Agent 扫描 Dima。</ModalDescription>
+          <ModalTitle>{rule ? '编辑自动导入规则' : '新建自动导入规则'}</ModalTitle>
+          <ModalDescription>配置自动导入 Bot、执行方、周期和超时，由外部 Agent 扫描 Dima。</ModalDescription>
         </ModalHeader>
         <div className="max-h-[65vh] space-y-4 overflow-y-auto pr-1">
           <div className="grid gap-4 sm:grid-cols-2">
             <label className="block space-y-1.5 text-sm font-medium text-foreground">
-              <span>自动化名称</span>
+              <span>规则名称</span>
               <Input
-                aria-label="自动化名称"
+                aria-label="规则名称"
                 value={name}
                 onChange={(event) => setName(event.target.value)}
                 placeholder="例如：研发高优待办同步"
@@ -120,21 +120,21 @@ export function TodoAutomationEditor({
               <span>创建方式</span>
               <Input aria-label="创建方式" value="手动" disabled />
               <span className="block text-xs font-normal text-muted-foreground">
-                当前产品不支持系统生成的自动化配置。
+                当前产品不支持系统生成的自动导入配置。
               </span>
             </label>
           </div>
           <label className="block space-y-1.5 text-sm font-medium text-foreground">
-            <span>自动化指令</span>
+            <span>导入指令</span>
             <Textarea
-              aria-label="自动化指令"
+              aria-label="导入指令"
               value={filterText}
               onChange={(event) => setFilterText(event.target.value)}
               rows={4}
               placeholder="例如：导入需要研发处理且尚未完成的事项"
             />
             <span className="block text-xs font-normal text-muted-foreground">
-              自动化 Bot 将按该自然语言指令筛选待办导入范围。
+              自动导入 Bot 将按该自然语言指令筛选待办导入范围。
             </span>
           </label>
           <fieldset className="space-y-2">
@@ -186,13 +186,13 @@ export function TodoAutomationEditor({
             </span>
           </label>
           <label className="block space-y-1.5 text-sm font-medium text-foreground">
-            <span>自动化 Bot</span>
+            <span>自动导入 Bot</span>
             <Select
               value={schedulerBotId || undefined}
               onValueChange={setSchedulerBotId}
               disabled={schedulerBots.length === 0}
             >
-              <SelectTrigger aria-label="选择自动化 Bot">
+              <SelectTrigger aria-label="选择自动导入 Bot">
                 <SelectValue placeholder="请选择当前空间可用的 Bot" />
               </SelectTrigger>
               <SelectContent>
@@ -204,7 +204,7 @@ export function TodoAutomationEditor({
               </SelectContent>
             </Select>
             <span className="block text-xs font-normal text-muted-foreground">
-              仅展示当前空间可用的 Bot，用于执行自动化扫描与导入。
+              仅展示当前空间可用的 Bot，用于执行扫描与导入。
             </span>
           </label>
         </div>

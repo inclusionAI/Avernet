@@ -253,7 +253,7 @@ describe('LabTodosPage（产品待办工作台）', () => {
     expect(screen.getByRole('combobox', { name: '待办状态' })).toHaveTextContent('全部状态 (2)');
     expect(screen.getByRole('combobox', { name: '执行方' })).toHaveTextContent('全部执行方');
     expect(screen.getByRole('combobox', { name: '负责人' })).toHaveTextContent('全部负责人');
-    expect(screen.getByRole('button', { name: '自动化' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '自动导入' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Bot 小队' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '从 Dima 导入' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '发起待办' })).toBeInTheDocument();
@@ -542,7 +542,7 @@ describe('LabTodosPage（产品待办工作台）', () => {
     expect(mockedService.importTodoDimaItems).not.toHaveBeenCalled();
   });
 
-  it('可进入 Bot 小队和自动化独立工作区', async () => {
+  it('可进入 Bot 小队和自动导入独立工作区', async () => {
     const { rerender } = render(<LabTodosPage />);
     await screen.findByText('编写实施方案');
     fireEvent.click(screen.getByRole('button', { name: 'Bot 小队' }));
@@ -554,18 +554,18 @@ describe('LabTodosPage（产品待办工作台）', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '返回待办' }));
     rerender(<LabTodosPage />);
-    fireEvent.click(await screen.findByRole('button', { name: '自动化' }));
-    expect(await screen.findByRole('heading', { name: '自动化' })).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole('button', { name: '自动导入' }));
+    expect(await screen.findByRole('heading', { name: '自动导入' })).toBeInTheDocument();
     expect(mockedService.loadTodoAutoImportRules).toHaveBeenCalledWith(10);
 
-    const createAutomation = await screen.findByRole('button', { name: '创建自动化' });
+    const createAutomation = await screen.findByRole('button', { name: '创建自动导入规则' });
     expect(createAutomation).toBeEnabled();
     fireEvent.click(createAutomation);
     const automationDialog = await screen.findByRole('dialog');
     await chooseSelect('选择待办执行方', 'Coding 小队');
-    await chooseSelect('选择自动化 Bot', '写作助手');
+    await chooseSelect('选择自动导入 Bot', '写作助手');
     expect(within(automationDialog).getByRole('combobox', { name: '选择待办执行方' })).toHaveTextContent('Coding 小队');
-    expect(within(automationDialog).getByRole('combobox', { name: '选择自动化 Bot' })).toHaveTextContent('写作助手');
+    expect(within(automationDialog).getByRole('combobox', { name: '选择自动导入 Bot' })).toHaveTextContent('写作助手');
     fireEvent.click(
       within(within(automationDialog).getByRole('group', { name: '执行频率输入方式' }))
         .getByRole('button', { name: '固定间隔' }),
@@ -574,21 +574,21 @@ describe('LabTodosPage（产品待办工作台）', () => {
     expect(within(automationDialog).getByText('每 1800 秒触发一次。')).toBeInTheDocument();
   });
 
-  it('当前空间没有可选 Bot 或小队时仍可进入自动化创建', async () => {
+  it('当前空间没有可选 Bot 或小队时仍可进入自动导入规则创建', async () => {
     mockedService.loadTodoBots.mockResolvedValue([]);
     mockedService.loadBotTeams.mockResolvedValue({ items: [], total: 0, page: 1, pageSize: 100 });
 
     render(<LabTodosPage />);
     await screen.findByText('编写实施方案');
-    fireEvent.click(screen.getByRole('button', { name: '自动化' }));
+    fireEvent.click(screen.getByRole('button', { name: '自动导入' }));
 
-    const createAutomation = await screen.findByRole('button', { name: '创建自动化' });
+    const createAutomation = await screen.findByRole('button', { name: '创建自动导入规则' });
     expect(createAutomation).toBeEnabled();
     fireEvent.click(createAutomation);
 
     const automationDialog = await screen.findByRole('dialog');
     expect(within(automationDialog).getByRole('combobox', { name: '选择待办执行方' })).toBeDisabled();
-    expect(within(automationDialog).getByRole('combobox', { name: '选择自动化 Bot' })).toBeDisabled();
+    expect(within(automationDialog).getByRole('combobox', { name: '选择自动导入 Bot' })).toBeDisabled();
     expect(within(automationDialog).getByRole('button', { name: '保存' })).toBeDisabled();
   });
 
