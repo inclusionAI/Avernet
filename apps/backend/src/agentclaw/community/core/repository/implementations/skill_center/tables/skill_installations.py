@@ -74,6 +74,10 @@ def _record_source(session, installation, kind, set_id, *, created: bool) -> boo
         installation_id=installation.id,
         avernet_tenant=get_current_avernet_tenant(),
     ).with_for_update().one_or_none()
+    if row is not None and row.source_kind == SkillInstallationSourceKind.DIRECT and (
+        kind is SkillInstallationSourceKind.SKILL_SET
+    ):
+        return False
     if not created and kind is SkillInstallationSourceKind.DEFAULT:
         if row is None or row.source_kind != SkillInstallationSourceKind.DEFAULT:
             return False
@@ -108,6 +112,15 @@ def sources(
     return {int(skill_id): (kind, set_id) for skill_id, kind, set_id in rows.all()}
 
 
+def direct_ids(session, *, bot_id: str, owner_id: str, env: str) -> set[int]:
+    return {
+        skill_id for skill_id, (kind, _) in sources(
+            session, bot_id=bot_id, owner_id=owner_id, env=env
+        ).items()
+        if kind == SkillInstallationSourceKind.DIRECT
+    }
+
+
 def _delete_sources(session, rows) -> None:
     installation_ids = [value[0] for value in rows.with_entities(BotSkillInstallation.id).all()]
     if installation_ids:
@@ -129,6 +142,29 @@ def uninstall(
     )
     _delete_sources(session, rows)
     return rows.delete(synchronize_session=False)
+
+
+def uninstall_batch(
+    session, *, bot_id: str, owner_id: str, env: str, skill_ids: frozenset[int],
+) -> frozenset[int]:
+    """Return exact installed IDs, accepting historical rows without a source."""
+    if not skill_ids:
+        return frozenset()
+    rows = _rows(session, bot_id=bot_id, owner_id=owner_id, env=env).filter(
+        BotSkillInstallation.skill_id.in_(skill_ids),
+    )
+    installations = rows.with_entities(
+        BotSkillInstallation.id, BotSkillInstallation.skill_id,
+    ).all()
+    if not installations:
+        return frozenset()
+    installation_ids = [row.id for row in installations]
+    session.query(BotSkillInstallationSource).filter(
+        BotSkillInstallationSource.installation_id.in_(installation_ids),
+        BotSkillInstallationSource.avernet_tenant == get_current_avernet_tenant(),
+    ).delete(synchronize_session=False)
+    rows.filter(BotSkillInstallation.id.in_(installation_ids)).delete(synchronize_session=False)
+    return frozenset(int(row.skill_id) for row in installations)
 
 
 def uninstall_all(session, *, bot_id: str, owner_id: str, env: str) -> int:

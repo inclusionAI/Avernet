@@ -86,6 +86,18 @@ test('按需读取状态，直接选择操作并确认升级，刷新列表且�
   expect(rowClick).not.toHaveBeenCalled();
 });
 
+test('查看发布单同时传递发布单号、状态和服务版本号', async () => {
+  const viewProgress = jest.fn();
+  render(
+    <BotStatusPublicationMenu bot={bot} onPublicationChanged={jest.fn()} onViewPublishProgress={viewProgress}>
+      运行中
+    </BotStatusPublicationMenu>,
+  );
+  await openMenu();
+  fireEvent.click(screen.getByRole('button', { name: '查看发布单' }));
+  expect(viewProgress).toHaveBeenCalledWith(bot, 17, 'success', 2);
+});
+
 test('加载失败允许重试，空操作显示原因', async () => {
   load.mockRejectedValueOnce(new Error('network'));
   setup();

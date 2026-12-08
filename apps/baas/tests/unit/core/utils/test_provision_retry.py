@@ -1,4 +1,4 @@
-"""Unit tests for the publish retry deadline and backoff helpers."""
+"""Unit tests for the publish retry attempt-window and backoff helpers."""
 
 from datetime import datetime, timedelta
 
@@ -9,9 +9,7 @@ from secbaas.community.core.utils.provision_retry import (
     attempt_started_at,
     has_retry_budget,
     is_attempt_expired,
-    is_publish_deadline_exceeded,
     parse_attempt_started_at,
-    publish_deadline,
     retry_backoff_seconds,
 )
 
@@ -87,22 +85,3 @@ class TestHasRetryBudget:
     def test_budget_exhausted(self):
         assert has_retry_budget(3, 3) is False
         assert has_retry_budget(4, 3) is False
-
-
-class TestPublishDeadline:
-    def test_deadline_adds_duration(self):
-        created = datetime(2026, 1, 1, 12, 0, 0)
-        assert publish_deadline(created, 600) == datetime(2026, 1, 1, 12, 10, 0)
-
-    def test_within_deadline_not_exceeded(self):
-        created = datetime(2026, 1, 1, 12, 0, 0)
-        now = created + timedelta(seconds=599)
-        assert is_publish_deadline_exceeded(created, 600, now=now) is False
-
-    def test_past_deadline_exceeded(self):
-        created = datetime(2026, 1, 1, 12, 0, 0)
-        now = created + timedelta(seconds=601)
-        assert is_publish_deadline_exceeded(created, 600, now=now) is True
-
-    def test_missing_created_at_never_exceeds(self):
-        assert is_publish_deadline_exceeded(None, 600) is False

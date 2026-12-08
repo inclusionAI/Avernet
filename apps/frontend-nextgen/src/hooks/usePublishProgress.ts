@@ -19,6 +19,11 @@ function isPublishCreatingConflict(e: unknown): boolean {
  * once per enable/revision; poll is currently disabled to avoid stale display
  * during the publish finalization window — use `retry` (the refresh button) to
  * re-pull. Pass `enabled=false` to skip fetching.
+ *
+ * All failures (including transient 409 "Publication/Container is not in a
+ * valid state" while mid-deploy) are shown in-place inside the modal as red
+ * text, but never trigger the global toast — the request is sent with
+ * suppressErrorNotification so the caller decides how to present it.
  */
 export function usePublishProgress(
   botId: string | undefined,
@@ -41,7 +46,9 @@ export function usePublishProgress(
     let active = true;
     const poll = async () => {
       try {
-        const data = await botEditorService.getPublishProgress(botId, publicationId, ownerId);
+        const data = await botEditorService.getPublishProgress(botId, publicationId, ownerId, {
+          suppressErrorNotification: true,
+        });
         if (!active) return;
         setProgress(data);
         setError('');

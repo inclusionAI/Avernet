@@ -29,9 +29,8 @@ export interface BotTableProps {
   onAuthorize?: (bot: BotDomain) => void;
   onPublicationChanged?: () => Promise<void>;
   onPublicationGateBlocked?: (bot: BotDomain) => void;
-  /** 打开只读分批发布进度 Modal(部署中/正式运行的 service bot)。传 publicationId 避免重复查列表;
-   *  version 为该发布单对应的服务 Bot 版本号(v2/v3),用于 Modal 头部「版本」展示,与发布单号区分。 */
-  onViewPublishProgress?: (bot: BotDomain, publicationId: number, version?: number) => void;
+  /** 打开只读分批发布进度 Modal(部署中/正式运行的 service bot)。传 publicationId 避免重复查列表。 */
+  onViewPublishProgress?: (bot: BotDomain, publicationId: number, internalStatus?: string, version?: number) => void;
   onAction?: (action: BotCardManagementAction, bot: BotDomain) => Promise<void>;
   onClaimLock?: (bot: BotDomain) => Promise<void>;
   onReleaseLock?: (bot: BotDomain) => Promise<void>;

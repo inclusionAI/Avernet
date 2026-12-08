@@ -39,12 +39,15 @@ class PublishRollbackMixin:
         """检查发布单是否可以回滚。
 
         回滚条件：
-        1. 发布单状态必须是 SUCCESS
+        1. 发布单状态必须是 SUCCESS 或 FAILED（FAILED = 灰度在线发布失败回滚）
         2. 有上一个版本（last_pub_id > 0）
         3. 当前版本无 rollback_restored_from 标记（非通过回滚恢复）
         4. 无新版本基于当前版本（版本链未延伸）
-        5. 目标版本状态为 UPGRADED
-        6. 目标版本有构建产物
+        5. 目标版本状态与当前配对：current SUCCESS → target UPGRADED；
+           current FAILED → target SUCCESS（避免双 SUCCESS 裂脑）
+        6. 失败回滚(FAILED)要求失败前 source_status == ONLINE_PUB（online 灰度失败），
+           verify 环境失败(source_status=BUILT)走 retry/reset_to_draft 不归回滚
+        7. 目标版本有构建产物
 
         Args:
             publish_id: 发布单 ID
@@ -57,9 +60,9 @@ class PublishRollbackMixin:
         if not record:
             return False, f"发布单不存在: publish_id={publish_id}"
 
-        # 2. 状态校验：只有 SUCCESS 可以回滚
-        if record.status != PublishStatus.SUCCESS:
-            return False, f"只有 SUCCESS 状态的发布单可以回滚，当前状态: {record.status}"
+        # 2. 状态校验：SUCCESS（成功回滚）或 FAILED（灰度在线失败回滚）可以回滚
+        if record.status not in (PublishStatus.SUCCESS, PublishStatus.FAILED):
+            return False, f"只有 SUCCESS 或 FAILED 状态的发布单可以回滚，当前状态: {record.status}"
 
         # 3. 版本链校验：必须有上一个版本
         if not record.last_pub_id or record.last_pub_id <= 0:
@@ -82,11 +85,35 @@ class PublishRollbackMixin:
         if not target:
             return False, f"目标版本不存在: last_pub_id={record.last_pub_id}"
 
-        # 7. 目标版本状态校验（必须是 UPGRADED）
-        if target.status != PublishStatus.UPGRADED:
-            return False, f"目标版本状态不支持回滚: {target.status}，期望: UPGRADED"
+        # 7. 目标版本状态校验。current 与 target 状态必须配对：
+        #    - 成功回滚 (current SUCCESS)：目标须 UPGRADED（被当前版本顶替过）
+        #    - 失败回滚 (current FAILED)：目标须 SUCCESS（前驱发布失败未触发 supersede，前驱仍 SUCCESS）
+        #    若放开成"UPGRADED 或 SUCCESS"独立校验，会放行 current SUCCESS + target SUCCESS
+        #    的双 SUCCESS 裂脑场景，故两条件联动。
+        if record.status == PublishStatus.SUCCESS:
+            expected_target = PublishStatus.UPGRADED
+        else:  # FAILED
+            expected_target = PublishStatus.SUCCESS
+        if target.status != expected_target:
+            return False, (
+                f"目标版本状态不支持回滚: {target.status}，"
+                f"当前 {record.status} 期望目标: {expected_target}"
+            )
 
-        # 8. 构建产物校验
+        # 8. 失败回滚范围校验。verify 环境失败与 online 灰度失败的发布单都会落到
+        #    FAILED,但只有 online 灰度失败适用回滚:- verify 失败失败前状态是 BUILT
+        #    (verify 独立沙箱,online v1 未动),走既有 retry/reset_to_draft,不归回滚;
+        #    - online 灰度失败失败前状态是 ONLINE_PUB(v2 已部分上线、部分沙箱已销毁),
+        #    才能把所有实例重打回 v1。失败前状态记录在 ext.source_status。
+        if record.status == PublishStatus.FAILED:
+            source_status = current_ext.get("source_status")
+            if source_status != PublishStatus.ONLINE_PUB.value:
+                return False, (
+                    f"仅 online 灰度发布失败(失败前状态 ONLINE_PUB)支持回滚,"
+                    f"当前失败前状态 {source_status}(试运行失败请走 retry/reset_to_draft)"
+                )
+
+        # 9. 构建产物校验
         target_ext = target.ext or {}
         if not target_ext.get("migration_path") and not target_ext.get("config_artifact"):
             return False, "目标版本缺少构建产物，无法回滚"
@@ -102,28 +129,20 @@ class PublishRollbackMixin:
         """回滚当前线上版本到上一个稳定版本。
 
         操作流程：
-        1. 校验是否可以回滚
+        1. 校验是否可以回滚（SUCCESS 或 FAILED）
         2. 将当前版本(publish_id)状态改为 DRAFT，记录 ext.rollback
-        3. 将上一个版本(last_pub_id)状态恢复为 SUCCESS，标记 ext.rollback_restored_from
+        3a. 成功回滚 (current SUCCESS)：上一个版本(last_pub_id) UPGRADED→SUCCESS，
+            标记 ext.rollback_restored_from 防链式
+        3b. 失败回滚 (current FAILED)：上一个版本 SUCCESS→SUCCESS no-op，不打
+            rollback_restored_from（前驱未被顶替、从未离线）
         4. 调用 PublishFlowService.execute_rollback 执行回滚部署
            - 目标版本状态从 SUCCESS 变为 ONLINE_PUB（部署中）
            - 前端应同步 target_publish_id 的部署进度
 
         Args:
-            publish_id: 当前发布单 ID（必须是 SUCCESS 状态）
+            publish_id: 当前发布单 ID（SUCCESS 或 FAILED 状态）
             operator: 操作者 ID
             reason: 回滚原因（可选）
-
-        Returns:
-            dict: {
-                "rolled_back_publish_id": 4,    # 被回滚的版本
-                "rolled_back_status": "draft",  # 当前版本变为草稿
-                "target_publish_id": 3,          # 回滚目标版本
-                "target_version": 3,
-                "target_status": "online_pub",   # 目标版本状态（部署中）
-                "deploy_status": "online_pub",   # 部署状态
-                "deploy_message": "回滚发布已提交"  # 部署消息
-            }
 
         Raises:
             PublishNotFoundError: 发布单不存在
@@ -157,10 +176,20 @@ class PublishRollbackMixin:
         await asyncio.to_thread(flow_service.require_employee_approval, target_record.id)
 
         # 3+4. (#197) Atomically flip both records (one transaction) to avoid a
-        # "half-flip" that would leave can_rollback permanently refusing. The
-        # demoted (currently-live) record goes SUCCESS→DRAFT (recording
-        # ext.rollback); the restored (previous) record goes UPGRADED→SUCCESS
-        # (marking rollback_restored_from).
+        # "half-flip" that would leave can_rollback permanently refusing. The flip
+        # shape depends on the current publish's state:
+        # - 成功回滚 (current SUCCESS): demote SUCCESS→DRAFT (recording ext.rollback);
+        #   restore predecessor UPGRADED→SUCCESS (marking rollback_restored_from to
+        #   prevent re-rolling the restored version forward again, condition 4).
+        # - 失败回滚 (current FAILED, 灰度在线失败): demote FAILED→DRAFT (recording
+        #   ext.rollback); predecessor stays SUCCESS (no supersede fired) — the
+        #   restored row is a no-op SUCCESS→SUCCESS and is NOT marked
+        #   rollback_restored_from, because the predecessor was never displaced
+        #   (it kept running). The failed rollback just re-deploys v1 on the
+        #   predecessor's bot_uuid (execute_rollback re-uses the unchanged online
+        #   binding). BaaS update_device drains/destroys/re-creates every device
+        #   regardless of v2/v1/destroyed state, so no first_release fallback is
+        #   needed.
         demoted_ext = current_record.ext or {}
         demoted_ext["rollback"] = {
             "rolled_back_at": datetime.now().isoformat(),
@@ -175,18 +204,29 @@ class PublishRollbackMixin:
             refs = demoted_ext.get(section)
             if isinstance(refs, dict):
                 refs.pop(PublishStage.ONLINE.value, None)
-        restored_ext = target_record.ext or {}
-        restored_ext["rollback_restored_from"] = publish_id
+
+        is_failed_rollback = current_record.status == PublishStatus.FAILED
+        if is_failed_rollback:
+            demoted_from_status = PublishStatus.FAILED.value
+            restored_ext = target_record.ext or {}
+            restored_from_status = PublishStatus.SUCCESS.value
+            restored_to_status = PublishStatus.SUCCESS.value
+        else:
+            demoted_from_status = PublishStatus.SUCCESS.value
+            restored_ext = target_record.ext or {}
+            restored_ext["rollback_restored_from"] = publish_id
+            restored_from_status = PublishStatus.UPGRADED.value
+            restored_to_status = PublishStatus.SUCCESS.value
 
         demoted_ok, restored_ok = self._repo.rollback_flip(
             demoted_publish_id=publish_id,
             demoted_ext=demoted_ext,
-            demoted_from_status=PublishStatus.SUCCESS.value,
+            demoted_from_status=demoted_from_status,
             demoted_to_status=PublishStatus.DRAFT.value,
             restored_publish_id=current_record.last_pub_id,
             restored_ext=restored_ext,
-            restored_from_status=PublishStatus.UPGRADED.value,
-            restored_to_status=PublishStatus.SUCCESS.value,
+            restored_from_status=restored_from_status,
+            restored_to_status=restored_to_status,
         )
         if not (demoted_ok and restored_ok):
             raise BotPublishServiceError(
@@ -194,8 +234,9 @@ class PublishRollbackMixin:
                 f"restored_ok={restored_ok}, publish_id={publish_id}"
             )
         logger.info(
-            f"[rollback_publish] Atomically flipped: demoted({publish_id}) SUCCESS→DRAFT, "
-            f"restored({current_record.last_pub_id}) UPGRADED→SUCCESS"
+            f"[rollback_publish] Atomically flipped: demoted({publish_id}) "
+            f"{demoted_from_status}→DRAFT, "
+            f"restored({current_record.last_pub_id}) {restored_from_status}→{restored_to_status}"
         )
 
         # 5. 执行回滚部署（通过 PublishFlowService）

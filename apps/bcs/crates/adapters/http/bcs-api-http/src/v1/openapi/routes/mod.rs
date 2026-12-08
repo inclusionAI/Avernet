@@ -7,6 +7,7 @@ pub mod friend_connection;
 pub mod group;
 pub(crate) mod group_context;
 pub mod invitation;
+pub mod message_deliveries;
 pub mod register;
 pub mod session;
 pub mod invite_code;

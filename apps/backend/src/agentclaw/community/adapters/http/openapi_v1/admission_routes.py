@@ -10,21 +10,15 @@ from .admission_task_routes import (
 
 _SPACE_SKILL_BASE = "/openapi/v1/bots/spaces/{space_id}/skills/{skill_id}"
 _SPACE_SKILL_PUBLICATION = f"{_SPACE_SKILL_BASE}/publications"
+_BOT_PUBLICATION = "/openapi/v1/bots/{bot_id}/lifecycle/{publication_id}"
 #: Every public operation, keyed by ``(method, path)`` exactly as FastAPI
 #: reports it. Grouped by mode, with the reason each group has the mode it has.
 #:
-#: **This table has a counterpart at the edge.** The gateway's
-#: ``route_security`` (``apps/gateway/configs/application.yaml``) decides which
-#: identities are *resolvable* for a path; this decides which operations admit a
-#: machine caller once they arrive. Both must agree that a ``REFUSED`` operation
-#: still requires a human — an operation left open at both hops because someone
-#: edited only one is the hole the pair exists to prevent.
-#:
-#: The agreement is pinned on the gateway side
-#: (``tests/unit/core/authn/test_route_security.py``), because that is where the
-#: path matcher lives and a second implementation of "most specific" is exactly
-#: what ``gateway/core/paths/_pattern.py`` exists to prevent. Change ``REFUSED``
-#: here and that test is the one that will fail.
+#: The gateway's route_security in apps/gateway/configs/application.yaml controls
+#: which identities can reach this table. Both layers must require a human for
+#: REFUSED operations, so changing one layer cannot leave an operation open.
+#: The gateway's tests/unit/core/authn/test_route_security.py pins that agreement
+#: using the real matcher in gateway/core/paths/_pattern.py.
 ADMISSION: dict[tuple[str, str], AdmissionMode] = {
     # These user-driven operations forward the current Human's BCN identity.
     ("GET", "/openapi/v1/bots/{bot_id}/channels/bcn-bindings"): AdmissionMode.REFUSED,
@@ -255,6 +249,10 @@ ADMISSION: dict[tuple[str, str], AdmissionMode] = {
         "POST",
         "/openapi/v1/bots/{bot_id}/skill-sets/{set_id}/deactivate",
     ): AdmissionMode.GRANT_CHECKED_ADDRESSED_BOT,
+    ("GET", "/openapi/v1/bots/{bot_id}/skill-sets/{set_id}/clis"): AdmissionMode.GRANT_CHECKED_ADDRESSED_BOT,
+    ("PUT", "/openapi/v1/bots/{bot_id}/skill-sets/{set_id}/clis/{cli_code}"): AdmissionMode.GRANT_CHECKED_ADDRESSED_BOT,
+    ("DELETE", "/openapi/v1/bots/{bot_id}/skill-sets/{set_id}/clis/{cli_code}"): AdmissionMode.GRANT_CHECKED_ADDRESSED_BOT,
+    ("POST", "/openapi/v1/bots/{bot_id}/clis/{cli_code}/retry"): AdmissionMode.GRANT_CHECKED_ADDRESSED_BOT,
     (
         "GET",
         "/openapi/v1/bots/{bot_id}/skill-sets/{set_id}/mcps",
@@ -623,6 +621,7 @@ ADMISSION: dict[tuple[str, str], AdmissionMode] = {
         "POST",
         "/openapi/v1/bots/{bot_id}/lifecycle/{publication_id}/upgrade",
     ): AdmissionMode.GRANT_CHECKED_ADDRESSED_BOT,
+    ("POST", f"{_BOT_PUBLICATION}/rollback"): AdmissionMode.GRANT_CHECKED_ADDRESSED_BOT,
     (
         "GET",
         "/openapi/v1/bots/{bot_id}/lifecycle",
@@ -631,6 +630,7 @@ ADMISSION: dict[tuple[str, str], AdmissionMode] = {
         "GET",
         "/openapi/v1/bots/{bot_id}/lifecycle/{publication_id}/progress",
     ): AdmissionMode.GRANT_CHECKED_ADDRESSED_BOT,
+    ("GET", f"{_BOT_PUBLICATION}/can-rollback"): AdmissionMode.GRANT_CHECKED_ADDRESSED_BOT,
     (
         "DELETE",
         "/openapi/v1/bots/{bot_id}/lifecycle",
@@ -775,8 +775,11 @@ ADMISSION: dict[tuple[str, str], AdmissionMode] = {
     ("GET", "/openapi/v1/experts"): AdmissionMode.OPEN,
     ("GET", "/openapi/v1/experts/categories"): AdmissionMode.OPEN,
     ("GET", "/openapi/v1/experts/{expert_id}"): AdmissionMode.OPEN,
+    ("POST", "/openapi/v1/experts/{expert_id}/config-manifest/export"): AdmissionMode.OPEN,
     ("POST", "/openapi/v1/bots/market/skills"): AdmissionMode.OPEN,
     ("GET", "/openapi/v1/bots/market/clis"): AdmissionMode.OPEN,
+    ("GET", "/openapi/v1/bots/market/clis/availability"): AdmissionMode.OPEN,
+    ("GET", "/openapi/v1/bots/market/clis/{cli_code}"): AdmissionMode.OPEN,
     ("POST", "/openapi/v1/bots/market/mcp-servers"): AdmissionMode.OPEN,
     ("POST", "/openapi/v1/bots/market/skill-center/skills"): AdmissionMode.OPEN,
     ("POST", "/openapi/v1/bots/market/skill-center/sync"): AdmissionMode.USER_GATED,

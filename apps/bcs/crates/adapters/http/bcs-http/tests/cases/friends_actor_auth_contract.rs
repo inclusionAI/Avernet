@@ -262,6 +262,30 @@ async fn inbox(fixture: &Fixture, actor_id: &str) -> Response {
 }
 
 #[tokio::test]
+async fn legacy_friend_routes_validate_compatibility_fields_before_dispatch() {
+    let fixture = fixture(
+        HUMAN,
+        ActorKind::Human,
+        Some(STAFF),
+        bcs_test_support::lazy_authority_chain().hook,
+    );
+    for field in ["from_actor", "actor_kind", "message"] {
+        let mut body = serde_json::json!({"from_bot": HUMAN, "to_bot": "target-bot"});
+        body[field] = 42.into();
+        let request = Request::post("/friends/request").header("content-type", "application/json")
+            .body(Body::from(body.to_string())).unwrap();
+        let response = fixture.app.clone().oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY, "{field}");
+    }
+    for field in ["page", "page_size"] {
+        let uri = format!("/friends/requests?bot_uuid={HUMAN}&{field}=not-a-number");
+        let response = send(&fixture.app, Method::GET, &uri, HUMAN).await;
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST, "{field}");
+    }
+    assert!(fixture.friends.calls.lock().await.is_empty());
+}
+
+#[tokio::test]
 async fn human_self_can_list_received_requests_without_bot_authority() {
     let fixture = fixture(
         HUMAN,

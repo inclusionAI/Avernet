@@ -94,6 +94,20 @@ class LocalSkillPackageWriteResult:
     target: RuntimeBindingTarget | None = None
 
 
+@dataclass(frozen=True)
+class LocalSkillDeletionBatch:
+    deleted: dict[int, str]
+    failed: frozenset[int]
+
+
+@runtime_checkable
+class BatchLocalSkillDeletePort(Protocol):
+    @abstractmethod
+    async def delete_local_skills_batch(
+        self, *, skill_ids: frozenset[int], bot_id: str, owner_id: str, actor_id: str,
+    ) -> LocalSkillDeletionBatch: ...
+
+
 @runtime_checkable
 class SkillPackageUploadPort(Protocol):
     """What the ``skills`` materialiser asks of the upload road."""

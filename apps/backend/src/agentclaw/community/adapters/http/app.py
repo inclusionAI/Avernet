@@ -11,11 +11,9 @@ registrations, construct ``app``, and register the exception handlers, the
 health endpoint and every router. Nothing here builds an injector, opens a
 connection, reads a secret or starts a thread — that is what makes the result
 safe to ``fork``.
-
 Phase 2, :func:`finalize_worker_runtime`: everything a worker owns. Inline at
 the bottom of this module under ``eager`` (the default); once per worker after
 the fork under ``preload``.
-
 Otherwise unchanged: ``_app_lifespan`` drives every ``Lifecycle`` participant in
 the worker's injector (``bootstrap`` → ``startup`` → yield → ``shutdown`` →
 ``teardown``), middleware bodies live in
@@ -88,7 +86,7 @@ from agentclaw.community.adapters.http.bot_chat.relation_router import router as
 from agentclaw.community.adapters.http.system_config.router import router as system_config_router  # noqa: E402
 from agentclaw.community.adapters.http.common_config.router import router as common_config_router  # noqa: E402
 from agentclaw.community.adapters.http.bot_common_config.router import router as bot_common_config_router  # noqa: E402
-from agentclaw.community.adapters.http.skills_pool import router as skills_pool_ops_router  # noqa: E402
+from agentclaw.community.adapters.http.ops import router as ops_router  # noqa: E402
 from agentclaw.community.adapters.http.beta_quota.router import router as beta_quota_router  # noqa: E402
 from agentclaw.community.adapters.http.task.bbs import digest_router as bbs_digest_internal_router  # noqa: E402
 from agentclaw.community.adapters.http.task.bbs import read_router as bbs_internal_read_router, router as bbs_internal_router  # noqa: E402
@@ -902,7 +900,7 @@ app.include_router(org_user_router)  # GET /api/v1/org/user?user_id=<work_no>: d
 app.include_router(system_config_router)
 app.include_router(common_config_router)
 app.include_router(bot_common_config_router)
-app.include_router(skills_pool_ops_router)
+app.include_router(ops_router)
 app.include_router(beta_quota_router)
 app.include_router(bbs_internal_read_router)
 app.include_router(bbs_digest_internal_router)
@@ -986,6 +984,8 @@ app.include_router(enums_router)
 # Public OpenAPI surface, with its own authentication and contract.
 from agentclaw.community.adapters.http.openapi_v1 import build_public_router  # noqa: E402
 app.include_router(build_public_router())
+from agentclaw.community.adapters.http.evolution_publisher import router as evolution_publisher_router  # noqa: E402
+app.include_router(evolution_publisher_router)
 
 
 # =============================================================================

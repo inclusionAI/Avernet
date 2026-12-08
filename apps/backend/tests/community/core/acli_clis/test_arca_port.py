@@ -221,15 +221,18 @@ async def test_transport_failures_map_to_codes(error: Exception, code: str) -> N
     assert caught.value.code == code
 
 
-async def test_no_container_is_not_running() -> None:
+@pytest.mark.parametrize("action", [AcliAction.INSTALL, AcliAction.UNINSTALL])
+async def test_no_container_is_not_running(action: AcliAction) -> None:
     transport = _Transport(_envelope())
+    contexts = _Contexts(error=LookupError("no binding"))
 
     with pytest.raises(AcliPortError) as caught:
-        await _port(transport, _Contexts(error=LookupError("no binding"))).submit(
-            RUNTIME, action=AcliAction.INSTALL, name="x"
+        await _port(transport, contexts).submit(
+            RUNTIME, action=action, name="x",
         )
 
     assert caught.value.code == "not_running"
+    assert len(contexts.calls) == 1
     assert transport.calls == []
 
 

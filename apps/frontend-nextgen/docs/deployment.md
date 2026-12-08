@@ -95,3 +95,7 @@ docker push <ACR_REGISTRY>/<NAMESPACE>/avernet-frontend-nextgen:<VERSION>
 - Confirmation of whether admin space/work-order routes remain separate after the future Gateway consolidation.
 - Alipay App ID, callback registration, RSA keys and BCS JWT secret delivery.
 - Logging, metrics, alerting, rollout and rollback policy.
+
+## RSI (opt-in)
+
+Set `RSI_ENABLED=true` to show the selected Bot’s RSI entry in the chat composer. This controls visibility, not authorization. The frontend uses the existing `/openapi` Gateway route; do not configure an Evolution upstream or send browser credentials to sandboxes. Backend must enable its catalog, authorize the Bot and configure the approved plugin pair before a Run can execute. See [Backend ingress](../../backend/docs/flows/bot-evolution-control.md) and the [pre-release checklist](../../../docs/specs/2026-12-03-evolution-backend-control/preflight.md). A visible menu is not evidence that dispatch works.

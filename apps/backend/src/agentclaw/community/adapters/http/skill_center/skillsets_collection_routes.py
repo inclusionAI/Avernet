@@ -448,7 +448,7 @@ async def delete_skill_set(
         control_plane=control_plane,
     )
 
-    control_plane.delete_set(
+    await control_plane.delete_set(
         bot_id=effective_bot_id,
         owner_id=effective_entity_id,
         user_id=_legacy_actor(ctx, user_id or entity_id),

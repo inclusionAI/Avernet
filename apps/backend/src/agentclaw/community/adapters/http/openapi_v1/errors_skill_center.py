@@ -1,4 +1,4 @@
-"""Transport mappings for G4 Reference and materialized-public Sync errors."""
+"""Transport mappings for Skill Center and SkillSet errors."""
 
 from agentclaw.community.core.skill_center.reference_contract import (
     ReferenceBatchSizeError,
@@ -47,7 +47,25 @@ SKILL_CENTER_ENVELOPE_ERROR_CODES: dict[type[Exception], int] = {
 }
 
 
+SKILL_SET_CONFLICT_CODES: dict[str, tuple[int, str]] = {
+    "RESOURCE_DIRECT_ACTIVE": (409201, "Resource is directly active"),
+    "RESOURCE_MANAGED_BY_SKILL_SET": (409202, "Resource is managed by a SkillSet"),
+    "RESOURCE_MANAGED_BY_PLATFORM_POLICY": (
+        409210,
+        "Resource is managed by the platform Default policy",
+    ),
+    "RESOURCE_ALREADY_IN_ANOTHER_SKILL_SET": (409203, "Resource belongs to another SkillSet"),
+    "SYSTEM_DEFAULT_IMMUTABLE": (409204, "System Default SkillSet is immutable"),
+    "SKILL_SET_ACTIVE": (409205, "Active SkillSet cannot be deleted"),
+    "SKILL_SET_NAME_CONFLICT": (409206, "SkillSet name already exists"),
+    "IDEMPOTENCY_KEY_REUSED": (409207, "Idempotency key was reused with a different request"),
+    "BOT_MUTATION_BUSY": (409208, "Another SkillSet mutation is in progress"),
+    "SKILL_SET_STATE_CHANGED_RETRY": (409211, "SkillSet state changed; retry the request"),
+}
+
+
 __all__ = [
+    "SKILL_SET_CONFLICT_CODES",
     "SKILL_CENTER_ENVELOPE_ERROR_CODES",
     "SKILL_CENTER_ENVELOPE_ERRORS",
 ]

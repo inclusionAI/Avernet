@@ -88,6 +88,7 @@ from agentclaw.community.core.repository.protocols.bot.genome import (
 from agentclaw.community.core.skill_center.skill_package import SkillPackageValidator
 from agentclaw.community.log import get_logger
 from agentclaw.community.utils.env_utils import get_current_env
+from avernet_genome.mutation_scope import mutation_problems
 
 __all__ = ["DEFAULT_POLICY", "GenomeRegistryService", "MOVERS"]
 
@@ -424,10 +425,22 @@ class GenomeRegistryService(GenomeRegistryProtocol):
             raise RevisionNotFound(patch.base)
         base = self._revision(base_row)
         reasons = evidence_reasons(patch) + policy_reasons(
-            patch.ops, base.policy, allowed_genes=run.allowed_genes if run is not None else None
+            patch.ops,
+            base.policy,
+            allowed_genes=run.allowed_genes if run is not None else None,
+            member_updates=run is not None and run.mutation_scope is not None,
         )
         if reasons:
             raise PatchRejected(reasons)
+        if run is not None and run.mutation_scope is not None:
+            scope_reasons = mutation_problems(patch, run.mutation_scope, base.spec)
+            if scope_reasons:
+                raise PatchRejected(
+                    [
+                        Reason("mutation_scope", "/ops", message)
+                        for message in scope_reasons
+                    ]
+                )
         stored = self._reader(bot)
         outcome = apply_patch(base.spec, patch.ops, stored)
         for category in ("persona", "skills", "resources"):

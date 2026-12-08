@@ -94,7 +94,6 @@ This catalog routes existing repository knowledge into the app framework without
 - [src/agentclaw/community/core/runtime_binding/README.md](../../src/agentclaw/community/core/runtime_binding/README.md)
 - [src/agentclaw/community/core/service_bot/README.md](../../src/agentclaw/community/core/service_bot/README.md)
 - [src/agentclaw/community/core/session_resources/README.md](../../src/agentclaw/community/core/session_resources/README.md)
-- [src/agentclaw/community/core/skill_center/CONTEXT.md](../../src/agentclaw/community/core/skill_center/CONTEXT.md)
 - [src/agentclaw/community/core/skill_center/README.md](../../src/agentclaw/community/core/skill_center/README.md)
 - [src/agentclaw/community/core/skills_pool/README.md](../../src/agentclaw/community/core/skills_pool/README.md)
 - [src/agentclaw/community/core/space_knowledge/README.md](../../src/agentclaw/community/core/space_knowledge/README.md)
@@ -125,6 +124,7 @@ This catalog routes existing repository knowledge into the app framework without
 
 - [api-contracts/genome/v1/README.md](../../api-contracts/genome/v1/README.md)
 - [api-contracts/genome/v1/manifest-v1-compatibility.md](../../api-contracts/genome/v1/manifest-v1-compatibility.md)
+- [Backend test guide](../../tests/README.md)
 - [tests/community/_flows/README.md](../../tests/community/_flows/README.md)
 - [tests/community/acceptance/README.md](../../tests/community/acceptance/README.md)
 - [tests/community/acceptance/collaboration_repair/README.md](../../tests/community/acceptance/collaboration_repair/README.md)

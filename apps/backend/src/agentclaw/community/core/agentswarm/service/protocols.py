@@ -371,6 +371,16 @@ class RunDetail:
     submit uses one roster form, so a run carries one or the other.
     """
 
+    expert_refs: dict[str, str] = field(default_factory=dict)
+    """Expert provenance, keyed by catalog name — the catalogue id each entry
+    was exported from.
+
+    Reported beside ``bot_refs`` and ``agent_refs`` so a reader can tell all
+    three sources apart. It is a plain id rather than a record because an expert
+    has no owner to pair with it: the catalogue is scoped by tenant, and the
+    exported document already rides the run's catalog snapshot.
+    """
+
     agent_refs: dict[str, RunAgentRef] = field(default_factory=dict)
     """Definition provenance, keyed by catalog name.
 

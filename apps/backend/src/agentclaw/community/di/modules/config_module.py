@@ -27,6 +27,7 @@ from agentclaw.community.di.accs_registry_config import (
     AccsRegistryConfig,
     parse_accs_registry_config,
 )
+from agentclaw.community.di.evolution_control_config import EvolutionControlConfig
 from agentclaw.community.di.task_dispatch_config_loader import load_task_dispatch_config
 from agentclaw.community.di.modules.ecb_config import resource_ready_settings
 from agentclaw.community.kernel.deploy_runtime import DeployRuntime
@@ -240,7 +241,17 @@ def _pool_policy(
 class ConfigModule(Module):
     """Bind every typed config dataclass."""
 
+    @singleton
+    @provider
+    def managed_cli(self) -> cfg.ManagedCliConfig:
+        return cfg.ManagedCliConfig.model_validate(_user_config().get("managed_cli", {}))
+
     # ── Workspace ───────────────────────────────────────────────────
+
+    @singleton
+    @provider
+    def evolution_control(self) -> EvolutionControlConfig:
+        return EvolutionControlConfig(**_block("evolution_control"))
 
     @singleton
     @provider

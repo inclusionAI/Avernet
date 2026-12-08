@@ -1,0 +1,90 @@
+from avernet_e2e.marker import e2e_case
+
+
+@e2e_case(
+    id="BACKEND-GRANT-001",
+    suite="backend-app-grants",
+    layer="service-api",
+    state="ready",
+    covers=[
+        "POST /openapi/v1/bots/authorized-apps",
+        "GET /openapi/v1/bots/authorized-apps",
+        "DELETE /openapi/v1/bots/authorized-apps/{app_id}",
+    ],
+    summary="Delegate one application twice and withdraw the single account grant",
+)
+def test_account_grant(signed_api, resource_registry, e2e_recorder):
+    call, owner = signed_api
+    apps = "/openapi/v1/bots/authorized-apps"
+    app_id = 7123
+    item = call("POST", apps, 201, application=app_id)
+
+    def withdraw():
+        path = f"{apps}/{app_id}"
+        call("DELETE", path, application=app_id)
+        call("DELETE", path, 404, application=app_id)
+        assert call("GET", apps, application=app_id)["items"] == []
+
+    resource_registry.register("app grant", f"{owner}/{app_id}", withdraw)
+    again = call("POST", apps, 201, application=app_id)
+    rows = call("GET", apps, application=app_id)["items"]
+    e2e_recorder.expect("same delegation", again, item)
+    e2e_recorder.expect(
+        "single delegated app",
+        [(r["app_id"], r["user_id"]) for r in rows],
+        [(app_id, owner)],
+    )
+
+
+@e2e_case(
+    id="BACKEND-GRANT-002",
+    suite="backend-app-grants",
+    layer="simulator",
+    state="ready",
+    covers=[
+        "POST /openapi/v1/bots/{bot_id}/authorized-apps",
+        "GET /openapi/v1/bots/{bot_id}/authorized-apps",
+        "GET /openapi/v1/bots/authorized",
+        "DELETE /openapi/v1/bots/{bot_id}/authorized-apps/{app_id}",
+    ],
+    summary="Delegate one bot to a gateway application, reconcile both grant lists, and revoke it",
+)
+def test_bot_application_delegation(
+    bot_path, api, binary_api, sim_api, resource_registry, e2e_recorder
+):
+    import os
+
+    key = os.environ.get("SIM_TEST_APP_API_KEY")
+    if not key:
+        reason = "An application credential for the Simulator tenant is required"
+        e2e_recorder.mark_blocked(reason)
+        raise RuntimeError(reason)
+    path = bot_path + "/authorized-apps"
+    bot_id = bot_path.rsplit("/", 1)[1]
+    headers = {"Authorization": "Bearer " + key}
+    grant = binary_api.post(path, headers=headers)
+    e2e_recorder.expect("delegation created", grant.status_code, 201)
+    app_id = grant.json()["data"]["app_id"]
+
+    def withdraw():
+        if app_id in [r["app_id"] for r in api("GET", path)["items"]]:
+            api("DELETE", f"{path}/{app_id}")
+        api("DELETE", f"{path}/{app_id}", 404)
+
+    resource_registry.register("bot app grant", str(app_id), withdraw)
+
+    def delegated():
+        response = binary_api.get("/openapi/v1/bots/authorized", headers=headers)
+        e2e_recorder.expect("app listing", response.status_code, 200)
+        return [(r["bot_id"], r["owner_id"]) for r in response.json()["data"]["items"]]
+
+    e2e_recorder.expect(
+        "owner sees grant",
+        [r["app_id"] for r in api("GET", path)["items"] if r["app_id"] == app_id],
+        [app_id],
+    )
+    e2e_recorder.expect("app sees bot", (bot_id, sim_api.staff_id) in delegated(), True)
+    withdraw()
+    e2e_recorder.expect(
+        "delegated bot removed", (bot_id, sim_api.staff_id) in delegated(), False
+    )

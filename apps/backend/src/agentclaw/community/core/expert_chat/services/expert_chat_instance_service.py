@@ -511,6 +511,7 @@ class ExpertChatInstanceService(ExpertChatBotLookupMixin, ExpertChatInstanceServ
                 ext = dict(ext)
                 ext["baas_publish_id"] = baas_publish_id
                 ext["version"] = version
+                ext["service_bot_publish_id"] = service_bot_publish_id
                 if "bot_uuid" not in ext:
                     ext["bot_uuid"] = bot_uuid
             else:

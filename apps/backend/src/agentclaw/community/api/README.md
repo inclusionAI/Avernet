@@ -103,6 +103,8 @@ untangling first: `baas_service.py`, `bot_build_service.py`,
 ```yaml
 purpose: "Service API Protocols — transport-agnostic contracts between adapters and core services."
 provides:
+  - EvolutionBindingServiceProtocol
+  - EvolutionCatalogServiceProtocol
   - ProductProfileServiceProtocol
   - ProductProfileConfigAdminProtocol  # Internal login-only, cross-scope config replacement
   - ContextCollabArtifactObjectFileServiceProtocol
@@ -156,6 +158,9 @@ consumes:
   - "A small number of core dataclass / schema types used to type Protocol method signatures (see internal_dependencies)"
 internal_dependencies:
   - agentclaw.community.core.service_bot.bot_retirement_protocol
+  - agentclaw.community.core.evolution_bindings.protocols
+  - agentclaw.community.core.evolution_runs.protocols
+  - agentclaw.community.core.evolution_catalog.protocols
   - agentclaw.community.core.task.context_collab.l6_products.artifact_object_file_service
   - agentclaw.community.core.task.todos.auto_import_service_protocol  # External-Agent Dima auto-import configuration and checkpoint Service API re-export
   - agentclaw.community.core.task.context_collab.l5_methods.rollout_progress_protocol
@@ -206,7 +211,7 @@ internal_dependencies:
   - agentclaw.community.core.bot_config_manifest.credentials.service_protocol  # SourceCredentialServiceProtocol — defined in its owning core module, re-exported here (W3 #1471)
   - agentclaw.community.core.bot_config_manifest.credentials.errors  # error family raised by the re-exported Protocol's implementations
   - agentclaw.community.core.caller_identity.contracts  # Caller identity API DTOs and stable errors
-  - agentclaw.community.core.acli_clis.protocols  # acli CLI service contract, DTOs and errors, re-exported in acli_cli_service.py
+  - agentclaw.community.core.acli_clis.protocols  # CLI runtime and catalog contracts, DTOs and errors
   - agentclaw.community.core.caller_identity.credential  # CallerToken — typed in caller_credential.py
   - agentclaw.community.core.execution_identity.protocols  # execution identity service contract
   - agentclaw.community.core.caller_identity.protocols  # Caller collaborators — typed in caller_identity_service.py

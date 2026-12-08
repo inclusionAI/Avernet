@@ -6,6 +6,20 @@ const { historyQuery } = vi.hoisted(() => ({
   historyQuery: vi.fn(),
 }))
 
+vi.mock('@avernet/clawweb-shared/web/hooks/useClientUser', () => ({
+  useClientUser: () => ({
+    user: {
+      userId: 'editor-1',
+      nickName: 'Editor',
+      userName: 'editor',
+      avatarUrl: '',
+      displayName: 'Editor',
+      isAdmin: false,
+    },
+    authState: 'ready',
+  }),
+}))
+
 vi.mock('../../../api/hooks', () => ({
   useWorkflowHistory: (workflowId: string) => historyQuery(workflowId),
   useWorkflowAccess: () => ({ data: { canEdit: true }, isLoading: false }),

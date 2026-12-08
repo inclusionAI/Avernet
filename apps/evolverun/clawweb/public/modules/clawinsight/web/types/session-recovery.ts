@@ -2,7 +2,7 @@ export type SessionRecoveryTermination = { status: 'remote_stopped' | 'remote_st
 export type SessionRecoveryOwnerRequest = {
   requestId: string;
   revision: number;
-  status: 'pending' | 'confirmed';
+  status: 'pending' | 'confirmed' | 'expired';
   reason: 'permission';
   summary: string;
   instructions: string;
@@ -20,7 +20,7 @@ export type SessionRecoveryTask = {
   simulation?: { batchId: string; cutoffAtMs: number; cutoffNode: { messageId?: string; traceId?: string; observationId?: string }; inputDigest: string };
   level: 'debug' | 'approval' | 'automatic';
   status: 'running' | 'waiting_owner' | 'waiting_effect' | 'completed' | 'failed' | 'canceled';
-  completionReason?: 'user_continued' | 'target_unavailable' | 'owner_handoff' | 'mcp_permission_required' | 'no_recovery_needed';
+  completionReason?: 'user_continued' | 'target_unavailable' | 'owner_handoff' | 'mcp_permission_required' | 'no_recovery_needed' | 'owner_timeout';
   phase: 'assess' | 'observe' | 'plan' | 'apply' | 'verify';
   ownerRequest?: SessionRecoveryOwnerRequest;
   request: { diagnosis: string; error_location?: string; target: { bot_id: string; entity_id: string; env: 'pre' | 'prod'; engine: 'OC' | 'CC' | 'TE' }; session_key: string; session_id?: string; event_id: string; delivery_key: string; tc_fault_label: string | null };

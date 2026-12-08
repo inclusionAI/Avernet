@@ -52,6 +52,16 @@ The runtime FUSE device mount is reserved: default or request mounts cannot
 overlap its destination. Mount safety failures occur before PVC/ConfigMap or
 Deployment creation.
 
+## Provider device readback
+
+After sandbox removal, `GET /api/v1/paas/devices/{paas_device_id}/info` returns
+`404 DEVICE_NOT_FOUND` when Kubernetes lists no matching Pod and confirms that
+the Deployment, Service, and header-rules ConfigMap are absent. A Deployment
+can briefly have no Pods during recovery, and a failed deletion can leave
+auxiliary resources behind. In either case, or if the Kubernetes lookup fails,
+BaaS reports `502 DEVICE_UNAVAILABLE`. Check all sandbox-owned resources before
+treating a failed readback as proof of removal.
+
 ## AppArmor policy (local runtimes)
 
 Bot runtime pods run privileged (for `/dev/fuse`) with the `arca-fuse`

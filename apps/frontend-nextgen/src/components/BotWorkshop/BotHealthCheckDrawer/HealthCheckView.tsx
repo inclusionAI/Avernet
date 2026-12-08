@@ -22,6 +22,7 @@ interface HealthCheckViewProps {
   checking?: boolean;
   onReDiagnose: () => void;
   onApplyPatch?: (patch: BotHealthPatch) => void | Promise<void>;
+  onViewPatchHistory?: (patch: BotHealthPatch) => void | Promise<void>;
   applyingPatch?: boolean;
 }
 
@@ -33,6 +34,7 @@ export function HealthCheckView({
   checking,
   onReDiagnose,
   onApplyPatch,
+  onViewPatchHistory,
   applyingPatch,
 }: HealthCheckViewProps) {
   const firstDimension = summary.dimensions[0]?.key ?? 'configuration';
@@ -98,6 +100,7 @@ export function HealthCheckView({
             onViewHistoryDetail={setSelectedHistory}
             onReDiagnose={onReDiagnose}
             onApplyPatch={onApplyPatch}
+            onViewPatchHistory={onViewPatchHistory}
             applyingPatch={applyingPatch}
           />
         ) : null}

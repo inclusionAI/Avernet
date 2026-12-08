@@ -14,7 +14,8 @@ import { syncManifestInstructions } from '@/domain/agentswarm/synthManifest';
 export function AgentBasicFields({
   agent,
   readOnly,
-  isBotSource,
+  isExternalSource,
+  isExpert,
   showErrors,
   duplicateNames,
   onNameBlur,
@@ -22,7 +23,10 @@ export function AgentBasicFields({
 }: {
   agent: AgentDraft;
   readOnly: boolean;
-  isBotSource: boolean;
+  /** A Bot or an expert: the entry's body lives in that source, not here. */
+  isExternalSource: boolean;
+  /** Names the source in the read-only hint; false means a Bot. */
+  isExpert: boolean;
   showErrors: boolean;
   duplicateNames: Set<string>;
   onNameBlur?: () => void;
@@ -88,7 +92,7 @@ export function AgentBasicFields({
           // A bot-sourced entry keeps only name and role: instructions are
           // the Bot's own (they become part of its exported document), so
           // editing them here would promise a change the submit ignores.
-          disabled={readOnly || isBotSource}
+          disabled={readOnly || isExternalSource}
           value={agent.instructions ?? ''}
           placeholder="例如：梳理本季度主要竞品的功能更新，只输出结构化要点。"
           onChange={(event) => {
@@ -102,9 +106,11 @@ export function AgentBasicFields({
           }}
         />
         <p className="text-xs leading-5 text-muted-foreground">
-          {isBotSource
-            ? '指令来源所选 Bot，这里只读。要改行为请修改该 Bot，或换一个 Bot。'
-            : '具体行为要求，等同 YAML 中 SOUL.md 的 content；两处改任一处都会同步。'}
+          {isExpert
+            ? '指令来源所选专家，这里只读。要改行为请换一个专家。'
+            : isExternalSource
+              ? '指令来源所选 Bot，这里只读。要改行为请修改该 Bot，或换一个 Bot。'
+              : '具体行为要求，等同 YAML 中 SOUL.md 的 content；两处改任一处都会同步。'}
         </p>
       </div>
     </>

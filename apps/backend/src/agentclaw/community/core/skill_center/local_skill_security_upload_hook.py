@@ -13,6 +13,10 @@ from typing import Protocol, runtime_checkable
 
 @runtime_checkable
 class LocalSkillSecurityUploadHook(Protocol):
+    def record_deletions(
+        self, *, bot_id: str, owner_id: str, actor_id: str, skill_ids: frozenset[int],
+    ) -> None: ...
+
     def record_deletion(
         self, *, bot_id: str, owner_id: str, actor_id: str, skill_id: int,
     ) -> None:

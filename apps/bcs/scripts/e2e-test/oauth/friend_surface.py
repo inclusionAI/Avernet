@@ -98,14 +98,27 @@ def friend_connect_surface(env, base):
     epsilon, _epsilon_token = register_bot(owner2_browser, base, BOT_NAMES['epsilon'])
 
     http = env.browser()
-    legacy_accept_link(http, base, alpha, alpha_token, beta, beta_token)
-    legacy_reject_link(http, base, alpha, alpha_token, gamma, gamma_token)
-    v1_friendship_surface(http, base, alpha, gateway_headers(env, owner1_id),
+    legacy_accept_link(http, base, alpha, alpha_token, beta, beta_token, gateway_headers(env, owner2_id))
+    legacy_reject_link(http, base, alpha, alpha_token, gamma, gamma_token, gateway_headers(env, owner2_id))
+    # The route contract mocks cancel; verify the sender can withdraw a real request.
+    sender = gateway_headers(env, owner1_id)
+    requests = base + '/openapi/v1/collaboration/friend-connections/requests'
+    created, _, _ = req_json(http, 'POST', requests, expected=201, headers=sender, body={
+        'from_actor': {'type': 'bot', 'id': alpha}, 'to_actor': {'type': 'bot', 'id': gamma},
+    })
+    request_id = created['data']['request_ids'][0]
+    cancelled, _, _ = req_json(http, 'POST', f'{requests}/{request_id}/cancel', headers=sender, body={})
+    assert cancelled['data']['status'] == 'cancelled', cancelled
+    query = urlencode({'actor_type': 'bot', 'actor_id': alpha, 'direction': 'sent', 'status': 'cancelled'})
+    sent, _, _ = req_json(http, 'GET', f'{requests}?{query}', headers=sender)
+    assert any(item['request_id'] == request_id for item in items_of(sent)), sent
+
+    v1_friendship_surface(http, base, alpha, sender,
                           delta, epsilon, gateway_headers(env, owner2_id),
                           gateway_headers(env, stranger_id))
 
 
-def legacy_accept_link(browser, base, alpha, alpha_token, beta, beta_token):
+def legacy_accept_link(browser, base, alpha, alpha_token, beta, beta_token, owner_headers):
     """Legacy /friends facade: create -> pending list -> 403 wrong caller
     -> receiver accept -> edge visible on both APIs -> duplicate/idempotent
     branches -> not-found target."""
@@ -132,8 +145,8 @@ def legacy_accept_link(browser, base, alpha, alpha_token, beta, beta_token):
     assert pending['id'] == request_id and pending['to_bot'] == beta, pending
 
     # The connect surface sees the same pending row (new framework listing).
-    body, _, _ = req_json(browser, 'GET', base + '/collaboration/friend-connections/requests?direction=received',
-        headers=bot_headers(beta_token))
+    body, _, _ = req_json(browser, 'GET', base + f'/openapi/v1/collaboration/friend-connections/requests?direction=received&actor_type=bot&actor_id={beta}',
+        headers=owner_headers)
     assert any(r.get('request_id') == request_id and r.get('status') == 'pending'
                for r in items_of(body)), body
 
@@ -148,9 +161,9 @@ def legacy_accept_link(browser, base, alpha, alpha_token, beta, beta_token):
         headers=bot_headers(beta_token), body={})
     assert body.get('success') is True, body
 
-    body, _, _ = req_json(browser, 'GET', base + f'/collaboration/friend-connections?actor={beta}&actor_kind=bot',
-        headers=bot_headers(beta_token))
-    assert any(e.get('actor_id') == alpha or e.get('friend_id') == alpha
+    body, _, _ = req_json(browser, 'GET', base + f'/openapi/v1/collaboration/friend-connections?actor_type=bot&actor_id={beta}',
+        headers=owner_headers)
+    assert any(e['actor']['id'] == alpha
                for e in items_of(body)), body
 
     body, _, _ = req_json(browser, 'GET', base + f'/bots/{alpha}/friends',
@@ -173,7 +186,7 @@ def legacy_accept_link(browser, base, alpha, alpha_token, beta, beta_token):
                     body={'from_bot': alpha, 'to_bot': 'friend-no-such-bot'})
 
 
-def legacy_reject_link(browser, base, alpha, alpha_token, gamma, gamma_token):
+def legacy_reject_link(browser, base, alpha, alpha_token, gamma, gamma_token, owner_headers):
     """Legacy /friends facade: reject is receiver-only and settles the
     pending row into the rejected projection without creating an edge."""
     body, _, _ = req_json(browser, 'POST', base + '/friends/request', expected=(200, 201),
@@ -194,9 +207,9 @@ def legacy_reject_link(browser, base, alpha, alpha_token, gamma, gamma_token):
     assert any(r.get('id') == request_id and r.get('status') == 'rejected'
                for r in items_of(body)), body
 
-    body, _, _ = req_json(browser, 'GET', base + f'/collaboration/friend-connections?actor={gamma}&actor_kind=bot',
-        headers=bot_headers(gamma_token))
-    assert not any(e.get('actor_id') == alpha or e.get('friend_id') == alpha
+    body, _, _ = req_json(browser, 'GET', base + f'/openapi/v1/collaboration/friend-connections?actor_type=bot&actor_id={gamma}',
+        headers=owner_headers)
+    assert not any(e['actor']['id'] == alpha
                    for e in items_of(body)), body
 
 

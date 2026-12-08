@@ -15,7 +15,6 @@ from __future__ import annotations
 
 import importlib.util
 import itertools
-import sys
 
 import pytest
 import yaml
@@ -34,10 +33,6 @@ OLD_PATH = "/tmp/copy_old.py"
 
 def _load_old():
     """Import the pre-change serializer from the extracted historical file."""
-    from agentclaw.community.adapters.http.openapi_v1.bots.copy import (
-        _serialize_skill_sets as _new_sks,
-    )
-
     spec = importlib.util.spec_from_file_location("copy_old", OLD_PATH)
     if spec is None or spec.loader is None:  # pragma: no cover - environment
         pytest.skip("historical copy.py not available")

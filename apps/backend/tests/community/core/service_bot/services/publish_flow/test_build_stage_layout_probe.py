@@ -103,7 +103,7 @@ def _probe_result(engine: str = "openclaw") -> RuntimeLayoutProbeResult:
     )
 
 
-def _runner(producer, *, ext=None, engine="openclaw"):
+def _runner(producer, *, ext=None, engine="openclaw", **kwargs):
     ext_state = Mock()
     ext_state.owner_id.return_value = "u1"
     ext_state.get_latest_ext_snapshot.return_value = (
@@ -112,6 +112,7 @@ def _runner(producer, *, ext=None, engine="openclaw"):
     )
     bot_service = Mock()
     bot_service.get_bot_by_address.return_value = {
+        "id": 1,
         "bot_id": "b1",
         "owner_id": "u1",
         "entity_id": "u1",
@@ -138,6 +139,7 @@ def _runner(producer, *, ext=None, engine="openclaw"):
         provider_behaviors=behaviors,
         runtime_projector=projector,
         runtime_layout_probe=probe,
+        **kwargs,
     )
     return runner, ext_state, projector, probe
 
@@ -207,3 +209,18 @@ async def test_successful_retry_clears_stale_build_error_fields() -> None:
     assert result.status == PublishStatus.BUILT
     built_ext = ext_state.commit_built_artifact.call_args.kwargs["ext"]
     assert built_ext == {"keep": "value", "migration_path": "/snapshot/1"}
+
+
+@pytest.mark.asyncio
+async def test_build_rejects_in_flight_cli_delivery_before_projection() -> None:
+    producer = _Producer(filesystem=False)
+    in_flight = Mock(return_value=True)
+    runner, ext_state, projector, _ = _runner(producer, cli_delivery_in_flight=in_flight)
+
+    result = await runner.build(_record(), "owner")
+
+    assert result.status == PublishStatus.FAILED
+    in_flight.assert_called_once_with(_record().source_bot_pk)
+    projector.project.assert_not_awaited()
+    assert not producer.requests
+    ext_state.commit_built_artifact.assert_not_called()

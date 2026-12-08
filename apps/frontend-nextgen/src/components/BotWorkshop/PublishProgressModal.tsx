@@ -1,6 +1,10 @@
+import { Button } from '@/components/ui/Button';
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { Modal, ModalContent, ModalHeader, ModalTitle } from '@/components/ui/Modal';
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/Tooltip';
+import { botEditorService } from '@/services/botWorkshop/botEditorService';
 import type { BotDomain } from '@/services/botWorkshop';
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { PublishProgressSection } from './PublishProgressSection';
 
 function formatTime(value?: string): string | null {
@@ -11,30 +15,69 @@ function formatTime(value?: string): string | null {
 }
 
 /**
- * Read-only batched publish progress modal for a service Bot's online publish.
+ * Batched publish progress modal for a service Bot's online publish.
  * Triggered from the bot status dropdown while deploying (or running for quick
  * verification). Shows the online publication's BaaS progress (overall bar,
- * per-stage, per-device). No actions.
+ * per-stage, per-device).
  *
- * `publicationId` 是发布单号(发版流水号),`version` 是该发布单对应的服务 Bot
- * 版本号(v2/v3,来自 lifecycle 列表);两者是不同量。头部「版本」展示后者,
- * 「发布单」展示前者——避免把发布单号当成版本号展示。`version` 缺省时回退展示
- * 发布单号,维持旧行为可见。
+ * One action — the rollback button — surfaces in two terminal shapes:
+ *  - 成功回滚: publication is SUCCESS-terminal and `GET /can-rollback` reports
+ *    the previous version is restorable (ADMIN-gated server-side). Reverses a
+ *    successful v2 take-over.
+ *  - 失败回滚: publication is FAILED-terminal (灰度在线发布失败) and
+ *    `GET /can-rollback` reports the predecessor is restorable. Re-deploys v1 on
+ *    every device (BaaS destroys+re-creates, including already-destroyed ones).
+ * The button is the modal's sole operation; progress remains read-only otherwise.
+ * After a rollback the poll target switches to `target_publish_id` (the restored
+ * previous version's ONLINE_PUB→SUCCESS deploy).
  */
 export function PublishProgressModal({
   bot,
   publicationId,
   version,
+  internalStatus: internalStatusProp,
+  userId,
+  onRollbackSuccess,
   onClose,
 }: {
   bot?: BotDomain;
   publicationId?: number;
+  /** Service Bot version from the lifecycle list. */
   version?: number;
+  /** Publication internal_status snapshot when the modal opened (case-insensitive).
+   *  Refreshed from can-rollback responses while the modal is open. Only success
+   *  (正式运行) surfaces the rollback button — staging/试运行 never roll back. */
+  internalStatus?: string;
+  /** Current logged-in user id — needed to fetch associated container instances. */
+  userId?: string;
+  /** Invoked after a rollback is accepted (202); the modal closes and the caller
+   *  refreshes the page/list so the restored version's deploy progress is visible. */
+  onRollbackSuccess?: () => void;
   onClose: () => void;
 }) {
+  // After a rollback the poll target is the restored previous version; until
+  // then it tracks the publication used to open the modal.
+  const [polledPublicationId, setPolledPublicationId] = useState<number | undefined>(publicationId);
+  useEffect(() => {
+    setPolledPublicationId(publicationId);
+  }, [publicationId]);
+
   const [timeline, setTimeline] = useState<{ gmt_create?: string; gmt_modified?: string } | undefined>();
   const [progressReady, setProgressReady] = useState(false);
   const [progressStatus, setProgressStatus] = useState<string | undefined>();
+  // internalStatus starts from the snapshot passed when the modal opened, but is
+  // refreshed from each can-rollback response so a deploy that completes while the
+  // modal is open (deploying → SUCCESS) updates the gate without reopening.
+  const [internalStatus, setInternalStatus] = useState<string | undefined>(internalStatusProp);
+  useEffect(() => {
+    setInternalStatus(internalStatusProp);
+  }, [internalStatusProp]);
+  const [canRollback, setCanRollback] = useState<
+    { canRollback: boolean; targetVersion?: number; reason?: string } | undefined
+  >();
+  const [rollbackPending, setRollbackPending] = useState(false);
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [rollbackError, setRollbackError] = useState<string | undefined>();
   const handleProgress = useCallback(
     (p: { timeline?: { gmt_create?: string; gmt_modified?: string }; status?: string } | undefined) => {
       setTimeline(p?.timeline);
@@ -43,26 +86,114 @@ export function PublishProgressModal({
     },
     [],
   );
+
+  // The rollback button surfaces for two terminal shapes — never for 试运行:
+  //  - 成功回滚 (正式运行): internal_status === SUCCESS && BaaS progress SUCCESS.
+  //    Reverses a successful v2 take-over: v2 SUCCESS→DRAFT, predecessor
+  //    UPGRADED→SUCCESS, re-deploy v1 artifact on the shared bot_uuid.
+  //  - 失败回滚 (灰度在线失败): internal_status === FAILED && BaaS progress FAILED.
+  //    v2 灰度在线失败时部分沙箱已销毁,把所有实例全部重打回 v1: v2 FAILED→DRAFT,
+  //    predecessor SUCCESS stays (asymmetric flip), execute_rollback re-deploys
+  //    v1; BaaS update_device destroys+re-creates every device regardless of state.
+  // Eligibility within those shapes is decided by the domain can_rollback gate;
+  // ineligible → disabled with a reason tooltip. can-rollback is fetched once BaaS
+  // progress reaches a rollback-eligible terminal (SUCCESS or FAILED).
+  //
+  // internal_status is read fresh from the lifecycle list (not the can-rollback
+  // response) so a deploy that completes while the modal is open (deploying →
+  // SUCCESS/FAILED) updates the gate without reopening — the caller's snapshot
+  // may lag.
+  useEffect(() => {
+    if (
+      !bot?.id ||
+      !polledPublicationId ||
+      (progressStatus !== 'SUCCESS' && progressStatus !== 'FAILED')
+    ) {
+      setCanRollback(undefined);
+      return;
+    }
+    let active = true;
+    // Refresh internal_status from the lifecycle list before deciding eligibility:
+    // a deploy that just completed moves the publication to SUCCESS/FAILED even
+    // though the snapshot passed when the modal opened was still a deploying state.
+    botEditorService
+      .listLifecycle(bot.id, bot.ownerId)
+      .then((items) => {
+        if (!active) return;
+        const current = items.find((item) => item.publicationId === polledPublicationId);
+        if (current?.internalStatus) {
+          setInternalStatus(current.internalStatus);
+        }
+        return current;
+      })
+      .then((current) => {
+        if (!active) return;
+        // Only SUCCESS (正式运行) or FAILED (灰度在线失败) publications are
+        // rollback-eligible; 试运行/部署中 never rolls back, so skip the
+        // can-rollback fetch entirely for them.
+        const status = (current?.internalStatus ?? '').toLowerCase();
+        if (status !== 'success' && status !== 'failed') {
+          setCanRollback(undefined);
+          return null;
+        }
+        return botEditorService.canRollbackPublication(bot.id!, polledPublicationId!, bot.ownerId);
+      })
+      .then((result) => {
+        if (!active || !result) {
+          if (active) setCanRollback(undefined);
+          return;
+        }
+        setCanRollback({
+          canRollback: result.canRollback,
+          targetVersion: result.targetVersion,
+          // Keep the domain reason even when eligible=false so the disabled
+          // button's tooltip can name the blocker (e.g. "没有可回滚的目标版本").
+          reason: result.reason,
+        });
+      })
+      .catch(() => {
+        if (!active) setCanRollback(undefined);
+      });
+    return () => {
+      active = false;
+    };
+  }, [bot?.id, bot?.ownerId, polledPublicationId, progressStatus]);
+
   const startAt = formatTime(timeline?.gmt_create);
   const TERMINAL_STATUSES = new Set(['SUCCESS', 'FAILED', 'REJECTED', 'REVOKED']);
   const isTerminal = !!progressStatus && TERMINAL_STATUSES.has(progressStatus);
   const endAt = isTerminal ? formatTime(timeline?.gmt_modified) : null;
+  // The rollback button is shown for 正式运行 (internal_status === SUCCESS, BaaS
+  // progress SUCCESS) or 灰度在线失败 (internal_status === FAILED, BaaS progress
+  // FAILED). 试运行/部署中 never surfaces it.
+  // - 成功回滚:露出后由后端 can_rollback 决定 enabled/disabled(false → disabled +
+  //   tooltip,因为成功态只有"无前驱"等条件性拒绝,用户应看到为何不可)。
+  // - 失败回滚:只有后端 can_rollback===true 才露;false 不露(verify 环境失败也落
+  //   FAILED,但后端据 ext.source_status==ONLINE_PUB 守门拒掉,前端不该让用户看到
+  //   灰色的试运行失败按钮,故 fetch 完不露)。canRollback undefined(fetch 在途)不露,
+  //   等结果确定后再决定显示(避免闪现 disabled 后又消失)。
+  const statusLower = (internalStatus ?? '').toLowerCase();
+  const isFormalRunning = statusLower === 'success';
+  const isFailedRollback = statusLower === 'failed';
+  const rollbackEligible = Boolean(canRollback?.canRollback);
+  const showRollbackButton =
+    (isFormalRunning && progressStatus === 'SUCCESS') ||
+    (isFailedRollback && progressStatus === 'FAILED' && rollbackEligible);
+  const rollbackDisabledReason = canRollback?.reason;
   return (
     <Modal open={Boolean(bot)} onOpenChange={(open) => { if (!open) onClose(); }}>
       <ModalContent size="xl" className="max-h-[85vh] max-w-[720px] p-0">
         <ModalHeader className="border-b border-divider px-6 py-5">
           <ModalTitle>发布进度 · {bot?.name ?? bot?.id}</ModalTitle>
-          {publicationId && progressReady ? (
+          {polledPublicationId && progressReady ? (
             <div className="mt-2 flex flex-wrap items-start gap-x-8 gap-y-1 text-left text-xs text-muted-foreground">
               <span className="flex flex-col gap-0.5">
                 <span>版本</span>
-                <span className="whitespace-nowrap font-medium text-foreground">
-                  V{version ?? publicationId}
-                </span>
+                <span className="whitespace-nowrap font-medium text-foreground">V{version ?? polledPublicationId}</span>
               </span>
               <span className="flex flex-col gap-0.5">
                 <span>发布单</span>
-                <span className="whitespace-nowrap font-medium text-foreground">{publicationId}</span>
+                <span className="whitespace-nowrap font-medium text-foreground">{polledPublicationId}</span>
               </span>
               <span className="flex flex-col gap-0.5">
                 <span>开始时间</span>
@@ -76,18 +207,98 @@ export function PublishProgressModal({
           ) : null}
         </ModalHeader>
         <div className="min-h-40 px-6 pt-1 pb-5">
-          {publicationId ? (
+          {polledPublicationId ? (
             <PublishProgressSection
               botId={bot?.id}
               ownerId={bot?.ownerId}
-              publicationId={publicationId}
+              userId={userId}
+              publicationId={polledPublicationId}
               onProgress={handleProgress}
+              rollbackSlot={
+                showRollbackButton ? (
+                  <TooltipProvider>
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        {/* span wrapper so the tooltip fires on a disabled button
+                            (disabled buttons swallow pointer events in some browsers). */}
+                        <span
+                          tabIndex={canRollback === undefined || !rollbackEligible ? 0 : undefined}
+                        >
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            className="min-w-[64px] justify-center font-bold text-destructive hover:text-destructive"
+                            disabled={!rollbackEligible || rollbackPending}
+                            onClick={() => {
+                              setRollbackError(undefined);
+                              setConfirmOpen(true);
+                            }}
+                          >
+                            回滚
+                          </Button>
+                        </span>
+                      </TooltipTrigger>
+                      {canRollback === undefined ? (
+                        <TooltipContent>正在检查是否可回滚…</TooltipContent>
+                      ) : !rollbackEligible ? (
+                        <TooltipContent>
+                          {rollbackDisabledReason || '当前版本不可回滚'}
+                        </TooltipContent>
+                      ) : null}
+                    </Tooltip>
+                  </TooltipProvider>
+                ) : null
+              }
             />
           ) : (
             <p className="text-sm text-muted-foreground">当前没有正在部署的 online 发布。</p>
           )}
         </div>
+        {rollbackError ? (
+          <div className="px-6 pb-4">
+            <p className="m-0 text-xs text-destructive">{rollbackError}</p>
+          </div>
+        ) : null}
       </ModalContent>
+      <ConfirmDialog
+        open={confirmOpen}
+        loading={rollbackPending}
+        title={isFailedRollback ? '回滚失败版本到上一版本' : '回滚到上一版本'}
+        description={
+          isFailedRollback
+            ? `「${bot?.name ?? bot?.id}」灰度在线发布失败，确认将所有实例回滚到${
+                canRollback?.targetVersion !== undefined && canRollback?.targetVersion !== null
+                  ? ` V${canRollback.targetVersion}`
+                  : '上一正式版本'
+              }？所有实例（含已销毁的）将重新部署上一版本，当前失败版本降为草稿。`
+            : `确认将「${bot?.name ?? bot?.id}」当前正式版本回滚到${
+                canRollback?.targetVersion !== undefined && canRollback?.targetVersion !== null
+                  ? ` V${canRollback.targetVersion}`
+                  : '上一版本'
+              }？回滚后将按原分批发布重新部署上一版本，当前版本降为草稿。`
+        }
+        confirmText="回滚"
+        confirmVariant="destructive"
+        onCancel={() => setConfirmOpen(false)}
+        onConfirm={async () => {
+          if (!bot?.id || !polledPublicationId) return;
+          setRollbackPending(true);
+          setRollbackError(undefined);
+          try {
+            await botEditorService.rollbackPublication(bot.id, polledPublicationId, bot.ownerId);
+            setConfirmOpen(false);
+            // Close the modal and let the caller refresh the page/list so the
+            // restored previous version's deploy progress shows on the bot row.
+            onClose();
+            onRollbackSuccess?.();
+          } catch (cause) {
+            const message = cause instanceof Error ? cause.message : '回滚失败，请稍后重试。';
+            setRollbackError(message);
+          } finally {
+            setRollbackPending(false);
+          }
+        }}
+      />
     </Modal>
   );
 }

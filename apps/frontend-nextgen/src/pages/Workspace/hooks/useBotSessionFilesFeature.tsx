@@ -124,6 +124,16 @@ export function useBotSessionFilesFeature(
     [insertChips],
   );
 
+  // 资源目录文件引用（遗留问题：复制路径→关面板→粘贴 动线过长）：无会话 resource_id、不转
+  // chip，引用形态=路径文本直插输入框收件位（与「复制路径即引用」同口径，Bot 按相对路径自读），
+  // 点击即完成 复制+粘贴+收抽屉 三步。
+  const handleReferenceResourcePath = useCallback((path: string) => {
+    senderRef.current?.insert(path, 'end');
+    senderRef.current?.focus?.();
+    setDrawerOpen(false);
+    toast.success(`已引用「${path}」`);
+  }, []);
+
   const addReadyUploadsToSession = useCallback(() => {
     const readyTasks = upload.tasks.filter((task) => task.phase === 'ready' && task.resourceId);
     if (readyTasks.length === 0) {
@@ -211,6 +221,7 @@ export function useBotSessionFilesFeature(
       onOpenUpload={openUpload}
       onAddToSession={addReadyUploadsToSession}
       onReference={handleReference}
+      onReferenceResource={handleReferenceResourcePath}
       resourceJump={resourceJump}
       botResources={botResources}
       botResourceTabEnabled={botResourceTabEnabled}

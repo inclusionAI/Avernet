@@ -121,6 +121,21 @@ so refresh does not restore the departed target. Failed DELETEs preserve selecti
 Regression coverage: [leave and refresh](test/pages/Workspace/hooks/useGroupSessions.leaveRefresh.test.tsx)
 and [Session service](test/services/workspace/sessionService.test.ts).
 
+## CLI delivery in Bot Workshop
+
+The capability panel adds market CLI packages through SkillSets. Member rows
+show the package name, command, and delivery state. The panel polls while a
+package is pending or running and offers a per-package retry for failed and
+cancelled deliveries, including removals that are still being delivered.
+Removing a Default member excludes it from the Default source.
+
+The panel hides runtime packages marked `legacy_runtime`. An effective service
+Bot CLI can switch between Owner and Caller when the draft editor and
+caller-context both permit editing.
+
+[Phase 1 API contract](../../docs/specs/2026-12-06-teamclaw-cli-phase1/spec.md) ·
+[Workshop contract tests](test/components/BotWorkshop/CapabilitySetManager.cli.test.tsx)
+
 ## Group and Session invitation links
 
 The Group header and Group management panel enable **分享协作群** only when
@@ -566,6 +581,12 @@ Presentation and interaction regression coverage lives in
 [`test/evolution`](test/evolution), including template pagination, task actions,
 score display and output inspection. Run `npm test -- --runInBand test/evolution`
 in a configured frontend workspace.
+
+## RSI Bot panel
+
+Enable `RSI_ENABLED` to show the chat composer entry. The [panel](src/components/rsi/RsiPanel.tsx) talks only to Backend via the existing authenticated Gateway client. Select independently registered strategy and evaluator versions, save the binding with its ETag, then submit. Uncertain submissions retain the same binding and idempotency key across panel reloads. Compare parent/candidate scores, evidence and the actual Genome diff; the current owner may reject or explicitly approve an improved candidate, then verify its platform promotion, active and live drift. Baseline reconciliation is a separate, explicit Genome operation, not part of evaluating a candidate.
+
+See [deployment](docs/deployment.md) and the [pre-release checklist](../../docs/specs/2026-12-03-evolution-backend-control/preflight.md).
 
 ## TaskEscort sidebar
 

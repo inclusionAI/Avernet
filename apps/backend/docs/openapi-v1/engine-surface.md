@@ -720,6 +720,12 @@ and `operator_id` **in the JSON body**. All six other operations accept them
 **in the query string**. `user_id` and `entity_id` (retiring alias `owner_id`)
 remain query parameters under existing authentication, grant, role and edit-lock checks.
 
+A routine detail read returns HTTP 404 when the engine reports that the job
+is missing. An unavailable engine route or an upstream failure returns HTTP 502.
+A relay read timeout returns HTTP 504.
+For a manual trigger, `status="completed"` acknowledges successful dispatch or
+enqueue. Read the routine's run history for the execution outcome.
+
 ```json
 {
   "name": "daily-brief",

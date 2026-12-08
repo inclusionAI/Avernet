@@ -4,6 +4,17 @@ from contextlib import contextmanager
 
 from sqlalchemy.orm import Query, Session
 
+from agentclaw.community.core.repository.implementations.config.common_config import CommonConfigRepository
+from agentclaw.community.core.repository.implementations.skill_center.default_skill_allowlist_ops import (
+    reserve_default_allowlist_config,
+)
+from agentclaw.community.core.skill_center.default_skill_allowlist import (
+    BUSINESS_CODE,
+    PARAM_CODE,
+    DefaultSkillAllowlistConfigError,
+    DefaultSkillEligibility,
+    UNRESTRICTED,
+)
 from agentclaw.community.core.devices.repository.models import EntityDeviceBinding
 from agentclaw.community.core.devices.services.device_context import (
     RuntimeBindingChangedError,
@@ -40,9 +51,9 @@ def _begin_sqlite_write(session: Session) -> None:
 
 
 def find_capability_bot(
-    session: Session, *, bot_id: str, entity_id: str, lock: bool = False,
+    session: Session, *, bot_id: str, entity_id: str, env: str | None = None, lock: bool = False,
 ) -> BotModel | None:
-    query = _capability_bots(session, bot_id=bot_id, entity_id=entity_id, env=None)
+    query = _capability_bots(session, bot_id=bot_id, entity_id=entity_id, env=env)
     if lock:
         _begin_sqlite_write(session)
         query = query.with_for_update()
@@ -91,21 +102,116 @@ def lock_bot_capabilities(
 
 
 class SkillBatchTransactions:
+    def default_skill_eligibility(
+        self,
+        *,
+        bot_id: str,
+        owner_id: str,
+        staff_id: str | None = None,
+        session: Session | None = None,
+    ) -> DefaultSkillEligibility:
+        if self._allowlist is None:
+            return UNRESTRICTED
+        batch = self._batch_skill_eligibility.get()
+        key = (bot_id, owner_id)
+        if batch is not None and key in batch:
+            return batch[key]
+        batch_session = self._batch_session.get()
+        if batch_session is not None:
+            return self._locked_default_skill_eligibility(
+                batch_session, bot_id=bot_id, owner_id=owner_id, env=get_current_env(),
+            )
+        if session is None:
+            snapshot = self._allowlist.load()
+            if snapshot.rules and staff_id is None:
+                with self._db.orm_session() as read_session:
+                    bot = find_capability_bot(
+                        read_session, bot_id=bot_id, entity_id=owner_id
+                    )
+                    staff_id = bot.owner_id if bot is not None else ""
+        else:
+            # The local SQLite pool can share one connection with this write UoW.
+            # Reading through a separate repository Session could commit it early.
+            try:
+                row = CommonConfigRepository.read_in_session(
+                    session,
+                    business_code=BUSINESS_CODE,
+                    param_code=PARAM_CODE,
+                    env=get_current_env(),
+                )
+            except Exception as exc:
+                raise DefaultSkillAllowlistConfigError(
+                    "Cannot read Default Skill allowlist configuration"
+                ) from exc
+            snapshot = self._allowlist.snapshot_from_record(row)
+            if snapshot.rules and staff_id is None:
+                bot = find_capability_bot(session, bot_id=bot_id, entity_id=owner_id)
+                staff_id = bot.owner_id if bot is not None else ""
+        eligibility = DefaultSkillEligibility(snapshot, staff_id or "")
+        if batch is not None:
+            batch[key] = eligibility
+        return eligibility
+
+    def _locked_default_skill_eligibility(
+        self, session: Session, *, bot_id: str, owner_id: str, env: str,
+    ) -> DefaultSkillEligibility:
+        """Read the policy and the persisted owner while holding both write fences."""
+        if self._allowlist is None:
+            return UNRESTRICTED
+        batch = self._batch_skill_eligibility.get()
+        key = (bot_id, owner_id)
+        if batch is not None and key in batch:
+            return batch[key]
+        bot = find_capability_bot(
+            session, bot_id=bot_id, entity_id=owner_id, env=env, lock=True
+        )
+        if bot is None:
+            raise SkillSetControlPlaneLockUnavailableError("Bot capability fence unavailable")
+
+        try:
+            row = CommonConfigRepository.read_in_session(
+                session, business_code=BUSINESS_CODE, param_code=PARAM_CODE, env=env,
+                locked=True,
+            )
+            if row is None and session.get_bind().dialect.name != "sqlite":
+                # A missing row has no portable row lock at READ COMMITTED.
+                reserve_default_allowlist_config(session, env=env)
+                row = CommonConfigRepository.read_in_session(
+                    session, business_code=BUSINESS_CODE, param_code=PARAM_CODE,
+                    env=env, locked=True,
+                )
+                if row is None:
+                    raise RuntimeError("Default Skill allowlist config reservation failed")
+        except Exception as exc:
+            raise DefaultSkillAllowlistConfigError(
+                "Cannot lock Default Skill allowlist configuration"
+            ) from exc
+        eligibility = DefaultSkillEligibility(
+            self._allowlist.snapshot_from_record(row), bot.owner_id or ""
+        )
+        if batch is not None:
+            batch[key] = eligibility
+        return eligibility
+
     @contextmanager
     def skill_batch(self, *, bot_id: str, owner_id: str):
         """Commit a batch together while serializing other Bot capability writes."""
-        if self._batch_session.get() is not None:
-            # The enclosing projection mutation already owns the same Bot lock.
-            yield
-            return
-        with self._db.transactional_orm_session() as session:
-            _begin_sqlite_write(session)
-            lock_bot_capabilities(session, bot_id=bot_id, entity_id=owner_id)
-            token = self._batch_session.set(session)
-            try:
+        policy_token = self._batch_skill_eligibility.set({})
+        try:
+            if self._batch_session.get() is not None:
+                # The enclosing projection mutation already owns the same Bot lock.
                 yield
-            finally:
-                self._batch_session.reset(token)
+                return
+            with self._db.transactional_orm_session() as session:
+                _begin_sqlite_write(session)
+                lock_bot_capabilities(session, bot_id=bot_id, entity_id=owner_id)
+                token = self._batch_session.set(session)
+                try:
+                    yield
+                finally:
+                    self._batch_session.reset(token)
+        finally:
+            self._batch_skill_eligibility.reset(policy_token)
 
     @contextmanager
     def _skill_mutation_session(self):
