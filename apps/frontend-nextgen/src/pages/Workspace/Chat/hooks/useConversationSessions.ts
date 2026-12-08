@@ -3,6 +3,7 @@
 // 缓存态拼装/写复用 ./conversationSessionCache;分页请求生命周期(代次/去重/写回校验)
 // 拆至 ./conversationSessionPageRequest(文件大小阈值,行为不变)。
 import { getCapabilities } from '@/capabilities';
+import { usesLocalCodingSessionSearch } from '@/domain/conversation/codingSessionSearch';
 import { extractCodingSessionCreatorUserId } from '@/domain/conversation/codingSessionOwnership';
 import type {
   ConversationBotSection,
@@ -98,6 +99,8 @@ export function useConversationSessions(options: {
   const scopeSignature = useMemo(
     () =>
       Object.keys({
+        // Keep membership stable when a local key is first submitted or cleared.
+        ...Object.fromEntries(botByBotId),
         ...originByManagedBotId,
         ...effectiveScopeByManagedBotId,
         ...scopeByFriendBotId,
@@ -105,14 +108,19 @@ export function useConversationSessions(options: {
         ...sessionFilterRevisionByBotId,
       })
         .sort()
-        .map(
-          (botId) =>
-            `${botId}:${originByManagedBotId[botId] ?? 'mine'}:${effectiveScopeByManagedBotId[botId] ?? 'all'}:${
-              scopeByFriendBotId[botId] ?? 'all'
-            }:${sessionKeyByBotId[botId] ?? ''}:${sessionFilterRevisionByBotId[botId] ?? 0}`,
-        )
+        .map((botId) => {
+          const view = botByBotId.get(botId);
+          const scope = effectiveScopeByManagedBotId[botId] ?? 'all';
+          const requestSessionKey = view && usesLocalCodingSessionSearch(view, scope)
+            ? ''
+            : sessionKeyByBotId[botId] ?? '';
+          return `${botId}:${originByManagedBotId[botId] ?? 'mine'}:${scope}:${
+            scopeByFriendBotId[botId] ?? 'all'
+          }:${requestSessionKey}:${sessionFilterRevisionByBotId[botId] ?? 0}`;
+        })
         .join('|'),
     [
+      botByBotId,
       effectiveScopeByManagedBotId,
       originByManagedBotId,
       scopeByFriendBotId,

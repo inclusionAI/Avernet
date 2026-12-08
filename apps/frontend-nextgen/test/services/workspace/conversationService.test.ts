@@ -294,7 +294,7 @@ describe('conversationService.listManagedSessions', () => {
       const otherSession = sessionDto('user:200:session:other:agent:bot-a');
       mocked.listBotSessions.mockResolvedValue(rawSessionsEnvelope([mineSession, otherSession]));
 
-      const result = await conversationService.listManagedSessions(codingBot, '100', 'all', 1, 10);
+      const result = await conversationService.listManagedSessions(codingBot, '100', 'all', 1, 10, 'not-loaded');
 
       expect(mocked.listBotSessions).toHaveBeenNthCalledWith(
         1,
@@ -302,6 +302,7 @@ describe('conversationService.listManagedSessions', () => {
         expect.objectContaining({ page: 1, page_size: 100, user_id: '100' }),
       );
       expect(mocked.listBotSessions.mock.calls[0][1]).not.toHaveProperty('source');
+      expect(mocked.listBotSessions.mock.calls[0][1]).not.toHaveProperty('session_key');
       expect(mocked.listBotSessions.mock.calls[0][1]).not.toHaveProperty('f_user_id');
       expect(mocked.listBotSessions).toHaveBeenCalledTimes(1);
       expect(result).toMatchObject({
