@@ -419,6 +419,24 @@ def test_caller_grant_waits_for_an_in_progress_grant_write() -> None:
     cache.release_lock.assert_called_once()
 
 
+def test_reconcile_waits_for_an_in_progress_grant_write() -> None:
+    passport = _Passport()
+    cache = Mock()
+    cache.acquire_lock_strict.side_effect = [None, "lock-token"]
+    reconciler = CliPassportScopeReconciler(
+        passport_plugin=passport,  # type: ignore[arg-type]
+        identity_repository=_IdentityRepository(),  # type: ignore[arg-type]
+        grant_cache=cache,
+    )
+
+    result = reconciler.reconcile(bot=_BOT)
+
+    assert result.updated
+    assert passport.query_agent_passport("bot-1", "owner-1")["clis"][0]["identity_mode"] == "caller"
+    assert cache.acquire_lock_strict.call_count == 2
+    cache.release_lock.assert_called_once()
+
+
 def test_ensure_grants_requires_a_snapshot_before_replacing_scope() -> None:
     passport = _Passport()
     passport.query_agent_passport = Mock(return_value=None)

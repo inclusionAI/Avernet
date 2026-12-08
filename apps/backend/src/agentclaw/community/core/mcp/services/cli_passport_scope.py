@@ -33,7 +33,7 @@ from agentclaw.community.plugin_api.passport import (
 
 
 logger = get_logger()
-_CALLER_GRANT_WAIT_SECONDS = 5.0
+_GRANT_LOCK_WAIT_SECONDS = 5.0
 _GRANT_LOCK_POLL_SECONDS = 0.05
 
 
@@ -100,7 +100,7 @@ class CliPassportScopeReconciler:
             defaults = default_cli_items(bot, self._manifest_resolver)
             excluded = excluded_default_cli_codes(self._identity_repository, bot) if defaults else set()
             items = [item for code, item in defaults.items() if code not in excluded]
-            with self._grant_lock(bot):
+            with self._grant_lock(bot, wait_seconds=_GRANT_LOCK_WAIT_SECONDS):
                 existing = self._read_cli_items(bot, require_snapshot=True)
                 merged = merge_cli_scope(existing, items, self._overrides(bot))
                 updated = self._write_if_changed(bot, existing, merged)
@@ -130,7 +130,7 @@ class CliPassportScopeReconciler:
         """
         if not items:
             return
-        wait_seconds = _CALLER_GRANT_WAIT_SECONDS if require_draft_identity else 0.0
+        wait_seconds = _GRANT_LOCK_WAIT_SECONDS if require_draft_identity else 0.0
         with self._grant_lock(bot, wait_seconds=wait_seconds):
             existing = self._read_cli_items(bot, require_snapshot=True)
             additions = extract_cli_items({"clis": items})
