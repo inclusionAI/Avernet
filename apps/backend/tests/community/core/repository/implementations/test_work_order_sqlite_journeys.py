@@ -8,7 +8,9 @@ from unittest.mock import create_autospec
 
 import httpx
 import pytest
-from sqlalchemy import event
+import re
+
+from sqlalchemy import event, inspect
 from sqlalchemy.orm import Session
 
 from agentclaw.community.core.bot_collaborator.manager_sync.dispatcher import (
@@ -18,6 +20,10 @@ from agentclaw.community.core.bot_collaborator.services.member_management_capabi
     MemberManagementCapabilityService,
 )
 from agentclaw.community.core.bot_collaborator.models import BotCollaboratorModel
+from agentclaw.community.core.bot_management.owner_handoff.contracts import HandoffError
+from agentclaw.community.core.repository.implementations.bot.owner_handoff import (
+    OwnerHandoffRepository,
+)
 from agentclaw.community.core.bot_collaborator.protocols import (
     CollaboratorServiceProtocol,
 )
@@ -38,6 +44,7 @@ from agentclaw.community.core.skill_center.services.space_skill_editor_request_s
 from agentclaw.community.core.spaces.services.space_access_service import (
     SpaceAccessService,
 )
+from agentclaw.community.core.spaces.repository.models import SpaceMemberModel
 from agentclaw.community.core.work_orders.callbacks import (
     WorkOrderCallbackCredential,
     WorkOrderDecisionCallbackDispatcher,
@@ -68,6 +75,7 @@ from agentclaw.community.core.work_orders.services.work_order_service import (
 from agentclaw.community.plugin_api.http_client import HttpClient
 from agentclaw.community.plugin_api.models import BotModel
 from agentclaw.community.plugin_api.staff_dept import StaffDeptPlugin, StaffProfileInfo
+from agentclaw.community.plugins.community.sqlite_database import CommunitySqliteDatabase
 from agentclaw.community.plugins.local import database
 from tests.community.core.repository.implementations.test_skill_auto_approval_prerequisite import (
     _space_skill,
@@ -201,7 +209,10 @@ def friend(w, auto):
     )
 
 
-def _friend_approval_event(w, *, biz_id: str, target_bot_id: str = "journey-bot"):
+def _friend_approval_event(
+    w, *, biz_id: str, target_bot_id: str = "journey-bot",
+    approvers: list[str] | None = None,
+):
     """Send the exact payload BCS replays on a lost-response retry."""
     return w.service.create_work_order_event(
         event_category=NotificationCategory.APPROVAL,
@@ -210,7 +221,7 @@ def _friend_approval_event(w, *, biz_id: str, target_bot_id: str = "journey-bot"
         biz_id=biz_id,
         event_type=WorkOrderEventType.HUMAN2BOT_FRIEND_APPLIED.value,
         applicant_user_id="applicant-1",
-        approver_user_ids=["owner-1"],
+        approver_user_ids=["owner-1"] if approvers is None else approvers,
         recipient_user_ids=[],
         title="Friend request",
         content=None,
@@ -250,10 +261,36 @@ def test_friend_approval_retry_reuses_one_work_order(world):
         ), "retry must not duplicate the approval notification"
 
 
-def test_friend_approval_retry_reuses_legacy_row_without_dedup_key(world):
-    """Rollout compatibility: a pending row created before the migration must
-    be reused on the first retry instead of minting a second owner item."""
-    w = world
+@pytest.mark.parametrize(
+    "target",
+    ["journey-bot:owner-1", "journey-bot:old-address", "external:no-match"],
+)
+def test_friend_approval_checks_queued_handoff(world, target):
+    with world.db.orm_session() as session:
+        if target.endswith(":old-address"):
+            session.get(BotModel, world.bot_pk).ext = (
+                '{"bcn_provider_bot_ref":"journey-bot:old-address"}'
+            )
+        session.add(SpaceMemberModel(
+            space_id=world.space_id, user_id="owner-next", role="MEMBER",
+            created_by="owner-1", env="dev",
+        ))
+    handoff = OwnerHandoffRepository(world.db).begin(
+        bot_pk=world.bot_pk, actor_id="owner-1", new_owner_id="owner-next",
+        new_owner_name="Next Owner", request_key="handoff-test", administrators=(),
+    )
+    assert handoff["phase"] == "QUEUED"
+    with pytest.raises(HandoffError, match="BOT_OWNER_HANDOFF_IN_PROGRESS"):
+        _friend_approval_event(
+            world, biz_id="friend-frozen", target_bot_id=target,
+            approvers=["owner-1"] if target.startswith("external:") else ["stale-owner"],
+        )
+    with world.db.orm_session() as session:
+        assert not session.query(WorkOrderModel).filter_by(biz_id="friend-frozen").count()
+        assert not session.query(WorkOrderNotificationModel).filter_by(biz_id="friend-frozen").count()
+
+
+def _seed_legacy_friend_approval(w):
     with w.db.orm_session() as session:
         legacy = WorkOrderModel(
             work_order_no="WOLEGACYFRIEND",
@@ -289,8 +326,13 @@ def test_friend_approval_retry_reuses_legacy_row_without_dedup_key(world):
                 env="dev",
             )
         )
-        legacy_id = legacy.id
+        return legacy.id
 
+
+def test_friend_approval_retry_reuses_legacy_row_without_dedup_key(world):
+    """Existing work orders with the same approver set remain actionable."""
+    w = world
+    legacy_id = _seed_legacy_friend_approval(w)
     retry = _friend_approval_event(w, biz_id="friend-legacy")
     assert retry.work_order_id == legacy_id
     assert retry.status is WorkOrderEventStatus.PENDING
@@ -300,6 +342,56 @@ def test_friend_approval_retry_reuses_legacy_row_without_dedup_key(world):
             session.query(WorkOrderModel).filter_by(biz_id="friend-legacy").count()
             == 1
         ), "legacy row must be reused instead of creating a deploy-window duplicate"
+
+
+def test_friend_approval_does_not_reuse_legacy_with_only_overlapping_approver(world):
+    legacy_id = _seed_legacy_friend_approval(world)
+    first = _friend_approval_event(world, biz_id="friend-legacy", approvers=["owner-1", "owner-2"])
+    retry = _friend_approval_event(world, biz_id="friend-legacy", approvers=[" owner-2 ", "owner-1", "owner-1"])
+    assert first.work_order_id != legacy_id
+    assert retry.work_order_id == first.work_order_id
+    assert retry.notification_ids == first.notification_ids
+    with world.db.orm_session() as session:
+        assert {row.approver_user_id for row in session.query(WorkOrderApproverModel).filter_by(
+            work_order_id=first.work_order_id
+        )} == {"owner-1", "owner-2"}
+    old_retry = _friend_approval_event(world, biz_id="friend-legacy")
+    assert old_retry.work_order_id == legacy_id
+
+
+def test_persistent_sqlite_bootstrap_upgrades_legacy_work_orders(world):
+    legacy_id = _seed_legacy_friend_approval(world)
+    db = CommunitySqliteDatabase(f"sqlite:///{world.path}")
+    try:
+        # Reconstruct the previous layout while retaining actual historical
+        # approval and notification rows and the other production columns.
+        with db._engine.begin() as conn:
+            ddl = conn.exec_driver_sql(
+                "SELECT sql FROM sqlite_master WHERE name = 'ac_work_order'"
+            ).scalar_one()
+            legacy_ddl = "\n".join(
+                line for line in ddl.splitlines() if "dedup_key" not in line
+            )
+            legacy_ddl = re.sub(r",\s*\)$", "\n)", legacy_ddl)
+            conn.exec_driver_sql("ALTER TABLE ac_work_order RENAME TO modern_work_order")
+            conn.exec_driver_sql(legacy_ddl)
+            columns = ", ".join(c["name"] for c in inspect(conn).get_columns("ac_work_order"))
+            conn.exec_driver_sql(
+                f"INSERT INTO ac_work_order ({columns}) SELECT {columns} FROM modern_work_order"
+            )
+            conn.exec_driver_sql("DROP TABLE modern_work_order")
+        asyncio.run(db.bootstrap())
+        asyncio.run(db.bootstrap())  # restarts must be idempotent
+        retry = _friend_approval_event(world, biz_id="friend-legacy")
+        assert retry.work_order_id == legacy_id
+        first = _friend_approval_event(world, biz_id="friend-after-upgrade")
+        assert _friend_approval_event(world, biz_id="friend-after-upgrade").work_order_id == first.work_order_id
+        indexes = inspect(db._engine).get_indexes("ac_work_order")
+        unique = next(i for i in indexes if i["name"] == "uk_work_order_dedup_key")
+        assert unique["unique"]
+        assert unique["column_names"] == ["avernet_tenant", "dedup_key", "env"]
+    finally:
+        db._engine.dispose()
 
 
 def test_friend_approval_retry_does_not_reopen_decided_work_order(world):

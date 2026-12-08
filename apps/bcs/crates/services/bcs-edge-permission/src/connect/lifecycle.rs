@@ -447,91 +447,20 @@ impl ConnectService for DbConnectService {
         let caller_kind = actor_kind_of(&caller);
         let target_kind = actor_kind_of(&to_bot);
 
-        // Serialization point with cancel/reject: claim the row with a
-        // conditional Pending → Approved transition BEFORE creating any edge.
-        // If a cancel won the race, `claimed` is false and no edge is built.
-        let claimed = self
-            .requests
-            .decide(
-                req.request_id.as_str(),
-                &self.env,
-                RequestStatus::Pending,
-                RequestStatus::Approved,
-                decider,
-                None,
-            )
-            .await?;
-        if !claimed {
-            return self.approval_lost_race(&req.request_id, decider).await;
-        }
-
-        // Build the edge(s) ONLY (no snapshot request rows — the pending row
-        // is decided in place, avoiding duplicate request records).
-        let (edge_ids, _default_refs) = match self
-            .build_connect_edges(&caller, &to_bot, caller_kind, target_kind)
-            .await
-        {
-            Ok(built) => built,
-            Err(err) => {
-                // Restore the claim so a transient edge-creation failure does
-                // not leave an Approved request with no friend edge.
-                if let Err(rollback) = self
-                    .requests
-                    .decide(
-                        req.request_id.as_str(),
-                        &self.env,
-                        RequestStatus::Approved,
-                        RequestStatus::Pending,
-                        decider,
-                        Some("approval rolled back after edge build failure"),
-                    )
-                    .await
-                {
-                    warn!(
-                        error = %rollback,
-                        request_id = %req.request_id,
-                        "approval claim rollback failed"
-                    );
-                }
-                return Err(err);
-            }
+        self.profiles.ensure_default_profile(&to_bot, &self.env).await?;
+        let target_default = self.default_profile_id_of(&to_bot).await?;
+        let reverse_default = if caller_kind == ActorKind::Bot && target_kind == ActorKind::Bot {
+            self.profiles.ensure_default_profile(&caller, &self.env).await?;
+            Some(self.default_profile_id_of(&caller).await?)
+        } else {
+            None
         };
-
-        // Backfill the forward edge id now that the claim owns the row.
-        let forward_edge = edge_ids.first().cloned();
-        if let Some(eid) = forward_edge.as_ref() {
-            self.requests
-                .backfill_edge_id(req.request_id.as_str(), &self.env, *eid)
-                .await?;
-        }
-
-        // §4.1: a single accept on a Bot↔Bot connect approves BOTH requests
-        // together. If this is a Bot↔Bot connect, find the reverse pending
-        // request (to_bot→caller) and approve it + backfill the reverse edge.
-        if caller_kind == ActorKind::Bot && target_kind == ActorKind::Bot {
-            let reverse_edge = edge_ids.get(1).cloned();
-            let reverse_pending = self.find_pending_connect(&to_bot, &caller).await?;
-            for r in reverse_pending {
-                let transitioned = self
-                    .requests
-                    .decide(
-                        r.request_id.as_str(),
-                        &self.env,
-                        RequestStatus::Pending,
-                        RequestStatus::Approved,
-                        decider,
-                        None,
-                    )
-                    .await?;
-                if transitioned {
-                    if let Some(eid) = reverse_edge.as_ref() {
-                        self.requests
-                            .backfill_edge_id(r.request_id.as_str(), &self.env, *eid)
-                            .await?;
-                    }
-                }
-            }
-        }
+        let Some(edge_ids) = self.requests
+            .approve_connect(&req, decider, target_default, reverse_default)
+            .await?
+        else {
+            return self.approval_lost_race(&req.request_id, decider).await;
+        };
 
         // 11b: best-effort friend-auth-sync grant trigger (manual approve,
         // human→bot). The inbound principal (owner doing the approving) is
@@ -766,6 +695,10 @@ impl ConnectService for DbConnectService {
         target: &str,
         request_auth: Option<RequestAuthHeaders>,
     ) -> ServiceResult<Vec<u64>> {
+        // Cancel pending requests before scanning edges: a winning approval
+        // has already committed its edges when its Pending CAS can no longer win.
+        self.clear_pending_connects_between(caller, target).await?;
+
         // D12 friend edges are `grant_ref_id == target.default` (caller→target)
         // or `grant_ref_id == caller.default` (target→caller, Bot↔Bot). Revoke
         // exactly those friend edges; leave other (profile/rules) edges alone.
@@ -846,12 +779,6 @@ impl ConnectService for DbConnectService {
         // request that the owner directly approves; this direct-revoke path is
         // sufficient for T13. The revoke-request flow can layer on later.
 
-        // Clear residual pending Connect requests in both directions. An
-        // unfriend leaves those rows undecidable — the friendship they were
-        // waiting on is gone — and they block a fresh re-apply by letting the
-        // create dedup branch short-circuit.
-        self.clear_pending_connects_between(caller, target).await?;
-
         // Reverse-sync (coexistence): drop the legacy friendship mirror for
         // unfriends so stale rows cannot keep legacy readers open.
         self.writeback_remove_friendship(caller, target).await?;
@@ -879,6 +806,8 @@ impl ConnectService for DbConnectService {
         // the token transitions nothing and returns an empty set, so two
         // interleaved removals cannot each revoke one direction and both
         // notify (review 4693070938).
+        self.clear_pending_connects_between(first, second).await?;
+
         let mut candidates: Vec<u64> = Vec::new();
         if let Some(second_default) = self
             .edge_grants
@@ -950,13 +879,6 @@ impl ConnectService for DbConnectService {
 
         // Reverse-sync (coexistence): drop the legacy friendship mirror.
         self.writeback_remove_friendship(first, second).await?;
-
-        // Owner-initiated removal is another unfriend entry point: clear any
-        // pending Connect requests between the pair exactly like
-        // `revoke_friend`, otherwise they survive the removal and block a
-        // fresh re-apply. Runs even when this call lost the edge race so a
-        // concurrent winner still leaves no undecidable rows behind.
-        self.clear_pending_connects_between(first, second).await?;
 
         // No real transition → silent no-op (idempotent re-remove / lost
         // race): a notice would lie about a removal that did not happen.

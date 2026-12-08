@@ -58,6 +58,9 @@ impl PermissionRequestRepoPort for NoopPermissionRequestRepo {
     ) -> ServiceResult<bool> {
         Ok(true)
     }
+    async fn approve_connect(
+        &self, _: &PermissionRequest, _: &str, _: u64, _: Option<u64>,
+    ) -> ServiceResult<Option<Vec<u64>>> { Ok(None) }
     async fn backfill_edge_id(&self, _: &str, _: &str, _: u64) -> ServiceResult<()> { Ok(()) }
 }
 

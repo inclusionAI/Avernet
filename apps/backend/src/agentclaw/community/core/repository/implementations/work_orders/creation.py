@@ -7,7 +7,9 @@ import json
 from datetime import datetime, timezone
 from uuid import uuid4
 
+from sqlalchemy import or_
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
 
 from agentclaw.community.core.spaces.repository.models import (
     SpaceMemberModel,
@@ -137,30 +139,7 @@ class _WorkOrderCreationRepository:
             .one_or_none()
         )
         if row is None:
-            # Rollout compatibility: pending friend work orders created before
-            # the migration have no digest yet. Reuse the oldest matching row
-            # instead of minting a duplicate during the deploy window. The
-            # notification identifies the source event type; the overlapping
-            # approver keeps this scoped to the same owner-facing item.
-            row = (
-                db.query(self._WorkOrder)
-                .join(
-                    self._Notification,
-                    self._Notification.work_order_id == self._WorkOrder.id,
-                )
-                .filter(
-                    self._WorkOrder.biz_type == WorkOrderBizType.BOT_FRIEND.value,
-                    self._WorkOrder.biz_id == biz_id,
-                    self._WorkOrder.dedup_key.is_(None),
-                    self._WorkOrder.env == env,
-                    self._Notification.event_type == event_type,
-                    self._Notification.recipient_user_id.in_(approver_user_ids),
-                    self._Notification.env == env,
-                )
-                .order_by(self._WorkOrder.id.asc())
-                .with_for_update()
-                .first()
-            )
+            row = self._find_legacy_friend_approval(db, biz_id, event_type, approver_user_ids, env)
         if row is None:
             return None
         notification_ids = [
@@ -181,6 +160,78 @@ class _WorkOrderCreationRepository:
             notification_ids=notification_ids,
             status=self._event_status_for_existing(row.status),
         )
+
+    def _find_legacy_friend_approval(
+        self, db: Session, biz_id: str, event_type: str, approver_user_ids: list[str], env: str
+    ) -> WorkOrderModel | None:
+        # Legacy rows have no digest. Compare the entire normalized approver
+        # set in Python so equality agrees with the digest on every dialect,
+        # regardless of SQL collation or whitespace handling.
+        approvers = {user.strip() for user in approver_user_ids if user.strip()}
+        event = db.query(self._Notification.id).filter(
+            self._Notification.work_order_id == self._WorkOrder.id,
+            self._Notification.event_type == event_type,
+            self._Notification.env == env,
+        ).correlate(self._WorkOrder).exists()
+        candidates = db.query(self._WorkOrder).filter(
+            self._WorkOrder.biz_type == WorkOrderBizType.BOT_FRIEND.value,
+            self._WorkOrder.biz_id == biz_id,
+            self._WorkOrder.dedup_key.is_(None),
+            self._WorkOrder.env == env,
+            event,
+        ).order_by(self._WorkOrder.id).with_for_update()
+        last_id = 0
+        while page := candidates.filter(self._WorkOrder.id > last_id).limit(32).all():
+            assigned: dict[int, set[str]] = {order.id: set() for order in page}
+            for order_id, user in db.query(
+                self._Approver.work_order_id, self._Approver.approver_user_id
+            ).filter(
+                self._Approver.work_order_id.in_(assigned), self._Approver.env == env
+            ).with_for_update():
+                if user.strip():
+                    assigned[order_id].add(user.strip())
+            for order in page:
+                if assigned[order.id] == approvers:
+                    return order
+            last_id = page[-1].id
+        return None
+
+    @staticmethod
+    def _lock_friend_target_bots(query, target: str | None, recipients: set[str]):
+        from agentclaw.community.core.bot_management.bcn_identity import bcn_bot_reference
+        from agentclaw.community.plugin_api.models import BotModel
+
+        # Lock by the shared BCN address contract, including retained
+        # personal-to-service provider references. The suffix is not evidence
+        # of who currently owns the Bot.
+        bots = []
+        if target:
+            bot_id, qualified, locator = target.rpartition(":")
+            if not qualified:
+                bots = query.filter(BotModel.bot_id == target).order_by(
+                    BotModel.id
+                ).limit(2).with_for_update().all()
+                if len(bots) == 1:
+                    return bots
+            elif bot_id and locator:
+                by_id = query.filter(BotModel.bot_id == bot_id).order_by(BotModel.id)
+                bots = by_id.filter(or_(
+                    BotModel.entity_id == locator, BotModel.owner_id == locator
+                )).limit(2).with_for_update().all()
+                if not bots and bot_id != "default":
+                    bots = by_id.limit(2).with_for_update().all()
+                if len(bots) == 1:
+                    bot = bots[0]
+                    try:
+                        if bcn_bot_reference(bot.to_dict()) == target:
+                            return bots
+                    except (TypeError, ValueError):
+                        pass  # Keep the candidate fenced even if its metadata is invalid.
+        # A missing, stale or ambiguous address does not prove mutability.
+        # Keep the historical recipient fence, in addition to any candidates.
+        return bots + query.filter(BotModel.owner_id.in_(recipients)).order_by(
+            BotModel.id
+        ).with_for_update().all()
 
     def create_work_order_event(
         self,
@@ -224,21 +275,13 @@ class _WorkOrderCreationRepository:
                     BotModel.env == env, BotModel.is_delete == 0
                 )
                 if biz_type == "BOT_COLLABORATOR":
-                    query = query.filter(BotModel.bot_id == biz_id)
+                    bots = query.filter(BotModel.bot_id == biz_id).with_for_update().all()
                 else:
-                    # The target Bot is the serialization token for friend
-                    # applications: concurrent replays of the same request
-                    # queue on this row before the dedup read below.
-                    target_bot_id = self._target_bot_id_from_biz_data(biz_data)
-                    if target_bot_id:
-                        query = query.filter(BotModel.bot_id == target_bot_id)
-                    else:
-                        query = query.filter(
-                            BotModel.owner_id.in_(
-                                set(approver_user_ids + recipient_user_ids)
-                            )
-                        )
-                for bot in query.with_for_update().all():
+                    target = self._target_bot_id_from_biz_data(biz_data)
+                    bots = self._lock_friend_target_bots(
+                        query, target, set(approver_user_ids + recipient_user_ids)
+                    )
+                for bot in bots:
                     assert_bot_mutable({"ext": bot.ext})
             if (
                 event_category is NotificationCategory.APPROVAL

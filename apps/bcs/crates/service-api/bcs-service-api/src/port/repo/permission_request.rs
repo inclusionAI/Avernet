@@ -65,6 +65,17 @@ pub trait PermissionRequestRepoPort: Send + Sync {
         decision_reason: Option<&str>,
     ) -> ServiceResult<bool>;
 
+    /// Atomically transition a Pending Connect, write its friend edge(s), and
+    /// approve/backfill any Pending reverse rows when a reverse edge is needed.
+    /// `None` means the Pending claim lost; it must not write any edges.
+    async fn approve_connect(
+        &self,
+        request: &PermissionRequest,
+        decider: &str,
+        target_default: u64,
+        reverse_default: Option<u64>,
+    ) -> ServiceResult<Option<Vec<u64>>>;
+
     /// Back-fill `edge_id` after approval creates the edge.
     async fn backfill_edge_id(&self, request_id: &str, env: &str, edge_id: u64) -> ServiceResult<()>;
 }

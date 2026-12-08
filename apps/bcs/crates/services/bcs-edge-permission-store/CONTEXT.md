@@ -22,6 +22,11 @@
   revocation, friend dual-write reads), carrying the new
   `(from_id, to_id, env, grant_kind, grant_ref_id)` unique key and the
   one-approved-owner-per-Bot uniqueness from migration 033/034.
+- `DbPermissionRequestStore` for Connect approvals: a conditional Pending
+  transition, friend-edge upserts and request edge IDs (including a Bot↔Bot
+  reverse request) commit together. A lost claim short-circuits before writing
+  edges; a database error rolls the transaction back. Default-profile setup,
+  legacy mirroring and external notifications are outside this transaction.
 - A MySQL conformance surface for the authority contracts
   (`tests/authority_mysql.rs`, executed explicitly by CI with an
   injected fresh `BCS_TEST_MYSQL_URL`); SQLite runs the same harnesses

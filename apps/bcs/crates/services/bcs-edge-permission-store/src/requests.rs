@@ -1,5 +1,6 @@
 //! Permission request SQL persistence.
 use super::*;
+use bcs_db_api::{DbTransactionParam, DbTransactionStep, DbTransactionStepResult};
 
 /// DB-backed `PermissionRequestRepoPort` implementation (T9).
 ///
@@ -58,6 +59,29 @@ impl DbPermissionRequestStore {
             warn!(operation, error = %err, "db_permission_request: query failed");
             service_db_error(operation, err)
         })
+    }
+
+    fn approve_edge_steps(
+        &self,
+        steps: &mut Vec<DbTransactionStep>,
+        env: &str,
+        from: &str,
+        to: &str,
+        profile_id: u64,
+    ) -> usize {
+        steps.push(DbTransactionStep::Execute(DbStatement::with_params(
+            DbEdgeGrantStore::insert_grant_sql(self.flavor),
+            vec![env.into(), from.into(), to.into(), "permission_profile".into(),
+                 profile_id.into(), DbValue::Null, "approved".into(), "any".into(), DbValue::Null],
+        )));
+        let index = steps.len();
+        // Read back by the upsert key: a reactivated row keeps its original id.
+        steps.push(DbTransactionStep::Query(DbStatement::with_params(
+            "SELECT id FROM edge_grants WHERE env = ? AND from_id = ? AND to_id = ? \
+             AND grant_kind = 'permission_profile' AND grant_ref_id = ?",
+            vec![env.into(), from.into(), to.into(), profile_id.into()],
+        )));
+        index
     }
 
     /// Idempotent INSERT on auto-increment PK `id`.
@@ -345,11 +369,7 @@ impl PermissionRequestRepoPort for DbPermissionRequestStore {
     ) -> ServiceResult<bool> {
         // Conditional status transition (compare-and-set). The WHERE clause
         // pins the current status so a concurrent decision cannot be
-        // overwritten: the loser observes zero affected rows and re-reads the
-        // winner's terminal state. decided_at is a DB-managed timestamp.
-        // `status` is bound several times so a transition back to Pending
-        // (the approval rollback path) clears the decision snapshot instead of
-        // leaving a stale decided_by/decided_at on a pending row.
+        // overwritten. Only terminal states carry decision metadata.
         let result = self
             .execute_result(
                 "decide_request",
@@ -382,6 +402,61 @@ impl PermissionRequestRepoPort for DbPermissionRequestStore {
             )
             .await?;
         Ok(result.affected_rows > 0)
+    }
+
+    async fn approve_connect(
+        &self,
+        request: &PermissionRequest,
+        decider: &str,
+        target_default: u64,
+        reverse_default: Option<u64>,
+    ) -> ServiceResult<Option<Vec<u64>>> {
+        let env = request.env.as_str();
+        let request_id = request.request_id.as_str();
+        let from = request.from_id.as_str();
+        let to = request.to_id.as_str();
+        // A failed claim exits before any writes; a later failure rolls back
+        // this claim, both edges and every request update together.
+        let mut steps = vec![DbTransactionStep::Execute(DbStatement::with_params(
+            "UPDATE permission_requests SET status = 'approved', decided_by = ?, \
+             decision_reason = NULL, decided_at = CURRENT_TIMESTAMP, gmt_modified = CURRENT_TIMESTAMP \
+             WHERE request_id = ? AND env = ? AND request_kind = 'connect' AND status = 'pending'",
+            vec![decider.into(), request_id.into(), env.into()],
+        ).with_transaction_stop_on_no_rows())];
+        let forward = self.approve_edge_steps(&mut steps, env, from, to, target_default);
+        steps.push(DbTransactionStep::Execute(DbStatement::with_transaction_params(
+            "UPDATE permission_requests SET edge_id = ? WHERE request_id = ? AND env = ?",
+            vec![DbTransactionParam::query_result(forward, 0, "id"),
+                 DbTransactionParam::value(request_id), DbTransactionParam::value(env)],
+        )));
+        let reverse = reverse_default.map(|profile_id| {
+            let reverse = self.approve_edge_steps(&mut steps, env, to, from, profile_id);
+            steps.push(DbTransactionStep::Execute(DbStatement::with_transaction_params(
+                "UPDATE permission_requests SET edge_id = ?, status = 'approved', decided_by = ?, \
+                 decision_reason = NULL, decided_at = CURRENT_TIMESTAMP, gmt_modified = CURRENT_TIMESTAMP \
+                 WHERE env = ? AND from_id = ? AND to_id = ? AND request_kind = 'connect' AND status = 'pending'",
+                vec![DbTransactionParam::query_result(reverse, 0, "id"),
+                     DbTransactionParam::value(decider), DbTransactionParam::value(env),
+                     DbTransactionParam::value(to), DbTransactionParam::value(from)],
+            )));
+            reverse
+        });
+        let results = self.db.transaction(steps).await.map_err(|err| {
+            warn!(error = %err, "db_permission_request: approve_connect failed");
+            service_db_error("approve_connect", err)
+        })?;
+        if matches!(results.first(), Some(DbTransactionStepResult::Executed(result)) if result.affected_rows == 0) {
+            return Ok(None);
+        }
+        let edges = std::iter::once(forward).chain(reverse).map(|index| {
+            match results.get(index) {
+                Some(DbTransactionStepResult::Rows(rows)) => rows.first(),
+                _ => None,
+            }
+            .ok_or_else(|| ServiceError::InternalError("approval did not return an edge".into()))
+            .and_then(|row| required_u64(row, "id"))
+        }).collect::<ServiceResult<Vec<_>>>()?;
+        Ok(Some(edges))
     }
 
     async fn backfill_edge_id(

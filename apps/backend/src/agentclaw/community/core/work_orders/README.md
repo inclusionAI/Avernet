@@ -63,6 +63,24 @@ reconciliation rather than falsely reporting FAILED. An external side effect
 cannot be rolled back by the local database transaction.
 Unregistered event types keep the existing local-only approval behavior.
 
+## Friend-approval retries
+
+A MANUAL `BOT_FRIEND` retry reuses the same order and notification IDs for
+an exact match of event, request ID and normalized approver set within the
+same tenant and environment. It does not reopen decided orders. For legacy
+rows without a digest, reuse the oldest row with the same complete approver
+set. The intake locks the addressed Bot and checks the owner-handoff freeze;
+the lookup uses the canonical provider reference (normally `bot_id:entity_id`
+for service Bots, including a retained reference after conversion). If no
+unique local Bot can be resolved, the intake also checks active Bots belonging
+to the named recipients.
+
+For existing MySQL stores, apply the work-order dedup SQL before deploying the
+new application code. Persistent community SQLite with schema bootstrap enabled
+adds the missing nullable column and unique index in one write transaction;
+operator-managed stores must provide the same schema themselves. No backfill
+is required.
+
 ## AUTO events and result recipients
 
 Both `POST /openapi/v1/bots/work-orders/events` and

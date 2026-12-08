@@ -929,6 +929,19 @@ use super::*;
             }
         }
 
+        async fn approve_connect(
+            &self,
+            request: &PermissionRequest,
+            decider: &str,
+            target_default: u64,
+            reverse_default: Option<u64>,
+        ) -> ServiceResult<Option<Vec<u64>>> {
+            match self.mode {
+                LostRace::ApproveTo(_) | LostRace::ApproveMissing => Ok(None),
+                _ => self.inner.approve_connect(request, decider, target_default, reverse_default).await,
+            }
+        }
+
         async fn backfill_edge_id(
             &self,
             request_id: &str,
@@ -1102,79 +1115,51 @@ use super::*;
     /// Edge creation is a separate store call from the approval claim. When it
     /// fails, the Pending→Approved claim must be rolled back so the request is
     /// not left Approved with no friend edge.
-    struct FailingInsertEdgeRepo {
-        inner: Arc<dyn EdgeGrantRepoPort>,
-    }
+    #[tokio::test]
+    async fn failed_reverse_edge_leaves_no_partial_approval() {
+        let (eg, pp, rq, bc, db) = assemble().await;
+        let from = "x:atomic_from";
+        let to = "x:atomic_to";
+        seed_bot(&db, from, "protected", "protected", "APPROVAL", "online", Some("85021")).await;
+        seed_bot(&db, to, "protected", "protected", "APPROVAL", "online", Some("85020")).await;
+        let svc = service(&eg, &pp, &rq, &bc);
+        let pending = svc.create_connect(from, to, None, None).await.unwrap();
+        assert_eq!(pending.status, ConnectStatus::Pending);
+        assert_eq!(pending.request_ids.len(), 2);
+        db.execute(DbStatement::new(
+            "CREATE TRIGGER fail_reverse_edge BEFORE INSERT ON edge_grants \
+             WHEN NEW.from_id = 'x:atomic_to' BEGIN SELECT RAISE(ABORT, 'test reverse insert failure'); END",
+        )).await.unwrap();
 
-    #[async_trait]
-    impl EdgeGrantRepoPort for FailingInsertEdgeRepo {
-        async fn list_active_grants(&self, from: &str, to: &str, env: &str) -> Vec<EdgeGrant> {
-            self.inner.list_active_grants(from, to, env).await
+        assert!(svc.approve(&pending.request_ids[0], "85020", None).await.is_err());
+        for id in &pending.request_ids {
+            let request = rq.get(id, "dev").await.unwrap();
+            assert_eq!(request.status, RequestStatus::Pending);
+            assert_eq!(request.edge_id, None);
+            assert_eq!(request.decided_at, None);
         }
+        assert!(eg.list_active_grants(from, to, "dev").await.is_empty());
+        assert!(eg.list_active_grants(to, from, "dev").await.is_empty());
 
-        async fn is_authorized(&self, from: &str, to: &str, env: &str) -> bool {
-            self.inner.is_authorized(from, to, env).await
-        }
-
-        async fn has_friend_edge(&self, x: &str, y: &str, env: &str) -> bool {
-            self.inner.has_friend_edge(x, y, env).await
-        }
-
-        async fn list_friends(&self, actor: &str, env: &str) -> Vec<String> {
-            self.inner.list_friends(actor, env).await
-        }
-
-        async fn list_friends_paginated(
-            &self,
-            actor: &str,
-            env: &str,
-            query: FriendListQuery,
-        ) -> ServiceResult<bcs_service_api::port::repo::edge_grant::FriendIdsPage> {
-            self.inner.list_friends_paginated(actor, env, query).await
-        }
-
-        async fn insert_grant(&self, _grant: EdgeGrant) -> ServiceResult<u64> {
-            Err(ServiceError::InternalError(
-                "edge insert unavailable".to_string(),
-            ))
-        }
-
-        async fn revoke_grant(&self, edge_id: u64, env: &str) -> ServiceResult<()> {
-            self.inner.revoke_grant(edge_id, env).await
-        }
-
-        async fn get_default_profile_id(&self, bot_id: &str, env: &str) -> Option<u64> {
-            self.inner.get_default_profile_id(bot_id, env).await
+        db.execute(DbStatement::new("DROP TRIGGER fail_reverse_edge")).await.unwrap();
+        let edges = svc.approve(&pending.request_ids[0], "85020", None).await.unwrap();
+        assert_eq!(edges.len(), 2);
+        for (id, edge) in pending.request_ids.iter().zip(&edges) {
+            let request = rq.get(id, "dev").await.unwrap();
+            assert_eq!(request.status, RequestStatus::Approved);
+            assert_eq!(request.edge_id, Some(*edge));
         }
     }
 
     #[tokio::test]
-    async fn approve_edge_build_failure_rolls_back_pending_claim() {
-        let (eg, pp, rq, bc, db) = assemble().await;
-        seed_bot(&db, "x:rollback", "protected", "protected", "APPROVAL", "online", Some("85020")).await;
-        let pending = service(&eg, &pp, &rq, &bc)
-            .create_connect("human_1", "x:rollback", None, None)
-            .await
-            .expect("manual connect → pending");
-        let rid = pending.request_ids[0].clone();
-
-        let failing: Arc<dyn EdgeGrantRepoPort> =
-            Arc::new(FailingInsertEdgeRepo { inner: eg.clone() });
-        let svc = service(&failing, &pp, &rq, &bc);
-        let err = svc
-            .approve(&rid, "85020", None)
-            .await
-            .expect_err("edge insertion failure must surface");
-        assert!(
-            matches!(err, ServiceError::InternalError(_)),
-            "unexpected edge-build error: {err:?}"
-        );
-
-        let after = rq.get(&rid, "dev").await.expect("request present");
-        assert_eq!(
-            after.status,
-            RequestStatus::Pending,
-            "failed edge build must restore the Pending claim"
-        );
-        assert!(!eg.has_friend_edge("human_1", "x:rollback", "dev").await);
+    async fn concurrent_approve_retries_return_the_committed_edge() {
+        let (eg, pp, rq, bc, rid) = pending_human_request("committed_edge").await;
+        let svc = service(&eg, &pp, &rq, &bc);
+        let (first, second) = tokio::join!(svc.approve(&rid, "85020", None), svc.approve(&rid, "85020", None));
+        let stored = rq.get(&rid, "dev").await.unwrap();
+        assert_eq!(stored.status, RequestStatus::Approved);
+        let edge = stored.edge_id.expect("approval commits its edge id");
+        assert_eq!(first.unwrap(), vec![edge]);
+        assert_eq!(second.unwrap(), vec![edge]);
+        assert!(eg.has_friend_edge("human_1", "x:committed_edge", "dev").await);
     }
