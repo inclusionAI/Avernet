@@ -8,11 +8,25 @@ from pydantic import BaseModel, ConfigDict, Field
 
 
 class RunReviewBody(BaseModel):
+    """Record the current Bot owner's approval or rejection for one candidate revision."""
+
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
-    decision: Literal["approve", "reject"]
-    reason: str = Field(min_length=1, max_length=1000)
-    revision: str = Field(pattern=r"^sha256:[0-9a-f]{64}$")
-    expected_parent: str = Field(pattern=r"^sha256:[0-9a-f]{64}$")
+    decision: Literal["approve", "reject"] = Field(
+        description="Owner review decision: approve to start Genome promotion, or reject without applying."
+    )
+    reason: str = Field(
+        min_length=1,
+        max_length=1000,
+        description="Auditable review reason recorded with the decision.",
+    )
+    revision: str = Field(
+        pattern=r"^sha256:[0-9a-f]{64}$",
+        description="Candidate Genome revision digest being approved or rejected.",
+    )
+    expected_parent: str = Field(
+        pattern=r"^sha256:[0-9a-f]{64}$",
+        description="Expected current Active Genome revision digest required before promotion.",
+    )
 
 
 class RunConflict(Exception):

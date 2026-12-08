@@ -211,6 +211,7 @@ _OWNER_ADDRESSED_ELSEWHERE = {
     ("get", "/openapi/v1/bots/{bot_id}/evolution/runs"),
     ("get", "/openapi/v1/bots/{bot_id}/evolution/runs/{run_id}"),
     ("post", "/openapi/v1/bots/{bot_id}/evolution/runs/{run_id}:cancel"),
+    ("post", "/openapi/v1/bots/{bot_id}/evolution/runs/{run_id}/review"),
     ("get", "/openapi/v1/bots/{bot_id}/evolution/runs/{run_id}/candidates"),
     ("get", "/openapi/v1/bots/{bot_id}/evolution/runs/{run_id}/evidence"),
     ("get", "/openapi/v1/bots/{bot_id}/evolution/runs/{run_id}/strategy-output"),
