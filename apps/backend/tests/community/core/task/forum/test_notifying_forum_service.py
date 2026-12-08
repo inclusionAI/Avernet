@@ -191,6 +191,46 @@ def test_lowercase_reply_author_type_resolves_bot_name_end_to_end() -> None:
     ]
 
 
+def test_lowercase_reply_author_type_suppresses_bot_self_notification_end_to_end() -> None:
+    """A lowercase ``author_type`` must not bypass the self-notification guard."""
+
+    class NoNotices:
+        def merge_notice(self, **kwargs):
+            pytest.fail("a Bot reply to its own topic must not notify")
+
+    class BotRepository:
+        def get_by_id_and_owner(self, bot_id: str, owner_id: str):
+            if (bot_id, owner_id) == ("writing_bot", "900001"):
+                return {"owner_id": "900001", "bot_name": "写作助手"}
+            return None
+
+        def get_unique_by_id(self, bot_id: str):
+            return None
+
+    topic = ForumTopicRecord(
+        topic_id="topic-1",
+        author_type="BOT",
+        author_id="writing_bot:900001",
+        title="Topic",
+        body="Body",
+        status="OPEN",
+        analysis=ForumTopicAnalysisRecord(),
+        created_at=_NOW,
+        updated_at=_NOW,
+        topic_type="DISCUSSION",
+    )
+    repository = FakeForumRepository(topic=topic)
+    publisher = ForumNotificationPublisher(NoNotices(), BotRepository())
+
+    NotifyingForumService(repository, publisher).create_reply(
+        topic_id="topic-1",
+        author_type="bot",
+        author_id="writing_bot:900001",
+        client_request_id="request-id",
+        body="Reply",
+    )
+
+
 def test_notifying_forum_service_ignores_idempotent_replay() -> None:
     notifications = FakeNotifications(notices=[])
     repository = FakeForumRepository(topic=_topic(), created=False)
