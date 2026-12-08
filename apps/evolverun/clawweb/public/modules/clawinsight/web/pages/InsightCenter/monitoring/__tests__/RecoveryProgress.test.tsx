@@ -7,6 +7,8 @@ afterEach(cleanup);
 type Task = Extract<RecoverySummary, { kind: 'task' }>;
 const task: Task = { kind: 'task', taskId: 'example', phase: 'verify', status: 'completed', effect: 'unknown', effectSource: 'none', completionReason: null };
 it.each<[Partial<Task>, string, string]>([
+  [{ status: 'canceled', completionReason: 'owner_timeout' }, '自愈已过期', 'neutral'],
+  [{ status: 'canceled', completionReason: 'owner_timeout', effect: 'recovered' }, '自愈已过期', 'neutral'],
   [{ completionReason: 'user_continued' }, '已让路', 'neutral'],
   [{ completionReason: 'no_recovery_needed' }, '无需自愈', 'neutral'],
   [{ completionReason: 'target_unavailable' }, '目标不可用', 'attention'],

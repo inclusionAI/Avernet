@@ -12,12 +12,12 @@ function task(): RecoveryTaskState {
       session_key: 'original', target: { entity_id: 'owner', bot_id: 'bot', env: 'prod', engine: 'OC' } } };
 }
 
-it('records a fixed 24-hour deadline without waking dormant waits in the writer release', () => {
+it('starts one 24-hour permission deadline and preserves it during scheduler refreshes', () => {
   const waiting = requestOwnerCooperation(task(), { reason: 'permission', summary: 'Permission needed',
     instructions: 'Grant the original permission', evidence_ids: ['e1'] }, 'request-1', 1000);
   expect(waiting.ownerDeadlineAt).toBe(86401000);
-  expect(nextRecoveryMaintenance(waiting, 'free', null, null, 2000)).toBeNull();
-  expect(nextRecoveryMaintenance(waiting, 'free', null, null, 86401001)).toBeNull();
+  expect(nextRecoveryMaintenance(waiting, 'free', null, null, 2000)).toEqual({ at: 86401000, kind: 'owner_expiry' });
+  expect(nextRecoveryMaintenance(waiting, 'free', null, null, 86401001)).toEqual({ at: 86401001, kind: 'owner_expiry' });
   expect(waiting.ownerDeadlineAt).toBe(86401000);
   expect(confirmOwnerRequest(waiting, 'request-1', 'owner', 'Done', 3000)).toMatchObject({ status: 'running', ownerDeadlineAt: null });
 });
@@ -32,7 +32,7 @@ it('keeps execution exit checks ahead of a later Owner deadline', () => {
   const value = { ...task(), status: 'waiting_owner' as const, ownerDeadlineAt: 86400000,
     execution: { executionId: 'exec', state: 'ended' } as RecoveryTaskState['execution'] };
   expect(nextRecoveryMaintenance(value, 'releasing', null, null, 1000)).toEqual({ at: 31000, kind: 'normal' });
-  expect(nextRecoveryMaintenance(value, 'free', null, null, 32000)).toBeNull();
+  expect(nextRecoveryMaintenance(value, 'free', null, null, 32000)).toEqual({ at: 86400000, kind: 'owner_expiry' });
 });
 
 it('classifies terminal work as cleanup and retains every later obligation', () => {

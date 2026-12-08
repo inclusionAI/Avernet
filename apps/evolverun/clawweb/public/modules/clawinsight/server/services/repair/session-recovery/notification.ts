@@ -59,7 +59,7 @@ export class SessionRecoveryNotifier implements RecoveryTaskNotifier {
       // Clear the retired display field on partial updates to existing cards as well.
       status: "",
       confirm_visible: "true", confirm_enabled: String(canConfirm), confirm_status: canConfirm ? "normal" : "disabled",
-      confirm_label: request.status === "confirmed" ? "已处理" : "已处理，继续任务" };
+      confirm_label: request.status === "expired" ? "自愈已过期" : request.status === "confirmed" ? "已处理" : "已处理，继续任务" };
     const outTrackId = recoveryOwnerCardTrackId(task.taskId, environment);
     const startedAt = Date.now();
     logRepairEvent("session-recovery", "session_recovery_notification", "sending", context);
@@ -68,6 +68,13 @@ export class SessionRecoveryNotifier implements RecoveryTaskNotifier {
       templateId: config.template_id, callbackRouteKey: config.callback_route_key });
     logRepairEvent("session-recovery", "session_recovery_notification", "request_succeeded", { ...context,
       outcome: "succeeded", status: updateOnly ? "updated" : "delivered", elapsedMs: Date.now() - startedAt });
+    return true;
+  }
+
+  async notifyOwnerRequestExpired(taskId: string): Promise<boolean> {
+    if (!this.sender?.updateCard || !this.controlPlaneEnvironment) throw new Error("Owner card update unavailable");
+    await this.sender.updateCard({ outTrackId: recoveryOwnerCardTrackId(taskId, this.controlPlaneEnvironment),
+      cardParamMap: { confirm_enabled: "false", confirm_status: "disabled", confirm_label: "自愈已过期" } });
     return true;
   }
 

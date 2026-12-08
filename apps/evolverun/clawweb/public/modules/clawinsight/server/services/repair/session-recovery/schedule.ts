@@ -9,7 +9,7 @@ export type RecoveryMaintenanceCheck = { at: number; kind: RecoveryMaintenanceKi
 export type RecoveryScheduleState = Pick<RecoveryStoredTask, 'taskId' | 'request' | 'status' | 'phase' | 'version'
   | 'quotaPool' | 'controlPlaneEnvironment' | 'execution' | 'executionNo' | 'executionRetry'
   | 'effectWait' | 'effectResumeSlot' | 'observationDeadlineAt' | 'requiresFreshObservation'
-  | 'ownerDeadlineAt' | 'ownerCardExpiryUpdate'> & { publicBaseUrl?: string };
+  | 'ownerDeadlineAt' | 'ownerCardExpiryUpdate' | 'completionReason'> & { publicBaseUrl?: string };
 
 export function recoveryTaskFinished(task: Pick<RecoveryScheduleState, 'status'>): boolean {
   return ['completed', 'failed', 'canceled'].includes(task.status);
@@ -29,8 +29,8 @@ export function nextRecoveryMaintenance(task: RecoveryScheduleState, capacity: R
   const startAt = (at: number) => add(Math.max(at, retryAt ?? 0));
   if (capacity !== 'free' && task.execution) add(now + RECOVERY_CAPACITY_RETRY_MS);
   if (task.effectResumeSlot) add(now + RECOVERY_CAPACITY_RETRY_MS);
-  // Writer release records the fixed deadline without waking dormant Owner waits.
-  // The independent expiry consumer enables deadline projection with its classified scan.
+  if (task.status === 'waiting_owner' && typeof task.ownerDeadlineAt === 'number' && Number.isFinite(task.ownerDeadlineAt))
+    add(task.ownerDeadlineAt, 'owner_expiry');
   if (recoveryTaskFinished(task) && task.ownerCardExpiryUpdate) add(task.ownerCardExpiryUpdate.nextAttemptAt, 'cleanup');
   if (task.status === 'running') {
     if (task.executionRetry?.retryAt && task.execution?.state !== 'ended'
