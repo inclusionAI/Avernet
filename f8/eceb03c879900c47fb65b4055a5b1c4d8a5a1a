@@ -1,0 +1,61 @@
+apps/bcs/crates/services/bcs-edge-permission-store/tests/conformance_memory.rs
+  s_2c8f86be76ebe0::t_423ed5aa0f26d3 12-13,42-74
+apps/bcs/crates/services/bcs-edge-permission-store/src/edge_grants.rs
+  s_2c8f86be76ebe0::t_3f623f44141d01 69-70,336
+apps/backend/src/agentclaw/community/core/work_orders/README.md
+  s_2c8f86be76ebe0::t_38b6116a097250 73-76
+  s_2c8f86be76ebe0::t_654c2df5b8e01e 66-72,77-83
+apps/backend/src/agentclaw/community/core/repository/implementations/work_orders/creation.py
+  s_2c8f86be76ebe0::t_38b6116a097250 10,12,142,164-235,278,280-282
+  s_2c8f86be76ebe0::t_582f67349b6515 283-284
+apps/backend/tests/community/plugins/community/test_database.py
+  s_2c8f86be76ebe0::t_423ed5aa0f26d3 24,207
+apps/backend/tests/community/core/repository/implementations/test_work_order_sqlite_journeys.py
+  s_2c8f86be76ebe0::t_38b6116a097250 11-13,23-26,47,78,212-215,224,264-293,329,331-335,347-375,381
+  s_2c8f86be76ebe0::t_bba832cf1b1c4c 376-380,382-396
+apps/bcs/crates/services/bcs-edge-permission/src/connect/lifecycle.rs
+  s_2c8f86be76ebe0::t_3f623f44141d01 450-461,698-701,809-810
+apps/bcs/crates/service-api/bcs-service-api/src/port/repo/permission_request.rs
+  s_2c8f86be76ebe0::t_3f623f44141d01 68-78
+apps/bcs/crates/services/bcs-edge-permission/src/tests/connect_lifecycle.rs
+  s_2c8f86be76ebe0::t_423ed5aa0f26d3 1155-1164
+  s_2c8f86be76ebe0::t_0bdea428f021c9 1118-1139,1141-1150
+  s_2c8f86be76ebe0::t_b623bc9a1ec060 932-944
+apps/bcs/crates/services/bcs-edge-permission-store/src/requests.rs
+  s_2c8f86be76ebe0::t_3f623f44141d01 3,64-86,372,407-460
+  s_2c8f86be76ebe0::t_927a6427736495 461
+apps/backend/src/agentclaw/community/plugins/community/sqlite_database.py
+  s_2c8f86be76ebe0::t_ccdd8a75a3f43f 10,33-55
+apps/bcs/crates/bootstrap/bcs/src/server/server_construct.rs
+  s_2c8f86be76ebe0::t_fb15264e6c93c0 193-197
+apps/bcs/crates/services/bcs-edge-permission-store/CONTEXT.md
+  s_2c8f86be76ebe0::t_106693319eacde 25-29
+apps/bcs/crates/services/bcs-edge-permission-store/src/memory.rs
+  s_2c8f86be76ebe0::t_86670af03da1e8 31,192-216,408,452,461-464,616-673
+apps/bcs/crates/test-support/bcs-test-support/src/edge_permission_noop.rs
+  s_2c8f86be76ebe0::t_791d8c24db7276 61-63
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "f8eceb03c879900c47fb65b4055a5b1c4d8a5a1a",
+  "prompts": {},
+  "sessions": {
+    "s_2c8f86be76ebe0": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25366-30e5-7141-83af-477305d10604",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "菜籽 <caizi.xz@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_0bdea428f021c9": 3,
+    "t_145d6d852e95d4": 3,
+    "t_38b6116a097250": 4,
+    "t_3f623f44141d01": 3,
+    "t_423ed5aa0f26d3": 4,
+    "t_5efbc0b920809f": 3
+  }
+}
