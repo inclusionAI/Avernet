@@ -35,6 +35,7 @@ const RISK_META: Record<string, { label: string; tone: 'success' | 'warning' | '
 export function PatchPreviewModal({ request, loading, applying, draftNotice, onConfirm, onOpenChange }: PatchPreviewModalProps) {
   const patch = request?.patch;
   const preview = request?.preview;
+  const isHistory = patch?.is_applied;
   const risk = preview ? RISK_META[preview.risk_level] ?? RISK_META.low : undefined;
 
   return (
@@ -43,10 +44,10 @@ export function PatchPreviewModal({ request, loading, applying, draftNotice, onC
         <ModalHeader>
           <ModalTitle className="flex items-center gap-2 text-base font-semibold text-[var(--color-fg)]">
             <FileDiff className="size-4 text-[var(--color-primary)]" aria-hidden />
-            确认修复：{patch?.name}
+            {isHistory ? '修复记录' : '确认修复'}：{patch?.name}
           </ModalTitle>
           <ModalDescription id="patch-preview-description" className="text-xs text-muted-foreground">
-            {draftNotice ?? '请确认以下文件变更。'}
+            {isHistory ? '此补丁已应用，以下是补丁中的文件变更。' : draftNotice ?? '请确认以下文件变更。'}
           </ModalDescription>
         </ModalHeader>
 
@@ -58,7 +59,7 @@ export function PatchPreviewModal({ request, loading, applying, draftNotice, onC
           {request?.error && <p role="alert" className="text-sm text-destructive">{request.error}</p>}
           {loading ? (
             <div className="flex flex-col items-center justify-center py-12">
-              <Spin tip="正在生成修复预览..." />
+              <Spin tip={isHistory ? '正在加载修复记录…' : '正在生成修复预览...'} />
             </div>
           ) : preview ? (
             <>
@@ -91,12 +92,14 @@ export function PatchPreviewModal({ request, loading, applying, draftNotice, onC
         <ModalFooter>
           <ModalClose asChild>
             <Button variant="ghost" disabled={applying}>
-              取消
+              {isHistory ? '关闭' : '取消'}
             </Button>
           </ModalClose>
-          <Button disabled={loading || applying || !preview} loading={applying} onClick={() => void onConfirm()}>
-            应用修复
-          </Button>
+          {!isHistory && (
+            <Button disabled={loading || applying || !preview} loading={applying} onClick={() => void onConfirm()}>
+              应用修复
+            </Button>
+          )}
         </ModalFooter>
       </ModalContent>
     </Modal>
