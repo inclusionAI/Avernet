@@ -12,12 +12,16 @@ TaskSettingType = Literal[
     "harness_poller",
     "relay_execution",
     "relay_group_viewer_user_ids",
+    "task_intake_rollout_percent",
 ]
 
 _TASK_SWITCH_TYPES = frozenset(
     {"search_skill", "skill_report_enabled", "harness_poller", "relay_execution"}
 )
-_VALUE_SETTING_TYPES = frozenset({"relay_group_viewer_user_ids"})
+_VALUE_SETTING_TYPES = frozenset({
+    "relay_group_viewer_user_ids",
+    "task_intake_rollout_percent",
+})
 
 
 def _validate_setting_payload(
@@ -35,6 +39,15 @@ def _validate_setting_payload(
             raise ValueError(f"{setting_type} does not accept enabled")
         if value is None or not value.strip():
             raise ValueError(f"{setting_type} requires a non-empty value")
+        if setting_type == "task_intake_rollout_percent":
+            try:
+                percent = int(value, 10)
+            except ValueError as exc:
+                raise ValueError(
+                    "task_intake_rollout_percent requires an integer"
+                ) from exc
+            if not 0 <= percent <= 100:
+                raise ValueError("task_intake_rollout_percent requires 0-100")
     else:
         raise ValueError(f"unsupported task setting type: {setting_type}")
 
