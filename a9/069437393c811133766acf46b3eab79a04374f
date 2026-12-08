@@ -1,0 +1,19 @@
+engine/bootloader/bootstrapping/restore_market_clis.py
+  s_008c6877f21d86::t_03a6f19acea419 238-248,263
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "a9069437393c811133766acf46b3eab79a04374f",
+  "prompts": {},
+  "sessions": {
+    "s_008c6877f21d86": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24f82-a604-7952-97a1-26d4b46102a7",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    }
+  }
+}

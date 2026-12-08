@@ -1,0 +1,20 @@
+apps/bcs-internal/crates/bootstrap/bcs-cell-routing-internal/src/source.rs
+  h_f4a73db4ad12be 220-222
+apps/bcs-internal/crates/bootstrap/bcs-gateway-internal/src/cell.rs
+  h_f4a73db4ad12be 1,153,176-177,180-184
+apps/bcs-internal/crates/bootstrap/bcs-gateway-internal/src/main.rs
+  h_f4a73db4ad12be 141-142
+apps/bcs-internal/crates/bootstrap/bcs-gateway-internal/tests/dev_process.rs
+  h_f4a73db4ad12be 112-113,116-119,128-129,140
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "290d1f97925e79151e5b0f0149fa384ddad55a05",
+  "prompts": {},
+  "humans": {
+    "h_f4a73db4ad12be": {
+      "author": "元歌 <yuange.zjy@antgroup.com>"
+    }
+  }
+}

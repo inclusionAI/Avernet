@@ -1,0 +1,24 @@
+apps/evolverun/clawweb/internal/docker/scripts/admin/bin/health.sh
+  h_5f06d4d8b4bdd5 32-39,45-51
+apps/evolverun/clawweb/internal/modules/archive/server/middleware/__tests__/execution-record-logging.test.ts
+  h_5f06d4d8b4bdd5 11-17,22,25-27,35,39,42,132,167,172,182
+apps/evolverun/clawweb/internal/modules/archive/server/middleware/__tests__/request-logger.test.ts
+  h_5f06d4d8b4bdd5 272,335-371
+apps/evolverun/clawweb/internal/modules/archive/server/middleware/__tests__/task-guard-api-logging.test.ts
+  h_5f06d4d8b4bdd5 9-14,21,23,25-26,36,56-57,161,170,179,184,195,365,387,393,395-396
+apps/evolverun/clawweb/internal/modules/archive/server/middleware/request-logger.ts
+  h_5f06d4d8b4bdd5 4,60,120,124-135,138,146-149,205,207,226-227,233-239
+apps/evolverun/clawweb/scripts/ci/tests/health.test.mjs
+  h_5f06d4d8b4bdd5 27,35,147-161
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "9338e70c6839935cc089fa994b8f01f8846e2b10",
+  "prompts": {},
+  "humans": {
+    "h_5f06d4d8b4bdd5": {
+      "author": "fudp <dapeng.fdp@antgroup.com>"
+    }
+  }
+}
