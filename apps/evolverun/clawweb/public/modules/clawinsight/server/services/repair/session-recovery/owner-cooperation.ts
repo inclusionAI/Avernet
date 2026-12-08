@@ -57,6 +57,13 @@ export function requestOwnerCooperation(state: RecoveryTaskState, input: Recover
       resumePhase: state.phase === "assess" && state.ownerRequest?.status === "confirmed" ? state.ownerRequest.resumePhase : state.phase, createdAtMs: now } };
 }
 
+/** Current state and immutable receipts cover both active and superseded permission requests. */
+export function hasConfirmedOwnerRequest(task: Pick<RecoveryStoredTask, "ownerRequest" | "timeline">, requestId: string): boolean {
+  const request = task.ownerRequest;
+  return (request?.requestId === requestId && request.reason === "permission" && request.status === "confirmed")
+    || task.timeline.some(event => event.kind === "owner_decision" && event.actor === "owner" && event.payload.owner_request_id === requestId);
+}
+
 /** Caller authenticates and authorizes the actor/environment before invoking this transition. */
 export function confirmOwnerRequest(state: RecoveryTaskState, requestId: string, userId: string, feedback: string, now: number): RecoveryTaskState {
   const request = state.ownerRequest;

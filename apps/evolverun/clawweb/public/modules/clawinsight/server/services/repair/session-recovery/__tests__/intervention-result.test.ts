@@ -228,7 +228,7 @@ it("counts durable Owner feedback once while keeping recovery unknown and preser
   let task = await create();
   const read = await inspect(task);
   notifier.notifyOwnerRequest = vi.fn().mockResolvedValue(true);
-  vi.spyOn(agent, "start").mockResolvedValue();
+  const start = vi.spyOn(agent, "start").mockResolvedValue();
   const ask = async () => {
     task = await current(task.taskId);
     await service.requestOwner(task.taskId, task.version, { reason: "permission", summary: "原资料访问权限不足", instructions: "请申请原资料读取权限",
@@ -261,8 +261,13 @@ it("counts durable Owner feedback once while keeping recovery unknown and preser
     expect.objectContaining({ payload: expect.objectContaining({ owner_request_id: second, channel: "owner_card", operation: "update", state: "sent" }) }),
   ])));
   expect(actionNotifier.after.mock.calls.filter(([notice]) => notice.kind === "owner_card_sent")).toHaveLength(1);
-  await expect(service.confirmOwner(task.taskId, first, actor)).rejects.toMatchObject({ status: 409 });
-  expect(await current(task.taskId)).toMatchObject({ status: "waiting_owner", interventionStatus: "performed", ownerRequest: { requestId: second, status: "pending" } });
+  const version = (await current(task.taskId)).version;
+  const dispatches = start.mock.calls.length;
+  await expect(service.confirmOwner(task.taskId, first, actor)).resolves.toBeUndefined();
+  await flush();
+  expect(start).toHaveBeenCalledTimes(dispatches);
+  expect(await current(task.taskId)).toMatchObject({ version, status: "waiting_owner", interventionStatus: "performed",
+    ownerRequest: { requestId: second, status: "pending" } });
   await service.confirmOwner(task.taskId, second, actor, "已处理剩余权限");
   await service.executionFailure(task.taskId, "回执已保存，后续执行未完成核验");
   await flush();

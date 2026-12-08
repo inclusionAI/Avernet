@@ -190,6 +190,10 @@ export interface RecoveryMaintenanceScan {
 export type RecoveryTaskMutationContext = { ownerExpiryEnabled: boolean };
 export type RecoveryTaskCommitCheck = { ownerWait: true; assertLease?: () => void };
 
+type OwnerCardExpiryUpdate = import("./owner-wait.js").RecoveryOwnerCardExpiryUpdate | undefined;
+export type RecoveryOwnerCardExpiryChange = (current: OwnerCardExpiryUpdate, cardMayExist: () => Promise<boolean>) =>
+  OwnerCardExpiryUpdate | Promise<OwnerCardExpiryUpdate>;
+
 export interface RecoveryTaskStore {
   openMaintenance?(environment: import("../common/task-control-plane.js").AgentControlPlaneEnvironment,
     jobEnded: (jobId: string) => Promise<boolean>, assertLease: () => void, policy: RecoveryMaintenancePolicy): Promise<RecoveryMaintenanceScan>;
@@ -209,9 +213,8 @@ export interface RecoveryTaskStore {
   listForEvent(eventId: string, ownerId: string, isAdmin: boolean): Promise<RecoveryStoredTask[]>;
   update(taskId: string, expectedVersion: number, change: (current: RecoveryStoredTask, context: RecoveryTaskMutationContext) => RecoveryTaskChange,
     effectResumeClaim?: RecoveryEffectConfigCheck, check?: RecoveryTaskCommitCheck): Promise<RecoveryStoredTask | null>;
-  /** Short, field-specific update of existing expired-card work; never hydrates or rewrites reports. */
-  updateOwnerCardExpiry?(taskId: string, requestId: string,
-    change: (current: import("./owner-wait.js").RecoveryOwnerCardExpiryUpdate | undefined) => import("./owner-wait.js").RecoveryOwnerCardExpiryUpdate | undefined): Promise<boolean>;
+  /** Row-locked update of expired-card work. The optional timeline read uses the same lock. */
+  updateOwnerCardExpiry?(taskId: string, requestId: string, change: RecoveryOwnerCardExpiryChange): Promise<boolean>;
   claimRecheckDispatch?(stepId: string): Promise<boolean>;
   recordRecheckJob?(stepId: string, jobId: string, receipt: Record<string, string>): Promise<void>;
   latestDiagnosisEffect?(task: RecoveryStoredTask): Promise<{ version: number; effect: RecoveryEffect } | null>;

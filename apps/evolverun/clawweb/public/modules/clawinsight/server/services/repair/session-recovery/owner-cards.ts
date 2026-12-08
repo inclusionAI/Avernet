@@ -46,6 +46,8 @@ export class RecoveryOwnerCards {
     if (!await this.deps.tasks.appendNotification(task.taskId, { ...this.event("notification", "service", "正在同步 Owner 待办卡片", { ...payload, state: "sending" }), event_id: id })) return;
     const beforeSend = await this.required(task.taskId);
     if (beforeSend.ownerRequest?.status === "expired") {
+      await this.deps.tasks.appendNotification(task.taskId, { ...this.event("notification", "service", "卡片请求未发出",
+        { ...payload, state: "unconfirmed", sent: false, synced: false, dispatched: false }), event_id: `${id}-result` });
       await this.rearmExpired(beforeSend);
       return;
     }
@@ -85,8 +87,13 @@ export class RecoveryOwnerCards {
   private async rearmExpired(task: RecoveryStoredTask): Promise<void> {
     const requestId = task.ownerRequest!.requestId;
     if (!this.deps.tasks.updateOwnerCardExpiry) throw new Error("Expired-card persistence unavailable");
-    await this.deps.tasks.updateOwnerCardExpiry(task.taskId, requestId, pending => ({ requestId, attempts: pending?.attempts ?? 0, generation: (pending?.generation ?? 0) + 1, nextAttemptAt: this.now() }));
-    await this.syncExpired(task.taskId, requestId);
+    let rearmed = false;
+    await this.deps.tasks.updateOwnerCardExpiry(task.taskId, requestId, async (pending, cardMayExist) => {
+      rearmed = await cardMayExist();
+      if (!rearmed) return undefined;
+      return { requestId, attempts: pending?.attempts ?? 0, generation: (pending?.generation ?? 0) + 1, nextAttemptAt: this.now() };
+    });
+    if (rearmed) await this.syncExpired(task.taskId, requestId);
   }
 
   async syncExpired(taskId: string, requestId: string, assertLease: () => void = () => {}): Promise<void> {
@@ -97,13 +104,16 @@ export class RecoveryOwnerCards {
       const update = this.deps.tasks.updateOwnerCardExpiry;
       if (!update) throw new Error("Expired-card persistence unavailable");
       let attempt = 0, generation = 0;
-      const claimed = await update.call(this.deps.tasks, taskId, requestId, current => {
+      const claimed = await update.call(this.deps.tasks, taskId, requestId, async (current, cardMayExist) => {
         assertLease();
         if (!current || current.nextAttemptAt > this.now()) return current;
+        const mayExist = await cardMayExist();
+        assertLease();
+        if (!mayExist) return undefined;
         attempt = current.attempts + 1; generation = current.generation ?? 0;
         return { ...current, attempts: attempt, nextAttemptAt: this.now() + Math.min(30 * 60_000, 30_000 * 2 ** Math.min(attempt - 1, 6)) };
       });
-      if (!claimed) return;
+      if (!claimed || !attempt) return;
       assertLease();
       if (!await this.deps.notifier.notifyOwnerRequestExpired?.(taskId)) throw new Error("Expired-card update not confirmed");
       assertLease();

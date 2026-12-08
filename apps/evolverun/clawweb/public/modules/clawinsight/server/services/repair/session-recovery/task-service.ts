@@ -14,7 +14,7 @@ import { effectResumeAction, effectResumeDispatchExpired, recoveryEffectWait } f
 import { definitiveEffect, recheckError, recheckUnavailable, validateEffectRecheckJudgment } from "./effect-recheck.js";
 import { recoveryMessagePending } from "./result.js";
 import { parseOwnerHandoffContent, parseRequest } from "./validation.js";
-import { confirmOwnerRequest, hasAssessmentDelivery, requestOwnerCooperation, validateOwnerHandoffEvidence } from "./owner-cooperation.js";
+import { confirmOwnerRequest, hasAssessmentDelivery, hasConfirmedOwnerRequest, requestOwnerCooperation, validateOwnerHandoffEvidence } from "./owner-cooperation.js";
 import { RecoveryOwnerCards } from "./owner-cards.js";
 import { expireOwnerWait, ownerWaitExpired } from "./owner-expiry.js";
 import type { RecoveryHandbookConfigStore } from "./handbook.js";
@@ -404,23 +404,27 @@ export class SessionRecoveryTaskService implements SessionRecoveryTaskApi {
   async confirmOwner(taskId: string, requestId: string, actor: RecoveryActor, feedback = ""): Promise<void> {
     const previous = await this.required(taskId); this.owner(previous, actor);
     if (!this.ownsTask(previous)) this.fail(409, "处理事项属于另一控制面环境");
-    if (previous.completionReason === "owner_timeout") throw ownerWaitExpired();
-    if (confirmOwnerRequest(previous, requestId, actor.userId, feedback, this.now()) === previous) {
+    if (hasConfirmedOwnerRequest(previous, requestId)) {
       this.logTask(previous, "session_recovery_owner_resume", "duplicate_confirmation", { ownerRequestId: requestId, actorId: actor.userId });
       return;
     }
-    let accepted = false;
+    if (previous.completionReason === "owner_timeout" && previous.ownerRequest?.requestId === requestId) throw ownerWaitExpired();
+    confirmOwnerRequest(previous, requestId, actor.userId, feedback, this.now());
+
+    let duplicate = false;
     const task = await this.mutate(taskId, previous.version, (value, context) => {
+      duplicate = hasConfirmedOwnerRequest(value, requestId);
+      if (duplicate) return { ...value, version: value.version + 1 }; // A concurrent duplicate still respects the store CAS contract.
       if (value.ownerRequest?.requestId !== requestId) this.fail(409, "处理事项已更新");
-      const expired = expireOwnerWait(value, this.now(), context.ownerExpiryEnabled);
+      const now = this.now();
+      const expired = expireOwnerWait(value, now, context.ownerExpiryEnabled);
       if (expired) return expired;
-      const confirmed = confirmOwnerRequest(value, requestId, actor.userId, feedback, this.now());
-      accepted = confirmed !== value;
-      return accepted ? { ...value, ...confirmed, timeline: [...value.timeline,
-        this.event("owner_decision", "owner", "Owner 已反馈处理完成，等待自愈核验", { owner_request_id: requestId, feedback, phase: "assess" })] }
-        : { ...value, version: value.version + 1 }; // A concurrent duplicate still respects the store CAS contract.
+      const confirmed = confirmOwnerRequest(value, requestId, actor.userId, feedback, now);
+      return { ...value, ...confirmed, timeline: [...value.timeline,
+        this.event("owner_decision", "owner", "Owner 已反馈处理完成，等待自愈核验", { owner_request_id: requestId, feedback, phase: "assess" })] };
     }, undefined, undefined, { ownerWait: true });
-    await this.rejectExpiredOwnerAction(task);
+    if (!duplicate) await this.rejectExpiredOwnerAction(task);
+    const accepted = !duplicate;
     this.logTask(task, "session_recovery_owner_resume", accepted ? "confirmation_saved" : "duplicate_confirmation", {
       ownerRequestId: requestId, actorId: actor.userId, outcome: accepted ? "accepted" : "duplicate" });
     // The durable state is the queue. Maintenance recovers a crash before this dispatch.

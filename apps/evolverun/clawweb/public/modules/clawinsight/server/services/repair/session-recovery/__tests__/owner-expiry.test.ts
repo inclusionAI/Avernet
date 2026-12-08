@@ -24,7 +24,7 @@ function waiting(id = 'waiting'): RecoveryStoredTask {
       createdAtMs: deadline - RECOVERY_OWNER_WAIT_MS, summary: 'Permission needed', instructions: 'Grant read permission', evidence_ids: [] },
     plan: null, judgment: { effect: 'unknown', delivery: 'unconfirmed', response: 'unknown', summary: 'Waiting', evidence_ids: [] }, evidence: [], timeline: [] };
 }
-async function fixture() {
+async function fixture(now = Date.now) {
   const db = new SqliteDatabase(new Database(':memory:')); databases.push(db); await runMigrations(db, 'sqlite');
   const objects = new Map<string, Buffer>();
   const artifacts = { putObject: vi.fn(async (key: string, content: Buffer) => { objects.set(key, Buffer.from(content)); return { etag: null }; }),
@@ -39,7 +39,7 @@ async function fixture() {
   const agent = { start: vi.fn(), release: vi.fn(), terminate: vi.fn(), listExecutions: vi.fn(async () => []), effectResumeJobEnded: vi.fn(async () => false) };
   const notifier = { notify: vi.fn(), notifyOwnerRequestExpired: vi.fn(async () => true) };
   const service = new SessionRecoveryTaskService({ controlPlaneEnvironment: 'pre', tasks, agent, notifier,
-    reporter: { report: vi.fn() }, observationMs: 60_000 });
+    reporter: { report: vi.fn() }, observationMs: 60_000, now });
   return { db, tasks, route, create, agent, notifier, service, artifacts };
 }
 function delivered(task: RecoveryStoredTask) {
@@ -85,6 +85,50 @@ it('expires plan approval without changing an earlier confirmed permission recei
   await expect(f.service.decide(task.taskId, 'digest', true, actor)).rejects.toMatchObject({ code: 'recovery_owner_wait_expired' });
   expect(await f.tasks.find(task.taskId)).toMatchObject({ status: 'canceled', completionReason: 'owner_timeout', ownerRequest: { status: 'confirmed' }, plan: { approvedAt: null } });
   expect(f.agent.start).not.toHaveBeenCalled(); expect(f.notifier.notifyOwnerRequestExpired).not.toHaveBeenCalled();
+});
+
+it('acknowledges the original permission confirmation after its subsequent plan expires', async () => {
+  let now = Date.now();
+  const f = await fixture(() => now); await f.route(true);
+  const task = waiting('plan-replay'); task.ownerDeadlineAt = Date.now() + RECOVERY_OWNER_WAIT_MS; await f.create(task);
+  await f.service.confirmOwner(task.taskId, 'request', actor);
+  await vi.waitFor(() => expect(f.agent.start).toHaveBeenCalledOnce());
+  const confirmed = (await f.tasks.find(task.taskId))!;
+  const ready = (await f.tasks.update(task.taskId, confirmed.version, value => ({
+    ...value, version: value.version + 1, phase: 'plan', requiresFreshObservation: false,
+  })))!;
+  await f.service.plan(task.taskId, ready.version, {
+    summary: 'Fix', basis: 'Confirmed fault', scope: 'Local', verification: 'Read succeeds', actions: [], owner_cooperation: [],
+  });
+  const pending = (await f.tasks.find(task.taskId))!;
+  now = pending.ownerDeadlineAt!;
+  await expect(f.service.decide(task.taskId, pending.plan!.digest, true, actor)).rejects.toMatchObject({ code: 'recovery_owner_wait_expired' });
+
+  const expired = (await f.tasks.find(task.taskId))!;
+  expect(expired).toMatchObject({ completionReason: 'owner_timeout', ownerRequest: { requestId: 'request', status: 'confirmed' } });
+  const dispatch = vi.spyOn(f.service as unknown as { start(task: RecoveryStoredTask): Promise<void> }, 'start');
+  f.agent.start.mockClear();
+  await expect(f.service.confirmOwner(task.taskId, 'request', actor)).resolves.toBeUndefined();
+  await new Promise(resolve => setImmediate(resolve));
+  expect(dispatch).not.toHaveBeenCalled();
+  expect(f.agent.start).not.toHaveBeenCalled();
+  expect(await f.tasks.find(task.taskId)).toMatchObject({ version: expired.version, ownerRequest: expired.ownerRequest });
+});
+
+it('acknowledges a historical permission receipt after a newer permission request expires', async () => {
+  const f = await fixture(); await f.route(true);
+  const task = waiting();
+  task.ownerRequest!.requestId = 'newer';
+  task.timeline.push({ event_id: 'prior-confirmation', at_ms: 1, kind: 'owner_decision', actor: 'owner',
+    summary: 'Permission granted', payload: { owner_request_id: 'original', phase: 'assess' } });
+  await f.create(task);
+  await expect(f.service.confirmOwner(task.taskId, 'newer', actor)).rejects.toMatchObject({ code: 'recovery_owner_wait_expired' });
+
+  await expect(f.service.confirmOwner(task.taskId, 'original', { userId: 'stranger', isAdmin: false })).rejects.toMatchObject({ status: 403 });
+  await expect(f.service.confirmOwner(task.taskId, 'original', actor)).resolves.toBeUndefined();
+  await expect(f.service.confirmOwner(task.taskId, 'newer', actor)).rejects.toMatchObject({ code: 'recovery_owner_wait_expired' });
+  await expect(f.service.confirmOwner(task.taskId, 'unknown', actor)).rejects.toMatchObject({ code: 'recovery_owner_request_conflict' });
+  expect(f.agent.start).not.toHaveBeenCalled();
 });
 
 it('serializes confirmation and maintenance expiry without restarting an expired Task', async () => {
@@ -162,12 +206,63 @@ it('honors current route at commit and rechecks the lease after artifact loading
   expect(after.config_json).toBe(original.config_json);
 });
 
+it('clears expiry cleanup when the first create expires after its sending event but before dispatch', async () => {
+  const f = await fixture(); await f.route(true);
+  const task = waiting();
+  let now = task.ownerDeadlineAt! - 1;
+  await f.create(task);
+  const append = f.tasks.appendNotification.bind(f.tasks);
+  vi.spyOn(f.tasks, 'appendNotification').mockImplementation(async (taskId, event) => {
+    const recorded = await append(taskId, event);
+    if (event.payload.state === 'sending') {
+      now = task.ownerDeadlineAt!;
+      const expired = await f.tasks.update(taskId, task.version, value => expireOwnerWait(value, now, true)!);
+      expect(expired?.ownerCardExpiryUpdate).toMatchObject({ requestId: 'request', attempts: 0 });
+      expect(await f.tasks.schedule.row(taskId)).toMatchObject({ maintenance_kind: 'cleanup' });
+    }
+    return recorded;
+  });
+  const notifyOwnerRequest = vi.fn(async () => true);
+  const cards = new RecoveryOwnerCards({ tasks: f.tasks, notifier: { ...f.notifier, notifyOwnerRequest },
+    controlPlaneEnvironment: 'pre', now: () => now, afterSent: vi.fn() });
+  cards.schedule(task);
+
+  await vi.waitFor(async () => {
+    const expired = (await f.tasks.find(task.taskId))!;
+    const sending = expired.timeline.find(event => event.payload.state === 'sending');
+    expect(sending).toBeDefined();
+    expect(expired.timeline.find(event => event.event_id === `${sending!.event_id}-result`)).toMatchObject({
+      payload: { operation: 'create', dispatched: false },
+    });
+    expect(expired.ownerCardExpiryUpdate).toBeUndefined();
+    expect(await f.tasks.schedule.row(task.taskId)).toBeUndefined();
+  });
+  expect(notifyOwnerRequest).not.toHaveBeenCalled();
+  expect(f.notifier.notifyOwnerRequestExpired).not.toHaveBeenCalled();
+});
+
+it('clears a cleanup row if a worker stopped after recording definite non-dispatch', async () => {
+  const f = await fixture();
+  const expired = expireOwnerWait(delivered(waiting()), Date.now(), true)!;
+  await f.create(expired);
+  await f.tasks.appendNotification(expired.taskId, { ...expired.timeline[0], event_id: 'card-create-result',
+    payload: { ...expired.timeline[0].payload, state: 'unconfirmed', dispatched: false } });
+  const cards = new RecoveryOwnerCards({ tasks: f.tasks, notifier: f.notifier,
+    controlPlaneEnvironment: 'pre', now: Date.now, afterSent: vi.fn() });
+  await cards.syncExpired(expired.taskId, 'request');
+
+  expect(f.notifier.notifyOwnerRequestExpired).not.toHaveBeenCalled();
+  expect((await f.tasks.find(expired.taskId))!.ownerCardExpiryUpdate).toBeUndefined();
+  expect(await f.tasks.schedule.row(expired.taskId)).toBeUndefined();
+});
+
 it('restores a terminal card update after a slow stale create completes', async () => {
   const f = await fixture(); await f.route(true); const task = waiting(); task.ownerDeadlineAt = Date.now() + RECOVERY_OWNER_WAIT_MS; await f.create(task);
   let resolveSend!: () => void; let started!: () => void;
+  let cardEnabled = false;
   const sending = new Promise<void>(resolve => { started = resolve; });
-  const notifier = { notify: vi.fn(), notifyOwnerRequest: vi.fn(async () => { started(); await new Promise<void>(resolve => { resolveSend = resolve; }); return true; }),
-    notifyOwnerRequestExpired: vi.fn(async () => true) };
+  const notifier = { notify: vi.fn(), notifyOwnerRequest: vi.fn(async () => { started(); await new Promise<void>(resolve => { resolveSend = resolve; }); cardEnabled = true; return true; }),
+    notifyOwnerRequestExpired: vi.fn(async () => { cardEnabled = false; return true; }) };
   let currentTime = Date.now();
   const cards = new RecoveryOwnerCards({ tasks: f.tasks, notifier, controlPlaneEnvironment: 'pre', now: () => currentTime, afterSent: vi.fn() });
   cards.schedule(task); await sending;
@@ -180,6 +275,8 @@ it('restores a terminal card update after a slow stale create completes', async 
   await vi.waitFor(() => expect(notifier.notifyOwnerRequestExpired).toHaveBeenCalledTimes(2));
   await vi.waitFor(async () => expect((await f.tasks.find(task.taskId))!.ownerCardExpiryUpdate).toBeUndefined());
   expect((await f.tasks.find(task.taskId))!.ownerRequest!.status).toBe('expired');
+  expect(cardEnabled).toBe(false);
+  expect(await f.tasks.schedule.row(task.taskId)).toBeUndefined();
 });
 
 

@@ -9,9 +9,10 @@ import type { IDatabase } from "@avernet/clawweb-shared/server/db";
 import { nowForDb } from "@avernet/clawweb-shared/server/db";
 import { EvolveRepository } from "@avernet/clawevolve/server/repositories/evolve-repository";
 import type { ObjectStore } from "../../services/object-storage/oss-object-store.js";
-import type { RecoveryEffect, RecoveryEffectConfigCheck, RecoveryEffectResumeConfig, RecoveryEffectResumeSlot, RecoveryMaintenanceTask, RecoveryMaintenancePolicy, RecoveryExecutionControl, RecoveryExecution, RecoveryStoredTask, RecoveryTaskChange, RecoveryTaskMutationContext, RecoveryTaskCommitCheck, RecoveryTaskResult, RecoveryTaskStore, RecoveryTimelineEvent } from "../../services/repair/session-recovery/task-contracts.js";
+import type { RecoveryEffect, RecoveryEffectConfigCheck, RecoveryEffectResumeConfig, RecoveryEffectResumeSlot, RecoveryMaintenanceTask, RecoveryMaintenancePolicy, RecoveryOwnerCardExpiryChange, RecoveryExecutionControl, RecoveryExecution, RecoveryStoredTask, RecoveryTaskChange, RecoveryTaskMutationContext, RecoveryTaskCommitCheck, RecoveryTaskResult, RecoveryTaskStore, RecoveryTimelineEvent } from "../../services/repair/session-recovery/task-contracts.js";
 import { containsSecret } from "@avernet/clawweb-shared/server/services/redaction";
 import { AgentToolCallRepository, type AgentToolCall } from "./agent-tool-call-repository.js";
+import { ownerCardMayExist } from "../../services/repair/session-recovery/owner-expiry.js";
 import { recoveryInterventionStatus } from "../../services/repair/session-recovery/result.js";
 import { sessionReadCoverage } from "../../services/repair/session-recovery/session-read-coverage.js";
 import { createAgentExecutionStep } from "../../services/repair/common/agent-execution.js";
@@ -365,15 +366,18 @@ export class SessionRecoveryTaskRepository implements RecoveryTaskStore {
       return updated;
     });
   }
-  async updateOwnerCardExpiry(taskId: string, requestId: string,
-    change: (current: import("../../services/repair/session-recovery/owner-wait.js").RecoveryOwnerCardExpiryUpdate | undefined) => import("../../services/repair/session-recovery/owner-wait.js").RecoveryOwnerCardExpiryUpdate | undefined): Promise<boolean> {
+  async updateOwnerCardExpiry(taskId: string, requestId: string, change: RecoveryOwnerCardExpiryChange): Promise<boolean> {
     return this.db.transaction(async tx => {
       const raw = await this.lock(tx, taskId);
       if (!raw) return false;
       const task = JSON.parse(raw);
       if (task.status !== "canceled" || task.completionReason !== "owner_timeout"
         || task.ownerRequest?.requestId !== requestId || task.ownerRequest.status !== "expired") return false;
-      const pending = change(task.ownerCardExpiryUpdate);
+      const pending = await change(task.ownerCardExpiryUpdate, async () => {
+        if (task.artifactStorage !== 2) return ownerCardMayExist(task.timeline ?? []);
+        const reports = await this.phaseReportOutputs(tx, [taskId]);
+        return ownerCardMayExist(await this.readPhaseEvents(reports.get(taskId) ?? []));
+      });
       if (JSON.stringify(pending) === JSON.stringify(task.ownerCardExpiryUpdate)) return false;
       task.ownerCardExpiryUpdate = pending;
       task.version++;
