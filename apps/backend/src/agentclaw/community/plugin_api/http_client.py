@@ -181,3 +181,9 @@ clawweb origin (prod / pre / simulator-internal), selected by the deployment
 overlay the same way every other qualified binding is; the ``task_nav``
 handler's clone Port injects this qualifier and POSTs the relative
 ``/api/internal/bot-workflow-permissions/clone`` path."""
+QUALIFIER_ACCS_REGISTRY = "accs_registry"
+"""Accservice collab-plane host — the OCB → accs S2S sync channel
+(``AccsBotRegistryService``: managed-team ensure/join/move/retire under
+``/internal/v1``). ``base_url`` is the per-deployment accs origin injected via
+the ``user_config.accs_registry`` overlay block; when empty the whole sync
+layer is skipped, so devbox binds an idle client with no requests sent."""
