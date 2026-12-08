@@ -76,7 +76,8 @@ from agentclaw.community.adapters.http.auth.dependencies import get_current_user
 from agentclaw.community.adapters.http.auth.models import AuthenticatedUser
 from agentclaw.community.core.task.task_dispatch.task_settings import (
     HARNESS_POLLER, RELAY_EXECUTION, RELAY_GROUP_VIEWER_USER_IDS,
-    SEARCH_SKILL, SKILL_REPORT, TaskSettingsServiceProtocol,
+    SEARCH_SKILL, SKILL_REPORT, TASK_INTAKE_ROLLOUT_PERCENT,
+    TaskSettingsServiceProtocol,
 )
 from agentclaw.community.api.task.task_artifact_service import TaskArtifactApiServiceProtocol
 from agentclaw.community.api.task.task_grant_service import TaskClaimGrantServiceProtocol
@@ -265,6 +266,7 @@ async def get_task_settings(
     setting_types = (
         HARNESS_POLLER, SEARCH_SKILL, SKILL_REPORT, RELAY_EXECUTION,
         RELAY_GROUP_VIEWER_USER_IDS,
+        TASK_INTAKE_ROLLOUT_PERCENT,
     )
     states = [
         (
@@ -273,7 +275,9 @@ async def get_task_settings(
                 value=service.get_value(setting_type=setting_type, env=env),
                 env=env,
             )
-            if setting_type == RELAY_GROUP_VIEWER_USER_IDS
+            if setting_type in {
+                RELAY_GROUP_VIEWER_USER_IDS, TASK_INTAKE_ROLLOUT_PERCENT,
+            }
             else TaskSettingStateDTO(
                 setting_type=setting_type,
                 enabled=service.get_enabled(setting_type=setting_type, env=env),
@@ -305,7 +309,9 @@ async def set_task_setting(
 ) -> Envelope[TaskSettingStateDTO]:
     """根据请求体写入一个任务开关或配置项。"""
     env = get_current_env()
-    if body.setting_type == RELAY_GROUP_VIEWER_USER_IDS:
+    if body.setting_type in {
+        RELAY_GROUP_VIEWER_USER_IDS, TASK_INTAKE_ROLLOUT_PERCENT,
+    }:
         value = service.set_value(
             setting_type=body.setting_type,
             value=body.value or "",
