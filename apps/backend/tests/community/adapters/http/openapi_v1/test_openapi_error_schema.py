@@ -29,6 +29,7 @@ _DOCUMENTED_DATA_BEARING_ERRORS = {
     ("/openapi/v1/experts/{expert_id}/bots", 409),
     ("/openapi/v1/bots/{bot_id}/auth-status", 409),
     ("/openapi/v1/bots/{bot_id}/space", 409),
+    ("/openapi/v1/bots/{bot_id}/lifecycle/{publication_id}/devices/retry-failed", 409),
     ("/openapi/v1/bots/{bot_id}/auth-status", 400),
     ("/openapi/v1/bots/spaces/{space_id}/skills/{skill_id}/offline", 409),
 }
@@ -163,3 +164,17 @@ def test_expert_creation_keeps_the_original_quota_conflict_contract():
     ordinary = paths["/openapi/v1/bots/with-manifest"]["post"]
     assert _json_ref(expert, "409") == _json_ref(ordinary, "409")
     assert _json_ref(expert, "409") == "#/components/schemas/Envelope_BotQuotaExceededData_"
+
+
+def test_device_retry_conflict_documents_accepted_results_in_data():
+    """A coordination failure must preserve already accepted device retries."""
+    document = _schema()
+    operation = document["paths"][
+        "/openapi/v1/bots/{bot_id}/lifecycle/{publication_id}/devices/retry-failed"
+    ]["post"]
+    ref = _json_ref(operation, "409")
+    assert ref != _ERROR_REF
+    model = document["components"]["schemas"][ref.rsplit("/", 1)[-1]]
+    data_schema = model["properties"]["data"]
+    assert {branch.get("type") for branch in data_schema["anyOf"]} == {"object", "null"}
+    assert "accepted" in operation["responses"]["409"]["description"]

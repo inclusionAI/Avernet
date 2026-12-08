@@ -644,6 +644,13 @@ class PublishOperationRepository(ABC):
         publish carries ``baas_publish_id`` (e.g. pre-ledger records) or the
         matching row is already ``FAILED``/``ABANDONED``."""
 
+    @abstractmethod
+    def recover_by_workflow(self, publish_id: int, baas_publish_id: int) -> bool:
+        """Restore FAILED bookkeeping only after this exact retried workflow succeeds.
+
+        Leaves abandoned/non-failed operations untouched; returns whether a row changed.
+        """
+
     # ── field updates (within a held operation; no state change) ────────
     @abstractmethod
     def update_result(

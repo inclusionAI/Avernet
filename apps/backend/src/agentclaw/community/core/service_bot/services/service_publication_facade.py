@@ -795,6 +795,18 @@ class ServicePublicationFacade(ServicePublicationFacadeRollbackMixin):
             acknowledgement["ext"] = result["ext"]
         return acknowledgement
 
+    def retry_failed_devices(
+        self, bot_id: str, publication_id: int, *, actor_id: str,
+        owner_id: str, max_manual_retries: int = 3,
+    ) -> dict[str, Any]:
+        """Retry the authorized publication's existing workflow, using the caller identity."""
+        _, publication, _ = self._resolve_publication(
+            bot_id, publication_id, actor_id=actor_id, owner_id=owner_id,
+        )
+        return self._flow_service.retry_failed_devices(
+            publication.id, operator=actor_id, max_manual_retries=max_manual_retries,
+        )
+
     def get_publish_progress(
         self,
         bot_id: str,

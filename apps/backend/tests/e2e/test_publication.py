@@ -241,3 +241,26 @@ def test_convert_to_service(bot_path, api, sim_api, e2e_recorder, track_service_
         api("GET", containers, allow_unpublished="true")["instances"],
         [],
     )
+
+
+@e2e_case(
+    id="BACKEND-PUBLISH-011",
+    suite="backend-publication",
+    layer="simulator",
+    state="ready",
+    covers=["POST /openapi/v1/bots/{bot_id}/lifecycle/{publication_id}/devices/retry-failed"],
+    summary="Reject failed-device retry on an initial draft and preserve publication state",
+)
+def test_initial_publication_device_retry_guard(service_bot, api, sim_api, e2e_recorder):
+    path = service_bot + "/lifecycle"
+    before = api("GET", path)["items"]
+    card = before[0]
+    retry = f"{path}/{card['publication_id']}/devices/retry-failed"
+    api("POST", retry, 422, body={"max_manual_retries": 0})
+    api("POST", retry, 409)
+    after = api("GET", path)["items"]
+    e2e_recorder.expect(
+        "unchanged publication after rejected device retry",
+        [(item["publication_id"], item["internal_status"]) for item in after],
+        [(item["publication_id"], item["internal_status"]) for item in before],
+    )

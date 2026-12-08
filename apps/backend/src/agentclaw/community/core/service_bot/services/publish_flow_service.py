@@ -89,6 +89,7 @@ from agentclaw.community.core.service_bot.services.publish_flow.eval_publish_mix
 from agentclaw.community.core.service_bot.services.publish_flow.upgrade_resolution_mixin import (
     UpgradeResolutionMixin,
 )
+from agentclaw.community.core.service_bot.services.publish_flow.device_retry_mixin import DeviceRetryMixin
 from agentclaw.community.core.service_bot.services.publish_flow.retry_ops_mixin import (
     RetryOpsMixin,
 )
@@ -154,6 +155,7 @@ _SYNC_ONLY_STATUS_MESSAGES = {
 
 
 class PublishFlowService(
+    DeviceRetryMixin,
     ReleasePhaseMixin,
     ProgressSyncMixin,
     RestartMixin,

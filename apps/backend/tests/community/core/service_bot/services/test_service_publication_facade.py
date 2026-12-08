@@ -1732,3 +1732,20 @@ def test_reset_failed_to_draft_refuses_stale_publication_without_write(deps):
         newer, level=PermissionLevel.OWNER, all_records=[stale, newer]
     )
     assert "reset_to_draft" not in latest_actions  # 新记录非 failed，本就不下发
+
+
+def test_retry_failed_devices_resolves_publication_and_uses_authorized_actor(deps):
+    deps.publish_repo.get_by_id.return_value = record(7, PublishStatus.FAILED)
+    expected = {"publication_id": 7, "baas_publish_id": 81, "accepted_count": 1}
+    deps.flow_service.retry_failed_devices.return_value = expected
+    value = deps.facade.retry_failed_devices("bot-1", 7, actor_id="member", owner_id="owner")
+    assert value == expected
+    deps.flow_service.retry_failed_devices.assert_called_once_with(7, operator="member", max_manual_retries=3)
+
+
+@pytest.mark.parametrize("fields", [{"source_bot_pk": 999}, {"source_bot_id": "other"}, {"env": "prod"}])
+def test_retry_failed_devices_rejects_foreign_publication_before_flow(deps, fields):
+    deps.publish_repo.get_by_id.return_value = record(7, PublishStatus.FAILED, **fields)
+    with pytest.raises(ServicePublicationNotFoundError):
+        deps.facade.retry_failed_devices("bot-1", 7, actor_id="owner", owner_id="owner")
+    deps.flow_service.retry_failed_devices.assert_not_called()
