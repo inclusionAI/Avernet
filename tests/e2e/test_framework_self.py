@@ -995,3 +995,48 @@ def test_stamp_blocks_when_required_simulator_has_no_ready_cases(tmp_path, capsy
     stamp = capsys.readouterr().out
     assert "no ready Simulator cases were selected" in stamp
     assert "no result.json artifacts collected" in stamp
+
+
+def test_traffic_gap_mines_baas_paths_across_configured_prefixes():
+    from avernet_e2e.traffic_gap import (
+        OUTSIDE_OPENAPI,
+        UNMATCHED_OPENAPI,
+        Observation,
+        RouteMatcher,
+        analyze,
+    )
+
+    create = "/api/v1/bots"
+    read = "/openapi/v1/sessions/{session_id}"
+    downlink = "/bcn/downlink"
+    spec = RouteMatcher(
+        {"paths": {
+            create: {"post": {}},
+            read: {"get": {}},
+            downlink: {"post": {}},
+            "/health": {"get": {}},
+        }},
+        prefixes=("/api/v1/", "/openapi/v1/", "/bcn/"),
+    )
+    assert spec.normalize("POST", create) == (create, [])
+    assert spec.normalize("GET", "/openapi/v1/sessions/synthetic?token=ignored") == (read, [])
+    assert spec.normalize("POST", downlink) == (downlink, [])
+    assert spec.normalize("GET", "/bcn/unknown") == (UNMATCHED_OPENAPI, [])
+    assert spec.normalize("GET", "/health") == (OUTSIDE_OPENAPI, [])
+
+    case = cli.DiscoveredCase(
+        "baas", "BAAS-ITEM-001", "service-api", "inventory",
+        (f"POST {create}", f"GET {read}"), "ready", "", "", "",
+    )
+    rows = [
+        Observation(1, "POST", create, [], 200, 10, "synthetic"),
+        Observation(2, "GET", read, [], 200, 10, "synthetic"),
+        Observation(3, "POST", downlink, [], 200, 10, "synthetic"),
+        Observation(4, "GET", "/api/v1/unknown", ["ignored"], 404, 10, "synthetic"),
+    ]
+    report = analyze(rows, spec, [case], {case.id}, app="baas")
+    assert report["baas_requests"] == 3
+    assert report["verified_baas_requests"] == 2
+    assert report["gateway_routes"][0]["route"] == f"GET {UNMATCHED_OPENAPI}"
+    assert report["golden_paths"][0]["steps"] == [f"POST {create}", f"GET {read}", f"POST {downlink}"]
+    assert any(path["verified_candidates"] == [case.id] for path in report["golden_paths"])
