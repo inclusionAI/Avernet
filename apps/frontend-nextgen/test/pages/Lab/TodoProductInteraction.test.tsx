@@ -1,6 +1,7 @@
 /** @jest-environment jsdom */
 import type { BotDomain } from '@/domain/botWorkshop';
 import type {
+  TodoArtifact,
   TodoProgress,
   TodoProductInteraction,
   TodoProductInteractionPage,
@@ -206,6 +207,7 @@ const productTimeline: TodoProductInteractionPage['timeline'] = {
       title: '新版本分析报告',
       stageCode: 'analysis',
       stageName: '需求分析',
+      artifactId: 'artifact-file',
     },
   ],
   sessions: [
@@ -231,6 +233,22 @@ const productTimeline: TodoProductInteractionPage['timeline'] = {
       eventIds: ['timeline-artifact-new'],
     },
   ],
+};
+
+const interactionFileArtifact: Extract<TodoArtifact, { kind: 'file' }> = {
+  artifactId: 'artifact-file',
+  todoId: 'todo-1',
+  executionId: 'product_stage_1001',
+  artifactName: '新版本分析报告',
+  kind: 'file',
+  content: {
+    fileName: 'analysis-report.md',
+    fileType: 'text/markdown',
+    size: 1024,
+    isFinalArtifact: true,
+  },
+  createdAt: '2026-11-27T10:05:00Z',
+  stageCode: 'analysis',
 };
 
 const assistantOnlyTimeline: TodoProductInteractionPage['timeline'] = {
@@ -417,15 +435,18 @@ describe('Todo Product interaction', () => {
     expect(within(progressView).getByText('当前阶段')).toBeInTheDocument();
   });
 
-  it('Product Bot 阶段可打开对应历史会话', async () => {
+  it('Product Bot 阶段在新页面打开对应历史会话', async () => {
     render(<TodoDetailPage />);
     const progressView = await screen.findByRole('region', { name: '执行阶段进度' });
 
-    fireEvent.click(within(progressView).getByRole('button', { name: '查看会话' }));
+    const link = within(progressView).getByRole('link', { name: '查看会话' });
 
-    expect(mockedHistory.push).toHaveBeenCalledWith(
+    expect(link).toHaveAttribute(
+      'href',
       '/workspace/chat?bot=bot-1%3Aactual-owner-id&session=session-1',
     );
+    expect(link).toHaveAttribute('target', '_blank');
+    expect(mockedHistory.push).not.toHaveBeenCalled();
   });
 
   it('Human 阶段和缺失 owner 的 Bot 阶段不展示会话入口', async () => {
@@ -441,7 +462,7 @@ describe('Todo Product interaction', () => {
     render(<TodoDetailPage />);
     await screen.findByRole('region', { name: '执行阶段进度' });
 
-    expect(screen.queryByRole('button', { name: '查看会话' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: '查看会话' })).not.toBeInTheDocument();
     expect(mockedHistory.push).not.toHaveBeenCalled();
   });
 
@@ -496,6 +517,46 @@ describe('Todo Product interaction', () => {
     expect(
       within(newExecution).queryByText('产出产物「旧版本分析报告」'),
     ).not.toBeInTheDocument();
+  });
+
+  it('Product 历史文件产物展示预览和下载操作', async () => {
+    const createObjectURL = jest.fn(() => 'blob:product-interaction');
+    const revokeObjectURL = jest.fn();
+    Object.defineProperty(URL, 'createObjectURL', { configurable: true, value: createObjectURL });
+    Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: revokeObjectURL });
+    const clickSpy = jest
+      .spyOn(HTMLAnchorElement.prototype, 'click')
+      .mockImplementation(() => undefined);
+
+    mockedService.loadTodoProductInteractionPage.mockResolvedValue({
+      items: [productInteraction()],
+      canSend: true,
+      timeline: productTimeline,
+      artifacts: [interactionFileArtifact],
+    });
+
+    render(<TodoDetailPage />);
+    await screen.findByRole('heading', { name: 'Q3 竞品分析' });
+    fireEvent.click(screen.getByRole('tab', { name: '互动' }));
+
+    const interactionView = await screen.findByRole('region', { name: 'Product 待办互动' });
+    expect(within(interactionView).getByText('新版本分析报告')).toBeInTheDocument();
+    expect(within(interactionView).getByRole('button', { name: '预览' })).toBeInTheDocument();
+    const downloadButton = within(interactionView).getByRole('button', { name: '下载' });
+    expect(downloadButton).toBeInTheDocument();
+
+    fireEvent.click(downloadButton);
+    await waitFor(() =>
+      expect(mockedService.downloadTodoArtifactContent).toHaveBeenCalledWith(
+        'todo-1',
+        'artifact-file',
+        'attachment',
+      ),
+    );
+    expect(createObjectURL).toHaveBeenCalledWith(expect.any(Blob));
+    expect(clickSpy).toHaveBeenCalled();
+    expect(revokeObjectURL).toHaveBeenCalledWith('blob:product-interaction');
+    clickSpy.mockRestore();
   });
 
   it('Product 待办展示平台互动并提交到 Product 互动接口', async () => {
