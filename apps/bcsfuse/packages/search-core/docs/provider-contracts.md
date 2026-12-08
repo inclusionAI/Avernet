@@ -10,6 +10,19 @@ construct these providers at bootstrap.
 | EmbeddingProvider | text → vector | Dimension/model must match the stored index. HTTP/status/parse failures remain errors. Explicit configuration supplied by composition. |
 | Reranker | query, candidate IDs and text, top-k → scored IDs | Preserve candidate identity; finite model scores. No business profile lookup or LLM answer synthesis. |
 
+A catalog host can populate `CatalogSearchCommand.peer_ids` from a trusted
+relationship lookup. Omission preserves ordinary field filtering. When supplied,
+the index receives a typed `PeerVisibilityFilter`: common filters still apply to
+all hits, requested public visibility matches any source, and requested protected
+or private visibility requires a matching `source_id`. An empty peer set can
+only return requested public items. Omitted visibility and unknown values grant
+no access in scoped mode. The same predicate applies before the dense and lexical
+limits and the fallback index page. Result and default candidate caches include
+the peer set, and the catalog checks applied visibility after metadata hydration.
+Hosts providing additional result policies use `request.filters_for(source_id)`
+to validate each candidate before taking their limit. Business HTTP filters do
+not populate the trusted peer set.
+
 The default orchestration starts lexical recall independently of Embedding, fuses
 ranked IDs with RRF, and optionally reranks the bounded candidate set. Index/model
 failures raise `SearchUnavailable`; they are distinguishable from a successful
