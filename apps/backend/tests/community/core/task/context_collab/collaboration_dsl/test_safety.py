@@ -760,7 +760,7 @@ async def test_nested_stage_body_and_open_parallel_composites_execute(runtime):
         "nested",
         "",
         collaboration=inline(
-            'swarm(planner="static_dag",workflow=$bindings.workflow,stage_body=sequence(single(candidates=["bot-a"]),single(candidates=["bot-b"])))',
+            'swarm(planner="static_dag",stages=$bindings.workflow,stage_body=sequence(single(candidates=["bot-a"]),single(candidates=["bot-b"])))',
             {"workflow": workflow},
         ),
     )

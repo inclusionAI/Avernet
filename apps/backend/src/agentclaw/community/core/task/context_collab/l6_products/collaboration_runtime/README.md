@@ -96,6 +96,12 @@ bounded mapping with the keys/defaults in `settings.py`, including
 `stage_max_attempt=3`, `swarm_method_max_attempt=30`. Neither DSL nor request
 bindings can override platform limits or actual skill names.
 
+The current explicit installer adds workflow@2, relay_central@2 and
+relay_distributed@2 without overwriting their historical @1 rows; open_discuss@1
+is unchanged. Existing Profile/Collet snapshots are not migrated. New definitions
+must use the current argument names and exact versions from the
+[definition contract](../collaboration_dsl/README.md#static-stages-and-candidate-count).
+
 Install schema and authorized templates first, then the host adapter/scheduler and
 authenticated skill bridge, and only then enable DSL admissions. Rollback closes
 new admissions but preserves config@3 readers, history and reconcile/cancel work.

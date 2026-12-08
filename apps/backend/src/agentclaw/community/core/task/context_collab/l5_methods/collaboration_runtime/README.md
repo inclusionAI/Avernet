@@ -7,9 +7,12 @@ from business rows and append-only `collaboration_dsl.*` control events.
 
 ## Execution and recovery
 
-- Root `multi_rollout` allocation belongs to L6 admission: all initial roots and
-  ready Stage/Task/dispatch intents commit atomically. Nested composites stay in
-  that root's namespace. Each stage has an active Task; confirmed same-goal failure
+- Root `multi_rollout` allocation belongs to L6 admission: exactly
+  `max_rollout_num` roots and their ready Stage/Task/dispatch intents commit
+  atomically for newly compiled v2 methods. Nested v2 fan-out uses the same count.
+  Frozen v1 methods retain their original initial count and static `workflow`
+  payload; new v2 static swarm consumes `stages` with the same DAG document shape.
+  Nested composites stay in that root's namespace. Each stage has an active Task; confirmed same-goal failure
   adds an attempt, not another Task. Stage attempts include the first execution
   (default 3); swarm failure retries default to 30. Global budgets/deadline remain
   frozen across retries, precise interventions and successor generations.

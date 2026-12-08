@@ -166,10 +166,9 @@ collaboration:
   kind: template
   origin: system
   template_id: workflow
-  template_version: "1"
+  template_version: "2"
   parameters:
     max_rollout_num: 5
-    initial_rollout_num: 5
 bindings:
   workflow:
     stages:
@@ -335,13 +334,13 @@ L6 AST 经类型检查编译为 L5 `CollaborationProgram`。每个节点带稳�
 
 ### 5.1 模板 DSL 总览
 
-以下是可读表示；`$...` 是声明过的模板参数/绑定引用：
+以下是可读表示；`$...` 是声明过的模板参数/绑定引用。2026-12-08 参数简化将静态 `swarm` 的 `workflow` 参数改为 `stages`，保留 `bindings.workflow` 的输入名与 DAG 结构，并移除 `initial_rollout_num`。三个受影响系统模板升级到 @2，open_discuss@1 不变；已冻结的 v1 方法保留原语义，不原地覆盖已发布定义：
 
 | 模板 | DSL |
 | --- | --- |
-| `workflow@1` | `multi_rollout(swarm(planner="static_dag", stage_mode="single", workflow=$bindings.workflow), max_rollout_num=$max_rollout_num, initial_rollout_num=$initial_rollout_num)` |
-| `relay_central@1` | `multi_rollout(swarm(planner="agent", stage_mode=$stage_mode), max_rollout_num=$max_rollout_num, initial_rollout_num=$initial_rollout_num)` |
-| `relay_distributed@1` | `multi_rollout(open(min_participants=1, max_participants=1) --> swarm(planner="current_worker", stage_mode=$stage_mode), max_rollout_num=$max_rollout_num, initial_rollout_num=$initial_rollout_num)` |
+| `workflow@2` | `multi_rollout(swarm(planner="static_dag", stage_mode="single", stages=$bindings.workflow), max_rollout_num=$max_rollout_num)` |
+| `relay_central@2` | `multi_rollout(swarm(planner="agent", stage_mode=$stage_mode), max_rollout_num=$max_rollout_num)` |
+| `relay_distributed@2` | `multi_rollout(open(min_participants=1, max_participants=1) --> swarm(planner="current_worker", stage_mode=$stage_mode), max_rollout_num=$max_rollout_num)` |
 | `open_discuss@1` | single 变体：`open(min_participants=$min_participants, max_participants=$max_participants) --> single()`；group 变体：`open(min_participants=$min_participants, max_participants=$max_participants) --> group(completion=$completion)` |
 
 最后一行是同一个模板的两种受约束 AST 展开：`discussion_mode="single"` 选择 single 变体，为 `"group"` 选择 group 变体；由模板声明的 enum→AST 规则决定，不允许用户把任意字符串插到方法调用位置。展开后的 source 是普通完整表达式。
@@ -349,12 +348,11 @@ L6 AST 经类型检查编译为 L5 `CollaborationProgram`。每个节点带稳�
 | 参数 | workflow | relay_central | relay_distributed | open_discuss |
 | --- | --- | --- | --- | --- |
 | `max_rollout_num` 默认 | 5 | 5 | 1 | 无；隐式 1 根，用户可另用自定义 multi_rollout 包裹 |
-| `initial_rollout_num` 默认 | 等于 max_rollout_num | 等于 max_rollout_num | 等于 max_rollout_num | 无 |
 | `stage_mode` 默认/约束 | 固定 single | 允许集合 `[single, group, open]`，也可固定其中之一 | 允许集合 `[single, open]`，不允许 group | 不适用 |
 | 参与者参数 | 静态节点候选，每次选一人 | planner 提案必须给出受约束的选人/招募方式 | 首棒 open 唯一准入，后续由当前 worker 提案 | `1 ≤ min_participants ≤ max_participants`；两者显式绑定，不臆测人数 |
 | 讨论方式 | 不适用 | 不适用 | 不适用 | `discussion_mode` 必填 single/group；group 的 completion 默认 all |
 
-`max_rollout_num` 限制**产品级根候选宽度**，不是总历史 rollout 数、Stage 数或失败重试数。首版默认初始生成该数量；允许显式 `1 ≤ initial_rollout_num ≤ max_rollout_num`，但不自动补生成剩余额度。总体干预追加 successor 不占根宽度，但消耗冻结的 `max_total_rollout_revisions` 等硬预算，不能无限延长。
+`max_rollout_num` 限制**产品级根候选宽度**，不是总历史 rollout 数、Stage 数或失败重试数。初始直接生成该数量，不再提供单独的初始数量参数；嵌套 multi_rollout 也按此数量展开。总体干预追加 successor 不占根宽度，但消耗冻结的 `max_total_rollout_revisions` 等硬预算，不能无限延长。
 
 ### 5.2 workflow：静态 DAG，每 Stage 一个 Bot
 

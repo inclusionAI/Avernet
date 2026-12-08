@@ -28,6 +28,15 @@ def digest(value) -> str:
     return sha256(canonical(value).encode()).hexdigest()
 
 
+def rollout_width(node: dict) -> int:
+    """Preserve frozen v1 widths; newly compiled v2 uses one candidate count."""
+    version = node["version"]
+    if version not in {"1", "2"}:
+        raise Invalid("unsupported multi_rollout method version")
+    parameter = "initial_rollout_num" if version == "1" else "max_rollout_num"
+    return node["params"][parameter]
+
+
 @dataclass(frozen=True)
 class Program:
     """Canonical IR encoded as immutable bytes; each read returns a fresh tree."""

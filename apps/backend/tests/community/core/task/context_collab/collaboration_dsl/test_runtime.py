@@ -255,3 +255,33 @@ async def test_engine_probe_preserves_legacy_auth_and_scalar_validation(runtime)
             await runtime.facade.query_stage_rollout_details(identity)
     with pytest.raises(Forbidden, match="authenticated actor scope"):
         await Context().run(asyncio.create_task, runtime.facade.query_collet_rollout(0))
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("source", "roots", "tasks"),
+    [
+        ('multi_rollout(single(candidates=["bot-a"]),max_rollout_num=3)', 3, 3),
+        (
+            'parallel(multi_rollout(single(candidates=["bot-a"]),max_rollout_num=3),single(candidates=["bot-b"]))',
+            1,
+            4,
+        ),
+    ],
+)
+async def test_max_rollout_num_materializes_all_root_and_nested_candidates(
+    runtime, source, roots, tasks
+):
+    h = runtime
+    profile = await h.facade.create_product_profile(
+        "width", "", collaboration=inline(source)
+    )
+    collet = await h.facade.create_product_collet(profile.id, "goal")
+    state = h.storage.read(collet.id, h.actor)
+    assert len(state.rollouts) == roots
+    assert len(state.tasks) == tasks
+    await CollaborationWorker(h.storage, h.host).drive(collet.id, h.actor)
+    assert len([call for call in h.host.calls if call[0] == "dispatch"]) == tasks
+    for i in range(tasks):
+        await finish(h, collet, request=f"candidate-{i}")
+    assert h.storage.read(collet.id, h.actor).collet["status"] == "SUCCEEDED"

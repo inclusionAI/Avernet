@@ -70,7 +70,8 @@ def test_four_templates_and_strict_parameters():
     with pytest.raises(Invalid):
         t.expand({"arbitrary": "single()"}, {})
     program, params = system_templates()[2].expand({}, {})
-    assert params["initial_rollout_num"] == 1
+    assert params["max_rollout_num"] == 1
+    assert "initial_rollout_num" not in params
     assert "plan_next" in program.capabilities
 
 
@@ -125,3 +126,71 @@ def test_template_selection_rejects_non_string_origin():
                 "product_key": "todo",
             }
         )
+
+
+def test_static_swarm_accepts_stages_argument():
+    workflow = {
+        "stages": [
+            {
+                "name": "implement",
+                "candidates": ["bot-a"],
+                "depends_on": [],
+                "acceptance": ["tested"],
+            }
+        ]
+    }
+    program = compile_program(
+        'swarm(planner="static_dag",stages=$bindings.workflow)',
+        {"workflow": workflow},
+    )
+    node = program.node()
+    assert node["version"] == "2"
+    assert node["params"]["stages"] == workflow
+    assert "workflow" not in node["params"]
+    assert program.max_stages == 1
+    with pytest.raises(Invalid, match="unknown DSL method/parameter"):
+        compile_program(
+            'swarm(planner="static_dag",workflow=$bindings.workflow)',
+            {"workflow": workflow},
+        )
+    with pytest.raises(Invalid, match="dynamic swarm"):
+        compile_program(
+            'swarm(planner="agent",stages=$bindings.workflow)',
+            {"workflow": workflow},
+        )
+
+
+@pytest.mark.parametrize("width", [1, 3, 5])
+def test_multi_rollout_uses_maximum_width_for_budget_and_ir(width):
+    program = compile_program(
+        f'multi_rollout(single(candidates=["bot-a"]),max_rollout_num={width})', {}
+    )
+    assert program.node()["version"] == "2"
+    assert program.node()["params"] == {"max_rollout_num": width}
+    assert program.max_stages == width
+    nested = compile_program(
+        f'multi_rollout(multi_rollout(single(candidates=["bot-a"]),max_rollout_num=2),max_rollout_num={width})',
+        {},
+    )
+    assert nested.max_stages == width * 2
+
+
+def test_removed_initial_width_is_rejected_in_dsl_and_templates():
+    with pytest.raises(Invalid, match="unknown DSL method/parameter"):
+        compile_program(
+            "multi_rollout(single(),max_rollout_num=5,initial_rollout_num=1)", {}
+        )
+    for template in system_templates():
+        assert "initial_rollout_num" not in template.parameter_schema["parameters"]
+        assert "initial_rollout_num" not in template.dsl
+        with pytest.raises(Invalid, match="unknown template parameter"):
+            template.expand({"initial_rollout_num": 1}, {})
+
+
+def test_changed_system_templates_get_new_immutable_versions():
+    assert {t.template_id: t.version for t in system_templates()} == {
+        "workflow": "2",
+        "relay_central": "2",
+        "relay_distributed": "2",
+        "open_discuss": "1",
+    }

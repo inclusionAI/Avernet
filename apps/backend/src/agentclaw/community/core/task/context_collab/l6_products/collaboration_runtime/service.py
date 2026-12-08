@@ -22,6 +22,7 @@ from ...l5_methods.collaboration_runtime.program import (
     Program,
     canonical,
     digest,
+    rollout_width,
 )
 from ...l5_methods.collaboration_runtime.interpreter import tick
 from ...l5_methods.collaboration_runtime.worker import CollaborationWorker
@@ -405,11 +406,7 @@ class DslProductRuntime:
         skills = settings.skills.for_task("plan_next" in program.capabilities)
         self.host.require(program.capabilities, skills, [], actor)
         body = program.node()
-        width = (
-            body["params"]["initial_rollout_num"]
-            if body["method"] == "multi_rollout"
-            else 1
-        )
+        width = rollout_width(body) if body["method"] == "multi_rollout" else 1
         if (
             width > settings.limits["max_total_rollout_revisions"]
             or program.max_stages > settings.limits["max_stage_count"]

@@ -174,7 +174,7 @@ def options(template="relay_central", params=None, request_id=None):
             "kind": "template",
             "origin": "system",
             "template_id": template,
-            "template_version": "1",
+            "template_version": "1" if template == "open_discuss" else "2",
             "parameters": params or {"max_rollout_num": 2},
         },
         "todo",

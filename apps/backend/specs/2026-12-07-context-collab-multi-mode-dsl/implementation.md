@@ -126,3 +126,59 @@ context_collab 关系仓库组合测试 **741 通过**、19 warnings（94.70 秒
 README 相对链接与 SQL 表名/四个索引目标检查、`git diff --check` 均通过。
 未重跑完整 Backend CI；未执行目标 MySQL/OceanBase DDL、未操作线上数据库，
 开发验证阶段尚未 commit/push；随后用户授权提交与推送，实际提交以 Git 历史为准。
+
+## 后续调整：DSL 参数简化（2026-12-08）
+
+按用户要求收敛两个定义态参数：
+
+- 静态 `swarm` 的参数由 `workflow` 改为 `stages`。只改调用参数名；
+  `bindings.workflow`、`{"stages": [...]}` DAG 数据结构及既有必填 stages YAML
+  到绑定的转换不变，避免引入第二项无关输入迁移。
+- 新 `multi_rollout` 仅保留 `max_rollout_num`，根候选与嵌套候选都直接按该数量
+  创建；模板、DSL 入参和新 IR 不再接受/生成 `initial_rollout_num`。
+  workflow/central 默认 5，distributed 默认 1，Stage/全局预算继续约束展开。
+- 三个受影响系统模板升级为 workflow@2、relay_central@2、relay_distributed@2；
+  open_discuss@1 不变。安装器沿用精确版本不可变与幂等规则，不覆盖 @1 数据行。
+- 新编译结果选择 swarm@2/multi_rollout@2 方法；内部只读兼容历史已冻结的 v1
+  IR，保留其静态 workflow 字段与原初始候选数。旧 Profile/Collet 的完整定义、
+  摘要与执行快照不做自动重写；旧定义重编译须迁移到新参数/模板版本。
+  legacy config@1/@2、HTTP 方法/路径和数据库 schema 不变。
+
+可复用契约已同步到 [定义与参数](../../src/agentclaw/community/core/task/context_collab/l6_products/collaboration_dsl/README.md#static-stages-and-candidate-count)、
+[解释器版本语义](../../src/agentclaw/community/core/task/context_collab/l5_methods/collaboration_runtime/README.md#execution-and-recovery)
+及 [显式模板安装边界](../../src/agentclaw/community/core/task/context_collab/l6_products/collaboration_runtime/README.md#configuration-and-deployment-boundary)。
+本方案 spec 的示例与 §5.1 同步为新定义；此前实施记录仍保留为各次验证的历史证据。
+
+### 实际验证
+
+- 修改前的新编译约束测试：7 失败、24 通过；旧实现上的 DSL/宿主组合为
+  7 失败、73 通过，失败均对应本次要改变的参数/版本行为。
+- 实现后 DSL/宿主组合先为 80 通过；补充历史冻结定义兼容用例后，最终为
+  **84 通过、19 warnings**（10.97 秒）。覆盖新 stages 参数、旧参数拒绝、
+  多根/嵌套候选数、历史 v1 Profile 继承/worker 恢复，以及新旧模板共存且不覆盖。
+- 协作域、关系仓库、宿主契约及完整 architecture 组合：
+  **3057 通过、120 warnings**（182.26 秒）。warnings 为现有依赖弃用、
+  字段遮蔽和既有字符串转义告警，不当作真实网关或宿主验收。
+- 10 个新增/修改 Python 文件 Ruff check 与 format check 通过；全部不超过
+  1000 行；修改文档相对链接/锚点及 `git diff --check` 通过。
+
+复现（`apps/backend`，使用已有锁定 venv）：
+
+```bash
+DEPLOY_PROFILE=test .venv/bin/python -m pytest -q \
+  tests/community/core/task/context_collab/collaboration_dsl \
+  tests/community/contracts/test_collaboration.py
+
+DEPLOY_PROFILE=test .venv/bin/python -m pytest -q -n 4 --dist loadfile \
+  tests/community/core/task/context_collab \
+  tests/community/repository/task/context_collab \
+  tests/community/contracts/test_collaboration.py \
+  tests/community/architecture
+```
+
+### 未执行边界
+
+本轮未运行完整 Backend CI/覆盖率 gate，未操作目标数据库或安装线上模板，
+未执行真实宿主/Bot/技能链路。上述验证阶段尚未提交或推送；随后用户授权提交与
+推送，实际提交以 Git 历史为准。以上通过结果不代表线上已升级；使用新模板仍须
+由授权安装者显式安装对应 @2 版本。

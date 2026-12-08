@@ -6,7 +6,7 @@ import time
 
 from ...errors import ContextCollabValidationError as Invalid
 from ...l4_context_primitives.task_handoff import TaskHandoffPayload, SkillBinding
-from .program import canonical, digest
+from .program import canonical, digest, rollout_width
 from .state import RuntimeState
 from .registry import MethodExecutorRegistry
 from .proposals import validate_stage_proposal
@@ -141,7 +141,7 @@ def composite(state, key, record):
     method, params = node["method"], node["params"]
     children = node["args"]
     if method == "multi_rollout":
-        children = children * params["initial_rollout_num"]
+        children = children * rollout_width(node)
     elif method == "map":
         children = children * len(params["items"])
     results, child_frame, terminal = [], deepcopy(frame), True
@@ -399,9 +399,12 @@ def reserve_dispatch(state, stage, task):
 def swarm(state, key, record):
     p, frame = record["node"]["params"], record["frame"]
     planner = p["planner"]
+    version = record["node"]["version"]
+    if version not in {"1", "2"}:
+        raise Invalid("unsupported swarm method version")
     if planner == "static_dag":
         pending, results = False, []
-        for spec in p["workflow"]["stages"]:
+        for spec in p["stages" if version == "2" else "workflow"]["stages"]:
             dependencies = [
                 state.invocations.get(key + "/" + name) for name in spec["depends_on"]
             ]

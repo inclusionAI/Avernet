@@ -197,20 +197,12 @@ class CollaborationTemplate:
 def system_templates() -> tuple[CollaborationTemplate, ...]:
     width = {
         "max_rollout_num": {"type": "integer", "default": 5, "min": 1, "max": 32},
-        "initial_rollout_num": {
-            "type": "integer",
-            "default_from": "max_rollout_num",
-            "min": 1,
-            "max": 32,
-        },
     }
-    wrapper = (
-        ", max_rollout_num=$max_rollout_num, initial_rollout_num=$initial_rollout_num)"
-    )
+    wrapper = ", max_rollout_num=$max_rollout_num)"
     definitions = [
         (
             "workflow",
-            'multi_rollout(swarm(planner="static_dag", stage_mode="single", workflow=$bindings.workflow)'
+            'multi_rollout(swarm(planner="static_dag", stage_mode="single", stages=$bindings.workflow)'
             + wrapper,
             {"parameters": deepcopy(width)},
         ),
@@ -281,6 +273,8 @@ def system_templates() -> tuple[CollaborationTemplate, ...]:
         )
     )
     return tuple(
-        CollaborationTemplate(key, "1", "system", "", source, schema)
+        CollaborationTemplate(
+            key, "1" if key == "open_discuss" else "2", "system", "", source, schema
+        )
         for key, source, schema in definitions
     )

@@ -7,14 +7,14 @@ from ...l5_methods.collaboration_runtime.program import Program, canonical, dige
 from .parser import parse
 
 _PARAMETERS = {
-    "multi_rollout": {"max_rollout_num", "initial_rollout_num"},
+    "multi_rollout": {"max_rollout_num"},
     "sequence": set(),
     "parallel": set(),
     "map": {"items", "max_items", "max_concurrency"},
     "open": {"min_participants", "max_participants"},
     "single": {"candidates", "objective", "acceptance", "need_manual_review"},
     "group": {"completion", "quorum", "max_rounds", "objective", "acceptance"},
-    "swarm": {"planner", "stage_mode", "stage_body", "workflow", "max_stages"},
+    "swarm": {"planner", "stage_mode", "stage_body", "stages", "max_stages"},
 }
 
 
@@ -86,7 +86,8 @@ def compile_program(
             raise Invalid("invalid method expression fields")
         if method not in _PARAMETERS or set(p) - _PARAMETERS[method]:
             raise Invalid("unknown DSL method/parameter")
-        node["node_key"], node["version"] = path, "1"
+        node["node_key"] = path
+        node["version"] = "2" if method in {"multi_rollout", "swarm"} else "1"
         count, output = 1, "results"
         if method in {"sequence", "parallel"}:
             if not 1 <= len(args) <= 32:
@@ -108,12 +109,6 @@ def compile_program(
             if method == "multi_rollout":
                 width = integer(
                     p.setdefault("max_rollout_num", 5), 1, 32, "max_rollout_num"
-                )
-                width = integer(
-                    p.setdefault("initial_rollout_num", width),
-                    1,
-                    width,
-                    "initial_rollout_num",
                 )
             else:
                 width = integer(p.get("max_items"), 1, 100, "max_items")
@@ -198,9 +193,9 @@ def compile_program(
                 capabilities.update({"group"} if "group" in modes else set())
                 count = integer(p.setdefault("max_stages", 100), 1, 100, "max_stages")
                 if planner == "static_dag":
-                    count = validate_workflow(p.get("workflow"))
-                elif "workflow" in p:
-                    raise Invalid("dynamic swarm cannot carry a static workflow")
+                    count = validate_workflow(p.get("stages"))
+                elif "stages" in p:
+                    raise Invalid("dynamic swarm cannot carry static stages")
                 if "stage_body" in p:
                     if planner != "static_dag":
                         raise Invalid(
@@ -255,7 +250,7 @@ def validate_workflow(value):
         or type(value["stages"]) is not list
         or not 0 < len(value["stages"]) <= 100
     ):
-        raise Invalid("static swarm requires workflow.stages")
+        raise Invalid("static swarm stages requires a mapping with a stages list")
     deps = {}
     for stage in value["stages"]:
         if (
