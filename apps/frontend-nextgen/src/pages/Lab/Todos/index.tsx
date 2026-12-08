@@ -17,7 +17,7 @@ import { TodoToolbar, todoExecutorFilterValue } from './components/TodoToolbar';
 
 type TodoWorkbenchView = 'list' | 'bot-teams' | 'automation';
 
-/** 实验室待办工作台：待办列表、Bot 小队、Dima 导入与自动化入口。 */
+/** 实验室待办工作台：待办列表、Bot 小队、Dima 导入与自动导入入口。 */
 export default function LabTodosPage() {
   const currentSpace = useSpaceContext((state) => state.currentSpace);
   const currentSpaceId = useSpaceContext((state) => state.currentSpaceId);

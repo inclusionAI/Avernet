@@ -68,7 +68,7 @@ export function TodoAutomationPage({ spaceId, executorOptions, schedulerBots, on
     () => [
       {
         id: 'name',
-        header: '自动化名称',
+        header: '规则名称',
         width: '18%',
         cell: (rule) => (
           <div className="min-w-0">
@@ -81,7 +81,7 @@ export function TodoAutomationPage({ spaceId, executorOptions, schedulerBots, on
       },
       {
         id: 'instruction',
-        header: '自动化指令',
+        header: '导入指令',
         width: '26%',
         cell: (rule) => (
           <span className="block line-clamp-2 text-xs text-muted-foreground">{rule.filterText}</span>
@@ -89,7 +89,7 @@ export function TodoAutomationPage({ spaceId, executorOptions, schedulerBots, on
       },
       {
         id: 'schedulerBot',
-        header: '自动化 Bot',
+        header: '自动导入 Bot',
         width: '12%',
         cell: (rule) => (
           <span className="block truncate text-xs text-muted-foreground">
@@ -166,8 +166,8 @@ export function TodoAutomationPage({ spaceId, executorOptions, schedulerBots, on
         <Button variant="ghost" size="icon" aria-label="返回待办" onClick={onBack}>
           <ArrowLeft className="size-4" aria-hidden />
         </Button>
-        <h2 className="m-0 text-xl font-semibold leading-[30px] text-foreground">自动化</h2>
-        <span className="text-xs text-muted-foreground">· 按 Dima 范围、自动化指令和自定义频率自动创建待办</span>
+        <h2 className="m-0 text-xl font-semibold leading-[30px] text-foreground">自动导入</h2>
+        <span className="text-xs text-muted-foreground">· 按 Dima 范围、导入指令和自定义频率自动创建待办</span>
       </div>
       <div className="flex items-center justify-end">
         <Button
@@ -175,7 +175,7 @@ export function TodoAutomationPage({ spaceId, executorOptions, schedulerBots, on
           disabled={!spaceId}
           onClick={() => setEditing('create')}
         >
-          创建自动化
+          创建自动导入规则
         </Button>
       </div>
 
@@ -189,13 +189,13 @@ export function TodoAutomationPage({ spaceId, executorOptions, schedulerBots, on
       ) : null}
 
       {rules.loading ? (
-        <Spin tip="加载自动化中…" className="py-16" />
+        <Spin tip="加载自动导入规则中…" className="py-16" />
       ) : rules.rules.length === 0 ? (
-        <Empty title="暂无自动化" description="创建规则后，可由自动化 Bot 按配置扫描 Dima 工作项并创建待办。" />
+        <Empty title="暂无自动导入规则" description="创建规则后，可由自动导入 Bot 按配置扫描 Dima 工作项并创建待办。" />
       ) : (
         <div className="overflow-hidden rounded-xl border border-border bg-card">
           <DataTable
-            ariaLabel="Dima 自动化列表"
+            ariaLabel="Dima 自动导入规则列表"
             columns={columns}
             rows={rules.rules}
             getRowKey={(rule) => rule.ruleId}
@@ -223,7 +223,7 @@ export function TodoAutomationPage({ spaceId, executorOptions, schedulerBots, on
               ? await rules.updateRule(editing, input)
               : false;
           if (success) {
-            notifySuccess(editing === 'create' ? '自动化已创建' : '自动化已更新');
+            notifySuccess(editing === 'create' ? '自动导入规则已创建' : '自动导入规则已更新');
             setEditing(null);
           }
           return success;
