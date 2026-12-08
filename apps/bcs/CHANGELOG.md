@@ -8,6 +8,14 @@ All notable BCS changes are documented here. Items follow
 
 ### Added
 
+- **Shared Gateway Cell dispatch.** `bcs-cell-runtime` now provides
+  `CellDispatcher`, the protocol-neutral Cell routing of a distributed Gateway:
+  Cell choice from A2A identities, the per-`(cell, CellGrant)` service cache,
+  drain gating through `CellLease`, revocation, and the remote decision with
+  loop prevention. Non-HTTP inbound adapters can share one dispatcher with the
+  HTTP router. `bcs-dist-gateway-http` exports `CellForwarder::forward_a2a` for
+  a single peer hop of a unary or SSE A2A call, with parsed `SseEvent`s.
+
 - Normal Group creation through `POST /groups` and
   `POST /openapi/v1/collaboration/groups` accepts `human_mention_notify_mode`:
   `all`, `driver_bot_only`, or `none`. Omission defaults to `all`; null and
@@ -42,6 +50,15 @@ All notable BCS changes are documented here. Items follow
   `start_initial_run` applies only when an initial Session is created.
 
 ### Breaking
+
+- `bcs_dist_gateway_http::cell_router` now takes
+  `(CellGatewayConfig { http, home_resolver }, Arc<CellDispatcher>, CellForwarder)`
+  and returns a `Router`. The Cell factory moves to `CellDispatcher::spawn` and
+  returns the Cell's `Arc<dyn DistGatewayService>` instead of a `Router`; zones
+  and remote origins move to `CellDispatcherConfig`, the peer credential to
+  `CellForwarder::new`. `validate_forward_origins` moves to `bcs-cell-runtime`
+  and is re-exported. The direct-agent card is served by the receiving Gateway
+  and is no longer Cell-routed or forwarded.
 
 - Rename `collaboration.experimental_fixed_loop_execution` to
   `collaboration.loop_execution_enabled`. Update existing configuration files;

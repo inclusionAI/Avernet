@@ -1236,12 +1236,14 @@ version = "0.1.4-beta.3"
 dependencies = [
  "anyhow",
  "async-trait",
+ "bcs-dist-model",
  "bcs-service-api",
  "futures",
  "http",
  "serde",
  "tokio",
  "tracing",
+ "url",
 ]
 
 [[package]]
