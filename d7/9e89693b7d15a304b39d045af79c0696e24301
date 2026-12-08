@@ -242,6 +242,7 @@ apps/backend/tests/community/endpoints/test_default_skill_allowlist.py
     "t_496bafadeffde9": 1,
     "t_52b8426c57bd81": 1,
     "t_5c1caf25907981": 1,
+    "t_68b7aa21271f7f": 1,
     "t_699e6e61bfd00f": 1,
     "t_73dabf97f39608": 1,
     "t_834531c95b7c38": 1,
