@@ -97,14 +97,17 @@ class TodoStageProgressResponse(BaseModel):
     )
     attempt_count: int = Field(description="Number of runtime attempts for this stage.")
     details_loaded: bool = Field(
-        description="Whether session details were loaded for this response."
+        description="Whether the persisted sub-step projection was loaded."
     )
     messages_complete: bool | None = Field(
         default=None,
-        description="Runtime completeness fact; null means completeness is unknown.",
+        description=(
+            "Always null from Progress; this read does not query raw-message "
+            "completion."
+        ),
     )
     ignored_message_count: int = Field(
-        description="Number of malformed or unsupported messages safely ignored."
+        description="Deprecated and always zero for the persisted Progress read."
     )
     updated_at: str | None = Field(
         default=None,

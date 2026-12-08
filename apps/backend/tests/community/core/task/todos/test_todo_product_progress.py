@@ -208,13 +208,28 @@ class RecordingProjection:
     ) -> None:
         self.steps = steps
         self.cursor = cursor
+        self.calls: list[dict[str, Any]] = []
 
     def list_steps(self, *, todo_id: str, stage_rollout_id: int) -> tuple[Any, ...]:
+        self.calls.append(
+            {
+                "op": "list_steps",
+                "todo_id": todo_id,
+                "stage_rollout_id": stage_rollout_id,
+            }
+        )
         return self.steps
 
     def get_cursor(
         self, *, todo_id: str, stage_rollout_id: int
     ) -> TodoProgressCursorRecord | None:
+        self.calls.append(
+            {
+                "op": "get_cursor",
+                "todo_id": todo_id,
+                "stage_rollout_id": stage_rollout_id,
+            }
+        )
         return self.cursor
 
 
@@ -340,8 +355,15 @@ def test_rollout_parser_rejects_missing_metadata() -> None:
         parse_product_rollouts([_rollout()])
 
 
-def test_service_queries_current_rollout_and_only_the_current_stage_details() -> None:
-    service, _todos, _teams, products = _service()
+def test_service_queries_current_rollout_and_reads_persisted_projection() -> None:
+    products = RecordingProductProfiles()
+    projection = RecordingProjection()
+    service = TodoProductProgressService(
+        todos=_Todos(_todo()),
+        bot_teams=_BotTeams(),
+        product_profiles=products,
+        projection=projection,
+    )
 
     progress = asyncio_run(
         service.get_progress(todo_id="todo_1", actor_id="human_1", limit=25)
@@ -356,10 +378,16 @@ def test_service_queries_current_rollout_and_only_the_current_stage_details() ->
     assert progress.stages[0].status is TodoProgressStageStatus.IN_PROGRESS
     assert progress.stages[0].attempt_count == 0
     assert progress.stages[0].session_id == "session_1"
-    assert products.calls[0]["collet_id"] == 22
-    assert products.calls[0]["all_rollout"] is False
-    assert products.calls[-1]["stage_rollout_id"] == 1001
-    assert products.calls[-1]["limit"] == 25
+    assert [
+        (call["op"], call["collet_id"], call["all_rollout"]) for call in products.calls
+    ] == [("query_collet_rollout", 22, False)]
+    assert {
+        (call["op"], call["todo_id"], call["stage_rollout_id"])
+        for call in projection.calls
+    } == {
+        ("list_steps", "todo_1", 1001),
+        ("get_cursor", "todo_1", 1001),
+    }
     assert progress.stages[0].steps == ()
 
 
@@ -372,18 +400,10 @@ def test_expanding_historical_stage_keeps_actual_current_stage() -> None:
                 _stage(1),
             )
 
-    details = StageRolloutDetails(
-        stage_rollout_id=1000,
-        session_id="session_0",
-        messages=[],
-        bound=True,
-        limit=200,
-        complete=True,
-    )
     service = TodoProductProgressService(
         todos=_HistoricalTodos(_todo()),
         bot_teams=_BotTeams(),
-        product_profiles=RecordingProductProfiles(details=details),
+        product_profiles=RecordingProductProfiles(),
         projection=RecordingProjection(),
     )
 
@@ -399,6 +419,31 @@ def test_expanding_historical_stage_keeps_actual_current_stage() -> None:
     assert progress.current_stage_code == "stage_1"
     assert progress.stages[0].details_loaded is True
     assert progress.stages[1].details_loaded is False
+
+
+def test_progress_projection_failure_does_not_hide_runtime_facts() -> None:
+    class BrokenProjection:
+        def list_steps(self, *, todo_id: str, stage_rollout_id: int) -> tuple[Any, ...]:
+            raise RuntimeError("projection read failed")
+
+        def get_cursor(
+            self, *, todo_id: str, stage_rollout_id: int
+        ) -> TodoProgressCursorRecord | None:
+            return None
+
+    service = TodoProductProgressService(
+        todos=_Todos(_todo()),
+        bot_teams=_BotTeams(),
+        product_profiles=RecordingProductProfiles(),
+        projection=BrokenProjection(),
+    )
+
+    progress = asyncio_run(service.get_progress(todo_id="todo_1", actor_id="human_1"))
+
+    assert progress.runtime_unavailable is False
+    assert progress.runtime_error_code == "product_stage_details_unavailable"
+    assert progress.stages[0].status is TodoProgressStageStatus.IN_PROGRESS
+    assert progress.stages[0].details_loaded is False
 
 
 def test_progress_reports_current_rollout_stage_time() -> None:
@@ -581,6 +626,7 @@ def test_progress_reads_latest_ongoing_from_cursor_without_new_summary_step() ->
     assert progress.stages[0].updated_at == NOW.isoformat()
     assert progress.stages[0].details_loaded is True
     assert progress.stages[0].messages_complete is None
+    assert progress.stages[0].ignored_message_count == 0
 
 
 def test_progress_hides_stale_ongoing_after_stage_completion() -> None:
