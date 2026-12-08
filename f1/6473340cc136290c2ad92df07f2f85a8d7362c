@@ -1,0 +1,61 @@
+apps/evolverun/clawweb/public/modules/clawinsight/docs/session-recovery-contract.md
+  s_810cb4c705f267::t_fee806dfd87943 40,42-52
+apps/evolverun/clawweb/public/modules/clawinsight/server/repositories/repair/session-recovery-maintenance-repository.ts
+  s_810cb4c705f267::t_e33e03b038c20d 10-11,16-17,22-26,29-36,51,63,66,75,80-106,108-113,115-133,141-148,160,166
+apps/evolverun/clawweb/public/modules/clawinsight/server/repositories/repair/session-recovery-schedule-policy.ts
+  s_810cb4c705f267::t_97bffd0a5ca0f8 13
+apps/evolverun/clawweb/public/modules/clawinsight/server/repositories/repair/session-recovery-schedule-repository.ts
+  s_810cb4c705f267::t_cf8152b69235e1 73,76-77
+apps/evolverun/clawweb/public/modules/clawinsight/server/repositories/repair/session-recovery-task-repository.ts
+  s_810cb4c705f267::t_1aea28ca54c9b4 12,268-269,278,298-300,325-327,360-361,368-387
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/monitoring/recovery-result-validation.ts
+  s_810cb4c705f267::t_388ffa059929a5 34
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/__tests__/owner-expiry.test.ts
+  s_810cb4c705f267::t_654012ee619e85 1-260
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/__tests__/owner-wait-schedule.test.ts
+  s_810cb4c705f267::t_c74279b7caf58b 15,19-20,35
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/__tests__/task-service.test.ts
+  s_810cb4c705f267::t_cefdf133c6f2f7 27,434
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/notification.ts
+  s_810cb4c705f267::t_5770b8ab7eb195 62,74-80
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/owner-cards.ts
+  s_810cb4c705f267::t_65128bf80ab59e 1-135
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/owner-expiry.ts
+  s_810cb4c705f267::t_761a5b4882a0b3 1-35
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/owner-wait.ts
+  s_810cb4c705f267::t_8304aba5e48e20 7-8
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/schedule.ts
+  s_810cb4c705f267::t_d112ca9a6e9f42 12,32-33
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/task-contracts.ts
+  s_810cb4c705f267::t_f5965602dc6407 12,27,86-90,185,190-192,210-214
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/task-ports.ts
+  s_810cb4c705f267::t_0092fd79bf84d4 16-17
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/task-service.ts
+  s_810cb4c705f267::t_e57a8febe7f150 18-19,26,40,60-61,300-306,407,413-416,422-423,430-436,692,695-717,767-772,774,780-781,786,796,807,905,919,923-924,926,929-933
+apps/evolverun/clawweb/public/modules/clawinsight/web/pages/InsightCenter/monitoring/__tests__/RecoveryProgress.test.tsx
+  s_810cb4c705f267::t_4f4c4b37a56d1c 10-11
+apps/evolverun/clawweb/public/modules/clawinsight/web/pages/InsightCenter/monitoring/session-recovery/SessionRecoveryDetail.tsx
+  s_810cb4c705f267::t_6cfa9129a386b0 34,451,660,717
+apps/evolverun/clawweb/public/modules/clawinsight/web/pages/InsightCenter/monitoring/session-recovery/__tests__/OwnerCooperation.test.tsx
+  s_810cb4c705f267::t_97b60fe10c2254 205-228
+apps/evolverun/clawweb/public/modules/clawinsight/web/pages/InsightCenter/monitoring/session-recovery/recoveryProgress.ts
+  s_810cb4c705f267::t_07d706be39c99f 18
+apps/evolverun/clawweb/public/modules/clawinsight/web/types/session-recovery.ts
+  s_810cb4c705f267::t_26562a42ee0ce2 5,23
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "f16473340cc136290c2ad92df07f2f85a8d7362c",
+  "prompts": {},
+  "sessions": {
+    "s_810cb4c705f267": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24ece-c602-7422-9f48-278153eb272f",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "xieanyi.xay <xieanyi.xay@antgroup.com>"
+    }
+  }
+}
