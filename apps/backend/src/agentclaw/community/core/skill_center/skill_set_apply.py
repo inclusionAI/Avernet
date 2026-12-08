@@ -15,6 +15,7 @@ class BotCapabilityScope:
     tenant: str
     env: str
     platform_default_clis: frozenset[str] = frozenset()
+    staff_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -48,6 +49,7 @@ class SkillSetSnapshot:
     mcp_codes: tuple[str, ...]
     skill_references: tuple[tuple[int, str | None], ...] = ()
     cli_codes: tuple[str, ...] = ()
+    is_platform_default: bool = False
 
 
 @dataclass(frozen=True)
@@ -65,10 +67,10 @@ class SkillSetApplySnapshot:
     persistent_skill_ids: frozenset[int] = frozenset()
     local_skill_set_references: dict[int, frozenset[int]] = field(default_factory=dict)
     installation_sources: dict[int, tuple[str, int | None]] = field(default_factory=dict)
-
     installed_cli_codes: frozenset[str] = frozenset()
     cli_exclusions: frozenset[tuple[int, str]] = frozenset()
     ordinary_cli_claims: frozenset[tuple[int, str]] = frozenset()
+    hidden_default_skills: frozenset[tuple[int, int]] = frozenset()
 
     @property
     def direct_cli_codes(self) -> frozenset[str]:

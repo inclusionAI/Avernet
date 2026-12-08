@@ -42,6 +42,7 @@ class SkillSetApplyService:
             get_current_avernet_tenant(),
             get_current_env(),
             frozenset(default_cli_items(bot)) if self._engine(bot) in ACLI_ENGINES else frozenset(),
+            staff_id=str(bot.get("owner_id") or ""),
         )
 
     def read_apply_snapshot(
@@ -82,7 +83,7 @@ class SkillSetApplyService:
         codes = set(explicit_codes)
         if default_change.remove_mcps:
             current = self._repository.read_apply_snapshot(
-                scope=scope, platform_default_codes=actual_policy
+                scope=scope, platform_default_codes=actual_policy, include_skill_policy=False
             )
             restoring = {
                 (item.id, code)

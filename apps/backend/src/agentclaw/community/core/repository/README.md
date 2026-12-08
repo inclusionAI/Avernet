@@ -175,6 +175,8 @@ provides:
   - EvolutionBindingRepository
   - EvolutionReleaseRepositoryProtocol
   - EvolutionReleaseRepository
+  - DefaultSkillAllowlistOpsRepository
+  - DefaultSkillAllowlistOpsRepositoryProtocol
   - TemplateBotRepositoryProtocol
   - TemplateBotRepository
   - RecycleRepository

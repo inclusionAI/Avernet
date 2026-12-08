@@ -80,6 +80,7 @@ from agentclaw.community.core.repository.protocols.skill_center import (
 from agentclaw.community.core.repository.protocols.skill_center import (
     SkillCenterSyncLogRepository,
 )
+from agentclaw.community.core.skill_center.default_skill_allowlist import DefaultSkillAllowlistConfig
 from agentclaw.community.core.skill_center.canonical_center_store import (
     CanonicalCenterVersionStore,
 )
@@ -816,6 +817,7 @@ class SkillCenterModule(
         path_factory: WorkspacePathFactory,
         reader: CoreBotCapabilityStateReaderProtocol,
         injector: Injector,
+        default_skill_allowlist: DefaultSkillAllowlistConfig,
     ) -> SkillSetServiceFactory:
         return SkillSetServiceFactory(
             skill_repo=skill_repo,
@@ -832,6 +834,7 @@ class SkillCenterModule(
             pool_layout_paths=skill_service_factory.resolve_pool_paths,
             ext_info_provider=_build__ext_info_provider(injector),
             reader=reader,
+            default_skill_allowlist=default_skill_allowlist,
         )
 
     @singleton

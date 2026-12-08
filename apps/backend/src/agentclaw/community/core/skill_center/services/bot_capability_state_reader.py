@@ -30,6 +30,7 @@ from agentclaw.community.core.skill_center.bot_engine_scope import (
     bot_engine_type,
 )
 from agentclaw.community.core.skill_center.installation_read_config import InstallationReadConfig
+from agentclaw.community.core.skill_center.default_skill_allowlist import DefaultSkillEligibility
 from agentclaw.community.core.skill_center.errors import LocalSkillNotFoundError
 from agentclaw.community.core.skill_center.version_resolution_contract import (
     SkillVersionResolverProtocol,
@@ -71,6 +72,7 @@ class BotCapabilityStateReader(BotCapabilityStateReaderProtocol):
     def member_skill_ids(self, *, bot: Mapping[str, Any]) -> frozenset[int]:
         return self._repository.list_member_skill_ids(
             bot_id=str(bot["bot_id"]),
+            staff_id=str(bot.get("owner_id") or ""),
             owner_id=stable_resource_owner_id(bot),
             engine_type=bot_engine_type(bot),
             default_engine_types=bot_default_engine_types(bot),
@@ -96,6 +98,7 @@ class BotCapabilityStateReader(BotCapabilityStateReaderProtocol):
             bot_id=bot_id,
             owner_id=resource_owner_id,
             env=str(resolved_bot["env"]),
+            staff_id=str(resolved_bot.get("owner_id") or ""),
             engine_type=bot_engine_type(resolved_bot),
             default_engine_types=bot_default_engine_types(resolved_bot),
         )
@@ -106,10 +109,10 @@ class BotCapabilityStateReader(BotCapabilityStateReaderProtocol):
         bot_id: str,
         owner_id: str,
         bot: Mapping[str, Any] | None = None,
-    ) -> None:
+    ) -> InstallationFlushPlan:
         """Apply the configured reader migration scope without Runtime I/O."""
         resolved_bot = self._bot(bot_id=bot_id, owner_id=owner_id, bot=bot)
-        self._flush(
+        return self._flush(
             bot=resolved_bot,
             bot_id=bot_id,
             owner_id=stable_resource_owner_id(resolved_bot),
@@ -226,12 +229,19 @@ class BotCapabilityStateReader(BotCapabilityStateReaderProtocol):
         self, *, bot: Mapping[str, Any], bot_id: str, owner_id: str
     ) -> InstallationFlushPlan:
         started = perf_counter()
-        default_sync_only = self._read_config.default_sync_only
+        default_sync_only, allowlist = self._read_config.resolve()
         sync_mode = "DEFAULT_ONLY" if default_sync_only else "FULL_FLUSH"
         sync = (
             self._repository.sync_default_installations
             if default_sync_only
             else self._repository.flush_installations
+        )
+        staff_id = str(bot.get("owner_id") or "")
+        # The batched config read feeds planning. The repository revalidates
+        # Default eligibility under the write transaction's locks.
+        policy = (
+            {} if allowlist is None
+            else {"eligibility": DefaultSkillEligibility(allowlist, staff_id)}
         )
         status = "FAILED"
         try:
@@ -239,8 +249,10 @@ class BotCapabilityStateReader(BotCapabilityStateReaderProtocol):
                 bot_id=bot_id,
                 owner_id=owner_id,
                 env=str(bot["env"]),
+                staff_id=staff_id,
                 engine_type=bot_engine_type(bot),
                 default_engine_types=bot_default_engine_types(bot),
+                **policy,
             )
             status = "SUCCEEDED"
             return plan

@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any, Callable, ContextManager, Mapping, Protoc
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
+    from agentclaw.community.core.skill_center.default_skill_allowlist import DefaultSkillEligibility
     from agentclaw.community.core.skill_center.skill_set_apply import (
         BotCapabilityScope, DefaultExclusionChange, ResolvedSkillSetWrite, SkillSetApplySnapshot,
     )
@@ -46,7 +47,10 @@ class CapabilityDesiredStateRepositoryProtocol(Protocol):
     def read_direct_skill_snapshot(self, *, scope: BotCapabilityScope) -> SkillSetApplySnapshot: ...
 
     @abstractmethod
-    def read_apply_snapshot(self, *, scope: BotCapabilityScope, platform_default_codes: frozenset[str]) -> SkillSetApplySnapshot:
+    def read_apply_snapshot(
+        self, *, scope: BotCapabilityScope, platform_default_codes: frozenset[str],
+        include_skill_policy: bool = True,
+    ) -> SkillSetApplySnapshot:
         """Read raw members, scoped exclusions and Installation without writes."""
         ...
 
@@ -96,6 +100,8 @@ class CapabilityDesiredStateRepositoryProtocol(Protocol):
         env: str,
         engine_type: str | None = None,
         default_engine_types: tuple[str, ...] | None = None,
+        staff_id: str | None = None,
+        eligibility: DefaultSkillEligibility | None = None,
     ) -> InstallationFlushPlan:
         """Atomically make Installation agree with SkillSet membership.
 
@@ -115,6 +121,8 @@ class CapabilityDesiredStateRepositoryProtocol(Protocol):
         env: str,
         engine_type: str | None = None,
         default_engine_types: tuple[str, ...] | None = None,
+        staff_id: str | None = None,
+        eligibility: DefaultSkillEligibility | None = None,
     ) -> InstallationFlushPlan:
         """Materialize only the applicable Default Set and its exclusions.
 
@@ -132,6 +140,7 @@ class CapabilityDesiredStateRepositoryProtocol(Protocol):
         env: str,
         engine_type: str | None = None,
         default_engine_types: tuple[str, ...] | None = None,
+        staff_id: str | None = None,
     ) -> InstallationFlushPlan:
         """Insert missing active Set facts without deleting existing rows."""
         ...
@@ -143,6 +152,7 @@ class CapabilityDesiredStateRepositoryProtocol(Protocol):
         owner_id: str,
         engine_type: str | None = None,
         default_engine_types: tuple[str, ...] | None = None,
+        staff_id: str | None = None,
     ) -> frozenset[int]:
         """Read the Bot's Set reachability without materializing Installation."""
         ...

@@ -14,25 +14,27 @@ activation routes.
 
 from __future__ import annotations
 
-from agentclaw.community.core.repository.implementations.skill_center.bot_mutation_fence import lock_bot_capabilities
-
 from typing import Any
 
 from agentclaw.community.core.ports.mcp_config import McpConfigWriteIntent
 
-from .bot_mutation_fence import require_locked_capability_bot, verify_runtime_binding_for_write
 from agentclaw.community.core.models.mcp import SkillSetMCPServer
 from agentclaw.community.core.models.skill import Skill
 from agentclaw.community.core.ports.activation_port import DirectSkillRemoval
 from agentclaw.community.core.repository.capability_desired_state_types import (
     DesiredStateMutation,
 )
-from agentclaw.community.core.repository.implementations.skill_center.skill_mcp_dependencies import (
-    skill_projection_mcp_dependency_codes,
+from agentclaw.community.core.repository.implementations.skill_center.bot_mutation_fence import (
+    lock_bot_capabilities,
+    require_locked_capability_bot,
+    verify_runtime_binding_for_write,
 )
 from agentclaw.community.core.repository.implementations.skill_center.bot_skillset_installations import (
     set_member_mcp_codes,
     set_member_skill_ids,
+)
+from agentclaw.community.core.repository.implementations.skill_center.skill_mcp_dependencies import (
+    skill_projection_mcp_dependency_codes,
 )
 from agentclaw.community.core.repository.implementations.skill_center.tables import (
     bot_mcp_configs,
@@ -40,6 +42,7 @@ from agentclaw.community.core.repository.implementations.skill_center.tables imp
     mcp_installations,
     skill_installations,
 )
+from agentclaw.community.core.skill_center.default_skill_allowlist import DefaultSkillEligibility, UNRESTRICTED
 from agentclaw.community.core.skill_center.errors import (
     SkillSetControlPlaneConflictError,
     SkillSetControlPlaneNotFoundError,
@@ -66,12 +69,14 @@ class ApplyClaimCommands:
         default_engine_types: tuple[str, ...] | None = None,
     ) -> tuple[frozenset[str], frozenset[str]]:
         """The skill runtime names and MCP server codes the bot's Sets supply now: outside any apply."""
+        eligibility = self.default_skill_eligibility(bot_id=bot_id, owner_id=owner_id)
         with self._db.orm_session() as session:
             return self._set_supply(
                 session,
                 bot_id=bot_id,
                 owner_id=owner_id,
                 platform_default_codes=platform_default_codes,
+                eligibility=eligibility,
                 engine_type=engine_type,
                 default_engine_types=default_engine_types,
             )
@@ -87,6 +92,7 @@ class ApplyClaimCommands:
         default_engine_types: tuple[str, ...] | None,
         locked: bool = False,
         include_mcp: bool = True,
+        eligibility: DefaultSkillEligibility = UNRESTRICTED,
     ) -> tuple[frozenset[str], frozenset[str]]:
         """What the Sets effectively supply: active ordinary Sets, the Default less its exclusions, and the
         platform's default MCP servers less the Default's MCP exclusions."""
@@ -109,7 +115,7 @@ class ApplyClaimCommands:
             )
             members = set_member_skill_ids(
                 self._scope, session, skill_set_id=int(row.id),
-                excluded_raw_ids=frozenset(excluded_raw_ids),
+                excluded_raw_ids=frozenset(excluded_raw_ids), eligibility=eligibility,
             )
             codes = set()
             if include_mcp:
@@ -369,6 +375,9 @@ class ApplyClaimCommands:
         """
         with self._skill_mutation_session() as session:
             lock_bot_capabilities(session, bot_id=bot_id, entity_id=owner_id)
+            eligibility = self._locked_default_skill_eligibility(
+                session, bot_id=bot_id, owner_id=owner_id, env=get_current_env(),
+            )
             supplied, _mcps = self._set_supply(
                 session,
                 bot_id=bot_id,
@@ -376,7 +385,7 @@ class ApplyClaimCommands:
                 platform_default_codes=frozenset(),
                 engine_type=engine_type,
                 default_engine_types=default_engine_types,
-                locked=True,
+                locked=True, eligibility=eligibility,
             )
             target = (
                 self._scope(session.query(Skill), Skill)
@@ -452,6 +461,9 @@ class ApplyClaimCommands:
         """Remove one Direct Skill; refuse one whose runtime name a Set supplies."""
         with self._skill_mutation_session() as session:
             lock_bot_capabilities(session, bot_id=bot_id, entity_id=owner_id)
+            eligibility = self._locked_default_skill_eligibility(
+                session, bot_id=bot_id, owner_id=owner_id, env=get_current_env(),
+            )
             supplied, _mcps = self._set_supply(
                 session,
                 bot_id=bot_id,
@@ -459,7 +471,7 @@ class ApplyClaimCommands:
                 platform_default_codes=frozenset(),
                 engine_type=engine_type,
                 default_engine_types=default_engine_types,
-                locked=True,
+                locked=True, eligibility=eligibility,
             )
             skill = (
                 self._scope(session.query(Skill), Skill)
@@ -502,10 +514,14 @@ class ApplyClaimCommands:
             verify_runtime_binding_for_write(
                 session, bot_id=bot_id, entity_id=owner_id, locked_bot=bot,
             )
+            eligibility = self._locked_default_skill_eligibility(
+                session, bot_id=bot_id, owner_id=owner_id, env=get_current_env(),
+            )
             supplied, _ = self._set_supply(
                 session, bot_id=bot_id, owner_id=owner_id,
                 platform_default_codes=frozenset(), engine_type=engine_type,
                 default_engine_types=default_engine_types, locked=True, include_mcp=False,
+                eligibility=eligibility,
             )
             rows = self._scope(session.query(Skill), Skill).filter(
                 Skill.id.in_(skills),
