@@ -10,6 +10,7 @@ from .admission_task_routes import (
 
 _SPACE_SKILL_BASE = "/openapi/v1/bots/spaces/{space_id}/skills/{skill_id}"
 _SPACE_SKILL_PUBLICATION = f"{_SPACE_SKILL_BASE}/publications"
+_BOT_PUBLICATION = "/openapi/v1/bots/{bot_id}/lifecycle/{publication_id}"
 #: Every public operation, keyed by ``(method, path)`` exactly as FastAPI
 #: reports it. Grouped by mode, with the reason each group has the mode it has.
 #:
@@ -623,6 +624,7 @@ ADMISSION: dict[tuple[str, str], AdmissionMode] = {
         "POST",
         "/openapi/v1/bots/{bot_id}/lifecycle/{publication_id}/upgrade",
     ): AdmissionMode.GRANT_CHECKED_ADDRESSED_BOT,
+    ("POST", f"{_BOT_PUBLICATION}/rollback"): AdmissionMode.GRANT_CHECKED_ADDRESSED_BOT,
     (
         "GET",
         "/openapi/v1/bots/{bot_id}/lifecycle",
@@ -631,6 +633,7 @@ ADMISSION: dict[tuple[str, str], AdmissionMode] = {
         "GET",
         "/openapi/v1/bots/{bot_id}/lifecycle/{publication_id}/progress",
     ): AdmissionMode.GRANT_CHECKED_ADDRESSED_BOT,
+    ("GET", f"{_BOT_PUBLICATION}/can-rollback"): AdmissionMode.GRANT_CHECKED_ADDRESSED_BOT,
     (
         "DELETE",
         "/openapi/v1/bots/{bot_id}/lifecycle",

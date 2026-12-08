@@ -341,6 +341,9 @@ _OWNER_ADDRESSED_ELSEWHERE = {
     # a runtime). See ``test_explicit_user_id._NO_USER_DIMENSION``.
     # The read-only batched publish progress route addresses its Bot by owner.
     ("get", "/openapi/v1/bots/{bot_id}/lifecycle/{publication_id}/progress"),
+    # The success-regret rollback routes address their Bot by owner.
+    ("get", "/openapi/v1/bots/{bot_id}/lifecycle/{publication_id}/can-rollback"),
+    ("post", "/openapi/v1/bots/{bot_id}/lifecycle/{publication_id}/rollback"),
 }
 
 

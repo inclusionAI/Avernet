@@ -465,7 +465,8 @@ _LOGS_PREFIX = f"{PUBLIC_API_PREFIX}/bots/logs"
 # CLI catalog detail adds a no-Bot operation: none 201 -> 202.
 # Three SkillSet CLI membership routes and CLI retry address their Bot: path 241 -> 245.
 # Market CLI availability reads the caller's visibility: none 202 -> 203.
-_BOT_ID_PLACEMENT = {"path": 245, "query": 2, "none": 203}
+# Both publication rollback operations address their Bot in the path: path 245 -> 247.
+_BOT_ID_PLACEMENT = {"path": 247, "query": 2, "none": 203}
 
 
 def _schema() -> dict:
@@ -692,7 +693,8 @@ def test_the_pinned_number_of_operations_take_it():
     # The read-only batched publish progress route (GET /lifecycle/{publication_id}/progress)
     # adds one Bot-addressed, user-scoped operation: 356 -> 357.
     # SkillSet CLI membership and retry take the acting user: 357 -> 361.
-    assert len(taking) == 361
+    # Both publication rollback operations take the acting user: 361 -> 363.
+    assert len(taking) == 363
 
 
 def test_the_exempt_operations_take_none():

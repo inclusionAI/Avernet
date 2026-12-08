@@ -268,6 +268,9 @@ AUTHORIZATION: dict[tuple[str, str], Authorization] = {
     ("GET", "/openapi/v1/bots/{bot_id}/lifecycle/{publication_id}/progress"): Check(
         PermissionLevel.MEMBER
     ),
+    ("GET", "/openapi/v1/bots/{bot_id}/lifecycle/{publication_id}/can-rollback"): Check(
+        PermissionLevel.ADMIN
+    ),
     ("POST", "/openapi/v1/bots/{bot_id}/lifecycle/advance"): Check(
         PermissionLevel.MEMBER, EDIT_LOCK, explicit=True
     ),
@@ -295,6 +298,9 @@ AUTHORIZATION: dict[tuple[str, str], Authorization] = {
     ),
     ("POST", "/openapi/v1/bots/{bot_id}/lifecycle/{publication_id}/upgrade"): Check(
         PermissionLevel.ADMIN, EDIT_LOCK
+    ),
+    ("POST", "/openapi/v1/bots/{bot_id}/lifecycle/{publication_id}/rollback"): Check(
+        PermissionLevel.ADMIN, EDIT_LOCK, explicit=True
     ),
     ("DELETE", "/openapi/v1/bots/{bot_id}/local"): OWNER_SCOPED,
     ("GET", "/openapi/v1/bots/{bot_id}/local"): OWNER_SCOPED,
