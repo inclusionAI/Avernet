@@ -45,6 +45,7 @@ from agentclaw.community.core.skill_center.mcp_apply_policy import is_manifest_m
 from .capabilities_types import CapabilityPlan, SkillSet
 from .capabilities_skills import resolve_skill
 from .capabilities_resolve import resolve_supply
+from .capabilities_clis import resolve_clis
 from .capabilities_plan import build_plan
 from .capabilities_write import write_capabilities
 
@@ -173,6 +174,7 @@ class CapabilitiesMaterialiser(Materialiser[DesiredCapabilities]):
                         group.is_active,
                         tuple(members),
                         group.mcp,
+                        group.clis,
                     )
                 )
         if target.mcp is not None:
@@ -189,7 +191,9 @@ class CapabilitiesMaterialiser(Materialiser[DesiredCapabilities]):
                     failures.append(
                         ResolveFailure("mcp/" + entry.server_code, str(exc))
                     )
-        resolved, conflicts = resolve_supply(target, snapshot, direct, groups, mcp)
+        cli_change, cli_failures = resolve_clis(ctx.engine_type, target, snapshot, groups)
+        failures.extend(cli_failures)
+        resolved, conflicts = resolve_supply(target, snapshot, direct, groups, mcp, cli_change)
         failures.extend(conflicts)
         # Default supplies are validated independently of ordinary Set ownership.
         if (

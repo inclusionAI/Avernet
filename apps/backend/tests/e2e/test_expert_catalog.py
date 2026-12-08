@@ -95,4 +95,3 @@ def test_export_is_self_contained(api, sim_api, e2e_recorder):
     absent = catalog + "/absent-" + sim_api.run_id + "/config-manifest/export"
     status, _body = sim_api.request("POST", absent)
     e2e_recorder.expect("unknown expert is 404", status, 404)
-

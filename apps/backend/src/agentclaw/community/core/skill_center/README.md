@@ -1,14 +1,42 @@
 # `agentclaw.community.core.skill_center`
 
-Skill Center domain — Bot capability desired state (Skills and MCPs), market
-sync, repository sync, skill auth, propagation logging.
+Skill Center domain — Bot capability desired state (Skills, MCPs and CLIs),
+market sync, repository sync, skill auth, propagation logging.
+
+## Managed market CLI membership
+
+An ordinary SkillSet reserves its CLI member codes while inactive. Enabling
+the Set stages installs, and disabling it stages uninstalls while retaining
+membership. The Default Set draws from the YAML manifest and static engine
+defaults. Per-Bot exclusions suppress that source and let an ordinary Set
+claim an excluded code. Restoring Default requires releasing the ordinary
+claim first. The Caller aggregate uses the current engine's managed supply
+and Default codes, with per-CLI identity overrides preserved.
+
+A managed CLI member write or Set activation change involving CLI members
+first checks Engine support and Draft runtime reachability. The Bot mutation
+fence protects ownership checks against a transaction-scoped snapshot keyed
+by Bot, Owner, tenant and environment. Membership and per-package delivery
+intents commit together. The legacy Default exclusion entry still records
+exclusions for platform defaults and only stages CLI delivery on supported
+Engines.
+
+An **Effective Capability** is a Skill, MCP or CLI the Bot is intended to use.
+CLI delivery can proceed when Skill/MCP projection is pending. The Engine
+reports actual installation, and failed deliveries can be retried individually.
+A **Legacy Runtime CLI** is an installed dynamic CLI without a managed or
+Default source. Runtime reads expose it without changing desired state. Users
+can explicitly adopt or uninstall it.
+[Managed delivery](../acli_clis/README.md) ·
+[OpenAPI membership and delivery contract](../../../../../docs/openapi-v1/README.md#cli-catalog-skillset-membership-and-runtime-delivery)
 
 ## Context Boundary
 
 ```yaml
-purpose: "Skill Center domain — Bot capability desired state (Skills and MCPs), market sync, repository sync, skill auth, propagation logging."
+purpose: "Skill Center domain — Bot capability desired state (Skills, MCPs and CLIs), market sync, repository sync, skill auth, propagation logging."
 provides:
   - "SkillSetService"
+  - "BotCliCollector"
   - "MarketSyncService"
   - "RepositoryCatalogService"
   - "GitSyncService"
@@ -145,6 +173,8 @@ consumes:
   - "DesktopSkillRecoveryConfig"
   - "ServiceArtifactLineageReaderProtocol"
 internal_dependencies:
+  - agentclaw.community.core.repository.protocols.publishing
+  - agentclaw.community.core.acli_clis
   - agentclaw.community.core.apply_engine.fetch_budget # execution ledger shared by exact package acquisition; absent outside Apply
   - agentclaw.community.core.ports.activation_port # deferred Direct Skill removal facts
   - agentclaw.community.core.ports.mcp_config  # shared Direct MCP preserve / clear / replace command types

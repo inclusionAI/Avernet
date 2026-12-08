@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from agentclaw.community.core.acli_clis.service import ACLI_ENGINES
+from agentclaw.community.core.mcp.services.cli_defaults import default_cli_items
 from agentclaw.community.core.repository.capability_desired_state_types import DesiredStateMutation
 from agentclaw.community.core.bot_management.addressing import stable_resource_owner_id
 from agentclaw.community.core.skill_center.errors import (
@@ -39,6 +41,7 @@ class SkillSetApplyService:
             self._default_engine_types(bot),
             get_current_avernet_tenant(),
             get_current_env(),
+            frozenset(default_cli_items(bot)) if self._engine(bot) in ACLI_ENGINES else frozenset(),
         )
 
     def read_apply_snapshot(
@@ -67,6 +70,7 @@ class SkillSetApplyService:
         platform_default_codes: frozenset[str],
         project: bool,
         retry_mcp_codes: frozenset[str] = frozenset(),
+        direct_clis: frozenset[str] | None = None,
     ) -> SkillSetApplyResult:
         bot = self._bot(bot_id=scope.bot_id, owner_id=scope.owner_id, user_id=actor_id)
         if self._apply_scope(bot, scope.bot_id) != scope:
@@ -113,6 +117,27 @@ class SkillSetApplyService:
             )
         if not is_manifest_mcp_install():
             retry_mcp_codes = frozenset()
+        cli_options = {}
+        if self._cli_delivery is not None and scope.engine_type in ACLI_ENGINES:
+            current = self._repository.read_apply_snapshot(scope=scope, platform_default_codes=actual_policy)
+            current_sets = {item.name: (item.is_active, item.cli_codes) for item in current.sets if not item.is_default}
+            cli_changed = (
+                (direct_clis is not None and direct_clis != current.direct_cli_codes)
+                or bool(default_change.add_clis - current.cli_exclusions)
+                or bool(default_change.remove_clis & current.cli_exclusions)
+                or any(current_sets.get(name, (False, ()))[1] for name in remove_names)
+                or any(
+                    (target.cli_codes or current_sets.get(target.name, (False, ()))[1])
+                    and current_sets.get(target.name) != (target.is_active, target.cli_codes)
+                    for target in sets
+                )
+            )
+            if cli_changed:
+                await self._cli_delivery.probe_draft(bot)
+            cli_options = {
+                "cli_signal": self._cli_delivery.signal(bot, actor_id),
+                "cli_online": cli_changed,
+            }
         mutation_result = None
         delivered_mcp_codes = frozenset()
 
@@ -129,6 +154,8 @@ class SkillSetApplyService:
                 default_change=default_change,
                 platform_default_codes=platform_default_codes,
                 mcp_catalog_entries=mcp_catalog_entries,
+                direct_clis=direct_clis,
+                **cli_options,
             )
 
         def committed(result: DesiredStateMutation) -> None:
@@ -169,4 +196,6 @@ class SkillSetApplyService:
             result["default_changed"],
             result["default_removed"],
             delivered_mcp_codes,
+            result.get("added_clis", ()),
+            result.get("removed_clis", ()),
         )

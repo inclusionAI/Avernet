@@ -1947,68 +1947,55 @@ strict enums (`PROD`/`PRE`, `SSE`/`STREAMABLE_HTTP`). **Preserved fail-open:** a
 marketplace outage still reports the caller as permitted (advisory endpoint; the
 MCP server enforces) — pinned by a test so it reads as a decision, not a bug._
 
-### ✅ acli CLIs on a bot runtime (8 endpoints) · `openapi_v1/bots/acli_clis.py` — **IMPLEMENTED (2026-10-15, operations 2026-10-21)**
-Lets a caller manage the command-line tools a bot runtime runs from the internal
-acli market. **The runtime's container is the record** of what is installed;
-**the acli market is the only catalog** (no platform list, so a newly published
-tool needs no release). Specs: `apps/backend/specs/2026-10-15-openapi-v1-acli-clis/`
-and `apps/backend/specs/2026-10-21-acli-cli-operations/spec.md`.
+### CLI catalog, SkillSet membership and runtime delivery
 
-| Method | Path | Bar | Purpose |
+Personal Bots and service Bot drafts persist market CLI desired state and
+process package delivery serially. Reads show desired state, delivery and
+container observations together. [Phase 1 contract](../../../../docs/specs/2026-12-06-teamclaw-cli-phase1/spec.md)
+
+The following Bot-scoped paths are relative to `/openapi/v1/bots/{bot_id}`.
+Market paths are relative to `/openapi/v1/bots`.
+
+Clients can probe availability before loading the market or the Bot's CLI
+panel. When `managed_cli.enabled` is false, the catalog, CLI membership,
+Bot CLI reads, Direct installs and removals, and delivery retries return
+HTTP `403` with code `403000` to callers who pass the usual access checks. Device bootstrap
+continues to supply Default CLIs.
+
+| Method | Path | Permission | Purpose |
 |---|---|---|---|
-| GET | `/openapi/v1/bots/{bot_id}/clis?stage=` | MEMBER | The CLIs installed in the runtime, from its container, plus the bot's default CLIs: `cli_code`, `cli_name`, `cli_desc`, `identity_mode`, `default` |
-| GET | `/openapi/v1/bots/market/clis` | Any caller | Search the acli market (`keyword`, `page_no`, `page_size`). Not tied to a bot: the backend calls the market API at the configured `acli_market.search_url`; with none configured the answer is `501`, and an unreachable market is `502`. |
-| POST | `/openapi/v1/bots/{bot_id}/clis?stage=&async=` | OWNER + edit lock | `{cli_code}` (the **market name**, e.g. `deepinsight-cli`, not `di`): grant, then install |
-| DELETE | `/openapi/v1/bots/{bot_id}/clis/{cli_code}?stage=&async=` | OWNER + edit lock | Uninstall; the grant is kept |
-| POST | `/openapi/v1/bots/{bot_id}/clis/{cli_code}/install/cancel?stage=&async=` | OWNER + edit lock | Cancel the running add; whatever it installed is removed |
-| POST | `/openapi/v1/bots/{bot_id}/clis/{cli_code}/uninstall/cancel?stage=&async=` | OWNER + edit lock | Cancel the running remove; the tool is reinstalled if it was already removed |
-| GET | `/openapi/v1/bots/{bot_id}/cli-operations?stage=` | MEMBER | The runtime's running add or remove (at most one), or `null`; a cancel in progress shows as its `cancelling` step |
-| GET | `/openapi/v1/bots/{bot_id}/cli-operations/{operation_id}` | MEMBER | One operation, running or ended |
-| PATCH | `/openapi/v1/bots/{bot_id}/clis/{cli_code}/call-type` | OWNER + edit lock | Unchanged: switch `owner`/`caller` |
+| GET | `/market/clis/availability` | Verified principal | Read the deployment switch as `data.visible`. |
+| GET | `/market/clis`, `/market/clis/{cli_code}` | Verified principal | List or read public, published CLI entries by bare package code. Lists accept `keyword`, `category`, `sort_by`, `page_no` and `page_size`. |
+| GET | `/skill-sets/{set_id}/clis` | MEMBER | Read the set's CLI members or the Bot's applicable Default supply. |
+| PUT / DELETE | `/skill-sets/{set_id}/clis/{cli_code}` | Explicit MEMBER + edit lock | Add or remove an ordinary member, or restore or exclude Default supply. Changes to effective CLIs are delivered asynchronously. |
+| GET | `/clis?stage=` | MEMBER | Read the CLI's `desired`, `default`, `installed`, `legacy_runtime`, `delivery_status`, `last_error` and `last_operation_id`. |
+| POST | `/clis?stage=&async=` | OWNER + edit lock | Request a Direct install by bare package code, such as `{"cli_code":"deepinsight-cli"}`. |
+| DELETE | `/clis/{cli_code}?stage=&async=` | OWNER + edit lock | Remove a Direct CLI or explicitly uninstall an observed legacy package. |
+| POST | `/clis/{cli_code}/retry?stage=` | OWNER + edit lock | Requeue a failed or cancelled managed delivery that still matches desired state. Returns `202` with a new operation ID or `409213` for a superseded delivery. |
+| POST | `/clis/{cli_code}/{install\|uninstall}/cancel?stage=&async=` | OWNER + edit lock | Cancel the active delivery and keep desired state, SkillSet membership and Passport grants. |
+| GET | `/cli-operations?stage=`, `/cli-operations/{operation_id}` | MEMBER | Read the active runtime operation or poll an individual operation by ID. |
+| PATCH | `/clis/{cli_code}/call-type` | OWNER + edit lock | Switch the service Bot's CLI identity between `owner` and `caller`. |
 
-**Runtimes.** `stage` is `draft` (default), `verify` or `online` for a service
-bot; any other bot has one runtime and must omit it (`422`). A stage without a
-running container answers `409` with `code: not_running`.
+An inactive ordinary SkillSet retains ownership of its members. A Bot may
+exclude a package from Default before adding it to an ordinary SkillSet.
+Restoring Default requires releasing the ordinary member first.
+CLI membership writes return HTTP `501` if the Bot's active engine does not
+support market CLIs.
+An add or restore blocked by an ordinary SkillSet returns HTTP `409` with
+code `409203` and the owning set's decimal-string ID (`data.owning_skill_set_id`),
+name (`data.skill_set_name`) and activation state (`data.skill_set_is_active`).
 
-**Operations.** Every add, remove and cancel is an operation, run by a durable
-backend task whether or not the caller waits. Without `async` the call waits up
-to 30 s: an operation that ends in that time answers as before (`200` with
-`{cli_code, command, version}` / `deleted`, or the mapped error); one still
-running answers `202` with the operation. With `async=true` the answer is `202`
-at once. Poll `…/cli-operations/{operation_id}` for the outcome; never resubmit
-to learn it — a resubmit is a new request. An operation is
-`{operation_id, kind, action, cli_code, stage, status, step, error_code, error_message}`
-with `status` `running` / `succeeded` / `failed` / `cancelled` and, while
-running, `step` `granting` / `installing` / `uninstalling` / `cancelling`.
+Service Bots accept `draft` (the default), `verify` and `online`. Personal
+Bots omit `stage`. Direct requests for managed runtimes can queue behind
+other packages. The synchronous operation wait is capped at 30 seconds.
+An unfinished operation or an asynchronous request returns `202` with an
+`operation_id` to poll. Verify and online retain their low-level operations
+and return `409` for a competing operation.
 
-**One add or remove per runtime.** A second one while one is running answers
-`409` "Another CLI operation is in progress; try again later" with
-`data.operation` naming the running one. A cancel while its operation runs is
-accepted; a second cancel of the same operation answers with the first.
-
-**Grants are never revoked.** Add grants (read back) before it installs; remove
-only uninstalls. So anything installed in any stage is granted.
-
-| Status | When | `data` |
-|---|---|---|
-| 202 | Still running (`async`, or past the 30 s wait) | the operation |
-| 404 | An operation id this bot never had | — |
-| 409 | Another operation is running in the runtime | `{operation}` |
-| 409 | Removing a default CLI; nothing of that kind to cancel; the operation was cancelled (`cancelled`); the bot is not `ACTIVE` or the runtime has no running container (`not_running`); the engine does not provide these endpoints — an older build, or an engine that does not implement them (`engine_outdated`; any `404` to an install, uninstall, cancel or listing, never retried) | `{code, reason}` for the container cases |
-| 422 | Passing an alias (`di`) | `{market_name}` |
-| 422 | A `stage` on a bot that is not a service bot | — |
-| 422 | acli rejected the request (usually an unknown name; `install_failed`, `name_mismatch`) | `{code, reason}` |
-| 423 | Edit lock not held | — |
-| 501 | The bot's engine type has no acli (only openclaw and claude_code do), or the engine answered `501` | — |
-| 502 | acli or the container hop failed; the Passport grant did not hold (`grant_failed`) | `{code, reason}` |
-
-Where tools are installed is the engine's choice (`/home/admin/.agentclaw/bin`
-in both engines), on persisted storage and on the engine's `PATH`, so tools
-survive restarts and need none; the platform names only the tool. A removed
-CLI's caller/owner choice is kept, so re-adding it restores the identity the
-owner last set. Default CLIs are re-granted at every start and cannot be
-removed. The open-source image ships no acli: there, an add or remove fails
-with `code: acli_unavailable`.
+Installation requires a verified Passport grant. Successful uninstall clears
+the delivery record and retains the grant. A failed package keeps its desired
+state and delivery error while subsequent packages proceed. Draft reads keep
+showing persisted desired state and delivery when the container is unreachable.
 
 ### 🟩 lucas-xzp · P1 — resources (7 endpoints) · `openapi_v1/resources/router.py`
 The bot's workspace files and folders; storage location never exposed. Every

@@ -6,6 +6,8 @@ from abc import abstractmethod
 from typing import TYPE_CHECKING, Any, Callable, ContextManager, Mapping, Protocol
 
 if TYPE_CHECKING:
+    from sqlalchemy.orm import Session
+
     from agentclaw.community.core.skill_center.skill_set_apply import (
         BotCapabilityScope, DefaultExclusionChange, ResolvedSkillSetWrite, SkillSetApplySnapshot,
     )
@@ -17,6 +19,7 @@ if TYPE_CHECKING:
     from agentclaw.community.core.repository.capability_desired_state_types import (
         InstallationFlushPlan,
         CapabilityDesiredState,
+        CliSetScope,
         DesiredStateMutation,
     )
 
@@ -34,6 +37,7 @@ class CapabilityDesiredStateRepositoryProtocol(Protocol):
         self, *, bot_id: str, entity_id: str,
         mutation: Callable[[], DesiredStateMutation],
         require_bot: bool,
+        direct_clis: frozenset[str] | None = None,
     ) -> DesiredStateMutation:
         """Commit a capability command under the Bot mutation fence."""
         ...
@@ -56,6 +60,8 @@ class CapabilityDesiredStateRepositoryProtocol(Protocol):
         default_change: DefaultExclusionChange,
         platform_default_codes: frozenset[str],
         mcp_catalog_entries: Mapping[str, Mapping[str, Any]],
+        cli_signal: Callable[[Session], None] | None = None,
+        cli_online: bool = True,
     ) -> DesiredStateMutation:
         """Commit planned named Sets, members, exclusions and Installation atomically."""
         ...
@@ -173,10 +179,32 @@ class CapabilityDesiredStateRepositoryProtocol(Protocol):
         engine_type: str | None = None,
         default_engine_types: tuple[str, ...] | None = None,
     ) -> dict: ...
+
+    @abstractmethod
+    def list_set_clis(self, *, scope: CliSetScope, set_id: str, default_items: dict[str, dict]) -> list[dict]: ...
+
+    @abstractmethod
+    def list_managed_cli_codes(self, *, scope: CliSetScope, bot_pk: int) -> set[str]: ...
+
+    @abstractmethod
+    def excluded_default_cli_codes(self, *, scope: CliSetScope, set_id: int | None = None) -> set[str]: ...
+
+    @abstractmethod
+    def mutate_set_cli(
+        self, *, scope: CliSetScope, set_id: str, cli_code: str, present: bool,
+        user_id: str, metadata: dict, cli_signal: Callable[[Session], None] | None = None,
+    ) -> DesiredStateMutation: ...
+
+    @abstractmethod
+    def mutate_direct_cli(
+        self, *, bot: dict, cli_code: str, installed: bool, actor_id: str, lock_epoch: int | None,
+        runtime_installed: bool, cli_signal: Callable[[Session], None],
+    ) -> str: ...
+
     @abstractmethod
     def delete_set(
         self, *, bot_id: str, owner_id: str, set_id: str, engine_type: str | None = None,
-        default_engine_types: tuple[str, ...] | None = None,
+        default_engine_types: tuple[str, ...] | None = None, cli_online: bool = True,
     ) -> None: ...
     @abstractmethod
     def list_skills(
@@ -431,6 +459,8 @@ class CapabilityDesiredStateRepositoryProtocol(Protocol):
         active: bool,
         engine_type: str | None = None,
         default_engine_types: tuple[str, ...] | None = None,
+        cli_signal: Callable[[Session], None] | None = None,
+        cli_online: bool = True,
     ) -> DesiredStateMutation: ...
     @abstractmethod
     def snapshot_desired_state(

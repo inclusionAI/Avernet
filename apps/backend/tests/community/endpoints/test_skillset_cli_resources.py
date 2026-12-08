@@ -1,16 +1,18 @@
 """Endpoint coverage for SkillSet resource and CLI scope APIs.
 
-AgentPass is the one system boundary here, and the injected
-``LocalPassportPlugin`` already is the test double for it: as a ``MockSeam``
-it answers ``set_response``/``set_override`` and records every call. Driving
-it through that seam keeps the plugin the injector hands the router the same
-object the assertions read back, so the CLI scope the endpoint pushed is
-observed rather than asserted against a stand-in of our own.
+The Default CLI list comes from the control plane. The injected
+``LocalPassportPlugin`` supplies display metadata, models read failures,
+and records calls so the test can check that exclusion retains the grant.
 """
 from __future__ import annotations
 
+from agentclaw.community.core.mcp.services.cli_defaults import cli_set_scope
 from agentclaw.community.core.repository.protocols.bot import BotRepository
+from agentclaw.community.core.repository.protocols.capability_desired_state import (
+    CapabilityDesiredStateRepositoryProtocol,
+)
 from agentclaw.community.core.repository.protocols.skill_center import SkillSetRepository
+from agentclaw.community.core.repository.implementations.skill_center.cli_delivery_model import BotCliDelivery
 from agentclaw.community.core.models.mcp import SkillSetMCPServer
 from agentclaw.community.core.models.skill import SkillSet
 from agentclaw.community.plugin_api.database import DatabasePlugin
@@ -18,9 +20,11 @@ from agentclaw.community.plugin_api.passport import PassportPlugin
 from agentclaw.community.utils.env_utils import get_current_env
 from tests.community.factories.access import make_staff_user
 from tests.community.framework import CaseInput, ExpectError, ExpectSuccess, endpoint_test
+from tests.community.framework.device_seams import install_fake_resolver
 
 
 _SKILL_SET_ID = "1"
+_DEFAULT_CLI = "dataphin"
 _QUERY = {
     "entity_id": "u_skillset_cli",
     "entity_type": "staff",
@@ -29,7 +33,7 @@ _QUERY = {
 _HEADERS = {"x-user-id": "u_skillset_cli"}
 
 
-def _bind_deps(world, *, default_set: bool = True) -> PassportPlugin:
+def _bind_deps(world, *, default_set: bool = True, engine: str = "openclaw") -> PassportPlugin:
     make_staff_user(world, user_id="u_skillset_cli")
     world.get(BotRepository).insert({
         "bot_id": "bot_skillset_cli",
@@ -41,7 +45,7 @@ def _bind_deps(world, *, default_set: bool = True) -> PassportPlugin:
         "entity_id": "u_skillset_cli",
         "entity_type": "staff",
         "creator_id": "u_skillset_cli",
-        "active_engine": "openclaw",
+        "active_engine": engine,
     })
     if default_set:
         # Production Default is platform-owned; user and Bot exclusions are
@@ -55,7 +59,7 @@ def _bind_deps(world, *, default_set: bool = True) -> PassportPlugin:
                 is_default=True,
                 is_builtin=False,
                 is_active=True,
-                engine_type="openclaw",
+                engine_type=engine,
                 env=get_current_env(),
             )
             session.add(skill_set)
@@ -79,7 +83,7 @@ def _bind_deps(world, *, default_set: bool = True) -> PassportPlugin:
             "is_default": False,
             "is_builtin": False,
             "is_active": 1,
-            "engine_type": "openclaw",
+            "engine_type": engine,
         })
         skill_set_id = skill_set["id"]
     assert skill_set_id == _SKILL_SET_ID
@@ -87,7 +91,7 @@ def _bind_deps(world, *, default_set: bool = True) -> PassportPlugin:
     passport = world.get(PassportPlugin)
     cli_items = [
         {"cli_code": "cli.keep", "cli_name": "Keep CLI", "cli_desc": "kept"},
-        {"cli_code": "cli.delete", "cli_name": "Delete CLI", "cli_desc": "removed"},
+        {"cli_code": _DEFAULT_CLI, "cli_name": "Dataphin CLI", "cli_desc": "platform default"},
     ]
     passport.set_response("query_passport_clis", cli_items)
     passport.set_response("query_agent_passport", {
@@ -97,10 +101,7 @@ def _bind_deps(world, *, default_set: bool = True) -> PassportPlugin:
             "mcp_desc": "通过网页检索获取最新信息",
             "identity_mode": "caller",
         }],
-        "clis": [
-            {**item, "identity_mode": "owner"}
-            for item in cli_items
-        ],
+        "clis": [{**item, "identity_mode": "caller"} for item in cli_items],
     })
     return passport
 
@@ -125,45 +126,46 @@ def _seed_resources_cli_query_failure(world) -> None:
 
 def _seed_delete_cli_happy(world) -> None:
     _bind_deps(world)
+    install_fake_resolver(world)
 
 
 def _seed_delete_cli_non_default(world) -> None:
     _bind_deps(world, default_set=False)
 
 
-def _seed_delete_cli_not_found(world) -> None:
-    _bind_deps(world)
-
-
 def _seed_delete_cli_query_failure(world) -> None:
-    passport = _bind_deps(world)
+    _seed_delete_cli_happy(world)
+    passport = world.get(PassportPlugin)
     passport.set_override("query_passport_clis", _tcauth_down)
     passport.set_override("query_agent_passport", _tcauth_down)
 
 
-def _assert_delete_updates_remaining_cli(response, world) -> None:
-    passport = world.get(PassportPlugin)
-    updates = [c for c in passport.calls if c.method == "update_passport"]
-    assert len(updates) == 1, f"expected one update_passport call, got {updates}"
-    kwargs = updates[0].kwargs
-    assert kwargs["bot_id"] == "bot_skillset_cli"
-    assert kwargs["user_id"] == "u_skillset_cli"
-    assert kwargs["resource_scope"]["cli_items"] == [
-        {
-            "cli_code": "cli.keep",
-            "cli_name": "Keep CLI",
-            "cli_desc": "kept",
-            "identity_mode": "owner",
-        },
-    ]
-    mcp_codes = kwargs["resource_scope"]["mcp_codes"]
-    assert mcp_codes
-    assert all(isinstance(code, str) for code in mcp_codes)
-    assert "hitl" not in mcp_codes
-    assert {
-        "mcp_code": "web-search",
-        "identity_mode": "caller",
-    } in kwargs["resource_scope"]["mcp_items"]
+def _assert_default_cli_excluded(_response, world, cli_code: str = _DEFAULT_CLI) -> None:
+    bot = world.get(BotRepository).get_by_id(_QUERY["bot_id"])
+    repository = world.get(CapabilityDesiredStateRepositoryProtocol)
+    assert repository.excluded_default_cli_codes(
+        scope=cli_set_scope(bot), set_id=int(_SKILL_SET_ID)
+    ) == {cli_code}
+    calls = world.get(PassportPlugin).calls
+    assert not any(
+        call.method in {"update_passport", "update_cli_identity_to_agent_principal"}
+        for call in calls
+    )
+
+
+def _assert_legacy_cli_excluded_without_delivery(response, world) -> None:
+    _assert_default_cli_excluded(response, world, "adev-cli")
+    with world.get(DatabasePlugin).orm_session() as session:
+        assert session.query(BotCliDelivery).count() == 0
+
+
+def _assert_passport_grant_does_not_supply_default_cli(response, _world) -> None:
+    clis = response.json()["data"][0]["clis"]
+    assert "cli.keep" not in {cli["cli_code"] for cli in clis}
+
+
+def _assert_cli_projection_is_empty(response, _world) -> None:
+    assert response.json()["data"][0]["clis"] == []
 
 
 @endpoint_test(
@@ -184,14 +186,15 @@ def _assert_delete_updates_remaining_cli(response, world) -> None:
                         "name": "网页搜索",
                         "description": "通过网页检索获取最新信息",
                     }],
-                    "clis": [{"cli_code": "cli.keep"}],
+                    "clis": [{"cli_code": _DEFAULT_CLI, "identity_mode": "caller"}],
                 }
             ],
         },
     ),
+    extra_assertions=(_assert_passport_grant_does_not_supply_default_cli,),
 )
 def list_skillset_resources_happy():
-    """Default capability set includes AgentPass CLI resources."""
+    """Current Default CLI uses the identity mode from AgentPass."""
 
 
 @endpoint_test(
@@ -237,14 +240,14 @@ def list_skillsets_requires_authentication():
                 {
                     "id": _SKILL_SET_ID,
                     "mcps": [{"server_code": "web-search"}],
-                    "clis": [],
                 }
             ],
         },
     ),
+    extra_assertions=(_assert_cli_projection_is_empty,),
 )
 def list_skillset_resources_degrades_when_cli_query_fails():
-    """CLI query failures should not block Skill/MCP resource listing."""
+    """An AgentPass read failure retains MCP resources and suppresses CLIs."""
 
 
 @endpoint_test(
@@ -263,16 +266,33 @@ def list_skillset_resources_missing_auth():
     path="/api/skillsets/{skill_set_id}/clis/{resource_code}",
     scenario="happy",
     input=CaseInput(
-        path_params={"skill_set_id": _SKILL_SET_ID, "resource_code": "cli.delete"},
+        path_params={"skill_set_id": _SKILL_SET_ID, "resource_code": _DEFAULT_CLI},
         query_params=_QUERY,
         headers=_HEADERS,
     ),
     seed=_seed_delete_cli_happy,
     expect=ExpectSuccess(status=200, json_contains={"success": True}),
-    extra_assertions=(_assert_delete_updates_remaining_cli,),
+    extra_assertions=(_assert_default_cli_excluded,),
 )
 def delete_skillset_cli_happy():
-    """Deleting a CLI updates AgentPass with the remaining latest CLI scope."""
+    """Deleting a Default CLI persists a Bot exclusion and retains its Passport grant."""
+
+
+@endpoint_test(
+    method="DELETE",
+    path="/api/skillsets/{skill_set_id}/clis/{resource_code}",
+    scenario="legacy_default_on_aicoding",
+    input=CaseInput(
+        path_params={"skill_set_id": _SKILL_SET_ID, "resource_code": "adev-cli"},
+        query_params=_QUERY,
+        headers=_HEADERS,
+    ),
+    seed=lambda world: _bind_deps(world, engine="aicoding"),
+    expect=ExpectSuccess(status=200, json_contains={"success": True}),
+    extra_assertions=(_assert_legacy_cli_excluded_without_delivery,),
+)
+def delete_legacy_default_cli_on_aicoding():
+    """The legacy endpoint can exclude a platform CLI from future bootstrap."""
 
 
 @endpoint_test(
@@ -280,14 +300,14 @@ def delete_skillset_cli_happy():
     path="/api/skillsets/{skill_set_id}/clis/{resource_code}",
     scenario="non_default_set",
     input=CaseInput(
-        path_params={"skill_set_id": _SKILL_SET_ID, "resource_code": "cli.delete"},
+        path_params={"skill_set_id": _SKILL_SET_ID, "resource_code": _DEFAULT_CLI},
         query_params=_QUERY,
         headers=_HEADERS,
     ),
     seed=_seed_delete_cli_non_default,
     expect=ExpectError(
-        status=400,
-        json_contains={"detail": "CLI can only be removed from the default skill set"},
+        status=409,
+        json_contains={"detail": "RESOURCE_MANAGED_BY_PLATFORM_POLICY"},
     ),
 )
 def delete_skillset_cli_rejects_non_default_set():
@@ -303,14 +323,14 @@ def delete_skillset_cli_rejects_non_default_set():
         query_params=_QUERY,
         headers=_HEADERS,
     ),
-    seed=_seed_delete_cli_not_found,
+    seed=_seed_delete_cli_happy,
     expect=ExpectError(
         status=404,
-        json_contains={"detail": "CLI not found in passport scope"},
+        json_contains={"detail": "Default CLI or SkillSet not found"},
     ),
 )
 def delete_skillset_cli_rejects_missing_cli():
-    """Deleting an unknown CLI does not submit an update to AgentPass."""
+    """An unknown package is absent from the platform Default set."""
 
 
 @endpoint_test(
@@ -318,15 +338,13 @@ def delete_skillset_cli_rejects_missing_cli():
     path="/api/skillsets/{skill_set_id}/clis/{resource_code}",
     scenario="query_failure",
     input=CaseInput(
-        path_params={"skill_set_id": _SKILL_SET_ID, "resource_code": "cli.delete"},
+        path_params={"skill_set_id": _SKILL_SET_ID, "resource_code": _DEFAULT_CLI},
         query_params=_QUERY,
         headers=_HEADERS,
     ),
     seed=_seed_delete_cli_query_failure,
-    expect=ExpectError(
-        status=500,
-        json_contains={"detail": "Failed to query CLI scope"},
-    ),
+    expect=ExpectSuccess(status=200, json_contains={"success": True}),
+    extra_assertions=(_assert_default_cli_excluded,),
 )
-def delete_skillset_cli_reports_query_failure():
-    """CLI deletion reports query failures because it must update from the latest scope."""
+def delete_skillset_cli_persists_exclusion_when_passport_is_unreachable():
+    """The exclusion remains durable when Passport reads fail."""

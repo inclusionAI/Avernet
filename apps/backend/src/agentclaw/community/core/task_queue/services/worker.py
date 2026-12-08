@@ -372,6 +372,17 @@ class TaskWorker(LifecycleBase):
 
     async def _apply(self, task: TaskRecord, outcome) -> None:
         if isinstance(outcome, Complete):
+            if outcome.if_payload_unchanged:
+                completed = await self._db(
+                    self._repo.complete_if_current, task_id=task.id,
+                    worker_id=self._worker_id, payload=task.payload or {},
+                )
+                if not completed:
+                    await self._write_outcome(
+                        self._repo.reschedule, task_id=task.id, worker_id=self._worker_id,
+                        delay_seconds=0,
+                    )
+                return
             await self._write_outcome(
                 self._repo.complete, task_id=task.id, worker_id=self._worker_id
             )

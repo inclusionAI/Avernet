@@ -53,6 +53,7 @@ class SkillSet:
     is_active: bool
     skills: tuple[Skill, ...]
     mcp: tuple[str, ...]
+    clis: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)

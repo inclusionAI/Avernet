@@ -103,4 +103,3 @@ def test_rollback_route_returns_accepted_envelope(rollback_client):
     assert response.status_code == 202, response.text
     body = response.json()
     assert body["data"]["target_publish_id"] == 1
-

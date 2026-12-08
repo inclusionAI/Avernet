@@ -14,11 +14,15 @@ from agentclaw.community.core.repository.implementations.skill_center.bot_mutati
     SkillBatchTransactions,
     find_capability_bot,
     lock_bot_capabilities,
+    require_locked_capability_bot,
     verify_runtime_binding_for_write,
 )
 
 from injector import inject
 from sqlalchemy import and_, or_
+from sqlalchemy.orm import Session
+
+from agentclaw.community.core.acli_clis.errors import AcliBotNotRunningError
 from agentclaw.community.core.models.skill import (
     Skill,
     SkillSet,
@@ -84,12 +88,14 @@ from agentclaw.community.core.skill_center.policies.capability_ownership import 
 )
 
 
-
 from .apply_skill_set_commands import ApplySkillSetCommands
+from .cli_control_plane import CliControlPlaneCommands, cli_members
+from .cli_delivery_model import stage_cli_deliveries
 
 
 class CapabilityDesiredStateRepository(
     ApplySkillSetCommands,
+    CliControlPlaneCommands,
     SkillBatchTransactions,
     BotSkillSetInstallations,
     DefaultExclusionCommands,
@@ -289,9 +295,10 @@ class CapabilityDesiredStateRepository(
 
     def delete_set(
         self, *, bot_id: str, owner_id: str, set_id: str, engine_type: str | None = None,
-        default_engine_types: tuple[str, ...] | None = None,
+        default_engine_types: tuple[str, ...] | None = None, cli_online: bool = True,
     ) -> None:
         with self._db.transactional_orm_session() as session:
+            require_locked_capability_bot(session, bot_id=bot_id, entity_id=owner_id)
             row = self._set(
                 session,
                 bot_id=bot_id,
@@ -311,6 +318,10 @@ class CapabilityDesiredStateRepository(
             self._scope(session.query(SkillSetMCPServer), SkillSetMCPServer).filter(
                 SkillSetMCPServer.skill_set_id == row.id
             ).delete(synchronize_session=False)
+            members = cli_members(session, int(row.id))
+            if not cli_online and members.first() is not None:
+                raise AcliBotNotRunningError("not_running", "the bot has no running container")
+            members.delete(synchronize_session=False)
             session.delete(row)
 
     def list_skills(
@@ -606,9 +617,11 @@ class CapabilityDesiredStateRepository(
         active: bool,
         engine_type: str | None = None,
         default_engine_types: tuple[str, ...] | None = None,
+        cli_signal: Callable[[Session], None] | None = None,
+        cli_online: bool = True,
     ) -> DesiredStateMutation:
         with self._skill_mutation_session() as session:
-            lock_bot_capabilities(session, bot_id=bot_id, entity_id=owner_id)
+            bot = require_locked_capability_bot(session, bot_id=bot_id, entity_id=owner_id)
             row = self._set(
                 session,
                 bot_id=bot_id,
@@ -697,6 +710,13 @@ class CapabilityDesiredStateRepository(
                     env=get_current_env(),
                     server_codes=direct_mcp_codes,
                 )
+            cli_actions = tuple(
+                (str(member.cli_code), "install" if active else "uninstall")
+                for member in cli_members(session, int(row.id)).order_by("id")
+            )
+            if cli_actions and not cli_online:
+                raise AcliBotNotRunningError("not_running", "the bot has no running container")
+            stage_cli_deliveries(session, int(bot.id), cli_actions, cli_signal)
             session.flush()
             # The projection needs the Set's direct and Skill-derived MCP
             # candidates. Resolve them under this transaction's row locks so
@@ -707,6 +727,7 @@ class CapabilityDesiredStateRepository(
                 old,
                 mcp_codes=frozenset(mcp_codes),
                 mcp_scope_unknown=mcp_scope_unknown,
+                cli_actions=cli_actions,
             )
 
     def restore_desired_state(

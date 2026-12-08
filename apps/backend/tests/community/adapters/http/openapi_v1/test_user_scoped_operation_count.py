@@ -181,4 +181,6 @@ def test_the_pinned_number_of_operations_take_it():
     # The success-regret rollback routes (GET .../can-rollback, POST .../rollback)
     # each add one Bot-addressed, user-scoped operation: 357 -> 359.
     # Twelve Bot RSI operations plus two Genome observations/initialization routes: 359 -> 373.
-    assert len(taking) == 373
+    # Managed market CLI SkillSet operations (list/put/delete) and delivery retry add four
+    # Bot-addressed, user-scoped operations: 373 -> 377.
+    assert len(taking) == 377

@@ -227,6 +227,15 @@ class ApplyClaimCommands:
             f"APPLY_SET_SUPPLIED: {kind} {identity!r} is supplied by one of the bot's skill sets"
         )
 
+    def _require_apply_direct_cli_claims(self, direct_clis, ordinary_claims, sets):
+        if direct_clis is None:
+            return
+        conflicts = direct_clis & {code for _, code in ordinary_claims}
+        if conflicts:
+            self._refuse_set_supplied("CLI", min(conflicts))
+        if direct_clis & {code for target in sets for code in target.cli_codes}:
+            raise SkillSetControlPlaneConflictError("RESOURCE_ALREADY_IN_ANOTHER_SKILL_SET")
+
     def claim_apply_mcp(
         self,
         *,

@@ -203,6 +203,7 @@ consumed_by:
   - "di/modules/apply_engine_module, bot_management_module — binds ports, strategies, compilers and the run service"
   - "plugins/community/agentswarm — reads a bot's last apply"
 internal_dependencies:
+  - agentclaw.community.core.acli_clis.service
   - agentclaw.community.core.base
   - agentclaw.community.core.bot_management.engines.registry  # the runtime-engine routing policy the resources materialiser addresses workspaces through
   - agentclaw.community.core.bot_management.render_screen_service_protocol  # the render-screen service the bot_config render_screen handler converges a copy's screens through

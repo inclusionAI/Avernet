@@ -5,7 +5,7 @@ dependencies must satisfy (local, prod, or test mocks).
 """
 from __future__ import annotations
 
-from typing import Any, List, Optional, Protocol, runtime_checkable
+from typing import Any, List, Mapping, Optional, Protocol, runtime_checkable
 
 
 @runtime_checkable
@@ -17,6 +17,10 @@ class BotMCPProvider(Protocol):
     skill_center internals.
     """
 
+    def synchronize_bot_installations(self, *, bot_id: str, entity_id: str) -> None:
+        """Refresh the committed Skill and MCP installation projection."""
+        ...
+
     def collect_bot_active_mcps(
         self,
         entity_id: str,
@@ -27,11 +31,13 @@ class BotMCPProvider(Protocol):
         *,
         strict_policy_context: bool = False,
         capability_snapshot: Any = None,
+        committed_bot: Mapping[str, Any] | None = None,
     ) -> List[dict[str, Any]]:
         """Collect active MCPs from the bot's active skill sets.
 
         Args:
             engine_type: Engine type for scoping (e.g., 'openclaw', 'aicoding').
+            committed_bot: Exact Bot scope for a read without installation writes.
         """
         ...
 

@@ -27,6 +27,9 @@ from agentclaw.community.di.config import (
 )
 from agentclaw.community.di.modules.access_module import AccessModule
 from agentclaw.community.di.modules.acli_clis_module import AcliClisModule
+from agentclaw.community.di.modules.infrastructure.community.cli_center import (
+    CommunityCliCenterModule,
+)
 from agentclaw.community.di.modules.agentswarm import AgentSwarmModule
 from agentclaw.community.di.modules.aicoding_module import AICodingModule
 from agentclaw.community.di.modules.apply_engine_module import (
@@ -317,6 +320,7 @@ def build_injector(
         BotChatOpenModule(),
         CallerIdentityModule(),
         AcliClisModule(),
+        CommunityCliCenterModule(),  # Configured fallback; profile modules can override it.
         UserListModule(),
         BotDormantModule(),
         TaskQueueModule(),

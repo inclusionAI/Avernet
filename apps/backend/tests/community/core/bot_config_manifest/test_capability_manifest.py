@@ -9,7 +9,15 @@ def test_wrapped_skill_sets_and_stable_references_are_accepted_without_rewriting
     document = {
         "schema_version": 1,
         "manifest": {
+            "cli_tools": [{
+                "name": "uploaded-binary",
+                "source": {
+                    "protocol": "oss", "bucket": "cdn", "key": "binary", "auth": "oss-cred",
+                },
+                "digest": "sha256:" + "a" * 64,
+            }],
             "capabilities": {
+                "clis": [{"cli_code": "direct-cli"}],
                 "skills": [
                     {
                         "name": "review",
@@ -30,6 +38,7 @@ def test_wrapped_skill_sets_and_stable_references_are_accepted_without_rewriting
                             }
                         ],
                         "mcp": [{"server_code": "mcp.docs"}],
+                        "clis": [{"cli_code": "set-cli"}],
                     },
                 ],
             }
@@ -52,6 +61,9 @@ def test_wrapped_skill_sets_and_stable_references_are_accepted_without_rewriting
     [
         {"capabilities": {}, "skills": []},
         {"capabilities": None},
+        {"clis": [{"cli_code": "flat-cli"}]},
+        {"capabilities": {"clis": [{"cli_code": "@scope/pkg"}]}},
+        {"capabilities": {"clis": [{"cli_code": "pkg@1"}]}},
         {"capabilities": {"skills": None}},
         {"skill_sets": [{"name": "default", "is_active": True}]},
         {"skill_sets": [{"name": "engineering", "is_active": True, "skills": []}]},
@@ -90,6 +102,22 @@ def test_inactive_members_share_the_direct_declaration_budget():
     }
     violations = _reject(yaml.safe_dump({"schema_version": 1, "manifest": manifest}))
     assert any(code == "too_many_entries" for _, code in violations)
+
+
+def test_default_cli_exclusions_have_a_separate_budget():
+    clis = [{"cli_code": f"cli-{index}"} for index in range(50)]
+    default = {"name": "default", "exclude_clis": list(clis)}
+    ordinary = {"name": "tools", "is_active": True, "skills": [], "mcp": [], "clis": clis}
+    document = {
+        "schema_version": 1,
+        "manifest": {"capabilities": {"skill_sets": [default, ordinary]}},
+    }
+    assert _accept(yaml.safe_dump(document)).parsed == document
+
+    default["exclude_clis"].append({"cli_code": "another-cli"})
+    assert _reject(yaml.safe_dump(document)) == [
+        ("manifest.capabilities.skill_sets[0].exclude_clis", "too_many_entries"),
+    ]
 
 
 def test_center_references_follow_the_runtime_engine_support():

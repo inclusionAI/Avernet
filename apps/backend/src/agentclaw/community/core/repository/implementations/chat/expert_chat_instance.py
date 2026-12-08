@@ -95,6 +95,17 @@ class ExpertChatInstanceRepository(
             )
             return row.to_dict() if row else None
 
+    def list_runtime_instances(self, *, bot_id: str, owner_id: str) -> list[dict[str, Any]]:
+        with self._db.orm_session() as db:
+            owner_id = resource_locator(db, bot_id, owner_id)
+            rows = db.query(self.Model).filter(
+                self.Model.bot_id == bot_id,
+                self.Model.owner_id == owner_id,
+                self.Model.env == get_current_env(),
+                self.Model.status.in_(("init", "active")),
+            ).all()
+            return [row.to_dict() for row in rows]
+
     def upsert_instance(
         self,
         user_id: str,

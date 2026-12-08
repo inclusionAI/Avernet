@@ -10,6 +10,7 @@ from .admission_task_routes import (
 
 _SPACE_SKILL_BASE = "/openapi/v1/bots/spaces/{space_id}/skills/{skill_id}"
 _SPACE_SKILL_PUBLICATION = f"{_SPACE_SKILL_BASE}/publications"
+_BOT_PUBLICATION = "/openapi/v1/bots/{bot_id}/lifecycle/{publication_id}"
 #: Every public operation, keyed by ``(method, path)`` exactly as FastAPI
 #: reports it. Grouped by mode, with the reason each group has the mode it has.
 #:
@@ -251,6 +252,10 @@ ADMISSION: dict[tuple[str, str], AdmissionMode] = {
         "POST",
         "/openapi/v1/bots/{bot_id}/skill-sets/{set_id}/deactivate",
     ): AdmissionMode.GRANT_CHECKED_ADDRESSED_BOT,
+    ("GET", "/openapi/v1/bots/{bot_id}/skill-sets/{set_id}/clis"): AdmissionMode.GRANT_CHECKED_ADDRESSED_BOT,
+    ("PUT", "/openapi/v1/bots/{bot_id}/skill-sets/{set_id}/clis/{cli_code}"): AdmissionMode.GRANT_CHECKED_ADDRESSED_BOT,
+    ("DELETE", "/openapi/v1/bots/{bot_id}/skill-sets/{set_id}/clis/{cli_code}"): AdmissionMode.GRANT_CHECKED_ADDRESSED_BOT,
+    ("POST", "/openapi/v1/bots/{bot_id}/clis/{cli_code}/retry"): AdmissionMode.GRANT_CHECKED_ADDRESSED_BOT,
     (
         "GET",
         "/openapi/v1/bots/{bot_id}/skill-sets/{set_id}/mcps",
@@ -619,10 +624,7 @@ ADMISSION: dict[tuple[str, str], AdmissionMode] = {
         "POST",
         "/openapi/v1/bots/{bot_id}/lifecycle/{publication_id}/upgrade",
     ): AdmissionMode.GRANT_CHECKED_ADDRESSED_BOT,
-    (
-        "POST",
-        "/openapi/v1/bots/{bot_id}/lifecycle/{publication_id}/rollback",
-    ): AdmissionMode.GRANT_CHECKED_ADDRESSED_BOT,
+    ("POST", f"{_BOT_PUBLICATION}/rollback"): AdmissionMode.GRANT_CHECKED_ADDRESSED_BOT,
     (
         "GET",
         "/openapi/v1/bots/{bot_id}/lifecycle",
@@ -631,10 +633,7 @@ ADMISSION: dict[tuple[str, str], AdmissionMode] = {
         "GET",
         "/openapi/v1/bots/{bot_id}/lifecycle/{publication_id}/progress",
     ): AdmissionMode.GRANT_CHECKED_ADDRESSED_BOT,
-    (
-        "GET",
-        "/openapi/v1/bots/{bot_id}/lifecycle/{publication_id}/can-rollback",
-    ): AdmissionMode.GRANT_CHECKED_ADDRESSED_BOT,
+    ("GET", f"{_BOT_PUBLICATION}/can-rollback"): AdmissionMode.GRANT_CHECKED_ADDRESSED_BOT,
     (
         "DELETE",
         "/openapi/v1/bots/{bot_id}/lifecycle",
@@ -782,6 +781,8 @@ ADMISSION: dict[tuple[str, str], AdmissionMode] = {
     ("POST", "/openapi/v1/experts/{expert_id}/config-manifest/export"): AdmissionMode.OPEN,
     ("POST", "/openapi/v1/bots/market/skills"): AdmissionMode.OPEN,
     ("GET", "/openapi/v1/bots/market/clis"): AdmissionMode.OPEN,
+    ("GET", "/openapi/v1/bots/market/clis/availability"): AdmissionMode.OPEN,
+    ("GET", "/openapi/v1/bots/market/clis/{cli_code}"): AdmissionMode.OPEN,
     ("POST", "/openapi/v1/bots/market/mcp-servers"): AdmissionMode.OPEN,
     ("POST", "/openapi/v1/bots/market/skill-center/skills"): AdmissionMode.OPEN,
     ("POST", "/openapi/v1/bots/market/skill-center/sync"): AdmissionMode.USER_GATED,

@@ -74,9 +74,9 @@ class _FakeOperations:
         return self.stored.get(op_id)
 
 
-def _engine_class(caps: set[Capability]):
+def _engine_class(caps: set[Capability], engine_name: str):
     class _AcliTestEngine(BaseEngine):
-        name = "acli-test"
+        name = engine_name
         version = "1.0.0"
         _CAPABILITIES = EngineCapabilities(supported=set(caps))
 
@@ -92,8 +92,8 @@ def _engine_class(caps: set[Capability]):
     return _AcliTestEngine
 
 
-def _client(caps: set[Capability]) -> TestClient:
-    engine_cls = _engine_class(caps)
+def _client(caps: set[Capability], *, engine_name: str = "acli-test") -> TestClient:
+    engine_cls = _engine_class(caps, engine_name)
     EngineManager.reset_instance()
     registry = EngineRegistry()
     registry.register(engine_cls)
@@ -172,6 +172,24 @@ def test_a_running_operation_is_202(client, ops, run_async):
     assert body["success"] is True
     assert body["data"]["operation"]["state"] == "running"
     assert ops.calls == [("uninstall", "deepinsight-cli")]
+
+
+def test_acli_exposes_only_the_standard_routes(client):
+    paths = client.app.openapi()["paths"]
+    routes = {
+        (method, path)
+        for path, methods in paths.items()
+        if path.startswith("/api/cli/acli/")
+        for method in methods
+    }
+    assert routes == {
+        ("post", "/api/cli/acli/install"),
+        ("post", "/api/cli/acli/uninstall"),
+        ("post", "/api/cli/acli/install/cancel"),
+        ("post", "/api/cli/acli/uninstall/cancel"),
+        ("get", "/api/cli/acli/operations/{operation_id}"),
+        ("get", "/api/cli/acli/tools"),
+    }
 
 
 def test_a_busy_engine_is_409_with_the_active_operation(client, ops):
@@ -268,6 +286,27 @@ def test_a_failed_listing_is_a_200_refusal(client, monkeypatch):
     )
 
 
+def test_claude_code_uses_its_own_market_cli_ledger_and_operation_slot(ops, monkeypatch):
+    claude_ops = _FakeOperations()
+    monkeypatch.setattr(acli_module, "_CLAUDE_ACLI_OPERATIONS", claude_ops)
+    monkeypatch.setattr(acli_module, "_CLAUDE_ACLI_RUNNER", _ListingRunner())
+    monkeypatch.setattr(acli_module, "_ACLI_RUNNER", _ListingRunner(AcliError("list_failed", "wrong ledger")))
+
+    client = _client(ACLI_CAPS, engine_name="claude_code")
+    try:
+        listed = client.get("/api/cli/acli/tools")
+        installed = client.post("/api/cli/acli/install", json={"name": "deepinsight-cli"})
+
+        assert listed.status_code == 200
+        assert [tool["name"] for tool in listed.json()["data"]["tools"]] == ["deepinsight-cli"]
+        assert installed.status_code == 200
+        assert installed.json()["data"]["operation"]["id"] == OP_ID
+        assert claude_ops.calls == [("install", "deepinsight-cli")]
+        assert not ops.calls
+    finally:
+        EngineManager.reset_instance()
+
+
 def test_engine_without_the_capability_refuses_with_501(ops):
     client = _client(set())
     try:
@@ -292,10 +331,13 @@ def test_callers_cannot_choose_the_install_directory(client, ops):
     assert ops.calls == [("install", "dataphin")]
 
 
-def test_the_runner_installs_into_the_fixed_engine_directory():
+def test_the_runner_installs_into_the_fixed_engine_directory(client):
     """The one directory the agent image puts on ``PATH``; not configurable."""
     from engine.community.config import ACLI_INSTALL_DIR
 
-    assert ACLI_INSTALL_DIR == "/home/admin/.agentclaw/bin"
+    assert ACLI_INSTALL_DIR == "/opt/agentclaw/bin"
     assert str(acli_module._ACLI_RUNNER._install_dir) == ACLI_INSTALL_DIR
     assert acli_module._operations() is acli_module._ACLI_OPERATIONS
+    assert not acli_module._operations()._store._dir.is_relative_to(
+        acli_module._ACLI_RUNNER._install_dir.parent
+    )

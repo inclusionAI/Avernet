@@ -60,4 +60,3 @@ export function usePublishProgress(
 
   return { progress, loading, error, retry: () => setRevision((n) => n + 1) };
 }
-

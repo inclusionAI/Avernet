@@ -67,6 +67,20 @@ conflict; the operation starts no build, restart or provider task. The existing
 MEMBER and collaborative edit-lock requirements still apply. See the
 [public lifecycle contract](../../../../../docs/openapi-v1/service-bot-openapi-contract.zh-CN.md).
 
+## Market CLI publication
+
+An in-flight CLI delivery can change the draft snapshot, so Build checks for
+`pending` and `running` deliveries before proceeding. The ARCA snapshot producer
+copies `<bot-data>/cli/draft/{engine}/` as an opaque directory into
+`<bot-data>/{version}/{engine}/cli/`. Missing and empty draft directories are
+skipped. Build rejects symbolic links, special files and trees whose regular
+files total more than 500 MiB. It stages the full directory on the same
+filesystem and publishes it with one rename or directory exchange. A failed
+copy or unsupported exchange leaves the previous CLI directory in place.
+The Engine Adapter and Bootloader own the snapshot format and checksum
+validation. Verify, Online and Caller use the same versioned migration path
+for Engine-owned restoration. See the [CLI Phase 1 spec](../../../../../../../docs/specs/2026-12-06-teamclaw-cli-phase1/spec.md).
+
 ## Context Boundary
 
 ```yaml
