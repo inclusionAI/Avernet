@@ -30,6 +30,16 @@ function publishStatusOf(dto: BackendUnknownRecord) {
   return asString(dto.publish_status)?.toUpperCase();
 }
 
+/**
+ * 读取 live_version:仅显式 null 或数字视为有效;缺失/非数字一律返回
+ * undefined,调用方按保守口径不命中纯草稿分支(走原解析路径)。
+ */
+function liveVersionOf(dto: BackendUnknownRecord): number | null | undefined {
+  const value = dto.live_version;
+  if (value === null) return null;
+  return typeof value === 'number' ? value : undefined;
+}
+
 function legacyLifecycle(dto: BackendUnknownRecord, warnings: string[]): BotLifecycle {
   const rawStatus = asString(dto.status)?.toUpperCase();
   const personalCloud = asString(dto.bot_type)?.toLowerCase() !== 'desktop' &&
@@ -61,7 +71,12 @@ function serviceLifecycle(dto: BackendUnknownRecord, warnings: string[]): BotLif
   if (publishStatus && PRESTABLE_PUBLISH_STATUSES.has(publishStatus)) return 'prestable';
   if (publishStatus && RUNNING_PUBLISH_STATUSES.has(publishStatus)) return 'running';
   if (publishStatus && OFFLINE_PUBLISH_STATUSES.has(publishStatus)) return 'offline';
-  // 升级会重启源 Bot 的草稿实例，不能把它的 PENDING/FAILED 等状态传播到线上版本。
+  // 纯草稿（从未发布过的初始草稿，或失败发布【退回草稿】得到的草稿——reset 只翻
+  // publish record、不清理源实例）主状态恒为草稿：源实例残留的 FAILED/PENDING 属于
+  // 实例子状态（BotStatusCell 提示 + RESTART 恢复），不得抢占主状态，否则列表
+  // 「部署失败」与发布链路的【提交试运行】互相矛盾。
+  if (publishStatus === 'DRAFT' && liveVersionOf(dto) === null) return 'draft';
+  // 升级草稿（原线上版本仍在）继续消费源实例状态，不回归 #3631。
   if (status && DEPLOYING_BOT_STATUSES.has(status)) return 'deploying';
   if (status && FAILED_BOT_STATUSES.has(status)) return 'failed';
   if (status && OFFLINE_BOT_STATUSES.has(status)) return 'offline';

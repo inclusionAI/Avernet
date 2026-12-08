@@ -70,6 +70,15 @@ const BotStatusCell: React.FC<BotStatusCellProps> = ({
   }
 
   const failureReason = bot.lifecycle === 'failed' ? bot.disabledActions.restart : undefined;
+  // 纯草稿服务 Bot 的源实例可能残留上次发布尝试的 FAILED/ERROR（reset 退回草稿
+  // 不清理源实例）。主状态保持草稿，实例异常降级为 Tooltip 子标提示，恢复走草稿
+  // 记录自带的 RESTART 操作（后端 bot 级容器重启）。
+  const draftInstanceHint =
+    bot.serviceMode === 'service' &&
+    bot.lifecycle === 'draft' &&
+    ['FAILED', 'ERROR'].includes(bot.rawStatus?.toUpperCase() ?? '')
+      ? '草稿实例异常，可通过操作菜单「重启」恢复'
+      : undefined;
   const personalCloud = bot.serviceMode === 'non-service' && bot.deployment === 'cloud';
   const recoveryLabel = personalCloud
     ? ({ RECYCLED: '已回收', REACTIVATING: '激活中', RECYCLING: '回收中' } as Record<string, string>)[
@@ -127,7 +136,8 @@ const BotStatusCell: React.FC<BotStatusCellProps> = ({
         </TooltipProvider>
       </div>
     );
-  if (!failureReason) {
+  const statusHint = failureReason ?? draftInstanceHint;
+  if (!statusHint) {
     return status;
   }
 
@@ -137,7 +147,7 @@ const BotStatusCell: React.FC<BotStatusCellProps> = ({
         <TooltipTrigger asChild>
           <span className="inline-flex">{status}</span>
         </TooltipTrigger>
-        <TooltipContent>{failureReason}</TooltipContent>
+        <TooltipContent>{statusHint}</TooltipContent>
       </Tooltip>
     </TooltipProvider>
   );
