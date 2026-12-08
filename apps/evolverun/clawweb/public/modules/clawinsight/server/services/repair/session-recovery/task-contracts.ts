@@ -113,6 +113,7 @@ export type RecoveryTaskState = {
   /** Pre-intervention Cron observation; survives execution recovery, never extends itself. */
   cronWait?: { startedAt: number; deadlineAt: number };
   ownerDeadlineAt: number | null;
+  ownerCardExpiryUpdate?: import("./owner-wait.js").RecoveryOwnerCardExpiryUpdate;
   /** Absent on legacy tasks and ordinary terminal Owner handoffs. */
   ownerRequest?: RecoveryOwnerRequest;
   plan: (RecoveryPlan & { digest: string; approvedAt: number | null }) | null;
