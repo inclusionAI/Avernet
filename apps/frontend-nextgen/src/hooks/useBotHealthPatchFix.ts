@@ -43,12 +43,16 @@ export function useBotHealthPatchFix(
       const preview = await botHealthCheckService.previewPatch(target, patch.patch_id);
       if (id === generation.current) setPatchFix({ patch, preview });
     } catch (err) {
-      if (id === generation.current) setPatchFix({ patch, error: err instanceof Error ? err.message : '补丁预览失败' });
+      if (id === generation.current)
+        setPatchFix({
+          patch,
+          error: err instanceof Error ? err.message : patch.is_applied ? '修复记录加载失败' : '补丁预览失败',
+        });
     }
   }
 
   async function confirmPatchFix() {
-    if (!target || !patchFix?.preview || submitting.current) return false;
+    if (!target || !patchFix?.preview || patchFix.patch.is_applied || submitting.current) return false;
     const id = generation.current;
     const { patch, preview } = patchFix;
     submitting.current = true;

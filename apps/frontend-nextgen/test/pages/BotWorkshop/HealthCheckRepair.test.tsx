@@ -96,3 +96,36 @@ it('在健康检查页预览、确认应用并刷新为已修复', async () => {
     'dim-history',
   ]);
 });
+
+it('查看已修复补丁时只加载所选记录，关闭后可以查看另一条', async () => {
+  const request = jest.mocked(backendRequest);
+  request.mockReset();
+  const patches = [
+    { patch_id: 17, name: 'TOOLS.md 修复补丁', is_applied: true },
+    { patch_id: 23, name: 'AGENTS.md 修复补丁', is_applied: true },
+  ];
+  request
+    .mockResolvedValueOnce({
+      data: { bot_id: 'bot-1', entity_id: 'owner', items: [{ scan_dim: 'full:L1', status: 'completed', patches }] },
+    })
+    .mockResolvedValueOnce({ data: { items: [] } });
+  render(<BotHealthCheckPage />);
+  const buttons = await screen.findAllByRole('button', { name: '查看修复记录' });
+  for (const [index, patch] of patches.entries()) {
+    const diff = '+修改 ' + patch.name;
+    request.mockResolvedValueOnce({ data: { success: true, operations: [{ target: patch.name, diff }] } });
+    fireEvent.click(buttons[index]);
+    expect(await screen.findByRole('dialog', { name: '修复记录：' + patch.name })).toBeVisible();
+    expect(await screen.findByText(diff)).toBeVisible();
+    expect(screen.queryByRole('button', { name: '应用修复' })).not.toBeInTheDocument();
+    expect(screen.queryByText(/确认后将创建升级草稿/)).not.toBeInTheDocument();
+    expect(request).toHaveBeenLastCalledWith(
+      '/openapi/v1/bots/bot-1/harness/preview',
+      expect.objectContaining({
+        data: expect.objectContaining({ patch_id_list: [patch.patch_id] }),
+      }),
+    );
+    fireEvent.click(screen.getByRole('button', { name: '关闭', exact: true }));
+  }
+  expect(request).toHaveBeenCalledTimes(4);
+});
