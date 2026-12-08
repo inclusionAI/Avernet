@@ -5,6 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from enum import StrEnum
 
+from agentclaw.community.core.task.todos.artifact_models import TodoArtifactRecord
+
 
 MAX_PRODUCT_INTERACTION_ID_LENGTH = 128
 MAX_PRODUCT_INTERACTION_CLIENT_REQUEST_ID_LENGTH = 128
@@ -137,6 +139,7 @@ class TodoProductInteractionPage:
     can_send: bool
     blocking_interaction_id: str | None
     timeline: TodoProductInteractionTimeline = TodoProductInteractionTimeline()
+    artifacts: tuple[TodoArtifactRecord, ...] = ()
 
 
 def build_product_interaction_id() -> str:

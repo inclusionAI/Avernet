@@ -22,6 +22,7 @@ class TodoArtifactQueryServiceProtocol(Protocol):
         todo_id: str,
         actor_id: str,
         env: str | None = None,
+        include_history: bool = False,
     ) -> tuple[TodoArtifactRecord, ...]: ...
 
     @abstractmethod

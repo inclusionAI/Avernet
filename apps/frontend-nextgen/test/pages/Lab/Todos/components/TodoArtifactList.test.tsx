@@ -180,3 +180,47 @@ test('产物按阶段分组，并且每个阶段可以独立收起', () => {
   expect(screen.queryByText('需求分析报告')).not.toBeInTheDocument();
   expect(screen.getByText('交互设计说明')).toBeInTheDocument();
 });
+
+test('产物按 stage_code 分组，优先于临时 execution_id 反推', () => {
+  const analysisArtifact = {
+    ...fileArtifact('需求分析.docx', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'),
+    artifactId: 'artifact-analysis-code',
+    artifactName: '需求分析报告',
+    executionId: 'legacy-execution-id',
+    stageCode: 'analysis',
+  };
+  const designArtifact = {
+    ...fileArtifact('交互设计说明.pdf', 'application/pdf'),
+    artifactId: 'artifact-design-code',
+    artifactName: '交互设计说明',
+    executionId: 'legacy-execution-id',
+    stageCode: 'design',
+  };
+
+  render(
+    <TodoArtifactList
+      artifacts={[analysisArtifact, designArtifact]}
+      stages={[
+        stageProgress({
+          code: 'analysis',
+          name: '需求分析',
+          order: 1,
+          stageInstanceId: 'stage-analysis',
+          stageRolloutId: 3001,
+        }),
+        stageProgress({
+          code: 'design',
+          name: '交互设计',
+          order: 2,
+          stageInstanceId: 'stage-design',
+          stageRolloutId: 3002,
+        }),
+      ]}
+      onReadFile={onReadFile}
+    />,
+  );
+
+  expect(screen.getByRole('button', { name: '收起需求分析' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: '收起交互设计' })).toBeInTheDocument();
+  expect(screen.queryByText('执行产物')).not.toBeInTheDocument();
+});

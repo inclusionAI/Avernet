@@ -758,6 +758,10 @@ class TodoArtifactRecordResponse(BaseModel):
     created_at: str = Field(
         description="Artifact creation timestamp in ISO-8601 format."
     )
+    stage_code: str | None = Field(
+        default=None,
+        description="Stable Todo stage code that owns this artifact.",
+    )
 
     @classmethod
     def from_record(cls, record: TodoArtifactRecord) -> "TodoArtifactRecordResponse":
@@ -772,6 +776,7 @@ class TodoArtifactRecordResponse(BaseModel):
             kind=TodoArtifactKindSchema(record.artifact_kind.value),
             content=content,
             created_at=record.created_at.isoformat(),
+            stage_code=record.stage_code,
         )
 
 

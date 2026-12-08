@@ -150,6 +150,7 @@ export interface TodoArtifactDto extends BackendUnknownRecord {
   kind?: string;
   content?: BackendUnknownRecord;
   created_at?: string;
+  stage_code?: string | null;
 }
 
 export interface TodoPageDto {
@@ -214,6 +215,7 @@ export interface TodoProductInteractionPageDto extends BackendUnknownRecord {
   can_send?: boolean;
   blocking_interaction_id?: string | null;
   timeline?: TodoProductInteractionTimelineDto;
+  artifacts?: TodoArtifactDto[];
 }
 
 export interface TodoProgressDto extends BackendUnknownRecord {

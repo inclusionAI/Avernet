@@ -1230,6 +1230,7 @@ async def test_list_artifacts_returns_public_content_without_storage_id():
         ),
         principal={"user_id": "human_1"},
         user_id="human_1",
+        include_history=False,
         service=service,
     )
 
@@ -1250,6 +1251,7 @@ async def test_list_artifacts_returns_public_content_without_storage_id():
             "op": "list_artifacts",
             "todo_id": "todo_1",
             "actor_id": "human_1",
+            "include_history": False,
         }
     ]
 
