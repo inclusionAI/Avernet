@@ -23,6 +23,10 @@ from agentclaw.community.core.skill_center.skill_set_apply import (
 class SkillSetManagementServiceProtocol(Protocol):
     """Operate one exact Bot identified by its durable owner and identifier."""
 
+    def read_direct_skill_snapshot(
+        self, *, bot_id: str, owner_id: str, actor_id: str,
+    ) -> SkillSetApplySnapshot: ...
+
     def read_apply_snapshot(self, *, bot_id: str, owner_id: str, actor_id: str) -> SkillSetApplySnapshot:
         """Read raw planning facts without reconciling Installation."""
         ...

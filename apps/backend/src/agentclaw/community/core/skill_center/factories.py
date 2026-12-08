@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any, Callable, Mapping, Optional, TYPE_CHECKING
 
 from injector import inject
@@ -26,6 +26,8 @@ from agentclaw.community.core.bot_management.services.engine_resolver import res
 from agentclaw.community.core.config_compose.teclaw_paths import (
     to_local_skill_engine_path,
 )
+from agentclaw.community.core.devices.services.device_filesystem import CheckedDirectoryExistence, DeviceFileSystem
+from agentclaw.community.core.devices.services.device_context import DeviceContext
 from agentclaw.community.core.devices.services.device_accessor import DeviceAccessor
 from agentclaw.community.core.mcp.services.config_service import MCPConfigService
 from agentclaw.community.core.mcp.services.sync_service import MCPSyncService
@@ -105,7 +107,7 @@ class LocalSkillPackageLocation:
     layout: str
 
 
-async def _gather_package_io(coroutines: list) -> list:
+async def gather_package_io(coroutines: list) -> list:
     """Run package-file I/O concurrently, bounded, and drain before returning.
 
     Every coroutine is awaited to completion even after one fails, then the first
@@ -181,7 +183,7 @@ class LocalSkillPackageStorage:
         return self._device_directory
 
     async def write(self, files: list[tuple[str, bytes]]) -> None:
-        await _gather_package_io(
+        await gather_package_io(
             [
                 self._filesystem.write_file(
                     f"{self._device_directory}/{relative_path}", content
@@ -208,6 +210,31 @@ class LocalSkillPackageStorage:
         """Whether this storage currently has an authoritative package."""
         entries = await self._filesystem.list_dir(self._device_directory)
         return entries is not None
+
+    async def delete_checked(self) -> bool:
+        """Delete the package, or confirm it is already absent."""
+        if isinstance(self._filesystem, CheckedDirectoryExistence):
+            exists = await self._filesystem.directory_exists_checked(self._device_directory)
+        elif self._filesystem.missing_directory_is_authoritative:
+            exists = await self.exists()
+        else:
+            # Legacy adapters can conflate a failed listing with absence. Ask
+            # the parent directly and require a complete successful response.
+            target = PurePosixPath(self._device_directory)
+            entries = await self._filesystem.list_dir(str(target.parent))
+            if entries is None or any(
+                not isinstance(entry.get("name"), str) or not entry["name"]
+                for entry in entries
+            ):
+                raise OSError("Device could not confirm Local Skill package presence")
+            exists = False
+            for entry in entries:
+                if entry["name"] == target.name:
+                    if entry.get("is_dir") is not True:
+                        raise OSError("Local Skill package path is not a directory")
+                    exists = True
+                    break
+        return await self.delete() if exists else True
 
     async def read_file(self, relative_path: str) -> bytes | None:
         """Read one validated package-relative file without exposing its locator."""
@@ -258,7 +285,7 @@ class LocalSkillPackageStorage:
             raise OSError("Local Skill copy verification failed")
 
     async def _restore_contents(self, files: list[tuple[str, bytes]]) -> bool:
-        await _gather_package_io(
+        await gather_package_io(
             [
                 self._filesystem.write_file(
                     f"{self.directory}/{relative_path}", content
@@ -266,7 +293,7 @@ class LocalSkillPackageStorage:
                 for relative_path, content in files
             ]
         )
-        restored = await _gather_package_io(
+        restored = await gather_package_io(
             [
                 self._filesystem.read_file(f"{self.directory}/{relative_path}")
                 for relative_path, _ in files
@@ -298,7 +325,7 @@ class LocalSkillPackageStorage:
         # Every listed path is validated before a single read is issued, so a
         # package containing an invalid path is still rejected outright rather
         # than partially read.
-        contents = await _gather_package_io(
+        contents = await gather_package_io(
             [
                 self._filesystem.read_file(
                     f"{self._device_directory}/{relative_path}"
@@ -539,6 +566,34 @@ class SkillServiceFactory(SkillServiceFactoryProtocol):
         skill_name: str,
     ) -> LocalSkillPackageStorage:
         """Resolve one recorded locator to its current package storage."""
+        resolve, filesystem_for_bot = self._local_skill_locator_resolver(
+            entity_id=entity_id, owner_id=owner_id, bot_id=bot_id, engine_type=engine_type,
+            entity_type=entity_type, is_desktop=is_desktop, is_teclaw=is_teclaw,
+        )
+        device_path = resolve(locator, skill_name)
+        return LocalSkillPackageStorage(
+            filesystem_for_bot(bot_id, owner_id), device_path,
+        )
+
+    def local_skill_package_batch_resolver(
+        self, *, context: DeviceContext, entity_id: str, owner_id: str, bot_id: str,
+        engine_type: str | None, entity_type: str, is_desktop: bool,
+    ) -> Callable[[str, str], LocalSkillPackageStorage]:
+        resolve, _ = self._local_skill_locator_resolver(
+            entity_id=entity_id, owner_id=owner_id, bot_id=bot_id, engine_type=engine_type,
+            entity_type=entity_type, is_desktop=is_desktop, is_teclaw=context.provider == "teclaw",
+        )
+        filesystem = self._device_fs_dispatcher.dispatch(context)
+
+        def package(locator: str, name: str) -> LocalSkillPackageStorage:
+            return LocalSkillPackageStorage(filesystem, resolve(locator, name))
+
+        return package
+
+    def _local_skill_locator_resolver(
+        self, *, entity_id: str, owner_id: str, bot_id: str, engine_type: str | None,
+        entity_type: str, is_desktop: bool, is_teclaw: bool,
+    ) -> tuple[Callable[[str, str], str], Callable[[str, str], DeviceFileSystem]]:
         service = self.create(
             entity_id=entity_id,
             bot_owner_id=owner_id,
@@ -585,41 +640,42 @@ class SkillServiceFactory(SkillServiceFactoryProtocol):
                     current_address_root=current_address_root,
                     claude_code_address_root=claude_code_address_root,
                 )
-        if (
-            not skill_name
-            or skill_name in {".", ".."}
-            or "/" in skill_name
-            or "\\" in skill_name
-        ):
-            raise ValueError("Local Skill cleanup locator escapes skills-local")
-        if any(part in {".", ".."} for part in locator.split("/")):
-            raise ValueError("Local Skill cleanup locator escapes skills-local")
-        resolved_locator = Path(locator)
-        if not resolved_locator.is_absolute():
-            if resolved_locator.parts[:1] == (local_dir.name,):
-                resolved_locator = local_dir.parent / resolved_locator
-            else:
-                resolved_locator = local_dir / resolved_locator
-        def absolute(path: Path) -> Path:
-            return path if path.is_absolute() else Path.cwd() / path
-
-        resolved_candidate = absolute(resolved_locator)
-        resolved_roots = tuple(absolute(root) for root in accepted_roots)
-        if resolved_candidate in resolved_roots:
-            raise ValueError("Local Skill cleanup locator must name a package")
-        accepted_packages = {
-            absolute(root / skill_name) for root in accepted_roots
-        }
-        if resolved_candidate not in accepted_packages:
-            raise ValueError("Local Skill cleanup locator escapes skills-local")
-        resolved_locator = local_dir / skill_name
         local_skill_path_adapter = service._local_skill_path_adapter
         if is_teclaw and not service.runtime_uses_pool_paths:
             local_skill_path_adapter = to_local_skill_engine_path
-        return LocalSkillPackageStorage(
-            service._device_fs_factory(bot_id, owner_id),
-            local_skill_path_adapter(str(resolved_locator)),
-        )
+
+        def resolve(locator: str, skill_name: str) -> str:
+            if (
+                not skill_name
+                or skill_name in {".", ".."}
+                or "/" in skill_name
+                or "\\" in skill_name
+            ):
+                raise ValueError("Local Skill cleanup locator escapes skills-local")
+            if any(part in {".", ".."} for part in locator.split("/")):
+                raise ValueError("Local Skill cleanup locator escapes skills-local")
+            resolved_locator = Path(locator)
+            if not resolved_locator.is_absolute():
+                if resolved_locator.parts[:1] == (local_dir.name,):
+                    resolved_locator = local_dir.parent / resolved_locator
+                else:
+                    resolved_locator = local_dir / resolved_locator
+            def absolute(path: Path) -> Path:
+                return path if path.is_absolute() else Path.cwd() / path
+
+            resolved_candidate = absolute(resolved_locator)
+            resolved_roots = tuple(absolute(root) for root in accepted_roots)
+            if resolved_candidate in resolved_roots:
+                raise ValueError("Local Skill cleanup locator must name a package")
+            accepted_packages = {
+                absolute(root / skill_name) for root in accepted_roots
+            }
+            if resolved_candidate not in accepted_packages:
+                raise ValueError("Local Skill cleanup locator escapes skills-local")
+            resolved_locator = local_dir / skill_name
+            return local_skill_path_adapter(str(resolved_locator))
+
+        return resolve, service._device_fs_factory
 
 
 class SkillSetServiceFactory(SkillSetServiceFactoryProtocol):

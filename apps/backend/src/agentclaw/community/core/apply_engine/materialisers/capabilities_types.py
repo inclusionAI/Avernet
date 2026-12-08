@@ -185,7 +185,9 @@ def existing_skill(snapshot: SkillSetApplySnapshot, skill_id: int) -> Skill:
     )
 
 
-def effective_sets(snapshot: SkillSetApplySnapshot) -> tuple[set[int], set[str]]:
+def effective_sets(
+    snapshot: SkillSetApplySnapshot, *, include_mcp: bool = True,
+) -> tuple[set[int], set[str]]:
     skill_ids, codes = set(), set()
     defaults = [item for item in snapshot.sets if item.is_default]
     for item in snapshot.sets:
@@ -196,12 +198,13 @@ def effective_sets(snapshot: SkillSetApplySnapshot) -> tuple[set[int], set[str]]
             for raw_id, asset in membership_pairs(snapshot, item)
             if not item.is_default or (item.id, raw_id) not in snapshot.skill_exclusions
         )
-        codes.update(
-            code
-            for code in item.mcp_codes
-            if not item.is_default or (item.id, code) not in snapshot.mcp_exclusions
-        )
-    for code in snapshot.platform_default_codes:
+        if include_mcp:
+            codes.update(
+                code
+                for code in item.mcp_codes
+                if not item.is_default or (item.id, code) not in snapshot.mcp_exclusions
+            )
+    for code in snapshot.platform_default_codes if include_mcp else ():
         if not defaults or any(
             (item.id, code) not in snapshot.mcp_exclusions for item in defaults
         ):
@@ -210,7 +213,7 @@ def effective_sets(snapshot: SkillSetApplySnapshot) -> tuple[set[int], set[str]]
 
 
 def direct_ids(snapshot: SkillSetApplySnapshot) -> set[int]:
-    supplied, _ = effective_sets(snapshot)
+    supplied, _ = effective_sets(snapshot, include_mcp=False)
     catalog = assets(snapshot)
     supplied_keys = {asset_key(a) for i, a in catalog.items() if i in supplied}
     default_ids = {item.id for item in snapshot.sets if item.is_default}
