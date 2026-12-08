@@ -237,7 +237,11 @@ async def test_product_todo_projects_latest_stage_inline_artifacts() -> None:
     ]
     assert records[0].artifact_kind is TodoArtifactKind.TEXT
     assert records[0].artifact_name == "执行结论"
-    assert [record.stage_code for record in records] == ["stage_1", "stage_1", "stage_1"]
+    assert [record.stage_code for record in records] == [
+        "stage_1",
+        "stage_1",
+        "stage_1",
+    ]
     assert records[0].creator == "bot_1"
     assert records[0].content == {
         "text": "完整文本产物",

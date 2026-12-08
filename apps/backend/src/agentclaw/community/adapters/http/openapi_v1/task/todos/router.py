@@ -943,7 +943,7 @@ async def list_todo_artifacts(
     request: Request,
     principal: PrincipalDep,
     user_id: str = Query(min_length=1, description=USER_ID_DESCRIPTION),
-    include_history: bool = Query(default=False, description="Include historical Product artifacts."),
+    include_history: bool = Query(default=False, description="Include history."),
     service: TodoArtifactQueryServiceProtocol = Injected(
         TodoArtifactQueryServiceProtocol
     ),

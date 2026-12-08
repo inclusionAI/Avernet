@@ -707,6 +707,7 @@ class _ArtifactQueries:
         assert include_history is True
         return ()
 
+
 def _service(
     *,
     product: _ProductProfiles | None = None,
@@ -1514,6 +1515,7 @@ def test_list_interactions_pending_runtime_raises_conflict_not_500() -> None:
         )
 
     assert raised.value.detail == "Todo product runtime is not ready"
+
 
 def test_gate_failure_creates_assistant_interaction_and_new_rollout() -> None:
     original = _rollout(501)
