@@ -7,7 +7,7 @@ from agentclaw.community.core.bot_management.errors import BotAddressNotFoundErr
 from agentclaw.community.core.skill_center.default_skill_allowlist import (
     DefaultSkillEligibility,
     UNRESTRICTED,
-    is_platform_default,
+    is_platform_default_view,
 )
 from agentclaw.community.core.skill_center.errors import (
     LocalSkillNotFoundError,
@@ -76,8 +76,7 @@ class SkillSetRuntimeViews:
 
         eligibility = UNRESTRICTED
         if effective_bolt_id and self._default_skill_allowlist is not None and any(
-            is_platform_default(row.get("is_default"), row.get("user_id"), row.get("bolt_id"))
-            for row in skill_sets
+            map(is_platform_default_view, skill_sets)
         ):
             snapshot = self._default_skill_allowlist.load()
             if snapshot.rules:
@@ -102,9 +101,7 @@ class SkillSetRuntimeViews:
         for skill_set in skill_sets:
             skill_set_id = skill_set.get("id")
             skills = self.skill_set_repo.get_skills_in_set(str(skill_set_id))
-            if eligibility.snapshot.rules and is_platform_default(
-                skill_set.get("is_default"), skill_set.get("user_id"), skill_set.get("bolt_id")
-            ):
+            if eligibility.snapshot.rules and is_platform_default_view(skill_set):
                 skills = [skill for skill in skills if eligibility.is_allowed(int(skill["id"]))]
             skill_set["skills"] = skills
             skill_set["skill_count"] = len(skills)

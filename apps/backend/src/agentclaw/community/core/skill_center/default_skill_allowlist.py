@@ -29,6 +29,16 @@ def is_platform_default(
     return bool(is_default and not user_id and not bot_id)
 
 
+def is_platform_default_view(item: Mapping[str, Any]) -> bool:
+    """Recognize platform defaults in serialized SkillSet repository results."""
+    bolt_id = item.get("bolt_id")
+    return is_platform_default(
+        item.get("is_default", False),
+        item.get("user_id"),
+        None if bolt_id == "default" else bolt_id,
+    )
+
+
 class DefaultSkillAllowlistConfigError(RuntimeError):
     """The operation cannot safely infer which Default Skills to supply."""
 

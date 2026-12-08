@@ -15,7 +15,7 @@ from agentclaw.community.core.skill_center.default_skill_allowlist import (
     DefaultSkillAllowlistConfig,
     DefaultSkillEligibility,
     UNRESTRICTED,
-    is_platform_default,
+    is_platform_default_view,
 )
 from agentclaw.community.core.mcp.services.auth_service import MCPAuthService
 from agentclaw.community.core.repository.protocols.skill_center import (
@@ -298,16 +298,8 @@ class SkillAuthService(SkillAuthServiceProtocol):
         if not skill_sets:
             raise ValueError(f"No skill_set found for bot: {bot_id}")
 
-        def platform_default(item: dict) -> bool:
-            # SkillSetRepository projects an empty bolt_id as "default".
-            bolt_id = item.get("bolt_id")
-            return is_platform_default(
-                item.get("is_default"), item.get("user_id"),
-                None if bolt_id == "default" else bolt_id,
-            )
-
         eligibility = UNRESTRICTED
-        if self._default_skill_allowlist is not None and any(map(platform_default, skill_sets)):
+        if self._default_skill_allowlist is not None and any(map(is_platform_default_view, skill_sets)):
             snapshot = self._default_skill_allowlist.load()
             if snapshot.rules:
                 bot = (
@@ -332,7 +324,7 @@ class SkillAuthService(SkillAuthServiceProtocol):
 
             # 路径 2: skill_set 内 skill 的 mcp_dependencies
             skills = self.skill_set_repo.get_skills_in_set(ss_id)
-            if eligibility.snapshot.rules and platform_default(ss):
+            if eligibility.snapshot.rules and is_platform_default_view(ss):
                 skills = [skill for skill in (skills or []) if eligibility.is_allowed(int(skill["id"]))]
             for sk in (skills or []):
                 for code in self._effective_server_codes(sk):

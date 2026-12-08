@@ -154,7 +154,7 @@ def reject_patch_without_rule():
         headers=_HEADERS, path_params=_PATH, query_params={"expected_revision": 1}
     ),
     seed=_seed_rule,
-    expect=ExpectSuccess(json_equals={"revision": 2, "rules": []}),
+    expect=ExpectSuccess(json_equals={"revision": 2, "enabled": True, "rules": []}),
 )
 def delete_rule_to_restore_default_supply():
     """Deleting the last rule leaves a durable revision and empty policy."""

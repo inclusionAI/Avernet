@@ -78,8 +78,8 @@ class DefaultExclusionCommands:
     ) -> DesiredStateMutation:
         """The Default Set's per-Bot deactivation of one member (spec E.11).
 
-        Commit the exclusion and retire a recorded Default installation when
-        no other applicable active Set supplies the Skill.
+        Commit the exclusion and retire the Default's installation when no
+        other applicable active Set supplies the Skill.
         """
         with self._skill_mutation_session() as session:
             lock_bot_capabilities(session, bot_id=bot_id, entity_id=owner_id)
@@ -107,7 +107,8 @@ class DefaultExclusionCommands:
                 or int(skill_id) not in self._teardown_ids(session, {int(row.id)})
             ):
                 return DesiredStateMutation(_item(row), False, old)
-            if is_platform_default(row.is_default, row.user_id, row.bolt_id):
+            platform_default = is_platform_default(row.is_default, row.user_id, row.bolt_id)
+            if platform_default:
                 resolved, _ = resolved_default_members(self._scope, session, skill_set_id=int(row.id))
                 if not eligibility.allows_member(int(skill_id), resolved):
                     return DesiredStateMutation(_item(row), False, old)
@@ -122,7 +123,12 @@ class DefaultExclusionCommands:
             )
             skill_key = int(skill_id)
             source = old.installation_sources.get(skill_key)
-            if source == (SkillInstallationSourceKind.DEFAULT, int(row.id)):
+            # Bot-owned Defaults predate provenance. Keep their explicit
+            # opt-out behavior for historical rows with no recorded source.
+            legacy_installation = (
+                not platform_default and source is None and skill_key in old.installations
+            )
+            if legacy_installation or source == (SkillInstallationSourceKind.DEFAULT, int(row.id)):
                 other_sets = [
                     candidate for candidate in self._bot_sets(
                         session, bot_id=bot_id, owner_id=owner_id, engine_type=engine_type,

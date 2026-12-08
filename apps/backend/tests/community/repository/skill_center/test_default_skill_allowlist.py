@@ -62,6 +62,9 @@ from agentclaw.community.core.skill_center.services.skill_auth_service import (
 from agentclaw.community.core.skill_center.services.installation_backfill_service import (
     InstallationBackfillService,
 )
+from agentclaw.community.core.skill_center.services.skill_set_service import (
+    SkillSetService,
+)
 from agentclaw.community.core.skill_center.skill_set_apply import BotCapabilityScope
 from agentclaw.community.plugin_api.models import BotModel
 from agentclaw.community.utils.avernet_tenant import avernet_tenant_scope
@@ -798,6 +801,33 @@ def test_skill_auth_resolves_same_id_bots_by_entity(rollout):
     }
     assert service.apply_bot_permission("other", "bot")["apply_results"] == {}
     auth.apply_permission.assert_called_once()
+
+
+@pytest.mark.parametrize("staff_ids, expected", [((), {2}), (("1234",), {1, 2})])
+def test_skill_set_view_filters_serialized_platform_default(rollout, staff_ids, expected):
+    db, configs, _, ops, _ = rollout
+    _put(ops, staff_ids)
+    _members(db)
+    service = SkillSetService(
+        Mock(),
+        SkillSetRepository(db),
+        Mock(),
+        Mock(),
+        Mock(),
+        BotRepository(db),
+        bot_id=BOT["bot_id"],
+        entity_id=BOT["entity_id"],
+        entity_type="team",
+        engine_type=BOT["active_engine"],
+        path_factory=Mock(),
+        default_skill_allowlist=DefaultSkillAllowlistConfig(configs),
+    )
+
+    (default,) = service.get_all_skill_sets_with_skills()
+
+    assert default["bolt_id"] == "default"
+    assert {int(skill["id"]) for skill in default["skills"]} == expected
+    assert default["skill_count"] == len(expected)
 
 
 def test_bulk_config_reads_map_mixed_case_rows_to_requested_keys(rollout):
