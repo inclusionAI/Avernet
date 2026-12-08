@@ -420,9 +420,49 @@ export const botEditorService = {
     }
   },
   deleteLifecycleDraft: (botId: string, ownerId?: string) => botEditorController.deleteLifecycleDraft(botId, ownerId),
-  async getPublishProgress(botId: string, publicationId: number, ownerId?: string): Promise<PublishProgress | undefined> {
-    const response = await botEditorController.getPublishProgress(botId, publicationId, ownerId);
+  async getPublishProgress(
+    botId: string,
+    publicationId: number,
+    ownerId?: string,
+    options?: { suppressErrorNotification?: boolean },
+  ): Promise<PublishProgress | undefined> {
+    const response = await botEditorController.getPublishProgress(botId, publicationId, ownerId, options);
     return response.data as PublishProgress | undefined;
+  },
+  /** 成功时版本回滚资格(只读):带 target_version 给确认弹窗。 */
+  async canRollbackPublication(
+    botId: string,
+    publicationId: number,
+    ownerId?: string,
+  ): Promise<{ canRollback: boolean; targetPublishId?: number; targetVersion?: number; reason?: string } | undefined> {
+    const response = await botEditorController.canRollbackPublication(botId, publicationId, ownerId);
+    const data = response.data;
+    if (!data) return undefined;
+    return {
+      canRollback: data.can_rollback,
+      targetPublishId: data.target_publish_id,
+      targetVersion: data.target_version,
+      reason: data.reason,
+    };
+  },
+  /** 成功时回滚到上一正式版本(202);返回 target_publish_id 供前端切发布单进度轮询。 */
+  async rollbackPublication(
+    botId: string,
+    publicationId: number,
+    ownerId?: string,
+  ): Promise<{ rolledBackPublishId: number; targetPublishId: number; targetVersion?: number; targetStatus?: string }> {
+    const response = await botEditorController.rollbackPublication(botId, publicationId, ownerId, {
+      suppressErrorNotification: true,
+    });
+    if (isEnvelopeFailure(response) || !response.data) {
+      throw new Error('回滚失败，服务返回了异常响应。');
+    }
+    return {
+      rolledBackPublishId: response.data.rolled_back_publish_id,
+      targetPublishId: response.data.target_publish_id,
+      targetVersion: response.data.target_version,
+      targetStatus: response.data.target_status,
+    };
   },
   createRoutine(botId: string, input: BotEditorRoutineInput, ownerId?: string) {
     const key = `${botId}\u0000${ownerId ?? ''}\u0000${input.name.trim()}\u0000${
