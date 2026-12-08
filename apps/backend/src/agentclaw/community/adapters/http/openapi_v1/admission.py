@@ -33,7 +33,13 @@ from agentclaw.community.api.user_app_grant_service import (
 )
 from agentclaw.community.log import get_logger
 
-from .admission_routes import ADMISSION
+from .admission_routes import ADMISSION as _BASE_ADMISSION
+from .authorization_rules_evolution import ADMISSION as _EVOLUTION_ADMISSION
+
+ADMISSION: dict[tuple[str, str], AdmissionMode] = {
+    **_BASE_ADMISSION,
+    **_EVOLUTION_ADMISSION,
+}
 
 logger = get_logger()
 
