@@ -215,3 +215,25 @@ Content-Type: application/json
 沿用 MEMBER、应用授权和协作编辑锁检查；不存在或无权访问返回 404，非服务 Bot 返回 501，非失败态或并发修改返回 409，未持有所需编辑锁返回 423。重复退回已处于草稿的版本返回 409。源和目标状态不可由请求覆盖。
 
 兼容边界：公共权限及协作锁沿用既有 Owner/entity 地址校验；若同一 Bot ID 的 entity 恰与另一记录的 Owner 重名导致地址歧义，请求会被拒绝且不修改发布单。本接口不迁移通用权限或锁服务。
+
+## Publication failure details
+
+A failed deployment can include an additive nullable `deployment.failure` value.
+It contains fixed safe `code`, `message`, `step`, `action`, `stage`, the observed
+`occurred_at`, nullable workflow/operation identifiers, `failed_count`, and up to
+twenty `devices` summaries. Each instance summary carries `instance_id`, safe
+`code`/`message`, `execution` (`executed`, `not_executed`, or `unknown`) and a
+confirmed nonnegative `exit_code`, otherwise null. No raw stdout, stderr,
+exception text or provider response is exposed in this field.
+
+`deployment.error_message` uses the same safe summary. `failed_count` is the
+number of BaaS failed records, which can include records that never executed
+because an earlier batch failed; it is not an executed-instance count. The
+snapshot is read from the current publication and validated against its current
+action/stage/workflow. Retried or successful publications do not display an old
+snapshot. Historical failures without a safe snapshot receive fixed contextual
+guidance. This adds no provider query to lifecycle card reads.
+
+The existing coding-engine pre-restart failure contract is retained: a serving
+version remains `running`/`prestable` with `deployment=null`; the current safe
+operation failure stays in `ext.aicoding.restart`.

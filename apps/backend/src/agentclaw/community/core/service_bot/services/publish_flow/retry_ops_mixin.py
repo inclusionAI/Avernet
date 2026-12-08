@@ -156,6 +156,7 @@ class RetryOpsMixin:
         # (the restart workflow id, keyed by STAGE name e.g. "online"), so its
         # presence (with the ONLINE_PUB source) marks a parked-online-restart
         # failure that must retry via restart.
+        ext.pop("failure", None)
         parked_restart_stage = self._determine_restart_stage(rollback_status)
         is_parked_online_restart_failure = (
             rollback_status == PublishStatus.ONLINE_PUB
