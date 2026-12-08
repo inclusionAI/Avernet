@@ -52,8 +52,11 @@ than pretending mock tokens prove a real credential cutover.
 ## Contract v1
 
 Only a current Owner or configured super administrator initiates a non-default
-service Bot transfer. Require a directory identity record; directory data does
-not certify active employment. Idempotency keys identify one actor/target request
+Bot transfer. Service Bots may hand off in any Space; a non-service (personal)
+Bot may hand off only while it remains assigned to a TEAM Space, so its Team
+membership and owner identity stay coherent. Personal-Space non-service Bots
+remain closed. Require a directory identity record; directory data does not
+certify active employment. Idempotency keys identify one actor/target request
 per scoped Bot. Get/retry expose only non-secret journal facts to the actor,
 previous/new Owner or an administrator. Status access grants no Bot resource
 permission. Only queued, unclaimed operations can cancel.

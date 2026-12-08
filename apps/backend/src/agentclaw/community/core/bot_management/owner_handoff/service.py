@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from typing import Any
 from uuid import uuid4
 
 from injector import inject
@@ -22,6 +21,9 @@ from agentclaw.community.core.bot_management.owner_handoff.contracts import (
     HandoffError,
     OwnerHandoffPolicy,
     OwnerHandoffRepositoryProtocol,
+)
+from agentclaw.community.core.bot_management.owner_handoff.eligibility import (
+    assert_handoff_scope,
 )
 from agentclaw.community.core.bot_management.owner_handoff.preflight import OwnerHandoffPreflight
 from agentclaw.community.core.bot_management.owner_handoff.owner_identity import (
@@ -128,8 +130,19 @@ class OwnerHandoffService:
             raise HandoffError("BOT_NOT_FOUND")
         if actor_id != bot["owner_id"] and actor_id not in self._policy.administrators:
             raise HandoffError("OWNER_REQUIRED")
-        if bot.get("bot_type") != "service" or bot["bot_id"] == "default":
-            raise HandoffError("SERVICE_BOT_REQUIRED")
+        space_type = None
+        if bot.get("space_id") is not None:
+            try:
+                space_type = self._space_access.require_space(
+                    space_id=bot["space_id"]
+                ).space_type
+            except SpaceNotFoundError:
+                raise HandoffError("HANDOFF_SPACE_NOT_FOUND") from None
+        assert_handoff_scope(
+            bot_id=bot["bot_id"],
+            bot_type=bot.get("bot_type"),
+            space_type=space_type,
+        )
         if not bot.get("entity_id") or new_owner_id == owner_user_id(bot["owner_id"]):
             raise HandoffError("INVALID_OWNER_HANDOFF")
         # A directory record is identity validation, NOT proof of employment status.

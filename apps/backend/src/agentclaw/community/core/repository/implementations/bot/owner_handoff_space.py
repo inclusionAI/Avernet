@@ -8,6 +8,27 @@ from agentclaw.community.core.spaces.models import SpaceType
 from agentclaw.community.core.spaces.repository.models import SpaceMemberModel, SpaceModel
 
 
+def handoff_space_type(db: Session, bot: BotModel) -> SpaceType | None:
+    """Read the Bot's current Space type without moving or provisioning it."""
+    if bot.space_id is None:
+        return None
+    source = (
+        db.query(SpaceModel)
+        .filter(
+            SpaceModel.id == bot.space_id,
+            SpaceModel.env == bot.env,
+            SpaceModel.deleted_at.is_(None),
+        )
+        .one_or_none()
+    )
+    if source is None:
+        raise HandoffError("HANDOFF_SPACE_NOT_FOUND")
+    try:
+        return SpaceType(source.space_type)
+    except ValueError:
+        raise HandoffError("HANDOFF_SPACE_TYPE_INVALID") from None
+
+
 def handoff_space_id(db: Session, bot: BotModel, new_owner_id: str) -> int | None:
     """Keep legacy NULL; move personal assignment; retain team membership scope."""
     if bot.space_id is None:
