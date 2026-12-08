@@ -471,6 +471,12 @@ when the row is absent or disabled. PUT and PATCH return HTTP 409 for a
 disabled row. A revision-checked DELETE can still remove its stored rules.
 The generic Common Config API excludes the rules from its read and write surface.
 
+Bot-level MCP permission checks and applications filter restricted Default
+Skill dependencies by the persisted Bot owner's staff ID. They resolve the
+caller's entity or owner locator first and fall back to a unique Bot ID when
+the caller has no matching locator. A missing or ambiguous Bot leaves
+restricted dependencies out of the request.
+
 Reconciliation can plan from an initial policy read. Before writing
 Installations, it locks the Bot and re-reads the policy within the same
 transaction. Explicit Default exclusions and restores also use the locked

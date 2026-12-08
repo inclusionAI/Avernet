@@ -180,7 +180,7 @@ class TestCollectBotMcpCodes:
     def test_raises_when_no_skill_sets(self):
         svc = _make_svc(skill_set_repo=_make_skill_set_repo(skill_sets=[]))
         with pytest.raises(ValueError, match="No skill_set found"):
-            svc._collect_bot_mcp_codes("missing-bot", entity_id="user1")
+            svc._collect_bot_mcp_codes("missing-bot", user_id="user1")
 
     def test_aggregates_direct_mcp_and_skill_deps(self):
         repo = _make_skill_set_repo(
@@ -200,7 +200,7 @@ class TestCollectBotMcpCodes:
             },
         )
         svc = _make_svc(skill_set_repo=repo)
-        skill_sets, codes = svc._collect_bot_mcp_codes("bot1", entity_id="user1")
+        skill_sets, codes = svc._collect_bot_mcp_codes("bot1", user_id="user1")
         assert len(skill_sets) == 2
         # direct-mcp + svc-a (once) + svc-b = 3 unique codes
         assert set(codes) == {"direct-mcp", "svc-a", "svc-b"}

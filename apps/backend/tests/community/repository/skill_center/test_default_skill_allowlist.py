@@ -800,18 +800,30 @@ def test_disabled_operator_config_reports_state_and_rejects_updates(rollout):
     }
 
 
-def test_skill_auth_resolves_same_id_bots_by_entity(rollout):
+@pytest.fixture
+def skill_auth_rollout(rollout):
     db, configs, _, ops, _ = rollout
-    _put(ops, ("1234",))
-    # The fixture already has another live 'bot' with entity_id='other'.
+    _put(ops, ("001234",))
     _members(db)
     with db.orm_session() as session:
         session.query(Skill).filter_by(
             id=1
         ).one().mcp_dependencies = '[{"code":"mcp.gray"}]'
+        session.add(
+            BotModel(
+                bot_id="team-bot",
+                entity_id="team_123",
+                owner_id="001234",
+                creator_id="001234",
+                entity_type="team",
+                env="dev",
+                active_engine="openclaw",
+            )
+        )
     mcp_center = Mock()
     mcp_center.get_mcp_detail.return_value = {"accessLevel": "PUBLIC", "tools": []}
     auth = Mock()
+    auth.check_mcp_permission_detail.return_value = {"has_permission": True}
     auth.apply_permission.return_value = {"success": True}
     service = SkillAuthService(
         Mock(),
@@ -822,12 +834,47 @@ def test_skill_auth_resolves_same_id_bots_by_entity(rollout):
         default_skill_allowlist=DefaultSkillAllowlistConfig(configs),
         bot_repo=BotRepository(db),
     )
+    return service, auth
 
+
+def test_skill_auth_resolves_same_id_bots_by_entity(skill_auth_rollout):
+    service, auth = skill_auth_rollout
+
+    assert service.check_bot_permission("team_456", "bot")["mcp_details"].keys() == {
+        "mcp.gray"
+    }
+    assert service.check_bot_permission("other", "bot")["mcp_details"] == {}
     assert service.apply_bot_permission("team_456", "bot")["apply_results"].keys() == {
         "mcp.gray"
     }
     assert service.apply_bot_permission("other", "bot")["apply_results"] == {}
     auth.apply_permission.assert_called_once()
+
+
+@pytest.mark.parametrize("user_id", ["001234", "005678"])
+def test_skill_auth_uses_team_bot_owner_for_check_and_apply(skill_auth_rollout, user_id):
+    service, auth = skill_auth_rollout
+
+    checked = service.check_bot_permission(user_id, "team-bot")
+    applied = service.apply_bot_permission(user_id, "team-bot")
+    assert checked["mcp_details"].keys() == {"mcp.gray"}
+    assert applied["apply_results"].keys() == {"mcp.gray"}
+    auth.check_mcp_permission_detail.assert_called_once_with(user_id, "mcp.gray")
+    auth.apply_permission.assert_called_once_with(
+        staff_no=user_id, service_code="mcp.gray", tool_list=[], is_public=True, reason=""
+    )
+
+
+@pytest.mark.parametrize("bot_id", ["bot", "missing-bot"])
+def test_skill_auth_omits_restricted_dependencies_when_bot_cannot_be_resolved(
+    skill_auth_rollout, bot_id
+):
+    service, auth = skill_auth_rollout
+
+    assert service.check_bot_permission("005678", bot_id)["mcp_details"] == {}
+    assert service.apply_bot_permission("005678", bot_id)["apply_results"] == {}
+    auth.check_mcp_permission_detail.assert_not_called()
+    auth.apply_permission.assert_not_called()
 
 
 @pytest.mark.parametrize("staff_ids, expected", [((), {2}), (("1234",), {1, 2})])
