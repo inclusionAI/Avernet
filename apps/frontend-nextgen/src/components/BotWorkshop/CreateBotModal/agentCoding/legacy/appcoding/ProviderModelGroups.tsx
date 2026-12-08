@@ -1,3 +1,4 @@
+import { ProviderCatalogHint } from '@/components/BotWorkshop/ProviderCatalogHint';
 import { useProviderCatalogSearch } from '@/components/BotWorkshop/ProviderCatalogSearch';
 import {
   getTemplateProviderId,
@@ -22,12 +23,11 @@ export function ProviderModelGroups<T extends ProviderModelMetadata & { id: stri
       {groupModelsByProvider(visible).map((group) => (
         <div key={group.key}>
           {showLabels && (
-            <div
-              title={group.label}
-              className="truncate px-3 py-1.5 text-xs font-medium text-muted-foreground bg-muted"
-            >
-              {group.label}
-            </div>
+            <ProviderCatalogHint label={group.label}>
+              <div className="truncate px-3 py-1.5 text-xs font-medium text-muted-foreground bg-muted">
+                {group.label}
+              </div>
+            </ProviderCatalogHint>
           )}
           {group.models.map(renderModel)}
         </div>
