@@ -1,8 +1,17 @@
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from '@/components/ui/AlertDialog';
 import { Button } from '@/components/ui/Button';
 import { Skeleton } from '@/components/ui/Skeleton';
-import { MANAGEMENT_WRITE_REASON } from '@/domain/taskEscortParity/management';
 import type { ReactNode } from 'react';
-import { useId } from 'react';
 
 export function ManagementSection({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -34,18 +43,69 @@ export function ReadState({ resource }: { resource: { loading: boolean; error: s
     );
   return null;
 }
-export function DisabledWrite({ children, destructive = false }: { children: ReactNode; destructive?: boolean }) {
-  const id = useId();
+export function ConfirmManagementWrite({
+  label,
+  description,
+  pending,
+  destructive,
+  confirm,
+}: {
+  label: string;
+  description: string;
+  pending: boolean;
+  destructive?: boolean;
+  confirm: () => void;
+}) {
   return (
-    <span className="inline-flex flex-wrap items-center gap-2">
-      <Button size="sm" variant={destructive ? 'destructive' : 'outline'} disabled aria-describedby={id}>
-        {children}
-      </Button>
-      <span id={id} className="text-xs text-muted-foreground">
-        {MANAGEMENT_WRITE_REASON}
-      </span>
-    </span>
+    <AlertDialog>
+      <AlertDialogTrigger asChild>
+        <Button size="sm" variant={destructive ? 'destructive' : 'outline'} disabled={pending}>
+          {label}
+        </Button>
+      </AlertDialogTrigger>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>确认{label}</AlertDialogTitle>
+          <AlertDialogDescription>{description}</AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel>取消</AlertDialogCancel>
+          <AlertDialogAction disabled={pending} variant={destructive ? 'destructive' : 'primary'} onClick={confirm}>
+            确认{label}
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
   );
+}
+export function ManagementWriteFeedback({
+  pending,
+  error,
+  success,
+}: {
+  pending: boolean;
+  error: string | null;
+  success: string | null;
+}) {
+  if (pending)
+    return (
+      <p role="status" className="text-muted-foreground">
+        正在提交…
+      </p>
+    );
+  if (error)
+    return (
+      <p role="alert" className="text-destructive">
+        {error}
+      </p>
+    );
+  if (success)
+    return (
+      <p role="status" className="text-success">
+        {success}
+      </p>
+    );
+  return null;
 }
 export function Fields({ fields }: { fields: [string, ReactNode][] }) {
   return (
