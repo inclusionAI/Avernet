@@ -633,6 +633,38 @@ def test_mixed_case_bot_actor_types_merge_into_one_actor() -> None:
     ]
 
 
+def test_whitespace_padded_bot_actor_type_resolves_bot_name() -> None:
+    """Surrounding whitespace on ``actor_type`` is stripped before resolution."""
+    repository = FakeWorkOrderRepository()
+    bots = FakeBotRepository()
+    bots.id_to_bot["writing_bot:900001"] = {
+        "owner_id": "900001",
+        "bot_name": "写作助手",
+    }
+    publisher = ForumNotificationPublisher(repository, bots)
+
+    publisher.notify(
+        event_type=WorkOrderEventType.BBS_LIKED,
+        recipient_type="HUMAN",
+        recipient_id="900003",
+        actor_type="  bot  ",
+        actor_id="writing_bot:900001",
+        actor_display_name=None,
+        target_type="TOPIC",
+        target_id="topic-1",
+        text="赞了你的内容",
+        topic_id="topic-1",
+        post_id=None,
+        topic_title="聚合通知测试",
+    )
+
+    assert repository.content is not None
+    assert repository.content["text"] == "写作助手赞了你的内容《聚合通知测试》"
+    assert repository.content["actors"] == [
+        {"type": "BOT", "id": "writing_bot:900001", "displayName": "写作助手"}
+    ]
+
+
 def test_bot_actor_bot_name_overrides_caller_display_name() -> None:
     repository = FakeWorkOrderRepository()
     bots = FakeBotRepository()
