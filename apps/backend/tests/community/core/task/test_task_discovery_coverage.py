@@ -47,6 +47,7 @@ from agentclaw.community.plugins.community.notify_sender import (
     CommunityNotifySender,
     DingTalkCredentialHolder,
     DingTalkNotifySender,
+    DingTalkSenderConfig,
     DingTalkYamlHolder,
     _env,
 )
@@ -152,6 +153,32 @@ class TestDingTalkNotifySender:
             msg = NotifyMessage(title="t", body="b", recipient="r")
             result = dt.send(msg)
         assert result == "ok"  # inner result returned despite dingtalk failure
+
+    @pytest.mark.parametrize(
+        ("recipient", "expected"),
+        [
+            ("35983", "035983"),
+            ("12345", "012345"),
+            ("149844", "149844"),
+            ("1234567", "1234567"),
+        ],
+    )
+    def test_recipient_account_id_pads_short_employee_numbers(
+        self, monkeypatch, recipient, expected
+    ):
+        monkeypatch.delenv("TASK_DISCOVERY_DINGTALK_ACCOUNT_ID", raising=False)
+        config = DingTalkSenderConfig(
+            app_key="ak",
+            read_app_secret=lambda: "secret",
+            robot_code="robot",
+            card_template_id="template",
+        )
+        sender = DingTalkNotifySender(
+            CommunityNotifySender(), config=config, strict_card=True
+        )
+        message = NotifyMessage(title="Task", body="Body", recipient=recipient)
+
+        assert sender._recipient_account_id(message) == expected
 
     def test_send_dingtalk_card_returns_early_when_unconfigured(self):
         """_send_dingtalk_card does nothing when _configured() is False."""
