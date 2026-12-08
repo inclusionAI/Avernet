@@ -1,9 +1,10 @@
 # BaaS review instructions
 
-These checks add to the root review rules. Apply only the sections implicated
-by the diff. Use the relevant BaaS ADR and current code to identify the state
-owner, adapter, and repository. The examples below are evidence to look for,
-not a mandatory test matrix for every PR.
+These checks add to or tighten the root rules. Apply only the sections
+implicated by the diff. Use the target branch's accepted BaaS ADRs and code
+as the baseline for tracing the state owner, adapter, and repository. The
+examples below are evidence to look for, not a mandatory test matrix for
+every PR.
 
 ## Bot management and runtime state
 
@@ -37,9 +38,10 @@ not a mandatory test matrix for every PR.
   request or callback as already scoped. Prefer evidence involving a valid
   resource ID from a different tenant over a missing-ID test.
 - When changing API-key or principal mapping, check resource-key scope and Bot
-  entitlement together. An exact Bot claim must still match a grant within the
-  same scope; a wildcard must not become the fallback for a missing or denied
-  grant. Check absent claims and normalization separately from mismatched
+  entitlement together. An explicit wildcard under the same `resource_key_id`
+  can authorize a Bot without an exact row (ADR-0017). An empty mapping, no
+  matching grant, or a wildcard belonging only to another key must not grant
+  access. Check absent claims and normalization separately from mismatched
   targets; do not treat caller-supplied identifiers as verified claims.
 
 ## Device bindings, templates, and provider lifecycle
@@ -83,12 +85,12 @@ not a mandatory test matrix for every PR.
 
 ## Chat, interactions, and runtime observation
 
-- For WS/A2A changes, keep connection and fallback routing in the transport
-  and conversation state in `AsyncChatClient`. Check that replacing the main
-  connection does not discard healthy fallback sessions, while full close
-  releases both. For a changed terminal-event path, check that cleanup works
-  even without a waiting caller. An ACK, waiter timeout, or cancellation is
-  not proof that the Engine run ended.
+- For WS/A2A changes, follow the selected transport and `AsyncChatClient`
+  through reconnect and cleanup instead of repeating the static transport
+  boundary gate. Check that replacing the main connection does not discard
+  healthy fallback sessions, while full close releases both. For a changed
+  terminal-event path, check that cleanup works even without a waiting caller.
+  An ACK, waiter timeout, or cancellation is not proof the Engine run ended.
 - For BCN/SSE interaction changes, follow the public interaction ID from
   stream output to resolve and poll. Check that internal record IDs do not
   replace it. For abort, trace the authorized Bot and target run separately;
