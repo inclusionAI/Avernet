@@ -13,6 +13,16 @@ class ServicePublicationConflictError(ServicePublicationError):
     """The requested action conflicts with the publication's current state."""
 
 
+class ServicePublicationStaleVersionError(ServicePublicationError):
+    """The addressed publication record is not the chain's latest record.
+
+    退回草稿的版本最新性守卫拒绝（OpenSpec add-reset-draft-newer-version-guard）：
+    版本链已前移时旧失败记录翻回草稿会产生被「新者胜」机制静默忽略的
+    僵尸草稿。独立于 :class:`ServicePublicationConflictError` —— 公共信封
+    需要透传携带版本号的守卫原因，不能落进 conflict 族的固定文案映射。
+    """
+
+
 class ServicePublicationLockedError(ServicePublicationError):
     """A collaborative draft write was attempted without holding its lock."""
 

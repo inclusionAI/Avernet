@@ -15,6 +15,7 @@ from agentclaw.community.core.bot_management.readiness import is_bot_ready
 from agentclaw.community.core.repository.protocols.capability_desired_state import (
     CapabilityDesiredStateRepositoryProtocol,
 )
+from agentclaw.community.core.ports.activation_port import DirectSkillRemoval
 from agentclaw.community.core.repository.capability_desired_state_types import (
     DesiredStateMutation,
 )
@@ -125,6 +126,19 @@ class MutationProjectionFlow:
         self._repository = repository
         self._runtime = runtime
         self._recovery = recovery
+
+    def remove_deferred_skills(
+        self, *, bot_id: str, entity_id: str,
+        mutation: Callable[[], dict[int, DirectSkillRemoval]],
+    ) -> dict[int, DirectSkillRemoval]:
+        intent = capability_projection_intent(bot_id=bot_id, entity_id=entity_id)
+        if intent is None:
+            raise ValueError("Batch Direct Skill removal requires deferred projection")
+        results = mutation()
+        if any(result.changed for result in results.values()):
+            released = frozenset().union(*(result.mcp_codes for result in results.values()))
+            intent.record(ProjectionScope(skills=True, mcp=bool(released), released_mcp=released))
+        return results
 
     async def apply(
         self,

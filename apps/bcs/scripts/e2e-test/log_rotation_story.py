@@ -15,6 +15,7 @@ import os
 import signal
 import socket
 import subprocess
+import sys
 import tempfile
 import time
 import tomllib
@@ -23,6 +24,10 @@ import urllib.request
 import uuid
 from datetime import datetime, timedelta
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from local_principal_env import isolated_principal_env  # noqa: E402
 
 STALE_DAYS = 2
 STALE_MARKER = b"stranded stale-day warning content\n"
@@ -94,8 +99,10 @@ def main() -> None:
         config_path = root / "bcs-config-local.json"
         (root / "catalog-labels.toml").write_bytes((Path(__file__).resolve().parents[2] / "configs/catalog-labels.toml").read_bytes())
         config_path.write_text(json.dumps(config))
-        env = dict(os.environ, SERVER_ENV="local", BCS_SECRET_BCN_GROUP_SESSION_WS_JWT=uuid.uuid4().hex,
-                   AVERNET_SECRET_PRINCIPAL_SIGNING_KEY_VALUE=uuid.uuid4().hex)
+        principal_key = uuid.uuid4().hex
+        env = dict(os.environ, SERVER_ENV="local",
+                   BCS_SECRET_BCN_GROUP_SESSION_WS_JWT=uuid.uuid4().hex)
+        env = isolated_principal_env(env, key=principal_key)
         log_path = root / "server.log"
 
         with log_path.open("w") as log:

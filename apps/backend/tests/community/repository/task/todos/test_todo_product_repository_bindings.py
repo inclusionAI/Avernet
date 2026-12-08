@@ -146,6 +146,38 @@ def test_product_todo_aggregate_stage_failure_rolls_back_todo_and_source(db, mon
         assert session.query(TodoStageInstanceModel).count() == 0
 
 
+def test_batch_display_facts_read_sources_and_completion_times(db) -> None:
+    repo = TodoRepository(db)
+    first = _aggregate(repo, todo_id="todo_1", source=_source())
+    second = _aggregate(
+        repo,
+        todo_id="todo_2",
+        source=_source(item_id="DIM-2"),
+    )
+    with db.orm_session() as session:
+        stage = (
+            session.query(TodoStageInstanceModel)
+            .filter(TodoStageInstanceModel.todo_id == first.todo_id)
+            .one()
+        )
+        stage.completed_at = NOW
+
+    sources = repo.get_source_bindings(
+        todo_ids=(first.todo_id, second.todo_id, "missing")
+    )
+    completed_at = repo.get_completed_at_by_todo_ids(
+        todo_ids=(first.todo_id, second.todo_id, "missing")
+    )
+
+    assert {todo_id: source.item_id for todo_id, source in sources.items()} == {
+        first.todo_id: "DIM-1",
+        second.todo_id: "DIM-2",
+    }
+    assert completed_at == {first.todo_id: NOW.replace(tzinfo=None)}
+    assert repo.get_source_bindings(todo_ids=()) == {}
+    assert repo.get_completed_at_by_todo_ids(todo_ids=()) == {}
+
+
 def test_list_todos_filters_by_template_before_pagination(db) -> None:
     repo = TodoRepository(db)
     first = _aggregate(repo, todo_id="todo_1")

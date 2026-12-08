@@ -1,5 +1,6 @@
 """Run the same native retrieval contract against Server HTTP and gRPC."""
 
+import asyncio
 import os
 from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
@@ -7,7 +8,9 @@ from uuid import uuid4
 
 import pytest
 from qdrant_client.http.exceptions import ResponseHandlingException
+from search_core.api.models import RetrievalRequest
 from search_core.config.qdrant import QdrantConnection
+from search_core.core.retrieval import HybridRetrievalService
 from search_core.plugin_api.vector_point import VectorPoint
 from search_core.providers.qdrant_index import QdrantRetrievalIndex
 
@@ -293,3 +296,74 @@ def test_name_fragments_share_filter_and_update_contract(index):
     )
     index.delete(["exact"])
     assert index.keyword_search("grafana", 5, {"team": ("public",)}) == []
+
+
+def test_peer_visibility_applies_to_both_recall_branches_before_top_k(index):
+    points = [
+        ("open", "public", "agent"),
+        ("peer", "private", "agent"),
+        ("mutual", "protected", "agent"),
+        ("stranger", "private", "agent"),
+        ("other", "protected", "agent"),
+        ("test-peer", "test", "agent"),
+        ("group-peer", "private", "group"),
+    ]
+    index.upsert(
+        [
+            VectorPoint(
+                id=key + "-doc",
+                vector=[1, 0] if key == "stranger" else [0.9, 0.1],
+                payload={
+                    "source_id": key,
+                    "labels.visibility": [visibility],
+                    "resource_type": kind,
+                    "name": "invoice",
+                },
+            )
+            for key, visibility, kind in points
+        ]
+    )
+
+    class Embedding:
+        calls = 0
+
+        def embed(self, text):
+            self.calls += 1
+            return [1, 0]
+
+    embedding = Embedding()
+    service = HybridRetrievalService(
+        index=index, embedding=embedding, candidate_limit=3
+    )
+    filters = {
+        "resource_type": ("agent",),
+        "labels.visibility": ("public", "private", "protected"),
+    }
+    peers = frozenset({"peer", "mutual", "group-peer", "test-peer"})
+    request = RetrievalRequest("invoice", 3, filters, peers)
+    recalled = asyncio.run(service.recall(request))
+    assert embedding.calls == 1
+    expected = {"open", "peer", "mutual"}
+    assert {hit.payload["source_id"] for hit in recalled.vector_hits} == expected
+    assert {hit.payload["source_id"] for hit in recalled.keyword_hits} == expected
+    assert set(index.filtered_source_ids(request.index_filters, 3)) == expected
+
+    for labels, ids, allowed in [
+        (("private",), peers, {"peer"}),
+        (("protected",), peers, {"mutual"}),
+        (("public", "private"), frozenset(), {"open"}),
+        (("private",), frozenset(), set()),
+        (("test",), peers, set()),
+    ]:
+        request = RetrievalRequest(
+            "invoice", 3, {**filters, "labels.visibility": labels}, ids
+        )
+        scoped = request.index_filters
+        assert {
+            hit.payload["source_id"] for hit in index.vector_search([1, 0], 3, scoped)
+        } == allowed
+        assert {
+            hit.payload["source_id"]
+            for hit in index.keyword_search("invoice", 3, scoped)
+        } == allowed
+        assert set(index.filtered_source_ids(scoped, 3)) == allowed

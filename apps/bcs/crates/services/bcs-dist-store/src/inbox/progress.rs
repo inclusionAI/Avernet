@@ -86,7 +86,7 @@ impl StoreInboxProducer {
                 // the document exists. An interrupted pair can repeat safely.
                 let start = usize::from(c.phase == Phase::ScopeIndexed);
                 for index in &indexes[start..] {
-                    let _permit = self.io_permit().await?;
+                    let _permit = self.write_permit().await?;
                     tokio::time::timeout(
                         Duration::from_millis(500),
                         self.inner.zset.add(

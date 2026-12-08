@@ -14,6 +14,7 @@ import {
   type HarnessDimHistoryResponseDto,
   type HarnessDimReportResponseDto,
 } from '@/services/backendApi';
+import { botEditorController } from '@/services/backendApi/bots/botEditorController';
 import type { BotActionAvailability, BotDomain } from '@/services/botWorkshop';
 import { mapBotHealthSummary as mapBotHealthSummaryTransform } from './botHealthCheckSummary';
 
@@ -47,6 +48,8 @@ export function toHealthCheckTarget(bot: BotDomain, userId?: string): BotHealthC
   if (!availability.visible || !availability.enabled || !bot.harnessContext || !userId?.trim()) return undefined;
   return {
     botId: bot.id,
+    ownerId: bot.ownerId,
+    isPublishedService: bot.serviceMode === 'service' && bot.lifecycle === 'running',
     userId: userId.trim(),
     botName: bot.name,
     engine: bot.runtime.engine,
@@ -95,7 +98,7 @@ export const botHealthCheckService = {
       bot_publish_id: target.context.botPublishId,
     });
   },
-  /** 预览补丁修复效果（不落盘）。与老前端 Harness 流程对齐，目标文件为 AGENTS.md。 */
+  /** 目标文件由补丁操作决定。 */
   async previewPatch(target: BotHealthCheckTarget, patchId: string | number): Promise<BotHealthPatchPreview> {
     const response = await previewHarnessPatch({
       botId: target.botId,
@@ -103,23 +106,32 @@ export const botHealthCheckService = {
       data: {
         entity_type: target.context.entityType,
         entity_id: target.context.entityId,
-        file_type: 'AGENTS.md',
         patch_id_list: [Number(patchId)],
       },
     });
+    if (response.success === false || !response.operations?.length) throw new Error('未能生成补丁预览');
     // DTO → Domain：Hook/组件只消费 Domain 类型，避免后端协议变化扩散到 UI
     return {
       risk_level: response.risk_level,
       operations: (response.operations ?? []).map((operation) => ({
         op: operation.op ?? 'patch',
         target: operation.target ?? '',
-        diff: operation.diff ?? undefined,
+        diff: operation.diff || operation.content || undefined,
         op_summary: operation.op_summary ?? undefined,
       })),
     };
   },
-  /** 应用补丁。已发布版本带 bot_publish_id，由后端在对应发布物上完成修复。 */
-  async applyPatch(target: BotHealthCheckTarget, patchId: string | number) {
+  async createRepairDraft(target: BotHealthCheckTarget) {
+    const sourceId = Number(target.context.botPublishId);
+    if (!Number.isSafeInteger(sourceId) || sourceId <= 0) throw new Error('缺少已发布版本 ID，无法创建修复草稿');
+    const result = await botEditorController.upgradeLifecycle(target.botId, sourceId, target.ownerId, target.userId);
+    const draft = result.data;
+    if (!draft || draft.status !== 'draft' || !Number.isSafeInteger(draft.publication_id) || draft.publication_id <= 0) {
+      throw new Error('未能获取升级后的草稿版本');
+    }
+    return String(draft.publication_id);
+  },
+  async applyPatch(target: BotHealthCheckTarget, patchId: string | number, publishId = target.context.botPublishId) {
     return applyHarnessPatch({
       botId: target.botId,
       userId: target.userId,
@@ -127,7 +139,7 @@ export const botHealthCheckService = {
         entity_type: target.context.entityType,
         entity_id: target.context.entityId,
         patch_id_list: [Number(patchId)],
-        bot_publish_id: target.context.botPublishId,
+        bot_publish_id: publishId,
       },
     });
   },

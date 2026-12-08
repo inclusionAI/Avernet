@@ -620,12 +620,20 @@ ADMISSION: dict[tuple[str, str], AdmissionMode] = {
         "/openapi/v1/bots/{bot_id}/lifecycle/{publication_id}/upgrade",
     ): AdmissionMode.GRANT_CHECKED_ADDRESSED_BOT,
     (
+        "POST",
+        "/openapi/v1/bots/{bot_id}/lifecycle/{publication_id}/rollback",
+    ): AdmissionMode.GRANT_CHECKED_ADDRESSED_BOT,
+    (
         "GET",
         "/openapi/v1/bots/{bot_id}/lifecycle",
     ): AdmissionMode.GRANT_CHECKED_ADDRESSED_BOT,
     (
         "GET",
         "/openapi/v1/bots/{bot_id}/lifecycle/{publication_id}/progress",
+    ): AdmissionMode.GRANT_CHECKED_ADDRESSED_BOT,
+    (
+        "GET",
+        "/openapi/v1/bots/{bot_id}/lifecycle/{publication_id}/can-rollback",
     ): AdmissionMode.GRANT_CHECKED_ADDRESSED_BOT,
     (
         "DELETE",
@@ -771,6 +779,7 @@ ADMISSION: dict[tuple[str, str], AdmissionMode] = {
     ("GET", "/openapi/v1/experts"): AdmissionMode.OPEN,
     ("GET", "/openapi/v1/experts/categories"): AdmissionMode.OPEN,
     ("GET", "/openapi/v1/experts/{expert_id}"): AdmissionMode.OPEN,
+    ("POST", "/openapi/v1/experts/{expert_id}/config-manifest/export"): AdmissionMode.OPEN,
     ("POST", "/openapi/v1/bots/market/skills"): AdmissionMode.OPEN,
     ("GET", "/openapi/v1/bots/market/clis"): AdmissionMode.OPEN,
     ("POST", "/openapi/v1/bots/market/mcp-servers"): AdmissionMode.OPEN,

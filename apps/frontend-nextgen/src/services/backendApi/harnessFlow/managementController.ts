@@ -13,6 +13,16 @@ const automation = (id: string) => `${BASE}/task-guard/workflows/${encodeURIComp
 function get(url: string, userId: string, signal?: AbortSignal, params: object = {}): Promise<unknown> {
   return backendRequest(url, { method: 'GET', params: { ...params, user_id: userId }, signal, injectUserId: false });
 }
+function configuration(url: string, userId: string, signal?: AbortSignal): Promise<unknown> {
+  return backendRequest(url, {
+    method: 'GET',
+    params: { projection: 'management' },
+    headers: { 'X-User-Id': userId },
+    signal,
+    injectUserId: false,
+    suppressErrorNotification: true,
+  });
+}
 export const managementController = {
   access: (id: string, userId: string, signal?: AbortSignal) => get(`${workflow(id)}/access`, userId, signal),
   history: (id: string, userId: string, signal?: AbortSignal) =>
@@ -25,9 +35,9 @@ export const managementController = {
     get(`${workflow(id)}/bot-permissions`, userId, signal),
   facades: (userId: string, signal?: AbortSignal) => get(`${BASE}/facades`, userId, signal),
   notification: (id: string, userId: string, signal?: AbortSignal) =>
-    get(`${workflow(id)}/notification-config`, userId, signal),
+    configuration(`${workflow(id)}/notification-config`, userId, signal),
   callbacks: (id: string, userId: string, signal?: AbortSignal) =>
-    get(`${workflow(id)}/callback-configs`, userId, signal),
+    configuration(`${workflow(id)}/callback-configs`, userId, signal),
   policy: (id: string, userId: string, signal?: AbortSignal) => get(`${automation(id)}/auto-analysis`, userId, signal),
   status: (id: string, userId: string, signal?: AbortSignal) =>
     get(`${automation(id)}/automation-status`, userId, signal),

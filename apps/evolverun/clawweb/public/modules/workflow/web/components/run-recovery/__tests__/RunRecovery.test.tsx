@@ -406,7 +406,7 @@ describe('OpenClaw message-only batch recovery', () => {
 
   it.each([
     { mode: 'retry', target: '原会话', selection: /重试失败节点/ },
-    { mode: 'rerun', target: '新会话', selection: /从头重跑/ },
+    { mode: 'rerun', target: '原 Bot 的新会话中，按原工作流和启动参数', selection: /从头重跑/ },
   ] as const)('confirms $mode to the $target and counts sent separately from failure, unknown and skipped', async ({ mode, target, selection }) => {
     createResponse = () => {
       latest = {
@@ -423,13 +423,13 @@ describe('OpenClaw message-only batch recovery', () => {
     const user = setup()
     const dialog = await open(user)
     const radio = await dialog.findByRole('radio', { name: selection })
-    expect(radio).toHaveAccessibleName(new RegExp(`向${target}发送`))
+    expect(radio).toHaveAccessibleName(new RegExp(target))
     await user.click(radio)
     await user.click(dialog.getByRole('button', { name: '预览失败运行' }))
     await dialog.findByRole('region', { name: '预览运行清单' })
     expect(JSON.parse(matching('/preview')[0][1].body)).toMatchObject({ mode, maxRounds: 1 })
     await user.click(dialog.getByRole('button', { name: '下一步：确认发送' }))
-    expect(dialog.getByText(/「已发送」仅表示命令已提交投递/)).toHaveTextContent(`向${target}发送`)
+    expect(dialog.getByText(/「已发送」仅表示命令已提交投递/)).toHaveTextContent(target)
     expect(dialog.getByText(/每个可发送项最多发起一次/)).toHaveTextContent('不会自动重发')
     await user.click(dialog.getByRole('checkbox'))
     await user.click(dialog.getByRole('button', { name: '确认并启动' }))

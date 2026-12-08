@@ -5,6 +5,22 @@ Review scope: product specification only; implementation and delivery require se
 Owner: frontend-nextgen. Request authority: the user's current request to finish
 one HTML demo, then directly implement the feature in Avernet and OCB.
 
+## Current entry behavior
+
+The **任务护航** entry in the global sidebar opens the bare
+`/evolution-factory/task-escort` route in both expanded and collapsed modes.
+Once the signed-in identity's accessible workflow list loads successfully, a
+nonempty list opens **工作区** on **运行概览**, and an empty list opens **产品导航**.
+Pending and failed identity or list reads keep their loading or error states;
+neither counts as an empty list.
+
+Explicit `productNavigation=1` still opens the introduction after a successful
+list read without overriding invalid selections or errors. Deep links retain
+their existing targets, and switching back to **工作区** preserves the target,
+other query parameters, and hash.
+[Chat drawer navigation](task-escort-chat-demo.md#navigation-boundary) stays
+separate from the chat URL.
+
 ## Scope and existing behavior
 
 The frozen offline demo is a presentation reference, not an API or permission
@@ -22,8 +38,14 @@ in `task-escort-authoring.md`.
 
 ### Entry and introduction
 
+These original criteria are superseded where they describe a different sidebar
+URL or default view. See [current entry behavior](#current-entry-behavior).
+
 - A1: When the global sidebar is rendered, the existing Task Escort entry is
   visible immediately above Evolution, with independent active highlighting.
+  Both expanded and collapsed global entries navigate to
+  `/evolution-factory/task-escort?productNavigation=1`; pathname routes and
+  metadata remain `/evolution-factory/task-escort`.
 - A2: When an identity-ready workflow-list request succeeds with zero accessible
   workflows and no invalid explicit workflow target, the workspace shows a
   feature-introduction product page, including on its default Dashboard route.
@@ -151,3 +173,112 @@ source/test files matched the assembled copies. Browser appearance and live data
 were not revalidated because the local HTTPS certificate remained untrusted;
 compilation and unit tests do not prove live API access. These checks do not
 establish a merge or deployment.
+
+## Global-entry correction — 2026-12-05
+
+> Historical: [Current entry behavior](#current-entry-behavior) supersedes the
+> sidebar URL and default view below. The recorded checks apply to this earlier
+> correction only.
+
+The global menu destination now includes `productNavigation=1`, reusing the
+existing introduction after an identity-ready, successful workflow-list read,
+including when accessible workflows exist. The unmarked deep link still defaults
+to Dashboard for a nonempty collection; a successfully empty collection retains
+its automatic introduction. Selecting **工作区** removes only the marker and
+returns to the underlying page (the implicit Dashboard for the global entry).
+Explicit selections, other query values and the hash retain their existing
+semantics. Loading, identity/read/permission failures, invalid selections,
+workspace toggles and the editor dirty-leave guard are unchanged. No layout,
+API, production fixture or badge changes are part of this correction.
+
+Source/test evidence: [global destination](../src/shell/navigation.tsx),
+[expanded/collapsed sidebar clicks](../test/shell/SidebarNavList.test.tsx),
+[navigation ownership](../test/shell/navigation.test.tsx) and
+[workspace page regressions](../test/taskEscortWorkspace/page.test.tsx).
+The page regression follows the actual menu URL with a mocked nonempty workflow
+list through introduction → **工作区** → Dashboard. The three focused suites
+first produced 4 expected failures and 107 passes against the unmarked destination;
+after the one-line destination change all 111 tests passed on Node v23.11.0.
+The adjacent [route metadata](../test/shell/routeMeta.test.ts) and
+[URL helper](../test/taskEscortParity/workspaceNavigation.test.ts) suites also
+passed (33 tests).
+These are source and mocked-test results, not browser or live API evidence.
+Live visual alignment with the historical URL/DEMO, supported-runtime full CI,
+merge and deployment are not established by this verification.
+
+## Demo-shell correction — 2026-12-05
+
+The current user acceptance explicitly rejects the additional Task Guard
+sidebar. This amendment supersedes the earlier six-sidebar-navigation and
+implicit-Dashboard presentation requirements; historical validation above does
+not establish visual parity. The frozen r2 reference hash above is unchanged.
+The reference's sample data, simulated actions and DEMO controls are not live
+product contracts.
+
+### Presentation contract
+
+- Keep the existing application-wide navigation. Task Escort must not mount
+  another branded sidebar, grouped vertical navigation, compact editor sidebar,
+  resize handle, or persisted-width placeholder at any breakpoint.
+- Use one common page header: **任务护航**, its lifecycle description, and the
+  **产品导航 / 工作区** presentation switch on the right. The introduction is
+  directly below this header; it has no workflow context bar or feature tabs.
+- The workspace places a real workflow context bar below the common header,
+  followed by horizontally scrollable feature tabs and the current content.
+  The reference order is **运行概览、问题与优化、可复用经验、工作台、编辑器、管理设置**.
+  The independent Workbench protocol is not implemented: its tab is disabled
+  with an explicit reason, without invented approval counts or simulated writes.
+  Existing legacy `workbench` deep links retain their Issues compatibility alias;
+  this does not make that alias an independent Workbench implementation.
+- Explicit `view=dashboard` links retain the real Dashboard and authorization,
+  but Dashboard is not substituted for a reference feature tab. The editor keeps
+  its own palette, canvas and inspector; removing the outer sidebar must not
+  remove editor controls or its dirty-navigation guard.
+- The [current entry rules](#current-entry-behavior) determine when the bare route
+  shows the workspace or introduction. The guide marker can still open the
+  introduction over a valid explicit selection. Selecting **工作区** without an
+  explicit functional or resource target opens **运行概览** and writes that
+  destination. Explicit destinations, including
+  resource-only selections without a view/tab, retain their query, selection
+  and hash through a guide round trip. Loading, errors, invalid selections and
+  identity readiness remain authoritative, including on the bare route.
+- Tabs expose selected state and panel associations, support arrow/Home/End
+  keyboard navigation and skip unavailable destinations. Narrow screens scroll
+  the tab strip instead of restoring another sidebar. Intro layout spacing and
+  breakpoints follow the frozen reference, using shared semantic tokens.
+
+This is a presentation/navigation correction only. It does not change backend
+protocols, permission checks, real workflow creation confirmation, editor save
+or publication, or install a demo application. Visual verification must exercise
+the assembled application separately from unit tests and code/PR integration.
+
+### Verification boundary
+
+The regression baseline failed before the shell correction (75 failures /
+84 passes across six selected suites). After the correction and independent
+review's keyboard-focus fix, the public frontend's Open Core check and full
+`npm run ci` passed on Node v24.13.0: 995 suites / 9,116 tests, followed by the
+production build. This is local verification, not execution on the CI-pinned
+Node 22 runtime.
+
+The enterprise assembly passed its typecheck, lint, production build and
+mandatory guardrails. Both Task Escort test folders plus the three shared
+navigation suites passed there (70 suites / 951 tests). The 17 modified or
+removed source/test paths matched the assembly, including deletion of the resize
+hook. Public-owned test assembly checks passed; the added ownership paths had
+no same-path enterprise copies or enterprise-only assertions to overwrite.
+Independent read-only review found no remaining blocking source/test issues.
+
+The assembled PRE-connected development server compiled successfully, without
+mocking authenticated identity or workflow data. Browser navigation was blocked
+by an untrusted local HTTPS certificate (`ERR_CERT_AUTHORITY_INVALID`); no
+security interstitial was bypassed. Rendered layout, responsive behavior,
+keyboard-focus visibility and live API access remain unverified. These results
+do not establish visual parity, source integration, a new deployment PR, or a
+deployment. Human-assisted browser access and visual verification remain
+required before promoting this correction.
+
+### Workflow-scoped approval Workbench
+
+The previously disabled Workbench tab now uses the shared workflow header. Its
+first search is scoped to the selected workflow. The [Workbench contract](../specs/2026-12-06-approval-workbench/spec.md#工作流工作台修订现行) supersedes the historical disabled-tab and Issues-alias behavior above.

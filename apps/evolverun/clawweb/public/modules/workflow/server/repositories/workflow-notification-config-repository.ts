@@ -2,6 +2,7 @@
  * Repository for workflow_notification_configs table — per-workflow DingTalk failure notification settings.
  */
 import type { IDatabase } from "@avernet/clawweb-shared/server/db";
+import type { WorkflowNotificationEvent } from "../contracts/workflow-notification-events.js";
 
 export type NotificationConfigRow = {
   id: number;
@@ -20,16 +21,7 @@ export type NotificationConfigRow = {
   gmt_modified: number;
 };
 
-export type DingTalkNotifyEvent =
-  | "workflow_started"
-  | "node_started"
-  | "node_succeeded"
-  | "node_failed"
-  | "node_rejected"
-  | "node_skipped"
-  | "workflow_succeeded"
-  | "workflow_failed"
-  | "workflow_cancelled";
+export type DingTalkNotifyEvent = WorkflowNotificationEvent;
 
 export type DingTalkEventOptions = {
   title?: string;
@@ -41,7 +33,8 @@ export type DingTalkEventOptions = {
 
 export type NotificationConfigUpsert = {
   robotCode: string;
-  appSecret: string;
+  /** Required on creation, omitted on an edit to preserve the stored value. */
+  appSecret?: string;
   onFailureUsers: Array<{ userId: string; name?: string }>;
   onFailureGroups: Array<{ openConversationId: string; name?: string }>;
   onFailureMessageTitle?: string | null;
@@ -49,6 +42,13 @@ export type NotificationConfigUpsert = {
   notifyOn?: DingTalkNotifyEvent[];
   eventOptions?: Partial<Record<DingTalkNotifyEvent, DingTalkEventOptions>>;
 };
+
+export class MissingNotificationSecretError extends Error {
+  constructor() {
+    super("appSecret is required when no notification secret is configured");
+    this.name = "MissingNotificationSecretError";
+  }
+}
 
 const SELECT_COLUMNS = "id, workflow_id, robot_code, app_secret, on_failure_users, on_failure_groups, on_failure_message_title, on_failure_message_include_run_link, notify_on, event_options, gmt_create, gmt_modified" as const;
 
@@ -71,35 +71,31 @@ export class WorkflowNotificationConfigRepository {
     const groupsJson = JSON.stringify(data.onFailureGroups);
     const messageTitle = data.onFailureMessageTitle ?? null;
     const includeRunLink = data.onFailureMessageIncludeRunLink ? 1 : 0;
-    const notifyOn = data.notifyOn && data.notifyOn.length > 0 ? JSON.stringify(data.notifyOn) : null;
+    const notifyOn = data.notifyOn === undefined ? null : JSON.stringify(data.notifyOn);
     const eventOptions = data.eventOptions && Object.keys(data.eventOptions).length > 0 ? JSON.stringify(data.eventOptions) : null;
 
     const existing = await this.findByWorkflowId(workflowId);
 
     if (existing) {
-      await this.db.exec(
+      if (appSecret === undefined && !existing.app_secret) throw new MissingNotificationSecretError();
+      // Leave the original secret in the database when omitted, even if a
+      // concurrent request rotates it between the lookup and this write.
+      const updated = await this.db.exec(
         `UPDATE workflow_notification_configs
-         SET robot_code = ?, app_secret = ?, on_failure_users = ?, on_failure_groups = ?,
+         SET robot_code = ?, app_secret = COALESCE(?, app_secret), on_failure_users = ?, on_failure_groups = ?,
              on_failure_message_title = ?, on_failure_message_include_run_link = ?,
              notify_on = ?, event_options = ?, gmt_modified = ?
          WHERE workflow_id = ?`,
-        [robotCode, appSecret, usersJson, groupsJson, messageTitle, includeRunLink, notifyOn, eventOptions, now, workflowId],
+        [robotCode, appSecret ?? null, usersJson, groupsJson, messageTitle, includeRunLink, notifyOn, eventOptions, now, workflowId],
       );
-      return {
-        ...existing,
-        robot_code: robotCode,
-        app_secret: appSecret,
-        on_failure_users: usersJson,
-        on_failure_groups: groupsJson,
-        on_failure_message_title: messageTitle,
-        on_failure_message_include_run_link: includeRunLink,
-        notify_on: notifyOn,
-        event_options: eventOptions,
-        gmt_modified: now as number,
-      };
+      if (!updated.affectedRows) throw new Error("Notification config was not updated");
+      const result = await this.findByWorkflowId(workflowId);
+      if (!result) throw new Error("Notification config disappeared during update");
+      return result;
     }
 
-    await this.db.exec(
+    if (appSecret === undefined) throw new MissingNotificationSecretError();
+    const inserted = await this.db.exec(
       `INSERT INTO workflow_notification_configs
          (workflow_id, robot_code, app_secret, on_failure_users, on_failure_groups,
           on_failure_message_title, on_failure_message_include_run_link, notify_on, event_options, gmt_create, gmt_modified)
@@ -107,8 +103,10 @@ export class WorkflowNotificationConfigRepository {
       [workflowId, robotCode, appSecret, usersJson, groupsJson, messageTitle, includeRunLink, notifyOn, eventOptions, now, now],
     );
 
+    if (inserted.affectedRows !== 1) throw new Error("Notification config was not inserted");
     const result = await this.findByWorkflowId(workflowId);
-    return result!;
+    if (!result) throw new Error("Notification config disappeared during creation");
+    return result;
   }
 
   async delete(workflowId: string): Promise<boolean> {

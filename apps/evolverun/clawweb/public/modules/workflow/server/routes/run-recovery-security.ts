@@ -12,7 +12,7 @@ export function runRecoverySecurity(trustedOrigins: readonly string[]): RequestH
   return (req, res, next) => {
     const base = req.baseUrl.toLowerCase();
     if (!(base === '/api/workflows' && /^\/[^/]+\/run-recoveries(?:\/|$)/i.test(req.path))
-      && !(base === '/api/runs' && /^\/[^/]+\/(?:rerun|retry)\/?$/i.test(req.path))) return next();
+      && !(base === '/api/runs' && /^\/[^/]+\/(?:rerun|retry(?:\/[^/]+)?)\/?$/i.test(req.path))) return next();
     res.set('Cache-Control', 'no-store');
     res.set('X-Content-Type-Options', 'nosniff');
     res.vary('Origin');

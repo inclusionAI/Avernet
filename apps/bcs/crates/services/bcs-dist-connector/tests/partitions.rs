@@ -104,6 +104,48 @@ async fn drain_stops_at_a_safe_point_and_hands_the_partition_to_a_peer() {
 }
 
 #[tokio::test]
+async fn quiesce_retires_without_offering_a_partition_and_stops_open_calls() {
+    let mut rig = Rig::new().await;
+    let membership = members(&mut rig);
+    let events = rig.agent.start_stream();
+    rig.worker.create().await;
+    rig.worker.notify().await;
+    let source = rig.start();
+    until("accepted", || async { rig.phase().await == "accepted" }).await;
+    let peer = rig.start_as("conn-07");
+    until("peer ready", || async { peer.engine.snapshot().await.unwrap().ready }).await;
+
+    let outcome = source.engine.quiesce_and_retire(Duration::from_millis(50)).await.unwrap();
+    assert!(matches!(outcome, DrainOutcome::DeadlineReached { remaining } if remaining > 0));
+    assert!(rig.peers.offers.lock().unwrap().is_empty());
+    assert!(membership.dead.lock().unwrap().contains(&"conn-03".to_owned()));
+    assert!(events.send(final_event()).is_err(), "the open actor was stopped");
+}
+
+#[tokio::test]
+async fn abort_stops_renewal_and_actors_without_retiring_membership() {
+    use bcs_service_api::port::repo::distributed::ownership::{Liveness, MembershipPort};
+    use std::sync::atomic::Ordering;
+
+    let mut rig = Rig::new().await;
+    let membership = members(&mut rig);
+    let events = rig.agent.start_stream();
+    rig.worker.create().await;
+    rig.worker.notify().await;
+    let source = rig.start();
+    until("accepted", || async { rig.phase().await == "accepted" }).await;
+
+    source.engine.abort().await;
+    assert!(source.task.await.unwrap().is_ok());
+    let renewals_at_stop = membership.renewals.load(Ordering::SeqCst);
+    settle().await;
+    assert_eq!(membership.renewals.load(Ordering::SeqCst), renewals_at_stop);
+    assert_eq!(membership.liveness(&instance("conn-03")).await.unwrap(), Liveness::Alive);
+    assert!(events.send(final_event()).is_err());
+    assert!(rig.peers.offers.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
 async fn a_peer_that_does_not_take_the_partition_is_skipped_for_the_next_one() {
     use bcs_service_api::port::repo::distributed::ownership::{MembershipPort, RuntimeRole};
     let mut rig = Rig::new().await;

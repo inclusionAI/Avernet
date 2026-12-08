@@ -2,18 +2,12 @@ import type {
   BotHealthCheckSummary,
   BotHealthCheckTarget,
   BotHealthHistoryItem,
-  BotHealthPatch,
-  BotHealthPatchPreview,
 } from '@/domain/botHealthCheck';
 import { botHealthCheckService } from '@/services/botHealthCheck';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 
-/** 待确认的修复请求：补丁 + 预览接口渲染出的 diff。preview 在预览失败时为空，仅提示错误。 */
-export interface BotHealthPatchFixRequest {
-  patch: BotHealthPatch;
-  preview: BotHealthPatchPreview | undefined;
-}
+import { useBotHealthPatchFix } from './useBotHealthPatchFix';
 
 // 对齐老前端 useHarness 的轮询节奏：3s 一次，最长 11 分钟
 const POLL_INTERVAL = 3000;
@@ -32,9 +26,6 @@ export function useBotHealthCheck() {
   const [loading, setLoading] = useState(false);
   const [checking, setChecking] = useState(false);
   const [error, setError] = useState<string | undefined>();
-  const [patchFix, setPatchFix] = useState<BotHealthPatchFixRequest | null>(null);
-  const [previewLoading, setPreviewLoading] = useState(false);
-  const [applying, setApplying] = useState(false);
   const pollAbortRef = useRef<AbortController | null>(null);
 
   // 卸载取消轮询，防止泄漏与过期 setState
@@ -151,56 +142,7 @@ export function useBotHealthCheck() {
     await pollUntilSettled(target);
   }, [pollUntilSettled, target]);
 
-  /**
-   * 一键修复入口：先拉取补丁预览 diff，再由用户在预览弹窗中确认应用
-   * （对齐老前端 Harness 的 preview → confirm → apply 流程）。
-   */
-  const openPatchFix = useCallback(
-    async (patch: BotHealthPatch) => {
-      if (!target) return;
-      setPreviewLoading(true);
-      setPatchFix({ patch, preview: undefined });
-      try {
-        const preview = await botHealthCheckService.previewPatch(target, patch.patch_id);
-        setPatchFix((current) => (current?.patch.patch_id === patch.patch_id ? { ...current, preview } : current));
-      } catch (err) {
-        const message = err instanceof Error ? err.message : '补丁预览失败';
-        toast.error(message);
-        setPatchFix(null);
-      } finally {
-        setPreviewLoading(false);
-      }
-    },
-    [target],
-  );
-
-  const closePatchFix = useCallback(() => {
-    setPatchFix(null);
-  }, []);
-
-  /** 确认应用当前预览中的补丁，成功后刷新体检报告。 */
-  const confirmPatchFix = useCallback(async () => {
-    const patch = patchFix?.patch;
-    if (!target || !patch) return false;
-    setApplying(true);
-    try {
-      const result = await botHealthCheckService.applyPatch(target, patch.patch_id);
-      if (!result.success) {
-        toast.error(result.err_msg || `「${patch.name}」修复失败`);
-        return false;
-      }
-      toast.success(`「${patch.name}」修复完成`);
-      setPatchFix(null);
-      await load(target);
-      return true;
-    } catch (err) {
-      const message = err instanceof Error ? err.message : `「${patch.name}」修复失败`;
-      toast.error(message);
-      return false;
-    } finally {
-      setApplying(false);
-    }
-  }, [load, patchFix, target]);
+  const repair = useBotHealthPatchFix(target, load);
 
   return {
     open,
@@ -210,16 +152,11 @@ export function useBotHealthCheck() {
     checking,
     error,
     capability: botHealthCheckService.getCapability(),
-    patchFix,
-    previewLoading,
-    applying,
+    ...repair,
     openHealthCheck,
     closeHealthCheck,
     refresh,
     runDiagnose,
     viewHistoryItem,
-    openPatchFix,
-    closePatchFix,
-    confirmPatchFix,
   };
 }

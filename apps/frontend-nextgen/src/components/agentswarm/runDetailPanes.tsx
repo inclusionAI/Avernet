@@ -176,6 +176,22 @@ export function ProgressColumn({ detail }: { detail: RunDetailDTO | null }) {
                 ? `${BASE}/definitions?definition=${encodeURIComponent(spec.definition_id)}` +
                   `&name=${encodeURIComponent(spec.name)}`
                 : null;
+              // Set when this entry came from somewhere other than the form, so
+              // the badge can say which. The id is the honest label: a Bot's or
+              // an expert's display name is not captured on the snapshot.
+              const source = spec.definition_id
+                ? spec.definition_id
+                : spec.source_bot_id || spec.source_expert_id || null;
+              // The label names what the operator recognises; the id stays in
+              // the tooltip as the address. An expert carries its name on the
+              // snapshot because a slug is not what was picked.
+              const sourceTitle = spec.source_bot_id
+                ? `来源 Bot ${spec.source_bot_id}`
+                : spec.source_expert_id
+                  ? `来源专家 ${spec.source_expert_name ?? spec.source_expert_id}`
+                  : spec.definition_id
+                    ? `来源 Agent 库 ${spec.definition_id}`
+                    : null;
               // Every spawn of this entry, so the card can say how many ran and
               // how many of those came back empty — the two facts that explain a
               // re-dispatch.
@@ -212,12 +228,28 @@ export function ProgressColumn({ detail }: { detail: RunDetailDTO | null }) {
                   <span className="truncate text-[11px] text-muted-foreground">{spec.role}</span>
                 ) : null}
                 <span className="flex flex-wrap items-center gap-1 pt-0.5">
+                  {/* Kind is the execution kind, not the source: an expert
+                      entry really is a bot-kind agent, so this badge and the
+                      source badge beside it answer different questions. */}
                   <Badge tone="neutral">{spec.kind === 'bot' ? 'Bot' : spec.kind}</Badge>
                   <Badge tone={spec.model ? 'primary' : 'outline'}>
                     {spec.model || '跟随默认'}
                   </Badge>
-                  <Badge tone={stored ? 'primary' : 'outline'}>
-                    {stored ? '定义库' : '空白创建'}
+                  {/* Three roster sources, and the old two-way ternary
+                      collapsed the expert one into 空白创建 — a source it does
+                      not come from. Ordered most-specific first: a definition
+                      is openable, a Bot and an expert are named by their id. */}
+                  <Badge
+                    tone={source ? 'primary' : 'outline'}
+                    title={sourceTitle ?? undefined}
+                  >
+                    {stored
+                      ? '来源 Agent 库'
+                      : spec.source_bot_id
+                        ? '来源 Bot'
+                        : spec.source_expert_id
+                          ? '来源专家'
+                          : '空白创建'}
                   </Badge>
                   {stored ? <ChevronRight className="size-3 text-muted-foreground" aria-hidden /> : null}
                 </span>

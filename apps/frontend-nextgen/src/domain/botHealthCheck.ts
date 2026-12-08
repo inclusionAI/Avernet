@@ -166,6 +166,8 @@ export interface BotHealthCapability {
 }
 
 export interface BotHealthCheckTarget {
+  ownerId?: string;
+  isPublishedService?: boolean;
   botId: string;
   userId: string;
   botName: string;

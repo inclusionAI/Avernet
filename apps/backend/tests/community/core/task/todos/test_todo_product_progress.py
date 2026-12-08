@@ -257,8 +257,11 @@ class RecordingProductProfiles:
         if self.failure is not None:
             raise self.failure
         values = list(self.rollouts)
+        current_rollout_id = values[-1].rollout_id
+        if not all_rollout:
+            values = [values[-1]]
         if self.metadata == "present":
-            return RolloutList(values, 4, values[-1].rollout_id, False)
+            return RolloutList(values, 4, current_rollout_id, False)
         return values
 
     async def query_stage_rollout_details(
@@ -351,10 +354,10 @@ def test_service_queries_current_rollout_and_only_the_current_stage_details() ->
     assert progress.current_stage_code == "stage_1"
     assert [stage.code for stage in progress.stages] == ["stage_1", "stage_2"]
     assert progress.stages[0].status is TodoProgressStageStatus.IN_PROGRESS
-    assert progress.stages[0].attempt_count == 2
+    assert progress.stages[0].attempt_count == 0
     assert progress.stages[0].session_id == "session_1"
     assert products.calls[0]["collet_id"] == 22
-    assert products.calls[0]["all_rollout"] is True
+    assert products.calls[0]["all_rollout"] is False
     assert products.calls[-1]["stage_rollout_id"] == 1001
     assert products.calls[-1]["limit"] == 25
     assert progress.stages[0].steps == ()

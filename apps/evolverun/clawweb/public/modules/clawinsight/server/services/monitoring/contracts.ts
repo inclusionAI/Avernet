@@ -1,5 +1,5 @@
 /** Service API: CV reports immutable events; the UI reads projections. No transport dependencies. */
-import type { RecoveryTaskResult } from "../repair/session-recovery/task-contracts.js";
+import type { RecoveryTaskStatus, RecoveryPhase, RecoveryCompletionReason, RecoveryEffect, RecoveryTaskResult } from "../repair/session-recovery/task-contracts.js";
 /** Callback wire contract shared with the existing recovery sender. */
 export type MonitoringRecoveryResult = RecoveryTaskResult;
 export type RecoveryResultAck = {
@@ -14,7 +14,10 @@ export type Engine = "OC" | "TE";
 export type Decision = "ALERT" | "PASS" | "UNRESOLVED";
 export type CheckStatus = "HEALTHY" | "ERROR" | "UNKNOWN" | "PAUSED";
 export type MonitoringBot = { botId: string; engine: Engine };
-export type DiagnosticExt = { usage: { input_tokens: number | null; output_tokens: number | null } };
+export type DiagnosticExt = {
+  usage: { input_tokens: number | null; output_tokens: number | null };
+  context?: { input_chars: number | null };
+};
 type DiagnosisFields = {
   eventId: string;
   diagnosisId: string;
@@ -55,7 +58,12 @@ export type BotCheck = {
   lastSuccessfulCheckAt: string | null;
   status: CheckStatus;
 };
-export type DiagnosisItem = Omit<DiagnosisEvent, "eventId" | "engine" | "runtimeIdentity" | "sessionNasPath" | "diagnosticExt">;
+export type RecoveryReader = { userId: string; isAdmin: boolean };
+export type RecoverySummary = { kind: 'none' } | { kind: 'unavailable' } | {
+  kind: 'task'; taskId: string; status: RecoveryTaskStatus; phase: RecoveryPhase;
+  completionReason: RecoveryCompletionReason | null; effect: RecoveryEffect; effectSource: 'task' | 'reported' | 'none';
+};
+export type DiagnosisItem = { recoverySummary?: RecoverySummary } & Omit<DiagnosisEvent, "eventId" | "engine" | "runtimeIdentity" | "sessionNasPath" | "diagnosticExt">;
 export type DiagnosisQuery = {
   startMs: number | null;
   endMs: number | null;
@@ -102,7 +110,8 @@ export interface MonitoringStore {
   appendRecoveryResult(result: MonitoringRecoveryResult): Promise<boolean>;
   applyCheck(check: ResolvedReport<BotCheck>, receivedAt: number): Promise<boolean>;
   readStatus(target: MonitoringTarget): Promise<{ check: BotCheck | null; count: number }>;
-  listDiagnoses(target: MonitoringTarget, query: DiagnosisQuery): Promise<DiagnosisPage>;
+  hasDiagnosisHistory?(target: MonitoringTarget): Promise<boolean>;
+  listDiagnoses(target: MonitoringTarget, query: DiagnosisQuery, reader?: RecoveryReader): Promise<DiagnosisPage>;
 }
 export interface MonitoringApi {
   bots(): Promise<{ items: MonitoringTarget[] }>;

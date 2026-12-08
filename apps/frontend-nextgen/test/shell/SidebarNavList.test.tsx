@@ -22,7 +22,7 @@ describe.each([false, true])('SidebarNavList (collapsed=%s)', (collapsed) => {
       />,
     );
 
-  it('任务护航紧邻智能进化之前，保留独立点击目的地', () => {
+  it('任务护航紧邻智能进化之前，点击不指定标签页的独立入口', () => {
     const onNavigate = jest.fn();
     renderNavigation('/workspace/chat', onNavigate);
     const escort = screen.getByRole('button', { name: '任务护航' });

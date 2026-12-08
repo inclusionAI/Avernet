@@ -12,14 +12,10 @@ npm run test:ci
 
 This workflow only needs this repository. Packages are discovered from the existing
 workspace list. Build precedes tests because package exports reference `dist`.
-The CI runner runs packages serially and retains every package result. Within each
-package, Vitest uses the available CPU parallelism, capped at four isolated workers
-(instead of a fixed two); smaller runners are not oversubscribed. The complete
-suite, coverage denominators, failure handling and ten-minute package budget
-remain unchanged. An earlier failure cannot be overwritten by a later success.
-Timeouts, missing reports and
-failed suites return a nonzero status. A package with no tests is `NO_TESTS`, not
-a passing test.
+The local runner runs packages serially and retains every package result.
+Within each package, Vitest uses the available CPU parallelism, capped at four
+isolated workers. Timeouts, missing reports and failed suites return a nonzero
+status. A package with no tests is `NO_TESTS`, not a passing test.
 
 Passing test console logs are retained in JUnit rather than streamed to the CI
 console. Failing test logs remain visible in both places. Workflow server/shared
@@ -33,9 +29,21 @@ files, excluding tests, fixtures and generated output. Shared code executed only
 through another package is not counted as that package's own coverage. Incomplete
 coverage is labelled explicitly; do not interpret it as complete application coverage.
 
-GitHub publishes the summary and uploads reports even after test failure.
-Install, build, check and test steps remain required. No coverage threshold is
-introduced or relaxed; existing business test failures are not skipped.
+## GitHub parallel test groups
+
+GitHub runs the Workflow package in its own job, in parallel with another job
+for the remaining workspace packages. Each package still runs its entire suite
+in one Vitest invocation, so V8 coverage denominators and test counts remain
+comparable. Package check and runner self-tests run in the remaining-packages
+job. The worker and timeout limits are unchanged.
+
+The public-only `--ci-group` option is for these jobs; normal `test:ci` and OCB
+`--scope internal` runs are unchanged. The `ClawWeb unit tests` check requires
+both jobs and every package report. All jobs use the same commit and checkout
+path because V8 coverage references absolute source paths. The collector
+publishes the combined `clawweb-test-results` artifact in its existing formats,
+even on test failures when reports are available. A missing report or failed
+job cannot satisfy the check. No coverage threshold is introduced or relaxed.
 
 ## PR scope detection
 

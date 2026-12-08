@@ -14,7 +14,7 @@ const QUERY = new URLSearchParams(SCOPE).toString();
 const close: (() => Promise<void>)[] = [];
 afterEach(async () => { for (const done of close.splice(0)) await done(); });
 
-async function fixture({ security = true, origins = [ORIGIN], readOnly = false, direct = false } = {}) {
+async function fixture({ security = true, origins = [ORIGIN], readOnly = false, direct = false, fresh = false } = {}) {
   const app = express();
   if (security) app.use(['/api/runs', '/api/workflows'], runRecoverySecurity(origins));
   app.use(express.json());
@@ -34,6 +34,7 @@ async function fixture({ security = true, origins = [ORIGIN], readOnly = false, 
     return null;
   };
   const directService = {
+    ...(fresh && { retryInNewSession: true as const }),
     preview: vi.fn(async () => ({ items: [], snapshot: {}, hasMore: false, continuation: null as string | null, expiresAt: 42 })),
     send: vi.fn(),
   };
@@ -194,5 +195,16 @@ it('keeps the direct host read-only when its transport is unavailable', async ()
     .toEqual({ allowed: true, previewOnly: true, previewOnlyReason: '仅预览', entireRange: true });
   expect((await fetch(`${f.base}/preview?${QUERY}`, { headers: ADMIN_GET })).status).toBe(200);
   expect((await f.post('send', HEADERS, { flowId: 'run-1', snapshot: 'ticket' })).status).toBe(503);
+  expect(f.directService.send).not.toHaveBeenCalled();
+});
+
+it('advertises fresh messages only for an executable direct host, never as a send override', async () => {
+  const f = await fixture({ direct: true, fresh: true });
+  expect(await (await fetch(`${f.base}/capabilities`, { headers: HEADERS })).json()).toEqual({
+    allowed: true, directSend: true, singleRoundOnly: true, deliveryMode: 'openclaw-message', retryInNewSession: true,
+  });
+  for (const override of [{ retryInNewSession: true }, { mode: 'rerun' }, { botId: 'another:owner' }, { nodeId: 'other' }]) {
+    expect((await f.post('send', HEADERS, { flowId: 'flow', snapshot: 'ticket', ...override })).status).toBe(400);
+  }
   expect(f.directService.send).not.toHaveBeenCalled();
 });

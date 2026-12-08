@@ -552,6 +552,9 @@ _沿革：这些组最初就比 `{bot_id}` 通配符深一段，2026-08-03 被�
 `runtime_stage`、`device_uuid`、`operator_id` 放 JSON body，其余六方法放 query；
 `user_id`、`entity_id`（旧别名 `owner_id`）继续放 query，正式认证、grant、角色及编辑锁保持原规则。
 
+引擎报告例程不存在时，详情接口返回 HTTP 404。引擎路由不可用或上游故障时返回 HTTP 502，读取超时返回 HTTP 504。
+手动触发响应的 `status="completed"` 表示触发已分发或入队，实际执行结果从例程运行历史查询。
+
 ```json
 {"name":"每日汇总","trigger":{"type":"schedule","cron":"0 9 * * *"},"command":"汇总昨日工作","runtime_stage":"online","device_uuid":"existing-device-uuid","operator_id":"authorized-caller"}
 ```

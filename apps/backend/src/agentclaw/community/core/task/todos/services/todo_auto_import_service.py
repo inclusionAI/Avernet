@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import datetime
 
 from injector import inject
@@ -52,6 +53,7 @@ from agentclaw.community.core.task.todos.errors import (
 )
 from agentclaw.community.core.task.todos.models import (
     MAX_ACTOR_ID_LENGTH,
+    MAX_ACTOR_NAME_LENGTH,
     MAX_BOT_ID_LENGTH,
     MAX_TODO_ID_LENGTH,
     TodoRecord,
@@ -424,6 +426,16 @@ class TodoAutoImportService(TodoAutoImportServiceProtocol):
         )
         if container_id not in rule.source_container_ids:
             raise ValidationError("source container is not configured on this rule")
+        processor_id = _required_text(
+            source.metadata.get("processor_id"),
+            "source.metadata.processor_id",
+            MAX_ACTOR_ID_LENGTH,
+        )
+        processor_name = _required_text(
+            source.metadata.get("processor_name"),
+            "source.metadata.processor_name",
+            MAX_ACTOR_NAME_LENGTH,
+        )
         detail = self._require_active_published_bot_team(
             bot_team_id=rule.bot_id,
             space_id=rule.space_id,
@@ -445,10 +457,10 @@ class TodoAutoImportService(TodoAutoImportServiceProtocol):
                 revision_id=revision_id,
             ),
             owner=TodoOwnerInput(
-                user_id=rule.created_by,
-                user_name=rule.created_by,
+                user_id=processor_id,
+                user_name=processor_name,
             ),
-            source=source,
+            source=replace(source, import_mode="automatic"),
         )
 
     def process_item(

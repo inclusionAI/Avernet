@@ -92,7 +92,13 @@ class RunAgentRefRepository(RunAgentRefRepositoryProtocol):
             for ref in refs:
                 session.add(
                     bm.AcAgentSwarmRunAgentBotRefModel(
-                        run_id=ref.run_id,
+                        # The row key is the run this call is for, not whatever
+                        # the reference carries: the adapter cannot know the run
+                        # id (it is minted in the service), so a ref may arrive
+                        # with the empty placeholder — writing that verbatim
+                        # put every run's rows on uk_run_catalog_bot's empty
+                        # run_id and the second one collided with 1062.
+                        run_id=run_id,
                         tenant=ref.tenant,
                         env=get_current_env(),
                         catalog_name=ref.catalog_name,

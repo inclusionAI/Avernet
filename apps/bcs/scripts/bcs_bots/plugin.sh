@@ -1,0 +1,128 @@
+# shellcheck shell=bash
+# Sourced by ../start_bcs_bots.sh: profile cleanup and BCN plugin build/link.
+
+clean_profiles() {
+    info "Cleaning profile directories..."
+    local bot_specs=(
+        "$BOT1_ID:$BOT1_PROFILE:$BOT1_PROFILE_SOURCE"
+        "$BOT2_ID:$BOT2_PROFILE:$BOT2_PROFILE_SOURCE"
+        "$BOT3_ID:$BOT3_PROFILE:$BOT3_PROFILE_SOURCE"
+        "$BOT4_ID:$BOT4_PROFILE:$BOT4_PROFILE_SOURCE"
+        "$BOT5_ID:$BOT5_PROFILE:$BOT5_PROFILE_SOURCE"
+    )
+    local spec bot_id profile profile_source rest
+    for spec in "${bot_specs[@]}"; do
+        bot_id="${spec%%:*}"
+        rest="${spec#*:}"
+        profile="${rest%%:*}"
+        profile_source="${rest#*:}"
+        rm -rf "$(profile_dir_for "$profile")" 2>/dev/null || true
+        rm -rf "$(workspace_dir_for "$bot_id" "$profile" "$profile_source")" 2>/dev/null || true
+    done
+    pass "Profile directories cleaned"
+}
+
+# ============================================================================
+# Link BCN Plugin
+# ============================================================================
+
+bcn_plugin_needs_build() {
+    local plugin_load_dir="$1"
+    local dist_file="$plugin_load_dir/dist/esm/index.js"
+
+    if [ ! -f "$dist_file" ]; then
+        return 0
+    fi
+    if [ ! -d "$plugin_load_dir/node_modules" ] && [ ! -d "$BCN_PLUGIN_SRC_DIR/node_modules" ]; then
+        return 0
+    fi
+    if [ -d "$BCN_PLUGIN_SRC_DIR/src" ]; then
+        local newer_source
+        newer_source=$(find "$BCN_PLUGIN_SRC_DIR/src" -type f -name '*.ts' -newer "$dist_file" -print -quit)
+        if [ -n "$newer_source" ]; then
+            return 0
+        fi
+    fi
+    return 1
+}
+
+link_bcn_plugin() {
+    local project_bcn_path="$BCN_PLUGIN_LOAD_DIR"
+
+    # Ensure openclaw.plugin.json exists at plugin root (not just in dist/)
+    # OpenClaw infers plugin id from the entry file's parent directory name.
+    # Without a root-level manifest, it sees "dist/index.js" and guesses id="dist".
+    if [ ! -f "$project_bcn_path/openclaw.plugin.json" ] && [ -f "$project_bcn_path/dist/openclaw.plugin.json" ]; then
+        cp "$project_bcn_path/dist/openclaw.plugin.json" "$project_bcn_path/openclaw.plugin.json"
+        pass "Copied openclaw.plugin.json to plugin root"
+    fi
+
+    # Ensure package.json exists at plugin root to declare the entry point
+    if [ ! -f "$project_bcn_path/package.json" ]; then
+        cat > "$project_bcn_path/package.json" << 'PKGJSON'
+{
+  "name": "@avernet-plugin/openclaw-channel-bcn",
+  "version": "0.1.0",
+  "main": "dist/index.js",
+  "private": true
+}
+PKGJSON
+        pass "Created package.json at plugin root"
+    fi
+
+    # Build BCN plugin when outputs are missing or TypeScript sources are newer.
+    if [ "$BCN_PLUGIN_SOURCE" != "npm" ] && [ -d "$BCN_PLUGIN_SRC_DIR" ]; then
+        if bcn_plugin_needs_build "$project_bcn_path"; then
+            info "Building BCN plugin..."
+            local npm_cmd="npm"
+            command -v "$npm_cmd" >/dev/null 2>&1 || fail "npm was not found; install Node.js with npm before building the BCN plugin"
+            if (cd "$BCN_PLUGIN_SRC_DIR" && "$npm_cmd" install && "$npm_cmd" run build); then
+                # Touch dist so its mtime is newer than all source files,
+                # preventing repeated rebuilds when output content is unchanged.
+                touch "$project_bcn_path/dist/esm/index.js" 2>/dev/null || true
+                pass "BCN plugin built"
+            else
+                fail "Failed to build BCN plugin"
+            fi
+        else
+            pass "BCN plugin already built, skipping"
+        fi
+    fi
+
+    # Link BCN plugin to user extensions directory
+    local user_ext_dir="$OPENCLAW_EXTENSIONS_ROOT"
+    local user_bcn_link="$user_ext_dir/openclaw-channel-bcn"
+
+    if [ "$project_bcn_path" = "$user_bcn_link" ]; then
+        pass "BCN plugin already at extensions path: $user_bcn_link"
+        return 0
+    fi
+
+    if [ ! -d "$user_ext_dir" ]; then
+        mkdir -p "$user_ext_dir"
+    fi
+
+    if [ -L "$user_bcn_link" ]; then
+        local current_target=$(readlink "$user_bcn_link")
+        if [ "$current_target" = "$project_bcn_path" ]; then
+            pass "BCN plugin already linked at $user_bcn_link"
+        elif [ "$OPENCLAW_EXTENSIONS_REPLACE_LINKS" = "1" ]; then
+            rm -f "$user_bcn_link"
+            ln -s "$project_bcn_path" "$user_bcn_link"
+            pass "BCN plugin relinked: $user_bcn_link -> $project_bcn_path"
+        else
+            warn "BCN plugin link points elsewhere, keeping: $user_bcn_link -> $current_target"
+            warn "Current run still loads plugin directly from: $project_bcn_path"
+        fi
+    elif [ -d "$user_bcn_link" ]; then
+        if [ "$OPENCLAW_EXTENSIONS_REPLACE_LINKS" = "1" ]; then
+            fail "BCN plugin path exists as a directory: $user_bcn_link"
+        else
+            warn "BCN plugin path exists as a directory, keeping: $user_bcn_link"
+            warn "Current run still loads plugin directly from: $project_bcn_path"
+        fi
+    else
+        ln -s "$project_bcn_path" "$user_bcn_link"
+        pass "BCN plugin linked: $user_bcn_link -> $project_bcn_path"
+    fi
+}

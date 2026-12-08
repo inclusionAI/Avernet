@@ -44,7 +44,9 @@ const BotWorkshopPage: React.FC = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- 仅挂载一次性消费,workshop 方法每渲染重建不进依赖。
   }, []);
   const [evalGateModalBot, setEvalGateModalBot] = useState<BotDomain>();
-  const [publishProgress, setPublishProgress] = useState<{ bot: BotDomain; publicationId: number } | undefined>();
+  const [publishProgress, setPublishProgress] = useState<
+    { bot: BotDomain; publicationId: number; internalStatus?: string } | undefined
+  >();
   const [generalConfigBot, setGeneralConfigBot] = useState<BotDomain>();
   const [basicInfoBot, setBasicInfoBot] = useState<BotDomain>();
   const [containerBot, setContainerBot] = useState<BotDomain>();
@@ -67,10 +69,14 @@ const BotWorkshopPage: React.FC = () => {
     if (workshop.canEnterDetail(bot)) workshop.openDetail(bot);
     else setBasicInfoBot(bot);
   };
-  const openEvaluation = (bot: BotDomain, tab?: 'simple_cert_submit' | 'eval_history') => {
+  const openEvaluation = (
+    bot: BotDomain,
+    tab?: 'simple_cert_submit' | 'restart_eval' | 'eval_history',
+  ) => {
     const version = bot.publicationVersion ?? bot.liveVersion ?? 'latest';
     const params = new URLSearchParams();
     if (bot.ownerId) params.set('owner_id', bot.ownerId);
+    // 评测详情页自身读取 detail.tabs，再决定认证或标准评测的可选视图。
     if (tab) params.set('tab', tab);
     const query = params.toString();
     history.push(
@@ -184,7 +190,7 @@ const BotWorkshopPage: React.FC = () => {
                       onGeneralConfig={setGeneralConfigBot}
                       onPublicationChanged={() => workshop.retry({ silent: true })}
                       onPublicationGateBlocked={setEvalGateModalBot}
-                      onViewPublishProgress={(bot, publicationId) => setPublishProgress({ bot, publicationId })}
+                      onViewPublishProgress={(bot, publicationId, internalStatus) => setPublishProgress({ bot, publicationId, internalStatus })}
                       onOpenEvaluation={openEvaluation}
                       onOpenEvalHistory={openEvaluationHistory}
                       onAction={workshop.runAction}
@@ -268,6 +274,9 @@ const BotWorkshopPage: React.FC = () => {
         <PublishProgressModal
           bot={publishProgress?.bot}
           publicationId={publishProgress?.publicationId}
+          internalStatus={publishProgress?.internalStatus}
+          userId={workshop.currentUserId}
+          onRollbackSuccess={() => void workshop.retry()}
           onClose={() => setPublishProgress(undefined)}
         />
         <ContainerInstancesModal

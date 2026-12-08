@@ -146,7 +146,7 @@ _ROUTES: list[tuple[str, str, dict, dict]] = [
                 "owner_permission": {"operable": True},
                 "tabs": {
                     "simple_cert_submit": {"visible": False},
-                    "restart_eval": {"visible": False},
+                    "restart_eval": {"visible": True},
                     "eval_history": {"visible": True},
                 },
             }

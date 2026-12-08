@@ -15,8 +15,18 @@
 //! | `ListTasks` | `list_tasks` |
 //!
 //! Push notifications are not supported (agent card and `-32003`).
+//!
+//! SSE clients can return an opaque event ID through `Last-Event-ID`. The
+//! [cursor codec](cursor) preserves the replay token's backend, generation,
+//! and opaque value in format 2.
+//!
+//! The optional [Cell router](cell_router) uses the supplied routing snapshot
+//! and local bundle factory. Its Gateway peer credential authenticates only
+//! the forwarding hop; application caller authentication remains separate.
 
 mod card;
+mod cell;
+mod cell_proxy;
 mod content;
 pub mod cursor;
 mod error;
@@ -33,6 +43,10 @@ use std::sync::Arc;
 use std::time::Duration;
 
 pub use bcs_service_api::application::dist_gateway::GatewayCaller;
+pub use cell::{CellGatewayConfig, HomeCellResolver, TrustedHomeCell, cell_router};
+pub use cell_proxy::{ForwardingConfig, validate_forward_origins};
+
+const DEFAULT_MAX_MESSAGE_BYTES: usize = 256 * 1024;
 
 #[derive(Debug, Clone)]
 pub struct GatewayHttpConfig {
@@ -57,7 +71,7 @@ impl GatewayHttpConfig {
             blocking_send_wait: Duration::from_secs(60),
             cancel_wait: Duration::from_secs(4),
             keep_alive: Duration::from_secs(15),
-            max_message_bytes: 256 * 1024,
+            max_message_bytes: DEFAULT_MAX_MESSAGE_BYTES,
             default_page_size: 20,
         }
     }

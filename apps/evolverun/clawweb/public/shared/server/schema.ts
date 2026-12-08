@@ -33,6 +33,7 @@ import { flowRunLineageMigrations } from './schema-flow-run-lineage.js';
 import { botDiagnosisRecoveryMigrations } from './schema-bot-diagnosis-recovery.js';
 import { retryAuditMigrations } from './schema-retry-audit.js';
 import { retryAuditProducerMigrations } from './schema-retry-audit-producers.js';
+import { recoveryScheduleMigrations } from './schema-session-recovery-schedule.js';
 import { auditedRetryNodeMigrations } from './schema-audited-retry-node.js';
 
 /**
@@ -121,4 +122,5 @@ export const migrations: readonly Migration[] = [
   ...retryAuditMigrations,
   ...retryAuditProducerMigrations,
   ...auditedRetryNodeMigrations,
+  ...recoveryScheduleMigrations,
 ];

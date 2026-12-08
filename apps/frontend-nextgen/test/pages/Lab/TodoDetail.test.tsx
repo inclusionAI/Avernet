@@ -100,7 +100,7 @@ const todoProgress: TodoProgress = {
       ownerUserName: '',
       executorSubjectId: 'bot-1',
       executorSubjectName: '数据分析助手',
-      summary: '等待处理',
+      summary: '等待发起人确认',
       steps: [],
       outputs: [],
       attemptCount: 1,
@@ -280,7 +280,7 @@ describe('TodoDetailPage', () => {
 
     const progressView = await screen.findByRole('region', { name: '执行阶段进度' });
     expect(within(progressView).getByText('需求分析')).toBeInTheDocument();
-    expect(within(progressView).getAllByText('等待处理')).toHaveLength(2);
+    expect(within(progressView).getAllByText('待人工介入')).toHaveLength(1);
     expect(within(progressView).getByText('数据分析助手')).toBeInTheDocument();
     expect(screen.getByRole('region', { name: '待办验收' })).toBeInTheDocument();
     const sidebar = screen.getByRole('complementary', { name: '待办详情' });
@@ -301,6 +301,7 @@ describe('TodoDetailPage', () => {
       ownerId: '149844',
       ownerName: undefined,
       sourceType: 'dima',
+      sourceImportMode: 'manual',
       completedAt: '2026-11-22T03:04:00Z',
     });
     mockedService.loadTodoOwners.mockResolvedValue([
@@ -310,7 +311,7 @@ describe('TodoDetailPage', () => {
     render(<TodoDetailPage />);
     const sidebar = await screen.findByRole('complementary', { name: '待办详情' });
 
-    expect(within(sidebar).getByText('Dima 导入')).toBeInTheDocument();
+    expect(within(sidebar).getByText('Dima 手动导入')).toBeInTheDocument();
     expect(within(sidebar).getByText('持续')).toBeInTheDocument();
     expect(within(sidebar).getByText(completedAt)).toBeInTheDocument();
   });
@@ -324,7 +325,7 @@ describe('TodoDetailPage', () => {
     expect(within(interactionView).getAllByText('数据分析助手').length).toBeGreaterThan(0);
     expect(within(interactionView).getAllByText('风太').length).toBeGreaterThan(0);
     expect(within(interactionView).getByText('数据分析助手 开始处理')).toBeInTheDocument();
-    expect(within(interactionView).getByText('转为待处理，等待发起人验收')).toBeInTheDocument();
+    expect(within(interactionView).getByText('转为待人工介入，等待发起人验收')).toBeInTheDocument();
     expect(
       within(interactionView).getByText('已完成三款产品的定价对比。'),
     ).toBeInTheDocument();
@@ -452,7 +453,7 @@ describe('TodoDetailPage', () => {
     const interactionView = screen.getByRole('region', { name: '待办互动' });
     const artifactFloor = within(interactionView).getByText('已完成三款产品的定价对比。').closest('li') as HTMLElement;
     expect(within(artifactFloor).getByRole('button', { name: '回复 f3' })).toBeInTheDocument();
-    const noticeFloor = within(interactionView).getByText('转为待处理，等待发起人验收').closest('li') as HTMLElement;
+    const noticeFloor = within(interactionView).getByText('转为待人工介入，等待发起人验收').closest('li') as HTMLElement;
     expect(within(noticeFloor).queryByRole('button', { name: /回复/ })).not.toBeInTheDocument();
     const orphanFloor = within(interactionView).getByText('没有 backing event 的历史产物').closest('li') as HTMLElement;
     expect(within(orphanFloor).queryByRole('button', { name: /回复/ })).not.toBeInTheDocument();
@@ -690,7 +691,7 @@ describe('TodoDetailPage', () => {
 
     expect(stageName).toHaveClass('text-sm', 'font-medium');
     expect(within(progressView).getByText('数据分析助手')).toBeInTheDocument();
-    expect(within(progressView).getAllByText('等待处理')).toHaveLength(2);
+    expect(within(progressView).getAllByText('待人工介入')).toHaveLength(1);
     expect(acceptanceHeading).toHaveClass('text-sm', 'font-semibold');
     expect(rejectButton).toHaveClass('h-8', 'rounded-lg', 'px-4', 'text-xs');
   });

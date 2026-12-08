@@ -2,6 +2,7 @@ import { containsSecret, redactPersistableText } from "@avernet/clawweb-shared/s
 import { SessionRecoveryError } from "./errors.js";
 import { validateRecoveryEvidenceReferences } from "./task-state.js";
 import type { RecoveryOwnerRequestInput, RecoveryStoredTask, RecoveryTaskState } from "./task-contracts.js";
+import { RECOVERY_OWNER_WAIT_MS } from "./owner-wait.js";
 
 function fail(status: number, message: string): never {
   throw new SessionRecoveryError(status, "recovery_owner_request_conflict", message);
@@ -50,7 +51,7 @@ export function requestOwnerCooperation(state: RecoveryTaskState, input: Recover
   validateRecoveryEvidenceReferences(state, input.evidence_ids);
   if (!state.evidence.some(item => input.evidence_ids.includes(item.evidence_id)
     && ["session_read", "trajectory_read", "runtime_inspect"].includes(item.source))) fail(422, "Owner 处理事项必须引用受控现场读取");
-  return { ...state, version: state.version + 1, status: "waiting_owner", observationDeadlineAt: null, ownerDeadlineAt: null,
+  return { ...state, version: state.version + 1, status: "waiting_owner", observationDeadlineAt: null, ownerDeadlineAt: now + RECOVERY_OWNER_WAIT_MS,
     requiresFreshObservation: false, final_summary: undefined,
     ownerRequest: { ...input, requestId, revision: (state.ownerRequest?.revision ?? 0) + 1, status: "pending",
       resumePhase: state.phase === "assess" && state.ownerRequest?.status === "confirmed" ? state.ownerRequest.resumePhase : state.phase, createdAtMs: now } };

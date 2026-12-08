@@ -36,7 +36,7 @@ function addPage(previous: DirectCounts, items: RecoveryItem[]): DirectCounts {
 }
 
 /** The dialog owns the preview and a single send sequence; it never persists or resumes them. */
-export function useDirectRunRecovery(workflowId: string, onDenied: () => void) {
+export function useDirectRunRecovery(workflowId: string, onDenied: () => void, retryInNewSession: boolean) {
   const lifetime = useRef<AbortController | null>(null)
   const previewing = useRef(false)
   const sequence = useRef<{ stopped: boolean } | null>(null)
@@ -64,7 +64,7 @@ export function useDirectRunRecovery(workflowId: string, onDenied: () => void) {
     clearPreview()
     setPending(true)
     try {
-      const next = await runRecoveryApi.previewDirect(workflowId, scope, signal)
+      const next = await runRecoveryApi.previewDirect(workflowId, scope, signal, retryInNewSession)
       if (!signal.aborted) setPreview(next)
     } catch (failure) {
       if (signal.aborted) return

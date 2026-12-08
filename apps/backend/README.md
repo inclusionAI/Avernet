@@ -6,6 +6,7 @@
 - [App architecture](docs/arch/README.md) and [app decisions](docs/adr/README.md).
 - [Existing knowledge catalog](docs/agents/existing-knowledge.md): existing docs, domain context and historical designs.
 - [Flows](docs/flows/README.md), [diagnostics](docs/diagnostics/README.md), and [change specs](specs/README.md).
+- [Tests](tests/README.md) covers suite boundaries, placement and verification. The generated [E2E Feature Map](tests/e2e/FEATURE-MAP.md) indexes public black-box cases.
 
 
 The public `agentclaw.community` backend provides bot lifecycle, sessions, chat,
@@ -59,7 +60,8 @@ apps/backend/
 │   ├── di/             configuration-driven assembly and bindings
 │   ├── configs/        base and profile YAML overlays
 │   └── main.py         public entrypoint
-├── tests/community/    public unit, contract, architecture and integration suites
+├── tests/community/    public unit, contract, architecture, integration and acceptance suites
+├── tests/e2e/          Code-First black-box E2E suite
 ├── pyproject.toml      dependency groups and tool settings
 └── scripts/ci_test.sh  Backend CI entrypoint
 ```
@@ -206,7 +208,7 @@ database with isolated state; do not replace the database with a mock when
 claiming storage behavior. Select the suite's existing external-service markers
 for tests that need remote infrastructure.
 
-For a public standalone stack, use the repository's [singlebox commands](../../CLAUDE.md#singlebox--the-only-local-entry-point).
+For a public standalone stack, use the repository's [Singlebox quickstart](../../README.md#quick-start).
 For enterprise functional or cross-service validation, follow the matching
 superproject's simulator instructions, build the intended public and enterprise
 sources, verify the running image, then assert the relevant business outcome.

@@ -139,6 +139,9 @@ Request body (`SubmitRunDTO`, strict — unknown keys are `422`):
 | `tenant` | string | ✅ | 1–64 chars |
 | `goal` | string | ✅ | ≤ 8,000 chars; what the orchestrator decomposes |
 | `agents` | array | ✅ | 1–64 entries (table below) |
+| `agent_refs` | array | ✅ | Roster as stored-definition references |
+| `bot_refs` | array | ✅ | Roster as existing-Bot references |
+| `expert_refs` | array | ✅ | Roster as collaboration-square expert references |
 | `provider` | enum | — | `default` \| `stub` \| `avernet` |
 | `model` | string | — | Run-level model override; **outranks** `options.model_name` |
 | `idempotency_key` | string | — | ≤ 190 chars; same key joins the same run |
@@ -156,6 +159,10 @@ value: it runs as the Bot it was exported from. A `bot_refs` entry may carry
 its own `identity_bot_id` (≤ 64 chars) to point that agent at a different Bot;
 omitting it means "use the source Bot". Every distinct source a run would use is
 validated by the rules below, and a refusal names the agent it came from.
+
+An agent taken from an expert (an `expert_refs` entry) **does** need the
+run-level value: an expert has no source Bot, so there is nothing to inherit an
+identity from. An `expert_refs` entry never carries `identity_bot_id`.
 
 | Situation | Answer |
 | --- | --- |
@@ -221,6 +228,21 @@ override the deployment's orchestrator budgets.
 | `max_total_agents` | [1, 64] | Persisted only — deployment budget governs |
 | `max_width` | [1, 16] | Max in-flight agents at once (tighten-only) |
 | `max_attempts` | [1, 3] | Per-agent fresh-context retry cap (tighten-only) |
+| `answer_judge_enabled` | bool | Grade each bot answer at all (default true; false accepts the first answer with no judge call) |
+| `answer_judge_max_retries` | [0, 64] | How many times a rejected answer may be re-prompted (0 means no retry, not "no judge") |
+| `answer_judge_retry_timeout_seconds` | (0, 3600] | Deadline for one re-prompt leg (default 600, shorter than a first attempt) |
+| `bot_chat_timeout_seconds` | (0, 3600] | Deadline for one engine chat round trip |
+
+**The answer judge and its retry.** A bot agent's answer is graded before it is
+accepted, unless the run sets `answer_judge_enabled: false` — then the first
+answer ships with no judge call. The judge receives only the objective and the
+answer and replies usable or not, with a reason. An answer it rejects is re-prompted to the **same Bot in
+the same conversation**, with that reason stated as feedback, so the Bot
+revises rather than starts over — no second Bot is provisioned. The loop stops
+before a retry once `answer_judge_max_retries` is spent *or* the attempt's deadline
+(`per_attempt_timeout_seconds`) has passed; either ends the agent's turn as a
+failure whose recorded error carries the judge's reason. A retry is a message,
+not a spawn, so it consumes no agent or decision budget — only wall time.
 
 Responses:
 
@@ -339,8 +361,8 @@ run keeps the version it actually used.
   version retire a row identically, so "no live version" is otherwise the only
   signal. A definition id with no row at all answers `404`.
 
-Submit a run by reference with `agent_refs`, or inline with `agents` — never
-both in one request:
+Submit a run by reference with `agent_refs`, with `bot_refs`, with
+`expert_refs`, or inline with `agents` — exactly one of the four, never a mix:
 
 ```json
 {
@@ -355,6 +377,40 @@ A reference to a definition that is missing, deleted, or owned by someone else
 refuses the **whole** submission before any run is created.
 
 The inline `agents` form is unchanged, field for field.
+
+### 5.2a Rosters from Bots and experts
+
+`bot_refs` and `expert_refs` are roster *sources*: they name an existing object,
+and the gateway produces that agent's configuration at submit. Both are
+snapshotted onto the run, so editing the source afterwards does not change a
+run already submitted.
+
+```json
+{ "tenant": "teamclaw", "goal": "review this PR",
+  "expert_refs": [{"expert_id": "code-reviewer", "alias": "reviewer"}] }
+```
+
+An entry carries `expert_id` plus the usual `alias` / `role` / `instructions` /
+`engine` / `bot_type`. There is no `owner_id` — the expert catalogue is scoped
+by tenant, not by person — and no `identity_bot_id`, as above.
+
+**What an expert contributes.** Its identity files (`SOUL.md`, `IDENTITY.md`,
+`AGENTS.md` …) are folded, in the author's declared order, into one identity
+file named `AGENTS.md`, carried as **inline content**; the document declares no
+source at all. A bot created from it therefore fetches nothing: no repository,
+no object store, no source Bot. That differs from a `bot_refs` document, which
+is a *reference* to the source Bot and does depend on it.
+
+To see exactly what an expert would contribute before submitting, call
+`POST /openapi/v1/experts/{expert_id}/config-manifest/export`. It returns
+`{expert_id, document, warnings}` and writes nothing — the same contract as
+`POST /openapi/v1/bots/{bot_id}/config-manifest/export`, except the document is
+self-contained. The warnings name the expert's declared skills, MCP servers and
+workspace resources, none of which are carried.
+
+An expert reference is refused at submit, before any run exists, when the expert
+is not in the caller's scope (`404`), declares no identity, or exports past the
+manifest document limit (`422`).
 
 ## 6. Vocabulary
 

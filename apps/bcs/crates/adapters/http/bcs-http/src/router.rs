@@ -13,17 +13,26 @@ pub fn build_router(state: HttpAppState) -> Router {
     legacy.merge(delivery)
 }
 
-/// Bootstrap applies V1 HTTP tracing to the message delivery routes separately.
+/// Compatibility constructor for hosts that compose the legacy and v1 stacks separately.
 pub fn split_router(state: HttpAppState) -> (Router, Router) {
-    let legacy = mount_channel_http_ingress(build_api_routes(), &state)
-        .route("/health", get(routes::health::health));
-    (legacy.with_state(state.clone()), delivery_routes().with_state(state))
+    (build_legacy_router(state.clone()), standalone_delivery_router(state))
+}
+
+/// The production host mounts this router separately from its v1 tracing stack.
+pub fn build_legacy_router(state: HttpAppState) -> Router {
+    mount_channel_http_ingress(build_api_routes(), &state)
+        .route("/health", get(routes::health::health))
+        .with_state(state)
+}
+
+fn standalone_delivery_router(state: HttpAppState) -> Router {
+    bcs_api_http::message_delivery_router(state.services.message_flow.clone(), std::sync::Arc::new(state))
 }
 
 pub fn build_api_router(state: HttpAppState) -> Router {
     mount_channel_http_ingress(build_api_routes(), &state)
-        .merge(delivery_routes())
-        .with_state(state)
+        .with_state(state.clone())
+        .merge(standalone_delivery_router(state))
 }
 
 fn mount_channel_http_ingress(
@@ -47,16 +56,6 @@ fn channel_http_method_router(method: ChannelHttpMethod) -> MethodRouter<HttpApp
         ChannelHttpMethod::Patch => patch(routes::channel::provider_http_ingress),
         ChannelHttpMethod::Delete => delete(routes::channel::provider_http_ingress),
     }
-}
-
-fn delivery_routes() -> Router<HttpAppState> {
-    Router::new()
-        .route("/openapi/v1/collaboration/messages/{message_id}/deliveries", get(routes::message_deliveries::get))
-        .route("/openapi/v1/collaboration/sessions/{session_id}/message-deliveries/query", post(routes::message_deliveries::query))
-        .route("/openapi/v1/collaboration/messages/{message_id}/deliveries/{delivery_id}/cancel", post(routes::message_deliveries::cancel_one))
-        .route("/openapi/v1/collaboration/messages/{message_id}/deliveries/{delivery_id}/resolve", post(routes::message_deliveries::resolve_one))
-        .route("/openapi/v1/collaboration/messages/{message_id}/deliveries/cancel", post(routes::message_deliveries::cancel_message))
-        .route_layer(axum::middleware::from_fn(bcs_api_http::v1::common::with_response_trace_id))
 }
 
 fn build_api_routes() -> Router<HttpAppState> {
@@ -244,16 +243,6 @@ fn build_api_routes() -> Router<HttpAppState> {
             "/friends/requests/{id}/reject",
             post(routes::friends::reject_friend_request),
         )
-        .route(
-            "/collaboration/friend-connections/requests",
-            post(routes::friend_connections::create_friend_request)
-                .get(routes::friend_connections::list_friend_requests),
-        )
-        .route("/collaboration/friend-connections/requests/{id}/accept", post(routes::friend_connections::accept_friend_request))
-        .route("/collaboration/friend-connections/requests/{id}/reject", post(routes::friend_connections::reject_friend_request))
-        .route("/collaboration/friend-connections/requests/{id}/cancel", post(routes::friend_connections::cancel_friend_request))
-        .route("/collaboration/friend-connections/{actor}", delete(routes::friend_connections::revoke_friend))
-        .route("/collaboration/friend-connections", get(routes::friend_connections::list_friends_by_actor))
         .route("/bots/search", get(routes::bots::search_bots))
         .route(
             "/bots/{id}/admission",

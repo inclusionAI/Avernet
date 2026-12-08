@@ -20,7 +20,7 @@ describe('getMergedNavigationItems（Open Core 默认 capabilities）', () => {
     );
   });
 
-  it('任务护航独立于智能进化，保留各自名称、图标及点击目的地', () => {
+  it('任务护航独立于智能进化，全局入口不指定标签页且保留名称和图标', () => {
     const items = getMergedNavigationItems();
     expect(items.filter((item) => item.id === 'task-escort')).toEqual([
       expect.objectContaining({

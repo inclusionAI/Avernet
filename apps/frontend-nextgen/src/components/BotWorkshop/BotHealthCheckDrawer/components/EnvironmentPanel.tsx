@@ -20,6 +20,7 @@ interface EnvironmentPanelProps {
   onViewHistoryDetail: (item: BotHealthHistoryItem) => void;
   onReDiagnose: () => void;
   onApplyPatch?: (patch: BotHealthPatch) => void | Promise<void>;
+  onViewPatchHistory?: (patch: BotHealthPatch) => void | Promise<void>;
   applyingPatch?: boolean;
 }
 
@@ -32,6 +33,7 @@ export function EnvironmentPanel({
   onViewHistoryDetail,
   onReDiagnose,
   onApplyPatch,
+  onViewPatchHistory,
   applyingPatch,
 }: EnvironmentPanelProps) {
   const scanFailed = ['failed', 'error'].includes((dimension.scanStatus ?? '').toLowerCase());
@@ -103,7 +105,12 @@ export function EnvironmentPanel({
 
       <ExpandableCheckTable dimension={dimension} />
 
-      <OptimizationPanel dimension={dimension} onApplyPatch={onApplyPatch} applyingPatch={applyingPatch} />
+      <OptimizationPanel
+        dimension={dimension}
+        onApplyPatch={onApplyPatch}
+        onViewPatchHistory={onViewPatchHistory}
+        applyingPatch={applyingPatch}
+      />
 
       <HistoryTable history={history} showDetails={showHistoryDetails} onViewDetail={onViewHistoryDetail} />
     </div>

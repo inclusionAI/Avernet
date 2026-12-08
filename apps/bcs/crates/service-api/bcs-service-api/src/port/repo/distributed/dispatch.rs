@@ -76,6 +76,11 @@ pub trait DispatchControlPort: Send + Sync {
         request: CommittedDispatchInput,
     ) -> Result<ControlOutcome, StoreError>;
     async fn notify(&self, pool: &PoolId, did: &Did) -> Result<(), StoreError>;
+    /// Sends the immediate hint after committed creation. Providers may log
+    /// the append position here without logging each periodic re-notification.
+    async fn notify_after_create(&self, pool: &PoolId, did: &Did) -> Result<(), StoreError> {
+        self.notify(pool, did).await
+    }
     async fn get(&self, did: &Did) -> Result<Option<DispatchRecord>, StoreError>;
     /// Unresolved remote cancellation/unknown sends remain supervised after task end.
     /// A last page ends a completed sweep. An unfinished scan returns a continuation,

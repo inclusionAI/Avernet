@@ -24,6 +24,7 @@ describe('ChatHeaderActions', () => {
     expect(screen.getByRole('button', { name: '收藏当前会话' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '会话管理' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '历史消息' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '任务护航' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '资源管理' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '副屏' })).not.toBeInTheDocument();
   });

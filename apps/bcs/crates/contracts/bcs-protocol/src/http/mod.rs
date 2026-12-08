@@ -20,11 +20,7 @@ pub use chat_run::{
     BCS_CHAT_VERSION, BCS_CHAT_VERSION_HEADER, ChatRunCancelResponse, ChatRunResponseContent,
     ChatRunDeliverySummary, ChatRunState, ChatRunStatusResponse, ChatRunSubmitResponse,
 };
-pub use friends::{
-    AcceptFriendRequestResponse, CreateFriendRequestBody, CreateFriendRequestResponse,
-    DecisionBody, FriendApiResponse, FriendEntry, FriendListResponse, ListRequestsQuery,
-    RevokeFriendResponse, StatusResponse,
-};
+pub use friends::{CreateFriendRequestBody, FriendApiResponse, FriendEntry, ListRequestsQuery};
 pub use groups::{
     CreateGroupRequest, CreateGroupResponse, InlineEventPayloadInfo, InlineEventPayloadMode,
     InlineEventSinkInfo, InlineGroupEventSubscriptionInfo, ParticipantBindingInfo,

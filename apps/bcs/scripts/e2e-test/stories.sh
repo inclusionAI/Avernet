@@ -761,6 +761,13 @@ _story_complete_and_invoke_sessions() {
 
     api_delete "/groups/${group_id}?bot_id=${BOT_PM_UUID}"
     require_status "release service group is cleaned up" "200" || return
+
+    bot_get "/sessions/${session_id}" PM
+    require_status "completed chat session is removed from service" "404" || return
+    bot_get "/sessions/${service_session_id}" PM
+    require_status "service session is removed from service" "404" || return
+    api_get "/groups/${group_id}"
+    require_status "release service group is removed from service" "404" || return
 }
 
 # User story: One agent starts, observes, and cancels a direct conversation with another.
@@ -802,6 +809,25 @@ story_user_has_direct_agent_conversation() {
     require_status "caller reads the cancelled chat run" "200" || return
     assert_json_eq "cancelled run stays cancelled" "$RESPONSE" "state" "cancelled"
     assert_json_eq "cancelled run is terminal" "$RESPONSE" "is_terminal" "true"
+
+    # Cleanup the direct-conversation Session created by the asynchronous chat.
+    # Cancelling a direct chat run may already have finalized that Session. Both
+    # an explicit 200 delete and a subsequent 404 prove that no live Session is
+    # left behind; any other delete status must fail the story.
+    api_delete "/sessions/${session_id}?bot_id=${BOT_CEO_UUID}"
+    case "$HTTP_STATUS" in
+        200)
+            require_status "direct conversation session is explicitly cleaned up" "200" || return
+            ;;
+        404)
+            require_status "direct conversation cancellation already removed its Session" "404" || return
+            ;;
+        *)
+            require_status "direct conversation cleanup request is valid" "200" || return
+            ;;
+    esac
+    api_get "/sessions/${session_id}"
+    require_status "direct conversation cleanup is finalized" "404" || return
 }
 
 # User story: A user evolves and executes a template-based structured collaboration.

@@ -1,15 +1,19 @@
+import type { RunRecoveryHttpOptions } from '../run-baas-routes.js';
 // @vitest-environment node
-import { randomUUID } from "node:crypto";
+import { createSecretKey, randomUUID } from "node:crypto";
 import { beforeAll, afterAll, describe, it, expect, vi, beforeEach } from "vitest";
 import express from "express";
 import Database from "better-sqlite3";
 import type { Server } from "node:http";
 import type { IDatabase } from "@avernet/clawweb-shared/server/db";
+import type { RunViewScope } from "@avernet/clawweb-shared/server/services/run-view-permissions";
 import { sqliteDialect } from "@avernet/clawweb-shared/server/db/dialect";
 import { FlowRunRepository } from "../../repositories/flow-run-repository.js";
 import { FlowEventRepository } from "../../repositories/event-repository.js";
 import { NodeExecutionRepository } from "../../repositories/node-execution-repository.js";
 import { createRunRecoveryActions, RunRecoveryError, type RunRecoveryPrincipal } from "../../services/run-recovery-action.js";
+import { insertRunRecoveryLaunchEvidence } from "../../repositories/run-recovery-launch-evidence.js";
+import { captureRecoveryLaunchOrigin, recoveryLaunchOriginDigest } from "../../services/run-recovery-provenance.js";
 import { createRunsRouter } from "../runs.js";
 import { runRecoverySecurity } from "../run-recovery-security.js";
 
@@ -32,7 +36,10 @@ describe("operator recovery routes", () => {
   const eventRepo = new FlowEventRepository(db);
   const nodeRepo = new NodeExecutionRepository(db);
   const send = vi.fn<Parameters<typeof createRunRecoveryActions>[0]["sendIntervention"]>();
-  const permissions = { hasExecutePermission: vi.fn(async (_workflow: string, _actor: string, _bot?: string) => true) };
+  const permissions = {
+    hasExecutePermission: vi.fn(async (_workflow: string, _actor: string, _bot?: string) => true),
+    resolveRunViewScope: vi.fn<(_workflow: string, _actor: string) => Promise<RunViewScope>>(),
+  };
   const principal = vi.fn<() => Promise<RunRecoveryPrincipal | null>>();
   const actions = createRunRecoveryActions({
     flowRunRepo, nodeExecRepo: nodeRepo, sendIntervention: send, supportsFencedRetry: () => true,
@@ -41,6 +48,14 @@ describe("operator recovery routes", () => {
     ] },
   });
   const resolveOpenClaw = vi.fn(async () => send);
+  const journalKey = createSecretKey(Buffer.alloc(32, 7));
+  const journalRepo = new FlowRunRepository(db, { captureLaunchOrigin: false, launchEvidenceKey: journalKey });
+  const journalRead = vi.spyOn(journalRepo, "findFullByFlowIdStrict");
+  const enqueue = vi.fn<NonNullable<RunRecoveryHttpOptions['retryByRun']>['enqueue']>();
+  const supportsOwner = vi.fn<(originBotId: string) => boolean>();
+  const readStatus = vi.fn<NonNullable<RunRecoveryHttpOptions['readRetryStatus']>>();
+  const verifiedOpenClaw = createRunRecoveryActions({ flowRunRepo: journalRepo, nodeExecRepo: nodeRepo,
+    deliveryMode: "openclaw-message", resolveSender: resolveOpenClaw });
   const openclaw = createRunRecoveryActions({ flowRunRepo, nodeExecRepo: nodeRepo,
     deliveryMode: "openclaw-message", resolveSender: resolveOpenClaw });
   let server: Server;
@@ -49,13 +64,17 @@ describe("operator recovery routes", () => {
   beforeAll(async () => {
     raw.exec(`CREATE TABLE flow_runs (
       id INTEGER PRIMARY KEY, flow_id TEXT UNIQUE, workflow_id TEXT, workflow_title TEXT, status TEXT,
+      node_count INTEGER, succeeded_count INTEGER, failed_count INTEGER, total_duration_ms INTEGER, total_token_usage INTEGER,
+      started_at INTEGER, completed_at INTEGER, identity_key TEXT, current_phase TEXT, user_id TEXT, plugin_version TEXT,
+      engine TEXT, workflow_version TEXT, workflow_deploy_number INTEGER, gmt_create TEXT, gmt_modified TEXT, evolution_analysis_status TEXT,
       params_json TEXT, input_json TEXT, credentials_json TEXT, origin_session_key TEXT, origin_session_id TEXT,
-      origin_bot_id TEXT, state_json TEXT, env TEXT, tag TEXT, triggered_by TEXT, retry_epoch INTEGER NOT NULL DEFAULT 0
+      origin_bot_id TEXT, state_json TEXT, env TEXT, tag TEXT, triggered_by TEXT, parent_flow_id TEXT, root_flow_id TEXT, retry_epoch INTEGER NOT NULL DEFAULT 0
     ); CREATE TABLE flow_events (
       id INTEGER PRIMARY KEY AUTOINCREMENT, event_id TEXT, flow_id TEXT, workflow_id TEXT,
       node_id TEXT, event_type TEXT, attempt INTEGER, time INTEGER, data_json TEXT,
       error_text TEXT, gmt_create INTEGER, gmt_modified INTEGER
-    ); CREATE TABLE node_executions (
+    ); CREATE TABLE workflow_repair_release_records (record_id TEXT, record_kind TEXT);
+    CREATE TABLE node_executions (
       id INTEGER PRIMARY KEY AUTOINCREMENT, flow_id TEXT, workflow_id TEXT, node_id TEXT, executor_type TEXT,
       status TEXT, attempt INTEGER, input_json TEXT, error_text TEXT, duration_ms INTEGER, token_usage_json TEXT,
       node_title TEXT, triggered_by TEXT, branch_id TEXT, progress_message TEXT, session_key TEXT, session_id TEXT,
@@ -65,12 +84,16 @@ describe("operator recovery routes", () => {
     const app = express();
     app.use(express.json());
     const markSecured: express.RequestHandler = (_req, res, next) => { res.locals.runRecoverySecured = true; next(); };
-    const create = (configured: boolean, impl = actions) => createRunsRouter(
+    const create = (configured: boolean, impl = actions, retryByRun?: RunRecoveryHttpOptions["retryByRun"], readRetryStatus?: RunRecoveryHttpOptions["readRetryStatus"]) => createRunsRouter(
       flowRunRepo, nodeRepo, eventRepo, null, null, null, permissions as never, null, null, null, null,
-      configured ? { runRecovery: { actions: impl, principal } } : {},
+      configured ? { runRecovery: { actions: impl, principal, retryByRun, readRetryStatus } } : {},
     );
     app.use("/api/runs", runRecoverySecurity([TRUSTED_ORIGIN]), create(true));
     app.use("/openclaw", markSecured, create(true, openclaw));
+    app.use("/fresh", markSecured, create(true, createRunRecoveryActions({ flowRunRepo: journalRepo, nodeExecRepo: nodeRepo,
+      deliveryMode: "openclaw-message", retryInNewSession: true, resolveSender: resolveOpenClaw })));
+    app.use("/journaled", markSecured, create(true, verifiedOpenClaw));
+    app.use("/mailbox", markSecured, create(true, verifiedOpenClaw, { enqueue, supportsOwner }, readStatus));
     app.use("/unsecured", create(true));
     app.use("/unconfigured", markSecured, create(false));
     await new Promise<void>(resolve => { server = app.listen(0, "127.0.0.1", resolve); });
@@ -86,25 +109,30 @@ describe("operator recovery routes", () => {
     vi.resetAllMocks();
     principal.mockResolvedValue({ actorId: "owner" });
     permissions.hasExecutePermission.mockResolvedValue(true);
+    permissions.resolveRunViewScope.mockResolvedValue({ bots: [{ botId: "test-bot", ownerId: "owner" }] });
     send.mockImplementation(async ({ messageId, sessionId }) => ({ ok: true, messageId, sessionId: sessionId ?? NEW_SESSION }));
     resolveOpenClaw.mockResolvedValue(send);
-    raw.exec("DELETE FROM flow_runs; DELETE FROM flow_events; DELETE FROM node_executions;");
+    enqueue.mockResolvedValue("queued");
+    supportsOwner.mockReturnValue(true);
+    readStatus.mockResolvedValue("expired");
+    journalRead.mockImplementation(FlowRunRepository.prototype.findFullByFlowIdStrict.bind(journalRepo));
+    raw.exec("DELETE FROM flow_runs; DELETE FROM flow_events; DELETE FROM node_executions; DELETE FROM workflow_repair_release_records;");
   });
 
   function insertRun(fields: Partial<{
     status: string; inputJson: string | null; paramsJson: string | null; credentialsJson: string | null;
-    botId: string | null; sessionId: string | null; env: string | null; tag: string | null; stateJson: string | null;
+    botId: string | null; sessionId: string | null; sessionKey: string | null; env: string | null; tag: string | null; stateJson: string | null;
     triggeredBy: string | null;
   }> = {}) {
     const values = {
       status: "failed", inputJson: JSON.stringify({ command: "/workflow run test-workflow" }), paramsJson: null,
-      credentialsJson: null, botId: "test-bot:owner", sessionId: ORIGINAL_SESSION, env: null, tag: null, triggeredBy: null,
+      credentialsJson: null, botId: "test-bot:owner", sessionId: ORIGINAL_SESSION, sessionKey: ORIGINAL_SESSION_KEY, env: null, tag: null, triggeredBy: null,
       stateJson: JSON.stringify({ workflowId: "test-workflow", originBotId: "test-bot:owner", originSessionId: ORIGINAL_SESSION, originSessionKey: ORIGINAL_SESSION_KEY }), ...fields,
     };
     raw.prepare(`INSERT INTO flow_runs (flow_id, workflow_id, status, input_json, params_json, credentials_json,
       origin_bot_id, origin_session_key, origin_session_id, env, tag, state_json, triggered_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
       .run("flow-1", "test-workflow", values.status, values.inputJson, values.paramsJson, values.credentialsJson,
-        values.botId, ORIGINAL_SESSION_KEY, values.sessionId, values.env, values.tag, values.stateJson, values.triggeredBy);
+        values.botId, values.sessionKey, values.sessionId, values.env, values.tag, values.stateJson, values.triggeredBy);
   }
 
   function insertNode({ nodeId = "node-1", status = "failed", attempt = 2, time = 11 } = {}) {
@@ -119,6 +147,190 @@ describe("operator recovery routes", () => {
     });
     return { status: res.status, body: await res.json() };
   }
+
+  it("requires run view for both fresh sends and keeps failed-node retry off the legacy intervention route", async () => {
+    insertRun();
+    insertNode();
+    permissions.resolveRunViewScope.mockResolvedValue("deny");
+    expect((await request("rerun", {}, "fresh")).status).toBe(403);
+    const body = { nodeId: "node-1", expectedEpoch: 0 };
+    const fresh = { ...body, retryDelivery: "new-session-message" };
+    expect((await request("retry", fresh, "fresh")).status).toBe(403);
+    expect((await request("retry", body, "fresh")).status).toBe(503);
+    expect((await request("retry", fresh, "openclaw")).status).toBe(503);
+    permissions.resolveRunViewScope.mockResolvedValue("all");
+    raw.exec("INSERT INTO workflow_repair_release_records VALUES ('flow-1', 'trial_run')");
+    expect(await request("retry", fresh, "fresh")).toEqual({ status: 409, body: { error: "not_eligible" } });
+    expect(await request("rerun", {}, "fresh")).toEqual({ status: 409, body: { error: "not_eligible" } });
+    const actions = async () => (await (await fetch(`${baseUrl}/fresh/flow-1/interventions`)).json()).availableInterventions;
+    expect(await actions()).not.toContain("retry");
+    const legacy = await fetch(`${baseUrl}/fresh/flow-1/intervene`, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "retry", nodeId: "node-1" }),
+    });
+    expect(legacy.status).toBe(409);
+    raw.exec("UPDATE flow_runs SET status = 'blocked'");
+    expect(await actions()).toContain("retry");
+    expect(resolveOpenClaw).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  const webRequest = { requestId: `web-retry-${randomUUID()}`, expectedEpoch: 0, nodeId: "node-1" };
+
+  it.each([['historical non-chat', null], ['BCS-origin metadata', 'group:retry-fixture']] as const)(
+    "queues a %s retry without requiring launch evidence or BaaS", async (_kind, sessionKey) => {
+    insertRun({ sessionId: null, sessionKey, triggeredBy: "facade:test", paramsJson: '{"taskId":"fixture"}',
+      stateJson: JSON.stringify({ workflowId: 'test-workflow', originBotId: 'test-bot:owner', originSessionKey: sessionKey }) });
+    insertNode();
+    const detail = await fetch(`${baseUrl}/mailbox/flow-1`).then(response => response.json());
+    expect(detail).toMatchObject({ retryDelivery: "run-id-mailbox" });
+    expect(detail).not.toHaveProperty("retrySourceBlocker");
+    expect(journalRead).not.toHaveBeenCalled();
+    expect(await request("retry", webRequest, "mailbox")).toEqual({ status: 202, body: {
+      ok: true, outcome: "queued", flowId: "flow-1", nodeId: "node-1", requestId: webRequest.requestId,
+    } });
+    expect(enqueue).toHaveBeenCalledExactlyOnceWith({ ...webRequest, flowId: "flow-1", workflowId: "test-workflow",
+      originBotId: "test-bot:owner", actorId: "owner" });
+    expect(resolveOpenClaw).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("requires verified view as well as execute and never downgrades a mailbox request to chat", async () => {
+    insertRun();
+    insertNode();
+    permissions.resolveRunViewScope.mockResolvedValue("deny");
+    expect(await request("retry", webRequest, "mailbox")).toEqual({ status: 403, body: { error: "forbidden" } });
+    expect(await fetch(`${baseUrl}/mailbox/flow-1`).then(response => response.json())).not.toHaveProperty("retryDelivery");
+    permissions.resolveRunViewScope.mockResolvedValue("all");
+    permissions.hasExecutePermission.mockResolvedValue(false);
+    expect((await request("retry", webRequest, "mailbox")).status).toBe(403);
+    expect(await request("retry", webRequest, "journaled")).toEqual({ status: 503, body: { error: "retry_protocol_unavailable" } });
+    permissions.hasExecutePermission.mockResolvedValue(true);
+    expect(await request("retry", { expectedEpoch: 0, nodeId: "node-1" }, "mailbox")).toEqual({
+      status: 503, body: { error: "retry_protocol_unavailable" },
+    });
+    expect(enqueue).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("does not queue for a Bot without a scoped worker on this host", async () => {
+    insertRun();
+    insertNode();
+    supportsOwner.mockReturnValue(false);
+    const detail = await fetch(`${baseUrl}/mailbox/flow-1`).then(response => response.json());
+    expect(detail).not.toHaveProperty('retryDelivery');
+    expect(detail).toMatchObject({ retrySourceBlocker: 'unverified_launch' });
+    expect(await request('retry', webRequest, 'mailbox')).toEqual({ status: 503, body: { error: 'retry_protocol_unavailable' } });
+    expect(await request('retry', { nodeId: 'node-1', expectedEpoch: 0 }, 'mailbox')).toEqual({ status: 422, body: { error: 'invalid_source' } });
+    expect(enqueue).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("returns private request status only to a verified operator with Run access", async () => {
+    insertRun();
+    const suffix = `/flow-1/retry/${webRequest.requestId}`;
+    const response = await fetch(`${baseUrl}/mailbox${suffix}`);
+    expect(response.status).toBe(200);
+    expect(response.headers.get('cache-control')).toBe('private, no-store');
+    expect(await response.json()).toEqual({ flowId: 'flow-1', requestId: webRequest.requestId, status: 'expired' });
+    expect(readStatus).toHaveBeenCalledExactlyOnceWith({ flowId: 'flow-1', requestId: webRequest.requestId, actorId: 'owner',
+      workflowId: 'test-workflow', originBotId: 'test-bot:owner' });
+    permissions.resolveRunViewScope.mockResolvedValue('deny');
+    expect((await fetch(`${baseUrl}/mailbox${suffix}`)).status).toBe(403);
+    expect((await fetch(`${baseUrl}/api/runs${suffix}`, { headers: { Origin: 'https://untrusted.example' } })).status).toBe(403);
+    expect(readStatus).toHaveBeenCalledTimes(1);
+    expect(enqueue).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("does not report a stale or conflicting mailbox submission as queued", async () => {
+    insertRun();
+    insertNode();
+    enqueue.mockResolvedValue("conflict");
+    expect(await request("retry", webRequest, "mailbox")).toEqual({ status: 409, body: { error: "not_eligible" } });
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("explains a historical run without a journal before retry, and still rejects its POST", async () => {
+    insertRun({ triggeredBy: "workflow", inputJson: '{"message":null,"fileCount":0}', paramsJson: '{"taskId":"fixture"}' });
+    insertNode();
+    const detail = await fetch(`${baseUrl}/journaled/flow-1`);
+    expect(detail.status).toBe(200);
+    expect(detail.headers.get("cache-control")).toBe("private, no-store");
+    const body = await detail.json();
+    expect(body).toMatchObject({ retrySourceBlocker: "unverified_launch", nodes: [{ node_id: "node-1", status: "failed" }] });
+    expect(body.run).not.toHaveProperty("recovery_launch_origin_digest");
+    expect(await request("retry", { nodeId: "node-1", expectedEpoch: 0 }, "journaled"))
+      .toEqual({ status: 422, body: { error: "invalid_source" } });
+    expect(resolveOpenClaw).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("does not block a corroborated managed route with authenticated launch evidence", async () => {
+    insertRun();
+    insertNode();
+    const origin = captureRecoveryLaunchOrigin({ originBotId: "test-bot:owner", originSessionKey: ORIGINAL_SESSION_KEY,
+      originSessionId: ORIGINAL_SESSION });
+    const run = await flowRunRepo.findFullByFlowId("flow-1");
+    expect(run).not.toBeNull();
+    expect(origin).not.toBeNull();
+    await insertRunRecoveryLaunchEvidence(db, run!, recoveryLaunchOriginDigest(origin!), journalKey);
+    const detail = await fetch(`${baseUrl}/journaled/flow-1`);
+    expect(detail.status).toBe(200);
+    expect(await detail.json()).not.toHaveProperty("retrySourceBlocker");
+    expect(journalRead).toHaveBeenCalledOnce();
+    expect(resolveOpenClaw).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("does not inspect the recovery journal or show diagnostics without execute permission", async () => {
+    insertRun();
+    insertNode();
+    permissions.hasExecutePermission.mockResolvedValue(false);
+    const detail = await fetch(`${baseUrl}/journaled/flow-1`, { headers: { "x-user-id": "owner" } });
+    expect(detail.status).toBe(200);
+    expect(await detail.json()).not.toHaveProperty("retrySourceBlocker");
+    expect(journalRead).not.toHaveBeenCalled();
+    expect(resolveOpenClaw).not.toHaveBeenCalled();
+  });
+
+  it("does not show diagnostics to an executor without view access under the verified identity", async () => {
+    insertRun();
+    insertNode();
+    permissions.resolveRunViewScope.mockResolvedValue({ bots: [{ botId: "test-bot", ownerId: "another-owner" }] });
+    const detail = await fetch(`${baseUrl}/journaled/flow-1`, { headers: { "x-user-id": "another-owner" } });
+    expect(detail.status).toBe(200);
+    expect(await detail.json()).not.toHaveProperty("retrySourceBlocker");
+    expect(permissions.resolveRunViewScope).toHaveBeenCalledWith("test-workflow", "owner");
+    expect(journalRead).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { label: "modern fanout", fields: { stateJson: JSON.stringify({ fanoutOrigin: { parentFlowId: "flow-parent" } }) } },
+    { label: "legacy fanout", fields: { stateJson: JSON.stringify({ _fanoutIdentity: { parentFlowId: "flow-parent" }, _fanoutRevision: 1 }) } },
+    { label: "legacy params snapshot", fields: { paramsJson: JSON.stringify({ _clawmind_state: { _fanoutRevision: 1 } }) } },
+    { label: "only parent lineage", parent: "flow-parent" },
+    { label: "only root lineage", root: "flow-root" },
+  ])("does not check a child retry source without a subworkflow reader ($label)", async ({ fields, parent, root }) => {
+    insertRun(fields);
+    raw.prepare("UPDATE flow_runs SET parent_flow_id = ?, root_flow_id = ?").run(parent ?? null, root ?? null);
+    insertNode();
+    const detail = await fetch(`${baseUrl}/journaled/flow-1`);
+    expect(detail.status).toBe(200);
+    expect(await detail.json()).not.toHaveProperty("retrySourceBlocker");
+    expect(journalRead).not.toHaveBeenCalled();
+  });
+
+  it("keeps detail readable and reports temporary unavailability when the journal read fails", async () => {
+    insertRun();
+    insertNode();
+    journalRead.mockRejectedValueOnce(new Error("private storage details"));
+    const detail = await fetch(`${baseUrl}/journaled/flow-1`);
+    expect(detail.status).toBe(200);
+    const body = await detail.json();
+    expect(body.retrySourceBlocker).toBe("source_check_unavailable");
+    expect(JSON.stringify(body)).not.toContain("private storage details");
+    expect(resolveOpenClaw).not.toHaveBeenCalled();
+  });
 
   it("replays a confirmed facade directly, audits the verified actor, and never claims a new run exists", async () => {
     const sentinel = randomUUID();
@@ -204,6 +416,28 @@ describe("operator recovery routes", () => {
       ...(mode === "retry" ? { nodeId: "node-1" } : { newFlowId: null }) });
     expect(send).toHaveBeenCalledExactlyOnceWith({ botId: "test-bot:owner", lifecycleStage: undefined,
       sessionId, message, messageId: body.requestId, retryTransientErrors: false, requireExplicitAcknowledgement: true });
+  });
+
+  it.each(["retry", "rerun"] as const)("returns a redacted 409 for fresh %s only on the host's explicit pre-send refusal", async mode => {
+    insertRun({ credentialsJson: JSON.stringify({ BOT_ID: "test-bot", OWNER_ID: "owner" }) }); insertNode();
+    raw.exec("UPDATE flow_runs SET engine = 'openclaw'");
+    const body = mode === "retry" ? { nodeId: "node-1", expectedEpoch: 0, retryDelivery: "new-session-message" } : {};
+    const error = Object.assign(new RunRecoveryError("bot_run_unverified"), { message: "private Bot response" });
+    const refusal = { status: 409, body: { error: "bot_run_unverified" } };
+    resolveOpenClaw.mockRejectedValueOnce(error);
+    expect(await request(mode, body, "fresh")).toEqual(refusal);
+    expect(send).not.toHaveBeenCalled();
+
+    // The resolver's final native check still precedes transport submission.
+    resolveOpenClaw.mockResolvedValueOnce(vi.fn().mockRejectedValue(error));
+    expect(await request(mode, body, "fresh")).toEqual(refusal);
+    expect(send).not.toHaveBeenCalled();
+    expect(raw.prepare("SELECT count(*) AS n FROM flow_events").get()).toEqual({ n: 0 });
+
+    // An untrusted transport exception with the same code cannot prove non-delivery.
+    send.mockRejectedValueOnce(Object.assign(new Error("private response"), { code: "bot_run_unverified" }));
+    expect(await request(mode, body, "fresh")).toEqual({ status: 502, body: { error: "dispatch_uncertain", requestId: expect.stringMatching(UUID) } });
+    expect(send).toHaveBeenCalledOnce();
   });
 
   it("does not send OpenClaw retry when the host cannot verify the original session", async () => {

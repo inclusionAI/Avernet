@@ -7,8 +7,6 @@ Every ``except Exception:`` block (or bare ``except:``) must either:
 
 Currently 60 ``except Exception:`` blocks across 27 files lack
 proper handling (no logging or re-raise).
-
-See RULES-MANIFEST.md Known Issues.
 """
 
 import ast

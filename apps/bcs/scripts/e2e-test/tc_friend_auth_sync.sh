@@ -62,37 +62,33 @@ test_ep_tc_friend_auth_sync_readdressed_principal() {
     # Drop any edge left by an earlier run so the create below goes pending
     # again instead of short-circuiting the already-friends path.
     curl -s -o /dev/null -X DELETE \
-        -H "X-Mock-User-Id: $applicant" \
         -H "X-Avernet-Principal: $applicant_principal" \
-        "${BCS_API_BASE_URL%/}/collaboration/friend-connections/${tc_bot}" 2>/dev/null || true
+        "${BCS_API_BASE_URL%/}/openapi/v1/collaboration/friend-connections?target_actor_type=bot&target_actor_id=${tc_bot}" 2>/dev/null || true
 
     curl -s -X POST "$mock_url/control/friend-auth-sync/clear" >/dev/null 2>&1 || true
 
-    # Local auth and the forwarded principal must name the SAME applicant.
-    # X-Avernet-Principal alone does not select the local mock caller.
+    # Create through v1 as the signed applicant.
     HTTP_STATUS=$(curl -s -o "$_RESPONSE_FILE" -w '%{http_code}' \
         -H "Content-Type: application/json" \
-        -H "X-Mock-User-Id: $applicant" \
         -H "X-Avernet-Principal: $applicant_principal" \
-        -X POST -d "{\"to_bot\":\"${tc_bot}\",\"message\":\"tc friend-auth-sync e2e\"}" \
-        "${BCS_API_BASE_URL%/}/collaboration/friend-connections/requests" 2>/dev/null) || HTTP_STATUS="000"
+        -X POST -d "{\"to_actor\":{\"type\":\"bot\",\"id\":\"${tc_bot}\"},\"message\":\"tc friend-auth-sync e2e\"}" \
+        "${BCS_API_BASE_URL%/}/openapi/v1/collaboration/friend-connections/requests" 2>/dev/null) || HTTP_STATUS="000"
     local created_status
     created_status="$(python3 -c 'import json,sys; print(json.load(sys.stdin).get("data", {}).get("status", ""))' < "$_RESPONSE_FILE" 2>/dev/null || echo '')"
-    if [[ "$HTTP_STATUS" != "200" || "$created_status" != "pending" ]]; then
+    if [[ "$HTTP_STATUS" != "201" || "$created_status" != "pending" ]]; then
         fail "human friend request to TC bot returned $HTTP_STATUS: $(cat "$_RESPONSE_FILE")"
         TESTS_FAILED=$((TESTS_FAILED + 1))
         TESTS_TOTAL=$((TESTS_TOTAL + 1))
         return 0
     fi
-    pass "human friend request to protected TC bot returns 200 (pending)"
+    pass "human friend request to protected TC bot returns 201 (pending)"
     TESTS_PASSED=$((TESTS_PASSED + 1))
     TESTS_TOTAL=$((TESTS_TOTAL + 1))
 
     # Find the pending request from the explicit applicant's sent list.
     HTTP_STATUS=$(curl -s -o "$_RESPONSE_FILE" -w '%{http_code}' \
-        -H "X-Mock-User-Id: $applicant" \
         -H "X-Avernet-Principal: $applicant_principal" \
-        "${BCS_API_BASE_URL%/}/collaboration/friend-connections/requests?direction=sent" 2>/dev/null) || HTTP_STATUS="000"
+        "${BCS_API_BASE_URL%/}/openapi/v1/collaboration/friend-connections/requests?direction=sent" 2>/dev/null) || HTTP_STATUS="000"
     RESPONSE=$(cat "$_RESPONSE_FILE")
     local request_id
     request_id="$(echo "$RESPONSE" | python3 -c "
@@ -103,7 +99,7 @@ try:
     items = data.get('items', data) if isinstance(data, dict) else data
     if isinstance(items, list):
         for r in items:
-            if r.get('status') == 'pending' and r.get('to_id') == '$tc_bot' and r.get('from_id') == 'human_$applicant':
+            if r.get('status') == 'pending' and r.get('to_actor') == {'type': 'bot', 'id': '$tc_bot'} and r.get('from_actor') == {'type': 'human', 'id': '$applicant'}:
                 print(r.get('request_id', r.get('id', '')))
                 break
 except Exception:
@@ -119,10 +115,9 @@ except Exception:
     # The applicant must not approve its own request or trigger a grant sync.
     HTTP_STATUS=$(curl -s -o "$_RESPONSE_FILE" -w '%{http_code}' \
         -H "Content-Type: application/json" \
-        -H "X-Mock-User-Id: $applicant" \
         -H "X-Avernet-Principal: $applicant_principal" \
         -X POST -d '{}' \
-        "${BCS_API_BASE_URL%/}/collaboration/friend-connections/requests/${request_id}/accept" 2>/dev/null) || HTTP_STATUS="000"
+        "${BCS_API_BASE_URL%/}/openapi/v1/collaboration/friend-connections/requests/${request_id}/accept" 2>/dev/null) || HTTP_STATUS="000"
     assert_eq "applicant cannot approve TC friend request" "$HTTP_STATUS" "403"
     if [[ "$HTTP_STATUS" != "403" ]]; then
         return 0
@@ -135,14 +130,12 @@ except Exception:
         return 0
     fi
 
-    # Approve as the current owner, with the same identity in local auth and
-    # the forwarded backend principal. The outbound copy must be issued by BCS.
+    # Approve through v1 using the re-addressed owner principal.
     HTTP_STATUS=$(curl -s -o "$_RESPONSE_FILE" -w '%{http_code}' \
         -H "Content-Type: application/json" \
-        -H "X-Mock-User-Id: $owner" \
         -H "X-Avernet-Principal: $principal" \
         -X POST -d '{}' \
-        "${BCS_API_BASE_URL%/}/collaboration/friend-connections/requests/${request_id}/accept" 2>/dev/null) || HTTP_STATUS="000"
+        "${BCS_API_BASE_URL%/}/openapi/v1/collaboration/friend-connections/requests/${request_id}/accept" 2>/dev/null) || HTTP_STATUS="000"
     if [[ "$HTTP_STATUS" != "200" ]]; then
         fail "accept TC friend request returned $HTTP_STATUS: $(cat "$_RESPONSE_FILE")"
         TESTS_FAILED=$((TESTS_FAILED + 1))

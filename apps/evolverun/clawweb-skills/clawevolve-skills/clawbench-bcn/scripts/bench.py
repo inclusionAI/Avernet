@@ -17,7 +17,7 @@ def main(argv=None):
     launch = commands.add_parser('run', help='运行一套 Case/Profile')
     launch.add_argument('--mode', choices=['local'], required=True, help='当前仅实现 local；不支持的模式直接拒绝')
     launch.add_argument('--bench-dir', required=True)
-    launch.add_argument('--strategy', choices=['solo', 'manager-worker', 'peer-to-peer'], default='manager-worker')
+    launch.add_argument('--strategy', choices=['solo', 'manager-worker', 'peer-to-peer', 'a2a'], default='manager-worker')
     launch.add_argument('--profile-dir', help='Profile override; defaults to <bench-dir>/profiles')
     launch.add_argument('--model-config')
     launch.add_argument('--output-dir')
@@ -44,6 +44,9 @@ def main(argv=None):
     output = FileOutput(config['output_dir'])
     output.progress(f'运行目录: {output.directory}')
     runtime_class = SoloRuntime if args.strategy == "solo" else LocalRuntime
+    if args.strategy == "a2a":
+        from adapters.local.direct_runtime import DirectRuntime
+        runtime_class = DirectRuntime
     runtime = runtime_class(config, source, output)
     def cancelled(*_):
         raise KeyboardInterrupt()

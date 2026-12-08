@@ -1,6 +1,7 @@
 import type { PageInfo, Snapshot, VersionScope } from './evolutionTypes';
 export interface RepairCapabilities {
   generation: boolean;
+  reviewedGeneration?: boolean;
   diff: boolean;
   publication: boolean;
   reason: string | null;
@@ -18,9 +19,11 @@ export interface RepairItem {
   workflowId?: string;
   state?: string;
   stateVersion?: number;
+  selectionDigest?: string;
   sourceAvailable?: boolean;
   activeTaskId?: string | null;
   readSummary?: Record<string, unknown>;
+  aggregation?: { originals: RepairItem[] };
 }
 export interface RepairTaskSummary {
   taskId: string;
@@ -57,6 +60,23 @@ export interface RepairQuery {
   signature?: string;
   snapshotKey?: string;
   metadataPage?: number;
+}
+/** Reviewed generation also pins content; the shared snapshot key only identifies deployment coordinates. */
+export interface RepairGenerationTarget {
+  targetSnapshotKey: string;
+  targetConfigDigest: string;
+}
+export function sameRepairGenerationTarget(a: RepairGenerationTarget, b: RepairGenerationTarget): boolean {
+  return a.targetSnapshotKey === b.targetSnapshotKey && a.targetConfigDigest === b.targetConfigDigest;
+}
+export interface RepairGenerationInput extends RepairGenerationTarget {
+  workflowId: string;
+  itemIds: string[];
+  inputDigest: string;
+  instructions: string;
+  requestId: string;
+  includeHistorical: boolean;
+  selection: Record<string, string>;
 }
 export interface RepairRevision {
   workflowId: string;
