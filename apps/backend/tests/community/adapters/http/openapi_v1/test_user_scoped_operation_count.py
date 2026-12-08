@@ -183,4 +183,5 @@ def test_the_pinned_number_of_operations_take_it():
     # Twelve Bot RSI operations plus two Genome observations/initialization routes: 359 -> 373.
     # Managed market CLI SkillSet operations (list/put/delete) and delivery retry add four
     # Bot-addressed, user-scoped operations: 373 -> 377.
-    assert len(taking) == 377
+    # BCN channel binding list, create, and delete take user_id: 377 -> 380.
+    assert len(taking) == 380
