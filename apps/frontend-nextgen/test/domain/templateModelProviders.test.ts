@@ -59,3 +59,58 @@ describe('template provider model catalog', () => {
     expect(isSameSessionProvider({ id: 'codex/one' }, { id: 'codex/two' })).toBe(true);
   });
 });
+
+describe('configured Codex supplier display', () => {
+  const theta = {
+    id: 'codex/GLM-5.2',
+    provider: 'codex',
+    runtime: 'codex',
+    model_provider: 'theta',
+  };
+
+  it('shows the configured supplier without changing model identity or routing', () => {
+    const original = { ...theta };
+    expect(getModelProviderLabel(theta)).toBe('theta');
+    expect(theta).toEqual(original);
+  });
+
+  it('keeps distinct configured suppliers separate even with the same display name', () => {
+    const models = [
+      { ...theta, upstream_provider_name: 'Shared supplier' },
+      { ...theta, id: 'codex/other', model_provider: 'other', upstream_provider_name: 'Shared supplier' },
+      { id: 'codex/default', provider: 'codex', runtime: 'codex' },
+    ];
+    const groups = groupModelsByProvider(models);
+    expect(groups.map((group) => group.label)).toEqual(['Shared supplier', 'Shared supplier', 'codex']);
+    expect(new Set(groups.map((group) => group.key)).size).toBe(3);
+    expect(groups.flatMap((group) => group.models)).toEqual(models);
+  });
+
+  it('preserves the user-supplied template name and historical ID fallback', () => {
+    const zhifu = { ...theta, id: 'codex/provider/zhifu/shared', model_provider: 'aix_template_zhifu' };
+    expect(getModelProviderLabel({ ...zhifu, upstream_provider_name: 'My supplier' })).toBe('My supplier');
+    expect(getModelProviderLabel(zhifu)).toBe('zhifu');
+  });
+
+  it.each(['codefuse-antcc', 'codefuse-codex'])(
+    'does not replace %s with an internal Codex config name',
+    (provider) => {
+      const model = {
+        ...theta,
+        id: `${provider}/model`,
+        provider,
+        runtime: provider,
+        model_provider: 'internal-config',
+      };
+      expect(getModelProviderLabel(model)).toBe(provider);
+      expect(groupModelsByProvider([model])[0].label).toBe(provider);
+      expect(getModelProviderLabel({ ...model, provider: 'codex' })).toBe('codex');
+    },
+  );
+
+  it('retains legacy labels when supplier metadata is missing or belongs to another runtime', () => {
+    expect(getModelProviderLabel({ id: 'codex/old', provider: 'codex' })).toBe('codex');
+    expect(getModelProviderLabel({ ...theta, runtime: 'pi', provider: 'pi' })).toBe('pi');
+    expect(getModelProviderLabel({ ...theta, model_provider: '   ' })).toBe('codex');
+  });
+});

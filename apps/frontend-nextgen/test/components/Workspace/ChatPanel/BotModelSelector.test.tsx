@@ -87,3 +87,35 @@ it('keeps same-name models in distinct provider groups and searches by the full 
   fireEvent.click(screen.getByText('Shared'));
   expect(choose).toHaveBeenCalledWith(rows[1].modelId);
 });
+
+
+it('labels native Codex suppliers without changing the selected model ID', async () => {
+  const choose = jest.fn();
+  const rows = [
+    { modelId: 'codex/GLM-5.2', name: 'Theta GLM', provider: 'codex', runtime: 'codex', model_provider: 'theta' },
+    {
+      modelId: 'codex/provider/zhifu/gpt',
+      name: 'Zhifu GPT',
+      provider: 'codex',
+      runtime: 'codex',
+      model_provider: 'aix_template_zhifu',
+      upstream_provider_name: 'zhifu',
+    },
+    {
+      modelId: 'codefuse-codex/model',
+      name: 'CF Model',
+      provider: 'codefuse-codex',
+      runtime: 'codefuse-codex',
+      model_provider: 'internal-config',
+    },
+  ];
+  render(<BotModelSelector models={rows} activeModelId={null} onSelect={choose} />);
+  fireEvent.click(screen.getByRole('button', { name: '选择模型' }));
+  expect(await screen.findByText('theta')).toBeTruthy();
+  expect(screen.getByText('zhifu')).toBeTruthy();
+  expect(screen.getAllByText('codefuse-codex').length).toBeGreaterThan(0);
+  expect(screen.queryByText('internal-config')).toBeNull();
+  expect(screen.queryByText('aix_template_zhifu')).toBeNull();
+  fireEvent.click(screen.getByText('Theta GLM'));
+  expect(choose).toHaveBeenCalledWith(rows[0].modelId);
+});

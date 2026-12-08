@@ -508,6 +508,7 @@ export const botEditorService = {
       name: item.display_name || item.name || item.model_id,
       ...(item.upstream_provider_id ? { upstream_provider_id: item.upstream_provider_id } : {}),
       ...(item.upstream_provider_name ? { upstream_provider_name: item.upstream_provider_name } : {}),
+      ...(item.model_provider ? { model_provider: item.model_provider } : {}),
       provider: item.provider,
     }));
   },

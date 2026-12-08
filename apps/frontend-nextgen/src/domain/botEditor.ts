@@ -210,6 +210,7 @@ export interface BotEditorRoutineInput {
 }
 export interface BotModelTarget { stage?: 'draft' | 'verify' | 'online'; device_uuid?: string }
 export interface BotEditorModel {
+  model_provider?: string;
   upstream_provider_id?: string;
   upstream_provider_name?: string;
   runtime?: string;

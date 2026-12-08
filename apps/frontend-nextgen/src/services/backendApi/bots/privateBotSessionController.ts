@@ -40,6 +40,7 @@ export interface BotMessagePageDto {
 }
 
 export interface BotModelDto {
+  model_provider?: string;
   runtime?: string;
   display_name?: string;
   upstream_provider_name?: string;

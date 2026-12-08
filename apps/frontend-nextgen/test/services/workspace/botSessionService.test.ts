@@ -529,6 +529,24 @@ describe('botSessionService', () => {
     expect(res.ok && res.data[0]).toMatchObject({ modelId: 'openai/gpt-5.3', name: 'GPT-5.3', provider: 'openai' });
   });
 
+  it('keeps the native Codex supplier metadata for display', async () => {
+    mocked.listBotModels.mockResolvedValue({
+      data: {
+        items: [
+          { model_id: 'codex/GLM-5.2', name: 'GLM-5.2', provider: 'codex', runtime: 'codex', model_provider: 'theta' },
+        ],
+        total: 1,
+      },
+    });
+    const result = await botSessionService.listModels(bot, 'human_900003');
+    expect(result.ok && result.data[0]).toMatchObject({
+      modelId: 'codex/GLM-5.2',
+      provider: 'codex',
+      model_provider: 'theta',
+      runtime: 'codex',
+    });
+  });
+
   it('reads the second page under the same subject; switches the opaque id with its runtime', async () => {
     const model = 'codex/provider/b/shared/model';
     const response = {code:200000,message:'OK',request_id:'r'};

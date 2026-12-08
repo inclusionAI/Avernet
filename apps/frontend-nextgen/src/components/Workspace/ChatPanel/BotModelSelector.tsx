@@ -5,7 +5,11 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/Popover
 import { useBotModels } from '@/pages/Workspace/hooks/useBotModels';
 import type { BotChatSessionView, BotModelView, ChatBotView } from '@/services/workspace/botSessionService';
 import { cn } from '@/utils/cn';
-import { getTemplateProviderId, groupModelsByProvider } from '@/utils/templateModelProviders';
+import {
+  getConfiguredCodexProvider,
+  getTemplateProviderId,
+  groupModelsByProvider,
+} from '@/utils/templateModelProviders';
 import { Bot, Check, ChevronDown, Cpu } from 'lucide-react';
 import { useMemo, useState } from 'react';
 
@@ -30,7 +34,7 @@ export function BotModelSelector({
   const [open, setOpen] = useState(false);
   const choices = useMemo(() => models.map((m) => ({ ...m, id: m.modelId })), [models]);
   const { visible, search } = useProviderCatalogSearch(choices);
-  const grouped = choices.some((m) => getTemplateProviderId(m));
+  const grouped = choices.some((m) => getTemplateProviderId(m) || getConfiguredCodexProvider(m));
   const activeModel = useMemo(
     () => models.find((model) => model.modelId === activeModelId) ?? null,
     [models, activeModelId],

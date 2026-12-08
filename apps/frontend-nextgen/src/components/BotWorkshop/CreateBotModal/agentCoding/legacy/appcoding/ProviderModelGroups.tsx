@@ -1,13 +1,14 @@
 import { ProviderCatalogHint } from '@/components/BotWorkshop/ProviderCatalogHint';
 import { useProviderCatalogSearch } from '@/components/BotWorkshop/ProviderCatalogSearch';
 import {
+  getConfiguredCodexProvider,
   getTemplateProviderId,
   groupModelsByProvider,
   type ProviderModelMetadata,
 } from '@/utils/templateModelProviders';
 import type { ReactNode } from 'react';
 
-/** Provider subgroups inside an existing runtime group. Leaves legacy menus unchanged. */
+/** Display supplier subgroups without changing runtime selection or opaque model IDs. */
 export function ProviderModelGroups<T extends ProviderModelMetadata & { id: string }>({
   models,
   renderModel,
@@ -16,7 +17,7 @@ export function ProviderModelGroups<T extends ProviderModelMetadata & { id: stri
   renderModel: (model: T) => ReactNode;
 }) {
   const { visible, search } = useProviderCatalogSearch(models);
-  const showLabels = models.some((model) => !!getTemplateProviderId(model));
+  const showLabels = models.some((model) => !!getTemplateProviderId(model) || !!getConfiguredCodexProvider(model));
   return (
     <>
       {search}

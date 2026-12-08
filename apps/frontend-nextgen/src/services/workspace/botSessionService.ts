@@ -107,6 +107,8 @@ export interface BotMessagePageView {
 }
 
 export interface BotModelView {
+  model_provider?: string;
+  runtime?: string;
   upstream_provider_name?: string;
   modelId: string;
   name: string;
@@ -358,8 +360,14 @@ function toSessionView(
 }
 
 function toModelView(s: BotModelDto): BotModelView {
-  return { modelId: s.model_id, name: s.display_name || s.name || s.model_id, provider: s.provider,
-    ...(s.upstream_provider_name ? { upstream_provider_name: s.upstream_provider_name } : {}) };
+  return {
+    modelId: s.model_id,
+    name: s.display_name || s.name || s.model_id,
+    provider: s.provider,
+    ...(s.runtime ? { runtime: s.runtime } : {}),
+    ...(s.model_provider ? { model_provider: s.model_provider } : {}),
+    ...(s.upstream_provider_name ? { upstream_provider_name: s.upstream_provider_name } : {}),
+  };
 }
 
 function asRecord(value: unknown): Record<string, unknown> {

@@ -594,3 +594,18 @@ it('资源四接口缺省不传寻址（workshop 编辑面现状形态保持）'
   await botEditorService.listResources('bot-1', 'docs');
   expect(controller.listResources).toHaveBeenLastCalledWith('bot-1', 'docs', undefined, false, undefined);
 });
+
+
+it('keeps the configured supplier through the routine-model projection', async () => {
+  controller.listModels.mockResolvedValue({
+    data: {
+      total: 1,
+      items: [
+        { model_id: 'codex/GLM-5.2', name: 'GLM-5.2', provider: 'codex', runtime: 'codex', model_provider: 'theta' },
+      ],
+    },
+  });
+  await expect(botEditorService.listRoutineModels('bot-1')).resolves.toEqual([
+    { id: 'codex/GLM-5.2', name: 'GLM-5.2', provider: 'codex', runtime: 'codex', model_provider: 'theta' },
+  ]);
+});

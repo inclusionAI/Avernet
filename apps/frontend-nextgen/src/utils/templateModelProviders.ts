@@ -18,9 +18,20 @@ export function templateProviderRuntime(id?: string): 'codex' | undefined {
   return getTemplateProviderId({ id }) ? 'codex' : undefined;
 }
 
-export function getModelProviderLabel(model: ProviderModelMetadata): string {
+/** Display only: CodeFuse and other runtimes must not inherit native Codex config names. */
+export function getConfiguredCodexProvider(model: ProviderModelMetadata): string {
+  return (model.runtime || model.provider) === 'codex' ? model.model_provider?.trim() || '' : '';
+}
+
+export function getModelProviderSourceLabel(model: ProviderModelMetadata): string {
   const id = getTemplateProviderId(model);
-  return id ? model.upstream_provider_name || id : model.provider || 'Other';
+  if (id) return model.upstream_provider_name || id;
+  const configured = getConfiguredCodexProvider(model);
+  return configured ? model.upstream_provider_name || configured : '';
+}
+
+export function getModelProviderLabel(model: ProviderModelMetadata): string {
+  return getModelProviderSourceLabel(model) || model.provider || 'Other';
 }
 
 /** Keep provider identity visible when different providers use the same model name. */
@@ -53,7 +64,8 @@ export function groupModelsByProvider<T extends ProviderModelMetadata>(
   const groups = new Map<string, { key: string; label: string; models: T[] }>();
   for (const model of models) {
     const id = getTemplateProviderId(model);
-    const key = id ? `template:${id}` : `legacy:${model.provider || 'Other'}`;
+    const configured = getConfiguredCodexProvider(model);
+    const key = id ? `template:${id}` : configured ? `configured:${configured}` : `legacy:${model.provider || 'Other'}`;
     const group = groups.get(key) || { key, label: getModelProviderLabel(model), models: [] };
     group.models.push(model);
     groups.set(key, group);

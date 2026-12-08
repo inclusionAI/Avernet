@@ -82,6 +82,7 @@ export interface RoutineWrite {
   timeout_secs: number;
 }
 export interface BotEditorModelDto extends BackendUnknownRecord {
+  model_provider?: string;
   display_name?: string;
   upstream_provider_id?: string;
   upstream_provider_name?: string;
