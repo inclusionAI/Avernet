@@ -1,0 +1,32 @@
+apps/backend/src/agentclaw/corp/configs/application-sim.yaml
+  s_e2bdbdaac94f51::t_cfd767d44e4650 3
+apps/backend/src/agentclaw/corp/configs/application-dev.yaml
+  s_e2bdbdaac94f51::t_cfd767d44e4650 18
+apps/backend/src/agentclaw/corp/configs/application-prepub.yaml
+  s_e2bdbdaac94f51::t_cfd767d44e4650 12
+apps/backend/src/agentclaw/corp/configs/application-prod.yaml
+  s_e2bdbdaac94f51::t_cfd767d44e4650 12
+simulator/modules/backend/config/application-local-k8s.yaml
+  s_e2bdbdaac94f51::t_cfd767d44e4650 22
+apps/backend/tests/corp/di/test_managed_cli_integration.py
+  s_e2bdbdaac94f51::t_498562fca84e3b 26
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "d7fe23201e095bc90bfbf0acae1641c6b535ef63",
+  "prompts": {},
+  "sessions": {
+    "s_e2bdbdaac94f51": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25374-b6bd-7891-b873-cb4a0554f319",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_cfd767d44e4650": 1
+  }
+}
