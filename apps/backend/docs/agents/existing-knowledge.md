@@ -94,7 +94,6 @@ This catalog routes existing repository knowledge into the app framework without
 - [src/agentclaw/community/core/runtime_binding/README.md](../../src/agentclaw/community/core/runtime_binding/README.md)
 - [src/agentclaw/community/core/service_bot/README.md](../../src/agentclaw/community/core/service_bot/README.md)
 - [src/agentclaw/community/core/session_resources/README.md](../../src/agentclaw/community/core/session_resources/README.md)
-- [src/agentclaw/community/core/skill_center/CONTEXT.md](../../src/agentclaw/community/core/skill_center/CONTEXT.md)
 - [src/agentclaw/community/core/skill_center/README.md](../../src/agentclaw/community/core/skill_center/README.md)
 - [src/agentclaw/community/core/skills_pool/README.md](../../src/agentclaw/community/core/skills_pool/README.md)
 - [src/agentclaw/community/core/space_knowledge/README.md](../../src/agentclaw/community/core/space_knowledge/README.md)

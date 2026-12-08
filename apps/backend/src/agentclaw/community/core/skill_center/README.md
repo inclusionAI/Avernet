@@ -1,7 +1,7 @@
 # `agentclaw.community.core.skill_center`
 
-Skill Center domain — Bot capability desired state (Skills and MCPs), market
-sync, repository sync, skill auth, propagation logging.
+Skill Center domain — Bot capability desired state (Skills, MCPs and CLIs),
+market sync, repository sync, skill auth, propagation logging.
 
 ## Managed market CLI membership
 
@@ -13,17 +13,27 @@ claim an excluded code. Restoring Default requires releasing the ordinary
 claim first. The Caller aggregate uses the current engine's managed supply
 and Default codes, with per-CLI identity overrides preserved.
 
-A CLI mutation first probes the target runtime, then takes the Bot mutation
-fence. Membership and per-package delivery intents commit together. CLI
-delivery can proceed when Skill/MCP projection is pending. The Engine reports
-actual installation, and failed deliveries can be retried individually.
+A managed CLI member write or Set activation change involving CLI members
+first checks Engine support and Draft runtime reachability. The Bot mutation
+fence protects ownership checks against a transaction-scoped snapshot keyed
+by Bot, Owner, tenant and environment. Membership and per-package delivery
+intents commit together. The legacy Default exclusion entry still records
+exclusions for platform defaults and only stages CLI delivery on supported
+Engines.
+
+An **Effective Capability** is a Skill, MCP or CLI the Bot is intended to use.
+CLI delivery can proceed when Skill/MCP projection is pending. The Engine
+reports actual installation, and failed deliveries can be retried individually.
+A **Legacy Runtime CLI** is an installed dynamic CLI without a managed or
+Default source. Runtime reads expose it without changing desired state. Users
+can explicitly adopt or uninstall it.
 [Managed delivery](../acli_clis/README.md) ·
-[OpenAPI](../../../../../docs/openapi-v1/README.zh-CN.md)
+[OpenAPI membership and delivery contract](../../../../../docs/openapi-v1/README.md#cli-catalog-skillset-membership-and-runtime-delivery)
 
 ## Context Boundary
 
 ```yaml
-purpose: "Skill Center domain — Bot capability desired state (Skills and MCPs), market sync, repository sync, skill auth, propagation logging."
+purpose: "Skill Center domain — Bot capability desired state (Skills, MCPs and CLIs), market sync, repository sync, skill auth, propagation logging."
 provides:
   - "SkillSetService"
   - "BotCliCollector"

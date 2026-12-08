@@ -54,7 +54,7 @@ flowchart LR
 | Q7 | 技能集和 Manifest 提交后异步投递。Direct 保留最多 30 秒等待及 `202` 轮询。单包失败单独记录，保留期望态以便重试，继续处理其他包。 |
 | Q8 | 普通 Bot Owner 可以停用技能集或移除最后一个 Caller CLI。自动重算 `ac_bots.call_type` 并保留稀疏身份覆盖。超管守卫用于在 `PATCH /call-type` 显式降级生效资源时保护最后一个 Caller。 |
 | Q9 | 市场和 Bot 工坊的添加操作只提供技能集流程。Direct 供 OpenAPI／Manifest 使用，UI 展示 Direct 和跨集来源冲突。 |
-| Q10 | 共享词义、模块词义、持久决策和实施契约分别落在两份 CONTEXT、ADR 0027 和本文。 [共享词汇](../../../CONTEXT.md) · [Skill Center 词汇](../../../apps/backend/src/agentclaw/community/core/skill_center/CONTEXT.md) |
+| Q10 | 共享词义、模块词义、持久决策和实施契约分别落在根 CONTEXT、Skill Center README、ADR 0027 和本文。 [共享词汇](../../../CONTEXT.md) · [Skill Center 词汇](../../../apps/backend/src/agentclaw/community/core/skill_center/README.md#managed-market-cli-membership) |
 
 ### 期望态与唯一归属
 

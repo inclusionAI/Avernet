@@ -10,8 +10,6 @@ DEBT FULLY PAID: ``env_utils`` moved to ``community.core.utils.env_utils``
 as part of the baas split refactoring (Stage 2: resolve-split-blockers).
 All core files now import from core.utils instead of infra.utils — zero
 Rule 14 violations remain.
-
-See RULES-MANIFEST.md (Rule 14 watchdog) for the waiver log.
 """
 
 import ast

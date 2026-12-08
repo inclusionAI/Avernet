@@ -1,0 +1,7 @@
+{
+  "id": "bench-direct",
+  "name": "Bench direct consultation",
+  "activation": {"onStartup": true},
+  "contracts": {"tools": ["bench_consult"]},
+  "configSchema": {"type": "object", "properties": {}, "additionalProperties": false}
+}

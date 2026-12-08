@@ -20,6 +20,10 @@ import warnings
 from collections.abc import Generator
 from pathlib import Path
 
+import pytest
+
+from ._baseline import assert_frozen
+
 SECBAAS = Path(__file__).resolve().parents[2] / "src" / "secbaas" / "community"
 
 # ── Protocol classes exempted from __all__ checks ────────────────────────
@@ -33,7 +37,7 @@ _SANDBOX_SUB_PACKAGES = {"arca", "desktop", "docker", "k8s", "poolab"}
 
 
 def _protocol_classes_in_file(filepath: Path) -> Generator[str, None, None]:
-    """Yield Protocol class names from a ``_protocols.py`` file (AST-based)."""
+    """Yield Protocol class names declared in a source file."""
     if not filepath.exists():
         return
     try:
@@ -42,7 +46,9 @@ def _protocol_classes_in_file(filepath: Path) -> Generator[str, None, None]:
         return
     for node in ast.walk(tree):
         if isinstance(node, ast.ClassDef) and any(
-            isinstance(base, ast.Name) and base.id == "Protocol" for base in node.bases
+            ast.unparse(base.value if isinstance(base, ast.Subscript) else base)
+            in {"Protocol", "typing.Protocol"}
+            for base in node.bases
         ):
             yield node.name
 
@@ -81,6 +87,93 @@ def _relative_package(proto_file: Path, base_dir: str) -> str:
     """
     rel = proto_file.parent.relative_to(SECBAAS)
     return str(rel).replace("/", ".")
+
+
+# Discovery signal: a Protocol must be referenced by a behavioral test module.
+# The mypy gate independently checks implementation types.
+
+
+def _protocol_layer(module: str) -> str | None:
+    match module.split("."):
+        case ["secbaas", "community", ("api" | "spi") as layer, *_]:
+            return layer
+        case _:
+            return None
+
+
+def _protocol_references(tree: ast.AST) -> set[tuple[str, str]]:
+    """Identify direct imports and attributes of explicitly imported API/SPI modules."""
+    references: set[tuple[str, str]] = set()
+    modules: dict[str, set[str]] = {}
+    attributes: list[ast.Attribute] = []
+
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+            layer = _protocol_layer(node.module)
+            if layer:
+                references.update((layer, alias.name) for alias in node.names)
+        elif isinstance(node, ast.Import):
+            for alias in node.names:
+                layer = _protocol_layer(alias.name)
+                if layer:
+                    modules.setdefault(alias.asname or alias.name, set()).add(layer)
+        elif isinstance(node, ast.Attribute) and isinstance(node.ctx, ast.Load):
+            attributes.append(node)
+
+    for attribute in attributes:
+        owner = ast.unparse(attribute.value)
+        references.update((layer, attribute.attr) for layer in modules.get(owner, ()))
+    return references
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        ("FooProtocol = obj.FooProtocol", set()),
+        ("from other.spi import FooProtocol; FooProtocol", set()),
+        ("import other.spi as foo_spi; foo_spi.FooProtocol", set()),
+        ("import secbaas.community.spi_fake as foo_spi; foo_spi.FooProtocol", set()),
+        ("from secbaas.community.spi import FooProtocol", {("spi", "FooProtocol")}),
+        (
+            "from secbaas.community.spi.foo import FooProtocol as Bar",
+            {("spi", "FooProtocol")},
+        ),
+        (
+            "import secbaas.community.spi.foo as foo_spi; foo_spi.FooProtocol",
+            {("spi", "FooProtocol")},
+        ),
+        (
+            "import secbaas.community.spi.foo; secbaas.community.spi.foo.FooProtocol",
+            {("spi", "FooProtocol")},
+        ),
+        ("import secbaas.community.spi.foo as foo_spi", set()),
+        ("from secbaas.community.api.foo import FooProtocol", {("api", "FooProtocol")}),
+    ],
+)
+def test_protocol_reference_resolves_import_source(
+    source: str, expected: set[tuple[str, str]]
+) -> None:
+    assert _protocol_references(ast.parse(source)) == expected
+
+
+def _unreferenced_protocols() -> dict[str, int]:
+    tests = SECBAAS.parents[2] / "tests"
+    references: set[tuple[str, str]] = set()
+    for path in tests.rglob("test_*.py"):
+        if path.relative_to(tests).parts[0] != "architecture":
+            references.update(_protocol_references(ast.parse(path.read_text())))
+
+    return {
+        f"{path.relative_to(SECBAAS).as_posix()}::{name}": 1
+        for layer in ("api", "spi")
+        for path in (SECBAAS / layer).rglob("*.py")
+        for name in _protocol_classes_in_file(path)
+        if (layer, name) not in references
+    }
+
+
+def test_api_and_spi_protocols_have_behavioral_test_references():
+    assert_frozen("protocol_test_references", _unreferenced_protocols())
 
 
 # ═══════════════════════════════════════════════════════════════════════════

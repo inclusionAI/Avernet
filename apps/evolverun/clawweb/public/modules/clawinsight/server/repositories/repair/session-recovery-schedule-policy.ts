@@ -10,7 +10,7 @@ export async function refreshRecoverySchedulePolicy(db: IDatabase, schedules: Se
   if (!route.all && !route.bots.length) return;
   const key = `session_recovery_schedule_cursor_${environment}`;
   // Effect slot claims increment ce_app_config.version; only actual policy values trigger this walk.
-  const policy = JSON.stringify({ route: { all: route.all, bots: route.bots }, effect: effect ? { concurrency: effect.concurrency, intervalSeconds: effect.intervalSeconds, windowSeconds: effect.windowSeconds, maxResumes: effect.maxResumes } : null });
+  const policy = JSON.stringify({ ownerWaitHours: 24, route: { all: route.all, bots: route.bots }, effect: effect ? { concurrency: effect.concurrency, intervalSeconds: effect.intervalSeconds, windowSeconds: effect.windowSeconds, maxResumes: effect.maxResumes } : null });
   const [row] = await db.query<{ version: number; config_json: string }>(
     'SELECT version, config_json FROM ce_app_config WHERE config_key = ?', [key]);
   const state: { policy: string; cursor: string | null } = row ? JSON.parse(row.config_json) : { policy: '', cursor: '' };

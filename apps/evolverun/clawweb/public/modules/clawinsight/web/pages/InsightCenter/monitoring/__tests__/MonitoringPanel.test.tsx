@@ -86,7 +86,7 @@ describe('MonitoringPanel', () => {
     render(<MemoryRouter><MonitoringPanel /></MemoryRouter>);
     fireEvent.click(await screen.findByRole('button', { name: /外部服务异常/ }));
     expect(screen.queryByText(/告警判定：|统一口径 v1/)).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /外部服务异常 · 数据获取失败/ })).toHaveTextContent('TC.MCP.DATA');
+    expect(screen.getByText('TC 故障标签').nextElementSibling).toHaveTextContent('TC.MCP.DATA');
     expect(screen.getByText('诊断置信度').nextElementSibling).toHaveTextContent('86.0%');
     expect(screen.getByText('任务是否完成').nextElementSibling).toHaveTextContent('是');
     expect(screen.getByText('是否人工纠错').nextElementSibling).toHaveTextContent('是');
@@ -96,7 +96,7 @@ describe('MonitoringPanel', () => {
       schemaVersion: 'claw-monitoring/diagnosis-event/v4', decision: 'UNRESOLVED',
       handlerName: null, humanIntervention: false }] });
     render(<MemoryRouter><MonitoringPanel /></MemoryRouter>);
-    fireEvent.click(await screen.findByRole('button', { name: /诊断失败.*session-1/ }));
+    fireEvent.click(await screen.findByRole('button', { name: /session-1.*诊断失败/ }));
     expect(screen.getByText('任务是否完成').nextElementSibling).toHaveTextContent('未判定');
     expect(screen.getByText('是否人工纠错').nextElementSibling).toHaveTextContent('未判定');
   });
@@ -125,16 +125,17 @@ describe('MonitoringPanel', () => {
     expect(sessionRecoveryApi.list).toHaveBeenCalledWith('diag-1', expect.any(AbortSignal));
   });
   it('shows 20 summaries without recovery requests, then reads only the selected task', async () => {
-    const summary = { kind: 'task', taskId: 'task-12', status: 'failed', phase: 'verify', effect: 'unknown', effectSource: 'task', completionReason: null } as const;
+    const summary = { kind: 'task', taskId: 'task-12', status: 'completed', phase: 'verify', effect: 'unknown', effectSource: 'task', completionReason: 'user_continued' } as const;
     const items = Array.from({ length: 20 }, (_, i) => ({ ...item, diagnosisId: `event-${i}`, sessionId: `session-${i}`, recoverySummary: { ...summary, taskId: `task-${i}` } }));
     api.targetDiagnoses.mockResolvedValue({ ...page(), items });
-    vi.mocked(sessionRecoveryApi.detail).mockResolvedValue({ taskId: 'task-12', request: { event_id: 'event-12' }, status: 'failed', phase: 'verify' } as Awaited<ReturnType<typeof sessionRecoveryApi.detail>>);
+    vi.mocked(sessionRecoveryApi.detail).mockResolvedValue({ taskId: 'task-12', request: { event_id: 'event-12' }, status: summary.status, phase: summary.phase, completionReason: summary.completionReason } as Awaited<ReturnType<typeof sessionRecoveryApi.detail>>);
     render(<MemoryRouter><MonitoringPanel /></MemoryRouter>);
     const row = (await screen.findByTitle('session-12')).closest('button')!;
-    expect(row).toHaveTextContent('执行失败'); expect(row).toHaveTextContent('效果未确认');
+    expect(within(row).getByText('已让路')).toBeVisible();
+    expect(row).not.toHaveTextContent('效果未确认');
     expect(sessionRecoveryApi.list).not.toHaveBeenCalled(); expect(sessionRecoveryApi.detail).not.toHaveBeenCalled();
     fireEvent.click(row);
-    expect(await screen.findByRole('link', { name: /查看自愈任务/ })).toHaveAttribute('title', 'task-12');
+    expect(await screen.findByRole('link', { name: '查看自愈任务 已让路 task-12' })).toHaveAttribute('title', 'task-12');
     expect(sessionRecoveryApi.detail).toHaveBeenCalledExactlyOnceWith('task-12', expect.any(AbortSignal));
     expect(sessionRecoveryApi.list).not.toHaveBeenCalled();
   });
@@ -157,16 +158,17 @@ describe('MonitoringPanel', () => {
     await screen.findByRole('link', { name: /查看自愈任务.*执行中.*SR-retried/ });
     expect(sessionRecoveryApi.list).toHaveBeenCalledTimes(2);
   });
-  it('preserves the full TC label text and tooltip when CSS truncates the summary', async () => {
-    const label = 'TC.TOOL.EXTERNAL_SERVICE.RESPONSE_TIMEOUT_WITH_EXTENDED_LABEL';
-    api.targetDiagnoses.mockResolvedValue({ ...page(), items: [{ ...item, tcFaultLabel: label }] });
+  it('orders the collapsed columns and keeps identifiers, TC label and times in the detail rather than the expanded heading', async () => {
     render(<MonitoringPanel />);
-    fireEvent.click(await screen.findByRole('button', { name: /session-1/ }));
-    const text = screen.getByTitle(label);
-    expect(text).toHaveClass('summary-tc');
-    expect(text).toHaveAttribute('title', label);
-    expect(text.closest('button')).toHaveAttribute('aria-expanded', 'true');
-    expect(text.parentElement?.querySelector('.record-time')).toHaveTextContent('2026-09-09');
+    const row = await screen.findByRole('button', { name: /session-1/ });
+    const columns = document.querySelectorAll('.diagnosis-columns > span');
+    expect(Array.from(columns, cell => cell.textContent).filter(Boolean)).toEqual(['Session ID', '诊断结论', '自愈进展']);
+    expect(Array.from(row.children).slice(0, 3).map(cell => cell.className)).toEqual(['diagnosis-session', 'record-main', 'diagnosis-progress']);
+    fireEvent.click(row);
+    expect(row).toHaveAccessibleName('外部服务异常 · 数据获取失败');
+    expect(screen.getByText('TC 故障标签').nextElementSibling).toHaveTextContent('TC.MCP.DATA');
+    expect(screen.getByText('会话时间', { selector: 'dt' }).nextElementSibling).toHaveTextContent('2026-09-09');
+    expect(screen.getByRole('button', { name: '复制Trace ID' })).toBeVisible();
   });
 
   it('keeps the Bot picker separate from onboarding and does not load nonexistent records', async () => {

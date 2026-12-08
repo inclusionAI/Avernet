@@ -1,0 +1,103 @@
+"""Regression tests for the active agent documentation gate."""
+
+import shutil
+import subprocess
+import sys
+import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+
+class CheckAgentDocsTest(unittest.TestCase):
+    def setUp(self):
+        directory = TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        (self.root / "scripts").mkdir()
+        shutil.copy(
+            Path(__file__).with_name("check_agent_docs.py"), self.root / "scripts"
+        )
+        self.write(
+            "AGENTS.md", "[Skills](docs/agents/development.md#skills-architecture)\n"
+        )
+        self.write("CLAUDE.md", "# Claude\n")
+        self.write("CONTEXT-MAP.md", "# Context map\n")
+        self.write(
+            "docs/agents/development.md",
+            "## Skills Architecture\n\n"
+            "[Skill Center](../../apps/backend/skill_center/README.md#context-boundary)\n",
+        )
+        self.write("apps/backend/skill_center/README.md", "# Context Boundary\n")
+
+    def write(self, filename: str, content: str):
+        path = self.root / filename
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content, encoding="utf-8")
+
+    def run_gate(self):
+        return subprocess.run(
+            [sys.executable, "-I", "scripts/check_agent_docs.py"],
+            cwd=self.root,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+    def test_broken_link_in_development_guide_fails(self):
+        self.write(
+            "docs/agents/development.md",
+            "## Skills Architecture\n\n[Skill Center](../../missing.md)\n",
+        )
+        result = self.run_gate()
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(
+            "docs/agents/development.md:3: missing relative link: ../../missing.md",
+            result.stderr,
+        )
+
+    def test_broken_anchor_in_root_agents_fails(self):
+        self.write("AGENTS.md", "[Skills](docs/agents/development.md#nonexistent)\n")
+        result = self.run_gate()
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(
+            "AGENTS.md:1: missing Markdown anchor: docs/agents/development.md#nonexistent",
+            result.stderr,
+        )
+
+    def test_valid_navigation_passes(self):
+        result = self.run_gate()
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_same_file_anchors_use_rendered_headings_and_unique_suffixes(self):
+        self.write(
+            "AGENTS.md",
+            "# What's new in `foo_bar()`?\n"
+            "# What's new in `foo_bar()`?\n"
+            "# What's new in `foo_bar()`?\n"
+            "\n"
+            "More Details\n"
+            "------------\n"
+            "\n"
+            "[First](#whats-new-in-foo_bar)\n"
+            "[Second](#whats-new-in-foo_bar-1)\n"
+            "[Third](#whats-new-in-foo_bar-2)\n"
+            "[Details](#more-details)\n",
+        )
+        result = self.run_gate()
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_heading_in_fenced_example_does_not_resolve_anchor(self):
+        self.write(
+            "docs/agents/development.md",
+            "````markdown\n```\n```\n## Skills Architecture\n````\n",
+        )
+        result = self.run_gate()
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(
+            "AGENTS.md:1: missing Markdown anchor: docs/agents/development.md#skills-architecture",
+            result.stderr,
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()
