@@ -237,6 +237,15 @@ test('历史阶段详情已加载但没有投影记录时展示空态', () => {
   expect(screen.getByText('暂无子步骤记录')).toBeInTheDocument();
 });
 
+test('不展示后端忽略的不可识别消息计数', () => {
+  renderStage(stage({
+    ignoredMessageCount: 2,
+    messagesComplete: true,
+  }));
+
+  expect(screen.queryByText(/已忽略 .* 条不可识别消息/)).not.toBeInTheDocument();
+});
+
 test('进度产物只展示名称和摘要，不提供预览下载入口', () => {
   renderStage(
     stage({

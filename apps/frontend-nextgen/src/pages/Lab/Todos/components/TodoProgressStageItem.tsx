@@ -237,11 +237,8 @@ export function TodoProgressStageItem({
           </Button>
         ) : null}
 
-        {stage.detailsLoaded && (stage.messagesComplete === false || stage.ignoredMessageCount > 0) ? (
-          <p className="mt-2 m-0 text-[11px] text-muted-foreground">
-            {stage.messagesComplete === false ? '消息可能不完整。' : ''}
-            {stage.ignoredMessageCount ? ` 已忽略 ${stage.ignoredMessageCount} 条不可识别消息。` : ''}
-          </p>
+        {stage.detailsLoaded && stage.messagesComplete === false ? (
+          <p className="mt-2 m-0 text-[11px] text-muted-foreground">消息可能不完整。</p>
         ) : null}
       </div>
     </li>
