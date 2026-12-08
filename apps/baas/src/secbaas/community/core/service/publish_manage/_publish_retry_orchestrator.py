@@ -200,12 +200,15 @@ class PublishAttemptOrchestrator:
             )
             return False
 
-        if attempt_ordinal >= state.publish_max_retry_times:
+        if attempt_ordinal >= budget:
             await self._finalize_record_failure(
                 record=record,
                 tenant=tenant,
                 operator=operator,
-                reason=f"Retries exhausted after {attempt_ordinal} attempts",
+                reason=(
+                    f"Retries exhausted after {attempt_ordinal} "
+                    f"{'manual ' if manual else ''}attempts"
+                ),
             )
             return False
 
