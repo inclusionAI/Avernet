@@ -1,12 +1,18 @@
-import type { OverviewRunDetail } from './overviewTypes';
+import type { OverviewNodeExecution, OverviewRunDetail } from './overviewTypes';
 
-/** Full run-detail evidence only: latest attempt per node, first wins ties; missing metrics stay unknown. */
+/** One current row per node. Without a server selection, retain the legacy highest-attempt / first-tie rule. */
+export function latestRunNodes(nodes: readonly OverviewNodeExecution[]): OverviewNodeExecution[] {
+  const current = new Map<string, OverviewNodeExecution>();
+  for (const node of nodes) {
+    const previous = current.get(node.nodeId);
+    if (!previous || (!previous.serverLatest && (node.serverLatest || (node.attempt ?? 0) > (previous.attempt ?? 0))))
+      current.set(node.nodeId, node);
+  }
+  return [...current.values()];
+}
+
 export function summarizeWorkflowRun({ run, nodes }: OverviewRunDetail) {
-  const byId = new Map<string, (typeof nodes)[number]>();
-  for (const node of nodes)
-    if (!byId.has(node.nodeId) || (node.attempt ?? 0) > (byId.get(node.nodeId)?.attempt ?? 0))
-      byId.set(node.nodeId, node);
-  const latest = [...byId.values()];
+  const latest = latestRunNodes(nodes);
   const hasNodes = latest.length > 0;
   return {
     nodes: latest,
