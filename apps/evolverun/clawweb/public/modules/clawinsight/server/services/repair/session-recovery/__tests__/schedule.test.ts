@@ -175,7 +175,7 @@ it('uses the due index and never scans Task JSON after full cutover', async () =
   expect(await scan.next()).toEqual([]);
   const due = queries.mock.calls.find(([sql]) => sql.includes('next_check_at_ms <= ?'))!;
   const plan = await f.db.query<{ detail: string }>('EXPLAIN QUERY PLAN ' + due[0], due[1]);
-  expect(plan.some(row => row.detail.includes('idx_recovery_schedule_due'))).toBe(true);
+  expect(plan.some(row => row.detail.includes('idx_recovery_schedule_kind_due'))).toBe(true);
   expect(plan.some(row => row.detail.includes('TEMP B-TREE'))).toBe(false);
   expect(queries.mock.calls.filter(([sql]) => sql.includes('FROM ce_tasks')).every(([sql]) => sql.includes('task_id = ?'))).toBe(true);
 });
@@ -319,7 +319,7 @@ it('preserves legacy maintenance when quota configuration is invalid and routing
 });
 
 
-it('moves failed policy-dependent checks aside so later rounds can clean up terminal tasks', async () => {
+it('cleans up terminal tasks in the same round despite a backlog of policy-dependent failures', async () => {
   const f = await fixture();
   for (let i = 0; i < 101; i++) {
     const waiting = task(`a-${String(i).padStart(3, '0')}`);
@@ -339,7 +339,7 @@ it('moves failed policy-dependent checks aside so later rounds can clean up term
   const service = new SessionRecoveryTaskService({ controlPlaneEnvironment: 'pre', tasks: f.tasks, agent,
     notifier: { notify: vi.fn() }, reporter: { report: vi.fn() }, observationMs: 60_000 });
   await service.maintenance();
-  expect(await f.tasks.schedule.row(value.taskId)).toBeDefined();
+  expect(await f.tasks.schedule.row(value.taskId)).toBeUndefined();
   await service.maintenance();
   expect(await f.tasks.schedule.row(value.taskId)).toBeUndefined();
   expect(await f.tasks.find('a-000')).toMatchObject({ status: 'waiting_effect', effectWait: { resumes: 0 } });

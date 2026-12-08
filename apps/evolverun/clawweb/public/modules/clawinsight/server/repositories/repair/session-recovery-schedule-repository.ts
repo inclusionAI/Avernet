@@ -70,11 +70,11 @@ export class SessionRecoveryScheduleRepository {
     }
   }
 
-  async due(environment: AgentControlPlaneEnvironment, cutoff: number, limit: number, cursor?: RecoveryScheduleCursor, scope = { sql: '1 = 1', params: [] as unknown[] }) {
+  async due(environment: AgentControlPlaneEnvironment, cutoff: number, limit: number, cursor?: RecoveryScheduleCursor, scope = { sql: '1 = 1', params: [] as unknown[] }, kind?: RecoveryMaintenanceKind) {
     const after = cursor ? 'AND (next_check_at_ms > ? OR (next_check_at_ms = ? AND task_id > ?))' : '';
     return this.db.query<RecoveryScheduleRow>(`SELECT * FROM insight_session_recovery_schedule
-      WHERE control_plane_env = ? AND next_check_at_ms <= ? AND ${scope.sql} ${after}
-      ORDER BY next_check_at_ms, task_id LIMIT ?`, [environment, cutoff, ...scope.params,
+      WHERE control_plane_env = ? ${kind ? 'AND maintenance_kind = ?' : ''} AND next_check_at_ms <= ? AND ${scope.sql} ${after}
+      ORDER BY next_check_at_ms, task_id LIMIT ?`, [environment, ...(kind ? [kind] : []), cutoff, ...scope.params,
       ...(cursor ? [cursor.at, cursor.at, cursor.taskId] : []), limit]);
   }
 

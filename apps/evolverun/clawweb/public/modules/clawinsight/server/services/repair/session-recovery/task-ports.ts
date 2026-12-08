@@ -13,6 +13,8 @@ export interface RecoveryAgentExecutor {
 export interface RecoveryTaskNotifier {
   /** Same card instance across request revisions; false means disabled/unconfigured. */
   notifyOwnerRequest?(input: { task: RecoveryStoredTask; updateOnly: boolean }): Promise<boolean>;
+  /** Idempotent partial update of an existing card, independent of current notification settings. */
+  notifyOwnerRequestExpired?(taskId: string): Promise<boolean>;
   /** False means notification is disabled; do not record a delivery attempt. */
   notify(input: { ownerId: string; botId: string; targetEnvironment: RecoveryRequest["target"]["env"];
     taskId: string; sessionKey: string; kind: "plan" | "result"; summary: string; handoff?: RecoveryOwnerHandoffContent; effect?: RecoveryJudgment["effect"] }): Promise<boolean>;
