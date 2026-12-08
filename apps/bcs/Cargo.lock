@@ -1864,11 +1864,13 @@ dependencies = [
  "bcs-domain",
  "bcs-service-api",
  "bcs-test-support",
+ "bcs-tracing-api",
  "mysql_async",
  "serde_json",
  "sha2",
  "tokio",
  "tracing",
+ "tracing-subscriber",
 ]
 
 [[package]]

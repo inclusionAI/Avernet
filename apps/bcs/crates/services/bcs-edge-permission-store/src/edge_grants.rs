@@ -222,6 +222,12 @@ impl EdgeGrantRepoPort for DbEdgeGrantStore {
                 ),
             )
             .await?;
+        tracing::info!(target: "bcs_edge_grants", operation = "insert_grant", env = %env,
+            from_id = %from_id, to_id = %to_id, grant_kind = grant_kind_str(grant_kind), grant_ref_id,
+            status = edge_status_str(status), policy = originator_policy_type_str(originator_policy_type),
+            rules_present = rules.is_some(), policy_data_present = originator_policy_data.is_some(),
+            traceId = %edge_trace_id(), affected_rows = result.affected_rows,
+            change = "unknown", result = "committed", "edge grant upsert committed");
         if let Some(id) = result.last_insert_id {
             if id != 0 {
                 return Ok(id);
@@ -266,7 +272,11 @@ impl EdgeGrantRepoPort for DbEdgeGrantStore {
                 vec![DbValue::from(edge_id), DbValue::from(env)],
             ),
         )
-        .await
+        .await?;
+        tracing::info!(target: "bcs_edge_grants", operation = "revoke_grant", env,
+            edge_id, traceId = %edge_trace_id(), status = "revoked", change = "unknown",
+            result = "committed", "edge grant revoke committed");
+        Ok(())
     }
 
 

@@ -199,3 +199,17 @@ Card fields) are retained after credential redaction, not reconstructed from
 normalized application commands. Invalid JSON is explicitly omitted; successful
 requests emit no payload. The existing response envelope and admission behavior
 are unchanged. See `docs/observability/request-operation-logging.md` in BCS.
+
+
+## Provider-admin directed relationship routes
+
+GET/PUT `/api/v1/collaboration/edges/directed/{from_bot_id}/{to_bot_id}` and POST
+its `/revoke` action use the injected `DirectedEdgeService`. These bodyless
+Provider-admin routes do not require a Gateway Principal or Human invite code;
+they authenticate through the application, never through anonymous fallback.
+Environment is server-owned. GET exposes only effectiveness, PUT/revoke expose
+status/outcome, and no response exposes database IDs. Ingress selects one trace
+ID (retaining an existing HTTP trace, otherwise generating one); response,
+application and store share it. A missing service fails closed (500); the SQL
+bootstrap mounts the real service, while legacy memory-only assembly does not
+pretend to support an atomic SQL relationship store.

@@ -1,6 +1,6 @@
 # 单向关系管理 REST 接口
 
-配套 [spec](spec.md)。本文是本期实施接口契约，尚未实现；default 补建与边写入的同事务要求、两层日志见 spec §0.2–§0.3。双向关系使用 `/edges/bidirectional`，另行说明。
+配套 [spec](spec.md)。本文是本期实施接口契约，实现及验证进度见 [plan.md](plan.md)；default 补建与边写入的同事务要求、两层日志见 spec §0.2–§0.3。双向关系使用 `/edges/bidirectional`，另行说明。
 
 ## 1. 公共约定
 

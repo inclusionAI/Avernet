@@ -85,6 +85,16 @@ registration. Every response carries `Cache-Control: no-store`. See the
 [implementation spec](../specs/2026-09-22-bot-self-lookup/spec.md) for isolation,
 legacy nullable fields, error handling, and database cost.
 
+Provider-admin directed relationship GET/PUT and POST revoke are defined in
+`v1/internal/directed-edges.yaml` under `/api/v1/collaboration/edges/directed`.
+They authenticate the Provider directly rather than requiring a Gateway Principal,
+accept no body or client env, and return the standard V1 envelope. GET returns
+only relationship effectiveness (not final admission), while PUT/revoke describe
+the current-direction mutation. Retired Bots may be queried/revoked but not
+granted/reactivated. These routes generate an ingress traceId when the network
+tracer supplied none, and propagate that single ID to service and DAL logs.
+See [directed REST details](../specs/2026-12-03-directed-default-edge/directed-rest-api.md).
+
 The current public OpenAPI contract contains 75 operations: 70
 collaboration operations below `/openapi/v1/collaboration/**` and 5 auth
 operations below `/openapi/v1/auth/**`. Collaboration operations span Bot,

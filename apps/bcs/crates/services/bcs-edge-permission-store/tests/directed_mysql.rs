@@ -1,0 +1,126 @@
+//! Real MySQL gate; requires a fresh disposable BCS_TEST_MYSQL_URL database.
+//! Uses the full production migration chain, never a test-only replacement schema.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+use std::sync::{Arc, atomic::{AtomicUsize, Ordering}};
+use async_trait::async_trait;
+use bcs_db_api::{DbPlugin, DbSqlFlavor, DbStatement, DbValue, DbResult, DbRow, DbExecuteResult,
+    DbTransactionStep, DbTransactionStepResult, DbHealth};
+use bcs_edge_permission_store::DbDirectedEdgeStore;
+use bcs_service_api::{ServiceError, port::repo::directed_edge::DirectedEdgeRepoPort, types::directed_edge::*};
+#[path = "../../../test-support/authority_mysql_chain.rs"]
+mod mysql_chain;
+
+fn command(from: &str, to: &str) -> DirectedEdgeCommand {
+    DirectedEdgeCommand { from_bot_id: from.into(), to_bot_id: to.into(), provider_id: "P".into(),
+        request_id: "mysql-request".into(), trace_id: "mysql-trace".into() }
+}
+async fn exec(db: &dyn DbPlugin, sql: &str, params: Vec<DbValue>) {
+    db.execute(DbStatement::with_params(sql, params)).await.unwrap();
+}
+async fn count(db: &dyn DbPlugin, table: &str) -> i64 {
+    db.query(DbStatement::new(format!("SELECT COUNT(*) AS n FROM {table}"))).await.unwrap()[0].get_i64("n").unwrap().unwrap()
+}
+struct SharedSnapshot {
+    inner: Arc<dyn DbPlugin>,
+    reads: AtomicUsize,
+    barrier: tokio::sync::Barrier,
+}
+#[async_trait]
+impl DbPlugin for SharedSnapshot {
+    async fn query(&self, s: DbStatement) -> DbResult<Vec<DbRow>> { self.inner.query(s).await }
+    async fn execute(&self, s: DbStatement) -> DbResult<DbExecuteResult> { self.inner.execute(s).await }
+    async fn health_check(&self) -> DbResult<DbHealth> { self.inner.health_check().await }
+    async fn transaction(&self, steps: Vec<DbTransactionStep>) -> DbResult<Vec<DbTransactionStepResult>> {
+        let snapshot = steps.len() == 3;
+        let result = self.inner.transaction(steps).await?;
+        if snapshot && self.reads.fetch_add(1, Ordering::SeqCst) < 2 { self.barrier.wait().await; }
+        Ok(result)
+    }
+}
+
+#[tokio::test]
+#[ignore = "requires isolated EMPTY BCS_TEST_MYSQL_URL; applies full migration chain"]
+async fn mysql_directed_atomic_lifecycle_and_concurrency() {
+    let fixture = mysql_chain::MysqlConformanceDb::open_empty().await;
+    fixture.apply_full_migration_chain().await;
+    let db = fixture.plugin.clone();
+    for (id, provider) in [("A", "P"), ("B", "P"), ("C", "foreign"), ("D", "P"), ("E", "P")] {
+        exec(db.as_ref(), "INSERT INTO bcs_bots (bot_uuid,env,name,provider_id,provider_bot_ref) VALUES (?,'test',?,?,?)",
+            vec![id.into(), id.into(), provider.into(), id.into()]).await;
+    }
+    let store = DbDirectedEdgeStore::new(db.clone(), DbSqlFlavor::Mysql, "test".into());
+    let ab = command("A", "B"); let ba = command("B", "A");
+    assert_eq!(store.execute(&ab, DirectedEdgeAction::Get).await.unwrap().state, DirectedEdgeState::Absent);
+    assert_eq!(store.execute(&ab, DirectedEdgeAction::Revoke).await.unwrap().outcome, Some(DirectedEdgeOutcome::Absent));
+    assert_eq!(count(db.as_ref(), "permission_profiles").await, 0);
+
+    exec(db.as_ref(), "CREATE TRIGGER directed_fail_edge BEFORE INSERT ON edge_grants FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='test-edge-write-failure'", vec![]).await;
+    assert!(store.execute(&ab, DirectedEdgeAction::Grant).await.is_err());
+    assert_eq!(count(db.as_ref(), "permission_profiles").await, 0, "default must roll back with failed edge");
+    assert_eq!(count(db.as_ref(), "edge_grants").await, 0);
+    exec(db.as_ref(), "DROP TRIGGER directed_fail_edge", vec![]).await;
+    assert_eq!(store.execute(&ab, DirectedEdgeAction::Grant).await.unwrap().outcome, Some(DirectedEdgeOutcome::Created));
+    assert_eq!(store.execute(&ab, DirectedEdgeAction::Grant).await.unwrap().outcome, Some(DirectedEdgeOutcome::Unchanged));
+    assert_eq!(store.execute(&ba, DirectedEdgeAction::Get).await.unwrap().state, DirectedEdgeState::Absent);
+    assert_eq!(count(db.as_ref(), "permission_profiles").await, 1);
+    exec(db.as_ref(), "UPDATE permission_profiles SET rules_template='[]',revision=8,digest='custom' WHERE bot_id='B' AND env='test'", vec![]).await;
+    assert_eq!(store.execute(&ab, DirectedEdgeAction::Revoke).await.unwrap().outcome, Some(DirectedEdgeOutcome::Revoked));
+    assert_eq!(store.execute(&ab, DirectedEdgeAction::Revoke).await.unwrap().outcome, Some(DirectedEdgeOutcome::Unchanged));
+    assert_eq!(store.execute(&ab, DirectedEdgeAction::Grant).await.unwrap().outcome, Some(DirectedEdgeOutcome::Reactivated));
+    let row = db.query(DbStatement::new("SELECT revision,rules_template,digest FROM permission_profiles WHERE bot_id='B' AND env='test'")).await.unwrap().remove(0);
+    assert_eq!(row.get_i64("revision").unwrap(), Some(8));
+    assert_eq!(row.get_string("rules_template").unwrap().as_deref(), Some("[]"));
+    assert_eq!(row.get_string("digest").unwrap().as_deref(), Some("custom"));
+
+    for action in [DirectedEdgeAction::Get, DirectedEdgeAction::Grant, DirectedEdgeAction::Revoke] {
+        assert!(matches!(store.execute(&command("A","C"), action).await, Err(ServiceError::Forbidden(_))));
+    }
+    exec(db.as_ref(), "UPDATE edge_grants SET rules='[]',status='revoked' WHERE from_id='A' AND to_id='B'", vec![]).await;
+    for action in [DirectedEdgeAction::Get, DirectedEdgeAction::Grant, DirectedEdgeAction::Revoke] {
+        assert!(matches!(store.execute(&ab, action).await, Err(ServiceError::InternalError(_))));
+    }
+    exec(db.as_ref(), "UPDATE edge_grants SET rules=NULL WHERE from_id='A' AND to_id='B'", vec![]).await;
+    store.execute(&ab, DirectedEdgeAction::Grant).await.unwrap();
+    store.execute(&ba, DirectedEdgeAction::Grant).await.unwrap();
+    exec(db.as_ref(), "UPDATE bcs_bots SET is_deleted=1 WHERE bot_uuid='B' AND env='test'", vec![]).await;
+    assert!(matches!(store.execute(&ab, DirectedEdgeAction::Grant).await, Err(ServiceError::Forbidden(_))));
+    assert_eq!(store.execute(&ab, DirectedEdgeAction::Revoke).await.unwrap().outcome, Some(DirectedEdgeOutcome::Revoked));
+    assert_eq!(store.execute(&ba, DirectedEdgeAction::Get).await.unwrap().state, DirectedEdgeState::Approved);
+    store.execute(&ba, DirectedEdgeAction::Revoke).await.unwrap();
+
+    let shared = Arc::new(SharedSnapshot { inner: db.clone(), reads: AtomicUsize::new(0), barrier: tokio::sync::Barrier::new(2) });
+    let concurrent = DbDirectedEdgeStore::new(shared, DbSqlFlavor::Mysql, "test".into());
+    let de = command("D", "E");
+    let (one, two) = tokio::join!(concurrent.execute(&de, DirectedEdgeAction::Grant), concurrent.execute(&de, DirectedEdgeAction::Grant));
+    let outcomes = [one.unwrap().outcome.unwrap(), two.unwrap().outcome.unwrap()];
+    assert!(outcomes.contains(&DirectedEdgeOutcome::Created));
+    assert!(outcomes.contains(&DirectedEdgeOutcome::Unchanged));
+    assert_eq!(count(db.as_ref(), "permission_profiles").await, 3);
+    assert_eq!(count(db.as_ref(), "edge_grants").await, 3);
+    store.execute(&de, DirectedEdgeAction::Revoke).await.unwrap();
+    for initial in [DirectedEdgeState::Approved, DirectedEdgeState::Revoked] {
+        store.execute(&de, DirectedEdgeAction::Grant).await.unwrap();
+        if initial == DirectedEdgeState::Revoked { store.execute(&de, DirectedEdgeAction::Revoke).await.unwrap(); }
+        let shared = Arc::new(SharedSnapshot { inner: db.clone(), reads: AtomicUsize::new(0), barrier: tokio::sync::Barrier::new(2) });
+        let racing = DbDirectedEdgeStore::new(shared, DbSqlFlavor::Mysql, "test".into());
+        let (grant, revoke) = tokio::join!(racing.execute(&de, DirectedEdgeAction::Grant), racing.execute(&de, DirectedEdgeAction::Revoke));
+        let grant = grant.unwrap(); let revoke = revoke.unwrap();
+        match store.execute(&de, DirectedEdgeAction::Get).await.unwrap().state {
+            DirectedEdgeState::Approved => {
+                assert_eq!(grant.outcome, Some(DirectedEdgeOutcome::Reactivated));
+                assert_eq!(revoke.outcome, Some(if initial == DirectedEdgeState::Approved { DirectedEdgeOutcome::Revoked } else { DirectedEdgeOutcome::Unchanged }));
+            }
+            DirectedEdgeState::Revoked => {
+                assert_eq!(revoke.outcome, Some(DirectedEdgeOutcome::Revoked));
+                assert_eq!(grant.outcome, Some(if initial == DirectedEdgeState::Approved { DirectedEdgeOutcome::Unchanged } else { DirectedEdgeOutcome::Reactivated }));
+            }
+            DirectedEdgeState::Absent => panic!("existing edge disappeared"),
+        }
+        store.execute(&de, DirectedEdgeAction::Revoke).await.unwrap();
+    }
+    for c in [&ab, &ba, &de] {
+        assert_eq!(store.execute(c, DirectedEdgeAction::Get).await.unwrap().state, DirectedEdgeState::Revoked);
+    }
+    drop(concurrent); drop(store); drop(db);
+    fixture.close().await;
+}

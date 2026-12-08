@@ -248,3 +248,32 @@ database with `mysql_reciprocal_candidate_read_budget`):
   mirror fails the check. If a pre-atomic Connect writer left only the pending
   forward, rejection/cancellation closes that row alone. No mirror or grant is
   created, approval still fails, and either party can make a fresh request.
+
+## Directed default-profile management
+
+`DbDirectedEdgeStore` implements `DirectedEdgeRepoPort` for one injected environment.
+A read-only snapshot validates both Bot Provider identities (including retained
+retired identities), the active target default and the complete managed edge
+shape. GET never seeds profiles. PUT serializes on the two Bot rows in stable
+order, rechecks identity/lifecycle, then creates a missing target default and the
+single directed edge in ONE transaction. Existing defaults are never overwritten.
+Query-result guards fail inside the transaction; ordinary INSERT/checked updates
+never silently repair malformed historical rows. Revoke is allowed on retired
+Bots, does not create profiles, and affects only the managed direction.
+
+Healthy GET uses one transaction with three SELECTs. Mutation uses that preflight
+plus one guarded write transaction, at most 16 statements per attempt in the
+current plan. At most three attempts retry duplicate-key/condition failures and local
+query-result guard InvalidInput rollbacks only (as in authority management);
+unknown backend/commit outcomes are not retried. Preflight cardinality reads cap
+Bot/default/managed-edge results at 3/2/2 respectively, enough to reject duplicate
+or malformed state without unbounded scans. MySQL locking/contention still needs
+its own integration verification; SQLite counts are not an EXPLAIN result.
+
+`bcs_edge_grants` emits committed details only after the corresponding transaction
+returns successfully. New directed operations carry ingress trace/request/Provider
+context. Existing `DbEdgeGrantStore` upsert, unconditional/conditional revoke and
+relation revoke also emit this target; unobservable old before-state is `unknown`,
+not a fabricated created/reactivated outcome. Authority composites and Bot-store
+lifecycle SQL do not all pass this boundary; this is not a claim of CDC/full-table
+coverage. Application-external SQL cannot be captured here.

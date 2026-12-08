@@ -735,7 +735,7 @@ impl BcsServer {
             group_session_secret_access.clone(),
         )
         .await?;
-        let (openapi_v1, internal_bot_attributes_service) = build_openapi_v1_state(
+        let (mut openapi_v1, internal_bot_attributes_service) = build_openapi_v1_state(
             &config,
             card_changes.clone(),
             invite_token_secret.clone(),
@@ -768,6 +768,14 @@ impl BcsServer {
             bot_authority.core.clone(),
             edge_grant_store.clone(),
         );
+
+        let directed_repo = Arc::new(bcs_edge_permission_store::DbDirectedEdgeStore::new(
+            db_plugin.clone(), db_flavor, bot_authority_env.clone(),
+        ));
+        let directed_core = Arc::new(bcs_edge_permission::DirectedEdgeCore::new(directed_repo));
+        openapi_v1.directed_edge_service = Some(Arc::new(bcs_edge_permission::DirectedEdgeManagement::new(
+            provider_core.clone(), directed_core, bot_authority_env.clone(),
+        )));
 
         // Build services bundle
         let message_flow = maybe_wrap_message_flow(&config, message_flow);

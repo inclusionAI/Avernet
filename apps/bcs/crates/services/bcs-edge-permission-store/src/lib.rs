@@ -67,3 +67,6 @@ pub use friend_queries::friend_peers_cte;
 
 #[cfg(test)]
 mod tests;
+
+mod directed;
+pub use directed::DbDirectedEdgeStore;

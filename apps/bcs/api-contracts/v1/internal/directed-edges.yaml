@@ -1,0 +1,134 @@
+DirectedEdgePath:
+  parameters:
+    - $ref: '#/FromBot'
+    - $ref: '#/ToBot'
+  get:
+    operationId: get_directed_edge
+    tags: ["Collaboration / Directed Edges"]
+    summary: Query whether this directed default-profile relationship is effective.
+    description: >-
+      Requires the Provider that owns both Bots in the server environment.
+      Revoked and absent relationships both return effective=false. This is not
+      admission.allowed; a retired Bot may still have an effective relationship.
+      Querying never creates a default profile or changes an edge. No env query
+      parameter, Gateway Principal or request body is required.
+    x-avernet-security: {}
+    security: [{ProviderAdminBearer: []}]
+    responses:
+      '200':
+        description: The current direction only; no internal edge ID or reverse state.
+        content:
+          application/json:
+            schema: {$ref: '#/EffectiveEnvelope'}
+      '400': {$ref: '#/InvalidRequest'}
+      '401': {$ref: '#/Unauthenticated'}
+      '403': {$ref: '#/Forbidden'}
+      '500': {$ref: '../shared.yaml#/InternalErrorResponse'}
+  put:
+    operationId: grant_directed_edge
+    tags: ["Collaboration / Directed Edges"]
+    summary: Establish or reactivate this directed relationship immediately.
+    description: >-
+      Requires one active Provider-admin credential owning both Bots. Retired
+      endpoints cannot be granted or reactivated. The target default profile is
+      created only if missing, in the SAME transaction as the edge write; an
+      existing profile is not overwritten. Does not create the reverse edge.
+      No request body or env query parameter. Invalid legacy rows are not repaired.
+    x-avernet-security: {}
+    security: [{ProviderAdminBearer: []}]
+    responses: &MutationResponses
+      '200':
+        description: Committed mutation or a business-idempotent unchanged result.
+        content:
+          application/json:
+            schema: {$ref: '#/MutationEnvelope'}
+      '400': {$ref: '#/InvalidRequest'}
+      '401': {$ref: '#/Unauthenticated'}
+      '403': {$ref: '#/Forbidden'}
+      '500': {$ref: '../shared.yaml#/InternalErrorResponse'}
+
+RevokeDirectedEdgePath:
+  parameters:
+    - $ref: '#/FromBot'
+    - $ref: '#/ToBot'
+  post:
+    operationId: revoke_directed_edge
+    tags: ["Collaboration / Directed Edges"]
+    summary: Revoke this direction without physically deleting its record.
+    description: >-
+      Requires the Provider owning both Bots; retired endpoints may be revoked.
+      No request body or env query parameter. Does not create a profile, revoke
+      the reverse direction, or revoke other profile/rules grants. Repeated revoke
+      and absent relationships succeed without changing authorization. Other
+      authorizations may still permit calls after this relationship is revoked.
+    x-avernet-security: {}
+    security: [{ProviderAdminBearer: []}]
+    responses: *MutationResponses
+
+FromBot:
+  name: from_bot_id
+  in: path
+  required: true
+  schema: {type: string, minLength: 1, maxLength: 256}
+  description: BCS Bot ID of the caller, distinct from to_bot_id; not a provider_bot_ref.
+ToBot:
+  name: to_bot_id
+  in: path
+  required: true
+  schema: {type: string, minLength: 1, maxLength: 256}
+  description: BCS Bot ID of the target, whose default profile is referenced.
+
+EffectiveEnvelope:
+  type: object
+  required: [code, message, data, request_id]
+  properties:
+    code: {const: 20000}
+    message: {type: string}
+    request_id: {$ref: '../shared.yaml#/RequestId'}
+    traceId: {$ref: '../shared.yaml#/TraceId'}
+    data:
+      type: object
+      additionalProperties: false
+      required: [from_bot_id, to_bot_id, env, effective]
+      properties:
+        from_bot_id: {type: string}
+        to_bot_id: {type: string}
+        env: {type: string, description: Server-selected environment.}
+        effective: {type: boolean}
+MutationEnvelope:
+  type: object
+  required: [code, message, data, request_id]
+  properties:
+    code: {const: 20000}
+    message: {type: string}
+    request_id: {$ref: '../shared.yaml#/RequestId'}
+    traceId: {$ref: '../shared.yaml#/TraceId'}
+    data:
+      type: object
+      additionalProperties: false
+      required: [from_bot_id, to_bot_id, env, status, outcome]
+      properties:
+        from_bot_id: {type: string}
+        to_bot_id: {type: string}
+        env: {type: string, description: Server-selected environment.}
+        status: {type: string, enum: [approved, revoked, absent]}
+        outcome: {type: string, enum: [created, reactivated, revoked, unchanged, absent]}
+
+InvalidRequest:
+  description: Invalid or identical Bot identifiers, or a missing endpoint in the server environment.
+  x-error-codes: [invalid_request]
+  content:
+    application/json:
+      schema: {$ref: '../shared.yaml#/ErrorEnvelope'}
+Unauthenticated:
+  description: Missing or invalid Provider-admin credentials, or a disabled Provider.
+  x-error-codes: [unauthenticated]
+  content:
+    application/json:
+      schema: {$ref: '../shared.yaml#/ErrorEnvelope'}
+Forbidden:
+  description: The Provider does not own both endpoints, a live binding is disabled, or PUT targets a retired Bot.
+  x-error-codes: [forbidden]
+  content:
+    application/json:
+      schema: {$ref: '../shared.yaml#/ErrorEnvelope'}
