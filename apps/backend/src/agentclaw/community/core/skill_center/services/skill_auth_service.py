@@ -10,6 +10,18 @@ from typing import Any
 
 from injector import inject
 
+from agentclaw.community.core.bot_management.addressing import BotAddressResolver
+from agentclaw.community.core.bot_management.errors import (
+    BotAddressNotFoundError,
+    BotLookupAmbiguousError,
+)
+from agentclaw.community.core.repository.protocols.bot import BotRepository
+from agentclaw.community.core.skill_center.default_skill_allowlist import (
+    DefaultSkillAllowlistConfig,
+    DefaultSkillEligibility,
+    UNRESTRICTED,
+    is_platform_default_view,
+)
 from agentclaw.community.core.mcp.services.auth_service import MCPAuthService
 from agentclaw.community.core.repository.protocols.skill_center import (
     SkillRepository,
@@ -43,12 +55,16 @@ class SkillAuthService(SkillAuthServiceProtocol):
         skill_version_repo: SkillVersionRepositoryProtocol,
         mcp_center: MCPCenterPlugin,
         mcp_auth_service: MCPAuthService,
+        default_skill_allowlist: DefaultSkillAllowlistConfig = None,
+        bot_repo: BotRepository = None,
     ):
         self.skill_repo = skill_repo
         self.skill_set_repo = skill_set_repo
         self.skill_version_repo = skill_version_repo
         self.mcp_center = mcp_center
         self.mcp_auth_service = mcp_auth_service
+        self._default_skill_allowlist = default_skill_allowlist
+        self._bot_repo = bot_repo
 
     # ----------------------------------------------------------
     # 内部方法
@@ -263,8 +279,23 @@ class SkillAuthService(SkillAuthServiceProtocol):
     # Bot 级别
     # ----------------------------------------------------------
 
+    def _resolve_bot_owner(self, bot_id: str, user_id: str) -> str:
+        if self._bot_repo is None:
+            return ""
+
+        resolver = BotAddressResolver(self._bot_repo)
+        try:
+            try:
+                address = resolver.resolve(bot_id=bot_id, legacy_owner_id=user_id)
+            except BotAddressNotFoundError:
+                # A collaborator's staff ID need not match the Bot's locator.
+                address = resolver.resolve(bot_id=bot_id, allow_unique_bot_id=True)
+        except (BotAddressNotFoundError, BotLookupAmbiguousError):
+            return ""
+        return address.current_owner_id
+
     def _collect_bot_mcp_codes(
-        self, bot_id: str
+        self, bot_id: str, *, user_id: str
     ) -> tuple[list[dict], list[str]]:
         """获取 bot 下所有 skill_set 并汇总去重的 MCP server_code。
 
@@ -274,6 +305,7 @@ class SkillAuthService(SkillAuthServiceProtocol):
 
         Args:
             bot_id: Bot 标识 (对应 ac_skill_set.bolt_id)
+            user_id: 发起查询或申请的用户工号
 
         Returns:
             (skill_sets, all_server_codes)
@@ -286,6 +318,14 @@ class SkillAuthService(SkillAuthServiceProtocol):
         skill_sets = self.skill_set_repo.list_all(bolt_id=bot_id)
         if not skill_sets:
             raise ValueError(f"No skill_set found for bot: {bot_id}")
+
+        eligibility = UNRESTRICTED
+        if self._default_skill_allowlist is not None and any(map(is_platform_default_view, skill_sets)):
+            snapshot = self._default_skill_allowlist.load()
+            if snapshot.rules:
+                eligibility = DefaultSkillEligibility(
+                    snapshot, self._resolve_bot_owner(bot_id, user_id)
+                )
 
         seen: set[str] = set()
         all_codes: list[str] = []
@@ -303,6 +343,8 @@ class SkillAuthService(SkillAuthServiceProtocol):
 
             # 路径 2: skill_set 内 skill 的 mcp_dependencies
             skills = self.skill_set_repo.get_skills_in_set(ss_id)
+            if eligibility.snapshot.rules and is_platform_default_view(ss):
+                skills = [skill for skill in (skills or []) if eligibility.is_allowed(int(skill["id"]))]
             for sk in (skills or []):
                 for code in self._effective_server_codes(sk):
                     if code not in seen:
@@ -331,7 +373,7 @@ class SkillAuthService(SkillAuthServiceProtocol):
                 }
             }
         """
-        _skill_sets, server_codes = self._collect_bot_mcp_codes(bot_id)
+        _skill_sets, server_codes = self._collect_bot_mcp_codes(bot_id, user_id=user_id)
 
         if not server_codes:
             return {
@@ -395,7 +437,7 @@ class SkillAuthService(SkillAuthServiceProtocol):
             }
         """
 
-        _skill_sets, server_codes = self._collect_bot_mcp_codes(bot_id)
+        _skill_sets, server_codes = self._collect_bot_mcp_codes(bot_id, user_id=user_id)
 
         if not server_codes:
             return {

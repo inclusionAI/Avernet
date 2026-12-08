@@ -28,6 +28,12 @@ alongside its file, line, and rule, so authors can locate and remove it without
 leaking the complete credential into terminal or CI logs. This check is always
 enabled and is independent of the lint/test mode below.
 
+Use explicit dummy placeholders (for example `dummy`) for test credentials,
+not realistic-looking fixed secrets. JavaScript/TypeScript zero-argument
+member calls are runtime references only when they occupy the complete
+assignment value; literal arguments, fallbacks and concatenations do not
+receive that exemption. Recognizable provider tokens remain blocked.
+
 By default the pre-push hook runs in **lint-only** mode: for changed Python
 modules it runs the fast `python_sast_local.sh` SAST/lint gate, but skips the
 heavier unit tests, changed-line coverage, and Singlebox E2E. Set
@@ -87,7 +93,12 @@ owns a Backend job. The dedicated workflow has no `on.paths` filter: every
 matching `pull_request`/`push` event creates the workflow and its
 `Backend unit tests` job, the change-detection step always runs, and only the
 setup/test/upload steps are skipped when no Backend-relevant path changed; the
-detection job then reports success. BCS-only edits to the shared workflow
+detection job then reports success. Backend-relevant paths include
+`apps/backend/`, `apps/evolution/`, `packages/genome-contracts/`, the Legacy
+Skill compatibility entrypoint and the dedicated Backend workflow. The workflow
+pathspec regression tests live in
+`singlebox/ci/tests/test_unit_test_workflow_diff.py`.
+BCS-only edits to the shared workflow
 therefore do not run full Backend tests, while Backend workflow edits still run
 the unchanged gate.
 

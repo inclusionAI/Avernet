@@ -51,7 +51,11 @@ export function TodoBoard({
         id: 'title',
         header: '标题',
         width: '28%',
-        cell: (todo) => <p className="m-0 truncate text-sm font-medium text-foreground">{todo.title}</p>,
+        cell: (todo) => (
+          <p className="m-0 truncate text-sm font-medium text-foreground" title={todo.title}>
+            {todo.title}
+          </p>
+        ),
       },
       {
         id: 'status',

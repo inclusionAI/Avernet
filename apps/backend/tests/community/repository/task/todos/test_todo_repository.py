@@ -155,6 +155,23 @@ def test_same_dima_source_in_another_space_is_allowed(db):
         assert session.query(TodoSourceBindingModel).count() == 2
 
 
+def test_imported_source_item_ids_are_scoped_to_requested_space(db):
+    repo = TodoRepository(db)
+    _create(repo, source=_source(item_id="item-1"))
+    _create(repo, space_id=8, source=_source(item_id="item-2"))
+
+    assert repo.get_imported_source_item_ids(
+        space_id=7,
+        source_type="dima",
+        source_item_ids=("item-1", "item-2"),
+    ) == {"item-1"}
+    assert repo.get_imported_source_item_ids(
+        space_id=8,
+        source_type="dima",
+        source_item_ids=("item-1", "item-2"),
+    ) == {"item-2"}
+
+
 def test_source_binding_duplicate_race_rolls_back_new_todo(db, monkeypatch):
     repo = TodoRepository(db)
     existing = _create(repo, source=_source())
@@ -179,7 +196,7 @@ def test_source_binding_duplicate_race_rolls_back_new_todo(db, monkeypatch):
         assert session.query(TodoSourceBindingModel).count() == 1
 
 
-def test_list_todos_filters_status_search_bot_and_paginates_in_database(db):
+def test_list_todos_filters_status_search_title_and_paginates_in_database(db):
     repo = TodoRepository(db)
     first = _create(repo, title="Alpha", bot_name="Research Bot")
     second = _create(
@@ -205,7 +222,7 @@ def test_list_todos_filters_status_search_bot_and_paginates_in_database(db):
         page_size=1,
     )
 
-    assert page.total == 2
+    assert page.total == 1
     assert page.items == (repo.get_todo(todo_id=first.todo_id),)
 
 

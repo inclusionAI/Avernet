@@ -31,7 +31,7 @@ export function RecordTime({ value }: { value: string | null }) {
 function Field({ label, value, emphasis = false }: { label: string; value: string | null; emphasis?: boolean }) {
   return <div><dt>{label}</dt><dd className={emphasis ? 'confidence' : undefined}>{value ?? '—'}</dd></div>;
 }
-export function DiagnosisRecord({ item, open, toggle }: { item: DiagnosisItem; open: boolean; toggle: () => void }) {
+export function DiagnosisRecord({ item, recoveryEnabled, open, toggle }: { item: DiagnosisItem; recoveryEnabled?: boolean; open: boolean; toggle: () => void }) {
   const detailId = useId();
   const [copyMessage, setCopyMessage] = useState('');
   const title = getDiagnosisTitle(item);
@@ -44,12 +44,12 @@ export function DiagnosisRecord({ item, open, toggle }: { item: DiagnosisItem; o
   return <article className={`record ${open ? 'expanded' : ''}`}>
     <button type="button" onClick={toggle} aria-expanded={open} aria-controls={detailId} className={`record-summary${open ? '' : ' diagnosis-summary'}`}>
       {!open ? <>
-        <span className="diagnosis-session"><span className="mono" title={item.sessionId ?? undefined}>{item.sessionId || '—'}</span>
-          <small title={displayTime(item.occurredAt)}>{displayTime(item.occurredAt).replace('（北京时间）', '')}</small></span>
         <span className="record-main"><span className={`decision-symbol ${item.decision.toLowerCase()}`}><Icon name={symbol[item.decision]} /></span>
           <span className="record-text"><strong className="record-title" title={title}>{title}</strong>
             <small className="diagnosis-impact">{item.businessDiagnosis || item.systemDiagnosis || '—'}</small></span></span>
-        <RecoveryProgress summary={item.recoverySummary} />
+        <span className="diagnosis-session"><span className="mono" title={item.sessionId ?? undefined}>{item.sessionId || '—'}</span>
+          <small title={displayTime(item.occurredAt)}>{displayTime(item.occurredAt).replace('（北京时间）', '')}</small></span>
+        <RecoveryProgress summary={item.recoverySummary} recoveryEnabled={recoveryEnabled} />
       </> : <span className="record-main">
         <span className={`decision-symbol ${item.decision.toLowerCase()}`}><Icon name={symbol[item.decision]} /></span>
         <span className="record-title" title={title}>{title}</span>

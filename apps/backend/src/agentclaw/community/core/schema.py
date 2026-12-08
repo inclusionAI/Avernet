@@ -41,6 +41,9 @@ def import_all_models() -> None:
     import side effect matters.
     """
     import agentclaw.community.plugin_api.models  # noqa: F401  ac_bots / ac_resource / ac_channel_config
+    import agentclaw.community.core.evolution_bindings.orm  # noqa: F401
+    import agentclaw.community.core.evolution_catalog.orm  # noqa: F401
+    import agentclaw.community.core.evolution_runs.orm  # noqa: F401
     import agentclaw.community.core.models  # noqa: F401  ac_skill* / ac_skill_set_mcp / ac_user_mcp_config / propagation_log / center_sync_log
     import agentclaw.community.core.skill_center.orm  # noqa: F401  ac_default_skillset_*
     import agentclaw.community.core.access.sqlite_models  # noqa: F401  ac_access_control_policy / ac_user_info
@@ -64,6 +67,8 @@ def import_all_models() -> None:
     import agentclaw.community.core.bot_dormant.sqlite_models  # noqa: F401  ac_bot_dormant_*
     import agentclaw.community.core.task_queue.repository.models  # noqa: F401  ac_task_queue
     import agentclaw.community.core.acli_clis.repository.models  # noqa: F401  ac_acli_operation
+    import agentclaw.community.core.repository.implementations.skill_center.cli_delivery_model  # noqa: F401  ac_bot_cli_delivery
+    import agentclaw.community.core.skill_center.cli_models  # noqa: F401  managed CLI state
     import agentclaw.community.core.task.repository.models  # noqa: F401  task_info / task_node / task_node_run_info / task_node_relation / task_callback
     import agentclaw.community.core.task.task_config.orm  # noqa: F401  task_config
     import agentclaw.community.core.task.forum.repository.models  # noqa: F401  ac_forum_topic / ac_forum_post

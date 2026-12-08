@@ -2,7 +2,7 @@
 .insight-monitoring .diagnosis-enrollment h2 { font-size: 19px; margin: 0; }
 .insight-monitoring .diagnosis-enrollment p { font-size: 13px; margin: 8px 0 20px; }
 .insight-monitoring .diagnosis-enrollment .settings-entry { background: #2463d9; color: white; border-radius: 7px; padding: 8px 16px; }
-.insight-monitoring :is(.diagnosis-summary, .diagnosis-columns) { grid-template-columns: clamp(215px,30%,296px) minmax(0,1fr) 152px 14px; gap: 14px; }
+.insight-monitoring :is(.diagnosis-summary, .diagnosis-columns) { grid-template-columns: minmax(0,1fr) clamp(215px,30%,296px) 152px 14px; gap: 14px; }
 .insight-monitoring .diagnosis-summary small { display: block; color: var(--sub); font-size: 12px; line-height: 1.6; margin-top: 4px; }
 .insight-monitoring .diagnosis-summary .diagnosis-impact { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; white-space: normal; }
 .insight-monitoring .diagnosis-session { min-width: 0; font-size: 12px; }
@@ -29,8 +29,8 @@
   .insight-monitoring .diagnosis-columns { display: none; }
   .insight-monitoring .diagnosis-summary { grid-template-columns: repeat(2, minmax(0,1fr)) 14px; gap: 8px; }
   .insight-monitoring .diagnosis-summary > :is(.record-main, .diagnosis-session) { grid-column: 1 / 3; }
-  .insight-monitoring .diagnosis-summary > .diagnosis-session { grid-row: 1; }
-  .insight-monitoring .diagnosis-summary > .record-main { grid-row: 2; }
+  .insight-monitoring .diagnosis-summary > .diagnosis-session { grid-row: 2; }
+  .insight-monitoring .diagnosis-summary > .record-main { grid-row: 1; }
   .insight-monitoring .diagnosis-summary > .diagnosis-progress { grid-row: 3; grid-column: 1 / 3; }
   .insight-monitoring .diagnosis-badge-label { display: block; font-size: 11px; color: var(--sub); margin-bottom: 3px; }
   .insight-monitoring .diagnosis-summary > .expand-icon { grid-column: 3; grid-row: 1; }

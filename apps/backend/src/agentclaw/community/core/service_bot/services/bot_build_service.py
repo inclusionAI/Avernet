@@ -1447,6 +1447,10 @@ class BotBuildService:
                 # earlier partial artifact, otherwise Pool active roots can
                 # expose the full repository through a stale bridge.
                 "--delete-excluded",
+                # The snapshot producer stages and commits this directory separately.
+                "--filter=P /cli",
+                "--filter=P /cli/***",
+                "--filter=H /cli",
                 *excludes,
                 *(f"--exclude=/{path}" for path in build_ignore_paths),
                 f"{source_dir}/",

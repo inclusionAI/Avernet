@@ -1,7 +1,9 @@
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/Select';
 import { managementEvents } from '@/domain/taskEscortParity/management';
 import type { ManagementEventOptions } from '@/domain/taskEscortParity/managementTypes';
+import { useId } from 'react';
 
 const booleanFields = [
   ['includeRunLink', '包含运行链接'],
@@ -22,6 +24,7 @@ export function ManagementNotificationEventOptions({
   options: Record<string, ManagementEventOptions>;
   onChange: (options: Record<string, ManagementEventOptions>) => void;
 }) {
+  const id = useId();
   function reset(event: string) {
     const next = { ...options };
     delete next[event];
@@ -37,7 +40,7 @@ export function ManagementNotificationEventOptions({
   return (
     <section aria-label="事件消息配置" className="space-y-3">
       <h4 className="font-medium">事件消息配置</h4>
-      {Array.from(new Set([...events, ...Object.keys(options)])).map((event) => {
+      {Array.from(new Set([...events, ...Object.keys(options)])).map((event, eventIndex) => {
         const option = options[event] ?? {};
         const label = managementEvents[event] ?? event;
         return (
@@ -62,18 +65,22 @@ export function ManagementNotificationEventOptions({
             </label>
             <div className="grid gap-2 sm:grid-cols-2">
               {booleanFields.map(([key, title]) => (
-                <label key={key} className="space-y-1">
-                  <span>{title}</span>
-                  <select
-                    className="h-8 w-full rounded-lg border border-input bg-background px-2"
-                    value={option[key] === undefined ? '' : String(option[key])}
-                    onChange={(e) => update(event, key, e.target.value === '' ? undefined : e.target.value === 'true')}
+                <div key={key} className="space-y-1">
+                  <span id={`${id}-${eventIndex}-${key}`}>{title}</span>
+                  <Select
+                    value={option[key] === undefined ? 'default' : String(option[key])}
+                    onValueChange={(value) => update(event, key, value === 'default' ? undefined : value === 'true')}
                   >
-                    <option value="">默认</option>
-                    <option value="true">是</option>
-                    <option value="false">否</option>
-                  </select>
-                </label>
+                    <SelectTrigger aria-labelledby={`${id}-${eventIndex}-${key}`} className="h-8">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="default">默认</SelectItem>
+                      <SelectItem value="true">是</SelectItem>
+                      <SelectItem value="false">否</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
               ))}
               {numberFields.map(([key, title]) => (
                 <label key={key} className="space-y-1">

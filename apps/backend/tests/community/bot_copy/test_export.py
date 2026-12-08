@@ -334,6 +334,42 @@ def test_skill_set_section_is_absent_when_the_source_has_none():
     assert "skill_sets" not in parsed["manifest"]
 
 
+def test_cli_export_retains_policy_default_without_a_persisted_default_set():
+    from agentclaw.community.core.skill_center.skill_set_apply import (
+        BotCapabilityScope,
+        SkillSetApplySnapshot,
+        SkillSetSnapshot,
+    )
+
+    snapshot = SkillSetApplySnapshot(
+        scope=BotCapabilityScope(
+            bot_id=_BOT_ID,
+            owner_id=_OWNER,
+            engine_type="openclaw",
+            default_engine_types=("openclaw",),
+            tenant="teamclaw",
+            env="dev",
+            platform_default_clis=frozenset({"default-cli"}),
+        ),
+        sets=(
+            SkillSetSnapshot(
+                id=1, name="CLI Set", description=None, is_default=False, is_active=True,
+                skill_ids=(), mcp_codes=(), cli_codes=("example-cli",),
+            ),
+        ),
+        skill_exclusions=frozenset(),
+        mcp_exclusions=frozenset(),
+        installed_skill_ids=frozenset(),
+        installed_mcp_codes=frozenset(),
+        platform_default_codes=frozenset({"default-mcp"}),
+        ordinary_cli_claims=frozenset({(1, "example-cli")}),
+    )
+    parsed = yaml.safe_load(_render(skill_snapshot=snapshot).document)
+    sets = parsed["manifest"]["capabilities"]["skill_sets"]
+    assert sets[0] == {"name": "default"}
+    assert sets[1]["clis"] == [{"cli_code": "example-cli"}]
+
+
 def test_workspace_is_a_reference_to_the_source_bot():
     source = dict(_SOURCE, owner_id="real_owner")
     parsed = yaml.safe_load(

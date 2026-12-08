@@ -17,7 +17,6 @@ jest.mock(
       waitForGeneration: jest.fn(),
       cancelGeneration: jest.fn(),
       applyGeneration: jest.fn(),
-      listCloneCandidates: jest.fn(),
       readClonePreview: jest.fn(),
       readBaseline: jest.fn(),
       resumeGeneration: jest.fn(),
@@ -241,11 +240,7 @@ it('requires a source distinct from the target and preserves selected source aft
   expect(result.current.form.sourceWorkflowId).toBe('source');
 });
 
-it('reads real clone candidates independently of the empty workspace list, searches and previews the selection', async () => {
-  service.listCloneCandidates.mockResolvedValue([
-    { workflowId: 'source', title: '原工作流', packId: 'source-pack', updatedAt: 1 },
-    { workflowId: 'another', title: '其他来源', packId: null, updatedAt: 2 },
-  ]);
+it('uses the shared current-space workflow list and previews the selected source', async () => {
   service.readClonePreview.mockResolvedValue({
     sourceWorkflowId: 'source',
     sourcePackId: 'source-pack',
@@ -254,11 +249,10 @@ it('reads real clone candidates independently of the empty workspace list, searc
     scriptCount: 2,
   });
   const context = makeContext();
-  render(<WorkspaceHeader page="runs" context={context} workflows={[]} selectWorkflow={jest.fn()} />);
+  render(<WorkspaceHeader page="runs" context={context} workflows={rows} selectWorkflow={jest.fn()} />);
   fireEvent.click(screen.getByRole('button', { name: '新建工作流' }));
   fireEvent.click(screen.getByRole('button', { name: '基于已有工作流' }));
   expect(await screen.findByRole('button', { name: /原工作流/ })).toBeInTheDocument();
-  expect(service.listCloneCandidates).toHaveBeenCalledWith({ user_id: 'user-a' }, expect.any(AbortSignal));
   fireEvent.change(screen.getByRole('searchbox', { name: '搜索源工作流' }), { target: { value: 'SOURCE' } });
   expect(screen.queryByRole('button', { name: /其他来源/ })).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: /原工作流/ }));

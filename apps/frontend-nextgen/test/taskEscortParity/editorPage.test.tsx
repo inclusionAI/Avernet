@@ -53,6 +53,16 @@ const context: TaskEscortParityContext = {
   navigate: jest.fn(),
   refreshWorkflows: jest.fn(),
 };
+
+const workflows = [
+  {
+    id: 'wf',
+    title: '真实护航',
+    runCount: null,
+    lastStatus: null,
+    ownerId: null,
+  },
+];
 function respond(url: string, options: { params: Record<string, unknown> }) {
   if (url.endsWith('/access')) return Promise.resolve({ workflowId: 'wf', canView: true, canEdit: true });
   if (url.endsWith('/history')) return Promise.resolve({ workflowId: 'wf', history: releases, active: releases[1] });
@@ -100,7 +110,7 @@ beforeEach(() => {
 });
 
 it('keeps workflow identity, version and live dirty state together beside separate authoring controls', async () => {
-  render(<WorkflowEditorPage context={context} />);
+  render(<WorkflowEditorPage context={context} workflows={workflows} />);
   await screen.findByRole('button', { name: /准备数据.*cli-script/ });
   const toolbar = screen.getByLabelText('编辑器工具栏');
   const title = within(toolbar).getByRole('heading', { level: 2, name: spec.title });
@@ -123,7 +133,7 @@ it('keeps workflow identity, version and live dirty state together beside separa
 });
 
 it('exposes truncated workflow identity through keyboard tooltips rather than native title attributes', async () => {
-  render(<WorkflowEditorPage context={context} />);
+  render(<WorkflowEditorPage context={context} workflows={workflows} />);
   await screen.findByRole('button', { name: /准备数据.*cli-script/ });
   const toolbar = screen.getByLabelText('编辑器工具栏');
   expect(toolbar.querySelector('[title]')).toBeNull();
@@ -140,7 +150,7 @@ it('exposes truncated workflow identity through keyboard tooltips rather than na
 });
 
 it('keeps authoring guidance left-aligned above the actual canvas, without adopting offline demo promises', async () => {
-  render(<WorkflowEditorPage context={context} />);
+  render(<WorkflowEditorPage context={context} workflows={workflows} />);
   const canvas = await screen.findByRole('region', { name: '工作流画布' });
   const guide = screen.getByText(/从左侧添加节点，连接输出与输入/);
   expect(guide).toHaveClass('text-left');
@@ -151,7 +161,7 @@ it('keeps authoring guidance left-aligned above the actual canvas, without adopt
 });
 
 it('renders real graph, node selections and preserved advanced/raw fields with permission-gated authoring', async () => {
-  render(<WorkflowEditorPage context={context} />);
+  render(<WorkflowEditorPage context={context} workflows={workflows} />);
   fireEvent.click(await screen.findByRole('button', { name: /准备数据.*cli-script/ }));
   const inspector = screen.getByRole('complementary', { name: '节点属性' });
   expect(within(inspector).getByDisplayValue('scripts/a.sh')).toBeInTheDocument();
@@ -184,7 +194,7 @@ it('renders real graph, node selections and preserved advanced/raw fields with p
 });
 
 it('loads actual scripts in three panes with provenance, selections and no editor write handlers', async () => {
-  render(<WorkflowEditorPage context={context} />);
+  render(<WorkflowEditorPage context={context} workflows={workflows} />);
   await screen.findByRole('button', { name: /准备数据.*cli-script/ });
   expect(request.mock.calls.some(([url]) => url.endsWith('/pack-scripts'))).toBe(false);
   fireEvent.click(screen.getByRole('button', { name: '脚本文件' }));
@@ -198,7 +208,7 @@ it('loads actual scripts in three panes with provenance, selections and no edito
 });
 
 it('opens release history, exact snapshots and explicitly selected deployment diff', async () => {
-  render(<WorkflowEditorPage context={context} />);
+  render(<WorkflowEditorPage context={context} workflows={workflows} />);
   await screen.findByRole('button', { name: /准备数据.*cli-script/ });
   fireEvent.click(screen.getByRole('button', { name: '发布历史' }));
   expect(await screen.findByText('生效发布 #6')).toBeInTheDocument();
@@ -218,7 +228,7 @@ it('preserves 403/malformed states, prevents scripts reads without edit access, 
       ? Promise.resolve({ workflowId: 'wf', canView: true, canEdit: false })
       : respond(url, options),
   );
-  render(<WorkflowEditorPage context={context} />);
+  render(<WorkflowEditorPage context={context} workflows={workflows} />);
   await screen.findByRole('button', { name: /准备数据.*cli-script/ });
   for (const name of ['保存工作流', '发布工作流', 'AI 修改'])
     expect(screen.getByRole('button', { name })).toBeDisabled();
@@ -234,7 +244,10 @@ it('preserves 403/malformed states, prevents scripts reads without edit access, 
 });
 
 it('restores valid node deep link and resets evidence immediately across identity/workflow changes', async () => {
-  const { rerender } = render(<WorkflowEditorPage context={{ ...context, query: { nodeId: 'b' } }} />);
+  const { rerender } = render(<WorkflowEditorPage
+      context={{ ...context, query: { nodeId: 'b' } }}
+      workflows={workflows}
+    />);
   expect(await screen.findByRole('complementary', { name: '节点属性' })).toHaveTextContent('结果审核');
   let resolveNext: (value: unknown) => void = () => {
     throw new Error('deferred not initialized');
@@ -246,7 +259,10 @@ it('restores valid node deep link and resets evidence immediately across identit
       }),
   );
   rerender(
-    <WorkflowEditorPage context={{ ...context, scopeKey: 's2', userId: 'bob', workflowId: 'other', query: {} }} />,
+    <WorkflowEditorPage
+      context={{ ...context, scopeKey: 's2', userId: 'bob', workflowId: 'other', query: {} }}
+      workflows={workflows}
+    />,
   );
   expect(screen.queryByText('scripts/a.sh')).not.toBeInTheDocument();
   expect(screen.queryByRole('complementary', { name: '节点属性' })).not.toBeInTheDocument();
@@ -256,11 +272,17 @@ it('restores valid node deep link and resets evidence immediately across identit
 });
 
 it('clears node focus when browser query removes the deep link, without refetching the spec', async () => {
-  const { rerender } = render(<WorkflowEditorPage context={{ ...context, query: { nodeId: 'b' } }} />);
+  const { rerender } = render(<WorkflowEditorPage
+      context={{ ...context, query: { nodeId: 'b' } }}
+      workflows={workflows}
+    />);
   const inspector = await screen.findByRole('complementary', { name: '节点属性' });
   expect(inspector).toHaveTextContent('结果审核');
   const calls = request.mock.calls.length;
-  rerender(<WorkflowEditorPage context={{ ...context, query: {} }} />);
+  rerender(<WorkflowEditorPage
+      context={{ ...context, query: {} }}
+      workflows={workflows}
+    />);
   expect(inspector).toHaveTextContent('选择节点查看配置');
   expect(request).toHaveBeenCalledTimes(calls);
 });
@@ -269,7 +291,7 @@ it('shows malformed spec error with retry, and does not create fallback graph or
   request.mockImplementation((url: string, options: { params: Record<string, unknown> }) =>
     url.endsWith('/workflows/wf') ? Promise.resolve({ ...spec, nodes: null }) : respond(url, options),
   );
-  render(<WorkflowEditorPage context={context} />);
+  render(<WorkflowEditorPage context={context} workflows={workflows} />);
   expect(await screen.findByRole('alert')).toHaveTextContent('节点列表');
   expect(screen.queryByLabelText('工作流画布')).not.toBeInTheDocument();
   request.mockImplementation(respond);
@@ -283,7 +305,7 @@ it('shows server Pack denial honestly and retries only that read', async () => {
       ? Promise.reject(Object.assign(new Error('Forbidden'), { status: 403 }))
       : respond(url, options),
   );
-  render(<WorkflowEditorPage context={context} />);
+  render(<WorkflowEditorPage context={context} workflows={workflows} />);
   await screen.findByRole('button', { name: /准备数据.*cli-script/ });
   fireEvent.click(screen.getByRole('button', { name: '脚本文件' }));
   expect(await screen.findByRole('alert')).toHaveTextContent('Pack 读取权限');
@@ -297,14 +319,14 @@ it('shows server Pack denial honestly and retries only that read', async () => {
 
 it('never reads spec, history or scripts when view permission is explicitly denied', async () => {
   request.mockResolvedValue({ workflowId: 'wf', canView: false, canEdit: false });
-  render(<WorkflowEditorPage context={context} />);
+  render(<WorkflowEditorPage context={context} workflows={workflows} />);
   expect(await screen.findByText('没有工作流查看权限')).toBeInTheDocument();
   expect(request).toHaveBeenCalledTimes(1);
   expect(request.mock.calls[0][0]).toMatch(/\/access$/);
 });
 
 it('uses the source two-workspace structure, toolbar history dialog and desktop side inspector', async () => {
-  render(<WorkflowEditorPage context={context} />);
+  render(<WorkflowEditorPage context={context} workflows={workflows} />);
   await screen.findByRole('button', { name: /准备数据.*cli-script/ });
   const inspector = screen.getByRole('complementary', { name: '节点属性' });
   expect(inspector.parentElement).toHaveClass('editor-workspace-panes');
@@ -329,7 +351,7 @@ it('shows an Origin-specific inline script error without raw response data and r
         )
       : respond(url, options),
   );
-  render(<WorkflowEditorPage context={context} />);
+  render(<WorkflowEditorPage context={context} workflows={workflows} />);
   await screen.findByRole('button', { name: /准备数据.*cli-script/ });
   fireEvent.click(screen.getByRole('button', { name: '脚本文件' }));
   const alert = await screen.findByRole('alert');

@@ -19,10 +19,16 @@ it.each<[Partial<Task>, string, string]>([
   [{}, '已结束，效果未确认', 'neutral'], [{ effect: 'recovered' }, '已完成', 'good'],
   [{ status: 'canceled' }, '已停止', 'neutral'],
 ])('shows the task progress for %j', (fields, label, tone) => {
-  render(<RecoveryProgress summary={{ ...task, ...fields }} />);
+  render(<RecoveryProgress recoveryEnabled={false} summary={{ ...task, ...fields }} />);
   expect(screen.getByText(label)).toHaveClass('diagnosis-badge', tone);
 });
 it.each<[RecoverySummary | undefined, string]>([[undefined, '—'], [{ kind: 'none' }, '—'], [{ kind: 'unavailable' }, '暂不可用']])('does not infer a task for %j', (summary, label) => {
   render(<RecoveryProgress summary={summary} />);
   expect(screen.getByText(label)).toBeInTheDocument();
+});
+
+it.each<[RecoverySummary | undefined, string]>([[undefined, '—'], [{ kind: 'unavailable' }, '暂不可用']])('does not hide an unknown summary behind the Bot setting (%j)', (summary, label) => {
+  render(<RecoveryProgress recoveryEnabled={false} summary={summary} />);
+  expect(screen.getByText(label)).toBeInTheDocument();
+  expect(screen.queryByText('未开启自愈')).toBeNull();
 });

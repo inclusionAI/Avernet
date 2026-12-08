@@ -222,6 +222,7 @@ function resetStore() {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  (globalThis as { __todoFocusQuery?: string }).__todoFocusQuery = undefined;
   resetStore();
   mockedService.loadTodo.mockResolvedValue(todo);
   mockedService.loadTodoOwners.mockResolvedValue([]);
@@ -681,6 +682,18 @@ describe('TodoDetailPage', () => {
     fireEvent.click(await screen.findByRole('button', { name: '返回待办列表' }));
     expect(mockedHistory.push).toHaveBeenCalledWith('/lab/todos');
   });
+
+  it('返回列表时恢复进入详情前的筛选条件', async () => {
+    (globalThis as { __todoFocusQuery?: string }).__todoFocusQuery =
+      '?status=in_progress&executor=bot_team%3Atodo_tpl_1&owner_id=u-2&page=2&focus=interaction';
+
+    render(<TodoDetailPage />);
+    fireEvent.click(await screen.findByRole('button', { name: '返回待办列表' }));
+
+    expect(mockedHistory.push).toHaveBeenCalledWith(
+      '/lab/todos?status=in_progress&executor=bot_team%3Atodo_tpl_1&owner_id=u-2&page=2',
+    );
+  });
   it('使用紧凑的阶段进度和验收操作', async () => {
     render(<TodoDetailPage />);
     const progressView = await screen.findByRole('region', { name: '执行阶段进度' });
@@ -712,6 +725,28 @@ describe('TodoDetailPage', () => {
     await screen.findByRole('heading', { name: 'Q3 竞品分析' });
     await screen.findByRole('region', { name: '执行阶段进度' });
     expect(screen.queryByRole('region', { name: '待办验收' })).not.toBeInTheDocument();
+  });
+
+  it('超长描述默认收起，可展开或收起详情', async () => {
+    mockedService.loadTodo.mockResolvedValue({
+      ...todo,
+      description: '这是一段需要用户完整阅读的长描述。'.repeat(40),
+    });
+    render(<TodoDetailPage />);
+    const summary = await screen.findByRole('region', { name: '待办概要' });
+    const description = summary.querySelector('p') as HTMLElement;
+    const expand = screen.getByRole('button', { name: '展开详情' });
+
+    expect(expand).toBeInTheDocument();
+    expect(description).toHaveClass('line-clamp-6');
+
+    fireEvent.click(expand);
+    const collapse = screen.getByRole('button', { name: '收起详情' });
+    expect(collapse).toBeInTheDocument();
+    expect(description).not.toHaveClass('line-clamp-6');
+
+    fireEvent.click(collapse);
+    expect(screen.getByRole('button', { name: '展开详情' })).toBeInTheDocument();
   });
 
   it('使用紧凑产物与互动层级', async () => {

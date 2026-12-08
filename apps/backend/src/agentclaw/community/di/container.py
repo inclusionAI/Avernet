@@ -27,6 +27,9 @@ from agentclaw.community.di.config import (
 )
 from agentclaw.community.di.modules.access_module import AccessModule
 from agentclaw.community.di.modules.acli_clis_module import AcliClisModule
+from agentclaw.community.di.modules.infrastructure.community.cli_center import (
+    CommunityCliCenterModule,
+)
 from agentclaw.community.di.modules.agentswarm import AgentSwarmModule
 from agentclaw.community.di.modules.aicoding_module import AICodingModule
 from agentclaw.community.di.modules.apply_engine_module import (
@@ -50,6 +53,7 @@ from agentclaw.community.di.modules.managed_bots_module import ManagedBotsModule
 from agentclaw.community.di.openapi_bot_operations_config import (
     OpenApiBotOperationsConfig,
 )
+from agentclaw.community.di.modules.evolution_catalog_module import EvolutionCatalogModule
 from agentclaw.community.di.modules.bot_message_feedback_module import (
     BotMessageFeedbackModule,
 )
@@ -281,6 +285,7 @@ def build_injector(
         DevicesModule(),
         McpModule(),
         BotMessageFeedbackModule(),
+        EvolutionCatalogModule(),
         AICodingModule(),
         CronModule(),
         EngineRuntimeModule(),
@@ -315,6 +320,7 @@ def build_injector(
         BotChatOpenModule(),
         CallerIdentityModule(),
         AcliClisModule(),
+        CommunityCliCenterModule(),  # Configured fallback; profile modules can override it.
         UserListModule(),
         BotDormantModule(),
         TaskQueueModule(),

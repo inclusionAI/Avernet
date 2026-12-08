@@ -51,6 +51,7 @@ class _SkillSetApply(SkillSetApplyPort):
         default_change: DefaultExclusionChange,
         platform_default_codes: frozenset[str],
         retry_mcp_codes: frozenset[str] = frozenset(),
+        direct_clis: frozenset[str] | None = None,
     ) -> SkillSetApplyResult:
         return await self._inner.replace_apply_skill_sets(
             scope=scope,
@@ -61,6 +62,7 @@ class _SkillSetApply(SkillSetApplyPort):
             platform_default_codes=platform_default_codes,
             retry_mcp_codes=retry_mcp_codes,
             project=self._PROJECT,
+            direct_clis=direct_clis,
         )
 
 

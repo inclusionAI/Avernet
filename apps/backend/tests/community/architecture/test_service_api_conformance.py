@@ -44,6 +44,9 @@ its Protocol is given real signatures.
 from __future__ import annotations
 
 import inspect
+
+from agentclaw.community.api.cli_market_service import CliMarketServiceProtocol
+from agentclaw.community.core.acli_clis.market_service import CliMarketService
 from agentclaw.community.api.bot_knowledge_service import (
     BotKnowledgePublicationSelectionProtocol,
     BotKnowledgeServiceProtocol,
@@ -472,10 +475,23 @@ from agentclaw.community.core.task.context_collab.l6_products.artifact_object_fi
 
 from agentclaw.community.api.bot_retirement import BotRetirementProtocol
 from agentclaw.community.core.service_bot.services.bot_retirement import BotRetirementService
+from agentclaw.community.api.evolution_binding_service import EvolutionBindingServiceProtocol
+from agentclaw.community.core.evolution_bindings.service import EvolutionBindingService
+from agentclaw.community.api.evolution_catalog_service import EvolutionCatalogServiceProtocol
+from agentclaw.community.core.evolution_catalog.service import EvolutionCatalogService
 
+
+from agentclaw.community.api.evolution_run_service import EvolutionRunServiceProtocol
+from agentclaw.community.core.evolution_runs.service import OfflineRuns
+from agentclaw.community.api.bcn_channel_service import BcnChannelServiceProtocol
+from agentclaw.community.core.channel.services.bcn_channel_service import BcnChannelService
 
 _PAIRS = [
+    (BcnChannelServiceProtocol, BcnChannelService),
     (BotRetirementProtocol, BotRetirementService),
+    (EvolutionRunServiceProtocol, OfflineRuns),
+    (EvolutionBindingServiceProtocol, EvolutionBindingService),
+    (EvolutionCatalogServiceProtocol, EvolutionCatalogService),
     (ContextCollabArtifactObjectFileServiceProtocol, ContextCollabArtifactObjectFileService),
     (RolloutProgressServiceProtocol, RolloutEngine),
     (TodoArtifactQueryServiceProtocol, TodoArtifactQueryService),
@@ -485,6 +501,7 @@ _PAIRS = [
     (TodoProductStateSyncServiceProtocol, TodoProductStateSyncService),
     (TodoBotTeamServiceProtocol, TodoBotTeamService),
     (TodoBotTeamTemplateLifecycleProtocol, TodoTemplateService),
+    (CliMarketServiceProtocol, CliMarketService),
     (TodoTemplateManagementServiceProtocol, TodoTemplateService),
     (TaskCommissionServiceProtocol, TaskCommissionService),
     (EngineSessionFilesProtocol, EngineSessionFilesService),

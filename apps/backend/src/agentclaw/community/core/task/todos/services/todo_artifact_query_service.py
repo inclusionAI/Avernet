@@ -125,6 +125,7 @@ def _product_artifacts(
                         creator=stage.assignee_uuid,
                         created_at=todo.updated_at,
                         updated_at=todo.updated_at,
+                        stage_code=stage.name,
                     )
                 )
     return tuple(records)
@@ -168,6 +169,7 @@ def _todo_file_from_context_artifact(
         creator=creator,
         created_at=moment,
         updated_at=moment,
+        stage_code=None,
     )
 
 
@@ -195,6 +197,7 @@ class TodoArtifactQueryService(TodoArtifactQueryServiceProtocol):
         todo_id: str,
         actor_id: str,
         env: str | None = None,
+        include_history: bool = False,
     ) -> tuple[TodoArtifactRecord, ...]:
         todo = await asyncio.to_thread(
             self._todos.get_todo,
@@ -218,7 +221,7 @@ class TodoArtifactQueryService(TodoArtifactQueryServiceProtocol):
         ):
             rollouts = await self._product_profiles.query_collet_rollout(
                 todo.product_collet_id,
-                False,
+                include_history,
             )
         return _product_artifacts(todo=todo, rollouts=rollouts)
 
@@ -253,7 +256,7 @@ class TodoArtifactQueryService(TodoArtifactQueryServiceProtocol):
         ):
             rollouts = await self._product_profiles.query_collet_rollout(
                 todo.product_collet_id,
-                False,
+                True,
             )
         allowed_stage_ids = {
             stage.stage_rollout_id for rollout in rollouts for stage in rollout.stages

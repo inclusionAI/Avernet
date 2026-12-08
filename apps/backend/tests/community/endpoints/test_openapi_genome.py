@@ -663,3 +663,54 @@ def get_promotion_ok():
 )
 def get_promotion_not_found():
     pass
+
+
+# -- baseline & drift ----------------------------------------------------------------------------
+
+
+@endpoint_test(
+    method="POST",
+    path=f"{_GENOME}/baseline:initialize",
+    scenario="initializes_active_baseline_from_live_bot",
+    input=_params(),
+    seed=_seed_bot,
+    expect=ExpectSuccess(status=201, json_contains={"data": {"revision": _R1_ID, "created": True}}),
+)
+def initialize_baseline_ok():
+    pass
+
+
+@endpoint_test(
+    method="POST",
+    path=f"{_GENOME}/baseline:initialize",
+    scenario="unknown_bot",
+    input=_params(_NOBODY),
+    seed=_seed_bot,
+    expect=ExpectError(status=404),
+)
+def initialize_baseline_unknown_bot():
+    pass
+
+
+@endpoint_test(
+    method="GET",
+    path=f"{_GENOME}/drift",
+    scenario="no_drift_when_live_matches_active",
+    input=_params(),
+    seed=_seed_active,
+    expect=ExpectSuccess(status=200, json_contains={"data": {"drift": None}}),
+)
+def get_drift_ok():
+    pass
+
+
+@endpoint_test(
+    method="GET",
+    path=f"{_GENOME}/drift",
+    scenario="unknown_bot",
+    input=_params(_NOBODY),
+    seed=_seed_active,
+    expect=ExpectError(status=404),
+)
+def get_drift_unknown_bot():
+    pass

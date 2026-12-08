@@ -22,3 +22,20 @@ A retry request or current ACTIVE state does not prove the earlier attempt succe
 Each device record has two independent retry counters: `publish_retry_count` (automatic, bounded by `publish_max_retry_times`, default `0` = disabled) and `publish_manual_retry_count` (operator-authorized, default budget `3`). Neither is bounded by publish age: an old publish that still holds budget retries, so a stale record is not evidence that retry expired. An accepted manual retry means the attempt was claimed, not completed; re-read the record and publish state. The bulk endpoint reports accepted and skipped devices separately, so one refusal does not mean the others were refused.
 
 Skip is not retry: it records an accepted failure and never provisions the device. It is idempotent for an already-skipped record and can resume a `FAILED` publish by rolling back never-executed cleanup records and re-opening failed batches. Do not treat a skipped record or a `SUCCESS` publish as proof of full capacity.
+
+## Outbound-rule failure
+
+Use the response detail and the provider operation from the same attempt to
+distinguish a device connection failure from an update that failed after
+connecting. The current PaaS HTTP adapter returns 502 for
+`DEVICE_CONNECTION_FAILED`, `DEVICE_UNAVAILABLE` and `PLATFORM_UNAVAILABLE`.
+A confirmed ARCA connection failure for the requested sandbox produces
+`DEVICE_CONNECTION_FAILED` before any rule write. A confirmed missing target
+returns `404 DEVICE_NOT_FOUND`.
+
+Older versions mapped `DEVICE_UNAVAILABLE` and `PLATFORM_UNAVAILABLE` to 503.
+When comparing 502 and 503 across releases, verify the running revision and
+join the attempt to the application log before assigning it to a proxy.
+An upstream address in an access log does not identify the component that
+generated the status. A generic SDK exception without corroborating provider
+evidence does not establish the sandbox's state.

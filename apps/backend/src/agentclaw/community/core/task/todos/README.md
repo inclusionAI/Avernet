@@ -63,6 +63,10 @@ remove the legacy Template API, add BotTeam-specific tables or columns, or
 backfill historical rows. Product-facing `bot_team_id` and `revision_id` map to
 the existing `template_id` and `template_version_id` fields; those physical names
 are intentionally retained and are not exposed by the BotTeam facade.
+Reads and use remain Space-member behavior; updating and archiving a BotTeam
+are creator-owned. Archive is rejected while any enabled automatic
+Dima import rule still selects that BotTeam; existing Todos and disabled rules are
+not affected.
 
 `TodoProductCreationServiceProtocol` and `TodoProductCreationService` provide the
 shared Bot/BotTeam creation and runtime start seam. A BotTeam Todo pins the selected
@@ -76,7 +80,7 @@ preparation creates the name-idempotent one-stage Profile
 Creation or Dima import never rolls back the persisted Todo because runtime
 preparation failed; the scheduler retries the missing Collet.
 
-`TodoProductProgressServiceProtocol` and `TodoProductProgressService` project the user-facing progress view. The persisted Todo stage snapshot is the product skeleton: it owns stage identity, order, Bot, and acceptance criteria. The current Product runtime rollout adds authoritative node status and blocker facts; session messages are evidence for persisted model-generated sub-step summaries. Progress reads only the current rollout and does not load rollout history merely to count retries; historical rollout summaries belong to the Product interaction timeline. Summaries are grouped into the stable work phases `analysis`, `planning`, `execution`, `verification`, and `delivery`. Within one phase the LLM writes only the latest user-visible conclusion, and a phase switch creates one new phase card; earlier cards are marked completed. The separate ongoing text still owns the current action. New summary rows keep `detail` empty because the result is already stored in `title`. All persisted summary rows for the current `stage_rollout_id` form the displayed history of that latest stage version, while `ac_todo_progress_cursor.previous_ongoing` describes the current activity and `last_seen_at` reports probe freshness even when no new material row is added. A successful details projection is independent from the runtime's nullable `complete` flag, which only controls `messages_complete`. The projection scheduler scans every `in_progress` Product Todo in one tick, using the configured batch size only for repository pagination. `pending_action` and `interrupted` Todos are not summarized because no runtime work is actively advancing. For each Todo it reads the first live runtime stage (`CREATE`, `RUNNING`, or `REVIEWING`) and falls back to a finalizable stage only when no live stage remains, so an earlier finished stage is not re-summarized after its successor starts. Raw session messages are not returned to clients, and runtime facts do not rename, reorder, or introduce user-visible stages.
+`TodoProductProgressServiceProtocol` and `TodoProductProgressService` project the user-facing progress view. The persisted Todo stage snapshot is the product skeleton: it owns stage identity, order, Bot, and acceptance criteria. The current Product runtime rollout adds authoritative node status and blocker facts. Progress reads only that current rollout, then reads the locally persisted `ac_todo_progress_step` rows and `ac_todo_progress_cursor` for the selected current-rollout stage; it does not synchronously call `query_stage_rollout_details`. Session messages are consumed only by the asynchronous projection scheduler, which is the sole producer of those persisted summaries. Progress therefore leaves `messages_complete` null because it does not query provider completeness, and `ignored_message_count` is not used by this read path. Historical rollout summaries belong to the Product interaction timeline. Summaries are grouped into the stable work phases `analysis`, `planning`, `execution`, `verification`, and `delivery`. Within one phase the LLM writes only the latest user-visible conclusion, and a phase switch creates one new phase card; earlier cards are marked completed. The separate ongoing text still owns the current action. New summary rows keep `detail` empty because the result is already stored in `title`. All persisted summary rows for the current `stage_rollout_id` form the displayed history of that latest stage version, while `ac_todo_progress_cursor.previous_ongoing` describes the current activity and `last_seen_at` reports probe freshness even when no new material row is added. The projection scheduler scans every `in_progress` Product Todo in one tick, using the configured batch size only for repository pagination. `pending_action` and `interrupted` Todos are not summarized because no runtime work is actively advancing. For each Todo it reads the first live runtime stage (`CREATE`, `RUNNING`, or `REVIEWING`) and falls back to a finalizable stage only when no live stage remains, so an earlier finished stage is not re-summarized after its successor starts. Raw session messages are not returned to clients, and runtime facts do not rename, reorder, or introduce user-visible stages.
 For a BotTeam, the visible skeleton is only the user-configured nodes. The
 compatibility approval stage is hidden from Progress and is not a top-level node.
 When an owning Product runtime stage is `RUN_FINISHED` because the node requires
@@ -259,7 +263,9 @@ round that Human feedback may resume; Todo acceptance remains product-owned.
 
 The Todo Events endpoint stays compact and event-centric: it returns normalized event metadata and concise primary content, but not the complete event payload. Every successfully persisted product artifact appends one durable `artifact.reported` event, so this view can say what was produced in chronological order. Text uses a whitespace-normalized 20-character preview; file, link, and code events use `artifact_name` as the concise display title. File rows fall back to the sanitized file name when a legacy caller omits `artifact_name`. `task.completed` remains a separate run-completion notice and never substitutes for the artifact events.
 
-The Interactions endpoint is actor/content-centric and richer: it includes the Human objective in `task.created`, Human messages and rejection instructions, selected rejection floors from the full payload, and `artifact.reported` payloads. The client resolves each artifact event by its stable `artifact_id`, displays complete text and complete file/link/code details at the event's exact position, and uses the reporting Bot as the actor. The Artifacts endpoint remains the complete runtime-owned inventory and content source. Legacy Context Todos read their separately persisted rows; Product Collet Todos flatten the focused latest rollout returned by `ProductProfileServiceProtocol.query_collet_rollout(collet_id, all_rollout=False)` into the same public artifact rows. The content route also dispatches to the runtime that owns the Todo: Context Todos read their persisted Todo artifact row, while Product Collet Todos validate the latest rollout's stage membership before delegating to the stage-only Object-file Protocol. The public list projection now includes text, link, and file artifacts. Product file rows use their uploaded `artifact_id` when the Protocol reports it; file bytes still go through the same content route rather than being flattened into list payloads.
+The Interactions endpoint is actor/content-centric and richer: it includes the Human objective in `task.created`, Human messages and rejection instructions, selected rejection floors from the full payload, and `artifact.reported` payloads. The client resolves each artifact event by its stable `artifact_id`, displays complete text and complete file/link/code details at the event's exact position, and uses the reporting Bot as the actor. It also returns file artifact rows from every Product rollout so an older execution observation can be previewed or downloaded without mutating the latest Product inventory.
+
+The Artifacts endpoint remains the runtime-owned inventory and content source. Legacy Context Todos read their separately persisted rows. Product Collet Todos flatten the focused latest rollout returned by `ProductProfileServiceProtocol.query_collet_rollout(collet_id, all_rollout=False)` by default; `include_history=true` flattens every rollout instead. Public rows carry `stage_code` so clients group latest artifacts by stage without inferring ownership from execution IDs. The content route dispatches to the runtime that owns the Todo: Context Todos read their persisted Todo artifact row, while Product Collet Todos validate stage membership against all historical rollouts before delegating to the stage-only Object-file Protocol. Product file rows use their uploaded `artifact_id` when the Protocol reports it; file bytes still go through the same content route rather than being flattened into list payloads.
 
 An interaction may persist `reply_to_event_id` and structured `mentions` in the
 same `user_interaction.posted` event payload. The reply ID must identify a
@@ -299,11 +305,14 @@ a duplicate Todo in the same TeamClaw Space. The same source item may be
 imported independently into another TeamClaw Space.
 
 `source_metadata_json` stores a bounded, whitelisted JSON snapshot of useful
-Dima fields such as `processor_id` and `processor_name`, plus the product-owned
+Dima fields such as `processor_id`, `processor_name`, and the optional
+`participants_json` participant snapshot, plus the product-owned
 manual/automatic import-mode snapshot. The internal import-mode key is removed
 when the source binding is projected back into domain metadata. Source metadata
 does not participate in duplicate identity and does not update automatically
-after import. A manual Dima batch import uses the Human-selected batch owner.
+after import. Manual Dima import keeps `description` constrained to the Dima
+work-item content and does not prepend source, project, or status lines.
+A manual Dima batch import uses the Human-selected batch owner.
 An automatic Dima import requires `processor_id` and `processor_name` and binds
 that source processor as the Todo owner, even when the processor is not yet a
 member of the target Space; missing processor identity fails that item instead
@@ -315,14 +324,26 @@ unique constraint closes concurrent-import races; an import conflict returns
 `409` with `data.existing_todo_id`. This binding is an import snapshot only. It
 does not introduce Dima status write-back.
 
+Manual Dima source listing is also Space-aware. The browser request supplies the
+selected TeamClaw Space with `space_id`; the service validates that membership,
+then returns bounded selection facts from the authenticated Human's Dima list:
+priority, source URL, creation time, status, and an `already_imported` flag for
+that Space. The product UI disables already-imported rows instead of hiding
+them, so users can see why an item cannot be selected. Processor/owner/executor
+are intentionally not per-row fields in this picker: `queryUserWorkItemList`
+returns the logged-in Human's processing items, while executor and batch owner
+are selected once for the whole import dialog.
+
 Automatic Dima import is configuration and progress persistence, not an
-in-process scheduler. Backend stores Human-owned rules, one monotonic
+in-process scheduler. Backend stores rules with a recorded creator, one monotonic
 `cursor_updated_at`, and an idempotent checkpoint for each
-`(rule, container, item, source_updated_at)` source version. Rule creation, owner
-listing, and updates remain Human owner-scoped. Execution is tenant-scoped: any
+`(rule, container, item, source_updated_at)` source version. Rule listing is
+Space-member scoped: everyone in a Space can view that Space's automations, while
+editing and enable/disable remain creator-owned and creation validates Space
+membership. Execution is tenant-scoped: any
 authenticated caller, including an application-only Bot caller, may list enabled
 rules, read rule detail and progress, create a Todo through a rule, and write a
-checkpoint. `created_by` is audit identity, not imported-Todo ownership or an execution
+checkpoint. `created_by` is audit and editing identity, not imported-Todo ownership or an execution
 permission. Each rule keeps two Bot roles separate: `bot_id` is the Space-eligible
 Bot assigned to imported Todos, while `scheduler_bot_id` is a Bot available in the
 current Space and selected to execute the scheduled automation. The service

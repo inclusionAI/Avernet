@@ -27,13 +27,11 @@ from agentclaw.community.core.repository.protocols.task import (
 )
 from agentclaw.community.core.task.domain.models import (
     AcceptanceResult,
-    NodeAction,
     NodeOpResult,
     Status,
     TaskCallbackData,
     TaskExecutionGraph,
     TaskNode,
-    TaskStopResult,
     TaskNodePatch,
     TaskOpResult,
     TaskContext,
@@ -463,20 +461,14 @@ class TaskService(TaskServiceControlMixin, TaskServiceIntakeMixin, TaskServiceDe
                 return TaskOpResult(
                     task_id=previous.task_id, node_id=previous.task_id, success=True,
                     run_id=int(previous.graph_run_id or 0),
-                    extend_props={
-                        "orchestration_mode": previous_mode,
-                        "root_node_id": previous.task_id,
-                        **(
-                            {
-                                "root_execution_instruction":
-                                    self._build_relay_root_execution_instruction(
-                                        previous.task_id
-                                    )
-                            }
-                            if previous_mode == "relay"
-                            else {}
-                        ),
-                    },
+                    extend_props=(
+                        self._relay_root_result_props(previous.task_id)
+                        if previous_mode == "relay"
+                        else {
+                            "orchestration_mode": previous_mode,
+                            "root_node_id": previous.task_id,
+                        }
+                    ),
                 )
         request = normalize_owner_bot_id(request)
         requested_orchestration_mode = self._normalize_orchestration_mode(
@@ -541,20 +533,14 @@ class TaskService(TaskServiceControlMixin, TaskServiceIntakeMixin, TaskServiceDe
                 return TaskOpResult(
                     task_id=previous.task_id, node_id=previous.task_id, success=True,
                     run_id=int(previous.graph_run_id or 0),
-                    extend_props={
-                        "orchestration_mode": previous_mode,
-                        "root_node_id": previous.task_id,
-                        **(
-                            {
-                                "root_execution_instruction":
-                                    self._build_relay_root_execution_instruction(
-                                        previous.task_id
-                                    )
-                            }
-                            if previous_mode == "relay"
-                            else {}
-                        ),
-                    },
+                    extend_props=(
+                        self._relay_root_result_props(previous.task_id)
+                        if previous_mode == "relay"
+                        else {
+                            "orchestration_mode": previous_mode,
+                            "root_node_id": previous.task_id,
+                        }
+                    ),
                 )
         else:
             graph = self._graph.initialize_graph(task_info)
@@ -576,14 +562,9 @@ class TaskService(TaskServiceControlMixin, TaskServiceIntakeMixin, TaskServiceDe
         )
         task_type = request.execution_config.get("task_type")
         if request.execution_config.get("orchestration_mode") == "relay":
-            instruction = self._build_relay_root_execution_instruction(task_id)
             result = TaskOpResult(
                 task_id=task_id, success=True, node_id=task_id, run_id=graph.run_id,
-                extend_props={
-                    "orchestration_mode": "relay",
-                    "root_node_id": task_id,
-                    "root_execution_instruction": instruction,
-                },
+                extend_props=self._relay_root_result_props(task_id),
             )
             if self._harness is not None:
                 self._register_harness_task(task_id)

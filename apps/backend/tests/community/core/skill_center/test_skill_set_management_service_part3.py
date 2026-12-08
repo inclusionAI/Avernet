@@ -200,7 +200,8 @@ def test_existing_coding_bot_metadata_mutations_ignore_product_creation_matrix(
     assert updated["id"] == "set-1"
 
 
-def test_historical_bot_may_delete_an_inactive_skill_set_without_new_runtime_write():
+@pytest.mark.asyncio
+async def test_historical_bot_may_delete_an_inactive_skill_set_without_new_runtime_write():
     service = SkillSetManagementService(
         repository=_Repository(),
         bot_repo=_UnsupportedBots(),
@@ -216,7 +217,7 @@ def test_historical_bot_may_delete_an_inactive_skill_set_without_new_runtime_wri
         recovery=MagicMock(),
     )
 
-    service.delete_set(
+    await service.delete_set(
         bot_id="bot-1",
         owner_id="true-owner",
         user_id="true-owner",
@@ -331,6 +332,7 @@ async def test_runtime_projection_flushes_installations_first():
         {
             "bot_id": "bot-1",
             "owner_id": "entity-1",
+            "staff_id": "true-owner",
             "env": "pre",
             "engine_type": "openclaw",
             "default_engine_types": ("openclaw",),
@@ -364,6 +366,7 @@ async def test_projection_flush_prefers_the_layout_engine_for_default_sets():
         {
             "bot_id": "bot-1",
             "owner_id": "entity-1",
+            "staff_id": "true-owner",
             "env": "pre",
             "engine_type": "claude_code",
             "default_engine_types": ("aicoding", "claude_code"),

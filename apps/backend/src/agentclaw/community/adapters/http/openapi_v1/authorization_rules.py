@@ -1,5 +1,6 @@
 """Per-route authorization inventory; vocabulary lives in models_authorization."""
 from agentclaw.community.core.bot_collaborator.models import PermissionLevel
+from .authorization_rules_evolution import AUTHORIZATION as EVOLUTION_AUTHORIZATION
 from .authorization_rules_bot_mcp import BOT_MCP_AUTHORIZATION
 from .authorization_rules_catalog import CATALOG_AUTHORIZATION
 from .authorization_rules_config_manifest import CONFIG_MANIFEST_AUTHORIZATION
@@ -127,6 +128,9 @@ AUTHORIZATION: dict[tuple[str, str], Authorization] = {
         "/openapi/v1/bots/{bot_id}/cli-tools/{name}",
     ): Check(PermissionLevel.ADMIN),
     ("GET", "/openapi/v1/bots/{bot_id}/channels"): Check(PermissionLevel.MEMBER),
+    ("GET", "/openapi/v1/bots/{bot_id}/channels/bcn-bindings"): Check(PermissionLevel.MEMBER),
+    ("POST", "/openapi/v1/bots/{bot_id}/channels/bcn-bindings"): Check(PermissionLevel.ADMIN, EDIT_LOCK),
+    ("DELETE", "/openapi/v1/bots/{bot_id}/channels/bcn-bindings/{binding_id}"): Check(PermissionLevel.ADMIN, EDIT_LOCK),
     ("POST", "/openapi/v1/bots/{bot_id}/channels"): Check(
         PermissionLevel.ADMIN, EDIT_LOCK
     ),
@@ -965,6 +969,7 @@ AUTHORIZATION: dict[tuple[str, str], Authorization] = {
     **RETIRING_AUTHORIZATION,
     **TASK_BBS_AUTHORIZATION,
     **GENOME_AUTHORIZATION,
+    **EVOLUTION_AUTHORIZATION,
     **CONFIG_MANIFEST_AUTHORIZATION,
 }
 
