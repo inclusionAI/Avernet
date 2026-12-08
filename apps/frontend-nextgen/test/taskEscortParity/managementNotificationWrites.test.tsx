@@ -6,6 +6,14 @@ import { managementService } from '@/services/taskEscortParity/managementService
 import { ManagementWriteError, managementWrites } from '@/services/taskEscortParity/managementWrites';
 import '@testing-library/jest-dom';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+
+// Radix Select uses browser pointer/focus APIs that jsdom does not implement.
+window.PointerEvent ??= MouseEvent as typeof PointerEvent;
+HTMLElement.prototype.hasPointerCapture ??= () => false;
+HTMLElement.prototype.setPointerCapture ??= () => undefined;
+HTMLElement.prototype.releasePointerCapture ??= () => undefined;
+HTMLElement.prototype.scrollIntoView ??= () => undefined;
 
 jest.mock('@/services/taskEscortParity/managementService', () => ({ managementService: { notification: jest.fn() } }));
 jest.mock('@/services/backendApi/harnessFlow/managementWriteController', () => ({ managementWriteRequest: jest.fn() }));
@@ -43,6 +51,11 @@ const signal = expect.any(AbortSignal);
 const change = (name: string, value: string) => fireEvent.change(screen.getByLabelText(name), { target: { value } });
 const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
 const save = () => click('保存通知配置');
+async function selectOption(trigger: HTMLElement, name: string) {
+  const user = userEvent.setup();
+  await user.click(trigger);
+  await user.click(await screen.findByRole('option', { name }));
+}
 async function edit() {
   fireEvent.click(await screen.findByRole('button', { name: '编辑通知配置' }));
 }
@@ -86,12 +99,12 @@ it('creates a robot, recipients and event-message options with an explicit new s
   fireEvent.click(screen.getByRole('checkbox', { name: '工作流失败' }));
   const failed = within(screen.getByRole('region', { name: '节点失败消息配置' }));
   fireEvent.change(failed.getByLabelText('自定义标题'), { target: { value: 'Node issue' } });
-  fireEvent.change(failed.getByLabelText('包含运行链接'), { target: { value: 'false' } });
-  fireEvent.change(failed.getByLabelText('包含节点输出'), { target: { value: 'true' } });
+  await selectOption(failed.getByRole('combobox', { name: '包含运行链接' }), '否');
+  await selectOption(failed.getByRole('combobox', { name: '包含节点输出' }), '是');
   fireEvent.change(failed.getByLabelText('最大输出字段数'), { target: { value: '0' } });
   fireEvent.change(failed.getByLabelText('字段值长度上限'), { target: { value: '80' } });
   const succeeded = within(screen.getByRole('region', { name: '工作流成功消息配置' }));
-  fireEvent.change(succeeded.getByLabelText('包含最终总结输出'), { target: { value: 'true' } });
+  await selectOption(succeeded.getByRole('combobox', { name: '包含最终总结输出' }), '是');
   change('默认失败通知标题', ' failure ');
   fireEvent.click(screen.getByRole('checkbox', { name: '默认失败通知包含运行链接' }));
   save();
@@ -134,7 +147,7 @@ it('edits recipients and overrides without resending a read secret, retains unmo
   change('openConversationId 1', 'new-group');
   change('默认失败通知标题', '');
   const failed = within(screen.getByRole('region', { name: '节点失败消息配置' }));
-  expect(failed.getByLabelText('包含运行链接')).toHaveValue('false');
+  expect(failed.getByRole('combobox', { name: '包含运行链接' })).toHaveTextContent('否');
   expect(failed.getByLabelText('最大输出字段数')).toHaveValue(0);
   fireEvent.click(failed.getByRole('button', { name: '恢复默认' }));
   save();
@@ -259,5 +272,67 @@ it('keeps an explicit empty event list distinct from the legacy setting without 
   expect(screen.getByText(/仍可能发送默认失败通知/)).toBeVisible();
   save();
   expect(writes.saveNotification.mock.calls[0][2]).toHaveProperty('notifyOn', []);
+  await screen.findByText('通知配置已保存');
+});
+
+it.each([
+  ['includeRunLink', '包含运行链接'],
+  ['includeNodeOutput', '包含节点输出'],
+  ['includeFinalOutput', '包含最终总结输出'],
+] as const)(
+  'selects true, false and inherited defaults for %s without changing other overrides',
+  async (key, label) => {
+    render(<ManagementNotification context={context} />);
+    await edit();
+    const failed = within(screen.getByRole('region', { name: '节点失败消息配置' }));
+    const trigger = failed.getByRole('combobox', { name: label });
+    expect(trigger.tagName).toBe('BUTTON');
+    expect(trigger).toHaveTextContent(key === 'includeRunLink' ? '否' : '默认');
+    await selectOption(trigger, '是');
+    expect(trigger).toHaveTextContent('是');
+    await selectOption(trigger, '否');
+    expect(trigger).toHaveTextContent('否');
+    await selectOption(trigger, '默认');
+    expect(trigger).toHaveTextContent('默认');
+    expect(writes.saveNotification).not.toHaveBeenCalled();
+    save();
+    const expected = { ...config.eventOptions.node_failed };
+    delete expected[key];
+    expect(writes.saveNotification.mock.calls[0][2].eventOptions).toEqual({
+      ...config.eventOptions,
+      node_failed: expected,
+    });
+    await screen.findByText('通知配置已保存');
+  },
+);
+
+it('supports keyboard selection and removes an empty event override when returning to default', async () => {
+  reads.notification.mockResolvedValue({
+    ...config,
+    eventOptions: { node_failed: { includeRunLink: true }, provider_event: config.eventOptions.provider_event },
+  });
+  const user = userEvent.setup();
+  render(<ManagementNotification context={context} />);
+  await edit();
+  const failed = within(screen.getByRole('region', { name: '节点失败消息配置' }));
+  const trigger = failed.getByRole('combobox', { name: '包含运行链接' });
+  expect(trigger).toHaveTextContent('是');
+  trigger.focus();
+  await user.keyboard('[ArrowDown]');
+  await screen.findByRole('listbox');
+  await user.keyboard('[End][Enter]');
+  expect(trigger).toHaveTextContent('否');
+  expect(trigger).toHaveFocus();
+  await user.keyboard('[Space]');
+  await screen.findByRole('listbox');
+  await user.keyboard('[Home][Enter]');
+  expect(trigger).toHaveTextContent('默认');
+  expect(trigger).toHaveFocus();
+  expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+  expect(writes.saveNotification).not.toHaveBeenCalled();
+  save();
+  expect(writes.saveNotification.mock.calls[0][2].eventOptions).toEqual({
+    provider_event: config.eventOptions.provider_event,
+  });
   await screen.findByText('通知配置已保存');
 });
