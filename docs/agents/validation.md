@@ -3,6 +3,13 @@
 Read before pushing or changing test/CI gates. Commands below run from the
 repository root. Backend and other module guides select the affected checks.
 
+## Agent Documentation Gate
+
+Moving guidance can break existing links to files or sections. The E2E quality
+workflow checks active agent docs, including the root `docs/agents/*.md` guides,
+for relative links, Markdown heading anchors, and local script paths. Run
+`python3 -I scripts/check_agent_docs.py` after moving guidance.
+
 ## Pre-push Module Selection
 
 Install the repository hooks separately in every Git worktree:

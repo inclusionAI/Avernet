@@ -18,7 +18,7 @@ private endpoints, credentials and runtime state outside this repository.
 | Changing code | [Development rules](docs/agents/development.md), including testing, file hygiene and type contracts. |
 | Architecture, API or dependency boundaries | [Architecture constitution](docs/arch/arch.rules.md), [CI constraints](docs/arch/ci.enforce.md), [Context Boundary format](docs/arch/context-boundary-format.md), [Protocol tests](docs/arch/protocol-contract-tests.md). |
 | Backend work | [Backend README](apps/backend/README.md), then its domain and diagnostic links. |
-| Skill management, publication or activation | [Skill Center rules](apps/backend/src/agentclaw/community/core/skill_center/AGENTS.md) and the skills section of the development rules. |
+| Skill management, publication or activation | [Skills architecture](docs/agents/development.md#skills-architecture). |
 | BCS Rust work | [BCS rules](apps/bcs/AGENTS.md), then its CLAUDE.md and affected crate context. |
 | Frontend work | The app's local rules and the frontend design-token section of the development rules. |
 | Commit or PR preparation | [PR conventions](docs/agents/pull-requests.md), [issue tracking](docs/agents/issue-tracker.md). |

@@ -92,6 +92,7 @@ from tests.community.core.skill_center._test_skill_set_management_service_suppor
     _default_wire_service as _default_wire_service,
 )
 
+
 @pytest.mark.asyncio
 async def test_skill_set_activate_claims_skill_dependency_mcp_configuration():
     class _DependentSet(_Repository):
@@ -103,12 +104,16 @@ async def test_skill_set_activate_claims_skill_dependency_mcp_configuration():
 
     runtime = _Runtime(fail_first=False)
     await _skill_service(_DependentSet(), runtime).activate(
-        bot_id="bot-1", owner_id="true-owner", user_id="true-owner",
+        bot_id="bot-1",
+        owner_id="true-owner",
+        user_id="true-owner",
         set_id="set-1",
     )
 
     assert runtime.reconcile_calls[0]["scope"] == ProjectionScope(
-        skills=True, mcp=True, claimed_mcp=frozenset({"mcp.weather"}),
+        skills=True,
+        mcp=True,
+        claimed_mcp=frozenset({"mcp.weather"}),
     )
 
 
@@ -120,12 +125,15 @@ async def test_skill_set_noop_keeps_full_projection_for_runtime_retry():
 
     runtime = _Runtime(fail_first=False)
     await _skill_service(_UnchangedSet(), runtime).deactivate(
-        bot_id="bot-1", owner_id="true-owner", user_id="true-owner",
+        bot_id="bot-1",
+        owner_id="true-owner",
+        user_id="true-owner",
         set_id="set-1",
     )
 
     assert runtime.reconcile_calls[0]["scope"] == ProjectionScope(
-        skills=True, mcp=True,
+        skills=True,
+        mcp=True,
     )
 
 
@@ -134,17 +142,21 @@ async def test_skill_set_deactivation_projects_mcp_when_dependencies_are_unknown
     class _UnknownSet(_Repository):
         def set_skill_set_active(self, **kwargs) -> DesiredStateMutation:
             return replace(
-                super().set_skill_set_active(**kwargs), mcp_scope_unknown=True,
+                super().set_skill_set_active(**kwargs),
+                mcp_scope_unknown=True,
             )
 
     runtime = _Runtime(fail_first=False)
     await _skill_service(_UnknownSet(), runtime).deactivate(
-        bot_id="bot-1", owner_id="true-owner", user_id="true-owner",
+        bot_id="bot-1",
+        owner_id="true-owner",
+        user_id="true-owner",
         set_id="set-1",
     )
 
     assert runtime.reconcile_calls[0]["scope"] == ProjectionScope(
-        skills=True, mcp=True,
+        skills=True,
+        mcp=True,
     )
 
 
@@ -440,8 +452,32 @@ async def test_runtime_projection_mcp_inputs_agree_when_the_union_overlaps():
 
 
 @pytest.mark.asyncio
-async def test_runtime_reconcile_projects_full_mcp_desired_state():
-    from agentclaw.community.core.skill_center.capability_state_contract import BotCapabilitySnapshot
+@pytest.mark.parametrize(
+    ("scope", "delivered"),
+    [
+        pytest.param(
+            ProjectionScope.everything(),
+            frozenset({"mcp.weather", "mcp.template-preset", "hitl"}),
+            id="full-reconcile",
+        ),
+        pytest.param(
+            ProjectionScope(
+                skills=True,
+                mcp=True,
+                claimed_mcp=frozenset({"mcp.weather"}),
+            ),
+            frozenset({"mcp.weather"}),
+            id="partial-mutation",
+        ),
+    ],
+)
+async def test_runtime_projection_declares_all_mcps_but_delivers_only_claimed(
+    scope, delivered
+):
+    from agentclaw.community.core.skill_center.capability_state_contract import (
+        BotCapabilitySnapshot,
+    )
+
     factory = _RuntimeFactory()
     passport = _RuntimePassport()
     runtime = BotRuntimeProjector(
@@ -454,12 +490,13 @@ async def test_runtime_reconcile_projects_full_mcp_desired_state():
         caller_identity_repo=_RuntimeCallerIdentity(),
     )
 
-    await runtime.project(
+    result = await runtime.project(
         bot_id="bot-1",
         owner_id="true-owner",
-        scope=ProjectionScope.everything(),
+        scope=scope,
     )
 
+    assert result.delivered_mcp_codes == delivered
     assert factory.kwargs == {
         "user_id": "true-owner",
         "entity_id": "entity-1",
@@ -479,10 +516,10 @@ async def test_runtime_reconcile_projects_full_mcp_desired_state():
             "user_id": "entity-1",
             "entity_type": "staff",
             "engine_type": "openclaw",
-                "strict_policy_context": True,
-                "capability_snapshot": BotCapabilitySnapshot(
-                    "bot-1", "entity-1", (), frozenset({"mcp.weather"})
-                ),
+            "strict_policy_context": True,
+            "capability_snapshot": BotCapabilitySnapshot(
+                "bot-1", "entity-1", (), frozenset({"mcp.weather"})
+            ),
         }
     ]
     assert passport.calls == [
@@ -501,7 +538,14 @@ async def test_runtime_reconcile_projects_full_mcp_desired_state():
                     {"mcp_code": "mcp.template-preset", "identity_mode": "owner"},
                     {"mcp_code": "mcp.weather", "identity_mode": "owner"},
                 ],
-                "cli_items": [{"cli_code": "kept-cli", "cli_name": "Kept", "cli_desc": None, "identity_mode": "owner"}],
+                "cli_items": [
+                    {
+                        "cli_code": "kept-cli",
+                        "cli_name": "Kept",
+                        "cli_desc": None,
+                        "identity_mode": "owner",
+                    }
+                ],
             },
         }
     ]
@@ -553,7 +597,13 @@ async def test_projection_preserves_agentpass_only_caller_identity_without_spars
                 "mcps": [
                     {"mcp_code": "mcp.weather", "identity_mode": "caller"},
                 ],
-                "clis": [{"cli_code": "kept-cli", "cli_name": "Kept", "identity_mode": "owner"}],
+                "clis": [
+                    {
+                        "cli_code": "kept-cli",
+                        "cli_name": "Kept",
+                        "identity_mode": "owner",
+                    }
+                ],
             }
 
     passport = _HistoricalCallerPassport()

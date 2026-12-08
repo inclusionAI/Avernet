@@ -55,8 +55,7 @@ _POOL_TIMEOUT = 10.0
 
 # RFC 2616 section 13.5.1 hop-by-hop headers — never forwarded upstream.
 # Duplicated from adapters/web/routers/bot_service/http_router.py: importing
-# from the adapters tier into a plugin would break layering (RULES-MANIFEST
-# Rule 7 duplicate-`_filter_headers` exemption).
+# from the adapters tier into a plugin would break the Rule 7 boundary.
 HOP_BY_HOP_HEADERS: set[str] = {
     "connection",
     "keep-alive",
