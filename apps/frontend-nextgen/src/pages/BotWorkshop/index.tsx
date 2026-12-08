@@ -45,7 +45,7 @@ const BotWorkshopPage: React.FC = () => {
   }, []);
   const [evalGateModalBot, setEvalGateModalBot] = useState<BotDomain>();
   const [publishProgress, setPublishProgress] = useState<
-    { bot: BotDomain; publicationId: number; internalStatus?: string } | undefined
+    { bot: BotDomain; publicationId: number; internalStatus?: string; version?: number } | undefined
   >();
   const [generalConfigBot, setGeneralConfigBot] = useState<BotDomain>();
   const [basicInfoBot, setBasicInfoBot] = useState<BotDomain>();
@@ -190,7 +190,7 @@ const BotWorkshopPage: React.FC = () => {
                       onGeneralConfig={setGeneralConfigBot}
                       onPublicationChanged={() => workshop.retry({ silent: true })}
                       onPublicationGateBlocked={setEvalGateModalBot}
-                      onViewPublishProgress={(bot, publicationId, internalStatus) => setPublishProgress({ bot, publicationId, internalStatus })}
+                      onViewPublishProgress={(bot, publicationId, internalStatus, version) => setPublishProgress({ bot, publicationId, internalStatus, version })}
                       onOpenEvaluation={openEvaluation}
                       onOpenEvalHistory={openEvaluationHistory}
                       onAction={workshop.runAction}
@@ -274,6 +274,7 @@ const BotWorkshopPage: React.FC = () => {
         <PublishProgressModal
           bot={publishProgress?.bot}
           publicationId={publishProgress?.publicationId}
+          version={publishProgress?.version}
           internalStatus={publishProgress?.internalStatus}
           userId={workshop.currentUserId}
           onRollbackSuccess={() => void workshop.retry()}

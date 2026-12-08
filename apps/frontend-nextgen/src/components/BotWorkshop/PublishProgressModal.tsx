@@ -30,6 +30,7 @@ function formatTime(value?: string): string | null {
 export function PublishProgressModal({
   bot,
   publicationId,
+  version,
   internalStatus: internalStatusProp,
   userId,
   onRollbackSuccess,
@@ -37,6 +38,8 @@ export function PublishProgressModal({
 }: {
   bot?: BotDomain;
   publicationId?: number;
+  /** Service Bot version from the lifecycle list. */
+  version?: number;
   /** Publication internal_status snapshot when the modal opened (case-insensitive).
    *  Refreshed from can-rollback responses while the modal is open. Only success
    *  (正式运行) surfaces the rollback button — staging/试运行 never roll back. */
@@ -161,7 +164,7 @@ export function PublishProgressModal({
             <div className="mt-2 flex flex-wrap items-start gap-x-8 gap-y-1 text-left text-xs text-muted-foreground">
               <span className="flex flex-col gap-0.5">
                 <span>版本</span>
-                <span className="whitespace-nowrap font-medium text-foreground">V{polledPublicationId}</span>
+                <span className="whitespace-nowrap font-medium text-foreground">V{version ?? polledPublicationId}</span>
               </span>
               <span className="flex flex-col gap-0.5">
                 <span>发布单</span>
