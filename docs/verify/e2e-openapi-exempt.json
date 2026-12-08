@@ -1,3 +1,9 @@
 {
-  "exemptions": []
+  "exemptions": [
+    {
+      "route": "POST /openapi/v1/bots/{bot_id}/lifecycle/{publication_id}/rollback",
+      "reason": "Success-regret rollback re-deploys the predecessor version's artifact to the live in-place sandbox (atomic rollback_flip + execute_rollback + progress poll). A faithful e2e needs a two-version SUCCESS chain (v1 release -> upgrade -> v2 release) then a real rollback re-deploy, which is heavy and flaky on the simulator; tracked as a follow-up under Dima 2026120400121211306. The route's read-only companion GET /can-rollback is covered by BACKEND-PUBLISH-003 (initial draft ineligible).",
+      "expires_at": "2027-03-08"
+    }
+  ]
 }
