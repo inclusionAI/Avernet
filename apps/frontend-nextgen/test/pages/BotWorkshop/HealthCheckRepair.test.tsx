@@ -125,7 +125,12 @@ it('查看已修复补丁时只加载所选记录，关闭后可以查看另一�
         data: expect.objectContaining({ patch_id_list: [patch.patch_id] }),
       }),
     );
-    fireEvent.click(screen.getByRole('button', { name: '关闭', exact: true }));
+    fireEvent.click(screen.getByRole('button', { name: '关闭' }));
   }
-  expect(request).toHaveBeenCalledTimes(4);
+  request.mockRejectedValueOnce(new Error('读取补丁失败'));
+  fireEvent.click(buttons[0]);
+  expect(await screen.findByRole('alert')).toHaveTextContent('读取补丁失败');
+  expect(screen.queryByRole('button', { name: '应用修复' })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: '关闭' }));
+  expect(request.mock.calls.slice(2).map(([url]) => url.split('/').pop())).toEqual(['preview', 'preview', 'preview']);
 });
