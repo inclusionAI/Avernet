@@ -164,8 +164,8 @@ async def can_rollback_publication(
 ) -> Envelope[dict[str, Any]]:
     """Read-only rollback eligibility for one service-Bot publication.
 
-    ADMIN-gated. Returns ``{can_rollback, target_publish_id?, target_version?,
-    reason?}``. Only a SUCCESS publication whose previous formal version is still
+    ADMIN-gated. Returns {can_rollback, target_publish_id, target_version,
+    reason}. Only a SUCCESS publication whose previous formal version is still
     UPGRADED with a build artifact can roll back (the in-place sandbox is live).
     FAILED / in-progress publications are not rollback-eligible and never surface
     the rollback action.
@@ -202,7 +202,7 @@ async def rollback_publication(
     artifact to the live in-place sandbox and drives ONLINE_PUB→SUCCESS via a
     durable progress poll. Returns the rollback result (rolled_back/target publish
     ids, deploy status). The progress of the target version can be tracked via
-    ``GET /{publication_id}/progress`` using ``target_publish_id``.
+    GET /{publication_id}/progress using target_publish_id.
     """
     result = await facade.rollback_publish(
         bot_id,
