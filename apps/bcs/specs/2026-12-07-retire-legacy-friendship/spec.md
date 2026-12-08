@@ -66,7 +66,7 @@ Rules、其他 profile、管理或 Owner 边，以及 public visibility、组织
 
 Connect 继续拥有好友生命周期、receiver/request-kind 校验和既有通知、Friend Auth Sync；删掉的是旧表和 relation 的镜像，不是这些副作用。[基线生命周期](../../crates/services/bcs-edge-permission/src/connect/lifecycle.rs) 的读后写不能直接提供以下两项保证，本次必须补齐：
 
-- **撤销**：self 与 Owner 入口都必须严格识别两向所有当前有效 default 边；查询或解码失败不等于没有边。一次撤销要么原子移除整段好友关系，要么失败且两向均不变；仅在权威读取成功且确实无边时可返回 `deleted: false`。失败不发移除通知或撤销 Auth Sync，不碰 rules／非 default 边。 对需要 TC 同步的边，边撤销和待同步记录同事务提交；显式重试 DELETE 可补偿未确认的外部撤权，不重复发送 Owner 通知。详见 [TC 同步契约](../../docs/friend-auth-sync.md#transition-bound-revoke-retry)。
+- **撤销**：self 与 Owner 入口都必须严格识别两向所有当前有效 default 边；查询或解码失败不等于没有边。一次撤销要么原子移除整段好友关系，要么失败且两向均不变；仅在权威读取成功且确实无边时可返回 `deleted: false`。失败不发移除通知或撤销 Auth Sync，不碰 rules／非 default 边。保留既有 [TC 同步语义](../../docs/friend-auth-sync.md)：外部撤权为 best effort，不引入待投递记录、租约或后台重试。
 - **审批**：同一正向 pending 请求只有一次决定可生效。批准要将请求决定、有效边及关联的反向请求变更一并提交；失败不留下半个决定。已读到 pending 的迟到审批，即使在另一次批准且撤销后才继续，也不能重建边或重复触发副作用。重放不得妨碍撤销后通过**新请求**正常加回。外部通知与 Auth Sync 在成功提交后按原契约触发，不在事务中等待网络。
 
 ### 3.2 剩余消费者

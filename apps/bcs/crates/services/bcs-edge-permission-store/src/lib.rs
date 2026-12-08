@@ -50,7 +50,6 @@ pub type MysqlEdgeGrantRepo = DbEdgeGrantStore;
 /// SQLite-backed edge-grant repository.
 pub type SqliteEdgeGrantRepo = DbEdgeGrantStore;
 
-mod friend_auth_revoke;
 mod edge_grants;
 pub use edge_grants::DbEdgeGrantStore;
 mod profiles;

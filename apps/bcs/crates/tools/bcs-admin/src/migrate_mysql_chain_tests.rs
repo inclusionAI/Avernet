@@ -194,10 +194,9 @@ async fn sqlite_migration_chain_backs_the_group_notify_contract() -> Result<()> 
 /// real SQLite schema. The separate MySQL gate also tests locking and the
 /// retained CI/PAD SPACE collation, which SQLite cannot emulate.
 #[tokio::test]
-async fn sqlite_friendship_lifecycle_and_identity_contracts() -> Result<()> {
+async fn sqlite_friendship_identity_contract() -> Result<()> {
     let db: Arc<dyn DbPlugin> = Arc::new(LocalSqliteDbPlugin::new()?);
     migration_chain_migrations::run_sqlite_migrations(db.as_ref()).await?;
-    retire_chain_contract::rerun_atomic_lifecycle_contracts(db.clone(), bcs_db_api::DbSqlFlavor::Sqlite).await?;
     retire_chain_contract::verify_friend_identity(db, bcs_db_api::DbSqlFlavor::Sqlite).await
 }
 
@@ -336,9 +335,9 @@ async fn check_full_mysql_chain(db: Arc<dyn DbPlugin>, global: &MigrateGlobalArg
         assert_eq!(chain_history(db).await?, before);
         verify_original_043_history_upgrade(db, global).await?;
 
-        println!("[phase 4/4] legacy friendship retirement: predecessor upgrade, interrupted tail and Task-5 atomic rerun");
+        println!("[phase 4/4] legacy friendship retirement: predecessor upgrade, interrupted tail and retained identity");
         retire_chain_contract::verify_predecessor_upgrade_interrupt_and_mirroring_gap(migrated_db.clone(), global).await?;
-        retire_chain_contract::rerun_atomic_lifecycle_contracts(migrated_db.clone(), bcs_db_api::DbSqlFlavor::Mysql).await?;
+        retire_chain_contract::verify_mysql_decision_fencing(migrated_db.clone()).await?;
         retire_chain_contract::verify_retained_collation_friend_exactness(migrated_db.clone()).await?;
         etl_views_contract::verify_cleanup(db, bcs_db_api::DbSqlFlavor::Mysql, 1, async {
             let report = apply_mysql_migrations(&args, global).await?;

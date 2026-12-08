@@ -40,10 +40,6 @@ use bcs_service_api::{ActorKind, BotRegistryCoreService, ServiceError, ServiceRe
 use bcs_domain::ActorStatus;
 use tokio::sync::RwLock;
 
-#[path = "memory_friend_auth_revoke.rs"]
-mod friend_auth_revoke;
-use friend_auth_revoke::PendingRevoke;
-
 fn now_epoch_ms() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -190,7 +186,6 @@ pub struct MemoryEdgeGrantStore {
     profiles: Arc<dyn PermissionProfileRepoPort>,
     grants: RwLock<Vec<EdgeGrant>>,
     next_edge_id: AtomicU64,
-    pending_auth_revokes: std::sync::Mutex<HashMap<(String, String, String), PendingRevoke>>,
     lifecycle: Arc<RwLock<()>>,
 }
 
@@ -200,7 +195,6 @@ impl MemoryEdgeGrantStore {
             profiles,
             grants: RwLock::new(Vec::new()),
             next_edge_id: AtomicU64::new(0),
-            pending_auth_revokes: std::sync::Mutex::new(HashMap::new()),
             lifecycle: Arc::new(RwLock::new(())),
         }
     }
@@ -449,23 +443,6 @@ impl EdgeGrantRepoPort for MemoryEdgeGrantStore {
             grants[index].status = EdgeStatus::Revoked;
         }
         Ok(revoked)
-    }
-
-    async fn revoke_friend_relation_with_auth_sync(&self, human: &str, bot: &str, env: &str) -> ServiceResult<Vec<u64>> {
-        self.revoke_with_auth_sync(human, bot, env).await
-    }
-
-    async fn claim_friend_auth_revoke(
-        &self, human: &str, bot: &str, env: &str,
-    ) -> ServiceResult<Option<bcs_service_api::port::repo::edge_grant::FriendAuthRevokeClaim>> {
-        self.claim_auth_revoke(human, bot, env).await
-    }
-
-    async fn finish_friend_auth_revoke(
-        &self, claim: &bcs_service_api::port::repo::edge_grant::FriendAuthRevokeClaim,
-        env: &str, synced: bool,
-    ) -> ServiceResult<()> {
-        self.finish_auth_revoke(claim, env, synced)
     }
 
     async fn get_default_profile_id(&self, bot_id: &str, env: &str) -> Option<u64> {

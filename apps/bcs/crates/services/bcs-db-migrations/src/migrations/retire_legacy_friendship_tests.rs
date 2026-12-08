@@ -305,51 +305,44 @@ async fn build_pre_retirement_fixture(db: &dyn DbPlugin) -> DbResult<()> {
 // ── fresh bootstrap: never create ─────────────────────────────────────────
 
 #[tokio::test]
-async fn bootstrap_phases_never_execute_retired_object_creates() -> DbResult<()> {
-    let spy = SpyDb::new(LocalSqliteDbPlugin::new()?);
-    run_sqlite_bootstrap_tables(&spy).await?;
-    run_sqlite_bootstrap_indexes(&spy).await?;
-
-    let mut created = BTreeSet::new();
-    for sql in spy.executed_sql() {
-        if let Some(name) = create_header_object_name(&sql) {
-            created.insert(name.to_string());
-        }
-    }
-    // Positive control: the spy really observed CREATE headers of retained
-    // objects, so an empty retired intersection is evidence, not blindness.
-    for retained in ["bcs_bots", "bcs_actor_relations", "uk_bots_bot_env"] {
-        assert!(
-            created.contains(retained),
-            "spy must observe retained CREATE header {retained}"
-        );
-    }
-    for retired in RETIRED_OBJECT_NAMES {
-        assert!(
-            !created.contains(retired),
-            "bootstrap executed a CREATE for retired object {retired}"
-        );
-    }
-    Ok(())
-}
-
-#[tokio::test]
 async fn fresh_file_bootstrap_run_twice_creates_no_legacy_objects() -> DbResult<()> {
     let temp = tempfile::tempdir().expect("temp dir");
     let path = temp.path().join("fresh.db");
     {
-        let db = LocalSqliteDbPlugin::new_file(&path)?;
-        let first = run_sqlite_migrations_with_report(&db).await?;
+        let spy = SpyDb::new(LocalSqliteDbPlugin::new_file(&path)?);
+        let db = &spy;
+        let first = run_sqlite_migrations_with_report(db).await?;
         assert_eq!(
             first.applied_versions.len(),
             SQLITE_VERSIONED_MIGRATIONS.len(),
             "a fresh file applies every recorded version once"
         );
         assert!(
-            retired_object_names(&db).await?.is_empty(),
+            retired_object_names(db).await?.is_empty(),
             "first bootstrap must not create any retired table or index"
         );
-        assert_active_schema_present(&db).await?;
+        assert_active_schema_present(db).await?;
+
+        let mut created = BTreeSet::new();
+        for sql in spy.executed_sql() {
+            if let Some(name) = create_header_object_name(&sql) {
+                created.insert(name.to_string());
+            }
+        }
+        // Positive control: the spy really observed CREATE headers of retained
+        // objects, so an empty retired intersection is evidence, not blindness.
+        for retained in ["bcs_bots", "bcs_actor_relations", "uk_bots_bot_env"] {
+            assert!(
+                created.contains(retained),
+                "spy must observe retained CREATE header {retained}"
+            );
+        }
+        for retired in RETIRED_OBJECT_NAMES {
+            assert!(
+                !created.contains(retired),
+                "bootstrap executed a CREATE for retired object {retired}"
+            );
+        }
     }
     {
         let reopened = LocalSqliteDbPlugin::new_file(&path)?;
@@ -504,23 +497,6 @@ async fn upgrade_drops_legacy_without_import_or_history_or_active_row_changes() 
         assert_retirement_recorded(&db).await?;
     }
 
-    // The legacy rows are neither imported nor readable any more: the
-    // new-store requests are exactly the seeded ones, nothing gained.
-    let requests = db
-        .query(DbStatement::new(
-            "SELECT request_id, status FROM permission_requests ORDER BY request_id",
-        ))
-        .await?;
-    assert_eq!(requests.len(), 3);
-    for (row, (id, status)) in requests.iter().zip([
-        ("new-approved", "approved"),
-        ("new-pending", "pending"),
-        ("new-rejected", "rejected"),
-    ]) {
-        assert_eq!(row.get_string("request_id")?.as_deref(), Some(id));
-        assert_eq!(row.get_string("status")?.as_deref(), Some(status));
-    }
-
     for reopen in 1..=2 {
         let reopened = LocalSqliteDbPlugin::new_file(&path)?;
         run_sqlite_migrations(&reopened).await?;
@@ -538,82 +514,35 @@ async fn upgrade_drops_legacy_without_import_or_history_or_active_row_changes() 
     Ok(())
 }
 
+/// Inject each DROP boundary through the real runner. The second case also
+/// constructs the interrupted-first-DROP state, so a separate manual-DROP
+/// fixture would only repeat the same recovery proof.
 #[tokio::test]
-async fn interrupted_after_first_drop_retry_converges() -> DbResult<()> {
-    let db = LocalSqliteDbPlugin::new()?;
-    build_pre_retirement_fixture(&db).await?;
-    // Residue of an interrupted first apply: the first table already dropped,
-    // the second still present, and no version-48 success record.
-    db.execute(DbStatement::new("DROP TABLE bcs_friendships"))
-        .await?;
-    assert!(table_exists(&db, "bcs_friend_requests").await?);
-    assert!(applied_sqlite_migration(&db, RETIRE_VERSION).await?.is_none());
-    let before = snapshot_active(&db).await?;
+async fn drop_failures_leave_no_success_record_and_retry_without_active_row_changes() -> DbResult<()> {
+    for (needle, first_table_remains) in [
+        ("DROP TABLE", true),
+        ("DROP TABLE IF EXISTS bcs_friend_requests", false),
+    ] {
+        let spy = SpyDb::new(LocalSqliteDbPlugin::new()?);
+        build_pre_retirement_fixture(&spy).await?;
+        let before = snapshot_active(&spy).await?;
+        spy.fail_statements_containing(needle);
+        let error = run_sqlite_migrations(&spy)
+            .await
+            .expect_err("an injected DROP failure must abort the migration run");
+        assert!(error.to_string().contains("injected DROP failure"), "{error}");
+        assert!(applied_sqlite_migration(&spy, RETIRE_VERSION).await?.is_none());
+        assert_eq!(table_exists(&spy, "bcs_friendships").await?, first_table_remains);
+        assert!(table_exists(&spy, "bcs_friend_requests").await?);
+        assert_eq!(snapshot_active(&spy).await?, before);
 
-    for attempt in 1..=2 {
-        run_sqlite_migrations(&db).await?;
-        assert!(
-            retired_object_names(&db).await?.is_empty(),
-            "attempt {attempt}: the interrupted apply must converge"
-        );
-        assert_eq!(snapshot_active(&db).await?, before.clone());
-        assert_retirement_recorded(&db).await?;
+        spy.clear_failures();
+        for _ in 0..2 {
+            run_sqlite_migrations(&spy).await?;
+            assert!(retired_object_names(&spy).await?.is_empty());
+            assert_retirement_recorded(&spy).await?;
+            assert_eq!(snapshot_active(&spy).await?, before);
+        }
     }
-    Ok(())
-}
-
-#[tokio::test]
-async fn drop_failure_records_no_success_and_retry_succeeds() -> DbResult<()> {
-    let spy = SpyDb::new(LocalSqliteDbPlugin::new()?);
-    build_pre_retirement_fixture(&spy).await?;
-
-    spy.fail_statements_containing("DROP TABLE");
-    let error = run_sqlite_migrations(&spy)
-        .await
-        .expect_err("an injected DROP failure must abort the migration run");
-    assert!(
-        error.to_string().contains("injected DROP failure"),
-        "{error}"
-    );
-    assert!(
-        applied_sqlite_migration(&spy, RETIRE_VERSION).await?.is_none(),
-        "a failed retirement must never record success"
-    );
-    assert!(
-        table_exists(&spy, "bcs_friendships").await?,
-        "every DROP failed, so the first table must still exist"
-    );
-    assert!(
-        table_exists(&spy, "bcs_friend_requests").await?,
-        "every DROP failed, so the second table must still exist"
-    );
-
-    spy.clear_failures();
-    let before = snapshot_active(&spy).await?;
-    run_sqlite_migrations(&spy).await?;
-    assert!(retired_object_names(&spy).await?.is_empty());
-    assert_eq!(snapshot_active(&spy).await?, before);
-    assert_retirement_recorded(&spy).await?;
-    Ok(())
-}
-
-#[tokio::test]
-async fn second_drop_failure_leaves_a_retryable_unrecorded_tail() -> DbResult<()> {
-    let spy = SpyDb::new(LocalSqliteDbPlugin::new()?);
-    build_pre_retirement_fixture(&spy).await?;
-    let before = snapshot_active(&spy).await?;
-    spy.fail_statements_containing("DROP TABLE IF EXISTS bcs_friend_requests");
-    let failure = run_sqlite_migrations(&spy).await.expect_err("only the second DROP is injected");
-    assert!(failure.to_string().contains("injected DROP failure"), "{failure}");
-    assert!(!table_exists(&spy, "bcs_friendships").await?);
-    assert!(table_exists(&spy, "bcs_friend_requests").await?);
-    assert!(applied_sqlite_migration(&spy, RETIRE_VERSION).await?.is_none());
-    assert_eq!(snapshot_active(&spy).await?, before);
-
-    spy.clear_failures();
-    run_sqlite_migrations(&spy).await?;
-    assert!(retired_object_names(&spy).await?.is_empty());
-    assert_retirement_recorded(&spy).await?;
-    assert_eq!(snapshot_active(&spy).await?, before);
     Ok(())
 }

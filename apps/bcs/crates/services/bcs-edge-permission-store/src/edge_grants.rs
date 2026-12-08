@@ -288,28 +288,77 @@ impl EdgeGrantRepoPort for DbEdgeGrantStore {
 
 
 
-    async fn revoke_friend_relation(&self, actor: &str, peer: &str, env: &str) -> ServiceResult<Vec<u64>> {
-        self.revoke_relation(actor, peer, env, false).await
-    }
-
-    async fn revoke_friend_relation_with_auth_sync(&self, human: &str, bot: &str, env: &str) -> ServiceResult<Vec<u64>> {
-        if !human.starts_with("human_") || bot.starts_with("human_") {
-            return Err(ServiceError::InternalError("tracked revoke requires Human→Bot".into()));
+    async fn revoke_friend_relation(
+        &self,
+        actor: &str,
+        peer: &str,
+        env: &str,
+    ) -> ServiceResult<Vec<u64>> {
+        let lock = match self.flavor {
+            EdgeGrantSqlFlavor::Mysql => " FOR UPDATE",
+            EdgeGrantSqlFlavor::Sqlite => "",
+        };
+        let exact = match self.flavor {
+            EdgeGrantSqlFlavor::Sqlite => "",
+            // Plain identity predicates remain indexable. Binary residuals
+            // retain byte-exact actor, peer, environment and profile-owner
+            // semantics on legacy case-insensitive/no-pad collations.
+            EdgeGrantSqlFlavor::Mysql =>
+                " AND CAST(g.env AS BINARY) = CAST(? AS BINARY) \
+                   AND CAST(p.env AS BINARY) = CAST(g.env AS BINARY) \
+                   AND CAST(p.bot_id AS BINARY) = CAST(g.to_id AS BINARY) \
+                   AND ((CAST(g.from_id AS BINARY) = CAST(? AS BINARY) \
+                         AND CAST(g.to_id AS BINARY) = CAST(? AS BINARY)) \
+                        OR (CAST(g.from_id AS BINARY) = CAST(? AS BINARY) \
+                            AND CAST(g.to_id AS BINARY) = CAST(? AS BINARY)))",
+        };
+        // One active default per target/env and one edge per (from,to,env,kind,ref):
+        // the current profile can match at most one edge in each of the two directions.
+        let candidates_sql = format!(
+            "SELECT g.id FROM edge_grants g \
+             JOIN permission_profiles p ON p.id = g.grant_ref_id \
+               AND p.bot_id = g.to_id AND p.env = g.env \
+               AND p.is_default = 1 AND p.status = 'active' \
+             WHERE g.env = ? AND g.status = 'approved' \
+               AND g.grant_kind = 'permission_profile' \
+               AND ((g.from_id = ? AND g.to_id = ?) OR (g.from_id = ? AND g.to_id = ?)) \
+               {exact} ORDER BY g.id LIMIT 2{lock}"
+        );
+        let mut candidate_params = vec![
+            DbValue::from(env), DbValue::from(actor), DbValue::from(peer),
+            DbValue::from(peer), DbValue::from(actor),
+        ];
+        if self.flavor == EdgeGrantSqlFlavor::Mysql {
+            candidate_params.extend([
+                DbValue::from(env), DbValue::from(actor), DbValue::from(peer),
+                DbValue::from(peer), DbValue::from(actor),
+            ]);
         }
-        self.revoke_relation(human, bot, env, true).await
-    }
-
-    async fn claim_friend_auth_revoke(
-        &self, human: &str, bot: &str, env: &str,
-    ) -> ServiceResult<Option<bcs_service_api::port::repo::edge_grant::FriendAuthRevokeClaim>> {
-        self.claim_auth_revoke(human, bot, env).await
-    }
-
-    async fn finish_friend_auth_revoke(
-        &self, claim: &bcs_service_api::port::repo::edge_grant::FriendAuthRevokeClaim,
-        env: &str, synced: bool,
-    ) -> ServiceResult<()> {
-        self.finish_auth_revoke(claim, env, synced).await
+        let candidate_statement = DbStatement::with_params(candidates_sql, candidate_params)
+            .with_transaction_u64_columns(["id"]);
+        let mut steps = vec![bcs_db_api::DbTransactionStep::Query(candidate_statement)];
+        // Both updates bind the actual locked candidate IDs. A one-way
+        // relationship has no second candidate row, so ID 0 makes that update
+        // a no-op rather than re-running (or widening) the friend predicate.
+        for row_index in 0..2 {
+            steps.push(bcs_db_api::DbTransactionStep::Execute(DbStatement::with_transaction_params(
+                "UPDATE edge_grants SET status = 'revoked', gmt_modified = CURRENT_TIMESTAMP \
+                 WHERE id = ? AND status = 'approved'",
+                vec![bcs_db_api::DbTransactionParam::query_result_or_default(0, row_index, "id", 0_u64)],
+            )));
+        }
+        let results = self.db.transaction(steps).await.map_err(|err| {
+            warn!(operation = "revoke_friend_relation", error = %err, "db_edge_grant: friend revoke transaction failed");
+            ServiceError::InternalError(format!("revoke friend relation failed: {err}"))
+        })?;
+        let ids: Vec<u64> = match results.first() {
+            Some(bcs_db_api::DbTransactionStepResult::Rows(rows)) => rows
+                .iter()
+                .map(|row| required_u64(row, "id"))
+                .collect::<ServiceResult<_>>()?,
+            _ => return Err(ServiceError::InternalError("friend revoke candidate query returned no result".into())),
+        };
+        Ok(ids)
     }
 
     async fn get_default_profile_id(&self, bot_id: &str, env: &str) -> Option<u64> {
@@ -334,87 +383,4 @@ impl EdgeGrantRepoPort for DbEdgeGrantStore {
             }
         }
     }
-}
-
-impl DbEdgeGrantStore {
-    async fn revoke_relation(
-        &self,
-        actor: &str,
-        peer: &str,
-        env: &str,
-        track_auth: bool,
-    ) -> ServiceResult<Vec<u64>> {
-        let lock = match self.flavor {
-            EdgeGrantSqlFlavor::Mysql => " FOR UPDATE",
-            EdgeGrantSqlFlavor::Sqlite => "",
-        };
-        let exact = match self.flavor {
-            EdgeGrantSqlFlavor::Sqlite => "",
-            // Plain identity predicates remain indexable. Binary residuals
-            // retain byte-exact actor, peer, environment and profile-owner
-            // semantics on legacy case-insensitive/no-pad collations.
-            EdgeGrantSqlFlavor::Mysql =>
-                " AND CAST(g.env AS BINARY) = CAST(? AS BINARY) \
-                   AND CAST(p.env AS BINARY) = CAST(g.env AS BINARY) \
-                   AND CAST(p.bot_id AS BINARY) = CAST(g.to_id AS BINARY) \
-                   AND ((CAST(g.from_id AS BINARY) = CAST(? AS BINARY) \
-                         AND CAST(g.to_id AS BINARY) = CAST(? AS BINARY)) \
-                        OR (CAST(g.from_id AS BINARY) = CAST(? AS BINARY) \
-                            AND CAST(g.to_id AS BINARY) = CAST(? AS BINARY)))",
-        };
-        // One active default per target/env and one edge per (from,to,env,kind,ref):
-        // the current profile can match at most one edge in each of the two directions.
-        let direction = if track_auth { " AND g.from_id = ? AND g.to_id = ?" } else { "" };
-        let limit = if track_auth { 1 } else { 2 };
-        let candidates_sql = format!(
-            "SELECT g.id FROM edge_grants g \
-             JOIN permission_profiles p ON p.id = g.grant_ref_id \
-               AND p.bot_id = g.to_id AND p.env = g.env \
-               AND p.is_default = 1 AND p.status = 'active' \
-             WHERE g.env = ? AND g.status = 'approved' \
-               AND g.grant_kind = 'permission_profile' \
-               AND ((g.from_id = ? AND g.to_id = ?) OR (g.from_id = ? AND g.to_id = ?)) \
-               {exact}{direction} ORDER BY g.id LIMIT {limit}{lock}"
-        );
-        let mut candidate_params = vec![
-            DbValue::from(env), DbValue::from(actor), DbValue::from(peer),
-            DbValue::from(peer), DbValue::from(actor),
-        ];
-        if self.flavor == EdgeGrantSqlFlavor::Mysql {
-            candidate_params.extend([
-                DbValue::from(env), DbValue::from(actor), DbValue::from(peer),
-                DbValue::from(peer), DbValue::from(actor),
-            ]);
-        }
-        if track_auth { candidate_params.extend([actor.into(), peer.into()]); }
-        let candidate_statement = DbStatement::with_params(candidates_sql, candidate_params)
-            .with_transaction_u64_columns(["id"]);
-        let mut steps = vec![bcs_db_api::DbTransactionStep::Query(candidate_statement)];
-        // Point updates bind only locked candidates. ID 0 on a read miss
-        // ends the transaction before token DELETE/INSERT (tracked path), or
-        // the missing reverse write (ordinary path), without scanning history.
-        for row_index in 0..if track_auth { 1 } else { 2 } {
-            steps.push(bcs_db_api::DbTransactionStep::Execute(DbStatement::with_transaction_params(
-                "UPDATE edge_grants SET status = 'revoked', gmt_modified = CURRENT_TIMESTAMP \
-                 WHERE id = ? AND status = 'approved'",
-                vec![bcs_db_api::DbTransactionParam::query_result_or_default(0, row_index, "id", 0_u64)],
-            ).with_transaction_stop_on_no_rows()));
-            if track_auth {
-                steps.extend(self.friend_auth_revoke_steps(row_index, actor, peer, env));
-            }
-        }
-        let results = self.db.transaction(steps).await.map_err(|err| {
-            warn!(operation = "revoke_friend_relation", error = %err, "db_edge_grant: friend revoke transaction failed");
-            ServiceError::InternalError(format!("revoke friend relation failed: {err}"))
-        })?;
-        let ids: Vec<u64> = match results.first() {
-            Some(bcs_db_api::DbTransactionStepResult::Rows(rows)) => rows
-                .iter()
-                .map(|row| required_u64(row, "id"))
-                .collect::<ServiceResult<_>>()?,
-            _ => return Err(ServiceError::InternalError("friend revoke candidate query returned no result".into())),
-        };
-        Ok(ids)
-    }
-
 }

@@ -88,7 +88,7 @@
 
 ## Task 2：迁移 Group、DM、Session、A2A 准入
 
-- [ ] **红灯用例**：扩充 `apps/bcs/crates/bootstrap/bcs/tests/human_friend_group_creation.rs`，并在 `apps/bcs/crates/services/bcs-group/tests/management/`、`apps/bcs/crates/application/v1/bcs-app-session/tests/conformance_session_authorization.rs`、`apps/bcs/crates/services/bcs-message-flow/src/a2a_chat/tests.rs` 添加 `edge_only` 用例。用 edge store 直接 seed，不经 Connect 的过渡镜像。保护 Bot 场景先断言无有效边拒绝，再写 default grant 通过，最后撤销且保留旧关系数据时拒绝。Human DM 的负例只写双向 relation（独立反例 fixture）、规则边和旧表行，不期望它们授权。Session 覆盖实际 caller/driver/originator sponsor；A2A 覆盖直接和 queued replay、非好友 private 404/protected 拒绝与读取错误。运行 `BCS_STATIC_VERSION=1 cargo test --manifest-path apps/bcs/Cargo.toml --locked -p bcs-group -p bcs-app-group -p bcs-app-session -p bcs-message-flow edge_only`，旧读链应失败；确保过滤器实际选中测试。
+- [ ] **消费侧验证**：默认 profile、Rules、异环境和撤销的完整矩阵由 Task 1 的 edge-store 契约覆盖。Group/DM 验证准入、批量读取与错误传播；Session 验证 caller/driver/originator 的顺序和短路；A2A 验证 bypass 或拒绝时不投递。复用 `v1_session_service/friend_admission.rs` 和 `contract_a2a_chat/friend_admission.rs` 的既有测试装配。普通用例不建旧表；只有 Task 6 的升级 fixture 证明旧行不授权。运行 `cargo test --manifest-path apps/bcs/Cargo.toml --locked -p bcs-group -p bcs-app-group -p bcs-app-session -p bcs-message-flow`。
 - [ ] **换构造和热路径**：上述 core/application 的 `friends: Arc<dyn FriendCoreService>` 换成必需的 `edge_grants: Arc<dyn EdgeGrantRepoPort>`，同时传递构造时确定的环境名。`server/use_case_wiring.rs`、`server/resource_builders.rs`、内存和持久化入口同步注入同一 edge Store；只在这些用途删除旧 friend 参数。不得因删除关系类依赖移除归属或 public 订阅所需的 relation 入口。
 
   ```rust
@@ -237,7 +237,7 @@
 - [ ] **远端真实链**：扩展 `apps/bcs/crates/tools/bcs-admin/src/migrate_mysql_chain_tests.rs` 的 `full_mysql_migration_chain_applies_and_preserves_history`：
   1. 空库全链验证新尾号与无旧表。对独立的 predecessor→retired 场景应用 `--to 49` 等价 `MigrateArgs`，准备旧表及 edge 数据。
   2. **在首次 DROP 前**，对独立的一对已镜像好友用新服务撤销，确认 edge 已失效而旧表行仍在，记录旧读者会得出相反结论。停止服务后，以此时的活跃表和历史记录为快照，执行第一条 DROP 模拟中断、运行尾部迁移、重跑校验。逐项比较历史名称、校验和及 edge 内容。
-  3. 比较完快照后，在独立测试数据上复跑 Task 5 的审批竞争、双向撤销和事务失败契约。在 `apps/bcs/crates/services/bcs-bot-store/tests/candidate_friend_set_mysql.rs` 或同 MySQL conformance 入口验证 精确 ID 匹配下的 page/count、case/trailing-space 和计划。生产执行保留既有 DBA 审核流程；远端绝不在 BCS 启动自动迁移。
+  3. 比较完快照后，用真实 InnoDB 验证并发撤销只有一个变更者、过期的审批不会重新授权；故障注入和服务级交错在 Task 5 的用例验证，不在迁移门禁复制装配。在 `apps/bcs/crates/services/bcs-bot-store/tests/candidate_friend_set_mysql.rs` 或同 MySQL conformance 入口验证 精确 ID 匹配下的 page/count、case/trailing-space 和计划。生产执行保留既有 DBA 审核流程；远端绝不在 BCS 启动自动迁移。
 
   ```bash
   export BCS_STATIC_VERSION=1

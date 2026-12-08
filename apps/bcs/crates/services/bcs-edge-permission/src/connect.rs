@@ -268,7 +268,6 @@ fn user_directory_lookup_context(request_auth: Option<&RequestAuthHeaders>) -> U
     UserDirectoryLookupContext { forwarded_headers }
 }
 
-mod revoke;
 mod lifecycle;
 
 // ---- private helpers ------------------------------------------------------

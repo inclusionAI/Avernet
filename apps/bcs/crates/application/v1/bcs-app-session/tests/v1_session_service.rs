@@ -362,6 +362,7 @@ struct Fixture {
     bots: Arc<BotCore>,
     profiles: Arc<bcs_edge_permission_store::memory::MemoryPermissionProfileStore>,
     edge_grants: Arc<bcs_edge_permission_store::memory::MemoryEdgeGrantStore>,
+    friend_reads: Arc<friend_admission::FriendReads>,
     history: Arc<RecordingHistoryService>,
     runtime: Arc<RecordingRuntime>,
     system_messages: Arc<RecordingSystemMessageService>,
@@ -405,6 +406,7 @@ impl Fixture {
         let edge_grants = Arc::new(bcs_edge_permission_store::memory::MemoryEdgeGrantStore::new(
             profiles.clone(),
         ));
+        let friend_reads = Arc::new(friend_admission::FriendReads::new(edge_grants.clone()));
         let session_repo: Arc<dyn SessionRepoPort> = Arc::new(MemorySessionRepo::new());
         let runtime = Arc::new(RecordingRuntime::default());
         let system_messages = Arc::new(RecordingSystemMessageService::default());
@@ -437,7 +439,7 @@ impl Fixture {
             sessions,
             groups.clone(),
             bots.clone(),
-            edge_grants.clone(),
+            friend_reads.clone(),
             "dev".to_string(),
             session_repo.clone(),
             history_source,
@@ -458,6 +460,7 @@ impl Fixture {
             bots,
             profiles: profiles.clone(),
             edge_grants,
+            friend_reads,
             history,
             runtime,
             system_messages,
@@ -867,3 +870,6 @@ mod avatar_budget;
 
 #[path = "v1_session_service/activity_sort.rs"]
 mod activity_sort;
+
+#[path = "v1_session_service/friend_admission.rs"]
+mod friend_admission;

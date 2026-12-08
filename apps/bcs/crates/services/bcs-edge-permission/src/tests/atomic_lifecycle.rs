@@ -307,53 +307,40 @@ impl BotActorConfigRepoPort for OwnedBotConfig {
 }
 
 async fn assert_late_approval_does_not_resurrect(human: bool) {
-    let (_eg, profiles, requests, bot_config, db) = assemble().await;
+    let (edges, profiles, requests, bot_config, db) = assemble().await;
     let caller = if human { "human_race" } else { "race:a" };
     let target = if human { "race:target" } else { "race:b" };
     seed_bot(&db, target, "protected", "protected", "APPROVAL", "online", Some("race-owner")).await;
     if !human {
         seed_bot(&db, caller, "protected", "protected", "APPROVAL", "online", Some("other-owner")).await;
     }
+    check_late_approval(caller, target, edges, profiles, requests, bot_config).await;
+}
+
+async fn check_late_approval(
+    caller: &str, target: &str, edges: Arc<dyn EdgeGrantRepoPort>, profiles: Arc<dyn PermissionProfileRepoPort>,
+    requests: Arc<dyn PermissionRequestRepoPort>, bot_config: Arc<dyn BotActorConfigRepoPort>,
+) {
+    let human = caller.starts_with("human_");
     let sync = Arc::new(RecordingSync::default());
     let notifications = Arc::new(RecordingFriendConnectNotificationPort::default());
-    let pending = DbConnectService::new(
-        Arc::new(DbEdgeGrantStore::sqlite(db.clone())), profiles.clone(), requests.clone(), bot_config.clone(),
-        None, notifications.clone(), sync.clone(), "dev".into(),
-    ).create_connect(caller, target, None, None).await.unwrap();
-
+    let service_for = |port| Arc::new(DbConnectService::new(
+        edges.clone(), profiles.clone(), port, bot_config.clone(), None, notifications.clone(), sync.clone(), "dev".into(),
+    ));
+    let service = service_for(requests.clone());
+    let pending = service.create_connect(caller, target, None, None).await.unwrap();
+    let request_id = pending.request_ids[0].clone();
     let entered = Arc::new(Barrier::new(3));
     let release = Arc::new(Barrier::new(2));
-    let plain_requests = Arc::new(LateApprovalRequests {
-        inner: requests.clone(), request_id: pending.request_ids[0].clone(), entered: entered.clone(), release: release.clone(),
-        block_after_enter: false,
-        reads: AtomicUsize::new(0),
-    });
-    let gated_requests = Arc::new(LateApprovalRequests {
-        inner: requests.clone(), request_id: pending.request_ids[0].clone(), entered: entered.clone(), release: release.clone(),
-        block_after_enter: true,
-        reads: AtomicUsize::new(0),
-    });
-    let plain_service = Arc::new(DbConnectService::new(
-        Arc::new(DbEdgeGrantStore::sqlite(db.clone())), profiles.clone(), plain_requests, bot_config.clone(),
-        None, notifications.clone(), sync.clone(), "dev".into(),
-    ));
-    let late_service = Arc::new(DbConnectService::new(
-        Arc::new(DbEdgeGrantStore::sqlite(db.clone())), profiles, gated_requests, bot_config,
-        None, notifications.clone(), sync.clone(), "dev".into(),
-    ));
-    let service = plain_service;
-    let edges = Arc::new(DbEdgeGrantStore::sqlite(db.clone()));
-    let request_id = pending.request_ids[0].clone();
-    let first = {
-        let service = service.clone();
-        let request_id = request_id.clone();
-        tokio::spawn(async move { service.approve(&request_id, "owner", None).await })
+    let approve = |block_after_enter| {
+        let svc = service_for(Arc::new(LateApprovalRequests {
+            inner: requests.clone(), request_id: request_id.clone(), entered: entered.clone(), release: release.clone(),
+            block_after_enter, reads: AtomicUsize::new(0),
+        }));
+        let id = request_id.clone();
+        tokio::spawn(async move { svc.approve(&id, "owner", None).await })
     };
-    let second = {
-        let service = late_service.clone();
-        let request_id = request_id.clone();
-        tokio::spawn(async move { service.approve(&request_id, "owner", None).await })
-    };
+    let (first, second) = (approve(false), approve(true));
     entered.wait().await;
     first.await.expect("first approval task").expect("first approval");
     let revoked = service.revoke_friend(caller, target, None).await.expect("revoke winner");
@@ -456,64 +443,7 @@ async fn assert_memory_late_approval_does_not_resurrect(human: bool) {
         }).await.unwrap();
     }
     let bot_config = Arc::new(OwnedBotConfig { inner: Arc::new(MemoryBotActorConfigStore::new(registry)) });
-    let sync = Arc::new(RecordingSync::default());
-    let notifications = Arc::new(RecordingFriendConnectNotificationPort::default());
-    let pending = DbConnectService::new(
-        live_edges.clone(), profiles.clone(), requests.clone(), bot_config.clone(), None,
-        notifications.clone(), sync.clone(), "dev".into(),
-    ).create_connect(caller, target, None, None).await.unwrap();
-
-    let entered = Arc::new(Barrier::new(3));
-    let release = Arc::new(Barrier::new(2));
-    let plain_requests = Arc::new(LateApprovalRequests {
-        inner: requests.clone(), request_id: pending.request_ids[0].clone(),
-        entered: entered.clone(), release: release.clone(),
-        block_after_enter: false,
-        reads: AtomicUsize::new(0),
-    });
-    let gated = Arc::new(LateApprovalRequests {
-        inner: requests.clone(), request_id: pending.request_ids[0].clone(),
-        entered: entered.clone(), release: release.clone(),
-        block_after_enter: true,
-        reads: AtomicUsize::new(0),
-    });
-    let plain_service = Arc::new(DbConnectService::new(
-        live_edges.clone(), profiles.clone(), plain_requests, bot_config.clone(), None,
-        notifications.clone(), sync.clone(), "dev".into(),
-    ));
-    let late_service = Arc::new(DbConnectService::new(
-        live_edges.clone(), profiles, gated, bot_config, None,
-        notifications.clone(), sync.clone(), "dev".into(),
-    ));
-    let service = plain_service;
-    let request_id = pending.request_ids[0].clone();
-    let first = {
-        let service = service.clone();
-        let id = request_id.clone();
-        tokio::spawn(async move { service.approve(&id, "owner", None).await })
-    };
-    let second = {
-        let service = late_service.clone();
-        let id = request_id.clone();
-        tokio::spawn(async move { service.approve(&id, "owner", None).await })
-    };
-    entered.wait().await;
-    first.await.expect("memory first approval").expect("memory approval");
-    assert_eq!(service.revoke_friend(caller, target, None).await.unwrap().len(), if human { 1 } else { 2 });
-    release.wait().await;
-    second.await.expect("memory late approval").expect("memory late replay");
-    assert!(!live_edges.has_friend_edge(caller, target, "dev").await.unwrap());
-    assert_eq!(requests.get(&request_id, "dev").await.unwrap().status, RequestStatus::Approved);
-    assert_eq!(sync.commands.lock().await.iter().filter(|cmd| cmd.action == FriendAuthSyncAction::Grant).count(), usize::from(human));
-    let notification_events = notifications.events.lock().await;
-    assert_eq!(notification_events.len(), 1, "B must emit no extra notification");
-    assert_eq!(notification_events[0].kind, FriendConnectNotificationKind::ApprovalRequested);
-    drop(notification_events);
-
-    let renewed = service.create_connect(caller, target, None, None).await.unwrap();
-    assert_ne!(renewed.request_ids[0], request_id);
-    service.approve(&renewed.request_ids[0], "owner", None).await.unwrap();
-    assert!(live_edges.has_friend_edge(caller, target, "dev").await.unwrap());
+    check_late_approval(caller, target, live_edges, profiles, requests, bot_config).await;
 }
 
 #[tokio::test]

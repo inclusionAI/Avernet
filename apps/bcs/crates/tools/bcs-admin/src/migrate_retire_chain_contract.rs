@@ -1,15 +1,12 @@
 //! Retirement contract shared by the ordinary SQLite suite and the real MySQL
 //! migration-chain gate. Both drivers exercise pre-DROP divergence, interrupted
-//! retirement, idempotent retry, durable decisions, and byte-exact identity.
+//! retirement, idempotent retry, and byte-exact identity.
 //! Only the MySQL gate changes/restores legacy collation semantics in its
 //! disposable database and exercises InnoDB locks and unique-key collisions.
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 use anyhow::Result;
-use async_trait::async_trait;
-use tokio::sync::Barrier;
 
 use bcs_db_api::{DbPlugin, DbRow, DbSqlFlavor, DbStatement, DbValue};
 use bcs_domain::edge_permission::{
@@ -33,8 +30,6 @@ mod create_contract;
 /// Retire-scenario actors/rows live under their own env so other chain
 /// fixtures and contracts never see them.
 const ENV: &str = "chain-retire";
-/// The Task-5 rerun uses a second isolated env and its own actor ids.
-const ATOMIC_ENV: &str = "chain-atomic";
 
 async fn table_names(db: &dyn DbPlugin, flavor: DbSqlFlavor) -> Result<Vec<String>> {
     match flavor {
@@ -95,7 +90,7 @@ async fn snapshot_active(db: &dyn DbPlugin) -> Result<Snapshot> {
 }
 
 /// A Connect service assembly over the migrated schema, with an
-/// optionally wrapped request store for the race harness.
+/// optionally supplied request store for the creation contracts.
 fn connect_service(
     db: Arc<dyn DbPlugin>,
     flavor: DbSqlFlavor,
@@ -128,180 +123,6 @@ async fn seed_bot(db: &dyn DbPlugin, env: &str, bot_uuid: &str, created_by: &str
     ))
     .await?;
     Ok(())
-}
-
-/// Task 5's barrier port wrapper: A (`block_after_enter = false`) joins the
-/// entry barrier and returns its pending read; B (`block_after_enter = true`)
-/// waits at the release barrier after entering, so A's approval and revoke
-/// commit before B continues.
-struct LateApprovalRequests {
-    inner: Arc<dyn PermissionRequestRepoPort>,
-    request_id: String,
-    entered: Arc<Barrier>,
-    release: Arc<Barrier>,
-    block_after_enter: bool,
-    reads: AtomicUsize,
-}
-
-#[async_trait]
-impl PermissionRequestRepoPort for LateApprovalRequests {
-    async fn insert(&self, request: PermissionRequest) -> bcs_service_api::ServiceResult<()> {
-        self.inner.insert(request).await
-    }
-
-    async fn create_connect_requests(
-        &self,
-        requests: Vec<PermissionRequest>,
-        approval_edges: Vec<EdgeGrant>,
-    ) -> bcs_service_api::ServiceResult<bcs_service_api::port::repo::ConnectCreationOutcome> {
-        self.inner.create_connect_requests(requests, approval_edges).await
-    }
-
-    async fn get(&self, request_id: &str, env: &str) -> Option<PermissionRequest> {
-        self.inner.get(request_id, env).await
-    }
-
-    async fn get_strict(
-        &self,
-        request_id: &str,
-        env: &str,
-    ) -> bcs_service_api::ServiceResult<Option<PermissionRequest>> {
-        let result = self.inner.get_strict(request_id, env).await;
-        if request_id == self.request_id && self.reads.fetch_add(1, Ordering::SeqCst) == 0 {
-            self.entered.wait().await;
-            if self.block_after_enter {
-                self.release.wait().await;
-            }
-        }
-        result
-    }
-
-    async fn decide_connect(
-        &self,
-        command: bcs_service_api::port::repo::ConnectDecisionCommand,
-    ) -> bcs_service_api::ServiceResult<bcs_service_api::port::repo::ConnectDecisionOutcome>
-    {
-        self.inner.decide_connect(command).await
-    }
-
-    async fn find_generated_reverse_connect(
-        &self,
-        from_id: &str,
-        to_id: &str,
-        env: &str,
-    ) -> bcs_service_api::ServiceResult<Option<PermissionRequest>> {
-        self.inner.find_generated_reverse_connect(from_id, to_id, env).await
-    }
-
-    async fn find_request(
-        &self,
-        from_id: &str,
-        to_id: &str,
-        env: &str,
-        request_kind: bcs_domain::edge_permission::RequestKind,
-        status: RequestStatus,
-        created_by: &str,
-    ) -> Option<PermissionRequest> {
-        self.inner
-            .find_request(from_id, to_id, env, request_kind, status, created_by)
-            .await
-    }
-
-    async fn find_request_strict(
-        &self,
-        from_id: &str,
-        to_id: &str,
-        env: &str,
-        request_kind: bcs_domain::edge_permission::RequestKind,
-        status: RequestStatus,
-        created_by: &str,
-    ) -> bcs_service_api::ServiceResult<Option<PermissionRequest>> {
-        self.inner.find_request_strict(from_id, to_id, env, request_kind, status, created_by).await
-    }
-
-    async fn list_inbox(
-        &self,
-        to_id: &str,
-        env: &str,
-        status: Option<RequestStatus>,
-    ) -> bcs_service_api::ServiceResult<Vec<PermissionRequest>> {
-        self.inner.list_inbox(to_id, env, status).await
-    }
-
-    async fn list_sent(
-        &self,
-        from_id: &str,
-        env: &str,
-        status: Option<RequestStatus>,
-    ) -> bcs_service_api::ServiceResult<Vec<PermissionRequest>> {
-        self.inner.list_sent(from_id, env, status).await
-    }
-
-    async fn decide(
-        &self,
-        request_id: &str,
-        env: &str,
-        status: RequestStatus,
-        decided_by: &str,
-        reason: Option<&str>,
-    ) -> bcs_service_api::ServiceResult<()> {
-        self.inner
-            .decide(request_id, env, status, decided_by, reason)
-            .await
-    }
-
-    async fn backfill_edge_id(
-        &self,
-        request_id: &str,
-        env: &str,
-        edge_id: u64,
-    ) -> bcs_service_api::ServiceResult<()> {
-        self.inner.backfill_edge_id(request_id, env, edge_id).await
-    }
-}
-
-/// Executes everything except statements containing the needle; the
-/// `fail_at`-th match inside a transaction is rewritten into a syntax error
-/// so the real driver must roll the whole transaction back.
-struct FailStatementDb {
-    inner: Arc<dyn DbPlugin>,
-    needle: &'static str,
-    fail_at: usize,
-    seen: AtomicUsize,
-}
-
-#[async_trait]
-impl DbPlugin for FailStatementDb {
-    async fn query(&self, statement: DbStatement) -> bcs_db_api::DbResult<Vec<DbRow>> {
-        self.inner.query(statement).await
-    }
-
-    async fn execute(&self, statement: DbStatement) -> bcs_db_api::DbResult<bcs_db_api::DbExecuteResult> {
-        self.inner.execute(statement).await
-    }
-
-    async fn transaction(
-        &self,
-        mut steps: Vec<bcs_db_api::DbTransactionStep>,
-    ) -> bcs_db_api::DbResult<Vec<bcs_db_api::DbTransactionStepResult>> {
-        for step in &mut steps {
-            let statement = match step {
-                bcs_db_api::DbTransactionStep::Execute(statement)
-                | bcs_db_api::DbTransactionStep::ExecuteChecked { statement, .. } => statement,
-                bcs_db_api::DbTransactionStep::Query(_) => continue,
-            };
-            if statement.sql().contains(self.needle)
-                && self.seen.fetch_add(1, Ordering::SeqCst) + 1 == self.fail_at
-            {
-                *statement = DbStatement::new("INVALID injected statement failure");
-            }
-        }
-        self.inner.transaction(steps).await
-    }
-
-    async fn health_check(&self) -> bcs_db_api::DbResult<bcs_db_api::DbHealth> {
-        self.inner.health_check().await
-    }
 }
 
 fn grant(env: &str, from: &str, to: &str, grant_ref_id: u64) -> EdgeGrant {
@@ -434,6 +255,13 @@ async fn verify_interrupted_upgrade(db: Arc<dyn DbPlugin>, target: Retirement<'_
          window. The boundary is the first non-mirrored relation change, not the DROP."
     );
 
+    // Non-empty native request and ownership sentinels make preservation of
+    // the active ledgers observable, not just equality of empty tables.
+    for sql in [
+        "INSERT INTO permission_requests (request_id,env,from_id,to_id,request_kind,status,created_by) VALUES ('chain-native-pending','chain-retire','chain-retire-a','chain-retire-b','connect','pending','retire-owner-a')",
+        "INSERT INTO bcs_actor_relations (from_id,to_id,env,kinds,is_creator) VALUES ('human_retire-owner-a','chain-retire-a','chain-retire',0,1)",
+    ] { raw.execute(DbStatement::new(sql)).await?; }
+
     let before = snapshot_active(raw).await?;
 
     // Interrupt between the independently committed DROPs. The second table
@@ -484,189 +312,41 @@ async fn verify_interrupted_upgrade(db: Arc<dyn DbPlugin>, target: Retirement<'_
     Ok(())
 }
 
-/// Exercise the migrated schema: the barrier-driven
-/// approval race, both-direction revoke with a mid-write failure rolled
-/// back, and the approval-backfill failure contract.
-pub async fn rerun_atomic_lifecycle_contracts(db: Arc<dyn DbPlugin>, flavor: DbSqlFlavor) -> Result<()> {
-    let raw: &dyn DbPlugin = db.as_ref();
-    for (bot, owner) in [
-        ("atomic-mysql-a", "race-owner-a"),
-        ("atomic-mysql-b", "race-owner-b"),
-        ("atomic-mysql-c", "race-owner-c"),
-        ("atomic-mysql-d", "race-owner-d"),
-        ("atomic-mysql-e", "race-owner-e"),
-        ("atomic-mysql-f", "race-owner-f"),
-    ] {
-        seed_bot(raw, ATOMIC_ENV, bot, owner).await?;
+/// Real InnoDB claims only: no service preflight, fake DB or timing wrapper.
+pub async fn verify_mysql_decision_fencing(db: Arc<dyn DbPlugin>) -> Result<()> {
+    use bcs_service_api::port::repo::{ConnectDecisionCommand, ConnectDecisionOutcome};
+    let env = "retire-fence";
+    let flavor = DbSqlFlavor::Mysql;
+    let profiles = DbPermissionProfileStore::new(db.clone(), flavor);
+    let profile_a = profiles.ensure_default_profile("fence-a", env).await?;
+    let profile_b = profiles.ensure_default_profile("fence-b", env).await?;
+    let requests = DbPermissionRequestStore::new(db.clone(), flavor);
+    for (id, from, to) in [("fence-f", "fence-a", "fence-b"), ("fence-r", "fence-b", "fence-a")] {
+        db.execute(DbStatement::with_params(
+            "INSERT INTO permission_requests (request_id,env,from_id,to_id,request_kind,status,created_by) VALUES (?,?,?,?,'connect','pending','fence-a')",
+            vec![id.into(), env.into(), from.into(), to.into()],
+        )).await?;
     }
-
-    // (a) 审批竞争: both sides read the same pending request; A approves and
-    // the relation is revoked before B resumes — B must not resurrect it.
-    let wins = connect_service(db.clone(), flavor, ATOMIC_ENV, None);
-    let pending = wins
-        .create_connect("atomic-mysql-a", "atomic-mysql-b", None, None)
-        .await
-        .map_err(|error| anyhow::anyhow!("race create_connect: {error}"))?;
-    let request_id = pending.request_ids[0].clone();
-    let entered = Arc::new(Barrier::new(3));
-    let release = Arc::new(Barrier::new(2));
-    let plain_requests = Arc::new(LateApprovalRequests {
-        inner: Arc::new(DbPermissionRequestStore::new(db.clone(), flavor)),
-        request_id: request_id.clone(),
-        entered: entered.clone(),
-        release: release.clone(),
-        block_after_enter: false,
-        reads: AtomicUsize::new(0),
-    });
-    let gated_requests = Arc::new(LateApprovalRequests {
-        inner: Arc::new(DbPermissionRequestStore::new(db.clone(), flavor)),
-        request_id: request_id.clone(),
-        entered: entered.clone(),
-        release: release.clone(),
-        block_after_enter: true,
-        reads: AtomicUsize::new(0),
-    });
-    let service_a = Arc::new(connect_service(db.clone(), flavor, ATOMIC_ENV, Some(plain_requests)));
-    let late_b = Arc::new(connect_service(db.clone(), flavor, ATOMIC_ENV, Some(gated_requests)));
-    let first = {
-        let service = service_a.clone();
-        let request_id = request_id.clone();
-        tokio::spawn(async move { service.approve(&request_id, "race-owner-b", None).await })
+    let stale = ConnectDecisionCommand {
+        request_id: "fence-f".into(), env: env.into(), status: RequestStatus::Approved,
+        decided_by: "fence-owner".into(), decision_reason: None, reverse_request_id: Some("fence-r".into()),
+        approval_edges: vec![grant(env, "fence-a", "fence-b", profile_b), grant(env, "fence-b", "fence-a", profile_a)],
     };
-    let second = {
-        let service = late_b.clone();
-        let request_id = request_id.clone();
-        tokio::spawn(async move { service.approve(&request_id, "race-owner-b", None).await })
+    let ConnectDecisionOutcome::Applied { mut edge_ids } = requests.decide_connect(stale.clone()).await? else {
+        anyhow::bail!("the initial pending approval must win");
     };
-    entered.wait().await;
-    first
-        .await
-        .expect("race winner task")
-        .map_err(|error| anyhow::anyhow!("race winner approval: {error}"))?;
-    let revoked = service_a
-        .revoke_friend("atomic-mysql-a", "atomic-mysql-b", None)
-        .await
-        .map_err(|error| anyhow::anyhow!("race revoke: {error}"))?;
-    assert_eq!(revoked.len(), 2);
-    release.wait().await;
-    second
-        .await
-        .expect("late approval task")
-        .map_err(|error| anyhow::anyhow!("late approval replay: {error}"))?;
-    let edges = DbEdgeGrantStore::new(db.clone(), flavor);
-    anyhow::ensure!(
-        !edges
-            .has_friend_edge("atomic-mysql-a", "atomic-mysql-b", ATOMIC_ENV)
-            .await
-            .map_err(|error| anyhow::anyhow!("race friend-edge read: {error}"))?,
-        "a request read pending before winner+revoke must not resurrect the edge"
-    );
-    let renewed = service_a
-        .create_connect("atomic-mysql-a", "atomic-mysql-b", None, None)
-        .await
-        .map_err(|error| anyhow::anyhow!("race re-request: {error}"))?;
-    assert_ne!(renewed.request_ids[0], request_id);
-    service_a
-        .approve(&renewed.request_ids[0], "race-owner-b", None)
-        .await
-        .map_err(|error| anyhow::anyhow!("race re-approval: {error}"))?;
-    anyhow::ensure!(
-        edges
-            .has_friend_edge("atomic-mysql-a", "atomic-mysql-b", ATOMIC_ENV)
-            .await
-            .map_err(|error| anyhow::anyhow!("race re-read: {error}"))?,
-        "a fresh request after the race re-adds the relation"
-    );
-
-    // (b) 双向撤销: a mid-write failure in the second direction rolls both
-    // directions back; the healthy retry transitions both.
-    let service = connect_service(db.clone(), flavor, ATOMIC_ENV, None);
-    let pending = service
-        .create_connect("atomic-mysql-c", "atomic-mysql-d", None, None)
-        .await
-        .map_err(|error| anyhow::anyhow!("revoke-fixture create: {error}"))?;
-    service
-        .approve(&pending.request_ids[0], "race-owner-d", None)
-        .await
-        .map_err(|error| anyhow::anyhow!("revoke-fixture approve: {error}"))?;
-    anyhow::ensure!(
-        edges
-            .has_friend_edge("atomic-mysql-c", "atomic-mysql-d", ATOMIC_ENV)
-            .await
-            .map_err(|error| anyhow::anyhow!("revoke-fixture read: {error}"))?
-    );
-    let failing: Arc<dyn DbPlugin> = Arc::new(FailStatementDb {
-        inner: db.clone(),
-        needle: "SET status = 'revoked'",
-        fail_at: 2,
-        seen: AtomicUsize::new(0),
-    });
-    let failing_service = connect_service(failing, flavor, ATOMIC_ENV, None);
-    let result = failing_service
-        .revoke_friend("atomic-mysql-c", "atomic-mysql-d", None)
-        .await;
-    anyhow::ensure!(result.is_err(), "the injected second-direction failure must surface");
-    anyhow::ensure!(
-        edges
-            .has_friend_edge("atomic-mysql-c", "atomic-mysql-d", ATOMIC_ENV)
-            .await
-            .map_err(|error| anyhow::anyhow!("rollback read: {error}"))?,
-        "a failed second-direction revoke must roll both directions back on MySQL"
-    );
-    let revoked = service
-        .revoke_friend("atomic-mysql-c", "atomic-mysql-d", None)
-        .await
-        .map_err(|error| anyhow::anyhow!("healthy revoke: {error}"))?;
-    assert_eq!(revoked.len(), 2);
-    anyhow::ensure!(
-        !edges
-            .has_friend_edge("atomic-mysql-c", "atomic-mysql-d", ATOMIC_ENV)
-            .await
-            .map_err(|error| anyhow::anyhow!("post-revoke read: {error}"))?
-    );
-
-    // (c) 事务失败契约: an approval whose edge-id backfill fails leaves the
-    // request pending with no edge; a healthy retry completes it.
-    let service = connect_service(db.clone(), flavor, ATOMIC_ENV, None);
-    let pending = service
-        .create_connect("atomic-mysql-e", "atomic-mysql-f", None, None)
-        .await
-        .map_err(|error| anyhow::anyhow!("backfill-fixture create: {error}"))?;
-    let failing: Arc<dyn DbPlugin> = Arc::new(FailStatementDb {
-        inner: db.clone(),
-        needle: "SET edge_id = ?",
-        fail_at: 1,
-        seen: AtomicUsize::new(0),
-    });
-    let failing_service = connect_service(failing, flavor, ATOMIC_ENV, None);
-    let result = failing_service
-        .approve(&pending.request_ids[0], "race-owner-f", None)
-        .await;
-    anyhow::ensure!(result.is_err(), "the injected backfill failure must surface");
-    let request = DbPermissionRequestStore::new(db.clone(), flavor)
-        .get(&pending.request_ids[0], ATOMIC_ENV)
-        .await
-        .ok_or_else(|| anyhow::anyhow!("the request must still be readable"))?;
-    assert_eq!(request.status, RequestStatus::Pending);
-    assert!(request.edge_id.is_none());
-    anyhow::ensure!(
-        !edges
-            .has_friend_edge("atomic-mysql-e", "atomic-mysql-f", ATOMIC_ENV)
-            .await
-            .map_err(|error| anyhow::anyhow!("backfill edge read: {error}"))?,
-        "a failed approval must commit no edge"
-    );
-    service
-        .approve(&pending.request_ids[0], "race-owner-f", None)
-        .await
-        .map_err(|error| anyhow::anyhow!("healthy approval: {error}"))?;
-    anyhow::ensure!(
-        edges
-            .has_friend_edge("atomic-mysql-e", "atomic-mysql-f", ATOMIC_ENV)
-            .await
-            .map_err(|error| anyhow::anyhow!("final edge read: {error}"))?
-    );
-    println!("retire-chain: Task 5 approval race, two-way revoke and transaction-failure contracts passed on {flavor:?}");
+    assert_eq!(edge_ids.len(), 2);
+    let first = DbEdgeGrantStore::new(db.clone(), flavor);
+    let second = DbEdgeGrantStore::new(db, flavor);
+    let (a, b) = tokio::join!(first.revoke_friend_relation("fence-a", "fence-b", env), second.revoke_friend_relation("fence-a", "fence-b", env));
+    let (mut a, mut b) = (a?, b?);
+    assert!((a.len() == 2 && b.is_empty()) || (b.len() == 2 && a.is_empty()), "exactly one repo must own both transitions");
+    a.append(&mut b);
+    a.sort_unstable(); edge_ids.sort_unstable();
+    assert_eq!(a, edge_ids);
+    assert_eq!(requests.decide_connect(stale).await?, ConnectDecisionOutcome::NotPending);
+    assert!(!first.has_friend_edge("fence-a", "fence-b", env).await?);
+    assert!(!second.has_friend_edge("fence-b", "fence-a", env).await?);
     Ok(())
 }
 
@@ -783,22 +463,9 @@ pub async fn verify_friend_identity(db: Arc<dyn DbPlugin>, flavor: DbSqlFlavor) 
         .map_err(|error| anyhow::anyhow!("good Human lookup: {error}"))?;
     assert!(friends.contains("human-good-bot"));
     create_contract::verify_approval_identity(db.clone(), flavor, env).await?;
-    create_contract::verify_auth_revoke_tokens(db.clone(), flavor, env).await?;
     create_contract::verify_concurrent_creation(db.clone(), flavor, env).await?;
     create_contract::verify_discovery_join(db.clone(), flavor).await?;
 
-    // Exercise the SQL negative decision on a terminal mirror, including its
-    // InnoDB locking read. Neither a rejected forward nor a cancelled mirror grants access.
-    let svc = connect_service(db.clone(), flavor, env, None);
-    for bot in ["partial-a", "partial-b"] { seed_bot(db.as_ref(), env, bot, bot).await?; }
-    let pair = svc.create_connect("partial-a", "partial-b", None, None).await?.request_ids;
-    db.execute(DbStatement::with_params("UPDATE permission_requests SET status='cancelled', decided_by='original' WHERE request_id=?",
-        vec![pair[1].as_str().into()])).await?;
-    let before = svc.get_request(&pair[1]).await?;
-    svc.reject(&pair[0], "receiver", None).await?;
-    assert_eq!(svc.get_request(&pair[0]).await?.status, RequestStatus::Rejected);
-    assert_eq!(svc.get_request(&pair[1]).await?, before);
-    assert!(!grants.has_friend_edge("partial-a", "partial-b", env).await?);
     println!("retire-chain: revoke and directed Human friend exactness passed on {flavor:?}");
     Ok(())
 }

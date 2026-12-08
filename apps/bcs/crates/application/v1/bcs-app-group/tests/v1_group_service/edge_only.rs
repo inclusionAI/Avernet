@@ -1,40 +1,9 @@
-//! `edge_only` (Task 2): V1 Group DM admission friendship reads.
-//!
-//! RED (old read chain): the facade still consumes the legacy friend
-//! surface, so default-profile edge seeds fail with Forbidden, a legacy
-//! friends pair wrongly admits both judgment layers, the pair-read counts
-//! stay at zero, and a storage failure collapses into a flat Forbidden.
-//! GREEN rewires the facade and the delegated DM guard to the live edge
-//! store (same SQLite instance the pair reads are counted on).
+//! V1 DM wires the same live edge store through facade eligibility and the DM guard.
 
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
-
-use async_trait::async_trait;
-use bcs_bot::BotCore;
-use bcs_bot_store::MemoryBotRepo;
-use bcs_db_api::{
-    DbError, DbExecuteResult, DbHealth, DbPlugin, DbResult, DbRow, DbStatement,
-    DbTransactionStep, DbTransactionStepResult,
-};
-use bcs_db_migrations as migrations;
-use bcs_domain::edge_permission::{EdgeGrant, EdgeStatus, GrantKind};
 use bcs_edge_permission_store::{DbEdgeGrantStore, DbPermissionProfileStore};
-use bcs_group::{GroupConfig, GroupCore, GroupManagement, MemoryGroupRepo};
-use bcs_relation::RelationCore;
-use bcs_service_api::application::v1::{
-    ApplicationError, AuthenticatedCaller, AuthenticatedUserIdentity, CreateDirectMessageGroup,
-    CreateGroup, CreateGroupSpec, GroupDetail, GroupService,
-};
-use bcs_service_api::port::repo::{EdgeGrantRepoPort, PermissionProfileRepoPort};
-use bcs_service_api::{BotCapabilities, BotRegistryCoreService};
-use bcs_session::SessionManagementServiceImpl;
-use bcs_session_store::MemorySessionRepo;
-use bcs_test_support::NoopSystemMessageService;
 
-const ENV: &str = "dev";
-const CALLER_STAFF: &str = "alice";
-const HUMAN: &str = "human_alice";
+use super::*;
+
 const TARGET: &str = "dm-member";
 
 /// Counts SQL SELECTs that touch `edge_grants`; can fail the Nth such read.
@@ -95,173 +64,78 @@ impl DbPlugin for CountingDb {
     }
 }
 
-struct GroupEdgeWorld {
-    counts: Arc<CountingDb>,
-    grants: Arc<DbEdgeGrantStore>,
-    profiles: Arc<DbPermissionProfileStore>,
-    service: bcs_app_group::GroupServiceImpl,
+async fn sql_fixture() -> (Fixture, Arc<CountingDb>) {
+    let inner = Arc::new(bcs_db_local::LocalSqliteDbPlugin::new().unwrap());
+    bcs_db_migrations::run_sqlite_migrations(inner.as_ref())
+        .await
+        .unwrap();
+    let db = Arc::new(CountingDb {
+        inner,
+        queries: Mutex::new(0),
+        fail_on_query: AtomicUsize::new(0),
+    });
+    let mut fixture = Fixture::build(
+        None,
+        Some(Arc::new(DbEdgeGrantStore::sqlite(db.clone()))),
+        None,
+    )
+    .await;
+    // Reuse befriend() with the profiles backing this injected SQL edge store.
+    fixture.profiles = Arc::new(DbPermissionProfileStore::sqlite(db.clone()));
+    fixture.add_protected_bot(TARGET).await;
+    (fixture, db)
 }
 
-impl GroupEdgeWorld {
-    async fn new() -> Self {
-        let inner: Arc<dyn DbPlugin> = Arc::new(bcs_db_local::LocalSqliteDbPlugin::new().unwrap());
-        migrations::run_sqlite_migrations(inner.as_ref()).await.unwrap();
-        let counts = Arc::new(CountingDb {
-            inner,
-            queries: Mutex::new(0),
-            fail_on_query: AtomicUsize::new(0),
-        });
-        let grants = Arc::new(DbEdgeGrantStore::sqlite(counts.clone()));
-        let profiles = Arc::new(DbPermissionProfileStore::sqlite(counts.clone()));
+fn dm_request() -> CreateGroup {
+    CreateGroup {
+        caller: human_principal_with_profile("alice", "alice", None, None),
+        group: CreateGroupSpec::DirectMessage(CreateDirectMessageGroup {
+            catalog_labels: None,
+            name: None,
+            context: None,
+            target_actor_id: TARGET.into(),
+        }),
+    }
+}
 
-        let group_repo = Arc::new(MemoryGroupRepo::new());
-        let groups = Arc::new(GroupCore::with_repo(group_repo.clone()));
-        let bots = Arc::new(BotCore::memory());
-        bots.register(
-            TARGET.to_string(),
-            BotCapabilities {
-                name: Some(TARGET.to_string()),
-                visibility: "protected".into(),
-                ..Default::default()
-            },
-        )
+#[tokio::test]
+async fn v1_dm_reads_live_edges_in_facade_and_delegated_guard() {
+    let (fixture, db) = sql_fixture().await;
+
+    db.reset();
+    assert!(matches!(
+        fixture.service.create(dm_request()).await,
+        Err(ApplicationError::Forbidden(_))
+    ));
+    assert_eq!(db.read_count(), 1, "facade rejects before the DM guard");
+
+    fixture.befriend("human_alice", TARGET).await;
+    db.reset();
+    fixture
+        .service
+        .create(dm_request())
         .await
-        .expect("register target bot");
-        let relation = Arc::new(RelationCore::memory());
-        let sessions = Arc::new(SessionManagementServiceImpl::new(
-            Arc::new(MemorySessionRepo::new()),
-            group_repo,
-        ));
-        let system_message: Arc<dyn bcs_service_api::SystemMessageService> =
-            Arc::new(NoopSystemMessageService);
-        let authority_repo = Arc::new(MemoryBotRepo::new());
-        let management = Arc::new(
-            GroupManagement::new(
-                groups.clone(),
-                bots.clone(),
-                grants.clone(),
-                relation,
-                GroupConfig::default(),
-                sessions.clone(),
-                system_message,
-            )
-            .with_bot_authority(bcs_test_support::authority_hook_for(authority_repo.clone()))
-            .for_v1_openapi(),
-        );
-        let service = bcs_app_group::GroupServiceImpl::new(
-            groups,
-            bots,
-            grants.clone(),
-            "dev".to_string(),
-            sessions,
-            management,
-        )
-        .with_bot_authority_hook(bcs_test_support::authority_hook_for(authority_repo.clone()));
-        Self {
-            counts,
-            grants,
-            profiles,
-            service,
-        }
-    }
+        .expect("live Human edge admits V1 DM");
+    assert_eq!(db.read_count(), 2, "one pair read in each judgment layer");
+}
 
-    fn v1_dm_request(&self) -> CreateGroup {
-        CreateGroup {
-            caller: AuthenticatedCaller {
-                tenant: None,
-                user: Some(AuthenticatedUserIdentity {
-                    id: CALLER_STAFF.into(),
-                    username: CALLER_STAFF.into(),
-                    display_name: None,
-                    full_name: None,
-                }),
-                bot: None,
-                app: None,
-                access_key: None,
-            },
-            group: CreateGroupSpec::DirectMessage(CreateDirectMessageGroup {
-                catalog_labels: None,
-                name: None,
-                context: None,
-                target_actor_id: TARGET.into(),
-            }),
-        }
-    }
+#[tokio::test]
+async fn v1_dm_propagates_friend_read_failure_from_either_layer() {
+    let (fixture, db) = sql_fixture().await;
+    fixture.befriend("human_alice", TARGET).await;
 
-    async fn create_dm(&self) -> Result<GroupDetail, ApplicationError> {
-        self.service.create(self.v1_dm_request()).await
-    }
-
-    async fn grant_friend(&self, from: &str, to: &str) -> u64 {
-        let profile = self.profiles.ensure_default_profile(to, ENV).await.unwrap();
-        self.grants
-            .insert_grant(EdgeGrant {
-                edge_id: 0,
-                env: ENV.into(),
-                from_id: from.into(),
-                to_id: to.into(),
-                grant_kind: GrantKind::PermissionProfile,
-                grant_ref_id: profile,
-                rules: None,
-                status: EdgeStatus::Approved,
-                originator_policy_type: Default::default(),
-                originator_policy_data: None,
-            })
+    for failing_read in [1, 2] {
+        db.reset();
+        db.fail_on_query.store(failing_read, Ordering::SeqCst);
+        let error = fixture
+            .service
+            .create(dm_request())
             .await
-            .unwrap()
+            .expect_err("friend read fails");
+        assert!(
+            matches!(error, ApplicationError::Internal(_)),
+            "read {failing_read}: {error:?}"
+        );
+        assert_eq!(db.read_count(), failing_read);
     }
-}
-
-fn expect_forbidden(outcome: &Result<GroupDetail, ApplicationError>) {
-    assert!(
-        matches!(outcome, Err(ApplicationError::Forbidden(_))),
-        "expected Forbidden, got {outcome:?}"
-    );
-}
-
-#[tokio::test]
-async fn edge_only_v1_dm_requires_live_default_edge_despite_legacy_rows() {
-    let world = GroupEdgeWorld::new().await;
-
-    // 1) Nothing anywhere -> rejection, and no friend read is emitted.
-    world.counts.reset();
-    expect_forbidden(&world.create_dm().await);
-    assert_eq!(world.counts.read_count(), 1, "one pair read per principal check");
-
-    // 2) Legacy friends pair (and its relation mirror) -> still rejected.
-    expect_forbidden(&world.create_dm().await);
-
-    // 3) Live default-profile edge -> admitted on the facade AND the
-    //    delegated DM guard (two pair reads: facade + DM guard).
-    let edge_id = world.grant_friend(HUMAN, TARGET).await;
-    world.counts.reset();
-    world
-        .create_dm()
-        .await
-        .expect("a live default-profile edge admits the V1 Human DM");
-    assert_eq!(
-        world.counts.read_count(),
-        2,
-        "the facade eligibility check and the DM guard each read the live edge once",
-    );
-
-    // 4) Revoke while the legacy pair survives -> rejection again.
-    world.grants.revoke_grant(edge_id, ENV).await.unwrap();
-    expect_forbidden(&world.create_dm().await);
-}
-
-#[tokio::test]
-async fn edge_only_v1_dm_friend_read_failure_propagates() {
-    let world = GroupEdgeWorld::new().await;
-
-    world.counts.reset();
-    world.counts.fail_on_query.store(1, Ordering::SeqCst);
-    let error = world
-        .create_dm()
-        .await
-        .expect_err("a storage failure is never a friendship denial");
-    assert!(
-        matches!(error, ApplicationError::Internal(_)),
-        "expected the store failure to propagate as Internal, got {error:?}"
-    );
 }

@@ -6,8 +6,8 @@ use bcs_service_api::port::repo::{EdgeGrantRepoPort, PermissionProfileRepoPort};
 pub(super) struct Fixture {
     pub(super) group: Arc<GroupStore>,
     registry: Arc<FakeRegistry>,
-    profiles: Arc<MemoryPermissionProfileStore>,
-    grants: Arc<MemoryEdgeGrantStore>,
+    profiles: Arc<dyn PermissionProfileRepoPort>,
+    grants: Arc<dyn EdgeGrantRepoPort>,
     pub(super) relation: Arc<FakeRelationCoreService>,
     provider_downlink_bots: Arc<RwLock<HashSet<String>>>,
     /// The authority chain backing the control
@@ -20,10 +20,20 @@ pub(super) struct Fixture {
 impl Fixture {
     pub(super) fn new() -> Self {
         let profiles = Arc::new(MemoryPermissionProfileStore::new());
+        Self::with_edge_stores(
+            profiles.clone(),
+            Arc::new(MemoryEdgeGrantStore::new(profiles)),
+        )
+    }
+
+    pub(super) fn with_edge_stores(
+        profiles: Arc<dyn PermissionProfileRepoPort>,
+        grants: Arc<dyn EdgeGrantRepoPort>,
+    ) -> Self {
         Self {
             group: Arc::new(GroupStore::new()),
             registry: Arc::new(FakeRegistry::default()),
-            grants: Arc::new(MemoryEdgeGrantStore::new(profiles.clone())),
+            grants,
             profiles,
             relation: Arc::new(FakeRelationCoreService::default()),
             provider_downlink_bots: Arc::new(RwLock::new(HashSet::new())),

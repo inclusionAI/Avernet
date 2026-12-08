@@ -27,11 +27,10 @@
   `bcs_friendships` 行依然在。任何仍读旧表的二进制会继续认为双方是好友，
   与权威判定相反。
 
-Task 6 把这一分歧做成了可执行用例并接进 MySQL 门禁：在第一次 DROP 之前用新服务
+MySQL 迁移门禁验证这一分歧：在第一次 DROP 之前用新服务
 撤销一对真实好友，边被撤销、停止维护的旧行仍然说「是好友」——旧读者会得出相反
-结论。`full_mysql_migration_chain_applies_and_preserves_history` 的 phase 4 已在本地
-隔离的 MySQL 9.7.2 验证此分歧、中断重跑和 retained-collation 查询。该证据不能
-替代目标 MySQL/OceanBase 版本的发布前验证。
+结论。`full_mysql_migration_chain_applies_and_preserves_history` 在隔离 MySQL 8.4 实测通过；
+不替代目标 OceanBase 版本的发布前验证。
 
 ## 生产必须遵守的次序
 
@@ -100,4 +99,4 @@ Task 6 把这一分歧做成了可执行用例并接进 MySQL 门禁：在第一
 - MySQL 门禁（CI 仲裁）：`cargo test -p bcs-admin
   full_mysql_migration_chain_applies_and_preserves_history -- --ignored --nocapture
   --test-threads=1`（phase 1 全链无旧表；phase 4 升级、DROP 前分歧、中断重跑、
-  历史逐项比对与并发生命周期重跑）。
+  历史逐项比对、051 清理旧视图；并发撤边只有一个成功变更者，迟到审批不能复活已撤销的边）。

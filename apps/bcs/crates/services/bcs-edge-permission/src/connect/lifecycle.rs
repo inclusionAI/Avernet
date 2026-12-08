@@ -431,9 +431,42 @@ impl ConnectService for DbConnectService {
         target: &str,
         request_auth: Option<RequestAuthHeaders>,
     ) -> ServiceResult<Vec<u64>> {
-        let outcome = self.revoke_friend_with_sync(caller, target, request_auth).await?;
-        outcome.sync_result?;
-        Ok(outcome.edge_ids)
+        let revoked = self
+            .edge_grants
+            .revoke_friend_relation(caller, target, &self.env)
+            .await?;
+
+        // Keep the existing Human→Bot sync on explicit DELETE (including a replay).
+        // A local storage failure returns above; an external failure stays best effort.
+        let caller_kind = actor_kind_of(caller);
+        let target_kind = actor_kind_of(target);
+        if caller_kind == ActorKind::Human && target_kind == ActorKind::Bot {
+            let owner_work_no = self
+                .owner_work_no_from_bot_config(target, &self.env)
+                .await
+                .unwrap_or_default();
+            let command = FriendAuthSyncCommand {
+                env: self.env.clone(),
+                bot_id: target.to_string(),
+                owner_work_no,
+                human_work_no: caller
+                    .strip_prefix("human_")
+                    .unwrap_or(caller)
+                    .to_string(),
+                action: FriendAuthSyncAction::Revoke,
+                request_id: None,
+                request_auth,
+            };
+            if let Err(err) = self.friend_auth_sync.sync(command).await {
+                warn!(
+                    error = %err,
+                    bot_id = %target,
+                    "friend-auth-sync revoke failed (best-effort)"
+                );
+            }
+        }
+
+        Ok(revoked)
     }
 
     /// Owner-initiated removal (bot friend roster): the same friend-edge
@@ -450,14 +483,10 @@ impl ConnectService for DbConnectService {
         second: &str,
         request_auth: Option<RequestAuthHeaders>,
     ) -> ServiceResult<Vec<u64>> {
-        let outcome = self.revoke_friend_with_sync(first, second, request_auth.clone()).await?;
-        let revoked = outcome.edge_ids;
-        let sync_result = outcome.sync_result;
+        let revoked = self.revoke_friend(first, second, request_auth.clone()).await?;
 
-        // No real transition → silent no-op (idempotent re-remove / lost
-        // race): a notice would lie about a removal that did not happen.
+        // Only the call that changed an edge owns the removal notice.
         if revoked.is_empty() {
-            sync_result?;
             return Ok(revoked);
         }
 
@@ -516,9 +545,6 @@ impl ConnectService for DbConnectService {
                 "RemovedByOwner notification failed; continuing without it"
             );
         }
-        // Do not let postcommit claim/ack failures suppress the one notice
-        // justified by this call's real transitions. Still surface DB failures.
-        sync_result?;
         Ok(revoked)
     }
 

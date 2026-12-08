@@ -234,8 +234,9 @@ Execution coverage: SQLite retirement, upgrade/interruption and restart
 behavior run in the committed suite. The full MySQL history chain including
 the 050 table retirement and 051 ETL-view cleanup is exercised by the
 `BCS_TEST_MYSQL_URL`-gated
-`full_mysql_migration_chain_applies_and_preserves_history`. Its phase 4 also
-runs Bot Store discovery page/count on real MySQL after restoring retained
+`full_mysql_migration_chain_applies_and_preserves_history`. Phase 4 checks that only
+one concurrent revoke changes the two friend edges and that replaying a stale
+approval leaves them revoked. It also checks Bot discovery page/count with retained
 case-insensitive edge/profile collations: case-only and trailing-space Bot IDs
 do not inherit the exact peer's friendship. MySQL results do not substitute
 for running this gate on the deployed OceanBase version. The legacy

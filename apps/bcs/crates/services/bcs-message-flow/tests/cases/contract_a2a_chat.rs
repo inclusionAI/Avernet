@@ -78,33 +78,24 @@ async fn build_organization_service(
     friendships: Vec<(&str, &str)>,
     members: Vec<&str>,
 ) -> A2aChat {
-    let bot_delivery = Arc::new(RecordingDelivery::new(true));
-    let run_store = Arc::new(ChatRunStore::new());
-    let registry = Arc::new(MemoryRegistry::default());
-    let edge_grants = friend_edge_store(friendships).await;
-    let owned: Vec<(&str, &str)> = bots
-        .iter()
-        .filter_map(|(bot_id, _, created_by)| {
-            created_by.map(|owner| (*bot_id, owner))
-        })
-        .collect();
-    for (bot_id, visibility, created_by) in bots {
-        registry.insert(bot_id, visibility, created_by).await;
-    }
-    let organization = Arc::new(StaticOrganizationCoreService::new(members));
-    A2aChat::new(bot_delivery, run_store, 30_000, registry, edge_grants, "dev".to_string())
-        .with_organization(organization)
-        .with_bot_authority_hook(Some(staff_authority(&owned)))
+    let (service, _, _) = build_service(bots, friendships).await;
+    service.with_organization(Arc::new(StaticOrganizationCoreService::new(members)))
 }
 
 async fn build_service(
     bots: Vec<(&str, &str, Option<&str>)>,
     friendships: Vec<(&str, &str)>,
 ) -> (A2aChat, Arc<RecordingDelivery>, Arc<MemoryRegistry>) {
+    build_service_with_edges(bots, friend_edge_store(friendships).await).await
+}
+
+async fn build_service_with_edges(
+    bots: Vec<(&str, &str, Option<&str>)>,
+    edge_grants: Arc<dyn bcs_service_api::port::repo::EdgeGrantRepoPort>,
+) -> (A2aChat, Arc<RecordingDelivery>, Arc<MemoryRegistry>) {
     let bot_delivery = Arc::new(RecordingDelivery::new(true));
     let run_store = Arc::new(ChatRunStore::new());
     let registry = Arc::new(MemoryRegistry::default());
-    let edge_grants = friend_edge_store(friendships).await;
     let owned: Vec<(&str, &str)> = bots
         .iter()
         .filter_map(|(bot_id, _, created_by)| {
@@ -804,3 +795,6 @@ mod event_parser;
 mod access;
 #[path = "contract_a2a_chat/organization.rs"]
 mod organization;
+
+#[path = "contract_a2a_chat/friend_admission.rs"]
+mod friend_admission;

@@ -189,9 +189,8 @@ the fallible Bot-filtered edge-page query in batches of 100, not the older
 unpaged N+1 profile reader. See
 [rollout and retirement](../../../migrations/README.md#retiring-the-legacy-friendship-tables-sqlite-048--mysql-050).
 
-Measured access costs (SQLite-observed query counts; the MySQL column is the
-contract, not a local measurement — the `BCS_TEST_MYSQL_URL` gates arbitrate
-it):
+Access costs (query counts measured on SQLite; the `BCS_TEST_MYSQL_URL` gate
+checks MySQL behavior):
 
 - **Candidate friend reads** (`find_friend_peers`, `tests/friend_read_cost.rs`):
   dedup + sort first, then one `friend_ids(peer_id)` CTE read per 100 distinct
@@ -204,8 +203,8 @@ it):
 - **Discovery/search pages**: page and count share the same live friend CTE —
   exactly 2 DB round trips per request (page first, count second), never
   filtered-then-paginated. Group creation's friend leg batches per anchor at
-  the same ceil(candidates/100) bound: 3 protected candidates cost exactly 1
-  read; a Human DM through both facades costs 2 reads; Session add-member
+  the same ceil(candidates/100) bound: 101 protected candidates cost 2 reads.
+  A Human DM costs 1 read in the core guard or 2 through V1. Session add-member
   accepts one `bot_uuid` per request, not a participant array. It costs 0–3
   friendship reads: distinct caller, driver and originator, stopping at the first
   sponsor. There is no per-member loop in this endpoint. A future bulk endpoint
@@ -218,11 +217,6 @@ it):
   generated reverse row atomically. No legacy repo or relation-mirror round trips
   remain. Notifications fire only after commit; MySQL revoke updates select the
   locked exact edge IDs using the same binary residuals as candidate reads.
-
-A configured Human→TC Bot revoke also atomically records pending external
-teardown in `permission_requests` (`request_kind=revoke`), tied to the exact
-revoked edge. It is neither a friendship fact nor a user-facing request. The
-ordinary edge-only revoke is unchanged. See [TC sync and retry costs](../../../docs/friend-auth-sync.md#transition-bound-revoke-retry).
 
 ### Connect write identity and replay
 

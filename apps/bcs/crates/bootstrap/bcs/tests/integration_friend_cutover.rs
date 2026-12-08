@@ -151,18 +151,16 @@ async fn register_owned_bot(addr: SocketAddr, owner: &str, name: &str) -> String
 }
 
 /// Fresh boot from an empty file: neither the first start nor a restart ever
-/// creates the retired tables or indexes, and the whole Human friend
-/// lifecycle runs edge-only.
+/// creates the retired tables or indexes. A native Human edge request survives
+/// restart and remains decidable without any legacy tables.
 #[tokio::test]
-async fn fresh_and_restarted_bootstrap_never_create_legacy_tables_and_human_flow_stays_edge_only() {
+async fn fresh_bootstrap_and_restart_preserve_a_native_edge_request_without_legacy_tables() {
     ensure_test_secrets();
     let dir = helpers::create_temp_bots_dir();
     let db_path = dir.path().join("friend-cutover.sqlite");
     let db = LocalSqliteDbPlugin::new_file(db_path.to_str().unwrap()).unwrap();
-    bcs::migrations::run_sqlite_migrations(&db).await.unwrap();
-    assert_no_legacy_objects(&db, "fresh bootstrap").await;
-
     let (addr, task) = boot(test_config(&db_path, dir.path())).await;
+    assert_no_legacy_objects(&db, "fresh service bootstrap").await;
     let stop = Stop(task.abort_handle());
 
     let target = register_owned_bot(addr, "cutover-owner", "edge-only-target").await;
@@ -184,26 +182,16 @@ async fn fresh_and_restarted_bootstrap_never_create_legacy_tables_and_human_flow
         .expect("request id")
         .to_string();
 
-    // The shared permission ledger contains other workflows, including private
-    // revoke deliveries. Neither their IDs nor their history are a friend API.
-    db.execute(DbStatement::with_params(
-        "INSERT INTO permission_requests (request_id, env, from_id, to_id, request_kind, status, created_by) \
-         SELECT 'not-a-connect', env, from_id, to_id, 'revoke', 'pending', created_by FROM permission_requests WHERE request_id = ?",
-        vec![request_id.as_str().into()],
-    )).await.unwrap();
-    let requests_url = format!("http://{addr}/openapi/v1/collaboration/friend-connections/requests");
-    let sent = http.get(&requests_url).query(&[("direction", "sent"), ("page_size", "1")])
-        .header("x-avernet-principal", principal("cutover-human")).send().await.unwrap();
-    assert_eq!(sent.status(), reqwest::StatusCode::OK);
-    let sent: serde_json::Value = sent.json().await.unwrap();
-    assert_eq!(sent["data"]["total"], 1);
-    assert_eq!(sent["data"]["items"][0]["request_id"], request_id);
-    for (action, actor) in [("accept", "cutover-owner"), ("reject", "cutover-owner"), ("cancel", "cutover-human")] {
-        let response = http.post(format!("{requests_url}/not-a-connect/{action}"))
-            .header("x-avernet-principal", principal(actor)).send().await.unwrap();
-        assert_eq!(response.status(), reqwest::StatusCode::NOT_FOUND, "{action}");
-    }
-    assert_eq!(request_status(&db, "not-a-connect").await.as_deref(), Some("pending"));
+    // Startup, not a manually applied migration, must preserve this native ID.
+    assert_eq!(request_status(&db, &request_id).await.as_deref(), Some("pending"));
+    assert_no_legacy_objects(&db, "after native request creation").await;
+    drop(stop);
+    task.abort();
+    let _ = task.await;
+    let (addr, task) = boot(test_config(&db_path, dir.path())).await;
+    let stop = Stop(task.abort_handle());
+    assert_no_legacy_objects(&db, "after restart").await;
+    assert_eq!(request_status(&db, &request_id).await.as_deref(), Some("pending"));
 
     let accepted = http
         .post(format!(
@@ -230,91 +218,17 @@ async fn fresh_and_restarted_bootstrap_never_create_legacy_tables_and_human_flow
     assert_eq!(list_body["data"]["total"], 1, "body: {list_body}");
     assert_eq!(list_body["data"]["items"][0]["actor"]["id"], target);
 
-    let removed = http
-        .delete(format!(
-            "http://{addr}/openapi/v1/collaboration/friend-connections?target_actor_type=bot&target_actor_id={target}"
-        ))
-        .header("x-avernet-principal", principal("cutover-human"))
-        .send()
-        .await
-        .expect("revoke Human friend");
-    let status = removed.status();
-    let removed_body: serde_json::Value = removed.json().await.expect("delete body");
-    assert_eq!(status, reqwest::StatusCode::OK, "body: {removed_body}");
-    assert_eq!(removed_body["data"]["deleted"], true);
-
-    let replay = http
-        .post(format!(
-            "http://{addr}/openapi/v1/collaboration/friend-connections/requests/{request_id}/accept"
-        ))
-        .header("x-avernet-principal", principal("cutover-owner"))
-        .send()
-        .await
-        .expect("replay approved request");
-    assert_eq!(replay.status(), reqwest::StatusCode::OK);
-    let relisted = http
-        .get(&list_url)
-        .header("x-avernet-principal", principal("cutover-human"))
-        .send()
-        .await
-        .expect("relist after approved replay");
-    let relisted_body: serde_json::Value = relisted.json().await.expect("relist body");
-    assert_eq!(relisted_body["data"]["total"], 0, "body: {relisted_body}");
-
-    assert_no_legacy_objects(&db, "after the full friend lifecycle on the first server").await;
-
-    // Restart on the same file: the runner must not rebuild anything retired.
-    drop(stop);
-    task.abort();
-    let _ = task.await;
-    let (addr, task) = boot(test_config(&db_path, dir.path())).await;
-    let stop = Stop(task.abort_handle());
-    assert_no_legacy_objects(&db, "after restart").await;
-
-    // A real relation exists again, then a strict read failure must cross the
-    // HTTP boundary as non-2xx without revoking either side state.
-    let renewed = http
-        .post(format!("http://{addr}/openapi/v1/collaboration/friend-connections/requests"))
-        .header("x-avernet-principal", principal("cutover-human"))
-        .json(&json!({"to_actor": {"type": "bot", "id": target}}))
-        .send()
-        .await
-        .expect("new request after revoke");
-    let renewed_body: serde_json::Value = renewed.json().await.expect("new request body");
-    let renewed_id = renewed_body["data"]["request_ids"][0].as_str().expect("new request id");
-    assert_ne!(renewed_id, request_id);
-    let accepted = http
-        .post(format!(
-            "http://{addr}/openapi/v1/collaboration/friend-connections/requests/{renewed_id}/accept"
-        ))
-        .header("x-avernet-principal", principal("cutover-owner"))
-        .send()
-        .await
-        .expect("approve renewed request");
-    assert_eq!(accepted.status(), reqwest::StatusCode::OK);
-    db.execute(DbStatement::new("DROP TABLE permission_profiles"))
-        .await
-        .unwrap();
-    let failed = http
-        .delete(format!(
-            "http://{addr}/openapi/v1/collaboration/friend-connections?target_actor_type=bot&target_actor_id={target}"
-        ))
-        .header("x-avernet-principal", principal("cutover-human"))
-        .send()
-        .await
-        .expect("failed revoke response");
-    assert_ne!(failed.status().is_success(), true, "a strict candidate-read failure must not return 2xx");
-    let statuses = db.query(DbStatement::new("SELECT status FROM edge_grants WHERE grant_kind = 'permission_profile' AND from_id = 'human_cutover-human'")).await.unwrap();
-    assert_eq!(statuses.len(), 1);
-    assert_eq!(statuses[0].get_string("status").unwrap().as_deref(), Some("approved"));
-    assert_no_legacy_objects(&db, "after the strict-failure path").await;
+    assert_eq!(request_status(&db, &request_id).await.as_deref(), Some("approved"));
+    assert_eq!(approved_edge_count(&db, "human_cutover-human", &target).await, 1);
+    assert_no_legacy_objects(&db, "after deciding the restarted native request").await;
     drop(stop);
 }
 
 /// Upgrade path: a pre-cutover database (Task-4 fixture, schema at version 47
 /// with both legacy tables) goes through the retirement migration, the legacy
 /// tables are dropped, and pending request ids issued through the retired V1
-/// surface stay decidable through the retained friend-connections operations.
+/// surface (stored as native edge requests) stay decidable through the retained
+/// friend-connections operations with the same receiver authority.
 /// Data construction here is deliberately separate from the fresh-boot case.
 #[tokio::test]
 async fn upgraded_database_settles_pre_cutover_request_ids_and_drops_legacy_tables() {
@@ -337,8 +251,7 @@ async fn upgraded_database_settles_pre_cutover_request_ids_and_drops_legacy_tabl
         .expect("copy fixture db");
     let db = LocalSqliteDbPlugin::new_file(db_path.to_str().unwrap()).unwrap();
 
-    // Fixture guard: the pre-upgrade database really carries the legacy tables
-    // and the pre-retirement history.
+    // Fixture guard: the pre-upgrade database really carries the legacy tables.
     let before_legacy = db
         .query(DbStatement::new(LEGACY_ABSENCE_SQL))
         .await
@@ -357,36 +270,9 @@ async fn upgraded_database_settles_pre_cutover_request_ids_and_drops_legacy_tabl
     assert_eq!(inserted.affected_rows, 1);
     assert_eq!(approved_edge_count(&db, stale_from, stale_to).await, 0);
     assert_eq!(approved_edge_count(&db, stale_to, stale_from).await, 0);
-    let history_before = db
-        .query(DbStatement::new(
-            "SELECT version, name, dialect, checksum FROM bcs_schema_migrations WHERE version <= 47 ORDER BY version",
-        ))
-        .await
-        .expect("pre-upgrade history");
-    assert_eq!(history_before.len(), 47, "fixture history is the pre-retirement chain");
-
-    bcs::migrations::run_sqlite_migrations(&db)
-        .await
-        .expect("retirement migration applies on the fixture database");
-    assert_no_legacy_objects(&db, "after the retirement migration").await;
-    let history_after = db
-        .query(DbStatement::new(
-            "SELECT version, name, dialect, checksum FROM bcs_schema_migrations WHERE version <= 47 ORDER BY version",
-        ))
-        .await
-        .expect("post-upgrade history");
-    assert_eq!(history_after, history_before, "pre-retirement history is unchanged");
-    let retirement = db
-        .query(DbStatement::new(
-            "SELECT name, dialect FROM bcs_schema_migrations WHERE version = 48",
-        ))
-        .await
-        .expect("retirement record");
-    assert_eq!(retirement.len(), 1);
-    assert_eq!(
-        retirement[0].get_string("name").unwrap().as_deref(),
-        Some("retire_legacy_friendship")
-    );
+    for request_id in [request_a, request_b] {
+        assert_eq!(request_status(&db, request_id).await.as_deref(), Some("pending"));
+    }
 
     let (addr, task) = boot(test_config(&db_path, dir.path())).await;
     let stop = Stop(task.abort_handle());

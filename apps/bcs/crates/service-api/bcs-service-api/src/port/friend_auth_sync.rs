@@ -42,10 +42,6 @@ pub struct FriendAuthSyncCommand {
 
 #[async_trait]
 pub trait FriendAuthSyncPort: Send + Sync {
-    /// Pure capability check before requesting durable revoke tracking. Adapters
-    /// must exclude resources they skip; the no-op port opts out entirely.
-    fn supports_revoke(&self, _bot_id: &str) -> bool { true }
-
     async fn sync(&self, command: FriendAuthSyncCommand) -> ServiceResult<()>;
 }
 
@@ -55,8 +51,6 @@ pub struct NoopFriendAuthSyncPort;
 
 #[async_trait]
 impl FriendAuthSyncPort for NoopFriendAuthSyncPort {
-    fn supports_revoke(&self, _bot_id: &str) -> bool { false }
-
     async fn sync(&self, _command: FriendAuthSyncCommand) -> ServiceResult<()> {
         Ok(())
     }

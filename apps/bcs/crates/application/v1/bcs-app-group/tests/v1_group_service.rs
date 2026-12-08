@@ -68,7 +68,7 @@ struct Fixture {
     service: GroupServiceImpl,
     groups: Arc<GroupCore>,
     bots: Arc<BotCore>,
-    profiles: Arc<MemoryPermissionProfileStore>,
+    profiles: Arc<dyn PermissionProfileRepoPort>,
     edge_grants: Arc<dyn EdgeGrantRepoPort>,
     relation: Arc<RelationCore>,
     sessions: Arc<SessionManagementServiceImpl>,
