@@ -1671,10 +1671,13 @@ async fn owner_remove_lists_and_revokes_open_strategy_friendships() {
     fx.add_bot("bot-a").await; // friend Bot, owner staff-1 (different owner)
 
     let profiles = Arc::new(bcs_edge_permission_store::memory::MemoryPermissionProfileStore::new());
+    let edge_grants = Arc::new(bcs_edge_permission_store::memory::MemoryEdgeGrantStore::new(profiles.clone()));
     let connect = Arc::new(bcs_edge_permission::DbConnectService::new(
-        Arc::new(bcs_edge_permission_store::memory::MemoryEdgeGrantStore::new(profiles.clone())),
+        edge_grants.clone(),
         profiles,
-        Arc::new(bcs_edge_permission_store::memory::MemoryPermissionRequestStore::new()),
+        Arc::new(bcs_edge_permission_store::memory::MemoryPermissionRequestStore::for_connect(
+            edge_grants,
+        )),
         Arc::new(OpenStrategyBotConfig {
             inner: bcs_edge_permission_store::memory::MemoryBotActorConfigStore::new(fx.bots.clone()),
         }),

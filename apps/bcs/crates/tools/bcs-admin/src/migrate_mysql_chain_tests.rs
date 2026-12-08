@@ -249,6 +249,34 @@ async fn check_full_mysql_chain(db: Arc<dyn DbPlugin>, global: &MigrateGlobalArg
             migrated_db.clone(),
             bcs_db_api::DbSqlFlavor::Mysql,
         );
+        // TEMPORARY CI-ONLY DIAGNOSTIC (revert with the real fix): reproduce the
+        // candidate contract's registration INSERT against the migrated DB and
+        // print the raw outcome, so the swallowed driver error becomes visible.
+        {
+            let probe = migrated_db
+                .execute(bcs_db_api::DbStatement::with_params(
+                    "INSERT INTO bcs_bots (bot_uuid, name, bot_info, session_token, created_by, \
+                     visibility, status, actor_kind, agent_code, is_deleted, env, registered_at, updated_at, connection_mode) \
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, ?)",
+                    vec![
+                        bcs_db_api::DbValue::from("mysql-candidate-set-probe"),
+                        bcs_db_api::DbValue::from("mysql-candidate-set-probe"),
+                        bcs_db_api::DbValue::from("{}"),
+                        bcs_db_api::DbValue::from("candidate-set-token-mysql-candidate-set-probe"),
+                        bcs_db_api::DbValue::from("candidate-set-owner"),
+                        bcs_db_api::DbValue::from("private"),
+                        bcs_db_api::DbValue::from("online"),
+                        bcs_db_api::DbValue::from("bot"),
+                        bcs_db_api::DbValue::from(None::<String>),
+                        bcs_db_api::DbValue::from(0_i64),
+                        bcs_db_api::DbValue::from(bcs_config::resolve_env_str().as_str()),
+                        bcs_db_api::DbValue::from(bcs_service_api::bot_provider::BotConnectionMode::Plugin.as_str()),
+                    ],
+                ))
+                .await;
+            println!("candidate registration probe (raw): {:?}", probe);
+        }
+
         candidate_friend_set_contract::verify(
             &candidate_repo,
             &candidate_repo,
