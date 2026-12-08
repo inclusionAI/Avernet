@@ -36,7 +36,7 @@ def _sign_jwt(*, header: dict, claims: dict, signing_key: str) -> str:
 
 
 def _gateway_principal_token(
-    *, user_id: str, username: str, tenant: str, signing_key: str, issuer: str
+    *, user_id: str, username: str, tenant: str, signing_key: str, issuer: str, bot_id: str = ""
 ) -> str:
     now = int(time.time())
     header = {"alg": "HS256", "kid": "bare", "typ": "JWT"}
@@ -59,6 +59,12 @@ def _gateway_principal_token(
             }
         ],
     }
+    if bot_id:
+        claims["principals"] = [{
+            "type": "bot", "tenant": tenant,
+            "bot": {"bot_uuid": bot_id, "owner_id": user_id, "app_id": 0,
+                    "agent_code": bot_id, "tenant": tenant},
+        }]
     return _sign_jwt(header=header, claims=claims, signing_key=signing_key)
 
 
@@ -168,6 +174,7 @@ def _parser() -> argparse.ArgumentParser:
 
     principal = commands.add_parser("principal")
     principal.add_argument("--user-id", required=True)
+    principal.add_argument("--bot-id", default="")
     principal.add_argument("--username", required=True)
     principal.add_argument("--tenant", required=True)
     principal.add_argument("--signing-key", required=True)
@@ -202,6 +209,7 @@ def main() -> int:
             print(
                 _gateway_principal_token(
                     user_id=args.user_id,
+                    bot_id=args.bot_id,
                     username=args.username,
                     tenant=args.tenant,
                     signing_key=args.signing_key,
