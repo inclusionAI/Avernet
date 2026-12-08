@@ -67,11 +67,10 @@ class SkillSetApplySnapshot:
     persistent_skill_ids: frozenset[int] = frozenset()
     local_skill_set_references: dict[int, frozenset[int]] = field(default_factory=dict)
     installation_sources: dict[int, tuple[str, int | None]] = field(default_factory=dict)
-    hidden_default_skills: frozenset[tuple[int, int]] = frozenset()
-
     installed_cli_codes: frozenset[str] = frozenset()
     cli_exclusions: frozenset[tuple[int, str]] = frozenset()
     ordinary_cli_claims: frozenset[tuple[int, str]] = frozenset()
+    hidden_default_skills: frozenset[tuple[int, int]] = frozenset()
 
     @property
     def direct_cli_codes(self) -> frozenset[str]:

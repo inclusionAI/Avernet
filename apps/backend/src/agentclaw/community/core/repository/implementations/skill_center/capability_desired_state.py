@@ -23,7 +23,6 @@ from agentclaw.community.core.repository.implementations.skill_center.bot_mutati
 )
 
 from injector import inject
-
 from sqlalchemy import and_, or_
 from sqlalchemy.orm import Session
 
@@ -96,9 +95,6 @@ from agentclaw.community.core.skill_center.policies.capability_ownership import 
 from .apply_skill_set_commands import ApplySkillSetCommands
 from .cli_control_plane import CliControlPlaneCommands, cli_members
 from .cli_delivery_model import stage_cli_deliveries
-
-
-
 
 
 class CapabilityDesiredStateRepository(

@@ -238,7 +238,7 @@ def test_unexclude_and_stale_apply_cannot_bypass_policy(rollout):
             session, bot_id="bot", owner_id="team_456", set_id=1, skill_id=1
         )
     scope = BotCapabilityScope(
-        "bot", "team_456", "openclaw", ("openclaw",), "teamclaw", "dev", "1234"
+        "bot", "team_456", "openclaw", ("openclaw",), "teamclaw", "dev", staff_id="1234"
     )
     previous = repo.read_apply_snapshot(scope=scope, platform_default_codes=frozenset())
 
@@ -331,7 +331,7 @@ def test_deferred_direct_skill_cleanup_uses_owner_allowlist(rollout, eligible):
     _members(db)
     _install(db, SkillInstallationSourceKind.DIRECT)
     scope = BotCapabilityScope(
-        "bot", "team_456", "openclaw", ("openclaw",), "teamclaw", "dev", "1234"
+        "bot", "team_456", "openclaw", ("openclaw",), "teamclaw", "dev", staff_id="1234"
     )
 
     snapshot = repo.read_direct_skill_snapshot(scope=scope)
@@ -606,7 +606,7 @@ def test_published_center_rule_uses_resolved_skill_id_for_legacy_membership(roll
     assert repo.flush_installations(**ADDRESS, env="dev").member_skill_ids == set()
     assert repo.list_skills(**ADDRESS, set_id="1") == []
     scope = BotCapabilityScope(
-        "bot", "team_456", "openclaw", ("openclaw",), "teamclaw", "dev", "1234"
+        "bot", "team_456", "openclaw", ("openclaw",), "teamclaw", "dev", staff_id="1234"
     )
     snapshot = repo.read_apply_snapshot(scope=scope, platform_default_codes=frozenset())
     assert not default_delta(snapshot, False).add_skills
@@ -621,7 +621,7 @@ def test_apply_omits_hidden_skill_from_a_new_default_exclusion(rollout):
     _put(ops)
     _members(db)
     scope = BotCapabilityScope(
-        "bot", "team_456", "openclaw", ("openclaw",), "teamclaw", "dev", "1234"
+        "bot", "team_456", "openclaw", ("openclaw",), "teamclaw", "dev", staff_id="1234"
     )
     snapshot = repo.read_apply_snapshot(scope=scope, platform_default_codes=frozenset())
     delta = default_delta(snapshot, False)
