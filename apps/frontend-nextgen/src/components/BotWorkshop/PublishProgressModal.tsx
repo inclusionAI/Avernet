@@ -162,17 +162,20 @@ export function PublishProgressModal({
   const endAt = isTerminal ? formatTime(timeline?.gmt_modified) : null;
   // The rollback button is shown for 正式运行 (internal_status === SUCCESS, BaaS
   // progress SUCCESS) or 灰度在线失败 (internal_status === FAILED, BaaS progress
-  // FAILED). 试运行/部署中 never surfaces it. Within an eligible publication:
-  // eligible → enabled; ineligible → disabled with a tooltip naming the domain reason
-  // (e.g. first release has no predecessor); canRollback undefined → disabled with a
-  // loading hint while the eligibility fetch is in flight.
+  // FAILED). 试运行/部署中 never surfaces it.
+  // - 成功回滚:露出后由后端 can_rollback 决定 enabled/disabled(false → disabled +
+  //   tooltip,因为成功态只有"无前驱"等条件性拒绝,用户应看到为何不可)。
+  // - 失败回滚:只有后端 can_rollback===true 才露;false 不露(verify 环境失败也落
+  //   FAILED,但后端据 ext.source_status==ONLINE_PUB 守门拒掉,前端不该让用户看到
+  //   灰色的试运行失败按钮,故 fetch 完不露)。canRollback undefined(fetch 在途)不露,
+  //   等结果确定后再决定显示(避免闪现 disabled 后又消失)。
   const statusLower = (internalStatus ?? '').toLowerCase();
   const isFormalRunning = statusLower === 'success';
   const isFailedRollback = statusLower === 'failed';
+  const rollbackEligible = Boolean(canRollback?.canRollback);
   const showRollbackButton =
     (isFormalRunning && progressStatus === 'SUCCESS') ||
-    (isFailedRollback && progressStatus === 'FAILED');
-  const rollbackEligible = Boolean(canRollback?.canRollback);
+    (isFailedRollback && progressStatus === 'FAILED' && rollbackEligible);
   const rollbackDisabledReason = canRollback?.reason;
   return (
     <Modal open={Boolean(bot)} onOpenChange={(open) => { if (!open) onClose(); }}>
