@@ -82,6 +82,11 @@ from ._publish_retry_orchestrator import (
     _retry_field,
     is_cleanup_record,
 )
+from ._update_drain_guard import (
+    drain_or_defer_update,
+    mark_device_updating,
+    unknown_drain_result,
+)
 
 logger = get_logger("core-service")
 
@@ -343,7 +348,9 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
     # read it back and skip themselves when registration did not happen.
     # ====================================================================
 
-    def _read_observer_change_id(self, extra_config: dict[str, Any] | None) -> str | None:
+    def _read_observer_change_id(
+        self, extra_config: dict[str, Any] | None
+    ) -> str | None:
         """Return the ChangeFlow change_id persisted for this publish, or None."""
         if not extra_config:
             return None
@@ -4002,92 +4009,23 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
                 continue
 
             image_config_ready = False
-            previous_status = getattr(
-                device_record, "status", DeviceStatus.ACTIVE.value
-            )
+            # Capture before UPDATING so a deferred update can restore it.
+            prev_status = getattr(device_record, "status", DeviceStatus.ACTIVE.value)
             try:
-                logger.info(
-                    f"Setting device {device_record.id} (uuid={device_record.device_uuid}, "
-                    f"publish_id={publish_record.id}) to UPDATING"
-                )
-                device_repo.update_status_by_device_uuid(
-                    device_uuid=device_record.device_uuid,
+                mark_device_updating(device_repo, tenant, env, device_record)
+                reason = await drain_or_defer_update(
+                    drain=self._drain_device,
                     tenant=tenant,
                     env=env,
-                    status=DeviceStatus.UPDATING.value,
+                    device_record=device_record,
+                    record=record,
+                    device_repo=device_repo,
+                    record_repo=record_repo,
+                    drain_timeout=drain_timeout,
+                    operator=operator,
+                    previous_status=prev_status,
                 )
-
-                drain_error: Exception | None = None
-                try:
-                    drain_result = await self._drain_device(
-                        tenant=tenant,
-                        device_id=device_record.id,
-                        timeout_seconds=drain_timeout,
-                    )
-                except Exception as exc:  # noqa: BLE001 - surfaced as a failed attempt below
-                    drain_error = exc
-                    drain_result = None
-
-                if drain_error is not None or not drain_result.success:
-                    # Do not destroy a device that still has live sessions. The
-                    # update would kill those sessions and strand their queued
-                    # work; fail this device attempt and restore its previous
-                    # status so the running sessions can finish. This FAILED
-                    # result is terminal for the device and schedules no
-                    # automatic retry; a later publish attempt can retry once
-                    # the device is idle.
-                    if drain_error is not None:
-                        logger.error(
-                            f"Device {device_record.id} drain check failed; "
-                            "leaving the device available and failing the publish attempt",
-                            exc_info=drain_error,
-                        )
-                        failure_reason = "Update deferred: drain state unavailable"
-                    elif drain_result.timeout_reached:
-                        logger.warning(
-                            f"Device {device_record.id} drain timed out with "
-                            f"{drain_result.sessions_remaining} active sessions; "
-                            "leaving the device available and failing the publish attempt"
-                        )
-                        failure_reason = (
-                            "Update deferred: "
-                            f"{drain_result.sessions_remaining} active sessions "
-                            f"remained after {drain_timeout}s drain timeout"
-                        )
-                    else:
-                        logger.warning(
-                            f"Device {device_record.id} drain state unavailable; "
-                            "leaving the device available and failing the publish attempt"
-                        )
-                        failure_reason = "Update deferred: drain state unavailable"
-                    try:
-                        device_repo.update_status_by_device_uuid(
-                            device_uuid=device_record.device_uuid,
-                            tenant=tenant,
-                            env=env,
-                            status=previous_status,
-                        )
-                    except Exception:  # noqa: BLE001 - do not turn a deferred update into a retry/destroy
-                        logger.exception(
-                            "Failed to restore device %s status after deferred update; "
-                            "device may remain UPDATING and needs manual reconciliation",
-                            device_record.id,
-                        )
-                    try:
-                        record_repo.update_result(
-                            record_id=record.id,
-                            tenant=tenant,
-                            env=env,
-                            result_status=PublishRecordResult.FAILED.value,
-                            result_message=failure_reason,
-                            modifier=operator,
-                        )
-                    except Exception:  # noqa: BLE001 - the batch still fails closed below
-                        logger.exception(
-                            "Failed to mark record %s FAILED after deferred update; "
-                            "publish record needs manual reconciliation",
-                            record.id,
-                        )
+                if reason is not None:
                     failed += 1
                     continue
 
@@ -5015,21 +4953,13 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
         timeout_seconds: int,
         check_interval: float = 1.0,
     ) -> DrainResult:
-        """
-        Wait for device sessions to complete (graceful drain).
+        """Wait for device sessions to complete (graceful drain).
 
-        Per D-03: Exclude device from load balancing before drain
-        Per D-04: Timeout after specified seconds (default 30s)
-        Per D-09: No session migration - existing sessions complete or timeout
+        Per D-03/D-04/D-09: exclude from load balancing, time out after
+        ``timeout_seconds``, and never migrate live sessions.
 
-        Args:
-            tenant: Tenant name for isolation
-            device_id: Device to drain
-            timeout_seconds: Maximum time to wait (default 30s)
-            check_interval: Seconds between session checks
-
-        Returns:
-            DrainResult with success flag and session count at completion
+        Args: tenant, device_id, timeout_seconds, check_interval.
+        Returns: DrainResult with the success flag and remaining sessions.
         """
         start_time = datetime.now()
         check_count = 0
@@ -5049,24 +4979,12 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
             )
 
         while True:
-            # Check for active sessions on this device. An unavailable
-            # observation is not evidence that the device is idle: fail closed
-            # so an update cannot destroy work whose liveness we cannot prove.
+            # Unreadable session state is not evidence that the device is idle.
             active_sessions = await self._get_active_sessions(
                 tenant=tenant, device_id=device_id
             )
             if active_sessions is None:
-                duration = (datetime.now() - start_time).total_seconds()
-                logger.warning(
-                    "Device %s session state unavailable; refusing to drain",
-                    device_id,
-                )
-                return DrainResult(
-                    success=False,
-                    sessions_remaining=0,
-                    duration_seconds=duration,
-                    timeout_reached=False,
-                )
+                return unknown_drain_result(start_time)
 
             if active_sessions == 0:
                 duration = (datetime.now() - start_time).total_seconds()
