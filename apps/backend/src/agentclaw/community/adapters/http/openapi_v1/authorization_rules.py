@@ -674,6 +674,9 @@ AUTHORIZATION: dict[tuple[str, str], Authorization] = {
     ("GET", "/openapi/v1/experts"): NoCheck("tenant-identical expert catalogue"),
     ("GET", "/openapi/v1/experts/categories"): NoCheck("tenant-identical expert catalogue"),
     ("GET", "/openapi/v1/experts/{expert_id}"): NoCheck("tenant-identical expert catalogue"),
+    ("POST", "/openapi/v1/experts/{expert_id}/config-manifest/export"): NoCheck(
+        "tenant-identical expert catalogue; read-only, writes nothing"
+    ),
     ("GET", "/openapi/v1/bots/mcp/servers"): NoCheck(
         "tenant-identical MCP catalogue and per-caller config"
     ),

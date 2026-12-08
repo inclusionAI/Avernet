@@ -86,6 +86,7 @@ from agentclaw.community.core.skill_center.skill_set_management_service_protocol
 from agentclaw.community.utils.env_utils import get_current_env
 from agentclaw.community.di import Injected
 from agentclaw.community.adapters.http.agentswarm.bot_refs import resolve_bot_refs
+from agentclaw.community.adapters.http.agentswarm.expert_refs import resolve_expert_refs
 from agentclaw.community.adapters.http.agentswarm.run_projections import (
     _GOAL_EXCERPT_CHARS, _goal_excerpt, _render_report, _to_detail_dto, _to_summary,
 )
@@ -255,6 +256,20 @@ async def submit_run(
         req = dataclasses.replace(
             req, agents=tuple(exported), bot_ref_provenance=tuple(provenance)
         )
+    elif dto.expert_refs:
+        # Export each referenced expert into an ordinary inline spec — the same
+        # shape the bot branch produces, with a self-contained document instead
+        # of a reference one. No provenance is carried: an expert is not
+        # addressed by (bot_id, owner_id), and the exported document already
+        # rides the run's catalog snapshot.
+        exported = resolve_expert_refs(
+            dto.expert_refs,
+            request=request,
+            tenant=tenant,
+        )
+        dto = dto.model_copy(update={"agents": [], "expert_refs": []})
+        req = _to_domain(dto, user.staffId)
+        req = dataclasses.replace(req, agents=tuple(exported))
     else:
         req = _to_domain(dto, user.staffId)
     try:
