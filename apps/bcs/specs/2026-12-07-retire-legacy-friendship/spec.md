@@ -1,6 +1,6 @@
 # BCS 旧 Friendship 链路退役：只保留边权限
 
-- 状态：设计稿，待用户审阅；未实施、未发布。
+- 状态：已按确认的迁移前提在 PR #4939 实施，未发布。
 - 日期：2026-12-07。
 - 归属：`apps/bcs`；涉及 Frontend Nextgen、Gateway 契约和 Singlebox。
 - 源码基线：Avernet `bdf4e42a9d`。
@@ -12,7 +12,7 @@
 
 本次收敛到一条业务链路：`edge_grants` 与 `permission_profiles` 决定好友关系，`permission_requests` 保存好友申请，Connect 独占好友生命周期。依次迁移消费者、删除旧接口与镜像、退役旧存储；最终不保留 `FriendCoreService` 转接层、双写、旧表 fallback 或切换开关。仅删除 V1 旧 HTTP 路由不足以退役旧表。
 
-不重做生产数据迁移，不导入历史请求，不执行旧 ETL，不恢复只有旧表可见的关系。没有有效边就不是好友；即使旧表有记录，也不能绕过撤销。不改 Bot Authority、非好友授权、组织、Provider scope 或协作规则。不顺带删除老客户端仍使用的非 V1 好友协议，也不删 `bcs_actor_relations` 整表。
+不重做生产数据迁移，不导入历史请求，不执行旧 ETL，不恢复只有旧表可见的关系。运行时不识别或修复旧 ETL 的申请格式；Bot↔Bot 决策使用 Connect 自己创建的一对请求，不为孤立正向行补发双向授权。没有有效边就不是好友；即使旧表有记录，也不能绕过撤销。不改 Bot Authority、非好友授权、组织、Provider scope 或协作规则。不顺带删除老客户端仍使用的非 V1 好友协议，也不删 `bcs_actor_relations` 整表。
 
 ## 2. 接口和调用方
 
@@ -34,7 +34,7 @@
 调用方迁移有两个不能按路径替换推断的边界：
 
 - **谁能解除关系**：[旧 DELETE](../../crates/application/v1/bcs-app-invitation/src/lib.rs) 接受能管理任一端 Bot 的用户（`can_manage`）。[新 DELETE](../../crates/application/v1/bcs-app-invitation/src/friend_roster.rs) 不传 `actor` 是解除调用者自己的关系；显式传 Bot `actor` 是代 Bot 解除，仅该 Bot 的当前 Owner 可操作。只有 Manager 权限的调用方没有等价替代；发布前确认这类调用已退出，不放宽新接口。
-- **哪些请求能继续处理**：按存储而非签发路由区分 ID。只在 `bcs_friend_requests` 中存在的 ID 返回 not-found，也不阻止同一对 Actor 创建新申请。旧 V1 经 [Connect 兼容服务](../../crates/services/bcs-edge-permission/src/connect_friend_service.rs) 创建、已在 `permission_requests` 的有效正向 pending 请求则保留原 ID；切换后接收方可在保留接口继续批准或拒绝，无需重发。生成的反向行不是可独立决定的请求。
+- **哪些请求能继续处理**：按存储而非签发路由区分 ID。只在 `bcs_friend_requests` 中存在的 ID 返回 not-found，也不阻止同一对 Actor 创建新申请。旧 V1 经 [Connect 兼容服务](../../crates/services/bcs-edge-permission/src/connect_friend_service.rs) 创建、已在 `permission_requests` 的有效正向 pending 请求则保留原 ID；切换后接收方可在保留接口继续批准或拒绝，无需重发。生成的反向行不是可独立决定的请求。其他权限工作流的 ID 在好友接口返回 not-found，也不计入好友申请列表或总数。
 
 下线范围：
 
@@ -66,7 +66,7 @@ Rules、其他 profile、管理或 Owner 边，以及 public visibility、组织
 
 Connect 继续拥有好友生命周期、receiver/request-kind 校验和既有通知、Friend Auth Sync；删掉的是旧表和 relation 的镜像，不是这些副作用。[基线生命周期](../../crates/services/bcs-edge-permission/src/connect/lifecycle.rs) 的读后写不能直接提供以下两项保证，本次必须补齐：
 
-- **撤销**：self 与 Owner 入口都必须严格识别两向所有当前有效 default 边；查询或解码失败不等于没有边。一次撤销要么原子移除整段好友关系，要么失败且两向均不变；仅在权威读取成功且确实无边时可返回 `deleted: false`。失败不发移除通知或撤销 Auth Sync，不碰 rules／非 default 边。
+- **撤销**：self 与 Owner 入口都必须严格识别两向所有当前有效 default 边；查询或解码失败不等于没有边。一次撤销要么原子移除整段好友关系，要么失败且两向均不变；仅在权威读取成功且确实无边时可返回 `deleted: false`。失败不发移除通知或撤销 Auth Sync，不碰 rules／非 default 边。 对需要 TC 同步的边，边撤销和待同步记录同事务提交；显式重试 DELETE 可补偿未确认的外部撤权，不重复发送 Owner 通知。详见 [TC 同步契约](../../docs/friend-auth-sync.md#transition-bound-revoke-retry)。
 - **审批**：同一正向 pending 请求只有一次决定可生效。批准要将请求决定、有效边及关联的反向请求变更一并提交；失败不留下半个决定。已读到 pending 的迟到审批，即使在另一次批准且撤销后才继续，也不能重建边或重复触发副作用。重放不得妨碍撤销后通过**新请求**正常加回。外部通知与 Auth Sync 在成功提交后按原契约触发，不在事务中等待网络。
 
 ### 3.2 剩余消费者
@@ -112,7 +112,7 @@ Connect 继续拥有好友生命周期、receiver/request-kind 校验和既有�
 ### 5.1 新库和升级库
 
 - **SQLite / Singlebox 本地模式**：保留 [历史 baseline DDL](../../crates/services/bcs-db-migrations/src/migrations/baseline.rs) 的原文。当前 [SQLite runner](../../crates/services/bcs-db-migrations/src/lib.rs) 先补表、执行版本迁移、再补索引；当前启动计划在补表和补索引两段均跳过明确列出的两张已退役表及其所属索引。新 DB 从首次启动就不创建旧表，升级后的每次重启也不重建。过滤归属由固定 schema 元数据表达，不把任意 SQL 文本猜测成匹配。不得把需要保留的 `bcs_actor_relations` 或 edge DDL 一并过滤。
-- **版本迁移**：在每个方言实际链尾后新增单个幂等退役迁移（基线 SQLite 047 / MySQL 049，实施时以实际链尾为准），只移除两张老表及其附属索引。SQLite 自动应用；MySQL/OceanBase 由现有远端版本迁移流程应用，不加入应用启动 DDL。新增版本失败可重跑，不能在失败时记录成功或清除历史。已提交迁移的版本、文件、内容、校验和以及历史 checksum 兼容记录均不改。
+- **版本迁移**：在每个方言实际链尾后新增单个幂等退役迁移（基线 SQLite 047 / MySQL 049，实施时以实际链尾为准），只移除两张老表及其附属索引。SQLite 自动应用；MySQL/OceanBase 由现有远端版本迁移流程应用，不加入应用启动 DDL。新增版本失败可重跑，不能在失败时记录成功或清除历史。已提交迁移的版本、文件、内容、校验和以及历史 checksum 兼容记录均不改。MySQL 051 单独移除旧 ETL 留下的持久视图，避免 050 删除其依赖的表后影响逻辑备份。
 - **MySQL/OceanBase 全链回放**：回放历史 001 等版本可能临时创建或修改这两张表，链尾必须删除。这是受测试的历史回放路径，不是普通测试或 Singlebox 服务启动的旧表依赖。普通功能用例使用已迁到当前版本的库或只含现有存储的 fixture；仅迁移专项测试可以显式构造旧 schema 与行。
 - **运维脚本**：退役 [legacy ETL/reconciliation](../../migrations/etl/README.md) 和 [Singlebox shadow compare](../../../../singlebox/apps/bcs/shadow_compare_friend_checks.py) 的可执行入口及推荐运行说明；依赖旧迁移流程的辅助脚本一并核查，无独立消费者的才移除。历史设计和只读的历史迁移证据仍保留，不把旧 ETL 作为上线步骤。
 
@@ -140,4 +140,4 @@ Connect 继续拥有好友生命周期、receiver/request-kind 校验和既有�
 
 实施顺序：先补 edge-only 回归，迁掉剩余读者；再删除旧 V1/前端残留、装配与镜像；最后落 schema 退役及集成验证。应用切换与 schema 退役可以分别验收，最终不保留两套业务实现。文件级任务和命令见[实施计划](plan.md)。
 
-实施时同步更新 [迁移说明](../../migrations/README.md)、[edge store context](../../crates/services/bcs-edge-permission-store/CONTEXT.md)、[HTTP contract 导航](../../api-contracts/README.md) 和 BCS README/CLAUDE 中的旧 Store/双写说明；删掉通向被移除 crate 的导航，将仍有效的兼容边界挂到 owner 文档。不改历史 spec 的验收记录。本设计稿仅记录决策和基线源码证据；未运行新实现的测试、未执行生产对账或 DDL。
+实施时同步更新 [迁移说明](../../migrations/README.md)、[edge store context](../../crates/services/bcs-edge-permission-store/CONTEXT.md)、[HTTP contract 导航](../../api-contracts/README.md) 和 BCS README/CLAUDE 中的旧 Store/双写说明；删掉通向被移除 crate 的导航，将仍有效的兼容边界挂到 owner 文档。不改历史 spec 的验收记录。本设计记录决策和基线源码证据；实现及验证见 PR #4939。本次未执行生产对账或 DDL。

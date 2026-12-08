@@ -108,7 +108,8 @@ impl GroupManagement {
             .get(target_bot_id)
             .await
             .ok_or_else(|| ServiceError::BotNotFound(target_bot_id.to_string()))?;
-        match self.assess_reachability(driver_bot_id, &target).await? {
+        // Membership retains legacy reachability even on a V1 creation instance.
+        match self.assess_reachability(driver_bot_id, &target, false).await? {
             FriendCheck::NotNeeded => Ok(()),
             FriendCheck::DeniedWithoutFriend(error) => {
                 if self.has_friend_edge(driver_bot_id, target_bot_id).await? {
@@ -125,7 +126,10 @@ impl GroupManagement {
         driver_bot_id: &str,
         target: &RegisteredBot,
     ) -> Result<(), GroupUseCaseError> {
-        match self.assess_reachability(driver_bot_id, target).await? {
+        match self
+            .assess_reachability(driver_bot_id, target, self.v1_openapi_create_policy)
+            .await?
+        {
             FriendCheck::NotNeeded => Ok(()),
             FriendCheck::DeniedWithoutFriend(error) => {
                 if self.has_friend_edge(driver_bot_id, &target.bot_uuid).await? {
@@ -144,11 +148,13 @@ impl GroupManagement {
     /// the exact rejection to emit if the live-edge pair read says no.
     /// Legacy policy admits ANY visibility via friendship
     /// (`_ if is_friend`); the V1 policy friend-gates only `protected` and
-    /// hides the rest outright — that difference is preserved.
+    /// hides the rest outright. Select that creation-only policy explicitly
+    /// so it cannot leak into membership mutations on a V1 instance.
     pub(crate) async fn assess_reachability(
         &self,
         anchor_bot_id: &str,
         target: &RegisteredBot,
+        v1_create_policy: bool,
     ) -> Result<FriendCheck, GroupUseCaseError> {
         if target.status == ActorStatus::Hidden {
             return Err(GroupUseCaseError::Forbidden(format!(
@@ -167,7 +173,7 @@ impl GroupManagement {
                 "Bot '{}' is not friends with '{}'",
                 anchor_bot_id, target.bot_uuid
             ))),
-            _ if self.v1_openapi_create_policy => {
+            _ if v1_create_policy => {
                 return Err(ServiceError::BotNotFound(target.bot_uuid.clone()).into());
             }
             _ => FriendCheck::DeniedWithoutFriend(ServiceError::BotNotFound(target.bot_uuid.clone()).into()),

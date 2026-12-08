@@ -331,6 +331,7 @@ pub async fn verify_predecessor_upgrade_interrupt_and_mirroring_gap(
     super::drop_chain_tables(raw).await?;
     super::apply_mysql_migrations(&args_to(49), global).await?;
 
+    super::etl_views_contract::seed_views(raw).await?;
     verify_interrupted_upgrade(db, Retirement::Mysql(global)).await
 }
 
@@ -345,7 +346,7 @@ impl Retirement<'_> {
     async fn finish(&self, db: &dyn DbPlugin, expected_applied: usize) -> Result<()> {
         match self {
             Self::Mysql(global) => {
-                let report = super::apply_mysql_migrations(&super::chain_args(), global).await?;
+                let report = super::apply_mysql_migrations(&args_to(50), global).await?;
                 assert!(report.contains(&format!("applied_versions={expected_applied}\npending_versions=0")), "{report}");
                 if expected_applied != 0 { assert!(report.contains("- 050 retire_legacy_friendship"), "{report}"); }
             }
@@ -782,6 +783,7 @@ pub async fn verify_friend_identity(db: Arc<dyn DbPlugin>, flavor: DbSqlFlavor) 
         .map_err(|error| anyhow::anyhow!("good Human lookup: {error}"))?;
     assert!(friends.contains("human-good-bot"));
     create_contract::verify_approval_identity(db.clone(), flavor, env).await?;
+    create_contract::verify_auth_revoke_tokens(db.clone(), flavor, env).await?;
     create_contract::verify_concurrent_creation(db.clone(), flavor, env).await?;
     create_contract::verify_discovery_join(db.clone(), flavor).await?;
 

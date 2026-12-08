@@ -127,7 +127,10 @@ impl GroupManagement {
                         }
                     }
                 } else {
-                    match self.assess_reachability(&originator, &bot).await? {
+                    match self
+                        .assess_reachability(&originator, &bot, self.v1_openapi_create_policy)
+                        .await?
+                    {
                         FriendCheck::NotNeeded => {}
                         FriendCheck::DeniedWithoutFriend(error) => {
                             originator_friend_candidates.push((bot_id.clone(), error));

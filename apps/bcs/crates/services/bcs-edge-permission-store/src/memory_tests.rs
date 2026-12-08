@@ -481,3 +481,21 @@ async fn reject_pending_forward_preserves_already_cancelled_mirror() {
     assert_eq!(store.get("f", ENV).await.unwrap().status, RequestStatus::Rejected);
     assert_eq!(store.get("r", ENV).await.unwrap(), before);
 }
+
+#[tokio::test]
+async fn two_approval_edges_require_a_second_request() {
+    let profiles = Arc::new(MemoryPermissionProfileStore::new());
+    let edges = Arc::new(MemoryEdgeGrantStore::new(profiles.clone()));
+    let store = MemoryPermissionRequestStore::for_connect(edges.clone());
+    store.insert(request("f", "a", "b")).await.unwrap();
+    let a = profiles.ensure_default_profile("a", ENV).await.unwrap();
+    let b = profiles.ensure_default_profile("b", ENV).await.unwrap();
+    let result = store.decide_connect(ConnectDecisionCommand {
+        request_id: "f".into(), env: ENV.into(), decided_by: "owner".into(), decision_reason: None,
+        status: RequestStatus::Approved, reverse_request_id: None,
+        approval_edges: vec![grant("a", "b", GrantKind::PermissionProfile, b), grant("b", "a", GrantKind::PermissionProfile, a)],
+    }).await;
+    assert!(result.is_err());
+    assert_eq!(store.get("f", ENV).await.unwrap().status, RequestStatus::Pending);
+    assert!(!edges.has_friend_edge("a", "b", ENV).await.unwrap());
+}

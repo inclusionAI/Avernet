@@ -96,8 +96,8 @@ pub trait PermissionRequestRepoPort: Send + Sync {
         Err(ServiceError::InternalError("strict permission request duplicate lookup is unavailable".into()))
     }
 
-    /// Compatibility path for pre-linkage pending requests. Return only an unambiguous
-    /// pending generated mirror; no mirror is valid for an ETL-imported forward.
+    /// Resolve an unambiguous generated mirror of an already-issued native Connect
+    /// pair with independent IDs. An absent mirror does not authorize a Bot↔Bot approval.
     async fn find_generated_reverse_connect(
         &self,
         _from_id: &str,

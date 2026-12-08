@@ -192,8 +192,8 @@ frozen retired-object set, so a new database at the current chain tail and
 every later restart stay clean. Replaying the historical versioned chain —
 MySQL `001_init_schema.sql` and the intermediate SQLite versions — can still
 create or alter the two tables transiently; that is an artifact of
-unmodifiable history, not runtime support. The chain therefore always ends
-with the tail retirement migration: SQLite `048_retire_legacy_friendship.sql`
+unmodifiable history, not runtime support. The chain therefore includes the
+retirement migration: SQLite `048_retire_legacy_friendship.sql`
 and MySQL `050_retire_legacy_friendship.sql`, each exactly
 `DROP TABLE IF EXISTS` for the two tables. The drops are idempotent and safe
 to rerun; an interrupted apply records no success and converges on retry, and
@@ -217,7 +217,8 @@ no retired object is ever recreated afterwards.
 4. Restart behavior: SQLite startups rerun the filtered bootstrap, so a
    restart never rebuilds the retired tables or indexes. Versioned history,
    names and checksums stay byte-identical; the retirement only adds one
-   terminal record per dialect.
+   table-retirement record per dialect; MySQL 051 independently appends the
+   subsequent ETL-view cleanup record.
 
 **Rollback boundary.** The boundary is the first friendship change written
 after mirror writes stop — not the physical DROP. Once traffic is open and a
@@ -231,13 +232,63 @@ procedure is
 
 Execution coverage: SQLite retirement, upgrade/interruption and restart
 behavior run in the committed suite. The full MySQL history chain including
-the 050 tail is exercised by the `BCS_TEST_MYSQL_URL`-gated
+the 050 table retirement and 051 ETL-view cleanup is exercised by the
+`BCS_TEST_MYSQL_URL`-gated
 `full_mysql_migration_chain_applies_and_preserves_history`. Its phase 4 also
 runs Bot Store discovery page/count on real MySQL after restoring retained
 case-insensitive edge/profile collations: case-only and trailing-space Bot IDs
 do not inherit the exact peer's friendship. MySQL results do not substitute
-for running this gate on the deployed OceanBase version. The legacy ETL/reconciliation and shadow-compare entries
-are retired together with the tables; see [etl/README.md](etl/README.md).
+for running this gate on the deployed OceanBase version. The legacy
+ETL/reconciliation and shadow-compare entries are retired together with the
+tables; see [etl/README.md](etl/README.md).
+
+## Retiring persistent legacy ETL views (MySQL 051)
+
+| Version | File | Purpose |
+| --- | --- | --- |
+| 051 | `mysql/051_retire_legacy_friendship_etl_views.sql` | Drop the three persistent views left by the retired friendship ETL |
+
+The historical one-off ETL created `v_ac_bot_map`, `v_ac_bot_friend_latest`
+and `v_bcs_friend_requests_latest`. Deleting its scripts does not remove these
+objects from an upgraded database. In particular, 050 drops
+`bcs_friend_requests` but leaves `v_bcs_friend_requests_latest` invalid:
+`mysqldump` can fail with error 1356 while inspecting the view's fields.
+A database with this residue is not backup-clean even though migration 050
+is recorded successfully.
+
+051 executes only three exact-name `DROP VIEW IF EXISTS` statements. It works
+with valid, invalid, missing or partially removed ETL views, including fresh
+installations that never ran the ETL. It does not drop the System A source
+tables (`ac_bots` / `ac_bot_friend`), touch unrelated views, or change any
+edge/profile/request/relation rows. Production data migration was confirmed
+complete on 2026-12-07; this is schema cleanup, not an ETL, backfill or data
+compatibility path. SQLite has no corresponding persistent ETL views and no
+new migration. Frozen 001–050 files, names and recorded checksums stay unchanged.
+
+Apply through the normal remote DBA migration flow, not application startup.
+Use `bcs-admin db migrate --dialect mysql --check-files` and `--check-db` to
+inspect the chain and pending 051, then apply through the approved DDL process.
+An interrupted 051 has no success record; rerunning the migration tolerates
+already-dropped views and records completion only after all statements succeed.
+A previously recorded 050 remains unchanged. After 051, verify that the three
+names are absent from `information_schema.views` for the selected schema and
+run the normal `mysqldump` backup without `--force` or view-exclusion workarounds.
+If residue already blocks the pre-DDL logical backup, use the established
+recoverable-backup procedure; do not treat a failed/partial dump as a backup.
+Do not recreate retired views or replay the retired ETL as a rollback measure.
+The friendship rollback boundary above remains unchanged.
+
+Verification: the ordinary `bcs-admin` unit suite checks the exact cleanup SQL,
+its separate 051 identity and the unchanged two-DROP 050 body. The ordinary
+SQLite suite also exercises shared view cleanup, partial execution, replay and
+retained-row assertions without adding a SQLite migration. The disposable
+MySQL full-chain gate covers a fresh chain without ETL views and an actual
+049 → 050 → 051 upgrade with the real retired-table view dependency, two valid
+ETL-named views, interrupted cleanup, repeated SQL/runner execution, retained
+rows/history and an unrelated
+view. Actual `mysqldump` acceptance is separate from those catalog assertions:
+reproduce success before 050, error 1356 after 050, then success after 051 on a
+new disposable database. MySQL evidence does not certify OceanBase behavior.
 
 ## Bot authority generated columns (MySQL/OceanBase 036)
 

@@ -62,6 +62,8 @@ mod query_projections;
 mod query_lists;
 #[path = "management/members.rs"]
 mod members;
+#[path = "management/reachability_policy.rs"]
+mod reachability_policy;
 #[path = "management/mutations.rs"]
 mod mutations;
 #[path = "management/dm.rs"]

@@ -9,7 +9,16 @@ Phase 5 cutover）服务于「`ac_bot_friend` + `bcs_friendships`/`bcs_friend_re
 于 2026-12-07 确认在线完成（见
 [退役设计稿](../../specs/2026-12-07-retire-legacy-friendship/spec.md) 的数据前提），
 旧好友链路随后收敛为边权限单链路，两张旧表随 SQLite 048 / MySQL 050
-退役迁移物理移除（[迁移总说明](../README.md#retiring-the-legacy-friendship-tables)）。
+退役迁移物理移除（[迁移总说明](../README.md#retiring-the-legacy-friendship-tables-sqlite-048--mysql-050)）。
+
+历史 ETL 还创建了三个持久 view：`v_ac_bot_map`、`v_ac_bot_friend_latest`、
+`v_bcs_friend_requests_latest`。删除脚本不会删除数据库中的 view；050 删表后，
+最后一个 view 会失效并导致 `mysqldump` 报 1356。独立的 MySQL
+`051_retire_legacy_friendship_etl_views.sql` 用 `DROP VIEW IF EXISTS` 清理这三个名字，
+兼容 view 有效、失效、缺失和部分清理状态，但不增加任何数据兼容/回填逻辑，也不改
+已冻结的 050、System A 源表或新链路数据。SQLite 不增加版本。应用程序不负责清理；
+按正常远端 DDL 流程执行后验证备份，见
+[051 清理与备份验证](../README.md#retiring-persistent-legacy-etl-views-mysql-051)。
 
 因此，本目录不再提供任何上线或对账步骤：
 

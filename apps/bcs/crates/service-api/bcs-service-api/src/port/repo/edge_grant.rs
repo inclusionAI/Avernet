@@ -24,6 +24,19 @@ pub struct FriendIdsPage {
     pub total: u64,
 }
 
+/// One leased, transition-bound TC teardown. The request token and attempt
+/// token jointly fence completion; an expired/older attempt cannot finish a
+/// replacement token. SQL stores persist private Revoke requests, not history
+/// inferred from Connect approvals.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FriendAuthRevokeClaim {
+    pub human_id: String,
+    pub bot_id: String,
+    pub request_id: String,
+    pub claim_id: String,
+    pub edge_id: u64,
+}
+
 #[async_trait]
 pub trait EdgeGrantRepoPort: Send + Sync {
     /// Active approved edges `from -> to` in `env` (friend + non-friend).
@@ -98,6 +111,35 @@ pub trait EdgeGrantRepoPort: Send + Sync {
         _env: &str,
     ) -> ServiceResult<Vec<u64>> {
         Err(ServiceError::InternalError("atomic friend revoke is unavailable".into()))
+    }
+
+    /// Explicit opt-in for TC auth sync: revoke a Human→Bot default-profile
+    /// friend edge and record its private pending Revoke token atomically.
+    /// New transitions supersede older pair tokens; a no-op creates none.
+    /// Ordinary revoke_friend_relation remains independent of request storage.
+    async fn revoke_friend_relation_with_auth_sync(
+        &self, _human: &str, _bot: &str, _env: &str,
+    ) -> ServiceResult<Vec<u64>> {
+        Err(ServiceError::InternalError("tracked friend revoke is unavailable".into()))
+    }
+
+    /// Claim at most one private pending Human→Bot teardown with a 30-second
+    /// lease (the TC adapter timeout is 10 seconds). Only a revoked exact edge
+    /// with no current live friendship qualifies. Concurrent instances cannot
+    /// claim an unexpired attempt; abandoned attempts can be reclaimed.
+    async fn claim_friend_auth_revoke(
+        &self, _human: &str, _bot: &str, _env: &str,
+    ) -> ServiceResult<Option<FriendAuthRevokeClaim>> {
+        Err(ServiceError::InternalError("friend auth revoke claims are unavailable".into()))
+    }
+
+    /// Success completes only this pending token/attempt. Failure releases its
+    /// lease for a later DELETE. Stale completions are no-ops; storage errors
+    /// propagate (including acknowledgement writes after successful HTTP IO).
+    async fn finish_friend_auth_revoke(
+        &self, _claim: &FriendAuthRevokeClaim, _env: &str, _synced: bool,
+    ) -> ServiceResult<()> {
+        Err(ServiceError::InternalError("friend auth revoke completion is unavailable".into()))
     }
 
     /// Cached source for friend-edge discrimination: `(bot_id, env) -> default profile_id`.

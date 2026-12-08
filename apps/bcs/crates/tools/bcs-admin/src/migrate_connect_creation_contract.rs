@@ -1,5 +1,6 @@
 //! Creation contracts on real migrated SQLite and MySQL databases.
 use super::*;
+use anyhow::Context;
 
 /// On a retained CI/PAD SPACE key the upsert can hit a *revoked* row for a
 /// different applicant. Such collisions must roll back; on an exact SQLite
@@ -61,6 +62,47 @@ pub(super) async fn verify_approval_identity(
         assert!(!grants.has_friend_edge(original, bot, env).await?);
         assert!(!grants.has_friend_edge(alias, bot, env).await?);
     }
+    // A claimed request binds the exact edge returned by the upsert, even
+    // when it already carries that binding. MySQL reports changed (not matched) rows.
+    let bot = "bound-approval";
+    let human = "human_bound";
+    seed_bot(db.as_ref(), env, bot, "owner").await?;
+    let pending = service.create_connect(human, bot, None, None).await?;
+    let id = &pending.request_ids[0];
+    let profile = DbPermissionProfileStore::new(db.clone(), flavor).ensure_default_profile(bot, env).await?;
+    let edge = grants.insert_grant(grant(env, human, bot, profile)).await?;
+    DbPermissionRequestStore::new(db, flavor).backfill_edge_id(id, env, edge).await?;
+    assert_eq!(service.approve(id, "owner", None).await?, vec![edge]);
+    let decided = service.get_request(id).await?;
+    assert_eq!((decided.status, decided.edge_id), (RequestStatus::Approved, Some(edge)));
+    Ok(())
+}
+
+/// A migrated edge is sufficient; only an actual tracked revoke may create a
+/// delivery token. Two service instances must agree on ownership and completion.
+pub(super) async fn verify_auth_revoke_tokens(db: Arc<dyn DbPlugin>, flavor: DbSqlFlavor, env: &str) -> Result<()> {
+    let human = "human_sync";
+    let bot = "sync:target";
+    seed_bot(db.as_ref(), env, bot, "sync-owner").await?;
+    let profile = DbPermissionProfileStore::new(db.clone(), flavor).ensure_default_profile(bot, env).await?;
+    let first = DbEdgeGrantStore::new(db.clone(), flavor);
+    let restarted = DbEdgeGrantStore::new(db, flavor);
+    let id = first.insert_grant(grant(env, human, bot, profile)).await?;
+    assert!(first.claim_friend_auth_revoke(human, bot, env).await?.is_none());
+    assert_eq!(first.revoke_friend_relation_with_auth_sync(human, bot, env).await?, vec![id]);
+    let a = first.claim_friend_auth_revoke(human, bot, env).await?.context("first revoke delivery")?;
+    assert_eq!(a.edge_id, id);
+    assert!(restarted.claim_friend_auth_revoke(human, bot, env).await?.is_none());
+    first.finish_friend_auth_revoke(&a, env, false).await?;
+    let b = restarted.claim_friend_auth_revoke(human, bot, env).await?.context("retry after failure")?;
+    assert_eq!(a.request_id, b.request_id);
+    assert_ne!(a.claim_id, b.claim_id);
+    first.finish_friend_auth_revoke(&a, env, true).await?; // stale acknowledgement
+    restarted.finish_friend_auth_revoke(&b, env, false).await?;
+    let c = first.claim_friend_auth_revoke(human, bot, env).await?.context("stale claim must not acknowledge a newer attempt")?;
+    first.finish_friend_auth_revoke(&c, env, true).await?;
+    assert!(restarted.revoke_friend_relation_with_auth_sync(human, bot, env).await?.is_empty());
+    assert!(restarted.claim_friend_auth_revoke(human, bot, env).await?.is_none());
     Ok(())
 }
 

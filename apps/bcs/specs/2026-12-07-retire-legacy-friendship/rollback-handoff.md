@@ -3,7 +3,7 @@
 - 日期：2026-12-08。
 - 适用发布：edge-only friendship 单链路（本分支全部 Task，源码基线 Avernet
   `bdf4e42a9d`）+ schema 退役迁移 SQLite `048_retire_legacy_friendship.sql` /
-  MySQL·OceanBase `050_retire_legacy_friendship.sql`。
+  MySQL·OceanBase `050_retire_legacy_friendship.sql`（删表）及 `051_retire_legacy_friendship_etl_views.sql`（清理旧 ETL 视图）。
 - 绑定设计：[spec.md](spec.md) §5.2；迁移操作细节见
   [migrations/README.md](../../migrations/README.md#retiring-the-legacy-friendship-tables-sqlite-048--mysql-050)。
 - 读者：发布与回滚决策人、DBA、值班运维。
@@ -44,7 +44,7 @@ Task 6 把这一分歧做成了可执行用例并接进 MySQL 门禁：在第一
 3. **远端 schema**：先上线并验证新二进制不依赖两张旧表（新二进制的运行不需要
    它们，见下「验证清单」），再由 DBA 按既有远端版本迁移流程单独执行经批准的
    物理退役（`bcs-admin db migrate --dialect mysql --check-files/--check-db` →
-   审批后 apply 050）。应用启动永不执行远端 DROP。物理 DROP 可以推迟，但推迟
+   审批后连续 apply 050、051；勿以残留无效视图的 050 作为完成点）。应用启动永不执行远端 DROP。物理 DROP 可以推迟，但推迟
    期间不得把「表还在」当作可回滚依据。
 4. **中断处理**：SQLite 048 / MySQL 050 均为两条 `DROP TABLE IF EXISTS`，幂等；
    中断重跑会收敛，失败绝不会被记为成功版本。已记历史、名称与校验和不得改写。

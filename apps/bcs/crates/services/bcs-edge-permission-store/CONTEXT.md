@@ -156,8 +156,10 @@ are unchanged. A Human row with created_by is never a legacy-owned physical Bot.
 `find_request_strict` return `ServiceResult`. SQL errors and invalid persisted
 rows fail the complete read; implementations must not return empty/partial
 success. Initial Connect decision/get and duplicate-pending reads use the strict
-methods, and propagate errors through legacy/V1 friendship facades. Only an
-actually missing row produces `FriendRequestNotFound`.
+methods, and propagate errors through legacy/V1 friendship facades. Only a
+missing row or a different permission workflow produces `FriendRequestNotFound`
+at the Connect boundary. Non-Connect rows are excluded before totals and pagination;
+they cannot be approved, rejected or cancelled through the friend APIs.
 
 SQL implementations are separated into `edge_grants.rs`, `profiles.rs`,
 `requests.rs` and `bot_config.rs`; shared row/statement mapping is in
@@ -217,6 +219,11 @@ it):
   remain. Notifications fire only after commit; MySQL revoke updates select the
   locked exact edge IDs using the same binary residuals as candidate reads.
 
+A configured Human→TC Bot revoke also atomically records pending external
+teardown in `permission_requests` (`request_kind=revoke`), tied to the exact
+revoked edge. It is neither a friendship fact nor a user-facing request. The
+ordinary edge-only revoke is unchanged. See [TC sync and retry costs](../../../docs/friend-auth-sync.md#transition-bound-revoke-retry).
+
 ### Connect write identity and replay
 
 - The store serializes creation and rechecks live friendship and pending requests
@@ -232,11 +239,11 @@ it):
 - New Bot↔Bot requests keep a random simple v4 forward UUID. The mirror has the
   same payload with version 8, providing a stable, one-to-one ID without new DDL;
   authorization still checks actor, environment, request kind and authorship.
-  An imported forward-only `permission_requests` row can approve both edges
-  without creating fake history. Old unrelated mirror IDs are considered only
-  among pending rows (at most two candidates per direction). A single clear
-  historical pair can be decided; ambiguous history fails without changing
-  either request or any edge. No legacy friendship table participates.
+  Bot↔Bot approvals require the two native Connect rows. A forward row alone
+  cannot authorize two edges. Already-issued Connect pairs with independent IDs
+  are resolved only among pending rows (at most two candidates per direction);
+  ambiguous pairs fail without changing either request or any edge. There is no
+  runtime mapping or repair of rows from the retired friendship ETL.
   A rejection/cancellation checks its linked mirror under the same transaction
   (one bounded read). A previously cancelled/rejected mirror keeps its original
   audit fields while the pending forward closes. An approved, missing or

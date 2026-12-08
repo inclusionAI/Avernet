@@ -1,18 +1,16 @@
 use super::*;
 
 #[tokio::test]
-async fn imported_bot_request_without_a_reverse_approves_both_edges() {
+async fn a_missing_bot_mirror_never_authorizes_an_approval() {
     let (db, sync, notices) = bot_friend_fixture().await;
     let service = service_on_db(db.clone(), sync, notices);
-    // System B ETL step 5 inserted only a user-authored forward request.
-    db.execute(DbStatement::new("INSERT INTO permission_requests (request_id, env, from_id, to_id, request_kind, status, created_by) VALUES ('imported', 'dev', 'atomic:a', 'atomic:b', 'connect', 'pending', 'atomic:a')")).await.unwrap();
-    let edges = service.approve("imported", "owner-b", None).await.unwrap();
-    assert_eq!(edges.len(), 2);
-    assert_eq!(
-        service.get_request("imported").await.unwrap().edge_id,
-        Some(edges[0])
-    );
-    assert_eq!(raw_grant_statuses(&db).await, ["approved", "approved"]);
+    db.execute(DbStatement::new("UPDATE bcs_bots SET friend_check_in_strategy='APPROVAL'")).await.unwrap();
+    let ids = service.create_connect("atomic:a", "atomic:b", None, None).await.unwrap().request_ids;
+    db.execute(DbStatement::with_params("DELETE FROM permission_requests WHERE request_id=?", vec![ids[1].as_str().into()])).await.unwrap();
+
+    assert!(service.approve(&ids[0], "owner-b", None).await.is_err());
+    assert_eq!(service.get_request(&ids[0]).await.unwrap().status, RequestStatus::Pending);
+    assert!(raw_grant_statuses(&db).await.is_empty());
 }
 
 #[tokio::test]
@@ -168,13 +166,8 @@ async fn historical_unlinked_pairs_are_never_matched_by_recency() {
     ))
     .await
     .unwrap();
-    assert_eq!(
-        svc.approve("other-forward", "owner-b", None)
-            .await
-            .unwrap()
-            .len(),
-        2
-    );
+    assert!(svc.approve("other-forward", "owner-b", None).await.is_err());
+    assert!(raw_grant_statuses(&db).await.is_empty());
     assert_eq!(
         svc.get_request("old-reverse").await.unwrap().status,
         RequestStatus::Rejected
@@ -199,4 +192,18 @@ async fn reject_pending_forward_preserves_already_cancelled_mirror() {
     assert_eq!(svc.get_request(&ids[0]).await.unwrap().status, RequestStatus::Rejected);
     assert_eq!(svc.get_request(&ids[1]).await.unwrap(), mirror);
     assert!(raw_grant_statuses(&db).await.is_empty());
+}
+
+#[tokio::test]
+async fn a_generated_mirror_cannot_be_cancelled_directly() {
+    let (db, sync, notices) = bot_friend_fixture().await;
+    let svc = service_on_db(db.clone(), sync, notices);
+    db.execute(DbStatement::new("UPDATE bcs_bots SET friend_check_in_strategy='APPROVAL'")).await.unwrap();
+    let pair = svc.create_connect("atomic:a", "atomic:b", None, None).await.unwrap().request_ids;
+    assert!(matches!(svc.cancel(&pair[1]).await, Err(ServiceError::Forbidden(_))));
+    for id in &pair {
+        assert_eq!(svc.get_request(id).await.unwrap().status, RequestStatus::Pending);
+    }
+    svc.cancel(&pair[0]).await.unwrap();
+    assert!(matches!(svc.cancel(&pair[1]).await, Err(ServiceError::Forbidden(_))));
 }

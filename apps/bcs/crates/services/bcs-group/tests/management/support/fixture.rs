@@ -124,6 +124,13 @@ impl Fixture {
         self
     }
 
+    pub(super) fn with_hidden_bot(self, bot_uuid: &str, visibility: &str) -> Self {
+        let mut hidden = bot(bot_uuid, bot_uuid, visibility, None);
+        hidden.status = bcs_service_api::ActorStatus::Hidden;
+        self.registry.insert(hidden);
+        self
+    }
+
     pub(super) fn with_human(self, actor_id: &str, name: &str) -> Self {
         self.registry.insert(human(actor_id, name));
         self

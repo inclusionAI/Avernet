@@ -8,6 +8,24 @@ fn is_internal_reverse_connect(request: &PermissionRequest) -> bool {
     request.request_kind == RequestKind::Connect && request.created_by != request.from_id
 }
 
+impl DbConnectService {
+    async fn decision_request(
+        &self,
+        id: &str,
+        operation: &str,
+        decider: Option<&str>,
+    ) -> ServiceResult<PermissionRequest> {
+        let req = self.load_connect_request(id, operation, decider).await?;
+        if is_internal_reverse_connect(&req) {
+            return Err(ServiceError::Forbidden(format!(
+                "request '{}' is a generated reverse mirror and cannot be decided directly",
+                req.request_id
+            )));
+        }
+        Ok(req)
+    }
+}
+
 #[async_trait]
 impl ConnectService for DbConnectService {
     async fn create_connect(
@@ -223,21 +241,7 @@ impl ConnectService for DbConnectService {
         decider: &str,
         request_auth: Option<RequestAuthHeaders>,
     ) -> ServiceResult<Vec<u64>> {
-        let req = self
-            .requests
-            .get_strict(request_id, &self.env)
-            .await?
-            .ok_or_else(|| {
-                self.log_request_lookup_miss("approve", request_id, Some(decider));
-                ServiceError::FriendRequestNotFound(request_id.to_string())
-            })?;
-
-        if is_internal_reverse_connect(&req) {
-            return Err(ServiceError::Forbidden(format!(
-                "request '{}' is a generated reverse mirror and cannot be decided directly",
-                req.request_id
-            )));
-        }
+        let req = self.decision_request(request_id, "approve", Some(decider)).await?;
 
         if let Some(registry) = &self.collaboration_registry {
             registry.collaboration_owner(&[req.from_id.clone(), req.to_id.clone()]).await?;
@@ -255,16 +259,6 @@ impl ConnectService for DbConnectService {
         if req.status != RequestStatus::Pending {
             return Err(ServiceError::CannotAcceptRejected);
         }
-        if req.request_kind != RequestKind::Connect {
-            return Err(ServiceError::InvalidOperation {
-                message: format!(
-                    "approve: request {} is not a connect request (kind={:?})",
-                    req.request_id, req.request_kind
-                ),
-                request_id: Some(req.request_id.to_string()),
-            });
-        }
-
         let caller = req.from_id.clone();
         let to_bot = req.to_id.clone();
         let caller_kind = actor_kind_of(&caller);
@@ -286,9 +280,7 @@ impl ConnectService for DbConnectService {
         let edge_ids = match decision {
             ConnectDecisionOutcome::Applied { edge_ids } => edge_ids,
             ConnectDecisionOutcome::NotPending => {
-                let committed = self.requests.get_strict(request_id, &self.env).await?.ok_or_else(|| {
-                    ServiceError::FriendRequestNotFound(request_id.to_string())
-                })?;
+                let committed = self.get_request(request_id).await?;
                 match committed.status {
                     RequestStatus::Approved => {
                         if self.edge_grants.has_friend_edge(&committed.from_id, &committed.to_id, &self.env).await? {
@@ -346,21 +338,7 @@ impl ConnectService for DbConnectService {
         decider: &str,
         reason: Option<String>,
     ) -> ServiceResult<()> {
-        let req = self
-            .requests
-            .get_strict(request_id, &self.env)
-            .await?
-            .ok_or_else(|| {
-                self.log_request_lookup_miss("reject", request_id, Some(decider));
-                ServiceError::FriendRequestNotFound(request_id.to_string())
-            })?;
-
-        if is_internal_reverse_connect(&req) {
-            return Err(ServiceError::Forbidden(format!(
-                "request '{}' is a generated reverse mirror and cannot be decided directly",
-                req.request_id
-            )));
-        }
+        let req = self.decision_request(request_id, "reject", Some(decider)).await?;
 
         if req.status == RequestStatus::Approved {
             return Err(ServiceError::CannotRejectAccepted);
@@ -381,9 +359,7 @@ impl ConnectService for DbConnectService {
             approval_edges: vec![],
         }).await?;
         if outcome == ConnectDecisionOutcome::NotPending {
-            let committed = self.requests.get_strict(request_id, &self.env).await?.ok_or_else(|| {
-                ServiceError::FriendRequestNotFound(request_id.to_string())
-            })?;
+            let committed = self.get_request(request_id).await?;
             return match committed.status {
                 RequestStatus::Approved => Err(ServiceError::CannotRejectAccepted),
                 RequestStatus::Rejected | RequestStatus::Cancelled => Ok(()),
@@ -396,14 +372,7 @@ impl ConnectService for DbConnectService {
     }
 
     async fn cancel(&self, request_id: &str) -> ServiceResult<()> {
-        let req = self
-            .requests
-            .get_strict(request_id, &self.env)
-            .await?
-            .ok_or_else(|| {
-                self.log_request_lookup_miss("cancel", request_id, None);
-                ServiceError::FriendRequestNotFound(request_id.to_string())
-            })?;
+        let req = self.decision_request(request_id, "cancel", None).await?;
 
         // Idempotent: an already-cancelled or rejected request is a no-op Ok
         // (spec: "已 rejected/cancelled 幂等"). Only pending requests can be
@@ -437,9 +406,7 @@ impl ConnectService for DbConnectService {
             approval_edges: vec![],
         }).await?;
         if outcome == ConnectDecisionOutcome::NotPending {
-            let committed = self.requests.get_strict(request_id, &self.env).await?.ok_or_else(|| {
-                ServiceError::FriendRequestNotFound(request_id.to_string())
-            })?;
+            let committed = self.get_request(request_id).await?;
             return match committed.status {
                 RequestStatus::Cancelled | RequestStatus::Rejected => Ok(()),
                 RequestStatus::Approved => Err(ServiceError::InvalidOperation {
@@ -455,13 +422,7 @@ impl ConnectService for DbConnectService {
     }
 
     async fn get_request(&self, request_id: &str) -> ServiceResult<PermissionRequest> {
-        self.requests
-            .get_strict(request_id, &self.env)
-            .await?
-            .ok_or_else(|| {
-                self.log_request_lookup_miss("get_request", request_id, None);
-                ServiceError::FriendRequestNotFound(request_id.to_string())
-            })
+        self.load_connect_request(request_id, "get_request", None).await
     }
 
     async fn revoke_friend(
@@ -470,49 +431,9 @@ impl ConnectService for DbConnectService {
         target: &str,
         request_auth: Option<RequestAuthHeaders>,
     ) -> ServiceResult<Vec<u64>> {
-        // The store owns strict default-profile selection and relation-wide
-        // atomicity; no optional profile reads or per-edge partial writes here.
-        let revoked = self
-            .edge_grants
-            .revoke_friend_relation(caller, target, &self.env)
-            .await?;
-
-        // 11d: best-effort friend-auth-sync revoke trigger (human→bot). The
-        // inbound principal (the user doing the unfriend) is forwarded so the
-        // backend can authenticate the work-order teardown call.
-        let caller_kind = actor_kind_of(caller);
-        let target_kind = actor_kind_of(target);
-        if !revoked.is_empty() && caller_kind == ActorKind::Human && target_kind == ActorKind::Bot {
-            let owner_work_no = self
-                .owner_work_no_from_bot_config(target, &self.env)
-                .await
-                .unwrap_or_default();
-            let command = FriendAuthSyncCommand {
-                env: self.env.clone(),
-                bot_id: target.to_string(),
-                owner_work_no,
-                human_work_no: caller
-                    .strip_prefix("human_")
-                    .unwrap_or(caller)
-                    .to_string(),
-                action: FriendAuthSyncAction::Revoke,
-                request_id: None,
-                request_auth: request_auth.clone(),
-            };
-            if let Err(err) = self.friend_auth_sync.sync(command).await {
-                warn!(
-                    error = %err,
-                    bot_id = %target,
-                    "friend-auth-sync revoke failed (best-effort)"
-                );
-            }
-        }
-
-        // TODO(installment-5): spec §4.1 models unfriend as a Revoke-kind
-        // request that the owner directly approves; this direct-revoke path is
-        // sufficient for T13. The revoke-request flow can layer on later.
-
-        Ok(revoked)
+        let outcome = self.revoke_friend_with_sync(caller, target, request_auth).await?;
+        outcome.sync_result?;
+        Ok(outcome.edge_ids)
     }
 
     /// Owner-initiated removal (bot friend roster): the same friend-edge
@@ -529,45 +450,14 @@ impl ConnectService for DbConnectService {
         second: &str,
         request_auth: Option<RequestAuthHeaders>,
     ) -> ServiceResult<Vec<u64>> {
-        let revoked = self
-            .edge_grants
-            .revoke_friend_relation(first, second, &self.env)
-            .await?;
-
-        // 11d: best-effort friend-auth-sync revoke trigger (human→bot), same
-        // as `revoke_friend`.
-        if !revoked.is_empty()
-            && actor_kind_of(first) == ActorKind::Human
-            && actor_kind_of(second) == ActorKind::Bot
-        {
-            let owner_work_no = self
-                .owner_work_no_from_bot_config(second, &self.env)
-                .await
-                .unwrap_or_default();
-            let command = FriendAuthSyncCommand {
-                env: self.env.clone(),
-                bot_id: second.to_string(),
-                owner_work_no,
-                human_work_no: first
-                    .strip_prefix("human_")
-                    .unwrap_or(first)
-                    .to_string(),
-                action: FriendAuthSyncAction::Revoke,
-                request_id: None,
-                request_auth: request_auth.clone(),
-            };
-            if let Err(err) = self.friend_auth_sync.sync(command).await {
-                warn!(
-                    error = %err,
-                    bot_id = %second,
-                    "friend-auth-sync revoke failed (best-effort)"
-                );
-            }
-        }
+        let outcome = self.revoke_friend_with_sync(first, second, request_auth.clone()).await?;
+        let revoked = outcome.edge_ids;
+        let sync_result = outcome.sync_result;
 
         // No real transition → silent no-op (idempotent re-remove / lost
         // race): a notice would lie about a removal that did not happen.
         if revoked.is_empty() {
+            sync_result?;
             return Ok(revoked);
         }
 
@@ -626,6 +516,9 @@ impl ConnectService for DbConnectService {
                 "RemovedByOwner notification failed; continuing without it"
             );
         }
+        // Do not let postcommit claim/ack failures suppress the one notice
+        // justified by this call's real transitions. Still surface DB failures.
+        sync_result?;
         Ok(revoked)
     }
 
@@ -717,12 +610,10 @@ impl ConnectService for DbConnectService {
             }
         };
 
-        // Hide generated reverse Connect rows before computing totals or
-        // slicing the page. They implement the second directed edge, not a
-        // second user-facing request from the peer.
+        // Only user-authored Connect requests count toward totals and page bounds.
         let all: Vec<PermissionRequest> = all
             .into_iter()
-            .filter(|request| !is_internal_reverse_connect(request))
+            .filter(|request| request.request_kind == RequestKind::Connect && !is_internal_reverse_connect(request))
             .collect();
         let total = all.len() as u32;
         let page_size = if page_size == 0 { 20 } else { page_size };

@@ -120,6 +120,22 @@ impl DbConnectService {
         self
     }
 
+    /// All friend endpoints share this boundary, including idempotent decisions.
+    /// A different permission workflow's ID is not a friend request ID.
+    async fn load_connect_request(
+        &self,
+        request_id: &str,
+        operation: &str,
+        decider: Option<&str>,
+    ) -> ServiceResult<PermissionRequest> {
+        self.requests.get_strict(request_id, &self.env).await?
+            .filter(|row| row.request_kind == RequestKind::Connect)
+            .ok_or_else(|| {
+                self.log_request_lookup_miss(operation, request_id, decider);
+                ServiceError::FriendRequestNotFound(request_id.to_string())
+            })
+    }
+
     fn log_request_lookup_miss(&self, operation: &str, request_id: &str, extra: Option<&str>) {
         match extra {
             Some(extra) => warn!(
@@ -252,6 +268,7 @@ fn user_directory_lookup_context(request_auth: Option<&RequestAuthHeaders>) -> U
     UserDirectoryLookupContext { forwarded_headers }
 }
 
+mod revoke;
 mod lifecycle;
 
 // ---- private helpers ------------------------------------------------------
@@ -517,18 +534,24 @@ impl DbConnectService {
         {
             return Ok(None);
         }
-        if let Some(id) = Uuid::parse_str(&req.request_id).ok().filter(|id| id.get_version_num() == 4) {
-            let linked = mirror_id(id);
-            if let Some(reverse) = self.requests.get_strict(&linked, &self.env).await? {
+        let linked_id = Uuid::parse_str(&req.request_id).ok().filter(|id| id.get_version_num() == 4).map(mirror_id);
+        if let Some(linked) = linked_id.as_deref() {
+            if let Some(reverse) = self.requests.get_strict(linked, &self.env).await? {
                 if reverse.request_id != linked || reverse.from_id != req.to_id || reverse.to_id != req.from_id
                     || reverse.env != req.env || reverse.request_kind != RequestKind::Connect || reverse.created_by != req.from_id
                 {
                     return Err(ServiceError::InternalError("inconsistent linked Connect mirror".into()));
                 }
-                return Ok(Some(linked));
+                return Ok(linked_id);
             }
         }
-        Ok(self.requests.find_generated_reverse_connect(&req.to_id, &req.from_id, &self.env).await?.map(|r| r.request_id))
+        // Already-issued Connect pairs may have two independent IDs. They are
+        // native permission_requests, not legacy friendship data. Never grant
+        // two edges for an orphan. For UUID requests let the transaction check
+        // the required ID *after* claiming pending: a lost claim is a replay.
+        let stored = self.requests.find_generated_reverse_connect(&req.to_id, &req.from_id, &self.env).await?;
+        stored.map(|row| row.request_id).or(linked_id).map(Some)
+            .ok_or_else(|| ServiceError::InternalError("missing generated reverse Connect request".into()))
     }
 
     /// Insert pending `Connect` request(s) for a manual-approval connect.

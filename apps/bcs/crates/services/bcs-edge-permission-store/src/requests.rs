@@ -1,6 +1,6 @@
 //! Permission request SQL persistence.
 use super::*;
-use super::connect_write::identity_predicate;
+use super::connect_write::{identity_predicate, validate_decision};
 
 const REQUEST_COLUMNS: &str = "request_id, edge_id, env, from_id, to_id, request_kind, requested_ref_id, \
     requested_rules, message, status, decision_reason, created_by, decided_by, decided_at, gmt_create, gmt_modified";
@@ -439,37 +439,25 @@ impl PermissionRequestRepoPort for DbPermissionRequestStore {
     }
 
     async fn decide_connect(&self, command: ConnectDecisionCommand) -> ServiceResult<ConnectDecisionOutcome> {
+        validate_decision(&command)?;
         let approving = command.status == RequestStatus::Approved;
-        if approving {
-            if command.approval_edges.is_empty() || command.approval_edges.len() > 2 {
-                return Err(ServiceError::InternalError("Connect approval requires one or two friend edges".into()));
-            }
-        } else {
-            if !matches!(command.status, RequestStatus::Rejected | RequestStatus::Cancelled)
-                || !command.approval_edges.is_empty()
-            {
-                return Err(ServiceError::InternalError("Connect decision requires approved, rejected or cancelled with matching edges".into()));
-            }
-        }
-        let update_decision = |stop_on_no_rows: bool| {
-            let statement = DbStatement::with_params(
-                "UPDATE permission_requests SET status = ?, decided_by = ?, \
-                     decision_reason = ?, decided_at = CURRENT_TIMESTAMP, gmt_modified = CURRENT_TIMESTAMP \
-                 WHERE request_id = ? AND env = ? AND request_kind = 'connect' AND status = 'pending'",
-                vec![
-                    DbValue::from(request_status_str(command.status)),
-                    DbValue::from(command.decided_by.as_str()),
-                    match &command.decision_reason {
-                        Some(reason) => DbValue::from(reason.as_str()),
-                        None => DbValue::Null,
-                    },
-                    DbValue::from(command.request_id.as_str()),
-                    DbValue::from(command.env.as_str()),
-                ],
-            );
-            if stop_on_no_rows { statement.with_transaction_stop_on_no_rows() } else { statement }
-        };
-        let mut steps = vec![bcs_db_api::DbTransactionStep::Execute(update_decision(true))];
+        // Claim the forward row exactly once. Its edge binding belongs to this
+        // decision: clear it here and set it to the verified upsert result on
+        // approval. The subsequent checked bind is thus a real change on MySQL
+        // even when the previous binding was identical; negatives have no edge.
+        let claim = DbStatement::with_params(
+            "UPDATE permission_requests SET status = ?, decided_by = ?, edge_id = NULL, \
+                 decision_reason = ?, decided_at = CURRENT_TIMESTAMP, gmt_modified = CURRENT_TIMESTAMP \
+             WHERE request_id = ? AND env = ? AND request_kind = 'connect' AND status = 'pending'",
+            vec![
+                DbValue::from(request_status_str(command.status)),
+                DbValue::from(command.decided_by.as_str()),
+                command.decision_reason.as_deref().map(DbValue::from).unwrap_or(DbValue::Null),
+                DbValue::from(command.request_id.as_str()),
+                DbValue::from(command.env.as_str()),
+            ],
+        ).with_transaction_stop_on_no_rows();
+        let mut steps = vec![bcs_db_api::DbTransactionStep::Execute(claim)];
         let mut edge_id_queries = Vec::new();
 
         if approving {

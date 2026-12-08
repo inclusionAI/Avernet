@@ -184,6 +184,27 @@ async fn fresh_and_restarted_bootstrap_never_create_legacy_tables_and_human_flow
         .expect("request id")
         .to_string();
 
+    // The shared permission ledger contains other workflows, including private
+    // revoke deliveries. Neither their IDs nor their history are a friend API.
+    db.execute(DbStatement::with_params(
+        "INSERT INTO permission_requests (request_id, env, from_id, to_id, request_kind, status, created_by) \
+         SELECT 'not-a-connect', env, from_id, to_id, 'revoke', 'pending', created_by FROM permission_requests WHERE request_id = ?",
+        vec![request_id.as_str().into()],
+    )).await.unwrap();
+    let requests_url = format!("http://{addr}/openapi/v1/collaboration/friend-connections/requests");
+    let sent = http.get(&requests_url).query(&[("direction", "sent"), ("page_size", "1")])
+        .header("x-avernet-principal", principal("cutover-human")).send().await.unwrap();
+    assert_eq!(sent.status(), reqwest::StatusCode::OK);
+    let sent: serde_json::Value = sent.json().await.unwrap();
+    assert_eq!(sent["data"]["total"], 1);
+    assert_eq!(sent["data"]["items"][0]["request_id"], request_id);
+    for (action, actor) in [("accept", "cutover-owner"), ("reject", "cutover-owner"), ("cancel", "cutover-human")] {
+        let response = http.post(format!("{requests_url}/not-a-connect/{action}"))
+            .header("x-avernet-principal", principal(actor)).send().await.unwrap();
+        assert_eq!(response.status(), reqwest::StatusCode::NOT_FOUND, "{action}");
+    }
+    assert_eq!(request_status(&db, "not-a-connect").await.as_deref(), Some("pending"));
+
     let accepted = http
         .post(format!(
             "http://{addr}/openapi/v1/collaboration/friend-connections/requests/{request_id}/accept"

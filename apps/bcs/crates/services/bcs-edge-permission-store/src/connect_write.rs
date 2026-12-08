@@ -2,6 +2,20 @@
 use super::*;
 use bcs_db_api::DbTransactionStep as Step;
 
+/// A Connect approval binds exactly one edge per request row; negative
+/// decisions cannot write grants. SQL and memory enforce the same contract.
+pub(super) fn validate_decision(command: &ConnectDecisionCommand) -> ServiceResult<()> {
+    let valid = match command.status {
+        RequestStatus::Approved => command.approval_edges.len() == 1 + usize::from(command.reverse_request_id.is_some()),
+        RequestStatus::Rejected | RequestStatus::Cancelled => command.approval_edges.is_empty(),
+        RequestStatus::Pending => false,
+    };
+    if !valid {
+        return Err(ServiceError::InternalError("Connect decision has mismatched status, requests and edges".into()));
+    }
+    Ok(())
+}
+
 /// Keep the indexable predicates; MySQL installations may retain a folding or
 /// PAD SPACE collation. Column names are internal SQL identifiers, not input.
 pub(super) fn identity_predicate(

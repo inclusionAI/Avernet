@@ -156,6 +156,8 @@ impl HttpFriendAuthSyncPort {
 
 #[async_trait]
 impl FriendAuthSyncPort for HttpFriendAuthSyncPort {
+    fn supports_revoke(&self, bot_id: &str) -> bool { tc_bot_identity(bot_id).is_some() }
+
     async fn sync(&self, command: FriendAuthSyncCommand) -> ServiceResult<()> {
         // TC addresses bots as bot_id:workNo. Other BCS bots are not TC
         // resources and must never reach the TC authorization endpoint.
@@ -202,6 +204,15 @@ mod tests {
     fn constructor_rejects_blank_and_non_http() {
         assert!(HttpFriendAuthSyncPort::new("").is_err());
         assert!(HttpFriendAuthSyncPort::new("ftp://backend.example.com").is_err());
+    }
+
+    #[test]
+    fn revoke_capability_skips_native_and_malformed_tc_addresses_without_io() {
+        let adapter = HttpFriendAuthSyncPort::new("https://backend.example.com/api/").unwrap();
+        assert!(adapter.supports_revoke("bot:85020"));
+        for bot in ["native-bot", "bot:", ":85020", "bot:85020:extra", "bot: 85020"] {
+            assert!(!adapter.supports_revoke(bot), "{bot}");
+        }
     }
 
     #[test]
