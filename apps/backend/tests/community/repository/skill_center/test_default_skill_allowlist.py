@@ -12,6 +12,7 @@ from sqlalchemy import event
 from agentclaw.community.core.apply_engine.materialisers.capabilities_types import (
     default_delta,
 )
+from agentclaw.community.core.base import Base
 from agentclaw.community.core.common_config.models import DEFAULT_SKILL_ALLOWLIST_KEY
 from agentclaw.community.core.common_config.service import CommonConfigService
 from agentclaw.community.core.models.skill import Skill, SkillSet, SkillSetSkill
@@ -67,6 +68,7 @@ from agentclaw.community.core.skill_center.services.skill_set_service import (
 )
 from agentclaw.community.core.skill_center.skill_set_apply import BotCapabilityScope
 from agentclaw.community.plugin_api.models import BotModel
+from agentclaw.community.plugins.community.sqlite_database import CommunitySqliteDatabase
 from agentclaw.community.utils.avernet_tenant import avernet_tenant_scope
 from tests.community.repository.skill_center.capability_desired_state_support import (
     _Database,
@@ -479,8 +481,9 @@ def test_rule_does_not_change_owned_legacy_default(rollout):
 
 
 def test_concurrent_first_put_has_exactly_one_winner(tmp_path):
-    db = _Database(f"sqlite:///{tmp_path / 'allowlist-concurrency.db'}")
-    with db.orm_session() as session:
+    db = CommunitySqliteDatabase(f"sqlite:///{tmp_path / 'allowlist-concurrency.db'}")
+    Base.metadata.create_all(db._engine)
+    with db.transactional_orm_session() as session:
         session.add(
             Skill(id=1, name="candidate", git_path="git://candidate", env="dev")
         )
