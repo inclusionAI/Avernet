@@ -158,6 +158,7 @@ const BotHealthCheckPage: React.FC = () => {
 
       <PatchPreviewModal
         request={healthCheck.patchFix}
+        draftNotice={healthCheck.draftNotice}
         loading={healthCheck.previewLoading}
         applying={healthCheck.applying}
         onConfirm={healthCheck.confirmPatchFix}
