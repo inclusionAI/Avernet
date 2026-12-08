@@ -112,6 +112,15 @@ def _trace_id(*sources: object, fallback: str) -> str:
     return fallback
 
 
+def _dingtalk_account_id(recipient: str) -> str:
+    """Normalize a numeric employee ID to Ant Ding's six-digit width."""
+
+    value = recipient.strip()
+    if value.isascii() and value.isdigit():
+        return value.zfill(6)
+    return value
+
+
 class CommunityNotifySender(NotifySenderPlugin):
     """Community profile: log-only notification sender.
 
@@ -301,8 +310,9 @@ class DingTalkNotifySender(NotifySenderPlugin):
     def _recipient_account_id(self, message: NotifyMessage) -> str:
         """Resolve the DingTalk recipient account for the active sender mode."""
         if self._config is not None:
-            return message.recipient
-        return _env("TASK_DISCOVERY_DINGTALK_ACCOUNT_ID") or message.recipient
+            return _dingtalk_account_id(message.recipient)
+        recipient = _env("TASK_DISCOVERY_DINGTALK_ACCOUNT_ID") or message.recipient
+        return _dingtalk_account_id(recipient)
 
     def _send_dingtalk_card(self, message: NotifyMessage) -> str | None:
         """Send one interactive card and return its business ID on success."""
