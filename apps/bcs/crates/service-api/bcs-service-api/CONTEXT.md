@@ -24,8 +24,8 @@ rebuild together; no Plugin API, HTTP wire or schema change is added.
 
 `PermissionRequestRepoPort::create_connect_requests` returns `ConnectCreationOutcome`:
 `Created(edge_ids)` owns the notification/sync; `ExistingPending(forward_id)` and
-`AlreadyFriends` are replays, not new writes. An approval can have two directed
-edges even without a reverse request ID (the historical single-row import).
+`AlreadyFriends` are replays, not new writes. A Bot↔Bot approval requires both
+Connect request rows; a lone forward row cannot grant two directed edges.
 
 ## Version 9.1.0 — V1 message delivery operations
 

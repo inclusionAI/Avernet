@@ -25,7 +25,7 @@ async fn candidate_friend_set_with_unrelated_rows_on_full_mysql_chain() {
         "other-contract-public-token",
     ).await.expect("seed unrelated public Bot");
     let env = bcs_config::resolve_env_str();
-    candidates::verify(&repo, &repo, &env, "mysql-candidates", 256).await;
+    candidates::verify(&repo, &repo, &env, "mysql-candidates", candidates::SQL_KEYS).await;
 
     // Query plan evidence for the byte-exact identity match: the exact-ID
     // lookup (case- and trailing-space-distinct identities coexist on the

@@ -270,8 +270,7 @@ async fn check_full_mysql_chain(db: Arc<dyn DbPlugin>, global: &MigrateGlobalArg
             &candidate_repo,
             &bcs_config::resolve_env_str(),
             "mysql-candidate-set",
-            // `bcs_bots.bot_uuid` is VARCHAR(256).
-            256,
+            candidate_friend_set_contract::SQL_KEYS,
         )
         .await;
         println!("Bot candidates: viewer visibility and JSON friend-set MySQL contract passed");

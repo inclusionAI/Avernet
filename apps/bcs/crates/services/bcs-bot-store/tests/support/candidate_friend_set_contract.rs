@@ -431,6 +431,18 @@ async fn verify_binding_edges(
     assert_eq!(searched.len(), 2);
 }
 
+/// Physical key constraints of the registration fixture, not of the friend-set query.
+pub struct CandidateKeys {
+    pub max_id_len: usize,
+    pub case_variants_can_coexist: bool,
+}
+
+// `bcs_bots.bot_uuid` is VARCHAR(256); case- and space-distinct IDs may coexist.
+pub const SQL_KEYS: CandidateKeys = CandidateKeys {
+    max_id_len: 256,
+    case_variants_can_coexist: true,
+};
+
 /// The shared viewer-visibility + friend-set contract. See
 /// `tests/conformance_bot_control_plane_repo.rs` for the store mounts.
 pub async fn verify(
@@ -438,7 +450,7 @@ pub async fn verify(
     bots: &dyn BotRepoPort,
     env: &str,
     prefix: &str,
-    longest_bot_id_len: usize,
+    keys: CandidateKeys,
 ) {
     let acting = format!("{prefix}-acting");
     register_bot(
@@ -489,40 +501,26 @@ pub async fn verify(
             .await;
     }
 
-    verify_binding_edges(repo, bots, env, prefix, &acting, longest_bot_id_len).await;
-    verify_exact_identity_matching(repo, bots, env, prefix, &acting).await;
+    verify_binding_edges(repo, bots, env, prefix, &acting, keys.max_id_len).await;
+    verify_exact_identity_matching(repo, bots, env, prefix, &acting, keys).await;
 }
 
-/// Byte-exact friend identity (spec §3, MySQL collation gate): the friend-set
-/// match must be exact — a case- or trailing-space-different friend id never
-/// widens the candidate page or its total, and page and count agree. All
-/// three identity variants are registered on every backend's exact identity
-/// key; only an exact friend id selects its own bot.
+/// SQL fixtures can store all three IDs. File-backed memory registers only the
+/// exact ID so case-insensitive filesystems still exercise negative lookups.
 async fn verify_exact_identity_matching(
     repo: &dyn BotControlPlaneRepoPort,
     bots: &dyn BotRepoPort,
     env: &str,
     prefix: &str,
     acting: &str,
+    keys: CandidateKeys,
 ) {
     let exact = format!("{prefix}-identity-eXact");
-    let case_variant = exact.to_ascii_uppercase();
-    let space_padded = format!("{exact} ");
-    assert_ne!(case_variant, exact);
-    assert_ne!(space_padded, exact);
+    let variants = [exact.clone(), exact.to_ascii_uppercase(), format!("{exact} ")];
+    let registered = if keys.case_variants_can_coexist { &variants[..] } else { &variants[..1] };
     let name = format!("{prefix}-identity-marker");
-    for bot_id in [&exact, &case_variant, &space_padded] {
-        register_bot(
-            repo,
-            bots,
-            env,
-            bot_id,
-            &name,
-            &name,
-            "private",
-            UserVisibility::Private,
-        )
-        .await;
+    for bot_id in registered {
+        register_bot(repo, bots, env, bot_id, &name, &name, "private", UserVisibility::Private).await;
     }
     let query = |friends: &HashSet<String>, offset: u64, limit: u64| {
         list_query(
@@ -537,32 +535,25 @@ async fn verify_exact_identity_matching(
         )
     };
 
-    let (page, total) = list_page(repo, query(&HashSet::from([exact.clone()]), 0, 10)).await;
-    assert_eq!(total, 1, "{prefix}: an exact friend id counts exactly its own bot");
-    assert_eq!(record_ids(&page), vec![exact.clone()]);
-    assert!(page.iter().all(|record| record.is_friend));
-    let (beyond, total) = list_page(repo, query(&HashSet::from([exact.clone()]), 1, 10)).await;
+    for id in &variants {
+        let (page, total) = list_page(repo, query(&HashSet::from([id.clone()]), 0, 10)).await;
+        let expected: Vec<_> = registered.iter().filter(|bot| *bot == id).cloned().collect();
+        assert_eq!(total, expected.len() as u64, "{prefix}: exact friend count for {id:?}");
+        assert_eq!(record_ids(&page), expected, "{prefix}: exact friend page for {id:?}");
+        assert!(page.iter().all(|record| record.is_friend));
+    }
+    let (beyond, total) = list_page(repo, query(&HashSet::from([exact]), 1, 10)).await;
     assert_eq!(total, 1, "{prefix}: the exact total is stable across offsets");
-    assert!(beyond.is_empty(), "{prefix}: an offset beyond the single match is empty");
+    assert!(beyond.is_empty());
 
-    let (page, total) = list_page(repo, query(&HashSet::from([case_variant.clone()]), 0, 10)).await;
-    assert_eq!(
-        total, 1,
-        "{prefix}: a case-different friend id selects only its own bot, never the exact one"
-    );
-    assert_eq!(record_ids(&page), vec![case_variant.clone()]);
-
-    let (page, total) = list_page(repo, query(&HashSet::from([space_padded.clone()]), 0, 10)).await;
-    assert_eq!(
-        total, 1,
-        "{prefix}: a trailing-space-different friend id selects only its own bot"
-    );
-    assert_eq!(record_ids(&page), vec![space_padded.clone()]);
-
-    let friends = HashSet::from([exact.clone(), case_variant.clone(), space_padded.clone()]);
+    let friends = variants.iter().cloned().collect();
     let (page, total) = list_page(repo, query(&friends, 0, 10)).await;
-    assert_eq!(total, 3, "{prefix}: all three distinct identities match exactly");
-    assert_eq!(page.len(), 3);
+    assert_eq!(total, registered.len() as u64);
+    assert_eq!(page.len(), registered.len());
+    assert_eq!(
+        record_ids(&page).into_iter().collect::<HashSet<_>>(),
+        registered.iter().cloned().collect(),
+    );
 }
 
 /// Cross-viewer discovery/collaboration visibility pinned before paging.

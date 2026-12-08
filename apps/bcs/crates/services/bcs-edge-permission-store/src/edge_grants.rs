@@ -337,14 +337,13 @@ impl EdgeGrantRepoPort for DbEdgeGrantStore {
         let candidate_statement = DbStatement::with_params(candidates_sql, candidate_params)
             .with_transaction_u64_columns(["id"]);
         let mut steps = vec![bcs_db_api::DbTransactionStep::Query(candidate_statement)];
-        // Both updates bind the actual locked candidate IDs. A one-way
-        // relationship has no second candidate row, so ID 0 makes that update
-        // a no-op rather than re-running (or widening) the friend predicate.
+        // A missing candidate binds NULL: `id = NULL` cannot match any row,
+        // including an explicitly stored zero ID.
         for row_index in 0..2 {
             steps.push(bcs_db_api::DbTransactionStep::Execute(DbStatement::with_transaction_params(
                 "UPDATE edge_grants SET status = 'revoked', gmt_modified = CURRENT_TIMESTAMP \
                  WHERE id = ? AND status = 'approved'",
-                vec![bcs_db_api::DbTransactionParam::query_result_or_default(0, row_index, "id", 0_u64)],
+                vec![bcs_db_api::DbTransactionParam::query_result_or_default(0, row_index, "id", DbValue::Null)],
             )));
         }
         let results = self.db.transaction(steps).await.map_err(|err| {

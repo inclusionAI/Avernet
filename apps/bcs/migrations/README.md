@@ -176,6 +176,12 @@ See the [change specification](../specs/2026-11-11-edge-friend-cutover/spec.md).
 
 ## Retiring the legacy friendship tables (SQLite 048 / MySQL 050)
 
+**Production friendship data has already been migrated to the edge-permission
+model (confirmed 2026-12-07).** Do not rerun the legacy ETL or backfill from
+`bcs_friendships` or `bcs_friend_requests`. This release retires the old code and
+schema; the data-migration confirmation does not mean the production tables or
+views have already been dropped. Remote DDL is a separate DBA rollout step.
+
 The 2026-12 release removes the legacy friendship implementation entirely:
 the mirror stores, the dual writes and the two tables
 `bcs_friendships` / `bcs_friend_requests` (plus their six indexes) are gone.
@@ -261,10 +267,9 @@ is recorded successfully.
 with valid, invalid, missing or partially removed ETL views, including fresh
 installations that never ran the ETL. It does not drop the System A source
 tables (`ac_bots` / `ac_bot_friend`), touch unrelated views, or change any
-edge/profile/request/relation rows. Production data migration was confirmed
-complete on 2026-12-07; this is schema cleanup, not an ETL, backfill or data
-compatibility path. SQLite has no corresponding persistent ETL views and no
-new migration. Frozen 001–050 files, names and recorded checksums stay unchanged.
+edge/profile/request/relation rows. SQLite has no corresponding persistent ETL
+views and no new migration. Frozen 001–050 files, names and recorded checksums
+stay unchanged.
 
 Apply through the normal remote DBA migration flow, not application startup.
 Use `bcs-admin db migrate --dialect mysql --check-files` and `--check-db` to

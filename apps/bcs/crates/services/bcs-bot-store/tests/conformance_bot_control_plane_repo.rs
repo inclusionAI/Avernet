@@ -282,7 +282,10 @@ async fn memory_candidate_friend_set_contract() {
         "memory-candidate-set",
         // The Memory store uses the Bot id as a directory name, so the
         // filesystem's 255-byte component limit is its maximum identity.
-        255,
+        candidate_friend_set_contract::CandidateKeys {
+            max_id_len: 255,
+            case_variants_can_coexist: false,
+        },
     )
     .await;
 }
@@ -295,8 +298,7 @@ async fn sqlite_candidate_friend_set_contract() {
         &repo,
         &bcs_config::resolve_env_str(),
         "sqlite-candidate-set",
-        // `bcs_bots.bot_uuid` is VARCHAR(256).
-        256,
+        candidate_friend_set_contract::SQL_KEYS,
     )
     .await;
 }
@@ -318,7 +320,7 @@ async fn candidate_friend_set_contract_ignores_other_contract_rows() {
         "unrelated-public-bot-token",
     ).await.expect("seed unrelated public bot");
     candidate_friend_set_contract::verify(
-        &repo, &repo, &bcs_config::resolve_env_str(), "isolated-candidates", 256,
+        &repo, &repo, &bcs_config::resolve_env_str(), "isolated-candidates", candidate_friend_set_contract::SQL_KEYS,
     ).await;
 }
 

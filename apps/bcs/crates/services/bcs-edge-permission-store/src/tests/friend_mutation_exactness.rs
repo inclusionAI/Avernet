@@ -171,6 +171,25 @@ async fn sqlite_revoke_matrix_keeps_case_space_environment_non_default_and_rules
 }
 
 #[tokio::test]
+async fn sqlite_unfriend_never_updates_an_unselected_zero_id() {
+    let store = sqlite_store().await;
+    store.db.execute(DbStatement::new(
+        "INSERT INTO edge_grants (id, env, from_id, to_id, grant_kind, grant_ref_id) \
+         VALUES (0, 'other', 'X', 'Y', 'rules', 0)",
+    )).await.unwrap();
+    let profiles = DbPermissionProfileStore::sqlite(store.db.clone());
+    let profile = profiles.ensure_default_profile("B", "dev").await.unwrap();
+    let friend = store.insert_grant(default_grant("A", "B", "dev", profile)).await.unwrap();
+
+    // The first removal selects one ID; its replay selects none.
+    for expected in [vec![friend], vec![]] {
+        assert_eq!(store.revoke_friend_relation("A", "B", "dev").await.unwrap(), expected);
+        let rows = store.db.query(DbStatement::new("SELECT status FROM edge_grants WHERE id = 0")).await.unwrap();
+        assert_eq!(rows[0].get_string("status").unwrap().as_deref(), Some("approved"));
+    }
+}
+
+#[tokio::test]
 async fn memory_revoke_matrix_matches_sqlite() {
     let profiles = Arc::new(MemoryPermissionProfileStore::new());
     let store = MemoryEdgeGrantStore::new(profiles.clone());
