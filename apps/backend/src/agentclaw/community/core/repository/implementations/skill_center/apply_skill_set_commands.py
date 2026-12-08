@@ -26,6 +26,7 @@ from .apply_cli_commands import (
     replace_cli_members,
     validate_cli_targets,
 )
+from .apply_installations import apply_installations
 from .cli_control_plane import cli_members
 from .cli_delivery_model import stage_cli_deliveries
 from agentclaw.community.core.models.mcp import SkillSetMCPServer
@@ -48,7 +49,6 @@ from agentclaw.community.core.repository.implementations.skill_center.skill_mcp_
 from agentclaw.community.core.repository.implementations.skill_center.tables import (
     default_exclusions,
     skill_installations,
-    mcp_installations,
     bot_mcp_configs,
 )
 from agentclaw.community.core.skill_center.cli_models import SkillSetCli
@@ -699,7 +699,7 @@ class ApplySkillSetCommands:
                 for code in set(item.mcp_codes) | platform_default_codes
                 if (item.id, code) not in mcp_exclusions
             }
-            install_changed, default_install_changed = self._apply_installations(
+            install_changed, default_install_changed = apply_installations(
                 session,
                 scope,
                 before_skills,
@@ -967,65 +967,3 @@ class ApplySkillSetCommands:
                     not item.is_default and code in item.mcp_codes for item in facts
                 ),
             )
-
-    def _apply_installations(
-        self,
-        session,
-        scope,
-        before_skills,
-        before_mcps,
-        active_skills,
-        active_mcps,
-        default_skill_ids,
-        default_mcp_codes,
-    ):
-        changed, default_changed = False, False
-        for skill_id, (kind, set_id) in active_skills.items():
-            wrote = skill_installations.install(
-                session,
-                bot_id=scope.bot_id,
-                owner_id=scope.owner_id,
-                env=scope.env,
-                skill_id=skill_id,
-                source_kind=kind,
-                source_set_id=set_id,
-            )
-            changed = changed or wrote
-            default_changed = default_changed or (
-                wrote and skill_id in default_skill_ids
-            )
-        changed = (
-            bool(
-                skill_installations.uninstall(
-                    session,
-                    bot_id=scope.bot_id,
-                    owner_id=scope.owner_id,
-                    env=scope.env,
-                    skill_ids=set(before_skills) - set(active_skills),
-                )
-            )
-            or changed
-        )
-        for code in active_mcps:
-            wrote = mcp_installations.install(
-                session,
-                bot_id=scope.bot_id,
-                owner_id=scope.owner_id,
-                env=scope.env,
-                server_code=code,
-            )
-            changed = changed or wrote
-            default_changed = default_changed or (wrote and code in default_mcp_codes)
-        changed = (
-            bool(
-                mcp_installations.uninstall(
-                    session,
-                    bot_id=scope.bot_id,
-                    owner_id=scope.owner_id,
-                    env=scope.env,
-                    server_codes=set(before_mcps) - set(active_mcps),
-                )
-            )
-            or changed
-        )
-        return changed, default_changed
