@@ -67,14 +67,19 @@ export function parseRuntimeIdentity(input: unknown): RuntimeIdentity | null {
   return result;
 }
 function parseDiagnosticExt(input: unknown): DiagnosticExt {
-  const { usage } = record(input, ["usage"]);
-  const { input_tokens, output_tokens } = record(usage, ["input_tokens", "output_tokens"]);
-  const tokenCount = (value: unknown): number | null => {
+  const ext = record(input, ["usage", "context"]);
+  const { input_tokens, output_tokens } = record(ext.usage, ["input_tokens", "output_tokens"]);
+  const count = (value: unknown): number | null => {
     if (value === null) return null;
-    if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) invalid("诊断 Token 用量必须是非负整数或 null。");
+    if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) invalid("诊断计数必须是非负安全整数或 null。");
     return value;
   };
-  return { usage: { input_tokens: tokenCount(input_tokens), output_tokens: tokenCount(output_tokens) } };
+  const result: DiagnosticExt = { usage: { input_tokens: count(input_tokens), output_tokens: count(output_tokens) } };
+  if ("context" in ext) {
+    const { input_chars } = record(ext.context, ["input_chars"]);
+    result.context = { input_chars: count(input_chars) };
+  }
+  return result;
 }
 export function parseDiagnosis(input: unknown, key: string | undefined): DiagnosisEvent {
   const v = record(input, [...diagnosisKeys, "runtimeIdentity", "sessionNasPath", "diagnosticExt"]);

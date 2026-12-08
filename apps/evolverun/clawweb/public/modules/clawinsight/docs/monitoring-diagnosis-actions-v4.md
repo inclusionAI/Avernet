@@ -74,12 +74,18 @@ online 是生命周期阶段，不是 env=prod 的别名。只有该设备 ID �
 纠正后的设备 ID 由现有自愈任务保存；重复上报沿原 delivery key 幂等，若后续提示试图切换
 已保存任务的实例，仍由原有任务内容一致性检查拒绝。
 
-### 可选的诊断 Token 用量
+### 可选的诊断 Token 用量与输入上下文长度
 
 诊断事件 v2、v3 和 v4 可携带 `diagnosticExt`。首版结构为
 `{"usage":{"input_tokens":20,"output_tokens":5}}`。两个字段各自为非负安全整数或
 `null`，代表本次诊断的各方向合计。任一次模型请求缺少某方向用量，该方向合计
 填 `null`。已有 `UNRESOLVED` 结果也可携带已取得的用量。
+
+扩展示例：`{"usage":{"input_tokens":50,"output_tokens":12},"context":{"input_chars":99}}`。
+`usage` 仍必填。可选的 `context` 仅接受 `input_chars`：非负安全整数或 `null`。
+正式实时诊断以 Unicode 码点计量主证据：同一来源优先取会话文本，否则计紧凑 JSON 结构事件；
+不计提示词或修复指令。重试累加 Token，不重复计量上下文。未知长度可省略 `context`；
+已知 0 与未知不同。只传数值，不传证据文本。
 
 ClawWeb 在首次写入诊断时将对象存入可空列
 `insight_monitoring_diagnose.diagnostic_ext_json`，省略对象时存 SQL NULL。
