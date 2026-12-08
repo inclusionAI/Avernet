@@ -52,7 +52,7 @@ class CollaborationTemplateRow(Base):
 
 
 class CollaborationDispatchRow(Base):
-    __tablename__ = "ac_context_collab_collet_dispatch"
+    __tablename__ = "ac_context_collab_task_dispatch"
     id = Column(ID, primary_key=True, autoincrement=True)
     dispatch_id = Column(exact(128), nullable=False)
     execution_engine = Column(exact(32), nullable=False)

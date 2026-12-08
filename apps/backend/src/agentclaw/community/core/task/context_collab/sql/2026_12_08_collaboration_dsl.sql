@@ -54,7 +54,7 @@ CREATE TABLE ac_context_collab_collaboration_template (
 )ENGINE=InnoDB CHARSET=utf8mb4 COLLATE utf8mb4_bin;
 
 CREATE UNIQUE INDEX uk_cc_collab_template_version ON ac_context_collab_collaboration_template (avernet_tenant, env, origin, owner_product_key, template_key, template_version);
-CREATE TABLE ac_context_collab_collet_dispatch (
+CREATE TABLE ac_context_collab_task_dispatch (
 	id BIGINT NOT NULL COMMENT 'Collaboration id' AUTO_INCREMENT,
 	dispatch_id VARCHAR(128) COLLATE utf8mb4_bin NOT NULL COMMENT 'Collaboration dispatch id',
 	execution_engine VARCHAR(32) COLLATE utf8mb4_bin NOT NULL COMMENT 'Independent execution authority: collaboration_dsl_v1',
@@ -79,10 +79,10 @@ CREATE TABLE ac_context_collab_collet_dispatch (
 	PRIMARY KEY (id)
 )ENGINE=InnoDB CHARSET=utf8mb4 COLLATE utf8mb4_bin;
 
-CREATE INDEX idx_cc_dispatch_claim ON ac_context_collab_collet_dispatch (avernet_tenant, env, status, lease_until, id);
-CREATE INDEX idx_cc_dispatch_stage ON ac_context_collab_collet_dispatch (avernet_tenant, env, stage_rollout_id, id);
-CREATE UNIQUE INDEX uk_cc_dispatch_scope_id ON ac_context_collab_collet_dispatch (avernet_tenant, env, dispatch_id);
-CREATE UNIQUE INDEX uk_cc_dispatch_task_attempt ON ac_context_collab_collet_dispatch (avernet_tenant, env, task_id, attempt_no);
+CREATE INDEX idx_cc_dispatch_claim ON ac_context_collab_task_dispatch (avernet_tenant, env, status, lease_until, id);
+CREATE INDEX idx_cc_dispatch_stage ON ac_context_collab_task_dispatch (avernet_tenant, env, stage_rollout_id, id);
+CREATE UNIQUE INDEX uk_cc_dispatch_scope_id ON ac_context_collab_task_dispatch (avernet_tenant, env, dispatch_id);
+CREATE UNIQUE INDEX uk_cc_dispatch_task_attempt ON ac_context_collab_task_dispatch (avernet_tenant, env, task_id, attempt_no);
 CREATE INDEX idx_cc_rollout_root ON ac_context_collab_collet_rollout (avernet_tenant, env, collet_id, root_rollout_id, generation);
 CREATE INDEX idx_cc_stage_node ON ac_context_collab_stage_rollout (avernet_tenant, env, collet_rollout_id, node_key);
 CREATE INDEX idx_cc_task_predecessor ON ac_context_collab_task (avernet_tenant, env, predecessor_task_id);

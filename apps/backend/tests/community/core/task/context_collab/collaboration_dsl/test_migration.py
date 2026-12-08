@@ -117,6 +117,15 @@ def test_mysql_migration_is_additive_commented_and_matches_new_table_columns():
         assert "COMMENT" in str(CreateTable(table).compile(dialect=mysql.dialect()))
 
 
+def test_dispatch_table_uses_task_dispatch_name():
+    engine = create_engine("sqlite://")
+    try:
+        collaboration_models.CollaborationDispatchRow.__table__.create(engine)
+        assert inspect(engine).get_table_names() == ["ac_context_collab_task_dispatch"]
+    finally:
+        engine.dispose()
+
+
 def test_dispatch_collet_identity_matches_unsigned_parent():
     from agentclaw.community.core.task.context_collab.l6_products.persistence.collaboration_models import (
         CollaborationDispatchRow,

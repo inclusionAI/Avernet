@@ -672,7 +672,7 @@ SHUTDOWN 必须来自明确授权的停止意图，保存 stop/cancel journal，
 | `ac_context_collab_collet_rollout` | 新增 nullable `root_rollout_id/generation`；新引擎必填，旧行不推断回填；复用 predecessor_id/content/ordinal/status |
 | `ac_context_collab_stage_rollout` | 新增 nullable `node_key/active_task_id`；新引擎必填；旧 input/session/assignee 字段保留，不覆盖为新多成员 authority |
 | `ac_context_collab_task` | **已有表，ADD COLUMN 扩展，不重复 CREATE**；增加 engine、scope/Stage 绑定与 predecessor 字段，旧列/旧 JSON 保留 |
-| `ac_context_collab_collet_dispatch` | **新增表**；持久化每个 Task 的执行 attempt、Payload、投递与恢复信息 |
+| `ac_context_collab_task_dispatch` | **新增表**；持久化每个 Task 的执行 attempt、Payload、投递与恢复信息 |
 | `ac_context_collab_event` | 复用原表与幂等 Event identity，新增版本化 payload，不需要为每个方法建表 |
 
 ### 10.2 新协作模板表 `ac_context_collab_collaboration_template`
@@ -733,7 +733,7 @@ SHUTDOWN 必须来自明确授权的停止意图，保存 stop/cancel journal，
 
 新增 `idx_cc_task_scope_stage(avernet_tenant,env,stage_rollout_id,id)`、`idx_cc_task_scope_rollout(...)`、`idx_cc_task_predecessor(...)`。现有 `(tenant,env,task_id)` 唯一键继续成立。L4 单独新增对应 codec/repository；普通旧 Work loader 不读取 DSL Task，更不能为了兼容在 `Task.from_dict` 中吞未知键。
 
-### 10.4 新 dispatch 表
+### 10.4 新 dispatch 表 `ac_context_collab_task_dispatch`
 
 | 字段 | 类型/约束 | 说明 |
 | --- | --- | --- |

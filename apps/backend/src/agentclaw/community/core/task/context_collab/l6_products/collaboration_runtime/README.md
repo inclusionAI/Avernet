@@ -24,7 +24,7 @@ seeding or conversion of running legacy rows. SQLite fresh/upgrade tests do not
 prove target-database DDL or locking.
 
 `ac_context_collab_task` is extended, not recreated. New
-`ac_context_collab_collet_dispatch` rows retain immutable handoffs/instructions and
+`ac_context_collab_task_dispatch` rows retain immutable handoffs/instructions and
 member routes; `ac_context_collab_collaboration_template` separates `system`
 (owner `""`) and `product_custom` (nonempty owner). Template namespace keys are
 non-NULL and scoped. Management is an authorized internal repository operation;
@@ -33,6 +33,20 @@ atomic/idempotent, never overwrites a custom row, never resurrects OFFLINE rows,
 and rejects same-version digest conflicts. Custom templates register DRAFT and
 require compiler validation plus revision CAS to publish. Changes require a new
 exact version; template content has no in-place published edit operation.
+
+The dispatch table is named `ac_context_collab_task_dispatch`; columns, index
+names and Task/attempt identities are unchanged by this rename. Fresh installs
+use the updated additive migration. If an environment already installed the
+previous table name, stop DSL admissions and workers and inspect both names.
+Only when the old table exists and the new one does not, explicitly run:
+
+```sql
+RENAME TABLE ac_context_collab_collet_dispatch TO ac_context_collab_task_dispatch;
+```
+
+Then deploy readers/workers using the new name. Do not rerun the baseline
+migration or create a second empty dispatch table. No request/startup path
+performs this rename; target-database execution must be verified separately.
 
 SQL reads/writes carry tenant/environment, validate engine and complete parent
 chains, lock/CAS the Collet, and reject broken/forked/root-mismatched lineage,

@@ -110,3 +110,19 @@ PATH="$PWD/.venv/bin:$PATH" BACKEND_CI_SKIP_INSTALL=1 \
 
 这些部署/集成限制保留在 owning README 中，不仅放在本次报告。没有合入、宿主集成
 或部署证据时，本方案不能标注为“生产完整验收完成”。
+
+## 后续调整：任务派发表命名（2026-12-08）
+
+按用户要求，派发表最终命名为 `ac_context_collab_task_dispatch`。本次同步更新
+ORM 映射、首次增量迁移的 CREATE TABLE/四个索引目标、设计中的表清单与
+[持久化说明](../../src/agentclaw/community/core/task/context_collab/l6_products/collaboration_runtime/README.md)。
+字段、索引名称、Task/attempt 身份及执行逻辑不变；新增表总数仍为两张。
+持久化说明保留已按旧表名建表环境的显式 RENAME 步骤，禁止启动时自动改名、
+重复执行基线迁移或另建空表替代原有派发历史。
+
+实际验证：新增 SQLite 建表名回归在改名前失败，改名后与 DSL、宿主契约及
+context_collab 关系仓库组合测试 **741 通过**、19 warnings（94.70 秒）；MySQL
+迁移形状检查包含在上述测试中。两处修改的 Python 文件 Ruff check/format check、
+README 相对链接与 SQL 表名/四个索引目标检查、`git diff --check` 均通过。
+未重跑完整 Backend CI；未执行目标 MySQL/OceanBase DDL、未操作线上数据库，
+开发验证阶段尚未 commit/push；随后用户授权提交与推送，实际提交以 Git 历史为准。
