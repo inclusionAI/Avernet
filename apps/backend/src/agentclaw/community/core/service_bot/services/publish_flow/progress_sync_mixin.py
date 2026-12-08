@@ -108,6 +108,7 @@ class ProgressSyncMixin:
         # together with ext under the optimistic lock (a separate status-then-ext
         # write would be a TOCTOU race against a concurrent transition).
         ext.pop("retry", None)
+        ext.pop("device_retry", None)
         # Clear restart in-progress marker
         restart_ext = ext.get("restart")
         if isinstance(restart_ext, dict):
@@ -379,6 +380,7 @@ class ProgressSyncMixin:
         )
 
         self._clear_retry_flag(ext)
+        ext.pop("device_retry", None)
         # Clear restart in-progress marker
         restart_ext = ext.get("restart")
         if isinstance(restart_ext, dict):
@@ -553,6 +555,8 @@ class ProgressSyncMixin:
                 message=f"Failed to get BaaS publish progress: {str(e)}",
             )
 
+        if ext.get("device_retry"):
+            progress = self._device_retry_progress(publish_id, baas_publish_id, ext, progress)
         baas_status = progress.get("status", "")
         logger.info(
             f"[PublishFlowService.advance_publish_progress] "
@@ -740,6 +744,8 @@ class ProgressSyncMixin:
                 message=f"Failed to get BaaS restart publish progress: {str(e)}",
             )
 
+        if ext.get("device_retry"):
+            progress = self._device_retry_progress(publish_id, restart_publish_id, ext, progress)
         baas_status = progress.get("status", "")
         logger.info(
             f"[PublishFlowService.sync_restart_progress] "
@@ -904,6 +910,9 @@ class ProgressSyncMixin:
                 observed_change_id = ext.get("_release_audit_wait_restart")
 
                 def _clear_restarting_flag(latest_ext: dict) -> None:
+                    marker = latest_ext.get("device_retry") or {}
+                    if marker.get("baas_publish_id") == int(restart_publish_id):
+                        latest_ext.pop("device_retry", None)
                     restart_ext = latest_ext.get("restart")
                     if isinstance(restart_ext, dict):
                         restart_ext.pop("restarting", None)
