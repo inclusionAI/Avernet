@@ -61,8 +61,10 @@ _ACLI_OPERATIONS = AcliOperations(
     _ACLI_RUNNER, store=OperationStore(Path("/tmp/agentclaw-cli-operations")),
     draft_dir=find_acli_draft_dir,
 )
-# Claude Code has no local-disk restore contract. Its existing ledger and
-# binaries stay together on the persistent runtime path.
+# Open-source community ``claude_code`` engine only (does not apply to
+# independently maintained enterprise/AICoding runtimes). It has no local-disk
+# restore contract, so its existing ledger and binaries stay together on the
+# persistent runtime path.
 _CLAUDE_ACLI_RUNNER = AcliRunner(environ=os.environ, install_dir=ACLI_LEGACY_INSTALL_DIR)
 _CLAUDE_ACLI_OPERATIONS = AcliOperations(_CLAUDE_ACLI_RUNNER)
 
