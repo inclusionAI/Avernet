@@ -5,7 +5,7 @@ import re
 
 from ...errors import ContextCollabValidationError as Invalid
 
-_TOKEN = re.compile(
+_LEXEME_PATTERN = re.compile(
     r'\s*(-->|[()\[\]{},:=.]|\$[a-z][a-z0-9_]*|[a-z][a-z0-9_]*|"(?:[^"\\\x00-\x1f]|\\["\\/bfnrt]|\\u[0-9a-fA-F]{4})*"|-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?)'
 )
 
@@ -22,7 +22,7 @@ class Parser:
         while offset < len(source):
             if not source[offset:].strip():
                 break
-            match = _TOKEN.match(source, offset)
+            match = _LEXEME_PATTERN.match(source, offset)
             if match is None:
                 raise Invalid(f"invalid DSL token at offset {offset}")
             self.tokens.append(match.group(1))
