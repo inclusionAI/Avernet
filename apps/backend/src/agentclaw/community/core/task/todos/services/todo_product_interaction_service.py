@@ -736,7 +736,7 @@ class TodoProductInteractionService(TodoProductInteractionServiceProtocol):
                     for row in visible_projection_steps(rows)
                     if row.stage_code == runtime_stage.name
                 )
-                stage_time = _stage_occurred_at(visible_stage)
+                stage_time = runtime_stage.created_at or _stage_occurred_at(visible_stage)
                 if runtime_stage.status is not StatusEnum.CREATE:
                     events.append(
                         _stage_event(
@@ -757,7 +757,9 @@ class TodoProductInteractionService(TodoProductInteractionServiceProtocol):
                     for row in progress_rows
                 )
                 artifact_time = _stage_completion_occurred_at(visible_stage) or (
-                    progress_rows[-1].occurred_at if progress_rows else stage_time
+                    progress_rows[-1].occurred_at
+                    if progress_rows
+                    else runtime_stage.updated_at or stage_time
                 )
                 for index, artifact in enumerate(runtime_stage.artifacts, start=1):
                     event = _artifact_event(

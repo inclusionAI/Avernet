@@ -657,7 +657,11 @@ def test_list_and_get_project_dima_source_and_completion_time():
         item_id="work_1",
         url=None,
         updated_at=None,
-        metadata={},
+        metadata={
+            "participants_json": (
+                '[{"user_id":"149845","user_name":"李四"}]'
+            )
+        },
     )
     repository.stage_records["todo_2"] = (
         SimpleNamespace(completed_at=datetime(2026, 11, 20, 10, tzinfo=timezone.utc)),
@@ -677,6 +681,9 @@ def test_list_and_get_project_dima_source_and_completion_time():
 
     assert result.source_type == "dima"
     assert result.source_import_mode == "manual"
+    assert result.source_metadata == {
+        "participants_json": '[{"user_id":"149845","user_name":"李四"}]'
+    }
     assert result.completed_at == datetime(2026, 11, 21, 11, tzinfo=timezone.utc)
     assert page.items == (result,)
 

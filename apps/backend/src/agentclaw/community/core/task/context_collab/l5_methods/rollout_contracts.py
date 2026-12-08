@@ -95,6 +95,23 @@ class RuntimeSnapshot:
 
 
 @dataclass(frozen=True)
+class CurrentColletView:
+    """Authorized focused read of the persisted current rollout.
+
+    This is a projection carrier, not a partially validated RuntimeSnapshot.
+    Callers must not treat `multi_rollout_control` presence or absence as an
+    execution authority; the service validates access before transferring data.
+    """
+
+    owner: PrincipalRef
+    revision: int
+    current_rollout_id: int
+    stopped: bool
+    rollout: ColletRollout
+    multi_rollout_control: dict[str, Any] | None = None
+
+
+@dataclass(frozen=True)
 class Adjustment:
     type: AdjustTypeEnum
     message: str

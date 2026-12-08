@@ -4,6 +4,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 
+from agentclaw.community.core.task.context_collab.l4_context_primitives.artifact import (
+    ArtifactContentFile,
+)
 from agentclaw.community.core.task.context_collab.l4_context_primitives.product_status import (
     AdjustTypeEnum,
 )
@@ -130,7 +133,12 @@ def _artifact_event(
     name = _safe_text(getattr(artifact, "name", ""))
     if not name:
         return None
-    kind = _safe_text(getattr(artifact, "type", "产物"))
+    content = getattr(artifact, "content", None)
+    artifact_id = (
+        content.artifact_id
+        if isinstance(content, ArtifactContentFile) and content.artifact_id
+        else f"todoartifact_product_{runtime_stage.stage_rollout_id}_{index}"
+    )
     return TodoProductInteractionTimelineEvent(
         event_id=(
             f"timeline_artifact_{rollout_id}_{runtime_stage.stage_rollout_id}_{index}"
@@ -141,8 +149,7 @@ def _artifact_event(
         title=name,
         stage_code=runtime_stage.name,
         stage_name=stage.stage_name,
-        description=kind or None,
-        artifact_id=(f"todoartifact_product_{runtime_stage.stage_rollout_id}_{index}"),
+        artifact_id=artifact_id,
         rollout_id=rollout_id,
     )
 

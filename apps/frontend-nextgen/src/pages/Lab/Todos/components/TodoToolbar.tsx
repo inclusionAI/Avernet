@@ -146,7 +146,7 @@ export function TodoToolbar({
             leftIcon={<Workflow className="size-3.5" aria-hidden />}
             onClick={onAutomation}
           >
-            自动化
+            周期导入
           </Button>
           <Button
             variant="ghost"

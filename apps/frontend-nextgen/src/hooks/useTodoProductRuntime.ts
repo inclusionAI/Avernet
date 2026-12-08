@@ -87,10 +87,7 @@ export function useTodoProductRuntime({
 
           const previousProgress = useTodoStore.getState().progress;
           setProgress(mergeTodoProgressDetails(previousProgress, todoProgress));
-          if (
-            todoProgress.runtimeKind === 'product_collet' ||
-            todoProgress.runtimeKind === 'product_runtime_pending'
-          ) {
+          if (todoProgress.runtimeKind === 'product_collet') {
             await refreshProductInteractions();
           } else {
             setPage(null);
@@ -125,7 +122,9 @@ export function useTodoProductRuntime({
   const progress = hasCurrentDetail && storedProgress?.todoId === todoId ? storedProgress : null;
   const baseProductInteractionPage = hasCurrentDetail ? storedPage : null;
   const isProductInteractionRuntime =
-    progress?.runtimeKind === 'product_collet' || baseProductInteractionPage !== null;
+    progress?.runtimeKind === 'product_collet' ||
+    progress?.runtimeKind === 'product_runtime_pending' ||
+    baseProductInteractionPage !== null;
 
   const actions = useTodoProductRuntimeActions({
     todoId,

@@ -1,6 +1,7 @@
 """Single product-rollout transition authority. SQL performs revision arbitration."""
 
 from dataclasses import replace
+from datetime import datetime, timezone
 from typing import Callable
 from agentclaw.community.core.task.context_collab.errors import (
     ContextCollabValidationError as Invalid,
@@ -36,6 +37,7 @@ def append_rollout(
     previous = snapshot.current() if snapshot.rollouts else None
     rid = identity("rollout")
     stages = []
+    now = datetime.now(timezone.utc).isoformat(timespec="seconds")
     for spec in snapshot.specs:
         sid = identity("stage")
         old = (
@@ -44,13 +46,20 @@ def append_rollout(
             else None
         )
         if old and spec.name not in affected and old.status is S.ACCEPTANCE_SUCCEED:
-            stage = replace(old, stage_rollout_id=sid, session_id="")
+            stage = replace(
+                old,
+                stage_rollout_id=sid,
+                session_id="",
+                created_at=now,
+                updated_at=now,
+            )
             record = StageRecord(
                 sid, reused_from=old.stage_rollout_id, dispatch_state="reused"
             )
         else:
             stage = StageRollout(
-                spec.name, sid, S.CREATE, "", "", content, "", [], [], ""
+                spec.name, sid, S.CREATE, "", "", content, "", [], [], "",
+                now, now,
             )
             record = StageRecord(sid)
         stages.append(stage)
@@ -173,6 +182,7 @@ def apply_progress(
         replace(
             stage,
             status=status,
+            updated_at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
             # Review/follow-up reports may omit replacement output. Keep the
             # original event untouched for evidence, audit and receipt identity.
             artifacts=event.artifacts or stage.artifacts,

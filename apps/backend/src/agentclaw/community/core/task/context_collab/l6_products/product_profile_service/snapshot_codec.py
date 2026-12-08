@@ -147,8 +147,14 @@ def decode_snapshot(value: str) -> RuntimeSnapshot:
         shape(raw, {f.name for f in fields(ColletRollout)})
         stages = []
         for item in raw["stages"]:
-            shape(item, {f.name for f in fields(StageRollout)})
-            item = dict(item)
+            if type(item) is not dict:
+                raise Invalid("stored stage value must be an object")
+            field_names = {f.name for f in fields(StageRollout)}
+            if set(item) - field_names:
+                raise Invalid("unknown stored stage field")
+            if field_names - {"created_at", "updated_at"} - set(item):
+                raise Invalid("missing stored stage field")
+            item = {"created_at": "", "updated_at": "", **item}
             positive_id(item["stage_rollout_id"])
             item["status"] = StatusEnum(item["status"])
             item["artifacts"] = [Artifact.from_dict(a) for a in item["artifacts"]]

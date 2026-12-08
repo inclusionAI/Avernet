@@ -92,6 +92,7 @@ export function mapTodoDto(dto: TodoDto): TodoRecord {
     sourceImportMode: dto.source_type === 'dima'
       ? dto.source_import_mode === 'automatic' ? 'automatic' : 'manual'
       : undefined,
+    sourceMetadata: dto.source_metadata ?? {},
     completedAt: stringValue(dto.completed_at) || undefined,
     createdAt: stringValue(dto.created_at ?? dto.gmt_create),
     updatedAt: stringValue(dto.updated_at ?? dto.gmt_modified),
@@ -404,7 +405,6 @@ function mapTodoProgressStageDto(dto: Record<string, unknown>): TodoStageProgres
     steps: (Array.isArray(dto.steps) ? dto.steps : []).map(recordValue).map((step) => ({
       stepId: stringValue(step.step_id),
       name: stringValue(step.name),
-      status: progressStatus(step.status),
       detail: stringValue(step.detail),
       occurredAt: optionalString(step.occurred_at),
     })),

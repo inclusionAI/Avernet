@@ -35,6 +35,7 @@ provides:
   - ReviewApprovalResult
   - StageRolloutDetails
   - ProductProfileRepository
+  - CurrentColletView
   - ProductProfileConfigRepository
   - ProductInteractionActivity
   - default_composition
@@ -236,7 +237,10 @@ DDL, HTTP body or response-field change is required. See the
   `current_rollout_id` and `stopped` attributes; these are not domain fields.
   HTTP returns those alongside `rollouts` in its Envelope data. The default
   `all_rollout=true` returns history; `all_rollout=false` returns only the persisted
-  current pointer, not the last/largest ID. Replanning skills explicitly use the
+  current pointer, not the last/largest ID. The repository seam supports a focused
+  current read (`get_current_collet`) so the relational implementation selects the
+  persisted current rollout and only its stages in SQL rather than loading all
+  history and filtering in memory. Replanning skills explicitly use the
   current-only view; history consumers retain the existing default. Both views
   retain G1 read checks, including for the fixed internal read principal; a denied
   query remains forbidden and cannot trigger dispatch or persistence writes.
