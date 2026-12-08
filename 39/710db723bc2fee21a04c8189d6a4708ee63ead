@@ -25,5 +25,9 @@ apps/backend/src/agentclaw/corp/configs/application-prepub.yaml
       },
       "human_author": "chunk.cj <chunk.cj@antgroup.com>"
     }
+  },
+  "trace_turns": {
+    "t_51d20c7533a78a": 5,
+    "t_afe6453028e454": 5
   }
 }
