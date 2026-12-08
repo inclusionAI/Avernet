@@ -9,6 +9,10 @@ from __future__ import annotations
 
 import html
 
+from agentclaw.community.adapters.http.agentswarm.expert_refs import (
+    EXPERT_REF_METADATA_KEY,
+    EXPERT_REF_NAME_METADATA_KEY,
+)
 from agentclaw.community.adapters.http.agentswarm.schemas import (
     AgentAttemptDetailDTO, AgentCatalogSpecDTO, AgentDetailDTO,
     AgentMessageDetailDTO, AgentResultDetailDTO, GuardEventDetailDTO,
@@ -94,6 +98,13 @@ def _to_detail_dto(detail) -> RunDetailDTO:
                 ),
                 source_bot_owner_id=(
                     bot_prov.source_owner_id if bot_prov else None
+                ),
+                # Read off the snapshot rather than a provenance table: an
+                # expert has none, and the resolver stamped the id into the
+                # entry's own metadata at submit.
+                source_expert_id=spec.metadata.get(EXPERT_REF_METADATA_KEY),
+                source_expert_name=spec.metadata.get(
+                    EXPERT_REF_NAME_METADATA_KEY
                 ),
             )
             for spec in detail.agent_catalog
