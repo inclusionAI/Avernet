@@ -79,6 +79,7 @@ apps/backend/src/agentclaw/community/adapters/http/app.py
   s_0eef135a8ff6aa::t_73dabf97f39608 91,905
 apps/backend/src/agentclaw/community/core/repository/implementations/skill_center/apply_claim_commands.py
   s_0eef135a8ff6aa::t_0aef4b75c38036 72,79,95,118,367,377,451,461
+  s_48a62432b5929a::t_15585b79e80e62 27-30,36-38,45,504-506,511
 apps/backend/tests/community/di/modules/test_installation_read_config.py
   s_0eef135a8ff6aa::t_cc4274b0a5a6e8 3,11-12,39-40,63-67,86,88
 apps/backend/src/agentclaw/community/core/skill_center/services/skill_set_views.py
@@ -206,6 +207,14 @@ apps/backend/tests/community/endpoints/test_default_skill_allowlist.py
       },
       "human_author": "Weijia Sun <freddiesun95@gmail.com>"
     },
+    "s_48a62432b5929a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25574-9e84-7192-a9a0-85e2eb403a78",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    },
     "s_723205571ec122": {
       "agent_id": {
         "tool": "codex",
@@ -227,6 +236,7 @@ apps/backend/tests/community/endpoints/test_default_skill_allowlist.py
     "t_09f9cd5f72bbf4": 1,
     "t_0aef4b75c38036": 1,
     "t_1268fad694a7a4": 1,
+    "t_15585b79e80e62": 1,
     "t_3a4a6e7503271d": 1,
     "t_3d0e2aa8d765a4": 1,
     "t_3dd2927a20c54f": 1,
