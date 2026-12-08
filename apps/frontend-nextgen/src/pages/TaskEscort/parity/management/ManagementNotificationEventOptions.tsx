@@ -1,5 +1,6 @@
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/Select';
 import { managementEvents } from '@/domain/taskEscortParity/management';
 import type { ManagementEventOptions } from '@/domain/taskEscortParity/managementTypes';
 
@@ -61,20 +62,27 @@ export function ManagementNotificationEventOptions({
               />
             </label>
             <div className="grid gap-2 sm:grid-cols-2">
-              {booleanFields.map(([key, title]) => (
-                <label key={key} className="space-y-1">
-                  <span>{title}</span>
-                  <select
-                    className="h-8 w-full rounded-lg border border-input bg-background px-2"
-                    value={option[key] === undefined ? '' : String(option[key])}
-                    onChange={(e) => update(event, key, e.target.value === '' ? undefined : e.target.value === 'true')}
-                  >
-                    <option value="">默认</option>
-                    <option value="true">是</option>
-                    <option value="false">否</option>
-                  </select>
-                </label>
-              ))}
+              {booleanFields.map(([key, title]) => {
+                const booleanValue = option[key] === undefined ? 'default' : String(option[key]);
+                return (
+                  <label key={key} className="space-y-1">
+                    <span>{title}</span>
+                    <Select
+                      value={booleanValue}
+                      onValueChange={(value) => update(event, key, value === 'default' ? undefined : value === 'true')}
+                    >
+                      <SelectTrigger aria-label={title} className="h-8">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="default">默认</SelectItem>
+                        <SelectItem value="true">是</SelectItem>
+                        <SelectItem value="false">否</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </label>
+                );
+              })}
               {numberFields.map(([key, title]) => (
                 <label key={key} className="space-y-1">
                   <span>{title}</span>
