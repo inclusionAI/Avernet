@@ -55,6 +55,43 @@ retry/error path. Explicit `BOT_NOT_FOUND`/`DEVICE_NOT_FOUND` during UPDATE reta
 the existing recreation fallback. Issuing UPDATE does not declare publication
 success; the existing workflow progress and callback results remain authoritative.
 
+## Retry failed devices of an existing workflow
+
+`POST /openapi/v1/bots/{bot_id}/lifecycle/{publication_id}/devices/retry-failed`
+addresses the Backend publication ID. It uses the existing OpenAPI principal,
+MEMBER, application grant and edit-lock checks, then verifies the publication's
+Bot and environment ownership. The optional body accepts only
+`max_manual_retries` (default 3, integer 1–10); the operator comes from the
+verified actor identity and the BaaS tenant from configuration. The budget is a
+per-device total ceiling, not an extra retry count.
+
+The application service resolves the failed verify/online release or restart
+workflow and calls BaaS once. It returns `publication_id`, `baas_publish_id` and
+the BaaS requested/accepted/skipped summary. Accepted devices remain on the same
+workflow; successful devices are retained. Build failures and unidentifiable
+workflows conflict. The existing whole-flow `/retry` behavior is unchanged.
+
+Only a nonempty accepted set restores the pre-failure publication wait state and
+enqueues its existing durable poll. An attempt-scoped `device_retry` ext marker
+tracks the exact workflow, accepted devices/manual retry counts and a fixed
+24-hour deadline. BaaS can retain aggregate FAILED while those accepted devices
+are PROCESSING; that narrow window is reported as PROCESSING to the existing
+poller. Success uses the existing binding/lifecycle convergence and restores the
+matching failed operation ledger outcome; failure or expiry clears the marker.
+
+`coordination_status` is `pending`, `not_required` (zero accepted), or `failed`.
+If BaaS accepted retries but Backend CAS/enqueue failed, the response retains the
+accepted device summary and reports the coordination failure with HTTP 409 /
+OpenAPI code 409000. A coordinated request uses HTTP 200 / code 200000. The
+response does not roll back BaaS acceptance and must not trigger an automatic
+repeat POST.
+
+Boundary diagnostics use `service_publication.device_retry.request/response/
+failed`, `baas.device_retry.request/success/failure`, and
+`service_bot.device_retry.reconcile/wait`, with publication/workflow IDs, actor,
+budget, results, outcome/status and duration; headers and arbitrary upstream
+fields are excluded.
+
 ## Reset a failed publication
 
 The OpenAPI lifecycle reset resolves an explicit entity and positive integer

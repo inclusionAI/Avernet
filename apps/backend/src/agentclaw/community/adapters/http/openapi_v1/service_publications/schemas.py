@@ -167,6 +167,17 @@ class LifecycleResetToDraftRequest(BaseModel):
     version: int = Field(ge=1, strict=True, description="Service-Bot publication version to reset.")
 
 
+class LifecycleDeviceRetryRequest(BaseModel):
+    """Total per-device manual retry ceiling for the existing publication workflow."""
+
+    model_config = _STRICT
+
+    max_manual_retries: int = Field(
+        default=3, ge=1, le=10, strict=True,
+        description="Total manual retries allowed per failed device, not additional attempts.",
+    )
+
+
 class LifecycleRestartRequest(BaseModel):
     """Published runtime selected for restart."""
 
