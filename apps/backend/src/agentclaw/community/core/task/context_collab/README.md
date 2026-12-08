@@ -871,6 +871,7 @@ not a G3 telemetry-only observation. Root acceptance remains separate. The
 [Swarm integration test](../../../../../../tests/community/core/task/context_collab/products/test_task_commission_end_to_end_swarm.py)
 checks child Work SQL reload and five phase artifacts.
 
+
 ### Todo consumer compatibility
 
 Todo uses L6 combined creation and canonical L4 Work/Event authority. Its
