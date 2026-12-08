@@ -106,6 +106,8 @@ it.each([
   ['mine', 'user:000101:session:shared:agent:coding-bot', null],
   ['others', 'user:202:session:shared:agent:coding-bot', '202'],
   ['collab', 'agent:main:session:shared:agent:member-task', null],
+  ['others', 'legacy-session-id', null],
+  ['others', 'bcs-cli:default:101:abc', null],
 ] as const)('copies a Coding %s share link with the authoritative session origin', async (origin, sessionId, friendUserId) => {
   const codingView: ConversationBotView = {
     ...view,
@@ -119,7 +121,7 @@ it.each([
       value: { Stage: () => null, runSessionAction },
     }),
   });
-  store.getState().setManagedBotOrigin(codingView.bot.botId, origin, {
+  store.getState().setManagedBotOrigin(codingView.bot.botId, 'mine', {
     supportsScopesOutsideMine: true,
   });
 
