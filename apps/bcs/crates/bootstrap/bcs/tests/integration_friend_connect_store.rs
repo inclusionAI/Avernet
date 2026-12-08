@@ -334,7 +334,7 @@ async fn in_memory_v1_owner_delete_revokes_the_connect_edge() {
         "http://{addr}/openapi/v1/collaboration/friend-connections?actor_type=bot&actor_id={caller_uuid}"
     );
     let listed: serde_json::Value = http
-        .get(&list_url)
+        .get(&list_url) // codeql[rust/cleartext-transmission] test-only loopback URL with throwaway bot UUIDs
         .header("x-avernet-principal", principal("owner-delete-a"))
         .send()
         .await
@@ -347,7 +347,7 @@ async fn in_memory_v1_owner_delete_revokes_the_connect_edge() {
     // Owner-initiated removal: the caller is the CURRENT owner of the actor
     // Bot, so the destructive direction is allowed.
     let deleted = http
-        .delete(format!(
+        .delete(format!( // codeql[rust/cleartext-transmission] test-only loopback URL with throwaway bot UUIDs
             "http://{addr}/openapi/v1/collaboration/friend-connections?actor_type=bot&actor_id={caller_uuid}&target_actor_type=bot&target_actor_id={target_uuid}"
         ))
         .header("x-avernet-principal", principal("owner-delete-a"))
@@ -375,7 +375,7 @@ async fn in_memory_v1_owner_delete_revokes_the_connect_edge() {
         "connect edge must be revoked: {remaining:?}",
     );
     let listed: serde_json::Value = http
-        .get(&list_url)
+        .get(&list_url) // codeql[rust/cleartext-transmission] test-only loopback URL with throwaway bot UUIDs
         .header("x-avernet-principal", principal("owner-delete-a"))
         .send()
         .await
@@ -524,7 +524,7 @@ async fn retired_semantics_owner_delete_denies_a_manager_only_caller() {
         .expect("ensure manager human");
     assert_eq!(ensured.status(), reqwest::StatusCode::OK);
     let granted = http
-        .put(format!(
+        .put(format!( // codeql[rust/cleartext-transmission] test-only loopback URL with throwaway bot UUIDs
             "http://{addr}/api/v1/collaboration/bots/{actor_uuid}/managers/rostermanager"
         ))
         .header("x-avernet-principal", principal("owner-roster-a"))
@@ -551,7 +551,7 @@ async fn retired_semantics_owner_delete_denies_a_manager_only_caller() {
 
     // A Manager-only caller ("能管理任一端") is denied and the edge survives.
     let denied = http
-        .delete(&delete_url)
+        .delete(&delete_url) // codeql[rust/cleartext-transmission] test-only loopback URL with throwaway bot UUIDs
         .header("x-avernet-principal", principal("rostermanager"))
         .send()
         .await
@@ -567,7 +567,7 @@ async fn retired_semantics_owner_delete_denies_a_manager_only_caller() {
 
     // The CURRENT owner removes the Bot's friendship.
     let removed = http
-        .delete(&delete_url)
+        .delete(&delete_url) // codeql[rust/cleartext-transmission] test-only loopback URL with throwaway bot UUIDs
         .header("x-avernet-principal", principal("owner-roster-a"))
         .send()
         .await
@@ -630,7 +630,7 @@ async fn retired_semantics_delete_without_actor_is_caller_self_removal() {
 
     // No `actor` pair: the caller removes their own side of the relationship.
     let removed = http
-        .delete(format!(
+        .delete(format!( // codeql[rust/cleartext-transmission] test-only loopback URL with throwaway bot UUIDs
             "http://{addr}/openapi/v1/collaboration/friend-connections?target_actor_type=bot&target_actor_id={owned_uuid}"
         ))
         .header("x-avernet-principal", principal("owner-self-removal"))
