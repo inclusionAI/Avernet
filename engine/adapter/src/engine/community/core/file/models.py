@@ -17,6 +17,9 @@ class CountFilesResult:
     path: str
     file_count: int
     elapsed_ms: int
+    filters_applied: bool = False
+    ignore_rule_count: int = 0
+    exclude_skills_local: bool = False
 
 
 @dataclass

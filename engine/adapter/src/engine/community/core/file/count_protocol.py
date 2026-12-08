@@ -5,7 +5,13 @@ from engine.community.core.file.models import CountFilesResult
 
 
 class FileCountService(Protocol):
-    async def count_files(self, path: str) -> CountFilesResult:
+    async def count_files(
+        self,
+        path: str,
+        *,
+        ignore_paths: tuple[str, ...] = (),
+        exclude_skills_local: bool = False,
+    ) -> CountFilesResult:
         """Count logical regular-file entries under configured runtime roots.
 
         Relative paths use the canonical engine root, never a guessed cwd.

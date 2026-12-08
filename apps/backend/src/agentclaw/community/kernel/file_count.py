@@ -2,6 +2,8 @@
 from dataclasses import dataclass
 from typing import Literal
 
+MAX_FILTER_RULE_BYTES = 1024 * 1024
+
 
 @dataclass(frozen=True)
 class FileCountQuery:
@@ -10,6 +12,8 @@ class FileCountQuery:
     stage: Literal["draft", "verify", "online"]
     path: str
     request_id: str
+    apply_build_ignore: bool = False
+    exclude_skills_local: bool = False
 
 
 @dataclass(frozen=True)
@@ -25,6 +29,31 @@ class FileCountError(ValueError):
     def __init__(self, code: str):
         self.code = code
         super().__init__(code)
+
+
+@dataclass(frozen=True)
+class FileCountFilterSpec:
+    apply_build_ignore: bool = False
+    exclude_skills_local: bool = False
+    ignore_paths: tuple[str, ...] = ()
+    ignore_revision: int = 0
+    ignore_engine_type: str | None = None
+
+    def __post_init__(self) -> None:
+        if type(self.ignore_revision) is not int or self.ignore_revision < 0:
+            raise FileCountError("invalid_ignore_path")
+        if not self.apply_build_ignore:
+            if self.ignore_paths or self.ignore_revision != 0 or self.ignore_engine_type is not None:
+                raise FileCountError("invalid_ignore_path")
+            return
+        if not isinstance(self.ignore_engine_type, str) or not self.ignore_engine_type.strip():
+            raise FileCountError("unsupported_engine")
+        if sum(len(item.encode("utf-8")) + 1 for item in self.ignore_paths) > MAX_FILTER_RULE_BYTES:
+            raise FileCountError("invalid_ignore_path")
+
+    @property
+    def enabled(self) -> bool:
+        return self.apply_build_ignore or self.exclude_skills_local
 
 
 def safe_log_fields(value):

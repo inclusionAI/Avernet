@@ -141,3 +141,187 @@ async def test_old_engine_route_is_unsupported(provider):
     assert result["file_count"] is None
     if provider == "arca":
         assert await runtime.targets(binding) == ["device"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("provider", ["baas", "arca"])
+async def test_filtered_post_success_and_redacted_logs(provider, caplog):
+    import httpx
+    from agentclaw.community.kernel.file_count import (
+        FileCountBinding,
+        FileCountFilterSpec,
+        FileCountQuery,
+    )
+    from agentclaw.community.plugins.community.file_count_runtime import HttpFileCountRuntime
+
+    caplog.set_level("INFO")
+    ok_payload = {
+        "success": True,
+        "data": {
+            "path": "/workspace", "file_count": 42, "elapsed_ms": 9,
+            "filters_applied": True, "ignore_rule_count": 2, "exclude_skills_local": True,
+        },
+    }
+    transport = SimpleNamespace(invoke=AsyncMock(return_value=ok_payload))
+    http = Mock(post=Mock(return_value=httpx.Response(200, json=ok_payload)))
+    runtime = HttpFileCountRuntime(
+        Mock(),
+        Mock(resolve_for_binding_invoke=Mock(return_value=SimpleNamespace(
+            conn_info={"url": "http://engine", "headers": {"Authorization": "Bearer secret-auth"}},
+        ))),
+        transport,
+        http,
+    )
+    filter_spec = FileCountFilterSpec(
+        apply_build_ignore=True,
+        exclude_skills_local=True,
+        ignore_paths=("workspace/secret-rule-name", "workspace/cache"),
+        ignore_revision=3,
+        ignore_engine_type="openclaw",
+    )
+    query = FileCountQuery(
+        "bot", "owner", "draft", "/workspace", "req-post",
+        apply_build_ignore=True, exclude_skills_local=True,
+    )
+    result = await runtime.query(
+        FileCountBinding(1, provider, "device"), "replica", query, "owner",
+        filter_spec=filter_spec,
+    )
+    assert result["status"] == "success"
+    assert result["file_count"] == 42
+    if provider == "baas":
+        call = transport.invoke.call_args
+        assert call.args[1:3] == ("POST", "/api/file/count")
+        assert call.kwargs["body"] == {
+            "path": "/workspace",
+            "request_id": "req-post",
+            "ignore_paths": ["workspace/secret-rule-name", "workspace/cache"],
+            "exclude_skills_local": True,
+        }
+    else:
+        call = http.post.call_args
+        assert call.args[0] == "http://engine/api/file/count"
+        assert call.kwargs["json"]["ignore_paths"] == ["workspace/secret-rule-name", "workspace/cache"]
+        assert call.kwargs["json"]["exclude_skills_local"] is True
+    assert "secret-auth" not in caplog.text
+    assert "secret-rule-name" not in caplog.text
+    records = [r for r in caplog.records if "backend.file_count.engine_" in r.msg]
+    req_fields = records[0].args if isinstance(records[0].args, dict) else records[0].args[-1]
+    resp_fields = records[-1].args if isinstance(records[-1].args, dict) else records[-1].args[-1]
+    assert req_fields["method"] == "POST"
+    assert req_fields["ignore_rule_count"] == 2
+    assert resp_fields["filters_applied"] is True
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("provider", ["baas", "arca"])
+@pytest.mark.parametrize("status_code,body_text", [
+    (405, '{"detail": "Method Not Allowed"}'),
+    (405, "Method Not Allowed"),
+    (404, '{"detail": "Not Found"}'),
+    (404, "Not Found"),
+])
+async def test_filtered_post_old_engine_405_404_is_unsupported(provider, status_code, body_text):
+    import httpx
+    from agentclaw.community.kernel.file_count import (
+        FileCountBinding,
+        FileCountFilterSpec,
+        FileCountQuery,
+    )
+    from agentclaw.community.plugin_api.device_adapter_transport import DeviceAdapterHTTPStatusError
+    from agentclaw.community.plugins.community.file_count_runtime import HttpFileCountRuntime
+
+    transport = SimpleNamespace(invoke=AsyncMock(side_effect=DeviceAdapterHTTPStatusError(status_code, body_text)))
+    http = Mock(post=Mock(return_value=httpx.Response(status_code, text=body_text)))
+    runtime = HttpFileCountRuntime(
+        Mock(),
+        Mock(resolve_for_binding_invoke=Mock(return_value=SimpleNamespace(conn_info={"url": "http://engine"}))),
+        transport,
+        http,
+    )
+    filter_spec = FileCountFilterSpec(
+        apply_build_ignore=True, exclude_skills_local=True,
+        ignore_paths=("workspace/bin",), ignore_revision=1, ignore_engine_type="openclaw",
+    )
+    result = await runtime.query(
+        FileCountBinding(1, provider, "device"), "replica",
+        FileCountQuery("bot", "owner", "draft", ".", "req-old", apply_build_ignore=True, exclude_skills_local=True),
+        "owner", filter_spec=filter_spec,
+    )
+    assert result["status"] == "failed"
+    assert result["file_count"] is None
+    assert result["error_code"] == "unsupported"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("bad_data", [
+    {"path": ".", "file_count": 10, "elapsed_ms": 1},
+    {"path": ".", "file_count": 10, "elapsed_ms": 1, "filters_applied": False, "ignore_rule_count": 1, "exclude_skills_local": True},
+    {"path": ".", "file_count": 10, "elapsed_ms": 1, "filters_applied": "true", "ignore_rule_count": 1, "exclude_skills_local": True},
+    {"path": ".", "file_count": 10, "elapsed_ms": 1, "filters_applied": True, "ignore_rule_count": 0, "exclude_skills_local": True},
+    {"path": ".", "file_count": 10, "elapsed_ms": 1, "filters_applied": True, "ignore_rule_count": True, "exclude_skills_local": True},
+    {"path": ".", "file_count": 10, "elapsed_ms": 1, "filters_applied": True, "ignore_rule_count": 1, "exclude_skills_local": False},
+    {"path": ".", "file_count": 10, "elapsed_ms": 1, "filters_applied": True, "ignore_rule_count": 1, "exclude_skills_local": 1},
+])
+async def test_filtered_post_rejects_missing_or_mismatched_confirmation(bad_data):
+    from agentclaw.community.kernel.file_count import (
+        FileCountBinding,
+        FileCountFilterSpec,
+        FileCountQuery,
+    )
+    from agentclaw.community.plugins.community.file_count_runtime import HttpFileCountRuntime
+
+    runtime = HttpFileCountRuntime(
+        Mock(),
+        Mock(resolve_for_binding_invoke=Mock(return_value=SimpleNamespace(conn_info={}))),
+        SimpleNamespace(invoke=AsyncMock(return_value={"success": True, "data": bad_data})),
+        Mock(),
+    )
+    filter_spec = FileCountFilterSpec(
+        apply_build_ignore=True, exclude_skills_local=True,
+        ignore_paths=("workspace/bin",), ignore_revision=1, ignore_engine_type="openclaw",
+    )
+    result = await runtime.query(
+        FileCountBinding(1, "baas", "device"), "replica",
+        FileCountQuery("bot", "owner", "draft", ".", "req-bad", apply_build_ignore=True, exclude_skills_local=True),
+        "owner", filter_spec=filter_spec,
+    )
+    assert result["status"] == "failed"
+    assert result["file_count"] is None
+    assert result["error_code"] == "invalid_engine_response"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("provider", ["baas", "arca"])
+async def test_filtered_post_400_invalid_ignore_path(provider):
+    import httpx
+    from agentclaw.community.kernel.file_count import (
+        FileCountBinding,
+        FileCountFilterSpec,
+        FileCountQuery,
+    )
+    from agentclaw.community.plugin_api.device_adapter_transport import DeviceAdapterHTTPStatusError
+    from agentclaw.community.plugins.community.file_count_runtime import HttpFileCountRuntime
+
+    transport = SimpleNamespace(invoke=AsyncMock(
+        side_effect=DeviceAdapterHTTPStatusError(400, '{"detail": "invalid_ignore_path"}')
+    ))
+    http = Mock(post=Mock(return_value=httpx.Response(400, json={"detail": "invalid_ignore_path"})))
+    runtime = HttpFileCountRuntime(
+        Mock(),
+        Mock(resolve_for_binding_invoke=Mock(return_value=SimpleNamespace(conn_info={"url": "http://engine"}))),
+        transport,
+        http,
+    )
+    filter_spec = FileCountFilterSpec(
+        apply_build_ignore=True, exclude_skills_local=False,
+        ignore_paths=("workspace/ok",), ignore_revision=1, ignore_engine_type="openclaw",
+    )
+    result = await runtime.query(
+        FileCountBinding(1, provider, "device"), "replica",
+        FileCountQuery("bot", "owner", "draft", ".", "req-400", apply_build_ignore=True),
+        "owner", filter_spec=filter_spec,
+    )
+    assert result["status"] == "failed"
+    assert result["file_count"] is None
+    assert result["error_code"] == "invalid_ignore_path"

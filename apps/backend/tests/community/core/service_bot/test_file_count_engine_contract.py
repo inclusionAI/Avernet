@@ -49,12 +49,17 @@ def file_count_contract(tmp_path, monkeypatch):
 
     with TestClient(app) as client:
         class DeviceTransport:
-            async def invoke(self, conn, method, endpoint, *, params, timeout):
+            async def invoke(self, conn, method, endpoint, *, params=None, body=None, timeout=None):
                 assert conn["device_uuid"] == "replica-a"
-                assert method == "GET" and endpoint == "/api/file/count"
+                assert endpoint == "/api/file/count"
                 assert timeout == 150
-                captured.append(params)
-                response = client.get(endpoint, params=params)
+                if method == "POST":
+                    captured.append(("POST", body))
+                    response = client.post(endpoint, json=body)
+                else:
+                    assert method == "GET"
+                    captured.append(("GET", params))
+                    response = client.get(endpoint, params=params)
                 if response.is_error:
                     raise DeviceAdapterHTTPStatusError(response.status_code, response.text)
                 return response.json()
@@ -63,8 +68,14 @@ def file_count_contract(tmp_path, monkeypatch):
             def get(self, url, *, params, headers, timeout):
                 assert url == "https://device.example/api/file/count"
                 assert timeout == 150
-                captured.append(params)
+                captured.append(("GET", params))
                 return client.get("/api/file/count", params=params)
+
+            def post(self, url, *, json, headers, timeout):
+                assert url == "https://device.example/api/file/count"
+                assert timeout == 150
+                captured.append(("POST", json))
+                return client.post("/api/file/count", json=json)
 
         resolver = Mock(resolve_for_binding_invoke=Mock(return_value=NS(conn_info={
             "url": "https://device.example", "headers": {}, "device_uuid": "replica-a",
@@ -94,8 +105,9 @@ async def test_real_filesystem_count_across_provider_and_stage(file_count_contra
     assert result["file_count"] == 4
     assert result["path"] == path
     assert result["elapsed_ms"] >= 0
-    assert ctx.captured[0]["path"] == path
-    assert ctx.captured[0]["request_id"]
+    assert ctx.captured[0][0] == "GET"
+    assert ctx.captured[0][1]["path"] == path
+    assert ctx.captured[0][1]["request_id"]
 
 
 @pytest.mark.asyncio
@@ -159,3 +171,134 @@ async def test_abnormal_requested_link_returns_success_zero(file_count_contract,
     assert result["status"] == "success"
     assert result["file_count"] == 0
     assert "error_code" not in result
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("provider", ["baas", "arca"])
+async def test_filtered_effective_count_real_filesystem_openclaw(file_count_contract, provider):
+    from agentclaw.community.kernel.file_count import FileCountFilterSpec, FileCountQuery
+
+    ctx = file_count_contract
+    work = ctx.root / "workspace"
+    (work / ".git").mkdir(parents=True)
+    (work / ".git" / "config").write_text("git")
+    (work / "skills-pool" / "skills-local" / "s1").mkdir(parents=True)
+    (work / "skills-pool" / "skills-local" / "s1" / "SKILL.md").write_text("local")
+    (work / "skills-pool" / "skills-repo" / "r1").mkdir(parents=True)
+    (work / "skills-pool" / "skills-repo" / "r1" / "SKILL.md").write_text("repo")
+    (work / "skills").mkdir(parents=True)
+    (work / "skills" / "skills-local").symlink_to("../skills-pool/skills-local", target_is_directory=True)
+    (work / "skills" / "s1").symlink_to("../skills-pool/skills-local/s1", target_is_directory=True)
+    (work / "skills" / "r1").symlink_to("../skills-pool/skills-repo/r1", target_is_directory=True)
+
+    # Full count on workspace: test_ignore(4) + .git/config(1) + pool/skills-local(1) + skills/skills-local(1)
+    # + skills/s1(1) + pool/skills-repo(1) + skills/r1(1) = 10.
+    unfiltered = await ctx.runtime.query(
+        ctx.binding(provider), "replica-a",
+        FileCountQuery("bot", "entity", "draft", "workspace", "req-raw"), "manager",
+    )
+    assert unfiltered["status"] == "success"
+    assert unfiltered["file_count"] == 10
+
+    # Apply build-ignore=["workspace/test_ignore"] + exclude_skills_local=True:
+    # Keeps .git/config(1) + pool/skills-repo(1) + skills/r1(1) = 3 (no built-in rsync excludes!).
+    spec_both = FileCountFilterSpec(
+        apply_build_ignore=True, exclude_skills_local=True,
+        ignore_paths=("workspace/test_ignore",), ignore_revision=1, ignore_engine_type="openclaw",
+    )
+    filtered = await ctx.runtime.query(
+        ctx.binding(provider), "replica-a",
+        FileCountQuery("bot", "entity", "draft", "workspace", "req-both",
+                       apply_build_ignore=True, exclude_skills_local=True),
+        "manager", filter_spec=spec_both,
+    )
+    assert filtered["status"] == "success"
+    assert filtered["file_count"] == 3
+    assert ctx.captured[-1][0] == "POST"
+
+    # Query excluded target directory directly -> success with file_count=0; missing -> path_not_found.
+    excluded_dir = await ctx.runtime.query(
+        ctx.binding(provider), "replica-a",
+        FileCountQuery("bot", "entity", "draft", "workspace/test_ignore", "req-excl-dir",
+                       apply_build_ignore=True, exclude_skills_local=True),
+        "manager", filter_spec=spec_both,
+    )
+    assert excluded_dir["status"] == "success"
+    assert excluded_dir["file_count"] == 0
+
+    missing_dir = await ctx.runtime.query(
+        ctx.binding(provider), "replica-a",
+        FileCountQuery("bot", "entity", "draft", "workspace/test_ignore/missing", "req-missing",
+                       apply_build_ignore=True, exclude_skills_local=True),
+        "manager", filter_spec=spec_both,
+    )
+    assert missing_dir["status"] == "failed"
+    assert missing_dir["file_count"] is None
+    assert missing_dir["error_code"] == "path_not_found"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("provider", ["baas", "arca"])
+async def test_filtered_claude_code_extra_root_contract(tmp_path, monkeypatch, provider):
+    repository = Path(__file__).resolve().parents[6]
+    monkeypatch.syspath_prepend(str(repository / "engine/adapter/src"))
+    from engine.community.api.file import router as file_router
+    from engine.community.engines.claude_code.engine import ClaudeCodeCommunityEngine
+    from engine.community.manager import EngineManager
+    from agentclaw.community.kernel.file_count import (
+        FileCountBinding,
+        FileCountFilterSpec,
+        FileCountQuery,
+    )
+    from agentclaw.community.plugin_api.device_adapter_transport import DeviceAdapterHTTPStatusError
+    from agentclaw.community.plugins.community.file_count_runtime import HttpFileCountRuntime
+
+    home = tmp_path.resolve() / "home"
+    (home / ".claude_code" / "workspace" / "skills-pool" / "skills-local" / "local_s").mkdir(parents=True)
+    (home / ".claude_code" / "workspace" / "skills-pool" / "skills-local" / "local_s" / "SKILL.md").write_text("l")
+    claude_skills = home / ".claude" / "skills"
+    (claude_skills / "s1").mkdir(parents=True)
+    (claude_skills / "s2").mkdir(parents=True)
+    (claude_skills / "s1" / "SKILL.md").write_text("s1")
+    (claude_skills / "s2" / "SKILL.md").write_text("s2")
+    (claude_skills / "local_s").symlink_to(
+        "../../.claude_code/workspace/skills-pool/skills-local/local_s", target_is_directory=True,
+    )
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.delenv("CLAUDE_CODE_DEFAULT_CWD", raising=False)
+    monkeypatch.delenv("RELAY_DEFAULT_CWD", raising=False)
+
+    manager = EngineManager("claude_code")
+    manager._active_engine = ClaudeCodeCommunityEngine()
+    monkeypatch.setattr(EngineManager, "_instance", manager)
+
+    app = FastAPI()
+    app.include_router(file_router)
+    with TestClient(app) as client:
+        class DeviceTransport:
+            async def invoke(self, conn, method, endpoint, *, params=None, body=None, timeout=None):
+                response = client.post(endpoint, json=body) if method == "POST" else client.get(endpoint, params=params)
+                if response.is_error:
+                    raise DeviceAdapterHTTPStatusError(response.status_code, response.text)
+                return response.json()
+
+        class ArcaHttp:
+            def post(self, url, *, json, headers, timeout):
+                return client.post("/api/file/count", json=json)
+
+        resolver = Mock(resolve_for_binding_invoke=Mock(return_value=NS(conn_info={
+            "url": "https://device.example", "headers": {}, "device_uuid": "replica-cc",
+        })))
+        runtime = HttpFileCountRuntime(Mock(), resolver, DeviceTransport(), ArcaHttp())
+        spec = FileCountFilterSpec(
+            apply_build_ignore=True, exclude_skills_local=True,
+            ignore_paths=("claude/skills/s1",), ignore_revision=1, ignore_engine_type="claude_code",
+        )
+        result = await runtime.query(
+            FileCountBinding(55, provider, "cc-device"), "replica-cc",
+            FileCountQuery("bot", "entity", "draft", str(claude_skills), "req-cc",
+                           apply_build_ignore=True, exclude_skills_local=True),
+            "manager", filter_spec=spec,
+        )
+        assert result["status"] == "success", result
+        assert result["file_count"] == 1
