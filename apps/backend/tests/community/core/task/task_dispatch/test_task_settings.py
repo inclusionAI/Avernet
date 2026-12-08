@@ -8,6 +8,8 @@ from agentclaw.community.core.task.task_dispatch.task_settings import (
     HARNESS_POLLER_KEY,
     RELAY_GROUP_VIEWER_USER_IDS,
     RELAY_GROUP_VIEWER_USER_IDS_KEY,
+    TASK_INTAKE_ROLLOUT_PERCENT,
+    TASK_INTAKE_ROLLOUT_PERCENT_KEY,
     TaskSettingsService,
 )
 
@@ -139,6 +141,64 @@ def test_relay_group_viewer_user_ids_normalizes_configured_value():
         "description": "任务配置:relay_group_viewer_user_ids",
         "operator": "146836",
     }
+
+
+
+def test_task_intake_rollout_percent_defaults_to_full_open():
+    svc_no_store = TaskSettingsService(config=None)
+    store_no_value = _FakeStore()
+    svc_no_value = TaskSettingsService(config=store_no_value)
+    read_failed = TaskSettingsService(config=_FakeStore(exc=RuntimeError("store down")))
+
+    expected = "100"
+    assert (
+        svc_no_store.get_value(setting_type=TASK_INTAKE_ROLLOUT_PERCENT, env="pre")
+        == expected
+    )
+    assert (
+        svc_no_value.get_value(setting_type=TASK_INTAKE_ROLLOUT_PERCENT, env="pre")
+        == expected
+    )
+    assert (
+        read_failed.get_value(setting_type=TASK_INTAKE_ROLLOUT_PERCENT, env="pre")
+        == expected
+    )
+
+
+def test_task_intake_rollout_percent_normalizes_boundary_values():
+    store = _FakeStore(value="50")
+    svc = TaskSettingsService(config=store)
+
+    assert svc.get_value(setting_type=TASK_INTAKE_ROLLOUT_PERCENT, env="pre") == "50"
+    assert svc.set_value(
+        setting_type=TASK_INTAKE_ROLLOUT_PERCENT,
+        value="0",
+        env="pre",
+        operator="146836",
+    ) == "0"
+    assert svc.set_value(
+        setting_type=TASK_INTAKE_ROLLOUT_PERCENT,
+        value="100",
+        env="pre",
+        operator="146836",
+    ) == "100"
+    assert store.set_calls[-1]["config_key"] == TASK_INTAKE_ROLLOUT_PERCENT_KEY
+
+
+def test_task_intake_rollout_percent_rejects_invalid_values():
+    svc = TaskSettingsService(config=_FakeStore())
+    for invalid in ("", "  ", "-1", "101", "abc", "10.0"):
+        try:
+            svc.set_value(
+                setting_type=TASK_INTAKE_ROLLOUT_PERCENT,
+                value=invalid,
+                env="pre",
+                operator="146836",
+            )
+        except ValueError:
+            pass
+        else:
+            raise AssertionError(f"invalid percent accepted: {invalid!r}")
 
 
 def test_relay_group_viewer_user_ids_rejects_incorrect_access_and_blank_value():

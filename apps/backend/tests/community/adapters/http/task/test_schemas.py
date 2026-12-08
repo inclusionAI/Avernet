@@ -539,11 +539,22 @@ def test_task_settings_dtos_accept_switch_and_value_settings() -> None:
         value="146836,10001",
         env="dev",
     )
+    percent_request = TaskSettingRequestDTO(
+        setting_type="task_intake_rollout_percent",
+        value="50",
+    )
+    percent_state = TaskSettingStateDTO(
+        setting_type="task_intake_rollout_percent",
+        value="50",
+        env="dev",
+    )
 
     assert switch_request.setting_type == "relay_execution"
     assert switch_state.setting_type == "relay_execution"
     assert value_request.value == "146836,10001"
     assert value_state.value == "146836,10001"
+    assert percent_request.value == "50"
+    assert percent_state.value == "50"
 
 
 def test_task_settings_dtos_reject_wrong_setting_payload() -> None:
@@ -559,6 +570,14 @@ def test_task_settings_dtos_reject_wrong_setting_payload() -> None:
         TaskSettingStateDTO(
             setting_type="relay_group_viewer_user_ids", value=" ", env="dev"
         )
+
+
+def test_task_settings_dtos_reject_invalid_rollout_percent() -> None:
+    for percent in ("", "abc", "-1", "101", "10.0"):
+        with pytest.raises(ValidationError):
+            TaskSettingRequestDTO(
+                setting_type="task_intake_rollout_percent", value=percent
+            )
 
 
 def test_task_settings_dtos_reject_unknown_setting_type() -> None:
