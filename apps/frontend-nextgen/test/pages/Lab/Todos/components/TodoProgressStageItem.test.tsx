@@ -5,8 +5,6 @@ import '@testing-library/jest-dom';
 import '@testing-library/jest-dom/jest-globals';
 import { fireEvent, render, screen } from '@testing-library/react';
 
-jest.mock('@umijs/max', () => ({ history: { push: jest.fn() } }));
-
 function stage(overrides: Partial<TodoStageProgress> = {}): TodoStageProgress {
   return {
     stageInstanceId: 'stage-instance-1',
@@ -42,13 +40,18 @@ function stage(overrides: Partial<TodoStageProgress> = {}): TodoStageProgress {
 
 function renderStage(
   currentStage: TodoStageProgress,
-  { isCurrent = true, onExpandStage = jest.fn() } = {},
+  {
+    isCurrent = true,
+    canViewSession = false,
+    ownerBotUserIdMap = {},
+    onExpandStage = jest.fn(),
+  } = {},
 ) {
   const item = (nextStage: TodoStageProgress) => (
     <TodoProgressStageItem
       stage={nextStage}
-      canViewSession={false}
-      ownerBotUserIdMap={{}}
+      canViewSession={canViewSession}
+      ownerBotUserIdMap={ownerBotUserIdMap}
       isCurrent={isCurrent}
       isLast
       onExpandStage={onExpandStage}
@@ -95,6 +98,17 @@ test('轮询返回进度后展示当前版本的全部成果、当前动作和�
   expect(screen.getByText(/最近探测/)).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: '加载子步骤' })).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: '查看子步骤' })).not.toBeInTheDocument();
+});
+
+test('查看会话在新页面打开且不离开待办详情', () => {
+  renderStage(stage({ executorSubjectId: 'bot-1:owner-1', sessionId: 'session-1' }), {
+    canViewSession: true,
+  });
+
+  const link = screen.getByRole('link', { name: '查看会话' });
+  expect(link).toHaveAttribute('href', '/workspace/chat?bot=bot-1%3Aowner-1&session=session-1');
+  expect(link).toHaveAttribute('target', '_blank');
+  expect(link).toHaveAttribute('rel', 'noopener noreferrer');
 });
 
 test('当前阶段详情暂不可用时不展示手动加载按钮', () => {

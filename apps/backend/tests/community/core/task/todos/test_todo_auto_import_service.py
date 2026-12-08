@@ -647,6 +647,48 @@ def test_create_from_rule_keeps_non_member_dima_processor_as_owner() -> None:
     )
 
 
+@pytest.mark.parametrize(
+    ("raw_name", "display_name"),
+    [
+        ("郭科(持续)", "持续"),
+        ("郭科（持续）", "持续"),
+        ("空间外负责人", "空间外负责人"),
+    ],
+)
+def test_create_from_rule_falls_back_to_processor_display_name(
+    raw_name: str,
+    display_name: str,
+) -> None:
+    service, _, _, todos = _service()
+    rule = service.create_rule(
+        name="自动导入",
+        space_id=7,
+        actor_id="user_1",
+        source_container_ids=("W1",),
+        filter_text="all",
+        bot_id="team_1",
+        scheduler_bot_id="scheduler_bot",
+    )
+
+    service.create_todo_from_rule(
+        rule_id=rule.rule_id,
+        title="Imported task",
+        description="Created by an external Agent",
+        source=_source(
+            metadata={
+                "processor_id": "external_owner",
+                "processor_name": raw_name,
+            }
+        ),
+    )
+
+    assert todos.calls[-1]["owner"] == TodoOwnerInput(
+        user_id="external_owner",
+        user_name=display_name,
+    )
+    assert todos.calls[-1]["source"].metadata["processor_name"] == raw_name
+
+
 def test_create_from_rule_preserves_skill_supplied_participants() -> None:
     service, _, _, todos = _service()
     rule = service.create_rule(

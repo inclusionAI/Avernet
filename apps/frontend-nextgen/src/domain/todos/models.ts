@@ -189,6 +189,7 @@ interface TodoArtifactBase {
   executionId: string;
   artifactName: string;
   createdAt: string;
+  stageCode?: string;
 }
 
 export type TodoArtifact =
@@ -503,6 +504,7 @@ export interface TodoProductInteractionPage {
   canSend: boolean;
   blockingInteractionId?: string;
   timeline: TodoProductInteractionTimeline;
+  artifacts?: TodoArtifact[];
 }
 
 export interface CreateTodoProductInteractionInput {

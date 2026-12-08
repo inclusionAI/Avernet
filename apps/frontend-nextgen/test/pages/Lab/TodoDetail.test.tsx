@@ -727,6 +727,28 @@ describe('TodoDetailPage', () => {
     expect(screen.queryByRole('region', { name: '待办验收' })).not.toBeInTheDocument();
   });
 
+  it('超长描述默认收起，可展开或收起详情', async () => {
+    mockedService.loadTodo.mockResolvedValue({
+      ...todo,
+      description: '这是一段需要用户完整阅读的长描述。'.repeat(40),
+    });
+    render(<TodoDetailPage />);
+    const summary = await screen.findByRole('region', { name: '待办概要' });
+    const description = summary.querySelector('p') as HTMLElement;
+    const expand = screen.getByRole('button', { name: '展开详情' });
+
+    expect(expand).toBeInTheDocument();
+    expect(description).toHaveClass('line-clamp-6');
+
+    fireEvent.click(expand);
+    const collapse = screen.getByRole('button', { name: '收起详情' });
+    expect(collapse).toBeInTheDocument();
+    expect(description).not.toHaveClass('line-clamp-6');
+
+    fireEvent.click(collapse);
+    expect(screen.getByRole('button', { name: '展开详情' })).toBeInTheDocument();
+  });
+
   it('使用紧凑产物与互动层级', async () => {
     render(<TodoDetailPage />);
     await screen.findByRole('heading', { name: 'Q3 竞品分析' });

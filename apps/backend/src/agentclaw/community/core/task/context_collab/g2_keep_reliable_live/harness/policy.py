@@ -10,7 +10,7 @@ from ...l4_context_primitives.product_status import StatusEnum
 from .contracts import HarnessActionKind
 
 COLLET_MAX_AGE = timedelta(hours=12)
-WORK_MESSAGES_GRACE = timedelta(minutes=30)
+WORK_MESSAGES_GRACE = timedelta(minutes=10)
 
 
 def creation_window(now: datetime) -> tuple[datetime, datetime]:

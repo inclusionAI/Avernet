@@ -61,7 +61,7 @@ class ColletHarnessRepository(Protocol):
 
     def scan(self, after_id: int, limit: int, now: datetime) -> list[int]: ...
     def history_candidate(self, collet_id: int, now: datetime) -> HarnessAction | None:
-        """Read an unclaimed >30-minute RUNNING Stage without reserving an action.
+        """Read an unclaimed >10-minute RUNNING Stage without reserving an action.
 
         Age uses the dispatch audit, not the human-activity clock. Nonempty
         history consumes no claim, so future ticks can inspect again.

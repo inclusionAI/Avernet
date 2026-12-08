@@ -3,7 +3,6 @@ import type { TodoProgressStageStatus, TodoStageProgress } from '@/domain/todos/
 import { resolveSingleConversationBotTarget } from '@/pages/internal/taskTodoSessionNavigation';
 import { getCollaborationBotConversationUrl } from '@/utils/collaborationSquare';
 import { cn } from '@/utils/cn';
-import { history } from '@umijs/max';
 import { AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, Circle, MessageCircle, RefreshCw, UserRound } from 'lucide-react';
 import { useState } from 'react';
 
@@ -123,14 +122,15 @@ export function TodoProgressStageItem({
           ) : null}
           {conversationUrl ? (
             <Button
-              type="button"
+              asChild
               variant="ghost"
               size="sm"
               className="h-auto gap-1 rounded-md px-1.5 text-xs text-primary hover:bg-primary/10"
-              leftIcon={<MessageCircle className="size-3.5" aria-hidden />}
-              onClick={() => history.push(conversationUrl)}
             >
-              查看会话
+              <a href={conversationUrl} target="_blank" rel="noopener noreferrer">
+                <MessageCircle className="size-3.5" aria-hidden />
+                <span>查看会话</span>
+              </a>
             </Button>
           ) : null}
           {completed && hasSteps && !isCurrent ? (

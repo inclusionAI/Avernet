@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import replace
 from datetime import datetime
 
@@ -436,6 +437,7 @@ class TodoAutoImportService(TodoAutoImportServiceProtocol):
             "source.metadata.processor_name",
             MAX_ACTOR_NAME_LENGTH,
         )
+        processor_display_name = _processor_display_name(processor_name)
         detail = self._require_active_published_bot_team(
             bot_team_id=rule.bot_id,
             space_id=rule.space_id,
@@ -458,7 +460,7 @@ class TodoAutoImportService(TodoAutoImportServiceProtocol):
             ),
             owner=TodoOwnerInput(
                 user_id=processor_id,
-                user_name=processor_name,
+                user_name=processor_display_name,
             ),
             source=replace(source, import_mode="automatic"),
         )
@@ -661,6 +663,16 @@ def _source_updated_at(source: TodoSourceInput) -> datetime:
     except ValueError as exc:
         raise ValidationError("source updated_at is invalid") from exc
     return _aware_datetime(value, "source_updated_at")
+
+
+_PROCESSOR_DISPLAY_NAME_RE = re.compile(r"^(.+)[(（]([^()（）]+)[）)]$")
+
+
+def _processor_display_name(raw: str) -> str:
+    match = _PROCESSOR_DISPLAY_NAME_RE.fullmatch(raw.strip())
+    if match and match.group(2).strip():
+        return match.group(2).strip()
+    return raw.strip()
 
 
 def _process_error_detail(exc: Exception) -> str:

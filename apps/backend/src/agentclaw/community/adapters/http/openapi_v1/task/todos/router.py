@@ -943,6 +943,7 @@ async def list_todo_artifacts(
     request: Request,
     principal: PrincipalDep,
     user_id: str = Query(min_length=1, description=USER_ID_DESCRIPTION),
+    include_history: bool = Query(default=False, description="Include history."),
     service: TodoArtifactQueryServiceProtocol = Injected(
         TodoArtifactQueryServiceProtocol
     ),
@@ -952,6 +953,7 @@ async def list_todo_artifacts(
     records = await service.list_artifacts(
         todo_id=todo_id,
         actor_id=actor_id,
+        include_history=include_history,
     )
     return envelope(
         [TodoArtifactRecordResponse.from_record(record) for record in records],
