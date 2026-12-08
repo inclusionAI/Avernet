@@ -77,20 +77,29 @@ export class RecoveryOwnerCards {
     // A slow old send must not leave a newer revision/terminal state overwritten.
     const latest = await this.required(task.taskId);
     if (latest.ownerRequest?.status === "expired") {
-      await this.rearmExpired(latest);
+      await this.rearmExpired(latest, state !== "disabled" && !failedBeforeDispatch);
     } else if (latest.ownerRequest && this.ownerCardStateKey(latest) !== stateKey) {
       if (depth < 3) await this.syncOwnerCard(latest, id, depth + 1);
       else logRepairEvent("session-recovery", "session_recovery_notification", "owner_card_state_changed", { taskId: task.taskId });
     }
   }
 
-  private async rearmExpired(task: RecoveryStoredTask): Promise<void> {
+  private async cardMayExist(taskId: string, readHistory: () => Promise<boolean>): Promise<boolean> {
+    try { return await readHistory(); }
+    catch (error) {
+      logRepairEvent("session-recovery", "session_recovery_notification", "owner_card_history_unavailable", { taskId, ...repairLogError(error) });
+      return true;
+    }
+  }
+
+  private async rearmExpired(task: RecoveryStoredTask, possiblyDispatched = false): Promise<void> {
     const requestId = task.ownerRequest!.requestId;
     if (!this.deps.tasks.updateOwnerCardExpiry) throw new Error("Expired-card persistence unavailable");
     let rearmed = false;
     await this.deps.tasks.updateOwnerCardExpiry(task.taskId, requestId, async (pending, cardMayExist) => {
-      rearmed = await cardMayExist();
-      if (!rearmed) return undefined;
+      // A late write can leave the card actionable after the previous cleanup was settled.
+      if (!possiblyDispatched && !await this.cardMayExist(task.taskId, cardMayExist)) return undefined;
+      rearmed = true;
       return { requestId, attempts: pending?.attempts ?? 0, generation: (pending?.generation ?? 0) + 1, nextAttemptAt: this.now() };
     });
     if (rearmed) await this.syncExpired(task.taskId, requestId);
@@ -107,7 +116,7 @@ export class RecoveryOwnerCards {
       const claimed = await update.call(this.deps.tasks, taskId, requestId, async (current, cardMayExist) => {
         assertLease();
         if (!current || current.nextAttemptAt > this.now()) return current;
-        const mayExist = await cardMayExist();
+        const mayExist = await this.cardMayExist(taskId, cardMayExist);
         assertLease();
         if (!mayExist) return undefined;
         attempt = current.attempts + 1; generation = current.generation ?? 0;

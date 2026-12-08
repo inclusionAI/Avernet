@@ -256,7 +256,7 @@ it('clears a cleanup row if a worker stopped after recording definite non-dispat
   expect(await f.tasks.schedule.row(expired.taskId)).toBeUndefined();
 });
 
-it('restores a terminal card update after a slow stale create completes', async () => {
+it.each([false, true])('restores a terminal card update after a slow stale create completes (history unavailable: %s)', async historyUnavailable => {
   const f = await fixture(); await f.route(true); const task = waiting(); task.ownerDeadlineAt = Date.now() + RECOVERY_OWNER_WAIT_MS; await f.create(task);
   let resolveSend!: () => void; let started!: () => void;
   let cardEnabled = false;
@@ -271,11 +271,19 @@ it('restores a terminal card update after a slow stale create completes', async 
   await f.tasks.update(task.taskId, current.version, value => expireOwnerWait(value, currentTime, true)!);
   await cards.syncExpired(task.taskId, 'request');
   expect((await f.tasks.find(task.taskId))!.ownerCardExpiryUpdate).toBeUndefined();
+  const updateExpiry = f.tasks.updateOwnerCardExpiry.bind(f.tasks);
+  const historyFailure = vi.fn(async () => { throw new Error('Card history temporarily unavailable'); });
+  if (historyUnavailable) {
+    vi.spyOn(f.tasks, 'updateOwnerCardExpiry').mockImplementation((taskId, requestId, change) =>
+      updateExpiry(taskId, requestId, (pending, cardMayExist) => change(pending,
+        () => historyFailure.mock.calls.length ? cardMayExist() : historyFailure())));
+  }
   resolveSend();
   await vi.waitFor(() => expect(notifier.notifyOwnerRequestExpired).toHaveBeenCalledTimes(2));
   await vi.waitFor(async () => expect((await f.tasks.find(task.taskId))!.ownerCardExpiryUpdate).toBeUndefined());
   expect((await f.tasks.find(task.taskId))!.ownerRequest!.status).toBe('expired');
   expect(cardEnabled).toBe(false);
+  expect(historyFailure).toHaveBeenCalledTimes(historyUnavailable ? 1 : 0);
   expect(await f.tasks.schedule.row(task.taskId)).toBeUndefined();
 });
 
