@@ -2495,13 +2495,14 @@ class TestCanRollback:
         assert reason == "可以回滚"
 
     def test_can_rollback_failed_current_with_success_target(self):
-        """失败回滚：当前 FAILED + 目标 SUCCESS（前驱未被顶替）可以回滚。"""
+        """失败回滚：当前 FAILED（失败前 ONLINE_PUB）+ 目标 SUCCESS（前驱未被顶替）可以回滚。"""
         mock_repo = Mock()
         current_record = _create_mock_record(
             record_id=3,
             status=PublishStatus.FAILED,
             version=3,
             last_pub_id=2,
+            ext={"source_status": PublishStatus.ONLINE_PUB.value},  # online 灰度失败
         )
         target_record = _create_mock_record(
             record_id=2,
@@ -2518,6 +2519,36 @@ class TestCanRollback:
         can_rollback, reason = service.can_rollback(3)
         assert can_rollback is True
         assert reason == "可以回滚"
+
+    def test_can_rollback_verify_failure_not_eligible(self):
+        """试运行部署失败(失败前 source_status=BUILT)不归回滚,走 retry/reset_to_draft。
+
+        verify 与 online 灰度失败的发布单都落 FAILED,但 verify 用独立沙箱、online v1
+        未动,不应回滚(否则 execute_rollback 会在 v1 正常服务时无谓重打它)。
+        """
+        mock_repo = Mock()
+        current_record = _create_mock_record(
+            record_id=3,
+            status=PublishStatus.FAILED,
+            version=3,
+            last_pub_id=2,
+            ext={"source_status": PublishStatus.BUILT.value},  # verify 环境失败
+        )
+        target_record = _create_mock_record(
+            record_id=2,
+            status=PublishStatus.SUCCESS,
+            version=2,
+            ext={"migration_path": "/tmp/build"},
+        )
+
+        mock_repo.get_by_id.side_effect = [current_record, target_record]
+        mock_repo.get_by_last_pub_id.return_value = None
+
+        service = _make_service(bot_publish_repo=mock_repo)
+
+        can_rollback, reason = service.can_rollback(3)
+        assert can_rollback is False
+        assert "试运行失败" in reason
 
     def test_can_rollback_failed_current_rejects_upgraded_target(self):
         """失败回滚目标状态配对校验：current FAILED + target UPGRADED 不允许。"""
@@ -2834,7 +2865,7 @@ class TestRollbackPublish:
             status=PublishStatus.FAILED,
             version=3,
             last_pub_id=2,
-            ext={},
+            ext={"source_status": PublishStatus.ONLINE_PUB.value},  # online 灰度失败
         )
         target_record = _create_mock_record(
             record_id=2,

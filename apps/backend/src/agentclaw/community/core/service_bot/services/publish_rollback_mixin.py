@@ -45,7 +45,9 @@ class PublishRollbackMixin:
         4. 无新版本基于当前版本（版本链未延伸）
         5. 目标版本状态与当前配对：current SUCCESS → target UPGRADED；
            current FAILED → target SUCCESS（避免双 SUCCESS 裂脑）
-        6. 目标版本有构建产物
+        6. 失败回滚(FAILED)要求失败前 source_status == ONLINE_PUB（online 灰度失败），
+           verify 环境失败(source_status=BUILT)走 retry/reset_to_draft 不归回滚
+        7. 目标版本有构建产物
 
         Args:
             publish_id: 发布单 ID
@@ -98,7 +100,20 @@ class PublishRollbackMixin:
                 f"当前 {record.status} 期望目标: {expected_target}"
             )
 
-        # 8. 构建产物校验
+        # 8. 失败回滚范围校验。verify 环境失败与 online 灰度失败的发布单都会落到
+        #    FAILED,但只有 online 灰度失败适用回滚:- verify 失败失败前状态是 BUILT
+        #    (verify 独立沙箱,online v1 未动),走既有 retry/reset_to_draft,不归回滚;
+        #    - online 灰度失败失败前状态是 ONLINE_PUB(v2 已部分上线、部分沙箱已销毁),
+        #    才能把所有实例重打回 v1。失败前状态记录在 ext.source_status。
+        if record.status == PublishStatus.FAILED:
+            source_status = current_ext.get("source_status")
+            if source_status != PublishStatus.ONLINE_PUB.value:
+                return False, (
+                    f"仅 online 灰度发布失败(失败前状态 ONLINE_PUB)支持回滚,"
+                    f"当前失败前状态 {source_status}(试运行失败请走 retry/reset_to_draft)"
+                )
+
+        # 9. 构建产物校验
         target_ext = target.ext or {}
         if not target_ext.get("migration_path") and not target_ext.get("config_artifact"):
             return False, "目标版本缺少构建产物，无法回滚"
