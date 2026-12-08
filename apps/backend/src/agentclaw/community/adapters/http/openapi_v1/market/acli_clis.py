@@ -72,9 +72,9 @@ async def search_acli_market(
 
 
 class ManagedCliAvailability(BaseModel):
-    """Market CLI availability for the authenticated user."""
+    """Market CLI availability for the deployment."""
 
-    visible: bool = Field(description="Whether the user can access the market CLI feature.")
+    visible: bool = Field(description="Whether the market CLI feature is enabled for the deployment.")
 
 
 @router.get("/clis/availability", response_model=Envelope[ManagedCliAvailability])
@@ -83,9 +83,9 @@ async def get_managed_cli_availability(
     principal: Annotated[Principal, Depends(require_principal)],
     config: ManagedCliConfigDep,
 ) -> Envelope[ManagedCliAvailability]:
-    """Report whether market CLI is visible for the authenticated user."""
-    visible = config.is_managed_cli_visible(caller_owner_id(principal))
-    return envelope(ManagedCliAvailability(visible=visible), request)
+    """Report whether market CLI is enabled for the deployment."""
+    caller_owner_id(principal)
+    return envelope(ManagedCliAvailability(visible=config.enabled), request)
 
 
 @router.get(

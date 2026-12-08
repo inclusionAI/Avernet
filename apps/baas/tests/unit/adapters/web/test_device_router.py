@@ -207,13 +207,9 @@ class TestGetDeviceInfo:
                 deploy_config=DeployConfig(
                     docker_image="test-image:v1",
                     ttl_in_minutes=1440,
-                    tc_bot_id="bot-full",
-                    envs={
-                        "PROVIDER_KEY": "secret_value",
-                        "AGENTCLAW_MARKET_CLI_RELEASE": "7:12:verify",
-                    },
+                    envs={"PROVIDER_KEY": "secret_value"},
                 ),
-                metadata={"k": "v", "market_cli_release": {"locator": "untrusted"}},
+                metadata={"k": "v"},
             ),
             err_msg=None,
             creator="admin",
@@ -243,12 +239,7 @@ class TestGetDeviceInfo:
         assert result.data.extra_config.deploy_config is None
         # PRES-4: non-sensitive extra_config fields survive the redaction.
         assert result.data.extra_config.template_uuid == "tpl-full"
-        assert result.data.extra_config.metadata == {
-            "k": "v",
-            "market_cli_release": {"locator": "7:12:verify", "bot_id": "bot-full"},
-        }
-        assert expected.extra_config.metadata["market_cli_release"] == {"locator": "untrusted"}
-        assert "secret_value" not in result.data.model_dump_json()
+        assert result.data.extra_config.metadata == {"k": "v"}
 
     @pytest.mark.asyncio
     async def test_device_failed_status(self) -> None:

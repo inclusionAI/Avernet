@@ -34318,10 +34318,10 @@
         "type": "object"
       },
       "ManagedCliAvailability": {
-        "description": "Market CLI availability for the authenticated user.",
+        "description": "Market CLI availability for the deployment.",
         "properties": {
           "visible": {
-            "description": "Whether the user can access the market CLI feature.",
+            "description": "Whether the market CLI feature is enabled for the deployment.",
             "title": "Visible",
             "type": "boolean"
           }
@@ -34342,7 +34342,7 @@
   "paths": {
     "/openapi/v1/bots/market/clis/availability": {
       "get": {
-        "description": "Report whether market CLI is visible for the authenticated user.",
+        "description": "Report whether market CLI is enabled for the deployment.",
         "operationId": "get_managed_cli_availability_openapi_v1_bots_market_clis_availability_get",
         "responses": {
           "200": {
@@ -34556,7 +34556,7 @@
                 }
               }
             },
-            "description": "Market CLI is disabled for this user or access is forbidden."
+            "description": "Market CLI is disabled for this deployment or access is forbidden."
           },
           "404": {
             "content": {
@@ -35475,7 +35475,7 @@
                 }
               }
             },
-            "description": "Market CLI is disabled for this user or access is forbidden."
+            "description": "Market CLI is disabled for this deployment or access is forbidden."
           },
           "404": {
             "content": {
@@ -107048,7 +107048,7 @@
                 }
               }
             },
-            "description": "Market CLI is disabled for this user or access is forbidden."
+            "description": "Market CLI is disabled for this deployment or access is forbidden."
           },
           "404": {
             "content": {
@@ -107296,7 +107296,7 @@
                 }
               }
             },
-            "description": "Market CLI is disabled for this user or access is forbidden."
+            "description": "Market CLI is disabled for this deployment or access is forbidden."
           },
           "404": {
             "content": {
@@ -107572,7 +107572,7 @@
                 }
               }
             },
-            "description": "Market CLI is disabled for this user or access is forbidden."
+            "description": "Market CLI is disabled for this deployment or access is forbidden."
           },
           "404": {
             "content": {

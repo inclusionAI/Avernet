@@ -114,52 +114,31 @@ def market_cli_availability_unauthenticated():
 
 def _seed_market_cli_disabled(world) -> None:
     _seed_owner(world)
-    world.injector.binder.bind(cfg.ManagedCliConfig, to=cfg.ManagedCliConfig(
-        enabled=False, user_whitelist=["another-user"],
-    ))
-
-
-def _seed_market_cli_whitelisted(world) -> None:
-    _seed_owner(world)
-    world.injector.binder.bind(cfg.ManagedCliConfig, to=cfg.ManagedCliConfig(
-        enabled=False, user_whitelist=[_OWNER_ID],
-    ))
+    world.injector.binder.bind(cfg.ManagedCliConfig, to=cfg.ManagedCliConfig(enabled=False))
 
 
 @endpoint_test(
     method="GET",
     path="/openapi/v1/bots/market/clis/availability",
     scenario="disabled",
-    input=CaseInput(headers=_HEADERS, query_params={"user_id": "another-user"}),
+    input=CaseInput(headers=_HEADERS),
     seed=_seed_market_cli_disabled,
     expect=ExpectSuccess(status=200, json_contains={"data": {"visible": False}}),
 )
 def market_cli_availability_disabled():
-    """A query parameter cannot impersonate a whitelisted user."""
-
-
-@endpoint_test(
-    method="GET",
-    path="/openapi/v1/bots/market/clis/availability",
-    scenario="whitelisted",
-    input=CaseInput(headers=_HEADERS),
-    seed=_seed_market_cli_whitelisted,
-    expect=ExpectSuccess(status=200, json_contains={"data": {"visible": True}}),
-)
-def market_cli_availability_whitelisted():
-    """The caller's verified identity can override the deployment default."""
+    """The probe reports the deployment switch to authenticated callers."""
 
 
 @endpoint_test(
     method="GET",
     path="/openapi/v1/bots/market/clis",
     scenario="disabled",
-    input=CaseInput(headers=_HEADERS, query_params={"user_id": "another-user"}),
+    input=CaseInput(headers=_HEADERS),
     seed=_seed_market_cli_disabled,
     expect=ExpectError(status=403, json_contains={"code": 403000, "message": "Forbidden", "data": None}),
 )
 def market_cli_list_disabled():
-    """The catalog uses the same verified identity as its availability probe."""
+    """The catalog uses the same deployment switch as its availability probe."""
 
 
 @endpoint_test(
@@ -669,23 +648,6 @@ def search_cli_catalog_filters():
 )
 def get_cli_catalog_detail():
     """A canonical code resolves details without a bot."""
-
-
-def _seed_whitelisted_cli_catalog(world) -> None:
-    _seed_cli_catalog(world)
-    _seed_market_cli_whitelisted(world)
-
-
-@endpoint_test(
-    method="GET",
-    path="/openapi/v1/bots/market/clis/{cli_code}",
-    scenario="whitelisted",
-    input=CaseInput(path_params={"cli_code": "inspect-cli"}, headers=_HEADERS),
-    seed=_seed_whitelisted_cli_catalog,
-    expect=ExpectSuccess(status=200, json_contains={"data": {"cli_code": "inspect-cli"}}),
-)
-def get_cli_catalog_whitelisted():
-    """A whitelisted user can use the actual catalog while the switch is off."""
 
 
 @endpoint_test(

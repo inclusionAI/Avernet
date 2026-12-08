@@ -7,15 +7,13 @@ from agentclaw.community.di.modules.config_module import ConfigModule
 
 
 @pytest.mark.parametrize(
-    ("user_config", "user_id", "visible"),
+    ("user_config", "enabled"),
     [
-        ({}, None, True),
-        ({"managed_cli": {"enabled": False}}, "user-1", False),
-        ({"managed_cli": {"enabled": False, "user_whitelist": ["user-1"]}}, "user-1", True),
-        ({"managed_cli": {"enabled": False, "user_whitelist": ["user-1"]}}, None, False),
-        ({"managed_cli": {"enabled": False, "user_whitelist": [""]}}, "", False),
+        ({}, True),
+        ({"managed_cli": {"enabled": True}}, True),
+        ({"managed_cli": {"enabled": False}}, False),
     ],
 )
-def test_managed_cli_visibility_from_deployment_config(monkeypatch, user_config, user_id, visible):
+def test_managed_cli_visibility_from_deployment_config(monkeypatch, user_config, enabled):
     monkeypatch.setattr(config_module, "_user_config", lambda: user_config)
-    assert ConfigModule().managed_cli().is_managed_cli_visible(user_id) is visible
+    assert ConfigModule().managed_cli().model_dump() == {"enabled": enabled}

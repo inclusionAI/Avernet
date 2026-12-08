@@ -1957,15 +1957,14 @@ The following Bot-scoped paths are relative to `/openapi/v1/bots/{bot_id}`.
 Market paths are relative to `/openapi/v1/bots`.
 
 Clients can probe availability before loading the market or the Bot's CLI
-panel. If `managed_cli.enabled` is false, only users in
-`managed_cli.user_whitelist` can query the catalog, read or edit CLI membership,
-list Bot CLIs, request Direct installs or removals, or retry deliveries.
-Other authenticated users receive HTTP `403` with code `403000` on those
-operations. Device bootstrap continues to supply Default CLIs.
+panel. When `managed_cli.enabled` is false, the catalog, CLI membership,
+Bot CLI reads, Direct installs and removals, and delivery retries return
+HTTP `403` with code `403000` to callers who pass the usual access checks. Device bootstrap
+continues to supply Default CLIs.
 
 | Method | Path | Permission | Purpose |
 |---|---|---|---|
-| GET | `/market/clis/availability` | Verified principal | Read `data.visible` for the authenticated user. |
+| GET | `/market/clis/availability` | Verified principal | Read the deployment switch as `data.visible`. |
 | GET | `/market/clis`, `/market/clis/{cli_code}` | Verified principal | List or read public, published CLI entries by bare package code. Lists accept `keyword`, `category`, `sort_by`, `page_no` and `page_size`. |
 | GET | `/skill-sets/{set_id}/clis` | MEMBER | Read the set's CLI members or the Bot's applicable Default supply. |
 | PUT / DELETE | `/skill-sets/{set_id}/clis/{cli_code}` | Explicit MEMBER + edit lock | Add or remove an ordinary member, or restore or exclude Default supply. Changes to effective CLIs are delivered asynchronously. |

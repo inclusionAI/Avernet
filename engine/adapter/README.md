@@ -94,31 +94,6 @@ A missing mount emits
 `market_cli_bot_data_missing` and permits local ACLI operations. Published
 instances use the snapshot selected by Bootloader.
 
-For an offline migration, quiesce the Bot's CLI writers and run the
-[Backfill script](../../apps/backend/scripts/backfill_managed_cli_snapshots.py)
-from the checkout with Python 3.12 or newer:
-
-```sh
-python3 apps/backend/scripts/backfill_managed_cli_snapshots.py \
-  --nas-root /mnt/nas/homes --oss-root /mnt/oss/bot-data --layout arca-nas --dry-run
-```
-
-With `--layout arca-nas`, a home named
-`pre_staff_223492_openclaw_20260401_r5j3w8lv` maps to
-`staff_223492/20260401_r5j3w8lv/cli/draft/openclaw/` under `--oss-root`.
-The script reads the engine from each ARCA home name. Set `--engine`
-to require a specific engine name.
-The default `relative` layout uses matching two-component Bot paths. For
-historical names, pass `--mapping-file` with a JSON object mapping each
-NAS home path to its OSS Bot path, or a CSV with headers `nas_rel,oss_rel`.
-Both paths are relative to their respective roots. The script appends
-`cli/draft/<engine>/` to each destination. Unresolved or duplicate mappings
-block `--clean-legacy` for the entire run. Dry runs build and validate locally,
-with `migrated` counting the snapshots that would be written. A normal run
-skips existing pointers.
-`--force` replaces them from the NAS market ledger, and `--clean-legacy`
-removes the migrated NAS records and artifacts after pointer readback.
-
 ### Personal DWS hosting
 
 See the [hosting contract and recovery diagnostics](src/engine/community/core/dws_hosting/README.md#backlog-and-restart-recovery)
