@@ -1,0 +1,26 @@
+apps/evolution/src/avernet_evolution/bootstrap.py
+  h_7a798d84ef6599 53-54
+apps/evolverun/clawweb/public/modules/clawevolve/server/routes/__tests__/evolve.test.ts
+  h_7a798d84ef6599 26,77-81,799-813
+apps/evolverun/clawweb/public/modules/clawevolve/server/routes/evolve.ts
+  h_7a798d84ef6599 2676-2677,2766-2784,3676
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/__tests__/result-reporter.test.ts
+  h_7a798d84ef6599 38-43
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/index.ts
+  h_7a798d84ef6599 30,54-56
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/result-reporter.ts
+  h_7a798d84ef6599 38,42-43
+apps/frontend-nextgen/src/components/rsi/RsiPanel.tsx
+  h_7a798d84ef6599 37,171-175,218-227,252,255,264,268-270,289-291
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "215445435005ec1c585d5d30adb4a78a4a218129",
+  "prompts": {},
+  "humans": {
+    "h_7a798d84ef6599": {
+      "author": "chongwen.zcw <chongwen.zcw@antfin.com>"
+    }
+  }
+}

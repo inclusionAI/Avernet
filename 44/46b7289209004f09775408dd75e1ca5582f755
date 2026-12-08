@@ -1,0 +1,14 @@
+apps/bcs/scripts/start_bcs_bots.sh
+  h_79ce6ccbd9fd24 585-589
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "4446b7289209004f09775408dd75e1ca5582f755",
+  "prompts": {},
+  "humans": {
+    "h_79ce6ccbd9fd24": {
+      "author": "章梧 <zhangwu.zh@antgroup.com>"
+    }
+  }
+}

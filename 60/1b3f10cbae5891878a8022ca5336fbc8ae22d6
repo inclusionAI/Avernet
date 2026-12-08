@@ -1,0 +1,52 @@
+apps/frontend-nextgen/test/internal/capability-workshop/publishFlow.test.ts
+  s_b4a410c26bfee0::t_b5e963df716054 2-3,149,151-163
+  s_b4a410c26bfee0::t_578028cc0c7710 150
+  s_b4a410c26bfee0::t_96490e406cf4f5 164-165
+apps/frontend-nextgen/src/internal/capability-workshop/components/SkillCard.tsx
+  s_b4a410c26bfee0::t_d300164e0bba2b 249-253
+apps/frontend-nextgen/src/internal/capability-workshop/hooks/useSkillLifecyclePublish.ts
+  s_b4a410c26bfee0::t_d300164e0bba2b 58
+apps/frontend-nextgen/src/internal/capability-workshop/components/WorkshopPage.tsx
+  s_b4a410c26bfee0::t_d300164e0bba2b 434,458-460
+  s_b4a410c26bfee0::t_d3b86b28fad07f 23,34,163-180
+apps/frontend-nextgen/src/internal/capability-workshop/hooks/publishFlow.ts
+  s_b4a410c26bfee0::t_d300164e0bba2b 14-15,211,213-216
+apps/frontend-nextgen/src/internal/capability-workshop/policies/skillPolicy.ts
+  s_b4a410c26bfee0::t_d300164e0bba2b 42
+apps/frontend-nextgen/test/internal/capability-workshop/skillPolicy.test.ts
+  s_b4a410c26bfee0::t_b5e963df716054 34
+apps/frontend-nextgen/src/internal/capability-workshop/mappers/phase2Mapper.ts
+  s_b4a410c26bfee0::t_d300164e0bba2b 167
+apps/frontend-nextgen/src/internal/capability-workshop/dto/phase2Dtos.ts
+  s_b4a410c26bfee0::t_d300164e0bba2b 331,351
+apps/frontend-nextgen/test/internal/capability-workshop/skillMapper.test.ts
+  s_b4a410c26bfee0::t_b5e963df716054 166-172
+apps/frontend-nextgen/test/internal/capability-workshop/SkillCard.test.tsx
+  s_b4a410c26bfee0::t_b5e963df716054 29
+apps/frontend-nextgen/src/internal/capability-workshop/api/SkillLifecycleController.ts
+  s_b4a410c26bfee0::t_b5e963df716054 22
+apps/frontend-nextgen/src/internal/capability-workshop/types.ts
+  s_b4a410c26bfee0::t_d300164e0bba2b 79
+apps/frontend-nextgen/src/internal/capability-workshop/components/PublishModal.tsx
+  s_b4a410c26bfee0::t_d300164e0bba2b 35,91,112-116,164,166-170,255-270
+apps/frontend-nextgen/src/internal/capability-workshop/hooks/useSkillLifecycle.ts
+  s_b4a410c26bfee0::t_d300164e0bba2b 104-107,113
+apps/frontend-nextgen/src/internal/capability-workshop/store/workshopStore.ts
+  s_b4a410c26bfee0::t_d300164e0bba2b 26
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "601b3f10cbae5891878a8022ca5336fbc8ae22d6",
+  "prompts": {},
+  "sessions": {
+    "s_b4a410c26bfee0": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a20d78-0d46-7682-840e-1bc8039aa13a",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    }
+  }
+}

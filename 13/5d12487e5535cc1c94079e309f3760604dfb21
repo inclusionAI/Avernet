@@ -1,0 +1,19 @@
+apps/backend/tests/community/di/test_skills_pool_wiring.py
+  s_dba8d60578801d::t_97473a001993b1 65-67,96,103,113
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "135d12487e5535cc1c94079e309f3760604dfb21",
+  "prompts": {},
+  "sessions": {
+    "s_dba8d60578801d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a232b4-5651-7a21-91d8-8c6500caf5b7",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  }
+}
