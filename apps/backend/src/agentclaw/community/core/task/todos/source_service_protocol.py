@@ -27,6 +27,7 @@ class TodoSourceServiceProtocol(Protocol):
         actor_id: str,
         auth_request: AuthRequestContext,
         project_id: str,
+        space_id: int,
         query: str | None = None,
     ) -> tuple[TodoSourceWorkItem, ...]: ...
 

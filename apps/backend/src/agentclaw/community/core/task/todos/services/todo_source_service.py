@@ -5,6 +5,7 @@ from __future__ import annotations
 import html
 import json
 import re
+from dataclasses import replace
 from typing import Any, Iterable
 
 from injector import inject
@@ -15,11 +16,20 @@ from agentclaw.community.core.task.todos.errors import (
     TodoSourceUnavailableError,
     TodoSourceWorkItemNotFoundError,
 )
+from agentclaw.community.core.repository.protocols.task.todos import (
+    TodoRepositoryProtocol,
+)
+from agentclaw.community.core.spaces.protocols import SpaceAccessServiceProtocol
 from agentclaw.community.core.task.todos.models import (
     MAX_DESCRIPTION_LENGTH,
     MAX_TITLE_LENGTH,
 )
 from agentclaw.community.core.task.todos.source_models import (
+    MAX_TODO_SOURCE_METADATA_JSON_BYTES,
+    MAX_TODO_SOURCE_PARTICIPANTS,
+    MAX_TODO_SOURCE_PARTICIPANT_TEXT_LENGTH,
+    MAX_TODO_SOURCE_URL_LENGTH,
+    TODO_SOURCE_PARTICIPANTS_METADATA_KEY,
     TodoSourceDraft,
     TodoSourceProject,
     TodoSourceWorkItem,
@@ -42,8 +52,15 @@ class TodoSourceService(TodoSourceServiceProtocol):
     """Use the authenticated Human's Dima MCP identity for read-only imports."""
 
     @inject
-    def __init__(self, client: TodoSourceClientProtocol) -> None:
+    def __init__(
+        self,
+        client: TodoSourceClientProtocol,
+        repository: TodoRepositoryProtocol,
+        space_access: SpaceAccessServiceProtocol,
+    ) -> None:
         self._client = client
+        self._repository = repository
+        self._space_access = space_access
 
     def list_projects(
         self,
@@ -68,8 +85,13 @@ class TodoSourceService(TodoSourceServiceProtocol):
         actor_id: str,
         auth_request: AuthRequestContext,
         project_id: str,
+        space_id: int,
         query: str | None = None,
     ) -> tuple[TodoSourceWorkItem, ...]:
+        self._space_access.require_space_member(
+            space_id=space_id,
+            user_id=actor_id,
+        )
         payload = self._call(
             actor_id=actor_id,
             auth_request=auth_request,
@@ -91,7 +113,17 @@ class TodoSourceService(TodoSourceServiceProtocol):
             )
         if not items and not isinstance(payload, (dict, list)):
             raise TodoSourceResponseError("Dima work-item response is not recognizable")
-        return items
+        if not items:
+            return items
+        imported_ids = self._repository.get_imported_source_item_ids(
+            space_id=space_id,
+            source_type="dima",
+            source_item_ids=tuple(item.id for item in items),
+        )
+        return tuple(
+            replace(item, already_imported=item.id in imported_ids)
+            for item in items
+        )
 
     def load_work_item_draft(
         self,
@@ -326,6 +358,26 @@ def _work_item_from_record(
         category=category,
         title=title[:MAX_TITLE_LENGTH],
         status=_text(record, "statusName", "status_name", "status"),
+        priority_name=_text(
+            record,
+            "priorityName",
+            "priority_name",
+            "priority",
+        ),
+        source_url=(
+            (
+                source_url[:MAX_TODO_SOURCE_URL_LENGTH]
+                if (source_url := _text(record, "url", "webUrl", "web_url", "detailUrl"))
+                else None
+            )
+        ),
+        created_at=_text(
+            record,
+            "gmtCreate",
+            "gmt_create",
+            "createdAt",
+            "created_at",
+        ),
         updated_at=_text(
             record,
             "updatedAt",
@@ -459,6 +511,91 @@ def _processor_metadata(detail: dict[str, Any]) -> dict[str, str]:
     return metadata
 
 
+def _participants(detail: dict[str, Any]) -> list[object]:
+    participants = detail.get("participants")
+    if isinstance(participants, dict):
+        for key in ("participants", "items", "list", "members"):
+            nested = participants.get(key)
+            if isinstance(nested, list):
+                return nested
+        return list(participants.values())
+    return participants if isinstance(participants, list) else []
+
+
+def _participant_snapshot(participant: object) -> dict[str, str] | None:
+    if isinstance(participant, dict):
+        user = participant.get("user")
+        record = user if isinstance(user, dict) else participant
+        user_id = _text(
+            record,
+            "userId",
+            "user_id",
+            "employeeNo",
+            "employee_no",
+            "workNo",
+            "work_no",
+            "login",
+        )
+        user_name = _text(
+            record,
+            "displayName",
+            "display_name",
+            "name",
+            "nickName",
+            "nick_name",
+            "realName",
+            "real_name",
+        )
+    elif isinstance(participant, str) and participant.strip():
+        raw_participant = participant.strip()
+        user_id = (
+            raw_participant
+            if raw_participant.isdigit() or raw_participant.upper().startswith("WB")
+            else ""
+        )
+        user_name = raw_participant
+    else:
+        user_id = ""
+        user_name = ""
+    if not user_id and not user_name:
+        return None
+    return {
+        "user_id": user_id[:MAX_TODO_SOURCE_PARTICIPANT_TEXT_LENGTH],
+        "user_name": user_name[:MAX_TODO_SOURCE_PARTICIPANT_TEXT_LENGTH],
+    }
+
+
+def _source_metadata(detail: dict[str, Any]) -> dict[str, str]:
+    """Build the bounded Dima source snapshot used by Todo imports."""
+
+    metadata = _processor_metadata(detail)
+    participants: list[dict[str, str]] = []
+    for participant in _participants(detail):
+        snapshot = _participant_snapshot(participant)
+        if snapshot is not None and snapshot not in participants:
+            participants.append(snapshot)
+        if len(participants) == MAX_TODO_SOURCE_PARTICIPANTS:
+            break
+    while participants:
+        snapshot = dict(metadata)
+        snapshot[TODO_SOURCE_PARTICIPANTS_METADATA_KEY] = json.dumps(
+            participants,
+            ensure_ascii=False,
+            separators=(",", ":"),
+        )
+        encoded = json.dumps(
+            snapshot,
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        ).encode("utf-8")
+        if len(encoded) <= MAX_TODO_SOURCE_METADATA_JSON_BYTES:
+            metadata = snapshot
+            break
+        participants.pop()
+    return metadata
+
+
 def _draft_from_detail(
     detail: dict[str, Any],
     *,
@@ -483,9 +620,6 @@ def _draft_from_detail(
             )
         )
     )
-    status = (
-        item.status if item else _text(detail, "statusName", "status_name", "status")
-    )
     content = ""
     for key in (
         "content",
@@ -499,24 +633,18 @@ def _draft_from_detail(
             content = _plain_text(detail[key])
             if content:
                 break
-    metadata = [f"来源：Dima {category.upper()} {work_item_id}", f"项目：{project_id}"]
-    if status:
-        metadata.append(f"状态：{status}")
-    description = "\n".join(metadata)
-    if content:
-        description = f"{description}\n\n{content}"
     return TodoSourceDraft(
         source_type="dima",
         project_id=project_id,
         work_item_id=work_item_id,
         category=category,
         title=title[:MAX_TITLE_LENGTH],
-        description=description[:MAX_DESCRIPTION_LENGTH],
+        description=content[:MAX_DESCRIPTION_LENGTH],
         source_url=_text(detail, "url", "webUrl", "web_url", "detailUrl"),
         source_updated_at=(
             item.updated_at
             if item
             else _text(detail, "updatedAt", "updated_at", "gmtModified")
         ),
-        metadata=_processor_metadata(detail),
+        metadata=_source_metadata(detail),
     )

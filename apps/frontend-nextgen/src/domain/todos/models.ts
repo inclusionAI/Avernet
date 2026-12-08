@@ -105,6 +105,10 @@ export interface TodoSourceWorkItem {
   title: string;
   status?: string;
   updatedAt?: string;
+  priorityName?: string;
+  sourceUrl?: string;
+  createdAt?: string;
+  alreadyImported?: boolean;
 }
 
 export interface TodoSourceDraft {
@@ -141,6 +145,7 @@ export interface TodoAutoImportRule {
   cronExpression: string;
   timeoutSecs: number;
   status: TodoAutoImportRuleStatus;
+  createdBy: string;
   cursorUpdatedAt?: string;
   createdAt: string;
   updatedAt: string;
@@ -238,6 +243,7 @@ export interface TodoRecord {
   collabContextId?: string;
   sourceType?: TodoSourceType;
   sourceImportMode?: TodoSourceImportMode;
+  sourceMetadata?: TodoSourceMetadata;
   completedAt?: string;
   createdAt: string;
   updatedAt: string;
@@ -354,7 +360,6 @@ export type TodoProgressStageStatus =
 export interface TodoProgressStep {
   stepId: string;
   name: string;
-  status: TodoProgressStageStatus;
   detail: string;
   occurredAt?: string;
 }

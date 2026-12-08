@@ -12,6 +12,7 @@ from agentclaw.community.adapters.http.task.router import router
 from agentclaw.community.core.task.task_dispatch.task_settings import (
     HARNESS_POLLER,
     RELAY_EXECUTION,
+    RELAY_GROUP_VIEWER_USER_IDS,
     SEARCH_SKILL,
     SKILL_REPORT,
     TaskSettingsServiceProtocol,
@@ -21,9 +22,11 @@ from agentclaw.community.core.task.task_dispatch.task_settings import (
 class _FakeTaskSettingsService:
     """Record task-setting reads and return one configured state."""
 
-    def __init__(self, enabled: bool) -> None:
+    def __init__(self, enabled: bool, value: str = "146836") -> None:
         self.enabled = enabled
+        self.value = value
         self.get_calls: list[tuple[str, str]] = []
+        self.set_calls: list[tuple[str, str, str]] = []
 
     def is_enabled(self, setting_type: str) -> bool:
         return self.enabled
@@ -31,6 +34,10 @@ class _FakeTaskSettingsService:
     def get_enabled(self, *, setting_type: str, env: str) -> bool:
         self.get_calls.append((setting_type, env))
         return self.enabled
+
+    def get_value(self, *, setting_type: str, env: str) -> str:
+        self.get_calls.append((setting_type, env))
+        return self.value
 
     def set_enabled(
         self,
@@ -40,7 +47,20 @@ class _FakeTaskSettingsService:
         env: str,
         operator: str | None = None,
     ) -> bool:
-        raise AssertionError("GET /settings must not mutate settings")
+        self.set_calls.append((setting_type, str(enabled), operator or ""))
+        return enabled
+
+    def set_value(
+        self,
+        *,
+        setting_type: str,
+        value: str,
+        env: str,
+        operator: str | None = None,
+    ) -> str:
+        self.set_calls.append((setting_type, value, operator or ""))
+        self.value = value
+        return value
 
 
 class _TaskSettingsModule(Module):
@@ -75,7 +95,52 @@ def test_get_task_settings_lists_all_supported_switches():
     assert payload["code"] == 200000
     states = payload["data"]
     by_type = {state["setting_type"]: state for state in states}
-    assert set(by_type) == {SEARCH_SKILL, SKILL_REPORT, HARNESS_POLLER, RELAY_EXECUTION}
-    assert all(state["enabled"] is True for state in states)
+    assert set(by_type) == {
+        SEARCH_SKILL, SKILL_REPORT, HARNESS_POLLER, RELAY_EXECUTION,
+        RELAY_GROUP_VIEWER_USER_IDS,
+    }
+    assert all(state["enabled"] is True for state in states if state["setting_type"] != RELAY_GROUP_VIEWER_USER_IDS)
     assert {state["env"] for state in states} == {env for _setting, env in service.get_calls}
     assert service.get_calls
+    assert service.set_calls == []
+
+
+@pytest.mark.unit
+def test_post_task_setting_sets_relay_group_viewer_ids():
+    service = _FakeTaskSettingsService(enabled=True)
+    response = _client(service).post(
+        "/api/v1/collaboration/tasks/settings",
+        json={
+            "setting_type": RELAY_GROUP_VIEWER_USER_IDS,
+            "value": "146836,10001",
+        },
+    )
+
+    assert response.status_code == 200, response.text
+    payload = response.json()
+    assert payload["data"] == {
+        "setting_type": RELAY_GROUP_VIEWER_USER_IDS,
+        "value": "146836,10001",
+        "env": payload["data"]["env"],
+    }
+    assert service.set_calls == [
+        (RELAY_GROUP_VIEWER_USER_IDS, "146836,10001", "id-1")
+    ]
+
+
+@pytest.mark.unit
+def test_post_task_setting_updates_switch():
+    service = _FakeTaskSettingsService(enabled=False)
+    response = _client(service).post(
+        "/api/v1/collaboration/tasks/settings",
+        json={"setting_type": RELAY_EXECUTION, "enabled": True},
+    )
+
+    assert response.status_code == 200, response.text
+    response_data = response.json()["data"]
+    assert response_data == {
+        "setting_type": RELAY_EXECUTION,
+        "enabled": True,
+        "env": response_data["env"],
+    }
+    assert service.set_calls == [(RELAY_EXECUTION, "True", "id-1")]

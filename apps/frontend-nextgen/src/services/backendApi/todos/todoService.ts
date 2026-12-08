@@ -368,14 +368,19 @@ function mapSourceProject(dto: TodoSourceProjectDto, path: string): TodoSourcePr
 }
 
 function mapSourceWorkItem(dto: TodoSourceWorkItemDto, path: string): TodoSourceWorkItem {
-  return {
+  const workItem: TodoSourceWorkItem = {
     id: requiredText(dto.id, path, dto),
     projectId: requiredText(dto.project_id, path, dto),
     category: sourceCategory(dto.category, path, dto),
     title: requiredText(dto.title, path, dto),
-    status: typeof dto.status === 'string' && dto.status.trim() ? dto.status : undefined,
-    updatedAt: typeof dto.updated_at === 'string' && dto.updated_at.trim() ? dto.updated_at : undefined,
+    alreadyImported: dto.already_imported === true,
   };
+  if (typeof dto.status === 'string' && dto.status.trim()) workItem.status = dto.status;
+  if (typeof dto.updated_at === 'string' && dto.updated_at.trim()) workItem.updatedAt = dto.updated_at;
+  if (typeof dto.priority_name === 'string' && dto.priority_name.trim()) workItem.priorityName = dto.priority_name;
+  if (typeof dto.source_url === 'string' && dto.source_url.trim()) workItem.sourceUrl = dto.source_url;
+  if (typeof dto.created_at === 'string' && dto.created_at.trim()) workItem.createdAt = dto.created_at;
+  return workItem;
 }
 
 function mapSourceDraft(dto: TodoSourceDraftDto, path: string): TodoSourceDraft {
@@ -428,6 +433,7 @@ function mapAutoImportRule(dto: TodoAutoImportRuleDto, path: string): TodoAutoIm
     cronExpression: requiredText(dto.cron_expression, path, dto),
     timeoutSecs: positiveInteger(dto.timeout_secs, path, dto),
     status: dto.status,
+    createdBy: requiredText(dto.created_by, path, dto),
     cursorUpdatedAt:
       typeof dto.cursor_updated_at === 'string' && dto.cursor_updated_at.trim() ? dto.cursor_updated_at : undefined,
     createdAt: requiredText(dto.created_at, path, dto),
@@ -440,9 +446,14 @@ export async function loadTodoSourceProjects(): Promise<TodoSourceProject[]> {
   return unwrap(await listTodoSourceProjects(), path).map((item) => mapSourceProject(item, path));
 }
 
-export async function loadTodoSourceWorkItems(projectId: string, query?: string): Promise<TodoSourceWorkItem[]> {
+export async function loadTodoSourceWorkItems(
+  projectId: string,
+  options: { spaceId: number; query?: string },
+): Promise<TodoSourceWorkItem[]> {
   const path = TODO_ENDPOINTS.dimaWorkItems(projectId);
-  return unwrap(await listTodoSourceWorkItems(projectId, query), path).map((item) => mapSourceWorkItem(item, path));
+  return unwrap(await listTodoSourceWorkItems(projectId, options), path).map((item) =>
+    mapSourceWorkItem(item, path),
+  );
 }
 
 export async function loadTodoSourceDraft(projectId: string, workItemId: string): Promise<TodoSourceDraft> {

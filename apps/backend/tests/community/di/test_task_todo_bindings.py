@@ -469,6 +469,8 @@ def test_task_todo_bindings_resolve_source_client_and_service():
                     MCPCenterPlugin: center,
                     Annotated[HttpClient, QUALIFIER_GENERAL]: http,
                     TodoDimaSourceConfig: TodoDimaSourceConfig(),
+                    TodoRepositoryProtocol: object(),
+                    SpaceAccessServiceProtocol: object(),
                 }
             ),
         ]

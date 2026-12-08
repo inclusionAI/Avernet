@@ -633,7 +633,7 @@ def list_dima_projects_forbidden():
     scenario="list_project_work_items",
     input=CaseInput(
         path_params={"project_id": "dima-project-1"},
-        query_params={**QUERY, "query": "Import"},
+        query_params={**QUERY, "space_id": _SPACE_ID, "query": "Import"},
         headers=_principal_headers(),
     ),
     seed=_bind_source_world,
@@ -664,7 +664,7 @@ def list_dima_work_items_ok():
     scenario="wrong_user",
     input=CaseInput(
         path_params={"project_id": "dima-project-1"},
-        query_params={"user_id": "someone-else"},
+        query_params={"user_id": "someone-else", "space_id": _SPACE_ID},
         headers=_principal_headers(),
     ),
     seed=_bind_source_world,

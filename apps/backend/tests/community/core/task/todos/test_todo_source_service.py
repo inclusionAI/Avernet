@@ -12,6 +12,9 @@ from agentclaw.community.core.task.todos.errors import (
     TodoSourceUnavailableError,
     TodoSourceWorkItemNotFoundError,
 )
+from agentclaw.community.core.task.todos.source_models import (
+    normalize_todo_source_metadata,
+)
 from agentclaw.community.core.task.todos.services.todo_source_service import (
     TodoSourceService,
 )
@@ -38,13 +41,37 @@ def _request(*, actor_id: str | None = "149844") -> AuthRequestContext:
     )
 
 
+class _Repository:
+    def __init__(self) -> None:
+        self.calls: list[dict[str, Any]] = []
+        self.imported_ids: set[str] = set()
+
+    def get_imported_source_item_ids(self, **kwargs: Any) -> set[str]:
+        self.calls.append(kwargs)
+        return self.imported_ids & set(kwargs["source_item_ids"])
+
+
+class _SpaceAccess:
+    def __init__(self) -> None:
+        self.calls: list[dict[str, Any]] = []
+
+    def require_space_member(self, **kwargs: Any) -> None:
+        self.calls.append(kwargs)
+
+
 def _service(
     responses: dict[str, object],
     *,
     client: _SourceClient | None = None,
-) -> tuple[TodoSourceService, _SourceClient]:
+) -> tuple[TodoSourceService, _SourceClient, _Repository]:
     client = client or _SourceClient(responses)
-    return TodoSourceService(client), client
+    repository = _Repository()
+    service = TodoSourceService(
+        client=client,
+        repository=repository,
+        space_access=_SpaceAccess(),
+    )
+    return service, client, repository
 
 
 def _mcp_text(value: object) -> dict[str, object]:
@@ -54,7 +81,7 @@ def _mcp_text(value: object) -> dict[str, object]:
 
 
 def test_lists_projects_and_preserves_numeric_project_ids() -> None:
-    service, client = _service(
+    service, client, _ = _service(
         {
             "queryUserSpaceAndProject": _mcp_text(
                 {
@@ -96,7 +123,7 @@ def test_lists_projects_and_preserves_numeric_project_ids() -> None:
 
 
 def test_valid_empty_project_payload_returns_empty_tuple() -> None:
-    service, _ = _service(
+    service, _, _ = _service(
         {"queryUserSpaceAndProject": _mcp_text({"data": [], "total": 0})}
     )
 
@@ -104,7 +131,7 @@ def test_valid_empty_project_payload_returns_empty_tuple() -> None:
 
 
 def test_lists_and_filters_req_task_and_bug_work_items() -> None:
-    service, client = _service(
+    service, client, _ = _service(
         {
             "queryUserWorkItemList": _mcp_text(
                 {
@@ -113,7 +140,10 @@ def test_lists_and_filters_req_task_and_bug_work_items() -> None:
                             "workitemId": "2026112000000000001",
                             "subject": "支付需求",
                             "workitemCategory": "Req",
+                            "priorityName": "中",
                             "statusName": "处理中",
+                            "gmtCreate": "2026-11-20 08:00:00",
+                            "url": "https://dima.example/work-item/1",
                         },
                         {
                             "workItemId": "2026112000000000002",
@@ -135,17 +165,73 @@ def test_lists_and_filters_req_task_and_bug_work_items() -> None:
         actor_id="149844",
         auth_request=_request(),
         project_id="P00000000001",
+        space_id=10,
         query="支付",
     )
 
     assert [(item.id, item.category, item.title) for item in items] == [
         ("2026112000000000001", "req", "支付需求")
     ]
+    work_item = items[0]
+    assert work_item.priority_name == "中"
+    assert work_item.created_at == "2026-11-20 08:00:00"
+    assert work_item.source_url == "https://dima.example/work-item/1"
+    assert work_item.already_imported is False
     assert client.calls[0]["arguments"] == {"projectId": "P00000000001"}
 
 
+def test_marks_work_items_already_imported_in_requested_space() -> None:
+    service, _, repository = _service(
+        {
+            "queryUserWorkItemList": _mcp_text(
+                {
+                    "data": {
+                        "reqList": [
+                            {
+                                "workitemId": "2026112000000000001",
+                                "subject": "未导入需求",
+                                "workitemCategory": "Req",
+                            }
+                        ],
+                        "bugList": [
+                            {
+                                "workitemId": "2026112000000000002",
+                                "subject": "已导入缺陷",
+                                "workitemCategory": "Bug",
+                            }
+                        ],
+                    }
+                }
+            )
+        }
+    )
+    repository.imported_ids = {"2026112000000000002"}
+
+    items = service.list_work_items(
+        actor_id="149844",
+        auth_request=_request(),
+        project_id="P00000000001",
+        space_id=10,
+    )
+
+    assert [(item.id, item.already_imported) for item in items] == [
+        ("2026112000000000001", False),
+        ("2026112000000000002", True),
+    ]
+    assert repository.calls == [
+        {
+            "space_id": 10,
+            "source_type": "dima",
+            "source_item_ids": (
+                "2026112000000000001",
+                "2026112000000000002",
+            ),
+        }
+    ]
+
+
 def test_lists_workspace_work_items_with_dima_workspace_filter() -> None:
-    service, client = _service(
+    service, client, _ = _service(
         {"queryUserWorkItemList": _mcp_text({"data": {"reqList": []}})}
     )
 
@@ -154,6 +240,7 @@ def test_lists_workspace_work_items_with_dima_workspace_filter() -> None:
             actor_id="149844",
             auth_request=_request(),
             project_id="W26001113566",
+            space_id=10,
         )
         == ()
     )
@@ -161,7 +248,7 @@ def test_lists_workspace_work_items_with_dima_workspace_filter() -> None:
 
 
 def test_loads_editable_draft_and_strips_basic_html() -> None:
-    service, client = _service(
+    service, client, _ = _service(
         {
             "queryWorkItemDetail": _mcp_text(
                 {
@@ -176,6 +263,16 @@ def test_loads_editable_draft_and_strips_basic_html() -> None:
                         "userId": "149844",
                         "displayName": "张三",
                     },
+                    "participants": [
+                        {
+                            "userId": "149845",
+                            "displayName": "李四",
+                        },
+                        {
+                            "userId": "149846",
+                            "displayName": "王五",
+                        },
+                    ],
                 }
             )
         }
@@ -190,19 +287,62 @@ def test_loads_editable_draft_and_strips_basic_html() -> None:
 
     assert draft.category == "bug"
     assert draft.title == "登录缺陷"
-    assert draft.description == (
-        "来源：Dima BUG 2026112000000000003\n"
-        "项目：P00000000001\n"
-        "状态：处理中\n\n"
-        "第一行\n第二行"
-    )
+    assert draft.description == "第一行\n第二行"
     assert draft.source_url == "https://dima.example/work-item/3"
     assert draft.source_updated_at == "2026-11-20T12:00:00Z"
     assert draft.metadata == {
         "processor_id": "149844",
         "processor_name": "张三",
+        "participants_json": (
+            '[{"user_id":"149845","user_name":"李四"},'
+            '{"user_id":"149846","user_name":"王五"}]'
+        ),
     }
     assert client.calls[0]["arguments"] == {"workItemId": "2026112000000000003"}
+
+
+def test_loads_editable_draft_bounds_participant_snapshot() -> None:
+    service, _, _ = _service(
+        {
+            "queryWorkItemDetail": _mcp_text(
+                {
+                    "workitemId": "2026112000000000003",
+                    "subject": "长期协作需求",
+                    "content": "需求正文",
+                    "processor": {
+                        "userId": "149844",
+                        "displayName": "张三",
+                    },
+                    "participants": [
+                        {
+                            "userId": str(900000 + index),
+                            "displayName": "测" * 64,
+                        }
+                        for index in range(32)
+                    ],
+                }
+            )
+        }
+    )
+
+    draft = service.load_work_item_draft(
+        actor_id="149844",
+        auth_request=_request(),
+        project_id="P00000000001",
+        work_item_id="2026112000000000003",
+    )
+
+    normalized_metadata = normalize_todo_source_metadata(draft.metadata)
+    encoded = json.dumps(
+        normalized_metadata,
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+    ).encode("utf-8")
+    participants = json.loads(normalized_metadata["participants_json"])
+
+    assert len(participants) < 32
+    assert len(encoded) <= 4096
 
 
 @pytest.mark.parametrize(
@@ -214,14 +354,14 @@ def test_loads_editable_draft_and_strips_basic_html() -> None:
     ],
 )
 def test_preserves_source_client_errors(error: Exception) -> None:
-    service, _ = _service({}, client=_SourceClient({}, error=error))
+    service, _, _ = _service({}, client=_SourceClient({}, error=error))
 
     with pytest.raises(type(error), match=str(error)):
         service.list_projects(actor_id="149844", auth_request=_request())
 
 
 def test_normalizes_unknown_client_failures() -> None:
-    service, _ = _service(
+    service, _, _ = _service(
         {},
         client=_SourceClient({}, error=RuntimeError("transport failed")),
     )
@@ -232,14 +372,14 @@ def test_normalizes_unknown_client_failures() -> None:
 
 @pytest.mark.parametrize("raw", ["not json", 42])
 def test_rejects_malformed_source_payload(raw: object) -> None:
-    service, _ = _service({"queryUserSpaceAndProject": raw})
+    service, _, _ = _service({"queryUserSpaceAndProject": raw})
 
     with pytest.raises(TodoSourceResponseError):
         service.list_projects(actor_id="149844", auth_request=_request())
 
 
 def test_missing_work_item_is_not_found() -> None:
-    service, _ = _service(
+    service, _, _ = _service(
         {"queryWorkItemDetail": _mcp_text({"data": {"id": "different"}})}
     )
 
@@ -253,7 +393,7 @@ def test_missing_work_item_is_not_found() -> None:
 
 
 def test_rejects_dima_business_error_response() -> None:
-    service, _ = _service(
+    service, _, _ = _service(
         {
             "queryUserSpaceAndProject": _mcp_text(
                 {"success": False, "errorMsg": "permission denied", "data": None}

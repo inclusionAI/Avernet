@@ -63,6 +63,10 @@ remove the legacy Template API, add BotTeam-specific tables or columns, or
 backfill historical rows. Product-facing `bot_team_id` and `revision_id` map to
 the existing `template_id` and `template_version_id` fields; those physical names
 are intentionally retained and are not exposed by the BotTeam facade.
+Reads and use remain Space-member behavior; updating and archiving a BotTeam
+are creator-owned. Archive is rejected while any enabled automatic
+Dima import rule still selects that BotTeam; existing Todos and disabled rules are
+not affected.
 
 `TodoProductCreationServiceProtocol` and `TodoProductCreationService` provide the
 shared Bot/BotTeam creation and runtime start seam. A BotTeam Todo pins the selected
@@ -299,11 +303,14 @@ a duplicate Todo in the same TeamClaw Space. The same source item may be
 imported independently into another TeamClaw Space.
 
 `source_metadata_json` stores a bounded, whitelisted JSON snapshot of useful
-Dima fields such as `processor_id` and `processor_name`, plus the product-owned
+Dima fields such as `processor_id`, `processor_name`, and the optional
+`participants_json` participant snapshot, plus the product-owned
 manual/automatic import-mode snapshot. The internal import-mode key is removed
 when the source binding is projected back into domain metadata. Source metadata
 does not participate in duplicate identity and does not update automatically
-after import. A manual Dima batch import uses the Human-selected batch owner.
+after import. Manual Dima import keeps `description` constrained to the Dima
+work-item content and does not prepend source, project, or status lines.
+A manual Dima batch import uses the Human-selected batch owner.
 An automatic Dima import requires `processor_id` and `processor_name` and binds
 that source processor as the Todo owner, even when the processor is not yet a
 member of the target Space; missing processor identity fails that item instead
@@ -315,14 +322,26 @@ unique constraint closes concurrent-import races; an import conflict returns
 `409` with `data.existing_todo_id`. This binding is an import snapshot only. It
 does not introduce Dima status write-back.
 
+Manual Dima source listing is also Space-aware. The browser request supplies the
+selected TeamClaw Space with `space_id`; the service validates that membership,
+then returns bounded selection facts from the authenticated Human's Dima list:
+priority, source URL, creation time, status, and an `already_imported` flag for
+that Space. The product UI disables already-imported rows instead of hiding
+them, so users can see why an item cannot be selected. Processor/owner/executor
+are intentionally not per-row fields in this picker: `queryUserWorkItemList`
+returns the logged-in Human's processing items, while executor and batch owner
+are selected once for the whole import dialog.
+
 Automatic Dima import is configuration and progress persistence, not an
-in-process scheduler. Backend stores Human-owned rules, one monotonic
+in-process scheduler. Backend stores rules with a recorded creator, one monotonic
 `cursor_updated_at`, and an idempotent checkpoint for each
-`(rule, container, item, source_updated_at)` source version. Rule creation, owner
-listing, and updates remain Human owner-scoped. Execution is tenant-scoped: any
+`(rule, container, item, source_updated_at)` source version. Rule listing is
+Space-member scoped: everyone in a Space can view that Space's automations, while
+editing and enable/disable remain creator-owned and creation validates Space
+membership. Execution is tenant-scoped: any
 authenticated caller, including an application-only Bot caller, may list enabled
 rules, read rule detail and progress, create a Todo through a rule, and write a
-checkpoint. `created_by` is audit identity, not imported-Todo ownership or an execution
+checkpoint. `created_by` is audit and editing identity, not imported-Todo ownership or an execution
 permission. Each rule keeps two Bot roles separate: `bot_id` is the Space-eligible
 Bot assigned to imported Todos, while `scheduler_bot_id` is a Bot available in the
 current Space and selected to execute the scheduled automation. The service

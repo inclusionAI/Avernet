@@ -25,7 +25,6 @@ function stage(overrides: Partial<TodoStageProgress> = {}): TodoStageProgress {
       {
         stepId: 'step-1',
         name: '已完成需求范围确认',
-        status: 'completed',
         detail: '',
         occurredAt: '2026-11-30T02:00:00Z',
       },
@@ -77,14 +76,12 @@ test('轮询返回进度后展示当前版本的全部成果、当前动作和�
         {
           stepId: 'step-1',
           name: '已完成需求范围确认',
-          status: 'completed',
           detail: '',
           occurredAt: '2026-11-30T02:00:00Z',
         },
         {
           stepId: 'step-2',
           name: '已完成核心代码编写',
-          status: 'completed',
           detail: '',
           occurredAt: '2026-11-30T02:40:00Z',
         },
@@ -152,7 +149,6 @@ test('点击历史阶段后详情返回时立即展开子步骤', () => {
         {
           stepId: 'step-history',
           name: '历史阶段已完成',
-          status: 'completed',
           detail: '',
         },
       ],

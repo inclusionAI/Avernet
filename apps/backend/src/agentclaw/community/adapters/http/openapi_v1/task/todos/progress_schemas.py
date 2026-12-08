@@ -32,7 +32,6 @@ class TodoProgressStepResponse(BaseModel):
 
     step_id: str = Field(description="Stable persisted projection identity.")
     name: str = Field(description="Concise step summary.")
-    status: TodoProgressStageStatusSchema = Field(description="Sub-step state.")
     detail: str = Field(description="Bounded model-generated progress summary.")
     occurred_at: str | None = Field(
         default=None,
@@ -143,7 +142,6 @@ class TodoStageProgressResponse(BaseModel):
                 TodoProgressStepResponse(
                     step_id=step.step_id,
                     name=step.name,
-                    status=step.status.value,
                     detail=step.detail,
                     occurred_at=step.occurred_at,
                 )

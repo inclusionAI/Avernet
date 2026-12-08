@@ -102,6 +102,29 @@ class TodoTemplateStateConflictError(Conflict):
     """The requested Todo template mutation is illegal in its current state."""
 
 
+class TodoBotTeamEditForbiddenError(Forbidden):
+    """Only the Bot team creator may update that Bot team."""
+
+    def __init__(self, detail: str = "Only creator may edit Bot team") -> None:
+        super().__init__(detail)
+
+
+class TodoBotTeamArchiveForbiddenError(Forbidden):
+    """Only the Bot team creator may archive that Bot team."""
+
+    def __init__(self, detail: str = "Only creator may archive Bot team") -> None:
+        super().__init__(detail)
+
+
+class TodoBotTeamAutoImportUseError(Conflict):
+    """An enabled automatic Dima import rule still selects this Bot team."""
+
+    def __init__(
+        self, detail: str = "Bot team is used by enabled auto import"
+    ) -> None:
+        super().__init__(detail)
+
+
 class TodoProductInteractionInFlightError(Conflict):
     """One interaction is already sending or awaiting a delivery decision."""
 

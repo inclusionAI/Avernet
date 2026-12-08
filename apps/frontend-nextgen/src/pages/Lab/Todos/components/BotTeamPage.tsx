@@ -13,13 +13,14 @@ import { botTeamEditorFromDetail, formatBotTeamDateTime } from './bot-team/botTe
 
 interface BotTeamPageProps {
   spaceId?: number;
+  currentUserId?: string;
   bots: TodoBotOption[];
   owners: TodoOwner[];
   onBack: () => void;
   onChanged?: () => void;
 }
 
-export function BotTeamPage({ spaceId, bots, owners, onBack, onChanged }: BotTeamPageProps) {
+export function BotTeamPage({ spaceId, currentUserId, bots, owners, onBack, onChanged }: BotTeamPageProps) {
   const [teams, setTeams] = useState<BotTeamRecord[]>([]);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -141,12 +142,15 @@ export function BotTeamPage({ spaceId, bots, owners, onBack, onChanged }: BotTea
       headerAlign: 'end',
       cell: (team) => (
         <div className="flex justify-end gap-1" onClick={(event) => event.stopPropagation()}>
-          <Button variant="ghost" size="icon" aria-label={`编辑 ${team.name}`} onClick={() => void openTeam(team, 'edit')}>
-            <Pencil className="size-3.5" aria-hidden />
-          </Button>
+          {currentUserId === team.createdBy ? (
+            <Button variant="ghost" size="icon" aria-label={`编辑 ${team.name}`} onClick={() => void openTeam(team, 'edit')}>
+              <Pencil className="size-3.5" aria-hidden />
+            </Button>
+          ) : null}
+          {currentUserId === team.createdBy ? (
           <ConfirmDialog
             title="归档 Bot 小队"
-            description={`归档「${team.name}」后不能再用于新待办，已有待办不受影响。`}
+            description={`归档「${team.name}」后不能再用于新待办，已有待办不受影响；若已关联启用中的周期导入，会被拒绝。`}
             confirmText="归档"
             confirmVariant="destructive"
             onConfirm={() => archive(team)}
@@ -155,6 +159,7 @@ export function BotTeamPage({ spaceId, bots, owners, onBack, onChanged }: BotTea
               <Archive className="size-3.5" aria-hidden />
             </Button>
           </ConfirmDialog>
+          ) : null}
         </div>
       ),
     },
@@ -169,7 +174,11 @@ export function BotTeamPage({ spaceId, bots, owners, onBack, onChanged }: BotTea
         loading={saving}
         onChange={setEditor}
         onBack={() => setEditor(null)}
-        onEdit={() => setEditor((current) => (current ? { ...current, mode: 'edit' } : current))}
+        onEdit={
+          currentUserId && editor.createdBy && currentUserId === editor.createdBy
+            ? () => setEditor((current) => (current ? { ...current, mode: 'edit' } : current))
+            : undefined
+        }
         onSave={async () => {
           if (!spaceId || !editor.name.trim() || editor.nodes.length === 0) return;
           if (editor.nodes.some((node) => !node.name.trim() || !node.code.trim() || node.botIds.length === 0)) return;
