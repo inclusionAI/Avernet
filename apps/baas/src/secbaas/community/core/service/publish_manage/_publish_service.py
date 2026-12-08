@@ -3059,8 +3059,10 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
                     # Do not destroy a device that still has live sessions. The
                     # update would kill those sessions and strand their queued
                     # work; fail this device attempt and restore its previous
-                    # status so the running sessions can finish. A later publish
-                    # attempt can retry once the device is idle.
+                    # status so the running sessions can finish. This FAILED
+                    # result is terminal for the device and schedules no
+                    # automatic retry; a later publish attempt can retry once
+                    # the device is idle.
                     if drain_error is not None:
                         logger.error(
                             f"Device {device_record.id} drain check failed; "
@@ -3094,7 +3096,8 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
                         )
                     except Exception:  # noqa: BLE001 - do not turn a deferred update into a retry/destroy
                         logger.exception(
-                            "Failed to restore device %s status after deferred update",
+                            "Failed to restore device %s status after deferred update; "
+                            "device may remain UPDATING and needs manual reconciliation",
                             device_record.id,
                         )
                     try:
@@ -3108,7 +3111,8 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
                         )
                     except Exception:  # noqa: BLE001 - the batch still fails closed below
                         logger.exception(
-                            "Failed to mark record %s FAILED after deferred update",
+                            "Failed to mark record %s FAILED after deferred update; "
+                            "publish record needs manual reconciliation",
                             record.id,
                         )
                     failed += 1
@@ -4134,7 +4138,9 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
             device_id: Device internal ID (used to look up device_uuid)
 
         Returns:
-            Count of active sessions, or 0 on error (graceful degradation)
+            Count of active sessions, or ``None`` when the device or session
+            store cannot be read. Callers must fail closed and must not treat
+            ``None`` as an idle device.
         """
         try:
             # Import here to avoid circular imports

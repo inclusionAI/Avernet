@@ -2427,6 +2427,186 @@ class TestExecuteUpdateBatch:
         assert "drain state unavailable" in failed_call["result_message"]
 
     @pytest.mark.asyncio
+    async def test_update_batch_drain_unknown_state_keeps_device_available(self):
+        from secbaas.community.api.device_manage import DeviceStatus
+
+        svc = _make_service()
+        pub = _make_publish_record(extra_config={"target_bot_id": 2})
+        bot = _make_bot_record()
+        target_bot = _make_bot_record(id=2, extra_config={})
+        svc._bot_repo.get_by_id.return_value = target_bot
+
+        batch = _make_batch_record()
+        device = _make_device(id=10, status=DeviceStatus.ACTIVE.value)
+        record = MagicMock()
+        record.id = 1
+        record.device_id = 10
+        svc._publish_record_repo.list_by_publish_id_and_batch_id.return_value = [record]
+        svc._device_repo.get_by_ids.return_value = {10: device}
+
+        # success=False without timeout_reached means the drain probe could not
+        # establish that the device was idle. That is still an unknown state and
+        # must fail closed instead of replacing the running device.
+        drain_result = DrainResult(
+            success=False,
+            sessions_remaining=0,
+            duration_seconds=0.0,
+            timeout_reached=False,
+        )
+        with patch.object(
+            svc, "_drain_device", new_callable=AsyncMock, return_value=drain_result
+        ):
+            svc._device_service.update_device = AsyncMock()
+            with patch(
+                "secbaas.community.core.service.publish_manage._publish_service.get_current_env",
+                return_value="test",
+            ):
+                result = await svc._execute_update_batch(
+                    "t",
+                    1,
+                    batch,
+                    30,
+                    "op",
+                    publish_record=pub,
+                    bot_record=bot,
+                )
+
+        assert result.success is False
+        assert result.failed_count == 1
+        svc._device_service.update_device.assert_not_awaited()
+        svc._device_repo.update_device.assert_not_called()
+        statuses = [
+            call.kwargs["status"]
+            for call in svc._device_repo.update_status_by_device_uuid.call_args_list
+        ]
+        assert statuses == [
+            DeviceStatus.UPDATING.value,
+            DeviceStatus.ACTIVE.value,
+        ]
+        failed_call = svc._publish_record_repo.update_result.call_args.kwargs
+        assert failed_call["result_status"] == "FAILED"
+        assert "drain state unavailable" in failed_call["result_message"]
+
+    @pytest.mark.asyncio
+    async def test_update_batch_restore_status_failure_still_fails_closed(self):
+        from secbaas.community.api.device_manage import DeviceStatus
+
+        svc = _make_service()
+        pub = _make_publish_record(extra_config={"target_bot_id": 2})
+        bot = _make_bot_record()
+        target_bot = _make_bot_record(id=2, extra_config={})
+        svc._bot_repo.get_by_id.return_value = target_bot
+
+        batch = _make_batch_record()
+        device = _make_device(id=10, status=DeviceStatus.ACTIVE.value)
+        record = MagicMock()
+        record.id = 1
+        record.device_id = 10
+        svc._publish_record_repo.list_by_publish_id_and_batch_id.return_value = [record]
+        svc._device_repo.get_by_ids.return_value = {10: device}
+        # The UPDATING write succeeds, but restoring the previous status fails.
+        svc._device_repo.update_status_by_device_uuid.side_effect = [
+            None,
+            RuntimeError("status store unavailable"),
+        ]
+
+        drain_result = DrainResult(
+            success=False,
+            sessions_remaining=1,
+            duration_seconds=5.0,
+            timeout_reached=True,
+        )
+        with patch.object(
+            svc, "_drain_device", new_callable=AsyncMock, return_value=drain_result
+        ):
+            svc._device_service.update_device = AsyncMock()
+            with patch(
+                "secbaas.community.core.service.publish_manage._publish_service.get_current_env",
+                return_value="test",
+            ):
+                result = await svc._execute_update_batch(
+                    "t",
+                    1,
+                    batch,
+                    30,
+                    "op",
+                    publish_record=pub,
+                    bot_record=bot,
+                )
+
+        assert result.success is False
+        assert result.failed_count == 1
+        svc._device_service.update_device.assert_not_awaited()
+        svc._device_repo.update_device.assert_not_called()
+        assert svc._device_repo.update_status_by_device_uuid.call_count == 2
+        # A failed status restore must not turn the deferred update into a
+        # retry/destroy path: the record is still marked FAILED.
+        svc._publish_record_repo.update_result.assert_called_once()
+        failed_call = svc._publish_record_repo.update_result.call_args.kwargs
+        assert failed_call["result_status"] == "FAILED"
+
+    @pytest.mark.asyncio
+    async def test_update_batch_mark_record_failed_write_failure_still_fails_closed(
+        self,
+    ):
+        from secbaas.community.api.device_manage import DeviceStatus
+
+        svc = _make_service()
+        pub = _make_publish_record(extra_config={"target_bot_id": 2})
+        bot = _make_bot_record()
+        target_bot = _make_bot_record(id=2, extra_config={})
+        svc._bot_repo.get_by_id.return_value = target_bot
+
+        batch = _make_batch_record()
+        device = _make_device(id=10, status=DeviceStatus.ACTIVE.value)
+        record = MagicMock()
+        record.id = 1
+        record.device_id = 10
+        svc._publish_record_repo.list_by_publish_id_and_batch_id.return_value = [record]
+        svc._device_repo.get_by_ids.return_value = {10: device}
+        svc._publish_record_repo.update_result.side_effect = RuntimeError(
+            "record store unavailable"
+        )
+
+        drain_result = DrainResult(
+            success=False,
+            sessions_remaining=0,
+            duration_seconds=0.0,
+            timeout_reached=False,
+        )
+        with patch.object(
+            svc, "_drain_device", new_callable=AsyncMock, return_value=drain_result
+        ):
+            svc._device_service.update_device = AsyncMock()
+            with patch(
+                "secbaas.community.core.service.publish_manage._publish_service.get_current_env",
+                return_value="test",
+            ):
+                result = await svc._execute_update_batch(
+                    "t",
+                    1,
+                    batch,
+                    30,
+                    "op",
+                    publish_record=pub,
+                    bot_record=bot,
+                )
+
+        assert result.success is False
+        assert result.failed_count == 1
+        svc._device_service.update_device.assert_not_awaited()
+        svc._device_repo.update_device.assert_not_called()
+        statuses = [
+            call.kwargs["status"]
+            for call in svc._device_repo.update_status_by_device_uuid.call_args_list
+        ]
+        assert statuses == [
+            DeviceStatus.UPDATING.value,
+            DeviceStatus.ACTIVE.value,
+        ]
+        svc._publish_record_repo.update_result.assert_called_once()
+
+    @pytest.mark.asyncio
     async def test_update_device_failed_status(self):
         from secbaas.community.api.device_manage import DeviceStatus
 
