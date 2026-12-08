@@ -1,11 +1,152 @@
 //! Connect request lifecycle and listing.
 use super::*;
+use tracing::debug;
 
 /// Bot↔Bot creation stores a generated reverse row for the second directed
 /// edge. It is not an independent request from the peer and must not be exposed
 /// as one. A genuine peer-initiated request has `created_by == from_id`.
 fn is_internal_reverse_connect(request: &PermissionRequest) -> bool {
     request.request_kind == RequestKind::Connect && request.created_by != request.from_id
+}
+
+impl DbConnectService {
+    async fn connect_visibility(
+        &self,
+        caller: &str,
+        to_bot: &str,
+        caller_kind: ActorKind,
+        cfg: &bcs_domain::edge_permission::BotActorConfig,
+        same_owner: bool,
+        request_auth: Option<&RequestAuthHeaders>,
+    ) -> ServiceResult<String> {
+        // Apply the same policy to new requests and pending notification retries.
+        // Bots collaborate under `visibility`; humans add under `user_visibility`
+        // (mirrors /bots/search viewer-kind selection). `visibility=private`
+        // blocks bot→bot collaboration; `user_visibility=private` blocks human→bot
+        // add. The bot-facing `visibility` no longer gates human callers, so a
+        // `visibility=private` + `user_visibility=public` bot stays human-addable.
+        if cfg.status == "hidden" {
+            return Err(ServiceError::BotHidden(to_bot.to_string()));
+        }
+        if caller_kind == ActorKind::Bot && !same_owner && is_private_visibility(&cfg.visibility) {
+            return Err(ServiceError::PrivateBotCannotCollaborate);
+        }
+        if caller_kind == ActorKind::Human && !same_owner && is_private_visibility(&cfg.user_visibility) {
+            return Err(ServiceError::Forbidden(format!(
+                "bot '{to_bot}' is not human-addable"
+            )));
+        }
+
+        if caller_kind == ActorKind::Human && !same_owner && normalize_policy_value(&cfg.user_visibility) == "protected" {
+            let user_friend_scope = bot_friend_ext_view_scope_user_friend_deps(&cfg.friend_ext);
+            if !user_friend_scope.is_empty()
+                && !self
+                    .actor_department_matches_friend_scope(caller, &user_friend_scope, request_auth)
+                    .await
+            {
+                return Err(ServiceError::Forbidden(format!(
+                    "caller '{caller}' is not within target bot '{to_bot}' friend scope"
+                )));
+            }
+        }
+        if caller_kind == ActorKind::Bot && !same_owner && normalize_policy_value(&cfg.visibility) == "protected" {
+            let agent_friend_scope = bot_friend_ext_view_scope_agent_friend_deps(&cfg.friend_ext);
+            if !agent_friend_scope.is_empty()
+                && !self
+                    .actor_department_matches_friend_scope(caller, &agent_friend_scope, request_auth)
+                    .await
+            {
+                return Err(ServiceError::Forbidden(format!(
+                    "bot owner '{caller}' is not within target bot '{to_bot}' friend scope"
+                )));
+            }
+        }
+
+        // Dispatch on the caller-appropriate visibility: bots on `visibility`,
+        // humans on `user_visibility`. The matching `private` case is rejected
+        // above for that kind, so only public/protected reach here in practice.
+        Ok(if same_owner {
+            "protected".to_owned()
+        } else if caller_kind == ActorKind::Human {
+            normalize_policy_value(&cfg.user_visibility)
+        } else {
+            normalize_policy_value(&cfg.visibility)
+        })
+    }
+
+    /// Shared idempotent result for a request that is already Approved.
+    ///
+    /// A delayed Human approval retry must not resurrect a friendship that was
+    /// revoked in the meantime, so the legacy mirror is only written when the
+    /// live friend edge still exists.
+    async fn approved_connect_result(&self, req: &PermissionRequest) -> ServiceResult<Vec<u64>> {
+        if actor_kind_of(&req.from_id) == ActorKind::Human
+            && !self
+                .edge_grants
+                .has_friend_edge(&req.from_id, &req.to_id, &self.env)
+                .await
+        {
+            return Ok(vec![]);
+        }
+        self.writeback_add_friendship(&req.from_id, &req.to_id).await?;
+        Ok(req.edge_id.into_iter().collect())
+    }
+
+    /// Outcome when the conditional Pending → Approved claim lost a race to a
+    /// cancel/reject (or a concurrent approve).
+    async fn approval_lost_race(
+        &self,
+        request_id: &str,
+        decider: &str,
+    ) -> ServiceResult<Vec<u64>> {
+        let current = self
+            .requests
+            .get(request_id, &self.env)
+            .await
+            .ok_or_else(|| ServiceError::FriendRequestNotFound(request_id.to_string()))?;
+        match current.status {
+            RequestStatus::Approved => self.approved_connect_result(&current).await,
+            RequestStatus::Rejected | RequestStatus::Cancelled => {
+                Err(ServiceError::CannotAcceptRejected)
+            }
+            RequestStatus::Pending => Err(ServiceError::InternalError(format!(
+                "approve claim for '{request_id}' by '{decider}' matched no row"
+            ))),
+        }
+    }
+
+    /// Cancel every still-Pending Connect request between the pair (both
+    /// directions). Used by both self-removal and Owner-initiated removal so
+    /// an unfriend never leaves undecidable rows that block a fresh re-apply.
+    ///
+    /// Each row is transitioned with the same conditional Pending → Cancelled
+    /// CAS as `cancel`, so a concurrent approval that already won is preserved
+    /// and its friendship edge is never silently orphaned. A lost transition is
+    /// a no-op (the peer decision owns the terminal state).
+    async fn clear_pending_connects_between(&self, a: &str, b: &str) -> ServiceResult<()> {
+        for (from, to) in [(a, b), (b, a)] {
+            for req in self.find_pending_connect(from, to).await? {
+                let transitioned = self
+                    .requests
+                    .decide(
+                        req.request_id.as_str(),
+                        &self.env,
+                        RequestStatus::Pending,
+                        RequestStatus::Cancelled,
+                        "system",
+                        Some("cancelled by unfriend"),
+                    )
+                    .await?;
+                if !transitioned {
+                    debug!(
+                        request_id = %req.request_id,
+                        "pending connect already decided before unfriend cleanup"
+                    );
+                }
+            }
+        }
+        Ok(())
+    }
 }
 
 #[async_trait]
@@ -73,6 +214,13 @@ impl ConnectService for DbConnectService {
                 .filter(|request| !is_internal_reverse_connect(request))
                 .map(|request| request.request_id.clone())
                 .collect();
+            // A genuine same-direction pending request means the caller is
+            // re-applying. Retry the owner notification in that case: a single
+            // transient notification failure (empty recipients resolution or a
+            // backend intake rejection) must not be frozen forever — without a
+            // retry the pending request deadlocks with nobody able to approve
+            // it.
+            let resend_forward = !request_ids.is_empty();
             if request_ids.is_empty() {
                 // A peer creating in the opposite direction finds our generated
                 // reverse mirror. Return the original logical request instead
@@ -90,6 +238,46 @@ impl ConnectService for DbConnectService {
                     "pending connect pair has no user-authored request".to_string(),
                 ));
             }
+            // A policy change must not turn a persisted request into an API
+            // error, but it must prevent another approval reminder.
+            let should_notify = resend_forward && matches!(
+                self.connect_visibility(caller, to_bot, caller_kind, &cfg, same_owner, request_auth.as_ref())
+                    .await.as_deref(),
+                Ok("public" | "protected"),
+            );
+            if should_notify {
+                // Best-effort retry of the owner notification. The
+                // returned status stays Pending regardless of the transport
+                // outcome (Spec §12.3: a notification failure must not fail the
+                // friend request), so a repeated create acts as a fresh
+                // notification attempt instead of a silent no-op. Reuse the
+                // stored pending row's message (the reason the owner sees) so a
+                // retry with a different/absent body still reproduces the
+                // original request intent.
+                let retry_message = pending
+                    .iter()
+                    .find(|request| !is_internal_reverse_connect(request))
+                    .and_then(|request| request.message.as_deref());
+                if let Err(error) = self
+                    .emit_friend_connect_notification(
+                        FriendConnectNotificationKind::ApprovalRequested,
+                        request_ids.clone(),
+                        caller,
+                        to_bot,
+                        self.target_notification_recipients(to_bot, &cfg).await,
+                        retry_message,
+                        request_auth.clone(),
+                    )
+                    .await
+                {
+                    warn!(
+                        error = %error,
+                        request_ids = ?request_ids,
+                        target_bot_id = %to_bot,
+                        "friend connect notification resend (dedup) failed; continuing without it"
+                    );
+                }
+            }
             return Ok(ConnectResult {
                 request_ids,
                 edge_ids: vec![],
@@ -98,48 +286,9 @@ impl ConnectService for DbConnectService {
             });
         }
 
-        // 5. Existing visibility/status gates.
-        // Bots collaborate under `visibility`; humans add under `user_visibility`
-        // (mirrors /bots/search viewer-kind selection). `visibility=private`
-        // blocks bot→bot collaboration; `user_visibility=private` blocks human→bot
-        // add. The bot-facing `visibility` no longer gates human callers, so a
-        // `visibility=private` + `user_visibility=public` bot stays human-addable.
-        if cfg.status == "hidden" {
-            return Err(ServiceError::BotHidden(to_bot.to_string()));
-        }
-        if caller_kind == ActorKind::Bot && !same_owner && is_private_visibility(&cfg.visibility) {
-            return Err(ServiceError::PrivateBotCannotCollaborate);
-        }
-        if caller_kind == ActorKind::Human && !same_owner && is_private_visibility(&cfg.user_visibility) {
-            return Err(ServiceError::Forbidden(format!(
-                "bot '{to_bot}' is not human-addable"
-            )));
-        }
-
-        if caller_kind == ActorKind::Human && !same_owner && normalize_policy_value(&cfg.user_visibility) == "protected" {
-            let user_friend_scope = bot_friend_ext_view_scope_user_friend_deps(&cfg.friend_ext);
-            if !user_friend_scope.is_empty()
-                && !self
-                    .actor_department_matches_friend_scope(caller, &user_friend_scope, request_auth.as_ref())
-                    .await
-            {
-                return Err(ServiceError::Forbidden(format!(
-                    "caller '{caller}' is not within target bot '{to_bot}' friend scope"
-                )));
-            }
-        }
-        if caller_kind == ActorKind::Bot && !same_owner && normalize_policy_value(&cfg.visibility) == "protected" {
-            let agent_friend_scope = bot_friend_ext_view_scope_agent_friend_deps(&cfg.friend_ext);
-            if !agent_friend_scope.is_empty()
-                && !self
-                    .actor_department_matches_friend_scope(caller, &agent_friend_scope, request_auth.as_ref())
-                    .await
-            {
-                return Err(ServiceError::Forbidden(format!(
-                    "bot owner '{caller}' is not within target bot '{to_bot}' friend scope"
-                )));
-            }
-        }
+        let collab_visibility = self
+            .connect_visibility(caller, to_bot, caller_kind, &cfg, same_owner, request_auth.as_ref())
+            .await?;
 
         let friend_strategy = normalize_policy_value(&cfg.friend_check_in_strategy);
         let dept_free_auto_approved = friend_strategy == "dept_free"
@@ -147,14 +296,6 @@ impl ConnectService for DbConnectService {
                 .caller_department_matches_friend_allowlist(caller, &cfg, request_auth.as_ref())
                 .await;
         let needs_approval = !(same_owner || friend_strategy == "open" || dept_free_auto_approved);
-        // Dispatch on the caller-appropriate visibility: bots on `visibility`,
-        // humans on `user_visibility`. The matching `private` case is rejected
-        // above for that kind, so only public/protected reach here in practice.
-        let collab_visibility = if same_owner { "protected".to_string() } else if caller_kind == ActorKind::Human {
-            normalize_policy_value(&cfg.user_visibility)
-        } else {
-            normalize_policy_value(&cfg.visibility)
-        };
         match collab_visibility.as_str() {
             "public" | "protected" => {
                 if needs_approval {
@@ -282,20 +423,11 @@ impl ConnectService for DbConnectService {
             registry.collaboration_owner(&[req.from_id.clone(), req.to_id.clone()]).await?;
         }
 
-        // Only pending requests can be approved.
+        // Only pending requests can be approved. Historical approval is not
+        // evidence of a current friendship (a delayed Human retry must not
+        // undo revoke), so the shared helper re-checks the live edge.
         if req.status == RequestStatus::Approved {
-            // Historical approval is not evidence of a current friendship.
-            // In particular, a delayed Human mirror retry must not undo revoke.
-            if actor_kind_of(&req.from_id) == ActorKind::Human
-                && !self.edge_grants.has_friend_edge(&req.from_id, &req.to_id, &self.env).await
-            {
-                return Ok(vec![]);
-            }
-            // Idempotent: return existing edge ids (if any). Also backfill the
-            // legacy friendship row — pairs approved before the reverse-sync
-            // shipped have no bcs_friendships mirror (INSERT is idempotent).
-            self.writeback_add_friendship(&req.from_id, &req.to_id).await?;
-            return Ok(req.edge_id.into_iter().collect());
+            return self.approved_connect_result(&req).await;
         }
         if req.status != RequestStatus::Pending {
             return Err(ServiceError::CannotAcceptRejected);
@@ -315,52 +447,20 @@ impl ConnectService for DbConnectService {
         let caller_kind = actor_kind_of(&caller);
         let target_kind = actor_kind_of(&to_bot);
 
-        // Build the edge(s) ONLY (no snapshot request rows — the pending row
-        // is decided in place below, avoiding duplicate request records).
-        let (edge_ids, _default_refs) = self
-            .build_connect_edges(&caller, &to_bot, caller_kind, target_kind)
-            .await?;
-
-        // Decide the original pending FORWARD row approved + backfill edge.
-        let forward_edge = edge_ids.first().cloned();
-        if let Some(eid) = forward_edge.as_ref() {
-            self.requests
-                .backfill_edge_id(req.request_id.as_str(), &self.env, *eid)
-                .await?;
-        }
-        self.requests
-            .decide(
-                req.request_id.as_str(),
-                &self.env,
-                RequestStatus::Approved,
-                decider,
-                None,
-            )
-            .await?;
-
-        // §4.1: a single accept on a Bot↔Bot connect approves BOTH requests
-        // together. If this is a Bot↔Bot connect, find the reverse pending
-        // request (to_bot→caller) and approve it + backfill the reverse edge.
-        if caller_kind == ActorKind::Bot && target_kind == ActorKind::Bot {
-            let reverse_edge = edge_ids.get(1).cloned();
-            let reverse_pending = self.find_pending_connect(&to_bot, &caller).await?;
-            for r in reverse_pending {
-                if let Some(eid) = reverse_edge.as_ref() {
-                    self.requests
-                        .backfill_edge_id(r.request_id.as_str(), &self.env, *eid)
-                        .await?;
-                }
-                self.requests
-                    .decide(
-                        r.request_id.as_str(),
-                        &self.env,
-                        RequestStatus::Approved,
-                        decider,
-                        None,
-                    )
-                    .await?;
-            }
-        }
+        self.profiles.ensure_default_profile(&to_bot, &self.env).await?;
+        let target_default = self.default_profile_id_of(&to_bot).await?;
+        let reverse_default = if caller_kind == ActorKind::Bot && target_kind == ActorKind::Bot {
+            self.profiles.ensure_default_profile(&caller, &self.env).await?;
+            Some(self.default_profile_id_of(&caller).await?)
+        } else {
+            None
+        };
+        let Some(edge_ids) = self.requests
+            .approve_connect(&req, decider, target_default, reverse_default)
+            .await?
+        else {
+            return self.approval_lost_race(&req.request_id, decider).await;
+        };
 
         // 11b: best-effort friend-auth-sync grant trigger (manual approve,
         // human→bot). The inbound principal (owner doing the approving) is
@@ -428,15 +528,36 @@ impl ConnectService for DbConnectService {
             return Ok(());
         }
 
-        self.requests
+        let transitioned = self
+            .requests
             .decide(
                 req.request_id.as_str(),
                 &self.env,
+                RequestStatus::Pending,
                 RequestStatus::Rejected,
                 decider,
                 reason.as_deref(),
             )
             .await?;
+        if !transitioned {
+            // Approval won the race after our read: surface that instead of
+            // overwriting the Approved row with Rejected.
+            let current = self
+                .requests
+                .get(&req.request_id, &self.env)
+                .await
+                .ok_or_else(|| {
+                    ServiceError::FriendRequestNotFound(req.request_id.to_string())
+                })?;
+            return match current.status {
+                RequestStatus::Approved => Err(ServiceError::CannotRejectAccepted),
+                RequestStatus::Rejected | RequestStatus::Cancelled => Ok(()),
+                RequestStatus::Pending => Err(ServiceError::InternalError(format!(
+                    "reject claim for '{}' matched no row",
+                    req.request_id
+                ))),
+            };
+        }
 
         // §4.1: Bot↔Bot — reject the reverse pending request too.
         if actor_kind_of(&req.from_id) == ActorKind::Bot
@@ -447,10 +568,13 @@ impl ConnectService for DbConnectService {
                 .find_pending_connect(&req.to_id, &req.from_id)
                 .await?;
             for r in reverse_pending {
+                // Conditional too: a peer that already decided keeps its
+                // terminal state.
                 self.requests
                     .decide(
                         r.request_id.as_str(),
                         &self.env,
+                        RequestStatus::Pending,
                         RequestStatus::Rejected,
                         decider,
                         reason.as_deref(),
@@ -492,15 +616,43 @@ impl ConnectService for DbConnectService {
         // The trait passes only request_id; use the request's own `created_by`
         // as the decider (the original requester is the one withdrawing).
         let decider = req.created_by.as_str();
-        self.requests
+        let transitioned = self
+            .requests
             .decide(
                 req.request_id.as_str(),
                 &self.env,
+                RequestStatus::Pending,
                 RequestStatus::Cancelled,
                 decider,
                 Some("cancelled by caller"),
             )
             .await?;
+        if !transitioned {
+            // Approval/rejection won the race after our read. Never overwrite
+            // an Approved row with Cancelled (the edge would survive the
+            // request's terminal state).
+            let current = self
+                .requests
+                .get(&req.request_id, &self.env)
+                .await
+                .ok_or_else(|| {
+                    ServiceError::FriendRequestNotFound(req.request_id.to_string())
+                })?;
+            return match current.status {
+                RequestStatus::Cancelled | RequestStatus::Rejected => Ok(()),
+                RequestStatus::Approved => Err(ServiceError::InvalidOperation {
+                    message: format!(
+                        "cancel: request {} is approved (cancel not allowed; use revoke_friend)",
+                        req.request_id
+                    ),
+                    request_id: Some(req.request_id.to_string()),
+                }),
+                RequestStatus::Pending => Err(ServiceError::InternalError(format!(
+                    "cancel claim for '{}' matched no row",
+                    req.request_id
+                ))),
+            };
+        }
 
         // Bot↔Bot: cancel the reverse pending request as well.
         if actor_kind_of(&req.from_id) == ActorKind::Bot
@@ -511,10 +663,12 @@ impl ConnectService for DbConnectService {
                 .find_pending_connect(&req.to_id, &req.from_id)
                 .await?;
             for r in reverse_pending {
+                // Conditional: keep a peer decision that already landed.
                 self.requests
                     .decide(
                         r.request_id.as_str(),
                         &self.env,
+                        RequestStatus::Pending,
                         RequestStatus::Cancelled,
                         decider,
                         Some("cancelled by caller"),
@@ -541,6 +695,10 @@ impl ConnectService for DbConnectService {
         target: &str,
         request_auth: Option<RequestAuthHeaders>,
     ) -> ServiceResult<Vec<u64>> {
+        // Cancel pending requests before scanning edges: a winning approval
+        // has already committed its edges when its Pending CAS can no longer win.
+        self.clear_pending_connects_between(caller, target).await?;
+
         // D12 friend edges are `grant_ref_id == target.default` (caller→target)
         // or `grant_ref_id == caller.default` (target→caller, Bot↔Bot). Revoke
         // exactly those friend edges; leave other (profile/rules) edges alone.
@@ -648,6 +806,8 @@ impl ConnectService for DbConnectService {
         // the token transitions nothing and returns an empty set, so two
         // interleaved removals cannot each revoke one direction and both
         // notify (review 4693070938).
+        self.clear_pending_connects_between(first, second).await?;
+
         let mut candidates: Vec<u64> = Vec::new();
         if let Some(second_default) = self
             .edge_grants

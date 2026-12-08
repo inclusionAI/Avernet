@@ -149,7 +149,9 @@ class OwnerHandoffRepository(OwnerHandoffRepositoryProtocol):
         request_key,
         administrators,
     ):
-        with self._db.orm_session() as db:
+        # Keep the approval precheck and freeze under the same write lock.
+        # The SQLite plugin reserves the writer before the first read.
+        with self._db.transactional_orm_session() as db:
             bot = self._bot(db, bot_pk)
             prior = (
                 self._query(db)

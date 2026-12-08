@@ -28,7 +28,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use async_trait::async_trait;
 use bcs_domain::edge_permission::{
-    BotActorConfig, EdgeGrant, EdgeStatus, GrantKind, PermissionProfile, PermissionRequest,
+    BotActorConfig, EdgeGrant, EdgeStatus, GrantKind, OriginatorPolicyType, PermissionProfile, PermissionRequest,
     ProfileStatus, RequestKind, RequestStatus,
 };
 use bcs_service_api::port::repo::edge_grant::{FriendIdsPage, FriendListQuery};
@@ -187,6 +187,31 @@ impl MemoryEdgeGrantStore {
             grants: RwLock::new(Vec::new()),
             next_edge_id: AtomicU64::new(0),
         }
+    }
+
+    fn upsert_locked(&self, grants: &mut Vec<EdgeGrant>, grant: EdgeGrant) -> u64 {
+        let existing = grants.iter_mut().find(|existing| {
+            existing.from_id == grant.from_id
+                && existing.to_id == grant.to_id
+                && existing.env == grant.env
+                && existing.grant_kind == grant.grant_kind
+                && existing.grant_ref_id == grant.grant_ref_id
+        });
+        if let Some(existing) = existing {
+            // Upsert parity with the SQL store: the conflicting row is
+            // refreshed in place and keeps its id, so a re-add after a
+            // revoke reactivates the revoked edge (unfriend → refriend →
+            // active) instead of returning the stale revoked row id.
+            let edge_id = existing.edge_id;
+            existing.rules = grant.rules;
+            existing.status = grant.status;
+            existing.originator_policy_type = grant.originator_policy_type;
+            existing.originator_policy_data = grant.originator_policy_data;
+            return edge_id;
+        }
+        let edge_id = next_id(&self.next_edge_id);
+        grants.push(EdgeGrant { edge_id, ..grant });
+        edge_id
     }
 
     async fn default_profile_id(&self, bot_id: &str, env: &str) -> Option<u64> {
@@ -380,28 +405,7 @@ impl EdgeGrantRepoPort for MemoryEdgeGrantStore {
 
     async fn insert_grant(&self, grant: EdgeGrant) -> ServiceResult<u64> {
         let mut grants = self.grants.write().await;
-        let existing = grants.iter_mut().find(|existing| {
-            existing.from_id == grant.from_id
-                && existing.to_id == grant.to_id
-                && existing.env == grant.env
-                && existing.grant_kind == grant.grant_kind
-                && existing.grant_ref_id == grant.grant_ref_id
-        });
-        if let Some(existing) = existing {
-            // Upsert parity with the SQL store: the conflicting row is
-            // refreshed in place and keeps its id, so a re-add after a
-            // revoke reactivates the revoked edge (unfriend → refriend →
-            // active) instead of returning the stale revoked row id.
-            let edge_id = existing.edge_id;
-            existing.rules = grant.rules;
-            existing.status = grant.status;
-            existing.originator_policy_type = grant.originator_policy_type;
-            existing.originator_policy_data = grant.originator_policy_data;
-            return Ok(edge_id);
-        }
-        let edge_id = next_id(&self.next_edge_id);
-        grants.push(EdgeGrant { edge_id, ..grant });
-        Ok(edge_id)
+        Ok(self.upsert_locked(&mut grants, grant))
     }
 
     async fn revoke_grant(&self, edge_id: u64, env: &str) -> ServiceResult<()> {
@@ -445,12 +449,17 @@ impl EdgeGrantRepoPort for MemoryEdgeGrantStore {
 #[derive(Default)]
 pub struct MemoryPermissionRequestStore {
     requests: RwLock<Vec<PermissionRequest>>,
+    edge_grants: Option<Arc<MemoryEdgeGrantStore>>,
     clock: MonotonicClock,
 }
 
 impl MemoryPermissionRequestStore {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    pub fn with_edge_grants(edge_grants: Arc<MemoryEdgeGrantStore>) -> Self {
+        Self { edge_grants: Some(edge_grants), ..Self::default() }
     }
 
     async fn list(
@@ -568,23 +577,98 @@ impl PermissionRequestRepoPort for MemoryPermissionRequestStore {
         &self,
         request_id: &str,
         env: &str,
+        expected: RequestStatus,
         status: RequestStatus,
         decided_by: &str,
         decision_reason: Option<&str>,
-    ) -> ServiceResult<()> {
+    ) -> ServiceResult<bool> {
         let timestamp = self.clock.next();
         let mut requests = self.requests.write().await;
         if let Some(request) = requests
             .iter_mut()
             .find(|request| request.request_id == request_id && request.env == env)
         {
+            if request.status != expected {
+                return Ok(false);
+            }
             request.status = status;
-            request.decided_by = Some(decided_by.to_string());
-            request.decision_reason = decision_reason.map(str::to_string);
-            request.decided_at = Some(timestamp);
+            let terminal = matches!(
+                status,
+                RequestStatus::Approved
+                    | RequestStatus::Rejected
+                    | RequestStatus::Cancelled
+            );
+            if terminal {
+                request.decided_by = Some(decided_by.to_string());
+                request.decision_reason = decision_reason.map(str::to_string);
+                request.decided_at = Some(timestamp);
+            } else {
+                request.decided_by = None;
+                request.decision_reason = None;
+                request.decided_at = None;
+            }
             request.updated_at = timestamp;
+            return Ok(true);
         }
-        Ok(())
+        Ok(false)
+    }
+
+    async fn approve_connect(
+        &self,
+        request: &PermissionRequest,
+        decider: &str,
+        target_default: u64,
+        reverse_default: Option<u64>,
+    ) -> ServiceResult<Option<Vec<u64>>> {
+        let Some(edge_store) = &self.edge_grants else {
+            return Err(ServiceError::InternalError("approval edge store not configured".into()));
+        };
+        let mut requests = self.requests.write().await;
+        let Some(index) = requests.iter().position(|row| {
+            row.request_id == request.request_id && row.env == request.env
+                && row.request_kind == RequestKind::Connect && row.status == RequestStatus::Pending
+        }) else {
+            return Ok(None);
+        };
+        let mut grants = edge_store.grants.write().await;
+        // Once both locks are acquired there are no fallible writes or awaits
+        // until the request and edge records are updated together.
+        let insert = |grants: &mut Vec<_>, from: &str, to: &str, profile| {
+            edge_store.upsert_locked(grants, EdgeGrant {
+                edge_id: 0,
+                env: request.env.clone(),
+                from_id: from.into(),
+                to_id: to.into(),
+                grant_kind: GrantKind::PermissionProfile,
+                grant_ref_id: profile,
+                rules: None,
+                status: EdgeStatus::Approved,
+                originator_policy_type: OriginatorPolicyType::Any,
+                originator_policy_data: None,
+            })
+        };
+        let mut edges = vec![insert(&mut grants, &request.from_id, &request.to_id, target_default)];
+        let finish = |row: &mut PermissionRequest, edge_id| {
+            let now = self.clock.next();
+            row.status = RequestStatus::Approved;
+            row.decided_by = Some(decider.to_owned());
+            row.decision_reason = None;
+            row.decided_at = Some(now);
+            row.updated_at = now;
+            row.edge_id = Some(edge_id);
+        };
+        finish(&mut requests[index], edges[0]);
+        if let Some(profile) = reverse_default {
+            let edge_id = insert(&mut grants, &request.to_id, &request.from_id, profile);
+            for row in requests.iter_mut().filter(|row| {
+                row.env == request.env && row.from_id == request.to_id && row.to_id == request.from_id
+                    && row.request_kind == RequestKind::Connect && row.status == RequestStatus::Pending
+            }) {
+                finish(row, edge_id);
+            }
+            edges.push(edge_id);
+        }
+        Ok(Some(edges))
     }
 
     async fn backfill_edge_id(&self, request_id: &str, env: &str, edge_id: u64) -> ServiceResult<()> {

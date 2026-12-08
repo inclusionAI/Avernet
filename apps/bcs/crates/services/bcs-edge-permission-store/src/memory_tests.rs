@@ -102,6 +102,7 @@ async fn memory_permission_request_store_insert_get_decide() {
         .decide(
             "r1",
             ENV,
+            RequestStatus::Pending,
             RequestStatus::Approved,
             "owner",
             Some("ok"),

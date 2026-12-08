@@ -208,7 +208,14 @@ async fn request_list_inbox_all_and_status_filter() {
     store.insert(r2).await.expect("insert r2");
     // decide r2 → approved
     store
-        .decide(&r2_id, "dev", RequestStatus::Approved, "85020", Some("ok"))
+        .decide(
+            &r2_id,
+            "dev",
+            RequestStatus::Pending,
+            RequestStatus::Approved,
+            "85020",
+            Some("ok"),
+        )
         .await
         .expect("decide");
     let all = store.list_inbox("bot_b", "dev", None).await.expect("request listing");
@@ -252,7 +259,14 @@ async fn permission_request_roundtrip_carries_created_and_updated_at() {
     let first_updated_at = got.updated_at;
 
     store
-        .decide(&request_id, "dev", RequestStatus::Approved, "decider", None)
+        .decide(
+            &request_id,
+            "dev",
+            RequestStatus::Pending,
+            RequestStatus::Approved,
+            "decider",
+            None,
+        )
         .await
         .expect("decide");
     let decided = store

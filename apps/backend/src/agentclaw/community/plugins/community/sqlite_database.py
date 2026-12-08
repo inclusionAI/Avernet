@@ -7,7 +7,7 @@ the shared SQLAlchemy plugin owns sessions and schema lifecycle.
 
 from contextlib import contextmanager
 
-from sqlalchemy import create_engine, event
+from sqlalchemy import create_engine, event, inspect
 
 from agentclaw.community.plugins.community.database import (
     CommunityDatabase,
@@ -29,6 +29,29 @@ class CommunitySqliteDatabase(CommunityDatabase):
             cursor.close()
 
         return engine
+
+    async def bootstrap(self) -> None:
+        await super().bootstrap()
+        if not self._create_schema:
+            return
+        # create_all() cannot add columns/indexes to an existing SQLite table.
+        # Serialize the schema check + DDL across workers and commit them together.
+        with self._engine.begin() as connection:
+            connection.exec_driver_sql("BEGIN IMMEDIATE")
+            schema = inspect(connection)
+            if not any(c["name"] == "dedup_key" for c in schema.get_columns("ac_work_order")):
+                connection.exec_driver_sql(
+                    "ALTER TABLE ac_work_order ADD COLUMN dedup_key VARCHAR(128) NULL"
+                )
+            # A freshly created ORM table already has this unique constraint.
+            if not any(
+                c["name"] == "uk_work_order_dedup_key"
+                for c in schema.get_unique_constraints("ac_work_order")
+            ):
+                connection.exec_driver_sql(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS uk_work_order_dedup_key "
+                    "ON ac_work_order (avernet_tenant, dedup_key, env)"
+                )
 
     def _validate_security_schema(self) -> None:
         if self._security_schema_required:

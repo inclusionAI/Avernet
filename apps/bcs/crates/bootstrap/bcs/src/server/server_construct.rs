@@ -190,8 +190,11 @@ impl BcsServer {
         let edge_grants = Arc::new(bcs_edge_permission_store::memory::MemoryEdgeGrantStore::new(
             edge_profiles.clone(),
         ));
-        let permission_requests =
-            Arc::new(bcs_edge_permission_store::memory::MemoryPermissionRequestStore::new());
+        let permission_requests = Arc::new(
+            bcs_edge_permission_store::memory::MemoryPermissionRequestStore::with_edge_grants(
+                edge_grants.clone(),
+            ),
+        );
         let bot_actor_config = Arc::new(
             bcs_edge_permission_store::memory::MemoryBotActorConfigStore::new(
                 bot_registry.clone(),

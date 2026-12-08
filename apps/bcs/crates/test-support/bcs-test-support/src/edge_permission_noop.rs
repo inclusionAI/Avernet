@@ -47,7 +47,20 @@ impl PermissionRequestRepoPort for NoopPermissionRequestRepo {
     async fn find_request(&self, _: &str, _: &str, _: &str, _: RequestKind, _: RequestStatus, _: &str) -> Option<PermissionRequest> { None }
     async fn list_inbox(&self, _: &str, _: &str, _: Option<RequestStatus>) -> ServiceResult<Vec<PermissionRequest>> { Ok(vec![]) }
     async fn list_sent(&self, _: &str, _: &str, _: Option<RequestStatus>) -> ServiceResult<Vec<PermissionRequest>> { Ok(vec![]) }
-    async fn decide(&self, _: &str, _: &str, _: RequestStatus, _: &str, _: Option<&str>) -> ServiceResult<()> { Ok(()) }
+    async fn decide(
+        &self,
+        _: &str,
+        _: &str,
+        _: RequestStatus,
+        _: RequestStatus,
+        _: &str,
+        _: Option<&str>,
+    ) -> ServiceResult<bool> {
+        Ok(true)
+    }
+    async fn approve_connect(
+        &self, _: &PermissionRequest, _: &str, _: u64, _: Option<u64>,
+    ) -> ServiceResult<Option<Vec<u64>>> { Ok(None) }
     async fn backfill_edge_id(&self, _: &str, _: &str, _: u64) -> ServiceResult<()> { Ok(()) }
 }
 

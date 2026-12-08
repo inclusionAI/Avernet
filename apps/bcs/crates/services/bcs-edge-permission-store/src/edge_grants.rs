@@ -66,8 +66,8 @@ impl DbEdgeGrantStore {
     /// carries `grant_kind`: owner/manager management edges use
     /// `grant_ref_id = 0` for the same (from, to) pair as runtime
     /// profile/rules edges, and owner/manager must coexist.
-    fn insert_grant_sql(&self) -> String {
-        let upsert = self.flavor.on_conflict_update(
+    pub(super) fn insert_grant_sql(flavor: EdgeGrantSqlFlavor) -> String {
+        let upsert = flavor.on_conflict_update(
             &["from_id", "to_id", "env", "grant_kind", "grant_ref_id"],
             &["rules", "status", "originator_policy_type", "originator_policy_data"],
             &[("gmt_modified", "CURRENT_TIMESTAMP")],
@@ -333,7 +333,7 @@ impl EdgeGrantRepoPort for DbEdgeGrantStore {
             .execute_result(
                 "insert_grant",
                 DbStatement::with_params(
-                    self.insert_grant_sql(),
+                    Self::insert_grant_sql(self.flavor),
                     vec![
                         DbValue::from(env.clone()),
                         DbValue::from(from_id.clone()),

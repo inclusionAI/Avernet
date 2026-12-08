@@ -95,10 +95,13 @@ cases to replace Owner administration on the credential generation.
 
 The Bot ext marker and stable collaboration lock make the Bot read-only at the
 shared intercepted write gates. Dedicated editor-request and execution-identity
-repositories recheck under the same Bot row lock. Outstanding collaborator
-orders block initiation/commit. Opaque friend-request IDs cannot identify a Bot:
-block pending friend approvals assigned to the old Owner and all processing
-friend approvals conservatively. Existing history is never reassigned.
+repositories recheck under the same Bot row lock. Initiation checks pending
+approvals and freezes the Bot in one write transaction: SQLite reserves its
+writer before the checks, and row-locking databases hold the Bot lock through
+commit. Outstanding collaborator orders block initiation/commit. Opaque
+friend-request IDs cannot identify a Bot: block pending friend approvals
+assigned to the old Owner and all processing friend approvals conservatively.
+Existing history is never reassigned.
 
 ## Recovery and release
 

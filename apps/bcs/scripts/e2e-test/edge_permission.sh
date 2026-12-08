@@ -16,6 +16,7 @@ E2E_TESTS_EDGE_PERMISSION=(
     "test_ep_discover_branches"
     "test_ep_tc_friend_auth_sync_readdressed_principal"
     "test_ep_dept_scope_parses_object_friend_ext_entries"
+    "test_ep_friend_connections_approve_retry_and_pending_cleanup"
 )
 
 # Helper: make an authenticated API call with a bot's Bearer token
@@ -479,4 +480,121 @@ PY
         warn "no PM token; agent-scope parser arm left to engine coverage"
     fi
     TESTS_TOTAL=$((TESTS_TOTAL + 1))
+}
+
+# Drive v1 with isolated Bots and signed principals: the old unversioned
+# routes and Bot-token auth are not available on the merge target.
+test_ep_friend_connections_approve_retry_and_pending_cleanup() {
+    info "EdgePermission: v1 approve retry + unfriend pending cleanup"
+    local v1="/openapi/v1/collaboration/friend-connections"
+    local run_id sender target sender_owner=85023 target_owner=85024
+    local signing_key="${AVERNET_SECRET_PRINCIPAL_SIGNING_KEY_VALUE:-avernet-dev-signing-key-NOT-FOR-PROD}"
+    local probe="$SCRIPT_DIR/group_session_ws_probe.py"
+    local sender_principal target_principal human_principal
+    run_id=$(python3 -c 'import uuid; print(uuid.uuid4().hex)') || return 1
+    sender="e2e-approve-from-$run_id"
+    target="e2e-approve-to-$run_id"
+    sender_principal=$(python3 "$probe" principal --user-id "$sender_owner" --username "$sender_owner" \
+        --tenant bcs-e2e --signing-key "$signing_key" --bot-id "$sender") || return 1
+    target_principal=$(python3 "$probe" principal --user-id "$target_owner" --username "$target_owner" \
+        --tenant bcs-e2e --signing-key "$signing_key" --bot-id "$target") || return 1
+    human_principal=$(python3 "$probe" principal --user-id "$sender_owner" --username "$sender_owner" \
+        --tenant bcs-e2e --signing-key "$signing_key") || return 1
+    local sender_header="X-Avernet-Principal: $sender_principal"
+    local target_header="X-Avernet-Principal: $target_principal"
+    local human_header="X-Avernet-Principal: $human_principal"
+
+    api_request_headers POST "/admin/bots/$sender/ensure" \
+        "{\"staff_no\":\"$sender_owner\",\"visibility\":\"protected\"}" "X-BCS-Service-Key: e2e-test-key"
+    require_status "ensure the requesting Bot" 200 || return 1
+    assert_json_eq "requesting Bot fixture is new" "$RESPONSE" created true
+    api_request_headers POST "/admin/bots/$target/ensure" \
+        "{\"staff_no\":\"$target_owner\",\"visibility\":\"protected\",\"user_visibility\":\"protected\"}" \
+        "X-BCS-Service-Key: e2e-test-key"
+    require_status "ensure the separately owned approval target" 200 || return 1
+    assert_json_eq "target Bot fixture is new" "$RESPONSE" created true
+
+    local create_body="{\"to_actor\":{\"type\":\"bot\",\"id\":\"$target\"}}"
+    local unfriend="$v1?target_actor_type=bot&target_actor_id=$target"
+    local rid edge_id pending_rid reverse_rid human_rid
+    api_request_headers POST "$v1/requests" "$create_body" "$sender_header"
+    require_status "Bot friend request was created" 201 || return 1
+    assert_json_eq "Bot friend request is pending" "$RESPONSE" data.status pending
+    rid=$(json_path "$RESPONSE" data.request_ids.0)
+    assert_not_empty "Bot friend request has an ID" "$rid"
+    [[ -n "$rid" && $(json_path "$RESPONSE" data.status) == pending ]] || return 1
+
+    api_request_headers POST "$v1/requests/$rid/accept" "{}" "$target_header"
+    require_status "first accept succeeds" 200 || return 1
+    assert_json_eq "first accept marks the request approved" "$RESPONSE" data.status approved
+    edge_id=$(json_path "$RESPONSE" data.edge_id)
+    assert_not_empty "first accept commits an edge" "$edge_id"
+    [[ -n "$edge_id" ]] || return 1
+    api_request_headers POST "$v1/requests/$rid/accept" "{}" "$target_header"
+    require_status "repeat accept succeeds" 200 || return 1
+    assert_json_eq "repeat accept returns the same request" "$RESPONSE" data.request_id "$rid"
+    assert_json_eq "repeat accept returns the same edge" "$RESPONSE" data.edge_id "$edge_id"
+
+    api_request_headers DELETE "$unfriend" "" "$sender_header"
+    require_status "unfriend after Bot approval succeeds" 200 || return 1
+    assert_json_eq "unfriend removes a live Bot edge" "$RESPONSE" data.deleted true
+    api_request_headers POST "$v1/requests" "$create_body" "$sender_header"
+    require_status "new Bot friend request was created" 201 || return 1
+    assert_json_eq "new Bot friend request is pending" "$RESPONSE" data.status pending
+    pending_rid=$(json_path "$RESPONSE" data.request_ids.0)
+    reverse_rid=$(json_path "$RESPONSE" data.request_ids.1)
+    assert_not_empty "new forward request has an ID" "$pending_rid"
+    assert_not_empty "new reverse request has an ID" "$reverse_rid"
+    assert_ok "new pending request differs from the approved request" test "$pending_rid" != "$rid"
+    [[ -n "$pending_rid" && -n "$reverse_rid" && $(json_path "$RESPONSE" data.status) == pending ]] || return 1
+
+    # Delete succeeds even without a live edge. Verify the original request
+    # in history; the internally generated mirror is not in public listings.
+    api_request_headers DELETE "$unfriend" "" "$sender_header"
+    require_status "unfriend with pending requests succeeds" 200 || return 1
+    assert_json_eq "pending-only unfriend had no live edge to remove" "$RESPONSE" data.deleted false
+    api_request_headers GET "$v1/requests?direction=sent&status=cancelled" "" "$sender_header"
+    require_status "read back the cancelled forward request" 200 || return 1
+    assert_json_eq "unfriend cancelled the forward request" "$RESPONSE" data.items.0.request_id "$pending_rid"
+    assert_json_eq "forward request status is cancelled" "$RESPONSE" data.items.0.status cancelled
+
+    # A fresh request in the opposite direction must not reuse or be blocked
+    # by the old hidden mirror.
+    api_request_headers POST "$v1/requests" \
+        "{\"to_actor\":{\"type\":\"bot\",\"id\":\"$sender\"}}" "$target_header"
+    require_status "opposite-direction reapply succeeds" 201 || return 1
+    assert_json_eq "opposite-direction reapply is pending" "$RESPONSE" data.status pending
+    local fresh_rid
+    fresh_rid=$(json_path "$RESPONSE" data.request_ids.0)
+    assert_not_empty "opposite-direction reapply has an ID" "$fresh_rid"
+    assert_ok "opposite-direction reapply does not reuse the cancelled pair" \
+        test "$fresh_rid" != "$pending_rid" -a "$fresh_rid" != "$reverse_rid"
+    api_request_headers DELETE "$v1?target_actor_type=bot&target_actor_id=$sender" "" "$target_header"
+    require_status "clear the opposite-direction test request" 200 || return 1
+
+    api_request_headers POST "$v1/requests" "$create_body" "$human_header"
+    require_status "human friend request was created" 201 || return 1
+    assert_json_eq "human friend request is pending" "$RESPONSE" data.status pending
+    human_rid=$(json_path "$RESPONSE" data.request_ids.0)
+    assert_not_empty "human friend request has an ID" "$human_rid"
+    [[ -n "$human_rid" && $(json_path "$RESPONSE" data.status) == pending ]] || return 1
+    api_request_headers POST "$v1/requests/$human_rid/accept" "{}" "$target_header"
+    require_status "accept the human friend request" 200 || return 1
+    assert_json_eq "human friend request is approved" "$RESPONSE" data.status approved
+    api_request_headers DELETE "$unfriend" "" "$human_header"
+    require_status "human self-unfriend succeeds" 200 || return 1
+    assert_json_eq "human self-unfriend removes the live edge" "$RESPONSE" data.deleted true
+    api_request_headers POST "$v1/requests/$human_rid/accept" "{}" "$target_header"
+    require_status "post-unfriend repeat accept succeeds" 200 || return 1
+    assert_json_eq "repeat accept preserves approval history" "$RESPONSE" data.status approved
+    # V1 projects the historical request, including its old edge_id. Check
+    # the live friendship list rather than mistaking that ID for a live edge.
+    api_request_headers GET "$v1?actor_type=bot&actor_id=$target" "" "$target_header"
+    require_status "read the target Bot's live friend list" 200 || return 1
+    assert_json_eq "post-unfriend repeat accept does not recreate an edge" "$RESPONSE" data.total 0
+
+    BCS_MOCK_USER_ID="$sender_owner" api_delete "/bots/$sender"
+    assert_status "remove the temporary requesting Bot" 200
+    BCS_MOCK_USER_ID="$target_owner" api_delete "/bots/$target"
+    assert_status "remove the temporary target Bot" 200
 }

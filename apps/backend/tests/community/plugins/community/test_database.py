@@ -21,6 +21,7 @@ from agentclaw.community.core.models.local_skill_security_observation import (
     LocalSkillSecurityObservationModel,
 )
 from agentclaw.community.core.models.skill import Skill
+from agentclaw.community.core.work_orders.repository.models import WorkOrderModel
 from agentclaw.community.plugins.community.database import CommunityDatabase
 from agentclaw.community.plugins.community.sqlite_database import CommunitySqliteDatabase
 
@@ -203,6 +204,7 @@ class TestBootstrapSchemaOwnership:
             if engine.dialect.name == "sqlite":
                 Skill.__table__.create(engine)
                 LocalSkillSecurityObservationModel.__table__.create(engine)
+                WorkOrderModel.__table__.create(engine)
 
         monkeypatch.setattr(
             "agentclaw.community.core.schema.create_all", _fake_create_all
