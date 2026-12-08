@@ -21,16 +21,23 @@ export function capabilityView(d: RepairCapabilityDto): RepairCapabilities {
     throw new Error('修复能力协议不完整');
   return {
     generation: d.generation,
+    ...(d.reviewedGeneration === true ? { reviewedGeneration: true } : {}),
     diff: d.diff,
     publication: d.publication,
     reason: typeof d.reason === 'string' ? d.reason : null,
   };
 }
-export function repairItemView(d: RepairItemDto, workflowId?: string): RepairItem {
+function repairOriginalView(d: RepairItemDto, workflowId?: string): RepairItem {
   object(d);
-  if (workflowId && d.workflowId !== undefined) match(d.workflowId, workflowId);
+  const original = { ...d };
+  delete original.aggregation;
+  if (d.workflowId !== undefined) {
+    text(d.workflowId);
+    if (workflowId !== undefined) match(d.workflowId, workflowId);
+  }
+  if (d.selectionDigest !== undefined) text(d.selectionDigest);
   return {
-    ...d,
+    ...original,
     itemId: text(d.itemId),
     groupKey: text(d.groupKey),
     proposalKey: text(d.proposalKey),
@@ -40,6 +47,48 @@ export function repairItemView(d: RepairItemDto, workflowId?: string): RepairIte
     proposal: d.proposal === null ? null : object(d.proposal),
     context: d.context === undefined ? undefined : object(d.context),
   };
+}
+export function repairItemView(d: RepairItemDto, workflowId?: string): RepairItem {
+  const item = repairOriginalView(d, workflowId);
+  if (d.aggregation === undefined) return item;
+  object(d.aggregation);
+  const seen = new Set<string>();
+  const originals = array(d.aggregation.originals).map((member) => {
+    object(member);
+    if (member.aggregation !== undefined) throw new Error('修复建议原项不能包含聚合');
+    const original = repairOriginalView(member, workflowId ?? item.workflowId);
+    if (
+      !original.itemId.trim() ||
+      seen.has(original.itemId) ||
+      (original.state !== undefined && typeof original.state !== 'string') ||
+      (original.sourceAvailable !== undefined && typeof original.sourceAvailable !== 'boolean') ||
+      (original.activeTaskId !== null &&
+        original.activeTaskId !== undefined &&
+        typeof original.activeTaskId !== 'string')
+    )
+      throw new Error('修复建议原项协议不完整');
+    seen.add(original.itemId);
+    return original;
+  });
+  if (!originals.length || !seen.has(item.itemId)) throw new Error('修复建议聚合协议不完整');
+  return { ...item, aggregation: { originals } };
+}
+export function repairGenerationReceipt(value: unknown, workflowId: string, requestId: string) {
+  const row = object(value);
+  match(row.workflowId, workflowId);
+  match(row.requestId, requestId);
+  const taskId = text(row.taskId);
+  const revision = count(row.revision);
+  if (taskId.length > 64 || !/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(taskId) || revision === 0)
+    throw new Error('修复任务回执无效');
+  return { taskId, revision };
+}
+export function repairGenerationLookup(value: unknown, workflowId: string, requestId: string) {
+  const envelope = object(value);
+  if (Object.keys(envelope).length !== 1 || !Object.hasOwn(envelope, 'revision'))
+    throw new Error('生成请求核对协议不完整');
+  if (envelope.revision === null) return null;
+  return repairGenerationReceipt(envelope.revision, workflowId, requestId);
 }
 export function candidatesView(d: RepairCandidatesDto, workflowId: string): RepairCandidates {
   object(d);

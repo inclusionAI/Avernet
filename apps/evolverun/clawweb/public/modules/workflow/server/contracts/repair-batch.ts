@@ -1,6 +1,7 @@
 import { workflowSnapshotKey, type WorkflowSnapshotRef } from '@avernet/clawweb-shared/server/contracts/workflow-snapshot';
 import { createHash } from 'node:crypto';
 import type { AutomationOrigin } from './workflow-automation.js';
+import type { RepairSelectionRequest } from './repair-workbench.js';
 
 export const REPAIR_BATCH_SCHEMA = 'workflow-repair/v2' as const;
 export const MAX_ITEMS = 100;
@@ -93,6 +94,36 @@ function integer(value: unknown, min = 0): value is number { return Number.isSaf
 function digest(value: unknown): value is string { return typeof value === 'string' && /^[a-f0-9]{64}$/.test(value); }
 function gitObject(value: unknown): value is string { return typeof value === 'string' && /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(value); }
 function gitIdentity(value: unknown, max: number): value is string { return text(value, max) && /^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(value); }
+
+function invalidSelection(message: string): never { throw new RepairBatchError('INVALID_INPUT', message); }
+
+/** Normalize compatibility and reviewed requests without changing the legacy request identity. */
+export function normalizeRepairSelection(raw: RepairSelectionRequest, reviewed = false): RepairSelectionRequest {
+  boundedRepairJson(raw, MAX_REQUEST_BYTES);
+  if (!raw || !gitIdentity(raw.workflowId, 190) || !text(raw.requestId, 128)
+    || !Array.isArray(raw.itemIds) || raw.itemIds.length < 1 || raw.itemIds.length > MAX_ITEMS
+    || raw.itemIds.some(id => !text(id, 64)) || new Set(raw.itemIds).size !== raw.itemIds.length
+    || (reviewed && typeof raw.inputDigest !== 'string') || !/^[a-f0-9]{64}$/.test(raw.inputDigest)
+    || !text(raw.instructions, MAX_INSTRUCTIONS_CHARS, true)) invalidSelection('Invalid repair selection');
+  if (raw.includeHistorical !== undefined && typeof raw.includeHistorical !== 'boolean') invalidSelection('Invalid history scope');
+  if (reviewed && raw.automation !== undefined) invalidSelection('Reviewed generation is manual only');
+  const { selection, targetSnapshotKey, historicalItemIds } = raw;
+  if ((reviewed && selection === undefined) || (selection !== undefined && (!object(selection)
+    || Object.keys(selection).length !== raw.itemIds.length || raw.itemIds.some(id => !Object.hasOwn(selection, id)
+      || (reviewed && typeof selection[id] !== 'string') || !/^[a-f0-9]{64}$/.test(selection[id]))))) {
+    invalidSelection('Invalid selected content identities');
+  }
+  if ((reviewed || targetSnapshotKey !== undefined) && !text(targetSnapshotKey, 2048)) invalidSelection('Invalid target snapshot');
+  if (historicalItemIds !== undefined && (!Array.isArray(historicalItemIds) || new Set(historicalItemIds).size !== historicalItemIds.length
+    || historicalItemIds.some(id => !raw.itemIds.includes(id)))) invalidSelection('Invalid historical reference selection');
+  if (reviewed && historicalItemIds?.length) invalidSelection('Reviewed generation requires current items');
+  return { workflowId: raw.workflowId, itemIds: [...raw.itemIds].sort(), inputDigest: raw.inputDigest,
+    ...(selection ? { selection: { ...selection } } : {}),
+    ...(targetSnapshotKey ? { targetSnapshotKey } : {}),
+    ...(historicalItemIds ? { historicalItemIds: [...historicalItemIds].sort() } : {}),
+    ...(raw.automation ? { automation: validateAutomationOrigin(raw.automation) } : {}),
+    instructions: raw.instructions, requestId: raw.requestId, includeHistorical: raw.includeHistorical === true };
+}
 
 /** Validate optional AIS display records against this frozen task before persisting the result. */
 export function validateRepairModelInputs(value: unknown, input: RepairBatchInput): void {
