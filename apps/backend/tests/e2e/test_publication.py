@@ -164,6 +164,7 @@ def test_editor_lock_transfer(
         "POST /openapi/v1/bots/{bot_id}/lifecycle/{publication_id}/upgrade",
         "POST /openapi/v1/bots/{bot_id}/lifecycle/reset-to-draft",
         "GET /openapi/v1/bots/{bot_id}/lifecycle/{publication_id}/progress",
+        "GET /openapi/v1/bots/{bot_id}/lifecycle/{publication_id}/can-rollback",
         "DELETE /openapi/v1/bots/{bot_id}/lifecycle",
     ],
     summary="Guard the initial draft against live-only upgrade and failure reset, then delete it",
@@ -188,6 +189,14 @@ def test_initial_publication_guard(service_bot, api, sim_api, e2e_recorder):
         card["publication_id"],
     )
     api("GET", target + "/progress", 409)
+    # An initial draft is SUCCESS-less: can-rollback must report ineligible
+    # (the domain six-condition gate rejects non-SUCCESS), so the rollback
+    # action never surfaces on a fresh publication.
+    e2e_recorder.expect(
+        "initial draft not rollback-eligible",
+        api("GET", target + "/can-rollback")["can_rollback"],
+        False,
+    )
     api("DELETE", path)
     api("GET", service_bot, 404)
 

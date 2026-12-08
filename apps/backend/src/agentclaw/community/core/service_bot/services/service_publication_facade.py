@@ -67,6 +67,9 @@ from agentclaw.community.core.service_bot.errors import (
 from agentclaw.community.core.service_bot.services.bot_publish_service import (
     BotPublishService,
 )
+from agentclaw.community.core.service_bot.services.service_publication_facade_rollback_mixin import (
+    ServicePublicationFacadeRollbackMixin,
+)
 from agentclaw.community.core.service_bot.services.publish_exceptions import (
     PublishNotFoundError,
     PublishStatusInvalidError,
@@ -108,7 +111,7 @@ class _ServiceEditLockInfo:
     need_lock: bool
 
 
-class ServicePublicationFacade:
+class ServicePublicationFacade(ServicePublicationFacadeRollbackMixin):
     """One authorization and projection boundary for service publications."""
 
     def __init__(
