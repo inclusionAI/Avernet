@@ -53,6 +53,7 @@ from agentclaw.community.di.modules.managed_bots_module import ManagedBotsModule
 from agentclaw.community.di.openapi_bot_operations_config import (
     OpenApiBotOperationsConfig,
 )
+from agentclaw.community.di.modules.evolution_catalog_module import EvolutionCatalogModule
 from agentclaw.community.di.modules.bot_message_feedback_module import (
     BotMessageFeedbackModule,
 )
@@ -284,6 +285,7 @@ def build_injector(
         DevicesModule(),
         McpModule(),
         BotMessageFeedbackModule(),
+        EvolutionCatalogModule(),
         AICodingModule(),
         CronModule(),
         EngineRuntimeModule(),

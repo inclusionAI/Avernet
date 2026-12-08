@@ -171,6 +171,10 @@ imports in the finite set of legacy writers. There is no new CI exemption.
 ```yaml
 purpose: "Every repository contract (protocols/) and implementation (implementations/) in the backend, grouped by domain. Persistence only — no services, no routers, no domain policy."
 provides:
+  - EvolutionBindingRepositoryProtocol
+  - EvolutionBindingRepository
+  - EvolutionReleaseRepositoryProtocol
+  - EvolutionReleaseRepository
   - TemplateBotRepositoryProtocol
   - TemplateBotRepository
   - RecycleRepository
@@ -417,6 +421,9 @@ internal_dependencies:
   - agentclaw.community.core.acli_clis.operations  # Operation kind recorded with the durable CLI delivery
   - agentclaw.community.core.acli_clis.repository.models  # Allocate the CLI operation ID in the capability transaction
   - agentclaw.community.core.mcp.services.cli_defaults
+  - agentclaw.community.core.evolution_bindings
+  - agentclaw.community.core.evolution_runs
+  - agentclaw.community.core.evolution_catalog
   - agentclaw.community.core.base  # Declarative ORM base for Todo persistence models
   - agentclaw.community.utils.avernet_tenant_guard  # Tenant column guard for Todo ORM models
   - agentclaw.community.core.bot_dormant

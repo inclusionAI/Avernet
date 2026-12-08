@@ -564,6 +564,12 @@ Presentation and interaction regression coverage lives in
 score display and output inspection. Run `npm test -- --runInBand test/evolution`
 in a configured frontend workspace.
 
+## RSI Bot panel
+
+Enable `RSI_ENABLED` to show the chat composer entry. The [panel](src/components/rsi/RsiPanel.tsx) talks only to Backend via the existing authenticated Gateway client. Select independently registered strategy and evaluator versions, save the binding with its ETag, then submit. Uncertain submissions retain the same binding and idempotency key across panel reloads. Compare parent/candidate scores, evidence and the actual Genome diff; the current owner may reject or explicitly approve an improved candidate, then verify its platform promotion, active and live drift. Baseline reconciliation is a separate, explicit Genome operation, not part of evaluating a candidate.
+
+See [deployment](docs/deployment.md) and the [pre-release checklist](../../docs/specs/2026-12-03-evolution-backend-control/preflight.md).
+
 ## TaskEscort sidebar
 
 The [TaskEscort navigation](src/pages/TaskEscort/Navigation.tsx) uses 14px labels,

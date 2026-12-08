@@ -92,6 +92,9 @@ _NON_ENDPOINT_FILES: frozenset[str] = frozenset({
     # 1000-line module cap when export joined them. Policy rows only, no HTTP
     # stack; concrete-service imports remain checked.
     "authorization_rules_config_manifest.py",
+    # RSI control policy rows follow the same table split at the module cap.
+    # This exemption is endpoint-shape only; service-import checks still apply.
+    "authorization_rules_evolution.py",
 
     "__init__.py",
 })

@@ -203,6 +203,22 @@ _OWNER_ADDRESSED_ELSEWHERE = {
     ("post", "/openapi/v1/bots/{bot_id}/genome/promotions"),
     ("get", "/openapi/v1/bots/{bot_id}/genome/promotions"),
     ("get", "/openapi/v1/bots/{bot_id}/genome/promotions/{promotion_id}"),
+    # RSI control records address the Bot, not a selected runtime. Baseline
+    # initialization and drift inspection use the same optional owner seam.
+    ("post", "/openapi/v1/bots/{bot_id}/genome/baseline:initialize"),
+    ("get", "/openapi/v1/bots/{bot_id}/genome/drift"),
+    ("get", "/openapi/v1/bots/{bot_id}/evolution/bindings"),
+    ("put", "/openapi/v1/bots/{bot_id}/evolution/bindings"),
+    ("post", "/openapi/v1/bots/{bot_id}/evolution/runs"),
+    ("get", "/openapi/v1/bots/{bot_id}/evolution/runs"),
+    ("get", "/openapi/v1/bots/{bot_id}/evolution/runs/{run_id}"),
+    ("post", "/openapi/v1/bots/{bot_id}/evolution/runs/{run_id}:cancel"),
+    ("post", "/openapi/v1/bots/{bot_id}/evolution/runs/{run_id}/review"),
+    ("get", "/openapi/v1/bots/{bot_id}/evolution/runs/{run_id}/candidates"),
+    ("get", "/openapi/v1/bots/{bot_id}/evolution/runs/{run_id}/evidence"),
+    ("get", "/openapi/v1/bots/{bot_id}/evolution/runs/{run_id}/strategy-output"),
+    ("get", "/openapi/v1/bots/{bot_id}/evolution/strategies"),
+    ("get", "/openapi/v1/bots/{bot_id}/evolution/evaluators"),
     # W9's CLI tools take the config-manifest group's bars, so they address a
     # bot that may be someone else's the same way. No ``stage`` for the same
     # reason: a tool is installed on the bot, not on one of its runtimes — and

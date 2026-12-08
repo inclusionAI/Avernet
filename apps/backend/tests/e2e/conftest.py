@@ -147,12 +147,13 @@ def signing_key():
 
 
 @pytest.fixture
-def asgi_environment(signing_key):
+def asgi_environment(signing_key, tmp_path):
     import os
 
     values = {
         "AGENTCLAW_SECRET_GATEWAY_PRINCIPAL_SIGNING_KEY_VALUE": signing_key,
         "DEPLOY_PROFILE": "test",
+        "AIDESKTOP_ROOT": str(tmp_path),
     }
     previous = {name: os.environ.get(name) for name in values}
     os.environ.update(values)
@@ -200,6 +201,7 @@ def signed_api(backend_client, signing_key, e2e_recorder):
         files=None,
         application=None,
         query=None,
+        headers=None,
         include_user_id=True,
         expected_code=None,
         raw=False,
@@ -238,7 +240,7 @@ def signed_api(backend_client, signing_key, e2e_recorder):
         response = backend_client.request(
             method,
             path,
-            headers={"X-Avernet-Principal": token},
+            headers={**(headers or {}), "X-Avernet-Principal": token},
             params={**({"user_id": actor} if include_user_id else {}), **(query or {})},
             json=body,
             files=files,

@@ -11,11 +11,9 @@ registrations, construct ``app``, and register the exception handlers, the
 health endpoint and every router. Nothing here builds an injector, opens a
 connection, reads a secret or starts a thread — that is what makes the result
 safe to ``fork``.
-
 Phase 2, :func:`finalize_worker_runtime`: everything a worker owns. Inline at
 the bottom of this module under ``eager`` (the default); once per worker after
 the fork under ``preload``.
-
 Otherwise unchanged: ``_app_lifespan`` drives every ``Lifecycle`` participant in
 the worker's injector (``bootstrap`` → ``startup`` → yield → ``shutdown`` →
 ``teardown``), middleware bodies live in
@@ -987,6 +985,8 @@ app.include_router(enums_router)
 # Public OpenAPI surface, with its own authentication and contract.
 from agentclaw.community.adapters.http.openapi_v1 import build_public_router  # noqa: E402
 app.include_router(build_public_router())
+from agentclaw.community.adapters.http.evolution_publisher import router as evolution_publisher_router  # noqa: E402
+app.include_router(evolution_publisher_router)
 
 
 # =============================================================================
