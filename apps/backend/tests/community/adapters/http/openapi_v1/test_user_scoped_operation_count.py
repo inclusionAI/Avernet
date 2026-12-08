@@ -178,5 +178,7 @@ def test_the_pinned_number_of_operations_take_it():
     # 355 -> 356.
     # The read-only batched publish progress route (GET /lifecycle/{publication_id}/progress)
     # adds one Bot-addressed, user-scoped operation: 356 -> 357.
-    # Twelve Bot RSI operations plus two Genome observations/initialization routes.
-    assert len(taking) == 371
+    # The success-regret rollback routes (GET .../can-rollback, POST .../rollback)
+    # each add one Bot-addressed, user-scoped operation: 357 -> 359.
+    # Twelve Bot RSI operations plus two Genome observations/initialization routes: 359 -> 373.
+    assert len(taking) == 373
