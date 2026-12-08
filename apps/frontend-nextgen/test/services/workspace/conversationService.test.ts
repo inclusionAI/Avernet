@@ -442,14 +442,16 @@ describe('conversationService.listManagedSessions', () => {
       expect(result).toMatchObject({ ok: true, data: { items: [{ sessionId: 'session-1' }] } });
     });
 
-    it('keeps unrecognized legacy session ids in mine for backward compatibility', async () => {
+    it('moves unknown Coding creators from mine to others', async () => {
       mocked.listBotSessions.mockResolvedValue(rawSessionsEnvelope([sessionDto('legacy-session-id')]));
 
       const result = await conversationService.listManagedSessions(codingBot, '100', 'all');
 
-      expect(result).toMatchObject({
+      expect(result).toMatchObject({ ok: true, data: { items: [], total: 0 } });
+      const others = await conversationService.listManagedSessions(codingBot, '100', 'all', 1, 10, '', undefined, 'others');
+      expect(others).toMatchObject({
         ok: true,
-        data: { items: [{ sessionId: 'legacy-session-id' }] },
+        data: { items: [{ sessionId: 'legacy-session-id' }], total: 1 },
       });
     });
   });

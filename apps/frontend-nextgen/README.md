@@ -843,3 +843,15 @@ votes use the authenticated backend record; human cards only prepare a response
 for review and sending in the originating session, without replacing a draft or
 automatically submitting. Existing online-editor read-only restrictions remain
 unchanged.
+
+## Coding session origin and sharing
+
+Coding lists and deep links use the same session-ID classifier: only an identified
+creator matching the current user belongs to mine; unknown creators belong to
+others. Member-task sessions remain collab and BCS-CLI remains others. Identity
+comparison retains case and numeric-leading-zero normalization. Share URL fields
+are unchanged; the receiving user determines origin, not the sender's origin or
+friend hint. Unknown sessions remain accessible through others, subject to existing
+permissions. Ordinary engines and server-side source filtering are unchanged.
+Regression coverage: `codingSessionOwnership.test.ts`, `conversationService.test.ts`,
+`useConversationSessionActions.test.tsx` and `useConversationSelection.test.tsx`.
