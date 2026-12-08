@@ -38,7 +38,7 @@ async fn register_bot(
                 ..Default::default()
             },
             "candidate-set-owner",
-            &format!("candidate-set-token-{bot_id}"),
+            &uuid::Uuid::new_v4().to_string(),
         )
         .await
         .expect("candidate contract registration"),

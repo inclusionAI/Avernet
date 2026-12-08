@@ -165,6 +165,7 @@ async fn memory_atomic_approved_creation_links_requests_to_edges() {
             grant("target", "caller", GrantKind::PermissionProfile, caller_default),
         ],
     ).await.unwrap();
+    let ConnectCreationOutcome::Created(edge_ids) = edge_ids else { panic!("expected creation") };
     assert_eq!(edge_ids.len(), 2);
     assert_eq!(requests.get_strict("approved-forward", ENV).await.unwrap().unwrap().edge_id, Some(edge_ids[0]));
     assert_eq!(requests.get_strict("approved-reverse", ENV).await.unwrap().unwrap().edge_id, Some(edge_ids[1]));
@@ -439,4 +440,25 @@ async fn memory_bot_actor_config_projects_registry_bot() {
         }
     );
     assert!(store.get("missing-bot", ENV).await.is_none());
+}
+
+#[tokio::test]
+async fn memory_create_claim_reuses_the_user_authored_request_in_either_direction() {
+    let profiles = Arc::new(MemoryPermissionProfileStore::new());
+    let edges = Arc::new(MemoryEdgeGrantStore::new(profiles));
+    let store = MemoryPermissionRequestStore::for_connect(edges);
+    let pair = |f, r, from, to| {
+        let mut mirror = request(r, to, from);
+        mirror.created_by = String::from(from);
+        vec![request(f, from, to), mirror]
+    };
+    let (first, second) = tokio::join!(
+        store.create_connect_requests(pair("first", "r1", "a", "b"), vec![]),
+        store.create_connect_requests(pair("second", "r2", "b", "a"), vec![]),
+    );
+    match (first.unwrap(), second.unwrap()) {
+        (ConnectCreationOutcome::Created(_), ConnectCreationOutcome::ExistingPending(id)) => assert_eq!(id, "first"),
+        (ConnectCreationOutcome::ExistingPending(id), ConnectCreationOutcome::Created(_)) => assert_eq!(id, "second"),
+        other => panic!("expected one pending creation, got {other:?}"),
+    }
 }

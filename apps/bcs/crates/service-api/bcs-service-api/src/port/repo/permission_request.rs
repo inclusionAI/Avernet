@@ -25,18 +25,27 @@ pub enum ConnectDecisionOutcome {
     NotPending,
 }
 
+/// Result of the store-side create claim. Only `Created` owns post-commit effects.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ConnectCreationOutcome {
+    Created(Vec<u64>),
+    ExistingPending(String),
+    AlreadyFriends,
+}
+
 #[async_trait]
 pub trait PermissionRequestRepoPort: Send + Sync {
     async fn insert(&self, request: PermissionRequest) -> ServiceResult<()>;
 
     /// Atomically create the one or two rows of a logical Connect request.
     /// Pending rows have no `approval_edges`; approved snapshots have one edge
-    /// per row. The returned IDs correspond to `approval_edges` in order.
+    /// per row. Concurrent attempts return the committed existing state; only a fresh
+    /// creation returns edge IDs corresponding to `approval_edges` in order.
     async fn create_connect_requests(
         &self,
         _requests: Vec<PermissionRequest>,
         _approval_edges: Vec<EdgeGrant>,
-    ) -> ServiceResult<Vec<u64>> {
+    ) -> ServiceResult<ConnectCreationOutcome> {
         Err(ServiceError::InternalError("atomic Connect creation is unavailable".into()))
     }
 
@@ -87,10 +96,8 @@ pub trait PermissionRequestRepoPort: Send + Sync {
         Err(ServiceError::InternalError("strict permission request duplicate lookup is unavailable".into()))
     }
 
-    /// Strict bounded lookup of the generated reverse Connect row regardless
-    /// of decision state. Late decisions need its identity even after the
-    /// winner has already decided the pair; the conditional update still
-    /// requires it to be pending before changing it.
+    /// Compatibility path for pre-linkage pending requests. Return only an unambiguous
+    /// pending generated mirror; no mirror is valid for an ETL-imported forward.
     async fn find_generated_reverse_connect(
         &self,
         _from_id: &str,

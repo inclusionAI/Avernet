@@ -33,7 +33,7 @@ use bcs_domain::edge_permission::{
 };
 use bcs_service_api::port::repo::edge_grant::{FriendIdsPage, FriendListQuery};
 use bcs_service_api::port::repo::{
-    BotActorConfigRepoPort, ConnectDecisionCommand, ConnectDecisionOutcome, EdgeGrantRepoPort,
+    BotActorConfigRepoPort, ConnectCreationOutcome, ConnectDecisionCommand, ConnectDecisionOutcome, EdgeGrantRepoPort,
     PermissionProfileRepoPort, PermissionRequestRepoPort,
 };
 use bcs_service_api::{ActorKind, BotRegistryCoreService, ServiceError, ServiceResult};
@@ -531,7 +531,7 @@ impl PermissionRequestRepoPort for MemoryPermissionRequestStore {
         &self,
         requests: Vec<PermissionRequest>,
         approval_edges: Vec<EdgeGrant>,
-    ) -> ServiceResult<Vec<u64>> {
+    ) -> ServiceResult<ConnectCreationOutcome> {
         if requests.is_empty() || requests.len() > 2
             || requests.iter().any(|request| request.request_kind != RequestKind::Connect)
         {
@@ -547,6 +547,19 @@ impl PermissionRequestRepoPort for MemoryPermissionRequestStore {
         }
         let _lifecycle = self.lifecycle.write().await;
         let mut stored = self.requests.write().await;
+        let first = &requests[0];
+        if let Some(edges) = &self.edge_grants {
+            if edges.has_friend_edge(&first.from_id, &first.to_id, &first.env).await? {
+                return Ok(ConnectCreationOutcome::AlreadyFriends);
+            }
+        }
+        if let Some(existing) = stored.iter().find(|r| {
+            r.env == first.env && r.status == RequestStatus::Pending && r.request_kind == RequestKind::Connect
+                && r.created_by == r.from_id && ((r.from_id == first.from_id && r.to_id == first.to_id)
+                    || (r.from_id == first.to_id && r.to_id == first.from_id))
+        }) {
+            return Ok(ConnectCreationOutcome::ExistingPending(existing.request_id.clone()));
+        }
         let mut unique = HashSet::new();
         if requests.iter().any(|request| !unique.insert(request.request_id.clone())
             || stored.iter().any(|existing| existing.request_id == request.request_id))
@@ -573,7 +586,7 @@ impl PermissionRequestRepoPort for MemoryPermissionRequestStore {
             }
             stored.push(request);
         }
-        Ok(edge_ids)
+        Ok(ConnectCreationOutcome::Created(edge_ids))
     }
 
     async fn get(&self, request_id: &str, env: &str) -> Option<PermissionRequest> {
@@ -595,7 +608,6 @@ impl PermissionRequestRepoPort for MemoryPermissionRequestStore {
             || (!approving
                 && (!matches!(command.status, RequestStatus::Rejected | RequestStatus::Cancelled)
                     || !command.approval_edges.is_empty()))
-            || (command.approval_edges.len() == 2 && command.reverse_request_id.is_none())
         {
             return Err(ServiceError::InternalError("invalid atomic Connect decision command".into()));
         }
@@ -664,14 +676,16 @@ impl PermissionRequestRepoPort for MemoryPermissionRequestStore {
         to_id: &str,
         env: &str,
     ) -> ServiceResult<Option<PermissionRequest>> {
-        Ok(self.requests.read().await.iter()
-            .filter(|request| {
-                request.from_id == from_id && request.to_id == to_id && request.env == env
-                    && request.request_kind == RequestKind::Connect && request.created_by != request.from_id
-            })
-            .max_by(|left, right| left.updated_at.cmp(&right.updated_at)
-                .then_with(|| left.request_id.cmp(&right.request_id)))
-            .cloned())
+        let rows = self.requests.read().await;
+        let pending = |r: &&PermissionRequest| r.request_kind == RequestKind::Connect
+            && r.env == env && r.status == RequestStatus::Pending && r.created_by == to_id;
+        let mut mirrors = rows.iter().filter(pending).filter(|r| r.from_id == from_id && r.to_id == to_id
+            && !(r.request_id.len() == 32 && r.request_id.as_bytes()[12] == b'8'));
+        let Some(mirror) = mirrors.next() else { return Ok(None); };
+        if mirrors.next().is_some() || rows.iter().filter(pending).filter(|r| r.from_id == to_id && r.to_id == from_id).nth(1).is_some() {
+            return Err(ServiceError::InternalError("ambiguous historical pending Connect mirror".into()));
+        }
+        Ok(Some(mirror.clone()))
     }
 
     async fn find_request(

@@ -25,18 +25,27 @@ use bcs_service_api::port::{
 };
 use bcs_service_api::RequestAuthHeaders;
 use bcs_service_api::port::repo::{
-    BotActorConfigRepoPort, BotAuthorityRepoPort, ConnectDecisionCommand, ConnectDecisionOutcome,
+    BotActorConfigRepoPort, BotAuthorityRepoPort, ConnectCreationOutcome, ConnectDecisionCommand, ConnectDecisionOutcome,
     EdgeGrantRepoPort, PermissionProfileRepoPort, PermissionRequestRepoPort,
 };
 use bcs_service_api::{ServiceError, ServiceResult};
 use bcs_user_directory_api::{UserDirectoryLookupContext, UserDirectoryPlugin};
 
-/// Generate a fresh external request id (a bare UUID v4, simple form — no
-/// prefix). The internal bigint PK (`permission_requests.id`) is assigned by
-/// the DB; this string is the client-facing stable id stored in the
-/// `request_id` column.
-fn new_request_id() -> String {
-    Uuid::new_v4().simple().to_string()
+/// Keep the public forward ID a simple v4 UUID. The generated mirror uses the
+/// same random payload in the disjoint v8 namespace: an immutable one-to-one
+/// link, without a new column or a deployment-time backfill of older requests.
+fn mirror_id(forward: Uuid) -> String {
+    uuid::Builder::from_custom_bytes(*forward.as_bytes()).into_uuid().simple().to_string()
+}
+
+fn creation_result(outcome: ConnectCreationOutcome, ids: Vec<String>, auto: bool) -> (ConnectResult, bool) {
+    let created = matches!(outcome, ConnectCreationOutcome::Created(_));
+    let (request_ids, edge_ids, status) = match outcome {
+        ConnectCreationOutcome::Created(edges) => (ids, edges, if auto { ConnectStatus::Approved } else { ConnectStatus::Pending }),
+        ConnectCreationOutcome::ExistingPending(id) => (vec![id], vec![], ConnectStatus::Pending),
+        ConnectCreationOutcome::AlreadyFriends => (vec![], vec![], ConnectStatus::Approved),
+    };
+    (ConnectResult { request_ids, edge_ids, status, auto_accepted: auto && created }, created)
 }
 
 /// DB-backed `ConnectService` implementation.
@@ -501,20 +510,25 @@ impl DbConnectService {
         }
     }
 
-    /// Find pending `Connect` requests from `from` → `to` in this env.
-    ///
-    /// Implemented on top of the existing `list_inbox(to, env, status)` (the
-    /// repo has no `list_sent`), then filtered by `from_id`. Returns at most
-    /// the matching pending connect rows (usually zero or one).
-    async fn find_pending_connect(&self, from: &str, to: &str) -> ServiceResult<Vec<PermissionRequest>> {
-        let inbox = self
-            .requests
-            .list_inbox(to, &self.env, Some(RequestStatus::Pending))
-            .await?;
-        Ok(inbox
-            .into_iter()
-            .filter(|r| r.from_id == from && r.request_kind == RequestKind::Connect)
-            .collect())
+    async fn reverse_for_decision(&self, req: &PermissionRequest) -> ServiceResult<Option<String>> {
+        if req.request_kind != RequestKind::Connect
+            || actor_kind_of(&req.from_id) != ActorKind::Bot
+            || actor_kind_of(&req.to_id) != ActorKind::Bot
+        {
+            return Ok(None);
+        }
+        if let Some(id) = Uuid::parse_str(&req.request_id).ok().filter(|id| id.get_version_num() == 4) {
+            let linked = mirror_id(id);
+            if let Some(reverse) = self.requests.get_strict(&linked, &self.env).await? {
+                if reverse.request_id != linked || reverse.from_id != req.to_id || reverse.to_id != req.from_id
+                    || reverse.env != req.env || reverse.request_kind != RequestKind::Connect || reverse.created_by != req.from_id
+                {
+                    return Err(ServiceError::InternalError("inconsistent linked Connect mirror".into()));
+                }
+                return Ok(Some(linked));
+            }
+        }
+        Ok(self.requests.find_generated_reverse_connect(&req.to_id, &req.from_id, &self.env).await?.map(|r| r.request_id))
     }
 
     /// Insert pending `Connect` request(s) for a manual-approval connect.
@@ -528,10 +542,11 @@ impl DbConnectService {
         caller_kind: ActorKind,
         target_kind: ActorKind,
         message: Option<String>,
-    ) -> ServiceResult<Vec<String>> {
+    ) -> ServiceResult<(ConnectResult, bool)> {
         let bot_pair = caller_kind == ActorKind::Bot && target_kind == ActorKind::Bot;
+        let forward = Uuid::new_v4();
         let mut requests = vec![PermissionRequest {
-            request_id: new_request_id(),
+            request_id: forward.simple().to_string(),
             edge_id: None,
             env: self.env.clone(),
             from_id: caller.to_string(),
@@ -550,7 +565,7 @@ impl DbConnectService {
         }];
         if bot_pair {
             requests.push(PermissionRequest {
-                request_id: new_request_id(),
+                request_id: mirror_id(forward),
                 edge_id: None,
                 env: self.env.clone(),
                 from_id: to_bot.to_string(),
@@ -569,8 +584,8 @@ impl DbConnectService {
             });
         }
         let ids = requests.iter().map(|request| request.request_id.clone()).collect();
-        self.requests.create_connect_requests(requests, Vec::new()).await?;
-        Ok(ids)
+        let outcome = self.requests.create_connect_requests(requests, Vec::new()).await?;
+        Ok(creation_result(outcome, ids, false))
     }
 
     /// Resolve the active default profiles and construct approved edge inputs
@@ -625,10 +640,11 @@ impl DbConnectService {
         decider: &str,
         approval_edges: Vec<EdgeGrant>,
         message: Option<&str>,
-    ) -> ServiceResult<(Vec<String>, Vec<u64>)> {
+    ) -> ServiceResult<(ConnectResult, bool)> {
         let bot_pair = caller_kind == ActorKind::Bot && target_kind == ActorKind::Bot;
+        let forward = Uuid::new_v4();
         let mut requests = vec![PermissionRequest {
-            request_id: new_request_id(),
+            request_id: forward.simple().to_string(),
             edge_id: None,
             env: self.env.clone(),
             from_id: caller.to_string(),
@@ -647,7 +663,7 @@ impl DbConnectService {
         }];
         if bot_pair {
             requests.push(PermissionRequest {
-                request_id: new_request_id(),
+                request_id: mirror_id(forward),
                 edge_id: None,
                 env: self.env.clone(),
                 from_id: to_bot.to_string(),
@@ -666,7 +682,7 @@ impl DbConnectService {
             });
         }
         let request_ids = requests.iter().map(|request| request.request_id.clone()).collect();
-        let edge_ids = self.requests.create_connect_requests(requests, approval_edges).await?;
-        Ok((request_ids, edge_ids))
+        let outcome = self.requests.create_connect_requests(requests, approval_edges).await?;
+        Ok(creation_result(outcome, request_ids, true))
     }
 }

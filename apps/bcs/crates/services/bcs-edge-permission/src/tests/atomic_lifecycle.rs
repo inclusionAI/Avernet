@@ -217,7 +217,7 @@ impl PermissionRequestRepoPort for LateApprovalRequests {
         &self,
         requests: Vec<PermissionRequest>,
         approval_edges: Vec<EdgeGrant>,
-    ) -> ServiceResult<Vec<u64>> {
+    ) -> ServiceResult<bcs_service_api::port::repo::ConnectCreationOutcome> {
         self.inner.create_connect_requests(requests, approval_edges).await
     }
 
@@ -547,8 +547,7 @@ impl DbPlugin for TextIdsDb {
         for step in &mut steps {
             let bcs_db_api::DbTransactionStep::Query(statement) = step else { continue };
             let rewritten = statement.sql()
-                .replace("SELECT g.id FROM edge_grants g", "SELECT CAST(g.id AS TEXT) AS id FROM edge_grants g")
-                .replace("SELECT id FROM edge_grants WHERE", "SELECT CAST(id AS TEXT) AS id FROM edge_grants WHERE");
+                .replace("SELECT g.id FROM edge_grants g", "SELECT CAST(g.id AS TEXT) AS id FROM edge_grants g");
             if rewritten != statement.sql() {
                 *statement = DbStatement::with_params(rewritten, statement.params().to_vec())
                     .with_transaction_u64_columns(["id"]);
@@ -634,3 +633,6 @@ async fn approval_second_row_decode_failure_rolls_back_request_and_edge() {
     assert!(DbEdgeGrantStore::sqlite(db.clone()).list_active_grants("human_decode", "decode:target", "dev").await.is_empty());
     assert!(sync.commands.lock().await.is_empty());
 }
+
+#[path = "connect_creation_regressions.rs"]
+mod creation_regressions;

@@ -63,36 +63,12 @@ impl ConnectService for DbConnectService {
         }
         // Idempotency: pending connect already exists in this direction →
         // Pending (don't re-insert, don't 409 — return the existing state).
-        let pending = self.find_pending_connect(caller, to_bot).await?;
-        if !pending.is_empty() {
-            let mut request_ids: Vec<String> = pending
-                .iter()
-                .filter(|request| !is_internal_reverse_connect(request))
-                .map(|request| request.request_id.clone())
-                .collect();
-            if request_ids.is_empty() {
-                // A peer creating in the opposite direction finds our generated
-                // reverse mirror. Return the original logical request instead
-                // of an internal ID that cannot be decided directly.
-                request_ids = self
-                    .find_pending_connect(to_bot, caller)
-                    .await?
-                    .into_iter()
-                    .filter(|request| !is_internal_reverse_connect(request))
-                    .map(|request| request.request_id)
-                    .collect();
-            }
-            if request_ids.is_empty() {
-                return Err(ServiceError::InternalError(
-                    "pending connect pair has no user-authored request".to_string(),
-                ));
-            }
-            return Ok(ConnectResult {
-                request_ids,
-                edge_ids: vec![],
-                status: ConnectStatus::Pending,
-                auto_accepted: false,
-            });
+        let mut pending = self.find_pending_self_connect(caller, to_bot).await?;
+        if pending.is_none() && caller_kind == ActorKind::Bot {
+            pending = self.find_pending_self_connect(to_bot, caller).await?;
+        }
+        if let Some(row) = pending {
+            return Ok(ConnectResult { request_ids: vec![row.request_id], edge_ids: vec![], status: ConnectStatus::Pending, auto_accepted: false });
         }
 
         // 5. Existing visibility/status gates.
@@ -155,9 +131,11 @@ impl ConnectService for DbConnectService {
         match collab_visibility.as_str() {
             "public" | "protected" => {
                 if needs_approval {
-                    let request_ids = self
+                    let (result, created) = self
                         .insert_pending_connect(caller, to_bot, caller_kind, target_kind, message.clone())
                         .await?;
+                    if !created { return Ok(result); }
+                    let request_ids = &result.request_ids;
                     // Spec §12.3: the pending rows are already written and the
                     // friend request must stay runnable, so a notification
                     // transport failure (e.g. backend intake rejects the call)
@@ -181,17 +159,12 @@ impl ConnectService for DbConnectService {
                             "friend connect notification failed; continuing without it"
                         );
                     }
-                    Ok(ConnectResult {
-                        request_ids,
-                        edge_ids: vec![],
-                        status: ConnectStatus::Pending,
-                        auto_accepted: false,
-                    })
+                    Ok(result)
                 } else {
                     let approval_edges = self
                         .connect_approval_edges(caller, to_bot, caller_kind, target_kind)
                         .await?;
-                    let (request_ids, edge_ids) = self
+                    let (result, created) = self
                         .insert_approved_connect_requests(
                             caller,
                             to_bot,
@@ -203,6 +176,7 @@ impl ConnectService for DbConnectService {
                         )
                         .await?;
 
+                    if !created { return Ok(result); }
                     // 11c: best-effort friend-auth-sync grant trigger (auto-
                     // approve, human→bot). Principal = the applicant (caller),
                     // since the auto-approve is decided on visibility/allowlist,
@@ -221,7 +195,7 @@ impl ConnectService for DbConnectService {
                                 .unwrap_or(&caller)
                                 .to_string(),
                             action: FriendAuthSyncAction::Grant,
-                            request_id: request_ids.first().map(|s| s.to_string()),
+                            request_id: result.request_ids.first().cloned(),
                             request_auth: request_auth.clone(),
                         };
                         if let Err(err) = self.friend_auth_sync.sync(command).await {
@@ -233,12 +207,7 @@ impl ConnectService for DbConnectService {
                         }
                     }
 
-                    Ok(ConnectResult {
-                        request_ids,
-                        edge_ids,
-                        status: ConnectStatus::Approved,
-                        auto_accepted: true,
-                    })
+                    Ok(result)
                 }
             }
             other => Err(ServiceError::InvalidOperation {
@@ -301,20 +270,7 @@ impl ConnectService for DbConnectService {
         let caller_kind = actor_kind_of(&caller);
         let target_kind = actor_kind_of(&to_bot);
 
-        let reverse_request_id = if caller_kind == ActorKind::Bot && target_kind == ActorKind::Bot {
-            let generated = self
-                .requests
-                .find_generated_reverse_connect(&to_bot, &caller, &self.env)
-                .await?
-                .filter(|request| is_internal_reverse_connect(request))
-                .ok_or_else(|| ServiceError::InternalError(format!(
-                    "approve: Bot↔Bot request {} has no generated reverse row",
-                    req.request_id
-                )))?;
-            Some(generated.request_id)
-        } else {
-            None
-        };
+        let reverse_request_id = self.reverse_for_decision(&req).await?;
         let approval_edges = self
             .connect_approval_edges(&caller, &to_bot, caller_kind, target_kind)
             .await?;
@@ -414,18 +370,7 @@ impl ConnectService for DbConnectService {
             return Ok(());
         }
 
-        let reverse_request_id = if actor_kind_of(&req.from_id) == ActorKind::Bot
-            && actor_kind_of(&req.to_id) == ActorKind::Bot
-            && req.request_kind == RequestKind::Connect
-        {
-            self.requests
-                .find_generated_reverse_connect(&req.to_id, &req.from_id, &self.env)
-                .await?
-                .filter(|reverse| is_internal_reverse_connect(reverse))
-                .map(|reverse| reverse.request_id)
-        } else {
-            None
-        };
+        let reverse_request_id = self.reverse_for_decision(&req).await?;
         let outcome = self.requests.decide_connect(ConnectDecisionCommand {
             request_id: req.request_id,
             env: self.env.clone(),
@@ -481,18 +426,7 @@ impl ConnectService for DbConnectService {
         // The trait passes only request_id; use the request's own `created_by`
         // as the decider (the original requester is the one withdrawing).
         let decider = req.created_by.clone();
-        let reverse_request_id = if actor_kind_of(&req.from_id) == ActorKind::Bot
-            && actor_kind_of(&req.to_id) == ActorKind::Bot
-            && req.request_kind == RequestKind::Connect
-        {
-            self.requests
-                .find_generated_reverse_connect(&req.to_id, &req.from_id, &self.env)
-                .await?
-                .filter(|reverse| is_internal_reverse_connect(reverse))
-                .map(|reverse| reverse.request_id)
-        } else {
-            None
-        };
+        let reverse_request_id = self.reverse_for_decision(&req).await?;
         let outcome = self.requests.decide_connect(ConnectDecisionCommand {
             request_id: req.request_id,
             env: self.env.clone(),

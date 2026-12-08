@@ -162,10 +162,8 @@ actually missing row produces `FriendRequestNotFound`.
 SQL implementations are separated into `edge_grants.rs`, `profiles.rs`,
 `requests.rs` and `bot_config.rs`; shared row/statement mapping is in
 `mapping.rs`. `memory.rs` implements the same repo ports, with conformance
-coverage for both SQL and memory stores. The result-type change does not add
-queries or change ordering: one SELECT per inbox/outbox, two for All. Pending
-connect checks still scan the target's pending inbox (existing behavior), so
-this change does not claim bounded pagination or improved high-fan-in cost.
+coverage for both SQL and memory stores. Listing remains one SELECT per inbox/outbox, two for All. Create preflight looks
+up only user-authored pending requests (LIMIT 1 per direction); it is not a lock.
 
 ## Friendship read authority
 
@@ -214,3 +212,24 @@ it):
   generated reverse row atomically. No legacy repo or relation-mirror round trips
   remain. Notifications fire only after commit; MySQL revoke updates select the
   locked exact edge IDs using the same binary residuals as candidate reads.
+
+### Connect write identity and replay
+
+- The store serializes creation and rechecks live friendship and pending requests
+  **inside** the transaction, before inserting either row. SQLite uses its write
+  transaction; InnoDB locks one or two `bcs_bots` registration keys in byte order
+  before its first snapshot read. Requests involving a common Bot can therefore
+  contend on its row. One bounded guard query and a conditional forward INSERT
+  (no-op on a replay) distinguish the creator; only it emits post-commit effects.
+- Both auto and manual approvals verify each upsert's exact actor IDs, environment
+  and current target default profile in the same transaction. Non-exact conflicts
+  on retained case-insensitive / PAD SPACE keys roll back the whole decision;
+  a retry must never reactivate a different principal's revoked edge.
+- New Bot↔Bot requests keep a random simple v4 forward UUID. The mirror has the
+  same payload with version 8, providing a stable, one-to-one ID without new DDL;
+  authorization still checks actor, environment, request kind and authorship.
+  An imported forward-only `permission_requests` row can approve both edges
+  without creating fake history. Old unrelated mirror IDs are considered only
+  among pending rows (at most two candidates per direction). A single clear
+  historical pair can be decided; ambiguous history fails without changing
+  either request or any edge. No legacy friendship table participates.

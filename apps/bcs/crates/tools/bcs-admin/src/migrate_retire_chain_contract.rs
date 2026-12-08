@@ -33,6 +33,9 @@ use bcs_service_api::{NoopFriendAuthSyncPort, NoopFriendConnectNotificationPort}
 
 use super::{MigrateArgs, MigrateGlobalArgs};
 
+#[path = "migrate_connect_creation_contract.rs"]
+mod create_contract;
+
 /// Retire-scenario actors/rows live under their own env so other chain
 /// fixtures and contracts never see them.
 const ENV: &str = "chain-retire";
@@ -147,7 +150,7 @@ impl PermissionRequestRepoPort for LateApprovalRequests {
         &self,
         requests: Vec<PermissionRequest>,
         approval_edges: Vec<EdgeGrant>,
-    ) -> bcs_service_api::ServiceResult<Vec<u64>> {
+    ) -> bcs_service_api::ServiceResult<bcs_service_api::port::repo::ConnectCreationOutcome> {
         self.inner.create_connect_requests(requests, approval_edges).await
     }
 
@@ -735,6 +738,8 @@ pub async fn verify_retained_collation_friend_exactness(db: Arc<dyn DbPlugin>) -
     let friends = grants.find_human_friend_bots("human_good", env, &["human-good-bot".into()]).await
         .map_err(|error| anyhow::anyhow!("good Human lookup: {error}"))?;
     assert!(friends.contains("human-good-bot"));
+    create_contract::verify_approval_identity_collisions(db.clone(), env).await?;
+    create_contract::verify_concurrent_creation(db.clone(), env).await?;
     println!("retire-chain: retained-collation revoke and directed Human friend exactness passed on real MySQL");
     Ok(())
 }

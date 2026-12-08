@@ -1,5 +1,9 @@
 //! Permission request SQL persistence.
 use super::*;
+use super::connect_write::identity_predicate;
+
+const REQUEST_COLUMNS: &str = "request_id, edge_id, env, from_id, to_id, request_kind, requested_ref_id, \
+    requested_rules, message, status, decision_reason, created_by, decided_by, decided_at, gmt_create, gmt_modified";
 
 /// DB-backed `PermissionRequestRepoPort` implementation (T9).
 ///
@@ -60,72 +64,53 @@ impl DbPermissionRequestStore {
         })
     }
 
-    /// Idempotent INSERT on auto-increment PK `id`.
-    ///
-    /// `decided_at` is a DB-managed timestamp: derived from `status` at insert
-    /// time (`CURRENT_TIMESTAMP` for a decided status, else NULL) so that
-    /// already-approved snapshots carry a decision time without an app-supplied
-    /// epoch. The domain `PermissionRequest.decided_at` field is read-only here.
-    fn insert_request_sql(&self) -> &'static str {
-        match self.flavor {
-            EdgeGrantSqlFlavor::Mysql => {
-                "INSERT INTO permission_requests \
-                 (request_id, edge_id, env, from_id, to_id, request_kind, requested_ref_id, \
-                  requested_rules, message, status, decision_reason, created_by, decided_by, \
-                  decided_at) \
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, \
-                         CASE WHEN ? IN ('approved','rejected','cancelled') \
-                              THEN CURRENT_TIMESTAMP ELSE NULL END)"
-            }
-            EdgeGrantSqlFlavor::Sqlite => {
-                "INSERT INTO permission_requests \
-                 (request_id, edge_id, env, from_id, to_id, request_kind, requested_ref_id, \
-                  requested_rules, message, status, decision_reason, created_by, decided_by, \
-                  decided_at) \
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, \
-                         CASE WHEN ? IN ('approved','rejected','cancelled') \
-                              THEN CURRENT_TIMESTAMP ELSE NULL END)"
-            }
-        }
-    }
-
     fn insert_request_statement(
         &self,
         request: &PermissionRequest,
         edge_id: bcs_db_api::DbTransactionParam,
+        duplicate_query: Option<usize>,
     ) -> DbStatement {
-        DbStatement::with_transaction_params(
-            self.insert_request_sql(),
-            vec![
-                DbValue::from(request.request_id.as_str()).into(),
-                edge_id,
-                DbValue::from(request.env.as_str()).into(),
-                DbValue::from(request.from_id.as_str()).into(),
-                DbValue::from(request.to_id.as_str()).into(),
-                DbValue::from(request_kind_str(request.request_kind)).into(),
-                match request.requested_ref_id {
-                    Some(id) => DbValue::from(id).into(),
-                    None => DbValue::Null.into(),
-                },
-                json_to_db_value(&request.requested_rules).into(),
-                match request.message.as_deref() {
-                    Some(message) => DbValue::from(message).into(),
-                    None => DbValue::Null.into(),
-                },
-                DbValue::from(request_status_str(request.status)).into(),
-                match request.decision_reason.as_deref() {
-                    Some(reason) => DbValue::from(reason).into(),
-                    None => DbValue::Null.into(),
-                },
-                DbValue::from(request.created_by.as_str()).into(),
-                match request.decided_by.as_deref() {
-                    Some(decider) => DbValue::from(decider).into(),
-                    None => DbValue::Null.into(),
-                },
-                // The CASE in insert_request_sql keys decided_at off status.
-                DbValue::from(request_status_str(request.status)).into(),
-            ],
-        )
+        let mut sql = String::from("INSERT INTO permission_requests \
+             (request_id, edge_id, env, from_id, to_id, request_kind, requested_ref_id, \
+              requested_rules, message, status, decision_reason, created_by, decided_by, decided_at) \
+             SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, \
+                    CASE WHEN ? IN ('approved','rejected','cancelled') THEN CURRENT_TIMESTAMP ELSE NULL END");
+        let mut params = vec![
+            DbValue::from(request.request_id.as_str()).into(),
+            edge_id,
+            DbValue::from(request.env.as_str()).into(),
+            DbValue::from(request.from_id.as_str()).into(),
+            DbValue::from(request.to_id.as_str()).into(),
+            DbValue::from(request_kind_str(request.request_kind)).into(),
+            match request.requested_ref_id {
+                Some(id) => DbValue::from(id).into(),
+                None => DbValue::Null.into(),
+            },
+            json_to_db_value(&request.requested_rules).into(),
+            match request.message.as_deref() {
+                Some(message) => DbValue::from(message).into(),
+                None => DbValue::Null.into(),
+            },
+            DbValue::from(request_status_str(request.status)).into(),
+            match request.decision_reason.as_deref() {
+                Some(reason) => DbValue::from(reason).into(),
+                None => DbValue::Null.into(),
+            },
+            DbValue::from(request.created_by.as_str()).into(),
+            match request.decided_by.as_deref() {
+                Some(decider) => DbValue::from(decider).into(),
+                None => DbValue::Null.into(),
+            },
+            // The CASE expression derives the database-managed decision time.
+            DbValue::from(request_status_str(request.status)).into(),
+        ];
+        if let Some(index) = duplicate_query {
+            sql.push_str(" WHERE ? = 0");
+            params.push(bcs_db_api::DbTransactionParam::query_result_or_default(index, 0, "hit", 0_i64));
+            DbStatement::with_transaction_params(sql, params).with_transaction_stop_on_no_rows()
+        } else {
+            DbStatement::with_transaction_params(sql, params)
+        }
     }
 
     const SELECT_REQUEST_SQL: &'static str =
@@ -160,15 +145,6 @@ impl DbPermissionRequestStore {
          FROM permission_requests WHERE from_id = ? AND env = ? AND status = ? \
          ORDER BY gmt_modified DESC";
 
-    const FIND_GENERATED_REVERSE_SQL: &'static str =
-        "SELECT request_id, id, edge_id, env, from_id, to_id, request_kind, requested_ref_id, \
-                requested_rules, message, status, decision_reason, created_by, decided_by, \
-                decided_at, gmt_create, gmt_modified \
-         FROM permission_requests \
-         WHERE from_id = ? AND to_id = ? AND env = ? AND request_kind = 'connect' \
-           AND created_by != from_id \
-         ORDER BY gmt_modified DESC, id DESC LIMIT 1";
-
     /// Bounded duplicate-guard read (LIMIT 1): existence of one caller-owned
     /// `(from_id, to_id, env, request_kind, status)` row, newest first.
     const FIND_REQUEST_SQL: &'static str =
@@ -190,7 +166,7 @@ impl PermissionRequestRepoPort for DbPermissionRequestStore {
         };
         self.execute_result(
             "insert_request",
-            self.insert_request_statement(&request, bcs_db_api::DbTransactionParam::from(edge_id)),
+            self.insert_request_statement(&request, bcs_db_api::DbTransactionParam::from(edge_id), None),
         ).await?;
         Ok(())
     }
@@ -199,7 +175,7 @@ impl PermissionRequestRepoPort for DbPermissionRequestStore {
         &self,
         requests: Vec<PermissionRequest>,
         approval_edges: Vec<EdgeGrant>,
-    ) -> ServiceResult<Vec<u64>> {
+    ) -> ServiceResult<ConnectCreationOutcome> {
         if requests.is_empty() || requests.len() > 2
             || requests.iter().any(|request| request.request_kind != RequestKind::Connect)
         {
@@ -214,56 +190,49 @@ impl PermissionRequestRepoPort for DbPermissionRequestStore {
             return Err(ServiceError::InternalError("atomic Connect creation needs pending rows without edges or approved rows with matching edges".into()));
         }
 
-        let upsert = self.flavor.on_conflict_update(
-            &["from_id", "to_id", "env", "grant_kind", "grant_ref_id"],
-            &["rules", "status", "originator_policy_type", "originator_policy_data"],
-            &[("gmt_modified", "CURRENT_TIMESTAMP")],
-        );
-        let mut steps = Vec::new();
+        use bcs_db_api::{DbTransactionParam as Param, DbTransactionStep as Step};
+        let first = &requests[0];
+        let mut steps = self.create_guard_steps(first);
+        let duplicate_query = steps.len() - 1;
+        steps.push(Step::Execute(self.insert_request_statement(first, DbValue::Null.into(), Some(duplicate_query))));
         let mut edge_id_queries = Vec::new();
-        for edge in &approval_edges {
-            steps.push(bcs_db_api::DbTransactionStep::Execute(DbStatement::with_params(
-                format!(
-                    "INSERT INTO edge_grants \
-                     (env, from_id, to_id, grant_kind, grant_ref_id, rules, status, originator_policy_type, originator_policy_data) \
-                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) {upsert}"
-                ),
-                vec![
-                    DbValue::from(edge.env.as_str()), DbValue::from(edge.from_id.as_str()), DbValue::from(edge.to_id.as_str()),
-                    DbValue::from(grant_kind_str(edge.grant_kind)), DbValue::from(edge.grant_ref_id),
-                    json_to_db_value(&edge.rules), DbValue::from(edge_status_str(edge.status)),
-                    DbValue::from(originator_policy_type_str(edge.originator_policy_type)),
-                    json_to_db_value(&edge.originator_policy_data),
-                ],
-            )));
-            steps.push(bcs_db_api::DbTransactionStep::Query(
-                DbStatement::with_params(
-                    "SELECT id FROM edge_grants WHERE from_id = ? AND to_id = ? AND env = ? \
-                       AND grant_kind = ? AND grant_ref_id = ? LIMIT 1",
-                    vec![
-                        DbValue::from(edge.from_id.as_str()), DbValue::from(edge.to_id.as_str()), DbValue::from(edge.env.as_str()),
-                        DbValue::from(grant_kind_str(edge.grant_kind)), DbValue::from(edge.grant_ref_id),
-                    ],
-                ).with_transaction_u64_columns(["id"]),
-            ));
-            edge_id_queries.push(steps.len() - 1);
-        }
         for (index, request) in requests.iter().enumerate() {
-            let edge_id = if approved {
-                bcs_db_api::DbTransactionParam::query_result(edge_id_queries[index], 0, "id")
-            } else {
-                bcs_db_api::DbTransactionParam::from(DbValue::Null)
-            };
-            steps.push(bcs_db_api::DbTransactionStep::Execute(self.insert_request_statement(request, edge_id)));
+            let edge_id = if let Some(edge) = approval_edges.get(index) {
+                let query = self.push_approval_edge(&mut steps, edge);
+                edge_id_queries.push(query);
+                Param::query_result(query, 0, "id")
+            } else { DbValue::Null.into() };
+            if index > 0 {
+                steps.push(Step::Execute(self.insert_request_statement(request, edge_id, None)));
+            } else if approved {
+                steps.push(Step::ExecuteChecked {
+                    statement: DbStatement::with_transaction_params(
+                        "UPDATE permission_requests SET edge_id = ? WHERE request_id = ? AND env = ?",
+                        vec![edge_id, DbValue::from(request.request_id.as_str()).into(), DbValue::from(request.env.as_str()).into()],
+                    ),
+                    expected_affected_rows: 1,
+                });
+            }
         }
         let results = self.db.transaction(steps).await.map_err(|err| {
             warn!(operation = "create_connect_requests", error = %err, "db_permission_request: atomic Connect creation failed");
             ServiceError::InternalError(format!("atomic Connect creation failed: {err}"))
         })?;
+        use bcs_db_api::DbTransactionStepResult::{Executed, Rows};
+        match (results.get(duplicate_query), results.get(duplicate_query + 1)) {
+            (Some(Rows(rows)), Some(Executed(claim))) if rows.len() == 1 && claim.affected_rows == 0 => {
+                return Ok(match optional_string(&rows[0], "request_id")? {
+                    Some(id) => ConnectCreationOutcome::ExistingPending(id),
+                    None => ConnectCreationOutcome::AlreadyFriends,
+                });
+            }
+            (Some(Rows(rows)), Some(Executed(claim))) if rows.is_empty() && claim.affected_rows == 1 => {}
+            _ => return Err(ServiceError::InternalError("invalid Connect creation claim result".into())),
+        }
         edge_id_queries.into_iter().map(|query_index| match results.get(query_index) {
-            Some(bcs_db_api::DbTransactionStepResult::Rows(rows)) if rows.len() == 1 => required_u64(&rows[0], "id"),
+            Some(Rows(rows)) if rows.len() == 1 => required_u64(&rows[0], "id"),
             _ => Err(ServiceError::InternalError("created Connect edge id query did not return exactly one row".into())),
-        }).collect()
+        }).collect::<ServiceResult<_>>().map(ConnectCreationOutcome::Created)
     }
 
     async fn get(&self, request_id: &str, env: &str) -> Option<PermissionRequest> {
@@ -369,13 +338,11 @@ impl PermissionRequestRepoPort for DbPermissionRequestStore {
     }
 
     async fn get_strict(&self, request_id: &str, env: &str) -> ServiceResult<Option<PermissionRequest>> {
-        self.query(
-            "get_request_strict",
-            DbStatement::with_params(
-                Self::SELECT_REQUEST_SQL,
-                vec![DbValue::from(request_id), DbValue::from(env)],
-            ),
-        )
+        let mut params = Vec::new();
+        let predicate = identity_predicate(self.flavor, &[("request_id", request_id), ("env", env)], &mut params);
+        self.query("get_request_strict", DbStatement::with_params(
+            format!("SELECT {REQUEST_COLUMNS} FROM permission_requests WHERE {predicate} LIMIT 1"), params,
+        ))
         .await?
         .first()
         .map(row_to_permission_request)
@@ -388,17 +355,23 @@ impl PermissionRequestRepoPort for DbPermissionRequestStore {
         to_id: &str,
         env: &str,
     ) -> ServiceResult<Option<PermissionRequest>> {
-        self.query(
-            "find_generated_reverse_connect",
-            DbStatement::with_params(
-                Self::FIND_GENERATED_REVERSE_SQL,
-                vec![DbValue::from(from_id), DbValue::from(to_id), DbValue::from(env)],
-            ),
-        )
-        .await?
-        .first()
-        .map(row_to_permission_request)
-        .transpose()
+        // Historical HTTP pairs have unrelated v4 IDs. Never guess between
+        // simultaneous historical requests, pick a decided mirror, or borrow
+        // a v8 mirror that belongs exclusively to a newer request.
+        let candidates = |from: &str, to: &str, mirrors: bool| {
+            let mut params = Vec::new();
+            let predicate = identity_predicate(self.flavor, &[("from_id", from), ("to_id", to), ("env", env), ("created_by", to_id)], &mut params);
+            let legacy = if mirrors { "AND NOT (length(request_id) = 32 AND substr(request_id, 13, 1) = '8')" } else { "" };
+            DbStatement::with_params(format!("SELECT {REQUEST_COLUMNS} FROM permission_requests WHERE {predicate} AND request_kind = 'connect' \
+                AND status = 'pending' {legacy} LIMIT 2"), params)
+        };
+        let rows = self.query("legacy_reverse_connect", candidates(from_id, to_id, true)).await?;
+        let Some(row) = rows.first() else { return Ok(None); };
+        let forward = self.query("legacy_forward_connect", candidates(to_id, from_id, false)).await?;
+        if rows.len() != 1 || forward.len() > 1 {
+            return Err(ServiceError::InternalError("ambiguous historical pending Connect mirror".into()));
+        }
+        Ok(Some(row_to_permission_request(row)?))
     }
 
     async fn find_request(
@@ -453,20 +426,12 @@ impl PermissionRequestRepoPort for DbPermissionRequestStore {
         status: RequestStatus,
         created_by: &str,
     ) -> ServiceResult<Option<PermissionRequest>> {
-        self.query(
-            "find_request_strict",
-            DbStatement::with_params(
-                Self::FIND_REQUEST_SQL,
-                vec![
-                    DbValue::from(from_id),
-                    DbValue::from(to_id),
-                    DbValue::from(env),
-                    DbValue::from(request_kind_str(request_kind)),
-                    DbValue::from(request_status_str(status)),
-                    DbValue::from(created_by),
-                ],
-            ),
-        )
+        let mut params = Vec::new();
+        let predicate = identity_predicate(self.flavor, &[("from_id", from_id), ("to_id", to_id), ("env", env), ("created_by", created_by)], &mut params);
+        params.extend([request_kind_str(request_kind).into(), request_status_str(status).into()]);
+        self.query("find_request_strict", DbStatement::with_params(format!(
+            "SELECT {REQUEST_COLUMNS} FROM permission_requests WHERE {predicate} AND request_kind = ? AND status = ? ORDER BY gmt_modified DESC, id DESC LIMIT 1"
+        ), params))
         .await?
         .first()
         .map(row_to_permission_request)
@@ -486,10 +451,6 @@ impl PermissionRequestRepoPort for DbPermissionRequestStore {
                 return Err(ServiceError::InternalError("Connect decision requires approved, rejected or cancelled with matching edges".into()));
             }
         }
-        if command.approval_edges.len() == 2 && command.reverse_request_id.is_none() {
-            return Err(ServiceError::InternalError("two-edge Connect approval requires its generated reverse request".into()));
-        }
-
         let update_decision = |stop_on_no_rows: bool| {
             let statement = DbStatement::with_params(
                 "UPDATE permission_requests SET status = ?, decided_by = ?, \
@@ -512,37 +473,8 @@ impl PermissionRequestRepoPort for DbPermissionRequestStore {
         let mut edge_id_queries = Vec::new();
 
         if approving {
-            let upsert = self.flavor.on_conflict_update(
-                &["from_id", "to_id", "env", "grant_kind", "grant_ref_id"],
-                &["rules", "status", "originator_policy_type", "originator_policy_data"],
-                &[("gmt_modified", "CURRENT_TIMESTAMP")],
-            );
             for (index, edge) in command.approval_edges.iter().enumerate() {
-                steps.push(bcs_db_api::DbTransactionStep::Execute(DbStatement::with_params(
-                    format!(
-                        "INSERT INTO edge_grants \
-                         (env, from_id, to_id, grant_kind, grant_ref_id, rules, status, originator_policy_type, originator_policy_data) \
-                         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) {upsert}"
-                    ),
-                    vec![
-                        DbValue::from(edge.env.as_str()), DbValue::from(edge.from_id.as_str()), DbValue::from(edge.to_id.as_str()),
-                        DbValue::from(grant_kind_str(edge.grant_kind)), DbValue::from(edge.grant_ref_id),
-                        json_to_db_value(&edge.rules), DbValue::from(edge_status_str(edge.status)),
-                        DbValue::from(originator_policy_type_str(edge.originator_policy_type)),
-                        json_to_db_value(&edge.originator_policy_data),
-                    ],
-                )));
-                let edge_id_statement = DbStatement::with_params(
-                    "SELECT id FROM edge_grants WHERE from_id = ? AND to_id = ? AND env = ? \
-                       AND grant_kind = ? AND grant_ref_id = ? LIMIT 1",
-                    vec![
-                        DbValue::from(edge.from_id.as_str()), DbValue::from(edge.to_id.as_str()), DbValue::from(edge.env.as_str()),
-                        DbValue::from(grant_kind_str(edge.grant_kind)), DbValue::from(edge.grant_ref_id),
-                    ],
-                )
-                .with_transaction_u64_columns(["id"]);
-                steps.push(bcs_db_api::DbTransactionStep::Query(edge_id_statement));
-                let query_index = steps.len() - 1;
+                let query_index = self.push_approval_edge(&mut steps, edge);
                 edge_id_queries.push(query_index);
                 let bound_edge_id = bcs_db_api::DbTransactionParam::query_result(query_index, 0, "id");
                 if index == 0 {
@@ -558,16 +490,13 @@ impl PermissionRequestRepoPort for DbPermissionRequestStore {
                         ),
                         expected_affected_rows: 1,
                     });
-                } else {
-                    let Some(reverse_id) = command.reverse_request_id.as_ref() else {
-                        return Err(ServiceError::InternalError("two-edge Connect approval requires its generated reverse request".into()));
-                    };
+                } else if let Some(reverse_id) = &command.reverse_request_id {
                     steps.push(bcs_db_api::DbTransactionStep::ExecuteChecked {
                         statement: DbStatement::with_transaction_params(
                             "UPDATE permission_requests SET status = ?, decided_by = ?, decision_reason = ?, \
                                  edge_id = ?, decided_at = CURRENT_TIMESTAMP, gmt_modified = CURRENT_TIMESTAMP \
                              WHERE request_id = ? AND env = ? AND request_kind = 'connect' AND status = 'pending' \
-                               AND created_by != from_id",
+                               AND HEX(created_by) != HEX(from_id)",
                             vec![
                                 bcs_db_api::DbTransactionParam::Value(DbValue::from(request_status_str(command.status))),
                                 bcs_db_api::DbTransactionParam::Value(DbValue::from(command.decided_by.as_str())),
@@ -589,7 +518,7 @@ impl PermissionRequestRepoPort for DbPermissionRequestStore {
                     "UPDATE permission_requests SET status = ?, decided_by = ?, decision_reason = ?, \
                          decided_at = CURRENT_TIMESTAMP, gmt_modified = CURRENT_TIMESTAMP \
                      WHERE request_id = ? AND env = ? AND request_kind = 'connect' AND status = 'pending' \
-                       AND created_by != from_id",
+                       AND HEX(created_by) != HEX(from_id)",
                     vec![
                         DbValue::from(request_status_str(command.status)), DbValue::from(command.decided_by.as_str()),
                         match &command.decision_reason {

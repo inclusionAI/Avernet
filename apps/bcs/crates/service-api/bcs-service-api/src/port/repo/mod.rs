@@ -92,7 +92,7 @@ pub use provider::{
 };
 pub use relation::RelationRepoPort;
 pub use permission_profile::PermissionProfileRepoPort;
-pub use permission_request::{ConnectDecisionCommand, ConnectDecisionOutcome, PermissionRequestRepoPort};
+pub use permission_request::{ConnectCreationOutcome, ConnectDecisionCommand, ConnectDecisionOutcome, PermissionRequestRepoPort};
 pub use session_speaking_lease::*;
 pub use session::{
     AddSessionParticipantWithEvent, CompleteSessionWithEvent, CreateSessionWithEvent, NewSessionParams,

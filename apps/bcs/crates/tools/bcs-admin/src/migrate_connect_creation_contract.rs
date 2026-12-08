@@ -1,0 +1,112 @@
+//! Creation checks on the live migration-chain database, including retained collations.
+use super::*;
+
+/// On a retained CI/PAD SPACE key the upsert can hit a *revoked* row for a
+/// different applicant. Both automatic and manual creation must roll back.
+pub(super) async fn verify_approval_identity_collisions(
+    db: Arc<dyn DbPlugin>,
+    env: &str,
+) -> Result<()> {
+    let service = mysql_service(db.clone(), env, None);
+    let grants = DbEdgeGrantStore::mysql(db.clone());
+    for (bot, alias, auto) in [
+        ("manual-collision", "human_FIRST", false),
+        ("auto-collision", "human_first ", true),
+    ] {
+        seed_bot(db.as_ref(), env, bot, "owner").await?;
+        if auto {
+            db.execute(DbStatement::with_params(
+                "UPDATE bcs_bots SET friend_check_in_strategy='OPEN' WHERE env=? AND bot_uuid=?",
+                vec![env.into(), bot.into()],
+            ))
+            .await?;
+        }
+        let original = "human_first";
+        let first = service.create_connect(original, bot, None, None).await?;
+        if !auto {
+            service
+                .approve(&first.request_ids[0], "owner", None)
+                .await?;
+        }
+        service.revoke_friend(original, bot, None).await?;
+        let second = service.create_connect(alias, bot, None, None).await;
+        if auto {
+            anyhow::ensure!(second.is_err(), "colliding auto approval must roll back");
+            let rows = db.query(DbStatement::with_params(
+                "SELECT id FROM permission_requests WHERE env=? AND to_id=? AND CAST(from_id AS BINARY)=CAST(? AS BINARY)",
+                vec![env.into(), bot.into(), alias.into()],
+            )).await?;
+            anyhow::ensure!(rows.is_empty(), "failed auto creation left a snapshot");
+        } else {
+            let id = second?.request_ids.remove(0);
+            anyhow::ensure!(
+                service.approve(&id, "owner", None).await.is_err(),
+                "colliding approval must roll back"
+            );
+            let request = service.get_request(&id).await?;
+            assert_eq!(request.status, RequestStatus::Pending);
+            assert!(request.edge_id.is_none());
+        }
+        assert!(!grants.has_friend_edge(original, bot, env).await?);
+        assert!(!grants.has_friend_edge(alias, bot, env).await?);
+    }
+    Ok(())
+}
+
+/// Call the claim directly, as if two services had both passed the preflight.
+/// Even when the second transaction starts after the first commits, it must
+/// return the original ID; opposite-direction creates take the same locks.
+pub(super) async fn verify_concurrent_creation(db: Arc<dyn DbPlugin>, env: &str) -> Result<()> {
+    use bcs_domain::edge_permission::RequestKind;
+    use bcs_service_api::port::repo::ConnectCreationOutcome;
+    let a = "create-race-a";
+    let b = "create-race-b";
+    seed_bot(db.as_ref(), env, a, "owner-a").await?;
+    seed_bot(db.as_ref(), env, b, "owner-b").await?;
+    let store = DbPermissionRequestStore::mysql(db.clone());
+    let pending = |id: &str, from: &str, to: &str, author: &str| PermissionRequest {
+        request_id: id.into(),
+        edge_id: None,
+        env: env.into(),
+        from_id: from.into(),
+        to_id: to.into(),
+        request_kind: RequestKind::Connect,
+        requested_ref_id: None,
+        requested_rules: None,
+        message: None,
+        status: RequestStatus::Pending,
+        decision_reason: None,
+        created_by: author.into(),
+        decided_by: None,
+        decided_at: None,
+        created_at: 0,
+        updated_at: 0,
+    };
+    let (first, second) = tokio::join!(
+        store.create_connect_requests(
+            vec![pending("race-f1", a, b, a), pending("race-r1", b, a, a)],
+            vec![]
+        ),
+        store.create_connect_requests(
+            vec![pending("race-f2", b, a, b), pending("race-r2", a, b, b)],
+            vec![]
+        ),
+    );
+    match (first?, second?) {
+        (ConnectCreationOutcome::Created(_), ConnectCreationOutcome::ExistingPending(id)) => {
+            assert_eq!(id, "race-f1")
+        }
+        (ConnectCreationOutcome::ExistingPending(id), ConnectCreationOutcome::Created(_)) => {
+            assert_eq!(id, "race-f2")
+        }
+        other => anyhow::bail!("expected a single pending creation, got {other:?}"),
+    }
+    let rows = db
+        .query(DbStatement::with_params(
+            "SELECT request_id FROM permission_requests WHERE env=? AND from_id IN (?,?)",
+            vec![env.into(), a.into(), b.into()],
+        ))
+        .await?;
+    assert_eq!(rows.len(), 2);
+    Ok(())
+}

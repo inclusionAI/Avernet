@@ -22,6 +22,11 @@ makes request decisions and revocations atomic on the edge store; the staged
 retirement commits carry no additional major versions. Workspace/path consumers
 rebuild together; no Plugin API, HTTP wire or schema change is added.
 
+`PermissionRequestRepoPort::create_connect_requests` returns `ConnectCreationOutcome`:
+`Created(edge_ids)` owns the notification/sync; `ExistingPending(forward_id)` and
+`AlreadyFriends` are replays, not new writes. An approval can have two directed
+edges even without a reverse request ID (the historical single-row import).
+
 ## Version 9.1.0 — V1 message delivery operations
 
 [V1 delivery operations](src/application/v1/message_delivery.rs) call the existing
