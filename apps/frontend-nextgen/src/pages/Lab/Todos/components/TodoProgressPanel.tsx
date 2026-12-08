@@ -16,7 +16,7 @@ export function TodoProgressPanel({
   loading: boolean;
   error: string | null;
   onRetry: () => void;
-  onExpandStage: (stageCode: string) => void;
+  onExpandStage: (stageCode: string) => void | Promise<void>;
 }) {
   if (loading && !progress) {
     return <Spin tip="执行进度加载中…" className="py-8" />;
@@ -47,6 +47,13 @@ export function TodoProgressPanel({
             <p className="m-0 font-medium">Product Runtime 暂不可用</p>
             <p className="mt-1 m-0">以下固定阶段仍然可信，但运行状态可能不是最新。</p>
           </div>
+        </div>
+      ) : null}
+
+      {progress.runtimeErrorCode === 'product_stage_details_unavailable' ? (
+        <div className="flex items-start gap-2 rounded-lg border border-warning/30 bg-warning/10 px-3 py-2 text-xs text-warning">
+          <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden />
+          <p className="m-0">子步骤加载失败，请重试。</p>
         </div>
       ) : null}
 
