@@ -1,11 +1,13 @@
 /** @jest-environment jsdom */
 import Page from '@/pages/BotWorkshop/Detail';
+import { ChannelConfigPanel } from '@/components/BotWorkshop/Editor/ChannelConfigPanel';
 import { useBotAdvancedConfig } from '@/hooks/useBotAdvancedConfig';
 import { dwsHostingService } from '@/services/botWorkshop/dwsHostingService';
 import '@testing-library/jest-dom';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 
 let mockDetailOwner = 'u';
+let mockDetailEngine = 'openclaw';
 
 jest.mock('@umijs/max', () => ({ useLocation: () => ({ search: '?id=b&type=edit' }) }));
 jest.mock('@/hooks/useBotWorkshopEditorIdentity', () => ({
@@ -18,7 +20,7 @@ jest.mock('@/hooks/useBotWorkshopDetail', () => ({
       ownerId: mockDetailOwner,
       serviceMode: 'non-service',
       deployment: 'cloud',
-      runtime: { engine: 'openclaw' },
+      runtime: { engine: mockDetailEngine },
     },
   }),
 }));
@@ -34,7 +36,7 @@ jest.mock('@/services/botWorkshop/dwsHostingService', () => ({
 jest.mock('@/pages/BotWorkshop/Detail/DetailHeader', () => ({ DetailHeader: () => null }));
 jest.mock('@/components/BotWorkshop/TaskEscort', () => ({ __esModule: true, default: () => null }));
 jest.mock('@/components/BotWorkshop/Editor/CapabilityPanel', () => ({ CapabilityPanel: () => null }));
-jest.mock('@/components/BotWorkshop/Editor/ChannelConfigPanel', () => ({ ChannelConfigPanel: () => null }));
+jest.mock('@/components/BotWorkshop/Editor/ChannelConfigPanel', () => ({ ChannelConfigPanel: jest.fn(() => null) }));
 jest.mock('@/components/BotWorkshop/Editor/DebugChatPanel', () => ({ DebugChatPanel: () => null }));
 jest.mock('@/components/BotWorkshop/Editor/IdentityConfigPanel', () => ({ IdentityConfigPanel: () => null }));
 jest.mock('@/components/BotWorkshop/Editor/LinkPanel', () => ({ LinkPanel: () => null }));
@@ -48,6 +50,7 @@ jest.mock('@/components/BotWorkshop/Editor/DwsHostingPanel', () => ({
 const eligibility = jest.mocked(dwsHostingService.eligibility);
 beforeEach(() => {
   mockDetailOwner = 'u';
+  mockDetailEngine = 'openclaw';
   jest.useFakeTimers();
   eligibility.mockReset();
   jest
@@ -75,6 +78,17 @@ test('gray user with unavailable engine never sees the entry', async () => {
   expect(screen.queryByRole('button', { name: '消息托管' })).not.toBeInTheDocument();
 });
 afterEach(() => jest.useRealTimers());
+
+test('渠道入口将详情中的真实引擎传给渠道面板', async () => {
+  mockDetailEngine = 'teclaw';
+  eligibility.mockResolvedValue(false);
+  render(<Page />);
+  await act(async () => { await Promise.resolve(); });
+  fireEvent.click(screen.getByRole('button', { name: '渠道' }));
+  expect(jest.mocked(ChannelConfigPanel).mock.lastCall?.[0]).toEqual(
+    expect.objectContaining({ botId: 'b', engine: 'teclaw' }),
+  );
+});
 
 test('路由没有 owner_id 时，MD 配置仍使用详情解析出的真实 owner', async () => {
   mockDetailOwner = 'other-owner';

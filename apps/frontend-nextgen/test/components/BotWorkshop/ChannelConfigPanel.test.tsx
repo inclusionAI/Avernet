@@ -1,6 +1,7 @@
 /** @jest-environment jsdom */
 
 import { ChannelConfigPanel } from '@/components/BotWorkshop/Editor/ChannelConfigPanel';
+import { useBotBcnChannels } from '@/hooks/useBotBcnChannels';
 import '@testing-library/jest-dom';
 import { fireEvent, render, screen } from '@testing-library/react';
 
@@ -34,13 +35,56 @@ const mockBcnQuery = {
   create: jest.fn(),
   remove: jest.fn(),
 };
-jest.mock('@/hooks/useBotBcnChannels', () => ({ useBotBcnChannels: () => mockBcnQuery }));
+jest.mock('@/hooks/useBotBcnChannels', () => ({ useBotBcnChannels: jest.fn(() => mockBcnQuery) }));
 
 beforeEach(() => {
+  jest.clearAllMocks();
   HTMLElement.prototype.hasPointerCapture = jest.fn(() => false);
   HTMLElement.prototype.setPointerCapture = jest.fn();
   HTMLElement.prototype.releasePointerCapture = jest.fn();
   HTMLElement.prototype.scrollIntoView = jest.fn();
+});
+
+const engineProps = {
+  botId: 'bot',
+  ownerId: 'owner',
+  editable: true,
+  channels: [],
+  onCreate: jest.fn(),
+  onUpdate: jest.fn(),
+  onToggle: jest.fn(),
+  onDelete: jest.fn(),
+};
+
+test.each(['openclaw', 'aicoding', 'hermes'])('引擎 %s 保持现有 BCN 入口和按需加载', (engine) => {
+  render(<ChannelConfigPanel {...engineProps} engine={engine} />);
+  expect(useBotBcnChannels).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('tab', { name: '基于BCN' }));
+  expect(useBotBcnChannels).toHaveBeenCalledWith('bot', 'owner');
+});
+
+test.each(['teclaw', ' TEClaw '])('引擎 %s 保留普通渠道，不展示或加载 BCN', (engine) => {
+  render(<ChannelConfigPanel {...engineProps} engine={engine} />);
+  expect(screen.queryByRole('tablist')).not.toBeInTheDocument();
+  expect(screen.queryByText('基于BCN')).not.toBeInTheDocument();
+  expect(useBotBcnChannels).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: '新建配置' }));
+  expect(screen.getByRole('dialog')).toHaveTextContent('基于开源插件');
+  expect(screen.getByText('场景描述')).toBeInTheDocument();
+  expect(screen.queryByText('Robot Code')).not.toBeInTheDocument();
+});
+
+test('已选 BCN 时切换到 TeClaw 也立即卸载 BCN，普通渠道继续可用', () => {
+  const { rerender } = render(<ChannelConfigPanel {...engineProps} engine="openclaw" />);
+  fireEvent.click(screen.getByRole('tab', { name: '基于BCN' }));
+  expect(useBotBcnChannels).toHaveBeenCalledWith('bot', 'owner');
+  jest.mocked(useBotBcnChannels).mockClear();
+  rerender(<ChannelConfigPanel {...engineProps} engine="teclaw" />);
+  expect(screen.queryByRole('tablist')).not.toBeInTheDocument();
+  expect(screen.queryByText('查看钉钉机器人绑定')).not.toBeInTheDocument();
+  expect(screen.queryByText(mockBcnQuery.data.callback_url)).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: '新建配置' })).toBeEnabled();
+  expect(useBotBcnChannels).not.toHaveBeenCalled();
 });
 
 test('已有渠道可进入编辑并回显后端配置', () => {

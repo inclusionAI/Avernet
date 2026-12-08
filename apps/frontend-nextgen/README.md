@@ -39,6 +39,8 @@ creation times stay empty. Form options include sender identity, final-only
 output and streaming cards. Channels are requested when the editor's channel
 panel opens; BCN is requested only when its tab mounts. Loading failures expose
 retry rather than an empty-success state, and writes guard against duplicates.
+TeClaw retains ordinary channel management only, matching the legacy frontend:
+the binding-method selector and BCN panel are hidden, so no BCN query is issued.
 Deploy the compatible Backend before this frontend. Regression coverage is in
 `ChannelConfigPanel.test.tsx`, `useBotAdvancedConfig.test.ts` and
 `useBotBcnChannels.test.ts`.
