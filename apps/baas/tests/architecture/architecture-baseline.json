@@ -469,6 +469,7 @@
   "protocol_test_references": {
     "api/api_gateway/_protocols.py::APIKeyValidator": 1,
     "api/api_gateway/_resource_key.py::ResourceKeyRepository": 1,
+    "api/auth/_protocols.py::AuthService": 1,
     "api/bcn/_protocols.py::BcnDownlinkService": 1,
     "api/bot_manage/_protocols.py::BotCrudService": 1,
     "api/bot_runtime/_protocols.py::BotFetchStartProgressDispatcher": 1,
@@ -476,6 +477,13 @@
     "api/bot_runtime/_protocols.py::BotHttpConnInfoDispatcher": 1,
     "api/bot_runtime/_protocols.py::BotOpenFolderDispatcher": 1,
     "api/bot_runtime/_protocols.py::BotRunAbortService": 1,
+    "api/bot_runtime/_protocols.py::BotRunner": 1,
+    "api/device_manage/_protocols.py::LocalPaasService": 1,
+    "api/device_manage/_protocols.py::PaasServiceFacade": 1,
+    "api/health_check/sandbox/_protocols.py::SandboxDeviceRouter": 1,
+    "api/paas/_protocols.py::ConnectionManager": 1,
+    "api/paas/_protocols.py::PaasService": 1,
+    "api/paas/_protocols.py::PaasServiceFactory": 1,
     "api/publish_manage/_protocols.py::PublishAdminService": 1,
     "api/publish_manage/_protocols.py::PublishService": 1,
     "api/sse/_protocol.py::SseConverterFactory": 1,
@@ -485,9 +493,8 @@
     "spi/eval_env/_protocols.py::EvalConsistencyCheckProtocol": 1,
     "spi/eval_env/_protocols.py::EvalSessionLog": 1,
     "spi/http_header/_protocols.py::HttpHeaderPlugin": 1,
-    "spi/logger/_protocols.py::LoggerPlugin": 1,
     "spi/runner/_protocols.py::AppRunnerPlugin": 1,
     "spi/sandbox/docker/_protocols.py::DockerSandbox": 1,
-    "spi/tracer/_protocols.py::TracerPlugin": 1
+    "spi/sandbox/k8s/_protocols.py::K8sClientManager": 1
   }
 }

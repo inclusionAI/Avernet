@@ -3,7 +3,10 @@
 
 import re
 import sys
+from functools import cache
+from html import unescape
 from pathlib import Path
+from unicodedata import category
 from urllib.parse import unquote, urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -23,12 +26,22 @@ SHELL_SCRIPT = re.compile(
 EXECUTABLE = re.compile(r"(?:^|[\s(;&|])(\./[\w./-]+)")
 CHANGE_DIR = re.compile(r"(?:^|[\s(;&|])cd\s+([\w./-]+)\s*(?:&&|;|$)")
 FENCE = re.compile(r"^\s{0,3}(`{3,}|~{3,})(.*)$")
+ATX_HEADING = re.compile(r"^ {0,3}#{1,6}(?:[ \t]+|$)(.*)$")
+SETEXT_UNDERLINE = re.compile(r"^ {0,3}(?:=+|-+)[ \t]*$")
+HEADING_LINK = re.compile(r"!?\[([^\]]*)\]\([^)]*\)")
+HEADING_HTML = re.compile(r"</?[a-zA-Z][^>]*>")
+UNDERSCORE_EMPHASIS = re.compile(r"(?<!\w)(_+)(\S(?:.*?\S)?)\1(?!\w)")
 SHELL_LANGUAGES = {"bash", "sh", "shell", "zsh"}
 
 
 def active_docs():
     yield from (ROOT / path for path in ROOT_BUDGETS)
-    yield from sorted((ROOT / "docs/arch").glob("*.md"))
+    for pattern in (
+        "docs/agents/*.md",
+        "docs/agents/templates/README.md",
+        "docs/arch/*.md",
+    ):
+        yield from sorted(ROOT.glob(pattern))
     for app in ("backend", "baas"):
         for name in APP_DOCS:
             path = ROOT / "apps" / app / name
@@ -39,9 +52,60 @@ def active_docs():
 def local_link(target):
     target = re.sub(r"\\([()])", r"\1", target)
     parsed = urlsplit(target)
-    if parsed.scheme or parsed.netloc or not parsed.path or parsed.path.startswith("/"):
+    if parsed.scheme or parsed.netloc or parsed.path.startswith("/"):
         return None
-    return unquote(parsed.path)
+    return unquote(parsed.path), unquote(parsed.fragment)
+
+
+def heading_slug(heading: str) -> str:
+    heading = HEADING_LINK.sub(r"\1", heading)
+    parts = INLINE_CODE.split(heading)
+    for index in range(0, len(parts), 2):
+        prose = HEADING_HTML.sub("", parts[index])
+        prose = UNDERSCORE_EMPHASIS.sub(r"\2", prose)
+        parts[index] = unescape(prose)
+    return "".join(
+        "-" if char == " " else char
+        for char in "".join(parts).strip().lower()
+        if char in " -_" or category(char)[0] in "LMN"
+    )
+
+
+@cache
+def heading_anchors(doc: Path) -> set[str]:
+    anchors: set[str] = set()
+    fence = ""
+    previous = ""
+    for line in doc.read_text(encoding="utf-8").splitlines():
+        marker = FENCE.match(line)
+        if marker:
+            if not fence:
+                fence = marker[1]
+            elif marker[1].startswith(fence) and not marker[2].strip():
+                fence = ""
+            previous = ""
+            continue
+        if fence:
+            continue
+
+        atx = ATX_HEADING.match(line)
+        if atx:
+            heading = re.sub(r"(?:^|[ \t]+)#+[ \t]*$", "", atx[1])
+        elif previous and SETEXT_UNDERLINE.fullmatch(line):
+            heading = previous
+        else:
+            previous = line.strip() if not line.startswith(("    ", "\t")) else ""
+            continue
+
+        previous = ""
+        slug = heading_slug(heading)
+        anchor = slug
+        suffix = 1
+        while anchor in anchors:
+            anchor = f"{slug}-{suffix}"
+            suffix += 1
+        anchors.add(anchor)
+    return anchors
 
 
 def command_paths(line, directory, in_shell, check_bare_paths):
@@ -85,9 +149,20 @@ def check_doc(doc):
             prose = INLINE_CODE.sub("", line)
             reference = REFERENCE.match(prose)
             for match in [*LINK.finditer(prose), *([reference] if reference else [])]:
-                target = local_link(match[1] or match[2])
-                if target and not (doc.parent / target).exists():
+                link = local_link(match[1] or match[2])
+                if link is None:
+                    continue
+                target, anchor = link
+                destination = (doc.parent / target).resolve() if target else doc
+                if not destination.exists():
                     yield number, f"missing relative link: {target}"
+                elif (
+                    anchor
+                    and destination.suffix.lower() == ".md"
+                    and destination.is_file()
+                    and anchor not in heading_anchors(destination)
+                ):
+                    yield number, f"missing Markdown anchor: {target}#{anchor}"
         if (not fence or shell) and not line.lstrip().startswith("#"):
             for target, base, is_dir in command_paths(
                 line, directory, shell, not doc.name.startswith("arch-diagnosis-")
@@ -124,7 +199,7 @@ def main():
         print("\n".join(errors), file=sys.stderr)
         return 1
     print(
-        f"Checked {len(docs)} active agent docs (links, script paths, root byte budgets)."
+        f"Checked {len(docs)} active agent docs (links and anchors, script paths, root byte budgets)."
     )
     return 0
 
