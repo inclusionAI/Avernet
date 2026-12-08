@@ -4,8 +4,8 @@
 
 ## Code-First Subsystem Index
 
-| App | Diff Trigger | Subsystem Feature Map | Counts (`ready / draft / retired`) |
-|---|---|---|---|
+| App | Diff Trigger | Subsystem Feature Map |
+|---|---|---|
 | **baas** | `apps/baas/**` | [baas Feature Map](apps/baas/tests/e2e/FEATURE-MAP.md) |
 | **backend** | `apps/backend/**` | [backend Feature Map](apps/backend/tests/e2e/FEATURE-MAP.md) |
 
