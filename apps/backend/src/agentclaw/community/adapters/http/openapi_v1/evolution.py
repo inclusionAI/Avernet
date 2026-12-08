@@ -234,7 +234,7 @@ async def review(
     if call_user(user_id=user_id, principal=principal) != bot.current_owner_id:
         raise HTTPException(403, "Current human Bot owner required")
     service = runs.get()
-    row = await run_in_threadpool(service.journal_port().get, scope, run_id)
+    row = await run_in_threadpool(service.journal_port().get, scope, run_id)  # allow-run-in-threadpool
     if row is None:
         raise HTTPException(404, "Run not found")
     target = bot_ref(dict(bot.bot), owner_id=bot.current_owner_id, bot_id=bot.bot_id)
