@@ -520,19 +520,45 @@ def test_relay_dispatch_request_ignores_unknown_but_rejects_empty_fields() -> No
         TaskDispatchRequestDTO.model_validate({**valid, "target_node_id": " "})
 
 
-def test_task_settings_dtos_accept_relay_execution() -> None:
-    request = TaskSettingRequestDTO(
+def test_task_settings_dtos_accept_switch_and_value_settings() -> None:
+    switch_request = TaskSettingRequestDTO(
         setting_type="relay_execution",
         enabled=True,
     )
-    state = TaskSettingStateDTO(
+    switch_state = TaskSettingStateDTO(
         setting_type="relay_execution",
         enabled=True,
         env="dev",
     )
+    value_request = TaskSettingRequestDTO(
+        setting_type="relay_group_viewer_user_ids",
+        value="146836,10001",
+    )
+    value_state = TaskSettingStateDTO(
+        setting_type="relay_group_viewer_user_ids",
+        value="146836,10001",
+        env="dev",
+    )
 
-    assert request.setting_type == "relay_execution"
-    assert state.setting_type == "relay_execution"
+    assert switch_request.setting_type == "relay_execution"
+    assert switch_state.setting_type == "relay_execution"
+    assert value_request.value == "146836,10001"
+    assert value_state.value == "146836,10001"
+
+
+def test_task_settings_dtos_reject_wrong_setting_payload() -> None:
+    with pytest.raises(ValidationError):
+        TaskSettingRequestDTO(
+            setting_type="relay_group_viewer_user_ids", enabled=True
+        )
+    with pytest.raises(ValidationError):
+        TaskSettingRequestDTO(
+            setting_type="relay_execution", enabled=True, value="146836"
+        )
+    with pytest.raises(ValidationError):
+        TaskSettingStateDTO(
+            setting_type="relay_group_viewer_user_ids", value=" ", env="dev"
+        )
 
 
 def test_task_settings_dtos_reject_unknown_setting_type() -> None:

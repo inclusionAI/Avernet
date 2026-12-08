@@ -724,6 +724,9 @@ def test_dispatch_single_bot_2_group_uses_relay_protocol_in_relay_mode():
     assert ok == [True]
     assert bot.sent == []
     context = bcs.created[0].context
+    request = bcs.created[0]
+    assert {"bot_uuid": "human_35983", "bot_name": "35983", "role": "observer"} in request.participants
+    assert {"bot_uuid": "human_146836", "bot_name": "146836", "role": "observer"} in request.participants
     assert context.startswith("[task-execute]")
     assert "backend_url=https://backend.example" in context
     assert "读取最新 task-loop/SKILL.md" in context
