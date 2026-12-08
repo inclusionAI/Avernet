@@ -42,8 +42,10 @@ def _validate_setting_payload(
         if setting_type == "task_intake_rollout_percent":
             try:
                 percent = int(value, 10)
-            except ValueError:
-                raise ValueError("task_intake_rollout_percent requires an integer") from None
+            except ValueError as exc:
+                raise ValueError(
+                    "task_intake_rollout_percent requires an integer"
+                ) from exc
             if not 0 <= percent <= 100:
                 raise ValueError("task_intake_rollout_percent requires 0-100")
     else:

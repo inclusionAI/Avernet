@@ -128,28 +128,6 @@ class TaskSettingsService(TaskSettingsServiceProtocol):
         return self._defaults.get(setting_type, False)
 
     @staticmethod
-    def _normalize_percent(value: Any) -> str:
-        if isinstance(value, bool):
-            raise ValueError(
-                "task setting value must be an integer: "
-                "task_intake_rollout_percent"
-            )
-        raw = str(value).strip()
-        try:
-            percent = int(raw, 10)
-        except ValueError as exc:
-            raise ValueError(
-                "task setting value must be an integer: "
-                "task_intake_rollout_percent"
-            ) from exc
-        if not 0 <= percent <= 100:
-            raise ValueError(
-                "task setting value must be between 0 and 100: "
-                "task_intake_rollout_percent"
-            )
-        return str(percent)
-
-    @staticmethod
     def _normalize_user_ids(value: Any) -> str:
         raw = value
         if isinstance(raw, str) and raw.lstrip().startswith("["):
@@ -173,6 +151,27 @@ class TaskSettingsService(TaskSettingsServiceProtocol):
                 seen.add(candidate)
                 normalized.append(candidate)
         return ",".join(normalized)
+
+    @staticmethod
+    def _normalize_percent(value: Any) -> str:
+        if isinstance(value, bool):
+            raise ValueError(
+                "task setting value must be an integer: "
+                "task_intake_rollout_percent"
+            )
+        try:
+            percent = int(str(value).strip(), 10)
+        except ValueError as exc:
+            raise ValueError(
+                "task setting value must be an integer: "
+                "task_intake_rollout_percent"
+            ) from exc
+        if not 0 <= percent <= 100:
+            raise ValueError(
+                "task setting value must be between 0 and 100: "
+                "task_intake_rollout_percent"
+            )
+        return str(percent)
 
     @staticmethod
     def _coerce_bool(value: Any, default: bool = False) -> bool:

@@ -275,7 +275,9 @@ async def get_task_settings(
                 value=service.get_value(setting_type=setting_type, env=env),
                 env=env,
             )
-            if setting_type in {RELAY_GROUP_VIEWER_USER_IDS, TASK_INTAKE_ROLLOUT_PERCENT}
+            if setting_type in {
+                RELAY_GROUP_VIEWER_USER_IDS, TASK_INTAKE_ROLLOUT_PERCENT,
+            }
             else TaskSettingStateDTO(
                 setting_type=setting_type,
                 enabled=service.get_enabled(setting_type=setting_type, env=env),
@@ -308,8 +310,7 @@ async def set_task_setting(
     """根据请求体写入一个任务开关或配置项。"""
     env = get_current_env()
     if body.setting_type in {
-        RELAY_GROUP_VIEWER_USER_IDS,
-        TASK_INTAKE_ROLLOUT_PERCENT,
+        RELAY_GROUP_VIEWER_USER_IDS, TASK_INTAKE_ROLLOUT_PERCENT,
     }:
         value = service.set_value(
             setting_type=body.setting_type,

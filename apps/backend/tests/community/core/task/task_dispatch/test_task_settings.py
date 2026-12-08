@@ -143,6 +143,23 @@ def test_relay_group_viewer_user_ids_normalizes_configured_value():
     }
 
 
+def test_relay_group_viewer_user_ids_rejects_incorrect_access_and_blank_value():
+    svc = TaskSettingsService(config=_FakeStore())
+    try:
+        svc.get_enabled(setting_type=RELAY_GROUP_VIEWER_USER_IDS, env="pre")
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("value settings must not use get_enabled")
+    try:
+        svc.set_value(
+            setting_type=RELAY_GROUP_VIEWER_USER_IDS, value=" , ", env="pre"
+        )
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("blank viewer list must be rejected")
+
 
 def test_task_intake_rollout_percent_defaults_to_full_open():
     svc_no_store = TaskSettingsService(config=None)
@@ -199,21 +216,3 @@ def test_task_intake_rollout_percent_rejects_invalid_values():
             pass
         else:
             raise AssertionError(f"invalid percent accepted: {invalid!r}")
-
-
-def test_relay_group_viewer_user_ids_rejects_incorrect_access_and_blank_value():
-    svc = TaskSettingsService(config=_FakeStore())
-    try:
-        svc.get_enabled(setting_type=RELAY_GROUP_VIEWER_USER_IDS, env="pre")
-    except ValueError:
-        pass
-    else:
-        raise AssertionError("value settings must not use get_enabled")
-    try:
-        svc.set_value(
-            setting_type=RELAY_GROUP_VIEWER_USER_IDS, value=" , ", env="pre"
-        )
-    except ValueError:
-        pass
-    else:
-        raise AssertionError("blank viewer list must be rejected")

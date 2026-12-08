@@ -102,34 +102,19 @@ def test_get_task_settings_lists_all_supported_switches():
         SEARCH_SKILL, SKILL_REPORT, HARNESS_POLLER, RELAY_EXECUTION,
         RELAY_GROUP_VIEWER_USER_IDS, TASK_INTAKE_ROLLOUT_PERCENT,
     }
-    assert all(state["enabled"] is True for state in states if state["setting_type"] not in {RELAY_GROUP_VIEWER_USER_IDS, TASK_INTAKE_ROLLOUT_PERCENT})
+    assert all(
+        state["enabled"] is True
+        for state in states
+        if state["setting_type"] not in {
+            RELAY_GROUP_VIEWER_USER_IDS, TASK_INTAKE_ROLLOUT_PERCENT,
+        }
+    )
     assert by_type[TASK_INTAKE_ROLLOUT_PERCENT]["value"] == "100"
-    assert {state["env"] for state in states} == {env for _setting, env in service.get_calls}
+    assert {state["env"] for state in states} == {
+        env for _setting, env in service.get_calls
+    }
     assert service.get_calls
     assert service.set_calls == []
-
-
-@pytest.mark.unit
-def test_post_task_setting_sets_relay_group_viewer_ids():
-    service = _FakeTaskSettingsService(enabled=True)
-    response = _client(service).post(
-        "/api/v1/collaboration/tasks/settings",
-        json={
-            "setting_type": RELAY_GROUP_VIEWER_USER_IDS,
-            "value": "146836,10001",
-        },
-    )
-
-    assert response.status_code == 200, response.text
-    payload = response.json()
-    assert payload["data"] == {
-        "setting_type": RELAY_GROUP_VIEWER_USER_IDS,
-        "value": "146836,10001",
-        "env": payload["data"]["env"],
-    }
-    assert service.set_calls == [
-        (RELAY_GROUP_VIEWER_USER_IDS, "146836,10001", "id-1")
-    ]
 
 
 @pytest.mark.unit
@@ -152,6 +137,29 @@ def test_post_task_setting_sets_task_intake_rollout_percent():
     }
     assert service.set_calls == [
         (TASK_INTAKE_ROLLOUT_PERCENT, "50", "id-1")
+    ]
+
+
+@pytest.mark.unit
+def test_post_task_setting_sets_relay_group_viewer_ids():
+    service = _FakeTaskSettingsService(enabled=True)
+    response = _client(service).post(
+        "/api/v1/collaboration/tasks/settings",
+        json={
+            "setting_type": RELAY_GROUP_VIEWER_USER_IDS,
+            "value": "146836,10001",
+        },
+    )
+
+    assert response.status_code == 200, response.text
+    payload = response.json()
+    assert payload["data"] == {
+        "setting_type": RELAY_GROUP_VIEWER_USER_IDS,
+        "value": "146836,10001",
+        "env": payload["data"]["env"],
+    }
+    assert service.set_calls == [
+        (RELAY_GROUP_VIEWER_USER_IDS, "146836,10001", "id-1")
     ]
 
 
