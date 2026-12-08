@@ -92,6 +92,21 @@ class CommonConfigService(CommonConfigServiceProtocol):
                 param_code=str(updates.get("param_code", record.param_code)),
             )
 
+    @staticmethod
+    def _resolved_lookup_key(
+        record: object, *, business_code: str, param_code: str
+    ) -> tuple[str, str]:
+        if isinstance(record, CommonConfigRecord):
+            return record.business_code, record.param_code
+
+        # Value-only repository stubs may omit the lookup keys.
+        stored_business_code = getattr(record, "business_code", None)
+        stored_param_code = getattr(record, "param_code", None)
+        return (
+            stored_business_code if isinstance(stored_business_code, str) else business_code,
+            stored_param_code if isinstance(stored_param_code, str) else param_code,
+        )
+
     def _ensure_config_key_write_allowed(
         self, *, business_code: str, param_code: str, env: str
     ) -> None:
@@ -102,8 +117,11 @@ class CommonConfigService(CommonConfigServiceProtocol):
             business_code=business_code, param_code=param_code, env=env
         )
         if record is not None:
+            stored_business_code, stored_param_code = self._resolved_lookup_key(
+                record, business_code=business_code, param_code=param_code
+            )
             self._ensure_generic_write_allowed(
-                business_code=record.business_code, param_code=record.param_code
+                business_code=stored_business_code, param_code=stored_param_code
             )
 
     def _get_public_record(
@@ -115,7 +133,9 @@ class CommonConfigService(CommonConfigServiceProtocol):
             business_code=business_code, param_code=param_code, env=env
         )
         if record is not None and is_default_skill_allowlist_key(
-            record.business_code, record.param_code
+            *self._resolved_lookup_key(
+                record, business_code=business_code, param_code=param_code
+            )
         ):
             return None
         return record

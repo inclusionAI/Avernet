@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
@@ -321,6 +322,17 @@ def test_storage_quota_is_backend_config_independent_of_rollout(value, expected)
     )
     common.get_config.side_effect = RuntimeError("unavailable")
     assert service.get_storage_quota("pre") == "1Gi"
+
+
+@pytest.mark.parametrize("stub", [SimpleNamespace, Mock])
+def test_get_value_accepts_repository_rows_without_key_metadata(stub):
+    repository = Mock()
+    repository.get_by_biz_param.return_value = stub(enable="1", param_value="true")
+    service = CommonConfigService(repository)
+
+    assert service.get_value(
+        business_code="aicoding", param_code="fastdisk_fail_block", env="dev"
+    ) is True
 
 
 def test_generic_config_checks_the_row_returned_by_database_collation():
