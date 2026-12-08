@@ -74,6 +74,7 @@ export function DetailPanelContent({
   ) : more === 'channel' ? (
     <ChannelConfigPanel
       botId={bot.id}
+      engine={bot.runtime.engine}
       ownerId={ownerId ?? bot.ownerId}
       channels={advanced.channels}
       loading={advanced.loading}
