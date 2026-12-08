@@ -1010,7 +1010,11 @@ async def test_execute_rollback_enqueues_progress_poll_for_target():
     assert not hasattr(svc, "approve_baas_publish") or not svc.approve_baas_publish.called
 
 
-def test_handle_sync_failure_clears_retry_flag_and_stores_source_status_value():
+def test_handle_sync_failure_of_parked_restart_stores_stable_source_status():
+    # A failed restart parks the record at ONLINE_PUB. Retry keys its branch on
+    # ext.source_status, so the failure must record the live record's stable
+    # SUCCESS (re-restart) rather than the transient park (which would re-run
+    # the release path instead). The in-progress marker/retry flag are cleared.
     publish_service = Mock()
     build_service = Mock()
     baas_service = Mock()
@@ -1035,8 +1039,28 @@ def test_handle_sync_failure_clears_retry_flag_and_stores_source_status_value():
     updated_ext = publish_service.update_publish_status_with_ext.call_args.kwargs['ext']
     assert 'retry' not in updated_ext
     assert 'restarting' not in updated_ext['restart']
-    assert updated_ext['source_status'] == PublishStatus.ONLINE_PUB.value
+    assert updated_ext['source_status'] == PublishStatus.SUCCESS.value
     assert updated_ext['error_message'] == 'BaaS publish failed: 1 device(s) failed'
+
+
+def test_handle_sync_failure_of_normal_online_release_stores_online_pub_source():
+    # A normal online release failing in its ONLINE_PUB wait state keeps
+    # ONLINE_PUB as ext.source_status so retry re-drives the release path.
+    publish_service = Mock()
+    svc = _pf(publish_service, Mock(), Mock(), Mock(), _arca_router(Mock()))
+    ext = {'source_status': PublishStatus.ONLINE_PUB.value}
+
+    result = svc._handle_sync_failure(
+        publish_id=1,
+        current_status=PublishStatus.ONLINE_PUB,
+        ext=ext,
+        progress={'status': 'FAILED', 'failed_devices': [{'id': 'd1'}]},
+        baas_publish_id=456,
+    )
+
+    assert result.status == PublishStatus.FAILED
+    updated_ext = publish_service.update_publish_status_with_ext.call_args.kwargs['ext']
+    assert updated_ext['source_status'] == PublishStatus.ONLINE_PUB.value
 
 
 def test_handle_sync_failure_cas_loses_race_reports_reconciled_record():
@@ -1501,6 +1525,85 @@ async def test_restart_sets_restarting_flag_in_ext():
     assert len(mutate_calls) >= 1
     first_ext = mutate_calls[0]
     assert first_ext.get("restart", {}).get("restarting") is True
+
+
+@pytest.mark.asyncio
+async def test_restart_parks_online_success_to_online_pub_while_deploying():
+    """AC1/AC3: after the BaaS restart is submitted, execute_restart parks
+    SUCCESS -> ONLINE_PUB (frontend 部署中) and enqueues a progress poll."""
+    publish_service = Mock()
+    build_service = Mock()
+    build_service.upgrade_async = AsyncMock(return_value={"publish_id": 100})
+    baas_service = Mock()
+    svc = _pf(
+        publish_service, build_service, baas_service, Mock(), _arca_router(build_service)
+    )
+
+    record = _make_publish_record(
+        status=PublishStatus.SUCCESS.value,
+        ext={
+            "binding": {"online": 1},
+            "migration_path": "/path/to/artifact",
+            "sbot_pin_image": True,
+            "sbot_docker_image": "registry/arca:v2",
+        },
+    )
+    _setup_restart(svc, record)
+    svc._update_publish_status = Mock()
+    svc._operation_runner.complete_operation = Mock()
+
+    async def mock_acquire(runner, publish_id, kind, stage, operator, issue, **kwargs):
+        from types import SimpleNamespace
+        return SimpleNamespace(id=1, baas_publish_id=100, bot_uuid="BOT-x")
+
+    with pytest.MonkeyPatch.context() as m:
+        m.setattr(
+            "agentclaw.community.core.service_bot.services.publish_flow.restart_mixin.acquire_deploy_workflow",
+            mock_acquire,
+        )
+        result = await svc.execute_restart(publish_id=1, stage="online", operator="op")
+
+    assert result["success"] is True
+    park_call = svc._update_publish_status.call_args.kwargs
+    assert park_call["target_status"] == PublishStatus.ONLINE_PUB
+    assert park_call["source_status"] == PublishStatus.SUCCESS
+    svc._task_queue_service.enqueue.assert_called()
+
+
+def test_park_restart_deploying_cas_miss_already_parked_is_noop():
+    # A concurrent writer may have parked the record first; the CAS miss must be
+    # reconciled (target already reached) instead of failing the submitted restart.
+    record = _make_publish_record(status=PublishStatus.ONLINE_PUB.value, ext={})
+    svc, _ = _svc_with_record(record)
+    svc._update_publish_status = Mock(side_effect=PublishNotFoundError("cas miss"))
+
+    svc._park_restart_deploying(1, PublishStage.ONLINE, PublishStatus.SUCCESS)
+
+    svc._update_publish_status.assert_called_once()
+
+
+def test_park_restart_deploying_verify_parks_validate_pub():
+    # AC2: a prestable restart parks VALIDATING -> VALIDATE_PUB.
+    record = _make_publish_record(status=PublishStatus.VALIDATING.value, ext={})
+    svc, _ = _svc_with_record(record)
+    svc._update_publish_status = Mock()
+
+    svc._park_restart_deploying(1, PublishStage.VERIFY, PublishStatus.VALIDATING)
+
+    kwargs = svc._update_publish_status.call_args.kwargs
+    assert kwargs["target_status"] == PublishStatus.VALIDATE_PUB
+    assert kwargs["source_status"] == PublishStatus.VALIDATING
+
+
+def test_park_restart_deploying_cas_miss_record_vanished_is_nonfatal():
+    record = _make_publish_record(status=PublishStatus.SUCCESS.value, ext={})
+    svc, publish_service = _svc_with_record(record)
+    publish_service.get_publish_by_id.side_effect = [record, None]
+    svc._update_publish_status = Mock(side_effect=PublishNotFoundError("cas miss"))
+
+    svc._park_restart_deploying(1, PublishStage.ONLINE, PublishStatus.SUCCESS)
+
+    svc._update_publish_status.assert_called_once()
 
 
 @pytest.mark.asyncio
@@ -4365,6 +4468,127 @@ def test_sync_restart_progress_no_handle_returns_guard():
     svc, _ = _svc_with_record(record)
     result = svc.sync_restart_progress(publish_id=1)
     assert "not found" in result.message
+
+
+def test_advance_publish_progress_redirects_inflight_restart_to_restart_sync():
+    # A restart parks the record in ONLINE_PUB (so the UI shows 部署中) and sets
+    # ext.restart.restarting. That parked workflow belongs to
+    # sync_restart_progress: the normal release handler would supersede the live
+    # release / destroy the verify bot. This also covers a stale or redelivered
+    # PROGRESS_POLL_TASK once the record left its old stable status.
+    record = _make_publish_record(
+        status=PublishStatus.ONLINE_PUB.value,
+        ext={"restart": {"online": 700, "restarting": True}},
+    )
+    svc, _ = _svc_with_record(record)
+    sentinel = Mock()
+    svc.sync_restart_progress = Mock(return_value=sentinel)
+
+    assert svc.advance_publish_progress(publish_id=1) is sentinel
+    svc.sync_restart_progress.assert_called_once_with(1)
+
+
+def test_sync_restart_progress_parked_online_success_advances_to_success():
+    # online restart parks SUCCESS -> ONLINE_PUB; BaaS SUCCESS must atomically
+    # return the record to SUCCESS and clear the restarting marker WITHOUT going
+    # through _handle_sync_success (which would supersede the release).
+    record = _make_publish_record(
+        status=PublishStatus.ONLINE_PUB.value,
+        source_bot_id="bot-src",
+        ext={
+            "restart": {"online": 700, "restarting": True},
+            "binding": {"online": 88},
+        },
+    )
+    svc, _ = _svc_with_record(record)
+    svc.get_baas_publish_progress = Mock(return_value={"status": "SUCCESS"})
+    svc._activate_binding = Mock()
+    svc.refresh_publish_handle = Mock()
+    svc._refresh_provider_mcp_after_success = Mock()
+    svc._update_publish_status = Mock()
+    svc._handle_sync_success = Mock()
+
+    result = svc.sync_restart_progress(publish_id=1)
+
+    assert result.status == PublishStatus.SUCCESS
+    svc._handle_sync_success.assert_not_called()
+    kwargs = svc._update_publish_status.call_args.kwargs
+    assert kwargs["target_status"] == PublishStatus.SUCCESS
+    assert kwargs["source_status"] == PublishStatus.ONLINE_PUB
+    assert "restarting" not in kwargs["ext"]["restart"]
+    # The pinned snapshot still carries the marker so the CAS fences a writer
+    # that has not cleared it.
+    assert kwargs["expected_ext"]["restart"]["restarting"] is True
+    svc._activate_binding.assert_called_once()
+
+
+def test_sync_restart_progress_parked_verify_success_advances_to_validating():
+    # prestable restart parks VALIDATING -> VALIDATE_PUB; BaaS SUCCESS returns it
+    # to VALIDATING.
+    record = _make_publish_record(
+        status=PublishStatus.VALIDATE_PUB.value,
+        source_bot_id="bot-src",
+        ext={
+            "restart": {"verify": 600, "restarting": True},
+            "binding": {"verify": 77},
+        },
+    )
+    svc, _ = _svc_with_record(record)
+    svc.get_baas_publish_progress = Mock(return_value={"status": "SUCCESS"})
+    svc._activate_binding = Mock()
+    svc.refresh_publish_handle = Mock()
+    svc._refresh_provider_mcp_after_success = Mock()
+    svc._update_publish_status = Mock()
+    svc._handle_sync_success = Mock()
+
+    result = svc.sync_restart_progress(publish_id=1)
+
+    assert result.status == PublishStatus.VALIDATING
+    svc._handle_sync_success.assert_not_called()
+    kwargs = svc._update_publish_status.call_args.kwargs
+    assert kwargs["target_status"] == PublishStatus.VALIDATING
+    assert kwargs["source_status"] == PublishStatus.VALIDATE_PUB
+    assert "restarting" not in kwargs["ext"]["restart"]
+
+
+def test_sync_restart_progress_parked_online_failure_marks_failed():
+    # A failure while parked must still land on FAILED (AC4), from the parked
+    # source status (which is in _FailureSourceStatus).
+    record = _make_publish_record(
+        status=PublishStatus.ONLINE_PUB.value,
+        ext={"restart": {"online": 700, "restarting": True}},
+    )
+    svc, _ = _svc_with_record(record)
+    svc.get_baas_publish_progress = Mock(return_value={"status": "FAILED"})
+    sentinel = Mock()
+    svc._handle_sync_failure = Mock(return_value=sentinel)
+
+    assert svc.sync_restart_progress(publish_id=1) is sentinel
+    kwargs = svc._handle_sync_failure.call_args.kwargs
+    assert kwargs["current_status"] == PublishStatus.ONLINE_PUB
+    assert kwargs["baas_publish_id"] == 700
+
+
+def test_sync_restart_progress_parked_success_cas_conflict_retries():
+    # The durable poll and a client /restart_status race on the same terminal
+    # workflow. When an ext-only writer fenced the snapshot (status unchanged),
+    # report a retryable conflict rather than a terminal success payload.
+    record = _make_publish_record(
+        status=PublishStatus.ONLINE_PUB.value,
+        source_bot_id="bot-src",
+        ext={"restart": {"online": 700, "restarting": True}, "binding": {"online": 88}},
+    )
+    svc, _ = _svc_with_record(record)
+    svc.get_baas_publish_progress = Mock(return_value={"status": "SUCCESS"})
+    svc._activate_binding = Mock()
+    svc.refresh_publish_handle = Mock()
+    svc._refresh_provider_mcp_after_success = Mock()
+    svc._update_publish_status = Mock(side_effect=PublishNotFoundError("cas miss"))
+
+    result = svc.sync_restart_progress(publish_id=1)
+
+    assert result.status == PublishStatus.ONLINE_PUB
+    assert "concurrent ext write" in result.message
 
 
 def test_sync_restart_progress_success_dispatches_handle_success():

@@ -1,6 +1,6 @@
 import { serviceBotStageLabel, type BotManagementVerb } from '@/domain/botWorkshop';
 import type { BotDomain } from '@/services/botWorkshop';
-import { FolderOpen, Power, RefreshCw, RotateCw, Server, Trash2 } from 'lucide-react';
+import { FolderOpen, Power, RefreshCw, Server, Trash2 } from 'lucide-react';
 import type { ReactNode } from 'react';
 
 export type BotCardManagementAction = BotManagementVerb;
@@ -29,7 +29,6 @@ export const actionLabel: Record<BotCardManagementAction, string> = {
   restart: '重启 Bot',
   engine_restart: '重启引擎',
   upgrade: '开启服务化',
-  restart_publish: '重启发布',
 };
 
 export const actionIcon: Record<BotCardManagementAction, ReactNode> = {
@@ -39,5 +38,4 @@ export const actionIcon: Record<BotCardManagementAction, ReactNode> = {
   restart: <RefreshCw className="size-4" />,
   engine_restart: <Power className="size-4" />,
   upgrade: <Server className="size-4" />,
-  restart_publish: <RotateCw className="size-4" />,
 };

@@ -7,7 +7,7 @@ import { Tracert } from '@/utils/tracert';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 
-export type PublicationMenuAction = Exclude<ServicePublicationAction, 'restart_publish' | 'delete'>;
+export type PublicationMenuAction = Exclude<ServicePublicationAction, 'delete'>;
 export const publicationActionLabel: Record<PublicationMenuAction, string> = {
   publish_staging: '提交试运行',
   publish_online: '提交正式运行',
@@ -16,6 +16,7 @@ export const publicationActionLabel: Record<PublicationMenuAction, string> = {
   retry: '重试',
   upgrade: '创建升级草稿',
   reset_to_draft: '退回草稿',
+  restart_publish: '重新发布',
 };
 export type PublicationMenuRunResult = 'success' | 'blocked' | 'failed';
 
@@ -28,7 +29,14 @@ export const publicationStatusLabel: Record<ServicePublication['status'], string
   offline: '已下线',
 };
 export function isPublicationMenuAction(action: ServicePublicationAction): action is PublicationMenuAction {
-  return action !== 'restart_publish' && action !== 'delete';
+  return action !== 'delete';
+}
+
+/** 发布单状态 → 重启发布的阶段；仅试运行/正式运行的发布单有已发布 runtime。 */
+function restartStageOfPublication(status: ServicePublication['status']): 'prestable' | 'online' | undefined {
+  if (status === 'prestable' || status === 'staging') return 'prestable';
+  if (status === 'running') return 'online';
+  return undefined;
 }
 
 /** 库存行对应唯一发布记录；缺少标识时不借用其他版本的操作。 */
@@ -131,6 +139,15 @@ export function useBotPublicationMenu(
         case 'upgrade':
           await botEditorService.upgradeLifecycle(bot.id, item.publicationId, bot.ownerId);
           break;
+        case 'restart_publish': {
+          // action-scoped teclaw 守卫：后端已对 VALIDATING/SUCCESS 下发该动作，
+          // 但 TeClaw 运行时暂不支持重新发布，不能只在 BotCard 入口拦截。
+          if (bot.runtime?.engine === 'teclaw') throw new Error('TeClaw 暂不支持重新发布');
+          const stage = restartStageOfPublication(item.status);
+          if (!stage) throw new Error('当前发布状态不支持重新发布');
+          await botEditorService.restartLifecycle(bot.id, stage, bot.ownerId);
+          break;
+        }
       }
       toast.success(
         action === 'upgrade'

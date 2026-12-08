@@ -506,51 +506,6 @@ it('点击对话时跳转到用户单聊并展开对应 Bot', () => {
   expect(state.selectedBotSessionId).toBeNull();
 });
 
-describe('runAction restart_publish（重启发布）', () => {
-  it('经 Service 提交重启发布，提示提交成功并刷新列表', async () => {
-    mockedIdentity.mockReturnValue({ ready: true, loading: false, error: undefined });
-    mockedList.mockResolvedValue({ items: [], page: 1, pageSize: 20, warnings: [] });
-    const mockedRestartPublish = botWorkshopService.restartPublish as jest.Mock;
-    mockedRestartPublish.mockResolvedValue(undefined);
-    const { result } = renderHook(() => useBotWorkshop());
-    await waitFor(() => expect(mockedList).toHaveBeenCalledTimes(1));
-
-    const bot = { id: 'service-prestable-bot', lifecycle: 'prestable', serviceMode: 'service' } as BotDomain;
-
-    await act(async () => {
-      await result.current.runAction('restart_publish', bot);
-    });
-
-    expect(mockedRestartPublish).toHaveBeenCalledWith(bot);
-    expect(toast.success).toHaveBeenCalledWith('重启发布已提交');
-    await waitFor(() => expect(mockedList).toHaveBeenCalledTimes(2));
-  });
-
-  it('提交失败时展示服务端错误并原样抛出，不刷新列表', async () => {
-    mockedIdentity.mockReturnValue({ ready: true, loading: false, error: undefined });
-    mockedList.mockResolvedValue({ items: [], page: 1, pageSize: 20, warnings: [] });
-    const mockedRestartPublish = botWorkshopService.restartPublish as jest.Mock;
-    mockedRestartPublish.mockRejectedValue(new Error('发布人在审批中'));
-    const { result } = renderHook(() => useBotWorkshop());
-    await waitFor(() => expect(mockedList).toHaveBeenCalledTimes(1));
-
-    const bot = { id: 'service-online-bot', lifecycle: 'running', serviceMode: 'service' } as BotDomain;
-    let caught: unknown;
-    await act(async () => {
-      try {
-        await result.current.runAction('restart_publish', bot);
-      } catch (error) {
-        caught = error;
-      }
-    });
-
-    expect(caught).toBeInstanceOf(Error);
-    expect((caught as Error).message).toBe('发布人在审批中');
-    expect(toast.error).toHaveBeenCalledWith('发布人在审批中');
-    expect(mockedList).toHaveBeenCalledTimes(1);
-  });
-});
-
 it('删除失败优先展示后端返回的明确错误信息', async () => {
   mockedIdentity.mockReturnValue({ ready: true, loading: false, error: undefined });
   mockedList.mockResolvedValue({ items: [], page: 1, pageSize: 20, warnings: [] });

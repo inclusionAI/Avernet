@@ -45,12 +45,15 @@ def _setup(engine):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize('engine', ['openclaw', 'hermes', 'moltis', 'teclaw', 'other-engine', None])
-async def test_default_restart_keeps_existing_state_and_never_runs_coding_policy(engine):
+async def test_default_restart_parks_deploying_and_never_runs_coding_policy(engine):
     svc, ledger, baas, build, record = _setup(engine)
     assert (await svc.execute_restart(1, 'online', 'operator'))['success']
-    assert record.status == PublishStatus.SUCCESS.value
+    # A restart parks the live record in ONLINE_PUB so the UI shows 部署中; the
+    # mock publish service records the CAS but does not mutate `record` here.
     assert record.ext['restart'] == {'restarting': True, 'online': 901}
-    svc._publish_service.update_publish_status_with_ext.assert_not_called()
+    park = svc._publish_service.update_publish_status_with_ext.call_args.kwargs
+    assert park['target_status'] == PublishStatus.ONLINE_PUB.value
+    assert park['source_status'] == PublishStatus.SUCCESS.value
     baas.list_devices_by_bot_uuid.assert_not_called()
     baas.post_bots_api.assert_not_called()
     build.upgrade_async.assert_awaited_once()
@@ -141,7 +144,11 @@ async def test_coding_policy_still_adopts_after_post_submit_persistence_crash(en
     assert (await svc.execute_restart(1, 'online', 'operator'))['success']
     build.upgrade_async.assert_awaited_once()
     assert baas.post_bots_api.call_count == probes
-    svc._publish_service.update_publish_status_with_ext.assert_not_called()
+    # The adopted retry parks the live record while the workflow is observed.
+    svc._publish_service.update_publish_status_with_ext.assert_called_once()
+    park = svc._publish_service.update_publish_status_with_ext.call_args.kwargs
+    assert park['target_status'] == PublishStatus.ONLINE_PUB.value
+    assert park['source_status'] == PublishStatus.SUCCESS.value
     assert ledger.get_latest_by_kind(1, 'restart', 'online').state == PublishOperationState.COMPLETED.value
 
 

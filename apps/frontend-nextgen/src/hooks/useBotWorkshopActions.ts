@@ -8,7 +8,7 @@ import { useWorkspaceStore } from '@/stores/workspaceStore';
 import { useCallback, useRef } from 'react';
 import { toast } from 'sonner';
 
-const RESTART_ACTIONS = new Set<BotManagementVerb>(['restart', 'engine_restart', 'restart_publish']);
+const RESTART_ACTIONS = new Set<BotManagementVerb>(['restart', 'engine_restart']);
 
 export function useBotWorkshopActions(load: () => Promise<void>, userId?: string) {
   const pending = useRef(new Set<string>());

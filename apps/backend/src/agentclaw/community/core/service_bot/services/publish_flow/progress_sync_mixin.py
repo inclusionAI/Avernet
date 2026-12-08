@@ -379,12 +379,22 @@ class ProgressSyncMixin:
         )
 
         self._clear_retry_flag(ext)
-        # Clear restart in-progress marker
+        # Clear restart in-progress marker. Remember it first: a failure that
+        # came from a parked online restart must roll back (for retry) to the
+        # live record's stable SUCCESS, not to the transient ONLINE_PUB park —
+        # retry keys its restart-vs-release branch on ext.source_status.
         restart_ext = ext.get("restart")
+        restart_was_in_flight = (
+            isinstance(restart_ext, dict) and bool(restart_ext.get("restarting"))
+        )
         if isinstance(restart_ext, dict):
             restart_ext.pop("restarting", None)
         ext["error_message"] = error_message
-        ext["source_status"] = current_status.value
+        ext["source_status"] = (
+            PublishStatus.SUCCESS.value
+            if restart_was_in_flight and current_status == PublishStatus.ONLINE_PUB
+            else current_status.value
+        )
         try:
             self._update_publish_status(
                 publish_id=publish_id,
@@ -480,6 +490,22 @@ class ProgressSyncMixin:
             raise PublishNotFoundError(f"Publish order not found: {publish_id}")
 
         ext = publish_record.ext or {}
+
+        # A restart parks the record in the stage's *_PUB status while its own
+        # BaaS workflow is in flight (so the status cell shows 部署中). That
+        # workflow is owned by sync_restart_progress, NOT the normal release
+        # handler: routing the parked record through _handle_sync_success would
+        # supersede the live release and destroy the verify bot. This redirect
+        # also closes the stale/redelivered PROGRESS_POLL_TASK hole for a record
+        # that moved off the stable status a restart used to keep.
+        restart_ext = ext.get("restart")
+        if isinstance(restart_ext, dict) and restart_ext.get("restarting"):
+            logger.info(
+                "[PublishFlowService.advance_publish_progress] Detected in-flight "
+                "restart, redirecting to sync_restart_progress: publish_id=%s",
+                publish_id,
+            )
+            return self.sync_restart_progress(publish_id)
 
         # If this is a retry publish record (retry=True) and source_status is VALIDATE_PUB or ONLINE_PUB, return the restart progress directly
 
@@ -664,6 +690,7 @@ class ProgressSyncMixin:
             raise PublishNotFoundError(f"Publish order not found: {publish_id}")
 
         current_status = PublishStatus(publish_record.status)
+        ext = publish_record.ext or {}
         engine_result = resolve_published_restart_result(publish_record)
         if engine_result is not None:
             return engine_result
@@ -687,7 +714,6 @@ class ProgressSyncMixin:
         # back to the dual-written ext.restart marker. execute_restart writes that
         # marker best-effort, so a failed ext write must not leave restart status
         # unqueryable when the ledger already holds the workflow id.
-        ext = publish_record.ext or {}
         restart_publish_id = None
         restart_op = self._publish_operation_repo.get_latest_by_kind(
             publish_id, PublishOperationKind.RESTART.value, stage.value
@@ -727,13 +753,23 @@ class ProgressSyncMixin:
             f"BaaS restart status: {baas_status}, publish_id={publish_id}, stage={stage.value}"
         )
 
-        # Step 5: Advance the publish record status based on the BaaS status
-        # VALIDATING and SUCCESS are completed, stable states that do not need advancing
-        if current_status in (PublishStatus.VALIDATING, PublishStatus.SUCCESS):
+        # Step 5: Advance the publish record status based on the BaaS status.
+        # VALIDATING and SUCCESS are the stable end states. A restart parks the
+        # record in the stage's *_PUB status first (to render 部署中) and only
+        # while ext.restart.restarting is set — that parked state belongs to this
+        # restart's own observation and must NOT fall through to the normal
+        # release success handler.
+        restart_ext = ext.get("restart")
+        restarting = isinstance(restart_ext, dict) and bool(restart_ext.get("restarting"))
+        parked = current_status in (PublishStatus.ONLINE_PUB, PublishStatus.VALIDATE_PUB)
+        if current_status in (PublishStatus.VALIDATING, PublishStatus.SUCCESS) or (
+            restarting and parked
+        ):
             logger.info(
                 f"[PublishFlowService.sync_restart_progress] "
-                f"Current status is {current_status}, skip status update: publish_id={publish_id}"
+                f"Restart sync on stable/parked status {current_status}: publish_id={publish_id}"
             )
+            result_status = current_status
 
             # If it failed, update the current publish record status to failed
             if baas_status == "FAILED":
@@ -791,16 +827,78 @@ class ProgressSyncMixin:
                 # status updates (the stable record must not change status).
                 observed_change_id = ext.get("_release_audit_wait_restart")
 
-                def _clear_restarting_flag(latest_ext: dict) -> None:
-                    restart_ext = latest_ext.get("restart")
-                    if isinstance(restart_ext, dict):
-                        restart_ext.pop("restarting", None)
+                def _clear_restarting_flag(target_ext: dict) -> None:
+                    target_restart = target_ext.get("restart")
+                    if isinstance(target_restart, dict):
+                        target_restart.pop("restarting", None)
                         if (observed_change_id
-                                and latest_ext.get("_release_audit_wait_restart") == observed_change_id
-                                and restart_ext.get(stage.value) == restart_publish_id):
-                            latest_ext["_release_audit_restart_completed"] = observed_change_id
+                                and target_ext.get("_release_audit_wait_restart") == observed_change_id
+                                and target_restart.get(stage.value) == restart_publish_id):
+                            target_ext["_release_audit_restart_completed"] = observed_change_id
+                    # A restart reached via retry carries the poll-redirect flag;
+                    # the terminal sync owns clearing it (the normal success
+                    # handler does the same on its path).
+                    target_ext.pop("retry", None)
 
-                self._mutate_and_update_ext(publish_id=publish_id, mutator=_clear_restarting_flag)
+                target_status = _SUCCESS_TARGET_STATUS[stage]
+                if current_status == target_status:
+                    # Stable record already at its stage status: only clear the
+                    # in-progress marker (the pre-parking behavior).
+                    self._mutate_and_update_ext(
+                        publish_id=publish_id, mutator=_clear_restarting_flag
+                    )
+                else:
+                    # Parked *_PUB -> stable status, atomically clearing the
+                    # marker. Mirror _handle_sync_success's CAS reconcile: the
+                    # durable poll and a client /restart_status can both observe
+                    # the same terminal workflow.
+                    parked_ext = copy.deepcopy(ext)
+                    _clear_restarting_flag(parked_ext)
+                    try:
+                        self._update_publish_status(
+                            publish_id=publish_id,
+                            target_status=target_status,
+                            source_status=current_status,
+                            ext=parked_ext,
+                            expected_ext=copy.deepcopy(ext),
+                        )
+                    except PublishNotFoundError:
+                        reconciled = self.get_publish_record(publish_id)
+                        if reconciled is None:
+                            raise
+                        reconciled_status = PublishStatus(reconciled.status)
+                        if reconciled_status == current_status:
+                            # An ext-only concurrent writer fenced the snapshot;
+                            # the transition is still owed. Report a retryable
+                            # conflict (no terminal payload) so the poll reschedules.
+                            logger.warning(
+                                f"[PublishFlowService.sync_restart_progress] CAS "
+                                f"conflict with an ext-only write, restart advance "
+                                f"still pending: publish_id={publish_id}, "
+                                f"status={reconciled_status}"
+                            )
+                            return PublishFlowResult(
+                                publish_id=publish_id,
+                                status=reconciled_status,
+                                message=(
+                                    "Restart progress sync hit a concurrent ext write: "
+                                    f"publish_id={publish_id} still at "
+                                    f"{reconciled_status.value}, retry pending"
+                                ),
+                            )
+                        logger.warning(
+                            f"[PublishFlowService.sync_restart_progress] Concurrent "
+                            f"writer already advanced publish_id={publish_id}: "
+                            f"expected {current_status} -> {target_status}, now "
+                            f"{reconciled_status}; skipping the duplicate advance"
+                        )
+                        result_status = reconciled_status
+                    else:
+                        logger.info(
+                            f"[PublishFlowService.sync_restart_progress] Restart "
+                            f"status updated: {current_status} -> {target_status}"
+                        )
+                        result_status = target_status
 
             observe_published_restart_status(
                 publish_record, progress=progress, mutate_ext=self._mutate_and_update_ext,
@@ -808,7 +906,7 @@ class ProgressSyncMixin:
 
             return PublishFlowResult(
                 publish_id=publish_id,
-                status=current_status,
+                status=result_status,
                 message=f"Restart publish status: {baas_status}",
                 action="sync_restart",
                 data=progress,

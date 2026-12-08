@@ -17,6 +17,7 @@ jest.mock('@/services/botWorkshop/botEditorService', () => ({
     upgradeLifecycle: jest.fn(),
     cancelStaging: jest.fn(),
     retryLifecycle: jest.fn(),
+    restartLifecycle: jest.fn(),
   },
 }));
 jest.mock('sonner', () => ({ toast: { success: jest.fn(), error: jest.fn() } }));
@@ -73,7 +74,8 @@ test('按需读取状态，直接选择操作并确认升级，刷新列表且�
   await openMenu();
   expect(screen.queryByText('发布与阶段推进')).not.toBeInTheDocument();
   expect(screen.queryByText('V2 · 正式运行')).not.toBeInTheDocument();
-  expect(screen.queryByRole('button', { name: '重启发布' })).not.toBeInTheDocument();
+  // 「重新发布」已迁入每条发布单的状态格下拉（AC6），不再从 BotCard 菜单进入。
+  expect(screen.getByRole('button', { name: '重新发布' })).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: '删除草稿' })).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: '创建升级草稿' }));
   expect(botEditorService.upgradeLifecycle).not.toHaveBeenCalled();
@@ -84,6 +86,18 @@ test('按需读取状态，直接选择操作并确认升级，刷新列表且�
   expect(botEditorService.upgradeLifecycle).toHaveBeenCalledWith(bot.id, 17, bot.ownerId);
   expect(load).toHaveBeenCalledTimes(2);
   expect(rowClick).not.toHaveBeenCalled();
+});
+
+test('发布单状态格「重新发布」按记录阶段调用重启并刷新列表', async () => {
+  const { refresh } = setup();
+  await openMenu();
+  fireEvent.click(screen.getByRole('button', { name: '重新发布' }));
+  const dialog = await screen.findByRole('alertdialog');
+  expect(within(dialog).getByText(/V2（正式运行）/)).toBeInTheDocument();
+  (botEditorService.restartLifecycle as jest.Mock).mockResolvedValue({ ...item, internalStatus: 'online_pub' });
+  fireEvent.click(within(dialog).getByRole('button', { name: '重新发布' }));
+  await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
+  expect(botEditorService.restartLifecycle).toHaveBeenCalledWith(bot.id, 'online', bot.ownerId);
 });
 
 test('加载失败允许重试，空操作显示原因', async () => {

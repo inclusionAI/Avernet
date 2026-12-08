@@ -24,7 +24,6 @@ const runners: Record<
       ? botWorkshopService.restart(bot)
       : botWorkshopService.restartEngine(bot.id),
   upgrade: (bot) => botWorkshopService.enableService(bot.id),
-  restart_publish: (bot) => botWorkshopService.restartPublish(bot),
 };
 
 const successMessages: Record<BotManagementVerb, string> = {
@@ -34,7 +33,6 @@ const successMessages: Record<BotManagementVerb, string> = {
   restart: '重启请求已提交',
   engine_restart: '重启请求已提交',
   upgrade: '已开启服务化',
-  restart_publish: '重启发布已提交',
 };
 
 export const botManagementActionService = {

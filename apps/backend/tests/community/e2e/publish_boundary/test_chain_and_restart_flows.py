@@ -175,8 +175,9 @@ async def test_c4_restart_recreate_on_gone_bot(app_with_testing_modules, world):
     binding = world.get(DeviceBindingRepository).get_by_id(ext["binding"]["online"])
     assert binding.device_id == new_uuid
 
-    # Record status untouched by the recreate; restart-status still resolves.
-    assert status_of(world, V1) == PublishStatus.SUCCESS.value
+    # The recreate parks the record in ONLINE_PUB (部署中); once the workflow
+    # succeeds, restart-status advances it back to SUCCESS.
+    assert status_of(world, V1) == PublishStatus.ONLINE_PUB.value
     baas.finish_all("SUCCESS")
     resp = await api(app, "POST", RESTART_STATUS.format(publish_id=V1))
     assert resp.status_code == 200, resp.text

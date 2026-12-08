@@ -1,6 +1,7 @@
 """Bot restart (re-deploy) operations, mixed into PublishFlowService."""
 from __future__ import annotations
 
+import copy
 from functools import partial
 
 from agentclaw.community.core.bot_management.engines.registry import (
@@ -14,6 +15,9 @@ from agentclaw.community.core.service_bot.repository.models import (
     PublishOperationState,
     PublishStatus,
 )
+from agentclaw.community.core.service_bot.services.bot_publish_service import (
+    PublishNotFoundError,
+)
 from agentclaw.community.core.service_bot.services.deploy.service_publish_env import (
     service_publish_extra_envs,
     service_publish_template_config,
@@ -24,6 +28,9 @@ from agentclaw.community.core.service_bot.services.publish_flow.errors import (
 from agentclaw.community.core.service_bot.services.publish_flow.operation_runner import (
     TargetBotGoneError,
     acquire_deploy_workflow,
+)
+from agentclaw.community.core.service_bot.services.publish_flow.tasks import (
+    enqueue_progress_poll,
 )
 from agentclaw.community.core.service_bot.types import (
     OnlineDeployDecision,
@@ -365,6 +372,10 @@ class RestartMixin:
             recreate_wid = self._finalize_dangling_recreate_op(publish_id, stage_enum, ext)
             if recreate_wid is not None:
                 self.refresh_publish_handle(binding_id, recreate_wid)
+                self._park_restart_deploying(
+                    publish_id, stage_enum, PublishStatus(publish_record.status)
+                )
+                enqueue_progress_poll(self._task_queue_service, publish_id=publish_id)
                 logger.info(
                     "[PublishFlowService.execute_restart] resumed crashed recreate "
                     "(idempotent redelivery): publish_id=%s stage=%s restart_publish_id=%s",
@@ -552,6 +563,15 @@ class RestartMixin:
                     "publish_id=%s error=%s", publish_id, save_error,
                 )
 
+            # Park the record in the stage's deploying status while the restart
+            # workflow runs, mirroring the rollback path (SUCCESS -> ONLINE_PUB).
+            # The frontend derives the lifecycle from publish status alone, so
+            # without this the status cell keeps showing 正式运行/试运行 during
+            # the re-deploy. sync_restart_progress puts it back on success.
+            self._park_restart_deploying(
+                publish_id, stage_enum, PublishStatus(publish_record.status)
+            )
+            enqueue_progress_poll(self._task_queue_service, publish_id=publish_id)
             self._operation_runner.complete_operation(op)
             logger.info(
                 "[PublishFlowService.execute_restart] restart submitted: bot_uuid=%s "
@@ -560,6 +580,96 @@ class RestartMixin:
             return {"success": True, "message": f"Restart submitted, stage: {stage_enum.value}",
                     "stage": stage_enum.value, "restart_publish_id": restart_publish_id}
         return policy_result
+
+    @staticmethod
+    def _parked_restart_status(stage_enum: PublishStage) -> PublishStatus:
+        """The deploying status a restart parks the record in (frontend renders
+        both as 部署中), one per publish stage."""
+        return (
+            PublishStatus.ONLINE_PUB
+            if stage_enum == PublishStage.ONLINE
+            else PublishStatus.VALIDATE_PUB
+        )
+
+    def _park_restart_deploying(
+        self,
+        publish_id: int,
+        stage_enum: PublishStage,
+        source_status: PublishStatus,
+    ) -> None:
+        """Park the record in the stage's deploying status while its BaaS restart
+        workflow is in flight.
+
+        Mirrors the rollback path's ``SUCCESS -> ONLINE_PUB`` park: the frontend
+        maps ``online_pub``/``validate_pub`` to 部署中, and
+        ``sync_restart_progress`` returns the record to the stage's stable status
+        (SUCCESS / VALIDATING) on workflow success, or FAILED on failure.
+
+        Best-effort by design: the BaaS restart has already been issued when this
+        runs, so a CAS miss only means a concurrent writer moved the record — we
+        re-read, log and step aside instead of failing the restart. Parking twice
+        (crash-resume / task redelivery) is a no-op.
+        """
+        target_status = self._parked_restart_status(stage_enum)
+        if source_status == target_status:
+            return
+        if source_status not in (PublishStatus.SUCCESS, PublishStatus.VALIDATING):
+            logger.info(
+                "[PublishFlowService._park_restart_deploying] skip parking: "
+                "publish_id=%s stage=%s source_status=%s",
+                publish_id, stage_enum.value, source_status,
+            )
+            return
+        try:
+            ext = self._get_latest_ext(publish_id)
+        except PublishNotFoundError:
+            logger.warning(
+                "[PublishFlowService._park_restart_deploying] record vanished: "
+                "publish_id=%s stage=%s", publish_id, stage_enum.value,
+            )
+            return
+        expected_ext = copy.deepcopy(ext)
+        try:
+            self._update_publish_status(
+                publish_id=publish_id,
+                target_status=target_status,
+                source_status=source_status,
+                ext=ext,
+                expected_ext=expected_ext,
+            )
+        except PublishNotFoundError:
+            # Reconcile a concurrent status/ext write exactly like
+            # _handle_sync_success: the winner owns the transition; never raise
+            # from this best-effort bookkeeping after the deploy was submitted.
+            reconciled = self.get_publish_record(publish_id)
+            if reconciled is None:
+                logger.warning(
+                    "[PublishFlowService._park_restart_deploying] CAS miss and "
+                    "record vanished: publish_id=%s stage=%s",
+                    publish_id, stage_enum.value,
+                )
+                return
+            reconciled_status = PublishStatus(reconciled.status)
+            if reconciled_status == target_status:
+                logger.info(
+                    "[PublishFlowService._park_restart_deploying] already parked by "
+                    "a concurrent writer: publish_id=%s stage=%s status=%s",
+                    publish_id, stage_enum.value, reconciled_status.value,
+                )
+            else:
+                logger.warning(
+                    "[PublishFlowService._park_restart_deploying] CAS conflict; "
+                    "leaving the concurrent status: publish_id=%s stage=%s "
+                    "expected=%s current=%s",
+                    publish_id, stage_enum.value, source_status.value,
+                    reconciled_status.value,
+                )
+            return
+        logger.info(
+            "[PublishFlowService._park_restart_deploying] parked: publish_id=%s "
+            "stage=%s %s -> %s",
+            publish_id, stage_enum.value, source_status.value, target_status.value,
+        )
 
     def _finalize_dangling_recreate_op(
         self, publish_id: int, stage_enum: PublishStage, ext: dict
@@ -648,9 +758,9 @@ class RestartMixin:
         one write: binding/publish are the release read handles, and
         ``restart.<stage>`` keeps ``sync_restart_progress`` working — after the
         RESTART op's abandonment the ledger holds no restart workflow id, so
-        the sync falls back to that ext marker. The record's status is not
-        touched (a restart runs at SUCCESS / *_PUB; there is no transition
-        here)."""
+        the sync falls back to that ext marker. The record is then parked in the
+        stage's deploying status (see ``_park_restart_deploying``) so the UI
+        shows 部署中 while the recreated bot is re-deployed."""
         async def _issue():
             return await self._build_service.release_async(
                 bot=bot,
@@ -696,6 +806,10 @@ class RestartMixin:
             latest_ext.setdefault("restart", {})[stage_enum.value] = recreate_publish_id
 
         self._mutate_and_update_ext(publish_id=publish_id, mutator=_mutate)
+        self._park_restart_deploying(
+            publish_id, stage_enum, PublishStatus(publish_record.status)
+        )
+        enqueue_progress_poll(self._task_queue_service, publish_id=publish_id)
 
         self.refresh_publish_handle(binding_id, recreate_publish_id)
         self._operation_runner.complete_operation(op)
