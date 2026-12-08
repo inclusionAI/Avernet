@@ -14,7 +14,7 @@ Paths below are relative to that prefix; workflow and job IDs are URL-encoded.
 | --- | --- |
 | Read spec / permissions | `GET /workflows/:id`, `GET /workflows/:id/access` |
 | Validate YAML or spec | `POST /workflows/validate` |
-| Clone an existing workflow | `GET /workflows/clone-candidates`, `POST /workflows/clone/preview`, then explicit `POST /workflows/clone` |
+| Clone an existing workflow | Select the source from the shared `GET /api/workflows/space-accessible` list, then `POST /workflows/clone/preview` and explicit `POST /workflows/clone` |
 | Generate a new candidate | Select an editable source workflow, then use its receipt-bound AI-draft protocol; review the generated document under the new target ID before creating it |
 | Create blank / reviewed AI workflow | Explicit `POST /auto-heal/save` with `createOnly: true`; not an overwrite of an existing workflow |
 | Modify a draft with AI | `GET /workflows/:id/ai-drafts/capabilities`; `POST` to `/prepare`, the draft collection, `/:draftId/poll` and `/:draftId/cancel` beneath `/workflows/:id/ai-drafts` |
@@ -34,8 +34,10 @@ not grant permissions: the server must authorize the bound identity.
 
 - An empty workflow list does not block creation when identity/space readiness
   is established. Validate the target ID and title; blank creation and cloning
-  are explicit persistence actions, not previews. Clone from server-provided
-  candidates and preview, not from a local node-only copy.
+  are explicit persistence actions, not previews. Clone and AI source selection
+  reuse the page's shared `GET /api/workflows/space-accessible` list (current-space
+  and current-user scoped), not a second candidate list. After selection, preview
+  and creation still use their explicit clone-preview and clone operations.
 - AI generation/modification produces a **candidate**, not a saved workflow.
   Review the preview and validation errors/warnings, then explicitly apply.
   Invalid or stale candidates cannot be applied. Existing-workflow candidates
