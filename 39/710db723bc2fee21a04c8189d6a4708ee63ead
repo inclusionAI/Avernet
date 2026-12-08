@@ -1,0 +1,29 @@
+apps/backend/src/agentclaw/corp/configs/application-prod.yaml
+  s_e23b1aff6b7ee5::t_46168f59bd5e6f 641-650
+apps/backend/src/agentclaw/corp/configs/application-prepub.yaml
+  s_e23b1aff6b7ee5::t_81ede2d42c4fc0 647-656
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "39710db723bc2fee21a04c8189d6a4708ee63ead",
+  "prompts": {},
+  "sessions": {
+    "s_d23d2dd74fff18": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a13a79-4a70-7a40-84da-33a34fa4f69f",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "msjbear <shangjian.msj@antfin.com>"
+    },
+    "s_e23b1aff6b7ee5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "4fa07d13-6143-4f98-aaab-310acd482634",
+        "model": "glink/Kimi-K3.1-Pro:glink_domestic"
+      },
+      "human_author": "chunk.cj <chunk.cj@antgroup.com>"
+    }
+  }
+}
