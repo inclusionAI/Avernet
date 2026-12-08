@@ -236,3 +236,25 @@ HTTP 409 / code 409000，并在 data 保留完整受理结果，
 `coordination_status=failed`；不得因此自动重复 POST。后续状态仍用原进度链路查询。
 不存在/归属不匹配返回 404，状态/下游拒绝返回 409，服务失败返回 502；
 认证、授权和参数校验沿用 OpenAPI v1 的统一错误信封。
+
+## Publication failure details
+
+A failed deployment can include an additive nullable `deployment.failure` value.
+It contains fixed safe `code`, `message`, `step`, `action`, `stage`, the observed
+`occurred_at`, nullable workflow/operation identifiers, `failed_count`, and up to
+twenty `devices` summaries. Each instance summary carries `instance_id`, safe
+`code`/`message`, `execution` (`executed`, `not_executed`, or `unknown`) and a
+confirmed nonnegative `exit_code`, otherwise null. No raw stdout, stderr,
+exception text or provider response is exposed in this field.
+
+`deployment.error_message` uses the same safe summary. `failed_count` is the
+number of BaaS failed records, which can include records that never executed
+because an earlier batch failed; it is not an executed-instance count. The
+snapshot is read from the current publication and validated against its current
+action/stage/workflow. Retried or successful publications do not display an old
+snapshot. Historical failures without a safe snapshot receive fixed contextual
+guidance. This adds no provider query to lifecycle card reads.
+
+The existing coding-engine pre-restart failure contract is retained: a serving
+version remains `running`/`prestable` with `deployment=null`; the current safe
+operation failure stays in `ext.aicoding.restart`.

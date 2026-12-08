@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import copy
+from agentclaw.community.core.service_bot.services.publish_flow.publish_failure import from_exception
 from agentclaw.community.core.service_bot.repository.models import BotPublishRecord, PublishStatus
 from agentclaw.community.core.service_bot.schemas.publish_schemas import PublishFlowResult
 from agentclaw.community.core.service_bot.services.publish_flow.errors import PublishFlowServiceError
@@ -55,6 +56,9 @@ class ReleasePhaseMixin:
             ext = self._get_latest_ext(publish_id)
             expected_ext = copy.deepcopy(ext)
             self._clear_retry_flag(ext)
+            failure = from_exception(RuntimeError(error_msg), PublishStatus.ONLINE_PUB.value, ext)
+            ext["failure"] = failure.model_dump(mode="json")
+            logger.info("publish.failure.captured publication_id=%s code=%s stage=%s", publish_id, failure.code, failure.stage)
             ext["error_message"] = error_msg
             # The online release runs within ONLINE_PUB (process owns the
             # VALIDATING -> ONLINE_PUB advance), so failures roll back to ONLINE_PUB.
@@ -69,7 +73,8 @@ class ReleasePhaseMixin:
             return PublishFlowResult(
                 publish_id=publish_id,
                 status=PublishStatus.FAILED,
-                message=error_msg,
+                message=failure.message,
+                failure=failure,
             )
 
         try:
@@ -138,6 +143,9 @@ class ReleasePhaseMixin:
             ext = self._get_latest_ext(publish_id)
             expected_ext = copy.deepcopy(ext)
             self._clear_retry_flag(ext)
+            failure = from_exception(e, PublishStatus.ONLINE_PUB.value, ext)
+            ext["failure"] = failure.model_dump(mode="json")
+            logger.info("publish.failure.captured publication_id=%s code=%s stage=%s", publish_id, failure.code, failure.stage)
             ext["error_message"] = str(e)
             # Roll back to ONLINE_PUB (the state the release runs within).
             ext["source_status"] = PublishStatus.ONLINE_PUB.value
@@ -152,6 +160,7 @@ class ReleasePhaseMixin:
             return PublishFlowResult(
                 publish_id=publish_id,
                 status=PublishStatus.FAILED,
-                message=f"Publish failed: {str(e)}",
+                message=failure.message,
+                failure=failure,
                 action="process",
             )
