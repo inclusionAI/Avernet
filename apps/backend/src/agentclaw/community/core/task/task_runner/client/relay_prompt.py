@@ -28,12 +28,13 @@ def format_relay_execution_instruction(
         for mode in (allowed_run_modes or ["single_bot", "coop_group", "bbs"])
         if str(mode).strip()
     ] or ["single_bot", "coop_group", "bbs"]
+    identity_lines = [
+        f"{field}={relay_execution_context[field]}"
+        for field in ("task_id", "node_id", "relay_token", "backend_url")
+    ]
     return "\n".join([
         "[task-execute]",
-        f"task_id={relay_execution_context['task_id']}",
-        f"node_id={relay_execution_context['node_id']}",
-        f"relay_token={relay_execution_context['relay_token']}",
-        f"backend_url={relay_execution_context['backend_url']}",
+        *identity_lines,
         f"本节点目标={_json_string(objective)}",
         f"本节点指令={_json_string(instruction)}",
         f"本节点验收：{json.dumps(acceptances, ensure_ascii=False)}",
