@@ -41,6 +41,10 @@ def _url(device_uuid: str = DEVICE_UUID) -> str:
     return f"/api/v1/publishes/{PUBLISH_ID}/devices/{device_uuid}/retry"
 
 
+def _bulk_url() -> str:
+    return f"/api/v1/publishes/{PUBLISH_ID}/devices/retry-failed"
+
+
 def _body(**overrides) -> dict:
     payload = {"operator": "langlang.cai", "request_id": VALID_REQUEST_ID}
     payload.update(overrides)
@@ -122,3 +126,94 @@ class TestRetryDeviceOnZeroAutoBudgetBot:
         assert detail["error_code"] == "MANUAL_RETRY_EXHAUSTED"
         assert "expired" not in detail["message"].lower()
         assert "deadline" not in detail["message"].lower()
+
+
+def _wire_retry_failed(svc, devices: list[tuple[str, int]]) -> None:
+    """Wire the bulk path: ``devices`` is (device_uuid, manual_retry_count)."""
+    svc._publish_repo.get_by_id.return_value = MagicMock(
+        id=PUBLISH_ID, publish_type="UPDATE", status="FAILED", extra_config={}
+    )
+
+    records, by_record_id, by_device_id = [], {}, {}
+    for index, (device_uuid, manual_retry_count) in enumerate(devices):
+        record_id = index + 1
+        device_id = index + 101
+        rec = _make_record(id=record_id, publish_id=PUBLISH_ID, device_uuid=device_uuid)
+        records.append(rec)
+        by_record_id[record_id] = PublishRecordExtraConfig(
+            device_uuid=device_uuid,
+            provider_device_id=None,
+            publish_max_retry_times=0,  # automatic retry disabled (bot default)
+            publish_retry_count=0,
+            publish_manual_retry_count=manual_retry_count,
+        )
+        by_device_id[device_id] = rec
+
+    svc._publish_record_repo.list_by_publish_id.return_value = records
+    svc._publish_record_repo.get_by_device_id_and_publish_id.side_effect = (
+        lambda device_id, *a, **kw: by_device_id[device_id]
+    )
+    svc._publish_record_repo.get_retry_state.side_effect = lambda record_id, *a, **kw: (
+        by_record_id[record_id]
+    )
+    device_ids = {
+        device_uuid: device_id
+        for device_id, device_uuid in (
+            (index + 101, uuid) for index, (uuid, _) in enumerate(devices)
+        )
+    }
+    svc._device_repo.get_by_device_uuid.side_effect = lambda device_uuid, **kw: (
+        MagicMock(
+            provider_type="ARCA",
+            id=device_ids[device_uuid],
+            device_uuid=device_uuid,
+            provider_device_id=None,
+        )
+    )
+    svc._publish_record_repo.try_claim_manual_retry.return_value = True
+    svc._device_service.prepare_for_reprovision.return_value = True
+    svc._device_service.update_device = AsyncMock(
+        return_value=MagicMock(
+            operation_outcome=DeviceOperationOutcome.PROVISION_FAILED
+        )
+    )
+
+
+class TestRetryFailedDevicesOnZeroAutoBudgetBot:
+    def test_every_failed_device_is_accepted(self, client):
+        tc, svc = client
+        _wire_retry_failed(svc, [("DEVICE-a", 0), ("DEVICE-b", 0)])
+
+        with _patch_env():
+            resp = tc.post(_bulk_url(), params={"tenant": "team_claw"}, json=_body())
+
+        assert resp.status_code == 200, resp.text
+        data = resp.json()["data"]
+        assert data["accepted_count"] == 2
+        assert data["skipped_count"] == 0
+
+    def test_one_failed_attempt_does_not_finalise_any_record(self, client):
+        tc, svc = client
+        _wire_retry_failed(svc, [("DEVICE-a", 0), ("DEVICE-b", 1)])
+
+        with _patch_env():
+            resp = tc.post(_bulk_url(), params={"tenant": "team_claw"}, json=_body())
+
+        assert resp.status_code == 200, resp.text
+        svc._publish_record_repo.update_result.assert_not_called()
+
+    def test_device_at_manual_cap_is_skipped_not_fatal(self, client):
+        """A device at its manual cap is reported skipped; the others proceed."""
+        tc, svc = client
+        _wire_retry_failed(svc, [("DEVICE-a", 0), ("DEVICE-b", 3)])
+
+        with _patch_env():
+            resp = tc.post(_bulk_url(), params={"tenant": "team_claw"}, json=_body())
+
+        assert resp.status_code == 200, resp.text
+        data = resp.json()["data"]
+        assert data["accepted_count"] == 1
+        assert data["skipped_count"] == 1
+        assert data["skipped"][0]["error_code"] == "MANUAL_RETRY_EXHAUSTED"
+        assert "expired" not in data["skipped"][0]["message"].lower()
+        assert "deadline" not in data["skipped"][0]["message"].lower()
