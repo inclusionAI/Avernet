@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import pytest
+
 from datetime import datetime, timezone
 
 from agentclaw.community.core.task.todos.notification_models import (
@@ -180,6 +182,27 @@ def test_inbox_failure_is_returned_without_raising() -> None:
     assert result.status is TodoNotificationPublishStatus.FAILED
     assert result.reason == "work_order_notification_unavailable"
     assert sender.calls == []
+
+
+@pytest.mark.parametrize(
+    ("recipient_id", "expected_card_recipient"),
+    [
+        ("35983", "035983"),
+        ("12345", "012345"),
+        ("149844", "149844"),
+        ("1234567", "1234567"),
+    ],
+)
+def test_external_card_pads_short_todo_employee_ids(
+    recipient_id: str, expected_card_recipient: str
+) -> None:
+    work_orders = RecordingWorkOrders()
+    publisher, sender = _publisher(work_orders)
+
+    publisher.publish(_event(recipient_id=recipient_id))
+
+    assert work_orders.calls[0]["recipient_user_id"] == recipient_id
+    assert sender.calls[0][0].recipient == expected_card_recipient
 
 
 def test_external_failure_does_not_fail_the_inbox_publish() -> None:

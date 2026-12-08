@@ -169,7 +169,7 @@ class TodoNotificationPublisher(TodoNotificationPublisherProtocol):
         return NotifyMessage(
             title=_EXTERNAL_TITLES[event.notification_type],
             body=_external_body(event),
-            recipient=recipient,
+            recipient=_todo_card_recipient(recipient),
             deep_link=deep_link,
             extra={
                 "channel": "tc_card",
@@ -214,6 +214,14 @@ def _external_body(event: TodoNotificationEvent) -> str:
     if event.stage_rollout_id is not None:
         lines.append(f"阶段执行 ID：{event.stage_rollout_id}")
     return "\n".join(lines)
+
+
+def _todo_card_recipient(recipient: str) -> str:
+    """Normalize a short numeric employee ID for Todo DingTalk cards only."""
+
+    if recipient.isascii() and recipient.isdigit():
+        return recipient.zfill(6)
+    return recipient
 
 
 def _content(event: TodoNotificationEvent) -> dict[str, object]:
