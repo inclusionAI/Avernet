@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 
@@ -298,7 +299,7 @@ async def test_search_bots_skips_temporary_duty_fallback_outside_prod_and_pre(
     assert payload["fallback_candidate_count"] == 0
 
 
-def test_build_relay_root_instruction_uses_task_graph_source_channel() -> None:
+def test_build_relay_root_instruction_is_thin_entry_with_identity() -> None:
     root = TaskNode(
         node_id="task-1",
         task_id="task-1",
@@ -321,21 +322,33 @@ def test_build_relay_root_instruction_uses_task_graph_source_channel() -> None:
         tasks=[root],
         task_id="task-1",
         extend_props={
-            "execution_config": {
-                "orchestration_mode": "relay",
-                "source_channel": "dingtalk",
-            },
+            "execution_config": {"orchestration_mode": "relay"},
             "runtime_profile": {"allowed_run_modes": ["single_bot", "coop_group"]},
         },
     )
     service = _Service()
     service._api_base_url = "https://backend.example"
-    service._graph = SimpleNamespace(query_task_dashboard=lambda _: graph)
+    service._graph = Mock()
+    service._graph.query_task_dashboard.return_value = graph
 
-    instruction = service._build_relay_root_execution_instruction("task-1")
+    props = service._relay_root_result_props("task-1")
+    assert service._graph.query_task_dashboard.call_count == 1
+    instruction = props["root_execution_instruction"]
+    context = props["relay_execution_context"]
 
-    assert "source_channel=dingtalk；" in instruction
-    assert "relay_token=generation-1" in instruction
+    lines = instruction.splitlines()
+    assert lines[0] == "[task-execute]"
+    assert "relay_token=generation-1" in lines
+    assert "backend_url=https://backend.example" in lines
+    assert "source_channel" not in instruction
+    assert props["orchestration_mode"] == "relay"
+    assert props["root_node_id"] == "task-1"
+    assert context == {
+        "task_id": "task-1",
+        "node_id": "task-1",
+        "relay_token": "generation-1",
+        "backend_url": "https://backend.example",
+    }
 
 
 # ===== report():上报即落轨迹(写时发射,读侧不再依赖投影重建) =====

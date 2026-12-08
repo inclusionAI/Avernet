@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 from agentclaw.community.core.task.task_dispatch.task_settings import (
+    DEFAULT_RELAY_GROUP_VIEWER_USER_IDS,
     HARNESS_POLLER,
     HARNESS_POLLER_KEY,
+    RELAY_GROUP_VIEWER_USER_IDS,
+    RELAY_GROUP_VIEWER_USER_IDS_KEY,
     TaskSettingsService,
 )
 
@@ -95,3 +98,62 @@ def test_claim_join_filter_setting_is_retired():
         pass
     else:
         raise AssertionError("claim_join_filter must not be a supported task setting")
+
+
+def test_relay_group_viewer_user_ids_default_when_missing():
+    svc_no_store = TaskSettingsService(config=None)
+    store_no_value = _FakeStore()
+    svc_no_value = TaskSettingsService(config=store_no_value)
+    read_failed = TaskSettingsService(config=_FakeStore(exc=RuntimeError("store down")))
+
+    expected = DEFAULT_RELAY_GROUP_VIEWER_USER_IDS
+    assert svc_no_store.get_value(
+        setting_type=RELAY_GROUP_VIEWER_USER_IDS, env="pre"
+    ) == expected
+    assert svc_no_value.get_value(
+        setting_type=RELAY_GROUP_VIEWER_USER_IDS, env="pre"
+    ) == expected
+    assert read_failed.get_value(
+        setting_type=RELAY_GROUP_VIEWER_USER_IDS, env="pre"
+    ) == expected
+
+
+def test_relay_group_viewer_user_ids_normalizes_configured_value():
+    store = _FakeStore(value="10001, 10002,,10001")
+    svc = TaskSettingsService(config=store)
+
+    value = svc.get_value(setting_type=RELAY_GROUP_VIEWER_USER_IDS, env="pre")
+
+    assert value == "10001,10002"
+    assert svc.set_value(
+        setting_type=RELAY_GROUP_VIEWER_USER_IDS,
+        value='["10003","10004"]',
+        env="pre",
+        operator="146836",
+    ) == "10003,10004"
+    assert store.set_calls[-1] == {
+        "category": "task",
+        "config_key": RELAY_GROUP_VIEWER_USER_IDS_KEY,
+        "config_value": "10003,10004",
+        "env": "pre",
+        "description": "任务配置:relay_group_viewer_user_ids",
+        "operator": "146836",
+    }
+
+
+def test_relay_group_viewer_user_ids_rejects_incorrect_access_and_blank_value():
+    svc = TaskSettingsService(config=_FakeStore())
+    try:
+        svc.get_enabled(setting_type=RELAY_GROUP_VIEWER_USER_IDS, env="pre")
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("value settings must not use get_enabled")
+    try:
+        svc.set_value(
+            setting_type=RELAY_GROUP_VIEWER_USER_IDS, value=" , ", env="pre"
+        )
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("blank viewer list must be rejected")

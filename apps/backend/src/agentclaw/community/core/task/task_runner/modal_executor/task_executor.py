@@ -914,21 +914,19 @@ class TaskExecutor(TaskExecutorOwnerMixin, TaskExecutorRelayMixin, TaskExecutorB
                         else:
                             req_kwargs["context"] += "\n" + _no_callback_instruction()
         # 人类观察者(P1):任务 owner 以 observer 角色被拉入协作群(chat/manager_worker),不发言。
-        # routing_policy.inject_observers 默认生效,终产投递给观察者;state_machine 群 participants 不得带 role,故跳过。
+        # 接力群额外追加可配置值班 viewer;routing_policy.inject_observers 默认生效,state_machine 跳过。
         if mode in _HUMAN_OBSERVER_MODES:
-            _owner_user_id = self._resolve_owner_user_id(gf)
-            if _owner_user_id:
+            observer_user_ids = self._human_observer_user_ids(gf)
+            if observer_user_ids:
                 req_kwargs["participants"] = list(req_kwargs.get("participants") or []) + [
-                    _human_observer_participant(_owner_user_id)
+                    _human_observer_participant(user_id) for user_id in observer_user_ids
                 ]
                 req_kwargs["routing_policy"] = dict(_HUMAN_OBSERVER_ROUTING_POLICY)
                 req_kwargs.setdefault("label", gf.group_name or "")
                 logger.info(
-                    "[task][task_executor] form_coop_group 追加人类观察者(不发言) mode=%s owner=%s → routing_policy=inject_observers",
-                    mode, _owner_user_id,
+                    "[task][task_executor] form_coop_group 追加人类观察者(不发言) mode=%s users=%s → routing_policy=inject_observers",
+                    mode, observer_user_ids,
                 )
-            else:
-                logger.info("[task][task_executor] form_coop_group 无 owner_user_id → 不拉人类观察者 mode=%s", mode)
 
         if _loop_task_id:
             key_kind = (

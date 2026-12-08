@@ -92,8 +92,8 @@ class TaskServiceRelayMixin:
     _temporary_duty_candidates: tuple[BotCandidate, ...] = _TEMPORARY_DUTY_CANDIDATES
     _temporary_pre_duty_candidates: tuple[BotCandidate, ...] = _TEMPORARY_PRE_DUTY_CANDIDATES
 
-    def _build_relay_root_execution_instruction(self, task_id: str) -> str:
-        """Build the first baton for the existing requester/Bot session."""
+    def _relay_root_execution(self, task_id: str) -> tuple[str, dict[str, str]]:
+        """Build the thin baton and structured identity from one root snapshot."""
         backend_url = str(self._api_base_url or "").strip().rstrip("/")
         if not backend_url:
             raise TaskStateError(
@@ -108,12 +108,14 @@ class TaskServiceRelayMixin:
         relay_token = str(root.run_info.extend_props.get("relay_token") or "")
         if not relay_token:
             raise TaskStateError("relay root node has no run generation")
-        execution_config = graph.extend_props.get("execution_config") or {}
-        return format_relay_execution_instruction(
-            task_id=task_id,
-            node_id=root.node_id,
-            relay_token=relay_token,
-            backend_url=backend_url,
+        context = {
+            "task_id": task_id,
+            "node_id": root.node_id,
+            "relay_token": relay_token,
+            "backend_url": backend_url,
+        }
+        instruction = format_relay_execution_instruction(
+            relay_execution_context=context,
             objective=root.task_spec.goal.objective,
             instruction=task_spec_instruction(root.task_spec),
             acceptances=[
@@ -121,8 +123,17 @@ class TaskServiceRelayMixin:
                 for item in root.task_spec.goal.acceptances
             ],
             allowed_run_modes=list(TaskRuntimeProfile.run_modes_from_graph(graph)),
-            source_channel=execution_config.get("source_channel"),
         )
+        return instruction, context
+
+    def _relay_root_result_props(self, task_id: str) -> dict[str, Any]:
+        instruction, context = self._relay_root_execution(task_id)
+        return {
+            "orchestration_mode": "relay",
+            "root_node_id": context["node_id"],
+            "root_execution_instruction": instruction,
+            "relay_execution_context": context,
+        }
 
     async def report(self, command: TaskReportCommand) -> TaskReportResult:
         """Apply the business report independently of optional observation data.
