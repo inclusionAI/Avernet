@@ -9,12 +9,10 @@ interface ConversationBotRuntimeBadgeProps {
   className?: string;
 }
 
-/** AgentCoding Bot 显示模板名/模板分类，普通 Bot 显示引擎名；
+/** 对话页 AgentCoding Bot 统一显示产品类型，普通 Bot 显示引擎名；
  *  色彩与 Bot 管理同源：统一默认中性底（不按引擎涂色）。 */
 export function ConversationBotRuntimeBadge({ bot, className }: ConversationBotRuntimeBadgeProps) {
-  const label = bot.isAgentCodingBot
-    ? bot.templateName || bot.templateType || 'AgentCoding'
-    : getBotEngineLabel(bot.engine);
+  const label = bot.isAgentCodingBot ? 'AgentCoding' : getBotEngineLabel(bot.engine);
 
   if (!label) return null;
 
