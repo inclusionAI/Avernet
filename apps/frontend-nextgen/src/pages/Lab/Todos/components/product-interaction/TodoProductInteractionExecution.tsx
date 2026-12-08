@@ -116,10 +116,7 @@ function eventTimelineEntry(
   artifactById: ReadonlyMap<string, TodoArtifact>,
   onOpenFile?: (artifact: Extract<TodoArtifact, { kind: 'file' }>) => void,
 ) {
-  const description =
-    event.eventType === 'progress' || event.eventType === 'artifact'
-      ? event.description
-      : undefined;
+  const description = event.eventType === 'progress' ? event.description : undefined;
   const artifact = event.artifactId ? artifactById.get(event.artifactId) : undefined;
 
   return (

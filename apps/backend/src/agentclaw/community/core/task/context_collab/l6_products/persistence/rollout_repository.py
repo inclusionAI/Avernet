@@ -26,6 +26,7 @@ from agentclaw.community.core.task.context_collab.l4_context_primitives.product_
     text,
 )
 from agentclaw.community.core.task.context_collab.l5_methods.rollout_contracts import (
+    CurrentColletView,
     RuntimeSnapshot,
 )
 from agentclaw.community.core.task.context_collab.l5_methods.rollout_lifecycle import (
@@ -75,6 +76,7 @@ from agentclaw.community.core.task.context_collab.l6_products.product_profile_se
 from .runtime_outbox import RuntimeOutbox
 from ...l5_methods.multi_rollout_state import initialize, append_candidate, digest
 from ...l5_methods.multi_rollout_policy import ParallelBestOf
+from ...l5_methods.multi_rollout_projection import control_metadata
 from ..product_profile_service.configuration import multi_policy
 from time import time
 
@@ -457,6 +459,20 @@ class SqlProductRuntimeRepository(RuntimeOutbox):
         positive_id(collet_id)
         with self.db.orm_session() as session:
             return self._get(session, collet_id)
+
+    def get_current_collet(self, collet_id) -> CurrentColletView:
+        # The historical runtime storage has no independent current-row seam.
+        # Keep its full aggregate read while the business adapter owns the
+        # optimized production path.
+        snapshot = self.get_collet(collet_id)
+        return CurrentColletView(
+            owner=snapshot.owner,
+            revision=snapshot.revision,
+            current_rollout_id=snapshot.current_rollout_id,
+            stopped=snapshot.stopped,
+            rollout=snapshot.current(),
+            multi_rollout_control=control_metadata(snapshot),
+        )
 
     def locate(self, identity, kind):
         positive_id(identity)

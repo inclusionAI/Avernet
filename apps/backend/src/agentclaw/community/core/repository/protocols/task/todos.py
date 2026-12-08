@@ -130,6 +130,17 @@ class TodoRepositoryProtocol(Protocol):
         ...
 
     @abstractmethod
+    def get_imported_source_item_ids(
+        self,
+        *,
+        space_id: int,
+        source_type: str,
+        source_item_ids: tuple[str, ...],
+    ) -> set[str]:
+        """Return source item IDs already bound in the requested Space."""
+        ...
+
+    @abstractmethod
     def get_completed_at_by_todo_ids(
         self, *, todo_ids: tuple[str, ...]
     ) -> dict[str, datetime]:

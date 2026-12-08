@@ -49,6 +49,7 @@ const timeline: TodoProductInteractionTimeline = {
       occurredAt: '2026-11-30T06:05:00Z',
       title: '事件分析报告',
       stageName: '事件分析',
+      description: 'file',
       triggerInteractionId: 'interaction-1',
     },
   ],
@@ -198,6 +199,7 @@ describe('TodoProductInteractionTimelineView', () => {
       'datetime',
       '2026-11-30T06:05:00Z',
     );
+    expect(screen.queryByText('file')).not.toBeInTheDocument();
   });
 
   it('历史文件产物可以从执行情况中打开预览', async () => {

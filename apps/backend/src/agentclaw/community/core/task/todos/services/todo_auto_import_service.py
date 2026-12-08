@@ -161,6 +161,7 @@ class TodoAutoImportService(TodoAutoImportServiceProtocol):
         space_id: int | None = None,
         status: TodoAutoImportRuleStatus | str | None = None,
     ) -> tuple[TodoAutoImportRuleRecord, ...]:
+        """List every rule visible to one Space member; editing stays creator-owned."""
         actor = _required_text(actor_id, "actor_id", MAX_ACTOR_ID_LENGTH)
         normalized_space_id = _space_id(space_id) if space_id is not None else None
         normalized_status = _rule_status(status)
@@ -170,7 +171,6 @@ class TodoAutoImportService(TodoAutoImportServiceProtocol):
                 user_id=actor,
             )
         rules = self._repository.list_rules(
-            created_by=actor,
             space_id=normalized_space_id,
             status=normalized_status,
         )
