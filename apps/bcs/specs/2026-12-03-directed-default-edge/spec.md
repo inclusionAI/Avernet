@@ -1,9 +1,10 @@
-# 用 default profile 边承载 Bot 单向授权：风险与改造方案（设计 Spec，草案）
+# 用 default profile 边承载 Bot 单向授权：实施 Spec
 
-> 状态：讨论稿修订 3（2026-12-06），已合入反馈中明确的结论；其余产品选项见 §8，REST 独立讨论见 §9。只有设计，不含业务代码或数据修复执行。
+> 状态：修订 6（2026-12-08）。当前实施包已收敛为单向 REST → service → DAL、default 补建与边写入的原子事务、业务/DAL 两层日志（§0.1–§0.4、§7.1、§9）。数据治理和旧门禁改造由另一会话推进；第二期见 §10，不在本次实现。本文更新不代表代码已实现或数据已修复。
 > 原调研基线：`dev=04de135aa`。2026-12-06 在 `dev=bfe4c494292d1d19bfd8c89a01e2174606eb4728` 复核了主要关系 store、Connect、好友、A2A、群和 Session 模块，相关路径未变；不是全仓或生产验收。
-> 本文是 [`../2026-12-02-agent-invoke-edge/spec.md`](../2026-12-02-agent-invoke-edge/spec.md) 的当前备选讨论方向；内部承载仍待定（Q-1），不得将两份互斥方案同时交给实现。外部接口中已确认的鉴权、环境、revoke 和不暴露 edge_id 等要求继续保留（§9）。
+> 当前实施采用目标 Bot 的 default profile 承载单向边，不新增 agentInvoke kind/profile。历史 [agentInvoke 方案](../2026-12-02-agent-invoke-edge/spec.md) 不作为本次实现输入；已确认的鉴权、环境、revoke 和不暴露 edge_id 等契约继续保留（§9）。§1–§6 的整体迁移背景不等于本任务全部工作清单。
 > 配套文件：[`research.md`](research.md)（调用点）、[`data-audit.sql`](data-audit.sql)（待修正的只读审计 SQL）、[`feedback.md`](feedback.md)（反馈及本轮合入状态）。SQL 已知缺口见 §5.1，本轮未修改或执行脚本。
+> 对外单向接口详情：[directed-rest-api.md](directed-rest-api.md)（公共约定、三个接口的请求/响应和基础错误处理；原子存储要求见 §0.2）。
 
 ## 0. 结论
 
@@ -19,7 +20,55 @@
 - 需要清理存量数据。
 - 低层 API 开放后，回滚不再对称（R-8）。
 
-与 2026-12-02 spec 的冲突：采纳本方案，就推翻了该 spec 的 R1（单向授权与好友各自建立、各自撤销）、R2（授权内容固定，不跟随 default 修订）和 R8（本期不改建群和 Session）。
+与 2026-12-02 历史方案的区别：当前共用 default 边，不再承诺独立授权来源生命周期或独立固定模板。整体门禁迁移范围虽包含建群/Session，但由另一会话推进，不纳入本任务实现包。
+
+### 0.1 当前实施包与协作边界（2026-12-08，执行入口）
+
+| 工作 | 本任务范围 |
+|---|---|
+| 单向关系管理 | 实现 PUT、POST revoke、GET 三个 `/api/v1/collaboration/edges/directed/{from_bot_id}/{to_bot_id}` 相关接口，打通 HTTP → 应用/service → repo/DAL → DB；不是只加路由或 mock |
+| 原子写入 | 目标 default profile 不存在才补建，补建与目标方向边建立/恢复处于同一数据库事务；已有合法 default 不覆盖、不修订 |
+| 可观测日志 | 新业务链路日志与底层 edge_grants 变更 text 明细日志均必须落实；以 DB 提交为成功口径，日志失败不回滚业务 |
+| 另一个会话负责 | edge 表补充数据、现存单边好友的人工分类及修复、friend 严格双边判断等旧门禁/列表/好友写路径改造；本任务不重复编写/执行修复脚本或重构这些模块 |
+| 本任务不实现 | `/edges/bidirectional` 新接口、全类型入出度列表、A2A/admission/建群规则改造、跨 Provider 凭证、持久化操作审计、MQ/CDC、通用事件机制 |
+
+可以独立开发和完成本任务的接口/存储验收；**生产开放单向写入前仍须与另一会话完成联调和发布依赖确认**，确保旧门禁不会把单向边放大为双向好友。§6 的全局上线次序不是要求本任务包办其他会话工作。
+
+现存单边安排人工处置一轮：记录环境、原状态、批准依据和处置结果；执行时状态已变化则跳过复核，不盲目补齐或要求所有单边清零。相关执行由另一会话负责。
+
+### 0.2 单向写入的原子事务要求
+
+- A→B 只引用 **B 的 active default**，不为这个操作额外创建 A.default，不创建 B→A，不创建好友审批请求或写旧好友镜像。
+- default 确实缺失时，使用既有 default 初始模板及创建约定补建；已有合法 default 原样复用，不重置 rules/revision/digest。多份 active default、错误引用或形状非法的旧边应报错，不自动修复或把异常当缺失。
+- PUT 的 Provider/环境/两端 Bot 校验、default 缺失判断与补建、default 引用取得、边建立/恢复及必要状态守卫必须组成一致的事务流程。可有入口预校验，但竞争敏感的归属、生命周期和数据前提须在提交边写入时受保护；不能只依赖事务外旧读数。
+- **default 的补建和 edge_grants 写入必须在同一 DB 事务、同一事务连接中**。不得先调用独立提交的 ensure_default_profile，再开始写边事务；缺失 profile 的并发创建冲突须在同一事务模型下处理，必要时有界重试整个事务。
+- 任一步执行/校验失败则回滚本次所有 DB 写入：不留下本次新建的孤立 default，也不改变原有关系。并发请求独立提交的 profile/边不属于本次回滚对象。提交结果不确定时按真实错误返回，不谎称确定未写入。
+- 事务内为确定 grant_ref_id 读取 default ID 是合法内部操作；禁止写成功后为外部响应或日志补查 edge_id。内部可利用事务返回值，外部不持有 edge_id。
+- 普通 INSERT/条件 UPDATE、ExecuteChecked 等沿用现有 DB 抽象；具体步骤由实现方验证，影响行数检查不替代合法形状、default 归属及并发校验。稳定锁顺序、唯一键冲突和重试上限须有测试。
+- POST revoke 只撤销本接口管理的目标方向 default-profile 边，不撤反向或其它 profile/rules；不补建 profile，不物理删除。GET 完全只读，不复用会 ensure_default_profile 的 admission 路径。
+- 合法的 revoked 和 absent 在 GET 均为 effective=false；DB/解码/完整性错误必须报错。不存在合法当前 default 但有无法解释的旧引用时，不借普通 grant/revoke 自动重指或清理，应交专门处置；无 default 且无相关授权记录的 GET/revoke 可按无有效关系/absent 处理。
+- 任一端 Bot 退役：允许鉴权后的 GET/revoke，禁止 PUT 建立/恢复（包括退役时重复 PUT）；撤销需要可信 Provider 归属，不能因退役相关绑定状态机械地全拒绝。Provider 凭据自身无效不因此获豁免。各管理入口统一这一规则，旧入口改造交另一会话协同。
+
+### 0.3 两层可观测日志（本期必做，不是第二期持久化审计）
+
+| 层次 | 切入点与内容 |
+|---|---|
+| 业务层 | 单向管理请求结果处记录操作、from/to、服务端 env、结果及变化类型、错误类别、耗时、request_id/traceId、经认证的 Provider；仅在实际存在终端用户时记录 userId，不编造 |
+| DAL 层 | 在共享 edge_grants 变更/事务提交边界记录独立 text 明细日志，沿用 BCS 现有日志组织方式；记录操作、方向、env、提交结果、实际变化/无变化、已有前后状态等；user/provider 能取得则带，取不到不阻塞 |
+
+- 日志埋点尽量下沉到共享边写入与事务完成处，不在每个管理接口复制 SQL 变更日志。复用该边界的既有写路径一并受益；实现列出实际覆盖的 writer，未经过该边界的旧路径与另一会话衔接，未覆盖前不宣称完成全表所有写入日志。应用外直接 SQL 不可能由应用 DAL 日志自动覆盖。
+- 事务内可收集日志所需信息，**只有提交成功后才打印已提交变更明细**；回滚时不打印 created/reactivated/revoked 成功事件。失败尝试可记录失败，重试不得重复声称发生业务变更。
+- 区分请求成功与实际变化；重复 PUT/revoke 可为成功但无变化。不能为丰富日志额外查询 edge_id，也不能把后查到的并发状态归因于当前请求。
+- traceId 在请求入口取得/生成一次，贯通业务与 DAL；底层不得各自生成。非请求路径缺失时明确标记 missing，不编造同一链路。
+- 日志尽力写入，失败不影响已提交业务成功；不与 DB 形成强事务，不发送 MQ，不建设持久化审计表。日志失败的兜底须有界，不能递归写同一个失败日志源。
+- 日志不记录 Authorization、Provider token、密钥；测试须验证敏感信息不落日志。
+
+### 0.4 当前实施顺序
+
+1. 确认 REST 契约（§9 / directed-rest-api.md），实现 Provider 鉴权、服务端环境与 DTO；复用既有错误封装，不新增专用错误码体系。
+2. 定义 service/repo 的单向操作契约，完成同事务 default 补建与边写入，以及纯读取 GET/不补建的 revoke；保持 core 传输无关，不让路由拼 SQL。
+3. 接入两层日志及 traceId，完成 §7.1 的接口、存储、并发和故障测试。
+4. 对接另一会话的门禁/数据治理结果；分别报告“本任务实现验收”和“联合发布就绪”，不能用其中之一替代另一项。
 
 ## 1. 输入（本次给定）
 
@@ -43,7 +92,7 @@
 | R-8 | 回滚不对称 | 低层 API 开放后，再切回宽松读法，单向边会被"任一方向"谓词当成好友 | 放宽授权 | §6.3 |
 | R-9 | 新建群约束不追溯存量群；群内派发只看成员资格（native_task 和 coordination 没有关系判断）| 已有群可能不满足新规则 | 存量群里的旧关系继续生效 | 只约束新建群和加人；存量群用 DA-12 报告 |
 | R-10 | 撤销单边不追溯既有群成员和进行中的 run | 撤销 manager→worker 后，既有群仍可能派发任务 | 必须明示 revoke 不是终止所有既有协作 | 不追溯已确认；旧群新建会话是否复检仍待定（Q-9）|
-| R-11 | L1 管理权限不得扩大到跨 Provider | 授权由同一 Provider 为其所属两个 Bot 直接建立，不走好友审批 | 跨 Provider 必须报错且无关系写入 | 直接生效已确认（Q-12），未来跨 Provider 另议 |
+| R-11 | L1 管理权限不得扩大到跨 Provider | 授权由同一 Provider 为其所属两个 Bot 直接建立，不走好友审批 | 跨 Provider 必须报错且无关系写入 | 直接生效已确认（Q-12），跨 Provider 第二期规划见 §10 |
 | R-12 | 现有谓词出错时吞掉错误：`FriendCore::are_friends` 出错返回 false（friend_core.rs:75），`has_friend_edge` 和 `list_friends` 出错时返回 false 或空 | DB 故障会被当成"没有关系" | 拒绝了请求，但看不出是 DB 故障 | 新谓词返回 `ServiceResult`，DB 错误报 5xx |
 | R-13 | Human→Bot 本来就只有一条边（D12），Human"加好友"其实就是单向授权 | — | — | 高层 API 对 Human 保持一条边，不新增 Bot→Human |
 
@@ -59,7 +108,7 @@
 - **可达**：`can_reach(x→y)`，定义见 §4.1。
 - 引用旧 default、非 default profile 的边和 rules 边，都不算 `E`；但“不算 E”不等于脏数据。是否保留其既有放行语义，结合 DA-4 的数据与消费者盘点作产品决定（Q-10）。
 - 同一 default ID 的内容/revision 修订，与替换成新 default ID 是两个问题：前者的能力消费范围需明确，不能声称所有入口已求值 rules；后者会使旧引用不再满足 E，不得由普通 grant 自动重指修复（Q-4）。
-- 规范边的完整形状（包括 rules/policy_data 的 NULL 约束）需在技术定稿时与审计、读取、条件写入保持一致；非法旧记录显式失败，普通管理操作不负责修复。
+- 本任务规范边还要求 rules IS NULL、originator_policy_data IS NULL，查询、条件写入与数据质量盘点使用相同合法性口径；非法旧记录显式失败，普通管理操作不负责修复。盘点 SQL 由另一会话对齐，不把旧脚本视为已完成本轮口径验收。
 
 ### 3.2 API 分层
 
@@ -104,7 +153,7 @@
 - L2 失败回滚本次操作的写入，不丢失操作前已有关系。无并发时 None/AtoB/BtoA 分别保持原状态；有并发时不回滚其它请求的合法变更。
 - 合法单向是正常状态。L2 提交后再执行 L1 revoke 得到单向，并不违反 L2 的事务原子性；不得再要求开放 L1 后“所有半边增量为零”。
 - L1/L2 并发必须能解释为合法的先后执行顺序。不得用定期修复掩盖一次高层事务的部分提交；锁顺序、隔离级别和重试策略交由内部方案定稿。
-- 已确认单边管理三个请求的响应均只描述路径指定的 from→to：PUT/POST revoke 返回该方向 status/outcome，GET 返回该方向状态。不附带反向边、is_friend、PairState 或 friendship_changed；派生好友变化仅在语义说明中解释。不得把后来查询到的并发变化归因于本请求，不为响应补查内部 ID。
+- 已确认单边管理三个请求的响应均只描述路径指定的 from→to：PUT/POST revoke 返回该方向 status/outcome，GET 仅返回该方向是否有效（effective），不区分 revoked/absent。不附带反向边、is_friend、PairState 或 friendship_changed；派生好友变化仅在语义说明中解释。不得把后来查询到的并发变化归因于本请求，不为响应补查内部 ID。
 
 ### 3.4 业务事务边界（本轮补充，待内部方案落实）
 
@@ -113,7 +162,7 @@
 - 审批请求合法终态迁移、两方向授权变更及必须一致的请求关联，须有明确的原子边界。补齐自动审批与手动审批两个路径；批准与拒绝/取消并发时不能重复获胜。
 - 历史 approved 请求不是当前有效授权凭据，重试不能恢复之后主动撤销的边；投影重试也不能越过当前关系状态。
 - `dissolve_pair` 的 Both 前提必须在同一事务一致性边界内成立；失败不撤掉原本合法的单向授权。
-- Profile 的前置准备不等于授权提交；如创建空闲 default 可独立发生，要显式说明，不能混称整个业务“完全无写入”。
+- 当前单向 PUT 的 default 补建不能独立提交，必须与边写入在同一原子事务（§0.2）。L2 的相应事务整理由另一会话对齐，不得用“前置准备”绕过本任务要求。
 - 日志、通知、外部同步放在提交后，失败不回滚已成功的授权事务。内部仍需在现有 DbPlugin 能力下论证实现，不新增通用事件平台。
 
 ## 4. 运行时门禁规则
@@ -240,6 +289,19 @@ SQL 不能完整计算同主（`collaboration_owner`）放行，所以 DA-12 的
 
 ## 7. 验收要点
 
+### 7.1 当前实施包验收（本任务）
+
+- 三个真实 REST 接口贯通实际 service/repo/DAL；验证同 Provider 成功、跨 Provider/非法凭据拒绝、服务端 env 隔离、无客户端 env 覆盖、不返回内部 edge_id。
+- PUT 覆盖 default 缺失/已存在，边不存在/已撤销/已有效；只建 B.default 及 A→B，不碰反向边；已有 default 内容和版本不变。
+- default 补建成功后注入边写入失败，验证 profile 和边一起回滚；已有 profile 时失败不得改变它。覆盖事务守卫失败和提交错误，日志与响应不谎报成功。
+- 同目标 default 的并发补建、同边并发 PUT、PUT/revoke 交错及退役与 PUT 交错；验证唯一性、合法状态、无越权恢复与可解释顺序。撤销本身不是永久 deny，活动 Bot 的后续合法 PUT 仍可重新授权。
+- GET 只返回 effective：approved 合法边为 true，revoked/absent 为 false；DB 或非法记录错误不得转 false。GET/revoke 不创建 default。
+- 任一端退役时 GET/revoke 可经鉴权成功，PUT 拒绝；另一方身份不匹配或 Provider 凭据禁用仍拒绝。保留可信归属，不因退役直接赋予访问权限。
+- 两层日志均验证：业务身份与结果、DAL 实际变化、同一 traceId、成功/无变化/失败/回滚、日志失败不影响 DB 已提交结果、敏感凭据不落日志；附实际 writer 覆盖清单。
+- 跑对应接口契约、service/store 测试及支持数据库插件的事务/并发测试；目标生产数据库未验证时明确标记，不能以 mock 或 SQLite 通过替代。
+
+### 7.2 整体迁移与联合验收（含另一会话工作，不是本任务独占范围）
+
 - 只有 E(A→B)，且其它放行例外不适用时：A→B 通过关系门禁，B→A 不通过；双方不显示为 Bot 好友，inbound/outbound 方向正确。
 - Connect 在单向状态不直接返回“已是好友”；审批通过后补齐另一方向。
 - 加好友任一步失败，无并发时 None/AtoB/BtoA 保持原状态；有并发时仅回滚本次写入，不丢失别人的合法操作。
@@ -249,7 +311,7 @@ SQL 不能完整计算同主（`collaboration_owner`）放行，所以 DA-12 的
 - 既有群成员与进行中 run 不因 revoke 自动删除/中断；成员扩张按规则验证；旧群新会话按 Q-9 的最终决定测试。
 - L1 建立成功立即生效，无审批/pending；跨 Provider 建立、恢复、撤销或精确查询均拒绝，不产生关系写入。
 - 单边管理 PUT/POST revoke/GET 响应只含目标方向业务结果，不包含反向边、PairState/friendship_changed 或内部 ID；不改变 /admission 响应。
-- 任一端退役：合法同 Provider 可查已有关系及 absent；grant/revoke（包括幂等请求）拒绝，数据不变；其它 Provider 或禁用凭据不能借退役读取。退役伴随绑定禁用的只读路径单独验证。
+- 任一端退役：合法同 Provider 可查询有效性、撤销关系；PUT 建立/恢复（包括幂等 PUT）拒绝。各类边关系管理入口统一，不允许通过旧好友入口补回权限；其它 Provider 或禁用凭据不能借退役访问。
 - 读取失败返回错误，不伪装为无关系；非法旧记录不被管理写入默默恢复或修复。
 - 审计覆盖悬空引用、policy 不符、有意撤销、合法多 profile、合法单向；修复遇到在线变更不覆盖；不能只验证脚本能运行。
 - Shadow 不改变现有判定、也不触发新的写入；严格读上线与回滚均通过入口矩阵验证。
@@ -258,40 +320,52 @@ SQL 不能完整计算同主（`collaboration_owner`）放行，所以 DA-12 的
 
 | # | 问题 | 状态/倾向 |
 |---|---|---|
-| Q-1 | default 方案是否最终替代独立 AgentInvoke kind？ | 内部继续讨论；本文不意味着代码选型已批准，外部 REST 尽量不绑定承载细节 |
+| Q-1 | 当前单向接口承载？ | 本任务按目标 default profile 边实施，缺失才创建且与边写入原子提交；不实现独立 agentInvoke kind/profile |
 | Q-2 | L1 鉴权？ | 沿用同 Provider：请求 P == provider(A) == provider(B)，不新增 owner/manager 例外 |
 | Q-3 | L1 可以组成/拆开 Both？ | 已确认允许，不返回好友对 409；单边管理响应只描述本方向，不返回 PairState/friendship_changed（§9） |
-| Q-4 | default 内容修订及替换 ID 的处理？ | 待明确；区分关系准入与能力规则消费，不自动重指旧边 |
+| Q-4 | default 内容修订及替换 ID 的处理？ | 本任务只缺失补建、不修订/换代；不自动重指旧边。未来修订/换代语义另议，不阻塞当前正常数据路径 |
 | Q-5 | 自由聊天双向要求是否接受 public/同主免边？ | 待产品确认；纯边与完整准入谓词分别表达，不能混称 |
 | Q-6 | MW 的方向与 observer 规则？ | manager→worker 为当前方向；observer 是否有额外约束仍需确认 |
 | Q-7 | 状态机群的规则？ | 倾向 S-A，但尚未定稿；明确与 binding/启动/存量会话边界的关系 |
 | Q-8 | Bot↔Bot DM 要求双向吗？ | 独立产品选择，不因策略名 Chat 自动决定 |
 | Q-9 | revoke 对既有群/run 的影响？ | 不追溯成员/进行中运行已确认；旧群新建会话是否复检仍待定 |
-| Q-10 | 历史数据处置与非 default/rules 兼容？ | 按 §5 分类后确认；不一概清零或自动补边 |
+| Q-10 | 历史数据处置与非 default/rules 兼容？ | 当前单边人工处置一轮，由另一会话负责；保留合法关系，不一概清零或自动补边；本任务不扩大 revoke 到其它授权 |
 | Q-11 | 旧 /friends 写路径？ | 倾向委托统一 L2；冻结须有明确兼容计划 |
-| Q-12 | L1 直接生效还是审批？ | 已确认：同 Provider 鉴权通过并成功建立授权后直接生效，不走审批、不生成 pending；跨 Provider 报错，未来另议 |
+| Q-12 | L1 直接生效还是审批？ | 已确认：同 Provider 鉴权通过并成功建立授权后直接生效，不走审批、不生成 pending；本期跨 Provider 报错；第二期见 §10 |
 
-## 9. 单边管理 REST：与内部承载解耦讨论
+## 9. 单边管理 REST：当前实施契约
 
 ### 9.1 继承的确定边界
 
+- **资源命名已确认**：`/api/v1/collaboration/edges/directed` 为单向关系管理，`/api/v1/collaboration/edges/bidirectional` 为双向关系管理。单向三个操作及完整请求/响应见 [REST 文档](directed-rest-api.md)；双向目前只确认命名，不据此新增方法、审批或 DTO 决策。
+
 - 本次低层授权限 Bot→Bot，方向明确；只授予当前方向，不承诺最终调用一定成功。
-- grant/revoke/get 均由合法 Provider-admin 凭据识别请求 Provider，并满足同环境内三方 Provider 一致；不接受客户端自报身份替代认证。建立授权成功即生效，不走好友审批、不生成 pending。跨 Provider 报错且无关系写入，未来支持另议。
-- **返回范围已确认**：PUT 建立/恢复和 POST revoke 返回本次 from→to 的 status/outcome；GET 精确查询返回这一方向的 approved/revoked/absent。不包含反向状态、is_friend、PairState、friendship_changed 或最终可调用 allowed；不改变既有 /admission 的响应。
-- **Bot 退役后只读**：任一端 Bot 已退役时，相关授权仅允许查询，不允许建立、恢复或撤销；非法写请求即使本来会幂等无变化也应被拒绝。查询仍须合法请求 Provider 与两端可信所属 Provider 一致，退役不是跨 Provider 可见性例外。不能因退役附带的绑定禁用而将已明确允许的查询一律挡住；如何取得可信历史归属由内部实现讨论。
-- 退役不会由管理 GET 触发自动撤销、补边或状态修复；GET 的授权状态不等于 Bot 当前可调用。Provider/凭据自身禁用仍不授予查询权限；非退役原因的绑定禁用规则见 §9.2。
+- 单边接口 Request Headers 只保留 `Authorization: Bearer <provider_admin_token>`；不要求客户端传请求 ID、追踪或内容协商 Header，响应 request_id/traceId 由入口处理。
+- grant/revoke/get 均由合法 Provider-admin 凭据识别请求 Provider，并满足同环境内三方 Provider 一致；不接受客户端自报身份替代认证。建立授权成功即生效，不走好友审批、不生成 pending。本期跨 Provider 报错且无关系写入；第二期扩展见 §10。
+- **返回范围已确认**：PUT 建立/恢复和 POST revoke 返回本次 from→to 的 status/outcome；GET 精确查询只返回这一方向是否有效（effective），revoked/absent 均为 false。不包含反向状态、is_friend、PairState、friendship_changed 或最终可调用 allowed；不改变既有 /admission 的响应。
+- **Bot 退役后可查询、可撤销，不可新增/恢复**：任一端退役时，GET/revoke 仍需请求 Provider 与两端可信所属 Provider 一致；PUT（含幂等 PUT）拒绝。不得因退役附带的绑定禁用一律挡住已允许的查询/撤销，也不得放宽凭据有效性要求。此规则在各类边关系管理入口一致，旧入口由另一会话对齐。
+- 退役不会由管理 GET 触发自动撤销、补边或状态修复；GET 的授权状态不等于 Bot 当前可调用。Provider/凭据自身禁用仍不授予查询或撤销权限；非退役原因的绑定禁用规则见 §9.2。
 - 撤销用显式 POST `…/{from_bot_id}/{to_bot_id}/revoke`，无 body，业务幂等。只撤销目标方向，不物理删除；revoked/absent 的重复操作不新增授权。
 - 不对外暴露 edge_id，不要求客户端理解 profile/kind/ref/rules；不为外部响应或日志额外补查内部 ID。
-- 新管理接口使用服务端环境，请求 env 如提供仅比对；既有 /admission 保持请求 env 优先，不改其输入/输出封装。
+- 三个单边管理接口无 Query 参数，env 不作为请求参数；服务端根据自身运行环境取得 E，同次鉴权、读写、响应和日志使用该 E，不接受客户端 env 覆盖或比对。既有 /admission 保持请求 env 优先，不改其输入/输出封装；其它接口的 Query 契约不由本次澄清扩展。
 - 全类型对端列表维持既有确认：对应环境任一合法未禁用 Provider 可查，去重分页，只返回对端 Bot ID。不得因承载变化扩大为 grantKind/grantRef 等明细；内部运维明细另行授权设计。
 - 两层日志、traceId、DB 成功优先、MQ/CDC 后置维持原有要求；不恢复通用事件平台。
 
-### 9.2 需要继续确认的外部选择（不是已批准实现）
+### 9.2 当前交付边界与后续扩展
 
-1. **资源命名与 Bot 标识**：建议使用不包含 profile/kind 的名称，例如 `/api/v1/collaboration/directed-authorizations/{from_bot_id}/{to_bot_id}`，只接受 BCS bot_id；PUT 建立/恢复、POST `/revoke` 撤销、GET 查询。名称与是否支持 provider_bot_ref 尚未定稿。
-2. **查询字段**：单边状态返回范围已定；GET 是否附带 created_at/updated_at、字段命名和格式待定，不为写接口补充这些字段而增加查询。
-3. **非退役原因的绑定禁用**：Bot 退役只查不改已确认；独立的绑定禁用是否采用相同只读规则仍需明确，不能与 Provider/凭据自身禁用混淆。
-4. **错误契约**：沿用 v1 Envelope，成功 code=20000；HTTP 分类与 data.error_code 分开。统一凭据失效/Provider 禁用的401/403口径；区分非法输入、无权、记录完整性错误、依赖失败和提交结果不确定。具体 code/message 表需定稿。
+1. **Bot 标识**：本任务仅接受路径中的 BCS bot_id，不扩展 provider_bot_ref；具体 Path 与方法见 [directed-rest-api.md](directed-rest-api.md)。
+2. **查询字段**：本任务 GET 返回 from_bot_id/to_bot_id/env/effective，不加时间字段或 outcome，不区分 revoked/absent。
+3. **非退役原因的绑定禁用**：复用现有 Provider 鉴权规则，不扩大其权限；退役导致的查询/撤销可用性按 §9.1 单独保障，不能与 Provider/凭据自身禁用混淆。
+4. **错误处理**：沿用现有公共错误响应和 code/message，不为单边接口新增专用错误码体系；内部错误不伪装为关系不存在。
 5. **列表产品范围**：全类型对端列表不变；是否同时新增仅描述本类单边授权的出/入度列表需确认，不能用一个接口悄悄替换另一语义。
 
-Header、JSON 字段命名、时间格式、分页 cursor 约束等技术细节应遵守既有 HTTP 契约，不因本讨论引入新的内部设计。/admission 多授权同时命中的返回规则另行定稿，不阻塞先讨论低层管理接口。
+Header、JSON 字段命名、时间格式、分页 cursor 约束等技术细节应遵守既有 HTTP 契约，不因本讨论引入新的内部设计。/admission 多授权同时命中的返回规则另行定稿，不阻塞当前单向管理接口实施。
+
+## 10. 第二期：跨 Provider 授权与边关系审计
+
+第二期设计见 [phase-two.md](phase-two.md)，**不属于本期实现、P0–P5 上线步骤或验收门槛**，不改变本任务按目标 default 承载的决定。本文前述管理权限与提交后日志规则适用于本期；第二期单独定义新增的审计一致性边界。
+
+- 跨 Provider 建立授权必须双方明确同意，任意一方可撤销；平台以 HMAC 签发并验证 120 秒短期同意凭证，不保存逐 token 消费状态，允许安全幂等重试。撤销后旧凭证不得恢复授权；具体状态新鲜度方案先基于现有表/写路径验证，不先新增版本字段或凭证表。
+- 暂不支持边建立前撤回未使用凭证；不把凭证有效期当成授权边有效期，遵守退役 Bot 可查可撤、不可新增/恢复的限制。本期 REST 仍只支持同 Provider。
+- 第二期增加由运行配置决定是否启用的边关系操作审计：agentclawscs 关闭，bcn 开启。覆盖单双边的建立/恢复/撤销，以及申请、临时授予等实际支持的动作和系统变更；与 §5 的存量数据盘点区分。
+- 一致性尚未拍板。优先建议“业务与本地审计同事务、外部 MQ 异步”；若选业务优先的弱一致，明确可能缺失与监控补偿边界。text 日志不升级为强事务要求，不恢复通用事件框架。
