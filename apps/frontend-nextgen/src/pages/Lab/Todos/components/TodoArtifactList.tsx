@@ -46,10 +46,11 @@ function buildArtifactGroups(artifacts: TodoArtifact[], stages: TodoStageProgres
   const assigned = new Set<string>();
 
   sortedStages.forEach((stage) => {
-    if (stage.stageRolloutId === undefined) return;
-    stageById.set(stage.stageRolloutId, stage);
+    if (stage.stageRolloutId !== undefined) {
+      stageById.set(stage.stageRolloutId, stage);
+    }
     stageByCode.set(stage.code, stage);
-    groups.set(`stage-${stage.stageRolloutId}`, {
+    groups.set(`stage-${stage.stageInstanceId}`, {
       id: `stage-${stage.stageInstanceId}`,
       title: stage.name,
       artifacts: [],
@@ -57,14 +58,16 @@ function buildArtifactGroups(artifacts: TodoArtifact[], stages: TodoStageProgres
   });
 
   artifacts.forEach((artifact) => {
-    const stageByArtifactCode = artifact.stageCode ? stageByCode.get(artifact.stageCode) : undefined;
+    const stageByArtifactCode = artifact.stageCode
+      ? stageByCode.get(artifact.stageCode)
+      : undefined;
     const stage = stageByArtifactCode
       ?? (() => {
-        const stageRolloutId = artifactStageRolloutId(artifact);
-        return stageRolloutId === null ? undefined : stageById.get(stageRolloutId);
-      })();
-    if (stage?.stageRolloutId === undefined) return;
-    const group = groups.get(`stage-${stage.stageRolloutId}`);
+          const stageRolloutId = artifactStageRolloutId(artifact);
+          return stageRolloutId === null ? undefined : stageById.get(stageRolloutId);
+        })();
+    if (!stage) return;
+    const group = groups.get(`stage-${stage.stageInstanceId}`);
     if (!group) return;
     group.artifacts.push(artifact);
     assigned.add(artifact.artifactId);

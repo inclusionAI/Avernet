@@ -173,7 +173,7 @@ export default function TodoDetailPage() {
                         loading={detail.progressLoading}
                         error={detail.progressError}
                         onRetry={() => void detail.refreshProgress()}
-                        onExpandStage={(stageCode) => void detail.refreshProgress(stageCode)}
+                        onExpandStage={(stageCode) => detail.refreshProgress(stageCode)}
                       />
                       {todo.status === 'pending_action' && isLegacyAcceptanceRuntime ? (
                         <TodoAcceptanceActions

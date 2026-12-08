@@ -3,7 +3,7 @@ import type { TodoStageProgress } from '@/domain/todos/models';
 import { TodoProgressStageItem } from '@/pages/Lab/Todos/components/TodoProgressStageItem';
 import '@testing-library/jest-dom';
 import '@testing-library/jest-dom/jest-globals';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 function stage(overrides: Partial<TodoStageProgress> = {}): TodoStageProgress {
   return {
@@ -125,35 +125,86 @@ test('当前阶段详情暂不可用时不展示手动加载按钮', () => {
   expect(screen.queryByRole('button', { name: '查看子步骤' })).not.toBeInTheDocument();
 });
 
-test('历史阶段详情未加载时可按需查看子步骤', () => {
+test('历史阶段详情未加载时可按需查看子步骤', async () => {
   const onExpandStage = jest.fn();
   renderStage(
     stage({
       status: 'completed',
       detailsLoaded: false,
+      stageRolloutId: 100,
+      sessionId: 'session-history',
       currentStep: undefined,
       steps: [],
     }),
     { isCurrent: false, onExpandStage },
   );
 
-  fireEvent.click(screen.getByRole('button', { name: '查看子步骤' }));
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: '查看子步骤' }));
+  });
   expect(onExpandStage).toHaveBeenCalledWith('stage_1');
 });
 
-test('点击历史阶段后详情返回时立即展开子步骤', () => {
+test('没有会话的阶段不展示手动加载子步骤按钮', () => {
+  renderStage(
+    stage({
+      status: 'not_started',
+      detailsLoaded: false,
+      currentStep: undefined,
+      steps: [],
+    }),
+    { isCurrent: false },
+  );
+
+  expect(screen.queryByRole('button', { name: '查看子步骤' })).not.toBeInTheDocument();
+});
+
+test('点击历史阶段时暂时禁用加载按钮', async () => {
+  let resolveLoad!: () => void;
+  const onExpandStage = jest.fn(() => new Promise<void>((resolve) => {
+    resolveLoad = resolve;
+  }));
+  renderStage(
+    stage({
+      status: 'completed',
+      detailsLoaded: false,
+      stageRolloutId: 100,
+      sessionId: 'session-history',
+      currentStep: undefined,
+      steps: [],
+    }),
+    { isCurrent: false, onExpandStage },
+  );
+
+  const button = screen.getByRole('button', { name: '查看子步骤' });
+  fireEvent.click(button);
+  const loadingButton = screen.getByRole('button', { name: '子步骤加载中…' });
+  expect(loadingButton).toBeDisabled();
+  expect(loadingButton).toHaveAttribute('aria-busy', 'true');
+
+  await act(async () => {
+    resolveLoad();
+  });
+  await waitFor(() => expect(screen.getByRole('button', { name: '查看子步骤' })).not.toBeDisabled());
+});
+
+test('点击历史阶段后详情返回时立即展开子步骤', async () => {
   const onExpandStage = jest.fn();
   const { rerenderStage } = renderStage(
     stage({
       status: 'completed',
       detailsLoaded: false,
+      stageRolloutId: 100,
+      sessionId: 'session-history',
       currentStep: undefined,
       steps: [],
     }),
     { isCurrent: false, onExpandStage },
   );
 
-  fireEvent.click(screen.getByRole('button', { name: '查看子步骤' }));
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: '查看子步骤' }));
+  });
   rerenderStage(
     stage({
       status: 'completed',
@@ -184,6 +235,15 @@ test('历史阶段详情已加载但没有投影记录时展示空态', () => {
   );
 
   expect(screen.getByText('暂无子步骤记录')).toBeInTheDocument();
+});
+
+test('不展示后端忽略的不可识别消息计数', () => {
+  renderStage(stage({
+    ignoredMessageCount: 2,
+    messagesComplete: true,
+  }));
+
+  expect(screen.queryByText(/已忽略 .* 条不可识别消息/)).not.toBeInTheDocument();
 });
 
 test('进度产物只展示名称和摘要，不提供预览下载入口', () => {
