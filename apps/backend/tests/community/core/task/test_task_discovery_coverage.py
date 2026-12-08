@@ -13,6 +13,7 @@ Covers lines not exercised by test_task_discovery_unit.py:
 from __future__ import annotations
 
 import asyncio
+import logging
 import sys
 from datetime import datetime
 from types import ModuleType, SimpleNamespace
@@ -228,7 +229,7 @@ class TestDingTalkNotifySender:
             def send_robot_interactive_card_with_options(self, request, headers, _options):
                 self.request = request
                 self.headers = headers
-                return SimpleNamespace(body=Body())
+                return SimpleNamespace(body=Body(), traceId="ding-trace-123")
 
         openapi = ModuleType("alibabacloud_tea_openapi")
         openapi.models = SimpleNamespace(Config=Config)
@@ -251,7 +252,9 @@ class TestDingTalkNotifySender:
         monkeypatch.setitem(sys.modules, "Tea", tea)
 
     @pytest.mark.parametrize("ret_code", ["0", "123"])
-    def test_send_dingtalk_card_logs_success_and_business_failure(self, monkeypatch, ret_code):
+    def test_send_dingtalk_card_logs_success_and_business_failure(
+        self, monkeypatch, caplog, ret_code
+    ):
         for name, value in {
             "TASK_DISCOVERY_DINGTALK_AK_ID": "ak",
             "TASK_DISCOVERY_DINGTALK_AK_SECRET": "sk",
@@ -261,6 +264,7 @@ class TestDingTalkNotifySender:
             monkeypatch.setenv(name, value)
         DingTalkCredentialHolder.clear()
         DingTalkYamlHolder.clear()
+        caplog.set_level(logging.INFO, logger="start")
         self._install_fake_dingtalk_sdk(monkeypatch, ret_code)
 
         sender = DingTalkNotifySender(CommunityNotifySender())
@@ -277,6 +281,9 @@ class TestDingTalkNotifySender:
         )
 
         assert result == ("biz-123" if ret_code == "0" else None)
+        messages = "\n".join(record.getMessage() for record in caplog.records)
+        assert "traceid=ding-trace-123" in messages
+        assert "card_biz_id=biz-123" in messages
 
 
     def test_resolve_prefers_yaml_holder_over_env(self, monkeypatch):
