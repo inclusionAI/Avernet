@@ -9,6 +9,8 @@
 
 真正的限流在队列层按 RUNNING 在途数强制：``claim_pending_by_bot(max_running=...)``，
 Worker 把该 bot 的并发上限作为 ``max_running`` 传入即可（见 ``_worker.py``）。
+并发按 ``(bot_id, lifecycle_stage)`` 记账：上限数值/解析链不变，draft / verify /
+online 各自独立消耗该上限，线上评测不会挤占同 bot 的草稿态调试额度。
 """
 
 from __future__ import annotations

@@ -107,6 +107,7 @@ CREATE TABLE IF NOT EXISTS `baas_bot_run_queue` (
   `bot_id` varchar(128) NOT NULL COMMENT 'Bot ID（<real_bot_id>:<entity_id>）',
   `session_id` varchar(128) DEFAULT NULL COMMENT '会话ID（session 串行锁 key）',
   `status` varchar(32) NOT NULL COMMENT '工作项状态：PENDING/RUNNING/DONE',
+  `lifecycle_stage` varchar(16) NOT NULL DEFAULT 'online' COMMENT '并发记账阶段：draft/verify/online',
   `assigned_worker` varchar(64) DEFAULT NULL COMMENT '认领该工作项的 Worker 标识',
   `last_heartbeat` timestamp NULL DEFAULT NULL COMMENT '请求级心跳时间戳（宕机恢复判活）',
   `meta` text DEFAULT NULL COMMENT '工作项元数据 JSON（含 callback_function、bcn_callback_sent 等）',
@@ -115,7 +116,8 @@ CREATE TABLE IF NOT EXISTS `baas_bot_run_queue` (
   UNIQUE KEY `uk_run_id` (`run_id`) ,
   KEY `idx_status_bot_created` (`status`, `bot_id`, `gmt_create`) ,
   KEY `idx_status_heartbeat` (`status`, `last_heartbeat`) ,
-  KEY `idx_status_env_bot_created` (`status`, `env`, `bot_id`, `gmt_create`)
+  KEY `idx_status_env_bot_created` (`status`, `env`, `bot_id`, `gmt_create`) ,
+  KEY `idx_status_env_bot_stage_created` (`status`, `env`, `bot_id`, `lifecycle_stage`, `gmt_create`)
 ) COMMENT = 'BotRun 队列工作项';
 
 CREATE TABLE IF NOT EXISTS `baas_bot_run_queue_chunk` (

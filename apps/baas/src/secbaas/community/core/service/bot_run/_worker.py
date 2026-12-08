@@ -405,7 +405,6 @@ class BotRequestWorker:
                     bot_id,
                 )
                 break
-
             max_running = self._qpm.get_concurrency_num(bot_id, engine_type=engine_type)
             if max_running is None:
                 logger.error(
@@ -414,30 +413,39 @@ class BotRequestWorker:
                     bot_id,
                 )
                 continue
-            # 全局并发上限由队列层按 RUNNING 在途数强制（claim 时校验 max_running），
-            # 跨进程生效；这里只受本机 max_concurrent 与该 bot 全局在途数约束。
-            # 尽量多地从该 bot 排空 PENDING（不同请求可并行），避免高并发 bot
-            # 被 poll 周期卡成瓶颈。
-            claimed_here = 0
-            while self._active < self._config.max_concurrent:
-                record = self._queue.claim_pending_by_bot(
-                    bot_id,
-                    self._worker_id,
-                    candidates=self._config.candidates_per_bot,
-                    max_running=max_running,
-                )
-                if record is None:
-                    break  # 已无可认领的 PENDING，或已达该 bot 全局并发上限
-                claimed_here += 1
-                self._active += 1
-                dispatched += 1
-                task = asyncio.create_task(self._run_one(record))
-                self._running_tasks[record.run_id] = task
+            claimed_here = self._claim_bot_pending(item, max_running)
+            dispatched += claimed_here
             if claimed_here == 0:
-                idle_bots.append(bot_id)
+                idle_bots.append(item)
 
         self._maybe_log_cap(idle_bots)
         return dispatched
+
+    def _claim_bot_pending(self, item: ActiveBot | str, max_running: int) -> int:
+        """从单个 (bot, stage) 桶排空 PENDING，返回本轮认领数。
+
+        全局并发上限由队列层按 RUNNING 在途数强制（claim 时校验 max_running），
+        跨进程生效；这里只受本机 max_concurrent 与该桶全局在途数约束。
+        """
+        bot_id, _ = self._active_bot_parts(item)
+        lifecycle_stage = self._active_bot_stage(item)
+        claimed = 0
+        while self._active < self._config.max_concurrent:
+            record = self._queue.claim_pending_by_bot(
+                bot_id,
+                self._worker_id,
+                candidates=self._config.candidates_per_bot,
+                max_running=max_running,
+                lifecycle_stage=lifecycle_stage,
+            )
+            if record is None:
+                # 已无该阶段可认领的 PENDING，或已达该 (bot, stage) 上限
+                break
+            claimed += 1
+            self._active += 1
+            task = asyncio.create_task(self._run_one(record))
+            self._running_tasks[record.run_id] = task
+        return claimed
 
     @staticmethod
     def _active_bot_parts(item: ActiveBot | str) -> tuple[str, str | None]:
@@ -445,6 +453,13 @@ class BotRequestWorker:
         if isinstance(item, ActiveBot):
             return item.bot_id, item.engine_type
         return item, None
+
+    @staticmethod
+    def _active_bot_stage(item: ActiveBot | str) -> str:
+        """返回该摘要的并发记账桶；旧字符串 seam 按 online 兜底。"""
+        if isinstance(item, ActiveBot):
+            return item.lifecycle_stage
+        return "online"
 
     def _maybe_log_cap(self, idle_bots: list[ActiveBot | str]) -> list[str]:
         """观测性：本轮「有 PENDING 但一个都没认领到」的 bot 中，若确实是被全局并发
@@ -464,11 +479,17 @@ class BotRequestWorker:
         capped: list[str] = []
         for item in idle_bots:
             bot_id, engine_type = self._active_bot_parts(item)
+            lifecycle_stage = self._active_bot_stage(item)
             max_running = self._qpm.get_concurrency_num(bot_id, engine_type=engine_type)
             if max_running is None:
                 continue
             try:
-                if self._queue.count_running_by_bot(bot_id) >= max_running:
+                if (
+                    self._queue.count_running_by_bot(
+                        bot_id, lifecycle_stage=lifecycle_stage
+                    )
+                    >= max_running
+                ):
                     capped.append(bot_id)
             except Exception:
                 logger.warning(

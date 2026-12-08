@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any
 
 from secbaas.community.api.bot_runtime import BotBindingInfo
 from secbaas.community.api.device_manage import ErrorCode, PaasError
+from secbaas.community.core.repository.bot_run_queue import normalize_lifecycle_stage
 from secbaas.community.logger import get_logger
 from secbaas.community.spi.bot_service import CallerExecutionCredential
 
@@ -86,7 +87,10 @@ class BotBindingResolver:
                 )
                 return None
             raise
-        return binding_data_to_info(data)
+        binding_info = binding_data_to_info(data)
+        # 队列并发记账桶与 binding 路由阶段保持一致；eval/all/未知归一为 online。
+        binding_info.lifecycle_stage = normalize_lifecycle_stage(stage)
+        return binding_info
 
     async def resolve_caller_binding(
         self,
@@ -135,7 +139,11 @@ class BotBindingResolver:
                 owner_id=entity_id,
                 user_id=user_id,
             )
-        return build_caller_binding(bot_id, sandbox_id)
+        binding_info = build_caller_binding(bot_id, sandbox_id)
+        binding_info.lifecycle_stage = normalize_lifecycle_stage(
+            extract_lifecycle_stage(metadata)
+        )
+        return binding_info
 
     async def _resolve_sandbox_with_credential(
         self,

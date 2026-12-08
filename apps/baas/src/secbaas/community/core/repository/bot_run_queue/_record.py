@@ -27,6 +27,43 @@ class QueueStatus(Enum):
     DONE = "DONE"
 
 
+#: Queue concurrency buckets that are accounted independently.  ``eval``/``all``
+#: are binding-routing concepts, not concurrency buckets: they and any unknown
+#: value share the ``online`` bucket so existing routing/cap behaviour stays
+#: unchanged.
+LIFECYCLE_STAGE_DRAFT = "draft"
+LIFECYCLE_STAGE_VERIFY = "verify"
+LIFECYCLE_STAGE_ONLINE = "online"
+CONCURRENCY_LIFECYCLE_STAGES = (
+    LIFECYCLE_STAGE_DRAFT,
+    LIFECYCLE_STAGE_VERIFY,
+    LIFECYCLE_STAGE_ONLINE,
+)
+DEFAULT_CONCURRENCY_LIFECYCLE_STAGE = LIFECYCLE_STAGE_ONLINE
+
+
+def normalize_lifecycle_stage(stage: str | None) -> str:
+    """Map a raw lifecycle stage to its concurrency-accounting bucket.
+
+    Only ``draft`` and ``verify`` get dedicated buckets.  ``online``, ``eval``,
+    ``all`` and unknown/missing values fall back to ``online`` (AC-1), so a
+    single-bot global cap cannot be consumed by another lifecycle stage.
+    """
+    if isinstance(stage, str):
+        normalized = stage.strip().lower()
+        if normalized in (LIFECYCLE_STAGE_DRAFT, LIFECYCLE_STAGE_VERIFY):
+            return normalized
+    return DEFAULT_CONCURRENCY_LIFECYCLE_STAGE
+
+
+def extract_queue_lifecycle_stage(meta: dict | None) -> str:
+    """Extract the concurrency bucket from a queue work-item meta blob."""
+    bot_options = (meta or {}).get("bot_options")
+    if isinstance(bot_options, dict):
+        return normalize_lifecycle_stage(bot_options.get("lifecycle_stage"))
+    return normalize_lifecycle_stage(None)
+
+
 def _parse_meta_json(raw: str | None) -> dict:
     """安全解析 meta JSON 字符串，失败返回空 dict。"""
     if not raw:
@@ -43,10 +80,12 @@ class ActiveBot:
 
     ``engine_type`` 来自该 bot 最新 PENDING 工作项的 queue meta，用于 Worker
     解析 engine-aware QPM 默认值；旧队列行缺字段时为 ``None``。
+    ``lifecycle_stage`` 是该摘要所属的并发记账桶（draft/verify/online）。
     """
 
     bot_id: str
     engine_type: str | None = None
+    lifecycle_stage: str = DEFAULT_CONCURRENCY_LIFECYCLE_STAGE
 
 
 @dataclass(slots=True)
@@ -64,3 +103,4 @@ class BotRunQueueRecord:
     last_heartbeat: datetime | None
     meta: dict[str, Any] = field(default_factory=dict)
     env: str | None = None
+    lifecycle_stage: str = DEFAULT_CONCURRENCY_LIFECYCLE_STAGE
