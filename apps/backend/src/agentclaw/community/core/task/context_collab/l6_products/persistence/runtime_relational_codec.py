@@ -110,4 +110,6 @@ def stage_from_row(row) -> StageRollout:
         artifacts,
         acceptances,
         row.error_msg,
+        row.gmt_create.isoformat() if row.gmt_create else "",
+        row.gmt_modified.isoformat() if row.gmt_modified else "",
     )

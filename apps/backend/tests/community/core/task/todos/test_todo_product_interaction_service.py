@@ -911,6 +911,50 @@ def test_list_interactions_reuses_history_for_page_and_blocking_state() -> None:
     ]
 
 
+def test_timeline_uses_rollout_local_stage_start_times() -> None:
+    first_rollout = _rollout(501)
+    first_rollout = replace(
+        first_rollout,
+        stages=[
+            replace(
+                first_rollout.stages[0],
+                created_at="2026-11-28T10:00:00+00:00",
+                updated_at="2026-11-28T10:00:00+00:00",
+            )
+        ],
+    )
+    second_rollout = _rollout(502)
+    second_rollout = replace(
+        second_rollout,
+        stages=[
+            replace(
+                second_rollout.stages[0],
+                created_at="2026-11-28T11:00:00+00:00",
+                updated_at="2026-11-28T11:00:00+00:00",
+            )
+        ],
+    )
+    service, _repository, _products, _stages, _projection = _service(
+        product=_ProductProfiles(rollouts=(first_rollout, second_rollout)),
+    )
+
+    result = asyncio.run(
+        service.list_interactions(
+            todo_id="todo_1", actor_id="human_1", page=1, page_size=20
+        )
+    )
+
+    stage_times = {
+        event.rollout_id: event.occurred_at
+        for event in result.timeline.events
+        if event.event_type.value == "stage_started"
+    }
+    assert stage_times == {
+        501: "2026-11-28T10:00:00+00:00",
+        502: "2026-11-28T11:00:00+00:00",
+    }
+
+
 def test_timeline_sessions_group_events_by_product_rollout_versions() -> None:
     interaction = TodoProductInteraction(
         interaction_id="tpi_10",

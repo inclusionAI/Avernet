@@ -4,7 +4,7 @@ import { resolveSingleConversationBotTarget } from '@/pages/internal/taskTodoSes
 import { getCollaborationBotConversationUrl } from '@/utils/collaborationSquare';
 import { cn } from '@/utils/cn';
 import { history } from '@umijs/max';
-import { AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, Circle, Loader2, MessageCircle, RefreshCw, UserRound } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, Circle, MessageCircle, RefreshCw, UserRound } from 'lucide-react';
 import { useState } from 'react';
 
 const STATUS_LABEL: Record<TodoProgressStageStatus, string> = {
@@ -191,26 +191,14 @@ export function TodoProgressStageItem({
               <div key={step.stepId} className="flex items-start gap-2 text-xs">
                 <span
                   aria-hidden
-                  className={cn(
-                    'mt-0.5 flex size-4 shrink-0 items-center justify-center rounded-full',
-                    STATUS_CLASS[step.status],
-                  )}
+                  className="mt-0.5 flex size-4 shrink-0 items-center justify-center rounded-full"
                 >
-                  {step.status === 'completed' ? (
-                    <CheckCircle2 className="size-3" />
-                  ) : step.status === 'in_progress' ? (
-                    <Loader2 className="size-3 animate-spin" />
-                  ) : (
-                    <Circle className="size-2" />
-                  )}
+                  <Circle className="size-2 text-muted-foreground" />
                 </span>
                 <div className="min-w-0">
-                  <span className={cn('font-medium', step.status === 'in_progress' ? 'text-primary' : 'text-foreground/80')}>
+                  <span className="font-medium text-foreground/80">
                     {step.name}
                   </span>
-                  {step.status === 'in_progress' ? (
-                    <span className="ml-2 rounded bg-primary/10 px-1 py-0.5 text-[10px] text-primary">进行中</span>
-                  ) : null}
                   {step.detail ? <p className="m-0 mt-0.5 text-[11px] leading-4 text-muted-foreground">{step.detail}</p> : null}
                 </div>
               </div>

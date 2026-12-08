@@ -106,7 +106,6 @@ const productProgress: TodoProgress = {
         {
           stepId: 'product-step-1',
           name: '已完成需求澄清',
-          status: 'completed',
           detail: '产出需求理解和验收项',
           occurredAt: '2026-11-27T09:55:00Z',
         },

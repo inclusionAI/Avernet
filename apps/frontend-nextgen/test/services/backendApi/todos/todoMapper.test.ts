@@ -66,7 +66,7 @@ const stage = {
   executor_subject_name: 'Coding Bot',
   summary: '正在分析需求',
   current_step: '需求分析完成',
-  steps: [{ step_id: 'm1', name: '需求分析完成', status: 'in_progress', detail: '需求分析完成' }],
+  steps: [{ step_id: 'm1', name: '需求分析完成', detail: '需求分析完成' }],
   outputs: [{ artifact_id: 'artifact-1', kind: 'text', name: '需求理解', summary: '已形成需求理解' }],
   blocker: { reason: '等待确认', requested_action: '请验收', error_code: null },
   attempt_count: 2,

@@ -5,7 +5,7 @@ import { initSpaceContext, useSpaceContext } from '@/hooks/useSpaceContext';
 import { useTodos } from '@/hooks/useTodos';
 import { loadBotTeams, loadTodoBots, loadTodoOwners } from '@/services/todos/todoService';
 import { safeReportError } from '@/utils/errorToast';
-import { history } from '@umijs/max';
+import { history, useLocation } from '@umijs/max';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { eligibleTodoBots } from './botScope';
 import { BotTeamPage } from './components/BotTeamPage';
@@ -14,11 +14,14 @@ import { TodoBoard } from './components/TodoBoard';
 import { TodoCreateModal } from './components/TodoCreateModal';
 import { TodoDimaImportModal } from './components/TodoDimaImportModal';
 import { TodoToolbar, todoExecutorFilterValue } from './components/TodoToolbar';
+import { readTodoListRouteState, todoListRouteSearch } from './todoListQuery';
 
 type TodoWorkbenchView = 'list' | 'bot-teams' | 'automation';
 
-/** 实验室待办工作台：待办列表、Bot 小队、Dima 导入与自动化入口。 */
+/** 实验室待办工作台：待办列表、Bot 小队、Dima 导入与周期导入入口。 */
 export default function LabTodosPage() {
+  const location = useLocation();
+  const [initialListState] = useState(() => readTodoListRouteState(location.search));
   const currentSpace = useSpaceContext((state) => state.currentSpace);
   const currentSpaceId = useSpaceContext((state) => state.currentSpaceId);
   const spaceInitialized = useSpaceContext((state) => state.initialized);
@@ -30,12 +33,32 @@ export default function LabTodosPage() {
   const [view, setView] = useState<TodoWorkbenchView>('list');
   const [createOpen, setCreateOpen] = useState(false);
   const [dimaImportOpen, setDimaImportOpen] = useState(false);
-  const [executorFilter, setExecutorFilter] = useState<string>();
+  const [executorFilter, setExecutorFilter] = useState<string | undefined>(initialListState.executorFilter);
   const [bots, setBots] = useState<TodoBotOption[]>([]);
   const [botTeams, setBotTeams] = useState<BotTeamRecord[]>([]);
+  const [botTeamsLoaded, setBotTeamsLoaded] = useState(false);
   const [owners, setOwners] = useState<TodoOwner[]>([]);
 
-  const todos = useTodos({ currentSpaceId, initialized: spaceInitialized });
+  const initialExecutorSeparator = initialListState.executorFilter?.indexOf(':') ?? -1;
+  const initialExecutorType = initialExecutorSeparator > 0
+    ? initialListState.executorFilter?.slice(0, initialExecutorSeparator)
+    : undefined;
+  const initialExecutorId = initialExecutorSeparator > 0
+    ? initialListState.executorFilter?.slice(initialExecutorSeparator + 1)
+    : undefined;
+  const todos = useTodos({
+    currentSpaceId,
+    initialized: spaceInitialized,
+    initialState: {
+      page: initialListState.page,
+      pageSize: initialListState.pageSize,
+      keyword: initialListState.keyword,
+      status: initialListState.status,
+      botId: initialExecutorType === 'bot' ? initialExecutorId : undefined,
+      templateId: initialExecutorType === 'bot_team' ? initialExecutorId : undefined,
+      ownerId: initialListState.ownerId,
+    },
+  });
 
   useEffect(() => {
     const isTeamSpace = currentSpace?.spaceType === 'TEAM';
@@ -61,8 +84,10 @@ export default function LabTodosPage() {
   }, [currentSpace, currentSpaceId, currentUserId, spaceInitialized]);
 
   const refreshBotTeams = useCallback(async () => {
+    setBotTeamsLoaded(false);
     if (currentSpaceId === undefined) {
       setBotTeams([]);
+      setBotTeamsLoaded(true);
       return;
     }
     try {
@@ -71,6 +96,8 @@ export default function LabTodosPage() {
     } catch (cause) {
       setBotTeams([]);
       safeReportError(cause, { title: 'Bot 小队加载失败' });
+    } finally {
+      setBotTeamsLoaded(true);
     }
   }, [currentSpaceId]);
 
@@ -139,13 +166,27 @@ export default function LabTodosPage() {
   }, [owners]);
 
   useEffect(() => {
-    if (!executorFilter) return;
+    if (!executorFilter || !botTeamsLoaded) return;
     if (!executorOptions.some((executor) => todoExecutorFilterValue(executor) === executorFilter)) {
       setExecutorFilter(undefined);
       todos.setBotId(undefined);
       todos.setTemplateId(undefined);
     }
-  }, [executorFilter, executorOptions, todos]);
+  }, [botTeamsLoaded, executorFilter, executorOptions, todos.setBotId, todos.setTemplateId]);
+
+  const listRouteSearch = todoListRouteSearch({
+    page: todos.page,
+    pageSize: todos.pageSize,
+    keyword: todos.keyword,
+    status: todos.status,
+    executorFilter,
+    ownerId: todos.ownerId,
+  });
+
+  useEffect(() => {
+    if (location.search === listRouteSearch) return;
+    history.replace(`${location.pathname}${listRouteSearch}`);
+  }, [listRouteSearch, location.pathname, location.search]);
 
   const visibleTodos = useMemo(() => {
     return todos.todos.map((todo) => {
@@ -184,6 +225,7 @@ export default function LabTodosPage() {
         <div className="mx-auto flex w-full max-w-[1600px] flex-col gap-4 px-6 py-6">
           <BotTeamPage
             spaceId={currentSpaceId}
+            currentUserId={currentUserId}
             bots={bots}
             owners={owners}
             onBack={() => setView('list')}
@@ -200,6 +242,8 @@ export default function LabTodosPage() {
         <div className="mx-auto flex w-full max-w-[1600px] flex-col gap-4 px-6 py-6">
           <TodoAutomationPage
             spaceId={currentSpaceId}
+            currentUserId={currentUserId}
+            ownerNameMap={ownerNameMap}
             executorOptions={executorOptions}
             schedulerBots={schedulerBots}
             onBack={() => setView('list')}
@@ -216,6 +260,7 @@ export default function LabTodosPage() {
           title="待办"
           compact
           description="在同一空间内，让 Bot 与团队协作，与团队一起完成工作"
+          onBack={() => history.push('/lab')}
         />
 
         <TodoToolbar
@@ -254,7 +299,7 @@ export default function LabTodosPage() {
             }
             void todos.refresh();
           }}
-          onSelect={(todoId) => history.push(`/lab/todos/${encodeURIComponent(todoId)}`)}
+          onSelect={(todoId) => history.push(`/lab/todos/${encodeURIComponent(todoId)}${listRouteSearch}`)}
           onPageChange={todos.setPage}
         />
       </div>

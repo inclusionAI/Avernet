@@ -401,6 +401,24 @@ def test_expanding_historical_stage_keeps_actual_current_stage() -> None:
     assert progress.stages[1].details_loaded is False
 
 
+def test_progress_reports_current_rollout_stage_time() -> None:
+    runtime_updated_at = "2026-11-29T12:34:56+00:00"
+    rollout = _rollout()
+    rollout.stages[1] = replace(
+        _runtime_stage(1),
+        created_at=runtime_updated_at,
+        updated_at=runtime_updated_at,
+    )
+    service, _todos, _teams, _products = _service(
+        products=RecordingProductProfiles(rollouts=[rollout]),
+    )
+
+    progress = asyncio_run(service.get_progress(todo_id="todo_1", actor_id="human_1"))
+
+    assert progress.stages[0].stage_rollout_id == 1001
+    assert progress.stages[0].updated_at == runtime_updated_at
+
+
 def test_progress_uses_only_persisted_summary_steps() -> None:
     first_step = TodoProgressProjectionStepRecord(
         progress_step_id="summary_1",
@@ -450,14 +468,12 @@ def test_progress_uses_only_persisted_summary_steps() -> None:
         TodoProgressStep(
             step_id="summary_1",
             name="完成环境配置",
-            status=TodoProgressStageStatus.IN_PROGRESS,
             detail="",
             occurred_at="2026-11-27T10:00:00Z",
         ),
         TodoProgressStep(
             step_id="summary_2",
             name="完成核心代码编写",
-            status=TodoProgressStageStatus.IN_PROGRESS,
             detail="",
             occurred_at="2026-11-27T10:30:00Z",
         ),

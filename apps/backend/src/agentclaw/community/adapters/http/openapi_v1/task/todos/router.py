@@ -148,7 +148,7 @@ async def list_todos(
         default=None,
         max_length=MAX_TITLE_LENGTH,
         description=(
-            "Case-insensitive text matched against title, description, and Bot name."
+            "Case-insensitive text matched against the Todo title."
         ),
     ),
     status: TodoStatusSchema | None = Query(
@@ -362,6 +362,10 @@ async def list_dima_work_items(
     request: Request,
     principal: PrincipalDep,
     user_id: str = Query(min_length=1, description=USER_ID_DESCRIPTION),
+    space_id: int = Query(
+        gt=0,
+        description="Todo Space whose Dima source bindings are checked for imports.",
+    ),
     query: str | None = Query(
         default=None,
         max_length=MAX_TITLE_LENGTH,
@@ -376,6 +380,7 @@ async def list_dima_work_items(
         actor_id=actor_id,
         auth_request=_auth_request(request, principal),
         project_id=project_id,
+        space_id=space_id,
         query=query,
     )
     return envelope(
@@ -467,7 +472,7 @@ async def list_dima_auto_import_rules(
     space_id: int | None = Query(
         default=None,
         gt=0,
-        description="Only return rules owned by this Product Space.",
+        description="Only return rules stored in this Product Space.",
     ),
     status: Literal["enabled", "disabled"] | None = Query(
         default=None,
@@ -475,7 +480,7 @@ async def list_dima_auto_import_rules(
     ),
     service: TodoAutoImportServiceProtocol = Injected(TodoAutoImportServiceProtocol),
 ) -> Envelope[list[TodoAutoImportRuleResponse]]:
-    """List the authenticated Human's automatic Dima import rules."""
+    """List automatic Dima import rules visible to one Space member."""
     actor_id = call_user(user_id=user_id, principal=principal)
     rules = await run_in_threadpool(
         service.list_rules,

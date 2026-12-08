@@ -20,7 +20,11 @@ MAX_TODO_SOURCE_UPDATED_AT_LENGTH = 128
 MAX_TODO_SOURCE_METADATA_ENTRIES = 20
 MAX_TODO_SOURCE_METADATA_KEY_LENGTH = 64
 MAX_TODO_SOURCE_METADATA_VALUE_LENGTH = 512
+MAX_TODO_SOURCE_PARTICIPANTS = 32
+MAX_TODO_SOURCE_PARTICIPANT_TEXT_LENGTH = 64
+MAX_TODO_SOURCE_PARTICIPANTS_JSON_LENGTH = 4_000
 MAX_TODO_SOURCE_METADATA_JSON_BYTES = 4_096
+TODO_SOURCE_PARTICIPANTS_METADATA_KEY = "participants_json"
 
 
 def normalize_todo_source_metadata(value: object) -> dict[str, str]:
@@ -43,7 +47,13 @@ def normalize_todo_source_metadata(value: object) -> dict[str, str]:
             raise ValueError("source metadata key must not be empty")
         if len(key) > MAX_TODO_SOURCE_METADATA_KEY_LENGTH:
             raise ValueError("source metadata key exceeds the maximum length")
-        if len(metadata_value) > MAX_TODO_SOURCE_METADATA_VALUE_LENGTH:
+        if key == TODO_SOURCE_PARTICIPANTS_METADATA_KEY:
+            _validate_participants_json(metadata_value)
+        if len(metadata_value) > (
+            MAX_TODO_SOURCE_PARTICIPANTS_JSON_LENGTH
+            if key == TODO_SOURCE_PARTICIPANTS_METADATA_KEY
+            else MAX_TODO_SOURCE_METADATA_VALUE_LENGTH
+        ):
             raise ValueError("source metadata value exceeds the maximum length")
         if key in normalized:
             raise ValueError("source metadata contains duplicate normalized keys")
@@ -59,6 +69,20 @@ def normalize_todo_source_metadata(value: object) -> dict[str, str]:
     if len(encoded) > MAX_TODO_SOURCE_METADATA_JSON_BYTES:
         raise ValueError("source metadata exceeds the maximum JSON size")
     return normalized
+
+
+def _validate_participants_json(value: str) -> None:
+    try:
+        participants = json.loads(value)
+    except json.JSONDecodeError as exc:
+        raise ValueError("source participants_json is invalid") from exc
+    if not isinstance(participants, list):
+        raise ValueError("source participants_json must be an array")
+    for participant in participants:
+        if not isinstance(participant, dict) or not all(
+            isinstance(item, str) for item in participant.values()
+        ):
+            raise ValueError("source participants_json entries must be objects with string values")
 
 
 @dataclass(frozen=True)
@@ -91,6 +115,10 @@ class TodoSourceWorkItem:
     title: str
     status: str | None = None
     updated_at: str | None = None
+    priority_name: str | None = None
+    source_url: str | None = None
+    created_at: str | None = None
+    already_imported: bool = False
 
 
 @dataclass(frozen=True)

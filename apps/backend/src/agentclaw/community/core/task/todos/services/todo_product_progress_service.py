@@ -540,7 +540,11 @@ class TodoProductProgressService(TodoProductProgressServiceProtocol):
                         else None
                     ),
                     attempt_count=0,
-                    updated_at=stage.updated_at.isoformat(),
+                    updated_at=(
+                        runtime_stage.updated_at
+                        if runtime_stage is not None and runtime_stage.updated_at
+                        else stage.updated_at.isoformat()
+                    ),
                     stage_rollout_id=(
                         runtime_stage.stage_rollout_id
                         if runtime_stage is not None
@@ -619,6 +623,7 @@ class TodoProductProgressService(TodoProductProgressServiceProtocol):
                             "updated_at": (
                                 cursor.last_seen_at.isoformat()
                                 if cursor is not None
+                                and stage.status is TodoProgressStageStatus.IN_PROGRESS
                                 else stage.updated_at
                             ),
                         }
@@ -659,7 +664,6 @@ def _projected_step(
     return TodoProgressStep(
         step_id=record.progress_step_id,
         name=record.title,
-        status=record.status,
         detail=_projected_step_detail(record),
         occurred_at=record.occurred_at,
     )
