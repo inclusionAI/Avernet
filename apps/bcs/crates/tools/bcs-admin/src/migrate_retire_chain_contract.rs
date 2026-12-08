@@ -1,14 +1,8 @@
-//! Real-MySQL legacy-friendship retirement contract (spec §5.1, plan Task 6).
-//!
-//! Mounted by `migrate_mysql_chain_tests.rs` as a child module and executed
-//! only by the `#[ignore]`d `full_mysql_migration_chain_applies_and_preserves_history`
-//! gate (`BCS_TEST_MYSQL_URL`, exclusive disposable database). The gate
-//! replays the full historical chain — migration 001 recreates the two legacy
-//! tables and the tail 050 must drop them — then exercises the predecessor
-//! upgrade on an isolated dataset: history at 049, a live friend pair with a
-//! stopped legacy mirror, the first-DROP interruption, and byte-identical
-//! history/edge comparison. Task 5's approval race, two-way revoke and
-//! transaction-failure contracts rerun on the migrated schema afterwards.
+//! Retirement contract shared by the ordinary SQLite suite and the real MySQL
+//! migration-chain gate. Both drivers exercise pre-DROP divergence, interrupted
+//! retirement, idempotent retry, durable decisions, and byte-exact identity.
+//! Only the MySQL gate changes/restores legacy collation semantics in its
+//! disposable database and exercises InnoDB locks and unique-key collisions.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -17,7 +11,7 @@ use anyhow::Result;
 use async_trait::async_trait;
 use tokio::sync::Barrier;
 
-use bcs_db_api::{DbPlugin, DbStatement, DbValue};
+use bcs_db_api::{DbPlugin, DbRow, DbSqlFlavor, DbStatement, DbValue};
 use bcs_domain::edge_permission::{
     EdgeGrant, EdgeStatus, GrantKind, OriginatorPolicyType, PermissionRequest, RequestStatus,
 };
@@ -42,8 +36,16 @@ const ENV: &str = "chain-retire";
 /// The Task-5 rerun uses a second isolated env and its own actor ids.
 const ATOMIC_ENV: &str = "chain-atomic";
 
-pub async fn verify_no_legacy_tables(db: &dyn DbPlugin) -> Result<()> {
-    let names = super::chain_table_names(db).await?;
+async fn table_names(db: &dyn DbPlugin, flavor: DbSqlFlavor) -> Result<Vec<String>> {
+    match flavor {
+        DbSqlFlavor::Mysql => super::chain_table_names(db).await,
+        DbSqlFlavor::Sqlite => db.query(DbStatement::new("SELECT name FROM sqlite_master WHERE type='table'"))
+            .await?.iter().map(|row| Ok(bcs_db_api::db_get_column(row, "name")?)).collect(),
+    }
+}
+
+pub async fn verify_no_legacy_tables(db: &dyn DbPlugin, flavor: DbSqlFlavor) -> Result<()> {
+    let names = table_names(db, flavor).await?;
     for legacy in ["bcs_friendships", "bcs_friend_requests"] {
         anyhow::ensure!(
             !names.iter().any(|name| name == legacy),
@@ -68,18 +70,17 @@ async fn legacy_row_count(db: &dyn DbPlugin, table: &str) -> Result<i64> {
     Ok(bcs_db_api::db_get_column(&rows[0], "n")?)
 }
 
-/// Deterministic full-content dump of an active table: every row debug-
-/// stringed in stable id order (DB time columns keep their pre-upgrade
-/// values; the retirement apply never touches these tables).
-async fn active_rows(db: &dyn DbPlugin, table: &str) -> Result<Vec<String>> {
-    let rows = db
-        .query(DbStatement::new(format!("SELECT * FROM `{table}` ORDER BY id")))
-        .await?;
-    Ok(rows.iter().map(|row| format!("{row:?}")).collect())
+struct Snapshot {
+    history: Vec<DbRow>,
+    tables: Vec<(&'static str, Vec<DbRow>)>,
 }
 
-async fn snapshot_active(db: &dyn DbPlugin) -> Result<(Vec<(i64, String)>, Vec<(String, Vec<String>)>)> {
-    let history = super::chain_history(db).await?;
+/// Compare all persisted values in deterministic row order, without rendering
+/// actor IDs or the contents of active tables in assertion failure output.
+async fn snapshot_active(db: &dyn DbPlugin) -> Result<Snapshot> {
+    let history = db.query(DbStatement::new(
+        "SELECT version, name, dialect, checksum, applied_at FROM bcs_schema_migrations ORDER BY version"
+    )).await?;
     let mut tables = Vec::new();
     for table in [
         "edge_grants",
@@ -87,23 +88,25 @@ async fn snapshot_active(db: &dyn DbPlugin) -> Result<(Vec<(i64, String)>, Vec<(
         "permission_requests",
         "bcs_actor_relations",
     ] {
-        tables.push((table.to_string(), active_rows(db, table).await?));
+        let rows = db.query(DbStatement::new(format!("SELECT * FROM `{table}` ORDER BY id"))).await?;
+        tables.push((table, rows));
     }
-    Ok((history, tables))
+    Ok(Snapshot { history, tables })
 }
 
-/// A Connect service assembly over the migrated MySQL schema, with an
+/// A Connect service assembly over the migrated schema, with an
 /// optionally wrapped request store for the race harness.
-fn mysql_service(
+fn connect_service(
     db: Arc<dyn DbPlugin>,
+    flavor: DbSqlFlavor,
     env: &str,
     requests: Option<Arc<dyn PermissionRequestRepoPort>>,
 ) -> DbConnectService {
     DbConnectService::new(
-        Arc::new(DbEdgeGrantStore::mysql(db.clone())),
-        Arc::new(DbPermissionProfileStore::mysql(db.clone())),
-        requests.unwrap_or_else(|| Arc::new(DbPermissionRequestStore::mysql(db.clone()))),
-        Arc::new(DbBotActorConfigStore::mysql(db)),
+        Arc::new(DbEdgeGrantStore::new(db.clone(), flavor)),
+        Arc::new(DbPermissionProfileStore::new(db.clone(), flavor)),
+        requests.unwrap_or_else(|| Arc::new(DbPermissionRequestStore::new(db.clone(), flavor))),
+        Arc::new(DbBotActorConfigStore::new(db, flavor)),
         None,
         Arc::new(NoopFriendConnectNotificationPort),
         Arc::new(NoopFriendAuthSyncPort),
@@ -269,7 +272,7 @@ struct FailStatementDb {
 
 #[async_trait]
 impl DbPlugin for FailStatementDb {
-    async fn query(&self, statement: DbStatement) -> bcs_db_api::DbResult<Vec<bcs_db_api::DbRow>> {
+    async fn query(&self, statement: DbStatement) -> bcs_db_api::DbResult<Vec<DbRow>> {
         self.inner.query(statement).await
     }
 
@@ -328,6 +331,49 @@ pub async fn verify_predecessor_upgrade_interrupt_and_mirroring_gap(
     super::drop_chain_tables(raw).await?;
     super::apply_mysql_migrations(&args_to(49), global).await?;
 
+    verify_interrupted_upgrade(db, Retirement::Mysql(global)).await
+}
+
+/// The historical predecessor is v47 on SQLite and v49 on MySQL. Let each
+/// engine's production migrator finish the interrupted tail; never emulate DDL.
+enum Retirement<'a> {
+    Sqlite,
+    Mysql(&'a MigrateGlobalArgs),
+}
+
+impl Retirement<'_> {
+    async fn finish(&self, db: &dyn DbPlugin, expected_applied: usize) -> Result<()> {
+        match self {
+            Self::Mysql(global) => {
+                let report = super::apply_mysql_migrations(&super::chain_args(), global).await?;
+                assert!(report.contains(&format!("applied_versions={expected_applied}\npending_versions=0")), "{report}");
+                if expected_applied != 0 { assert!(report.contains("- 050 retire_legacy_friendship"), "{report}"); }
+            }
+            Self::Sqlite => {
+                let report = bcs_db_migrations::run_sqlite_migrations_with_report(db).await?;
+                assert_eq!(report.applied_versions.len(), expected_applied);
+                assert!(report.pending_versions.is_empty());
+            }
+        }
+        Ok(())
+    }
+}
+
+#[tokio::test]
+async fn sqlite_predecessor_upgrade_interrupt_and_mirroring_gap() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("upgrade.sqlite");
+    std::fs::copy(super::bcs_root().join("specs/2026-12-07-retire-legacy-friendship/fixtures/legacy-friendship-upgrade/legacy_friendship_upgrade.db"), &path)?;
+    let db = bcs_db_local::LocalSqliteDbPlugin::new_file(path)?;
+    verify_interrupted_upgrade(Arc::new(db), Retirement::Sqlite).await
+}
+
+async fn verify_interrupted_upgrade(db: Arc<dyn DbPlugin>, target: Retirement<'_>) -> Result<()> {
+    let raw = db.as_ref();
+    let (flavor, version, tail) = match target {
+        Retirement::Sqlite => (DbSqlFlavor::Sqlite, 48, "sqlite/048_retire_legacy_friendship.sql"),
+        Retirement::Mysql(_) => (DbSqlFlavor::Mysql, 50, "mysql/050_retire_legacy_friendship.sql"),
+    };
     // A live friend pair on both current default profiles, plus the legacy
     // mirror rows a pre-cutover deployment still carries.
     for (bot, owner) in [
@@ -336,8 +382,8 @@ pub async fn verify_predecessor_upgrade_interrupt_and_mirroring_gap(
     ] {
         seed_bot(raw, ENV, bot, owner).await?;
     }
-    let profiles = DbPermissionProfileStore::mysql(db.clone());
-    let grants = DbEdgeGrantStore::mysql(db.clone());
+    let profiles = DbPermissionProfileStore::new(db.clone(), flavor);
+    let grants = DbEdgeGrantStore::new(db.clone(), flavor);
     let profile_b = profiles.ensure_default_profile("chain-retire-b", ENV).await
         .map_err(|error| anyhow::anyhow!("seed default profile b: {error}"))?;
     let profile_a = profiles.ensure_default_profile("chain-retire-a", ENV).await
@@ -364,7 +410,7 @@ pub async fn verify_predecessor_upgrade_interrupt_and_mirroring_gap(
     // tables stay untouched — readers of the stopped mirror conclude the
     // opposite of edge owners; that divergence is the documented rollback
     // boundary, not the DROP itself.
-    let service = mysql_service(db.clone(), ENV, None);
+    let service = connect_service(db.clone(), flavor, ENV, None);
     let transitioned = service
         .revoke_friend("chain-retire-a", "chain-retire-b", None)
         .await
@@ -381,26 +427,24 @@ pub async fn verify_predecessor_upgrade_interrupt_and_mirroring_gap(
         "the stopped legacy mirror still lists the revoked pair"
     );
     println!(
-        "retire-handoff: pre-DROP divergence observed on real MySQL — the pair's edges are revoked \
+        "retire-handoff: pre-DROP divergence observed on {flavor:?} — the pair's edges are revoked \
          while bcs_friendships still lists it. A reader of the stopped legacy tables concludes the \
          opposite of the edge-permission owner; remote-side delayed DROP is therefore NOT a rollback \
          window. The boundary is the first non-mirrored relation change, not the DROP."
     );
 
-    let (history_before, active_before) = snapshot_active(raw).await?;
+    let before = snapshot_active(raw).await?;
 
-    // Interrupted apply: the first DROP statement of the tail migration ran
-    // by hand (MySQL atomic DDL commits it), the second table stands, and no
-    // version-50 record exists yet.
+    // Interrupt between the independently committed DROPs. The second table
+    // must still exist and neither migrator may have recorded its tail yet.
     let retire_sql = std::fs::read_to_string(
-        super::bcs_root().join("migrations/mysql/050_retire_legacy_friendship.sql"),
+        super::bcs_root().join("migrations").join(tail),
     )?;
     let statements = super::split_sql_statements(&retire_sql);
     assert_eq!(statements.len(), 2, "the retirement tail has exactly two DROPs");
     db.execute(DbStatement::new(&statements[0])).await?;
-    // Table-absence must go through information_schema: querying the dropped
-    // table itself errors on real MySQL before convergence can be tested.
-    let tables_after_first_drop = super::chain_table_names(raw).await?;
+    // Inspect the catalog; do not query a table that has already been dropped.
+    let tables_after_first_drop = table_names(raw, flavor).await?;
     anyhow::ensure!(
         !tables_after_first_drop.iter().any(|name| name == "bcs_friendships"),
         "the hand-executed first DROP must remove bcs_friendships"
@@ -411,43 +455,38 @@ pub async fn verify_predecessor_upgrade_interrupt_and_mirroring_gap(
         "the second table still stands after the interrupted first DROP"
     );
     let recorded = db
-        .query(DbStatement::new("SELECT version FROM bcs_schema_migrations WHERE version = 50"))
+        .query(DbStatement::with_params("SELECT version FROM bcs_schema_migrations WHERE version = ?", vec![DbValue::from(version as i64)]))
         .await?;
     assert!(recorded.is_empty(), "no success record before the tail runs");
 
-    let report = super::apply_mysql_migrations(&super::chain_args(), global).await?;
-    assert!(report.contains("applied_versions=1\npending_versions=0"), "{report}");
-    assert!(report.contains("- 050 retire_legacy_friendship"), "{report}");
-    verify_no_legacy_tables(raw).await?;
-    let report = super::apply_mysql_migrations(&super::chain_args(), global).await?;
-    assert!(report.contains("applied_versions=0\npending_versions=0"), "{report}");
+    target.finish(raw, 1).await?;
+    verify_no_legacy_tables(raw, flavor).await?;
+    target.finish(raw, 0).await?;
 
     // Pre-retirement history names/checksums and every active row are
     // byte-identical; the tail only appended its own record.
-    let (history_after, active_after) = snapshot_active(raw).await?;
-    assert_eq!(history_after.len(), history_before.len() + 1);
+    let after = snapshot_active(raw).await?;
+    assert_eq!(after.history.len(), before.history.len() + 1);
     assert_eq!(
-        &history_after[..history_before.len()],
-        &history_before[..],
+        &after.history[..before.history.len()],
+        &before.history[..],
         "pre-retirement migration history must be untouched"
     );
-    assert!(
-        history_after
-            .last()
-            .is_some_and(|(_, record)| record.contains("retire_legacy_friendship"))
-    );
-    assert_eq!(history_after.len(), 50);
-    for ((table, before), (_, after)) in active_before.iter().zip(active_after.iter()) {
-        assert_eq!(before, after, "{table} content must be unchanged by the retirement apply");
+    assert_eq!(after.history.len(), version);
+    let last = after.history.last().expect("retirement record");
+    assert_eq!(last.get_i64("version")?, Some(version as i64));
+    assert_eq!(last.get_string("name")?.as_deref(), Some("retire_legacy_friendship"));
+    for ((table, old_rows), (_, new_rows)) in before.tables.iter().zip(&after.tables) {
+        assert!(old_rows == new_rows, "{table} content must be unchanged by the retirement apply");
     }
     println!("retire-chain: predecessor upgrade, interrupted tail convergence and history comparison passed");
     Ok(())
 }
 
-/// Task 5's contracts on the migrated MySQL schema: the barrier-driven
+/// Exercise the migrated schema: the barrier-driven
 /// approval race, both-direction revoke with a mid-write failure rolled
 /// back, and the approval-backfill failure contract.
-pub async fn rerun_atomic_lifecycle_contracts(db: Arc<dyn DbPlugin>) -> Result<()> {
+pub async fn rerun_atomic_lifecycle_contracts(db: Arc<dyn DbPlugin>, flavor: DbSqlFlavor) -> Result<()> {
     let raw: &dyn DbPlugin = db.as_ref();
     for (bot, owner) in [
         ("atomic-mysql-a", "race-owner-a"),
@@ -462,7 +501,7 @@ pub async fn rerun_atomic_lifecycle_contracts(db: Arc<dyn DbPlugin>) -> Result<(
 
     // (a) 审批竞争: both sides read the same pending request; A approves and
     // the relation is revoked before B resumes — B must not resurrect it.
-    let wins = mysql_service(db.clone(), ATOMIC_ENV, None);
+    let wins = connect_service(db.clone(), flavor, ATOMIC_ENV, None);
     let pending = wins
         .create_connect("atomic-mysql-a", "atomic-mysql-b", None, None)
         .await
@@ -471,7 +510,7 @@ pub async fn rerun_atomic_lifecycle_contracts(db: Arc<dyn DbPlugin>) -> Result<(
     let entered = Arc::new(Barrier::new(3));
     let release = Arc::new(Barrier::new(2));
     let plain_requests = Arc::new(LateApprovalRequests {
-        inner: Arc::new(DbPermissionRequestStore::mysql(db.clone())),
+        inner: Arc::new(DbPermissionRequestStore::new(db.clone(), flavor)),
         request_id: request_id.clone(),
         entered: entered.clone(),
         release: release.clone(),
@@ -479,15 +518,15 @@ pub async fn rerun_atomic_lifecycle_contracts(db: Arc<dyn DbPlugin>) -> Result<(
         reads: AtomicUsize::new(0),
     });
     let gated_requests = Arc::new(LateApprovalRequests {
-        inner: Arc::new(DbPermissionRequestStore::mysql(db.clone())),
+        inner: Arc::new(DbPermissionRequestStore::new(db.clone(), flavor)),
         request_id: request_id.clone(),
         entered: entered.clone(),
         release: release.clone(),
         block_after_enter: true,
         reads: AtomicUsize::new(0),
     });
-    let service_a = Arc::new(mysql_service(db.clone(), ATOMIC_ENV, Some(plain_requests)));
-    let late_b = Arc::new(mysql_service(db.clone(), ATOMIC_ENV, Some(gated_requests)));
+    let service_a = Arc::new(connect_service(db.clone(), flavor, ATOMIC_ENV, Some(plain_requests)));
+    let late_b = Arc::new(connect_service(db.clone(), flavor, ATOMIC_ENV, Some(gated_requests)));
     let first = {
         let service = service_a.clone();
         let request_id = request_id.clone();
@@ -513,13 +552,13 @@ pub async fn rerun_atomic_lifecycle_contracts(db: Arc<dyn DbPlugin>) -> Result<(
         .await
         .expect("late approval task")
         .map_err(|error| anyhow::anyhow!("late approval replay: {error}"))?;
-    let edges = DbEdgeGrantStore::mysql(db.clone());
+    let edges = DbEdgeGrantStore::new(db.clone(), flavor);
     anyhow::ensure!(
         !edges
             .has_friend_edge("atomic-mysql-a", "atomic-mysql-b", ATOMIC_ENV)
             .await
             .map_err(|error| anyhow::anyhow!("race friend-edge read: {error}"))?,
-        "a request read pending before winner+revoke must not resurrect the edge on MySQL"
+        "a request read pending before winner+revoke must not resurrect the edge"
     );
     let renewed = service_a
         .create_connect("atomic-mysql-a", "atomic-mysql-b", None, None)
@@ -540,7 +579,7 @@ pub async fn rerun_atomic_lifecycle_contracts(db: Arc<dyn DbPlugin>) -> Result<(
 
     // (b) 双向撤销: a mid-write failure in the second direction rolls both
     // directions back; the healthy retry transitions both.
-    let service = mysql_service(db.clone(), ATOMIC_ENV, None);
+    let service = connect_service(db.clone(), flavor, ATOMIC_ENV, None);
     let pending = service
         .create_connect("atomic-mysql-c", "atomic-mysql-d", None, None)
         .await
@@ -561,7 +600,7 @@ pub async fn rerun_atomic_lifecycle_contracts(db: Arc<dyn DbPlugin>) -> Result<(
         fail_at: 2,
         seen: AtomicUsize::new(0),
     });
-    let failing_service = mysql_service(failing, ATOMIC_ENV, None);
+    let failing_service = connect_service(failing, flavor, ATOMIC_ENV, None);
     let result = failing_service
         .revoke_friend("atomic-mysql-c", "atomic-mysql-d", None)
         .await;
@@ -587,7 +626,7 @@ pub async fn rerun_atomic_lifecycle_contracts(db: Arc<dyn DbPlugin>) -> Result<(
 
     // (c) 事务失败契约: an approval whose edge-id backfill fails leaves the
     // request pending with no edge; a healthy retry completes it.
-    let service = mysql_service(db.clone(), ATOMIC_ENV, None);
+    let service = connect_service(db.clone(), flavor, ATOMIC_ENV, None);
     let pending = service
         .create_connect("atomic-mysql-e", "atomic-mysql-f", None, None)
         .await
@@ -598,12 +637,12 @@ pub async fn rerun_atomic_lifecycle_contracts(db: Arc<dyn DbPlugin>) -> Result<(
         fail_at: 1,
         seen: AtomicUsize::new(0),
     });
-    let failing_service = mysql_service(failing, ATOMIC_ENV, None);
+    let failing_service = connect_service(failing, flavor, ATOMIC_ENV, None);
     let result = failing_service
         .approve(&pending.request_ids[0], "race-owner-f", None)
         .await;
     anyhow::ensure!(result.is_err(), "the injected backfill failure must surface");
-    let request = DbPermissionRequestStore::mysql(db.clone())
+    let request = DbPermissionRequestStore::new(db.clone(), flavor)
         .get(&pending.request_ids[0], ATOMIC_ENV)
         .await
         .ok_or_else(|| anyhow::anyhow!("the request must still be readable"))?;
@@ -614,7 +653,7 @@ pub async fn rerun_atomic_lifecycle_contracts(db: Arc<dyn DbPlugin>) -> Result<(
             .has_friend_edge("atomic-mysql-e", "atomic-mysql-f", ATOMIC_ENV)
             .await
             .map_err(|error| anyhow::anyhow!("backfill edge read: {error}"))?,
-        "a failed approval must commit no edge on MySQL"
+        "a failed approval must commit no edge"
     );
     service
         .approve(&pending.request_ids[0], "race-owner-f", None)
@@ -626,7 +665,7 @@ pub async fn rerun_atomic_lifecycle_contracts(db: Arc<dyn DbPlugin>) -> Result<(
             .await
             .map_err(|error| anyhow::anyhow!("final edge read: {error}"))?
     );
-    println!("retire-chain: Task 5 approval race, two-way revoke and transaction-failure contracts passed on real MySQL");
+    println!("retire-chain: Task 5 approval race, two-way revoke and transaction-failure contracts passed on {flavor:?}");
     Ok(())
 }
 
@@ -635,7 +674,6 @@ pub async fn rerun_atomic_lifecycle_contracts(db: Arc<dyn DbPlugin>) -> Result<(
 /// disposable schema. This maximizes widening: case and trailing-space variants
 /// compare equal to the old plain predicates. No migration is changed.
 pub async fn verify_retained_collation_friend_exactness(db: Arc<dyn DbPlugin>) -> Result<()> {
-    let env = "retained-ci";
     for column in ["from_id", "to_id"] {
         db.execute(DbStatement::new(format!(
             "ALTER TABLE edge_grants MODIFY COLUMN {column} varchar(256) \
@@ -646,8 +684,13 @@ pub async fn verify_retained_collation_friend_exactness(db: Arc<dyn DbPlugin>) -
         "ALTER TABLE permission_profiles MODIFY COLUMN bot_id varchar(256) \
          CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL"
     )).await?;
-    let profiles = DbPermissionProfileStore::mysql(db.clone());
-    let grants = DbEdgeGrantStore::mysql(db.clone());
+    verify_friend_identity(db, DbSqlFlavor::Mysql).await
+}
+
+pub async fn verify_friend_identity(db: Arc<dyn DbPlugin>, flavor: DbSqlFlavor) -> Result<()> {
+    let env = "exact-identity";
+    let profiles = DbPermissionProfileStore::new(db.clone(), flavor);
+    let grants = DbEdgeGrantStore::new(db.clone(), flavor);
     async fn preserve(db: &Arc<dyn DbPlugin>, id: u64) -> Result<()> {
         let rows = db.query(DbStatement::with_params(
             "SELECT status FROM edge_grants WHERE id = ?", vec![DbValue::from(id)],
@@ -738,13 +781,13 @@ pub async fn verify_retained_collation_friend_exactness(db: Arc<dyn DbPlugin>) -
     let friends = grants.find_human_friend_bots("human_good", env, &["human-good-bot".into()]).await
         .map_err(|error| anyhow::anyhow!("good Human lookup: {error}"))?;
     assert!(friends.contains("human-good-bot"));
-    create_contract::verify_approval_identity_collisions(db.clone(), env).await?;
-    create_contract::verify_concurrent_creation(db.clone(), env).await?;
-    create_contract::verify_discovery_join(db.clone()).await?;
+    create_contract::verify_approval_identity(db.clone(), flavor, env).await?;
+    create_contract::verify_concurrent_creation(db.clone(), flavor, env).await?;
+    create_contract::verify_discovery_join(db.clone(), flavor).await?;
 
     // Exercise the SQL negative decision on a terminal mirror, including its
     // InnoDB locking read. Neither a rejected forward nor a cancelled mirror grants access.
-    let svc = mysql_service(db.clone(), env, None);
+    let svc = connect_service(db.clone(), flavor, env, None);
     for bot in ["partial-a", "partial-b"] { seed_bot(db.as_ref(), env, bot, bot).await?; }
     let pair = svc.create_connect("partial-a", "partial-b", None, None).await?.request_ids;
     db.execute(DbStatement::with_params("UPDATE permission_requests SET status='cancelled', decided_by='original' WHERE request_id=?",
@@ -754,6 +797,6 @@ pub async fn verify_retained_collation_friend_exactness(db: Arc<dyn DbPlugin>) -
     assert_eq!(svc.get_request(&pair[0]).await?.status, RequestStatus::Rejected);
     assert_eq!(svc.get_request(&pair[1]).await?, before);
     assert!(!grants.has_friend_edge("partial-a", "partial-b", env).await?);
-    println!("retire-chain: retained-collation revoke and directed Human friend exactness passed on real MySQL");
+    println!("retire-chain: revoke and directed Human friend exactness passed on {flavor:?}");
     Ok(())
 }

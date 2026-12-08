@@ -185,6 +185,17 @@ async fn sqlite_migration_chain_backs_the_group_notify_contract() -> Result<()> 
     Ok(())
 }
 
+/// Run the relationship contracts in the ordinary unit suite against the
+/// real SQLite schema. The separate MySQL gate also tests locking and the
+/// retained CI/PAD SPACE collation, which SQLite cannot emulate.
+#[tokio::test]
+async fn sqlite_friendship_lifecycle_and_identity_contracts() -> Result<()> {
+    let db: Arc<dyn DbPlugin> = Arc::new(LocalSqliteDbPlugin::new()?);
+    migration_chain_migrations::run_sqlite_migrations(db.as_ref()).await?;
+    retire_chain_contract::rerun_atomic_lifecycle_contracts(db.clone(), bcs_db_api::DbSqlFlavor::Sqlite).await?;
+    retire_chain_contract::verify_friend_identity(db, bcs_db_api::DbSqlFlavor::Sqlite).await
+}
+
 async fn check_full_mysql_chain(db: Arc<dyn DbPlugin>, global: &MigrateGlobalArgs) -> Result<()> {
     let migrated_db = Arc::clone(&db);
     let db: &dyn DbPlugin = db.as_ref();
@@ -201,7 +212,7 @@ async fn check_full_mysql_chain(db: Arc<dyn DbPlugin>, global: &MigrateGlobalArg
         // The 001 baseline replays the legacy friendship tables into
         // existence on the full-chain path; the tail migration must retire
         // them on a fresh deployment.
-        retire_chain_contract::verify_no_legacy_tables(db).await?;
+        retire_chain_contract::verify_no_legacy_tables(db, bcs_db_api::DbSqlFlavor::Mysql).await?;
         assert_chain_columns(db).await?;
         assert_direct_queue_indexes(db).await?;
         assert_history_lookup_plans(db).await?;
@@ -321,7 +332,7 @@ async fn check_full_mysql_chain(db: Arc<dyn DbPlugin>, global: &MigrateGlobalArg
 
         println!("[phase 4/4] legacy friendship retirement: predecessor upgrade, interrupted tail and Task-5 atomic rerun");
         retire_chain_contract::verify_predecessor_upgrade_interrupt_and_mirroring_gap(migrated_db.clone(), global).await?;
-        retire_chain_contract::rerun_atomic_lifecycle_contracts(migrated_db.clone()).await?;
+        retire_chain_contract::rerun_atomic_lifecycle_contracts(migrated_db.clone(), bcs_db_api::DbSqlFlavor::Mysql).await?;
         retire_chain_contract::verify_retained_collation_friend_exactness(migrated_db.clone()).await?;
         Ok(())
     }.await;

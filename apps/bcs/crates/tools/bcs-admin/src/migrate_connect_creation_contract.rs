@@ -1,14 +1,16 @@
-//! Creation checks on the live migration-chain database, including retained collations.
+//! Creation contracts on real migrated SQLite and MySQL databases.
 use super::*;
 
 /// On a retained CI/PAD SPACE key the upsert can hit a *revoked* row for a
-/// different applicant. Both automatic and manual creation must roll back.
-pub(super) async fn verify_approval_identity_collisions(
+/// different applicant. Such collisions must roll back; on an exact SQLite
+/// key the distinct applicant can be granted without reviving the original.
+pub(super) async fn verify_approval_identity(
     db: Arc<dyn DbPlugin>,
+    flavor: DbSqlFlavor,
     env: &str,
 ) -> Result<()> {
-    let service = mysql_service(db.clone(), env, None);
-    let grants = DbEdgeGrantStore::mysql(db.clone());
+    let service = connect_service(db.clone(), flavor, env, None);
+    let grants = DbEdgeGrantStore::new(db.clone(), flavor);
     for (bot, alias, auto) in [
         ("manual-collision", "human_FIRST", false),
         ("auto-collision", "human_first ", true),
@@ -30,6 +32,15 @@ pub(super) async fn verify_approval_identity_collisions(
         }
         service.revoke_friend(original, bot, None).await?;
         let second = service.create_connect(alias, bot, None, None).await;
+        if flavor == DbSqlFlavor::Sqlite {
+            // SQLite's binary unique key admits a genuinely distinct identity.
+            // Granting it must not bring the original applicant back.
+            let created = second?;
+            if !auto { service.approve(&created.request_ids[0], "owner", None).await?; }
+            assert!(!grants.has_friend_edge(original, bot, env).await?);
+            assert!(grants.has_friend_edge(alias, bot, env).await?);
+            continue;
+        }
         if auto {
             anyhow::ensure!(second.is_err(), "colliding auto approval must roll back");
             let rows = db.query(DbStatement::with_params(
@@ -56,14 +67,14 @@ pub(super) async fn verify_approval_identity_collisions(
 /// Call the claim directly, as if two services had both passed the preflight.
 /// Even when the second transaction starts after the first commits, it must
 /// return the original ID; opposite-direction creates take the same locks.
-pub(super) async fn verify_concurrent_creation(db: Arc<dyn DbPlugin>, env: &str) -> Result<()> {
+pub(super) async fn verify_concurrent_creation(db: Arc<dyn DbPlugin>, flavor: DbSqlFlavor, env: &str) -> Result<()> {
     use bcs_domain::edge_permission::RequestKind;
     use bcs_service_api::port::repo::ConnectCreationOutcome;
     let a = "create-race-a";
     let b = "create-race-b";
     seed_bot(db.as_ref(), env, a, "owner-a").await?;
     seed_bot(db.as_ref(), env, b, "owner-b").await?;
-    let store = DbPermissionRequestStore::mysql(db.clone());
+    let store = DbPermissionRequestStore::new(db.clone(), flavor);
     let pending = |id: &str, from: &str, to: &str, author: &str| PermissionRequest {
         request_id: id.into(),
         edge_id: None,
@@ -113,7 +124,7 @@ pub(super) async fn verify_concurrent_creation(db: Arc<dyn DbPlugin>, env: &str)
 
 /// Exercise the production Bot Store page AND count join under the retained
 /// edge/profile collations, not the separate candidate JSON friend-set query.
-pub(super) async fn verify_discovery_join(db: Arc<dyn DbPlugin>) -> Result<()> {
+pub(super) async fn verify_discovery_join(db: Arc<dyn DbPlugin>, flavor: DbSqlFlavor) -> Result<()> {
     use bcs_service_api::BotRepoPort;
     let env = bcs_config::resolve_env_str();
     let marker = "phase4-discovery";
@@ -124,21 +135,21 @@ pub(super) async fn verify_discovery_join(db: Arc<dyn DbPlugin>) -> Result<()> {
     for bot in [exact, case, padded] {
         seed_bot(db.as_ref(), &env, bot, "discovery-owner").await?;
     }
-    let profile = DbPermissionProfileStore::mysql(db.clone()).ensure_default_profile(exact, &env).await?;
-    let grants = DbEdgeGrantStore::mysql(db.clone());
+    let profile = DbPermissionProfileStore::new(db.clone(), flavor).ensure_default_profile(exact, &env).await?;
+    let grants = DbEdgeGrantStore::new(db.clone(), flavor);
     grants.insert_grant(grant(&env, actor, exact, profile)).await?;
-    let repo = bcs_bot_store::PersistentBotRepo::with_sql_flavor(db, bcs_db_api::DbSqlFlavor::Mysql);
+    let repo = bcs_bot_store::PersistentBotRepo::with_sql_flavor(db, flavor);
     let (all, total) = repo.list_bots_by_name_and_cooperatable_with(marker, actor, false, 0, 10).await?;
     assert_eq!((all.len(), total), (3, 3));
     for (bot, is_friend) in all {
-        assert_eq!(is_friend, bot.bot_uuid == exact, "{}", bot.bot_uuid);
+        assert!(is_friend == (bot.bot_uuid == exact), "only the exact peer may be marked as a friend");
     }
     for offset in [0, 1] {
         let (page, total) = repo.list_bots_by_name_and_cooperatable_with(marker, actor, true, offset, 1).await?;
         assert_eq!(total, 1);
         if offset == 0 {
             assert_eq!(page.len(), 1);
-            assert_eq!(page[0].0.bot_uuid, exact);
+            assert!(page[0].0.bot_uuid == exact, "page must contain the exact peer");
             assert!(page[0].1);
         } else {
             assert!(page.is_empty());
