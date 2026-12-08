@@ -49,9 +49,6 @@ from agentclaw.community.adapters.http.task.relay_routes import router as relay_
 from agentclaw.community.adapters.http.task.benchmark_routes import router as benchmark_api_router
 from agentclaw.community.adapters.http.task.auto_routes import router as auto_api_router
 from agentclaw.community.adapters.http.task.bbs_routes import router as bbs_api_router
-from agentclaw.community.adapters.http.task.intake_rollout_routes import (
-    router as intake_rollout_api_router,
-)
 from agentclaw.community.adapters.http.task.intake_routes import router as intake_api_router
 from agentclaw.community.adapters.http.task.task_config_router import (
     router as task_config_router,
@@ -110,7 +107,6 @@ router = APIRouter(prefix="/api/v1/collaboration/tasks", tags=["task"])
 router.include_router(relay_api_router)
 router.include_router(bbs_api_router)
 router.include_router(intake_api_router)
-router.include_router(intake_rollout_api_router)
 router.include_router(benchmark_api_router)
 router.include_router(auto_api_router)
 router.include_router(manifest_api_router)
@@ -262,7 +258,6 @@ async def revoke_task_claim(
 @envelope_errors
 async def get_task_settings(
     request: Request,
-    user: AuthenticatedUser = Depends(get_current_user),
     service: TaskSettingsServiceProtocol = Injected(TaskSettingsServiceProtocol),  # noqa: B008
 ) -> Envelope[list[TaskSettingStateDTO]]:
     """读取全部已支持的任务配置状态。"""
@@ -291,9 +286,8 @@ async def get_task_settings(
         for setting_type in setting_types
     ]
     logger.info(
-        "[task][settings] GET all env=%s operator=%s states=%s",
+        "[task][settings] GET all env=%s states=%s",
         env,
-        user.id,
         [(state.setting_type, state.enabled, state.value) for state in states],
     )
     return envelope(states, request)

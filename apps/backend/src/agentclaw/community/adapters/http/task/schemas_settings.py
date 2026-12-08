@@ -67,15 +67,6 @@ class TaskSettingRequestDTO(BaseModel):
         return self
 
 
-class TaskIntakeRolloutStateDTO(BaseModel):
-    """Current task-intake rollout percentage for Bot runtime."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    percent: int = Field(ge=0, le=100, description="Task intake rollout percent")
-    env: str = Field(description="Effective environment (prod/pre/dev)")
-
-
 class TaskSettingStateDTO(BaseModel):
     """Current state of one task switch or configuration item."""
 
