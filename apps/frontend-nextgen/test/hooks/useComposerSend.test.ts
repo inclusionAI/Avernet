@@ -12,7 +12,15 @@ function taskExecution(overrides: Partial<UseTaskExecutionResult> = {}): UseTask
     lastTaskId: null,
     workflows: [],
     workflowsLoading: false,
+    workflowsError: null,
+    workflowQuery: '',
+    workflowTotal: 0,
+    workflowHasMore: false,
+    workflowCoversAll: false,
     loadWorkflows: jest.fn(async () => {}),
+    searchWorkflows: jest.fn(),
+    loadMoreWorkflows: jest.fn(async () => {}),
+    workflowScope: null,
     selections: [],
     selectWorkflow: jest.fn(),
     selectDynamic: jest.fn(),
@@ -122,5 +130,44 @@ describe('useComposerSend beforeSend', () => {
     });
 
     expect(sendMessage).toHaveBeenCalledWith('仍然发送', undefined);
+  });
+
+  it('workflow send rechecks scope after beforeSend and does not submit stale chips', async () => {
+    let finishBeforeSend!: () => void;
+    const beforeSend = jest.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          finishBeforeSend = resolve;
+        }),
+    );
+    const sendMessage = jest.fn();
+    const clearSelection = jest.fn();
+    const clearDraft = jest.fn();
+    const initialExecution = taskExecution({
+      selections: [{ kind: 'workflow', workflow: { workflowId: 'wf-1', command: 'command-1', title: '工作流A' } }],
+      workflowScope: { userId: '60001', botRef: 'bot-a:60001', sessionKey: 'session-a', authEpoch: 1 },
+    });
+    const switchedExecution = taskExecution({
+      selections: [],
+      workflowScope: { userId: '60001', botRef: 'bot-b:60001', sessionKey: 'session-b', authEpoch: 1 },
+    });
+    const { result, rerender } = renderHook(
+      ({ execution }) => useComposerSend(execution, { beforeSend, sendMessage, clearDraft }),
+      { initialProps: { execution: initialExecution } },
+    );
+
+    let pending!: Promise<void>;
+    act(() => {
+      pending = result.current('调研 A');
+    });
+    rerender({ execution: switchedExecution });
+    await act(async () => {
+      finishBeforeSend();
+      await pending;
+    });
+
+    expect(sendMessage).not.toHaveBeenCalled();
+    expect(clearSelection).not.toHaveBeenCalled();
+    expect(clearDraft).not.toHaveBeenCalled();
   });
 });

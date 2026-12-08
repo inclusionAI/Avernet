@@ -85,8 +85,8 @@ export class BotWorkflowPermissionRepository implements RunViewPermissions {
         params,
       );
       for (const row of rows) {
-        if (identityMatch === "legacy" || batch.some(({ botId, ownerId }) =>
-          row.bot_id === botId && (row.bot_owner_id === ownerId || row.bot_owner_id === "*"))) {
+        if (identityMatch === "legacy" || ((!workflowId || row.workflow_id === workflowId) && batch.some(({ botId, ownerId }) =>
+          row.bot_id === botId && (row.bot_owner_id === ownerId || row.bot_owner_id === "*")))) {
           grants.push(row);
         }
       }
@@ -514,6 +514,18 @@ export class BotWorkflowPermissionRepository implements RunViewPermissions {
    */
   async hasEditPermission(workflowId: string, userId: string, botId?: string): Promise<boolean> {
     return this.hasPermission(workflowId, userId, "can_edit", botId);
+  }
+
+  /** Privileged browser writes use verified IDs, not database collation aliases. */
+  async hasExactEditPermission(workflowId: string, userId: string): Promise<boolean> {
+    if (!workflowId || !userId || userId === '*') return false;
+    const rows = await this.db.query<BotWorkflowPermissionRow>(
+      `SELECT ${SELECT_COLUMNS} FROM bot_workflow_permissions
+       WHERE workflow_id = ? AND bot_owner_id IN (?, '*') AND can_edit = 1`, [workflowId, userId],
+    );
+    if (rows.some(row => row.workflow_id === workflowId && row.can_edit === 1 && (row.bot_owner_id === userId
+      || (row.bot_owner_id === '*' && (row.bot_id === null || row.bot_id === '' || row.bot_id === '*'))))) return true;
+    return (await this.inheritedGrants(userId, workflowId, 'exact')).some(row => row.can_edit === 1);
   }
 
   /** Cascade update workflow_id in permissions when a workflow is renamed */

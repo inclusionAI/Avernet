@@ -8,10 +8,10 @@ import { inboxSummary, inboxPages } from './repair-inbox-projection.js';
 import { prepareProposalEvidence } from './repair-proposal-evidence.js';
 import { presentExactProposals } from './repair-rule-projection.js';
 import type { ProposalCoordinator } from './repair-proposal-integration.js';
-import { selectedContentDigest, reviewSelected, assertProposalBaseline } from './repair-selection-review.js';
+import { selectedContentDigest, reviewSelected, assertProposalBaseline, assertReviewedTarget } from './repair-selection-review.js';
 import { automaticChain, isAutomaticBatch, retainedFeedbackCandidate } from '../contracts/repair-automatic-chain.js';
 import { RepairAutomationDeniedError } from '../contracts/workflow-automation.js';
-import { repairEvidenceFacts, repairEvidenceFlows, validateAutomationOrigin } from '../contracts/repair-batch.js';
+import { repairEvidenceFacts, repairEvidenceFlows, normalizeRepairSelection } from '../contracts/repair-batch.js';
 import { randomUUID } from 'node:crypto';
 import { logWorkflowBackground, startWorkflowBackgroundRun, withWorkflowBackgroundContext } from '@avernet/clawweb-shared/server/services/workflow-background-log';
 import { repairStage } from '../observability/repair-diagnostics.js';
@@ -22,7 +22,7 @@ import {
   type RepairBatchInput, type RepairItem, type RepairRevision, type StoredRepairItem,
 } from '../contracts/repair-batch.js';
 import type {
-  RepairWorkbenchService, RepairSourcePort, RepairExecutionPort, RepairSelectionRequest,
+  RepairWorkbenchService, RepairSourcePort, RepairExecutionPort, RepairSelectionRequest, RepairReviewedGenerationRequest,
   RepairFeedbackRequest, RepairCandidatesResponse, RepairTaskDetail, RepairInboxItem, RepairCapabilities, RepairCandidatesQuery, RepairInboxFilter,
 } from '../contracts/repair-workbench.js';
 import { repairSignatureKey, RepairResultAbsentError } from '../contracts/repair-workbench.js';
@@ -50,23 +50,6 @@ async function sourceRead<T>(read: () => Promise<T>): Promise<T> {
     if (error instanceof RepairBatchError) throw error;
     fail('CAPABILITY_UNAVAILABLE', '原始建议或证据读取失败，请重试核对；原选择与要求保留', { reasonCode: 'SOURCE_READ_UNAVAILABLE' });
   }
-}
-function selection(raw: RepairSelectionRequest): RepairSelectionRequest {
-  boundedRepairJson(raw, MAX_REQUEST_BYTES);
-  if (!raw || !identity(raw.workflowId, 190) || !requiredText(raw.requestId, 128)
-    || !Array.isArray(raw.itemIds) || raw.itemIds.length < 1 || raw.itemIds.length > MAX_ITEMS
-    || raw.itemIds.some(id => !requiredText(id, 64)) || new Set(raw.itemIds).size !== raw.itemIds.length
-    || !/^[a-f0-9]{64}$/.test(raw.inputDigest) || !requiredText(raw.instructions, MAX_INSTRUCTIONS_CHARS, true)) fail('INVALID_INPUT', 'Invalid repair selection');
-  if (raw.includeHistorical !== undefined && typeof raw.includeHistorical !== 'boolean') fail('INVALID_INPUT', 'Invalid history scope');
-  if (raw.selection !== undefined && (!raw.selection || typeof raw.selection !== 'object' || Array.isArray(raw.selection)
-    || Object.keys(raw.selection).length !== raw.itemIds.length || raw.itemIds.some(id => !Object.hasOwn(raw.selection!, id) || !/^[a-f0-9]{64}$/.test(raw.selection![id])))) fail('INVALID_INPUT', 'Invalid selected content identities');
-  if(raw.targetSnapshotKey!==undefined&&!requiredText(raw.targetSnapshotKey,2048))fail('INVALID_INPUT','Invalid target snapshot');
-  if(raw.historicalItemIds!==undefined&&(!Array.isArray(raw.historicalItemIds)||new Set(raw.historicalItemIds).size!==raw.historicalItemIds.length||raw.historicalItemIds.some(id=>!raw.itemIds.includes(id))))fail('INVALID_INPUT','Invalid historical reference selection');
-  return { workflowId: raw.workflowId, itemIds: [...raw.itemIds].sort(), inputDigest: raw.inputDigest,
-    ...(raw.selection ? { selection: { ...raw.selection } } : {}),
-    ...(raw.targetSnapshotKey?{targetSnapshotKey:raw.targetSnapshotKey}:{}),...(raw.historicalItemIds?{historicalItemIds:[...raw.historicalItemIds].sort()}:{}),
-    ...(raw.automation ? { automation: validateAutomationOrigin(raw.automation) } : {}),
-    instructions: raw.instructions, requestId: raw.requestId, includeHistorical: raw.includeHistorical === true };
 }
 function identityKey(item: RepairItem, episodeKey: string): string {
   const structured = structuredRepairProposalIdentity(item.proposal);
@@ -122,7 +105,7 @@ class WorkflowRepairWorkbench implements RepairWorkbenchService {
   constructor(private readonly db: IDatabase, private readonly sources: RepairSourcePort, private readonly execution?: RepairExecutionPort, private readonly proposals?: ProposalCoordinator,
     private readonly onCompleted?: (tx: IDatabase, revision: RepairRevision) => Promise<void>) {}
   private capabilities(): RepairCapabilities {
-    return { generation: !!this.execution, diff: !!this.execution?.diff, publication: false,
+    return { generation: !!this.execution, ...(this.execution && this.sources.activeSnapshot ? { reviewedGeneration: true } : {}), diff: !!this.execution?.diff, publication: false,
       reason: this.execution ? null : 'Repair generation provider is unavailable' };
   }
   private tx<T>(fn: (tx: IDatabase) => Promise<T>): Promise<T> {
@@ -274,10 +257,14 @@ class WorkflowRepairWorkbench implements RepairWorkbenchService {
   }
   async request(workflowId: string, requestId: string): Promise<RepairRevision | null> {
     if (!identity(workflowId, 190) || !requiredText(requestId, 128)) fail('INVALID_INPUT', 'Invalid request lookup');
-    const rows = await this.db.query<{ task_id: string; revision: number }>(
-      'SELECT task_id, revision FROM workflow_repair_revisions WHERE workflow_id = ? AND request_id = ?', [workflowId, requestId]);
-    if (!rows.length) return null;
-    return new RepairBatchRepository(this.db).getRevision(workflowId, rows[0].task_id, Number(rows[0].revision));
+    return serial(this.db, async () => {
+      const [row] = await this.db.query<{ task_id: string; revision: number }>(
+        'SELECT task_id, revision FROM workflow_repair_revisions WHERE request_key = ?', [digestRepairJson([workflowId, requestId])]);
+      if (!row) return null;
+      const revision = await new RepairBatchRepository(this.db).getRevision(workflowId, row.task_id, Number(row.revision));
+      if (revision?.workflowId !== workflowId || revision.requestId !== requestId) fail('REVISION_NOT_FOUND', 'Requested revision is unavailable');
+      return revision;
+    });
   }
   async selectionState(workflowId: string, itemIds: string[], includeHistorical: boolean) {
     if (!Array.isArray(itemIds) || !itemIds.length || itemIds.length > MAX_ITEMS || itemIds.some(id => !requiredText(id, 64)) || new Set(itemIds).size !== itemIds.length) fail('INVALID_INPUT', 'Invalid selected scope');
@@ -497,18 +484,26 @@ class WorkflowRepairWorkbench implements RepairWorkbenchService {
 
   async create(actorId: string, raw: RepairSelectionRequest): Promise<RepairRevision> {
     this.actor(actorId);
-    const request = selection(raw);
+    const request = normalizeRepairSelection(raw);
     return this.generate(actorId, null, request);
+  }
+  async createReviewed(actorId: string, raw: RepairReviewedGenerationRequest): Promise<RepairRevision> {
+    this.actor(actorId);
+    const request = normalizeRepairSelection(raw, true);
+    if (typeof raw.targetConfigDigest !== 'string' || !/^[a-f0-9]{64}$/.test(raw.targetConfigDigest))
+      fail('INVALID_INPUT', 'Invalid reviewed target config digest');
+    if (!this.sources.activeSnapshot) fail('CAPABILITY_UNAVAILABLE', 'Active snapshot provider is unavailable');
+    return this.generate(actorId, null, request, { targetConfigDigest: raw.targetConfigDigest });
   }
   async revise(actorId: string, taskId: string, raw: RepairFeedbackRequest): Promise<RepairRevision> {
     this.actor(actorId);
-    const base = selection(raw);
+    const base = normalizeRepairSelection(raw);
     if (!identity(taskId, 64) || !safeInteger(raw.expectedAttemptRevision, 1)
       || !requiredText(raw.feedback, MAX_INSTRUCTIONS_CHARS, true)
       || !(raw.parentCandidateCommit === null || /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(raw.parentCandidateCommit))) fail('INVALID_INPUT', 'Invalid feedback request');
     const previous = this.execution ? await repairStage('task_state', () => this.task(taskId)) : undefined;
     if (previous && await this.requireStoppedAttempt(previous, actorId)) fail('STATE_CONFLICT', 'The original candidate was recovered; refresh it before submitting feedback', { recoveryAction: 'refresh-task', reasonCode: 'RESULT_RECOVERED' });
-    return this.generate(actorId, taskId, { ...base, expectedAttemptRevision: raw.expectedAttemptRevision, parentCandidateCommit: raw.parentCandidateCommit, feedback: raw.feedback }, previous);
+    return this.generate(actorId, taskId, { ...base, expectedAttemptRevision: raw.expectedAttemptRevision, parentCandidateCommit: raw.parentCandidateCommit, feedback: raw.feedback }, { previousTask: previous });
   }
   /** Only used before the new revision transaction/dispatch, never for an unknown write result. */
   private async generationBaseline(workflowId: string, purpose?: 'draft') {
@@ -522,14 +517,18 @@ class WorkflowRepairWorkbench implements RepairWorkbenchService {
       });
     }
   }
-  private async generate(actorId: string, taskId: string | null, request: RepairSelectionRequest | RepairFeedbackRequest, previousTask?: RepairTaskDetail): Promise<RepairRevision> {
+  private async generate(actorId: string, taskId: string | null, request: RepairSelectionRequest | RepairFeedbackRequest,
+    { previousTask, targetConfigDigest }: { previousTask?: RepairTaskDetail; targetConfigDigest?: string } = {}): Promise<RepairRevision> {
+    const reviewed = targetConfigDigest !== undefined;
     if (!this.execution) fail('CAPABILITY_UNAVAILABLE', 'Repair generation provider is unavailable');
-    const digest = digestRepairJson({ actorId, taskId, request });
+    const digest = digestRepairJson({ actorId, taskId, request, ...(reviewed ? { mode: 'reviewed', targetConfigDigest } : {}) });
     // A committed retry uses its original baseline even if current sources or deployment changed.
     const prior = await serial(this.db, () => new RepairBatchRepository(this.db).findRequest(request.workflowId, request.requestId, digest));
     let revision = prior;
     if (!revision) {
-      const baseline = previousTask ? previousTask.latestAttempt.input.baseline : await this.generationBaseline(request.workflowId, request.automation ? undefined : 'draft');
+      // Reviewed generation compares the snapshot configuration identity, not the legacy draft serialization.
+      const purpose = reviewed || request.automation ? undefined : 'draft';
+      const baseline = previousTask ? previousTask.latestAttempt.input.baseline : await this.generationBaseline(request.workflowId, purpose);
       if (taskId && request.automation?.roundId && canonicalRepairJson(await this.generationBaseline(request.workflowId)) !== canonicalRepairJson(baseline)) fail('STATE_CONFLICT', '自动优化的生效基线已变化，请重新评估', { reasonCode: 'BASELINE_STALE' });
       if (baseline.workflowId !== request.workflowId) fail('CONTENT_MISMATCH', 'Provider resolved a different workflow');
       if (request.automation && !taskId && canonicalRepairJson(await this.generationBaseline(request.workflowId)) !== canonicalRepairJson(baseline)) fail('STATE_CONFLICT', '生效版本在准备期间再次变化，选择与要求保留', { reasonCode: 'BASELINE_STALE' });
@@ -540,18 +539,24 @@ class WorkflowRepairWorkbench implements RepairWorkbenchService {
         if (retry) return retry;
         const previous = taskId ? await this.readTask(tx, taskId) : null;
         if (previous && previous.workflowId !== request.workflowId) fail('ITEM_NOT_FOUND', 'Task is not in the requested workflow');
-        await new RepairTaskRepository(tx).ensureNoLegacyApply(request.workflowId);
+        const tasks = new RepairTaskRepository(tx);
+        await tasks.ensureNoLegacyApply(request.workflowId);
         const snapshot = await this.snapshot(tx, request.workflowId, 'full', {
           itemIds: request.itemIds, includeHistorical: true,
         });
         // Read selected originals/evidence once, under the existing workflow lock.
         const target = await this.reviewVersionRequest(request, snapshot.items, previous, tx);
         if(target?.kind==='deployment'&&(target.deployNumber!==baseline.activeDeployNumber||baseline.proposalSpecDigest&&target.configDigest!==baseline.proposalSpecDigest))fail('SOURCE_CHANGED','生成目标与当前生效版本不一致，请重新核对',{reasonCode:'TARGET_VERSION_CHANGED'});
-        if (request.automation) reviewSelected(request, snapshot.items, await this.selectionDigest(request,snapshot.items,snapshot.inputDigest,tx), taskId);
-        if (!taskId) {
+        if (reviewed) {
+          assertReviewedTarget(request, targetConfigDigest, target, baseline, snapshot.items);
+          reviewSelected(request, snapshot.items, snapshot.inputDigest, null);
+        }
+        else if (request.automation) reviewSelected(request, snapshot.items, await this.selectionDigest(request,snapshot.items,snapshot.inputDigest,tx), taskId);
+        if (!taskId && !reviewed) {
           const occupied = snapshot.items.filter(item => request.itemIds.includes(item.itemId));
           const taskIds = [...new Set(occupied.map(item => item.activeTaskId).filter((id): id is string => !!id))];
-          if (occupied.length === request.itemIds.length && occupied.every(item => item.state === 'processing') && taskIds.length === 1) {
+          if (occupied.length === request.itemIds.length && occupied.every(item => item.state === 'processing') && taskIds.length === 1
+            && !(await tasks.wasReviewed(taskIds[0]))) {
             const active = await this.readTask(tx, taskIds[0]);
             if (canonicalRepairJson(active.latestAttempt.input.items.map(item => item.itemId).sort()) === canonicalRepairJson([...request.itemIds].sort())
               && active.latestAttempt.input.instructions === request.instructions) return active.latestAttempt;
@@ -594,29 +599,37 @@ class WorkflowRepairWorkbench implements RepairWorkbenchService {
         const created = await repo.createRevision(tx, { input, requestId: request.requestId, requestDigest: digest,
           expectedAttemptRevision: 'expectedAttemptRevision' in request ? request.expectedAttemptRevision : 0 });
         this.requireMaterialDelivery(created.input);
-        await new RepairTaskRepository(tx).append(created, actorId);
+        await tasks.append(created, actorId, reviewed);
         return created;
       }));
     }
-    await this.dispatch(revision, actorId);
-    const result = await repairStage('revision_response', () => serial(this.db, () => new RepairBatchRepository(this.db).getRevision(request.workflowId, revision!.taskId, revision!.revision)));
+    await this.dispatch(revision, actorId, reviewed);
+    const result = await repairStage('revision_response', () => serial(this.db, () => new RepairBatchRepository(this.db).getRevision(request.workflowId, revision.taskId, revision.revision)));
     if (!result) fail('REVISION_NOT_FOUND', 'Created revision is unavailable');
     return result;
   }
   private requireMaterialDelivery(input:RepairBatchInput):void {
     if(input.materials&&this.execution?.materialDeliveryVersion!=='repair-material-download/v1')fail('CAPABILITY_UNAVAILABLE','Execution provider does not support material downloads');
   }
-  private async dispatch(revision: RepairRevision, actorId?: string): Promise<void> {
+  private async dispatch(revision: RepairRevision, actorId?: string, unclaimedOnly = false): Promise<void> {
     if (!this.execution || revision.phase !== 'drafting') return;
-    // Validate stored originals, but never put them back into the AIS parameters.
-    await repairStage('dispatch_materials', () => new RepairMaterialRepository(this.db).expand(revision.input));
     const executionInput=revision.input;
-    this.requireMaterialDelivery(executionInput);
+    const validateMaterials = async (db: IDatabase) => {
+      // Validate stored originals, but never put them back into the AIS parameters.
+      await repairStage('dispatch_materials', () => new RepairMaterialRepository(db).expand(executionInput));
+      this.requireMaterialDelivery(executionInput);
+    };
+    if (!unclaimedOnly) await validateMaterials(this.db);
     const executionId = randomUUID();
     const claimed = await this.tx(async tx => {
       const current = await new RepairBatchRepository(tx).getRevision(revision.workflowId, revision.taskId, revision.revision);
       if (current?.phase !== 'drafting') return false;
-      const claim=await new RepairTaskRepository(tx).claimDispatch(revision.taskId, revision.revision, executionId);
+      const tasks = new RepairTaskRepository(tx);
+      if (unclaimedOnly) {
+        if (!(await tasks.lockUnclaimedDispatch(revision.taskId, revision.revision))) return false;
+        await validateMaterials(tx);
+      }
+      const claim=await tasks.claimDispatch(revision.taskId, revision.revision, executionId);
       if(!claim)return false;
       const materialAccess=executionInput.materials?await new RepairMaterialDownload(tx).issue(executionInput,claim):undefined;
       return {...claim,materialAccess};
@@ -931,6 +944,6 @@ class WorkflowRepairWorkbench implements RepairWorkbenchService {
 }
 
 export function createRepairWorkbenchService(db: IDatabase, sourcePort: RepairSourcePort, executionPort?: RepairExecutionPort, proposals?: ProposalCoordinator,
-  onCompleted?: (tx: IDatabase, revision: RepairRevision) => Promise<void>): RepairWorkbenchService & { report(input: TrustedRepairReport): Promise<RepairRevision>; proposalSnapshot(workflowId: string): Promise<import('./repair-proposal-integration.js').ProposalSnapshot>; retryProposalIntegration(workflowId: string): Promise<void> } {
+  onCompleted?: (tx: IDatabase, revision: RepairRevision) => Promise<void>): RepairWorkbenchService & Required<Pick<RepairWorkbenchService, 'createReviewed'>> & { report(input: TrustedRepairReport): Promise<RepairRevision>; proposalSnapshot(workflowId: string): Promise<import('./repair-proposal-integration.js').ProposalSnapshot>; retryProposalIntegration(workflowId: string): Promise<void> } {
   return new WorkflowRepairWorkbench(db, sourcePort, executionPort, proposals, onCompleted);
 }

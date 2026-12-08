@@ -54,6 +54,25 @@ Only workflow creation writes the initial permission grant. Editing through an
 inherited grant does not create a permanent user grant. Removing a collaborator
 therefore removes inherited access while preserving separately assigned grants.
 
+## Facade write throttling
+
+`POST /api/facades`, `PUT /api/facades/:command`, and
+`DELETE /api/facades/:command` share a budget of 30 attempts per 60 seconds
+per verified actor, local to each router instance. Attempts that reach the
+limiter count even if the handler rejects them. The host should supply the
+already-verified actor ID through the `resolveVerifiedActorId` callback to
+`createFacadesRouter`. In the absence of a verified actor, the limiter groups
+requests by the socket peer IP (IPv6 subnet), not forwarded IP headers or
+claimed user IDs. Unverified callers behind the same proxy share a budget.
+
+Write responses include `RateLimit` and `RateLimit-Policy`. Once the budget is
+exhausted, the router responds before its workflow ACL checks or database work:
+`429 Too Many Requests` with `Retry-After` in seconds and a JSON object with
+`error: "Too Many Requests"` and a `message`. This does not change authorization
+or response bodies for other statuses, and GET does not consume the budget. The
+router limit does not cover authentication, authorization, or body parsing already
+performed upstream by the host; use ingress limits for that work.
+
 ## Cloning exact Bot grants
 
 The backend-facing Clone route preserves its HTTP contract and merges exact Bot
@@ -87,3 +106,16 @@ runtime execution. Host-specific read-only compositions must authenticate before
 reading and confine any permissive policy to documented read endpoints. Secret
 configuration, permission administration, and runtime scopes are not implicitly
 part of workflow viewing.
+
+## Space-bound workflow discovery
+
+`GET /api/workflows/space-accessible?spaceId=...` is a separate, stricter list
+contract for the Task Escort workspace picker. The host verifies the current
+user and live space membership, supplies readable Bots in that space, and the
+workflow reader selects readable grants to those exact Bots before pagination.
+Personal/all-Bot grants alone do not establish a space association; platform
+administrators do not bypass the space boundary. This endpoint neither expands
+execution/edit permissions nor changes the legacy list behavior above. Each page
+returns a full live collection revision; callers repeat it on subsequent pages,
+and a changed collection returns `409 COLLECTION_CHANGED` rather than serving
+a stale authorization snapshot.
