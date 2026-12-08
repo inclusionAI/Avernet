@@ -793,6 +793,31 @@ describe('Coding Bot 会话归属按 sessionId 解析', () => {
     expect(result.current.readonly.session).toBeNull();
   });
 
+  it.each(['legacy-session-id', 'user:202:session:shared:agent:coding-bot'])(
+    'reclassifies Coding links for the recipient and ignores stale friend hints: %s',
+    (sessionId) => {
+      const { result, rerender } = renderHook(
+        ({ userId }) => useConversationSelection({ userId, managedBots: [codingView], friendBots: [], hydrated: true }),
+        { initialProps: { userId: 'anonymous' } },
+      );
+      act(() => result.current.onRouteSelection({
+        section: 'team', botId: codingBot.botId, origin: 'mine', friendUserId: 'stale', sessionId,
+      }));
+      expect(useConversationStore.getState().selectedSessionId).toBe(sessionId);
+      act(() => rerender({ userId: '101' }));
+      expect(useConversationStore.getState()).toMatchObject({
+        selectedOrigin: 'others', selectedSessionId: sessionId,
+        selectedFriendUserId: sessionId === 'legacy-session-id' ? null : '202',
+      });
+      // The same URL belongs in mine when opened by its creator, regardless of the sender's origin hint.
+      act(() => rerender({ userId: '202' }));
+      expect(useConversationStore.getState()).toMatchObject({
+        selectedOrigin: sessionId === 'legacy-session-id' ? 'others' : 'mine',
+        selectedFriendUserId: null,
+      });
+    },
+  );
+
   it('目录与用户身份到达后修复老分享链接错误的 origin=mine', () => {
     const sessionId = 'user:202:session:shared:agent:coding-bot';
     const initialProps = {

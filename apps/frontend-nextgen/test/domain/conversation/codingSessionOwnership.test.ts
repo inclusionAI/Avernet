@@ -7,6 +7,24 @@ import {
 } from '@/domain/conversation/codingSessionOwnership';
 
 describe('codingSessionOwnership', () => {
+  it.each(['', ' ', 'anonymous', ' ANONYMOUS '])('defers ordinary deep links for unavailable identity %s', (userId) => {
+    expect(resolveCodingSessionOrigin('legacy-session-id', userId)).toBeNull();
+    expect(resolveCodingSessionOrigin('user:101:session:s:agent:bot', userId)).toBeNull();
+  });
+
+  it.each(['', '   ', null, undefined])('does not classify a missing session %s', (sessionId) => {
+    expect(resolveCodingSessionOrigin(sessionId, '101')).toBeNull();
+  });
+
+  it.each([
+    ['bcs-cli:default:101:abc', 'others'],
+    ['user:101:session:s:agent:member-task', 'collab'],
+    ['user:Alice:session:s:agent:bot', 'mine'],
+  ] as const)('keeps special formats and case normalization for %s', (sessionId, origin) => {
+    expect(codingSessionOriginOf(sessionId, ' alice ')).toBe(origin);
+    expect(resolveCodingSessionOrigin(sessionId, ' alice ')).toBe(origin);
+  });
+
   it.each([
     ['user:382716:session:uuid:agent:bot', '382716'],
     ['agent:main:session:uuid:user:100000', '100000'],
@@ -32,8 +50,8 @@ describe('codingSessionOwnership', () => {
     expect(resolveCodingSessionOrigin('agent:main:session:uuid:user:382716', '382717')).toBe('others');
   });
 
-  it('keeps legacy unrecognized ids in mine but does not force a deep-link source', () => {
-    expect(codingSessionOriginOf('legacy-session-id', '382716')).toBe('mine');
-    expect(resolveCodingSessionOrigin('legacy-session-id', '382716')).toBeNull();
+  it('classifies unknown creators consistently as others', () => {
+    expect(codingSessionOriginOf('legacy-session-id', '382716')).toBe('others');
+    expect(resolveCodingSessionOrigin('legacy-session-id', '382716')).toBe('others');
   });
 });

@@ -35,10 +35,6 @@ export function isSameCodingSessionUserId(left?: string | number | null, right?:
   return Boolean(normalizedLeft && normalizedRight && normalizedLeft === normalizedRight);
 }
 
-/**
- * 列表归类沿用 AIXCoding 的兼容策略：无法从旧 session id 提取创建者时归入 mine，
- * 避免历史会话升级后从用户列表中消失。
- */
 /** relay 创建的协作派发会话；协作身份优先于创建者身份。 */
 export function isCollabCodingSessionId(sessionId: string): boolean {
   return /:agent:member-task$/.test(sessionId);
@@ -49,22 +45,21 @@ function isBcsCliCodingSessionId(sessionId: string): boolean {
   return sessionId.startsWith('bcs-cli:');
 }
 
-export function codingSessionOriginOf(sessionId: string, currentUserId: string): ConversationOrigin {
-  if (isCollabCodingSessionId(sessionId)) return 'collab';
-  if (isBcsCliCodingSessionId(sessionId)) return 'others';
-  const creatorUserId = extractCodingSessionCreatorUserId(sessionId);
-  return !creatorUserId || isSameCodingSessionUserId(creatorUserId, currentUserId) ? 'mine' : 'others';
-}
-
-/** 深链归类无法判断时返回 null，由调用方保留 URL/当前筛选。 */
+/** 未知创建者归 others；空会话或普通会话的登录身份未就绪时暂不决定深链归属。 */
 export function resolveCodingSessionOrigin(
   sessionId?: string | null,
   currentUserId?: string | number | null,
 ): ConversationOrigin | null {
-  if (isCollabCodingSessionId(sessionId ?? '')) return 'collab';
-  if (isBcsCliCodingSessionId(sessionId ?? '')) return 'others';
-  const creatorUserId = extractCodingSessionCreatorUserId(sessionId ?? '');
+  if (!sessionId?.trim()) return null;
+  if (isCollabCodingSessionId(sessionId)) return 'collab';
+  if (isBcsCliCodingSessionId(sessionId)) return 'others';
   const normalizedCurrentUserId = normalizeCodingSessionUserId(currentUserId);
-  if (!creatorUserId || !normalizedCurrentUserId || normalizedCurrentUserId === 'anonymous') return null;
-  return isSameCodingSessionUserId(creatorUserId, currentUserId) ? 'mine' : 'others';
+  if (!normalizedCurrentUserId || normalizedCurrentUserId === 'anonymous') return null;
+  const creatorUserId = extractCodingSessionCreatorUserId(sessionId);
+  return creatorUserId && isSameCodingSessionUserId(creatorUserId, currentUserId) ? 'mine' : 'others';
+}
+
+/** 列表和深链共用判据；只有明确匹配当前身份的创建者才归 mine。 */
+export function codingSessionOriginOf(sessionId: string, currentUserId: string): ConversationOrigin {
+  return resolveCodingSessionOrigin(sessionId, currentUserId) ?? 'others';
 }

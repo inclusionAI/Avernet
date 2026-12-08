@@ -798,3 +798,15 @@ Defaults emitted by a fixed application form are inherited, not manual edits. De
 The run list and summary share verified analysis, rerun, diagnosis, approval and
 deletion flows. See [run action contracts and failure semantics](docs/task-escort-run-actions.md)
 and [editor save/publish boundaries](docs/task-escort-authoring.md).
+
+## Coding session origin and sharing
+
+Coding lists and deep links use the same session-ID classifier: only an identified
+creator matching the current user belongs to mine; unknown creators belong to
+others. Member-task sessions remain collab and BCS-CLI remains others. Identity
+comparison retains case and numeric-leading-zero normalization. Share URL fields
+are unchanged; the receiving user determines origin, not the sender's origin or
+friend hint. Unknown sessions remain accessible through others, subject to existing
+permissions. Ordinary engines and server-side source filtering are unchanged.
+Regression coverage: `codingSessionOwnership.test.ts`, `conversationService.test.ts`,
+`useConversationSessionActions.test.tsx` and `useConversationSelection.test.tsx`.
