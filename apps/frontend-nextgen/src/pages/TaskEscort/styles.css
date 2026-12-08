@@ -73,7 +73,7 @@
   margin: 0 30px;
   padding: 13px 16px;
   border: 1px solid hsl(var(--border));
-  border-radius: 9px;
+  border-radius: var(--radius-lg);
   background: hsl(var(--background));
 }
 .task-escort-workspace .workspace-current-workflow {
@@ -89,7 +89,7 @@
   width: 36px;
   height: 36px;
   flex-shrink: 0;
-  border-radius: 9px;
+  border-radius: var(--radius-lg);
   background: hsl(var(--primary) / 0.07);
   color: hsl(var(--primary));
 }
@@ -193,13 +193,13 @@
   align-items: center;
   padding: 3px;
   border: 1px solid hsl(var(--border));
-  border-radius: 8px;
+  border-radius: var(--radius-lg);
   background: hsl(var(--background));
 }
 .task-escort-workspace .period-picker button {
   height: 26px;
   font-size: 10px;
-  border-radius: 5px;
+  border-radius: var(--radius-md);
   padding: 0 10px;
   color: hsl(var(--muted-foreground));
 }
@@ -210,7 +210,7 @@
 }
 .task-escort-workspace .panel {
   border: 1px solid hsl(var(--border) / 0.8);
-  border-radius: 12px;
+  border-radius: var(--radius-xl);
   background: hsl(var(--card));
   padding: 20px;
   box-shadow: 0 1px 2px hsl(var(--foreground) / 0.025);
@@ -239,14 +239,14 @@
   color: hsl(var(--primary));
 }
 .task-escort-workspace .metric-card {
-  border: 1px solid hsl(var(--border) / 0.85) !important;
+  border: 1px solid hsl(var(--border) / 0.85);
   background: hsl(var(--card));
-  border-radius: 9px !important;
-  transition: border-color 160ms, box-shadow 160ms !important;
+  border-radius: var(--radius-lg);
+  transition: border-color 160ms, box-shadow 160ms;
 }
 .task-escort-workspace .metric-card:hover {
-  border-color: hsl(var(--primary) / 0.35) !important;
-  background: hsl(var(--primary) / 0.02) !important;
+  border-color: hsl(var(--primary) / 0.35);
+  background: hsl(var(--primary) / 0.02);
   box-shadow: 0 4px 12px hsl(var(--primary) / 0.04);
 }
 .task-escort-workspace .chart-wrap {
@@ -346,12 +346,12 @@
 .task-escort-workspace .dag-node {
   position: absolute;
   width: 174px;
-  height: 80px !important;
-  padding: 12px !important;
-  gap: 9px !important;
-  justify-content: flex-start !important;
+  height: 80px;
+  padding: 12px;
+  gap: 9px;
+  justify-content: flex-start;
   box-shadow: 0 2px 5px hsl(var(--foreground) / 0.035);
-  background: hsl(var(--card)) !important;
+  background: hsl(var(--card));
 }
 .task-escort-workspace .dag-node.selected {
   border-color: hsl(var(--primary));
@@ -373,7 +373,7 @@
   width: 80px;
   height: 58px;
   border: 1px solid hsl(var(--border));
-  border-radius: 5px;
+  border-radius: var(--radius-md);
   background: hsl(var(--card));
   opacity: 0.8;
   display: flex;
@@ -386,7 +386,7 @@
   height: 12px;
   border: 1px solid hsl(var(--primary) / 0.35);
   background: hsl(var(--primary) / 0.08);
-  border-radius: 2px;
+  border-radius: var(--radius-sm);
 }
 .task-escort-workspace .yaml-pane {
   flex: 1;
@@ -471,7 +471,7 @@
     max-height: 560px;
   }
   .task-escort-workspace .dag-canvas {
-    zoom: 75% !important;
+    zoom: 75%;
     margin: 0;
   }
   .task-escort-workspace .editor-toolbar > div:last-child {
@@ -502,10 +502,11 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .task-escort-workspace * {
-    animation: none !important;
-    transition: none !important;
-    scroll-behavior: auto !important;
+  /* 用重复类名提升特异性替代强制覆盖标记：0,2,0 仍高于组件单类声明。 */
+  .task-escort-workspace.task-escort-workspace :where(*, *::before, *::after) {
+    animation: none;
+    transition: none;
+    scroll-behavior: auto;
   }
 }
 
