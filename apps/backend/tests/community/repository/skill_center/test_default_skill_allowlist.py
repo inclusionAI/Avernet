@@ -914,11 +914,39 @@ def test_skill_auth_omits_restricted_dependencies_when_bot_cannot_be_resolved(
     auth.apply_permission.assert_not_called()
 
 
-@pytest.mark.parametrize("staff_ids, expected", [((), {2}), (("1234",), {1, 2})])
-def test_skill_set_view_filters_serialized_platform_default(rollout, staff_ids, expected):
+@pytest.mark.parametrize(
+    "entity_id, user_id, peer_owner_id, allowed_staff_id, expected",
+    [
+        pytest.param(BOT["entity_id"], None, "1234", "1234", {1, 2}, id="scoped"),
+        pytest.param(
+            BOT["entity_id"], "1234", "1234", "1234", {1, 2}, id="shared-owner-allowed"
+        ),
+        pytest.param(
+            BOT["entity_id"], "1234", "1234", "5678", {2}, id="shared-owner-filtered"
+        ),
+        pytest.param(
+            BOT["entity_id"], "team_B", "5678", "5678", {1, 2}, id="explicit-peer"
+        ),
+        pytest.param(
+            BOT["entity_id"], "missing", "5678", "1234", {2}, id="explicit-missing"
+        ),
+        pytest.param(None, "1234", "1234", "1234", {2}, id="unscoped-ambiguous"),
+    ],
+)
+def test_skill_set_view_filters_serialized_platform_default(
+    rollout, entity_id, user_id, peer_owner_id, allowed_staff_id, expected
+):
     db, configs, _, ops, _ = rollout
-    _put(ops, staff_ids)
+    _put(ops, (allowed_staff_id,))
     _members(db)
+    with db.orm_session() as session:
+        session.add(
+            BotModel(
+                **(BOT | {"entity_id": "team_B", "owner_id": peer_owner_id}),
+                creator_id="1234",
+                entity_type="team",
+            )
+        )
     service = SkillSetService(
         Mock(),
         SkillSetRepository(db),
@@ -927,14 +955,15 @@ def test_skill_set_view_filters_serialized_platform_default(rollout, staff_ids, 
         Mock(),
         BotRepository(db),
         bot_id=BOT["bot_id"],
-        entity_id=BOT["entity_id"],
+        user_id=entity_id,
+        entity_id=entity_id,
         entity_type="team",
         engine_type=BOT["active_engine"],
         path_factory=Mock(),
         default_skill_allowlist=DefaultSkillAllowlistConfig(configs),
     )
 
-    (default,) = service.get_all_skill_sets_with_skills()
+    (default,) = service.get_all_skill_sets_with_skills(user_id=user_id)
 
     assert default["bolt_id"] == "default"
     assert {int(skill["id"]) for skill in default["skills"]} == expected

@@ -3,7 +3,11 @@
 from typing import Any
 
 from agentclaw.community.core.bot_management.addressing import BotAddressResolver
-from agentclaw.community.core.bot_management.errors import BotAddressNotFoundError
+from agentclaw.community.core.bot_management.errors import (
+    BotAddressConflictError,
+    BotAddressNotFoundError,
+    BotLookupAmbiguousError,
+)
 from agentclaw.community.core.skill_center.default_skill_allowlist import (
     DefaultSkillEligibility,
     UNRESTRICTED,
@@ -80,20 +84,26 @@ class SkillSetRuntimeViews:
         ):
             snapshot = self._default_skill_allowlist.load()
             if snapshot.rules:
+                resolver = BotAddressResolver(self._bot_repo)
+                entity_id = self.entity_id if effective_bolt_id == self.bot_id else None
                 try:
-                    entity_id = (
-                        self.entity_id
-                        if effective_bolt_id == self.bot_id and user_id in (None, self.user_id, self.entity_id)
-                        else None
-                    )
-                    address = BotAddressResolver(self._bot_repo).resolve(
-                        bot_id=effective_bolt_id,
-                        entity_id=entity_id,
-                        legacy_owner_id=effective_user_id,
-                        allow_unique_bot_id=not effective_user_id,
-                    )
+                    try:
+                        address = resolver.resolve(
+                            bot_id=effective_bolt_id,
+                            entity_id=entity_id,
+                            legacy_owner_id=effective_user_id,
+                            allow_unique_bot_id=not effective_user_id,
+                        )
+                    except BotAddressConflictError:
+                        if not entity_id or not user_id:
+                            raise
+                        address = resolver.resolve(
+                            bot_id=effective_bolt_id,
+                            entity_id=None,
+                            legacy_owner_id=user_id,
+                        )
                     staff_id = address.bot.get("owner_id") or ""
-                except BotAddressNotFoundError:
+                except (BotAddressNotFoundError, BotLookupAmbiguousError, BotAddressConflictError):
                     staff_id = ""
                 eligibility = DefaultSkillEligibility(snapshot, staff_id)
 

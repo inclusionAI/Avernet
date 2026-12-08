@@ -477,6 +477,12 @@ caller's entity or owner locator first and fall back to a unique Bot ID when
 the caller has no matching locator. A missing or ambiguous Bot leaves
 restricted dependencies out of the request.
 
+Skill Set views use the scoped Bot entity when the requested Bot ID matches
+the view and accept either its entity or current owner as the caller locator.
+If an explicit caller locator conflicts with that entity, the view tries the
+legacy locator on its own. An unresolved address hides restricted Default
+Skills and keeps unrestricted entries visible.
+
 Reconciliation can plan from an initial policy read. Before writing
 Installations, it locks the Bot and re-reads the policy within the same
 transaction. Explicit Default exclusions, restores, and Direct Skill writes
