@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
 if TYPE_CHECKING:
+    from search_core.api.models import PeerVisibilityFilter
     from search_core.plugin_api.vector_point import VectorPoint
     from search_core.plugin_api.vector_search_hit import VectorSearchHit
 
@@ -14,16 +15,14 @@ class RetrievalIndex(Protocol):
         self,
         vector: list[float],
         limit: int,
-        filters: dict[str, tuple[str, ...]],
-
+        filters: dict[str, tuple[str, ...]] | PeerVisibilityFilter,
     ) -> list[VectorSearchHit]: ...
 
     def keyword_search(
         self,
         query: str,
         limit: int,
-        filters: dict[str, tuple[str, ...]],
-
+        filters: dict[str, tuple[str, ...]] | PeerVisibilityFilter,
     ) -> list[VectorSearchHit]: ...
 
 

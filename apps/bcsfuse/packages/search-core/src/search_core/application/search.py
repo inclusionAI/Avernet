@@ -11,6 +11,7 @@ from search_core.api.errors import UnsupportedSearchOption
 from search_core.api.models import (
     EffectiveRetrieval,
     EffectiveSearch,
+    PeerVisibilityFilter,
     RetrievalRequest,
     SearchCommand,
     SearchResult,
@@ -47,6 +48,7 @@ def _log_filters(filters, allowed):
 @dataclass(frozen=True)
 class CatalogSearchCommand(SearchCommand):
     retrieval: dict[str, bool] = field(default_factory=dict)
+    peer_ids: tuple[str, ...] | None = None
 
 
 class CatalogSearchApplication:
@@ -246,7 +248,16 @@ class CatalogSearchApplication:
         return await self._execute(command)
 
     async def _execute(self, command):
-        request = RetrievalRequest(command.query, command.limit, dict(command.filters))
+        peers = command.peer_ids if isinstance(command, CatalogSearchCommand) else None
+        request = RetrievalRequest(
+            command.query,
+            command.limit,
+            dict(command.filters),
+            frozenset(peers) if peers is not None else None,
+        )
+        constraints = request.index_filters
+        if isinstance(constraints, PeerVisibilityFilter) and constraints.matches_nothing:
+            return SearchResult()
         result = await self._retrieval.retrieve(request)
         if (
             command.operation == "search"

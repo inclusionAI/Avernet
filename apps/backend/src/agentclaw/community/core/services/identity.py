@@ -64,8 +64,14 @@ REFERENCE_SECTION_END_MARKER = "<!-- REFERENCE_FILES_SECTION_END -->"
 # what a resources clear never touches — defined there so the two rules cannot drift apart.
 VALID_IDENTITY_FILES = set(IDENTITY_FILE_NAMES)
 
-# claude_code engine 支持的 identity 文件（仅 CLAUDE.md）。
-CLAUDE_CODE_IDENTITY_FILES = {"CLAUDE.md"}
+# claude_code engine 支持的 identity 文件。
+#
+# ``AGENTS.md`` joined ``CLAUDE.md`` rather than replacing it: a swarm agent built
+# from an expert declares AGENTS.md (self-contained, no repository source), while
+# expert creation keeps emitting CLAUDE.md. Both are addressed by the container
+# (``identity_addressing._AICODING_RUNTIME_IDENTITY_PATHS``), and the set is
+# additive so no stored document became illegal.
+CLAUDE_CODE_IDENTITY_FILES = {"CLAUDE.md", "AGENTS.md"}
 
 # Reference files that need to be synced to AGENTS.md for openclaw visibility.
 REFERENCE_FILES = {"RULES.md", "OKR.md", "SAFETY.md", "OUTPUT.md"}

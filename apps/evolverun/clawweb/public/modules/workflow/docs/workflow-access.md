@@ -107,6 +107,28 @@ reading and confine any permissive policy to documented read endpoints. Secret
 configuration, permission administration, and runtime scopes are not implicitly
 part of workflow viewing.
 
+## Platform administrator management access
+
+An authenticated platform administrator (`isAdmin === true`) may manage any
+workflow's settings without a separate workflow edit grant. The effective-access endpoint
+`GET /api/workflows/:workflowId/access` must include this administrator bypass
+when reporting `canView` and `canEdit`; it must not require an ACL row for the
+administrator or create one as a side effect.
+
+The workflow management page shows Permissions, Commands, Automation,
+Notifications, and Callbacks when the current user's `isAdmin` flag is exactly
+`true` **or** the workflow access response grants `canEdit`. A workflow-level
+negative, loading, or failed access response must not hide these settings from
+an administrator. Non-administrators still need workflow edit permission;
+module-specific administrator roles alone do not bypass that requirement.
+`isSuperAdmin` alone is not a substitute for the workflow administrator flag.
+
+This browser check controls presentation only. Every settings API request must
+still pass server-side authorization, including the administrator bypass. Do not
+replace request authentication with client-supplied role flags. Lifecycle operations
+retain their existing authorization and safety policies. This rule does not change
+the space-membership boundary described below.
+
 ## Space-bound workflow discovery
 
 `GET /api/workflows/space-accessible?spaceId=...` is a separate, stricter list

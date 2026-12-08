@@ -6,8 +6,8 @@
 
 | App | Diff Trigger | Subsystem Feature Map | Counts (`ready / draft / retired`) |
 |---|---|---|---|
-| **baas** | `apps/baas/**` | [baas Feature Map](apps/baas/tests/e2e/FEATURE-MAP.md) | 10 / 1 / 0 |
-| **backend** | `apps/backend/**` | [backend Feature Map](apps/backend/tests/e2e/FEATURE-MAP.md) | 112 / 0 / 0 |
+| **baas** | `apps/baas/**` | [baas Feature Map](apps/baas/tests/e2e/FEATURE-MAP.md) |
+| **backend** | `apps/backend/**` | [backend Feature Map](apps/backend/tests/e2e/FEATURE-MAP.md) |
 
 ## Existing E2E Suites (Pending Code-First Indexing)
 

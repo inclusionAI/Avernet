@@ -129,10 +129,19 @@ def render_app_feature_map(app: str, cases: list[DiscoveredCase], manual_drafts:
 
 
 def render_root_feature_map(cases: list[DiscoveredCase]) -> str:
-    """Render root FEATURE-MAP.md aligned with CONTEXT-MAP.md."""
-    by_app: dict[str, list[DiscoveredCase]] = {}
-    for c in cases:
-        by_app.setdefault(c.app, []).append(c)
+    """Render root FEATURE-MAP.md aligned with CONTEXT-MAP.md.
+
+    The index names the apps that have Code-First cases and where their maps
+    live. It deliberately carries **no counts**: a per-app total is derived from
+    the submap, and putting it here made every added case rewrite this root file
+    — a file owned by a repository-wide CODEOWNERS fallback rather than by the
+    app whose case changed. One team adding an E2E case then pulled reviewers
+    from every other team over a number they could already read one link away.
+
+    The counts live in each app's own map, next to the cases they summarise, so
+    the people who change them are the people who own them.
+    """
+    apps = sorted({c.app for c in cases})
 
     lines = [
         "# Avernet E2E Feature Map",
@@ -141,17 +150,13 @@ def render_root_feature_map(cases: list[DiscoveredCase]) -> str:
         "",
         "## Code-First Subsystem Index",
         "",
-        "| App | Diff Trigger | Subsystem Feature Map | Counts (`ready / draft / retired`) |",
-        "|---|---|---|---|",
+        "| App | Diff Trigger | Subsystem Feature Map |",
+        "|---|---|---|",
     ]
-    for app in sorted(by_app):
-        app_cases = by_app[app]
-        ready_n = sum(1 for c in app_cases if c.state == "ready")
-        draft_n = sum(1 for c in app_cases if c.state == "draft")
-        retired_n = sum(1 for c in app_cases if c.state == "retired")
+    for app in apps:
         triggers = f"`apps/{app}/**`"
         submap = f"[{app} Feature Map](apps/{app}/tests/e2e/FEATURE-MAP.md)"
-        lines.append(f"| **{app}** | {triggers} | {submap} | {ready_n} / {draft_n} / {retired_n} |")
+        lines.append(f"| **{app}** | {triggers} | {submap} |")
 
     lines.extend(
         [

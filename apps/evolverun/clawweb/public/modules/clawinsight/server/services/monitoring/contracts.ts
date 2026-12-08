@@ -14,7 +14,10 @@ export type Engine = "OC" | "TE";
 export type Decision = "ALERT" | "PASS" | "UNRESOLVED";
 export type CheckStatus = "HEALTHY" | "ERROR" | "UNKNOWN" | "PAUSED";
 export type MonitoringBot = { botId: string; engine: Engine };
-export type DiagnosticExt = { usage: { input_tokens: number | null; output_tokens: number | null } };
+export type DiagnosticExt = {
+  usage: { input_tokens: number | null; output_tokens: number | null };
+  context?: { input_chars: number | null };
+};
 type DiagnosisFields = {
   eventId: string;
   diagnosisId: string;

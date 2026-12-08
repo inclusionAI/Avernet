@@ -176,3 +176,33 @@ describe('useBotHealthCheck 轮询', () => {
     expect(toast.error).toHaveBeenCalledWith('配置文件读取失败');
   });
 });
+
+describe('补丁预览与确认', () => {
+  const patch = { patch_id: 17, name: 'TOOLS.md', description: null, is_applied: false };
+
+  test('取消预览后忽略迟到的响应，不能应用补丁', async () => {
+    (botHealthCheckService.load as jest.Mock).mockResolvedValue(completedSummary);
+    let finish!: (value: unknown) => void;
+    (botHealthCheckService.previewPatch as jest.Mock).mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    const { result } = renderHook(() => useBotHealthCheck());
+    await act(async () => result.current.openHealthCheck(target));
+    act(() => { void result.current.openPatchFix(patch); });
+    expect(result.current.previewLoading).toBe(true);
+    expect(await result.current.confirmPatchFix()).toBe(false);
+    act(() => result.current.closePatchFix());
+    await act(async () => finish({ operations: [{ target: 'TOOLS.md' }] }));
+    expect(result.current.patchFix).toBeNull();
+    expect(botHealthCheckService.applyPatch).not.toHaveBeenCalled();
+  });
+
+  test('预览失败时显示错误，禁止确认', async () => {
+    (botHealthCheckService.load as jest.Mock).mockResolvedValue(completedSummary);
+    (botHealthCheckService.previewPatch as jest.Mock).mockRejectedValueOnce(new Error('补丁不存在'));
+    const { result } = renderHook(() => useBotHealthCheck());
+    await act(async () => result.current.openHealthCheck(target));
+    await act(async () => result.current.openPatchFix(patch));
+    expect(result.current.patchFix?.error).toBe('补丁不存在');
+    expect(await result.current.confirmPatchFix()).toBe(false);
+    expect(botHealthCheckService.applyPatch).not.toHaveBeenCalled();
+  });
+});

@@ -326,14 +326,15 @@ describe('botHealthCheckService patch fix contract', () => {
       success: true,
       bot_id: 'b1',
       risk_level: 'low',
-      final_content: '# AGENTS.md',
-      operations: [],
+      final_content: '# TOOLS.md',
+      operations: [{ op: 'update_md', target: 'TOOLS.md', diff: '+新增工具' }],
     });
     (applyHarnessPatch as jest.Mock).mockReset().mockResolvedValue({ success: true });
   });
 
-  test('previewPatch calls harness preview with AGENTS.md and the patch id', async () => {
-    await botHealthCheckService.previewPatch(target, '1001');
+  test('previews the selected patch using its own target file', async () => {
+    const preview = await botHealthCheckService.previewPatch(target, '1001');
+    expect(preview.operations[0]).toMatchObject({ target: 'TOOLS.md', diff: '+新增工具' });
 
     expect(previewHarnessPatch).toHaveBeenCalledWith({
       botId: 'b1',
@@ -341,7 +342,6 @@ describe('botHealthCheckService patch fix contract', () => {
       data: {
         entity_type: 'staff',
         entity_id: 'e1',
-        file_type: 'AGENTS.md',
         patch_id_list: [1001],
       },
     });

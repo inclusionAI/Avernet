@@ -285,10 +285,13 @@ _NO_USER_DIMENSION = {
     ("post", "/openapi/v1/bots/{bot_id}/service-envs/{publication_id}/env-publish"),
     ("get", "/openapi/v1/bots/service-envs/env-publish/{baas_publish_id}/progress"),
     ("post", "/openapi/v1/bots/service-envs/{bot_uuid}/env-teardown"),
-    # Expert discovery is tenant-wide, selected by the verified principal.
+    # Expert discovery is tenant-wide, selected by the verified principal. The
+    # expert manifest export is the same read: it describes a catalogue row and
+    # acts as no user, so it has no user axis either.
     ("get", f"{PUBLIC_API_PREFIX}/experts"),
     ("get", f"{PUBLIC_API_PREFIX}/experts/categories"),
     ("get", f"{PUBLIC_API_PREFIX}/experts/{{expert_id}}"),
+    ("post", f"{PUBLIC_API_PREFIX}/experts/{{expert_id}}/config-manifest/export"),
     # The Bot overview carries only non-user data, identical for every caller.
     ("get", f"{PUBLIC_API_PREFIX}/bots/{{bot_id}}/overview"),
     # The minimal classification is tenant-wide, not owner-scoped.
@@ -726,7 +729,7 @@ _LOGS_PREFIX = f"{PUBLIC_API_PREFIX}/bots/logs"
 # (GET .../can-rollback, POST .../rollback) each address their Bot in the path
 # and are user-scoped: path 241 -> 243.
 # RSI and scoped Genome operations, including Owner review: path 243 -> 257.
-_BOT_ID_PLACEMENT = {"path": 257, "query": 2, "none": 201}
+_BOT_ID_PLACEMENT = {"path": 257, "query": 2, "none": 202}
 
 
 def _schema() -> dict:
