@@ -11,6 +11,25 @@ list. Notification evidence is not a second archive panel. The host writes it to
 the existing `run_logs` table; the normal archive API reads those same records.
 There are no new tables, columns, migrations, or separate notification outboxes.
 
+## Workflow DingTalk configuration
+
+The existing editor API is `/api/workflows/:workflowId/notification-config`.
+TeamClaw reads it with `?projection=management`: the response contains
+`hasSecret` (a boolean) but never `appSecret`. The existing native
+ClawWeb read without the projection keeps its legacy response shape.
+
+The PUT request requires a real `appSecret` for a new configuration or one with
+no stored secret. On edits, omit the field to keep the stored value; a provided
+value must be non-blank and cannot be a display mask. Omission does not copy the
+secret out of the database and write it back. The PUT response never includes it.
+
+Omitted `notifyOn` writes SQL `NULL` (legacy failure subscriptions). An explicit
+`[]` is stored as `[]` and returned separately from `null` in the management
+projection; non-empty arrays are saved with their selected lifecycle events.
+This is a settings persistence distinction, not a guarantee that every running
+engine disables delivery for `[]`: ClawMind's current DB loader still falls
+back to legacy failure notifications when its persisted list is empty.
+
 ## Evidence and status
 
 Each event uses `source=dingtalk-delivery` and a bounded, sanitized JSON
