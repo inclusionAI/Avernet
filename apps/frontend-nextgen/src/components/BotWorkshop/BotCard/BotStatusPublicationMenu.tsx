@@ -19,7 +19,7 @@ interface Props {
   children: ReactNode;
   onPublicationChanged?: () => Promise<void>;
   onPublicationGateBlocked?: (bot: BotDomain) => void;
-  onViewPublishProgress?: (bot: BotDomain, publicationId: number) => void;
+  onViewPublishProgress?: (bot: BotDomain, publicationId: number, version?: number) => void;
 }
 
 /** 状态下拉直接提供当前版本可执行的操作，确认后调用原生命周期接口。 */
@@ -64,6 +64,8 @@ export function BotStatusPublicationMenu({
     Boolean(onViewPublishProgress) &&
     !menu.loading;
   const targetPublicationId = menu.items[0]?.publicationId;
+  // 发布单号与该发布单对应的服务 Bot 版本号(v2/v3)是两个量:Modal 头部「版本」展示后者。
+  const targetPublicationVersion = menu.items[0]?.version;
   return (
     <div className="inline-flex" onClick={(event) => event.stopPropagation()}>
       <Popover open={open} onOpenChange={setOpen}>
@@ -112,7 +114,7 @@ export function BotStatusPublicationMenu({
               onClick={() => {
                 cancelClose();
                 setOpen(false);
-                onViewPublishProgress?.(bot, targetPublicationId);
+                onViewPublishProgress?.(bot, targetPublicationId, targetPublicationVersion);
               }}
             >
               查看发布单

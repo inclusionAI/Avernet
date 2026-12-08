@@ -13,7 +13,7 @@ export interface BotStatusCellProps {
   onToggleProgress?: () => void;
   onPublicationChanged?: () => Promise<void>;
   onPublicationGateBlocked?: (bot: BotDomain) => void;
-  onViewPublishProgress?: (bot: BotDomain, publicationId: number) => void;
+  onViewPublishProgress?: (bot: BotDomain, publicationId: number, version?: number) => void;
 }
 
 /**
