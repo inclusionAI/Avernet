@@ -578,6 +578,20 @@ editor retains its 72px compact rail and mobile retains horizontal navigation
 without a resize handle. No global selection styles are changed during dragging.
 Regression coverage: [sidebar.test.tsx](test/taskEscortWorkspace/sidebar.test.tsx).
 
+## Coding Bot SessionKey search
+
+Managed/team AgentCoding ordinary lists (`scope=all`, mine/others/collab) filter
+already-loaded visible rows by trimmed, case-sensitive `sessionId` substring (all matches, not titles). Search
+and clear preserve the underlying list and request revision; ordinary Coding
+list requests omit `session_key`. Explicit load-more retains its existing behavior
+and reapplies the current filter. An unmatched key does not imply the session
+is absent from the runtime. Other engines, friend lists, favorites and archive
+keep their existing behavior. Runtime filtering and pagination are not redesigned.
+
+Regression coverage: [sidebar filters](test/pages/Workspace/Chat/components/ConversationSidebarSessionFilters.test.tsx),
+[request lifecycle](test/pages/Workspace/Chat/hooks/useConversationSessionFilters.test.tsx)
+and [conversation service](test/services/workspace/conversationService.test.ts).
+
 ## AgentCoding creation presentation
 
 The [creation dialog](src/components/BotWorkshop/CreateBotModal/index.tsx) retains

@@ -493,3 +493,70 @@ describe('useConversationSessions session filters', () => {
     expect(toast.success).toHaveBeenCalledWith('会话已创建');
   });
 });
+
+
+describe('AgentCoding loaded-only SessionKey search', () => {
+  const codingBot: ConversationBotView = {
+    ...managedBot,
+    bot: { ...managedBot.bot, isAgentCodingBot: true, engine: 'aicoding' },
+  };
+  const botId = codingBot.bot.botId;
+
+  it.each(['managed', 'team'] as const)('retains %s rows/revision on submit and clear; load-more remains unfiltered', async (section) => {
+    const view = { ...codingBot, section };
+    listManagedSessions
+      .mockResolvedValueOnce(okPage(['Key-A', 'Key-B'], botId, 25))
+      .mockResolvedValueOnce(okPage(['Key-C'], botId, 25));
+    const { result } = renderSessions({ managedBots: [view] });
+    act(() => result.current.toggleBot(botId, section));
+    await waitFor(() => expect(useConversationStore.getState().sessionsByBotId[botId]?.sessions.items).toHaveLength(2));
+    const cache = useConversationStore.getState().sessionsByBotId[botId];
+    const revision = useConversationStore.getState().sessionFilterRevisionByBotId[botId];
+    act(() => useConversationStore.getState().setCodingSessionKeyFilter(botId, ' Key-C '));
+    expect(useConversationStore.getState().sessionKeyByBotId[botId]).toBe('Key-C');
+    expect(useConversationStore.getState().sessionsByBotId[botId]).toBe(cache);
+    expect(useConversationStore.getState().sessionFilterRevisionByBotId[botId]).toBe(revision);
+    expect(listManagedSessions).toHaveBeenCalledTimes(1);
+    await act(async () => result.current.loadMoreSessions(botId, section, 'all'));
+    expect(listManagedSessions).toHaveBeenLastCalledWith(view.bot, '327325', 'all', 2, 10, '');
+    expect(useConversationStore.getState().sessionsByBotId[botId].sessions.items.map((row) => row.sessionId))
+      .toEqual(['Key-A', 'Key-B', 'Key-C']);
+    const loaded = useConversationStore.getState().sessionsByBotId[botId];
+    act(() => useConversationStore.getState().setCodingSessionKeyFilter(botId, ''));
+    expect(useConversationStore.getState().sessionsByBotId[botId]).toBe(loaded);
+    expect(listManagedSessions).toHaveBeenCalledTimes(2);
+  });
+
+  it('accepts an in-flight unfiltered page without restoring an older search', async () => {
+    const pending = deferred();
+    listManagedSessions.mockReturnValueOnce(pending.promise);
+    const { result } = renderSessions({ managedBots: [codingBot] });
+    act(() => result.current.toggleBot(botId, 'managed'));
+    act(() => useConversationStore.getState().setCodingSessionKeyFilter(botId, 'Key-A'));
+    act(() => useConversationStore.getState().setCodingSessionKeyFilter(botId, 'Key-B'));
+    await act(async () => pending.resolve(okPage(['Key-A', 'Key-B'], botId)));
+    expect(listManagedSessions).toHaveBeenCalledTimes(1);
+    expect(useConversationStore.getState().sessionKeyByBotId[botId]).toBe('Key-B');
+    expect(useConversationStore.getState().sessionsByBotId[botId].sessions.items).toHaveLength(2);
+  });
+
+  it.each(['origin', 'instance'] as const)('keeps A→B→A %s stale-response guards during local search', async (kind) => {
+    const old = deferred();
+    const current = deferred();
+    listManagedSessions.mockReturnValueOnce(old.promise).mockResolvedValueOnce(emptyPage).mockReturnValueOnce(current.promise);
+    const { result } = renderSessions({ managedBots: [codingBot] });
+    act(() => result.current.toggleBot(botId, 'managed'));
+    act(() => useConversationStore.getState().setCodingSessionKeyFilter(botId, 'new'));
+    const change = (back: boolean) => {
+      const store = useConversationStore.getState();
+      if (kind === 'origin') store.setManagedBotOrigin(botId, back ? 'mine' : 'others');
+      else store.setBotInstanceSelection(botId, back ? '' : 'instance-B');
+    };
+    await act(async () => change(false));
+    act(() => change(true));
+    await act(async () => current.resolve(okPage(['new'], botId)));
+    await act(async () => old.resolve(okPage(['obsolete'], botId)));
+    expect(useConversationStore.getState().sessionsByBotId[botId].sessions.items.map((row) => row.sessionId)).toEqual(['new']);
+    expect(useConversationStore.getState().sessionKeyByBotId[botId]).toBe('new');
+  });
+});
