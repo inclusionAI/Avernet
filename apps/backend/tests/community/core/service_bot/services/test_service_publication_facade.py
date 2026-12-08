@@ -511,6 +511,53 @@ async def test_rollback_publish_rejects_non_success_publication(deps, monkeypatc
     deps.publish_service.rollback_publish.assert_not_awaited()
 
 
+async def _rollback_with_domain_failure(deps, monkeypatch, failure):
+    """Drive rollback_publish into its try block (SUCCESS record) then raise ``failure``."""
+    monkeypatch.setattr(
+        "agentclaw.community.core.service_bot.services.service_publication_facade.get_current_env",
+        lambda: "dev",
+    )
+    online = record(2, PublishStatus.SUCCESS, version=2)
+    deps.collaborator_service.get_permission_level.return_value = PermissionLevel.ADMIN
+    deps.publish_repo.get_by_id.return_value = online
+    deps.publish_service.rollback_publish = AsyncMock(side_effect=failure)
+    return await deps.facade.rollback_publish("bot-1", 2, actor_id="admin", owner_id="owner")
+
+
+@pytest.mark.asyncio
+async def test_rollback_publish_maps_domain_not_found_to_conflict(deps, monkeypatch):
+    from agentclaw.community.core.service_bot.services.publish_exceptions import (
+        PublishNotFoundError, PublishStatusInvalidError,
+    )
+    for failure in (PublishNotFoundError("gone"), PublishStatusInvalidError("bad state")):
+        with pytest.raises(ServicePublicationConflictError):
+            await _rollback_with_domain_failure(deps, monkeypatch, failure)
+        # Reset for the next iteration so get_by_id.return_value stays single.
+        deps.publish_service.rollback_publish = AsyncMock()
+
+
+@pytest.mark.asyncio
+async def test_rollback_publish_maps_publish_service_error_to_conflict(deps, monkeypatch):
+    from agentclaw.community.core.service_bot.services.publish_exceptions import (
+        BotPublishServiceError,
+    )
+    with pytest.raises(ServicePublicationConflictError):
+        await _rollback_with_domain_failure(
+            deps, monkeypatch, BotPublishServiceError("flip failed")
+        )
+
+
+@pytest.mark.asyncio
+async def test_rollback_publish_maps_flow_service_error_to_upstream(deps, monkeypatch):
+    from agentclaw.community.core.service_bot.services.publish_flow_service import (
+        PublishFlowServiceError,
+    )
+    with pytest.raises(ServiceContainerUpstreamError):
+        await _rollback_with_domain_failure(
+            deps, monkeypatch, PublishFlowServiceError("deploy submit failed")
+        )
+
+
 def test_upgrade_publication_rejects_a_publication_from_another_bot(deps, monkeypatch):
     monkeypatch.setattr(
         "agentclaw.community.core.service_bot.services.service_publication_facade.get_current_env",
