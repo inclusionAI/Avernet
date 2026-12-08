@@ -25,7 +25,6 @@ export interface WorkflowCreateFromSpecInput extends Omit<WorkflowCreationInput,
   spec: WorkflowAuthoringSpec;
 }
 export interface WorkflowCreateFromExistingInput extends WorkflowCreationInput { sourceWorkflowId: string }
-export interface WorkflowCloneCandidate { workflowId: string; title: string; packId: string | null; updatedAt: number }
 export interface WorkflowClonePreview {
   sourceWorkflowId: string; sourcePackId: string; sourceTitle: string; baseCommit: string; scriptCount: number;
 }
