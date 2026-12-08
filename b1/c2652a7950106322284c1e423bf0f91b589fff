@@ -29,6 +29,8 @@ apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session
   s_810cb4c705f267::t_a8a8f9903319dd 7,75
 apps/evolverun/clawweb/public/shared/server/schema-session-recovery-schedule.ts
   s_810cb4c705f267::t_1d9a18412d28e9 26-31,41-50
+apps/evolverun/clawweb/public/modules/clawinsight/server/repositories/repair/session-recovery-maintenance-repository.ts
+  s_810cb4c705f267::t_243dfff3444fdf 77
 ---
 {
   "schema_version": "authorship/3.0.0",
