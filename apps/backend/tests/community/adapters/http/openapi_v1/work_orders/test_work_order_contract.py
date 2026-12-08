@@ -292,7 +292,79 @@ def test_list_work_orders_uses_rejected_friend_status_for_title(
 
     assert response.status_code == 200
     item = response.json()["data"]["items"][0]
-    assert item["title"] == "Bot 好友申请未通过"
+    assert item["title"] == "Bot 好友申请已驳回"
+
+
+@pytest.mark.parametrize(
+    ("event_type", "stored_title"),
+    [
+        (WorkOrderEventType.HUMAN2BOT_FRIEND_REVIEWED, "BOT_FRIEND APPROVED"),
+        (WorkOrderEventType.HUMAN2BOT_FRIEND_REVIEWED, "BOT_FRIEND REJECTED"),
+        (WorkOrderEventType.BOT2BOT_FRIEND_REVIEWED, "BOT_FRIEND APPROVED"),
+        (WorkOrderEventType.BOT2BOT_FRIEND_REVIEWED, "BOT_FRIEND REJECTED"),
+    ],
+)
+def test_friend_reviewed_titles_are_unified_for_both_applicant_kinds(
+    client, work_order_service, event_type, stored_title
+) -> None:
+    rejected = stored_title.endswith("REJECTED")
+    notification = _notification().model_copy(
+        update={"event_type": event_type, "title": stored_title}
+    )
+    work_order_service.list_items.return_value = (
+        1,
+        [
+            WorkOrderListItem(
+                work_order=_work_order(
+                    WorkOrderStatus.REJECTED if rejected else WorkOrderStatus.APPROVED
+                ),
+                notification=notification,
+                can_approve=False,
+            )
+        ],
+    )
+
+    response = client.get("/openapi/v1/bots/work-orders")
+
+    assert response.status_code == 200
+    assert response.json()["data"]["items"][0]["title"] == (
+        "Bot 好友申请已驳回" if rejected else "Bot 好友申请已通过"
+    )
+
+
+@pytest.mark.parametrize(
+    "stored_title",
+    ["人机好友申请未通过", "Bot 好友申请未通过", "人机好友申请已通过"],
+)
+def test_historical_friend_notice_titles_are_not_rewritten(
+    client, work_order_service, stored_title
+) -> None:
+    """Existing rows keep their persisted copy so old/new wording can coexist."""
+
+    rejected = stored_title.endswith("未通过")
+    notification = _notification().model_copy(
+        update={
+            "event_type": WorkOrderEventType.HUMAN2BOT_FRIEND_REVIEWED,
+            "title": stored_title,
+        }
+    )
+    work_order_service.list_items.return_value = (
+        1,
+        [
+            WorkOrderListItem(
+                work_order=_work_order(
+                    WorkOrderStatus.REJECTED if rejected else WorkOrderStatus.APPROVED
+                ),
+                notification=notification,
+                can_approve=False,
+            )
+        ],
+    )
+
+    response = client.get("/openapi/v1/bots/work-orders")
+
+    assert response.status_code == 200
+    assert response.json()["data"]["items"][0]["title"] == stored_title
 
 
 def test_get_work_order_maps_nested_content(client, work_order_service):

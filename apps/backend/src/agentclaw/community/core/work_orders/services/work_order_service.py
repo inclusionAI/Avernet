@@ -58,7 +58,6 @@ from agentclaw.community.core.work_orders.models import (
     WorkOrderDetail,
     WorkOrderEventType,
     WorkOrderItemType,
-    WorkOrderMessageContent,
     WorkOrderTitleKey,
     WorkOrderQueryType,
     WorkOrderStatus,
@@ -66,7 +65,6 @@ from agentclaw.community.core.work_orders.models import (
     WorkOrderEventCreatedResult,
     WorkOrderEventStatus,
     SYSTEM_REVIEWER_USER_ID,
-    skill_collaborator_applicant_display,
 )
 from agentclaw.community.core.work_orders.protocols import (
     SkillCollaboratorApprovalHandlerProtocol,
@@ -74,10 +72,8 @@ from agentclaw.community.core.work_orders.protocols import (
 from agentclaw.community.log import get_logger
 from agentclaw.community.plugin_api.staff_dept import (
     StaffDeptPlugin,
-    StaffProfileLookupError,
 )
 from agentclaw.community.utils.env_utils import get_current_env
-from agentclaw.community.utils.work_no import normalize_work_no_for_lookup
 from agentclaw.community.core.work_orders.services.notification_service import (
     WorkOrderNotificationService as WorkOrderNotificationService,
 )
@@ -97,25 +93,11 @@ from agentclaw.community.utils.avernet_tenant import get_current_avernet_tenant
 from agentclaw.community.core.work_orders.services.work_order_presentation import (
     WorkOrderPresentationRefresher,
     _business_data,
+    parse_applicant_bot_id,
+    parse_target_bot_id,
 )
 
 logger = get_logger()
-
-
-def _parse_applicant_bot_id(biz_data: str | None) -> str | None:
-    """Extract the applicant bot id from a Bot-Bot friend request biz_data."""
-    if not biz_data:
-        return None
-    try:
-        data = json.loads(biz_data)
-    except (TypeError, json.JSONDecodeError):
-        return None
-    if not isinstance(data, dict):
-        return None
-    applicant = data.get("applicant_actor_id")
-    if isinstance(applicant, str) and applicant:
-        return applicant
-    return None
 
 
 class WorkOrderService(WorkOrderServiceProtocol):
@@ -582,24 +564,27 @@ class WorkOrderService(WorkOrderServiceProtocol):
             reviewer_display_name = self._get_reviewer_name(
                 reviewer_user_id=actor_id
             )
-            target_bot_id = context.work_order.biz_id
+            target_bot_id = (
+                parse_target_bot_id(context.work_order.biz_data)
+                or context.work_order.biz_id
+            )
             if target_bot_id:
                 target_bot_name = self._resolve_bot_display_name(target_bot_id)
             try:
                 source_event = WorkOrderEventType(source_event_type)
             except (TypeError, ValueError):
                 source_event = None
-            if source_event is WorkOrderEventType.HUMAN2BOT_FRIEND_APPLIED:
-                applicant_identity = self._get_applicant_name(
-                    applicant_user_id=context.work_order.applicant_user_id
-                )
-            elif source_event is WorkOrderEventType.BOT2BOT_FRIEND_APPLIED:
-                applicant_bot_id = _parse_applicant_bot_id(
+            if source_event is WorkOrderEventType.BOT2BOT_FRIEND_APPLIED:
+                applicant_bot_id = parse_applicant_bot_id(
                     context.work_order.biz_data
                 )
                 if applicant_bot_id:
-                    applicant_identity = self._resolve_bot_display_name(
-                        applicant_bot_id
+                    # Bot names are strong elements: fall back to the
+                    # applicant Bot id, never to the target Bot's biz_id or
+                    # a Human display name.
+                    applicant_identity = (
+                        self._resolve_bot_display_name(applicant_bot_id)
+                        or applicant_bot_id
                     )
         try:
             with execution_phase(
@@ -809,7 +794,10 @@ class WorkOrderService(WorkOrderServiceProtocol):
             return None
         if bot is None:
             return None
-        name = (bot.get("name") or "").strip()
+        # BotRepository.get_by_id returns BotModel.to_dict(), whose display
+        # field is ``bot_name``; keep ``name`` as a tolerant fallback for
+        # other repository shapes used by tests/plugins.
+        name = (bot.get("bot_name") or bot.get("name") or "").strip()
         return name[:128] or None
 
     def list_items(

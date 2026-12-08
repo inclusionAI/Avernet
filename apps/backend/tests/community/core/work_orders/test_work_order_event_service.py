@@ -48,6 +48,7 @@ def test_friend_approval_calls_callback_before_local_persistence() -> None:
     callbacks = MagicMock(spec=WorkOrderDecisionCallbackDispatcher)
     callbacks.requires_callback.return_value = True
     service, repository, _, _, _ = _service(decision_callbacks=callbacks)
+    service._bots.get_by_id.return_value = None
     context = _friend_context()
     repository.get_detail.return_value = _detail().model_copy(
         update={"work_order": context.work_order}
@@ -82,10 +83,6 @@ def test_friend_approval_calls_callback_before_local_persistence() -> None:
         review_remark=None,
         credential=credential,
     )
-    # The bot-repo mock returns a MagicMock for get_by_id → the resolved
-    # "target_bot_name" is a non-None MagicMock.  Match it with ANY (the
-    # assert only cares about *ordering*, not the exact mock value).
-    from unittest.mock import ANY as _ANY
     assert calls.mock_calls.index(
         call.callbacks.dispatch(
             context=context,
@@ -101,13 +98,10 @@ def test_friend_approval_calls_callback_before_local_persistence() -> None:
             review_remark=None,
             env="dev",
             reviewer_display_name=None,
-            target_bot_name=_ANY,
-            applicant_identity=_ANY,
+            target_bot_name=None,
+            applicant_identity=None,
         )
     )
-    # DEBUG
-    import sys
-    print("MOCK_CALLS:", calls.mock_calls, file=sys.stderr)
 
 
 def test_friend_callback_failure_keeps_local_approval_pending() -> None:

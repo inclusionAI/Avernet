@@ -10,6 +10,7 @@ from agentclaw.community.core.repository.implementations.spaces.space import (
 )
 from agentclaw.community.core.repository.implementations.work_orders.work_order import (
     WorkOrderRepository,
+    _friend_result_text,
 )
 from agentclaw.community.core.models.space_skill import SkillGrant
 from agentclaw.community.core.spaces.models import SpaceRole
@@ -587,6 +588,9 @@ def test_friend_approval_context_and_reviewed_event_use_original_applied_event(
         decision=WorkOrderDecision.APPROVED,
         review_remark=None,
         env="dev",
+        reviewer_display_name="审批人-甲",
+        target_bot_name="目标Bot",
+        applicant_identity="申请Bot",
     )
 
     with db.orm_session() as session:
@@ -606,7 +610,9 @@ def test_friend_approval_context_and_reviewed_event_use_original_applied_event(
         )
     assert result.event_type == WorkOrderEventType.BOT2BOT_FRIEND_REVIEWED.value
     assert result.title == "Bot 好友申请已通过"
-    assert json.loads(result.content) == {"text": "你的 Bot 好友申请已通过。"}
+    assert json.loads(result.content) == {
+        "text": "审批人-甲已通过你的 Bot「申请Bot」添加 Bot「目标Bot」为好友的申请。"
+    }
 
 
 def test_friend_rejection_persists_status_specific_content(db) -> None:
@@ -633,6 +639,9 @@ def test_friend_rejection_persists_status_specific_content(db) -> None:
         decision=WorkOrderDecision.REJECTED,
         review_remark="审批备注",
         env="dev",
+        reviewer_display_name="审批人-乙",
+        target_bot_name="目标Bot",
+        applicant_identity="申请Bot",
     )
 
     with db.orm_session() as session:
@@ -651,11 +660,121 @@ def test_friend_rejection_persists_status_specific_content(db) -> None:
             .one()
         )
     assert result.event_type == WorkOrderEventType.BOT2BOT_FRIEND_REVIEWED.value
-    assert result.title == "Bot 好友申请未通过"
+    assert result.title == "Bot 好友申请已驳回"
     assert json.loads(result.content) == {
-        "text": "你的 Bot 好友申请未通过。",
+        "text": (
+            "审批人-乙已驳回你的 Bot「申请Bot」添加 Bot「目标Bot」为好友的申请。"
+            "\n拒绝原因：审批备注"
+        ),
         "review_remark": "审批备注",
     }
+
+
+@pytest.mark.parametrize(
+    (
+        "is_human_friend",
+        "approved",
+        "reviewer_display_name",
+        "applicant_identity",
+        "target_bot_name",
+        "review_remark",
+        "expected",
+    ),
+    [
+        (
+            True,
+            True,
+            "审批人",
+            None,
+            "目标Bot",
+            None,
+            "审批人已通过你添加 Bot「目标Bot」的好友申请。",
+        ),
+        (
+            True,
+            True,
+            None,
+            None,
+            "目标Bot",
+            None,
+            "你添加 Bot「目标Bot」的好友申请已通过。",
+        ),
+        (
+            True,
+            False,
+            "审批人",
+            None,
+            "目标Bot",
+            "不开放",
+            "审批人已驳回你添加 Bot「目标Bot」的好友申请。\n拒绝原因：不开放",
+        ),
+        (
+            True,
+            False,
+            None,
+            None,
+            "目标Bot",
+            None,
+            "你添加 Bot「目标Bot」的好友申请已驳回。",
+        ),
+        (
+            False,
+            True,
+            "审批人",
+            "申请Bot",
+            "目标Bot",
+            None,
+            "审批人已通过你的 Bot「申请Bot」添加 Bot「目标Bot」为好友的申请。",
+        ),
+        (
+            False,
+            True,
+            None,
+            "申请Bot",
+            "目标Bot",
+            None,
+            "你的 Bot「申请Bot」添加 Bot「目标Bot」为好友的申请已通过。",
+        ),
+        (
+            False,
+            False,
+            "审批人",
+            "申请Bot",
+            "目标Bot",
+            "不开放",
+            "审批人已驳回你的 Bot「申请Bot」添加 Bot「目标Bot」为好友的申请。\n拒绝原因：不开放",
+        ),
+        (
+            False,
+            False,
+            None,
+            None,
+            "目标Bot",
+            None,
+            "你添加 Bot「目标Bot」为好友的申请已驳回。",
+        ),
+    ],
+)
+def test_friend_result_text_follows_prd_templates_and_omits_missing_names(
+    is_human_friend,
+    approved,
+    reviewer_display_name,
+    applicant_identity,
+    target_bot_name,
+    review_remark,
+    expected,
+) -> None:
+    assert (
+        _friend_result_text(
+            is_human_friend=is_human_friend,
+            approved=approved,
+            reviewer_display_name=reviewer_display_name,
+            applicant_identity=applicant_identity,
+            target_bot_name=target_bot_name,
+            review_remark=review_remark,
+        )
+        == expected
+    )
 
 
 def test_get_approval_context_rejects_missing_order(db) -> None:

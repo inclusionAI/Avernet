@@ -323,8 +323,10 @@ class WorkOrderMessageTitle(StrEnum):
     SKILL_COLLABORATOR_PENDING = "Skill 共同编辑申请待审批"
     SKILL_COLLABORATOR_APPROVED = "Skill 共同编辑申请已通过"
     SKILL_COLLABORATOR_REJECTED = "Skill 共同编辑申请未通过"
-    HUMAN_FRIEND_APPROVED = "人机好友申请已通过"
-    HUMAN_FRIEND_REJECTED = "人机好友申请已驳回"
+    # Result notices are deliberately unified for Human-Bot and Bot-Bot
+    # friend requests: the product copy is always "Bot 好友申请...".
+    HUMAN_FRIEND_APPROVED = "Bot 好友申请已通过"
+    HUMAN_FRIEND_REJECTED = "Bot 好友申请已驳回"
     BOT_FRIEND_APPROVED = "Bot 好友申请已通过"
     BOT_FRIEND_REJECTED = "Bot 好友申请已驳回"
 
@@ -353,21 +355,22 @@ class WorkOrderMessageContent(StrEnum):
     SKILL_COLLABORATOR_REJECTED = (
         "你共同编辑 Skill「{skill_name}」的申请未通过。拒绝原因：{review_remark}"
     )
+    # PRD v1.1 §3.2.  The reviewer prefix is omitted entirely when the
+    # approver display name cannot be resolved; the repository composes the
+    # degraded variant without rendering an empty label or a raw user id.
     HUMAN_FRIEND_APPROVED = (
-        "审批人 {reviewer_display} 通过了 {applicant_display}"
-        " 对 Bot「{target_bot_name}」的好友申请。"
+        "{approver_name}已通过你添加 Bot「{target_bot_name}」的好友申请。"
     )
     HUMAN_FRIEND_REJECTED = (
-        "审批人 {reviewer_display} 驳回了 {applicant_display}"
-        " 对 Bot「{target_bot_name}」的好友申请。"
+        "{approver_name}已驳回你添加 Bot「{target_bot_name}」的好友申请。"
     )
     BOT_FRIEND_APPROVED = (
-        "审批人 {reviewer_display} 通过了 Bot「{applicant_bot_name}」"
-        " 对 Bot「{target_bot_name}」的好友申请。"
+        "{approver_name}已通过你的 Bot「{applicant_bot_name}」"
+        "添加 Bot「{target_bot_name}」为好友的申请。"
     )
     BOT_FRIEND_REJECTED = (
-        "审批人 {reviewer_display} 驳回了 Bot「{applicant_bot_name}」"
-        " 对 Bot「{target_bot_name}」的好友申请。"
+        "{approver_name}已驳回你的 Bot「{applicant_bot_name}」"
+        "添加 Bot「{target_bot_name}」为好友的申请。"
     )
 
 

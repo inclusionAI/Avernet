@@ -645,6 +645,113 @@ def test_generic_approval_without_handler_preserves_existing_path() -> None:
     repository.process_approval.assert_called_once()
 
 
+def test_bot_friend_approval_uses_biz_data_target_bot_and_applicant_bot_fallback() -> (
+    None
+):
+    """Regression: biz_id is the request id, never the target Bot name."""
+
+    staff_dept = MagicMock(spec=StaffDeptPlugin)
+    staff_dept.get_profile_by_work_no.return_value = StaffProfileInfo(
+        work_no="owner-1", nick_name="审批人"
+    )
+    service, repository, *_ = _service(staff_dept=staff_dept)
+    context = _friend_context(event_type=WorkOrderEventType.BOT2BOT_FRIEND_APPLIED)
+    order = context.work_order.model_copy(
+        update={
+            "biz_id": "request-uuid",
+            "biz_data": json.dumps(
+                {
+                    "request_ids": ["request-uuid"],
+                    "target_bot_id": "bot-target",
+                    "applicant_actor_id": "bot-applicant",
+                }
+            ),
+        }
+    )
+    context = context.model_copy(update={"work_order": order})
+    repository.get_detail.return_value = _detail().model_copy(
+        update={"work_order": order}
+    )
+    repository.get_approval_context.return_value = context
+    expected = WorkOrderReviewResult(
+        work_order_id=11,
+        status=WorkOrderStatus.APPROVED,
+        decision=WorkOrderDecision.APPROVED,
+        reviewer_user_id="owner-1",
+        review_remark=None,
+        reviewed_at=NOW,
+    )
+    repository.process_approval.return_value = expected
+    service._bots.get_by_id.side_effect = lambda bot_id: (
+        {"bot_name": "目标Bot"} if bot_id == "bot-target" else None
+    )
+
+    assert (
+        service.process_approval(
+            work_order_id=11,
+            actor_id="owner-1",
+            decision=WorkOrderDecision.APPROVED,
+            review_remark=None,
+            callback_credential=WorkOrderCallbackCredential(headers={}),
+        )
+        == expected
+    )
+
+    repository.process_approval.assert_called_once_with(
+        work_order_id=11,
+        reviewer_user_id="owner-1",
+        decision=WorkOrderDecision.APPROVED,
+        review_remark=None,
+        env="dev",
+        reviewer_display_name="审批人",
+        target_bot_name="目标Bot",
+        applicant_identity="bot-applicant",
+    )
+
+
+def test_human_friend_approval_does_not_resolve_or_render_raw_applicant_id() -> None:
+    staff_dept = MagicMock(spec=StaffDeptPlugin)
+    staff_dept.get_profile_by_work_no.return_value = StaffProfileInfo(
+        work_no="owner-1", nick_name="审批人"
+    )
+    service, repository, *_ = _service(staff_dept=staff_dept)
+    context = _friend_context(event_type=WorkOrderEventType.HUMAN2BOT_FRIEND_APPLIED)
+    order = context.work_order.model_copy(
+        update={
+            "biz_id": "request-uuid",
+            "biz_data": json.dumps(
+                {"request_ids": ["request-uuid"], "target_bot_id": "bot-target"}
+            ),
+        }
+    )
+    context = context.model_copy(update={"work_order": order})
+    repository.get_detail.return_value = _detail().model_copy(
+        update={"work_order": order}
+    )
+    repository.get_approval_context.return_value = context
+    repository.process_approval.return_value = MagicMock()
+    service._bots.get_by_id.return_value = {"bot_name": "目标Bot"}
+
+    service.process_approval(
+        work_order_id=11,
+        actor_id="owner-1",
+        decision=WorkOrderDecision.APPROVED,
+        review_remark=None,
+        callback_credential=WorkOrderCallbackCredential(headers={}),
+    )
+
+    repository.process_approval.assert_called_once_with(
+        work_order_id=11,
+        reviewer_user_id="owner-1",
+        decision=WorkOrderDecision.APPROVED,
+        review_remark=None,
+        env="dev",
+        reviewer_display_name="审批人",
+        target_bot_name="目标Bot",
+        applicant_identity=None,
+    )
+
+
 @pytest.mark.parametrize("value", ["x" * 513])
 def test_create_rejects_invalid_reason(value: str) -> None:
     service, repository, _, _, _ = _service()

@@ -582,6 +582,7 @@ impl DbConnectService {
     async fn resolve_bot_owner_name(&self, bot_id: &str) -> Option<String> {
         let config = self.bot_config.get(bot_id, &self.env).await?;
         let owner_id = config.created_by.as_deref()?;
+        let owner_id = owner_id.strip_prefix("human_").unwrap_or(owner_id);
         if owner_id.is_empty() {
             return None;
         }

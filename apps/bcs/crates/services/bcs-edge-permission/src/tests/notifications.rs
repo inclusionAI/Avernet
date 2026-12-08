@@ -136,6 +136,41 @@ use super::*;
         // Approver/recipient = the target bot's owner.
         assert_eq!(events[0].recipient_user_ids, vec!["85020".to_string()]);
     }
+
+    #[tokio::test]
+    async fn bot_to_bot_notification_resolves_applicant_owner_display_name() {
+        let (eg, pp, rq, bc, db) = assemble().await;
+        // Applicant Bot's current owner is 152819; target Bot is owned by 85020.
+        seed_bot(&db, "x:applicant", "protected", "public", "APPROVAL", "online", Some("152819")).await;
+        seed_bot(&db, "x:target", "protected", "public", "APPROVAL", "online", Some("85020")).await;
+        let recorder = RecordingFriendConnectNotificationPort::default();
+        let events = recorder.events.clone();
+        let user_directory: Arc<dyn UserDirectoryPlugin> =
+            Arc::new(FixedNickUserDirectoryPlugin { nick: "王五".to_string() });
+        let svc = DbConnectService::new(
+            eg.clone(),
+            pp.clone(),
+            rq.clone(),
+            bc.clone(),
+            Some(user_directory),
+            Arc::new(recorder),
+            Arc::new(bcs_service_api::NoopFriendAuthSyncPort),
+            "dev".to_string(),
+        );
+
+        svc.create_connect("x:applicant", "x:target", None, None)
+            .await
+            .expect("bot→bot manual pending connect");
+
+        let events = events.lock().await;
+        assert_eq!(events.len(), 1);
+        assert_eq!(
+            events[0].applicant_owner_name.as_deref(),
+            Some("王五"),
+            "Bot-Bot approval cards carry the applicant Bot owner display name"
+        );
+    }
+
     /// Notification transport that always fails, standing in for a backend
     /// work-order API rejection (for example a 401 from the intake endpoint).
     struct FailingFriendConnectNotificationPort;

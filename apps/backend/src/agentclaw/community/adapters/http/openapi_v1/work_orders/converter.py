@@ -45,8 +45,8 @@ _TITLE_BY_BIZ_STATUS = {
     (WorkOrderBizType.SKILL_COLLABORATOR.value, WorkOrderStatus.APPROVED): WorkOrderMessageTitle.SKILL_COLLABORATOR_APPROVED.value,
     (WorkOrderBizType.SKILL_COLLABORATOR.value, WorkOrderStatus.REJECTED): WorkOrderMessageTitle.SKILL_COLLABORATOR_REJECTED.value,
     (WorkOrderBizType.BOT_FRIEND.value, WorkOrderStatus.PENDING): "好友申请待审批",
-    (WorkOrderBizType.BOT_FRIEND.value, WorkOrderStatus.APPROVED): "好友申请已通过",
-    (WorkOrderBizType.BOT_FRIEND.value, WorkOrderStatus.REJECTED): "好友申请未通过",
+    (WorkOrderBizType.BOT_FRIEND.value, WorkOrderStatus.APPROVED): WorkOrderMessageTitle.BOT_FRIEND_APPROVED.value,
+    (WorkOrderBizType.BOT_FRIEND.value, WorkOrderStatus.REJECTED): WorkOrderMessageTitle.BOT_FRIEND_REJECTED.value,
 }
 _SUMMARY_BY_BIZ_TYPE = {
     (WorkOrderBizType.SPACE_JOIN.value, WorkOrderStatus.PENDING): "有新的空间加入申请，请及时处理。",
@@ -59,19 +59,19 @@ _SUMMARY_BY_BIZ_TYPE = {
     (WorkOrderBizType.SKILL_COLLABORATOR.value, WorkOrderStatus.APPROVED): "Skill 共同编辑申请已通过。",
     (WorkOrderBizType.SKILL_COLLABORATOR.value, WorkOrderStatus.REJECTED): "Skill 共同编辑申请未通过。",
     (WorkOrderBizType.BOT_FRIEND.value, WorkOrderStatus.PENDING): "有新的好友申请，请及时处理。",
-    (WorkOrderBizType.BOT_FRIEND.value, WorkOrderStatus.APPROVED): "好友申请已通过。",
-    (WorkOrderBizType.BOT_FRIEND.value, WorkOrderStatus.REJECTED): "好友申请未通过。",
+    (WorkOrderBizType.BOT_FRIEND.value, WorkOrderStatus.APPROVED): "Bot 好友申请已通过。",
+    (WorkOrderBizType.BOT_FRIEND.value, WorkOrderStatus.REJECTED): "Bot 好友申请已驳回。",
 }
 _GENERIC_SUMMARY = "你有一条新的通知"
 _REVIEWED_TITLE_BY_EVENT_STATUS = {
     (
         WorkOrderEventType.HUMAN2BOT_FRIEND_REVIEWED.value,
         WorkOrderStatus.APPROVED,
-    ): WorkOrderMessageTitle.HUMAN_FRIEND_APPROVED.value,
+    ): WorkOrderMessageTitle.BOT_FRIEND_APPROVED.value,
     (
         WorkOrderEventType.HUMAN2BOT_FRIEND_REVIEWED.value,
         WorkOrderStatus.REJECTED,
-    ): WorkOrderMessageTitle.HUMAN_FRIEND_REJECTED.value,
+    ): WorkOrderMessageTitle.BOT_FRIEND_REJECTED.value,
     (
         WorkOrderEventType.BOT2BOT_FRIEND_REVIEWED.value,
         WorkOrderStatus.APPROVED,
@@ -81,6 +81,26 @@ _REVIEWED_TITLE_BY_EVENT_STATUS = {
         WorkOrderStatus.REJECTED,
     ): WorkOrderMessageTitle.BOT_FRIEND_REJECTED.value,
 }
+
+# Historical friend notices are deliberately not migrated (PRD v1.1 §5.2):
+# keep their persisted user-facing title so old and new wording coexist in the
+# "已处理" list.  Internal enum-like values (for example "BOT_FRIEND REJECTED")
+# still flow through the canonical mapping above.
+_HISTORICAL_FRIEND_TITLES = frozenset(
+    {
+        "人机好友申请已通过",
+        "人机好友申请未通过",
+        "Bot 好友申请已通过",
+        "Bot 好友申请未通过",
+        "Bot 好友申请已驳回",
+    }
+)
+_FRIEND_REVIEWED_EVENT_TYPES = frozenset(
+    {
+        WorkOrderEventType.HUMAN2BOT_FRIEND_REVIEWED.value,
+        WorkOrderEventType.BOT2BOT_FRIEND_REVIEWED.value,
+    }
+)
 
 
 def display_title(
@@ -93,7 +113,12 @@ def display_title(
 ) -> str | None:
     """Resolve canonical titles while retaining legacy persisted values."""
 
-    if event_type is not None:
+    if (
+        event_type in _FRIEND_REVIEWED_EVENT_TYPES
+        and stored_title in _HISTORICAL_FRIEND_TITLES
+    ):
+        resolved = stored_title
+    elif event_type is not None:
         reviewed_title = _REVIEWED_TITLE_BY_EVENT_STATUS.get((event_type, status))
         if approval_mode is WorkOrderApprovalMode.AUTO and status is WorkOrderStatus.APPROVED:
             resolved = _TITLE_BY_BIZ_STATUS.get((biz_type or "", status))
