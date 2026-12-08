@@ -297,9 +297,6 @@ impl RelationRepoPort for DbRelationStore {
         Ok(result)
     }
 
-
-
-
     async fn add_relation_edge(&self, caller: &str, target: &str, env: &str) -> ServiceResult<()> {
         self.exec_insert_friend(caller, target, env).await
     }

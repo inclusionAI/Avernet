@@ -124,10 +124,15 @@ done
 INJECTED="$WORK/injected"
 build_tree "$INJECTED"
 stage_fixture "$INJECTED"
-printf 'pub fn drain() { let _ = bcs_db_api::DbPlugin::connect; }\n' \
-  > "$INJECTED/crates/services/bcs-bot/src/lib.rs"
-for cwd in "$REPO_ROOT" "$INJECTED"; do
-  run_case "R10 injected DbPlugin (cwd=$cwd)" fail "$cwd" "$INJECTED/scripts/ci/check-store-boundaries.sh"
+# Suite 1 rejects an extra checker target missing from the fixture. Probe each
+# fixture target independently to also catch the opposite drift (a dropped target).
+for name in "${SERVICE_TARGETS[@]}"; do
+  probe="$INJECTED/crates/services/$name/src/injected.rs"
+  printf 'pub fn drain() { let _ = bcs_db_api::DbPlugin::connect; }\n' > "$probe"
+  for cwd in "$REPO_ROOT" "$INJECTED"; do
+    run_case "R10 injected DbPlugin in $name (cwd=$cwd)" fail "$cwd" "$INJECTED/scripts/ci/check-store-boundaries.sh"
+  done
+  rm "$probe"
 done
 
 # ── Suite 4: missing required protocol test file must FAIL TEST-2 ──────────

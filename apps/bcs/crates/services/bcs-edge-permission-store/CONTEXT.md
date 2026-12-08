@@ -204,7 +204,11 @@ it):
   filtered-then-paginated. Group creation's friend leg batches per anchor at
   the same ceil(candidates/100) bound: 3 protected candidates cost exactly 1
   read; a Human DM through both facades costs 2 reads; Session add-member
-  costs 1–2 reads depending on which anchor hits.
+  accepts one `bot_uuid` per request, not a participant array. It costs 0–3
+  friendship reads: distinct caller, driver and originator, stopping at the first
+  sponsor. There is no per-member loop in this endpoint. A future bulk endpoint
+  must call `find_friend_peers` once per anchor per chunk of remaining targets,
+  not loop over the single-member command.
 - **Creation and decisions**: pending forward/reverse rows commit in one
   transaction; auto-approved creation commits both edge writes, edge-ID reads
   and approved request snapshots in one transaction;
@@ -233,3 +237,7 @@ it):
   among pending rows (at most two candidates per direction). A single clear
   historical pair can be decided; ambiguous history fails without changing
   either request or any edge. No legacy friendship table participates.
+  A rejection/cancellation checks its linked mirror under the same transaction
+  (one bounded read). A previously cancelled/rejected mirror keeps its original
+  audit fields while the pending forward closes. An approved, missing or
+  invalid linked row cannot satisfy that store check.

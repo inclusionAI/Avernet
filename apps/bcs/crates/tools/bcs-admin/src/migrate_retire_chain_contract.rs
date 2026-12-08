@@ -740,6 +740,20 @@ pub async fn verify_retained_collation_friend_exactness(db: Arc<dyn DbPlugin>) -
     assert!(friends.contains("human-good-bot"));
     create_contract::verify_approval_identity_collisions(db.clone(), env).await?;
     create_contract::verify_concurrent_creation(db.clone(), env).await?;
+    create_contract::verify_discovery_join(db.clone()).await?;
+
+    // Exercise the SQL negative decision on a terminal mirror, including its
+    // InnoDB locking read. Neither a rejected forward nor a cancelled mirror grants access.
+    let svc = mysql_service(db.clone(), env, None);
+    for bot in ["partial-a", "partial-b"] { seed_bot(db.as_ref(), env, bot, bot).await?; }
+    let pair = svc.create_connect("partial-a", "partial-b", None, None).await?.request_ids;
+    db.execute(DbStatement::with_params("UPDATE permission_requests SET status='cancelled', decided_by='original' WHERE request_id=?",
+        vec![pair[1].as_str().into()])).await?;
+    let before = svc.get_request(&pair[1]).await?;
+    svc.reject(&pair[0], "receiver", None).await?;
+    assert_eq!(svc.get_request(&pair[0]).await?.status, RequestStatus::Rejected);
+    assert_eq!(svc.get_request(&pair[1]).await?, before);
+    assert!(!grants.has_friend_edge("partial-a", "partial-b", env).await?);
     println!("retire-chain: retained-collation revoke and directed Human friend exactness passed on real MySQL");
     Ok(())
 }

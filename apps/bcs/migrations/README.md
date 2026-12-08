@@ -232,9 +232,11 @@ procedure is
 Execution coverage: SQLite retirement, upgrade/interruption and restart
 behavior run in the committed suite. The full MySQL history chain including
 the 050 tail is exercised by the `BCS_TEST_MYSQL_URL`-gated
-`full_mysql_migration_chain_applies_and_preserves_history` in CI; OceanBase
-is covered by the same migration files but remains environment-verified, not
-locally executed. The legacy ETL/reconciliation and shadow-compare entries
+`full_mysql_migration_chain_applies_and_preserves_history`. Its phase 4 also
+runs Bot Store discovery page/count on real MySQL after restoring retained
+case-insensitive edge/profile collations: case-only and trailing-space Bot IDs
+do not inherit the exact peer's friendship. MySQL results do not substitute
+for running this gate on the deployed OceanBase version. The legacy ETL/reconciliation and shadow-compare entries
 are retired together with the tables; see [etl/README.md](etl/README.md).
 
 ## Bot authority generated columns (MySQL/OceanBase 036)

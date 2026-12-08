@@ -91,7 +91,6 @@ This catalog routes existing repository knowledge into the app framework without
 - [crates/services/bcs-edge-permission-store/CONTEXT.md](../../crates/services/bcs-edge-permission-store/CONTEXT.md)
 - [crates/services/bcs-event-store/CONTEXT.md](../../crates/services/bcs-event-store/CONTEXT.md)
 - [crates/services/bcs-eventing/CONTEXT.md](../../crates/services/bcs-eventing/CONTEXT.md)
-- [crates/services/bcs-friend/CONTEXT.md](../../crates/services/bcs-friend/CONTEXT.md)
 - [crates/services/bcs-fusion/CONTEXT.md](../../crates/services/bcs-fusion/CONTEXT.md)
 - [crates/services/bcs-group/CONTEXT.md](../../crates/services/bcs-group/CONTEXT.md)
 - [crates/services/bcs-interaction/CONTEXT.md](../../crates/services/bcs-interaction/CONTEXT.md)

@@ -513,22 +513,27 @@ impl PermissionRequestRepoPort for DbPermissionRequestStore {
                 }
             }
         } else if let Some(reverse_id) = &command.reverse_request_id {
-            steps.push(bcs_db_api::DbTransactionStep::ExecuteChecked {
-                statement: DbStatement::with_params(
-                    "UPDATE permission_requests SET status = ?, decided_by = ?, decision_reason = ?, \
-                         decided_at = CURRENT_TIMESTAMP, gmt_modified = CURRENT_TIMESTAMP \
-                     WHERE request_id = ? AND env = ? AND request_kind = 'connect' AND status = 'pending' \
-                       AND HEX(created_by) != HEX(from_id)",
-                    vec![
-                        DbValue::from(request_status_str(command.status)), DbValue::from(command.decided_by.as_str()),
-                        match &command.decision_reason {
-                            Some(reason) => DbValue::from(reason.as_str()), None => DbValue::Null,
-                        },
-                        DbValue::from(reverse_id.as_str()), DbValue::from(command.env.as_str()),
-                    ],
-                ),
-                expected_affected_rows: 1,
-            });
+            // A negative decision may close the forward after a partial historical
+            // cancellation. Preserve terminal audit fields; a missing, approved or
+            // user-authored reverse is NOT equivalent to an already closed mirror.
+            let mut params = Vec::new();
+            let predicate = identity_predicate(self.flavor, &[("request_id", reverse_id), ("env", &command.env)], &mut params);
+            let lock = if self.flavor == DbSqlFlavor::Mysql { " FOR UPDATE" } else { "" };
+            let mirror_query = steps.len();
+            steps.push(bcs_db_api::DbTransactionStep::Query(DbStatement::with_params(format!(
+                "SELECT (SELECT id FROM permission_requests WHERE {predicate} AND request_kind='connect' \
+                 AND HEX(created_by) != HEX(from_id) AND status IN ('pending','rejected','cancelled'){lock}) AS id"
+            ), params).with_transaction_u64_columns(["id"])));
+            steps.push(bcs_db_api::DbTransactionStep::Execute(DbStatement::with_transaction_params(
+                "UPDATE permission_requests SET status = ?, decided_by = ?, decision_reason = ?, \
+                     decided_at = CURRENT_TIMESTAMP, gmt_modified = CURRENT_TIMESTAMP WHERE id = ? AND status = 'pending'",
+                vec![
+                    DbValue::from(request_status_str(command.status)).into(),
+                    DbValue::from(command.decided_by.as_str()).into(),
+                    command.decision_reason.as_deref().map(DbValue::from).unwrap_or(DbValue::Null).into(),
+                    bcs_db_api::DbTransactionParam::query_result(mirror_query, 0, "id"),
+                ],
+            )));
         }
 
         let results = self.db.transaction(steps).await.map_err(|err| {

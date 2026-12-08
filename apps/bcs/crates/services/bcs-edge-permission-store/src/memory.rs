@@ -628,10 +628,13 @@ impl PermissionRequestRepoPort for MemoryPermissionRequestStore {
                     request.request_id == *reverse_id
                         && request.env == command.env
                         && request.request_kind == RequestKind::Connect
-                        && request.status == RequestStatus::Pending
                         && request.created_by != request.from_id
-                }).ok_or_else(|| ServiceError::InternalError("generated reverse Connect request is not pending".into()))?;
-                Some(index)
+                }).ok_or_else(|| ServiceError::InternalError("missing generated reverse Connect request".into()))?;
+                match requests[index].status {
+                    RequestStatus::Pending => Some(index),
+                    RequestStatus::Rejected | RequestStatus::Cancelled if !approving => None,
+                    _ => return Err(ServiceError::InternalError("incompatible terminal Connect mirror".into())),
+                }
             }
             None => None,
         };

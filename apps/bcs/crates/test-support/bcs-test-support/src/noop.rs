@@ -759,9 +759,6 @@ impl RelationCoreService for NoopRelationCoreService {
         ))
     }
 
-
-
-
     async fn add_relation_edge(
         &self,
         _caller: &str,

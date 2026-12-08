@@ -462,3 +462,22 @@ async fn memory_create_claim_reuses_the_user_authored_request_in_either_directio
         other => panic!("expected one pending creation, got {other:?}"),
     }
 }
+
+#[tokio::test]
+async fn reject_pending_forward_preserves_already_cancelled_mirror() {
+    let store = MemoryPermissionRequestStore::new();
+    store.insert(request("f", "a", "b")).await.unwrap();
+    let mut mirror = request("r", "b", "a");
+    mirror.created_by = "a".into();
+    mirror.status = RequestStatus::Cancelled;
+    mirror.decided_by = Some("original".into());
+    store.insert(mirror).await.unwrap();
+    let before = store.get("r", ENV).await.unwrap();
+    let outcome = store.decide_connect(ConnectDecisionCommand {
+        request_id: "f".into(), env: ENV.into(), decided_by: "owner-b".into(), decision_reason: None,
+        status: RequestStatus::Rejected, reverse_request_id: Some("r".into()), approval_edges: vec![],
+    }).await.unwrap();
+    assert_eq!(outcome, ConnectDecisionOutcome::Applied { edge_ids: vec![] });
+    assert_eq!(store.get("f", ENV).await.unwrap().status, RequestStatus::Rejected);
+    assert_eq!(store.get("r", ENV).await.unwrap(), before);
+}

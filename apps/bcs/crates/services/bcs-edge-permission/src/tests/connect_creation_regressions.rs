@@ -180,3 +180,23 @@ async fn historical_unlinked_pairs_are_never_matched_by_recency() {
         RequestStatus::Rejected
     );
 }
+
+#[tokio::test]
+async fn reject_pending_forward_preserves_already_cancelled_mirror() {
+    let (db, sync, notices) = bot_friend_fixture().await;
+    let svc = service_on_db(db.clone(), sync, notices);
+    db.execute(DbStatement::new("UPDATE bcs_bots SET friend_check_in_strategy='APPROVAL'")).await.unwrap();
+    let ids = svc.create_connect("atomic:a", "atomic:b", None, None).await.unwrap().request_ids;
+    // Simulate a partial historical decision on the linked mirror. Its audit
+    // fields belong to that decision and must not be overwritten by a reject.
+    db.execute(DbStatement::with_params("UPDATE permission_requests SET status='cancelled', decided_by='original', decision_reason='withdrawn', decided_at=CURRENT_TIMESTAMP WHERE request_id=?", vec![ids[1].as_str().into()])).await.unwrap();
+    let mirror = svc.get_request(&ids[1]).await.unwrap();
+    assert_eq!(svc.get_request(&ids[0]).await.unwrap().status, RequestStatus::Pending);
+    assert!(svc.approve(&ids[0], "owner-b", None).await.is_err());
+    assert_eq!(svc.get_request(&ids[0]).await.unwrap().status, RequestStatus::Pending);
+    svc.reject(&ids[0], "owner-b", Some("declined".into())).await.unwrap();
+    svc.reject(&ids[0], "owner-b", None).await.unwrap();
+    assert_eq!(svc.get_request(&ids[0]).await.unwrap().status, RequestStatus::Rejected);
+    assert_eq!(svc.get_request(&ids[1]).await.unwrap(), mirror);
+    assert!(raw_grant_statuses(&db).await.is_empty());
+}

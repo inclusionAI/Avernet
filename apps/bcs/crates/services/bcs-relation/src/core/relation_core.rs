@@ -74,9 +74,6 @@ impl RelationCoreService for RelationCore {
             .await
     }
 
-
-
-
     async fn add_relation_edge(&self, caller: &str, target: &str, env: &str) -> ServiceResult<()> {
         self.repo.add_relation_edge(caller, target, env).await
     }

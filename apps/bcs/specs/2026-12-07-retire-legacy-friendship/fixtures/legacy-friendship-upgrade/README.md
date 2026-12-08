@@ -18,6 +18,12 @@ actor pair.
 - `generator.rs` — the exact generator source parked for provenance (NOT wired
   into cargo; see "Regenerating" below).
 
+The HTTP upgrade test also inserts one legacy-only accepted friendship (C's
+sender and A's receiver, two protected Bots with different owners) into its
+**temporary copy** before migration 048. Neither directed grant exists. The
+retained roster excludes the peer, and authenticated Group and DM creation
+both deny admission on the friendship check. The captured file is unchanged.
+
 ## Fixture state
 
 | Pair | Bots | Edge state |

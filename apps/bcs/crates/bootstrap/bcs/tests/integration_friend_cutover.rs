@@ -323,6 +323,19 @@ async fn upgraded_database_settles_pre_cutover_request_ids_and_drops_legacy_tabl
         .await
         .expect("pre-upgrade sqlite_master query");
     assert!(!before_legacy.is_empty(), "the fixture must contain the legacy objects");
+    // Overlay a stale approved legacy friendship on the *copy*, retaining
+    // the byte-identical baseline fixture and its original three request cases.
+    // These two protected Bots have different owners and no permission edges.
+    let stale_from = pair_c["from_bot"].as_str().unwrap();
+    let stale_to = pair_a["to_bot"].as_str().unwrap();
+    let (left, right) = if stale_from < stale_to { (stale_from, stale_to) } else { (stale_to, stale_from) };
+    let inserted = db.execute(DbStatement::with_params(
+        "INSERT INTO bcs_friendships (left_bot,right_bot,env) VALUES (?,?,'dev')",
+        vec![left.into(), right.into()],
+    )).await.expect("seed approved legacy-only pair");
+    assert_eq!(inserted.affected_rows, 1);
+    assert_eq!(approved_edge_count(&db, stale_from, stale_to).await, 0);
+    assert_eq!(approved_edge_count(&db, stale_to, stale_from).await, 0);
     let history_before = db
         .query(DbStatement::new(
             "SELECT version, name, dialect, checksum FROM bcs_schema_migrations WHERE version <= 47 ORDER BY version",
@@ -378,6 +391,28 @@ async fn upgraded_database_settles_pre_cutover_request_ids_and_drops_legacy_tabl
             (status, body)
         }
     };
+
+    let listed = http.get(format!("{base}/friend-connections"))
+        .query(&[("actor_type", "bot"), ("actor_id", stale_from)])
+        .header("x-avernet-principal", principal(pair_c["from_owner"].as_str().unwrap()))
+        .send().await.unwrap().error_for_status().unwrap().json::<serde_json::Value>().await.unwrap();
+    assert_eq!(listed["data"]["total"], 0, "{listed}");
+    assert_eq!(listed["data"]["items"], json!([]));
+    let token = db.query(DbStatement::with_params(
+        "SELECT session_token FROM bcs_bots WHERE bot_uuid=? AND env='dev'", vec![stale_from.into()],
+    )).await.unwrap()[0].get_string("session_token").unwrap().unwrap();
+    assert!(addr.ip().is_loopback(), "fixture credentials are loopback-only");
+    let groups_url = format!("http://127.0.0.1:{}/groups", addr.port());
+    for command in [
+        json!({"driver_bot": stale_from, "label": "legacy-only", "participants": [{"bot_uuid": stale_to}]}),
+        json!({"driver_bot": stale_from, "group_kind": "dm", "target_actor_id": stale_to, "participants": []}),
+    ] {
+        let denied = http.post(&groups_url).bearer_auth(&token).json(&command).send().await.unwrap();
+        let status = denied.status();
+        let body = denied.text().await.unwrap();
+        assert_eq!(status, reqwest::StatusCode::FORBIDDEN, "{body}");
+        assert!(body.contains("not friends"), "expected friendship denial, not an unrelated 403: {body}");
+    }
 
     // Pair A: only the receiver side may decide; the requester's owner is
     // refused and leaves the request pending for the real receiver.

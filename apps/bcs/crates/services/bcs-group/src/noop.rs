@@ -49,9 +49,6 @@ impl RelationCoreService for EmptyRelationCoreService {
         ))
     }
 
-
-
-
     async fn add_relation_edge(&self, _caller: &str, _target: &str, _env: &str) -> ServiceResult<()> {
         Ok(())
     }

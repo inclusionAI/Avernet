@@ -312,6 +312,8 @@ impl EdgeGrantRepoPort for DbEdgeGrantStore {
                         OR (CAST(g.from_id AS BINARY) = CAST(? AS BINARY) \
                             AND CAST(g.to_id AS BINARY) = CAST(? AS BINARY)))",
         };
+        // One active default per target/env and one edge per (from,to,env,kind,ref):
+        // the current profile can match at most one edge in each of the two directions.
         let candidates_sql = format!(
             "SELECT g.id FROM edge_grants g \
              JOIN permission_profiles p ON p.id = g.grant_ref_id \

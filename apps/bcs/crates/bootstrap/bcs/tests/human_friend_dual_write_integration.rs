@@ -1,19 +1,6 @@
-//! Edge-only actor integration tests (Human Actor V1).
-//!
-//! Service-layer integration test for tasks F.1 / F.2 / F.3 / F.4 / F.5 /
-//! F.6 / F.7 / F.8. We wire `FriendCore` (with `MemoryRelationStore`
-//! injected for dual-write) + `FriendRequestCore` against a hand-rolled
-//! `TestRegistry` so each test can dial in `actor_kind` + `visibility` per
-//! actor without spinning up the full BCS HTTP server.
-//!
-//! The HTTP/WS layer of F.7 ("reject inviting a Human into a group") is
-//! covered by the inline `add_participant` handler check in `server.rs`;
-//! this file exercises the equivalent service-layer guard via direct
-//! calls so the contract stays under regression.
-//!
-//! All tests use `bcs_config::resolve_env_str()` for the env string — same
-//! function the production dual-write uses, so memory-mode and
-//! production-mode tests stay aligned.
+//! Edge-only Human Actor integration. Real memory Connect stores decide friendships;
+//! the separate relation store exercises owner edges and one-way subscriptions.
+//! The registry supplies actor kind and visibility without starting HTTP.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -33,8 +20,7 @@ use bcs_service_api::{
 // ============================================================================
 // TestRegistry — minimal in-memory registry that lets tests dial in
 // `actor_kind` and `visibility` per bot without using the full BotCore
-// (which is file-backed). Mirrors the inline `TestRegistry` in
-// `bcs-friend::tests` but with mutable `actor_kind` + `visibility` fields.
+// (which is file-backed).
 // ============================================================================
 
 #[derive(Default)]

@@ -110,3 +110,39 @@ pub(super) async fn verify_concurrent_creation(db: Arc<dyn DbPlugin>, env: &str)
     assert_eq!(rows.len(), 2);
     Ok(())
 }
+
+/// Exercise the production Bot Store page AND count join under the retained
+/// edge/profile collations, not the separate candidate JSON friend-set query.
+pub(super) async fn verify_discovery_join(db: Arc<dyn DbPlugin>) -> Result<()> {
+    use bcs_service_api::BotRepoPort;
+    let env = bcs_config::resolve_env_str();
+    let marker = "phase4-discovery";
+    let actor = "discovery-reader";
+    let exact = "phase4-discovery-Peer";
+    let case = "phase4-discovery-PEER";
+    let padded = "phase4-discovery-Peer ";
+    for bot in [exact, case, padded] {
+        seed_bot(db.as_ref(), &env, bot, "discovery-owner").await?;
+    }
+    let profile = DbPermissionProfileStore::mysql(db.clone()).ensure_default_profile(exact, &env).await?;
+    let grants = DbEdgeGrantStore::mysql(db.clone());
+    grants.insert_grant(grant(&env, actor, exact, profile)).await?;
+    let repo = bcs_bot_store::PersistentBotRepo::with_sql_flavor(db, bcs_db_api::DbSqlFlavor::Mysql);
+    let (all, total) = repo.list_bots_by_name_and_cooperatable_with(marker, actor, false, 0, 10).await?;
+    assert_eq!((all.len(), total), (3, 3));
+    for (bot, is_friend) in all {
+        assert_eq!(is_friend, bot.bot_uuid == exact, "{}", bot.bot_uuid);
+    }
+    for offset in [0, 1] {
+        let (page, total) = repo.list_bots_by_name_and_cooperatable_with(marker, actor, true, offset, 1).await?;
+        assert_eq!(total, 1);
+        if offset == 0 {
+            assert_eq!(page.len(), 1);
+            assert_eq!(page[0].0.bot_uuid, exact);
+            assert!(page[0].1);
+        } else {
+            assert!(page.is_empty());
+        }
+    }
+    Ok(())
+}

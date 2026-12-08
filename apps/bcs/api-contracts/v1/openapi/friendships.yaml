@@ -447,7 +447,7 @@ FriendConnectionsPath:
       CURRENT owner, both sides of the friendship are dissolved, and the
       removed party (or the removed Bot's owner) is notified in the
       notification center. Providing exactly one of `actor_type`/`actor_id`
-      is a 400 `invalid_request`; with the pair, a non-owner caller is a 403
+      or specifying a non-Bot `actor_type` is a 400 `invalid_request`; for a Bot actor, a non-owner caller is a 403
       `forbidden` while the same caller may still list the Bot's friends.
       The result is idempotent: `deleted:false` when the friendship was
       already gone, in which case no notification is emitted.
@@ -491,7 +491,7 @@ FriendConnectionsPath:
             schema:
               $ref: ../domain-models.yaml#/DeleteResultEnvelope
       "400":
-        description: Invalid target actor, or exactly one of `actor_type`/`actor_id` provided.
+        description: Invalid target actor, incomplete `actor_type`/`actor_id` pair, or an explicit actor that is not a Bot.
         x-error-codes:
           - invalid_request
         content:

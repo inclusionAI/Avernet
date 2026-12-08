@@ -596,3 +596,24 @@ async fn drop_failure_records_no_success_and_retry_succeeds() -> DbResult<()> {
     assert_retirement_recorded(&spy).await?;
     Ok(())
 }
+
+#[tokio::test]
+async fn second_drop_failure_leaves_a_retryable_unrecorded_tail() -> DbResult<()> {
+    let spy = SpyDb::new(LocalSqliteDbPlugin::new()?);
+    build_pre_retirement_fixture(&spy).await?;
+    let before = snapshot_active(&spy).await?;
+    spy.fail_statements_containing("DROP TABLE IF EXISTS bcs_friend_requests");
+    let failure = run_sqlite_migrations(&spy).await.expect_err("only the second DROP is injected");
+    assert!(failure.to_string().contains("injected DROP failure"), "{failure}");
+    assert!(!table_exists(&spy, "bcs_friendships").await?);
+    assert!(table_exists(&spy, "bcs_friend_requests").await?);
+    assert!(applied_sqlite_migration(&spy, RETIRE_VERSION).await?.is_none());
+    assert_eq!(snapshot_active(&spy).await?, before);
+
+    spy.clear_failures();
+    run_sqlite_migrations(&spy).await?;
+    assert!(retired_object_names(&spy).await?.is_empty());
+    assert_retirement_recorded(&spy).await?;
+    assert_eq!(snapshot_active(&spy).await?, before);
+    Ok(())
+}
