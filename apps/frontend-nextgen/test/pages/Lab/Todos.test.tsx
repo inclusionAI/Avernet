@@ -253,7 +253,7 @@ describe('LabTodosPage（产品待办工作台）', () => {
     expect(screen.getByRole('combobox', { name: '待办状态' })).toHaveTextContent('全部状态 (2)');
     expect(screen.getByRole('combobox', { name: '执行方' })).toHaveTextContent('全部执行方');
     expect(screen.getByRole('combobox', { name: '负责人' })).toHaveTextContent('全部负责人');
-    expect(screen.getByRole('button', { name: '自动化' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '自动导入' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Bot 小队' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '从 Dima 导入' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '发起待办' })).toBeInTheDocument();
@@ -554,8 +554,8 @@ describe('LabTodosPage（产品待办工作台）', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '返回待办' }));
     rerender(<LabTodosPage />);
-    fireEvent.click(await screen.findByRole('button', { name: '自动化' }));
-    expect(await screen.findByRole('heading', { name: '自动化' })).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole('button', { name: '自动导入' }));
+    expect(await screen.findByRole('heading', { name: '自动导入' })).toBeInTheDocument();
     expect(mockedService.loadTodoAutoImportRules).toHaveBeenCalledWith(10);
 
     const createAutomation = await screen.findByRole('button', { name: '创建自动化' });
@@ -580,7 +580,7 @@ describe('LabTodosPage（产品待办工作台）', () => {
 
     render(<LabTodosPage />);
     await screen.findByText('编写实施方案');
-    fireEvent.click(screen.getByRole('button', { name: '自动化' }));
+    fireEvent.click(screen.getByRole('button', { name: '自动导入' }));
 
     const createAutomation = await screen.findByRole('button', { name: '创建自动化' });
     expect(createAutomation).toBeEnabled();
