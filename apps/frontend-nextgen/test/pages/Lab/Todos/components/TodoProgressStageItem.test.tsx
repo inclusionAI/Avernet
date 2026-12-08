@@ -178,7 +178,9 @@ test('点击历史阶段时暂时禁用加载按钮', async () => {
 
   const button = screen.getByRole('button', { name: '查看子步骤' });
   fireEvent.click(button);
-  expect(button).toBeDisabled();
+  const loadingButton = screen.getByRole('button', { name: '子步骤加载中…' });
+  expect(loadingButton).toBeDisabled();
+  expect(loadingButton).toHaveAttribute('aria-busy', 'true');
 
   await act(async () => {
     resolveLoad();

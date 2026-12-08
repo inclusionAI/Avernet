@@ -222,6 +222,7 @@ export function TodoProgressStageItem({
             size="sm"
             className="mt-2 h-7 px-0 text-xs text-muted-foreground hover:bg-transparent hover:text-foreground"
             leftIcon={<RefreshCw className="size-3.5" aria-hidden />}
+            aria-busy={detailsRequestPending}
             loading={detailsRequestPending}
             onClick={() => {
               if (detailsRequestPending) return;
@@ -232,7 +233,7 @@ export function TodoProgressStageItem({
               });
             }}
           >
-            查看子步骤
+            {detailsRequestPending ? '子步骤加载中…' : '查看子步骤'}
           </Button>
         ) : null}
 
