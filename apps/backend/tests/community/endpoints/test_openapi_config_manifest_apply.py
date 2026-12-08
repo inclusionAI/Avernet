@@ -50,7 +50,6 @@ from agentclaw.community.utils.gateway_principal_config import (
 )
 from tests.community.core.apply_engine._fixture_data import build_skill_zip, real_validator
 from tests.community.endpoints.manifest_device_seed import (
-    seed_empty_identity,
     seed_empty_manifest_device,
     seed_empty_default_scope,
 )
@@ -596,7 +595,6 @@ def _seed_bot_with_resource_manifest(world) -> None:
     ``test_openapi_resources.py`` installs: through the assembled app is the
     point, not through a real device or a real mirror.
     """
-    seed_empty_identity(world)
     init_principal_verifier_config(_Resolver(), "test-key", strict=False)
     _insert_bot(world)
     seed_empty_default_scope(world, "openclaw")
@@ -659,6 +657,7 @@ def _seed_bot_with_resource_manifest(world) -> None:
     # at that moment, and a fake bound afterwards would never be consulted.
     objects = FakeObjectStore()
     world.injector.binder.bind(AliyunObjectStore, to=objects, scope=singleton)
+    seed_empty_manifest_device(world)
     bind_overrides(
         world,
         ResourceFileService,
