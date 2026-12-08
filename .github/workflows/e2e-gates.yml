@@ -37,6 +37,11 @@ jobs:
         with:
           python-version: '3.12'
 
+      - name: Validate active agent documentation
+        run: |
+          python3 -I scripts/check_agent_docs.py
+          python3 -I scripts/test_check_agent_docs.py
+
       - name: Install uv
         uses: astral-sh/setup-uv@v5
         with:

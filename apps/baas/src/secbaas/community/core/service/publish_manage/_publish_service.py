@@ -2632,7 +2632,7 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
         if not started:
             raise ValueError(
                 f"MANUAL_RETRY_EXHAUSTED: record_id={record.id} could not be "
-                f"retried (budget exhausted, claim lost, or publish expired)"
+                f"retried (retry budget exhausted or attempt already claimed)"
             )
 
         refreshed = self._publish_record_repo.get_retry_state(record.id, tenant, env)

@@ -211,7 +211,7 @@ database with isolated state; do not replace the database with a mock when
 claiming storage behavior. Select the suite's existing external-service markers
 for tests that need remote infrastructure.
 
-For a public standalone stack, use the repository's [singlebox commands](../../CLAUDE.md#singlebox--the-only-local-entry-point).
+For a public standalone stack, use the repository's [Singlebox quickstart](../../README.md#quick-start).
 For enterprise functional or cross-service validation, follow the matching
 superproject's simulator instructions, build the intended public and enterprise
 sources, verify the running image, then assert the relevant business outcome.

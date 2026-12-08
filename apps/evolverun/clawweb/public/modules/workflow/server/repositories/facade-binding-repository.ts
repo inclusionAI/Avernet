@@ -72,6 +72,94 @@ export class FacadeBindingRepository {
     return result!;
   }
 
+  /** Management binding is create-only. The unique command index arbitrates concurrent claims. */
+  async createScoped(input: FacadeBindingInsert): Promise<FacadeBindingRow | null> {
+    const { command, workflowId } = input;
+    const remark = input.remark ?? null, packId = input.packId ?? null;
+    try {
+      return await this.db.transaction(async tx => {
+        const now = tx.dialect.now();
+        const result = await tx.exec(
+          "INSERT INTO facade_bindings (command, workflow_id, pack_id, remark, gmt_create, gmt_modified) VALUES (?, ?, ?, ?, ?, ?)",
+          [command, workflowId, packId, remark, now, now],
+        );
+        if (result.affectedRows !== 1) throw new Error("Facade binding insert did not persist");
+        const row = await new FacadeBindingRepository(tx).findByCommand(command);
+        if (!row || row.command !== command || row.workflow_id !== workflowId || row.pack_id !== packId || row.remark !== remark) {
+          throw new Error("Facade binding insert could not be confirmed");
+        }
+        return row;
+      });
+    } catch (error) {
+      const { code, errno } = (error ?? {}) as { code?: string; errno?: number };
+      if (code === "SQLITE_CONSTRAINT_UNIQUE" || code === "ER_DUP_ENTRY" || errno === 1062) return null;
+      throw error;
+    }
+  }
+
+  /** Check the exact owner while holding the row lock (SQLite uses BEGIN IMMEDIATE).
+   * SQL collation alone is not sufficient to identify a workflow on every database.
+   */
+  private async findScopedForUpdate(tx: IDatabase, command: string, workflowId: string): Promise<FacadeBindingRow | null> {
+    const lock = tx.dialect.driver === "mysql2" ? " FOR UPDATE" : "";
+    const rows = await tx.query<FacadeBindingRow>(
+      `SELECT id, command, workflow_id, pack_id, remark, gmt_create, gmt_modified FROM facade_bindings WHERE command = ? AND workflow_id = ?${lock}`,
+      [command, workflowId],
+    );
+    const row = rows[0];
+    return rows.length === 1 && row.command === command && row.workflow_id === workflowId ? row : null;
+  }
+
+  /** Update only a currently owned binding; never recreate it or change its pack. */
+  async updateScopedRemark(command: string, workflowId: string, remark: string): Promise<FacadeBindingRow | null> {
+    return this.db.transaction(async tx => {
+      const existing = await this.findScopedForUpdate(tx, command, workflowId);
+      if (!existing) return null;
+      if (existing.remark === remark) return existing;
+      const result = await tx.exec(
+        "UPDATE facade_bindings SET remark = ?, gmt_modified = ? WHERE id = ? AND command = ? AND workflow_id = ?",
+        [remark, tx.dialect.now(), existing.id, command, workflowId],
+      );
+      if (result.affectedRows !== 1) throw new Error("Facade binding update did not persist");
+      const row = await this.findScopedForUpdate(tx, command, workflowId);
+      if (!row || row.id !== existing.id || row.pack_id !== existing.pack_id || row.remark !== remark) {
+        throw new Error("Facade binding update could not be confirmed");
+      }
+      return row;
+    });
+  }
+
+  /** A legacy browser transfer must name the previously authorized, still-current binding. */
+  async updateAuthorized(input: FacadeBindingInsert, expected: FacadeBindingRow): Promise<FacadeBindingRow | null> {
+    return this.db.transaction(async tx => {
+      const current = await this.findScopedForUpdate(tx, input.command, expected.workflow_id);
+      if (!current || current.id !== expected.id) return null;
+      const packId = input.packId === undefined ? current.pack_id : input.packId;
+      const remark = input.remark === undefined ? current.remark : input.remark;
+      if (current.workflow_id === input.workflowId && current.pack_id === packId && current.remark === remark) return current;
+      const result = await tx.exec('UPDATE facade_bindings SET workflow_id = ?, pack_id = ?, remark = ?, gmt_modified = ? WHERE id = ?',
+        [input.workflowId, packId, remark, tx.dialect.now(), current.id]);
+      if (result.affectedRows !== 1) throw new Error('Facade binding did not persist');
+      const actual = await this.findScopedForUpdate(tx, input.command, input.workflowId);
+      if (!actual || actual.id !== current.id || actual.pack_id !== packId || actual.remark !== remark) throw new Error('Facade binding write could not be confirmed');
+      return actual;
+    });
+  }
+
+  /** Delete only a binding still owned by the supplied workflow. */
+  async deleteScoped(command: string, workflowId: string): Promise<boolean> {
+    return this.db.transaction(async tx => {
+      const existing = await this.findScopedForUpdate(tx, command, workflowId);
+      if (!existing) return false;
+      const result = await tx.exec(
+        "DELETE FROM facade_bindings WHERE id = ? AND command = ? AND workflow_id = ?",
+        [existing.id, command, workflowId],
+      );
+      if (result.affectedRows !== 1) throw new Error("Facade binding delete did not persist");
+      return true;
+    });
+  }
+
   async deleteByCommand(command: string): Promise<boolean> {
     const result = await this.db.exec(
       "DELETE FROM facade_bindings WHERE command = ?",

@@ -4,15 +4,15 @@ import type { IDatabase } from '@avernet/clawweb-shared/server/db';
 import { nowForDb } from '@avernet/clawweb-shared/server/db';
 import { resolveTaskControlPlaneEnvironment, type AgentControlPlaneEnvironment } from '../../services/repair/common/task-control-plane.js';
 import { parseEffectResumeConfig } from '../../services/repair/session-recovery/effect-resume.js';
-import { nextRecoveryCheck, RECOVERY_CAPACITY_RETRY_MS,
+import { nextRecoveryMaintenance, RECOVERY_CAPACITY_RETRY_MS,
   recoveryTaskFinished, type RecoveryCapacityState,
-  type RecoveryScheduleState } from '../../services/repair/session-recovery/schedule.js';
+  type RecoveryScheduleState, type RecoveryMaintenanceKind } from '../../services/repair/session-recovery/schedule.js';
 import { scheduleUnavailable } from '../../services/repair/session-recovery/errors.js';
 
 export type RecoveryScheduleRow = { id: number; task_id: string; owner_id: string; bot_id: string; target_env: string;
   control_plane_env: string; quota_pool: string | null; capacity_state: RecoveryCapacityState;
   execution_id: string | null; next_check_at_ms: number | null; capacity_retry_at_ms: number | null;
-  effect_slot_held: number; version: number };
+  effect_slot_held: number; maintenance_kind: RecoveryMaintenanceKind; version: number };
 export type RecoveryScheduleCursor = { at: number; taskId: string };
 /** Active scheduling projection. Call sync with the Task row locked. */
 export class SessionRecoveryScheduleRepository {
@@ -46,7 +46,7 @@ export class SessionRecoveryScheduleRepository {
     if (pendingReservation || retainedRetry) capacity = 'held';
     if (options.released) capacity = 'free';
     if (recoveryTaskFinished(task) && !task.execution && !task.executionNo) capacity = 'free';
-    if (recoveryTaskFinished(task) && capacity === 'free' && !task.effectResumeSlot) {
+    if (recoveryTaskFinished(task) && capacity === 'free' && !task.effectResumeSlot && !task.ownerCardExpiryUpdate) {
       await db.exec('DELETE FROM insight_session_recovery_schedule WHERE task_id = ?', [task.taskId]);
       return;
     }
@@ -55,25 +55,26 @@ export class SessionRecoveryScheduleRepository {
     const needsPolicy = task.status === 'waiting_effect' || (task.status === 'running' && task.effectResumeSlot
       && task.effectResumeSlot.lastExecutionNo === undefined && task.effectWait);
     const policy = needsPolicy && environment ? await this.policy(environment, db) : null;
-    const next = nextRecoveryCheck(task, capacity, retryAt, policy, now);
+    const check = nextRecoveryMaintenance(task, capacity, retryAt, policy, now);
     const values = [task.request.target.entity_id, task.request.target.bot_id, task.request.target.env, environment ?? 'unknown',
-      task.quotaPool ?? null, capacity, pendingReservation ? null : task.execution?.executionId ?? null, next, retryAt, task.effectResumeSlot ? 1 : 0];
+      task.quotaPool ?? null, capacity, pendingReservation ? null : task.execution?.executionId ?? null, check?.at ?? null, retryAt,
+      task.effectResumeSlot ? 1 : 0, check?.kind ?? 'normal'];
     if (previous) {
       await db.exec(`UPDATE insight_session_recovery_schedule SET owner_id = ?, bot_id = ?, target_env = ?, control_plane_env = ?,
         quota_pool = ?, capacity_state = ?, execution_id = ?, next_check_at_ms = ?, capacity_retry_at_ms = ?,
-        effect_slot_held = ?, version = version + 1, gmt_modified = ? WHERE task_id = ?`, [...values, nowForDb(db.dbType), task.taskId]);
+        effect_slot_held = ?, maintenance_kind = ?, version = version + 1, gmt_modified = ? WHERE task_id = ?`, [...values, nowForDb(db.dbType), task.taskId]);
     } else {
       await db.exec(`INSERT INTO insight_session_recovery_schedule (task_id, owner_id, bot_id, target_env, control_plane_env,
-        quota_pool, capacity_state, execution_id, next_check_at_ms, capacity_retry_at_ms, effect_slot_held, version)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`, [task.taskId, ...values]);
+        quota_pool, capacity_state, execution_id, next_check_at_ms, capacity_retry_at_ms, effect_slot_held, maintenance_kind, version)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`, [task.taskId, ...values]);
     }
   }
 
-  async due(environment: AgentControlPlaneEnvironment, cutoff: number, limit: number, cursor?: RecoveryScheduleCursor, scope = { sql: '1 = 1', params: [] as unknown[] }) {
+  async due(environment: AgentControlPlaneEnvironment, cutoff: number, limit: number, cursor?: RecoveryScheduleCursor, scope = { sql: '1 = 1', params: [] as unknown[] }, kind?: RecoveryMaintenanceKind) {
     const after = cursor ? 'AND (next_check_at_ms > ? OR (next_check_at_ms = ? AND task_id > ?))' : '';
     return this.db.query<RecoveryScheduleRow>(`SELECT * FROM insight_session_recovery_schedule
-      WHERE control_plane_env = ? AND next_check_at_ms <= ? AND ${scope.sql} ${after}
-      ORDER BY next_check_at_ms, task_id LIMIT ?`, [environment, cutoff, ...scope.params,
+      WHERE control_plane_env = ? ${kind ? 'AND maintenance_kind = ?' : ''} AND next_check_at_ms <= ? AND ${scope.sql} ${after}
+      ORDER BY next_check_at_ms, task_id LIMIT ?`, [environment, ...(kind ? [kind] : []), cutoff, ...scope.params,
       ...(cursor ? [cursor.at, cursor.at, cursor.taskId] : []), limit]);
   }
 

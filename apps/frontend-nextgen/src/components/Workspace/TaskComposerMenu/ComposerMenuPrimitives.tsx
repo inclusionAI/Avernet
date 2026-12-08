@@ -13,15 +13,17 @@ export const MenuRow = React.forwardRef<
     onClick?: () => void;
     disabled?: boolean;
     onMouseEnter?: () => void;
+    onFocus?: () => void;
     onMouseLeave?: () => void;
   }
->(({ icon, label, onClick, disabled, onMouseEnter, onMouseLeave }, ref) => (
+>(({ icon, label, onClick, disabled, onMouseEnter, onFocus, onMouseLeave }, ref) => (
   <Button
     ref={ref}
     variant="ghost"
     onClick={onClick}
     disabled={disabled}
     onMouseEnter={onMouseEnter}
+    onFocus={onFocus}
     onMouseLeave={onMouseLeave}
     className="h-[34px] w-full justify-start gap-1 rounded-md px-2.5 text-left text-[13px] font-normal text-foreground"
   >

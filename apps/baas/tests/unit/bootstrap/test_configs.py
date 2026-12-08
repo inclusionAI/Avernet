@@ -107,6 +107,12 @@ class TestPluginConfigDataclass:
         assert cfg.auth == "buservice"
         assert cfg.engine_adapter == "real"
 
+    def test_simulator_auth_option_rejected(self):
+        from pydantic import ValidationError
+
+        with pytest.raises(ValidationError, match="auth"):
+            PluginConfig(auth="simulator_stub")
+
     def test_engine_adapter_invalid_value_rejected(self):
         # pattern=r"^(real|stub)$" —— 非法值须被 pydantic 拒绝
         import pydantic

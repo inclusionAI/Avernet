@@ -268,6 +268,13 @@ test_ep_private_bot_rejects_friend_request() {
 
     BCS_MOCK_USER_ID="$target_owner" api_delete "/bots/$target"
     assert_status "remove the temporary private Bot" 200
+    api_get "/bots/$target"
+    assert_status "removed private Bot is invisible" 404
+
+    BCS_MOCK_USER_ID="$sender_owner" api_delete "/bots/$sender"
+    assert_status "remove the temporary requester" 200
+    api_get "/bots/$sender"
+    assert_status "removed requester is invisible" 404
 }
 
 # Discover private/public collaborators and exercise invalid organization queries.

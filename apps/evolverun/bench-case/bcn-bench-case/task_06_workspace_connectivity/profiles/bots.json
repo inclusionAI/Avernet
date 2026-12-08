@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "name": "成员文件与技能连通性",
+  "entry_member": "lead",
+  "bots": [
+    {
+      "profile": "lead",
+      "source": "lead",
+      "name": "直聊发起人"
+    },
+    {
+      "profile": "expert",
+      "source": "expert",
+      "name": "直聊核验员"
+    }
+  ]
+}

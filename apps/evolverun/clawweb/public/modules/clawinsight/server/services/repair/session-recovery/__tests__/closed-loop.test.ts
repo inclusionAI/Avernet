@@ -234,7 +234,7 @@ it("Debug logs proposed actions without messages, writes or Owner notification",
 it.each(["succeeded", "failed"] as const)("Base release preserves Owner wait and later approval isolates an old %s callback", async status => {
   let task = await toPlan(await create()); await agent.report(task, { kind: "plan", phase: "plan", plan }); task = await current(task.taskId);
   const oldStep = (await repo.findStep(task.aisExecution!.stepId))!, oldId = task.execution!.executionId;
-  expect(task.ownerDeadlineAt).toBeNull();
+  expect(task.ownerDeadlineAt).toBe(now + 24 * 3600000);
   await agent.report(task, { kind: "release", phase: "apply" }); task = await current(task.taskId);
   expect(task.status).toBe("waiting_owner"); expect(task.execution!.state).toBe("ended");
   now += 12 * 3600000;

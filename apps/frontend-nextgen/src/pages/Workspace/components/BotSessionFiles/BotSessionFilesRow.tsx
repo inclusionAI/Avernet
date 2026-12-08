@@ -81,7 +81,10 @@ export function BotSessionFilesRow({
       )}
       {/* 行操作（设计稿：悬停行底 zinc-100 时出现在右端）：常驻挂载
           opacity 切换可见（hover/focus-within），不做布局位移；Tooltip
-          闪烁的历史对策仅限 pointer-events 切换，此处不受影响。 */}
+          闪烁的历史对策仅限 pointer-events 切换，此处不受影响。
+          尺寸口径（2026-12-04 验收）：28px 点击区 + 16px 图标，与「Bot 资源目录」
+          行操作（ResourcePanelRow size-7/size-4）对齐，此前 h-5 点击区过小。
+          反馈口径（同日验收二轮）：悬停反馈统一为纯底色（ghost），去掉图标 hover 变色。 */}
       <div className="flex shrink-0 items-center opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100">
         <IconButton
           label={previewable ? '预览文件' : '该文件类型暂不支持预览'}
@@ -90,31 +93,31 @@ export function BotSessionFilesRow({
           ariaLabel={
             previewable ? `预览文件 ${file.displayName}` : `预览文件 ${file.displayName}（该文件类型暂不支持预览）`
           }
-          icon={<Eye className="h-3.5 w-3.5" aria-hidden />}
+          icon={<Eye className="h-4 w-4" aria-hidden />}
           size="sm"
           variant="ghost"
           aria-disabled={previewable ? undefined : true}
           onClick={previewable ? () => onOpenPreview(file) : undefined}
           className={cn(
-            'h-5 w-5 text-muted-foreground hover:text-foreground',
+            'h-7 w-7 text-muted-foreground',
             previewable ? undefined : 'cursor-not-allowed opacity-50',
           )}
         />
         <IconButton
           label="引用到输入框"
-          icon={<Reply className="h-3.5 w-3.5" aria-hidden />}
+          icon={<Reply className="h-4 w-4" aria-hidden />}
           size="sm"
           variant="ghost"
           onClick={() => onReference(file)}
-          className="h-5 w-5 text-muted-foreground hover:text-foreground"
+          className="h-7 w-7 text-muted-foreground"
         />
         <IconButton
           label="下载文件"
-          icon={<Download className="h-3.5 w-3.5" aria-hidden />}
+          icon={<Download className="h-4 w-4" aria-hidden />}
           size="sm"
           variant="ghost"
           onClick={() => onDownload(file)}
-          className="h-5 w-5 text-muted-foreground hover:text-foreground"
+          className="h-7 w-7 text-muted-foreground"
         />
         <ConfirmDialog
           title={`删除文件 ${file.displayName}`}
@@ -125,10 +128,10 @@ export function BotSessionFilesRow({
         >
           <IconButton
             label="删除文件"
-            icon={<Trash2 className="h-3.5 w-3.5" aria-hidden />}
+            icon={<Trash2 className="h-4 w-4" aria-hidden />}
             size="sm"
             variant="ghost"
-            className="h-5 w-5 text-muted-foreground hover:text-foreground"
+            className="h-7 w-7 text-muted-foreground"
           />
         </ConfirmDialog>
       </div>

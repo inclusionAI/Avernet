@@ -619,6 +619,7 @@ def test_edit_lock_operations_exactly_match_the_migrated_check_surface():
         ("POST", "/openapi/v1/bots/{bot_id}/lifecycle/retry"),
         ("POST", "/openapi/v1/bots/{bot_id}/lifecycle/upgrade"),
         ("POST", "/openapi/v1/bots/{bot_id}/lifecycle/{publication_id}/upgrade"),
+        ("POST", "/openapi/v1/bots/{bot_id}/lifecycle/{publication_id}/rollback"),
         ("PATCH", "/openapi/v1/bots/{bot_id}/mcps/{server_code}/call-type"),
         ("PUT", "/openapi/v1/bots/{bot_id}/mcps/{server_code}/config"),
         ("PATCH", "/openapi/v1/bots/{bot_id}/clis/{cli_code}/call-type"),
