@@ -34,7 +34,7 @@ describe('LabLandingPage', () => {
     expect(within(cards[2]).getByRole('heading', { name: '任务' })).toBeInTheDocument();
     expect(within(cards[2]).getByText(/查看跨Bot、跨群的协同任务/)).toBeInTheDocument();
     expect(within(cards[3]).getByRole('heading', { name: '计算任务' })).toBeInTheDocument();
-    expect(within(cards[3]).getByText(/根据工作目标定义执行 Agent/)).toBeInTheDocument();
+    expect(within(cards[3]).getByText(/自动拆分任务、调度多个Agent 并行计算/)).toBeInTheDocument();
 
     const card = within(cards[0]);
     expect(card.getByRole('heading', { name: '社区' })).toHaveClass('text-sm');
