@@ -373,9 +373,11 @@ class ApplyClaimCommands:
         caller's check (``DirectActivationService._resolve_skill``), made
         before this runs. A runtime name a Set supplies is refused.
         """
-        eligibility = self.default_skill_eligibility(bot_id=bot_id, owner_id=owner_id)
         with self._skill_mutation_session() as session:
             lock_bot_capabilities(session, bot_id=bot_id, entity_id=owner_id)
+            eligibility = self._locked_default_skill_eligibility(
+                session, bot_id=bot_id, owner_id=owner_id, env=get_current_env(),
+            )
             supplied, _mcps = self._set_supply(
                 session,
                 bot_id=bot_id,
@@ -457,9 +459,11 @@ class ApplyClaimCommands:
         default_engine_types: tuple[str, ...] | None = None,
     ) -> DesiredStateMutation:
         """Remove one Direct Skill; refuse one whose runtime name a Set supplies."""
-        eligibility = self.default_skill_eligibility(bot_id=bot_id, owner_id=owner_id)
         with self._skill_mutation_session() as session:
             lock_bot_capabilities(session, bot_id=bot_id, entity_id=owner_id)
+            eligibility = self._locked_default_skill_eligibility(
+                session, bot_id=bot_id, owner_id=owner_id, env=get_current_env(),
+            )
             supplied, _mcps = self._set_supply(
                 session,
                 bot_id=bot_id,
@@ -510,8 +514,8 @@ class ApplyClaimCommands:
             verify_runtime_binding_for_write(
                 session, bot_id=bot_id, entity_id=owner_id, locked_bot=bot,
             )
-            eligibility = self.default_skill_eligibility(
-                bot_id=bot_id, owner_id=owner_id, staff_id=bot.owner_id, session=session,
+            eligibility = self._locked_default_skill_eligibility(
+                session, bot_id=bot_id, owner_id=owner_id, env=get_current_env(),
             )
             supplied, _ = self._set_supply(
                 session, bot_id=bot_id, owner_id=owner_id,

@@ -479,11 +479,13 @@ restricted dependencies out of the request.
 
 Reconciliation can plan from an initial policy read. Before writing
 Installations, it locks the Bot and re-reads the policy within the same
-transaction. Explicit Default exclusions and restores also use the locked
-policy and the persisted Bot owner. An invalid or unreadable enabled document
-stops reconciliation before it changes Installations. Narrowing a rule withdraws only Default provenance and records
-no opt-out. Runtime cleanup occurs on the next complete projection. An already
-published Service Bot needs a new release to receive the updated supply.
+transaction. Explicit Default exclusions, restores, and Direct Skill writes
+(including Apply claims and removals) also use the locked policy and the
+persisted Bot owner. An invalid or unreadable enabled document stops
+reconciliation before it changes Installations. Narrowing a rule withdraws
+only Default provenance and records no opt-out. Runtime cleanup occurs on the
+next complete projection. An already published Service Bot needs a new release
+to receive the updated supply.
 
 MCP Direct activation and ordinary SkillSet MCP membership share the same
 active-only desired-state and best-effort projection boundary as Skills. The MCP

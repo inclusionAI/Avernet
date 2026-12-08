@@ -24,6 +24,10 @@ from agentclaw.community.core.repository.implementations.bot.bot import BotRepos
 from agentclaw.community.core.repository.implementations.config.common_config import (
     CommonConfigRepository,
 )
+from agentclaw.community.core.repository.implementations.skill_center import (
+    apply_claim_commands,
+    direct_installation_commands,
+)
 from agentclaw.community.core.repository.implementations.skill_center.capability_desired_state import (
     CapabilityDesiredStateRepository,
 )
@@ -282,9 +286,42 @@ def test_hidden_default_does_not_block_other_sources(rollout, install):
         repo.set_skill_set_active(**ADDRESS, set_id=str(ordinary["id"]), active=True)
         assert _sources(db)[1][0] == "SKILL_SET"
     else:
-        getattr(repo, install)(**ADDRESS, skill_id="1")
+        getattr(repo, install)(**ADDRESS, skill_id="1", default_engine_types=("openclaw",))
         assert _sources(db)[1] == ("DIRECT", None)
 
+
+@pytest.mark.parametrize(
+    ("module", "command", "conflict"),
+    [
+        (direct_installation_commands, "install_skill", "RESOURCE_MANAGED_BY_SKILL_SET"),
+        (direct_installation_commands, "uninstall_skill", "RESOURCE_MANAGED_BY_SKILL_SET"),
+        (apply_claim_commands, "claim_apply_skill", "APPLY_SET_SUPPLIED"),
+        (apply_claim_commands, "remove_apply_skill", "APPLY_SET_SUPPLIED"),
+    ],
+)
+def test_standalone_direct_skill_write_rechecks_policy(
+    rollout, monkeypatch, module, command, conflict
+):
+    db, _, _, ops, repo = rollout
+    _put(ops, ("1234",))
+    _members(db)
+    _install(db, SkillInstallationSourceKind.DEFAULT)
+    _patch(ops, 1, remove=("1234",))
+    assert not repo.default_skill_eligibility(bot_id="bot", owner_id="team_456").is_allowed(1)
+
+    lock_bot = module.lock_bot_capabilities
+
+    def grant_before_lock(session, **address):
+        # Commit the operator change just before the command takes its Bot fence.
+        _patch(ops, 2, add=("1234",))
+        lock_bot(session, **address)
+
+    monkeypatch.setattr(module, "lock_bot_capabilities", grant_before_lock)
+
+    with pytest.raises(SkillSetControlPlaneConflictError, match=conflict):
+        getattr(repo, command)(**ADDRESS, skill_id="1", default_engine_types=("openclaw",))
+
+    assert _sources(db) == {1: ("DEFAULT", 1)}
 
 
 @pytest.mark.parametrize("eligible", [False, True])
