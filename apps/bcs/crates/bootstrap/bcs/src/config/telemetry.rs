@@ -1,4 +1,5 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
+use std::net::IpAddr;
 
 use serde::{Deserialize, Serialize};
 
@@ -16,6 +17,10 @@ pub struct TelemetryConfig {
 
     #[serde(default)]
     pub extra_headers: BTreeMap<String, String>,
+
+    /// Immediate proxy peers that overwrite X-Forwarded-Proto for V1 HTTP spans.
+    #[serde(default)]
+    pub trusted_proxy_ips: BTreeSet<IpAddr>,
 }
 
 impl Default for TelemetryConfig {
@@ -25,6 +30,7 @@ impl Default for TelemetryConfig {
             service_name: default_telemetry_service_name(),
             otlp_traces_endpoint: None,
             extra_headers: BTreeMap::new(),
+            trusted_proxy_ips: BTreeSet::new(),
         }
     }
 }

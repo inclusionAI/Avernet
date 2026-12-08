@@ -34,6 +34,11 @@ if TYPE_CHECKING:
     from agentclaw.community.core.skills_pool.models import RegisteredSkillAsset
 
 class SkillSetMcpCollection:
+    def synchronize_bot_installations(self, *, bot_id: str, entity_id: str) -> None:
+        bot = self._bot_repo.get_by_id_and_entity(bot_id, entity_id)
+        if bot is not None:
+            self._reader.synchronize_installations(bot_id=bot_id, owner_id=entity_id, bot=bot)
+
     def collect_bot_active_mcps(
         self,
         entity_id: str,
@@ -44,6 +49,7 @@ class SkillSetMcpCollection:
         *,
         strict_policy_context: bool = False,
         capability_snapshot: BotCapabilitySnapshot | None = None,
+        committed_bot: Mapping[str, Any] | None = None,
     ) -> List[dict]:
         """Effective MCPs = default policy ∪ installed ∪ Skill dependencies.
 
@@ -61,12 +67,18 @@ class SkillSetMcpCollection:
                 When supplied, reuse its Skills and Installation codes while
                 retaining the canonical Default/exclusion/metadata logic below.
                 Omit for standalone reads; never retain across commands.
+            committed_bot: Read the current installation snapshot without a flush.
+                Use the Bot row held by the caller's write fence.
         """
         if self._reader is None:
             raise RuntimeError(
                 "SkillSetService.collect_bot_active_mcps requires the "
                 "capability state reader; construct through "
                 "SkillSetServiceFactory"
+            )
+        if committed_bot is not None:
+            capability_snapshot = self._reader.active_capabilities(
+                bot_id=bot_id, owner_id=entity_id, bot=committed_bot, synchronize=False,
             )
         if capability_snapshot is not None and (
             capability_snapshot.bot_id != bot_id

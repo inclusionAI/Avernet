@@ -7,6 +7,7 @@ interface InterventionPanelProps {
   flowId: string
   runStatus: string
   nodes: NodeExecution[]
+  suppressRetry?: boolean
 }
 
 const ACTION_LABELS: Record<InterventionAction, string> = {
@@ -37,7 +38,7 @@ function isIntervenableNode(node: NodeExecution): boolean {
 
 const INTERVENABLE_STATUSES = new Set(['failed', 'blocked', 'waiting'])
 
-export default function InterventionPanel({ flowId, runStatus, nodes }: InterventionPanelProps) {
+export default function InterventionPanel({ flowId, runStatus, nodes, suppressRetry = false }: InterventionPanelProps) {
   const { data: interventionInfo, isLoading, isError } = useInterventions(flowId)
   const interveneMutation = useIntervene(flowId)
   const updateSessionMutation = useUpdateSession(flowId)
@@ -64,6 +65,7 @@ export default function InterventionPanel({ flowId, runStatus, nodes }: Interven
       flowId={flowId}
       runStatus={runStatus}
       nodes={nodes}
+      suppressRetry={suppressRetry}
       interventionInfo={interventionInfo}
       isLoading={isLoading}
       interveneMutation={interveneMutation}
@@ -81,6 +83,7 @@ interface ChatPanelProps {
   flowId: string
   runStatus: string
   nodes: NodeExecution[]
+  suppressRetry: boolean
   interventionInfo: {
     originBotId?: string | null
     originSessionKey?: string | null
@@ -101,6 +104,7 @@ function ChatInterventionPanel({
   flowId,
   runStatus,
   nodes,
+  suppressRetry,
   interventionInfo,
   isLoading,
   interveneMutation,
@@ -138,7 +142,7 @@ function ChatInterventionPanel({
   }, [messages])
 
   const intervenableNodes = nodes.filter(isIntervenableNode)
-  const availableActions = interventionInfo?.availableInterventions ?? []
+  const availableActions = (interventionInfo?.availableInterventions ?? []).filter(action => !suppressRetry || action !== 'retry')
   const hasBotId = !!botId.trim()
   const hasSessionKey = !!sessionKey.trim()
   const sessionReady = hasBotId && hasSessionKey

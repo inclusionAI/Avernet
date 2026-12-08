@@ -578,6 +578,9 @@ _IDENTITY_DOCUMENT = (
 
 
 def _the_apply_is_running_and_readable(response, world) -> None:
+    from agentclaw.community.core.apply_engine.apply_task import APPLY_TASK_TYPE
+    from agentclaw.community.core.repository.protocols.platform import TaskQueueRepositoryProtocol
+    from agentclaw.community.core.task_queue.types import DEFAULT_APP, TaskStatus
     data = response.json()["data"]
     assert data["apply"]["result"] == "RUNNING" and data["apply"]["reason"] is None
     apply_id = data["apply"]["apply_id"]
@@ -588,6 +591,12 @@ def _the_apply_is_running_and_readable(response, world) -> None:
     )
     assert latest is not None and latest.apply_id == apply_id
     assert latest.status == "RUNNING" and latest.trigger == "put"
+    repo = world.get(TaskQueueRepositoryProtocol)
+    tasks = [task for status in TaskStatus for task in repo.list_by_status(
+        status=status, env=get_current_env(), app=DEFAULT_APP
+    ) if task.task_type == APPLY_TASK_TYPE and task.payload["apply_id"] == apply_id]
+    assert len(tasks) == 1
+    assert tasks[0].payload["permission_subject"] == _OWNER
 
 
 @endpoint_test(
@@ -595,7 +604,7 @@ def _the_apply_is_running_and_readable(response, world) -> None:
     path="/openapi/v1/bots/{bot_id}/config-manifest",
     scenario="starts_an_apply_and_notes_the_script",
     input=CaseInput(
-        path_params={"bot_id": _BOT_ID}, query_params=_QUERY, headers=_HEADERS,
+        path_params={"bot_id": _BOT_ID}, query_params={**_QUERY, "dry_run": "false"}, headers=_HEADERS,
         json_body={"document": _DOCUMENT},
     ),
     seed=_seed_bot,
@@ -609,6 +618,42 @@ def put_config_manifest_starts_an_apply():
     """Storing starts an apply of the stored document, trigger ``put``, and the
     response carries its id. The document declares a script, so the response
     also says the script takes effect on the next start."""
+
+
+def _seed_admin(world) -> None:
+    init_principal_verifier_config(_Resolver(), "test-key", strict=False)
+    _insert_bot(world, bot_id=_SHARED_BOT_ID, bot_type="service")
+    make_staff_user(world, user_id=_MEMBER)
+    make_collaborator(world, bot_id=_SHARED_BOT_ID, owner_id=_OWNER,
+                      user_id=_MEMBER, role="admin", operator_id=_OWNER)
+
+
+def _collaborator_apply_has_no_permission_subject(response, world) -> None:
+    from agentclaw.community.core.apply_engine.apply_task import APPLY_TASK_TYPE
+    from agentclaw.community.core.repository.protocols.platform import TaskQueueRepositoryProtocol
+    from agentclaw.community.core.task_queue.types import DEFAULT_APP, TaskStatus
+
+    apply_id = response.json()["data"]["apply"]["apply_id"]
+    repo = world.get(TaskQueueRepositoryProtocol)
+    tasks = [task for status in TaskStatus for task in repo.list_by_status(
+        status=status, env=get_current_env(), app=DEFAULT_APP
+    ) if task.task_type == APPLY_TASK_TYPE and task.payload["apply_id"] == apply_id]
+    assert len(tasks) == 1
+    assert tasks[0].payload["permission_subject"] is None
+
+
+@endpoint_test(
+    method="PUT",
+    path="/openapi/v1/bots/{bot_id}/config-manifest",
+    scenario="collaborator_apply_does_not_select_a_permission_subject",
+    input=CaseInput(path_params={"bot_id": _SHARED_BOT_ID}, query_params=_MEMBER_QUERY,
+                    headers=_MEMBER_HEADERS, json_body={"document": _DOCUMENT}),
+    seed=_seed_admin,
+    expect=ExpectSuccess(status=200, json_contains={"code": 200000}),
+    extra_assertions=(_collaborator_apply_has_no_permission_subject,),
+)
+def collaborator_apply_has_no_permission_subject():
+    """Bot management rights do not authorize checking another user's MCP access."""
 
 
 def _seed_bot_with_the_lock_held(world) -> None:
@@ -732,3 +777,79 @@ def put_config_manifest_on_a_pending_teclaw_bot():
     """Nothing needs the container on the platform-managed path, so there is
     nothing to warn about: the apply writes platform state and provisioning
     composes from it."""
+
+
+# ── POST …/config-manifest/export ──────────────────────────────────────────
+#
+# Export reads the same bot the group above reads and emits a document instead
+# of storing one. It is registered here rather than in a file of its own because
+# it is the same surface: one bot, one manifest, read-only vs stored.
+#
+# The happy case asserts the parts a caller depends on and that the change is
+# about: a versioned document, the workspace reference naming the source bot,
+# and no task-navigation kind (export is not a clone). The error case is the
+# unknown bot, which the addressed-owner resolve refuses before any read.
+
+
+def _assert_exported_document(response, _world) -> None:
+    """The document is a workspace reference, and declares no task navigation.
+
+    The runner passes ``(response, world)`` in that order — ``ExtraAssertion``
+    is ``Callable[[Any, Any], None]``, and its two members are positional.
+
+    Asserted here rather than through ``json_contains`` because the document is
+    one YAML string: the shape that matters is inside it.
+    """
+    parsed = yaml.safe_load(response.json()["data"]["document"])
+    from_bot = parsed["sources"]["from_bot"]
+    assert from_bot == {
+        "protocol": "bot",
+        "bot_id": _BOT_ID,
+        "owner_id": _OWNER,
+    }
+    assert parsed["manifest"]["resources"][0]["from"] == "from_bot"
+    # Export is not a clone: the grant clone must not be here.
+    assert "task_nav" not in parsed["manifest"]["bot_config"]
+    # The workspace reference is always declared as a gap.
+    assert any("workspace is a reference" in w for w in response.json()["data"]["warnings"])
+
+
+@endpoint_test(
+    method="POST",
+    path="/openapi/v1/bots/{bot_id}/config-manifest/export",
+    scenario="emits_the_document_describing_the_bot",
+    extra_assertions=(_assert_exported_document,),
+    input=CaseInput(
+        path_params={"bot_id": _BOT_ID},
+        query_params=_QUERY,
+        headers=_HEADERS,
+        json_body={},
+    ),
+    seed=_seed_bot,
+    expect=ExpectSuccess(
+        status=200,
+        json_contains={
+            "code": 200000,
+            "data": {"bot_id": _BOT_ID},
+        },
+    ),
+)
+def export_config_manifest_emits_document():
+    """The document is a reference to the source bot, and carries no task_nav."""
+
+
+@endpoint_test(
+    method="POST",
+    path="/openapi/v1/bots/{bot_id}/config-manifest/export",
+    scenario="unknown_bot",
+    input=CaseInput(
+        path_params={"bot_id": "no-such-bot"},
+        query_params=_QUERY,
+        headers=_HEADERS,
+        json_body={},
+    ),
+    seed=_seed_no_bot,
+    expect=ExpectError(status=404, json_contains={"data": None}),
+)
+def export_config_manifest_unknown_bot():
+    """The addressed-owner resolve runs before any read."""

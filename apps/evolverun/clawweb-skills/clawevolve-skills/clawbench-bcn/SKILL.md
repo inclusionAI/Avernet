@@ -9,9 +9,9 @@ description: 使用成套 Case/Profile 执行 BCN 群协作评测，归档真实
 
 ## 执行评测
 
-1. 阅读选定评测资产中的 `case.md`。同目录的 `profiles/` 定义完整被测团队。执行前检查 Python 评分代码；其执行环境不是安全沙箱。
-2. 执行 `python3 scripts/bench.py run --mode local --bench-dir <评测资产目录>`。可选参数为 `--model-config <openclaw.json>` 和 `--output-dir <输出目录>`；默认模型文件为 `~/.openclaw/openclaw.json`。详见[本地使用说明](references/local.md)。
-3. 脚本只检查并复用用户已启动的基础服务；缺失时提示显式 setup/start backend bcsfuse bcs 并退出，不启动默认 Demo。服务就绪后启动隔离的被测 Agent，一次性提交协作目标，随后归档并清理本次拥有的资源。只向被测群投递 Case 的 Prompt，不投递评分标准。
+1. 阅读选定评测资产中的 `case.md`。同目录的 `profiles/` 定义被测成员，Solo 可通过 `--profile-dir` 指定单成员配置。执行前检查 Python 评分代码；其执行环境不是安全沙箱。
+2. 执行 `python3 scripts/bench.py run --mode local --bench-dir <评测资产目录>`，默认主从。可选 `--strategy solo|manager-worker|peer-to-peer|a2a` 和 `--profile-dir <Profile目录>`。可选参数为 `--model-config <openclaw.json>` 和 `--output-dir <输出目录>`；默认模型文件为 `~/.openclaw/openclaw.json`。详见[本地使用说明](references/local.md)。
+3. A2A 直聊使用与群策略相同的基础服务。Runner 只向入口成员发题，入口自行通过 bench_consult 咨询同伴；以根 ChatRun 的最终答复收卷。群模式只检查并复用用户已启动的基础服务；Solo 直接运行隔离 OpenClaw，无需启动 BCS、Backend 或 BAAS。群模式的基础服务缺失时提示显式 setup/start baas backend bcs 并退出，不启动默认 Demo。服务就绪后启动隔离的被测 Agent，一次性提交协作目标，随后归档并清理本次拥有的资源。只向被测群投递 Case 的 Prompt，不投递评分标准。
 4. 查看终端打印的运行目录。**即使退出码为 1 或 2，只要已有归档，也需要生成失败报告。** 退出码 3 表示执行已归档、等待你完成评估，不代表整个 Bench 已成功完成。
 
 ## 评估与报告
@@ -30,4 +30,4 @@ description: 使用成套 Case/Profile 执行 BCN 群协作评测，归档真实
 
   该脚本校验评分并保留执行事实。不要直接覆盖执行状态、代码检查结果或被测团队成本。
 
-以 BCS 正式收卷为准：根 Session 已完成、output 非空且无错误。看似最终答案的回复不等于正式完成；即使已有合理答案，超时仍然是超时，不进行质量评分。不能用 Manager 的转述替代 Worker 的真实回复。
+群模式以 BCS 正式收卷为准：根 Session 已完成、output 非空且无错误。主从由 Manager 调用 bcs_task_complete；对等群由 driver 调用 bcs-cli session complete。Solo 使用本次 OpenClaw 直接运行终态和非空交付，并核对精确会话证据。看似最终答案的回复不等于正式完成；即使已有合理答案，超时仍然是超时，不进行质量评分。不能用 Manager 的转述替代 Worker 的真实回复。

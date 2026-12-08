@@ -1,5 +1,65 @@
 # bcs-service-api Context
 
+## Version 9.1.0 — V1 message delivery operations
+
+[V1 delivery operations](src/application/v1/message_delivery.rs) call the existing
+`MessageFlowService` query, cancel and resolve methods without changing their
+resource checks. The V1 HTTP adapter receives a public application error and a
+separate log-only diagnostic. This is an additive Rust API; existing services,
+HTTP responses and persistence contracts are unchanged.
+
+## Version 9.0.0 — distributed Direct A2A
+
+Distributed Gateway, Worker, Connector, and their host now consume session
+targets, immutable mode configurations and logical agent IDs. The Gateway
+directory port retains the admission hook. `DistSessionAuthorizerPort` lets a
+directory delegate authorization independently of target/configuration resolution;
+concrete policy integration is deferred to the host, with no default allow.
+The Gateway passes the existing caller scope unchanged;
+it does not define delegated identities or organization-based task ownership.
+The Worker runner SPI prepares typed effects.
+The Connector agent port resolves transport capabilities at call time. Workspace
+consumers rebuild together. External implementations of the distributed ports
+must update their signatures.
+
+`DistRunnerCoreService::validate_session` is required: implementations explicitly
+validate their supported session mode/configuration. The unused directory
+`load_mode_config` method is removed; Worker reference resolution loads the
+immutable payload before runner validation. Output contracts distinguish JSON
+from ordered parts via `DisplayContentFormat` and `UpsertParts`/`AppendParts`.
+Projection, Worker, TaskFeed and output adapters rebuild together. The unpublished
+v1 display shape requires a fresh namespace, with no implicit record migration.
+
+## Version 8.0.0: Owner-side friend removal contract
+
+`DeleteFriendConnection` (application/v1) gains `actor:
+Option<FriendConnectionActor>` — absent keeps caller-side self-removal,
+present marks a managed-Bot Owner removal. `FriendConnectNotificationKind`
+gains `RemovedByOwner`, emitted only after a non-empty owner revoke and
+best-effort. `ConnectService` gains the defaulted `revoke_friend_as_owner`
+and `EdgeGrantRepoPort` the defaulted `revoke_grant_if_active` (atomic
+conditional revoke returning whether the transition happened).
+
+Adding a field to a public struct and a variant to a public enum is
+source-incompatible for Rust consumers (struct literals / exhaustive
+matches), so this is a major Rust Service API version bump even though the
+HTTP wire compatibility stays strictly additive (optional query params on
+`DELETE /friend-connections`; GET untouched). All workspace consumers use
+path dependencies and rebuild together; exhaustive matches on
+`FriendConnectNotificationKind` must cover the new variant. The
+compatibility promise is HTTP-level only. There is no Plugin API, route,
+configuration, database schema, or migration change.
+
+## Distributed output reads
+
+`port::dist_output` owns the pure `DistOutputAdapterPort`, Worker-side
+`DistTaskOutputReaderPort` and transient formatted event envelopes. These use
+neutral model/JSON types and import no A2A DTOs. TaskFeed persistence continues
+to use neutral display snapshots and artifact operations. The Gateway core and
+application expose the facade's formatted results to delivery adapters, which
+retain their protocol envelopes. Centralized harnesses cover both output ports;
+the A2A adapter and Worker facade call those harnesses from conformance tests.
+
 ## Managed admission target failures
 
 `DeliveryAdmissionRejection::TargetUnavailable` records a recipient's failed
@@ -14,7 +74,72 @@ remain readable, and no schema, Plugin API or endpoint change is needed. See
 the [admission contract](src/port/repo/message_delivery.rs) and
 [message-flow boundary](../../services/bcs-message-flow/CONTEXT.md#queued-group-target-failure-isolation).
 
+## Version 7.1.0: Connector core contract
+
+Add `core::dist_connector::DistConnectorCoreService`, the pure rules of one
+downstream call: what a holder does first in each dispatch phase, stable request
+and key-event identities, how an unknown send is resolved from declared
+capabilities, and how a remote event becomes a session input. It is additive:
+no existing trait, type, endpoint or stored record changes; the Worker relies on
+the reporting rules in the module documentation. The
+[change record](../../../specs/2026-11-17-connector-runtime/spec.md) holds the
+plan and validation.
+
+## Distributed Gateway/Worker integration amendment
+
+TaskAdmissionCoreService consumes a stable caller command; Gateway no longer
+supplies initial TaskSnapshot or output policy/version. Worker admission uses
+InboxProducerPort::lookup to retrieve scoped canonical content, checks caller
+intent, and confirms/repairs that original through admit, including first-request
+races. Lookup is not success proof. Accepted/Duplicate remain provider details;
+CoreAdmission exposes one successful receipt. This supersedes the original
+Accepted-only assumption documented below for this opt-in Worker composition.
+
+DistOutputAdapterPort formats neutral snapshots and stable artifact operations.
+DistTaskOutputReaderPort exposes converted views/events. WorkerOutputReader resolves
+content and invokes an injected formatter; Gateway forwards output with its A2A
+envelope. No A2A types enter the Worker or storage model. Byte quotas for units,
+cumulative output and complete snapshots are removed; physical frames remain.
+
+Propagation: Gateway app/core, Worker admission/output, Inbox/TaskFeed, harnesses
+and explicit Singlebox test assembly rebuild together. These unpublished metadata
+shapes require a fresh distributed namespace; automatic prototype migration is not
+provided. Existing non-distributed A2A registration and endpoints are unchanged.
+
+## Version 7.0.0: One admission success and Gateway waiting
+
+Breaking for the unpublished distributed declarations only; no existing
+runtime, wire endpoint or stored record changes.
+
+- The original Gateway-only design collapsed provider admission outcomes. The
+  integrated Worker provider retains `Accepted` and `Duplicate`; both map to the
+  same `CoreAdmission` receipt, with no difference in HTTP success behavior.
+- `GatewayError::NotCancelable` reports a cancel of a finished task.
+- `DistGatewayService::wait_task` (`WaitTask`, `WaitUntil`) waits until a task
+  needs input or is finished and the stored view covers that event, and
+  returns the current view at its timeout. Blocking send and cancel use it.
+
+- A session or task is reached only through the group it was created for.
+  `get_task` takes the addressed group, and `SubscribeTask`, `WaitTask`,
+  `CancelTask` and `ListTasks` carry it; another group is answered as
+  NotFound. `DistGatewayCoreService::session_group` reads the frozen group.
+
+Consumers implementing `DistGatewayService`, `TaskAdmissionCoreService` or the
+formatted output ports rebuild together with the explicit Worker composition.
+
 ## Version 6.1.0: Distributed coordination contracts
+
+The phase-one refinement adds the pure
+[`OutputProjectionCoreService`](src/core/dist_projection.rs), stable artifact
+operations and frozen internal physical output profiles. Candidate projection
+counts diagnostic usage only for newly committed output; read-side folding applies
+the same transform and structural checks without charging again. No output-body
+byte quota applies in this phase. The implementation is
+[bcs-dist-projection](../../services/bcs-dist-projection/README.md).
+Checkpoint Runner state is optional and bound to one task; finalization retains
+the frozen archive record and terminal publication progress independently of it.
+These unpublished v1 declarations require a fresh phase-one namespace and rebuild
+of workspace consumers; no legacy records are migrated or HTTP endpoints changed.
 
 Add opt-in Gateway, Worker and Connector service/port declarations plus
 `bcs-dist-model` shared data. No existing trait method, wire endpoint, runtime
@@ -25,8 +150,13 @@ The [distributed contract](src/port/repo/distributed/README.md) owns admission,
 atomic checkpoint/effect replay, scheduling, consistent task recovery and
 dispatch ownership semantics. State and queue adapters remain replaceable.
 The [change record](../../../specs/2026-11-15-distributed-contracts/spec.md) links
-ordered implementation tasks and actual validation; concrete providers and
-runtime implementations remain pending.
+ordered implementation tasks and actual validation. The public
+[Inbox provider](../../services/bcs-dist-store/src/inbox/README.md) implements
+scoped canonical admission, consumption and independent repair/discovery.
+`AdmitRequest.scope` binds trusted scope; `FeedBatch.failures` requires Worker
+watch recovery. `AdmissionControlPort` exposes gate/cut obligations, while
+terminal/archive confirmation and authorized resume remain runtime duties.
+Complete runtime assembly and provider acceptance remain separate.
 
 `SessionStorePort::get_spec` owns frozen-session specification reads, even before
 the first checkpoint. Inbox producer/consumer ports and the stateful shard feed
@@ -955,3 +1085,24 @@ Bounded replay and composition semantics are specified in
 protected-delivery application seams.
 
 Public Agent registration accepts BCN visibility (protected by default, or public). The typed policy is passed into atomic ownership/Card admission; Card updates preserve it unless explicitly supplied; refreshes never modify it. Card and visibility updates share one CAS-fenced transaction. Legacy registration retains protected visibility.
+
+## Configured catalog labels
+
+The [BCS label contract](../../../docs/catalog-labels.md) owns dictionary,
+omission, atomic persistence, refresh fencing and complete-publication semantics.
+Service API 7.0.0 adds typed metadata and explicit preserve/replace commands;
+external Rust consumers rebuild together. Labels are not raw Card or authorization
+state. Bootstrap loads the independent policy file once; no environment overlay
+or request can extend it. See the change validation record for actual test and
+release evidence; local code is not a published or deployed revision.
+
+
+## Atomic normal-Group creation
+
+`GroupCoreService` and `GroupRepoPort` expose `create_with_catalog_labels` for
+create-only admission. Existing identities conflict atomically; a default
+implementation fails explicitly rather than doing an unsafe exists/upsert pair.
+Memory and SQL implement the contract, and legacy normal-Group creation uses it
+instead of upsert. Custom downstream Core/repo implementations must implement
+or delegate this method before using legacy creation. Trusted internal upserts
+and DM pair reuse retain their separate behavior. See the [label contract](../../../docs/catalog-labels.md).

@@ -1,0 +1,18 @@
+[package]
+name = "bcs-dist-connector-http"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+[dependencies]
+axum.workspace = true
+bcs-dist-model.workspace = true
+bcs-service-api.workspace = true
+[dev-dependencies]
+async-trait.workspace = true
+reqwest.workspace = true
+bcs-dist-peer-client.workspace = true
+tokio.workspace = true
+[lints]
+workspace = true

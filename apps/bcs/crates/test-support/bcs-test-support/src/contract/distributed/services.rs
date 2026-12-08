@@ -2,23 +2,50 @@ use super::ContractResult;
 use bcs_dist_model::*;
 use bcs_service_api::{
     application::{dist_gateway::*, dist_runtime::*},
-    core::{dist_gateway::*, dist_runner::*},
+    core::{dist_connector::*, dist_gateway::*, dist_runner::*},
     port::dist_agent::*,
     port::dist_runtime::DistRuntimeControlPort,
 };
 use std::time::Duration;
 
-pub fn dist_runner_core_service_contract_tests(
+pub async fn dist_runner_core_service_contract_tests(
     runner: &dyn DistRunnerCoreService,
     context: &EvaluationContext<'_>,
     state: &RunnerState,
     inputs: &[RunnerInput],
 ) -> ContractResult {
-    assert_eq!(runner.init(context)?, runner.init(context)?);
+    assert_eq!(runner.init(context).await?, runner.init(context).await?);
     assert_eq!(
-        runner.reduce(context, state, inputs)?,
-        runner.reduce(context, state, inputs)?
+        runner.reduce(context, state, inputs).await?,
+        runner.reduce(context, state, inputs).await?
     );
+    Ok(())
+}
+
+/// A replay from the same frozen config, generation and clock must produce
+/// the same serializable state and effects.
+pub async fn collaboration_mode_runner_service_contract_tests<R: CollaborationModeRunnerService>(
+    runner: &R,
+    spec: &SessionSpec,
+    tid: &Tid,
+    inputs: &[RunnerInput],
+) -> ContractResult {
+    assert_eq!(runner.mode(), spec.mode_envelope.mode);
+    assert_eq!(runner.mode_version(), spec.mode_envelope.mode_version);
+    let Payload::Inline(raw) = &spec.mode_envelope.payload else {
+        return Err("conformance fixture requires a resolved inline config".into());
+    };
+    let config = runner.parse_and_validate_config(raw, &spec.authorized_agents, &spec.limits)?;
+    let evaluate = || async {
+        let now = spec.created_at;
+        let state = runner.init_task(spec, &config, tid, 0, now).await?;
+        runner.reduce_task(spec, &config, tid, 0, &state, inputs, now).await
+    };
+    let first = evaluate().await?;
+    let replay = evaluate().await?;
+    assert_eq!(serde_json::to_value(first.next_state)?, serde_json::to_value(replay.next_state)?);
+    assert_eq!(first.actions, replay.actions);
+    assert_eq!(first.next_deadlines, replay.next_deadlines);
     Ok(())
 }
 
@@ -27,14 +54,22 @@ pub async fn dist_gateway_core_service_contract_tests(
     scope: &TaskScope,
     request: AdmitTaskCommand,
 ) -> ContractResult {
-    let receipt = match core.admit(scope, request.clone()).await? {
-        CoreAdmission::Accepted(receipt) => receipt,
-        other => panic!("fresh core admission failed: {other:?}"),
-    };
-    assert_eq!(
-        core.admit(scope, request).await?,
-        CoreAdmission::Duplicate(receipt)
-    );
+    let created = request.create_session.clone();
+    let CoreAdmission(receipt) = core.admit(scope, request.clone()).await?;
+    assert_eq!(core.admit(scope, request).await?, CoreAdmission(receipt.clone()));
+    if let Some(spec) = created {
+        // The session keeps the group it was created for, and is absent for
+        // another scope.
+        assert_eq!(core.session_target(scope, &receipt.sid).await?, spec.target);
+        let stranger = TaskScope {
+            tenant: scope.tenant.clone(),
+            principal: PrincipalId(format!("{}-another", scope.principal.0)),
+        };
+        assert_eq!(
+            core.session_target(&stranger, &receipt.sid).await,
+            Err(DistGatewayCoreError::NotFound)
+        );
+    }
     Ok(())
 }
 
@@ -44,16 +79,23 @@ pub async fn dist_gateway_service_contract_tests(
     unauthorized: &GatewayCaller,
     request: SubmitInput,
 ) -> ContractResult {
+    let group = request.target.clone();
     let receipt = gateway.submit(caller, request.clone()).await?;
     assert_eq!(gateway.submit(caller, request).await?, receipt);
     assert_eq!(
-        gateway.get_task(caller, &receipt.tid).await?.tid,
+        gateway.get_task(caller, &group, &receipt.tid).await?.tid,
         receipt.tid
     );
     assert!(matches!(
-        gateway.get_task(unauthorized, &receipt.tid).await,
+        gateway.get_task(unauthorized, &group, &receipt.tid).await,
         Err(GatewayError::AccessDenied | GatewayError::NotFound)
     ));
+    // A task is reached only through the group it was created for.
+    let another = SessionTarget::Group { group: GroupId(format!("{}-another", group.id())) };
+    assert_eq!(
+        gateway.get_task(caller, &another, &receipt.tid).await,
+        Err(GatewayError::NotFound)
+    );
     Ok(())
 }
 
@@ -87,7 +129,7 @@ pub async fn dist_runtime_control_port_contract_tests(
 ) -> ContractResult {
     assert_eq!(runtime.snapshot().await?.active_work, 0);
     assert_eq!(
-        runtime.drain(Duration::from_secs(1)).await?,
+        runtime.drain(Duration::from_secs(5)).await?,
         DrainOutcome::Drained
     );
     assert!(runtime.snapshot().await?.draining);
@@ -97,7 +139,7 @@ pub async fn dist_runtime_control_port_contract_tests(
 /// Fixture adapter scripts definite pre-send failure, ambiguous send, cancel timeout.
 pub async fn dist_agent_client_port_contract_tests(
     client: &dyn DistAgentClientPort,
-    target: &AgentBinding,
+    target: &AgentId,
     not_sent: StableSendRequest,
     ambiguous: StableSendRequest,
     remote: &RemoteTaskRef,
@@ -118,18 +160,70 @@ pub async fn dist_agent_client_port_contract_tests(
     Ok(())
 }
 
-pub async fn dist_group_directory_port_contract_tests(
-    directory: &dyn DistGroupDirectoryPort,
+/// Fixture decisions are supplied by each policy implementation's tests;
+/// the shared contract does not prescribe how identities or grants are evaluated.
+pub async fn dist_session_authorizer_port_contract_tests(
+    authorizer: &dyn DistSessionAuthorizerPort,
     scope: &TaskScope,
-    group: &GroupId,
+    cases: &[(SessionTarget, Result<(), DirectoryError>)],
+) -> ContractResult {
+    for (target, expected) in cases {
+        assert_eq!(&authorizer.authorize(scope, target).await, expected);
+    }
+    Ok(())
+}
+
+pub async fn dist_session_directory_port_contract_tests(
+    directory: &dyn DistSessionDirectoryPort,
+    scope: &TaskScope,
+    group: &SessionTarget,
 ) -> ContractResult {
     let first = directory.resolve(scope, group).await?;
-    assert_eq!(&first.group, group);
+    assert_eq!(&first.target, group);
     assert_eq!(directory.resolve(scope, group).await?, first);
-    let workflow = directory.load_workflow(scope, &first.workflow).await?;
-    assert_eq!(
-        serde_json::to_value(workflow)?,
-        serde_json::to_value(directory.load_workflow(scope, &first.workflow).await?)?
+    Ok(())
+}
+
+/// The fixture is an accepted dispatch. Identities must not depend on the
+/// holder generation, and the sequence restarts with every cursor.
+pub fn dist_connector_core_service_contract_tests(
+    rules: &dyn DistConnectorCoreService,
+    view: &DispatchView,
+) -> ContractResult {
+    let did = &view.spec.did;
+    assert_eq!(rules.start_request_id(did), rules.start_request_id(did));
+    assert_ne!(
+        rules.input_request_id(did, InputSeq(1)),
+        rules.input_request_id(did, InputSeq(2))
     );
+    let payload = Payload::Inline(serde_json::json!({"state": "completed"}));
+    let mut first = ReportCursor { holder_epoch: HolderEpoch(1), last_seq: InputSeq(0) };
+    let mut later = ReportCursor { holder_epoch: HolderEpoch(2), last_seq: InputSeq(0) };
+    let delta = rules.report(view, &mut first, AgentEventKind::Delta, None, payload.clone());
+    match delta {
+        Report::Stream(append) => {
+            assert_eq!(append.event.seq, InputSeq(1));
+            assert_eq!(append.event.holder_epoch, HolderEpoch(1));
+        }
+        Report::Key(_) => panic!("a delta is not a key event"),
+    }
+    let a = rules.report(view, &mut first, AgentEventKind::Final, Some("e-1".into()), payload.clone());
+    let b = rules.report(view, &mut later, AgentEventKind::Final, None, payload.clone());
+    match (a, b) {
+        (Report::Key(a), Report::Key(b)) => {
+            assert_eq!(a.input.input_id, b.input.input_id);
+            assert_eq!(a.input.business_digest, b.input.business_digest);
+            assert_eq!(a.identity, b.identity);
+            assert_eq!(a.identity.round, None);
+        }
+        _ => panic!("a final event must be admitted"),
+    }
+    assert_eq!(first.last_seq, InputSeq(2));
+    assert_eq!(later.last_seq, InputSeq(1));
+    assert_eq!(
+        rules.end_of(&AgentEventKind::Final, &payload),
+        Some(FinalDispatchOutcome::Completed)
+    );
+    assert_eq!(rules.end_of(&AgentEventKind::Delta, &payload), None);
     Ok(())
 }

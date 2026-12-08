@@ -66,12 +66,13 @@ impl MemoryBotRepo {
         token: &str,
         initialization: &OwnershipInitialization,
     ) -> ServiceResult<bool> {
-        self.create_registration_with_authority(bot_id, capabilities, created_by, token, initialization, None).await
+        self.create_registration_with_authority(bot_id, capabilities, created_by, token, initialization, None, None).await
     }
 
     pub(crate) async fn create_registration_with_authority(
         &self, bot_id: String, capabilities: BotCapabilities, created_by: &str, token: &str,
         initialization: &OwnershipInitialization, provider_id: Option<&str>,
+        affiliation: Option<&bcs_service_api::bot_provider::BotProviderRecord>,
     ) -> ServiceResult<bool> {
         let env = resolve_env();
         let (owner, owner_actor) = if let Some(provider_id) = provider_id {
@@ -229,6 +230,7 @@ impl MemoryBotRepo {
         // way the base create path refuses its retries.
         let now = super::unix_millis();
         let persisted = PersistedCapabilities {
+            registration_env: Some(env.clone()),
             bot_id: bot_id.clone(),
             name: capabilities.name.clone(),
             summary: capabilities.summary.clone(),
@@ -252,15 +254,7 @@ impl MemoryBotRepo {
             friend_check_in_strategy: Default::default(),
         };
         let path = self.bot_info_path(&bot_id);
-        let created = tokio::task::spawn_blocking(move || {
-            super::registration_create::persist_once(&path, &persisted)
-        })
-        .await
-        .map_err(|_| {
-            ServiceError::InternalError(
-                "Bot registration persistence task failed".into(),
-            )
-        })??;
+        let created = super::registration_create::persist_once(self, path, persisted, affiliation).await?;
         if !created {
             return Ok(false);
         }

@@ -15,6 +15,7 @@ from pathlib import Path
 import signal
 import socket
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -23,6 +24,10 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from local_principal_env import isolated_principal_env  # noqa: E402
 
 
 def eventually(check, description, timeout=20):
@@ -192,9 +197,11 @@ class Story:
         stranger, _ = self.register("Card stranger", self.owner + "stranger")
         self.profile(target, name="Card target", summary="Invoices", domains=["billing"],
                      skills=[{"name": "invoice", "description": "Invoice lookup"}])
-        card = self.wait_card(target, lambda c: c["card"]["description"] == "Invoices\nbilling")
+        card = self.wait_card(target, lambda c: c["card"]["description"] == "Invoices")
         assert card["resource_type"] == "agent"
-        assert card["card"]["skills"][0]["tags"] == ["billing"]
+        # The profile path carries no skill tags (the onboard wire protocol
+        # has no tags field), and domains-stuffing is gone: tags stay empty.
+        assert card["card"]["skills"][0]["tags"] == []
         assert "visibility" not in card["card"] and token not in json.dumps(card)
         # Every bot/user visibility combination is publishable.
         for visibility in ("public", "protected", "private"):
@@ -203,10 +210,11 @@ class Story:
                 self.request("POST", f"/admin/bots/{target}/ensure", {
                     "name": "Card target", "user_visibility": user_visibility})
                 self.wait_card(target, lambda c: c["labels"] == {
-                    "visibility": [visibility], "user_visibility": [user_visibility]})
+                    "visibility": [visibility], "user_visibility": [user_visibility],
+                    "status": ["online"]})
         self.profile(target, name="Card target", summary="Updated invoices", domains=["finance"],
                      skills=[{"name": "payment"}])
-        self.wait_card(target, lambda c: c["card"]["description"] == "Updated invoices\nfinance" and
+        self.wait_card(target, lambda c: c["card"]["description"] == "Updated invoices" and
                        c["card"]["skills"][0]["name"] == "payment")
 
         # Friendship survives a subsequent private visibility change. Friend
@@ -274,10 +282,10 @@ class Story:
         # Longer than this configuration's maximum per-attempt backoff (320 ms).
         time.sleep(0.7)
         assert len(self.catalog.matching("PUT", path, start)) == 10
-        assert self.catalog.card(target)["card"]["description"] == "Updated invoices\nfinance"
+        assert self.catalog.card(target)["card"]["description"] == "Updated invoices"
         self.catalog.fail(path, None)
         self.profile(target, name="Card target", summary="Recovered profile")
-        self.wait_card(target, lambda c: c["card"]["description"] == "Recovered profile\nfinance")
+        self.wait_card(target, lambda c: c["card"]["description"] == "Recovered profile")
 
         # A retry after deletion must read fresh state and issue DELETE, not stale PUT.
         path = "/api/v2/agent-cards/" + group
@@ -305,16 +313,19 @@ class Story:
 
 
 @contextmanager
-def bcs_process(binary, root, config, catalog):
+def bcs_process(binary, root, config, catalog, principal_key):
     path = root / "bcs-config.json"
+    (root / "catalog-labels.toml").write_bytes((Path(__file__).resolve().parents[2] / "configs/catalog-labels.toml").read_bytes())
     path.write_text(json.dumps(config))
     env = {key: value for key, value in os.environ.items()
            if key.lower() not in {"http_proxy", "https_proxy", "all_proxy"}
            and key not in {"REAL_SERVER_ENV", "ALIPAY_APP_ENV"}}
     env.update(SERVER_ENV="local", BCS_DEBUG="false", NO_PROXY="127.0.0.1,localhost,::1",
         BCS_SECRET_BCN_GROUP_SESSION_WS_JWT=uuid.uuid4().hex,
-        BCS_SECRET_FUSE_CATALOG=catalog.credential,
-        AVERNET_SECRET_PRINCIPAL_SIGNING_KEY_VALUE=uuid.uuid4().hex)
+        BCS_SECRET_FUSE_CATALOG=catalog.credential)
+    # Both launches of this story share the instance key: a restart must not
+    # rotate the Principal signing key the persisted process trusts.
+    env = isolated_principal_env(env, key=principal_key)
     with (root / "server.log").open("w") as log:
         process = subprocess.Popen([binary, "-c", str(path)], cwd=root, env=env, stdout=log, stderr=log)
         try:
@@ -362,11 +373,12 @@ def main():
         config["session_files"]["backend"] = {"data_dir": str(root / "files")}
         config["collaboration"]["templates"]["base_dir"] = str(root / "templates")
         config["security"]["outbound_url"]["allow_loopback"] = True
-        with bcs_process(binary, root, config, catalog) as story:
+        principal_key = uuid.uuid4().hex
+        with bcs_process(binary, root, config, catalog, principal_key) as story:
             story.run()
         # Restart the same persisted database: no startup backfill is expected.
         start = catalog.count()
-        with bcs_process(binary, root, config, catalog):
+        with bcs_process(binary, root, config, catalog, principal_key):
             time.sleep(0.25)
             assert catalog.count() == start, "Unchanged Cards were republished on startup"
         print("Fuse Card E2E: persisted restart without startup backfill passed", flush=True)

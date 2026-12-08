@@ -1,5 +1,7 @@
 """Domain errors raised by Skill Center operations."""
 
+from dataclasses import dataclass
+
 from agentclaw.community.core.errors import DomainError
 
 
@@ -103,6 +105,10 @@ class LocalSkillStorageError(Exception):
 
 class LocalSkillRuntimeUnavailableError(LocalSkillStorageError):
     """Runtime delivery failed before its outcome could be confirmed."""
+
+
+class LocalSkillPackageOutcomeUnknownError(LocalSkillRuntimeUnavailableError):
+    """A dispatched package may still affect the target."""
 
 
 class SkillParameterValidationError(Exception):
@@ -279,6 +285,13 @@ class SkillSetAccessDeniedError(DomainError):
         super().__init__(detail)
 
 
+@dataclass(frozen=True)
+class CliSkillSetOwner:
+    id: int
+    name: str
+    is_active: bool
+
+
 class SkillSetControlPlaneConflictError(DomainError):
     """A canonical SkillSet command conflicts with desired state.
 
@@ -286,8 +299,14 @@ class SkillSetControlPlaneConflictError(DomainError):
     ``BOT_MUTATION_BUSY``, ...) that the published wire echoes verbatim.
     """
 
-    def __init__(self, detail: str = "Skill set operation conflict") -> None:
+    def __init__(
+        self,
+        detail: str = "Skill set operation conflict",
+        *,
+        cli_owner: CliSkillSetOwner | None = None,
+    ) -> None:
         super().__init__(detail)
+        self.cli_owner = cli_owner
 
 
 class SkillSetRuntimeReconcileError(DomainError):
@@ -327,3 +346,11 @@ class McpEndpointUnavailableError(DomainError):
             "MCP_NO_COMPATIBLE_SECURE_ENDPOINT: 当前 MCP 没有可安全下发到该 Bot "
             "的端点，请检查 MCP Center 的网络和端点配置"
         )
+
+
+class McpProjectionNotDispatchedError(RuntimeError):
+    """Every incomplete MCP device operation failed before being dispatched."""
+
+
+class ArtifactProjectionNotDispatchedError(RuntimeError):
+    """Whole-artifact projection failed before the outbound delivery started."""

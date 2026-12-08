@@ -50,7 +50,11 @@ export class BotWorkflowPermissionRepository implements RunViewPermissions {
    * Directory failures remove this additional access path; direct grants still work.
    * Do not cache relationships here: membership removal must take effect on the next check.
    */
-  private async inheritedGrants(userId: string, workflowId?: string): Promise<BotWorkflowPermissionRow[]> {
+  private async inheritedGrants(
+    userId: string,
+    workflowId?: string,
+    identityMatch: "legacy" | "exact" = "legacy",
+  ): Promise<BotWorkflowPermissionRow[]> {
     if (!this.botDirectory) return [];
     let bots: DirectoryBot[];
     try {
@@ -61,9 +65,10 @@ export class BotWorkflowPermissionRepository implements RunViewPermissions {
     }
     const identities = new Map<string, { botId: string; ownerId: string }>();
     for (const bot of bots) {
-      const botId = bot.botId?.trim();
-      const ownerId = bot.ownerId?.trim();
-      if (!botId || botId === "*" || !ownerId || ownerId === "*") continue;
+      // Run scope must not normalize a directory identity into someone else's grant.
+      const botId = identityMatch === "exact" ? bot.botId : bot.botId?.trim();
+      const ownerId = identityMatch === "exact" ? bot.ownerId : bot.ownerId?.trim();
+      if (!botId?.trim() || botId === "*" || !ownerId?.trim() || ownerId === "*") continue;
       identities.set(JSON.stringify([botId, ownerId]), { botId, ownerId });
     }
     const pairs = [...identities.values()];
@@ -79,7 +84,12 @@ export class BotWorkflowPermissionRepository implements RunViewPermissions {
          WHERE (${conditions.join(" OR ")})${workflowId ? " AND workflow_id = ?" : ""}`,
         params,
       );
-      grants.push(...rows);
+      for (const row of rows) {
+        if (identityMatch === "legacy" || ((!workflowId || row.workflow_id === workflowId) && batch.some(({ botId, ownerId }) =>
+          row.bot_id === botId && (row.bot_owner_id === ownerId || row.bot_owner_id === "*")))) {
+          grants.push(row);
+        }
+      }
     }
     return grants;
   }
@@ -286,17 +296,22 @@ export class BotWorkflowPermissionRepository implements RunViewPermissions {
 
   async listRunViewScopes(userId: string, workflowId?: string): Promise<Map<string, RunViewScope>> {
     type Grant = Pick<BotWorkflowPermissionRow, "workflow_id" | "bot_id" | "bot_owner_id" | "can_view" | "can_edit">;
-    const direct = await this.db.query<Grant>(
+    // Keep the SQL predicates for indexed candidate lookup only; a non-binary
+    // table collation can equate distinct actor, workflow, Bot and wildcard keys.
+    const directCandidates = await this.db.query<Grant>(
       `SELECT workflow_id, bot_id, bot_owner_id, can_view, can_edit FROM bot_workflow_permissions
        WHERE (can_view = 1 OR can_edit = 1)
-         AND (bot_owner_id = ? OR (bot_owner_id = '*' AND bot_id IS NOT NULL AND bot_id != ''))
-         ${workflowId ? "AND workflow_id = ?" : ""}`,
-      workflowId ? [userId, workflowId] : [userId],
+         AND (bot_owner_id = ? OR (bot_owner_id = '*' AND bot_id IS NOT NULL))
+         ${workflowId !== undefined ? "AND workflow_id = ?" : ""}`,
+      workflowId !== undefined ? [userId, workflowId] : [userId],
     );
-    const inherited = await this.inheritedGrants(userId, workflowId);
+    const direct = directCandidates.filter(row => row.bot_owner_id === userId ||
+      (row.bot_owner_id === "*" && Boolean(row.bot_id?.trim())));
+    const inherited = await this.inheritedGrants(userId, workflowId, "exact");
     const scopes = new Map<string, RunViewScope>();
     const seen = new Set<string>();
     for (const row of [...direct, ...inherited]) {
+      if (workflowId !== undefined && row.workflow_id !== workflowId) continue;
       if (row.can_view !== 1 && row.can_edit !== 1) continue;
       if (scopes.get(row.workflow_id) === "all") continue;
       if (!row.bot_id || row.bot_id === "*") {
@@ -380,6 +395,42 @@ export class BotWorkflowPermissionRepository implements RunViewPermissions {
     return { restrictedIds, viewableIds };
   }
 
+  /**
+   * Get executable permission IDs for a user. Unlike execute runtime checks, web
+   * task-list visibility unions direct user grants with exact-Bot inheritance.
+   *
+   * Execute visibility is deny-by-default even when the permission table is
+   * empty; view lists retain their unrestricted compatibility path. The result is
+   * intentionally independent of an asset `botOwnerId`; callers must intersect
+   * it with the selected Bot scope when one is present.
+   */
+  async getExecuteIdsForOwner(ownerId: string): Promise<{ restrictedIds: Set<string>; executableIds: Set<string> }> {
+    const restrictedRows = await this.db.query<Pick<BotWorkflowPermissionRow, "workflow_id">>(
+      "SELECT DISTINCT workflow_id FROM bot_workflow_permissions",
+      [],
+    );
+    const restrictedIds = new Set(restrictedRows.map((r) => r.workflow_id));
+    const executableIds = new Set<string>();
+    if (restrictedIds.size === 0) return { restrictedIds, executableIds };
+
+    const executeRows = await this.db.query<Pick<BotWorkflowPermissionRow, "workflow_id">>(
+      `SELECT DISTINCT workflow_id FROM bot_workflow_permissions
+       WHERE can_execute = 1
+         AND (
+           (bot_owner_id = ? AND (bot_id IS NULL OR bot_id = '' OR bot_id = '*'))
+           OR (bot_owner_id = ? AND bot_id IS NOT NULL AND bot_id != '')
+           OR (bot_owner_id = '*' AND (bot_id IS NULL OR bot_id = '' OR bot_id = '*'))
+         )`,
+      [ownerId, ownerId],
+    );
+    for (const row of executeRows) executableIds.add(row.workflow_id);
+    for (const row of await this.inheritedGrants(ownerId)) {
+      if (row.can_execute === 1) executableIds.add(row.workflow_id);
+    }
+
+    return { restrictedIds, executableIds };
+  }
+
   /** Asset filtering only, NOT authorization. Zero-valued Bot grants must not
    * override a user's separate grant when listing workflows in a Bot context.
    */
@@ -387,7 +438,7 @@ export class BotWorkflowPermissionRepository implements RunViewPermissions {
     const rows = await this.db.query<{ workflow_id: string }>(
       `SELECT DISTINCT workflow_id FROM bot_workflow_permissions
        WHERE (bot_owner_id = ? AND (bot_id IS NULL OR bot_id = '' OR bot_id = '*' OR bot_id = ?))
-          OR (bot_owner_id = '*' AND (bot_id = ? OR bot_id = '*'))`,
+          OR (bot_owner_id = '*' AND (bot_id = ? OR bot_id = '*' OR bot_id IS NULL OR bot_id = ''))`,
       [ownerId, botId, botId],
     );
     return new Set(rows.map(row => row.workflow_id));
@@ -463,6 +514,18 @@ export class BotWorkflowPermissionRepository implements RunViewPermissions {
    */
   async hasEditPermission(workflowId: string, userId: string, botId?: string): Promise<boolean> {
     return this.hasPermission(workflowId, userId, "can_edit", botId);
+  }
+
+  /** Privileged browser writes use verified IDs, not database collation aliases. */
+  async hasExactEditPermission(workflowId: string, userId: string): Promise<boolean> {
+    if (!workflowId || !userId || userId === '*') return false;
+    const rows = await this.db.query<BotWorkflowPermissionRow>(
+      `SELECT ${SELECT_COLUMNS} FROM bot_workflow_permissions
+       WHERE workflow_id = ? AND bot_owner_id IN (?, '*') AND can_edit = 1`, [workflowId, userId],
+    );
+    if (rows.some(row => row.workflow_id === workflowId && row.can_edit === 1 && (row.bot_owner_id === userId
+      || (row.bot_owner_id === '*' && (row.bot_id === null || row.bot_id === '' || row.bot_id === '*'))))) return true;
+    return (await this.inheritedGrants(userId, workflowId, 'exact')).some(row => row.can_edit === 1);
   }
 
   /** Cascade update workflow_id in permissions when a workflow is renamed */

@@ -22,21 +22,21 @@ describe.each([false, true])('SidebarNavList (collapsed=%s)', (collapsed) => {
       />,
     );
 
-  it('任务护航紧邻智能进化上方，两个入口分别导航且不增加模块页签', () => {
+  it('任务护航紧邻智能进化之前，点击不指定标签页的独立入口', () => {
     const onNavigate = jest.fn();
     renderNavigation('/workspace/chat', onNavigate);
     const escort = screen.getByRole('button', { name: '任务护航' });
-    const evolution = screen.getByRole('button', { name: '智能进化' });
     const buttons = screen.getAllByRole('button');
-    expect(buttons.indexOf(escort)).toBe(buttons.indexOf(evolution) - 1);
+    expect(buttons[buttons.indexOf(escort) + 1]).toHaveAccessibleName('智能进化');
     fireEvent.click(escort);
+    const evolution = screen.getByRole('button', { name: '智能进化' });
     fireEvent.click(evolution);
     expect(onNavigate.mock.calls).toEqual([['/evolution-factory/task-escort'], ['/evolution-factory']]);
     expect(screen.queryByRole('tablist')).not.toBeInTheDocument();
   });
 
   it.each(['/evolution-factory/task-escort', '/evolution-factory/task-escort/detail'])(
-    '护航路径 %s 只高亮任务护航',
+    '直接访问护航路径 %s 时，只高亮护航入口',
     (path) => {
       const view = renderNavigation(path);
       expect(screen.getByRole('button', { name: '任务护航' })).toHaveClass('bg-selected');
@@ -103,7 +103,7 @@ it.each([false, true])('无 route meta 的 overlay 项保留最长路径兜底 (
   expect(onNavigate).toHaveBeenCalledWith('/custom');
 });
 
-it.each([false, true])('overlay 合并后保持护航 / 进化相邻及互斥高亮 (collapsed=%s)', (collapsed) => {
+it.each([false, true])('overlay 合并后护航仍紧邻进化之前，保留其他管理菜单顺序 (collapsed=%s)', (collapsed) => {
   extendCapabilities({
     getInternalNavigationItems: () => ({
       status: 'available',
@@ -153,7 +153,6 @@ it.each([false, true])('overlay 合并后保持护航 / 进化相邻及互斥高
       collapsed={collapsed}
     />,
   );
-  expect(screen.getByRole('button', { name: '任务护航' })).not.toHaveClass('bg-selected');
   expect(screen.getByRole('button', { name: '智能进化' })).toHaveClass('bg-selected');
   expect(view.container.querySelectorAll('button.bg-selected')).toHaveLength(1);
 });

@@ -127,6 +127,16 @@ USER_ID_DESCRIPTION = (
 )
 
 
+def call_user(*, user_id: str, principal: Principal) -> str:
+    """Confirm the named owner is the verified Human and return it."""
+    owner_id = caller_owner_id(principal)
+    if user_id != owner_id:
+        raise UserIdMismatchError(
+            f"named user_id does not match authenticated owner {owner_id}"
+        )
+    return owner_id
+
+
 def caller_owner_id(principal: Principal) -> str:
     """Return the caller's owner id, or raise :class:`MissingPrincipalError`.
 
@@ -151,6 +161,16 @@ def caller_owner_id(principal: Principal) -> str:
     if not user_id:
         raise MissingPrincipalError("principal carries no user_id")
     return str(user_id)
+
+
+def caller_user_display_name(principal: Principal) -> str:
+    """Return a stable display-name snapshot for the verified end user."""
+    user = getattr(principal, "user", None)
+    for field in ("display_name", "full_name", "username"):
+        value = getattr(user, field, None)
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+    return caller_owner_id(principal)
 
 
 def caller_names_a_user(principal: Principal) -> bool:
@@ -703,3 +723,39 @@ async def refuse_app_only_caller(
     if caller_names_a_user(principal):
         return
     _refuse(connection, "this operation requires a caller naming an end user")
+
+
+def manifest_creation_subject(caller: ActingCaller, principal: Principal) -> str | None:
+    """A creation is self-service or explicitly delegated at the user level."""
+    try:
+        if caller.is_application:
+            return caller.user_id if caller.has_user_delegation() else None
+        if (
+            caller_names_a_user(principal)
+            and caller_owner_id(principal) == caller.user_id
+        ):
+            return caller.user_id
+    except Exception:  # An unconfirmed identity only suppresses the advisory note.
+        return None
+    return None
+
+
+def manifest_existing_bot_subject(
+    caller: ActingCaller, principal: Principal, *, bot: dict, bot_id: str
+) -> str | None:
+    """A collaborator's authority to edit is not authority to query the owner."""
+    owner = bot.get("owner_id")
+    if not owner or caller.user_id != owner:
+        return None
+    try:
+        if caller.is_application:
+            caller.require_bot(bot_id, owner_id=owner)
+            return caller.user_id
+        if (
+            caller_names_a_user(principal)
+            and caller_owner_id(principal) == caller.user_id
+        ):
+            return caller.user_id
+    except Exception:  # An unconfirmed grant only suppresses the advisory note.
+        return None
+    return None

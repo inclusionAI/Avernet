@@ -10,6 +10,7 @@ import CopyBotModal from '@/components/BotWorkshop/CopyBotModal';
 import CreateBotModal from '@/components/BotWorkshop/CreateBotModal';
 import { ExternalBotPanel } from '@/components/BotWorkshop/ExternalBotPanel';
 import { ServiceBotEvalGateBlockedModal } from '@/components/BotWorkshop/ServiceBotEvaluation/ServiceBotEvalGateBlockedModal';
+import { PublishProgressModal } from '@/components/BotWorkshop/PublishProgressModal';
 import { BotGeneralConfigDialog } from '@/components/CollaborationPrivacy/BotGeneralConfigDialog';
 import { PageHeader } from '@/components/Common/PageHeader';
 import { Button } from '@/components/ui/Button';
@@ -19,6 +20,7 @@ import { useBotWorkshop } from '@/hooks/useBotWorkshop';
 import { useServiceBotEvalMenuVisibility } from '@/hooks/useServiceBotEvalMenuVisibility';
 import { getGeneralConfigAvailability, type BotDomain } from '@/services/botWorkshop';
 import { Points } from '@/tracking/points';
+import { markElementReady } from '@/tracking/perf';
 import { Tracert } from '@/utils/tracert';
 import { history } from '@umijs/max';
 import React, { useEffect, useState } from 'react';
@@ -26,6 +28,10 @@ import React, { useEffect, useState } from 'react';
 const BotWorkshopPage: React.FC = () => {
   const workshop = useBotWorkshop();
   const evalMenuBots = useServiceBotEvalMenuVisibility(workshop.items, workshop.currentUserId);
+  // page_ready 证据：Bot 管理工作台挂载即导航壳就绪（列表数据由 useBotWorkshop 回执）。
+  useEffect(() => {
+    markElementReady('workshop/nav-ready');
+  }, []);
   // 对话菜单落地参数(2026-11-05):?create=cloud 默认唤起云端创建;?keyword=Bot 名称按名称
   // 过滤定位该 Bot(Bot 行「跳转至 Bot 管理」前置入口传入)。挂载一次性消费并清参,避免刷新/回退重复触发。
   useEffect(() => {
@@ -38,6 +44,9 @@ const BotWorkshopPage: React.FC = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- 仅挂载一次性消费,workshop 方法每渲染重建不进依赖。
   }, []);
   const [evalGateModalBot, setEvalGateModalBot] = useState<BotDomain>();
+  const [publishProgress, setPublishProgress] = useState<
+    { bot: BotDomain; publicationId: number; internalStatus?: string } | undefined
+  >();
   const [generalConfigBot, setGeneralConfigBot] = useState<BotDomain>();
   const [basicInfoBot, setBasicInfoBot] = useState<BotDomain>();
   const [containerBot, setContainerBot] = useState<BotDomain>();
@@ -60,10 +69,14 @@ const BotWorkshopPage: React.FC = () => {
     if (workshop.canEnterDetail(bot)) workshop.openDetail(bot);
     else setBasicInfoBot(bot);
   };
-  const openEvaluation = (bot: BotDomain, tab?: 'simple_cert_submit' | 'eval_history') => {
+  const openEvaluation = (
+    bot: BotDomain,
+    tab?: 'simple_cert_submit' | 'restart_eval' | 'eval_history',
+  ) => {
     const version = bot.publicationVersion ?? bot.liveVersion ?? 'latest';
     const params = new URLSearchParams();
     if (bot.ownerId) params.set('owner_id', bot.ownerId);
+    // 评测详情页自身读取 detail.tabs，再决定认证或标准评测的可选视图。
     if (tab) params.set('tab', tab);
     const query = params.toString();
     history.push(
@@ -112,7 +125,10 @@ const BotWorkshopPage: React.FC = () => {
               </div>
               {/* 结果面板：数据视图为白底 + 灰蓝表头条（白底上不再描边，靠表头/行分割线自明）；
                   空态/错误态为 2% 灰底的居中留白面板。 */}
-              {workshop.loading ? (
+              {/* 骨架屏只接管「还没有可展示的列表」的首次加载；后续刷新（身份/空间初始化
+                  级联触发的二次 load）保持 BotTable 挂载，避免表格被骨架屏反复替换导致
+                  引擎版本探测等行内请求被卸载中断后重发。 */}
+              {workshop.loading && workshop.items.length === 0 ? (
                 <div className="overflow-hidden rounded-[10px] bg-card">
                   <BotTableSkeleton showOwner={workshop.currentSpaceKind === 'team'} />
                 </div>
@@ -161,6 +177,7 @@ const BotWorkshopPage: React.FC = () => {
                       onOpenContainers={setContainerBot}
                       canViewContainers={workshop.canViewContainers}
                       containerUserId={workshop.containerUserId}
+                      currentUserId={workshop.currentUserId}
                       onEngineVersionUpdated={() => workshop.retry({ silent: true })}
                       onChangeSpace={(bot) => {
                         if (workshop.canChangeSpace(bot)) workshop.openSpaceChange(bot);
@@ -173,6 +190,7 @@ const BotWorkshopPage: React.FC = () => {
                       onGeneralConfig={setGeneralConfigBot}
                       onPublicationChanged={() => workshop.retry({ silent: true })}
                       onPublicationGateBlocked={setEvalGateModalBot}
+                      onViewPublishProgress={(bot, publicationId, internalStatus) => setPublishProgress({ bot, publicationId, internalStatus })}
                       onOpenEvaluation={openEvaluation}
                       onOpenEvalHistory={openEvaluationHistory}
                       onAction={workshop.runAction}
@@ -253,6 +271,14 @@ const BotWorkshopPage: React.FC = () => {
           <BotGeneralConfigDialog bot={generalConfigBot} onClose={() => setGeneralConfigBot(undefined)} />
         ) : null}
         <BotBasicInfoDrawer bot={basicInfoBot} onClose={() => setBasicInfoBot(undefined)} />
+        <PublishProgressModal
+          bot={publishProgress?.bot}
+          publicationId={publishProgress?.publicationId}
+          internalStatus={publishProgress?.internalStatus}
+          userId={workshop.currentUserId}
+          onRollbackSuccess={() => void workshop.retry()}
+          onClose={() => setPublishProgress(undefined)}
+        />
         <ContainerInstancesModal
           bot={containerBot}
           userId={workshop.containerUserId}

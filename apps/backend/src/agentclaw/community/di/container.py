@@ -27,6 +27,9 @@ from agentclaw.community.di.config import (
 )
 from agentclaw.community.di.modules.access_module import AccessModule
 from agentclaw.community.di.modules.acli_clis_module import AcliClisModule
+from agentclaw.community.di.modules.infrastructure.community.cli_center import (
+    CommunityCliCenterModule,
+)
 from agentclaw.community.di.modules.agentswarm import AgentSwarmModule
 from agentclaw.community.di.modules.aicoding_module import AICodingModule
 from agentclaw.community.di.modules.apply_engine_module import (
@@ -45,6 +48,12 @@ from agentclaw.community.di.modules.bot_copy_module import BotCopyModule
 from agentclaw.community.di.modules.bot_inventory_module import BotInventoryModule
 from agentclaw.community.di.modules.bot_knowledge_module import BotKnowledgeModule
 from agentclaw.community.di.modules.bot_management_module import BotManagementModule
+from agentclaw.community.di.modules.manifest_apply_module import ManifestApplyModule
+from agentclaw.community.di.modules.managed_bots_module import ManagedBotsModule
+from agentclaw.community.di.openapi_bot_operations_config import (
+    OpenApiBotOperationsConfig,
+)
+from agentclaw.community.di.modules.evolution_catalog_module import EvolutionCatalogModule
 from agentclaw.community.di.modules.bot_message_feedback_module import (
     BotMessageFeedbackModule,
 )
@@ -100,7 +109,9 @@ from agentclaw.community.di.modules.bot_manager_sync_module import (
     BotManagerSyncModule,
 )
 from agentclaw.community.di.bot_manager_sync_config import ManagerSyncConfig
-from agentclaw.community.di.modules.bot_ownership_sync_module import BotOwnershipSyncModule
+from agentclaw.community.di.modules.bot_ownership_sync_module import (
+    BotOwnershipSyncModule,
+)
 from agentclaw.community.di.modules.collaboration_repair_module import (
     CollaborationRepairModule,
 )
@@ -128,6 +139,12 @@ from agentclaw.community.di.modules.task_artifact_config_module import (
 )
 from agentclaw.community.di.modules.task_discovery_module import TaskDiscoveryModule
 from agentclaw.community.di.modules.task_module import TaskModule
+from agentclaw.community.di.modules.openapi_bot_config_module import (
+    OpenApiBotConfigModule,
+)
+from agentclaw.community.di.modules.task.product_bot_delivery import (
+    ProductBotDeliveryModule,
+)
 from agentclaw.community.di.modules.task_config_module import TaskConfigModule
 from agentclaw.community.di.modules.task_persistence_module import TaskPersistenceModule
 from agentclaw.community.di.modules.task_queue_module import TaskQueueModule
@@ -150,7 +167,12 @@ from agentclaw.community.di.openapi_user_id_bypass_config import (
 )
 from agentclaw.community.di.profile import DeployProfile
 from agentclaw.community.di.profile_modules import modules_for
-from agentclaw.community.di.todo_config import TodoSchedulerConfig
+from agentclaw.community.di.todo_config import (
+    TodoSchedulerConfig,
+    TodoStateSyncConfig,
+    TodoProductInteractionRetryConfig,
+    TodoGateFailureSchedulerConfig,
+)
 from agentclaw.community.di.space_knowledge_capture_config import (
     SpaceKnowledgeCaptureConfig,
 )
@@ -222,6 +244,7 @@ def build_injector(
         # Transitional Bot access check allowlist (``openapi.bot_access_check``);
         # resolved eagerly below so a malformed block fails the boot.
         OpenApiBotAccessCheckConfigModule(),
+        ManagedBotsModule(),
         InstallationReadConfigModule(),
         SkillCenterModule(),
         SkillCenterGroup4Module(),
@@ -232,6 +255,7 @@ def build_injector(
         SystemConfigModule(),
         CommonConfigModule(),
         BotManagementModule(),
+        ManifestApplyModule(),
         BotCopyModule(),
         ExecutionIdentityModule(),
         OwnerHandoffModule(),
@@ -251,11 +275,17 @@ def build_injector(
         BotOverviewModule(),
         BotPublicRiskModule(),
         ExpertMarketModule(),
+        OpenApiBotConfigModule(),
+        ProductBotDeliveryModule(
+            use_secret_names=profile
+            in {DeployProfile.CORP, DeployProfile.CORP_TEST, DeployProfile.LOCAL_K8S},
+        ),
         TaskModule(),
         TaskConfigModule(),
         DevicesModule(),
         McpModule(),
         BotMessageFeedbackModule(),
+        EvolutionCatalogModule(),
         AICodingModule(),
         CronModule(),
         EngineRuntimeModule(),
@@ -290,6 +320,7 @@ def build_injector(
         BotChatOpenModule(),
         CallerIdentityModule(),
         AcliClisModule(),
+        CommunityCliCenterModule(),  # Configured fallback; profile modules can override it.
         UserListModule(),
         BotDormantModule(),
         TaskQueueModule(),
@@ -340,6 +371,9 @@ def build_injector(
     # Todo scheduler config is strict; resolve it outside lifecycle discovery,
     # whose compatibility behavior intentionally skips raising providers.
     _app_injector.get(TodoSchedulerConfig)
+    _app_injector.get(TodoStateSyncConfig)
+    _app_injector.get(TodoProductInteractionRetryConfig)
+    _app_injector.get(TodoGateFailureSchedulerConfig)
     _app_injector.get(SpaceKnowledgeCaptureConfig)
     _app_injector.get(CanonicalCenterStoreConfig)
     _app_injector.get(DraftContentStoreConfig)
@@ -354,6 +388,7 @@ def build_injector(
     # refusal a failed boot on every profile, pre/prod included.
     _app_injector.get(OpenApiUserIdBypassConfig)
     _app_injector.get(OpenApiBotAccessCheckConfig)
+    _app_injector.get(OpenApiBotOperationsConfig)
     # Manager-sync config: the strict parser refuses an unknown key, a
     # mistyped value, or an enabled block with missing fields — and that
     # refusal must be a failed boot on every profile (a disabled block is

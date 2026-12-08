@@ -6,7 +6,9 @@ from datetime import datetime
 from typing import Optional, Sequence
 
 from injector import inject
+from sqlalchemy import func, or_
 
+from agentclaw.community.core.repository.json_expression import JsonText, SafeJsonDocument
 from agentclaw.community.core.repository.protocols.task import TaskInfoRepositoryProtocol
 from agentclaw.community.core.task.domain.errors import TaskStateError
 from agentclaw.community.core.task.domain.models import Status
@@ -52,6 +54,7 @@ class TaskInfoRepository(TaskInfoRepositoryProtocol):
             ),
             graph_version=record.graph_version,
             lease_owner=record.lease_owner,
+            harness_owner=record.harness_owner,
             lease_until=record.lease_until,
             heartbeat_at=record.heartbeat_at,
         )
@@ -123,13 +126,40 @@ class TaskInfoRepository(TaskInfoRepositoryProtocol):
             db.flush()
             return True
 
+    @staticmethod
+    def _keyword_filter(keyword: Optional[str]):
+        """Build one case-insensitive substring filter over list-search fields.
+
+        A blank keyword disables the filter. The searchable fields are task_id,
+        owner_bot_id, and the user-facing task summary text in TaskSpec.
+        """
+        normalized = str(keyword or "").strip()
+        if not normalized:
+            return None
+        safe_task_spec = SafeJsonDocument(TaskInfoModel.task_spec)
+        field_values = (
+            TaskInfoModel.task_id,
+            TaskInfoModel.owner_bot_id,
+            JsonText(safe_task_spec, "$.context.title"),
+            JsonText(safe_task_spec, "$.goal.objective"),
+        )
+        return or_(
+            *(
+                func.lower(value).contains(normalized, autoescape=True)
+                for value in field_values
+            )
+        )
+
     def list_records(
         self,
         status: Optional[Sequence[Status]] = None,
         *,
         owner_user_id: Optional[str] = None,
+        keyword: Optional[str] = None,
+        task_ids: Optional[Sequence[str]] = None,
     ) -> list[TaskInfoRecord]:
         with self._db.orm_session() as db:
+            keyword_filter = self._keyword_filter(keyword)
             q = db.query(self._model).filter(
                 self._model.env == get_current_env(),
             )
@@ -138,6 +168,10 @@ class TaskInfoRepository(TaskInfoRepositoryProtocol):
                 q = q.filter(self._model.status.in_([s.value for s in status]))
             if owner_user_id is not None:
                 q = q.filter(self._model.owner_user_id == owner_user_id)
+            if task_ids:
+                q = q.filter(self._model.task_id.in_(task_ids))
+            if keyword_filter is not None:
+                q = q.filter(keyword_filter)
             rows = q.order_by(
                 self._model.gmt_modified.desc(),
                 self._model.id.desc(),
@@ -149,10 +183,13 @@ class TaskInfoRepository(TaskInfoRepositoryProtocol):
         status: Optional[Sequence[Status]] = None,
         *,
         owner_user_id: Optional[str] = None,
+        keyword: Optional[str] = None,
+        task_ids: Optional[Sequence[str]] = None,
         page: int = 1,
         page_size: int = 20,
     ) -> tuple[list[TaskInfoRecord], int]:
         with self._db.orm_session() as db:
+            keyword_filter = self._keyword_filter(keyword)
             q = db.query(self._model).filter(
                 self._model.env == get_current_env(),
             )
@@ -161,6 +198,10 @@ class TaskInfoRepository(TaskInfoRepositoryProtocol):
                 q = q.filter(self._model.status.in_([s.value for s in status]))
             if owner_user_id is not None:
                 q = q.filter(self._model.owner_user_id == owner_user_id)
+            if task_ids:
+                q = q.filter(self._model.task_id.in_(task_ids))
+            if keyword_filter is not None:
+                q = q.filter(keyword_filter)
             total = q.count()
             rows = (
                 q.order_by(
@@ -190,3 +231,30 @@ class TaskInfoRepository(TaskInfoRepositoryProtocol):
                 q = q.filter(self._model.gmt_modified >= gmt_modified_since)
             rows = q.order_by(self._model.gmt_modified.desc()).limit(limit).all()
             return [r.to_record() for r in rows]
+
+    def list_running_relay(
+        self,
+        *,
+        created_since: datetime,
+    ) -> list[TaskInfoRecord]:
+        """Return recoverable Relay tasks for the current environment and app.
+
+        The caller owns the persistence cutoff. Results are oldest-first so a
+        restart handles the longest-outstanding work first.
+        """
+        with self._db.orm_session() as db:
+            execution_config = SafeJsonDocument(self._model.execution_config)
+            orchestration_mode = JsonText(execution_config, "$.orchestration_mode")
+            rows = (
+                db.query(self._model)
+                .filter(
+                    self._model.env == get_current_env(),
+                    self._model.executor_app == get_current_executor_app(),
+                    self._model.status == Status.RUNNING.value,
+                    self._model.gmt_create >= created_since,
+                    orchestration_mode == "relay",
+                )
+                .order_by(self._model.gmt_create.asc(), self._model.id.asc())
+                .all()
+            )
+            return [row.to_record() for row in rows]

@@ -1,0 +1,24 @@
+[package]
+name = "bcs-cell-runtime"
+description = "Routing policy and runtime supervision for distributed Cells"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+anyhow.workspace = true
+async-trait.workspace = true
+bcs-service-api.workspace = true
+futures.workspace = true
+http = "1"
+serde.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["test-util"] }

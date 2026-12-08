@@ -1,0 +1,258 @@
+"""Drive the distributed Direct Gateway, Worker and Connector over loopback A2A."""
+from concurrent.futures import ThreadPoolExecutor
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+import threading
+import urllib.request
+
+
+class Agent(BaseHTTPRequestHandler):
+    def log_message(self, *_):
+        pass
+
+    def do_POST(self):
+        request = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
+        method = request['method']
+        reply_id = request['id']
+
+        def result(value):
+            return json.dumps({'jsonrpc': '2.0', 'id': reply_id, 'result': value}).encode()
+
+        if method == 'CancelTask':
+            remote = request['params']['id']
+            task = self.server.tasks[remote]
+            task['cancel'].set()
+            data = result({'id': remote, 'contextId': task['context'],
+                           'status': {'state': 'TASK_STATE_CANCELED'}})
+            self.send_response(200)
+            self.send_header('Content-Type', 'application/json')
+            self.end_headers()
+            self.wfile.write(data)
+            return
+
+        if method in ('SendMessage', 'GetTask'):
+            self.unary(request, result)
+            return
+        if method != 'SendStreamingMessage':
+            self.send_error(400, f'Unexpected agent method: {method}')
+            return
+        msg = request['params']['message']
+        text = msg['parts'][0]['text']
+        context = msg['contextId']
+        remote = msg.get('taskId', 'remote-' + text)
+        task = self.server.tasks.setdefault(remote, {'context': context, 'cancel': threading.Event()})
+        self.server.calls.append((text, context, remote))
+        if text == 'lost-start-reply':
+            # The agent received the request, but no acceptance reaches the Connector.
+            # Release the reply only after the story crosses the durable send deadline.
+            self.server.start_received.set()
+            self.server.release_reply.wait(30)
+            self.send_error(503)
+            return
+        self.send_response(200)
+        self.send_header('Content-Type', 'text/event-stream')
+        self.end_headers()
+        if text == 'empty-stream':
+            # The stream closes before any event: the outcome stays unknown.
+            return
+        if text == 'first-error':
+            error = {'jsonrpc': '2.0', 'id': reply_id, 'error': {'code': -32603, 'message': 'internal'}}
+            self.wfile.write(b'data: ' + json.dumps(error).encode() + b'\n\n')
+            return
+
+        def event(value):
+            self.wfile.write(b'data: ' + result(value) + b'\n\n')
+            self.wfile.flush()
+
+        event({'task': {'id': remote, 'contextId': context, 'status': {'state': 'TASK_STATE_WORKING'}}})
+        if text in ('question', 'stop'):
+            event({'statusUpdate': {'taskId': remote, 'contextId': context,
+                   'status': {'state': 'TASK_STATE_INPUT_REQUIRED', 'message': {
+                       'messageId': 'prompt', 'role': 'ROLE_AGENT', 'parts': [{'text': 'Continue?'}]}}}})
+            task['cancel'].wait(45)
+            return
+        if text == 'yes':
+            task['cancel'].set()
+        if text == 'mixed':
+            for index, part in enumerate(mixed_parts()):
+                event({'artifactUpdate': {'taskId': remote, 'contextId': context, 'append': index != 0,
+                       'artifact': {'artifactId': 'answer', 'parts': [part]}}})
+            event({'statusUpdate': {'taskId': remote, 'contextId': context,
+                   'status': {'state': 'TASK_STATE_COMPLETED', 'message': {
+                       'messageId': 'done', 'role': 'ROLE_AGENT', 'parts': [{'text': 'Done'}]}}}})
+            return
+        for fragment, append in [('draft', False), (text, False), ('!', True)]:
+            event({'artifactUpdate': {'taskId': remote, 'contextId': context, 'append': append,
+                   'artifact': {'artifactId': 'answer', 'parts': [{'text': fragment}]}}})
+        event({'statusUpdate': {'taskId': remote, 'contextId': context,
+                                'status': {'state': 'TASK_STATE_COMPLETED'}}})
+
+
+    def unary(self, request, result):
+        """The agent declared without streaming: one answer per SendMessage,
+        then the Connector follows the task with GetTask."""
+        params = request['params']
+        if request['method'] == 'GetTask':
+            remote = params['id']
+            context = self.server.unary[remote]
+            value = {'id': remote, 'contextId': context, 'status': {'state': 'TASK_STATE_COMPLETED'},
+                     'artifacts': [{'artifactId': 'answer', 'parts': [{'text': remote + '!'}]}]}
+        else:
+            msg = params['message']
+            text, context = msg['parts'][0]['text'], msg['contextId']
+            self.server.calls.append((text, context, 'unary-' + text))
+            assert params['configuration'].get('returnImmediately') is True, params
+            if text == 'unary-message':
+                value = {'message': {'messageId': 'direct-reply', 'role': 'ROLE_AGENT',
+                                     'parts': [{'text': 'unary-message!'}]}}
+            else:
+                self.server.unary['unary-' + text] = context
+                value = {'task': {'id': 'unary-' + text, 'contextId': context,
+                                  'status': {'state': 'TASK_STATE_WORKING'}}}
+        data = result(value)
+        self.send_response(200)
+        self.send_header('Content-Type', 'application/json')
+        self.send_header('Content-Length', str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+
+def mixed_parts():
+    return [{'url': 'https://example.com/report.pdf', 'mediaType': 'application/pdf',
+             'metadata': {'label': 'report'}},
+            {'data': {'large': 'x' * 70_000}}, {'text': 'caption', 'metadata': {'language': 'en'}}]
+
+
+def run(host, checks):
+    agent = ThreadingHTTPServer(('127.0.0.1', 0), Agent)
+    agent.tasks, agent.calls, agent.unary = {}, [], {}
+    agent.start_received, agent.release_reply = threading.Event(), threading.Event()
+    thread = threading.Thread(target=agent.serve_forever, daemon=True)
+    thread.start()
+    try:
+        url = host.call('direct_listen', agent_url=f'http://127.0.0.1:{agent.server_port}/rpc')
+
+        def rpc(method, params, target_url=url):
+            data = json.dumps({'jsonrpc': '2.0', 'id': 'story', 'method': method, 'params': params}).encode()
+            with urllib.request.urlopen(urllib.request.Request(target_url, data=data, headers={
+                    'Content-Type': 'application/json', 'A2A-Version': '1.0'}), timeout=30) as response:
+                return json.load(response)
+
+        def send(text, sid=None, tid=None, target_url=url):
+            message = {'messageId': text, 'role': 'ROLE_USER', 'parts': [{'text': text}]}
+            if sid:
+                message['contextId'] = sid
+            if tid:
+                message['taskId'] = tid
+            return rpc('SendMessage', {'message': message, 'configuration': {'returnImmediately': True}},
+                       target_url)
+
+        def wait(tid, state, target_url=url):
+            def inspect():
+                nonlocal current
+                current = rpc('GetTask', {'id': tid}, target_url)
+                assert 'result' in current, current
+                current = current['result']
+                assert current['status']['state'] != 'TASK_STATE_FAILED', current
+                return current['status']['state'] == state
+            current = None
+            host.until(inspect, f'{tid} never reached {state}')
+            return current
+
+        missing = url.rsplit('/', 1)[0] + '/missing-agent'
+        assert 'error' in send('denied', target_url=missing)
+        assert not agent.calls
+        first = send('hello')['result']['task']
+        sid = first['contextId']
+        completed = wait(first['id'], 'TASK_STATE_COMPLETED')
+        assert completed['artifacts'][0]['parts'] == [{'text': 'hello!'}], completed
+        tid = send('question', sid)['result']['task']['id']
+        waiting = wait(tid, 'TASK_STATE_INPUT_REQUIRED')
+        assert waiting['status']['message']['parts'][0]['text'] == 'Continue?', waiting
+        assert send('yes', sid, tid)['result']['task']['id'] == tid
+        assert wait(tid, 'TASK_STATE_COMPLETED')['artifacts'][0]['parts'] == [{'text': 'yes!'}]
+        assert [row[2] for row in agent.calls] == ['remote-hello', 'remote-question', 'remote-question']
+        checks.append('direct_admission_stream_and_reply')
+
+        tid = send('stop', sid)['result']['task']['id']
+        wait(tid, 'TASK_STATE_INPUT_REQUIRED')
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            canceled = pool.submit(rpc, 'CancelTask', {'id': tid})
+            host.until(canceled.done, 'Gateway did not confirm local cancellation')
+            assert canceled.result()['result']['status']['state'] == 'TASK_STATE_CANCELED'
+        next_tid = send('again', sid)['result']['task']['id']
+        assert wait(next_tid, 'TASK_STATE_COMPLETED')['artifacts'][0]['parts'] == [{'text': 'again!'}]
+        assert agent.tasks['remote-stop']['cancel'].is_set()
+        assert all(context == f'{sid}:0' for _, context, _ in agent.calls), agent.calls
+        checks.append('direct_confirmed_cancel_preserves_context')
+        mixed_tid = send('mixed', sid)['result']['task']['id']
+        assert wait(mixed_tid, 'TASK_STATE_COMPLETED')['artifacts'][0]['parts'] == mixed_parts()
+        checks.append('direct_mixed_parts_survive_blob_and_final_status')
+        # Drain the Connector that owns every partition: it hands them all to
+        # its peer, and the peer runs the next call.
+        drained = host.call('drain_connector')
+        assert drained['outcome'] == 'Drained', drained
+        assert drained['peer_owns_all'], drained
+        after_tid = send('after', sid)['result']['task']['id']
+        assert wait(after_tid, 'TASK_STATE_COMPLETED')['artifacts'][0]['parts'] == [{'text': 'after!'}]
+        checks.append('direct_connector_drain_hands_partitions_to_peer')
+
+        # Every first result the Connector can observe, across bindings and
+        # update modes. Each call opens its own session: an unresolved call
+        # keeps its session busy.
+        base = url.rsplit('/', 1)[0]
+        unary = base + '/analyst-unary'
+        unary_task = send('unary-task', target_url=unary)['result']['task']['id']
+        assert wait(unary_task, 'TASK_STATE_COMPLETED', unary)
+        unary_message = send('unary-message', target_url=unary)['result']['task']['id']
+        assert wait(unary_message, 'TASK_STATE_COMPLETED', unary)
+        assert {'unary-task', 'unary-message'} <= {row[0] for row in agent.calls}, agent.calls
+        pending = host.call('connector_pending')
+        for text, target in [('empty-stream', 'analyst'), ('first-error', 'analyst'),
+                             ('never-attempted', 'analyst-blocked'), ('mesh-down', 'analyst-grpc')]:
+            send(text, target_url=base + '/' + target)
+        # Unknown first results are resent only while the agent declares
+        # idempotent starts; unsent ones are retried a bounded number of times.
+        # Each ends unresolved and held, never failed or completed.
+        host.until(lambda: host.call('connector_pending') == pending + 4,
+                   'unknown and unsent first results did not settle as pending')
+        texts = [row[0] for row in agent.calls]
+        assert texts.count('empty-stream') >= 1 and texts.count('first-error') >= 1, agent.calls
+        assert 'never-attempted' not in texts and 'mesh-down' not in texts, agent.calls
+        checks.append('direct_first_results_across_bindings')
+
+        def dispatch(tid):
+            return host.call('dispatch', action='get', did=tid + '.agent.1')
+
+        started = send('lost-start-reply')['result']['task']
+        ambiguous = started['id']
+        host.call('trace_worker_session', sid=started['contextId'], start=True)
+        host.until(agent.start_received.is_set, 'agent never received the first start')
+        wait(ambiguous, 'TASK_STATE_WORKING')
+        host.assert_start_reuses_checkpoint(started['contextId'])
+        assert dispatch(ambiguous)['view']['execution']['phase'] == 'sending'
+        held = host.call('connector_pending')
+        # Only the Store clock moves. A retry cannot rely on the actor's earlier
+        # time check: begin_send must decide against the durable deadline.
+        host.call('advance_connector_store_clock', millis=120_000)
+        agent.release_reply.set()
+        host.until(lambda: host.call('connector_pending') == held + 1, 'ambiguous start did not settle as pending')
+        seen = dispatch(ambiguous)
+        assert seen['view']['execution']['phase'] == 'sending' and seen['terminal_evidence'] is None, seen
+        assert [row[0] for row in agent.calls].count('lost-start-reply') == 1, agent.calls
+        checks.append('direct_expired_sending_does_not_resend')
+
+        unsent = send('expired-before-send')['result']['task']['id']
+        host.until(lambda: (dispatch(unsent) or {}).get('terminal_evidence') == 'start_deadline_expired',
+                   'unsent dispatch did not record the deadline failure')
+        ended = dispatch(unsent)['view']['execution']
+        assert ended['phase'] == 'ended' and ended['outcome'] == 'failed', ended
+        assert all(row[0] != 'expired-before-send' for row in agent.calls), agent.calls
+        checks.append('direct_expired_claimed_never_sent')
+    finally:
+        agent.release_reply.set()
+        for task in list(agent.tasks.values()):
+            task['cancel'].set()
+        agent.shutdown()
+        agent.server_close()
+        thread.join()

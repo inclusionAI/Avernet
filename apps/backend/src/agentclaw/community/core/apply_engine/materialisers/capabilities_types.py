@@ -11,11 +11,23 @@ from agentclaw.community.core.apply_engine.registry import CategoryPlan
 from agentclaw.community.core.skill_center.skill_reference_contract import (
     PublicSkillPreview,
 )
+from agentclaw.community.core.skill_center.default_members import effective_default_members
 from agentclaw.community.core.skill_center.skill_set_apply import (
     DefaultExclusionChange,
     SkillSetApplySnapshot,
     SkillSetSnapshot,
 )
+
+
+@dataclass(frozen=True)
+class FromBotSource:
+    """Identity of a ``from: from_bot`` local skill whose package arrives via
+    ``BOT_FILE_SYNC``. Carried through ``resolve`` → ``plan`` so the capabilities
+    **writer** can register the dst ``ac_skill`` row — ``resolve`` is read-only and
+    must not persist (a ``dry_run`` stops after ``plan``, before any write)."""
+
+    source_bot_id: str
+    source_owner_id: str
 
 
 @dataclass(frozen=True)
@@ -27,6 +39,11 @@ class Skill:
     package: bytes | None = None
     preview: PublicSkillPreview | None = None
     note: str | None = None
+    # Set only for a ``BotSyncedLocalSkill`` whose dst row the writer registers;
+    # ``None`` for every package/center/repo source. ``resolve`` never persists
+    # this case — it leaves ``skill_id`` on the existing snapshot row (or
+    # ``None`` when none exists) and defers the create-or-replace to ``write``.
+    from_bot: FromBotSource | None = None
 
 
 @dataclass(frozen=True)
@@ -36,6 +53,7 @@ class SkillSet:
     is_active: bool
     skills: tuple[Skill, ...]
     mcp: tuple[str, ...]
+    clis: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -49,6 +67,7 @@ class Resolved:
     final_skills: tuple[Skill, ...] = ()
     set_codes: frozenset[str] = frozenset()
     mcp: tuple[tuple[str, dict | None], ...] = ()
+    default_mcp_codes: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -71,25 +90,61 @@ def membership_assets(
 ) -> dict[int, dict[str, Any]]:
     """Map this Set's raw member keys without shadowing real asset IDs."""
     catalog = assets(snapshot)
-    by_uuid = {
-        item["skill_uuid"]: item for item in snapshot.skills if item.get("skill_uuid")
-    }
+    if group.is_default:
+        references = dict(group.skill_references)
+        resolved, _ = effective_default_members(
+            ((raw_id, references.get(raw_id)) for raw_id in group.skill_ids),
+            snapshot.skills,
+        )
+        return dict(resolved)
+    by_uuid = {}
+    for item in snapshot.skills:
+        uuid = item.get("skill_uuid")
+        if (not uuid or not str(item.get("git_path") or "").startswith("center://")
+                or item.get("status") != "PUBLISHED"):
+            continue
+        current = by_uuid.get(uuid)
+        if current is None or (int(item.get("version") or 0), int(item["id"])) > (
+            int(current.get("version") or 0), int(current["id"])
+        ):
+            by_uuid[uuid] = item
     references = dict(group.skill_references)
     result = {}
     for raw_id in group.skill_ids:
         uuid = references.get(raw_id)
-        asset = by_uuid.get(uuid) if uuid else catalog.get(raw_id)
+        raw = catalog.get(raw_id)
+        asset = by_uuid.get(uuid) if uuid else raw
+        if (asset is None and raw is not None
+                and not str(raw.get("git_path") or "").startswith("center://")):
+            asset = raw
         if asset is not None:
             result[raw_id] = asset
     return result
 
 
-def membership_key(snapshot: SkillSetApplySnapshot, group: SkillSetSnapshot, raw_id: int) -> str:
+def membership_key(snapshot: SkillSetApplySnapshot, group: SkillSetSnapshot, raw_id: int,
+                   member_assets: dict[int, dict[str, Any]]) -> str:
+    asset = member_assets.get(raw_id)
+    if asset is not None:
+        return asset_key(asset)
     uuid = dict(group.skill_references).get(raw_id)
     if uuid:
         return center_key(uuid)
     asset = assets(snapshot).get(raw_id)
     return asset_key(asset) if asset is not None else "id:" + str(raw_id)
+
+
+def membership_pairs(snapshot: SkillSetApplySnapshot, group: SkillSetSnapshot):
+    """Keep both legacy raw Repo and UUID Center hits for ordinary Sets."""
+    primary = membership_assets(snapshot, group)
+    catalog = assets(snapshot)
+    for raw_id, asset in primary.items():
+        yield raw_id, asset
+        raw = catalog.get(raw_id)
+        if (not group.is_default and raw is not None
+                and int(raw["id"]) != int(asset["id"])
+                and not str(raw.get("git_path") or "").startswith("center://")):
+            yield raw_id, raw
 
 
 def existing_member(snapshot: SkillSetApplySnapshot, group: SkillSetSnapshot, raw_id: int) -> Skill:
@@ -131,7 +186,9 @@ def existing_skill(snapshot: SkillSetApplySnapshot, skill_id: int) -> Skill:
     )
 
 
-def effective_sets(snapshot: SkillSetApplySnapshot) -> tuple[set[int], set[str]]:
+def effective_sets(
+    snapshot: SkillSetApplySnapshot, *, include_mcp: bool = True,
+) -> tuple[set[int], set[str]]:
     skill_ids, codes = set(), set()
     defaults = [item for item in snapshot.sets if item.is_default]
     for item in snapshot.sets:
@@ -139,15 +196,16 @@ def effective_sets(snapshot: SkillSetApplySnapshot) -> tuple[set[int], set[str]]
             continue
         skill_ids.update(
             int(asset["id"])
-            for raw_id, asset in membership_assets(snapshot, item).items()
+            for raw_id, asset in membership_pairs(snapshot, item)
             if not item.is_default or (item.id, raw_id) not in snapshot.skill_exclusions
         )
-        codes.update(
-            code
-            for code in item.mcp_codes
-            if not item.is_default or (item.id, code) not in snapshot.mcp_exclusions
-        )
-    for code in snapshot.platform_default_codes:
+        if include_mcp:
+            codes.update(
+                code
+                for code in item.mcp_codes
+                if not item.is_default or (item.id, code) not in snapshot.mcp_exclusions
+            )
+    for code in snapshot.platform_default_codes if include_mcp else ():
         if not defaults or any(
             (item.id, code) not in snapshot.mcp_exclusions for item in defaults
         ):
@@ -156,14 +214,25 @@ def effective_sets(snapshot: SkillSetApplySnapshot) -> tuple[set[int], set[str]]
 
 
 def direct_ids(snapshot: SkillSetApplySnapshot) -> set[int]:
-    supplied, _ = effective_sets(snapshot)
+    supplied, _ = effective_sets(snapshot, include_mcp=False)
     catalog = assets(snapshot)
     supplied_keys = {asset_key(a) for i, a in catalog.items() if i in supplied}
+    default_ids = {item.id for item in snapshot.sets if item.is_default}
     return {
         i
         for i in snapshot.installed_skill_ids
-        if i not in supplied
-        and (i not in catalog or asset_key(catalog[i]) not in supplied_keys)
+        if (
+            snapshot.installation_sources.get(i, (None, None))[0] == "DIRECT"
+            or (
+                i not in supplied
+                and (i not in catalog or asset_key(catalog[i]) not in supplied_keys)
+                and not (
+                    (source := snapshot.installation_sources.get(i)) is not None
+                    and source[0] == "DEFAULT"
+                    and source[1] in default_ids
+                )
+            )
+        )
     }
 
 

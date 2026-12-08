@@ -460,3 +460,26 @@ def test_schema_has_one_new_table_and_no_ac_skill_column(state):
         ddl = (sql_dir / filename).read_text()
         assert "CREATE TABLE IF NOT EXISTS ac_local_skill_security_observation" in ddl
         assert "ALTER TABLE ac_skill" not in ddl
+
+
+def test_batch_deletion_tombstones_are_idempotent_and_use_latest_upload(state):
+    db, repo = state
+    with avernet_tenant_scope("teamclaw"):
+        with db.transactional_orm_session() as session:
+            session.add(Skill(
+                id=43, name="other", git_path="local://bot-a/other",
+                user_id="owner-a", bolt_id="bot-a", env="pre",
+                avernet_tenant="teamclaw",
+            ))
+        _record(repo, "upload-first")
+        last = _record(repo, "upload-last")
+        other = _record(repo, "upload-other", skill_id=43, incarnation="other-incarnation")
+        coords = dict(env="pre", bot_id="bot-a", owner_id="owner-a", actor_id="deleter")
+        identities = repo.record_assets_deleted(**coords, skill_ids=frozenset({42, 43, 44}))
+        retried = repo.record_assets_deleted(**coords, skill_ids=frozenset({42, 43}))
+        assert identities == retried
+        assert {skill_id: identity.provider_skill_id for skill_id, identity in identities.items()} == {
+            42: last.provider_skill_id,
+            43: other.provider_skill_id,
+        }
+        assert all(identity.sync_target_observation_id for identity in identities.values())

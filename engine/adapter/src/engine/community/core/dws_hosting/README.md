@@ -58,7 +58,7 @@ chat, session, BCN or engine plugin behavior changes.
   sufficient for product activation. Owner checks and account verification are
   implemented in the library; authenticated personal-Bot routing and consent UI
   remain pending. Rebinding the same ID to a different identity fails.
-- Inbox insertion and batch assignment commit together. Deduplication uses
+- Inbox insertion and batch assignment (or durable deferral) commit together. Deduplication uses
   `(binding_id, conversation_id, message_id)`. Duplicate delivery cannot change
   content or extend the batch deadline. Opaque IDs are case-sensitive.
 - A conversation has a persistent random session ID. Bindings carry Bot,
@@ -68,7 +68,7 @@ chat, session, BCN or engine plugin behavior changes.
   most 20 messages or 16,000 characters per batch. Policy is constructor-injected
   and must remain fixed while batches are pending. Deadlines survive restart.
 - Messages from the account itself, outside the active interval, in the future,
-  or over the configured single-message character bound are persisted but not
+  at least five minutes old, or over the configured single-message character bound are persisted but not
   queued. The exact activation millisecond is excluded conservatively. A future
   coordinator must surface unsuitable input; this slice does not notify users.
 - Claiming freezes the latest confirmed rule and sorted messages in one
@@ -143,6 +143,46 @@ fresh positive check. Explicit denial still disables hosting durably, and neithe
 recovery nor a later grant can undo a manual disable. This contract affects only
 DWS runtime eligibility; management-command verification still fails closed.
 
+### Backlog and restart recovery
+
+- Recovery pages exclude terminal records with no remaining work. A completed
+  manual execution with explicit scope permission may still need its owner notice
+  enqueued; the existing identity, expiry and send barriers still apply.
+- At the 1,000 unfinished-batch limit, eligible messages remain in the bounded
+  inbox with a `deferred_inbox` marker and the original control epochs. Complete
+  history can still advance the checkpoint. Only after recovery succeeds does
+  the claim worker admit deferred messages in receipt order, at most 100 per
+  transaction, preserving original batching times and the latest rule at claim.
+  Existing batches can fill without consuming another slot. Inbox deduplication
+  records remain; the unfinished-batch cap is not raised.
+- Auto-replies and owner notices expire **five minutes after the original
+  DingTalk message timestamp**, including existing SQLite backlog. Intake,
+  deferred admission, claim, execution phases and the final send gate enforce
+  this limit. Local receipt, retries and restarts never reset it. Recovery scans
+  start no earlier than the last five minutes (rounded down to API seconds);
+  canonical message timestamps enforce the exact boundary. Completing the recent
+  scan is still required before intake becomes ready.
+- Before a batch is frozen, expired messages are excluded and recent messages
+  remain eligible. After freezing, the earliest message determines the deadline:
+  a newer message cannot revive an older request. Expired unsent work is cancelled
+  silently (`message_expired`), with no peer reply or owner notice. Snapshots,
+  results and deduplication records are retained under the existing retention
+  policy; expiry is not permission to delete normal conversation history.
+- Disable/takeover or expiry invalidates deferred work; retention never erases
+  an eligible pending payload. Inbox/hint/database/disk limits remain hard bounds.
+  Unknown executions and sends still block their conversation and never replay.
+  If all slots depend on unknown outcomes, operators must resolve those outcomes
+  with evidence; a restart does not manufacture completion or delivery receipts.
+  Expiry cannot prove an execution ended or a started write failed: unknown work
+  stays fenced and an existing receipt may still be queried without resending.
+- Schema v8 adds only deferred-message metadata. It does not enable hosting or
+  reclassify historical inbox rows. Stop workers and back up the private database
+  before upgrading; older binaries reject v8, so downgrade requires restoring
+  the pre-upgrade backup. `tests/test_backlog_recovery.py` covers these guarantees
+  with SQLite and fake providers, not production delivery.
+  `tests/test_message_expiry.py` covers source-time boundaries, legacy backlog,
+  mixed batches, slow execution, owner notices and late receipt safety.
+
 ## Execution and Results
 
 - A trusted worker passes a claimed turn to `HostingExecutor`. Its immutable
@@ -170,14 +210,16 @@ DWS runtime eligibility; management-command verification still fails closed.
 - Confirmed-ended failures become durable manual records; this does **not** mean
   an owner notification was sent. Unknown runs remain blocked. `ignore` releases
   the slot; `reply`/`escalate` stay blocked awaiting the durable outbox.
-- The optional `HostingFormatRepair` port handles exactly one plain-text candidate.
-  Deployment wires OpenClaw `agent` with `modelRun=true`, `promptMode=none`,
-  `deliver=false` and a separate deterministic formatting session/run. Tools are
-  disabled by the engine. One bounded inference rechecks the original rules/facts;
-  any reply must preserve the candidate text exactly. Schema/version/scope checks
-  still apply. Unsupported gateways, errors, ambiguity and timeouts stay manual.
-  The original tool-enabled turn is never rerun. Formatting sessions can persist;
-  automatic temporary-session cleanup is not claimed.
+- The optional `HostingFormatRepair` port uses OpenClaw `llm-task`, not an
+  `agent` retry or persistent reply session. One bounded, tool-free inference can
+  recover a plain-text candidate; any reply must preserve that text exactly.
+  For structured output, an independent parser must first establish one complete
+  flat literal decision (including single-quoted literals or an incomplete outer
+  code fence). No evaluation, substring selection, duplicate keys, expressions,
+  conflicting decisions or truncated fields are allowed. After model formatting,
+  all decision values must match the independently validated original.
+  Failures/timeouts stay manual; the tool-enabled turn is never rerun.
+  Schema/version/scope checks and semantic review still apply.
 - Every `reply`, including a recovered decision, must pass `HostingEngine.review_reply`
   (a single payload may contain up to eight identical complete JSON objects;
   exact duplicates are reduced to one, while conflicts or trailing prose fail).
@@ -294,6 +336,21 @@ process ownership and fault propagation. `test_formatting.py` verifies lossless
 delimiter repair, refusing missing fields, duplicate decisions or changed versions.
 
 See `engine/adapter/specs/dws-personal-hosting.md` for implementation progress.
+
+### Decision format recovery
+
+Before the existing plain-text model recovery, deterministic repair can normalize
+missing/trailing field commas and one comma after a single complete object.
+OpenClaw's empty media metadata is accepted; nonempty media and error markers
+are preserved for rejection. It never invents fields, closes truncated content,
+or selects among conflicting objects. Repeated malformed decisions remain manual;
+the existing strict parser's identical valid-object compatibility is unchanged.
+Recovered decisions still pass schema/version validation, semantic review, and
+the outbox's identity, scope, disable/takeover and deduplication fences.
+`test_format_recovery_safety.py` exercises this path with real SQLite and fake
+engine/sender ports; it performs no external sends.
+`test_structured_repair.py` covers the single model-formatting attempt and
+independent field equality; an unverifiable source never reaches that call.
 
 ### Review and intake diagnostics
 

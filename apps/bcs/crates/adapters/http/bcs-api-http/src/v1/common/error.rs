@@ -14,6 +14,11 @@ pub struct ErrorResponse {
 }
 
 impl ErrorResponse {
+    pub(crate) fn with_public_message(mut self, message: &'static str) -> Self {
+        self.message = message.to_string();
+        self
+    }
+
     pub fn unauthenticated(request_id: impl Into<String>) -> Self {
         Self {
             status: StatusCode::UNAUTHORIZED,
@@ -43,14 +48,14 @@ impl IntoResponse for ErrorResponse {
     fn into_response(self) -> Response {
         (
             self.status,
-            Json(Envelope {
-                code: self.code,
-                message: self.message,
-                data: ErrorData {
+            Json(Envelope::new(
+                self.code,
+                self.message,
+                ErrorData {
                     error_code: self.error_code,
                 },
-                request_id: self.request_id,
-            }),
+                self.request_id,
+            )),
         )
             .into_response()
     }

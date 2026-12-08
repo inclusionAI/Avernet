@@ -387,6 +387,38 @@ def test_prompt_formatter_relay_mode_injects_event_protocol_only():
     assert "TaskDispatcher.dispatch(target_node)" in prompt
 
 
+def test_relay_prompt_uses_task_graph_source_channel():
+    graph = TaskExecutionGraph(
+        run_id=1,
+        loop_round=0,
+        status=Status.RUNNING,
+        task_id="t1",
+        extend_props={
+            "execution_config": {
+                "orchestration_mode": "relay",
+                "source_channel": "dingtalk",
+            }
+        },
+    )
+    node = _node()
+    node.node_run_graph = graph
+    node.run_info.extend_props["relay_token"] = "attempt-1"
+
+    prompt = PromptFormatterImpl().format_execute(
+        {
+            "mode": "execute",
+            "node_instruction": "分析行业",
+            "execution_mode": "single_bot",
+            "backend": "http://backend",
+            "task_id": "t1",
+            "node_id": "c1",
+        },
+        node,
+    )
+
+    assert "source_channel=dingtalk" in prompt
+
+
 def test_static_relay_prompt_waits_for_every_member_and_preserves_markdown():
     """静态协作接力必须在全员完成后唯一汇总，并要求结构化 Markdown 产出。"""
     relay = (
@@ -645,7 +677,8 @@ def test_dispatch_single_bot_2_group_bypass_creates_two_person_group():
     观察者 participant),走 BcsGroupHandle 收敛,不发 send_message;originator 不设人类(BCS 拒人类
     建群 → 403);run_mode 落库 single_bot→coop_group 且 extend_props.actual_run_mode=single_bot。"""
     exe, bot, bcs, poller, graph = _exe2()  # execution_config={} → singlebot_2_group 默认 true
-    ok = _run(exe.dispatch([_node("drv", {"assignee_owner_id": "35983"})]))
+    node = _node("drv", {"assignee_owner_id": "35983"})
+    ok = _run(exe.dispatch([node]))
     assert ok == [True]
     assert bot.sent == []  # 旁路:不直发
     assert len(bcs.created) == 1
@@ -656,8 +689,13 @@ def test_dispatch_single_bot_2_group_bypass_creates_two_person_group():
     assert req.routing_policy == {"default_bot_final_delivery": "inject_observers"}
     assert req.originator is None  # manager 作建群 caller,不设人类 originator(BCS 拒人类建群)
     assert poller.registered == []  # 默认 Push(skill_report),singlebot_2_group 不注册 Pull poller
+    assert node.run_info.run_mode == "coop_group"
+    assert node.run_info.assignee == "g2g"
+    assert node.run_info.extend_props["actual_run_mode"] == "single_bot"
+    assert node.run_info.extend_props["assign_id"] == "drv"
     flip = [p for p in graph.patches if p.run_mode == "coop_group"]
     assert flip and flip[0].extend_props_patch.get("actual_run_mode") == "single_bot"
+    assert flip[0].extend_props_patch["assign_id"] == "drv"
 
 
 def test_dispatch_single_bot_2_group_preserves_composite_driver_identity():

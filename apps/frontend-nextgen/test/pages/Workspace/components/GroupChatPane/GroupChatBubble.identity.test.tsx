@@ -54,6 +54,22 @@ it.each([
 });
 
 it.each([
+  [{}, '未命名成员', undefined],
+  [{ senderName: '消息作者', senderAvatarUrl: '/author.png' }, '消息作者', '/author.png'],
+  [{ senderId: '   ', senderName: '消息作者' }, '消息作者', undefined],
+] as const)('发送者未知时不使用当前登录用户的名字和头像: %j', (extra, name, avatar) => {
+  render(<GroupChatBubble
+    message={{ id: 'unknown', role: 'user', content: 'hello', status: 'done', extra }}
+    group={group} participants={[]} isLastMessage={false} isRequesting={false}
+    userIdentityId="human_B" userIdentityName="用户B" userAvatarUrl="/B.png"
+  />);
+  expect(screen.getByTestId('bubble')).toHaveAttribute('data-align', 'left');
+  expect(screen.getByTestId('message-sender-meta')).toHaveTextContent(name);
+  expect(screen.queryByText('用户B')).not.toBeInTheDocument();
+  expect(screen.queryByRole('img')?.getAttribute('src')).toBe(avatar);
+});
+
+it.each([
   ['user', '456', '测试用户乙', '用户'],
   ['assistant', 'bot-a', '协作助手', 'Bot'],
 ] as const)('%s 名称后显示与会话管理一致的类型标签，时间在标签之后', (role, senderId, senderName, label) => {
@@ -66,4 +82,22 @@ it.each([
   expect(badge).toHaveClass('bg-primary/10', 'text-primary', 'rounded-full');
   expect(badge.previousElementSibling).toHaveTextContent(senderName);
   expect(badge.nextElementSibling).toHaveTextContent('10:31');
+});
+
+// 2026-11 推翻 dmore「仅末条回复常显」口径：会话详情每条消息的操作行（复制/编辑）
+// 一律常显，不再依赖悬停/键盘聚焦才显现；断言不携带 hover 显隐类作为守护。
+it.each([
+  ['非末条 Bot 回复', 'assistant', false],
+  ['用户消息', 'user', false],
+] as const)('%s 的操作行常显（不携带 opacity-0 显隐类）', (_label, role, isLast) => {
+  const { unmount } = render(<GroupChatBubble
+    message={{ id: 'reveal', role, content: '你好', status: 'history',
+      extra: { senderId: 'b1', senderName: '发送者', displayTime: '10:31' } }}
+    group={group} participants={[]} isLastMessage={isLast} isRequesting={false}
+    userIdentityId="123" onCopy={jest.fn()} onEdit={jest.fn()} isEditable
+  />);
+  const action = screen.getByTestId('message-copy-action-reveal');
+  expect(action).not.toHaveClass('opacity-0');
+  expect(action).not.toHaveClass('group-hover:opacity-100');
+  unmount();
 });

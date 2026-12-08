@@ -1,8 +1,9 @@
-"""Bootstrap-time convergence of the overwrite-style Passport resource scope."""
+"""Reconcile CLI grants through the independent Passport scope."""
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass
 import time
 from typing import Any
@@ -11,18 +12,33 @@ from agentclaw.community.core.mcp.services.cli_capabilities import (
     CliCapabilityManifestResolver,
     merge_cli_scope,
 )
+from agentclaw.community.core.mcp.services.cli_defaults import (
+    default_cli_items,
+    excluded_default_cli_codes,
+)
 from agentclaw.community.core.repository.protocols.identity import (
     CallerIdentityRepositoryProtocol,
 )
 from agentclaw.community.log import get_logger
+from agentclaw.community.plugin_api.cache import CachePlugin
+from agentclaw.community.utils.avernet_tenant import get_current_avernet_tenant
+from agentclaw.community.utils.env_utils import get_current_env
 from agentclaw.community.plugin_api.passport import (
+    CliItem,
     McpScopeItem,
     PassportPlugin,
+    PassportResourceScope,
     extract_cli_items,
 )
 
 
 logger = get_logger()
+_GRANT_LOCK_WAIT_SECONDS = 5.0
+_GRANT_LOCK_POLL_SECONDS = 0.05
+
+
+class CliGrantBusyError(RuntimeError):
+    """Another worker is extending this Bot's CLI grants."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -33,28 +49,11 @@ class CliScopeReconcileResult:
     manifest_version: str
     manifest_digest: str
     updated: bool
-
-
-@dataclass(frozen=True, slots=True)
-class _CliScopeSnapshot:
-    """One complete Passport snapshot normalized for an overwrite writer."""
-
-    historical_cli_items: list[dict[str, Any]]
-    historical_mcp_items: list[McpScopeItem]
-    cli_items: list[dict[str, Any]]
-    mcp_items: list[McpScopeItem]
-    resource_scope: dict[str, Any]
-
-    @property
-    def changed(self) -> bool:
-        return (
-            self.cli_items != self.historical_cli_items
-            or self.mcp_items != self.historical_mcp_items
-        )
+    default_cli_codes: tuple[str, ...] | None = None
 
 
 class CliPassportScopeReconciler:
-    """The one Bootstrap writer for YAML Default CLI scope."""
+    """Extend CLI grants and update their identities without writing MCP scope."""
 
     def __init__(
         self,
@@ -62,228 +61,161 @@ class CliPassportScopeReconciler:
         passport_plugin: PassportPlugin,
         identity_repository: CallerIdentityRepositoryProtocol,
         manifest_resolver: CliCapabilityManifestResolver | None = None,
+        grant_cache: CachePlugin | None = None,
     ) -> None:
         self._passport_plugin = passport_plugin
         self._identity_repository = identity_repository
         self._manifest_resolver = manifest_resolver or CliCapabilityManifestResolver()
+        self._grant_cache = grant_cache
 
-    def current_passport_cli_items(self, *, bot: Mapping[str, Any]) -> list[dict[str, Any]]:
-        """Read the validated current CLI scope without mutating Passport."""
-        return list(self._build_snapshot(bot).historical_cli_items)
+    def current_passport_cli_items(self, *, bot: Mapping[str, Any]) -> list[CliItem]:
+        """Read and validate the current CLI scope."""
+        return self._read_cli_items(bot, require_snapshot=False)
+
+    def _read_cli_items(self, bot: Mapping[str, Any], *, require_snapshot: bool) -> list[CliItem]:
+        _required_text(bot, "active_engine")
+        if bot.get("template_type") is not None and not isinstance(bot["template_type"], str):
+            raise ValueError("Bot template_type is invalid")
+        passport = self._passport_plugin.query_agent_passport(
+            _required_text(bot, "bot_id"), _required_text(bot, "owner_id"),
+        )
+        if require_snapshot and not isinstance(passport, Mapping):
+            raise ValueError("Passport scope is unavailable")
+        return extract_cli_items(passport)
 
     def supports_profile(self, *, bot: Mapping[str, Any]) -> bool:
-        """Return whether this Bot is in the phase-one Default CLI profile."""
-        engine_type = _required_text(bot, "active_engine")
+        """Return whether the phase-one Default profile matches this Bot."""
         template_type = bot.get("template_type")
         if template_type is not None and not isinstance(template_type, str):
             return False
-        return self._manifest_resolver.is_supported_profile(engine_type, template_type)
-
-    def reconcile(
-        self,
-        *,
-        bot: Mapping[str, Any],
-        force_update: bool = False,
-        requested_cli_identity_modes: Mapping[str, str] | None = None,
-    ) -> CliScopeReconcileResult:
-        """Merge complete scope, applying authorized request-local CLI intent last.
-
-        Bootstrap omits intent and retains historical identities. A mutation
-        supplies its normalized target because owner deletes the sparse row.
-        """
-        started = time.monotonic()
-        bot_id = _required_text(bot, "bot_id")
-        owner_id = _required_text(bot, "owner_id")
-        engine_type = _required_text(bot, "active_engine")
-        template_type = bot.get("template_type")
-        if template_type is not None and not isinstance(template_type, str):
-            raise ValueError("Bot template_type is invalid")
-        profile_items = self._manifest_resolver.required_cli_items(engine_type, template_type)
-        logger.info(
-            "cli_passport_reconcile_requested bot_id=%s engine_type=%s template_type=%s "
-            "required_cli_codes=%s requested_cli_identity_modes=%s",
-            bot_id, engine_type, template_type, [item["cli_code"] for item in profile_items],
-            requested_cli_identity_modes or {},
+        return self._manifest_resolver.is_supported_profile(
+            _required_text(bot, "active_engine"), template_type,
         )
+
+    def reconcile(self, *, bot: Mapping[str, Any]) -> CliScopeReconcileResult:
+        """Extend Bootstrap defaults and apply sparse identity overrides."""
+        bot_id = _required_text(bot, "bot_id")
+        started = time.monotonic()
         try:
-            snapshot = self._build_snapshot(bot, requested_cli_identity_modes)
-            updated = snapshot.changed or force_update
-            if updated:
-                self._write(bot_id=bot_id, owner_id=owner_id, engine_type=engine_type, snapshot=snapshot)
+            defaults = default_cli_items(bot, self._manifest_resolver)
+            excluded = excluded_default_cli_codes(self._identity_repository, bot) if defaults else set()
+            items = [item for code, item in defaults.items() if code not in excluded]
+            with self._grant_lock(bot, wait_seconds=_GRANT_LOCK_WAIT_SECONDS):
+                existing = self._read_cli_items(bot, require_snapshot=True)
+                merged = merge_cli_scope(existing, items, self._overrides(bot))
+                updated = self._write_if_changed(bot, existing, merged)
         except Exception as exc:
             logger.error(
-                "cli_passport_reconcile_failed bot_id=%s engine_type=%s error_type=%s duration_ms=%s",
-                bot_id, engine_type, type(exc).__name__, int((time.monotonic() - started) * 1000),
+                "cli_passport_reconcile_failed bot_id=%s error_type=%s duration_ms=%s",
+                bot_id, type(exc).__name__, int((time.monotonic() - started) * 1000),
             )
             raise
-        logger.info(
-            "cli_passport_reconcile_succeeded bot_id=%s engine_type=%s updated=%s cli_codes=%s duration_ms=%s",
-            bot_id,
-            engine_type,
-            updated,
-            [item["cli_code"] for item in snapshot.cli_items],
-            int((time.monotonic() - started) * 1000),
-        )
         return CliScopeReconcileResult(
-            cli_codes=tuple(str(item["cli_code"]) for item in snapshot.cli_items),
+            cli_codes=tuple(str(item["cli_code"]) for item in merged),
             manifest_version=self._manifest_resolver.manifest_version,
             manifest_digest=self._manifest_resolver.manifest_digest,
             updated=updated,
+            default_cli_codes=tuple(str(item["cli_code"]) for item in items),
         )
 
-    def add_cli(
-        self, *, bot: Mapping[str, Any], item: Mapping[str, Any]
-    ) -> CliScopeReconcileResult:
-        """Add one CLI to the bot's complete scope and write it.
-
-        History wins over ``item`` for a code already granted, so the caller
-        decides whether an existing grant is a conflict before calling this.
-        """
-        return self._mutate(bot=bot, action="add", added_cli_items=[item])
-
-    def remove_cli(
-        self, *, bot: Mapping[str, Any], cli_code: str
-    ) -> CliScopeReconcileResult:
-        """Remove one CLI from the bot's complete scope and write it."""
-        return self._mutate(bot=bot, action="remove", removed_cli_codes={cli_code})
-
-    def _mutate(
-        self,
-        *,
-        bot: Mapping[str, Any],
-        action: str,
-        added_cli_items: list[Mapping[str, Any]] | None = None,
-        removed_cli_codes: set[str] | None = None,
-    ) -> CliScopeReconcileResult:
-        started = time.monotonic()
-        bot_id = _required_text(bot, "bot_id")
-        owner_id = _required_text(bot, "owner_id")
-        engine_type = _required_text(bot, "active_engine")
-        target_codes = sorted(
-            [str(item.get("cli_code")) for item in added_cli_items or []]
-            + list(removed_cli_codes or ())
-        )
-        logger.info(
-            "cli_passport_mutation_requested bot_id=%s engine_type=%s action=%s cli_codes=%s",
-            bot_id, engine_type, action, target_codes,
-        )
-        try:
-            snapshot = self._build_snapshot(
-                bot,
-                added_cli_items=added_cli_items,
-                removed_cli_codes=removed_cli_codes,
-            )
-            self._write(bot_id=bot_id, owner_id=owner_id, engine_type=engine_type, snapshot=snapshot)
-        except Exception as exc:
-            logger.error(
-                "cli_passport_mutation_failed bot_id=%s engine_type=%s action=%s "
-                "cli_codes=%s error_type=%s duration_ms=%s",
-                bot_id, engine_type, action, target_codes, type(exc).__name__,
-                int((time.monotonic() - started) * 1000),
-            )
-            raise
-        logger.info(
-            "cli_passport_mutation_succeeded bot_id=%s engine_type=%s action=%s "
-            "cli_codes=%s duration_ms=%s",
-            bot_id, engine_type, action, target_codes, int((time.monotonic() - started) * 1000),
-        )
-        return CliScopeReconcileResult(
-            cli_codes=tuple(str(item["cli_code"]) for item in snapshot.cli_items),
-            manifest_version=self._manifest_resolver.manifest_version,
-            manifest_digest=self._manifest_resolver.manifest_digest,
-            updated=True,
-        )
-
-    def _write(
-        self,
-        *,
-        bot_id: str,
-        owner_id: str,
-        engine_type: str,
-        snapshot: _CliScopeSnapshot,
+    def ensure_cli_grants(
+        self, *, bot: Mapping[str, Any], items: list[CliItem], require_draft_identity: bool = False,
     ) -> None:
-        """One complete overwrite-style Passport update, logged."""
-        logger.info(
-            "agentpass_cli_scope_update_requested bot_id=%s engine_type=%s "
-            "mcp_codes=%s cli_codes=%s cli_identity_modes=%s",
-            bot_id,
-            engine_type,
-            [item["mcp_code"] for item in snapshot.mcp_items],
-            [item["cli_code"] for item in snapshot.cli_items],
-            {item["cli_code"]: item["identity_mode"] for item in snapshot.cli_items},
+        """Ensure requested grants and verify them with a Passport read-back.
+
+        Use the sparse draft override when granting a new code. A supplied
+        identity defaults the first grant when no override exists. A Caller
+        edit can replace the mode after verifying its intent still matches the
+        draft under the grant writer lock.
+        """
+        if not items:
+            return
+        wait_seconds = _GRANT_LOCK_WAIT_SECONDS if require_draft_identity else 0.0
+        with self._grant_lock(bot, wait_seconds=wait_seconds):
+            existing = self._read_cli_items(bot, require_snapshot=True)
+            additions = extract_cli_items({"clis": items})
+            overrides = self._overrides(bot)
+            modes: dict[str, object]
+            if require_draft_identity:
+                modes = {str(item["cli_code"]): item["identity_mode"] for item in additions}
+                if any(mode != overrides.get(code, "owner") for code, mode in modes.items()):
+                    raise ValueError("CLI identity changed before Passport synchronization")
+            else:
+                existing_codes = {item["cli_code"] for item in existing}
+                modes = {
+                    code: overrides[code]
+                    for item in additions
+                    if (code := item.get("cli_code")) is not None
+                    and code not in existing_codes and code in overrides
+                }
+            merged = merge_cli_scope(existing, additions, modes)
+            self._write_if_changed(bot, existing, merged)
+
+    def _overrides(self, bot: Mapping[str, Any]) -> Mapping[str, object]:
+        return self._identity_repository.list_draft_cli_call_types(
+            int(bot["id"]), _required_text(bot, "active_engine"),
         )
-        update_started = time.monotonic()
+
+    @contextmanager
+    def _grant_lock(self, bot: Mapping[str, Any], *, wait_seconds: float = 0.0) -> Iterator[None]:
+        cache = self._grant_cache
+        if cache is None:
+            yield
+            return
+        key = f"cli-grant:{get_current_avernet_tenant()}:{get_current_env()}:{bot['id']}"
+        deadline = time.monotonic() + wait_seconds
+        token = cache.acquire_lock_strict(key, ttl=60)
+        while token is None:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise CliGrantBusyError()
+            time.sleep(min(_GRANT_LOCK_POLL_SECONDS, remaining))
+            token = cache.acquire_lock_strict(key, ttl=60)
         try:
-            self._passport_plugin.update_passport(
-                bot_id=bot_id,
-                user_id=owner_id,
-                engine_type=engine_type,
-                resource_scope=snapshot.resource_scope,
+            yield
+        finally:
+            cache.release_lock(key, token)
+
+    def _write_if_changed(
+        self, bot: Mapping[str, Any], existing: list[CliItem], items: list[CliItem],
+    ) -> bool:
+        if existing == items:
+            return False
+        bot_id = _required_text(bot, "bot_id")
+        expected_modes = {item["cli_code"]: item["identity_mode"] for item in items}
+        started = time.monotonic()
+        logger.info(
+            "agentpass_cli_scope_update_requested bot_id=%s cli_identity_modes=%s",
+            bot_id, expected_modes,
+        )
+        write_error = None
+        try:
+            self._passport_plugin.update_cli_identity_to_agent_principal(
+                bot_id=bot_id, user_id=_required_text(bot, "owner_id"), cli_items=items,
             )
         except Exception as exc:
+            # A lost RPC receipt does not resolve whether the grant was written.
+            write_error = exc
+        try:
+            observed_modes = {
+                item["cli_code"]: item["identity_mode"]
+                for item in self._read_cli_items(bot, require_snapshot=True)
+            }
+            if any(observed_modes.get(code) != mode for code, mode in expected_modes.items()):
+                if write_error is not None:
+                    raise write_error
+                raise ValueError("CLI grants or identities are missing from Passport after write")
+        except Exception as exc:
             logger.error(
-                "agentpass_cli_scope_update_failed bot_id=%s engine_type=%s "
-                "status=failed error_type=%s duration_ms=%s",
-                bot_id,
-                engine_type,
-                type(exc).__name__,
-                int((time.monotonic() - update_started) * 1000),
+                "agentpass_cli_scope_update_failed bot_id=%s status=failed error_type=%s duration_ms=%s",
+                bot_id, type(exc).__name__, int((time.monotonic() - started) * 1000),
             )
             raise
         logger.info(
-            "agentpass_cli_scope_update_succeeded bot_id=%s engine_type=%s "
-            "status=succeeded mcp_count=%s cli_count=%s duration_ms=%s",
-            bot_id,
-            engine_type,
-            len(snapshot.mcp_items),
-            len(snapshot.cli_items),
-            int((time.monotonic() - update_started) * 1000),
+            "agentpass_cli_scope_update_succeeded bot_id=%s status=succeeded cli_count=%s duration_ms=%s",
+            bot_id, len(items), int((time.monotonic() - started) * 1000),
         )
-
-    def _build_snapshot(
-        self,
-        bot: Mapping[str, Any],
-        requested_cli_identity_modes: Mapping[str, str] | None = None,
-        *,
-        added_cli_items: list[Mapping[str, Any]] | None = None,
-        removed_cli_codes: set[str] | None = None,
-    ) -> _CliScopeSnapshot:
-        """Build the one full MCP+CLI snapshot shared by Bootstrap and CLI edits."""
-        bot_id = _required_text(bot, "bot_id")
-        owner_id = _required_text(bot, "owner_id")
-        engine_type = _required_text(bot, "active_engine")
-        template_type = bot.get("template_type")
-        if template_type is not None and not isinstance(template_type, str):
-            raise ValueError("Bot template_type is invalid")
-        passport = self._passport_plugin.query_agent_passport(bot_id, owner_id)
-        historical_cli_items = extract_cli_items(passport)
-        historical_mcp_items = extract_passport_mcp_items(passport)
-        mcp_identity_modes = self._identity_repository.list_draft_call_types(
-            int(bot["id"]), engine_type
-        )
-        cli_identity_modes: dict[str, object] = dict(self._identity_repository.list_draft_cli_call_types(
-            int(bot["id"]), engine_type
-        ))
-        # An explicit owner intent must survive deletion of its sparse caller row.
-        cli_identity_modes.update(requested_cli_identity_modes or {})
-        resource_scope = build_passport_resource_scope(
-            passport,
-            desired_mcp_items=historical_mcp_items,
-            mcp_identity_modes=mcp_identity_modes,
-            additional_cli_items=_dedupe_by_code([
-                *self._manifest_resolver.required_cli_items(engine_type, template_type),
-                *(added_cli_items or []),
-            ]),
-            cli_identity_modes=cli_identity_modes,
-            removed_cli_codes=removed_cli_codes,
-        )
-        return _CliScopeSnapshot(
-            historical_cli_items=historical_cli_items,
-            historical_mcp_items=historical_mcp_items,
-            cli_items=resource_scope["cli_items"],
-            mcp_items=resource_scope["mcp_items"],
-            resource_scope=resource_scope,
-        )
+        return True
 
 
 def extract_passport_mcp_items(passport: Mapping[str, Any] | None) -> list[McpScopeItem]:
@@ -320,7 +252,7 @@ def build_passport_resource_scope(
     additional_cli_items: list[Mapping[str, Any]] | None = None,
     cli_identity_modes: Mapping[str, object] | None = None,
     removed_cli_codes: set[str] | None = None,
-) -> dict[str, Any]:
+) -> PassportResourceScope:
     """Build an overwrite-safe scope from Passport history and local sparse rows.
 
     The caller owns desired MCP membership; this pure helper only restores the
@@ -341,15 +273,23 @@ def build_passport_resource_scope(
         cli_identity_modes or {},
     )
     removed_codes = removed_cli_codes or set()
-    cli_items = [
-        item for item in merged_cli_items
-        if str(item["cli_code"]) not in removed_codes
-    ]
     return {
         "mcp_codes": [item["mcp_code"] for item in mcp_items],
         "mcp_items": mcp_items,
-        "cli_items": cli_items,
+        "cli_items": [item for item in merged_cli_items if item["cli_code"] not in removed_codes],
     }
+
+
+def passport_grants_match(
+    passport: Mapping[str, Any] | None, resource_scope: PassportResourceScope,
+) -> bool:
+    """Compare grants independently of list order and display metadata."""
+    return (
+        {item["mcp_code"]: item["identity_mode"] for item in extract_passport_mcp_items(passport)}
+        == {item["mcp_code"]: item["identity_mode"] for item in resource_scope["mcp_items"]}
+        and {item["cli_code"]: item["identity_mode"] for item in extract_cli_items(passport)}
+        == {item["cli_code"]: item["identity_mode"] for item in resource_scope["cli_items"]}
+    )
 
 
 def _merge_desired_mcp_identity_modes(
@@ -378,23 +318,9 @@ def _merge_desired_mcp_identity_modes(
     return merged
 
 
-def _dedupe_by_code(items: list[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
-    """First occurrence wins: an explicit add of a not-yet-granted default
-    must not reach the strict normalizer as a duplicate code."""
-    seen: set[object] = set()
-    unique: list[Mapping[str, Any]] = []
-    for item in items:
-        code = item.get("cli_code")
-        if code in seen:
-            continue
-        seen.add(code)
-        unique.append(item)
-    return unique
-
-
 def _normalize_cli_additions(
     additional_cli_items: list[Mapping[str, Any]] | None,
-) -> list[dict[str, Any]]:
+) -> list[CliItem]:
     if not additional_cli_items:
         return []
     return extract_cli_items({"clis": list(additional_cli_items)})
@@ -419,6 +345,7 @@ def _optional_text(value: object) -> str | None:
 
 
 __all__ = [
+    "CliGrantBusyError",
     "CliPassportScopeReconciler",
     "CliScopeReconcileResult",
     "build_passport_resource_scope",

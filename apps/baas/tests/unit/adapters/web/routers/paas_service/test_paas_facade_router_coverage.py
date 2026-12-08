@@ -334,15 +334,25 @@ class TestUpdateOutboundRule:
         assert isinstance(result, ApiResponse)
 
     @pytest.mark.asyncio
-    async def test_facade_exception(self):
+    @pytest.mark.parametrize(
+        ("error_code", "http_status"),
+        [
+            (ErrorCode.DEVICE_UNAVAILABLE, 502),
+            (ErrorCode.PLATFORM_UNAVAILABLE, 502),
+            (ErrorCode.DEVICE_CONNECTION_FAILED, 502),
+            (ErrorCode.DEVICE_NOT_FOUND, 404),
+        ],
+    )
+    async def test_facade_exception(self, error_code, http_status):
         facade = AsyncMock()
         facade.update_outbound_operation_rule.side_effect = _make_facade_exception(
-            ErrorCode.DEVICE_UNAVAILABLE, operation="update_outbound_operation_rule"
+            error_code, operation="update_outbound_operation_rule"
         )
         rule = OutBoundOperationRule()
         with pytest.raises(HTTPException) as exc_info:
             await update_outbound_operation_rule("dev-001", rule, facade=facade)
-        assert exc_info.value.status_code == 503
+        assert exc_info.value.status_code == http_status
+        assert exc_info.value.detail["error_code"] == error_code.value
 
     @pytest.mark.asyncio
     async def test_generic_exception(self):

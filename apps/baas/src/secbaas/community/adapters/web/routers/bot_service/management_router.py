@@ -151,6 +151,10 @@ class RestartBotRequest(BaseRequest):
         default=RestartScope.ALL,
         description="Restart scope: 'all' (ACTIVE+FAILED) or 'unhealthy' (FAILED only)",
     )
+    publish_stage: str | None = Field(
+        default=None,
+        description="Publish stage tag (e.g. online) forwarded to the ChangeFlow observe-only audit",
+    )
 
 
 class UpdateDevicesRequest(BaseRequest):
@@ -514,6 +518,7 @@ async def restart_bot(
         scope=request.scope,
         auto_approve_publish=request.auto_approve_publish,
         publish_max_retry_times=request.publish_max_retry_times,
+        publish_stage=request.publish_stage,
     )
     return ApiResponse(data=result)
 

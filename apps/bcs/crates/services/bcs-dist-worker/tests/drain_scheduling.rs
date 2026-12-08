@@ -95,6 +95,64 @@ async fn three_thousand_delayed_sessions_have_no_inter_batch_scan_sleep() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn drain_limits_concurrent_shards_and_sessions_per_shard() {
+    assert_drain_concurrency(0).await;
+    assert_drain_concurrency(1).await;
+}
+
+async fn assert_drain_concurrency(other_cell_slots: u32) {
+    let world = World::new();
+    let shards = (42..47).map(ShardId).collect::<Vec<_>>();
+    let slots = Arc::new(tokio::sync::Semaphore::new(4));
+    let _other_cell = slots.acquire_many(other_cell_slots).await.unwrap();
+    let config = WorkerConfig {
+        shards: shards.clone(),
+        drain_shard_concurrency: 4,
+        shared_drain_shard_slots: Some(slots.clone()),
+        handoff_concurrency: 16,
+        ..WorkerConfig::default()
+    };
+    let a = world.worker_with_config("a", config.clone()).await;
+    let b = world.worker_with_config("b", config).await;
+    for shard in &shards {
+        let claim = world.store.claim(ClaimShard {
+            shard: *shard,
+            me: world.instance("a"),
+            expected_epoch: None,
+            request_id: RequestId(format!("initial-{}", shard.0)),
+        }).await.unwrap();
+        assert!(matches!(claim, LeaseClaim::Claimed(_)));
+    }
+    warm(&[a.clone(), b]).await;
+    for shard in &shards {
+        for session in 0..17 {
+            world.pending(&Sid(format!("s{:04}.session-{session:02}", shard.0))).await;
+        }
+    }
+    for _ in 0..8 {
+        a.tick().await.unwrap();
+    }
+    let sessions = a.acquired_sessions().unwrap();
+    assert_eq!(sessions.len(), 85);
+    for session in sessions {
+        a.recovery_completed(&session.ownership).await.unwrap();
+    }
+
+    *world.sessions.transfer_delay.lock().unwrap() = Duration::from_millis(20);
+    assert_eq!(a.drain(Duration::from_secs(10)).await.unwrap(), DrainOutcome::Drained);
+    let calls = world.sessions.transfer_calls.lock().unwrap();
+    assert_eq!(calls.len(), 85);
+    let first = calls[0].1;
+    let mut by_shard = std::collections::BTreeMap::new();
+    for (sid, _) in calls.iter().take_while(|(_, time)| *time == first) {
+        let shard = bcs_dist_store::layout::KeyLayout::shard_of(sid).unwrap();
+        *by_shard.entry(shard).or_insert(0) += 1;
+    }
+    assert_eq!(by_shard.len(), 4 - other_cell_slots as usize);
+    assert!(by_shard.values().all(|count| *count == 16), "{by_shard:?}");
+}
+
+#[tokio::test(start_paused = true)]
 async fn sole_temporarily_rejected_target_is_retried_after_cooldown() {
     let world = World::new();
     let a = world.worker("a").await;
@@ -244,6 +302,7 @@ async fn mixed_failures(shard_budget: usize) {
         WorkerConfig {
             shards: shards.clone(),
             max_shards_per_tick: shard_budget,
+            max_active_sessions: 10_000,
             ..WorkerConfig::default()
         },
         members.clone(),

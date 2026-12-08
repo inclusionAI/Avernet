@@ -12,6 +12,7 @@ import type {
   CodingBotRestoredSessionItem,
   ConversationSessionArchiveListState,
 } from '@/domain/conversation';
+import type { SessionStatusPresentation } from '@/domain/conversation/sessionStatusProtocol';
 import type { NavigationItem } from '@/shell/navigation';
 import type { RouteMeta } from '@/shell/routeMeta';
 import type { ComponentType } from 'react';
@@ -56,6 +57,42 @@ export interface CapabilityResult<T> {
   status: CapabilityStatus;
   value: T;
   reason?: string;
+}
+
+/**
+ * 性能打点桥。消费方按"事实回执"语义调用：动作发起/首反馈/终结、核心数据可用、
+ * 核心元素就绪；耗时统计、采样、预算判定、归因全部由 capability 实现方自持。
+ * 接口必须全同步吞错：打点绝不影响业务主流程（对齐 `TrackerAdapter` 契约）。
+ *
+ * - `actionStart` 返回 null = 采集未启用/本导航未命中采样，调用方后续可安全省略所有标记。
+ * - 句柄对消费方不透明；一次动作生命周期内持有并回传即可。
+ */
+export interface PerfTelemetry {
+  /** 交互动作开始（如 'send_msg'；action 为产品语义常量）。返回动作句柄或 null。 */
+  actionStart: (action: string, context?: { sessionKey?: string }) => string | null;
+  /** 声明该动作伴随流式响应（实现方据此观测流时延；无流动作不调）。 */
+  markStreamExpected: (handle: string) => void;
+  /**
+   * UI 观测级流相位回执：dispatched（发送时刻）/ first-chunk（首条对方消息增量）/
+   * completed（请求终了）。WS 传输场景网络层不可见时的流时延兜底口径；
+   * fetch-SSE 场景由实现方仲裁（网络精度优先，UI 相位让位，不会双计）。
+   * 时刻由实现方自取，消费方只报语义相位。
+   */
+  markStreamPhase: (handle: string, phase: 'dispatched' | 'first-chunk' | 'completed') => void;
+  /** 首个可见反馈（用户可感知的 UI 变化，如消息上屏）。 */
+  markFirstFeedback: (handle: string) => void;
+  /** 动作终结。failStage 为实现方约定的失败分段词表（如 'request' | 'render'）。 */
+  actionEnd: (handle: string, terminal: 'success' | 'failed' | 'cancelled', failStage?: string) => void;
+  /** 核心数据接口成功回执：业务确认数据"真的可用"时调（空态也须确认过请求成功）。 */
+  markRequestReady: (key: string) => void;
+  /** 核心元素渲染就绪回执（键由消费方按页面语义命名，实现方按契约集匹配）。 */
+  markElementReady: (key: string) => void;
+  /**
+   * 声明流式正文渲染根（消息列表容器，send 动作的正文观察由实现方自动开合）。
+   * ref callback 语义：node 非空即登记；实现方自持"最新根"策略处理多实例与卸载
+   * （观察生命周期不归消费方管理，卸载传 null 由实现方择策处理）。
+   */
+  markStreamBodyRoot: (root: Element | null) => void;
 }
 
 export interface RuntimeRouteContext {
@@ -405,6 +442,8 @@ export interface ConversationInstanceScopeState {
  * 不包含 TeamClaw URL、内部应用地址或部署信息。
  */
 export interface CodingBotConversationHostProps {
+  /** Suspend the primary runtime while retaining workspace-level services. Defaults to true. */
+  workspaceActive?: boolean;
   /** Host sidebar identity (may be compound); optional for older/custom hosts. */
   conversationBotId?: string;
   /**
@@ -426,6 +465,8 @@ export interface CodingBotConversationHostProps {
   publishId?: string | number;
   /** 服务 Bot 发布元数据;必须与 publishId 成对出现。 */
   stage?: 'verify' | 'online';
+  /** Explicit service instance, shared with the host session-list range. */
+  deviceUuid?: string;
   /** Embedded 模式是唯一支持的宿主形态,由 Open 边界固定传入。 */
   mode: 'embed';
 }
@@ -555,6 +596,35 @@ export type CodingBotRestoredSessionListResult =
   | CodingBotRestoredSessionListResultOk
   | { ok: false; message: string };
 
+export interface CodingBotSessionStatusQueryInput {
+  /** The sidebar/compound Bot identity used by the conversation store. */
+  viewBotId: string;
+  /** The real AICoding engine Bot ID (without the TeamClaw owner suffix). */
+  botId: string;
+  /** The current canonical OpenAPI user ID. */
+  userId: string;
+  /** Optional Bot owner, used by the internal legacy connection resolver. */
+  ownerId?: string;
+  /** All currently loaded full session keys for the expanded Bot. */
+  sessionIds: string[];
+  /** Cancellation is mandatory when the active expanded Bot changes. */
+  signal?: AbortSignal;
+}
+
+export type CodingBotSessionStatusQueryResult =
+  | {
+      ok: true;
+      items: Array<{
+        sessionId: string;
+        status: SessionStatusPresentation | null;
+      }>;
+    }
+  | { ok: false; message: string };
+
+export interface CodingBotSessionStatusHost {
+  query(input: CodingBotSessionStatusQueryInput): Promise<CodingBotSessionStatusQueryResult>;
+}
+
 export interface CodingBotSessionArchiveHost {
   list(input: CodingBotSessionArchiveListInput): Promise<CodingBotSessionArchiveListResult>;
   restore(input: CodingBotSessionArchiveRestoreInput): Promise<CodingBotSessionArchiveRestoreResult>;
@@ -568,6 +638,8 @@ export interface CodingBotSessionArchiveHost {
  */
 export interface CodingBotConversationHost {
   Stage: ComponentType<CodingBotConversationHostProps>;
+  /** Opt in only when Stage and its child implement workspaceActive. */
+  supportsWorkspaceSuspension?: boolean;
   /**
    * 内部会话的可见性策略。Open Core 不注入时列表保留全部会话；
    * TeamClaw 内部部署用它隐藏内部系统生成的 Coding 会话，不影响其他 Bot。
@@ -586,6 +658,8 @@ export interface CodingBotConversationHost {
    */
   createSession?: (input: CodingBotSessionCreateInput) => Promise<CodingBotSessionActionResult>;
   runSessionAction?: (input: CodingBotSessionActionInput) => Promise<CodingBotSessionActionResult>;
+  /** Coding Bot 外层会话状态查询能力。Open Core 不注实现；旧 Child bridge 继续兜底。 */
+  sessionStatus?: CodingBotSessionStatusHost;
   /** Coding Bot 会话归档能力。Open Core 不注实现；旧 Child 缺方法时必须返回 unsupported。 */
   sessionArchive?: CodingBotSessionArchiveHost;
 }
@@ -626,6 +700,28 @@ export interface BotModelBadgeContext {
 }
 
 export interface AppCapabilities {
+  resolveRoutineExtension?: import('./routines').ResolveRoutineExtension;
+  /** Optional deployment preparation for a cloud Coding Bot's draft/default restart.
+   * Returns extra_configs additions; rejection aborts restart. Never called for
+   * local bots, engine-only actions, or published-service lifecycle restarts.
+   * Must preserve owner/operator identity and must not restart or poll itself.
+   */
+  prepareCodingBotRestart?: (target: {
+    botId: string;
+    ownerId?: string;
+    userId?: string;
+  }) => Promise<Record<string, unknown>>;
+  /** Optional deployment-only submit hook for a prepared Coding Bot restart.
+   * It must route the engine-owned `extra_configs` envelope to a backend contract
+   * that persists and applies it before restart. Rejection aborts without
+   * falling back to a confirmation-only restart. It must not poll or update UI.
+   */
+  submitCodingBotRestart?: (target: {
+    botId: string;
+    ownerId?: string;
+    userId?: string;
+    extraConfigs: Record<string, unknown>;
+  }) => Promise<{ success?: boolean; message?: string; data?: unknown }>;
   /** Open Core 返回版本化提示配置；Internal 返回 null，且不得访问知悉状态。 */
   getOpenSourceExperienceNotice: () => CapabilityResult<OpenSourceExperienceNoticeSpec | null>;
   /**
@@ -639,6 +735,12 @@ export interface AppCapabilities {
   navigateToConversation: (target: TaskSessionJumpTarget) => CapabilityResult<null>;
   getRuntimeRouteRedirect: (context: RuntimeRouteContext) => CapabilityResult<string | null>;
   getBotHealthCapability: () => CapabilityResult<BotHealthCapability>;
+  /** Whether the deployment provides the session recovery API. Unavailable when omitted. */
+  getSessionRecoveryEnabled?: () => CapabilityResult<boolean>;
+  /** Deployment-specific practice guide and service Bot contacts for recovery settings. */
+  getSessionRecoverySettingsGuide?: () => CapabilityResult<{ practiceUrl: string; serviceContacts: string }>;
+  /** Conversation host for the recovery target environment; omitted hosts keep same-origin routing. */
+  getSessionRecoveryConversationOrigin?: (environment: 'pre' | 'prod') => CapabilityResult<string | undefined>;
   getCurrentOpenApiUserId: (context?: CurrentUserContext) => CapabilityResult<string | undefined>;
   /**
    * 当前登录 human 身份（花名/头像/在线）。Open Core 默认读 workspaceStore.identities
@@ -899,4 +1001,10 @@ export interface AppCapabilities {
    * 消费方统一经 `Tracert` facade 调用，禁止业务代码直取本 capability。
    */
   trackerAdapter: TrackerAdapter;
+  /**
+   * 性能打点桥（见 `PerfTelemetry`）。Open Core 默认 no-op（actionStart 返回 null，
+   * 调用方持 null 句柄即可跳过全部后续标记）；internal overlay 注入真实采集实现。
+   * 消费语义与 `Tracert` 同规：打点失败绝不影响业务主流程，页面/动作归因由实现方自持。
+   */
+  perfTelemetry: PerfTelemetry;
 }

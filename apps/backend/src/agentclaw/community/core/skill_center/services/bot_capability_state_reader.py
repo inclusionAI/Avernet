@@ -169,12 +169,14 @@ class BotCapabilityStateReader(BotCapabilityStateReaderProtocol):
         bot_id: str,
         owner_id: str,
         bot: Mapping[str, Any] | None = None,
+        synchronize: bool = True,
     ) -> BotCapabilitySnapshot:
         bot = self._bot(bot_id=bot_id, owner_id=owner_id, bot=bot)
         resource_owner_id = stable_resource_owner_id(bot)
-        self.synchronize_installations(
-            bot_id=bot_id, owner_id=resource_owner_id, bot=bot
-        )
+        if synchronize:
+            self.synchronize_installations(
+                bot_id=bot_id, owner_id=resource_owner_id, bot=bot
+            )
         return BotCapabilitySnapshot(
             bot_id=bot_id,
             owner_id=resource_owner_id,

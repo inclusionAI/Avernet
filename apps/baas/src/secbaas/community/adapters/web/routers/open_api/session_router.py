@@ -3,8 +3,10 @@
 Provides session query Open API endpoints.
 """
 
+from typing import Annotated, Any, Literal
+
 from dependency_injector.wiring import Provide, inject
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
 
 from secbaas.community.adapters.web.routers.open_api.dependencies import (
     get_bot_chat_context,
@@ -21,6 +23,7 @@ from secbaas.community.adapters.web.routers.open_api.model import (
     SessionMessagesResponseData,
     SessionQueryResponse,
     SessionQueryResponseData,
+    SessionRuntimeStatusResponse,
 )
 from secbaas.community.api.api_gateway import APIKeyRecord
 from secbaas.community.api.bot_runtime import (
@@ -38,6 +41,45 @@ from secbaas.community.logger import get_logger
 logger = get_logger("router-open-api")
 
 router = APIRouter(prefix="/openapi/v1", tags=["sessions"])
+
+
+EvalEnvTag = Annotated[
+    str | None,
+    Header(
+        alias="X-Agentclaw-Default-Tag",
+        pattern=r"^(?:default|eval(?:[-_].+)?)$",
+        description=(
+            "For service Bot session reads, 'default', 'eval', 'eval_<name>' and "
+            "'eval-<name>' select the eval stage and the exact named binding. "
+            "The suffix, if present, must be nonempty. These tags override a valid "
+            "lifecycle_stage; an invalid header returns HTTP 422."
+        ),
+    ),
+]
+
+
+def _session_read_target(
+    key: APIKeyRecord,
+    bot_id: str,
+    stage: str,
+    eval_env_tag: str | None,
+    *,
+    require_own_bot: bool = False,
+) -> tuple[str, dict[str, Any]]:
+    if key.app_type != "bot":
+        bot_id = validate_policy(key, bot_id)
+    elif (
+        eval_env_tag is not None or require_own_bot
+    ) and bot_id != resolve_bot_id_from_api_key(key):
+        # A tag selects an environment; it cannot expand the Bot key's scope.
+        raise HTTPException(status_code=403, detail="Bot access denied")
+    if eval_env_tag is not None:
+        return bot_id, {
+            "bot_options": {"lifecycle_stage": "eval"},
+            # The binding resolver reads the existing metadata key.
+            "default_tag": eval_env_tag,
+        }
+    return bot_id, {"bot_options": {"lifecycle_stage": stage}}
 
 
 def _check_app_type(api_key_record: APIKeyRecord) -> None:
@@ -85,6 +127,7 @@ async def list_sessions(
     api_key_record: APIKeyRecord = Depends(validate_api_key),
     context: BotChatContext = Depends(get_bot_chat_context),
     bot_runner: BotRunner = Depends(Provide[ApplicationContainer.services.bot_runner]),
+    eval_env_tag: EvalEnvTag = None,
 ) -> SessionListResponse:
     """List sessions endpoint
 
@@ -115,12 +158,16 @@ async def list_sessions(
         )
 
     _check_app_type(api_key_record)
-    if api_key_record.app_type != "bot":
-        resolved_bot_id = validate_policy(api_key_record, resolved_bot_id)
+    resolved_bot_id, metadata = _session_read_target(
+        api_key_record,
+        resolved_bot_id,
+        lifecycle_stage,
+        eval_env_tag,
+    )
 
     logger.info(
         f"list_sessions: bot_id={resolved_bot_id}, "
-        f"lifecycle_stage={lifecycle_stage}, limit={limit}, offset={offset}, "
+        f"lifecycle_stage={metadata['bot_options']['lifecycle_stage']}, limit={limit}, offset={offset}, "
         f"api_key_prefix={api_key_record.api_key_prefix}"
     )
 
@@ -129,7 +176,7 @@ async def list_sessions(
         sessions = await bot_runner.list_sessions(
             bot_id=resolved_bot_id,
             context=context,
-            metadata={"bot_options": {"lifecycle_stage": lifecycle_stage}},
+            metadata=metadata,
             limit=limit + 1,
             offset=offset,
         )
@@ -200,6 +247,53 @@ async def list_sessions(
 
 
 @router.get(
+    "/sessions/runtime/status",
+    response_model=SessionRuntimeStatusResponse,
+    summary="Query session runtime activity",
+)
+@inject
+async def get_session_runtime_status(
+    session_id: str = Query(min_length=1),
+    bot_id: str | None = Query(default=None),
+    lifecycle_stage: Literal["online", "verify", "draft", "all"] = Query(
+        default="online"
+    ),
+    api_key_record: APIKeyRecord = Depends(validate_api_key),
+    context: BotChatContext = Depends(get_bot_chat_context),
+    bot_runner: BotRunner = Depends(Provide[ApplicationContainer.services.bot_runner]),
+    eval_env_tag: EvalEnvTag = None,
+) -> SessionRuntimeStatusResponse:
+    _check_app_type(api_key_record)
+    if bot_id:
+        resolved_bot_id = bot_id
+    elif api_key_record.app_type == "bot":
+        resolved_bot_id = resolve_bot_id_from_api_key(api_key_record)
+    else:
+        raise HTTPException(status_code=400, detail="bot_id is required")
+    resolved_bot_id, metadata = _session_read_target(
+        api_key_record,
+        resolved_bot_id,
+        lifecycle_stage,
+        eval_env_tag,
+        require_own_bot=True,
+    )
+    try:
+        observation = await bot_runner.get_session_runtime_status(
+            bot_id=resolved_bot_id,
+            session_id=session_id,
+            context=context,
+            metadata=metadata,
+        )
+        return SessionRuntimeStatusResponse(code=0, message="success", data=observation)
+    except (BotNotFoundError, BotBindingNotFoundError, SessionNotFoundError) as exc:
+        raise HTTPException(status_code=404, detail="Bot or session not found") from exc
+    except BotServiceError as exc:
+        raise HTTPException(
+            status_code=500, detail="Runtime observation unavailable"
+        ) from exc
+
+
+@router.get(
     "/sessions/{session_id}",
     response_model=SessionQueryResponse,
     summary="Query session",
@@ -226,6 +320,7 @@ async def get_session(
     api_key_record: APIKeyRecord = Depends(validate_api_key),
     context: BotChatContext = Depends(get_bot_chat_context),
     bot_runner: BotRunner = Depends(Provide[ApplicationContainer.services.bot_runner]),
+    eval_env_tag: EvalEnvTag = None,
 ) -> SessionQueryResponse:
     """Query session endpoint
 
@@ -255,12 +350,16 @@ async def get_session(
         )
 
     _check_app_type(api_key_record)
-    if api_key_record.app_type != "bot":
-        resolved_bot_id = validate_policy(api_key_record, resolved_bot_id)
+    resolved_bot_id, metadata = _session_read_target(
+        api_key_record,
+        resolved_bot_id,
+        lifecycle_stage,
+        eval_env_tag,
+    )
 
     logger.info(
         f"get_session: session_id={session_id}, bot_id={resolved_bot_id}, "
-        f"lifecycle_stage={lifecycle_stage}, "
+        f"lifecycle_stage={metadata['bot_options']['lifecycle_stage']}, "
         f"api_key_prefix={api_key_record.api_key_prefix}"
     )
 
@@ -269,7 +368,7 @@ async def get_session(
             bot_id=resolved_bot_id,
             session_id=session_id,
             context=context,
-            metadata={"bot_options": {"lifecycle_stage": lifecycle_stage}},
+            metadata=metadata,
         )
 
         return SessionQueryResponse(
@@ -360,6 +459,7 @@ async def get_session_messages(
     api_key_record: APIKeyRecord = Depends(validate_api_key),
     context: BotChatContext = Depends(get_bot_chat_context),
     bot_runner: BotRunner = Depends(Provide[ApplicationContainer.services.bot_runner]),
+    eval_env_tag: EvalEnvTag = None,
 ) -> SessionMessagesResponse:
     """Query session messages endpoint
 
@@ -390,12 +490,16 @@ async def get_session_messages(
         )
 
     _check_app_type(api_key_record)
-    if api_key_record.app_type != "bot":
-        resolved_bot_id = validate_policy(api_key_record, resolved_bot_id)
+    resolved_bot_id, metadata = _session_read_target(
+        api_key_record,
+        resolved_bot_id,
+        lifecycle_stage,
+        eval_env_tag,
+    )
 
     logger.info(
         f"get_session_messages: session_id={session_id}, bot_id={resolved_bot_id}, "
-        f"lifecycle_stage={lifecycle_stage}, limit={limit}, "
+        f"lifecycle_stage={metadata['bot_options']['lifecycle_stage']}, limit={limit}, "
         f"api_key_prefix={api_key_record.api_key_prefix}"
     )
 
@@ -404,7 +508,7 @@ async def get_session_messages(
             bot_id=resolved_bot_id,
             session_id=session_id,
             context=context,
-            metadata={"bot_options": {"lifecycle_stage": lifecycle_stage}},
+            metadata=metadata,
         )
 
         # Apply limit to slice results
@@ -528,6 +632,7 @@ async def query_session_messages(
     api_key_record: APIKeyRecord = Depends(validate_api_key),
     context: BotChatContext = Depends(get_bot_chat_context),
     bot_runner: BotRunner = Depends(Provide[ApplicationContainer.services.bot_runner]),
+    eval_env_tag: EvalEnvTag = None,
 ) -> SessionMessagesResponse:
     """Query session messages with session_id as a query parameter.
 
@@ -544,4 +649,5 @@ async def query_session_messages(
         api_key_record=api_key_record,
         context=context,
         bot_runner=bot_runner,
+        eval_env_tag=eval_env_tag,
     )

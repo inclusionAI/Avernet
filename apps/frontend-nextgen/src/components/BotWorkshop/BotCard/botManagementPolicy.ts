@@ -1,13 +1,25 @@
 import type { BotDomain } from '@/services/botWorkshop';
 
-const publicationActions = ['publish_staging', 'publish_online', 'cancel_staging', 'offline', 'retry', 'upgrade'];
+/** 部署中且正走发布流——publish_status 属于构建/发布期(BUILDING/BUILT/草稿→试运行
+ *  VALIDATE_PUB/试运行→正式运行 ONLINE_PUB),与 botLifecycleResolver 的
+ *  DEPLOYING_PUBLISH_STATUSES 对齐。这类部署有 BaaS 发布单可查,加载完露出
+ *  「查看发布单」,且 loading 时不拦推进文案。
+ *  升级草稿的部署不在此列——它的 publish_status 仍是 DRAFT,只是草稿实例在
+ *  PENDING/PROVISIONING 启动,没有发布单,按原行为展示「Bot 部署中,暂不能推进发布阶段」。 */
+const PUBLISH_DEPLOY_STATUSES = new Set(['BUILDING', 'BUILT', 'VALIDATE_PUB', 'ONLINE_PUB']);
+export function isPublishDeploying(bot: BotDomain): boolean {
+  return (
+    bot.lifecycle === 'deploying' &&
+    PUBLISH_DEPLOY_STATUSES.has((bot.rawPublishStatus ?? '').toUpperCase())
+  );
+}
 
 export function publicationManagementAvailability(bot: BotDomain) {
-  const declared = publicationActions.some((action) => bot.actions.includes(action) || Boolean(bot.disabledActions[action]));
   if (bot.lifecycle === 'deploying') {
     return { visible: true, enabled: false, disabledReason: 'Bot 部署中，暂不能推进发布阶段' };
   }
-  if (bot.lifecycle === 'failed' && !declared) return { visible: false, enabled: false };
+  // 失败行不隐藏菜单：失败详情 Drawer 与退回草稿入口依赖该菜单，
+  // 即使库存未声明任何发布动作（add-servicebot-failed-reset-draft）。
   return { visible: true, enabled: true };
 }
 

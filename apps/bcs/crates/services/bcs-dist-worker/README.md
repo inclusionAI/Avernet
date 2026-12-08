@@ -1,4 +1,45 @@
-# Distributed Worker coordination
+# Distributed Worker runtime
+
+## Admission boundary
+
+`WorkerTaskAdmission` implements the public `TaskAdmissionCoreService`. Gateway
+supplies authenticated scope and stable caller input, plus a frozen session
+proposal when creating a session. Worker admission owns creation time, initial
+Submitted task, diagnostic usage and versioned empty neutral display. It first
+reads Inbox's scoped canonical request and compares caller intent. A matching
+retry confirms or repairs that original request through Inbox `admit`; lookup
+alone is never a successful admission. First-request races use Inbox's atomic
+selection and recover its winner after a content conflict. Changed caller body
+or target remains a conflict; later directory revisions do not replace the frozen
+spec. Both Accepted and Duplicate carry the same successful Gateway receipt.
+
+The [admission conformance suite](tests/conformance_admission.rs) runs the
+shared contract against `WorkerTaskAdmission` and covers concurrent missing
+lookups and lost durable-write responses. [Gateway chain tests](tests/gateway_chain.rs)
+also exercise real HTTP adapters through Inbox, Worker, TaskFeed and SQLite.
+
+## Output read boundary
+
+`WorkerOutputReader` implements
+[`DistTaskOutputReaderPort`](../../service-api/bcs-service-api/src/port/dist_output.rs)
+over the neutral `TaskReaderPort`, immutable Blob reads and one injected pure
+`DistOutputAdapterPort`. Restore resolves and formats the full view; follow
+resolves and formats every artifact update while retaining event identities,
+lifecycle events and replay cursors. List formats inline snapshots and leaves
+references opaque without additional Blob reads. Formatting failures are read
+errors, never silently omitted artifacts. This facade makes no storage writes
+and does not change the reader's authorization, consistent cut or replay rules.
+
+The host wires a formatter at composition time. The
+[A2A implementation](../../adapters/output/bcs-dist-a2a-output/README.md) formats
+full artifacts and Upsert/AppendText changes using the same stable identity.
+Gateway core forwards the formatted results; protocol DTOs stay in adapters.
+Neutral `DisplaySnapshot` and `ArtifactChange` persistence remains unchanged.
+Snapshot history/status messages have no ordinary Worker source and are omitted;
+the adapter preserves explicit sources if supplied. Structured input and
+interaction conversion (A02) remains separate.
+
+## Coordination runtime
 
 This crate implements the provider-independent coordination policy from the
 [Worker SPEC](../../../specs/2026-11-17-worker-coordination/spec.md). It consumes
@@ -13,23 +54,51 @@ SHA-256 encoding and defaults to stable node names. Healthy shards do not move
 when membership changes.
 
 The host supervises `run(stop)` and calls `drain(grace)` from its shutdown hook.
+Inbox polls and routine shard scans use the confirmed local lease until its
+conservative expiry; they do not read self-membership on each poll. A lost or
+uncertain renewal disables new work until a renewal succeeds. An explicit
+readiness probe cannot restore this permission. Session commits and effects
+still require their existing owner fences.
+
 `run` owns independent heartbeat and scan futures, so scanning cannot starve
 renewal. It creates no detached tasks. Manual `tick` is also available for tests
 and embedding, but its caller must independently drive `heartbeat` during long
 scans. All coordination I/O is bounded by the configured request timeout.
 
+A host retiring an entire runtime can call `quiesce_and_retire(grace)`. It
+closes new rounds and ownership scans, gives current checkpoint work a bounded
+window, clears local session and feed state, and retires the registration
+without offering shards to peers. Durable checkpoints and pending effects remain
+available for the next owner. The host owns shutdown of its processor and
+auxiliary tasks.
+
 ## Processor integration
 
-The coordination runtime does not implement a reducer or execute an outbox.
-The host injects initialization through a closure around its selected Runner;
-there is no dependency on a particular workflow representation.
+`WorkerProcessor` implements the generic phase-one execution loop and persisted
+effect replay. The host injects a pure Runner, public repository providers,
+projection service, directory and time; no workflow-specific algorithm belongs
+to this crate. See the [processor contract](src/processor/README.md),
+[Dispatch supervision](src/supervisor/README.md) and
+[phase-one SPEC](../../../specs/2026-11-18-worker-runtime-phase1/spec.md).
 
-1. Recovery scans enumerate pending sessions, including future deadlines, acquire
-   the checkpoint, and install the scheduling fence before exposing it through
-   `acquired_sessions`.
+`WorkerRuntime` remains the coordination/lifecycle component. The host injects
+initial checkpoint construction and uses `WorkerProcessor::run(stop)` for the
+complete execution loop. Worker recovery scans and separately scheduled Dispatch
+supervision share the same scan budget instance.
+
+1. One supervised single-key blocking wake read per owned shard provides SID
+   signals. Providers advertising the wake/targeted-read capability use this
+   path; legacy adapters retain the previous polling interface. Bounded recovery
+   pages prefilter checkpoint obligations and unread Inbox entries before
+   acquiring a Session, including missed notifications for resident Sessions.
+   An actionable cold Session acquires the checkpoint and installs the scheduling
+   fence before appearing through `acquired_sessions`.
 2. The processor reconciles/replays the saved outbox. Only then does it call
    `recovery_completed`, which watches from the saved consumed position.
-3. `read_inputs` reads a shard feed; `begin_round` admits a single session round.
+3. A signal queues only its SID. The processor reads that SID from the committed
+   position, coalescing duplicate scheduling hints but not Inbox entries.
+   `begin_round` admits a single Session round. A waiting Slot with future
+   deadlines remains resident without an execution permit or per-SID BLOCK.
 4. The processor checks `may_continue_round` before issuing further writes or
    effects. A confirmed checkpoint and its matching receipt are passed together
    to `checkpoint_confirmed`. Uncertain results remain `round_unknown` until the
@@ -44,17 +113,36 @@ FO claims and session acquisitions are registered before I/O and retained when
 results are unknown. Drain cannot report success while they remain unresolved.
 At an exhausted deadline with unfinished work, the runtime stops renewals and
 returns `DeadlineReached`; it does not claim retirement while an embedding
-processor may still be executing. The successor relies on strict expiry, session
+processor may still be executing. The successor relies on CAS-confirmed termination, session
 fencing, and effect idempotency. A fully quiescent drain confirms retirement
 before returning `Drained`.
 
 ## Control boundary
 
-The application facade validates authenticated source and target incarnations.
+A previously committed `CreateDispatch` at the start of an outbox may finish
+creating its Dispatch record while a Session is `Blocked`, once admission is
+closed. Validate the original checkpoint and effect. Stop at the first other
+kind of effect so a dispatch cannot pass a pending cancel or input. Replay
+reuses the original DID, pool and payload. All other effects stay paused and
+no ordinary commit or Runner execution occurs on this path. The Dispatch store
+can reuse a locally confirmed checkpoint from the same coordination store to
+verify exact effect content. A cache miss uses the durable checkpoint.
+
+The MVP Working publisher can also reuse the exact outbox of a normal commit
+confirmed by its local coordination store. Normal Worker diagnostics defer
+unreadable Sessions and preserve their durable state. Existing isolation modes
+still use the compatibility path on recovery. This optimization assumes the MVP
+namespace uses deferred diagnostics. A legacy control writer in another process
+can change the control revision before the local Working projection is published.
+
+The application facade compares the caller's bound source and target incarnations.
 The runtime checks `source_done` against the exact persisted handoff source.
-`DistWorkerPeerPort` supplies the replaceable outgoing transport. Credentials and
-endpoint policy belong to its adapter/composition, not this crate. Control routes
-must not be enabled without exact authenticated instance binding.
+`DistWorkerPeerPort` (the role-neutral `DistPeerPort` handoff plus the Worker's
+`source_done`) supplies the replaceable outgoing transport; `HttpWorkerPeer` in
+`bcs-dist-peer-client` is the HTTP one. Credentials and endpoint policy belong to
+its adapter/composition, not this crate. Control routes
+must bind the exact instance via authentication or a channel restricted to
+mutually trusted Workers.
 
 ## Bounds and verification
 
@@ -63,10 +151,39 @@ most the configured shard budget and starts at most the configured acquisition
 budget. Member-page cursors advance across ticks, including pages containing
 orphan registrations; a bounded prefix cannot hide every newer member forever.
 Foreign-owner liveness is memoized once per distinct instance per tick.
+Ownership discovery reads at most two selected shard records concurrently in
+[inline windows](src/ownership_scan.rs), then applies results in selection order.
+Claims, liveness checks and handoff writes remain serial and retain their existing
+fencing. Each selected owner lookup still makes one DocumentStore read; the
+per-tick selection budget and priority/persistent-cursor alternation are unchanged.
+Cancellation drops the window's reads, and later scans revisit those shards.
+Per-shard cleanup/liveness failures are reported without discarding sibling
+results; failed foreign liveness is memoized as Unknown, never treated as death.
+This bounds coordination-read overlap to two, not total Worker IO: these reads
+share the provider connection pool but are separate from the injected log/session
+scan permits. No pool or recovery quota is enlarged.
+Debug events from `bcs_dist_worker::runtime` and `bcs_dist_worker::recovery`
+report ownership-scan duration and one summary per recovery pass: elapsed time,
+start/end shard cursor, selected shards (including a deferred selection),
+shared-budget deferral, acquisition budget used, local session/acquisition counts
+and readiness. They add no storage reads and contain no Session payloads.
+A selected shard is not proof that its page was read or a task completed.
 Local session and incoming-handoff capacities reject further admission rather
 than growing without bound. A scan page is retained until its entries have been
-visited; it is not replaced by a mutable offset. Startup validates the configured
+visited; it is not replaced by a mutable offset. The Store may return smaller
+pages using the remaining scan quota. If it defers the page before reading, the
+Worker keeps the cursor and retries on a later tick. Startup validates the configured
 session limit against the store's advertised local capacity (if supplied).
+
+The [recovery prefilter](src/recovery/prefilter.rs) checks at most one physical
+Inbox entry after `consumed`, including from the beginning on a missing checkpoint.
+Quiet historical names neither acquire a Slot nor write a Session. A cold wake
+uses `try_lock`: a busy scan records a bounded retry instead of blocking hot
+turns or authorizing eviction. Pages advance even at capacity. Future cold
+deadlines share one [timer loop](src/recovery/timers.rs); it only signals the SID
+for rechecking. Timer/retry overflow falls back to the existing paginated index.
+A legacy outbox without a matching settlement witness may need one conservative
+replay before the Session can be classified as quiet.
 
 Recovery prepares a frozen initial checkpoint before issuing an acquisition.
 Definite preparation/first-attempt failures enter bounded backoff without becoming
@@ -107,24 +224,61 @@ the local session before I/O, so concurrent local release cannot erase an
 uncertain write. The per-shard transfer cursor rotates past slow/failed sessions.
 Transferred and fenced sessions
 share the quiescent unwatch/cache-release path; cleanup failures retain local
-responsibility. Feeds close once neither ownership nor local work needs them.
+responsibility. Feeds close once no local Session or acquisition needs them; shard ownership alone does not retain a reader.
 
 `heartbeat_interval + request_timeout` must be strictly less than `lease_ttl`,
+with additional deployment margin for synchronized client clock skew/steps;
 using checked arithmetic. `exit_margin` reserves final confirmation/retirement
 time; no new handoff starts without a remaining request budget. `drain(0)` is
 valid and returns `DeadlineReached` when a graceful drain cannot be confirmed.
 With no eligible recipient, drain keeps checking until the work budget approaches
 exhaustion (normally `grace - exit_margin`) and returns `DeadlineReached`; the
 shutdown hook must allow for this wait and use the lease/fencing fallback.
+`drain_shard_concurrency` bounds concurrent shard handoffs in one runtime and
+defaults to one. `handoff_concurrency` bounds concurrent session transfers per
+shard and defaults to eight. Hosts can share `shared_drain_shard_slots` across
+Cell runtimes to bound concurrent shard handoffs across the process. Drain
+shares one candidate lookup per scan and reserves a separate per-shard session
+batch. Normal acquisition keeps its existing `max_acquires_per_tick` limit.
 
 Tests exercise stable HRW, warmup, subscriptions after recovery, graceful transfer,
 unknown RPC outcomes, pending scheduling fences, delayed claim/shutdown races,
 retirement, stale incarnation checks, and session lifecycle completion proofs.
 They use the public in-memory conformance model and do not prove real-provider
 lease timing, persistence, or failover. Production composition still requires a
-strict-lease provider and the embedding processor/inbox implementations.
+retained membership provider, explicit Runner and the complete public provider composition.
+The default page and resident Session bounds are both 128. Coordination-only
+large-capacity tests configure their separate limits explicitly; they do not
+establish phase-one production capacity.
+
+The [lifecycle](tests/processor_lifecycle.rs),
+[finalization](tests/processor_finalization.rs),
+[snapshot policy](tests/processor_snapshots.rs),
+[publication race](tests/processor_snapshots/publication_race.rs), and
+[quota lifecycle](tests/processor_lifecycle/quota.rs) integration tests compose the
+public Worker and storage providers with the conformance model and SQLite. They
+verify consumed control inputs, frozen archive retries, committed cancellation,
+remote Unknown supervision after local termination, publication coverage during
+trim, and preserved output followed by a healthy task after action-count failure. The
+publication race counts actual full snapshot Blob arguments separately as unique
+content, fault retry bytes, and other idempotent writes; these are logical port
+bytes, not database physical writes or a production capacity measurement.
 
 Runtime snapshots expose active work and pending effects. Structured tracing
 records membership, claim, handoff, deferred acquisition and unfinished-drain
 transitions with instance/shard/request identities and machine-safe error codes.
 No exporter-specific metric registry is introduced here.
+
+The [discovery latency tests](tests/discovery_scan_latency.rs) cover owner-read
+concurrency, timeout isolation, cancellation and bounded cursor rotation. Its
+ignored diagnostic uses 1024 shards with 342 owned locally and independently
+injected owner/pending-page latency; it measures scheduling, not native-provider
+capacity. The [processor latency diagnostic](tests/processor_latency.rs) delays
+coordination DocumentStore operations after acquisition warmup to isolate
+finalization/retry cost. Run either diagnostic explicitly with
+`cargo test -p bcs-dist-worker --test discovery_scan_latency --test processor_latency -- --ignored --nocapture`
+from the BCS workspace. Neither replaces deployed full-chain acceptance.
+
+The Dispatch Supervisor accepts up to 8192 execution shards per Worker. This
+configuration bound does not change scan, claim, active-session or IO budgets,
+and does not imply a proven throughput or lease-stability bound at that size.

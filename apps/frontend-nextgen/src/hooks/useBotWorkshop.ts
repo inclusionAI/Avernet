@@ -13,6 +13,7 @@ import {
   getInventoryActionAvailability,
 } from '@/services/botWorkshop';
 import { botManagementService } from '@/services/botWorkshop/botManagementService';
+import { resolveBotRuntimeStage } from '@/services/botWorkshop/botRuntimeStage';
 import {
   needsFastInventorySync,
   reconcileRestartPins,
@@ -21,6 +22,7 @@ import {
 import { canOpenDraftOrPrestableServiceCodingBot } from '@/services/botWorkshop/botPolicy';
 import { useBotWorkshopStore } from '@/stores/botWorkshopStore';
 import { useWorkspaceStore } from '@/stores/workspaceStore';
+import { markRequestReady } from '@/tracking/perf';
 import { history } from '@umijs/max';
 import { useCallback, useEffect, useRef } from 'react';
 import { toast } from 'sonner';
@@ -87,11 +89,13 @@ export function useBotWorkshop() {
           loading: false,
           error: undefined,
         });
+        markRequestReady('workshop/bot-list');
       } catch (error) {
         if (sequence !== loadSequence.current) return;
         if (options?.silent) return;
         const message = error instanceof Error ? error.message : 'Bot 列表加载失败';
         state.setResult({ items: [], total: undefined, hasMore: undefined, loading: false, error: message });
+        markRequestReady('workshop/bot-list'); // 失败也回执：终态可观测
       }
     },
     [
@@ -173,7 +177,10 @@ export function useBotWorkshop() {
     },
     openTaskInstances: (bot: BotDomain) => {
       const params = new URLSearchParams({ bot_id: bot.id, bot_name: bot.name });
-      if (bot.ownerId) params.set('owner_id', bot.ownerId);
+      if (bot.entityId) params.set('entity_id', bot.entityId);
+      else if (bot.ownerId) params.set('owner_id', bot.ownerId);
+      // 与 openDetail 同口径携带阶段：定时任务页的 Caller 配置、实例校验都按它取数。
+      params.set('runtime_stage', resolveBotRuntimeStage(bot.lifecycle));
       history.push(`/bot-workshop/scheduled-tasks?${params.toString()}`);
     },
     // 可见用户可进入；管理操作另行校验 ADMIN/OWNER 与编辑锁。

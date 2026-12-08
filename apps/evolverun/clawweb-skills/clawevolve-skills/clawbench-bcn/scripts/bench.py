@@ -7,6 +7,7 @@ from core.runner import run
 from core.evaluation import finalize
 from adapters.local.config import load_local_config
 from adapters.local.runtime import LocalRuntime
+from adapters.local.solo import SoloRuntime
 from outputs.file import FileOutput, load_evaluation, save_evaluation
 
 
@@ -16,6 +17,8 @@ def main(argv=None):
     launch = commands.add_parser('run', help='运行一套 Case/Profile')
     launch.add_argument('--mode', choices=['local'], required=True, help='当前仅实现 local；不支持的模式直接拒绝')
     launch.add_argument('--bench-dir', required=True)
+    launch.add_argument('--strategy', choices=['solo', 'manager-worker', 'peer-to-peer', 'a2a'], default='manager-worker')
+    launch.add_argument('--profile-dir', help='Profile override; defaults to <bench-dir>/profiles')
     launch.add_argument('--model-config')
     launch.add_argument('--output-dir')
     launch.add_argument('--check', action='store_true', help='仅检查 Case/Profile，不检查服务或启动进程')
@@ -31,15 +34,20 @@ def main(argv=None):
         save_evaluation(args.run_dir, completed, report)
         print('评测报告已保存；执行状态保持不变', flush=True)
         return 0
-    case, source, manifest = load_bench(args.bench_dir)
+    case, source, manifest = load_bench(args.bench_dir, args.strategy, args.profile_dir)
     if args.check:
         print(f"Bench valid: {case['meta']['id']}; members={len(manifest['bots'])}; no processes started")
         return 0
-    config = load_local_config(args.model_config, args.output_dir)
+    config = load_local_config(args.model_config, args.output_dir, args.strategy)
     config['entry_member'] = manifest['entry_member']
+    config['execution_timeout_seconds'] = case['meta']['timeout_seconds']
     output = FileOutput(config['output_dir'])
     output.progress(f'运行目录: {output.directory}')
-    runtime = LocalRuntime(config, source, output)
+    runtime_class = SoloRuntime if args.strategy == "solo" else LocalRuntime
+    if args.strategy == "a2a":
+        from adapters.local.direct_runtime import DirectRuntime
+        runtime_class = DirectRuntime
+    runtime = runtime_class(config, source, output)
     def cancelled(*_):
         raise KeyboardInterrupt()
     previous = signal.signal(signal.SIGTERM, cancelled)

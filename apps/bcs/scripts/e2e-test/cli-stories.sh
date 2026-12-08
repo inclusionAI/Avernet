@@ -1,6 +1,14 @@
 #!/bin/bash
 # cli-stories.sh — Complete bcs-cli coverage organized as user journeys.
 
+E2E_TESTS_STORIES+=(story_session_group_page)
+story_session_group_page() {
+    local rc=0
+    get_bcs_cli_bin && python3 "$SCRIPT_DIR/session_group_page_story.py" \
+        --cli "$BCS_CLI_BIN_PATH" --binary "${BCS_BIN:-$SCRIPT_DIR/../../target/debug/bcs}" || rc=$?
+    assert_eq "Resumed CLI session pages its Groups; replay of a successful webhook delivery is rejected" "$rc" "0"
+}
+
 _cli_story_run() {
     local desc="$1" bot="$2"; shift 2
     info "CLI story: bcs-cli $*"
@@ -253,6 +261,8 @@ runtime:
 
     api_delete "/groups/${trial_group_id}?bot_id=${BOT_PM_UUID}"
     require_status "one-shot custom collaboration fixture is cleaned up" "200" || return
+    api_get "/groups/${trial_group_id}"
+    require_status "one-shot custom collaboration fixture is removed from service" "404" || return
 
     _cli_story_run "operator creates the custom collaboration group" PM \
         collaboration create "$yaml_file" --driver "$BOT_PM_UUID" \
@@ -275,6 +285,8 @@ runtime:
 
     api_delete "/groups/${group_id}?bot_id=${BOT_PM_UUID}"
     require_status "custom collaboration fixture is cleaned up" "200" || return
+    api_get "/groups/${group_id}"
+    require_status "custom collaboration fixture is removed from service" "404" || return
 }
 
 # User story: An operator establishes trust and coordinates a release team entirely through bcs-cli.
@@ -358,6 +370,8 @@ for item in items:
 
     api_delete "/groups/${group_id}?bot_id=${BOT_PM_UUID}"
     require_status "completed CLI group is cleaned up" "200" || return
+    api_get "/groups/${group_id}"
+    require_status "completed CLI group is removed from service" "404" || return
 
     _cli_story_create_pm_group "CLI termination drill" || return
     local terminated_group_id="$CLI_STORY_GROUP_ID"
@@ -366,6 +380,8 @@ for item in items:
     assert_json_eq "terminated CLI group is completed" "$BCS_CLI_STDOUT" "status" "completed"
     api_delete "/groups/${terminated_group_id}?bot_id=${BOT_PM_UUID}"
     require_status "terminated CLI group is cleaned up" "200" || return
+    api_get "/groups/${terminated_group_id}"
+    require_status "terminated CLI group is removed from service" "404" || return
 }
 
 # User story: A release operator drives a full session and service lifecycle through bcs-cli.
@@ -487,6 +503,13 @@ story_cli_operator_runs_sessions_and_services() {
     require_status "CLI service session is cleaned up" "200" || return
     api_delete "/groups/${group_id}?bot_id=${BOT_PM_UUID}"
     require_status "CLI session/service group is cleaned up" "200" || return
+
+    bot_get "/sessions/${session_id}" PM
+    require_status "CLI chat session is removed from service" "404" || return
+    bot_get "/sessions/${service_session_id}" PM
+    require_status "CLI service session is removed from service" "404" || return
+    api_get "/groups/${group_id}"
+    require_status "CLI session/service group is removed from service" "404" || return
 }
 
 # User story: An operator validates channel-management behavior before a provider is installed.
@@ -517,8 +540,10 @@ story_cli_operator_validates_channel_management() {
         TESTS_TOTAL=$((TESTS_TOTAL + 1))
         return
     fi
-    if [[ "$BCS_CLI_STDERR" == *"channel bridge is disabled"* && "$BCS_CLI_STDERR" != *"not-a-real-secret"* ]]; then
-        pass "CLI channel bind returns the redacted disabled-bridge contract"
+    # Accept both the fully-disabled bridge and the enabled-bridge-missing-provider
+    # contract: both are designed rejections with the same secret-redaction guarantee.
+    if [[ ( "$BCS_CLI_STDERR" == *"channel bridge is disabled"* || "$BCS_CLI_STDERR" == *"channel provider"*"is not available"* ) && "$BCS_CLI_STDERR" != *"not-a-real-secret"* ]]; then
+        pass "CLI channel bind returns the redacted disabled-bridge or missing-provider contract"
         TESTS_PASSED=$((TESTS_PASSED + 1))
     else
         fail "CLI channel bind error is unexpected or leaked its secret: $(printf '%s' "$BCS_CLI_STDERR" | head -c 240)"
@@ -551,6 +576,11 @@ story_cli_operator_validates_channel_management() {
     require_status "CLI channel lookup session is cleaned up" "200" || return
     api_delete "/groups/${group_id}?bot_id=${BOT_PM_UUID}"
     require_status "CLI channel lookup group is cleaned up" "200" || return
+
+    bot_get "/sessions/${session_id}" PM
+    require_status "CLI channel lookup session is removed from service" "404" || return
+    api_get "/groups/${group_id}"
+    require_status "CLI channel lookup group is removed from service" "404" || return
 }
 
 _cli_story_exercise_context_presets() {
@@ -825,4 +855,6 @@ story_cli_operator_manages_group_context() {
 
     api_delete "/groups/${group_id}?bot_id=${BOT_PM_UUID}"
     require_status "CLI group-context group is cleaned up" "200" || return
+    api_get "/groups/${group_id}"
+    require_status "CLI group-context group is removed from service" "404" || return
 }

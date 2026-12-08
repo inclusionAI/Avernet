@@ -14,6 +14,7 @@ from typing import Callable
 from agentclaw.community.core.bot_management.bot_service_protocol import (
     BotServiceProtocol,
 )
+from agentclaw.community.core.bot_management.errors import DeviceRestartDeferred
 from agentclaw.community.core.bot_management.readiness import is_bot_ready
 from agentclaw.community.core.task_queue.types import (
     Complete,
@@ -27,6 +28,7 @@ from agentclaw.community.utils.avernet_tenant import (
     avernet_tenant_scope,
     get_current_avernet_tenant,
 )
+from agentclaw.community.utils.env_utils import get_current_env
 
 from .restart_state import (
     BUSINESS_TIMEOUT,
@@ -39,6 +41,7 @@ from .restart_state import (
     RestartState,
     RestartSuperseded,
     current_restart,
+    is_guarded_target_active,
     journal,
     supports,
     task_key,
@@ -85,11 +88,40 @@ def _failure_message(error: Exception, *, fenced: bool) -> str:
         "helper_disappeared": "备份期间容器备份能力消失",
         "mount_changed": "备份期间挂载状态已变化",
         "missing_device": "无法定位旧容器",
+        "lifecycle_in_progress": "Bot 状态正在变更中",
+        "lifecycle_lock_held": "Bot 正在执行其他生命周期操作",
     }.get(reason, "重启备份或前置检查失败")
     return f"{detail}，本次重启已终止，旧容器未销毁"
 
 
 class AicodingDurableRestartMixin:
+    def assert_no_inflight_restart(self, ctx, bot, *, task_queue=None) -> None:
+        if str(ctx.active_engine or "").strip().lower() not in ENGINES:
+            return
+        execution = current_restart.get()
+        current_op = (
+            execution.operation_id
+            if execution is not None
+            and execution.state.bot_id == ctx.bot_id
+            and execution.state.owner_id == ctx.owner_id
+            else None
+        )
+        record = journal(bot)
+        if record.get("phase") in IN_PROGRESS and record.get("operation_id") != current_op:
+            raise DeviceRestartDeferred("lifecycle_in_progress")
+        if task_queue is not None:
+            existing = task_queue.find_by_idempotency_key(
+                TASK_TYPE, task_key(ctx.bot_id, ctx.owner_id)
+            )
+            if existing is not None and existing.status not in TERMINAL_STATUSES:
+                existing_op = (
+                    existing.payload.get("operation_id")
+                    if isinstance(getattr(existing, "payload", None), dict)
+                    else None
+                )
+                if current_op is None or existing_op != current_op:
+                    raise DeviceRestartDeferred("lifecycle_in_progress")
+
     async def execute_restart(self, ctx, restart, *, services=None, **kwargs):
         if str(ctx.active_engine or "").strip().lower() not in ENGINES:
             return restart(**kwargs)
@@ -107,9 +139,27 @@ class AicodingDurableRestartMixin:
         )
 
         bot_id, owner_id = kwargs["bot_id"], kwargs["user_id"]
+        required_binding_id = kwargs.get("require_active_binding_id")
         bot = services.get_bot(bot_id, owner_id)
+        from agentclaw.community.core.bot_management.engines.restart_contract import assert_not_recycling
+        try:
+            assert_not_recycling(bot)
+        except BotInvalidLifecycleStateError as exc:
+            if required_binding_id is not None:
+                raise DeviceRestartDeferred("lifecycle_in_progress") from exc
+            raise
         if not supports(bot) or bot.get("active_engine") != ctx.active_engine:
+            if required_binding_id is not None:
+                raise DeviceRestartDeferred("target_changed")
             raise BotServiceError("Bot 引擎已变化，请重新提交重启")
+        if required_binding_id is not None:
+            if (
+                bot.get("bot_type") not in {"personal", "service"}
+                or bot.get("binding_id") != required_binding_id
+            ):
+                raise DeviceRestartDeferred("target_changed")
+            if bot.get("status") != "ACTIVE":
+                raise DeviceRestartDeferred("lifecycle_in_progress")
         if bot.get("bot_type") == "desktop":
             raise BotServiceError("Desktop Bot must use DesktopBotService")
         if not bot.get("entity_id"):
@@ -121,10 +171,23 @@ class AicodingDurableRestartMixin:
 
         binding = bot.get("device_binding") or {}
         if bot.get("binding_id") is not None and not binding.get("device_id"):
+            if required_binding_id is not None:
+                raise DeviceRestartDeferred("target_changed")
             raise BotServiceError("无法确认当前设备绑定，未提交重启")
+        if required_binding_id is not None:
+            if (
+                binding.get("status") != "ACTIVE"
+                or journal(bot).get("phase") in IN_PROGRESS
+            ):
+                raise DeviceRestartDeferred("lifecycle_in_progress")
+            lock_check = getattr(services.lifecycle, "is_restart_lock_held", None)
+            if callable(lock_check) and lock_check(get_current_env(), str(bot["entity_id"]), bot_id) is True:
+                raise DeviceRestartDeferred("lifecycle_lock_held")
         key = task_key(bot_id, owner_id)
         existing = services.task_queue.find_by_idempotency_key(TASK_TYPE, key)
         if existing is not None and existing.status not in TERMINAL_STATUSES:
+            if required_binding_id is not None:
+                raise DeviceRestartDeferred("lifecycle_in_progress")
             payload = existing.payload
             result = _state(services.repository, payload).ensure(payload, existing.id)
             return self._accepted(result)
@@ -151,6 +214,8 @@ class AicodingDurableRestartMixin:
 
             in_progress = AicodingBaasRestart(services.lifecycle).preflight(bot, owner_id)
             if in_progress is not None:
+                if required_binding_id is not None:
+                    raise DeviceRestartDeferred("lifecycle_in_progress")
                 return in_progress
         payload = {
             "bot_id": bot_id,
@@ -169,12 +234,16 @@ class AicodingDurableRestartMixin:
             # Physical identity is already on the binding, exactly as release
             # resolves it. No BaaS inventory or sandbox-list request is needed.
             payload["sandbox_id"] = (binding.get("device_props") or {}).get("sandbox_id")
-        task, _created = services.task_queue.enqueue(
+        if required_binding_id is not None:
+            payload["require_active_binding_id"] = required_binding_id
+        task, created = services.task_queue.enqueue(
             TASK_TYPE,
             payload,
             deadline_seconds=TASK_DEADLINE,
             idempotency_key=key,
         )
+        if required_binding_id is not None and not created:
+            raise DeviceRestartDeferred("lifecycle_in_progress")
         # A concurrent submit may have won queue dedup. Its payload, never ours,
         # owns the operation/target, even if its HTTP process died before CAS.
         result = _state(services.repository, task.payload).ensure(task.payload, task.id)
@@ -272,6 +341,7 @@ class AicodingRestartHandler:
             # under-lock verifier fence a second time immediately before mutation.
             bot = service.get_bot(state.bot_id, state.owner_id)
             binding = bot.get("device_binding") or {}
+            required_binding_id = payload.get("require_active_binding_id")
             if (
                 bot.get("binding_id") != payload["binding_id"]
                 or bot.get("active_engine") != payload["engine"]
@@ -280,6 +350,11 @@ class AicodingRestartHandler:
                 or (
                     payload["provider"] == "arca" and "sandbox_id" in payload
                     and (binding.get("device_props") or {}).get("sandbox_id") != payload["sandbox_id"]
+                )
+                or not is_guarded_target_active(
+                    bot,
+                    required_binding_id=required_binding_id,
+                    binding=binding,
                 )
             ):
                 state.fail("重启目标已变化，本次重启已终止，旧容器未销毁")
@@ -303,6 +378,7 @@ class AicodingRestartHandler:
                     bot_id=state.bot_id,
                     user_id=state.owner_id,
                     nick_name=payload.get("nick_name"),
+                    require_active_binding_id=required_binding_id,
                 )
             if not execution.fenced:
                 # Existing lock/activation guards may return without handing off.
@@ -312,6 +388,20 @@ class AicodingRestartHandler:
             return Reschedule(POLL_SECONDS)
         except RestartSuperseded:
             return self._superseded(state)
+        except DeviceRestartDeferred as error:
+            if execution.fenced:
+                self._capture_completion(state, payload)
+                return Reschedule(POLL_SECONDS)
+            if error.reason == "lifecycle_lock_held":
+                return Reschedule(POLL_SECONDS)
+            message = _failure_message(error, fenced=False)
+            log_restart_failure(
+                error, bot_id=state.bot_id, operation_id=state.operation_id, owner_id=state.owner_id,
+                target_id=payload.get("device_id"), sandbox_id=payload.get("sandbox_id"),
+                binding_id=payload.get("binding_id"), phase="task_failed",
+            )
+            state.fail(message)
+            return Fail(message)
         except Exception as error:
             rejection = find_rejection(error)
             if rejection is not None:

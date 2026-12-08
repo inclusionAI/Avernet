@@ -176,6 +176,8 @@ class OperationPayload:
     #: The bot's ``active_engine`` (``AcliRuntime.engine``); empty in a payload
     #: enqueued before it was recorded, which only an adapter engine could take.
     engine: str = ""
+    managed: bool = False
+    tenant: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -186,6 +188,7 @@ class OperationPayload:
             "actor_id": self.actor_id, "enqueued_at": self.enqueued_at,
             "identity_mode": self.identity_mode, "cli_desc": self.cli_desc,
             "target_operation_id": self.target_operation_id, "engine": self.engine,
+            **({"managed": True, "tenant": self.tenant} if self.managed else {}),
         }
 
     @classmethod
@@ -200,6 +203,7 @@ class OperationPayload:
             identity_mode=data.get("identity_mode"), cli_desc=data.get("cli_desc"),
             target_operation_id=data.get("target_operation_id"),
             engine=str(data.get("engine") or ""),
+            managed=data.get("managed") is True, tenant=data.get("tenant"),
         )
 
     @property

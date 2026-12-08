@@ -79,6 +79,8 @@ _NON_ENDPOINT_FILES: frozenset[str] = frozenset({
     # Catalog policy rows are declarative HTTP infrastructure, like the tables
     # above. Concrete-service imports are still checked across all files.
     "authorization_rules_catalog.py",
+    # Bot MCP declarations are policy rows only, separate from the router.
+    "authorization_rules_bot_mcp.py",
     # The bots/metadata rows of that table, split from authorization_rules at
     # the 1000-line module cap. Same keystroke — policy rows only, no HTTP
     # stack; concrete-service imports remain checked.
@@ -86,6 +88,13 @@ _NON_ENDPOINT_FILES: frozenset[str] = frozenset({
     # The service-Bot evaluation rows of that table, split from authorization_rules
     # at the 1000-line module cap. Policy rows only, no HTTP stack.
     "authorization_rules_service_eval.py",
+    # The config-manifest group's rows, split from authorization_rules at the
+    # 1000-line module cap when export joined them. Policy rows only, no HTTP
+    # stack; concrete-service imports remain checked.
+    "authorization_rules_config_manifest.py",
+    # RSI control policy rows follow the same table split at the module cap.
+    # This exemption is endpoint-shape only; service-import checks still apply.
+    "authorization_rules_evolution.py",
 
     "__init__.py",
 })
@@ -166,6 +175,14 @@ _NON_ENDPOINT_NAME_PATTERNS: tuple[str, ...] = (
     "trajectory_html",
                      # trajectory route dispatch target for display=html; pure DTO to HTML
                      # render with no FastAPI import, tested without a client.
+    "run_projections",
+                     # the agentswarm group's run read-surface helpers (summary/
+                     # detail DTO assembly + the HTML report), split out when
+                     # router.py reached the module line cap. Plain functions
+                     # over durable rows — no FastAPI, which is what lets the
+                     # projection tests run without a client. Named in full
+                     # rather than as a short pattern so this entry cannot exempt
+                     # anything else.
     "relay_callback_guard",
                      # inbound relay-callback guard + failure trajectory logging; imports the
                      # adapter translator, so it cannot move to core and stays here.

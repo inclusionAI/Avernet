@@ -3,7 +3,7 @@ import { TaskPanel, type TaskPanelProps } from './TaskPanel';
 import { TaskSwitcherControl } from './v2/TaskSwitcherControl';
 import { TaskPanelHostContext } from './hostContext';
 import { normalizeTaskStatus } from '../data/taskStatus';
-import { createTaskClient, recordTitle, unwrapResponse, type TaskListRecord } from '../data/taskClient';
+import { createTaskClient, recordTitle, unwrapResponse, TASK_LIST_IDS_LIMIT, type TaskListRecord } from '../data/taskClient';
 import { filterTasksForCurrentConversation, firstTaskNodeTarget, toSwitcherItem } from '../data/taskSwitcher';
 import type { TaskDashboardResponse } from './contract';
 import type { TaskPanelController } from '../controller/createTaskPanelController';
@@ -13,6 +13,10 @@ export interface TaskLoopViewProps extends TaskPanelProps {
   /** Drawer host owns selection presentation, never the task rules. */
   onSelectTask?: (taskId: string) => void;
 }
+// Fallbacks for an absent controller. Declared before the component so the
+// `useSyncExternalStore` call above can reference them.
+const noopSubscribe = () => () => {};
+const emptySnapshot = () => null;
 export function TaskLoopView({ host, controller, onSelectTask, ...props }: TaskLoopViewProps): React.ReactElement {
   const snapshot = useSyncExternalStore(controller?.subscribe ?? noopSubscribe, controller?.getSnapshot ?? emptySnapshot, controller?.getSnapshot ?? emptySnapshot);
   const selectedNav = useMemo(() => controller ? controller.nav(props.taskId) : props.nav, [controller, snapshot?.navByTask, props.taskId, props.nav]);
@@ -31,11 +35,17 @@ export function TaskLoopView({ host, controller, onSelectTask, ...props }: TaskL
     setRecords(userId ? snapshot?.records ?? [] : []);
     if (!controller || !conversationId || props.switcher || !userId || !owner || !props.taskId) return;
     const abort = new AbortController(); let running = false; let previous: readonly TaskListRecord[] | null = null;
+    const listTaskIds = (): readonly string[] | undefined => {
+      const associatedIds = associatedIdsRef.current ?? [];
+      if (!associatedIds.length) return undefined;
+      return [...new Set([props.taskId, ...associatedIds])]
+        .slice(0, TASK_LIST_IDS_LIMIT);
+    };
     const refresh = async () => {
       if (running || document.visibilityState === 'hidden') return;
       running = true;
       try {
-        const rows = await createTaskClient(host).list(owner, abort.signal);
+        const rows = await createTaskClient(host).list(owner, abort.signal, listTaskIds());
         if (abort.signal.aborted) return;
         const scoped = filterTasksForCurrentConversation(rows, props.taskId, associatedIdsRef.current);
         if (previous) {
@@ -80,5 +90,3 @@ export function TaskLoopView({ host, controller, onSelectTask, ...props }: TaskL
     <TaskPanel {...props} taskApiBase={host.taskApiBase ?? props.taskApiBase} userId={host.getViewer()?.userId} nav={selectedNav} switcher={switcher} />
   </TaskPanelHostContext.Provider>;
 }
-const noopSubscribe = () => () => {};
-const emptySnapshot = () => null;

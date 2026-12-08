@@ -3,12 +3,23 @@
 from __future__ import annotations
 
 import asyncio
+from contextlib import ExitStack
 
 from agentclaw.community.core.apply_engine.capabilities import Category
+from agentclaw.community.core.apply_engine.skill_set_apply_port import DirectSkillSnapshotPort
 from agentclaw.community.core.apply_engine.outcomes import EntryOutcome, EntryResult
 from agentclaw.community.core.apply_engine.registry import (
+    CapabilityWriteError,
     CategoryWriteResult,
     ConfirmedPartialWriteError,
+)
+from agentclaw.community.core.devices.services.device_context import expect_runtime_binding
+from agentclaw.community.core.ports.activation_port import DeferredSkillRemovalPort
+from agentclaw.community.core.ports.skill_package_upload_port import (
+    BatchSkillPackageUploadPort,
+    BatchLocalSkillDeletePort,
+    LocalSkillPackageReceipt,
+    PackagePublication,
 )
 from agentclaw.community.core.skill_center.errors import ApplyDesiredStateCommittedError
 from agentclaw.community.core.skill_center.skill_set_apply import ResolvedSkillSetWrite
@@ -60,6 +71,14 @@ def _combined_outcome(*outcomes):
 async def write_capabilities(owner, ctx, plan):
     resolved = plan.resolved
     snapshot = resolved.snapshot
+    candidates = ctx.capability_state.manifest_mcp_candidates
+    candidates.update({"mcp/" + code: frozenset({code}) for code, _ in resolved.mcp})
+    candidates.update({
+        "skill_sets/" + group.name: frozenset(group.mcp)
+        for group in resolved.sets if group.is_active
+    })
+    if resolved.default_enabled:
+        candidates["skill_sets/default"] = resolved.default_mcp_codes
     who = dict(bot_id=ctx.bot_id, owner_id=ctx.entity_id, actor_id=ctx.actor_id)
     confirmed = False
     results = {
@@ -72,12 +91,16 @@ async def write_capabilities(owner, ctx, plan):
         for e in plan.entries
     }
     removals = set()
+    pending_asset_cleanup = set()
+    completed = set()
     prepared = {}
     uploaded = {}
+    package_receipts: tuple[LocalSkillPackageReceipt, ...] = ()
     scope = access_scope(ctx)
     all_skills = tuple(resolved.direct) + tuple(
         s for group in resolved.sets for s in group.skills
     )
+    binding_scope = ExitStack()
     try:
         # Complete every shared publication before the first Bot Local write.
         for skill in all_skills:
@@ -98,21 +121,66 @@ async def write_capabilities(owner, ctx, plan):
                         "public Skill changed name, identity or dependencies after preview; shared publication may remain"
                     )
                 prepared[skill.key] = ready.skill_id
+            elif skill.from_bot is not None:
+                # The dst ``ac_skill`` row ``resolve`` deferred for a
+                # ``from: from_bot`` local skill — file-sync owns the bytes,
+                # so no package is uploaded. Register the row now
+                # (create-or-replace under the edit guard, the upload road's
+                # contract), and let the returned id drive the activation
+                # claim below. ``resolve`` left this here precisely so a
+                # ``dry_run`` (which stops before ``write``) writes nothing.
+                result = await owner._uploads.ensure_dst_local_skill_asset(
+                    bot_id=ctx.bot_id,
+                    owner_id=ctx.owner_id,
+                    actor_id=ctx.actor_id,
+                    source_bot_id=skill.from_bot.source_bot_id,
+                    source_owner_id=skill.from_bot.source_owner_id,
+                    name=skill.name,
+                )
+                confirmed = True
+                operation = result["operation"]
+                uploaded[skill.key] = EntryOutcome(
+                    "updated" if operation == "replaced" else operation
+                )
+                prepared[skill.key] = str(result["skill"]["id"])
             elif skill.package is None:
                 prepared[skill.key] = skill.skill_id
-        for skill in all_skills:
-            if skill.package is None or skill.key in prepared:
-                continue
-            upload = await owner._uploads.upload_local_skill(
-                **who, package=skill.package
+        local_packages = {
+            skill.key: (skill.name, skill.package)
+            for skill in all_skills
+            if skill.package is not None and skill.key not in prepared
+        }
+        if local_packages and ctx.defer_capability_projection:
+            if not isinstance(owner._uploads, BatchSkillPackageUploadPort):
+                raise TypeError("This capability delivery requires a device Local Skill batch port")
+            batch = await owner._uploads.upload_local_skill_batch(
+                **who, packages=tuple(local_packages.values()),
             )
-            # Upload alone can replace live contents; claim/UoW has not yet run.
-            confirmed = True
+            package_receipts = tuple(item.receipt for item in batch)
+            confirmed = any(
+                receipt.publication is PackagePublication.PUBLISHED
+                for receipt in package_receipts
+            )
+            if any(item.upload is None for item in batch):
+                raise CapabilityWriteError(
+                    "Local Skill package batch did not finish; later capability writes were skipped",
+                    local_skill_packages=package_receipts, confirmed_partial=confirmed,
+                )
+            uploads = [item.upload for item in batch]
+            if batch and batch[0].target is not None:
+                binding_scope.enter_context(expect_runtime_binding(batch[0].target))
+        else:
+            uploads = []
+            for _, package in local_packages.values():
+                uploads.append(await owner._uploads.upload_local_skill(**who, package=package))
+                confirmed = True
+        for key, upload in zip(local_packages, uploads, strict=True):
+            assert upload is not None
             operation = upload["operation"]
-            uploaded[skill.key] = EntryOutcome(
+            uploaded[key] = EntryOutcome(
                 "updated" if operation == "replaced" else operation
             )
-            prepared[skill.key] = str(upload["skill"]["id"])
+            prepared[key] = str(upload["skill"]["id"])
         if plan.set_write:
             result = await owner._sets.replace_apply_skill_sets(
                 scope=snapshot.scope,
@@ -124,15 +192,35 @@ async def write_capabilities(owner, ctx, plan):
                         group.is_active,
                         tuple(int(prepared[s.key]) for s in group.skills),
                         group.mcp,
+                        group.clis,
                     )
                     for group in resolved.sets
                 ),
                 remove_names=plan.remove_sets,
                 default_change=resolved.default_change,
                 platform_default_codes=snapshot.platform_default_codes,
+                retry_mcp_codes=frozenset().union(*(
+                    codes for identity, codes in candidates.items()
+                    if identity.startswith("skill_sets/")
+                )),
+                direct_clis=(
+                    frozenset(entry.cli_code for entry in resolved.target.clis.entries)
+                    if resolved.target.clis is not None else None
+                ),
             )
             confirmed = confirmed or result.changed
+            ctx.capability_state.delivered_mcp_codes.update(result.delivered_mcp_codes)
             removals.update("skill_sets/" + n for n in result.removed)
+            removals.update("clis/" + code for code in result.removed_clis)
+            if resolved.target.clis is not None:
+                for cli in resolved.target.clis.entries:
+                    identity = "clis/" + cli.cli_code
+                    results[identity] = EntryResult(
+                        Category.CAPABILITIES,
+                        identity,
+                        EntryOutcome.CREATED if cli.cli_code in result.added_clis else EntryOutcome.UNCHANGED,
+                    )
+                    completed.add(identity)
             member_uploads = {
                 group.name: tuple(uploaded[s.key] for s in group.skills if s.key in uploaded)
                 for group in resolved.sets
@@ -152,7 +240,8 @@ async def write_capabilities(owner, ctx, plan):
                             {"runtime_projection": result.runtime_projection}
                         ),
                     )
-            if result.default_removed:
+                    completed.add(identity)
+            if result.default_removed and not resolved.default_enabled:
                 removals.add("skill_sets/default")
             if resolved.default_enabled and "skill_sets/default" in results:
                 results["skill_sets/default"] = EntryResult(
@@ -165,6 +254,7 @@ async def write_capabilities(owner, ctx, plan):
                         {"runtime_projection": result.runtime_projection}
                     ),
                 )
+                completed.add("skill_sets/default")
         for skill in resolved.direct:
             identity = "skills/" + skill.name
             entry = next(e for e in plan.entries if e.intent.identity == identity)
@@ -182,27 +272,53 @@ async def write_capabilities(owner, ctx, plan):
             results[identity] = EntryResult(
                 Category.CAPABILITIES, identity, outcome, note=note
             )
+            completed.add(identity)
         # Names, not stale IDs, define Direct removal scope too.
-        actual = await asyncio.to_thread(owner._snapshot, ctx)
-        catalog = assets(actual)
-        for sid in sorted(direct_ids(actual)):
-            asset = catalog.get(sid)
-            if asset is None or asset["name"] not in plan.remove_skills:
-                continue
-            result = await owner._activation.remove_apply_skill(
-                **who, skill_id=str(asset["id"]), apply_id=ctx.apply_id
-            )
-            if _confirmed_mutation(result):
-                confirmed = True
-                removals.add("skills/" + asset["name"])
-        # Re-observe actual effective supply after all Skill commands. No predicted context handoff.
-        actual = await asyncio.to_thread(owner._snapshot, ctx)
-        set_ids, supplied_mcps = effective_sets(actual)
-        effective_ids = set(actual.installed_skill_ids) | set_ids
-        dependencies = set()
-        for sid in effective_ids:
-            dependencies.update(existing_skill(actual, sid).dependencies)
+        if plan.remove_skills:
+            if ctx.defer_capability_projection and isinstance(owner._sets, DirectSkillSnapshotPort):
+                actual = await asyncio.to_thread(owner._sets.read_direct_skill_snapshot, **who)
+            else:
+                actual = await asyncio.to_thread(owner._snapshot, ctx)
+            catalog = assets(actual)
+            selected = {
+                sid: catalog[sid]["name"] for sid in sorted(direct_ids(actual))
+                if sid in catalog and catalog[sid]["name"] in plan.remove_skills
+            }
+
+            def record_revocation(sid):
+                identity = "skills/" + selected[sid]
+                removals.add(identity)
+                if sid in plan.cleanup_ids:
+                    pending_asset_cleanup.add(identity)
+
+            if selected and ctx.defer_capability_projection and isinstance(
+                owner._activation, DeferredSkillRemovalPort
+            ):
+                batch = await owner._activation.remove_apply_skills_batch(
+                    **who, skill_ids=frozenset(selected), apply_id=ctx.apply_id,
+                )
+                for sid, result in batch.items():
+                    if result.changed:
+                        confirmed = True
+                        record_revocation(sid)
+                if any(result.refused for result in batch.values()):
+                    raise ValueError("Direct Skill batch contains assets that cannot be removed")
+            else:
+                for sid in selected:
+                    result = await owner._activation.remove_apply_skill(
+                        **who, skill_id=str(sid), apply_id=ctx.apply_id,
+                    )
+                    if _confirmed_mutation(result):
+                        confirmed = True
+                        record_revocation(sid)
         if resolved.target.mcp is not None:
+            # Re-observe supply after Skill writes, including dependencies that remain active.
+            actual = await asyncio.to_thread(owner._snapshot, ctx)
+            set_ids, supplied_mcps = effective_sets(actual)
+            effective_ids = set(actual.installed_skill_ids) | set_ids
+            dependencies = set()
+            for sid in effective_ids:
+                dependencies.update(existing_skill(actual, sid).dependencies)
             direct_codes = actual.installed_mcp_codes - supplied_mcps
             overrides = {
                 code for code in actual.mcp_overrides if code not in supplied_mcps
@@ -218,6 +334,10 @@ async def write_capabilities(owner, ctx, plan):
                 result = await owner._activation.claim_apply_mcp(
                     **who, server_code=code, config=config, apply_id=ctx.apply_id
                 )
+                if isinstance(result, dict):
+                    ctx.capability_state.delivered_mcp_codes.update(
+                        result.get("_manifest_delivered_mcp_codes", ())
+                    )
                 confirmed = confirmed or _confirmed_mutation(result)
                 results["mcp/" + code] = EntryResult(
                     Category.CAPABILITIES,
@@ -225,6 +345,7 @@ async def write_capabilities(owner, ctx, plan):
                     _claim_outcome(result),
                     note=_projection_note(result),
                 )
+                completed.add("mcp/" + code)
             candidates = (
                 (set(direct_codes) | overrides | set(plan.remove_mcps))
                 - supplied_mcps
@@ -250,42 +371,66 @@ async def write_capabilities(owner, ctx, plan):
                         EntryOutcome.UPDATED,
                         note="explicit MCP supply and Bot override are removed; the server remains available as a final Skill dependency",
                     )
+                    completed.add(identity)
                 else:
                     removals.add(identity)
                     results.pop(identity, None)
         # Cleanup is authorized only by a participating Direct Skills Replace.
         if resolved.target.skills is not None and plan.cleanup_ids:
-            actual = await asyncio.to_thread(owner._snapshot, ctx)
-            target_ids = {
-                int(value) for value in prepared.values() if value is not None
-            }
-            for asset in actual.skills:
-                sid = int(asset["id"])
-                if (
-                    sid not in plan.cleanup_ids
-                    or sid in target_ids
-                    or sid in actual.raw_member_skill_ids
-                    or sid in actual.installed_skill_ids
-                    or not local_owned(asset, actual)
-                ):
-                    continue
-                await owner._uploads.delete_local_skill(
-                    **who, skill_id=str(sid), name=asset["name"]
+            target_ids = {int(value) for value in prepared.values() if value is not None}
+            cleanup_ids = plan.cleanup_ids - target_ids
+            final_names = {skill.name for skill in resolved.final_skills}
+
+            def record_cleanup(name):
+                identity = "skills/" + name
+                pending_asset_cleanup.discard(identity)
+                if name not in final_names:
+                    removals.add(identity)
+
+            if cleanup_ids and ctx.defer_capability_projection and isinstance(
+                owner._uploads, BatchLocalSkillDeletePort
+            ):
+                batch = await owner._uploads.delete_local_skills_batch(
+                    **who, skill_ids=cleanup_ids,
                 )
-                confirmed = True
-                if asset["name"] not in {skill.name for skill in resolved.final_skills}:
-                    removals.add("skills/" + asset["name"])
+                for name in batch.deleted.values():
+                    confirmed = True
+                    record_cleanup(name)
+                if batch.failed:
+                    raise ValueError("Local Skill package cleanup did not finish")
+            elif cleanup_ids:
+                actual = await asyncio.to_thread(owner._snapshot, ctx)
+                for asset in actual.skills:
+                    sid = int(asset["id"])
+                    if (
+                        sid not in cleanup_ids
+                        or sid in actual.raw_member_skill_ids
+                        or sid in actual.installed_skill_ids
+                        or not local_owned(asset, actual)
+                    ):
+                        continue
+                    await owner._uploads.delete_local_skill(
+                        **who, skill_id=str(sid), name=asset["name"],
+                    )
+                    confirmed = True
+                    record_cleanup(asset["name"])
     except Exception as exc:
-        if isinstance(exc, ConfirmedPartialWriteError):
+        if isinstance(exc, (ConfirmedPartialWriteError, CapabilityWriteError)):
             raise
-        if confirmed or isinstance(exc, ApplyDesiredStateCommittedError):
-            raise ConfirmedPartialWriteError(
-                "Capability replacement stopped after a durable Bot write"
+        if package_receipts or confirmed or isinstance(exc, ApplyDesiredStateCommittedError):
+            raise CapabilityWriteError(
+                "Capability replacement stopped after starting Bot writes",
+                local_skill_packages=package_receipts,
+                confirmed_partial=confirmed or isinstance(exc, ApplyDesiredStateCommittedError),
+                entries=tuple(results[key] for key in sorted(completed)),
+                removals=tuple(sorted(removals - pending_asset_cleanup)),
             ) from None
         # No Bot write is confirmed: an earlier shared publication may still remain.
         raise RuntimeError(
             "Capability write failed; shared preparation may remain, Bot writes are not confirmed"
         ) from exc
+    finally:
+        binding_scope.close()
     ordered = tuple(
         results[e.intent.identity] for e in plan.entries if e.intent.identity in results
     )
@@ -293,4 +438,4 @@ async def write_capabilities(owner, ctx, plan):
         results[k]
         for k in sorted(set(results) - {e.intent.identity for e in plan.entries})
     )
-    return CategoryWriteResult(ordered + extra, tuple(sorted(removals)))
+    return CategoryWriteResult(ordered + extra, tuple(sorted(removals)), package_receipts)

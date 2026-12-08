@@ -5,6 +5,9 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import StrEnum
+from typing import Literal
+
+from agentclaw.community.core.task.todos.source_models import TodoSourceImportMode
 
 MAX_TODO_ID_LENGTH = 64
 MAX_TITLE_LENGTH = 200
@@ -22,13 +25,23 @@ MAX_ARTIFACT_NAME_LENGTH = 256
 MAX_ARTIFACT_URL_LENGTH = 2_048
 MAX_ACTOR_ID_LENGTH = 256
 MAX_ACTOR_NAME_LENGTH = 256
+MAX_INTERACTION_MENTIONS = 20
 
 
 class TodoStatus(StrEnum):
-    PENDING = "pending"
+    """Product states that can be persisted on a Todo resource."""
+
+    NOT_STARTED = "not_started"
     IN_PROGRESS = "in_progress"
-    PENDING_ACCEPTANCE = "pending_acceptance"
+    INTERRUPTED = "interrupted"
+    PENDING_ACTION = "pending_action"
     COMPLETED = "completed"
+    CANCELLED = "cancelled"
+
+    # Source compatibility for callers compiled against the pre-template API.
+    # These aliases never create additional persisted/product states.
+    PENDING = NOT_STARTED
+    PENDING_ACCEPTANCE = PENDING_ACTION
 
 
 class AcceptanceVerdict(StrEnum):
@@ -39,6 +52,21 @@ class AcceptanceVerdict(StrEnum):
 class TodoAcceptanceTargetKind(StrEnum):
     EVENT = "event"
     ARTIFACT = "artifact"
+
+
+TodoSourceType = Literal["manual", "dima"]
+
+
+class TodoInteractionMentionActorType(StrEnum):
+    BOT = "bot"
+
+
+@dataclass(frozen=True)
+class TodoInteractionMention:
+    """Structured product mention persisted in a Human interaction event."""
+
+    actor_type: TodoInteractionMentionActorType
+    actor_id: str
 
 
 @dataclass(frozen=True)
@@ -52,7 +80,7 @@ class TodoAcceptanceTarget:
 
 @dataclass(frozen=True)
 class TodoRecord:
-    """The product Todo owned by A; execution details stay in B events."""
+    """The product Todo owned by A; execution details stay in events."""
 
     todo_id: str
     space_id: int
@@ -65,6 +93,19 @@ class TodoRecord:
     created_by: str
     created_at: datetime
     updated_at: datetime
+    template_id: str = ""
+    template_version_id: str = ""
+    template_name_snapshot: str = ""
+    current_stage_instance_id: str | None = None
+    pending_action_kind: str | None = None
+    state_reason: str | None = None
+    requested_action: str | None = None
+    owner_id: str = ""
+    owner_name: str = ""
+    product_collet_id: int | None = None
+    source_type: TodoSourceType = "manual"
+    source_import_mode: TodoSourceImportMode | None = None
+    completed_at: datetime | None = None
 
 
 @dataclass(frozen=True)

@@ -50,6 +50,7 @@ pub(super) struct StoredBotProfile {
 /// Live registry projection used by the profile writes and reads.
 /// Tombstone and file-backed identities have no snapshot.
 struct MemoryBotSnapshot {
+    registration_env: Option<String>,
     capabilities: BotCapabilities,
     created_by: Option<String>,
     actor_kind: bcs_service_api::ActorKind,
@@ -80,6 +81,28 @@ impl MemoryBotRepo {
         Ok(Some(stored))
     }
 
+    /// Call under record_write_lock, before publishing any retirement. Retain the
+    /// display/credential fields but revoke the independent cold routing proof.
+    pub(super) async fn revoke_disk_registration(&self, id: &str) -> ServiceResult<()> {
+        if !Self::is_local_profile_id(id) {
+            return Err(ServiceError::InternalError("invalid local Bot registration identity".into()));
+        }
+        let bytes = match fs::read(self.bot_info_path(id)).await {
+            Ok(bytes) => bytes,
+            Err(error) if error.kind() == ErrorKind::NotFound => return Ok(()),
+            Err(error) => return Err(error.into()),
+        };
+        // Malformed or wrong-identity files are already inadmissible. They must
+        // not prevent retiring the live identity or be rewritten as valid files.
+        let Ok(serde_json::Value::Object(mut fields)) = serde_json::from_slice(&bytes) else { return Ok(()); };
+        if fields.get("bot_id").and_then(|v| v.as_str()) == Some(id)
+            && fields.get("registration_env").and_then(|v| v.as_str()) == Some(&super::resolve_env()) {
+            fields.remove("registration_env");
+            self.write_profile_bytes(id, serde_json::to_vec_pretty(&fields)?).await?;
+        }
+        Ok(())
+    }
+
     /// Build a capability record with the existing token preserved and the
     /// given resolved creator; internal attributes come from the live
     /// registry entry when present (legacy local-save semantics).
@@ -88,6 +111,7 @@ impl MemoryBotRepo {
         bot_id: &str,
         caps: &BotCapabilities,
         created_by: Option<String>,
+        registration_env: Option<String>,
     ) -> ServiceResult<PersistedCapabilities> {
         let existing_token = self.load_token(bot_id).await;
         let (user_visibility, friend_ext, friend_check_in_strategy) = {
@@ -103,6 +127,7 @@ impl MemoryBotRepo {
                 .unwrap_or_default()
         };
         Ok(PersistedCapabilities {
+            registration_env,
             bot_id: bot_id.to_string(),
             name: caps.name.clone(),
             summary: caps.summary.clone(),
@@ -134,11 +159,14 @@ impl MemoryBotRepo {
         bot_id: &str,
         stored: &StoredBotProfile,
     ) -> ServiceResult<()> {
+        self.write_profile_bytes(bot_id, serde_json::to_vec_pretty(stored)?).await
+    }
+
+    async fn write_profile_bytes(&self, bot_id: &str, content: Vec<u8>) -> ServiceResult<()> {
         let path = self.bot_info_path(bot_id);
         let dir = path.parent().ok_or_else(|| {
             ServiceError::InternalError(format!("Invalid path for bot: {bot_id}"))
         })?.to_path_buf();
-        let content = serde_json::to_vec_pretty(stored)?;
         // The worker prepares only a private file. If the caller is cancelled,
         // dropping its result cleans up the temporary file without a late write
         // to bot.json after the caller has released its serialization guard.
@@ -168,20 +196,23 @@ impl MemoryBotRepo {
         caps: &BotCapabilities,
         avatar: &AvatarChange,
     ) -> ServiceResult<()> {
-        let created_by = {
-            let bots = self.bots.read().await;
-            bots.get(bot_id).and_then(|b| b.created_by.clone())
+        let existing = self.read_stored_profile(bot_id).await?;
+        let bots = self.bots.read().await;
+        let live = bots.get(bot_id);
+        let created_by = live.and_then(|b| b.created_by.clone());
+        let registration_env = match live {
+            Some(b) if b.actor_kind == bcs_service_api::ActorKind::Bot => b.env.clone(),
+            Some(_) => None,
+            None => existing.as_ref().and_then(|p| p.record.registration_env.clone()),
         };
+        drop(bots);
         let avatar_url = match avatar {
-            AvatarChange::Keep => self
-                .read_stored_profile(bot_id)
-                .await?
-                .and_then(|stored| stored.avatar_url),
+            AvatarChange::Keep => existing.and_then(|stored| stored.avatar_url),
             AvatarChange::Clear => None,
             AvatarChange::Set(url) => Some(url.clone()),
         };
         let stored = StoredBotProfile {
-            record: self.capabilities_record(bot_id, caps, created_by).await?,
+            record: self.capabilities_record(bot_id, caps, created_by, registration_env).await?,
             avatar_url,
         };
         self.write_stored_profile(bot_id, &stored).await
@@ -249,8 +280,12 @@ impl MemoryBotRepo {
             AvatarChange::Clear => None,
             AvatarChange::Set(url) => Some(url.clone()),
         };
+        let registration_env = match &snapshot {
+            Some(live) => live.registration_env.clone(),
+            None => stored_existing.as_ref().and_then(|p| p.record.registration_env.clone()),
+        };
         let mut record = self
-            .capabilities_record(bot_id, &update.capabilities, created_by)
+            .capabilities_record(bot_id, &update.capabilities, created_by, registration_env)
             .await?;
         record.agent_code = agent_code;
         record.agent_token = agent_token;
@@ -314,7 +349,8 @@ impl MemoryBotRepo {
             (Some(stored), _) => stored,
             (None, Some(snapshot)) => StoredBotProfile {
                 record: self
-                    .capabilities_record(bot_id, &snapshot.capabilities, snapshot.created_by)
+                    .capabilities_record(bot_id, &snapshot.capabilities, snapshot.created_by,
+                        snapshot.registration_env)
                     .await?,
                 avatar_url: None,
             },
@@ -384,6 +420,7 @@ impl MemoryBotRepo {
     async fn memory_bot_snapshot(&self, bot_id: &str) -> Option<MemoryBotSnapshot> {
         let bots = self.bots.read().await;
         bots.get(bot_id).map(|bot| MemoryBotSnapshot {
+            registration_env: (bot.actor_kind == bcs_service_api::ActorKind::Bot).then(|| bot.env.clone()).flatten(),
             capabilities: bot.capabilities.clone(),
             created_by: bot.created_by.clone(),
             actor_kind: bot.actor_kind.clone(),

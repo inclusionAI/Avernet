@@ -1,11 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { main, selectWorkspacePackages } from './run-tests.mjs';
+import { main, selectWorkspacePackages, testWorkerCount } from './run-tests.mjs';
 import { classifyResult, writeReports } from './test-reports.mjs';
 import { verifyPackageBoundaries } from './verify-package-boundaries.mjs';
 
@@ -15,6 +15,13 @@ function verifyFixture(root) {
 
 const json = { numTotalTests: 1, numPassedTests: 1, numFailedTests: 0,
   numPendingTests: 0, numFailedTestSuites: 0, success: true, testResults: [{ status: 'passed' }] };
+test('uses available CPUs up to four coverage workers without oversubscribing small runners', () => {
+  assert.equal(testWorkerCount(1), 1);
+  assert.equal(testWorkerCount(2), 2);
+  assert.equal(testWorkerCount(4), 4);
+  assert.equal(testWorkerCount(16), 4);
+});
+
 test('nonzero exit cannot be overridden by a passing JSON report', () => {
   assert.equal(classifyResult(json, { status: 1 }).status, 'FAIL');
 });
@@ -193,4 +200,83 @@ test('existing ci:check entry rejects a boundary violation before invoking packa
   const root = fixture(t, "import x from '../../../shared/client'");
   writeFileSync(join(root, 'package.json'), JSON.stringify({ workspaces: ['public/workflow', 'public/shared'] }));
   assert.throws(() => main(['check', root]), /relative import escapes package/);
+});
+
+test('parallel package groups merge to the same complete gate', (t) => {
+  // All GitHub jobs use the same checkout path. Coverage uses real source paths.
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'clawweb-ci-groups-')));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const names = ['@avernet/workflow', '@avernet/other'];
+  const workspaces = ['public/workflow', 'public/other'];
+  writeFileSync(join(root, 'package.json'), JSON.stringify({ workspaces }));
+  for (const [index, name] of names.entries()) {
+    const pkg = join(root, workspaces[index]);
+    mkdirSync(join(pkg, 'src'), { recursive: true });
+    writeFileSync(join(pkg, 'package.json'), JSON.stringify({ name, type: 'module', scripts: { test: 'vitest run' } }));
+    symlinkSync(fileURLToPath(new URL('../../node_modules', import.meta.url)), join(pkg, 'node_modules'), 'dir');
+    const count = index === 0 ? 4 : 1;
+    writeFileSync(join(pkg, 'src/branch.js'), 'export const branch = on => on ? 1 : 0;');
+    for (let i = 0; i < count; i += 1) {
+      writeFileSync(join(pkg, `src/value-${i}.js`), `export const value = ${i};`);
+      writeFileSync(join(pkg, `src/value-${i}.test.js`), `
+        import { expect, it } from 'vitest';
+        import { value } from './value-${i}.js';
+        import { branch } from './branch.js';
+        it('${index}-${i}', () => {
+          expect(value).toBe(${i});
+          expect(branch(${i % 2 === 0})).toBe(${i % 2 === 0 ? 1 : 0});
+        });
+      `);
+    }
+    writeFileSync(join(pkg, 'src/untouched.js'), 'export const untouched = 0;');
+  }
+  const out = join(root, 'test-results');
+  const summary = () => JSON.parse(readFileSync(join(out, 'summary.json'), 'utf8'));
+  const run = (expected, ...args) => {
+    const child = spawnSync(process.execPath, [fileURLToPath(new URL('./run-tests.mjs', import.meta.url)), 'test', root, ...args], {
+      encoding: 'utf8', timeout: 30_000, env: { ...process.env, CI: 'true' },
+    });
+    assert.ifError(child.error);
+    assert.equal(child.status, expected, child.stdout + child.stderr);
+    return child;
+  };
+  const input = join(root, 'ci-input');
+  const artifact = group => join(input, `clawweb-test-input-${group}`);
+  const save = (group, expected = 0) => {
+    run(expected, '--ci-group', group);
+    rmSync(artifact(group), { recursive: true, force: true });
+    renameSync(out, artifact(group));
+  };
+
+  run(0);
+  const baseline = summary();
+  assert.equal(baseline.totals.passed, 5);
+  mkdirSync(input);
+  save('remaining');
+  assert.deepEqual(JSON.parse(readFileSync(join(artifact('remaining'), 'summary.json'))).packages.map(pkg => pkg.name), [names[1]]);
+  assert.match(run(1, '--ci-group', 'collect').stdout, /clawweb-test-input-workflow/);
+  save('workflow');
+  assert.deepEqual(JSON.parse(readFileSync(join(artifact('workflow'), 'summary.json'))).packages.map(pkg => pkg.name), [names[0]]);
+  run(0, '--ci-group', 'collect');
+  const merged = summary();
+  assert.equal(merged.coverageComplete, true);
+  assert.deepEqual(merged.totals, baseline.totals);
+  assert.deepEqual(merged.coverage, baseline.coverage);
+  const junit = readFileSync(join(out, 'junit.xml'), 'utf8');
+  for (const name of ['0-0', '0-1', '0-2', '0-3', '1-0']) {
+    assert.equal(junit.split(`name="${name}"`).length, 2);
+  }
+
+  const workflowJunit = join(artifact('workflow'), 'packages', '1--avernet-workflow', 'junit.xml');
+  const originalJunit = readFileSync(workflowJunit);
+  writeFileSync(workflowJunit, '');
+  assert.match(run(1, '--ci-group', 'collect').stdout, /Missing suites in JUnit report/);
+  writeFileSync(workflowJunit, originalJunit);
+
+  writeFileSync(join(root, workspaces[0], 'src/value-0.js'), 'export const value = -1;');
+  save('workflow', 1);
+  run(1, '--ci-group', 'collect');
+  assert.equal(summary().totals.failed, 1);
+  rmSync(artifact('remaining'), { recursive: true });
+  assert.match(run(1, '--ci-group', 'collect').stdout, /clawweb-test-input-remaining/);
 });

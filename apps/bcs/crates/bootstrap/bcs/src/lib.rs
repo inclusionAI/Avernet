@@ -121,6 +121,10 @@ pub use bcs_group_store::GroupBuilder;
 pub use bcs_routing::MessageRouter;
 
 // Server modules
+#[cfg(feature = "dist-direct-a2a")]
+pub mod dist_agent_registry;
+#[cfg(feature = "dist-direct-a2a")]
+pub mod dist_direct_a2a;
 pub mod api_auth_registry;
 pub mod api_auth_wiring;
 pub mod api_auth_ports;
@@ -154,7 +158,6 @@ pub mod plugins;
 pub mod server;
 mod principal_state;
 mod browser_principal;
-mod compat_auth_principal;
 pub mod state_machine_timeout_scanner;
 pub mod state_machine_progression_scanner;
 mod recovery_backoff;
@@ -202,6 +205,7 @@ pub async fn run_from_env_with_config_dir(config_dir: Option<&std::path::PathBuf
 }
 
 pub async fn run_with_config(mut config: BcsConfig) -> Result<()> {
+    crate::api_auth_wiring::required_api_auth(&config)?;
     let access = http_adapter::build_secret_access(&config).await?;
     resolve_config_secrets(&mut config, access.as_ref()).await?;
     run_with_resolved_config(config).await
@@ -215,6 +219,7 @@ pub async fn run_with_resolved_config(config: BcsConfig) -> Result<()> {
 pub async fn run_with_resolved_config_and_extensions(
     mut config: BcsConfig, extensions: BcsServerExtensions,
 ) -> Result<()> {
+    crate::api_auth_wiring::required_api_auth(&config)?;
     config
         .validate_api_keys()
         .map_err(BcsError::InvalidConfig)?;
@@ -277,5 +282,9 @@ pub async fn run_with_resolved_config_and_extensions(
         }
     }
 
+    let server = match telemetry.exporting_tracer() {
+        Some(tracer) => server.with_v1_tracer_and_global_propagator(tracer),
+        None => server,
+    };
     server.run_with_listener(listener).await
 }

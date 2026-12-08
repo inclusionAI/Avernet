@@ -157,32 +157,35 @@ def test_literal_groups_are_registered_before_the_bot_id_wildcard():
 
 
 def test_engine_runtime_routes_document_501_and_504():
-    """And the rest of the surface does not — they cannot return them.
+    """Only operations that can return 501 or 504 should document them.
 
-    The collaboration repair endpoint is the one exception: its single request
-    budget can be exhausted before any item is attempted, which is a real 504.
-    It cannot return 501, so that status stays engine-runtime-only.
+    Collaboration repair can exhaust its request budget before any item is
+    attempted. Managed restart, managed status, and SkillSet CLI writes can
+    reject unsupported engines with 501.
     """
     schema = _document()
 
     runtime_paths = _all_engine_runtime_paths()
-    timeout_only_paths = {
-        "/openapi/v1/bots/{bot_id}/collaboration/repair": {"504"},
+    cli_member_path = f"{_BOTS_PREFIX}{{bot_id}}/skill-sets/{{set_id}}/clis/{{cli_code}}"
+    additional_responses = {
+        ("post", f"{_BOTS_PREFIX}{{bot_id}}/collaboration/repair"): {"504"},
+        ("post", f"{_BOTS_PREFIX}restart-for-others"): {"501"},
+        ("post", f"{_BOTS_PREFIX}status-for-others"): {"501"},
+        ("put", cli_member_path): {"501"},
+        ("delete", cli_member_path): {"501"},
     }
     for path, methods in schema["paths"].items():
         for method, operation in methods.items():
             documented = set(operation["responses"])
             extras = {"501", "504"} & documented
-            if path in runtime_paths:
-                assert extras == {"501", "504"}, (
-                    f"{method.upper()} {path} missing {extras}"
-                )
-            elif path in timeout_only_paths:
-                assert extras == timeout_only_paths[path], (
-                    f"{method.upper()} {path} advertises {extras}"
-                )
-            else:
-                assert not extras, f"{method.upper()} {path} advertises {extras}"
+            expected = (
+                {"501", "504"}
+                if path in runtime_paths
+                else additional_responses.get((method, path), set())
+            )
+            assert extras == expected, (
+                f"{method.upper()} {path} advertises {extras}, expected {expected}"
+            )
 
 
 def test_enums_reach_the_generated_document_as_string_enums():

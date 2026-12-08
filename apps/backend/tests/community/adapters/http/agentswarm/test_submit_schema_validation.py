@@ -44,16 +44,39 @@ def _body(**overrides) -> dict:
     body = {
         "tenant": "teamclaw",
         "goal": "summarize the incident timeline",
-        "agents": [{"name": "scout", "role": "research"}],
+        # kind is required by the schema (no silent llm default); the interface
+        # only creates bot agents, so that is what these submits name.
+        "agents": [{"name": "scout", "role": "research", "kind": "bot"}],
     }
     body.update(overrides)
     return body
 
 
 def _agent(**overrides) -> dict:
-    spec = {"name": "scout", "role": "research"}
+    spec = {"name": "scout", "role": "research", "kind": "bot"}
     spec.update(overrides)
     return spec
+
+
+def _bot_ref(**overrides) -> dict:
+    ref = {"bot_id": "20261127_abc", "owner_id": "49912"}
+    ref.update(overrides)
+    return ref
+
+
+def _bot_refs_body(**overrides) -> dict:
+    """A body whose roster is bot references, not inline agents.
+
+    The roster forms are mutually exclusive, so the inline default `_body`
+    supplies has to be dropped rather than merged with `bot_refs`.
+    """
+    body = {
+        "tenant": "teamclaw",
+        "goal": "summarize the incident timeline",
+        "bot_refs": [_bot_ref()],
+    }
+    body.update(overrides)
+    return body
 
 
 def _error_types(exc: ValidationError) -> set[str]:
@@ -214,22 +237,22 @@ class TestAgentSpecCaps:
 
     def test_over_length_name_rejected(self):
         with pytest.raises(ValidationError):
-            AgentSpecDTO(name="n" * (NAME_MAX + 1), role="research")
+            AgentSpecDTO(kind="bot", name="n" * (NAME_MAX + 1), role="research")
 
     def test_over_length_role_rejected(self):
         with pytest.raises(ValidationError):
-            AgentSpecDTO(name="scout", role="r" * (ROLE_MAX + 1))
+            AgentSpecDTO(kind="bot", name="scout", role="r" * (ROLE_MAX + 1))
 
     def test_over_length_instructions_rejected(self):
         with pytest.raises(ValidationError):
             AgentSpecDTO(
-                name="scout", role="research",
+                kind="bot", name="scout", role="research",
                 instructions="i" * (INSTRUCTIONS_MAX + 1),
             )
 
     def test_at_length_spec_accepted(self):
         dto = AgentSpecDTO(
-            name="n" * NAME_MAX, role="r" * ROLE_MAX,
+            kind="bot", name="n" * NAME_MAX, role="r" * ROLE_MAX,
             instructions="i" * INSTRUCTIONS_MAX,
         )
         assert len(dto.name) == NAME_MAX
@@ -242,27 +265,27 @@ class TestMetadataCaps:
     def test_entry_count_over_cap_rejected(self):
         metadata = {f"k{i}": "v" for i in range(METADATA_MAX_ENTRIES + 1)}
         with pytest.raises(ValidationError) as exc:
-            AgentSpecDTO(name="scout", role="research", metadata=metadata)
+            AgentSpecDTO(kind="bot", name="scout", role="research", metadata=metadata)
         assert ("metadata",) in [e["loc"] for e in exc.value.errors()]
 
     def test_value_over_cap_rejected(self):
         with pytest.raises(ValidationError):
             AgentSpecDTO(
-                name="scout", role="research",
+                kind="bot", name="scout", role="research",
                 metadata={"k": "v" * (METADATA_VALUE_MAX + 1)},
             )
 
     def test_key_over_cap_rejected(self):
         with pytest.raises(ValidationError):
             AgentSpecDTO(
-                name="scout", role="research",
+                kind="bot", name="scout", role="research",
                 metadata={"k" * (METADATA_KEY_MAX + 1): "v"},
             )
 
     def test_at_cap_metadata_accepted(self):
         metadata = {f"k{i}": "v" for i in range(METADATA_MAX_ENTRIES - 1)}
         metadata["k" * METADATA_KEY_MAX] = "v" * METADATA_VALUE_MAX
-        dto = AgentSpecDTO(name="scout", role="research", metadata=metadata)
+        dto = AgentSpecDTO(kind="bot", name="scout", role="research", metadata=metadata)
         assert len(dto.metadata) == METADATA_MAX_ENTRIES
 
 
@@ -283,22 +306,22 @@ class TestConfigManifest:
             "script:\n"
             "  body: 'echo provisioned'\n"
         )
-        assert AgentSpecDTO(name="scout", role="research").config_manifest == ""
+        assert AgentSpecDTO(kind="bot", name="scout", role="research").config_manifest == ""
         dto = AgentSpecDTO(
-            name="scout", role="research", config_manifest=document)
+            kind="bot", name="scout", role="research", config_manifest=document)
         assert dto.config_manifest == document
 
     def test_over_length_manifest_rejected(self):
         with pytest.raises(ValidationError) as exc:
             AgentSpecDTO(
-                name="scout", role="research",
+                kind="bot", name="scout", role="research",
                 config_manifest="x" * (CONFIG_MANIFEST_MAX + 1),
             )
         assert "string_too_long" in _error_types(exc)
 
     def test_at_length_manifest_accepted(self):
         dto = AgentSpecDTO(
-            name="scout", role="research",
+            kind="bot", name="scout", role="research",
             config_manifest="x" * CONFIG_MANIFEST_MAX,
         )
         assert len(dto.config_manifest) == CONFIG_MANIFEST_MAX
@@ -385,10 +408,34 @@ class TestIdentityBotId:
             tenant="t",
             goal="triage the queue",
             agents=[
-                _agent(name="llm-one"),
+                _agent(name="llm-one", kind="llm"),
                 _agent(name="bot-one", kind="bot"),
             ],
             identity_bot_id="20261110_abc",
         ))
         assert req.agents[0].identity_bot_id == ""
         assert req.agents[1].identity_bot_id == "20261110_abc"
+
+
+class TestBotRefIdentityBotId:
+    """A bot reference may name the identity its own agent runs under."""
+
+    def test_a_bot_ref_without_a_source_is_accepted(self):
+        # Optional: an existing caller sends the run-level source only.
+        dto = SubmitRunDTO(**_bot_refs_body())
+        assert dto.bot_refs[0].identity_bot_id is None
+
+    def test_a_bot_ref_carries_its_own_source_verbatim(self):
+        dto = SubmitRunDTO(**_bot_refs_body(bot_refs=[_bot_ref(identity_bot_id="b9")]))
+        assert dto.bot_refs[0].identity_bot_id == "b9"
+
+    def test_over_length_bot_ref_source_rejected(self):
+        with pytest.raises(ValidationError) as exc:
+            SubmitRunDTO(**_bot_refs_body(bot_refs=[_bot_ref(identity_bot_id="x" * 65)]))
+        assert "string_too_long" in _error_types(exc)
+
+    def test_the_run_level_field_remains_optional_alongside_it(self):
+        # Both are optional; naming neither is still a valid document.
+        dto = SubmitRunDTO(**_bot_refs_body())
+        assert dto.identity_bot_id is None
+        assert dto.bot_refs[0].identity_bot_id is None

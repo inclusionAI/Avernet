@@ -5,7 +5,8 @@ import type { ComponentProps } from 'react';
 import { useEffect, useRef } from 'react';
 
 type Props = Pick<ComponentProps<typeof DebugChatComposer>,
-  'bot' | 'session' | 'userId' | 'isRequesting' | 'modelSelector' | 'onSend' | 'onStop'
+  'bot' | 'session' | 'userId' | 'isRequesting' | 'modelSelector' | 'composerDisabled'
+  | 'composerDisabledPlaceholder' | 'onSend' | 'onStop'
 > & { onClear: () => Promise<void> };
 
 /** Panel keys this entire input scope, including the release upload/file overlays. */
@@ -13,6 +14,7 @@ export function DebugChatInput({ onClear, ...props }: Props) {
   const files = useBotSessionFilesFeature(
     props.bot, props.session, props.userId, onClear,
     props.bot.botType === 'service' ? resolveChatRuntimeStage(props.bot) : undefined,
+    { subjectScoped: false },
   );
   const cancelUploads = useRef(files.cancelUploads);
   cancelUploads.current = files.cancelUploads;

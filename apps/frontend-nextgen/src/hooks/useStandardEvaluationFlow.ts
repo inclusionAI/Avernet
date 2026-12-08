@@ -1,21 +1,28 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { type StandardQualityTask, type StandardTaskEnvironment } from '@/services/botWorkshop/standardEvaluationService';
 import {
-  standardEvaluationService,
-  type StandardEvaluationGoalType,
-  type StandardEvaluationSetItem,
-  type StandardQualityTask,
-  type StandardTaskEnvironment,
-} from '@/services/botWorkshop/standardEvaluationService';
+  createInterruptedFlowResult,
+  createRunningInBackgroundFlowResult,
+  createStepRetrySucceededFlowResult,
+  createTaskFlowResult,
+  isBackgroundTaskMessage,
+  markStepsInterrupted,
+  resumeStepsAfter as resumeEvaluationStepsAfter,
+  type StandardEvaluationFlowResult,
+} from '@/services/botWorkshop/standardEvaluationFlowState';
 import {
   applyEvaluationTaskSteps,
   createInitialEvaluationSteps,
-  EVALUATION_GOAL_INPUT_ENABLED,
-  getEvaluationTaskSaveStatus,
-  TERMINAL_TASK_STATUSES,
-  waitForStandardEnvironmentReady,
+  getEvaluationTaskError,
+  retryStandardEvaluationStep,
+  startStandardEvaluationTask,
   type StandardEvaluationStepKey,
   type StandardEvaluationStepStatus,
 } from '@/services/botWorkshop/standardEvaluationWorkflow';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useStandardEvaluationGoal } from '@/hooks/useStandardEvaluationGoal';
+import { useStandardEvaluationSampleSets } from '@/hooks/useStandardEvaluationSampleSets';
+
+export type { StandardEvaluationFlowResult };
 
 export interface StandardEvaluationFlowInput {
   botId: string;
@@ -34,18 +41,13 @@ export function useStandardEvaluationFlow({
   canStart = true,
   onFinished,
 }: StandardEvaluationFlowInput) {
-  const [sampleSets, setSampleSets] = useState<StandardEvaluationSetItem[]>([]);
-  const [sampleSetLoading, setSampleSetLoading] = useState(false);
-  const [sampleSetError, setSampleSetError] = useState<string>();
-  const [selectedSampleSetId, setSelectedSampleSetId] = useState<string>();
-  const [goalType, setGoalType] = useState<StandardEvaluationGoalType>('json');
-  const [goalFile, setGoalFile] = useState<File>();
-  const [goalPrompt, setGoalPrompt] = useState('');
   const [running, setRunning] = useState(false);
   const [steps, setSteps] = useState(createInitialEvaluationSteps);
   const [evaluationTask, setEvaluationTask] = useState<StandardQualityTask>();
   const [environment, setEnvironment] = useState<StandardTaskEnvironment>();
   const [error, setError] = useState<string>();
+  const [retryingStep, setRetryingStep] = useState<StandardEvaluationStepKey>();
+  const [flowResult, setFlowResult] = useState<StandardEvaluationFlowResult>();
 
   const currentStepKeyRef = useRef<StandardEvaluationStepKey>();
   const aliveRef = useRef(true);
@@ -57,143 +59,94 @@ export function useStandardEvaluationFlow({
     };
   }, []);
 
-  const updateStep = useCallback((key: StandardEvaluationStepKey, status: StandardEvaluationStepStatus) => {
-    if (status === 'running') currentStepKeyRef.current = key;
-    setSteps((prev) => prev.map((step) => (step.key === key ? { ...step, status } : step)));
-  }, []);
+  const sampleSetState = useStandardEvaluationSampleSets({ botId, botVersion, ownerId, enabled });
+  const goalState = useStandardEvaluationGoal();
+  const { sampleSets, selectedSampleSetId, selectedSampleSet } = sampleSetState;
+  const { goalType, goalPrompt, goalReady } = goalState;
+
+  const updateStep = useCallback(
+    (key: StandardEvaluationStepKey, status: StandardEvaluationStepStatus, stepError?: string) => {
+      if (status === 'running') currentStepKeyRef.current = key;
+      setSteps((prev) => prev.map((step) => (step.key === key ? { ...step, status, error: stepError ?? '' } : step)));
+    },
+    [],
+  );
 
   const resetSteps = useCallback(() => {
     currentStepKeyRef.current = 'create_environment';
     setSteps(createInitialEvaluationSteps());
   }, []);
 
-  const loadSampleSets = useCallback(async () => {
-    if (!botId || !enabled) return;
-    setSampleSetLoading(true);
-    setSampleSetError(undefined);
-    try {
-      const result = await standardEvaluationService.listEvaluationSets(botId, botVersion, ownerId);
-      if (!aliveRef.current) return;
-      setSampleSets(result.sets || []);
-      setSelectedSampleSetId((current) => current || result.sets?.[0]?.uuid || undefined);
-    } catch (cause) {
-      if (!aliveRef.current) return;
-      setSampleSets([]);
-      setSelectedSampleSetId(undefined);
-      setSampleSetError(cause instanceof Error ? cause.message : '获取评测样本集失败');
-    } finally {
-      if (aliveRef.current) setSampleSetLoading(false);
-    }
-  }, [botId, botVersion, enabled, ownerId]);
+  const markFlowInterrupted = useCallback((failureStep: StandardEvaluationStepKey | undefined, message: string) => {
+    setSteps((prev) => markStepsInterrupted(prev, failureStep, message));
+  }, []);
 
-  useEffect(() => {
-    void loadSampleSets();
-  }, [loadSampleSets]);
+  const resumeStepsAfter = useCallback((stepKey: StandardEvaluationStepKey) => {
+    setSteps((prev) => resumeEvaluationStepsAfter(prev, stepKey));
+  }, []);
 
-  const selectedSampleSet = useMemo(
-    () => sampleSets.find((item) => item.uuid === selectedSampleSetId),
-    [sampleSets, selectedSampleSetId],
+  const setTaskFlowResult = useCallback((task: StandardQualityTask) => {
+    setFlowResult(createTaskFlowResult(task));
+  }, []);
+
+  const updateEvaluationTask = useCallback(
+    (task: StandardQualityTask) => {
+      setEvaluationTask(task);
+      if (task.environment) setEnvironment(task.environment);
+      applyEvaluationTaskSteps(task, updateStep);
+    },
+    [updateStep],
   );
-
-  const goalReady = EVALUATION_GOAL_INPUT_ENABLED
-    ? goalType === 'json'
-      ? Boolean(goalFile)
-      : Boolean(goalPrompt.trim())
-    : true;
 
   const startEvaluation = useCallback(async () => {
     if (!enabled || !canStart || running || !selectedSampleSetId || !goalReady) return;
 
+    const selectedSet = sampleSets.find((item) => item.uuid === selectedSampleSetId);
+    if (!selectedSet) {
+      setError('所选评测样本集不存在');
+      return;
+    }
+
     resetSteps();
     setRunning(true);
+    setRetryingStep(undefined);
     setError(undefined);
     setEvaluationTask(undefined);
     setEnvironment(undefined);
+    setFlowResult(undefined);
 
     try {
-      const selectedSet = sampleSets.find((item) => item.uuid === selectedSampleSetId);
-      if (!selectedSet) throw new Error('所选评测样本集不存在');
-
-      updateStep('create_environment', 'running');
-      await waitForStandardEnvironmentReady({
+      const task = await startStandardEvaluationTask({
         botId,
         botVersion,
         ownerId,
-        isAlive: () => aliveRef.current,
-        onEnvironmentUpdate: setEnvironment,
-      });
-      if (!aliveRef.current) return;
-      updateStep('create_environment', 'done');
-
-      updateStep('confirm_sample_set', 'running');
-      updateStep('confirm_sample_set', 'done');
-
-      updateStep('execute_evaluation', 'running');
-      let task = await standardEvaluationService.createStandardEvaluationTask({
-        botId,
-        botVersion,
-        ownerId,
-        setUuid: selectedSet.uuid,
+        selectedSampleSet: selectedSet,
         goalType,
         goalText: goalType === 'semantic' ? goalPrompt : '',
+        isAlive: () => aliveRef.current,
+        onStepUpdate: updateStep,
+        onEnvironmentUpdate: setEnvironment,
+        onTaskUpdate: updateEvaluationTask,
       });
       if (!aliveRef.current) return;
-      setEvaluationTask(task);
-      if (task.environment) setEnvironment(task.environment);
-
-      const taskDeadline = Date.now() + 30 * 60 * 1000;
-      let currentSaveStatus: string | undefined;
-      while (Date.now() < taskDeadline) {
-        currentSaveStatus = getEvaluationTaskSaveStatus(task);
-
-        if (currentSaveStatus === 'DONE') break;
-        if (currentSaveStatus === 'FAILED') break;
-        if (TERMINAL_TASK_STATUSES.has(task.status) && currentSaveStatus === undefined) break;
-
-        await new Promise<void>((resolve) => {
-          window.setTimeout(resolve, 3000);
-        });
-        task = await standardEvaluationService.getStandardEvaluationCurrentTask({
-          botId,
-          botVersion,
-          ownerId,
-        });
-        if (!aliveRef.current) return;
-        setEvaluationTask(task);
-        if (task.environment) setEnvironment(task.environment);
-        applyEvaluationTaskSteps(task, updateStep);
-      }
-
-      if (currentSaveStatus !== 'DONE') {
-        if (currentSaveStatus === 'FAILED') {
-          throw new Error(task.error || '标准评测流程失败');
-        }
-        throw new Error('等待标准评测完成超时');
-      }
-
-      updateStep('save_evaluation_result', 'running');
-      const destroyResult = await standardEvaluationService.destroyStandardEnvironment({
-        botId,
-        botVersion,
-        ownerId,
-      });
-      if (!aliveRef.current) return;
-      const environmentDestroyed =
-        destroyResult.destroyed || destroyResult.destroy_status === 'already_destroyed';
-      if (destroyResult.supported !== false && !environmentDestroyed) {
-        throw new Error(destroyResult.error || '标准评测环境销毁失败');
-      }
-      updateStep('save_evaluation_result', 'done');
 
       if (task.status !== 'success') {
-        setError(task.error || task.ext?.error_msg || task.ext?.error || '评测未通过，已按 BLOCKED 保存门禁结果');
+        setError(getEvaluationTaskError(task) || '评测未通过，已按 BLOCKED 保存门禁结果');
       }
+      setTaskFlowResult(task);
       onFinished?.();
     } catch (cause) {
       const failureStep = currentStepKeyRef.current;
-      if (failureStep) updateStep(failureStep, 'failed');
-      setError(cause instanceof Error ? cause.message : '重新发起评测失败');
+      const message = cause instanceof Error ? cause.message : '重新发起评测失败';
+      markFlowInterrupted(failureStep, message);
+      setFlowResult(
+        isBackgroundTaskMessage(message)
+          ? createRunningInBackgroundFlowResult(message)
+          : createInterruptedFlowResult(failureStep, message),
+      );
+      setError(message);
     } finally {
+      setRetryingStep(undefined);
       setRunning(false);
     }
   }, [
@@ -210,32 +163,87 @@ export function useStandardEvaluationFlow({
     running,
     sampleSets,
     selectedSampleSetId,
+    updateEvaluationTask,
+    markFlowInterrupted,
+    setTaskFlowResult,
     updateStep,
   ]);
+
+  const retryStep = useCallback(
+    async (key: StandardEvaluationStepKey) => {
+      if (!enabled || !canStart || running) return;
+
+      setRetryingStep(key);
+      setRunning(true);
+      setError(undefined);
+      setFlowResult(undefined);
+      try {
+        const result = await retryStandardEvaluationStep({
+          step: key,
+          botId,
+          botVersion,
+          ownerId,
+          selectedSampleSet,
+          goalType,
+          goalText: goalType === 'semantic' ? goalPrompt : '',
+          isAlive: () => aliveRef.current,
+          onStepUpdate: updateStep,
+          onEnvironmentUpdate: setEnvironment,
+          onTaskUpdate: updateEvaluationTask,
+        });
+
+        if (result.task) {
+          setTaskFlowResult(result.task);
+        } else {
+          resumeStepsAfter(key);
+          setFlowResult(createStepRetrySucceededFlowResult(key));
+        }
+      } catch (cause) {
+        const message = cause instanceof Error ? cause.message : '节点重试失败';
+        markFlowInterrupted(key, message);
+        setFlowResult(
+          isBackgroundTaskMessage(message)
+            ? createRunningInBackgroundFlowResult(message)
+            : createInterruptedFlowResult(key, message),
+        );
+        setError(message);
+      } finally {
+        setRetryingStep(undefined);
+        setRunning(false);
+      }
+    },
+    [
+      botId,
+      botVersion,
+      canStart,
+      enabled,
+      goalPrompt,
+      goalType,
+      ownerId,
+      running,
+      selectedSampleSet,
+      markFlowInterrupted,
+      resumeStepsAfter,
+      setTaskFlowResult,
+      updateEvaluationTask,
+      updateStep,
+    ],
+  );
 
   const reportUrl = evaluationTask?.report_url || evaluationTask?.ext?.eval_progress?.report?.reportUrl;
 
   return {
-    sampleSets,
-    sampleSetLoading,
-    sampleSetError,
-    selectedSampleSetId,
-    selectedSampleSet,
-    setSelectedSampleSetId,
-    reloadSampleSets: loadSampleSets,
-    goalType,
-    setGoalType,
-    goalFile,
-    setGoalFile,
-    goalPrompt,
-    setGoalPrompt,
-    goalReady,
+    ...sampleSetState,
+    ...goalState,
     running,
     steps,
     environment,
     evaluationTask,
     reportUrl,
+    flowResult,
     error,
     startEvaluation,
+    retryStep,
+    retryingStep,
   };
 }

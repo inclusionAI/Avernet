@@ -179,8 +179,8 @@ class TestRunRouterErrorHandling:
         assert response.status_code == 404
 
     @pytest.mark.asyncio
-    async def test_bot_not_available_returns_503(self):
-        """BotNotAvailableError → 503."""
+    async def test_bot_not_available_returns_409(self):
+        """BotNotAvailableError → 409."""
         mock_runner = AsyncMock()
         mock_runner.chat = AsyncMock(
             side_effect=BotNotAvailableError(BOT_UUID, "INACTIVE")
@@ -194,7 +194,7 @@ class TestRunRouterErrorHandling:
             json={"message": "hello"},
             headers={"Authorization": "Bearer test-key"},
         )
-        assert response.status_code == 503
+        assert response.status_code == 409
 
     @pytest.mark.asyncio
     async def test_generic_exception_returns_500(self):
@@ -259,8 +259,8 @@ class TestMessageRouterErrorHandling:
         assert response.status_code == 404
 
     @pytest.mark.asyncio
-    async def test_bot_not_available_returns_503(self):
-        """BotNotAvailableError → 503."""
+    async def test_bot_not_available_returns_409(self):
+        """BotNotAvailableError → 409."""
         mock_runner = AsyncMock()
         mock_runner.deliver_message = AsyncMock(
             side_effect=BotNotAvailableError(BOT_UUID, "INACTIVE")
@@ -274,7 +274,7 @@ class TestMessageRouterErrorHandling:
             json={"message": "hello", "bot_id": BOT_UUID},
             headers={"Authorization": "Bearer test-key"},
         )
-        assert response.status_code == 503
+        assert response.status_code == 409
 
     @pytest.mark.asyncio
     async def test_generic_exception_returns_500(self):

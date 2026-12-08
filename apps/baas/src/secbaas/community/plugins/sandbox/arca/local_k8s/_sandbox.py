@@ -16,6 +16,8 @@ from secbaas.community.api.device_manage import (
 from secbaas.community.logger import get_logger
 from secbaas.community.spi.sandbox.arca import ArcaSandbox, ArcaSandboxInfo
 
+from ._config import _build_header_rules_configmap_name, _build_service_name
+
 if TYPE_CHECKING:
     from kubernetes.client import ApiClient
 
@@ -150,7 +152,7 @@ class LocalK8sArcaSandbox(ArcaSandbox):
 
     @property
     def _header_rules_configmap_name(self) -> str:
-        return f"envoy-header-rules-{self._sandbox_id}"
+        return _build_header_rules_configmap_name(self._sandbox_id)
 
     @property
     def is_ready(self) -> bool:
@@ -202,7 +204,7 @@ class LocalK8sArcaSandbox(ArcaSandbox):
 
         apps_api = AppsV1Api(self._client)
         core_api = CoreV1Api(self._client)
-        service_name = f"{self._sandbox_id}-svc"
+        service_name = _build_service_name(self._sandbox_id)
 
         for api, name, kind in [
             (apps_api.delete_namespaced_deployment, self._sandbox_id, "deployment"),

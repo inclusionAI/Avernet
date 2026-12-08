@@ -124,21 +124,46 @@ describe('collaboration friend connection controller', () => {
     );
   });
 
-  it('deletes the current Human connection with actor filters', async () => {
+  it('deletes the current Human connection with the target actor in query params', async () => {
     backendRequest.mockResolvedValue({ code: 20000, data: {} });
 
     await deleteFriendConnection({
-      from_actor: { type: 'human', id: '900003' },
-      to_actor: { type: 'bot', id: 'bot-1' },
+      target_actor_type: 'bot',
+      target_actor_id: 'bot-1',
     });
 
     expect(backendRequest).toHaveBeenCalledWith('/openapi/v1/collaboration/friend-connections', {
       method: 'DELETE',
-      data: {
-        from_actor: { type: 'human', id: '900003' },
-        to_actor: { type: 'bot', id: 'bot-1' },
+      params: {
+        target_actor_type: 'bot',
+        target_actor_id: 'bot-1',
       },
       injectUserId: false,
     });
+  });
+
+  it('forwards the optional owner actor pair and exposes the typed deleted flag', async () => {
+    backendRequest.mockResolvedValue({ code: 20000, data: { deleted: true } });
+
+    const response = await deleteFriendConnection({
+      actor_type: 'bot',
+      actor_id: 'bot-b:100',
+      target_actor_type: 'human',
+      target_actor_id: '1001',
+    });
+
+    expect(backendRequest).toHaveBeenCalledWith('/openapi/v1/collaboration/friend-connections', {
+      method: 'DELETE',
+      params: {
+        actor_type: 'bot',
+        actor_id: 'bot-b:100',
+        target_actor_type: 'human',
+        target_actor_id: '1001',
+      },
+      injectUserId: false,
+    });
+    // Typed result: `deleted` reads straight off the envelope data, no cast.
+    const deleted: boolean = response.data?.deleted ?? false;
+    expect(deleted).toBe(true);
   });
 });

@@ -78,6 +78,7 @@ async fn dispatch_creation_and_cancel_keep_the_committed_identity() -> ContractR
             "DispatchControlPort::get",
             (&fresh.spec.did,),
             ok(Some(DispatchRecord {
+                terminal_evidence: None,
                 view: dispatch_view(),
                 revision: Revision("dispatch-1".into()),
             })),
@@ -111,6 +112,7 @@ async fn repeated_claim_must_not_start_a_second_actor() -> ContractResult {
             did: dispatch_view().spec.did,
             me: instance(),
             request_id: RequestId("claim-dispatch-a".into()),
+            partition: None,
         };
         let second = if duplicate_actor {
             ClaimOutcome::Acquired(held())

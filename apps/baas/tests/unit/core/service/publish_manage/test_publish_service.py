@@ -6082,7 +6082,7 @@ class TestGetDeviceDetails:
                 10: mock_device
             }
 
-            device_details, failed_devices = (
+            device_details, failed_devices, _skipped_devices = (
                 _publish_service_instance._get_device_details(
                     batches=[mock_batch],
                     tenant="test_tenant",
@@ -6128,7 +6128,7 @@ class TestGetDeviceDetails:
                 11: mock_device
             }
 
-            device_details, failed_devices = (
+            device_details, failed_devices, _skipped_devices = (
                 _publish_service_instance._get_device_details(
                     batches=[mock_batch],
                     tenant="test_tenant",
@@ -6149,7 +6149,7 @@ class TestGetDeviceDetails:
             "secbaas.community.core.service.publish_manage._publish_service.get_current_env",
             return_value=MagicMock(),
         ):
-            device_details, failed_devices = (
+            device_details, failed_devices, _skipped_devices = (
                 _publish_service_instance._get_device_details(
                     batches=[],
                     tenant="test_tenant",
@@ -7401,7 +7401,7 @@ class TestGetPublishProgressWithDevices:
             with patch.object(
                 DefaultPublishService,
                 "_get_device_details",
-                return_value=([], []),
+                return_value=([], [], []),
             ):
                 result = await _publish_service_instance.get_publish_progress(
                     tenant="test_tenant",

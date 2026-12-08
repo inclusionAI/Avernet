@@ -40,8 +40,17 @@ fn next_commit(session: &AcquiredSession) -> CommitRequest {
     let seq = CommitSeq(candidate.commit_seq.0 + 1);
     let commit_id = CommitId(format!("commit-{}", seq.0));
     let content_digest = Digest(format!("digest-{}", seq.0));
+    let event = OutputEvent {
+        id: EventId { commit: seq, index: NonZeroU32::MIN },
+        tid: Tid(format!("{}.task", session.ownership.sid.0)),
+        body: OutputBody::Status { status: TaskStatus::Working, interactions: vec![] },
+    };
+    let previous = candidate.last_event_id;
+    candidate.last_event_id = Some(event.id);
+    let kind = EffectKind::AppendEvents { previous, events: vec![event] };
     candidate.commit_seq = seq;
     candidate.outbox = Some(CommittedBatch {
+        created_at: None,
         commit_id: commit_id.clone(),
         content_digest: content_digest.clone(),
         source_commit: seq,
@@ -51,14 +60,14 @@ fn next_commit(session: &AcquiredSession) -> CommitRequest {
                 commit: seq,
                 index: NonZeroU32::new(1).unwrap(),
             },
-            content_digest: Digest("event-digest".into()),
-            kind: EffectKind::AppendEvents {
-                previous: None,
-                events: vec![],
-            },
+            content_digest: bcs_dist_store::identity::digest_json(&serde_json::to_value(&kind).unwrap()),
+            kind,
         }],
     });
     CommitRequest {
+        purpose: CommitPurpose::Ordinary {
+            control_revision: 0,
+        },
         owner: session.ownership.clone(),
         expected_commit_seq: session.envelope.checkpoint.commit_seq,
         commit_id,
@@ -71,6 +80,7 @@ fn next_commit(session: &AcquiredSession) -> CommitRequest {
 async fn feed_preserves_batch_limits_and_caps_wait_without_consuming_unowned_shards() {
     let (world, worker, _) = ready_session().await;
     world.data.batches.lock().unwrap().push_back(FeedBatch {
+        failures: vec![],
         sessions: vec![],
         hints: vec![sid()],
     });

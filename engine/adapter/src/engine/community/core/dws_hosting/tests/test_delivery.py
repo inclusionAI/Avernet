@@ -386,6 +386,7 @@ def test_migration_v3_preserves_resolved_execution(case):
     with sqlite3.connect(case[3] / "dws_hosting.sqlite3") as db:
         db.execute("DROP TABLE outbox")
         db.execute("DROP TABLE hosting_resolutions")
+        db.execute("DROP TABLE deferred_inbox")
         db.execute("ALTER TABLE inbox DROP COLUMN received_ms")
         db.execute("ALTER TABLE executions DROP COLUMN review_json")
         db.execute("PRAGMA user_version = 3")

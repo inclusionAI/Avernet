@@ -139,7 +139,7 @@ impl ChainUserIdentityPort {
         if principal.bot_uuid.is_some() || principal.owner_id.is_some() {
             return Err(CallerIngressExtractionError::Unsupported);
         }
-        let mut staff_no = principal
+        let staff_no = principal
             .user_id
             .clone()
             .ok_or(CallerIngressExtractionError::Unsupported)?;
@@ -489,6 +489,7 @@ fn purge_expired(runs: &mut HashMap<String, AdminInvocationRun>) {
 #[derive(Clone)]
 pub struct HttpAppState {
     pub services: Services,
+    pub a2a_test_user_admission: Option<Arc<bcs_config_api::a2a_test_user::A2aTestUserConfig>>,
     pub group_application: Option<Arc<dyn GroupService>>,
     pub session_application: Option<Arc<dyn SessionService>>,
     pub session_file_application: Option<Arc<dyn SessionFileApplicationService>>,
@@ -536,9 +537,6 @@ pub struct HttpAppState {
     pub auth_config: bcs_auth_api::AuthConfig,
     pub outbound_url_guard: OutboundUrlGuard,
     pub admin_invocation_runs: Arc<AdminInvocationStore>,
-    /// Edge-permission connect use case (friend request lifecycle).
-    /// Transitional: Noop until Installment 3 wires the real service.
-    pub connect: Arc<dyn bcs_service_api::application::ConnectService>,
     /// Edge-permission admission use case (`GET /bots/{id}/admission`).
     /// Transitional: Noop until Installment 3 wires the real service.
     pub admission: Arc<dyn bcs_service_api::application::AdmissionService>,
@@ -585,13 +583,13 @@ impl HttpAppState {
             allowed_switch_provider_ids: Arc::new(Vec::new()),
             provider_stream_gray_list: Arc::new(ProviderStreamGrayList::default()),
             provider_bypass_header_names: Arc::new(Vec::new()),
+            a2a_test_user_admission: None,
             judge_enabled: false,
             channel_http_ingress: None,
             auth_chain: None,
             auth_config: bcs_auth_api::AuthConfig::default(),
             outbound_url_guard: OutboundUrlGuard::strict(),
             admin_invocation_runs: Arc::new(AdminInvocationStore::default()),
-            connect: Arc::new(bcs_test_support::NoopConnectService),
             admission: Arc::new(bcs_test_support::NoopAdmissionService),
         }
     }
@@ -767,6 +765,11 @@ impl HttpAppState {
         self
     }
 
+    pub fn with_a2a_test_user_admission(mut self, admission: Option<bcs_config_api::a2a_test_user::A2aTestUserConfig>) -> Self {
+        self.a2a_test_user_admission = admission.map(Arc::new);
+        self
+    }
+
     pub fn with_provider_bypass_header_names(mut self, names: Vec<HeaderName>) -> Self {
         self.provider_bypass_header_names = Arc::new(names);
         self
@@ -809,16 +812,6 @@ impl HttpAppState {
 
     pub fn with_admin_invocation_runs(mut self, runs: Arc<AdminInvocationStore>) -> Self {
         self.admin_invocation_runs = runs;
-        self
-    }
-
-    /// Inject the edge-permission `ConnectService` (friend request lifecycle).
-    /// Transitional: defaults to Noop; real impl wired in Installment 3.
-    pub fn with_connect(
-        mut self,
-        connect: Arc<dyn bcs_service_api::application::ConnectService>,
-    ) -> Self {
-        self.connect = connect;
         self
     }
 

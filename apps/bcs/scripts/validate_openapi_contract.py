@@ -209,6 +209,10 @@ def validate_contract(
                 required = set(schema.get("required", []))
                 if not ENVELOPE_FIELDS.issubset(required):
                     errors.append(f"{location} {status}: response is not an envelope")
+                elif path_prefix in (PUBLIC_COLLABORATION_PREFIX, INTERNAL_COLLABORATION_PREFIX):
+                    trace_id = schema.get("properties", {}).get("traceId", {})
+                    if trace_id.get("type") != "string" or "traceId" in required:
+                        errors.append(f"{location} {status}: envelope must declare optional string traceId")
             if (
                 not status_text.startswith("2")
                 and not websocket_upgrade

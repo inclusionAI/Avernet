@@ -1,4 +1,5 @@
 import { getCapabilities } from '@/capabilities';
+import { markElementReady } from '@/tracking/perf';
 import type { GroupPanelKind } from '@/pages/Workspace/components/GroupHeader';
 import { filterVisibleGroupMessages } from '@/pages/Workspace/hooks/groupChatHistoryUtils';
 import { useWorkspaceStore } from '@/stores/workspaceStore';
@@ -35,6 +36,10 @@ export function GroupWorkspaceArea({
   onOpenMobileList,
 }: GroupWorkspaceAreaProps) {
   const ws = useGroupWorkspace(scope?.group);
+  // page_ready 证据：协作群工作区挂载即群列表容器就绪（契约不匹配的页自然忽略）。
+  React.useEffect(() => {
+    markElementReady('group-list-ready');
+  }, []);
   const expandedGroupIds = React.useMemo(
     // 数据加载只跟随显式展开意图，不把搜索/类型筛选的显隐当成重新展开。
     () => Object.keys(ws.expandedGroupIds).filter((id) => !scope || id === scope.group.groupId),
@@ -44,6 +49,7 @@ export function GroupWorkspaceArea({
     scope && ws.selectedGroupId !== scope.group.groupId ? null : ws.selectedGroupId,
     expandedGroupIds,
     sessionOnly ? scope?.session ?? undefined : undefined,
+    scope ? undefined : ws.refreshGroups,
   );
   const chat = useGroupChat(scope && !ws.selectedGroup ? null : sessions.selectedSession, userIdentityId);
   const [activePanel, setActivePanel] = useState<GroupPanelKind>('none');
@@ -110,10 +116,10 @@ export function GroupWorkspaceArea({
       lastManagedGroupRef.current = null;
       return;
     }
+    if (!selectedGroup) return; // 不让管理面板补拉把刚移出目录的群重新插入。
     const entering = lastManagedGroupRef.current !== selectedGroupId;
     lastManagedGroupRef.current = selectedGroupId;
-    const detailLoaded = selectedGroup?.participantDetailsLoaded ??
-      ((selectedGroup?.participants.length ?? 0) > 0);
+    const detailLoaded = selectedGroup.participantDetailsLoaded ?? selectedGroup.participants.length > 0;
     if (entering || !detailLoaded) void reloadSelectedGroup(selectedGroupId);
   }, [activePanel, selectedGroupId, selectedGroup, reloadSelectedGroup]);
 

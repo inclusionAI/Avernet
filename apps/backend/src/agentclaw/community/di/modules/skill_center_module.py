@@ -12,6 +12,8 @@ from typing import Callable
 
 from injector import Binder, Injector, Module, inject, provider, singleton
 
+from agentclaw.community.core.acli_clis.managed_delivery import ManagedCliDelivery
+from agentclaw.community.api.cli_market_service import CliMarketServiceProtocol
 from agentclaw.community.api.local_skill_delete_service import (
     LocalSkillDeleteServiceProtocol,
 )
@@ -57,9 +59,6 @@ from agentclaw.community.core.mcp.services.config_service import MCPConfigServic
 from agentclaw.community.core.mcp.services.sync_service import MCPSyncService
 from agentclaw.community.core.repository.implementations.skill_center.propagation_log import (
     SkillPropagationLogRepository as UnifiedSkillPropagationLogRepository,
-)
-from agentclaw.community.core.repository.implementations.skill_center.capability_desired_state import (
-    CapabilityDesiredStateRepository,
 )
 from agentclaw.community.core.repository.implementations.skill_center.skill_editor_request import (
     SkillEditorRequestRepository,
@@ -359,16 +358,6 @@ class SkillCenterModule(
             scope=singleton,
         )
         binder.bind(
-            CapabilityDesiredStateRepository,
-            to=CapabilityDesiredStateRepository,
-            scope=singleton,
-        )
-        binder.bind(
-            CapabilityDesiredStateRepositoryProtocol,
-            to=CapabilityDesiredStateRepository,
-            scope=singleton,
-        )
-        binder.bind(
             BotCapabilityAuthorizationHookProtocol,
             to=CollaboratorBotCapabilityAuthorizationHook,
             scope=singleton,
@@ -519,6 +508,8 @@ class SkillCenterModule(
         mcp_config: MCPConfigService,
         recovery: DesktopSkillRecoveryServiceProtocol,
         injector: Injector,
+        cli_delivery: ManagedCliDelivery,
+        cli_market: CliMarketServiceProtocol,
     ) -> SkillSetManagementServiceProtocol:
         """Bind the Set-scoped command service with the template ext seam.
 
@@ -539,6 +530,8 @@ class SkillCenterModule(
             mcp_config,
             ext_info_provider=_build__ext_info_provider(injector),
             recovery=recovery,
+            cli_delivery=cli_delivery,
+            cli_market=cli_market,
         )
 
     @singleton

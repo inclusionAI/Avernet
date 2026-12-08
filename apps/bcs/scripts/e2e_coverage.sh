@@ -24,8 +24,8 @@ set -euo pipefail
 #   bash apps/bcs/scripts/e2e_coverage.sh              # full flow
 #   bash apps/bcs/scripts/e2e_coverage.sh --skip-start # instrumented bcs already running; run e2e + stop + aggregate only
 #   bash apps/bcs/scripts/e2e_coverage.sh --no-stop    # do not stop bcs after running (debug; no aggregation)
-#   bash apps/bcs/scripts/e2e_coverage.sh --bcs-line-min 54 --bcs-method-min 48
-#                                                    # gate line >=54%, method >=48%
+#   bash apps/bcs/scripts/e2e_coverage.sh --bcs-line-min 60 --bcs-method-min 56
+#                                                    # gate line >=60%, method >=56%
 #   bash apps/bcs/scripts/e2e_coverage.sh --force-rebuild # force-rebuild instrumented bcs (ignore cache)
 #   bash apps/bcs/scripts/e2e_coverage.sh --changed-base-ref origin/dev [--changed-line-min 65]
 #                                                    # changed-line coverage (gated when min > 0)
@@ -52,8 +52,10 @@ changed_base_ref="${BCS_E2E_CHANGED_BASE_REF:-}"
 changed_line_min="${BCS_E2E_CHANGED_LINE_MIN:-0}"
 changed_line_min_lines="${BCS_E2E_CHANGED_LINE_MIN_LINES:-20}"
 # The coverage runner is a local test launcher, so explicitly provide the same
-# non-production Principal key to both the BCS child and the E2E client.
-export AVERNET_SECRET_PRINCIPAL_SIGNING_KEY_VALUE="${AVERNET_SECRET_PRINCIPAL_SIGNING_KEY_VALUE:-avernet-dev-signing-key-NOT-FOR-PROD}"
+# non-production Principal key to both the BCS child and the E2E client. The
+# shared resolver keeps both aliases identical and rejects a conflicting pair.
+source "$bcs_dir/scripts/local_principal_env.sh" || exit $?
+bcs_resolve_local_principal_env || exit $?
 source "$bcs_dir/scripts/e2e-test/mock_services.sh"
 
 skip_start=0
@@ -196,7 +198,7 @@ if [[ "$skip_start" -eq 0 ]]; then
   export LLVM_PROFILE_FILE="$cov_runtime_dir/bcs-%m-%p.profraw"
   # Enable BCS_DEBUG so bcs's debug_middleware logs every request as
   # `[→BCS] METHOD PATH` to bcs.log (singlebox redirects bcs stderr there). The
-  # endpoint-coverage report below diffs those hits against router.rs's full
+  # endpoint-coverage report below diffs those hits against the tracked
   # registered endpoint set. Exported here so the bcs server singlebox launches
   # inherits it (bcs-cli spawns under e2e.sh inherit it too, but their requests
   # still hit the running bcs server and are logged server-side — what we want).
@@ -257,15 +259,16 @@ if [[ "$aggregate_only" -eq 0 ]]; then
   mkdir -p "$cov_dir"
   : > "$cli_coverage_log"
   export BCS_CLI_COVERAGE_LOG="$cli_coverage_log"
-  bash "$bcs_dir/scripts/e2e-test/e2e.sh" || e2e_status=$?
+  BCS_E2E_WORKER_COVERAGE=1 bash "$bcs_dir/scripts/e2e-test/e2e.sh" || e2e_status=$?
   if [[ "$shared_tests_only" -eq 1 ]]; then
     # The parent still has independent producers running. Do not stop the
     # shared stack, merge profiles, or delete any evidence in this phase.
     exit "$e2e_status"
   fi
-  # Standalone invocation retains the complete historical test inventory.
+  # Standalone invocation runs the same companions as Singlebox.
   bash "$bcs_dir/scripts/caller_e2e_coverage.sh" || e2e_status=$?
   bash "$bcs_dir/scripts/oauth_e2e_coverage.sh" || e2e_status=$?
+  bash "$bcs_dir/scripts/cell_e2e_coverage.sh" || e2e_status=$?
 else
   if [[ ! -f "$bcs_log" || ! -f "$cli_coverage_log" ]]; then
     echo "aggregate-only requires existing shared-story HTTP and CLI logs" >&2
@@ -339,7 +342,9 @@ if [[ "$no_stop" -eq 0 ]]; then
   # to ~40% by dead code.
   # `cargo llvm-cov report` does not accept --exclude (that's test/nextest only),
   # so filter by source path via --ignore-filename-regex, which report supports.
-  cov_ignore_regex='(test-support/bcs-test-support|tools/bcs-rule-bot|tools/bcs-admin|tools/bcs-bridge|plugins/bcs-db-mysql|plugins/bcs-llm-anthropic|auxiliary/ding-logger)/'
+  # The Cell companion contributes coverage of the public crates. Its own
+  # test harness should not contribute to runtime line or method coverage.
+  cov_ignore_regex='(test-support/bcs-test-support|tools/bcs-rule-bot|tools/bcs-admin|tools/bcs-bridge|plugins/bcs-db-mysql|plugins/bcs-llm-anthropic|auxiliary/ding-logger)/|bcs-dist-gateway-http/tests/cell_failover([./]|$)'
   set +e
   report_status=0
   (
@@ -378,8 +383,8 @@ if [[ "$no_stop" -eq 0 ]]; then
   #     its exit code is combined with e2e's below — no more swallowed gate
   #     (the old `[[ e2e eq 0 ]] && exit` skipped coverage failure when e2e
   #     itself failed, so coverage thresholds appeared not to take effect).
-  # A threshold of 0 is report-only. Pre-push/CI gate line >=54% and method
-  # >=48%; --bcs-min remains available to set both to one value.
+  # A threshold of 0 is report-only. Pre-push/CI gate line >=60% and method
+  # >=56%; --bcs-min remains available to set both to one value.
   # With a base ref, also measure changed-line coverage from cobertura.xml.
   # It gates only when changed_line_min > 0 (e2e_cov_gate.py fails closed
   # then, including when no base ref was given).
@@ -395,6 +400,10 @@ if [[ "$no_stop" -eq 0 ]]; then
   e2e_unreachable_memory_repos=(
     bcs-bot-store/src/memory.rs
     bcs-bot-store/src/memory_authority.rs
+    # Manager and transfer writes split out of the memory authority store. The
+    # shared-stack authority story exercises SQL; count these again on any E2E hit.
+    bcs-bot-store/src/memory_authority_managers.rs
+    bcs-bot-store/src/memory_authority_transfers.rs
     # Candidate-owner batch spine split from the memory authority facet;
     # 66 changed instrumentable lines had zero hits in the 2026-11 SQLite E2E measurement.
     bcs-bot-store/src/memory_ownerships_batch.rs
@@ -426,7 +435,16 @@ if [[ "$no_stop" -eq 0 ]]; then
     bcs-collaboration-store/src/memory_definition.rs
     bcs-collaboration-store/src/memory_runs.rs
     bcs-collaboration-store/src/memory_transition.rs
-    bcs-event-store/src/memory.rs
+# PR 4316 SQLite E2E: the split MemoryEventStore operations had zero hits;
+    # memory.rs itself runs initialization code and src/validation.rs is shared with SQL.
+    bcs-event-store/src/memory/delivery.rs
+    bcs-event-store/src/memory/fanout.rs
+    bcs-event-store/src/memory/repo.rs
+    bcs-event-store/src/memory/retention.rs
+    # The SQLite E2E stack wires DbEdgeGrantStore (server_infrastructure); the
+    # in-memory edge-grant store is only selected by server_construct for the
+    # DB-less dev path, so its owner-removal parity impl never runs here.
+    bcs-edge-permission-store/src/memory.rs
     bcs-friend-store/src/memory.rs
     bcs-group-store/src/memory.rs
     bcs-group-store/src/memory_builder.rs
@@ -469,7 +487,7 @@ if [[ "$no_stop" -eq 0 ]]; then
   fi
 
   # Adapters endpoint coverage (hard 100% gate): of all HTTP routes
-  # registered in bcs-http's router.rs, which does this e2e run exercise? Diff
+  # in the tracked adapters (including v1 message deliveries), which does this run exercise? Diff
   # the BCS_DEBUG hit log (collected above) against the parsed endpoint set.
   # See scripts/adapters_endpoint_coverage.py for the over/under-count self-checks.
   endpoint_txt="$cov_dir/endpoint_coverage.txt"
@@ -477,7 +495,6 @@ if [[ "$no_stop" -eq 0 ]]; then
   # The script prints only a short summary to stdout (no per-endpoint detail);
   # the full covered/uncovered lists go to the .txt and structured .xml files.
   ( cd "$bcs_dir" && python3 scripts/adapters_endpoint_coverage.py \
-      --router crates/adapters/http/bcs-http/src/router.rs \
       --log "$bcs_log" \
       --out-txt "$endpoint_txt" \
       --out-xml "$endpoint_xml" \

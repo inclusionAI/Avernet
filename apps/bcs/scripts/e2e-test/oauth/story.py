@@ -8,11 +8,14 @@ from provider_stub import provider_stub
 from harness import Environment
 from candidate_discovery import candidate_discovery
 from config_cases import invalid_configs
-from regressions import (default_environment, rollback_modes,
+from regressions import (default_environment, explicit_cutover_modes,
                          unlisted_provider_does_not_block_gateway,
                          invite_code_issuance_requires_authorization)
-from flows import lifecycle, browser_binding, rejection_and_precedence, compatibility, concurrent_refresh, pending_capacity
+from flows import (lifecycle, browser_binding, rejection_and_precedence,
+                   explicit_chain_scenarios, concurrent_refresh, pending_capacity)
 from friend_surface import friend_connect_surface
+from human_friend_group import human_friend_group_creation
+from session_retirement import after_memory_restart, session_retirement
 
 
 def main():
@@ -36,7 +39,16 @@ def main():
                         concurrent_refresh(env, base)
                         browser_binding(env, base)
                         rejection_and_precedence(env, base)
-                    result['scenarios'].append('mixed-' + ('memory' if memory else 'sqlite'))
+                        storage = 'memory' if memory else 'sqlite'
+                        result['scenarios'].append('mixed-' + storage)
+                        human_friend_group_creation(env, base)
+                        result['scenarios'].append('human-friend-group-creation-' + storage)
+                        driver, worker = session_retirement(env, base)
+                        result['scenarios'].append('session-retirement-' + storage)
+                    if memory:
+                        with env.server(config, data, base, memory=True):
+                            after_memory_restart(env, base, driver, worker)
+                        result['scenarios'].append('session-retirement-memory-restart')
                 # Friend-connect full link on the in-memory composition root:
                 # the only e2e runtime whose edge-permission stores are the
                 # in-memory implementations behind the real connect service.
@@ -44,16 +56,16 @@ def main():
                 with env.server(config, data, base, memory=True):
                     friend_connect_surface(env, base)
                 result['scenarios'].append('friend-connect-surface-memory')
-                compatibility(env)
-                result['scenarios'].append('compatibility-and-chain-selection')
+                explicit_chain_scenarios(env)
+                result['scenarios'].append('explicit-chain-selection')
                 unlisted_provider_does_not_block_gateway(env)
                 result['scenarios'].append('unlisted-provider')
                 invite_code_issuance_requires_authorization(env)
                 result['scenarios'].append('invite-code-issuance-authorization')
                 default_environment(env)
                 result['scenarios'].append('default-environment')
-                rollback_modes(env)
-                result['scenarios'].append('rollback-modes')
+                explicit_cutover_modes(env)
+                result['scenarios'].append('explicit-cutover-modes')
                 pending_capacity(env)
                 result['scenarios'].append('pending-capacity')
                 candidate_discovery(env)

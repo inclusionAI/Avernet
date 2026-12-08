@@ -12,13 +12,14 @@ import {
 import type { BotDomain } from '@/services/botWorkshop';
 import { ChevronDown, ExternalLink } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { publicationManagementAvailability } from './botManagementPolicy';
+import { isPublishDeploying, publicationManagementAvailability } from './botManagementPolicy';
 
 interface Props {
   bot: BotDomain;
   children: ReactNode;
   onPublicationChanged?: () => Promise<void>;
   onPublicationGateBlocked?: (bot: BotDomain) => void;
+  onViewPublishProgress?: (bot: BotDomain, publicationId: number, internalStatus?: string) => void;
 }
 
 /** 状态下拉直接提供当前版本可执行的操作，确认后调用原生命周期接口。 */
@@ -27,6 +28,7 @@ export function BotStatusPublicationMenu({
   children,
   onPublicationChanged,
   onPublicationGateBlocked,
+  onViewPublishProgress,
 }: Props) {
   const [open, setOpen] = useState(false);
   const [selection, setSelection] = useState<{ item: ServicePublication; action: PublicationMenuAction }>();
@@ -46,8 +48,23 @@ export function BotStatusPublicationMenu({
   const disabledReason =
     bot.lock?.status === 'other' ? '该 Bot 正被他人编辑，暂时无法执行发布操作。' : publication.disabledReason;
   const actionable = menu.items.filter(
-    (item) => item.availableActions.some(isPublicationMenuAction) || item.approval?.approvalUrl,
+    (item) =>
+      item.availableActions.some(isPublicationMenuAction) ||
+      item.approval?.approvalUrl ||
+      // 失败版本即使后端未下发任何动作（守卫拦截的旧失败行只有失败原因展示价值），
+      // 也要露出失败原因；「退回草稿」一律按 availableActions 渲染。
+      (item.internalStatus === 'failed' && item.version >= 1),
   );
+  // 发布流部署中(草稿→试运行 VALIDATE_PUB / 试运行→正式运行 ONLINE_PUB)、试运行(prestable)
+  // 或已正式运行的 service bot 展示「查看发布单」。升级草稿的部署(BUILDING/BUILT)不展示——
+  // 那是草稿实例构建,没有发布单,按原行为 disable。
+  const showViewPublishProgress =
+    bot.serviceMode === 'service' &&
+    (isPublishDeploying(bot) || bot.lifecycle === 'running' || bot.lifecycle === 'prestable') &&
+    Boolean(onViewPublishProgress) &&
+    !menu.loading;
+  const targetPublicationId = menu.items[0]?.publicationId;
+  const targetInternalStatus = menu.items[0]?.internalStatus;
   return (
     <div className="inline-flex" onClick={(event) => event.stopPropagation()}>
       <Popover open={open} onOpenChange={setOpen}>
@@ -88,7 +105,24 @@ export function BotStatusPublicationMenu({
           }}
           onClick={(event) => event.stopPropagation()}
         >
-          {disabledReason ? (
+          {showViewPublishProgress && targetPublicationId ? (
+            <Button
+              variant="ghost"
+              size="sm"
+              className="w-full justify-start"
+              onClick={() => {
+                cancelClose();
+                setOpen(false);
+                onViewPublishProgress?.(bot, targetPublicationId, targetInternalStatus);
+              }}
+            >
+              查看发布单
+            </Button>
+          ) : null}
+          {/* 发布流部署中(有发布单可查)在 loading 时不展示「Bot 部署中…」文案,
+              和其他阶段一样走「正在加载可用操作…」;升级草稿部署(BUILDING/BUILT)
+              保留原 disable 文案,且不露查看发布单/提交试运行。 */}
+          {disabledReason && !isPublishDeploying(bot) ? (
             <p className="m-0 px-2 py-2 text-xs text-muted-foreground">{disabledReason}</p>
           ) : menu.loading ? (
             <p role="status" className="m-0 px-2 py-2 text-xs text-muted-foreground">
@@ -102,7 +136,9 @@ export function BotStatusPublicationMenu({
               </Button>
             </div>
           ) : !actionable.length ? (
-            <p className="m-0 px-2 py-2 text-xs text-muted-foreground">当前暂无可执行操作</p>
+            showViewPublishProgress ? null : (
+              <p className="m-0 px-2 py-2 text-xs text-muted-foreground">当前暂无可执行操作</p>
+            )
           ) : (
             actionable.map((item) => (
               <div key={item.cardId} className="py-1">
@@ -134,6 +170,9 @@ export function BotStatusPublicationMenu({
                     {publicationActionLabel[action]}
                   </Button>
                 ))}
+                {/*「退回草稿」不再自渲染：后端对最新失败记录下发 reset_to_draft
+                    动作（OpenSpec add-reset-draft-newer-version-guard），旧失败
+                    版本卡因守卫不下发该动作，入口按 availableActions 统一渲染。 */}
                 {item.approval?.approvalUrl ? (
                   <Button
                     variant="ghost"
@@ -156,15 +195,21 @@ export function BotStatusPublicationMenu({
         title={selection ? publicationActionLabel[selection.action] : '确认操作'}
         description={
           selection
-            ? `确认对「${bot.name}」V${selection.item.version}（${
-                publicationStatusLabel[selection.item.status]
-              }）执行“${publicationActionLabel[selection.action]}”？${
-                selection.action === 'offline'
-                  ? '下线后该服务将不可用。'
-                  : selection.action === 'upgrade'
-                  ? '将基于此版本创建新的升级草稿。'
-                  : ''
-              }`
+            ? selection.action === 'reset_to_draft'
+              ? `确认将「${bot.name}」V${selection.item.version} 退回草稿？退回后可继续编辑，并按草稿流程重新发布。${
+                  selection.item.liveVersion
+                    ? `该 Bot 已有正式运行版本 V${selection.item.liveVersion}，退回期间该版本会继续服务。`
+                    : ''
+                }`
+              : `确认对「${bot.name}」V${selection.item.version}（${
+                  publicationStatusLabel[selection.item.status]
+                }）执行“${publicationActionLabel[selection.action]}”？${
+                  selection.action === 'offline'
+                    ? '下线后该服务将不可用。'
+                    : selection.action === 'upgrade'
+                    ? '将基于此版本创建新的升级草稿。'
+                    : ''
+                }`
             : undefined
         }
         confirmText={selection ? publicationActionLabel[selection.action] : '确定'}

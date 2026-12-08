@@ -1,5 +1,5 @@
 import type { RelayModeCoverageSmokeState } from '@/services/tasks/taskMapper';
-import { buildExecuteRequest } from '@/services/tasks/taskMapper';
+import { buildExecuteRequest, buildTaskInstructions } from '@/services/tasks/taskMapper';
 
 const form = {
   title: '存储行业尽调报告',
@@ -97,5 +97,23 @@ describe('evaluation auto-confirmed execute request', () => {
     expect(request.task_spec.context.extend_props).not.toHaveProperty(
       'evaluation_auto_execute_id',
     );
+  });
+});
+
+describe('buildTaskInstructions command safety', () => {
+  it('uses the server command alias while keeping canonical workflowId as the selection key', () => {
+    const instructions = buildTaskInstructions('执行巡检', [
+      { kind: 'workflow', workflow: { workflowId: 'wf-support', command: 'support-command', title: '知识问答' } },
+    ]);
+
+    expect(instructions).toEqual(["/task workflow_id='support-command' 执行巡检"]);
+  });
+
+  it('fails closed when a workflow chip carries an unsafe alias', () => {
+    expect(() =>
+      buildTaskInstructions('执行巡检', [
+        { kind: 'workflow', workflow: { workflowId: 'wf-support', command: "rf' --danger", title: '知识问答' } },
+      ]),
+    ).toThrow('工作流命令格式无效');
   });
 });

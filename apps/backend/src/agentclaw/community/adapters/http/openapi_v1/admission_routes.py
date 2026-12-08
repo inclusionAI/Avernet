@@ -1,5 +1,4 @@
 """Public operation admission table; re-exported by admission."""
-
 from .admission_modes import AdmissionMode
 from .admission_account_routes import ACCOUNT_ADMISSION
 from .admission_genome_routes import GENOME_ADMISSION
@@ -11,6 +10,7 @@ from .admission_task_routes import (
 
 _SPACE_SKILL_BASE = "/openapi/v1/bots/spaces/{space_id}/skills/{skill_id}"
 _SPACE_SKILL_PUBLICATION = f"{_SPACE_SKILL_BASE}/publications"
+_BOT_PUBLICATION = "/openapi/v1/bots/{bot_id}/lifecycle/{publication_id}"
 #: Every public operation, keyed by ``(method, path)`` exactly as FastAPI
 #: reports it. Grouped by mode, with the reason each group has the mode it has.
 #:
@@ -80,6 +80,10 @@ ADMISSION: dict[tuple[str, str], AdmissionMode] = {
     ): AdmissionMode.OPEN,
     # Tenant-wide lookup returns display fields, never ownership or runtime internals.
     ("POST", "/openapi/v1/bots/metadata/queries"): AdmissionMode.OPEN,
+    ("POST", "/openapi/v1/bots/template-queries"): AdmissionMode.OPEN,
+    ("POST", "/openapi/v1/bots/template-config-for-others"): AdmissionMode.OPEN,
+    ("POST", "/openapi/v1/bots/restart-for-others"): AdmissionMode.ENGINE_CODING,
+    ("POST", "/openapi/v1/bots/status-for-others"): AdmissionMode.ENGINE_CODING,
     # Transitional app-only lookup; its handler enforces the configured app allowlist.
     ("GET", "/openapi/v1/bots/{bot_id}/access"): AdmissionMode.OPEN,
     # Non-user Bot overview; the gateway requires no user credential for it.
@@ -157,6 +161,7 @@ ADMISSION: dict[tuple[str, str], AdmissionMode] = {
         "POST",
         "/openapi/v1/bots/{bot_id}/recycle",
     ): AdmissionMode.GRANT_CHECKED_ADDRESSED_BOT,
+    ("GET", "/openapi/v1/bots/{bot_id}/recycle-operations/{operation_id}"): AdmissionMode.GRANT_CHECKED_ADDRESSED_BOT,
     (
         "GET",
         "/openapi/v1/bots/{bot_id}/data-init",
@@ -165,22 +170,10 @@ ADMISSION: dict[tuple[str, str], AdmissionMode] = {
     # MEMBER to read and ADMIN to write (authorization.py), so the owner arrives
     # on the wire rather than being pinned to the caller, and the grant is
     # checked against that addressed owner.
-    (
-        "GET",
-        "/openapi/v1/bots/{bot_id}/config-manifest",
-    ): AdmissionMode.GRANT_CHECKED_ADDRESSED_BOT,
-    (
-        "PUT",
-        "/openapi/v1/bots/{bot_id}/config-manifest",
-    ): AdmissionMode.GRANT_CHECKED_ADDRESSED_BOT,
-    (
-        "DELETE",
-        "/openapi/v1/bots/{bot_id}/config-manifest",
-    ): AdmissionMode.GRANT_CHECKED_ADDRESSED_BOT,
-    (
-        "GET",
-        "/openapi/v1/bots/{bot_id}/config-manifest/capabilities",
-    ): AdmissionMode.GRANT_CHECKED_ADDRESSED_BOT,
+    ("GET", "/openapi/v1/bots/{bot_id}/config-manifest"): AdmissionMode.GRANT_CHECKED_ADDRESSED_BOT,
+    ("PUT", "/openapi/v1/bots/{bot_id}/config-manifest"): AdmissionMode.GRANT_CHECKED_ADDRESSED_BOT,
+    ("DELETE", "/openapi/v1/bots/{bot_id}/config-manifest"): AdmissionMode.GRANT_CHECKED_ADDRESSED_BOT,
+    ("GET", "/openapi/v1/bots/{bot_id}/config-manifest/capabilities"): AdmissionMode.GRANT_CHECKED_ADDRESSED_BOT,
     # Apply's mode is not a free choice — it FOLLOWS from its Check(...) row.
     # ``require_check``'s gate declares OwnerIdDep -> resolve_owner_id ->
     # AddressedBotGrantDep, so any row carrying Check(...) pulls in
@@ -193,14 +186,12 @@ ADMISSION: dict[tuple[str, str], AdmissionMode] = {
         "POST",
         "/openapi/v1/bots/{bot_id}/config-manifest/apply",
     ): AdmissionMode.GRANT_CHECKED_ADDRESSED_BOT,
-    (
-        "GET",
-        "/openapi/v1/bots/{bot_id}/config-manifest/applies/{apply_id}",
-    ): AdmissionMode.GRANT_CHECKED_ADDRESSED_BOT,
-    (
-        "GET",
-        "/openapi/v1/bots/{bot_id}/config-manifest/last-apply",
-    ): AdmissionMode.GRANT_CHECKED_ADDRESSED_BOT,
+    ("GET", "/openapi/v1/bots/{bot_id}/config-manifest/applies/{apply_id}"): AdmissionMode.GRANT_CHECKED_ADDRESSED_BOT,
+    ("GET", "/openapi/v1/bots/{bot_id}/config-manifest/last-apply"): AdmissionMode.GRANT_CHECKED_ADDRESSED_BOT,
+    # Export reads the same bot configuration the group above reads, at the same
+    # MEMBER bar, so it takes the same mode: the owner arrives on the wire and
+    # the grant is checked against that addressed owner.
+    ("POST", "/openapi/v1/bots/{bot_id}/config-manifest/export"): AdmissionMode.GRANT_CHECKED_ADDRESSED_BOT,
     **TASK_BBS_ADMISSION,
     # W9's CLI tools sit beside the config manifest and for the same reason:
     # collaborator-scoped (MEMBER to read, ADMIN to write), so the owner arrives
@@ -261,6 +252,10 @@ ADMISSION: dict[tuple[str, str], AdmissionMode] = {
         "POST",
         "/openapi/v1/bots/{bot_id}/skill-sets/{set_id}/deactivate",
     ): AdmissionMode.GRANT_CHECKED_ADDRESSED_BOT,
+    ("GET", "/openapi/v1/bots/{bot_id}/skill-sets/{set_id}/clis"): AdmissionMode.GRANT_CHECKED_ADDRESSED_BOT,
+    ("PUT", "/openapi/v1/bots/{bot_id}/skill-sets/{set_id}/clis/{cli_code}"): AdmissionMode.GRANT_CHECKED_ADDRESSED_BOT,
+    ("DELETE", "/openapi/v1/bots/{bot_id}/skill-sets/{set_id}/clis/{cli_code}"): AdmissionMode.GRANT_CHECKED_ADDRESSED_BOT,
+    ("POST", "/openapi/v1/bots/{bot_id}/clis/{cli_code}/retry"): AdmissionMode.GRANT_CHECKED_ADDRESSED_BOT,
     (
         "GET",
         "/openapi/v1/bots/{bot_id}/skill-sets/{set_id}/mcps",
@@ -328,6 +323,14 @@ ADMISSION: dict[tuple[str, str], AdmissionMode] = {
     (
         "GET",
         "/openapi/v1/bots/{bot_id}/cli-operations/{operation_id}",
+    ): AdmissionMode.GRANT_CHECKED_ADDRESSED_BOT,
+    (
+        "GET",
+        "/openapi/v1/bots/{bot_id}/mcps/{server_code}/config",
+    ): AdmissionMode.GRANT_CHECKED_ADDRESSED_BOT,
+    (
+        "PUT",
+        "/openapi/v1/bots/{bot_id}/mcps/{server_code}/config",
     ): AdmissionMode.GRANT_CHECKED_ADDRESSED_BOT,
     (
         "POST",
@@ -398,6 +401,13 @@ ADMISSION: dict[tuple[str, str], AdmissionMode] = {
         "POST",
         "/openapi/v1/bots/{bot_id}/routines",
     ): AdmissionMode.GRANT_CHECKED_ADDRESSED_BOT,
+    # The Coding work-items snapshot is a human self-service UI aggregate. It
+    # would be unsafe to let an app name the signed user and indirectly read
+    # every Bot it did not receive a grant for.
+    (
+        "GET",
+        "/openapi/v1/bots/aicoding/work-items",
+    ): AdmissionMode.REFUSED,
     # The owner-level aggregate lists the named user's fleet, not one bot —
     # gated on a live delegation like the ceiling (see owner_router).
     ("GET", "/openapi/v1/bots/routines/all"): AdmissionMode.USER_GATED,
@@ -614,10 +624,16 @@ ADMISSION: dict[tuple[str, str], AdmissionMode] = {
         "POST",
         "/openapi/v1/bots/{bot_id}/lifecycle/{publication_id}/upgrade",
     ): AdmissionMode.GRANT_CHECKED_ADDRESSED_BOT,
+    ("POST", f"{_BOT_PUBLICATION}/rollback"): AdmissionMode.GRANT_CHECKED_ADDRESSED_BOT,
     (
         "GET",
         "/openapi/v1/bots/{bot_id}/lifecycle",
     ): AdmissionMode.GRANT_CHECKED_ADDRESSED_BOT,
+    (
+        "GET",
+        "/openapi/v1/bots/{bot_id}/lifecycle/{publication_id}/progress",
+    ): AdmissionMode.GRANT_CHECKED_ADDRESSED_BOT,
+    ("GET", f"{_BOT_PUBLICATION}/can-rollback"): AdmissionMode.GRANT_CHECKED_ADDRESSED_BOT,
     (
         "DELETE",
         "/openapi/v1/bots/{bot_id}/lifecycle",
@@ -646,6 +662,7 @@ ADMISSION: dict[tuple[str, str], AdmissionMode] = {
         "POST",
         "/openapi/v1/bots/{bot_id}/lifecycle/offline",
     ): AdmissionMode.GRANT_CHECKED_ADDRESSED_BOT,
+    ("POST", "/openapi/v1/bots/{bot_id}/lifecycle/reset-to-draft"): AdmissionMode.GRANT_CHECKED_ADDRESSED_BOT,
     (
         "POST",
         "/openapi/v1/bots/{bot_id}/lifecycle/retry",
@@ -761,8 +778,11 @@ ADMISSION: dict[tuple[str, str], AdmissionMode] = {
     ("GET", "/openapi/v1/experts"): AdmissionMode.OPEN,
     ("GET", "/openapi/v1/experts/categories"): AdmissionMode.OPEN,
     ("GET", "/openapi/v1/experts/{expert_id}"): AdmissionMode.OPEN,
+    ("POST", "/openapi/v1/experts/{expert_id}/config-manifest/export"): AdmissionMode.OPEN,
     ("POST", "/openapi/v1/bots/market/skills"): AdmissionMode.OPEN,
     ("GET", "/openapi/v1/bots/market/clis"): AdmissionMode.OPEN,
+    ("GET", "/openapi/v1/bots/market/clis/availability"): AdmissionMode.OPEN,
+    ("GET", "/openapi/v1/bots/market/clis/{cli_code}"): AdmissionMode.OPEN,
     ("POST", "/openapi/v1/bots/market/mcp-servers"): AdmissionMode.OPEN,
     ("POST", "/openapi/v1/bots/market/skill-center/skills"): AdmissionMode.OPEN,
     ("POST", "/openapi/v1/bots/market/skill-center/sync"): AdmissionMode.USER_GATED,

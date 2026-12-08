@@ -26,6 +26,7 @@ RuntimeLivenessState = Literal[
     "terminal_failed",
     "unknown",
     "probe_unavailable",
+    "activity_unknown",
 ]
 
 
@@ -33,13 +34,14 @@ RuntimeLivenessState = Literal[
 class RuntimeProbeResult:
     """One liveness observation and the evidence used to derive it.
 
-    ``heartbeat_cursor`` is a stable digest of runtime state/message facts. It
-    does not need to be globally meaningful; callers only compare consecutive
-    observations to determine whether the runtime showed new activity.
+    ``heartbeat_cursor`` carries an activity run identity and sequence for Bot
+    sessions, or a semantic digest for legacy run/group probes. New generations
+    reset the observation baseline instead of counting as execution progress.
     """
 
     state: RuntimeLivenessState
     progressed: bool = False
+    baseline_reset: bool = False
     heartbeat_cursor: str | None = None
     source: str | None = None
     status: str | None = None
@@ -83,6 +85,18 @@ def _classify_status(value: Any) -> RuntimeLivenessState | None:
     if status in _ACTIVE:
         return "active"
     return None
+
+
+def _is_transport_failure(error: Any) -> bool:
+    """Treat send-transport failure as backend activity, not business failure.
+
+    ``chat.send failed: TRANSPORT_ERROR`` means the runtime may have accepted the
+    request while the response stream broke. Downgrade it to the ordinary active
+    silence path so Harness waits for the configured no-progress interval before
+    resuming, instead of taking the immediate terminal-failure recovery branch.
+    """
+    normalized_error = _normalized_status(error)
+    return "chat.send failed: transport_error" in normalized_error
 
 
 def _digest(value: Any) -> str:
@@ -135,7 +149,7 @@ def _message_sort_key(entry: tuple[int, dict[str, Any]]) -> tuple[Any, ...]:
     source = ""
     for key in (
         "seq", "gmt_seq", "version", "updated_at", "gmt_modified",
-        "created_at", "gmt_create", "message_id", "id",
+        "timestamp", "created_at", "gmt_create", "message_id", "id",
     ):
         value = _message_order_value(message.get(key))
         # Prefer the highest independently comparable field. Multiple equal
@@ -188,7 +202,7 @@ def _last_message_cursor(messages: Any) -> Any:
         return None
     identifiers = {
         key: last.get(key)
-        for key in ("id", "message_id", "version", "seq")
+        for key in ("id", "message_id", "seq")
         if last.get(key) is not None
     }
     return {"last": {**identifiers, **payload}, "count": len(messages)}
@@ -206,7 +220,7 @@ def _run_cursor(run: dict[str, Any]) -> Any:
         return None
     return {
         key: run.get(key)
-        for key in ("status", "version", "completed_at")
+        for key in ("status", "completed_at")
         if run.get(key) is not None
     }
 
@@ -218,13 +232,13 @@ def _group_cursor(group: dict[str, Any]) -> Any:
     return {
         "group": {
             key: group.get(key)
-            for key in ("status", "version", "state")
+            for key in ("status", "state")
             if group.get(key) is not None
         },
         "session": {
             key: session.get(key)
             for key in (
-                "status", "version", "updated_at", "updated_at_ms", "state",
+                "status", "state",
             )
             if isinstance(session, dict) and session.get(key) is not None
         },
@@ -310,21 +324,19 @@ class TaskRuntimeLivenessProbe:
         if group_id:
             return await self._probe_group(
                 node=node,
-                run_id=run_id,
+                run_id=None if props.get("relay_harness_resume_message_id") else run_id,
                 group_id=group_id,
                 session_id=session_id,
                 previous_cursor=previous_cursor,
             )
+        if session_id:
+            return await self._probe_bot_runtime(
+                session_id=session_id, previous_cursor=previous_cursor,
+                bot_id=bot_id, lifecycle_stage=lifecycle_stage,
+            )
         if run_id:
             return await self._probe_bot_run(
                 run_id=run_id,
-                session_id=session_id,
-                previous_cursor=previous_cursor,
-                bot_id=bot_id,
-                lifecycle_stage=lifecycle_stage,
-            )
-        if session_id:
-            return await self._probe_session_messages(
                 session_id=session_id,
                 previous_cursor=previous_cursor,
                 bot_id=bot_id,
@@ -336,55 +348,104 @@ class TaskRuntimeLivenessProbe:
             detail={"reason": "no_dispatch_handle"},
         )
 
-    async def _probe_session_messages(
-        self,
-        *,
-        session_id: str,
-        previous_cursor: str | None,
-        bot_id: str | None,
-        lifecycle_stage: str | None,
+    async def _probe_bot_runtime(
+        self, *, session_id: str, previous_cursor: str | None,
+        bot_id: str | None, lifecycle_stage: str | None,
     ) -> RuntimeProbeResult:
-        """Probe a root execution conversation when only a session id exists.
-
-        The task node remains RUNNING, so message growth is the liveness
-        signal. No run handle is inferred and no conversation is created.
-        """
-        if self._bot is None:
-            return RuntimeProbeResult(
-                state="unknown",
-                source="openapi_bot.session",
-                detail={"reason": "port_missing"},
-            )
+        source = "openapi_bot.runtime"
         try:
-            messages = await self._bot.get_session_messages(
-                session_id,
-                limit=20,
-                bot_id=bot_id,
-                lifecycle_stage=lifecycle_stage,
+            if self._bot is None:
+                raise RuntimeError("Bot port is not configured")
+            observation = await self._bot.get_session_runtime_status(
+                session_id, bot_id=bot_id, lifecycle_stage=lifecycle_stage,
             )
-        except Exception as exc:  # noqa: BLE001
-            return self._unavailable(
-                source="openapi_bot.session",
-                error=exc,
-                detail={
-                    "session_id": session_id,
-                    "bot_id_missing": not bot_id,
-                    "lifecycle_stage": lifecycle_stage,
-                },
+        except Exception as exc:  # An unreadable activity path is not a dead Bot.
+            return await self._probe_session_messages(
+                session_id=session_id, previous_cursor=previous_cursor,
+                bot_id=bot_id, lifecycle_stage=lifecycle_stage,
+                fallback_reason="activity_query_failed", status_error=type(exc).__name__,
             )
-        cursor = _join_cursors(
-            {"session_id": session_id},
-            _last_message_cursor(messages),
+        if not observation.found:
+            assert observation.reason is not None
+            return await self._probe_session_messages(
+                session_id=session_id, previous_cursor=previous_cursor,
+                bot_id=bot_id, lifecycle_stage=lifecycle_stage,
+                fallback_reason=observation.reason,
+            )
+        assert observation.last_event_seq is not None
+        assert observation.state is not None
+        identity = [observation.run_id, observation.started_at]
+        cursor = "runtime:" + json.dumps(
+            [identity, observation.last_event_seq], separators=(",", ":"),
         )
-        return self._active_result(
-            source="openapi_bot.session",
-            status="active",
-            cursor=cursor,
-            previous_cursor=previous_cursor,
-            detail={
-                "session_id": session_id,
-                "lifecycle_stage": lifecycle_stage,
-            },
+        previous = None
+        if previous_cursor and previous_cursor.startswith("runtime:"):
+            try:
+                previous = json.loads(previous_cursor[len("runtime:"):])
+            except (ValueError, TypeError):
+                pass
+        same_run = (
+            isinstance(previous, list) and len(previous) == 2
+            and previous[0] == identity and type(previous[1]) is int
+        )
+        baseline_reset = not same_run or observation.last_event_seq < previous[1]
+        progressed = same_run and observation.last_event_seq > previous[1]
+        states: dict[str, RuntimeLivenessState] = {
+            "starting": "active", "running": "active", "final": "terminal_success",
+            "error": "terminal_failed", "aborted": "terminal_failed",
+        }
+        return RuntimeProbeResult(
+            state=states[observation.state], progressed=progressed, baseline_reset=baseline_reset,
+            heartbeat_cursor=cursor, source=source, status=observation.state,
+            detail={"engine_run_id": observation.run_id,
+                    "last_event_seq": observation.last_event_seq,
+                    "lifecycle_stage": lifecycle_stage},
+        )
+
+    async def _probe_session_messages(
+        self, *, session_id: str, previous_cursor: str | None,
+        bot_id: str | None, lifecycle_stage: str | None,
+        fallback_reason: str, status_error: str | None = None,
+    ) -> RuntimeProbeResult:
+        """Use existing message observation when runtime status cannot observe the run."""
+        source = "openapi_bot.session_fallback"
+        detail = {
+            "session_id": session_id, "lifecycle_stage": lifecycle_stage,
+            "fallback_reason": fallback_reason, "status_error": status_error,
+        }
+        logger.warning(
+            "[task][harness] runtime status fallback session=%s bot=%s stage=%s "
+            "reason=%s status_error=%s selected_source=%s",
+            session_id, bot_id, lifecycle_stage, fallback_reason, status_error, source,
+        )
+        try:
+            if self._bot is None:
+                raise RuntimeError("Bot port is not configured")
+            messages = await self._bot.get_session_messages(
+                session_id, limit=20, bot_id=bot_id, lifecycle_stage=lifecycle_stage,
+            )
+            if not isinstance(messages, list):
+                raise ValueError("Session messages response is not a list")
+        except Exception as exc:  # noqa: BLE001 - two failed reads are not Bot failure
+            logger.warning(
+                "[task][harness] runtime fallback unavailable session=%s "
+                "reason=%s status_error=%s fallback_error=%s state=probe_unavailable",
+                session_id, fallback_reason, status_error, type(exc).__name__,
+            )
+            return self._unavailable(source=source, error=exc, detail=detail)
+        cursor = "session:" + _digest([
+            {"session_id": session_id}, _last_message_cursor(messages),
+        ])
+        baseline_reset = not (previous_cursor and previous_cursor.startswith("session:"))
+        progressed = not baseline_reset and cursor != previous_cursor
+        logger.info(
+            "[task][harness] runtime fallback observed session=%s selected_source=%s "
+            "progressed=%s baseline_reset=%s",
+            session_id, source, progressed, baseline_reset,
+        )
+        return RuntimeProbeResult(
+            state="active", source=source, status="active", heartbeat_cursor=cursor,
+            progressed=progressed, baseline_reset=baseline_reset, detail=detail,
         )
 
     def _active_result(
@@ -437,6 +498,16 @@ class TaskRuntimeLivenessProbe:
             )
         status = _normalized_status(run.get("status"))
         state = _classify_status(status) or "unknown"
+        if state == "terminal_failed" and _is_transport_failure(run.get("error")):
+            return RuntimeProbeResult(
+                state="active",
+                source="openapi_bot.run",
+                status="transport_error",
+                detail={
+                    "run_id": run_id,
+                    "transport_error": True,
+                },
+            )
         if state in {"terminal_success", "terminal_failed"}:
             return RuntimeProbeResult(
                 state=state,
@@ -562,14 +633,15 @@ class TaskRuntimeLivenessProbe:
         group_status = _normalized_status((group or {}).get("status"))
         group_state = _classify_status(group_status)
         session_state = _classify_status(session_status)
-        if group_state == "terminal_failed" or session_state == "terminal_failed":
+        managed = (group or {}).get("group_strategy") == "manager_worker"
+        if not managed and (group_state == "terminal_failed" or session_state == "terminal_failed"):
             return RuntimeProbeResult(
                 state="terminal_failed",
                 source="bcs.group",
                 status=group_status or session_status,
                 detail={"group_id": group_id, "run_error": run_error},
             )
-        if group_state == "terminal_success" or session_state == "terminal_success":
+        if not managed and (group_state == "terminal_success" or session_state == "terminal_success"):
             return RuntimeProbeResult(
                 state="terminal_success",
                 source="bcs.group",
@@ -599,6 +671,11 @@ class TaskRuntimeLivenessProbe:
                 detail={"run_error": run_error, "group_id": group_id},
             )
 
+        if managed and not session_id:
+            return RuntimeProbeResult(
+                state="activity_unknown", source="bcs.delivery",
+                detail={"reason": "missing_session_id"},
+            )
         cursor_value = _group_cursor(group)
         message_error: str | None = None
         if session_id:
@@ -608,16 +685,32 @@ class TaskRuntimeLivenessProbe:
                     group=group,
                     node=node,
                 )
+                managed = group.get("group_strategy") == "manager_worker"
                 messages = await self._bcs.get_session_messages(
                     session_id,
-                    limit=20,
+                    limit=100 if managed else 20,
                     caller_bearer=caller_bearer,
+                    **({"include_pending": True} if managed else {}),
                 )
+                if group.get("group_strategy") == "manager_worker":
+                    from agentclaw.community.core.task.task_harness.group_delivery_probe import probe_group_deliveries
+
+                    return await probe_group_deliveries(
+                        self._bcs, node, messages=messages, caller_bearer=caller_bearer,
+                        driver=str(group.get("driver_bot_id") or group.get("driver_bot") or ""),
+                        previous_cursor=previous_cursor,
+                    )
                 cursor_value = (
                     cursor_value,
                     _last_message_cursor(messages),
                 )
             except Exception as exc:  # noqa: BLE001 - heartbeat read is optional
+                if group.get("group_strategy") == "manager_worker":
+                    return RuntimeProbeResult(
+                        state="activity_unknown", source="bcs.delivery",
+                        error=f"{type(exc).__name__}: {exc}"[:500],
+                        detail={"reason": "delivery_observation_unavailable"},
+                    )
                 message_error = f"{type(exc).__name__}: {exc}"[:500]
         cursor = _join_cursors(cursor_value)
         return self._active_result(

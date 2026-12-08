@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build once, then supervise isolated Caller/OAuth producers before aggregation.
+"""Supervise isolated Caller, OAuth and Cell coverage before aggregation.
 
 Every subprocess has an owned process group. Cancellation terminates those
 children (including test servers), never the canonical Singlebox stack. Logs
@@ -70,7 +70,8 @@ def supervise(bcs_dir: Path, report_dir: Path) -> int:
             name: start(name, ['bash', str(bcs_dir / f'scripts/{name}_e2e_coverage.sh'), '--run-only'])
             for name in ('caller', 'oauth')
         }
-        # Poll both so timing reflects actual completion, not sequential wait
+        pending['cell'] = start('cell', ['bash', str(bcs_dir / 'scripts/cell_e2e_coverage.sh')])
+        # Poll each so timing reflects actual completion, not sequential wait
         # order. A failure never cancels the other producer's diagnostic run.
         while pending:
             for name, process in list(pending.items()):
@@ -80,7 +81,11 @@ def supervise(bcs_dir: Path, report_dir: Path) -> int:
                     del pending[name]
             if pending:
                 time.sleep(0.1)
-        code = result['phases']['caller']['exit_code'] or result['phases']['oauth']['exit_code']
+        code = next(
+            (result['phases'][name]['exit_code'] for name in ('caller', 'oauth', 'cell')
+             if result['phases'][name]['exit_code']),
+            0,
+        )
         if code == 0:
             result['status'] = 'passed'
         return code

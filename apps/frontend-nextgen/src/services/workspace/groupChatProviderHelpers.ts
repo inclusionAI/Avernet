@@ -132,7 +132,8 @@ export function parseTaskDeliveryView(value: unknown): import('@/domain/collabor
       !['queued_at', 'last_activity_at'].every((key) => typeof task[key] === 'number' && Number.isFinite(task[key])) ||
       !['started_at', 'finished_at'].every((key) => task[key] === null || (typeof task[key] === 'number' && Number.isFinite(task[key]))) ||
       typeof task.timed_out !== 'boolean') return undefined;
-  return task as unknown as import('@/domain/collaboration/types').TaskDeliveryView;
+  const task_id = typeof task.task_id === 'string' && task.task_id.trim() ? task.task_id : undefined;
+  return { ...task, task_id } as unknown as import('@/domain/collaboration/types').TaskDeliveryView;
 }
 
 /**

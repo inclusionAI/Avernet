@@ -47,8 +47,37 @@ not grant permissions: the server must authorize the bound identity.
   success. A partial save is an error, not success or permission to publish.
   Publication is a separate confirmation; if save succeeds but publication
   fails, report the saved state and publication failure separately.
-- Edit permission gates YAML/AI/save/publish. Node properties and script files
-  remain read-only in this authoring surface. Warn before discarding dirty work.
+- Edit permission gates canvas and node-property editing, YAML/AI/save/publish.
+  Applying node properties updates only the local canvas/YAML draft; saving and
+  publishing remain separate explicit actions. Script files remain read-only
+  Pack snapshots. Warn before discarding dirty work.
+
+## Generate a repair draft from diagnosis
+
+In **问题与优化**, select one or more available pending suggestions from the
+confirmed active deployment. The button that opens the selector does not
+submit. The explicit confirmation calls `POST /workflow-repairs/reviewed-generation`
+with the reviewed item IDs, their exact `selectionDigest` values, the current
+target snapshot key, its exact configuration digest and a unique `requestId`. The browser never falls back to
+legacy unreviewed generation. The server must advertise `reviewedGeneration`
+and recheck edit permission, selected content and item state before freezing
+the task against its server-owned baseline. A valid receipt opens the task
+detail; it is not evidence that draft generation has finished. Historical-version details are read-only, and this
+flow never applies suggestions, publishes, or starts a trial run.
+
+If the create result is unknown, `GET /workflow-repairs/requests/lookup` checks
+that exact `workflowId` and `requestId`. Only after a successful lookup returns
+no revision may the user explicitly retry, and only if the original deployment
+is still active. Retry keeps the original payload and request ID unchanged.
+Neither an empty lookup nor a rejected retry settles the original submission.
+A found task opens its detail. If the saved draft has not been dispatched or
+the provider definitively rejected dispatch, an editor can explicitly retry
+that existing revision. Uncertain dispatches cannot be retried from that page.
+Pending requests survive workspace navigation in the same browser tab and are
+isolated by identity, space and workflow. If the deployment changes, keep the
+old request available for exact lookup and review new suggestions for the new
+deployment separately. Known initial rejections retain the selection and
+instructions for correction or refresh.
 
 ## Isolation and cancellation
 

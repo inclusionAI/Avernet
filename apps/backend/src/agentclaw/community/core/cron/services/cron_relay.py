@@ -46,6 +46,7 @@ from agentclaw.community.core.cron.services.cron_runtime_targets import (
     RUNTIME_STAGE_VERIFY,
     RUNTIME_QUERY_PREPARE_CONCURRENCY,
     VALID_RUNTIME_STAGES,
+    classify_cron_fetch_exception,
 )
 from agentclaw.community.core.cron.services.cron_runtime_operations import (
     CronRuntimeOperationsMixin,
@@ -244,15 +245,20 @@ class CronRelayService(CronTargetedOperationsMixin, CronRuntimeOperationsMixin, 
             bot_id_val = target.bot_id
 
             if isinstance(result, Exception):
-                logger.error(
-                    "[list_all_crons] Failed to fetch crons for "
-                    "bot=%s stage=%s: %s",
+                # 分类见 cron_runtime_targets.classify_cron_fetch_exception:
+                # 超时/设备可用性失败是预期的部分失败形态,WARNING + 专用
+                # reason;其余异常保持 ERROR + cron_api_failed。
+                reason, level, label = classify_cron_fetch_exception(result)
+                log = logger.warning if level == "warning" else logger.error
+                log(
+                    "[list_all_crons] %s for bot=%s stage=%s: %s",
+                    label,
                     bot_id_val,
                     target.runtime_stage,
                     result,
                 )
                 failed_targets.append(
-                    self._failed_target(target, "cron_api_failed", str(result))
+                    self._failed_target(target, reason, str(result))
                 )
                 continue
 
@@ -412,8 +418,19 @@ class CronRelayService(CronTargetedOperationsMixin, CronRuntimeOperationsMixin, 
         all_running = []
         for target, result in zip(targets, results):
             if isinstance(result, Exception):
+                # 与 list_all_crons 共用分类:预期设备可用性失败标记为
+                # device_unavailable,其余为 cron_api_failed;保留失败项供前端提示。
+                reason, level, label = classify_cron_fetch_exception(result)
+                if level == "warning":
+                    logger.warning(
+                        "[list_running_crons] %s for bot=%s stage=%s: %s",
+                        label,
+                        target.bot_id,
+                        target.runtime_stage,
+                        result,
+                    )
                 failed_targets.append(
-                    self._failed_target(target, "cron_api_failed", str(result))
+                    self._failed_target(target, reason, str(result))
                 )
                 continue
             if result.get("success") is False:
@@ -634,7 +651,7 @@ class CronRelayService(CronTargetedOperationsMixin, CronRuntimeOperationsMixin, 
         self,
         *,
         bot_id: str,
-        owner_id: str,
+        source_bot_pk: int,
     ) -> Any | None:
         """返回生产发布单中仍可使用的 verify 运行态。
 
@@ -643,9 +660,8 @@ class CronRelayService(CronTargetedOperationsMixin, CronRuntimeOperationsMixin, 
         verify binding 仍为 ACTIVE，表示该预发运行态在生产发布后仍被保留。
         """
         publish_record = (
-            self._publish_repo.get_latest_by_source_bot_id_and_owner_and_status(
-                source_bot_id=bot_id,
-                owner_id=owner_id,
+            self._publish_repo.get_latest_by_source_bot_and_status(
+                source_bot_pk=source_bot_pk,
                 status=PublishStatus.SUCCESS.value,
                 env=get_current_env(),
             )
@@ -724,6 +740,7 @@ class CronRelayService(CronTargetedOperationsMixin, CronRuntimeOperationsMixin, 
         if bot_type != "service":
             return targets, failed_targets
 
+        # Owner may change; publications remain attached to the immutable source Bot PK.
         # verify 优先使用验证中版本；online 使用发布成功版本。
         for runtime_stage, publish_status, binding_key in (
             (RUNTIME_STAGE_VERIFY, PublishStatus.VALIDATING.value, "verify"),
@@ -731,9 +748,8 @@ class CronRelayService(CronTargetedOperationsMixin, CronRuntimeOperationsMixin, 
         ):
             try:
                 publish_record = (
-                    self._publish_repo.get_latest_by_source_bot_id_and_owner_and_status(
-                        source_bot_id=bot_id,
-                        owner_id=owner_id,
+                    self._publish_repo.get_latest_by_source_bot_and_status(
+                        source_bot_pk=bot["id"],
                         status=publish_status,
                         env=get_current_env(),
                     )
@@ -743,7 +759,7 @@ class CronRelayService(CronTargetedOperationsMixin, CronRuntimeOperationsMixin, 
                 if publish_record is None and runtime_stage == RUNTIME_STAGE_VERIFY:
                     publish_record = self._get_retained_verify_publish_record(
                         bot_id=bot_id,
-                        owner_id=owner_id,
+                        source_bot_pk=bot["id"],
                     )
             except Exception as e:
                 failed_targets.append(
@@ -814,9 +830,8 @@ class CronRelayService(CronTargetedOperationsMixin, CronRuntimeOperationsMixin, 
             RUNTIME_STAGE_VERIFY: (PublishStatus.VALIDATING.value, "verify"),
             RUNTIME_STAGE_ONLINE: (PublishStatus.SUCCESS.value, "online"),
         }[runtime_stage]
-        publish_record = self._publish_repo.get_latest_by_source_bot_id_and_owner_and_status(
-            source_bot_id=bot_id,
-            owner_id=owner_id,
+        publish_record = self._publish_repo.get_latest_by_source_bot_and_status(
+            source_bot_pk=bot["id"],
             status=publish_status,
             env=get_current_env(),
         )
@@ -824,7 +839,7 @@ class CronRelayService(CronTargetedOperationsMixin, CronRuntimeOperationsMixin, 
         if publish_record is None and runtime_stage == RUNTIME_STAGE_VERIFY:
             publish_record = self._get_retained_verify_publish_record(
                 bot_id=bot_id,
-                owner_id=owner_id,
+                source_bot_pk=bot["id"],
             )
         if publish_record is None:
             raise CronRelayError(

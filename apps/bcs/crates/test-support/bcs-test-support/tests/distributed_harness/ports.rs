@@ -88,7 +88,12 @@ impl InboxSchedulingPort for Script {
 
 #[async_trait]
 impl SessionStorePort for Script {
-    async fn handoff_session(&self, source: &SessionOwnership, target: &ShardClaim, id: &RequestId) -> Result<SessionTransferOutcome, StoreError> {
+    async fn handoff_session(
+        &self,
+        source: &SessionOwnership,
+        target: &ShardClaim,
+        id: &RequestId,
+    ) -> Result<SessionTransferOutcome, StoreError> {
         self.call("SessionStorePort::handoff_session", (source, target, id))
     }
     async fn get_spec(&self, sid: &Sid) -> Result<Option<SessionSpec>, StoreError> {
@@ -139,9 +144,15 @@ impl SessionStorePort for Script {
 
 #[async_trait]
 impl ShardLeasePort for Script {
-    async fn handoff(&self, request: HandoffRequest) -> Result<HandoffOutcome, StoreError> { self.call("ShardLeasePort::handoff", (request,)) }
-    async fn source_done(&self, target: &ShardClaim, id: &RequestId) -> Result<bool, StoreError> { self.call("ShardLeasePort::source_done", (target, id)) }
-    async fn clear_handoff(&self, target: &ShardClaim, id: &RequestId) -> Result<bool, StoreError> { self.call("ShardLeasePort::clear_handoff", (target, id)) }
+    async fn handoff(&self, request: HandoffRequest) -> Result<HandoffOutcome, StoreError> {
+        self.call("ShardLeasePort::handoff", (request,))
+    }
+    async fn source_done(&self, target: &ShardClaim, id: &RequestId) -> Result<bool, StoreError> {
+        self.call("ShardLeasePort::source_done", (target, id))
+    }
+    async fn clear_handoff(&self, target: &ShardClaim, id: &RequestId) -> Result<bool, StoreError> {
+        self.call("ShardLeasePort::clear_handoff", (target, id))
+    }
     async fn claim(&self, request: ClaimShard) -> Result<LeaseClaim, StoreError> {
         self.call("ShardLeasePort::claim", (request,))
     }
@@ -163,7 +174,10 @@ impl MembershipPort for Script {
         control_address: String,
         ttl: Duration,
     ) -> Result<MembershipLease, StoreError> {
-        self.call("MembershipPort::register", (instance, role, control_address, ttl))
+        self.call(
+            "MembershipPort::register",
+            (instance, role, control_address, ttl),
+        )
     }
 
     async fn renew(&self, lease: &MembershipLease, ttl: Duration) -> Result<Renewal, StoreError> {
@@ -223,6 +237,9 @@ impl BlobStorePort for Script {
 
 #[async_trait]
 impl TaskPublisherPort for Script {
+    async fn publish_working(&self, request: PublishCommittedWorking) -> Result<IdempotentWrite, StoreError> {
+        self.call("TaskPublisherPort::publish_working", (request,))
+    }
     async fn append(&self, request: AppendCommittedEvents) -> Result<AppendOutcome, StoreError> {
         self.call("TaskPublisherPort::append", (request,))
     }
@@ -241,6 +258,13 @@ impl TaskPublisherPort for Script {
 
 #[async_trait]
 impl TaskReaderPort for Script {
+    async fn load_snapshot(
+        &self,
+        scope: &TaskScope,
+        tid: &Tid,
+    ) -> Result<Option<TaskSnapshot>, StoreError> {
+        self.call("TaskReaderPort::load_snapshot", (scope, tid))
+    }
     async fn restore(
         &self,
         scope: &TaskScope,
@@ -327,6 +351,14 @@ impl DispatchControlPort for Script {
 
 #[async_trait]
 impl DispatchQueuePort for Script {
+    fn command_partitions(&self) -> u32 {
+        1
+    }
+
+    fn partition_of(&self, _did: &Did) -> u32 {
+        0
+    }
+
     async fn claim(&self, request: DispatchClaimRequest) -> Result<ClaimOutcome, StoreError> {
         self.call("DispatchQueuePort::claim", (request,))
     }
@@ -341,6 +373,15 @@ impl DispatchQueuePort for Script {
         me: Instance,
     ) -> Result<Box<dyn CommandFeedPort>, StoreError> {
         self.call("DispatchQueuePort::notifications", (pool, me))
+    }
+
+    async fn held_in(
+        &self,
+        pool: &PoolId,
+        partition: u32,
+        limit: NonZeroU32,
+    ) -> Result<Vec<Did>, StoreError> {
+        self.call("DispatchQueuePort::held_in", (pool, partition, limit))
     }
 }
 
@@ -357,30 +398,38 @@ impl CommandFeedPort for Script {
     async fn ack(&mut self, delivery: &CommandDelivery) -> Result<(), StoreError> {
         self.call("CommandFeedPort::ack", (delivery,))
     }
+
+    fn assign(&mut self, partitions: &[u32]) {
+        self.call::<()>("CommandFeedPort::assign", (partitions,))
+    }
 }
 
 #[async_trait]
 impl DistAgentClientPort for Script {
-    async fn start(&self, target: &AgentBinding, request: StableSendRequest) -> SendOutcome {
+    async fn capabilities(&self, target: &AgentId) -> Result<DownstreamCapabilities, AgentReadError> {
+        self.call("DistAgentClientPort::capabilities", target)
+    }
+
+    async fn start(&self, target: &AgentId, request: StableSendRequest) -> SendOutcome {
         self.call("DistAgentClientPort::start", (target, request))
     }
 
     async fn send_input(
         &self,
-        target: &AgentBinding,
+        target: &AgentId,
         remote: &RemoteTaskRef,
         request: StableSendRequest,
     ) -> SendOutcome {
         self.call("DistAgentClientPort::send_input", (target, remote, request))
     }
 
-    async fn query(&self, target: &AgentBinding, query: RemoteQuery) -> QueryOutcome {
+    async fn query(&self, target: &AgentId, query: RemoteQuery) -> QueryOutcome {
         self.call("DistAgentClientPort::query", (target, query))
     }
 
     async fn subscribe(
         &self,
-        target: &AgentBinding,
+        target: &AgentId,
         remote: &RemoteTaskRef,
         after: Option<ReplayToken>,
     ) -> Result<RemoteEventStream, AgentReadError> {
@@ -389,7 +438,7 @@ impl DistAgentClientPort for Script {
 
     async fn cancel(
         &self,
-        target: &AgentBinding,
+        target: &AgentId,
         remote: &RemoteTaskRef,
         request_id: RequestId,
     ) -> CancelOutcome {
@@ -398,22 +447,18 @@ impl DistAgentClientPort for Script {
 }
 
 #[async_trait]
-impl DistGroupDirectoryPort for Script {
+impl DistSessionDirectoryPort for Script {
+    async fn authorize(&self, _: &TaskScope, _: &SessionTarget) -> Result<(), DirectoryError> {
+        Ok(())
+    }
     async fn resolve(
         &self,
         scope: &TaskScope,
-        group: &GroupId,
-    ) -> Result<FrozenGroupDefinition, GroupDirectoryError> {
-        self.call("DistGroupDirectoryPort::resolve", (scope, group))
+        target: &SessionTarget,
+    ) -> Result<FrozenSessionProposal, DirectoryError> {
+        self.call("DistSessionDirectoryPort::resolve", (scope, target))
     }
 
-    async fn load_workflow(
-        &self,
-        scope: &TaskScope,
-        reference: &WorkflowRef,
-    ) -> Result<bcs_domain::collaboration::StateMachineDefinition, GroupDirectoryError> {
-        self.call("DistGroupDirectoryPort::load_workflow", (scope, reference))
-    }
 }
 
 #[async_trait]
@@ -437,8 +482,13 @@ impl DistGatewayService for Script {
         self.call("DistGatewayService::submit", (caller, request))
     }
 
-    async fn get_task(&self, caller: &GatewayCaller, tid: &Tid) -> Result<TaskView, GatewayError> {
-        self.call("DistGatewayService::get_task", (caller, tid))
+    async fn get_task(
+        &self,
+        caller: &GatewayCaller,
+        target: &SessionTarget,
+        tid: &Tid,
+    ) -> Result<TaskView, GatewayError> {
+        self.call("DistGatewayService::get_task", (caller, target, tid))
     }
 
     async fn subscribe(
@@ -447,6 +497,14 @@ impl DistGatewayService for Script {
         request: SubscribeTask,
     ) -> Result<TaskSubscription, GatewayError> {
         self.call("DistGatewayService::subscribe", (caller, request))
+    }
+
+    async fn wait_task(
+        &self,
+        caller: &GatewayCaller,
+        request: WaitTask,
+    ) -> Result<TaskView, GatewayError> {
+        self.call("DistGatewayService::wait_task", (caller, request))
     }
 
     async fn cancel(
@@ -479,6 +537,14 @@ impl DistWorkerRuntimeService for Script {
 
 #[async_trait]
 impl DistConnectorRuntimeService for Script {
+    async fn accept_handoff(
+        &self,
+        source: Instance,
+        request: HandoffRequest,
+    ) -> Result<HandoffOutcome, RuntimeError> {
+        self.call("DistConnectorRuntimeService::accept_handoff", (source, request))
+    }
+
     async fn snapshot(&self) -> Result<RuntimeSnapshot, RuntimeError> {
         self.call("DistConnectorRuntimeService::snapshot", ())
     }
@@ -496,6 +562,14 @@ impl DistGatewayCoreService for Script {
         command: AdmitTaskCommand,
     ) -> Result<CoreAdmission, DistGatewayCoreError> {
         self.call("DistGatewayCoreService::admit", (scope, command))
+    }
+
+    async fn session_target(
+        &self,
+        scope: &TaskScope,
+        sid: &Sid,
+    ) -> Result<SessionTarget, DistGatewayCoreError> {
+        self.call("DistGatewayCoreService::session_target", (scope, sid))
     }
 
     async fn restore_task(

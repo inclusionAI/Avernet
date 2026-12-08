@@ -25,9 +25,11 @@ function removeSessionAndFixSelection(
 export function useSessionMutations(
   applyMapUpdate: (fn: (cur: Record<string, SessionView[]>) => Record<string, SessionView[]>) => void,
   selectSession: (id: string | null) => void,
+  refreshGroups?: () => Promise<void>,
 ) {
   const deleteSession = useCallback(
     async (sessionId: string): Promise<boolean> => {
+      const identityId = useWorkspaceStore.getState().activeIdentityId;
       const res = await sessionService.deleteSession(sessionId);
       if (!res.ok) {
         toast.error(res.error.friendlyMessage);
@@ -37,9 +39,14 @@ export function useSessionMutations(
       markSessionGone(sessionId);
       removeSessionAndFixSelection(applyMapUpdate, selectSession, sessionId);
       toast.success('会话已删除');
+      // 让服务端按当前角色重新计算临时会话群目录，不用本地分页或筛选结果推断。
+      const current = useWorkspaceStore.getState();
+      if (current.activeIdentityId === identityId && current.membership === 'session_only') {
+        await refreshGroups?.();
+      }
       return true;
     },
-    [applyMapUpdate, selectSession],
+    [applyMapUpdate, selectSession, refreshGroups],
   );
 
   const leaveSession = useCallback(

@@ -17,6 +17,7 @@ from engine.community.plugins.dws_hosting.executions import (
     SqliteHostingExecutionStore as Executions,
 )
 from engine.community.plugins.dws_hosting.state import SqliteHostingStateStore as State
+from engine.community.plugins.dws_hosting.expiry import expire_turn
 
 FINAL = {"sent", "accepted", "manual", "cancelled"}
 
@@ -137,6 +138,8 @@ class SqliteHostingOutbox:
                 if execution.state in {"manual", "resolved", "cancelled"}:
                     db.execute("UPDATE batches SET state='completed' WHERE batch_id=?", (turn_id,))
                 return None
+            if expire_turn(db, binding_id, turn_id, now_ms):
+                return None
             turn = Turn.model_validate_json(
                 State._turn_row(db, binding_id, turn_id)["snapshot_json"]
             )
@@ -241,6 +244,8 @@ class SqliteHostingOutbox:
             ).fetchall()
             for row in rows:
                 if row["state"] == "queued":
+                    if expire_turn(db, binding_id, row["turn_id"], now_ms):
+                        continue
                     if not self._allowed(db, binding_id, row["turn_id"], now_ms):
                         self._finish(db, row, "cancelled", "control_revoked", now_ms)
                         continue
@@ -286,6 +291,8 @@ class SqliteHostingOutbox:
                 or row["claim_id"] != claim.claim_id
                 or row["lease_until_ms"] <= now_ms
             ):
+                return None
+            if expire_turn(db, row["binding_id"], row["turn_id"], now_ms):
                 return None
             if not self._allowed(db, row["binding_id"], row["turn_id"], now_ms):
                 self._finish(db, row, "cancelled", "control_revoked", now_ms)

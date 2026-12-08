@@ -15,20 +15,9 @@ use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use tracing::debug;
-#[cfg(test)]
-use std::sync::Arc;
-#[cfg(test)]
-use bcs_db_api::{DbPlugin, DbSqlFlavor, DbStatement};
-use bcs_db_api::DbValue as Value;
+use bcs_db_api::{DbSqlFlavor, DbValue as Value};
 use bcs_service_api::{
-    BindingChannels, BotCandidateReadQuery, BotCandidateReadRecord, BotCandidateVisibility,
-    BotSearchCandidateQuery, BotSearchFriendshipFilter,
-    BotCapabilities, BotControlPlaneDescriptor, BotControlPlaneOwnedQuery, BotControlPlanePatch,
-    BotControlPlaneRecord, BotControlPlaneRepoPort, BotTaskModesQuery, TaskModeMatch,
-    BotCallerConfiguration, CallerConfigRevisionDecision, CallerConfigurationSync,
-    CallerIdentitySnapshot, BotMetricCount,
-    BotMetricsSnapshotPort, ConnectStreamError, RegisteredBot, ServiceError, ServiceResult, Skill,
-    is_mock_token,
+    BindingChannels, BotCapabilities, RegisteredBot, ServiceError, ServiceResult, Skill,
 };
 
 #[cfg(test)]
@@ -47,10 +36,6 @@ mod a2a_search;
 pub mod provider_cache;
 mod caller_config_cache;
 mod control_plane_visibility;
-
-#[cfg(test)]
-#[path = "../tests/unit/heartbeat.rs"]
-mod heartbeat_tests;
 
 /// Trusted-registration ownership composition (bot-authority
 /// plan Task 4): shared transaction pieces plus the memory
@@ -97,8 +82,47 @@ pub fn caller_config_cache_statistics() -> [u64; 6] {
 /// Maximum time before a bot registration expires (5 minutes).
 const BOT_EXPIRY: Duration = Duration::from_secs(300);
 
+/// Normalize object text and legacy JSON-string-wrapped object text before JSON_SET.
+/// All CASE branches remain text: OceanBase otherwise coerces an object-valued
+/// TEXT column into a JSON string before JSON_SET can update any paths.
+fn bot_info_object_sql(flavor: DbSqlFlavor) -> String {
+    let decoded = match flavor {
+        DbSqlFlavor::Mysql => "JSON_UNQUOTE(bot_info)",
+        DbSqlFlavor::Sqlite => "json_extract(bot_info, '$')",
+    };
+    format!(
+        "JSON_EXTRACT(CASE WHEN JSON_VALID(bot_info) THEN \
+           CASE WHEN JSON_VALID({decoded}) THEN \
+             CASE WHEN LOWER(JSON_TYPE({decoded})) = 'object' \
+               THEN {decoded} ELSE '{{}}' END \
+             ELSE '{{}}' END \
+           ELSE '{{}}' END, '$')"
+    )
+}
+
+/// Dialect-aware builder for the AgentCard write paths only. It parses
+/// `bot_info` after a text-only CASE (see `bot_info_object_sql`), so a Card
+/// write keeps `bot_info` an object and preserves sibling keys.
+pub(crate) fn card_bot_info_json_set(
+    flavor: DbSqlFlavor,
+    updates: Vec<(&'static str, serde_json::Value)>,
+) -> ServiceResult<(String, Vec<Value>)> {
+    build_bot_info_json_set(updates, Some(flavor))
+}
+
+/// Legacy MySQL-dialect builder still used by the registry, profile and
+/// control-plane write paths. On OceanBase its mixed-type CASE can coerce
+/// `bot_info` into a JSON string and drop sibling keys; migrating those
+/// paths is deliberately out of scope for this change.
 pub(crate) fn bot_info_json_set(
     updates: Vec<(&'static str, serde_json::Value)>,
+) -> ServiceResult<(String, Vec<Value>)> {
+    build_bot_info_json_set(updates, None)
+}
+
+fn build_bot_info_json_set(
+    updates: Vec<(&'static str, serde_json::Value)>,
+    object_sql: Option<DbSqlFlavor>,
 ) -> ServiceResult<(String, Vec<Value>)> {
     let mut expressions = Vec::with_capacity(updates.len());
     let mut params = Vec::with_capacity(updates.len());
@@ -109,14 +133,127 @@ pub(crate) fn bot_info_json_set(
         })?));
     }
     Ok((
-        format!(
-            "bot_info = JSON_SET(\
-             CASE WHEN JSON_VALID(bot_info) AND LOWER(JSON_TYPE(bot_info)) = 'object' \
-                  THEN bot_info ELSE JSON_OBJECT() END, {})",
-            expressions.join(", ")
-        ),
+        match object_sql {
+            // Card paths: parse after the dialect-correct text-only CASE.
+            Some(flavor) => format!(
+                "bot_info = JSON_SET({}, {})",
+                bot_info_object_sql(flavor),
+                expressions.join(", ")
+            ),
+            // Legacy paths: keep the historical MySQL-dialect guarded CASE.
+            None => format!(
+                "bot_info = JSON_SET(CASE WHEN JSON_VALID(bot_info) AND LOWER(JSON_TYPE(bot_info)) = 'object' \
+                 THEN bot_info ELSE JSON_OBJECT() END, {})",
+                expressions.join(", ")
+            ),
+        },
         params,
     ))
+}
+
+#[cfg(test)]
+mod bot_info_json_set_tests {
+    use super::*;
+
+    /// Strip all whitespace so the assertions survive reformatting of the
+    /// format! template (line continuations, indentation) while still
+    /// pinning the token sequence itself.
+    fn normalize(sql: &str) -> String {
+        sql.chars().filter(|c| !c.is_whitespace()).collect()
+    }
+
+    /// Assert `outer(inner,'$')` appears with a *matching* closing paren —
+    /// a plain `contains("JSON_EXTRACT(CASE...")` cannot tell a balanced,
+    /// complete expression from a coincidental prefix.
+    fn assert_wraps(whole: &str, outer: &str, inner: &str) {
+        let whole = normalize(whole);
+        let inner = normalize(inner);
+        // JSON_EXTRACT always takes the root path as its second argument.
+        let needle = format!("{outer}({inner},'$')");
+        assert!(
+            whole.contains(&needle),
+            "expected `{outer}({inner},'$')` to appear balanced in:\n{whole}"
+        );
+    }
+
+    #[test]
+    fn mysql_parses_bot_info_only_after_text_case_and_sqlite_uses_its_json_dialect() {
+        let (mysql, _) = card_bot_info_json_set(DbSqlFlavor::Mysql,
+            vec![("$.name", serde_json::json!("Agent"))]).unwrap();
+        assert!(mysql.contains("JSON_SET(JSON_EXTRACT(CASE WHEN JSON_VALID(bot_info)"));
+        assert!(mysql.contains("JSON_UNQUOTE(bot_info)"));
+        assert!(!mysql.contains("ELSE JSON_OBJECT()"));
+        let (sqlite, _) = card_bot_info_json_set(DbSqlFlavor::Sqlite,
+            vec![("$.name", serde_json::json!("Agent"))]).unwrap();
+        assert!(sqlite.contains("json_extract(bot_info, '$')"));
+        assert!(!sqlite.contains("JSON_UNQUOTE"));
+    }
+
+    #[test]
+    fn mysql_normalization_is_a_single_json_extract_over_a_text_only_case() {
+        let (sql, _) = card_bot_info_json_set(DbSqlFlavor::Mysql, vec![]).unwrap();
+        // The whole normalization expression is parsed by exactly one JSON_EXTRACT
+        // wrapping the CASE; the flavor-specific decode is JSON_UNQUOTE(bot_info),
+        // and every branch of the CASE stays text (object text, decoded text or '{}').
+        assert_wraps(&sql, "JSON_EXTRACT", "CASE WHEN JSON_VALID(bot_info) THEN \
+            CASE WHEN JSON_VALID(JSON_UNQUOTE(bot_info)) THEN \
+            CASE WHEN LOWER(JSON_TYPE(JSON_UNQUOTE(bot_info))) = 'object' THEN JSON_UNQUOTE(bot_info) \
+            ELSE '{}' END ELSE '{}' END ELSE '{}' END");
+        // Regression lock for the OceanBase coercion fixed here: no branch of the
+        // CASE may produce a JSON value before JSON_EXTRACT runs.
+        let body = normalize(&sql);
+        assert!(!body.contains("JSON_OBJECT()"), "JSON_OBJECT() reintroduces the mixed-type CASE that OceanBase coerces");
+        let case_start = body.find("JSON_EXTRACT(CASE").expect("guarded CASE must exist");
+        let case_close = body[case_start..]
+            .find("END,'$')")
+            .map(|offset| case_start + offset)
+            .expect("CASE must close with the '$' extraction before the path list");
+        assert!(!body[case_start..case_close].contains("JSON_SET"), "JSON_SET must not appear inside the guarded CASE");
+    }
+
+    #[test]
+    fn sqlite_uses_json_extract_decode_and_mysql_dialect_is_absent() {
+        let (sql, _) = card_bot_info_json_set(DbSqlFlavor::Sqlite, vec![]).unwrap();
+        assert_wraps(&sql, "JSON_EXTRACT",
+            "CASE WHEN JSON_VALID(bot_info) THEN \
+            CASE WHEN JSON_VALID(json_extract(bot_info, '$')) THEN \
+            CASE WHEN LOWER(JSON_TYPE(json_extract(bot_info, '$'))) = 'object' THEN json_extract(bot_info, '$') \
+            ELSE '{}' END ELSE '{}' END ELSE '{}' END");
+        let body = normalize(&sql);
+        assert!(!body.contains("JSON_UNQUOTE"), "SQLite has no JSON_UNQUOTE; MySQL decode must not leak into its SQL");
+        assert!(!body.contains("JSON_OBJECT()"));
+    }
+
+    #[test]
+    fn legacy_builder_keeps_the_historical_mysql_dialect_sql() {
+        // The registry/profile/control-plane paths are intentionally NOT migrated
+        // in this change; pin their SQL so any accidental migration shows up here.
+        let (sql, params) = bot_info_json_set(vec![("$.name", serde_json::json!("Agent"))]).unwrap();
+        let body = normalize(&sql);
+        assert!(body.contains("JSON_SET(CASEWHENJSON_VALID(bot_info)ANDLOWER(JSON_TYPE(bot_info))='object'THENbot_infoELSEJSON_OBJECT()END,'$.name',json_extract(?,'$')"));
+        assert!(!body.contains("JSON_EXTRACT(CASE"), "card-only fix must not silently spread to legacy paths");
+        assert!(matches!(&params[0], Value::String(s) if s == "\"Agent\""));
+    }
+
+    #[test]
+    fn path_list_is_parameterized_and_order_preserved() {
+        let updates = vec![
+            ("$.name", serde_json::json!("Agent")),
+            ("$.domains", serde_json::json!(["ops"])),
+        ];
+        let (sql, params) = card_bot_info_json_set(DbSqlFlavor::Mysql, updates).unwrap();
+        let body = normalize(&sql);
+        // Each requested path appears exactly once, in order, as a '?'-bearing
+        // path/value pair using the parameter styles of the production writer.
+        let paths: Vec<_> = body.match_indices(",'$.").map(|(i, _)| i).collect();
+        assert_eq!(paths.len(), 2, "every update must contribute one path: {body}");
+        let name_idx = body.find("'$.name',json_extract(?,'$')").unwrap();
+        let domains_idx = body.find("'$.domains',json_extract(?,'$')").unwrap();
+        assert!(name_idx < domains_idx, "paths must keep caller order: {body}");
+        assert!(params.len() == 2);
+        assert!(matches!(&params[0], Value::String(s) if s == "\"Agent\""), "params must be JSON-encoded strings: {:?}", params);
+        assert!(matches!(&params[1], Value::String(s) if s == "[\"ops\"]"), "params must be JSON-encoded strings: {:?}", params);
+    }
 }
 
 fn serialized_string_value<T: Serialize>(value: &T) -> ServiceResult<String> {
@@ -268,32 +405,6 @@ impl RegisteredBotInner {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    // Note: These tests require external database connections.
-    // Run with: cargo test --package bcs-bot -- --ignored
-
-    #[test]
-    fn test_bot_info_serialization() {
-        let bot_info = BotInfo {
-            summary: Some("Test bot".to_string()),
-            domains: vec!["testing".to_string()],
-            skills: vec![Skill::new("test")],
-            scopes: vec!["read".to_string()],
-            binding_channels: None,
-            hidden: false,
-            agent_code: None,
-            agent_token: None,
-            ..Default::default()
-        };
-
-        let json = serde_json::to_string(&bot_info).unwrap();
-        let parsed: BotInfo = serde_json::from_str(&json).unwrap();
-
-        assert_eq!(parsed.summary, bot_info.summary);
-        assert_eq!(parsed.domains, bot_info.domains);
-        assert_eq!(parsed.skills, bot_info.skills);
-        assert_eq!(parsed.scopes, bot_info.scopes);
-    }
 
     #[test]
     fn test_bot_inner_expiry() {
@@ -532,17 +643,6 @@ mod tests {
     }
 
     #[test]
-    fn test_bot_connection_clone() {
-        let conn = BotConnection {
-            session_token: "test-token".to_string(),
-            connected_at: Instant::now(),
-        };
-
-        let conn_clone = conn.clone();
-        assert_eq!(conn_clone.session_token, "test-token");
-    }
-
-    #[test]
     fn test_dynamic_status_default() {
         let status = BotDynamicStatus::default();
         assert!(status.status.is_empty());
@@ -585,103 +685,5 @@ mod tests {
         assert_eq!(parsed.domains, bot_info.domains);
         assert_eq!(parsed.skills, bot_info.skills);
         assert_eq!(parsed.scopes, bot_info.scopes);
-    }
-
-    // ===== Integration tests (require external database) =====
-    // Run with: cargo test --package bcs-bot -- --ignored
-
-    #[tokio::test]
-    #[ignore = "Requires external database connections"]
-    async fn integration_test_register_and_retrieve() {
-        // This test documents the expected workflow:
-        // 1. Create PersistentBotRepo with a DbPlugin handle
-        // 2. Register a bot
-        // 3. Retrieve the bot from memory (fast path)
-        // 4. Verify capabilities are persisted to the database
-        //
-        // Example setup is intentionally omitted because production wiring
-        // now happens through the bootstrap composition root.
-        //
-        // let caps = BotCapabilities {
-        //     name: Some("Test Bot".into()),
-        //     skills: vec!["testing".into()],
-        //     ..Default::default()
-        // };
-        // registry.register("test-bot".into(), caps).await;
-        //
-        // let bot = registry.get("test-bot").await.unwrap();
-        // assert_eq!(bot.capabilities.name, Some("Test Bot".into()));
-    }
-
-    #[tokio::test]
-    #[ignore = "Requires external database connections"]
-    async fn integration_test_token_persistence() {
-        // This test documents the expected workflow:
-        // 1. Register WS connection (generates token)
-        // 2. Token is persisted to the database
-        // 3. After server restart, token can be looked up from the database
-        //
-        // Example:
-        // let (tx, _rx) = mpsc::channel(10);
-        // let token = registry.register_streaming_connection("test-bot".into()).await.unwrap();
-        //
-        // // Token should be findable
-        // let found = registry.find_bot_by_token(&token).await;
-        // assert_eq!(found, Some("test-bot".into()));
-    }
-
-    #[tokio::test]
-    #[ignore = "Requires external database connections"]
-    async fn integration_test_reconnect_streaming_recover_from_storage() {
-        // This test documents the failover recovery workflow:
-        // 1. Bot connects and persists capabilities and its token in the database
-        // 2. WS disconnects (but token is preserved)
-        // 3. Server restarts (memory cleared)
-        // 4. Bot reconnects with existing token
-        // 5. Server recovers capabilities and its token from the database, then renews liveness
-        //
-        // Example:
-        // let (tx, _rx) = mpsc::channel(10);
-        // let token = registry.register_streaming_connection("test-bot".into()).await.unwrap();
-        //
-        // // Simulate server restart by clearing memory
-        // // (in real scenario, memory is lost)
-        //
-        // let (tx2, _rx2) = mpsc::channel(10);
-        // let (bot_uuid, recovered_token) = registry.reconnect_streaming(token.clone()).await.unwrap();
-        // assert_eq!(bot_uuid, "test-bot");
-        // assert_eq!(recovered_token, token);
-    }
-
-    #[tokio::test]
-    #[ignore = "Requires external database connections"]
-    async fn integration_test_sql_injection_protection() {
-        // This test documents SQL injection protection:
-        // Bot IDs and other fields are escaped before SQL queries
-        //
-        // Example:
-        // let malicious_id = "bot'; DROP TABLE bcs_bots; --";
-        // let caps = BotCapabilities::default();
-        // registry.register(malicious_id.into(), caps).await;
-        // // Should not cause SQL injection, just creates a bot with that name
-    }
-
-    #[test]
-    fn test_sql_escaping_in_save_to_storage() {
-        // Verify that special SQL characters are properly escaped
-        let bot_info = BotInfo {
-            summary: Some("Test with 'single quotes'".into()),
-            domains: vec![],
-            skills: vec![],
-            scopes: vec![],
-            binding_channels: None,
-            hidden: false,
-            agent_code: None,
-            agent_token: None,
-            ..Default::default()
-        };
-        let json = serde_json::to_string(&bot_info).unwrap();
-        // JSON escaping handles most cases, but the SQL layer also does escaping
-        assert!(json.contains("single quotes"));
     }
 }

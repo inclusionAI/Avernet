@@ -2,15 +2,20 @@
 
 from __future__ import annotations
 
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import pytest
 
 from agentclaw.community.core.mcp.services.cli_passport_scope import (
     CliPassportScopeReconciler,
     build_passport_resource_scope,
+    passport_grants_match,
 )
 from agentclaw.community.core.mcp.services._defaults import get_default_cli_items
+
+from agentclaw.community.plugins.community.passport import SelfIssuedPassportPlugin
+from agentclaw.community.plugins.local.passport import LocalPassportPlugin
+from agentclaw.community.utils.avernet_tenant import avernet_tenant_scope
 
 
 class _Passport:
@@ -20,7 +25,7 @@ class _Passport:
     def query_agent_passport(self, bot_id: str, owner_id: str) -> dict:
         assert (bot_id, owner_id) == ("bot-1", "owner-1")
         return {
-            "clis": [{
+            "clis": self.updated["cli_items"] if self.updated is not None else [{
                 "cli_code": "dataphin",
                 "cli_name": "historical dataphin",
                 "cli_desc": "historical description",
@@ -29,8 +34,8 @@ class _Passport:
             "mcps": [{"mcp_code": "mcp.a", "identity_mode": "caller"}],
         }
 
-    def update_passport(self, **kwargs: object) -> None:
-        self.updated = kwargs
+    def update_cli_identity_to_agent_principal(self, *, bot_id, user_id, cli_items) -> None:
+        self.updated = {"bot_id": bot_id, "user_id": user_id, "cli_items": cli_items}
 
 
 class _IdentityRepository:
@@ -44,7 +49,7 @@ class _IdentityRepository:
 
 
 def test_bootstrap_merges_history_default_and_sparse_override_into_one_scope() -> None:
-    """Removing the MCP item or caller overlay must make this contract fail."""
+    """Bootstrap merges CLI defaults through the independent scope writer."""
     passport = _Passport()
     reconciler = CliPassportScopeReconciler(
         passport_plugin=passport,  # type: ignore[arg-type]
@@ -64,9 +69,9 @@ def test_bootstrap_merges_history_default_and_sparse_override_into_one_scope() -
     assert result.cli_codes == ("dataphin", "deepinsight-cli")
     assert result.updated is True
     assert passport.updated is not None
-    assert passport.updated["resource_scope"] == {
-        "mcp_codes": ["mcp.a"],
-        "mcp_items": [{"mcp_code": "mcp.a", "identity_mode": "caller"}],
+    assert passport.updated == {
+        "bot_id": "bot-1",
+        "user_id": "owner-1",
         "cli_items": [
             {
                 "cli_code": "dataphin",
@@ -100,7 +105,7 @@ def test_generalcc_bootstrap_retains_legacy_creation_clis_and_adds_yaml_clis() -
     passport = _Passport()
     passport.query_agent_passport = lambda _bot_id, _owner_id: {
         "mcps": [],
-        "clis": legacy_items,
+        "clis": passport.updated["cli_items"] if passport.updated is not None else legacy_items,
     }
     reconciler = CliPassportScopeReconciler(
         passport_plugin=passport,  # type: ignore[arg-type]
@@ -118,15 +123,15 @@ def test_generalcc_bootstrap_retains_legacy_creation_clis_and_adds_yaml_clis() -
     )
 
     legacy_codes = [item["cli_code"] for item in legacy_items]
-    assert result.cli_codes == (*legacy_codes, "dataphin", "deepinsight-cli")
+    assert result.cli_codes == (*legacy_codes, "dataphin", "deepinsight-cli", "AntCR")
     assert passport.updated is not None
     assert [
-        item["cli_code"] for item in passport.updated["resource_scope"]["cli_items"]
-    ] == [*legacy_codes, "dataphin", "deepinsight-cli"]
+        item["cli_code"] for item in passport.updated["cli_items"]
+    ] == [*legacy_codes, "dataphin", "deepinsight-cli", "AntCR"]
 
 
-def test_bootstrap_applies_mcp_sparse_identity_without_dropping_cli_snapshot() -> None:
-    """An MCP caller row still requires a complete, non-partial scope write."""
+def test_bootstrap_leaves_mcp_identity_to_the_mcp_writer() -> None:
+    """An MCP override does not trigger an independent CLI scope write."""
 
     class _McpOverrideRepository(_IdentityRepository):
         def list_draft_call_types(self, bot_pk: int, engine_type: str) -> dict[str, str]:
@@ -158,12 +163,8 @@ def test_bootstrap_applies_mcp_sparse_identity_without_dropping_cli_snapshot() -
     )
 
     assert result.cli_codes == ()
-    assert passport.updated is not None
-    assert passport.updated["resource_scope"] == {
-        "mcp_codes": ["mcp.a"],
-        "mcp_items": [{"mcp_code": "mcp.a", "identity_mode": "caller"}],
-        "cli_items": [],
-    }
+    assert result.updated is False
+    assert passport.updated is None
 
 
 def test_reconcile_query_failure_logs_error_type_without_passport_details() -> None:
@@ -198,7 +199,7 @@ def test_reconcile_update_failure_logs_scope_event_without_passport_details() ->
     """The overwrite failure is visible without leaking the external response."""
 
     class _UpdateFailingPassport(_Passport):
-        def update_passport(self, **kwargs: object) -> None:
+        def update_cli_identity_to_agent_principal(self, **kwargs: object) -> None:
             raise RuntimeError("passport-token-secret")
 
     reconciler = CliPassportScopeReconciler(
@@ -356,76 +357,112 @@ def _reconciler(passport: _Passport) -> CliPassportScopeReconciler:
     )
 
 
-def test_add_cli_writes_the_complete_scope_with_the_new_item() -> None:
-    """Adding one CLI must keep MCP identities, history and defaults intact."""
+def test_ensure_grants_merges_batch_and_preserves_existing_identities() -> None:
     passport = _Passport()
+    reconciler = _reconciler(passport)
 
-    result = _reconciler(passport).add_cli(
-        bot=_BOT,
-        item={
-            "cli_code": "yuque-cli",
-            "cli_name": "yuque-cli",
-            "cli_desc": "Yuque",
-            "identity_mode": "owner",
-        },
+    reconciler.ensure_cli_grants(bot=_BOT, items=[
+        {"cli_code": "dataphin", "identity_mode": "caller"},
+        {"cli_code": "yuque-cli", "cli_name": "yuque-cli", "identity_mode": "caller"},
+        {"cli_code": "deepinsight-cli"},
+    ])
+
+    assert passport.updated is not None
+    assert set(passport.updated) == {"bot_id", "user_id", "cli_items"}
+    assert [(item["cli_code"], item["identity_mode"]) for item in passport.updated["cli_items"]] == [
+        ("dataphin", "owner"), ("yuque-cli", "caller"), ("deepinsight-cli", "owner"),
+    ]
+    assert passport.query_agent_passport("bot-1", "owner-1")["mcps"] == [
+        {"mcp_code": "mcp.a", "identity_mode": "caller"},
+    ]
+
+
+def test_ensure_grants_rejects_an_acknowledged_write_that_does_not_persist() -> None:
+    class _DroppingPassport(_Passport):
+        def update_cli_identity_to_agent_principal(self, **kwargs: object) -> None:
+            pass
+
+    with pytest.raises(ValueError, match="missing from Passport"):
+        _reconciler(_DroppingPassport()).ensure_cli_grants(
+            bot=_BOT, items=[{"cli_code": "yuque-cli"}],
+        )
+
+
+@pytest.mark.parametrize("plugin", [SelfIssuedPassportPlugin, LocalPassportPlugin])
+def test_public_passport_implementations_round_trip_cli_scope_in_one_tenant(plugin):
+    passport = plugin()
+    cli_items = [{"cli_code": "example-cli", "identity_mode": "caller", "cli_name": None, "cli_desc": None}]
+    passport.update_cli_identity_to_agent_principal(bot_id="bot", user_id="owner", cli_items=cli_items)
+
+    assert passport.query_passport_clis("bot", "owner") == cli_items
+    assert passport.query_agent_passport("bot", "owner")["mcps"] == []
+    assert passport.query_passport_clis("bot", "other-owner") == []
+    with avernet_tenant_scope("other-tenant"):
+        assert passport.query_passport_clis("bot", "owner") == []
+    assert passport.query_passport_clis("bot", "owner") == cli_items
+
+
+def test_caller_grant_waits_for_an_in_progress_grant_write() -> None:
+    passport = _Passport()
+    cache = Mock()
+    cache.acquire_lock_strict.side_effect = [None, "lock-token"]
+    reconciler = CliPassportScopeReconciler(
+        passport_plugin=passport, identity_repository=_IdentityRepository(), grant_cache=cache,
     )
 
-    assert result.cli_codes == ("dataphin", "deepinsight-cli", "yuque-cli")
-    assert result.updated is True
-    assert passport.updated is not None
-    scope = passport.updated["resource_scope"]
-    assert scope["mcp_items"] == [{"mcp_code": "mcp.a", "identity_mode": "caller"}]
-    assert scope["cli_items"][0]["identity_mode"] == "caller"  # sparse override kept
-    assert scope["cli_items"][-1] == {
-        "cli_code": "yuque-cli",
-        "cli_name": "yuque-cli",
-        "cli_desc": "Yuque",
-        "identity_mode": "owner",
+    reconciler.ensure_cli_grants(
+        bot=_BOT, items=[{"cli_code": "dataphin", "identity_mode": "caller"}],
+        require_draft_identity=True,
+    )
+
+    assert passport.query_agent_passport("bot-1", "owner-1")["clis"][0]["identity_mode"] == "caller"
+    cache.release_lock.assert_called_once()
+
+
+def test_reconcile_waits_for_an_in_progress_grant_write() -> None:
+    passport = _Passport()
+    cache = Mock()
+    cache.acquire_lock_strict.side_effect = [None, "lock-token"]
+    reconciler = CliPassportScopeReconciler(
+        passport_plugin=passport,  # type: ignore[arg-type]
+        identity_repository=_IdentityRepository(),  # type: ignore[arg-type]
+        grant_cache=cache,
+    )
+
+    result = reconciler.reconcile(bot=_BOT)
+
+    assert result.updated
+    assert passport.query_agent_passport("bot-1", "owner-1")["clis"][0]["identity_mode"] == "caller"
+    assert cache.acquire_lock_strict.call_count == 2
+    cache.release_lock.assert_called_once()
+
+
+def test_ensure_grants_requires_a_snapshot_before_replacing_scope() -> None:
+    passport = _Passport()
+    passport.query_agent_passport = Mock(return_value=None)
+
+    with pytest.raises(ValueError, match="Passport scope is unavailable"):
+        _reconciler(passport).ensure_cli_grants(bot=_BOT, items=[{"cli_code": "example-cli"}])
+
+    assert passport.updated is None
+
+
+@pytest.mark.parametrize("target_identity", ["caller", "owner"])
+def test_grant_comparison_checks_execution_identity_and_ignores_order(target_identity):
+    current = {
+        "mcps": [
+            {"mcp_code": "mcp.a", "mcp_name": "Display name", "identity_mode": "caller"},
+            {"mcp_code": "mcp.b"},
+        ],
+        "clis": [],
     }
-
-
-def test_remove_cli_drops_only_the_target() -> None:
-    passport = _Passport()
-
-    result = _reconciler(passport).remove_cli(bot=_BOT, cli_code="dataphin")
-
-    assert result.cli_codes == ("deepinsight-cli",)
-    assert passport.updated is not None
-    scope = passport.updated["resource_scope"]
-    assert [item["cli_code"] for item in scope["cli_items"]] == ["deepinsight-cli"]
-    assert scope["mcp_codes"] == ["mcp.a"]
-
-
-def test_mutation_failure_propagates_and_is_logged_without_details() -> None:
-    class _UpdateFailingPassport(_Passport):
-        def update_passport(self, **kwargs: object) -> None:
-            raise RuntimeError("agentpass-secret-body")
-
-    with patch(
-        "agentclaw.community.core.mcp.services.cli_passport_scope.logger"
-    ) as logger:
-        with pytest.raises(RuntimeError):
-            _reconciler(_UpdateFailingPassport()).remove_cli(bot=_BOT, cli_code="dataphin")
-
-    logged = " ".join(str(call) for call in logger.method_calls)
-    assert "cli_passport_mutation_failed" in logged
-    assert "agentpass_cli_scope_update_failed" in logged
-    assert "agentpass-secret-body" not in logged
-
-
-def test_add_cli_of_an_ungranted_default_is_not_a_duplicate() -> None:
-    """``deepinsight-cli`` is an openclaw default the history lacks; adding it
-    explicitly must not hand the normalizer the same code twice."""
-    passport = _Passport()
-
-    result = _reconciler(passport).add_cli(
-        bot=_BOT,
-        item={
-            "cli_code": "deepinsight-cli",
-            "cli_name": "deepinsight-cli",
-            "cli_desc": "",
-            "identity_mode": "owner",
-        },
+    scope = build_passport_resource_scope(
+        current,
+        desired_mcp_items=[
+            {"mcp_code": "mcp.b", "identity_mode": "owner"},
+            {"mcp_code": "mcp.a", "identity_mode": "caller"},
+        ],
+        mcp_identity_modes={"mcp.a": target_identity},
     )
 
-    assert result.cli_codes == ("dataphin", "deepinsight-cli")
+    assert passport_grants_match(current, scope) is (target_identity == "caller")

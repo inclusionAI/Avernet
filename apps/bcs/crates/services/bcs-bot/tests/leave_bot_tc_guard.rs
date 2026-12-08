@@ -202,3 +202,113 @@ async fn suffix_mismatch_and_missing_creator_are_not_tc_origin() {
         .expect("a creator-less legacy record falls to the ordinary path");
     assert!(left.left);
 }
+
+#[tokio::test]
+async fn cold_registration_is_not_missing_and_creator_is_not_retirement_authority() {
+    use bcs_service_api::{
+        BotRepoPort, ServiceError,
+        types::bot_authority::{AuthorityActor, AuthorityMutation},
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let first = MemoryBotRepo::with_base_dir(dir.path().into());
+    first
+        .register_with_owner_and_token("offline".into(), Default::default(), "alice", "test-token")
+        .await
+        .unwrap();
+    drop(first);
+    let repo = Arc::new(MemoryBotRepo::with_base_dir(dir.path().into()));
+    repo.set_legacy_created_by_fallback(true);
+    let registry = Arc::new(BotCore::with_repo(repo.clone()));
+    let app = Bot::new(registry.clone())
+        .with_bot_core(registry)
+        .with_bot_authority(bcs_test_support::bot_authority::authority_hook_for(
+            repo.clone(),
+        ));
+    assert!(matches!(
+        app.leave_bot(delete_as(&app, "alice", "offline")).await,
+        Err(BotUseCaseError::Forbidden(_))
+    ));
+    let retire = |id: &str| AuthorityMutation {
+        actor: AuthorityActor::Human {
+            user_id: "alice".into(),
+        },
+        mutation_id: id.into(),
+    };
+    assert!(matches!(
+        repo.retire_with_authority("offline", retire("deny")).await,
+        Err(ServiceError::Forbidden(_))
+    ));
+    assert!(matches!(
+        repo.retire_with_authority("missing", retire("missing"))
+            .await,
+        Err(ServiceError::BotNotFound(_))
+    ));
+    assert!(
+        repo.try_get_for_delivery("offline")
+            .await
+            .unwrap()
+            .is_some()
+    );
+}
+
+#[tokio::test]
+async fn restored_current_authority_can_retire_without_a_live_connection() {
+    use bcs_service_api::core::registry::TrustedBotRegistration;
+    use bcs_service_api::{
+        BotRepoPort,
+        types::bot_authority::{AuthorityActor, AuthorityMutation, OwnershipInitialization},
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let repo = Arc::new(MemoryBotRepo::with_base_dir(dir.path().into()));
+    let first = BotCore::with_repo(repo.clone());
+    let registration = first
+        .register_with_ownership(TrustedBotRegistration {
+            capabilities: BotCapabilities {
+                name: Some("Offline Bot".into()),
+                ..Default::default()
+            },
+            initialization: OwnershipInitialization {
+                owner_user_id: "alice".into(),
+                initial_manager_user_ids: Vec::new(),
+                mutation: AuthorityMutation {
+                    mutation_id: "register".into(),
+                    actor: AuthorityActor::Human {
+                        user_id: "alice".into(),
+                    },
+                },
+            },
+        })
+        .await
+        .unwrap();
+    let id = registration.bot_uuid;
+    let authority = repo.authority_state().read().await.clone();
+    drop((first, repo));
+    let cold = Arc::new(MemoryBotRepo::with_base_dir(dir.path().into()));
+    // Simulate an independently restored authority snapshot; the Bot profile is
+    // still disk-only. No owner or manager is inferred from that profile.
+    *cold.authority_state().write().await = authority;
+    cold.ensure_human_actor("alice", "Alice").await.unwrap();
+    let registry = Arc::new(BotCore::with_repo(cold.clone()));
+    let app = Bot::new(registry.clone())
+        .with_bot_core(registry)
+        .with_bot_authority(bcs_test_support::bot_authority::authority_hook_for(
+            cold.clone(),
+        ));
+    use bcs_service_api::port::repo::BotAuthorityRepoPort;
+    assert_eq!(cold.ownership(&id).await.unwrap().owner_user_id, "alice");
+    let owners = cold.ownerships_for(std::slice::from_ref(&id)).await.unwrap();
+    assert_eq!(owners[0].as_ref().unwrap().owner_user_id, "alice");
+    assert!(cold.get(&id).await.is_none());
+    assert!(matches!(
+        app.leave_bot(delete_as(&app, "eve", &id)).await,
+        Err(BotUseCaseError::Forbidden(_))
+    ));
+    assert!(
+        app.leave_bot(delete_as(&app, "alice", &id))
+            .await
+            .unwrap()
+            .left
+    );
+    let next = MemoryBotRepo::with_base_dir(dir.path().into());
+    assert!(next.try_get_for_delivery(&id).await.unwrap().is_none());
+}

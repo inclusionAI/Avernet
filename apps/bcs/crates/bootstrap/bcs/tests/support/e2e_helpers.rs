@@ -11,7 +11,7 @@
 
 #![allow(dead_code)]
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::Duration;
 
@@ -110,6 +110,15 @@ impl ProcessManager {
             "bind": "127.0.0.1",
             "port": port,
             "bots_base_dir": data_dir.to_str().unwrap_or(""),
+            // The explicit `[api.auth]` gateway-only chain, matching the
+            // in-process fixtures. The child resolves the logical secret from
+            // its `BCS_SECRET_` env backend (paired env below).
+            "api": {
+                "auth": {
+                    "chain": ["gateway"],
+                    "gateway": { "signing_key_secret": "bcs-api-principal-signing-key" }
+                }
+            },
             // Same strict-posture default as the in-process test
             // servers (helpers/mod.rs): suites keep proving strict
             // denies; the migration-window shim opts in per-suite.
@@ -135,12 +144,28 @@ impl ProcessManager {
         }
         let config_file = configs_dir.join("bcs-config.json");
         std::fs::write(&config_file, serde_json::to_string_pretty(&config_content)?)?;
+        // Config loading requires the catalog label policy file in the
+        // selected config directory; stage the repository dictionary.
+        let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        let policy_src = manifest_dir
+            .parent()
+            .and_then(Path::parent)
+            .and_then(Path::parent)
+            .map(|root| root.join("configs/catalog-labels.toml"))
+            .expect("bcs root from CARGO_MANIFEST_DIR");
+        std::fs::copy(&policy_src, configs_dir.join("catalog-labels.toml"))?;
 
         let mut cmd = Command::new(&bcs_bin);
         cmd.arg("-c").arg(&configs_dir)
             .env("BCS_DATA_DIR", data_dir)
             .env(
                 "AVERNET_SECRET_PRINCIPAL_SIGNING_KEY_VALUE",
+                TEST_GATEWAY_PRINCIPAL_SIGNING_KEY,
+            )
+            // The explicit gateway fixture references the logical secret; the
+            // `BCS_SECRET_` env backend resolves it from this paired alias.
+            .env(
+                "BCS_SECRET_BCS_API_PRINCIPAL_SIGNING_KEY",
                 TEST_GATEWAY_PRINCIPAL_SIGNING_KEY,
             )
             .env(

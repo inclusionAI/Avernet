@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+
 from datetime import datetime
 from typing import Literal, NotRequired, TypedDict
 
@@ -214,6 +215,7 @@ class SpaceSkillQueryRecord(TypedDict):
 
 
 class SpaceSkillReadRecord(TypedDict):
+    draft_publication_error_code: str | None
     id: int
     skill_uuid: str
     name: str
@@ -305,3 +307,10 @@ class ConsumableSpaceSkillRecord(TypedDict):
     version_ordinal: int
     sc_version_number: str
     published_at: datetime
+
+
+class LocalSkillDeletionCandidate(TypedDict):
+    name: str
+    git_path: str
+    retained_by_apply: bool
+    blockers: dict[str, int]

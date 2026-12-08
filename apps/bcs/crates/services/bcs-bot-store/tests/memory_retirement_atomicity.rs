@@ -280,3 +280,17 @@ async fn memory_retirement_of_version0_runtime_keeps_working() {
         .count();
     assert_eq!(audits, 1, "exactly one retire audit row");
 }
+
+#[tokio::test]
+async fn only_authorized_retirement_revokes_the_offline_registration() {
+    let dir = tempfile::tempdir().unwrap();
+    let repo = MemoryBotRepo::with_base_dir(dir.path().into());
+    let id = "owned-offline";
+    seed_owned_bot(&repo, id, "owner").await;
+    repo.save_to_storage(id, &BotCapabilities::default()).await.unwrap();
+    let cold = MemoryBotRepo::with_base_dir(dir.path().into());
+    assert!(repo.retire_with_authority(id, mutation("deny", human_operator("other"))).await.is_err());
+    assert!(cold.try_get_for_delivery(id).await.unwrap().is_some());
+    assert!(repo.retire_with_authority(id, mutation("retire", human_operator("owner"))).await.unwrap());
+    assert!(cold.try_get_for_delivery(id).await.unwrap().is_none());
+}

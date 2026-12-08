@@ -25,11 +25,23 @@ from agentclaw.community.core.skill_center.errors import (
     LocalSkillTooLargeError,
     SkillAssetInUseError,
     SkillOfflineBlockedError,
+    SkillSetControlPlaneConflictError,
+)
+from agentclaw.community.core.task.todos.errors import (
+    TodoSourceAlreadyImportedError,
 )
 
 
 def error_data(exc: Exception) -> object | None:
     """Return caller-actionable error data for explicitly admitted types."""
+    if isinstance(exc, SkillSetControlPlaneConflictError) and exc.cli_owner is not None:
+        return {
+            "owning_skill_set_id": str(exc.cli_owner.id),
+            "skill_set_name": exc.cli_owner.name,
+            "skill_set_is_active": exc.cli_owner.is_active,
+        }
+    if isinstance(exc, TodoSourceAlreadyImportedError):
+        return {"existing_todo_id": exc.existing_todo_id}
     if isinstance(exc, LocalSkillInvalidPackageError):
         reasons = {
             "invalid_package",

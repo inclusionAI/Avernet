@@ -10,9 +10,10 @@ from __future__ import annotations
 
 from contextvars import ContextVar
 from copy import deepcopy
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Callable
 from agentclaw.community.utils.avernet_tenant import get_current_avernet_tenant
+from agentclaw.community.core.bot_management.engines.restart_contract import BLOCKING, journal as recycle_journal
 
 KEY = "coding_restart"
 TASK_TYPE = "aicoding.bot.restart"
@@ -135,6 +136,38 @@ class RestartSuperseded(RuntimeError):
     """This delivery no longer owns the journal; it must not issue side effects."""
 
 
+class RestartTargetChanged(RuntimeError):
+    """Guarded restart preconditions changed before provider mutation."""
+
+    reason = "target_changed"
+
+
+_UNSET = object()
+
+
+def is_guarded_target_active(
+    bot: Any, *, required_binding_id: int | None, binding: Any = _UNSET
+) -> bool:
+    """Return whether a Bot (and optional binding) still meets active recovery preconditions."""
+    if required_binding_id is None:
+        return True
+    if not isinstance(bot, dict) or (
+        bot.get("bot_type") not in {"personal", "service"}
+        or bot.get("binding_id") != required_binding_id
+        or bot.get("status") != "ACTIVE"
+        or recycle_journal(bot).get("phase") in BLOCKING
+    ):
+        return False
+    if binding is _UNSET:
+        return True
+    status = (
+        binding.get("status")
+        if isinstance(binding, dict)
+        else getattr(binding, "status", None)
+    )
+    return status == "ACTIVE"
+
+
 @dataclass
 class RestartState:
     repository: Any
@@ -215,9 +248,13 @@ class RestartState:
                 raise RestartSuperseded("A newer restart owns this Bot")
             matches = (
                 supports(bot)
+                and recycle_journal(bot).get("phase") not in BLOCKING
                 and bot.get("active_engine") == payload["engine"]
                 and bot.get("binding_id") == payload["binding_id"]
                 and bot.get("status") == payload["previous_status"]
+                and is_guarded_target_active(
+                    bot, required_binding_id=payload.get("require_active_binding_id")
+                )
             )
             record = {
                 "operation_id": self.operation_id,
@@ -303,6 +340,16 @@ class RestartExecution:
     def operation_id(self) -> str:
         return self.state.operation_id
 
+    @property
+    def required_active_binding_id(self) -> int | None:
+        return self.payload.get("require_active_binding_id")
+
+    def assert_active_bot(self, bot: dict) -> None:
+        if not is_guarded_target_active(
+            bot, required_binding_id=self.required_active_binding_id
+        ):
+            raise RestartTargetChanged("重启目标或状态已变化，禁止替换")
+
     def check_target(self, ctx, binding_id) -> None:
         bot = self.state.read()
         record = journal(bot)
@@ -311,6 +358,7 @@ class RestartExecution:
             or record.get("phase") != "BACKING_UP"
         ):
             raise RestartSuperseded("Restart no longer owns backup")
+        self.assert_active_bot(bot)
         if (
             ctx.bot_id != self.state.bot_id
             or ctx.owner_id != self.state.owner_id
@@ -329,6 +377,7 @@ class RestartExecution:
         if time.time() - self.payload["started_at"] >= BUSINESS_TIMEOUT:
             raise TimeoutError("Restart deadline elapsed before mutation")
         bot = self.state.read()
+        self.assert_active_bot(bot)
         if (
             bot.get("binding_id") != self.payload["binding_id"]
             or bot.get("active_engine") != self.payload["engine"]
@@ -347,3 +396,72 @@ class RestartExecution:
 current_restart: ContextVar[RestartExecution | None] = ContextVar(
     "coding_restart", default=None
 )
+
+
+class BackupPersistenceError(RuntimeError):
+    """Saving backup policy/evidence failed; never downgrade this to best effort."""
+
+
+@dataclass
+class BackupOperation:
+    operation_id: str
+    started_at: float
+    confirmed: set[str] = field(default_factory=set)
+    persist: Callable[..., None] = lambda **changes: None
+
+    def confirm(self, target: str) -> None:
+        if target not in self.confirmed:
+            confirmed = self.confirmed | {target}
+            self._save(fastdisk_targets=sorted(confirmed))
+            self.confirmed = confirmed
+
+    def warn(self) -> None:
+        self._save(
+            warning={
+                "code": "BACKUP_FAILED_CONTINUE",
+                "message": "备份失败，按配置继续回收，存在数据丢失风险",
+            }
+        )
+
+    def _save(self, **changes) -> None:
+        try:
+            self.persist(**changes)
+        except Exception as exc:
+            raise BackupPersistenceError("Backup state could not be saved") from exc
+
+
+current_backup: ContextVar[BackupOperation | None] = ContextVar(
+    "durable_backup", default=None
+)
+
+
+def backup_operation_type() -> str:
+    return "recycle" if current_backup.get() is not None else "restart"
+
+
+def backup_deadline(
+    *, started, ordinary_budget, fastdisk_budget, required, strict_deadline
+):
+    import time
+
+    backup, execution = current_backup.get(), current_restart.get()
+    first_started = (
+        backup.started_at
+        if backup is not None
+        else execution.payload["started_at"]
+        if execution is not None
+        else time.time()
+    )
+    remaining = (
+        BACKUP_TIMEOUT - (time.time() - first_started)
+        if backup is not None or execution is not None
+        else ordinary_budget
+    )
+    deadline = started + remaining
+    if required:
+        deadline = min(
+            deadline,
+            started + fastdisk_budget - (time.time() - first_started),
+            strict_deadline if strict_deadline is not None else float("inf"),
+        )
+    return deadline

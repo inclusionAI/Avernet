@@ -8,9 +8,9 @@ use serde_json::json;
 
 async fn database() -> Arc<LocalSqliteDbPlugin> {
     let db = Arc::new(LocalSqliteDbPlugin::new().unwrap());
-    db.execute(DbStatement::new("CREATE TABLE bcs_bots (bot_info TEXT DEFAULT '{}', bot_uuid TEXT NOT NULL, env TEXT NOT NULL, name TEXT, provider_id TEXT, provider_bot_ref TEXT, connection_mode TEXT, is_deleted INTEGER NOT NULL DEFAULT 0, gmt_modified TEXT DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY (bot_uuid, env))")).await.unwrap();
+    db.execute(DbStatement::new("CREATE TABLE bcs_bots (bot_info TEXT DEFAULT '{}', bot_uuid TEXT NOT NULL, env TEXT NOT NULL, name TEXT, provider_id TEXT, provider_bot_ref TEXT, connection_mode TEXT, is_deleted INTEGER NOT NULL DEFAULT 0, gmt_modified TEXT DEFAULT CURRENT_TIMESTAMP, visibility TEXT NOT NULL DEFAULT 'public', status TEXT NOT NULL DEFAULT 'online', user_visibility TEXT NOT NULL DEFAULT 'protected', agent_code TEXT NULL, PRIMARY KEY (bot_uuid, env))")).await.unwrap();
     db.execute(DbStatement::new("INSERT INTO bcs_bots (bot_uuid,env,provider_id,provider_bot_ref,connection_mode,is_deleted) VALUES ('bot', 'test', 'provider', 'remote', 'gateway', 0), ('bot', 'other', 'provider', 'remote', 'gateway', 0), ('plugin', 'test', 'provider', 'plugin', 'plugin', 0)")).await.unwrap();
-    for sql in bcs_db_api::split_sql_statements(&[include_str!("../../../../migrations/sqlite/039_bot_a2a.sql")].concat()).into_iter() {
+    for sql in bcs_db_api::split_sql_statements(&[include_str!("../../../../migrations/sqlite/039_bot_a2a.sql"),"ALTER TABLE bcs_bots ADD COLUMN catalog_labels TEXT NULL;"].concat()).into_iter() {
         db.execute(DbStatement::new(sql)).await.unwrap();
     }
     db
@@ -18,9 +18,18 @@ async fn database() -> Arc<LocalSqliteDbPlugin> {
 
 fn record() -> A2aBotRecord {
     A2aBotRecord {
-        bot_uuid:"bot".into(), provider_id:"provider".into(), provider_bot_ref:"remote".into(),
-        agent_card_url:Some("https://example.org/a2a/remote/card".into()),
-        agent_card:json!({"name":"Agent", "supportedInterfaces":[{"url":"https://example.org/a2a/remote","protocolBinding":"HTTP+JSON","protocolVersion":"1.0"}], "skills":[{"id":"lookup", "name":"查询", "description":"完整说明", "futureField":{"nested":true}}]}), revision:1,}
+        catalog_labels: Default::default(),
+        bot_uuid: "bot".into(),
+        provider_id: "provider".into(),
+        provider_bot_ref: "remote".into(),
+        visibility: bcs_service_api::types::a2a_bot::A2aRegistrationVisibility::Protected,
+        status: bcs_service_api::ActorStatus::Online,
+        user_visibility: bcs_service_api::application::v1::UserVisibility::Protected,
+        agent_id: None,
+        agent_card_url: Some("https://example.org/a2a/remote/card".into()),
+        agent_card: json!({"name": "Agent", "supportedInterfaces": [{"url": "https://example.org/a2a/remote", "protocolBinding": "HTTP+JSON", "protocolVersion": "1.0"}], "skills": [{"id": "lookup", "name": "查询", "description": "完整说明", "futureField": {"nested": true}}]}),
+        revision: 1,
+    }
 }
 
 #[tokio::test]
@@ -45,11 +54,13 @@ async fn card_capabilities_are_synchronized_with_bot_info() {
     let first=record();
     assert!(store.compare_and_set(&first,0).await.unwrap());
     let info=stored_bot_info(&db,"bot").await;
+    // Every Card write rebuilds the Card-owned keys from the committed Card:
+    // fields the Card does not carry are cleared, never preserved from bot_info.
     assert_eq!(info["name"],"Agent");
-    assert_eq!(info["summary"],"Legacy summary");
+    assert_eq!(info["summary"],"");
     assert_eq!(info["domains"],json!([]));
     assert_eq!(info["skills"],json!([{"name":"lookup","description":"完整说明"}]));
-    assert_eq!(info["scopes"],json!(["legacy:read"]));
+    assert_eq!(info["scopes"],json!([]));
     assert_eq!(info["agent_code"],"legacy-agent");
 
     let mut second=record();second.revision=2;
@@ -79,11 +90,55 @@ async fn card_capabilities_are_synchronized_with_bot_info() {
     third.agent_card["skills"]=json!([{"id":"query","name":"Query","description":"Queries","tags":["billing"]}]);
     assert!(store.compare_and_set(&third,2).await.unwrap());
     let info=stored_bot_info(&db,"bot").await;
-    assert_eq!(info["summary"],"New card description");
-    assert_eq!(info["domains"],json!(["billing"]));
-    assert_eq!(info["skills"],json!([{"name":"query","description":"Queries"}]));
-    assert_eq!(info["scopes"],json!(["orders:read"]));
+    // Card fields are used verbatim: skill tags travel on the stored skill and
+    // never feed bot_info.domains; dropped Card fields clear their stored values.
+    assert_eq!(info["summary"],"");
+    assert_eq!(info["domains"],json!([]));
+    assert_eq!(info["skills"],json!([{"name":"query","description":"Queries","tags":["billing"]}]));
+    assert_eq!(info["scopes"],json!([]));
     assert_eq!(info["agent_code"],"legacy-agent");
+}
+
+#[tokio::test]
+async fn card_writes_keep_bot_info_as_an_object_and_preserve_other_owners_fields() {
+    for wrapped in [false, true] {
+        let db=database().await;
+        let original=json!({"agent_code":"keep-agent","future_private":{"nested":true},"summary":"old"}).to_string();
+        let stored=if wrapped {serde_json::to_string(&original).unwrap()} else {original};
+        db.execute(DbStatement::with_params("UPDATE bcs_bots SET bot_info=? WHERE env='test' AND bot_uuid='bot'",
+            vec![stored.into()])).await.unwrap();
+        let store=DbA2aBotStore::sqlite(db.clone(),"test".into());
+        let first=record();
+        assert!(store.compare_and_set(&first,0).await.unwrap());
+        for round in 0..3 {
+            let info=stored_bot_info(&db,"bot").await;
+            assert!(info.is_object(),"round {round} wrapped={wrapped}");
+            assert_eq!(info["agent_code"],"keep-agent");
+            assert_eq!(info["future_private"],json!({"nested":true}));
+            assert_eq!(info["name"],"Agent");
+            if round==0 {
+                store.synchronize_card_projection(&first).await.unwrap();
+            } else if round==1 {
+                let mut second=first.clone();second.revision=2;
+                second.agent_card["description"]=json!("updated description");
+                assert!(store.compare_and_set(&second,1).await.unwrap());
+            }
+        }
+    }
+}
+
+#[tokio::test]
+async fn card_write_replaces_non_object_bot_info_with_an_object() {
+    for raw in ["not-json", "null", "[]", "42", "true", "\"plain string\""] {
+        let db=database().await;
+        db.execute(DbStatement::with_params("UPDATE bcs_bots SET bot_info=? WHERE env='test' AND bot_uuid='bot'",
+            vec![raw.into()])).await.unwrap();
+        let store=DbA2aBotStore::sqlite(db.clone(),"test".into());
+        assert!(store.compare_and_set(&record(),0).await.unwrap());
+        let info=stored_bot_info(&db,"bot").await;
+        assert!(info.is_object(),"input={raw}");
+        assert_eq!(info["name"],"Agent");
+    }
 }
 
 #[tokio::test]
@@ -104,7 +159,7 @@ async fn stale_refresh_cannot_overwrite_card_or_management_metadata() {
 async fn unchanged_card_synchronize_is_not_reported_as_conflict() {
     let db = database().await;
     let store = DbA2aBotStore::sqlite(db.clone(), "test".into());
-    let mut current = record();
+    let current = record();
     assert!(store.compare_and_set(&current, 0).await.unwrap());
     let mut committed = current.clone();
     committed.revision = 2;
@@ -245,7 +300,7 @@ async fn source_key_lookup_is_exact_bounded_and_propagates_read_failures() {
     let mut value=record();
     value.agent_card["capabilities"]=json!({"extensions":[{"uri":SOURCE_AGENT_EXTENSION,"required":false,"params":{"party":"first_party"}}]});
     setup.compare_and_set(&value,0).await.unwrap();
-    let db=Arc::new(CountedDb {inner:inner.clone(),queries:AtomicUsize::new(0),fail:AtomicBool::new(false)});
+    let db=Arc::new(CountedDb {inner:inner.clone(),transactions:Default::default(),queries:AtomicUsize::new(0),fail:AtomicBool::new(false)});
     let store=DbA2aBotStore::sqlite(db.clone(),"test".into());
     assert_eq!(store.get_by_provider_ref("provider","remote").await.unwrap(),Some(value.clone()));
     assert_eq!(db.queries.swap(0,Ordering::SeqCst),1);
@@ -263,6 +318,7 @@ async fn source_key_lookup_is_exact_bounded_and_propagates_read_failures() {
 }
 
 struct CountedDb {
+    transactions:std::sync::Mutex<Vec<usize>>,
     inner:Arc<LocalSqliteDbPlugin>,
     queries:std::sync::atomic::AtomicUsize,
     fail:std::sync::atomic::AtomicBool,
@@ -275,7 +331,7 @@ impl DbPlugin for CountedDb {
         self.inner.query(statement).await
     }
     async fn execute(&self,statement:DbStatement)->bcs_db_api::DbResult<bcs_db_api::DbExecuteResult> {self.inner.execute(statement).await}
-    async fn transaction(&self,steps:Vec<bcs_db_api::DbTransactionStep>)->bcs_db_api::DbResult<Vec<bcs_db_api::DbTransactionStepResult>> {self.inner.transaction(steps).await}
+    async fn transaction(&self,steps:Vec<bcs_db_api::DbTransactionStep>)->bcs_db_api::DbResult<Vec<bcs_db_api::DbTransactionStepResult>> {self.transactions.lock().unwrap().push(steps.len());self.inner.transaction(steps).await}
     async fn health_check(&self)->bcs_db_api::DbResult<bcs_db_api::DbHealth> {self.inner.health_check().await}
 }
 
@@ -289,7 +345,7 @@ async fn refresh_and_availability_have_one_bounded_query_even_on_failure() {
         inner.execute(DbStatement::with_params("INSERT INTO bcs_bots (bot_uuid,env,provider_id,provider_bot_ref,connection_mode,agent_card,agent_card_url,agent_card_revision) VALUES (?,'test','provider',?,'gateway',?,?,1)",
             vec![format!("batch-{n:03}").into(),format!("remote-{n}").into(),record().agent_card.to_string().into(),"https://example.org/card".into()])).await.unwrap();
     }
-    let db=Arc::new(CountedDb {inner,queries:AtomicUsize::new(0),fail:AtomicBool::new(false)});
+    let db=Arc::new(CountedDb {inner,transactions:Default::default(),queries:AtomicUsize::new(0),fail:AtomicBool::new(false)});
     let store=DbA2aBotStore::sqlite(db.clone(),"test".into());
     assert_eq!(store.refreshable(None,u32::MAX).await.unwrap().len(),16);
     assert_eq!(db.queries.swap(0,Ordering::SeqCst),1);
@@ -387,4 +443,66 @@ async fn source_classification_can_be_removed_without_affecting_provider_identit
     assert_eq!(next.provider_bot_ref,saved.provider_bot_ref);
     assert_eq!(next.bot_uuid,saved.bot_uuid);
     assert_eq!(next.agent_card["capabilities"]["extensions"],json!([]));
+}
+
+#[tokio::test]
+async fn labels_have_constant_read_and_atomic_write_round_trips() {
+    use std::sync::atomic::{AtomicUsize,AtomicBool,Ordering};
+    let inner=database().await;
+    let db=Arc::new(CountedDb {inner,transactions:Default::default(),queries:AtomicUsize::new(0),fail:AtomicBool::new(false)});
+    let store=DbA2aBotStore::sqlite(db.clone(),"test".into());
+    for (revision,keys) in [(1,0),(2,1),(3,64)] {
+        let mut card=record();card.revision=revision;
+        let labels=(0..keys).map(|key|(format!("key-{key}"),vec!["value".to_string()])).collect::<std::collections::BTreeMap<_,_>>();
+        card.catalog_labels=serde_json::from_value(serde_json::to_value(labels).unwrap()).unwrap();
+        db.queries.store(0,Ordering::SeqCst);db.transactions.lock().unwrap().clear();
+        assert!(store.compare_and_set(&card,revision-1).await.unwrap());
+        assert_eq!(db.queries.load(Ordering::SeqCst),1);assert_eq!(*db.transactions.lock().unwrap(),vec![2]);
+        db.queries.store(0,Ordering::SeqCst);assert_eq!(store.get("bot").await.unwrap().unwrap().catalog_labels,card.catalog_labels);
+        assert_eq!(db.queries.load(Ordering::SeqCst),1);
+        db.queries.store(0,Ordering::SeqCst);assert_eq!(store.get_by_provider_ref("provider","remote").await.unwrap().unwrap().catalog_labels,card.catalog_labels);
+        assert_eq!(db.queries.load(Ordering::SeqCst),1);
+    }
+}
+
+#[tokio::test]
+async fn catalog_labels_accept_driver_bytes_without_relaxing_storage_validation() {
+    use bcs_db_api::DbValue;
+    let db = database().await;
+    let store = DbA2aBotStore::sqlite(db.clone(), "test".into());
+    assert!(store.compare_and_set(&record(), 0).await.unwrap());
+    let raw = r#"{"stage":["trial"],"region":["杭州","a"]}"#;
+    let labels: bcs_service_api::types::catalog_labels::CatalogLabels = serde_json::from_str(raw).unwrap();
+    // SQLite preserves BLOB parameters as DbValue::Bytes, matching the native
+    // MySQL JSON result shape without requiring a local database service.
+    for (stored, expected) in [
+        (DbValue::String(raw.into()), labels.clone()),
+        (DbValue::Bytes(raw.as_bytes().to_vec()), labels),
+        (DbValue::Null, Default::default()),
+    ] {
+        db.execute(DbStatement::with_params(
+            "UPDATE bcs_bots SET catalog_labels=? WHERE env='test' AND bot_uuid='bot'",
+            vec![stored],
+        )).await.unwrap();
+        assert_eq!(store.get("bot").await.unwrap().unwrap().catalog_labels, expected);
+        assert_eq!(store.get_by_provider_ref("provider", "remote").await.unwrap().unwrap().catalog_labels, expected);
+        assert_eq!(store.refreshable(None, 16).await.unwrap()[0].catalog_labels, expected);
+    }
+    for stored in [
+        DbValue::Bytes(vec![0xff]),
+        DbValue::Bytes(b"not-json".to_vec()),
+        DbValue::Bytes(b"null".to_vec()),
+        DbValue::Bytes(b"[]".to_vec()),
+        DbValue::Bytes(br#"{"stage":[]}"#.to_vec()),
+        DbValue::Bytes(br#"{"stage":["trial","trial"]}"#.to_vec()),
+        DbValue::I64(1),
+    ] {
+        db.execute(DbStatement::with_params(
+            "UPDATE bcs_bots SET catalog_labels=? WHERE env='test' AND bot_uuid='bot'",
+            vec![stored],
+        )).await.unwrap();
+        assert!(store.get("bot").await.is_err());
+        assert!(store.get_by_provider_ref("provider", "remote").await.is_err());
+        assert!(store.refreshable(None, 16).await.is_err());
+    }
 }

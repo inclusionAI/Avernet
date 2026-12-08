@@ -1,6 +1,8 @@
-//! Worker peer routes. Mount only behind authentication which installs the
-//! verified exact node/incarnation as an Instance extension. Body/header identity
-//! alone is never authentication; absent middleware identity is rejected.
+//! Worker peer routes. Mount only behind a host policy that binds an exact
+//! node/incarnation as an Instance extension. The host must authenticate the
+//! peer or restrict access to mutually trusted Workers before accepting a
+//! declared instance. Requests without a bound instance are rejected. The
+//! Connector's peer route lives in `bcs-dist-connector-http`.
 use axum::{
     Extension, Json, Router,
     extract::{DefaultBodyLimit, State},
@@ -84,3 +86,4 @@ async fn wake(
         .map(|_| StatusCode::NO_CONTENT)
         .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)
 }
+

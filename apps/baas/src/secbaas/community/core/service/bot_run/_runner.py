@@ -34,6 +34,7 @@ from secbaas.community.api.bot_runtime import (
     BotChatContext,
     MessageInfo,
     SessionInfo,
+    SessionRuntimeStatus,
 )
 from secbaas.community.api.sse import StreamChunk
 from secbaas.community.core.repository.bot_run import BotRunRecord, BotRunRepository
@@ -152,13 +153,15 @@ class BotRunner:
         metadata: dict[str, Any],
         message_id: str,
         attachments: list[Any] | None = None,
-    ) -> tuple[str, str]:
+    ) -> tuple[str, str | None]:
         """异步注入消息（不触发推理）
 
         DB-First：先入 DB，再创建 session，最后委托 dispatcher 异步注入。
 
         Returns:
-            Tuple of (message_id, session_id)
+            Tuple of (message_id, session_id | None)。幂等命中既有 run 但该
+            记录无可用 session（例如创建 session 前已失败）时返回 None，
+            不伪造空 session 的成功应答；由调用方按"未建立会话"处理。
         """
         metadata = normalize_caller_identity_metadata(metadata)
 
@@ -175,12 +178,18 @@ class BotRunner:
         existing_run = self._check_idempotency(run_id=message_id)
         if existing_run is not None:
             actual_session_id = extract_session_id_from_record(existing_run)
-            if actual_session_id is None:
-                actual_session_id = ""
-                logger.warning(
-                    "[runner.inject_message] actual session id is None, return empty"
-                )
-            return message_id, actual_session_id
+            if isinstance(actual_session_id, str) and actual_session_id.strip():
+                return message_id, actual_session_id
+            # The stored run carries no usable session (for example it failed
+            # before one was created). Report the miss instead of fabricating
+            # an empty-session success; callers treat None as "no session".
+            logger.warning(
+                "[runner.inject_message] existing run has no usable session: "
+                "run_id=%s status=%s",
+                message_id,
+                getattr(existing_run, "status", None),
+            )
+            return message_id, None
 
         # 2. DB-first: 入库（统一 caller token 剥离，原 metadata 只留内存链路）
         self._insert_run(
@@ -289,14 +298,16 @@ class BotRunner:
         message_id: str | None = None,
         callback: Any = None,
         attachments: list[Any] | None = None,
-    ) -> tuple[str, str]:
+    ) -> tuple[str, str | None]:
         """异步投递消息
 
         DB-First 流程：先入 DB（PENDING），再创建 session，
         最后委托 dispatcher 异步发送。
 
         Returns:
-            Tuple of (message_id, session_id)
+            Tuple of (message_id, session_id | None)。幂等命中既有 run 但该
+            记录无可用 session（例如创建 session 前已失败）时返回 None，
+            不伪造空 session 的成功应答；由调用方按"未建立会话"处理。
         """
         metadata = normalize_caller_identity_metadata(metadata)
 
@@ -321,12 +332,18 @@ class BotRunner:
         existing_run = self._check_idempotency(run_id=message_id)
         if existing_run is not None:
             actual_session_id = extract_session_id_from_record(existing_run)
-            if actual_session_id is None:
-                actual_session_id = ""
-                logger.warning(
-                    "[runner.deliver_message] actual session id is None, return  empty"
-                )
-            return message_id, actual_session_id
+            if isinstance(actual_session_id, str) and actual_session_id.strip():
+                return message_id, actual_session_id
+            # The stored run carries no usable session (for example it failed
+            # before one was created). Report the miss instead of fabricating
+            # an empty-session success; routers map None to a business error.
+            logger.warning(
+                "[runner.deliver_message] existing run has no usable session: "
+                "run_id=%s status=%s",
+                message_id,
+                getattr(existing_run, "status", None),
+            )
+            return message_id, None
 
         # 2. DB-first: 入库（统一 caller token 剥离，原 metadata 只留内存链路）
         self._insert_run(
@@ -628,6 +645,21 @@ class BotRunner:
 
         return await route.bot_service.get_messages(
             session_id=session.session_id,
+            binding_info=route.binding_info,
+            context=context,
+        )
+
+    async def get_session_runtime_status(
+        self,
+        *,
+        bot_id: str,
+        session_id: str,
+        context: BotChatContext,
+        metadata: dict[str, Any],
+    ) -> SessionRuntimeStatus:
+        route = await self._resolve_bot_route(bot_id, metadata)
+        return await route.bot_service.get_session_runtime_status(
+            session_id=session_id,
             binding_info=route.binding_info,
             context=context,
         )

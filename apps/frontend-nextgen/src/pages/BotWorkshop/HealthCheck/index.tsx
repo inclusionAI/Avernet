@@ -1,9 +1,10 @@
 import { history, useLocation } from '@umijs/max';
-import { RefreshCw } from 'lucide-react';
+import { Info, RefreshCw } from 'lucide-react';
 import React, { useEffect } from 'react';
 
 import { BotSubpageShell } from '@/components/BotWorkshop/BotSubpageShell';
 import { HealthCheckView } from '@/components/BotWorkshop/BotHealthCheckDrawer/HealthCheckView';
+import { PatchPreviewModal } from '@/components/BotWorkshop/BotHealthCheckDrawer/components/PatchPreviewModal';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Empty } from '@/components/ui/Empty';
@@ -94,6 +95,27 @@ const BotHealthCheckPage: React.FC = () => {
         </>
       }
     >
+      {/* 需求 2026120100121120499：「健康检查」升级为「智能进化」的常驻迁移通告，下线前不可关闭。 */}
+      <section
+        role="status"
+        className="mb-4 flex items-start gap-3 rounded-xl border border-primary/30 bg-primary/5 px-4 py-3"
+      >
+        <Info className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden />
+        <p className="m-0 text-sm leading-6 text-foreground">
+          「健康检查」已升级为
+          <a
+            className="mx-0.5 font-medium text-primary underline underline-offset-2 hover:text-primary/80"
+            href="/evolution-factory"
+            onClick={(e) => {
+              e.preventDefault();
+              history.push('/evolution-factory');
+            }}
+          >
+            「智能进化」
+          </a>
+          ，原「健康检查」功能将于 12 月 10 日下线，如有特殊需求，请联系平台方沟通。
+        </p>
+      </section>
       {healthCheck.loading && !healthCheck.summary ? (
         <div className="flex flex-col items-center justify-center py-20">
           <Spin tip="正在加载健康检查结果" />
@@ -128,9 +150,21 @@ const BotHealthCheckPage: React.FC = () => {
             loading={healthCheck.loading}
             checking={healthCheck.checking}
             onReDiagnose={healthCheck.runDiagnose}
+            onApplyPatch={healthCheck.openPatchFix}
+            onViewPatchHistory={healthCheck.openPatchFix}
+            applyingPatch={healthCheck.applying}
           />
         </div>
       )}
+
+      <PatchPreviewModal
+        request={healthCheck.patchFix}
+        draftNotice={healthCheck.draftNotice}
+        loading={healthCheck.previewLoading}
+        applying={healthCheck.applying}
+        onConfirm={healthCheck.confirmPatchFix}
+        onOpenChange={(open) => !open && healthCheck.closePatchFix()}
+      />
     </BotSubpageShell>
   );
 };

@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, expect, it, vi } from 'vitest'
 import ApprovalWorkbench from '../ApprovalWorkbench'
 
-const items = [{cardId:1,flowId:'flow-1',nodeId:'review',workflowId:'expense',workflowTitle:'费用审批',message:'请确认',approverIds:['00123'],status:'pending',personalStatus:'pending',actionability:'available',createdAt:'1970-01-01T00:01:40.000Z',approvalUrl:'/approval/1'}]
+const items = [{cardId:1,flowId:'flow-1',nodeId:'review',workflowId:'expense',workflowTitle:'费用审批',message:'请确认',approverIds:['00123'],status:'pending',personalStatus:'pending',actionability:'available',canAct:true,createdAt:'1970-01-01T00:01:40.000Z',approvalUrl:'/approval/1'}]
 afterEach(()=>{vi.unstubAllGlobals();vi.restoreAllMocks()})
 it('loads current user pending without restricting workflow and can switch to handled',async()=>{
  const fetcher=vi.fn().mockResolvedValue({ok:true,json:async()=>({items,nextCursor:null,scope:'all'})});vi.stubGlobal('fetch',fetcher)
@@ -89,7 +89,7 @@ it('approves an assigned task in the workbench and refreshes the list',async()=>
 })
 it('does not offer approval actions when the viewer is not an approver',async()=>{
  const detail={id:1,flowId:'flow-1',nodeId:'review',workflowId:'expense',workflowTitle:'费用审批',approvalType:null,message:'请确认',cardFields:[],approverIds:['00123'],approverNames:['审批人'],approvalPolicy:'any',approvedBy:[],rejectedBy:[],status:'pending',deliveryMode:'card-web',createdAt:100,resolvedAt:null,canAct:false}
- vi.stubGlobal('fetch',vi.fn(async (url:string)=>({ok:true,json:async()=>url.includes('/workbench/')?detail: url.includes('/search?')?{items,nextCursor:null,scope:'all'}:{items,nextCursor:null}})))
+ vi.stubGlobal('fetch',vi.fn(async (url:string)=>({ok:true,json:async()=>url.includes('/workbench/')?detail: url.includes('/search?')?{items:items.map(item=>({...item,canAct:false})),nextCursor:null,scope:'all'}:{items,nextCursor:null}})))
  render(<ApprovalWorkbench isAdmin/>);fireEvent.click(await screen.findByRole('button',{name:'启用管理员'}));fireEvent.click(await screen.findByRole('button',{name:'查看详情'}))
  await screen.findByText('请确认',{selector:'h3'});expect(screen.queryByRole('button',{name:'通过'})).not.toBeInTheDocument()
 })

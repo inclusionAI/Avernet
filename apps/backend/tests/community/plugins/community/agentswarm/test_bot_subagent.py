@@ -25,7 +25,7 @@ from agentclaw.community.core.agentswarm.domain.models import (
     TenantId,
 )
 from agentclaw.community.plugins.community.agentswarm.bot_subagent import (
-    AvernetSubagent,
+    AvernetSubagent, EvalExhausted, EvalTimedOut,
 )
 
 
@@ -80,6 +80,8 @@ class FakePlatform:
         self.chats: list[tuple[str, str]] = []
         self.session_keys: list[str | None] = []
         self.cancel_events: list[threading.Event | None] = []
+        self.continues: list[bool] = []
+        self.timeouts: list[float | None] = []
         self.deletes: list[str] = []
 
     def create_bot(self, *, spec, idempotency_key, owner_id=""):
@@ -95,12 +97,15 @@ class FakePlatform:
         return self.statuses[0]
 
     def chat(self, bot_id, message, owner_id="", session_key=None,
-             cancel_event=None, timeout_seconds=None, tenant=""):
+             cancel_event=None, timeout_seconds=None, tenant="",
+             continue_session=False, model=None):
         if self.fail_chat:
             raise RuntimeError("bot unreachable")
         self.chats.append((bot_id, message))
         self.session_keys.append(session_key)
         self.cancel_events.append(cancel_event)
+        self.continues.append(continue_session)
+        self.timeouts.append(timeout_seconds)
         return self.chat_reply
 
     def delete_bot(self, bot_id, owner_id=""):
@@ -390,25 +395,24 @@ class TestRunTask:
 
         asyncio.run(main())
 
-    def test_run_task_passes_no_session_key(self):
-        # The chat call carries no ``session_key``: the platform addresses
-        # the engine-served conversation and resets it per leg (host.py),
-        # so attempts never mint novel keys the live engine would refuse.
-        # The cancel event still crosses the seam for cooperative unwind.
+    def test_a_first_leg_never_continues_a_prior_conversation(self):
+        # The history-isolation invariant: a first leg must not inherit
+        # anything. It now names its conversation so a retry can address the
+        # same one, but it asks for a FRESH start.
         async def main():
             gw = FakePlatform()
             sub = AvernetSubagent(_mk_spec(), _mk_run(), gw, _AGENT_ID)
             await sub.setup()
             await sub.run_task(_mk_envelope())
-            assert gw.session_keys == [None]
+            assert gw.continues == [False]
+            assert gw.session_keys[0]
             assert gw.cancel_events[0] is not None
 
         asyncio.run(main())
 
-    def test_retried_attempts_keep_passing_no_session_key(self):
-        # Freshness is per construction on the platform side (its
-        # reset-before-chat), not a caller-derived conversation id: every
-        # attempt of every construction passes exactly no session key.
+    def test_a_replayed_attempt_never_continues_a_prior_conversation(self):
+        # Freshness is per construction: every attempt of every construction
+        # starts FRESH, so a respawn cannot inherit an orphaned turn's history.
         async def main():
             gw = FakePlatform()
             for _ in range(3):
@@ -416,7 +420,7 @@ class TestRunTask:
                 await sub.setup()
                 sub._bot_id = "bot-42"
                 await sub.run_task(_mk_envelope())
-            assert gw.session_keys == [None, None, None]
+            assert gw.continues == [False, False, False]
 
         asyncio.run(main())
 
@@ -470,7 +474,8 @@ class TestChatOffloadsLongCalls:
 
         class _SlowChatPlatform(FakePlatform):
             def chat(self, bot_id, message, owner_id="", session_key=None,
-                     cancel_event=None, timeout_seconds=None, tenant=""):
+                     cancel_event=None, timeout_seconds=None, tenant="",
+                     continue_session=False):
                 _time.sleep(0.15)
                 return '{"result": "done"}'
 
@@ -494,3 +499,504 @@ class TestChatOffloadsLongCalls:
         result, ticks = asyncio.run(main())
         assert result.output == {"result": "done"}
         assert ticks > 1, "the loop was starved by a blocking chat"
+
+
+class FakeLlm:
+    """A scripted judge: returns each reply in turn, recording the requests."""
+
+    def __init__(self, *replies: str):
+        self.replies = list(replies)
+        self.requests: list = []
+
+    async def complete(self, request):
+        self.requests.append(request)
+        text = self.replies.pop(0) if len(self.replies) > 1 else self.replies[0]
+        return dm.CompletionResponse(
+            text=text,
+            model=dm.ModelId("judge-model"),
+            token_usage=dm.TokenUsage(),
+            finish_reason=dm.FinishReason.STOP,
+        )
+
+
+class TestEvaluation:
+    """The judge grades an answer before it is accepted."""
+
+    def test_a_usable_verdict_ends_the_turn_after_one_chat(self):
+        async def main():
+            gw = FakePlatform(chat_reply='{"result": "done"}')
+            judge = FakeLlm('{"usable": true}')
+            sub = AvernetSubagent(_mk_spec(), _mk_run(), gw, _AGENT_ID,
+                                  llm=judge)
+            await sub.setup()
+            result = await sub.run_task(_mk_envelope())
+
+            assert result.output == {"result": "done"}
+            # One chat, one verdict, no retry.
+            assert len(gw.chats) == 1
+            assert len(judge.requests) == 1
+            assert judge.requests[0].kind is dm.LlmCallKind.EVAL
+
+        asyncio.run(main())
+
+    def test_the_judge_sees_only_the_objective_and_the_answer(self):
+        # Never the conversation: the judge grades the deliverable, and a
+        # transcript would let a plausible narrative outrank the real output.
+        async def main():
+            gw = FakePlatform(chat_reply='{"result": "done"}')
+            judge = FakeLlm('{"usable": true}')
+            sub = AvernetSubagent(_mk_spec(), _mk_run(), gw, _AGENT_ID,
+                                  llm=judge)
+            await sub.setup()
+            await sub.run_task(_mk_envelope(objective="survey the logs"))
+
+            prompt = judge.requests[0].user_prompt
+            assert "survey the logs" in prompt
+            assert '{"result": "done"}' in prompt
+            # The boundaries and parent goal are not part of the verdict.
+            assert "stay read-only" not in prompt
+            assert "root goal" not in prompt
+
+        asyncio.run(main())
+
+    def test_an_unparseable_verdict_accepts_the_answer(self):
+        # A broken judge is a judge fault; discarding good work over it would
+        # let a flaky dependency fail every bot turn.
+        async def main():
+            gw = FakePlatform(chat_reply='{"result": "done"}')
+            sub = AvernetSubagent(_mk_spec(), _mk_run(), gw, _AGENT_ID,
+                                  llm=FakeLlm("not json at all"))
+            await sub.setup()
+            result = await sub.run_task(_mk_envelope())
+
+            assert result.output == {"result": "done"}
+            assert len(gw.chats) == 1
+
+        asyncio.run(main())
+
+    def test_without_a_judge_the_answer_is_accepted(self):
+        # The eval is optional: a composition with no LLM must still run.
+        async def main():
+            gw = FakePlatform(chat_reply='{"result": "done"}')
+            sub = AvernetSubagent(_mk_spec(), _mk_run(), gw, _AGENT_ID)
+            await sub.setup()
+            result = await sub.run_task(_mk_envelope())
+
+            assert result.output == {"result": "done"}
+            assert len(gw.chats) == 1
+
+        asyncio.run(main())
+
+
+def _mk_run_with(options) -> Run:
+    return Run(
+        run_id=RunId("run-42"), tenant=TenantId("tenant-a"), goal="goal",
+        agent_catalog=(), provider=ProviderKind("avernet"),
+        request_metadata=RequestMetadata(), status=RunStatus.RUNNING,
+        started_at=EpochMillis(_now_ms()), run_options=options,
+    )
+
+
+class TestRetryLoop:
+    """An unusable answer is re-prompted to the same Bot, bounded."""
+
+    def _retrying(self, verdicts, retries=5, reply='{"result": "revised"}'):
+        gw = FakePlatform(chat_reply=reply)
+        judge = FakeLlm(*verdicts)
+        opts = dm.RunOptions(answer_judge_max_retries=retries)
+        sub = AvernetSubagent(_mk_spec(), _mk_run_with(opts), gw, _AGENT_ID,
+                              llm=judge)
+        return gw, judge, sub
+
+    def test_a_rejected_answer_is_re_prompted_to_the_same_bot(self):
+        async def main():
+            gw, _, sub = self._retrying(
+                ['{"usable": false, "reason": "no citations"}',
+                 '{"usable": true}'])
+            await sub.setup()
+            result = await sub.run_task(_mk_envelope())
+
+            # Two legs, one Bot: the retry never provisions another.
+            assert len(gw.created) == 1
+            assert len(gw.chats) == 2
+            assert gw.chats[0][0] == gw.chats[1][0] == "bot-42"
+            assert result.output == {"result": "revised"}
+
+        asyncio.run(main())
+
+    def test_the_retry_continues_the_conversation_and_carries_the_reason(self):
+        async def main():
+            gw, _, sub = self._retrying(
+                ['{"usable": false, "reason": "no citations"}',
+                 '{"usable": true}'])
+            await sub.setup()
+            await sub.run_task(_mk_envelope())
+
+            # First leg starts fresh, retry continues the same conversation.
+            assert gw.continues == [False, True]
+            assert gw.session_keys[0] == gw.session_keys[1]
+            # The reason reaches the Bot, and the message reads as a revision.
+            second = gw.chats[1][1]
+            assert "no citations" in second
+            assert "Revise" in second
+
+        asyncio.run(main())
+
+    def test_the_retry_cap_stops_the_loop(self):
+        async def main():
+            gw, judge, sub = self._retrying(
+                ['{"usable": false, "reason": "bad"}'], retries=1)
+            await sub.setup()
+            with pytest.raises(EvalExhausted) as exc:
+                await sub.run_task(_mk_envelope())
+
+            # cap 1 => exactly one retry, then failure.
+            assert len(gw.chats) == 2
+            assert len(judge.requests) == 2
+            assert "no retry remained" in str(exc.value)
+
+        asyncio.run(main())
+
+    def test_a_zero_cap_never_retries(self):
+        async def main():
+            gw, judge, sub = self._retrying(
+                ['{"usable": false, "reason": "bad"}'], retries=0)
+            await sub.setup()
+            with pytest.raises(EvalExhausted):
+                await sub.run_task(_mk_envelope())
+            assert len(gw.chats) == 1
+            assert len(judge.requests) == 1
+
+        asyncio.run(main())
+
+    def test_a_retry_uses_the_shorter_retry_deadline(self):
+        async def main():
+            gw, _, sub = self._retrying(
+                ['{"usable": false, "reason": "bad"}',
+                 '{"usable": true}'])
+            await sub.setup()
+            await sub.run_task(_mk_envelope())
+            # The retry leg gets its own (shorter) budget, not a first
+            # attempt's.
+            assert gw.timeouts[0] != gw.timeouts[1]
+            assert gw.timeouts[1] == 600.0
+
+        asyncio.run(main())
+
+    def test_the_deadline_stops_the_loop_without_more_messages(self):
+        async def main():
+            gw, _, sub = self._retrying(
+                ['{"usable": false, "reason": "bad"}'], retries=5)
+            await sub.setup()
+            # An attempt budget of zero is already spent by the time the first
+            # verdict comes back, so the retry must not be sent.
+            opts = dm.RunOptions(
+                answer_judge_max_retries=5, per_attempt_timeout_seconds=0.0)
+            sub = AvernetSubagent(_mk_spec(), _mk_run_with(opts), gw,
+                                  _AGENT_ID, llm=FakeLlm(
+                                      '{"usable": false, "reason": "bad"}'))
+            await sub.setup()
+            with pytest.raises(EvalTimedOut) as exc:
+                await sub.run_task(_mk_envelope())
+
+            assert len(gw.chats) == 1
+            assert "deadline" in str(exc.value)
+
+        asyncio.run(main())
+
+
+class TestRetryAccounting:
+    """A retry is a message, not an agent or a decision."""
+
+    def test_retries_add_no_agent_and_no_decision(self):
+        # turn_count is the number of DECISION messages and
+        # total_agents_spawned is the number of agent rows — both are durable
+        # counts (runtime/store/impl.py). The loop touches neither, so several
+        # retries cannot exhaust either budget; asserting it here keeps that
+        # structural guarantee from being quietly broken by a future refactor
+        # that journals a retry as its own spawn.
+        async def main():
+            gw = FakePlatform(chat_reply='{"result": "done"}')
+            judge = FakeLlm('{"usable": false, "reason": "bad"}',
+                            '{"usable": false, "reason": "bad"}',
+                            '{"usable": true}')
+            opts = dm.RunOptions(answer_judge_max_retries=5)
+            sub = AvernetSubagent(_mk_spec(), _mk_run_with(opts), gw,
+                                  _AGENT_ID, llm=judge)
+            await sub.setup()
+            await sub.run_task(_mk_envelope())
+
+            # Three legs ran (initial + two retries) against one persona.
+            assert len(gw.chats) == 3
+            assert len(gw.created) == 1
+            # Nothing the budget counters are built from was added: the
+            # subagent holds no repository at all, so a retry cannot write an
+            # agent row or a decision message the way a spawn would.
+            assert not hasattr(sub, "_agent_repo")
+            assert not hasattr(sub, "_message_repo")
+
+        asyncio.run(main())
+
+
+class TestEvalFailureIsTerminal:
+    """An exhausted loop must not be retried as a fresh attempt."""
+
+    def test_the_failure_is_marked_terminal_for_the_pool(self):
+        # The pool retries ordinary exceptions up to max_attempts; a new
+        # attempt here would re-provision the Bot and ask the same judge about
+        # the same work.
+        assert EvalExhausted.terminal is True
+        assert EvalTimedOut.terminal is True
+        from agentclaw.community.core.agentswarm.runtime.pool.impl import (
+            SubagentRuntime,
+        )
+        assert SubagentRuntime._is_non_retryable(EvalExhausted("bad")) is True
+        assert SubagentRuntime._is_non_retryable(EvalTimedOut("bad")) is True
+        # An ordinary failure keeps the pool's retry behavior.
+        assert SubagentRuntime._is_non_retryable(
+            RuntimeError("transient")) is False
+
+    def test_the_reason_reaches_the_recorded_error(self):
+        # The agent row's last_error is what the run detail shows, so the
+        # judge's reason must survive into it — that is what makes an
+        # exhausted loop distinguishable from a crash.
+        err = EvalExhausted("no citations")
+        assert "no citations" in str(err)
+        assert "no retry remained" in str(err)
+
+
+class TestJudgeModel:
+    """The judge runs on the run's orchestrator model, not the agent's."""
+
+    def _judged(self, *, spec_model, run_model):
+        gw = FakePlatform(chat_reply='{"result": "done"}')
+        judge = FakeLlm('{"usable": true}')
+        opts = dm.RunOptions(model_name=run_model)
+        spec = AgentSpec(name="scout", role="worker", model=spec_model)
+        sub = AvernetSubagent(spec, _mk_run_with(opts), gw, _AGENT_ID,
+                              llm=judge)
+        return gw, judge, sub
+
+    def test_the_judge_uses_the_run_model_not_the_agent_model(self):
+        # Grading an agent with that agent's own model would let a weak
+        # agent's judge be as weak as the work it grades.
+        async def main():
+            gw, judge, sub = self._judged(
+                spec_model="agent-cheap", run_model="orchestrator-strong")
+            await sub.setup()
+            await sub.run_task(_mk_envelope())
+
+            assert judge.requests[0].model == "orchestrator-strong"
+            # The agent's own model is unchanged for its actual work.
+            assert sub._resolved_model() == "agent-cheap"
+
+        asyncio.run(main())
+
+    def test_the_agent_model_alone_does_not_reach_the_judge(self):
+        async def main():
+            gw, judge, sub = self._judged(
+                spec_model="agent-cheap", run_model=None)
+            await sub.setup()
+            await sub.run_task(_mk_envelope())
+
+            # No run model means "provider default", never the agent's.
+            assert judge.requests[0].model is None
+
+        asyncio.run(main())
+
+
+class TestTheRetryPromptIsSelfContained:
+    """A retry must work even on a channel that resets the conversation."""
+
+    def test_it_carries_the_objective_the_rejected_answer_and_the_reason(self):
+        # The engine channel resets before a leg unless it is told to
+        # continue; a verdict-only prompt would ask the Bot to revise work it
+        # can no longer see.
+        prompt = AvernetSubagent._retry_prompt(
+            "survey the logs", '{"result": "done"}', "no citations")
+        assert "survey the logs" in prompt
+        assert '{"result": "done"}' in prompt
+        assert "no citations" in prompt
+        assert "Revise" in prompt
+
+    def test_it_still_reads_as_a_revision(self):
+        # On a channel that does continue, it must not read as a fresh task.
+        prompt = AvernetSubagent._retry_prompt("goal", "answer", "reason")
+        assert "was not accepted" in prompt
+
+    def test_a_missing_reason_still_produces_a_prompt(self):
+        prompt = AvernetSubagent._retry_prompt("goal", "answer", "")
+        assert "goal" in prompt and "answer" in prompt
+        assert "did not meet the objective" in prompt
+
+
+class TestJudgeFailuresAreFailOpen:
+    """A broken judge must never discard work it could not grade."""
+
+    def test_an_unparsed_reply_is_treated_as_usable(self):
+        # Every malformed shape must fall back to "accept", or a flaky judge
+        # silently fails turns whose answers may be perfectly good.
+        from agentclaw.community.plugins.community.agentswarm.bot_subagent import (
+            _parse_verdict,
+        )
+        for malformed in ("", "not json", "[]", "null", '{"usable": "yes"}',
+                          '{"usable": 1}', "{}"):
+            assert _parse_verdict(malformed).usable is True, malformed
+
+    def test_a_fenced_or_wrapped_verdict_is_still_read(self):
+        # The provider sends no response_format, so a model may fence its
+        # JSON or wrap it in a sentence. A bare json.loads read those as
+        # unparseable and ACCEPTED an answer the judge had rejected.
+        from agentclaw.community.plugins.community.agentswarm.bot_subagent import (
+            _parse_verdict,
+        )
+        rejected = '{"usable": false, "reason": "no citations"}'
+        for wrapped in (
+            f"```json\n{rejected}\n```",
+            f"```\n{rejected}\n```",
+            f"Here is my verdict: {rejected}",
+            f"Verdict:\n{rejected}\nDone.",
+        ):
+            v = _parse_verdict(wrapped)
+            assert v.usable is False, wrapped
+            assert v.reason == "no citations", wrapped
+
+    def test_a_reason_containing_braces_does_not_break_the_scan(self):
+        from agentclaw.community.plugins.community.agentswarm.bot_subagent import (
+            _parse_verdict,
+        )
+        noisy = 'prefix {"usable": false, "reason": "use {x} not }"} suffix'
+        v = _parse_verdict(noisy)
+        assert v.usable is False
+        assert v.reason == "use {x} not }"
+
+    def test_the_verdict_is_logged(self, caplog):
+        import logging as _logging
+
+        async def main():
+            gw = FakePlatform(chat_reply='{"result": "done"}')
+            sub = AvernetSubagent(_mk_spec(), _mk_run(), gw, _AGENT_ID,
+                                  llm=FakeLlm('{"usable": true}'))
+            await sub.setup()
+            with caplog.at_level(_logging.INFO, logger="agentswarm"):
+                await sub.run_task(_mk_envelope())
+
+        asyncio.run(main())
+        line = [r for r in caplog.records if "[agentswarm][eval]" in r.getMessage()]
+        assert line, "no eval verdict was logged"
+        assert "usable=True" in line[0].getMessage()
+
+    def test_a_judge_that_raises_accepts_the_answer(self):
+        class _Boom:
+            async def complete(self, request):
+                raise RuntimeError("judge unavailable")
+
+        async def main():
+            gw = FakePlatform(chat_reply='{"result": "done"}')
+            sub = AvernetSubagent(_mk_spec(), _mk_run(), gw, _AGENT_ID,
+                                  llm=_Boom())
+            await sub.setup()
+            result = await sub.run_task(_mk_envelope())
+            assert result.output == {"result": "done"}
+            assert len(gw.chats) == 1
+
+        asyncio.run(main())
+
+    def test_no_judge_bound_accepts_without_calling_one(self):
+        async def main():
+            gw = FakePlatform(chat_reply='{"result": "done"}')
+            sub = AvernetSubagent(_mk_spec(), _mk_run(), gw, _AGENT_ID,
+                                  llm=None)
+            verdict = await sub._evaluate("goal", "answer")
+            assert verdict.usable is True
+            assert verdict.reason == ""
+
+        asyncio.run(main())
+
+    def test_the_retry_deadline_falls_back_without_run_options(self):
+        # A run built without options must still resolve a retry budget from
+        # the deployment rather than crashing on the None.
+        sub = AvernetSubagent(_mk_spec(), _mk_run(), FakePlatform(),
+                              _AGENT_ID)
+        assert sub._resolved_answer_judge_retry_timeout() == 600.0
+        assert sub._resolved_answer_judge_max_retries() == 5
+
+
+class TestTheJudgeIsOptional:
+    """A run may turn the answer judge off."""
+
+    def _run(self, *, enabled, judge_reply='{"usable": false, "reason": "bad"}'):
+        gw = FakePlatform(chat_reply='{"result": "done"}')
+        judge = FakeLlm(judge_reply)
+        opts = dm.RunOptions(answer_judge_enabled=enabled)
+        sub = AvernetSubagent(_mk_spec(), _mk_run_with(opts), gw, _AGENT_ID,
+                              llm=judge)
+        return gw, judge, sub
+
+    def test_disabled_accepts_the_first_answer_without_calling_the_judge(self):
+        async def main():
+            gw, judge, sub = self._run(enabled=False)
+            await sub.setup()
+            result = await sub.run_task(_mk_envelope())
+
+            assert result.output == {"result": "done"}
+            # One leg, and the judge was never consulted — no extra cost, and
+            # a rejecting judge cannot fail the turn.
+            assert len(gw.chats) == 1
+            assert judge.requests == []
+
+        asyncio.run(main())
+
+    def test_disabled_wins_even_with_retries_configured(self):
+        # Retries are ignored, not rejected, so a caller may toggle the flag
+        # without clearing the other options.
+        async def main():
+            gw = FakePlatform(chat_reply='{"result": "done"}')
+            judge = FakeLlm('{"usable": false, "reason": "bad"}')
+            opts = dm.RunOptions(answer_judge_enabled=False,
+                                 answer_judge_max_retries=5)
+            sub = AvernetSubagent(_mk_spec(), _mk_run_with(opts), gw,
+                                  _AGENT_ID, llm=judge)
+            await sub.setup()
+            result = await sub.run_task(_mk_envelope())
+
+            assert result.output == {"result": "done"}
+            assert len(gw.chats) == 1
+            assert judge.requests == []
+
+        asyncio.run(main())
+
+    def test_enabled_is_the_default(self):
+        async def main():
+            gw = FakePlatform(chat_reply='{"result": "done"}')
+            judge = FakeLlm('{"usable": true}')
+            # No options at all: the judge still runs.
+            sub = AvernetSubagent(_mk_spec(), _mk_run(), gw, _AGENT_ID,
+                                  llm=judge)
+            await sub.setup()
+            await sub.run_task(_mk_envelope())
+            assert len(judge.requests) == 1
+
+        asyncio.run(main())
+
+    def test_the_executor_default_is_enabled(self):
+        from agentclaw.community.core.agentswarm.config.settings import (
+            AgentSwarmExecutorConfig,
+        )
+        assert AgentSwarmExecutorConfig().answer_judge_enabled is True
+        # And an absent run value falls back to it.
+        assert dm.RunOptions().resolved_answer_judge_enabled(True) is True
+
+    def test_a_run_may_override_the_deployment_default(self):
+        assert dm.RunOptions(
+            answer_judge_enabled=False).resolved_answer_judge_enabled(True) is False
+
+    def test_the_flag_survives_the_metadata_round_trip(self):
+        class _Md:
+            def __init__(self) -> None:
+                self.extend: dict[str, str] = {}
+
+        opts = dm.RunOptions(answer_judge_enabled=False)
+        md = _Md()
+        opts.to_metadata(md)
+        assert dm.RunOptions.from_metadata(md) == opts

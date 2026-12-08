@@ -1,172 +1,97 @@
 # clawbench-bcn
 
-由独立评测 Agent 执行的 BCN 群协作评测 Skill。
+用于在本地运行 OpenClaw 单 Agent 与 BCN 多 Agent 评测。命令行负责启动被测成员、提交任务、回收证据并执行代码评分。独立评测 Agent 根据归档材料生成详细报告，并在案例需要时提供模型评分。
 
-- **当前能力**：本地 POC、成套 Case/Profile、隔离的 Manager/Worker、证据回收、代码检查及评估交接。
-- **后续规划**：通过远程 API 管理被测团队生命周期并回收证据；当前版本尚未实现远程模式。
-- [本地使用说明](references/local.md)
-- [评测 Agent 操作说明](SKILL.md)
-- 评测资产位于 Avernet 仓库的 `apps/evolverun/bench-case/bcn-bench-case/`，不内置在 Skill 中。
+- [案例目录与编写示例](../../../bench-case/bcn-bench-case/README.md)
+- [本地运行细节](references/local.md)
+- [独立评测 Agent 操作说明](SKILL.md)
 
-## 用户使用流程（本地模式）
+## 环境准备
 
-整体顺序：**准备环境 → 用户启动基础服务 → 运行 Bench → 查看结果 → 补全分析报告**。
-所有命令均在 Avernet 仓库根目录执行。
-
-### 1. 准备环境
-
-需要 Python 3、Node.js >=22.19、可在 PATH 中调用的 OpenClaw，以及已构建的 BCN 插件。
-本地 `~/.openclaw/openclaw.json` 需配置可用的主模型和凭据；Bench 默认从这里读取模型配置。
+以下命令均从 Avernet 仓库根目录执行。准备 Python 3、Node.js 22.19 或更高版本，以及可通过 PATH 调用的 OpenClaw。每次运行默认从 `~/.openclaw/openclaw.json` 读取模型配置，为本轮成员生成各自的配置文件。可通过 `--model-config <文件>` 指定其他模型配置。
 
 ```bash
+BENCH=apps/evolverun/clawweb-skills/clawevolve-skills/clawbench-bcn/scripts/bench.py
+CASES=apps/evolverun/bench-case/bcn-bench-case
 python3 -m pip install -r apps/evolverun/clawweb-skills/clawevolve-skills/clawbench-bcn/requirements.txt
 ```
 
-首次准备基础服务，或更新代码涉及依赖/构建变化时，使用 Singlebox：
+Solo 直接运行 OpenClaw，可跳过以下服务准备。其余三种策略需要已构建的 BCN 插件、健康的 Backend 和 BCS；首次使用时准备依赖：
 
 ```bash
-./singlebox/singlebox.sh setup backend bcsfuse bcs
+./singlebox/singlebox.sh setup baas backend bcs
 ```
 
-已准备好环境则不必每次 setup。**当前已知 `setup bcsfuse` 可能因目标配置路径未初始化而报 `.env.example` 自复制错误**，本 Skill 未修改 Singlebox。遇到该错误需先解决环境准备问题；如果依赖已经准备好，可以尝试下一步 start，但仍须确认服务启动成功。
-
-### 2. 启动基础服务
+基础服务尚未运行时执行以下命令。BAAS 为 Backend 提供本地凭据。已有健康服务时直接复用，重新启动 Backend 可能重新初始化本地 SQLite 数据库。
 
 ```bash
-./singlebox/singlebox.sh start backend bcsfuse bcs
+./singlebox/singlebox.sh start baas backend bcs
 ```
 
-只指定 Backend、BCSFuse、BCS，**不要使用无参数命令或 `all`，避免启动默认 Demo Agent**。
-按 Singlebox 提示选择模型配置；如需复用个人 OpenClaw 的模型配置，选择 home。
-启动失败时先查看 Singlebox 输出，不继续评测。
+Runner 负责本轮被测 Agent 的生命周期。基础服务由使用者管理；确认其他任务已结束后，可执行 `./singlebox/singlebox.sh stop bcs backend baas`。
 
-Bench 只检查以上服务是否健康：健康则复用，未启动则提示 setup/start 命令并退出；端口被占用但不健康时提示排查，不杀进程。Bench 不自动准备、启动或停止这些基础服务。
+## 选择策略并运行
 
-### 3. 运行两成员连通性评测
-
-```bash
-python3 apps/evolverun/clawweb-skills/clawevolve-skills/clawbench-bcn/scripts/bench.py run --mode local \
-  --bench-dir apps/evolverun/bench-case/bcn-bench-case/task_00_connectivity
-```
-
-`--bench-dir` 指向成套的 Case 和 Profile，连通性案例只包含 Manager、Worker 两个被测 Agent，无需手动启动它们。
-
-脚本依次执行：
-
-1. 检查基础服务。
-2. 按 Profile 创建本次隔离的被测 Agent。
-3. 建群并一次性将 Case Prompt 提交为协作目标。
-4. 等待完成或超时，清理本次评测 Agent/群并回收证据。
-5. 执行代码评分，输出结果和独立评测交接文件。
-
-结束后基础服务继续运行，不受 Bench 清理影响。
-
-可选参数：`--check` 仅校验 Case/Profile，不启动进程或检查服务；`--model-config <文件>` 指定模型配置；`--output-dir <目录>` 指定运行输出父目录。
-
-### 4. 查看结果
-
-终端会打印本次运行目录，默认为：
-
-```text
-~/.cache/clawbench-bcn/runs/<run_id>/
-```
-
-| 文件 | 用途 |
+| `--strategy` | 通信与交付方式 |
 | --- | --- |
-| `runner.log` | 执行进度与异常提示 |
-| `result.json` | 执行状态、评分、证据完整性及清理结果 |
-| `report.md` | 运行结果摘要 |
-| `evidence/` | 群消息、成员会话等评测证据 |
-| `evaluation-request.json` | 交给独立评测 Agent 的报告生成请求 |
+| `solo` | 单个 OpenClaw Agent 直接作答，使用单成员 Profile。 |
+| `manager-worker`（默认） | Runner 将 Prompt 提交为群协作目标，管理者派工、汇总并正式收卷。 |
+| `peer-to-peer` | 群成员用 `bcs_route` 点名交接，入口成员负责正式收卷。 |
+| `a2a` | 基于 BCS 的一对一直聊。入口成员按需用 `bench_consult` 咨询同伴，通过根 ChatRun 提交最终答复。当前工具支持读取工作区材料。 |
 
-连通性案例通过时，应看到执行状态 `completed`、评分完成、得分 `1.0`。超时或证据条件不满足时不会将其算作通过，也可能不评分，但仍交接分析报告。
-
-退出码 `3` 表示运行已归档、等待独立评测报告，不等同于服务启动失败；`1` 表示被测执行未完成，`2` 表示环境、清理或参数错误，`0` 表示当前操作完成。
-
-### 5. 补全分析报告
-
-`run` 不会自动启动独立评测 Agent。将本次 `evaluation-request.json` 交给独立评测 Agent，按 [SKILL.md](SKILL.md) 和 [报告提示词](prompts/report.md) 阅读证据并生成报告，然后保存：
+以下命令使用同一份报价选择题和同一个代码评分器。请在设置了上节 `BENCH`、`CASES` 的终端执行：
 
 ```bash
-python3 apps/evolverun/clawweb-skills/clawevolve-skills/clawbench-bcn/scripts/bench.py finalize \
-  --run-dir <本次运行目录> \
-  --report <生成的报告文件>
+CASE="$CASES/task_03_quote_selection"
+python3 "$BENCH" run --mode local --strategy solo --bench-dir "$CASE" --profile-dir "$CASE/profiles-solo"
+python3 "$BENCH" run --mode local --strategy manager-worker --bench-dir "$CASE"
+python3 "$BENCH" run --mode local --strategy peer-to-peer --bench-dir "$CASE"
+python3 "$BENCH" run --mode local --strategy a2a --bench-dir "$CASE"
 ```
 
-完成后生成 `analysis-report.md`。`llm_judge` / `hybrid` 案例另需 `--assessment <评分JSON文件>`；补全报告不会把超时任务改成成功，也不会覆盖代码评分。
-
-### 6. 不再使用时手动停止基础服务
-
-确认没有其他任务使用这些服务后执行：
+首次验证预置文件和 Skill，建议运行：
 
 ```bash
-./singlebox/singlebox.sh stop bcs bcsfuse backend
+python3 "$BENCH" run --mode local --strategy a2a --bench-dir "$CASES/task_06_workspace_connectivity"
 ```
 
-不要上传本次运行目录内的 OpenClaw 配置或私有日志，其中可能包含凭据。对外分享前需审查评测证据和报告。
+默认 Profile 为案例下的 `profiles/`。添加 `--check` 仅校验案例与成员配置。使用 `--output-dir <目录>` 可更改运行输出父目录。
 
-## Case 与 Profile 的写法
+## 查看结果
 
-Case 沿用单 Agent 的 Markdown 模板：YAML 元数据和 `Prompt`、`Expected Behavior`、`Grading Criteria`、`Automated Checks`、`LLM Judge Rubric` 等章节。按评分类型提供必要章节；Case 不填写 BCN 专属入口成员或重复的评分维度声明。
+默认运行目录为 `~/.cache/clawbench-bcn/runs/<run_id>/`。先查看 `result.json`，分别读取执行状态、评分状态和得分。
 
-```text
-<bench-dir>/
-├── case.md
-└── profiles/
-    ├── bots.json       # 成员配置和 entry_member，例如 manager
-    ├── manager/        # 完整 Agent Profile
-    └── worker/
+| 结果 | 含义 |
+| --- | --- |
+| `execution_status=completed` | 已取得该策略的正式交付。 |
+| `grading_status=completed` | 评分已完成，`score` 为正式得分，0 分也是有效结果。 |
+| `grading_status=skipped` | 跳过评分，得分为空。检查执行状态、`evidence_complete`、`evidence_stable` 和 `cleanup`。例如，A2A 咨询缺少可确认的终态时，主任务可以已交付而评分跳过。 |
+| `grading_status=awaiting_evaluation_agent` | 模型评分或混合评分案例在等待独立评测 Agent 提交评分。 |
+
+`runner.log` 记录运行过程，`evidence/` 保存会话归档，`artifacts/final.md` 保存取得的正式答复。`report.md` 为结果摘要，`evaluation-request.json` 用于交接详细报告。自动评分案例可以同时显示“得分 1.0”和“等待生成报告”。
+
+对于已归档的运行，退出码 `3` 表示执行已完成、报告待交接；`1` 表示被测执行未完成；`2` 表示环境错误或资源释放未确认。自动化调用方应读取 `result.json` 判断得分。对外分享前请检查报告和证据；运行目录下的模型配置及私有日志可能包含凭据。
+
+## 评分与报告
+
+| 案例评分类型 | 计算方式 |
+| --- | --- |
+| `automated` | 案例提供 Python 函数 `grade(transcript, workspace_path)`，返回各项分数。最终分取代码检查项平均值。 |
+| `llm_judge` | 独立评测 Agent 依据 Rubric 或 Grading Criteria 给出维度分和总分。 |
+| `hybrid` | 代码分与模型分按 `grading_weights` 加权，默认各占 50%。 |
+
+评分器的 `workspace_path` 指向运行目录下的 `artifacts/`，可读取正式答复及评分阶段准备的 `bcn-evidence.json`。预置文件和业务 Skill 则放在成员 Profile 中，目录示例见[编写案例](../../../bench-case/bcn-bench-case/README.md#编写案例)。
+
+将 `evaluation-request.json` 交给独立评测 Agent，按[报告提示词](prompts/report.md)生成报告，再执行：
+
+```bash
+python3 "$BENCH" finalize --run-dir "$RUN_DIR" --report "$REPORT_FILE"
 ```
 
-`profiles/bots.json` 的 `entry_member` 必须指向 bots 中的一个 profile 别名。Case/Profile 成套维护，评测资产继续放在 `apps/evolverun/bench-case/bcn-bench-case/`。
-
-| grading_type | 必需的评分内容 | 最终分 |
-| --- | --- | --- |
-| automated | Automated Checks 的 Python grade 函数 | 代码检查项平均分 |
-| llm_judge | LLM Judge Rubric，或 Grading Criteria | Judge 返回的 total |
-| hybrid | 代码检查和模型评分依据 | 代码与模型分加权，默认各 50% |
-
-`grading_weights` 可选，例如 `{automated: 0.1, llm_judge: 0.9}`；正权重按总和归一化。LLM 内部维度权重写在 Rubric，与上述代码/模型权重区分。
-
-代码 Judge 保持 `grade(transcript: list, workspace_path: str) -> dict`。transcript 使用原模板的 `type/message/role/content` 消息列表，附成员与 Session 信息，工具调用参数为 `params`。workspace_path 指向本次评测 artifacts，其中 final.md 为正式交付，bcn-evidence.json 提供群身份、终态和原始群消息；不是某一个成员的工作目录。工具调用的语义和可用文件仍由具体任务决定，不保证任意单 Agent 评分代码在群中都可直接使用。
-
-当前 `workspace_files` 仅支持空列表；非空会明确报未支持，多成员材料分发后续再实现。
-
-模型评估 JSON 示例（依据 Rubric 的实际维度和权重填写）：
-
-```json
-{
-  "scores": {"quality": 1.0, "completeness": 0.5},
-  "total": 0.8,
-  "notes": "示例权重60%/40%；说明证据与扣分依据。",
-  "evidence_notes": "说明已审阅的证据范围。"
-}
-```
-
-`total` 必须为 0～1 的有限数值；缺失或非法会拒绝 finalize，保留待评状态。程序不会用维度算术平均覆盖 total。超时、证据不完整或已完成代码评分的 automated 案例只补报告，不提交模型分。
+其中 `RUN_DIR` 为本次运行目录，`REPORT_FILE` 为已生成的报告文件。若评分状态为 `awaiting_evaluation_agent`，另传 `--assessment <评分JSON文件>`，其中包含 `scores` 和 0 至 1 的 `total`。完成后可在运行目录查看 `analysis-report.md`。代码已评分或已跳过评分的案例只补全报告。
 
 ## 运行单元测试
-
-在 Avernet 仓库根目录执行：
-
-```bash
-python3 -m pip install -r apps/evolverun/clawweb-skills/clawevolve-skills/clawbench-bcn/requirements.txt
-```
 
 ```bash
 python3 -m unittest discover -s apps/evolverun/clawweb-skills/clawevolve-skills/clawbench-bcn/tests -v
 ```
-
-## 执行与报告的区别
-
-执行已归档，不代表评测报告已完成。`evaluation-request.json` 交给独立评测 Agent 处理；`bench.py finalize` 保存其报告，同时保留执行状态和代码评分。超时任务仍不评分，但也必须生成报告。
-
-## 代码边界
-
-- `scripts/bench.py`：公共入口与装配。
-- `scripts/core/`：Case/Profile、运行编排、评分及独立评测交接。
-- `scripts/adapters/local/`：本地服务、Agent、BCN 调用和证据获取。
-- `scripts/outputs/`：文件读写与报告保存。
-
-Core 仅依赖 `core/contracts.py` 中的运行与输出约定，不直接导入 Local Adapter。
-旧入口不再保留；Case 格式及有效评分规则继续复用。范围仅限本 Skill 和其测试资产，不修改被测 BCN/Singlebox。

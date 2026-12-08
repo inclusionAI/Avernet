@@ -1,0 +1,6 @@
+ARG RSI_ARCA_BASE
+FROM ${RSI_ARCA_BASE}
+COPY input_data.jsonl meeting_ifeval.py evaluator.json /opt/evaluator/
+ENV PYTHONPATH=/opt/evaluator EVOLUTION_EVALUATOR_MANIFEST=/opt/evaluator/evaluator.json
+RUN /opt/venv/bin/python -c "import meeting_ifeval, avernet_evolution.plugins.offline_step; meeting_ifeval.build()"
+# Keep envd's ENTRYPOINT/CMD. The execution agent invokes offline_step after readiness.

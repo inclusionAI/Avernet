@@ -331,19 +331,21 @@ describe('GroupChatPane', () => {
     renderPane();
 
     expect(screen.getByTestId('task-linked-session')).toHaveTextContent('bcs_grp_902:round:2');
-    expect(screen.queryByRole('group', { name: /主站协作群/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('group', { name: `会话 ${session.title}` })).not.toBeInTheDocument();
     expect(screen.getByTestId('panel-slot')).toBeInTheDocument();
     expect(mockPanelRenderCount).toBeGreaterThan(0);
     const linkedPanelRenderCount = mockPanelRenderCount;
 
     fireEvent.click(screen.getByRole('button', { name: 'close-linked' }));
     expect(screen.queryByTestId('task-linked-session')).not.toBeInTheDocument();
-    expect(screen.getByRole('group', { name: /主站协作群/ })).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: `会话 ${session.title}` })).toBeInTheDocument();
     expect(mockPanelRenderCount).toBeGreaterThan(linkedPanelRenderCount);
   });
-  it('header 呈现群身份 chip（群名），不显会话标题（artboard-010 口径，会话由 Key 胶囊表达）', () => {
+  it('header 在已选会话时显示会话标题与会话 ID', () => {
     renderPane();
-    expect(screen.getByRole('group', { name: /主站协作群/ })).toBeInTheDocument();
+    const chip = screen.getByRole('group', { name: `会话 ${session.title}` });
+    expect(within(chip).getByText(session.title)).toBeInTheDocument();
+    expect(within(chip).getByText(session.sessionId)).toBeInTheDocument();
   });
 
   it('shows Driver processing for a free-chat group independently from user request state', () => {
@@ -663,8 +665,8 @@ describe('GroupChatBubble edit action', () => {
   });
 });
 
-describe('GroupChatBubble copy action reveal', () => {
-  it('仅最后一条回复默认展示操作行；用户消息与非末尾回复 hover 时才展示', async () => {
+describe('GroupChatBubble copy action visibility', () => {
+  it('每条消息的操作行一律常显，不再携带 hover/聚焦显隐类（2026-11 推翻 dmore 仅末条常显口径）', async () => {
     mockBubbleRenders.length = 0;
     const onCopy = jest.fn();
     render(
@@ -697,16 +699,19 @@ describe('GroupChatBubble copy action reveal', () => {
       </>,
     );
 
-    // 用户消息与其他回复：默认隐藏，悬停宿主 .group 行 / 键盘聚焦 / 触屏再显。
-    expect(screen.getByTestId('message-copy-action-m-user-copy')).toHaveClass('justify-end', 'pr-11', 'opacity-0');
-    expect(screen.getByTestId('message-copy-action-m-user-copy')).toHaveClass('group-hover:opacity-100');
-    expect(screen.getByTestId('message-copy-action-m-bot-mid')).toHaveClass('justify-start', 'pl-11', 'opacity-0');
-    // 最后一条回复：常显操作行。
+    // 用户消息与非末尾回复：常显操作行，不携带 opacity-0 / group-hover 显隐类
+    // （守护断言与 GroupChatBubble.identity.test 的常显守护同源）。
+    expect(screen.getByTestId('message-copy-action-m-user-copy')).toHaveClass('justify-end', 'pr-11');
+    expect(screen.getByTestId('message-copy-action-m-user-copy')).not.toHaveClass('opacity-0');
+    expect(screen.getByTestId('message-copy-action-m-user-copy')).not.toHaveClass('group-hover:opacity-100');
+    expect(screen.getByTestId('message-copy-action-m-bot-mid')).toHaveClass('justify-start', 'pl-11');
+    expect(screen.getByTestId('message-copy-action-m-bot-mid')).not.toHaveClass('opacity-0');
+    // 最后一条回复：常显操作行（口径不变）。
     expect(screen.getByTestId('message-copy-action-m-bot-copy')).toHaveClass('justify-start', 'pl-11');
     expect(screen.getByTestId('message-copy-action-m-bot-copy')).not.toHaveClass('opacity-0');
     expect(screen.getAllByRole('button', { name: '复制整条消息' })).toHaveLength(3);
 
-    // 默认隐藏不等于不可用：hover 态只是视觉显隐，按钮始终可触发。
+    // 常显即可用：复制按钮始终可触发，成功反馈闭环不变。
     // 等待复制成功反馈，避免异步 setCopyFeedback 离开 act 作用域产生警告。
     const userCopyAction = screen.getByTestId('message-copy-action-m-user-copy');
     fireEvent.click(userCopyAction.querySelector('button') as HTMLButtonElement);
@@ -819,12 +824,13 @@ describe('GroupChatBubble avatar wiring', () => {
     mockBubbleRenders.length = 0;
     render(
       <GroupChatBubble
-        message={{ id: 'm-user', role: 'user', content: 'hi', status: 'history' } as never}
+        message={{ id: 'm-user', role: 'user', content: 'hi', status: 'history', extra: { senderId: 'human_123' } } as never}
         isLastMessage
         isRequesting={false}
         group={group}
         participants={[]}
         userAvatarUrl="https://example.test/current-user.png"
+        userIdentityId="123"
       />,
     );
 
