@@ -6,6 +6,7 @@ import {
   requestExpertPage,
   requestExpertBotCreation,
   requestExpertBotCreationStatus,
+  requestExpertManifestExport,
 } from './backendApi/expertController';
 import { BackendRequestError } from './backendApi/httpClient';
 import { type BackendApiEnvelope, isEnvelopeSuccess } from './backendApi/types';
@@ -35,6 +36,27 @@ export async function listExpertCategories(signal?: AbortSignal): Promise<string
 
 export async function getExpert(expertId: string, signal?: AbortSignal): Promise<ExpertDetail> {
   return catalogData(await requestExpertDetail(expertId, signal), `${EXPERT_ENDPOINT}/${encodeURIComponent(expertId)}`);
+}
+
+/**
+ * Export an expert's configuration for preview.
+ *
+ * Read-only and side-effect free. The roster shows the result so the operator
+ * sees what will be snapshotted before running, and the submit performs the same
+ * export again — the preview and the submit read one implementation, so they
+ * cannot disagree.
+ *
+ * Lives here rather than in the hook because the layering rule is
+ * Component -> Hook -> Service -> API Controller; a hook importing the
+ * controller directly is a guardrail failure (TC-G002).
+ */
+export async function exportExpertManifest(
+  expertId: string,
+  signal?: AbortSignal,
+): Promise<{ document: string; warnings: string[] }> {
+  const path = `${EXPERT_ENDPOINT}/${encodeURIComponent(expertId)}/config-manifest/export`;
+  const data = catalogData(await requestExpertManifestExport(expertId, signal), path);
+  return { document: data.document, warnings: data.warnings ?? [] };
 }
 
 export type { ExpertBotAccepted, ExpertBotCreationStatus } from '@/domain/expertMarket';
