@@ -192,27 +192,20 @@ class PublishAttemptOrchestrator:
             return True
 
         if outcome not in _RETRYABLE_OUTCOMES:
-            await self._finalize_record_failure(
-                record=record,
-                tenant=tenant,
-                operator=operator,
-                reason=f"Attempt produced no retryable outcome: {outcome}",
-            )
-            return False
+            reason = f"Attempt produced no retryable outcome: {outcome}"
+        elif attempt_ordinal >= budget:
+            attempt_kind = "manual " if manual else ""
+            reason = f"Retries exhausted after {attempt_ordinal} {attempt_kind}attempts"
+        else:
+            return True
 
-        if attempt_ordinal >= budget:
-            await self._finalize_record_failure(
-                record=record,
-                tenant=tenant,
-                operator=operator,
-                reason=(
-                    f"Retries exhausted after {attempt_ordinal} "
-                    f"{'manual ' if manual else ''}attempts"
-                ),
-            )
-            return False
-
-        return True
+        await self._finalize_record_failure(
+            record=record,
+            tenant=tenant,
+            operator=operator,
+            reason=reason,
+        )
+        return False
 
     def _resolve_record_device_uuid(
         self,
