@@ -36,6 +36,7 @@ tests/e2e/avernet_e2e/traffic_gap.py
   s_a80ea513f9cfff::t_c36425528e05f6 6,37-44,49,78-80,94,179,182,201,239,242-243,246,249,266-269,285-286,305
 tests/e2e/test_framework_self.py
   s_a80ea513f9cfff::t_15dd07a3ba1a18 828-829,1001-1043
+  s_5cea94bb3539fe::t_86d634e3360795 998-1000
 ---
 {
   "schema_version": "authorship/3.0.0",
@@ -51,6 +52,14 @@ tests/e2e/test_framework_self.py
       },
       "human_author": "Weijia Sun <freddiesun95@gmail.com>"
     },
+    "s_5cea94bb3539fe": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2558c-f76c-7042-b73f-767914df827a",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    },
     "s_a80ea513f9cfff": {
       "agent_id": {
         "tool": "codex",
@@ -61,6 +70,8 @@ tests/e2e/test_framework_self.py
     }
   },
   "trace_turns": {
+    "t_303d4c0508a8e4": 1,
+    "t_86d634e3360795": 1,
     "t_b578a0fecb8aa0": 1,
     "t_ef9b6cfec062cf": 1
   }
