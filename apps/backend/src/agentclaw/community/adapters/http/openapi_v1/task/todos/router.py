@@ -647,13 +647,13 @@ async def get_todo_progress(
         default=None,
         min_length=1,
         max_length=256,
-        description="Optional persisted stage code whose session details should load.",
+        description="Optional persisted stage code whose sub-step projection loads.",
     ),
     message_limit: int = Query(
         default=50,
         ge=1,
         le=200,
-        description="Bounded number of session messages loaded for the selected stage.",
+        description="Compatibility bound; persisted sub-step projection read.",
     ),
     service: TodoProductProgressServiceProtocol = Injected(
         TodoProductProgressServiceProtocol
