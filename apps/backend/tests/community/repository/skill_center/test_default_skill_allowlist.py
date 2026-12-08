@@ -286,6 +286,30 @@ def test_hidden_default_does_not_block_other_sources(rollout, install):
         assert _sources(db)[1] == ("DIRECT", None)
 
 
+
+@pytest.mark.parametrize("eligible", [False, True])
+def test_deferred_direct_skill_cleanup_uses_owner_allowlist(rollout, eligible):
+    db, _, _, ops, repo = rollout
+    _put(ops, ("1234",) if eligible else ())
+    _members(db)
+    _install(db, SkillInstallationSourceKind.DIRECT)
+    scope = BotCapabilityScope(
+        "bot", "team_456", "openclaw", ("openclaw",), "teamclaw", "dev", "1234"
+    )
+
+    snapshot = repo.read_direct_skill_snapshot(scope=scope)
+    assert snapshot.sets[0].skill_ids == ((1, 2) if eligible else (2,))
+    assert snapshot.hidden_default_skills == (frozenset() if eligible else {(1, 1)})
+
+    result = repo.remove_apply_skills_batch(
+        **ADDRESS, skills={1: "gray"}, default_engine_types=("openclaw",)
+    )
+
+    assert result[1].refused is eligible
+    assert result[1].changed is not eligible
+    assert _sources(db) == ({1: ("DIRECT", None)} if eligible else {})
+
+
 def test_unknown_guard_cannot_be_forced_and_does_not_publish_revision(rollout):
     db, _, _, ops, _ = rollout
     _install(db, None)
