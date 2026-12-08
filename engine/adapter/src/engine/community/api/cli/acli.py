@@ -113,11 +113,9 @@ def _answer(op: AcliOperation, warning: str | None) -> JSONResponse:
     )
 
 
-async def _start(
-    action: str, request: AcliOperationRequest, warning: str | None, *, exact_name: bool = False,
-) -> JSONResponse:
+async def _start(action: str, request: AcliOperationRequest, warning: str | None) -> JSONResponse:
     try:
-        op = _operations().submit(action, request.name, exact_name=exact_name)
+        op = _operations().submit(action, request.name)
     except AcliError as error:
         if error.code == "invalid_input":
             raise HTTPException(status_code=400, detail=error.message) from error
@@ -154,13 +152,6 @@ async def uninstall_acli_tool(request: AcliOperationRequest) -> JSONResponse:
     """Start uninstalling an acli tool. One acli never installed here is success."""
     warning = check_capability(Capability.CLI_ACLI_UNINSTALL)
     return await _start(UNINSTALL, request, warning)
-
-
-@router.post("/uninstall/exact", response_model=ApiResponse)
-async def uninstall_exact_acli_tool(request: AcliOperationRequest) -> JSONResponse:
-    """Uninstall by market name and reconcile the snapshot even if it is absent."""
-    warning = check_capability(Capability.CLI_ACLI_UNINSTALL)
-    return await _start(UNINSTALL, request, warning, exact_name=True)
 
 
 @router.post("/install/cancel", response_model=ApiResponse)

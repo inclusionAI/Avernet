@@ -55,12 +55,10 @@ class _FakeOperations:
         })
         self.error: Exception | None = None
         self.calls: list[tuple] = []
-        self.exact_name = False
         self.stored: dict[str, AcliOperation] = {}
 
-    def submit(self, action: str, name: str, *, exact_name: bool = False) -> AcliOperation:
+    def submit(self, action: str, name: str) -> AcliOperation:
         self.calls.append((action, name))
-        self.exact_name = exact_name
         if self.error:
             raise self.error
         return self.next
@@ -174,16 +172,24 @@ def test_a_running_operation_is_202(client, ops, run_async):
     assert body["success"] is True
     assert body["data"]["operation"]["state"] == "running"
     assert ops.calls == [("uninstall", "deepinsight-cli")]
-    assert not ops.exact_name
 
 
-def test_exact_uninstall_dispatches_market_name_mode(client, ops):
-    ops.next = _op("running", action="uninstall")
-    response = client.post("/api/cli/acli/uninstall/exact", json={"name": "di", "async": True})
-
-    assert response.status_code == 202
-    assert ops.calls == [("uninstall", "di")]
-    assert ops.exact_name
+def test_acli_exposes_only_the_standard_routes(client):
+    paths = client.app.openapi()["paths"]
+    routes = {
+        (method, path)
+        for path, methods in paths.items()
+        if path.startswith("/api/cli/acli/")
+        for method in methods
+    }
+    assert routes == {
+        ("post", "/api/cli/acli/install"),
+        ("post", "/api/cli/acli/uninstall"),
+        ("post", "/api/cli/acli/install/cancel"),
+        ("post", "/api/cli/acli/uninstall/cancel"),
+        ("get", "/api/cli/acli/operations/{operation_id}"),
+        ("get", "/api/cli/acli/tools"),
+    }
 
 
 def test_a_busy_engine_is_409_with_the_active_operation(client, ops):

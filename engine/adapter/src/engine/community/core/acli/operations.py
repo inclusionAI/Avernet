@@ -76,7 +76,6 @@ class AcliOperation:
     #: Whether the tool was installed when the operation started; what a
     #: cancel restores. ``None`` until the operation has looked.
     was_installed: bool | None = None
-    exact_name: bool = False
     _done: asyncio.Event = field(default_factory=asyncio.Event, repr=False, compare=False)
 
     @property
@@ -193,7 +192,7 @@ class AcliOperations:
 
     # ── public ───────────────────────────────────────────────────────────
 
-    def submit(self, action: str, name: str, *, exact_name: bool = False) -> AcliOperation:
+    def submit(self, action: str, name: str) -> AcliOperation:
         """Start a new operation, or refuse with the one that is active.
 
         Atomic, and it has to be: two submits racing must not both pass the
@@ -212,7 +211,6 @@ class AcliOperations:
             raise OperationBusyError(self._active)
         op = AcliOperation(
             id=uuid.uuid4().hex, action=action, name=name, state="running", started_at=_now(),
-            exact_name=exact_name,
         )
         self._store.prune(keep=None)
         try:
@@ -357,7 +355,7 @@ class AcliOperations:
     async def _mutate(self, op: AcliOperation, *, lock_fd: int | None = None) -> dict[str, Any]:
         spawn = self._spawn_hook(op)
         current = await self._runner.find_installed(
-            op.name, failure_code=f"{op.action}_failed", on_spawn=spawn, exact_name=op.exact_name,
+            op.name, failure_code=f"{op.action}_failed", on_spawn=spawn,
         )
         op.was_installed = current is not None
         self._save(op)
@@ -410,7 +408,7 @@ class AcliOperations:
     ) -> None:
         async with asyncio.timeout(OPERATION_TIMEOUT_SECONDS):
             current = await self._runner.find_installed(
-                op.name, failure_code="revert_failed", on_spawn=spawn, exact_name=op.exact_name,
+                op.name, failure_code="revert_failed", on_spawn=spawn,
             )
             if op.action == INSTALL and not op.was_installed and current is not None:
                 await self._runner.remove(current.name, on_spawn=spawn, lock_fd=lock_fd)

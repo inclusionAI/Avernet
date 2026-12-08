@@ -41,8 +41,8 @@ def draft(fake_acli, tmp_path, install_dir, monkeypatch):
     )
 
 
-async def _change(ops, action, name, *, state="succeeded", exact_name=False):
-    op = await ops.wait(ops.submit(action, name, exact_name=exact_name), 10)
+async def _change(ops, action, name, *, state="succeeded"):
+    op = await ops.wait(ops.submit(action, name), 10)
     assert op.state == state, op.error
     return op
 
@@ -207,12 +207,12 @@ async def test_uninstall_retry_rewrites_snapshot_when_the_tool_is_already_absent
 
     with monkeypatch.context() as patch:
         patch.setattr(snapshot.os, "replace", fail_pointer)
-        failed = await _change(ops, UNINSTALL, "alpha", state="failed", exact_name=True)
+        failed = await _change(ops, UNINSTALL, "alpha", state="failed")
     assert failed.error["code"] == "uninstall_failed"
     assert not (root / "bin/alpha").exists()
     assert _pointer(directory) == old_pointer
 
-    retry = await _change(ops, UNINSTALL, "alpha", exact_name=True)
+    retry = await _change(ops, UNINSTALL, "alpha")
     assert retry.result == {"name": "alpha", "uninstalled": False}
     assert _pointer(directory)["cli_codes"] == []
     assert _pointer(directory)["archive"] is None
@@ -226,7 +226,7 @@ async def test_empty_pointer_retires_stale_legacy_without_reinstalling(draft):
     snapshot.publish_snapshot(root, directory, [])
     assert (legacy / LEDGER / "old.json").is_file()
 
-    result = await _change(ops, UNINSTALL, "old-cli", exact_name=True)
+    result = await _change(ops, UNINSTALL, "old-cli")
 
     assert result.result == {"name": "old-cli", "uninstalled": False}
     assert _pointer(directory)["archive"] is None
@@ -234,18 +234,6 @@ async def test_empty_pointer_retires_stale_legacy_without_reinstalling(draft):
     assert not (root / "bin/old").exists()
     assert not list((legacy / LEDGER).iterdir())
     assert not binary.exists()
-
-
-async def test_exact_uninstall_does_not_remove_another_tools_alias(draft):
-    ops, directory, root, legacy, _ = draft
-    _legacy_binary(legacy)
-    await _change(ops, INSTALL, "alpha")
-
-    result = await _change(ops, UNINSTALL, "old", exact_name=True)
-
-    assert result.result == {"name": "old", "uninstalled": False}
-    assert (root / "bin/old").is_file()
-    assert _pointer(directory)["cli_codes"] == ["alpha", "old-cli"]
 
 
 @pytest.mark.parametrize("link", ["../../outside", "/tmp/outside", "../escape/return"])
@@ -475,7 +463,7 @@ async def test_retired_legacy_record_survives_failed_cleanup_and_is_retried(draf
     index.write_text(json.dumps({
         "tools": [{"name": "old-cli", "installSource": "market"}],
     }))
-    await _change(ops, UNINSTALL, "old-cli", exact_name=True)
+    await _change(ops, UNINSTALL, "old-cli")
 
     assert not retired.exists()
     assert not (root / "bin/old").exists()

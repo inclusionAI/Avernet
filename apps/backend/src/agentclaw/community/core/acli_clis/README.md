@@ -34,11 +34,10 @@ Spec: `apps/backend/specs/2026-10-21-acli-cli-operations/spec.md` (builds on
   the Engine's draft under `<bot-data>/cli/draft/{engine}/`. Service Build
   copies the Engine's pointer and the archive it references into the versioned
   artifact. See the [publication boundary](../service_bot/README.md#market-cli-publication).
-- **Managed OpenClaw uninstall retries reconcile the snapshot.** The worker
-  submits the market name to the Adapter's exact uninstall endpoint even when
-  the local tool is already absent. The Adapter holds its change lock until
-  the snapshot is published. Deploy the Adapter route before enabling the
-  updated Backend worker for that runtime.
+- **Managed uninstall matches the installed market package name.** The worker
+  checks the Adapter's tool list before submitting standard `POST /uninstall`.
+  If the package is absent, including on a retry, the worker completes without
+  submitting an uninstall or triggering snapshot publication.
 - **The market is independent of Bot runtimes.** The OpenAPI list and detail
   use `CliMarketService` and `CLICenterPlugin`. The default catalog is empty.
   Community deployments can set `user_config.cli_center.registry_config_path`

@@ -107,10 +107,10 @@ class _GrantCheckingEngine(Engine):
         super().__init__({"legacy-cli"})
         self.passport = passport
 
-    async def submit(self, runtime, *, action, name, exact_name=False):
+    async def submit(self, runtime, *, action, name):
         if action == "install":
             assert self.passport.has(name)
-        return await super().submit(runtime, action=action, name=name, exact_name=exact_name)
+        return await super().submit(runtime, action=action, name=name)
 
 
 class _World:
@@ -389,8 +389,9 @@ def test_pending_deactivation_supersedes_old_cli_install(world, initial_status, 
     app.drain()
     assert app.listed().get("example-cli", {}).get("installed", False) is reactivate_before_drain
     earlier = [("install", "example-cli")] if initial_status == "failed" else []
-    desired_action = "install" if reactivate_before_drain else "uninstall"
-    assert app.submitted() == [*earlier, (desired_action, "example-cli")]
+    if reactivate_before_drain:
+        earlier.append(("install", "example-cli"))
+    assert app.submitted() == earlier
     if initial_status != "failed":
         assert _data(app.client.get(f"{BOT}/cli-operations/{old['last_operation_id']}"))["status"] == "cancelled"
 
@@ -584,10 +585,10 @@ def test_explicit_uninstall_cannot_remove_a_different_package_by_command_alias(w
     _data(app.client.delete(f"{CLIS}/le?async=true"), 202)
     app.drain()
     assert app.listed()["legacy-cli"]["legacy_runtime"]
-    assert app.engine.exact_uninstalls == ["le"]
+    assert ("submit", "draft", "uninstall", "le") not in app.engine.calls
 
 
-def test_retry_uninstall_reaches_adapter_after_local_removal(world):
+def test_retry_uninstall_completes_without_resubmitting_after_local_removal(world):
     app = world()
     app.engine.autorun = None
     _data(app.client.delete(f"{CLIS}/legacy-cli?async=true"), 202)
@@ -600,8 +601,9 @@ def test_retry_uninstall_reaches_adapter_after_local_removal(world):
     app.engine.autorun = "succeeded"
     retry = _data(app.client.post(f"{CLIS}/legacy-cli/retry"), 202)
     app.drain()
-    assert app.engine.exact_uninstalls == ["legacy-cli", "legacy-cli"]
+    assert app.engine.calls.count(("submit", "draft", "uninstall", "legacy-cli")) == 1
     assert _data(app.client.get(f"{BOT}/cli-operations/{retry['operation_id']}"))["status"] == "succeeded"
+
 
 def test_manifest_default_and_market_cli_deltas_go_through_the_managed_worker(world, monkeypatch):
     from datetime import datetime

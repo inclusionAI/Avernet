@@ -85,9 +85,9 @@ market CLI writes an explicit empty pointer.
 
 One file lock covers legacy market CLI migration, the ACLI operation and
 snapshot publication. A write failure reports a failed operation and retains
-the legacy NAS files for retry. Managed OpenClaw uninstall uses
-`POST /api/cli/acli/uninstall/exact` and republishes the snapshot when the
-requested market package is already absent. A committed pointer ends the
+the legacy NAS files for retry. The standard
+`POST /api/cli/acli/uninstall` publishes the snapshot even when the requested
+tool is already absent locally. A committed pointer ends the
 legacy import, including when it describes an empty installation. The next
 successful operation retires any residual market files on the legacy NAS.
 A missing mount emits

@@ -86,12 +86,11 @@ async def test_uninstall_and_cancel_paths() -> None:
     port = _port(transport)
 
     await port.submit(RUNTIME, action=AcliAction.UNINSTALL, name="x")
-    await port.submit(RUNTIME, action=AcliAction.UNINSTALL, name="x", exact_name=True)
     await port.cancel(RUNTIME, action=AcliAction.INSTALL, name="x")
     await port.cancel(RUNTIME, action=AcliAction.UNINSTALL, name="x")
 
     assert [c[2] for c in transport.calls] == [
-        UNINSTALL_PATH, f"{UNINSTALL_PATH}/exact", f"{INSTALL_PATH}/cancel", f"{UNINSTALL_PATH}/cancel",
+        UNINSTALL_PATH, f"{INSTALL_PATH}/cancel", f"{UNINSTALL_PATH}/cancel",
     ]
 
 
@@ -222,15 +221,18 @@ async def test_transport_failures_map_to_codes(error: Exception, code: str) -> N
     assert caught.value.code == code
 
 
-async def test_no_container_is_not_running() -> None:
+@pytest.mark.parametrize("action", [AcliAction.INSTALL, AcliAction.UNINSTALL])
+async def test_no_container_is_not_running(action: AcliAction) -> None:
     transport = _Transport(_envelope())
+    contexts = _Contexts(error=LookupError("no binding"))
 
     with pytest.raises(AcliPortError) as caught:
-        await _port(transport, _Contexts(error=LookupError("no binding"))).submit(
-            RUNTIME, action=AcliAction.INSTALL, name="x"
+        await _port(transport, contexts).submit(
+            RUNTIME, action=action, name="x",
         )
 
     assert caught.value.code == "not_running"
+    assert len(contexts.calls) == 1
     assert transport.calls == []
 
 

@@ -147,7 +147,7 @@ def acli_home_for(install_dir: Path) -> Path:
     return install_dir.parent / ACLI_HOME_NAME
 
 
-def _installed_tool(tools: list[Mapping[str, Any]], name: str, *, exact_name: bool = False) -> AcliTool | None:
+def _installed_tool(tools: list[Mapping[str, Any]], name: str) -> AcliTool | None:
     """The installed tool ``name`` refers to, or ``None``.
 
     ``name`` is normally the market name, but an install requested by alias
@@ -155,7 +155,7 @@ def _installed_tool(tools: list[Mapping[str, Any]], name: str, *, exact_name: bo
     command as well lets the cleanup of such an install still find it.
     """
     match = next((t for t in tools if t["name"] == name), None)
-    if match is None and not exact_name:
+    if match is None:
         match = next((t for t in tools if t.get("command") == name), None)
     if match is None:
         return None
@@ -288,13 +288,12 @@ class AcliRunner:
 
     async def find_installed(
         self, name: str, *, failure_code: str, on_spawn: SpawnHook | None = None,
-        exact_name: bool = False,
     ) -> AcliTool | None:
         """The tool acli installed that ``name`` (market name or command) refers to."""
         validate_name(name)
         env = self._env_for(self._install_dir, failure_code=failure_code)
         tools = await self._list_installed(env, failure_code=failure_code, on_spawn=on_spawn)
-        return _installed_tool(tools, name, exact_name=exact_name)
+        return _installed_tool(tools, name)
 
     async def remove(
         self, name: str, *, on_spawn: SpawnHook | None = None, lock_fd: int | None = None,
