@@ -832,3 +832,15 @@ collaboration mode; the UI does not call the assistant or infer a mode itself.
 See the [backend delegation contract](../backend/src/agentclaw/community/core/task/context_collab/l6_products/collaboration_runtime/README.md#todo-platform-auto-delegation)
 for schema/configuration and fail-closed deployment requirements.
 Regression: [creation dialog](test/pages/Lab/Todos/components/TodoCreateModal.test.tsx).
+
+## Coding session origin and sharing
+
+Coding lists and deep links use the same session-ID classifier: only an identified
+creator matching the current user belongs to mine; unknown creators belong to
+others. Member-task sessions remain collab and BCS-CLI remains others. Identity
+comparison retains case and numeric-leading-zero normalization. Share URL fields
+are unchanged; the receiving user determines origin, not the sender's origin or
+friend hint. Unknown sessions remain accessible through others, subject to existing
+permissions. Ordinary engines and server-side source filtering are unchanged.
+Regression coverage: `codingSessionOwnership.test.ts`, `conversationService.test.ts`,
+`useConversationSessionActions.test.tsx` and `useConversationSelection.test.tsx`.
