@@ -279,29 +279,32 @@ it.each([
   ['includeRunLink', '包含运行链接'],
   ['includeNodeOutput', '包含节点输出'],
   ['includeFinalOutput', '包含最终总结输出'],
-] as const)('selects true, false and inherited defaults for %s without changing other overrides', async (key, label) => {
-  render(<ManagementNotification context={context} />);
-  await edit();
-  const failed = within(screen.getByRole('region', { name: '节点失败消息配置' }));
-  const trigger = failed.getByRole('combobox', { name: label });
-  expect(trigger.tagName).toBe('BUTTON');
-  expect(trigger).toHaveTextContent(key === 'includeRunLink' ? '否' : '默认');
-  await selectOption(trigger, '是');
-  expect(trigger).toHaveTextContent('是');
-  await selectOption(trigger, '否');
-  expect(trigger).toHaveTextContent('否');
-  await selectOption(trigger, '默认');
-  expect(trigger).toHaveTextContent('默认');
-  expect(writes.saveNotification).not.toHaveBeenCalled();
-  save();
-  const expected = { ...config.eventOptions.node_failed };
-  delete expected[key];
-  expect(writes.saveNotification.mock.calls[0][2].eventOptions).toEqual({
-    ...config.eventOptions,
-    node_failed: expected,
-  });
-  await screen.findByText('通知配置已保存');
-});
+] as const)(
+  'selects true, false and inherited defaults for %s without changing other overrides',
+  async (key, label) => {
+    render(<ManagementNotification context={context} />);
+    await edit();
+    const failed = within(screen.getByRole('region', { name: '节点失败消息配置' }));
+    const trigger = failed.getByRole('combobox', { name: label });
+    expect(trigger.tagName).toBe('BUTTON');
+    expect(trigger).toHaveTextContent(key === 'includeRunLink' ? '否' : '默认');
+    await selectOption(trigger, '是');
+    expect(trigger).toHaveTextContent('是');
+    await selectOption(trigger, '否');
+    expect(trigger).toHaveTextContent('否');
+    await selectOption(trigger, '默认');
+    expect(trigger).toHaveTextContent('默认');
+    expect(writes.saveNotification).not.toHaveBeenCalled();
+    save();
+    const expected = { ...config.eventOptions.node_failed };
+    delete expected[key];
+    expect(writes.saveNotification.mock.calls[0][2].eventOptions).toEqual({
+      ...config.eventOptions,
+      node_failed: expected,
+    });
+    await screen.findByText('通知配置已保存');
+  },
+);
 
 it('supports keyboard selection and removes an empty event override when returning to default', async () => {
   reads.notification.mockResolvedValue({

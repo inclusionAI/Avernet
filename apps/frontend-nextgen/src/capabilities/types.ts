@@ -1,16 +1,16 @@
 import type { BotEditorSkill } from '@/domain/botEditor';
-import type { ConversationSessionRequestRange } from '@/domain/conversation';
 import type { BotHealthCapability } from '@/domain/botHealthCheck';
 import type {
+  CodingBotRestoredSessionItem,
+  CodingBotSessionArchiveAvailability,
   CodingBotSessionArchiveItem,
+  CodingBotSessionArchivePreviewMessage,
+  CodingBotSessionArchivePreviewResult,
   CodingBotSessionArchiveRestoreRequestSummary,
   CodingBotSessionArchiveRestoreStatus,
   CodingBotSessionArchiveSource,
-  CodingBotSessionArchiveAvailability,
-  CodingBotSessionArchivePreviewMessage,
-  CodingBotSessionArchivePreviewResult,
-  CodingBotRestoredSessionItem,
   ConversationSessionArchiveListState,
+  ConversationSessionRequestRange,
 } from '@/domain/conversation';
 import type { SessionStatusPresentation } from '@/domain/conversation/sessionStatusProtocol';
 import type { NavigationItem } from '@/shell/navigation';
@@ -465,13 +465,13 @@ export type CodingBotSessionActionResult =
   | { ok: false; message: string; code?: CodingBotSessionActionErrorCode };
 
 export type {
+  CodingBotRestoredSessionItem,
   CodingBotSessionArchiveItem,
+  CodingBotSessionArchivePreviewMessage,
+  CodingBotSessionArchivePreviewResult,
   CodingBotSessionArchiveRestoreRequestSummary,
   CodingBotSessionArchiveRestoreStatus,
   CodingBotSessionArchiveSource,
-  CodingBotRestoredSessionItem,
-  CodingBotSessionArchivePreviewMessage,
-  CodingBotSessionArchivePreviewResult,
   ConversationSessionArchiveListState,
 };
 
@@ -496,9 +496,7 @@ export interface CodingBotSessionArchiveListResultOk {
   restoreAvailability: CodingBotSessionArchiveAvailability;
 }
 
-export type CodingBotSessionArchiveListResult =
-  | CodingBotSessionArchiveListResultOk
-  | { ok: false; message: string };
+export type CodingBotSessionArchiveListResult = CodingBotSessionArchiveListResultOk | { ok: false; message: string };
 
 export interface CodingBotSessionArchiveRestoreInput {
   botId: string;
@@ -542,9 +540,7 @@ export interface CodingBotRestoredSessionListResultOk {
   items: CodingBotRestoredSessionItem[];
 }
 
-export type CodingBotRestoredSessionListResult =
-  | CodingBotRestoredSessionListResultOk
-  | { ok: false; message: string };
+export type CodingBotRestoredSessionListResult = CodingBotRestoredSessionListResultOk | { ok: false; message: string };
 
 export interface CodingBotSessionStatusQueryInput {
   /** The sidebar/compound Bot identity used by the conversation store. */
