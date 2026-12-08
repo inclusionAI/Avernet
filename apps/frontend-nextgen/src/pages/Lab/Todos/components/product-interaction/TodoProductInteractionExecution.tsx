@@ -5,6 +5,8 @@ import type {
   TodoProductInteractionTimelineEvent,
 } from '@/domain/todos/models';
 import { Bot, ChevronDown, ChevronRight } from 'lucide-react';
+import { TodoArtifactItem } from '../TodoArtifactList';
+import type { ReactElement } from 'react';
 import { formatInteractionTime, TODO_ASSISTANT_NAME } from './interactionConversation';
 import type { TodoProductInteractionSessionView } from './productInteractionSessions';
 
@@ -247,18 +249,64 @@ export function AssistantIntroMessage({
   );
 }
 
+interface FileArtifact {
+  artifact: Extract<TodoArtifact, { kind: 'file' }>;
+  event: TodoProductInteractionTimelineEvent;
+  previewArtifactId: string | null;
+  busyAction: string | null;
+  onPreview: (artifact: Extract<TodoArtifact, { kind: 'file' }>) => void;
+  onDownload: (artifact: Extract<TodoArtifact, { kind: 'file' }>) => void;
+}
+
+function fileArtifactTimelineEntry({
+  artifact,
+  event,
+  previewArtifactId,
+  busyAction,
+  onPreview,
+  onDownload,
+}: FileArtifact): ReactElement {
+  return (
+    <li key={`file-artifact-${event.eventId}`} className="relative pl-4">
+      <span
+        className="absolute left-0 top-2 size-1.5 rounded-full bg-primary/60"
+        aria-hidden
+      />
+      <time
+        dateTime={event.occurredAt}
+        className="mb-1 block text-xs text-muted-foreground/70"
+      >
+        {formatInteractionTime(event.occurredAt)}
+      </time>
+      <TodoArtifactItem
+        artifact={artifact}
+        previewArtifactId={previewArtifactId}
+        busyAction={busyAction}
+        onPreview={() => onPreview(artifact)}
+        onDownload={(fileArtifact) => onDownload(fileArtifact)}
+      />
+    </li>
+  );
+}
+
 export function ExecutionSection({
   execution,
   expanded,
   onToggle,
   artifactById,
-  onOpenFile,
+  onPreviewFile,
+  onDownloadFile,
+  previewArtifactId,
+  busyAction,
 }: {
   execution: TodoExecutionBlock;
   expanded: boolean;
   onToggle: () => void;
   artifactById: ReadonlyMap<string, TodoArtifact>;
-  onOpenFile?: (artifact: Extract<TodoArtifact, { kind: 'file' }>) => void;
+  onPreviewFile: (artifact: Extract<TodoArtifact, { kind: 'file' }>) => void;
+  onDownloadFile: (artifact: Extract<TodoArtifact, { kind: 'file' }>) => void;
+  previewArtifactId: string | null;
+  busyAction: string | null;
 }) {
   return (
     <section
@@ -284,7 +332,20 @@ export function ExecutionSection({
       </Button>
       {expanded ? (
         <ol className="m-0 list-none space-y-3 border-t border-border px-3 py-3">
-          {execution.events.map((event) => eventTimelineEntry(event, artifactById, onOpenFile))}
+          {execution.events.map((event) => {
+            const artifact = event.artifactId ? artifactById.get(event.artifactId) : undefined;
+            if (artifact?.kind === 'file') {
+              return fileArtifactTimelineEntry({
+                artifact,
+                event,
+                previewArtifactId,
+                busyAction,
+                onPreview: onPreviewFile,
+                onDownload: onDownloadFile,
+              });
+            }
+            return eventTimelineEntry(event, artifactById, onPreviewFile);
+          })}
         </ol>
       ) : null}
     </section>

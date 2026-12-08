@@ -269,7 +269,8 @@ export function mapTodoArtifactDto(dto: TodoArtifactDto): TodoArtifact | null {
   const kind = stringValue(dto.kind).toLowerCase();
   const content = recordValue(dto.content);
   const isFinalArtifact = Boolean(content.is_final_artifact);
-  const base = { artifactId, todoId, executionId, artifactName, createdAt };
+  const stageCode = typeof dto.stage_code === 'string' && dto.stage_code ? dto.stage_code : undefined;
+  const base = { artifactId, todoId, executionId, artifactName, createdAt, stageCode };
 
   if (!artifactId || !todoId || !executionId) return null;
   if (kind === 'text') {
@@ -604,5 +605,8 @@ export function mapTodoProductInteractionPageDto(
     canSend: Boolean(dto.can_send),
     blockingInteractionId: optionalString(dto.blocking_interaction_id),
     timeline: mapTodoProductTimelineDto(timeline),
+    artifacts: (Array.isArray(dto.artifacts) ? dto.artifacts : [])
+      .map(mapTodoArtifactDto)
+      .filter((artifact): artifact is TodoArtifact => artifact !== null),
   };
 }
