@@ -31,9 +31,6 @@ from agentclaw.community.core.task.context_collab.l4_context_primitives.product_
 from agentclaw.community.core.task.context_collab.l6_products.product_profile_service.contracts import (
     ProductProfileServiceProtocol,
 )
-from agentclaw.community.core.task.todos.artifact_models import (
-    TodoArtifactKind,
-)
 from agentclaw.community.core.task.todos.artifact_query_protocol import (
     TodoArtifactQueryServiceProtocol,
 )
@@ -180,17 +177,12 @@ class TodoProductInteractionService(TodoProductInteractionServiceProtocol):
             actor_id=normalized_actor,
             include_history=True,
         )
-        file_artifacts = tuple(
-            artifact
-            for artifact in all_artifacts
-            if artifact.artifact_kind is TodoArtifactKind.FILE
-        )
         return TodoProductInteractionPage(
             items=items,
             can_send=blocking is None,
             blocking_interaction_id=blocking.interaction_id if blocking else None,
             timeline=timeline,
-            artifacts=file_artifacts,
+            artifacts=all_artifacts,
         )
 
     async def send_interaction(
