@@ -31,7 +31,7 @@ task-cli 的命令、intake session 和 HTTP adapter 设计见 [`task-cli/design
 
 Bot 只消费一种 `TaskContext`，且只能由节点级 context API 返回：
 
-- 第一棒：`TaskService.execute()` 创建根节点并返回 `TaskOpResult(task_id, node_id)`，同时在 `extend_props.root_execution_instruction` 返回 Backend 生成的权威执行指令。正常任务由前端将该指令原样发送到用户确认任务的当前 Bot 会话；`benchmark_execute` 评测任务由 Backend 发送到同一个评测会话。
+- 第一棒：`TaskService.execute()` 创建根节点并返回 `TaskOpResult(task_id, node_id)`，同时在 `extend_props.root_execution_instruction` 返回 Backend 生成的权威执行指令，并在 `extend_props.relay_execution_context` 返回同一次根节点投影的结构化标识 `{task_id,node_id,relay_token,backend_url}`。正常任务由前端将该指令原样发送到用户确认任务的当前 Bot 会话；`benchmark_execute` 评测任务由 Backend 发送到同一个评测会话。创建侧如需生成交接文本，必须逐字段消费结构化 context，不得解析指令原文。
 - 后续棒：S5.5 创建下一节点时同事务登记待投递意图；当前棒 Skill 调用 S6 HTTP 派发，后台消费者在未投递时恢复。派发消息只携带下一节点的 `task_id` 与 `node_id`。
 - S1：Bot Runtime 以这两个标识调用节点级 context API，取得 `TaskContext`。
 - harness 恢复：使用已持有的同一对标识调用同一接口。
@@ -80,7 +80,7 @@ Bot 本地推理：
   -> CLI POST /start {session_id}
   -> P2 Backend 读取 CONFIRMED Result 并构造内部 TaskInfoRequest
   -> TaskService.execute(TaskInfoRequest)
-  -> 返回 TaskOpResult(task_id, node_id, root_execution_instruction)
+  -> 返回 TaskOpResult(task_id, node_id, extend_props.root_execution_instruction, extend_props.relay_execution_context)
   -> 正常任务 Frontend / benchmark 评测任务 Backend 将 root_execution_instruction 发送到当前 Bot 会话
   -> 首棒 S1 读取节点级 TaskContext
   -> S2 calculate_task_gaps
@@ -434,7 +434,13 @@ HTTP 请求体仅为 `{"session_id": "..."}`；Backend 应用层按认证用户�
     "extend_props": {
       "orchestration_mode": "relay",
       "root_node_id": "task-001",
-      "root_execution_instruction": "[task-execute]\\n..."
+      "root_execution_instruction": "[task-execute]\\n...",
+      "relay_execution_context": {
+        "task_id": "task-001",
+        "node_id": "task-001",
+        "relay_token": "generation-1",
+        "backend_url": "https://backend.example"
+      }
     }
   }
 }
@@ -467,12 +473,12 @@ Group 目标 -> root_node.run_info.run_mode == "coop_group"
 
 #### 处理函数
 
-`TaskService.execute()` 从已持久化根节点读取服务端生成的 `relay_token`，结合部署配置中的 `backend_url` 生成完整 `root_execution_instruction`，随 `TaskOpResult` 返回。转发方不得解释或重建协议，只把该指令隐藏附加到任务面板消息并发送给当前会话；正常任务转发方是前端，`benchmark_execute` 评测任务转发方是 Backend。根节点不调用 `TaskDispatcher.dispatch(root_node)` 或 `TaskRunner.start_run(root_node)`，避免创建新会话或触发权限兜底建群。`TaskInfoRequest` 仅用于创建任务，不能替代包含节点和执行事实的 `TaskContext`。
+`TaskService.execute()` 从同一次权威根节点投影读取服务端生成的 `relay_token`，结合部署配置中的 `backend_url` 生成完整 `root_execution_instruction` 和结构化 `relay_execution_context`，随 `TaskOpResult` 返回。二者共享同一 `task_id/node_id/relay_token/backend_url`；入口文本中的用户可控 `objective` 与 `instruction` 必须按 JSON string 编码成单值，禁止未转义换行或协议标记泄漏成额外协议行；任何消费者不得从用户可控的指令文本反解析标识，创建侧只消费 `relay_execution_context`。转发方不得解释或重建协议，只把该指令隐藏附加到任务面板消息并发送给当前会话；正常任务转发方是前端，`benchmark_execute` 评测任务转发方是 Backend。根节点不调用 `TaskDispatcher.dispatch(root_node)` 或 `TaskRunner.start_run(root_node)`，避免创建新会话或触发权限兜底建群。`TaskInfoRequest` 仅用于创建任务，不能替代包含节点和执行事实的 `TaskContext`。
 
 #### 输出对象
 
 ```python
-TaskOpResult；当前 Bot 收到 Backend 生成的 root_execution_instruction
+TaskOpResult；当前 Bot 收到 Backend 生成的 root_execution_instruction；创建侧可消费 relay_execution_context
 ```
 
 首棒不变量：
