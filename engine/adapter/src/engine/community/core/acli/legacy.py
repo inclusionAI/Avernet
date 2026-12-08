@@ -45,15 +45,13 @@ def _records(directory: Path, pattern: str = "*.json") -> Iterator[tuple[Path, d
         yield path, record
 
 
-def _owned_paths(
-    root: Path, data: dict[str, Any], *, already_local: bool, recorded_root: Path,
-) -> tuple[Path, ...]:
+def _owned_paths(root: Path, data: dict[str, Any], *, already_local: bool) -> tuple[Path, ...]:
     name, command = data.get("name"), data.get("command")
     if any(not isinstance(value, str) or not re.fullmatch(_COMPONENT, value) for value in (name, command)):
         raise ValueError("invalid name in legacy market CLI ledger")
     entrypoint = Path("bin") / command
     install_path = data.get("installPath")
-    if install_path and install_path not in (str(root / entrypoint), str(recorded_root / entrypoint)):
+    if install_path and install_path != str(root / entrypoint):
         raise ValueError("legacy market CLI install path does not match its command")
     product = data.get("installedProduct") or {}
     method = data.get("installMethod")
@@ -92,7 +90,7 @@ def _owned_paths(
     raise ValueError("unsupported legacy market CLI installation method")
 
 
-def _install_record(root: Path, legacy: Path, tool: _LegacyTool, recorded_root: Path) -> None:
+def _install_record(root: Path, legacy: Path, tool: _LegacyTool) -> None:
     record = _within(root, LEDGER / tool.record.name)
     if record.exists() or record.is_symlink():
         raise ValueError("legacy market CLI ledger record collides with a local record")
@@ -116,7 +114,7 @@ def _install_record(root: Path, legacy: Path, tool: _LegacyTool, recorded_root: 
                     shutil.copy2(src, temporary)
                 temporary.replace(dst)
                 created.append(dst)
-        data = {**tool.data, "installPath": str(recorded_root / "bin" / tool.data["command"])}
+        data = {**tool.data, "installPath": str(root / "bin" / tool.data["command"])}
         _write_ledger_json(record, data)
     except (OSError, ValueError, RuntimeError):
         for path in reversed(created):
@@ -128,9 +126,6 @@ def merge_legacy(
     root: Path,
     legacy: Path,
     *,
-    recorded_source: Path | None = None,
-    recorded_destination: Path | None = None,
-    skip_protected: bool = False,
     snapshot_committed: bool = False,
 ) -> list[_LegacyTool]:
     local_names = (
@@ -157,25 +152,19 @@ def merge_legacy(
         protected = data.get("command") in default_commands or (
             bool(product.get("packageName")) and product["packageName"] in default_packages
         )
-        if protected and skip_protected:
-            continue
-        paths = _owned_paths(
-            legacy, data, already_local=already_local, recorded_root=recorded_source or legacy,
-        )
+        paths = _owned_paths(legacy, data, already_local=already_local)
         protected = protected or any(
             path.parent == Path("bin") and path.name in default_commands for path in paths
         )
-        if protected and skip_protected:
-            continue
         tool = _LegacyTool(record, data, paths, protected)
         if not already_local:
-            _install_record(root, legacy, tool, recorded_destination or root)
+            _install_record(root, legacy, tool)
             local_names.add(data["name"])
         tools.append(tool)
     return tools
 
 
-def cleanup_legacy(legacy: Path, tools: list[_LegacyTool], *, strict: bool = False) -> None:
+def cleanup_legacy(legacy: Path, tools: list[_LegacyTool]) -> None:
     for tool in tools:
         try:
             # ACLI's authoritative records use *.json. After the snapshot
@@ -190,8 +179,6 @@ def cleanup_legacy(legacy: Path, tools: list[_LegacyTool], *, strict: bool = Fal
             _remove_index_entry(retired.parent.parent / "installed.json", tool.data["name"])
             retired.unlink(missing_ok=True)
         except (OSError, ValueError) as error:
-            if strict:
-                raise
             log.warning("market_cli_legacy_cleanup_failed reason=%s", type(error).__name__)
 
 

@@ -457,7 +457,9 @@ async def test_retired_legacy_record_survives_failed_cleanup_and_is_retried(draf
     assert _pointer(directory)["cli_codes"] == ["alpha", "old-cli"]
     assert "market_cli_legacy_cleanup_failed" in caplog.text
     assert not binary.exists()
-    retired = legacy / LEDGER / "old.retired"
+    record = legacy / LEDGER / "old.json"
+    retired = record.with_suffix(".retired")
+    assert not record.exists()
     assert retired.is_file()
 
     index.write_text(json.dumps({
