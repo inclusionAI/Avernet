@@ -205,20 +205,28 @@ info "Running ${#RUN_TESTS[@]} test(s)..."
 for entry in "${RUN_TESTS[@]}"; do
     suite="${entry%%:*}"
     test_name="${entry#*:}"
+    BCS_CURRENT_SUITE="$suite"
+    BCS_CURRENT_TEST="$test_name"
     echo ""
     info "[$suite] $test_name"
     failures_before=$TESTS_FAILED
+    e2e_obs_event case_start "$suite" "$test_name" RUNNING ""
     if $test_name; then
         : # test function handles its own assertions
+        e2e_obs_event case_end "$suite" "$test_name" PASS "case function exited with 0"
     else
         if [[ "$TESTS_FAILED" -eq "$failures_before" ]]; then
             fail "$test_name exited without recording an assertion failure"
             TESTS_FAILED=$((TESTS_FAILED + 1))
             TESTS_TOTAL=$((TESTS_TOTAL + 1))
+            e2e_obs_event case_end "$suite" "$test_name" FAIL "case function exited nonzero without recorded assertion"
         else
             warn "$test_name stopped after a failed assertion"
+            e2e_obs_event case_end "$suite" "$test_name" FAIL "case function stopped after a failed assertion"
         fi
     fi
+    BCS_CURRENT_SUITE=""
+    BCS_CURRENT_TEST=""
 done
 
 END_TIME=$(date +%s)

@@ -31,10 +31,31 @@ YELLOW='\033[1;33m'
 CYAN='\033[0;36m'
 NC='\033[0m'
 
-pass() { echo -e "  ${GREEN}✓${NC} $1"; }
-fail() { echo -e "  ${RED}✗${NC} $1"; }
+pass() {
+    echo -e "  ${GREEN}✓${NC} $1"
+    if [[ "${BCS_E2E_OBS_STEPS:-0}" == "1" ]]; then
+        e2e_obs_event step "${BCS_CURRENT_SUITE:-}" "${BCS_CURRENT_TEST:-}" true "$1"
+    fi
+}
+fail() {
+    echo -e "  ${RED}✗${NC} $1"
+    if [[ "${BCS_E2E_OBS_STEPS:-0}" == "1" ]]; then
+        e2e_obs_event step "${BCS_CURRENT_SUITE:-}" "${BCS_CURRENT_TEST:-}" false "$1"
+    fi
+}
 info() { echo -e "  ${CYAN}→${NC} $1"; }
 warn() { echo -e "  ${YELLOW}⚠${NC} $1"; }
+
+# Optional structured observability sink. Set BCS_E2E_OBS_JSONL to a writable
+# path to capture case/step level JSONL events without changing test output.
+e2e_obs_event() {
+    [[ -n "${BCS_E2E_OBS_JSONL:-}" ]] || return 0
+    local kind="$1" suite="${2:-}" case_name="${3:-}" status="${4:-}" message="${5:-}"
+    local event
+    event="$(jq -cn         --arg timestamp "$(date -u +%Y-%m-%dT%H:%M:%SZ)"         --arg kind "$kind"         --arg suite "$suite"         --arg case_name "$case_name"         --arg status "$status"         --arg message "$message"         '{timestamp:$timestamp, kind:$kind, suite:$suite, case_name:$case_name, status:$status, message:$message}')"
+    printf '%s\n' "$event" >> "$BCS_E2E_OBS_JSONL"
+   	return 0
+}
 
 # ============================================================================
 # Counters
